@@ -10,9 +10,86 @@ const UPGRADE_ORDER: readonly UpgradeId[] = [
   'double_trouble',
 ];
 
+function formatOrdinal(n: number): string {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
+
+function formatNextLevelSummary(upgradeId: UpgradeId, level: number): string {
+  const isMaxed = level >= UPGRADES[upgradeId].maxLevel;
+  switch (upgradeId) {
+    case 'ticket_printer': {
+      const per = UPGRADES.ticket_printer.bonusPerLevel;
+      const curr = Math.round(level * per * 100);
+      if (isMaxed) return `Current: +${curr}% arcade tickets (Maxed)`;
+      const next = Math.round((level + 1) * per * 100);
+      return level === 0
+        ? `Next (Lv 1): +${next}% arcade tickets`
+        : `Current: +${curr}% → Next (Lv ${level + 1}): +${next}% tickets`;
+    }
+    case 'deep_pockets': {
+      const per = UPGRADES.deep_pockets.bonusCentsPerLevel;
+      const curr = ((level * per) / 100).toFixed(2);
+      if (isMaxed) return `Current: +$${curr} daily budget (Maxed)`;
+      const next = (((level + 1) * per) / 100).toFixed(2);
+      return level === 0
+        ? `Next (Lv 1): +$${next} daily budget`
+        : `Current: +$${curr} → Next (Lv ${level + 1}): +$${next} budget`;
+    }
+    case 'loyalty_card': {
+      const arr = UPGRADES.loyalty_card.everyNthPlayByLevel;
+      if (isMaxed) {
+        return `Current: Every ${formatOrdinal(arr[level])} play free (Maxed)`;
+      }
+      if (level === 0) {
+        return `Next (Lv 1): Every ${formatOrdinal(arr[1])} play free`;
+      }
+      return `Current: Every ${formatOrdinal(arr[level])} → Next (Lv ${level + 1}): Every ${formatOrdinal(arr[level + 1])} free`;
+    }
+    case 'piggy_bank': {
+      const arr = UPGRADES.piggy_bank.carryoverRatesByLevel;
+      const curr = Math.round(arr[level] * 100);
+      if (isMaxed) return `Current: ${curr}% cash carryover (Maxed)`;
+      const next = Math.round(arr[level + 1] * 100);
+      return `Current: ${curr}% → Next (Lv ${level + 1}): ${next}% carryover`;
+    }
+    case 'spare_change': {
+      const arr = UPGRADES.spare_change.refundChanceByLevel;
+      const curr = Math.round(arr[level] * 100);
+      if (isMaxed) return `Current: ${curr}% refund chance (Maxed)`;
+      const next = Math.round(arr[level + 1] * 100);
+      return level === 0
+        ? `Next (Lv 1): ${next}% refund chance`
+        : `Current: ${curr}% → Next (Lv ${level + 1}): ${next}% refund`;
+    }
+    case 'double_trouble': {
+      const arr = UPGRADES.double_trouble.doublePlaysPerShiftByLevel;
+      const curr = arr[level];
+      if (isMaxed) {
+        return `Current: First ${curr} plays/shift pay 2x (Maxed)`;
+      }
+      const next = arr[level + 1];
+      return level === 0
+        ? `Next (Lv 1): First ${next} ${next === 1 ? 'play' : 'plays'}/shift pays 2x`
+        : `Current: First ${curr} → Next (Lv ${level + 1}): First ${next} plays pay 2x`;
+    }
+  }
+}
+
 interface UpgradeCardRefs {
   levelText: HTMLSpanElement;
   pips: HTMLSpanElement[];
+  effectSummary: HTMLParagraphElement;
   buyButton: HTMLButtonElement;
   card: HTMLDivElement;
 }
@@ -112,20 +189,25 @@ export class UpgradeShopModal {
       desc.className = 'shop-card-desc';
       desc.textContent = cfg.description;
 
+      const effectSummary = doc.createElement('p');
+      effectSummary.className = 'shop-card-effect';
+      effectSummary.textContent = formatNextLevelSummary(upgradeId, 0);
+
       const buyButton = doc.createElement('button');
       buyButton.type = 'button';
       buyButton.className = 'ptw-btn ptw-btn--primary shop-buy-btn';
-      buyButton.textContent = `Buy — ${cfg.costs[0]} Tickets`;
+      buyButton.textContent = `Buy — ${cfg.costs[0].toLocaleString()} 🎟️`;
       buyButton.addEventListener('click', () => {
         this.onBuy?.(upgradeId);
       });
 
-      card.append(cardTop, pipsRow, desc, buyButton);
+      card.append(cardTop, pipsRow, desc, effectSummary, buyButton);
       grid.appendChild(card);
 
       this.cardRefs.set(upgradeId, {
         levelText,
         pips,
+        effectSummary,
         buyButton,
         card,
       });
@@ -164,7 +246,7 @@ export class UpgradeShopModal {
     if (!this.overlay) return;
 
     if (this.balanceValueEl) {
-      this.balanceValueEl.textContent = `Tickets: ${state.tickets}`;
+      this.balanceValueEl.textContent = `Tickets: ${state.tickets.toLocaleString()}`;
     }
 
     for (const upgradeId of UPGRADE_ORDER) {
@@ -182,12 +264,15 @@ export class UpgradeShopModal {
         refs.pips[i].classList.toggle('shop-pip--filled', i < level);
       }
 
+      refs.effectSummary.textContent = formatNextLevelSummary(upgradeId, level);
+      refs.effectSummary.classList.toggle('shop-card-effect--maxed', isMaxed);
+
       if (isMaxed) {
         refs.buyButton.textContent = 'MAXED';
         refs.buyButton.disabled = true;
       } else {
         const nextCost = cfg.costs[level];
-        refs.buyButton.textContent = `Buy — ${nextCost} Tickets`;
+        refs.buyButton.textContent = `Buy — ${nextCost.toLocaleString()} 🎟️`;
         refs.buyButton.disabled = state.tickets < nextCost;
       }
     }

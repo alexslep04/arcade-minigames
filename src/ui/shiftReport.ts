@@ -20,17 +20,25 @@ function formatTimeMMSS(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function signedCashClass(cents: number): string | undefined {
+  if (cents > 0) return 'report-value--positive';
+  if (cents < 0) return 'report-value--negative';
+  return undefined;
+}
+
 function createMetricRow(
   doc: Document,
   label: string,
   value: string,
   valueClass?: string,
+  rowClass?: string,
+  labelClass?: string,
 ): HTMLTableRowElement {
   const tr = doc.createElement('tr');
-  tr.className = 'report-row';
+  tr.className = rowClass ? `report-row ${rowClass}` : 'report-row';
 
   const th = doc.createElement('th');
-  th.className = 'report-label';
+  th.className = labelClass ? `report-label ${labelClass}` : 'report-label';
   th.scope = 'row';
   th.textContent = label;
 
@@ -44,6 +52,9 @@ function createMetricRow(
 
 const DEFAULT_FIRED_REMARK =
   'Quota missed. Please leave your visor and remaining dignity at the front counter.';
+
+const STRUGGLING_ARCADE_FIRED_MEMO =
+  'You failed to inflate the ticket numbers for our "Everyone Wins Tons of Tickets" promo. Management cannot fool the landlord or local press with a floor this dead—clear out your locker.';
 
 export class ShiftReportModal {
   private overlay: HTMLDivElement | null = null;
@@ -117,41 +128,115 @@ export class ShiftReportModal {
     remark.className = 'report-remark';
     remark.textContent = `"${report.remark}"`;
 
+    const meritCallout = doc.createElement('div');
+    meritCallout.className = 'report-merit-callout';
+    const meritTitle = doc.createElement('div');
+    meritTitle.className = 'report-merit-callout-title';
+    meritTitle.textContent = 'HR MERIT RAISE & PRODUCTIVITY NOTICE';
+    const meritBody = doc.createElement('p');
+    meritBody.className = 'report-merit-callout-body';
+    meritBody.textContent = report.meritRaiseNote;
+    meritCallout.append(meritTitle, meritBody);
+
     const table = doc.createElement('table');
     table.className = 'report-table';
     const tbody = doc.createElement('tbody');
 
-    const casinoClass =
-      report.casinoNetCents > 0
-        ? 'report-value--positive'
-        : report.casinoNetCents < 0
-          ? 'report-value--negative'
-          : undefined;
+    const playedMachines = ALL_MACHINE_IDS.filter(
+      (id) => (report.machinePlays[id] ?? 0) > 0,
+    );
 
-    const machineRows = ALL_MACHINE_IDS.filter(
-      (id) =>
-        (report.machinePlays[id] ?? 0) > 0 ||
-        id === 'snake' ||
-        id === 'brick_breaker',
-    ).map((id) =>
+    const machineSectionRow = doc.createElement('tr');
+    machineSectionRow.className = 'report-section-row';
+    const machineSectionHeader = doc.createElement('th');
+    machineSectionHeader.className = 'report-section-header';
+    machineSectionHeader.colSpan = 2;
+    machineSectionHeader.scope = 'colgroup';
+    machineSectionHeader.textContent = 'Arcade Machine Breakdown';
+    machineSectionRow.appendChild(machineSectionHeader);
+
+    const machineRows: HTMLTableRowElement[] = [];
+    if (playedMachines.length === 0) {
+      const emptyRow = doc.createElement('tr');
+      emptyRow.className = 'report-row report-machine-row report-machine-row--empty';
+      const emptyCell = doc.createElement('td');
+      emptyCell.className = 'report-machine-empty';
+      emptyCell.colSpan = 2;
+      emptyCell.textContent = 'No arcade machines played';
+      emptyRow.appendChild(emptyCell);
+      machineRows.push(emptyRow);
+    } else {
+      for (const id of playedMachines) {
+        const plays = report.machinePlays[id] ?? 0;
+        const tickets = report.machineTickets[id] ?? 0;
+        machineRows.push(
+          createMetricRow(
+            doc,
+            `${MACHINES[id].name}:`,
+            `${plays} plays · ${tickets.toLocaleString()} 🎟️`,
+            'report-machine-value',
+            'report-machine-row',
+            'report-machine-label',
+          ),
+        );
+      }
+    }
+
+    const hasCasinoActivity =
+      report.casinoNetCents !== 0 ||
+      report.blackjackNetCents !== 0 ||
+      report.rouletteNetCents !== 0 ||
+      report.slotsNetCents !== 0;
+
+    const casinoRows: HTMLTableRowElement[] = [
       createMetricRow(
         doc,
-        `${MACHINES[id].name} (Plays / Tickets)`,
-        `${report.machinePlays[id] ?? 0} plays / ${report.machineTickets[id] ?? 0} 🎟️`,
+        'Lucky Lounge Casino Net P&L',
+        formatSignedCash(report.casinoNetCents),
+        signedCashClass(report.casinoNetCents),
       ),
-    );
+    ];
+
+    if (hasCasinoActivity) {
+      casinoRows.push(
+        createMetricRow(
+          doc,
+          'Blackjack Net',
+          formatSignedCash(report.blackjackNetCents),
+          signedCashClass(report.blackjackNetCents),
+          'report-sub-row',
+          'report-sub-label',
+        ),
+        createMetricRow(
+          doc,
+          'Roulette Net',
+          formatSignedCash(report.rouletteNetCents),
+          signedCashClass(report.rouletteNetCents),
+          'report-sub-row',
+          'report-sub-label',
+        ),
+        createMetricRow(
+          doc,
+          'Slots Net',
+          formatSignedCash(report.slotsNetCents),
+          signedCashClass(report.slotsNetCents),
+          'report-sub-row',
+          'report-sub-label',
+        ),
+      );
+    }
 
     tbody.append(
       createMetricRow(
         doc,
         'Quota Met',
-        `${report.quota} 🎟️ Tickets`,
+        `${report.quota.toLocaleString()} 🎟️ Tickets`,
         'report-value--positive',
       ),
       createMetricRow(
         doc,
         'Excess Tickets Banked',
-        `${report.excessTicketsBanked} 🎟️ Tickets`,
+        `${report.excessTicketsBanked.toLocaleString()} 🎟️ Tickets`,
       ),
       createMetricRow(
         doc,
@@ -166,26 +251,18 @@ export class ShiftReportModal {
       createMetricRow(
         doc,
         'Tickets Earned',
-        `${report.ticketsEarned} 🎟️ Tickets`,
+        `${report.ticketsEarned.toLocaleString()} 🎟️ Tickets`,
       ),
+      machineSectionRow,
       ...machineRows,
-      createMetricRow(
-        doc,
-        'Lucky Lounge Net',
-        formatSignedCash(report.casinoNetCents),
-        casinoClass,
-      ),
+      ...casinoRows,
       createMetricRow(
         doc,
         'Free Plays & Refunds',
-        `${report.freePlaysTriggered} free / ${report.refundsTriggered} refunds`,
+        `${report.freePlaysTriggered.toLocaleString()} free / ${report.refundsTriggered.toLocaleString()} refunds`,
       ),
     );
     table.appendChild(tbody);
-
-    const meritNote = doc.createElement('p');
-    meritNote.className = 'report-remark';
-    meritNote.textContent = report.meritRaiseNote;
 
     const actions = doc.createElement('div');
     actions.className = 'report-actions';
@@ -198,7 +275,15 @@ export class ShiftReportModal {
     });
     actions.appendChild(nextBtn);
 
-    this.panel.append(memoBar, heading, badgeRow, remark, table, meritNote, actions);
+    this.panel.append(
+      memoBar,
+      heading,
+      badgeRow,
+      remark,
+      meritCallout,
+      table,
+      actions,
+    );
     this.overlay.classList.remove('is-hidden');
     this.openState = true;
   }
@@ -233,6 +318,16 @@ export class ShiftReportModal {
     remark.className = 'report-remark report-remark--fired';
     remark.textContent = `"${hrRemark}"`;
 
+    const firedCallout = doc.createElement('div');
+    firedCallout.className = 'report-merit-callout report-merit-callout--fired';
+    const firedCalloutTitle = doc.createElement('div');
+    firedCalloutTitle.className = 'report-merit-callout-title';
+    firedCalloutTitle.textContent = 'MANAGEMENT TERMINATION MEMO';
+    const firedCalloutBody = doc.createElement('p');
+    firedCalloutBody.className = 'report-merit-callout-body';
+    firedCalloutBody.textContent = STRUGGLING_ARCADE_FIRED_MEMO;
+    firedCallout.append(firedCalloutTitle, firedCalloutBody);
+
     const table = doc.createElement('table');
     table.className = 'report-table';
     const tbody = doc.createElement('tbody');
@@ -242,18 +337,18 @@ export class ShiftReportModal {
       createMetricRow(
         doc,
         `Shift #${state.shift} Quota Progress`,
-        `${state.tickets} / ${state.quota} 🎟️ Tickets`,
+        `${state.tickets.toLocaleString()} / ${state.quota.toLocaleString()} 🎟️ Tickets`,
         'report-value--negative',
       ),
       createMetricRow(
         doc,
         `Shift #${state.shift} Tickets Earned`,
-        `${playerShiftTickets} 🎟️ Tickets`,
+        `${playerShiftTickets.toLocaleString()} 🎟️ Tickets`,
       ),
       createMetricRow(
         doc,
         'Total Run Tickets Earned',
-        `${state.totalTicketsEarned} 🎟️ Tickets`,
+        `${state.totalTicketsEarned.toLocaleString()} 🎟️ Tickets`,
       ),
       createMetricRow(
         doc,
@@ -274,7 +369,7 @@ export class ShiftReportModal {
     });
     actions.appendChild(restartBtn);
 
-    this.panel.append(memoBar, heading, remark, table, actions);
+    this.panel.append(memoBar, heading, remark, firedCallout, table, actions);
     this.overlay.classList.remove('is-hidden');
     this.openState = true;
   }

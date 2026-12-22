@@ -121,7 +121,7 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  max-width: min(560px, calc(100vw - 440px));
+  max-width: min(720px, calc(100vw - 440px));
 }
 
 .hud-shift-row {
@@ -166,7 +166,15 @@ body {
   color: #fecaca;
 }
 
-.hud-event-badge {
+.hud-events-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.hud-event-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -174,31 +182,39 @@ body {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   background: var(--ptw-surface);
   border: 1px solid var(--ptw-border);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(6px);
 }
 
-.hud-event-badge--positive {
-  border-color: rgba(74, 222, 128, 0.55);
+.hud-event-pill--positive {
+  border-color: rgba(74, 222, 128, 0.65);
+  background: rgba(20, 83, 45, 0.45);
   color: var(--ptw-neon-green);
 }
 
-.hud-event-badge--negative {
-  border-color: rgba(248, 113, 113, 0.55);
+.hud-event-pill--negative {
+  border-color: rgba(248, 113, 113, 0.65);
+  background: rgba(127, 29, 29, 0.45);
   color: var(--ptw-neon-red);
 }
 
-.hud-event-badge--wildcard {
-  border-color: rgba(244, 114, 182, 0.65);
-  color: var(--ptw-neon-magenta);
+.hud-event-pill--wildcard {
+  border-color: rgba(251, 191, 36, 0.7);
+  background: rgba(120, 53, 15, 0.45);
+  color: var(--ptw-neon-amber);
+}
+
+.hud-event-name {
+  font-weight: 800;
 }
 
 .hud-event-effect {
   font-weight: 500;
   color: var(--ptw-text);
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
 .hud-bankrupt-banner {
@@ -475,19 +491,27 @@ body {
 
 .shop-pips {
   display: flex;
-  gap: 5px;
+  gap: 6px;
 }
 
 .shop-pip {
   flex: 1;
-  height: 5px;
+  height: 6px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.22);
+  background: rgba(148, 163, 184, 0.18);
+  border: 1px solid rgba(148, 163, 184, 0.25);
 }
 
 .shop-pip--filled {
   background: var(--ptw-neon-cyan);
+  border-color: rgba(34, 211, 238, 0.85);
   box-shadow: 0 0 8px rgba(34, 211, 238, 0.55);
+}
+
+.shop-card--maxed .shop-pip--filled {
+  background: var(--ptw-neon-green);
+  border-color: rgba(74, 222, 128, 0.85);
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.55);
 }
 
 .shop-card-desc {
@@ -496,6 +520,25 @@ body {
   font-size: 13px;
   line-height: 1.4;
   color: var(--ptw-text-muted);
+}
+
+.shop-card-effect {
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: rgba(34, 211, 238, 0.08);
+  border: 1px solid rgba(34, 211, 238, 0.24);
+  font-family: var(--ptw-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ptw-neon-cyan);
+}
+
+.shop-card-effect--maxed {
+  background: rgba(74, 222, 128, 0.1);
+  border-color: rgba(74, 222, 128, 0.35);
+  color: var(--ptw-neon-green);
 }
 
 .shop-buy-btn {
@@ -616,6 +659,39 @@ body {
   color: #7f1d1d;
 }
 
+.report-merit-callout {
+  margin: 0 0 16px;
+  padding: 11px 14px;
+  border-radius: 6px;
+  border: 1px solid #d97706;
+  border-left: 4px solid #b45309;
+  background: rgba(251, 191, 36, 0.14);
+  color: #451a03;
+}
+
+.report-merit-callout--fired {
+  border-color: #dc2626;
+  border-left-color: #991b1b;
+  background: rgba(220, 38, 38, 0.1);
+  color: #7f1d1d;
+}
+
+.report-merit-callout-title {
+  margin: 0 0 4px;
+  font-family: var(--ptw-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.report-merit-callout-body {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
 .report-table {
   width: 100%;
   border-collapse: collapse;
@@ -629,6 +705,56 @@ body {
 
 .report-row:last-child {
   border-bottom: none;
+}
+
+.report-section-row {
+  border-top: 1px solid #d6d3c4;
+  border-bottom: 1px dashed #d6d3c4;
+  background: rgba(28, 25, 23, 0.045);
+}
+
+.report-section-header {
+  text-align: left;
+  padding: 6px 8px;
+  font-family: var(--ptw-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #57534e;
+}
+
+.report-machine-row {
+  background: rgba(28, 25, 23, 0.025);
+}
+
+.report-machine-label {
+  padding-left: 14px;
+  font-size: 12px;
+  color: #44403c;
+}
+
+.report-machine-value {
+  padding-right: 6px;
+  font-size: 12px;
+}
+
+.report-machine-empty {
+  padding: 7px 14px;
+  font-size: 12px;
+  font-style: italic;
+  color: #78716c;
+}
+
+.report-sub-row {
+  background: rgba(28, 25, 23, 0.02);
+}
+
+.report-sub-label {
+  padding-left: 14px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #57534e;
 }
 
 .report-label {

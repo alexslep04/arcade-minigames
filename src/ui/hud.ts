@@ -27,15 +27,23 @@ function formatInGameClock(timeRemainingSeconds: number): string {
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
 }
 
+function formatEventName(
+  eventId: EventId,
+  jackpotMachineId: MachineId | null,
+): string {
+  const name = EVENTS[eventId].name;
+  if (eventId === 'jackpot_night' && jackpotMachineId) {
+    return `${name} (${MACHINES[jackpotMachineId].name})`;
+  }
+  return name;
+}
+
 function formatEventShortEffect(
   eventId: EventId,
   jackpotMachineId: MachineId | null,
 ): string {
   if (eventId === 'jackpot_night') {
-    const targetName = jackpotMachineId
-      ? MACHINES[jackpotMachineId].name
-      : 'Featured';
-    return `2.5x Tickets (${targetName})`;
+    return jackpotMachineId ? '2.5x Tickets' : '2.5x Tickets (Featured)';
   }
   if (eventId === 'free_samples') {
     return '1st Play Free/Machine';
@@ -72,9 +80,8 @@ export class HudView {
   private ticketsValueEl: HTMLSpanElement | null = null;
   private shiftBadgeEl: HTMLSpanElement | null = null;
   private phaseBadgeEl: HTMLSpanElement | null = null;
-  private eventBadgeEl: HTMLDivElement | null = null;
-  private eventNameEl: HTMLSpanElement | null = null;
-  private eventEffectEl: HTMLSpanElement | null = null;
+  private eventsRowEl: HTMLDivElement | null = null;
+  private lastEventsSignature: string | null = null;
   private bankruptBannerEl: HTMLDivElement | null = null;
   private toastContainerEl: HTMLDivElement | null = null;
   private crosshairEl: HTMLDivElement | null = null;
@@ -132,20 +139,15 @@ export class HudView {
 
     shiftRow.append(shiftBadge, phaseBadge);
 
-    const eventBadge = doc.createElement('div');
-    eventBadge.className = 'hud-event-badge is-hidden';
-    const eventName = doc.createElement('span');
-    eventName.className = 'hud-event-name';
-    const eventEffect = doc.createElement('span');
-    eventEffect.className = 'hud-event-effect';
-    eventBadge.append(eventName, eventEffect);
+    const eventsRow = doc.createElement('div');
+    eventsRow.className = 'hud-events-row is-hidden';
 
     const bankruptBanner = doc.createElement('div');
     bankruptBanner.className = 'hud-bankrupt-banner is-hidden';
     bankruptBanner.textContent =
       'OUT OF FUNDS — Report to the Manager behind the counter to clock out.';
 
-    topCenter.append(shiftRow, eventBadge, bankruptBanner);
+    topCenter.append(shiftRow, eventsRow, bankruptBanner);
 
     // Top-right: Transient toast area
     const toastContainer = doc.createElement('div');
@@ -168,9 +170,8 @@ export class HudView {
     this.ticketsValueEl = ticketsValue;
     this.shiftBadgeEl = shiftBadge;
     this.phaseBadgeEl = phaseBadge;
-    this.eventBadgeEl = eventBadge;
-    this.eventNameEl = eventName;
-    this.eventEffectEl = eventEffect;
+    this.eventsRowEl = eventsRow;
+    this.lastEventsSignature = null;
     this.bankruptBannerEl = bankruptBanner;
     this.toastContainerEl = toastContainer;
     this.crosshairEl = crosshair;
@@ -193,7 +194,7 @@ export class HudView {
     }
 
     if (this.ticketsValueEl) {
-      this.ticketsValueEl.textContent = `${state.tickets} / ${state.quota}`;
+      this.ticketsValueEl.textContent = `${state.tickets.toLocaleString()} / ${state.quota.toLocaleString()}`;
     }
 
     if (this.ticketsPillEl) {
@@ -221,23 +222,43 @@ export class HudView {
       }
     }
 
-    if (this.eventBadgeEl && this.eventNameEl && this.eventEffectEl) {
-      if (state.activeEvents.length > 0) {
-        const names = state.activeEvents.map((id) =>
-          EVENTS[id].name.toUpperCase(),
-        );
-        const effects = state.activeEvents.map((id) =>
-          formatEventShortEffect(id, state.jackpotMachineId),
-        );
-        const category =
-          state.activeEvents.length > 1
-            ? 'wildcard'
-            : EVENTS[state.activeEvents[0]].category;
-        this.eventNameEl.textContent = names.join(' + ');
-        this.eventEffectEl.textContent = effects.join(' | ');
-        this.eventBadgeEl.className = `hud-event-badge hud-event-badge--${category}`;
-      } else {
-        this.eventBadgeEl.className = 'hud-event-badge is-hidden';
+    if (this.eventsRowEl) {
+      const signature =
+        state.activeEvents.length > 0
+          ? `${state.activeEvents.join(',')}|${state.jackpotMachineId ?? ''}`
+          : '';
+      if (signature !== this.lastEventsSignature) {
+        this.lastEventsSignature = signature;
+        if (state.activeEvents.length === 0) {
+          this.eventsRowEl.replaceChildren();
+          this.eventsRowEl.className = 'hud-events-row is-hidden';
+        } else {
+          const doc = this.eventsRowEl.ownerDocument;
+          const pills = state.activeEvents.map((eventId) => {
+            const cfg = EVENTS[eventId];
+            const pill = doc.createElement('div');
+            pill.className = `hud-event-pill hud-event-pill--${cfg.category}`;
+
+            const nameEl = doc.createElement('span');
+            nameEl.className = 'hud-event-name';
+            nameEl.textContent = formatEventName(
+              eventId,
+              state.jackpotMachineId,
+            );
+
+            const effectEl = doc.createElement('span');
+            effectEl.className = 'hud-event-effect';
+            effectEl.textContent = formatEventShortEffect(
+              eventId,
+              state.jackpotMachineId,
+            );
+
+            pill.append(nameEl, effectEl);
+            return pill;
+          });
+          this.eventsRowEl.replaceChildren(...pills);
+          this.eventsRowEl.className = 'hud-events-row';
+        }
       }
     }
 
@@ -325,9 +346,8 @@ export class HudView {
     this.ticketsValueEl = null;
     this.shiftBadgeEl = null;
     this.phaseBadgeEl = null;
-    this.eventBadgeEl = null;
-    this.eventNameEl = null;
-    this.eventEffectEl = null;
+    this.eventsRowEl = null;
+    this.lastEventsSignature = null;
     this.bankruptBannerEl = null;
     this.toastContainerEl = null;
     this.crosshairEl = null;
