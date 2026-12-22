@@ -18,6 +18,13 @@ import {
 } from './config';
 import { getCombinedEventModifiers, rollShiftEvents } from './events';
 import { buildShiftReport } from './report';
+import {
+  clearRouletteBets,
+  createInitialRouletteState,
+  placeRouletteBet,
+  spinRoulette,
+} from './roulette';
+import { spinSlots } from './slots';
 import type {
   Action,
   BlackjackHandState,
@@ -26,7 +33,6 @@ import type {
   PlayerId,
   PlayerShiftStats,
   PlayerState,
-  RouletteState,
 } from './types';
 
 export function roundToNearestHalfDollar(cents: number): number {
@@ -76,16 +82,6 @@ function createInitialBlackjackState(): BlackjackHandState {
     betCents: 0,
     outcome: null,
     payoutCents: 0,
-  };
-}
-
-function createInitialRouletteState(): RouletteState {
-  return {
-    pendingBets: [],
-    lastWinningNumber: null,
-    lastWinningColor: null,
-    lastPayoutCents: 0,
-    lastTotalWageredCents: 0,
   };
 }
 
@@ -350,7 +346,8 @@ export function dispatch(
       if (
         !player ||
         player.activeMachine !== null ||
-        player.blackjack.phase === 'player_turn'
+        player.blackjack.phase === 'player_turn' ||
+        player.roulette.pendingBets.length > 0
       ) {
         return state;
       }
@@ -638,13 +635,24 @@ export function dispatch(
     case 'BJ_CANCEL_ACTIVE_HAND':
       return cancelActiveBlackjackHand(state, action.playerId);
 
-    // Casino actions implemented in Task 2
     case 'ROULETTE_PLACE_BET':
+      return placeRouletteBet(
+        state,
+        action.playerId,
+        action.betType,
+        action.amountCents,
+        action.straightNumber,
+      );
+
     case 'ROULETTE_CLEAR_BETS':
-    case 'ROULETTE_SPIN':
     case 'ROULETTE_CANCEL_BETS':
+      return clearRouletteBets(state, action.playerId);
+
+    case 'ROULETTE_SPIN':
+      return spinRoulette(state, action.playerId, rng);
+
     case 'SLOTS_SPIN':
-      return state;
+      return spinSlots(state, action.playerId, action.amountCents, rng);
 
     default:
       return state;
