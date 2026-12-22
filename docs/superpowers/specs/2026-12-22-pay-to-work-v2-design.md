@@ -1,7 +1,7 @@
-# Pay to Work — V2 Comprehensive Design Document
+# Pay to Work — V2 Comprehensive Design Document (Rev 2)
 
 **Date:** 2026-12-22  
-**Status:** Draft for Review & Refinement  
+**Status:** Revised Draft (incorporating user feedback)  
 **Working Title:** *Pay to Work*  
 **Baseline:** V1 Solo MVP on `main` (`4d3137c`)
 
@@ -9,178 +9,179 @@
 
 ## Status Legend
 
-Throughout this document, every feature and revision is tagged by decision status:
+Every requirement and idea in this document is tagged explicitly:
 
-- **✅ Confirmed Requirement** — Decided and locked in by the user; ready to plan when its milestone begins.
-- **💡 Proposed Feature** — Concrete proposal grounded in earlier brainstorming and the V1 architecture; open for adjustment before locking in.
-- **🧪 Needs Further Brainstorming** — Early idea with open design questions that must be resolved before planning or implementation.
-
----
-
-## 1. Intent & Why V2
-
-V1 proved the core solo loop: walking a 3D arcade in first-person, managing Cash vs. Tickets, playing Snake, Brick Breaker, and Blackjack, buying team-wide upgrades, surviving random events, and receiving an End-of-Shift Employee Report.
-
-Playtesting V1 surfaced concrete pacing, presentation, and balance improvements, alongside the bigger features intentionally deferred from V1 (larger arcade layout, expanded game roster, physical 3D casino tables, live cabinet screens, online co-op multiplayer, and optional chaos systems like stealing and security guards).
-
-Because V2 spans several large, independent subsystems, **Section 8 recommends splitting V2 into ordered sub-milestones (V2A → V2B → V2C)** so each phase stays shippable, testable, and fun on its own.
+- **✅ Confirmed Requirement** — Decided and locked in by the user.
+- **💡 Proposed Feature** — Concrete proposal grounded in the V1 architecture and prior sessions; ready to confirm or tweak.
+- **🧪 Needs Further Brainstorming** — Exploratory idea with open design questions that must be resolved before planning.
+- **⏭️ Deferred (V3 / Later Milestone)** — Intentionally pushed past V2 core development to keep scope clean and manageable.
 
 ---
 
-## 2. Storyline & Tone
+## 1. Intent & V2 Direction
+
+V1 proved the core solo loop. V2 focuses on **fleshing out the core gameplay, presentation, arcade atmosphere, and game variety first** — before focusing heavily on online multiplayer or high-complexity stealth/guard AI.
+
+- **✅ Core-first priority:** Polish pacing, economy, 3D world authenticity, live cabinet screens, physical 3D casino tables, general NPC life, and an expanded game roster before building out full multiplayer or security/stealth systems.
+- **✅ Multiplayer posture:** Not an immediate priority, though keeping the architecture clean so multiplayer (and a simple lobby screen) can be layered on without major rewrites remains a core constraint.
+- **⏭️ Deferred to later milestone (V3 / V2C):** Security guard pursuit/detention systems, stealing/pickpocketing, disguises, and NPC wagers (all documented in Section 7 so the V2 arcade layout and general NPCs support them cleanly later).
+
+---
+
+## 2. Storyline & Corporate Satire
 
 ### ✅ Confirmed Direction
-- **Premise:** The arcade is struggling financially. To fake hype and advertise the arcade as a place where *"everyone wins tons of tickets,"* the boss hands you a tiny daily "operating budget" and orders you to play the machines to pump up the ticket numbers.
-- **Ironic Progression:** Meeting your quota earns you a sarcastic *"raise"* (a tiny budget bump like `+$1.00`) paired with a much steeper ticket quota — punishing competence by making your job progressively harder.
-- **Failure Condition:** Missing the quota makes the boss furious and gets you **fired**, ending the run.
+- **Premise:** The arcade is struggling financially. To fake hype and advertise the arcade as a place where *"everyone wins tons of tickets,"* the boss gives you a tiny daily "operating budget" and orders you to play the machines to inflate ticket numbers.
+- **Ironic Progression:** Meeting your quota earns you a sarcastic *"raise"* (a tiny budget bump like `+$1.00`) paired with a brutal quota hike — punishing competence by making your job progressively harder.
+- **Failure Condition:** Failing to meet the quota angers the boss and gets you **fired**, ending the run.
 
 ### 💡 Proposed Flavor Integration
-- **Manager NPC dialogue:** Short, rotating corporate-satire quips on Clock-In, Early Clock-Out, and Quota Misses referencing the arcade's failing finances and marketing stunts.
-- **PA Announcements:** Tie random shift events to the struggling-arcade premise (e.g., *Inflation*: *"Corporate raised coin prices to pay the electric bill"*; *High Stakes*: *"The boss overvolted the cabinets for a promo commercial"*).
-- **Shift Reports & Termination Notices:** Frame daily budget increases as *"Congratulations on your $1.00 Merit Raise! Your new ticket quota has been adjusted accordingly."*
+- **Manager NPC dialogue:** Rotating corporate-satire lines on Clock-In, Early Clock-Out, and Quota Misses referencing the arcade's struggling finances and marketing stunts.
+- **PA Announcements & Shift Reports:** Frame daily budget bumps as *"Merit Raises"* paired with *"Mandatory Productivity Adjustments,"* and tie random events to corporate cost-cutting or publicity stunts.
 
 ---
 
-## 3. Core Loop, Economy & Pacing Revisions (From V1 Playtest)
+## 3. Core Loop, Economy & Pacing Revisions
 
 ### ✅ Confirmed Requirements
 1. **Permanent Team-Wide Upgrades with Aggressive Cost Scaling**
-   - Keep upgrades permanent for the current run and team-wide (bought with Tickets only).
-   - **Rebalance pricing:** Scale upgrade costs much more aggressively per level so high-impact upgrades (like *Ticket Printer*, *Loyalty Card*, and *Double Trouble*) don't trivialize early-to-mid shifts.
+   - Keep upgrades permanent for the current run and team-wide (bought with Tickets only, allowing continual upgrading up to caps).
+   - Use the **revised, steeper upgrade cost curve** below as the playtest starting point (all numbers remain in `src/sim/config.ts` for tuning).
 2. **1-Life Default for Arcade Minigames**
-   - Every arcade minigame defaults to **1 life** (with potential exceptions only where a game's design truly requires it).
-   - **Why:** Keeps plays short, high-stakes, and fast-paced, preventing repetitive 10-minute camping on a single machine (e.g., V1 Brick Breaker's 3 lives) and encouraging players to bounce between machines.
-3. **Standardized, Large Arcade Minigame Displays**
-   - Snake, Brick Breaker, and all future arcade minigames must share a **standardized cabinet overlay viewport** occupying most of the player's screen (consistent aspect ratio, responsive scaling to viewport height/width, unified header/footer HUD bar, consistent `Space` to start and `Esc` to exit).
+   - Every regular arcade minigame defaults to **1 life** (with potential exceptions only where a game's design warrants it).
+   - **Goal:** Short, fast-paced, engaging plays that encourage moving between machines instead of camping one cabinet for most of a 12-minute shift.
+3. **Standardized, Large Minigame Displays**
+   - Snake, Brick Breaker, and all future arcade minigames share a **consistent, large viewport display** occupying most of the player's screen (unified responsive frame, header/footer HUD, `Space` to start, `Esc` to exit).
+4. **Skill-Based Arcade vs. Dedicated Gambling Split**
+   - All regular arcade machines on the main floor are **skill-based** and award **Tickets**.
+   - All gambling games (**Blackjack**, **Roulette**, **Slots**) live strictly inside the **Lucky Lounge** gambling area and award **Cash only**.
 
-### 💡 Proposed Economy & Rebalancing Starting Point
-- **Brick Breaker V2 tuning:** `lives: 1` (down from 3), slightly higher brick ticket values or faster ball ramp so a sharp 30–60s run feels rewarding without dragging on.
-- **Proposed Aggressive Upgrade Cost Curve (subject to playtesting):**
-  - *Ticket Printer* (max 5, `+15%`/lv): `350 / 700 / 1,300 / 2,400 / 4,200 🎟️` (was `250 / 400 / 600 / 850 / 1,200`)
-  - *Deep Pockets* (max 5, `+$2.00`/lv): `300 / 650 / 1,200 / 2,200 / 3,800 🎟️` (was `200 / 350 / 550 / 800 / 1,100`)
-  - *Loyalty Card* (max 3, every 5th/4th/3rd play free): `350 / 850 / 1,800 🎟️` (was `200 / 450 / 800`)
-  - *Piggy Bank* (max 2, `75%` / `100%` cash carryover): `400 / 1,000 🎟️` (was `250 / 500`)
-  - *Spare Change* (max 3, `15% / 25% / 35%` refund): `250 / 650 / 1,400 🎟️` (was `150 / 350 / 650`)
-  - *Double Trouble* (max 2, first 1 / 2 plays `2×` tickets): `500 / 1,200 🎟️` (was `350 / 700`)
-- **Expanded Event Pool (💡 Proposed):** Scale beyond the 3 V1 events to 8–10 events (e.g., *Jackpot Night*, *Power Outage*, *Free Samples*, *Corporate Greed*, *One-Hit Wonder*) and enable **multi-event stacking** on later shifts (1 event on Shifts 2–3, 1–2 on Shifts 4–6, 2–3 on Shifts 7+), with conflict rules preventing impossible combos.
-- **Single-Use Consumables (🧪 Optional / Needs Confirmation):** Earlier brainstorming proposed one-shift consumables (*Golden Token*, *Lucky Ticket*, *Quota Coupon*). Keep deferred unless playtesting shows a need alongside permanent upgrades.
+### ✅ Approved Starting Upgrade Cost Curve *(Tunable via Playtesting)*
+
+| Upgrade | Max Lv | Revised Ticket Cost Curve | Team-Wide Effect |
+|---|---:|---|---|
+| **Ticket Printer** | 5 | `350 / 700 / 1,300 / 2,400 / 4,200` | `+15%` tickets per level |
+| **Deep Pockets** | 5 | `300 / 650 / 1,200 / 2,200 / 3,800` | `+$2.00` daily operating budget per level |
+| **Loyalty Card** | 3 | `350 / 850 / 1,800` | Every 5th / 4th / 3rd arcade play is free |
+| **Piggy Bank** | 2 | `400 / 1,000` | Unspent cash carryover `75%` / `100%` |
+| **Spare Change** | 3 | `250 / 650 / 1,400` | `15% / 25% / 35%` entry fee refund chance |
+| **Double Trouble** | 2 | `500 / 1,200` | First 1 / 2 arcade plays each shift pay `2×` tickets |
+
+### 💡 Proposed Event Expansion
+- Expand beyond the 3 V1 events (*Happy Hour*, *Inflation*, *High Stakes*) to ~8 events (e.g., *Jackpot Night*, *Power Outage*, *Free Samples*, *Corporate Greed*, *One-Hit Wonder*) with multi-event stacking on later shifts and conflict guards preventing impossible combos.
 
 ---
 
-## 4. 3D Arcade World, Live Cabinet Screens & Physical Casino Tables
+## 4. 3D Arcade World, Live Screens & Physical Casino Tables
 
 ### ✅ Confirmed Requirements
-1. **Live Physical Arcade Cabinet Screens**
-   - Every playable arcade cabinet's 3D screen must accurately mirror the active minigame in real time (not just a looping attract animation).
-   - When multiplayer arrives, teammates can walk up behind an occupied cabinet and watch the player's actual game live without entering the minigame overlay.
-2. **Physical 3D Casino Tables with Joinable Seats**
-   - Replace the full-screen 2D Blackjack modal with an **in-world 3D table experience**:
-     - Walk up to an available seat at the Blackjack table and press `[E]` to sit down.
-     - Camera smoothly transitions to a seated first-person view looking over the felt.
-     - Both the **dealer's cards** and **every seated player's cards** are physically rendered as 3D meshes on the table felt (face-down hole card flips physically on reveal).
-     - Compact HUD controls (wager buttons, Hit / Stand / Double Down / Leave Seat) sit along the bottom edge so the 3D table remains the centerpiece.
-   - **Reusable Table-Seat Pattern:** Build this as a shared **Seated Casino Table Framework** so all future gambling games (Roulette, Baccarat, etc.) automatically support multiple friends sitting at the same table and playing simultaneously against the house.
-3. **Larger, Authentic Multi-Zone Arcade Layout**
-   - Replace the V1 `16m × 12m` square box with a larger, authentic arcade floor plan:
-     - **Front Lobby & Prize Counter:** Manager desk, Prize Counter display wall, Overhead LED Quota Board, Time Clock.
-     - **Main Retro Arcade Hall:** Rows/islands of cabinets with neon aisle lighting and carpet walkways.
-     - **Skill / Reflex Wing:** Dedicated bay for fast reflex/aiming machines.
-     - **The Lucky Lounge (Back Alcove):** Velvet-curtained/archway casino zone with warm red/gold lighting, Blackjack table, future Roulette/Baccarat tables, and Slot machines.
-     - **Staff Room / Utility Hallway (for V2C+):** Space reserved for future disguise lockers, back-room NPCs, or security office.
-   - Continue routing all props through `AssetRegistry` so custom Blender `.glb` models drop in cleanly.
+1. **Larger, Authentic Multi-Zone Arcade Layout**
+   - Replace the V1 `16m × 12m` square room with a larger, authentic arcade floor plan:
+     - **Front Lobby & Counter:** Manager NPC, Prize Counter terminal, Overhead LED Quota Board, Time Clock.
+     - **Main Arcade Floor:** Aisles/islands of skill-based retro arcade cabinets with neon lighting and retro carpet.
+     - **The Lucky Lounge (Dedicated Gambling & Sketchy Hub):** Distinct darker red/gold zone housing **Blackjack**, **Roulette**, **Slots**, the **Loan Shark** (gambling boss), and space for future shady vendors.
+     - **Arcade Bathroom:** Built into the floor plan as a real room (serving as the location for changing clothes / equipping disguises in a later milestone).
+   - Continue routing all 3D props through `AssetRegistry` so custom Blender `.glb` models swap in cleanly.
+2. **Live Physical Arcade Cabinet Screens**
+   - Physical 3D arcade cabinet screens render the active minigame in real time (not just static/looping attract art), so teammates in multiplayer can walk up behind a cabinet and watch live without entering the minigame.
+3. **Physical 3D Seated Casino Tables**
+   - Walk up to an available seat at Blackjack (and future table games like Roulette) and press `[E]` to sit down.
+   - Camera smoothly frames the felt; both the **dealer's cards** and **all seated players' cards** are physically rendered as 3D objects on the table.
+   - Compact bottom-bar HUD handles wagers and actions so the 3D table stays front and center.
+   - Built as a **reusable Seated Table Framework** so friends can sit together and play simultaneously against the house when multiplayer is added.
 
-### 💡 Proposed Technical Design for Live Screens & Seated Tables
-- **Live Cabinet Screens:** Render each minigame to an offscreen `<canvas>` (e.g., `512×512` or `640×480`) and bind that same canvas as the 3D cabinet's `THREE.CanvasTexture` (`needsUpdate = true` while active). In solo mode, the standardized overlay mirrors that canvas; in multiplayer, the playing client broadcasts compact game-state snapshots (or low-rate canvas frames / deterministic state deltas) to nearby spectators' cabinet screens.
-- **Seated Casino Table:** Define `SeatAnchor` transforms (`position`, `lookTarget`, `cardSlots[]`) on each 3D table prop. Sitting disables walking physics, lerps the camera to the seat anchor, unlocks pointer for compact bottom-bar action clicks, and lets the player still see teammates sitting in neighboring seats and their physical cards on the felt.
+### 💡 Proposed Technical Design
+- **Live Cabinet Screens:** Render each minigame to an offscreen `<canvas>` bound directly to the cabinet mesh's `THREE.CanvasTexture` (`needsUpdate = true` while playing) and mirrored inside the standardized large viewport overlay.
+- **Seated Table Framework:** Each casino table defines `SeatAnchor` transforms (`position`, `lookTarget`, `cardSlots[]` / `betZones[]`) so Blackjack and Roulette share seat join/leave camera transitions, 3D felt rendering, and future multiplayer seat occupancy.
 
 ---
 
-## 5. Expanded Game Roster
+## 5. V2 Expanded Game Roster
 
-### ✅ Confirmed Direction
-- Add **more classic arcade games** (earning Tickets, 1 life by default, short 15–90s sessions, standardized large display).
-- Add **additional gambling games** (earning Cash only, using the physical 3D table / casino zone).
+### ✅ Confirmed V2 Game Targets
+- **5 new skill-based arcade games** (bringing total arcade machines from 2 → **7**, all 1-life default, short & fast-paced, Tickets only).
+- **2 new gambling games** in the **Lucky Lounge** (bringing total casino games from 1 → **3**, Cash only):
+  - **Roulette** (physical 3D table with spinning wheel & betting felt; supports simultaneous multi-seat betting)
+  - **Slots** (physical 3D slot cabinets inside the Lucky Lounge)
 
-### 💡 Proposed V2 Classic Arcade Additions
-| Game | Category | Core Loop & 1-Life Pacing | Base Cost |
-|---|---|---|---:|
-| **Space Shooter** *(Galaga / Invaders-style)* | Classic Arcade | Move left/right, shoot descending alien waves; 1 hit = game over. Escalating waves reward aggressive play. | `$1.00` |
-| **Whack-a-Mole** | Reflex | 45-second timed frenzy; hit pop-up targets with keyboard grid (`QWE/ASD/ZXC`) or mouse clicks; streak multiplier, bombs end run early. | `$1.00` |
-| **Stack Attack** | Timing | 1-button timing stacker; each layer speeds up; miss = run ends immediately, higher floors pay exponentially more tickets. | `$1.00` |
-| **Paddle / Pong Blitz** *(optional)* | Classic Arcade | 1-life rally against escalating AI paddle; each return adds tickets. | `$1.00` |
+### 💡 Proposed Candidates for the 5 New Skill-Based Arcade Games *(Final 3 Open to Selection)*
+1. **Space Shooter** *(Galaga / Space Invaders-style)* — Confirmed open/liked; 1 hit = game over, escalating alien waves.
+2. **Whack-a-Mole** — Confirmed open/liked; 30–45s reflex timer, combo multiplier, bombs end run early.
+3. **Stack Attack** *(proposed)* — Fast 1-button timing stacker; miss = instant end, exponential ticket payout for higher floors.
+4. **Asteroids / Laser Dodge** *(proposed)* — 360° or lane-based survival dodger; 1 hit = game over, tickets scale with seconds survived + pickups.
+5. **Skee-Ball / Basketball Hoops** *(proposed)* — 30–45s timed power/aim shot challenge with streak multipliers.
 
-### 💡 Proposed V2 Gambling Additions (Lucky Lounge — Cash Only)
-| Game | Table Type | Multiplayer Fit |
+*(Alternative classic skill candidates if preferred: Pac-Man-style Maze Runner, Frogger/Crossy Lane, Rhythm Tap, Pong Blitz.)*
+
+---
+
+## 6. General NPCs (V2) & Multiplayer Lobby (V2B)
+
+### ✅ Confirmed for V2: General NPC Mechanics
+- Populate the arcade with low-poly **Customer NPCs** who roam the floor, walk up to arcade cabinets and play them (creating a natural *"distracted"* state), and hang out in the Lucky Lounge.
+- Add the **Loan Shark NPC** inside the **Lucky Lounge** (acting as the gambling boss; full loan mechanics can ship in V2 or V2B alongside economy tuning).
+- Keep NPCs cleanly architected (navigation waypoints, state machine: `roaming | playing_machine | lounging`) so later stealing, witness alerts, and NPC wagers bolt straight onto them without rewrites.
+
+### ✅ Confirmed Direction for Multiplayer *(Lower Priority — V2B)*
+- **Not an immediate priority:** Flesh out the solo core loop, larger arcade, games, and NPCs first; layer multiplayer on cleanly afterward (or opportunistically if low-friction).
+- **Basic Lobby Screen:**
+  - **Start New Game / Play Solo**
+  - **Play with Friends** (host private lobby with join code)
+  - **Join Lobby** (enter join code)
+- **Server-authoritative Node.js + Colyseus:** Extract `src/sim/` into `packages/sim/` shared by server and client; 1–4 players, individual cash wallets, shared ticket pool/quota/upgrades/events, employee avatars, live cabinet screen spectating, multi-seat casino tables, cash transfers, and multi-employee Shift Reports.
+
+---
+
+## 7. Stealing, Security Guards, Disguises & NPC Wagers
+
+> **Status: ⏭️ Deferred to V3 / Later Milestone**  
+> Security guards, stealing/pickpocketing, disguises, and NPC wagers are explicitly deferred past V2 so the core arcade, games, and general NPCs land cleanly first. The design direction and open questions below are captured now so V2's layout (Lucky Lounge, Bathroom) and NPC system stay compatible.
+
+### ✅ Confirmed Design Direction (For Future Implementation)
+1. **Pickpocketing NPCs (Timing Minigame)**
+   - Hold `E` while standing behind an NPC to initiate pickpocketing.
+   - Displays a **rectangular horizontal timing bar** divided into sections representing different cash/ticket rewards; an indicator sweeps left-to-right and the player presses `Space` to stop it on a section.
+   - Players can only steal a **percentage** of an NPC's cash/tickets (default **10%**, with future upgrades increasing it to **25%** and **50%**).
+   - Distracted NPCs (playing arcade machines) have a lower chance of detecting the player.
+   - If caught by the NPC, they turn around, detain the player, or alert security guards with the player's description.
+2. **Security Guard Behavior**
+   - Patrol/roam the arcade like regular NPCs, but in much smaller numbers.
+   - **Pursuit AI:** Direct line of sight to a wanted player → sprint directly toward them with **unlimited stamina**. If line of sight is broken → move to the player's **last known location**.
+   - **Memory:** Once security has a player's description, they remember it for the **remainder of the shift** unless the player changes their appearance.
+3. **Disguises & Arcade Bathroom**
+   - Players use the **arcade bathroom** to change clothes and equip disguises.
+   - Changing clothes does **NOT** stop an active pursuit if a security guard still has direct line of sight.
+4. **Lucky Lounge Sketchy Ecosystem**
+   - **Loan Shark** sits in the Lucky Lounge as the gambling boss.
+   - A **Shady Vendor NPC** in the Lucky Lounge sells disguises in exchange for Cash.
+5. **Team Bailouts**
+   - **Team bailouts remain a feature** as an alternative to sitting in timeout for the remainder of the shift.
+
+### 🧪 Needs Further Brainstorming (Before V3 Planning)
+1. **Caught-Stealing Penalty & Balancing:**
+   - Earlier idea: guard forces a penalty minigame with a score threshold (pass → keep playing; fail → timeout for rest of shift), while always returning stolen loot + losing tickets.
+   - **Open:** Should the ticket fine be **half of the team's tickets** or a **fixed amount** (e.g., `1,000` tickets)? How should the penalty minigame interact with **team bailouts** (e.g., failing the minigame puts you in timeout, where teammates can still pay bail to free you)?
+2. **Skimming Coins from Arcade Machines:**
+   - Finding or acquiring a special key to skim coins from machines — how the key is obtained, what the skimming interaction/risk looks like, and cooldown/limits are still open.
+3. **Disguise Acquisition:**
+   - Winning shirts/sunglasses/accessories from a **claw machine** vs. buying disguises for Cash from the **Lucky Lounge vendor** (or combining both).
+4. **NPC Wagers:**
+   - Deferred to V3; exact wager challenges (chess puzzles, air hockey, etc.) and cash stakes TBD.
+
+---
+
+## 8. Recommended Milestone Roadmap
+
+| Milestone | Scope | Status |
 |---|---|---|
-| **European Roulette** | Physical 3D seated/standing table with spinning 3D wheel & betting felt | Multiple players place chips simultaneously on Red/Black, Odd/Even, Dozens, or Straight numbers before the dealer spins. |
-| **Slot Machine** | Physical 3D cabinet with spinning reels & pull lever | Fast solo/side-by-side cash gamble between arcade runs. |
-| **Baccarat** *(or High-Low)* | Physical 3D seated table (reuses Blackjack's 3D card-on-felt renderer) | All seated players bet Player / Banker / Tie on the same shared deal. |
+| **V1 (Shipped on `main`)** | Solo core loop, small 3D room, Snake, Brick Breaker, Blackjack (2D overlay), 6 team-wide upgrades, 3 events, Shift Report, sprint/jump. | ✅ Complete & pushed |
+| **V2A — Core Feel, Larger Arcade, Live Screens, 3D Casino & NPCs (Solo)** | Larger multi-zone arcade (with Lucky Lounge & Bathroom), struggling-arcade storyline/Manager/PA flavor, revised aggressive upgrade costs, 1-life default & standardized large minigame viewport, live real-time 3D cabinet screens, physical 3D seated Blackjack + **Roulette** + **Slots**, **5 new skill-based arcade games**, and **general roaming/playing NPCs** + Loan Shark presence. | 📋 Next to plan |
+| **V2B — Online Co-op Multiplayer (Colyseus)** | Basic Lobby screen (Solo / Play with Friends / Join Code), `packages/sim` + Colyseus server, 1–4 player avatars, live cabinet screen spectating, simultaneous multi-seat casino tables, cash transfers, multi-employee Shift Reports. | 🔜 After V2A |
+| **V3 — Stealth, Stealing, Security Guards, Disguises & NPC Wagers** | Resolve Section 7 open questions, then build pickpocketing timing bar, coin skimming, patrolling/pursuing security guards, bathroom disguises, penalty minigame + team bailouts, and NPC wagers. | ⏭️ Deferred |
 
 ---
 
-## 6. Online Cooperative Multiplayer (1–4 Players)
+## 9. Open Items Before Starting V2A Planning
 
-### ✅ Confirmed Requirements (Carried from V1 Spec)
-- **Server-authoritative Node.js + Colyseus** rooms; private lobbies with join codes; solo play uses the exact same simulation systems.
-- **Shared vs. Individual State:**
-  - Individual Cash wallets (with ability to hand/transfer cash to teammates).
-  - Shared Ticket pool, shared escalating Quota (scaled by player count), shared Team-Wide Upgrades, shared Random Shift Events.
-- **Social & Co-op Mechanics:**
-  - Low-poly employee avatars walking/sprinting/jumping around the arcade with nametags.
-  - Simultaneous play on different machines; physical cabinet occupation (1 player per arcade cabinet at a time) with live screen spectating.
-  - Simultaneous multi-seat casino play (Blackjack, Roulette).
-  - Team Clock-Out at the Manager once quota is met.
-  - Multi-employee **End-of-Shift Performance Report** table showing everyone's tickets, gambling P&L, and satirical titles (*Employee of the Month*, *Problem Gambler*, *Human ATM*, *Carried by Coworkers*, etc.).
-
-### 💡 Proposed Architecture Migration (Building on V1 Approach A)
-Because V1 kept `src/sim/` pure and keyed by `players: Record<PlayerId, PlayerState>`:
-- Extract `src/sim/` into `packages/sim/` shared between `packages/server/` (Colyseus room authority) and `packages/client/` (Vite + Three.js + Rapier).
-- Client sends `Action` messages to the Colyseus room; server validates and runs `dispatch()`, broadcasting authoritative state deltas to all connected clients.
-
----
-
-## 7. Stealing, NPCs & Security Guards
-
-> **Status: 🧪 Needs Further Brainstorming (Optional / Deferrable to V2C or V3)**  
-> Per user direction, these mechanics are exploratory and do **not** need to ship in the first V2 milestone if they add too much complexity before the arcade, games, and multiplayer are rock-solid.
-
-### 🧪 Ideas Captured So Far
-1. **Caught-Stealing Penalty Minigame (New Idea):**
-   - If a security guard catches you stealing:
-     1. **Immediate mandatory penalty (regardless of minigame outcome):** You return whatever you stole **AND** relinquish **half of your tickets**.
-     2. **Penalty Minigame:** The guard forces you into a high-stakes minigame with a specific score threshold.
-     3. **Pass:** You meet the score threshold → released back to the floor to keep playing.
-     4. **Fail:** You miss the score threshold → put in **timeout / detention for the remainder of the shift**.
-2. **Stealing & Detection Mechanics (Unfinalized Ideas):**
-   - **Distracted NPCs:** Customers actively playing arcade machines have a lower chance of noticing you stealing from them compared to idle/alert NPCs.
-   - **Witnesses:** Nearby NPCs who see you steal can alert a patrolling security guard.
-   - **Disguises / Changing Clothes:** Players could swap outfits (e.g., in the Staff Room) to clear suspicion or avoid being recognized by security guards.
-   - **Patrolling Security Guards:** Physical NPCs walking the arcade aisles, creating a stealth/risk-reward layer when players are desperate for cash.
-
-### 🧪 Open Questions to Brainstorm Before Designing This System
-1. **What does the stealing action itself look like?** (Timing bar minigame per NPC type? Quick hold-`E` pickpocket while staying behind them? Stealing cash from customers vs. skimming coins from machines?)
-2. **What does "half of your tickets" deduct in multiplayer?** Half of the *shared team ticket pool* (maximum comedy & teammate outrage!) or half of the *individual player's tickets earned this shift*?
-3. **Timeout vs. Teammate Bail:** Earlier brainstorming had teammates able to pay bail in tickets to free an arrested friend. With the new penalty minigame, should failing it be a **hard timeout for the rest of the shift**, or can teammates still bail you out at a steep ticket cost?
-4. **Disguise Rules:** How does changing clothes stay balanced (e.g., limited disguises per shift, cooldown, or guard still chases you if they have direct line of sight while changing)?
-5. **Desperation Ecosystem:** Should the **Loan Shark ("Frank")** and **NPC Wagers** live in the same milestone as Stealing/Guards, or come earlier/later?
-
----
-
-## 8. Recommended V2 Sub-Milestone Order & Approaches
-
-Trying to build larger world + physical 3D casino + live cabinet screens + 5 new games + Colyseus multiplayer + NPC/stealth AI all in one pass would create massive integration risk. Instead, here is the recommended 3-phase breakdown:
-
-| Milestone | Scope | Why This Order |
-|---|---|---|
-| **V2A — Arcade Polish, Live Screens, 3D Blackjack & Expanded Roster (Solo)** | Larger multi-zone arcade layout, storyline/Manager/PA flavor, aggressive upgrade cost rebalancing, 1-life default, standardized large minigame viewport, live 3D cabinet screens, physical 3D seated Blackjack table (Reusable Table Framework), + 2 new arcade games (e.g., Space Shooter, Whack-a-Mole) + 1 new casino game (e.g., Roulette or Slots). | Immediately upgrades the feel, pacing, and replayability of the playable solo game without networking overhead — and builds the exact 3D cabinet/table primitives multiplayer needs. |
-| **V2B — Online Co-op Multiplayer (Colyseus)** | Monorepo split (`packages/sim`, `packages/server`, `packages/client`), 1–4 player private lobbies with join codes, employee avatars, live cabinet screen spectating, multi-seat 3D casino tables, cash transfers, multi-employee Shift Reports. | Drops cleanly onto the already-proven V2A arcade and pure `sim/` layer. |
-| **V2C / V3 — Chaos Layer (NPCs, Stealing, Guards & Loan Shark)** | Dedicated brainstorming pass first to resolve Section 7's open questions, then implement patrolling guards, distracted/witness NPCs, stealing, disguises, and the guard penalty minigame. | Keeps stealth/AI complexity completely isolated until the core multiplayer arcade is fun and stable. |
-
----
-
-## 9. Decisions Needed Before Planning V2A
-
-Before drafting an implementation plan for **V2A**, confirm:
-1. Do you like the **V2A → V2B → V2C** milestone split (or do you want multiplayer in V2A before adding more games)?
-2. Which **2–3 new games** do you want first in V2A (e.g., Space Shooter + Whack-a-Mole + Roulette or Slots)?
-3. Do the **proposed aggressive upgrade cost curves** in Section 3 look like the right starting point for playtesting?
+Only one small decision is left before drafting the **V2A** implementation plan:
+1. **Pick the remaining 3 of the 5 new skill-based arcade games** (alongside **Space Shooter** and **Whack-a-Mole** — e.g., *Stack Attack*, *Laser Dodge / Asteroids*, *Skee-Ball / Basketball*, or your own picks), and confirm whether **Loan Shark** in V2A is just an atmospheric NPC in the Lucky Lounge or should already offer V2 loans.
