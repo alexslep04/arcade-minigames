@@ -727,3 +727,95 @@ body {
 .pause-actions .ptw-btn {
   width: 100%;
 }
+
+/* ==========================================================================
+   World Container & Click-to-Start Title Overlay
+   ========================================================================== */
+
+.world-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.title-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(
+    circle at center,
+    rgba(15, 18, 34, 0.72) 0%,
+    rgba(6, 8, 16, 0.92) 100%
+  );
+  backdrop-filter: blur(5px);
+  cursor: pointer;
+}
+
+.title-card {
+  width: min(520px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+  padding: 36px 32px;
+  border-radius: 16px;
+  background: rgba(12, 16, 28, 0.94);
+  border: 2px solid rgba(34, 211, 238, 0.55);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.75),
+    0 0 40px rgba(34, 211, 238, 0.2),
+    inset 0 0 28px rgba(244, 114, 182, 0.08);
+}
+
+.title-kicker {
+  font-family: var(--ptw-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--ptw-neon-magenta);
+  text-transform: uppercase;
+}
+
+.title-heading {
+  margin: 0;
+  font-size: 46px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1.05;
+  color: var(--ptw-neon-cyan);
+  text-shadow:
+    0 0 18px rgba(34, 211, 238, 0.55),
+    0 4px 16px rgba(0, 0, 0, 0.65);
+}
+
+.title-subtitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ptw-text-muted);
+}
+
+.title-start-btn {
+  margin-top: 8px;
+  min-width: 220px;
+  padding: 13px 26px;
+  font-size: 16px;
+  letter-spacing: 0.05em;
+  box-shadow: 0 0 22px rgba(34, 211, 238, 0.35);
+}
+
+.title-controls {
+  margin: 6px 0 0;
+  padding-top: 14px;
+  width: 100%;
+  border-top: 1px solid var(--ptw-border);
+  font-family: var(--ptw-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--ptw-text-muted);
+}
