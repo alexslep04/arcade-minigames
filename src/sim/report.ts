@@ -1,16 +1,54 @@
-import type { GameState, PlayerId, PlayerShiftStats, ShiftReport } from './types';
+import {
+  ALL_MACHINE_IDS,
+  getShiftSchedule,
+  HR_MERIT_RAISE_REMARKS,
+} from './config';
+import type {
+  GameState,
+  MachineId,
+  PlayerId,
+  PlayerShiftStats,
+  ShiftReport,
+} from './types';
 
-const EMPTY_SHIFT_STATS: PlayerShiftStats = {
-  ticketsEarned: 0,
-  snakePlays: 0,
-  brickBreakerPlays: 0,
-  snakeTickets: 0,
-  brickBreakerTickets: 0,
-  blackjackHandsPlayed: 0,
-  blackjackNetCents: 0,
-  freePlaysTriggered: 0,
-  refundsTriggered: 0,
-  cashSpentCents: 0,
+function createEmptyMachineCounts(): Record<MachineId, number> {
+  return {
+    snake: 0,
+    brick_breaker: 0,
+    space_shooter: 0,
+    whack_a_mole: 0,
+    stack_attack: 0,
+    laser_dodge: 0,
+    pong_blitz: 0,
+  };
+}
+
+function createEmptyShiftStats(): PlayerShiftStats {
+  return {
+    ticketsEarned: 0,
+    machinePlays: createEmptyMachineCounts(),
+    machineTickets: createEmptyMachineCounts(),
+    blackjackHandsPlayed: 0,
+    blackjackNetCents: 0,
+    rouletteSpins: 0,
+    rouletteNetCents: 0,
+    slotsSpins: 0,
+    slotsNetCents: 0,
+    casinoNetCents: 0,
+    freePlaysTriggered: 0,
+    refundsTriggered: 0,
+    cashSpentCents: 0,
+  };
+}
+
+const MACHINE_SPECIALIST_TITLES: Record<MachineId, string> = {
+  snake: 'Snake Charmer',
+  brick_breaker: 'Wall Breaker',
+  space_shooter: 'Star Pilot',
+  whack_a_mole: 'Mole Menace',
+  stack_attack: 'Tower Architect',
+  laser_dodge: 'Laser Ghost',
+  pong_blitz: 'Paddle Prodigy',
 };
 
 const TITLE_REMARKS: Record<string, string> = {
@@ -22,6 +60,16 @@ const TITLE_REMARKS: Record<string, string> = {
     'Your dedication to pixelated reptiles has been noted in your permanent file.',
   'Wall Breaker':
     'Management appreciates your enthusiasm for smashing corporate barriers.',
+  'Star Pilot':
+    'Marketing used your Space Shooter high score on three flyers without asking.',
+  'Mole Menace':
+    'Your aggressive mallet form has been flagged as both alarming and productive.',
+  'Tower Architect':
+    'You stacked blocks with the cold precision of an unpaid intern chasing a dream.',
+  'Laser Ghost':
+    'HR is investigating how you dodged both neon lasers and unpaid overtime.',
+  'Paddle Prodigy':
+    'Endless high-speed rallies are the exact hustle this sinking arcade needs.',
   Overachiever:
     'Exceeding quota sets an unrealistic standard for your coworkers. Keep it up.',
   'Bare Minimum':
@@ -41,17 +89,18 @@ export function selectEmployeeTitle(
   ticketsEarned: number,
   timeRemainingSeconds: number,
 ): string {
-  if (stats.blackjackNetCents >= 1000) {
+  if (stats.casinoNetCents >= 1000) {
     return 'High Roller';
   }
-  if (stats.blackjackNetCents <= -500) {
+  if (stats.casinoNetCents <= -500) {
     return 'Problem Gambler';
   }
-  if (ticketsEarned > 0 && stats.snakeTickets / ticketsEarned >= 0.75) {
-    return 'Snake Charmer';
-  }
-  if (ticketsEarned > 0 && stats.brickBreakerTickets / ticketsEarned >= 0.75) {
-    return 'Wall Breaker';
+  if (ticketsEarned > 0) {
+    for (const machineId of ALL_MACHINE_IDS) {
+      if ((stats.machineTickets[machineId] ?? 0) / ticketsEarned >= 0.75) {
+        return MACHINE_SPECIALIST_TITLES[machineId];
+      }
+    }
   }
   if (ticketsEarned >= quota * 1.5) {
     return 'Overachiever';
@@ -65,6 +114,25 @@ export function selectEmployeeTitle(
   return 'Adequate Cog';
 }
 
+function buildMeritRaiseNote(shift: number, passed: boolean): string {
+  if (!passed) {
+    return 'Merit raise revoked due to immediate termination. Please vacate the lobby.';
+  }
+  const currentSchedule = getShiftSchedule(shift);
+  const nextSchedule = getShiftSchedule(shift + 1);
+  const budgetDeltaCents =
+    nextSchedule.baseBudgetCents - currentSchedule.baseBudgetCents;
+  const remark =
+    HR_MERIT_RAISE_REMARKS[
+      Math.max(0, shift - 1) % HR_MERIT_RAISE_REMARKS.length
+    ];
+  const raisePart =
+    budgetDeltaCents > 0
+      ? `+$${(budgetDeltaCents / 100).toFixed(2)} daily budget "merit raise"`
+      : '$0.00 daily budget adjustment';
+  return `${remark} (${raisePart} · Next shift base quota: ${nextSchedule.quota.toLocaleString()} tickets.)`;
+}
+
 export function buildShiftReport(
   state: GameState,
   playerId: PlayerId,
@@ -72,14 +140,16 @@ export function buildShiftReport(
   cashCarriedOverCents: number,
   excessTickets: number,
 ): ShiftReport {
-  const stats = state.players[playerId]?.shiftStats ?? EMPTY_SHIFT_STATS;
+  const stats = state.players[playerId]?.shiftStats ?? createEmptyShiftStats();
   const title = selectEmployeeTitle(
     stats,
     state.quota,
     stats.ticketsEarned,
     state.timeRemainingSeconds,
   );
-  const remark = passed ? (TITLE_REMARKS[title] ?? TITLE_REMARKS['Adequate Cog']) : FIRED_REMARK;
+  const remark = passed
+    ? (TITLE_REMARKS[title] ?? TITLE_REMARKS['Adequate Cog'])
+    : FIRED_REMARK;
 
   return {
     shift: state.shift,
@@ -90,14 +160,16 @@ export function buildShiftReport(
     cashCarriedOverCents,
     timeRemainingSeconds: state.timeRemainingSeconds,
     ticketsEarned: stats.ticketsEarned,
-    snakePlays: stats.snakePlays,
-    brickBreakerPlays: stats.brickBreakerPlays,
-    snakeTickets: stats.snakeTickets,
-    brickBreakerTickets: stats.brickBreakerTickets,
+    machinePlays: { ...stats.machinePlays },
+    machineTickets: { ...stats.machineTickets },
+    casinoNetCents: stats.casinoNetCents,
     blackjackNetCents: stats.blackjackNetCents,
+    rouletteNetCents: stats.rouletteNetCents,
+    slotsNetCents: stats.slotsNetCents,
     freePlaysTriggered: stats.freePlaysTriggered,
     refundsTriggered: stats.refundsTriggered,
     title,
     remark,
+    meritRaiseNote: buildMeritRaiseNote(state.shift, passed),
   };
 }

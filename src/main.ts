@@ -121,9 +121,15 @@ async function bootstrap(): Promise<void> {
   };
 
   const showActiveEventAnnouncement = (): void => {
-    if (!state.activeEvent) return;
+    if (state.activeEvents.length === 0) return;
     sound.playPaChime();
-    hud.showToast(EVENTS[state.activeEvent].paAnnouncement, 6000);
+    for (const eventId of state.activeEvents) {
+      let message = EVENTS[eventId].paAnnouncement;
+      if (eventId === 'jackpot_night' && state.jackpotMachineId) {
+        message += ` Featured cabinet: ${MACHINES[state.jackpotMachineId].name}!`;
+      }
+      hud.showToast(message, 6000);
+    }
   };
 
   const unmountActiveMinigame = (): void => {
@@ -410,7 +416,8 @@ async function bootstrap(): Promise<void> {
 
       const machineId: MachineId = hitId;
       const player = state.players[LOCAL_PLAYER_ID];
-      const wasFree = isNextArcadePlayFree(state);
+      const wasLoyaltyFree = isNextArcadePlayFree(state);
+      const wasFree = isNextArcadePlayFree(state, machineId);
       const costCents = getEffectiveMachineCostCents(state, machineId);
 
       if (!wasFree && (!player || player.cashCents < costCents)) {
@@ -432,8 +439,10 @@ async function bootstrap(): Promise<void> {
       }
 
       sound.playCoinInsert();
-      if (wasFree) {
+      if (wasLoyaltyFree) {
         hud.showToast('Loyalty Card: FREE PLAY!');
+      } else if (wasFree) {
+        hud.showToast('Free Samples: FREE PLAY!');
       }
 
       setMode('minigame');

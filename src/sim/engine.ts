@@ -6,14 +6,17 @@ import {
   standBlackjack,
 } from './blackjack';
 import {
+  ALL_MACHINE_IDS,
   getShiftSchedule,
   LOCAL_PLAYER_ID,
   MACHINES,
   MIN_BLACKJACK_BET_CENTS,
+  ROULETTE_CONFIG,
   SHIFT_DURATION_SECONDS,
+  SLOTS_CONFIG,
   UPGRADES,
 } from './config';
-import { getEventModifiers, rollShiftEvent } from './events';
+import { getCombinedEventModifiers, rollShiftEvents } from './events';
 import { buildShiftReport } from './report';
 import type {
   Action,
@@ -23,9 +26,8 @@ import type {
   PlayerId,
   PlayerShiftStats,
   PlayerState,
+  RouletteState,
 } from './types';
-
-const MACHINE_IDS = Object.keys(MACHINES) as MachineId[];
 
 export function roundToNearestHalfDollar(cents: number): number {
   return Math.round(cents / 50) * 50;
@@ -35,15 +37,30 @@ export function floorToHalfDollar(cents: number): number {
   return Math.floor(cents / 50) * 50;
 }
 
+function createEmptyMachineRecord(): Record<MachineId, number> {
+  return {
+    snake: 0,
+    brick_breaker: 0,
+    space_shooter: 0,
+    whack_a_mole: 0,
+    stack_attack: 0,
+    laser_dodge: 0,
+    pong_blitz: 0,
+  };
+}
+
 function createEmptyShiftStats(): PlayerShiftStats {
   return {
     ticketsEarned: 0,
-    snakePlays: 0,
-    brickBreakerPlays: 0,
-    snakeTickets: 0,
-    brickBreakerTickets: 0,
+    machinePlays: createEmptyMachineRecord(),
+    machineTickets: createEmptyMachineRecord(),
     blackjackHandsPlayed: 0,
     blackjackNetCents: 0,
+    rouletteSpins: 0,
+    rouletteNetCents: 0,
+    slotsSpins: 0,
+    slotsNetCents: 0,
+    casinoNetCents: 0,
     freePlaysTriggered: 0,
     refundsTriggered: 0,
     cashSpentCents: 0,
@@ -62,11 +79,23 @@ function createInitialBlackjackState(): BlackjackHandState {
   };
 }
 
+function createInitialRouletteState(): RouletteState {
+  return {
+    pendingBets: [],
+    lastWinningNumber: null,
+    lastWinningColor: null,
+    lastPayoutCents: 0,
+    lastTotalWageredCents: 0,
+  };
+}
+
 function createPlayerState(id: PlayerId, cashCents: number): PlayerState {
   return {
     id,
     cashCents,
     blackjack: createInitialBlackjackState(),
+    roulette: createInitialRouletteState(),
+    lastSlotsResult: null,
     activeMachine: null,
     shiftStats: createEmptyShiftStats(),
   };
@@ -81,8 +110,9 @@ export function createInitialState(_rng?: () => number): GameState {
     tickets: 0,
     quota: schedule.quota,
     baseBudgetCents: schedule.baseBudgetCents,
-    activeEvent: null,
-    lastEvent: null,
+    activeEvents: [],
+    lastEvents: [],
+    jackpotMachineId: null,
     upgrades: {
       ticket_printer: 0,
       deep_pockets: 0,
@@ -93,6 +123,7 @@ export function createInitialState(_rng?: () => number): GameState {
     },
     teamArcadePlaysThisRun: 0,
     teamArcadePlaysThisShift: 0,
+    teamMachinePlaysThisShift: createEmptyMachineRecord(),
     players: {
       [LOCAL_PLAYER_ID]: createPlayerState(LOCAL_PLAYER_ID, schedule.baseBudgetCents),
     },
@@ -102,27 +133,46 @@ export function createInitialState(_rng?: () => number): GameState {
   };
 }
 
-export function isNextArcadePlayFree(state: GameState): boolean {
+export function isNextArcadePlayFree(
+  state: GameState,
+  machineId?: MachineId,
+): boolean {
   const level = state.upgrades.loyalty_card;
-  if (level <= 0) {
-    return false;
+  if (level > 0) {
+    const everyNth = UPGRADES.loyalty_card.everyNthPlayByLevel[level] ?? 0;
+    if (everyNth > 0 && (state.teamArcadePlaysThisRun + 1) % everyNth === 0) {
+      return true;
+    }
   }
-  const everyNth = UPGRADES.loyalty_card.everyNthPlayByLevel[level] ?? 0;
-  if (everyNth <= 0) {
-    return false;
+  if (
+    machineId !== undefined &&
+    state.activeEvents.includes('free_samples') &&
+    (state.teamMachinePlaysThisShift[machineId] ?? 0) === 0
+  ) {
+    return true;
   }
-  return (state.teamArcadePlaysThisRun + 1) % everyNth === 0;
+  return false;
 }
 
 export function getEffectiveMachineCostCents(
   state: GameState,
   machineId: MachineId,
 ): number {
-  if (isNextArcadePlayFree(state)) {
+  if (isNextArcadePlayFree(state, machineId)) {
     return 0;
   }
   const baseCost = MACHINES[machineId].baseCostCents;
-  const { costMultiplier } = getEventModifiers(state.activeEvent);
+  const { costMultiplier, freeFirstPlay } = getCombinedEventModifiers(
+    state.activeEvents,
+    {
+      machineId,
+      jackpotMachineId: state.jackpotMachineId,
+      machinePlaysThisShift: state.teamMachinePlaysThisShift[machineId] ?? 0,
+    },
+  );
+  if (freeFirstPlay) {
+    return 0;
+  }
   return Math.max(50, roundToNearestHalfDollar(baseCost * costMultiplier));
 }
 
@@ -130,13 +180,25 @@ export function calculateTicketPayout(
   state: GameState,
   baseTickets: number,
   isDoubleTrouble = false,
+  machineId?: MachineId,
+  priorMachinePlaysThisShift?: number,
 ): number {
   if (baseTickets <= 0) {
     return 0;
   }
   const printerMultiplier =
     1 + state.upgrades.ticket_printer * UPGRADES.ticket_printer.bonusPerLevel;
-  const { ticketMultiplier } = getEventModifiers(state.activeEvent);
+  const machinePlays =
+    priorMachinePlaysThisShift !== undefined
+      ? priorMachinePlaysThisShift
+      : machineId !== undefined
+        ? (state.teamMachinePlaysThisShift[machineId] ?? 0)
+        : undefined;
+  const { ticketMultiplier } = getCombinedEventModifiers(state.activeEvents, {
+    machineId,
+    jackpotMachineId: state.jackpotMachineId,
+    machinePlaysThisShift: machinePlays,
+  });
   const doubleMultiplier = isDoubleTrouble ? 2 : 1;
   return Math.round(
     baseTickets * printerMultiplier * ticketMultiplier * doubleMultiplier,
@@ -157,12 +219,19 @@ export function isBankrupt(state: GameState, playerId: PlayerId): boolean {
   if (player.blackjack.phase === 'player_turn') {
     return false;
   }
+  if (player.roulette.pendingBets.length > 0) {
+    return false;
+  }
   if (isNextArcadePlayFree(state)) {
     return false;
   }
 
-  let cheapestCost = MIN_BLACKJACK_BET_CENTS;
-  for (const machineId of MACHINE_IDS) {
+  let cheapestCost = Math.min(
+    MIN_BLACKJACK_BET_CENTS,
+    ROULETTE_CONFIG.minBetCents,
+    ...SLOTS_CONFIG.betPresetsCents,
+  );
+  for (const machineId of ALL_MACHINE_IDS) {
     const cost = getEffectiveMachineCostCents(state, machineId);
     if (cost < cheapestCost) {
       cheapestCost = cost;
@@ -286,8 +355,8 @@ export function dispatch(
         return state;
       }
 
-      const wasFree = isNextArcadePlayFree(state);
       const costCents = getEffectiveMachineCostCents(state, action.machineId);
+      const wasFree = costCents === 0;
       if (player.cashCents < costCents) {
         return state;
       }
@@ -298,6 +367,8 @@ export function dispatch(
         ] ?? 0;
       const isDoubleTrouble =
         state.teamArcadePlaysThisShift < doubleTroubleCount;
+      const priorMachinePlaysThisShift =
+        state.teamMachinePlaysThisShift[action.machineId] ?? 0;
 
       const updatedPlayer: PlayerState = {
         ...player,
@@ -307,6 +378,7 @@ export function dispatch(
           paidCents: costCents,
           wasFree,
           isDoubleTrouble,
+          priorMachinePlaysThisShift,
         },
         shiftStats: {
           ...player.shiftStats,
@@ -320,6 +392,10 @@ export function dispatch(
         ...state,
         teamArcadePlaysThisRun: state.teamArcadePlaysThisRun + 1,
         teamArcadePlaysThisShift: state.teamArcadePlaysThisShift + 1,
+        teamMachinePlaysThisShift: {
+          ...state.teamMachinePlaysThisShift,
+          [action.machineId]: priorMachinePlaysThisShift + 1,
+        },
         players: {
           ...state.players,
           [action.playerId]: updatedPlayer,
@@ -342,12 +418,17 @@ export function dispatch(
 
       const active = player.activeMachine;
       const forfeited = Boolean(action.forfeited);
+      const priorPlays =
+        active.priorMachinePlaysThisShift ??
+        Math.max(0, (state.teamMachinePlaysThisShift[action.machineId] ?? 1) - 1);
       const ticketsAwarded = forfeited
         ? 0
         : calculateTicketPayout(
             state,
             Math.max(0, action.baseTickets),
             active.isDoubleTrouble,
+            action.machineId,
+            priorPlays,
           );
 
       const refundChance =
@@ -362,8 +443,6 @@ export function dispatch(
       const refundCents = shouldRefund ? active.paidCents : 0;
 
       const stats = player.shiftStats;
-      const isSnake = action.machineId === 'snake';
-      const isBrickBreaker = action.machineId === 'brick_breaker';
 
       const updatedPlayer: PlayerState = {
         ...player,
@@ -372,11 +451,15 @@ export function dispatch(
         shiftStats: {
           ...stats,
           ticketsEarned: stats.ticketsEarned + ticketsAwarded,
-          snakePlays: stats.snakePlays + (isSnake ? 1 : 0),
-          brickBreakerPlays: stats.brickBreakerPlays + (isBrickBreaker ? 1 : 0),
-          snakeTickets: stats.snakeTickets + (isSnake ? ticketsAwarded : 0),
-          brickBreakerTickets:
-            stats.brickBreakerTickets + (isBrickBreaker ? ticketsAwarded : 0),
+          machinePlays: {
+            ...stats.machinePlays,
+            [action.machineId]: (stats.machinePlays[action.machineId] ?? 0) + 1,
+          },
+          machineTickets: {
+            ...stats.machineTickets,
+            [action.machineId]:
+              (stats.machineTickets[action.machineId] ?? 0) + ticketsAwarded,
+          },
           refundsTriggered: stats.refundsTriggered + (shouldRefund ? 1 : 0),
         },
       };
@@ -424,30 +507,42 @@ export function dispatch(
         };
       }
 
-      // Timer hit 0: return any unfinished Blackjack bets and evaluate the shift.
+      // Timer hit 0: return any unfinished Blackjack & Roulette bets and evaluate the shift.
       const settledPlayers: Record<PlayerId, PlayerState> = {};
       for (const [id, player] of Object.entries(state.players)) {
-        if (player.blackjack.phase === 'player_turn' && player.blackjack.betCents > 0) {
-          settledPlayers[id] = {
-            ...player,
-            cashCents: player.cashCents + player.blackjack.betCents,
-            blackjack: {
-              ...player.blackjack,
-              phase: 'betting',
-              playerHand: [],
-              dealerHand: [],
-              betCents: 0,
-              outcome: null,
-              payoutCents: 0,
-            },
-            activeMachine: null,
-          };
-        } else {
-          settledPlayers[id] = {
-            ...player,
-            activeMachine: null,
-          };
-        }
+        const bjRefund =
+          player.blackjack.phase === 'player_turn' && player.blackjack.betCents > 0
+            ? player.blackjack.betCents
+            : 0;
+        const rouletteRefund = player.roulette.pendingBets.reduce(
+          (sum, bet) => sum + bet.amountCents,
+          0,
+        );
+
+        settledPlayers[id] = {
+          ...player,
+          cashCents: player.cashCents + bjRefund + rouletteRefund,
+          blackjack:
+            bjRefund > 0
+              ? {
+                  ...player.blackjack,
+                  phase: 'betting',
+                  playerHand: [],
+                  dealerHand: [],
+                  betCents: 0,
+                  outcome: null,
+                  payoutCents: 0,
+                }
+              : player.blackjack,
+          roulette:
+            rouletteRefund > 0
+              ? {
+                  ...player.roulette,
+                  pendingBets: [],
+                }
+              : player.roulette,
+          activeMachine: null,
+        };
       }
 
       const expiredState: GameState = {
@@ -471,8 +566,25 @@ export function dispatch(
       const deepPocketsBonusCents =
         state.upgrades.deep_pockets * UPGRADES.deep_pockets.bonusCentsPerLevel;
       const dailyBudgetCents = schedule.baseBudgetCents + deepPocketsBonusCents;
-      const previousEvent = state.activeEvent ?? state.lastEvent;
-      const nextEvent = rollShiftEvent(nextShift, previousEvent, rng);
+      const previousEvents =
+        state.activeEvents.length > 0 ? state.activeEvents : state.lastEvents;
+      const nextEvents = rollShiftEvents(nextShift, previousEvents, rng);
+      const { quotaMultiplier } = getCombinedEventModifiers(nextEvents);
+      const effectiveQuota =
+        quotaMultiplier === 1
+          ? schedule.quota
+          : Math.round((schedule.quota * quotaMultiplier) / 50) * 50;
+      const jackpotMachineId = nextEvents.includes('jackpot_night')
+        ? ALL_MACHINE_IDS[
+            Math.max(
+              0,
+              Math.min(
+                ALL_MACHINE_IDS.length - 1,
+                Math.floor(rng() * ALL_MACHINE_IDS.length),
+              ),
+            )
+          ]
+        : null;
 
       const updatedPlayers: Record<PlayerId, PlayerState> = {};
       for (const [id, player] of Object.entries(state.players)) {
@@ -488,6 +600,8 @@ export function dispatch(
             outcome: null,
             payoutCents: 0,
           },
+          roulette: createInitialRouletteState(),
+          lastSlotsResult: null,
           activeMachine: null,
           shiftStats: createEmptyShiftStats(),
         };
@@ -498,11 +612,13 @@ export function dispatch(
         phase: 'pre_shift',
         shift: nextShift,
         timeRemainingSeconds: SHIFT_DURATION_SECONDS,
-        quota: schedule.quota,
+        quota: effectiveQuota,
         baseBudgetCents: schedule.baseBudgetCents,
-        activeEvent: nextEvent,
-        lastEvent: previousEvent,
+        activeEvents: nextEvents,
+        lastEvents: [...previousEvents],
+        jackpotMachineId,
         teamArcadePlaysThisShift: 0,
+        teamMachinePlaysThisShift: createEmptyMachineRecord(),
         players: updatedPlayers,
       };
     }
@@ -521,6 +637,14 @@ export function dispatch(
 
     case 'BJ_CANCEL_ACTIVE_HAND':
       return cancelActiveBlackjackHand(state, action.playerId);
+
+    // Casino actions implemented in Task 2
+    case 'ROULETTE_PLACE_BET':
+    case 'ROULETTE_CLEAR_BETS':
+    case 'ROULETTE_SPIN':
+    case 'ROULETTE_CANCEL_BETS':
+    case 'SLOTS_SPIN':
+      return state;
 
     default:
       return state;

@@ -116,6 +116,7 @@ export class InteractableManager {
       case 'snake':
       case 'brick_breaker': {
         const label = id === 'snake' ? 'Snake' : 'Brick Breaker';
+        const machineId = id as MachineId;
         if (isNextArcadePlayFree(state)) {
           return {
             id,
@@ -123,7 +124,14 @@ export class InteractableManager {
             actionable: true,
           };
         }
-        const costCents = getEffectiveMachineCostCents(state, id as MachineId);
+        if (isNextArcadePlayFree(state, machineId)) {
+          return {
+            id,
+            prompt: `[E] Play ${label} — FREE (Free Samples)`,
+            actionable: true,
+          };
+        }
+        const costCents = getEffectiveMachineCostCents(state, machineId);
         const cashCents = state.players[playerId]?.cashCents ?? 0;
         const price = formatDollars(costCents);
         if (cashCents >= costCents) {

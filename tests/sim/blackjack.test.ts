@@ -183,6 +183,7 @@ describe('Natural Blackjack payouts and resolution', () => {
     expect(player.cashCents).toBe(1150);
     expect(player.shiftStats.blackjackHandsPlayed).toBe(1);
     expect(player.shiftStats.blackjackNetCents).toBe(150);
+    expect(player.shiftStats.casinoNetCents).toBe(150);
     expect(player.shiftStats.cashSpentCents).toBe(100);
     expect(next.totalCashGambledCents).toBe(100);
     expect(next.tickets).toBe(120);

@@ -9,13 +9,34 @@ import {
   calculateTicketPayout,
   isBankrupt,
 } from '../../src/sim/engine';
-import { rollShiftEvent, getEventModifiers } from '../../src/sim/events';
-import { LOCAL_PLAYER_ID, SHIFT_DURATION_SECONDS } from '../../src/sim/config';
-import type { GameState } from '../../src/sim/types';
+import {
+  areEventsConflicting,
+  getCombinedEventModifiers,
+  getEventCountForShift,
+  rollShiftEvents,
+} from '../../src/sim/events';
+import {
+  ALL_MACHINE_IDS,
+  LOCAL_PLAYER_ID,
+  SHIFT_DURATION_SECONDS,
+} from '../../src/sim/config';
+import type { EventId, GameState, MachineId } from '../../src/sim/types';
 
 function withState(overrides: Partial<GameState>): GameState {
   const base = createInitialState();
   return { ...base, ...overrides };
+}
+
+function makeAllMachinesPlayed(count = 1): Record<MachineId, number> {
+  return {
+    snake: count,
+    brick_breaker: count,
+    space_shooter: count,
+    whack_a_mole: count,
+    stack_attack: count,
+    laser_dodge: count,
+    pong_blitz: count,
+  };
 }
 
 describe('sim rounding helpers', () => {
@@ -30,32 +51,153 @@ describe('sim rounding helpers', () => {
   });
 });
 
-describe('sim events', () => {
-  it('returns null event on shift 1 and never repeats previous event on shift 2+', () => {
-    expect(rollShiftEvent(1, null, () => 0)).toBeNull();
+describe('sim stacked events', () => {
+  it('follows the shift count curve: Shift 1 = 0, Shifts 2-3 = 1, Shifts 4-6 = 1-2, Shifts 7+ = 2-3', () => {
+    expect(getEventCountForShift(1, () => 0)).toBe(0);
+    expect(getEventCountForShift(1, () => 0.99)).toBe(0);
 
-    const first = rollShiftEvent(2, null, () => 0);
-    expect(first).toBe('happy_hour');
+    expect(getEventCountForShift(2, () => 0)).toBe(1);
+    expect(getEventCountForShift(3, () => 0.99)).toBe(1);
 
-    const second = rollShiftEvent(3, 'happy_hour', () => 0);
-    expect(second).not.toBe('happy_hour');
-    expect(['inflation', 'high_stakes']).toContain(second);
+    expect(getEventCountForShift(4, () => 0.1)).toBe(1);
+    expect(getEventCountForShift(4, () => 0.9)).toBe(2);
+    expect(getEventCountForShift(6, () => 0.1)).toBe(1);
+    expect(getEventCountForShift(6, () => 0.9)).toBe(2);
 
-    const third = rollShiftEvent(4, 'high_stakes', () => 0.99);
-    expect(third).not.toBe('high_stakes');
-    expect(['happy_hour', 'inflation']).toContain(third);
+    expect(getEventCountForShift(7, () => 0.1)).toBe(2);
+    expect(getEventCountForShift(7, () => 0.9)).toBe(3);
+    expect(getEventCountForShift(12, () => 0.9)).toBe(3);
   });
 
-  it('returns neutral modifiers for null event and configured modifiers for active events', () => {
-    expect(getEventModifiers(null)).toEqual({ costMultiplier: 1, ticketMultiplier: 1 });
-    expect(getEventModifiers('happy_hour')).toEqual({ costMultiplier: 0.5, ticketMultiplier: 1 });
-    expect(getEventModifiers('inflation')).toEqual({ costMultiplier: 1.5, ticketMultiplier: 1 });
-    expect(getEventModifiers('high_stakes')).toEqual({ costMultiplier: 2, ticketMultiplier: 2.5 });
+  it('detects all configured conflicting event pairs symmetrically', () => {
+    expect(areEventsConflicting('happy_hour', 'inflation')).toBe(true);
+    expect(areEventsConflicting('inflation', 'happy_hour')).toBe(true);
+    expect(areEventsConflicting('happy_hour', 'high_stakes')).toBe(true);
+    expect(areEventsConflicting('inflation', 'high_stakes')).toBe(true);
+    expect(areEventsConflicting('free_samples', 'happy_hour')).toBe(true);
+    expect(areEventsConflicting('ticket_flood', 'high_stakes')).toBe(true);
+    expect(areEventsConflicting('happy_hour', 'ticket_flood')).toBe(false);
+    expect(areEventsConflicting('jackpot_night', 'corporate_greed')).toBe(false);
+  });
+
+  it('rollShiftEvents enforces shift count curve, avoids repeats, and NEVER returns conflicting or duplicate pairs', () => {
+    expect(rollShiftEvents(1, [], () => 0)).toEqual([]);
+
+    const shift2 = rollShiftEvents(2, [], () => 0);
+    expect(shift2).toHaveLength(1);
+
+    const shift3 = rollShiftEvents(3, shift2, () => 0);
+    expect(shift3).toHaveLength(1);
+    expect(shift3[0]).not.toBe(shift2[0]);
+
+    // Deterministic seeded LCG stress test across 200 rolls on shifts 2..10
+    let seed = 1337;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) % 0x100000000;
+      return seed / 0x100000000;
+    };
+
+    let prev: EventId[] = [];
+    for (let i = 0; i < 200; i++) {
+      const shift = (i % 9) + 2; // shifts 2..10
+      const rolled = rollShiftEvents(shift, prev, rng);
+
+      if (shift <= 3) {
+        expect(rolled.length).toBe(1);
+      } else if (shift <= 6) {
+        expect(rolled.length).toBeGreaterThanOrEqual(1);
+        expect(rolled.length).toBeLessThanOrEqual(2);
+      } else {
+        expect(rolled.length).toBeGreaterThanOrEqual(2);
+        expect(rolled.length).toBeLessThanOrEqual(3);
+      }
+
+      // No duplicates
+      expect(new Set(rolled).size).toBe(rolled.length);
+
+      // Zero conflicting pairs
+      for (let a = 0; a < rolled.length; a++) {
+        for (let b = a + 1; b < rolled.length; b++) {
+          expect(areEventsConflicting(rolled[a], rolled[b])).toBe(false);
+        }
+      }
+
+      prev = rolled;
+    }
+  });
+
+  it('computes combined modifiers for all 8 events including per-machine mechanics', () => {
+    expect(getCombinedEventModifiers([])).toEqual({
+      costMultiplier: 1,
+      ticketMultiplier: 1,
+      quotaMultiplier: 1,
+      freeFirstPlay: false,
+    });
+    expect(getCombinedEventModifiers(['happy_hour'])).toEqual({
+      costMultiplier: 0.5,
+      ticketMultiplier: 1,
+      quotaMultiplier: 1,
+      freeFirstPlay: false,
+    });
+    expect(getCombinedEventModifiers(['inflation', 'corporate_greed'])).toEqual({
+      costMultiplier: 1.5,
+      ticketMultiplier: 1,
+      quotaMultiplier: 1.2,
+      freeFirstPlay: false,
+    });
+    expect(getCombinedEventModifiers(['high_stakes'])).toEqual({
+      costMultiplier: 2,
+      ticketMultiplier: 2.5,
+      quotaMultiplier: 1,
+      freeFirstPlay: false,
+    });
+    expect(getCombinedEventModifiers(['ticket_flood'])).toEqual({
+      costMultiplier: 1,
+      ticketMultiplier: 1.5,
+      quotaMultiplier: 1,
+      freeFirstPlay: false,
+    });
+    expect(
+      getCombinedEventModifiers(['jackpot_night'], {
+        machineId: 'space_shooter',
+        jackpotMachineId: 'space_shooter',
+      }).ticketMultiplier,
+    ).toBe(2.5);
+    expect(
+      getCombinedEventModifiers(['jackpot_night'], {
+        machineId: 'snake',
+        jackpotMachineId: 'space_shooter',
+      }).ticketMultiplier,
+    ).toBe(1);
+    expect(
+      getCombinedEventModifiers(['free_samples'], {
+        machineId: 'snake',
+        machinePlaysThisShift: 0,
+      }).freeFirstPlay,
+    ).toBe(true);
+    expect(
+      getCombinedEventModifiers(['free_samples'], {
+        machineId: 'snake',
+        machinePlaysThisShift: 1,
+      }).freeFirstPlay,
+    ).toBe(false);
+    expect(
+      getCombinedEventModifiers(['one_hit_wonder'], {
+        machineId: 'snake',
+        machinePlaysThisShift: 0,
+      }).ticketMultiplier,
+    ).toBe(2);
+    expect(
+      getCombinedEventModifiers(['one_hit_wonder'], {
+        machineId: 'snake',
+        machinePlaysThisShift: 1,
+      }).ticketMultiplier,
+    ).toBe(0.75);
   });
 });
 
 describe('sim engine initial state & START_RUN', () => {
-  it('creates Shift 1 pre_shift state with $10.00 cash, 0 tickets, 500 quota, null event, 720s timer', () => {
+  it('creates Shift 1 pre_shift state with empty stacked events, roulette/slots state, and 7-machine counters', () => {
     const state = createInitialState();
     expect(state.phase).toBe('pre_shift');
     expect(state.shift).toBe(1);
@@ -63,10 +205,14 @@ describe('sim engine initial state & START_RUN', () => {
     expect(state.tickets).toBe(0);
     expect(state.quota).toBe(500);
     expect(state.baseBudgetCents).toBe(1000);
-    expect(state.activeEvent).toBeNull();
-    expect(state.lastEvent).toBeNull();
+    expect(state.activeEvents).toEqual([]);
+    expect(state.lastEvents).toEqual([]);
+    expect(state.jackpotMachineId).toBeNull();
+    expect(Object.keys(state.teamMachinePlaysThisShift)).toEqual([...ALL_MACHINE_IDS]);
     expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
     expect(state.players[LOCAL_PLAYER_ID].activeMachine).toBeNull();
+    expect(state.players[LOCAL_PLAYER_ID].roulette.pendingBets).toEqual([]);
+    expect(state.players[LOCAL_PLAYER_ID].lastSlotsResult).toBeNull();
     expect(state.lastReport).toBeNull();
   });
 
@@ -75,34 +221,35 @@ describe('sim engine initial state & START_RUN', () => {
       phase: 'fired',
       shift: 4,
       tickets: 999,
+      activeEvents: ['inflation'],
       teamArcadePlaysThisRun: 12,
     });
     const reset = dispatch(dirty, { type: 'START_RUN' });
     expect(reset.phase).toBe('pre_shift');
     expect(reset.shift).toBe(1);
     expect(reset.tickets).toBe(0);
+    expect(reset.activeEvents).toEqual([]);
     expect(reset.teamArcadePlaysThisRun).toBe(0);
     expect(reset.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
   });
 });
 
 describe('BUY_UPGRADE', () => {
-  it('deducts tickets and increments upgrade level during pre_shift', () => {
+  it('deducts revised V2A ticket costs and increments upgrade level during pre_shift', () => {
     const start = withState({ tickets: 500 });
     const next = dispatch(start, {
       type: 'BUY_UPGRADE',
       playerId: LOCAL_PLAYER_ID,
       upgradeId: 'ticket_printer',
     });
-    expect(next.tickets).toBe(250);
+    expect(next.tickets).toBe(150); // 500 - 350
     expect(next.upgrades.ticket_printer).toBe(1);
-    // Input state is not mutated
     expect(start.tickets).toBe(500);
     expect(start.upgrades.ticket_printer).toBe(0);
   });
 
   it('rejects upgrade purchase when insufficient tickets, at max level, or outside pre_shift', () => {
-    const lowTickets = withState({ tickets: 100 });
+    const lowTickets = withState({ tickets: 300 }); // ticket_printer lv1 is now 350
     expect(
       dispatch(lowTickets, {
         type: 'BUY_UPGRADE',
@@ -134,12 +281,51 @@ describe('BUY_UPGRADE', () => {
   });
 });
 
-describe('getEffectiveMachineCostCents & Loyalty Card', () => {
+describe('getEffectiveMachineCostCents, Loyalty Card & Free Samples', () => {
   it('applies event multipliers to machine entry costs', () => {
-    expect(getEffectiveMachineCostCents(withState({ activeEvent: null }), 'snake')).toBe(100);
-    expect(getEffectiveMachineCostCents(withState({ activeEvent: 'happy_hour' }), 'snake')).toBe(50);
-    expect(getEffectiveMachineCostCents(withState({ activeEvent: 'inflation' }), 'brick_breaker')).toBe(150);
-    expect(getEffectiveMachineCostCents(withState({ activeEvent: 'high_stakes' }), 'snake')).toBe(200);
+    expect(getEffectiveMachineCostCents(withState({ activeEvents: [] }), 'snake')).toBe(100);
+    expect(getEffectiveMachineCostCents(withState({ activeEvents: ['happy_hour'] }), 'snake')).toBe(50);
+    expect(getEffectiveMachineCostCents(withState({ activeEvents: ['inflation'] }), 'brick_breaker')).toBe(150);
+    expect(getEffectiveMachineCostCents(withState({ activeEvents: ['high_stakes'] }), 'pong_blitz')).toBe(200);
+  });
+
+  it('free_samples makes first play on each machine free and charges normally on play 2', () => {
+    let state = withState({
+      phase: 'shift',
+      activeEvents: ['free_samples'],
+    });
+
+    expect(getEffectiveMachineCostCents(state, 'snake')).toBe(0);
+    expect(getEffectiveMachineCostCents(state, 'space_shooter')).toBe(0);
+
+    // Play 1 on snake is free
+    state = dispatch(state, {
+      type: 'PAY_MACHINE_ENTRY',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'snake',
+    });
+    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
+    expect(state.players[LOCAL_PLAYER_ID].activeMachine?.wasFree).toBe(true);
+    expect(state.players[LOCAL_PLAYER_ID].shiftStats.freePlaysTriggered).toBe(1);
+
+    state = dispatch(state, {
+      type: 'RECORD_ARCADE_RESULT',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'snake',
+      baseTickets: 40,
+    });
+
+    // Play 2 on snake charges normally, while space_shooter is still free!
+    expect(getEffectiveMachineCostCents(state, 'snake')).toBe(100);
+    expect(getEffectiveMachineCostCents(state, 'space_shooter')).toBe(0);
+
+    state = dispatch(state, {
+      type: 'PAY_MACHINE_ENTRY',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'snake',
+    });
+    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(900);
+    expect(state.players[LOCAL_PLAYER_ID].activeMachine?.wasFree).toBe(false);
   });
 
   it('makes every 5th / 4th / 3rd play free based on Loyalty Card level using teamArcadePlaysThisRun + 1', () => {
@@ -168,23 +354,84 @@ describe('getEffectiveMachineCostCents & Loyalty Card', () => {
   });
 });
 
-describe('calculateTicketPayout', () => {
+describe('calculateTicketPayout & per-machine events (one_hit_wonder, jackpot_night, ticket_flood)', () => {
   it('multiplies Ticket Printer, High Stakes, and Double Trouble correctly', () => {
     const state = withState({
-      activeEvent: 'high_stakes',
+      activeEvents: ['high_stakes'],
       upgrades: { ...createInitialState().upgrades, ticket_printer: 2 },
     });
     // base=100 * 1.3 * 2.5 * 2 = 650
-    expect(calculateTicketPayout(state, 100, true)).toBe(650);
+    expect(calculateTicketPayout(state, 100, true, 'snake')).toBe(650);
     // base=33 * 1.3 * 2.5 * 2 = 214.5 -> Math.round -> 215
-    expect(calculateTicketPayout(state, 33, true)).toBe(215);
+    expect(calculateTicketPayout(state, 33, true, 'snake')).toBe(215);
     // without Double Trouble: 100 * 1.3 * 2.5 = 325
-    expect(calculateTicketPayout(state, 100, false)).toBe(325);
+    expect(calculateTicketPayout(state, 100, false, 'snake')).toBe(325);
+  });
+
+  it('one_hit_wonder applies 2x tickets on play 1 of a machine and 0.75x on play 2+', () => {
+    let state = withState({
+      phase: 'shift',
+      activeEvents: ['one_hit_wonder'],
+    });
+
+    // Play 1 on laser_dodge -> 2x
+    state = dispatch(state, {
+      type: 'PAY_MACHINE_ENTRY',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'laser_dodge',
+    });
+    state = dispatch(state, {
+      type: 'RECORD_ARCADE_RESULT',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'laser_dodge',
+      baseTickets: 100,
+    });
+    expect(state.tickets).toBe(200);
+
+    // Play 2 on laser_dodge -> 0.75x
+    state = dispatch(state, {
+      type: 'PAY_MACHINE_ENTRY',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'laser_dodge',
+    });
+    state = dispatch(state, {
+      type: 'RECORD_ARCADE_RESULT',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'laser_dodge',
+      baseTickets: 100,
+    });
+    expect(state.tickets).toBe(275); // 200 + 75
+
+    // Play 1 on a different machine (whack_a_mole) -> still 2x!
+    state = dispatch(state, {
+      type: 'PAY_MACHINE_ENTRY',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'whack_a_mole',
+    });
+    state = dispatch(state, {
+      type: 'RECORD_ARCADE_RESULT',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'whack_a_mole',
+      baseTickets: 100,
+    });
+    expect(state.tickets).toBe(475); // 275 + 200
+  });
+
+  it('jackpot_night applies 2.5x tickets to jackpotMachineId only', () => {
+    const state = withState({
+      phase: 'shift',
+      activeEvents: ['jackpot_night'],
+      jackpotMachineId: 'stack_attack',
+    });
+
+    expect(calculateTicketPayout(state, 100, false, 'stack_attack')).toBe(250);
+    expect(calculateTicketPayout(state, 100, false, 'snake')).toBe(100);
+    expect(calculateTicketPayout(state, 100, false, 'pong_blitz')).toBe(100);
   });
 });
 
 describe('PAY_MACHINE_ENTRY & RECORD_ARCADE_RESULT', () => {
-  it('deducts cost, tracks Double Trouble, credits tickets, updates stats, and triggers Spare Change refund', () => {
+  it('deducts cost, tracks Double Trouble, credits tickets, updates per-machine stats, and triggers Spare Change refund', () => {
     let state = withState({
       phase: 'shift',
       upgrades: {
@@ -201,7 +448,7 @@ describe('PAY_MACHINE_ENTRY & RECORD_ARCADE_RESULT', () => {
     });
 
     expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(900);
-    expect(state.players[LOCAL_PLAYER_ID].activeMachine).toEqual({
+    expect(state.players[LOCAL_PLAYER_ID].activeMachine).toMatchObject({
       machineId: 'snake',
       paidCents: 100,
       wasFree: false,
@@ -209,6 +456,7 @@ describe('PAY_MACHINE_ENTRY & RECORD_ARCADE_RESULT', () => {
     });
     expect(state.teamArcadePlaysThisRun).toBe(1);
     expect(state.teamArcadePlaysThisShift).toBe(1);
+    expect(state.teamMachinePlaysThisShift.snake).toBe(1);
     expect(state.players[LOCAL_PLAYER_ID].shiftStats.cashSpentCents).toBe(100);
 
     // rng() = 0.10 < 0.15 -> triggers Spare Change refund
@@ -227,16 +475,16 @@ describe('PAY_MACHINE_ENTRY & RECORD_ARCADE_RESULT', () => {
     expect(state.tickets).toBe(100); // 50 * 2 (Double Trouble)
     expect(state.totalTicketsEarned).toBe(100);
     expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(1000); // refunded $1.00
-    expect(state.players[LOCAL_PLAYER_ID].shiftStats.snakePlays).toBe(1);
-    expect(state.players[LOCAL_PLAYER_ID].shiftStats.snakeTickets).toBe(100);
+    expect(state.players[LOCAL_PLAYER_ID].shiftStats.machinePlays.snake).toBe(1);
+    expect(state.players[LOCAL_PLAYER_ID].shiftStats.machineTickets.snake).toBe(100);
     expect(state.players[LOCAL_PLAYER_ID].shiftStats.ticketsEarned).toBe(100);
     expect(state.players[LOCAL_PLAYER_ID].shiftStats.refundsTriggered).toBe(1);
 
-    // Second play should NOT get Double Trouble (lv 1 is first 1 play)
+    // Second play on a new V2A machine should NOT get Double Trouble (lv 1 is first 1 play)
     state = dispatch(state, {
       type: 'PAY_MACHINE_ENTRY',
       playerId: LOCAL_PLAYER_ID,
-      machineId: 'brick_breaker',
+      machineId: 'space_shooter',
     });
     expect(state.players[LOCAL_PLAYER_ID].activeMachine?.isDoubleTrouble).toBe(false);
 
@@ -246,19 +494,18 @@ describe('PAY_MACHINE_ENTRY & RECORD_ARCADE_RESULT', () => {
       {
         type: 'RECORD_ARCADE_RESULT',
         playerId: LOCAL_PLAYER_ID,
-        machineId: 'brick_breaker',
+        machineId: 'space_shooter',
         baseTickets: 40,
       },
       () => 0.9,
     );
     expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(900);
-    expect(state.players[LOCAL_PLAYER_ID].shiftStats.brickBreakerPlays).toBe(1);
-    expect(state.players[LOCAL_PLAYER_ID].shiftStats.brickBreakerTickets).toBe(40);
+    expect(state.players[LOCAL_PLAYER_ID].shiftStats.machinePlays.space_shooter).toBe(1);
+    expect(state.players[LOCAL_PLAYER_ID].shiftStats.machineTickets.space_shooter).toBe(40);
     expect(state.players[LOCAL_PLAYER_ID].shiftStats.refundsTriggered).toBe(1);
   });
 
   it('does not trigger Spare Change refund on free plays or forfeited plays', () => {
-    // Free play via Loyalty Card
     let freeState = withState({
       phase: 'shift',
       teamArcadePlaysThisRun: 4, // play #5 is free at lv 1
@@ -289,7 +536,6 @@ describe('PAY_MACHINE_ENTRY & RECORD_ARCADE_RESULT', () => {
     expect(freeState.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
     expect(freeState.players[LOCAL_PLAYER_ID].shiftStats.refundsTriggered).toBe(0);
 
-    // Forfeited paid play
     let forfeitState = withState({
       phase: 'shift',
       upgrades: {
@@ -320,43 +566,74 @@ describe('PAY_MACHINE_ENTRY & RECORD_ARCADE_RESULT', () => {
 });
 
 describe('isBankrupt', () => {
-  it('accounts for Happy Hour, Loyalty Card free plays, normal/inflation shifts, and active games', () => {
+  it('accounts for 50c Roulette/Slots min bet, free_samples, Loyalty Card, and active games', () => {
     const base = createInitialState();
-    const lowCashPlayer = {
+    const zeroCashPlayer = {
+      ...base.players[LOCAL_PLAYER_ID],
+      cashCents: 0,
+    };
+    const fiftyCentsPlayer = {
       ...base.players[LOCAL_PLAYER_ID],
       cashCents: 50,
     };
 
-    const normal = withState({
+    // With 50 cents, player can still bet 50c at Roulette or Slots -> NOT bankrupt!
+    const fiftyNormal = withState({
       phase: 'shift',
       tickets: 100,
       quota: 500,
-      activeEvent: null,
-      players: { [LOCAL_PLAYER_ID]: lowCashPlayer },
+      activeEvents: [],
+      players: { [LOCAL_PLAYER_ID]: fiftyCentsPlayer },
     });
-    expect(isBankrupt(normal, LOCAL_PLAYER_ID)).toBe(true);
+    expect(isBankrupt(fiftyNormal, LOCAL_PLAYER_ID)).toBe(false);
 
-    const inflation = { ...normal, activeEvent: 'inflation' as const };
-    expect(isBankrupt(inflation, LOCAL_PLAYER_ID)).toBe(true);
+    // With 0 cents and no free plays -> bankrupt!
+    const zeroNormal = withState({
+      phase: 'shift',
+      tickets: 100,
+      quota: 500,
+      activeEvents: [],
+      players: { [LOCAL_PLAYER_ID]: zeroCashPlayer },
+    });
+    expect(isBankrupt(zeroNormal, LOCAL_PLAYER_ID)).toBe(true);
 
-    const happyHour = { ...normal, activeEvent: 'happy_hour' as const };
-    expect(isBankrupt(happyHour, LOCAL_PLAYER_ID)).toBe(false);
+    // With 0 cents under free_samples and at least one unplayed machine -> NOT bankrupt!
+    const freeSamplesUnplayed = {
+      ...zeroNormal,
+      activeEvents: ['free_samples'] as EventId[],
+      teamMachinePlaysThisShift: {
+        ...makeAllMachinesPlayed(1),
+        pong_blitz: 0, // 1 machine still free
+      },
+    };
+    expect(isBankrupt(freeSamplesUnplayed, LOCAL_PLAYER_ID)).toBe(false);
 
+    // Once all 7 machines have been played under free_samples with 0 cents -> bankrupt!
+    const freeSamplesAllPlayed = {
+      ...zeroNormal,
+      activeEvents: ['free_samples'] as EventId[],
+      teamMachinePlaysThisShift: makeAllMachinesPlayed(1),
+    };
+    expect(isBankrupt(freeSamplesAllPlayed, LOCAL_PLAYER_ID)).toBe(true);
+
+    // Loyalty Card free play prevents bankruptcy even at 0 cents
     const freeNext = {
-      ...normal,
-      upgrades: { ...normal.upgrades, loyalty_card: 1 },
+      ...zeroNormal,
+      upgrades: { ...zeroNormal.upgrades, loyalty_card: 1 },
       teamArcadePlaysThisRun: 4,
     };
     expect(isBankrupt(freeNext, LOCAL_PLAYER_ID)).toBe(false);
 
-    const quotaMet = { ...normal, tickets: 500 };
+    // Quota met prevents bankruptcy
+    const quotaMet = { ...zeroNormal, tickets: 500 };
     expect(isBankrupt(quotaMet, LOCAL_PLAYER_ID)).toBe(false);
 
+    // Active machine or active blackjack hand prevents bankruptcy
     const activeMachine = {
-      ...normal,
+      ...zeroNormal,
       players: {
         [LOCAL_PLAYER_ID]: {
-          ...lowCashPlayer,
+          ...zeroCashPlayer,
           activeMachine: {
             machineId: 'snake' as const,
             paidCents: 100,
@@ -369,12 +646,12 @@ describe('isBankrupt', () => {
     expect(isBankrupt(activeMachine, LOCAL_PLAYER_ID)).toBe(false);
 
     const activeBlackjack = {
-      ...normal,
+      ...zeroNormal,
       players: {
         [LOCAL_PLAYER_ID]: {
-          ...lowCashPlayer,
+          ...zeroCashPlayer,
           blackjack: {
-            ...lowCashPlayer.blackjack,
+            ...zeroCashPlayer.blackjack,
             phase: 'player_turn' as const,
           },
         },
@@ -392,7 +669,6 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
   });
 
   it('CLOCK_OUT passes shift when quota met, carries excess tickets and Piggy Bank cash floored to 50c', () => {
-    // Default Piggy Bank lv 0 (50%): $3.50 (350) * 0.5 = 175 -> floorToHalfDollar = 150
     const base = createInitialState();
     const lv0State = withState({
       phase: 'shift',
@@ -411,7 +687,6 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(lv0Report.lastReport?.excessTicketsBanked).toBe(150);
     expect(lv0Report.lastReport?.cashCarriedOverCents).toBe(150);
 
-    // Piggy Bank lv 1 (75%): 350 * 0.75 = 262.5 -> floorToHalfDollar = 250
     const lv1State = {
       ...lv0State,
       upgrades: { ...lv0State.upgrades, piggy_bank: 1 },
@@ -419,7 +694,6 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     const lv1Report = dispatch(lv1State, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
     expect(lv1Report.players[LOCAL_PLAYER_ID].cashCents).toBe(250);
 
-    // Piggy Bank lv 2 (100%): 350 * 1.0 = 350 -> 350
     const lv2State = {
       ...lv0State,
       upgrades: { ...lv0State.upgrades, piggy_bank: 2 },
@@ -461,15 +735,16 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(state.lastReport?.quotaMet).toBe(false);
   });
 
-  it('NEXT_SHIFT advances shift, adds budget + Deep Pockets onto carried cash, rolls event, and resets shift stats', () => {
+  it('NEXT_SHIFT advances shift, adds budget + Deep Pockets, rolls events, scales corporate_greed quota, and picks jackpotMachineId', () => {
     const base = createInitialState();
     const reportState = withState({
       phase: 'report',
       shift: 1,
       tickets: 120,
-      activeEvent: null,
+      activeEvents: [],
       teamArcadePlaysThisShift: 5,
       teamArcadePlaysThisRun: 5,
+      teamMachinePlaysThisShift: makeAllMachinesPlayed(1),
       upgrades: { ...base.upgrades, deep_pockets: 2 }, // +$4.00 (400 cents)
       players: {
         [LOCAL_PLAYER_ID]: {
@@ -478,12 +753,16 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
           shiftStats: {
             ...base.players[LOCAL_PLAYER_ID].shiftStats,
             ticketsEarned: 620,
-            snakePlays: 5,
+            machinePlays: {
+              ...base.players[LOCAL_PLAYER_ID].shiftStats.machinePlays,
+              snake: 5,
+            },
           },
         },
       },
     });
 
+    // rng() = 0 -> Shift 2 rolls 1 event: index 0 = 'happy_hour'
     const shift2 = dispatch(reportState, { type: 'NEXT_SHIFT' }, () => 0);
     expect(shift2.phase).toBe('pre_shift');
     expect(shift2.shift).toBe(2);
@@ -491,19 +770,28 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(shift2.baseBudgetCents).toBe(1000);
     // 250 carried + 1000 base + 400 Deep Pockets = 1650
     expect(shift2.players[LOCAL_PLAYER_ID].cashCents).toBe(1650);
-    expect(shift2.activeEvent).toBe('happy_hour');
+    expect(shift2.activeEvents).toEqual(['happy_hour']);
+    expect(shift2.jackpotMachineId).toBeNull();
     expect(shift2.timeRemainingSeconds).toBe(SHIFT_DURATION_SECONDS);
     expect(shift2.teamArcadePlaysThisShift).toBe(0);
     expect(shift2.teamArcadePlaysThisRun).toBe(5);
+    expect(shift2.teamMachinePlaysThisShift.snake).toBe(0);
     expect(shift2.players[LOCAL_PLAYER_ID].shiftStats.ticketsEarned).toBe(0);
-    expect(shift2.players[LOCAL_PLAYER_ID].shiftStats.snakePlays).toBe(0);
+    expect(shift2.players[LOCAL_PLAYER_ID].shiftStats.machinePlays.snake).toBe(0);
 
-    // Advance to shift 3 and verify event does not repeat 'happy_hour'
+    // Advance to shift 3 with rng selecting 'corporate_greed' (index 4 in 7 fresh events: inflation, high_stakes, jackpot_night, free_samples, corporate_greed, one_hit_wonder, ticket_flood)
     const shift2Report = { ...shift2, phase: 'report' as const };
-    const shift3 = dispatch(shift2Report, { type: 'NEXT_SHIFT' }, () => 0);
-    expect(shift3.shift).toBe(3);
-    expect(shift3.activeEvent).not.toBe('happy_hour');
-    expect(shift3.lastEvent).toBe('happy_hour');
+    const shift3Greed = dispatch(shift2Report, { type: 'NEXT_SHIFT' }, () => 4 / 7 + 0.01);
+    expect(shift3Greed.shift).toBe(3);
+    expect(shift3Greed.activeEvents).toEqual(['corporate_greed']);
+    expect(shift3Greed.lastEvents).toEqual(['happy_hour']);
+    // Shift 3 base quota = 850; * 1.2 = 1020 -> rounded to nearest 50 = 1000
+    expect(shift3Greed.quota).toBe(1000);
+
+    // Advance to shift 3 with rng selecting 'jackpot_night' (index 2 in 7 fresh events)
+    const shift3Jackpot = dispatch(shift2Report, { type: 'NEXT_SHIFT' }, () => 2 / 7 + 0.01);
+    expect(shift3Jackpot.activeEvents).toEqual(['jackpot_night']);
+    expect(ALL_MACHINE_IDS).toContain(shift3Jackpot.jackpotMachineId);
   });
 
   it('NEXT_SHIFT resets resolved Blackjack hand to betting with empty hands while preserving shoe', () => {

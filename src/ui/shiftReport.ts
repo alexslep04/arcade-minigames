@@ -1,3 +1,4 @@
+import { ALL_MACHINE_IDS, MACHINES } from '../sim/config';
 import type { GameState, PlayerId, ShiftReport } from '../sim/types';
 
 function formatCash(cents: number): string {
@@ -120,12 +121,25 @@ export class ShiftReportModal {
     table.className = 'report-table';
     const tbody = doc.createElement('tbody');
 
-    const bjClass =
-      report.blackjackNetCents > 0
+    const casinoClass =
+      report.casinoNetCents > 0
         ? 'report-value--positive'
-        : report.blackjackNetCents < 0
+        : report.casinoNetCents < 0
           ? 'report-value--negative'
           : undefined;
+
+    const machineRows = ALL_MACHINE_IDS.filter(
+      (id) =>
+        (report.machinePlays[id] ?? 0) > 0 ||
+        id === 'snake' ||
+        id === 'brick_breaker',
+    ).map((id) =>
+      createMetricRow(
+        doc,
+        `${MACHINES[id].name} (Plays / Tickets)`,
+        `${report.machinePlays[id] ?? 0} plays / ${report.machineTickets[id] ?? 0} 🎟️`,
+      ),
+    );
 
     tbody.append(
       createMetricRow(
@@ -154,21 +168,12 @@ export class ShiftReportModal {
         'Tickets Earned',
         `${report.ticketsEarned} 🎟️ Tickets`,
       ),
+      ...machineRows,
       createMetricRow(
         doc,
-        'Snake (Plays / Tickets)',
-        `${report.snakePlays} plays / ${report.snakeTickets} 🎟️`,
-      ),
-      createMetricRow(
-        doc,
-        'Brick Breaker (Plays / Tickets)',
-        `${report.brickBreakerPlays} plays / ${report.brickBreakerTickets} 🎟️`,
-      ),
-      createMetricRow(
-        doc,
-        'Blackjack Net',
-        formatSignedCash(report.blackjackNetCents),
-        bjClass,
+        'Lucky Lounge Net',
+        formatSignedCash(report.casinoNetCents),
+        casinoClass,
       ),
       createMetricRow(
         doc,
@@ -177,6 +182,10 @@ export class ShiftReportModal {
       ),
     );
     table.appendChild(tbody);
+
+    const meritNote = doc.createElement('p');
+    meritNote.className = 'report-remark';
+    meritNote.textContent = report.meritRaiseNote;
 
     const actions = doc.createElement('div');
     actions.className = 'report-actions';
@@ -189,7 +198,7 @@ export class ShiftReportModal {
     });
     actions.appendChild(nextBtn);
 
-    this.panel.append(memoBar, heading, badgeRow, remark, table, actions);
+    this.panel.append(memoBar, heading, badgeRow, remark, table, meritNote, actions);
     this.overlay.classList.remove('is-hidden');
     this.openState = true;
   }

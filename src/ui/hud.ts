@@ -1,6 +1,6 @@
-import { EVENTS, SHIFT_DURATION_SECONDS } from '../sim/config';
+import { EVENTS, MACHINES, SHIFT_DURATION_SECONDS } from '../sim/config';
 import { isBankrupt } from '../sim/engine';
-import type { EventId, GameState, PlayerId } from '../sim/types';
+import type { EventId, GameState, MachineId, PlayerId } from '../sim/types';
 
 function formatCash(cents: number): string {
   const abs = (Math.abs(cents) / 100).toFixed(2);
@@ -27,7 +27,26 @@ function formatInGameClock(timeRemainingSeconds: number): string {
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
 }
 
-function formatEventShortEffect(eventId: EventId): string {
+function formatEventShortEffect(
+  eventId: EventId,
+  jackpotMachineId: MachineId | null,
+): string {
+  if (eventId === 'jackpot_night') {
+    const targetName = jackpotMachineId
+      ? MACHINES[jackpotMachineId].name
+      : 'Featured';
+    return `2.5x Tickets (${targetName})`;
+  }
+  if (eventId === 'free_samples') {
+    return '1st Play Free/Machine';
+  }
+  if (eventId === 'corporate_greed') {
+    return '+20% Quota';
+  }
+  if (eventId === 'one_hit_wonder') {
+    return '1st 2x · Repeats 0.75x';
+  }
+
   const cfg = EVENTS[eventId];
   const parts: string[] = [];
 
@@ -203,13 +222,20 @@ export class HudView {
     }
 
     if (this.eventBadgeEl && this.eventNameEl && this.eventEffectEl) {
-      if (state.activeEvent) {
-        const eventCfg = EVENTS[state.activeEvent];
-        this.eventNameEl.textContent = eventCfg.name.toUpperCase();
-        this.eventEffectEl.textContent = formatEventShortEffect(
-          state.activeEvent,
+      if (state.activeEvents.length > 0) {
+        const names = state.activeEvents.map((id) =>
+          EVENTS[id].name.toUpperCase(),
         );
-        this.eventBadgeEl.className = `hud-event-badge hud-event-badge--${eventCfg.category}`;
+        const effects = state.activeEvents.map((id) =>
+          formatEventShortEffect(id, state.jackpotMachineId),
+        );
+        const category =
+          state.activeEvents.length > 1
+            ? 'wildcard'
+            : EVENTS[state.activeEvents[0]].category;
+        this.eventNameEl.textContent = names.join(' + ');
+        this.eventEffectEl.textContent = effects.join(' | ');
+        this.eventBadgeEl.className = `hud-event-badge hud-event-badge--${category}`;
       } else {
         this.eventBadgeEl.className = 'hud-event-badge is-hidden';
       }

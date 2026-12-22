@@ -1,13 +1,21 @@
 /**
  * Pure, engine-agnostic simulation types for Pay to Work.
- * Zero Three.js, Rapier, or DOM dependencies so src/sim/ can run on a server in V2.
+ * Zero Three.js, Rapier, or DOM dependencies so src/sim/ can run on a server in V2B.
  */
 
 export type PlayerId = string;
 
 export type Phase = 'pre_shift' | 'shift' | 'report' | 'fired';
 
-export type EventId = 'happy_hour' | 'inflation' | 'high_stakes';
+export type EventId =
+  | 'happy_hour'
+  | 'inflation'
+  | 'high_stakes'
+  | 'jackpot_night'
+  | 'free_samples'
+  | 'corporate_greed'
+  | 'one_hit_wonder'
+  | 'ticket_flood';
 
 export type UpgradeId =
   | 'ticket_printer'
@@ -17,7 +25,14 @@ export type UpgradeId =
   | 'spare_change'
   | 'double_trouble';
 
-export type MachineId = 'snake' | 'brick_breaker';
+export type MachineId =
+  | 'snake'
+  | 'brick_breaker'
+  | 'space_shooter'
+  | 'whack_a_mole'
+  | 'stack_attack'
+  | 'laser_dodge'
+  | 'pong_blitz';
 
 export type Suit = 'spades' | 'hearts' | 'diamonds' | 'clubs';
 
@@ -55,21 +70,67 @@ export interface BlackjackHandState {
   payoutCents: number;
 }
 
+export type RouletteBetType =
+  | 'red'
+  | 'black'
+  | 'odd'
+  | 'even'
+  | 'low'
+  | 'high'
+  | 'dozen_1'
+  | 'dozen_2'
+  | 'dozen_3'
+  | 'straight';
+
+export interface RouletteBet {
+  id: string;
+  betType: RouletteBetType;
+  straightNumber?: number;
+  amountCents: number;
+}
+
+export interface RouletteState {
+  pendingBets: RouletteBet[];
+  lastWinningNumber: number | null;
+  lastWinningColor: 'green' | 'red' | 'black' | null;
+  lastPayoutCents: number;
+  lastTotalWageredCents: number;
+}
+
+export type SlotSymbol =
+  | 'cherry'
+  | 'lemon'
+  | 'bell'
+  | 'star'
+  | 'seven'
+  | 'ticket_trap';
+
+export interface SlotsSpinResult {
+  reels: [SlotSymbol, SlotSymbol, SlotSymbol];
+  betCents: number;
+  payoutCents: number;
+  label: string;
+}
+
 export interface ActiveMachinePlay {
   machineId: MachineId;
   paidCents: number;
   wasFree: boolean;
   isDoubleTrouble: boolean;
+  priorMachinePlaysThisShift?: number;
 }
 
 export interface PlayerShiftStats {
   ticketsEarned: number;
-  snakePlays: number;
-  brickBreakerPlays: number;
-  snakeTickets: number;
-  brickBreakerTickets: number;
+  machinePlays: Record<MachineId, number>;
+  machineTickets: Record<MachineId, number>;
   blackjackHandsPlayed: number;
   blackjackNetCents: number;
+  rouletteSpins: number;
+  rouletteNetCents: number;
+  slotsSpins: number;
+  slotsNetCents: number;
+  casinoNetCents: number;
   freePlaysTriggered: number;
   refundsTriggered: number;
   cashSpentCents: number;
@@ -79,6 +140,8 @@ export interface PlayerState {
   id: PlayerId;
   cashCents: number;
   blackjack: BlackjackHandState;
+  roulette: RouletteState;
+  lastSlotsResult: SlotsSpinResult | null;
   activeMachine: ActiveMachinePlay | null;
   shiftStats: PlayerShiftStats;
 }
@@ -94,15 +157,17 @@ export interface ShiftReport {
   cashCarriedOverCents: number;
   timeRemainingSeconds: number;
   ticketsEarned: number;
-  snakePlays: number;
-  brickBreakerPlays: number;
-  snakeTickets: number;
-  brickBreakerTickets: number;
+  machinePlays: Record<MachineId, number>;
+  machineTickets: Record<MachineId, number>;
+  casinoNetCents: number;
   blackjackNetCents: number;
+  rouletteNetCents: number;
+  slotsNetCents: number;
   freePlaysTriggered: number;
   refundsTriggered: number;
   title: string;
   remark: string;
+  meritRaiseNote: string;
 }
 
 export interface GameState {
@@ -112,11 +177,13 @@ export interface GameState {
   tickets: number;
   quota: number;
   baseBudgetCents: number;
-  activeEvent: EventId | null;
-  lastEvent: EventId | null;
+  activeEvents: EventId[];
+  lastEvents: EventId[];
+  jackpotMachineId: MachineId | null;
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
   teamArcadePlaysThisShift: number;
+  teamMachinePlaysThisShift: Record<MachineId, number>;
   players: Record<PlayerId, PlayerState>;
   lastReport: ShiftReport | null;
   totalTicketsEarned: number;
@@ -142,4 +209,15 @@ export type Action =
   | { type: 'BJ_HIT'; playerId: PlayerId }
   | { type: 'BJ_STAND'; playerId: PlayerId }
   | { type: 'BJ_DOUBLE_DOWN'; playerId: PlayerId }
-  | { type: 'BJ_CANCEL_ACTIVE_HAND'; playerId: PlayerId };
+  | { type: 'BJ_CANCEL_ACTIVE_HAND'; playerId: PlayerId }
+  | {
+      type: 'ROULETTE_PLACE_BET';
+      playerId: PlayerId;
+      betType: RouletteBetType;
+      straightNumber?: number;
+      amountCents: number;
+    }
+  | { type: 'ROULETTE_CLEAR_BETS'; playerId: PlayerId }
+  | { type: 'ROULETTE_SPIN'; playerId: PlayerId }
+  | { type: 'ROULETTE_CANCEL_BETS'; playerId: PlayerId }
+  | { type: 'SLOTS_SPIN'; playerId: PlayerId; amountCents: number };

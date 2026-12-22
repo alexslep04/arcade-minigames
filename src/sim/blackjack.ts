@@ -261,6 +261,7 @@ export function placeBlackjackBet(
             ...baseStats,
             blackjackHandsPlayed: baseStats.blackjackHandsPlayed + 1,
             blackjackNetCents: baseStats.blackjackNetCents + netDeltaCents,
+            casinoNetCents: baseStats.casinoNetCents + netDeltaCents,
           },
         },
       },
@@ -331,6 +332,8 @@ export function hitBlackjack(
             blackjackHandsPlayed: player.shiftStats.blackjackHandsPlayed + 1,
             blackjackNetCents:
               player.shiftStats.blackjackNetCents - player.blackjack.betCents,
+            casinoNetCents:
+              player.shiftStats.casinoNetCents - player.blackjack.betCents,
           },
         },
       },
@@ -398,6 +401,8 @@ export function standBlackjack(
           blackjackHandsPlayed: player.shiftStats.blackjackHandsPlayed + 1,
           blackjackNetCents:
             player.shiftStats.blackjackNetCents + resolution.netDeltaCents,
+          casinoNetCents:
+            player.shiftStats.casinoNetCents + resolution.netDeltaCents,
         },
       },
     },
@@ -458,6 +463,7 @@ export function doubleDownBlackjack(
           shiftStats: {
             ...baseStats,
             blackjackNetCents: baseStats.blackjackNetCents - totalBetCents,
+            casinoNetCents: baseStats.casinoNetCents - totalBetCents,
           },
         },
       },
@@ -494,6 +500,8 @@ export function doubleDownBlackjack(
           ...baseStats,
           blackjackNetCents:
             baseStats.blackjackNetCents + resolution.netDeltaCents,
+          casinoNetCents:
+            baseStats.casinoNetCents + resolution.netDeltaCents,
         },
       },
     },

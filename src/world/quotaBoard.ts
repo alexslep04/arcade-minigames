@@ -66,10 +66,11 @@ export class QuotaBoard {
   update(state: GameState): void {
     const clockText = formatInGameClock(state.timeRemainingSeconds);
     const countdownText = formatCountdown(state.timeRemainingSeconds);
-    const eventConfig = state.activeEvent ? EVENTS[state.activeEvent] : null;
-    const eventLabel = eventConfig
-      ? `EVENT: ${eventConfig.name.toUpperCase()}`
-      : 'STANDARD OPERATIONS';
+    const activeEventConfigs = state.activeEvents.map((id) => EVENTS[id]);
+    const eventLabel =
+      activeEventConfigs.length > 0
+        ? `EVENT: ${activeEventConfigs.map((cfg) => cfg.name.toUpperCase()).join(' + ')}`
+        : 'STANDARD OPERATIONS';
     const quotaMet = state.tickets >= state.quota;
 
     const renderKey = [
@@ -160,9 +161,13 @@ export class QuotaBoard {
 
     // Bottom: Active event banner
     let eventColor = '#9ab3d4';
-    if (eventConfig?.category === 'positive') eventColor = '#00ff88';
-    else if (eventConfig?.category === 'negative') eventColor = '#ff5c77';
-    else if (eventConfig?.category === 'wildcard') eventColor = '#ffd166';
+    if (activeEventConfigs.length > 1) eventColor = '#ffd166';
+    else if (activeEventConfigs[0]?.category === 'positive')
+      eventColor = '#00ff88';
+    else if (activeEventConfigs[0]?.category === 'negative')
+      eventColor = '#ff5c77';
+    else if (activeEventConfigs[0]?.category === 'wildcard')
+      eventColor = '#ffd166';
 
     ctx.fillStyle = eventColor;
     ctx.font = 'bold 28px monospace';

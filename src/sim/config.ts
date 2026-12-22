@@ -10,6 +10,15 @@ export const BLACKJACK_BET_PRESETS_CENTS = [100, 200, 500] as const;
 export const BLACKJACK_DECK_COUNT = 6;
 export const BLACKJACK_RESHUFFLE_THRESHOLD = 0.25;
 
+export const ROULETTE_CONFIG = {
+  minBetCents: 50,
+  chipPresetsCents: [50, 100, 200, 500] as readonly number[],
+} as const;
+
+export const SLOTS_CONFIG = {
+  betPresetsCents: [50, 100, 200] as readonly number[],
+} as const;
+
 export interface ShiftScheduleEntry {
   baseBudgetCents: number;
   quota: number;
@@ -52,6 +61,16 @@ export function getShiftSchedule(shift: number): ShiftScheduleEntry {
   return { baseBudgetCents, quota };
 }
 
+export const ALL_MACHINE_IDS: readonly MachineId[] = [
+  'snake',
+  'brick_breaker',
+  'space_shooter',
+  'whack_a_mole',
+  'stack_attack',
+  'laser_dodge',
+  'pong_blitz',
+] as const;
+
 export interface MachineConfig {
   id: MachineId;
   name: string;
@@ -72,7 +91,42 @@ export const MACHINES: Record<MachineId, MachineConfig> = {
     name: 'Brick Breaker',
     baseCostCents: 100,
     description:
-      'Break 5x10 colored brick rows with 3 lives. Clear the board for a +50 ticket bonus.',
+      'Break 5x10 colored brick rows. Clear the board for a +50 ticket bonus.',
+  },
+  space_shooter: {
+    id: 'space_shooter',
+    name: 'Space Shooter',
+    baseCostCents: 100,
+    description:
+      'Blast descending alien waves with 1 life. Clear waves for bonus tickets.',
+  },
+  whack_a_mole: {
+    id: 'whack_a_mole',
+    name: 'Whack-a-Mole',
+    baseCostCents: 100,
+    description:
+      '45-second reflex frenzy. Build streaks on pop-up moles and avoid bombs.',
+  },
+  stack_attack: {
+    id: 'stack_attack',
+    name: 'Stack Attack',
+    baseCostCents: 100,
+    description:
+      'One-button timing stacker. Higher floors pay escalating tickets; miss once and it ends.',
+  },
+  laser_dodge: {
+    id: 'laser_dodge',
+    name: 'Laser Dodge',
+    baseCostCents: 100,
+    description:
+      'Top-down survival dodger. Evade telegraphed laser sweeps and grab bonus orbs.',
+  },
+  pong_blitz: {
+    id: 'pong_blitz',
+    name: 'Pong Blitz',
+    baseCostCents: 100,
+    description:
+      'High-speed 1-life rally against an escalating AI paddle. Every return pays tickets.',
   },
 };
 
@@ -97,6 +151,33 @@ export const BRICK_BREAKER_CONFIG = {
   /** Ticket value per brick from top row (index 0) to bottom row (index 4). */
   rowTickets: [4, 4, 3, 3, 2] as readonly number[],
   boardClearBonus: 50,
+} as const;
+
+export const SPACE_SHOOTER_CONFIG = {
+  ticketsPerAlien: 8,
+  waveClearBonus: 45,
+} as const;
+
+export const WHACK_A_MOLE_CONFIG = {
+  durationSeconds: 45,
+  ticketsPerMole: 10,
+  streakBonusStep: 2,
+} as const;
+
+export const STACK_ATTACK_CONFIG = {
+  baseTicketsPerFloor: 8,
+  floorIncrement: 4,
+  perfectBonus: 12,
+} as const;
+
+export const LASER_DODGE_CONFIG = {
+  ticketsPerOrb: 20,
+  ticketsPerSecond: 3,
+} as const;
+
+export const PONG_BLITZ_CONFIG = {
+  ticketsPerReturn: 10,
+  scorePointBonus: 35,
 } as const;
 
 export interface UpgradeConfig {
@@ -157,7 +238,7 @@ export const UPGRADES: {
     id: 'ticket_printer',
     name: 'Ticket Printer',
     maxLevel: 5,
-    costs: [250, 400, 600, 850, 1200],
+    costs: [350, 700, 1300, 2400, 4200],
     bonusPerLevel: 0.15,
     description: '+15% tickets from all arcade machines per level.',
   },
@@ -165,7 +246,7 @@ export const UPGRADES: {
     id: 'deep_pockets',
     name: 'Deep Pockets',
     maxLevel: 5,
-    costs: [200, 350, 550, 800, 1100],
+    costs: [300, 650, 1200, 2200, 3800],
     bonusCentsPerLevel: 200,
     description: '+$2.00 daily operating budget per level.',
   },
@@ -173,7 +254,7 @@ export const UPGRADES: {
     id: 'loyalty_card',
     name: 'Loyalty Card',
     maxLevel: 3,
-    costs: [200, 450, 800],
+    costs: [350, 850, 1800],
     everyNthPlayByLevel: [0, 5, 4, 3],
     description: 'Every 5th / 4th / 3rd arcade play is free.',
   },
@@ -181,7 +262,7 @@ export const UPGRADES: {
     id: 'piggy_bank',
     name: 'Piggy Bank',
     maxLevel: 2,
-    costs: [250, 500],
+    costs: [400, 1000],
     carryoverRatesByLevel: [0.5, 0.75, 1.0],
     description: 'Unspent cash carryover increases from 50% to 75% / 100%.',
   },
@@ -189,7 +270,7 @@ export const UPGRADES: {
     id: 'spare_change',
     name: 'Spare Change',
     maxLevel: 3,
-    costs: [150, 350, 650],
+    costs: [250, 650, 1400],
     refundChanceByLevel: [0, 0.15, 0.25, 0.35],
     description:
       '15% / 25% / 35% chance to refund an arcade machine entry fee after playing.',
@@ -198,7 +279,7 @@ export const UPGRADES: {
     id: 'double_trouble',
     name: 'Double Trouble',
     maxLevel: 2,
-    costs: [350, 700],
+    costs: [500, 1200],
     doublePlaysPerShiftByLevel: [0, 1, 2],
     description: 'First 1 / 2 arcade plays each shift pay 2x tickets.',
   },
@@ -211,6 +292,7 @@ export interface EventConfig {
   paAnnouncement: string;
   costMultiplier: number;
   ticketMultiplier: number;
+  quotaMultiplier?: number;
 }
 
 export const EVENTS: Record<EventId, EventConfig> = {
@@ -219,7 +301,7 @@ export const EVENTS: Record<EventId, EventConfig> = {
     name: 'Happy Hour',
     category: 'positive',
     paAnnouncement:
-      'Management has accidentally discounted all cabinets. Please do not tell accounting.',
+      'PA: Happy Hour! Management slashed cabinet prices 50% to fake a busy floor for the local news van. Do not tell accounting.',
     costMultiplier: 0.5,
     ticketMultiplier: 1,
   },
@@ -228,7 +310,7 @@ export const EVENTS: Record<EventId, EventConfig> = {
     name: 'Inflation',
     category: 'negative',
     paAnnouncement:
-      'Due to market conditions, coin slots now require 50% more optimism and cash.',
+      'PA: Due to overdue rent and "market synergy," all coin slots now demand 50% more cash. Please smile while paying.',
     costMultiplier: 1.5,
     ticketMultiplier: 1,
   },
@@ -237,8 +319,90 @@ export const EVENTS: Record<EventId, EventConfig> = {
     name: 'High Stakes',
     category: 'wildcard',
     paAnnouncement:
-      'Corporate has cranked the voltage. Double the entry fee, 2.5x the tickets.',
+      'PA: Corporate cranked the cabinet voltage for a viral promo: 2x entry fees, 2.5x tickets. Fire waivers are at the front desk.',
     costMultiplier: 2,
     ticketMultiplier: 2.5,
   },
+  jackpot_night: {
+    id: 'jackpot_night',
+    name: 'Jackpot Night',
+    category: 'positive',
+    paAnnouncement:
+      'PA: Jackpot Night! One featured cabinet is rigged for 2.5x tickets so marketing can photograph a "big winner" for flyers.',
+    costMultiplier: 1,
+    ticketMultiplier: 2.5,
+  },
+  free_samples: {
+    id: 'free_samples',
+    name: 'Free Samples',
+    category: 'positive',
+    paAnnouncement:
+      'PA: Free Samples! First play on every cabinet is on the house today—make the ticket counters scream for the brochure.',
+    costMultiplier: 1,
+    ticketMultiplier: 1,
+  },
+  corporate_greed: {
+    id: 'corporate_greed',
+    name: 'Corporate Greed',
+    category: 'negative',
+    paAnnouncement:
+      'PA: Surprise investor walkthrough! Today\'s ticket quota has been raised 20% to prove this arcade is thriving.',
+    costMultiplier: 1,
+    ticketMultiplier: 1,
+    quotaMultiplier: 1.2,
+  },
+  one_hit_wonder: {
+    id: 'one_hit_wonder',
+    name: 'One-Hit Wonder',
+    category: 'wildcard',
+    paAnnouncement:
+      'PA: One-Hit Wonder Promo! First play per cabinet pays 2x tickets, repeats pay 0.75x—keep rotating so the floor looks packed!',
+    costMultiplier: 1,
+    ticketMultiplier: 1,
+  },
+  ticket_flood: {
+    id: 'ticket_flood',
+    name: 'Ticket Flood',
+    category: 'positive',
+    paAnnouncement:
+      'PA: Ticket Flood! The dispensers are jammed wide open at 1.5x payout. Milk them before corporate sends a technician.',
+    costMultiplier: 1,
+    ticketMultiplier: 1.5,
+  },
 };
+
+export const EVENT_CONFLICTS: readonly [EventId, EventId][] = [
+  ['happy_hour', 'inflation'],
+  ['happy_hour', 'high_stakes'],
+  ['inflation', 'high_stakes'],
+  ['free_samples', 'happy_hour'],
+  ['ticket_flood', 'high_stakes'],
+];
+
+export const MANAGER_QUIPS = {
+  clockIn: [
+    'Get out there and inflate those ticket numbers—our landlord thinks this place is booming!',
+    'Remember: marketing promised "everyone wins tons of tickets." Make it look true on your tiny budget.',
+    'Clock in and start feeding coins. If the floor looks dead, we are both updating our resumes.',
+    'Here is your daily "operating budget." Turn it into a mountain of tickets before five o\'clock.',
+  ],
+  quotaNotMet: [
+    'Hit your quota first! Do you have any idea how much these neon tubes cost per hour?',
+    'Not enough tickets yet. Our social media ad needs bigger numbers—get back on the floor!',
+    'No early clock-outs until that quota board turns green. The investors are watching.',
+    'You call that hype? Go pump those machines until the ticket counter begs for mercy.',
+  ],
+  clockOutPass: [
+    'Quota met! Marketing is printing the fake testimonials now—expect a generous "merit raise" tomorrow.',
+    'Impressive ticket inflation! I\'ll reward your competence with a slightly larger quota next shift.',
+    'Solid hustle. The landlord bought our story for another day—clock out and check your HR review.',
+    'Great work faking foot traffic! Enjoy your microscopic budget bump and steeper target tomorrow.',
+  ],
+} as const;
+
+export const HR_MERIT_RAISE_REMARKS: readonly string[] = [
+  'Congratulations on your Competency-Based Merit Raise! To celebrate, HR has enacted a Mandatory Productivity Adjustment to your ticket quota.',
+  'Your heroic ticket inflation kept the neon signs powered another day. Please accept a nominal operating-budget adjustment alongside a steeper target.',
+  'Marketing reports record-breaking "organic" hype! In recognition, management is rewarding your efficiency with significantly harder expectations.',
+  'Exceptional compliance! Your budget has been reviewed for generosity while your quota has been aggressively right-sized for shareholder morale.',
+];

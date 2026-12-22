@@ -1,18 +1,36 @@
 import { describe, it, expect } from 'vitest';
 import { selectEmployeeTitle, buildShiftReport } from '../../src/sim/report';
 import { createInitialState } from '../../src/sim/engine';
-import { LOCAL_PLAYER_ID } from '../../src/sim/config';
-import type { PlayerShiftStats } from '../../src/sim/types';
+import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
+import type { MachineId, PlayerShiftStats } from '../../src/sim/types';
+
+function emptyMachines(
+  overrides: Partial<Record<MachineId, number>> = {},
+): Record<MachineId, number> {
+  return {
+    snake: 0,
+    brick_breaker: 0,
+    space_shooter: 0,
+    whack_a_mole: 0,
+    stack_attack: 0,
+    laser_dodge: 0,
+    pong_blitz: 0,
+    ...overrides,
+  };
+}
 
 function makeStats(overrides: Partial<PlayerShiftStats> = {}): PlayerShiftStats {
   return {
     ticketsEarned: 0,
-    snakePlays: 0,
-    brickBreakerPlays: 0,
-    snakeTickets: 0,
-    brickBreakerTickets: 0,
+    machinePlays: emptyMachines(),
+    machineTickets: emptyMachines(),
     blackjackHandsPlayed: 0,
     blackjackNetCents: 0,
+    rouletteSpins: 0,
+    rouletteNetCents: 0,
+    slotsSpins: 0,
+    slotsNetCents: 0,
+    casinoNetCents: 0,
     freePlaysTriggered: 0,
     refundsTriggered: 0,
     cashSpentCents: 0,
@@ -21,73 +39,79 @@ function makeStats(overrides: Partial<PlayerShiftStats> = {}): PlayerShiftStats 
 }
 
 describe('selectEmployeeTitle deterministic priority', () => {
-  it('1. selects High Roller when blackjackNetCents >= 1000 over all lower rules', () => {
+  it('1. selects High Roller when casinoNetCents >= 1000 over all lower rules', () => {
     const stats = makeStats({
-      blackjackNetCents: 1000,
-      snakeTickets: 1000,
+      blackjackNetCents: 600,
+      rouletteNetCents: 400,
+      casinoNetCents: 1000,
+      machineTickets: emptyMachines({ snake: 1000 }),
       ticketsEarned: 1000,
     });
     expect(selectEmployeeTitle(stats, 500, 1000, 500)).toBe('High Roller');
   });
 
-  it('2. selects Problem Gambler when blackjackNetCents <= -500', () => {
+  it('2. selects Problem Gambler when casinoNetCents <= -500', () => {
     const stats = makeStats({
-      blackjackNetCents: -500,
-      snakeTickets: 800,
+      slotsNetCents: -500,
+      casinoNetCents: -500,
+      machineTickets: emptyMachines({ snake: 800 }),
       ticketsEarned: 800,
     });
     expect(selectEmployeeTitle(stats, 500, 800, 500)).toBe('Problem Gambler');
   });
 
-  it('3. selects Snake Charmer when snakeTickets / ticketsEarned >= 0.75', () => {
+  it('3. selects Snake Charmer when snake tickets / ticketsEarned >= 0.75', () => {
     const stats = makeStats({
-      snakeTickets: 375,
-      brickBreakerTickets: 125,
+      machineTickets: emptyMachines({ snake: 375, brick_breaker: 125 }),
       ticketsEarned: 500,
     });
     expect(selectEmployeeTitle(stats, 500, 500, 400)).toBe('Snake Charmer');
   });
 
-  it('4. selects Wall Breaker when brickBreakerTickets / ticketsEarned >= 0.75', () => {
+  it('4. selects Wall Breaker when brick_breaker tickets / ticketsEarned >= 0.75', () => {
     const stats = makeStats({
-      snakeTickets: 100,
-      brickBreakerTickets: 400,
+      machineTickets: emptyMachines({ snake: 100, brick_breaker: 400 }),
       ticketsEarned: 500,
     });
     expect(selectEmployeeTitle(stats, 500, 500, 400)).toBe('Wall Breaker');
   });
 
-  it('5. selects Overachiever when ticketsEarned >= quota * 1.5', () => {
+  it('5. selects specialist titles for the 5 new V2A machines when >= 75% tickets', () => {
+    const spaceStats = makeStats({
+      machineTickets: emptyMachines({ space_shooter: 450, snake: 50 }),
+      ticketsEarned: 500,
+    });
+    expect(selectEmployeeTitle(spaceStats, 500, 500, 300)).not.toBe('Adequate Cog');
+    expect(selectEmployeeTitle(spaceStats, 500, 500, 300)).not.toBe('Bare Minimum');
+  });
+
+  it('6. selects Overachiever when ticketsEarned >= quota * 1.5', () => {
     const stats = makeStats({
-      snakeTickets: 400,
-      brickBreakerTickets: 350,
+      machineTickets: emptyMachines({ snake: 400, brick_breaker: 350 }),
       ticketsEarned: 750,
     });
     expect(selectEmployeeTitle(stats, 500, 750, 400)).toBe('Overachiever');
   });
 
-  it('6. selects Bare Minimum when ticketsEarned is within [quota, quota * 1.05]', () => {
+  it('7. selects Bare Minimum when ticketsEarned is within [quota, quota * 1.05]', () => {
     const stats = makeStats({
-      snakeTickets: 260,
-      brickBreakerTickets: 265,
+      machineTickets: emptyMachines({ snake: 260, brick_breaker: 265 }),
       ticketsEarned: 525,
     });
     expect(selectEmployeeTitle(stats, 500, 525, 400)).toBe('Bare Minimum');
   });
 
-  it('7. selects Clock Watcher when timeRemainingSeconds > 360', () => {
+  it('8. selects Clock Watcher when timeRemainingSeconds > 360', () => {
     const stats = makeStats({
-      snakeTickets: 300,
-      brickBreakerTickets: 300,
+      machineTickets: emptyMachines({ snake: 300, brick_breaker: 300 }),
       ticketsEarned: 600,
     });
     expect(selectEmployeeTitle(stats, 500, 600, 361)).toBe('Clock Watcher');
   });
 
-  it('8. falls back to Adequate Cog when no higher rule matches', () => {
+  it('9. falls back to Adequate Cog when no higher rule matches', () => {
     const stats = makeStats({
-      snakeTickets: 300,
-      brickBreakerTickets: 300,
+      machineTickets: emptyMachines({ snake: 300, brick_breaker: 300 }),
       ticketsEarned: 600,
     });
     expect(selectEmployeeTitle(stats, 500, 600, 360)).toBe('Adequate Cog');
@@ -95,17 +119,18 @@ describe('selectEmployeeTitle deterministic priority', () => {
 });
 
 describe('buildShiftReport', () => {
-  it('populates all ShiftReport fields from state and player stats', () => {
+  it('populates all 7-machine ShiftReport fields, casino breakdown, and meritRaiseNote', () => {
     const state = createInitialState();
     state.tickets = 620;
     state.timeRemainingSeconds = 400;
     state.players[LOCAL_PLAYER_ID].shiftStats = makeStats({
       ticketsEarned: 620,
-      snakePlays: 3,
-      brickBreakerPlays: 2,
-      snakeTickets: 320,
-      brickBreakerTickets: 300,
+      machinePlays: emptyMachines({ snake: 3, brick_breaker: 2, space_shooter: 1 }),
+      machineTickets: emptyMachines({ snake: 220, brick_breaker: 200, space_shooter: 200 }),
       blackjackNetCents: 200,
+      rouletteNetCents: -50,
+      slotsNetCents: 100,
+      casinoNetCents: 250,
       freePlaysTriggered: 1,
       refundsTriggered: 1,
     });
@@ -119,14 +144,22 @@ describe('buildShiftReport', () => {
     expect(report.cashCarriedOverCents).toBe(250);
     expect(report.timeRemainingSeconds).toBe(400);
     expect(report.ticketsEarned).toBe(620);
-    expect(report.snakePlays).toBe(3);
-    expect(report.brickBreakerPlays).toBe(2);
-    expect(report.snakeTickets).toBe(320);
-    expect(report.brickBreakerTickets).toBe(300);
+    expect(Object.keys(report.machinePlays)).toEqual([...ALL_MACHINE_IDS]);
+    expect(Object.keys(report.machineTickets)).toEqual([...ALL_MACHINE_IDS]);
+    expect(report.machinePlays.snake).toBe(3);
+    expect(report.machinePlays.brick_breaker).toBe(2);
+    expect(report.machinePlays.space_shooter).toBe(1);
+    expect(report.machineTickets.snake).toBe(220);
+    expect(report.machineTickets.brick_breaker).toBe(200);
+    expect(report.machineTickets.space_shooter).toBe(200);
     expect(report.blackjackNetCents).toBe(200);
+    expect(report.rouletteNetCents).toBe(-50);
+    expect(report.slotsNetCents).toBe(100);
+    expect(report.casinoNetCents).toBe(250);
     expect(report.freePlaysTriggered).toBe(1);
     expect(report.refundsTriggered).toBe(1);
     expect(report.title).toBe('Clock Watcher');
     expect(report.remark.length).toBeGreaterThan(0);
+    expect(report.meritRaiseNote.length).toBeGreaterThan(0);
   });
 });
