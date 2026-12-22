@@ -1,7 +1,7 @@
 # Pay to Work — V2 Comprehensive Design Document (Rev 2)
 
 **Date:** 2026-12-22  
-**Status:** Revised Draft (incorporating user feedback)  
+**Status:** V2A Requirements Finalized (Ready for Approval & Planning)  
 **Working Title:** *Pay to Work*  
 **Baseline:** V1 Solo MVP on `main` (`4d3137c`)
 
@@ -104,14 +104,13 @@ V1 proved the core solo loop. V2 focuses on **fleshing out the core gameplay, pr
   - **Roulette** (physical 3D table with spinning wheel & betting felt; supports simultaneous multi-seat betting)
   - **Slots** (physical 3D slot cabinets inside the Lucky Lounge)
 
-### 💡 Proposed Candidates for the 5 New Skill-Based Arcade Games *(Final 3 Open to Selection)*
-1. **Space Shooter** *(Galaga / Space Invaders-style)* — Confirmed open/liked; 1 hit = game over, escalating alien waves.
-2. **Whack-a-Mole** — Confirmed open/liked; 30–45s reflex timer, combo multiplier, bombs end run early.
-3. **Stack Attack** *(proposed)* — Fast 1-button timing stacker; miss = instant end, exponential ticket payout for higher floors.
-4. **Asteroids / Laser Dodge** *(proposed)* — 360° or lane-based survival dodger; 1 hit = game over, tickets scale with seconds survived + pickups.
-5. **Skee-Ball / Basketball Hoops** *(proposed)* — 30–45s timed power/aim shot challenge with streak multipliers.
-
-*(Alternative classic skill candidates if preferred: Pac-Man-style Maze Runner, Frogger/Crossy Lane, Rhythm Tap, Pong Blitz.)*
+### ✅ Finalized V2A Skill-Based Arcade Additions (5 New Cabinets → 7 Total)
+All 5 share the standardized large viewport, 1-life default, `Space`-to-start, live 3D cabinet screen mirroring, and `$1.00` base cost (Tickets only):
+1. **Space Shooter** *(Galaga / Space Invaders-style)* — Move left/right, shoot descending alien waves; 1 hit = game over, escalating waves.
+2. **Whack-a-Mole** — 45-second timed reflex frenzy; hit pop-up targets with mouse clicks or `QWE/ASD/ZXC` grid; streak multiplier, hitting a bomb ends the run early.
+3. **Stack Attack** — Fast 1-button (`Space`) timing stacker; each layer speeds up; miss = instant end, exponential ticket payout for higher floors.
+4. **Laser Dodge** — Fast top-down survival dodger (`WASD`/Arrows) with telegraphed laser sweeps & bonus ticket orbs; 1 hit = game over.
+5. **Pong Blitz** — High-speed 1-life rally against an escalating AI paddle; every return increases ball speed and awards tickets, with streak bonuses.
 
 ---
 
@@ -119,7 +118,7 @@ V1 proved the core solo loop. V2 focuses on **fleshing out the core gameplay, pr
 
 ### ✅ Confirmed for V2: General NPC Mechanics
 - Populate the arcade with low-poly **Customer NPCs** who roam the floor, walk up to arcade cabinets and play them (creating a natural *"distracted"* state), and hang out in the Lucky Lounge.
-- Add the **Loan Shark NPC** inside the **Lucky Lounge** (acting as the gambling boss; full loan mechanics can ship in V2 or V2B alongside economy tuning).
+- Add the **Loan Shark NPC ("Frank")** inside the **Lucky Lounge** as a non-interactive atmospheric presence (gambling boss flavor only — interactive loan mechanics are explicitly deferred to a later milestone).
 - Keep NPCs cleanly architected (navigation waypoints, state machine: `roaming | playing_machine | lounging`) so later stealing, witness alerts, and NPC wagers bolt straight onto them without rewrites.
 
 ### ✅ Confirmed Direction for Multiplayer *(Lower Priority — V2B)*
@@ -181,7 +180,10 @@ V1 proved the core solo loop. V2 focuses on **fleshing out the core gameplay, pr
 
 ---
 
-## 9. Open Items Before Starting V2A Planning
+## 9. V2A Readiness
 
-Only one small decision is left before drafting the **V2A** implementation plan:
-1. **Pick the remaining 3 of the 5 new skill-based arcade games** (alongside **Space Shooter** and **Whack-a-Mole** — e.g., *Stack Attack*, *Laser Dodge / Asteroids*, *Skee-Ball / Basketball*, or your own picks), and confirm whether **Loan Shark** in V2A is just an atmospheric NPC in the Lucky Lounge or should already offer V2 loans.
+All V2A design questions are settled:
+- **5 new skill-based arcade games:** Space Shooter, Whack-a-Mole, Stack Attack, Laser Dodge, and Pong Blitz (plus revised 1-life Brick Breaker and Snake = 7 total).
+- **2 new Lucky Lounge gambling games:** Roulette and Slots (plus physical 3D seated Blackjack = 3 total).
+- **Loan Shark ("Frank"):** Non-interactive NPC hanging out in the Lucky Lounge in V2A; interactive loans deferred.
+- **V2B (Multiplayer)** and **V3 (Stealing, Security Guards, Disguises, NPC Wagers)** remain cleanly scoped for subsequent milestones.
