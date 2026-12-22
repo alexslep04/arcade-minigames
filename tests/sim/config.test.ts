@@ -46,7 +46,7 @@ describe('sim config', () => {
     expect(UPGRADES.double_trouble.costs).toEqual([500, 1200]);
   });
 
-  it('defines all 7 skill-based arcade machines at $1.00 base cost and leaves Brick Breaker at 3 lives in Task 1', () => {
+  it('defines all 7 skill-based arcade machines at $1.00 base cost with 1-life Brick Breaker default', () => {
     expect(ALL_MACHINE_IDS).toEqual([
       'snake',
       'brick_breaker',
@@ -63,7 +63,7 @@ describe('sim config', () => {
       expect(MACHINES[id].name.length).toBeGreaterThan(0);
       expect(MACHINES[id].description.length).toBeGreaterThan(0);
     }
-    expect(BRICK_BREAKER_CONFIG.lives).toBe(3);
+    expect(BRICK_BREAKER_CONFIG.lives).toBe(1);
   });
 
   it('defines configs for the 5 new arcade machines and Roulette/Slots', () => {

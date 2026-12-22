@@ -1,5 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { BRICK_BREAKER_CONFIG } from '../sim/config';
+import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
 export interface Brick {
@@ -50,7 +51,7 @@ const PADDLE_HEIGHT = 12;
 const PADDLE_BOTTOM_MARGIN = 20;
 const PADDLE_SPEED_PX_S = 400;
 const BALL_RADIUS = 6;
-const INITIAL_BALL_SPEED_PX_S = 280;
+const INITIAL_BALL_SPEED_PX_S = 300;
 const BALL_SPEED_INCREMENT_PX_S = 35;
 const MAX_BALL_SPEED_PX_S = 520;
 const LAUNCH_ANGLE_RAD = 0.32;
@@ -337,19 +338,11 @@ export class BrickBreakerMinigame implements MinigameController {
   private readonly onComplete: (result: MinigameResult) => void;
   private readonly state: BrickBreakerState;
 
-  private root: HTMLElement | null = null;
+  private frame: ArcadeFrame | null = null;
   private mountedView: Window | null = null;
-  private canvas: HTMLCanvasElement | null = null;
-  private ctx: CanvasRenderingContext2D | null = null;
-  private livesValueEl: HTMLElement | null = null;
-  private boardValueEl: HTMLElement | null = null;
-  private ticketsValueEl: HTMLElement | null = null;
-  private hintEl: HTMLElement | null = null;
-  private actionButtonEl: HTMLButtonElement | null = null;
 
   private leftPressed = false;
   private rightPressed = false;
-  private elapsed = 0;
   private mounted = false;
   private finished = false;
 
@@ -369,7 +362,11 @@ export class BrickBreakerMinigame implements MinigameController {
     } else if (lower === 'd' || lower === 'arrowright') {
       event.preventDefault();
       this.rightPressed = true;
-    } else if (event.key === ' ' && !this.state.launched && !this.state.gameOver) {
+    } else if (
+      (event.key === ' ' || event.code === 'Space') &&
+      !this.state.launched &&
+      !this.state.gameOver
+    ) {
       event.preventDefault();
       launchBall(this.state);
       this.sound.playBrickHit();
@@ -391,8 +388,9 @@ export class BrickBreakerMinigame implements MinigameController {
   };
 
   private readonly handleMouseMove = (event: MouseEvent): void => {
-    if (!this.mounted || this.finished || this.state.gameOver || !this.canvas) return;
-    const rect = this.canvas.getBoundingClientRect();
+    const canvas = this.frame?.canvas;
+    if (!this.mounted || this.finished || this.state.gameOver || !canvas) return;
+    const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0) return;
 
     const canvasX = ((event.clientX - rect.left) / rect.width) * this.state.width;
@@ -425,131 +423,28 @@ export class BrickBreakerMinigame implements MinigameController {
     if (this.mounted) return;
     this.mounted = true;
 
-    const doc = container.ownerDocument;
-    const overlay = doc.createElement('div');
-    overlay.style.cssText = [
-      'position:fixed',
-      'inset:0',
-      'z-index:200',
-      'display:flex',
-      'align-items:center',
-      'justify-content:center',
-      'background:rgba(4,6,16,0.84)',
-      'backdrop-filter:blur(4px)',
-      'font-family:"Courier New",Consolas,monospace',
-      'color:#a5f3fc',
-    ].join(';');
-
-    const cabinet = doc.createElement('div');
-    cabinet.style.cssText = [
-      'display:flex',
-      'flex-direction:column',
-      'gap:12px',
-      'padding:18px 20px',
-      'background:#070a18',
-      'border:3px solid #22d3ee',
-      'border-radius:10px',
-      'box-shadow:0 0 36px rgba(34,211,238,0.28),inset 0 0 24px rgba(217,70,239,0.14)',
-    ].join(';');
-
-    const header = doc.createElement('div');
-    header.style.cssText = [
-      'display:flex',
-      'align-items:center',
-      'justify-content:space-between',
-      'gap:16px',
-      'border-bottom:1px solid #164e63',
-      'padding-bottom:10px',
-    ].join(';');
-
-    const titleWrap = doc.createElement('div');
-    titleWrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;';
-
-    const title = doc.createElement('div');
-    title.textContent = 'BRICK BREAKER // CRT-50';
-    title.style.cssText =
-      'font-size:18px;font-weight:700;letter-spacing:2px;color:#22d3ee;text-shadow:0 0 8px rgba(34,211,238,0.55);';
-
-    const hint = doc.createElement('div');
-    hint.style.cssText = 'font-size:11px;color:#f0abfc;opacity:0.9;';
-    this.hintEl = hint;
-
-    titleWrap.append(title, hint);
-
-    const statsWrap = doc.createElement('div');
-    statsWrap.style.cssText = 'display:flex;align-items:center;gap:14px;font-size:13px;';
-
-    const livesStat = doc.createElement('div');
-    livesStat.append('LIVES: ');
-    const livesStrong = doc.createElement('strong');
-    livesStrong.style.color = '#f472b6';
-    livesStat.appendChild(livesStrong);
-    this.livesValueEl = livesStrong;
-
-    const boardStat = doc.createElement('div');
-    boardStat.append('BOARD: ');
-    const boardStrong = doc.createElement('strong');
-    boardStrong.style.color = '#67e8f9';
-    boardStat.appendChild(boardStrong);
-    this.boardValueEl = boardStrong;
-
-    const ticketStat = doc.createElement('div');
-    ticketStat.append('TICKETS: ');
-    const ticketStrong = doc.createElement('strong');
-    ticketStrong.style.color = '#fde047';
-    ticketStat.appendChild(ticketStrong);
-    this.ticketsValueEl = ticketStrong;
-
-    const forfeitBtn = doc.createElement('button');
-    forfeitBtn.type = 'button';
-    forfeitBtn.textContent = '[ESC] FORFEIT';
-    forfeitBtn.style.cssText = [
-      'background:#1a1026',
-      'color:#fca5a5',
-      'border:1px solid #dc2626',
-      'border-radius:4px',
-      'padding:5px 10px',
-      'font-family:inherit',
-      'font-size:12px',
-      'font-weight:700',
-      'cursor:pointer',
-    ].join(';');
-    forfeitBtn.addEventListener('click', () => {
-      this.handleEscape();
+    const frame = new ArcadeFrame(container, {
+      title: 'BRICK BREAKER // CRT-50',
+      accentColor: '#22d3ee',
+      canvasWidth: this.state.width,
+      canvasHeight: this.state.height,
+      primaryStatLabel: 'BOARD',
+      initialPrimaryStatValue: '1',
+      footerText:
+        'SPACE / CLICK TO LAUNCH  •  A/D, ARROWS OR MOUSE TO MOVE  •  ESC TO FORFEIT',
+      onActionClick: () => {
+        this.handleEscape();
+      },
     });
-    this.actionButtonEl = forfeitBtn;
 
-    statsWrap.append(livesStat, boardStat, ticketStat, forfeitBtn);
-    header.append(titleWrap, statsWrap);
+    if (frame.canvas.style) {
+      frame.canvas.style.cursor = 'crosshair';
+    }
+    frame.canvas.addEventListener('mousemove', this.handleMouseMove);
+    frame.canvas.addEventListener('click', this.handleCanvasClick);
 
-    const canvas = doc.createElement('canvas');
-    canvas.width = this.state.width;
-    canvas.height = this.state.height;
-    canvas.style.cssText = [
-      'display:block',
-      'background:#050714',
-      'border:2px solid #a21caf',
-      'border-radius:4px',
-      'box-shadow:inset 0 0 18px rgba(0,0,0,0.9)',
-      'cursor:crosshair',
-    ].join(';');
-    canvas.addEventListener('mousemove', this.handleMouseMove);
-    canvas.addEventListener('click', this.handleCanvasClick);
-
-    const footer = doc.createElement('div');
-    footer.textContent =
-      'A/D, ARROWS OR MOUSE TO MOVE  •  SPACE / CLICK TO LAUNCH  •  ESC TO FORFEIT';
-    footer.style.cssText =
-      'text-align:center;font-size:11px;letter-spacing:0.8px;color:#67e8f9;opacity:0.82;';
-
-    cabinet.append(header, canvas, footer);
-    overlay.appendChild(cabinet);
-    container.appendChild(overlay);
-
-    this.root = overlay;
-    this.mountedView = doc.defaultView;
-    this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.frame = frame;
+    this.mountedView = container.ownerDocument.defaultView;
 
     this.mountedView?.addEventListener('keydown', this.handleKeyDown);
     this.mountedView?.addEventListener('keyup', this.handleKeyUp);
@@ -559,13 +454,16 @@ export class BrickBreakerMinigame implements MinigameController {
     this.render();
   }
 
+  getDisplayCanvas(): HTMLCanvasElement | null {
+    return this.frame?.canvas ?? null;
+  }
+
   update(dt: number): void {
     if (!this.mounted || this.finished || !Number.isFinite(dt) || dt <= 0) {
       return;
     }
 
     const clampedDt = Math.min(dt, 0.25);
-    this.elapsed += clampedDt;
 
     if (this.state.gameOver) {
       this.render();
@@ -601,10 +499,8 @@ export class BrickBreakerMinigame implements MinigameController {
       this.syncHeader();
     }
 
-    if (stepResult.gameOver && this.actionButtonEl) {
-      this.actionButtonEl.textContent = '[ESC] COLLECT';
-      this.actionButtonEl.style.color = '#67e8f9';
-      this.actionButtonEl.style.borderColor = '#22d3ee';
+    if (stepResult.gameOver) {
+      this.frame?.setActionButton('[ESC] COLLECT', 'continue');
     }
 
     this.render();
@@ -630,19 +526,14 @@ export class BrickBreakerMinigame implements MinigameController {
     this.mountedView?.removeEventListener('keydown', this.handleKeyDown);
     this.mountedView?.removeEventListener('keyup', this.handleKeyUp);
     this.mountedView?.removeEventListener('blur', this.handleWindowBlur);
-    this.canvas?.removeEventListener('mousemove', this.handleMouseMove);
-    this.canvas?.removeEventListener('click', this.handleCanvasClick);
-    this.root?.remove();
+    if (this.frame?.canvas) {
+      this.frame.canvas.removeEventListener('mousemove', this.handleMouseMove);
+      this.frame.canvas.removeEventListener('click', this.handleCanvasClick);
+    }
+    this.frame?.unmount();
 
-    this.root = null;
+    this.frame = null;
     this.mountedView = null;
-    this.canvas = null;
-    this.ctx = null;
-    this.livesValueEl = null;
-    this.boardValueEl = null;
-    this.ticketsValueEl = null;
-    this.hintEl = null;
-    this.actionButtonEl = null;
     this.leftPressed = false;
     this.rightPressed = false;
   }
@@ -670,27 +561,22 @@ export class BrickBreakerMinigame implements MinigameController {
   }
 
   private syncHeader(): void {
-    if (this.livesValueEl) {
-      this.livesValueEl.textContent = String(this.state.lives);
-    }
-    if (this.boardValueEl) {
-      this.boardValueEl.textContent = String(this.state.boardsCleared + 1);
-    }
-    if (this.ticketsValueEl) {
-      this.ticketsValueEl.textContent = String(this.state.baseTickets);
-    }
-    if (this.hintEl) {
-      this.hintEl.textContent =
-        this.state.boardsCleared > 0
-          ? `BOARDS CLEARED: ${this.state.boardsCleared} (+${BRICK_BREAKER_CONFIG.boardClearBonus} EACH)`
-          : `CLEAR ALL 50 BRICKS FOR +${BRICK_BREAKER_CONFIG.boardClearBonus} BONUS`;
-    }
+    if (!this.frame) return;
+    this.frame.setPrimaryStat(String(this.state.boardsCleared + 1));
+    this.frame.setTickets(this.state.baseTickets);
+    const livesTag = this.state.lives === 1 ? '1 LIFE' : `${this.state.lives} LIVES`;
+    this.frame.setHint(
+      this.state.boardsCleared > 0
+        ? `${livesTag}  •  BOARDS CLEARED: ${this.state.boardsCleared} (+${BRICK_BREAKER_CONFIG.boardClearBonus} EACH)`
+        : `${livesTag}  •  CLEAR ALL 50 BRICKS FOR +${BRICK_BREAKER_CONFIG.boardClearBonus} BONUS`,
+    );
   }
 
   private render(): void {
-    const ctx = this.ctx;
-    const canvas = this.canvas;
-    if (!ctx || !canvas) return;
+    const frame = this.frame;
+    const ctx = frame?.ctx;
+    const canvas = frame?.canvas;
+    if (!frame || !ctx || !canvas) return;
 
     const { width, height } = this.state;
 
@@ -749,40 +635,25 @@ export class BrickBreakerMinigame implements MinigameController {
       ctx.fillRect(0, y, width, 1);
     }
 
-    // Launch prompt
+    // Launch prompt banner
     if (!this.state.launched && !this.state.gameOver) {
-      const alpha = 0.65 + 0.35 * Math.sin(this.elapsed * 5);
-      ctx.fillStyle = `rgba(103,232,249,${alpha.toFixed(2)})`;
-      ctx.textAlign = 'center';
-      ctx.font = 'bold 14px "Courier New", Consolas, monospace';
-      ctx.fillText('PRESS SPACE OR CLICK TO LAUNCH', width / 2, height * 0.68);
+      const headline =
+        this.state.boardsCleared > 0
+          ? 'BOARD CLEARED!'
+          : 'PRESS SPACE TO LAUNCH';
+      const subtitle =
+        this.state.boardsCleared > 0
+          ? 'SPACE OR CLICK FOR NEXT WAVE'
+          : 'A/D, ARROWS OR MOUSE TO MOVE';
+      frame.drawStartBanner(headline, subtitle);
     }
 
     // Game over banner
     if (this.state.gameOver) {
-      ctx.fillStyle = 'rgba(5,7,20,0.82)';
-      ctx.fillRect(0, height * 0.33, width, height * 0.34);
-
-      ctx.strokeStyle = '#e879f9';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(16, height * 0.33, width - 32, height * 0.34);
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#f472b6';
-      ctx.font = 'bold 28px "Courier New", Consolas, monospace';
-      ctx.fillText('GAME OVER', width / 2, height * 0.44);
-
-      ctx.fillStyle = '#fde047';
-      ctx.font = 'bold 16px "Courier New", Consolas, monospace';
-      ctx.fillText(
-        `BOARDS CLEARED: ${this.state.boardsCleared}  •  +${this.state.baseTickets} BASE TICKETS`,
-        width / 2,
-        height * 0.54,
+      frame.drawGameOverBanner(
+        'GAME OVER',
+        `BOARDS CLEARED: ${this.state.boardsCleared}  •  +${this.state.baseTickets} BASE TICKETS\nSPACE / ENTER / ESC TO COLLECT`,
       );
-
-      ctx.fillStyle = '#67e8f9';
-      ctx.font = '12px "Courier New", Consolas, monospace';
-      ctx.fillText('SPACE / ENTER / ESC TO COLLECT', width / 2, height * 0.62);
     }
   }
 }

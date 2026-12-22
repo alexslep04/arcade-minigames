@@ -44,10 +44,10 @@ describe('createBrickGrid', () => {
 });
 
 describe('createBrickBreakerState', () => {
-  it('starts with 3 lives, unlaunched ball, 0 tickets, 0 boardsCleared, and gameOver false', () => {
+  it('starts with 1 life, unlaunched ball, 0 tickets, 0 boardsCleared, and gameOver false', () => {
     const state = createBrickBreakerState();
 
-    expect(state.lives).toBe(3);
+    expect(state.lives).toBe(1);
     expect(state.launched).toBe(false);
     expect(state.baseTickets).toBe(0);
     expect(state.boardsCleared).toBe(0);
@@ -127,43 +127,19 @@ describe('stepBrickBreaker', () => {
     expect(state.ballX).toBe(state.paddleX);
   });
 
-  it('decrements lives from 3 -> 2 -> 1 -> 0 when ball falls below height and sets gameOver at 0', () => {
+  it('triggers gameOver immediately when the single life is lost below height', () => {
     const state = createBrickBreakerState();
-    expect(state.lives).toBe(3);
-
-    // Life 3 -> 2
-    state.launched = true;
-    state.ballY = state.height + state.ballRadius + 2;
-    state.ballVx = 0;
-    state.ballVy = state.ballSpeed;
-    const miss1 = stepBrickBreaker(state, 0.016, 0);
-    expect(miss1.lifeLost).toBe(true);
-    expect(miss1.gameOver).toBe(false);
-    expect(state.lives).toBe(2);
-    expect(state.launched).toBe(false);
-    expect(state.gameOver).toBe(false);
-
-    // Life 2 -> 1
-    state.launched = true;
-    state.ballY = state.height + state.ballRadius + 2;
-    state.ballVx = 0;
-    state.ballVy = state.ballSpeed;
-    const miss2 = stepBrickBreaker(state, 0.016, 0);
-    expect(miss2.lifeLost).toBe(true);
-    expect(miss2.gameOver).toBe(false);
     expect(state.lives).toBe(1);
-    expect(state.launched).toBe(false);
-    expect(state.gameOver).toBe(false);
 
-    // Life 1 -> 0 (Game Over)
     state.launched = true;
     state.ballY = state.height + state.ballRadius + 2;
     state.ballVx = 0;
     state.ballVy = state.ballSpeed;
-    const miss3 = stepBrickBreaker(state, 0.016, 0);
-    expect(miss3.lifeLost).toBe(true);
-    expect(miss3.gameOver).toBe(true);
+    const miss = stepBrickBreaker(state, 0.016, 0);
+    expect(miss.lifeLost).toBe(true);
+    expect(miss.gameOver).toBe(true);
     expect(state.lives).toBe(0);
+    expect(state.launched).toBe(false);
     expect(state.gameOver).toBe(true);
   });
 
@@ -312,8 +288,13 @@ describe('BrickBreakerMinigame controller', () => {
     const game = new BrickBreakerMinigame(sound, onComplete);
     const { container, windowListeners } = createMockMountContainer();
 
+    expect(game.getDisplayCanvas()).toBeNull();
     game.mount(container);
     expect(windowListeners.keydown).toHaveLength(1);
+    const canvas = game.getDisplayCanvas();
+    expect(canvas).not.toBeNull();
+    expect(canvas?.width).toBe(480);
+    expect(canvas?.height).toBe(480);
 
     game.handleEscape();
     game.handleEscape();
@@ -325,6 +306,7 @@ describe('BrickBreakerMinigame controller', () => {
     });
 
     game.unmount();
+    expect(game.getDisplayCanvas()).toBeNull();
     expect(windowListeners.keydown).toHaveLength(0);
     expect(windowListeners.keyup).toHaveLength(0);
   });
@@ -346,23 +328,21 @@ describe('BrickBreakerMinigame controller', () => {
     }
     dispatchKey('ArrowLeft', 'keyup');
 
-    // Launch each of the 3 lives until gameOver
-    for (let life = 0; life < 3; life++) {
-      dispatchKey(' ', 'keydown');
-      for (let i = 0; i < 1000 && loseSpy.mock.calls.length <= life; i++) {
-        game.update(0.02);
-      }
+    // Launch the single life until gameOver
+    dispatchKey(' ', 'keydown');
+    for (let i = 0; i < 1000 && loseSpy.mock.calls.length < 1; i++) {
+      game.update(0.02);
     }
 
     expect(breakSpy).toHaveBeenCalled();
-    expect(loseSpy).toHaveBeenCalledTimes(3);
+    expect(loseSpy).toHaveBeenCalledTimes(1);
     expect(onComplete).not.toHaveBeenCalled();
 
     // Additional updates while on Game Over screen must not replay lose SFX
     for (let i = 0; i < 10; i++) {
       game.update(0.02);
     }
-    expect(loseSpy).toHaveBeenCalledTimes(3);
+    expect(loseSpy).toHaveBeenCalledTimes(1);
 
     // Post-game-over Space collects earned tickets cleanly
     dispatchKey(' ', 'keydown');

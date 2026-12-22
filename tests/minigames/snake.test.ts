@@ -289,8 +289,13 @@ describe('SnakeMinigame controller', () => {
     const game = new SnakeMinigame(sound, onComplete);
     const { container, keyListeners } = createMockMountContainer();
 
+    expect(game.getDisplayCanvas()).toBeNull();
     game.mount(container);
     expect(keyListeners).toHaveLength(1);
+    const canvas = game.getDisplayCanvas();
+    expect(canvas).not.toBeNull();
+    expect(canvas?.width).toBeGreaterThan(0);
+    expect(canvas?.height).toBeGreaterThan(0);
 
     game.handleEscape();
     game.handleEscape();
@@ -302,6 +307,7 @@ describe('SnakeMinigame controller', () => {
     });
 
     game.unmount();
+    expect(game.getDisplayCanvas()).toBeNull();
     expect(keyListeners).toHaveLength(0);
   });
 

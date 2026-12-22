@@ -819,3 +819,162 @@ body {
   letter-spacing: 0.04em;
   color: var(--ptw-text-muted);
 }
+
+/* ==========================================================================
+   Standardized Large Arcade Minigame Frame
+   ========================================================================== */
+
+.arcade-frame-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 6, 14, 0.84);
+  backdrop-filter: blur(5px);
+}
+
+.arcade-frame-cabinet {
+  --arcade-accent: var(--ptw-neon-cyan);
+  width: min(92vw, 960px);
+  height: min(90vh, 880px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  background: #070b14;
+  border: 3px solid var(--arcade-accent);
+  border-radius: 12px;
+  box-shadow:
+    0 0 40px color-mix(in srgb, var(--arcade-accent) 28%, transparent),
+    inset 0 0 28px rgba(0, 0, 0, 0.55);
+  font-family: var(--ptw-mono);
+  color: var(--ptw-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.arcade-frame-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+  flex-shrink: 0;
+}
+
+.arcade-frame-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.arcade-frame-title {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--arcade-accent);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--arcade-accent) 50%, transparent);
+}
+
+.arcade-frame-hint {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #cbd5e1;
+  opacity: 0.88;
+}
+
+.arcade-frame-stats {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 14px;
+}
+
+.arcade-frame-stat {
+  color: var(--ptw-text-muted);
+  white-space: nowrap;
+}
+
+.arcade-frame-stat-value {
+  color: var(--ptw-text);
+  font-weight: 800;
+}
+
+.arcade-frame-tickets-value {
+  color: #fde047;
+  font-weight: 800;
+}
+
+.arcade-frame-action {
+  appearance: none;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    transform 0.08s ease;
+}
+
+.arcade-frame-action:active {
+  transform: translateY(1px);
+}
+
+.arcade-frame-action--forfeit {
+  background: rgba(127, 29, 29, 0.35);
+  color: #fca5a5;
+  border: 1px solid #dc2626;
+}
+
+.arcade-frame-action--forfeit:hover {
+  background: rgba(185, 28, 28, 0.45);
+}
+
+.arcade-frame-action--continue {
+  background: rgba(20, 83, 45, 0.42);
+  color: #86efac;
+  border: 1px solid #22c55e;
+}
+
+.arcade-frame-action--continue:hover {
+  background: rgba(22, 101, 52, 0.55);
+}
+
+.arcade-frame-stage {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.arcade-frame-canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: 100%;
+  object-fit: contain;
+  background: #030712;
+  border: 2px solid var(--arcade-accent);
+  border-radius: 6px;
+  box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.9);
+}
+
+.arcade-frame-footer {
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--ptw-text-muted);
+  flex-shrink: 0;
+}

@@ -15,4 +15,5 @@ export interface MinigameController {
   handleEscape(): void;
   forceEnd(): MinigameResult;
   unmount(): void;
+  getDisplayCanvas(): HTMLCanvasElement | null;
 }

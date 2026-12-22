@@ -91,7 +91,7 @@ export const MACHINES: Record<MachineId, MachineConfig> = {
     name: 'Brick Breaker',
     baseCostCents: 100,
     description:
-      'Break 5x10 colored brick rows. Clear the board for a +50 ticket bonus.',
+      'Break 5x10 colored brick rows with 1 life. Clear the board for a +50 ticket bonus.',
   },
   space_shooter: {
     id: 'space_shooter',
@@ -147,7 +147,7 @@ export const SNAKE_CONFIG = {
 export const BRICK_BREAKER_CONFIG = {
   rows: 5,
   cols: 10,
-  lives: 3,
+  lives: 1,
   /** Ticket value per brick from top row (index 0) to bottom row (index 4). */
   rowTickets: [4, 4, 3, 3, 2] as readonly number[],
   boardClearBonus: 50,

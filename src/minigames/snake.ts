@@ -1,5 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { SNAKE_CONFIG } from '../sim/config';
+import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
@@ -49,7 +50,7 @@ const INITIAL_STEP_INTERVAL_S = 0.14;
 const MIN_STEP_INTERVAL_S = 0.07;
 const STEP_SPEEDUP_PER_FOOD_S = 0.0035;
 const CRASH_BANNER_DURATION_S = 0.9;
-const CANVAS_SIZE_PX = 440;
+const CANVAS_SIZE_PX = 600;
 
 function spawnFood(
   gridSize: number,
@@ -205,14 +206,8 @@ export class SnakeMinigame implements MinigameController {
   private readonly onComplete: (result: MinigameResult) => void;
   private readonly state: SnakeState;
 
-  private root: HTMLElement | null = null;
+  private frame: ArcadeFrame | null = null;
   private mountedView: Window | null = null;
-  private canvas: HTMLCanvasElement | null = null;
-  private ctx: CanvasRenderingContext2D | null = null;
-  private foodValueEl: HTMLElement | null = null;
-  private ticketsValueEl: HTMLElement | null = null;
-  private milestoneHintEl: HTMLElement | null = null;
-  private actionButtonEl: HTMLButtonElement | null = null;
 
   private stepAccumulator = 0;
   private crashTimer = 0;
@@ -257,127 +252,30 @@ export class SnakeMinigame implements MinigameController {
     if (this.mounted) return;
     this.mounted = true;
 
-    const doc = container.ownerDocument;
-    const overlay = doc.createElement('div');
-    overlay.style.cssText = [
-      'position:fixed',
-      'inset:0',
-      'z-index:200',
-      'display:flex',
-      'align-items:center',
-      'justify-content:center',
-      'background:rgba(4,8,6,0.82)',
-      'backdrop-filter:blur(4px)',
-      'font-family:"Courier New",Consolas,monospace',
-      'color:#6ee787',
-    ].join(';');
-
-    const cabinet = doc.createElement('div');
-    cabinet.style.cssText = [
-      'display:flex',
-      'flex-direction:column',
-      'gap:12px',
-      'padding:18px 20px',
-      'background:#07120b',
-      'border:3px solid #22c55e',
-      'border-radius:10px',
-      'box-shadow:0 0 36px rgba(34,197,94,0.28),inset 0 0 24px rgba(16,185,129,0.12)',
-    ].join(';');
-
-    const header = doc.createElement('div');
-    header.style.cssText = [
-      'display:flex',
-      'align-items:center',
-      'justify-content:space-between',
-      'gap:16px',
-      'border-bottom:1px solid #166534',
-      'padding-bottom:10px',
-    ].join(';');
-
-    const titleWrap = doc.createElement('div');
-    titleWrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;';
-
-    const title = doc.createElement('div');
-    title.textContent = 'SNAKE // CRT-20';
-    title.style.cssText =
-      'font-size:18px;font-weight:700;letter-spacing:2px;color:#4ade80;text-shadow:0 0 8px rgba(74,222,128,0.5);';
-
-    const milestoneHint = doc.createElement('div');
-    milestoneHint.style.cssText = 'font-size:11px;color:#86efac;opacity:0.85;';
-    this.milestoneHintEl = milestoneHint;
-
-    titleWrap.append(title, milestoneHint);
-
-    const statsWrap = doc.createElement('div');
-    statsWrap.style.cssText = 'display:flex;align-items:center;gap:16px;font-size:14px;';
-
-    const foodStat = doc.createElement('div');
-    foodStat.append('FOOD: ');
-    const foodStrong = doc.createElement('strong');
-    foodStrong.style.color = '#bbf7d0';
-    foodStrong.textContent = '0';
-    foodStat.appendChild(foodStrong);
-    this.foodValueEl = foodStrong;
-
-    const ticketStat = doc.createElement('div');
-    ticketStat.append('TICKETS: ');
-    const ticketStrong = doc.createElement('strong');
-    ticketStrong.style.color = '#fde047';
-    ticketStrong.textContent = '0';
-    ticketStat.appendChild(ticketStrong);
-    this.ticketsValueEl = ticketStrong;
-
-    const forfeitBtn = doc.createElement('button');
-    forfeitBtn.type = 'button';
-    forfeitBtn.textContent = '[ESC] FORFEIT';
-    forfeitBtn.style.cssText = [
-      'background:#14281b',
-      'color:#fca5a5',
-      'border:1px solid #dc2626',
-      'border-radius:4px',
-      'padding:5px 10px',
-      'font-family:inherit',
-      'font-size:12px',
-      'font-weight:700',
-      'cursor:pointer',
-    ].join(';');
-    forfeitBtn.addEventListener('click', () => {
-      this.handleEscape();
+    const frame = new ArcadeFrame(container, {
+      title: 'SNAKE // CRT-20',
+      accentColor: '#22c55e',
+      canvasWidth: CANVAS_SIZE_PX,
+      canvasHeight: CANVAS_SIZE_PX,
+      primaryStatLabel: 'FOOD',
+      initialPrimaryStatValue: '0',
+      footerText:
+        'SPACE TO START  •  WASD / ARROWS TO STEER  •  ESC TO FORFEIT (0 TICKETS)',
+      onActionClick: () => {
+        this.handleEscape();
+      },
     });
-    this.actionButtonEl = forfeitBtn;
 
-    statsWrap.append(foodStat, ticketStat, forfeitBtn);
-    header.append(titleWrap, statsWrap);
-
-    const canvas = doc.createElement('canvas');
-    canvas.width = CANVAS_SIZE_PX;
-    canvas.height = CANVAS_SIZE_PX;
-    canvas.style.cssText = [
-      'display:block',
-      'background:#030a05',
-      'border:2px solid #15803d',
-      'border-radius:4px',
-      'box-shadow:inset 0 0 18px rgba(0,0,0,0.9)',
-    ].join(';');
-
-    const footer = doc.createElement('div');
-    footer.textContent =
-      'SPACE TO START  •  WASD / ARROWS TO STEER  •  ESC TO FORFEIT (0 TICKETS)';
-    footer.style.cssText =
-      'text-align:center;font-size:11px;letter-spacing:1px;color:#86efac;opacity:0.8;';
-
-    cabinet.append(header, canvas, footer);
-    overlay.appendChild(cabinet);
-    container.appendChild(overlay);
-
-    this.root = overlay;
-    this.mountedView = doc.defaultView;
-    this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.frame = frame;
+    this.mountedView = container.ownerDocument.defaultView;
 
     this.mountedView?.addEventListener('keydown', this.handleKeyDown);
     this.syncHeader();
     this.render();
+  }
+
+  getDisplayCanvas(): HTMLCanvasElement | null {
+    return this.frame?.canvas ?? null;
   }
 
   update(dt: number): void {
@@ -417,11 +315,7 @@ export class SnakeMinigame implements MinigameController {
       if (stepResult.crashed) {
         this.sound.playSnakeCrash();
         this.crashTimer = 0;
-        if (this.actionButtonEl) {
-          this.actionButtonEl.textContent = '[ESC] CONTINUE';
-          this.actionButtonEl.style.color = '#86efac';
-          this.actionButtonEl.style.borderColor = '#22c55e';
-        }
+        this.frame?.setActionButton('[ESC] CONTINUE', 'continue');
         break;
       }
     }
@@ -447,16 +341,10 @@ export class SnakeMinigame implements MinigameController {
     this.mounted = false;
 
     this.mountedView?.removeEventListener('keydown', this.handleKeyDown);
-    this.root?.remove();
+    this.frame?.unmount();
 
-    this.root = null;
+    this.frame = null;
     this.mountedView = null;
-    this.canvas = null;
-    this.ctx = null;
-    this.foodValueEl = null;
-    this.ticketsValueEl = null;
-    this.milestoneHintEl = null;
-    this.actionButtonEl = null;
   }
 
   private getStepInterval(): number {
@@ -489,25 +377,23 @@ export class SnakeMinigame implements MinigameController {
   }
 
   private syncHeader(): void {
+    if (!this.frame) return;
     const food = this.state.foodEaten;
-    if (this.foodValueEl) {
-      this.foodValueEl.textContent = String(food);
-    }
-    if (this.ticketsValueEl) {
-      this.ticketsValueEl.textContent = String(calculateSnakeBaseTickets(food));
-    }
-    if (this.milestoneHintEl) {
-      const nextMilestone = SNAKE_CONFIG.milestones.find((m) => food < m.food);
-      this.milestoneHintEl.textContent = nextMilestone
+    this.frame.setPrimaryStat(String(food));
+    this.frame.setTickets(calculateSnakeBaseTickets(food));
+    const nextMilestone = SNAKE_CONFIG.milestones.find((m) => food < m.food);
+    this.frame.setHint(
+      nextMilestone
         ? `NEXT BONUS: ${nextMilestone.food} FOOD (+${nextMilestone.bonus})`
-        : 'ALL MILESTONES CLEARED!';
-    }
+        : 'ALL MILESTONES CLEARED!',
+    );
   }
 
   private render(): void {
-    const ctx = this.ctx;
-    const canvas = this.canvas;
-    if (!ctx || !canvas) return;
+    const frame = this.frame;
+    const ctx = frame?.ctx;
+    const canvas = frame?.canvas;
+    if (!frame || !ctx || !canvas) return;
 
     const size = canvas.width;
     const cellSize = size / this.state.gridSize;
@@ -575,44 +461,15 @@ export class SnakeMinigame implements MinigameController {
 
     // Start banner (wait for Space before moving)
     if (!this.started && !this.state.crashed) {
-      ctx.fillStyle = 'rgba(3,10,5,0.72)';
-      ctx.fillRect(0, size * 0.36, size, size * 0.28);
-
-      ctx.strokeStyle = '#22c55e';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(18, size * 0.36, size - 36, size * 0.28);
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#4ade80';
-      ctx.font = 'bold 24px "Courier New", Consolas, monospace';
-      ctx.fillText('PRESS SPACE TO START', size / 2, size * 0.48);
-
-      ctx.fillStyle = '#86efac';
-      ctx.font = '13px "Courier New", Consolas, monospace';
-      ctx.fillText('WASD / ARROWS TO STEER', size / 2, size * 0.57);
+      frame.drawStartBanner('PRESS SPACE TO START', 'WASD / ARROWS TO STEER');
     }
 
     // Crash banner
     if (this.state.crashed) {
-      ctx.fillStyle = 'rgba(3,10,5,0.78)';
-      ctx.fillRect(0, size * 0.34, size, size * 0.32);
-
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(12, size * 0.34, size - 24, size * 0.32);
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#f87171';
-      ctx.font = 'bold 28px "Courier New", Consolas, monospace';
-      ctx.fillText('SYSTEM CRASH!', size / 2, size * 0.47);
-
-      ctx.fillStyle = '#fde047';
-      ctx.font = 'bold 16px "Courier New", Consolas, monospace';
       const tickets = calculateSnakeBaseTickets(this.state.foodEaten);
-      ctx.fillText(
+      frame.drawGameOverBanner(
+        'SYSTEM CRASH!',
         `FOOD: ${this.state.foodEaten}  •  +${tickets} BASE TICKETS`,
-        size / 2,
-        size * 0.57,
       );
     }
   }
