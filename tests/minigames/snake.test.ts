@@ -305,14 +305,28 @@ describe('SnakeMinigame controller', () => {
     expect(keyListeners).toHaveLength(0);
   });
 
-  it('plays crash sound and fires onComplete once after wall crash', () => {
+  it('waits for Space to start before moving, then plays crash sound and fires onComplete once after wall crash', () => {
     const sound = new SoundManager();
     const crashSpy = vi.spyOn(sound, 'playSnakeCrash');
     const onComplete = vi.fn();
     const game = new SnakeMinigame(sound, onComplete);
-    const { container } = createMockMountContainer();
+    const { container, keyListeners } = createMockMountContainer();
 
     game.mount(container);
+
+    // Before pressing Space, advancing time must not move or crash the snake
+    for (let i = 0; i < 25; i++) {
+      game.update(0.14);
+    }
+    expect(crashSpy).not.toHaveBeenCalled();
+
+    // Press Space to start
+    keyListeners[0]({
+      key: ' ',
+      code: 'Space',
+      preventDefault: vi.fn(),
+    } as unknown as KeyboardEvent);
+
     // Advance enough steps heading right from center (x=10) to hit right wall (x=20)
     for (let i = 0; i < 20; i++) {
       game.update(0.14);

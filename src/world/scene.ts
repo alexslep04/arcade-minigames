@@ -16,6 +16,9 @@ const ROOM_HEIGHT = 4;
 
 const EYE_HEIGHT = 1.65;
 const MOVE_SPEED = 4.5;
+const SPRINT_SPEED = 7.2;
+const JUMP_VELOCITY = 5.8;
+const GRAVITY = -16.0;
 const MAX_PITCH_RAD = THREE.MathUtils.degToRad(80);
 const SPAWN_POS = new THREE.Vector3(0, 0, 2.5);
 
@@ -149,6 +152,9 @@ export class ArcadeWorld {
   private readonly keys = new Set<string>();
   private readonly desiredDelta = new THREE.Vector3();
 
+  private verticalVelocity = 0;
+  private grounded = true;
+
   private readonly onKeyDownBound: (e: KeyboardEvent) => void;
   private readonly onKeyUpBound: (e: KeyboardEvent) => void;
   private readonly onMouseMoveBound: (e: MouseEvent) => void;
@@ -176,6 +182,9 @@ export class ArcadeWorld {
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (!this.inputEnabled) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+      }
       this.keys.add(e.code);
     };
     this.onKeyUpBound = (e: KeyboardEvent) => {
@@ -544,6 +553,8 @@ export class ArcadeWorld {
 
   resetPlayerPosition(): void {
     this.physics.setPlayerPosition(SPAWN_POS.x, SPAWN_POS.y, SPAWN_POS.z);
+    this.verticalVelocity = 0;
+    this.grounded = true;
     this.yaw = 0;
     this.pitch = 0;
     this.camera.position.set(
@@ -627,23 +638,52 @@ export class ArcadeWorld {
     if (this.keys.has('KeyD')) rightInput += 1;
     if (this.keys.has('KeyA')) rightInput -= 1;
 
-    if (forwardInput === 0 && rightInput === 0) {
+    if (this.keys.has('Space') && this.grounded) {
+      this.verticalVelocity = JUMP_VELOCITY;
+      this.grounded = false;
+    }
+
+    const isHorizontalMoving = forwardInput !== 0 || rightInput !== 0;
+    if (!isHorizontalMoving && this.grounded && this.verticalVelocity === 0) {
       return;
     }
 
-    const sinYaw = Math.sin(this.yaw);
-    const cosYaw = Math.cos(this.yaw);
+    let dx = 0;
+    let dz = 0;
+    if (isHorizontalMoving) {
+      const sinYaw = Math.sin(this.yaw);
+      const cosYaw = Math.cos(this.yaw);
 
-    // Forward on XZ plane is (-sin(yaw), 0, -cos(yaw))
-    // Right on XZ plane is (cos(yaw), 0, -sin(yaw))
-    const moveX = -sinYaw * forwardInput + cosYaw * rightInput;
-    const moveZ = -cosYaw * forwardInput - sinYaw * rightInput;
+      // Forward on XZ plane is (-sin(yaw), 0, -cos(yaw))
+      // Right on XZ plane is (cos(yaw), 0, -sin(yaw))
+      const moveX = -sinYaw * forwardInput + cosYaw * rightInput;
+      const moveZ = -cosYaw * forwardInput - sinYaw * rightInput;
 
-    const len = Math.hypot(moveX, moveZ);
-    const step = MOVE_SPEED * dt;
+      const len = Math.hypot(moveX, moveZ);
+      const isSprinting =
+        this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+      const speed = isSprinting ? SPRINT_SPEED : MOVE_SPEED;
+      const step = speed * dt;
 
-    this.desiredDelta.set((moveX / len) * step, 0, (moveZ / len) * step);
+      dx = (moveX / len) * step;
+      dz = (moveZ / len) * step;
+    }
+
+    if (!this.grounded || this.verticalVelocity !== 0) {
+      this.verticalVelocity += GRAVITY * dt;
+    }
+    const dy = this.verticalVelocity * dt;
+
+    this.desiredDelta.set(dx, dy, dz);
     const nextPos = this.physics.movePlayer(this.desiredDelta);
+
+    if (nextPos.y <= 0.001 && this.verticalVelocity <= 0) {
+      this.verticalVelocity = 0;
+      this.grounded = true;
+    } else {
+      this.grounded = this.physics.isGrounded() && this.verticalVelocity <= 0;
+    }
+
     this.camera.position.set(nextPos.x, nextPos.y + EYE_HEIGHT, nextPos.z);
   }
 

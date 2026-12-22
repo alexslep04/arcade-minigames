@@ -80,10 +80,7 @@ export class PhysicsWorld {
     const current = this.playerBody.translation();
 
     const nextX = current.x + corrected.x;
-    const nextY =
-      desiredDelta.y === 0
-        ? PLAYER_CENTER_Y
-        : Math.max(PLAYER_CENTER_Y, current.y + corrected.y);
+    const nextY = Math.max(PLAYER_CENTER_Y, current.y + corrected.y);
     const nextZ = current.z + corrected.z;
 
     this.playerBody.setNextKinematicTranslation({
@@ -98,6 +95,13 @@ export class PhysicsWorld {
       updated.x,
       updated.y - PLAYER_CENTER_Y,
       updated.z,
+    );
+  }
+
+  isGrounded(): boolean {
+    return (
+      this.controller.computedGrounded() ||
+      this.playerBody.translation().y <= PLAYER_CENTER_Y + 0.01
     );
   }
 

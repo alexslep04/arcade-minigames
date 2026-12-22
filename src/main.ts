@@ -107,6 +107,8 @@ async function bootstrap(): Promise<void> {
   let sensitivityMultiplier = 1.0;
 
   let world: ArcadeWorld | null = null;
+  let wasPointerLocked = false;
+  let suppressNextPointerLock = false;
 
   const setMode = (nextMode: AppMode): void => {
     mode = nextMode;
@@ -132,20 +134,24 @@ async function bootstrap(): Promise<void> {
     activeMachineId = null;
   };
 
-  const closeShop = (): void => {
+  const closeShop = (requestLock = true): void => {
     if (mode !== 'shop') return;
     sound.playUiClick();
     upgradeShop.close();
     setMode('walking');
-    world?.requestPointerLock();
+    if (requestLock) {
+      world?.requestPointerLock();
+    }
   };
 
-  const closeBlackjack = (): void => {
+  const closeBlackjack = (requestLock = true): void => {
     if (mode !== 'blackjack') return;
     if (!blackjackView.canClose(state, LOCAL_PLAYER_ID)) return;
     blackjackView.unmount();
     setMode('walking');
-    world?.requestPointerLock();
+    if (requestLock) {
+      world?.requestPointerLock();
+    }
   };
 
   const resumeFromPause = (): void => {
@@ -213,7 +219,10 @@ async function bootstrap(): Promise<void> {
 
     if (state.phase === 'shift') {
       setMode('walking');
-      world?.requestPointerLock();
+      if (!suppressNextPointerLock) {
+        world?.requestPointerLock();
+      }
+      suppressNextPointerLock = false;
     }
   };
 
@@ -311,12 +320,14 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  // Pointer Lock exit while walking opens Pause Menu
+  // Pointer Lock exit while walking opens Pause Menu (only when actually transitioning from locked -> unlocked)
   document.addEventListener('pointerlockchange', () => {
-    if (mode === 'walking' && world && !world.isPointerLocked()) {
+    const isLocked = world?.isPointerLocked() ?? false;
+    if (wasPointerLocked && !isLocked && mode === 'walking') {
       setMode('pause');
       pauseMenu.open(sensitivityMultiplier, sound.getVolume());
     }
+    wasPointerLocked = isLocked;
   });
 
   // Global keyboard handler for Esc and E interactions
@@ -326,20 +337,22 @@ async function bootstrap(): Promise<void> {
     if (event.key === 'Escape') {
       if (mode === 'minigame') {
         event.preventDefault();
+        suppressNextPointerLock = true;
         activeMinigame?.handleEscape();
+        suppressNextPointerLock = false;
         return;
       }
       if (mode === 'blackjack') {
         event.preventDefault();
         if (blackjackView.canClose(state, LOCAL_PLAYER_ID)) {
           sound.playUiClick();
-          closeBlackjack();
+          closeBlackjack(false);
         }
         return;
       }
       if (mode === 'shop') {
         event.preventDefault();
-        closeShop();
+        closeShop(false);
         return;
       }
       if (mode === 'pause') {
@@ -504,12 +517,14 @@ async function bootstrap(): Promise<void> {
       world.render();
     }
 
-    hud.update(
-      state,
-      LOCAL_PLAYER_ID,
-      mode === 'walking' ? currentHit?.prompt ?? null : null,
-      mode === 'walking' ? currentHit?.actionable ?? false : false,
-    );
+    const promptText =
+      mode === 'walking'
+        ? currentHit?.prompt ??
+          (world && !world.isPointerLocked() ? 'Click to look around' : null)
+        : null;
+    const promptActionable =
+      mode === 'walking' ? currentHit?.actionable ?? false : false;
+    hud.update(state, LOCAL_PLAYER_ID, promptText, promptActionable);
 
     if (mode === 'blackjack') {
       blackjackView.render(state, LOCAL_PLAYER_ID);

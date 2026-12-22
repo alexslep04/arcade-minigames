@@ -218,10 +218,21 @@ export class SnakeMinigame implements MinigameController {
   private crashTimer = 0;
   private elapsed = 0;
   private mounted = false;
+  private started = false;
   private finished = false;
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (!this.mounted || this.finished) return;
+
+    if (!this.started) {
+      if (event.key === ' ' || event.code === 'Space') {
+        event.preventDefault();
+        this.started = true;
+        this.sound.playUiClick();
+        this.render();
+      }
+      return;
+    }
 
     if (this.state.crashed && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
@@ -350,7 +361,8 @@ export class SnakeMinigame implements MinigameController {
     ].join(';');
 
     const footer = doc.createElement('div');
-    footer.textContent = 'WASD / ARROWS TO STEER  •  ESC TO FORFEIT (0 TICKETS)';
+    footer.textContent =
+      'SPACE TO START  •  WASD / ARROWS TO STEER  •  ESC TO FORFEIT (0 TICKETS)';
     footer.style.cssText =
       'text-align:center;font-size:11px;letter-spacing:1px;color:#86efac;opacity:0.8;';
 
@@ -375,6 +387,11 @@ export class SnakeMinigame implements MinigameController {
 
     const clampedDt = Math.min(dt, 0.25);
     this.elapsed += clampedDt;
+
+    if (!this.started) {
+      this.render();
+      return;
+    }
 
     if (this.state.crashed) {
       this.crashTimer += clampedDt;
@@ -554,6 +571,25 @@ export class SnakeMinigame implements MinigameController {
     ctx.fillStyle = 'rgba(0,0,0,0.16)';
     for (let y = 0; y < size; y += 4) {
       ctx.fillRect(0, y, size, 1);
+    }
+
+    // Start banner (wait for Space before moving)
+    if (!this.started && !this.state.crashed) {
+      ctx.fillStyle = 'rgba(3,10,5,0.72)';
+      ctx.fillRect(0, size * 0.36, size, size * 0.28);
+
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(18, size * 0.36, size - 36, size * 0.28);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#4ade80';
+      ctx.font = 'bold 24px "Courier New", Consolas, monospace';
+      ctx.fillText('PRESS SPACE TO START', size / 2, size * 0.48);
+
+      ctx.fillStyle = '#86efac';
+      ctx.font = '13px "Courier New", Consolas, monospace';
+      ctx.fillText('WASD / ARROWS TO STEER', size / 2, size * 0.57);
     }
 
     // Crash banner
