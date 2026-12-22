@@ -1,4 +1,11 @@
 import {
+  cancelActiveBlackjackHand,
+  doubleDownBlackjack,
+  hitBlackjack,
+  placeBlackjackBet,
+  standBlackjack,
+} from './blackjack';
+import {
   getShiftSchedule,
   LOCAL_PLAYER_ID,
   MACHINES,
@@ -488,11 +495,19 @@ export function dispatch(
     }
 
     case 'BJ_PLACE_BET':
+      return placeBlackjackBet(state, action.playerId, action.amountCents, rng);
+
     case 'BJ_HIT':
+      return hitBlackjack(state, action.playerId, rng);
+
     case 'BJ_STAND':
+      return standBlackjack(state, action.playerId, rng);
+
     case 'BJ_DOUBLE_DOWN':
+      return doubleDownBlackjack(state, action.playerId, rng);
+
     case 'BJ_CANCEL_ACTIVE_HAND':
-      return state;
+      return cancelActiveBlackjackHand(state, action.playerId);
 
     default:
       return state;
