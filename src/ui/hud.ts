@@ -73,6 +73,11 @@ function formatEventShortEffect(
   return parts.join(' · ');
 }
 
+export interface HudUpdateOptions {
+  showCrosshair?: boolean;
+  cashOverrideCents?: number;
+}
+
 export class HudView {
   private root: HTMLDivElement | null = null;
   private cashValueEl: HTMLSpanElement | null = null;
@@ -183,11 +188,13 @@ export class HudView {
     playerId: PlayerId,
     promptText: string | null,
     actionable = false,
+    options?: HudUpdateOptions,
   ): void {
     if (!this.root) return;
 
     const player = state.players[playerId];
-    const cashCents = player ? player.cashCents : 0;
+    const cashCents =
+      options?.cashOverrideCents ?? (player ? player.cashCents : 0);
 
     if (this.cashValueEl) {
       this.cashValueEl.textContent = formatCash(cashCents);
@@ -269,9 +276,11 @@ export class HudView {
     }
 
     if (this.crosshairEl) {
+      const showCrosshair = options?.showCrosshair ?? true;
+      this.crosshairEl.classList.toggle('is-hidden', !showCrosshair);
       this.crosshairEl.classList.toggle(
         'hud-crosshair--active',
-        Boolean(promptText && actionable),
+        showCrosshair && Boolean(promptText && actionable),
       );
     }
 

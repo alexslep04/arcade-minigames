@@ -239,6 +239,39 @@ describe('HudView', () => {
     expect(eventsRow?.classList.contains('is-hidden')).toBe(true);
     expect(eventsRow?.children).toHaveLength(0);
   });
+
+  it('supports cashOverrideCents and showCrosshair options without spoiling spin outcomes or showing crosshair outside walking', () => {
+    const { container } = createContainer();
+    const hud = new HudView();
+    hud.mount(container as unknown as HTMLElement);
+
+    const state = createInitialState();
+    state.players[LOCAL_PLAYER_ID].cashCents = 2400;
+
+    const cashEl = container.findOne((el) =>
+      el.classList.contains('hud-cash-value'),
+    );
+    const crosshairEl = container.findOne((el) =>
+      el.classList.contains('hud-crosshair'),
+    );
+
+    // Seated / spinning: hide crosshair and display pre-payout cash override
+    hud.update(state, LOCAL_PLAYER_ID, null, false, {
+      showCrosshair: false,
+      cashOverrideCents: 900,
+    });
+    expect(cashEl?.textContent).toBe('$9.00');
+    expect(crosshairEl?.classList.contains('is-hidden')).toBe(true);
+    expect(crosshairEl?.classList.contains('hud-crosshair--active')).toBe(false);
+
+    // Walking: show crosshair and real cash balance
+    hud.update(state, LOCAL_PLAYER_ID, '[E] Play Snake', true, {
+      showCrosshair: true,
+    });
+    expect(cashEl?.textContent).toBe('$24.00');
+    expect(crosshairEl?.classList.contains('is-hidden')).toBe(false);
+    expect(crosshairEl?.classList.contains('hud-crosshair--active')).toBe(true);
+  });
 });
 
 describe('UpgradeShopModal', () => {
@@ -298,9 +331,11 @@ describe('ShiftReportModal', () => {
     modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
 
     const machinePlays = emptyMachineCounts();
+    machinePlays.snake = 1;
     machinePlays.space_shooter = 2;
     machinePlays.pong_blitz = 3;
     const machineTickets = emptyMachineCounts();
+    machineTickets.snake = 120;
     machineTickets.space_shooter = 420;
     machineTickets.pong_blitz = 1180;
 
@@ -337,15 +372,17 @@ describe('ShiftReportModal', () => {
     const machineRows = container.findAll((el) =>
       el.classList.contains('report-machine-row'),
     );
-    expect(machineRows).toHaveLength(2);
-    expect(machineRows[0].textContent).toContain('Space Shooter:');
-    expect(machineRows[0].textContent).toContain('2 plays · 420 🎟️');
-    expect(machineRows[1].textContent).toContain('Pong Blitz:');
-    expect(machineRows[1].textContent).toContain('3 plays · 1,180 🎟️');
+    expect(machineRows).toHaveLength(3);
+    expect(machineRows[0].textContent).toContain('Snake:');
+    expect(machineRows[0].textContent).toContain('1 play · 120 🎟️');
+    expect(machineRows[1].textContent).toContain('Space Shooter:');
+    expect(machineRows[1].textContent).toContain('2 plays · 420 🎟️');
+    expect(machineRows[2].textContent).toContain('Pong Blitz:');
+    expect(machineRows[2].textContent).toContain('3 plays · 1,180 🎟️');
 
     // Unplayed machines are omitted
     for (const id of ALL_MACHINE_IDS) {
-      if (id !== 'space_shooter' && id !== 'pong_blitz') {
+      if (id !== 'snake' && id !== 'space_shooter' && id !== 'pong_blitz') {
         expect(container.textContent).not.toContain(id);
       }
     }

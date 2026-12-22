@@ -173,7 +173,7 @@ export class ShiftReportModal {
           createMetricRow(
             doc,
             `${MACHINES[id].name}:`,
-            `${plays} plays · ${tickets.toLocaleString()} 🎟️`,
+            `${plays} ${plays === 1 ? 'play' : 'plays'} · ${tickets.toLocaleString()} 🎟️`,
             'report-machine-value',
             'report-machine-row',
             'report-machine-label',

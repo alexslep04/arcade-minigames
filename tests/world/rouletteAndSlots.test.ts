@@ -507,6 +507,8 @@ describe('SlotsView', () => {
     expect(view.isSpinning()).toBe(true);
     expect(view.canClose()).toBe(false);
     expect(leaveBtn.disabled).toBe(true);
+    // Mid-spin displayed cash hides the 1500c payout so HUD matches SlotsView
+    expect(view.getDisplayedCashCents(state, LOCAL_PLAYER_ID)).toBe(900);
 
     // Escape is blocked mid-spin
     view.handleEscape();
@@ -515,11 +517,13 @@ describe('SlotsView', () => {
     // Partway through spin (~0.6s): still spinning, no win SFX yet
     view.update(0.6);
     expect(view.isSpinning()).toBe(true);
+    expect(view.getDisplayedCashCents(state, LOCAL_PLAYER_ID)).toBe(900);
     expect(sound.playWin).not.toHaveBeenCalled();
 
     // Finish staggered 1.12s spin -> stops spinning, fires playWin once, unlocks Escape
     view.update(0.6);
     expect(view.isSpinning()).toBe(false);
+    expect(view.getDisplayedCashCents(state, LOCAL_PLAYER_ID)).toBe(2400);
     expect(view.canClose()).toBe(true);
     expect(leaveBtn.disabled).toBe(false);
     expect(sound.playWin).toHaveBeenCalledTimes(1);
@@ -558,5 +562,66 @@ describe('SlotsView', () => {
     // Unmount clears display canvas reference
     view.unmount();
     expect(view.getDisplayCanvas()).toBeNull();
+  });
+
+  it('ignores repeated Space keydown events while still spinning on fresh Space presses', () => {
+    const sound = createMockSound();
+    const view = new SlotsView(sound);
+    const { container } = createMockDom();
+    const dispatched: Action[] = [];
+    const listeners: Array<(e: KeyboardEvent) => void> = [];
+
+    const origWindow = globalThis.window;
+    vi.stubGlobal('window', {
+      addEventListener: (type: string, cb: (e: KeyboardEvent) => void) => {
+        if (type === 'keydown') listeners.push(cb);
+      },
+      removeEventListener: (type: string, cb: (e: KeyboardEvent) => void) => {
+        if (type === 'keydown') {
+          const idx = listeners.indexOf(cb);
+          if (idx >= 0) listeners.splice(idx, 1);
+        }
+      },
+    });
+
+    try {
+      view.mount(
+        container,
+        (action) => dispatched.push(action),
+        vi.fn(),
+      );
+      view.render(makeShiftState(1000), LOCAL_PLAYER_ID);
+
+      // Key-repeat Space must be ignored
+      const repeatPrevent = vi.fn();
+      for (const cb of [...listeners]) {
+        cb({
+          code: 'Space',
+          repeat: true,
+          preventDefault: repeatPrevent,
+        } as unknown as KeyboardEvent);
+      }
+      expect(dispatched).toHaveLength(0);
+      expect(repeatPrevent).not.toHaveBeenCalled();
+
+      // Fresh Space press dispatches SLOTS_SPIN
+      const freshPrevent = vi.fn();
+      for (const cb of [...listeners]) {
+        cb({
+          code: 'Space',
+          repeat: false,
+          preventDefault: freshPrevent,
+        } as unknown as KeyboardEvent);
+      }
+      expect(dispatched).toEqual([
+        { type: 'SLOTS_SPIN', playerId: LOCAL_PLAYER_ID, amountCents: 50 },
+      ]);
+      expect(freshPrevent).toHaveBeenCalledTimes(1);
+
+      view.unmount();
+      expect(listeners).toHaveLength(0);
+    } finally {
+      vi.stubGlobal('window', origWindow);
+    }
   });
 });

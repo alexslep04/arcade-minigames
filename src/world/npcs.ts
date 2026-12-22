@@ -8,6 +8,13 @@ export type NpcActivity = 'roaming' | 'playing_machine' | 'lounging';
 export interface WaypointXZ {
   x: number;
   z: number;
+  neighbors?: readonly number[];
+}
+
+export interface WaypointNode {
+  x: number;
+  z: number;
+  neighbors: number[];
 }
 
 export interface MachineSpot {
@@ -25,6 +32,7 @@ export interface NpcAgentState {
   yaw: number;
   targetX: number;
   targetZ: number;
+  path: WaypointXZ[];
   targetMachineId: MachineId | null;
   stateTimer: number;
   distracted: boolean;
@@ -61,20 +69,177 @@ function pickRandomItem<T>(items: readonly T[], rng: () => number): T {
   return items[index];
 }
 
+function hasNavigationEdges(waypoints: readonly WaypointXZ[]): boolean {
+  return waypoints.some(
+    (wp) => Array.isArray(wp.neighbors) && wp.neighbors.length > 0,
+  );
+}
+
+function findNearestWaypointIndex(
+  x: number,
+  z: number,
+  waypoints: readonly WaypointXZ[],
+): number {
+  let bestIdx = 0;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < waypoints.length; i++) {
+    const dx = waypoints[i].x - x;
+    const dz = waypoints[i].z - z;
+    const distSq = dx * dx + dz * dz;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+/**
+ * Computes a BFS shortest-path node index sequence between two waypoint indices.
+ * Returns null if no graph path exists.
+ */
+export function findWaypointIndexPath(
+  waypoints: readonly WaypointXZ[],
+  startIdx: number,
+  goalIdx: number,
+): number[] | null {
+  if (
+    startIdx < 0 ||
+    startIdx >= waypoints.length ||
+    goalIdx < 0 ||
+    goalIdx >= waypoints.length
+  ) {
+    return null;
+  }
+  if (startIdx === goalIdx) {
+    return [startIdx];
+  }
+
+  const visited = new Uint8Array(waypoints.length);
+  const parent = new Int32Array(waypoints.length).fill(-1);
+  const queue: number[] = [startIdx];
+  visited[startIdx] = 1;
+
+  for (let head = 0; head < queue.length; head++) {
+    const current = queue[head];
+    const neighbors = waypoints[current].neighbors;
+    if (!neighbors) continue;
+
+    for (const next of neighbors) {
+      if (next < 0 || next >= waypoints.length || visited[next] === 1) {
+        continue;
+      }
+      visited[next] = 1;
+      parent[next] = current;
+      if (next === goalIdx) {
+        const path: number[] = [];
+        let cursor = goalIdx;
+        while (cursor !== -1) {
+          path.push(cursor);
+          cursor = parent[cursor];
+        }
+        path.reverse();
+        return path;
+      }
+      queue.push(next);
+    }
+  }
+
+  return null;
+}
+
+function buildRouteToDestination(
+  fromX: number,
+  fromZ: number,
+  destX: number,
+  destZ: number,
+  waypoints: readonly WaypointXZ[],
+  goalWaypointIndex?: number,
+): WaypointXZ[] {
+  if (waypoints.length === 0 || !hasNavigationEdges(waypoints)) {
+    return [{ x: destX, z: destZ }];
+  }
+
+  const startIdx = findNearestWaypointIndex(fromX, fromZ, waypoints);
+  const goalIdx =
+    goalWaypointIndex !== undefined
+      ? goalWaypointIndex
+      : findNearestWaypointIndex(destX, destZ, waypoints);
+
+  const indexPath = findWaypointIndexPath(waypoints, startIdx, goalIdx);
+  if (!indexPath || indexPath.length === 0) {
+    return [{ x: destX, z: destZ }];
+  }
+
+  const route: WaypointXZ[] = [];
+  for (let i = 0; i < indexPath.length; i++) {
+    const wp = waypoints[indexPath[i]];
+    // Skip the starting node if the NPC is already standing right on it
+    if (
+      i === 0 &&
+      Math.hypot(wp.x - fromX, wp.z - fromZ) <= ARRIVAL_RADIUS_M
+    ) {
+      continue;
+    }
+    route.push({ x: wp.x, z: wp.z });
+  }
+
+  const last = route[route.length - 1];
+  if (!last || Math.hypot(last.x - destX, last.z - destZ) > 1e-3) {
+    route.push({ x: destX, z: destZ });
+  }
+
+  return route;
+}
+
+function assignNpcRoute(
+  npc: NpcAgentState,
+  destX: number,
+  destZ: number,
+  machineId: MachineId | null,
+  waypoints: readonly WaypointXZ[],
+  goalWaypointIndex?: number,
+): void {
+  const route = buildRouteToDestination(
+    npc.x,
+    npc.z,
+    destX,
+    destZ,
+    waypoints,
+    goalWaypointIndex,
+  );
+  npc.targetMachineId = machineId;
+  if (route.length > 0) {
+    npc.targetX = route[0].x;
+    npc.targetZ = route[0].z;
+    npc.path = route.slice(1);
+  } else {
+    npc.targetX = destX;
+    npc.targetZ = destZ;
+    npc.path = [];
+  }
+}
+
 function pickFreeWaypoint(
   npc: NpcAgentState,
   waypoints: readonly WaypointXZ[],
   rng: () => number,
 ): boolean {
   if (waypoints.length === 0) return false;
-  const farWaypoints = waypoints.filter(
-    (wp) => Math.hypot(wp.x - npc.x, wp.z - npc.z) > 0.3,
+  const indexed = waypoints.map((wp, index) => ({ wp, index }));
+  const farWaypoints = indexed.filter(
+    ({ wp }) => Math.hypot(wp.x - npc.x, wp.z - npc.z) > 0.3,
   );
-  const pool = farWaypoints.length > 0 ? farWaypoints : waypoints;
+  const pool = farWaypoints.length > 0 ? farWaypoints : indexed;
   const chosen = pickRandomItem(pool, rng);
-  npc.targetX = chosen.x;
-  npc.targetZ = chosen.z;
-  npc.targetMachineId = null;
+  assignNpcRoute(
+    npc,
+    chosen.wp.x,
+    chosen.wp.z,
+    null,
+    waypoints,
+    chosen.index,
+  );
   return true;
 }
 
@@ -94,9 +259,7 @@ function pickNextDestination(
 
   if (rng() < MACHINE_PICK_CHANCE && availableSpots.length > 0) {
     const spot = pickRandomItem(availableSpots, rng);
-    npc.targetX = spot.x;
-    npc.targetZ = spot.z;
-    npc.targetMachineId = spot.machineId;
+    assignNpcRoute(npc, spot.x, spot.z, spot.machineId, waypoints);
     return;
   }
 
@@ -106,14 +269,13 @@ function pickNextDestination(
 
   if (availableSpots.length > 0) {
     const spot = pickRandomItem(availableSpots, rng);
-    npc.targetX = spot.x;
-    npc.targetZ = spot.z;
-    npc.targetMachineId = spot.machineId;
+    assignNpcRoute(npc, spot.x, spot.z, spot.machineId, waypoints);
     return;
   }
 
   npc.targetX = npc.x;
   npc.targetZ = npc.z;
+  npc.path = [];
   npc.targetMachineId = null;
 }
 
@@ -133,6 +295,7 @@ export function createCustomerNpcState(
     yaw: 0,
     targetX: spawnX,
     targetZ: spawnZ,
+    path: [],
     targetMachineId: null,
     stateTimer: 0,
     distracted: false,
@@ -164,6 +327,7 @@ export function stepNpcAgent(
       if (!pickFreeWaypoint(npc, waypoints, rng)) {
         npc.targetX = npc.x;
         npc.targetZ = npc.z;
+        npc.path = [];
       }
       return;
     }
@@ -218,6 +382,13 @@ export function stepNpcAgent(
 
   const remaining = Math.hypot(npc.targetX - npc.x, npc.targetZ - npc.z);
   if (remaining > ARRIVAL_RADIUS_M) {
+    return;
+  }
+
+  if (npc.path.length > 0) {
+    const nextHop = npc.path.shift()!;
+    npc.targetX = nextHop.x;
+    npc.targetZ = nextHop.z;
     return;
   }
 
@@ -361,14 +532,15 @@ export class NpcManager {
   static async create(
     scene: THREE.Scene,
     assets: AssetRegistry,
-    waypoints: readonly THREE.Vector3[],
+    waypoints: readonly (THREE.Vector3 | WaypointNode)[],
     cabinetAnchors: readonly CabinetAnchor[],
     loanSharkObject: THREE.Object3D | null = null,
   ): Promise<NpcManager> {
-    const waypointsXZ: WaypointXZ[] = waypoints.map((wp) => ({
-      x: wp.x,
-      z: wp.z,
-    }));
+    const waypointsXZ: WaypointXZ[] = waypoints.map((wp) =>
+      'neighbors' in wp
+        ? { x: wp.x, z: wp.z, neighbors: [...wp.neighbors] }
+        : { x: wp.x, z: wp.z },
+    );
     const machineSpots: MachineSpot[] = cabinetAnchors.map((anchor) => ({
       machineId: anchor.machineId,
       x: anchor.position.x,

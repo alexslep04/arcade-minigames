@@ -254,9 +254,11 @@ export class WhackAMoleMinigame implements MinigameController {
       return;
     }
 
-    if (this.state.gameOver && !event.repeat && (isSpace || event.key === 'Enter')) {
-      event.preventDefault();
-      this.completeNaturally();
+    if (this.state.gameOver) {
+      if (!event.repeat && (isSpace || event.key === 'Enter')) {
+        event.preventDefault();
+        this.completeNaturally();
+      }
       return;
     }
 

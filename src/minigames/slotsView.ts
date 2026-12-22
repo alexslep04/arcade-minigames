@@ -177,7 +177,7 @@ export class SlotsView {
   constructor(sound: SoundManager) {
     this.sound = sound;
     this.onKeyDownBound = (e: KeyboardEvent) => {
-      if (!this.mounted) return;
+      if (!this.mounted || e.repeat) return;
       if (e.code === 'Space') {
         e.preventDefault();
         this.triggerSpin();
@@ -332,6 +332,19 @@ export class SlotsView {
 
   isSpinning(): boolean {
     return this.spinning;
+  }
+
+  getDisplayedCashCents(state: GameState, playerId: PlayerId): number {
+    const player = state.players[playerId];
+    const cashCents = player ? player.cashCents : 0;
+    if (this.spinning) {
+      const payoutCents =
+        this.activeResult?.payoutCents ??
+        player?.lastSlotsResult?.payoutCents ??
+        0;
+      return Math.max(0, cashCents - payoutCents);
+    }
+    return cashCents;
   }
 
   canClose(): boolean {

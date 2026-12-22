@@ -340,6 +340,12 @@ describe('WhackAMoleMinigame controller', () => {
       expect(loseSpy).toHaveBeenCalledTimes(1);
       expect(onComplete).not.toHaveBeenCalled();
 
+      // Grid keys after gameOver must be ignored (no miss sound/popup)
+      const missSpy = vi.spyOn(sound, 'playBrickHit');
+      dispatchKey('w');
+      dispatchKey('s');
+      expect(missSpy).not.toHaveBeenCalled();
+
       dispatchKey(' ');
       game.handleEscape();
 

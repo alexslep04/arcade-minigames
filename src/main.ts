@@ -87,7 +87,7 @@ function createMinigame(
 }
 
 function parseSeatIndex(id: BlackjackSeatId | RouletteSeatId): number {
-  const parsed = Number.parseInt(id.charAt(id.length - 1), 10);
+  const parsed = Number.parseInt(id.slice(id.lastIndexOf('_') + 1), 10);
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
@@ -480,7 +480,7 @@ async function bootstrap(): Promise<void> {
   npcManager = await NpcManager.create(
     world.getScene(),
     world.assetRegistry,
-    world.getRoomWaypoints(),
+    world.getNavigationGraph(),
     world.getCabinetAnchors(),
     world.getLoanSharkObject(),
   );
@@ -851,11 +851,25 @@ async function bootstrap(): Promise<void> {
         : null;
     const promptActionable =
       mode === 'walking' ? currentHit?.actionable ?? false : false;
-    hud.update(state, LOCAL_PLAYER_ID, promptText, promptActionable);
 
-    if (mode === 'blackjack') {
-      blackjackView.render(state, LOCAL_PLAYER_ID);
+    const player = state.players[LOCAL_PLAYER_ID];
+    let cashOverrideCents: number | undefined;
+    if (mode === 'roulette' && rouletteTable3d?.isSpinning() && player) {
+      cashOverrideCents = Math.max(
+        0,
+        player.cashCents - player.roulette.lastPayoutCents,
+      );
+    } else if (mode === 'slots' && slotsView.isSpinning()) {
+      cashOverrideCents = slotsView.getDisplayedCashCents(
+        state,
+        LOCAL_PLAYER_ID,
+      );
     }
+
+    hud.update(state, LOCAL_PLAYER_ID, promptText, promptActionable, {
+      showCrosshair: mode === 'walking',
+      cashOverrideCents,
+    });
 
     requestAnimationFrame(tick);
   };

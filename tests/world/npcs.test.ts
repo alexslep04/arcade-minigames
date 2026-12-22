@@ -5,11 +5,15 @@ import { AssetRegistry } from '../../src/world/assets';
 import {
   NpcManager,
   createCustomerNpcState,
+  findWaypointIndexPath,
   stepNpcAgent,
   type MachineSpot,
   type WaypointXZ,
 } from '../../src/world/npcs';
-import type { CabinetAnchor } from '../../src/world/scene';
+import {
+  createArcadeNavigationGraph,
+  type CabinetAnchor,
+} from '../../src/world/scene';
 
 const SAMPLE_WAYPOINTS: WaypointXZ[] = [
   { x: 0, z: -5 },
@@ -134,6 +138,143 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
     expect(npc.activity).toBe('roaming');
     expect(npc.distracted).toBe(false);
     expect(npc.targetMachineId).toBeNull();
+  });
+
+  it('routes an NPC from a Lobby node to a Lucky Lounge node through the archway (4.8, 1.0) without crossing solid walls or islands', () => {
+    const graph = createArcadeNavigationGraph();
+
+    // Helper: segment vs axis-aligned box intersection (slab test)
+    const segmentIntersectsAabb = (
+      x0: number,
+      z0: number,
+      x1: number,
+      z1: number,
+      minX: number,
+      maxX: number,
+      minZ: number,
+      maxZ: number,
+    ): boolean => {
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      let tMin = 0;
+      let tMax = 1;
+
+      if (Math.abs(dx) < 1e-8) {
+        if (x0 < minX || x0 > maxX) return false;
+      } else {
+        let t1 = (minX - x0) / dx;
+        let t2 = (maxX - x0) / dx;
+        if (t1 > t2) [t1, t2] = [t2, t1];
+        tMin = Math.max(tMin, t1);
+        tMax = Math.min(tMax, t2);
+        if (tMin > tMax) return false;
+      }
+
+      if (Math.abs(dz) < 1e-8) {
+        if (z0 < minZ || z0 > maxZ) return false;
+      } else {
+        let t1 = (minZ - z0) / dz;
+        let t2 = (maxZ - z0) / dz;
+        if (t1 > t2) [t1, t2] = [t2, t1];
+        tMin = Math.max(tMin, t1);
+        tMax = Math.min(tMax, t2);
+        if (tMin > tMax) return false;
+      }
+
+      return tMin <= tMax;
+    };
+
+    const solidObstacles = [
+      // Lucky Lounge North solid wall (x=4.8, z ∈ [-11, -1])
+      { name: 'lounge_wall_north', minX: 4.62, maxX: 4.98, minZ: -11.0, maxZ: -1.0 },
+      // Lucky Lounge South solid wall (x=4.8, z ∈ [3, 11])
+      { name: 'lounge_wall_south', minX: 4.62, maxX: 4.98, minZ: 3.0, maxZ: 11.0 },
+      // Bathroom North wall
+      { name: 'bath_wall_north', minX: -14.0, maxX: -9.2, minZ: 5.34, maxZ: 5.66 },
+      // Bathroom East wall
+      { name: 'bath_wall_east', minX: -6.96, maxX: -6.64, minZ: 5.5, maxZ: 11.0 },
+      // Cabinet Island 1
+      { name: 'island_1', minX: -8.55, maxX: -6.45, minZ: -1.9, maxZ: 1.3 },
+      // Cabinet Island 2
+      { name: 'island_2', minX: -2.6, maxX: 2.2, minZ: 4.35, maxZ: 6.45 },
+      // Blackjack Table
+      { name: 'blackjack_table', minX: 7.3, maxX: 9.9, minZ: -5.08, maxZ: -3.72 },
+      // Roulette Table
+      { name: 'roulette_table', minX: 7.14, maxX: 10.06, minZ: 2.9, maxZ: 4.3 },
+    ];
+
+    // Verify every graph edge is symmetric, connected, and obstacle-free
+    for (let i = 0; i < graph.length; i++) {
+      const a = graph[i];
+      for (const j of a.neighbors) {
+        const b = graph[j];
+        expect(b.neighbors).toContain(i);
+        for (const obs of solidObstacles) {
+          expect(
+            segmentIntersectsAabb(
+              a.x,
+              a.z,
+              b.x,
+              b.z,
+              obs.minX,
+              obs.maxX,
+              obs.minZ,
+              obs.maxZ,
+            ),
+            `Edge ${i} -> ${j} must not cross ${obs.name}`,
+          ).toBe(false);
+        }
+      }
+      expect(findWaypointIndexPath(graph, 0, i)).not.toBeNull();
+    }
+
+    // Spawn an NPC at Lobby node 0 (0.0, -5.8) and force it to choose Lounge node 18 (8.6, -1.2)
+    const lobbyNode = graph[0];
+    const loungeNodeIdx = graph.findIndex((n) => n.x === 8.6 && n.z === -1.2);
+    const archwayIdx = graph.findIndex((n) => n.x === 4.8 && n.z === 1.0);
+    expect(loungeNodeIdx).toBeGreaterThan(-1);
+    expect(archwayIdx).toBeGreaterThan(-1);
+
+    const npc = createCustomerNpcState('npc-lounge-trip', lobbyNode.x, lobbyNode.z);
+    npc.activity = 'lounging';
+    npc.stateTimer = 0.01;
+
+    // 1st rng() >= 0.55 skips machine spots; 2nd rng() selects loungeNodeIdx from farWaypoints
+    // (node 0 is filtered out as <0.3m away, so loungeNodeIdx sits at index loungeNodeIdx - 1 in pool of length graph.length - 1)
+    const poolIndex = loungeNodeIdx - 1;
+    const rngValues = [0.9, (poolIndex + 0.5) / (graph.length - 1), 0.5];
+    let rngCursor = 0;
+    const scriptedRng = () => rngValues[Math.min(rngCursor++, rngValues.length - 1)];
+
+    // Trigger destination selection
+    stepNpcAgent(npc, 0.05, graph, SAMPLE_SPOTS, null, undefined, scriptedRng);
+    expect(npc.activity).toBe('roaming');
+
+    // Step NPC until arrival at Lucky Lounge node, recording its trajectory
+    let passedThroughArchway = false;
+    let prevX = npc.x;
+    let prevZ = npc.z;
+    for (let step = 0; step < 400 && (npc.activity as string) === 'roaming'; step++) {
+      stepNpcAgent(npc, 0.1, graph, SAMPLE_SPOTS, null, undefined, () => 0.5);
+
+      // Must never cross the solid Lucky Lounge wall segments (x = 4.8 outside z ∈ [-1, 3])
+      expect(
+        segmentIntersectsAabb(prevX, prevZ, npc.x, npc.z, 4.62, 4.98, -11.0, -1.0),
+      ).toBe(false);
+      expect(
+        segmentIntersectsAabb(prevX, prevZ, npc.x, npc.z, 4.62, 4.98, 3.0, 11.0),
+      ).toBe(false);
+
+      if (Math.hypot(npc.x - 4.8, npc.z - 1.0) <= 0.25) {
+        passedThroughArchway = true;
+      }
+      prevX = npc.x;
+      prevZ = npc.z;
+    }
+
+    expect(passedThroughArchway).toBe(true);
+    expect(npc.activity).toBe('lounging');
+    expect(Math.hypot(npc.x - 8.6, npc.z - -1.2)).toBeLessThanOrEqual(0.2);
   });
 });
 

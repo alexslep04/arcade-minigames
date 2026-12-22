@@ -308,6 +308,59 @@ describe('BlackjackTable3D', () => {
     bj3d.dispose();
     expect(tableObj.getObjectByName('blackjack_table_3d_overlay')).toBeUndefined();
   });
+
+  it('does not accumulate card y height when flipping while slideDelay is still active', () => {
+    const tableObj = buildTestBlackjackTableMesh([8.6, 0, -4.4], 0);
+    const bj3d = new BlackjackTable3D(tableObj);
+
+    const dealerHand: Card[] = [
+      { rank: 'A', suit: 'spades' },
+      { rank: 'K', suit: 'hearts' },
+    ];
+    const playerHand: Card[] = [
+      { rank: '10', suit: 'diamonds' },
+      { rank: '9', suit: 'clubs' },
+    ];
+
+    // Deal face-down hole card (has non-zero slideDelay due to stagger)
+    bj3d.syncState(
+      makeShiftStateWithHand({
+        phase: 'player_turn',
+        dealerHand,
+        playerHand,
+        betCents: 100,
+      }),
+      1,
+      LOCAL_PLAYER_ID,
+    );
+
+    // Immediately resolve before slideDelay elapses so hole card flips while slideDelay > 0
+    bj3d.syncState(
+      makeShiftStateWithHand({
+        phase: 'resolved',
+        dealerHand,
+        playerHand,
+        betCents: 100,
+        outcome: 'lose',
+        payoutCents: 0,
+        handsPlayed: 1,
+      }),
+      1,
+      LOCAL_PLAYER_ID,
+    );
+
+    const overlay = tableObj.getObjectByName('blackjack_table_3d_overlay')!;
+    const dealerGroup = overlay.getObjectByName('blackjack_dealer_cards')!;
+    const holeCard = dealerGroup.children[1] as THREE.Mesh;
+
+    // Step multiple tiny frames during slideDelay; y must stay bounded near shoe height (0.98) + max flipLift (0.068)
+    for (let i = 0; i < 8; i++) {
+      bj3d.update(0.02);
+      expect(holeCard.position.y).toBeLessThanOrEqual(0.98 + 0.075);
+    }
+
+    bj3d.dispose();
+  });
 });
 
 describe('BlackjackView (compact bottom-docked casino bar)', () => {

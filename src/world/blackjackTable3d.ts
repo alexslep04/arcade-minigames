@@ -868,6 +868,7 @@ export class BlackjackTable3D {
     if (card.sliding) {
       if (card.slideDelay > 0) {
         card.slideDelay = Math.max(0, card.slideDelay - dt);
+        card.mesh.position.copy(card.startPos);
       } else {
         card.slideElapsed += dt;
         const rawT =

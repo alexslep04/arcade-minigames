@@ -17,8 +17,47 @@ import {
   type RouletteSeatId,
   type SlotInteractableId,
 } from './interactables';
+import type { WaypointNode } from './npcs';
 import { PhysicsWorld } from './physics';
 import { QuotaBoard } from './quotaBoard';
+
+/**
+ * Builds the collision-free navigable waypoint graph covering Front Lobby,
+ * Main Hall aisles around both cabinet islands, and the Lucky Lounge archway (4.8, 1.0).
+ * No edge crosses the Lucky Lounge partition walls, Bathroom walls, cabinet islands, or tables.
+ */
+export function createArcadeNavigationGraph(): WaypointNode[] {
+  return [
+    // Front Lobby
+    /* 0  */ { x: 0.0, z: -5.8, neighbors: [1, 2, 7, 11] },
+    /* 1  */ { x: -4.5, z: -5.8, neighbors: [0, 3, 7] },
+    /* 2  */ { x: 2.6, z: -5.5, neighbors: [0, 11, 12] },
+    // Main Arcade Hall — West Aisle (west of Island 1)
+    /* 3  */ { x: -10.8, z: -4.5, neighbors: [1, 4] },
+    /* 4  */ { x: -10.8, z: -1.3, neighbors: [3, 5] },
+    /* 5  */ { x: -10.8, z: 1.4, neighbors: [4, 6] },
+    /* 6  */ { x: -10.8, z: 3.6, neighbors: [5, 9] },
+    // Main Arcade Hall — Center Aisle (east of Island 1, west of Island 2)
+    /* 7  */ { x: -4.4, z: -2.5, neighbors: [0, 1, 8, 11] },
+    /* 8  */ { x: -4.4, z: 1.5, neighbors: [7, 9, 11] },
+    /* 9  */ { x: -4.4, z: 4.0, neighbors: [6, 8, 10, 11] },
+    /* 10 */ { x: -4.4, z: 8.2, neighbors: [9, 14] },
+    // Main Arcade Hall — Around Island 2 & Archway West Approach
+    /* 11 */ { x: -0.2, z: 2.2, neighbors: [0, 2, 7, 8, 9, 12] },
+    /* 12 */ { x: 3.4, z: 1.0, neighbors: [2, 11, 13, 16] },
+    /* 13 */ { x: 3.4, z: 5.4, neighbors: [12, 15] },
+    /* 14 */ { x: -0.2, z: 8.2, neighbors: [10, 15] },
+    /* 15 */ { x: 3.4, z: 8.2, neighbors: [13, 14] },
+    // Lucky Lounge Archway (sole crossing of x = 4.8 partition, z ∈ [-1, 3])
+    /* 16 */ { x: 4.8, z: 1.0, neighbors: [12, 17] },
+    // Lucky Lounge Interior (between Blackjack & Roulette tables, west of Slots)
+    /* 17 */ { x: 6.4, z: 1.0, neighbors: [16, 18, 20] },
+    /* 18 */ { x: 8.6, z: -1.2, neighbors: [17, 19, 20] },
+    /* 19 */ { x: 11.4, z: -2.2, neighbors: [18, 20] },
+    /* 20 */ { x: 11.4, z: 1.0, neighbors: [17, 18, 19, 21] },
+    /* 21 */ { x: 11.4, z: 3.6, neighbors: [20] },
+  ];
+}
 
 export interface CabinetAnchor {
   machineId: MachineId;
@@ -245,6 +284,7 @@ function createZoneSignTexture(
 interface PopulateResult {
   liveScreenTargets: Map<MachineId | SlotInteractableId, THREE.Object3D>;
   cabinetAnchors: CabinetAnchor[];
+  navigationGraph: WaypointNode[];
   roomWaypoints: THREE.Vector3[];
   blackjackTable: THREE.Object3D;
   rouletteTable: THREE.Object3D;
@@ -267,6 +307,7 @@ export class ArcadeWorld {
     THREE.Object3D
   >;
   private readonly cabinetAnchors: CabinetAnchor[];
+  private readonly navigationGraph: WaypointNode[];
   private readonly roomWaypoints: THREE.Vector3[];
   private readonly blackjackTable: THREE.Object3D;
   private readonly rouletteTable: THREE.Object3D;
@@ -311,6 +352,7 @@ export class ArcadeWorld {
 
     this.liveScreenTargets = populated.liveScreenTargets;
     this.cabinetAnchors = populated.cabinetAnchors;
+    this.navigationGraph = populated.navigationGraph;
     this.roomWaypoints = populated.roomWaypoints;
     this.blackjackTable = populated.blackjackTable;
     this.rouletteTable = populated.rouletteTable;
@@ -1156,34 +1198,17 @@ export class ArcadeWorld {
     }
 
     // ========================================================================
-    // 5. Collision-Free Room Waypoints for Roaming Customer NPCs (Task 9)
+    // 5. Collision-Free Navigation Graph & Room Waypoints for Customer NPCs
     // ========================================================================
-    const roomWaypoints: THREE.Vector3[] = [
-      // Front Lobby
-      new THREE.Vector3(0.0, 0, -5.8),
-      new THREE.Vector3(-4.5, 0, -6.2),
-      new THREE.Vector3(2.2, 0, -5.5),
-      // Main Arcade Hall — West Aisle
-      new THREE.Vector3(-10.8, 0, -4.5),
-      new THREE.Vector3(-10.8, 0, 0.0),
-      new THREE.Vector3(-10.8, 0, 3.6),
-      // Main Arcade Hall — Center & South Aisles
-      new THREE.Vector3(-4.4, 0, -2.5),
-      new THREE.Vector3(-4.4, 0, 1.5),
-      new THREE.Vector3(-4.4, 0, 5.2),
-      new THREE.Vector3(0.0, 0, 2.2),
-      new THREE.Vector3(3.4, 0, 1.0),
-      new THREE.Vector3(-0.2, 0, 8.2),
-      // Lucky Lounge
-      new THREE.Vector3(6.4, 0, 0.8),
-      new THREE.Vector3(8.6, 0, -1.2),
-      new THREE.Vector3(11.4, 0, -2.2),
-      new THREE.Vector3(11.4, 0, 3.2),
-    ];
+    const navigationGraph = createArcadeNavigationGraph();
+    const roomWaypoints: THREE.Vector3[] = navigationGraph.map(
+      (node) => new THREE.Vector3(node.x, 0, node.z),
+    );
 
     return {
       liveScreenTargets,
       cabinetAnchors,
+      navigationGraph,
       roomWaypoints,
       blackjackTable,
       rouletteTable,
@@ -1254,6 +1279,14 @@ export class ArcadeWorld {
 
   getRoomWaypoints(): THREE.Vector3[] {
     return this.roomWaypoints.map((wp) => wp.clone());
+  }
+
+  getNavigationGraph(): WaypointNode[] {
+    return this.navigationGraph.map((node) => ({
+      x: node.x,
+      z: node.z,
+      neighbors: [...node.neighbors],
+    }));
   }
 
   getBlackjackTableObject(): THREE.Object3D {
