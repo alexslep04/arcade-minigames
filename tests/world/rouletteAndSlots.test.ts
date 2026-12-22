@@ -226,6 +226,54 @@ describe('RouletteTable3D', () => {
     expect(table.getObjectByName('roulette_table_3d_overlay')).toBeUndefined();
   });
 
+  it('aligns slot 0 ball & pocket indicator with CylinderGeometry top-cap UV mapping for canvas angle 0.5 * slice', () => {
+    const { table, wheel } = buildTestRouletteTableMesh();
+    const r3d = new RouletteTable3D(table);
+
+    // Spin and settle onto winningNumber = 0 (green slot 0, canvas angle = 0.5 * 2pi/37)
+    r3d.startSpinAnimation(0, vi.fn());
+    r3d.update(3.0);
+
+    const ball = wheel.getObjectByName('roulette_ball') as THREE.Mesh;
+    const indicator = wheel.getObjectByName('roulette_pocket_indicator')!;
+    const slice = (Math.PI * 2) / 37;
+    const canvasAngle = 0.5 * slice;
+
+    // Inspect an actual CylinderGeometry top-cap vertex at the closest UV to canvasAngle (flipY = true)
+    const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.025, 370);
+    const posAttr = wheelGeo.getAttribute('position');
+    const uvAttr = wheelGeo.getAttribute('uv');
+    const targetU = 0.5 + 0.5 * Math.cos(canvasAngle);
+    const targetV = 0.5 - 0.5 * Math.sin(canvasAngle);
+
+    let bestDistSq = Infinity;
+    let bestAngle = 0;
+    for (let i = 0; i < posAttr.count; i++) {
+      const y = posAttr.getY(i);
+      const x = posAttr.getX(i);
+      const z = posAttr.getZ(i);
+      if (y <= 0 || Math.hypot(x, z) < 0.3) continue; // outer rim of top cap
+      const du = uvAttr.getX(i) - targetU;
+      const dv = uvAttr.getY(i) - targetV;
+      const distSq = du * du + dv * dv;
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        bestAngle = Math.atan2(z, x);
+      }
+    }
+    wheelGeo.dispose();
+
+    const expectedLocalAngle = Math.PI / 2 + canvasAngle;
+    expect(bestAngle).toBeCloseTo(expectedLocalAngle, 2);
+
+    const ballAngle = Math.atan2(ball.position.z, ball.position.x);
+    const indicatorAngle = Math.atan2(indicator.position.z, indicator.position.x);
+    expect(ballAngle).toBeCloseTo(expectedLocalAngle, 5);
+    expect(indicatorAngle).toBeCloseTo(expectedLocalAngle, 5);
+
+    r3d.dispose();
+  });
+
   it('syncs 3D chip stacks onto the betting felt for pending bets and clears them on clear', () => {
     const { table } = buildTestRouletteTableMesh();
     const r3d = new RouletteTable3D(table);

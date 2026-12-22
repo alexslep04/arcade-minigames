@@ -111,7 +111,10 @@ function numberToWheelSlot(winningNumber: number): number {
 }
 
 function slotToLocalAngle(slotIndex: number): number {
-  return (slotIndex + 0.5) * WHEEL_SLICE_RAD;
+  // CylinderGeometry's top cap maps (x, z) = (R*sin(theta), R*cos(theta)) to
+  // (u, v) = (0.5 + 0.5*cos(theta), 0.5 + 0.5*sin(theta)); with CanvasTexture flipY=true,
+  // canvas arc angle `a` lands at local polar angle atan2(z, x) = Math.PI / 2 + a.
+  return Math.PI / 2 + (slotIndex + 0.5) * WHEEL_SLICE_RAD;
 }
 
 function pocketColorHex(color: 'green' | 'red' | 'black'): number {
