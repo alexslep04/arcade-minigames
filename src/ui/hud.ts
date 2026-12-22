@@ -271,16 +271,23 @@ export class HudView {
     this.toastTimers.add(removeTimer);
   }
 
+  clearToasts(): void {
+    for (const timerId of this.toastTimers) {
+      window.clearTimeout(timerId);
+    }
+    this.toastTimers.clear();
+    if (this.toastContainerEl) {
+      this.toastContainerEl.replaceChildren();
+    }
+  }
+
   setVisible(visible: boolean): void {
     if (!this.root) return;
     this.root.classList.toggle('is-hidden', !visible);
   }
 
   unmount(): void {
-    for (const timerId of this.toastTimers) {
-      window.clearTimeout(timerId);
-    }
-    this.toastTimers.clear();
+    this.clearToasts();
 
     if (this.root) {
       this.root.remove();

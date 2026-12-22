@@ -9,7 +9,7 @@ function formatInGameClock(timeRemainingSeconds: number): string {
   );
   const elapsedFraction = 1 - clamped / SHIFT_DURATION_SECONDS;
   // 9:00 AM (540 min) to 5:00 PM (1020 min) = 480 in-game minutes
-  const totalMinutes = Math.round(9 * 60 + elapsedFraction * 8 * 60);
+  const totalMinutes = 9 * 60 + Math.floor(elapsedFraction * 8 * 60);
   const hour24 = Math.floor(totalMinutes / 60);
   const minute = totalMinutes % 60;
   const suffix = hour24 >= 12 ? 'PM' : 'AM';

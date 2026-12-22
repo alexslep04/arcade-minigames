@@ -328,7 +328,7 @@ export function dispatch(
     }
 
     case 'RECORD_ARCADE_RESULT': {
-      if (state.phase !== 'shift') {
+      if (state.phase !== 'shift' || !Number.isFinite(action.baseTickets)) {
         return state;
       }
       const player = state.players[action.playerId];
@@ -409,7 +409,11 @@ export function dispatch(
     }
 
     case 'TICK_TIMER': {
-      if (state.phase !== 'shift' || action.deltaSeconds <= 0) {
+      if (
+        state.phase !== 'shift' ||
+        !Number.isFinite(action.deltaSeconds) ||
+        action.deltaSeconds <= 0
+      ) {
         return state;
       }
       const nextTime = Math.max(0, state.timeRemainingSeconds - action.deltaSeconds);
@@ -475,6 +479,15 @@ export function dispatch(
         updatedPlayers[id] = {
           ...player,
           cashCents: player.cashCents + dailyBudgetCents,
+          blackjack: {
+            ...player.blackjack,
+            phase: 'betting',
+            playerHand: [],
+            dealerHand: [],
+            betCents: 0,
+            outcome: null,
+            payoutCents: 0,
+          },
           activeMachine: null,
           shiftStats: createEmptyShiftStats(),
         };

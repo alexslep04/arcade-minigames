@@ -25,11 +25,11 @@ function createShiftState(overrides?: {
   let state = createInitialState();
   state = dispatch(state, { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
   const player = state.players[LOCAL_PLAYER_ID];
-  // Pad rigged shoe to >= 78 cards so placeBlackjackBet doesn't auto-reshuffle
+  // Pad rigged shoe to >= 100 cards so dealing 2+ hands never drops below RESHUFFLE_CARD_COUNT (78)
   const baseShoe = overrides?.shoe
     ? [
         ...overrides.shoe,
-        ...Array.from({ length: Math.max(0, 80 - overrides.shoe.length) }, () =>
+        ...Array.from({ length: Math.max(0, 100 - overrides.shoe.length) }, () =>
           card('2', 'clubs'),
         ),
       ]
@@ -102,7 +102,7 @@ describe('createShoe & auto-reshuffle', () => {
       },
     };
 
-    const next = placeBlackjackBet(state, LOCAL_PLAYER_ID, 100);
+    const next = placeBlackjackBet(state, LOCAL_PLAYER_ID, 100, () => 0.5);
     expect(next.players[LOCAL_PLAYER_ID].blackjack.shoe).toHaveLength(74);
   });
 });
@@ -511,18 +511,26 @@ describe('Guards and invalid actions', () => {
       ],
     });
 
-    const first = dispatch(state, {
-      type: 'BJ_PLACE_BET',
-      playerId: LOCAL_PLAYER_ID,
-      amountCents: 100,
-    });
+    const first = dispatch(
+      state,
+      {
+        type: 'BJ_PLACE_BET',
+        playerId: LOCAL_PLAYER_ID,
+        amountCents: 100,
+      },
+      () => 0.5,
+    );
     expect(first.players[LOCAL_PLAYER_ID].blackjack.phase).toBe('resolved');
 
-    const second = dispatch(first, {
-      type: 'BJ_PLACE_BET',
-      playerId: LOCAL_PLAYER_ID,
-      amountCents: 200,
-    });
+    const second = dispatch(
+      first,
+      {
+        type: 'BJ_PLACE_BET',
+        playerId: LOCAL_PLAYER_ID,
+        amountCents: 200,
+      },
+      () => 0.5,
+    );
     expect(second.players[LOCAL_PLAYER_ID].blackjack.phase).toBe('player_turn');
     expect(second.players[LOCAL_PLAYER_ID].blackjack.betCents).toBe(200);
   });

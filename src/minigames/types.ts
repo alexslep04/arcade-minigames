@@ -12,6 +12,7 @@ export interface MinigameResult {
 export interface MinigameController {
   mount(container: HTMLElement): void;
   update(dt: number): void;
+  handleEscape(): void;
   forceEnd(): MinigameResult;
   unmount(): void;
 }

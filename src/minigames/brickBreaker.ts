@@ -356,12 +356,6 @@ export class BrickBreakerMinigame implements MinigameController {
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (!this.mounted || this.finished) return;
 
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      this.handleExitAction();
-      return;
-    }
-
     if (this.state.gameOver && (event.key === ' ' || event.key === 'Enter')) {
       event.preventDefault();
       this.completeNaturally();
@@ -521,8 +515,7 @@ export class BrickBreakerMinigame implements MinigameController {
       'cursor:pointer',
     ].join(';');
     forfeitBtn.addEventListener('click', () => {
-      if (!this.mounted || this.finished) return;
-      this.handleExitAction();
+      this.handleEscape();
     });
     this.actionButtonEl = forfeitBtn;
 
@@ -615,6 +608,11 @@ export class BrickBreakerMinigame implements MinigameController {
     }
 
     this.render();
+  }
+
+  handleEscape(): void {
+    if (!this.mounted || this.finished) return;
+    this.handleExitAction();
   }
 
   forceEnd(): MinigameResult {

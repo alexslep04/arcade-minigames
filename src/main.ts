@@ -240,6 +240,7 @@ async function bootstrap(): Promise<void> {
     if (pauseMenu.isOpen()) {
       pauseMenu.close();
     }
+    hud.clearToasts();
     applyAction({ type: 'START_RUN' });
     world?.resetPlayerPosition();
     setMode('walking');
@@ -324,7 +325,8 @@ async function bootstrap(): Promise<void> {
 
     if (event.key === 'Escape') {
       if (mode === 'minigame') {
-        // Handled by the active minigame's own keydown listener
+        event.preventDefault();
+        activeMinigame?.handleEscape();
         return;
       }
       if (mode === 'blackjack') {
@@ -519,4 +521,25 @@ async function bootstrap(): Promise<void> {
   requestAnimationFrame(tick);
 }
 
-void bootstrap();
+void bootstrap().catch((err: unknown) => {
+  console.error('Failed to initialize Pay to Work:', err);
+  const message =
+    err instanceof Error && err.message
+      ? err.message
+      : 'WebGL or graphics initialization failed.';
+  const startBtn = document.querySelector<HTMLButtonElement>('.title-start-btn');
+  if (startBtn) {
+    startBtn.textContent = 'Failed to Initialize';
+    startBtn.disabled = true;
+  }
+  const controlsEl = document.querySelector<HTMLElement>('.title-controls');
+  if (controlsEl) {
+    controlsEl.textContent = `Error: ${message} — Ensure WebGL is enabled and reload.`;
+    controlsEl.style.color = '#ff6b6b';
+  } else {
+    const app = document.getElementById('app');
+    if (app) {
+      app.textContent = `Failed to initialize Pay to Work: ${message}`;
+    }
+  }
+});

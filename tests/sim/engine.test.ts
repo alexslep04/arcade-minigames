@@ -505,4 +505,79 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(shift3.activeEvent).not.toBe('happy_hour');
     expect(shift3.lastEvent).toBe('happy_hour');
   });
+
+  it('NEXT_SHIFT resets resolved Blackjack hand to betting with empty hands while preserving shoe', () => {
+    const base = createInitialState();
+    const preservedShoe = [
+      { suit: 'spades' as const, rank: '7' as const },
+      { suit: 'hearts' as const, rank: 'K' as const },
+    ];
+    const reportState = withState({
+      phase: 'report',
+      shift: 1,
+      players: {
+        [LOCAL_PLAYER_ID]: {
+          ...base.players[LOCAL_PLAYER_ID],
+          blackjack: {
+            phase: 'resolved',
+            shoe: preservedShoe,
+            playerHand: [
+              { suit: 'spades', rank: 'A' },
+              { suit: 'diamonds', rank: 'K' },
+            ],
+            dealerHand: [
+              { suit: 'clubs', rank: '9' },
+              { suit: 'hearts', rank: '8' },
+            ],
+            betCents: 200,
+            outcome: 'blackjack',
+            payoutCents: 500,
+          },
+        },
+      },
+    });
+
+    const shift2 = dispatch(reportState, { type: 'NEXT_SHIFT' }, () => 0);
+    const bj = shift2.players[LOCAL_PLAYER_ID].blackjack;
+    expect(bj.phase).toBe('betting');
+    expect(bj.playerHand).toEqual([]);
+    expect(bj.dealerHand).toEqual([]);
+    expect(bj.betCents).toBe(0);
+    expect(bj.outcome).toBeNull();
+    expect(bj.payoutCents).toBe(0);
+    expect(bj.shoe).toEqual(preservedShoe);
+  });
+
+  it('ignores non-finite deltaSeconds in TICK_TIMER and non-finite baseTickets in RECORD_ARCADE_RESULT', () => {
+    let state = dispatch(createInitialState(), {
+      type: 'START_SHIFT',
+      playerId: LOCAL_PLAYER_ID,
+    });
+    expect(dispatch(state, { type: 'TICK_TIMER', deltaSeconds: Number.NaN })).toBe(state);
+    expect(
+      dispatch(state, { type: 'TICK_TIMER', deltaSeconds: Number.POSITIVE_INFINITY }),
+    ).toBe(state);
+
+    state = dispatch(state, {
+      type: 'PAY_MACHINE_ENTRY',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'snake',
+    });
+    expect(
+      dispatch(state, {
+        type: 'RECORD_ARCADE_RESULT',
+        playerId: LOCAL_PLAYER_ID,
+        machineId: 'snake',
+        baseTickets: Number.NaN,
+      }),
+    ).toBe(state);
+    expect(
+      dispatch(state, {
+        type: 'RECORD_ARCADE_RESULT',
+        playerId: LOCAL_PLAYER_ID,
+        machineId: 'snake',
+        baseTickets: Number.POSITIVE_INFINITY,
+      }),
+    ).toBe(state);
+  });
 });

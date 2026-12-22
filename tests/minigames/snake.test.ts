@@ -283,17 +283,17 @@ function createMockMountContainer() {
 }
 
 describe('SnakeMinigame controller', () => {
-  it('forfeits with 0 baseTickets on Escape and never fires onComplete twice', () => {
+  it('forfeits with 0 baseTickets on handleEscape and never fires onComplete twice', () => {
     const sound = new SoundManager();
     const onComplete = vi.fn();
     const game = new SnakeMinigame(sound, onComplete);
-    const { container, dispatchKey, keyListeners } = createMockMountContainer();
+    const { container, keyListeners } = createMockMountContainer();
 
     game.mount(container);
     expect(keyListeners).toHaveLength(1);
 
-    dispatchKey('Escape');
-    dispatchKey('Escape');
+    game.handleEscape();
+    game.handleEscape();
 
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(onComplete).toHaveBeenCalledWith({

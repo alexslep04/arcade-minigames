@@ -306,17 +306,17 @@ function createMockMountContainer() {
 }
 
 describe('BrickBreakerMinigame controller', () => {
-  it('forfeits with 0 baseTickets on Escape while playing and never fires onComplete twice', () => {
+  it('forfeits with 0 baseTickets on handleEscape while playing and never fires onComplete twice', () => {
     const sound = new SoundManager();
     const onComplete = vi.fn();
     const game = new BrickBreakerMinigame(sound, onComplete);
-    const { container, dispatchKey, windowListeners } = createMockMountContainer();
+    const { container, windowListeners } = createMockMountContainer();
 
     game.mount(container);
     expect(windowListeners.keydown).toHaveLength(1);
 
-    dispatchKey('Escape');
-    dispatchKey('Escape');
+    game.handleEscape();
+    game.handleEscape();
 
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(onComplete).toHaveBeenCalledWith({
@@ -366,7 +366,7 @@ describe('BrickBreakerMinigame controller', () => {
 
     // Post-game-over Space collects earned tickets cleanly
     dispatchKey(' ', 'keydown');
-    dispatchKey('Escape', 'keydown');
+    game.handleEscape();
 
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(onComplete.mock.calls[0][0].completedNaturally).toBe(true);
@@ -391,7 +391,7 @@ describe('BrickBreakerMinigame controller', () => {
     expect(result.completedNaturally).toBe(true);
     expect(result.baseTickets).toBeGreaterThanOrEqual(0);
 
-    dispatchKey('Escape', 'keydown');
+    game.handleEscape();
     expect(onComplete).not.toHaveBeenCalled();
 
     game.unmount();
