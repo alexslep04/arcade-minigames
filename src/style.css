@@ -1210,3 +1210,358 @@ body {
   color: #fecaca;
   border-color: #b91c1c;
 }
+
+/* ==========================================================================
+   Roulette Bottom Dock Extensions
+   ========================================================================== */
+
+.casino-dock-bar--roulette {
+  width: min(960px, 100%);
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+.roulette-number-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: var(--ptw-mono);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  white-space: nowrap;
+}
+
+.roulette-number-badge--neutral {
+  background: rgba(0, 0, 0, 0.36);
+  color: #fde68a;
+}
+
+.roulette-number-badge--green {
+  background: #128a46;
+  border-color: #4ade80;
+  color: #ffffff;
+}
+
+.roulette-number-badge--red {
+  background: #b91c1c;
+  border-color: #f87171;
+  color: #ffffff;
+}
+
+.roulette-number-badge--black {
+  background: #111318;
+  border-color: #94a3b8;
+  color: #f8fafc;
+}
+
+.roulette-bets-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.roulette-bet-btn {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.roulette-bet-btn--red {
+  background: #991b1b;
+  color: #fff1f2;
+  border-color: #ef4444;
+}
+
+.roulette-bet-btn--black {
+  background: #18181b;
+  color: #f4f4f5;
+  border-color: #71717a;
+}
+
+.roulette-bet-btn--outside {
+  background: #0f3d28;
+  color: #ecfdf5;
+  border-color: rgba(212, 175, 55, 0.65);
+}
+
+.roulette-straight-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.roulette-straight-select {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(212, 175, 55, 0.7);
+  background: #0c1f16;
+  color: #fef3c7;
+  font-family: var(--ptw-mono);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.roulette-straight-select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.roulette-chip-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.roulette-chip-btn {
+  padding: 6px 11px;
+  font-family: var(--ptw-mono);
+  font-size: 12px;
+}
+
+.roulette-chip-btn--active {
+  background: #b45309;
+  border-color: #fde047;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.48);
+}
+
+/* ==========================================================================
+   Lucky Lounge Slot Machine Overlay
+   ========================================================================== */
+
+.slots-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(12, 4, 8, 0.84);
+  backdrop-filter: blur(6px);
+  font-variant-numeric: tabular-nums;
+}
+
+.slots-cabinet {
+  width: min(94vw, 820px);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 22px;
+  border-radius: 16px;
+  background: linear-gradient(
+    180deg,
+    rgba(44, 10, 18, 0.96) 0%,
+    rgba(22, 6, 11, 0.98) 100%
+  );
+  border: 3px solid #d4af37;
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.78),
+    0 0 36px rgba(212, 175, 55, 0.24),
+    inset 0 1px 0 rgba(254, 243, 199, 0.18);
+  color: #fefce8;
+}
+
+.slots-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.32);
+}
+
+.slots-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.slots-title {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #ffd166;
+  text-shadow: 0 0 14px rgba(255, 209, 102, 0.45);
+}
+
+.slots-subtitle {
+  font-family: var(--ptw-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #fca5a5;
+}
+
+.slots-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.slots-body {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  min-height: 0;
+}
+
+.slots-canvas-frame {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #140408;
+  border: 2px solid rgba(212, 175, 55, 0.65);
+  border-radius: 10px;
+  padding: 6px;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.85);
+}
+
+.slots-canvas {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  aspect-ratio: 560 / 360;
+  border-radius: 6px;
+}
+
+.slots-payout-card {
+  flex: 0 0 196px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid rgba(212, 175, 55, 0.38);
+}
+
+.slots-payout-title {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #fcd34d;
+  text-align: center;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.25);
+}
+
+.slots-payout-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--ptw-mono);
+  font-size: 12px;
+}
+
+.slots-payout-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.slots-payout-row--trap {
+  background: rgba(127, 29, 29, 0.42);
+  color: #fca5a5;
+}
+
+.slots-payout-symbols {
+  font-weight: 800;
+  color: #fef3c7;
+}
+
+.slots-payout-mult {
+  font-weight: 800;
+  color: #86efac;
+}
+
+.slots-payout-row--trap .slots-payout-mult {
+  color: #f87171;
+}
+
+.slots-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(212, 175, 55, 0.3);
+}
+
+.slots-bet-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.slots-bet-btn {
+  padding: 7px 12px;
+  font-family: var(--ptw-mono);
+  font-size: 12px;
+}
+
+.slots-bet-btn--active {
+  background: #b45309;
+  border-color: #fde047;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.48);
+}
+
+.slots-result-banner {
+  flex: 1 1 180px;
+  text-align: center;
+  padding: 7px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+}
+
+.slots-result-banner--neutral {
+  background: rgba(0, 0, 0, 0.36);
+  color: #fde68a;
+}
+
+.slots-result-banner--win {
+  background: rgba(20, 83, 45, 0.78);
+  border-color: #4ade80;
+  color: #fef08a;
+  box-shadow: 0 0 14px rgba(74, 222, 128, 0.28);
+}
+
+.slots-result-banner--lose {
+  background: rgba(127, 29, 29, 0.78);
+  border-color: #f87171;
+  color: #fecaca;
+}
+
+.slots-pull-btn {
+  padding: 10px 20px;
+  font-size: 14px;
+  letter-spacing: 0.05em;
+}
+
+@media (max-width: 740px) {
+  .slots-body {
+    flex-direction: column;
+  }
+
+  .slots-payout-card {
+    flex: none;
+  }
+}
