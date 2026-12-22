@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { EVENTS, SHIFT_DURATION_SECONDS } from '../sim/config';
+import { EVENTS, MACHINES, SHIFT_DURATION_SECONDS } from '../sim/config';
+import type { EventConfig } from '../sim/config';
 import type { GameState } from '../sim/types';
 
 function formatInGameClock(timeRemainingSeconds: number): string {
@@ -24,6 +25,18 @@ function formatCountdown(timeRemainingSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function getEventColor(category: EventConfig['category']): string {
+  if (category === 'positive') return '#00ff88';
+  if (category === 'negative') return '#ff5c77';
+  return '#ffd166';
+}
+
+function getEventBadgePrefix(category: EventConfig['category']): string {
+  if (category === 'positive') return '★';
+  if (category === 'negative') return '!';
+  return '⚡';
+}
+
 export class QuotaBoard {
   readonly mesh: THREE.Mesh;
 
@@ -37,13 +50,13 @@ export class QuotaBoard {
   constructor() {
     this.canvas = document.createElement('canvas');
     this.canvas.width = 1024;
-    this.canvas.height = 256;
+    this.canvas.height = 320;
     this.ctx = this.canvas.getContext('2d')!;
 
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
 
-    this.geometry = new THREE.BoxGeometry(4.6, 1.15, 0.12);
+    this.geometry = new THREE.BoxGeometry(5.0, 1.56, 0.14);
     const frameMat = new THREE.MeshStandardMaterial({
       color: 0x161826,
       roughness: 0.5,
@@ -66,11 +79,8 @@ export class QuotaBoard {
   update(state: GameState): void {
     const clockText = formatInGameClock(state.timeRemainingSeconds);
     const countdownText = formatCountdown(state.timeRemainingSeconds);
-    const activeEventConfigs = state.activeEvents.map((id) => EVENTS[id]);
-    const eventLabel =
-      activeEventConfigs.length > 0
-        ? `EVENT: ${activeEventConfigs.map((cfg) => cfg.name.toUpperCase()).join(' + ')}`
-        : 'STANDARD OPERATIONS';
+    const displayedEvents = state.activeEvents.slice(0, 3);
+    const eventKey = displayedEvents.join(',');
     const quotaMet = state.tickets >= state.quota;
 
     const renderKey = [
@@ -80,7 +90,8 @@ export class QuotaBoard {
       countdownText,
       state.tickets,
       state.quota,
-      eventLabel,
+      eventKey,
+      state.jackpotMachineId ?? '',
     ].join('|');
 
     if (renderKey === this.lastRenderKey) {
@@ -91,6 +102,7 @@ export class QuotaBoard {
     const { ctx, canvas } = this;
     const w = canvas.width;
     const h = canvas.height;
+    const maxContentWidth = w - 64;
 
     // Background LED panel
     ctx.fillStyle = '#090c18';
@@ -109,44 +121,45 @@ export class QuotaBoard {
     ctx.textAlign = 'left';
     const shiftText = `SHIFT #${state.shift}`;
     const phaseTag = state.phase === 'pre_shift' ? ' (PRE-SHIFT)' : '';
-    ctx.fillText(`${shiftText}${phaseTag}`, 32, 24);
+    ctx.fillText(`${shiftText}${phaseTag}`, 32, 22, 420);
 
     ctx.fillStyle = '#e8f6ff';
     ctx.font = 'bold 34px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(clockText, w / 2 + 40, 24);
+    ctx.fillText(clockText, w / 2 + 60, 22, 240);
 
     const lowTime =
       state.phase === 'shift' && state.timeRemainingSeconds <= 60;
     ctx.fillStyle = lowTime ? '#ff4d6d' : '#4de8ff';
     ctx.font = 'bold 34px monospace';
     ctx.textAlign = 'right';
-    ctx.fillText(countdownText, w - 32, 24);
+    ctx.fillText(countdownText, w - 32, 22, 220);
 
-    // Divider line
+    // Top divider line
     ctx.fillStyle = 'rgba(0, 217, 255, 0.25)';
-    ctx.fillRect(28, 72, w - 56, 2);
+    ctx.fillRect(28, 66, w - 56, 2);
 
     // Middle: TICKETS: X / QUOTA + progress bar
     ctx.fillStyle = quotaMet ? '#00ff88' : '#ffffff';
-    ctx.font = 'bold 48px monospace';
+    ctx.font = 'bold 46px monospace';
     ctx.textAlign = 'left';
     ctx.fillText(
       `TICKETS: ${state.tickets.toLocaleString()} / ${state.quota.toLocaleString()}`,
       32,
-      88,
+      78,
+      quotaMet ? 680 : maxContentWidth,
     );
 
     if (quotaMet) {
       ctx.fillStyle = '#00ff88';
       ctx.font = 'bold 28px monospace';
       ctx.textAlign = 'right';
-      ctx.fillText('QUOTA MET!', w - 32, 102);
+      ctx.fillText('QUOTA MET!', w - 32, 92, 250);
     }
 
     // Progress bar
     const barX = 32;
-    const barY = 152;
+    const barY = 136;
     const barW = w - 64;
     const barH = 24;
     const ratio = state.quota > 0 ? Math.min(1, state.tickets / state.quota) : 1;
@@ -159,20 +172,36 @@ export class QuotaBoard {
     ctx.lineWidth = 2;
     ctx.strokeRect(barX, barY, barW, barH);
 
-    // Bottom: Active event banner
-    let eventColor = '#9ab3d4';
-    if (activeEventConfigs.length > 1) eventColor = '#ffd166';
-    else if (activeEventConfigs[0]?.category === 'positive')
-      eventColor = '#00ff88';
-    else if (activeEventConfigs[0]?.category === 'negative')
-      eventColor = '#ff5c77';
-    else if (activeEventConfigs[0]?.category === 'wildcard')
-      eventColor = '#ffd166';
+    // Bottom divider line
+    ctx.fillStyle = 'rgba(0, 217, 255, 0.22)';
+    ctx.fillRect(28, 174, w - 56, 2);
 
-    ctx.fillStyle = eventColor;
-    ctx.font = 'bold 28px monospace';
+    // Bottom: Up to 3 stacked active events cleanly clamped with maxWidth
     ctx.textAlign = 'center';
-    ctx.fillText(eventLabel, w / 2, 196);
+    if (displayedEvents.length === 0) {
+      ctx.fillStyle = '#9ab3d4';
+      ctx.font = 'bold 30px monospace';
+      ctx.fillText('STANDARD OPERATIONS', w / 2, 224, maxContentWidth);
+    } else {
+      const count = displayedEvents.length;
+      const fontSize = count === 1 ? 30 : count === 2 ? 25 : 22;
+      const lineStep = count === 1 ? 0 : count === 2 ? 44 : 34;
+      const startY = count === 1 ? 224 : count === 2 ? 200 : 190;
+
+      ctx.font = `bold ${fontSize}px monospace`;
+      displayedEvents.forEach((eventId, idx) => {
+        const cfg = EVENTS[eventId];
+        const prefix = getEventBadgePrefix(cfg.category);
+        let label = `${prefix} EVENT: ${cfg.name.toUpperCase()}`;
+        if (eventId === 'jackpot_night' && state.jackpotMachineId) {
+          const machineName = MACHINES[state.jackpotMachineId].name.toUpperCase();
+          label += ` (${machineName})`;
+        }
+
+        ctx.fillStyle = getEventColor(cfg.category);
+        ctx.fillText(label, w / 2, startY + idx * lineStep, maxContentWidth);
+      });
+    }
 
     this.texture.needsUpdate = true;
   }

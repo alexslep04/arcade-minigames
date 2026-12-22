@@ -4,15 +4,26 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 export type AssetId =
   | 'snake_cabinet'
   | 'brick_breaker_cabinet'
+  | 'space_shooter_cabinet'
+  | 'whack_a_mole_cabinet'
+  | 'stack_attack_cabinet'
+  | 'laser_dodge_cabinet'
+  | 'pong_blitz_cabinet'
   | 'out_of_order_cabinet'
   | 'blackjack_table'
+  | 'roulette_table'
+  | 'slot_machine'
   | 'front_counter'
   | 'prize_terminal'
-  | 'manager_npc';
+  | 'manager_npc'
+  | 'loan_shark_npc'
+  | 'customer_npc'
+  | 'bathroom_stall';
 
 type ScreenUpdater = (dt: number) => void;
 
 const activeScreenUpdaters = new Set<ScreenUpdater>();
+const activeLiveScreens = new Map<THREE.Mesh, THREE.CanvasTexture>();
 
 /**
  * Advances all active procedural cabinet attract-mode screens.
@@ -29,6 +40,108 @@ export function updateCabinetScreens(dt: number): void {
 export function clearCabinetScreenUpdaters(): void {
   activeScreenUpdaters.clear();
 }
+
+function findLiveScreenMesh(cabinet: THREE.Object3D): THREE.Mesh | null {
+  let found: THREE.Mesh | null = null;
+  cabinet.traverse((obj) => {
+    if (!found && obj instanceof THREE.Mesh && obj.userData?.isLiveScreen) {
+      found = obj;
+    }
+  });
+  return found;
+}
+
+function getScreenMaterial(
+  mesh: THREE.Mesh,
+): THREE.MeshBasicMaterial | THREE.MeshStandardMaterial | null {
+  const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  if (
+    mat instanceof THREE.MeshBasicMaterial ||
+    mat instanceof THREE.MeshStandardMaterial
+  ) {
+    return mat;
+  }
+  return null;
+}
+
+/**
+ * Binds a live `<canvas>` to a 3D arcade cabinet or slot machine screen mesh.
+ * Passing `null` disposes the temporary live `THREE.CanvasTexture` and restores
+ * the cabinet's original attract-mode texture cleanly.
+ */
+export function bindLiveScreenTexture(
+  cabinet: THREE.Object3D,
+  liveCanvas: HTMLCanvasElement | null,
+): void {
+  const screenMesh = findLiveScreenMesh(cabinet);
+  if (!screenMesh) return;
+
+  const mat = getScreenMaterial(screenMesh);
+  if (!mat) return;
+
+  // Always clean up any previous live CanvasTexture bound to this mesh
+  const existingLiveTex = activeLiveScreens.get(screenMesh);
+  if (existingLiveTex) {
+    activeLiveScreens.delete(screenMesh);
+    const attractTex =
+      (screenMesh.userData.attractTexture as THREE.Texture | undefined) ?? null;
+    mat.map = attractTex;
+    mat.needsUpdate = true;
+    existingLiveTex.dispose();
+  }
+
+  if (liveCanvas === null) {
+    const attractTex =
+      (screenMesh.userData.attractTexture as THREE.Texture | undefined) ?? null;
+    if (mat.map !== attractTex) {
+      mat.map = attractTex;
+      mat.needsUpdate = true;
+    }
+    return;
+  }
+
+  const liveTex = new THREE.CanvasTexture(liveCanvas);
+  liveTex.colorSpace = THREE.SRGBColorSpace;
+  liveTex.minFilter = THREE.LinearFilter;
+  liveTex.magFilter = THREE.LinearFilter;
+  liveTex.generateMipmaps = false;
+  liveTex.needsUpdate = true;
+
+  mat.map = liveTex;
+  mat.needsUpdate = true;
+  activeLiveScreens.set(screenMesh, liveTex);
+}
+
+/**
+ * Marks all currently bound live cabinet `CanvasTexture`s as needing GPU upload.
+ */
+export function updateLiveScreenTextures(): void {
+  for (const liveTex of activeLiveScreens.values()) {
+    liveTex.needsUpdate = true;
+  }
+}
+
+/**
+ * Disposes all live cabinet `CanvasTexture`s and restores original attract textures.
+ */
+export function clearLiveScreenTextures(): void {
+  for (const [screenMesh, liveTex] of activeLiveScreens.entries()) {
+    const mat = getScreenMaterial(screenMesh);
+    if (mat) {
+      const attractTex =
+        (screenMesh.userData.attractTexture as THREE.Texture | undefined) ??
+        null;
+      mat.map = attractTex;
+      mat.needsUpdate = true;
+    }
+    liveTex.dispose();
+  }
+  activeLiveScreens.clear();
+}
+
+// ============================================================================
+// Procedural Attract-Mode Screen Textures (7 Arcade Games + Slots + OOO)
+// ============================================================================
 
 function createSnakeScreenTexture(): {
   texture: THREE.CanvasTexture;
@@ -59,13 +172,11 @@ function createSnakeScreenTexture(): {
     ctx.fillStyle = '#07130c';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Header
     ctx.fillStyle = '#00ff88';
     ctx.font = 'bold 18px monospace';
     ctx.textAlign = 'center';
     ctx.fillText('SNAKE', canvas.width / 2, 22);
 
-    // Grid area
     const padX = 16;
     const padY = 30;
     const cellW = (canvas.width - padX * 2) / cols;
@@ -86,7 +197,6 @@ function createSnakeScreenTexture(): {
       ctx.stroke();
     }
 
-    // Food
     ctx.fillStyle = '#ff4466';
     ctx.fillRect(
       padX + food.x * cellW + 2,
@@ -95,7 +205,6 @@ function createSnakeScreenTexture(): {
       cellH - 4,
     );
 
-    // Snake
     snake.forEach((seg, idx) => {
       ctx.fillStyle = idx === 0 ? '#88ffbb' : '#00dd66';
       ctx.fillRect(
@@ -106,7 +215,6 @@ function createSnakeScreenTexture(): {
       );
     });
 
-    // Blinking prompt
     if (Math.floor(elapsed * 2) % 2 === 0) {
       ctx.fillStyle = '#b8ffd8';
       ctx.font = 'bold 12px monospace';
@@ -121,9 +229,7 @@ function createSnakeScreenTexture(): {
   const updater: ScreenUpdater = (dt: number) => {
     elapsed += dt;
     stepAccum += dt;
-    if (stepAccum < 0.14) {
-      return;
-    }
+    if (stepAccum < 0.14) return;
     stepAccum -= 0.14;
 
     const head = snake[0];
@@ -143,9 +249,7 @@ function createSnakeScreenTexture(): {
         x: (food.x * 7 + 5) % cols,
         y: (food.y * 5 + 3) % rows,
       };
-      if (snake.length > 9) {
-        snake.pop();
-      }
+      if (snake.length > 9) snake.pop();
     } else {
       snake.pop();
     }
@@ -197,7 +301,6 @@ function createBrickBreakerScreenTexture(): {
     ctx.textAlign = 'center';
     ctx.fillText('BRICK BREAKER', canvas.width / 2, 20);
 
-    // Bricks
     const padX = 16;
     const startY = 30;
     const brickW = (canvas.width - padX * 2 - 7 * 4) / 8;
@@ -216,11 +319,9 @@ function createBrickBreakerScreenTexture(): {
       }
     }
 
-    // Paddle
     ctx.fillStyle = '#ff2a9d';
     ctx.fillRect(paddleX - 24, 154, 48, 8);
 
-    // Ball
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.arc(ballX, ballY, 4.5, 0, Math.PI * 2);
@@ -258,11 +359,9 @@ function createBrickBreakerScreenTexture(): {
       vy = -Math.abs(vy);
     }
 
-    // Smooth auto-tracking paddle
     paddleX += (ballX - paddleX) * Math.min(1, dt * 8);
     paddleX = Math.max(36, Math.min(canvas.width - 36, paddleX));
 
-    // Simple brick hit check
     const padX = 16;
     const startY = 30;
     const brickW = (canvas.width - padX * 2 - 7 * 4) / 8;
@@ -286,15 +385,497 @@ function createBrickBreakerScreenTexture(): {
         }
       }
     }
-    if (remaining <= 4) {
-      resetBricks();
-    }
+    if (remaining <= 4) resetBricks();
 
     renderAccum += dt;
     if (renderAccum >= 1 / 24) {
       renderAccum = 0;
       draw();
     }
+  };
+
+  return { texture, updater };
+}
+
+function createSpaceShooterScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+  const stars = Array.from({ length: 24 }, (_, i) => ({
+    x: (i * 53 + 17) % 256,
+    y: (i * 37 + 11) % 192,
+    speed: 18 + (i % 3) * 14,
+  }));
+
+  const draw = (): void => {
+    ctx.fillStyle = '#090418';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Scrolling starfield
+    ctx.fillStyle = 'rgba(210, 190, 255, 0.55)';
+    for (const s of stars) {
+      const sy = (s.y + elapsed * s.speed) % canvas.height;
+      ctx.fillRect(s.x, sy, 2, 2);
+    }
+
+    ctx.fillStyle = '#c77dff';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('SPACE SHOOTER', canvas.width / 2, 20);
+
+    // Alien wave
+    const sway = Math.sin(elapsed * 2.4) * 18;
+    const colors = ['#ff4da6', '#c77dff', '#00f5d4'];
+    for (let r = 0; r < 3; r++) {
+      ctx.fillStyle = colors[r];
+      for (let c = 0; c < 6; c++) {
+        const ax = 44 + c * 32 + sway;
+        const ay = 38 + r * 24;
+        ctx.fillRect(ax - 7, ay - 5, 14, 10);
+        ctx.fillRect(ax - 10, ay, 20, 4);
+      }
+    }
+
+    // Player ship + laser bolt
+    const shipX = 128 + Math.sin(elapsed * 1.9) * 68;
+    const laserY = 148 - ((elapsed * 170) % 112);
+
+    ctx.fillStyle = '#00f5d4';
+    ctx.fillRect(shipX - 2, laserY, 4, 14);
+
+    ctx.fillStyle = '#e0aaff';
+    ctx.beginPath();
+    ctx.moveTo(shipX, 144);
+    ctx.lineTo(shipX - 14, 162);
+    ctx.lineTo(shipX + 14, 162);
+    ctx.closePath();
+    ctx.fill();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#d8b4ff';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+
+    texture.needsUpdate = true;
+  };
+
+  draw();
+
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+
+  return { texture, updater };
+}
+
+function createWhackAMoleScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let stepAccum = 0;
+  let activeMole = 4;
+  let activeBomb = 1;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#181006';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#ffb703';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('WHACK-A-MOLE', canvas.width / 2, 20);
+
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const idx = r * 3 + c;
+        const cx = 58 + c * 70;
+        const cy = 54 + r * 42;
+
+        // Burrow hole
+        ctx.fillStyle = '#2d1c0c';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 8, 22, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (idx === activeMole) {
+          // Cute mole
+          ctx.fillStyle = '#d97706';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 13, Math.PI, 0);
+          ctx.lineTo(cx + 13, cy + 8);
+          ctx.lineTo(cx - 13, cy + 8);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#fff3c4';
+          ctx.fillRect(cx - 5, cy - 3, 3, 3);
+          ctx.fillRect(cx + 2, cy - 3, 3, 3);
+        } else if (idx === activeBomb) {
+          ctx.fillStyle = '#ff3b3b';
+          ctx.beginPath();
+          ctx.arc(cx, cy + 1, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffe66d';
+          ctx.fillRect(cx - 2, cy - 12, 4, 5);
+        }
+      }
+    }
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#ffe66d';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+
+    texture.needsUpdate = true;
+  };
+
+  draw();
+
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    stepAccum += dt;
+    if (stepAccum < 0.45) return;
+    stepAccum -= 0.45;
+    activeMole = (activeMole * 5 + 2) % 9;
+    activeBomb = (activeMole + 3) % 9;
+    draw();
+  };
+
+  return { texture, updater };
+}
+
+function createStackAttackScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+  const layerColors = ['#ff4da6', '#ff70b8', '#ff99cc', '#ffb3d9', '#ffd6eb'];
+
+  const draw = (): void => {
+    ctx.fillStyle = '#190816';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#ff66b8';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('STACK ATTACK', canvas.width / 2, 20);
+
+    // Stacked base floors
+    const baseW = 112;
+    for (let i = 0; i < 5; i++) {
+      const w = baseW - i * 8;
+      const y = 152 - i * 18;
+      ctx.fillStyle = layerColors[i % layerColors.length];
+      ctx.fillRect(canvas.width / 2 - w / 2, y, w, 14);
+    }
+
+    // Active sweeping block on top
+    const sweepX = canvas.width / 2 + Math.sin(elapsed * 3.4) * 62;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sweepX - 34, 62, 68, 14);
+    ctx.strokeStyle = '#ff4da6';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(sweepX - 34, 62, 68, 14);
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#ffb3d9';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+
+    texture.needsUpdate = true;
+  };
+
+  draw();
+
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 24) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+
+  return { texture, updater };
+}
+
+function createLaserDodgeScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#18060a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#ff3b5c';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('LASER DODGE', canvas.width / 2, 20);
+
+    // Arena box
+    ctx.strokeStyle = 'rgba(255, 59, 92, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(20, 28, 216, 138);
+
+    // Sweeping laser beams
+    const laserX = 34 + ((elapsed * 95) % 188);
+    const laserY = 40 + ((elapsed * 65 + 48) % 114);
+
+    ctx.fillStyle = 'rgba(255, 46, 76, 0.85)';
+    ctx.fillRect(laserX - 3, 30, 6, 134);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(laserX - 1, 30, 2, 134);
+
+    ctx.fillStyle = 'rgba(255, 159, 28, 0.65)';
+    ctx.fillRect(22, laserY - 2, 212, 4);
+
+    // Bonus orb
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.arc(182, 74, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dodging player dot
+    const px = 128 + Math.cos(elapsed * 2.5) * 56;
+    const py = 98 + Math.sin(elapsed * 3.1) * 34;
+    ctx.fillStyle = '#00f5d4';
+    ctx.beginPath();
+    ctx.arc(px, py, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#ff9aa8';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+
+    texture.needsUpdate = true;
+  };
+
+  draw();
+
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 24) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+
+  return { texture, updater };
+}
+
+function createPongBlitzScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+  let bx = 128;
+  let by = 96;
+  let vx = 135;
+  let vy = 84;
+  let leftY = 96;
+  let rightY = 96;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#05171a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#00f5d4';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('PONG BLITZ', canvas.width / 2, 20);
+
+    // Center dashed net
+    ctx.fillStyle = 'rgba(0, 245, 212, 0.3)';
+    for (let y = 32; y < 164; y += 14) {
+      ctx.fillRect(canvas.width / 2 - 1, y, 2, 8);
+    }
+
+    // Paddles
+    ctx.fillStyle = '#00f5d4';
+    ctx.fillRect(22, leftY - 18, 7, 36);
+    ctx.fillStyle = '#ffd166';
+    ctx.fillRect(canvas.width - 29, rightY - 18, 7, 36);
+
+    // Ball
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(bx, by, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#8ef9e9';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+
+    texture.needsUpdate = true;
+  };
+
+  draw();
+
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    bx += vx * dt;
+    by += vy * dt;
+
+    if (by < 34) {
+      by = 34;
+      vy = Math.abs(vy);
+    } else if (by > 162) {
+      by = 162;
+      vy = -Math.abs(vy);
+    }
+
+    if (bx < 34) {
+      bx = 34;
+      vx = Math.abs(vx);
+    } else if (bx > canvas.width - 34) {
+      bx = canvas.width - 34;
+      vx = -Math.abs(vx);
+    }
+
+    leftY += (by - leftY) * Math.min(1, dt * 7);
+    rightY += (by - rightY) * Math.min(1, dt * 7);
+    leftY = Math.max(48, Math.min(148, leftY));
+    rightY = Math.max(48, Math.min(148, rightY));
+
+    renderAccum += dt;
+    if (renderAccum >= 1 / 24) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+
+  return { texture, updater };
+}
+
+function createSlotsScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  const symbols = ['7', '★', '♦', '♣', '♥', '$'];
+  const colors = ['#ff3b5c', '#ffd166', '#ff6b4a', '#00f5d4', '#ff4da6', '#00ff88'];
+  let elapsed = 0;
+  let stepAccum = 0;
+  let offset = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#1d080c';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
+
+    ctx.fillStyle = '#ffd166';
+    ctx.font = 'bold 18px serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('★ LUCKY 777 SLOTS ★', canvas.width / 2, 28);
+
+    // 3 reel windows
+    for (let i = 0; i < 3; i++) {
+      const rx = 26 + i * 72;
+      const ry = 46;
+      ctx.fillStyle = '#fdf8e6';
+      ctx.fillRect(rx, ry, 60, 96);
+      ctx.strokeStyle = '#9c7822';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(rx, ry, 60, 96);
+
+      const symIdx = (offset + i * 2) % symbols.length;
+      ctx.fillStyle = colors[symIdx];
+      ctx.font = 'bold 46px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(symbols[symIdx], rx + 30, ry + 64);
+    }
+
+    // Payline bar
+    ctx.strokeStyle = 'rgba(255, 59, 92, 0.75)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(18, 94);
+    ctx.lineTo(238, 94);
+    ctx.stroke();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#ffe599';
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText('PULL LEVER TO WIN CASH', canvas.width / 2, 172);
+    }
+
+    texture.needsUpdate = true;
+  };
+
+  draw();
+
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    stepAccum += dt;
+    if (stepAccum < 0.55) return;
+    stepAccum -= 0.55;
+    offset = (offset + 1) % symbols.length;
+    draw();
   };
 
   return { texture, updater };
@@ -309,13 +890,11 @@ function createOutOfOrderTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#120b0d';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Subtle scanlines
   ctx.fillStyle = 'rgba(255, 60, 60, 0.08)';
   for (let y = 0; y < canvas.height; y += 6) {
     ctx.fillRect(0, y, canvas.width, 2);
   }
 
-  // Warning box
   ctx.strokeStyle = '#ff3b3b';
   ctx.lineWidth = 4;
   ctx.strokeRect(18, 46, canvas.width - 36, 96);
@@ -353,10 +932,10 @@ function createMarqueeTexture(
   ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
 
   ctx.fillStyle = fgColor;
-  ctx.font = 'bold 28px monospace';
+  ctx.font = 'bold 26px monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title, canvas.width / 2, canvas.height / 2 + 1);
+  ctx.fillText(title, canvas.width / 2, canvas.height / 2 + 1, canvas.width - 20);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -372,29 +951,159 @@ function createBlackjackFeltTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#0f5c32';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Subtle felt border arc
-  ctx.strokeStyle = 'rgba(218, 178, 76, 0.7)';
+  ctx.strokeStyle = 'rgba(218, 178, 76, 0.72)';
   ctx.lineWidth = 4;
   ctx.strokeRect(14, 14, canvas.width - 28, canvas.height - 28);
 
-  ctx.fillStyle = 'rgba(235, 200, 100, 0.85)';
-  ctx.font = 'bold 20px serif';
+  ctx.fillStyle = 'rgba(235, 200, 100, 0.88)';
+  ctx.font = 'bold 22px serif';
   ctx.textAlign = 'center';
-  ctx.fillText('BLACKJACK PAYS 3 TO 2', canvas.width / 2, 84);
+  ctx.fillText('BLACKJACK PAYS 3 TO 2', canvas.width / 2, 74);
 
   ctx.font = 'bold 14px serif';
-  ctx.fillStyle = 'rgba(235, 200, 100, 0.65)';
-  ctx.fillText('DEALER STANDS ON ALL 17s', canvas.width / 2, 110);
+  ctx.fillStyle = 'rgba(235, 200, 100, 0.68)';
+  ctx.fillText('DEALER STANDS ON ALL 17s', canvas.width / 2, 100);
 
-  // Betting circles
-  const positions = [146, 256, 366];
+  // 3 Seat betting circles
+  const positions = [110, 256, 402];
   ctx.strokeStyle = '#e6c15a';
   ctx.lineWidth = 3;
-  for (const x of positions) {
+  positions.forEach((x, idx) => {
     ctx.beginPath();
-    ctx.arc(x, 182, 26, 0, Math.PI * 2);
+    ctx.arc(x, 184, 28, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(235, 200, 100, 0.8)';
+    ctx.font = 'bold 13px monospace';
+    ctx.fillText(`SEAT ${idx + 1}`, x, 228);
+  });
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function createRouletteFeltTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0d562e';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.strokeStyle = '#d4af37';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
+
+  // Zero pocket on left
+  ctx.fillStyle = '#128a46';
+  ctx.fillRect(22, 24, 34, 126);
+  ctx.strokeStyle = '#e6c15a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(22, 24, 34, 126);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 20px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('0', 39, 87);
+
+  // 12x3 number grid
+  const redNumbers = new Set([
+    1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36,
+  ]);
+  const cellW = 35;
+  const cellH = 42;
+  for (let col = 0; col < 12; col++) {
+    for (let row = 0; row < 3; row++) {
+      const num = col * 3 + (3 - row);
+      const x = 58 + col * cellW;
+      const y = 24 + row * cellH;
+      ctx.fillStyle = redNumbers.has(num) ? '#b01e2b' : '#16161c';
+      ctx.fillRect(x, y, cellW, cellH);
+      ctx.strokeStyle = '#d4af37';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, cellW, cellH);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText(String(num), x + cellW / 2, y + cellH / 2);
+    }
+  }
+
+  // Dozens row
+  const dozenW = (12 * cellW) / 3;
+  const dozenLabels = ['1st 12', '2nd 12', '3rd 12'];
+  for (let i = 0; i < 3; i++) {
+    const x = 58 + i * dozenW;
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, 152, dozenW, 38);
+    ctx.fillStyle = '#ffe599';
+    ctx.font = 'bold 14px serif';
+    ctx.fillText(dozenLabels[i], x + dozenW / 2, 171);
+  }
+
+  // Even-money row
+  const outsideW = (12 * cellW) / 6;
+  const outsideLabels = ['1-18', 'EVEN', 'RED', 'BLK', 'ODD', '19-36'];
+  for (let i = 0; i < 6; i++) {
+    const x = 58 + i * outsideW;
+    if (i === 2) {
+      ctx.fillStyle = '#a01b27';
+      ctx.fillRect(x, 192, outsideW, 40);
+    } else if (i === 3) {
+      ctx.fillStyle = '#181820';
+      ctx.fillRect(x, 192, outsideW, 40);
+    }
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, 192, outsideW, 40);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 13px monospace';
+    ctx.fillText(outsideLabels[i], x + outsideW / 2, 212);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function createRouletteWheelTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  const cx = 128;
+  const cy = 128;
+  const segments = 37;
+  const slice = (Math.PI * 2) / segments;
+
+  ctx.fillStyle = '#2d180c';
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < segments; i++) {
+    const a0 = i * slice;
+    const a1 = (i + 1) * slice;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, 120, a0, a1);
+    ctx.closePath();
+    ctx.fillStyle = i === 0 ? '#128a46' : i % 2 === 1 ? '#b01e2b' : '#15161c';
+    ctx.fill();
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 1.5;
     ctx.stroke();
   }
+
+  // Inner brass & wood center ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+  ctx.fillStyle = '#4a2614';
+  ctx.fill();
+  ctx.strokeStyle = '#d4af37';
+  ctx.lineWidth = 5;
+  ctx.stroke();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -437,6 +1146,31 @@ function createPrizeTerminalScreenTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+function createPinstripeSuitTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#181a24';
+  ctx.fillRect(0, 0, 128, 128);
+
+  ctx.fillStyle = 'rgba(210, 215, 235, 0.25)';
+  for (let x = 4; x < 128; x += 12) {
+    ctx.fillRect(x, 0, 2, 128);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+// ============================================================================
+// Procedural 3D Prop Builders
+// ============================================================================
+
 function buildArcadeCabinet(options: {
   accentPrimary: number;
   accentSecondary: number;
@@ -446,6 +1180,7 @@ function buildArcadeCabinet(options: {
   marqueeFg: string;
   screenTexture: THREE.Texture;
   dimmed?: boolean;
+  isLiveScreen?: boolean;
 }): THREE.Group {
   const group = new THREE.Group();
 
@@ -527,11 +1262,15 @@ function buildArcadeCabinet(options: {
   upper.position.set(0, 1.35, -0.06);
   group.add(upper);
 
-  // Screen bezel & animated display
+  // Screen bezel & animated/live display
   const screenMat = new THREE.MeshBasicMaterial({ map: options.screenTexture });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.54), screenMat);
   screen.position.set(0, 1.34, 0.315);
   screen.rotation.x = -0.18;
+  if (options.isLiveScreen) {
+    screen.userData.isLiveScreen = true;
+    screen.userData.attractTexture = options.screenTexture;
+  }
   group.add(screen);
 
   // Marquee header box
@@ -567,6 +1306,96 @@ function buildArcadeCabinet(options: {
   return group;
 }
 
+function buildCasinoSeatMarker(
+  seatName: string,
+  seatIndex: number,
+  x: number,
+  z: number,
+  cushionColor: number,
+): THREE.Group {
+  const seatGroup = new THREE.Group();
+  seatGroup.name = seatName;
+  seatGroup.userData.seatIndex = seatIndex;
+  seatGroup.position.set(x, 0, z);
+
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xd4af37,
+    roughness: 0.3,
+    metalness: 0.8,
+  });
+  const velvetMat = new THREE.MeshStandardMaterial({
+    color: cushionColor,
+    roughness: 0.82,
+    metalness: 0.05,
+  });
+
+  // Base plate & pedestal post
+  const basePlate = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.24, 0.04, 14),
+    brassMat,
+  );
+  basePlate.position.y = 0.02;
+  seatGroup.add(basePlate);
+
+  const post = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.045, 0.055, 0.6, 10),
+    brassMat,
+  );
+  post.position.y = 0.32;
+  seatGroup.add(post);
+
+  // Footrest ring
+  const footRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.17, 0.016, 8, 16),
+    brassMat,
+  );
+  footRing.rotation.x = Math.PI / 2;
+  footRing.position.y = 0.24;
+  seatGroup.add(footRing);
+
+  // Plush round seat cushion
+  const cushion = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.21, 0.2, 0.1, 16),
+    velvetMat,
+  );
+  cushion.position.y = 0.65;
+  seatGroup.add(cushion);
+
+  // Low brass seat back rail
+  const backRail = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.12, 0.05),
+    velvetMat,
+  );
+  backRail.position.set(0, 0.84, 0.18);
+  seatGroup.add(backRail);
+
+  for (const sx of [-0.12, 0.12]) {
+    const strut = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.015, 0.015, 0.18, 6),
+      brassMat,
+    );
+    strut.position.set(sx, 0.74, 0.18);
+    seatGroup.add(strut);
+  }
+
+  // Generous transparent raycast hitbox covering stool + adjacent table seat zone
+  // (Three.js Raycaster ignores visible=false, so use opacity: 0 transparent material)
+  const hitboxMat = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    colorWrite: false,
+  });
+  const hitbox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.72, 1.15, 0.92),
+    hitboxMat,
+  );
+  hitbox.position.set(0, 0.62, -0.22);
+  seatGroup.add(hitbox);
+
+  return seatGroup;
+}
+
 function buildBlackjackTable(): THREE.Group {
   const group = new THREE.Group();
 
@@ -580,9 +1409,14 @@ function buildBlackjackTable(): THREE.Group {
     roughness: 0.28,
     metalness: 0.78,
   });
+  const railPadMat = new THREE.MeshStandardMaterial({
+    color: 0x1c1214,
+    roughness: 0.55,
+    metalness: 0.1,
+  });
 
   // Pedestal legs
-  for (const x of [-0.75, 0.75]) {
+  for (const x of [-0.82, 0.82]) {
     const leg = new THREE.Mesh(
       new THREE.CylinderGeometry(0.14, 0.22, 0.78, 12),
       woodMat,
@@ -591,45 +1425,47 @@ function buildBlackjackTable(): THREE.Group {
     group.add(leg);
 
     const ring = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.23, 0.23, 0.05, 12),
+      new THREE.CylinderGeometry(0.24, 0.24, 0.05, 12),
       goldMat,
     );
     ring.position.set(x, 0.03, 0);
     group.add(ring);
   }
 
-  // Outer wooden table body
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.16, 1.26), woodMat);
+  // Wide wooden table body
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(2.56, 0.16, 1.32), woodMat);
   frame.position.set(0, 0.84, 0);
   group.add(frame);
 
-  // Gold trim rail around outer perimeter
-  const goldRailFront = new THREE.Mesh(
-    new THREE.BoxGeometry(2.4, 0.04, 0.04),
+  // Padded leather player armrest along front edge
+  const armrest = new THREE.Mesh(
+    new THREE.BoxGeometry(2.58, 0.08, 0.14),
+    railPadMat,
+  );
+  armrest.position.set(0, 0.93, 0.62);
+  group.add(armrest);
+
+  // Gold trim rails
+  const goldRailBack = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 0.04, 0.04),
     goldMat,
   );
-  goldRailFront.position.set(0, 0.91, 0.63);
-  group.add(goldRailFront);
-
-  const goldRailBack = goldRailFront.clone();
-  goldRailBack.position.set(0, 0.91, -0.63);
+  goldRailBack.position.set(0, 0.92, -0.66);
   group.add(goldRailBack);
 
-  const goldRailLeft = new THREE.Mesh(
-    new THREE.BoxGeometry(0.04, 0.04, 1.3),
-    goldMat,
-  );
-  goldRailLeft.position.set(-1.18, 0.91, 0);
-  group.add(goldRailLeft);
-
-  const goldRailRight = goldRailLeft.clone();
-  goldRailRight.position.set(1.18, 0.91, 0);
-  group.add(goldRailRight);
+  for (const sx of [-1.28, 1.28]) {
+    const sideRail = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 0.04, 1.34),
+      goldMat,
+    );
+    sideRail.position.set(sx, 0.92, 0);
+    group.add(sideRail);
+  }
 
   // Green felt playing surface
   const feltTex = createBlackjackFeltTexture();
   const felt = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.14, 1.06),
+    new THREE.PlaneGeometry(2.34, 1.1),
     new THREE.MeshStandardMaterial({
       map: feltTex,
       roughness: 0.9,
@@ -637,7 +1473,7 @@ function buildBlackjackTable(): THREE.Group {
     }),
   );
   felt.rotation.x = -Math.PI / 2;
-  felt.position.set(0, 0.925, 0);
+  felt.position.set(0, 0.925, -0.02);
   group.add(felt);
 
   // Dealer placard
@@ -653,7 +1489,7 @@ function buildBlackjackTable(): THREE.Group {
   pCtx.fillStyle = '#ffd978';
   pCtx.font = 'bold 26px serif';
   pCtx.textAlign = 'center';
-  pCtx.fillText('LUCKY LOUNGE', 128, 42);
+  pCtx.fillText('BLACKJACK', 128, 42);
   pCtx.fillStyle = '#ffffff';
   pCtx.font = 'bold 18px monospace';
   pCtx.fillText('$1 MIN BET', 128, 72);
@@ -671,20 +1507,332 @@ function buildBlackjackTable(): THREE.Group {
       goldMat,
     ],
   );
-  placard.position.set(-0.78, 1.02, -0.36);
+  placard.position.set(-0.88, 1.02, -0.4);
   placard.rotation.x = -0.15;
   group.add(placard);
 
-  // Small decorative chip stack
+  // Decorative card shoe + chip stacks on dealer side
+  const shoe = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.12, 0.34),
+    new THREE.MeshStandardMaterial({ color: 0x16161c, roughness: 0.35 }),
+  );
+  shoe.position.set(0.95, 0.98, -0.36);
+  shoe.rotation.y = -0.25;
+  group.add(shoe);
+
   const chipColors = [0xd62828, 0xf77f00, 0x003049];
   chipColors.forEach((color, idx) => {
     const stack = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.045, 0.045, 0.06 + idx * 0.02, 12),
+      new THREE.CylinderGeometry(0.042, 0.042, 0.06 + idx * 0.02, 12),
       new THREE.MeshStandardMaterial({ color, roughness: 0.4 }),
     );
-    stack.position.set(0.74 + idx * 0.1, 0.95 + idx * 0.01, -0.32);
+    stack.position.set(0.54 + idx * 0.1, 0.95 + idx * 0.01, -0.38);
     group.add(stack);
   });
+
+  // 3 individually raycastable seat stool markers along front (+Z)
+  const seatXs = [-0.78, 0, 0.78];
+  seatXs.forEach((sx, idx) => {
+    const seat = buildCasinoSeatMarker(
+      `blackjack_seat_${idx}`,
+      idx,
+      sx,
+      0.94,
+      0x7a1220,
+    );
+    group.add(seat);
+  });
+
+  return group;
+}
+
+function buildRouletteTable(): THREE.Group {
+  const group = new THREE.Group();
+
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: 0x3b1f14,
+    roughness: 0.42,
+    metalness: 0.16,
+  });
+  const darkWoodMat = new THREE.MeshStandardMaterial({
+    color: 0x26120b,
+    roughness: 0.38,
+    metalness: 0.18,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xd4af37,
+    roughness: 0.25,
+    metalness: 0.82,
+  });
+
+  // Pedestal legs
+  for (const x of [-0.95, 0.95]) {
+    const leg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.15, 0.24, 0.78, 12),
+      woodMat,
+    );
+    leg.position.set(x, 0.39, 0);
+    group.add(leg);
+
+    const baseRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.25, 0.25, 0.05, 12),
+      goldMat,
+    );
+    baseRing.position.set(x, 0.03, 0);
+    group.add(baseRing);
+  }
+
+  // Long casino table body
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(2.88, 0.18, 1.36), woodMat);
+  frame.position.set(0, 0.83, 0);
+  group.add(frame);
+
+  // Gold perimeter rails
+  for (const sz of [-0.68, 0.68]) {
+    const rail = new THREE.Mesh(
+      new THREE.BoxGeometry(2.92, 0.04, 0.04),
+      goldMat,
+    );
+    rail.position.set(0, 0.93, sz);
+    group.add(rail);
+  }
+  for (const sx of [-1.44, 1.44]) {
+    const rail = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 0.04, 1.4),
+      goldMat,
+    );
+    rail.position.set(sx, 0.93, 0);
+    group.add(rail);
+  }
+
+  // Green betting felt on right two-thirds
+  const feltTex = createRouletteFeltTexture();
+  const felt = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.74, 1.08),
+    new THREE.MeshStandardMaterial({
+      map: feltTex,
+      roughness: 0.9,
+      metalness: 0.0,
+    }),
+  );
+  felt.rotation.x = -Math.PI / 2;
+  felt.position.set(0.45, 0.925, 0);
+  group.add(felt);
+
+  // 3D recessed wooden wheel basin on left side (x = -0.88)
+  const wheelX = -0.88;
+  const basinOuter = new THREE.Mesh(
+    new THREE.TorusGeometry(0.42, 0.06, 10, 28),
+    darkWoodMat,
+  );
+  basinOuter.rotation.x = Math.PI / 2;
+  basinOuter.position.set(wheelX, 0.95, 0);
+  group.add(basinOuter);
+
+  const basinRimGold = new THREE.Mesh(
+    new THREE.TorusGeometry(0.46, 0.018, 8, 28),
+    goldMat,
+  );
+  basinRimGold.rotation.x = Math.PI / 2;
+  basinRimGold.position.set(wheelX, 0.97, 0);
+  group.add(basinRimGold);
+
+  const basinFloor = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.4, 0.36, 0.04, 24),
+    darkWoodMat,
+  );
+  basinFloor.position.set(wheelX, 0.915, 0);
+  group.add(basinFloor);
+
+  // Spinning inner wheel group (tagged for Task 7 Roulette controller)
+  const wheelGroup = new THREE.Group();
+  wheelGroup.name = 'roulette_wheel';
+  wheelGroup.userData.rouletteWheel = true;
+  wheelGroup.position.set(wheelX, 0.945, 0);
+
+  const wheelTex = createRouletteWheelTexture();
+  const wheelDisc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.35, 0.35, 0.025, 32),
+    [
+      goldMat,
+      new THREE.MeshStandardMaterial({ map: wheelTex, roughness: 0.4 }),
+      darkWoodMat,
+    ],
+  );
+  wheelGroup.add(wheelDisc);
+
+  // Brass center turret & 4 cross-spokes so spinning is unmistakably visible
+  const turret = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.04, 0.09, 0.14, 12),
+    goldMat,
+  );
+  turret.position.y = 0.07;
+  wheelGroup.add(turret);
+
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 10), goldMat);
+  finial.position.y = 0.15;
+  wheelGroup.add(finial);
+
+  for (let i = 0; i < 4; i++) {
+    const spoke = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.008, 0.008, 0.22, 6),
+      goldMat,
+    );
+    spoke.rotation.z = Math.PI / 2;
+    spoke.rotation.y = (i * Math.PI) / 4;
+    spoke.position.y = 0.09;
+    wheelGroup.add(spoke);
+  }
+
+  group.add(wheelGroup);
+
+  // 3 individually raycastable seat stool markers along front (+Z)
+  const seatXs = [-0.78, 0.12, 0.96];
+  seatXs.forEach((sx, idx) => {
+    const seat = buildCasinoSeatMarker(
+      `roulette_seat_${idx}`,
+      idx,
+      sx,
+      0.96,
+      0x8b1526,
+    );
+    group.add(seat);
+  });
+
+  return group;
+}
+
+function buildSlotMachine(screenTexture: THREE.Texture): THREE.Group {
+  const group = new THREE.Group();
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x260b12,
+    roughness: 0.45,
+    metalness: 0.35,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xd4af37,
+    roughness: 0.25,
+    metalness: 0.85,
+  });
+  const chromeMat = new THREE.MeshStandardMaterial({
+    color: 0xd9dee8,
+    roughness: 0.2,
+    metalness: 0.9,
+  });
+  const glowRedMat = new THREE.MeshStandardMaterial({
+    color: 0xff2e4c,
+    emissive: 0xff2e4c,
+    emissiveIntensity: 1.4,
+    roughness: 0.25,
+  });
+  const glowGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xffd166,
+    emissive: 0xffb703,
+    emissiveIntensity: 1.3,
+    roughness: 0.25,
+  });
+
+  // Lower stand / cabinet base
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.88, 0.68), bodyMat);
+  base.position.set(0, 0.44, 0);
+  group.add(base);
+
+  // Chrome coin payout tray
+  const tray = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.12, 0.16),
+    chromeMat,
+  );
+  tray.position.set(0, 0.46, 0.38);
+  group.add(tray);
+
+  // Slanted button deck
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.12, 0.28), bodyMat);
+  deck.position.set(0, 0.9, 0.32);
+  deck.rotation.x = 0.2;
+  group.add(deck);
+
+  for (let i = 0; i < 3; i++) {
+    const btn = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.04, 0.09),
+      i === 2 ? glowRedMat : glowGoldMat,
+    );
+    btn.position.set(-0.22 + i * 0.22, 0.97, 0.36);
+    btn.rotation.x = 0.2;
+    group.add(btn);
+  }
+
+  // Upper reel housing
+  const upper = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.88, 0.6), bodyMat);
+  upper.position.set(0, 1.38, -0.02);
+  group.add(upper);
+
+  // Live screen mesh for reels
+  const screenMat = new THREE.MeshBasicMaterial({ map: screenTexture });
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.46), screenMat);
+  screen.position.set(0, 1.3, 0.29);
+  screen.rotation.x = -0.06;
+  screen.userData.isLiveScreen = true;
+  screen.userData.attractTexture = screenTexture;
+  group.add(screen);
+
+  // Marquee header
+  const marqueeTex = createMarqueeTexture('LUCKY SLOTS', '#2b080e', '#ffd166');
+  const marquee = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.7, 0.18),
+    new THREE.MeshBasicMaterial({ map: marqueeTex }),
+  );
+  marquee.position.set(0, 1.69, 0.285);
+  group.add(marquee);
+
+  // Gold side trim strips
+  for (const side of [-1, 1]) {
+    const trim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 1.78, 0.04),
+      goldMat,
+    );
+    trim.position.set(side * 0.4, 0.92, 0.28);
+    group.add(trim);
+  }
+
+  // Glowing jackpot beacon dome on top
+  const beaconBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.13, 0.06, 12),
+    goldMat,
+  );
+  beaconBase.position.set(0, 1.85, 0);
+  group.add(beaconBase);
+
+  const beaconDome = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.085, 0.095, 0.14, 12),
+    glowGoldMat,
+  );
+  beaconDome.position.set(0, 1.95, 0);
+  group.add(beaconDome);
+
+  // Classic right-side pull lever
+  const pivot = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.065, 0.065, 0.09, 12),
+    chromeMat,
+  );
+  pivot.rotation.z = Math.PI / 2;
+  pivot.position.set(0.44, 1.06, 0.04);
+  group.add(pivot);
+
+  const leverArm = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.02, 0.025, 0.56, 8),
+    chromeMat,
+  );
+  leverArm.position.set(0.49, 1.32, 0.08);
+  leverArm.rotation.x = 0.16;
+  group.add(leverArm);
+
+  const leverKnob = new THREE.Mesh(
+    new THREE.SphereGeometry(0.065, 12, 12),
+    glowRedMat,
+  );
+  leverKnob.position.set(0.49, 1.6, 0.13);
+  group.add(leverKnob);
 
   return group;
 }
@@ -713,17 +1861,14 @@ function buildFrontCounter(): THREE.Group {
     emissiveIntensity: 1.0,
   });
 
-  // Main body
   const body = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.96, 0.9), baseMat);
   body.position.set(0, 0.48, 0);
   group.add(body);
 
-  // Countertop slab
   const top = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.1, 1.04), topMat);
   top.position.set(0, 1.01, 0);
   group.add(top);
 
-  // Neon trim strips across front
   const topStrip = new THREE.Mesh(
     new THREE.BoxGeometry(5.64, 0.04, 0.03),
     neonTrimMat,
@@ -760,17 +1905,14 @@ function buildPrizeTerminal(): THREE.Group {
     emissiveIntensity: 1.2,
   });
 
-  // Pedestal base
   const base = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.9, 0.64), bodyMat);
   base.position.set(0, 0.45, 0);
   group.add(base);
 
-  // Upper kiosk hood
   const hood = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.72, 0.56), bodyMat);
   hood.position.set(0, 1.26, -0.02);
   group.add(hood);
 
-  // Screen
   const screenTex = createPrizeTerminalScreenTexture();
   const screen = new THREE.Mesh(
     new THREE.PlaneGeometry(0.68, 0.52),
@@ -780,7 +1922,6 @@ function buildPrizeTerminal(): THREE.Group {
   screen.rotation.x = -0.1;
   group.add(screen);
 
-  // Side accent bars
   for (const side of [-1, 1]) {
     const bar = new THREE.Mesh(
       new THREE.BoxGeometry(0.04, 1.56, 0.04),
@@ -790,7 +1931,6 @@ function buildPrizeTerminal(): THREE.Group {
     group.add(bar);
   }
 
-  // Ticket dispenser slot glow
   const slot = new THREE.Mesh(
     new THREE.BoxGeometry(0.28, 0.06, 0.04),
     cyanTrim,
@@ -826,14 +1966,12 @@ function buildManagerNpc(): THREE.Group {
   });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
 
-  // Legs
   for (const x of [-0.12, 0.12]) {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.74, 0.18), pantsMat);
     leg.position.set(x, 0.37, 0);
     group.add(leg);
   }
 
-  // Torso
   const torso = new THREE.Mesh(
     new THREE.BoxGeometry(0.48, 0.6, 0.26),
     shirtMat,
@@ -841,12 +1979,10 @@ function buildManagerNpc(): THREE.Group {
   torso.position.set(0, 1.04, 0);
   group.add(torso);
 
-  // Tie
   const tie = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.36, 0.03), tieMat);
   tie.position.set(0, 1.06, 0.14);
   group.add(tie);
 
-  // Nametag
   const nametag = new THREE.Mesh(
     new THREE.BoxGeometry(0.12, 0.06, 0.02),
     new THREE.MeshStandardMaterial({
@@ -858,7 +1994,6 @@ function buildManagerNpc(): THREE.Group {
   nametag.position.set(0.13, 1.18, 0.14);
   group.add(nametag);
 
-  // Arms
   for (const side of [-1, 1]) {
     const arm = new THREE.Mesh(
       new THREE.BoxGeometry(0.14, 0.52, 0.16),
@@ -869,30 +2004,435 @@ function buildManagerNpc(): THREE.Group {
     group.add(arm);
   }
 
-  // Head
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.3), skinMat);
   head.position.set(0, 1.52, 0);
   group.add(head);
 
-  // Hair cap
   const hair = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.32), hairMat);
   hair.position.set(0, 1.66, -0.01);
   group.add(hair);
 
-  // Eyes
   for (const x of [-0.07, 0.07]) {
     const eye = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.02), eyeMat);
     eye.position.set(x, 1.54, 0.155);
     group.add(eye);
   }
 
-  // Subtle unimpressed mouth line
   const mouth = new THREE.Mesh(
     new THREE.BoxGeometry(0.1, 0.02, 0.02),
     eyeMat,
   );
   mouth.position.set(0, 1.44, 0.155);
   group.add(mouth);
+
+  return group;
+}
+
+function buildLoanSharkNpc(): THREE.Group {
+  const group = new THREE.Group();
+
+  const suitTex = createPinstripeSuitTexture();
+  const suitMat = new THREE.MeshStandardMaterial({
+    map: suitTex,
+    roughness: 0.65,
+    metalness: 0.1,
+  });
+  const shirtMat = new THREE.MeshStandardMaterial({
+    color: 0xebe6dd,
+    roughness: 0.7,
+  });
+  const crimsonMat = new THREE.MeshStandardMaterial({
+    color: 0x9e1b2d,
+    roughness: 0.45,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xe3b38d,
+    roughness: 0.65,
+  });
+  const fedoraMat = new THREE.MeshStandardMaterial({
+    color: 0x16161d,
+    roughness: 0.75,
+  });
+  const shadesMat = new THREE.MeshStandardMaterial({
+    color: 0x08080c,
+    roughness: 0.15,
+    metalness: 0.85,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xd4af37,
+    roughness: 0.25,
+    metalness: 0.85,
+  });
+
+  // Dress shoes & pinstripe trousers
+  for (const x of [-0.13, 0.13]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.74, 0.19), suitMat);
+    leg.position.set(x, 0.37, 0);
+    group.add(leg);
+
+    const shoe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.09, 0.26),
+      fedoraMat,
+    );
+    shoe.position.set(x, 0.045, 0.03);
+    group.add(shoe);
+  }
+
+  // Broad pinstripe suit jacket
+  const torso = new THREE.Mesh(
+    new THREE.BoxGeometry(0.54, 0.64, 0.28),
+    suitMat,
+  );
+  torso.position.set(0, 1.05, 0);
+  group.add(torso);
+
+  // Shirt V-front + crimson tie + pocket square
+  const shirtV = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.26, 0.03),
+    shirtMat,
+  );
+  shirtV.position.set(0, 1.22, 0.14);
+  group.add(shirtV);
+
+  const tie = new THREE.Mesh(
+    new THREE.BoxGeometry(0.065, 0.34, 0.035),
+    crimsonMat,
+  );
+  tie.position.set(0, 1.12, 0.15);
+  group.add(tie);
+
+  const pocketSquare = new THREE.Mesh(
+    new THREE.BoxGeometry(0.07, 0.04, 0.02),
+    crimsonMat,
+  );
+  pocketSquare.position.set(0.15, 1.2, 0.145);
+  group.add(pocketSquare);
+
+  // Arms in relaxed boss stance + gold watch
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.15, 0.56, 0.17),
+      suitMat,
+    );
+    arm.position.set(side * 0.35, 1.04, 0.04);
+    arm.rotation.x = side === 1 ? -0.35 : -0.15;
+    arm.rotation.z = side * -0.06;
+    group.add(arm);
+
+    const hand = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.11, 0.12),
+      skinMat,
+    );
+    hand.position.set(side * 0.36, 0.74, side === 1 ? 0.14 : 0.08);
+    group.add(hand);
+  }
+
+  const watch = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.068, 0.068, 0.04, 10),
+    goldMat,
+  );
+  watch.position.set(-0.36, 0.8, 0.08);
+  group.add(watch);
+
+  // Head
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.3), skinMat);
+  head.position.set(0, 1.54, 0);
+  group.add(head);
+
+  // Dark sunglasses (two lenses + bridge)
+  const shadesLeft = new THREE.Mesh(
+    new THREE.BoxGeometry(0.11, 0.065, 0.035),
+    shadesMat,
+  );
+  shadesLeft.position.set(-0.075, 1.56, 0.16);
+  group.add(shadesLeft);
+
+  const shadesRight = shadesLeft.clone();
+  shadesRight.position.x = 0.075;
+  group.add(shadesRight);
+
+  const shadesBridge = new THREE.Mesh(
+    new THREE.BoxGeometry(0.05, 0.02, 0.03),
+    goldMat,
+  );
+  shadesBridge.position.set(0, 1.57, 0.16);
+  group.add(shadesBridge);
+
+  // Subtle smirk
+  const smirk = new THREE.Mesh(
+    new THREE.BoxGeometry(0.1, 0.02, 0.02),
+    fedoraMat,
+  );
+  smirk.position.set(0.01, 1.45, 0.155);
+  smirk.rotation.z = 0.12;
+  group.add(smirk);
+
+  // Classic wide-brim fedora with crimson hatband
+  const brim = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28, 0.3, 0.035, 16),
+    fedoraMat,
+  );
+  brim.position.set(0, 1.69, 0.01);
+  brim.rotation.x = 0.08;
+  group.add(brim);
+
+  const crown = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.16, 0.19, 0.17, 14),
+    fedoraMat,
+  );
+  crown.position.set(0, 1.78, 0);
+  crown.rotation.x = 0.08;
+  group.add(crown);
+
+  const hatband = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.188, 0.193, 0.04, 14),
+    crimsonMat,
+  );
+  hatband.position.set(0, 1.72, 0.005);
+  hatband.rotation.x = 0.08;
+  group.add(hatband);
+
+  return group;
+}
+
+function buildCustomerNpc(): THREE.Group {
+  const group = new THREE.Group();
+
+  // Dedicated per-instance materials so NpcManager can tint shirt/hat cleanly per NPC
+  const shirtMat = new THREE.MeshStandardMaterial({
+    color: 0x3a86ff,
+    roughness: 0.72,
+  });
+  const hatMat = new THREE.MeshStandardMaterial({
+    color: 0xff006e,
+    roughness: 0.68,
+  });
+  const pantsMat = new THREE.MeshStandardMaterial({
+    color: 0x262c3d,
+    roughness: 0.82,
+  });
+  const shoeMat = new THREE.MeshStandardMaterial({
+    color: 0x161820,
+    roughness: 0.8,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xefc29d,
+    roughness: 0.65,
+  });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+
+  group.userData.shirtMaterial = shirtMat;
+  group.userData.hatMaterial = hatMat;
+  group.userData.pantsMaterial = pantsMat;
+
+  // Legs (with hip pivot groups for walking animation)
+  const leftLegPivot = new THREE.Group();
+  leftLegPivot.name = 'left_leg';
+  leftLegPivot.position.set(-0.11, 0.72, 0);
+  const leftLegMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.15, 0.66, 0.16),
+    pantsMat,
+  );
+  leftLegMesh.position.y = -0.33;
+  const leftShoe = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.08, 0.22),
+    shoeMat,
+  );
+  leftShoe.position.set(0, -0.68, 0.03);
+  leftLegPivot.add(leftLegMesh, leftShoe);
+  group.add(leftLegPivot);
+
+  const rightLegPivot = new THREE.Group();
+  rightLegPivot.name = 'right_leg';
+  rightLegPivot.position.set(0.11, 0.72, 0);
+  const rightLegMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.15, 0.66, 0.16),
+    pantsMat,
+  );
+  rightLegMesh.position.y = -0.33;
+  const rightShoe = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.08, 0.22),
+    shoeMat,
+  );
+  rightShoe.position.set(0, -0.68, 0.03);
+  rightLegPivot.add(rightLegMesh, rightShoe);
+  group.add(rightLegPivot);
+
+  // Torso (shirt)
+  const torso = new THREE.Mesh(
+    new THREE.BoxGeometry(0.46, 0.56, 0.24),
+    shirtMat,
+  );
+  torso.name = 'torso';
+  torso.userData.tintRole = 'shirt';
+  torso.position.set(0, 1.0, 0);
+  group.add(torso);
+
+  // Arms (with shoulder pivots)
+  for (const [side, name] of [
+    [-1, 'left_arm'],
+    [1, 'right_arm'],
+  ] as const) {
+    const armPivot = new THREE.Group();
+    armPivot.name = name;
+    armPivot.position.set(side * 0.3, 1.22, 0);
+
+    const sleeve = new THREE.Mesh(
+      new THREE.BoxGeometry(0.13, 0.28, 0.14),
+      shirtMat,
+    );
+    sleeve.userData.tintRole = 'shirt';
+    sleeve.position.y = -0.14;
+
+    const forearm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.24, 0.12),
+      skinMat,
+    );
+    forearm.position.y = -0.38;
+
+    armPivot.add(sleeve, forearm);
+    group.add(armPivot);
+  }
+
+  // Head
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.28), skinMat);
+  head.name = 'head';
+  head.position.set(0, 1.46, 0);
+  group.add(head);
+
+  // Eyes
+  for (const ex of [-0.065, 0.065]) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.038, 0.02), eyeMat);
+    eye.position.set(ex, 1.48, 0.145);
+    group.add(eye);
+  }
+
+  // Baseball cap (tintable hat)
+  const capCrown = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.11, 0.3),
+    hatMat,
+  );
+  capCrown.userData.tintRole = 'hat';
+  capCrown.position.set(0, 1.63, 0);
+  group.add(capCrown);
+
+  const capBrim = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, 0.03, 0.14),
+    hatMat,
+  );
+  capBrim.userData.tintRole = 'hat';
+  capBrim.position.set(0, 1.59, 0.18);
+  group.add(capBrim);
+
+  return group;
+}
+
+function buildBathroomStall(): THREE.Group {
+  const group = new THREE.Group();
+
+  const partitionMat = new THREE.MeshStandardMaterial({
+    color: 0x355c72,
+    roughness: 0.55,
+    metalness: 0.25,
+  });
+  const doorMat = new THREE.MeshStandardMaterial({
+    color: 0x3f6c85,
+    roughness: 0.5,
+    metalness: 0.25,
+  });
+  const chromeMat = new THREE.MeshStandardMaterial({
+    color: 0xd0d7e2,
+    roughness: 0.22,
+    metalness: 0.85,
+  });
+  const porcelainMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.25,
+    metalness: 0.05,
+  });
+
+  // Side partition walls raised 0.25m off the floor
+  for (const side of [-1, 1]) {
+    const wall = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 1.8, 1.46),
+      partitionMat,
+    );
+    wall.position.set(side * 0.65, 1.15, 0);
+    group.add(wall);
+
+    // Chrome support pilasters
+    const pilaster = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 2.05, 0.12),
+      partitionMat,
+    );
+    pilaster.position.set(side * 0.64, 1.025, 0.7);
+    group.add(pilaster);
+
+    const leg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.025, 0.025, 0.28, 8),
+      chromeMat,
+    );
+    leg.position.set(side * 0.65, 0.14, -0.58);
+    group.add(leg);
+  }
+
+  // Top headrail bar
+  const headrail = new THREE.Mesh(
+    new THREE.BoxGeometry(1.38, 0.06, 0.06),
+    chromeMat,
+  );
+  headrail.position.set(0, 2.05, 0.72);
+  group.add(headrail);
+
+  // Stall door (slightly ajar for depth)
+  const doorPivot = new THREE.Group();
+  doorPivot.position.set(-0.58, 1.15, 0.72);
+  doorPivot.rotation.y = 0.16;
+
+  const doorPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(1.12, 1.72, 0.05),
+    doorMat,
+  );
+  doorPanel.position.set(0.56, 0, 0);
+  doorPivot.add(doorPanel);
+
+  const latch = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.06, 0.08),
+    chromeMat,
+  );
+  latch.position.set(1.02, -0.05, 0.03);
+  doorPivot.add(latch);
+
+  group.add(doorPivot);
+
+  // Low-poly porcelain toilet inside the stall
+  const toiletBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.16, 0.12, 0.4, 12),
+    porcelainMat,
+  );
+  toiletBase.position.set(0, 0.2, -0.34);
+  group.add(toiletBase);
+
+  const toiletRim = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.17, 0.08, 14),
+    porcelainMat,
+  );
+  toiletRim.position.set(0, 0.42, -0.3);
+  group.add(toiletRim);
+
+  const toiletTank = new THREE.Mesh(
+    new THREE.BoxGeometry(0.4, 0.44, 0.2),
+    porcelainMat,
+  );
+  toiletTank.position.set(0, 0.62, -0.55);
+  group.add(toiletTank);
+
+  const flushHandle = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.025, 0.04),
+    chromeMat,
+  );
+  flushHandle.position.set(-0.22, 0.76, -0.45);
+  group.add(flushHandle);
 
   return group;
 }
@@ -933,6 +2473,7 @@ export class AssetRegistry {
           marqueeBg: '#062612',
           marqueeFg: '#00ff66',
           screenTexture: texture,
+          isLiveScreen: true,
         });
       }
       case 'brick_breaker_cabinet': {
@@ -946,6 +2487,77 @@ export class AssetRegistry {
           marqueeBg: '#1c092a',
           marqueeFg: '#00e5ff',
           screenTexture: texture,
+          isLiveScreen: true,
+        });
+      }
+      case 'space_shooter_cabinet': {
+        const { texture, updater } = createSpaceShooterScreenTexture();
+        activeScreenUpdaters.add(updater);
+        return buildArcadeCabinet({
+          accentPrimary: 0x9b5de5,
+          accentSecondary: 0x00f5d4,
+          bodyColor: 0x17112b,
+          marqueeTitle: 'SPACE SHOOTER',
+          marqueeBg: '#160830',
+          marqueeFg: '#c77dff',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+      }
+      case 'whack_a_mole_cabinet': {
+        const { texture, updater } = createWhackAMoleScreenTexture();
+        activeScreenUpdaters.add(updater);
+        return buildArcadeCabinet({
+          accentPrimary: 0xffa600,
+          accentSecondary: 0xffe66d,
+          bodyColor: 0x241910,
+          marqueeTitle: 'WHACK-A-MOLE',
+          marqueeBg: '#2a1805',
+          marqueeFg: '#ffb703',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+      }
+      case 'stack_attack_cabinet': {
+        const { texture, updater } = createStackAttackScreenTexture();
+        activeScreenUpdaters.add(updater);
+        return buildArcadeCabinet({
+          accentPrimary: 0xff4da6,
+          accentSecondary: 0xffb3d9,
+          bodyColor: 0x261221,
+          marqueeTitle: 'STACK ATTACK',
+          marqueeBg: '#2b0920',
+          marqueeFg: '#ff66b8',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+      }
+      case 'laser_dodge_cabinet': {
+        const { texture, updater } = createLaserDodgeScreenTexture();
+        activeScreenUpdaters.add(updater);
+        return buildArcadeCabinet({
+          accentPrimary: 0xff2e4c,
+          accentSecondary: 0xff9f1c,
+          bodyColor: 0x241016,
+          marqueeTitle: 'LASER DODGE',
+          marqueeBg: '#2b060d',
+          marqueeFg: '#ff3b5c',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+      }
+      case 'pong_blitz_cabinet': {
+        const { texture, updater } = createPongBlitzScreenTexture();
+        activeScreenUpdaters.add(updater);
+        return buildArcadeCabinet({
+          accentPrimary: 0x00e5c8,
+          accentSecondary: 0x72efdd,
+          bodyColor: 0x0f2124,
+          marqueeTitle: 'PONG BLITZ',
+          marqueeBg: '#062428',
+          marqueeFg: '#00f5d4',
+          screenTexture: texture,
+          isLiveScreen: true,
         });
       }
       case 'out_of_order_cabinet': {
@@ -959,16 +2571,30 @@ export class AssetRegistry {
           marqueeFg: '#cc4444',
           screenTexture: texture,
           dimmed: true,
+          isLiveScreen: false,
         });
       }
       case 'blackjack_table':
         return buildBlackjackTable();
+      case 'roulette_table':
+        return buildRouletteTable();
+      case 'slot_machine': {
+        const { texture, updater } = createSlotsScreenTexture();
+        activeScreenUpdaters.add(updater);
+        return buildSlotMachine(texture);
+      }
       case 'front_counter':
         return buildFrontCounter();
       case 'prize_terminal':
         return buildPrizeTerminal();
       case 'manager_npc':
         return buildManagerNpc();
+      case 'loan_shark_npc':
+        return buildLoanSharkNpc();
+      case 'customer_npc':
+        return buildCustomerNpc();
+      case 'bathroom_stall':
+        return buildBathroomStall();
     }
   }
 }

@@ -1,0 +1,281 @@
+import * as THREE from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { createInitialState, dispatch } from '../../src/sim/engine';
+import type { GameState } from '../../src/sim/types';
+import {
+  bindLiveScreenTexture,
+  clearLiveScreenTextures,
+  updateLiveScreenTextures,
+} from '../../src/world/assets';
+import {
+  InteractableManager,
+  type BlackjackSeatId,
+  type RouletteSeatId,
+  type SlotInteractableId,
+} from '../../src/world/interactables';
+import { QuotaBoard } from '../../src/world/quotaBoard';
+
+function createCameraLookingAtOrigin(): THREE.PerspectiveCamera {
+  const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
+  camera.position.set(0, 0, 1.5);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+  return camera;
+}
+
+function createTargetMeshAtOrigin(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshBasicMaterial(),
+  );
+  mesh.position.set(0, 0, 0);
+  mesh.updateMatrixWorld(true);
+  return mesh;
+}
+
+function createMockCanvas(): HTMLCanvasElement {
+  return {
+    width: 256,
+    height: 192,
+  } as unknown as HTMLCanvasElement;
+}
+
+describe('Live cabinet screen texture binding (GPU safety)', () => {
+  afterEach(() => {
+    clearLiveScreenTextures();
+  });
+
+  it('swaps to a live CanvasTexture, updates it, disposes it on null, and restores attractTexture', () => {
+    const cabinet = new THREE.Group();
+    const attractTexture = new THREE.Texture();
+    const attractDisposeSpy = vi.spyOn(attractTexture, 'dispose');
+
+    const mat = new THREE.MeshBasicMaterial({ map: attractTexture });
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5), mat);
+    screen.userData.isLiveScreen = true;
+    screen.userData.attractTexture = attractTexture;
+    cabinet.add(screen);
+
+    const liveCanvas = createMockCanvas();
+    bindLiveScreenTexture(cabinet, liveCanvas);
+
+    const liveTex = mat.map as THREE.CanvasTexture;
+    expect(liveTex).toBeInstanceOf(THREE.CanvasTexture);
+    expect(liveTex).not.toBe(attractTexture);
+    expect(liveTex.image).toBe(liveCanvas);
+
+    const versionBefore = liveTex.version;
+    updateLiveScreenTextures();
+    expect(liveTex.version).toBeGreaterThan(versionBefore);
+
+    const liveDisposeSpy = vi.spyOn(liveTex, 'dispose');
+
+    // Unbind with null -> disposes live texture and restores attract texture
+    bindLiveScreenTexture(cabinet, null);
+    expect(liveDisposeSpy).toHaveBeenCalledTimes(1);
+    expect(attractDisposeSpy).not.toHaveBeenCalled();
+    expect(mat.map).toBe(attractTexture);
+  });
+
+  it('disposes prior live CanvasTexture when re-bound or cleared', () => {
+    const cabinet = new THREE.Group();
+    const attractTexture = new THREE.Texture();
+    const mat = new THREE.MeshBasicMaterial({ map: attractTexture });
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5), mat);
+    screen.userData.isLiveScreen = true;
+    screen.userData.attractTexture = attractTexture;
+    cabinet.add(screen);
+
+    bindLiveScreenTexture(cabinet, createMockCanvas());
+    const firstLive = mat.map as THREE.CanvasTexture;
+    const firstDispose = vi.spyOn(firstLive, 'dispose');
+
+    bindLiveScreenTexture(cabinet, createMockCanvas());
+    const secondLive = mat.map as THREE.CanvasTexture;
+    const secondDispose = vi.spyOn(secondLive, 'dispose');
+
+    expect(firstDispose).toHaveBeenCalledTimes(1);
+    expect(secondLive).not.toBe(firstLive);
+
+    clearLiveScreenTextures();
+    expect(secondDispose).toHaveBeenCalledTimes(1);
+    expect(mat.map).toBe(attractTexture);
+  });
+});
+
+describe('InteractableManager (V2A expanded interactables)', () => {
+  it('supports all 7 arcade machines, Free Samples, Loyalty Card, and insufficient cash', () => {
+    const camera = createCameraLookingAtOrigin();
+    let state: GameState = createInitialState();
+    state = dispatch(state, { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
+
+    for (const machineId of ALL_MACHINE_IDS) {
+      const mgr = new InteractableManager();
+      mgr.register(machineId, createTargetMeshAtOrigin());
+      const hit = mgr.update(camera, state, LOCAL_PLAYER_ID);
+      expect(hit).not.toBeNull();
+      expect(hit?.id).toBe(machineId);
+      expect(hit?.actionable).toBe(true);
+      expect(hit?.prompt).toContain('$1.00');
+    }
+
+    // Free Samples prompt on first play of a machine
+    const freeSamplesState: GameState = {
+      ...state,
+      activeEvents: ['free_samples'],
+    };
+    const mgrFree = new InteractableManager();
+    mgrFree.register('space_shooter', createTargetMeshAtOrigin());
+    const freeHit = mgrFree.update(camera, freeSamplesState, LOCAL_PLAYER_ID);
+    expect(freeHit?.prompt).toContain('FREE (Free Samples)');
+    expect(freeHit?.actionable).toBe(true);
+
+    // Loyalty Card prompt
+    const loyaltyState: GameState = {
+      ...state,
+      upgrades: { ...state.upgrades, loyalty_card: 1 },
+      teamArcadePlaysThisRun: 4, // 5th play is free
+    };
+    const loyaltyHit = mgrFree.update(camera, loyaltyState, LOCAL_PLAYER_ID);
+    expect(loyaltyHit?.prompt).toContain('FREE (Loyalty Card)');
+    expect(loyaltyHit?.actionable).toBe(true);
+
+    // Not enough cash
+    const brokeState: GameState = {
+      ...state,
+      players: {
+        ...state.players,
+        [LOCAL_PLAYER_ID]: {
+          ...state.players[LOCAL_PLAYER_ID],
+          cashCents: 0,
+        },
+      },
+    };
+    const brokeHit = mgrFree.update(camera, brokeState, LOCAL_PLAYER_ID);
+    expect(brokeHit?.actionable).toBe(false);
+    expect(brokeHit?.prompt).toContain('Not enough cash');
+  });
+
+  it('supports 3 Blackjack seats, 3 Roulette seats, 3 Slot machines, and Loan Shark Frank', () => {
+    const camera = createCameraLookingAtOrigin();
+    const preShiftState = createInitialState();
+    const shiftState = dispatch(preShiftState, {
+      type: 'START_SHIFT',
+      playerId: LOCAL_PLAYER_ID,
+    });
+
+    const bjSeats: BlackjackSeatId[] = [
+      'blackjack_seat_0',
+      'blackjack_seat_1',
+      'blackjack_seat_2',
+    ];
+    bjSeats.forEach((seatId, idx) => {
+      const mgr = new InteractableManager();
+      mgr.register(seatId, createTargetMeshAtOrigin());
+      const preHit = mgr.update(camera, preShiftState, LOCAL_PLAYER_ID);
+      expect(preHit?.actionable).toBe(false);
+      expect(preHit?.prompt).toBe('Locked until Shift starts');
+
+      const hit = mgr.update(camera, shiftState, LOCAL_PLAYER_ID);
+      expect(hit?.id).toBe(seatId);
+      expect(hit?.actionable).toBe(true);
+      expect(hit?.prompt).toBe(`[E] Sit at Blackjack — Seat ${idx + 1}`);
+    });
+
+    const rouletteSeats: RouletteSeatId[] = [
+      'roulette_seat_0',
+      'roulette_seat_1',
+      'roulette_seat_2',
+    ];
+    rouletteSeats.forEach((seatId, idx) => {
+      const mgr = new InteractableManager();
+      mgr.register(seatId, createTargetMeshAtOrigin());
+      const hit = mgr.update(camera, shiftState, LOCAL_PLAYER_ID);
+      expect(hit?.id).toBe(seatId);
+      expect(hit?.actionable).toBe(true);
+      expect(hit?.prompt).toBe(`[E] Sit at Roulette — Seat ${idx + 1}`);
+    });
+
+    const slots: SlotInteractableId[] = ['slots_0', 'slots_1', 'slots_2'];
+    for (const slotId of slots) {
+      const mgr = new InteractableManager();
+      mgr.register(slotId, createTargetMeshAtOrigin());
+      const hit = mgr.update(camera, shiftState, LOCAL_PLAYER_ID);
+      expect(hit?.id).toBe(slotId);
+      expect(hit?.actionable).toBe(true);
+      expect(hit?.prompt).toBe('[E] Play Slots (Lucky Lounge)');
+    }
+
+    // Loan Shark Frank is non-actionable with his signature quote in both pre_shift & shift
+    const frankMgr = new InteractableManager();
+    frankMgr.register('loan_shark', createTargetMeshAtOrigin());
+    for (const st of [preShiftState, shiftState]) {
+      const hit = frankMgr.update(camera, st, LOCAL_PLAYER_ID);
+      expect(hit?.id).toBe('loan_shark');
+      expect(hit?.actionable).toBe(false);
+      expect(hit?.prompt).toBe(
+        'Frank (Lucky Lounge Boss): "Keep winning, kid. We\'ll talk business soon."',
+      );
+    }
+  });
+});
+
+describe('QuotaBoard multi-event rendering', () => {
+  it('renders up to 3 stacked activeEvents cleanly clamped with maxWidth', () => {
+    const fillText = vi.fn();
+    const mockCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      textAlign: '',
+      textBaseline: '',
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText,
+    };
+
+    const origDocument = globalThis.document;
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => mockCtx,
+      }),
+    });
+
+    try {
+      const board = new QuotaBoard();
+      const base = createInitialState();
+      const stateWith3Events: GameState = {
+        ...base,
+        phase: 'shift',
+        shift: 6,
+        activeEvents: ['jackpot_night', 'corporate_greed', 'ticket_flood'],
+        jackpotMachineId: 'space_shooter',
+      };
+
+      board.update(stateWith3Events);
+
+      const eventCalls = fillText.mock.calls.filter(
+        (call) => typeof call[0] === 'string' && call[0].includes('EVENT:'),
+      );
+      expect(eventCalls).toHaveLength(3);
+      expect(eventCalls[0][0]).toContain('JACKPOT NIGHT');
+      expect(eventCalls[0][0]).toContain('SPACE SHOOTER');
+      expect(eventCalls[1][0]).toContain('CORPORATE GREED');
+      expect(eventCalls[2][0]).toContain('TICKET FLOOD');
+
+      // Every event fillText call passes an explicit maxWidth <= canvas width - 64
+      for (const call of eventCalls) {
+        expect(typeof call[3]).toBe('number');
+        expect(call[3]).toBeLessThanOrEqual(1024 - 64);
+      }
+
+      board.dispose();
+    } finally {
+      vi.stubGlobal('document', origDocument);
+    }
+  });
+});

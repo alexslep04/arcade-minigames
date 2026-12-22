@@ -23,13 +23,13 @@ export class PhysicsWorld {
   private constructor(world: RAPIER.World) {
     this.world = world;
 
-    // Ground plane box so the floor is solid
-    this.addStaticBox(0, -0.25, 0, 12, 0.25, 10);
+    // Expanded ground plane box covering the 28m x 22m arcade floor with margin
+    this.addStaticBox(0, -0.25, 0, 16, 0.25, 14);
 
     const bodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
       0,
       PLAYER_CENTER_Y,
-      2.5,
+      -3.5,
     );
     this.playerBody = this.world.createRigidBody(bodyDesc);
 

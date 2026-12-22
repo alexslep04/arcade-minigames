@@ -18,7 +18,10 @@ import { HudView } from './ui/hud';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { ShiftReportModal } from './ui/shiftReport';
 import { UpgradeShopModal } from './ui/upgradeShop';
-import type { InteractableHit } from './world/interactables';
+import {
+  isBlackjackSeatId,
+  type InteractableHit,
+} from './world/interactables';
 import { ArcadeWorld } from './world/scene';
 
 type AppMode =
@@ -461,7 +464,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    if (hitId === 'blackjack') {
+    if (isBlackjackSeatId(hitId)) {
       if (state.phase !== 'shift') return;
 
       sound.playUiClick();
