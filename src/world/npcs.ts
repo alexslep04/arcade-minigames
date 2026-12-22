@@ -1,0 +1,522 @@
+import * as THREE from 'three';
+import type { MachineId } from '../sim/types';
+import type { AssetRegistry } from './assets';
+import type { CabinetAnchor } from './scene';
+
+export type NpcActivity = 'roaming' | 'playing_machine' | 'lounging';
+
+export interface WaypointXZ {
+  x: number;
+  z: number;
+}
+
+export interface MachineSpot {
+  machineId: MachineId;
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+export interface NpcAgentState {
+  id: string;
+  activity: NpcActivity;
+  x: number;
+  z: number;
+  yaw: number;
+  targetX: number;
+  targetZ: number;
+  targetMachineId: MachineId | null;
+  stateTimer: number;
+  distracted: boolean;
+  animPhase: number;
+}
+
+const CUSTOMER_NPC_COUNT = 7;
+const WALK_SPEED_MPS = 1.6;
+const ARRIVAL_RADIUS_M = 0.15;
+const MACHINE_PICK_CHANCE = 0.55;
+
+const RETRO_PALETTE: ReadonlyArray<{ shirt: number; hat: number }> = [
+  { shirt: 0x00bbf9, hat: 0xfee440 },
+  { shirt: 0xff006e, hat: 0x00f5d4 },
+  { shirt: 0x8338ec, hat: 0xffbe0b },
+  { shirt: 0x06d6a0, hat: 0xef476f },
+  { shirt: 0xfb5607, hat: 0x3a86ff },
+  { shirt: 0xffbe0b, hat: 0x7209b7 },
+  { shirt: 0xef476f, hat: 0x118ab2 },
+];
+
+function shortestAngleDiff(from: number, to: number): number {
+  let diff = (to - from) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
+function pickRandomItem<T>(items: readonly T[], rng: () => number): T {
+  const index = Math.min(
+    items.length - 1,
+    Math.max(0, Math.floor(rng() * items.length)),
+  );
+  return items[index];
+}
+
+function pickFreeWaypoint(
+  npc: NpcAgentState,
+  waypoints: readonly WaypointXZ[],
+  rng: () => number,
+): boolean {
+  if (waypoints.length === 0) return false;
+  const farWaypoints = waypoints.filter(
+    (wp) => Math.hypot(wp.x - npc.x, wp.z - npc.z) > 0.3,
+  );
+  const pool = farWaypoints.length > 0 ? farWaypoints : waypoints;
+  const chosen = pickRandomItem(pool, rng);
+  npc.targetX = chosen.x;
+  npc.targetZ = chosen.z;
+  npc.targetMachineId = null;
+  return true;
+}
+
+function pickNextDestination(
+  npc: NpcAgentState,
+  waypoints: readonly WaypointXZ[],
+  machineSpots: readonly MachineSpot[],
+  occupiedByPlayer: MachineId | null,
+  takenMachines: ReadonlySet<MachineId> | undefined,
+  rng: () => number,
+): void {
+  const availableSpots = machineSpots.filter(
+    (spot) =>
+      spot.machineId !== occupiedByPlayer &&
+      !takenMachines?.has(spot.machineId),
+  );
+
+  if (rng() < MACHINE_PICK_CHANCE && availableSpots.length > 0) {
+    const spot = pickRandomItem(availableSpots, rng);
+    npc.targetX = spot.x;
+    npc.targetZ = spot.z;
+    npc.targetMachineId = spot.machineId;
+    return;
+  }
+
+  if (pickFreeWaypoint(npc, waypoints, rng)) {
+    return;
+  }
+
+  if (availableSpots.length > 0) {
+    const spot = pickRandomItem(availableSpots, rng);
+    npc.targetX = spot.x;
+    npc.targetZ = spot.z;
+    npc.targetMachineId = spot.machineId;
+    return;
+  }
+
+  npc.targetX = npc.x;
+  npc.targetZ = npc.z;
+  npc.targetMachineId = null;
+}
+
+/**
+ * Creates a deterministic initial customer NPC state at the given XZ spawn position.
+ */
+export function createCustomerNpcState(
+  id: string,
+  spawnX: number,
+  spawnZ: number,
+): NpcAgentState {
+  return {
+    id,
+    activity: 'roaming',
+    x: spawnX,
+    z: spawnZ,
+    yaw: 0,
+    targetX: spawnX,
+    targetZ: spawnZ,
+    targetMachineId: null,
+    stateTimer: 0,
+    distracted: false,
+    animPhase: 0,
+  };
+}
+
+/**
+ * Advances a single customer NPC state machine by `dt` seconds.
+ */
+export function stepNpcAgent(
+  npc: NpcAgentState,
+  dt: number,
+  waypoints: readonly WaypointXZ[],
+  machineSpots: readonly MachineSpot[],
+  occupiedByPlayer: MachineId | null,
+  takenMachines?: ReadonlySet<MachineId>,
+  rng: () => number = Math.random,
+): void {
+  if (dt <= 0) return;
+
+  npc.animPhase += dt;
+
+  if (npc.activity === 'playing_machine') {
+    if (occupiedByPlayer !== null && npc.targetMachineId === occupiedByPlayer) {
+      npc.activity = 'roaming';
+      npc.distracted = false;
+      npc.targetMachineId = null;
+      if (!pickFreeWaypoint(npc, waypoints, rng)) {
+        npc.targetX = npc.x;
+        npc.targetZ = npc.z;
+      }
+      return;
+    }
+
+    npc.stateTimer -= dt;
+    if (npc.stateTimer <= 0) {
+      npc.activity = 'roaming';
+      npc.distracted = false;
+      npc.targetMachineId = null;
+      pickNextDestination(
+        npc,
+        waypoints,
+        machineSpots,
+        occupiedByPlayer,
+        takenMachines,
+        rng,
+      );
+    }
+    return;
+  }
+
+  if (npc.activity === 'lounging') {
+    npc.stateTimer -= dt;
+    if (npc.stateTimer <= 0) {
+      npc.activity = 'roaming';
+      npc.distracted = false;
+      npc.targetMachineId = null;
+      pickNextDestination(
+        npc,
+        waypoints,
+        machineSpots,
+        occupiedByPlayer,
+        takenMachines,
+        rng,
+      );
+    }
+    return;
+  }
+
+  // 'roaming'
+  const dx = npc.targetX - npc.x;
+  const dz = npc.targetZ - npc.z;
+  const dist = Math.hypot(dx, dz);
+
+  if (dist > 1e-4) {
+    const desiredYaw = Math.atan2(dx, dz);
+    npc.yaw += shortestAngleDiff(npc.yaw, desiredYaw) * Math.min(1, dt * 10);
+    const step = Math.min(dist, WALK_SPEED_MPS * dt);
+    npc.x += (dx / dist) * step;
+    npc.z += (dz / dist) * step;
+  }
+
+  const remaining = Math.hypot(npc.targetX - npc.x, npc.targetZ - npc.z);
+  if (remaining > ARRIVAL_RADIUS_M) {
+    return;
+  }
+
+  const targetId = npc.targetMachineId;
+  const matchedSpot =
+    targetId !== null
+      ? machineSpots.find((spot) => spot.machineId === targetId)
+      : undefined;
+
+  if (
+    matchedSpot &&
+    targetId !== null &&
+    targetId !== occupiedByPlayer &&
+    !takenMachines?.has(targetId)
+  ) {
+    npc.activity = 'playing_machine';
+    npc.x = matchedSpot.x;
+    npc.z = matchedSpot.z;
+    npc.yaw = matchedSpot.yaw;
+    npc.distracted = true;
+    npc.stateTimer = 8 + rng() * 10;
+    return;
+  }
+
+  npc.activity = 'lounging';
+  npc.targetMachineId = null;
+  npc.distracted = false;
+  npc.stateTimer = 3 + rng() * 5;
+}
+
+function isTintableStandardOrBasic(
+  mat: THREE.Material,
+): mat is THREE.MeshStandardMaterial | THREE.MeshBasicMaterial {
+  return (
+    mat instanceof THREE.MeshStandardMaterial ||
+    mat instanceof THREE.MeshBasicMaterial
+  );
+}
+
+function cloneAndTintCustomerMesh(
+  root: THREE.Object3D,
+  paletteIndex: number,
+): void {
+  const colors = RETRO_PALETTE[paletteIndex % RETRO_PALETTE.length];
+  const clonedMaterials = new Map<THREE.Material, THREE.Material>();
+
+  const cloneMaterial = (mat: THREE.Material): THREE.Material => {
+    const existing = clonedMaterials.get(mat);
+    if (existing) return existing;
+    const copy = mat.clone();
+    clonedMaterials.set(mat, copy);
+    return copy;
+  };
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.material) return;
+
+    const role = obj.userData?.tintRole as string | undefined;
+    const isShirt =
+      role === 'shirt' ||
+      (!role && /torso|shirt|sleeve/i.test(obj.name));
+    const isHat =
+      role === 'hat' || (!role && /hat|cap/i.test(obj.name));
+
+    const applyCloneAndTint = (mat: THREE.Material): THREE.Material => {
+      const cloned = cloneMaterial(mat);
+      if (isTintableStandardOrBasic(cloned)) {
+        if (isShirt) {
+          cloned.color.setHex(colors.shirt);
+        } else if (isHat) {
+          cloned.color.setHex(colors.hat);
+        }
+      }
+      return cloned;
+    };
+
+    if (Array.isArray(obj.material)) {
+      obj.material = obj.material.map(applyCloneAndTint);
+    } else {
+      obj.material = applyCloneAndTint(obj.material);
+    }
+  });
+
+  if (root.userData.shirtMaterial instanceof THREE.Material) {
+    root.userData.shirtMaterial =
+      clonedMaterials.get(root.userData.shirtMaterial) ??
+      root.userData.shirtMaterial;
+  }
+  if (root.userData.hatMaterial instanceof THREE.Material) {
+    root.userData.hatMaterial =
+      clonedMaterials.get(root.userData.hatMaterial) ??
+      root.userData.hatMaterial;
+  }
+  if (root.userData.pantsMaterial instanceof THREE.Material) {
+    root.userData.pantsMaterial =
+      clonedMaterials.get(root.userData.pantsMaterial) ??
+      root.userData.pantsMaterial;
+  }
+}
+
+interface NpcEntry {
+  state: NpcAgentState;
+  mesh: THREE.Object3D;
+  leftLeg: THREE.Object3D | null;
+  rightLeg: THREE.Object3D | null;
+  leftArm: THREE.Object3D | null;
+  rightArm: THREE.Object3D | null;
+}
+
+/**
+ * Manages the 7 roaming/playing Customer NPCs and subtle idle animation for the Loan Shark.
+ */
+export class NpcManager {
+  private readonly scene: THREE.Scene;
+  private readonly waypoints: WaypointXZ[];
+  private readonly machineSpots: MachineSpot[];
+  private readonly entries: NpcEntry[];
+  private loanSharkObject: THREE.Object3D | null;
+  private readonly loanSharkBaseY: number;
+  private readonly loanSharkBaseRotY: number;
+  private loanSharkPhase = 0;
+
+  private constructor(
+    scene: THREE.Scene,
+    waypoints: WaypointXZ[],
+    machineSpots: MachineSpot[],
+    entries: NpcEntry[],
+    loanSharkObject: THREE.Object3D | null,
+  ) {
+    this.scene = scene;
+    this.waypoints = waypoints;
+    this.machineSpots = machineSpots;
+    this.entries = entries;
+    this.loanSharkObject = loanSharkObject;
+    this.loanSharkBaseY = loanSharkObject ? loanSharkObject.position.y : 0;
+    this.loanSharkBaseRotY = loanSharkObject
+      ? loanSharkObject.rotation.y
+      : 0;
+  }
+
+  static async create(
+    scene: THREE.Scene,
+    assets: AssetRegistry,
+    waypoints: readonly THREE.Vector3[],
+    cabinetAnchors: readonly CabinetAnchor[],
+    loanSharkObject: THREE.Object3D | null = null,
+  ): Promise<NpcManager> {
+    const waypointsXZ: WaypointXZ[] = waypoints.map((wp) => ({
+      x: wp.x,
+      z: wp.z,
+    }));
+    const machineSpots: MachineSpot[] = cabinetAnchors.map((anchor) => ({
+      machineId: anchor.machineId,
+      x: anchor.position.x,
+      z: anchor.position.z,
+      yaw: anchor.facingYaw,
+    }));
+
+    const entries: NpcEntry[] = [];
+    const initialTaken = new Set<MachineId>();
+
+    for (let i = 0; i < CUSTOMER_NPC_COUNT; i++) {
+      const spawn =
+        waypointsXZ.length > 0
+          ? waypointsXZ[Math.floor((i * waypointsXZ.length) / CUSTOMER_NPC_COUNT)]
+          : { x: 0, z: 0 };
+
+      const state = createCustomerNpcState(`customer_${i}`, spawn.x, spawn.z);
+      state.animPhase = i * 0.85;
+      state.activity = 'lounging';
+      state.stateTimer = 0;
+      stepNpcAgent(state, 0.01, waypointsXZ, machineSpots, null, initialTaken);
+      if (state.targetMachineId !== null) {
+        initialTaken.add(state.targetMachineId);
+      }
+
+      const mesh = await assets.instantiate('customer_npc');
+      cloneAndTintCustomerMesh(mesh, i);
+      mesh.position.set(state.x, 0, state.z);
+      mesh.rotation.y = state.yaw;
+      scene.add(mesh);
+
+      entries.push({
+        state,
+        mesh,
+        leftLeg: mesh.getObjectByName('left_leg') ?? null,
+        rightLeg: mesh.getObjectByName('right_leg') ?? null,
+        leftArm: mesh.getObjectByName('left_arm') ?? null,
+        rightArm: mesh.getObjectByName('right_arm') ?? null,
+      });
+    }
+
+    return new NpcManager(
+      scene,
+      waypointsXZ,
+      machineSpots,
+      entries,
+      loanSharkObject,
+    );
+  }
+
+  update(dt: number, activePlayerMachine: MachineId | null): void {
+    const clampedDt = Math.min(Math.max(dt, 0), 0.1);
+    if (clampedDt <= 0) return;
+
+    const takenByOthers = new Set<MachineId>();
+
+    for (const entry of this.entries) {
+      takenByOthers.clear();
+      for (const other of this.entries) {
+        if (other !== entry && other.state.targetMachineId !== null) {
+          takenByOthers.add(other.state.targetMachineId);
+        }
+      }
+
+      stepNpcAgent(
+        entry.state,
+        clampedDt,
+        this.waypoints,
+        this.machineSpots,
+        activePlayerMachine,
+        takenByOthers,
+      );
+
+      this.applyVisualAnimation(entry);
+    }
+
+    if (this.loanSharkObject) {
+      this.loanSharkPhase += clampedDt;
+      this.loanSharkObject.position.y =
+        this.loanSharkBaseY + Math.sin(this.loanSharkPhase * 2.2) * 0.012;
+      this.loanSharkObject.rotation.y =
+        this.loanSharkBaseRotY + Math.sin(this.loanSharkPhase * 0.9) * 0.04;
+    }
+  }
+
+  getAgents(): readonly NpcAgentState[] {
+    return this.entries.map((entry) => entry.state);
+  }
+
+  dispose(): void {
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+
+    for (const entry of this.entries) {
+      this.scene.remove(entry.mesh);
+      entry.mesh.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+          obj.geometry.dispose();
+          disposedGeos.add(obj.geometry);
+        }
+        const mats = Array.isArray(obj.material)
+          ? obj.material
+          : [obj.material];
+        for (const mat of mats) {
+          if (mat && !disposedMats.has(mat)) {
+            mat.dispose();
+            disposedMats.add(mat);
+          }
+        }
+      });
+    }
+
+    this.entries.length = 0;
+    this.loanSharkObject = null;
+  }
+
+  private applyVisualAnimation(entry: NpcEntry): void {
+    const { state, mesh, leftLeg, rightLeg, leftArm, rightArm } = entry;
+    mesh.rotation.y = state.yaw;
+
+    if (state.activity === 'roaming') {
+      const stride = Math.sin(state.animPhase * 7);
+      mesh.position.set(state.x, Math.abs(stride) * 0.05, state.z);
+      if (leftLeg) leftLeg.rotation.x = stride * 0.45;
+      if (rightLeg) rightLeg.rotation.x = -stride * 0.45;
+      if (leftArm) leftArm.rotation.x = -stride * 0.35;
+      if (rightArm) rightArm.rotation.x = stride * 0.35;
+      return;
+    }
+
+    if (state.activity === 'playing_machine') {
+      const playBob = Math.abs(Math.sin(state.animPhase * 4)) * 0.015;
+      mesh.position.set(state.x, playBob, state.z);
+      if (leftLeg) leftLeg.rotation.x = 0;
+      if (rightLeg) rightLeg.rotation.x = 0;
+      const tap = Math.sin(state.animPhase * 11) * 0.12;
+      if (leftArm) leftArm.rotation.x = -0.55 + tap;
+      if (rightArm) rightArm.rotation.x = -0.55 - tap;
+      return;
+    }
+
+    // 'lounging'
+    const idleShift = Math.sin(state.animPhase * 2) * 0.008 + 0.008;
+    mesh.position.set(state.x, idleShift, state.z);
+    if (leftLeg) leftLeg.rotation.x = 0;
+    if (rightLeg) rightLeg.rotation.x = 0;
+    if (leftArm) leftArm.rotation.x = 0;
+    if (rightArm) rightArm.rotation.x = 0;
+  }
+}
