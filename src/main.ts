@@ -3,9 +3,21 @@ import './style.css';
 import { SoundManager } from './audio/sfx';
 import { BlackjackView } from './minigames/blackjackView';
 import { BrickBreakerMinigame } from './minigames/brickBreaker';
+import { LaserDodgeMinigame } from './minigames/laserDodge';
+import { PongBlitzMinigame } from './minigames/pongBlitz';
+import { RouletteView } from './minigames/rouletteView';
+import { SlotsView } from './minigames/slotsView';
 import { SnakeMinigame } from './minigames/snake';
+import { SpaceShooterMinigame } from './minigames/spaceShooter';
+import { StackAttackMinigame } from './minigames/stackAttack';
 import type { MinigameController, MinigameResult } from './minigames/types';
-import { EVENTS, LOCAL_PLAYER_ID, MACHINES } from './sim/config';
+import { WhackAMoleMinigame } from './minigames/whackAMole';
+import {
+  EVENTS,
+  LOCAL_PLAYER_ID,
+  MACHINES,
+  MANAGER_QUIPS,
+} from './sim/config';
 import {
   createInitialState,
   dispatch,
@@ -18,22 +30,66 @@ import { HudView } from './ui/hud';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { ShiftReportModal } from './ui/shiftReport';
 import { UpgradeShopModal } from './ui/upgradeShop';
+import { BlackjackTable3D } from './world/blackjackTable3d';
 import {
   isBlackjackSeatId,
+  isMachineInteractableId,
+  isRouletteSeatId,
+  isSlotInteractableId,
+  type BlackjackSeatId,
   type InteractableHit,
+  type RouletteSeatId,
+  type SlotInteractableId,
 } from './world/interactables';
+import { NpcManager } from './world/npcs';
+import { RouletteTable3D } from './world/rouletteTable3d';
 import { ArcadeWorld } from './world/scene';
+import { SeatedTableController } from './world/seatedTable';
 
 type AppMode =
   | 'title'
   | 'walking'
   | 'minigame'
   | 'blackjack'
+  | 'roulette'
+  | 'slots'
   | 'shop'
   | 'report'
   | 'pause';
 
+type MinigameFactory = (
+  sound: SoundManager,
+  onComplete: (result: MinigameResult) => void,
+) => MinigameController;
+
 const BASE_MOUSE_SENSITIVITY = 0.0022;
+
+const MINIGAME_FACTORIES: Record<MachineId, MinigameFactory> = {
+  snake: (sound, onComplete) => new SnakeMinigame(sound, onComplete),
+  brick_breaker: (sound, onComplete) =>
+    new BrickBreakerMinigame(sound, onComplete),
+  space_shooter: (sound, onComplete) =>
+    new SpaceShooterMinigame(sound, onComplete),
+  whack_a_mole: (sound, onComplete) =>
+    new WhackAMoleMinigame(sound, onComplete),
+  stack_attack: (sound, onComplete) =>
+    new StackAttackMinigame(sound, onComplete),
+  laser_dodge: (sound, onComplete) => new LaserDodgeMinigame(sound, onComplete),
+  pong_blitz: (sound, onComplete) => new PongBlitzMinigame(sound, onComplete),
+};
+
+function createMinigame(
+  machineId: MachineId,
+  sound: SoundManager,
+  onComplete: (result: MinigameResult) => void,
+): MinigameController {
+  return MINIGAME_FACTORIES[machineId](sound, onComplete);
+}
+
+function parseSeatIndex(id: BlackjackSeatId | RouletteSeatId): number {
+  const parsed = Number.parseInt(id.charAt(id.length - 1), 10);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
 
 function createTitleOverlay(
   doc: Document,
@@ -65,7 +121,8 @@ function createTitleOverlay(
 
   const controls = doc.createElement('p');
   controls.className = 'title-controls';
-  controls.textContent = 'WASD Move · Mouse Look · E Interact · Esc Pause';
+  controls.textContent =
+    'WASD Move · Shift Sprint · Space Jump · Mouse Look · E Interact · Esc Pause';
 
   const triggerStart = (): void => {
     if (startButton.disabled) return;
@@ -101,17 +158,39 @@ async function bootstrap(): Promise<void> {
   const shiftReportModal = new ShiftReportModal();
   const pauseMenu = new PauseMenuModal();
   const blackjackView = new BlackjackView(sound);
+  const rouletteView = new RouletteView(sound);
+  const slotsView = new SlotsView(sound);
 
   let state: GameState = createInitialState();
   let mode: AppMode = 'title';
   let currentHit: InteractableHit | null = null;
   let activeMinigame: MinigameController | null = null;
   let activeMachineId: MachineId | null = null;
+  let activeSlotId: SlotInteractableId | null = null;
+  let activeBlackjackSeatIndex = 1;
   let sensitivityMultiplier = 1.0;
 
   let world: ArcadeWorld | null = null;
+  let seatedTable: SeatedTableController | null = null;
+  let blackjackTable3d: BlackjackTable3D | null = null;
+  let rouletteTable3d: RouletteTable3D | null = null;
+  let npcManager: NpcManager | null = null;
+
   let wasPointerLocked = false;
   let suppressNextPointerLock = false;
+
+  const quipCounters: Record<keyof typeof MANAGER_QUIPS, number> = {
+    clockIn: 0,
+    quotaNotMet: 0,
+    clockOutPass: 0,
+  };
+
+  const nextManagerQuip = (category: keyof typeof MANAGER_QUIPS): string => {
+    const pool = MANAGER_QUIPS[category];
+    const quip = pool[quipCounters[category] % pool.length];
+    quipCounters[category] += 1;
+    return `Manager: "${quip}"`;
+  };
 
   const setMode = (nextMode: AppMode): void => {
     mode = nextMode;
@@ -136,11 +215,31 @@ async function bootstrap(): Promise<void> {
   };
 
   const unmountActiveMinigame = (): void => {
+    if (activeMachineId) {
+      world?.setLiveCabinetScreen(activeMachineId, null);
+    }
     if (activeMinigame) {
       activeMinigame.unmount();
       activeMinigame = null;
     }
     activeMachineId = null;
+  };
+
+  const unmountActiveSlots = (): void => {
+    if (activeSlotId) {
+      world?.setLiveCabinetScreen(activeSlotId, null);
+      activeSlotId = null;
+    }
+    slotsView.unmount();
+  };
+
+  const standUpFromTable = (): void => {
+    if (!seatedTable?.isSeated()) return;
+    const stand = seatedTable.standUp();
+    world?.setCameraOverride(false);
+    if (stand) {
+      world?.setPlayerPose(stand.position, stand.yaw, 0);
+    }
   };
 
   const closeShop = (requestLock = true): void => {
@@ -157,6 +256,36 @@ async function bootstrap(): Promise<void> {
     if (mode !== 'blackjack') return;
     if (!blackjackView.canClose(state, LOCAL_PLAYER_ID)) return;
     blackjackView.unmount();
+    standUpFromTable();
+    setMode('walking');
+    if (requestLock) {
+      world?.requestPointerLock();
+    }
+  };
+
+  const closeRoulette = (requestLock = true): void => {
+    if (mode !== 'roulette') return;
+    if (!rouletteView.canClose(rouletteTable3d?.isSpinning() ?? false)) return;
+
+    const pendingBets =
+      state.players[LOCAL_PLAYER_ID]?.roulette.pendingBets ?? [];
+    if (pendingBets.length > 0) {
+      applyAction({ type: 'ROULETTE_CLEAR_BETS', playerId: LOCAL_PLAYER_ID });
+      rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+    }
+
+    rouletteView.unmount();
+    standUpFromTable();
+    setMode('walking');
+    if (requestLock) {
+      world?.requestPointerLock();
+    }
+  };
+
+  const closeSlots = (requestLock = true): void => {
+    if (mode !== 'slots') return;
+    if (!slotsView.canClose()) return;
+    unmountActiveSlots();
     setMode('walking');
     if (requestLock) {
       world?.requestPointerLock();
@@ -173,7 +302,18 @@ async function bootstrap(): Promise<void> {
 
   const handleShiftEnded = (): void => {
     unmountActiveMinigame();
+    rouletteTable3d?.cancelSpinAnimation();
     blackjackView.unmount();
+    rouletteView.unmount();
+    unmountActiveSlots();
+    standUpFromTable();
+    blackjackTable3d?.syncState(
+      state,
+      activeBlackjackSeatIndex,
+      LOCAL_PLAYER_ID,
+    );
+    rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+
     if (upgradeShop.isOpen()) {
       upgradeShop.close();
     }
@@ -238,6 +378,12 @@ async function bootstrap(): Promise<void> {
   const handleNextShift = (): void => {
     sound.playUiClick();
     applyAction({ type: 'NEXT_SHIFT' });
+    blackjackTable3d?.syncState(
+      state,
+      activeBlackjackSeatIndex,
+      LOCAL_PLAYER_ID,
+    );
+    rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
     shiftReportModal.hide();
     world?.resetPlayerPosition();
     setMode('walking');
@@ -248,7 +394,11 @@ async function bootstrap(): Promise<void> {
   const handleRestartRun = (): void => {
     sound.playUiClick();
     unmountActiveMinigame();
+    rouletteTable3d?.cancelSpinAnimation();
     blackjackView.unmount();
+    rouletteView.unmount();
+    unmountActiveSlots();
+    standUpFromTable();
     if (upgradeShop.isOpen()) {
       upgradeShop.close();
     }
@@ -260,6 +410,12 @@ async function bootstrap(): Promise<void> {
     }
     hud.clearToasts();
     applyAction({ type: 'START_RUN' });
+    blackjackTable3d?.syncState(
+      state,
+      activeBlackjackSeatIndex,
+      LOCAL_PLAYER_ID,
+    );
+    rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
     world?.resetPlayerPosition();
     setMode('walking');
     world?.requestPointerLock();
@@ -318,6 +474,17 @@ async function bootstrap(): Promise<void> {
   world.setMouseSensitivity(BASE_MOUSE_SENSITIVITY * sensitivityMultiplier);
   world.setInputEnabled(false);
 
+  seatedTable = new SeatedTableController();
+  blackjackTable3d = new BlackjackTable3D(world.getBlackjackTableObject());
+  rouletteTable3d = new RouletteTable3D(world.getRouletteTableObject());
+  npcManager = await NpcManager.create(
+    world.getScene(),
+    world.assetRegistry,
+    world.getRoomWaypoints(),
+    world.getCabinetAnchors(),
+    world.getLoanSharkObject(),
+  );
+
   startButton.textContent = 'Click to Clock In';
   startButton.disabled = false;
 
@@ -359,6 +526,22 @@ async function bootstrap(): Promise<void> {
         }
         return;
       }
+      if (mode === 'roulette') {
+        event.preventDefault();
+        if (rouletteView.canClose(rouletteTable3d?.isSpinning() ?? false)) {
+          sound.playUiClick();
+          closeRoulette(false);
+        }
+        return;
+      }
+      if (mode === 'slots') {
+        event.preventDefault();
+        if (slotsView.canClose()) {
+          sound.playUiClick();
+          closeSlots(false);
+        }
+        return;
+      }
       if (mode === 'shop') {
         event.preventDefault();
         closeShop(false);
@@ -382,20 +565,38 @@ async function bootstrap(): Promise<void> {
 
     const hitId = currentHit.id;
 
+    if (hitId === 'loan_shark') {
+      sound.playUiClick();
+      hud.showToast(
+        'Frank: "Keep winning, kid. We\'ll talk business soon."',
+        4500,
+      );
+      return;
+    }
+
     if (hitId === 'manager') {
       if (state.phase === 'pre_shift') {
         applyAction({ type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
         sound.playShiftBell();
-        showActiveEventAnnouncement();
+        hud.showToast(nextManagerQuip('clockIn'), 5500);
       } else if (state.phase === 'shift') {
-        if (state.tickets >= state.quota || isBankrupt(state, LOCAL_PLAYER_ID)) {
-          const next = applyAction({ type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
-          if (next.phase === 'report' || next.phase === 'fired') {
+        if (
+          state.tickets >= state.quota ||
+          isBankrupt(state, LOCAL_PLAYER_ID)
+        ) {
+          const next = applyAction({
+            type: 'CLOCK_OUT',
+            playerId: LOCAL_PLAYER_ID,
+          });
+          if (next.phase === 'report') {
+            hud.showToast(nextManagerQuip('clockOutPass'), 5000);
+            handleShiftEnded();
+          } else if (next.phase === 'fired') {
             handleShiftEnded();
           }
         } else {
           sound.playUiClick();
-          hud.showToast('Manager: "Hit your quota first!"');
+          hud.showToast(nextManagerQuip('quotaNotMet'), 4500);
         }
       }
       return;
@@ -414,7 +615,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    if (hitId === 'snake' || hitId === 'brick_breaker') {
+    if (isMachineInteractableId(hitId)) {
       if (state.phase !== 'shift') return;
 
       const machineId: MachineId = hitId;
@@ -452,34 +653,133 @@ async function bootstrap(): Promise<void> {
       world?.exitPointerLock();
 
       activeMachineId = machineId;
-      activeMinigame =
-        machineId === 'snake'
-          ? new SnakeMinigame(sound, (res) =>
-              handleMinigameComplete(machineId, res),
-            )
-          : new BrickBreakerMinigame(sound, (res) =>
-              handleMinigameComplete(machineId, res),
-            );
+      activeMinigame = createMinigame(machineId, sound, (res) =>
+        handleMinigameComplete(machineId, res),
+      );
       activeMinigame.mount(minigameContainer);
+      world?.setLiveCabinetScreen(
+        machineId,
+        activeMinigame.getDisplayCanvas(),
+      );
       return;
     }
 
     if (isBlackjackSeatId(hitId)) {
       if (state.phase !== 'shift') return;
 
+      const seatIndex = parseSeatIndex(hitId);
+      const anchor = blackjackTable3d?.getSeatByIndex(seatIndex);
+      activeBlackjackSeatIndex = seatIndex;
+
       sound.playUiClick();
       setMode('blackjack');
       world?.exitPointerLock();
+
+      if (anchor && seatedTable && world) {
+        world.setCameraOverride(true);
+        seatedTable.sitAt(anchor, world.getCamera());
+      }
 
       blackjackView.mount(
         minigameContainer,
         (action: Action) => {
           applyAction(action);
+          blackjackTable3d?.syncState(
+            state,
+            activeBlackjackSeatIndex,
+            LOCAL_PLAYER_ID,
+          );
           blackjackView.render(state, LOCAL_PLAYER_ID);
         },
-        closeBlackjack,
+        () => closeBlackjack(true),
+      );
+      blackjackTable3d?.syncState(
+        state,
+        activeBlackjackSeatIndex,
+        LOCAL_PLAYER_ID,
       );
       blackjackView.render(state, LOCAL_PLAYER_ID);
+      return;
+    }
+
+    if (isRouletteSeatId(hitId)) {
+      if (state.phase !== 'shift') return;
+
+      const seatIndex = parseSeatIndex(hitId);
+      const anchor = rouletteTable3d?.getSeatByIndex(seatIndex);
+
+      sound.playUiClick();
+      setMode('roulette');
+      world?.exitPointerLock();
+
+      if (anchor && seatedTable && world) {
+        world.setCameraOverride(true);
+        seatedTable.sitAt(anchor, world.getCamera());
+      }
+
+      rouletteView.mount(
+        minigameContainer,
+        (action: Action) => {
+          applyAction(action);
+          rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+          rouletteView.render(
+            state,
+            LOCAL_PLAYER_ID,
+            rouletteTable3d?.isSpinning() ?? false,
+          );
+        },
+        () => {
+          if (rouletteTable3d?.isSpinning()) return;
+          const pendingBets =
+            state.players[LOCAL_PLAYER_ID]?.roulette.pendingBets ?? [];
+          if (pendingBets.length === 0) return;
+
+          applyAction({ type: 'ROULETTE_SPIN', playerId: LOCAL_PLAYER_ID });
+          const winningNumber =
+            state.players[LOCAL_PLAYER_ID]?.roulette.lastWinningNumber ?? 0;
+          sound.playCoinInsert();
+
+          if (rouletteTable3d) {
+            rouletteTable3d.startSpinAnimation(winningNumber, () => {
+              rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+              if (mode === 'roulette') {
+                rouletteView.render(state, LOCAL_PLAYER_ID, false);
+              }
+            });
+            rouletteView.render(state, LOCAL_PLAYER_ID, true);
+          } else {
+            rouletteView.render(state, LOCAL_PLAYER_ID, false);
+          }
+        },
+        () => closeRoulette(true),
+      );
+      rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+      rouletteView.render(
+        state,
+        LOCAL_PLAYER_ID,
+        rouletteTable3d?.isSpinning() ?? false,
+      );
+      return;
+    }
+
+    if (isSlotInteractableId(hitId)) {
+      if (state.phase !== 'shift') return;
+
+      activeSlotId = hitId;
+      sound.playUiClick();
+      setMode('slots');
+      world?.exitPointerLock();
+
+      slotsView.mount(
+        minigameContainer,
+        (action: Action) => {
+          applyAction(action);
+          slotsView.render(state, LOCAL_PLAYER_ID);
+        },
+        () => closeSlots(true),
+      );
+      slotsView.render(state, LOCAL_PLAYER_ID);
+      world?.setLiveCabinetScreen(activeSlotId, slotsView.getDisplayCanvas());
     }
   });
 
@@ -494,23 +794,31 @@ async function bootstrap(): Promise<void> {
       activeMinigame.update(dt);
     }
 
+    if (mode === 'slots') {
+      slotsView.update(dt);
+    }
+
     if (state.phase === 'shift' && mode !== 'pause' && mode !== 'title') {
-      // Critical timer-expiry ordering: record in-progress arcade tickets before TICK_TIMER hits 0
-      if (
-        state.timeRemainingSeconds - dt <= 0 &&
-        activeMinigame &&
-        activeMachineId
-      ) {
-        const finishedMachineId = activeMachineId;
-        const forced = activeMinigame.forceEnd();
-        unmountActiveMinigame();
-        applyAction({
-          type: 'RECORD_ARCADE_RESULT',
-          playerId: LOCAL_PLAYER_ID,
-          machineId: finishedMachineId,
-          baseTickets: forced.baseTickets,
-          forfeited: false,
-        });
+      // Critical timer-expiry ordering: finalize active arcade/casino state before TICK_TIMER hits 0
+      if (state.timeRemainingSeconds - dt <= 0) {
+        if (activeMinigame && activeMachineId) {
+          const finishedMachineId = activeMachineId;
+          const forced = activeMinigame.forceEnd();
+          unmountActiveMinigame();
+          applyAction({
+            type: 'RECORD_ARCADE_RESULT',
+            playerId: LOCAL_PLAYER_ID,
+            machineId: finishedMachineId,
+            baseTickets: forced.baseTickets,
+            forfeited: false,
+          });
+        }
+
+        rouletteTable3d?.cancelSpinAnimation();
+        blackjackView.unmount();
+        rouletteView.unmount();
+        unmountActiveSlots();
+        standUpFromTable();
       }
 
       const prevPhase = state.phase;
@@ -525,6 +833,13 @@ async function bootstrap(): Promise<void> {
     }
 
     if (world) {
+      if (seatedTable?.isSeated()) {
+        seatedTable.updateCamera(dt, world.getCamera());
+      }
+      blackjackTable3d?.update(dt);
+      rouletteTable3d?.update(dt);
+      npcManager?.update(dt, activeMachineId);
+
       currentHit = world.update(dt, state);
       world.render();
     }

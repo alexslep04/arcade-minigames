@@ -248,6 +248,7 @@ interface PopulateResult {
   roomWaypoints: THREE.Vector3[];
   blackjackTable: THREE.Object3D;
   rouletteTable: THREE.Object3D;
+  loanSharkObject: THREE.Object3D;
 }
 
 export class ArcadeWorld {
@@ -269,6 +270,7 @@ export class ArcadeWorld {
   private readonly roomWaypoints: THREE.Vector3[];
   private readonly blackjackTable: THREE.Object3D;
   private readonly rouletteTable: THREE.Object3D;
+  private readonly loanSharkObject: THREE.Object3D;
 
   private yaw = 0;
   private pitch = 0;
@@ -312,6 +314,7 @@ export class ArcadeWorld {
     this.roomWaypoints = populated.roomWaypoints;
     this.blackjackTable = populated.blackjackTable;
     this.rouletteTable = populated.rouletteTable;
+    this.loanSharkObject = populated.loanSharkObject;
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (!this.inputEnabled) return;
@@ -1184,6 +1187,7 @@ export class ArcadeWorld {
       roomWaypoints,
       blackjackTable,
       rouletteTable,
+      loanSharkObject: loanSharkNpc,
     };
   }
 
@@ -1258,6 +1262,10 @@ export class ArcadeWorld {
 
   getRouletteTableObject(): THREE.Object3D {
     return this.rouletteTable;
+  }
+
+  getLoanSharkObject(): THREE.Object3D {
+    return this.loanSharkObject;
   }
 
   // ==========================================================================
