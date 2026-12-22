@@ -1262,10 +1262,10 @@ function buildArcadeCabinet(options: {
   upper.position.set(0, 1.35, -0.06);
   group.add(upper);
 
-  // Screen bezel & animated/live display
+  // Screen bezel & animated/live display (positioned cleanly in front of upper front face z=0.30)
   const screenMat = new THREE.MeshBasicMaterial({ map: options.screenTexture });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.54), screenMat);
-  screen.position.set(0, 1.34, 0.315);
+  screen.position.set(0, 1.34, 0.365);
   screen.rotation.x = -0.18;
   if (options.isLiveScreen) {
     screen.userData.isLiveScreen = true;
@@ -1767,10 +1767,10 @@ function buildSlotMachine(screenTexture: THREE.Texture): THREE.Group {
   upper.position.set(0, 1.38, -0.02);
   group.add(upper);
 
-  // Live screen mesh for reels
+  // Live screen mesh for reels (positioned cleanly in front of upper front face z=0.28)
   const screenMat = new THREE.MeshBasicMaterial({ map: screenTexture });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.46), screenMat);
-  screen.position.set(0, 1.3, 0.29);
+  screen.position.set(0, 1.3, 0.308);
   screen.rotation.x = -0.06;
   screen.userData.isLiveScreen = true;
   screen.userData.attractTexture = screenTexture;
@@ -1918,7 +1918,7 @@ function buildPrizeTerminal(): THREE.Group {
     new THREE.PlaneGeometry(0.68, 0.52),
     new THREE.MeshBasicMaterial({ map: screenTex }),
   );
-  screen.position.set(0, 1.26, 0.27);
+  screen.position.set(0, 1.26, 0.298);
   screen.rotation.x = -0.1;
   group.add(screen);
 

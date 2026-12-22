@@ -586,7 +586,7 @@ export class ArcadeWorld {
       'bold 46px serif',
     );
     const archSignBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.78, 3.3),
+      new THREE.BoxGeometry(0.5, 0.78, 3.3),
       [
         new THREE.MeshBasicMaterial({ map: archSignTex }), // +X Lounge side
         new THREE.MeshBasicMaterial({ map: archSignTex }), // -X Main Hall side
