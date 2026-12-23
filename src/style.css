@@ -166,6 +166,100 @@ body {
   color: #fecaca;
 }
 
+.hud-stamina-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 248px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--ptw-surface);
+  border: 1px solid var(--ptw-border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(6px);
+}
+
+.hud-stamina-wrap--exhausted {
+  border-color: rgba(248, 113, 113, 0.7);
+  box-shadow:
+    0 0 12px rgba(248, 113, 113, 0.25),
+    0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.hud-stamina-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--ptw-text-muted);
+  flex-shrink: 0;
+}
+
+.hud-stamina-track {
+  position: relative;
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.hud-stamina-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #06b6d4, #22d3ee);
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.6);
+  transition:
+    width 0.08s linear,
+    background 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.hud-stamina-fill--espresso {
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.75);
+}
+
+.hud-stamina-fill--low {
+  background: linear-gradient(90deg, #ef4444, #f59e0b);
+  box-shadow: 0 0 10px rgba(248, 113, 113, 0.7);
+}
+
+.hud-buffs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.hud-buff-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: var(--ptw-surface);
+  border: 1px solid var(--ptw-border);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(6px);
+}
+
+.hud-buff-pill--espresso {
+  border-color: rgba(251, 191, 36, 0.75);
+  background: rgba(120, 53, 15, 0.55);
+  color: #fde68a;
+}
+
+.hud-buff-pill--luck {
+  border-color: rgba(74, 222, 128, 0.7);
+  background: rgba(20, 83, 45, 0.5);
+  color: #bbf7d0;
+}
+
 .hud-events-row {
   display: flex;
   flex-wrap: wrap;

@@ -24,6 +24,11 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { WaypointNode } from './npcs';
 import { PhysicsWorld } from './physics';
 import { QuotaBoard } from './quotaBoard';
+import {
+  createStaminaState,
+  stepSprintStamina,
+  type StaminaState,
+} from './stamina';
 
 /**
  * Builds the collision-free navigable waypoint graph covering Front Lobby,
@@ -339,6 +344,7 @@ export class ArcadeWorld {
 
   private verticalVelocity = 0;
   private grounded = true;
+  private readonly stamina: StaminaState = createStaminaState();
 
   private readonly onKeyDownBound: (e: KeyboardEvent) => void;
   private readonly onKeyUpBound: (e: KeyboardEvent) => void;
@@ -1589,10 +1595,19 @@ export class ArcadeWorld {
     }
   }
 
+  getStaminaState(): Readonly<StaminaState> {
+    return {
+      value: this.stamina.value,
+      exhausted: this.stamina.exhausted,
+    };
+  }
+
   resetPlayerPosition(): void {
     this.physics.setPlayerPosition(SPAWN_POS.x, SPAWN_POS.y, SPAWN_POS.z);
     this.verticalVelocity = 0;
     this.grounded = true;
+    this.stamina.value = 1;
+    this.stamina.exhausted = false;
     this.yaw = 0;
     this.pitch = 0;
     if (!this.cameraOverride) {
@@ -1609,11 +1624,20 @@ export class ArcadeWorld {
     dt: number,
     state: GameState,
     context?: InteractableContext,
+    options?: { espressoActive?: boolean },
   ): InteractableHit | null {
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
 
     if (this.inputEnabled && !this.cameraOverride) {
-      this.updateMovement(clampedDt);
+      this.updateMovement(clampedDt, options?.espressoActive);
+    } else {
+      stepSprintStamina(
+        this.stamina,
+        false,
+        false,
+        clampedDt,
+        options?.espressoActive,
+      );
     }
 
     // Smoothly animate interactive restroom & stall doors
@@ -1695,7 +1719,7 @@ export class ArcadeWorld {
     }
   }
 
-  private updateMovement(dt: number): void {
+  private updateMovement(dt: number, espressoActive?: boolean): void {
     let forwardInput = 0;
     let rightInput = 0;
 
@@ -1710,6 +1734,16 @@ export class ArcadeWorld {
     }
 
     const isHorizontalMoving = forwardInput !== 0 || rightInput !== 0;
+    const wantsSprint =
+      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const staminaStep = stepSprintStamina(
+      this.stamina,
+      wantsSprint,
+      isHorizontalMoving,
+      dt,
+      espressoActive,
+    );
+
     if (!isHorizontalMoving && this.grounded && this.verticalVelocity === 0) {
       return;
     }
@@ -1726,9 +1760,9 @@ export class ArcadeWorld {
       const moveZ = -cosYaw * forwardInput - sinYaw * rightInput;
 
       const len = Math.hypot(moveX, moveZ);
-      const isSprinting =
-        this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-      const speed = isSprinting ? SPRINT_SPEED : MOVE_SPEED;
+      const speed = staminaStep.canSprint
+        ? SPRINT_SPEED * staminaStep.speedMultiplier
+        : MOVE_SPEED;
       const step = speed * dt;
 
       dx = (moveX / len) * step;
