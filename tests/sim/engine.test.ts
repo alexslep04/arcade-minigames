@@ -37,6 +37,16 @@ function makeAllMachinesPlayed(count = 1): Record<MachineId, number> {
     stack_attack: count,
     laser_dodge: count,
     pong_blitz: count,
+    asteroids: count,
+    flappy_neon: count,
+    pac_maze: count,
+    crossy_lane: count,
+    missile_command: count,
+    reaction_rush: count,
+    dino_runner: count,
+    memory_matrix: count,
+    target_gallery: count,
+    rhythm_beat: count,
   };
 }
 
@@ -198,7 +208,7 @@ describe('sim stacked events', () => {
 });
 
 describe('sim engine initial state & START_RUN', () => {
-  it('creates Shift 1 pre_shift state with empty stacked events, roulette/slots state, and 7-machine counters', () => {
+  it('creates Shift 1 pre_shift state with empty stacked events, roulette/slots/baccarat/dice state, and 17-machine counters', () => {
     const state = createInitialState();
     expect(state.phase).toBe('pre_shift');
     expect(state.shift).toBe(1);
@@ -209,10 +219,14 @@ describe('sim engine initial state & START_RUN', () => {
     expect(state.activeEvents).toEqual([]);
     expect(state.lastEvents).toEqual([]);
     expect(state.jackpotMachineId).toBeNull();
+    expect(ALL_MACHINE_IDS).toHaveLength(17);
     expect(Object.keys(state.teamMachinePlaysThisShift)).toEqual([...ALL_MACHINE_IDS]);
     expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
     expect(state.players[LOCAL_PLAYER_ID].activeMachine).toBeNull();
     expect(state.players[LOCAL_PLAYER_ID].roulette.pendingBets).toEqual([]);
+    expect(state.players[LOCAL_PLAYER_ID].baccarat.phase).toBe('betting');
+    expect(state.players[LOCAL_PLAYER_ID].baccarat.shoe).toHaveLength(312);
+    expect(state.players[LOCAL_PLAYER_ID].highLowDice.phase).toBe('betting');
     expect(state.players[LOCAL_PLAYER_ID].lastSlotsResult).toBeNull();
     expect(state.players[LOCAL_PLAYER_ID].loan).toEqual({
       debtCents: 0,
@@ -225,6 +239,7 @@ describe('sim engine initial state & START_RUN', () => {
       liquidLuckPlaysRemaining: 0,
       boughtDrinksThisShift: [],
     });
+    expect(state.machineSlotAssignment).toHaveLength(17);
     expect([...state.machineSlotAssignment].sort()).toEqual(
       [...ALL_MACHINE_IDS].sort(),
     );
@@ -861,6 +876,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(shift2.teamMachinePlaysThisShift.snake).toBe(0);
     expect(shift2.players[LOCAL_PLAYER_ID].shiftStats.ticketsEarned).toBe(0);
     expect(shift2.players[LOCAL_PLAYER_ID].shiftStats.machinePlays.snake).toBe(0);
+    expect(shift2.machineSlotAssignment).toHaveLength(17);
     expect([...shift2.machineSlotAssignment].sort()).toEqual(
       [...ALL_MACHINE_IDS].sort(),
     );
@@ -920,6 +936,65 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(bj.outcome).toBeNull();
     expect(bj.payoutCents).toBe(0);
     expect(bj.shoe).toEqual(preservedShoe);
+  });
+
+  it('NEXT_SHIFT resets resolved Baccarat (preserving shoe) and High-Low Dice to betting', () => {
+    const base = createInitialState();
+    const preservedShoe = [
+      { suit: 'spades' as const, rank: '5' as const },
+      { suit: 'hearts' as const, rank: '9' as const },
+    ];
+    const reportState = withState({
+      phase: 'report',
+      shift: 1,
+      players: {
+        [LOCAL_PLAYER_ID]: {
+          ...base.players[LOCAL_PLAYER_ID],
+          baccarat: {
+            phase: 'resolved',
+            shoe: preservedShoe,
+            playerHand: [{ suit: 'spades', rank: '4' }, { suit: 'hearts', rank: '5' }],
+            bankerHand: [{ suit: 'clubs', rank: '2' }, { suit: 'diamonds', rank: '3' }],
+            betTarget: 'player',
+            betCents: 200,
+            outcome: 'player_win',
+            payoutCents: 400,
+            playerTotal: 9,
+            bankerTotal: 5,
+          },
+          highLowDice: {
+            phase: 'resolved',
+            betTarget: 'exact_7',
+            betCents: 100,
+            dice: [3, 4],
+            total: 7,
+            won: true,
+            payoutCents: 500,
+          },
+        },
+      },
+    });
+
+    const shift2 = dispatch(reportState, { type: 'NEXT_SHIFT' }, () => 0);
+    const bacc = shift2.players[LOCAL_PLAYER_ID].baccarat;
+    expect(bacc.phase).toBe('betting');
+    expect(bacc.playerHand).toEqual([]);
+    expect(bacc.bankerHand).toEqual([]);
+    expect(bacc.betTarget).toBeNull();
+    expect(bacc.outcome).toBeNull();
+    expect(bacc.payoutCents).toBe(0);
+    expect(bacc.shoe).toEqual(preservedShoe);
+
+    const dice = shift2.players[LOCAL_PLAYER_ID].highLowDice;
+    expect(dice).toEqual({
+      phase: 'betting',
+      betTarget: null,
+      betCents: 0,
+      dice: null,
+      total: null,
+      won: null,
+      payoutCents: 0,
+    });
   });
 
   it('NEXT_SHIFT advances Loan Shark debt/garnishment onto daily budget and resets barBuffs', () => {

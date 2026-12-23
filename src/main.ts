@@ -93,6 +93,21 @@ const MINIGAME_FACTORIES: Record<MachineId, MinigameFactory> = {
     new StackAttackMinigame(sound, onComplete),
   laser_dodge: (sound, onComplete) => new LaserDodgeMinigame(sound, onComplete),
   pong_blitz: (sound, onComplete) => new PongBlitzMinigame(sound, onComplete),
+  // Temporary fallback minigame factories until Tasks 2, 3 & 7 implement and wire the 10 V2C-2 games
+  asteroids: (sound, onComplete) => new SpaceShooterMinigame(sound, onComplete),
+  flappy_neon: (sound, onComplete) => new LaserDodgeMinigame(sound, onComplete),
+  pac_maze: (sound, onComplete) => new SnakeMinigame(sound, onComplete),
+  crossy_lane: (sound, onComplete) => new WhackAMoleMinigame(sound, onComplete),
+  missile_command: (sound, onComplete) =>
+    new SpaceShooterMinigame(sound, onComplete),
+  reaction_rush: (sound, onComplete) => new PongBlitzMinigame(sound, onComplete),
+  dino_runner: (sound, onComplete) => new SnakeMinigame(sound, onComplete),
+  memory_matrix: (sound, onComplete) =>
+    new StackAttackMinigame(sound, onComplete),
+  target_gallery: (sound, onComplete) =>
+    new WhackAMoleMinigame(sound, onComplete),
+  rhythm_beat: (sound, onComplete) =>
+    new BrickBreakerMinigame(sound, onComplete),
 };
 
 function createMinigame(

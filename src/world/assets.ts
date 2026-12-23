@@ -38,6 +38,17 @@ export const MACHINE_ASSET_ID: Record<MachineId, AssetId> = {
   stack_attack: 'stack_attack_cabinet',
   laser_dodge: 'laser_dodge_cabinet',
   pong_blitz: 'pong_blitz_cabinet',
+  // Temporary fallback cabinet assets until Task 4 adds the 10 distinct procedural cabinets
+  asteroids: 'space_shooter_cabinet',
+  flappy_neon: 'laser_dodge_cabinet',
+  pac_maze: 'snake_cabinet',
+  crossy_lane: 'whack_a_mole_cabinet',
+  missile_command: 'space_shooter_cabinet',
+  reaction_rush: 'pong_blitz_cabinet',
+  dino_runner: 'snake_cabinet',
+  memory_matrix: 'stack_attack_cabinet',
+  target_gallery: 'whack_a_mole_cabinet',
+  rhythm_beat: 'brick_breaker_cabinet',
 };
 
 type ScreenUpdater = (dt: number) => void;

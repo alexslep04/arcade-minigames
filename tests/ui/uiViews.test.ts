@@ -164,6 +164,16 @@ function emptyMachineCounts(): Record<MachineId, number> {
     stack_attack: 0,
     laser_dodge: 0,
     pong_blitz: 0,
+    asteroids: 0,
+    flappy_neon: 0,
+    pac_maze: 0,
+    crossy_lane: 0,
+    missile_command: 0,
+    reaction_rush: 0,
+    dino_runner: 0,
+    memory_matrix: 0,
+    target_gallery: 0,
+    rhythm_beat: 0,
   };
 }
 

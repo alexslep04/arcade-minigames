@@ -21,6 +21,16 @@ function createEmptyMachineCounts(): Record<MachineId, number> {
     stack_attack: 0,
     laser_dodge: 0,
     pong_blitz: 0,
+    asteroids: 0,
+    flappy_neon: 0,
+    pac_maze: 0,
+    crossy_lane: 0,
+    missile_command: 0,
+    reaction_rush: 0,
+    dino_runner: 0,
+    memory_matrix: 0,
+    target_gallery: 0,
+    rhythm_beat: 0,
   };
 }
 
@@ -50,6 +60,16 @@ const MACHINE_SPECIALIST_TITLES: Record<MachineId, string> = {
   stack_attack: 'Tower Architect',
   laser_dodge: 'Laser Ghost',
   pong_blitz: 'Paddle Prodigy',
+  asteroids: 'Asteroid Ace',
+  flappy_neon: 'Neon Flier',
+  pac_maze: 'Maze Muncher',
+  crossy_lane: 'Lane Hopper',
+  missile_command: 'Sky Defender',
+  reaction_rush: 'Quickdraw',
+  dino_runner: 'Fossil Sprinter',
+  memory_matrix: 'Mind Palace',
+  target_gallery: 'Sharpshooter',
+  rhythm_beat: 'Beat Master',
 };
 
 const TITLE_REMARKS: Record<string, string> = {
@@ -71,6 +91,26 @@ const TITLE_REMARKS: Record<string, string> = {
     'HR is investigating how you dodged both neon lasers and unpaid overtime.',
   'Paddle Prodigy':
     'Endless high-speed rallies are the exact hustle this sinking arcade needs.',
+  'Asteroid Ace':
+    'You pulverized more space rocks than our facilities budget can legally insure.',
+  'Neon Flier':
+    'Your relentless flapping inspired management to cut elevator maintenance.',
+  'Maze Muncher':
+    'HR is impressed by your appetite for dots and your avoidance of spectral supervisors.',
+  'Lane Hopper':
+    'Dodging oncoming traffic on company time shows real entrepreneurial spirit.',
+  'Sky Defender':
+    'Three miniature bases saved; zero dental coverage added. Outstanding work.',
+  Quickdraw:
+    'Your reflexes are fast enough to clock in before the breakroom coffee goes cold.',
+  'Fossil Sprinter':
+    'Running endlessly from extinction is practically our quarterly business model.',
+  'Mind Palace':
+    'Your flawless recall of blinking squares has earned you a spot on the audit committee.',
+  Sharpshooter:
+    'Bullseye accuracy. Marketing wants you to aim the next investor presentation.',
+  'Beat Master':
+    'You hit every synthwave beat while staying strictly within unpaid overtime limits.',
   Overachiever:
     'Exceeding quota sets an unrealistic standard for your coworkers. Keep it up.',
   'Bare Minimum':
