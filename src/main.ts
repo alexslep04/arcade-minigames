@@ -1,4 +1,9 @@
 import './style.css';
+import { MoneyWheelView } from './minigames/moneyWheelView';
+import { CasinoWarView } from './minigames/casinoWarView';
+import { PlinkoView } from './minigames/plinkoView';
+import { MonteView } from './minigames/monteView';
+import { ScratchOffView } from './minigames/scratchOffView';
 
 import { SoundManager } from './audio/sfx';
 import { AirHockeyMinigame } from './minigames/airHockey';
@@ -60,6 +65,9 @@ import { ShiftReportModal } from './ui/shiftReport';
 import { UpgradeShopModal } from './ui/upgradeShop';
 import { BlackjackTable3D } from './world/blackjackTable3d';
 import {
+  isCasinoWarSeatId,
+  isMonteSeatId,
+  isPlinkoId,
   isBaccaratSeatId,
   isBlackjackSeatId,
   isDiceSeatId,
@@ -82,7 +90,10 @@ import { RouletteTable3D } from './world/rouletteTable3d';
 import { ArcadeWorld } from './world/scene';
 import { SeatedTableController } from './world/seatedTable';
 
+type LoungeMode = 'money_wheel' | 'casino_war' | 'plinko' | 'three_card_monte' | 'scratch_off';
+
 type AppMode =
+  | LoungeMode
   | 'title'
   | 'walking'
   | 'minigame'
@@ -143,6 +154,139 @@ function createMinigame(
 function parseSeatIndex(id: BlackjackSeatId | RouletteSeatId): number {
   const parsed = Number.parseInt(id.slice(id.lastIndexOf('_') + 1), 10);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function createLounge(
+  fixtures: ArcadeWorld['casinoFixtures'],
+  container: HTMLElement,
+  read: () => GameState,
+  act: (action: Action) => GameState,
+  onExit: () => void,
+) {
+  const playerId = LOCAL_PLAYER_ID;
+  const { moneyWheel, casinoWar, monte, plinko } = fixtures;
+  let board = plinko[0];
+  let active: LoungeMode | undefined;
+  let maskedPlayer: GameState['players'][string] | undefined;
+
+  function play(action: Action) {
+    if (!active || maskedPlayer) return;
+    const before = read();
+    const next = act(action);
+    if (next === before) return;
+    const player = next.players[playerId];
+    const wheel = player.moneyWheel;
+    const drop = player.plinko;
+    const cups = player.threeCardMonte;
+    switch (action.type) {
+      case 'MONEY_WHEEL_SPIN':
+        moneyWheel.spinToSegment(wheel.landedSegmentIndex!);
+        break;
+      case 'PLINKO_DROP':
+        board.dropChip(action.column, drop.path, drop.bucketIndex!);
+        break;
+      case 'MONTE_START':
+        monte.startShuffle(cups.initialCup!, cups.swaps, cups.winningCup!);
+        break;
+      case 'MONTE_PICK':
+        monte.revealCup(action.cupIndex, cups.winningCup!);
+        break;
+      case 'MONTE_RESET':
+        monte.resetCups();
+        break;
+    }
+    // Keep cash AND bankruptcy status independent of the hidden result.
+    if (animating()) maskedPlayer = before.players[playerId];
+    render();
+  }
+
+  const views = {
+    money_wheel: new MoneyWheelView({
+      onExit,
+      onSpin: (tier, betCents) => play({ type: 'MONEY_WHEEL_SPIN', playerId, tier, betCents }),
+      onReset: () => play({ type: 'MONEY_WHEEL_RESET', playerId }),
+    }),
+    plinko: new PlinkoView({
+      onExit,
+      onDrop: (column, betCents) => play({ type: 'PLINKO_DROP', playerId, column, betCents }),
+      onReset: () => play({ type: 'PLINKO_RESET', playerId }),
+    }),
+    casino_war: new CasinoWarView({
+      onExit,
+      onDeal: betCents => play({ type: 'CASINO_WAR_BET', playerId, betCents }),
+      onSurrender: () => play({ type: 'CASINO_WAR_SURRENDER', playerId }),
+      onWar: () => play({ type: 'CASINO_WAR_GO_TO_WAR', playerId }),
+      onReset: () => play({ type: 'CASINO_WAR_RESET', playerId }),
+    }),
+    three_card_monte: new MonteView({
+      onExit,
+      onStart: betCents => play({ type: 'MONTE_START', playerId, betCents }),
+      onPick: cupIndex => play({ type: 'MONTE_PICK', playerId, cupIndex }),
+      onReset: () => play({ type: 'MONTE_RESET', playerId }),
+    }),
+    scratch_off: new ScratchOffView({
+      onExit,
+      onBuy: tierId => play({ type: 'SCRATCH_BUY', playerId, tierId }),
+      onReveal: panelIndex => play({ type: 'SCRATCH_REVEAL', playerId, panelIndex }),
+      onReset: () => play({ type: 'SCRATCH_RESET', playerId }),
+    }),
+  };
+
+  function animating() {
+    return moneyWheel.isAnimating() || board.isAnimating() || monte.isAnimating();
+  }
+
+  function render() {
+    const p = read().players[playerId];
+    const busy = animating();
+    switch (active) {
+      case 'money_wheel': views.money_wheel.update(p.moneyWheel, p.cashCents, busy); break;
+      case 'plinko': views.plinko.update(p.plinko, p.cashCents, busy); break;
+      case 'three_card_monte': views.three_card_monte.update(p.threeCardMonte, p.cashCents, busy); break;
+      case 'casino_war':
+        casinoWar.syncState(p.casinoWar);
+        views.casino_war.update(p.casinoWar, p.cashCents);
+        break;
+      case 'scratch_off': views.scratch_off.update(p.scratchOff, p.cashCents); break;
+    }
+  }
+
+  return {
+    isOpen: () => !!active,
+    open(game: LoungeMode, boardIndex: number) {
+      active = game;
+      board = plinko[boardIndex];
+      views[game].mount(container);
+      render();
+    },
+    update(dt: number) {
+      if (!maskedPlayer) return;
+      moneyWheel.update(dt);
+      board.update(dt);
+      monte.update(dt);
+      if (!animating()) {
+        maskedPlayer = undefined;
+        render();
+      }
+    },
+    hudState() {
+      const state = read();
+      return maskedPlayer
+        ? { ...state, players: { ...state.players, [playerId]: maskedPlayer } }
+        : state;
+    },
+    unmount() {
+      if (!active) return;
+      views[active].unmount();
+      active = undefined;
+      maskedPlayer = undefined;
+      // Finish paid outcomes in place. No detached callbacks or replayed wagers.
+      moneyWheel.update(Infinity);
+      board.update(Infinity);
+      monte.resetCups();
+      casinoWar.syncState(null);
+    },
+  };
 }
 
 function createTitleOverlay(
@@ -550,6 +694,7 @@ async function bootstrap(): Promise<void> {
 
   const handleShiftEnded = (): void => {
     unmountActiveMinigame();
+    teardownLounge();
     rouletteTable3d?.cancelSpinAnimation();
     world?.getDiceTable().reset();
     blackjackView.unmount();
@@ -668,6 +813,7 @@ async function bootstrap(): Promise<void> {
   const handleRestartRun = (): void => {
     sound.playUiClick();
     unmountActiveMinigame();
+    teardownLounge();
     rouletteTable3d?.cancelSpinAnimation();
     world?.getDiceTable().reset();
     blackjackView.unmount();
@@ -849,7 +995,26 @@ async function bootstrap(): Promise<void> {
   world.setInputEnabled(false);
 
   seatedTable = new SeatedTableController();
-  blackjackTable3d = new BlackjackTable3D(world.getBlackjackTableObject());
+  const blackjackTables = [
+    new BlackjackTable3D(world.getBlackjackTableObject()),
+    new BlackjackTable3D(world.getBlackjackTableObject(1)),
+  ];
+  blackjackTable3d = blackjackTables[0];
+  const fixtures = world.casinoFixtures;
+  const lounge = createLounge(fixtures, minigameContainer, () => state, applyAction, () => closeLounge());
+
+  function teardownLounge() {
+    if (!lounge.isOpen()) return;
+    lounge.unmount();
+    world?.setCameraOverride(false);
+  }
+
+  function closeLounge(requestLock = true) {
+    teardownLounge();
+    standUpFromTable();
+    setMode('walking');
+    if (requestLock) world?.requestPointerLock();
+  }
   rouletteTable3d = new RouletteTable3D(world.getRouletteTableObject());
   rouletteTable3d.registerDirectInteractables(world.getInteractableManager());
   npcManager = await NpcManager.create(
@@ -932,6 +1097,11 @@ async function bootstrap(): Promise<void> {
     if (event.repeat) return;
 
     if (event.key === 'Escape') {
+      if (lounge.isOpen()) {
+        event.preventDefault();
+        closeLounge(false);
+        return;
+      }
       if (mode === 'minigame') {
         event.preventDefault();
         suppressNextPointerLock = true;
@@ -1161,10 +1331,48 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    const game = isCasinoWarSeatId(hitId) ? 'casino_war'
+      : isMonteSeatId(hitId) ? 'three_card_monte'
+      : isPlinkoId(hitId) ? 'plinko'
+      : hitId === 'money_wheel' ? 'money_wheel'
+      : hitId === 'scratch_kiosk' ? 'scratch_off' : null;
+    if (game && world && state.phase === 'shift') {
+      sound.playUiClick();
+      setMode(game);
+      world.exitPointerLock();
+      const boardIndex = hitId === 'plinko_1' ? 1 : 0;
+      const camera = world.getCamera();
+      if (game === 'casino_war' || game === 'three_card_monte') {
+        const table = game === 'casino_war' ? fixtures.casinoWar : fixtures.monte;
+        const seatIndex = Number(hitId.slice(-1));
+        const pose = table.getSeatPose(seatIndex);
+        world.setCameraOverride(true);
+        seatedTable?.sitAt({
+          ...pose, id: hitId, seatIndex, cardOrigin: pose.lookAt,
+          cardForward: pose.lookAt.clone().sub(pose.cameraPos).normalize(),
+          cardRight: pose.lookAt.clone().sub(pose.cameraPos).cross(camera.up).normalize(),
+        }, camera);
+      } else if (game === 'money_wheel' || game === 'plinko') {
+        const machine = game === 'money_wheel' ? fixtures.moneyWheel : fixtures.plinko[boardIndex];
+        const pose = machine.getViewPose();
+        world.setCameraOverride(true);
+        camera.position.copy(pose.cameraPos);
+        camera.lookAt(pose.lookAt);
+      }
+      lounge.open(game, boardIndex);
+      return;
+    }
+
     if (isBlackjackSeatId(hitId)) {
       if (state.phase !== 'shift') return;
 
       const seatIndex = parseSeatIndex(hitId);
+      const selectedTable = blackjackTables[hitId.startsWith('blackjack_1_') ? 1 : 0];
+      if (blackjackTable3d !== selectedTable) {
+        // The previous table no longer has a seated player or a hand to display.
+        blackjackTable3d?.syncState({ ...state, players: {} }, activeBlackjackSeatIndex, LOCAL_PLAYER_ID);
+        blackjackTable3d = selectedTable;
+      }
       const anchor = blackjackTable3d?.getSeatByIndex(seatIndex);
       activeBlackjackSeatIndex = seatIndex;
 
@@ -1389,6 +1597,7 @@ async function bootstrap(): Promise<void> {
           });
         }
 
+        teardownLounge();
         rouletteTable3d?.cancelSpinAnimation();
         world?.getDiceTable().reset();
         blackjackView.unmount();
@@ -1425,6 +1634,7 @@ async function bootstrap(): Promise<void> {
       if (seatedTable?.isSeated()) {
         seatedTable.updateCamera(dt, world.getCamera());
       }
+      lounge.update(dt);
       blackjackTable3d?.update(dt);
       rouletteTable3d?.update(dt);
       npcManager?.update(dt, activeCabinetSlotId ?? activeMachineId);
@@ -1470,7 +1680,7 @@ async function bootstrap(): Promise<void> {
       );
     }
 
-    hud.update(state, LOCAL_PLAYER_ID, promptText, promptActionable, {
+    hud.update(lounge.hudState(), LOCAL_PLAYER_ID, promptText, promptActionable, {
       showCrosshair: mode === 'walking',
       cashOverrideCents,
       stamina: world?.getStaminaState(),
@@ -1485,7 +1695,7 @@ async function bootstrap(): Promise<void> {
   requestAnimationFrame(tick);
 }
 
-void bootstrap().catch((err: unknown) => {
+if (typeof document !== 'undefined') void bootstrap().catch((err: unknown) => {
   console.error('Failed to initialize Pay to Work:', err);
   const message =
     err instanceof Error && err.message

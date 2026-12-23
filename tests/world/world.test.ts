@@ -1,3 +1,4 @@
+import { PhysicsWorld } from '../../src/world/physics';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -1074,6 +1075,33 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
         expect(physicsStub.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, true);
       }
       expect(doors.has('south_restroom_door')).toBe(true);
+      const physics = await PhysicsWorld.create();
+      try {
+        const colliders = staticBoxes.map(({ x, y, z, hx, hy, hz }) =>
+          physics.addStaticBox(x, y, z, hx, hy, hz));
+        const open = (id: string) => {
+          const index = doors.get(id).collider.id - 1;
+          physics.setColliderEnabled(colliders[index], false);
+          return staticBoxes[index];
+        };
+        const walkSouth = (steps: number) => {
+          for (let i = 0; i < steps; i++) {
+            expect(physics.movePlayer(new THREE.Vector3(0, 0, 0.05)).y).toBeCloseTo(0);
+          }
+          return physics.getPlayerPosition().z;
+        };
+        physics.setPlayerPosition(-1, 0, 21.8);
+        expect(walkSouth(35)).toBeLessThan(23);
+        open('south_restroom_door');
+        expect(walkSouth(55)).toBeGreaterThan(24.5);
+        for (let i = 0; i < 5; i++) {
+          const door = open(`south_stall_door_${i}`);
+          physics.setPlayerPosition(door.x, 0, 26.6);
+          expect(walkSouth(38)).toBeGreaterThan(28.15);
+        }
+      } finally {
+        physics.dispose();
+      }
       const blocks = (x: number, z: number) => staticBoxes.filter(b =>
         b.y > 0 && b.y - b.hy < 1 && Math.abs(x - b.x) <= b.hx && Math.abs(z - b.z) <= b.hz);
       expect(blocks(-1, 23.06)).toHaveLength(1);

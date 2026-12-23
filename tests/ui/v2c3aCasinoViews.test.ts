@@ -1,3 +1,11 @@
+import { createLounge } from '../../src/main';
+import { createInitialState, dispatch, isBankrupt } from '../../src/sim/engine';
+import { LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { MoneyWheel3D } from '../../src/world/moneyWheel3d';
+import { MonteTable3D } from '../../src/world/monteTable3d';
+import { PlinkoMachine3D } from '../../src/world/plinkoMachine3d';
+import { CasinoWarTable3D } from '../../src/world/casinoWarTable3d';
+
 import { expect, it, vi } from 'vitest';
 import { MoneyWheelView } from '../../src/minigames/moneyWheelView';
 import { CasinoWarView } from '../../src/minigames/casinoWarView';
@@ -84,4 +92,55 @@ it('reveals only scratched symbols', () => {
   expect(root.labels).not.toMatch(/15×|12.34/);
   root.button('Scratch 2').onclick();
   expect(onReveal).toHaveBeenCalledWith(1);
+});
+
+it('resumes a paid pick and conceals bankruptcy until the physical reveal', () => {
+  const root = new NodeStub();
+  const id = LOCAL_PLAYER_ID;
+  let state = createInitialState();
+  state.phase = 'shift';
+  state.players[id].cashCents = 100;
+  const monte = new MonteTable3D();
+  const moneyWheel = new MoneyWheel3D();
+  const casinoWar = new CasinoWarTable3D();
+  const plinko: [PlinkoMachine3D, PlinkoMachine3D] = [new PlinkoMachine3D(), new PlinkoMachine3D()];
+  const lounge = createLounge({ monte, moneyWheel, casinoWar, plinko },
+    root as unknown as HTMLElement, () => state,
+    action => state = dispatch(state, action, () => 0.1), () => lounge.unmount());
+  lounge.open('three_card_monte', 0);
+  root.button('Shuffle').onclick();
+  expect(monte.isAnimating()).toBe(true);
+  expect(lounge.hudState().players[id].cashCents).toBe(100);
+  root.button('Exit').onclick();
+  expect(monte.isAnimating()).toBe(false);
+  expect(state.players[id].cashCents).toBe(0);
+  root.replaceChildren();
+  lounge.open('three_card_monte', 0);
+  const win = state.players[id].threeCardMonte.winningCup;
+  root.button(win === 0 ? 'Right' : 'Left').onclick();
+  expect(isBankrupt(state, id)).toBe(true);
+  expect(isBankrupt(lounge.hudState(), id)).toBe(false);
+  lounge.update(1);
+  expect(lounge.hudState()).toBe(state);
+  expect(root.labels).toContain('Miss');
+  lounge.unmount();
+  root.replaceChildren();
+  state.players[id].cashCents = 500;
+  lounge.open('plinko', 1);
+  root.button('Drop').onclick();
+  expect(plinko[1].isAnimating()).toBe(true);
+  expect(plinko[0].isAnimating()).toBe(false);
+  expect(lounge.hudState().players[id].cashCents).toBe(500);
+  lounge.unmount();
+  expect(plinko[1].isAnimating()).toBe(false);
+  expect(plinko[1].getLandedBucketIndex()).toBe(state.players[id].plinko.bucketIndex);
+  root.replaceChildren();
+  lounge.open('money_wheel', 0);
+  root.button('Spin').onclick();
+  expect(moneyWheel.isAnimating()).toBe(true);
+  lounge.update(4);
+  expect(moneyWheel.getCurrentSegmentIndex()).toBe(state.players[id].moneyWheel.landedSegmentIndex);
+  expect(lounge.hudState()).toBe(state);
+  lounge.unmount();
+  for (const fixture of [monte, moneyWheel, casinoWar, ...plinko]) fixture.dispose();
 });
