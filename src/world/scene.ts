@@ -2521,6 +2521,8 @@ export class ArcadeWorld {
       stall_door_0: this.doors.get('stall_door_0')?.isOpen ?? false,
       stall_door_1: this.doors.get('stall_door_1')?.isOpen ?? false,
       stall_door_2: this.doors.get('stall_door_2')?.isOpen ?? false,
+      stall_door_3: this.doors.get('stall_door_3')?.isOpen ?? false,
+      stall_door_4: this.doors.get('stall_door_4')?.isOpen ?? false,
     };
   }
 

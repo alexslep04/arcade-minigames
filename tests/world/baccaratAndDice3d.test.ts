@@ -19,6 +19,8 @@ import {
 } from '../../src/world/diceTable3d';
 import {
   InteractableManager,
+  isDoorInteractableId,
+  isMachineSlotId,
   type BaccaratSeatId,
   type DiceSeatId,
 } from '../../src/world/interactables';
@@ -468,5 +470,104 @@ describe('InteractableManager (Baccarat, High-Low Dice, stall_door_2, new cabine
     expect(rhythmHit?.id).toBe('rhythm_beat');
     expect(rhythmHit?.actionable).toBe(true);
     expect(rhythmHit?.prompt).toContain('[E] Play Rhythm Beat');
+  });
+
+  it('isolates per-slot duplicate cabinet occupancy (cabinet_0 vs cabinet_1) and cleans up slot mapping on unregister', () => {
+    const preShiftState: GameState = createInitialState();
+    const shiftState: GameState = dispatch(preShiftState, {
+      type: 'START_SHIFT',
+      playerId: LOCAL_PLAYER_ID,
+    });
+
+    expect(isMachineSlotId('cabinet_0')).toBe(true);
+    expect(isMachineSlotId('cabinet_39')).toBe(true);
+    expect(isMachineSlotId('snake')).toBe(false);
+    expect(isMachineSlotId('cabinet_abc')).toBe(false);
+
+    const mgr = new InteractableManager();
+    const meshA = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial(),
+    );
+    meshA.position.set(-2, 0, 0);
+    meshA.updateMatrixWorld(true);
+
+    const meshB = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial(),
+    );
+    meshB.position.set(2, 0, 0);
+    meshB.updateMatrixWorld(true);
+
+    mgr.registerMachineSlot('cabinet_0', 'snake', meshA);
+    mgr.registerMachineSlot('cabinet_1', 'snake', meshB);
+
+    expect(mgr.getSlotMachineId('cabinet_0')).toBe('snake');
+    expect(mgr.getSlotMachineId('cabinet_1')).toBe('snake');
+
+    const occupied = new Set(['cabinet_0']);
+
+    const cameraAtA = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
+    cameraAtA.position.set(-2, 0, 1.5);
+    cameraAtA.lookAt(-2, 0, 0);
+    cameraAtA.updateMatrixWorld(true);
+
+    const hitA = mgr.update(cameraAtA, shiftState, LOCAL_PLAYER_ID, {
+      occupiedMachines: occupied,
+    });
+    expect(hitA?.id).toBe('cabinet_0');
+    expect(hitA?.actionable).toBe(false);
+    expect(hitA?.prompt).toContain('Machine in Use');
+
+    const cameraAtB = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
+    cameraAtB.position.set(2, 0, 1.5);
+    cameraAtB.lookAt(2, 0, 0);
+    cameraAtB.updateMatrixWorld(true);
+
+    const hitB = mgr.update(cameraAtB, shiftState, LOCAL_PLAYER_ID, {
+      occupiedMachines: occupied,
+    });
+    expect(hitB?.id).toBe('cabinet_1');
+    expect(hitB?.actionable).toBe(true);
+    expect(hitB?.prompt).toContain('[E] Play Snake');
+    expect(hitB?.prompt).toContain('$1.00');
+
+    mgr.unregister('cabinet_0');
+    expect(mgr.getSlotMachineId('cabinet_0')).toBeNull();
+    expect(mgr.getSlotMachineId('cabinet_1')).toBe('snake');
+    expect(
+      mgr.update(cameraAtA, shiftState, LOCAL_PLAYER_ID, {
+        occupiedMachines: occupied,
+      }),
+    ).toBeNull();
+  });
+
+  it('resolves open/close stall prompts for stall_door_3 and stall_door_4', () => {
+    const camera = createCameraLookingAtOrigin();
+    const shiftState: GameState = dispatch(createInitialState(), {
+      type: 'START_SHIFT',
+      playerId: LOCAL_PLAYER_ID,
+    });
+
+    for (const doorId of ['stall_door_3', 'stall_door_4'] as const) {
+      expect(isDoorInteractableId(doorId)).toBe(true);
+
+      const doorMgr = new InteractableManager();
+      doorMgr.register(doorId, createTargetMeshAtOrigin());
+
+      const closedHit = doorMgr.update(camera, shiftState, LOCAL_PLAYER_ID, {
+        doorOpenStates: { [doorId]: false },
+      });
+      expect(closedHit?.id).toBe(doorId);
+      expect(closedHit?.actionable).toBe(true);
+      expect(closedHit?.prompt).toContain('[E] Open Stall');
+
+      const openHit = doorMgr.update(camera, shiftState, LOCAL_PLAYER_ID, {
+        doorOpenStates: { [doorId]: true },
+      });
+      expect(openHit?.id).toBe(doorId);
+      expect(openHit?.actionable).toBe(true);
+      expect(openHit?.prompt).toContain('[E] Close Stall');
+    }
   });
 });
