@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { MachineId } from '../../src/sim/types';
 import { AssetRegistry } from '../../src/world/assets';
+import type { MachineSlotInteractableId } from '../../src/world/interactables';
 import {
+  CUSTOMER_NPC_COUNT,
   NpcManager,
   createCustomerNpcState,
   findWaypointIndexPath,
@@ -11,6 +13,7 @@ import {
   type WaypointXZ,
 } from '../../src/world/npcs';
 import {
+  MANAGER_BOOTH_BOUNDS,
   createArcadeNavigationGraph,
   type CabinetAnchor,
 } from '../../src/world/scene';
@@ -22,8 +25,9 @@ const SAMPLE_WAYPOINTS: WaypointXZ[] = [
 ];
 
 const SAMPLE_SPOTS: MachineSpot[] = [
-  { machineId: 'snake', x: -12.17, z: -2.2, yaw: -Math.PI / 2 },
-  { machineId: 'pong_blitz', x: -2.0, z: 3.67, yaw: 0 },
+  { slotId: 'cabinet_0', machineId: 'snake', x: -12.17, z: -2.2, yaw: -Math.PI / 2 },
+  { slotId: 'cabinet_1', machineId: 'snake', x: -12.17, z: -0.4, yaw: -Math.PI / 2 },
+  { slotId: 'cabinet_2', machineId: 'pong_blitz', x: -2.0, z: 3.67, yaw: 0 },
 ];
 
 describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () => {
@@ -47,12 +51,14 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
     const npc = createCustomerNpcState('npc-1', -12.05, -2.2);
     npc.targetX = -12.17;
     npc.targetZ = -2.2;
+    npc.targetSlotId = 'cabinet_0';
     npc.targetMachineId = 'snake';
 
     stepNpcAgent(npc, 0.2, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, undefined, () => 0.5);
 
     expect(npc.activity).toBe('playing_machine');
     expect(npc.distracted).toBe(true);
+    expect(npc.targetSlotId).toBe('cabinet_0');
     expect(npc.x).toBeCloseTo(-12.17, 5);
     expect(npc.z).toBeCloseTo(-2.2, 5);
     expect(npc.yaw).toBeCloseTo(-Math.PI / 2, 5);
@@ -63,6 +69,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
     const npc = createCustomerNpcState('npc-2', 0.05, -5.05);
     npc.targetX = 0;
     npc.targetZ = -5;
+    npc.targetSlotId = null;
     npc.targetMachineId = null;
 
     stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, undefined, () => 0.5);
@@ -72,63 +79,85 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
     expect(npc.stateTimer).toBeCloseTo(5.5, 5);
   });
 
-  it('immediately vacates playing_machine when occupiedByPlayer matches targetMachineId', () => {
-    const npc = createCustomerNpcState('npc-3', -12.17, -2.2);
-    npc.activity = 'playing_machine';
-    npc.targetX = -12.17;
-    npc.targetZ = -2.2;
-    npc.targetMachineId = 'snake';
-    npc.distracted = true;
-    npc.stateTimer = 12;
+  it('vacates only the exact duplicate cabinet slot when occupiedByPlayer matches targetSlotId (Snake #1 never blocks Snake #2)', () => {
+    const npcOnSnake1 = createCustomerNpcState('npc-3a', -12.17, -2.2);
+    npcOnSnake1.activity = 'playing_machine';
+    npcOnSnake1.targetX = -12.17;
+    npcOnSnake1.targetZ = -2.2;
+    npcOnSnake1.targetSlotId = 'cabinet_0';
+    npcOnSnake1.targetMachineId = 'snake';
+    npcOnSnake1.distracted = true;
+    npcOnSnake1.stateTimer = 12;
 
-    stepNpcAgent(npc, 0.016, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, 'snake', undefined, () => 0.2);
+    const npcOnSnake2 = createCustomerNpcState('npc-3b', -12.17, -0.4);
+    npcOnSnake2.activity = 'playing_machine';
+    npcOnSnake2.targetX = -12.17;
+    npcOnSnake2.targetZ = -0.4;
+    npcOnSnake2.targetSlotId = 'cabinet_1';
+    npcOnSnake2.targetMachineId = 'snake';
+    npcOnSnake2.distracted = true;
+    npcOnSnake2.stateTimer = 12;
 
-    expect(npc.activity).toBe('roaming');
-    expect(npc.distracted).toBe(false);
-    expect(npc.targetMachineId).toBeNull();
+    stepNpcAgent(npcOnSnake1, 0.016, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, 'cabinet_0', undefined, () => 0.2);
+    stepNpcAgent(npcOnSnake2, 0.016, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, 'cabinet_0', undefined, () => 0.2);
+
+    // NPC on cabinet_0 vacated; NPC on cabinet_1 (also Snake!) kept playing undisturbed
+    expect(npcOnSnake1.activity).toBe('roaming');
+    expect(npcOnSnake1.distracted).toBe(false);
+    expect(npcOnSnake1.targetSlotId).toBeNull();
+    expect(npcOnSnake1.targetMachineId).toBeNull();
     expect(
-      SAMPLE_WAYPOINTS.some((wp) => wp.x === npc.targetX && wp.z === npc.targetZ),
+      SAMPLE_WAYPOINTS.some((wp) => wp.x === npcOnSnake1.targetX && wp.z === npcOnSnake1.targetZ),
     ).toBe(true);
+
+    expect(npcOnSnake2.activity).toBe('playing_machine');
+    expect(npcOnSnake2.targetSlotId).toBe('cabinet_1');
+    expect(npcOnSnake2.distracted).toBe(true);
   });
 
-  it('prevents two NPCs from claiming the same MachineSpot via takenMachines', () => {
-    const taken = new Set<MachineId>();
+  it('prevents two NPCs from claiming the same physical cabinet slot while allowing both duplicate Snake slots to be played simultaneously', () => {
+    const taken = new Set<string>();
 
-    // NPC 1 finishes lounging and picks a machine spot (rng=0 < 0.55)
+    // NPC 1 finishes lounging and picks cabinet_0 (Snake #1)
     const npc1 = createCustomerNpcState('npc-a', 0, -5);
     npc1.activity = 'lounging';
     npc1.stateTimer = 0.05;
     stepNpcAgent(npc1, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, taken, () => 0);
 
     expect(npc1.activity).toBe('roaming');
+    expect(npc1.targetSlotId).toBe('cabinet_0');
     expect(npc1.targetMachineId).toBe('snake');
-    taken.add(npc1.targetMachineId!);
+    taken.add(npc1.targetSlotId!);
 
-    // NPC 2 finishes lounging with same rng=0; must skip 'snake' and pick 'pong_blitz'
+    // NPC 2 finishes lounging with same rng=0; skips cabinet_0 and picks cabinet_1 (Snake #2!)
     const npc2 = createCustomerNpcState('npc-b', 6, 1);
     npc2.activity = 'lounging';
     npc2.stateTimer = 0.05;
     stepNpcAgent(npc2, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, taken, () => 0);
 
     expect(npc2.activity).toBe('roaming');
-    expect(npc2.targetMachineId).toBe('pong_blitz');
-    taken.add(npc2.targetMachineId!);
+    expect(npc2.targetSlotId).toBe('cabinet_1');
+    expect(npc2.targetMachineId).toBe('snake');
+    taken.add(npc2.targetSlotId!);
 
-    // NPC 3 arrives at 'snake' while 'snake' is already taken -> lounges instead of playing
+    // NPC 3 arrives at cabinet_0 while cabinet_0 is already taken -> lounges instead of playing
     const npc3 = createCustomerNpcState('npc-c', -12.15, -2.2);
     npc3.targetX = -12.17;
     npc3.targetZ = -2.2;
+    npc3.targetSlotId = 'cabinet_0';
     npc3.targetMachineId = 'snake';
     stepNpcAgent(npc3, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, taken, () => 0.4);
 
     expect(npc3.activity).toBe('lounging');
     expect(npc3.distracted).toBe(false);
+    expect(npc3.targetSlotId).toBeNull();
     expect(npc3.targetMachineId).toBeNull();
   });
 
   it('transitions from playing_machine back to roaming when stateTimer expires', () => {
     const npc = createCustomerNpcState('npc-4', -2.0, 3.67);
     npc.activity = 'playing_machine';
+    npc.targetSlotId = 'cabinet_2';
     npc.targetMachineId = 'pong_blitz';
     npc.distracted = true;
     npc.stateTimer = 0.05;
@@ -137,6 +166,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
 
     expect(npc.activity).toBe('roaming');
     expect(npc.distracted).toBe(false);
+    expect(npc.targetSlotId).toBeNull();
     expect(npc.targetMachineId).toBeNull();
   });
 
@@ -195,10 +225,9 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       { name: 'corridor_wall_south', minX: 13.0, maxX: 17.0, minZ: 2.82, maxZ: 3.18 },
       { name: 'lounge_east_north', minX: 16.82, maxX: 17.18, minZ: -23.0, maxZ: -3.0 },
       { name: 'lounge_east_south', minX: 16.82, maxX: 17.18, minZ: 3.0, maxZ: 23.0 },
-      // Separate Enclosed Restroom walls (x ∈ [-31, -21], z ∈ [-18, -4])
-      { name: 'restroom_wall_east', minX: -21.17, maxX: -20.83, minZ: -18.0, maxZ: -4.0 },
-      { name: 'restroom_wall_north', minX: -31.0, maxX: -21.0, minZ: -18.17, maxZ: -17.83 },
-      { name: 'restroom_wall_south', minX: -31.0, maxX: -21.0, minZ: -4.17, maxZ: -3.83 },
+      // West Exterior Wall (x = -31, doorway cutout z ∈ [-11.4, -9.6])
+      { name: 'west_wall_north', minX: -31.34, maxX: -31.0, minZ: -23.5, maxZ: -11.4 },
+      { name: 'west_wall_south', minX: -31.34, maxX: -31.0, minZ: -9.6, maxZ: 23.5 },
       // "The Token Tap" Bar partition walls, counter, stools & booths
       { name: 'bar_wall_north_west', minX: -31.0, maxX: -20.0, minZ: 1.83, maxZ: 2.17 },
       { name: 'bar_wall_north_east_stub', minX: -16.0, maxX: -15.0, minZ: 1.83, maxZ: 2.17 },
@@ -213,48 +242,89 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       { name: 'bar_booth_0', minX: -27.85, maxX: -26.15, minZ: 20.03, maxZ: 21.67 },
       { name: 'bar_booth_1', minX: -23.35, maxX: -21.65, minZ: 20.03, maxZ: 21.67 },
       { name: 'bar_booth_2', minX: -18.85, maxX: -17.15, minZ: 20.03, maxZ: 21.67 },
-      // North Lobby Manager Desk & Prize Counter
-      { name: 'front_counter', minX: -10.12, maxX: -4.28, minZ: -18.04, maxZ: -16.96 },
-      { name: 'prize_counter', minX: 4.95, maxX: 5.85, minZ: -17.86, maxZ: -17.14 },
-      // 4 Arcade Cabinet Islands (17 playable + 4 decorative OOO)
-      { name: 'island_1', minX: -9.05, maxX: -6.95, minZ: -9.0, maxZ: -3.0 },
-      { name: 'island_2', minX: 2.95, maxX: 5.05, minZ: -9.0, maxZ: -3.0 },
-      { name: 'island_3', minX: -8.2, maxX: -1.8, minZ: 4.45, maxZ: 6.55 },
-      { name: 'island_4', minX: 1.8, maxX: 8.2, minZ: 4.45, maxZ: 6.55 },
-      // Architectural Neon Pillars
-      { name: 'pillar_nw', minX: -13.52, maxX: -12.88, minZ: -9.52, maxZ: -8.88 },
-      { name: 'pillar_ne', minX: 10.88, maxX: 11.52, minZ: -9.52, maxZ: -8.88 },
-      { name: 'pillar_sw', minX: -13.52, maxX: -12.88, minZ: 8.48, maxZ: 9.12 },
-      { name: 'pillar_se', minX: 10.88, maxX: 11.52, minZ: 8.48, maxZ: 9.12 },
-      // Waiting Benches (Lobby NW, Lobby NE, South Hall off-center)
+      // 4-Sided Enclosed Manager Booth & Adjacent Prize Counter
+      {
+        name: 'manager_booth_enclosed',
+        minX: MANAGER_BOOTH_BOUNDS.minX - 0.18,
+        maxX: MANAGER_BOOTH_BOUNDS.maxX + 0.18,
+        minZ: MANAGER_BOOTH_BOUNDS.minZ - 0.18,
+        maxZ: MANAGER_BOOTH_BOUNDS.maxZ + 0.18,
+      },
+      {
+        name: 'prize_counter',
+        minX: MANAGER_BOOTH_BOUNDS.prizeX - 0.45,
+        maxX: MANAGER_BOOTH_BOUNDS.prizeX + 0.45,
+        minZ: MANAGER_BOOTH_BOUNDS.prizeZ - 0.36,
+        maxZ: MANAGER_BOOTH_BOUNDS.prizeZ + 0.36,
+      },
+      // 6 Arcade Cabinet Islands + East Wall Bank (all 40 playable + 4 decorative OOO)
+      { name: 'island_1', minX: -9.05, maxX: -6.95, minZ: -9.6, maxZ: -2.4 },
+      { name: 'island_2', minX: 2.95, maxX: 5.05, minZ: -9.6, maxZ: -2.4 },
+      { name: 'island_3', minX: -8.8, maxX: -2.0, minZ: 4.45, maxZ: 6.55 },
+      { name: 'island_4', minX: 2.0, maxX: 8.8, minZ: 4.45, maxZ: 6.55 },
+      { name: 'east_wall_bank_n', minX: 11.6, maxX: 12.6, minZ: -10.52, maxZ: -7.68 },
+      { name: 'east_wall_bank_s', minX: 11.6, maxX: 12.6, minZ: 5.88, maxZ: 8.72 },
+      { name: 'island_5_west_n', minX: -24.05, maxX: -21.95, minZ: -18.6, maxZ: -13.4 },
+      { name: 'island_6_west_s', minX: -24.05, maxX: -21.95, minZ: -7.8, maxZ: -2.6 },
+      // 12 Architectural Neon Pillars
+      { name: 'pillar_lobby_nw', minX: -13.52, maxX: -12.88, minZ: -17.82, maxZ: -17.18 },
+      { name: 'pillar_lobby_ne', minX: 10.88, maxX: 11.52, minZ: -17.82, maxZ: -17.18 },
+      { name: 'pillar_west_nw', minX: -26.52, maxX: -25.88, minZ: -21.52, maxZ: -20.88 },
+      { name: 'pillar_west_ne', minX: -20.12, maxX: -19.48, minZ: -21.52, maxZ: -20.88 },
+      { name: 'pillar_west_sw', minX: -26.52, maxX: -25.88, minZ: 0.48, maxZ: 1.12 },
+      { name: 'pillar_west_se', minX: -20.12, maxX: -19.48, minZ: 0.48, maxZ: 1.12 },
+      { name: 'pillar_hall_nw', minX: -13.52, maxX: -12.88, minZ: -9.52, maxZ: -8.88 },
+      { name: 'pillar_hall_ne', minX: 10.88, maxX: 11.52, minZ: -12.12, maxZ: -11.48 },
+      { name: 'pillar_hall_sw', minX: -13.52, maxX: -12.88, minZ: 8.48, maxZ: 9.12 },
+      { name: 'pillar_hall_se', minX: 10.88, maxX: 11.52, minZ: 11.48, maxZ: 12.12 },
+      { name: 'pillar_south_w', minX: -13.52, maxX: -12.88, minZ: 16.18, maxZ: 16.82 },
+      { name: 'pillar_south_e', minX: 10.88, maxX: 11.52, minZ: 13.88, maxZ: 14.52 },
+      // 5 Waiting Benches
       { name: 'bench_lobby_nw', minX: -11.52, maxX: -9.48, minZ: -22.14, maxZ: -21.46 },
       { name: 'bench_lobby_ne', minX: 6.98, maxX: 9.02, minZ: -22.14, maxZ: -21.46 },
-      { name: 'bench_south_hall', minX: 3.48, maxX: 5.52, minZ: 14.16, maxZ: 14.84 },
-      // Vending Machines
-      { name: 'vending_nw_0', minX: -30.66, maxX: -29.74, minZ: -21.5, maxZ: -20.5 },
-      { name: 'vending_nw_1', minX: -30.66, maxX: -29.74, minZ: -19.9, maxZ: -18.9 },
-      { name: 'vending_west_0', minX: -30.66, maxX: -29.74, minZ: -2.3, maxZ: -1.3 },
-      { name: 'vending_west_1', minX: -30.66, maxX: -29.74, minZ: -0.7, maxZ: 0.3 },
+      { name: 'bench_south_w', minX: -6.52, maxX: -4.48, minZ: 14.16, maxZ: 14.84 },
+      { name: 'bench_south_e', minX: 3.48, maxX: 5.52, minZ: 14.16, maxZ: 14.84 },
+      { name: 'bench_west_wing', minX: -24.02, maxX: -21.98, minZ: 0.46, maxZ: 1.14 },
+      // 6 Vending Machines
+      { name: 'vending_nw_0', minX: -30.66, maxX: -29.74, minZ: -18.7, maxZ: -17.7 },
+      { name: 'vending_nw_1', minX: -30.66, maxX: -29.74, minZ: -17.1, maxZ: -16.1 },
+      { name: 'vending_sw_0', minX: -30.66, maxX: -29.74, minZ: -4.1, maxZ: -3.1 },
+      { name: 'vending_sw_1', minX: -30.66, maxX: -29.74, minZ: -2.5, maxZ: -1.5 },
       { name: 'vending_se_0', minX: 11.64, maxX: 12.56, minZ: 15.5, maxZ: 16.5 },
       { name: 'vending_se_1', minX: 11.64, maxX: 12.56, minZ: 17.3, maxZ: 18.3 },
-      // South Lounge seating booths & Trophy Display Cases
+      // South Lounge seating booths & 4 Trophy Display Cases
       { name: 'south_booth_0', minX: -10.82, maxX: -8.18, minZ: 20.45, maxZ: 22.35 },
       { name: 'south_booth_1', minX: -2.32, maxX: 0.32, minZ: 20.45, maxZ: 22.35 },
       { name: 'south_booth_2', minX: 6.18, maxX: 8.82, minZ: 20.45, maxZ: 22.35 },
       { name: 'display_case_0', minX: 11.8, maxX: 12.6, minZ: 19.1, maxZ: 20.5 },
       { name: 'display_case_1', minX: 11.8, maxX: 12.6, minZ: 20.9, maxZ: 22.3 },
-      // Potted Plants
-      { name: 'plant_0', minX: -14.1, maxX: -13.5, minZ: -21.8, maxZ: -21.2 },
-      { name: 'plant_1', minX: 11.2, maxX: 11.8, minZ: -21.8, maxZ: -21.2 },
-      { name: 'plant_2', minX: 11.7, maxX: 12.3, minZ: -4.5, maxZ: -3.9 },
-      { name: 'plant_3', minX: 11.7, maxX: 12.3, minZ: 3.9, maxZ: 4.5 },
-      { name: 'plant_4', minX: 17.9, maxX: 18.5, minZ: -4.5, maxZ: -3.9 },
-      { name: 'plant_5', minX: 17.9, maxX: 18.5, minZ: 3.9, maxZ: 4.5 },
-      // Trash Bins
-      { name: 'trash_0', minX: -4.44, maxX: -3.96, minZ: -22.04, maxZ: -21.56 },
-      { name: 'trash_1', minX: -20.44, maxX: -19.96, minZ: -17.44, maxZ: -16.96 },
-      { name: 'trash_2', minX: 11.96, maxX: 12.44, minZ: -11.74, maxZ: -11.26 },
-      { name: 'trash_3', minX: -14.44, maxX: -13.96, minZ: 2.96, maxZ: 3.44 },
+      { name: 'display_case_lobby_0', minX: 4.3, maxX: 5.7, minZ: -14.6, maxZ: -13.8 },
+      { name: 'display_case_lobby_1', minX: 7.5, maxX: 8.9, minZ: -14.6, maxZ: -13.8 },
+      // 18 Potted Trees
+      ...[
+        [-14.0, -21.8], [11.8, -21.8], [-4.4, -13.9], [2.4, -13.9],
+        [-29.8, -21.8], [-29.8, -12.4], [-29.8, -8.6], [-29.8, 1.0],
+        [-14.0, -12.0], [12.0, -4.2], [12.0, 4.2], [-14.0, 1.0],
+        [-13.8, 21.8], [10.5, 21.8], [-30.0, 3.2], [-16.0, 15.2],
+        [18.2, -4.2], [18.2, 4.2],
+      ].map(([x, z], idx) => ({
+        name: `plant_${idx}`,
+        minX: x - 0.3,
+        maxX: x + 0.3,
+        minZ: z - 0.3,
+        maxZ: z + 0.3,
+      })),
+      // 6 Trash Bins
+      ...[
+        [-4.2, -21.8], [-29.8, -14.8], [12.2, -11.5],
+        [-14.2, 3.2], [-14.2, 14.8], [18.2, -11.5],
+      ].map(([x, z], idx) => ({
+        name: `trash_${idx}`,
+        minX: x - 0.24,
+        maxX: x + 0.24,
+        minZ: z - 0.24,
+        maxZ: z + 0.24,
+      })),
       // Casino Tables & VIP Booth in Grand Lucky Lounge
       { name: 'blackjack_table', minX: 21.7, maxX: 24.3, minZ: -16.18, maxZ: -14.82 },
       { name: 'baccarat_table', minX: 21.7, maxX: 24.3, minZ: -8.18, maxZ: -6.82 },
@@ -264,11 +334,11 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       { name: 'franks_vip_booth', minX: 27.85, maxX: 30.3, minZ: 18.45, maxZ: 21.38 },
     ];
 
-    // Verify graph spans all 6 major zones
+    // Verify graph spans all 6 major zones including reclaimed West Arcade Wing (x < -21)
     expect(graph.some((n) => n.x >= -15 && n.x <= 13 && n.z < -13)).toBe(true); // Lobby
     expect(graph.some((n) => n.x >= -15 && n.x <= 13 && n.z >= -13 && n.z <= 15)).toBe(true); // Arcade Hall
     expect(graph.some((n) => n.x >= -15 && n.x <= 13 && n.z > 15)).toBe(true); // South Lounge
-    expect(graph.some((n) => n.x >= -21 && n.x < -15 && n.z < 2)).toBe(true); // West Corridor
+    expect(graph.some((n) => n.x < -21 && n.z < 2)).toBe(true); // Reclaimed West Arcade Wing
     expect(graph.some((n) => n.x < -15 && n.z >= 2)).toBe(true); // Token Tap Bar
     expect(graph.some((n) => n.x >= 17)).toBe(true); // Grand Lucky Lounge
 
@@ -306,6 +376,36 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       expect(findWaypointIndexPath(graph, 0, i)).not.toBeNull();
     }
     expect(loungeCrossings).toBe(1);
+
+    // Verify Island 1 East-facing cabinet anchors (cabinet_4..7 at x = -6.27) resolve to a nearest
+    // waypoint strictly East of Island 1 (x > -6.27) so anchor legs never clip through Island 1.
+    const island1Aabb = { minX: -9.05, maxX: -6.95, minZ: -9.6, maxZ: -2.4 };
+    for (const cz of [-8.7, -6.9, -5.1, -3.3]) {
+      const anchorX = -6.27;
+      let nearestIdx = 0;
+      let nearestDistSq = Infinity;
+      for (let i = 0; i < graph.length; i++) {
+        const dSq = (graph[i].x - anchorX) ** 2 + (graph[i].z - cz) ** 2;
+        if (dSq < nearestDistSq) {
+          nearestDistSq = dSq;
+          nearestIdx = i;
+        }
+      }
+      const nearest = graph[nearestIdx];
+      expect(nearest.x).toBeGreaterThan(anchorX);
+      expect(
+        segmentIntersectsAabb(
+          anchorX,
+          cz,
+          nearest.x,
+          nearest.z,
+          island1Aabb.minX,
+          island1Aabb.maxX,
+          island1Aabb.minZ,
+          island1Aabb.maxZ,
+        ),
+      ).toBe(false);
+    }
 
     // Spawn an NPC at Lobby node 0 (-1.0, -19.5) and force it to choose Lounge node (19.2, -11.5)
     const lobbyNode = graph[0];
@@ -363,11 +463,13 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
 });
 
 describe('NpcManager', () => {
-  it('spawns 10 uniquely tinted customer NPCs across the expanded nav graph, animates Loan Shark, vacates player machine, and disposes cleanly', async () => {
+  it('spawns 14 uniquely tinted customer NPCs across the expanded nav graph, animates Loan Shark, vacates player cabinet slot, and disposes cleanly', async () => {
+    expect(CUSTOMER_NPC_COUNT).toBe(14);
     const scene = new THREE.Scene();
     const assets = new AssetRegistry();
     const waypoints = createArcadeNavigationGraph();
     const anchors: CabinetAnchor[] = SAMPLE_SPOTS.map((s) => ({
+      slotId: s.slotId,
       machineId: s.machineId,
       position: new THREE.Vector3(s.x, 0, s.z),
       facingYaw: s.yaw,
@@ -387,9 +489,9 @@ describe('NpcManager', () => {
     );
 
     const agents = manager.getAgents();
-    expect(agents).toHaveLength(10);
-    // 1 loanShark + 10 customer NPCs in scene
-    expect(scene.children).toHaveLength(11);
+    expect(agents).toHaveLength(14);
+    // 1 loanShark + 14 customer NPCs in scene
+    expect(scene.children).toHaveLength(15);
 
     // Verify customer NPCs have distinct shirt material instances and unique tints
     const customerObjects = scene.children.filter((obj) => obj !== loanShark);
@@ -404,7 +506,7 @@ describe('NpcManager', () => {
         }
       });
     }
-    expect(shirtMaterials.size).toBe(10);
+    expect(shirtMaterials.size).toBe(14);
     expect(shirtColors.size).toBeGreaterThan(1);
 
     const baseSharkY = loanShark.position.y;
@@ -415,20 +517,45 @@ describe('NpcManager', () => {
       loanShark.position.y !== baseSharkY || loanShark.rotation.y !== baseSharkRotY,
     ).toBe(true);
 
-    // If an agent was playing 'snake', activePlayerMachine='snake' forces immediate vacate
+    // If an agent is playing 'cabinet_0' (Snake #1), activePlayerCabinet='cabinet_0' forces vacate
+    // while another agent playing 'cabinet_1' (Snake #2) stays undisturbed
     const firstAgent = agents[0] as {
       activity: string;
+      targetSlotId: MachineSlotInteractableId | null;
       targetMachineId: MachineId | null;
       distracted: boolean;
+      stateTimer: number;
     };
     firstAgent.activity = 'playing_machine';
+    firstAgent.targetSlotId = 'cabinet_0';
     firstAgent.targetMachineId = 'snake';
     firstAgent.distracted = true;
+    firstAgent.stateTimer = 10;
 
-    manager.update(0.016, 'snake');
+    const secondAgent = agents[1] as {
+      activity: string;
+      targetSlotId: MachineSlotInteractableId | null;
+      targetMachineId: MachineId | null;
+      distracted: boolean;
+      stateTimer: number;
+    };
+    secondAgent.activity = 'playing_machine';
+    secondAgent.targetSlotId = 'cabinet_1';
+    secondAgent.targetMachineId = 'snake';
+    secondAgent.distracted = true;
+    secondAgent.stateTimer = 10;
+
+    expect(manager.getOccupiedMachines().has('cabinet_0')).toBe(true);
+    expect(manager.getOccupiedMachines().has('cabinet_1')).toBe(true);
+
+    manager.update(0.016, 'cabinet_0');
     expect(firstAgent.activity).toBe('roaming');
     expect(firstAgent.distracted).toBe(false);
-    expect(firstAgent.targetMachineId).toBeNull();
+    expect(firstAgent.targetSlotId).toBeNull();
+    expect(secondAgent.activity).toBe('playing_machine');
+    expect(secondAgent.targetSlotId).toBe('cabinet_1');
+    expect(manager.getOccupiedMachines().has('cabinet_0')).toBe(false);
+    expect(manager.getOccupiedMachines().has('cabinet_1')).toBe(true);
 
     // Spy on dispose of one customer material to ensure clean disposal
     const sampleShirtMat = Array.from(shirtMaterials)[0];
@@ -445,13 +572,14 @@ describe('NpcManager', () => {
     const assets = new AssetRegistry();
     const waypoints = createArcadeNavigationGraph();
     const anchors: CabinetAnchor[] = SAMPLE_SPOTS.map((s) => ({
+      slotId: s.slotId,
       machineId: s.machineId,
       position: new THREE.Vector3(s.x, 0, s.z),
       facingYaw: s.yaw,
     }));
 
     const manager = await NpcManager.create(scene, assets, waypoints, anchors, null);
-    expect(manager.getAgents()).toHaveLength(10);
+    expect(manager.getAgents()).toHaveLength(14);
     manager.update(0.05, null);
     manager.dispose();
     expect(scene.children).toHaveLength(0);

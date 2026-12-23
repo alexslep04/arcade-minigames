@@ -95,7 +95,14 @@ export const ALL_MACHINE_IDS: readonly MachineId[] = [
   'memory_matrix',
   'target_gallery',
   'rhythm_beat',
+  'pinball_blitz',
+  'air_hockey',
+  'centipede_zap',
 ] as const;
+
+export const CABINETS_PER_MACHINE = 2;
+export const TOTAL_ARCADE_CABINET_SLOTS =
+  ALL_MACHINE_IDS.length * CABINETS_PER_MACHINE;
 
 export interface MachineConfig {
   id: MachineId;
@@ -223,6 +230,27 @@ export const MACHINES: Record<MachineId, MachineConfig> = {
     baseCostCents: 100,
     description:
       '4-lane synthwave beat matcher. Hit notes on the bar to stack combos; miss too many and it ends.',
+  },
+  pinball_blitz: {
+    id: 'pinball_blitz',
+    name: 'Neon Pinball',
+    baseCostCents: 100,
+    description:
+      '1-ball neon pinball table. Hit bumpers, ramps, and drop targets for tickets.',
+  },
+  air_hockey: {
+    id: 'air_hockey',
+    name: 'Neon Air Hockey',
+    baseCostCents: 100,
+    description:
+      'Fast-paced 45s arcade air hockey vs AI. Score goals for tickets; 1 goal allowed ends the match.',
+  },
+  centipede_zap: {
+    id: 'centipede_zap',
+    name: 'Centipede Zap',
+    baseCostCents: 100,
+    description:
+      'Blast winding neon centipedes and mushroom fields with 1 life.',
   },
 };
 

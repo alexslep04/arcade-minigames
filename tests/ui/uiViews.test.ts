@@ -174,6 +174,9 @@ function emptyMachineCounts(): Record<MachineId, number> {
     memory_matrix: 0,
     target_gallery: 0,
     rhythm_beat: 0,
+    pinball_blitz: 0,
+    air_hockey: 0,
+    centipede_zap: 0,
   };
 }
 

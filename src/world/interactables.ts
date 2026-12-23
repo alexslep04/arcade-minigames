@@ -36,11 +36,15 @@ export type DiceSeatId = 'dice_seat_0' | 'dice_seat_1' | 'dice_seat_2';
 
 export type OutOfOrderId = `out_of_order_${number}`;
 
+export type MachineSlotInteractableId = `cabinet_${number}`;
+
 export type DoorInteractableId =
   | 'restroom_door'
   | 'stall_door_0'
   | 'stall_door_1'
-  | 'stall_door_2';
+  | 'stall_door_2'
+  | 'stall_door_3'
+  | 'stall_door_4';
 
 export type RouletteBetInteractableId = `roulette_bet_${string}`;
 
@@ -53,6 +57,7 @@ export type InteractableId =
   | 'manager'
   | 'prize_counter'
   | MachineId
+  | MachineSlotInteractableId
   | OutOfOrderId
   | DoorInteractableId
   | BlackjackSeatId
@@ -71,7 +76,7 @@ export interface InteractableHit {
 }
 
 export interface InteractableContext {
-  occupiedMachines?: ReadonlySet<MachineId>;
+  occupiedMachines?: ReadonlySet<string>;
   doorOpenStates?: Readonly<Partial<Record<DoorInteractableId, boolean>>>;
   rouletteSpinning?: boolean;
 }
@@ -83,9 +88,14 @@ export interface ParsedRouletteBetId {
 }
 
 const MACHINE_ID_SET = new Set<string>(ALL_MACHINE_IDS);
+const MACHINE_SLOT_ID_PATTERN = /^cabinet_\d+$/;
 
 export function isMachineInteractableId(id: InteractableId): id is MachineId {
   return MACHINE_ID_SET.has(id);
+}
+
+export function isMachineSlotId(id: string): id is MachineSlotInteractableId {
+  return MACHINE_SLOT_ID_PATTERN.test(id);
 }
 
 export function isOutOfOrderId(id: InteractableId): id is OutOfOrderId {
@@ -99,7 +109,9 @@ export function isDoorInteractableId(
     id === 'restroom_door' ||
     id === 'stall_door_0' ||
     id === 'stall_door_1' ||
-    id === 'stall_door_2'
+    id === 'stall_door_2' ||
+    id === 'stall_door_3' ||
+    id === 'stall_door_4'
   );
 }
 
@@ -222,6 +234,10 @@ function findInteractableId(
 export class InteractableManager {
   private readonly raycaster = new THREE.Raycaster();
   private readonly objects = new Map<InteractableId, THREE.Object3D>();
+  private readonly slotMachineMap = new Map<
+    MachineSlotInteractableId,
+    MachineId
+  >();
   private readonly occluders = new Set<THREE.Object3D>();
 
   constructor() {
@@ -234,7 +250,23 @@ export class InteractableManager {
     this.objects.set(id, object);
   }
 
+  registerMachineSlot(
+    slotId: MachineSlotInteractableId,
+    machineId: MachineId,
+    object: THREE.Object3D,
+  ): void {
+    this.register(slotId, object);
+    this.slotMachineMap.set(slotId, machineId);
+  }
+
+  getSlotMachineId(slotId: MachineSlotInteractableId): MachineId | null {
+    return this.slotMachineMap.get(slotId) ?? null;
+  }
+
   unregister(id: InteractableId): void {
+    if (isMachineSlotId(id)) {
+      this.slotMachineMap.delete(id);
+    }
     const object = this.objects.get(id);
     if (!object) return;
     if (object.userData) {
@@ -378,8 +410,14 @@ export class InteractableManager {
     }
 
     // state.phase === 'shift'
-    if (isMachineInteractableId(id)) {
-      const label = MACHINES[id].name;
+    const resolvedMachineId: MachineId | undefined = isMachineSlotId(id)
+      ? this.slotMachineMap.get(id)
+      : isMachineInteractableId(id)
+        ? id
+        : undefined;
+
+    if (resolvedMachineId) {
+      const label = MACHINES[resolvedMachineId].name;
       if (context?.occupiedMachines?.has(id)) {
         return {
           id,
@@ -390,7 +428,7 @@ export class InteractableManager {
 
       const isJackpot =
         state.activeEvents.includes('jackpot_night') &&
-        state.jackpotMachineId === id;
+        state.jackpotMachineId === resolvedMachineId;
       const jackpotSuffix = isJackpot ? ' ★ 2.5x' : '';
 
       if (isNextArcadePlayFree(state)) {
@@ -400,7 +438,7 @@ export class InteractableManager {
           actionable: true,
         };
       }
-      if (isNextArcadePlayFree(state, id)) {
+      if (isNextArcadePlayFree(state, resolvedMachineId)) {
         return {
           id,
           prompt: `[E] Play ${label} — FREE (Free Samples)${jackpotSuffix}`,
@@ -408,7 +446,7 @@ export class InteractableManager {
         };
       }
 
-      const costCents = getEffectiveMachineCostCents(state, id);
+      const costCents = getEffectiveMachineCostCents(state, resolvedMachineId);
       const cashCents = state.players[playerId]?.cashCents ?? 0;
       const price = formatDollars(costCents);
       if (cashCents >= costCents) {

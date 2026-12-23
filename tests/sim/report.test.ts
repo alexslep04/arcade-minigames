@@ -25,6 +25,9 @@ function emptyMachines(
     memory_matrix: 0,
     target_gallery: 0,
     rhythm_beat: 0,
+    pinball_blitz: 0,
+    air_hockey: 0,
+    centipede_zap: 0,
     ...overrides,
   };
 }
@@ -86,13 +89,31 @@ describe('selectEmployeeTitle deterministic priority', () => {
     expect(selectEmployeeTitle(stats, 500, 500, 400)).toBe('Wall Breaker');
   });
 
-  it('5. selects specialist titles for the 5 new V2A machines when >= 75% tickets', () => {
+  it('5. selects specialist titles for the 5 new V2A machines and 3 V2C-2 revision machines when >= 75% tickets', () => {
     const spaceStats = makeStats({
       machineTickets: emptyMachines({ space_shooter: 450, snake: 50 }),
       ticketsEarned: 500,
     });
     expect(selectEmployeeTitle(spaceStats, 500, 500, 300)).not.toBe('Adequate Cog');
     expect(selectEmployeeTitle(spaceStats, 500, 500, 300)).not.toBe('Bare Minimum');
+
+    const pinballStats = makeStats({
+      machineTickets: emptyMachines({ pinball_blitz: 400, snake: 100 }),
+      ticketsEarned: 500,
+    });
+    expect(selectEmployeeTitle(pinballStats, 500, 500, 300)).toBe('Pinball Wizard');
+
+    const airHockeyStats = makeStats({
+      machineTickets: emptyMachines({ air_hockey: 400, snake: 100 }),
+      ticketsEarned: 500,
+    });
+    expect(selectEmployeeTitle(airHockeyStats, 500, 500, 300)).toBe('Rink Shark');
+
+    const centipedeStats = makeStats({
+      machineTickets: emptyMachines({ centipede_zap: 400, snake: 100 }),
+      ticketsEarned: 500,
+    });
+    expect(selectEmployeeTitle(centipedeStats, 500, 500, 300)).toBe('Bug Zapper');
   });
 
   it('6. selects Overachiever when ticketsEarned >= quota * 1.5', () => {

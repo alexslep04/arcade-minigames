@@ -31,6 +31,9 @@ function createEmptyMachineCounts(): Record<MachineId, number> {
     memory_matrix: 0,
     target_gallery: 0,
     rhythm_beat: 0,
+    pinball_blitz: 0,
+    air_hockey: 0,
+    centipede_zap: 0,
   };
 }
 
@@ -70,6 +73,9 @@ const MACHINE_SPECIALIST_TITLES: Record<MachineId, string> = {
   memory_matrix: 'Mind Palace',
   target_gallery: 'Sharpshooter',
   rhythm_beat: 'Beat Master',
+  pinball_blitz: 'Pinball Wizard',
+  air_hockey: 'Rink Shark',
+  centipede_zap: 'Bug Zapper',
 };
 
 const TITLE_REMARKS: Record<string, string> = {
@@ -111,6 +117,12 @@ const TITLE_REMARKS: Record<string, string> = {
     'Bullseye accuracy. Marketing wants you to aim the next investor presentation.',
   'Beat Master':
     'You hit every synthwave beat while staying strictly within unpaid overtime limits.',
+  'Pinball Wizard':
+    'Management loves how you keep the silver ball alive without tilting the quarterly budget.',
+  'Rink Shark':
+    'Your ruthless air hockey defense has been forwarded to corporate legal for inspiration.',
+  'Bug Zapper':
+    'Facilities appreciates your dedication to pest control on the neon floor.',
   Overachiever:
     'Exceeding quota sets an unrealistic standard for your coworkers. Keep it up.',
   'Bare Minimum':
