@@ -31,6 +31,7 @@ import {
   ArcadeWorld,
   MANAGER_BOOTH_BOUNDS,
   RESTROOM_ANNEX_BOUNDS,
+  SOUTH_RESTROOM_ANNEX_BOUNDS,
   ROOM_DEPTH,
   ROOM_HEIGHT,
   ROOM_WIDTH,
@@ -938,7 +939,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     diceTable.dispose();
   });
 
-  it('defines exterior half-size 5-stall Restroom annex strictly outside x = -31 and 4-sided enclosed Manager booth + adjacent Prize Counter', () => {
+  it('defines exterior half-size 5-stall Restroom annex strictly outside x = -31 and 3-sided enclosed Manager booth + adjacent Prize Counter', () => {
     // Exterior Restroom Annex: x ∈ [-37.5, -31.0], z ∈ [-16.0, -5.0] (71.5 m², half of old 140 m²)
     expect(RESTROOM_ANNEX_BOUNDS.minX).toBe(-37.5);
     expect(RESTROOM_ANNEX_BOUNDS.maxX).toBe(-31.0);
@@ -953,11 +954,11 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(annexArea).toBeCloseTo(71.5, 4);
     expect(RESTROOM_ANNEX_BOUNDS.maxX).toBeLessThanOrEqual(-ROOM_WIDTH / 2);
 
-    // 4-Sided Enclosed Manager Booth + Adjacent Prize Counter
+    // 3-Sided Enclosed Manager Booth + Adjacent Prize Counter
     expect(MANAGER_BOOTH_BOUNDS.minX).toBe(-10.0);
     expect(MANAGER_BOOTH_BOUNDS.maxX).toBe(-6.2);
     expect(MANAGER_BOOTH_BOUNDS.minZ).toBe(-16.0);
-    expect(MANAGER_BOOTH_BOUNDS.maxZ).toBe(-13.4);
+    expect(MANAGER_BOOTH_BOUNDS.maxZ).toBe(-13.18);
     expect(MANAGER_BOOTH_BOUNDS.managerX).toBeGreaterThan(MANAGER_BOOTH_BOUNDS.minX);
     expect(MANAGER_BOOTH_BOUNDS.managerX).toBeLessThan(MANAGER_BOOTH_BOUNDS.maxX);
     expect(MANAGER_BOOTH_BOUNDS.managerZ).toBeGreaterThan(MANAGER_BOOTH_BOUNDS.minZ);
@@ -977,7 +978,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(MANAGER_BOOTH_BOUNDS.minX - MANAGER_BOOTH_BOUNDS.prizeX).toBeLessThan(2.0);
   });
 
-  it('populates 40 playable cabinet slots (cabinet_0..39), floor collider [-39, 32] top at y=-0.05, 5 walk-in restroom stalls, 4-sided Manager booth, and rich decor (16+ trees, 12+ pillars)', async () => {
+  it('populates 40 playable cabinet slots (cabinet_0..39), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 12+ pillars)', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -1001,6 +1002,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       const assets = new AssetRegistry();
       const instantiateSpy = vi.spyOn(assets, 'instantiate');
       const interactables = new InteractableManager();
+      const register = vi.spyOn(interactables, 'register');
       const quotaBoard = new QuotaBoard();
       const doors = new Map();
 
@@ -1039,13 +1041,13 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
         doors,
       );
 
-      // 1. Floor collider top strictly at y = -0.05 spanning x ∈ [-39, 32], z ∈ [-24, 24]
+      // 1. Floor collider top strictly at y = -0.05 spanning x ∈ [-39, 32], z ∈ [-24, 30.5]
       const floorCollider = staticBoxes[0];
       expect(floorCollider.y + floorCollider.hy).toBeCloseTo(-0.05, 5);
       expect(floorCollider.x - floorCollider.hx).toBeCloseTo(-39, 5);
       expect(floorCollider.x + floorCollider.hx).toBeCloseTo(32, 5);
       expect(floorCollider.z - floorCollider.hz).toBeCloseTo(-24, 5);
-      expect(floorCollider.z + floorCollider.hz).toBeCloseTo(24, 5);
+      expect(floorCollider.z + floorCollider.hz).toBeCloseTo(30.5, 5);
 
       // 2. Exactly 40 playable cabinet slots (cabinet_0..39) with per-slot liveScreenTargets & anchors
       expect(populated.machineSlots).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
@@ -1059,9 +1061,69 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
         expect(populated.liveScreenTargets.has(slotId)).toBe(true);
       }
 
-      // 3. All 5 walk-in restroom stall doors + exterior restroom entrance door
+      const bounds = SOUTH_RESTROOM_ANNEX_BOUNDS;
+      expect(bounds.minZ).toBe(23);
+      expect((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)).toBe(71.5);
+      expect(doors.size).toBe(12);
+      const world = Object.assign(Object.create(ArcadeWorld.prototype), { doors, physics: physicsStub });
+      for (const [id, entry] of doors) {
+        expect(world.toggleDoor(id)).toBe(true);
+        expect(physicsStub.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, false);
+        expect(world.getDoorOpenStates()[id]).toBe(true);
+        expect(world.toggleDoor(id)).toBe(false);
+        expect(physicsStub.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, true);
+      }
+      expect(doors.has('south_restroom_door')).toBe(true);
+      const blocks = (x: number, z: number) => staticBoxes.filter(b =>
+        b.y > 0 && b.y - b.hy < 1 && Math.abs(x - b.x) <= b.hx && Math.abs(z - b.z) <= b.hz);
+      expect(blocks(-1, 23.06)).toHaveLength(1);
+      expect(blocks(-1, 21.4)).toHaveLength(0);
+      expect(blocks(-8.1, -13.4)).toHaveLength(0);
+      for (const [x, z] of [[-8.1, -16], [-10, -14.7], [-6.2, -14.7],
+        [-29, 9.78], [-29, 14.22], [-27.4, 12], [23, -17.1], [23, 17.1], [29.1, 0]]) {
+        expect(blocks(x, z)).toHaveLength(1);
+      }
+      // Use actual occluders and raycast distance from free standing positions.
+      scene.updateMatrixWorld(true);
+      const camera = new THREE.PerspectiveCamera();
+      const state = createInitialState();
+      const walkUp = (id: string, x: number, z: number, tx: number, ty: number, tz: number) => {
+        expect(staticBoxes.some(b => b.y > 0 && b.y - b.hy < 1.8 &&
+          Math.abs(b.x - x) < b.hx + 0.4 && Math.abs(b.z - z) < b.hz + 0.4), id).toBe(false);
+        camera.position.set(x, 1.65, z);
+        camera.lookAt(tx, ty, tz);
+        camera.updateMatrixWorld();
+        expect(interactables.update(camera, state, LOCAL_PLAYER_ID)?.id, id).toBe(id);
+      };
+      walkUp('south_restroom_door', -1, 21.8, -1, 1.4, 23);
+      walkUp('bartender', -26.5, 12, -28.25, 1.5, 12);
+      walkUp('manager', -8.1, -16.7, -8.1, 1.5, -14.7);
+      walkUp('loan_shark', 26.7, 13, 26.7, 1.45, 14.4);
+      for (const [id, z] of [['money_wheel', -8], ['plinko_0', 7], ['plinko_1', 10], ['scratch_kiosk', 13]] as const) {
+        walkUp(id, 19.5, z, 18, 1.5, z);
+      }
+      for (const [id, object] of register.mock.calls) {
+        if (/^slots_/.test(id)) {
+          walkUp(id, 26.8, object.position.z, 28.2, 1.4, object.position.z);
+        } else if (/^(blackjack|casino_war|monte|roulette|baccarat|dice).*seat_/.test(id)) {
+          const target = new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());
+          const towardSeat = Math.sign(target.z - object.parent!.getWorldPosition(new THREE.Vector3()).z);
+          walkUp(id, target.x, target.z + towardSeat * 0.9, target.x, target.y, target.z);
+        } else if (id.startsWith('south_stall_')) {
+          const target = new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());
+          expect(object.getWorldPosition(new THREE.Vector3()).z).toBeCloseTo(27.93);
+          walkUp(id, target.x, 26.6, target.x, 1.4, target.z);
+        }
+      }
+      const ids = register.mock.calls.map(([id]) => id);
+      for (const prefix of ['blackjack', 'blackjack_1', 'casino_war', 'monte']) {
+        for (let i = 0; i < 3; i++) expect(ids).toContain(`${prefix}_seat_${i}`);
+      }
+      expect(ids).toEqual(expect.arrayContaining(['money_wheel', 'plinko_0', 'plinko_1', 'scratch_kiosk']));
+      for (let i = 0; i < 8; i++) expect(populated.liveScreenTargets.has(`slots_${i}`)).toBe(true);
       expect(doors.has('restroom_door')).toBe(true);
       for (let s = 0; s < 5; s++) {
+        expect(doors.has(`south_stall_door_${s}`)).toBe(true);
         expect(doors.has(`stall_door_${s}`)).toBe(true);
       }
 

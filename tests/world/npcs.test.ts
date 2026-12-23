@@ -248,7 +248,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
         minX: MANAGER_BOOTH_BOUNDS.minX - 0.18,
         maxX: MANAGER_BOOTH_BOUNDS.maxX + 0.18,
         minZ: MANAGER_BOOTH_BOUNDS.minZ - 0.18,
-        maxZ: MANAGER_BOOTH_BOUNDS.maxZ + 0.18,
+        maxZ: MANAGER_BOOTH_BOUNDS.maxZ,
       },
       {
         name: 'prize_counter',
@@ -294,7 +294,6 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       { name: 'vending_se_1', minX: 11.64, maxX: 12.56, minZ: 17.3, maxZ: 18.3 },
       // South Lounge seating booths & 4 Trophy Display Cases
       { name: 'south_booth_0', minX: -10.82, maxX: -8.18, minZ: 20.45, maxZ: 22.35 },
-      { name: 'south_booth_1', minX: -2.32, maxX: 0.32, minZ: 20.45, maxZ: 22.35 },
       { name: 'south_booth_2', minX: 6.18, maxX: 8.82, minZ: 20.45, maxZ: 22.35 },
       { name: 'display_case_0', minX: 11.8, maxX: 12.6, minZ: 19.1, maxZ: 20.5 },
       { name: 'display_case_1', minX: 11.8, maxX: 12.6, minZ: 20.9, maxZ: 22.3 },
@@ -325,13 +324,24 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
         minZ: z - 0.24,
         maxZ: z + 0.24,
       })),
-      // Casino Tables & VIP Booth in Grand Lucky Lounge
-      { name: 'blackjack_table', minX: 21.7, maxX: 24.3, minZ: -16.18, maxZ: -14.82 },
-      { name: 'baccarat_table', minX: 21.7, maxX: 24.3, minZ: -8.18, maxZ: -6.82 },
-      { name: 'roulette_table', minX: 21.16, maxX: 24.84, minZ: 2.66, maxZ: 4.34 },
-      { name: 'dice_table', minX: 21.7, maxX: 24.3, minZ: 11.32, maxZ: 12.68 },
-      { name: 'slots_bank', minX: 29.76, maxX: 30.64, minZ: -5.45, maxZ: 5.45 },
-      { name: 'franks_vip_booth', minX: 27.85, maxX: 30.3, minZ: 18.45, maxZ: 21.38 },
+      { name: 'bar_north_return', minX: -30.8, maxX: -27.4, minZ: 9.44, maxZ: 10.12 },
+      { name: 'bar_south_return', minX: -30.8, maxX: -27.4, minZ: 13.88, maxZ: 14.56 },
+      { name: 'south_wall', minX: -31, maxX: 17, minZ: 23, maxZ: 23.34 },
+      { name: 'casino_north', minX: 17, maxX: 29, minZ: -17.34, maxZ: -17 },
+      { name: 'casino_south', minX: 17, maxX: 29, minZ: 17, maxZ: 17.34 },
+      { name: 'casino_east', minX: 29, maxX: 29.34, minZ: -17, maxZ: 17 },
+      ...[-15, -11, -7, -3, 9, 13].map(z => ({
+        name: `table_${z}`, minX: 21.7, maxX: 24.3, minZ: z - 0.7, maxZ: z + 0.7,
+      })),
+      { name: 'roulette', minX: 21.16, maxX: 24.84, minZ: 3.16, maxZ: 4.84 },
+      { name: 'slots_north', minX: 27.76, maxX: 28.64, minZ: -10.45, maxZ: -5.35 },
+      { name: 'slots_south', minX: 27.76, maxX: 28.64, minZ: 2.55, maxZ: 7.65 },
+      { name: 'money_wheel', minX: 17.6, maxX: 18.4, minZ: -9, maxZ: -7 },
+      { name: 'plinko_scratch', minX: 17.6, maxX: 18.4, minZ: 6.1, maxZ: 13.48 },
+      { name: 'vip_booth', minX: 26.3, maxX: 28.7, minZ: 14.05, maxZ: 16.47 },
+      ...[-2.5, 2.5].map(z => ({
+        name: 'velvet_rope', minX: 17.3, maxX: 19.1, minZ: z - 0.1, maxZ: z + 0.1,
+      })),
     ];
 
     // Verify graph spans all 6 major zones including reclaimed West Arcade Wing (x < -21)
@@ -407,9 +417,9 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       ).toBe(false);
     }
 
-    // Spawn an NPC at Lobby node 0 (-1.0, -19.5) and force it to choose Lounge node (19.2, -11.5)
+    // Spawn an NPC at Lobby node 0 (-1.0, -19.5) and force it to choose Lounge node (20, -12.5)
     const lobbyNode = graph[0];
-    const loungeNodeIdx = graph.findIndex((n) => n.x === 19.2 && n.z === -11.5);
+    const loungeNodeIdx = graph.findIndex((n) => n.x === 20 && n.z === -12.5);
     const corridorIdx = graph.findIndex((n) => n.x === 15.0 && n.z === 0.0);
     expect(loungeNodeIdx).toBeGreaterThan(-1);
     expect(corridorIdx).toBeGreaterThan(-1);
@@ -458,7 +468,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
 
     expect(passedThroughCorridor).toBe(true);
     expect(npc.activity).toBe('lounging');
-    expect(Math.hypot(npc.x - 19.2, npc.z - -11.5)).toBeLessThanOrEqual(0.2);
+    expect(Math.hypot(npc.x - 20, npc.z - -12.5)).toBeLessThanOrEqual(0.2);
   });
 });
 
