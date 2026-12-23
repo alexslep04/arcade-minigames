@@ -105,7 +105,7 @@ export const MACHINES: Record<MachineId, MachineConfig> = {
     name: 'Whack-a-Mole',
     baseCostCents: 100,
     description:
-      '45-second reflex frenzy. Build streaks on pop-up moles and avoid bombs.',
+      '30-second reflex frenzy. Build streaks on pop-up moles and avoid bombs.',
   },
   stack_attack: {
     id: 'stack_attack',
@@ -159,9 +159,9 @@ export const SPACE_SHOOTER_CONFIG = {
 } as const;
 
 export const WHACK_A_MOLE_CONFIG = {
-  durationSeconds: 45,
-  ticketsPerMole: 10,
-  streakBonusStep: 2,
+  durationSeconds: 30,
+  ticketsPerMole: 8,
+  streakBonusStep: 1,
 } as const;
 
 export const STACK_ATTACK_CONFIG = {
@@ -176,8 +176,8 @@ export const LASER_DODGE_CONFIG = {
 } as const;
 
 export const PONG_BLITZ_CONFIG = {
-  ticketsPerReturn: 10,
-  scorePointBonus: 35,
+  ticketsPerReturn: 18,
+  scorePointBonus: 60,
 } as const;
 
 export interface UpgradeConfig {

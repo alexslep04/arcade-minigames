@@ -13,10 +13,14 @@ import {
 import {
   InteractableManager,
   type BlackjackSeatId,
+  type DoorInteractableId,
+  type InteractableContext,
   type InteractableHit,
+  type OutOfOrderId,
   type RouletteSeatId,
   type SlotInteractableId,
 } from './interactables';
+import type RAPIER from '@dimforge/rapier3d-compat';
 import type { WaypointNode } from './npcs';
 import { PhysicsWorld } from './physics';
 import { QuotaBoard } from './quotaBoard';
@@ -55,7 +59,7 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
     /* 18 */ { x: 8.6, z: -1.2, neighbors: [17, 19, 20] },
     /* 19 */ { x: 11.4, z: -2.2, neighbors: [18, 20] },
     /* 20 */ { x: 11.4, z: 1.0, neighbors: [17, 18, 19, 21] },
-    /* 21 */ { x: 11.4, z: 3.6, neighbors: [20] },
+    /* 21 */ { x: 11.8, z: 3.6, neighbors: [20] },
   ];
 }
 
@@ -281,6 +285,16 @@ function createZoneSignTexture(
   return texture;
 }
 
+interface InteractiveDoorEntry {
+  id: DoorInteractableId;
+  pivot: THREE.Object3D;
+  collider: RAPIER.Collider;
+  closedAngle: number;
+  openAngle: number;
+  currentAngle: number;
+  isOpen: boolean;
+}
+
 interface PopulateResult {
   liveScreenTargets: Map<MachineId | SlotInteractableId, THREE.Object3D>;
   cabinetAnchors: CabinetAnchor[];
@@ -289,6 +303,7 @@ interface PopulateResult {
   blackjackTable: THREE.Object3D;
   rouletteTable: THREE.Object3D;
   loanSharkObject: THREE.Object3D;
+  doors: Map<DoorInteractableId, InteractiveDoorEntry>;
 }
 
 export class ArcadeWorld {
@@ -312,6 +327,7 @@ export class ArcadeWorld {
   private readonly blackjackTable: THREE.Object3D;
   private readonly rouletteTable: THREE.Object3D;
   private readonly loanSharkObject: THREE.Object3D;
+  private readonly doors: Map<DoorInteractableId, InteractiveDoorEntry>;
 
   private yaw = 0;
   private pitch = 0;
@@ -357,6 +373,7 @@ export class ArcadeWorld {
     this.blackjackTable = populated.blackjackTable;
     this.rouletteTable = populated.rouletteTable;
     this.loanSharkObject = populated.loanSharkObject;
+    this.doors = populated.doors;
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (!this.inputEnabled) return;
@@ -424,8 +441,9 @@ export class ArcadeWorld {
     const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 85);
     camera.rotation.order = 'YXZ';
 
-    ArcadeWorld.buildRoomShell(scene, physics);
-    ArcadeWorld.buildZonePartitions(scene, physics);
+    const doors = new Map<DoorInteractableId, InteractiveDoorEntry>();
+    ArcadeWorld.buildRoomShell(scene, physics, interactables);
+    ArcadeWorld.buildZonePartitions(scene, physics, interactables, doors);
     ArcadeWorld.buildLighting(scene);
     const populated = await ArcadeWorld.populateArcade(
       scene,
@@ -433,6 +451,7 @@ export class ArcadeWorld {
       assetRegistry,
       interactables,
       quotaBoard,
+      doors,
     );
 
     return new ArcadeWorld(
@@ -451,6 +470,7 @@ export class ArcadeWorld {
   private static buildRoomShell(
     scene: THREE.Scene,
     physics: PhysicsWorld,
+    interactables: InteractableManager,
   ): void {
     // Main retro arcade carpet floor (28m x 22m)
     const carpetTex = createRetroCarpetTexture();
@@ -490,6 +510,7 @@ export class ArcadeWorld {
     );
     northWall.position.set(0, ROOM_HEIGHT / 2, -ROOM_DEPTH / 2);
     scene.add(northWall);
+    interactables.registerOccluder(northWall);
 
     const southWall = new THREE.Mesh(
       new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_HEIGHT),
@@ -498,6 +519,7 @@ export class ArcadeWorld {
     southWall.rotation.y = Math.PI;
     southWall.position.set(0, ROOM_HEIGHT / 2, ROOM_DEPTH / 2);
     scene.add(southWall);
+    interactables.registerOccluder(southWall);
 
     const westWall = new THREE.Mesh(
       new THREE.PlaneGeometry(ROOM_DEPTH, ROOM_HEIGHT),
@@ -506,6 +528,7 @@ export class ArcadeWorld {
     westWall.rotation.y = Math.PI / 2;
     westWall.position.set(-ROOM_WIDTH / 2, ROOM_HEIGHT / 2, 0);
     scene.add(westWall);
+    interactables.registerOccluder(westWall);
 
     const eastWall = new THREE.Mesh(
       new THREE.PlaneGeometry(ROOM_DEPTH, ROOM_HEIGHT),
@@ -518,6 +541,7 @@ export class ArcadeWorld {
     eastWall.rotation.y = -Math.PI / 2;
     eastWall.position.set(ROOM_WIDTH / 2, ROOM_HEIGHT / 2, 0);
     scene.add(eastWall);
+    interactables.registerOccluder(eastWall);
 
     // Perimeter wall neon trim strips
     const cyanTrimMat = new THREE.MeshBasicMaterial({ color: 0x00d9ff });
@@ -564,6 +588,8 @@ export class ArcadeWorld {
   private static buildZonePartitions(
     scene: THREE.Scene,
     physics: PhysicsWorld,
+    interactables: InteractableManager,
+    doors: Map<DoorInteractableId, InteractiveDoorEntry>,
   ): void {
     // ------------------------------------------------------------------------
     // 1. Lucky Lounge East Wing Partition (x = 4.8) with wide archway z ∈ [-1, 3]
@@ -587,6 +613,7 @@ export class ArcadeWorld {
     );
     loungeWallNorth.position.set(4.8, ROOM_HEIGHT / 2, -6.0);
     scene.add(loungeWallNorth);
+    interactables.registerOccluder(loungeWallNorth);
     physics.addStaticBox(4.8, ROOM_HEIGHT / 2, -6.0, 0.18, ROOM_HEIGHT / 2, 5.0);
 
     // South solid segment: z ∈ [3, 11] (length 8m)
@@ -596,6 +623,7 @@ export class ArcadeWorld {
     );
     loungeWallSouth.position.set(4.8, ROOM_HEIGHT / 2, 7.0);
     scene.add(loungeWallSouth);
+    interactables.registerOccluder(loungeWallSouth);
     physics.addStaticBox(4.8, ROOM_HEIGHT / 2, 7.0, 0.18, ROOM_HEIGHT / 2, 4.0);
 
     // Overhead archway header lintel: z ∈ [-1, 3], y ∈ [3.15, 4.5]
@@ -670,7 +698,7 @@ export class ArcadeWorld {
     scene.add(loungeBorder);
 
     // ------------------------------------------------------------------------
-    // 2. Arcade Bathroom South-West Alcove (x ∈ [-14, -6.8], z ∈ [5.5, 11.0])
+    // 2. Enclosed Arcade Restroom (South-West Room: x ∈ [-14, -6.8], z ∈ [5.5, 11.0])
     // ------------------------------------------------------------------------
     const tileFloorTex = createCheckeredTileTexture();
     const bathFloor = new THREE.Mesh(
@@ -691,34 +719,163 @@ export class ArcadeWorld {
       roughness: 0.45,
       metalness: 0.08,
     });
+    const arcadeExteriorMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1d35,
+      roughness: 0.8,
+      metalness: 0.12,
+    });
+    const doorFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x263242,
+      roughness: 0.5,
+      metalness: 0.3,
+    });
 
-    // North bathroom partition: solid x ∈ [-14.0, -9.2] (4.8m), open doorway x ∈ [-9.2, -7.0] (2.2m)
-    const bathNorthSolid = new THREE.Mesh(
-      new THREE.BoxGeometry(4.8, ROOM_HEIGHT, 0.32),
-      bathWallMat,
+    // North restroom wall left segment: x ∈ [-14.0, -8.7] (width 5.3m)
+    const bathNorthLeft = new THREE.Mesh(
+      new THREE.BoxGeometry(5.3, ROOM_HEIGHT, 0.34),
+      [
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+        bathWallMat, // +Z inside restroom
+        arcadeExteriorMat, // -Z facing Main Hall
+      ],
     );
-    bathNorthSolid.position.set(-11.6, ROOM_HEIGHT / 2, 5.5);
-    scene.add(bathNorthSolid);
-    physics.addStaticBox(-11.6, ROOM_HEIGHT / 2, 5.5, 2.4, ROOM_HEIGHT / 2, 0.16);
+    bathNorthLeft.position.set(-11.35, ROOM_HEIGHT / 2, 5.5);
+    scene.add(bathNorthLeft);
+    interactables.registerOccluder(bathNorthLeft);
+    physics.addStaticBox(-11.35, ROOM_HEIGHT / 2, 5.5, 2.65, ROOM_HEIGHT / 2, 0.17);
 
-    // Overhead bathroom doorway header: x ∈ [-9.2, -6.8], y ∈ [2.9, 4.5]
+    // North restroom wall right segment: x ∈ [-7.5, -6.8] (width 0.7m)
+    const bathNorthRight = new THREE.Mesh(
+      new THREE.BoxGeometry(0.7, ROOM_HEIGHT, 0.34),
+      [
+        arcadeExteriorMat,
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+        arcadeExteriorMat,
+      ],
+    );
+    bathNorthRight.position.set(-7.15, ROOM_HEIGHT / 2, 5.5);
+    scene.add(bathNorthRight);
+    interactables.registerOccluder(bathNorthRight);
+    physics.addStaticBox(-7.15, ROOM_HEIGHT / 2, 5.5, 0.35, ROOM_HEIGHT / 2, 0.17);
+
+    // Overhead doorway lintel: x ∈ [-8.7, -7.5], y ∈ [2.35, 4.5]
     const bathHeader = new THREE.Mesh(
-      new THREE.BoxGeometry(2.4, 1.6, 0.34),
-      bathWallMat,
+      new THREE.BoxGeometry(1.26, ROOM_HEIGHT - 2.35, 0.34),
+      [
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+        arcadeExteriorMat,
+      ],
     );
-    bathHeader.position.set(-8.0, 3.7, 5.5);
+    bathHeader.position.set(-8.1, 2.35 + (ROOM_HEIGHT - 2.35) / 2, 5.5);
     scene.add(bathHeader);
+    interactables.registerOccluder(bathHeader);
 
-    // East bathroom partition: z ∈ [5.5, 11.0] (5.5m)
+    // Door jamb trim posts & top frame around x ∈ [-8.7, -7.5], y ∈ [0, 2.35]
+    for (const jx of [-8.68, -7.52]) {
+      const jamb = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 2.38, 0.38),
+        doorFrameMat,
+      );
+      jamb.position.set(jx, 1.19, 5.5);
+      scene.add(jamb);
+    }
+    const topJamb = new THREE.Mesh(
+      new THREE.BoxGeometry(1.26, 0.08, 0.38),
+      doorFrameMat,
+    );
+    topJamb.position.set(-8.1, 2.36, 5.5);
+    scene.add(topJamb);
+
+    // Interactive hinged Restroom Entrance Door (hinged at left jamb x = -8.64, swings inward +Z)
+    const restroomDoorPivot = new THREE.Group();
+    restroomDoorPivot.name = 'restroom_door_pivot';
+    restroomDoorPivot.position.set(-8.64, 0, 5.5);
+
+    const restroomDoorMat = new THREE.MeshStandardMaterial({
+      color: 0x2c4a63,
+      roughness: 0.45,
+      metalness: 0.2,
+    });
+    const brassHandleMat = new THREE.MeshStandardMaterial({
+      color: 0xd4af37,
+      roughness: 0.25,
+      metalness: 0.85,
+    });
+
+    const restroomDoorPanel = new THREE.Mesh(
+      new THREE.BoxGeometry(1.08, 2.3, 0.06),
+      restroomDoorMat,
+    );
+    restroomDoorPanel.position.set(0.54, 1.15, 0);
+    restroomDoorPivot.add(restroomDoorPanel);
+
+    // Door handles on both sides
+    for (const hz of [-0.055, 0.055]) {
+      const handle = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.04, 0.05),
+        brassHandleMat,
+      );
+      handle.position.set(0.95, 1.04, hz);
+      restroomDoorPivot.add(handle);
+    }
+
+    // Small metal plaque on outside of door
+    const doorPlaque = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.14, 0.015),
+      brassHandleMat,
+    );
+    doorPlaque.position.set(0.54, 1.56, -0.036);
+    restroomDoorPivot.add(doorPlaque);
+
+    scene.add(restroomDoorPivot);
+    interactables.register('restroom_door', restroomDoorPivot);
+
+    const restroomDoorCollider = physics.addStaticBox(
+      -8.1,
+      1.15,
+      5.5,
+      0.58,
+      1.15,
+      0.1,
+    );
+    doors.set('restroom_door', {
+      id: 'restroom_door',
+      pivot: restroomDoorPivot,
+      collider: restroomDoorCollider,
+      closedAngle: 0,
+      openAngle: -Math.PI * 0.52, // swings inward into restroom (+Z side)
+      currentAngle: 0,
+      isOpen: false,
+    });
+
+    // East restroom partition wall: z ∈ [5.5, 11.0] (5.5m)
     const bathEastWall = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, ROOM_HEIGHT, 5.5),
-      bathWallMat,
+      new THREE.BoxGeometry(0.34, ROOM_HEIGHT, 5.5),
+      [
+        arcadeExteriorMat, // +X facing Main Hall
+        bathWallMat, // -X inside restroom
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+      ],
     );
     bathEastWall.position.set(-6.8, ROOM_HEIGHT / 2, 8.25);
     scene.add(bathEastWall);
-    physics.addStaticBox(-6.8, ROOM_HEIGHT / 2, 8.25, 0.16, ROOM_HEIGHT / 2, 2.75);
+    interactables.registerOccluder(bathEastWall);
+    physics.addStaticBox(-6.8, ROOM_HEIGHT / 2, 8.25, 0.17, ROOM_HEIGHT / 2, 2.75);
 
-    // Glowing "RESTROOMS" sign facing North (-Z) into Main Arcade Hall
+    // Glowing "RESTROOMS" sign mounted cleanly above the entrance door (-Z facing Main Hall)
     const restroomSignTex = createZoneSignTexture(
       'RESTROOMS',
       '#0b1d2a',
@@ -727,17 +884,17 @@ export class ArcadeWorld {
       'bold 52px monospace',
     );
     const restroomSign = new THREE.Mesh(
-      new THREE.BoxGeometry(2.0, 0.52, 0.1),
+      new THREE.BoxGeometry(1.75, 0.46, 0.1),
       [
-        bathWallMat,
-        bathWallMat,
-        bathWallMat,
-        bathWallMat,
-        bathWallMat,
+        doorFrameMat,
+        doorFrameMat,
+        doorFrameMat,
+        doorFrameMat,
+        doorFrameMat,
         new THREE.MeshBasicMaterial({ map: restroomSignTex }), // -Z facing Main Hall
       ],
     );
-    restroomSign.position.set(-8.1, 3.35, 5.3);
+    restroomSign.position.set(-8.1, 2.86, 5.29);
     scene.add(restroomSign);
 
     // Bathroom sink counter & reflective mirror panel along East interior wall (x = -7.35)
@@ -867,9 +1024,8 @@ export class ArcadeWorld {
 
   private static registerTableSeats<T extends BlackjackSeatId | RouletteSeatId>(
     table: THREE.Object3D,
-    seatIds: readonly [T, T, T],
-    fallbackXs: readonly [number, number, number],
-    fallbackZ: number,
+    seatIds: readonly T[],
+    fallbackPositions: readonly Array<{ x: number; z: number }>[number][],
     interactables: InteractableManager,
   ): void {
     seatIds.forEach((seatId, idx) => {
@@ -894,7 +1050,11 @@ export class ArcadeWorld {
         );
         fallback.name = seatId;
         fallback.userData.seatIndex = idx;
-        fallback.position.set(fallbackXs[idx], 0.62, fallbackZ);
+        fallback.position.set(
+          fallbackPositions[idx]?.x ?? 0,
+          0.62,
+          fallbackPositions[idx]?.z ?? 0.96,
+        );
         table.add(fallback);
         seatObj = fallback;
       }
@@ -908,6 +1068,7 @@ export class ArcadeWorld {
     assets: AssetRegistry,
     interactables: InteractableManager,
     quotaBoard: QuotaBoard,
+    doors: Map<DoorInteractableId, InteractiveDoorEntry>,
   ): Promise<PopulateResult> {
     const liveScreenTargets = new Map<
       MachineId | SlotInteractableId,
@@ -921,6 +1082,7 @@ export class ArcadeWorld {
     const frontCounter = await assets.instantiate('front_counter');
     frontCounter.position.set(0, 0, -8.3);
     scene.add(frontCounter);
+    interactables.registerOccluder(frontCounter);
     physics.addStaticBox(0, 0.55, -8.3, 2.92, 0.55, 0.54);
 
     const managerNpc = await assets.instantiate('manager_npc');
@@ -1046,6 +1208,7 @@ export class ArcadeWorld {
     );
     island1Spine.position.set(-7.5, 1.125, -0.3);
     scene.add(island1Spine);
+    interactables.registerOccluder(island1Spine);
     physics.addStaticBox(-7.5, 1.125, -0.3, 0.08, 1.125, 1.6);
 
     const island1TopBar = new THREE.Mesh(
@@ -1062,6 +1225,7 @@ export class ArcadeWorld {
     );
     island2Spine.position.set(-0.2, 1.125, 5.4);
     scene.add(island2Spine);
+    interactables.registerOccluder(island2Spine);
     physics.addStaticBox(-0.2, 1.125, 5.4, 2.4, 1.125, 0.08);
 
     const island2TopBar = new THREE.Mesh(
@@ -1093,7 +1257,8 @@ export class ArcadeWorld {
       { x: 1.0, z: 10.35, rotY: Math.PI },
     ];
 
-    for (const p of oooPlacements) {
+    for (let oooIdx = 0; oooIdx < oooPlacements.length; oooIdx++) {
+      const p = oooPlacements[oooIdx];
       const cab = await assets.instantiate('out_of_order_cabinet');
       cab.position.set(p.x, 0, p.z);
       cab.rotation.y = p.rotY;
@@ -1108,6 +1273,7 @@ export class ArcadeWorld {
         1.0,
         isSideFacing ? 0.52 : 0.5,
       );
+      interactables.register(`out_of_order_${oooIdx}` as OutOfOrderId, cab);
     }
 
     // ========================================================================
@@ -1122,22 +1288,38 @@ export class ArcadeWorld {
     ArcadeWorld.registerTableSeats(
       blackjackTable,
       ['blackjack_seat_0', 'blackjack_seat_1', 'blackjack_seat_2'],
-      [-0.78, 0, 0.78],
-      0.94,
+      [
+        { x: -0.78, z: 0.94 },
+        { x: 0, z: 0.94 },
+        { x: 0.78, z: 0.94 },
+      ],
       interactables,
     );
 
-    // Roulette Table (South-Center of Lounge, players sit on North -Z side)
+    // Extended Roulette Table (3.60m x 1.60m) with 6 seats on both sides
     const rouletteTable = await assets.instantiate('roulette_table');
-    rouletteTable.position.set(8.6, 0, 3.6);
+    rouletteTable.position.set(8.9, 0, 4.2);
     rouletteTable.rotation.y = Math.PI;
     scene.add(rouletteTable);
-    physics.addStaticBox(8.6, 0.5, 3.6, 1.46, 0.5, 0.7);
+    physics.addStaticBox(8.9, 0.5, 4.2, 1.84, 0.5, 0.84);
     ArcadeWorld.registerTableSeats(
       rouletteTable,
-      ['roulette_seat_0', 'roulette_seat_1', 'roulette_seat_2'],
-      [-0.78, 0.12, 0.96],
-      0.96,
+      [
+        'roulette_seat_0',
+        'roulette_seat_1',
+        'roulette_seat_2',
+        'roulette_seat_3',
+        'roulette_seat_4',
+        'roulette_seat_5',
+      ],
+      [
+        { x: -1.05, z: 1.12 },
+        { x: 0.12, z: 1.12 },
+        { x: 1.18, z: 1.12 },
+        { x: -1.05, z: -1.12 },
+        { x: 0.12, z: -1.12 },
+        { x: 1.18, z: -1.12 },
+      ],
       interactables,
     );
 
@@ -1187,14 +1369,59 @@ export class ArcadeWorld {
     physics.addStaticBox(12.95, 0.45, 8.45, 0.42, 0.45, 0.42);
 
     // ========================================================================
-    // 4. Arcade Bathroom (South-West Alcove) — 2 Bathroom Stalls
+    // 4. Enclosed Arcade Restroom — 2 Walk-In Bathroom Stalls with Interactive Doors
     // ========================================================================
-    for (const sx of [-12.8, -11.1]) {
+    const stallXs = [-12.6, -10.9] as const;
+    for (let stallIdx = 0; stallIdx < stallXs.length; stallIdx++) {
+      const sx = stallXs[stallIdx];
       const stall = await assets.instantiate('bathroom_stall');
       stall.position.set(sx, 0, 10.1);
       stall.rotation.y = Math.PI;
       scene.add(stall);
-      physics.addStaticBox(sx, 1.05, 10.1, 0.68, 1.05, 0.78);
+
+      // Side partition colliders so the player can walk INSIDE the stall when the door opens
+      physics.addStaticBox(sx - 0.65, 1.05, 10.1, 0.05, 1.05, 0.74);
+      physics.addStaticBox(sx + 0.65, 1.05, 10.1, 0.05, 1.05, 0.74);
+      // Toilet collider near the back wall of the stall
+      physics.addStaticBox(sx, 0.45, 10.55, 0.25, 0.45, 0.32);
+
+      // Register stall side walls as raycast occluders
+      interactables.registerOccluder(stall);
+
+      const doorId = `stall_door_${stallIdx}` as DoorInteractableId;
+      const doorPivot =
+        stall.getObjectByName('stall_door_pivot') ??
+        (() => {
+          let found: THREE.Object3D | null = null;
+          stall.traverse((obj) => {
+            if (!found && obj.userData?.stallDoorPivot === true) {
+              found = obj;
+            }
+          });
+          return found;
+        })();
+
+      if (doorPivot) {
+        interactables.register(doorId, doorPivot);
+        // Stall is rotated Math.PI so local z=+0.72 sits at world z = 10.1 - 0.72 = 9.38
+        const doorCollider = physics.addStaticBox(
+          sx,
+          1.1,
+          9.38,
+          0.56,
+          1.1,
+          0.08,
+        );
+        doors.set(doorId, {
+          id: doorId,
+          pivot: doorPivot,
+          collider: doorCollider,
+          closedAngle: 0,
+          openAngle: -Math.PI * 0.5, // swings outward into bathroom floor
+          currentAngle: 0,
+          isOpen: false,
+        });
+      }
     }
 
     // ========================================================================
@@ -1213,6 +1440,7 @@ export class ArcadeWorld {
       blackjackTable,
       rouletteTable,
       loanSharkObject: loanSharkNpc,
+      doors,
     };
   }
 
@@ -1301,6 +1529,26 @@ export class ArcadeWorld {
     return this.loanSharkObject;
   }
 
+  getInteractableManager(): InteractableManager {
+    return this.interactables;
+  }
+
+  toggleDoor(id: DoorInteractableId): boolean {
+    const entry = this.doors.get(id);
+    if (!entry) return false;
+    entry.isOpen = !entry.isOpen;
+    this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
+    return entry.isOpen;
+  }
+
+  getDoorOpenStates(): Readonly<Record<DoorInteractableId, boolean>> {
+    return {
+      restroom_door: this.doors.get('restroom_door')?.isOpen ?? false,
+      stall_door_0: this.doors.get('stall_door_0')?.isOpen ?? false,
+      stall_door_1: this.doors.get('stall_door_1')?.isOpen ?? false,
+    };
+  }
+
   // ==========================================================================
   // Input, Lifecycle & Rendering
   // ==========================================================================
@@ -1357,11 +1605,28 @@ export class ArcadeWorld {
     }
   }
 
-  update(dt: number, state: GameState): InteractableHit | null {
+  update(
+    dt: number,
+    state: GameState,
+    context?: InteractableContext,
+  ): InteractableHit | null {
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
 
     if (this.inputEnabled && !this.cameraOverride) {
       this.updateMovement(clampedDt);
+    }
+
+    // Smoothly animate interactive restroom & stall doors
+    for (const door of this.doors.values()) {
+      const target = door.isOpen ? door.openAngle : door.closedAngle;
+      const diff = target - door.currentAngle;
+      if (Math.abs(diff) > 0.002) {
+        door.currentAngle += diff * Math.min(1, clampedDt * 10);
+        door.pivot.rotation.y = door.currentAngle;
+      } else if (door.currentAngle !== target) {
+        door.currentAngle = target;
+        door.pivot.rotation.y = target;
+      }
     }
 
     updateCabinetScreens(clampedDt);
@@ -1372,7 +1637,10 @@ export class ArcadeWorld {
       return null;
     }
 
-    return this.interactables.update(this.camera, state, LOCAL_PLAYER_ID);
+    return this.interactables.update(this.camera, state, LOCAL_PLAYER_ID, {
+      ...context,
+      doorOpenStates: this.getDoorOpenStates(),
+    });
   }
 
   render(): void {

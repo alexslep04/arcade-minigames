@@ -1,44 +1,52 @@
 import * as THREE from 'three';
-import { getRouletteColor, RED_NUMBERS } from '../sim/roulette';
+import {
+  EUROPEAN_WHEEL_ORDER,
+  getRouletteColor,
+} from '../sim/roulette';
 import type { GameState, PlayerId, RouletteBet } from '../sim/types';
+import type {
+  InteractableId,
+  InteractableManager,
+  RouletteBetInteractableId,
+} from './interactables';
 import type { SeatAnchor } from './seatedTable';
 
 const FELT_TOP_Y = 0.925;
-const FELT_CENTER_X = 0.45;
-const FELT_WIDTH = 1.74;
-const FELT_DEPTH = 1.08;
+const FELT_CENTER_X = 0.62;
+const FELT_WIDTH = 2.12;
+const FELT_DEPTH = 1.24;
 
-const WHEEL_FALLBACK_POS = new THREE.Vector3(-0.88, 0.945, 0);
+const WHEEL_FALLBACK_POS = new THREE.Vector3(-1.08, 0.945, 0);
 const WHEEL_SEGMENTS = 37;
 const WHEEL_SLICE_RAD = (Math.PI * 2) / WHEEL_SEGMENTS;
-const BALL_RADIUS = 0.022;
-const BALL_OUTER_TRACK_RADIUS = 0.365;
-const BALL_POCKET_RADIUS = 0.255;
+const BALL_RADIUS = 0.025;
+const BALL_OUTER_TRACK_RADIUS = 0.51;
+// Pockets sit between inner cone (r≈0.22m) and printed numbers ring (r≈0.35m..0.46m),
+// so r=0.305 lands the pearl ball cleanly inside the colored pocket below the printed number.
+const BALL_POCKET_RADIUS = 0.305;
 const BALL_REST_Y = 0.0125 + BALL_RADIUS;
 
-const SPIN_DURATION_SEC = 2.4;
-const WHEEL_SPIN_TURNS = 3.5;
-const BALL_COUNTER_TURNS = 5.0;
+const SPIN_DURATION_SEC = 5.5;
+const WHEEL_SPIN_TURNS = 2.6;
+const BALL_COUNTER_TURNS = 4.2;
 
-const CHIP_RADIUS = 0.024;
-const CHIP_HEIGHT = 0.007;
+const CHIP_RADIUS = 0.026;
+const CHIP_HEIGHT = 0.0075;
 const CHIP_SEGMENTS = 14;
 const MAX_CHIPS_PER_STACK = 10;
 
-const DEFAULT_SEAT_LOCAL_XS = [-0.78, 0.12, 0.96] as const;
-const DEFAULT_SEAT_LOCAL_Z = 0.96;
+const DEFAULT_SEAT_LOCAL_XS = [-1.05, 0.12, 1.18] as const;
+const DEFAULT_SEAT_LOCAL_Z = 1.12;
 
-const CAMERA_LOCAL_Y = 1.64;
-const CAMERA_LOCAL_Z = 1.08;
+const CAMERA_LOCAL_Y = 1.72;
+const CAMERA_LOCAL_Z = 1.24;
 const LOOK_AT_LOCAL_Y = 0.93;
-const LOOK_AT_LOCAL_Z = 0.04;
+const LOOK_AT_LOCAL_Z = 0.0;
 
-// Scene.ts Roulette collider has half-Z = 0.70.
-// Player capsule radius (0.35) + controller offset (0.05) = 0.40, plus +0.40m required
-// extra clearance => minimum local Z = 0.70 + 0.40 + 0.40 = 1.50m.
-// Using 1.54m keeps standUpPos cleanly behind the stool (z=0.96) and strictly outside
-// the Rapier collider + capsule margin + clearance.
-const STAND_UP_LOCAL_Z = 1.54;
+// Scene.ts extended Roulette collider has half-Z = 0.84.
+// Player capsule radius (0.35) + controller offset (0.05) = 0.40, plus +0.44m extra
+// clearance => standUpLocalZ = 1.72m on both +Z and -Z sides.
+const STAND_UP_LOCAL_Z = 1.72;
 
 interface ChipDenomSpec {
   cents: number;
@@ -85,29 +93,14 @@ interface CachedChipMaterials {
   capMaterial: THREE.MeshStandardMaterial;
 }
 
-const RED_NUMBER_LIST = Array.from(RED_NUMBERS).sort((a, b) => a - b);
-const BLACK_NUMBER_LIST = Array.from({ length: 36 }, (_, i) => i + 1).filter(
-  (n) => !RED_NUMBERS.has(n),
-);
-
 /**
- * Maps a European roulette number (0..36) deterministically to a wheel pocket slot
- * whose color matches `createRouletteWheelTexture` (0 = green, odd = red, even = black).
+ * Maps a European roulette number (0..36) to its exact pocket slot index in
+ * `EUROPEAN_WHEEL_ORDER`, matching `createRouletteWheelTexture()` verbatim.
  */
 function numberToWheelSlot(winningNumber: number): number {
   const clamped = Math.max(0, Math.min(36, Math.floor(winningNumber)));
-  if (clamped === 0) {
-    return 0;
-  }
-  const redIdx = RED_NUMBER_LIST.indexOf(clamped);
-  if (redIdx >= 0) {
-    return redIdx * 2 + 1;
-  }
-  const blackIdx = BLACK_NUMBER_LIST.indexOf(clamped);
-  if (blackIdx >= 0) {
-    return (blackIdx + 1) * 2;
-  }
-  return 0;
+  const idx = EUROPEAN_WHEEL_ORDER.indexOf(clamped);
+  return idx >= 0 ? idx : 0;
 }
 
 function slotToLocalAngle(slotIndex: number): number {
@@ -292,6 +285,17 @@ export class RouletteTable3D {
   private readonly chipGeometry: THREE.CylinderGeometry;
   private readonly chipMaterialCache = new Map<number, CachedChipMaterials>();
 
+  private readonly hitZonesGroup: THREE.Group;
+  private readonly hitZoneGeometries: THREE.BufferGeometry[] = [];
+  private readonly hitZoneMaterial: THREE.MeshBasicMaterial;
+  private readonly betZoneBounds = new Map<
+    RouletteBetInteractableId,
+    { x: number; z: number; w: number; d: number }
+  >();
+  private readonly hoverHighlightGeo: THREE.PlaneGeometry;
+  private readonly hoverHighlightMat: THREE.MeshBasicMaterial;
+  private readonly hoverHighlightMesh: THREE.Mesh;
+
   private readonly seats: SeatAnchor[] = [];
 
   private lastBetsSignature = '';
@@ -314,6 +318,32 @@ export class RouletteTable3D {
     this.chipsGroup = new THREE.Group();
     this.chipsGroup.name = 'roulette_felt_chips';
     this.overlayGroup.add(this.chipsGroup);
+
+    this.hitZonesGroup = new THREE.Group();
+    this.hitZonesGroup.name = 'roulette_direct_hit_zones';
+    this.hitZoneMaterial = new THREE.MeshBasicMaterial({
+      visible: false,
+      side: THREE.DoubleSide,
+    });
+    this.overlayGroup.add(this.hitZonesGroup);
+
+    this.hoverHighlightGeo = new THREE.PlaneGeometry(1, 1);
+    this.hoverHighlightMat = new THREE.MeshBasicMaterial({
+      color: 0xffd166,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.hoverHighlightMesh = new THREE.Mesh(
+      this.hoverHighlightGeo,
+      this.hoverHighlightMat,
+    );
+    this.hoverHighlightMesh.rotation.x = -Math.PI / 2;
+    this.hoverHighlightMesh.position.y = FELT_TOP_Y + 0.004;
+    this.hoverHighlightMesh.visible = false;
+    this.overlayGroup.add(this.hoverHighlightMesh);
+
     this.tableObject.add(this.overlayGroup);
 
     const existingWheel = this.findWheelGroup();
@@ -402,6 +432,129 @@ export class RouletteTable3D {
   }
 
   /**
+   * Registers invisible physical raycast tiles over every betting zone on the 3D felt
+   * (0..36 straight, 1st/2nd/3rd 12, 1-18, EVEN, RED, BLK, ODD, 19-36), plus the
+   * Roulette wheel spin hitbox and Clear Bets plaque so players can aim & press E
+   * directly on the table.
+   */
+  registerDirectInteractables(interactables: InteractableManager): void {
+    if (this.disposed) return;
+
+    const addFeltZone = (
+      id: RouletteBetInteractableId,
+      cx: number,
+      cy: number,
+      cw: number,
+      ch: number,
+    ): void => {
+      const center = feltCanvasToLocalXZ(cx, cy);
+      const worldW = (cw / 512) * FELT_WIDTH;
+      const worldD = (ch / 256) * FELT_DEPTH;
+      const geo = new THREE.BoxGeometry(worldW * 0.96, 0.018, worldD * 0.96);
+      this.hitZoneGeometries.push(geo);
+      const mesh = new THREE.Mesh(geo, this.hitZoneMaterial);
+      mesh.position.set(center.x, FELT_TOP_Y + 0.009, center.z);
+      mesh.name = id;
+      this.hitZonesGroup.add(mesh);
+      this.betZoneBounds.set(id, {
+        x: center.x,
+        z: center.z,
+        w: worldW * 0.94,
+        d: worldD * 0.94,
+      });
+      interactables.register(id, mesh);
+    };
+
+    // Straight 0
+    addFeltZone('roulette_bet_straight_0', 39, 87, 34, 126);
+
+    // 12x3 straight numbers 1..36
+    const cellW = 35;
+    const cellH = 42;
+    for (let col = 0; col < 12; col++) {
+      for (let row = 0; row < 3; row++) {
+        const num = col * 3 + (3 - row);
+        const cx = 58 + (col + 0.5) * cellW;
+        const cy = 24 + (row + 0.5) * cellH;
+        addFeltZone(
+          `roulette_bet_straight_${num}` as RouletteBetInteractableId,
+          cx,
+          cy,
+          cellW,
+          cellH,
+        );
+      }
+    }
+
+    // Dozens
+    const dozenW = (12 * cellW) / 3;
+    addFeltZone('roulette_bet_dozen_1', 58 + dozenW * 0.5, 171, dozenW, 38);
+    addFeltZone('roulette_bet_dozen_2', 58 + dozenW * 1.5, 171, dozenW, 38);
+    addFeltZone('roulette_bet_dozen_3', 58 + dozenW * 2.5, 171, dozenW, 38);
+
+    // Even-money outside bets
+    const outsideW = (12 * cellW) / 6;
+    const outsideIds: readonly RouletteBetInteractableId[] = [
+      'roulette_bet_low',
+      'roulette_bet_even',
+      'roulette_bet_red',
+      'roulette_bet_black',
+      'roulette_bet_odd',
+      'roulette_bet_high',
+    ];
+    outsideIds.forEach((id, idx) => {
+      addFeltZone(id, 58 + (idx + 0.5) * outsideW, 212, outsideW, 40);
+    });
+
+    // Wheel spin hitbox covering the 3D wheel basin
+    const wheelHitGeo = new THREE.CylinderGeometry(0.6, 0.6, 0.24, 24);
+    this.hitZoneGeometries.push(wheelHitGeo);
+    const wheelHitMesh = new THREE.Mesh(wheelHitGeo, this.hitZoneMaterial);
+    wheelHitMesh.position.set(
+      this.wheelGroup.position.x,
+      FELT_TOP_Y + 0.12,
+      this.wheelGroup.position.z,
+    );
+    wheelHitMesh.name = 'roulette_wheel_spin';
+    this.hitZonesGroup.add(wheelHitMesh);
+    interactables.register('roulette_wheel_spin', wheelHitMesh);
+
+    // Clear Bets plaque on right rail
+    const existingClear = this.tableObject.getObjectByName(
+      'roulette_clear_bets',
+    );
+    if (existingClear) {
+      interactables.register('roulette_clear_bets', existingClear);
+    } else {
+      const clearGeo = new THREE.BoxGeometry(0.18, 0.08, 0.4);
+      this.hitZoneGeometries.push(clearGeo);
+      const clearHit = new THREE.Mesh(clearGeo, this.hitZoneMaterial);
+      clearHit.position.set(1.74, FELT_TOP_Y + 0.04, 0);
+      this.hitZonesGroup.add(clearHit);
+      interactables.register('roulette_clear_bets', clearHit);
+    }
+  }
+
+  /**
+   * Highlights the targeted 3D felt betting cell with a warm gold glow when the player
+   * aims at it (or hides the highlight when aiming elsewhere or while spinning).
+   */
+  setHighlightedBetId(id: InteractableId | null): void {
+    if (this.disposed || this.spinning || !id) {
+      this.hoverHighlightMesh.visible = false;
+      return;
+    }
+    const bounds = this.betZoneBounds.get(id as RouletteBetInteractableId);
+    if (!bounds) {
+      this.hoverHighlightMesh.visible = false;
+      return;
+    }
+    this.hoverHighlightMesh.position.set(bounds.x, FELT_TOP_Y + 0.005, bounds.z);
+    this.hoverHighlightMesh.scale.set(bounds.w, bounds.d, 1);
+    this.hoverHighlightMesh.visible = true;
+  }
+
+  /**
    * Renders 3D chip stacks on the betting felt corresponding to `player.roulette.pendingBets`.
    */
   syncBets(state: GameState, playerId: PlayerId): void {
@@ -479,7 +632,9 @@ export class RouletteTable3D {
       0,
       Math.sin(this.targetPocketLocalAngle) * BALL_POCKET_RADIUS,
     );
-    this.pocketIndicatorGroup.visible = true;
+    // Never spoil the winning pocket before the ball finishes spinning and lands!
+    this.pocketIndicatorGroup.visible = false;
+    this.hoverHighlightMesh.visible = false;
 
     this.wheelStartAngle = this.wheelGroup.rotation.y;
     const wheelEndAngle =
@@ -528,33 +683,33 @@ export class RouletteTable3D {
     this.spinElapsed += safeDt;
     const rawT = Math.min(1, this.spinElapsed / SPIN_DURATION_SEC);
 
-    // Wheel rotates smoothly in +Y (clockwise from top view)
-    const wheelEase = 1 - Math.pow(1 - rawT, 3);
+    // Wheel rotates smoothly around +Y (counterclockwise from top view)
+    const wheelEase = 1 - Math.pow(1 - rawT, 2.8);
     const wheelAngle =
       this.wheelStartAngle + Math.PI * 2 * WHEEL_SPIN_TURNS * wheelEase;
     this.wheelGroup.rotation.y = wheelAngle;
 
-    // Ball counter-orbits in the opposite direction and eases inward into the pocket
-    const ballAngleEase = 1 - Math.pow(1 - rawT, 3.2);
+    // Ball counter-orbits in the opposite direction and slowly decelerates into the pocket
+    const ballAngleEase = 1 - Math.pow(1 - rawT, 3.0);
     const ballWorldAngle =
       this.ballStartWorldAngle +
       (this.ballEndWorldAngle - this.ballStartWorldAngle) * ballAngleEase;
     const ballLocalAngle = ballWorldAngle + wheelAngle;
 
     let ballRadius = BALL_OUTER_TRACK_RADIUS;
-    let ballY = BALL_REST_Y + 0.022;
+    let ballY = BALL_REST_Y + 0.026;
 
-    if (rawT > 0.52) {
-      const dropT = Math.min(1, (rawT - 0.52) / 0.4);
-      const dropEase = 1 - Math.pow(1 - dropT, 2.5);
+    if (rawT > 0.62) {
+      const dropT = Math.min(1, (rawT - 0.62) / 0.34);
+      const dropEase = 1 - Math.pow(1 - dropT, 2.2);
       ballRadius =
         BALL_OUTER_TRACK_RADIUS +
         (BALL_POCKET_RADIUS - BALL_OUTER_TRACK_RADIUS) * dropEase;
       const bounce =
         dropT < 1
-          ? Math.abs(Math.sin(dropT * Math.PI * 3)) * 0.014 * (1 - dropT)
+          ? Math.abs(Math.sin(dropT * Math.PI * 4)) * 0.016 * (1 - dropT)
           : 0;
-      ballY = BALL_REST_Y + 0.022 * (1 - dropEase) + bounce;
+      ballY = BALL_REST_Y + 0.026 * (1 - dropEase) + bounce;
     }
 
     if (rawT >= 1) {
@@ -563,6 +718,8 @@ export class RouletteTable3D {
         BALL_POCKET_RADIUS,
         BALL_REST_Y,
       );
+      // Reveal winning pocket highlight only once the ball has physically landed
+      this.pocketIndicatorGroup.visible = true;
       this.spinning = false;
       const cb = this.onSpinComplete;
       this.onSpinComplete = null;
@@ -594,6 +751,13 @@ export class RouletteTable3D {
     this.pocketMaterial.dispose();
     this.pocketRimMaterial.dispose();
     this.chipGeometry.dispose();
+    this.hitZoneMaterial.dispose();
+    for (const geo of this.hitZoneGeometries) {
+      geo.dispose();
+    }
+    this.hitZoneGeometries.length = 0;
+    this.hoverHighlightGeo.dispose();
+    this.hoverHighlightMat.dispose();
 
     for (const cached of this.chipMaterialCache.values()) {
       cached.sideMaterial.dispose();
@@ -639,62 +803,68 @@ export class RouletteTable3D {
       .applyQuaternion(worldQuat)
       .normalize();
 
-    const lookTargetXs = [-0.28, -0.06, 0.24] as const;
+    const lookTargetXs = [-0.45, 0.08, 0.45] as const;
 
-    for (let idx = 0; idx < DEFAULT_SEAT_LOCAL_XS.length; idx++) {
-      const seatId = `roulette_seat_${idx}`;
-      const seatMarker = this.tableObject.getObjectByName(seatId);
+    // 6 seats: 0..2 along +Z side, 3..5 along -Z side
+    for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
+      const zSign = sideIdx === 0 ? 1 : -1;
+      for (let col = 0; col < DEFAULT_SEAT_LOCAL_XS.length; col++) {
+        const idx = sideIdx * 3 + col;
+        const seatId = `roulette_seat_${idx}`;
+        const seatMarker = this.tableObject.getObjectByName(seatId);
 
-      const seatLocalX = seatMarker
-        ? seatMarker.position.x
-        : DEFAULT_SEAT_LOCAL_XS[idx];
-      const seatLocalZ = seatMarker
-        ? seatMarker.position.z
-        : DEFAULT_SEAT_LOCAL_Z;
+        const seatLocalX = seatMarker
+          ? seatMarker.position.x
+          : DEFAULT_SEAT_LOCAL_XS[col];
+        const seatLocalZ = seatMarker
+          ? seatMarker.position.z
+          : zSign * DEFAULT_SEAT_LOCAL_Z;
 
-      const cameraPos = this.tableObject.localToWorld(
-        new THREE.Vector3(
-          seatLocalX,
-          CAMERA_LOCAL_Y,
-          Math.max(seatLocalZ + 0.12, CAMERA_LOCAL_Z),
-        ),
-      );
-      const lookAt = this.tableObject.localToWorld(
-        new THREE.Vector3(
-          lookTargetXs[idx] ?? seatLocalX * 0.3,
-          LOOK_AT_LOCAL_Y,
-          LOOK_AT_LOCAL_Z,
-        ),
-      );
-      const standUpPos = this.tableObject.localToWorld(
-        new THREE.Vector3(
-          seatLocalX,
-          0,
-          Math.max(seatLocalZ + 0.58, STAND_UP_LOCAL_Z),
-        ),
-      );
-      const tableAimWorld = this.tableObject.localToWorld(
-        new THREE.Vector3(seatLocalX, 0, 0),
-      );
-      const standUpYaw = Math.atan2(
-        -(tableAimWorld.x - standUpPos.x),
-        -(tableAimWorld.z - standUpPos.z),
-      );
-      const cardOrigin = this.tableObject.localToWorld(
-        new THREE.Vector3(FELT_CENTER_X, FELT_TOP_Y, 0),
-      );
+        const camZ =
+          zSign > 0
+            ? Math.max(seatLocalZ + 0.14, CAMERA_LOCAL_Z)
+            : Math.min(seatLocalZ - 0.14, -CAMERA_LOCAL_Z);
+        const standZ =
+          zSign > 0
+            ? Math.max(seatLocalZ + 0.6, STAND_UP_LOCAL_Z)
+            : Math.min(seatLocalZ - 0.6, -STAND_UP_LOCAL_Z);
 
-      this.seats.push({
-        id: seatId,
-        seatIndex: idx,
-        cameraPos,
-        lookAt,
-        standUpPos,
-        standUpYaw,
-        cardOrigin,
-        cardForward: cardForward.clone(),
-        cardRight: cardRight.clone(),
-      });
+        const cameraPos = this.tableObject.localToWorld(
+          new THREE.Vector3(seatLocalX, CAMERA_LOCAL_Y, camZ),
+        );
+        const lookAt = this.tableObject.localToWorld(
+          new THREE.Vector3(
+            lookTargetXs[col] ?? seatLocalX * 0.3,
+            LOOK_AT_LOCAL_Y,
+            LOOK_AT_LOCAL_Z,
+          ),
+        );
+        const standUpPos = this.tableObject.localToWorld(
+          new THREE.Vector3(seatLocalX, 0, standZ),
+        );
+        const tableAimWorld = this.tableObject.localToWorld(
+          new THREE.Vector3(seatLocalX, 0, 0),
+        );
+        const standUpYaw = Math.atan2(
+          -(tableAimWorld.x - standUpPos.x),
+          -(tableAimWorld.z - standUpPos.z),
+        );
+        const cardOrigin = this.tableObject.localToWorld(
+          new THREE.Vector3(FELT_CENTER_X, FELT_TOP_Y, 0),
+        );
+
+        this.seats.push({
+          id: seatId,
+          seatIndex: idx,
+          cameraPos,
+          lookAt,
+          standUpPos,
+          standUpYaw,
+          cardOrigin,
+          cardForward: cardForward.clone().multiplyScalar(zSign),
+          cardRight: cardRight.clone().multiplyScalar(zSign),
+        });
+      }
     }
   }
 

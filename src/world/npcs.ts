@@ -630,6 +630,22 @@ export class NpcManager {
     return this.entries.map((entry) => entry.state);
   }
 
+  /**
+   * Returns the set of arcade machines currently being played by an NPC.
+   */
+  getOccupiedMachines(): ReadonlySet<MachineId> {
+    const occupied = new Set<MachineId>();
+    for (const entry of this.entries) {
+      if (
+        entry.state.activity === 'playing_machine' &&
+        entry.state.targetMachineId !== null
+      ) {
+        occupied.add(entry.state.targetMachineId);
+      }
+    }
+    return occupied;
+  }
+
   dispose(): void {
     const disposedGeos = new Set<THREE.BufferGeometry>();
     const disposedMats = new Set<THREE.Material>();

@@ -219,6 +219,73 @@ describe('InteractableManager (V2A expanded interactables)', () => {
       );
     }
   });
+
+  it('blocks interactions through walls/occluders, shows Out of Order ahead of machines behind them, and reports Machine in Use & Doors', () => {
+    const camera = createCameraLookingAtOrigin(); // at (0, 0, 1.5) looking toward -Z
+    const shiftState = dispatch(createInitialState(), {
+      type: 'START_SHIFT',
+      playerId: LOCAL_PLAYER_ID,
+    });
+
+    // 1. Wall occluder in front of a playable machine blocks interaction completely
+    const wallMgr = new InteractableManager();
+    const machineBehindWall = createTargetMeshAtOrigin();
+    machineBehindWall.position.set(0, 0, -0.5);
+    machineBehindWall.updateMatrixWorld(true);
+    const wall = new THREE.Mesh(
+      new THREE.BoxGeometry(2, 2, 0.2),
+      new THREE.MeshBasicMaterial(),
+    );
+    wall.position.set(0, 0, 0.5);
+    wall.updateMatrixWorld(true);
+    wallMgr.register('laser_dodge', machineBehindWall);
+    wallMgr.registerOccluder(wall);
+    expect(wallMgr.update(camera, shiftState, LOCAL_PLAYER_ID)).toBeNull();
+
+    // 2. Out-of-order machine in front of Laser Dodge shows "[E] Out of Order" instead of Laser Dodge
+    const oooMgr = new InteractableManager();
+    const oooMesh = createTargetMeshAtOrigin();
+    oooMesh.position.set(0, 0, 0.5);
+    oooMesh.updateMatrixWorld(true);
+    oooMgr.register('laser_dodge', machineBehindWall);
+    oooMgr.register('out_of_order_0', oooMesh);
+    const oooHit = oooMgr.update(camera, shiftState, LOCAL_PLAYER_ID);
+    expect(oooHit?.id).toBe('out_of_order_0');
+    expect(oooHit?.prompt).toBe('[E] Out of Order');
+
+    // 3. Machine occupied by an NPC shows "Machine in Use" and is non-actionable
+    const occMgr = new InteractableManager();
+    occMgr.register('snake', createTargetMeshAtOrigin());
+    const occHit = occMgr.update(camera, shiftState, LOCAL_PLAYER_ID, {
+      occupiedMachines: new Set(['snake']),
+    });
+    expect(occHit?.id).toBe('snake');
+    expect(occHit?.prompt).toBe('Snake — Machine in Use');
+    expect(occHit?.actionable).toBe(false);
+
+    // 4. Interactive restroom & stall doors toggle Open/Close prompts
+    const doorMgr = new InteractableManager();
+    doorMgr.register('restroom_door', createTargetMeshAtOrigin());
+    expect(
+      doorMgr.update(camera, shiftState, LOCAL_PLAYER_ID, {
+        doorOpenStates: { restroom_door: false },
+      })?.prompt,
+    ).toBe('[E] Open Restroom Door');
+    expect(
+      doorMgr.update(camera, shiftState, LOCAL_PLAYER_ID, {
+        doorOpenStates: { restroom_door: true },
+      })?.prompt,
+    ).toBe('[E] Close Restroom Door');
+
+    // 5. Direct physical Roulette betting zone shows $0.50 incremental prompt
+    const rouletteMgr = new InteractableManager();
+    rouletteMgr.register('roulette_bet_red', createTargetMeshAtOrigin());
+    const betHit = rouletteMgr.update(camera, shiftState, LOCAL_PLAYER_ID, {
+      rouletteSpinning: false,
+    });
+    expect(betHit?.prompt).toBe('[E] Bet $0.50 on RED (1:1)');
+    expect(betHit?.actionable).toBe(true);
+  });
 });
 
 describe('QuotaBoard multi-event rendering', () => {

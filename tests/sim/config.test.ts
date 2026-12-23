@@ -72,9 +72,9 @@ describe('sim config', () => {
       waveClearBonus: 45,
     });
     expect(WHACK_A_MOLE_CONFIG).toEqual({
-      durationSeconds: 45,
-      ticketsPerMole: 10,
-      streakBonusStep: 2,
+      durationSeconds: 30,
+      ticketsPerMole: 8,
+      streakBonusStep: 1,
     });
     expect(STACK_ATTACK_CONFIG).toEqual({
       baseTicketsPerFloor: 8,
@@ -86,8 +86,8 @@ describe('sim config', () => {
       ticketsPerSecond: 3,
     });
     expect(PONG_BLITZ_CONFIG).toEqual({
-      ticketsPerReturn: 10,
-      scorePointBonus: 35,
+      ticketsPerReturn: 18,
+      scorePointBonus: 60,
     });
     expect(ROULETTE_CONFIG).toEqual({
       minBetCents: 50,

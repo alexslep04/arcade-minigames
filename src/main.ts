@@ -17,6 +17,7 @@ import {
   LOCAL_PLAYER_ID,
   MACHINES,
   MANAGER_QUIPS,
+  ROULETTE_CONFIG,
 } from './sim/config';
 import {
   createInitialState,
@@ -25,6 +26,7 @@ import {
   isBankrupt,
   isNextArcadePlayFree,
 } from './sim/engine';
+import { getRouletteColor } from './sim/roulette';
 import type { Action, GameState, MachineId, UpgradeId } from './sim/types';
 import { HudView } from './ui/hud';
 import { PauseMenuModal } from './ui/pauseMenu';
@@ -33,9 +35,13 @@ import { UpgradeShopModal } from './ui/upgradeShop';
 import { BlackjackTable3D } from './world/blackjackTable3d';
 import {
   isBlackjackSeatId,
+  isDoorInteractableId,
   isMachineInteractableId,
+  isOutOfOrderId,
+  isRouletteBetId,
   isRouletteSeatId,
   isSlotInteractableId,
+  parseRouletteBetId,
   type BlackjackSeatId,
   type InteractableHit,
   type RouletteSeatId,
@@ -477,6 +483,7 @@ async function bootstrap(): Promise<void> {
   seatedTable = new SeatedTableController();
   blackjackTable3d = new BlackjackTable3D(world.getBlackjackTableObject());
   rouletteTable3d = new RouletteTable3D(world.getRouletteTableObject());
+  rouletteTable3d.registerDirectInteractables(world.getInteractableManager());
   npcManager = await NpcManager.create(
     world.getScene(),
     world.assetRegistry,
@@ -484,6 +491,51 @@ async function bootstrap(): Promise<void> {
     world.getCabinetAnchors(),
     world.getLoanSharkObject(),
   );
+
+  const triggerRouletteSpin = (): void => {
+    if (state.phase !== 'shift') return;
+    if (rouletteTable3d?.isSpinning()) return;
+    const pendingBets =
+      state.players[LOCAL_PLAYER_ID]?.roulette.pendingBets ?? [];
+    if (pendingBets.length === 0) return;
+
+    applyAction({ type: 'ROULETTE_SPIN', playerId: LOCAL_PLAYER_ID });
+    const rouletteAfter = state.players[LOCAL_PLAYER_ID]?.roulette;
+    const winningNumber = rouletteAfter?.lastWinningNumber ?? 0;
+    const payoutCents = rouletteAfter?.lastPayoutCents ?? 0;
+    const color = getRouletteColor(winningNumber).toUpperCase();
+    sound.playCoinInsert();
+
+    if (rouletteTable3d) {
+      rouletteTable3d.startSpinAnimation(winningNumber, () => {
+        rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+        if (mode === 'roulette') {
+          rouletteView.render(state, LOCAL_PLAYER_ID, false);
+        } else {
+          if (payoutCents > 0) {
+            sound.playWin();
+            hud.showToast(
+              `ROULETTE: ${winningNumber} ${color} — YOU WIN +$${(payoutCents / 100).toFixed(2)}!`,
+              5000,
+            );
+          } else {
+            sound.playLose();
+            hud.showToast(
+              `ROULETTE: ${winningNumber} ${color} — No Win.`,
+              4000,
+            );
+          }
+        }
+      });
+      if (mode === 'roulette') {
+        rouletteView.render(state, LOCAL_PLAYER_ID, true);
+      } else {
+        hud.showToast('Roulette wheel spinning — No more bets!', 3000);
+      }
+    } else if (mode === 'roulette') {
+      rouletteView.render(state, LOCAL_PLAYER_ID, false);
+    }
+  };
 
   startButton.textContent = 'Click to Clock In';
   startButton.disabled = false;
@@ -565,6 +617,21 @@ async function bootstrap(): Promise<void> {
 
     const hitId = currentHit.id;
 
+    if (isOutOfOrderId(hitId)) {
+      sound.playUiClick();
+      hud.showToast(
+        'Out of Order — Management refuses to pay for repairs.',
+        3000,
+      );
+      return;
+    }
+
+    if (isDoorInteractableId(hitId)) {
+      sound.playUiClick();
+      world?.toggleDoor(hitId);
+      return;
+    }
+
     if (hitId === 'loan_shark') {
       sound.playUiClick();
       hud.showToast(
@@ -619,6 +686,12 @@ async function bootstrap(): Promise<void> {
       if (state.phase !== 'shift') return;
 
       const machineId: MachineId = hitId;
+      if (npcManager?.getOccupiedMachines().has(machineId)) {
+        sound.playLose();
+        hud.showToast(`${MACHINES[machineId].name} — Machine in Use!`, 2500);
+        return;
+      }
+
       const player = state.players[LOCAL_PLAYER_ID];
       const wasLoyaltyFree = isNextArcadePlayFree(state);
       const wasFree = isNextArcadePlayFree(state, machineId);
@@ -702,6 +775,59 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (hitId === 'roulette_wheel_spin') {
+      if (state.phase !== 'shift') return;
+      if (rouletteTable3d?.isSpinning()) return;
+      const pendingBets =
+        state.players[LOCAL_PLAYER_ID]?.roulette.pendingBets ?? [];
+      if (pendingBets.length === 0) {
+        sound.playUiClick();
+        hud.showToast('Place at least one $0.50 bet on the felt first!');
+        return;
+      }
+      triggerRouletteSpin();
+      return;
+    }
+
+    if (hitId === 'roulette_clear_bets') {
+      if (state.phase !== 'shift') return;
+      if (rouletteTable3d?.isSpinning()) return;
+      const pendingBets =
+        state.players[LOCAL_PLAYER_ID]?.roulette.pendingBets ?? [];
+      if (pendingBets.length === 0) return;
+      applyAction({ type: 'ROULETTE_CLEAR_BETS', playerId: LOCAL_PLAYER_ID });
+      sound.playUiClick();
+      rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+      hud.showToast('Roulette bets cleared & refunded.', 2500);
+      return;
+    }
+
+    if (isRouletteBetId(hitId)) {
+      if (state.phase !== 'shift') return;
+      if (rouletteTable3d?.isSpinning()) return;
+      const parsed = parseRouletteBetId(hitId);
+      if (!parsed) return;
+
+      const player = state.players[LOCAL_PLAYER_ID];
+      const betAmount = ROULETTE_CONFIG.minBetCents;
+      if (!player || player.cashCents < betAmount) {
+        sound.playLose();
+        hud.showToast('Not enough cash ($0.50 per chip)!');
+        return;
+      }
+
+      applyAction({
+        type: 'ROULETTE_PLACE_BET',
+        playerId: LOCAL_PLAYER_ID,
+        betType: parsed.betType,
+        straightNumber: parsed.straightNumber,
+        amountCents: betAmount,
+      });
+      sound.playCoinInsert();
+      rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+      return;
+    }
+
     if (isRouletteSeatId(hitId)) {
       if (state.phase !== 'shift') return;
 
@@ -729,27 +855,7 @@ async function bootstrap(): Promise<void> {
           );
         },
         () => {
-          if (rouletteTable3d?.isSpinning()) return;
-          const pendingBets =
-            state.players[LOCAL_PLAYER_ID]?.roulette.pendingBets ?? [];
-          if (pendingBets.length === 0) return;
-
-          applyAction({ type: 'ROULETTE_SPIN', playerId: LOCAL_PLAYER_ID });
-          const winningNumber =
-            state.players[LOCAL_PLAYER_ID]?.roulette.lastWinningNumber ?? 0;
-          sound.playCoinInsert();
-
-          if (rouletteTable3d) {
-            rouletteTable3d.startSpinAnimation(winningNumber, () => {
-              rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
-              if (mode === 'roulette') {
-                rouletteView.render(state, LOCAL_PLAYER_ID, false);
-              }
-            });
-            rouletteView.render(state, LOCAL_PLAYER_ID, true);
-          } else {
-            rouletteView.render(state, LOCAL_PLAYER_ID, false);
-          }
+          triggerRouletteSpin();
         },
         () => closeRoulette(true),
       );
@@ -840,7 +946,13 @@ async function bootstrap(): Promise<void> {
       rouletteTable3d?.update(dt);
       npcManager?.update(dt, activeMachineId);
 
-      currentHit = world.update(dt, state);
+      currentHit = world.update(dt, state, {
+        occupiedMachines: npcManager?.getOccupiedMachines(),
+        rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
+      });
+      rouletteTable3d?.setHighlightedBetId(
+        mode === 'walking' ? (currentHit?.id ?? null) : null,
+      );
       world.render();
     }
 
@@ -854,7 +966,7 @@ async function bootstrap(): Promise<void> {
 
     const player = state.players[LOCAL_PLAYER_ID];
     let cashOverrideCents: number | undefined;
-    if (mode === 'roulette' && rouletteTable3d?.isSpinning() && player) {
+    if (rouletteTable3d?.isSpinning() && player) {
       cashOverrideCents = Math.max(
         0,
         player.cashCents - player.roulette.lastPayoutCents,

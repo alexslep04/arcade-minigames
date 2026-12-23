@@ -1,11 +1,16 @@
 import * as THREE from 'three';
-import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID, MACHINES } from '../sim/config';
+import {
+  ALL_MACHINE_IDS,
+  LOCAL_PLAYER_ID,
+  MACHINES,
+  ROULETTE_CONFIG,
+} from '../sim/config';
 import {
   getEffectiveMachineCostCents,
   isBankrupt,
   isNextArcadePlayFree,
 } from '../sim/engine';
-import type { GameState, MachineId } from '../sim/types';
+import type { GameState, MachineId, RouletteBetType } from '../sim/types';
 
 export type SlotInteractableId = 'slots_0' | 'slots_1' | 'slots_2';
 
@@ -17,14 +22,34 @@ export type BlackjackSeatId =
 export type RouletteSeatId =
   | 'roulette_seat_0'
   | 'roulette_seat_1'
-  | 'roulette_seat_2';
+  | 'roulette_seat_2'
+  | 'roulette_seat_3'
+  | 'roulette_seat_4'
+  | 'roulette_seat_5';
+
+export type OutOfOrderId = `out_of_order_${number}`;
+
+export type DoorInteractableId =
+  | 'restroom_door'
+  | 'stall_door_0'
+  | 'stall_door_1';
+
+export type RouletteBetInteractableId = `roulette_bet_${string}`;
+
+export type RouletteDirectId =
+  | 'roulette_wheel_spin'
+  | 'roulette_clear_bets'
+  | RouletteBetInteractableId;
 
 export type InteractableId =
   | 'manager'
   | 'prize_counter'
   | MachineId
+  | OutOfOrderId
+  | DoorInteractableId
   | BlackjackSeatId
   | RouletteSeatId
+  | RouletteDirectId
   | SlotInteractableId
   | 'loan_shark';
 
@@ -34,10 +59,34 @@ export interface InteractableHit {
   actionable: boolean;
 }
 
+export interface InteractableContext {
+  occupiedMachines?: ReadonlySet<MachineId>;
+  doorOpenStates?: Readonly<Partial<Record<DoorInteractableId, boolean>>>;
+  rouletteSpinning?: boolean;
+}
+
+export interface ParsedRouletteBetId {
+  betType: RouletteBetType;
+  straightNumber?: number;
+  label: string;
+}
+
 const MACHINE_ID_SET = new Set<string>(ALL_MACHINE_IDS);
 
 export function isMachineInteractableId(id: InteractableId): id is MachineId {
   return MACHINE_ID_SET.has(id);
+}
+
+export function isOutOfOrderId(id: InteractableId): id is OutOfOrderId {
+  return id.startsWith('out_of_order_');
+}
+
+export function isDoorInteractableId(
+  id: InteractableId,
+): id is DoorInteractableId {
+  return (
+    id === 'restroom_door' || id === 'stall_door_0' || id === 'stall_door_1'
+  );
 }
 
 export function isBlackjackSeatId(id: InteractableId): id is BlackjackSeatId {
@@ -52,8 +101,58 @@ export function isRouletteSeatId(id: InteractableId): id is RouletteSeatId {
   return (
     id === 'roulette_seat_0' ||
     id === 'roulette_seat_1' ||
-    id === 'roulette_seat_2'
+    id === 'roulette_seat_2' ||
+    id === 'roulette_seat_3' ||
+    id === 'roulette_seat_4' ||
+    id === 'roulette_seat_5'
   );
+}
+
+export function isRouletteBetId(
+  id: InteractableId,
+): id is RouletteBetInteractableId {
+  return id.startsWith('roulette_bet_');
+}
+
+export function parseRouletteBetId(
+  id: InteractableId,
+): ParsedRouletteBetId | null {
+  if (!isRouletteBetId(id)) return null;
+  const suffix = id.slice('roulette_bet_'.length);
+  if (suffix.startsWith('straight_')) {
+    const num = Number.parseInt(suffix.slice('straight_'.length), 10);
+    if (Number.isInteger(num) && num >= 0 && num <= 36) {
+      return {
+        betType: 'straight',
+        straightNumber: num,
+        label: `#${num} (35:1)`,
+      };
+    }
+    return null;
+  }
+
+  switch (suffix) {
+    case 'red':
+      return { betType: 'red', label: 'RED (1:1)' };
+    case 'black':
+      return { betType: 'black', label: 'BLACK (1:1)' };
+    case 'odd':
+      return { betType: 'odd', label: 'ODD (1:1)' };
+    case 'even':
+      return { betType: 'even', label: 'EVEN (1:1)' };
+    case 'low':
+      return { betType: 'low', label: '1-18 (1:1)' };
+    case 'high':
+      return { betType: 'high', label: '19-36 (1:1)' };
+    case 'dozen_1':
+      return { betType: 'dozen_1', label: '1st 12 (2:1)' };
+    case 'dozen_2':
+      return { betType: 'dozen_2', label: '2nd 12 (2:1)' };
+    case 'dozen_3':
+      return { betType: 'dozen_3', label: '3rd 12 (2:1)' };
+    default:
+      return null;
+  }
 }
 
 export function isSlotInteractableId(
@@ -73,8 +172,11 @@ function formatDollars(cents: number): string {
 }
 
 function getSeatNumber(id: BlackjackSeatId | RouletteSeatId): number {
-  const lastChar = id.charAt(id.length - 1);
-  const parsed = Number.parseInt(lastChar, 10);
+  const underscoreIdx = id.lastIndexOf('_');
+  const parsed = Number.parseInt(
+    underscoreIdx >= 0 ? id.slice(underscoreIdx + 1) : id,
+    10,
+  );
   return Number.isFinite(parsed) ? parsed + 1 : 1;
 }
 
@@ -95,6 +197,7 @@ function findInteractableId(
 export class InteractableManager {
   private readonly raycaster = new THREE.Raycaster();
   private readonly objects = new Map<InteractableId, THREE.Object3D>();
+  private readonly occluders = new Set<THREE.Object3D>();
 
   constructor() {
     this.raycaster.near = 0.05;
@@ -106,10 +209,24 @@ export class InteractableManager {
     this.objects.set(id, object);
   }
 
+  /**
+   * Registers solid non-interactable geometry (walls, partition panels, counters,
+   * bathroom stall walls, decorative barriers) so rays cannot pierce through them
+   * to trigger interactables behind them.
+   */
+  registerOccluder(object: THREE.Object3D): void {
+    this.occluders.add(object);
+  }
+
+  unregisterOccluder(object: THREE.Object3D): void {
+    this.occluders.delete(object);
+  }
+
   update(
     camera: THREE.Camera,
     state: GameState,
     playerId: string = LOCAL_PLAYER_ID,
+    context?: InteractableContext,
   ): InteractableHit | null {
     if (state.phase === 'report' || state.phase === 'fired') {
       return null;
@@ -120,25 +237,52 @@ export class InteractableManager {
       return null;
     }
 
+    const rayObjects: THREE.Object3D[] =
+      this.occluders.size > 0
+        ? [...targets, ...this.occluders]
+        : targets;
+
     this.raycaster.setFromCamera(CENTER_NDC, camera);
-    const hits = this.raycaster.intersectObjects(targets, true);
+    const hits = this.raycaster.intersectObjects(rayObjects, true);
     if (hits.length === 0) {
       return null;
     }
 
-    const id = findInteractableId(hits[0].object);
-    if (!id) {
+    // Check strictly the closest physical hit first — if it's a wall or solid occluder,
+    // line-of-sight is blocked and nothing behind it can be interacted with.
+    const closestId = findInteractableId(hits[0].object);
+    if (!closestId) {
       return null;
     }
 
-    return this.buildHit(id, state, playerId);
+    return this.buildHit(closestId, state, playerId, context);
   }
 
   private buildHit(
     id: InteractableId,
     state: GameState,
     playerId: string,
+    context?: InteractableContext,
   ): InteractableHit {
+    if (isOutOfOrderId(id)) {
+      return {
+        id,
+        prompt: '[E] Out of Order',
+        actionable: true,
+      };
+    }
+
+    if (isDoorInteractableId(id)) {
+      const isOpen = context?.doorOpenStates?.[id] ?? false;
+      const doorLabel =
+        id === 'restroom_door' ? 'Restroom Door' : 'Stall Door';
+      return {
+        id,
+        prompt: isOpen ? `[E] Close ${doorLabel}` : `[E] Open ${doorLabel}`,
+        actionable: true,
+      };
+    }
+
     if (id === 'loan_shark') {
       return {
         id,
@@ -172,6 +316,14 @@ export class InteractableManager {
     // state.phase === 'shift'
     if (isMachineInteractableId(id)) {
       const label = MACHINES[id].name;
+      if (context?.occupiedMachines?.has(id)) {
+        return {
+          id,
+          prompt: `${label} — Machine in Use`,
+          actionable: false,
+        };
+      }
+
       const isJackpot =
         state.activeEvents.includes('jackpot_night') &&
         state.jackpotMachineId === id;
@@ -222,6 +374,98 @@ export class InteractableManager {
         id,
         prompt: `[E] Sit at Roulette — Seat ${getSeatNumber(id)}`,
         actionable: true,
+      };
+    }
+
+    const player = state.players[playerId];
+    const rouletteSpinning = context?.rouletteSpinning ?? false;
+
+    if (id === 'roulette_wheel_spin') {
+      if (rouletteSpinning) {
+        return {
+          id,
+          prompt: 'Roulette Wheel — Spinning...',
+          actionable: false,
+        };
+      }
+      const totalBetCents = (player?.roulette.pendingBets ?? []).reduce(
+        (sum, bet) => sum + bet.amountCents,
+        0,
+      );
+      if (totalBetCents > 0) {
+        return {
+          id,
+          prompt: `[E] Spin Roulette Wheel (Total Bet: ${formatDollars(totalBetCents)})`,
+          actionable: true,
+        };
+      }
+      return {
+        id,
+        prompt: 'Roulette Wheel — Place $0.50 bets on the felt first',
+        actionable: false,
+      };
+    }
+
+    if (id === 'roulette_clear_bets') {
+      if (rouletteSpinning) {
+        return {
+          id,
+          prompt: 'Clear Roulette Bets — Wheel Spinning...',
+          actionable: false,
+        };
+      }
+      const totalBetCents = (player?.roulette.pendingBets ?? []).reduce(
+        (sum, bet) => sum + bet.amountCents,
+        0,
+      );
+      if (totalBetCents > 0) {
+        return {
+          id,
+          prompt: `[E] Clear Roulette Bets (${formatDollars(totalBetCents)})`,
+          actionable: true,
+        };
+      }
+      return {
+        id,
+        prompt: 'Clear Roulette Bets — No bets placed',
+        actionable: false,
+      };
+    }
+
+    if (isRouletteBetId(id)) {
+      const parsed = parseRouletteBetId(id);
+      const label = parsed?.label ?? 'Roulette';
+      if (rouletteSpinning) {
+        return {
+          id,
+          prompt: `Betting Closed — Wheel Spinning...`,
+          actionable: false,
+        };
+      }
+      const zoneCents = (player?.roulette.pendingBets ?? [])
+        .filter(
+          (bet) =>
+            parsed &&
+            bet.betType === parsed.betType &&
+            (parsed.betType !== 'straight' ||
+              bet.straightNumber === parsed.straightNumber),
+        )
+        .reduce((sum, bet) => sum + bet.amountCents, 0);
+      const stepCents = ROULETTE_CONFIG.minBetCents;
+      const cashCents = player?.cashCents ?? 0;
+      const currentSuffix =
+        zoneCents > 0 ? ` (Current: ${formatDollars(zoneCents)})` : '';
+      if (cashCents >= stepCents) {
+        return {
+          id,
+          prompt: `[E] Bet ${formatDollars(stepCents)} on ${label}${currentSuffix}`,
+          actionable: true,
+        };
+      }
+      return {
+        id,
+        prompt: `Bet ${formatDollars(stepCents)} on ${label} (Not enough cash)`,
+        actionable: false,
       };
     }
 

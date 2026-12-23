@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { EUROPEAN_WHEEL_ORDER, getRouletteColor } from '../sim/roulette';
 
 export type AssetId =
   | 'snake_cabinet'
@@ -985,16 +986,17 @@ function createBlackjackFeltTexture(): THREE.CanvasTexture {
 
 function createRouletteFeltTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = 1024;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(2, 2);
 
   ctx.fillStyle = '#0d562e';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, 512, 256);
 
   ctx.strokeStyle = '#d4af37';
   ctx.lineWidth = 4;
-  ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
+  ctx.strokeRect(8, 8, 496, 240);
 
   // Zero pocket on left
   ctx.fillStyle = '#128a46';
@@ -1003,15 +1005,12 @@ function createRouletteFeltTexture(): THREE.CanvasTexture {
   ctx.lineWidth = 2;
   ctx.strokeRect(22, 24, 34, 126);
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 20px monospace';
+  ctx.font = 'bold 22px monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('0', 39, 87);
 
   // 12x3 number grid
-  const redNumbers = new Set([
-    1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36,
-  ]);
   const cellW = 35;
   const cellH = 42;
   for (let col = 0; col < 12; col++) {
@@ -1019,13 +1018,13 @@ function createRouletteFeltTexture(): THREE.CanvasTexture {
       const num = col * 3 + (3 - row);
       const x = 58 + col * cellW;
       const y = 24 + row * cellH;
-      ctx.fillStyle = redNumbers.has(num) ? '#b01e2b' : '#16161c';
+      ctx.fillStyle = getRouletteColor(num) === 'red' ? '#b01e2b' : '#16161c';
       ctx.fillRect(x, y, cellW, cellH);
       ctx.strokeStyle = '#d4af37';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(x, y, cellW, cellH);
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 13px monospace';
+      ctx.font = 'bold 14px monospace';
       ctx.fillText(String(num), x + cellW / 2, y + cellH / 2);
     }
   }
@@ -1039,7 +1038,7 @@ function createRouletteFeltTexture(): THREE.CanvasTexture {
     ctx.lineWidth = 2;
     ctx.strokeRect(x, 152, dozenW, 38);
     ctx.fillStyle = '#ffe599';
-    ctx.font = 'bold 14px serif';
+    ctx.font = 'bold 15px serif';
     ctx.fillText(dozenLabels[i], x + dozenW / 2, 171);
   }
 
@@ -1070,39 +1069,69 @@ function createRouletteFeltTexture(): THREE.CanvasTexture {
 
 function createRouletteWheelTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 1024;
+  canvas.height = 1024;
   const ctx = canvas.getContext('2d')!;
 
-  const cx = 128;
-  const cy = 128;
-  const segments = 37;
+  const cx = 512;
+  const cy = 512;
+  const segments = EUROPEAN_WHEEL_ORDER.length;
   const slice = (Math.PI * 2) / segments;
 
   ctx.fillStyle = '#2d180c';
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  // Outer wooden/brass ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, 496, 0, Math.PI * 2);
+  ctx.fillStyle = '#3d2010';
+  ctx.fill();
 
   for (let i = 0; i < segments; i++) {
+    const num = EUROPEAN_WHEEL_ORDER[i];
+    const color = getRouletteColor(num);
     const a0 = i * slice;
     const a1 = (i + 1) * slice;
+    const mid = (a0 + a1) / 2;
+
+    // Outer number ring + inner pocket wedge
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, 120, a0, a1);
+    ctx.arc(cx, cy, 476, a0, a1);
     ctx.closePath();
-    ctx.fillStyle = i === 0 ? '#128a46' : i % 2 === 1 ? '#b01e2b' : '#15161c';
+    ctx.fillStyle =
+      color === 'green' ? '#128a46' : color === 'red' ? '#b81d2c' : '#15161c';
     ctx.fill();
     ctx.strokeStyle = '#d4af37';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 3;
     ctx.stroke();
+
+    // Printed pocket number near outer rim of wheel
+    ctx.save();
+    ctx.translate(cx + Math.cos(mid) * 412, cy + Math.sin(mid) * 412);
+    ctx.rotate(mid + Math.PI / 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(num), 0, 0);
+    ctx.restore();
   }
 
-  // Inner brass & wood center ring
+  // Pocket divider ring between numbers and inner ball pockets
   ctx.beginPath();
-  ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 360, 0, Math.PI * 2);
+  ctx.strokeStyle = '#d4af37';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+
+  // Inner brass & wood center cone
+  ctx.beginPath();
+  ctx.arc(cx, cy, 224, 0, Math.PI * 2);
   ctx.fillStyle = '#4a2614';
   ctx.fill();
   ctx.strokeStyle = '#d4af37';
-  ctx.lineWidth = 5;
+  ctx.lineWidth = 10;
   ctx.stroke();
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -1582,33 +1611,33 @@ function buildRouletteTable(): THREE.Group {
     group.add(baseRing);
   }
 
-  // Long casino table body
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(2.88, 0.18, 1.36), woodMat);
+  // Extended casino table body (3.60m x 1.60m) for larger numbered wheel & readable felt
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.18, 1.6), woodMat);
   frame.position.set(0, 0.83, 0);
   group.add(frame);
 
   // Gold perimeter rails
-  for (const sz of [-0.68, 0.68]) {
+  for (const sz of [-0.8, 0.8]) {
     const rail = new THREE.Mesh(
-      new THREE.BoxGeometry(2.92, 0.04, 0.04),
+      new THREE.BoxGeometry(3.64, 0.045, 0.045),
       goldMat,
     );
-    rail.position.set(0, 0.93, sz);
+    rail.position.set(0, 0.935, sz);
     group.add(rail);
   }
-  for (const sx of [-1.44, 1.44]) {
+  for (const sx of [-1.8, 1.8]) {
     const rail = new THREE.Mesh(
-      new THREE.BoxGeometry(0.04, 0.04, 1.4),
+      new THREE.BoxGeometry(0.045, 0.045, 1.64),
       goldMat,
     );
-    rail.position.set(sx, 0.93, 0);
+    rail.position.set(sx, 0.935, 0);
     group.add(rail);
   }
 
-  // Green betting felt on right two-thirds
+  // Green betting felt on right two-thirds (2.12m x 1.24m centered at x = 0.62)
   const feltTex = createRouletteFeltTexture();
   const felt = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.74, 1.08),
+    new THREE.PlaneGeometry(2.12, 1.24),
     new THREE.MeshStandardMaterial({
       map: feltTex,
       roughness: 0.9,
@@ -1616,35 +1645,45 @@ function buildRouletteTable(): THREE.Group {
     }),
   );
   felt.rotation.x = -Math.PI / 2;
-  felt.position.set(0.45, 0.925, 0);
+  felt.position.set(0.62, 0.925, 0);
   group.add(felt);
 
-  // 3D recessed wooden wheel basin on left side (x = -0.88)
-  const wheelX = -0.88;
+  // Physical brass "CLEAR BETS" plaque on the right end of the table
+  const clearPlaque = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.04, 0.36),
+    goldMat,
+  );
+  clearPlaque.name = 'roulette_clear_bets';
+  clearPlaque.userData.rouletteClearPlaque = true;
+  clearPlaque.position.set(1.74, 0.945, 0);
+  group.add(clearPlaque);
+
+  // Larger 3D recessed wooden wheel basin on left side (x = -1.08)
+  const wheelX = -1.08;
   const basinOuter = new THREE.Mesh(
-    new THREE.TorusGeometry(0.42, 0.06, 10, 28),
+    new THREE.TorusGeometry(0.58, 0.075, 12, 36),
     darkWoodMat,
   );
   basinOuter.rotation.x = Math.PI / 2;
-  basinOuter.position.set(wheelX, 0.95, 0);
+  basinOuter.position.set(wheelX, 0.96, 0);
   group.add(basinOuter);
 
   const basinRimGold = new THREE.Mesh(
-    new THREE.TorusGeometry(0.46, 0.018, 8, 28),
+    new THREE.TorusGeometry(0.63, 0.022, 8, 36),
     goldMat,
   );
   basinRimGold.rotation.x = Math.PI / 2;
-  basinRimGold.position.set(wheelX, 0.97, 0);
+  basinRimGold.position.set(wheelX, 0.985, 0);
   group.add(basinRimGold);
 
   const basinFloor = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.4, 0.36, 0.04, 24),
+    new THREE.CylinderGeometry(0.55, 0.5, 0.04, 32),
     darkWoodMat,
   );
   basinFloor.position.set(wheelX, 0.915, 0);
   group.add(basinFloor);
 
-  // Spinning inner wheel group (tagged for Task 7 Roulette controller)
+  // Spinning inner wheel group (larger 0.50m radius with printed 0-36 numbers)
   const wheelGroup = new THREE.Group();
   wheelGroup.name = 'roulette_wheel';
   wheelGroup.userData.rouletteWheel = true;
@@ -1652,10 +1691,10 @@ function buildRouletteTable(): THREE.Group {
 
   const wheelTex = createRouletteWheelTexture();
   const wheelDisc = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.35, 0.35, 0.025, 32),
+    new THREE.CylinderGeometry(0.5, 0.5, 0.025, 48),
     [
       goldMat,
-      new THREE.MeshStandardMaterial({ map: wheelTex, roughness: 0.4 }),
+      new THREE.MeshStandardMaterial({ map: wheelTex, roughness: 0.38 }),
       darkWoodMat,
     ],
   );
@@ -1663,40 +1702,53 @@ function buildRouletteTable(): THREE.Group {
 
   // Brass center turret & 4 cross-spokes so spinning is unmistakably visible
   const turret = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.04, 0.09, 0.14, 12),
+    new THREE.CylinderGeometry(0.055, 0.125, 0.16, 14),
     goldMat,
   );
-  turret.position.y = 0.07;
+  turret.position.y = 0.08;
   wheelGroup.add(turret);
 
-  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 10), goldMat);
-  finial.position.y = 0.15;
+  const finial = new THREE.Mesh(
+    new THREE.SphereGeometry(0.05, 12, 12),
+    goldMat,
+  );
+  finial.position.y = 0.175;
   wheelGroup.add(finial);
 
   for (let i = 0; i < 4; i++) {
     const spoke = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.008, 0.008, 0.22, 6),
+      new THREE.CylinderGeometry(0.01, 0.01, 0.3, 6),
       goldMat,
     );
     spoke.rotation.z = Math.PI / 2;
     spoke.rotation.y = (i * Math.PI) / 4;
-    spoke.position.y = 0.09;
+    spoke.position.y = 0.105;
     wheelGroup.add(spoke);
   }
 
   group.add(wheelGroup);
 
-  // 3 individually raycastable seat stool markers along front (+Z)
-  const seatXs = [-0.78, 0.12, 0.96];
+  // 6 individually raycastable seat stool markers — 3 on +Z side and 3 on -Z side
+  const seatXs = [-1.05, 0.12, 1.18];
   seatXs.forEach((sx, idx) => {
-    const seat = buildCasinoSeatMarker(
+    const frontSeat = buildCasinoSeatMarker(
       `roulette_seat_${idx}`,
       idx,
       sx,
-      0.96,
+      1.12,
       0x8b1526,
     );
-    group.add(seat);
+    group.add(frontSeat);
+
+    const backSeat = buildCasinoSeatMarker(
+      `roulette_seat_${idx + 3}`,
+      idx + 3,
+      sx,
+      -1.12,
+      0x8b1526,
+    );
+    backSeat.rotation.y = Math.PI;
+    group.add(backSeat);
   });
 
   return group;
@@ -2384,10 +2436,12 @@ function buildBathroomStall(): THREE.Group {
   headrail.position.set(0, 2.05, 0.72);
   group.add(headrail);
 
-  // Stall door (slightly ajar for depth)
+  // Interactive hinged stall door (starts closed; swings open on E)
   const doorPivot = new THREE.Group();
+  doorPivot.name = 'stall_door_pivot';
+  doorPivot.userData.stallDoorPivot = true;
   doorPivot.position.set(-0.58, 1.15, 0.72);
-  doorPivot.rotation.y = 0.16;
+  doorPivot.rotation.y = 0;
 
   const doorPanel = new THREE.Mesh(
     new THREE.BoxGeometry(1.12, 1.72, 0.05),

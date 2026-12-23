@@ -147,9 +147,10 @@ All 5 share the standardized large viewport, 1-life default, `Space`-to-start, l
    - Patrol/roam the arcade like regular NPCs, but in much smaller numbers.
    - **Pursuit AI:** Direct line of sight to a wanted player → sprint directly toward them with **unlimited stamina**. If line of sight is broken → move to the player's **last known location**.
    - **Memory:** Once security has a player's description, they remember it for the **remainder of the shift** unless the player changes their appearance.
-3. **Disguises & Arcade Bathroom**
-   - Players use the **arcade bathroom** to change clothes and equip disguises.
+3. **Disguises & Enclosed Restroom Stalls**
+   - Players use the **enclosed arcade restroom** (with interactive entrance door and individual interactive stall doors) to privately change clothes and equip disguises inside a stall.
    - Changing clothes does **NOT** stop an active pursuit if a security guard still has direct line of sight.
+   - **Witnesses & Guard Questioning (New V3 Idea):** If an NPC witnesses a player changing disguises, that NPC can report it to security; security guards can question NPCs about whether they've seen a particular person.
 4. **Lucky Lounge Sketchy Ecosystem**
    - **Loan Shark** sits in the Lucky Lounge as the gambling boss.
    - A **Shady Vendor NPC** in the Lucky Lounge sells disguises in exchange for Cash.

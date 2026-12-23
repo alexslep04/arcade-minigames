@@ -23,8 +23,11 @@ export class PhysicsWorld {
   private constructor(world: RAPIER.World) {
     this.world = world;
 
-    // Expanded ground plane box covering the 28m x 22m arcade floor with margin
-    this.addStaticBox(0, -0.25, 0, 16, 0.25, 14);
+    // Expanded ground plane box covering the 28m x 22m arcade floor with margin.
+    // Top face sits at y = -0.05 (matching the 0.05m character controller skin offset)
+    // so the player capsule bottom at y = 0.0 never penetrates the floor skin and
+    // horizontal walking stays completely jitter-free.
+    this.addStaticBox(0, -0.3, 0, 16, 0.25, 14);
 
     const bodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
       0,
@@ -60,19 +63,30 @@ export class PhysicsWorld {
     hx: number,
     hy: number,
     hz: number,
-  ): void {
+  ): RAPIER.Collider {
     const colliderDesc = RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(
       cx,
       cy,
       cz,
     );
-    this.world.createCollider(colliderDesc);
+    return this.world.createCollider(colliderDesc);
+  }
+
+  setColliderEnabled(collider: RAPIER.Collider, enabled: boolean): void {
+    collider.setEnabled(enabled);
   }
 
   movePlayer(desiredDelta: THREE.Vector3): THREE.Vector3 {
+    // Keep strictly horizontal grounded movement free of vertical floor depenetration jitter
+    const moveY =
+      desiredDelta.y === 0 &&
+      this.playerBody.translation().y <= PLAYER_CENTER_Y + 0.005
+        ? 0
+        : desiredDelta.y;
+
     this.controller.computeColliderMovement(this.playerCollider, {
       x: desiredDelta.x,
-      y: desiredDelta.y,
+      y: moveY,
       z: desiredDelta.z,
     });
 
@@ -80,7 +94,10 @@ export class PhysicsWorld {
     const current = this.playerBody.translation();
 
     const nextX = current.x + corrected.x;
-    const nextY = Math.max(PLAYER_CENTER_Y, current.y + corrected.y);
+    const nextY =
+      moveY === 0
+        ? PLAYER_CENTER_Y
+        : Math.max(PLAYER_CENTER_Y, current.y + corrected.y);
     const nextZ = current.z + corrected.z;
 
     this.playerBody.setNextKinematicTranslation({

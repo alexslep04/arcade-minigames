@@ -6,10 +6,11 @@ import { SlotsView } from '../../src/minigames/slotsView';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { Action, GameState, SlotSymbol } from '../../src/sim/types';
+import { InteractableManager } from '../../src/world/interactables';
 import { RouletteTable3D } from '../../src/world/rouletteTable3d';
 
 function buildTestRouletteTableMesh(
-  pos: [number, number, number] = [8.6, 0, 3.6],
+  pos: [number, number, number] = [8.9, 0, 4.2],
   rotY = Math.PI,
 ): { table: THREE.Group; wheel: THREE.Group } {
   const table = new THREE.Group();
@@ -19,16 +20,22 @@ function buildTestRouletteTableMesh(
   const wheel = new THREE.Group();
   wheel.name = 'roulette_wheel';
   wheel.userData.rouletteWheel = true;
-  wheel.position.set(-0.88, 0.945, 0);
+  wheel.position.set(-1.08, 0.945, 0);
   table.add(wheel);
 
-  const seatXs = [-0.78, 0.12, 0.96];
+  const seatXs = [-1.05, 0.12, 1.18];
   seatXs.forEach((sx, idx) => {
-    const seat = new THREE.Group();
-    seat.name = `roulette_seat_${idx}`;
-    seat.userData.seatIndex = idx;
-    seat.position.set(sx, 0, 0.96);
-    table.add(seat);
+    const frontSeat = new THREE.Group();
+    frontSeat.name = `roulette_seat_${idx}`;
+    frontSeat.userData.seatIndex = idx;
+    frontSeat.position.set(sx, 0, 1.12);
+    table.add(frontSeat);
+
+    const backSeat = new THREE.Group();
+    backSeat.name = `roulette_seat_${idx + 3}`;
+    backSeat.userData.seatIndex = idx + 3;
+    backSeat.position.set(sx, 0, -1.12);
+    table.add(backSeat);
   });
 
   return { table, wheel };
@@ -136,79 +143,91 @@ function createMockSound(): SoundManager {
 }
 
 describe('RouletteTable3D', () => {
-  it('computes 3 world-space seat anchors with standUpPos strictly outside collider + capsule + 0.40m clearance', () => {
-    // Matches scene.ts: Roulette table at (8.6, 0, 3.6), rotY = Math.PI, collider half-extents (1.46, 0.5, 0.70)
-    const { table } = buildTestRouletteTableMesh([8.6, 0, 3.6], Math.PI);
+  it('computes 6 world-space seat anchors on both sides with standUpPos strictly outside extended collider + capsule + 0.40m clearance', () => {
+    // Matches scene.ts: Extended Roulette table at (8.9, 0, 4.2), rotY = Math.PI, collider half-extents (1.84, 0.5, 0.84)
+    const { table } = buildTestRouletteTableMesh([8.9, 0, 4.2], Math.PI);
     const r3d = new RouletteTable3D(table);
 
     const seats = r3d.getSeats();
-    expect(seats).toHaveLength(3);
+    expect(seats).toHaveLength(6);
     expect(seats.map((s) => s.id)).toEqual([
       'roulette_seat_0',
       'roulette_seat_1',
       'roulette_seat_2',
+      'roulette_seat_3',
+      'roulette_seat_4',
+      'roulette_seat_5',
     ]);
-    expect(r3d.getSeatByIndex(2)?.id).toBe('roulette_seat_2');
-    expect(r3d.getSeatByIndex(5)).toBeUndefined();
+    expect(r3d.getSeatByIndex(5)?.id).toBe('roulette_seat_5');
+    expect(r3d.getSeatByIndex(6)).toBeUndefined();
 
-    // Local +Z rotated by Math.PI maps to world -Z (North of table).
-    // Collider North edge = 3.6 - 0.70 = 2.90.
-    // Capsule radius (0.35) + offset (0.05) + 0.40m clearance = 0.80m -> standUpPos.z <= 2.90 - 0.80 = 2.10
-    const colliderMinZ = 3.6 - 0.7;
-    const maxSafeZ = colliderMinZ - (0.35 + 0.05 + 0.4);
+    // Local +Z (seats 0..2) rotated by Math.PI maps to world -Z (North): z <= 4.2 - 0.84 - 0.80 = 2.56
+    // Local -Z (seats 3..5) rotated by Math.PI maps to world +Z (South): z >= 4.2 + 0.84 + 0.80 = 5.84
+    const maxSafeNorthZ = 4.2 - 0.84 - (0.35 + 0.05 + 0.4);
+    const minSafeSouthZ = 4.2 + 0.84 + (0.35 + 0.05 + 0.4);
 
-    for (const seat of seats) {
+    for (const seat of seats.slice(0, 3)) {
       expect(seat.standUpPos.y).toBeCloseTo(0, 5);
-      expect(seat.standUpPos.z).toBeLessThanOrEqual(maxSafeZ);
+      expect(seat.standUpPos.z).toBeLessThanOrEqual(maxSafeNorthZ);
       expect(Math.abs(seat.standUpYaw)).toBeCloseTo(Math.PI, 4);
     }
-
-    // Also verify unrotated placement (rotY = 0): standUpPos.z >= 0 + 0.70 + 0.80 = 1.50
-    const { table: unrotated } = buildTestRouletteTableMesh([0, 0, 0], 0);
-    const unrotatedR3d = new RouletteTable3D(unrotated);
-    for (const seat of unrotatedR3d.getSeats()) {
-      expect(seat.standUpPos.z).toBeGreaterThanOrEqual(0.7 + 0.35 + 0.05 + 0.4);
+    for (const seat of seats.slice(3, 6)) {
+      expect(seat.standUpPos.y).toBeCloseTo(0, 5);
+      expect(seat.standUpPos.z).toBeGreaterThanOrEqual(minSafeSouthZ);
       expect(seat.standUpYaw).toBeCloseTo(0, 4);
     }
 
+    // Register direct physical felt betting zones, wheel spin, and clear plaque
+    const interactables = new InteractableManager();
+    r3d.registerDirectInteractables(interactables);
+    const hitZones = table.getObjectByName('roulette_direct_hit_zones');
+    expect(hitZones).toBeDefined();
+    // 37 straight numbers + 3 dozens + 6 outside + 1 wheel spin + 1 fallback clear = 48
+    expect(hitZones!.children.length).toBeGreaterThanOrEqual(47);
+
     r3d.dispose();
-    unrotatedR3d.dispose();
   });
 
-  it('spins wheel and counter-orbiting ball, invokes onSpinComplete once, and supports cancelSpinAnimation', () => {
+  it('spins wheel and counter-orbiting ball over 5.5s, hides winning pocket until landing, and supports cancelSpinAnimation', () => {
     const { table, wheel } = buildTestRouletteTableMesh();
     const r3d = new RouletteTable3D(table);
 
     const ball = wheel.getObjectByName('roulette_ball') as THREE.Mesh;
+    const indicator = wheel.getObjectByName('roulette_pocket_indicator')!;
     expect(ball).toBeDefined();
+    expect(indicator).toBeDefined();
     expect(r3d.isSpinning()).toBe(false);
 
     const onComplete = vi.fn();
     r3d.startSpinAnimation(17, onComplete);
     expect(r3d.isSpinning()).toBe(true);
+    // Winning pocket indicator must NOT spoil the result before the ball lands
+    expect(indicator.visible).toBe(false);
 
     const startWheelY = wheel.rotation.y;
 
-    // Advance partway through the 2.4s spin
-    r3d.update(0.6);
+    // Advance partway through the 5.5s spin
+    r3d.update(2.0);
     expect(r3d.isSpinning()).toBe(true);
+    expect(indicator.visible).toBe(false);
     expect(wheel.rotation.y).toBeGreaterThan(startWheelY + 1);
     expect(onComplete).not.toHaveBeenCalled();
 
-    // Advance past completion
-    for (let i = 0; i < 25; i++) {
+    // Advance past 5.5s completion
+    for (let i = 0; i < 40; i++) {
       r3d.update(0.1);
     }
     expect(r3d.isSpinning()).toBe(false);
+    expect(indicator.visible).toBe(true);
     expect(onComplete).toHaveBeenCalledTimes(1);
 
     // Extra updates never re-fire onSpinComplete
     r3d.update(1.0);
     expect(onComplete).toHaveBeenCalledTimes(1);
 
-    // Ball settled at pocket radius ~0.255
+    // Ball settled at pocket radius ~0.305 (inside colored pocket below printed number)
     const settledRadius = Math.hypot(ball.position.x, ball.position.z);
-    expect(settledRadius).toBeCloseTo(0.255, 3);
+    expect(settledRadius).toBeCloseTo(0.305, 3);
 
     // cancelSpinAnimation cleanly aborts without invoking callback
     const cancelledCb = vi.fn();
@@ -217,7 +236,7 @@ describe('RouletteTable3D', () => {
     r3d.update(0.5);
     r3d.cancelSpinAnimation();
     expect(r3d.isSpinning()).toBe(false);
-    r3d.update(5.0);
+    r3d.update(6.0);
     expect(cancelledCb).not.toHaveBeenCalled();
 
     // dispose removes overlay & ball cleanly
@@ -230,9 +249,9 @@ describe('RouletteTable3D', () => {
     const { table, wheel } = buildTestRouletteTableMesh();
     const r3d = new RouletteTable3D(table);
 
-    // Spin and settle onto winningNumber = 0 (green slot 0, canvas angle = 0.5 * 2pi/37)
+    // Spin and settle past 5.5s onto winningNumber = 0 (green slot 0, canvas angle = 0.5 * 2pi/37)
     r3d.startSpinAnimation(0, vi.fn());
-    r3d.update(3.0);
+    r3d.update(6.0);
 
     const ball = wheel.getObjectByName('roulette_ball') as THREE.Mesh;
     const indicator = wheel.getObjectByName('roulette_pocket_indicator')!;
@@ -240,7 +259,7 @@ describe('RouletteTable3D', () => {
     const canvasAngle = 0.5 * slice;
 
     // Inspect an actual CylinderGeometry top-cap vertex at the closest UV to canvasAngle (flipY = true)
-    const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.025, 370);
+    const wheelGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.025, 370);
     const posAttr = wheelGeo.getAttribute('position');
     const uvAttr = wheelGeo.getAttribute('uv');
     const targetU = 0.5 + 0.5 * Math.cos(canvasAngle);
@@ -252,7 +271,7 @@ describe('RouletteTable3D', () => {
       const y = posAttr.getY(i);
       const x = posAttr.getX(i);
       const z = posAttr.getZ(i);
-      if (y <= 0 || Math.hypot(x, z) < 0.3) continue; // outer rim of top cap
+      if (y <= 0 || Math.hypot(x, z) < 0.45) continue; // outer rim of top cap
       const du = uvAttr.getX(i) - targetU;
       const dv = uvAttr.getY(i) - targetV;
       const distSq = du * du + dv * dv;
