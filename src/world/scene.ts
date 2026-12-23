@@ -117,7 +117,7 @@ export const TOKEN_TAP_BAR_LAYOUT = {
   counterX: -27.4,
   counterHalfX: 0.44,
   counterZ: 12.0,
-  counterHalfZ: 2.6,
+  counterHalfZ: 2.22,
   bartenderX: -28.25,
   bartenderHalfX: 0.35,
   bartenderZ: 12.0,
@@ -1871,11 +1871,11 @@ export class ArcadeWorld {
       physics.addStaticBox(vp.x, 1.0, vp.z, 0.46, 1.0, 0.5);
     }
 
-    // Waiting Benches (North Grand Lobby & Central Hall perimeter)
+    // Waiting Benches (North Grand Lobby & South Hall off-center)
     const benchPlacements: Array<{ x: number; z: number; rotY: number }> = [
       { x: -10.5, z: -21.8, rotY: 0 },
       { x: 8.0, z: -21.8, rotY: 0 },
-      { x: -1.0, z: 14.5, rotY: Math.PI },
+      { x: 4.5, z: 14.5, rotY: Math.PI },
     ];
     for (const bp of benchPlacements) {
       const bench = await assets.instantiate('arcade_bench');

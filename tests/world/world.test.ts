@@ -843,6 +843,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     } = TOKEN_TAP_BAR_LAYOUT;
 
     expect(stoolZPositions).toHaveLength(4);
+    expect(counterHalfZ).toBeCloseTo(2.22, 4);
 
     // Center gap between middle stools must comfortably fit player capsule (>= 1.2m)
     const centerGap =
