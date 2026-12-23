@@ -1,15 +1,27 @@
 import './style.css';
 
 import { SoundManager } from './audio/sfx';
+import { AsteroidsMinigame } from './minigames/asteroids';
+import { BaccaratView } from './minigames/baccaratView';
 import { BlackjackView } from './minigames/blackjackView';
 import { BrickBreakerMinigame } from './minigames/brickBreaker';
+import { CrossyLaneMinigame } from './minigames/crossyLane';
+import { DiceView } from './minigames/diceView';
+import { DinoRunnerMinigame } from './minigames/dinoRunner';
+import { FlappyNeonMinigame } from './minigames/flappyNeon';
 import { LaserDodgeMinigame } from './minigames/laserDodge';
+import { MemoryMatrixMinigame } from './minigames/memoryMatrix';
+import { MissileCommandMinigame } from './minigames/missileCommand';
+import { PacMazeMinigame } from './minigames/pacMaze';
 import { PongBlitzMinigame } from './minigames/pongBlitz';
+import { ReactionRushMinigame } from './minigames/reactionRush';
+import { RhythmBeatMinigame } from './minigames/rhythmBeat';
 import { RouletteView } from './minigames/rouletteView';
 import { SlotsView } from './minigames/slotsView';
 import { SnakeMinigame } from './minigames/snake';
 import { SpaceShooterMinigame } from './minigames/spaceShooter';
 import { StackAttackMinigame } from './minigames/stackAttack';
+import { TargetGalleryMinigame } from './minigames/targetGallery';
 import type { MinigameController, MinigameResult } from './minigames/types';
 import { WhackAMoleMinigame } from './minigames/whackAMole';
 import {
@@ -30,6 +42,8 @@ import {
 import { getRouletteColor } from './sim/roulette';
 import type {
   Action,
+  BaccaratBetTarget,
+  DiceBetTarget,
   DrinkId,
   GameState,
   MachineId,
@@ -43,7 +57,9 @@ import { ShiftReportModal } from './ui/shiftReport';
 import { UpgradeShopModal } from './ui/upgradeShop';
 import { BlackjackTable3D } from './world/blackjackTable3d';
 import {
+  isBaccaratSeatId,
   isBlackjackSeatId,
+  isDiceSeatId,
   isDoorInteractableId,
   isMachineInteractableId,
   isOutOfOrderId,
@@ -67,6 +83,8 @@ type AppMode =
   | 'minigame'
   | 'blackjack'
   | 'roulette'
+  | 'baccarat'
+  | 'high_low_dice'
   | 'slots'
   | 'shop'
   | 'bar'
@@ -93,21 +111,17 @@ const MINIGAME_FACTORIES: Record<MachineId, MinigameFactory> = {
     new StackAttackMinigame(sound, onComplete),
   laser_dodge: (sound, onComplete) => new LaserDodgeMinigame(sound, onComplete),
   pong_blitz: (sound, onComplete) => new PongBlitzMinigame(sound, onComplete),
-  // Temporary fallback minigame factories until Tasks 2, 3 & 7 implement and wire the 10 V2C-2 games
-  asteroids: (sound, onComplete) => new SpaceShooterMinigame(sound, onComplete),
-  flappy_neon: (sound, onComplete) => new LaserDodgeMinigame(sound, onComplete),
-  pac_maze: (sound, onComplete) => new SnakeMinigame(sound, onComplete),
-  crossy_lane: (sound, onComplete) => new WhackAMoleMinigame(sound, onComplete),
-  missile_command: (sound, onComplete) =>
-    new SpaceShooterMinigame(sound, onComplete),
-  reaction_rush: (sound, onComplete) => new PongBlitzMinigame(sound, onComplete),
-  dino_runner: (sound, onComplete) => new SnakeMinigame(sound, onComplete),
-  memory_matrix: (sound, onComplete) =>
-    new StackAttackMinigame(sound, onComplete),
-  target_gallery: (sound, onComplete) =>
-    new WhackAMoleMinigame(sound, onComplete),
-  rhythm_beat: (sound, onComplete) =>
-    new BrickBreakerMinigame(sound, onComplete),
+  asteroids: (_sound, onComplete) => new AsteroidsMinigame(onComplete),
+  flappy_neon: (_sound, onComplete) => new FlappyNeonMinigame(onComplete),
+  pac_maze: (_sound, onComplete) => new PacMazeMinigame(onComplete),
+  crossy_lane: (_sound, onComplete) => new CrossyLaneMinigame(onComplete),
+  missile_command: (_sound, onComplete) =>
+    new MissileCommandMinigame(onComplete),
+  reaction_rush: (_sound, onComplete) => new ReactionRushMinigame(onComplete),
+  dino_runner: (_sound, onComplete) => new DinoRunnerMinigame(onComplete),
+  memory_matrix: (_sound, onComplete) => new MemoryMatrixMinigame(onComplete),
+  target_gallery: (_sound, onComplete) => new TargetGalleryMinigame(onComplete),
+  rhythm_beat: (_sound, onComplete) => new RhythmBeatMinigame(onComplete),
 };
 
 function createMinigame(
@@ -194,6 +208,129 @@ async function bootstrap(): Promise<void> {
   const blackjackView = new BlackjackView(sound);
   const rouletteView = new RouletteView(sound);
   const slotsView = new SlotsView(sound);
+  const baccaratView = new BaccaratView({
+    onBet: (target: BaccaratBetTarget, betCents: number) => {
+      if (state.phase !== 'shift') return;
+      const prevPhase = state.players[LOCAL_PLAYER_ID]?.baccarat.phase;
+      applyAction({
+        type: 'BACCARAT_BET',
+        playerId: LOCAL_PLAYER_ID,
+        target,
+        betCents,
+      });
+      const player = state.players[LOCAL_PLAYER_ID];
+      if (!player) return;
+      world?.getBaccaratTable().syncHand(player.baccarat);
+      if (prevPhase === 'betting' && player.baccarat.phase === 'resolved') {
+        if (player.baccarat.payoutCents > player.baccarat.betCents) {
+          sound.playWin();
+        } else if (player.baccarat.payoutCents === player.baccarat.betCents) {
+          sound.playCoinInsert();
+        } else {
+          sound.playLose();
+        }
+      } else {
+        sound.playLose();
+      }
+      baccaratView.update(player.baccarat, player.cashCents);
+    },
+    onReset: () => {
+      applyAction({ type: 'BACCARAT_RESET', playerId: LOCAL_PLAYER_ID });
+      const player = state.players[LOCAL_PLAYER_ID];
+      if (!player) return;
+      sound.playUiClick();
+      world?.getBaccaratTable().syncHand(player.baccarat);
+      baccaratView.update(player.baccarat, player.cashCents);
+    },
+    onExit: () => {
+      sound.playUiClick();
+      closeBaccarat(true);
+    },
+  });
+  const diceView = new DiceView({
+    onRoll: (target: DiceBetTarget, betCents: number) => {
+      if (state.phase !== 'shift') return;
+      const diceTable = world?.getDiceTable();
+      if (diceTable?.isRolling()) return;
+
+      const prevPhase = state.players[LOCAL_PLAYER_ID]?.highLowDice.phase;
+      applyAction({
+        type: 'DICE_ROLL',
+        playerId: LOCAL_PLAYER_ID,
+        target,
+        betCents,
+      });
+      const updatedPlayer = state.players[LOCAL_PLAYER_ID];
+      if (!updatedPlayer) return;
+
+      if (
+        prevPhase !== 'betting' ||
+        updatedPlayer.highLowDice.phase !== 'resolved' ||
+        !updatedPlayer.highLowDice.dice
+      ) {
+        sound.playLose();
+        diceView.update(
+          updatedPlayer.highLowDice,
+          updatedPlayer.cashCents,
+          diceTable?.isRolling() ?? false,
+        );
+        return;
+      }
+
+      sound.playCoinInsert();
+      const rolledDice = updatedPlayer.highLowDice.dice;
+      if (diceTable) {
+        diceTable.startRoll(rolledDice, () => {
+          if (mode !== 'high_low_dice') return;
+          const latestPlayer = state.players[LOCAL_PLAYER_ID];
+          if (!latestPlayer) return;
+          if (latestPlayer.highLowDice.won) {
+            sound.playWin();
+          } else {
+            sound.playLose();
+          }
+          diceView.update(
+            latestPlayer.highLowDice,
+            latestPlayer.cashCents,
+            false,
+          );
+        });
+        diceView.update(
+          updatedPlayer.highLowDice,
+          Math.max(
+            0,
+            updatedPlayer.cashCents - updatedPlayer.highLowDice.payoutCents,
+          ),
+          true,
+        );
+      } else {
+        if (updatedPlayer.highLowDice.won) {
+          sound.playWin();
+        } else {
+          sound.playLose();
+        }
+        diceView.update(
+          updatedPlayer.highLowDice,
+          updatedPlayer.cashCents,
+          false,
+        );
+      }
+    },
+    onReset: () => {
+      const diceTable = world?.getDiceTable();
+      if (diceTable?.isRolling()) return;
+      applyAction({ type: 'DICE_RESET', playerId: LOCAL_PLAYER_ID });
+      diceTable?.reset();
+      const player = state.players[LOCAL_PLAYER_ID];
+      if (!player) return;
+      sound.playUiClick();
+      diceView.update(player.highLowDice, player.cashCents, false);
+    },
+    onExit: () => {
+      sound.playUiClick();
+      closeHighLowDice(true);
+    },
+  });
 
   let state: GameState = createInitialState();
   let mode: AppMode = 'title';
@@ -360,6 +497,38 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const closeBaccarat = (requestLock = true): void => {
+    if (mode !== 'baccarat') return;
+    const player = state.players[LOCAL_PLAYER_ID];
+    if (player?.baccarat.phase === 'resolved') {
+      applyAction({ type: 'BACCARAT_RESET', playerId: LOCAL_PLAYER_ID });
+    }
+    const updatedPlayer = state.players[LOCAL_PLAYER_ID];
+    if (updatedPlayer) {
+      world?.getBaccaratTable().syncHand(updatedPlayer.baccarat);
+    }
+    baccaratView.unmount();
+    standUpFromTable();
+    setMode('walking');
+    if (requestLock) {
+      world?.requestPointerLock();
+    }
+  };
+
+  const closeHighLowDice = (requestLock = true): void => {
+    if (mode !== 'high_low_dice') return;
+    diceView.unmount();
+    world?.getDiceTable().reset();
+    if (state.players[LOCAL_PLAYER_ID]?.highLowDice.phase === 'resolved') {
+      applyAction({ type: 'DICE_RESET', playerId: LOCAL_PLAYER_ID });
+    }
+    standUpFromTable();
+    setMode('walking');
+    if (requestLock) {
+      world?.requestPointerLock();
+    }
+  };
+
   const resumeFromPause = (): void => {
     if (mode !== 'pause') return;
     sound.playUiClick();
@@ -371,8 +540,11 @@ async function bootstrap(): Promise<void> {
   const handleShiftEnded = (): void => {
     unmountActiveMinigame();
     rouletteTable3d?.cancelSpinAnimation();
+    world?.getDiceTable().reset();
     blackjackView.unmount();
     rouletteView.unmount();
+    baccaratView.unmount();
+    diceView.unmount();
     unmountActiveSlots();
     standUpFromTable();
     blackjackTable3d?.syncState(
@@ -381,6 +553,10 @@ async function bootstrap(): Promise<void> {
       LOCAL_PLAYER_ID,
     );
     rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+    const playerAfter = state.players[LOCAL_PLAYER_ID];
+    if (playerAfter) {
+      world?.getBaccaratTable().syncHand(playerAfter.baccarat);
+    }
 
     if (upgradeShop.isOpen()) {
       upgradeShop.close();
@@ -459,6 +635,11 @@ async function bootstrap(): Promise<void> {
       LOCAL_PLAYER_ID,
     );
     rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+    world?.getDiceTable().reset();
+    const playerNext = state.players[LOCAL_PLAYER_ID];
+    if (playerNext) {
+      world?.getBaccaratTable().syncHand(playerNext.baccarat);
+    }
     shiftReportModal.hide();
     world?.resetPlayerPosition();
     setMode('walking');
@@ -477,8 +658,11 @@ async function bootstrap(): Promise<void> {
     sound.playUiClick();
     unmountActiveMinigame();
     rouletteTable3d?.cancelSpinAnimation();
+    world?.getDiceTable().reset();
     blackjackView.unmount();
     rouletteView.unmount();
+    baccaratView.unmount();
+    diceView.unmount();
     unmountActiveSlots();
     standUpFromTable();
     if (upgradeShop.isOpen()) {
@@ -505,6 +689,10 @@ async function bootstrap(): Promise<void> {
       LOCAL_PLAYER_ID,
     );
     rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+    const playerRestart = state.players[LOCAL_PLAYER_ID];
+    if (playerRestart) {
+      world?.getBaccaratTable().syncHand(playerRestart.baccarat);
+    }
     world?.resetPlayerPosition();
     setMode('walking');
     world?.requestPointerLock();
@@ -754,6 +942,18 @@ async function bootstrap(): Promise<void> {
           sound.playUiClick();
           closeRoulette(false);
         }
+        return;
+      }
+      if (mode === 'baccarat') {
+        event.preventDefault();
+        sound.playUiClick();
+        closeBaccarat(false);
+        return;
+      }
+      if (mode === 'high_low_dice') {
+        event.preventDefault();
+        sound.playUiClick();
+        closeHighLowDice(false);
         return;
       }
       if (mode === 'slots') {
@@ -1072,6 +1272,51 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (isBaccaratSeatId(hitId)) {
+      if (state.phase !== 'shift') return;
+      const anchor = world?.getBaccaratSeatAnchor(hitId);
+      const player = state.players[LOCAL_PLAYER_ID];
+      if (!player) return;
+
+      sound.playUiClick();
+      setMode('baccarat');
+      world?.exitPointerLock();
+
+      if (anchor && seatedTable && world) {
+        world.setCameraOverride(true);
+        seatedTable.sitAt(anchor, world.getCamera());
+      }
+
+      baccaratView.mount(minigameContainer);
+      world?.getBaccaratTable().syncHand(player.baccarat);
+      baccaratView.update(player.baccarat, player.cashCents);
+      return;
+    }
+
+    if (isDiceSeatId(hitId)) {
+      if (state.phase !== 'shift') return;
+      const anchor = world?.getDiceSeatAnchor(hitId);
+      const player = state.players[LOCAL_PLAYER_ID];
+      if (!player) return;
+
+      sound.playUiClick();
+      setMode('high_low_dice');
+      world?.exitPointerLock();
+
+      if (anchor && seatedTable && world) {
+        world.setCameraOverride(true);
+        seatedTable.sitAt(anchor, world.getCamera());
+      }
+
+      diceView.mount(minigameContainer);
+      diceView.update(
+        player.highLowDice,
+        player.cashCents,
+        world?.getDiceTable().isRolling() ?? false,
+      );
+      return;
+    }
+
     if (isSlotInteractableId(hitId)) {
       if (state.phase !== 'shift') return;
 
@@ -1125,8 +1370,11 @@ async function bootstrap(): Promise<void> {
         }
 
         rouletteTable3d?.cancelSpinAnimation();
+        world?.getDiceTable().reset();
         blackjackView.unmount();
         rouletteView.unmount();
+        baccaratView.unmount();
+        diceView.unmount();
         unmountActiveSlots();
         standUpFromTable();
         if (barModal.isOpen()) {
@@ -1189,6 +1437,11 @@ async function bootstrap(): Promise<void> {
       cashOverrideCents = Math.max(
         0,
         player.cashCents - player.roulette.lastPayoutCents,
+      );
+    } else if (world?.getDiceTable().isRolling() && player) {
+      cashOverrideCents = Math.max(
+        0,
+        player.cashCents - player.highLowDice.payoutCents,
       );
     } else if (mode === 'slots' && slotsView.isSpinning()) {
       cashOverrideCents = slotsView.getDisplayedCashCents(
