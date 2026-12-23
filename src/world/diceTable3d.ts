@@ -3,8 +3,9 @@ import type { DiceSeatId } from './interactables';
 import type { SeatAnchor } from './seatedTable';
 
 const TABLE_TOP_Y = 0.92;
-const PIT_FELT_Y = 0.87;
-const DIE_SIZE = 0.088;
+const TABLE_FELT_Y = TABLE_TOP_Y + 0.005;
+const PIT_FELT_Y = 0.935;
+export const DIE_SIZE = 0.088;
 const DIE_HALF = DIE_SIZE / 2;
 const ROLL_DURATION_SEC = 1.1;
 
@@ -12,7 +13,7 @@ const SEAT_LOCAL_XS = [-0.78, 0, 0.78] as const;
 const SEAT_LOCAL_Z = 0.94;
 const CAMERA_LOCAL_Y = 1.58;
 const CAMERA_LOCAL_Z = 0.96;
-const LOOK_AT_LOCAL_Y = 0.9;
+const LOOK_AT_LOCAL_Y = PIT_FELT_Y;
 const LOOK_AT_LOCAL_Z = 0.0;
 const STAND_UP_LOCAL_Z = 1.48;
 
@@ -597,11 +598,12 @@ export class DiceTable3D {
       this.trackGeometry(new THREE.PlaneGeometry(2.34, 1.1)),
       feltMat,
     );
+    felt.name = 'dice_table_felt';
     felt.rotation.x = -Math.PI / 2;
-    felt.position.set(0, TABLE_TOP_Y + 0.005, -0.02);
+    felt.position.set(0, TABLE_FELT_Y, -0.02);
     this.group.add(felt);
 
-    // Recessed felt-lined wooden-rimmed dice pit in center
+    // Felt-lined wooden-rimmed dice pit seated cleanly above the table felt
     const pitFloorMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: 0x0f5132,
@@ -609,11 +611,13 @@ export class DiceTable3D {
         metalness: 0.0,
       }),
     );
+    const pitThickness = PIT_FELT_Y - TABLE_FELT_Y;
     const pitFloor = new THREE.Mesh(
-      this.trackGeometry(new THREE.BoxGeometry(1.06, 0.02, 0.48)),
+      this.trackGeometry(new THREE.BoxGeometry(1.06, pitThickness, 0.48)),
       pitFloorMat,
     );
-    pitFloor.position.set(0, PIT_FELT_Y - 0.01, -0.04);
+    pitFloor.name = 'dice_pit_floor';
+    pitFloor.position.set(0, TABLE_FELT_Y + pitThickness / 2, -0.04);
     this.group.add(pitFloor);
 
     // Raised wooden pit walls framing the dice pit
@@ -625,12 +629,12 @@ export class DiceTable3D {
     );
     for (const wz of [-0.28, 0.2]) {
       const wall = new THREE.Mesh(longWallGeo, darkWoodMat);
-      wall.position.set(0, TABLE_TOP_Y + 0.04, wz);
+      wall.position.set(0, TABLE_FELT_Y + 0.06, wz);
       this.group.add(wall);
     }
     for (const wx of [-0.55, 0.55]) {
       const wall = new THREE.Mesh(shortWallGeo, darkWoodMat);
-      wall.position.set(wx, TABLE_TOP_Y + 0.04, -0.04);
+      wall.position.set(wx, TABLE_FELT_Y + 0.06, -0.04);
       this.group.add(wall);
     }
 

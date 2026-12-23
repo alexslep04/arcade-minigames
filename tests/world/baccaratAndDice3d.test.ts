@@ -12,7 +12,11 @@ import {
   type AssetId,
 } from '../../src/world/assets';
 import { BaccaratTable3D } from '../../src/world/baccaratTable3d';
-import { DIE_FACE_NORMALS, DiceTable3D } from '../../src/world/diceTable3d';
+import {
+  DIE_FACE_NORMALS,
+  DIE_SIZE,
+  DiceTable3D,
+} from '../../src/world/diceTable3d';
 import {
   InteractableManager,
   type BaccaratSeatId,
@@ -280,6 +284,17 @@ describe('DiceTable3D (Review Focus #2: animation-to-result integrity)', () => {
     expect(die1).toBeInstanceOf(THREE.Mesh);
     expect(die2).toBeInstanceOf(THREE.Mesh);
     expect(table.isRolling()).toBe(false);
+
+    // Pit floor and resting dice must sit cleanly above the table felt plane (zero clipping)
+    const felt = table.group.getObjectByName('dice_table_felt') as THREE.Mesh;
+    const pitFloor = table.group.getObjectByName('dice_pit_floor') as THREE.Mesh;
+    expect(felt).toBeDefined();
+    expect(pitFloor).toBeDefined();
+    expect(pitFloor.position.y).toBeGreaterThan(felt.position.y);
+
+    const dieHalf = DIE_SIZE / 2;
+    expect(die1.position.y - dieHalf).toBeGreaterThanOrEqual(felt.position.y);
+    expect(die2.position.y - dieHalf).toBeGreaterThanOrEqual(felt.position.y);
 
     table.dispose();
   });
