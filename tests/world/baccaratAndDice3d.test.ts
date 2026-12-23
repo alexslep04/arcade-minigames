@@ -17,6 +17,7 @@ import {
   DICE_PIT_RIM_HEIGHT,
   DICE_TABLE_FELT_Y,
   DICE_ZONES_CENTER_Z,
+  DICE_ZONES_MAX_Z,
   DICE_ZONES_MIN_Z,
   DIE_FACE_NORMALS,
   DIE_SIZE,
@@ -348,6 +349,20 @@ describe('DiceTable3D (Review Focus #2: animation-to-result integrity)', () => {
     const zoneXs = [-0.72, 0, 0.72];
     const ray = new THREE.Ray();
     for (const seat of table.seats) {
+      for (const aspect of [16 / 9, 4 / 3]) {
+        const camera = new THREE.PerspectiveCamera(72, aspect, 0.08, 120);
+        camera.position.copy(seat.cameraPos);
+        camera.lookAt(seat.lookAt);
+        camera.updateMatrixWorld();
+        for (const px of [76, 350, 375, 649, 674, 948]) {
+          for (const z of [DICE_ZONES_MIN_Z, DICE_ZONES_MAX_Z]) {
+            const point = new THREE.Vector3((px / 1024 - 0.5) * 2.34, DICE_TABLE_FELT_Y, z).project(camera);
+            expect(Math.abs(point.x)).toBeLessThan(1);
+            expect(point.y).toBeLessThan(1);
+            expect((1 - point.y) * 360).toBeLessThan(720 - 110);
+          }
+        }
+      }
       for (const zx of zoneXs) {
         const zoneTarget = new THREE.Vector3(
           zx,

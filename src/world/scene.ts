@@ -99,7 +99,7 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
     /* 23 */ { x: 15.0, z: 0.0, neighbors: [10, 24] },
 
     // Grand Lucky Lounge Interior (x ∈ [17, 29], z ∈ [-17, 17])
-    /* 24 */ { x: 20, z: 0.0, neighbors: [23, 28, 30, 32] },
+    /* 24 */ { x: 20.95, z: 0.0, neighbors: [23, 28, 30, 32] },
 
     // West Wing West Aisle (x = -27.5, fronting exterior Restroom doorway at x = -31, z = -10.5)
     /* 25 */ { x: -27.5, z: -19.5, neighbors: [16, 26] },
@@ -107,12 +107,12 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
     /* 27 */ { x: -27.5, z: -0.5, neighbors: [18, 26] },
 
     // Grand Lucky Lounge Interior (continued)
-    /* 28 */ { x: 20, z: -12.5, neighbors: [24, 29] },
+    /* 28 */ { x: 20.95, z: -12.5, neighbors: [24, 29] },
     /* 29 */ { x: 26, z: -12.5, neighbors: [28, 30] },
     /* 30 */ { x: 26, z: 0.0, neighbors: [24, 29, 31] },
     /* 31 */ { x: 26, z: 6.6, neighbors: [30, 32, 34] },
-    /* 32 */ { x: 20, z: 6.6, neighbors: [24, 31, 33] },
-    /* 33 */ { x: 20, z: 11.5, neighbors: [32, 34] },
+    /* 32 */ { x: 20.95, z: 6.6, neighbors: [24, 31, 33] },
+    /* 33 */ { x: 20.95, z: 11.5, neighbors: [32, 34] },
     /* 34 */ { x: 26, z: 11.5, neighbors: [31, 33] },
 
     // Island 1 East-side aisle (ensures cabinet_4..7 anchors at x = -6.27 route East of Island 1)

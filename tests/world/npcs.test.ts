@@ -417,9 +417,9 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       ).toBe(false);
     }
 
-    // Spawn an NPC at Lobby node 0 (-1.0, -19.5) and force it to choose Lounge node (20, -12.5)
+    // Spawn an NPC at Lobby node 0 (-1.0, -19.5) and force it to choose Lounge node (20.95, -12.5)
     const lobbyNode = graph[0];
-    const loungeNodeIdx = graph.findIndex((n) => n.x === 20 && n.z === -12.5);
+    const loungeNodeIdx = graph.findIndex((n) => n.x === 20.95 && n.z === -12.5);
     const corridorIdx = graph.findIndex((n) => n.x === 15.0 && n.z === 0.0);
     expect(loungeNodeIdx).toBeGreaterThan(-1);
     expect(corridorIdx).toBeGreaterThan(-1);
@@ -468,7 +468,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
 
     expect(passedThroughCorridor).toBe(true);
     expect(npc.activity).toBe('lounging');
-    expect(Math.hypot(npc.x - 20, npc.z - -12.5)).toBeLessThanOrEqual(0.2);
+    expect(Math.hypot(npc.x - 20.95, npc.z - -12.5)).toBeLessThanOrEqual(0.2);
   });
 });
 

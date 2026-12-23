@@ -1,4 +1,4 @@
-import { createLounge } from '../../src/main';
+import { createLounge, loungeEntryWarning } from '../../src/main';
 import { createInitialState, dispatch, isBankrupt } from '../../src/sim/engine';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { MoneyWheel3D } from '../../src/world/moneyWheel3d';
@@ -115,7 +115,16 @@ it('resumes a paid pick and conceals bankruptcy until the physical reveal', () =
   expect(monte.isAnimating()).toBe(false);
   expect(state.players[id].cashCents).toBe(0);
   root.replaceChildren();
+  const paid = state;
+  const cups = paid.players[id].threeCardMonte;
+  const replay = vi.spyOn(monte, 'startShuffle');
   lounge.open('three_card_monte', 0);
+  expect(replay).toHaveBeenCalledWith(cups.initialCup, cups.swaps, cups.winningCup);
+  expect(monte.isAnimating()).toBe(true);
+  lounge.update(10);
+  expect(monte.isAnimating()).toBe(false);
+  expect(state).toBe(paid);
+  expect(state.players[id].cashCents).toBe(0);
   const win = state.players[id].threeCardMonte.winningCup;
   root.button(win === 0 ? 'Right' : 'Left').onclick();
   expect(isBankrupt(state, id)).toBe(true);
@@ -143,4 +152,26 @@ it('resumes a paid pick and conceals bankruptcy until the physical reveal', () =
   expect(lounge.hudState()).toBe(state);
   lounge.unmount();
   for (const fixture of [monte, moneyWheel, casinoWar, ...plinko]) fixture.dispose();
+});
+
+it('explains pending roulette bets and spins before lounge entry', () => {
+  expect(loungeEntryWarning(1, false)).toMatch(/clear/);
+  expect(loungeEntryWarning(0, true)).toMatch(/finish/);
+  expect(loungeEntryWarning(0, false)).toBeNull();
+});
+
+it('refreshes the same result on animation changes and remount', () => {
+  const wheel = new MoneyWheelView({ ...common, onSpin: vi.fn() });
+  const result = { ...createInitialMoneyWheelState(), ...resolved };
+  for (let pass = 0; pass < 2; pass++) {
+    const root = new NodeStub();
+    wheel.mount(root as unknown as HTMLElement);
+    wheel.update(result, 9876);
+    expect(root.labels).toContain('$98.76');
+    wheel.update(result, 9876, true);
+    expect(root.labels).not.toMatch(/98.76|12.34/);
+    wheel.update(result, 9876);
+    expect(root.labels).toContain('$12.34');
+    wheel.unmount();
+  }
 });

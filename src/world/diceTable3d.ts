@@ -23,10 +23,10 @@ export const DICE_ZONES_MAX_Z = DICE_ZONES_CENTER_Z + DICE_ZONES_DEPTH / 2;
 
 const SEAT_LOCAL_XS = [-0.78, 0, 0.78] as const;
 const SEAT_LOCAL_Z = 0.94;
-const CAMERA_LOCAL_Y = 1.58;
-const CAMERA_LOCAL_Z = 0.96;
+const CAMERA_LOCAL_Y = 1.94;
+const CAMERA_LOCAL_Z = 1.25;
 const LOOK_AT_LOCAL_Y = DICE_TABLE_FELT_Y;
-const LOOK_AT_LOCAL_Z = 0.04;
+const LOOK_AT_LOCAL_Z = 0.16;
 const STAND_UP_LOCAL_Z = 1.48;
 
 const SEAT_IDS: readonly DiceSeatId[] = [
@@ -338,7 +338,7 @@ export class DiceTable3D {
         new THREE.Vector3(seatLocalX, CAMERA_LOCAL_Y, CAMERA_LOCAL_Z),
       );
       const lookAt = this.group.localToWorld(
-        new THREE.Vector3(seatLocalX * 0.35, LOOK_AT_LOCAL_Y, LOOK_AT_LOCAL_Z),
+        new THREE.Vector3(seatLocalX * 0.12, LOOK_AT_LOCAL_Y, LOOK_AT_LOCAL_Z),
       );
       const standUpPos = this.group.localToWorld(
         new THREE.Vector3(seatLocalX, 0, STAND_UP_LOCAL_Z),

@@ -357,6 +357,28 @@ describe('V2C-2 Revisions gameplay determinism checks', () => {
     }
   });
 
+  it.each([-1, 1])('escapes a fast top corner pin on side %i within two seconds', side => {
+    const game = new AirHockeyMinigame(vi.fn());
+    const env = createMockMountEnvironment();
+    game.mount(env.container);
+    try {
+      const puck = game as unknown as {
+        puckX: number; puckY: number; goalsScored: number; stepSimulation(dt: number): void;
+      };
+      Object.assign(game, { puckX: 220 + side * 180, puckY: 40, puckVx: side * 120,
+        puckVy: -120, aiX: 220 + side * 150, aiY: 70, serveTimer: 0 });
+      let escaped = false;
+      for (let i = 0; i < 240; i++) {
+        puck.stepSimulation(1 / 120);
+        if (puck.puckY > 88 || Math.abs(puck.puckX - 220) < 132) escaped = true;
+      }
+      expect(escaped).toBe(true);
+      expect(puck.goalsScored).toBe(0);
+    } finally {
+      game.unmount();
+    }
+  });
+
   it('AirHockeyMinigame breaks out of top-left corner trap with AI nearby within 2.0s-2.5s without wall teleport or phantom goals', () => {
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const onFinish = vi.fn();

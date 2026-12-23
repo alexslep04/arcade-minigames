@@ -156,6 +156,12 @@ function parseSeatIndex(id: BlackjackSeatId | RouletteSeatId): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+export function loungeEntryWarning(pendingBets: number, spinning: boolean) {
+  if (spinning) return 'Wait for the roulette spin to finish first.';
+  if (pendingBets) return 'Spin or clear your roulette bets first.';
+  return null;
+}
+
 export function createLounge(
   fixtures: ArcadeWorld['casinoFixtures'],
   container: HTMLElement,
@@ -256,6 +262,12 @@ export function createLounge(
     open(game: LoungeMode, boardIndex: number) {
       active = game;
       board = plinko[boardIndex];
+      const player = read().players[playerId];
+      const cups = player.threeCardMonte;
+      if (game === 'three_card_monte' && cups.phase === 'picking') {
+        monte.startShuffle(cups.initialCup!, cups.swaps, cups.winningCup!);
+        maskedPlayer = player;
+      }
       views[game].mount(container);
       render();
     },
@@ -1337,6 +1349,14 @@ async function bootstrap(): Promise<void> {
       : hitId === 'money_wheel' ? 'money_wheel'
       : hitId === 'scratch_kiosk' ? 'scratch_off' : null;
     if (game && world && state.phase === 'shift') {
+      const warning = loungeEntryWarning(
+        state.players[LOCAL_PLAYER_ID].roulette.pendingBets.length,
+        rouletteTable3d?.isSpinning() ?? false,
+      );
+      if (warning) {
+        hud.showToast(warning);
+        return;
+      }
       sound.playUiClick();
       setMode(game);
       world.exitPointerLock();

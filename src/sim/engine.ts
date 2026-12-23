@@ -791,7 +791,7 @@ export function dispatch(
           },
           highLowDice: createInitialHighLowDiceState(),
           moneyWheel: createInitialMoneyWheelState(),
-          casinoWar: clearCasinoWarTable(player.casinoWar),
+          casinoWar: createInitialCasinoWarState(),
           plinko: createInitialPlinkoState(),
           threeCardMonte: createInitialThreeCardMonteState(),
           scratchOff: createInitialScratchOffState(),

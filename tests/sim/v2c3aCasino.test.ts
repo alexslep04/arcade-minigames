@@ -729,11 +729,13 @@ describe('Engine integration for all 5 V2C-3A casino games', () => {
     s = dispatch(s, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
     expect(s.phase).toBe('report');
 
+    s.players[LOCAL_PLAYER_ID].casinoWar.shoe = [card('5')];
     const next = dispatch(s, { type: 'NEXT_SHIFT' }, () => 0.5);
     const p = next.players[LOCAL_PLAYER_ID];
     expect(p.moneyWheel).toEqual(createInitialMoneyWheelState());
     expect(p.casinoWar.phase).toBe('betting');
     expect(p.casinoWar.playerCard).toBeNull();
+    expect(p.casinoWar.shoe).toEqual([]);
     expect(p.plinko).toEqual(createInitialPlinkoState());
     expect(p.threeCardMonte).toEqual(createInitialThreeCardMonteState());
     expect(p.scratchOff).toEqual(createInitialScratchOffState());

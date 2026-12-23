@@ -80,7 +80,7 @@ it('hides token during swaps and raises picked and winning physical cups', () =>
     for (const cup of cups)
       for (const other of cups)
         if (cup !== other)
-          expect(cup.position.distanceTo(other.position)).toBeGreaterThan(0.32);
+          expect(cup.position.distanceTo(other.position)).toBeGreaterThan(0.34);
     if (i > 50) expect(token.visible).toBe(false);
   }
   expect(cups[0].position.x).toBeCloseTo(0);

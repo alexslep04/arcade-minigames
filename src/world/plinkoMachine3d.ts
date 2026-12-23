@@ -17,7 +17,7 @@ export class PlinkoMachine3D extends CasinoFixture {
     0xffed43,
     0,
     0,
-    0.17,
+    0.182,
     true,
   );
   private landed: number | null = null;

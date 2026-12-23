@@ -343,6 +343,11 @@ export class AirHockeyMinigame implements MinigameController {
     this.playerVy = dt > 0 ? (this.playerY - prevY) / dt : 0;
   }
 
+  private inTopCorner(): boolean {
+    const edge = RINK_MARGIN + 70;
+    return this.puckY < edge && (this.puckX < edge || this.puckX > BOARD_WIDTH - edge);
+  }
+
   private stepAi(dt: number): void {
     const prevX = this.aiX;
     const prevY = this.aiY;
@@ -356,13 +361,7 @@ export class AirHockeyMinigame implements MinigameController {
     let targetX = BOARD_WIDTH / 2;
     let targetY = 78;
 
-    const puckSpeed = Math.hypot(this.puckVx, this.puckVy);
-    const inTopCornerPocket =
-      this.puckY < RINK_MARGIN + 70 &&
-      (this.puckX < RINK_MARGIN + 70 ||
-        this.puckX > BOARD_WIDTH - RINK_MARGIN - 70);
-
-    if (inTopCornerPocket && puckSpeed < 90) {
+    if (this.inTopCorner()) {
       // Smoothly retreat toward defensive center-goal home so AI never pins cornered pucks
       targetX = BOARD_WIDTH / 2;
       targetY = 78;
@@ -529,7 +528,7 @@ export class AirHockeyMinigame implements MinigameController {
     this.collideMallet(this.aiX, this.aiY, this.aiVx, this.aiVy, '#f59e0b');
 
     const puckSpeed = Math.hypot(this.puckVx, this.puckVy);
-    if (puckSpeed < 35) {
+    if (puckSpeed < 35 || this.inTopCorner()) {
       this.puckStallTimer += dt;
       if (this.puckStallTimer >= 1.2) {
         this.puckStallTimer = 0;
