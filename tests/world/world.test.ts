@@ -796,10 +796,20 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       expect(newerApplied).toBe(true);
       expect(worldStub.getCabinetAnchors()[0].machineId).toBe(rotated[0]);
 
-      // Validation rejects mismatched slot counts
+      // Accepts assignment.length >= machineSlots.length (e.g. 40-slot duplicate list sliced to available slots)
+      const doubleAssignment: MachineId[] = [
+        ...ALL_MACHINE_IDS,
+        ...ALL_MACHINE_IDS,
+      ];
+      const slicedApplied =
+        await worldStub.applyMachineSlotAssignment(doubleAssignment);
+      expect(slicedApplied).toBe(true);
+      expect(worldStub.getCabinetAnchors()).toHaveLength(machineSlots.length);
+
+      // Validation rejects assignments shorter than available slot count
       await expect(
         worldStub.applyMachineSlotAssignment(['snake']),
-      ).rejects.toThrow(/Expected 17 machine IDs/);
+      ).rejects.toThrow(/Expected at least 20 machine IDs/);
     } finally {
       mockDoc.restore();
     }
@@ -875,7 +885,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(ROOM_DEPTH).toBe(46);
     expect(ROOM_HEIGHT).toBe(5.0);
     expect(ROOM_WIDTH * ROOM_DEPTH).toBeGreaterThanOrEqual(2700);
-    expect(ALL_MACHINE_IDS).toHaveLength(17);
+    expect(ALL_MACHINE_IDS).toHaveLength(20);
 
     const baccaratTable = new BaccaratTable3D([23.0, 0, -7.5], 0);
     const diceTable = new DiceTable3D([23.0, 0, 12.0], Math.PI);

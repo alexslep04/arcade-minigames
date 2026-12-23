@@ -97,7 +97,7 @@ type MinigameFactory = (
   onComplete: (result: MinigameResult) => void,
 ) => MinigameController;
 
-const BASE_MOUSE_SENSITIVITY = 0.0022;
+export const BASE_MOUSE_SENSITIVITY = 0.0011;
 
 const MINIGAME_FACTORIES: Record<MachineId, MinigameFactory> = {
   snake: (sound, onComplete) => new SnakeMinigame(sound, onComplete),
@@ -122,6 +122,12 @@ const MINIGAME_FACTORIES: Record<MachineId, MinigameFactory> = {
   memory_matrix: (_sound, onComplete) => new MemoryMatrixMinigame(onComplete),
   target_gallery: (_sound, onComplete) => new TargetGalleryMinigame(onComplete),
   rhythm_beat: (_sound, onComplete) => new RhythmBeatMinigame(onComplete),
+  // Temporary fallbacks until dedicated V2C-2 revision minigames are wired
+  pinball_blitz: (sound, onComplete) =>
+    new BrickBreakerMinigame(sound, onComplete),
+  air_hockey: (sound, onComplete) => new PongBlitzMinigame(sound, onComplete),
+  centipede_zap: (sound, onComplete) =>
+    new SpaceShooterMinigame(sound, onComplete),
 };
 
 function createMinigame(

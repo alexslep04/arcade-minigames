@@ -44,7 +44,10 @@ export type MachineId =
   | 'dino_runner'
   | 'memory_matrix'
   | 'target_gallery'
-  | 'rhythm_beat';
+  | 'rhythm_beat'
+  | 'pinball_blitz'
+  | 'air_hockey'
+  | 'centipede_zap';
 
 export type DrinkId = 'espresso' | 'liquid_luck' | 'tap_water';
 

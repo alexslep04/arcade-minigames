@@ -58,6 +58,10 @@ export const MACHINE_ASSET_ID: Record<MachineId, AssetId> = {
   memory_matrix: 'cabinet_memory_matrix',
   target_gallery: 'cabinet_target_gallery',
   rhythm_beat: 'cabinet_rhythm_beat',
+  // Temporary fallbacks until dedicated V2C-2 revision cabinets are added
+  pinball_blitz: 'brick_breaker_cabinet',
+  air_hockey: 'pong_blitz_cabinet',
+  centipede_zap: 'space_shooter_cabinet',
 };
 
 type ScreenUpdater = (dt: number) => void;

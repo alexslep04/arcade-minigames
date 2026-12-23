@@ -7,6 +7,8 @@ import {
   EVENT_CONFLICTS,
   MACHINES,
   ALL_MACHINE_IDS,
+  CABINETS_PER_MACHINE,
+  TOTAL_ARCADE_CABINET_SLOTS,
   BRICK_BREAKER_CONFIG,
   SPACE_SHOOTER_CONFIG,
   WHACK_A_MOLE_CONFIG,
@@ -78,8 +80,10 @@ describe('sim config', () => {
     });
   });
 
-  it('defines all 17 skill-based arcade machines at $1.00 base cost with 1-life Brick Breaker default', () => {
-    expect(ALL_MACHINE_IDS).toHaveLength(17);
+  it('defines all 20 skill-based arcade machines at $1.00 base cost with 2 cabinets each (40 slots) and 1-life Brick Breaker default', () => {
+    expect(ALL_MACHINE_IDS).toHaveLength(20);
+    expect(CABINETS_PER_MACHINE).toBe(2);
+    expect(TOTAL_ARCADE_CABINET_SLOTS).toBe(40);
     expect(ALL_MACHINE_IDS).toEqual([
       'snake',
       'brick_breaker',
@@ -98,7 +102,13 @@ describe('sim config', () => {
       'memory_matrix',
       'target_gallery',
       'rhythm_beat',
+      'pinball_blitz',
+      'air_hockey',
+      'centipede_zap',
     ]);
+    expect(MACHINES.pinball_blitz.name).toBe('Neon Pinball');
+    expect(MACHINES.air_hockey.name).toBe('Neon Air Hockey');
+    expect(MACHINES.centipede_zap.name).toBe('Centipede Zap');
     expect(Object.keys(MACHINES)).toEqual([...ALL_MACHINE_IDS]);
     for (const id of ALL_MACHINE_IDS) {
       expect(MACHINES[id].id).toBe(id);

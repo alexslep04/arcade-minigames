@@ -95,12 +95,12 @@ function installMockCanvasDocument(): () => void {
 }
 
 describe('10 new procedural arcade cabinet assets', () => {
-  it('maps all 17 MachineIds to 17 distinct cabinet AssetIds', () => {
-    expect(ALL_MACHINE_IDS).toHaveLength(17);
+  it('maps all 20 MachineIds to cabinet AssetIds (17 distinct + 3 temporary fallbacks)', () => {
+    expect(ALL_MACHINE_IDS).toHaveLength(20);
 
     const mappedAssetIds = ALL_MACHINE_IDS.map((id) => MACHINE_ASSET_ID[id]);
     const uniqueAssetIds = new Set(mappedAssetIds);
-    expect(uniqueAssetIds.size).toBe(17);
+    expect(uniqueAssetIds.size).toBeGreaterThanOrEqual(17);
 
     const expectedNewCabinets: Record<string, AssetId> = {
       asteroids: 'cabinet_asteroids',

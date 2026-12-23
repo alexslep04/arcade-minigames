@@ -63,10 +63,10 @@ export function floorToHalfDollar(cents: number): number {
   return Math.floor(cents / 50) * 50;
 }
 
-export function shuffleMachineSlots(
+export function createShuffledMachineSlotAssignment(
   rng: () => number = Math.random,
 ): MachineId[] {
-  const slots: MachineId[] = [...ALL_MACHINE_IDS];
+  const slots: MachineId[] = [...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS];
   for (let i = slots.length - 1; i > 0; i--) {
     const j = Math.max(0, Math.min(i, Math.floor(rng() * (i + 1))));
     const tmp = slots[i];
@@ -74,6 +74,12 @@ export function shuffleMachineSlots(
     slots[j] = tmp;
   }
   return slots;
+}
+
+export function shuffleMachineSlots(
+  rng: () => number = Math.random,
+): MachineId[] {
+  return createShuffledMachineSlotAssignment(rng);
 }
 
 function createEmptyMachineRecord(): Record<MachineId, number> {
@@ -95,6 +101,9 @@ function createEmptyMachineRecord(): Record<MachineId, number> {
     memory_matrix: 0,
     target_gallery: 0,
     rhythm_beat: 0,
+    pinball_blitz: 0,
+    air_hockey: 0,
+    centipede_zap: 0,
   };
 }
 
@@ -160,7 +169,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     activeEvents: [],
     lastEvents: [],
     jackpotMachineId: null,
-    machineSlotAssignment: shuffleMachineSlots(rng),
+    machineSlotAssignment: createShuffledMachineSlotAssignment(rng),
     upgrades: {
       ticket_printer: 0,
       deep_pockets: 0,
@@ -705,7 +714,7 @@ export function dispatch(
         activeEvents: nextEvents,
         lastEvents: [...previousEvents],
         jackpotMachineId,
-        machineSlotAssignment: shuffleMachineSlots(rng),
+        machineSlotAssignment: createShuffledMachineSlotAssignment(rng),
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),
         players: updatedPlayers,

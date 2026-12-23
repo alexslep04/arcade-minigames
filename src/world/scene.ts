@@ -480,7 +480,7 @@ export class ArcadeWorld {
 
   private yaw = 0;
   private pitch = 0;
-  private mouseSensitivity = 0.0022;
+  private mouseSensitivity = 0.0011;
   private inputEnabled = false;
   private cameraOverride = false;
   private readonly keys = new Set<string>();
@@ -2342,27 +2342,33 @@ export class ArcadeWorld {
   async applyMachineSlotAssignment(
     assignment: readonly MachineId[],
   ): Promise<boolean> {
-    if (assignment.length !== this.machineSlots.length) {
+    if (assignment.length < this.machineSlots.length) {
       throw new Error(
-        `Expected ${this.machineSlots.length} machine IDs for cabinet slots, got ${assignment.length}`,
+        `Expected at least ${this.machineSlots.length} machine IDs for cabinet slots, got ${assignment.length}`,
       );
     }
 
+    const effectiveAssignment = assignment.slice(0, this.machineSlots.length);
+
     const matchesTarget =
-      this.targetMachineAssignment.length === assignment.length &&
-      this.targetMachineAssignment.every((id, idx) => id === assignment[idx]);
+      this.targetMachineAssignment.length === effectiveAssignment.length &&
+      this.targetMachineAssignment.every(
+        (id, idx) => id === effectiveAssignment[idx],
+      );
     const matchesPlaced =
-      this.placedCabinets.length === assignment.length &&
-      this.placedCabinets.every((cab, idx) => cab.machineId === assignment[idx]);
+      this.placedCabinets.length === effectiveAssignment.length &&
+      this.placedCabinets.every(
+        (cab, idx) => cab.machineId === effectiveAssignment[idx],
+      );
     if (matchesTarget && matchesPlaced) {
       return false;
     }
 
     const epoch = ++this.assignmentEpoch;
-    this.targetMachineAssignment = [...assignment];
+    this.targetMachineAssignment = [...effectiveAssignment];
 
     const newCabinets = await Promise.all(
-      assignment.map((machineId) =>
+      effectiveAssignment.map((machineId) =>
         this.assetRegistry.instantiate(MACHINE_ASSET_ID[machineId]),
       ),
     );
@@ -2387,8 +2393,8 @@ export class ArcadeWorld {
     this.placedCabinets.length = 0;
     this.cabinetAnchors.length = 0;
 
-    for (let i = 0; i < assignment.length; i++) {
-      const machineId = assignment[i];
+    for (let i = 0; i < effectiveAssignment.length; i++) {
+      const machineId = effectiveAssignment[i];
       const slot = this.machineSlots[i];
       const cab = newCabinets[i];
 
