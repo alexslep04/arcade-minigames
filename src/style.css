@@ -2160,3 +2160,60 @@ body {
   font-weight: 800;
   letter-spacing: 0.04em;
 }
+
+/* Lucky Lounge keeps the physical game visible above the controls. */
+.casino-dock-bar.lounge-dock {
+  width: min(720px, 100%);
+  max-height: 42dvh;
+  overflow-y: auto;
+  color: #fef3c7;
+  font-size: 14px;
+  text-align: center;
+}
+
+.lounge-header, .lounge-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.lounge-header {
+  justify-content: space-between;
+  color: #fde68a;
+}
+
+.lounge-header span {
+  color: #a7f3d0;
+  margin-left: auto;
+  margin-right: 8px;
+}
+
+.lounge-row { flex-wrap: wrap; }
+.lounge-note { font-weight: 700; }
+.lounge-dock .casino-btn { padding: 8px 12px; min-width: 38px; }
+.lounge-dock [aria-pressed="true"] {
+  outline: 2px solid #fcd34d;
+  background: #065f46;
+  color: white;
+}
+
+.lounge-panels .casino-btn {
+  flex: 1;
+  max-width: 145px;
+  min-height: 56px;
+  background: repeating-linear-gradient(135deg, #ddd6fe 0 6px, #c4b5fd 6px 12px);
+  color: #312e81;
+}
+
+.lounge-panels .casino-btn:disabled {
+  opacity: 1;
+  background: #fef3c7;
+  font-size: 18px;
+}
+
+@media (max-width: 540px), (max-height: 520px) {
+  .casino-dock-bar.lounge-dock { padding: 6px; gap: 5px; font-size: 12px; }
+  .lounge-dock .casino-btn { padding: 7px 5px; min-width: 30px; font-size: 12px; }
+  .lounge-header span { white-space: nowrap; }
+}
