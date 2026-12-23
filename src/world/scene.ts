@@ -93,6 +93,19 @@ export interface CabinetAnchor {
   facingYaw: number;
 }
 
+export const TOKEN_TAP_BAR_LAYOUT = {
+  counterX: -15.4,
+  counterHalfX: 0.44,
+  counterZ: 9.0,
+  counterHalfZ: 2.22,
+  bartenderX: -16.25,
+  bartenderHalfX: 0.35,
+  bartenderZ: 9.0,
+  stoolX: -14.35,
+  stoolHalfExtent: 0.24,
+  stoolZPositions: [7.0, 8.15, 9.85, 11.0] as const,
+} as const;
+
 const ROOM_WIDTH = 36;
 const ROOM_DEPTH = 26;
 const ROOM_HEIGHT = 4.5;
@@ -1692,25 +1705,54 @@ export class ArcadeWorld {
     // 3. "The Token Tap" Sit-Down Bar (South-West, x ∈ [-18, -10], z ∈ [5, 13])
     // ========================================================================
     const barCounter = await assets.instantiate('bar_counter');
-    barCounter.position.set(-15.4, 0, 9.0);
+    barCounter.position.set(
+      TOKEN_TAP_BAR_LAYOUT.counterX,
+      0,
+      TOKEN_TAP_BAR_LAYOUT.counterZ,
+    );
     barCounter.rotation.y = Math.PI / 2;
     scene.add(barCounter);
     interactables.registerOccluder(barCounter);
-    physics.addStaticBox(-15.4, 0.55, 9.0, 0.44, 0.55, 2.22);
+    physics.addStaticBox(
+      TOKEN_TAP_BAR_LAYOUT.counterX,
+      0.55,
+      TOKEN_TAP_BAR_LAYOUT.counterZ,
+      TOKEN_TAP_BAR_LAYOUT.counterHalfX,
+      0.55,
+      TOKEN_TAP_BAR_LAYOUT.counterHalfZ,
+    );
 
     const bartenderNpc = await assets.instantiate('bartender_npc');
-    bartenderNpc.position.set(-16.55, 0, 9.0);
+    bartenderNpc.position.set(
+      TOKEN_TAP_BAR_LAYOUT.bartenderX,
+      0,
+      TOKEN_TAP_BAR_LAYOUT.bartenderZ,
+    );
     bartenderNpc.rotation.y = Math.PI / 2;
     scene.add(bartenderNpc);
-    physics.addStaticBox(-16.55, 0.9, 9.0, 0.35, 0.9, 0.35);
+    physics.addStaticBox(
+      TOKEN_TAP_BAR_LAYOUT.bartenderX,
+      0.9,
+      TOKEN_TAP_BAR_LAYOUT.bartenderZ,
+      TOKEN_TAP_BAR_LAYOUT.bartenderHalfX,
+      0.9,
+      TOKEN_TAP_BAR_LAYOUT.bartenderHalfX,
+    );
     interactables.register('bartender', bartenderNpc);
 
-    // 4 Bar Stools in front of the counter
-    for (const sz of [7.5, 8.5, 9.5, 10.5]) {
+    // 4 Bar Stools in front of the counter (widened center gap for walk-up access)
+    for (const sz of TOKEN_TAP_BAR_LAYOUT.stoolZPositions) {
       const stool = await assets.instantiate('bar_stool');
-      stool.position.set(-14.35, 0, sz);
+      stool.position.set(TOKEN_TAP_BAR_LAYOUT.stoolX, 0, sz);
       scene.add(stool);
-      physics.addStaticBox(-14.35, 0.38, sz, 0.24, 0.38, 0.24);
+      physics.addStaticBox(
+        TOKEN_TAP_BAR_LAYOUT.stoolX,
+        0.38,
+        sz,
+        TOKEN_TAP_BAR_LAYOUT.stoolHalfExtent,
+        0.38,
+        TOKEN_TAP_BAR_LAYOUT.stoolHalfExtent,
+      );
     }
 
     // 2 Cozy Bar Tables along the South wall of The Token Tap
@@ -1929,10 +1971,12 @@ export class ArcadeWorld {
    * Replaces the 7 playable arcade cabinets to match `assignment`, cleanly
    * disposing old cabinet GPU resources, live screen bindings, and attract
    * updaters while keeping the 7 fixed Rapier slot colliders untouched.
+   * Returns `true` when the assignment was applied, or `false` if skipped
+   * (already matching or superseded by a newer assignment call).
    */
   async applyMachineSlotAssignment(
     assignment: readonly MachineId[],
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (assignment.length !== this.machineSlots.length) {
       throw new Error(
         `Expected ${this.machineSlots.length} machine IDs for cabinet slots, got ${assignment.length}`,
@@ -1946,7 +1990,7 @@ export class ArcadeWorld {
       this.placedCabinets.length === assignment.length &&
       this.placedCabinets.every((cab, idx) => cab.machineId === assignment[idx]);
     if (matchesTarget && matchesPlaced) {
-      return;
+      return false;
     }
 
     const epoch = ++this.assignmentEpoch;
@@ -1963,7 +2007,7 @@ export class ArcadeWorld {
         removeCabinetScreenUpdater(cab);
         disposeObjectTree(cab);
       }
-      return;
+      return false;
     }
 
     for (const old of this.placedCabinets) {
@@ -1992,6 +2036,8 @@ export class ArcadeWorld {
       this.placedCabinets.push({ machineId, object: cab });
       this.cabinetAnchors.push(createCabinetAnchor(machineId, slot));
     }
+
+    return true;
   }
 
   getScene(): THREE.Scene {
@@ -2159,20 +2205,22 @@ export class ArcadeWorld {
     dt: number,
     state: GameState,
     context?: InteractableContext,
-    options?: { espressoActive?: boolean },
+    options?: { espressoActive?: boolean; paused?: boolean },
   ): InteractableHit | null {
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
 
-    if (this.inputEnabled && !this.cameraOverride) {
-      this.updateMovement(clampedDt, options?.espressoActive);
-    } else {
-      stepSprintStamina(
-        this.stamina,
-        false,
-        false,
-        clampedDt,
-        options?.espressoActive,
-      );
+    if (!options?.paused) {
+      if (this.inputEnabled && !this.cameraOverride) {
+        this.updateMovement(clampedDt, options?.espressoActive);
+      } else {
+        stepSprintStamina(
+          this.stamina,
+          false,
+          false,
+          clampedDt,
+          options?.espressoActive,
+        );
+      }
     }
 
     // Smoothly animate interactive restroom & stall doors

@@ -24,6 +24,7 @@ import { NpcManager } from '../../src/world/npcs';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
   ArcadeWorld,
+  TOKEN_TAP_BAR_LAYOUT,
   type CabinetAnchor,
   type MachineSlotTransform,
 } from '../../src/world/scene';
@@ -723,9 +724,12 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         assignmentEpoch: 0,
       }) as ArcadeWorld;
 
-      // No-op when assignment matches element-for-element
+      // No-op when assignment matches element-for-element -> returns false
       const firstObjBefore = initialCabinets[0].object;
-      await worldStub.applyMachineSlotAssignment([...ALL_MACHINE_IDS]);
+      const noopApplied = await worldStub.applyMachineSlotAssignment([
+        ...ALL_MACHINE_IDS,
+      ]);
+      expect(noopApplied).toBe(false);
       expect(liveScreenTargets.get(ALL_MACHINE_IDS[0])).toBe(firstObjBefore);
 
       // Bind a live screen texture to the first cabinet and spy on disposal
@@ -748,9 +752,10 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       const attractDisposeSpy = vi.spyOn(attractTex!, 'dispose');
       const geoDisposeSpy = vi.spyOn(firstGeo!, 'dispose');
 
-      // Reversed assignment forces full replacement
+      // Reversed assignment forces full replacement -> returns true
       const reversed: MachineId[] = [...ALL_MACHINE_IDS].reverse();
-      await worldStub.applyMachineSlotAssignment(reversed);
+      const applied = await worldStub.applyMachineSlotAssignment(reversed);
+      expect(applied).toBe(true);
 
       expect(liveDisposeSpy).toHaveBeenCalledTimes(1);
       expect(attractDisposeSpy).toHaveBeenCalledTimes(1);
@@ -774,6 +779,18 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         5,
       );
 
+      // Superseded concurrent call returns false and leaves the newer assignment active
+      const rotated: MachineId[] = [...ALL_MACHINE_IDS.slice(1), ALL_MACHINE_IDS[0]];
+      const stalePromise = worldStub.applyMachineSlotAssignment([...ALL_MACHINE_IDS]);
+      const newerPromise = worldStub.applyMachineSlotAssignment(rotated);
+      const [staleApplied, newerApplied] = await Promise.all([
+        stalePromise,
+        newerPromise,
+      ]);
+      expect(staleApplied).toBe(false);
+      expect(newerApplied).toBe(true);
+      expect(worldStub.getCabinetAnchors()[0].machineId).toBe(rotated[0]);
+
       // Validation rejects mismatched slot counts
       await expect(
         worldStub.applyMachineSlotAssignment(['snake']),
@@ -781,5 +798,69 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
     } finally {
       mockDoc.restore();
     }
+  });
+});
+
+describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearance)', () => {
+  it('freezes sprint stamina in ArcadeWorld.update when options.paused is true and regenerates when unpaused', () => {
+    const state = createInitialState();
+    const worldStub = Object.assign(Object.create(ArcadeWorld.prototype), {
+      inputEnabled: false,
+      cameraOverride: true,
+      stamina: { value: 0.25, exhausted: false },
+      doors: new Map(),
+      quotaBoard: { update: vi.fn() },
+      interactables: { update: vi.fn(() => null) },
+    }) as ArcadeWorld;
+
+    // Repeated updates while paused must leave stamina completely unchanged
+    for (let i = 0; i < 60; i++) {
+      worldStub.update(0.1, state, undefined, { paused: true });
+    }
+    expect(worldStub.getStaminaState().value).toBeCloseTo(0.25, 6);
+    expect(worldStub.getStaminaState().exhausted).toBe(false);
+
+    // Unpaused update resumes regeneration normally
+    worldStub.update(0.1, state, undefined, { paused: false });
+    expect(worldStub.getStaminaState().value).toBeGreaterThan(0.25);
+  });
+
+  it('provides walkable center stool clearance and comfortable bartender interaction range at The Token Tap', () => {
+    const {
+      counterX,
+      counterHalfX,
+      counterZ,
+      counterHalfZ,
+      bartenderX,
+      bartenderHalfX,
+      stoolHalfExtent,
+      stoolZPositions,
+    } = TOKEN_TAP_BAR_LAYOUT;
+
+    expect(stoolZPositions).toHaveLength(4);
+
+    // Center gap between middle stools must comfortably fit player capsule (0.70m diameter)
+    const centerGap =
+      stoolZPositions[2] - stoolZPositions[1] - 2 * stoolHalfExtent;
+    expect(centerGap).toBeGreaterThanOrEqual(1.0);
+
+    // All stools stay cleanly inside the bar room (z ∈ [5.17, 12.83]) and aligned with counter
+    for (const sz of stoolZPositions) {
+      expect(sz - stoolHalfExtent).toBeGreaterThan(5.17);
+      expect(sz + stoolHalfExtent).toBeLessThan(12.83);
+      expect(sz).toBeGreaterThanOrEqual(counterZ - counterHalfZ);
+      expect(sz).toBeLessThanOrEqual(counterZ + counterHalfZ);
+    }
+
+    // Bartender sits cleanly behind the bar counter without overlapping its collider
+    const counterBackX = counterX - counterHalfX;
+    const bartenderFrontX = bartenderX + bartenderHalfX;
+    expect(bartenderFrontX).toBeLessThan(counterBackX);
+
+    // Player standing at the front of the bar counter is well within 3.0m interact range
+    const playerCapsuleRadius = 0.35;
+    const playerWalkUpX = counterX + counterHalfX + playerCapsuleRadius;
+    const interactDistance = Math.abs(playerWalkUpX - bartenderX);
+    expect(interactDistance).toBeLessThan(2.0);
   });
 });

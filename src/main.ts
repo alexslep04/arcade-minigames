@@ -293,8 +293,16 @@ async function bootstrap(): Promise<void> {
 
   const syncDailyCabinetLayout = async (): Promise<void> => {
     if (!world) return;
-    await world.applyMachineSlotAssignment(state.machineSlotAssignment);
-    npcManager?.setCabinetAnchors(world.getCabinetAnchors());
+    try {
+      const applied = await world.applyMachineSlotAssignment(
+        state.machineSlotAssignment,
+      );
+      if (applied) {
+        npcManager?.setCabinetAnchors(world.getCabinetAnchors());
+      }
+    } catch (err) {
+      console.error('Failed to sync daily cabinet layout:', err);
+    }
   };
 
   const closeBlackjack = (requestLock = true): void => {
@@ -1145,7 +1153,7 @@ async function bootstrap(): Promise<void> {
           occupiedMachines: npcManager?.getOccupiedMachines(),
           rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
         },
-        { espressoActive },
+        { espressoActive, paused: mode === 'pause' || mode === 'title' },
       );
       rouletteTable3d?.setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
