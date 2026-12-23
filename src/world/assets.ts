@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { box, label } from './casinoFixture';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { EUROPEAN_WHEEL_ORDER, getRouletteColor } from '../sim/roulette';
 import type { MachineId } from '../sim/types';
@@ -28,6 +29,7 @@ export type AssetId =
   | 'blackjack_table'
   | 'roulette_table'
   | 'slot_machine'
+  | 'scratch_kiosk'
   | 'front_counter'
   | 'prize_terminal'
   | 'manager_npc'
@@ -4363,6 +4365,20 @@ export class AssetRegistry {
         return buildBlackjackTable();
       case 'roulette_table':
         return buildRouletteTable();
+      case 'scratch_kiosk': {
+        const kiosk = new THREE.Group();
+        box(kiosk, .95, 2, .7, 0x331b46, 0, 1, 0);
+        box(kiosk, .9, .22, .04, 0x781356, 0, 1.82, .36);
+        label(kiosk, 'LUCKY SCRATCH-OFF', .84, .11, 0, 1.82, .39);
+        box(kiosk, .72, .62, .045, 0xffbf48, 0, 1.31, .365, true);
+        label(kiosk, '★  ★  ★', .62, .2, 0, 1.31, .4, '#93134c');
+        box(kiosk, .57, .12, .1, 0xe6a64b, 0, .81, .37);
+        box(kiosk, .49, .046, .02, 0x10091a, 0, .81, .42);
+        for (const x of [-.44, .44]) {
+          box(kiosk, .022, 1.48, .03, 0xff49bb, x, .9, .36, true);
+        }
+        return kiosk;
+      }
       case 'slot_machine': {
         const { texture, updater } = createSlotsScreenTexture();
         const slot = buildSlotMachine(texture);

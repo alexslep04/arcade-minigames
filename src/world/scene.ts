@@ -2814,6 +2814,12 @@ export class ArcadeWorld {
   getDoorOpenStates(): Readonly<Record<DoorInteractableId, boolean>> {
     return {
       restroom_door: this.doors.get('restroom_door')?.isOpen ?? false,
+      south_restroom_door: this.doors.get('south_restroom_door')?.isOpen ?? false,
+      south_stall_door_0: this.doors.get('south_stall_door_0')?.isOpen ?? false,
+      south_stall_door_1: this.doors.get('south_stall_door_1')?.isOpen ?? false,
+      south_stall_door_2: this.doors.get('south_stall_door_2')?.isOpen ?? false,
+      south_stall_door_3: this.doors.get('south_stall_door_3')?.isOpen ?? false,
+      south_stall_door_4: this.doors.get('south_stall_door_4')?.isOpen ?? false,
       stall_door_0: this.doors.get('stall_door_0')?.isOpen ?? false,
       stall_door_1: this.doors.get('stall_door_1')?.isOpen ?? false,
       stall_door_2: this.doors.get('stall_door_2')?.isOpen ?? false,

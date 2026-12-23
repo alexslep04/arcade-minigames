@@ -12,12 +12,12 @@ import {
 } from '../sim/engine';
 import type { GameState, MachineId, RouletteBetType } from '../sim/types';
 
-export type SlotInteractableId = 'slots_0' | 'slots_1' | 'slots_2';
-
-export type BlackjackSeatId =
-  | 'blackjack_seat_0'
-  | 'blackjack_seat_1'
-  | 'blackjack_seat_2';
+type SeatIndex = 0 | 1 | 2;
+export type SlotInteractableId = `slots_${SeatIndex | 3 | 4 | 5 | 6 | 7}`;
+export type BlackjackSeatId = `blackjack${'' | '_1'}_seat_${SeatIndex}`;
+export type CasinoWarSeatId = `casino_war_seat_${SeatIndex}`;
+export type MonteSeatId = `monte_seat_${SeatIndex}`;
+export type PlinkoId = 'plinko_0' | 'plinko_1';
 
 export type RouletteSeatId =
   | 'roulette_seat_0'
@@ -39,6 +39,8 @@ export type OutOfOrderId = `out_of_order_${number}`;
 export type MachineSlotInteractableId = `cabinet_${number}`;
 
 export type DoorInteractableId =
+  | 'south_restroom_door'
+  | `south_stall_door_${0 | 1 | 2 | 3 | 4}`
   | 'restroom_door'
   | 'stall_door_0'
   | 'stall_door_1'
@@ -54,6 +56,11 @@ export type RouletteDirectId =
   | RouletteBetInteractableId;
 
 export type InteractableId =
+  | CasinoWarSeatId
+  | MonteSeatId
+  | PlinkoId
+  | 'money_wheel'
+  | 'scratch_kiosk'
   | 'manager'
   | 'prize_counter'
   | MachineId
@@ -105,22 +112,23 @@ export function isOutOfOrderId(id: InteractableId): id is OutOfOrderId {
 export function isDoorInteractableId(
   id: InteractableId,
 ): id is DoorInteractableId {
-  return (
-    id === 'restroom_door' ||
-    id === 'stall_door_0' ||
-    id === 'stall_door_1' ||
-    id === 'stall_door_2' ||
-    id === 'stall_door_3' ||
-    id === 'stall_door_4'
-  );
+  return /^(south_)?(restroom_door|stall_door_[0-4])$/.test(id);
 }
 
 export function isBlackjackSeatId(id: InteractableId): id is BlackjackSeatId {
-  return (
-    id === 'blackjack_seat_0' ||
-    id === 'blackjack_seat_1' ||
-    id === 'blackjack_seat_2'
-  );
+  return /^blackjack(_1)?_seat_[0-2]$/.test(id);
+}
+
+export function isCasinoWarSeatId(id: InteractableId): id is CasinoWarSeatId {
+  return id.startsWith('casino_war_seat_');
+}
+
+export function isMonteSeatId(id: InteractableId): id is MonteSeatId {
+  return id.startsWith('monte_seat_');
+}
+
+export function isPlinkoId(id: InteractableId): id is PlinkoId {
+  return id === 'plinko_0' || id === 'plinko_1';
 }
 
 export function isRouletteSeatId(id: InteractableId): id is RouletteSeatId {
@@ -196,7 +204,7 @@ export function parseRouletteBetId(
 export function isSlotInteractableId(
   id: InteractableId,
 ): id is SlotInteractableId {
-  return id === 'slots_0' || id === 'slots_1' || id === 'slots_2';
+  return /^slots_[0-7]$/.test(id);
 }
 
 const INTERACT_RANGE_METERS = 3.0;
@@ -207,7 +215,7 @@ function formatDollars(cents: number): string {
 }
 
 function getSeatNumber(
-  id: BlackjackSeatId | RouletteSeatId | BaccaratSeatId | DiceSeatId,
+  id: CasinoWarSeatId | MonteSeatId | BlackjackSeatId | RouletteSeatId | BaccaratSeatId | DiceSeatId,
 ): number {
   const underscoreIdx = id.lastIndexOf('_');
   const parsed = Number.parseInt(
@@ -341,7 +349,7 @@ export class InteractableManager {
     if (isDoorInteractableId(id)) {
       const isOpen = context?.doorOpenStates?.[id] ?? false;
       const doorLabel =
-        id === 'restroom_door' ? 'Restroom Door' : 'Stall Door';
+        id.endsWith('restroom_door') ? 'Restroom Door' : 'Stall Door';
       return {
         id,
         prompt: isOpen ? `[E] Close ${doorLabel}` : `[E] Open ${doorLabel}`,
@@ -461,6 +469,21 @@ export class InteractableManager {
         prompt: `Play ${label} — ${price} (Not enough cash)`,
         actionable: false,
       };
+    }
+
+    if (isCasinoWarSeatId(id) || isMonteSeatId(id)) {
+      const game = isCasinoWarSeatId(id) ? 'Casino War' : 'Three-Card Monte';
+      return {
+        id,
+        prompt: `[E] Sit at ${game} - Seat ${getSeatNumber(id)}`,
+        actionable: true,
+      };
+    }
+
+    if (id === 'money_wheel' || isPlinkoId(id) || id === 'scratch_kiosk') {
+      const game = id === 'money_wheel' ? 'Big Money Wheel'
+        : isPlinkoId(id) ? 'Neon Plinko' : 'Lucky Scratch-Off';
+      return { id, prompt: `[E] Play ${game}`, actionable: true };
     }
 
     if (isBlackjackSeatId(id)) {
