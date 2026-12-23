@@ -59,6 +59,7 @@ export class AirHockeyMinigame implements MinigameController {
   private puckVy = 0;
 
   private serveTimer = 0;
+  private puckStallTimer = 0;
   private goalFlashTimer = 0;
   private timeRemaining = MATCH_DURATION_S;
   private goalsScored = 0;
@@ -281,6 +282,7 @@ export class AirHockeyMinigame implements MinigameController {
     this.puckVx = Math.sin(angle) * speed;
     this.puckVy = Math.cos(angle) * speed * towardPlayer;
     this.serveTimer = 0.45;
+    this.puckStallTimer = 0;
   }
 
   private spawnSparks(x: number, y: number, color: string, count: number): void {
@@ -354,7 +356,17 @@ export class AirHockeyMinigame implements MinigameController {
     let targetX = BOARD_WIDTH / 2;
     let targetY = 78;
 
-    if (this.puckY < BOARD_HEIGHT * 0.52) {
+    const puckSpeed = Math.hypot(this.puckVx, this.puckVy);
+    const inTopCornerPocket =
+      this.puckY < RINK_MARGIN + 70 &&
+      (this.puckX < RINK_MARGIN + 70 ||
+        this.puckX > BOARD_WIDTH - RINK_MARGIN - 70);
+
+    if (inTopCornerPocket && puckSpeed < 90) {
+      // Smoothly retreat toward defensive center-goal home so AI never pins cornered pucks
+      targetX = BOARD_WIDTH / 2;
+      targetY = 78;
+    } else if (this.puckY < BOARD_HEIGHT * 0.52) {
       // Attack puck in AI half
       targetX = this.puckX;
       targetY = clamp(this.puckY - 10, minY + 12, maxY);
@@ -390,16 +402,33 @@ export class AirHockeyMinigame implements MinigameController {
     if (dist < minDist && dist > 1e-6) {
       const nx = dx / dist;
       const ny = dy / dist;
-      this.puckX = mx + nx * minDist;
-      this.puckY = my + ny * minDist;
-
       const relVx = this.puckVx - mvx;
       const relVy = this.puckVy - mvy;
       const relVn = relVx * nx + relVy * ny;
-      if (relVn < 0) {
-        this.puckVx -= 1.85 * relVn * nx;
-        this.puckVy -= 1.85 * relVn * ny;
+
+      // Only apply separation/impulse when mallet and puck are closing; retreating mallets must not slam cornered pucks
+      if (relVn >= 0) {
+        return;
       }
+
+      this.puckX = clamp(
+        mx + nx * minDist,
+        RINK_MARGIN + PUCK_RADIUS,
+        BOARD_WIDTH - RINK_MARGIN - PUCK_RADIUS,
+      );
+      const inGoalMouth =
+        this.puckX > BOARD_WIDTH / 2 - GOAL_HALF_WIDTH + PUCK_RADIUS * 0.4 &&
+        this.puckX < BOARD_WIDTH / 2 + GOAL_HALF_WIDTH - PUCK_RADIUS * 0.4;
+      this.puckY = inGoalMouth
+        ? my + ny * minDist
+        : clamp(
+            my + ny * minDist,
+            RINK_MARGIN + PUCK_RADIUS,
+            BOARD_HEIGHT - RINK_MARGIN - PUCK_RADIUS,
+          );
+
+      this.puckVx -= 1.85 * relVn * nx;
+      this.puckVy -= 1.85 * relVn * ny;
       this.puckVx += mvx * 0.35;
       this.puckVy += mvy * 0.35;
 
@@ -498,6 +527,27 @@ export class AirHockeyMinigame implements MinigameController {
 
     this.collideMallet(this.playerX, this.playerY, this.playerVx, this.playerVy, '#06b6d4');
     this.collideMallet(this.aiX, this.aiY, this.aiVx, this.aiVy, '#f59e0b');
+
+    const puckSpeed = Math.hypot(this.puckVx, this.puckVy);
+    if (puckSpeed < 35) {
+      this.puckStallTimer += dt;
+      if (this.puckStallTimer >= 1.2) {
+        this.puckStallTimer = 0;
+        const toCenterX = BOARD_WIDTH / 2 - this.puckX;
+        const toCenterY = BOARD_HEIGHT / 2 - this.puckY;
+        const baseAngle =
+          Math.hypot(toCenterX, toCenterY) > 1e-6
+            ? Math.atan2(toCenterY, toCenterX)
+            : Math.PI / 2;
+        const angle = baseAngle + (Math.random() - 0.5) * 0.35;
+        const popSpeed = 260;
+        this.puckVx = Math.cos(angle) * popSpeed;
+        this.puckVy = Math.sin(angle) * popSpeed;
+        this.spawnSparks(this.puckX, this.puckY, '#38bdf8', 10);
+      }
+    } else {
+      this.puckStallTimer = 0;
+    }
   }
 
   private triggerGameOver(conceded: boolean): void {

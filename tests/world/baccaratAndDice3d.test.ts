@@ -13,6 +13,11 @@ import {
 } from '../../src/world/assets';
 import { BaccaratTable3D } from '../../src/world/baccaratTable3d';
 import {
+  DICE_PIT_CENTER_Z,
+  DICE_PIT_RIM_HEIGHT,
+  DICE_TABLE_FELT_Y,
+  DICE_ZONES_CENTER_Z,
+  DICE_ZONES_MIN_Z,
   DIE_FACE_NORMALS,
   DIE_SIZE,
   DiceTable3D,
@@ -297,6 +302,76 @@ describe('DiceTable3D (Review Focus #2: animation-to-result integrity)', () => {
     const dieHalf = DIE_SIZE / 2;
     expect(die1.position.y - dieHalf).toBeGreaterThanOrEqual(felt.position.y);
     expect(die2.position.y - dieHalf).toBeGreaterThanOrEqual(felt.position.y);
+
+    table.dispose();
+  });
+
+  it('positions dice pit cleanly behind UNDER 7 / EXACT 7 / OVER 7 zones with <= 0.07m rim and unobstructed sightlines from all 3 seats', () => {
+    const table = new DiceTable3D();
+    table.group.updateMatrixWorld(true);
+
+    const felt = table.group.getObjectByName('dice_table_felt') as THREE.Mesh;
+    const pitFloor = table.group.getObjectByName('dice_pit_floor') as THREE.Mesh;
+    const pitRim = table.group.getObjectByName('dice_pit_rim');
+
+    expect(felt).toBeDefined();
+    expect(pitFloor).toBeDefined();
+    expect(pitRim).toBeDefined();
+
+    // Layout constants & relative Z ordering: pit behind betting zones
+    expect(DICE_PIT_CENTER_Z).toBeLessThan(0);
+    expect(DICE_ZONES_CENTER_Z).toBeGreaterThan(0);
+    expect(DICE_PIT_CENTER_Z).toBeLessThan(DICE_ZONES_CENTER_Z);
+    expect(DICE_PIT_RIM_HEIGHT).toBeLessThanOrEqual(0.07);
+
+    const pitFloorBox = new THREE.Box3().setFromObject(pitFloor);
+    const pitRimBox = new THREE.Box3().setFromObject(pitRim!);
+    const rimHeight = pitRimBox.max.y - pitRimBox.min.y;
+    expect(rimHeight).toBeGreaterThan(0);
+    expect(rimHeight).toBeLessThanOrEqual(0.07);
+
+    // Entire pit & rim must lie strictly behind the front-half betting zones
+    expect(pitFloor.position.z).toBeCloseTo(DICE_PIT_CENTER_Z, 3);
+    expect(pitRimBox.max.z).toBeLessThan(DICE_ZONES_MIN_Z);
+
+    // Resting dice stay inside the pit and cleanly above the table felt
+    const [die1, die2] = table.getDiceMeshes();
+    const dieHalf = DIE_SIZE / 2;
+    for (const die of [die1, die2]) {
+      expect(die.position.y - dieHalf).toBeGreaterThanOrEqual(DICE_TABLE_FELT_Y);
+      expect(die.position.y - dieHalf).toBeGreaterThanOrEqual(felt.position.y);
+      expect(die.position.z).toBeGreaterThanOrEqual(pitFloorBox.min.z);
+      expect(die.position.z).toBeLessThanOrEqual(pitFloorBox.max.z);
+    }
+
+    // All 3 seated cameras have unobstructed rays to all 3 betting zones & clear the front pit rim to the pit floor
+    const zoneXs = [-0.72, 0, 0.72];
+    const ray = new THREE.Ray();
+    for (const seat of table.seats) {
+      for (const zx of zoneXs) {
+        const zoneTarget = new THREE.Vector3(
+          zx,
+          DICE_TABLE_FELT_Y,
+          DICE_ZONES_CENTER_Z,
+        );
+        const dir = zoneTarget.clone().sub(seat.cameraPos).normalize();
+        ray.set(seat.cameraPos, dir);
+        expect(ray.intersectsBox(pitRimBox)).toBe(false);
+      }
+
+      // Sightline to pit center clears the front pit rim
+      const pitTarget = new THREE.Vector3(
+        0,
+        pitFloor.position.y,
+        DICE_PIT_CENTER_Z,
+      );
+      const tFrontRim =
+        (seat.cameraPos.z - pitRimBox.max.z) /
+        (seat.cameraPos.z - pitTarget.z);
+      const yAtFrontRim =
+        seat.cameraPos.y + tFrontRim * (pitTarget.y - seat.cameraPos.y);
+      expect(yAtFrontRim).toBeGreaterThan(pitRimBox.max.y);
+    }
 
     table.dispose();
   });

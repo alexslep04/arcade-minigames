@@ -357,6 +357,69 @@ describe('V2C-2 Revisions gameplay determinism checks', () => {
     }
   });
 
+  it('AirHockeyMinigame breaks out of top-left corner trap with AI nearby within 2.0s-2.5s without wall teleport or phantom goals', () => {
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const onFinish = vi.fn();
+    const game = new AirHockeyMinigame(onFinish);
+    const env = createMockMountEnvironment();
+
+    type AirHockeyInternals = {
+      puckX: number;
+      puckY: number;
+      puckVx: number;
+      puckVy: number;
+      aiX: number;
+      aiY: number;
+      serveTimer: number;
+      goalsScored: number;
+      concededGoal: boolean;
+    };
+
+    try {
+      game.mount(env.container);
+      env.dispatchKey(' ', 'keydown');
+      env.dispatchKey(' ', 'keyup');
+
+      const state = game as unknown as AirHockeyInternals;
+      const cornerX = 18 + 14; // RINK_MARGIN + PUCK_RADIUS
+      const cornerY = 18 + 14;
+      state.serveTimer = 0;
+      state.puckX = cornerX;
+      state.puckY = cornerY;
+      state.puckVx = -10;
+      state.puckVy = -10;
+      state.aiX = 52;
+      state.aiY = 56;
+
+      // Run 120 frames (2.0s) — Review Focus #1 requires breaking free <= 2.0s
+      for (let i = 0; i < 120; i++) {
+        game.update(1 / 60);
+        if (i === 29) {
+          // At 0.5s (before 1.2s stall-breaker), Corner Backoff AI has retreated toward center-goal home (220, 78)
+          expect(state.aiX).toBeGreaterThan(140);
+        }
+        expect(state.puckX).toBeGreaterThanOrEqual(cornerX - 1e-6);
+        expect(state.puckX).toBeLessThanOrEqual(440 - 18 - 14 + 1e-6);
+        expect(state.puckY).toBeGreaterThanOrEqual(cornerY - 1e-6);
+        expect(state.puckY).toBeLessThanOrEqual(560 - 18 - 14 + 1e-6);
+      }
+
+      const distAt2s = Math.hypot(state.puckX - cornerX, state.puckY - cornerY);
+      expect(distAt2s).toBeGreaterThan(70);
+
+      // Continue to 150 frames (2.5s total) and ensure no phantom goals
+      for (let i = 0; i < 30; i++) {
+        game.update(1 / 60);
+      }
+      expect(Math.hypot(state.puckX - cornerX, state.puckY - cornerY)).toBeGreaterThan(70);
+      expect(state.goalsScored).toBe(0);
+      expect(state.concededGoal).toBe(false);
+    } finally {
+      game.unmount();
+      randomSpy.mockRestore();
+    }
+  });
+
   it('CentipedeZapMinigame fires bolts on Space and awards tickets when destroying centipede segments', () => {
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
     const onFinish = vi.fn();

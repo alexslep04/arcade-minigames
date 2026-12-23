@@ -3,18 +3,30 @@ import type { DiceSeatId } from './interactables';
 import type { SeatAnchor } from './seatedTable';
 
 const TABLE_TOP_Y = 0.92;
-const TABLE_FELT_Y = TABLE_TOP_Y + 0.005;
+export const DICE_TABLE_FELT_Y = TABLE_TOP_Y + 0.005;
 const PIT_FELT_Y = 0.935;
 export const DIE_SIZE = 0.088;
 const DIE_HALF = DIE_SIZE / 2;
 const ROLL_DURATION_SEC = 1.1;
 
+const FELT_WIDTH = 2.34;
+const FELT_DEPTH = 1.14;
+const FELT_CENTER_Z = 0;
+
+export const DICE_PIT_CENTER_Z = -0.22;
+export const DICE_PIT_DEPTH = 0.4;
+export const DICE_PIT_RIM_HEIGHT = 0.06;
+export const DICE_ZONES_CENTER_Z = 0.28;
+const DICE_ZONES_DEPTH = 0.32;
+export const DICE_ZONES_MIN_Z = DICE_ZONES_CENTER_Z - DICE_ZONES_DEPTH / 2;
+export const DICE_ZONES_MAX_Z = DICE_ZONES_CENTER_Z + DICE_ZONES_DEPTH / 2;
+
 const SEAT_LOCAL_XS = [-0.78, 0, 0.78] as const;
 const SEAT_LOCAL_Z = 0.94;
 const CAMERA_LOCAL_Y = 1.58;
 const CAMERA_LOCAL_Z = 0.96;
-const LOOK_AT_LOCAL_Y = PIT_FELT_Y;
-const LOOK_AT_LOCAL_Z = 0.0;
+const LOOK_AT_LOCAL_Y = DICE_TABLE_FELT_Y;
+const LOOK_AT_LOCAL_Z = 0.04;
 const STAND_UP_LOCAL_Z = 1.48;
 
 const SEAT_IDS: readonly DiceSeatId[] = [
@@ -44,8 +56,8 @@ const BOX_FACE_VALUES: readonly [number, number, number, number, number, number]
   [2, 5, 1, 6, 3, 4];
 
 const RESTING_POSITIONS: readonly [THREE.Vector3, THREE.Vector3] = [
-  new THREE.Vector3(-0.14, PIT_FELT_Y + DIE_HALF, 0.02),
-  new THREE.Vector3(0.14, PIT_FELT_Y + DIE_HALF, -0.03),
+  new THREE.Vector3(-0.14, PIT_FELT_Y + DIE_HALF, DICE_PIT_CENTER_Z + 0.03),
+  new THREE.Vector3(0.14, PIT_FELT_Y + DIE_HALF, DICE_PIT_CENTER_Z - 0.03),
 ];
 
 function createCanvas2D(
@@ -146,19 +158,26 @@ function createDiceFeltTexture(): THREE.CanvasTexture | null {
   ctx.lineWidth = 8;
   ctx.strokeRect(20, 20, canvas.width - 40, canvas.height - 40);
 
-  // Header
-  ctx.fillStyle = '#fde68a';
-  ctx.font = 'bold 40px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('HIGH-LOW DICE', canvas.width / 2, 68);
+  const zToCanvasY = (z: number): number =>
+    ((z - (FELT_CENTER_Z - FELT_DEPTH / 2)) / FELT_DEPTH) * canvas.height;
 
-  // Pit center outline
+  // Back-half pit outline
+  const pitTopY = zToCanvasY(DICE_PIT_CENTER_Z - DICE_PIT_DEPTH / 2);
+  const pitBotY = zToCanvasY(DICE_PIT_CENTER_Z + DICE_PIT_DEPTH / 2);
   ctx.strokeStyle = 'rgba(212, 175, 55, 0.55)';
   ctx.lineWidth = 4;
-  ctx.strokeRect(260, 110, 504, 178);
+  ctx.strokeRect(260, pitTopY, 504, pitBotY - pitTopY);
 
-  // Betting zones along front: UNDER 7 (1:1) | EXACT 7 (4:1) | OVER 7 (1:1)
+  // Header between pit and front betting zones
+  ctx.fillStyle = '#fde68a';
+  ctx.font = 'bold 30px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('HIGH-LOW DICE', canvas.width / 2, zToCanvasY(0.068));
+
+  // Betting zones cleanly across front half: UNDER 7 (1:1) | EXACT 7 (4:1) | OVER 7 (1:1)
+  const zoneTopY = zToCanvasY(DICE_ZONES_MIN_Z);
+  const zoneHeight = zToCanvasY(DICE_ZONES_MAX_Z) - zoneTopY;
   const zones = [
     { x: 76, w: 274, title: 'UNDER 7', sub: '(1:1)' },
     { x: 375, w: 274, title: 'EXACT 7', sub: '(4:1)' },
@@ -166,19 +185,19 @@ function createDiceFeltTexture(): THREE.CanvasTexture | null {
   ];
 
   for (const zone of zones) {
-    ctx.fillStyle = 'rgba(212, 175, 55, 0.14)';
-    ctx.fillRect(zone.x, 316, zone.w, 138);
+    ctx.fillStyle = 'rgba(212, 175, 55, 0.18)';
+    ctx.fillRect(zone.x, zoneTopY, zone.w, zoneHeight);
     ctx.strokeStyle = '#d4af37';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(zone.x, 316, zone.w, 138);
+    ctx.lineWidth = 5;
+    ctx.strokeRect(zone.x, zoneTopY, zone.w, zoneHeight);
 
     ctx.fillStyle = '#fef3c7';
     ctx.font = 'bold 34px Georgia, serif';
-    ctx.fillText(zone.title, zone.x + zone.w / 2, 366);
+    ctx.fillText(zone.title, zone.x + zone.w / 2, zoneTopY + zoneHeight * 0.36);
 
     ctx.fillStyle = '#f5d77f';
     ctx.font = 'bold 26px monospace';
-    ctx.fillText(zone.sub, zone.x + zone.w / 2, 418);
+    ctx.fillText(zone.sub, zone.x + zone.w / 2, zoneTopY + zoneHeight * 0.72);
   }
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -366,7 +385,7 @@ export class DiceTable3D {
     const yaw2 = (((this.rollCounter + 2) * 0.91) % 0.6) - 0.3;
 
     const track0: DieRollTrack = {
-      startPos: new THREE.Vector3(-0.36, PIT_FELT_Y + DIE_HALF + 0.14, 0.14),
+      startPos: new THREE.Vector3(-0.36, PIT_FELT_Y + DIE_HALF + 0.14, DICE_PIT_CENTER_Z + 0.06),
       endPos: RESTING_POSITIONS[0].clone(),
       startQuat: this.diceMeshes[0].quaternion.clone(),
       spinAxis: new THREE.Vector3(0.62, 0.45, 0.64).normalize(),
@@ -376,7 +395,7 @@ export class DiceTable3D {
     };
 
     const track1: DieRollTrack = {
-      startPos: new THREE.Vector3(0.36, PIT_FELT_Y + DIE_HALF + 0.16, 0.12),
+      startPos: new THREE.Vector3(0.36, PIT_FELT_Y + DIE_HALF + 0.16, DICE_PIT_CENTER_Z + 0.04),
       endPos: RESTING_POSITIONS[1].clone(),
       startQuat: this.diceMeshes[1].quaternion.clone(),
       spinAxis: new THREE.Vector3(-0.55, 0.38, 0.74).normalize(),
@@ -595,15 +614,15 @@ export class DiceTable3D {
       }),
     );
     const felt = new THREE.Mesh(
-      this.trackGeometry(new THREE.PlaneGeometry(2.34, 1.1)),
+      this.trackGeometry(new THREE.PlaneGeometry(FELT_WIDTH, FELT_DEPTH)),
       feltMat,
     );
     felt.name = 'dice_table_felt';
     felt.rotation.x = -Math.PI / 2;
-    felt.position.set(0, TABLE_FELT_Y, -0.02);
+    felt.position.set(0, DICE_TABLE_FELT_Y, FELT_CENTER_Z);
     this.group.add(felt);
 
-    // Felt-lined wooden-rimmed dice pit seated cleanly above the table felt
+    // Low-rimmed felt-lined dice pit positioned cleanly on the back half
     const pitFloorMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: 0x0f5132,
@@ -611,32 +630,74 @@ export class DiceTable3D {
         metalness: 0.0,
       }),
     );
-    const pitThickness = PIT_FELT_Y - TABLE_FELT_Y;
+    const pitThickness = PIT_FELT_Y - DICE_TABLE_FELT_Y;
     const pitFloor = new THREE.Mesh(
-      this.trackGeometry(new THREE.BoxGeometry(1.06, pitThickness, 0.48)),
+      this.trackGeometry(
+        new THREE.BoxGeometry(1.06, pitThickness, DICE_PIT_DEPTH),
+      ),
       pitFloorMat,
     );
     pitFloor.name = 'dice_pit_floor';
-    pitFloor.position.set(0, TABLE_FELT_Y + pitThickness / 2, -0.04);
+    pitFloor.position.set(
+      0,
+      DICE_TABLE_FELT_Y + pitThickness / 2,
+      DICE_PIT_CENTER_Z,
+    );
     this.group.add(pitFloor);
 
-    // Raised wooden pit walls framing the dice pit
-    const longWallGeo = this.trackGeometry(
-      new THREE.BoxGeometry(1.14, 0.12, 0.05),
+    // Bevelled low wooden & gold pit rim framing the back-half pit (0.06m total height)
+    const rimGroup = new THREE.Group();
+    rimGroup.name = 'dice_pit_rim';
+    const rimThickness = 0.04;
+    const baseRimHeight = 0.045;
+    const bevelCapHeight = DICE_PIT_RIM_HEIGHT - baseRimHeight;
+    const halfPitDepth = DICE_PIT_DEPTH / 2;
+    const longSpanX = 1.06 + rimThickness * 2;
+    const shortSpanZ = DICE_PIT_DEPTH + rimThickness * 2;
+
+    const longBaseGeo = this.trackGeometry(
+      new THREE.BoxGeometry(longSpanX, baseRimHeight, rimThickness),
     );
-    const shortWallGeo = this.trackGeometry(
-      new THREE.BoxGeometry(0.05, 0.12, 0.52),
+    const longCapGeo = this.trackGeometry(
+      new THREE.BoxGeometry(longSpanX - 0.012, bevelCapHeight, rimThickness * 0.65),
     );
-    for (const wz of [-0.28, 0.2]) {
-      const wall = new THREE.Mesh(longWallGeo, darkWoodMat);
-      wall.position.set(0, TABLE_FELT_Y + 0.06, wz);
-      this.group.add(wall);
+    const shortBaseGeo = this.trackGeometry(
+      new THREE.BoxGeometry(rimThickness, baseRimHeight, shortSpanZ),
+    );
+    const shortCapGeo = this.trackGeometry(
+      new THREE.BoxGeometry(rimThickness * 0.65, bevelCapHeight, shortSpanZ - 0.012),
+    );
+
+    for (const wz of [
+      DICE_PIT_CENTER_Z - halfPitDepth - rimThickness / 2,
+      DICE_PIT_CENTER_Z + halfPitDepth + rimThickness / 2,
+    ]) {
+      const base = new THREE.Mesh(longBaseGeo, darkWoodMat);
+      base.position.set(0, DICE_TABLE_FELT_Y + baseRimHeight / 2, wz);
+      const cap = new THREE.Mesh(longCapGeo, goldMat);
+      cap.position.set(
+        0,
+        DICE_TABLE_FELT_Y + baseRimHeight + bevelCapHeight / 2,
+        wz,
+      );
+      rimGroup.add(base, cap);
     }
     for (const wx of [-0.55, 0.55]) {
-      const wall = new THREE.Mesh(shortWallGeo, darkWoodMat);
-      wall.position.set(wx, TABLE_FELT_Y + 0.06, -0.04);
-      this.group.add(wall);
+      const base = new THREE.Mesh(shortBaseGeo, darkWoodMat);
+      base.position.set(
+        wx,
+        DICE_TABLE_FELT_Y + baseRimHeight / 2,
+        DICE_PIT_CENTER_Z,
+      );
+      const cap = new THREE.Mesh(shortCapGeo, goldMat);
+      cap.position.set(
+        wx,
+        DICE_TABLE_FELT_Y + baseRimHeight + bevelCapHeight / 2,
+        DICE_PIT_CENTER_Z,
+      );
+      rimGroup.add(base, cap);
     }
+    this.group.add(rimGroup);
 
     // Gold perimeter trim
     const frontRim = new THREE.Mesh(
