@@ -24,10 +24,15 @@ import { NpcManager } from '../../src/world/npcs';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
   ArcadeWorld,
+  ROOM_DEPTH,
+  ROOM_HEIGHT,
+  ROOM_WIDTH,
   TOKEN_TAP_BAR_LAYOUT,
   type CabinetAnchor,
   type MachineSlotTransform,
 } from '../../src/world/scene';
+import { BaccaratTable3D } from '../../src/world/baccaratTable3d';
+import { DiceTable3D } from '../../src/world/diceTable3d';
 
 function createCameraLookingAtOrigin(): THREE.PerspectiveCamera {
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
@@ -286,7 +291,7 @@ describe('InteractableManager (V2A expanded interactables)', () => {
 
   it('maps every MachineId in MACHINE_ASSET_ID and instantiates all V2C-1 bar & decorative props via AssetRegistry', async () => {
     for (const machineId of ALL_MACHINE_IDS) {
-      expect(MACHINE_ASSET_ID[machineId]).toBe(`${machineId}_cabinet`);
+      expect(MACHINE_ASSET_ID[machineId]).toMatch(/(_cabinet$|^cabinet_)/);
     }
 
     const origDocument = globalThis.document;
@@ -794,7 +799,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       // Validation rejects mismatched slot counts
       await expect(
         worldStub.applyMachineSlotAssignment(['snake']),
-      ).rejects.toThrow(/Expected 7 machine IDs/);
+      ).rejects.toThrow(/Expected 17 machine IDs/);
     } finally {
       mockDoc.restore();
     }
@@ -838,16 +843,17 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     } = TOKEN_TAP_BAR_LAYOUT;
 
     expect(stoolZPositions).toHaveLength(4);
+    expect(counterHalfZ).toBeCloseTo(2.22, 4);
 
-    // Center gap between middle stools must comfortably fit player capsule (0.70m diameter)
+    // Center gap between middle stools must comfortably fit player capsule (>= 1.2m)
     const centerGap =
       stoolZPositions[2] - stoolZPositions[1] - 2 * stoolHalfExtent;
-    expect(centerGap).toBeGreaterThanOrEqual(1.0);
+    expect(centerGap).toBeGreaterThanOrEqual(1.2);
 
-    // All stools stay cleanly inside the bar room (z ∈ [5.17, 12.83]) and aligned with counter
+    // All stools stay cleanly inside the expanded bar room (z ∈ [2.17, 22.83]) and aligned with counter
     for (const sz of stoolZPositions) {
-      expect(sz - stoolHalfExtent).toBeGreaterThan(5.17);
-      expect(sz + stoolHalfExtent).toBeLessThan(12.83);
+      expect(sz - stoolHalfExtent).toBeGreaterThan(2.17);
+      expect(sz + stoolHalfExtent).toBeLessThan(22.83);
       expect(sz).toBeGreaterThanOrEqual(counterZ - counterHalfZ);
       expect(sz).toBeLessThanOrEqual(counterZ + counterHalfZ);
     }
@@ -857,10 +863,48 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     const bartenderFrontX = bartenderX + bartenderHalfX;
     expect(bartenderFrontX).toBeLessThan(counterBackX);
 
-    // Player standing at the front of the bar counter is well within 3.0m interact range
+    // Player standing at the front of the bar counter is well within 3.0m interact range (< 2.2m)
     const playerCapsuleRadius = 0.35;
     const playerWalkUpX = counterX + counterHalfX + playerCapsuleRadius;
     const interactDistance = Math.abs(playerWalkUpX - bartenderX);
-    expect(interactDistance).toBeLessThan(2.0);
+    expect(interactDistance).toBeLessThan(2.2);
+  });
+
+  it('expands mega-arcade dimensions to 62m x 46m x 5.0m (>= 2700 m²) and exposes Baccarat/Dice table accessors & dice updates', () => {
+    expect(ROOM_WIDTH).toBe(62);
+    expect(ROOM_DEPTH).toBe(46);
+    expect(ROOM_HEIGHT).toBe(5.0);
+    expect(ROOM_WIDTH * ROOM_DEPTH).toBeGreaterThanOrEqual(2700);
+    expect(ALL_MACHINE_IDS).toHaveLength(17);
+
+    const baccaratTable = new BaccaratTable3D([23.0, 0, -7.5], 0);
+    const diceTable = new DiceTable3D([23.0, 0, 12.0], Math.PI);
+    const diceUpdateSpy = vi.spyOn(diceTable, 'update');
+
+    const worldStub = Object.assign(Object.create(ArcadeWorld.prototype), {
+      inputEnabled: false,
+      cameraOverride: true,
+      stamina: { value: 1, exhausted: false },
+      doors: new Map(),
+      baccaratTable,
+      diceTable,
+      quotaBoard: { update: vi.fn() },
+      interactables: { update: vi.fn(() => null) },
+    }) as ArcadeWorld;
+
+    expect(worldStub.getBaccaratTable()).toBe(baccaratTable);
+    expect(worldStub.getDiceTable()).toBe(diceTable);
+    expect(worldStub.getBaccaratSeatAnchor('baccarat_seat_1')?.id).toBe(
+      'baccarat_seat_1',
+    );
+    expect(worldStub.getDiceSeatAnchor('dice_seat_2')?.id).toBe('dice_seat_2');
+
+    const state = createInitialState();
+    worldStub.update(0.05, state);
+    expect(diceUpdateSpy).toHaveBeenCalledTimes(1);
+    expect(diceUpdateSpy).toHaveBeenCalledWith(0.05);
+
+    baccaratTable.dispose();
+    diceTable.dispose();
   });
 });

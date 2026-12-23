@@ -25,6 +25,16 @@ export const SLOTS_CONFIG = {
   betPresetsCents: [50, 100, 200] as readonly number[],
 } as const;
 
+export const BACCARAT_CONFIG = {
+  minBetCents: 100,
+  betPresetsCents: [100, 200, 500] as const,
+} as const;
+
+export const HIGH_LOW_DICE_CONFIG = {
+  minBetCents: 50,
+  betPresetsCents: [50, 100, 200, 500] as const,
+} as const;
+
 export interface ShiftScheduleEntry {
   baseBudgetCents: number;
   quota: number;
@@ -75,6 +85,16 @@ export const ALL_MACHINE_IDS: readonly MachineId[] = [
   'stack_attack',
   'laser_dodge',
   'pong_blitz',
+  'asteroids',
+  'flappy_neon',
+  'pac_maze',
+  'crossy_lane',
+  'missile_command',
+  'reaction_rush',
+  'dino_runner',
+  'memory_matrix',
+  'target_gallery',
+  'rhythm_beat',
 ] as const;
 
 export interface MachineConfig {
@@ -133,6 +153,76 @@ export const MACHINES: Record<MachineId, MachineConfig> = {
     baseCostCents: 100,
     description:
       'High-speed 1-life rally against an escalating AI paddle. Every return pays tickets.',
+  },
+  asteroids: {
+    id: 'asteroids',
+    name: 'Asteroids',
+    baseCostCents: 100,
+    description:
+      'Vector space shooter. Split drifting asteroids and clear waves with 1 life.',
+  },
+  flappy_neon: {
+    id: 'flappy_neon',
+    name: 'Flappy Neon',
+    baseCostCents: 100,
+    description:
+      'One-button neon flyer. Thread through glowing laser gates for escalating tickets.',
+  },
+  pac_maze: {
+    id: 'pac_maze',
+    name: 'Pac-Maze',
+    baseCostCents: 100,
+    description:
+      'Retro neon maze runner. Gobble dots, grab power pellets, and outrun patrolling ghosts.',
+  },
+  crossy_lane: {
+    id: 'crossy_lane',
+    name: 'Crossy Lane',
+    baseCostCents: 100,
+    description:
+      'Hop across neon highways and rushing river logs. Every new lane pays tickets.',
+  },
+  missile_command: {
+    id: 'missile_command',
+    name: 'Missile Command',
+    baseCostCents: 100,
+    description:
+      'Defend three arcade bases from falling warheads with timed interceptor blasts.',
+  },
+  reaction_rush: {
+    id: 'reaction_rush',
+    name: 'Reaction Rush',
+    baseCostCents: 100,
+    description:
+      'High-speed reflex duel. Strike on the neon green signal; jump the gun and you are out.',
+  },
+  dino_runner: {
+    id: 'dino_runner',
+    name: 'Dino Runner',
+    baseCostCents: 100,
+    description:
+      'Endless neon side-scroller. Jump over cyber-cacti and duck under swooping drones.',
+  },
+  memory_matrix: {
+    id: 'memory_matrix',
+    name: 'Memory Matrix',
+    baseCostCents: 100,
+    description:
+      'Simon-style 4x4 neon grid. Replay escalating flash sequences without a single misstep.',
+  },
+  target_gallery: {
+    id: 'target_gallery',
+    name: 'Target Gallery',
+    baseCostCents: 100,
+    description:
+      '30-second carnival sharpshooter. Nail moving bullseyes and golden targets while dodging bombs.',
+  },
+  rhythm_beat: {
+    id: 'rhythm_beat',
+    name: 'Rhythm Beat',
+    baseCostCents: 100,
+    description:
+      '4-lane synthwave beat matcher. Hit notes on the bar to stack combos; miss too many and it ends.',
   },
 };
 

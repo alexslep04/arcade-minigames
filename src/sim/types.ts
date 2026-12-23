@@ -5,6 +5,8 @@
 
 export type PlayerId = string;
 
+export type Rng = () => number;
+
 export type Phase = 'pre_shift' | 'shift' | 'report' | 'fired';
 
 export type EventId =
@@ -32,7 +34,17 @@ export type MachineId =
   | 'whack_a_mole'
   | 'stack_attack'
   | 'laser_dodge'
-  | 'pong_blitz';
+  | 'pong_blitz'
+  | 'asteroids'
+  | 'flappy_neon'
+  | 'pac_maze'
+  | 'crossy_lane'
+  | 'missile_command'
+  | 'reaction_rush'
+  | 'dino_runner'
+  | 'memory_matrix'
+  | 'target_gallery'
+  | 'rhythm_beat';
 
 export type DrinkId = 'espresso' | 'liquid_luck' | 'tap_water';
 
@@ -127,6 +139,35 @@ export interface SlotsSpinResult {
   label: string;
 }
 
+export type BaccaratBetTarget = 'player' | 'banker' | 'tie';
+
+export type BaccaratOutcome = 'player_win' | 'banker_win' | 'tie' | null;
+
+export interface BaccaratState {
+  phase: 'betting' | 'resolved';
+  shoe: Card[];
+  playerHand: Card[];
+  bankerHand: Card[];
+  betTarget: BaccaratBetTarget | null;
+  betCents: number;
+  outcome: BaccaratOutcome;
+  payoutCents: number;
+  playerTotal: number;
+  bankerTotal: number;
+}
+
+export type DiceBetTarget = 'under_7' | 'over_7' | 'exact_7';
+
+export interface HighLowDiceState {
+  phase: 'betting' | 'resolved';
+  betTarget: DiceBetTarget | null;
+  betCents: number;
+  dice: [number, number] | null;
+  total: number | null;
+  won: boolean | null;
+  payoutCents: number;
+}
+
 export interface ActiveMachinePlay {
   machineId: MachineId;
   paidCents: number;
@@ -156,6 +197,8 @@ export interface PlayerState {
   cashCents: number;
   blackjack: BlackjackHandState;
   roulette: RouletteState;
+  baccarat: BaccaratState;
+  highLowDice: HighLowDiceState;
   lastSlotsResult: SlotsSpinResult | null;
   activeMachine: ActiveMachinePlay | null;
   loan: LoanSharkState;
@@ -239,6 +282,20 @@ export type Action =
   | { type: 'ROULETTE_SPIN'; playerId: PlayerId }
   | { type: 'ROULETTE_CANCEL_BETS'; playerId: PlayerId }
   | { type: 'SLOTS_SPIN'; playerId: PlayerId; amountCents: number }
+  | {
+      type: 'BACCARAT_BET';
+      playerId: PlayerId;
+      target: BaccaratBetTarget;
+      betCents: number;
+    }
+  | { type: 'BACCARAT_RESET'; playerId: PlayerId }
+  | {
+      type: 'DICE_ROLL';
+      playerId: PlayerId;
+      target: DiceBetTarget;
+      betCents: number;
+    }
+  | { type: 'DICE_RESET'; playerId: PlayerId }
   | { type: 'LOAN_BORROW'; playerId: PlayerId; principalCents: number }
   | { type: 'LOAN_REPAY'; playerId: PlayerId; amountCents: number }
   | { type: 'BAR_BUY_DRINK'; playerId: PlayerId; drinkId: DrinkId };

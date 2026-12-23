@@ -15,6 +15,8 @@ import {
   PONG_BLITZ_CONFIG,
   ROULETTE_CONFIG,
   SLOTS_CONFIG,
+  BACCARAT_CONFIG,
+  HIGH_LOW_DICE_CONFIG,
   MANAGER_QUIPS,
   HR_MERIT_RAISE_REMARKS,
   DRINKS,
@@ -76,7 +78,8 @@ describe('sim config', () => {
     });
   });
 
-  it('defines all 7 skill-based arcade machines at $1.00 base cost with 1-life Brick Breaker default', () => {
+  it('defines all 17 skill-based arcade machines at $1.00 base cost with 1-life Brick Breaker default', () => {
+    expect(ALL_MACHINE_IDS).toHaveLength(17);
     expect(ALL_MACHINE_IDS).toEqual([
       'snake',
       'brick_breaker',
@@ -85,6 +88,16 @@ describe('sim config', () => {
       'stack_attack',
       'laser_dodge',
       'pong_blitz',
+      'asteroids',
+      'flappy_neon',
+      'pac_maze',
+      'crossy_lane',
+      'missile_command',
+      'reaction_rush',
+      'dino_runner',
+      'memory_matrix',
+      'target_gallery',
+      'rhythm_beat',
     ]);
     expect(Object.keys(MACHINES)).toEqual([...ALL_MACHINE_IDS]);
     for (const id of ALL_MACHINE_IDS) {
@@ -94,6 +107,17 @@ describe('sim config', () => {
       expect(MACHINES[id].description.length).toBeGreaterThan(0);
     }
     expect(BRICK_BREAKER_CONFIG.lives).toBe(1);
+  });
+
+  it('defines Baccarat and High-Low Dice betting configs', () => {
+    expect(BACCARAT_CONFIG).toEqual({
+      minBetCents: 100,
+      betPresetsCents: [100, 200, 500],
+    });
+    expect(HIGH_LOW_DICE_CONFIG).toEqual({
+      minBetCents: 50,
+      betPresetsCents: [50, 100, 200, 500],
+    });
   });
 
   it('defines configs for the 5 new arcade machines and Roulette/Slots', () => {

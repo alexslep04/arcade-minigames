@@ -1,3 +1,8 @@
+import {
+  createInitialBaccaratState,
+  resetBaccaratTable,
+  resolveBaccaratBet,
+} from './baccarat';
 import { buyBarDrink, createInitialBarBuffs } from './bar';
 import {
   cancelActiveBlackjackHand,
@@ -8,7 +13,9 @@ import {
 } from './blackjack';
 import {
   ALL_MACHINE_IDS,
+  BACCARAT_CONFIG,
   getShiftSchedule,
+  HIGH_LOW_DICE_CONFIG,
   LIQUID_LUCK_TICKET_MULTIPLIER,
   LOCAL_PLAYER_ID,
   MACHINES,
@@ -19,6 +26,11 @@ import {
   UPGRADES,
 } from './config';
 import { getCombinedEventModifiers, rollShiftEvents } from './events';
+import {
+  createInitialHighLowDiceState,
+  resetHighLowDiceTable,
+  resolveHighLowDiceRoll,
+} from './highLowDice';
 import {
   advanceShiftLoan,
   borrowFromLoanShark,
@@ -73,6 +85,16 @@ function createEmptyMachineRecord(): Record<MachineId, number> {
     stack_attack: 0,
     laser_dodge: 0,
     pong_blitz: 0,
+    asteroids: 0,
+    flappy_neon: 0,
+    pac_maze: 0,
+    crossy_lane: 0,
+    missile_command: 0,
+    reaction_rush: 0,
+    dino_runner: 0,
+    memory_matrix: 0,
+    target_gallery: 0,
+    rhythm_beat: 0,
   };
 }
 
@@ -106,12 +128,18 @@ function createInitialBlackjackState(): BlackjackHandState {
   };
 }
 
-function createPlayerState(id: PlayerId, cashCents: number): PlayerState {
+function createPlayerState(
+  id: PlayerId,
+  cashCents: number,
+  rng: () => number = Math.random,
+): PlayerState {
   return {
     id,
     cashCents,
     blackjack: createInitialBlackjackState(),
     roulette: createInitialRouletteState(),
+    baccarat: createInitialBaccaratState(rng),
+    highLowDice: createInitialHighLowDiceState(),
     lastSlotsResult: null,
     activeMachine: null,
     loan: createInitialLoanState(),
@@ -145,7 +173,11 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     teamArcadePlaysThisShift: 0,
     teamMachinePlaysThisShift: createEmptyMachineRecord(),
     players: {
-      [LOCAL_PLAYER_ID]: createPlayerState(LOCAL_PLAYER_ID, schedule.baseBudgetCents),
+      [LOCAL_PLAYER_ID]: createPlayerState(
+        LOCAL_PLAYER_ID,
+        schedule.baseBudgetCents,
+        rng,
+      ),
     },
     lastReport: null,
     totalTicketsEarned: 0,
@@ -250,6 +282,8 @@ export function isBankrupt(state: GameState, playerId: PlayerId): boolean {
     MIN_BLACKJACK_BET_CENTS,
     ROULETTE_CONFIG.minBetCents,
     ...SLOTS_CONFIG.betPresetsCents,
+    BACCARAT_CONFIG.minBetCents,
+    HIGH_LOW_DICE_CONFIG.minBetCents,
   );
   for (const machineId of ALL_MACHINE_IDS) {
     const cost = getEffectiveMachineCostCents(state, machineId);
@@ -640,6 +674,19 @@ export function dispatch(
             payoutCents: 0,
           },
           roulette: createInitialRouletteState(),
+          baccarat: {
+            ...player.baccarat,
+            phase: 'betting',
+            playerHand: [],
+            bankerHand: [],
+            betTarget: null,
+            betCents: 0,
+            outcome: null,
+            payoutCents: 0,
+            playerTotal: 0,
+            bankerTotal: 0,
+          },
+          highLowDice: createInitialHighLowDiceState(),
           lastSlotsResult: null,
           activeMachine: null,
           loan: nextLoan,
@@ -698,6 +745,30 @@ export function dispatch(
 
     case 'SLOTS_SPIN':
       return spinSlots(state, action.playerId, action.amountCents, rng);
+
+    case 'BACCARAT_BET':
+      return resolveBaccaratBet(
+        state,
+        action.playerId,
+        action.target,
+        action.betCents,
+        rng,
+      );
+
+    case 'BACCARAT_RESET':
+      return resetBaccaratTable(state, action.playerId);
+
+    case 'DICE_ROLL':
+      return resolveHighLowDiceRoll(
+        state,
+        action.playerId,
+        action.target,
+        action.betCents,
+        rng,
+      );
+
+    case 'DICE_RESET':
+      return resetHighLowDiceTable(state, action.playerId);
 
     case 'LOAN_BORROW':
       return borrowFromLoanShark(state, action.playerId, action.principalCents);

@@ -2124,3 +2124,39 @@ body {
   padding-top: 14px;
   border-top: 1px solid rgba(212, 175, 55, 0.26);
 }
+
+/* ==========================================================================
+   Baccarat & High-Low Dice Bottom Dock Extensions
+   ========================================================================== */
+
+.casino-dock-bar--baccarat,
+.casino-dock-bar--dice {
+  width: min(980px, 100%);
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+.casino-target-group,
+.casino-chip-group {
+  gap: 6px;
+}
+
+.casino-target-btn,
+.casino-chip-btn {
+  padding: 6px 11px;
+  font-size: 12px;
+}
+
+.casino-target-btn.is-selected,
+.casino-chip-btn.is-selected {
+  outline: 2px solid #fde047;
+  outline-offset: 1px;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.4);
+  filter: brightness(1.16);
+}
+
+.dice-roll-pill {
+  font-family: var(--ptw-mono);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}

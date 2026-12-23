@@ -27,12 +27,20 @@ export type RouletteSeatId =
   | 'roulette_seat_4'
   | 'roulette_seat_5';
 
+export type BaccaratSeatId =
+  | 'baccarat_seat_0'
+  | 'baccarat_seat_1'
+  | 'baccarat_seat_2';
+
+export type DiceSeatId = 'dice_seat_0' | 'dice_seat_1' | 'dice_seat_2';
+
 export type OutOfOrderId = `out_of_order_${number}`;
 
 export type DoorInteractableId =
   | 'restroom_door'
   | 'stall_door_0'
-  | 'stall_door_1';
+  | 'stall_door_1'
+  | 'stall_door_2';
 
 export type RouletteBetInteractableId = `roulette_bet_${string}`;
 
@@ -49,6 +57,8 @@ export type InteractableId =
   | DoorInteractableId
   | BlackjackSeatId
   | RouletteSeatId
+  | BaccaratSeatId
+  | DiceSeatId
   | RouletteDirectId
   | SlotInteractableId
   | 'loan_shark'
@@ -86,7 +96,10 @@ export function isDoorInteractableId(
   id: InteractableId,
 ): id is DoorInteractableId {
   return (
-    id === 'restroom_door' || id === 'stall_door_0' || id === 'stall_door_1'
+    id === 'restroom_door' ||
+    id === 'stall_door_0' ||
+    id === 'stall_door_1' ||
+    id === 'stall_door_2'
   );
 }
 
@@ -107,6 +120,18 @@ export function isRouletteSeatId(id: InteractableId): id is RouletteSeatId {
     id === 'roulette_seat_4' ||
     id === 'roulette_seat_5'
   );
+}
+
+export function isBaccaratSeatId(id: InteractableId): id is BaccaratSeatId {
+  return (
+    id === 'baccarat_seat_0' ||
+    id === 'baccarat_seat_1' ||
+    id === 'baccarat_seat_2'
+  );
+}
+
+export function isDiceSeatId(id: InteractableId): id is DiceSeatId {
+  return id === 'dice_seat_0' || id === 'dice_seat_1' || id === 'dice_seat_2';
 }
 
 export function isRouletteBetId(
@@ -169,7 +194,9 @@ function formatDollars(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-function getSeatNumber(id: BlackjackSeatId | RouletteSeatId): number {
+function getSeatNumber(
+  id: BlackjackSeatId | RouletteSeatId | BaccaratSeatId | DiceSeatId,
+): number {
   const underscoreIdx = id.lastIndexOf('_');
   const parsed = Number.parseInt(
     underscoreIdx >= 0 ? id.slice(underscoreIdx + 1) : id,
@@ -410,6 +437,22 @@ export class InteractableManager {
       return {
         id,
         prompt: `[E] Sit at Roulette — Seat ${getSeatNumber(id)}`,
+        actionable: true,
+      };
+    }
+
+    if (isBaccaratSeatId(id)) {
+      return {
+        id,
+        prompt: `[E] Sit at Baccarat — Seat ${getSeatNumber(id)}`,
+        actionable: true,
+      };
+    }
+
+    if (isDiceSeatId(id)) {
+      return {
+        id,
+        prompt: `[E] Sit at High-Low Dice — Seat ${getSeatNumber(id)}`,
         actionable: true,
       };
     }

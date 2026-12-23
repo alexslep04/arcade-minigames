@@ -11,6 +11,16 @@ export type AssetId =
   | 'stack_attack_cabinet'
   | 'laser_dodge_cabinet'
   | 'pong_blitz_cabinet'
+  | 'cabinet_asteroids'
+  | 'cabinet_flappy_neon'
+  | 'cabinet_pac_maze'
+  | 'cabinet_crossy_lane'
+  | 'cabinet_missile_command'
+  | 'cabinet_reaction_rush'
+  | 'cabinet_dino_runner'
+  | 'cabinet_memory_matrix'
+  | 'cabinet_target_gallery'
+  | 'cabinet_rhythm_beat'
   | 'out_of_order_cabinet'
   | 'blackjack_table'
   | 'roulette_table'
@@ -38,6 +48,16 @@ export const MACHINE_ASSET_ID: Record<MachineId, AssetId> = {
   stack_attack: 'stack_attack_cabinet',
   laser_dodge: 'laser_dodge_cabinet',
   pong_blitz: 'pong_blitz_cabinet',
+  asteroids: 'cabinet_asteroids',
+  flappy_neon: 'cabinet_flappy_neon',
+  pac_maze: 'cabinet_pac_maze',
+  crossy_lane: 'cabinet_crossy_lane',
+  missile_command: 'cabinet_missile_command',
+  reaction_rush: 'cabinet_reaction_rush',
+  dino_runner: 'cabinet_dino_runner',
+  memory_matrix: 'cabinet_memory_matrix',
+  target_gallery: 'cabinet_target_gallery',
+  rhythm_beat: 'cabinet_rhythm_beat',
 };
 
 type ScreenUpdater = (dt: number) => void;
@@ -840,6 +860,643 @@ function createPongBlitzScreenTexture(): {
     }
   };
 
+  return { texture, updater };
+}
+
+function createAsteroidsScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#060914';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('ASTEROIDS', canvas.width / 2, 20);
+
+    // Drifting vector rocks
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const rx = ((48 + i * 56 + elapsed * (22 + i * 6)) % 220) + 18;
+      const ry = ((54 + i * 34 + elapsed * (14 + i * 5)) % 108) + 34;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 14 - (i % 2) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Rotating vector ship + laser
+    const angle = elapsed * 1.4;
+    const cx = 128;
+    const cy = 104;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.moveTo(0, -14);
+    ctx.lineTo(-10, 10);
+    ctx.lineTo(10, 10);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+
+    const shotDist = 18 + ((elapsed * 110) % 64);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(
+      cx + Math.sin(angle) * shotDist - 2,
+      cy - Math.cos(angle) * shotDist - 2,
+      4,
+      4,
+    );
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#bae6fd';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createFlappyNeonScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#09061a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#f472b6';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('FLAPPY NEON', canvas.width / 2, 20);
+
+    // Scrolling neon pipes
+    for (let i = 0; i < 3; i++) {
+      const px = 260 - (((elapsed * 70 + i * 92) % 290));
+      const gapY = 74 + ((i * 29) % 44);
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(px, 28, 22, gapY - 28);
+      ctx.fillRect(px, gapY + 46, 22, 164 - (gapY + 46));
+    }
+
+    // Flapping neon bird
+    const birdY = 96 + Math.sin(elapsed * 5.2) * 20;
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(72, birdY, 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#fbcfe8';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createPacMazeScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#04081e';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('PAC-MAZE', canvas.width / 2, 20);
+
+    // Neon blue maze walls
+    ctx.strokeStyle = '#3b82f6';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(18, 30, 220, 134);
+    ctx.strokeRect(52, 54, 56, 32);
+    ctx.strokeRect(148, 54, 56, 32);
+    ctx.strokeRect(86, 114, 84, 24);
+
+    // Pellets along center corridor
+    ctx.fillStyle = '#fef08a';
+    for (let x = 34; x <= 222; x += 18) {
+      ctx.fillRect(x, 99, 4, 4);
+    }
+
+    // Chomp runner + chasing ghost
+    const pacX = 34 + ((elapsed * 64) % 188);
+    const mouth = 0.25 + Math.abs(Math.sin(elapsed * 12)) * 0.35;
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(pacX, 101);
+    ctx.arc(pacX, 101, 10, mouth, Math.PI * 2 - mouth);
+    ctx.closePath();
+    ctx.fill();
+
+    const ghostX = 34 + (((elapsed * 64 + 150) % 188));
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.arc(ghostX, 101, 9, Math.PI, 0);
+    ctx.lineTo(ghostX + 9, 110);
+    ctx.lineTo(ghostX - 9, 110);
+    ctx.closePath();
+    ctx.fill();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createCrossyLaneScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#0f1f14';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#4ade80';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('CROSSY LANE', canvas.width / 2, 20);
+
+    // Highway lanes
+    for (let lane = 0; lane < 4; lane++) {
+      const y = 38 + lane * 30;
+      ctx.fillStyle = lane % 2 === 0 ? '#1f2937' : '#111827';
+      ctx.fillRect(16, y, 224, 24);
+      const carX = 16 + (((elapsed * (55 + lane * 18) + lane * 60) % 200));
+      ctx.fillStyle = lane % 2 === 0 ? '#fb923c' : '#38bdf8';
+      ctx.fillRect(carX, y + 5, 28, 14);
+    }
+
+    // Hopping character
+    const hopY = 156 - (((Math.floor(elapsed * 2.5) % 5)) * 28);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(122, hopY, 12, 12);
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#bbf7d0';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createMissileCommandScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#12080a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#fb7185';
+    ctx.font = 'bold 15px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('MISSILE COMMAND', canvas.width / 2, 20);
+
+    // City skyline at bottom
+    ctx.fillStyle = '#38bdf8';
+    for (let i = 0; i < 6; i++) {
+      ctx.fillRect(24 + i * 38, 152, 24, 14);
+    }
+
+    // Incoming missile trails
+    const prog = (elapsed * 0.55) % 1;
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+      const sx = 42 + i * 86;
+      const ex = 62 + i * 64;
+      ctx.beginPath();
+      ctx.moveTo(sx, 28);
+      ctx.lineTo(sx + (ex - sx) * prog, 28 + 120 * prog);
+      ctx.stroke();
+    }
+
+    // Intercept blast ring
+    const blastR = 6 + ((elapsed * 32) % 24);
+    ctx.strokeStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(128, 92, blastR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#fda4af';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createReactionRushScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let stepAccum = 0;
+  let activePad = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#141206';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('REACTION RUSH', canvas.width / 2, 20);
+
+    const padColors = ['#ef4444', '#22c55e', '#3b82f6', '#eab308'];
+    for (let i = 0; i < 4; i++) {
+      const px = 34 + (i % 2) * 102;
+      const py = 42 + Math.floor(i / 2) * 58;
+      ctx.fillStyle = i === activePad ? padColors[i] : '#27272a';
+      ctx.fillRect(px, py, 86, 46);
+      ctx.strokeStyle = padColors[i];
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px, py, 86, 46);
+    }
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    stepAccum += dt;
+    if (stepAccum < 0.35) return;
+    stepAccum -= 0.35;
+    activePad = (activePad + 1) % 4;
+    draw();
+  };
+  return { texture, updater };
+}
+
+function createDinoRunnerScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#121811';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#a3e635';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('DINO RUNNER', canvas.width / 2, 20);
+
+    // Ground line
+    ctx.fillStyle = '#65a30d';
+    ctx.fillRect(16, 146, 224, 3);
+
+    // Scrolling cactus
+    const cactusX = 240 - ((elapsed * 105) % 240);
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(cactusX, 118, 12, 28);
+
+    // Jumping dino
+    const jumpArc = Math.max(0, Math.sin(elapsed * 3.8)) * 42;
+    ctx.fillStyle = '#bef264';
+    ctx.fillRect(48, 116 - jumpArc, 20, 30);
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#d9f99d';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createMemoryMatrixScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let stepAccum = 0;
+  let phase = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#0e0b22';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#a78bfa';
+    ctx.font = 'bold 15px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('MEMORY MATRIX', canvas.width / 2, 20);
+
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        const idx = r * 4 + c;
+        const lit = (idx + phase) % 5 === 0;
+        ctx.fillStyle = lit ? '#c084fc' : '#1e1b4b';
+        ctx.fillRect(62 + c * 34, 34 + r * 31, 28, 25);
+        ctx.strokeStyle = '#6366f1';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(62 + c * 34, 34 + r * 31, 28, 25);
+      }
+    }
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#ddd6fe';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    stepAccum += dt;
+    if (stepAccum < 0.45) return;
+    stepAccum -= 0.45;
+    phase = (phase + 1) % 5;
+    draw();
+  };
+  return { texture, updater };
+}
+
+function createTargetGalleryScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#180d08';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#fb923c';
+    ctx.font = 'bold 15px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('TARGET GALLERY', canvas.width / 2, 20);
+
+    // Moving bullseye targets
+    for (let i = 0; i < 3; i++) {
+      const tx = 44 + (((elapsed * (45 + i * 16) + i * 74) % 168));
+      const ty = 52 + i * 38;
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(tx, ty, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(tx, ty, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(tx, ty, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Sweeping crosshair
+    const cx = 128 + Math.sin(elapsed * 2.2) * 56;
+    const cy = 96 + Math.cos(elapsed * 1.7) * 32;
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#fed7aa';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createRhythmBeatScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#15061c';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#e879f9';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('RHYTHM BEAT', canvas.width / 2, 20);
+
+    // 4 note highway lanes + hit bar
+    const laneColors = ['#22d3ee', '#f472b6', '#a78bfa', '#facc15'];
+    for (let i = 0; i < 4; i++) {
+      const lx = 44 + i * 44;
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(lx, 30, 34, 132);
+
+      const noteY = 30 + (((elapsed * 96 + i * 33) % 120));
+      ctx.fillStyle = laneColors[i];
+      ctx.fillRect(lx + 4, noteY, 26, 12);
+    }
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(40, 148, 176, 4);
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#f5d0fe';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
   return { texture, updater };
 }
 
@@ -3244,6 +3901,156 @@ export class AssetRegistry {
           marqueeTitle: 'PONG BLITZ',
           marqueeBg: '#062428',
           marqueeFg: '#00f5d4',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_asteroids': {
+        const { texture, updater } = createAsteroidsScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0x38bdf8,
+          accentSecondary: 0xbae6fd,
+          bodyColor: 0x0d1626,
+          marqueeTitle: 'ASTEROIDS',
+          marqueeBg: '#061529',
+          marqueeFg: '#7dd3fc',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_flappy_neon': {
+        const { texture, updater } = createFlappyNeonScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xf472b6,
+          accentSecondary: 0x22d3ee,
+          bodyColor: 0x1b102b,
+          marqueeTitle: 'FLAPPY NEON',
+          marqueeBg: '#24092c',
+          marqueeFg: '#f472b6',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_pac_maze': {
+        const { texture, updater } = createPacMazeScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xfacc15,
+          accentSecondary: 0x3b82f6,
+          bodyColor: 0x121933,
+          marqueeTitle: 'PAC-MAZE',
+          marqueeBg: '#0a1438',
+          marqueeFg: '#facc15',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_crossy_lane': {
+        const { texture, updater } = createCrossyLaneScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0x4ade80,
+          accentSecondary: 0xfb923c,
+          bodyColor: 0x14261a,
+          marqueeTitle: 'CROSSY LANE',
+          marqueeBg: '#0b2615',
+          marqueeFg: '#4ade80',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_missile_command': {
+        const { texture, updater } = createMissileCommandScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xf43f5e,
+          accentSecondary: 0xfde047,
+          bodyColor: 0x261115,
+          marqueeTitle: 'MISSILE CMD',
+          marqueeBg: '#2b090f',
+          marqueeFg: '#fb7185',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_reaction_rush': {
+        const { texture, updater } = createReactionRushScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xeab308,
+          accentSecondary: 0xef4444,
+          bodyColor: 0x26210f,
+          marqueeTitle: 'REACTION RUSH',
+          marqueeBg: '#292005',
+          marqueeFg: '#facc15',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_dino_runner': {
+        const { texture, updater } = createDinoRunnerScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xa3e635,
+          accentSecondary: 0x4ade80,
+          bodyColor: 0x192414,
+          marqueeTitle: 'DINO RUNNER',
+          marqueeBg: '#122409',
+          marqueeFg: '#a3e635',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_memory_matrix': {
+        const { texture, updater } = createMemoryMatrixScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xa78bfa,
+          accentSecondary: 0x6366f1,
+          bodyColor: 0x17142e,
+          marqueeTitle: 'MEMORY MATRIX',
+          marqueeBg: '#130d36',
+          marqueeFg: '#c084fc',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_target_gallery': {
+        const { texture, updater } = createTargetGalleryScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xfb923c,
+          accentSecondary: 0xef4444,
+          bodyColor: 0x291710,
+          marqueeTitle: 'TARGET GALLERY',
+          marqueeBg: '#2e1408',
+          marqueeFg: '#fb923c',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_rhythm_beat': {
+        const { texture, updater } = createRhythmBeatScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xe879f9,
+          accentSecondary: 0x22d3ee,
+          bodyColor: 0x230f2b,
+          marqueeTitle: 'RHYTHM BEAT',
+          marqueeBg: '#270933',
+          marqueeFg: '#e879f9',
           screenTexture: texture,
           isLiveScreen: true,
         });
