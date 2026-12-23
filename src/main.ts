@@ -1,10 +1,12 @@
 import './style.css';
 
 import { SoundManager } from './audio/sfx';
+import { AirHockeyMinigame } from './minigames/airHockey';
 import { AsteroidsMinigame } from './minigames/asteroids';
 import { BaccaratView } from './minigames/baccaratView';
 import { BlackjackView } from './minigames/blackjackView';
 import { BrickBreakerMinigame } from './minigames/brickBreaker';
+import { CentipedeZapMinigame } from './minigames/centipedeZap';
 import { CrossyLaneMinigame } from './minigames/crossyLane';
 import { DiceView } from './minigames/diceView';
 import { DinoRunnerMinigame } from './minigames/dinoRunner';
@@ -13,6 +15,7 @@ import { LaserDodgeMinigame } from './minigames/laserDodge';
 import { MemoryMatrixMinigame } from './minigames/memoryMatrix';
 import { MissileCommandMinigame } from './minigames/missileCommand';
 import { PacMazeMinigame } from './minigames/pacMaze';
+import { PinballBlitzMinigame } from './minigames/pinballBlitz';
 import { PongBlitzMinigame } from './minigames/pongBlitz';
 import { ReactionRushMinigame } from './minigames/reactionRush';
 import { RhythmBeatMinigame } from './minigames/rhythmBeat';
@@ -62,6 +65,7 @@ import {
   isDiceSeatId,
   isDoorInteractableId,
   isMachineInteractableId,
+  isMachineSlotId,
   isOutOfOrderId,
   isRouletteBetId,
   isRouletteSeatId,
@@ -69,6 +73,7 @@ import {
   parseRouletteBetId,
   type BlackjackSeatId,
   type InteractableHit,
+  type MachineSlotInteractableId,
   type RouletteSeatId,
   type SlotInteractableId,
 } from './world/interactables';
@@ -122,12 +127,9 @@ const MINIGAME_FACTORIES: Record<MachineId, MinigameFactory> = {
   memory_matrix: (_sound, onComplete) => new MemoryMatrixMinigame(onComplete),
   target_gallery: (_sound, onComplete) => new TargetGalleryMinigame(onComplete),
   rhythm_beat: (_sound, onComplete) => new RhythmBeatMinigame(onComplete),
-  // Temporary fallbacks until dedicated V2C-2 revision minigames are wired
-  pinball_blitz: (sound, onComplete) =>
-    new BrickBreakerMinigame(sound, onComplete),
-  air_hockey: (sound, onComplete) => new PongBlitzMinigame(sound, onComplete),
-  centipede_zap: (sound, onComplete) =>
-    new SpaceShooterMinigame(sound, onComplete),
+  pinball_blitz: (_sound, onComplete) => new PinballBlitzMinigame(onComplete),
+  air_hockey: (_sound, onComplete) => new AirHockeyMinigame(onComplete),
+  centipede_zap: (_sound, onComplete) => new CentipedeZapMinigame(onComplete),
 };
 
 function createMinigame(
@@ -343,6 +345,7 @@ async function bootstrap(): Promise<void> {
   let currentHit: InteractableHit | null = null;
   let activeMinigame: MinigameController | null = null;
   let activeMachineId: MachineId | null = null;
+  let activeCabinetSlotId: MachineSlotInteractableId | null = null;
   let activeSlotId: SlotInteractableId | null = null;
   let activeBlackjackSeatIndex = 1;
   let sensitivityMultiplier = 1.0;
@@ -392,14 +395,16 @@ async function bootstrap(): Promise<void> {
   };
 
   const unmountActiveMinigame = (): void => {
-    if (activeMachineId) {
-      world?.setLiveCabinetScreen(activeMachineId, null);
+    const liveScreenTarget = activeCabinetSlotId ?? activeMachineId;
+    if (liveScreenTarget) {
+      world?.setLiveCabinetScreen(liveScreenTarget, null);
     }
     if (activeMinigame) {
       activeMinigame.unmount();
       activeMinigame = null;
     }
     activeMachineId = null;
+    activeCabinetSlotId = null;
   };
 
   const unmountActiveSlots = (): void => {
@@ -1092,11 +1097,19 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    if (isMachineInteractableId(hitId)) {
+    if (isMachineSlotId(hitId) || isMachineInteractableId(hitId)) {
       if (state.phase !== 'shift') return;
 
-      const machineId: MachineId = hitId;
-      if (npcManager?.getOccupiedMachines().has(machineId)) {
+      const machineId = isMachineSlotId(hitId)
+        ? world?.getSlotMachineId(hitId) ?? null
+        : hitId;
+      if (!machineId) return;
+
+      const slotId: MachineSlotInteractableId | null = isMachineSlotId(hitId)
+        ? hitId
+        : null;
+
+      if (npcManager?.getOccupiedMachines().has(hitId)) {
         sound.playLose();
         hud.showToast(`${MACHINES[machineId].name} — Machine in Use!`, 2500);
         return;
@@ -1136,12 +1149,13 @@ async function bootstrap(): Promise<void> {
       world?.exitPointerLock();
 
       activeMachineId = machineId;
+      activeCabinetSlotId = slotId;
       activeMinigame = createMinigame(machineId, sound, (res) =>
         handleMinigameComplete(machineId, res),
       );
       activeMinigame.mount(minigameContainer);
       world?.setLiveCabinetScreen(
-        machineId,
+        activeCabinetSlotId ?? machineId,
         activeMinigame.getDisplayCanvas(),
       );
       return;
@@ -1413,7 +1427,7 @@ async function bootstrap(): Promise<void> {
       }
       blackjackTable3d?.update(dt);
       rouletteTable3d?.update(dt);
-      npcManager?.update(dt, activeMachineId);
+      npcManager?.update(dt, activeCabinetSlotId ?? activeMachineId);
 
       currentHit = world.update(
         dt,
