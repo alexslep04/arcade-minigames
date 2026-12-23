@@ -9,6 +9,8 @@ interface Ghost {
   dir: Direction;
   homeCol: number;
   homeRow: number;
+  lastTurnCol: number;
+  lastTurnRow: number;
   color: string;
   frightened: boolean;
 }
@@ -283,6 +285,8 @@ export class PacMazeMinigame implements MinigameController {
             dir: ghostIdx === 0 ? 'left' : ghostIdx === 1 ? 'up' : 'right',
             homeCol: c,
             homeRow: r,
+            lastTurnCol: -1,
+            lastTurnRow: -1,
             color: GHOST_COLORS[ghostIdx % GHOST_COLORS.length],
             frightened: false,
           });
@@ -340,6 +344,8 @@ export class PacMazeMinigame implements MinigameController {
         for (const ghost of this.ghosts) {
           ghost.frightened = true;
           ghost.dir = oppositeDir(ghost.dir);
+          ghost.lastTurnCol = -1;
+          ghost.lastTurnRow = -1;
         }
         scoreChanged = true;
       }
@@ -358,6 +364,8 @@ export class PacMazeMinigame implements MinigameController {
           this.baseTickets += TICKETS_PER_GHOST;
           ghost.x = ghost.homeCol;
           ghost.y = ghost.homeRow;
+          ghost.lastTurnCol = -1;
+          ghost.lastTurnRow = -1;
           ghost.frightened = false;
           ghost.dir = 'up';
           scoreChanged = true;
@@ -429,8 +437,9 @@ export class PacMazeMinigame implements MinigameController {
     const nearestCol = Math.round(ghost.x);
     const nearestRow = Math.round(ghost.y);
     const distToCenter = Math.hypot(ghost.x - nearestCol, ghost.y - nearestRow);
+    const atNewTile = nearestCol !== ghost.lastTurnCol || nearestRow !== ghost.lastTurnRow;
 
-    if (distToCenter <= Math.max(0.08, step * 1.05)) {
+    if ((atNewTile || ghost.dir === 'none') && distToCenter <= Math.max(0.08, step * 1.05)) {
       const valid = ALL_DIRS.filter((d) => {
         const v = dirVector(d);
         return !this.isWall(nearestCol + v.dx, nearestRow + v.dy);
@@ -445,6 +454,8 @@ export class PacMazeMinigame implements MinigameController {
         if (shouldChoose) {
           ghost.x = nearestCol;
           ghost.y = nearestRow;
+          ghost.lastTurnCol = nearestCol;
+          ghost.lastTurnRow = nearestRow;
 
           if (Math.random() < 0.25) {
             ghost.dir = choices[Math.floor(Math.random() * choices.length)];
@@ -468,15 +479,21 @@ export class PacMazeMinigame implements MinigameController {
     }
 
     const v = dirVector(ghost.dir);
-    const aheadCol = Math.round(ghost.x) + v.dx;
-    const aheadRow = Math.round(ghost.y) + v.dy;
-    if (!this.isWall(aheadCol, aheadRow)) {
-      ghost.x += v.dx * step;
-      ghost.y += v.dy * step;
+    const nextX = ghost.x + v.dx * step;
+    const nextY = ghost.y + v.dy * step;
+    const aheadCol = nearestCol + v.dx;
+    const aheadRow = nearestRow + v.dy;
+    if (this.isWall(aheadCol, aheadRow)) {
+      ghost.x =
+        v.dx > 0 ? Math.min(nearestCol, nextX) : v.dx < 0 ? Math.max(nearestCol, nextX) : nearestCol;
+      ghost.y =
+        v.dy > 0 ? Math.min(nearestRow, nextY) : v.dy < 0 ? Math.max(nearestRow, nextY) : nearestRow;
+      if (Math.hypot(ghost.x - nearestCol, ghost.y - nearestRow) < 0.01) {
+        ghost.dir = 'none';
+      }
     } else {
-      ghost.x = nearestCol;
-      ghost.y = nearestRow;
-      ghost.dir = 'none';
+      ghost.x = nextX;
+      ghost.y = nextY;
     }
   }
 
