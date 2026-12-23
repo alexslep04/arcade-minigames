@@ -1,0 +1,457 @@
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { createInitialState, dispatch } from '../../src/sim/engine';
+import type { BaccaratState, GameState } from '../../src/sim/types';
+import {
+  AssetRegistry,
+  MACHINE_ASSET_ID,
+  clearCabinetScreenUpdaters,
+  removeCabinetScreenUpdater,
+  updateCabinetScreens,
+  type AssetId,
+} from '../../src/world/assets';
+import { BaccaratTable3D } from '../../src/world/baccaratTable3d';
+import { DIE_FACE_NORMALS, DiceTable3D } from '../../src/world/diceTable3d';
+import {
+  InteractableManager,
+  type BaccaratSeatId,
+  type DiceSeatId,
+} from '../../src/world/interactables';
+
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+function createCameraLookingAtOrigin(): THREE.PerspectiveCamera {
+  const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
+  camera.position.set(0, 0, 1.5);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+  return camera;
+}
+
+function createTargetMeshAtOrigin(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshBasicMaterial(),
+  );
+  mesh.position.set(0, 0, 0);
+  mesh.updateMatrixWorld(true);
+  return mesh;
+}
+
+function installMockCanvasDocument(): () => void {
+  const originalDocument = globalThis.document;
+  const mockCtx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    fillRect: vi.fn(),
+    strokeRect: vi.fn(),
+    clearRect: vi.fn(),
+    fillText: vi.fn(),
+    beginPath: vi.fn(),
+    closePath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    arc: vi.fn(),
+    ellipse: vi.fn(),
+    rect: vi.fn(),
+    clip: vi.fn(),
+    fill: vi.fn(),
+    stroke: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    rotate: vi.fn(),
+  };
+
+  (globalThis as { document?: unknown }).document = {
+    createElement: (tag: string) => {
+      if (tag === 'canvas') {
+        return {
+          width: 256,
+          height: 192,
+          getContext: () => mockCtx,
+        };
+      }
+      return {};
+    },
+  };
+
+  return () => {
+    if (originalDocument === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = originalDocument;
+    }
+  };
+}
+
+describe('10 new procedural arcade cabinet assets', () => {
+  it('maps all 17 MachineIds to 17 distinct cabinet AssetIds', () => {
+    expect(ALL_MACHINE_IDS).toHaveLength(17);
+
+    const mappedAssetIds = ALL_MACHINE_IDS.map((id) => MACHINE_ASSET_ID[id]);
+    const uniqueAssetIds = new Set(mappedAssetIds);
+    expect(uniqueAssetIds.size).toBe(17);
+
+    const expectedNewCabinets: Record<string, AssetId> = {
+      asteroids: 'cabinet_asteroids',
+      flappy_neon: 'cabinet_flappy_neon',
+      pac_maze: 'cabinet_pac_maze',
+      crossy_lane: 'cabinet_crossy_lane',
+      missile_command: 'cabinet_missile_command',
+      reaction_rush: 'cabinet_reaction_rush',
+      dino_runner: 'cabinet_dino_runner',
+      memory_matrix: 'cabinet_memory_matrix',
+      target_gallery: 'cabinet_target_gallery',
+      rhythm_beat: 'cabinet_rhythm_beat',
+    };
+
+    for (const [machineId, expectedAssetId] of Object.entries(
+      expectedNewCabinets,
+    )) {
+      expect(MACHINE_ASSET_ID[machineId as keyof typeof MACHINE_ASSET_ID]).toBe(
+        expectedAssetId,
+      );
+    }
+  });
+
+  it('instantiates all 10 new cabinets with live screen meshes and removable attract updaters', async () => {
+    const restoreDoc = installMockCanvasDocument();
+    const registry = new AssetRegistry();
+    const newCabinetIds: AssetId[] = [
+      'cabinet_asteroids',
+      'cabinet_flappy_neon',
+      'cabinet_pac_maze',
+      'cabinet_crossy_lane',
+      'cabinet_missile_command',
+      'cabinet_reaction_rush',
+      'cabinet_dino_runner',
+      'cabinet_memory_matrix',
+      'cabinet_target_gallery',
+      'cabinet_rhythm_beat',
+    ];
+
+    try {
+      const cabinets: THREE.Object3D[] = [];
+      for (const id of newCabinetIds) {
+        const cabinet = await registry.instantiate(id);
+        expect(cabinet).toBeInstanceOf(THREE.Object3D);
+
+        let liveScreenMesh: THREE.Mesh | null = null;
+        cabinet.traverse((obj) => {
+          if (obj instanceof THREE.Mesh && obj.userData?.isLiveScreen) {
+            liveScreenMesh = obj;
+          }
+        });
+        expect(liveScreenMesh).not.toBeNull();
+        expect(liveScreenMesh!.userData.attractTexture).toBeInstanceOf(
+          THREE.CanvasTexture,
+        );
+        cabinets.push(cabinet);
+      }
+
+      // Advance attract-mode screen updaters without error
+      updateCabinetScreens(0.1);
+      updateCabinetScreens(0.5);
+
+      for (const cabinet of cabinets) {
+        removeCabinetScreenUpdater(cabinet);
+      }
+    } finally {
+      clearCabinetScreenUpdaters();
+      restoreDoc();
+    }
+  });
+});
+
+describe('BaccaratTable3D', () => {
+  it('exposes 3 seats (baccarat_seat_0..2), seat meshes, and syncs/clears Player & Banker 3D cards', () => {
+    const table = new BaccaratTable3D();
+
+    expect(table.group).toBeInstanceOf(THREE.Group);
+    expect(table.seats).toHaveLength(3);
+    expect(table.seats.map((s) => s.id)).toEqual([
+      'baccarat_seat_0',
+      'baccarat_seat_1',
+      'baccarat_seat_2',
+    ]);
+
+    const seatIds: BaccaratSeatId[] = [
+      'baccarat_seat_0',
+      'baccarat_seat_1',
+      'baccarat_seat_2',
+    ];
+    for (const seatId of seatIds) {
+      const mesh = table.getSeatMesh(seatId);
+      expect(mesh).not.toBeNull();
+      expect(mesh?.name).toBe(seatId);
+    }
+
+    const playerCardsGroup = table.group.getObjectByName(
+      'baccarat_player_cards',
+    )!;
+    const bankerCardsGroup = table.group.getObjectByName(
+      'baccarat_banker_cards',
+    )!;
+    expect(playerCardsGroup).toBeDefined();
+    expect(bankerCardsGroup).toBeDefined();
+    expect(playerCardsGroup.children).toHaveLength(0);
+    expect(bankerCardsGroup.children).toHaveLength(0);
+
+    const resolvedState: BaccaratState = {
+      phase: 'resolved',
+      shoe: [],
+      playerHand: [
+        { rank: '9', suit: 'hearts' },
+        { rank: 'K', suit: 'spades' },
+      ],
+      bankerHand: [
+        { rank: '4', suit: 'clubs' },
+        { rank: '2', suit: 'diamonds' },
+        { rank: 'A', suit: 'hearts' },
+      ],
+      betTarget: 'player',
+      betCents: 200,
+      outcome: 'player_win',
+      payoutCents: 400,
+      playerTotal: 9,
+      bankerTotal: 7,
+    };
+
+    table.syncHand(resolvedState);
+    expect(playerCardsGroup.children).toHaveLength(2);
+    expect(bankerCardsGroup.children).toHaveLength(3);
+
+    // Cards are mounted face-up (rotation.z === 0) above felt
+    for (const cardObj of [
+      ...playerCardsGroup.children,
+      ...bankerCardsGroup.children,
+    ]) {
+      expect(cardObj.rotation.z).toBeCloseTo(0, 5);
+      expect(cardObj.position.y).toBeGreaterThan(0.9);
+    }
+
+    // Betting / reset state clears all card meshes
+    const bettingState: BaccaratState = {
+      ...resolvedState,
+      phase: 'betting',
+      playerHand: [],
+      bankerHand: [],
+      betTarget: null,
+      betCents: 0,
+      outcome: null,
+      payoutCents: 0,
+      playerTotal: 0,
+      bankerTotal: 0,
+    };
+    table.syncHand(bettingState);
+    expect(playerCardsGroup.children).toHaveLength(0);
+    expect(bankerCardsGroup.children).toHaveLength(0);
+
+    table.dispose();
+  });
+});
+
+describe('DiceTable3D (Review Focus #2: animation-to-result integrity)', () => {
+  it('exposes 3 seats (dice_seat_0..2), seat meshes, and 2 3D dice meshes', () => {
+    const table = new DiceTable3D();
+
+    expect(table.group).toBeInstanceOf(THREE.Group);
+    expect(table.seats).toHaveLength(3);
+    expect(table.seats.map((s) => s.id)).toEqual([
+      'dice_seat_0',
+      'dice_seat_1',
+      'dice_seat_2',
+    ]);
+
+    const seatIds: DiceSeatId[] = ['dice_seat_0', 'dice_seat_1', 'dice_seat_2'];
+    for (const seatId of seatIds) {
+      const mesh = table.getSeatMesh(seatId);
+      expect(mesh).not.toBeNull();
+      expect(mesh?.name).toBe(seatId);
+    }
+
+    const [die1, die2] = table.getDiceMeshes();
+    expect(die1).toBeInstanceOf(THREE.Mesh);
+    expect(die2).toBeInstanceOf(THREE.Mesh);
+    expect(table.isRolling()).toBe(false);
+
+    table.dispose();
+  });
+
+  it('animates [3, 6] roll without firing onComplete mid-roll, settles exact +Y faces before onComplete, and fires onComplete once', () => {
+    const table = new DiceTable3D();
+    let settledDuringCallback = false;
+    let rollingDuringCallback = true;
+
+    const onComplete = vi.fn(() => {
+      rollingDuringCallback = table.isRolling();
+      const [d1, d2] = table.getDiceMeshes();
+      const n1 = DIE_FACE_NORMALS[3].clone().applyQuaternion(d1.quaternion);
+      const n2 = DIE_FACE_NORMALS[6].clone().applyQuaternion(d2.quaternion);
+      settledDuringCallback =
+        n1.dot(WORLD_UP) > 0.9999 && n2.dot(WORLD_UP) > 0.9999;
+    });
+
+    table.startRoll([3, 6], onComplete);
+    expect(table.isRolling()).toBe(true);
+
+    // Mid-roll: must NOT have invoked onComplete yet
+    table.update(0.4);
+    expect(table.isRolling()).toBe(true);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Advance past ~1.1s roll duration
+    for (let i = 0; i < 20; i++) {
+      table.update(0.05);
+    }
+
+    expect(table.isRolling()).toBe(false);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(rollingDuringCallback).toBe(false);
+    expect(settledDuringCallback).toBe(true);
+
+    // Further updates must not fire onComplete again
+    table.update(0.5);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+
+    const [die1, die2] = table.getDiceMeshes();
+    const normal1 = DIE_FACE_NORMALS[3]
+      .clone()
+      .applyQuaternion(die1.quaternion);
+    const normal2 = DIE_FACE_NORMALS[6]
+      .clone()
+      .applyQuaternion(die2.quaternion);
+
+    expect(normal1.x).toBeCloseTo(0, 4);
+    expect(normal1.y).toBeCloseTo(1, 4);
+    expect(normal1.z).toBeCloseTo(0, 4);
+
+    expect(normal2.x).toBeCloseTo(0, 4);
+    expect(normal2.y).toBeCloseTo(1, 4);
+    expect(normal2.z).toBeCloseTo(0, 4);
+
+    table.dispose();
+  });
+
+  it('settles all 6 face values (1..6) so the target face normal aligns strictly with world +Y', () => {
+    const table = new DiceTable3D();
+    const pairs: Array<[number, number]> = [
+      [1, 2],
+      [3, 4],
+      [5, 6],
+      [6, 1],
+      [4, 5],
+      [2, 3],
+    ];
+
+    for (const [v1, v2] of pairs) {
+      const cb = vi.fn();
+      table.startRoll([v1, v2], cb);
+      for (let i = 0; i < 30; i++) {
+        table.update(0.05);
+      }
+      expect(table.isRolling()).toBe(false);
+      expect(cb).toHaveBeenCalledTimes(1);
+
+      const [die1, die2] = table.getDiceMeshes();
+      const up1 = DIE_FACE_NORMALS[v1]
+        .clone()
+        .applyQuaternion(die1.quaternion);
+      const up2 = DIE_FACE_NORMALS[v2]
+        .clone()
+        .applyQuaternion(die2.quaternion);
+
+      expect(up1.dot(WORLD_UP)).toBeGreaterThan(0.9999);
+      expect(up2.dot(WORLD_UP)).toBeGreaterThan(0.9999);
+    }
+
+    // reset() stops an active roll cleanly without invoking onComplete
+    const cancelledCb = vi.fn();
+    table.startRoll([2, 5], cancelledCb);
+    expect(table.isRolling()).toBe(true);
+    table.reset();
+    expect(table.isRolling()).toBe(false);
+    table.update(2.0);
+    expect(cancelledCb).not.toHaveBeenCalled();
+
+    table.dispose();
+  });
+});
+
+describe('InteractableManager (Baccarat, High-Low Dice, stall_door_2, new cabinets)', () => {
+  it('resolves prompts for baccarat_seat_0, dice_seat_0, stall_door_2, asteroids, and rhythm_beat', () => {
+    const camera = createCameraLookingAtOrigin();
+    const preShiftState: GameState = createInitialState();
+    const shiftState: GameState = dispatch(preShiftState, {
+      type: 'START_SHIFT',
+      playerId: LOCAL_PLAYER_ID,
+    });
+
+    // baccarat_seat_0
+    const baccaratMgr = new InteractableManager();
+    baccaratMgr.register('baccarat_seat_0', createTargetMeshAtOrigin());
+    const bacPre = baccaratMgr.update(camera, preShiftState, LOCAL_PLAYER_ID);
+    expect(bacPre?.actionable).toBe(false);
+    expect(bacPre?.prompt).toBe('Locked until Shift starts');
+
+    const bacShift = baccaratMgr.update(camera, shiftState, LOCAL_PLAYER_ID);
+    expect(bacShift?.id).toBe('baccarat_seat_0');
+    expect(bacShift?.actionable).toBe(true);
+    expect(bacShift?.prompt).toContain('[E] Sit at Baccarat');
+
+    // dice_seat_0
+    const diceMgr = new InteractableManager();
+    diceMgr.register('dice_seat_0', createTargetMeshAtOrigin());
+    const dicePre = diceMgr.update(camera, preShiftState, LOCAL_PLAYER_ID);
+    expect(dicePre?.actionable).toBe(false);
+    expect(dicePre?.prompt).toBe('Locked until Shift starts');
+
+    const diceShift = diceMgr.update(camera, shiftState, LOCAL_PLAYER_ID);
+    expect(diceShift?.id).toBe('dice_seat_0');
+    expect(diceShift?.actionable).toBe(true);
+    expect(diceShift?.prompt).toContain('[E] Sit at High-Low Dice');
+
+    // stall_door_2
+    const doorMgr = new InteractableManager();
+    doorMgr.register('stall_door_2', createTargetMeshAtOrigin());
+    const closedDoorHit = doorMgr.update(camera, shiftState, LOCAL_PLAYER_ID, {
+      doorOpenStates: { stall_door_2: false },
+    });
+    expect(closedDoorHit?.id).toBe('stall_door_2');
+    expect(closedDoorHit?.actionable).toBe(true);
+    expect(closedDoorHit?.prompt).toContain('[E] Open Stall');
+
+    const openDoorHit = doorMgr.update(camera, shiftState, LOCAL_PLAYER_ID, {
+      doorOpenStates: { stall_door_2: true },
+    });
+    expect(openDoorHit?.id).toBe('stall_door_2');
+    expect(openDoorHit?.actionable).toBe(true);
+    expect(openDoorHit?.prompt).toContain('[E] Close Stall');
+
+    // asteroids
+    const asteroidsMgr = new InteractableManager();
+    asteroidsMgr.register('asteroids', createTargetMeshAtOrigin());
+    const asteroidsHit = asteroidsMgr.update(
+      camera,
+      shiftState,
+      LOCAL_PLAYER_ID,
+    );
+    expect(asteroidsHit?.id).toBe('asteroids');
+    expect(asteroidsHit?.actionable).toBe(true);
+    expect(asteroidsHit?.prompt).toContain('[E] Play Asteroids');
+
+    // rhythm_beat
+    const rhythmMgr = new InteractableManager();
+    rhythmMgr.register('rhythm_beat', createTargetMeshAtOrigin());
+    const rhythmHit = rhythmMgr.update(camera, shiftState, LOCAL_PLAYER_ID);
+    expect(rhythmHit?.id).toBe('rhythm_beat');
+    expect(rhythmHit?.actionable).toBe(true);
+    expect(rhythmHit?.prompt).toContain('[E] Play Rhythm Beat');
+  });
+});

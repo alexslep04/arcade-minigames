@@ -2133,6 +2133,7 @@ export class ArcadeWorld {
       restroom_door: this.doors.get('restroom_door')?.isOpen ?? false,
       stall_door_0: this.doors.get('stall_door_0')?.isOpen ?? false,
       stall_door_1: this.doors.get('stall_door_1')?.isOpen ?? false,
+      stall_door_2: this.doors.get('stall_door_2')?.isOpen ?? false,
     };
   }
 

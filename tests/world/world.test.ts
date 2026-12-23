@@ -286,8 +286,7 @@ describe('InteractableManager (V2A expanded interactables)', () => {
 
   it('maps every MachineId in MACHINE_ASSET_ID and instantiates all V2C-1 bar & decorative props via AssetRegistry', async () => {
     for (const machineId of ALL_MACHINE_IDS) {
-      // Task 4 replaces temporary fallback cabinet AssetIds for the 10 V2C-2 machines
-      expect(MACHINE_ASSET_ID[machineId]).toMatch(/_cabinet$/);
+      expect(MACHINE_ASSET_ID[machineId]).toMatch(/(_cabinet$|^cabinet_)/);
     }
 
     const origDocument = globalThis.document;
