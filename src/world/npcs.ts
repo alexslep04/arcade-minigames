@@ -39,7 +39,7 @@ export interface NpcAgentState {
   animPhase: number;
 }
 
-const CUSTOMER_NPC_COUNT = 7;
+const CUSTOMER_NPC_COUNT = 10;
 const WALK_SPEED_MPS = 1.6;
 const ARRIVAL_RADIUS_M = 0.15;
 const MACHINE_PICK_CHANCE = 0.55;
@@ -52,6 +52,9 @@ const RETRO_PALETTE: ReadonlyArray<{ shirt: number; hat: number }> = [
   { shirt: 0xfb5607, hat: 0x3a86ff },
   { shirt: 0xffbe0b, hat: 0x7209b7 },
   { shirt: 0xef476f, hat: 0x118ab2 },
+  { shirt: 0x3a86ff, hat: 0xff006e },
+  { shirt: 0x00f5d4, hat: 0x8338ec },
+  { shirt: 0x9b5de5, hat: 0x06d6a0 },
 ];
 
 function shortestAngleDiff(from: number, to: number): number {
@@ -499,7 +502,7 @@ interface NpcEntry {
 }
 
 /**
- * Manages the 7 roaming/playing Customer NPCs and subtle idle animation for the Loan Shark.
+ * Manages the 10 roaming/playing Customer NPCs and subtle idle animation for the Loan Shark.
  */
 export class NpcManager {
   private readonly scene: THREE.Scene;
