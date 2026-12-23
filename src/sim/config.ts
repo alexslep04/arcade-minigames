@@ -1,6 +1,12 @@
-import type { EventId, MachineId, PlayerId, UpgradeId } from './types';
+import type {
+  DrinkId,
+  EventId,
+  MachineId,
+  PlayerId,
+  UpgradeId,
+} from './types';
 
-export const SHIFT_DURATION_SECONDS = 720;
+export const SHIFT_DURATION_SECONDS = 480;
 
 export const LOCAL_PLAYER_ID: PlayerId = 'local';
 
@@ -26,21 +32,21 @@ export interface ShiftScheduleEntry {
 
 const SHIFT_SCHEDULE_TABLE: readonly ShiftScheduleEntry[] = [
   { baseBudgetCents: 1000, quota: 500 },
-  { baseBudgetCents: 1000, quota: 650 },
-  { baseBudgetCents: 1100, quota: 850 },
-  { baseBudgetCents: 1100, quota: 1100 },
-  { baseBudgetCents: 1200, quota: 1500 },
-  { baseBudgetCents: 1200, quota: 1900 },
-  { baseBudgetCents: 1300, quota: 2400 },
-  { baseBudgetCents: 1300, quota: 3000 },
-  { baseBudgetCents: 1400, quota: 3800 },
-  { baseBudgetCents: 1500, quota: 5000 },
+  { baseBudgetCents: 1000, quota: 750 },
+  { baseBudgetCents: 1100, quota: 1150 },
+  { baseBudgetCents: 1100, quota: 1700 },
+  { baseBudgetCents: 1200, quota: 2450 },
+  { baseBudgetCents: 1200, quota: 3500 },
+  { baseBudgetCents: 1300, quota: 5000 },
+  { baseBudgetCents: 1300, quota: 7000 },
+  { baseBudgetCents: 1400, quota: 9800 },
+  { baseBudgetCents: 1500, quota: 13500 },
 ];
 
 /**
  * Returns the baseline daily budget (in cents) and ticket quota for a 1-indexed shift.
- * Shifts 1-10 follow the fixed onboarding/baseline table; shifts 11+ add $1.00 every
- * even shift (12, 14, ...) and scale quota by 1.28x rounded to the nearest 50.
+ * Shifts 1-10 follow the fixed V2C steeper table; shifts 11+ add $1.00 every
+ * even shift (12, 14, ...) and scale quota by 1.38x rounded to the nearest 50.
  */
 export function getShiftSchedule(shift: number): ShiftScheduleEntry {
   const normalizedShift = Math.max(1, Math.floor(shift));
@@ -55,7 +61,7 @@ export function getShiftSchedule(shift: number): ShiftScheduleEntry {
     if (s % 2 === 0) {
       baseBudgetCents += 100;
     }
-    quota = Math.round((quota * 1.28) / 50) * 50;
+    quota = Math.round((quota * 1.38) / 50) * 50;
   }
 
   return { baseBudgetCents, quota };
@@ -238,7 +244,7 @@ export const UPGRADES: {
     id: 'ticket_printer',
     name: 'Ticket Printer',
     maxLevel: 5,
-    costs: [350, 700, 1300, 2400, 4200],
+    costs: [500, 1200, 2600, 5500, 11000],
     bonusPerLevel: 0.15,
     description: '+15% tickets from all arcade machines per level.',
   },
@@ -246,7 +252,7 @@ export const UPGRADES: {
     id: 'deep_pockets',
     name: 'Deep Pockets',
     maxLevel: 5,
-    costs: [300, 650, 1200, 2200, 3800],
+    costs: [450, 1100, 2400, 5000, 10000],
     bonusCentsPerLevel: 200,
     description: '+$2.00 daily operating budget per level.',
   },
@@ -254,7 +260,7 @@ export const UPGRADES: {
     id: 'loyalty_card',
     name: 'Loyalty Card',
     maxLevel: 3,
-    costs: [350, 850, 1800],
+    costs: [600, 1600, 4000],
     everyNthPlayByLevel: [0, 5, 4, 3],
     description: 'Every 5th / 4th / 3rd arcade play is free.',
   },
@@ -262,7 +268,7 @@ export const UPGRADES: {
     id: 'piggy_bank',
     name: 'Piggy Bank',
     maxLevel: 2,
-    costs: [400, 1000],
+    costs: [700, 1800],
     carryoverRatesByLevel: [0.5, 0.75, 1.0],
     description: 'Unspent cash carryover increases from 50% to 75% / 100%.',
   },
@@ -270,7 +276,7 @@ export const UPGRADES: {
     id: 'spare_change',
     name: 'Spare Change',
     maxLevel: 3,
-    costs: [250, 650, 1400],
+    costs: [450, 1200, 3000],
     refundChanceByLevel: [0, 0.15, 0.25, 0.35],
     description:
       '15% / 25% / 35% chance to refund an arcade machine entry fee after playing.',
@@ -279,11 +285,62 @@ export const UPGRADES: {
     id: 'double_trouble',
     name: 'Double Trouble',
     maxLevel: 2,
-    costs: [500, 1200],
+    costs: [800, 2200],
     doublePlaysPerShiftByLevel: [0, 1, 2],
     description: 'First 1 / 2 arcade plays each shift pay 2x tickets.',
   },
 };
+
+export interface DrinkConfig {
+  id: DrinkId;
+  name: string;
+  costCents: number;
+  description: string;
+  limitPerShift: number | null;
+  toast: string;
+}
+
+export const DRINKS: Record<DrinkId, DrinkConfig> = {
+  espresso: {
+    id: 'espresso',
+    name: 'Corporate Espresso',
+    costCents: 200,
+    description:
+      '+20% sprint speed, half stamina drain & faster recovery for this shift.',
+    limitPerShift: 1,
+    toast:
+      'Burnt bean juice acquired. Your heart rate now meets quarterly KPIs.',
+  },
+  liquid_luck: {
+    id: 'liquid_luck',
+    name: 'Liquid Luck Beer',
+    costCents: 300,
+    description:
+      '+25% bonus tickets on your next 3 arcade plays this shift.',
+    limitPerShift: 1,
+    toast: 'Cheers! Your next 3 arcade plays pay +25% bonus tickets.',
+  },
+  tap_water: {
+    id: 'tap_water',
+    name: 'House Tap Water',
+    costCents: 0,
+    description:
+      'Lukewarm corporate hydration. Zero stat buffs; 100% legal compliance.',
+    limitPerShift: null,
+    toast: 'Refreshing lukewarm tap water! HR confirms you are legally hydrated.',
+  },
+};
+
+export const LIQUID_LUCK_TICKET_MULTIPLIER = 1.25;
+export const LIQUID_LUCK_PLAYS = 3;
+
+export const LOAN_SHARK_CONFIG = {
+  loanPresetsCents: [500, 1000, 1500] as readonly number[],
+  initialDebtMultiplier: 2,
+  overdueInterestRate: 0.5,
+  garnishAfterOverdueShifts: 2,
+  garnishBudgetRate: 0.5,
+} as const;
 
 export interface EventConfig {
   id: EventId;

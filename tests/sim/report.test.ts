@@ -101,12 +101,12 @@ describe('selectEmployeeTitle deterministic priority', () => {
     expect(selectEmployeeTitle(stats, 500, 525, 400)).toBe('Bare Minimum');
   });
 
-  it('8. selects Clock Watcher when timeRemainingSeconds > 360', () => {
+  it('8. selects Clock Watcher when timeRemainingSeconds > SHIFT_DURATION_SECONDS / 2 (240s)', () => {
     const stats = makeStats({
       machineTickets: emptyMachines({ snake: 300, brick_breaker: 300 }),
       ticketsEarned: 600,
     });
-    expect(selectEmployeeTitle(stats, 500, 600, 361)).toBe('Clock Watcher');
+    expect(selectEmployeeTitle(stats, 500, 600, 241)).toBe('Clock Watcher');
   });
 
   it('9. falls back to Adequate Cog when no higher rule matches', () => {
@@ -114,7 +114,7 @@ describe('selectEmployeeTitle deterministic priority', () => {
       machineTickets: emptyMachines({ snake: 300, brick_breaker: 300 }),
       ticketsEarned: 600,
     });
-    expect(selectEmployeeTitle(stats, 500, 600, 360)).toBe('Adequate Cog');
+    expect(selectEmployeeTitle(stats, 500, 600, 240)).toBe('Adequate Cog');
   });
 });
 

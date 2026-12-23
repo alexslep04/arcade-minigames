@@ -282,8 +282,8 @@ describe('UpgradeShopModal', () => {
     shop.mount(container as unknown as HTMLElement, onBuy, vi.fn());
 
     const state = createInitialState();
-    state.tickets = 2500;
-    state.upgrades.ticket_printer = 2; // next cost = 1,300
+    state.tickets = 3000;
+    state.upgrades.ticket_printer = 2; // next cost = 2,600
     state.upgrades.deep_pockets = 5; // maxed
 
     shop.open(state);
@@ -291,7 +291,7 @@ describe('UpgradeShopModal', () => {
     const balance = container.findOne((el) =>
       el.classList.contains('shop-balance'),
     );
-    expect(balance?.textContent).toContain('2,500');
+    expect(balance?.textContent).toContain('3,000');
 
     const cards = container.findAll((el) => el.classList.contains('shop-card'));
     expect(cards).toHaveLength(6);
@@ -300,7 +300,7 @@ describe('UpgradeShopModal', () => {
     const printerButton = printerCard.findOne((el) =>
       el.classList.contains('shop-buy-btn'),
     );
-    expect(printerButton?.textContent).toBe('Buy — 1,300 🎟️');
+    expect(printerButton?.textContent).toBe('Buy — 2,600 🎟️');
     expect(printerButton?.disabled).toBe(false);
 
     const printerEffect = printerCard.findOne((el) =>

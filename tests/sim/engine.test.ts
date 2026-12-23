@@ -8,6 +8,7 @@ import {
   isNextArcadePlayFree,
   calculateTicketPayout,
   isBankrupt,
+  shuffleMachineSlots,
 } from '../../src/sim/engine';
 import {
   areEventsConflicting,
@@ -213,7 +214,30 @@ describe('sim engine initial state & START_RUN', () => {
     expect(state.players[LOCAL_PLAYER_ID].activeMachine).toBeNull();
     expect(state.players[LOCAL_PLAYER_ID].roulette.pendingBets).toEqual([]);
     expect(state.players[LOCAL_PLAYER_ID].lastSlotsResult).toBeNull();
+    expect(state.players[LOCAL_PLAYER_ID].loan).toEqual({
+      debtCents: 0,
+      overdueShifts: 0,
+      borrowedThisShift: false,
+      lastGarnishedCents: 0,
+    });
+    expect(state.players[LOCAL_PLAYER_ID].barBuffs).toEqual({
+      espressoActive: false,
+      liquidLuckPlaysRemaining: 0,
+      boughtDrinksThisShift: [],
+    });
+    expect([...state.machineSlotAssignment].sort()).toEqual(
+      [...ALL_MACHINE_IDS].sort(),
+    );
     expect(state.lastReport).toBeNull();
+  });
+
+  it('shuffleMachineSlots returns a deterministic permutation of ALL_MACHINE_IDS without mutating the source list', () => {
+    const first = shuffleMachineSlots(() => 0);
+    const second = shuffleMachineSlots(() => 0);
+    expect(first).toEqual(second);
+    expect(first).toHaveLength(ALL_MACHINE_IDS.length);
+    expect([...first].sort()).toEqual([...ALL_MACHINE_IDS].sort());
+    expect(first).not.toEqual([...ALL_MACHINE_IDS]);
   });
 
   it('START_RUN resets to a fresh initial state', () => {
@@ -235,21 +259,21 @@ describe('sim engine initial state & START_RUN', () => {
 });
 
 describe('BUY_UPGRADE', () => {
-  it('deducts revised V2A ticket costs and increments upgrade level during pre_shift', () => {
-    const start = withState({ tickets: 500 });
+  it('deducts V2C steeper ticket costs and increments upgrade level during pre_shift', () => {
+    const start = withState({ tickets: 650 });
     const next = dispatch(start, {
       type: 'BUY_UPGRADE',
       playerId: LOCAL_PLAYER_ID,
       upgradeId: 'ticket_printer',
     });
-    expect(next.tickets).toBe(150); // 500 - 350
+    expect(next.tickets).toBe(150); // 650 - 500
     expect(next.upgrades.ticket_printer).toBe(1);
-    expect(start.tickets).toBe(500);
+    expect(start.tickets).toBe(650);
     expect(start.upgrades.ticket_printer).toBe(0);
   });
 
   it('rejects upgrade purchase when insufficient tickets, at max level, or outside pre_shift', () => {
-    const lowTickets = withState({ tickets: 300 }); // ticket_printer lv1 is now 350
+    const lowTickets = withState({ tickets: 450 }); // ticket_printer lv1 is now 500
     expect(
       dispatch(lowTickets, {
         type: 'BUY_UPGRADE',
@@ -563,6 +587,65 @@ describe('PAY_MACHINE_ENTRY & RECORD_ARCADE_RESULT', () => {
     expect(forfeitState.tickets).toBe(0);
     expect(forfeitState.players[LOCAL_PLAYER_ID].shiftStats.refundsTriggered).toBe(0);
   });
+
+  it('applies Liquid Luck +25% ticket bonus on next 3 non-forfeited arcade plays and skips forfeited plays', () => {
+    let state = withState({ phase: 'shift' });
+    state = dispatch(state, {
+      type: 'BAR_BUY_DRINK',
+      playerId: LOCAL_PLAYER_ID,
+      drinkId: 'liquid_luck',
+    });
+    expect(state.players[LOCAL_PLAYER_ID].barBuffs.liquidLuckPlaysRemaining).toBe(3);
+
+    // Forfeited play should NOT consume Liquid Luck charge
+    state = dispatch(state, {
+      type: 'PAY_MACHINE_ENTRY',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'snake',
+    });
+    state = dispatch(state, {
+      type: 'RECORD_ARCADE_RESULT',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'snake',
+      baseTickets: 100,
+      forfeited: true,
+    });
+    expect(state.tickets).toBe(0);
+    expect(state.players[LOCAL_PLAYER_ID].barBuffs.liquidLuckPlaysRemaining).toBe(3);
+
+    // Next 3 plays get +25% (100 -> 125 each)
+    for (let i = 1; i <= 3; i++) {
+      state = dispatch(state, {
+        type: 'PAY_MACHINE_ENTRY',
+        playerId: LOCAL_PLAYER_ID,
+        machineId: 'snake',
+      });
+      state = dispatch(state, {
+        type: 'RECORD_ARCADE_RESULT',
+        playerId: LOCAL_PLAYER_ID,
+        machineId: 'snake',
+        baseTickets: 100,
+      });
+      expect(state.tickets).toBe(i * 125);
+      expect(
+        state.players[LOCAL_PLAYER_ID].barBuffs.liquidLuckPlaysRemaining,
+      ).toBe(3 - i);
+    }
+
+    // 4th play has no Liquid Luck bonus (100 -> 100)
+    state = dispatch(state, {
+      type: 'PAY_MACHINE_ENTRY',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'snake',
+    });
+    state = dispatch(state, {
+      type: 'RECORD_ARCADE_RESULT',
+      playerId: LOCAL_PLAYER_ID,
+      machineId: 'snake',
+      baseTickets: 100,
+    });
+    expect(state.tickets).toBe(475);
+  });
 });
 
 describe('isBankrupt', () => {
@@ -726,10 +809,10 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(state.phase).toBe('shift');
 
     state = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 100 });
-    expect(state.timeRemainingSeconds).toBe(620);
+    expect(state.timeRemainingSeconds).toBe(380);
     expect(state.phase).toBe('shift');
 
-    state = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 700 });
+    state = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 400 });
     expect(state.timeRemainingSeconds).toBe(0);
     expect(state.phase).toBe('fired');
     expect(state.lastReport?.quotaMet).toBe(false);
@@ -766,7 +849,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     const shift2 = dispatch(reportState, { type: 'NEXT_SHIFT' }, () => 0);
     expect(shift2.phase).toBe('pre_shift');
     expect(shift2.shift).toBe(2);
-    expect(shift2.quota).toBe(650);
+    expect(shift2.quota).toBe(750);
     expect(shift2.baseBudgetCents).toBe(1000);
     // 250 carried + 1000 base + 400 Deep Pockets = 1650
     expect(shift2.players[LOCAL_PLAYER_ID].cashCents).toBe(1650);
@@ -778,6 +861,9 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(shift2.teamMachinePlaysThisShift.snake).toBe(0);
     expect(shift2.players[LOCAL_PLAYER_ID].shiftStats.ticketsEarned).toBe(0);
     expect(shift2.players[LOCAL_PLAYER_ID].shiftStats.machinePlays.snake).toBe(0);
+    expect([...shift2.machineSlotAssignment].sort()).toEqual(
+      [...ALL_MACHINE_IDS].sort(),
+    );
 
     // Advance to shift 3 with rng selecting 'corporate_greed' (index 4 in 7 fresh events: inflation, high_stakes, jackpot_night, free_samples, corporate_greed, one_hit_wonder, ticket_flood)
     const shift2Report = { ...shift2, phase: 'report' as const };
@@ -785,8 +871,8 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(shift3Greed.shift).toBe(3);
     expect(shift3Greed.activeEvents).toEqual(['corporate_greed']);
     expect(shift3Greed.lastEvents).toEqual(['happy_hour']);
-    // Shift 3 base quota = 850; * 1.2 = 1020 -> rounded to nearest 50 = 1000
-    expect(shift3Greed.quota).toBe(1000);
+    // Shift 3 base quota = 1150; * 1.2 = 1380 -> rounded to nearest 50 = 1400
+    expect(shift3Greed.quota).toBe(1400);
 
     // Advance to shift 3 with rng selecting 'jackpot_night' (index 2 in 7 fresh events)
     const shift3Jackpot = dispatch(shift2Report, { type: 'NEXT_SHIFT' }, () => 2 / 7 + 0.01);
@@ -834,6 +920,48 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(bj.outcome).toBeNull();
     expect(bj.payoutCents).toBe(0);
     expect(bj.shoe).toEqual(preservedShoe);
+  });
+
+  it('NEXT_SHIFT advances Loan Shark debt/garnishment onto daily budget and resets barBuffs', () => {
+    const base = createInitialState();
+    const reportState = withState({
+      phase: 'report',
+      shift: 2,
+      players: {
+        [LOCAL_PLAYER_ID]: {
+          ...base.players[LOCAL_PLAYER_ID],
+          cashCents: 200, // carried over
+          loan: {
+            debtCents: 1000,
+            overdueShifts: 1,
+            borrowedThisShift: false,
+            lastGarnishedCents: 0,
+          },
+          barBuffs: {
+            espressoActive: true,
+            liquidLuckPlaysRemaining: 2,
+            boughtDrinksThisShift: ['espresso', 'liquid_luck'],
+          },
+        },
+      },
+    });
+
+    // Shift 3 dailyBudgetCents = 1100; overdueShifts 1 -> 2:
+    // debt 1000 * 1.5 = 1500; garnish = floorToHalfDollar(1100 * 0.5) = 550
+    // remainingBudgetCents = 550; cashCents = 200 + 550 = 750; debtAfter = 950
+    const shift3 = dispatch(reportState, { type: 'NEXT_SHIFT' }, () => 0);
+    expect(shift3.players[LOCAL_PLAYER_ID].cashCents).toBe(750);
+    expect(shift3.players[LOCAL_PLAYER_ID].loan).toEqual({
+      debtCents: 950,
+      overdueShifts: 2,
+      borrowedThisShift: false,
+      lastGarnishedCents: 550,
+    });
+    expect(shift3.players[LOCAL_PLAYER_ID].barBuffs).toEqual({
+      espressoActive: false,
+      liquidLuckPlaysRemaining: 0,
+      boughtDrinksThisShift: [],
+    });
   });
 
   it('ignores non-finite deltaSeconds in TICK_TIMER and non-finite baseTickets in RECORD_ARCADE_RESULT', () => {

@@ -2,6 +2,7 @@ import {
   ALL_MACHINE_IDS,
   getShiftSchedule,
   HR_MERIT_RAISE_REMARKS,
+  SHIFT_DURATION_SECONDS,
 } from './config';
 import type {
   GameState,
@@ -108,7 +109,7 @@ export function selectEmployeeTitle(
   if (ticketsEarned >= quota && ticketsEarned <= quota * 1.05) {
     return 'Bare Minimum';
   }
-  if (timeRemainingSeconds > 360) {
+  if (timeRemainingSeconds > SHIFT_DURATION_SECONDS / 2) {
     return 'Clock Watcher';
   }
   return 'Adequate Cog';
