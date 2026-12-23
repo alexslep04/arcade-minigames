@@ -3,7 +3,7 @@ import { LOCAL_PLAYER_ID } from '../sim/config';
 import type { GameState, MachineId } from '../sim/types';
 import {
   AssetRegistry,
-  type AssetId,
+  MACHINE_ASSET_ID,
   bindLiveScreenTexture,
   clearCabinetScreenUpdaters,
   clearLiveScreenTextures,
@@ -31,41 +31,57 @@ import {
 } from './stamina';
 
 /**
- * Builds the collision-free navigable waypoint graph covering Front Lobby,
- * Main Hall aisles around both cabinet islands, and the Lucky Lounge archway (4.8, 1.0).
- * No edge crosses the Lucky Lounge partition walls, Bathroom walls, cabinet islands, or tables.
+ * Builds the symmetric, collision-free navigable waypoint graph covering the
+ * 36m x 26m multi-room hallway arcade: Front Lobby, Main Retro Hall aisles,
+ * West Corridor (Restroom approach), The Token Tap Bar entrance, and the
+ * East Corridor (x ∈ [6.5, 9.2], z = 0) into the expanded Lucky Lounge.
+ * No edge crosses any wall, corridor partition, bar counter, pillar, island, or table.
  */
 export function createArcadeNavigationGraph(): WaypointNode[] {
   return [
-    // Front Lobby
-    /* 0  */ { x: 0.0, z: -5.8, neighbors: [1, 2, 7, 11] },
-    /* 1  */ { x: -4.5, z: -5.8, neighbors: [0, 3, 7] },
-    /* 2  */ { x: 2.6, z: -5.5, neighbors: [0, 11, 12] },
-    // Main Arcade Hall — West Aisle (west of Island 1)
-    /* 3  */ { x: -10.8, z: -4.5, neighbors: [1, 4] },
-    /* 4  */ { x: -10.8, z: -1.3, neighbors: [3, 5] },
-    /* 5  */ { x: -10.8, z: 1.4, neighbors: [4, 6] },
-    /* 6  */ { x: -10.8, z: 3.6, neighbors: [5, 9] },
-    // Main Arcade Hall — Center Aisle (east of Island 1, west of Island 2)
-    /* 7  */ { x: -4.4, z: -2.5, neighbors: [0, 1, 8, 11] },
-    /* 8  */ { x: -4.4, z: 1.5, neighbors: [7, 9, 11] },
-    /* 9  */ { x: -4.4, z: 4.0, neighbors: [6, 8, 10, 11] },
-    /* 10 */ { x: -4.4, z: 8.2, neighbors: [9, 14] },
-    // Main Arcade Hall — Around Island 2 & Archway West Approach
-    /* 11 */ { x: -0.2, z: 2.2, neighbors: [0, 2, 7, 8, 9, 12] },
-    /* 12 */ { x: 3.4, z: 1.0, neighbors: [2, 11, 13, 16] },
-    /* 13 */ { x: 3.4, z: 5.4, neighbors: [12, 15] },
-    /* 14 */ { x: -0.2, z: 8.2, neighbors: [10, 15] },
-    /* 15 */ { x: 3.4, z: 8.2, neighbors: [13, 14] },
-    // Lucky Lounge Archway (sole crossing of x = 4.8 partition, z ∈ [-1, 3])
-    /* 16 */ { x: 4.8, z: 1.0, neighbors: [12, 17] },
-    // Lucky Lounge Interior (between Blackjack & Roulette tables, west of Slots)
-    /* 17 */ { x: 6.4, z: 1.0, neighbors: [16, 18, 20] },
-    /* 18 */ { x: 8.6, z: -1.2, neighbors: [17, 19, 20] },
-    /* 19 */ { x: 11.4, z: -2.2, neighbors: [18, 20] },
-    /* 20 */ { x: 11.4, z: 1.0, neighbors: [17, 18, 19, 21] },
-    /* 21 */ { x: 11.8, z: 3.6, neighbors: [20] },
+    // Front Lobby Cross Aisle (z = -7.6)
+    /* 0  */ { x: 0.0, z: -7.6, neighbors: [1, 4] },
+    /* 1  */ { x: -2.4, z: -7.6, neighbors: [0, 2, 9] },
+    /* 2  */ { x: -7.1, z: -7.6, neighbors: [1, 3, 7] },
+    /* 3  */ { x: -11.0, z: -7.6, neighbors: [2, 5] },
+    /* 4  */ { x: 3.4, z: -7.6, neighbors: [0, 11] },
+    // West Corridor (x = -11.0, outside Restroom doorway at x = -13.0, z = -1.0)
+    /* 5  */ { x: -11.0, z: -1.0, neighbors: [3, 6] },
+    /* 6  */ { x: -11.0, z: 4.3, neighbors: [5, 8] },
+    // Main Arcade Hall — West-Inner Aisle (x = -7.1)
+    /* 7  */ { x: -7.1, z: -0.7, neighbors: [2, 8] },
+    /* 8  */ { x: -7.1, z: 4.3, neighbors: [6, 7, 10, 16] },
+    // Main Arcade Hall — Center Aisle (x = -2.4, between Islands A & B)
+    /* 9  */ { x: -2.4, z: -0.7, neighbors: [1, 10] },
+    /* 10 */ { x: -2.4, z: 4.3, neighbors: [8, 9, 12] },
+    // Main Arcade Hall — East Aisle (x = 3.4, west of East Corridor entrance)
+    /* 11 */ { x: 3.4, z: 0.0, neighbors: [4, 12, 18] },
+    /* 12 */ { x: 3.4, z: 4.3, neighbors: [10, 11, 13] },
+    /* 13 */ { x: 3.4, z: 9.8, neighbors: [12, 14] },
+    // Main Arcade Hall — South Aisle (z = 9.8, south of Island C)
+    /* 14 */ { x: -2.4, z: 9.8, neighbors: [13, 15] },
+    /* 15 */ { x: -7.1, z: 9.8, neighbors: [14, 16] },
+    // The Token Tap Bar Entrance (archway at x = -10.0, z ∈ [6.2, 9.4])
+    /* 16 */ { x: -7.1, z: 7.8, neighbors: [8, 15, 17] },
+    /* 17 */ { x: -11.6, z: 7.8, neighbors: [16] },
+    // East Corridor (sole crossing of x ∈ [6.5, 9.2] partition, z ∈ [-2, 2])
+    /* 18 */ { x: 7.85, z: 0.0, neighbors: [11, 19] },
+    // Expanded Lucky Lounge Interior (x ∈ [9.2, 18.0])
+    /* 19 */ { x: 10.6, z: 0.0, neighbors: [18, 20, 22, 23] },
+    /* 20 */ { x: 10.6, z: -3.4, neighbors: [19, 21] },
+    /* 21 */ { x: 15.6, z: -3.4, neighbors: [20, 22] },
+    /* 22 */ { x: 15.6, z: 0.0, neighbors: [19, 21, 24] },
+    /* 23 */ { x: 10.6, z: 2.2, neighbors: [19, 24, 25] },
+    /* 24 */ { x: 15.6, z: 2.2, neighbors: [22, 23] },
+    /* 25 */ { x: 10.6, z: 6.8, neighbors: [23, 26] },
+    /* 26 */ { x: 14.2, z: 6.8, neighbors: [25] },
   ];
+}
+
+export interface MachineSlotTransform {
+  x: number;
+  z: number;
+  rotY: number;
 }
 
 export interface CabinetAnchor {
@@ -76,8 +92,8 @@ export interface CabinetAnchor {
   facingYaw: number;
 }
 
-const ROOM_WIDTH = 28;
-const ROOM_DEPTH = 22;
+const ROOM_WIDTH = 36;
+const ROOM_DEPTH = 26;
 const ROOM_HEIGHT = 4.5;
 
 const EYE_HEIGHT = 1.65;
@@ -86,7 +102,7 @@ const SPRINT_SPEED = 7.6;
 const JUMP_VELOCITY = 5.8;
 const GRAVITY = -16.0;
 const MAX_PITCH_RAD = THREE.MathUtils.degToRad(80);
-const SPAWN_POS = new THREE.Vector3(0, 0, -3.5);
+const SPAWN_POS = new THREE.Vector3(0, 0, -6.2);
 
 function createRetroCarpetTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -162,7 +178,34 @@ function createRetroCarpetTexture(): THREE.CanvasTexture {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(14, 11);
+  texture.repeat.set(18, 13);
+  return texture;
+}
+
+function createBarWoodFloorTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#2d1a10';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Horizontal warm wood planks
+  for (let y = 0; y < 256; y += 32) {
+    ctx.fillStyle = (y / 32) % 2 === 0 ? '#362014' : '#2a170e';
+    ctx.fillRect(0, y, 256, 30);
+    ctx.fillStyle = '#1b0e08';
+    ctx.fillRect(0, y + 30, 256, 2);
+    const seamX = ((y * 3) % 192) + 32;
+    ctx.fillRect(seamX, y, 2, 32);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(5, 5);
   return texture;
 }
 
@@ -302,6 +345,7 @@ interface InteractiveDoorEntry {
 
 interface PopulateResult {
   liveScreenTargets: Map<MachineId | SlotInteractableId, THREE.Object3D>;
+  machineSlots: MachineSlotTransform[];
   cabinetAnchors: CabinetAnchor[];
   navigationGraph: WaypointNode[];
   roomWaypoints: THREE.Vector3[];
@@ -326,6 +370,7 @@ export class ArcadeWorld {
     MachineId | SlotInteractableId,
     THREE.Object3D
   >;
+  private readonly machineSlots: MachineSlotTransform[];
   private readonly cabinetAnchors: CabinetAnchor[];
   private readonly navigationGraph: WaypointNode[];
   private readonly roomWaypoints: THREE.Vector3[];
@@ -373,6 +418,7 @@ export class ArcadeWorld {
     this.quotaBoard = quotaBoard;
 
     this.liveScreenTargets = populated.liveScreenTargets;
+    this.machineSlots = populated.machineSlots;
     this.cabinetAnchors = populated.cabinetAnchors;
     this.navigationGraph = populated.navigationGraph;
     this.roomWaypoints = populated.roomWaypoints;
@@ -584,11 +630,11 @@ export class ArcadeWorld {
     addWallTrim(-ROOM_WIDTH / 2 + 0.03, 0, ROOM_DEPTH, Math.PI / 2, cyanTrimMat, magentaTrimMat);
     addWallTrim(ROOM_WIDTH / 2 - 0.03, 0, ROOM_DEPTH, -Math.PI / 2, goldTrimMat, goldTrimMat);
 
-    // Static perimeter wall colliders enclosing 28m x 22m room
-    physics.addStaticBox(0, ROOM_HEIGHT / 2, -11.25, 14.5, ROOM_HEIGHT / 2, 0.25); // North
-    physics.addStaticBox(0, ROOM_HEIGHT / 2, 11.25, 14.5, ROOM_HEIGHT / 2, 0.25); // South
-    physics.addStaticBox(-14.25, ROOM_HEIGHT / 2, 0, 0.25, ROOM_HEIGHT / 2, 11.5); // West
-    physics.addStaticBox(14.25, ROOM_HEIGHT / 2, 0, 0.25, ROOM_HEIGHT / 2, 11.5); // East
+    // Static perimeter wall colliders enclosing 36m x 26m room (x ∈ [-18, 18], z ∈ [-13, 13])
+    physics.addStaticBox(0, ROOM_HEIGHT / 2, -13.25, 18.5, ROOM_HEIGHT / 2, 0.25); // North
+    physics.addStaticBox(0, ROOM_HEIGHT / 2, 13.25, 18.5, ROOM_HEIGHT / 2, 0.25); // South
+    physics.addStaticBox(-18.25, ROOM_HEIGHT / 2, 0, 0.25, ROOM_HEIGHT / 2, 13.5); // West
+    physics.addStaticBox(18.25, ROOM_HEIGHT / 2, 0, 0.25, ROOM_HEIGHT / 2, 13.5); // East
   }
 
   private static buildZonePartitions(
@@ -598,7 +644,7 @@ export class ArcadeWorld {
     doors: Map<DoorInteractableId, InteractiveDoorEntry>,
   ): void {
     // ------------------------------------------------------------------------
-    // 1. Lucky Lounge East Wing Partition (x = 4.8) with wide archway z ∈ [-1, 3]
+    // 1. East Corridor (x ∈ [6.5, 9.2], z ∈ [-2, 2]) → Expanded Lucky Lounge (x ∈ [9.2, 18])
     // ------------------------------------------------------------------------
     const loungeWallMat = new THREE.MeshStandardMaterial({
       color: 0x331019,
@@ -612,51 +658,95 @@ export class ArcadeWorld {
     });
     const redGlowMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
 
-    // North solid segment: z ∈ [-11, -1] (length 10m)
-    const loungeWallNorth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, ROOM_HEIGHT, 10.0),
+    // West face of East Corridor (x = 6.5): North segment z ∈ [-13, -2], South segment z ∈ [2, 13]
+    const loungeWestNorth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, ROOM_HEIGHT, 11.0),
       loungeWallMat,
     );
-    loungeWallNorth.position.set(4.8, ROOM_HEIGHT / 2, -6.0);
-    scene.add(loungeWallNorth);
-    interactables.registerOccluder(loungeWallNorth);
-    physics.addStaticBox(4.8, ROOM_HEIGHT / 2, -6.0, 0.18, ROOM_HEIGHT / 2, 5.0);
+    loungeWestNorth.position.set(6.5, ROOM_HEIGHT / 2, -7.5);
+    scene.add(loungeWestNorth);
+    interactables.registerOccluder(loungeWestNorth);
+    physics.addStaticBox(6.5, ROOM_HEIGHT / 2, -7.5, 0.18, ROOM_HEIGHT / 2, 5.5);
 
-    // South solid segment: z ∈ [3, 11] (length 8m)
-    const loungeWallSouth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, ROOM_HEIGHT, 8.0),
+    const loungeWestSouth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, ROOM_HEIGHT, 11.0),
       loungeWallMat,
     );
-    loungeWallSouth.position.set(4.8, ROOM_HEIGHT / 2, 7.0);
-    scene.add(loungeWallSouth);
-    interactables.registerOccluder(loungeWallSouth);
-    physics.addStaticBox(4.8, ROOM_HEIGHT / 2, 7.0, 0.18, ROOM_HEIGHT / 2, 4.0);
+    loungeWestSouth.position.set(6.5, ROOM_HEIGHT / 2, 7.5);
+    scene.add(loungeWestSouth);
+    interactables.registerOccluder(loungeWestSouth);
+    physics.addStaticBox(6.5, ROOM_HEIGHT / 2, 7.5, 0.18, ROOM_HEIGHT / 2, 5.5);
 
-    // Overhead archway header lintel: z ∈ [-1, 3], y ∈ [3.15, 4.5]
-    const archHeader = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 1.35, 4.0),
+    // Overhead lintel at x = 6.5 (z ∈ [-2, 2], y ∈ [3.15, 4.5], thickness 0.40m)
+    const westArchHeader = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 1.35, 4.0),
       loungeWallMat,
     );
-    archHeader.position.set(4.8, 3.825, 1.0);
-    scene.add(archHeader);
+    westArchHeader.position.set(6.5, 3.825, 0.0);
+    scene.add(westArchHeader);
+    interactables.registerOccluder(westArchHeader);
 
-    // Glowing gold/crimson archway pillars & lintel trim
-    for (const pz of [-1.0, 3.0]) {
-      const pillar = new THREE.Mesh(
-        new THREE.BoxGeometry(0.46, 3.2, 0.18),
-        goldMat,
+    // East Corridor side walls (x ∈ [6.5, 9.2], at z = -2.0 and z = +2.0)
+    for (const cz of [-2.0, 2.0]) {
+      const corridorWall = new THREE.Mesh(
+        new THREE.BoxGeometry(2.7, ROOM_HEIGHT, 0.36),
+        loungeWallMat,
       );
-      pillar.position.set(4.8, 1.6, pz);
-      scene.add(pillar);
-
-      const neonStrip = new THREE.Mesh(
-        new THREE.BoxGeometry(0.48, 3.1, 0.04),
-        redGlowMat,
-      );
-      neonStrip.position.set(4.8, 1.6, pz + (pz < 0 ? 0.1 : -0.1));
-      scene.add(neonStrip);
+      corridorWall.position.set(7.85, ROOM_HEIGHT / 2, cz);
+      scene.add(corridorWall);
+      interactables.registerOccluder(corridorWall);
+      physics.addStaticBox(7.85, ROOM_HEIGHT / 2, cz, 1.35, ROOM_HEIGHT / 2, 0.18);
     }
 
+    // East face of East Corridor (x = 9.2): North segment z ∈ [-13, -2], South segment z ∈ [2, 13]
+    const loungeEastNorth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, ROOM_HEIGHT, 11.0),
+      loungeWallMat,
+    );
+    loungeEastNorth.position.set(9.2, ROOM_HEIGHT / 2, -7.5);
+    scene.add(loungeEastNorth);
+    interactables.registerOccluder(loungeEastNorth);
+    physics.addStaticBox(9.2, ROOM_HEIGHT / 2, -7.5, 0.18, ROOM_HEIGHT / 2, 5.5);
+
+    const loungeEastSouth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, ROOM_HEIGHT, 11.0),
+      loungeWallMat,
+    );
+    loungeEastSouth.position.set(9.2, ROOM_HEIGHT / 2, 7.5);
+    scene.add(loungeEastSouth);
+    interactables.registerOccluder(loungeEastSouth);
+    physics.addStaticBox(9.2, ROOM_HEIGHT / 2, 7.5, 0.18, ROOM_HEIGHT / 2, 5.5);
+
+    // Overhead lintel at x = 9.2 (z ∈ [-2, 2], y ∈ [3.15, 4.5])
+    const eastArchHeader = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 1.35, 4.0),
+      loungeWallMat,
+    );
+    eastArchHeader.position.set(9.2, 3.825, 0.0);
+    scene.add(eastArchHeader);
+    interactables.registerOccluder(eastArchHeader);
+
+    // Glowing gold/crimson archway pillars at both ends of East Corridor
+    for (const ax of [6.5, 9.2]) {
+      for (const pz of [-2.0, 2.0]) {
+        const pillar = new THREE.Mesh(
+          new THREE.BoxGeometry(0.44, 3.2, 0.18),
+          goldMat,
+        );
+        pillar.position.set(ax, 1.6, pz);
+        scene.add(pillar);
+        interactables.registerOccluder(pillar);
+
+        const neonStrip = new THREE.Mesh(
+          new THREE.BoxGeometry(0.46, 3.1, 0.04),
+          redGlowMat,
+        );
+        neonStrip.position.set(ax, 1.6, pz + (pz < 0 ? 0.1 : -0.1));
+        scene.add(neonStrip);
+      }
+    }
+
+    // Glowing "★ LUCKY LOUNGE ★" sign protruding cleanly outside the 0.40m header lintel at x = 6.5
     const archSignTex = createZoneSignTexture(
       '★ LUCKY LOUNGE ★',
       '#1c080c',
@@ -665,34 +755,46 @@ export class ArcadeWorld {
       'bold 46px serif',
     );
     const archSignBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.5, 0.78, 3.3),
+      new THREE.BoxGeometry(0.54, 0.78, 3.4),
       [
-        new THREE.MeshBasicMaterial({ map: archSignTex }), // +X Lounge side
-        new THREE.MeshBasicMaterial({ map: archSignTex }), // -X Main Hall side
+        new THREE.MeshBasicMaterial({ map: archSignTex }), // +X Corridor side (protrudes +0.07m)
+        new THREE.MeshBasicMaterial({ map: archSignTex }), // -X Main Hall side (protrudes -0.07m)
         goldMat,
         goldMat,
         goldMat,
         goldMat,
       ],
     );
-    archSignBox.position.set(4.8, 3.72, 1.0);
+    archSignBox.position.set(6.5, 3.72, 0.0);
     scene.add(archSignBox);
 
-    // Crimson casino carpet across the Lucky Lounge (x ∈ [5.0, 14.0], z ∈ [-10.9, 10.9])
+    // Velvet corridor carpet (x ∈ [6.5, 9.2], z ∈ [-1.82, 1.82])
     const loungeCarpetTex = createCasinoCarpetTexture();
+    const corridorCarpet = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.75, 3.64),
+      new THREE.MeshStandardMaterial({
+        map: loungeCarpetTex,
+        roughness: 0.94,
+      }),
+    );
+    corridorCarpet.rotation.x = -Math.PI / 2;
+    corridorCarpet.position.set(7.85, 0.006, 0);
+    scene.add(corridorCarpet);
+
+    // Crimson casino carpet across Expanded Lucky Lounge (x ∈ [9.2, 18.0], z ∈ [-12.9, 12.9])
     const loungeCarpet = new THREE.Mesh(
-      new THREE.PlaneGeometry(8.95, 21.8),
+      new THREE.PlaneGeometry(8.75, 25.8),
       new THREE.MeshStandardMaterial({
         map: loungeCarpetTex,
         roughness: 0.94,
       }),
     );
     loungeCarpet.rotation.x = -Math.PI / 2;
-    loungeCarpet.position.set(9.5, 0.006, 0);
+    loungeCarpet.position.set(13.6, 0.006, 0);
     scene.add(loungeCarpet);
 
     const loungeBorder = new THREE.Mesh(
-      new THREE.PlaneGeometry(9.05, 21.9),
+      new THREE.PlaneGeometry(8.85, 25.9),
       new THREE.MeshStandardMaterial({
         color: 0xd4af37,
         roughness: 0.4,
@@ -700,15 +802,15 @@ export class ArcadeWorld {
       }),
     );
     loungeBorder.rotation.x = -Math.PI / 2;
-    loungeBorder.position.set(9.5, 0.003, 0);
+    loungeBorder.position.set(13.6, 0.003, 0);
     scene.add(loungeBorder);
 
     // ------------------------------------------------------------------------
-    // 2. Enclosed Arcade Restroom (South-West Room: x ∈ [-14, -6.8], z ∈ [5.5, 11.0])
+    // 2. Separate Enclosed Restroom off West Corridor (x ∈ [-18, -13], z ∈ [-5, 3])
     // ------------------------------------------------------------------------
     const tileFloorTex = createCheckeredTileTexture();
     const bathFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(7.15, 5.45),
+      new THREE.PlaneGeometry(4.95, 7.95),
       new THREE.MeshStandardMaterial({
         map: tileFloorTex,
         roughness: 0.35,
@@ -716,7 +818,7 @@ export class ArcadeWorld {
       }),
     );
     bathFloor.rotation.x = -Math.PI / 2;
-    bathFloor.position.set(-10.4, 0.008, 8.25);
+    bathFloor.position.set(-15.5, 0.008, -1.0);
     scene.add(bathFloor);
 
     const bathWallTex = createBathroomWallTileTexture();
@@ -736,76 +838,120 @@ export class ArcadeWorld {
       metalness: 0.3,
     });
 
-    // North restroom wall left segment: x ∈ [-14.0, -8.7] (width 5.3m)
-    const bathNorthLeft = new THREE.Mesh(
-      new THREE.BoxGeometry(5.3, ROOM_HEIGHT, 0.34),
+    // Restroom West interior tile overlay against West perimeter wall (x = -17.98)
+    const bathWestOverlay = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.0, ROOM_HEIGHT),
+      bathWallMat,
+    );
+    bathWestOverlay.rotation.y = Math.PI / 2;
+    bathWestOverlay.position.set(-17.98, ROOM_HEIGHT / 2, -1.0);
+    scene.add(bathWestOverlay);
+
+    // Restroom North wall: z = -5.0, x ∈ [-18, -13] (length 5.0m)
+    const bathNorthWall = new THREE.Mesh(
+      new THREE.BoxGeometry(5.0, ROOM_HEIGHT, 0.34),
       [
-        bathWallMat,
+        arcadeExteriorMat,
         bathWallMat,
         bathWallMat,
         bathWallMat,
         bathWallMat, // +Z inside restroom
-        arcadeExteriorMat, // -Z facing Main Hall
+        arcadeExteriorMat, // -Z facing NW alcove
       ],
     );
-    bathNorthLeft.position.set(-11.35, ROOM_HEIGHT / 2, 5.5);
-    scene.add(bathNorthLeft);
-    interactables.registerOccluder(bathNorthLeft);
-    physics.addStaticBox(-11.35, ROOM_HEIGHT / 2, 5.5, 2.65, ROOM_HEIGHT / 2, 0.17);
+    bathNorthWall.position.set(-15.5, ROOM_HEIGHT / 2, -5.0);
+    scene.add(bathNorthWall);
+    interactables.registerOccluder(bathNorthWall);
+    physics.addStaticBox(-15.5, ROOM_HEIGHT / 2, -5.0, 2.5, ROOM_HEIGHT / 2, 0.17);
 
-    // North restroom wall right segment: x ∈ [-7.5, -6.8] (width 0.7m)
-    const bathNorthRight = new THREE.Mesh(
-      new THREE.BoxGeometry(0.7, ROOM_HEIGHT, 0.34),
+    // Restroom South wall: z = 3.0, x ∈ [-18, -13] (length 5.0m)
+    const bathSouthWall = new THREE.Mesh(
+      new THREE.BoxGeometry(5.0, ROOM_HEIGHT, 0.34),
       [
         arcadeExteriorMat,
         bathWallMat,
         bathWallMat,
         bathWallMat,
-        bathWallMat,
-        arcadeExteriorMat,
+        arcadeExteriorMat, // +Z facing utility niche
+        bathWallMat, // -Z inside restroom
       ],
     );
-    bathNorthRight.position.set(-7.15, ROOM_HEIGHT / 2, 5.5);
-    scene.add(bathNorthRight);
-    interactables.registerOccluder(bathNorthRight);
-    physics.addStaticBox(-7.15, ROOM_HEIGHT / 2, 5.5, 0.35, ROOM_HEIGHT / 2, 0.17);
+    bathSouthWall.position.set(-15.5, ROOM_HEIGHT / 2, 3.0);
+    scene.add(bathSouthWall);
+    interactables.registerOccluder(bathSouthWall);
+    physics.addStaticBox(-15.5, ROOM_HEIGHT / 2, 3.0, 2.5, ROOM_HEIGHT / 2, 0.17);
 
-    // Overhead doorway lintel: x ∈ [-8.7, -7.5], y ∈ [2.35, 4.5]
+    // Restroom East wall (separating Restroom from West Corridor at x = -13.0)
+    // North segment: z ∈ [-5.0, -1.6] (length 3.4m)
+    const bathEastNorth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, ROOM_HEIGHT, 3.4),
+      [
+        arcadeExteriorMat, // +X facing West Corridor
+        bathWallMat, // -X inside restroom
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+      ],
+    );
+    bathEastNorth.position.set(-13.0, ROOM_HEIGHT / 2, -3.3);
+    scene.add(bathEastNorth);
+    interactables.registerOccluder(bathEastNorth);
+    physics.addStaticBox(-13.0, ROOM_HEIGHT / 2, -3.3, 0.17, ROOM_HEIGHT / 2, 1.7);
+
+    // South segment: z ∈ [-0.4, 3.0] (length 3.4m)
+    const bathEastSouth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, ROOM_HEIGHT, 3.4),
+      [
+        arcadeExteriorMat, // +X facing West Corridor
+        bathWallMat, // -X inside restroom
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+      ],
+    );
+    bathEastSouth.position.set(-13.0, ROOM_HEIGHT / 2, 1.3);
+    scene.add(bathEastSouth);
+    interactables.registerOccluder(bathEastSouth);
+    physics.addStaticBox(-13.0, ROOM_HEIGHT / 2, 1.3, 0.17, ROOM_HEIGHT / 2, 1.7);
+
+    // Overhead doorway lintel: x = -13.0, z ∈ [-1.6, -0.4], y ∈ [2.35, 4.5]
     const bathHeader = new THREE.Mesh(
-      new THREE.BoxGeometry(1.26, ROOM_HEIGHT - 2.35, 0.34),
+      new THREE.BoxGeometry(0.34, ROOM_HEIGHT - 2.35, 1.26),
       [
-        bathWallMat,
-        bathWallMat,
-        bathWallMat,
-        bathWallMat,
-        bathWallMat,
         arcadeExteriorMat,
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
+        bathWallMat,
       ],
     );
-    bathHeader.position.set(-8.1, 2.35 + (ROOM_HEIGHT - 2.35) / 2, 5.5);
+    bathHeader.position.set(-13.0, 2.35 + (ROOM_HEIGHT - 2.35) / 2, -1.0);
     scene.add(bathHeader);
     interactables.registerOccluder(bathHeader);
 
-    // Door jamb trim posts & top frame around x ∈ [-8.7, -7.5], y ∈ [0, 2.35]
-    for (const jx of [-8.68, -7.52]) {
+    // Door jamb trim posts & top frame around z ∈ [-1.6, -0.4], y ∈ [0, 2.35]
+    for (const jz of [-1.58, -0.42]) {
       const jamb = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, 2.38, 0.38),
+        new THREE.BoxGeometry(0.38, 2.38, 0.08),
         doorFrameMat,
       );
-      jamb.position.set(jx, 1.19, 5.5);
+      jamb.position.set(-13.0, 1.19, jz);
       scene.add(jamb);
     }
     const topJamb = new THREE.Mesh(
-      new THREE.BoxGeometry(1.26, 0.08, 0.38),
+      new THREE.BoxGeometry(0.38, 0.08, 1.26),
       doorFrameMat,
     );
-    topJamb.position.set(-8.1, 2.36, 5.5);
+    topJamb.position.set(-13.0, 2.36, -1.0);
     scene.add(topJamb);
 
-    // Interactive hinged Restroom Entrance Door (hinged at left jamb x = -8.64, swings inward +Z)
+    // Interactive hinged Restroom Entrance Door (hinged at north jamb z = -1.54, swings inward -X)
     const restroomDoorPivot = new THREE.Group();
     restroomDoorPivot.name = 'restroom_door_pivot';
-    restroomDoorPivot.position.set(-8.64, 0, 5.5);
+    restroomDoorPivot.position.set(-13.0, 0, -1.54);
 
     const restroomDoorMat = new THREE.MeshStandardMaterial({
       color: 0x2c4a63,
@@ -819,69 +965,52 @@ export class ArcadeWorld {
     });
 
     const restroomDoorPanel = new THREE.Mesh(
-      new THREE.BoxGeometry(1.08, 2.3, 0.06),
+      new THREE.BoxGeometry(0.06, 2.3, 1.08),
       restroomDoorMat,
     );
-    restroomDoorPanel.position.set(0.54, 1.15, 0);
+    restroomDoorPanel.position.set(0, 1.15, 0.54);
     restroomDoorPivot.add(restroomDoorPanel);
 
-    // Door handles on both sides
-    for (const hz of [-0.055, 0.055]) {
+    // Door handles on both ±X sides
+    for (const hx of [-0.055, 0.055]) {
       const handle = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, 0.04, 0.05),
+        new THREE.BoxGeometry(0.05, 0.04, 0.14),
         brassHandleMat,
       );
-      handle.position.set(0.95, 1.04, hz);
+      handle.position.set(hx, 1.04, 0.95);
       restroomDoorPivot.add(handle);
     }
 
-    // Small metal plaque on outside of door
+    // Small metal plaque on outside (+X West Corridor side) of door
     const doorPlaque = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, 0.14, 0.015),
+      new THREE.BoxGeometry(0.015, 0.14, 0.36),
       brassHandleMat,
     );
-    doorPlaque.position.set(0.54, 1.56, -0.036);
+    doorPlaque.position.set(0.036, 1.56, 0.54);
     restroomDoorPivot.add(doorPlaque);
 
     scene.add(restroomDoorPivot);
     interactables.register('restroom_door', restroomDoorPivot);
 
     const restroomDoorCollider = physics.addStaticBox(
-      -8.1,
+      -13.0,
       1.15,
-      5.5,
-      0.58,
-      1.15,
+      -1.0,
       0.1,
+      1.15,
+      0.58,
     );
     doors.set('restroom_door', {
       id: 'restroom_door',
       pivot: restroomDoorPivot,
       collider: restroomDoorCollider,
       closedAngle: 0,
-      openAngle: -Math.PI * 0.52, // swings inward into restroom (+Z side)
+      openAngle: -Math.PI * 0.52, // swings inward into restroom (-X side)
       currentAngle: 0,
       isOpen: false,
     });
 
-    // East restroom partition wall: z ∈ [5.5, 11.0] (5.5m)
-    const bathEastWall = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, ROOM_HEIGHT, 5.5),
-      [
-        arcadeExteriorMat, // +X facing Main Hall
-        bathWallMat, // -X inside restroom
-        bathWallMat,
-        bathWallMat,
-        bathWallMat,
-        bathWallMat,
-      ],
-    );
-    bathEastWall.position.set(-6.8, ROOM_HEIGHT / 2, 8.25);
-    scene.add(bathEastWall);
-    interactables.registerOccluder(bathEastWall);
-    physics.addStaticBox(-6.8, ROOM_HEIGHT / 2, 8.25, 0.17, ROOM_HEIGHT / 2, 2.75);
-
-    // Glowing "RESTROOMS" sign mounted cleanly above the entrance door (-Z facing Main Hall)
+    // Glowing "RESTROOMS" sign protruding cleanly into West Corridor (+X outside lintel x = -12.83)
     const restroomSignTex = createZoneSignTexture(
       'RESTROOMS',
       '#0b1d2a',
@@ -890,20 +1019,20 @@ export class ArcadeWorld {
       'bold 52px monospace',
     );
     const restroomSign = new THREE.Mesh(
-      new THREE.BoxGeometry(1.75, 0.46, 0.1),
+      new THREE.BoxGeometry(0.1, 0.46, 1.75),
       [
+        new THREE.MeshBasicMaterial({ map: restroomSignTex }), // +X facing West Corridor
         doorFrameMat,
         doorFrameMat,
         doorFrameMat,
         doorFrameMat,
         doorFrameMat,
-        new THREE.MeshBasicMaterial({ map: restroomSignTex }), // -Z facing Main Hall
       ],
     );
-    restroomSign.position.set(-8.1, 2.86, 5.29);
+    restroomSign.position.set(-12.76, 2.86, -1.0);
     scene.add(restroomSign);
 
-    // Bathroom sink counter & reflective mirror panel along East interior wall (x = -7.35)
+    // Bathroom sink counter & reflective mirror along North interior wall (z = -4.45)
     const counterMat = new THREE.MeshStandardMaterial({
       color: 0x3b4d5e,
       roughness: 0.35,
@@ -921,35 +1050,36 @@ export class ArcadeWorld {
     });
 
     const sinkCounter = new THREE.Mesh(
-      new THREE.BoxGeometry(0.68, 0.86, 2.6),
+      new THREE.BoxGeometry(2.6, 0.86, 0.68),
       counterMat,
     );
-    sinkCounter.position.set(-7.35, 0.43, 8.85);
+    sinkCounter.position.set(-15.5, 0.43, -4.45);
     scene.add(sinkCounter);
-    physics.addStaticBox(-7.35, 0.45, 8.85, 0.36, 0.45, 1.32);
+    interactables.registerOccluder(sinkCounter);
+    physics.addStaticBox(-15.5, 0.45, -4.45, 1.32, 0.45, 0.36);
 
-    for (const sz of [8.2, 9.5]) {
+    for (const sx of [-16.15, -14.85]) {
       const basin = new THREE.Mesh(
         new THREE.CylinderGeometry(0.22, 0.16, 0.06, 16),
         porcelainMat,
       );
-      basin.position.set(-7.35, 0.87, sz);
+      basin.position.set(sx, 0.87, -4.45);
       scene.add(basin);
 
       const faucet = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, 0.14, 0.04),
+        new THREE.BoxGeometry(0.04, 0.14, 0.14),
         chromeMat,
       );
-      faucet.position.set(-7.1, 0.94, sz);
+      faucet.position.set(sx, 0.94, -4.68);
       scene.add(faucet);
     }
 
-    // Reflective mirror panel + vanity light (ready for V3 disguises)
+    // Reflective mirror panel + vanity light along North restroom wall
     const mirrorFrame = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 1.08, 2.42),
+      new THREE.BoxGeometry(2.42, 1.08, 0.06),
       chromeMat,
     );
-    mirrorFrame.position.set(-6.98, 1.62, 8.85);
+    mirrorFrame.position.set(-15.5, 1.62, -4.8);
     scene.add(mirrorFrame);
 
     const mirrorGlass = new THREE.Mesh(
@@ -962,16 +1092,168 @@ export class ArcadeWorld {
         emissiveIntensity: 0.35,
       }),
     );
-    mirrorGlass.rotation.y = -Math.PI / 2;
-    mirrorGlass.position.set(-7.015, 1.62, 8.85);
+    mirrorGlass.position.set(-15.5, 1.62, -4.765);
     scene.add(mirrorGlass);
 
     const vanityLight = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.08, 2.1),
+      new THREE.BoxGeometry(2.1, 0.08, 0.08),
       new THREE.MeshBasicMaterial({ color: 0xebfcff }),
     );
-    vanityLight.position.set(-7.02, 2.28, 8.85);
+    vanityLight.position.set(-15.5, 2.28, -4.76);
     scene.add(vanityLight);
+
+    // ------------------------------------------------------------------------
+    // 3. South-West Room: "The Token Tap" Sit-Down Bar (x ∈ [-18, -10], z ∈ [5, 13])
+    // ------------------------------------------------------------------------
+    const barFloorTex = createBarWoodFloorTexture();
+    const barFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.95, 7.95),
+      new THREE.MeshStandardMaterial({
+        map: barFloorTex,
+        roughness: 0.65,
+        metalness: 0.08,
+      }),
+    );
+    barFloor.rotation.x = -Math.PI / 2;
+    barFloor.position.set(-14.0, 0.007, 9.0);
+    scene.add(barFloor);
+
+    const barWallMat = new THREE.MeshStandardMaterial({
+      color: 0x3b2316,
+      roughness: 0.72,
+      metalness: 0.08,
+    });
+    const amberGlowMat = new THREE.MeshBasicMaterial({ color: 0xffa630 });
+
+    // Bar North wall: z = 5.0, x ∈ [-18, -10] (length 8.0m)
+    const barNorthWall = new THREE.Mesh(
+      new THREE.BoxGeometry(8.0, ROOM_HEIGHT, 0.34),
+      [
+        barWallMat,
+        barWallMat,
+        barWallMat,
+        barWallMat,
+        barWallMat, // +Z inside bar
+        arcadeExteriorMat, // -Z facing Main Hall / West Corridor
+      ],
+    );
+    barNorthWall.position.set(-14.0, ROOM_HEIGHT / 2, 5.0);
+    scene.add(barNorthWall);
+    interactables.registerOccluder(barNorthWall);
+    physics.addStaticBox(-14.0, ROOM_HEIGHT / 2, 5.0, 4.0, ROOM_HEIGHT / 2, 0.17);
+
+    // Bar East partition wall (x = -10.0) with glowing archway z ∈ [6.2, 9.4]
+    // North stub: z ∈ [5.0, 6.2] (length 1.2m)
+    const barEastNorth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, ROOM_HEIGHT, 1.2),
+      barWallMat,
+    );
+    barEastNorth.position.set(-10.0, ROOM_HEIGHT / 2, 5.6);
+    scene.add(barEastNorth);
+    interactables.registerOccluder(barEastNorth);
+    physics.addStaticBox(-10.0, ROOM_HEIGHT / 2, 5.6, 0.18, ROOM_HEIGHT / 2, 0.6);
+
+    // South segment: z ∈ [9.4, 13.0] (length 3.6m)
+    const barEastSouth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, ROOM_HEIGHT, 3.6),
+      barWallMat,
+    );
+    barEastSouth.position.set(-10.0, ROOM_HEIGHT / 2, 11.2);
+    scene.add(barEastSouth);
+    interactables.registerOccluder(barEastSouth);
+    physics.addStaticBox(-10.0, ROOM_HEIGHT / 2, 11.2, 0.18, ROOM_HEIGHT / 2, 1.8);
+
+    // Overhead Bar Archway lintel: z ∈ [6.2, 9.4], y ∈ [3.15, 4.5] (thickness 0.40m)
+    const barArchHeader = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 1.35, 3.2),
+      barWallMat,
+    );
+    barArchHeader.position.set(-10.0, 3.825, 7.8);
+    scene.add(barArchHeader);
+    interactables.registerOccluder(barArchHeader);
+
+    // Bar archway brass pillars & warm amber glow strips
+    for (const pz of [6.2, 9.4]) {
+      const pillar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.44, 3.2, 0.18),
+        goldMat,
+      );
+      pillar.position.set(-10.0, 1.6, pz);
+      scene.add(pillar);
+      interactables.registerOccluder(pillar);
+
+      const strip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.46, 3.1, 0.04),
+        amberGlowMat,
+      );
+      strip.position.set(-10.0, 1.6, pz + (pz < 7.8 ? 0.1 : -0.1));
+      scene.add(strip);
+    }
+
+    // Glowing "THE TOKEN TAP" sign protruding cleanly outside the 0.40m lintel at x = -10.0
+    const barSignTex = createZoneSignTexture(
+      'THE TOKEN TAP',
+      '#211108',
+      '#ffa630',
+      '#ffe5a3',
+      'bold 48px serif',
+    );
+    const barSignBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.54, 0.72, 2.9),
+      [
+        new THREE.MeshBasicMaterial({ map: barSignTex }), // +X Main Hall side (protrudes +0.07m)
+        new THREE.MeshBasicMaterial({ map: barSignTex }), // -X Bar interior side (protrudes -0.07m)
+        goldMat,
+        goldMat,
+        goldMat,
+        goldMat,
+      ],
+    );
+    barSignBox.position.set(-10.0, 3.72, 7.8);
+    scene.add(barSignBox);
+
+    // Backlit bottle shelves mounted on the West Bar wall (x = -17.7, z = 9.0)
+    const backBarShelf = new THREE.Group();
+    const shelfBack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 1.9, 4.0),
+      barWallMat,
+    );
+    shelfBack.position.set(0, 1.9, 0);
+    backBarShelf.add(shelfBack);
+
+    const shelfGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.8, 1.65),
+      new THREE.MeshBasicMaterial({ color: 0x5c3012 }),
+    );
+    shelfGlow.rotation.y = Math.PI / 2;
+    shelfGlow.position.set(0.065, 1.9, 0);
+    backBarShelf.add(shelfGlow);
+
+    const bottleColors = [0x2ec4b6, 0xff9f1c, 0xe71d36, 0x8ac926, 0x9b5de5];
+    for (let row = 0; row < 3; row++) {
+      const sy = 1.25 + row * 0.52;
+      const plank = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.05, 3.9),
+        barWallMat,
+      );
+      plank.position.set(0.16, sy, 0);
+      backBarShelf.add(plank);
+
+      for (let b = 0; b < 8; b++) {
+        const bottle = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.04, 0.045, 0.24, 8),
+          new THREE.MeshStandardMaterial({
+            color: bottleColors[(row * 3 + b) % bottleColors.length],
+            roughness: 0.22,
+            metalness: 0.15,
+          }),
+        );
+        bottle.position.set(0.18, sy + 0.15, -1.55 + b * 0.44);
+        backBarShelf.add(bottle);
+      }
+    }
+    backBarShelf.position.set(-17.82, 0, 9.0);
+    scene.add(backBarShelf);
   }
 
   private static buildLighting(scene: THREE.Scene): void {
@@ -980,52 +1262,66 @@ export class ArcadeWorld {
     scene.add(hemi);
 
     // Front Lobby & Counter lighting
-    const lobbyLight = new THREE.PointLight(0xdceeff, 14, 18, 1.3);
-    lobbyLight.position.set(0, 3.8, -6.5);
+    const lobbyLight = new THREE.PointLight(0xdceeff, 15, 20, 1.3);
+    lobbyLight.position.set(0, 3.8, -8.5);
     scene.add(lobbyLight);
 
-    const prizeLight = new THREE.PointLight(0xffe199, 8, 12, 1.4);
-    prizeLight.position.set(3.2, 3.4, -7.2);
+    const prizeLight = new THREE.PointLight(0xffe199, 9, 13, 1.4);
+    prizeLight.position.set(3.8, 3.4, -9.2);
     scene.add(prizeLight);
 
     // Main Retro Arcade Hall colorful neon pools
-    const westRowLight = new THREE.PointLight(0x00ffaa, 12, 16, 1.35);
-    westRowLight.position.set(-11.0, 3.6, -0.5);
-    scene.add(westRowLight);
+    const westCorridorLight = new THREE.PointLight(0x00ffaa, 12, 17, 1.35);
+    westCorridorLight.position.set(-11.0, 3.6, -1.0);
+    scene.add(westCorridorLight);
 
-    const islandOneLight = new THREE.PointLight(0xc77dff, 13, 16, 1.35);
-    islandOneLight.position.set(-5.8, 3.7, -0.4);
-    scene.add(islandOneLight);
+    const islandALight = new THREE.PointLight(0xc77dff, 14, 17, 1.35);
+    islandALight.position.set(-5.2, 3.7, -0.7);
+    scene.add(islandALight);
 
-    const islandTwoLight = new THREE.PointLight(0x00e5ff, 12, 16, 1.35);
-    islandTwoLight.position.set(-0.5, 3.7, 3.6);
-    scene.add(islandTwoLight);
+    const islandBLight = new THREE.PointLight(0x00e5ff, 14, 17, 1.35);
+    islandBLight.position.set(0.6, 3.7, -0.7);
+    scene.add(islandBLight);
 
-    const southAisleLight = new THREE.PointLight(0xff4da6, 9, 14, 1.4);
-    southAisleLight.position.set(-1.0, 3.5, 8.4);
-    scene.add(southAisleLight);
+    const southHallLight = new THREE.PointLight(0xff4da6, 13, 17, 1.35);
+    southHallLight.position.set(-2.0, 3.6, 6.8);
+    scene.add(southHallLight);
 
-    // Lucky Lounge warm red & gold casino atmosphere
-    const loungeNorthGold = new THREE.PointLight(0xffb84d, 15, 16, 1.3);
-    loungeNorthGold.position.set(9.2, 3.6, -4.0);
+    // East Corridor dramatic warm glow
+    const eastCorridorLight = new THREE.PointLight(0xffb84d, 10, 10, 1.35);
+    eastCorridorLight.position.set(7.85, 3.4, 0.0);
+    scene.add(eastCorridorLight);
+
+    // Expanded Lucky Lounge warm red & gold casino atmosphere
+    const loungeNorthGold = new THREE.PointLight(0xffb84d, 16, 18, 1.3);
+    loungeNorthGold.position.set(13.2, 3.6, -6.0);
     scene.add(loungeNorthGold);
 
-    const loungeSouthGold = new THREE.PointLight(0xffaa44, 15, 16, 1.3);
-    loungeSouthGold.position.set(9.2, 3.6, 3.4);
+    const loungeSouthGold = new THREE.PointLight(0xffaa44, 16, 18, 1.3);
+    loungeSouthGold.position.set(13.2, 3.6, 4.2);
     scene.add(loungeSouthGold);
 
-    const loungeRedAccent = new THREE.PointLight(0xff2244, 10, 14, 1.35);
-    loungeRedAccent.position.set(12.2, 3.2, 6.8);
+    const loungeRedAccent = new THREE.PointLight(0xff2244, 11, 15, 1.35);
+    loungeRedAccent.position.set(16.0, 3.3, 9.0);
     scene.add(loungeRedAccent);
 
-    const slotsWarmLight = new THREE.PointLight(0xffd166, 9, 11, 1.4);
-    slotsWarmLight.position.set(11.6, 3.2, -2.4);
+    const slotsWarmLight = new THREE.PointLight(0xffd166, 10, 12, 1.4);
+    slotsWarmLight.position.set(15.6, 3.2, -2.2);
     scene.add(slotsWarmLight);
 
-    // Arcade Bathroom crisp cool fluorescent lighting
-    const bathroomLight = new THREE.PointLight(0xe4f7ff, 12, 13, 1.3);
-    bathroomLight.position.set(-10.2, 3.9, 8.2);
+    // Separate Restroom crisp cool fluorescent lighting
+    const bathroomLight = new THREE.PointLight(0xe4f7ff, 13, 14, 1.3);
+    bathroomLight.position.set(-15.5, 3.9, -1.0);
     scene.add(bathroomLight);
+
+    // "The Token Tap" Bar cozy warm amber wood lighting
+    const barLight = new THREE.PointLight(0xffa94d, 15, 15, 1.3);
+    barLight.position.set(-14.2, 3.5, 9.0);
+    scene.add(barLight);
+
+    const barAccentLight = new THREE.PointLight(0xff7b29, 9, 11, 1.4);
+    barAccentLight.position.set(-16.4, 2.8, 9.0);
+    scene.add(barAccentLight);
   }
 
   private static registerTableSeats<T extends BlackjackSeatId | RouletteSeatId>(
@@ -1083,94 +1379,54 @@ export class ArcadeWorld {
     const cabinetAnchors: CabinetAnchor[] = [];
 
     // ========================================================================
-    // 1. Front Lobby & Counter (North, z ≈ -8.5)
+    // 1. Front Entrance & Lobby (North, z ∈ [-13, -7])
     // ========================================================================
     const frontCounter = await assets.instantiate('front_counter');
-    frontCounter.position.set(0, 0, -8.3);
+    frontCounter.position.set(0, 0, -10.2);
     scene.add(frontCounter);
     interactables.registerOccluder(frontCounter);
-    physics.addStaticBox(0, 0.55, -8.3, 2.92, 0.55, 0.54);
+    physics.addStaticBox(0, 0.55, -10.2, 2.92, 0.55, 0.54);
 
     const managerNpc = await assets.instantiate('manager_npc');
-    managerNpc.position.set(0, 0, -9.45);
+    managerNpc.position.set(0, 0, -11.35);
     scene.add(managerNpc);
     interactables.register('manager', managerNpc);
 
     const prizeTerminal = await assets.instantiate('prize_terminal');
-    prizeTerminal.position.set(3.65, 0, -8.3);
+    prizeTerminal.position.set(3.8, 0, -10.2);
     scene.add(prizeTerminal);
-    physics.addStaticBox(3.65, 0.8, -8.3, 0.45, 0.8, 0.36);
+    physics.addStaticBox(3.8, 0.8, -10.2, 0.45, 0.8, 0.36);
     interactables.register('prize_counter', prizeTerminal);
 
-    quotaBoard.mesh.position.set(0, 3.15, -10.88);
+    quotaBoard.mesh.position.set(0, 3.35, -12.6);
     scene.add(quotaBoard.mesh);
 
     // ========================================================================
-    // 2. Main Retro Arcade Hall — 7 Playable Cabinets + Decorative Islands
+    // 2. Main Retro Arcade Hall — 7 Playable Slots + 10 Reserved OOO + Decor
     // ========================================================================
     const playablePlacements: Array<{
       machineId: MachineId;
-      assetId: AssetId;
       x: number;
       z: number;
       rotY: number;
     }> = [
-      // West Wall Row (facing East, +X)
-      {
-        machineId: 'snake',
-        assetId: 'snake_cabinet',
-        x: -13.35,
-        z: -2.2,
-        rotY: Math.PI / 2,
-      },
-      {
-        machineId: 'brick_breaker',
-        assetId: 'brick_breaker_cabinet',
-        x: -13.35,
-        z: -0.4,
-        rotY: Math.PI / 2,
-      },
-      {
-        machineId: 'space_shooter',
-        assetId: 'space_shooter_cabinet',
-        x: -13.35,
-        z: 1.4,
-        rotY: Math.PI / 2,
-      },
-      // Neon Island 1 (x ≈ -7.5): West-facing & East-facing back-to-back
-      {
-        machineId: 'whack_a_mole',
-        assetId: 'whack_a_mole_cabinet',
-        x: -8.05,
-        z: -1.3,
-        rotY: -Math.PI / 2,
-      },
-      {
-        machineId: 'stack_attack',
-        assetId: 'stack_attack_cabinet',
-        x: -6.95,
-        z: -1.3,
-        rotY: Math.PI / 2,
-      },
-      {
-        machineId: 'laser_dodge',
-        assetId: 'laser_dodge_cabinet',
-        x: -6.95,
-        z: 0.7,
-        rotY: Math.PI / 2,
-      },
-      // Neon Island 2 (z ≈ 5.4): North-facing front row
-      {
-        machineId: 'pong_blitz',
-        assetId: 'pong_blitz_cabinet',
-        x: -2.0,
-        z: 4.85,
-        rotY: Math.PI,
-      },
+      // Island A (West-Center, x = -5.2): West-facing & East-facing back-to-back
+      { machineId: 'snake', x: -5.75, z: -2.3, rotY: -Math.PI / 2 },
+      { machineId: 'brick_breaker', x: -5.75, z: -0.7, rotY: -Math.PI / 2 },
+      { machineId: 'space_shooter', x: -5.75, z: 0.9, rotY: -Math.PI / 2 },
+      { machineId: 'whack_a_mole', x: -4.65, z: -2.3, rotY: Math.PI / 2 },
+      { machineId: 'stack_attack', x: -4.65, z: -0.7, rotY: Math.PI / 2 },
+      { machineId: 'laser_dodge', x: -4.65, z: 0.9, rotY: Math.PI / 2 },
+      // Island B (East-Center, x = 0.6): West-facing
+      { machineId: 'pong_blitz', x: 0.05, z: -2.3, rotY: -Math.PI / 2 },
     ];
 
+    const machineSlots: MachineSlotTransform[] = playablePlacements.map(
+      ({ x, z, rotY }) => ({ x, z, rotY }),
+    );
+
     for (const p of playablePlacements) {
-      const cab = await assets.instantiate(p.assetId);
+      const cab = await assets.instantiate(MACHINE_ASSET_ID[p.machineId]);
       cab.position.set(p.x, 0, p.z);
       cab.rotation.y = p.rotY;
       scene.add(cab);
@@ -1198,7 +1454,7 @@ export class ArcadeWorld {
       });
     }
 
-    // Glowing divider spines inside both cabinet islands
+    // Glowing divider spines inside cabinet islands A, B, and C
     const spineMat = new THREE.MeshStandardMaterial({
       color: 0x16192c,
       roughness: 0.6,
@@ -1207,60 +1463,75 @@ export class ArcadeWorld {
     const spineNeonCyan = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
     const spineNeonPink = new THREE.MeshBasicMaterial({ color: 0xff2a9d });
 
-    // Island 1 central spine
-    const island1Spine = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 2.25, 3.2),
+    // Island A spine (x = -5.2, z ∈ [-3.2, 1.8])
+    const islandASpine = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 2.25, 5.0),
       spineMat,
     );
-    island1Spine.position.set(-7.5, 1.125, -0.3);
-    scene.add(island1Spine);
-    interactables.registerOccluder(island1Spine);
-    physics.addStaticBox(-7.5, 1.125, -0.3, 0.08, 1.125, 1.6);
+    islandASpine.position.set(-5.2, 1.125, -0.7);
+    scene.add(islandASpine);
+    interactables.registerOccluder(islandASpine);
+    physics.addStaticBox(-5.2, 1.125, -0.7, 0.08, 1.125, 2.5);
 
-    const island1TopBar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.18, 0.08, 3.24),
+    const islandATopBar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.08, 5.04),
       spineNeonCyan,
     );
-    island1TopBar.position.set(-7.5, 2.28, -0.3);
-    scene.add(island1TopBar);
+    islandATopBar.position.set(-5.2, 2.28, -0.7);
+    scene.add(islandATopBar);
 
-    // Island 2 central spine
-    const island2Spine = new THREE.Mesh(
-      new THREE.BoxGeometry(4.8, 2.25, 0.14),
+    // Island B spine (x = 0.6, z ∈ [-3.2, 1.8])
+    const islandBSpine = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 2.25, 5.0),
       spineMat,
     );
-    island2Spine.position.set(-0.2, 1.125, 5.4);
-    scene.add(island2Spine);
-    interactables.registerOccluder(island2Spine);
-    physics.addStaticBox(-0.2, 1.125, 5.4, 2.4, 1.125, 0.08);
+    islandBSpine.position.set(0.6, 1.125, -0.7);
+    scene.add(islandBSpine);
+    interactables.registerOccluder(islandBSpine);
+    physics.addStaticBox(0.6, 1.125, -0.7, 0.08, 1.125, 2.5);
 
-    const island2TopBar = new THREE.Mesh(
-      new THREE.BoxGeometry(4.84, 0.08, 0.18),
+    const islandBTopBar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.08, 5.04),
       spineNeonPink,
     );
-    island2TopBar.position.set(-0.2, 2.28, 5.4);
-    scene.add(island2TopBar);
+    islandBTopBar.position.set(0.6, 2.28, -0.7);
+    scene.add(islandBTopBar);
 
-    // Decorative Out-of-Order cabinets filling out rows and islands
+    // Island C spine (South row, z = 6.8, x ∈ [-5.6, 1.6])
+    const islandCSpine = new THREE.Mesh(
+      new THREE.BoxGeometry(7.2, 2.25, 0.14),
+      spineMat,
+    );
+    islandCSpine.position.set(-2.0, 1.125, 6.8);
+    scene.add(islandCSpine);
+    interactables.registerOccluder(islandCSpine);
+    physics.addStaticBox(-2.0, 1.125, 6.8, 3.6, 1.125, 0.08);
+
+    const islandCTopBar = new THREE.Mesh(
+      new THREE.BoxGeometry(7.24, 0.08, 0.18),
+      spineNeonCyan,
+    );
+    islandCTopBar.position.set(-2.0, 2.28, 6.8);
+    scene.add(islandCTopBar);
+
+    // 10 reserved Out-of-Order slots (out_of_order_0..9) + 3 decorative OOO cabinets
     const oooPlacements: Array<{ x: number; z: number; rotY: number }> = [
-      // West wall flanks
-      { x: -13.35, z: -4.0, rotY: Math.PI / 2 },
-      { x: -13.35, z: 3.2, rotY: Math.PI / 2 },
-      // North-West lobby wall
-      { x: -10.5, z: -10.35, rotY: 0 },
-      { x: -8.9, z: -10.35, rotY: 0 },
-      // Island 1 West-facing companion
-      { x: -8.05, z: 0.7, rotY: -Math.PI / 2 },
-      // Island 2 North-facing companions
-      { x: -0.2, z: 4.85, rotY: Math.PI },
-      { x: 1.6, z: 4.85, rotY: Math.PI },
-      // Island 2 South-facing back row
-      { x: -2.0, z: 5.95, rotY: 0 },
-      { x: -0.2, z: 5.95, rotY: 0 },
-      { x: 1.6, z: 5.95, rotY: 0 },
-      // South wall accents
-      { x: -3.0, z: 10.35, rotY: Math.PI },
-      { x: 1.0, z: 10.35, rotY: Math.PI },
+      // Island B remaining 5 slots (0..4)
+      { x: 0.05, z: -0.7, rotY: -Math.PI / 2 },
+      { x: 0.05, z: 0.9, rotY: -Math.PI / 2 },
+      { x: 1.15, z: -2.3, rotY: Math.PI / 2 },
+      { x: 1.15, z: -0.7, rotY: Math.PI / 2 },
+      { x: 1.15, z: 0.9, rotY: Math.PI / 2 },
+      // Island C North-facing row (5..8)
+      { x: -4.4, z: 6.25, rotY: Math.PI },
+      { x: -2.8, z: 6.25, rotY: Math.PI },
+      { x: -1.2, z: 6.25, rotY: Math.PI },
+      { x: 0.4, z: 6.25, rotY: Math.PI },
+      // Island C South-facing row (9 + 3 decorative)
+      { x: -4.4, z: 7.35, rotY: 0 },
+      { x: -2.8, z: 7.35, rotY: 0 },
+      { x: -1.2, z: 7.35, rotY: 0 },
+      { x: 0.4, z: 7.35, rotY: 0 },
     ];
 
     for (let oooIdx = 0; oooIdx < oooPlacements.length; oooIdx++) {
@@ -1282,15 +1553,144 @@ export class ArcadeWorld {
       interactables.register(`out_of_order_${oooIdx}` as OutOfOrderId, cab);
     }
 
+    // Architectural Neon Pillars (all registered as raycast occluders + colliders)
+    const pillarPositions: Array<[number, number]> = [
+      [-8.5, -6.2],
+      [4.8, -6.2],
+      [-8.5, 3.6],
+      [4.8, 5.2],
+    ];
+    for (const [px, pz] of pillarPositions) {
+      const pillar = await assets.instantiate('neon_pillar');
+      pillar.position.set(px, 0, pz);
+      scene.add(pillar);
+      interactables.registerOccluder(pillar);
+      physics.addStaticBox(px, ROOM_HEIGHT / 2, pz, 0.32, ROOM_HEIGHT / 2, 0.32);
+    }
+
+    // Decorative Vending Machines
+    const vendingPlacements: Array<{ x: number; z: number; rotY: number }> = [
+      { x: -17.3, z: -9.2, rotY: Math.PI / 2 },
+      { x: -17.3, z: -7.6, rotY: Math.PI / 2 },
+      { x: -17.3, z: 4.0, rotY: Math.PI / 2 },
+      { x: 5.8, z: -4.4, rotY: -Math.PI / 2 },
+      { x: 5.8, z: 9.6, rotY: -Math.PI / 2 },
+    ];
+    for (const vp of vendingPlacements) {
+      const vm = await assets.instantiate('vending_machine');
+      vm.position.set(vp.x, 0, vp.z);
+      vm.rotation.y = vp.rotY;
+      scene.add(vm);
+      interactables.registerOccluder(vm);
+      physics.addStaticBox(vp.x, 1.0, vp.z, 0.46, 1.0, 0.5);
+    }
+
+    // Waiting Benches
+    const benchPlacements: Array<{ x: number; z: number; rotY: number }> = [
+      { x: -5.0, z: -11.8, rotY: 0 },
+      { x: -8.8, z: -11.8, rotY: 0 },
+      { x: -2.0, z: 12.1, rotY: Math.PI },
+    ];
+    for (const bp of benchPlacements) {
+      const bench = await assets.instantiate('arcade_bench');
+      bench.position.set(bp.x, 0, bp.z);
+      bench.rotation.y = bp.rotY;
+      scene.add(bench);
+      physics.addStaticBox(bp.x, 0.42, bp.z, 1.02, 0.42, 0.34);
+    }
+
+    // Potted Plants
+    const plantPositions: Array<[number, number]> = [
+      [-3.4, -10.2],
+      [5.4, -10.2],
+      [5.7, 2.7],
+      [10.1, -2.8],
+      [10.1, 2.8],
+    ];
+    for (const [px, pz] of plantPositions) {
+      const plant = await assets.instantiate('potted_plant');
+      plant.position.set(px, 0, pz);
+      scene.add(plant);
+      physics.addStaticBox(px, 0.65, pz, 0.3, 0.65, 0.3);
+    }
+
+    // Trash Bins
+    const trashPositions: Array<[number, number]> = [
+      [-3.6, -12.2],
+      [-12.3, -4.6],
+      [5.8, -2.8],
+      [-9.4, 5.4],
+    ];
+    for (const [tx, tz] of trashPositions) {
+      const bin = await assets.instantiate('trash_bin');
+      bin.position.set(tx, 0, tz);
+      scene.add(bin);
+      physics.addStaticBox(tx, 0.4, tz, 0.24, 0.4, 0.24);
+    }
+
     // ========================================================================
-    // 3. The Lucky Lounge (East Wing, x ∈ [5.0, 14.0])
+    // 3. "The Token Tap" Sit-Down Bar (South-West, x ∈ [-18, -10], z ∈ [5, 13])
     // ========================================================================
-    // Blackjack Table (North-Center of Lounge, players sit on South +Z side)
+    const barCounter = await assets.instantiate('bar_counter');
+    barCounter.position.set(-15.4, 0, 9.0);
+    barCounter.rotation.y = Math.PI / 2;
+    scene.add(barCounter);
+    interactables.registerOccluder(barCounter);
+    physics.addStaticBox(-15.4, 0.55, 9.0, 0.44, 0.55, 2.22);
+
+    const bartenderNpc = await assets.instantiate('bartender_npc');
+    bartenderNpc.position.set(-16.55, 0, 9.0);
+    bartenderNpc.rotation.y = Math.PI / 2;
+    scene.add(bartenderNpc);
+    physics.addStaticBox(-16.55, 0.9, 9.0, 0.35, 0.9, 0.35);
+    interactables.register('bartender', bartenderNpc);
+
+    // 4 Bar Stools in front of the counter
+    for (const sz of [7.5, 8.5, 9.5, 10.5]) {
+      const stool = await assets.instantiate('bar_stool');
+      stool.position.set(-14.35, 0, sz);
+      scene.add(stool);
+      physics.addStaticBox(-14.35, 0.38, sz, 0.24, 0.38, 0.24);
+    }
+
+    // 2 Cozy Bar Tables along the South wall of The Token Tap
+    const barTablePedestalMat = new THREE.MeshStandardMaterial({
+      color: 0x26262e,
+      roughness: 0.45,
+      metalness: 0.6,
+    });
+    const barTableTopMat = new THREE.MeshStandardMaterial({
+      color: 0x5c2e17,
+      roughness: 0.35,
+      metalness: 0.1,
+    });
+    for (const tx of [-13.6, -11.6]) {
+      const table = new THREE.Group();
+      const ped = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.22, 0.78, 12),
+        barTablePedestalMat,
+      );
+      ped.position.y = 0.39;
+      const top = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.48, 0.48, 0.06, 16),
+        barTableTopMat,
+      );
+      top.position.y = 0.8;
+      table.add(ped, top);
+      table.position.set(tx, 0, 11.7);
+      scene.add(table);
+      physics.addStaticBox(tx, 0.42, 11.7, 0.48, 0.42, 0.48);
+    }
+
+    // ========================================================================
+    // 4. Expanded Lucky Lounge (East Wing, x ∈ [9.2, 18.0])
+    // ========================================================================
+    // Physical 3D Seated Blackjack (3 seats) at (13.2, 0, -6.0)
     const blackjackTable = await assets.instantiate('blackjack_table');
-    blackjackTable.position.set(8.6, 0, -4.4);
+    blackjackTable.position.set(13.2, 0, -6.0);
     blackjackTable.rotation.y = 0;
     scene.add(blackjackTable);
-    physics.addStaticBox(8.6, 0.5, -4.4, 1.3, 0.5, 0.68);
+    physics.addStaticBox(13.2, 0.5, -6.0, 1.3, 0.5, 0.68);
     ArcadeWorld.registerTableSeats(
       blackjackTable,
       ['blackjack_seat_0', 'blackjack_seat_1', 'blackjack_seat_2'],
@@ -1302,12 +1702,12 @@ export class ArcadeWorld {
       interactables,
     );
 
-    // Extended Roulette Table (3.60m x 1.60m) with 6 seats on both sides
+    // Physical 3D Extended Roulette (6 seats, 3.60m x 1.60m) at (13.2, 0, 4.2)
     const rouletteTable = await assets.instantiate('roulette_table');
-    rouletteTable.position.set(8.9, 0, 4.2);
+    rouletteTable.position.set(13.2, 0, 4.2);
     rouletteTable.rotation.y = Math.PI;
     scene.add(rouletteTable);
-    physics.addStaticBox(8.9, 0.5, 4.2, 1.84, 0.5, 0.84);
+    physics.addStaticBox(13.2, 0.5, 4.2, 1.84, 0.5, 0.84);
     ArcadeWorld.registerTableSeats(
       rouletteTable,
       [
@@ -1329,28 +1729,28 @@ export class ArcadeWorld {
       interactables,
     );
 
-    // 3 Slot Machines along East Wall (x = 13.35, facing West)
+    // 3 Slot Machines along East Wall (x = 17.35, facing West)
     const slotPlacements: Array<{ id: SlotInteractableId; z: number }> = [
       { id: 'slots_0', z: -4.4 },
-      { id: 'slots_1', z: -2.4 },
-      { id: 'slots_2', z: -0.4 },
+      { id: 'slots_1', z: -2.2 },
+      { id: 'slots_2', z: 0.0 },
     ];
     for (const sp of slotPlacements) {
       const slot = await assets.instantiate('slot_machine');
-      slot.position.set(13.35, 0, sp.z);
+      slot.position.set(17.35, 0, sp.z);
       slot.rotation.y = -Math.PI / 2;
       scene.add(slot);
-      physics.addStaticBox(13.35, 1.0, sp.z, 0.44, 1.0, 0.45);
+      physics.addStaticBox(17.35, 1.0, sp.z, 0.44, 1.0, 0.45);
       interactables.register(sp.id, slot);
       liveScreenTargets.set(sp.id, slot);
     }
 
-    // Loan Shark NPC ("Frank") in South-East VIP corner of Lucky Lounge
+    // Frank's VIP Loan Booth in South-East corner (16.2, 0, 9.2)
     const loanSharkNpc = await assets.instantiate('loan_shark_npc');
-    loanSharkNpc.position.set(12.2, 0, 7.6);
+    loanSharkNpc.position.set(16.2, 0, 9.2);
     loanSharkNpc.rotation.y = -Math.PI * 0.72;
     scene.add(loanSharkNpc);
-    physics.addStaticBox(12.2, 0.9, 7.6, 0.35, 0.9, 0.35);
+    physics.addStaticBox(16.2, 0.9, 9.2, 0.35, 0.9, 0.35);
     interactables.register('loan_shark', loanSharkNpc);
 
     // Decorative VIP cocktail table next to Frank
@@ -1370,26 +1770,26 @@ export class ArcadeWorld {
     );
     vipTop.position.y = 0.86;
     vipTable.add(vipPedestal, vipTop);
-    vipTable.position.set(12.95, 0, 8.45);
+    vipTable.position.set(16.95, 0, 10.05);
     scene.add(vipTable);
-    physics.addStaticBox(12.95, 0.45, 8.45, 0.42, 0.45, 0.42);
+    physics.addStaticBox(16.95, 0.45, 10.05, 0.42, 0.45, 0.42);
 
     // ========================================================================
-    // 4. Enclosed Arcade Restroom — 2 Walk-In Bathroom Stalls with Interactive Doors
+    // 5. Separate Enclosed Restroom — 2 Walk-In Bathroom Stalls (z = 2.05)
     // ========================================================================
-    const stallXs = [-12.6, -10.9] as const;
+    const stallXs = [-16.6, -14.8] as const;
     for (let stallIdx = 0; stallIdx < stallXs.length; stallIdx++) {
       const sx = stallXs[stallIdx];
       const stall = await assets.instantiate('bathroom_stall');
-      stall.position.set(sx, 0, 10.1);
+      stall.position.set(sx, 0, 2.05);
       stall.rotation.y = Math.PI;
       scene.add(stall);
 
       // Side partition colliders so the player can walk INSIDE the stall when the door opens
-      physics.addStaticBox(sx - 0.65, 1.05, 10.1, 0.05, 1.05, 0.74);
-      physics.addStaticBox(sx + 0.65, 1.05, 10.1, 0.05, 1.05, 0.74);
+      physics.addStaticBox(sx - 0.65, 1.05, 2.05, 0.05, 1.05, 0.74);
+      physics.addStaticBox(sx + 0.65, 1.05, 2.05, 0.05, 1.05, 0.74);
       // Toilet collider near the back wall of the stall
-      physics.addStaticBox(sx, 0.45, 10.55, 0.25, 0.45, 0.32);
+      physics.addStaticBox(sx, 0.45, 2.5, 0.25, 0.45, 0.32);
 
       // Register stall side walls as raycast occluders
       interactables.registerOccluder(stall);
@@ -1409,11 +1809,11 @@ export class ArcadeWorld {
 
       if (doorPivot) {
         interactables.register(doorId, doorPivot);
-        // Stall is rotated Math.PI so local z=+0.72 sits at world z = 10.1 - 0.72 = 9.38
+        // Stall is rotated Math.PI so local z=+0.72 sits at world z = 2.05 - 0.72 = 1.33
         const doorCollider = physics.addStaticBox(
           sx,
           1.1,
-          9.38,
+          1.33,
           0.56,
           1.1,
           0.08,
@@ -1423,7 +1823,7 @@ export class ArcadeWorld {
           pivot: doorPivot,
           collider: doorCollider,
           closedAngle: 0,
-          openAngle: -Math.PI * 0.5, // swings outward into bathroom floor
+          openAngle: -Math.PI * 0.5, // swings outward into restroom floor
           currentAngle: 0,
           isOpen: false,
         });
@@ -1431,7 +1831,7 @@ export class ArcadeWorld {
     }
 
     // ========================================================================
-    // 5. Collision-Free Navigation Graph & Room Waypoints for Customer NPCs
+    // 6. Collision-Free Navigation Graph & Room Waypoints for Customer NPCs
     // ========================================================================
     const navigationGraph = createArcadeNavigationGraph();
     const roomWaypoints: THREE.Vector3[] = navigationGraph.map(
@@ -1440,6 +1840,7 @@ export class ArcadeWorld {
 
     return {
       liveScreenTargets,
+      machineSlots,
       cabinetAnchors,
       navigationGraph,
       roomWaypoints,
@@ -1501,6 +1902,10 @@ export class ArcadeWorld {
       this.camera.position.set(pos.x, pos.y + EYE_HEIGHT, pos.z);
       this.applyCameraOrientation();
     }
+  }
+
+  getMachineSlots(): MachineSlotTransform[] {
+    return this.machineSlots.map((slot) => ({ ...slot }));
   }
 
   getCabinetAnchors(): CabinetAnchor[] {

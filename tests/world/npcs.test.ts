@@ -140,7 +140,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
     expect(npc.targetMachineId).toBeNull();
   });
 
-  it('routes an NPC from a Lobby node to a Lucky Lounge node through the archway (4.8, 1.0) without crossing solid walls or islands', () => {
+  it('routes an NPC from a Lobby node to a Lucky Lounge node through the East Corridor (7.85, 0.0) without crossing solid walls, pillars, bar counter, or islands', () => {
     const graph = createArcadeNavigationGraph();
 
     // Helper: segment vs axis-aligned box intersection (slab test)
@@ -185,22 +185,36 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
     };
 
     const solidObstacles = [
-      // Lucky Lounge North solid wall (x=4.8, z ∈ [-11, -1])
-      { name: 'lounge_wall_north', minX: 4.62, maxX: 4.98, minZ: -11.0, maxZ: -1.0 },
-      // Lucky Lounge South solid wall (x=4.8, z ∈ [3, 11])
-      { name: 'lounge_wall_south', minX: 4.62, maxX: 4.98, minZ: 3.0, maxZ: 11.0 },
-      // Bathroom North wall
-      { name: 'bath_wall_north', minX: -14.0, maxX: -9.2, minZ: 5.34, maxZ: 5.66 },
-      // Bathroom East wall
-      { name: 'bath_wall_east', minX: -6.96, maxX: -6.64, minZ: 5.5, maxZ: 11.0 },
-      // Cabinet Island 1
-      { name: 'island_1', minX: -8.55, maxX: -6.45, minZ: -1.9, maxZ: 1.3 },
-      // Cabinet Island 2
-      { name: 'island_2', minX: -2.6, maxX: 2.2, minZ: 4.35, maxZ: 6.45 },
-      // Blackjack Table
-      { name: 'blackjack_table', minX: 7.3, maxX: 9.9, minZ: -5.08, maxZ: -3.72 },
-      // Roulette Table
-      { name: 'roulette_table', minX: 7.14, maxX: 10.06, minZ: 2.9, maxZ: 4.3 },
+      // East Corridor & Lucky Lounge partition walls
+      { name: 'lounge_west_north', minX: 6.32, maxX: 6.68, minZ: -13.0, maxZ: -2.0 },
+      { name: 'lounge_west_south', minX: 6.32, maxX: 6.68, minZ: 2.0, maxZ: 13.0 },
+      { name: 'corridor_wall_north', minX: 6.5, maxX: 9.2, minZ: -2.18, maxZ: -1.82 },
+      { name: 'corridor_wall_south', minX: 6.5, maxX: 9.2, minZ: 1.82, maxZ: 2.18 },
+      { name: 'lounge_east_north', minX: 9.02, maxX: 9.38, minZ: -13.0, maxZ: -2.0 },
+      { name: 'lounge_east_south', minX: 9.02, maxX: 9.38, minZ: 2.0, maxZ: 13.0 },
+      // Separate Restroom walls
+      { name: 'restroom_wall_east', minX: -13.17, maxX: -12.83, minZ: -5.0, maxZ: 3.0 },
+      { name: 'restroom_wall_north', minX: -18.0, maxX: -13.0, minZ: -5.17, maxZ: -4.83 },
+      { name: 'restroom_wall_south', minX: -18.0, maxX: -13.0, minZ: 2.83, maxZ: 3.17 },
+      // "The Token Tap" Bar partition walls & bar counter
+      { name: 'bar_wall_north', minX: -18.0, maxX: -10.0, minZ: 4.83, maxZ: 5.17 },
+      { name: 'bar_wall_east_north', minX: -10.18, maxX: -9.82, minZ: 5.0, maxZ: 6.2 },
+      { name: 'bar_wall_east_south', minX: -10.18, maxX: -9.82, minZ: 9.4, maxZ: 13.0 },
+      { name: 'bar_counter', minX: -15.84, maxX: -14.96, minZ: 6.78, maxZ: 11.22 },
+      // Front Counter
+      { name: 'front_counter', minX: -2.92, maxX: 2.92, minZ: -10.74, maxZ: -9.66 },
+      // Cabinet Islands A, B, C
+      { name: 'island_a', minX: -6.25, maxX: -4.15, minZ: -3.2, maxZ: 1.8 },
+      { name: 'island_b', minX: -0.45, maxX: 1.65, minZ: -3.2, maxZ: 1.8 },
+      { name: 'island_c', minX: -5.6, maxX: 1.6, minZ: 5.75, maxZ: 7.85 },
+      // Architectural Neon Pillars
+      { name: 'pillar_nw', minX: -8.82, maxX: -8.18, minZ: -6.52, maxZ: -5.88 },
+      { name: 'pillar_ne', minX: 4.48, maxX: 5.12, minZ: -6.52, maxZ: -5.88 },
+      { name: 'pillar_sw', minX: -8.82, maxX: -8.18, minZ: 3.28, maxZ: 3.92 },
+      { name: 'pillar_se', minX: 4.48, maxX: 5.12, minZ: 4.88, maxZ: 5.52 },
+      // Casino Tables in Expanded Lucky Lounge
+      { name: 'blackjack_table', minX: 11.9, maxX: 14.5, minZ: -6.68, maxZ: -5.32 },
+      { name: 'roulette_table', minX: 11.36, maxX: 15.04, minZ: 3.36, maxZ: 5.04 },
     ];
 
     // Verify every graph edge is symmetric, connected, and obstacle-free
@@ -228,19 +242,18 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       expect(findWaypointIndexPath(graph, 0, i)).not.toBeNull();
     }
 
-    // Spawn an NPC at Lobby node 0 (0.0, -5.8) and force it to choose Lounge node 18 (8.6, -1.2)
+    // Spawn an NPC at Lobby node 0 (0.0, -7.6) and force it to choose Lounge node (10.6, -3.4)
     const lobbyNode = graph[0];
-    const loungeNodeIdx = graph.findIndex((n) => n.x === 8.6 && n.z === -1.2);
-    const archwayIdx = graph.findIndex((n) => n.x === 4.8 && n.z === 1.0);
+    const loungeNodeIdx = graph.findIndex((n) => n.x === 10.6 && n.z === -3.4);
+    const corridorIdx = graph.findIndex((n) => n.x === 7.85 && n.z === 0.0);
     expect(loungeNodeIdx).toBeGreaterThan(-1);
-    expect(archwayIdx).toBeGreaterThan(-1);
+    expect(corridorIdx).toBeGreaterThan(-1);
 
     const npc = createCustomerNpcState('npc-lounge-trip', lobbyNode.x, lobbyNode.z);
     npc.activity = 'lounging';
     npc.stateTimer = 0.01;
 
     // 1st rng() >= 0.55 skips machine spots; 2nd rng() selects loungeNodeIdx from farWaypoints
-    // (node 0 is filtered out as <0.3m away, so loungeNodeIdx sits at index loungeNodeIdx - 1 in pool of length graph.length - 1)
     const poolIndex = loungeNodeIdx - 1;
     const rngValues = [0.9, (poolIndex + 0.5) / (graph.length - 1), 0.5];
     let rngCursor = 0;
@@ -251,30 +264,36 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
     expect(npc.activity).toBe('roaming');
 
     // Step NPC until arrival at Lucky Lounge node, recording its trajectory
-    let passedThroughArchway = false;
+    let passedThroughCorridor = false;
     let prevX = npc.x;
     let prevZ = npc.z;
-    for (let step = 0; step < 400 && (npc.activity as string) === 'roaming'; step++) {
+    for (let step = 0; step < 500 && (npc.activity as string) === 'roaming'; step++) {
       stepNpcAgent(npc, 0.1, graph, SAMPLE_SPOTS, null, undefined, () => 0.5);
 
-      // Must never cross the solid Lucky Lounge wall segments (x = 4.8 outside z ∈ [-1, 3])
+      // Must never cross the solid Lucky Lounge wall segments (x = 6.5 or x = 9.2 outside z ∈ [-2, 2])
       expect(
-        segmentIntersectsAabb(prevX, prevZ, npc.x, npc.z, 4.62, 4.98, -11.0, -1.0),
+        segmentIntersectsAabb(prevX, prevZ, npc.x, npc.z, 6.32, 6.68, -13.0, -2.0),
       ).toBe(false);
       expect(
-        segmentIntersectsAabb(prevX, prevZ, npc.x, npc.z, 4.62, 4.98, 3.0, 11.0),
+        segmentIntersectsAabb(prevX, prevZ, npc.x, npc.z, 6.32, 6.68, 2.0, 13.0),
+      ).toBe(false);
+      expect(
+        segmentIntersectsAabb(prevX, prevZ, npc.x, npc.z, 9.02, 9.38, -13.0, -2.0),
+      ).toBe(false);
+      expect(
+        segmentIntersectsAabb(prevX, prevZ, npc.x, npc.z, 9.02, 9.38, 2.0, 13.0),
       ).toBe(false);
 
-      if (Math.hypot(npc.x - 4.8, npc.z - 1.0) <= 0.25) {
-        passedThroughArchway = true;
+      if (Math.hypot(npc.x - 7.85, npc.z - 0.0) <= 0.25) {
+        passedThroughCorridor = true;
       }
       prevX = npc.x;
       prevZ = npc.z;
     }
 
-    expect(passedThroughArchway).toBe(true);
+    expect(passedThroughCorridor).toBe(true);
     expect(npc.activity).toBe('lounging');
-    expect(Math.hypot(npc.x - 8.6, npc.z - -1.2)).toBeLessThanOrEqual(0.2);
+    expect(Math.hypot(npc.x - 10.6, npc.z - -3.4)).toBeLessThanOrEqual(0.2);
   });
 });
 

@@ -10,7 +10,7 @@ import { InteractableManager } from '../../src/world/interactables';
 import { RouletteTable3D } from '../../src/world/rouletteTable3d';
 
 function buildTestRouletteTableMesh(
-  pos: [number, number, number] = [8.9, 0, 4.2],
+  pos: [number, number, number] = [13.2, 0, 4.2],
   rotY = Math.PI,
 ): { table: THREE.Group; wheel: THREE.Group } {
   const table = new THREE.Group();
@@ -144,8 +144,8 @@ function createMockSound(): SoundManager {
 
 describe('RouletteTable3D', () => {
   it('computes 6 world-space seat anchors on both sides with standUpPos strictly outside extended collider + capsule + 0.40m clearance', () => {
-    // Matches scene.ts: Extended Roulette table at (8.9, 0, 4.2), rotY = Math.PI, collider half-extents (1.84, 0.5, 0.84)
-    const { table } = buildTestRouletteTableMesh([8.9, 0, 4.2], Math.PI);
+    // Matches scene.ts: Extended Roulette table at (13.2, 0, 4.2), rotY = Math.PI, collider half-extents (1.84, 0.5, 0.84)
+    const { table } = buildTestRouletteTableMesh([13.2, 0, 4.2], Math.PI);
     const r3d = new RouletteTable3D(table);
 
     const seats = r3d.getSeats();

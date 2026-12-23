@@ -23,16 +23,16 @@ export class PhysicsWorld {
   private constructor(world: RAPIER.World) {
     this.world = world;
 
-    // Expanded ground plane box covering the 28m x 22m arcade floor with margin.
+    // Expanded ground plane box covering the 36m x 26m multi-room arcade floor with margin.
     // Top face sits at y = -0.05 (matching the 0.05m character controller skin offset)
     // so the player capsule bottom at y = 0.0 never penetrates the floor skin and
     // horizontal walking stays completely jitter-free.
-    this.addStaticBox(0, -0.3, 0, 16, 0.25, 14);
+    this.addStaticBox(0, -0.3, 0, 20, 0.25, 16);
 
     const bodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
       0,
       PLAYER_CENTER_Y,
-      -3.5,
+      -6.2,
     );
     this.playerBody = this.world.createRigidBody(bodyDesc);
 

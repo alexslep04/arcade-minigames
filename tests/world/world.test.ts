@@ -4,9 +4,12 @@ import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState } from '../../src/sim/types';
 import {
+  AssetRegistry,
+  MACHINE_ASSET_ID,
   bindLiveScreenTexture,
   clearLiveScreenTextures,
   updateLiveScreenTextures,
+  type AssetId,
 } from '../../src/world/assets';
 import {
   InteractableManager,
@@ -207,16 +210,109 @@ describe('InteractableManager (V2A expanded interactables)', () => {
       expect(hit?.prompt).toBe('[E] Play Slots (Lucky Lounge)');
     }
 
-    // Loan Shark Frank is non-actionable with his signature quote in both pre_shift & shift
+    // Loan Shark Frank: non-actionable in pre_shift without debt, actionable in shift or when debt > 0
     const frankMgr = new InteractableManager();
     frankMgr.register('loan_shark', createTargetMeshAtOrigin());
-    for (const st of [preShiftState, shiftState]) {
+
+    const frankPreNoDebt = frankMgr.update(camera, preShiftState, LOCAL_PLAYER_ID);
+    expect(frankPreNoDebt?.id).toBe('loan_shark');
+    expect(frankPreNoDebt?.actionable).toBe(false);
+    expect(frankPreNoDebt?.prompt).toBe(
+      'Frank: "Come see me during your shift if you need cash."',
+    );
+
+    const frankShiftNoDebt = frankMgr.update(camera, shiftState, LOCAL_PLAYER_ID);
+    expect(frankShiftNoDebt?.id).toBe('loan_shark');
+    expect(frankShiftNoDebt?.actionable).toBe(true);
+    expect(frankShiftNoDebt?.prompt).toBe('[E] Talk to Frank (VIP Cash Loans)');
+
+    const debtShiftState: GameState = {
+      ...shiftState,
+      players: {
+        ...shiftState.players,
+        [LOCAL_PLAYER_ID]: {
+          ...shiftState.players[LOCAL_PLAYER_ID],
+          loan: {
+            ...shiftState.players[LOCAL_PLAYER_ID].loan,
+            debtCents: 625,
+          },
+        },
+      },
+    };
+    const debtPreShiftState: GameState = {
+      ...preShiftState,
+      players: {
+        ...preShiftState.players,
+        [LOCAL_PLAYER_ID]: {
+          ...preShiftState.players[LOCAL_PLAYER_ID],
+          loan: {
+            ...preShiftState.players[LOCAL_PLAYER_ID].loan,
+            debtCents: 625,
+          },
+        },
+      },
+    };
+    for (const st of [debtPreShiftState, debtShiftState]) {
       const hit = frankMgr.update(camera, st, LOCAL_PLAYER_ID);
       expect(hit?.id).toBe('loan_shark');
-      expect(hit?.actionable).toBe(false);
-      expect(hit?.prompt).toBe(
-        'Frank (Lucky Lounge Boss): "Keep winning, kid. We\'ll talk business soon."',
-      );
+      expect(hit?.actionable).toBe(true);
+      expect(hit?.prompt).toBe('[E] Talk to Frank — Debt: $6.25');
+    }
+
+    // Bartender ("The Token Tap"): locked during pre_shift, actionable during shift
+    const bartenderMgr = new InteractableManager();
+    bartenderMgr.register('bartender', createTargetMeshAtOrigin());
+
+    const barPreHit = bartenderMgr.update(camera, preShiftState, LOCAL_PLAYER_ID);
+    expect(barPreHit?.id).toBe('bartender');
+    expect(barPreHit?.actionable).toBe(false);
+    expect(barPreHit?.prompt).toBe('The Token Tap — Opens when Shift starts');
+
+    const barShiftHit = bartenderMgr.update(camera, shiftState, LOCAL_PLAYER_ID);
+    expect(barShiftHit?.id).toBe('bartender');
+    expect(barShiftHit?.actionable).toBe(true);
+    expect(barShiftHit?.prompt).toBe('[E] Order Drinks — The Token Tap');
+  });
+
+  it('maps every MachineId in MACHINE_ASSET_ID and instantiates all V2C-1 bar & decorative props via AssetRegistry', async () => {
+    for (const machineId of ALL_MACHINE_IDS) {
+      expect(MACHINE_ASSET_ID[machineId]).toBe(`${machineId}_cabinet`);
+    }
+
+    const origDocument = globalThis.document;
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        width: 256,
+        height: 384,
+        getContext: () => ({
+          fillStyle: '',
+          font: '',
+          textAlign: '',
+          fillRect: vi.fn(),
+          fillText: vi.fn(),
+        }),
+      }),
+    });
+
+    try {
+      const registry = new AssetRegistry();
+      const newPropIds: AssetId[] = [
+        'bar_counter',
+        'bartender_npc',
+        'bar_stool',
+        'vending_machine',
+        'arcade_bench',
+        'potted_plant',
+        'trash_bin',
+        'neon_pillar',
+      ];
+      for (const id of newPropIds) {
+        const obj = await registry.instantiate(id);
+        expect(obj).toBeInstanceOf(THREE.Object3D);
+        expect(obj.children.length).toBeGreaterThan(0);
+      }
+    } finally {
+      vi.stubGlobal('document', origDocument);
     }
   });
 

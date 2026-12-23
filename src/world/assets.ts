@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { EUROPEAN_WHEEL_ORDER, getRouletteColor } from '../sim/roulette';
+import type { MachineId } from '../sim/types';
 
 export type AssetId =
   | 'snake_cabinet'
@@ -19,7 +20,25 @@ export type AssetId =
   | 'manager_npc'
   | 'loan_shark_npc'
   | 'customer_npc'
-  | 'bathroom_stall';
+  | 'bathroom_stall'
+  | 'bar_counter'
+  | 'bartender_npc'
+  | 'bar_stool'
+  | 'vending_machine'
+  | 'arcade_bench'
+  | 'potted_plant'
+  | 'trash_bin'
+  | 'neon_pillar';
+
+export const MACHINE_ASSET_ID: Record<MachineId, AssetId> = {
+  snake: 'snake_cabinet',
+  brick_breaker: 'brick_breaker_cabinet',
+  space_shooter: 'space_shooter_cabinet',
+  whack_a_mole: 'whack_a_mole_cabinet',
+  stack_attack: 'stack_attack_cabinet',
+  laser_dodge: 'laser_dodge_cabinet',
+  pong_blitz: 'pong_blitz_cabinet',
+};
 
 type ScreenUpdater = (dt: number) => void;
 
@@ -2491,6 +2510,596 @@ function buildBathroomStall(): THREE.Group {
   return group;
 }
 
+function buildBarCounter(): THREE.Group {
+  const group = new THREE.Group();
+
+  const walnutMat = new THREE.MeshStandardMaterial({
+    color: 0x3b2214,
+    roughness: 0.65,
+    metalness: 0.08,
+  });
+  const mahoganyTopMat = new THREE.MeshStandardMaterial({
+    color: 0x5c2e17,
+    roughness: 0.28,
+    metalness: 0.14,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xd4af37,
+    roughness: 0.25,
+    metalness: 0.85,
+  });
+  const amberGlowMat = new THREE.MeshBasicMaterial({ color: 0xffa630 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0xdff6ff,
+    roughness: 0.15,
+    metalness: 0.2,
+    transparent: true,
+    opacity: 0.75,
+  });
+
+  // Main wooden counter body (4.4m wide x 1.0m tall x 0.72m deep)
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(4.4, 1.0, 0.72),
+    walnutMat,
+  );
+  body.position.set(0, 0.5, 0);
+  group.add(body);
+
+  // Decorative front raised wainscoting panels (+Z patron side)
+  for (let i = -1.5; i <= 1.5; i += 1.0) {
+    const panel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.82, 0.62, 0.04),
+      mahoganyTopMat,
+    );
+    panel.position.set(i, 0.54, 0.37);
+    group.add(panel);
+  }
+
+  // Polished bar top overhang (4.54m x 0.08m x 0.88m)
+  const top = new THREE.Mesh(
+    new THREE.BoxGeometry(4.54, 0.08, 0.88),
+    mahoganyTopMat,
+  );
+  top.position.set(0, 1.04, 0.04);
+  group.add(top);
+
+  // Warm amber under-counter LED strip
+  const ledStrip = new THREE.Mesh(
+    new THREE.BoxGeometry(4.36, 0.03, 0.03),
+    amberGlowMat,
+  );
+  ledStrip.position.set(0, 0.98, 0.43);
+  group.add(ledStrip);
+
+  // Brass footrail along front (+Z)
+  const footrail = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.025, 0.025, 4.3, 12),
+    brassMat,
+  );
+  footrail.rotation.z = Math.PI / 2;
+  footrail.position.set(0, 0.22, 0.48);
+  group.add(footrail);
+
+  for (const bx of [-1.8, -0.6, 0.6, 1.8]) {
+    const bracket = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 0.04, 0.14),
+      brassMat,
+    );
+    bracket.position.set(bx, 0.22, 0.41);
+    group.add(bracket);
+  }
+
+  // Offset draft beer tap tower (placed off-center at x = -1.2 so center ray to bartender stays open)
+  const tapTower = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.08, 0.36, 12),
+    brassMat,
+  );
+  tapTower.position.set(-1.2, 1.26, -0.1);
+  group.add(tapTower);
+
+  for (const tx of [-1.32, -1.2, -1.08]) {
+    const handle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.016, 0.012, 0.16, 8),
+      amberGlowMat,
+    );
+    handle.position.set(tx, 1.44, -0.02);
+    handle.rotation.x = 0.25;
+    group.add(handle);
+  }
+
+  // Coasters & pint glasses along the bar top
+  for (const gx of [-0.45, 0.95, 1.45]) {
+    const glass = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.042, 0.032, 0.14, 10),
+      glassMat,
+    );
+    glass.position.set(gx, 1.15, 0.14);
+    group.add(glass);
+  }
+
+  return group;
+}
+
+function buildBartenderNpc(): THREE.Group {
+  const group = new THREE.Group();
+
+  const pantsMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1a22,
+    roughness: 0.78,
+  });
+  const shirtMat = new THREE.MeshStandardMaterial({
+    color: 0xf4f1ea,
+    roughness: 0.6,
+  });
+  const vestMat = new THREE.MeshStandardMaterial({
+    color: 0x4a1420,
+    roughness: 0.55,
+  });
+  const apronMat = new THREE.MeshStandardMaterial({
+    color: 0x1f1918,
+    roughness: 0.7,
+  });
+  const bowtieMat = new THREE.MeshStandardMaterial({
+    color: 0xd4af37,
+    roughness: 0.35,
+    metalness: 0.5,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xe6b89c,
+    roughness: 0.65,
+  });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: 0x2b1d14,
+    roughness: 0.85,
+  });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+  const shakerMat = new THREE.MeshStandardMaterial({
+    color: 0xdce4ee,
+    roughness: 0.18,
+    metalness: 0.9,
+  });
+
+  // Legs
+  for (const lx of [-0.12, 0.12]) {
+    const leg = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.72, 0.18),
+      pantsMat,
+    );
+    leg.position.set(lx, 0.36, 0);
+    group.add(leg);
+  }
+
+  // Apron over lower torso/legs
+  const apron = new THREE.Mesh(
+    new THREE.BoxGeometry(0.46, 0.56, 0.05),
+    apronMat,
+  );
+  apron.position.set(0, 0.62, 0.14);
+  group.add(apron);
+
+  // Torso (white shirt + burgundy vest)
+  const torso = new THREE.Mesh(
+    new THREE.BoxGeometry(0.48, 0.58, 0.26),
+    vestMat,
+  );
+  torso.position.set(0, 1.02, 0);
+  group.add(torso);
+
+  const shirtFront = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.34, 0.02),
+    shirtMat,
+  );
+  shirtFront.position.set(0, 1.12, 0.132);
+  group.add(shirtFront);
+
+  const bowtie = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.05, 0.03),
+    bowtieMat,
+  );
+  bowtie.position.set(0, 1.24, 0.145);
+  group.add(bowtie);
+
+  // Arms (rolled-up white sleeves)
+  for (const side of [-1, 1]) {
+    const sleeve = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.32, 0.14),
+      shirtMat,
+    );
+    sleeve.position.set(side * 0.32, 1.12, 0.04);
+    sleeve.rotation.x = -0.35;
+    group.add(sleeve);
+
+    const forearm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.24, 0.12),
+      skinMat,
+    );
+    forearm.position.set(side * 0.32, 0.94, 0.18);
+    forearm.rotation.x = -0.9;
+    group.add(forearm);
+  }
+
+  // Chrome cocktail shaker in right hand
+  const shaker = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.045, 0.035, 0.18, 12),
+    shakerMat,
+  );
+  shaker.position.set(0.32, 0.96, 0.3);
+  shaker.rotation.z = 0.25;
+  group.add(shaker);
+
+  // Head
+  const head = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.32, 0.3),
+    skinMat,
+  );
+  head.position.set(0, 1.48, 0);
+  group.add(head);
+
+  // Hair & handlebar mustache
+  const hair = new THREE.Mesh(
+    new THREE.BoxGeometry(0.34, 0.11, 0.32),
+    hairMat,
+  );
+  hair.position.set(0, 1.66, -0.01);
+  group.add(hair);
+
+  const mustache = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.035, 0.03),
+    hairMat,
+  );
+  mustache.position.set(0, 1.41, 0.16);
+  group.add(mustache);
+
+  // Eyes
+  for (const ex of [-0.07, 0.07]) {
+    const eye = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 0.04, 0.02),
+      eyeMat,
+    );
+    eye.position.set(ex, 1.5, 0.155);
+    group.add(eye);
+  }
+
+  return group;
+}
+
+function buildBarStool(): THREE.Group {
+  const group = new THREE.Group();
+
+  const chromeMat = new THREE.MeshStandardMaterial({
+    color: 0xcfd7e3,
+    roughness: 0.22,
+    metalness: 0.88,
+  });
+  const leatherMat = new THREE.MeshStandardMaterial({
+    color: 0x7c1c28,
+    roughness: 0.45,
+    metalness: 0.08,
+  });
+
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.24, 0.04, 16),
+    chromeMat,
+  );
+  base.position.y = 0.02;
+  group.add(base);
+
+  const stem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.032, 0.036, 0.66, 12),
+    chromeMat,
+  );
+  stem.position.y = 0.35;
+  group.add(stem);
+
+  const footrest = new THREE.Mesh(
+    new THREE.TorusGeometry(0.16, 0.014, 8, 18),
+    chromeMat,
+  );
+  footrest.rotation.x = Math.PI / 2;
+  footrest.position.y = 0.26;
+  group.add(footrest);
+
+  const cushion = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.19, 0.1, 16),
+    leatherMat,
+  );
+  cushion.position.y = 0.72;
+  group.add(cushion);
+
+  return group;
+}
+
+function buildVendingMachine(): THREE.Group {
+  const group = new THREE.Group();
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x16243b,
+    roughness: 0.45,
+    metalness: 0.35,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x0e1624,
+    roughness: 0.5,
+    metalness: 0.4,
+  });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
+
+  // Main cabinet (0.94m x 1.94m x 0.76m)
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.94, 1.94, 0.76),
+    bodyMat,
+  );
+  body.position.set(0, 0.97, 0);
+  group.add(body);
+
+  // Backlit front display canvas
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 384;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#091426';
+  ctx.fillRect(0, 0, 256, 384);
+  ctx.fillStyle = '#00e5ff';
+  ctx.font = 'bold 28px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('FIZZ-O-MATIC', 128, 42);
+
+  const rowColors = ['#ff4d6d', '#00f5d4', '#ffd166', '#9b5de5'];
+  for (let r = 0; r < 4; r++) {
+    ctx.fillStyle = '#1b2c47';
+    ctx.fillRect(18, 66 + r * 64, 220, 48);
+    ctx.fillStyle = rowColors[r];
+    for (let c = 0; c < 5; c++) {
+      ctx.fillRect(28 + c * 42, 74 + r * 64, 28, 34);
+    }
+  }
+  const displayTex = new THREE.CanvasTexture(canvas);
+  displayTex.colorSpace = THREE.SRGBColorSpace;
+
+  const display = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.62, 1.12),
+    new THREE.MeshBasicMaterial({ map: displayTex }),
+  );
+  display.position.set(-0.08, 1.24, 0.386);
+  group.add(display);
+
+  // Keypad & coin slot panel on right side
+  const keypad = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.44, 0.03),
+    trimMat,
+  );
+  keypad.position.set(0.32, 1.15, 0.385);
+  group.add(keypad);
+
+  // Dispenser chute at bottom
+  const chute = new THREE.Mesh(
+    new THREE.BoxGeometry(0.66, 0.24, 0.05),
+    trimMat,
+  );
+  chute.position.set(0, 0.34, 0.375);
+  group.add(chute);
+
+  // Top neon accent strip
+  const topStrip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.96, 0.05, 0.04),
+    glowMat,
+  );
+  topStrip.position.set(0, 1.9, 0.38);
+  group.add(topStrip);
+
+  return group;
+}
+
+function buildArcadeBench(): THREE.Group {
+  const group = new THREE.Group();
+
+  const frameMat = new THREE.MeshStandardMaterial({
+    color: 0x1c2030,
+    roughness: 0.5,
+    metalness: 0.6,
+  });
+  const cushionMat = new THREE.MeshStandardMaterial({
+    color: 0x2b1d4a,
+    roughness: 0.72,
+    metalness: 0.08,
+  });
+  const neonMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
+
+  // Seat cushion (2.0m x 0.12m x 0.56m)
+  const seat = new THREE.Mesh(
+    new THREE.BoxGeometry(2.0, 0.12, 0.56),
+    cushionMat,
+  );
+  seat.position.set(0, 0.46, 0);
+  group.add(seat);
+
+  // Low backrest
+  const backrest = new THREE.Mesh(
+    new THREE.BoxGeometry(2.0, 0.32, 0.1),
+    cushionMat,
+  );
+  backrest.position.set(0, 0.68, -0.24);
+  group.add(backrest);
+
+  // Steel legs
+  for (const lx of [-0.84, 0.84]) {
+    const leg = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.42, 0.48),
+      frameMat,
+    );
+    leg.position.set(lx, 0.21, 0);
+    group.add(leg);
+  }
+
+  // Front neon trim strip
+  const trim = new THREE.Mesh(
+    new THREE.BoxGeometry(1.96, 0.03, 0.02),
+    neonMat,
+  );
+  trim.position.set(0, 0.4, 0.285);
+  group.add(trim);
+
+  return group;
+}
+
+function buildPottedPlant(): THREE.Group {
+  const group = new THREE.Group();
+
+  const potMat = new THREE.MeshStandardMaterial({
+    color: 0x9c4a2d,
+    roughness: 0.78,
+    metalness: 0.05,
+  });
+  const soilMat = new THREE.MeshStandardMaterial({
+    color: 0x2b1e14,
+    roughness: 0.95,
+  });
+  const leafMat = new THREE.MeshStandardMaterial({
+    color: 0x1f7a4c,
+    roughness: 0.65,
+  });
+  const brightLeafMat = new THREE.MeshStandardMaterial({
+    color: 0x2ca664,
+    roughness: 0.6,
+  });
+
+  const pot = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.26, 0.18, 0.44, 12),
+    potMat,
+  );
+  pot.position.y = 0.22;
+  group.add(pot);
+
+  const soil = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.24, 0.04, 12),
+    soilMat,
+  );
+  soil.position.y = 0.43;
+  group.add(soil);
+
+  // Layered low-poly foliage crown
+  const lowerFoliage = new THREE.Mesh(
+    new THREE.ConeGeometry(0.36, 0.56, 7),
+    leafMat,
+  );
+  lowerFoliage.position.y = 0.72;
+  group.add(lowerFoliage);
+
+  const midFoliage = new THREE.Mesh(
+    new THREE.ConeGeometry(0.28, 0.5, 7),
+    brightLeafMat,
+  );
+  midFoliage.position.y = 1.02;
+  midFoliage.rotation.y = 0.5;
+  group.add(midFoliage);
+
+  const topFoliage = new THREE.Mesh(
+    new THREE.ConeGeometry(0.18, 0.36, 7),
+    leafMat,
+  );
+  topFoliage.position.y = 1.26;
+  group.add(topFoliage);
+
+  return group;
+}
+
+function buildTrashBin(): THREE.Group {
+  const group = new THREE.Group();
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x232a38,
+    roughness: 0.55,
+    metalness: 0.4,
+  });
+  const lidMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4559,
+    roughness: 0.38,
+    metalness: 0.65,
+  });
+  const trimMat = new THREE.MeshBasicMaterial({ color: 0xff2a9d });
+
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.66, 0.42),
+    bodyMat,
+  );
+  body.position.y = 0.33;
+  group.add(body);
+
+  const lid = new THREE.Mesh(
+    new THREE.BoxGeometry(0.46, 0.14, 0.46),
+    lidMat,
+  );
+  lid.position.y = 0.72;
+  group.add(lid);
+
+  const trim = new THREE.Mesh(
+    new THREE.BoxGeometry(0.44, 0.03, 0.44),
+    trimMat,
+  );
+  trim.position.y = 0.64;
+  group.add(trim);
+
+  return group;
+}
+
+function buildNeonPillar(): THREE.Group {
+  const group = new THREE.Group();
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x181c30,
+    roughness: 0.52,
+    metalness: 0.35,
+  });
+  const capMat = new THREE.MeshStandardMaterial({
+    color: 0x262d47,
+    roughness: 0.4,
+    metalness: 0.5,
+  });
+  const cyanGlow = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
+  const pinkGlow = new THREE.MeshBasicMaterial({ color: 0xff2a9d });
+
+  // Main column shaft (0.56m x 4.5m x 0.56m)
+  const shaft = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 4.5, 0.56),
+    bodyMat,
+  );
+  shaft.position.y = 2.25;
+  group.add(shaft);
+
+  // Base plinth & ceiling capital
+  const base = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.24, 0.68),
+    capMat,
+  );
+  base.position.y = 0.12;
+  group.add(base);
+
+  const capital = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.24, 0.68),
+    capMat,
+  );
+  capital.position.y = 4.38;
+  group.add(capital);
+
+  // Corner vertical neon light tubes
+  const corners: Array<[number, number, THREE.Material]> = [
+    [-0.28, -0.28, cyanGlow],
+    [0.28, -0.28, pinkGlow],
+    [-0.28, 0.28, pinkGlow],
+    [0.28, 0.28, cyanGlow],
+  ];
+  for (const [cx, cz, mat] of corners) {
+    const strip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 4.0, 0.04),
+      mat,
+    );
+    strip.position.set(cx, 2.25, cz);
+    group.add(strip);
+  }
+
+  return group;
+}
+
 export class AssetRegistry {
   private readonly loader = new GLTFLoader();
   private readonly glbUrls = new Map<AssetId, string>();
@@ -2649,6 +3258,22 @@ export class AssetRegistry {
         return buildCustomerNpc();
       case 'bathroom_stall':
         return buildBathroomStall();
+      case 'bar_counter':
+        return buildBarCounter();
+      case 'bartender_npc':
+        return buildBartenderNpc();
+      case 'bar_stool':
+        return buildBarStool();
+      case 'vending_machine':
+        return buildVendingMachine();
+      case 'arcade_bench':
+        return buildArcadeBench();
+      case 'potted_plant':
+        return buildPottedPlant();
+      case 'trash_bin':
+        return buildTrashBin();
+      case 'neon_pillar':
+        return buildNeonPillar();
     }
   }
 }
