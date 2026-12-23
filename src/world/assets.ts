@@ -21,6 +21,9 @@ export type AssetId =
   | 'cabinet_memory_matrix'
   | 'cabinet_target_gallery'
   | 'cabinet_rhythm_beat'
+  | 'cabinet_pinball_blitz'
+  | 'cabinet_air_hockey'
+  | 'cabinet_centipede_zap'
   | 'out_of_order_cabinet'
   | 'blackjack_table'
   | 'roulette_table'
@@ -58,10 +61,9 @@ export const MACHINE_ASSET_ID: Record<MachineId, AssetId> = {
   memory_matrix: 'cabinet_memory_matrix',
   target_gallery: 'cabinet_target_gallery',
   rhythm_beat: 'cabinet_rhythm_beat',
-  // Temporary fallbacks until dedicated V2C-2 revision cabinets are added
-  pinball_blitz: 'brick_breaker_cabinet',
-  air_hockey: 'pong_blitz_cabinet',
-  centipede_zap: 'space_shooter_cabinet',
+  pinball_blitz: 'cabinet_pinball_blitz',
+  air_hockey: 'cabinet_air_hockey',
+  centipede_zap: 'cabinet_centipede_zap',
 };
 
 type ScreenUpdater = (dt: number) => void;
@@ -1486,6 +1488,243 @@ function createRhythmBeatScreenTexture(): {
 
     if (Math.floor(elapsed * 2) % 2 === 0) {
       ctx.fillStyle = '#f5d0fe';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createPinballBlitzScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#140618';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#ff2d95';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('NEON PINBALL', canvas.width / 2, 20);
+
+    // Table outline
+    ctx.strokeStyle = '#ff2d95';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(24, 28, canvas.width - 48, 138);
+
+    // 3 glowing bumpers
+    const bumpers = [
+      { x: 96, y: 74, c: '#ff2d95' },
+      { x: 160, y: 74, c: '#00f5d4' },
+      { x: 128, y: 106, c: '#facc15' },
+    ];
+    for (let i = 0; i < bumpers.length; i++) {
+      const b = bumpers[i];
+      const pulse = Math.sin(elapsed * 6 + i * 2) > 0.5 ? 2 : 0;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 12 + pulse, 0, Math.PI * 2);
+      ctx.fillStyle = b.c;
+      ctx.fill();
+    }
+
+    // Animated flippers
+    const flip = Math.sin(elapsed * 5) > 0.3 ? -0.35 : 0.3;
+    ctx.strokeStyle = '#ff2d95';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(74, 146);
+    ctx.lineTo(74 + Math.cos(flip) * 34, 146 + Math.sin(flip) * 34);
+    ctx.moveTo(182, 146);
+    ctx.lineTo(182 - Math.cos(flip) * 34, 146 + Math.sin(flip) * 34);
+    ctx.stroke();
+
+    // Bouncing silver ball
+    const bx = 128 + Math.sin(elapsed * 3.8) * 54;
+    const by = 92 + Math.cos(elapsed * 5.2) * 34;
+    ctx.beginPath();
+    ctx.arc(bx, by, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#fbcfe8';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createAirHockeyScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#061520';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#06b6d4';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('AIR HOCKEY', canvas.width / 2, 20);
+
+    // Rink outline & center line
+    ctx.strokeStyle = '#06b6d4';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(26, 28, canvas.width - 52, 138);
+    ctx.strokeStyle = 'rgba(6, 182, 212, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(26, 97);
+    ctx.lineTo(canvas.width - 26, 97);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(canvas.width / 2, 97, 20, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // AI mallet & Player mallet
+    const aiX = 128 + Math.sin(elapsed * 3.1) * 44;
+    const plX = 128 + Math.cos(elapsed * 2.7) * 44;
+    ctx.beginPath();
+    ctx.arc(aiX, 52, 10, 0, Math.PI * 2);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(plX, 142, 10, 0, Math.PI * 2);
+    ctx.fillStyle = '#06b6d4';
+    ctx.fill();
+
+    // Puck
+    const px = 128 + Math.sin(elapsed * 4.9) * 62;
+    const py = 97 + Math.sin(elapsed * 6.3) * 42;
+    ctx.beginPath();
+    ctx.arc(px, py, 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#a5f3fc';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createCentipedeZapScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#091408';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#84cc16';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('CENTIPEDE ZAP', canvas.width / 2, 20);
+
+    // Neon mushrooms
+    const mush = [
+      { x: 58, y: 66 },
+      { x: 186, y: 78 },
+      { x: 108, y: 112 },
+      { x: 164, y: 124 },
+      { x: 76, y: 132 },
+    ];
+    for (const m of mush) {
+      ctx.fillStyle = '#c026d3';
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 7, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#a3e635';
+      ctx.fillRect(m.x - 2, m.y, 4, 5);
+    }
+
+    // Winding centipede segments
+    for (let i = 0; i < 8; i++) {
+      const t = elapsed * 2.8 - i * 0.22;
+      const sx = 128 + Math.sin(t * 1.9) * 74;
+      const sy = 44 + ((t * 18) % 92);
+      ctx.beginPath();
+      ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+      ctx.fillStyle = i === 0 ? '#bef264' : '#84cc16';
+      ctx.fill();
+    }
+
+    // Blaster + bolt
+    const px = 128 + Math.sin(elapsed * 2.4) * 56;
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(px - 6, 152, 12, 8);
+    const boltY = 148 - ((elapsed * 160) % 108);
+    ctx.fillRect(px - 1.5, boltY, 3, 10);
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#d9f99d';
       ctx.font = 'bold 12px monospace';
       ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
     }
@@ -4055,6 +4294,51 @@ export class AssetRegistry {
           marqueeTitle: 'RHYTHM BEAT',
           marqueeBg: '#270933',
           marqueeFg: '#e879f9',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_pinball_blitz': {
+        const { texture, updater } = createPinballBlitzScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xff2d95,
+          accentSecondary: 0x00f5d4,
+          bodyColor: 0x240f24,
+          marqueeTitle: 'NEON PINBALL',
+          marqueeBg: '#2b0926',
+          marqueeFg: '#ff2d95',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_air_hockey': {
+        const { texture, updater } = createAirHockeyScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0x06b6d4,
+          accentSecondary: 0xf59e0b,
+          bodyColor: 0x0d212b,
+          marqueeTitle: 'AIR HOCKEY',
+          marqueeBg: '#08202c',
+          marqueeFg: '#22d3ee',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_centipede_zap': {
+        const { texture, updater } = createCentipedeZapScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0x84cc16,
+          accentSecondary: 0xc026d3,
+          bodyColor: 0x162412,
+          marqueeTitle: 'CENTIPEDE ZAP',
+          marqueeBg: '#12240c',
+          marqueeFg: '#a3e635',
           screenTexture: texture,
           isLiveScreen: true,
         });
