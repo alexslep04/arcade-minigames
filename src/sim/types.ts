@@ -171,6 +171,80 @@ export interface HighLowDiceState {
   payoutCents: number;
 }
 
+export type MoneyWheelTier = 1 | 2 | 5 | 10 | 20 | 40;
+
+export interface MoneyWheelState {
+  phase: 'betting' | 'resolved';
+  betTier: MoneyWheelTier | null;
+  betCents: number;
+  landedSegmentIndex: number | null;
+  landedTier: MoneyWheelTier | null;
+  won: boolean | null;
+  payoutCents: number;
+}
+
+export type CasinoWarOutcome =
+  | 'win'
+  | 'lose'
+  | 'surrender'
+  | 'war_win'
+  | 'war_lose'
+  | null;
+
+export interface CasinoWarState {
+  phase: 'betting' | 'tie' | 'resolved';
+  shoe: Card[];
+  playerCard: Card | null;
+  dealerCard: Card | null;
+  warPlayerCard: Card | null;
+  warDealerCard: Card | null;
+  betCents: number;
+  warBetCents: number;
+  outcome: CasinoWarOutcome;
+  payoutCents: number;
+}
+
+export type PlinkoDirection = 'L' | 'R';
+
+export interface PlinkoState {
+  phase: 'betting' | 'resolved';
+  column: number | null;
+  betCents: number;
+  path: PlinkoDirection[];
+  bucketIndex: number | null;
+  multiplier: number | null;
+  payoutCents: number;
+}
+
+export type MonteCup = 0 | 1 | 2;
+
+export interface ThreeCardMonteState {
+  phase: 'betting' | 'picking' | 'resolved';
+  betCents: number;
+  initialCup: MonteCup | null;
+  swaps: [MonteCup, MonteCup][];
+  winningCup: MonteCup | null;
+  pickedCup: MonteCup | null;
+  won: boolean | null;
+  payoutCents: number;
+}
+
+export type ScratchTierId = 'employee_appreciation' | 'tax_refund' | 'executive_bonus';
+
+export type ScratchPanelIndex = 0 | 1 | 2;
+
+export interface ScratchOffState {
+  phase: 'idle' | 'scratching' | 'resolved';
+  tierId: ScratchTierId | null;
+  ticketCostCents: number;
+  /** Multiplier symbol printed under each panel (3 matching = win). */
+  panels: [number, number, number] | null;
+  revealed: [boolean, boolean, boolean];
+  multiplier: number;
+  payoutCents: number;
+  credited: boolean;
+}
+
 export interface ActiveMachinePlay {
   machineId: MachineId;
   paidCents: number;
@@ -202,6 +276,11 @@ export interface PlayerState {
   roulette: RouletteState;
   baccarat: BaccaratState;
   highLowDice: HighLowDiceState;
+  moneyWheel: MoneyWheelState;
+  casinoWar: CasinoWarState;
+  plinko: PlinkoState;
+  threeCardMonte: ThreeCardMonteState;
+  scratchOff: ScratchOffState;
   lastSlotsResult: SlotsSpinResult | null;
   activeMachine: ActiveMachinePlay | null;
   loan: LoanSharkState;
@@ -299,6 +378,34 @@ export type Action =
       betCents: number;
     }
   | { type: 'DICE_RESET'; playerId: PlayerId }
+  | {
+      type: 'MONEY_WHEEL_SPIN';
+      playerId: PlayerId;
+      tier: MoneyWheelTier;
+      betCents: number;
+    }
+  | { type: 'MONEY_WHEEL_RESET'; playerId: PlayerId }
+  | { type: 'CASINO_WAR_BET'; playerId: PlayerId; betCents: number }
+  | { type: 'CASINO_WAR_SURRENDER'; playerId: PlayerId }
+  | { type: 'CASINO_WAR_GO_TO_WAR'; playerId: PlayerId }
+  | { type: 'CASINO_WAR_RESET'; playerId: PlayerId }
+  | {
+      type: 'PLINKO_DROP';
+      playerId: PlayerId;
+      column: number;
+      betCents: number;
+    }
+  | { type: 'PLINKO_RESET'; playerId: PlayerId }
+  | { type: 'MONTE_START'; playerId: PlayerId; betCents: number }
+  | { type: 'MONTE_PICK'; playerId: PlayerId; cupIndex: MonteCup }
+  | { type: 'MONTE_RESET'; playerId: PlayerId }
+  | { type: 'SCRATCH_BUY'; playerId: PlayerId; tierId: ScratchTierId }
+  | {
+      type: 'SCRATCH_REVEAL';
+      playerId: PlayerId;
+      panelIndex: ScratchPanelIndex;
+    }
+  | { type: 'SCRATCH_RESET'; playerId: PlayerId }
   | { type: 'LOAN_BORROW'; playerId: PlayerId; principalCents: number }
   | { type: 'LOAN_REPAY'; playerId: PlayerId; amountCents: number }
   | { type: 'BAR_BUY_DRINK'; playerId: PlayerId; drinkId: DrinkId };

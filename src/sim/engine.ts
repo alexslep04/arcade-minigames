@@ -5,6 +5,42 @@ import {
 } from './baccarat';
 import { buyBarDrink, createInitialBarBuffs } from './bar';
 import {
+  CASINO_WAR_MIN_BET_CENTS,
+  clearCasinoWarTable,
+  createInitialCasinoWarState,
+  goToWarCasinoWar,
+  placeCasinoWarBet,
+  resetCasinoWarTable,
+  surrenderCasinoWar,
+} from './casinoWar';
+import {
+  createInitialMoneyWheelState,
+  MONEY_WHEEL_MIN_BET_CENTS,
+  resetMoneyWheel,
+  spinMoneyWheel,
+} from './moneyWheel';
+import {
+  createInitialPlinkoState,
+  dropPlinko,
+  PLINKO_MIN_BET_CENTS,
+  resetPlinko,
+} from './plinko';
+import {
+  buyScratchTicket,
+  createInitialScratchOffState,
+  resetScratchOff,
+  revealScratchPanel,
+  SCRATCH_TIERS,
+  settleScratchTicket,
+} from './scratchOff';
+import {
+  createInitialThreeCardMonteState,
+  MONTE_MIN_BET_CENTS,
+  pickThreeCardMonte,
+  resetThreeCardMonte,
+  startThreeCardMonte,
+} from './threeCardMonte';
+import {
   cancelActiveBlackjackHand,
   doubleDownBlackjack,
   hitBlackjack,
@@ -149,6 +185,11 @@ function createPlayerState(
     roulette: createInitialRouletteState(),
     baccarat: createInitialBaccaratState(rng),
     highLowDice: createInitialHighLowDiceState(),
+    moneyWheel: createInitialMoneyWheelState(),
+    casinoWar: createInitialCasinoWarState(),
+    plinko: createInitialPlinkoState(),
+    threeCardMonte: createInitialThreeCardMonteState(),
+    scratchOff: createInitialScratchOffState(),
     lastSlotsResult: null,
     activeMachine: null,
     loan: createInitialLoanState(),
@@ -283,6 +324,14 @@ export function isBankrupt(state: GameState, playerId: PlayerId): boolean {
   if (player.roulette.pendingBets.length > 0) {
     return false;
   }
+  // An unresolved cash wager (War tie, Monte pick, unscratched ticket) is still live.
+  if (
+    player.casinoWar.phase === 'tie' ||
+    player.threeCardMonte.phase === 'picking' ||
+    player.scratchOff.phase === 'scratching'
+  ) {
+    return false;
+  }
   if (isNextArcadePlayFree(state)) {
     return false;
   }
@@ -293,6 +342,11 @@ export function isBankrupt(state: GameState, playerId: PlayerId): boolean {
     ...SLOTS_CONFIG.betPresetsCents,
     BACCARAT_CONFIG.minBetCents,
     HIGH_LOW_DICE_CONFIG.minBetCents,
+    MONEY_WHEEL_MIN_BET_CENTS,
+    CASINO_WAR_MIN_BET_CENTS,
+    PLINKO_MIN_BET_CENTS,
+    MONTE_MIN_BET_CENTS,
+    ...SCRATCH_TIERS.map((t) => t.costCents),
   );
   for (const machineId of ALL_MACHINE_IDS) {
     const cost = getEffectiveMachineCostCents(state, machineId);
@@ -301,6 +355,40 @@ export function isBankrupt(state: GameState, playerId: PlayerId): boolean {
     }
   }
   return player.cashCents < cheapestCost;
+}
+
+/**
+ * Settles V2C-3A wagers left open when the shift clock expires:
+ * Casino War tie and Three-Card Monte stakes are refunded; a bought scratch
+ * ticket has a predetermined prize, so it is auto-scratched and credited once.
+ */
+function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
+  let next = settleScratchTicket(player);
+  if (next.casinoWar.phase === 'tie') {
+    const refund = next.casinoWar.betCents;
+    next = {
+      ...next,
+      cashCents: next.cashCents + refund,
+      casinoWar: clearCasinoWarTable(next.casinoWar),
+      shiftStats: {
+        ...next.shiftStats,
+        casinoNetCents: next.shiftStats.casinoNetCents + refund,
+      },
+    };
+  }
+  if (next.threeCardMonte.phase === 'picking') {
+    const refund = next.threeCardMonte.betCents;
+    next = {
+      ...next,
+      cashCents: next.cashCents + refund,
+      threeCardMonte: createInitialThreeCardMonteState(),
+      shiftStats: {
+        ...next.shiftStats,
+        casinoNetCents: next.shiftStats.casinoNetCents + refund,
+      },
+    };
+  }
+  return next;
 }
 
 function evaluateShift(state: GameState, playerId: PlayerId): GameState {
@@ -566,7 +654,11 @@ export function dispatch(
       if (!canClockOut) {
         return state;
       }
-      return evaluateShift(state, action.playerId);
+      const clockOutPlayers: Record<PlayerId, PlayerState> = {};
+      for (const [id, p] of Object.entries(state.players)) {
+        clockOutPlayers[id] = settleUnresolvedCasinoWagers(p);
+      }
+      return evaluateShift({ ...state, players: clockOutPlayers }, action.playerId);
     }
 
     case 'TICK_TIMER': {
@@ -586,8 +678,10 @@ export function dispatch(
       }
 
       // Timer hit 0: return any unfinished Blackjack & Roulette bets and evaluate the shift.
+      // V2C-3A: refund a Casino War tie / Monte stake; auto-scratch a bought ticket.
       const settledPlayers: Record<PlayerId, PlayerState> = {};
-      for (const [id, player] of Object.entries(state.players)) {
+      for (const [id, rawPlayer] of Object.entries(state.players)) {
+        const player = settleUnresolvedCasinoWagers(rawPlayer);
         const bjRefund =
           player.blackjack.phase === 'player_turn' && player.blackjack.betCents > 0
             ? player.blackjack.betCents
@@ -696,6 +790,11 @@ export function dispatch(
             bankerTotal: 0,
           },
           highLowDice: createInitialHighLowDiceState(),
+          moneyWheel: createInitialMoneyWheelState(),
+          casinoWar: clearCasinoWarTable(player.casinoWar),
+          plinko: createInitialPlinkoState(),
+          threeCardMonte: createInitialThreeCardMonteState(),
+          scratchOff: createInitialScratchOffState(),
           lastSlotsResult: null,
           activeMachine: null,
           loan: nextLoan,
@@ -778,6 +877,48 @@ export function dispatch(
 
     case 'DICE_RESET':
       return resetHighLowDiceTable(state, action.playerId);
+
+    case 'MONEY_WHEEL_SPIN':
+      return spinMoneyWheel(state, action.playerId, action.tier, action.betCents, rng);
+
+    case 'MONEY_WHEEL_RESET':
+      return resetMoneyWheel(state, action.playerId);
+
+    case 'CASINO_WAR_BET':
+      return placeCasinoWarBet(state, action.playerId, action.betCents, rng);
+
+    case 'CASINO_WAR_SURRENDER':
+      return surrenderCasinoWar(state, action.playerId);
+
+    case 'CASINO_WAR_GO_TO_WAR':
+      return goToWarCasinoWar(state, action.playerId, rng);
+
+    case 'CASINO_WAR_RESET':
+      return resetCasinoWarTable(state, action.playerId);
+
+    case 'PLINKO_DROP':
+      return dropPlinko(state, action.playerId, action.column, action.betCents, rng);
+
+    case 'PLINKO_RESET':
+      return resetPlinko(state, action.playerId);
+
+    case 'MONTE_START':
+      return startThreeCardMonte(state, action.playerId, action.betCents, rng);
+
+    case 'MONTE_PICK':
+      return pickThreeCardMonte(state, action.playerId, action.cupIndex);
+
+    case 'MONTE_RESET':
+      return resetThreeCardMonte(state, action.playerId);
+
+    case 'SCRATCH_BUY':
+      return buyScratchTicket(state, action.playerId, action.tierId, rng);
+
+    case 'SCRATCH_REVEAL':
+      return revealScratchPanel(state, action.playerId, action.panelIndex);
+
+    case 'SCRATCH_RESET':
+      return resetScratchOff(state, action.playerId);
 
     case 'LOAN_BORROW':
       return borrowFromLoanShark(state, action.playerId, action.principalCents);

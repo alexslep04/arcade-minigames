@@ -2,7 +2,9 @@ import type {
   DrinkId,
   EventId,
   MachineId,
+  MoneyWheelTier,
   PlayerId,
+  ScratchTierId,
   UpgradeId,
 } from './types';
 
@@ -34,6 +36,58 @@ export const HIGH_LOW_DICE_CONFIG = {
   minBetCents: 50,
   betPresetsCents: [50, 100, 200, 500] as const,
 } as const;
+
+// ---------------------------------------------------------------------------
+// V2C-3A Cash-only casino games (canonical tables shared by sim, 3D, and views)
+// ---------------------------------------------------------------------------
+
+export const MONEY_WHEEL_TIERS: readonly MoneyWheelTier[] = [1, 2, 5, 10, 20, 40];
+
+/** 24 painted segments, clockwise from index 0 (11x1, 7x2, 3x5, 1x10, 1x20, 1x40 JACKPOT). */
+export const MONEY_WHEEL_SEGMENTS: readonly MoneyWheelTier[] = [
+  1, 2, 1, 5, 1, 2, 1, 10, 1, 2, 1, 5, 1, 2, 40, 1, 2, 1, 5, 1, 2, 20, 1, 2,
+];
+
+export const MONEY_WHEEL_BETS: readonly number[] = [100, 200, 500];
+
+export const CASINO_WAR_BETS: readonly number[] = [100, 200, 500];
+export const CASINO_WAR_DECK_COUNT = 6;
+
+/** Symmetric multiplier buckets, left (index 0) to right (index 10). */
+export const PLINKO_BUCKETS: readonly number[] = [10, 5, 2, 1, 0.5, 0, 0.5, 1, 2, 5, 10];
+export const PLINKO_BETS: readonly number[] = [50, 100, 200, 500];
+/** Drop columns 0..4; column c starts above bucket position 2c+1. */
+export const PLINKO_COLUMNS = 5;
+/** Peg rows; each row bounces the chip half a bucket left or right. */
+export const PLINKO_ROWS = 10;
+
+export const MONTE_CUPS = 3;
+export const MONTE_BETS: readonly number[] = [100, 200, 500];
+export const MONTE_SWAP_COUNT = 7;
+export const MONTE_PAYOUT_MULTIPLIER = 2.5;
+
+export interface ScratchTierConfig {
+  id: ScratchTierId;
+  name: string;
+  costCents: number;
+}
+
+export const SCRATCH_TIERS: readonly ScratchTierConfig[] = [
+  { id: 'employee_appreciation', name: 'Employee Appreciation', costCents: 100 },
+  { id: 'tax_refund', name: 'Tax Refund', costCents: 200 },
+  { id: 'executive_bonus', name: 'Executive Bonus', costCents: 500 },
+];
+
+/** Weighted instant-prize table (weights total 200, ~87% RTP). */
+export const SCRATCH_PAYOUT_TABLE: readonly { multiplier: number; weight: number }[] = [
+  { multiplier: 0, weight: 110 },
+  { multiplier: 0.5, weight: 30 },
+  { multiplier: 1, weight: 28 },
+  { multiplier: 2, weight: 18 },
+  { multiplier: 5, weight: 10 },
+  { multiplier: 10, weight: 3 },
+  { multiplier: 15, weight: 1 },
+];
 
 export interface ShiftScheduleEntry {
   baseBudgetCents: number;
