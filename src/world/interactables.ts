@@ -207,6 +207,15 @@ export class InteractableManager {
     this.objects.set(id, object);
   }
 
+  unregister(id: InteractableId): void {
+    const object = this.objects.get(id);
+    if (!object) return;
+    if (object.userData) {
+      delete object.userData.interactableId;
+    }
+    this.objects.delete(id);
+  }
+
   /**
    * Registers solid non-interactable geometry (walls, partition panels, counters,
    * bathroom stall walls, decorative barriers) so rays cannot pierce through them

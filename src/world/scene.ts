@@ -7,6 +7,7 @@ import {
   bindLiveScreenTexture,
   clearCabinetScreenUpdaters,
   clearLiveScreenTextures,
+  removeCabinetScreenUpdater,
   updateCabinetScreens,
   updateLiveScreenTextures,
 } from './assets';
@@ -343,10 +344,67 @@ interface InteractiveDoorEntry {
   isOpen: boolean;
 }
 
+interface PlacedCabinet {
+  machineId: MachineId;
+  object: THREE.Object3D;
+}
+
+function createCabinetAnchor(
+  machineId: MachineId,
+  slot: MachineSlotTransform,
+): CabinetAnchor {
+  const frontX = Math.sin(slot.rotY);
+  const frontZ = Math.cos(slot.rotY);
+  return {
+    machineId,
+    position: new THREE.Vector3(
+      slot.x + frontX * 1.18,
+      0,
+      slot.z + frontZ * 1.18,
+    ),
+    facingYaw: Math.atan2(-frontX, -frontZ),
+  };
+}
+
+function disposeObjectTree(root: THREE.Object3D): void {
+  const disposedGeos = new Set<THREE.BufferGeometry>();
+  const disposedMats = new Set<THREE.Material>();
+  const disposedTextures = new Set<THREE.Texture>();
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+      obj.geometry.dispose();
+      disposedGeos.add(obj.geometry);
+    }
+    if (obj.userData?.attractTexture instanceof THREE.Texture) {
+      const attractTex = obj.userData.attractTexture;
+      if (!disposedTextures.has(attractTex)) {
+        attractTex.dispose();
+        disposedTextures.add(attractTex);
+      }
+      delete obj.userData.attractTexture;
+    }
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat || disposedMats.has(mat)) continue;
+      if ('map' in mat && mat.map instanceof THREE.Texture) {
+        if (!disposedTextures.has(mat.map)) {
+          mat.map.dispose();
+          disposedTextures.add(mat.map);
+        }
+      }
+      mat.dispose();
+      disposedMats.add(mat);
+    }
+  });
+}
+
 interface PopulateResult {
   liveScreenTargets: Map<MachineId | SlotInteractableId, THREE.Object3D>;
   machineSlots: MachineSlotTransform[];
   cabinetAnchors: CabinetAnchor[];
+  placedCabinets: PlacedCabinet[];
   navigationGraph: WaypointNode[];
   roomWaypoints: THREE.Vector3[];
   blackjackTable: THREE.Object3D;
@@ -372,6 +430,9 @@ export class ArcadeWorld {
   >;
   private readonly machineSlots: MachineSlotTransform[];
   private readonly cabinetAnchors: CabinetAnchor[];
+  private readonly placedCabinets: PlacedCabinet[];
+  private targetMachineAssignment: MachineId[];
+  private assignmentEpoch = 0;
   private readonly navigationGraph: WaypointNode[];
   private readonly roomWaypoints: THREE.Vector3[];
   private readonly blackjackTable: THREE.Object3D;
@@ -420,6 +481,10 @@ export class ArcadeWorld {
     this.liveScreenTargets = populated.liveScreenTargets;
     this.machineSlots = populated.machineSlots;
     this.cabinetAnchors = populated.cabinetAnchors;
+    this.placedCabinets = populated.placedCabinets;
+    this.targetMachineAssignment = populated.placedCabinets.map(
+      (cab) => cab.machineId,
+    );
     this.navigationGraph = populated.navigationGraph;
     this.roomWaypoints = populated.roomWaypoints;
     this.blackjackTable = populated.blackjackTable;
@@ -1425,6 +1490,8 @@ export class ArcadeWorld {
       ({ x, z, rotY }) => ({ x, z, rotY }),
     );
 
+    const placedCabinets: PlacedCabinet[] = [];
+
     for (const p of playablePlacements) {
       const cab = await assets.instantiate(MACHINE_ASSET_ID[p.machineId]);
       cab.position.set(p.x, 0, p.z);
@@ -1443,15 +1510,8 @@ export class ArcadeWorld {
 
       interactables.register(p.machineId, cab);
       liveScreenTargets.set(p.machineId, cab);
-
-      // Compute anchor directly in front of cabinet screen (+Z rotated by rotY)
-      const frontX = Math.sin(p.rotY);
-      const frontZ = Math.cos(p.rotY);
-      cabinetAnchors.push({
-        machineId: p.machineId,
-        position: new THREE.Vector3(p.x + frontX * 1.18, 0, p.z + frontZ * 1.18),
-        facingYaw: Math.atan2(-frontX, -frontZ),
-      });
+      placedCabinets.push({ machineId: p.machineId, object: cab });
+      cabinetAnchors.push(createCabinetAnchor(p.machineId, p));
     }
 
     // Glowing divider spines inside cabinet islands A, B, and C
@@ -1842,6 +1902,7 @@ export class ArcadeWorld {
       liveScreenTargets,
       machineSlots,
       cabinetAnchors,
+      placedCabinets,
       navigationGraph,
       roomWaypoints,
       blackjackTable,
@@ -1862,6 +1923,75 @@ export class ArcadeWorld {
     const target = this.liveScreenTargets.get(targetId);
     if (!target) return;
     bindLiveScreenTexture(target, sourceCanvas);
+  }
+
+  /**
+   * Replaces the 7 playable arcade cabinets to match `assignment`, cleanly
+   * disposing old cabinet GPU resources, live screen bindings, and attract
+   * updaters while keeping the 7 fixed Rapier slot colliders untouched.
+   */
+  async applyMachineSlotAssignment(
+    assignment: readonly MachineId[],
+  ): Promise<void> {
+    if (assignment.length !== this.machineSlots.length) {
+      throw new Error(
+        `Expected ${this.machineSlots.length} machine IDs for cabinet slots, got ${assignment.length}`,
+      );
+    }
+
+    const matchesTarget =
+      this.targetMachineAssignment.length === assignment.length &&
+      this.targetMachineAssignment.every((id, idx) => id === assignment[idx]);
+    const matchesPlaced =
+      this.placedCabinets.length === assignment.length &&
+      this.placedCabinets.every((cab, idx) => cab.machineId === assignment[idx]);
+    if (matchesTarget && matchesPlaced) {
+      return;
+    }
+
+    const epoch = ++this.assignmentEpoch;
+    this.targetMachineAssignment = [...assignment];
+
+    const newCabinets = await Promise.all(
+      assignment.map((machineId) =>
+        this.assetRegistry.instantiate(MACHINE_ASSET_ID[machineId]),
+      ),
+    );
+
+    if (epoch !== this.assignmentEpoch) {
+      for (const cab of newCabinets) {
+        removeCabinetScreenUpdater(cab);
+        disposeObjectTree(cab);
+      }
+      return;
+    }
+
+    for (const old of this.placedCabinets) {
+      bindLiveScreenTexture(old.object, null);
+      removeCabinetScreenUpdater(old.object);
+      this.interactables.unregister(old.machineId);
+      this.liveScreenTargets.delete(old.machineId);
+      this.scene.remove(old.object);
+      disposeObjectTree(old.object);
+    }
+
+    this.placedCabinets.length = 0;
+    this.cabinetAnchors.length = 0;
+
+    for (let i = 0; i < assignment.length; i++) {
+      const machineId = assignment[i];
+      const slot = this.machineSlots[i];
+      const cab = newCabinets[i];
+
+      cab.position.set(slot.x, 0, slot.z);
+      cab.rotation.y = slot.rotY;
+      this.scene.add(cab);
+
+      this.interactables.register(machineId, cab);
+      this.liveScreenTargets.set(machineId, cab);
+      this.placedCabinets.push({ machineId, object: cab });
+      this.cabinetAnchors.push(createCabinetAnchor(machineId, slot));
+    }
   }
 
   getScene(): THREE.Scene {
@@ -2077,6 +2207,7 @@ export class ArcadeWorld {
   }
 
   dispose(): void {
+    this.assignmentEpoch++;
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
     document.removeEventListener('mousemove', this.onMouseMoveBound);
@@ -2091,32 +2222,7 @@ export class ArcadeWorld {
     this.quotaBoard.dispose();
     this.physics.dispose();
 
-    const disposedGeos = new Set<THREE.BufferGeometry>();
-    const disposedMats = new Set<THREE.Material>();
-    const disposedTextures = new Set<THREE.Texture>();
-
-    this.scene.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        if (obj.geometry && !disposedGeos.has(obj.geometry)) {
-          obj.geometry.dispose();
-          disposedGeos.add(obj.geometry);
-        }
-        const mats = Array.isArray(obj.material)
-          ? obj.material
-          : [obj.material];
-        for (const mat of mats) {
-          if (!mat || disposedMats.has(mat)) continue;
-          if ('map' in mat && mat.map instanceof THREE.Texture) {
-            if (!disposedTextures.has(mat.map)) {
-              mat.map.dispose();
-              disposedTextures.add(mat.map);
-            }
-          }
-          mat.dispose();
-          disposedMats.add(mat);
-        }
-      }
-    });
+    disposeObjectTree(this.scene);
 
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {

@@ -43,7 +43,27 @@ export const MACHINE_ASSET_ID: Record<MachineId, AssetId> = {
 type ScreenUpdater = (dt: number) => void;
 
 const activeScreenUpdaters = new Set<ScreenUpdater>();
+const cabinetScreenUpdaters = new WeakMap<THREE.Object3D, ScreenUpdater>();
 const activeLiveScreens = new Map<THREE.Mesh, THREE.CanvasTexture>();
+
+function registerCabinetScreenUpdater(
+  cabinet: THREE.Object3D,
+  updater: ScreenUpdater,
+): void {
+  activeScreenUpdaters.add(updater);
+  cabinetScreenUpdaters.set(cabinet, updater);
+}
+
+/**
+ * Unregisters and stops the procedural attract-mode screen updater associated
+ * with a specific cabinet object (used when replacing or removing cabinets).
+ */
+export function removeCabinetScreenUpdater(cabinet: THREE.Object3D): void {
+  const updater = cabinetScreenUpdaters.get(cabinet);
+  if (!updater) return;
+  activeScreenUpdaters.delete(updater);
+  cabinetScreenUpdaters.delete(cabinet);
+}
 
 /**
  * Advances all active procedural cabinet attract-mode screens.
@@ -3127,8 +3147,7 @@ export class AssetRegistry {
     switch (id) {
       case 'snake_cabinet': {
         const { texture, updater } = createSnakeScreenTexture();
-        activeScreenUpdaters.add(updater);
-        return buildArcadeCabinet({
+        const cabinet = buildArcadeCabinet({
           accentPrimary: 0x00ff66,
           accentSecondary: 0x88ffaa,
           bodyColor: 0x161b24,
@@ -3138,11 +3157,12 @@ export class AssetRegistry {
           screenTexture: texture,
           isLiveScreen: true,
         });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
       }
       case 'brick_breaker_cabinet': {
         const { texture, updater } = createBrickBreakerScreenTexture();
-        activeScreenUpdaters.add(updater);
-        return buildArcadeCabinet({
+        const cabinet = buildArcadeCabinet({
           accentPrimary: 0x00e5ff,
           accentSecondary: 0xff2a9d,
           bodyColor: 0x1a1528,
@@ -3152,11 +3172,12 @@ export class AssetRegistry {
           screenTexture: texture,
           isLiveScreen: true,
         });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
       }
       case 'space_shooter_cabinet': {
         const { texture, updater } = createSpaceShooterScreenTexture();
-        activeScreenUpdaters.add(updater);
-        return buildArcadeCabinet({
+        const cabinet = buildArcadeCabinet({
           accentPrimary: 0x9b5de5,
           accentSecondary: 0x00f5d4,
           bodyColor: 0x17112b,
@@ -3166,11 +3187,12 @@ export class AssetRegistry {
           screenTexture: texture,
           isLiveScreen: true,
         });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
       }
       case 'whack_a_mole_cabinet': {
         const { texture, updater } = createWhackAMoleScreenTexture();
-        activeScreenUpdaters.add(updater);
-        return buildArcadeCabinet({
+        const cabinet = buildArcadeCabinet({
           accentPrimary: 0xffa600,
           accentSecondary: 0xffe66d,
           bodyColor: 0x241910,
@@ -3180,11 +3202,12 @@ export class AssetRegistry {
           screenTexture: texture,
           isLiveScreen: true,
         });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
       }
       case 'stack_attack_cabinet': {
         const { texture, updater } = createStackAttackScreenTexture();
-        activeScreenUpdaters.add(updater);
-        return buildArcadeCabinet({
+        const cabinet = buildArcadeCabinet({
           accentPrimary: 0xff4da6,
           accentSecondary: 0xffb3d9,
           bodyColor: 0x261221,
@@ -3194,11 +3217,12 @@ export class AssetRegistry {
           screenTexture: texture,
           isLiveScreen: true,
         });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
       }
       case 'laser_dodge_cabinet': {
         const { texture, updater } = createLaserDodgeScreenTexture();
-        activeScreenUpdaters.add(updater);
-        return buildArcadeCabinet({
+        const cabinet = buildArcadeCabinet({
           accentPrimary: 0xff2e4c,
           accentSecondary: 0xff9f1c,
           bodyColor: 0x241016,
@@ -3208,11 +3232,12 @@ export class AssetRegistry {
           screenTexture: texture,
           isLiveScreen: true,
         });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
       }
       case 'pong_blitz_cabinet': {
         const { texture, updater } = createPongBlitzScreenTexture();
-        activeScreenUpdaters.add(updater);
-        return buildArcadeCabinet({
+        const cabinet = buildArcadeCabinet({
           accentPrimary: 0x00e5c8,
           accentSecondary: 0x72efdd,
           bodyColor: 0x0f2124,
@@ -3222,6 +3247,8 @@ export class AssetRegistry {
           screenTexture: texture,
           isLiveScreen: true,
         });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
       }
       case 'out_of_order_cabinet': {
         const texture = createOutOfOrderTexture();
@@ -3243,8 +3270,9 @@ export class AssetRegistry {
         return buildRouletteTable();
       case 'slot_machine': {
         const { texture, updater } = createSlotsScreenTexture();
-        activeScreenUpdaters.add(updater);
-        return buildSlotMachine(texture);
+        const slot = buildSlotMachine(texture);
+        registerCabinetScreenUpdater(slot, updater);
+        return slot;
       }
       case 'front_counter':
         return buildFrontCounter();

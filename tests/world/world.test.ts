@@ -2,12 +2,15 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import type { GameState } from '../../src/sim/types';
+import type { GameState, MachineId } from '../../src/sim/types';
 import {
   AssetRegistry,
   MACHINE_ASSET_ID,
   bindLiveScreenTexture,
+  clearCabinetScreenUpdaters,
   clearLiveScreenTextures,
+  removeCabinetScreenUpdater,
+  updateCabinetScreens,
   updateLiveScreenTextures,
   type AssetId,
 } from '../../src/world/assets';
@@ -17,7 +20,13 @@ import {
   type RouletteSeatId,
   type SlotInteractableId,
 } from '../../src/world/interactables';
+import { NpcManager } from '../../src/world/npcs';
 import { QuotaBoard } from '../../src/world/quotaBoard';
+import {
+  ArcadeWorld,
+  type CabinetAnchor,
+  type MachineSlotTransform,
+} from '../../src/world/scene';
 
 function createCameraLookingAtOrigin(): THREE.PerspectiveCamera {
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
@@ -439,6 +448,338 @@ describe('QuotaBoard multi-event rendering', () => {
       board.dispose();
     } finally {
       vi.stubGlobal('document', origDocument);
+    }
+  });
+});
+
+function createMock2dDocument(): {
+  restore: () => void;
+} {
+  const origDocument = globalThis.document;
+  vi.stubGlobal('document', {
+    createElement: () => ({
+      width: 256,
+      height: 192,
+      getContext: () => ({
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        font: '',
+        textAlign: '',
+        textBaseline: '',
+        globalAlpha: 1,
+        fillRect: vi.fn(),
+        strokeRect: vi.fn(),
+        fillText: vi.fn(),
+        beginPath: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        closePath: vi.fn(),
+        stroke: vi.fn(),
+        fill: vi.fn(),
+        arc: vi.fn(),
+        ellipse: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        translate: vi.fn(),
+        rotate: vi.fn(),
+        scale: vi.fn(),
+      }),
+    }),
+  });
+  return {
+    restore: () => {
+      vi.stubGlobal('document', origDocument);
+    },
+  };
+}
+
+describe('Randomized daily cabinet assignments (Task 5)', () => {
+  afterEach(() => {
+    clearLiveScreenTextures();
+    clearCabinetScreenUpdaters();
+  });
+
+  it('InteractableManager.unregister removes the object and clears userData.interactableId', () => {
+    const camera = createCameraLookingAtOrigin();
+    const shiftState = dispatch(createInitialState(), {
+      type: 'START_SHIFT',
+      playerId: LOCAL_PLAYER_ID,
+    });
+
+    const mgr = new InteractableManager();
+    const oldMesh = createTargetMeshAtOrigin();
+    mgr.register('snake', oldMesh);
+    expect(oldMesh.userData.interactableId).toBe('snake');
+    expect(mgr.update(camera, shiftState, LOCAL_PLAYER_ID)?.id).toBe('snake');
+
+    mgr.unregister('snake');
+    expect('interactableId' in oldMesh.userData).toBe(false);
+    expect(mgr.update(camera, shiftState, LOCAL_PLAYER_ID)).toBeNull();
+
+    // Unregistering a missing ID is a safe no-op
+    expect(() => mgr.unregister('snake')).not.toThrow();
+
+    // A new machine registered in the same slot is picked up cleanly
+    const newMesh = createTargetMeshAtOrigin();
+    mgr.register('pong_blitz', newMesh);
+    expect(mgr.update(camera, shiftState, LOCAL_PLAYER_ID)?.id).toBe(
+      'pong_blitz',
+    );
+  });
+
+  it('removeCabinetScreenUpdater stops attract-screen updates for replaced cabinets only', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const registry = new AssetRegistry();
+      const cab1 = await registry.instantiate('snake_cabinet');
+      const cab2 = await registry.instantiate('pong_blitz_cabinet');
+
+      let tex1: THREE.Texture | null = null;
+      cab1.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.userData?.isLiveScreen) {
+          tex1 = obj.userData.attractTexture as THREE.Texture;
+        }
+      });
+      let tex2: THREE.Texture | null = null;
+      cab2.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.userData?.isLiveScreen) {
+          tex2 = obj.userData.attractTexture as THREE.Texture;
+        }
+      });
+
+      expect(tex1).toBeInstanceOf(THREE.CanvasTexture);
+      expect(tex2).toBeInstanceOf(THREE.CanvasTexture);
+
+      updateCabinetScreens(0.2);
+      const v1AfterStep1 = tex1!.version;
+      const v2AfterStep1 = tex2!.version;
+      expect(v1AfterStep1).toBeGreaterThan(0);
+      expect(v2AfterStep1).toBeGreaterThan(0);
+
+      removeCabinetScreenUpdater(cab1);
+      updateCabinetScreens(0.2);
+
+      // cab1 stopped updating while cab2 kept running
+      expect(tex1!.version).toBe(v1AfterStep1);
+      expect(tex2!.version).toBeGreaterThan(v2AfterStep1);
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('NpcManager.setCabinetAnchors updates machineSpots and resets machine-bound NPCs to roaming waypoints', async () => {
+    const scene = new THREE.Scene();
+    const assets = new AssetRegistry();
+    const waypoints = [
+      new THREE.Vector3(0, 0, -7.6),
+      new THREE.Vector3(-2.4, 0, -7.6),
+      new THREE.Vector3(3.4, 0, 0),
+    ];
+    const initialAnchors: CabinetAnchor[] = [
+      {
+        machineId: 'snake',
+        position: new THREE.Vector3(-6.93, 0, -2.3),
+        facingYaw: Math.PI / 2,
+      },
+      {
+        machineId: 'pong_blitz',
+        position: new THREE.Vector3(-1.13, 0, -2.3),
+        facingYaw: Math.PI / 2,
+      },
+    ];
+
+    const manager = await NpcManager.create(
+      scene,
+      assets,
+      waypoints,
+      initialAnchors,
+      null,
+    );
+
+    const agents = [...manager.getAgents()] as Array<{
+      activity: 'roaming' | 'playing_machine' | 'lounging';
+      x: number;
+      z: number;
+      targetX: number;
+      targetZ: number;
+      targetMachineId: MachineId | null;
+      distracted: boolean;
+      stateTimer: number;
+    }>;
+
+    // Agent 0: currently playing 'snake'
+    agents[0].activity = 'playing_machine';
+    agents[0].targetMachineId = 'snake';
+    agents[0].distracted = true;
+    agents[0].x = -6.93;
+    agents[0].z = -2.3;
+    agents[0].stateTimer = 10;
+
+    // Agent 1: roaming toward 'pong_blitz'
+    agents[1].activity = 'roaming';
+    agents[1].targetMachineId = 'pong_blitz';
+    agents[1].targetX = -1.13;
+    agents[1].targetZ = -2.3;
+
+    // Agent 2: lounging (not machine-bound)
+    agents[2].activity = 'lounging';
+    agents[2].targetMachineId = null;
+    agents[2].distracted = false;
+    agents[2].stateTimer = 4;
+
+    expect(manager.getOccupiedMachines().has('snake')).toBe(true);
+
+    const reshuffledAnchors: CabinetAnchor[] = [
+      {
+        machineId: 'pong_blitz',
+        position: new THREE.Vector3(-6.93, 0, -2.3),
+        facingYaw: Math.PI / 2,
+      },
+      {
+        machineId: 'snake',
+        position: new THREE.Vector3(-1.13, 0, -2.3),
+        facingYaw: Math.PI / 2,
+      },
+    ];
+
+    manager.setCabinetAnchors(reshuffledAnchors);
+
+    // Both machine-bound NPCs were cleanly reset to roaming toward valid waypoints
+    expect(agents[0].activity).toBe('roaming');
+    expect(agents[0].targetMachineId).toBeNull();
+    expect(agents[0].distracted).toBe(false);
+    expect(
+      waypoints.some(
+        (wp) => wp.x === agents[0].targetX && wp.z === agents[0].targetZ,
+      ),
+    ).toBe(true);
+
+    expect(agents[1].activity).toBe('roaming');
+    expect(agents[1].targetMachineId).toBeNull();
+    expect(agents[1].distracted).toBe(false);
+    expect(
+      waypoints.some(
+        (wp) => wp.x === agents[1].targetX && wp.z === agents[1].targetZ,
+      ),
+    ).toBe(true);
+
+    // Non-machine lounging NPC remained undisturbed
+    expect(agents[2].activity).toBe('lounging');
+    expect(manager.getOccupiedMachines().size).toBe(0);
+
+    manager.dispose();
+  });
+
+  it('ArcadeWorld.applyMachineSlotAssignment skips matching assignments, disposes old GPU resources, updates interactables, liveScreenTargets, and cabinetAnchors', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const scene = new THREE.Scene();
+      const assetRegistry = new AssetRegistry();
+      const interactables = new InteractableManager();
+      const liveScreenTargets = new Map<
+        MachineId | SlotInteractableId,
+        THREE.Object3D
+      >();
+      const slotProp = new THREE.Group();
+      liveScreenTargets.set('slots_0', slotProp);
+
+      const machineSlots: MachineSlotTransform[] = ALL_MACHINE_IDS.map(
+        (_id, idx) => ({
+          x: idx * 2,
+          z: 0,
+          rotY: idx % 2 === 0 ? -Math.PI / 2 : Math.PI / 2,
+        }),
+      );
+
+      const initialCabinets = await Promise.all(
+        ALL_MACHINE_IDS.map((machineId, idx) =>
+          assetRegistry
+            .instantiate(MACHINE_ASSET_ID[machineId])
+            .then((obj) => {
+              obj.position.set(machineSlots[idx].x, 0, machineSlots[idx].z);
+              obj.rotation.y = machineSlots[idx].rotY;
+              scene.add(obj);
+              interactables.register(machineId, obj);
+              liveScreenTargets.set(machineId, obj);
+              return { machineId, object: obj };
+            }),
+        ),
+      );
+
+      const worldStub = Object.assign(Object.create(ArcadeWorld.prototype), {
+        scene,
+        assetRegistry,
+        interactables,
+        liveScreenTargets,
+        machineSlots,
+        cabinetAnchors: ALL_MACHINE_IDS.map((machineId, idx) => ({
+          machineId,
+          position: new THREE.Vector3(machineSlots[idx].x, 0, 0),
+          facingYaw: 0,
+        })),
+        placedCabinets: initialCabinets,
+        targetMachineAssignment: [...ALL_MACHINE_IDS],
+        assignmentEpoch: 0,
+      }) as ArcadeWorld;
+
+      // No-op when assignment matches element-for-element
+      const firstObjBefore = initialCabinets[0].object;
+      await worldStub.applyMachineSlotAssignment([...ALL_MACHINE_IDS]);
+      expect(liveScreenTargets.get(ALL_MACHINE_IDS[0])).toBe(firstObjBefore);
+
+      // Bind a live screen texture to the first cabinet and spy on disposal
+      bindLiveScreenTexture(firstObjBefore, createMockCanvas());
+      let liveTex: THREE.CanvasTexture | null = null;
+      let attractTex: THREE.Texture | null = null;
+      let firstGeo: THREE.BufferGeometry | null = null;
+      firstObjBefore.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          if (!firstGeo) firstGeo = child.geometry;
+          if (child.userData?.isLiveScreen) {
+            attractTex = child.userData.attractTexture as THREE.Texture;
+            liveTex = (child.material as THREE.MeshBasicMaterial)
+              .map as THREE.CanvasTexture;
+          }
+        }
+      });
+
+      const liveDisposeSpy = vi.spyOn(liveTex!, 'dispose');
+      const attractDisposeSpy = vi.spyOn(attractTex!, 'dispose');
+      const geoDisposeSpy = vi.spyOn(firstGeo!, 'dispose');
+
+      // Reversed assignment forces full replacement
+      const reversed: MachineId[] = [...ALL_MACHINE_IDS].reverse();
+      await worldStub.applyMachineSlotAssignment(reversed);
+
+      expect(liveDisposeSpy).toHaveBeenCalledTimes(1);
+      expect(attractDisposeSpy).toHaveBeenCalledTimes(1);
+      expect(geoDisposeSpy).toHaveBeenCalled();
+      expect(scene.children).not.toContain(firstObjBefore);
+      expect('interactableId' in firstObjBefore.userData).toBe(false);
+
+      // Non-arcade liveScreenTarget ('slots_0') was preserved
+      expect(liveScreenTargets.get('slots_0')).toBe(slotProp);
+
+      // New cabinet objects & anchors match the reversed assignment at fixed slot coordinates
+      const newAnchors = worldStub.getCabinetAnchors();
+      expect(newAnchors).toHaveLength(reversed.length);
+      expect(newAnchors[0].machineId).toBe(reversed[0]);
+      expect(liveScreenTargets.get(reversed[0])).not.toBe(firstObjBefore);
+      expect(
+        liveScreenTargets.get(reversed[0])?.userData.interactableId,
+      ).toBe(reversed[0]);
+      expect(newAnchors[0].position.x).toBeCloseTo(
+        machineSlots[0].x + Math.sin(machineSlots[0].rotY) * 1.18,
+        5,
+      );
+
+      // Validation rejects mismatched slot counts
+      await expect(
+        worldStub.applyMachineSlotAssignment(['snake']),
+      ).rejects.toThrow(/Expected 7 machine IDs/);
+    } finally {
+      mockDoc.restore();
     }
   });
 });
