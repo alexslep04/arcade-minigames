@@ -311,7 +311,7 @@ describe('ReactionRushMinigame gameplay behavior', () => {
 });
 
 describe('RhythmBeatMinigame gameplay behavior', () => {
-  it('awards +6 tickets for hitting the first lane-0 note on beat and ends on an empty lane tap', () => {
+  it('awards +4 tickets for hitting the first lane-0 note on beat and ends on an empty lane tap', () => {
     const onFinish = vi.fn();
     const game = new RhythmBeatMinigame(onFinish);
     const env = createMockMountEnvironment();
@@ -325,7 +325,7 @@ describe('RhythmBeatMinigame gameplay behavior', () => {
     }
 
     env.dispatchKey('d', 'keydown');
-    expect(game.forceEnd().baseTickets).toBe(6);
+    expect(game.forceEnd().baseTickets).toBe(4);
     game.unmount();
 
     // Empty lane tap immediately triggers 1-life game over

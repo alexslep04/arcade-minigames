@@ -31,53 +31,44 @@ const PERFECT_WINDOW_S = 0.085;
 const GOOD_WINDOW_S = 0.175;
 const MISS_THRESHOLD_S = 0.19;
 
-const GOOD_TICKETS = 4;
-const PERFECT_TICKETS = 6;
+const GOOD_TICKETS = 3;
+const PERFECT_TICKETS = 4;
 const STREAK_INTERVAL = 10;
-const STREAK_BONUS = 5;
-const COMPLETION_BONUS = 25;
+const STREAK_BONUS = 4;
+const COMPLETION_BONUS = 20;
 
 const LANE_COLORS = ['#f472b6', '#38bdf8', '#4ade80', '#facc15'] as const;
 const LANE_LABELS = ['D / ←', 'F / ↓', 'J / ↑', 'K / →'] as const;
 
 function buildChart(): ChartNote[] {
-  // Deterministic 45-second musical chart (~26 notes, escalating rhythm)
+  // Deterministic 45-second musical chart (26 notes, escalating rhythm)
   const rawSteps: ReadonlyArray<readonly [number, number]> = [
     [1.8, 0],
-    [3.0, 1],
-    [4.2, 2],
-    [5.4, 3],
-    [6.8, 2],
-    [8.0, 1],
-    [9.2, 0],
-    [10.6, 1],
-    [11.8, 2],
-    [13.0, 3],
-    [14.2, 1],
-    [15.6, 0],
-    [16.8, 2],
-    [18.0, 3],
-    [19.4, 1],
-    [20.6, 0],
-    [21.8, 2],
-    [23.0, 3],
-    [24.4, 2],
-    [25.6, 1],
-    [26.8, 0],
-    [28.0, 3],
-    [29.4, 1],
-    [30.6, 2],
-    [31.8, 0],
-    [33.0, 3],
-    [34.2, 2],
-    [35.4, 1],
-    [36.6, 0],
-    [37.8, 1],
-    [39.0, 2],
-    [40.2, 3],
-    [41.4, 2],
-    [42.6, 1],
-    [43.6, 0],
+    [3.8, 1],
+    [5.8, 2],
+    [7.8, 3],
+    [9.8, 2],
+    [11.6, 1],
+    [13.4, 0],
+    [15.2, 1],
+    [17.0, 2],
+    [18.8, 3],
+    [20.4, 1],
+    [22.0, 0],
+    [23.6, 2],
+    [25.2, 3],
+    [26.8, 1],
+    [28.4, 0],
+    [29.9, 2],
+    [31.4, 3],
+    [32.9, 2],
+    [34.4, 1],
+    [35.8, 0],
+    [37.2, 3],
+    [38.6, 1],
+    [40.0, 2],
+    [41.3, 0],
+    [42.6, 3],
   ];
 
   return rawSteps.map(([hitTime, lane]) => ({
@@ -163,7 +154,7 @@ export class RhythmBeatMinigame implements MinigameController {
       primaryStatLabel: 'TIME',
       initialPrimaryStatValue: `${CHART_DURATION_S.toFixed(1)}s`,
       footerText:
-        'SPACE TO START  •  D F J K OR ARROWS  •  MISS OR EMPTY TAP = OUT  •  45s CLEAR +25',
+        `SPACE TO START  •  D F J K OR ARROWS  •  MISS OR EMPTY TAP = OUT  •  45s CLEAR +${COMPLETION_BONUS}`,
       onActionClick: () => {
         this.handleEscape();
       },
@@ -510,7 +501,7 @@ export class RhythmBeatMinigame implements MinigameController {
     if (!this.started && !this.gameOver) {
       frame.drawStartBanner(
         'PRESS SPACE TO START',
-        '4-LANE RHYTHM: D F J K OR ARROWS\n+4 GOOD  •  +6 PERFECT  •  45s CLEAR +25',
+        `4-LANE RHYTHM: D F J K OR ARROWS\n+${GOOD_TICKETS} GOOD  •  +${PERFECT_TICKETS} PERFECT  •  45s CLEAR +${COMPLETION_BONUS}`,
       );
     }
 

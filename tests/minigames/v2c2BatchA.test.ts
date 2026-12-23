@@ -311,37 +311,41 @@ describe('CrossyLaneMinigame scoring behavior', () => {
 
 describe('PacMazeMinigame ghost patrolling', () => {
   it('moves all 3 ghosts out of their spawn tiles after 1 second of 60fps updates', () => {
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
     const onFinish = vi.fn();
     const game = new PacMazeMinigame(onFinish);
     const env = createMockMountEnvironment();
 
-    const extractGhostDomeCenters = () =>
-      env.mockCtx.arc.mock.calls
-        .filter((call) => call[3] === Math.PI && call[4] === 0)
-        .map((call) => ({ x: call[0] as number, y: call[1] as number }));
+    try {
+      const extractGhostDomeCenters = () =>
+        env.mockCtx.arc.mock.calls
+          .filter((call) => call[3] === Math.PI && call[4] === 0)
+          .map((call) => ({ x: call[0] as number, y: call[1] as number }));
 
-    game.mount(env.container);
-    const initialGhosts = extractGhostDomeCenters();
-    expect(initialGhosts).toHaveLength(3);
+      game.mount(env.container);
+      const initialGhosts = extractGhostDomeCenters();
+      expect(initialGhosts).toHaveLength(3);
 
-    env.dispatchKey(' ', 'keydown');
-    for (let i = 0; i < 60; i++) {
-      env.mockCtx.arc.mockClear();
-      game.update(1 / 60);
+      env.dispatchKey(' ', 'keydown');
+      for (let i = 0; i < 60; i++) {
+        env.mockCtx.arc.mockClear();
+        game.update(1 / 60);
+      }
+
+      const afterGhosts = extractGhostDomeCenters();
+      expect(afterGhosts).toHaveLength(3);
+
+      // Every ghost should have moved at least 1.5 tiles (48px) from its spawn tile
+      for (let i = 0; i < 3; i++) {
+        const distPx = Math.hypot(
+          afterGhosts[i].x - initialGhosts[i].x,
+          afterGhosts[i].y - initialGhosts[i].y,
+        );
+        expect(distPx).toBeGreaterThanOrEqual(48);
+      }
+    } finally {
+      game.unmount();
+      randomSpy.mockRestore();
     }
-
-    const afterGhosts = extractGhostDomeCenters();
-    expect(afterGhosts).toHaveLength(3);
-
-    // Every ghost should have moved at least 1.5 tiles (48px) from its spawn tile
-    for (let i = 0; i < 3; i++) {
-      const distPx = Math.hypot(
-        afterGhosts[i].x - initialGhosts[i].x,
-        afterGhosts[i].y - initialGhosts[i].y,
-      );
-      expect(distPx).toBeGreaterThanOrEqual(48);
-    }
-
-    game.unmount();
   });
 });
