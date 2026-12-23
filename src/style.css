@@ -166,6 +166,100 @@ body {
   color: #fecaca;
 }
 
+.hud-stamina-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 248px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--ptw-surface);
+  border: 1px solid var(--ptw-border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(6px);
+}
+
+.hud-stamina-wrap--exhausted {
+  border-color: rgba(248, 113, 113, 0.7);
+  box-shadow:
+    0 0 12px rgba(248, 113, 113, 0.25),
+    0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.hud-stamina-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--ptw-text-muted);
+  flex-shrink: 0;
+}
+
+.hud-stamina-track {
+  position: relative;
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.hud-stamina-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #06b6d4, #22d3ee);
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.6);
+  transition:
+    width 0.08s linear,
+    background 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.hud-stamina-fill--espresso {
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.75);
+}
+
+.hud-stamina-fill--low {
+  background: linear-gradient(90deg, #ef4444, #f59e0b);
+  box-shadow: 0 0 10px rgba(248, 113, 113, 0.7);
+}
+
+.hud-buffs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.hud-buff-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: var(--ptw-surface);
+  border: 1px solid var(--ptw-border);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(6px);
+}
+
+.hud-buff-pill--espresso {
+  border-color: rgba(251, 191, 36, 0.75);
+  background: rgba(120, 53, 15, 0.55);
+  color: #fde68a;
+}
+
+.hud-buff-pill--luck {
+  border-color: rgba(74, 222, 128, 0.7);
+  background: rgba(20, 83, 45, 0.5);
+  color: #bbf7d0;
+}
+
 .hud-events-row {
   display: flex;
   flex-wrap: wrap;
@@ -1690,4 +1784,343 @@ body {
   .slots-payout-card {
     flex: none;
   }
+}
+
+/* ==========================================================================
+   The Token Tap — Sit-Down Bar Modal
+   ========================================================================== */
+
+.bar-modal-panel {
+  max-width: 760px;
+  padding: 24px;
+  background: linear-gradient(
+    180deg,
+    rgba(22, 18, 28, 0.98) 0%,
+    rgba(13, 19, 26, 0.98) 100%
+  );
+  border-color: rgba(245, 158, 11, 0.48);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.72),
+    0 0 32px rgba(20, 184, 166, 0.16);
+}
+
+.bar-modal-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid rgba(245, 158, 11, 0.28);
+}
+
+.bar-modal-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fbbf24;
+  text-shadow: 0 0 12px rgba(251, 191, 36, 0.35);
+}
+
+.bar-modal-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #99f6e4;
+}
+
+.bar-modal-balance {
+  font-family: var(--ptw-mono);
+  font-size: 16px;
+  font-weight: 800;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(20, 184, 166, 0.14);
+  border: 1px solid rgba(45, 212, 191, 0.5);
+  color: #5eead4;
+}
+
+.bar-modal-hint {
+  margin: 0 0 14px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  font-size: 13px;
+  font-weight: 600;
+  color: #fde68a;
+}
+
+.bar-modal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+}
+
+.bar-modal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 10px;
+  background: rgba(24, 30, 42, 0.88);
+  border: 1px solid rgba(45, 212, 191, 0.28);
+}
+
+.bar-modal-card--purchased {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: rgba(45, 32, 18, 0.55);
+}
+
+.bar-modal-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bar-modal-card-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: #fef3c7;
+}
+
+.bar-modal-card-price {
+  font-family: var(--ptw-mono);
+  font-size: 13px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fbbf24;
+  white-space: nowrap;
+}
+
+.bar-modal-card-price--free {
+  background: rgba(20, 184, 166, 0.16);
+  border-color: rgba(45, 212, 191, 0.45);
+  color: #5eead4;
+}
+
+.bar-modal-card-desc {
+  margin: 0;
+  flex: 1;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.bar-modal-card-status {
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(15, 118, 110, 0.18);
+  border: 1px solid rgba(45, 212, 191, 0.24);
+  font-family: var(--ptw-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #99f6e4;
+}
+
+.bar-modal-card--purchased .bar-modal-card-status {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+}
+
+.bar-modal-buy-btn {
+  width: 100%;
+  margin-top: 2px;
+  background: linear-gradient(135deg, #0d9488, #d97706);
+  border-color: rgba(251, 191, 36, 0.5);
+}
+
+.bar-modal-buy-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #14b8a6, #f59e0b);
+}
+
+.bar-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(245, 158, 11, 0.24);
+}
+
+/* ==========================================================================
+   Frank's VIP Loans — Loan Shark Modal
+   ========================================================================== */
+
+.loan-modal-panel {
+  max-width: 680px;
+  padding: 24px;
+  background: linear-gradient(
+    180deg,
+    rgba(32, 10, 14, 0.98) 0%,
+    rgba(16, 8, 12, 0.98) 100%
+  );
+  border-color: rgba(212, 175, 55, 0.52);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.78),
+    0 0 32px rgba(185, 28, 28, 0.26);
+}
+
+.loan-modal-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.32);
+}
+
+.loan-modal-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fcd34d;
+  text-shadow: 0 0 12px rgba(251, 191, 36, 0.35);
+}
+
+.loan-modal-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #fca5a5;
+}
+
+.loan-modal-readouts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.loan-modal-readout {
+  font-family: var(--ptw-mono);
+  font-size: 14px;
+  font-weight: 800;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(212, 175, 55, 0.4);
+}
+
+.loan-modal-cash {
+  background: rgba(20, 83, 45, 0.38);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #86efac;
+}
+
+.loan-modal-debt {
+  background: rgba(127, 29, 29, 0.48);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+.loan-modal-terms {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border-left: 3px solid #d4af37;
+  background: rgba(0, 0, 0, 0.34);
+  font-size: 13px;
+  line-height: 1.45;
+  color: #fde68a;
+}
+
+.loan-modal-status-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.loan-modal-status-badge {
+  display: inline-block;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-family: var(--ptw-mono);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  border: 1px solid transparent;
+}
+
+.loan-modal-status-badge--next {
+  background: rgba(212, 175, 55, 0.16);
+  border-color: rgba(250, 204, 21, 0.55);
+  color: #fde047;
+}
+
+.loan-modal-status-badge--due {
+  background: rgba(234, 88, 12, 0.25);
+  border-color: rgba(251, 146, 60, 0.7);
+  color: #fed7aa;
+}
+
+.loan-modal-status-badge--overdue {
+  background: rgba(153, 27, 27, 0.65);
+  border-color: rgba(248, 113, 113, 0.85);
+  color: #fee2e2;
+  box-shadow: 0 0 14px rgba(248, 113, 113, 0.32);
+}
+
+.loan-modal-section {
+  padding: 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(212, 175, 55, 0.25);
+}
+
+.loan-modal-section-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fcd34d;
+}
+
+.loan-modal-borrow-hint {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fca5a5;
+}
+
+.loan-modal-presets,
+.loan-modal-repay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.loan-modal-borrow-btn,
+.loan-modal-repay-btn {
+  flex: 1 1 160px;
+  font-family: var(--ptw-mono);
+  font-size: 13px;
+}
+
+.loan-modal-borrow-btn,
+.loan-modal-repay-full {
+  background: linear-gradient(135deg, #b45309, #991b1b);
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.loan-modal-borrow-btn:hover:not(:disabled),
+.loan-modal-repay-full:hover:not(:disabled) {
+  background: linear-gradient(135deg, #d97706, #b91c1c);
+}
+
+.loan-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(212, 175, 55, 0.26);
 }

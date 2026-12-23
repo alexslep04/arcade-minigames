@@ -13,6 +13,7 @@ import { StackAttackMinigame } from './minigames/stackAttack';
 import type { MinigameController, MinigameResult } from './minigames/types';
 import { WhackAMoleMinigame } from './minigames/whackAMole';
 import {
+  DRINKS,
   EVENTS,
   LOCAL_PLAYER_ID,
   MACHINES,
@@ -27,8 +28,16 @@ import {
   isNextArcadePlayFree,
 } from './sim/engine';
 import { getRouletteColor } from './sim/roulette';
-import type { Action, GameState, MachineId, UpgradeId } from './sim/types';
+import type {
+  Action,
+  DrinkId,
+  GameState,
+  MachineId,
+  UpgradeId,
+} from './sim/types';
+import { BarModal } from './ui/barModal';
 import { HudView } from './ui/hud';
+import { LoanSharkModal } from './ui/loanSharkModal';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { ShiftReportModal } from './ui/shiftReport';
 import { UpgradeShopModal } from './ui/upgradeShop';
@@ -60,6 +69,8 @@ type AppMode =
   | 'roulette'
   | 'slots'
   | 'shop'
+  | 'bar'
+  | 'loan_shark'
   | 'report'
   | 'pause';
 
@@ -161,6 +172,8 @@ async function bootstrap(): Promise<void> {
   const sound = new SoundManager();
   const hud = new HudView();
   const upgradeShop = new UpgradeShopModal();
+  const barModal = new BarModal();
+  const loanSharkModal = new LoanSharkModal();
   const shiftReportModal = new ShiftReportModal();
   const pauseMenu = new PauseMenuModal();
   const blackjackView = new BlackjackView(sound);
@@ -258,6 +271,40 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const closeBar = (requestLock = true): void => {
+    if (mode !== 'bar') return;
+    sound.playUiClick();
+    barModal.close();
+    setMode('walking');
+    if (requestLock) {
+      world?.requestPointerLock();
+    }
+  };
+
+  const closeLoanShark = (requestLock = true): void => {
+    if (mode !== 'loan_shark') return;
+    sound.playUiClick();
+    loanSharkModal.close();
+    setMode('walking');
+    if (requestLock) {
+      world?.requestPointerLock();
+    }
+  };
+
+  const syncDailyCabinetLayout = async (): Promise<void> => {
+    if (!world) return;
+    try {
+      const applied = await world.applyMachineSlotAssignment(
+        state.machineSlotAssignment,
+      );
+      if (applied) {
+        npcManager?.setCabinetAnchors(world.getCabinetAnchors());
+      }
+    } catch (err) {
+      console.error('Failed to sync daily cabinet layout:', err);
+    }
+  };
+
   const closeBlackjack = (requestLock = true): void => {
     if (mode !== 'blackjack') return;
     if (!blackjackView.canClose(state, LOCAL_PLAYER_ID)) return;
@@ -323,6 +370,12 @@ async function bootstrap(): Promise<void> {
     if (upgradeShop.isOpen()) {
       upgradeShop.close();
     }
+    if (barModal.isOpen()) {
+      barModal.close();
+    }
+    if (loanSharkModal.isOpen()) {
+      loanSharkModal.close();
+    }
     if (pauseMenu.isOpen()) {
       pauseMenu.close();
     }
@@ -384,6 +437,7 @@ async function bootstrap(): Promise<void> {
   const handleNextShift = (): void => {
     sound.playUiClick();
     applyAction({ type: 'NEXT_SHIFT' });
+    void syncDailyCabinetLayout();
     blackjackTable3d?.syncState(
       state,
       activeBlackjackSeatIndex,
@@ -394,6 +448,13 @@ async function bootstrap(): Promise<void> {
     world?.resetPlayerPosition();
     setMode('walking');
     world?.requestPointerLock();
+    const loanAfter = state.players[LOCAL_PLAYER_ID]?.loan;
+    if (loanAfter && loanAfter.lastGarnishedCents > 0) {
+      hud.showToast(
+        `Frank's Collections: -$${(loanAfter.lastGarnishedCents / 100).toFixed(2)} garnished from your morning budget! (Remaining debt: $${(loanAfter.debtCents / 100).toFixed(2)})`,
+        6000,
+      );
+    }
     showActiveEventAnnouncement();
   };
 
@@ -408,6 +469,12 @@ async function bootstrap(): Promise<void> {
     if (upgradeShop.isOpen()) {
       upgradeShop.close();
     }
+    if (barModal.isOpen()) {
+      barModal.close();
+    }
+    if (loanSharkModal.isOpen()) {
+      loanSharkModal.close();
+    }
     if (shiftReportModal.isOpen()) {
       shiftReportModal.hide();
     }
@@ -416,6 +483,7 @@ async function bootstrap(): Promise<void> {
     }
     hud.clearToasts();
     applyAction({ type: 'START_RUN' });
+    void syncDailyCabinetLayout();
     blackjackTable3d?.syncState(
       state,
       activeBlackjackSeatIndex,
@@ -462,6 +530,92 @@ async function bootstrap(): Promise<void> {
     closeShop,
   );
 
+  barModal.mount(
+    app,
+    (drinkId: DrinkId) => {
+      const playerBefore = state.players[LOCAL_PLAYER_ID];
+      const cashBefore = playerBefore?.cashCents ?? 0;
+      const boughtBefore =
+        playerBefore?.barBuffs.boughtDrinksThisShift.includes(drinkId) ?? false;
+      applyAction({
+        type: 'BAR_BUY_DRINK',
+        playerId: LOCAL_PLAYER_ID,
+        drinkId,
+      });
+      const playerAfter = state.players[LOCAL_PLAYER_ID];
+      const cashAfter = playerAfter?.cashCents ?? 0;
+      const boughtAfter =
+        playerAfter?.barBuffs.boughtDrinksThisShift.includes(drinkId) ?? false;
+      const purchased =
+        (drinkId === 'tap_water' && state.phase === 'shift') ||
+        cashAfter < cashBefore ||
+        (!boughtBefore && boughtAfter);
+      if (purchased) {
+        if (drinkId === 'tap_water') {
+          sound.playUiClick();
+        } else {
+          sound.playCoinInsert();
+        }
+        hud.showToast(DRINKS[drinkId].toast, 4500);
+        barModal.update(state, LOCAL_PLAYER_ID);
+      } else {
+        sound.playLose();
+      }
+    },
+    () => closeBar(true),
+  );
+
+  loanSharkModal.mount(
+    app,
+    (principalCents: number) => {
+      const debtBefore = state.players[LOCAL_PLAYER_ID]?.loan.debtCents ?? 0;
+      applyAction({
+        type: 'LOAN_BORROW',
+        playerId: LOCAL_PLAYER_ID,
+        principalCents,
+      });
+      const debtAfter = state.players[LOCAL_PLAYER_ID]?.loan.debtCents ?? 0;
+      if (debtAfter > debtBefore) {
+        sound.playCoinInsert();
+        hud.showToast(
+          `Frank: "Here's $${(principalCents / 100).toFixed(2)}. Owe me $${(debtAfter / 100).toFixed(2)} next shift."`,
+          5000,
+        );
+        loanSharkModal.update(state, LOCAL_PLAYER_ID);
+      } else {
+        sound.playLose();
+      }
+    },
+    (amountCents: number) => {
+      const debtBefore = state.players[LOCAL_PLAYER_ID]?.loan.debtCents ?? 0;
+      applyAction({
+        type: 'LOAN_REPAY',
+        playerId: LOCAL_PLAYER_ID,
+        amountCents,
+      });
+      const debtAfter = state.players[LOCAL_PLAYER_ID]?.loan.debtCents ?? 0;
+      if (debtAfter < debtBefore) {
+        if (debtAfter === 0) {
+          sound.playWin();
+          hud.showToast(
+            'Frank: "Pleasure doing business. Debt cleared."',
+            4500,
+          );
+        } else {
+          sound.playCoinInsert();
+          hud.showToast(
+            `Paid Frank $${((debtBefore - debtAfter) / 100).toFixed(2)}.`,
+            4000,
+          );
+        }
+        loanSharkModal.update(state, LOCAL_PLAYER_ID);
+      } else {
+        sound.playLose();
+      }
+    },
+    () => closeLoanShark(true),
+  );
+
   shiftReportModal.mount(app, handleNextShift, handleRestartRun);
 
   pauseMenu.mount(app, {
@@ -491,6 +645,7 @@ async function bootstrap(): Promise<void> {
     world.getCabinetAnchors(),
     world.getLoanSharkObject(),
   );
+  await syncDailyCabinetLayout();
 
   const triggerRouletteSpin = (): void => {
     if (state.phase !== 'shift') return;
@@ -599,6 +754,16 @@ async function bootstrap(): Promise<void> {
         closeShop(false);
         return;
       }
+      if (mode === 'bar') {
+        event.preventDefault();
+        closeBar(false);
+        return;
+      }
+      if (mode === 'loan_shark') {
+        event.preventDefault();
+        closeLoanShark(false);
+        return;
+      }
       if (mode === 'pause') {
         event.preventDefault();
         resumeFromPause();
@@ -632,12 +797,36 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (hitId === 'bartender') {
+      if (state.phase === 'shift') {
+        sound.playUiClick();
+        setMode('bar');
+        world?.exitPointerLock();
+        barModal.open(state, LOCAL_PLAYER_ID);
+      } else if (state.phase === 'pre_shift') {
+        sound.playUiClick();
+        hud.showToast('The Token Tap opens once your shift starts!');
+      }
+      return;
+    }
+
     if (hitId === 'loan_shark') {
-      sound.playUiClick();
-      hud.showToast(
-        'Frank: "Keep winning, kid. We\'ll talk business soon."',
-        4500,
-      );
+      const debtCents = state.players[LOCAL_PLAYER_ID]?.loan.debtCents ?? 0;
+      if (
+        state.phase === 'shift' ||
+        (state.phase === 'pre_shift' && debtCents > 0)
+      ) {
+        sound.playUiClick();
+        setMode('loan_shark');
+        world?.exitPointerLock();
+        loanSharkModal.open(state, LOCAL_PLAYER_ID);
+      } else {
+        sound.playUiClick();
+        hud.showToast(
+          'Frank: "Come see me during your shift if you need cash."',
+          4000,
+        );
+      }
       return;
     }
 
@@ -925,6 +1114,12 @@ async function bootstrap(): Promise<void> {
         rouletteView.unmount();
         unmountActiveSlots();
         standUpFromTable();
+        if (barModal.isOpen()) {
+          barModal.close();
+        }
+        if (loanSharkModal.isOpen()) {
+          loanSharkModal.close();
+        }
       }
 
       const prevPhase = state.phase;
@@ -938,6 +1133,11 @@ async function bootstrap(): Promise<void> {
       }
     }
 
+    const player = state.players[LOCAL_PLAYER_ID];
+    const barBuffs = player?.barBuffs;
+    const espressoActive = barBuffs?.espressoActive ?? false;
+    const liquidLuckPlaysRemaining = barBuffs?.liquidLuckPlaysRemaining ?? 0;
+
     if (world) {
       if (seatedTable?.isSeated()) {
         seatedTable.updateCamera(dt, world.getCamera());
@@ -946,10 +1146,15 @@ async function bootstrap(): Promise<void> {
       rouletteTable3d?.update(dt);
       npcManager?.update(dt, activeMachineId);
 
-      currentHit = world.update(dt, state, {
-        occupiedMachines: npcManager?.getOccupiedMachines(),
-        rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
-      });
+      currentHit = world.update(
+        dt,
+        state,
+        {
+          occupiedMachines: npcManager?.getOccupiedMachines(),
+          rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
+        },
+        { espressoActive, paused: mode === 'pause' || mode === 'title' },
+      );
       rouletteTable3d?.setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
@@ -964,7 +1169,6 @@ async function bootstrap(): Promise<void> {
     const promptActionable =
       mode === 'walking' ? currentHit?.actionable ?? false : false;
 
-    const player = state.players[LOCAL_PLAYER_ID];
     let cashOverrideCents: number | undefined;
     if (rouletteTable3d?.isSpinning() && player) {
       cashOverrideCents = Math.max(
@@ -981,6 +1185,10 @@ async function bootstrap(): Promise<void> {
     hud.update(state, LOCAL_PLAYER_ID, promptText, promptActionable, {
       showCrosshair: mode === 'walking',
       cashOverrideCents,
+      stamina: world?.getStaminaState(),
+      showStamina: mode === 'walking',
+      espressoActive,
+      liquidLuckPlaysRemaining,
     });
 
     requestAnimationFrame(tick);

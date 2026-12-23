@@ -17,33 +17,63 @@ import {
   SLOTS_CONFIG,
   MANAGER_QUIPS,
   HR_MERIT_RAISE_REMARKS,
+  DRINKS,
+  LIQUID_LUCK_TICKET_MULTIPLIER,
+  LIQUID_LUCK_PLAYS,
+  LOAN_SHARK_CONFIG,
 } from '../../src/sim/config';
 
 describe('sim config', () => {
-  it('sets shift duration to 12 minutes (720s)', () => {
-    expect(SHIFT_DURATION_SECONDS).toBe(720);
+  it('sets shift duration to 8 minutes (480s)', () => {
+    expect(SHIFT_DURATION_SECONDS).toBe(480);
   });
 
-  it('matches spec quota and budget table for shifts 1-10', () => {
+  it('matches V2C steeper quota and budget table for shifts 1-10', () => {
     expect(getShiftSchedule(1)).toEqual({ baseBudgetCents: 1000, quota: 500 });
-    expect(getShiftSchedule(2)).toEqual({ baseBudgetCents: 1000, quota: 650 });
-    expect(getShiftSchedule(5)).toEqual({ baseBudgetCents: 1200, quota: 1500 });
-    expect(getShiftSchedule(10)).toEqual({ baseBudgetCents: 1500, quota: 5000 });
+    expect(getShiftSchedule(2)).toEqual({ baseBudgetCents: 1000, quota: 750 });
+    expect(getShiftSchedule(3)).toEqual({ baseBudgetCents: 1100, quota: 1150 });
+    expect(getShiftSchedule(4)).toEqual({ baseBudgetCents: 1100, quota: 1700 });
+    expect(getShiftSchedule(5)).toEqual({ baseBudgetCents: 1200, quota: 2450 });
+    expect(getShiftSchedule(6)).toEqual({ baseBudgetCents: 1200, quota: 3500 });
+    expect(getShiftSchedule(7)).toEqual({ baseBudgetCents: 1300, quota: 5000 });
+    expect(getShiftSchedule(8)).toEqual({ baseBudgetCents: 1300, quota: 7000 });
+    expect(getShiftSchedule(9)).toEqual({ baseBudgetCents: 1400, quota: 9800 });
+    expect(getShiftSchedule(10)).toEqual({ baseBudgetCents: 1500, quota: 13500 });
   });
 
-  it('scales shifts 11+ by +$1 every 2 shifts and 1.28x quota rounded to nearest 50', () => {
-    expect(getShiftSchedule(11)).toEqual({ baseBudgetCents: 1500, quota: 6400 });
-    expect(getShiftSchedule(12)).toEqual({ baseBudgetCents: 1600, quota: 8200 });
+  it('scales shifts 11+ by +$1 every even shift and 1.38x quota rounded to nearest 50', () => {
+    expect(getShiftSchedule(11)).toEqual({ baseBudgetCents: 1500, quota: 18650 });
+    expect(getShiftSchedule(12)).toEqual({ baseBudgetCents: 1600, quota: 25750 });
   });
 
-  it('defines revised aggressive V2A upgrade cost curves verbatim', () => {
+  it('defines V2C steeper upgrade cost curves verbatim', () => {
     expect(Object.keys(UPGRADES)).toHaveLength(6);
-    expect(UPGRADES.ticket_printer.costs).toEqual([350, 700, 1300, 2400, 4200]);
-    expect(UPGRADES.deep_pockets.costs).toEqual([300, 650, 1200, 2200, 3800]);
-    expect(UPGRADES.loyalty_card.costs).toEqual([350, 850, 1800]);
-    expect(UPGRADES.piggy_bank.costs).toEqual([400, 1000]);
-    expect(UPGRADES.spare_change.costs).toEqual([250, 650, 1400]);
-    expect(UPGRADES.double_trouble.costs).toEqual([500, 1200]);
+    expect(UPGRADES.ticket_printer.costs).toEqual([500, 1200, 2600, 5500, 11000]);
+    expect(UPGRADES.deep_pockets.costs).toEqual([450, 1100, 2400, 5000, 10000]);
+    expect(UPGRADES.loyalty_card.costs).toEqual([600, 1600, 4000]);
+    expect(UPGRADES.piggy_bank.costs).toEqual([700, 1800]);
+    expect(UPGRADES.spare_change.costs).toEqual([450, 1200, 3000]);
+    expect(UPGRADES.double_trouble.costs).toEqual([800, 2200]);
+  });
+
+  it('defines Cash-only Bar drinks and Loan Shark configs', () => {
+    expect(Object.keys(DRINKS)).toEqual(['espresso', 'liquid_luck', 'tap_water']);
+    expect(DRINKS.espresso.costCents).toBe(200);
+    expect(DRINKS.espresso.limitPerShift).toBe(1);
+    expect(DRINKS.liquid_luck.costCents).toBe(300);
+    expect(DRINKS.liquid_luck.limitPerShift).toBe(1);
+    expect(DRINKS.tap_water.costCents).toBe(0);
+    expect(DRINKS.tap_water.limitPerShift).toBeNull();
+    expect(LIQUID_LUCK_TICKET_MULTIPLIER).toBe(1.25);
+    expect(LIQUID_LUCK_PLAYS).toBe(3);
+
+    expect(LOAN_SHARK_CONFIG).toEqual({
+      loanPresetsCents: [500, 1000, 1500],
+      initialDebtMultiplier: 2,
+      overdueInterestRate: 0.5,
+      garnishAfterOverdueShifts: 2,
+      garnishBudgetRate: 0.5,
+    });
   });
 
   it('defines all 7 skill-based arcade machines at $1.00 base cost with 1-life Brick Breaker default', () => {

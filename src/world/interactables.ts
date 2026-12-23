@@ -51,7 +51,8 @@ export type InteractableId =
   | RouletteSeatId
   | RouletteDirectId
   | SlotInteractableId
-  | 'loan_shark';
+  | 'loan_shark'
+  | 'bartender';
 
 export interface InteractableHit {
   id: InteractableId;
@@ -164,9 +165,6 @@ export function isSlotInteractableId(
 const INTERACT_RANGE_METERS = 3.0;
 const CENTER_NDC = new THREE.Vector2(0, 0);
 
-const LOAN_SHARK_PROMPT =
-  'Frank (Lucky Lounge Boss): "Keep winning, kid. We\'ll talk business soon."';
-
 function formatDollars(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
@@ -207,6 +205,15 @@ export class InteractableManager {
   register(id: InteractableId, object: THREE.Object3D): void {
     object.userData.interactableId = id;
     this.objects.set(id, object);
+  }
+
+  unregister(id: InteractableId): void {
+    const object = this.objects.get(id);
+    if (!object) return;
+    if (object.userData) {
+      delete object.userData.interactableId;
+    }
+    this.objects.delete(id);
   }
 
   /**
@@ -284,10 +291,40 @@ export class InteractableManager {
     }
 
     if (id === 'loan_shark') {
+      const debtCents = state.players[playerId]?.loan?.debtCents ?? 0;
+      if (debtCents > 0) {
+        return {
+          id,
+          prompt: `[E] Talk to Frank — Debt: ${formatDollars(debtCents)}`,
+          actionable: true,
+        };
+      }
+      if (state.phase === 'shift') {
+        return {
+          id,
+          prompt: '[E] Talk to Frank (VIP Cash Loans)',
+          actionable: true,
+        };
+      }
       return {
         id,
-        prompt: LOAN_SHARK_PROMPT,
+        prompt: 'Frank: "Come see me during your shift if you need cash."',
         actionable: false,
+      };
+    }
+
+    if (id === 'bartender') {
+      if (state.phase === 'pre_shift') {
+        return {
+          id,
+          prompt: 'The Token Tap — Opens when Shift starts',
+          actionable: false,
+        };
+      }
+      return {
+        id,
+        prompt: '[E] Order Drinks — The Token Tap',
+        actionable: true,
       };
     }
 

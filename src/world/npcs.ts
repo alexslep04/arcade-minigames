@@ -631,6 +631,39 @@ export class NpcManager {
   }
 
   /**
+   * Updates machine standing anchors (after daily cabinet reshuffle) and resets
+   * any NPC playing or walking to a machine so none remain at stale locations.
+   */
+  setCabinetAnchors(anchors: readonly CabinetAnchor[]): void {
+    this.machineSpots.length = 0;
+    for (const anchor of anchors) {
+      this.machineSpots.push({
+        machineId: anchor.machineId,
+        x: anchor.position.x,
+        z: anchor.position.z,
+        yaw: anchor.facingYaw,
+      });
+    }
+
+    for (const entry of this.entries) {
+      const { state } = entry;
+      if (
+        state.activity === 'playing_machine' ||
+        (state.activity === 'roaming' && state.targetMachineId !== null)
+      ) {
+        state.activity = 'roaming';
+        state.distracted = false;
+        state.targetMachineId = null;
+        if (!pickFreeWaypoint(state, this.waypoints, Math.random)) {
+          state.targetX = state.x;
+          state.targetZ = state.z;
+          state.path = [];
+        }
+      }
+    }
+  }
+
+  /**
    * Returns the set of arcade machines currently being played by an NPC.
    */
   getOccupiedMachines(): ReadonlySet<MachineId> {

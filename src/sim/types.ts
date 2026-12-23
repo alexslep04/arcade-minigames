@@ -34,6 +34,21 @@ export type MachineId =
   | 'laser_dodge'
   | 'pong_blitz';
 
+export type DrinkId = 'espresso' | 'liquid_luck' | 'tap_water';
+
+export interface LoanSharkState {
+  debtCents: number;
+  overdueShifts: number;
+  borrowedThisShift: boolean;
+  lastGarnishedCents: number;
+}
+
+export interface BarBuffState {
+  espressoActive: boolean;
+  liquidLuckPlaysRemaining: number;
+  boughtDrinksThisShift: DrinkId[];
+}
+
 export type Suit = 'spades' | 'hearts' | 'diamonds' | 'clubs';
 
 export type Rank =
@@ -143,6 +158,8 @@ export interface PlayerState {
   roulette: RouletteState;
   lastSlotsResult: SlotsSpinResult | null;
   activeMachine: ActiveMachinePlay | null;
+  loan: LoanSharkState;
+  barBuffs: BarBuffState;
   shiftStats: PlayerShiftStats;
 }
 
@@ -180,6 +197,7 @@ export interface GameState {
   activeEvents: EventId[];
   lastEvents: EventId[];
   jackpotMachineId: MachineId | null;
+  machineSlotAssignment: MachineId[];
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
   teamArcadePlaysThisShift: number;
@@ -220,4 +238,7 @@ export type Action =
   | { type: 'ROULETTE_CLEAR_BETS'; playerId: PlayerId }
   | { type: 'ROULETTE_SPIN'; playerId: PlayerId }
   | { type: 'ROULETTE_CANCEL_BETS'; playerId: PlayerId }
-  | { type: 'SLOTS_SPIN'; playerId: PlayerId; amountCents: number };
+  | { type: 'SLOTS_SPIN'; playerId: PlayerId; amountCents: number }
+  | { type: 'LOAN_BORROW'; playerId: PlayerId; principalCents: number }
+  | { type: 'LOAN_REPAY'; playerId: PlayerId; amountCents: number }
+  | { type: 'BAR_BUY_DRINK'; playerId: PlayerId; drinkId: DrinkId };

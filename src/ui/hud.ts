@@ -1,6 +1,7 @@
 import { EVENTS, MACHINES, SHIFT_DURATION_SECONDS } from '../sim/config';
 import { isBankrupt } from '../sim/engine';
 import type { EventId, GameState, MachineId, PlayerId } from '../sim/types';
+import type { StaminaState } from '../world/stamina';
 
 function formatCash(cents: number): string {
   const abs = (Math.abs(cents) / 100).toFixed(2);
@@ -76,6 +77,10 @@ function formatEventShortEffect(
 export interface HudUpdateOptions {
   showCrosshair?: boolean;
   cashOverrideCents?: number;
+  stamina?: StaminaState;
+  showStamina?: boolean;
+  espressoActive?: boolean;
+  liquidLuckPlaysRemaining?: number;
 }
 
 export class HudView {
@@ -85,6 +90,11 @@ export class HudView {
   private ticketsValueEl: HTMLSpanElement | null = null;
   private shiftBadgeEl: HTMLSpanElement | null = null;
   private phaseBadgeEl: HTMLSpanElement | null = null;
+  private staminaWrapEl: HTMLDivElement | null = null;
+  private staminaTrackEl: HTMLDivElement | null = null;
+  private staminaFillEl: HTMLDivElement | null = null;
+  private buffsRowEl: HTMLDivElement | null = null;
+  private lastBuffsSignature: string | null = null;
   private eventsRowEl: HTMLDivElement | null = null;
   private lastEventsSignature: string | null = null;
   private bankruptBannerEl: HTMLDivElement | null = null;
@@ -144,6 +154,33 @@ export class HudView {
 
     shiftRow.append(shiftBadge, phaseBadge);
 
+    const staminaWrap = doc.createElement('div');
+    staminaWrap.className = 'hud-stamina-wrap';
+
+    const staminaLabel = doc.createElement('span');
+    staminaLabel.className = 'hud-stamina-label';
+    staminaLabel.textContent = 'STAMINA';
+
+    const staminaTrack = doc.createElement('div');
+    staminaTrack.className = 'hud-stamina-track';
+    staminaTrack.setAttribute('role', 'progressbar');
+    staminaTrack.setAttribute('aria-label', 'Sprint stamina');
+    staminaTrack.setAttribute('aria-valuemin', '0');
+    staminaTrack.setAttribute('aria-valuemax', '100');
+    staminaTrack.setAttribute('aria-valuenow', '100');
+
+    const staminaFill = doc.createElement('div');
+    staminaFill.className = 'hud-stamina-fill';
+    if (staminaFill.style) {
+      staminaFill.style.width = '100%';
+    }
+
+    staminaTrack.appendChild(staminaFill);
+    staminaWrap.append(staminaLabel, staminaTrack);
+
+    const buffsRow = doc.createElement('div');
+    buffsRow.className = 'hud-buffs-row is-hidden';
+
     const eventsRow = doc.createElement('div');
     eventsRow.className = 'hud-events-row is-hidden';
 
@@ -152,7 +189,13 @@ export class HudView {
     bankruptBanner.textContent =
       'OUT OF FUNDS — Report to the Manager behind the counter to clock out.';
 
-    topCenter.append(shiftRow, eventsRow, bankruptBanner);
+    topCenter.append(
+      shiftRow,
+      staminaWrap,
+      buffsRow,
+      eventsRow,
+      bankruptBanner,
+    );
 
     // Top-right: Transient toast area
     const toastContainer = doc.createElement('div');
@@ -175,6 +218,11 @@ export class HudView {
     this.ticketsValueEl = ticketsValue;
     this.shiftBadgeEl = shiftBadge;
     this.phaseBadgeEl = phaseBadge;
+    this.staminaWrapEl = staminaWrap;
+    this.staminaTrackEl = staminaTrack;
+    this.staminaFillEl = staminaFill;
+    this.buffsRowEl = buffsRow;
+    this.lastBuffsSignature = null;
     this.eventsRowEl = eventsRow;
     this.lastEventsSignature = null;
     this.bankruptBannerEl = bankruptBanner;
@@ -226,6 +274,71 @@ export class HudView {
         const isUrgent =
           state.phase === 'shift' && state.timeRemainingSeconds <= 60;
         this.phaseBadgeEl.classList.toggle('hud-phase-badge--urgent', isUrgent);
+      }
+    }
+
+    const showStamina = options?.showStamina ?? true;
+    const stamina = options?.stamina ?? { value: 1, exhausted: false };
+    const clampedStamina = Math.min(1, Math.max(0, stamina.value));
+    const staminaPct = Math.round(clampedStamina * 100);
+    const espressoActive = Boolean(options?.espressoActive);
+    const isLowStamina = clampedStamina <= 0.25 || stamina.exhausted;
+
+    if (this.staminaWrapEl) {
+      this.staminaWrapEl.classList.toggle('is-hidden', !showStamina);
+      this.staminaWrapEl.classList.toggle(
+        'hud-stamina-wrap--exhausted',
+        stamina.exhausted,
+      );
+    }
+
+    if (this.staminaTrackEl) {
+      this.staminaTrackEl.setAttribute('aria-valuenow', String(staminaPct));
+    }
+
+    if (this.staminaFillEl) {
+      if (this.staminaFillEl.style) {
+        this.staminaFillEl.style.width = `${(clampedStamina * 100).toFixed(1)}%`;
+      }
+      this.staminaFillEl.classList.toggle(
+        'hud-stamina-fill--low',
+        isLowStamina,
+      );
+      this.staminaFillEl.classList.toggle(
+        'hud-stamina-fill--espresso',
+        espressoActive,
+      );
+    }
+
+    if (this.buffsRowEl) {
+      const luckPlays = Math.max(
+        0,
+        Math.floor(options?.liquidLuckPlaysRemaining ?? 0),
+      );
+      const buffsSignature = `${espressoActive ? 1 : 0}|${luckPlays}`;
+      if (buffsSignature !== this.lastBuffsSignature) {
+        this.lastBuffsSignature = buffsSignature;
+        if (!espressoActive && luckPlays <= 0) {
+          this.buffsRowEl.replaceChildren();
+          this.buffsRowEl.className = 'hud-buffs-row is-hidden';
+        } else {
+          const doc = this.buffsRowEl.ownerDocument;
+          const pills: HTMLDivElement[] = [];
+          if (espressoActive) {
+            const espressoPill = doc.createElement('div');
+            espressoPill.className = 'hud-buff-pill hud-buff-pill--espresso';
+            espressoPill.textContent = '☕ ESPRESSO (+20% Sprint)';
+            pills.push(espressoPill);
+          }
+          if (luckPlays > 0) {
+            const luckPill = doc.createElement('div');
+            luckPill.className = 'hud-buff-pill hud-buff-pill--luck';
+            luckPill.textContent = `🍺 LIQUID LUCK (${luckPlays} plays +25%)`;
+            pills.push(luckPill);
+          }
+          this.buffsRowEl.replaceChildren(...pills);
+          this.buffsRowEl.className = 'hud-buffs-row';
+        }
       }
     }
 
@@ -355,6 +468,11 @@ export class HudView {
     this.ticketsValueEl = null;
     this.shiftBadgeEl = null;
     this.phaseBadgeEl = null;
+    this.staminaWrapEl = null;
+    this.staminaTrackEl = null;
+    this.staminaFillEl = null;
+    this.buffsRowEl = null;
+    this.lastBuffsSignature = null;
     this.eventsRowEl = null;
     this.lastEventsSignature = null;
     this.bankruptBannerEl = null;
