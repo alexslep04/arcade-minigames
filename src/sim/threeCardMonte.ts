@@ -27,6 +27,10 @@ function roundHalfDollar(cents: number): number {
   return Math.round(cents / 50) * 50;
 }
 
+export function montePayoutCents(betCents: number): number {
+  return roundHalfDollar(betCents * MONTE_PAYOUT_MULTIPLIER);
+}
+
 function pickIndex(rng: Rng, n: number): number {
   return Math.max(0, Math.min(n - 1, Math.floor(rng() * n)));
 }
@@ -88,9 +92,7 @@ export function startThreeCardMonte(
     return state;
   }
   if (
-    !Number.isInteger(betCents) ||
-    betCents < MONTE_MIN_BET_CENTS ||
-    betCents % 50 !== 0 ||
+    !MONTE_BETS.includes(betCents) ||
     betCents > player.cashCents
   ) {
     return state;
@@ -105,7 +107,7 @@ export function startThreeCardMonte(
   const winningCup = trackMonteToken(initialCup, swaps);
 
   return withPlayer(
-    { ...state, totalCashGambledCents: state.totalCashGambledCents + betCents },
+    state,
     {
       ...player,
       cashCents: player.cashCents - betCents,
@@ -119,7 +121,6 @@ export function startThreeCardMonte(
       },
       shiftStats: {
         ...player.shiftStats,
-        cashSpentCents: player.shiftStats.cashSpentCents + betCents,
         casinoNetCents: player.shiftStats.casinoNetCents - betCents,
       },
     },
@@ -140,7 +141,7 @@ export function pickThreeCardMonte(
   }
   const monte = player.threeCardMonte;
   const won = cupIndex === monte.winningCup;
-  const payoutCents = won ? roundHalfDollar(monte.betCents * MONTE_PAYOUT_MULTIPLIER) : 0;
+  const payoutCents = won ? montePayoutCents(monte.betCents) : 0;
 
   return withPlayer(state, {
     ...player,

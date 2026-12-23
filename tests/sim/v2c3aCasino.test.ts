@@ -17,11 +17,13 @@ import {
   PLINKO_BETS,
   PLINKO_BUCKETS,
   PLINKO_COLUMNS,
+  plinkoStartPosition,
   PLINKO_ROWS,
 } from '../../src/sim/plinko';
 import {
   createInitialThreeCardMonteState,
   MONTE_BETS,
+  montePayoutCents,
   MONTE_CUPS,
   MONTE_SWAP_COUNT,
 } from '../../src/sim/threeCardMonte';
@@ -533,27 +535,9 @@ describe('Three-Card Monte (src/sim/threeCardMonte.ts)', () => {
     expect(lost.players[LOCAL_PLAYER_ID].cashCents).toBe(900);
     expect(lost.players[LOCAL_PLAYER_ID].shiftStats.casinoNetCents).toBe(-100);
 
-    // $1.50 bet win -> 150 * 2.5 = 375 -> rounds to $4.00 (400 cents)
-    const roundStart = dispatch(
-      start,
-      {
-        type: 'MONTE_START',
-        playerId: LOCAL_PLAYER_ID,
-        betCents: 150,
-      },
-      () => 0.3,
-    );
-    const roundWin = dispatch(roundStart, {
-      type: 'MONTE_PICK',
-      playerId: LOCAL_PLAYER_ID,
-      cupIndex: roundStart.players[LOCAL_PLAYER_ID].threeCardMonte.winningCup!,
-    });
-    expect(roundWin.players[LOCAL_PLAYER_ID].threeCardMonte.payoutCents).toBe(
-      400,
-    );
-    expect(roundWin.players[LOCAL_PLAYER_ID].cashCents).toBe(1250);
+    expect(montePayoutCents(150)).toBe(400);
 
-    const reset = dispatch(roundWin, {
+    const reset = dispatch(won, {
       type: 'MONTE_RESET',
       playerId: LOCAL_PLAYER_ID,
     });
@@ -856,7 +840,7 @@ describe('V2C-3A canonical tables, edge cases & guards', () => {
         const p = s.players[LOCAL_PLAYER_ID].plinko;
         expect(p.path).toHaveLength(PLINKO_ROWS);
         // Independently replay path in half-bucket units from column start.
-        let pos2 = 4 * column + 2;
+        let pos2 = plinkoStartPosition(column);
         for (const d of p.path) {
           pos2 += d === 'R' ? 1 : -1;
           expect(pos2).toBeGreaterThanOrEqual(0);
@@ -1063,4 +1047,54 @@ describe('CLOCK_OUT settles open V2C-3A wagers', () => {
     expect(out.players[LOCAL_PLAYER_ID].scratchOff.credited).toBe(true);
     expect(out.players[LOCAL_PLAYER_ID].threeCardMonte.phase).toBe('betting');
   });
+});
+
+it('rejects affordable off-menu wagers', () => {
+  const start = makeShiftState();
+  const playerId = LOCAL_PLAYER_ID;
+  for (const betCents of [150, 1000]) {
+    expect(dispatch(start, { type: 'MONEY_WHEEL_SPIN', playerId, tier: 1, betCents })).toBe(start);
+    expect(dispatch(start, { type: 'PLINKO_DROP', playerId, column: 2, betCents })).toBe(start);
+    expect(dispatch(start, { type: 'MONTE_START', playerId, betCents })).toBe(start);
+  }
+});
+
+it('keeps unrelated spending and gambling counters unchanged', () => {
+  const start = makeShiftState();
+  const playerId = LOCAL_PLAYER_ID;
+  const betCents = 100;
+  for (const action of [
+    { type: 'MONEY_WHEEL_SPIN', playerId, tier: 1, betCents },
+    { type: 'CASINO_WAR_BET', playerId, betCents },
+    { type: 'PLINKO_DROP', playerId, column: 2, betCents },
+    { type: 'MONTE_START', playerId, betCents },
+    { type: 'SCRATCH_BUY', playerId, tierId: 'tax_refund' },
+  ] as const) {
+    const result = dispatch(start, action, () => 0.2);
+    expect(result).not.toBe(start);
+    expect(result.totalCashGambledCents).toBe(start.totalCashGambledCents);
+    expect(result.players[playerId].shiftStats.cashSpentCents).toBe(start.players[playerId].shiftStats.cashSpentCents);
+  }
+});
+
+it('balances each Plinko column after rounding every possible payout', () => {
+  const start = makeShiftState();
+  const paths = 1 << PLINKO_ROWS;
+  for (const betCents of PLINKO_BETS) {
+    const expected = betCents === 50
+      ? [0.71875, 0.8203125, 0.9375, 0.8203125, 0.71875]
+      : [0.484375, 0.6015625, 0.732421875, 0.6015625, 0.484375];
+    for (let column = 0; column < PLINKO_COLUMNS; column++) {
+      let total = 0;
+      for (let mask = 0; mask < paths; mask++) {
+        let row = 0;
+        const result = dispatch(start,
+          { type: 'PLINKO_DROP', playerId: LOCAL_PLAYER_ID, column, betCents },
+          () => (mask >> row++) & 1 ? 0.75 : 0.25,
+        );
+        total += result.players[LOCAL_PLAYER_ID].plinko.payoutCents;
+      }
+      expect(total / (paths * betCents)).toBe(expected[column]);
+    }
+  }
 });

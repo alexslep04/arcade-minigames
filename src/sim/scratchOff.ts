@@ -93,7 +93,7 @@ export function buyScratchTicket(
   const panels = buildPanels(multiplier, rng);
 
   return withPlayer(
-    { ...state, totalCashGambledCents: state.totalCashGambledCents + tier.costCents },
+    state,
     {
       ...player,
       cashCents: player.cashCents - tier.costCents,
@@ -109,7 +109,6 @@ export function buyScratchTicket(
       },
       shiftStats: {
         ...player.shiftStats,
-        cashSpentCents: player.shiftStats.cashSpentCents + tier.costCents,
         casinoNetCents: player.shiftStats.casinoNetCents - tier.costCents,
       },
     },

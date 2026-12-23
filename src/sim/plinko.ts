@@ -24,12 +24,12 @@ export function createInitialPlinkoState(): PlinkoState {
 /**
  * Board geometry in half-bucket units: positions 0..2*(buckets-1), where an
  * even position 2k sits directly above bucket k. Column c drops from position
- * 4c+2 (above bucket 2c+1). Each peg row moves the chip one half-bucket L/R;
+ * 2c+6 (above bucket c+3). Each peg row moves the chip one half-bucket L/R;
  * at a side wall the chip deterministically bounces inward. With 10 rows the
  * final position is always even, so bucketIndex = finalPosition / 2.
  */
 export function plinkoStartPosition(column: number): number {
-  return 4 * column + 2;
+  return 2 * column + 6;
 }
 
 export function rollPlinkoPath(
@@ -38,10 +38,14 @@ export function rollPlinkoPath(
 ): { path: PlinkoDirection[]; bucketIndex: number } {
   const maxPos = 2 * (PLINKO_BUCKETS.length - 1);
   let pos = plinkoStartPosition(column);
+  // Side chutes guide the chip to center before the remaining fair bounces.
+  const guideRows = Math.abs(pos - maxPos / 2);
   const path: PlinkoDirection[] = [];
   for (let row = 0; row < PLINKO_ROWS; row++) {
     let dir: PlinkoDirection = rng() < 0.5 ? 'L' : 'R';
-    if (dir === 'L' && pos <= 0) {
+    if (row < guideRows) {
+      dir = pos < maxPos / 2 ? 'R' : 'L';
+    } else if (dir === 'L' && pos <= 0) {
       dir = 'R';
     } else if (dir === 'R' && pos >= maxPos) {
       dir = 'L';
@@ -75,9 +79,7 @@ export function dropPlinko(
     return state;
   }
   if (
-    !Number.isInteger(betCents) ||
-    betCents < PLINKO_MIN_BET_CENTS ||
-    betCents % 50 !== 0 ||
+    !PLINKO_BETS.includes(betCents) ||
     betCents > player.cashCents
   ) {
     return state;
@@ -90,7 +92,6 @@ export function dropPlinko(
 
   return {
     ...state,
-    totalCashGambledCents: state.totalCashGambledCents + betCents,
     players: {
       ...state.players,
       [playerId]: {
@@ -107,7 +108,6 @@ export function dropPlinko(
         },
         shiftStats: {
           ...player.shiftStats,
-          cashSpentCents: player.shiftStats.cashSpentCents + betCents,
           casinoNetCents: player.shiftStats.casinoNetCents + netDeltaCents,
         },
       },

@@ -148,14 +148,12 @@ export function placeCasinoWarBet(
   // Stake leaves the wallet immediately; payouts are added back on resolution.
   const stats = {
     ...player.shiftStats,
-    cashSpentCents: player.shiftStats.cashSpentCents + betCents,
     casinoNetCents: player.shiftStats.casinoNetCents - betCents,
   };
-  const gambled = state.totalCashGambledCents + betCents;
 
   if (playerRank === dealerRank) {
     return withPlayer(
-      { ...state, totalCashGambledCents: gambled },
+      state,
       {
         ...player,
         cashCents: player.cashCents - betCents,
@@ -168,7 +166,7 @@ export function placeCasinoWarBet(
   const won = playerRank > dealerRank;
   const payoutCents = won ? betCents * 2 : 0;
   return withPlayer(
-    { ...state, totalCashGambledCents: gambled },
+    state,
     {
       ...player,
       cashCents: player.cashCents - betCents + payoutCents,
@@ -237,7 +235,7 @@ export function goToWarCasinoWar(
   const payoutCents = won ? warBetCents * 3 : 0;
 
   return withPlayer(
-    { ...state, totalCashGambledCents: state.totalCashGambledCents + warBetCents },
+    state,
     {
       ...player,
       cashCents: player.cashCents - warBetCents + payoutCents,
@@ -253,7 +251,6 @@ export function goToWarCasinoWar(
       },
       shiftStats: {
         ...player.shiftStats,
-        cashSpentCents: player.shiftStats.cashSpentCents + warBetCents,
         casinoNetCents:
           player.shiftStats.casinoNetCents - warBetCents + payoutCents,
       },

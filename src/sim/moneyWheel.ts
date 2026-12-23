@@ -51,9 +51,7 @@ export function spinMoneyWheel(
     return state;
   }
   if (
-    !Number.isInteger(betCents) ||
-    betCents < MONEY_WHEEL_MIN_BET_CENTS ||
-    betCents % 50 !== 0 ||
+    !MONEY_WHEEL_BETS.includes(betCents) ||
     betCents > player.cashCents
   ) {
     return state;
@@ -68,7 +66,6 @@ export function spinMoneyWheel(
 
   return {
     ...state,
-    totalCashGambledCents: state.totalCashGambledCents + betCents,
     players: {
       ...state.players,
       [playerId]: {
@@ -85,7 +82,6 @@ export function spinMoneyWheel(
         },
         shiftStats: {
           ...player.shiftStats,
-          cashSpentCents: player.shiftStats.cashSpentCents + betCents,
           casinoNetCents: player.shiftStats.casinoNetCents + netDeltaCents,
         },
       },

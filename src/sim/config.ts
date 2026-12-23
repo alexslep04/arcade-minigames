@@ -56,7 +56,7 @@ export const CASINO_WAR_DECK_COUNT = 6;
 /** Symmetric multiplier buckets, left (index 0) to right (index 10). */
 export const PLINKO_BUCKETS: readonly number[] = [10, 5, 2, 1, 0.5, 0, 0.5, 1, 2, 5, 10];
 export const PLINKO_BETS: readonly number[] = [50, 100, 200, 500];
-/** Drop columns 0..4; column c starts above bucket position 2c+1. */
+/** Drop columns 0..4; column c starts above bucket position c+3. */
 export const PLINKO_COLUMNS = 5;
 /** Peg rows; each row bounces the chip half a bucket left or right. */
 export const PLINKO_ROWS = 10;
