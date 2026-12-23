@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import type { MachineId } from '../sim/types';
 import type { AssetRegistry } from './assets';
+import type { MachineSlotInteractableId } from './interactables';
 import type { CabinetAnchor } from './scene';
 
 export type NpcActivity = 'roaming' | 'playing_machine' | 'lounging';
+
+export type OccupiedCabinetId = MachineSlotInteractableId | MachineId;
 
 export interface WaypointXZ {
   x: number;
@@ -18,6 +21,7 @@ export interface WaypointNode {
 }
 
 export interface MachineSpot {
+  slotId: MachineSlotInteractableId;
   machineId: MachineId;
   x: number;
   z: number;
@@ -33,13 +37,14 @@ export interface NpcAgentState {
   targetX: number;
   targetZ: number;
   path: WaypointXZ[];
+  targetSlotId: MachineSlotInteractableId | null;
   targetMachineId: MachineId | null;
   stateTimer: number;
   distracted: boolean;
   animPhase: number;
 }
 
-const CUSTOMER_NPC_COUNT = 10;
+export const CUSTOMER_NPC_COUNT = 14;
 const WALK_SPEED_MPS = 1.6;
 const ARRIVAL_RADIUS_M = 0.15;
 const MACHINE_PICK_CHANCE = 0.55;
@@ -55,6 +60,10 @@ const RETRO_PALETTE: ReadonlyArray<{ shirt: number; hat: number }> = [
   { shirt: 0x3a86ff, hat: 0xff006e },
   { shirt: 0x00f5d4, hat: 0x8338ec },
   { shirt: 0x9b5de5, hat: 0x06d6a0 },
+  { shirt: 0xf15bb5, hat: 0x00bbf9 },
+  { shirt: 0x00e5ff, hat: 0xfb5607 },
+  { shirt: 0x8ac926, hat: 0xff006e },
+  { shirt: 0xff595e, hat: 0xfee440 },
 ];
 
 function shortestAngleDiff(from: number, to: number): number {
@@ -195,10 +204,28 @@ function buildRouteToDestination(
   return route;
 }
 
+function isSpotOccupiedByPlayer(
+  slotId: MachineSlotInteractableId | null,
+  machineId: MachineId | null,
+  occupiedByPlayer: OccupiedCabinetId | null,
+): boolean {
+  if (occupiedByPlayer === null) return false;
+  if (slotId !== null && slotId === occupiedByPlayer) return true;
+  if (
+    !occupiedByPlayer.startsWith('cabinet_') &&
+    machineId !== null &&
+    machineId === occupiedByPlayer
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function assignNpcRoute(
   npc: NpcAgentState,
   destX: number,
   destZ: number,
+  slotId: MachineSlotInteractableId | null,
   machineId: MachineId | null,
   waypoints: readonly WaypointXZ[],
   goalWaypointIndex?: number,
@@ -211,6 +238,7 @@ function assignNpcRoute(
     waypoints,
     goalWaypointIndex,
   );
+  npc.targetSlotId = slotId;
   npc.targetMachineId = machineId;
   if (route.length > 0) {
     npc.targetX = route[0].x;
@@ -240,6 +268,7 @@ function pickFreeWaypoint(
     chosen.wp.x,
     chosen.wp.z,
     null,
+    null,
     waypoints,
     chosen.index,
   );
@@ -250,19 +279,19 @@ function pickNextDestination(
   npc: NpcAgentState,
   waypoints: readonly WaypointXZ[],
   machineSpots: readonly MachineSpot[],
-  occupiedByPlayer: MachineId | null,
-  takenMachines: ReadonlySet<MachineId> | undefined,
+  occupiedByPlayer: OccupiedCabinetId | null,
+  takenSlots: ReadonlySet<string> | undefined,
   rng: () => number,
 ): void {
   const availableSpots = machineSpots.filter(
     (spot) =>
-      spot.machineId !== occupiedByPlayer &&
-      !takenMachines?.has(spot.machineId),
+      !isSpotOccupiedByPlayer(spot.slotId, spot.machineId, occupiedByPlayer) &&
+      !takenSlots?.has(spot.slotId),
   );
 
   if (rng() < MACHINE_PICK_CHANCE && availableSpots.length > 0) {
     const spot = pickRandomItem(availableSpots, rng);
-    assignNpcRoute(npc, spot.x, spot.z, spot.machineId, waypoints);
+    assignNpcRoute(npc, spot.x, spot.z, spot.slotId, spot.machineId, waypoints);
     return;
   }
 
@@ -272,13 +301,14 @@ function pickNextDestination(
 
   if (availableSpots.length > 0) {
     const spot = pickRandomItem(availableSpots, rng);
-    assignNpcRoute(npc, spot.x, spot.z, spot.machineId, waypoints);
+    assignNpcRoute(npc, spot.x, spot.z, spot.slotId, spot.machineId, waypoints);
     return;
   }
 
   npc.targetX = npc.x;
   npc.targetZ = npc.z;
   npc.path = [];
+  npc.targetSlotId = null;
   npc.targetMachineId = null;
 }
 
@@ -299,6 +329,7 @@ export function createCustomerNpcState(
     targetX: spawnX,
     targetZ: spawnZ,
     path: [],
+    targetSlotId: null,
     targetMachineId: null,
     stateTimer: 0,
     distracted: false,
@@ -314,8 +345,8 @@ export function stepNpcAgent(
   dt: number,
   waypoints: readonly WaypointXZ[],
   machineSpots: readonly MachineSpot[],
-  occupiedByPlayer: MachineId | null,
-  takenMachines?: ReadonlySet<MachineId>,
+  occupiedByPlayer: OccupiedCabinetId | null,
+  takenSlots?: ReadonlySet<string>,
   rng: () => number = Math.random,
 ): void {
   if (dt <= 0) return;
@@ -323,9 +354,16 @@ export function stepNpcAgent(
   npc.animPhase += dt;
 
   if (npc.activity === 'playing_machine') {
-    if (occupiedByPlayer !== null && npc.targetMachineId === occupiedByPlayer) {
+    if (
+      isSpotOccupiedByPlayer(
+        npc.targetSlotId,
+        npc.targetMachineId,
+        occupiedByPlayer,
+      )
+    ) {
       npc.activity = 'roaming';
       npc.distracted = false;
+      npc.targetSlotId = null;
       npc.targetMachineId = null;
       if (!pickFreeWaypoint(npc, waypoints, rng)) {
         npc.targetX = npc.x;
@@ -339,13 +377,14 @@ export function stepNpcAgent(
     if (npc.stateTimer <= 0) {
       npc.activity = 'roaming';
       npc.distracted = false;
+      npc.targetSlotId = null;
       npc.targetMachineId = null;
       pickNextDestination(
         npc,
         waypoints,
         machineSpots,
         occupiedByPlayer,
-        takenMachines,
+        takenSlots,
         rng,
       );
     }
@@ -357,13 +396,14 @@ export function stepNpcAgent(
     if (npc.stateTimer <= 0) {
       npc.activity = 'roaming';
       npc.distracted = false;
+      npc.targetSlotId = null;
       npc.targetMachineId = null;
       pickNextDestination(
         npc,
         waypoints,
         machineSpots,
         occupiedByPlayer,
-        takenMachines,
+        takenSlots,
         rng,
       );
     }
@@ -395,28 +435,34 @@ export function stepNpcAgent(
     return;
   }
 
-  const targetId = npc.targetMachineId;
+  const targetSlotId = npc.targetSlotId;
   const matchedSpot =
-    targetId !== null
-      ? machineSpots.find((spot) => spot.machineId === targetId)
+    targetSlotId !== null
+      ? machineSpots.find((spot) => spot.slotId === targetSlotId)
       : undefined;
 
   if (
     matchedSpot &&
-    targetId !== null &&
-    targetId !== occupiedByPlayer &&
-    !takenMachines?.has(targetId)
+    targetSlotId !== null &&
+    !isSpotOccupiedByPlayer(
+      matchedSpot.slotId,
+      matchedSpot.machineId,
+      occupiedByPlayer,
+    ) &&
+    !takenSlots?.has(targetSlotId)
   ) {
     npc.activity = 'playing_machine';
     npc.x = matchedSpot.x;
     npc.z = matchedSpot.z;
     npc.yaw = matchedSpot.yaw;
+    npc.targetMachineId = matchedSpot.machineId;
     npc.distracted = true;
     npc.stateTimer = 8 + rng() * 10;
     return;
   }
 
   npc.activity = 'lounging';
+  npc.targetSlotId = null;
   npc.targetMachineId = null;
   npc.distracted = false;
   npc.stateTimer = 3 + rng() * 5;
@@ -502,7 +548,7 @@ interface NpcEntry {
 }
 
 /**
- * Manages the 10 roaming/playing Customer NPCs and subtle idle animation for the Loan Shark.
+ * Manages the 14 roaming/playing Customer NPCs and subtle idle animation for the Loan Shark.
  */
 export class NpcManager {
   private readonly scene: THREE.Scene;
@@ -545,6 +591,7 @@ export class NpcManager {
         : { x: wp.x, z: wp.z },
     );
     const machineSpots: MachineSpot[] = cabinetAnchors.map((anchor) => ({
+      slotId: anchor.slotId,
       machineId: anchor.machineId,
       x: anchor.position.x,
       z: anchor.position.z,
@@ -552,7 +599,7 @@ export class NpcManager {
     }));
 
     const entries: NpcEntry[] = [];
-    const initialTaken = new Set<MachineId>();
+    const initialTaken = new Set<string>();
 
     for (let i = 0; i < CUSTOMER_NPC_COUNT; i++) {
       const spawn =
@@ -565,8 +612,8 @@ export class NpcManager {
       state.activity = 'lounging';
       state.stateTimer = 0;
       stepNpcAgent(state, 0.01, waypointsXZ, machineSpots, null, initialTaken);
-      if (state.targetMachineId !== null) {
-        initialTaken.add(state.targetMachineId);
+      if (state.targetSlotId !== null) {
+        initialTaken.add(state.targetSlotId);
       }
 
       const mesh = await assets.instantiate('customer_npc');
@@ -594,17 +641,17 @@ export class NpcManager {
     );
   }
 
-  update(dt: number, activePlayerMachine: MachineId | null): void {
+  update(dt: number, activePlayerCabinet: OccupiedCabinetId | null): void {
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
     if (clampedDt <= 0) return;
 
-    const takenByOthers = new Set<MachineId>();
+    const takenByOthers = new Set<string>();
 
     for (const entry of this.entries) {
       takenByOthers.clear();
       for (const other of this.entries) {
-        if (other !== entry && other.state.targetMachineId !== null) {
-          takenByOthers.add(other.state.targetMachineId);
+        if (other !== entry && other.state.targetSlotId !== null) {
+          takenByOthers.add(other.state.targetSlotId);
         }
       }
 
@@ -613,7 +660,7 @@ export class NpcManager {
         clampedDt,
         this.waypoints,
         this.machineSpots,
-        activePlayerMachine,
+        activePlayerCabinet,
         takenByOthers,
       );
 
@@ -641,6 +688,7 @@ export class NpcManager {
     this.machineSpots.length = 0;
     for (const anchor of anchors) {
       this.machineSpots.push({
+        slotId: anchor.slotId,
         machineId: anchor.machineId,
         x: anchor.position.x,
         z: anchor.position.z,
@@ -652,10 +700,11 @@ export class NpcManager {
       const { state } = entry;
       if (
         state.activity === 'playing_machine' ||
-        (state.activity === 'roaming' && state.targetMachineId !== null)
+        (state.activity === 'roaming' && state.targetSlotId !== null)
       ) {
         state.activity = 'roaming';
         state.distracted = false;
+        state.targetSlotId = null;
         state.targetMachineId = null;
         if (!pickFreeWaypoint(state, this.waypoints, Math.random)) {
           state.targetX = state.x;
@@ -667,16 +716,16 @@ export class NpcManager {
   }
 
   /**
-   * Returns the set of arcade machines currently being played by an NPC.
+   * Returns the set of individual cabinet slots (`cabinet_0..39`) currently being played by an NPC.
    */
-  getOccupiedMachines(): ReadonlySet<MachineId> {
-    const occupied = new Set<MachineId>();
+  getOccupiedMachines(): ReadonlySet<string> {
+    const occupied = new Set<string>();
     for (const entry of this.entries) {
       if (
         entry.state.activity === 'playing_machine' &&
-        entry.state.targetMachineId !== null
+        entry.state.targetSlotId !== null
       ) {
-        occupied.add(entry.state.targetMachineId);
+        occupied.add(entry.state.targetSlotId);
       }
     }
     return occupied;

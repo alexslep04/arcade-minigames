@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
+import {
+  ALL_MACHINE_IDS,
+  LOCAL_PLAYER_ID,
+  TOTAL_ARCADE_CABINET_SLOTS,
+} from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, MachineId } from '../../src/sim/types';
 import {
@@ -17,6 +21,7 @@ import {
 import {
   InteractableManager,
   type BlackjackSeatId,
+  type MachineSlotInteractableId,
   type RouletteSeatId,
   type SlotInteractableId,
 } from '../../src/world/interactables';
@@ -24,6 +29,8 @@ import { NpcManager } from '../../src/world/npcs';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
   ArcadeWorld,
+  MANAGER_BOOTH_BOUNDS,
+  RESTROOM_ANNEX_BOUNDS,
   ROOM_DEPTH,
   ROOM_HEIGHT,
   ROOM_WIDTH,
@@ -584,11 +591,13 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
     ];
     const initialAnchors: CabinetAnchor[] = [
       {
+        slotId: 'cabinet_0',
         machineId: 'snake',
         position: new THREE.Vector3(-6.93, 0, -2.3),
         facingYaw: Math.PI / 2,
       },
       {
+        slotId: 'cabinet_1',
         machineId: 'pong_blitz',
         position: new THREE.Vector3(-1.13, 0, -2.3),
         facingYaw: Math.PI / 2,
@@ -609,40 +618,46 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       z: number;
       targetX: number;
       targetZ: number;
+      targetSlotId: MachineSlotInteractableId | null;
       targetMachineId: MachineId | null;
       distracted: boolean;
       stateTimer: number;
     }>;
 
-    // Agent 0: currently playing 'snake'
+    // Agent 0: currently playing 'cabinet_0' ('snake')
     agents[0].activity = 'playing_machine';
+    agents[0].targetSlotId = 'cabinet_0';
     agents[0].targetMachineId = 'snake';
     agents[0].distracted = true;
     agents[0].x = -6.93;
     agents[0].z = -2.3;
     agents[0].stateTimer = 10;
 
-    // Agent 1: roaming toward 'pong_blitz'
+    // Agent 1: roaming toward 'cabinet_1' ('pong_blitz')
     agents[1].activity = 'roaming';
+    agents[1].targetSlotId = 'cabinet_1';
     agents[1].targetMachineId = 'pong_blitz';
     agents[1].targetX = -1.13;
     agents[1].targetZ = -2.3;
 
     // Agent 2: lounging (not machine-bound)
     agents[2].activity = 'lounging';
+    agents[2].targetSlotId = null;
     agents[2].targetMachineId = null;
     agents[2].distracted = false;
     agents[2].stateTimer = 4;
 
-    expect(manager.getOccupiedMachines().has('snake')).toBe(true);
+    expect(manager.getOccupiedMachines().has('cabinet_0')).toBe(true);
 
     const reshuffledAnchors: CabinetAnchor[] = [
       {
+        slotId: 'cabinet_0',
         machineId: 'pong_blitz',
         position: new THREE.Vector3(-6.93, 0, -2.3),
         facingYaw: Math.PI / 2,
       },
       {
+        slotId: 'cabinet_1',
         machineId: 'snake',
         position: new THREE.Vector3(-1.13, 0, -2.3),
         facingYaw: Math.PI / 2,
@@ -653,6 +668,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
 
     // Both machine-bound NPCs were cleanly reset to roaming toward valid waypoints
     expect(agents[0].activity).toBe('roaming');
+    expect(agents[0].targetSlotId).toBeNull();
     expect(agents[0].targetMachineId).toBeNull();
     expect(agents[0].distracted).toBe(false);
     expect(
@@ -662,6 +678,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
     ).toBe(true);
 
     expect(agents[1].activity).toBe('roaming');
+    expect(agents[1].targetSlotId).toBeNull();
     expect(agents[1].targetMachineId).toBeNull();
     expect(agents[1].distracted).toBe(false);
     expect(
@@ -677,20 +694,23 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
     manager.dispose();
   });
 
-  it('ArcadeWorld.applyMachineSlotAssignment skips matching assignments, disposes old GPU resources, updates interactables, liveScreenTargets, and cabinetAnchors', async () => {
+  it('ArcadeWorld.applyMachineSlotAssignment registers cabinet_0..39 via registerMachineSlot, disposes old GPU resources, isolates duplicate slots, and updates liveScreenTargets & cabinetAnchors', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
       const assetRegistry = new AssetRegistry();
       const interactables = new InteractableManager();
       const liveScreenTargets = new Map<
-        MachineId | SlotInteractableId,
+        MachineSlotInteractableId | SlotInteractableId,
         THREE.Object3D
       >();
       const slotProp = new THREE.Group();
       liveScreenTargets.set('slots_0', slotProp);
 
-      const machineSlots: MachineSlotTransform[] = ALL_MACHINE_IDS.map(
+      const initial40: MachineId[] = [...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS];
+      expect(initial40).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
+
+      const machineSlots: MachineSlotTransform[] = initial40.map(
         (_id, idx) => ({
           x: idx * 2,
           z: 0,
@@ -699,18 +719,19 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       );
 
       const initialCabinets = await Promise.all(
-        ALL_MACHINE_IDS.map((machineId, idx) =>
-          assetRegistry
+        initial40.map((machineId, idx) => {
+          const slotId = `cabinet_${idx}` as MachineSlotInteractableId;
+          return assetRegistry
             .instantiate(MACHINE_ASSET_ID[machineId])
             .then((obj) => {
               obj.position.set(machineSlots[idx].x, 0, machineSlots[idx].z);
               obj.rotation.y = machineSlots[idx].rotY;
               scene.add(obj);
-              interactables.register(machineId, obj);
-              liveScreenTargets.set(machineId, obj);
-              return { machineId, object: obj };
-            }),
-        ),
+              interactables.registerMachineSlot(slotId, machineId, obj);
+              liveScreenTargets.set(slotId, obj);
+              return { slotId, machineId, object: obj };
+            });
+        }),
       );
 
       const worldStub = Object.assign(Object.create(ArcadeWorld.prototype), {
@@ -719,26 +740,30 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         interactables,
         liveScreenTargets,
         machineSlots,
-        cabinetAnchors: ALL_MACHINE_IDS.map((machineId, idx) => ({
+        cabinetAnchors: initial40.map((machineId, idx) => ({
+          slotId: `cabinet_${idx}` as MachineSlotInteractableId,
           machineId,
           position: new THREE.Vector3(machineSlots[idx].x, 0, 0),
           facingYaw: 0,
         })),
         placedCabinets: initialCabinets,
-        targetMachineAssignment: [...ALL_MACHINE_IDS],
+        targetMachineAssignment: [...initial40],
         assignmentEpoch: 0,
       }) as ArcadeWorld;
+
+      expect(worldStub.getSlotMachineId('cabinet_0')).toBe(initial40[0]);
+      expect(worldStub.getSlotMachineId('cabinet_39')).toBe(initial40[39]);
 
       // No-op when assignment matches element-for-element -> returns false
       const firstObjBefore = initialCabinets[0].object;
       const noopApplied = await worldStub.applyMachineSlotAssignment([
-        ...ALL_MACHINE_IDS,
+        ...initial40,
       ]);
       expect(noopApplied).toBe(false);
-      expect(liveScreenTargets.get(ALL_MACHINE_IDS[0])).toBe(firstObjBefore);
+      expect(liveScreenTargets.get('cabinet_0')).toBe(firstObjBefore);
 
-      // Bind a live screen texture to the first cabinet and spy on disposal
-      bindLiveScreenTexture(firstObjBefore, createMockCanvas());
+      // Bind a live screen texture to cabinet_0 only (not cabinet_20 even though both are 'snake')
+      worldStub.setLiveCabinetScreen('cabinet_0', createMockCanvas());
       let liveTex: THREE.CanvasTexture | null = null;
       let attractTex: THREE.Texture | null = null;
       let firstGeo: THREE.BufferGeometry | null = null;
@@ -758,7 +783,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       const geoDisposeSpy = vi.spyOn(firstGeo!, 'dispose');
 
       // Reversed assignment forces full replacement -> returns true
-      const reversed: MachineId[] = [...ALL_MACHINE_IDS].reverse();
+      const reversed: MachineId[] = [...initial40].reverse();
       const applied = await worldStub.applyMachineSlotAssignment(reversed);
       expect(applied).toBe(true);
 
@@ -773,20 +798,22 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
 
       // New cabinet objects & anchors match the reversed assignment at fixed slot coordinates
       const newAnchors = worldStub.getCabinetAnchors();
-      expect(newAnchors).toHaveLength(reversed.length);
+      expect(newAnchors).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
+      expect(newAnchors[0].slotId).toBe('cabinet_0');
       expect(newAnchors[0].machineId).toBe(reversed[0]);
-      expect(liveScreenTargets.get(reversed[0])).not.toBe(firstObjBefore);
+      expect(worldStub.getSlotMachineId('cabinet_0')).toBe(reversed[0]);
+      expect(liveScreenTargets.get('cabinet_0')).not.toBe(firstObjBefore);
       expect(
-        liveScreenTargets.get(reversed[0])?.userData.interactableId,
-      ).toBe(reversed[0]);
+        liveScreenTargets.get('cabinet_0')?.userData.interactableId,
+      ).toBe('cabinet_0');
       expect(newAnchors[0].position.x).toBeCloseTo(
         machineSlots[0].x + Math.sin(machineSlots[0].rotY) * 1.18,
         5,
       );
 
       // Superseded concurrent call returns false and leaves the newer assignment active
-      const rotated: MachineId[] = [...ALL_MACHINE_IDS.slice(1), ALL_MACHINE_IDS[0]];
-      const stalePromise = worldStub.applyMachineSlotAssignment([...ALL_MACHINE_IDS]);
+      const rotated: MachineId[] = [...initial40.slice(1), initial40[0]];
+      const stalePromise = worldStub.applyMachineSlotAssignment([...initial40]);
       const newerPromise = worldStub.applyMachineSlotAssignment(rotated);
       const [staleApplied, newerApplied] = await Promise.all([
         stalePromise,
@@ -796,20 +823,10 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       expect(newerApplied).toBe(true);
       expect(worldStub.getCabinetAnchors()[0].machineId).toBe(rotated[0]);
 
-      // Accepts assignment.length >= machineSlots.length (e.g. 40-slot duplicate list sliced to available slots)
-      const doubleAssignment: MachineId[] = [
-        ...ALL_MACHINE_IDS,
-        ...ALL_MACHINE_IDS,
-      ];
-      const slicedApplied =
-        await worldStub.applyMachineSlotAssignment(doubleAssignment);
-      expect(slicedApplied).toBe(true);
-      expect(worldStub.getCabinetAnchors()).toHaveLength(machineSlots.length);
-
-      // Validation rejects assignments shorter than available slot count
+      // Validation rejects assignments shorter than available 40-slot count
       await expect(
         worldStub.applyMachineSlotAssignment(['snake']),
-      ).rejects.toThrow(/Expected at least 20 machine IDs/);
+      ).rejects.toThrow(/Expected at least 40 machine IDs/);
     } finally {
       mockDoc.restore();
     }
@@ -916,5 +933,144 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
 
     baccaratTable.dispose();
     diceTable.dispose();
+  });
+
+  it('defines exterior half-size 5-stall Restroom annex strictly outside x = -31 and 4-sided enclosed Manager booth + adjacent Prize Counter', () => {
+    // Exterior Restroom Annex: x ∈ [-37.5, -31.0], z ∈ [-16.0, -5.0] (71.5 m², half of old 140 m²)
+    expect(RESTROOM_ANNEX_BOUNDS.minX).toBe(-37.5);
+    expect(RESTROOM_ANNEX_BOUNDS.maxX).toBe(-31.0);
+    expect(RESTROOM_ANNEX_BOUNDS.minZ).toBe(-16.0);
+    expect(RESTROOM_ANNEX_BOUNDS.maxZ).toBe(-5.0);
+    expect(RESTROOM_ANNEX_BOUNDS.doorZMin).toBe(-11.4);
+    expect(RESTROOM_ANNEX_BOUNDS.doorZMax).toBe(-9.6);
+    expect(RESTROOM_ANNEX_BOUNDS.stallCount).toBe(5);
+    const annexArea =
+      (RESTROOM_ANNEX_BOUNDS.maxX - RESTROOM_ANNEX_BOUNDS.minX) *
+      (RESTROOM_ANNEX_BOUNDS.maxZ - RESTROOM_ANNEX_BOUNDS.minZ);
+    expect(annexArea).toBeCloseTo(71.5, 4);
+    expect(RESTROOM_ANNEX_BOUNDS.maxX).toBeLessThanOrEqual(-ROOM_WIDTH / 2);
+
+    // 4-Sided Enclosed Manager Booth + Adjacent Prize Counter
+    expect(MANAGER_BOOTH_BOUNDS.minX).toBe(-10.6);
+    expect(MANAGER_BOOTH_BOUNDS.maxX).toBe(-5.6);
+    expect(MANAGER_BOOTH_BOUNDS.minZ).toBe(-16.0);
+    expect(MANAGER_BOOTH_BOUNDS.maxZ).toBe(-13.4);
+    expect(MANAGER_BOOTH_BOUNDS.managerX).toBeGreaterThan(MANAGER_BOOTH_BOUNDS.minX);
+    expect(MANAGER_BOOTH_BOUNDS.managerX).toBeLessThan(MANAGER_BOOTH_BOUNDS.maxX);
+    expect(MANAGER_BOOTH_BOUNDS.managerZ).toBeGreaterThan(MANAGER_BOOTH_BOUNDS.minZ);
+    expect(MANAGER_BOOTH_BOUNDS.managerZ).toBeLessThan(MANAGER_BOOTH_BOUNDS.maxZ);
+
+    // Manager reachable over North front counter within 3.0m interact range
+    const playerFrontZ = MANAGER_BOOTH_BOUNDS.minZ - 0.18 - 0.35;
+    expect(Math.abs(MANAGER_BOOTH_BOUNDS.managerZ - playerFrontZ)).toBeLessThan(2.2);
+
+    // Prize Counter immediately adjacent to West side of Manager booth
+    expect(MANAGER_BOOTH_BOUNDS.prizeX).toBe(-12.2);
+    expect(MANAGER_BOOTH_BOUNDS.prizeZ).toBe(-14.6);
+    expect(MANAGER_BOOTH_BOUNDS.minX - MANAGER_BOOTH_BOUNDS.prizeX).toBeLessThan(2.0);
+  });
+
+  it('populates 40 playable cabinet slots (cabinet_0..39), floor collider [-39, 32] top at y=-0.05, 5 walk-in restroom stalls, 4-sided Manager booth, and rich decor (16+ trees, 12+ pillars)', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const scene = new THREE.Scene();
+      const staticBoxes: Array<{
+        x: number;
+        y: number;
+        z: number;
+        hx: number;
+        hy: number;
+        hz: number;
+      }> = [];
+      const physicsStub = {
+        addStaticBox: vi.fn(
+          (x: number, y: number, z: number, hx: number, hy: number, hz: number) => {
+            staticBoxes.push({ x, y, z, hx, hy, hz });
+            return { id: staticBoxes.length };
+          },
+        ),
+        setColliderEnabled: vi.fn(),
+      };
+      const assets = new AssetRegistry();
+      const instantiateSpy = vi.spyOn(assets, 'instantiate');
+      const interactables = new InteractableManager();
+      const quotaBoard = new QuotaBoard();
+      const doors = new Map();
+
+      // Invoke static builders directly to verify exact runtime geometry & colliders
+      const worldClass = ArcadeWorld as unknown as {
+        buildRoomShell: (s: THREE.Scene, p: unknown, i: InteractableManager) => void;
+        buildZonePartitions: (
+          s: THREE.Scene,
+          p: unknown,
+          i: InteractableManager,
+          d: Map<string, unknown>,
+        ) => void;
+        populateArcade: (
+          s: THREE.Scene,
+          p: unknown,
+          a: AssetRegistry,
+          i: InteractableManager,
+          q: QuotaBoard,
+          d: Map<string, unknown>,
+        ) => Promise<{
+          machineSlots: MachineSlotTransform[];
+          cabinetAnchors: CabinetAnchor[];
+          liveScreenTargets: Map<string, THREE.Object3D>;
+          doors: Map<string, unknown>;
+        }>;
+      };
+
+      worldClass.buildRoomShell(scene, physicsStub, interactables);
+      worldClass.buildZonePartitions(scene, physicsStub, interactables, doors);
+      const populated = await worldClass.populateArcade(
+        scene,
+        physicsStub,
+        assets,
+        interactables,
+        quotaBoard,
+        doors,
+      );
+
+      // 1. Floor collider top strictly at y = -0.05 spanning x ∈ [-39, 32], z ∈ [-24, 24]
+      const floorCollider = staticBoxes[0];
+      expect(floorCollider.y + floorCollider.hy).toBeCloseTo(-0.05, 5);
+      expect(floorCollider.x - floorCollider.hx).toBeCloseTo(-39, 5);
+      expect(floorCollider.x + floorCollider.hx).toBeCloseTo(32, 5);
+      expect(floorCollider.z - floorCollider.hz).toBeCloseTo(-24, 5);
+      expect(floorCollider.z + floorCollider.hz).toBeCloseTo(24, 5);
+
+      // 2. Exactly 40 playable cabinet slots (cabinet_0..39) with per-slot liveScreenTargets & anchors
+      expect(populated.machineSlots).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
+      expect(populated.cabinetAnchors).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
+      for (let i = 0; i < TOTAL_ARCADE_CABINET_SLOTS; i++) {
+        const slotId = `cabinet_${i}` as MachineSlotInteractableId;
+        expect(populated.cabinetAnchors[i].slotId).toBe(slotId);
+        expect(interactables.getSlotMachineId(slotId)).toBe(
+          populated.cabinetAnchors[i].machineId,
+        );
+        expect(populated.liveScreenTargets.has(slotId)).toBe(true);
+      }
+
+      // 3. All 5 walk-in restroom stall doors + exterior restroom entrance door
+      expect(doors.has('restroom_door')).toBe(true);
+      for (let s = 0; s < 5; s++) {
+        expect(doors.has(`stall_door_${s}`)).toBe(true);
+      }
+
+      // 4. Rich environmental decor counts: 16+ potted trees, 12+ neon pillars
+      const plantCalls = instantiateSpy.mock.calls.filter(
+        (c) => c[0] === 'potted_plant',
+      );
+      const pillarCalls = instantiateSpy.mock.calls.filter(
+        (c) => c[0] === 'neon_pillar',
+      );
+      expect(plantCalls.length).toBeGreaterThanOrEqual(16);
+      expect(pillarCalls.length).toBeGreaterThanOrEqual(12);
+
+      quotaBoard.dispose();
+    } finally {
+      mockDoc.restore();
+    }
   });
 });
