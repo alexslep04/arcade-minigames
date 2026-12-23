@@ -823,10 +823,13 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       expect(newerApplied).toBe(true);
       expect(worldStub.getCabinetAnchors()[0].machineId).toBe(rotated[0]);
 
-      // Validation rejects assignments shorter than available 40-slot count
+      // Validation rejects assignments not matching exact 40-slot count
       await expect(
         worldStub.applyMachineSlotAssignment(['snake']),
-      ).rejects.toThrow(/Expected at least 40 machine IDs/);
+      ).rejects.toThrow(/Expected 40 machine IDs/);
+      await expect(
+        worldStub.applyMachineSlotAssignment([...initial40, 'snake']),
+      ).rejects.toThrow(/Expected 40 machine IDs/);
     } finally {
       mockDoc.restore();
     }
@@ -951,8 +954,8 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(RESTROOM_ANNEX_BOUNDS.maxX).toBeLessThanOrEqual(-ROOM_WIDTH / 2);
 
     // 4-Sided Enclosed Manager Booth + Adjacent Prize Counter
-    expect(MANAGER_BOOTH_BOUNDS.minX).toBe(-10.6);
-    expect(MANAGER_BOOTH_BOUNDS.maxX).toBe(-5.6);
+    expect(MANAGER_BOOTH_BOUNDS.minX).toBe(-10.0);
+    expect(MANAGER_BOOTH_BOUNDS.maxX).toBe(-6.2);
     expect(MANAGER_BOOTH_BOUNDS.minZ).toBe(-16.0);
     expect(MANAGER_BOOTH_BOUNDS.maxZ).toBe(-13.4);
     expect(MANAGER_BOOTH_BOUNDS.managerX).toBeGreaterThan(MANAGER_BOOTH_BOUNDS.minX);
@@ -960,12 +963,16 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(MANAGER_BOOTH_BOUNDS.managerZ).toBeGreaterThan(MANAGER_BOOTH_BOUNDS.minZ);
     expect(MANAGER_BOOTH_BOUNDS.managerZ).toBeLessThan(MANAGER_BOOTH_BOUNDS.maxZ);
 
-    // Manager reachable over North front counter within 3.0m interact range
+    // Manager reachable over North, East, and West counter edges comfortably within 2.5m (< 3.0m interact range)
     const playerFrontZ = MANAGER_BOOTH_BOUNDS.minZ - 0.18 - 0.35;
+    const playerEastX = MANAGER_BOOTH_BOUNDS.maxX + 0.18 + 0.35;
+    const playerWestX = MANAGER_BOOTH_BOUNDS.minX - 0.18 - 0.35;
     expect(Math.abs(MANAGER_BOOTH_BOUNDS.managerZ - playerFrontZ)).toBeLessThan(2.2);
+    expect(Math.abs(playerEastX - MANAGER_BOOTH_BOUNDS.managerX)).toBeLessThan(2.5);
+    expect(Math.abs(MANAGER_BOOTH_BOUNDS.managerX - playerWestX)).toBeLessThan(2.5);
 
     // Prize Counter immediately adjacent to West side of Manager booth
-    expect(MANAGER_BOOTH_BOUNDS.prizeX).toBe(-12.2);
+    expect(MANAGER_BOOTH_BOUNDS.prizeX).toBe(-11.6);
     expect(MANAGER_BOOTH_BOUNDS.prizeZ).toBe(-14.6);
     expect(MANAGER_BOOTH_BOUNDS.minX - MANAGER_BOOTH_BOUNDS.prizeX).toBeLessThan(2.0);
   });

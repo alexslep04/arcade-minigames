@@ -377,6 +377,36 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
     }
     expect(loungeCrossings).toBe(1);
 
+    // Verify Island 1 East-facing cabinet anchors (cabinet_4..7 at x = -6.27) resolve to a nearest
+    // waypoint strictly East of Island 1 (x > -6.27) so anchor legs never clip through Island 1.
+    const island1Aabb = { minX: -9.05, maxX: -6.95, minZ: -9.6, maxZ: -2.4 };
+    for (const cz of [-8.7, -6.9, -5.1, -3.3]) {
+      const anchorX = -6.27;
+      let nearestIdx = 0;
+      let nearestDistSq = Infinity;
+      for (let i = 0; i < graph.length; i++) {
+        const dSq = (graph[i].x - anchorX) ** 2 + (graph[i].z - cz) ** 2;
+        if (dSq < nearestDistSq) {
+          nearestDistSq = dSq;
+          nearestIdx = i;
+        }
+      }
+      const nearest = graph[nearestIdx];
+      expect(nearest.x).toBeGreaterThan(anchorX);
+      expect(
+        segmentIntersectsAabb(
+          anchorX,
+          cz,
+          nearest.x,
+          nearest.z,
+          island1Aabb.minX,
+          island1Aabb.maxX,
+          island1Aabb.minZ,
+          island1Aabb.maxZ,
+        ),
+      ).toBe(false);
+    }
+
     // Spawn an NPC at Lobby node 0 (-1.0, -19.5) and force it to choose Lounge node (19.2, -11.5)
     const lobbyNode = graph[0];
     const loungeNodeIdx = graph.findIndex((n) => n.x === 19.2 && n.z === -11.5);

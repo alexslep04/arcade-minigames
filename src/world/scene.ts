@@ -63,12 +63,12 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
 
     // Zone 2: Central Retro Arcade Hall (x ∈ [-15, 13], z ∈ [-13, 15])
     // North Cross Promenade (z = -11.0)
-    /* 5  */ { x: -1.0, z: -11.0, neighbors: [3, 6, 7, 9] },
+    /* 5  */ { x: -1.0, z: -11.0, neighbors: [3, 6, 7, 9, 35] },
     /* 6  */ { x: -11.0, z: -11.0, neighbors: [5, 8, 17] },
     /* 7  */ { x: 9.5, z: -11.0, neighbors: [5, 10] },
     // Mid-Hall Cross Promenade (z = 0.0, aligned with East Corridor archway)
     /* 8  */ { x: -11.0, z: 0.0, neighbors: [6, 9, 11, 18] },
-    /* 9  */ { x: -1.0, z: 0.0, neighbors: [5, 8, 10, 12] },
+    /* 9  */ { x: -1.0, z: 0.0, neighbors: [5, 8, 10, 12, 36] },
     /* 10 */ { x: 9.5, z: 0.0, neighbors: [7, 9, 13, 23] },
     // South-Hall Cross Promenade (z = 12.0, aligned with Bar East archway)
     /* 11 */ { x: -11.0, z: 12.0, neighbors: [8, 12, 14, 20] },
@@ -110,6 +110,10 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
     /* 32 */ { x: 19.2, z: 8.0, neighbors: [24, 31, 33] },
     /* 33 */ { x: 19.2, z: 16.5, neighbors: [32, 34] },
     /* 34 */ { x: 27.2, z: 16.5, neighbors: [31, 33] },
+
+    // Island 1 East-side aisle (ensures cabinet_4..7 anchors at x = -6.27 route East of Island 1)
+    /* 35 */ { x: -4.2, z: -9.5, neighbors: [5, 36] },
+    /* 36 */ { x: -4.2, z: -4.5, neighbors: [9, 35] },
   ];
 }
 
@@ -139,13 +143,13 @@ export const RESTROOM_ANNEX_BOUNDS = {
 } as const;
 
 export const MANAGER_BOOTH_BOUNDS = {
-  minX: -10.6,
-  maxX: -5.6,
+  minX: -10.0,
+  maxX: -6.2,
   minZ: -16.0,
   maxZ: -13.4,
   managerX: -8.1,
   managerZ: -14.7,
-  prizeX: -12.2,
+  prizeX: -11.6,
   prizeZ: -14.6,
 } as const;
 
@@ -1173,16 +1177,16 @@ export class ArcadeWorld {
       metalness: 0.3,
     });
 
-    // Annex North wall: z = -16.0, x ∈ [-37.5, -31.0]
+    // Annex North wall: z = -16.0, x ∈ [-37.84, -31.00] (flush with x = -31.0 and NW exterior corner)
     const bathNorthWall = new THREE.Mesh(
       new THREE.BoxGeometry(annexW + 0.34, annexHeight, 0.34),
       bathWallMat,
     );
-    bathNorthWall.position.set(annexCenterX, annexHeight / 2, annexMinZ - 0.17);
+    bathNorthWall.position.set(annexCenterX - 0.17, annexHeight / 2, annexMinZ - 0.17);
     scene.add(bathNorthWall);
     interactables.registerOccluder(bathNorthWall);
     physics.addStaticBox(
-      annexCenterX,
+      annexCenterX - 0.17,
       annexHeight / 2,
       annexMinZ - 0.17,
       (annexW + 0.34) / 2,
@@ -1190,16 +1194,16 @@ export class ArcadeWorld {
       0.17,
     );
 
-    // Annex South wall: z = -5.0, x ∈ [-37.5, -31.0]
+    // Annex South wall: z = -5.0, x ∈ [-37.84, -31.00] (flush with x = -31.0 and SW exterior corner)
     const bathSouthWall = new THREE.Mesh(
       new THREE.BoxGeometry(annexW + 0.34, annexHeight, 0.34),
       bathWallMat,
     );
-    bathSouthWall.position.set(annexCenterX, annexHeight / 2, annexMaxZ + 0.17);
+    bathSouthWall.position.set(annexCenterX - 0.17, annexHeight / 2, annexMaxZ + 0.17);
     scene.add(bathSouthWall);
     interactables.registerOccluder(bathSouthWall);
     physics.addStaticBox(
-      annexCenterX,
+      annexCenterX - 0.17,
       annexHeight / 2,
       annexMaxZ + 0.17,
       (annexW + 0.34) / 2,
@@ -1804,7 +1808,7 @@ export class ArcadeWorld {
     } = MANAGER_BOOTH_BOUNDS;
     const mbCenterX = (mbMinX + mbMaxX) / 2; // -8.1
     const mbCenterZ = (mbMinZ + mbMaxZ) / 2; // -14.7
-    const mbWidth = mbMaxX - mbMinX; // 5.0
+    const mbWidth = mbMaxX - mbMinX; // 3.8
     const mbDepth = mbMaxZ - mbMinZ; // 2.6
     const counterH = 1.06;
     const counterT = 0.36;
@@ -2634,33 +2638,31 @@ export class ArcadeWorld {
   async applyMachineSlotAssignment(
     assignment: readonly MachineId[],
   ): Promise<boolean> {
-    if (assignment.length < this.machineSlots.length) {
+    if (assignment.length !== this.machineSlots.length) {
       throw new Error(
-        `Expected at least ${this.machineSlots.length} machine IDs for cabinet slots, got ${assignment.length}`,
+        `Expected ${this.machineSlots.length} machine IDs for cabinet slots, got ${assignment.length}`,
       );
     }
 
-    const effectiveAssignment = assignment.slice(0, this.machineSlots.length);
-
     const matchesTarget =
-      this.targetMachineAssignment.length === effectiveAssignment.length &&
+      this.targetMachineAssignment.length === assignment.length &&
       this.targetMachineAssignment.every(
-        (id, idx) => id === effectiveAssignment[idx],
+        (id, idx) => id === assignment[idx],
       );
     const matchesPlaced =
-      this.placedCabinets.length === effectiveAssignment.length &&
+      this.placedCabinets.length === assignment.length &&
       this.placedCabinets.every(
-        (cab, idx) => cab.machineId === effectiveAssignment[idx],
+        (cab, idx) => cab.machineId === assignment[idx],
       );
     if (matchesTarget && matchesPlaced) {
       return false;
     }
 
     const epoch = ++this.assignmentEpoch;
-    this.targetMachineAssignment = [...effectiveAssignment];
+    this.targetMachineAssignment = [...assignment];
 
     const newCabinets = await Promise.all(
-      effectiveAssignment.map((machineId) =>
+      assignment.map((machineId) =>
         this.assetRegistry.instantiate(MACHINE_ASSET_ID[machineId]),
       ),
     );
@@ -2685,8 +2687,8 @@ export class ArcadeWorld {
     this.placedCabinets.length = 0;
     this.cabinetAnchors.length = 0;
 
-    for (let i = 0; i < effectiveAssignment.length; i++) {
-      const machineId = effectiveAssignment[i];
+    for (let i = 0; i < assignment.length; i++) {
+      const machineId = assignment[i];
       const slotId = `cabinet_${i}` as MachineSlotInteractableId;
       const slot = this.machineSlots[i];
       const cab = newCabinets[i];
