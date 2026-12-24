@@ -2399,6 +2399,24 @@ body {
 .stealth-panel .inventory-equip[disabled] { opacity: 0.55; border-style: dashed; }
 .inventory-hint { flex-basis: 100%; color: #bbc4dc; font-size: 12px; }
 
+/* Job Board and shift job tracker */
+.job-board-panel { width: min(94vw, 560px); }
+.job-row { display: flex; gap: 10px; text-align: left; }
+.job-row--done, .job-row--failed { opacity: 0.65; }
+.job-row--failed b { color: #ff94a5; }
+.job-bonus { margin: 0; color: #ffdd63; }
+.hud-jobs {
+  width: fit-content;
+  padding: 4px 11px;
+  border: 1px solid #56f4df99;
+  border-radius: 999px;
+  background: #0b1022cc;
+  color: #dae2ff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.hud-jobs.is-hidden { display: none; }
+
 .pocket-track {
   display: flex;
   position: relative;

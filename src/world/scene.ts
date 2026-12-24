@@ -2233,6 +2233,38 @@ export class ArcadeWorld {
     deskMonitor.position.set(mbMaxX - 0.85, counterH + 0.24, mbMinZ);
     scene.add(deskMonitor);
 
+    // Cork Job Board on the outside of the north counter wall, under its neon trim.
+    const boardW = 1.1;
+    const boardH = 0.68;
+    const boardD = 0.05;
+    const boardX = managerX + 1.2;
+    const boardY = 0.52;
+    const boardZ = mbMinZ - counterT / 2 - boardD / 2;
+    const jobBoard = new THREE.Group();
+    jobBoard.name = 'job_board';
+    // The cork sits 2 mm back so the notes on its face stay inside the collider.
+    const cork = new THREE.Mesh(
+      new THREE.BoxGeometry(boardW, boardH, boardD - 0.002),
+      new THREE.MeshStandardMaterial({ color: 0xa9743f, roughness: 0.95 }),
+    );
+    cork.position.z = 0.001;
+    jobBoard.add(cork);
+    // Pinned notes: one per shift job, plus a header strip.
+    const noteMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
+    const addNote = (x: number, y: number, w: number, h: number, mat: THREE.Material) => {
+      const note = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      note.position.set(x, y, -boardD / 2);
+      note.rotation.y = Math.PI;
+      jobBoard.add(note);
+    };
+    addNote(0, 0.24, 0.9, 0.09, boothNeonCyan);
+    for (const x of [-0.36, -0.12, 0.12, 0.36]) addNote(x, -0.05, 0.19, 0.34, noteMat);
+    jobBoard.position.set(boardX, boardY, boardZ);
+    scene.add(jobBoard);
+    interactables.registerOccluder(jobBoard);
+    interactables.register('job_board', jobBoard);
+    physics.addStaticBox(boardX, boardY, boardZ, boardW / 2, boardH / 2, boardD / 2);
+
     const managerNpc = await assets.instantiate('manager_npc');
     managerNpc.position.set(managerX, 0, managerZ);
     managerNpc.rotation.y = Math.PI;

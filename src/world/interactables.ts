@@ -97,7 +97,8 @@ export type InteractableId =
   | DiceDirectId
   | SlotInteractableId
   | 'loan_shark'
-  | 'bartender';
+  | 'bartender'
+  | 'job_board';
 
 export interface InteractableHit {
   id: InteractableId;
@@ -540,6 +541,11 @@ export class InteractableManager {
         prompt: isOpen ? `[E] Close ${doorLabel}` : `[E] Open ${doorLabel}`,
         actionable: true,
       };
+    }
+
+    // Readable before the shift starts as well as during it.
+    if (id === 'job_board') {
+      return { id, prompt: '[E] Job Board', actionable: true };
     }
 
     if (id === 'loan_shark') {

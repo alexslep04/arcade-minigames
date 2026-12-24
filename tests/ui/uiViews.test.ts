@@ -217,6 +217,34 @@ describe('HudView objective', () => {
   });
 });
 
+describe('HudView jobs tracker', () => {
+  it('renders Jobs N/4, skips identical writes and hides on null', () => {
+    const { container } = createContainer();
+    const hud = new HudView();
+    hud.mount(container as unknown as HTMLElement);
+    const state = createInitialState(() => 0.5);
+    const draw = (jobs: { done: number; total: number } | null) =>
+      hud.update(state, LOCAL_PLAYER_ID, null, false, { jobs });
+    const tracker = container.findOne((el) => el.classList.contains('hud-jobs'))!;
+    expect(tracker.classList.contains('is-hidden')).toBe(true);
+
+    let writes = 0;
+    let text = '';
+    Object.defineProperty(tracker, 'textContent', {
+      get: () => text,
+      set: (value: string) => { writes++; text = value; },
+    });
+    draw({ done: 1, total: 4 });
+    expect(tracker.textContent).toBe('Jobs 1/4');
+    expect(tracker.classList.contains('is-hidden')).toBe(false);
+    draw({ done: 1, total: 4 });
+    expect(writes).toBe(1);
+    draw(null);
+    expect(tracker.classList.contains('is-hidden')).toBe(true);
+    expect(tracker.textContent).toBe('');
+  });
+});
+
 describe('UpgradeShopModal', () => {
   it('formats ticket balances and aggressive upgrade costs with toLocaleString and shows pips + next-level summary', () => {
     const { container } = createContainer();
@@ -395,6 +423,29 @@ describe('ShiftReportModal', () => {
     expect(
       container.findAll((el) => el.classList.contains('report-sub-row')),
     ).toHaveLength(0);
+  });
+
+  it('renders the jobs row, and the manager line only when job cash was pocketed', () => {
+    const { container } = createContainer();
+    const modal = new ShiftReportModal();
+    modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+    const state = createInitialState(() => 0.5);
+    const report: ShiftReport = {
+      shift: 1, quota: 500, quotaMet: true, ticketsBeforeDeduction: 500, excessTicketsBanked: 0,
+      cashCarriedOverCents: 0, timeRemainingSeconds: 0, ticketsEarned: 0,
+      machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
+      casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
+      freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', meritRaiseNote: 'M',
+      jobsCompleted: 3, jobsTotal: state.jobs.list.length, jobCashPocketedCents: 0,
+    };
+    const line = 'Manager: "That coin box came back light. No bonus for you."';
+
+    modal.showReport(report);
+    expect(container.textContent).toContain('Jobs 3/4');
+    expect(container.textContent).not.toContain(line);
+
+    modal.showReport({ ...report, jobCashPocketedCents: 200 });
+    expect(container.textContent).toContain(line);
   });
 
   it('shows struggling-arcade termination copy and formatted stats on showFired', () => {

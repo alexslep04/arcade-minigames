@@ -91,6 +91,8 @@ export interface HudUpdateOptions {
    * arrow: 0 is dead ahead, positive is clockwise; null hides the arrow.
    */
   objective?: { text: string; bearingRad: number | null } | null;
+  /** Shift job tracker ("Jobs N/4"); null or omitted hides it. */
+  jobs?: { done: number; total: number } | null;
 }
 
 export class HudView {
@@ -107,6 +109,8 @@ export class HudView {
   private staminaFillEl: HTMLDivElement | null = null;
   private buffsRowEl: HTMLDivElement | null = null;
   private lastBuffsSignature: string | null = null;
+  private jobsEl: HTMLSpanElement | null = null;
+  private lastJobsSignature: string | null = null;
   private eventsRowEl: HTMLDivElement | null = null;
   private lastEventsSignature: string | null = null;
   private bankruptBannerEl: HTMLDivElement | null = null;
@@ -158,7 +162,9 @@ export class HudView {
     this.outfit.className = 'hud-outfit';
     this.alert = doc.createElement('span');
     this.alert.className = 'hud-alert is-hidden';
-    topLeft.append(cashPill, ticketsPill, this.outfit, this.alert);
+    const jobs = doc.createElement('span');
+    jobs.className = 'hud-jobs is-hidden';
+    topLeft.append(cashPill, ticketsPill, jobs, this.outfit, this.alert);
 
     // Top-center: Shift #, Phase / Clock, Active Event
     const topCenter = doc.createElement('div');
@@ -260,6 +266,8 @@ export class HudView {
     this.staminaFillEl = staminaFill;
     this.buffsRowEl = buffsRow;
     this.lastBuffsSignature = null;
+    this.jobsEl = jobs;
+    this.lastJobsSignature = null;
     this.eventsRowEl = eventsRow;
     this.lastEventsSignature = null;
     this.bankruptBannerEl = bankruptBanner;
@@ -327,6 +335,16 @@ export class HudView {
         const isUrgent =
           state.phase === 'shift' && state.timeRemainingSeconds <= 60;
         this.phaseBadgeEl.classList.toggle('hud-phase-badge--urgent', isUrgent);
+      }
+    }
+
+    if (this.jobsEl) {
+      const jobs = options?.jobs;
+      const jobsSignature = jobs ? `Jobs ${jobs.done}/${jobs.total}` : '';
+      if (jobsSignature !== this.lastJobsSignature) {
+        this.lastJobsSignature = jobsSignature;
+        this.jobsEl.textContent = jobsSignature;
+        this.jobsEl.classList.toggle('is-hidden', !jobs);
       }
     }
 
@@ -560,6 +578,8 @@ export class HudView {
     this.staminaFillEl = null;
     this.buffsRowEl = null;
     this.lastBuffsSignature = null;
+    this.jobsEl = null;
+    this.lastJobsSignature = null;
     this.eventsRowEl = null;
     this.lastEventsSignature = null;
     this.bankruptBannerEl = null;

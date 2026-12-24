@@ -1,7 +1,14 @@
-import type { DisguiseId } from '../sim/types';
+import type { DisguiseId, JobStatus } from '../sim/types';
 import type { InventoryView } from './inventoryModel';
 
 const LOCKED_LABEL = '🔒 Locked — win it from a Prize Claw';
+
+const JOB_STATUS_LABELS: Record<JobStatus, string> = {
+  open: 'Open',
+  carrying: 'Carrying',
+  done: 'Done ✓',
+  failed: 'Failed ✗',
+};
 
 /** Safe-DOM Inventory overlay: items, the worn outfit and the disguise collection. */
 export class InventoryModal {
@@ -40,6 +47,13 @@ export class InventoryModal {
       const row = el('div', 'inventory-row');
       row.append(el('span', undefined, label), el('b', undefined, value));
       items.append(row);
+    }
+
+    const jobs = section('Jobs');
+    for (const { label, status } of view.jobs) {
+      const row = el('div', 'inventory-row inventory-job');
+      row.append(el('span', undefined, label), el('b', undefined, JOB_STATUS_LABELS[status]));
+      jobs.append(row);
     }
 
     const wearing = section('Wearing');

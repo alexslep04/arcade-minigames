@@ -1315,6 +1315,70 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
+  it('mounts the Job Board on the booth front: solid, occluding, promptable and clear of every nav edge', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { staticBoxes, interactables, register, doors } = await buildArcade();
+      const call = register.mock.calls.find(([id]) => id === 'job_board');
+      expect(call).toBeDefined();
+      const board = call![1];
+      const { managerX, managerZ } = MANAGER_BOOTH_BOUNDS;
+      expect(Math.hypot(board.position.x - managerX, board.position.z - managerZ)).toBeLessThan(2.5);
+      const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
+      expect(occluders.has(board)).toBe(true);
+
+      // The collider matches the board and intersects no other solid.
+      const bounds = new THREE.Box3().setFromObject(board);
+      const centre = bounds.getCenter(new THREE.Vector3());
+      const size = bounds.getSize(new THREE.Vector3());
+      const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+      const solid = staticBoxes.find(b => near(b.x, centre.x) && near(b.y, centre.y) && near(b.z, centre.z));
+      expect(solid).toBeDefined();
+      expect(solid!.hx).toBeCloseTo(size.x / 2);
+      expect(solid!.hy).toBeCloseTo(size.y / 2);
+      expect(solid!.hz).toBeCloseTo(size.z / 2);
+      expect(staticBoxes.filter(b => b !== solid &&
+        Math.abs(b.x - solid!.x) < b.hx + solid!.hx - 0.001 &&
+        Math.abs(b.y - solid!.y) < b.hy + solid!.hy - 0.001 &&
+        Math.abs(b.z - solid!.z) < b.hz + solid!.hz - 0.001)).toEqual([]);
+
+      // A player standing in front of it is offered the board, before and during a shift.
+      const camera = new THREE.PerspectiveCamera();
+      camera.position.set(centre.x, 1.65, centre.z - 1.2);
+      camera.lookAt(centre);
+      camera.updateMatrixWorld();
+      const state = createInitialState(() => 0.5);
+      for (const phase of ['pre_shift', 'shift'] as const) {
+        state.phase = phase;
+        expect(interactables.update(camera, state, LOCAL_PLAYER_ID))
+          .toEqual({ id: 'job_board', prompt: '[E] Job Board', actionable: true });
+      }
+
+      const arcade = createArcadeNavigationGraph();
+      arcade.forEach((node, i) => {
+        for (const j of node.neighbors) expect(interactables.canWalk(node, arcade[j]), `arcade ${i} -> ${j}`).toBe(true);
+      });
+      const guard = createGuardNavigationGraph();
+      guard.forEach((node, i) => {
+        for (const j of node.neighbors) {
+          expect(interactables.canWalk(node, guard[j], isGuardOpenableDoor), `guard ${i} -> ${j}`).toBe(true);
+        }
+      });
+      for (const entry of doors.values()) {
+        entry.pivot.rotation.y = entry.openAngle;
+        entry.pivot.updateMatrixWorld(true);
+      }
+      const customer = createCustomerNavigationGraph();
+      customer.forEach((node, i) => {
+        for (const j of node.neighbors) {
+          expect(interactables.canWalk(node, customer[j]), `customer ${i} -> ${j}`).toBe(true);
+        }
+      });
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
   it('stands cabinet_40/41 where the two south-hall benches were, solid and walkable from the nav graph', async () => {
     const mockDoc = createMock2dDocument();
     try {

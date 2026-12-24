@@ -44,6 +44,7 @@ import {
   LOCAL_PLAYER_ID,
   MACHINES,
   MANAGER_QUIPS,
+  JOB_REWARD_TICKETS,
   HIGH_LOW_DICE_CONFIG,
   ROULETTE_CONFIG,
 } from './sim/config';
@@ -72,7 +73,9 @@ import type {
 } from './sim/types';
 import { BarModal } from './ui/barModal';
 import { HudView } from './ui/hud';
+import { jobsDoneCount } from './sim/jobs';
 import { InventoryModal } from './ui/inventoryModal';
+import { ALL_JOBS_BONUS_QUIP, buildJobBoardView, JobBoardModal } from './ui/jobBoardModal';
 import { buildInventoryView, stallChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -162,7 +165,13 @@ type AppMode =
   | 'report'
   | 'pause';
 
-type StealthMode = 'claw_machine' | 'pickpocket' | 'wardrobe' | 'shakedown' | 'inventory';
+type StealthMode =
+  | 'claw_machine'
+  | 'pickpocket'
+  | 'wardrobe'
+  | 'shakedown'
+  | 'inventory'
+  | 'job_board';
 
 /** Modes in which the player is sitting at, or standing at, a casino seat spot. */
 const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
@@ -173,7 +182,7 @@ const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
 /** The first-unlock disguise tip shows once per page session (not persisted). */
 let disguiseTipShown = false;
 
-/** An overlay driven by a stealth session (claw, pickpocket, shakedown game or wardrobe). */
+/** An overlay driven by a stealth session (claw, pickpocket, shakedown game, wardrobe or board). */
 interface StealthOverlay {
   mount(container: HTMLElement): void;
   update?(dt: number): void;
@@ -467,6 +476,7 @@ async function bootstrap(): Promise<void> {
   const pauseMenu = new PauseMenuModal();
   const wardrobeModal = new WardrobeModal();
   const inventoryModal = new InventoryModal();
+  const jobBoardModal = new JobBoardModal();
   const blackjackView = new BlackjackView(sound);
   const rouletteView = new RouletteView(sound);
   const slotsView = new SlotsView(sound);
@@ -693,7 +703,10 @@ async function bootstrap(): Promise<void> {
   };
 
   const applyAction = (action: Action): GameState => {
+    const hadJobsBonus = state.jobs.bonusAwarded;
     state = dispatch(state, action);
+    // Here so every job completion path announces the all-jobs bonus, once.
+    if (!hadJobsBonus && state.jobs.bonusAwarded) hud.showToast(ALL_JOBS_BONUS_QUIP, 5000);
     return state;
   };
 
@@ -1132,6 +1145,36 @@ async function bootstrap(): Promise<void> {
       (disguiseId, forced) => {
         if (disguiseId && !forced) settleWardrobe(disguiseId);
       },
+    );
+  };
+
+  /** Job Board: hands in any carried coin boxes first, then shows the shift's jobs. */
+  const openJobBoard = (): void => {
+    if (mode !== 'walking' || (state.phase !== 'pre_shift' && state.phase !== 'shift')) return;
+    const cents = state.players[LOCAL_PLAYER_ID]?.staff.jobCashCents ?? 0;
+    if (state.phase === 'shift' && cents > 0) {
+      const boxes = state.jobs.list.filter((job) => job.status === 'carrying').length;
+      const before = state;
+      if (applyAction({ type: 'JOB_DELIVER_COIN_BOX', playerId: LOCAL_PLAYER_ID }) !== before) {
+        sound.playTicketPayout();
+        hud.showToast(
+          `Delivered $${(cents / 100).toFixed(2)} to the arcade: ` +
+            `+${boxes * JOB_REWARD_TICKETS.collect_coins} Tickets (${JOB_REWARD_TICKETS.collect_coins} per coin box).`,
+          5000,
+        );
+      }
+    }
+    const view = buildJobBoardView(state);
+    sound.playUiClick();
+    openStealth<null>(
+      'job_board',
+      null,
+      (finish) => ({
+        mount: (container) => jobBoardModal.mount(container, view, () => finish(null)),
+        handleEscape: () => jobBoardModal.handleEscape(),
+        unmount: () => jobBoardModal.unmount(),
+      }),
+      () => {},
     );
   };
 
@@ -1948,6 +1991,11 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (hitId === 'job_board') {
+      openJobBoard();
+      return;
+    }
+
     if (hitId === 'bartender') {
       if (state.phase === 'shift') {
         sound.playUiClick();
@@ -2667,6 +2715,9 @@ async function bootstrap(): Promise<void> {
       holdProgress: pickpocketHold.progress,
       hint: stallHint,
       objective: mode === 'walking' ? escortObjective : null,
+      jobs: state.phase === 'shift'
+        ? { done: jobsDoneCount(state), total: state.jobs.list.length }
+        : null,
     });
 
     requestAnimationFrame(tick);

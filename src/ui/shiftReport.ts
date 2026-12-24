@@ -253,6 +253,7 @@ export class ShiftReportModal {
         'Tickets Earned',
         `${report.ticketsEarned.toLocaleString()} 🎟️ Tickets`,
       ),
+      createMetricRow(doc, 'Arcade Jobs', `Jobs ${report.jobsCompleted}/${report.jobsTotal}`),
       machineSectionRow,
       ...machineRows,
       ...casinoRows,
@@ -275,11 +276,20 @@ export class ShiftReportModal {
     });
     actions.appendChild(nextBtn);
 
+    const jobsRemarks: HTMLParagraphElement[] = [];
+    if (report.jobCashPocketedCents > 0) {
+      const managerLine = doc.createElement('p');
+      managerLine.className = 'report-remark';
+      managerLine.textContent = 'Manager: "That coin box came back light. No bonus for you."';
+      jobsRemarks.push(managerLine);
+    }
+
     this.panel.append(
       memoBar,
       heading,
       badgeRow,
       remark,
+      ...jobsRemarks,
       meritCallout,
       table,
       actions,
