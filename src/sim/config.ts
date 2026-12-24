@@ -66,7 +66,10 @@ export const PLINKO_ROWS = 10;
 
 export const MONTE_CUPS = 3;
 export const MONTE_BETS: readonly number[] = [100, 200, 500];
-export const MONTE_SWAP_COUNT = 7;
+export const MONTE_SWAP_COUNT = 11;
+/** Shuffle tempo: the first and last swap of a linear speed-up ramp. */
+export const MONTE_SWAP_START_SECONDS = 0.19;
+export const MONTE_SWAP_END_SECONDS = 0.13;
 export const MONTE_PAYOUT_MULTIPLIER = 2.5;
 
 export interface ScratchTierConfig {

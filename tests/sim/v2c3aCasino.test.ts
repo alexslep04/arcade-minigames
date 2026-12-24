@@ -25,7 +25,7 @@ import {
   MONTE_BETS,
   montePayoutCents,
   MONTE_CUPS,
-  MONTE_SWAP_COUNT,
+  monteSwapDurations,
 } from '../../src/sim/threeCardMonte';
 import {
   createInitialScratchOffState,
@@ -466,6 +466,42 @@ describe('Neon Plinko (src/sim/plinko.ts)', () => {
 });
 
 describe('Three-Card Monte (src/sim/threeCardMonte.ts)', () => {
+  it('ramps 11 swap durations from 0.19s down to 0.13s', () => {
+    const durations = monteSwapDurations();
+    expect(durations).toHaveLength(11);
+    expect(durations[0]).toBeCloseTo(0.19, 10);
+    expect(durations[10]).toBeCloseTo(0.13, 10);
+    for (let i = 1; i < durations.length; i++) {
+      expect(durations[i]).toBeLessThan(durations[i - 1]);
+    }
+    const mean = durations.reduce((sum, d) => sum + d, 0) / durations.length;
+    expect(mean).toBeLessThanOrEqual(0.42 * 0.4);
+    expect(monteSwapDurations(1)).toEqual([0.19]);
+  });
+
+  it('derives identical swaps and winning cup from identical seeded rolls', () => {
+    const deal = () =>
+      dispatch(
+        makeShiftState(1000),
+        { type: 'MONTE_START', playerId: LOCAL_PLAYER_ID, betCents: 100 },
+        sequenceRng([0.1, 0.2, 0.8, 0.4, 0.9, 0.1, 0.5, 0.7]),
+      ).players[LOCAL_PLAYER_ID].threeCardMonte;
+    const first = deal();
+    const second = deal();
+    expect(second.swaps).toEqual(first.swaps);
+    expect(second.winningCup).toBe(first.winningCup);
+    expect(first.initialCup).toBe(0);
+    expect(first.swaps.slice(0, 7)).toEqual([
+      [0, 1],
+      [1, 2],
+      [0, 2],
+      [1, 2],
+      [0, 1],
+      [0, 2],
+      [1, 2],
+    ]);
+  });
+
   it('tracks token through deterministic swap sequence and pays 2.5x rounded to $0.50', () => {
     expect(MONTE_CUPS).toBe(3);
     expect(MONTE_BETS).toEqual([100, 200, 500]);
@@ -482,7 +518,7 @@ describe('Three-Card Monte (src/sim/threeCardMonte.ts)', () => {
     );
     const monte = started.players[LOCAL_PLAYER_ID].threeCardMonte;
     expect(monte.phase).toBe('picking');
-    expect(monte.swaps).toHaveLength(MONTE_SWAP_COUNT);
+    expect(monte.swaps).toHaveLength(11);
     expect(started.players[LOCAL_PLAYER_ID].cashCents).toBe(900);
 
     // Manually replay swaps to verify winningCup matches exact swap trajectory

@@ -3,6 +3,8 @@ import {
   MONTE_CUPS,
   MONTE_PAYOUT_MULTIPLIER,
   MONTE_SWAP_COUNT,
+  MONTE_SWAP_END_SECONDS,
+  MONTE_SWAP_START_SECONDS,
 } from './config';
 import type {
   GameState,
@@ -13,7 +15,14 @@ import type {
   ThreeCardMonteState,
 } from './types';
 
-export { MONTE_BETS, MONTE_CUPS, MONTE_PAYOUT_MULTIPLIER, MONTE_SWAP_COUNT };
+export {
+  MONTE_BETS,
+  MONTE_CUPS,
+  MONTE_PAYOUT_MULTIPLIER,
+  MONTE_SWAP_COUNT,
+  MONTE_SWAP_END_SECONDS,
+  MONTE_SWAP_START_SECONDS,
+};
 
 export const MONTE_MIN_BET_CENTS = Math.min(...MONTE_BETS);
 
@@ -50,6 +59,17 @@ export function createInitialThreeCardMonteState(): ThreeCardMonteState {
     won: null,
     payoutCents: 0,
   };
+}
+
+/** Seconds each swap animates for, ramping linearly faster across the shuffle. */
+export function monteSwapDurations(count: number = MONTE_SWAP_COUNT): number[] {
+  return Array.from(
+    { length: count },
+    (_, i) =>
+      MONTE_SWAP_START_SECONDS +
+      (MONTE_SWAP_END_SECONDS - MONTE_SWAP_START_SECONDS) *
+        (count === 1 ? 0 : i / (count - 1)),
+  );
 }
 
 /** Follows the token from `initialCup` through every swap. */
