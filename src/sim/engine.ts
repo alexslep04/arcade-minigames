@@ -107,9 +107,20 @@ export function floorToHalfDollar(cents: number): number {
 export function createShuffledMachineSlotAssignment(
   rng: () => number = Math.random,
 ): MachineId[] {
-  const slots: MachineId[] = [...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS];
+  const count = ALL_MACHINE_IDS.length;
+  const roll = (n: number) => Math.max(0, Math.min(n - 1, Math.floor(rng() * n)));
+  // Two distinct games get a third cabinet: draw the second from the remaining ids.
+  const first = roll(count);
+  let second = roll(count - 1);
+  if (second >= first) second++;
+  const slots: MachineId[] = [
+    ...ALL_MACHINE_IDS,
+    ...ALL_MACHINE_IDS,
+    ALL_MACHINE_IDS[first],
+    ALL_MACHINE_IDS[second],
+  ];
   for (let i = slots.length - 1; i > 0; i--) {
-    const j = Math.max(0, Math.min(i, Math.floor(rng() * (i + 1))));
+    const j = roll(i + 1);
     const tmp = slots[i];
     slots[i] = slots[j];
     slots[j] = tmp;

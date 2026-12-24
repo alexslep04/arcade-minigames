@@ -62,7 +62,7 @@ import {
 
 /**
  * Builds the symmetric, collision-free navigable waypoint graph covering the
- * 62m x 46m dense 40-cabinet mega-arcade: North Grand Lobby, Central Retro
+ * 62m x 46m dense 42-cabinet mega-arcade: North Grand Lobby, Central Retro
  * Arcade Hall, South Arcade Lounge, Reclaimed West Arcade Wing (with exterior
  * Restroom annex doorway at x = -31.0, z ∈ [-11.4, -9.6]), The Token Tap Bar,
  * and the East Corridor archway (x ∈ [13, 17], z ∈ [-3, 3]) as the sole
@@ -2200,8 +2200,8 @@ export class ArcadeWorld {
     scene.add(quotaBoard.mesh);
 
     // ========================================================================
-    // 2. Dense 40-Cabinet Arcade Floor (Central Hall + Reclaimed West Wing)
-    //    40 Playable Cabinet Slots (cabinet_0..39) + 4 Decorative Out-of-Order
+    // 2. Dense 42-Cabinet Arcade Floor (Central Hall + Reclaimed West Wing)
+    //    42 Playable Cabinet Slots (cabinet_0..41) + 4 Decorative Out-of-Order
     // ========================================================================
     const slotTransforms: MachineSlotTransform[] = [
       // Island 1 (Central Hall NW, spine x = -8.0, z ∈ [-9.6, -2.4]): 8 slots
@@ -2251,9 +2251,13 @@ export class ArcadeWorld {
       { x: -22.45, z: -7.0, rotY: Math.PI / 2 },
       { x: -22.45, z: -5.2, rotY: Math.PI / 2 },
       { x: -22.45, z: -3.4, rotY: Math.PI / 2 },
+      // South Hall pair (where two benches stood), facing North into the hall
+      { x: -5.5, z: 14.5, rotY: Math.PI },
+      { x: 4.5, z: 14.5, rotY: Math.PI },
     ];
 
     const defaultMachines: MachineId[] = [
+      ...ALL_MACHINE_IDS,
       ...ALL_MACHINE_IDS,
       ...ALL_MACHINE_IDS,
     ].slice(0, TOTAL_ARCADE_CABINET_SLOTS);
@@ -2451,12 +2455,10 @@ export class ArcadeWorld {
       physics.addStaticBox(vp.x, 1.0, vp.z, 0.46, 1.0, 0.5);
     }
 
-    // 5 Waiting Benches (North Grand Lobby, South Hall & West Wing)
+    // 3 Waiting Benches (North Grand Lobby & West Wing)
     const benchPlacements: Array<{ x: number; z: number; rotY: number }> = [
       { x: -10.5, z: -21.8, rotY: 0 },
       { x: 8.0, z: -21.8, rotY: 0 },
-      { x: -5.5, z: 14.5, rotY: Math.PI },
-      { x: 4.5, z: 14.5, rotY: Math.PI },
       { x: -23.0, z: 0.8, rotY: Math.PI },
     ];
     for (const bp of benchPlacements) {
@@ -2958,7 +2960,7 @@ export class ArcadeWorld {
   }
 
   /**
-   * Replaces the 40 playable arcade cabinets (`cabinet_0..39`) to match `assignment`,
+   * Replaces the 42 playable arcade cabinets (`cabinet_0..41`) to match `assignment`,
    * cleanly disposing old cabinet GPU resources, live screen bindings, and attract
    * updaters while keeping the fixed Rapier slot colliders untouched.
    * Returns `true` when the assignment was applied, or `false` if skipped

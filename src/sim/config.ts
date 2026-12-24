@@ -161,8 +161,10 @@ export const ALL_MACHINE_IDS: readonly MachineId[] = [
 ] as const;
 
 export const CABINETS_PER_MACHINE = 2;
+/** Extra cabinets, each a third copy of a distinct game drawn per run. */
+export const EXTRA_CABINET_SLOTS = 2;
 export const TOTAL_ARCADE_CABINET_SLOTS =
-  ALL_MACHINE_IDS.length * CABINETS_PER_MACHINE;
+  ALL_MACHINE_IDS.length * CABINETS_PER_MACHINE + EXTRA_CABINET_SLOTS;
 
 export interface MachineConfig {
   id: MachineId;

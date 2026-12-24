@@ -661,7 +661,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
     manager.dispose();
   });
 
-  it('ArcadeWorld.applyMachineSlotAssignment registers cabinet_0..39 via registerMachineSlot, disposes old GPU resources, isolates duplicate slots, and updates liveScreenTargets & cabinetAnchors', async () => {
+  it('ArcadeWorld.applyMachineSlotAssignment registers cabinet_0..41 via registerMachineSlot, disposes old GPU resources, isolates duplicate slots, and updates liveScreenTargets & cabinetAnchors', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -674,10 +674,12 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       const slotProp = new THREE.Group();
       liveScreenTargets.set('slots_0', slotProp);
 
-      const initial40: MachineId[] = [...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS];
-      expect(initial40).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
+      const initial: MachineId[] = [
+        ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS, 'snake', 'brick_breaker',
+      ];
+      expect(initial).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
 
-      const machineSlots: MachineSlotTransform[] = initial40.map(
+      const machineSlots: MachineSlotTransform[] = initial.map(
         (_id, idx) => ({
           x: idx * 2,
           z: 0,
@@ -686,7 +688,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       );
 
       const initialCabinets = await Promise.all(
-        initial40.map((machineId, idx) => {
+        initial.map((machineId, idx) => {
           const slotId = `cabinet_${idx}` as MachineSlotInteractableId;
           return assetRegistry
             .instantiate(MACHINE_ASSET_ID[machineId])
@@ -707,24 +709,24 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         interactables,
         liveScreenTargets,
         machineSlots,
-        cabinetAnchors: initial40.map((machineId, idx) => ({
+        cabinetAnchors: initial.map((machineId, idx) => ({
           slotId: `cabinet_${idx}` as MachineSlotInteractableId,
           machineId,
           position: new THREE.Vector3(machineSlots[idx].x, 0, 0),
           facingYaw: 0,
         })),
         placedCabinets: initialCabinets,
-        targetMachineAssignment: [...initial40],
+        targetMachineAssignment: [...initial],
         assignmentEpoch: 0,
       }) as ArcadeWorld;
 
-      expect(worldStub.getSlotMachineId('cabinet_0')).toBe(initial40[0]);
-      expect(worldStub.getSlotMachineId('cabinet_39')).toBe(initial40[39]);
+      expect(worldStub.getSlotMachineId('cabinet_0')).toBe(initial[0]);
+      expect(worldStub.getSlotMachineId('cabinet_41')).toBe(initial[41]);
 
       // No-op when assignment matches element-for-element -> returns false
       const firstObjBefore = initialCabinets[0].object;
       const noopApplied = await worldStub.applyMachineSlotAssignment([
-        ...initial40,
+        ...initial,
       ]);
       expect(noopApplied).toBe(false);
       expect(liveScreenTargets.get('cabinet_0')).toBe(firstObjBefore);
@@ -750,7 +752,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       const geoDisposeSpy = vi.spyOn(firstGeo!, 'dispose');
 
       // Reversed assignment forces full replacement -> returns true
-      const reversed: MachineId[] = [...initial40].reverse();
+      const reversed: MachineId[] = [...initial].reverse();
       const applied = await worldStub.applyMachineSlotAssignment(reversed);
       expect(applied).toBe(true);
 
@@ -779,8 +781,8 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       );
 
       // Superseded concurrent call returns false and leaves the newer assignment active
-      const rotated: MachineId[] = [...initial40.slice(1), initial40[0]];
-      const stalePromise = worldStub.applyMachineSlotAssignment([...initial40]);
+      const rotated: MachineId[] = [...initial.slice(1), initial[0]];
+      const stalePromise = worldStub.applyMachineSlotAssignment([...initial]);
       const newerPromise = worldStub.applyMachineSlotAssignment(rotated);
       const [staleApplied, newerApplied] = await Promise.all([
         stalePromise,
@@ -790,13 +792,13 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       expect(newerApplied).toBe(true);
       expect(worldStub.getCabinetAnchors()[0].machineId).toBe(rotated[0]);
 
-      // Validation rejects assignments not matching exact 40-slot count
+      // Validation rejects assignments not matching exact 42-slot count
       await expect(
         worldStub.applyMachineSlotAssignment(['snake']),
-      ).rejects.toThrow(/Expected 40 machine IDs/);
+      ).rejects.toThrow(/Expected 42 machine IDs/);
       await expect(
-        worldStub.applyMachineSlotAssignment([...initial40, 'snake']),
-      ).rejects.toThrow(/Expected 40 machine IDs/);
+        worldStub.applyMachineSlotAssignment([...initial, 'snake']),
+      ).rejects.toThrow(/Expected 42 machine IDs/);
     } finally {
       mockDoc.restore();
     }
@@ -955,7 +957,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(MANAGER_BOOTH_BOUNDS.minX - MANAGER_BOOTH_BOUNDS.prizeX).toBeLessThan(2.0);
   });
 
-  it('populates 40 playable cabinet slots (cabinet_0..39), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 12+ pillars)', async () => {
+  it('populates 42 playable cabinet slots (cabinet_0..41), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 12+ pillars)', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -1027,7 +1029,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       expect(floorCollider.z - floorCollider.hz).toBeCloseTo(-24, 5);
       expect(floorCollider.z + floorCollider.hz).toBeCloseTo(30.5, 5);
 
-      // 2. Exactly 40 playable cabinet slots (cabinet_0..39) with per-slot liveScreenTargets & anchors
+      // 2. Exactly 42 playable cabinet slots (cabinet_0..41) with per-slot liveScreenTargets & anchors
       expect(populated.machineSlots).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
       expect(populated.cabinetAnchors).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
       for (let i = 0; i < TOTAL_ARCADE_CABINET_SLOTS; i++) {
@@ -1264,6 +1266,37 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
           expect(interactables.canWalk(graph[i], graph[j]), `edge ${i} -> ${j}`).toBe(true);
         }
       }
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('stands cabinet_40/41 where the two south-hall benches were, solid and walkable from the nav graph', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { staticBoxes, interactables, cabinetAnchors } = await buildArcade();
+      const graph = createArcadeNavigationGraph();
+      for (const [index, x] of [[40, -5.5], [41, 4.5]]) {
+        const box = staticBoxes.find((b) => b.x === x && b.z === 14.5);
+        expect(box).toEqual({ x, y: 1, z: 14.5, hx: 0.52, hy: 1, hz: 0.5 });
+        expect(staticBoxes.filter((b) => b !== box && b.y + b.hy > 0 &&
+          Math.abs(b.x - x) < b.hx + 0.52 && Math.abs(b.z - 14.5) < b.hz + 0.5)).toHaveLength(0);
+
+        const anchor = cabinetAnchors[index];
+        expect(anchor.slotId).toBe(`cabinet_${index}`);
+        expect(anchor.position.x).toBeCloseTo(x);
+        expect(anchor.position.z).toBeCloseTo(13.32);
+        const distance = (n: { x: number; z: number }) =>
+          Math.hypot(n.x - anchor.position.x, n.z - anchor.position.z);
+        const nearest = graph.reduce((best, n) => (distance(n) < distance(best) ? n : best));
+        expect(interactables.canWalk(nearest, anchor.position), anchor.slotId).toBe(true);
+      }
+      expect(staticBoxes.filter((b) => b.hx === 1.02 && b.hz === 0.34 && b.z === 14.5)).toHaveLength(0);
+      graph.forEach((node, i) => {
+        for (const j of node.neighbors) {
+          expect(interactables.canWalk(node, graph[j]), `edge ${i} -> ${j}`).toBe(true);
+        }
+      });
     } finally {
       mockDoc.restore();
     }

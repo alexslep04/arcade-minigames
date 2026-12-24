@@ -260,7 +260,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
         minZ: MANAGER_BOOTH_BOUNDS.prizeZ - 0.36,
         maxZ: MANAGER_BOOTH_BOUNDS.prizeZ + 0.36,
       },
-      // 6 Arcade Cabinet Islands + East Wall Bank (all 40 playable + 4 decorative OOO)
+      // 6 Arcade Cabinet Islands + East Wall Bank (all 42 playable + 4 decorative OOO)
       { name: 'island_1', minX: -9.05, maxX: -6.95, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_2', minX: 2.95, maxX: 5.05, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_3', minX: -8.8, maxX: -2.0, minZ: 4.45, maxZ: 6.55 },
@@ -282,11 +282,11 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       { name: 'pillar_hall_se', minX: 10.88, maxX: 11.52, minZ: 11.48, maxZ: 12.12 },
       { name: 'pillar_south_w', minX: -13.52, maxX: -12.88, minZ: 16.18, maxZ: 16.82 },
       { name: 'pillar_south_e', minX: 10.88, maxX: 11.52, minZ: 13.88, maxZ: 14.52 },
-      // 5 Waiting Benches
+      // 3 Waiting Benches and the 2 south-hall cabinets
       { name: 'bench_lobby_nw', minX: -11.52, maxX: -9.48, minZ: -22.14, maxZ: -21.46 },
       { name: 'bench_lobby_ne', minX: 6.98, maxX: 9.02, minZ: -22.14, maxZ: -21.46 },
-      { name: 'bench_south_w', minX: -6.52, maxX: -4.48, minZ: 14.16, maxZ: 14.84 },
-      { name: 'bench_south_e', minX: 3.48, maxX: 5.52, minZ: 14.16, maxZ: 14.84 },
+      { name: 'cabinet_40', minX: -6.02, maxX: -4.98, minZ: 14.0, maxZ: 15.0 },
+      { name: 'cabinet_41', minX: 3.98, maxX: 5.02, minZ: 14.0, maxZ: 15.0 },
       { name: 'bench_west_wing', minX: -24.02, maxX: -21.98, minZ: 0.46, maxZ: 1.14 },
       // 6 Vending Machines
       { name: 'vending_nw_0', minX: -30.66, maxX: -29.74, minZ: -18.7, maxZ: -17.7 },

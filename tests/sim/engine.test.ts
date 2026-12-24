@@ -54,16 +54,21 @@ function makeAllMachinesPlayed(count = 1): Record<MachineId, number> {
   };
 }
 
-function expectEveryMachineAppearsTwice(assignment: readonly MachineId[]): void {
-  expect(assignment).toHaveLength(40);
+/** 42 slots: every game twice, plus one extra copy of two distinct games. Returns that pair. */
+function expectSlotAssignment(assignment: readonly MachineId[]): MachineId[] {
+  expect(assignment).toHaveLength(42);
   const counts = new Map<MachineId, number>();
   for (const id of assignment) {
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   expect(counts.size).toBe(ALL_MACHINE_IDS.length);
   for (const id of ALL_MACHINE_IDS) {
-    expect(counts.get(id)).toBe(2);
+    expect(counts.get(id)).toBeGreaterThanOrEqual(2);
+    expect(counts.get(id)).toBeLessThanOrEqual(3);
   }
+  const extras = ALL_MACHINE_IDS.filter((id) => counts.get(id) === 3);
+  expect(extras).toHaveLength(2);
+  return extras;
 }
 
 describe('sim rounding helpers', () => {
@@ -224,7 +229,7 @@ describe('sim stacked events', () => {
 });
 
 describe('sim engine initial state & START_RUN', () => {
-  it('creates Shift 1 pre_shift state with empty stacked events, roulette/slots/baccarat/dice state, and 20-machine / 40-slot counters', () => {
+  it('creates Shift 1 pre_shift state with empty stacked events, roulette/slots/baccarat/dice state, and 20-machine / 42-slot counters', () => {
     const state = createInitialState();
     expect(state.phase).toBe('pre_shift');
     expect(state.shift).toBe(1);
@@ -255,19 +260,30 @@ describe('sim engine initial state & START_RUN', () => {
       liquidLuckPlaysRemaining: 0,
       boughtDrinksThisShift: [],
     });
-    expectEveryMachineAppearsTwice(state.machineSlotAssignment);
+    expectSlotAssignment(state.machineSlotAssignment);
     expect(state.lastReport).toBeNull();
   });
 
-  it('createShuffledMachineSlotAssignment / shuffleMachineSlots returns a deterministic 40-slot permutation with exactly 2 of every MachineId', () => {
+  it('createShuffledMachineSlotAssignment / shuffleMachineSlots returns a deterministic 42-slot permutation with 2 of every MachineId plus 2 distinct extras', () => {
     const first = createShuffledMachineSlotAssignment(() => 0);
     const second = shuffleMachineSlots(() => 0);
     expect(first).toEqual(second);
-    expectEveryMachineAppearsTwice(first);
-    expect(first).not.toEqual([...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS]);
+    expectSlotAssignment(first);
+    expect(first).not.toEqual([...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS, 'snake', 'brick_breaker']);
   });
 
-  it('START_RUN resets to a fresh initial state with 40 shuffled cabinet slots (2 of every MachineId)', () => {
+  it('draws the extra pair from the injected rng: seeds differ in pair, the same seed reproduces', () => {
+    const seeded = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    expect(createShuffledMachineSlotAssignment(seeded(7))).toEqual(
+      createShuffledMachineSlotAssignment(seeded(7)),
+    );
+    const low = expectSlotAssignment(createShuffledMachineSlotAssignment(() => 0));
+    const high = expectSlotAssignment(createShuffledMachineSlotAssignment(() => 0.999999));
+    expect(low).toEqual(['snake', 'brick_breaker']);
+    expect(high).toEqual(ALL_MACHINE_IDS.slice(-2));
+  });
+
+  it('START_RUN resets to a fresh initial state with 42 shuffled cabinet slots', () => {
     const dirty = withState({
       phase: 'fired',
       shift: 4,
@@ -282,7 +298,7 @@ describe('sim engine initial state & START_RUN', () => {
     expect(reset.activeEvents).toEqual([]);
     expect(reset.teamArcadePlaysThisRun).toBe(0);
     expect(reset.players[LOCAL_PLAYER_ID].cashCents).toBe(500);
-    expectEveryMachineAppearsTwice(reset.machineSlotAssignment);
+    expectSlotAssignment(reset.machineSlotAssignment);
   });
 });
 
@@ -896,7 +912,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(shift2.teamMachinePlaysThisShift.snake).toBe(0);
     expect(shift2.players[LOCAL_PLAYER_ID].shiftStats.ticketsEarned).toBe(0);
     expect(shift2.players[LOCAL_PLAYER_ID].shiftStats.machinePlays.snake).toBe(0);
-    expectEveryMachineAppearsTwice(shift2.machineSlotAssignment);
+    expectSlotAssignment(shift2.machineSlotAssignment);
 
     // Advance to shift 3 with rng selecting 'corporate_greed' (index 4 in 7 fresh events: inflation, high_stakes, jackpot_night, free_samples, corporate_greed, one_hit_wonder, ticket_flood)
     const shift2Report = { ...shift2, phase: 'report' as const };
