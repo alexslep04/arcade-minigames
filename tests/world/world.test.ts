@@ -31,6 +31,7 @@ import { NpcManager } from '../../src/world/npcs';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
+  ARCADE_TV_PLACEMENTS,
   ArcadeWorld,
   CLAW_MACHINE_PLACEMENTS,
   MANAGER_BOOTH_BOUNDS,
@@ -47,6 +48,7 @@ import {
 } from '../../src/world/scene';
 import { BaccaratTable3D } from '../../src/world/baccaratTable3d';
 import { DiceTable3D } from '../../src/world/diceTable3d';
+import { createMock2dDocument } from './mock2d';
 
 function createCameraLookingAtOrigin(): THREE.PerspectiveCamera {
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
@@ -471,48 +473,6 @@ describe('QuotaBoard multi-event rendering', () => {
     }
   });
 });
-
-function createMock2dDocument(): {
-  restore: () => void;
-} {
-  const origDocument = globalThis.document;
-  vi.stubGlobal('document', {
-    createElement: () => ({
-      width: 256,
-      height: 192,
-      getContext: () => ({
-        fillStyle: '',
-        strokeStyle: '',
-        lineWidth: 1,
-        font: '',
-        textAlign: '',
-        textBaseline: '',
-        globalAlpha: 1,
-        fillRect: vi.fn(),
-        strokeRect: vi.fn(),
-        fillText: vi.fn(),
-        beginPath: vi.fn(),
-        moveTo: vi.fn(),
-        lineTo: vi.fn(),
-        closePath: vi.fn(),
-        stroke: vi.fn(),
-        fill: vi.fn(),
-        arc: vi.fn(),
-        ellipse: vi.fn(),
-        save: vi.fn(),
-        restore: vi.fn(),
-        translate: vi.fn(),
-        rotate: vi.fn(),
-        scale: vi.fn(),
-      }),
-    }),
-  });
-  return {
-    restore: () => {
-      vi.stubGlobal('document', origDocument);
-    },
-  };
-}
 
 describe('Randomized daily cabinet assignments (Task 5)', () => {
   afterEach(() => {
@@ -1228,7 +1188,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       quotaBoard: { update: vi.fn() },
       interactables: { update: vi.fn(() => null) },
     }) as ArcadeWorld;
-    return { staticBoxes, interactables, register, instantiateSpy, doors, world, cabinetAnchors };
+    return { staticBoxes, interactables, register, instantiateSpy, doors, world, cabinetAnchors, scene };
   }
 
   it('places claw_machine_0..2 in the Lobby, Prize corner and South Lounge as solid, sight-blocking, interactable cabinets clear of every nav edge, and every arcade nav edge passes canWalk', async () => {
@@ -1723,6 +1683,89 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(southEntry.collider, false);
       world.updateRestroomDoorTraffic([{ x: -1.0, z: 20.5 }], far);
       expect(world.getDoorOpenStates().south_restroom_door).toBe(false);
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('mounts 8 arcade TVs high on pillars and walls as solid occluders clear of signs, boards and every nav edge', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { staticBoxes, interactables, doors, scene } = await buildArcade();
+      expect(ARCADE_TV_PLACEMENTS.map(p => p.id)).toEqual(
+        ['tv_0', 'tv_1', 'tv_2', 'tv_3', 'tv_4', 'tv_5', 'tv_6', 'tv_7']);
+      const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
+      const tvs = ARCADE_TV_PLACEMENTS.map(p => scene.getObjectByName(p.id) as THREE.Group);
+      const tvParts = new Set<THREE.Object3D>();
+      for (const tv of tvs) tv.traverse(o => tvParts.add(o));
+
+      const tvBoxes: THREE.Box3[] = [];
+      tvs.forEach((tv, i) => {
+        const placement = ARCADE_TV_PLACEMENTS[i];
+        expect(tv, placement.id).toBeInstanceOf(THREE.Group);
+        expect(occluders.has(tv), placement.id).toBe(true);
+        expect(tv.position.y).toBeCloseTo(3.0);
+        const box = new THREE.Box3().setFromObject(tv);
+        tvBoxes.push(box);
+        expect(box.min.y, placement.id).toBeGreaterThanOrEqual(2.6);
+
+        // One static box over the rotated 1.28 x 0.76 x 0.08 bezel.
+        const sideways = Math.abs(Math.sin(placement.rotY)) > 0.5;
+        const near = (a: number, b: number) => Math.abs(a - b) <= 0.02;
+        const matches = staticBoxes.filter(b => near(b.x, placement.x) && near(b.y, 3.0) && near(b.z, placement.z) &&
+          near(b.hx, sideways ? 0.04 : 0.64) && near(b.hy, 0.38) && near(b.hz, sideways ? 0.64 : 0.04));
+        expect(matches, placement.id).toHaveLength(1);
+
+        // The collider touches its mount face (pillar or wall) but never cuts into another solid.
+        const tvSolid = matches[0];
+        const overlaps = staticBoxes.filter(b => b !== tvSolid &&
+          Math.abs(b.x - tvSolid.x) < b.hx + tvSolid.hx - 0.005 &&
+          Math.abs(b.y - tvSolid.y) < b.hy + tvSolid.hy - 0.005 &&
+          Math.abs(b.z - tvSolid.z) < b.hz + tvSolid.hz - 0.005);
+        expect(overlaps, placement.id).toEqual([]);
+      });
+
+      // Named fixtures the TVs must stay clear of.
+      const fixtureAt = (x: number, y: number, z: number) => {
+        let found: THREE.Object3D | undefined;
+        scene.traverse(o => {
+          if (!found && o instanceof THREE.Mesh && o.position.distanceTo(new THREE.Vector3(x, y, z)) < 0.01) found = o;
+        });
+        expect(found, `fixture at ${x},${y},${z}`).toBeDefined();
+        return new THREE.Box3().setFromObject(found!);
+      };
+      const fixtures = [
+        fixtureAt(-1.0, 4.05, -13.28), // quota board
+        fixtureAt(-30.78, 3.45, 12.0), // bar menu board
+        fixtureAt(13.0, 4.05, 0.0), // Grand Lucky Lounge sign
+        fixtureAt(-15.0, 4.0, 12.0), // Token Tap sign
+      ];
+      // ...and every other mesh in the arcade (signs, trims, pillars, walls, props).
+      scene.traverse(o => {
+        if (o instanceof THREE.Mesh && !tvParts.has(o)) fixtures.push(new THREE.Box3().setFromObject(o));
+      });
+      tvBoxes.forEach((box, i) => {
+        const inner = box.clone().expandByScalar(-0.005);
+        const hits = fixtures.filter(f => f.intersectsBox(inner));
+        expect(hits.map(h => [h.min.toArray(), h.max.toArray()]), ARCADE_TV_PLACEMENTS[i].id).toEqual([]);
+        tvBoxes.forEach((other, j) => {
+          if (j !== i) expect(other.intersectsBox(box), `${i} vs ${j}`).toBe(false);
+        });
+      });
+
+      // No nav edge is blocked: the guard graph as built, the customer graph with doors open.
+      const arcade = createArcadeNavigationGraph();
+      arcade.forEach((node, i) => {
+        for (const j of node.neighbors) expect(interactables.canWalk(node, arcade[j]), `arcade ${i} -> ${j}`).toBe(true);
+      });
+      for (const entry of doors.values()) {
+        entry.pivot.rotation.y = entry.openAngle;
+        entry.pivot.updateMatrixWorld(true);
+      }
+      const customer = createCustomerNavigationGraph();
+      customer.forEach((node, i) => {
+        for (const j of node.neighbors) expect(interactables.canWalk(node, customer[j]), `customer ${i} -> ${j}`).toBe(true);
+      });
     } finally {
       mockDoc.restore();
     }

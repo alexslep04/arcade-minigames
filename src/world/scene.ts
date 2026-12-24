@@ -34,6 +34,8 @@ import {
   type SlotInteractableId,
 } from './interactables';
 import type RAPIER from '@dimforge/rapier3d-compat';
+import { ArcadeTvManager, TV_BEZEL, TvPortraitRenderer, type TvPlacement } from './arcadeTvs';
+import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import type { WaypointNode } from './npcs';
@@ -268,6 +270,26 @@ export const CLAW_MACHINE_PLACEMENTS = [
   // South Arcade Lounge: south wall East of the restroom doorway, facing North.
   { id: 'claw_machine_2', x: 3.2, z: 22.3, rotY: Math.PI },
 ] as const satisfies ReadonlyArray<{ id: ClawMachineId; x: number; z: number; rotY: number }>;
+
+const PILLAR_TV_OFFSET = 0.32 + TV_BEZEL.depth / 2; // collider half-extent + half bezel depth
+const TV_Y = 3.0; // screen centre; bottom edge 2.62 clears any walking or jumping capsule
+
+/**
+ * 8 arcade TVs (bezel 1.28 x 0.76 x 0.08 m, model faces +Z), flush on pillar
+ * colliders or inset on walls, clear of the quota board, menu board and signs.
+ */
+export const ARCADE_TV_PLACEMENTS: readonly TvPlacement[] = [
+  { id: 'tv_0', x: -13.2 + PILLAR_TV_OFFSET, y: TV_Y, z: -17.5, rotY: Math.PI / 2 }, // Lobby pillar, faces +X
+  { id: 'tv_1', x: 11.2 - PILLAR_TV_OFFSET, y: TV_Y, z: -17.5, rotY: -Math.PI / 2 }, // Lobby pillar, faces -X
+  { id: 'tv_2', x: -13.2 + PILLAR_TV_OFFSET, y: TV_Y, z: -9.2, rotY: Math.PI / 2 }, // Hall pillar, faces +X
+  { id: 'tv_3', x: 11.2 - PILLAR_TV_OFFSET, y: TV_Y, z: 11.8, rotY: -Math.PI / 2 }, // Hall pillar, faces -X
+  { id: 'tv_4', x: -19.8, y: TV_Y, z: -21.2 + PILLAR_TV_OFFSET, rotY: 0 }, // West Wing pillar, faces +Z
+  { id: 'tv_5', x: -13.2 + PILLAR_TV_OFFSET, y: TV_Y, z: 16.5, rotY: Math.PI / 2 }, // South Lounge pillar, faces +X
+  { id: 'tv_6', x: -24.5, y: TV_Y, z: 2.25, rotY: 0 }, // Token Tap north wall (face z = 2.17), faces +Z
+  // Lucky Lounge east wall: perimeter box at x = 29.17, half-depth 0.17, so the
+  // interior face is x = 29.0; inset 0.06.
+  { id: 'tv_7', x: 29.0 - 0.06, y: TV_Y, z: 0, rotY: -Math.PI / 2 },
+];
 
 export const MANAGER_BOOTH_BOUNDS = {
   minX: -10.0,
@@ -648,6 +670,7 @@ interface PopulateResult {
   diceTable: DiceTable3D;
   loanSharkObject: THREE.Object3D;
   doors: Map<DoorInteractableId, InteractiveDoorEntry>;
+  tvManager: ArcadeTvManager;
 }
 
 export class ArcadeWorld {
@@ -680,6 +703,7 @@ export class ArcadeWorld {
   private readonly diceTable: DiceTable3D;
   private readonly loanSharkObject: THREE.Object3D;
   private readonly doors: Map<DoorInteractableId, InteractiveDoorEntry>;
+  private readonly tvManager: ArcadeTvManager;
 
   private yaw = 0;
   private pitch = 0;
@@ -737,6 +761,7 @@ export class ArcadeWorld {
     this.diceTable = populated.diceTable;
     this.loanSharkObject = populated.loanSharkObject;
     this.doors = populated.doors;
+    this.tvManager = populated.tvManager;
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (!this.inputEnabled) return;
@@ -816,6 +841,7 @@ export class ArcadeWorld {
       interactables,
       quotaBoard,
       doors,
+      new TvPortraitRenderer(renderer),
     );
 
     return new ArcadeWorld(
@@ -2060,6 +2086,7 @@ export class ArcadeWorld {
     interactables: InteractableManager,
     quotaBoard: QuotaBoard,
     doors: Map<DoorInteractableId, InteractiveDoorEntry>,
+    tvPortrait: TvPortraitRenderer | null = null,
   ): Promise<PopulateResult> {
     const liveScreenTargets = new Map<
       MachineSlotInteractableId | SlotInteractableId,
@@ -2352,6 +2379,21 @@ export class ArcadeWorld {
       scene.add(pillar);
       interactables.registerOccluder(pillar);
       physics.addStaticBox(px, ROOM_HEIGHT / 2, pz, 0.32, ROOM_HEIGHT / 2, 0.32);
+    }
+
+    // 8 Arcade TVs on pillars and walls: live info cards and the WANTED poster.
+    const tvManager = new ArcadeTvManager(tvPortrait);
+    for (const placement of ARCADE_TV_PLACEMENTS) {
+      const tv = tvManager.addTv(placement);
+      scene.add(tv);
+      interactables.registerOccluder(tv);
+      const sideways = Math.abs(Math.sin(placement.rotY)) > 0.5;
+      const halfW = TV_BEZEL.width / 2;
+      const halfD = TV_BEZEL.depth / 2;
+      physics.addStaticBox(
+        placement.x, placement.y, placement.z,
+        sideways ? halfD : halfW, TV_BEZEL.height / 2, sideways ? halfW : halfD,
+      );
     }
 
     // Overhead ceiling light beams / trusses spanning Central Hall & West Wing
@@ -2881,6 +2923,7 @@ export class ArcadeWorld {
       diceTable,
       loanSharkObject: loanSharkNpc,
       doors,
+      tvManager,
     };
   }
 
@@ -3072,6 +3115,11 @@ export class ArcadeWorld {
 
   getDiceTable(): DiceTable3D {
     return this.diceTable;
+  }
+
+  /** Pushes this frame's TV cards; canvases redraw only when a card changes. */
+  setTvFeed(feed: TvFeed): void {
+    this.tvManager.update(feed);
   }
 
   getBaccaratSeatAnchor(seatId: BaccaratSeatId): SeatAnchor | null {
@@ -3345,6 +3393,7 @@ export class ArcadeWorld {
     this.diceTable?.dispose();
     this.quotaBoard.dispose();
     this.physics.dispose();
+    this.tvManager.dispose();
 
     disposeObjectTree(this.scene);
 

@@ -130,6 +130,7 @@ import { NpcManager, type NpcRestroomContext } from './world/npcs';
 import { STALL_DOOR_PLAYER_CLEAR_M, StallOccupancy, type StallDoorId } from './world/restroomTraffic';
 import { RouletteTable3D } from './world/rouletteTable3d';
 import { ArcadeWorld } from './world/scene';
+import { tvFeed } from './world/tvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
 
@@ -2206,6 +2207,8 @@ async function bootstrap(): Promise<void> {
 
   // Main requestAnimationFrame loop
   let lastTime = performance.now();
+  // Drives the arcade TV card rotation; frozen while paused.
+  let tvElapsed = 0;
 
   const tick = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
@@ -2339,6 +2342,11 @@ async function bootstrap(): Promise<void> {
       world.getDiceTable().setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
+      if (mode !== 'pause' && mode !== 'title') tvElapsed += dt;
+      world.setTvFeed(tvFeed(state, LOCAL_PLAYER_ID, {
+        pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
+        elapsedSeconds: tvElapsed,
+      }));
       world.render();
     }
 
