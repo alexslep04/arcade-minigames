@@ -2977,6 +2977,30 @@ function buildClawMachine(): THREE.Group {
       box(.29, .026, .12, x, y, z + .07, shell);
     }
   });
+  // Teddy plush hanging behind the capsule row, high enough to read over it.
+  const plush = new THREE.Group();
+  plush.name = 'claw_plush';
+  const fur = new THREE.MeshStandardMaterial({ color: 0xc98a4b });
+  const muzzle = new THREE.MeshStandardMaterial({ color: 0xf1d3a8 });
+  const eye = new THREE.MeshBasicMaterial({ color: 0x15111c });
+  const ball = (r: number, material: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), material);
+    mesh.position.set(x, y, z);
+    plush.add(mesh);
+  };
+  ball(.1, fur, 0, 1.66, 0);
+  ball(.075, fur, 0, 1.8, 0);
+  for (const side of [-1, 1]) {
+    ball(.032, fur, side * .058, 1.865, 0);
+    ball(.035, fur, side * .085, 1.6, .04);
+    ball(.012, eye, side * .028, 1.82, .066);
+  }
+  ball(.032, muzzle, 0, 1.78, .065);
+  const string = new THREE.Mesh(new THREE.BoxGeometry(.009, .11, .009), light);
+  string.position.set(0, 1.945, 0);
+  plush.add(string);
+  plush.position.z = -.45;
+  group.add(plush);
   return group;
 }
 
