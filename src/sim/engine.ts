@@ -608,7 +608,8 @@ export function dispatch(
         player.activeMachine !== null ||
         player.blackjack.phase === 'player_turn' ||
         player.roulette.pendingBets.length > 0 ||
-        player.highLowDice.pendingBets.length > 0
+        player.highLowDice.pendingBets.length > 0 ||
+        (action.slotIndex !== undefined && state.cabinets.broken[action.slotIndex])
       ) {
         return state;
       }

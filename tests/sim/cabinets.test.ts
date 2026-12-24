@@ -116,6 +116,23 @@ describe('cabinet economy setup', () => {
   });
 });
 
+describe('NEXT_SHIFT draw order', () => {
+  it('draws the breakdown schedule after every existing draw', () => {
+    const report: GameState = { ...createInitialState(() => 0.5), phase: 'report' };
+    let draws = 0;
+    const next = dispatch(report, { type: 'NEXT_SHIFT' }, () => (++draws, 0.5));
+    let replay = 0;
+    const last = dispatch(report, { type: 'NEXT_SHIFT' }, () => (++replay === draws ? 0 : 0.5));
+    expect(replay).toBe(draws);
+    expect(last.cabinets.nextBreakdownAtSeconds).toBe(SHIFT_DURATION_SECONDS - 120);
+    expect(last.activeEvents).toEqual(next.activeEvents);
+    expect(last.jackpotMachineId).toBe(next.jackpotMachineId);
+    expect(last.machineSlotAssignment).toEqual(next.machineSlotAssignment);
+    expect(last.dailyChallenge).toEqual(next.dailyChallenge);
+    expect(me(last).baccarat.shoe).toEqual(me(next).baccarat.shoe);
+  });
+});
+
 describe('coin boxes', () => {
   it('gain $1 per NPC session even when the record stands', () => {
     const state = shift();
@@ -210,6 +227,39 @@ describe('tampering', () => {
   });
 });
 
+describe('no-effect rigging keeps the card', () => {
+  it('boost is a no-op while the cabinet still has boosted runs', () => {
+    const boosted = tamper(withCards(shift(), 2), 7, 'boost');
+    expect(tamper(boosted, 7, 'boost')).toBe(boosted);
+    const partly = play(boosted, 7, 40);
+    expect(partly.cabinets.boostRunsLeft[7]).toBe(2);
+    expect(tamper(partly, 7, 'boost')).toBe(partly);
+    expect(me(partly).staff.overrideCards).toBe(1);
+  });
+
+  it('wipe is a no-op when the record is at or below the house record', () => {
+    const state = withCards(shift(), 1);
+    expect(state.cabinetRecords[7]).toBe(60);
+    expect(tamper(state, 7, 'wipe')).toBe(state);
+    const below: GameState = { ...state, cabinetRecords: withSlot(state.cabinetRecords, 7, 10) };
+    expect(tamper(below, 7, 'wipe')).toBe(below);
+  });
+});
+
+describe('broken cabinets', () => {
+  it('refuse PAY_MACHINE_ENTRY', () => {
+    const base = shift();
+    const state: GameState = {
+      ...base,
+      cabinets: { ...base.cabinets, broken: withSlot(base.cabinets.broken, 7, true) },
+    };
+    const machineId = state.machineSlotAssignment[7];
+    expect(dispatch(state, {
+      type: 'PAY_MACHINE_ENTRY', playerId, machineId, slotIndex: 7,
+    })).toBe(state);
+  });
+});
+
 describe('boosted payouts', () => {
   const boostedShift = () => tamper(withCards(shift(), 1), 7, 'boost');
 
@@ -232,6 +282,18 @@ describe('boosted payouts', () => {
     expect(state.tickets).toBe(180);
     expect(state.cabinets.boostRunsLeft[7]).toBe(0);
     expect(play(state, 7, 40).tickets).toBe(220);
+  });
+
+  it('applies Liquid Luck first, then x1.5, rounding each step', () => {
+    const boosted = boostedShift();
+    const lucky = withPlayer(boosted, {
+      barBuffs: { ...me(boosted).barBuffs, liquidLuckPlaysRemaining: 2 },
+    });
+    // 2 -> round(2.5) = 3 -> round(4.5) = 5; boosting first would give 4.
+    const state = play(lucky, 7, 2);
+    expect(state.tickets).toBe(5);
+    expect(me(state).barBuffs.liquidLuckPlaysRemaining).toBe(1);
+    expect(state.cabinets.boostRunsLeft[7]).toBe(2);
   });
 
   it('leaves other cabinets alone', () => {
@@ -335,6 +397,14 @@ describe('breakdowns', () => {
     const state = shift({ cabinets: { ...economy, broken } });
     const next = stepBreakdowns(state, start, NONE, () => 0);
     expect(next.broken).toEqual(broken);
+    expect(next.nextBreakdownAtSeconds).toBe(start - 120);
+  });
+
+  it('breaks nothing while a player is being escorted but keeps rescheduling', () => {
+    const base = shift({ cabinets: createCabinetEconomy(42, () => 0) });
+    const state = withPlayer(base, { crime: { ...me(base).crime, shakedownActive: true } });
+    const next = stepBreakdowns(state, start, NONE, () => 0);
+    expect(next.broken).toEqual(Array(42).fill(false));
     expect(next.nextBreakdownAtSeconds).toBe(start - 120);
   });
 

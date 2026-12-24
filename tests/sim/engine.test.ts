@@ -855,17 +855,17 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
   });
 
   it('TICK_TIMER counts down during shift and evaluates shift when hitting 0', () => {
-    let state = dispatch(createInitialState(), {
+    let state = dispatch(createInitialState(() => 0.5), {
       type: 'START_SHIFT',
       playerId: LOCAL_PLAYER_ID,
     });
     expect(state.phase).toBe('shift');
 
-    state = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 100 });
+    state = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 100 }, () => 0.5);
     expect(state.timeRemainingSeconds).toBe(SHIFT_DURATION_SECONDS - 100);
     expect(state.phase).toBe('shift');
 
-    state = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: SHIFT_DURATION_SECONDS - 100 });
+    state = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: SHIFT_DURATION_SECONDS - 100 }, () => 0.5);
     expect(state.timeRemainingSeconds).toBe(0);
     expect(state.phase).toBe('fired');
     expect(state.lastReport?.quotaMet).toBe(false);
@@ -1035,7 +1035,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
   });
 
   it('NEXT_SHIFT advances Loan Shark debt/garnishment onto daily budget and resets barBuffs', () => {
-    const base = createInitialState();
+    const base = createInitialState(() => 0.5);
     const reportState = withState({
       phase: 'report',
       shift: 2,

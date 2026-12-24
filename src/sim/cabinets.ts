@@ -105,15 +105,17 @@ export function applyTamper(state: GameState, action: TamperCabinetAction): Game
   } else {
     // Boost and Wipe rig the service panel: Toolkit plus one Override Card.
     if (!staff.toolkit || staff.overrideCards <= 0) return state;
+    // A rig that would change nothing keeps the card.
     if (tamper === 'boost') {
+      if (cabinets.boostRunsLeft[slotIndex] > 0) return state;
       nextCabinets = {
         ...cabinets,
         boostRunsLeft: replaceAt(cabinets.boostRunsLeft, slotIndex, BOOST_RUNS),
       };
     } else {
-      cabinetRecords = replaceAt(
-        cabinetRecords, slotIndex, MACHINE_SCORE_PROFILES[machineId].houseRecord,
-      );
+      const { houseRecord } = MACHINE_SCORE_PROFILES[machineId];
+      if (cabinetRecords[slotIndex] <= houseRecord) return state;
+      cabinetRecords = replaceAt(cabinetRecords, slotIndex, houseRecord);
     }
     nextPlayer = { ...player, staff: { ...staff, overrideCards: staff.overrideCards - 1 } };
   }
@@ -129,7 +131,7 @@ export function applyTamper(state: GameState, action: TamperCabinetAction): Game
 
 /**
  * Breaks a random eligible cabinet each time the clock reaches the schedule,
- * never exceeding the cap. Returns `state.cabinets` itself when nothing is due.
+ * never exceeding the cap and never while a player is being escorted. Returns `state.cabinets` itself when nothing is due.
  */
 export function stepBreakdowns(
   state: GameState,
@@ -137,10 +139,11 @@ export function stepBreakdowns(
   protectedSlots: ReadonlySet<number>,
   rng: Rng,
 ): CabinetEconomyState {
+  const escorting = Object.values(state.players).some((p) => p.crime.shakedownActive);
   let cabinets = state.cabinets;
   while (nextTimeRemaining <= cabinets.nextBreakdownAtSeconds) {
     let { broken } = cabinets;
-    if (broken.filter(Boolean).length < MAX_BROKEN_CABINETS) {
+    if (!escorting && broken.filter(Boolean).length < MAX_BROKEN_CABINETS) {
       const eligible = broken
         .map((_, slot) => slot)
         .filter((slot) => !broken[slot] && !protectedSlots.has(slot));
