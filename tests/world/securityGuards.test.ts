@@ -1,9 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { AssetRegistry } from '../../src/world/assets';
-import { InteractableManager } from '../../src/world/interactables';
-import { SecurityGuardManager } from '../../src/world/securityGuards';
+import { InteractableManager, type DoorInteractableId } from '../../src/world/interactables';
+import {
+  GUARD_CHASE_SPEED_MPS,
+  GUARD_DOOR_PAUSE_SECONDS,
+  GUARD_PATROL_SPEED_MPS,
+  SecurityGuardManager,
+} from '../../src/world/securityGuards';
 import { NpcManager } from '../../src/world/npcs';
+import { QuotaBoard } from '../../src/world/quotaBoard';
+import {
+  ArcadeWorld,
+  createCustomerNavigationGraph,
+  createGuardNavigationGraph,
+  isGuardOpenableDoor,
+} from '../../src/world/scene';
+import { createInitialState } from '../../src/sim/engine';
+import { createMock2dDocument } from './mock2d';
 
 const assets = { instantiate: async () => new THREE.Group() } as unknown as AssetRegistry;
 const eye = (z: number, x = 0) => new THREE.Vector3(x, 1.65, z);
@@ -35,7 +49,7 @@ it('patrols past clean outfits and scales with shift', async () => {
 it('sprints indefinitely, catches once and stops on clearance', async () => {
   const { guards, guard, caught } = await setup();
   for (let i = 0; i < 150; i++) guards.update(.1, eye(guard.z + 9), true);
-  expect(guard.z).toBeCloseTo(102);
+  expect(guard.z).toBeCloseTo(90); // 150 x 0.1 s at 6.0 m/s
   guards.update(.1, eye(guard.z + 1), true);
   expect(caught).toHaveBeenCalledTimes(1);
   guards.update(.1, eye(guard.z + 1), false);
@@ -45,7 +59,8 @@ it('sprints indefinitely, catches once and stops on clearance', async () => {
 it('investigates a fixed last sighting, then searches for three seconds', async () => {
   const { guards, guard } = await setup();
   guards.update(.1, eye(3.4), true);
-  for (let i = 0; i < 4; i++) guards.update(.1, eye(-20), true);
+  // 6 updates x 0.6 m at 6.0 m/s reach the 3.4 m sighting.
+  for (let i = 0; i < 5; i++) guards.update(.1, eye(-20), true);
   expect(guard.z).toBeCloseTo(3.4);
   for (let i = 0; i < 29; i++) guards.update(.1, eye(-20), true);
   expect(guard.mode).toBe('investigating');
@@ -357,7 +372,8 @@ describe('guard humanoid rig', () => {
     before = phase();
     guards.update(.1, ahead(), true);
     const pursuitDelta = phase() - before;
-    expect(pursuitDelta).toBeGreaterThanOrEqual(3.5 * patrolDelta);
+    // 6.0 m/s against 1.8 m/s.
+    expect(pursuitDelta).toBeGreaterThanOrEqual(3 * patrolDelta);
   });
 
   it('rests in a neutral pose while spinning in place during a search', async () => {
@@ -389,5 +405,159 @@ describe('guard humanoid rig', () => {
     guards.dispose();
     for (const spy of [...geoSpies, ...matSpies]) expect(spy).toHaveBeenCalledTimes(1);
     expect(scene.children).toHaveLength(0);
+  });
+});
+
+describe('V3A guards: speed constants and door opening', () => {
+  it('pins the speed and door-pause constants', () => {
+    expect(GUARD_PATROL_SPEED_MPS).toBe(1.8);
+    expect(GUARD_CHASE_SPEED_MPS).toBe(6.0);
+    expect(GUARD_DOOR_PAUSE_SECONDS).toBe(0.4);
+  });
+
+  it('a pursuing guard covers 6.0 m/s x dt per unobstructed update', async () => {
+    const { guards, guard } = await setup();
+    guards.update(.05, eye(guard.z + 12), true);
+    expect(guard.mode).toBe('pursuing');
+    for (let i = 0; i < 10; i++) {
+      const before = { x: guard.x, z: guard.z };
+      guards.update(.05, eye(guard.z + 12), true);
+      expect(Math.hypot(guard.x - before.x, guard.z - before.z)).toBeCloseTo(6.0 * .05, 6);
+    }
+  });
+
+  it('patrol destinations come from the injected rng, not Math.random', async () => {
+    const rng = vi.fn(() => 0.99);
+    const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, graph,
+      new InteractableManager(), vi.fn(), undefined, undefined, rng);
+    const random = vi.spyOn(Math, 'random');
+    try {
+      guards.update(.1, eye(-20), false);
+      expect(rng).toHaveBeenCalled();
+      expect(random).not.toHaveBeenCalled();
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  async function buildArcade() {
+    const scene = new THREE.Scene();
+    const physicsStub = {
+      addStaticBox: vi.fn(() => ({ id: 1 })),
+      setColliderEnabled: vi.fn(),
+      getPlayerPosition: vi.fn(() => new THREE.Vector3(0, 0, 0)),
+    };
+    const registry = new AssetRegistry();
+    const interactables = new InteractableManager();
+    const quotaBoard = new QuotaBoard();
+    const doors = new Map();
+    const worldClass = ArcadeWorld as unknown as {
+      buildRoomShell: (s: THREE.Scene, p: unknown, i: InteractableManager) => void;
+      buildZonePartitions: (s: THREE.Scene, p: unknown, i: InteractableManager, d: Map<string, unknown>) => void;
+      populateArcade: (s: THREE.Scene, p: unknown, a: AssetRegistry, i: InteractableManager,
+        q: QuotaBoard, d: Map<string, unknown>) => Promise<unknown>;
+    };
+    worldClass.buildRoomShell(scene, physicsStub, interactables);
+    worldClass.buildZonePartitions(scene, physicsStub, interactables, doors);
+    await worldClass.populateArcade(scene, physicsStub, registry, interactables, quotaBoard, doors);
+    scene.updateMatrixWorld(true);
+    quotaBoard.dispose();
+    const world = Object.assign(Object.create(ArcadeWorld.prototype), {
+      doors,
+      physics: physicsStub,
+      inputEnabled: false,
+      cameraOverride: true,
+      stamina: { value: 1, exhausted: false },
+      quotaBoard: { update: vi.fn() },
+      interactables: { update: vi.fn(() => null) },
+    }) as ArcadeWorld;
+    return { interactables, world };
+  }
+
+  /**
+   * One guard investigating from arcade node 26 with the real arcade, its real
+   * doors (animated by ArcadeWorld.update) and the door traffic rule.
+   */
+  async function investigate(goal: { x: number; z: number }, seconds: number) {
+    const { interactables, world } = await buildArcade();
+    const opened: { id: DoorInteractableId; t: number }[] = [];
+    let t = 0;
+    const doors = {
+      canOpen: (id: DoorInteractableId) => isGuardOpenableDoor(id),
+      open: vi.fn((id: DoorInteractableId) => {
+        opened.push({ id, t });
+        world.openDoorForGuard(id);
+      }),
+    };
+    let seed = 11;
+    const rng = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const nodes = createGuardNavigationGraph();
+    const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, interactables,
+      vi.fn(), undefined, doors, rng);
+    const [guard, other] = guards.getAgents() as readonly { x: number; z: number; mode: string }[];
+    Object.assign(guard, { x: nodes[26].x, z: nodes[26].z });
+    guards.alert(goal);
+    // The second guard keeps patrolling the far side of the Lucky Lounge.
+    Object.assign(other, { x: nodes[29].x, z: nodes[29].z, mode: 'patrolling', lastKnownPlayerPos: null,
+      path: [], pathGoal: null });
+    const state = createInitialState();
+    const far = new THREE.Vector3(1000, 1.65, 1000);
+    const dt = 1 / 32;
+    const trace: { t: number; x: number; z: number; mode: string }[] = [];
+    while (t < seconds) {
+      t += dt; // the time at the end of this frame, as seen by open()
+      guards.update(dt, far, false);
+      world.updateRestroomDoorTraffic([], { x: 0, z: 0 }, guards.getAgents());
+      world.update(dt, state);
+      trace.push({ t, x: guard.x, z: guard.z, mode: guard.mode });
+    }
+    return { trace, opened, doors, guard };
+  }
+
+  it('investigating into the West restroom, the guard waits 0.4 s at the closed door, opens it, then walks in', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const goal = { x: -33.4, z: -10.0 };
+      const { trace, opened, doors } = await investigate(goal, 6);
+      expect(opened.length).toBeGreaterThan(0);
+      expect(opened[0].id).toBe('restroom_door');
+      expect(doors.open.mock.calls.every(([id]) => !id.includes('stall_door'))).toBe(true);
+      // The guard stood still at the door for the pause before opening it.
+      const openAt = opened[0].t;
+      const before = trace.filter(s => s.t <= openAt + 1e-9);
+      const lastMove = [...before].reverse().find((s, i, arr) => {
+        const prev = arr[i + 1];
+        return prev && Math.hypot(s.x - prev.x, s.z - prev.z) > 1e-9;
+      });
+      expect(lastMove).toBeDefined();
+      expect(openAt - lastMove!.t).toBeGreaterThanOrEqual(GUARD_DOOR_PAUSE_SECONDS - 1e-9);
+      // It waited near the doorway, on the arcade side, within reach of the door rule.
+      expect(lastMove!.x).toBeGreaterThan(-31);
+      expect(Math.hypot(lastMove!.x + 31, lastMove!.z + 10.5)).toBeLessThan(2.0);
+      // ...then entered the annex and reached the investigation goal.
+      expect(trace.some(s => s.x < -32)).toBe(true);
+      expect(Math.min(...trace.map(s => Math.hypot(s.x - goal.x, s.z - goal.z)))).toBeLessThan(0.05);
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('a last-known position inside closed stall_door_2: the guard searches outside the stall and resumes patrol', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const t2 = createCustomerNavigationGraph().find(n => n.stallId === 'stall_door_2')!;
+      const { trace, doors } = await investigate({ x: t2.x, z: t2.z }, 30);
+      const patrolAt = trace.findIndex(s => s.mode === 'patrolling');
+      expect(patrolAt).toBeGreaterThan(0);
+      expect(trace.slice(0, patrolAt).some(s => s.x < -33)).toBe(true); // it went in to look
+      for (const s of trace) expect(Math.hypot(s.x - t2.x, s.z - t2.z)).toBeGreaterThan(0.5);
+      expect(doors.open).not.toHaveBeenCalledWith('stall_door_2');
+      expect(doors.open.mock.calls.every(([id]) => !id.includes('stall_door'))).toBe(true);
+    } finally {
+      mockDoc.restore();
+    }
   });
 });

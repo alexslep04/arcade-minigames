@@ -316,10 +316,13 @@ export class InteractableManager {
 
   // Doors move independently of the render loop. Static cabinets are replaced
   // on reshuffle, so key their broad-phase bounds by object, never by slot.
-  private blocked(from: THREE.Vector3, to: THREE.Vector3, walking: boolean): boolean {
+  // Returns a hit test for one root against the from -> to segment, or null
+  // for a zero-length segment. `skip` meshes (passable doors) never block.
+  private sweep(from: THREE.Vector3, to: THREE.Vector3, walking: boolean,
+    skip?: ReadonlySet<THREE.Object3D>) {
     const direction = to.clone().sub(from);
     const length = direction.length();
-    if (length < 1e-6) return false;
+    if (length < 1e-6) return null;
     const caster = new THREE.Raycaster(from, direction.normalize(), 0, length);
     const segment = new THREE.Box3().setFromPoints([from, to]);
     if (walking) segment.expandByVector(new THREE.Vector3(.22, .78, .22));
@@ -346,7 +349,7 @@ export class InteractableManager {
       const hit = new THREE.Vector3();
       let blocked = false;
       root.traverse(child => {
-        if (blocked || !(child instanceof THREE.Mesh)) return;
+        if (blocked || !(child instanceof THREE.Mesh) || skip?.has(child)) return;
         if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
         box.copy(child.geometry.boundingBox).applyMatrix4(child.matrixWorld);
         if (!box.intersectsBox(segment)) return;
@@ -356,10 +359,26 @@ export class InteractableManager {
       });
       return blocked;
     };
+    return intersects;
+  }
+
+  /** Door objects passDoor accepts are skipped, including inside parent occluders. */
+  private blocked(from: THREE.Vector3, to: THREE.Vector3, walking: boolean,
+    passDoor?: (id: DoorInteractableId) => boolean): boolean {
+    let skip: Set<THREE.Object3D> | undefined;
+    if (passDoor) {
+      for (const [id, object] of this.objects) {
+        if (!isDoorInteractableId(id) || !passDoor(id)) continue;
+        skip ??= new Set();
+        object.traverse(child => skip!.add(child));
+      }
+    }
+    const intersects = this.sweep(from, to, walking, skip);
+    if (!intersects) return false;
     // Update moving pivots before testing their parent stall groups.
     for (const [id, object] of this.objects) {
       if (isDoorInteractableId(id)) {
-        if (intersects(object, true)) return true;
+        if (!skip?.has(object) && intersects(object, true)) return true;
       } else if ((isMachineSlotId(id) || id.startsWith('out_of_order_') ||
         id.startsWith('claw_machine_')) && intersects(object)) return true;
     }
@@ -373,9 +392,23 @@ export class InteractableManager {
     return !this.blocked(from, to, false);
   }
 
-  canWalk(from: { x: number; z: number }, to: { x: number; z: number }): boolean {
+  /** passDoor lets a planner treat doors it can open as passable. */
+  canWalk(from: { x: number; z: number }, to: { x: number; z: number },
+    passDoor?: (id: DoorInteractableId) => boolean): boolean {
     return !this.blocked(new THREE.Vector3(from.x, .85, from.z),
+      new THREE.Vector3(to.x, .85, to.z), true, passDoor);
+  }
+
+  /** Door ids whose live (possibly swinging) leaf blocks a body walking from -> to. */
+  blockingDoors(from: { x: number; z: number }, to: { x: number; z: number }): DoorInteractableId[] {
+    const intersects = this.sweep(new THREE.Vector3(from.x, .85, from.z),
       new THREE.Vector3(to.x, .85, to.z), true);
+    if (!intersects) return [];
+    const ids: DoorInteractableId[] = [];
+    for (const [id, object] of this.objects) {
+      if (isDoorInteractableId(id) && intersects(object, true)) ids.push(id);
+    }
+    return ids;
   }
 
   constructor() {

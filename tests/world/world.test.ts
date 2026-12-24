@@ -37,6 +37,8 @@ import {
   MANAGER_BOOTH_BOUNDS,
   createArcadeNavigationGraph,
   createCustomerNavigationGraph,
+  createGuardNavigationGraph,
+  isGuardOpenableDoor,
   RESTROOM_ANNEX_BOUNDS,
   SOUTH_RESTROOM_ANNEX_BOUNDS,
   ROOM_DEPTH,
@@ -1784,6 +1786,137 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
+  it('V3A guard nav: 49 nodes with restroom common areas, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { interactables } = await buildArcade();
+      const guard = createGuardNavigationGraph();
+      const arcade = createArcadeNavigationGraph();
+      const customer = createCustomerNavigationGraph();
+      expect(guard).toHaveLength(49);
+      expect(guard.some(n => 'stallId' in n)).toBe(false);
+      for (let i = 0; i < 37; i++) {
+        expect(guard[i].x).toBe(arcade[i].x);
+        expect(guard[i].z).toBe(arcade[i].z);
+        expect(guard[i].zone).toBeUndefined();
+      }
+      // Every customer common-area restroom node is a guard node with its zone tag.
+      const common = customer.slice(37).filter(n => !n.stallId);
+      expect(common).toHaveLength(12);
+      expect(guard.slice(37).map(n => [n.x, n.z, n.zone])).toEqual(common.map(n => [n.x, n.z, n.zone]));
+      expect(guard.filter(n => n.zone === 'west_restroom')).toHaveLength(6);
+      expect(guard.filter(n => n.zone === 'south_restroom')).toHaveLength(6);
+      guard.forEach((n, i) => {
+        for (const j of n.neighbors) {
+          expect(j, `${i} -> ${j}`).toBeGreaterThanOrEqual(0);
+          expect(j, `${i} -> ${j}`).toBeLessThan(guard.length);
+          expect(guard[j].neighbors, `${i} <-> ${j}`).toContain(i);
+        }
+      });
+      // Doors are closed as built: guards may plan through the outer doors.
+      guard.forEach((node, i) => {
+        for (const j of node.neighbors) {
+          if (j < i) continue;
+          expect(interactables.canWalk(node, guard[j], isGuardOpenableDoor), `edge ${i} -> ${j}`).toBe(true);
+        }
+      });
+      const westE = guard[26].neighbors.find(j => j >= 37)!;
+      const southE = guard[15].neighbors.find(j => j >= 37)!;
+      expect(guard[westE]).toMatchObject({ x: -32.2, z: -10.5, zone: 'west_restroom' });
+      expect(guard[southE].zone).toBe('south_restroom');
+      expect(interactables.canWalk(guard[26], guard[westE])).toBe(false);
+      expect(interactables.canWalk(guard[15], guard[southE])).toBe(false);
+      expect(interactables.blockingDoors(guard[26], guard[westE])).toEqual(['restroom_door']);
+      expect(interactables.blockingDoors(guard[15], guard[southE])).toEqual(['south_restroom_door']);
+      expect(interactables.blockingDoors(guard[26], guard[17])).toEqual([]);
+      // Stall doors are never openable by guards.
+      expect(isGuardOpenableDoor('restroom_door')).toBe(true);
+      expect(isGuardOpenableDoor('south_restroom_door')).toBe(true);
+      for (const k of [0, 1, 2, 3, 4] as const) {
+        expect(isGuardOpenableDoor(`stall_door_${k}`)).toBe(false);
+        expect(isGuardOpenableDoor(`south_stall_door_${k}`)).toBe(false);
+      }
+      // A closed stall still blocks a guard's plan into it.
+      const t2 = customer.find(n => n.stallId === 'stall_door_2')!;
+      const s2 = customer[t2.neighbors[0]];
+      expect(interactables.canWalk(s2, t2, isGuardOpenableDoor)).toBe(false);
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('V3A openDoorForGuard opens outer doors only; a guard-opened door closes once no guard, customer or player is near', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { doors, world } = await buildArcade();
+      const physics = (world as unknown as { physics: { setColliderEnabled: ReturnType<typeof vi.fn> } }).physics;
+      const stall = doors.get('stall_door_2');
+      const entry = doors.get('restroom_door');
+      const open = () => world.getDoorOpenStates().restroom_door;
+      const far = { x: 0, z: 0 };
+
+      expect(world.openDoorForGuard('stall_door_2')).toBe(false);
+      expect(world.getDoorOpenStates().stall_door_2).toBe(false);
+      expect(physics.setColliderEnabled).not.toHaveBeenCalledWith(stall.collider, false);
+      expect(world.openDoorForGuard('south_stall_door_0')).toBe(false);
+      expect(physics.setColliderEnabled).not.toHaveBeenCalled();
+
+      expect(world.openDoorForGuard('restroom_door')).toBe(true);
+      expect(open()).toBe(true);
+      expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, false);
+      expect(world.getDoorOpenStates().south_restroom_door).toBe(false);
+
+      // A guard 1.5 m from the doorway centre keeps it open.
+      world.updateRestroomDoorTraffic([], far, [{ x: -29.5, z: -10.5 }]);
+      expect(open()).toBe(true);
+      // The guard leaves and nobody is near: it closes.
+      world.updateRestroomDoorTraffic([], far, [{ x: -20, z: -10.5 }]);
+      expect(open()).toBe(false);
+      expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, true);
+
+      // The player 1.0 m from the doorway: the guard-opened door never closes on them.
+      expect(world.openDoorForGuard('restroom_door')).toBe(true);
+      const nearPlayer = { x: -30.0, z: -10.5 };
+      world.updateRestroomDoorTraffic([], nearPlayer, [{ x: -20, z: -10.5 }]);
+      expect(open()).toBe(true);
+      world.updateRestroomDoorTraffic([], nearPlayer, []);
+      expect(open()).toBe(true);
+      // ...nor on a guard in the swing or a customer passing through.
+      world.updateRestroomDoorTraffic([], far, [{ x: -31.5, z: -10.5 }]);
+      expect(open()).toBe(true);
+      world.updateRestroomDoorTraffic([{ x: -32.5, z: -10.5 }], far, []);
+      expect(open()).toBe(true);
+      world.updateRestroomDoorTraffic([], far, []);
+      expect(open()).toBe(false);
+
+      // While a guard holds it open, pressing E cannot slam it on them.
+      expect(world.openDoorForGuard('restroom_door')).toBe(true);
+      world.updateRestroomDoorTraffic([], far, [{ x: -29.5, z: -10.5 }]);
+      expect(world.toggleDoor('restroom_door')).toBe(true);
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('V3A a closed stall door blocks line of sight from the spine node into the stall', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { interactables, doors } = await buildArcade();
+      const customer = createCustomerNavigationGraph();
+      const t2 = customer.find(n => n.stallId === 'stall_door_2')!;
+      const s2 = customer[t2.neighbors[0]];
+      const from = new THREE.Vector3(s2.x, 1.65, s2.z);
+      const to = new THREE.Vector3(t2.x, 1.65, t2.z);
+      expect(interactables.hasLineOfSight(from, to)).toBe(false);
+      const entry = doors.get('stall_door_2');
+      entry.pivot.rotation.y = entry.openAngle;
+      entry.pivot.updateMatrixWorld(true);
+      expect(interactables.hasLineOfSight(from, to)).toBe(true);
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
   it('mounts 8 arcade TVs high on pillars and walls as solid occluders clear of signs, boards and every nav edge', async () => {
     const mockDoc = createMock2dDocument();
     try {
@@ -1849,7 +1982,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         });
       });
 
-      // No nav edge is blocked: the guard graph as built, the customer graph with doors open.
+      // No nav edge is blocked: the arcade graph as built, the customer graph with doors open.
       const arcade = createArcadeNavigationGraph();
       arcade.forEach((node, i) => {
         for (const j of node.neighbors) expect(interactables.canWalk(node, arcade[j]), `arcade ${i} -> ${j}`).toBe(true);

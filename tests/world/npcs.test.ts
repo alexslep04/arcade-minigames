@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MachineId } from '../../src/sim/types';
 import { AssetRegistry } from '../../src/world/assets';
 import { InteractableManager, type MachineSlotInteractableId } from '../../src/world/interactables';
-import { ALL_STALL_DOOR_IDS, StallOccupancy } from '../../src/world/restroomTraffic';
+import { ALL_STALL_DOOR_IDS, StallOccupancy, type StallDoorId } from '../../src/world/restroomTraffic';
 import {
   CUSTOMER_NPC_COUNT,
   NpcManager,
@@ -20,6 +20,16 @@ import {
   createCustomerNavigationGraph,
   type CabinetAnchor,
 } from '../../src/world/scene';
+
+// World XZ door-leaf centres, as ArcadeWorld.getStallDoorCenter reports them:
+// layout (-35.93, z_k) in the West annex, rotated into the South annex.
+const STALL_ZS = [-14.8, -12.9, -11.0, -9.1, -7.2];
+const STALL_DOOR_CENTERS = Object.fromEntries(ALL_STALL_DOOR_IDS.map((id) => {
+  const k = Number(id.slice(-1));
+  return [id, id.startsWith('south_')
+    ? { x: STALL_ZS[k] + 9.5, z: 35.93 - 8 }
+    : { x: -35.93, z: STALL_ZS[k] }];
+})) as Record<StallDoorId, { x: number; z: number }>;
 
 const SAMPLE_WAYPOINTS: WaypointXZ[] = [
   { x: 0, z: -5 },
@@ -666,7 +676,8 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     const setStallDoor = vi.fn((id: string, open: boolean) => { doors.set(id, open); });
     const canCloseStall = vi.fn(canClose);
     const isStallDoorOpen = (id: string) => doors.get(id) ?? false;
-    return { occupancy, canCloseStall, setStallDoor, isStallDoorOpen, doors };
+    const stallDoorCenter = (id: StallDoorId) => STALL_DOOR_CENTERS[id];
+    return { occupancy, canCloseStall, setStallDoor, isStallDoorOpen, stallDoorCenter, doors };
   }
 
   /** Steps until `done` holds (or a step budget runs out). */
@@ -709,7 +720,7 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     const t2 = restroom.find(n => n.stallId === 'south_stall_door_2')!;
     expect(t2.x).toBeCloseTo(-11.0 + 9.5, 6);
     expect(t2.z).toBeCloseTo(28.3, 6);
-    // The guard graph is still the 37-node arcade graph.
+    // The arcade graph is still 37 nodes with no zone tags.
     expect(base).toHaveLength(37);
     expect(base.some(n => 'zone' in n)).toBe(false);
   });
@@ -818,6 +829,78 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     expect(ctx.setStallDoor).not.toHaveBeenCalledWith(expect.anything(), false, true);
     expect(ctx.occupancy.isLocked('stall_door_0')).toBe(false);
     expect(ctx.occupancy.holderOf('stall_door_0')).toBeNull();
+  });
+
+  /** Forces a West stall visit with rng 0 and steps until the NPC has just left the stall. */
+  function visitAndLeave(ctx: ReturnType<typeof restroomCtx>) {
+    const nodes = graph();
+    const npc = createCustomerNpcState('npc-wc', nodes[26].x, nodes[26].z);
+    npc.activity = 'lounging';
+    const rng = () => 0;
+    const step = () => stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, ctx);
+    step();
+    expect(npc.targetStallId).toBe('stall_door_0');
+    expect(runUntil(step, () => npc.activity === 'using_stall')).toBe(true);
+    expect(runUntil(step, () => npc.activity !== 'using_stall')).toBe(true);
+    expect(npc.exitingStallId).toBe('stall_door_0');
+    expect(ctx.doors.get('stall_door_0')).toBe(true);
+    return { npc, step, door: ctx.stallDoorCenter('stall_door_0') };
+  }
+
+  it('V3A: after a stall visit the NPC closes the stall door, unlocked, once 1.2 m clear of it, and the stall is free again', () => {
+    const ctx = restroomCtx();
+    const { npc, step, door } = visitAndLeave(ctx);
+    let closedAt: number | null = null;
+    for (let i = 0; i < 200 && closedAt === null; i++) {
+      const before = Math.hypot(npc.x - door.x, npc.z - door.z);
+      step();
+      const last = ctx.setStallDoor.mock.calls.at(-1);
+      if (last && last[0] === 'stall_door_0' && last[1] === false) {
+        expect(last).toEqual(['stall_door_0', false, false]);
+        closedAt = before;
+      } else {
+        expect(before, `step ${i}`).toBeLessThan(1.2);
+      }
+    }
+    expect(closedAt).not.toBeNull();
+    expect(closedAt!).toBeGreaterThanOrEqual(1.2);
+    expect(closedAt!).toBeLessThan(1.2 + 0.16 + 1e-9); // one 0.1 s step at 1.6 m/s
+    expect(npc.exitingStallId).toBeNull();
+    expect(ctx.doors.get('stall_door_0')).toBe(false);
+    expect(ctx.occupancy.holderOf('stall_door_0')).toBeNull();
+    expect(ctx.occupancy.isLocked('stall_door_0')).toBe(false);
+    expect(ctx.occupancy.freeStalls()).toContain('stall_door_0');
+    expect(ctx.occupancy.pickFree(() => 0)).toBe('stall_door_0');
+    const calls = ctx.setStallDoor.mock.calls.length;
+    for (let i = 0; i < 50; i++) step();
+    expect(ctx.setStallDoor.mock.calls.slice(calls)
+      .some(([id, open]) => id === 'stall_door_0' && open === false)).toBe(false);
+  });
+
+  it('V3A: the NPC never closes the stall when canCloseStall is false (player inside or at the door)', () => {
+    let playerAtDoor = false;
+    const ctx = restroomCtx(new StallOccupancy(), () => !playerAtDoor);
+    const { npc, step } = visitAndLeave(ctx);
+    playerAtDoor = true;
+    const calls = ctx.setStallDoor.mock.calls.length;
+    for (let i = 0; i < 60; i++) step();
+    expect(ctx.canCloseStall).toHaveBeenLastCalledWith('stall_door_0');
+    expect(ctx.setStallDoor.mock.calls.slice(calls)
+      .some(([id, open]) => id === 'stall_door_0' && open === false)).toBe(false);
+    expect(ctx.doors.get('stall_door_0')).toBe(true);
+    expect(npc.exitingStallId).toBeNull();
+  });
+
+  it('V3A: the NPC never closes a stall another NPC has reserved', () => {
+    const ctx = restroomCtx();
+    const { npc, step } = visitAndLeave(ctx);
+    expect(ctx.occupancy.reserve('stall_door_0', 'npc-other')).toBe(true);
+    const calls = ctx.setStallDoor.mock.calls.length;
+    for (let i = 0; i < 60; i++) step();
+    expect(ctx.setStallDoor.mock.calls.slice(calls)
+      .some(([id, open]) => id === 'stall_door_0' && open === false)).toBe(false);
+    expect(ctx.doors.get('stall_door_0')).toBe(true);
+    expect(npc.exitingStallId).toBeNull();
   });
 
   it('random roaming over 500 seeded picks never targets a restroom node, and without a restroom context never visits', () => {

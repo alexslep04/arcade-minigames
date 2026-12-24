@@ -138,9 +138,9 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
 }
 
 /**
- * The arcade graph plus customer-only restroom nodes (indices 37-58) in the
- * West and South annexes. Guards never use this graph: they keep
- * createArcadeNavigationGraph() and so never path into a restroom.
+ * The arcade graph plus customer restroom nodes (indices 37-58) in the West
+ * and South annexes. Guards use createGuardNavigationGraph(), which drops the
+ * stall interiors.
  * Per annex (West layout frame): entry E, a spine S0-S4 beside the stall
  * doors (E links to S2 and S3) and one stall interior T_k per stall, linked
  * only to S_k. Coordinates clear the vanity, partitions and toilets.
@@ -172,6 +172,30 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
     });
   }
   return nodes;
+}
+
+/**
+ * The guard graph: the arcade graph (0-36) plus each annex's entry and spine
+ * (West 37-42, South 43-48), re-indexed from the customer graph with their
+ * zone tags. Stall interiors are left out, so guards never path into a stall.
+ */
+export function createGuardNavigationGraph(): WaypointNode[] {
+  const customer = createCustomerNavigationGraph();
+  const remap = new Map<number, number>();
+  customer.forEach((node, i) => {
+    if (!node.stallId) remap.set(i, remap.size);
+  });
+  return customer.filter(node => !node.stallId).map(node => ({
+    x: node.x,
+    z: node.z,
+    neighbors: node.neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!),
+    ...(node.zone ? { zone: node.zone } : {}),
+  }));
+}
+
+/** Guards may open any door except a stall door. */
+export function isGuardOpenableDoor(id: DoorInteractableId): boolean {
+  return !id.includes('stall_door');
 }
 
 export interface MachineSlotTransform {
@@ -584,8 +608,10 @@ interface InteractiveDoorEntry {
   playerOpen: boolean;
   /** Last traffic update saw a customer within OUTER_DOOR_NPC_RADIUS_M (outer doors only). */
   npcNear: boolean;
-  /** A security guard stands in the swing (holds an open door; never opens it). */
+  /** A security guard stands in the swing (holds an open door; standing there never opens it). */
   guardInSwing: boolean;
+  /** Outer doors: a guard opened it and is still within OUTER_DOOR_NPC_RADIUS_M. */
+  guardOpened: boolean;
   /** Stall doors: occupied by an NPC; toggles are ignored. */
   locked: boolean;
   outer: boolean;
@@ -1584,6 +1610,7 @@ export class ArcadeWorld {
       playerOpen: false,
       npcNear: false,
       guardInSwing: false,
+      guardOpened: false,
       locked: false,
       outer: true,
     });
@@ -2038,7 +2065,8 @@ export class ArcadeWorld {
           isOpen: false,
           playerOpen: false,
           npcNear: false,
-      guardInSwing: false,
+          guardInSwing: false,
+          guardOpened: false,
           locked: false,
           outer: false,
         });
@@ -3121,9 +3149,14 @@ export class ArcadeWorld {
     }));
   }
 
-  /** Customer-only graph: the arcade graph plus the restroom nodes. Never give this to guards. */
+  /** Customer graph: the arcade graph plus the restroom nodes, stall interiors included. */
   getCustomerNavigationGraph(): WaypointNode[] {
     return createCustomerNavigationGraph();
+  }
+
+  /** Guard graph: the arcade graph plus the restroom common areas, never stall interiors. */
+  getGuardNavigationGraph(): WaypointNode[] {
+    return createGuardNavigationGraph();
   }
 
   getBlackjackTableObject(index = 0): THREE.Object3D {
@@ -3180,6 +3213,7 @@ export class ArcadeWorld {
         playerInSwing:
           Math.hypot(player.x - center.x, player.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M,
         guardInSwing: entry.guardInSwing,
+        guardOpened: entry.guardOpened,
         currentlyOpen: entry.isOpen,
       });
     } else {
@@ -3187,6 +3221,22 @@ export class ArcadeWorld {
     }
     this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
     return entry.isOpen;
+  }
+
+  /**
+   * A guard opens an outer door with the normal swing and collider toggle. It
+   * stays held while a guard is within OUTER_DOOR_NPC_RADIUS_M of the doorway;
+   * updateRestroomDoorTraffic closes it after. Stall doors never open for guards.
+   */
+  openDoorForGuard(id: DoorInteractableId): boolean {
+    const entry = this.doors.get(id);
+    if (!entry || !entry.outer || !isGuardOpenableDoor(id)) return false;
+    entry.guardOpened = true;
+    if (!entry.isOpen) {
+      entry.isOpen = true;
+      this.physics.setColliderEnabled(entry.collider, false);
+    }
+    return true;
   }
 
   /** NPC stall use: opens or closes a stall door and sets its occupied lock. */
@@ -3216,11 +3266,11 @@ export class ArcadeWorld {
   }
 
   /**
-   * Customer traffic for the outer restroom doors: a customer within 2.0 m of
-   * the doorway centre holds the door open, and an open door never closes
-   * while the player or a security guard stands within 1.2 m. Guards never
-   * open a closed door (they read the live door state through canWalk); a
-   * guard in the swing only keeps an already-open door from shutting on it.
+   * Traffic for the outer restroom doors: a customer within 2.0 m of the
+   * doorway centre holds the door open, and an open door never closes while
+   * the player or a security guard stands within 1.2 m. A guard-opened door
+   * stays held until no guard is within 2.0 m, then closes once nobody is in
+   * the swing, so the collider never comes back on an agent.
    */
   updateRestroomDoorTraffic(
     agents: readonly { x: number; z: number }[],
@@ -3234,12 +3284,17 @@ export class ArcadeWorld {
         Math.hypot(a.x - center.x, a.z - center.z) <= OUTER_DOOR_NPC_RADIUS_M);
       entry.guardInSwing = guards.some(g =>
         Math.hypot(g.x - center.x, g.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M);
+      if (entry.guardOpened && !guards.some(g =>
+        Math.hypot(g.x - center.x, g.z - center.z) <= OUTER_DOOR_NPC_RADIUS_M)) {
+        entry.guardOpened = false;
+      }
       const open = resolveOuterDoorOpen({
         playerOpen: entry.playerOpen,
         npcNear: entry.npcNear,
         playerInSwing:
           Math.hypot(player.x - center.x, player.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M,
         guardInSwing: entry.guardInSwing,
+        guardOpened: entry.guardOpened,
         currentlyOpen: entry.isOpen,
       });
       if (open === entry.isOpen) continue;

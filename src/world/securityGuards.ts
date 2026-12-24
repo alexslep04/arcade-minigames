@@ -1,8 +1,26 @@
 import * as THREE from 'three';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
-import type { InteractableManager } from './interactables';
+import type { DoorInteractableId, InteractableManager } from './interactables';
 import type { WaypointXZ } from './npcs';
+
+export const GUARD_PATROL_SPEED_MPS = 1.8;
+/** Pursuit and investigation speed. */
+export const GUARD_CHASE_SPEED_MPS = 6.0;
+/** A guard stands this long at a closed door before opening it. */
+export const GUARD_DOOR_PAUSE_SECONDS = 0.4;
+/**
+ * How far ahead a walking guard checks for door leaves. It stops this close
+ * to a door, well inside the 2.0 m radius that keeps a guard-opened door held,
+ * rather than at a far nav node whose edge happens to cross the doorway.
+ */
+const GUARD_DOOR_LOOKAHEAD_M = 1.0;
+
+/** Which doors guards may open, and how. Stall doors are never openable. */
+export interface GuardDoorControl {
+  canOpen(id: DoorInteractableId): boolean;
+  open(id: DoorInteractableId): void;
+}
 
 interface Guard extends WaypointXZ {
   id: string;
@@ -13,6 +31,10 @@ interface Guard extends WaypointXZ {
   pathGoal: WaypointXZ | null;
   searchRemaining: number;
   retry: number;
+  /** Seconds spent standing at a door in the way. */
+  doorWait: number;
+  /** Doors already opened during the current wait. */
+  doorsOpened: Set<DoorInteractableId>;
 }
 
 function distance(a: WaypointXZ, b: WaypointXZ) {
@@ -32,6 +54,8 @@ export class SecurityGuardManager {
     private readonly world: InteractableManager,
     private readonly onCatchPlayer: (id: string) => void,
     private readonly onPursuit?: (id: string) => void,
+    private readonly doors?: GuardDoorControl,
+    private readonly rng: () => number = () => Math.random(),
   ) {
     this.rigs = meshes.map(findRig);
     this.phases = meshes.map(() => 0);
@@ -39,11 +63,12 @@ export class SecurityGuardManager {
 
   static async create(scene: THREE.Scene, assets: AssetRegistry,
     graph: readonly WaypointXZ[], world: InteractableManager,
-    onCatchPlayer: (id: string) => void, onPursuit?: (id: string) => void) {
+    onCatchPlayer: (id: string) => void, onPursuit?: (id: string) => void,
+    doors?: GuardDoorControl, rng: () => number = () => Math.random()) {
     const meshes = await Promise.all(Array.from({ length: 3 },
       () => assets.instantiate('security_guard_npc')));
     scene.add(...meshes);
-    const manager = new SecurityGuardManager(meshes, graph, world, onCatchPlayer, onPursuit);
+    const manager = new SecurityGuardManager(meshes, graph, world, onCatchPlayer, onPursuit, doors, rng);
     manager.reset(1);
     return manager;
   }
@@ -59,10 +84,11 @@ export class SecurityGuardManager {
       const start = Math.floor(i * this.graph.length / count);
       const candidates = [...this.graph.slice(start), ...this.graph.slice(0, start)];
       const { x, z } = candidates.find(node =>
-        node.neighbors?.some(j => this.world.canWalk(node, this.graph[j])))
+        node.neighbors?.some(j => this.canWalk(node, this.graph[j])))
         ?? candidates[0] ?? { x: 0, z: 0 };
       this.guards.push({ id: 'guard_' + i, x, z, yaw: 0, mode: 'patrolling',
-        lastKnownPlayerPos: null, path: [], pathGoal: null, searchRemaining: 0, retry: 0 });
+        lastKnownPlayerPos: null, path: [], pathGoal: null, searchRemaining: 0, retry: 0,
+        doorWait: 0, doorsOpened: new Set() });
       this.phases[i] = 0;
       applyWalkPose(this.rigs[i], 0, 0, x, z);
       mesh.rotation.y = 0;
@@ -70,6 +96,13 @@ export class SecurityGuardManager {
   }
 
   getAgents(): readonly Readonly<Guard>[] { return this.guards; }
+
+  /** Route planning: doors this guard can open count as passable. */
+  private canWalk(from: WaypointXZ, to: WaypointXZ): boolean {
+    return this.world.canWalk(from, to, this.passDoor);
+  }
+
+  private readonly passDoor = (id: DoorInteractableId): boolean => this.doors?.canOpen(id) ?? false;
 
   isPursuing(): boolean {
     return this.guards.some(g => g.mode === 'pursuing');
@@ -126,25 +159,25 @@ export class SecurityGuardManager {
     // Keep progress: while the node being walked to is still reachable, plan
     // from it rather than from the nearest node, usually the one just left.
     const heading = g.path.length ? this.graph.indexOf(g.path[0]) : -1;
-    const start = heading >= 0 && this.world.canWalk(g, this.graph[heading])
-      ? heading : byDistance(g).find(i => this.world.canWalk(g, this.graph[i]));
+    const start = heading >= 0 && this.canWalk(g, this.graph[heading])
+      ? heading : byDistance(g).find(i => this.canWalk(g, this.graph[i]));
     if (start === undefined) return [];
     if (goal && distance(g, this.graph[start]) > .001 &&
-        this.world.canWalk(this.graph[start], goal)) return [this.graph[start]];
+        this.canWalk(this.graph[start], goal)) return [this.graph[start]];
     const parent = new Map<number, number>([[start, -1]]);
     for (const current of parent.keys()) {
       for (const next of this.graph[current].neighbors ?? []) {
         if (next < 0 || next >= this.graph.length || parent.has(next)) continue;
-        if (this.world.canWalk(this.graph[current], this.graph[next])) parent.set(next, current);
+        if (this.canWalk(this.graph[current], this.graph[next])) parent.set(next, current);
       }
     }
     let end: number | undefined;
     if (goal) {
       const reachable = byDistance(goal).filter(i => parent.has(i));
-      end = reachable.find(i => this.world.canWalk(this.graph[i], goal)) ?? reachable[0];
+      end = reachable.find(i => this.canWalk(this.graph[i], goal)) ?? reachable[0];
     } else {
       const options = [...parent.keys()].filter(i => i !== start);
-      end = options[Math.floor(Math.random() * options.length)];
+      end = options[Math.min(options.length - 1, Math.floor(this.rng() * options.length))];
     }
     if (end === undefined) return [];
     const path: number[] = [];
@@ -152,7 +185,7 @@ export class SecurityGuardManager {
     if (distance(g, this.graph[start]) < .001) path.shift();
     // Skip leading nodes when a later one is directly walkable from here.
     for (let k = path.length - 1; k > 0; k--) {
-      if (this.world.canWalk(g, this.graph[path[k]])) return path.slice(k).map(i => this.graph[i]);
+      if (this.canWalk(g, this.graph[path[k]])) return path.slice(k).map(i => this.graph[i]);
     }
     return path.map(i => this.graph[i]);
   }
@@ -161,13 +194,13 @@ export class SecurityGuardManager {
   // plan waits before retrying.
   private move(g: Guard, dt: number): void {
     const goal = g.lastKnownPlayerPos;
-    const direct = goal && this.world.canWalk(g, goal);
+    const direct = goal && this.canWalk(g, goal);
     g.retry -= dt;
     if (direct) {
       g.path = [];
       g.pathGoal = null;
     } else {
-      if (g.path.length && !this.world.canWalk(g, g.path[0])) g.path = [];
+      if (g.path.length && !this.canWalk(g, g.path[0])) g.path = [];
       const moved = !!goal && (!g.pathGoal || distance(goal, g.pathGoal) > 1);
       if (moved || (!g.path.length && g.retry <= 0)) {
         g.path = this.route(g, goal);
@@ -182,15 +215,47 @@ export class SecurityGuardManager {
     }
     const remaining = distance(g, next);
     if (remaining < 1e-6) {
-      if (g.mode === 'investigating') this.search(g, dt);
+      // Standing on a route node: move on to the next one.
+      if (!direct) g.path.shift();
+      else if (g.mode === 'investigating') this.search(g, dt);
       return;
     }
-    const step = Math.min(1, dt * (goal ? 6.8 : 1.8) / remaining);
+    const speed = goal ? GUARD_CHASE_SPEED_MPS : GUARD_PATROL_SPEED_MPS;
+    if (this.waitAtDoor(g, next, remaining, speed * dt, dt)) return;
+    // Snap onto a node within float error so the route always advances.
+    const step = dt * speed >= remaining - 1e-9 ? 1 : dt * speed / remaining;
     const focus = g.mode === 'pursuing' && goal ? goal : next;
     g.yaw = Math.atan2(focus.x - g.x, focus.z - g.z);
     g.x += (next.x - g.x) * step;
     g.z += (next.z - g.z) * step;
     if (step === 1 && !direct) g.path.shift();
+  }
+
+  /**
+   * A closed openable door ahead: stand still, open it after the pause, and
+   * keep waiting (no extra pause) until its leaf has swung clear.
+   */
+  private waitAtDoor(g: Guard, next: WaypointXZ, remaining: number, stride: number, dt: number): boolean {
+    const doors = this.doors;
+    if (!doors) return false;
+    const reach = Math.min(1, Math.max(GUARD_DOOR_LOOKAHEAD_M, stride) / remaining);
+    const probe = { x: g.x + (next.x - g.x) * reach, z: g.z + (next.z - g.z) * reach };
+    const blocking = this.world.blockingDoors(g, probe).filter(id => doors.canOpen(id));
+    if (!blocking.length) {
+      g.doorWait = 0;
+      g.doorsOpened.clear();
+      return false;
+    }
+    g.yaw = Math.atan2(next.x - g.x, next.z - g.z);
+    g.doorWait += dt;
+    if (g.doorWait >= GUARD_DOOR_PAUSE_SECONDS - 1e-9) {
+      for (const id of blocking) {
+        if (g.doorsOpened.has(id)) continue;
+        g.doorsOpened.add(id);
+        doors.open(id);
+      }
+    }
+    return true;
   }
 
   private search(g: Guard, dt: number): void {

@@ -131,7 +131,7 @@ import {
 import { NpcManager, type NpcRestroomContext } from './world/npcs';
 import { STALL_DOOR_PLAYER_CLEAR_M, StallOccupancy, type StallDoorId } from './world/restroomTraffic';
 import { RouletteTable3D } from './world/rouletteTable3d';
-import { ArcadeWorld } from './world/scene';
+import { ArcadeWorld, isGuardOpenableDoor } from './world/scene';
 import { tvFeed } from './world/tvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
@@ -611,6 +611,8 @@ async function bootstrap(): Promise<void> {
     },
     setStallDoor: (id, open, locked) => world?.setStallDoorState(id, open, locked),
     isStallDoorOpen: (id) => world?.getDoorOpenStates()[id] ?? false,
+    // Before the world exists nothing is near any door (canCloseStall is false then).
+    stallDoorCenter: (id) => world?.getStallDoorCenter(id) ?? { x: Infinity, z: Infinity },
   };
 
   // V2C-3B stealth overlays: one session per play, resolved exactly once.
@@ -1516,7 +1518,7 @@ async function bootstrap(): Promise<void> {
   rouletteTable3d = new RouletteTable3D(world.getRouletteTableObject());
   rouletteTable3d.registerDirectInteractables(world.getInteractableManager());
   world.getDiceTable().registerDirectInteractables(world.getInteractableManager());
-  // Customers get the restroom nodes; guards keep the arcade graph and never enter.
+  // Customers get every restroom node; guards get the common areas, never stall interiors.
   npcManager = await NpcManager.create(
     world.getScene(),
     world.assetRegistry,
@@ -1528,10 +1530,11 @@ async function bootstrap(): Promise<void> {
   guards = await SecurityGuardManager.create(
     world.getScene(),
     world.assetRegistry,
-    world.getNavigationGraph(),
+    world.getGuardNavigationGraph(),
     world.getInteractableManager(),
     startShakedown,
     shoutOnPursuit,
+    { canOpen: isGuardOpenableDoor, open: (id) => { world?.openDoorForGuard(id); } },
   );
   guards.reset(state.shift);
   window.addEventListener('pagehide', () => {

@@ -6,6 +6,7 @@ import type { InteractableManager, MachineSlotInteractableId } from './interacta
 import type { CabinetAnchor } from './scene';
 import {
   RESTROOM_VISIT_CHANCE,
+  STALL_DOOR_NPC_CLOSE_M,
   rollStallSeconds,
   type StallDoorId,
   type StallOccupancy,
@@ -43,6 +44,8 @@ export interface NpcRestroomContext {
   setStallDoor(id: StallDoorId, open: boolean, locked: boolean): void;
   /** Live door state: a customer never walks through a closed stall door. */
   isStallDoorOpen(id: StallDoorId): boolean;
+  /** World XZ centre of the stall's closed door leaf. */
+  stallDoorCenter(id: StallDoorId): { x: number; z: number };
 }
 
 export interface MachineSpot {
@@ -66,6 +69,8 @@ export interface NpcAgentState {
   targetMachineId: MachineId | null;
   /** Stall reserved (walking to it) or occupied (using_stall) by this NPC. */
   targetStallId: StallDoorId | null;
+  /** Stall just left: its door is closed behind the customer once clear of it. */
+  exitingStallId: StallDoorId | null;
   stateTimer: number;
   distracted: boolean;
   animPhase: number;
@@ -407,6 +412,7 @@ export function createCustomerNpcState(
     targetSlotId: null,
     targetMachineId: null,
     targetStallId: null,
+    exitingStallId: null,
     stateTimer: 0,
     distracted: false,
     animPhase: 0,
@@ -431,10 +437,28 @@ export function stepNpcAgent(
 
   npc.animPhase += dt;
 
+  // Close the stall door behind us once clear of it, unless the player is in
+  // or at that stall, or another customer has already reserved it.
+  if (npc.exitingStallId !== null) {
+    const id = npc.exitingStallId;
+    const door = restroom?.stallDoorCenter(id);
+    if (!restroom || !door) {
+      npc.exitingStallId = null;
+    } else if (Math.hypot(npc.x - door.x, npc.z - door.z) >= STALL_DOOR_NPC_CLOSE_M) {
+      if (restroom.canCloseStall(id) && restroom.occupancy.holderOf(id) === null) {
+        restroom.setStallDoor(id, false, false);
+      }
+      npc.exitingStallId = null;
+    }
+  }
+
   if (npc.activity === 'using_stall') {
     npc.stateTimer -= dt;
     if (npc.stateTimer <= 0) {
-      if (npc.targetStallId !== null) restroom?.setStallDoor(npc.targetStallId, true, false);
+      if (npc.targetStallId !== null) {
+        restroom?.setStallDoor(npc.targetStallId, true, false);
+        npc.exitingStallId = npc.targetStallId;
+      }
       abandonStall(npc, waypoints, restroom, rng);
     }
     return null;
