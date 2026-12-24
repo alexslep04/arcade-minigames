@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { pickpocketZones, POCKET_BOUNDS, rollNpcPocket, type PocketArea } from '../../src/sim/crime';
+import { isShakedownPass, pickpocketZones, POCKET_BOUNDS, rollNpcPocket, type PocketArea } from '../../src/sim/crime';
 import type { DisguiseId, GameState } from '../../src/sim/types';
 import { DISGUISES } from '../../src/sim/wardrobe';
 
@@ -180,4 +180,18 @@ it('gives every disguise a distinct four-colour palette', () => {
   }
   expect(new Set(ids.map(id => DISGUISES[id].palette.shirt)).size).toBe(7);
   expect(DISGUISES.default.palette).toEqual({ shirt: 0xd62839, pants: 0x1d2433, hat: 0xd62839, accent: 0xffd166 });
+});
+
+it('isShakedownPass: only a finite, unforfeited strict beat on a valid slot passes', () => {
+  const records = [60, 40];
+  expect(isShakedownPass(records, 0, 61, false)).toBe(true);
+  expect(isShakedownPass(records, 0, 61.9, false)).toBe(true);
+  expect(isShakedownPass(records, 0, 60.9, false)).toBe(false); // floors to a tie
+  expect(isShakedownPass(records, 0, 60, false)).toBe(false);
+  expect(isShakedownPass(records, 0, 99, true)).toBe(false);
+  expect(isShakedownPass(records, 1, 41, false)).toBe(true);
+  expect(isShakedownPass(records, 2, 999, false)).toBe(false);
+  expect(isShakedownPass(records, -1, 999, false)).toBe(false);
+  expect(isShakedownPass(records, 0, Infinity, false)).toBe(false);
+  expect(isShakedownPass(records, 0, NaN, false)).toBe(false);
 });

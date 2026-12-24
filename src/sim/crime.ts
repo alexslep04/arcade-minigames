@@ -60,6 +60,21 @@ export function shakedownCutCents(cashCents: number, passed: boolean): number {
   return Math.floor(cashCents * (passed ? SHAKEDOWN_PASS_FEE_RATE : SHAKEDOWN_FAIL_CUT_RATE));
 }
 
+/**
+ * A shakedown passes only on an unforfeited, finite score that strictly beats
+ * the slot's record. An invalid slot has no record, so it never passes.
+ */
+export function isShakedownPass(
+  records: readonly number[],
+  slotIndex: number,
+  baseTickets: number,
+  forfeited: boolean | undefined,
+): boolean {
+  const record = records[slotIndex];
+  return !forfeited && Number.isFinite(baseTickets) && record !== undefined
+    && Math.floor(baseTickets) > record;
+}
+
 export function resolveShakedown(player: PlayerState, passed: boolean): PlayerState {
   const { wardrobe } = player;
   return {
@@ -86,9 +101,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
   if (action.type === 'SECURITY_SHAKEDOWN_RESOLVE') {
     if (!crime.shakedownActive) return state;
     const { slotIndex, baseTickets } = action;
-    // An invalid slot has no record, so the comparison is false.
-    const passed = !action.forfeited && Number.isFinite(baseTickets)
-      && Math.floor(baseTickets) > cabinetRecords[slotIndex];
+    const passed = isShakedownPass(cabinetRecords, slotIndex, baseTickets, action.forfeited);
     if (passed) cabinetRecords = applyRecordScore(cabinetRecords, slotIndex, baseTickets);
     next = resolveShakedown(player, passed);
   } else if (crime.shakedownActive) {

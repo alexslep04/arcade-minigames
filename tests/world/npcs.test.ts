@@ -984,4 +984,41 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     expect(manager.findPickpocketTarget(behind, forward, world, others)).toBeNull();
     manager.dispose();
   });
+
+  it('V3A shooFromCabinet displaces an NPC playing at or walking to that slot, and returns false otherwise', async () => {
+    const anchors: CabinetAnchor[] = SAMPLE_SPOTS.map((s) => ({
+      slotId: s.slotId,
+      machineId: s.machineId,
+      position: new THREE.Vector3(s.x, 0, s.z),
+      facingYaw: s.yaw,
+    }));
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), graph(), anchors, null, () => 0.5);
+    const [player, walker, idle] = manager.getAgents() as unknown as Array<ReturnType<typeof createCustomerNpcState>>;
+    Object.assign(player, { activity: 'playing_machine', targetSlotId: 'cabinet_0', targetMachineId: 'snake',
+      distracted: true, stateTimer: 9 });
+    Object.assign(walker, { activity: 'roaming', targetSlotId: 'cabinet_2', targetMachineId: 'pong_blitz',
+      distracted: false });
+    Object.assign(idle, { activity: 'lounging', targetSlotId: null, targetMachineId: null });
+    for (const other of manager.getAgents().slice(3)) {
+      Object.assign(other, { activity: 'lounging', targetSlotId: null, targetMachineId: null });
+    }
+    expect(manager.getOccupiedMachines().has('cabinet_0')).toBe(true);
+
+    expect(manager.shooFromCabinet('cabinet_0')).toBe(true);
+    expect(player.activity).toBe('roaming');
+    expect(player.distracted).toBe(false);
+    expect(player.targetSlotId).toBeNull();
+    expect(player.targetMachineId).toBeNull();
+    expect(Math.hypot(player.targetX - player.x, player.targetZ - player.z)).toBeGreaterThan(0.3);
+    expect(manager.getOccupiedMachines().has('cabinet_0')).toBe(false);
+
+    expect(manager.shooFromCabinet('cabinet_2')).toBe(true);
+    expect(walker.activity).toBe('roaming');
+    expect(walker.targetSlotId).toBeNull();
+
+    expect(manager.shooFromCabinet('cabinet_1')).toBe(false);
+    expect(manager.shooFromCabinet('cabinet_0')).toBe(false);
+    expect(idle.activity).toBe('lounging');
+    manager.dispose();
+  });
 });

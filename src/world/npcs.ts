@@ -950,6 +950,31 @@ export class NpcManager {
   }
 
   /**
+   * Spec 3.7: clears the escort cabinet. Any NPC playing at, or walking to,
+   * that slot stands up and roams off. Returns whether one was displaced.
+   */
+  shooFromCabinet(slotId: MachineSlotInteractableId): boolean {
+    let displaced = false;
+    for (const entry of this.entries) {
+      const { state } = entry;
+      if (state.targetSlotId !== slotId) continue;
+      if (state.activity !== 'playing_machine' && state.activity !== 'roaming') continue;
+      state.activity = 'roaming';
+      state.distracted = false;
+      state.targetSlotId = null;
+      state.targetMachineId = null;
+      if (!pickFreeWaypoint(state, this.waypoints, this.rng)) {
+        state.targetX = state.x;
+        state.targetZ = state.z;
+        state.path = [];
+      }
+      this.applyVisualAnimation(entry);
+      displaced = true;
+    }
+    return displaced;
+  }
+
+  /**
    * Returns the set of individual cabinet slots (`cabinet_0..41`) currently being played by an NPC.
    */
   getOccupiedMachines(): ReadonlySet<string> {

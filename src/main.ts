@@ -48,7 +48,7 @@ import {
   ROULETTE_CONFIG,
 } from './sim/config';
 import { describeDailyChallenge } from './sim/records';
-import { rollNpcPocket } from './sim/crime';
+import { isShakedownPass, rollNpcPocket } from './sim/crime';
 import {
   createInitialState,
   dispatch,
@@ -95,7 +95,12 @@ import {
   PocketCache,
   clawNoPrizeMessage,
   createStealthSession,
-  pickShakedownMachine,
+  escortBearingRad,
+  escortBlockedToast,
+  escortCabinetPrompt,
+  escortObjectiveText,
+  escortStatus,
+  pickEscortCabinet,
   pickpocketOutcome,
   pickpocketPrompt,
   shakedownBannerText,
@@ -624,6 +629,20 @@ async function bootstrap(): Promise<void> {
     forfeit: () => void;
   } | null = null;
   const pickpocketHold = new HoldToAct();
+  /**
+   * Spec 3.7: a caught player walking (then playing) the escort cabinet. It
+   * resolves exactly once through `resolveEscort`.
+   */
+  let escort: {
+    guardId: string;
+    slotId: MachineSlotInteractableId;
+    slotIndex: number;
+    machineId: MachineId;
+    /** The cabinet's standing spot, for the HUD bearing arrow. */
+    target: { x: number; z: number };
+    elapsed: number;
+    phase: 'walking' | 'playing';
+  } | null = null;
   const npcPockets = new PocketCache();
   let pickpocketTarget: { id: string; distracted: boolean } | null = null;
   let eKeyHeld = false;
@@ -1096,33 +1115,67 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  const settleShakedown = (slotIndex: number, result: MinigameResult, forced: boolean): void => {
+  /**
+   * Dispatches the shakedown resolve (while the shift runs) and, unless
+   * `toast` is false, reports the cut. `lead` prefixes the guard's line.
+   */
+  const settleShakedown = (
+    slotIndex: number,
+    baseTickets: number,
+    forfeited: boolean,
+    toast: boolean,
+    lead = '',
+  ): void => {
+    if (state.phase !== 'shift') return;
     const cashBefore = state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
-    const forfeited = forced || !result.completedNaturally;
-    const passed = !forfeited && Math.floor(result.baseTickets) > state.cabinetRecords[slotIndex];
+    const passed = isShakedownPass(state.cabinetRecords, slotIndex, baseTickets, forfeited);
     applyAction({
       type: 'SECURITY_SHAKEDOWN_RESOLVE',
       playerId: LOCAL_PLAYER_ID,
       slotIndex,
-      baseTickets: result.baseTickets,
+      baseTickets,
       forfeited,
     });
-    guards?.clearPursuit();
-    if (forced) return;
+    if (!toast) return;
     const cashAfter = state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
     const cut = `(−$${((cashBefore - cashAfter) / 100).toFixed(2)})`;
     if (passed) {
       sound.playWin();
-      hud.showToast(`Guard: "Nice score, kid. Processing fee." ${cut}`, 5000);
+      hud.showToast(`${lead}Guard: "Nice score, kid. Processing fee." ${cut}`, 5000);
     } else {
       sound.playLose();
-      hud.showToast(`Guard: "Weak. Half your wallet, thanks." ${cut}`, 5000);
+      hud.showToast(`${lead}Guard: "Weak. Half your wallet, thanks." ${cut}`, 5000);
     }
   };
 
-  const startShakedown = (): void => {
+  /**
+   * Ends the escort exactly once: settles the shakedown, then returns every
+   * guard to patrol. A forced end (timer, shift end, restart) is silent;
+   * `lead` explains a flight or timeout.
+   */
+  const resolveEscort = (result: MinigameResult, forced: boolean, lead?: string): void => {
+    if (!escort) return;
+    const { slotIndex } = escort;
+    escort = null;
+    settleShakedown(
+      slotIndex,
+      result.baseTickets,
+      forced || !result.completedNaturally,
+      !forced || lead !== undefined,
+      lead,
+    );
+    guards?.endEscort();
+    guards?.clearPursuit();
+  };
+
+  /** Timer expiry, shift end and restart: a walking escort fails silently. */
+  const forfeitEscort = (): void => {
+    resolveEscort({ baseTickets: 0, completedNaturally: false }, true);
+  };
+
+  const startShakedown = (guardId: string): void => {
     const player = state.players[LOCAL_PLAYER_ID];
-    if (!player || state.phase !== 'shift' || mode !== 'walking') {
+    if (!player || state.phase !== 'shift' || mode !== 'walking' || escort || !world || !guards) {
       guards?.clearPursuit();
       return;
     }
@@ -1131,13 +1184,11 @@ async function bootstrap(): Promise<void> {
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
     if (!caught?.crime.shakedownActive) {
-      guards?.clearPursuit();
+      guards.clearPursuit();
       return;
     }
     const returnedCash = cashBefore - caught.cashCents;
     const returnedTickets = ticketsBefore - state.tickets;
-    const machineId = pickShakedownMachine(Math.random);
-    const slotIndex = state.machineSlotAssignment.indexOf(machineId);
     sound.playLose();
     if (returnedCash > 0 || returnedTickets > 0) {
       hud.showToast(
@@ -1145,6 +1196,39 @@ async function bootstrap(): Promise<void> {
         5000,
       );
     }
+    // The nearest cabinet by the guards' walking distance.
+    const playerPos = world.getPlayerPosition();
+    const anchors = world.getCabinetAnchors();
+    const slotId = pickEscortCabinet(anchors.map((anchor) => ({
+      slotId: anchor.slotId,
+      distance: guards!.pathDistance(playerPos, anchor.position),
+    })));
+    const anchor = anchors.find((a) => a.slotId === slotId);
+    if (!slotId || !anchor) {
+      // Nowhere to play: an immediate fail, never a stuck escort.
+      settleShakedown(-1, 0, true, true);
+      guards.clearPursuit();
+      return;
+    }
+    npcManager?.shooFromCabinet(slotId);
+    guards.beginEscort(guardId);
+    escort = {
+      guardId,
+      slotId,
+      slotIndex: Number(slotId.slice('cabinet_'.length)),
+      machineId: anchor.machineId,
+      target: { x: anchor.position.x, z: anchor.position.z },
+      elapsed: 0,
+      phase: 'walking',
+    };
+  };
+
+  /** E on the escort cabinet: a free run on the record, settled by resolveEscort. */
+  const startEscortGame = (): void => {
+    if (!escort || escort.phase !== 'walking' || state.phase !== 'shift') return;
+    const { slotId, slotIndex, machineId } = escort;
+    escort.phase = 'playing';
+    sound.playUiClick();
     openStealth<MinigameResult>(
       'shakedown',
       { baseTickets: 0, completedNaturally: false },
@@ -1159,16 +1243,18 @@ async function bootstrap(): Promise<void> {
           mount: (container) => {
             game.mount(container);
             container.append(banner);
+            world?.setLiveCabinetScreen(slotId, game.getDisplayCanvas());
           },
           update: (dt) => game.update(dt),
           handleEscape: () => game.handleEscape(),
           unmount: () => {
+            world?.setLiveCabinetScreen(slotId, null);
             banner.remove();
             game.unmount();
           },
         };
       },
-      (result, forced) => settleShakedown(slotIndex, result, forced),
+      (result, forced) => resolveEscort(result, forced),
     );
   };
 
@@ -1182,6 +1268,7 @@ async function bootstrap(): Promise<void> {
 
   const handleShiftEnded = (): void => {
     forfeitStealth();
+    forfeitEscort();
     pickpocketHold.cancel();
     pickpocketTarget = null;
     guards?.clearPursuit();
@@ -1303,6 +1390,8 @@ async function bootstrap(): Promise<void> {
   const handleRestartRun = (): void => {
     sound.playUiClick();
     forfeitStealth();
+    // Before START_RUN: the guard and escort always clear (the dispatch only runs mid-shift).
+    forfeitEscort();
     pickpocketHold.cancel();
     pickpocketTarget = null;
     unmountActiveMinigame();
@@ -1715,6 +1804,8 @@ async function bootstrap(): Promise<void> {
     }
 
     if (matchesAction(keyBindings, 'inventory', event.code)) {
+      // No outfit changes while Security walks you to the machine.
+      if (escort) return;
       if (mode === 'walking') {
         event.preventDefault();
         openInventory();
@@ -1734,6 +1825,19 @@ async function bootstrap(): Promise<void> {
     pickpocketHold.cancel();
 
     const hitId = currentHit.id;
+
+    if (escort) {
+      // Only the escort cabinet and the two outer restroom doors respond.
+      if (hitId === escort.slotId) {
+        startEscortGame();
+        return;
+      }
+      if (hitId !== 'restroom_door' && hitId !== 'south_restroom_door') {
+        sound.playLose();
+        hud.showToast(escortBlockedToast(), 2500);
+        return;
+      }
+    }
 
     if (isStallMirrorId(hitId)) {
       openWardrobe();
@@ -2269,6 +2373,8 @@ async function bootstrap(): Promise<void> {
   let lastTime = performance.now();
   // Drives the arcade TV card rotation; frozen while paused.
   let tvElapsed = 0;
+  // The escort's HUD objective line, refreshed each walking frame.
+  let escortObjective: { text: string; bearingRad: number | null } | null = null;
 
   const tick = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
@@ -2291,8 +2397,10 @@ async function bootstrap(): Promise<void> {
     if (state.phase === 'shift' && mode !== 'pause' && mode !== 'title') {
       // Critical timer-expiry ordering: finalize active arcade/casino state before TICK_TIMER hits 0
       if (state.timeRemainingSeconds - dt <= 0) {
-        // Claw cancels and a running shakedown forfeits before the shift settles.
+        // Claw cancels and a running shakedown forfeits before the shift settles;
+        // a playing escort settles through its overlay, a walking one here.
         forfeitStealth();
+        forfeitEscort();
         if (activeMinigame && activeMachineId) {
           const finishedMachineId = activeMachineId;
           const forced = activeMinigame.forceEnd();
@@ -2353,7 +2461,8 @@ async function bootstrap(): Promise<void> {
         );
         const finishedSlots = npcManager.update(
           dt,
-          activeCabinetSlotId ?? activeMachineId,
+          // The escort cabinet stays clear for the caught player.
+          activeCabinetSlotId ?? activeMachineId ?? escort?.slotId ?? null,
           npcRestroom,
         );
         if (state.phase === 'shift') {
@@ -2390,6 +2499,35 @@ async function bootstrap(): Promise<void> {
         guards.update(dt, eye, isOutfitWanted());
       }
 
+      // Escort walk: Pause and overlays freeze the clock; fleeing or the
+      // clock running out fails the shakedown.
+      escortObjective = null;
+      if (escort && escort.phase === 'walking' && mode === 'walking' && state.phase === 'shift') {
+        escort.elapsed += dt;
+        const playerPos = world.getPlayerPosition();
+        const escortGuard = guards?.getEscortGuard() ?? null;
+        const status = escortStatus({
+          playerToGuardM: escortGuard
+            ? Math.hypot(escortGuard.x - playerPos.x, escortGuard.z - playerPos.z)
+            : Infinity,
+          elapsedS: escort.elapsed,
+        });
+        if (status === 'fled') {
+          resolveEscort({ baseTickets: 0, completedNaturally: false }, true, 'You walked away from Security! ');
+        } else if (status === 'timeout') {
+          resolveEscort({ baseTickets: 0, completedNaturally: false }, true, 'Too slow — Security lost patience. ');
+        } else {
+          escortObjective = {
+            text: escortObjectiveText(MACHINES[escort.machineId].name),
+            bearingRad: escortBearingRad(
+              world.getCamera().getWorldDirection(new Vector3()),
+              playerPos,
+              escort.target,
+            ),
+          };
+        }
+      }
+
       pickpocketTarget = null;
       if (mode === 'walking' && state.phase === 'shift') {
         const stall = world.getPlayerStallState(world.getPlayerPosition());
@@ -2400,7 +2538,8 @@ async function bootstrap(): Promise<void> {
         if (changeHint) stallHint = changeHint;
         currentHit = getStallMirrorHit(stall.insideStall ? stall.doorId : null, currentHit);
         const crime = state.players[LOCAL_PLAYER_ID]?.crime;
-        if (npcManager && crime && !currentHit?.actionable) {
+        // No pickpocketing while escorted.
+        if (npcManager && crime && !escort && !currentHit?.actionable) {
           const target = npcManager.findPickpocketTarget(
             eye,
             world.getCamera().getWorldDirection(new Vector3()),
@@ -2413,7 +2552,7 @@ async function bootstrap(): Promise<void> {
         }
       }
       const holdTarget = pickpocketTarget;
-      if (pickpocketHold.update(dt, eKeyHeld && mode === 'walking', holdTarget?.id ?? null) && holdTarget) {
+      if (pickpocketHold.update(dt, eKeyHeld && mode === 'walking' && !escort, holdTarget?.id ?? null) && holdTarget) {
         startPickpocket(holdTarget.id, holdTarget.distracted);
       }
       rouletteTable3d?.setHighlightedBetId(
@@ -2430,15 +2569,23 @@ async function bootstrap(): Promise<void> {
       world.render();
     }
 
+    // While escorted, the escort cabinet shows the record to beat and every
+    // other target except the outer restroom doors is muted.
+    const escortHit = !!escort && currentHit?.id === escort.slotId;
+    const escortBlocked = !!escort && !!currentHit && !escortHit &&
+      currentHit.id !== 'restroom_door' && currentHit.id !== 'south_restroom_door';
     const rawPrompt =
       mode === 'walking'
         ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted) : null) ??
+          (escort && escortHit ? escortCabinetPrompt(state.cabinetRecords[escort.slotIndex] ?? 0) : null) ??
           currentHit?.prompt ??
           (world && !world.isPointerLocked() ? 'Click to look around' : null)
         : null;
     const promptText = rawPrompt === null ? null : formatPrompt(rawPrompt, keyBindings);
     const promptActionable =
-      mode === 'walking' ? !!pickpocketTarget || (currentHit?.actionable ?? false) : false;
+      mode === 'walking'
+        ? !!pickpocketTarget || escortHit || (!escortBlocked && (currentHit?.actionable ?? false))
+        : false;
 
     let cashOverrideCents: number | undefined;
     if (rouletteTable3d?.isSpinning() && player) {
@@ -2468,6 +2615,7 @@ async function bootstrap(): Promise<void> {
       pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
       holdProgress: pickpocketHold.progress,
       hint: stallHint,
+      objective: mode === 'walking' ? escortObjective : null,
     });
 
     requestAnimationFrame(tick);

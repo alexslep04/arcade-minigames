@@ -136,6 +136,35 @@ body {
   backdrop-filter: blur(6px);
 }
 
+/* Shakedown escort objective: under the shift row, with a bearing arrow. */
+.hud-objective {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ptw-neon-amber);
+  background: rgba(11, 12, 18, 0.82);
+  border: 1px solid var(--ptw-neon-red);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+.hud-objective.is-hidden,
+.hud-objective-arrow.is-hidden {
+  display: none;
+}
+
+.hud-objective-arrow {
+  display: inline-block;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--ptw-neon-red);
+  transform-origin: 50% 50%;
+}
+
 .hud-shift-badge {
   font-size: 12px;
   font-weight: 800;

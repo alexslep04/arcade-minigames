@@ -3,6 +3,7 @@ import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import type { DoorInteractableId, InteractableManager } from './interactables';
 import type { WaypointXZ } from './npcs';
+import { ESCORT_FOLLOW_DISTANCE_M } from '../stealthFlow';
 
 export const GUARD_PATROL_SPEED_MPS = 1.8;
 /** Pursuit and investigation speed. */
@@ -37,7 +38,8 @@ export interface GuardDoorControl {
 interface Guard extends WaypointXZ {
   id: string;
   yaw: number;
-  mode: 'patrolling' | 'pursuing' | 'investigating';
+  /** `escorting`: walking a caught player to a shakedown cabinet (spec 3.7). */
+  mode: 'patrolling' | 'pursuing' | 'investigating' | 'escorting';
   lastKnownPlayerPos: WaypointXZ | null;
   path: WaypointXZ[];
   pathGoal: WaypointXZ | null;
@@ -61,6 +63,10 @@ export class SecurityGuardManager {
   private guards: Guard[] = [];
   private caught = false;
   private wasWanted = false;
+  /** The guard escorting a caught player, if any. */
+  private escortId: string | null = null;
+  /** pathDistance's graph distances from its last `from`; dropped every update and reset. */
+  private distanceCache: { x: number; z: number; dist: number[] } | null = null;
   private readonly rigs: CharacterRig[];
   private readonly phases: number[];
 
@@ -92,6 +98,8 @@ export class SecurityGuardManager {
   reset(shift: number): void {
     this.caught = false;
     this.wasWanted = false;
+    this.escortId = null;
+    this.distanceCache = null;
     this.guards = [];
     const count = shift >= 5 ? 3 : 2;
     this.meshes.forEach((mesh, i) => {
@@ -132,11 +140,34 @@ export class SecurityGuardManager {
     return this.guards.some(g => g.mode === 'pursuing');
   }
 
+  /** Drops pursuit and investigation. An escort only ends through `endEscort`. */
   clearPursuit(): void {
     this.caught = false;
     for (const guard of this.guards) {
-      if (guard.mode !== 'patrolling') this.resumePatrol(guard);
+      if (guard.mode !== 'patrolling' && guard.mode !== 'escorting') this.resumePatrol(guard);
     }
+  }
+
+  /** The catching guard escorts the player; every other guard goes back to patrol. */
+  beginEscort(guardId: string): void {
+    const escort = this.guards.find(g => g.id === guardId);
+    if (!escort) return;
+    this.escortId = guardId;
+    for (const g of this.guards) {
+      this.resumePatrol(g);
+      if (g === escort) g.mode = 'escorting';
+    }
+  }
+
+  /** Everyone patrols again and a later catch can fire. */
+  endEscort(): void {
+    this.escortId = null;
+    this.caught = false;
+    for (const g of this.guards) this.resumePatrol(g);
+  }
+
+  getEscortGuard(): Readonly<Guard> | null {
+    return this.escortId === null ? null : this.guards.find(g => g.id === this.escortId) ?? null;
   }
 
   private resumePatrol(g: Guard): void {
@@ -146,10 +177,53 @@ export class SecurityGuardManager {
     g.pathGoal = null;
     g.searchRemaining = 0;
     g.retry = 0;
+    g.doorsAvoided.clear();
+  }
+
+  /**
+   * Walking distance over the guard graph with the guards' door rule (closed
+   * openable doors pass, stall doors and open leaves block). Off-graph
+   * endpoints connect only through walkable segments. Infinity if unreachable.
+   */
+  pathDistance(from: WaypointXZ, to: WaypointXZ): number {
+    if (this.canWalk(from, to)) return distance(from, to);
+    const dist = this.graphDistancesFrom(from);
+    let best = Infinity;
+    for (let i = 0; i < this.graph.length; i++) {
+      if (dist[i] + distance(this.graph[i], to) >= best) continue;
+      if (this.canWalk(this.graph[i], to)) best = dist[i] + distance(this.graph[i], to);
+    }
+    return best;
+  }
+
+  // Dijkstra from an off-graph point; cached for repeated targets from the same spot.
+  private graphDistancesFrom(from: WaypointXZ): number[] {
+    const cached = this.distanceCache;
+    if (cached && cached.x === from.x && cached.z === from.z) return cached.dist;
+    const n = this.graph.length;
+    const dist = this.graph.map(node => this.canWalk(from, node) ? distance(from, node) : Infinity);
+    const done = new Array<boolean>(n).fill(false);
+    for (;;) {
+      let current = -1;
+      for (let i = 0; i < n; i++) {
+        if (!done[i] && Number.isFinite(dist[i]) && (current < 0 || dist[i] < dist[current])) current = i;
+      }
+      if (current < 0) break;
+      done[current] = true;
+      for (const next of this.graph[current].neighbors ?? []) {
+        if (next < 0 || next >= n || done[next]) continue;
+        const via = dist[current] + distance(this.graph[current], this.graph[next]);
+        if (via < dist[next] && this.canWalk(this.graph[current], this.graph[next])) dist[next] = via;
+      }
+    }
+    this.distanceCache = { x: from.x, z: from.z, dist };
+    return dist;
   }
 
   alert(position: WaypointXZ): void {
     for (const g of this.guards) {
+      // The escort stays on the player it is walking.
+      if (g.mode === 'escorting') continue;
       g.lastKnownPlayerPos = { x: position.x, z: position.z };
       if (g.mode !== 'pursuing') this.investigate(g);
     }
@@ -245,9 +319,20 @@ export class SecurityGuardManager {
       return;
     }
     const speed = goal ? GUARD_CHASE_SPEED_MPS : GUARD_PATROL_SPEED_MPS;
+    // An escort walks straight at the player only up to the follow distance.
+    const travel = g.mode === 'escorting' && direct
+      ? Math.max(0, remaining - ESCORT_FOLLOW_DISTANCE_M) : remaining;
+    if (travel < 1e-9) {
+      // Close enough: stand by and keep an eye on the player.
+      g.yaw = Math.atan2(next.x - g.x, next.z - g.z);
+      g.doorWait = 0;
+      g.doorsOpened.clear();
+      g.doorFirstOpen = null;
+      return;
+    }
     if (this.waitAtDoor(g, next, remaining, speed * dt, dt)) return;
     // Snap onto a node within float error so the route always advances.
-    const step = dt * speed >= remaining - 1e-9 ? 1 : dt * speed / remaining;
+    const step = dt * speed >= travel - 1e-9 ? travel / remaining : dt * speed / remaining;
     const focus = g.mode === 'pursuing' && goal ? goal : next;
     g.yaw = Math.atan2(focus.x - g.x, focus.z - g.z);
     g.x += (next.x - g.x) * step;
@@ -305,17 +390,23 @@ export class SecurityGuardManager {
   }
 
   update(dt: number, eye: THREE.Vector3, wanted: boolean): void {
+    this.distanceCache = null;
     // Only the wanted -> clean transition drops pursuit; reports about a
     // not-yet-flagged outfit still get investigated.
     if (this.wasWanted && !wanted) this.clearPursuit();
     this.wasWanted = wanted;
-    if (this.caught || dt <= 0) return;
+    // A catch freezes everyone until the escort begins (or pursuit clears);
+    // during an escort guards keep moving, but nobody pursues or catches.
+    const escorting = this.escortId !== null;
+    if ((this.caught && !escorting) || dt <= 0) return;
     for (const [i, g] of this.guards.entries()) {
       for (const [id, left] of g.doorsAvoided) {
         if (left - dt <= 1e-9) g.doorsAvoided.delete(id);
         else g.doorsAvoided.set(id, left - dt);
       }
-      if (wanted && this.sees(g, eye, 16)) {
+      if (g.mode === 'escorting') {
+        g.lastKnownPlayerPos = { x: eye.x, z: eye.z };
+      } else if (!escorting && wanted && this.sees(g, eye, 16)) {
         if (g.mode !== 'pursuing') {
           g.path = [];
           g.retry = 0;
@@ -335,7 +426,7 @@ export class SecurityGuardManager {
       this.phases[i] += dt * walkPhaseRate(speed);
       applyWalkPose(this.rigs[i], this.phases[i], speed, g.x, g.z);
       this.meshes[i].rotation.y = g.yaw;
-      if (g.mode === 'pursuing' && distance(g, eye) <= 1.3 &&
+      if (!escorting && g.mode === 'pursuing' && distance(g, eye) <= 1.3 &&
           this.world.canWalk(g, eye) && this.sees(g, eye, 16)) {
         this.caught = true;
         this.onCatchPlayer(g.id);
