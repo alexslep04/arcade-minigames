@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { AssetRegistry } from './assets';
 import type { InteractableManager } from './interactables';
-import { findWaypointIndexPath, type WaypointXZ } from './npcs';
+import type { WaypointXZ } from './npcs';
 
 interface Guard extends WaypointXZ {
   id: string;
@@ -9,6 +9,7 @@ interface Guard extends WaypointXZ {
   mode: 'patrolling' | 'pursuing' | 'investigating';
   lastKnownPlayerPos: WaypointXZ | null;
   path: WaypointXZ[];
+  pathGoal: WaypointXZ | null;
   searchRemaining: number;
   retry: number;
 }
@@ -20,6 +21,7 @@ function distance(a: WaypointXZ, b: WaypointXZ) {
 export class SecurityGuardManager {
   private guards: Guard[] = [];
   private caught = false;
+  private wasWanted = false;
 
   private constructor(
     private readonly meshes: THREE.Object3D[],
@@ -42,6 +44,7 @@ export class SecurityGuardManager {
 
   reset(shift: number): void {
     this.caught = false;
+    this.wasWanted = false;
     this.guards = [];
     const count = shift >= 5 ? 3 : 2;
     this.meshes.forEach((mesh, i) => {
@@ -53,7 +56,7 @@ export class SecurityGuardManager {
         node.neighbors?.some(j => this.world.canWalk(node, this.graph[j])))
         ?? candidates[0] ?? { x: 0, z: 0 };
       this.guards.push({ id: 'guard_' + i, x, z, yaw: 0, mode: 'patrolling',
-        lastKnownPlayerPos: null, path: [], searchRemaining: 0, retry: 0 });
+        lastKnownPlayerPos: null, path: [], pathGoal: null, searchRemaining: 0, retry: 0 });
       mesh.position.set(x, 0, z);
       mesh.rotation.y = 0;
     });
@@ -76,6 +79,7 @@ export class SecurityGuardManager {
     g.mode = 'patrolling';
     g.lastKnownPlayerPos = null;
     g.path = [];
+    g.pathGoal = null;
     g.searchRemaining = 0;
     g.retry = 0;
   }
@@ -90,6 +94,7 @@ export class SecurityGuardManager {
   private investigate(g: Guard): void {
     g.mode = 'investigating';
     g.path = [];
+    g.pathGoal = null;
     g.retry = 0;
     g.searchRemaining = 3;
   }
@@ -107,36 +112,56 @@ export class SecurityGuardManager {
 
   // Connect off-graph endpoints only through walkable segments. Cache the
   // resulting route so a guard between nodes never doubles back each frame.
+  // An unreachable goal falls back to the reachable node closest to it.
   private route(g: Guard, goal: WaypointXZ | null): WaypointXZ[] {
-    const indices = this.graph.map((_, i) => i);
-    const nearest = (point: WaypointXZ, skip?: number) => indices
-      .sort((a, b) => distance(point, this.graph[a]) - distance(point, this.graph[b]))
-      .find(i => i !== skip && this.world.canWalk(point, this.graph[i]));
-    const start = nearest(g);
+    const byDistance = (point: WaypointXZ) => this.graph.map((_, i) => i)
+      .sort((a, b) => distance(point, this.graph[a]) - distance(point, this.graph[b]));
+    const start = byDistance(g).find(i => this.world.canWalk(g, this.graph[i]));
     if (start === undefined) return [];
     if (goal && distance(g, this.graph[start]) > .001 &&
         this.world.canWalk(this.graph[start], goal)) return [this.graph[start]];
-    const options = indices.filter(i => i !== start);
-    const end = goal ? nearest(goal, start) : options[Math.floor(Math.random() * options.length)];
+    const parent = new Map<number, number>([[start, -1]]);
+    for (const current of parent.keys()) {
+      for (const next of this.graph[current].neighbors ?? []) {
+        if (next < 0 || next >= this.graph.length || parent.has(next)) continue;
+        if (this.world.canWalk(this.graph[current], this.graph[next])) parent.set(next, current);
+      }
+    }
+    let end: number | undefined;
+    if (goal) {
+      const reachable = byDistance(goal).filter(i => parent.has(i));
+      end = reachable.find(i => this.world.canWalk(this.graph[i], goal)) ?? reachable[0];
+    } else {
+      const options = [...parent.keys()].filter(i => i !== start);
+      end = options[Math.floor(Math.random() * options.length)];
+    }
     if (end === undefined) return [];
-    const path = findWaypointIndexPath(this.graph, start, end,
-      (from, to) => this.world.canWalk(from, to)) ?? [];
+    const path: number[] = [];
+    for (let i = end; i !== -1; i = parent.get(i)!) path.unshift(i);
     if (distance(g, this.graph[start]) < .001) path.shift();
     return path.map(i => this.graph[i]);
   }
 
+  // Re-plan at once when a route is used up or its goal moves; only a failed
+  // plan waits before retrying.
   private move(g: Guard, dt: number): void {
     const goal = g.lastKnownPlayerPos;
     const direct = goal && this.world.canWalk(g, goal);
-    if (direct) g.path = [];
     g.retry -= dt;
-    if (!direct && !g.path.length && g.retry <= 0) {
-      g.path = this.route(g, goal);
-      g.retry = .3;
+    if (direct) {
+      g.path = [];
+      g.pathGoal = null;
+    } else {
+      if (g.path.length && !this.world.canWalk(g, g.path[0])) g.path = [];
+      const moved = !!goal && (!g.pathGoal || distance(goal, g.pathGoal) > 1);
+      if (moved || (!g.path.length && g.retry <= 0)) {
+        g.path = this.route(g, goal);
+        g.pathGoal = goal && { x: goal.x, z: goal.z };
+        g.retry = g.path.length ? 0 : .3;
+      }
     }
     const next = direct ? goal : g.path[0];
-    if (!next || (!direct && !this.world.canWalk(g, next))) {
-      g.path = [];
+    if (!next) {
       if (g.mode === 'investigating') this.search(g, dt);
       return;
     }
@@ -160,7 +185,10 @@ export class SecurityGuardManager {
   }
 
   update(dt: number, eye: THREE.Vector3, wanted: boolean): void {
-    if (!wanted) this.clearPursuit();
+    // Only the wanted -> clean transition drops pursuit; reports about a
+    // not-yet-flagged outfit still get investigated.
+    if (this.wasWanted && !wanted) this.clearPursuit();
+    this.wasWanted = wanted;
     if (this.caught || dt <= 0) return;
     for (const [i, g] of this.guards.entries()) {
       if (wanted && this.sees(g, eye, 16)) {

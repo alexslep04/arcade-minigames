@@ -134,3 +134,71 @@ it('refreshes the moving child of an already cached stall', async () => {
   pivot.rotation.y = 0;
   expect(guards.hasLineOfSight(eye(4), 4)).toBe(false);
 });
+
+async function setupGraph(nodes: { x: number; z: number; neighbors?: number[] }[]) {
+  const world = new InteractableManager();
+  const caught = vi.fn();
+  const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, world, caught);
+  return { guards, world, caught, guard: guards.getAgents()[0] };
+}
+
+it('heads for the closest reachable node when the last sighting is sealed off', async () => {
+  const { guards, guard, world } = await setup();
+  // A closed box around (3, 40): no node can walk straight to it.
+  for (const [w, d, x, z] of [[4, .1, 3, 38], [4, .1, 3, 42], [.1, 4, 1, 40], [.1, 4, 5, 40]]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 4, d));
+    wall.position.set(x, 2, z);
+    world.registerOccluder(wall);
+  }
+  guards.alert(eye(40, 3));
+  for (let i = 0; i < 20; i++) guards.update(.1, eye(40, 3), true);
+  expect(guard.mode).toBe('investigating');
+  expect(guard.searchRemaining).toBe(3);
+  expect(guard.z).toBeGreaterThan(5);
+  for (let i = 0; i < 40; i++) guards.update(.1, eye(40, 3), true);
+  expect(guard.x).toBeCloseTo(3);
+  expect(guard.z).toBeCloseTo(30);
+});
+
+it('re-plans a pursuit route when the sighted player moves', async () => {
+  const { guards, guard, world } = await setupGraph([
+    { x: 0, z: 0, neighbors: [1, 2] },
+    { x: 2.5, z: 0, neighbors: [0] },
+    { x: -2.5, z: 0, neighbors: [0] },
+  ]);
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(2, 1, .2));
+  counter.position.set(0, .5, 2);
+  world.registerOccluder(counter);
+  guards.update(.1, eye(15, 2.5), true);
+  expect(guard.mode).toBe('pursuing');
+  const x = guard.x;
+  expect(x).toBeGreaterThan(0);
+  guards.update(.1, eye(15, -2.5), true);
+  guards.update(.1, eye(15, -2.5), true);
+  expect(guard.mode).toBe('pursuing');
+  expect(guard.x).toBeLessThan(x);
+});
+
+it('keeps moving when a short route is used up', async () => {
+  const { guards, guard } = await setupGraph([
+    { x: 0, z: 0, neighbors: [1] },
+    { x: .2, z: 0, neighbors: [0] },
+  ]);
+  for (let i = 0; i < 12; i++) {
+    const before = { x: guard.x, z: guard.z };
+    guards.update(.05, eye(-20), false);
+    expect(Math.hypot(guard.x - before.x, guard.z - before.z)).toBeGreaterThan(0);
+  }
+});
+
+it('keeps investigating a report while the outfit is not wanted', async () => {
+  const { guards, guard } = await setup();
+  guards.alert(eye(3.4));
+  guards.update(.1, eye(3.4), false);
+  expect(guard.mode).toBe('investigating');
+  expect(guard.z).toBeGreaterThan(0);
+  expect(guards.isPursuing()).toBe(false);
+  guards.update(.1, eye(3.4), true);
+  guards.update(.1, eye(3.4), false);
+  expect(guard.mode).toBe('patrolling');
+});
