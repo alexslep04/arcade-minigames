@@ -700,9 +700,10 @@ export class NpcManager {
     return nearest;
   }
 
-  hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
-    filter?: (npc: NpcAgentState) => boolean): boolean {
-    return this.entries.some(({ state }) => {
+  /** Returns the id of the first customer who can see `eye`, or null. */
+  findWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
+    filter?: (npc: NpcAgentState) => boolean): string | null {
+    const witness = this.entries.find(({ state }) => {
       if (state.id === excludeId || state.distracted || state.activity === 'playing_machine' ||
           (filter && !filter(state))) return false;
       const origin = new THREE.Vector3(state.x, 1.65, state.z);
@@ -713,6 +714,12 @@ export class NpcManager {
       return origin.distanceTo(eye) <= 8 && facing >= Math.hypot(dx, dz) * WITNESS_CONE_COS
         && world.hasLineOfSight(origin, eye);
     });
+    return witness?.state.id ?? null;
+  }
+
+  hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
+    filter?: (npc: NpcAgentState) => boolean): boolean {
+    return this.findWitness(eye, world, excludeId, filter) !== null;
   }
 
   turnToward(id: string, eye: THREE.Vector3): void {

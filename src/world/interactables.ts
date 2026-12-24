@@ -129,10 +129,10 @@ export function isStallMirrorId(id: string): id is StallMirrorId {
 
 export function getStallMirrorHit(
   insideStallDoor: DoorInteractableId | null,
-  doorClosed: boolean,
   aimedHit: InteractableHit | null,
 ): InteractableHit | null {
-  if (!insideStallDoor || !doorClosed || (aimedHit && isDoorInteractableId(aimedHit.id))) {
+  // Changing with the door open is allowed (and risky); aiming at a door keeps it usable.
+  if (!insideStallDoor || (aimedHit && isDoorInteractableId(aimedHit.id))) {
     return aimedHit;
   }
   const id = insideStallDoor.replace('stall_door_', 'stall_mirror_');

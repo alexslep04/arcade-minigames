@@ -105,23 +105,15 @@ describe('pickpocket wiring decisions', () => {
 });
 
 describe('stallChangeOutcome', () => {
-  it('marks the new outfit wanted when a guard sees the change, keeping pursuit', () => {
-    expect(stallChangeOutcome({ guardSees: true, customerWitness: false })).toEqual({
-      markWanted: true, alertGuards: false,
+  it.each([
+    { guardSees: false, customerWitness: false, markWanted: false, alertGuards: false, seenBy: null },
+    { guardSees: true, customerWitness: false, markWanted: true, alertGuards: true, seenBy: 'security' },
+    { guardSees: false, customerWitness: true, markWanted: true, alertGuards: true, seenBy: 'customer' },
+    { guardSees: true, customerWitness: true, markWanted: true, alertGuards: true, seenBy: 'security' },
+  ])('guard $guardSees / customer $customerWitness -> wanted $markWanted, alert $alertGuards, seen by $seenBy',
+    ({ guardSees, customerWitness, markWanted, alertGuards, seenBy }) => {
+      expect(stallChangeOutcome({ guardSees, customerWitness })).toEqual({ markWanted, alertGuards, seenBy });
     });
-  });
-
-  it('a restroom customer witness reports the new outfit to security', () => {
-    expect(stallChangeOutcome({ guardSees: false, customerWitness: true })).toEqual({
-      markWanted: true, alertGuards: true,
-    });
-  });
-
-  it('a private unseen change keeps the new outfit unflagged so pursuit can clear', () => {
-    expect(stallChangeOutcome({ guardSees: false, customerWitness: false })).toEqual({
-      markWanted: false, alertGuards: false,
-    });
-  });
 });
 
 describe('pickShakedownMachine', () => {

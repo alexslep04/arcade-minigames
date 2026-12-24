@@ -917,19 +917,14 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  /** A non-distracted customer in the same restroom annex can see the change. */
-  const restroomCustomerWitness = (
-    eye: Vector3,
-    restroom: 'west' | 'south' | null,
-  ): boolean => {
-    if (!world || !npcManager || !restroom) return false;
-    const arcade = world;
-    return npcManager.hasWitness(
-      eye,
-      arcade.getInteractableManager(),
-      undefined,
-      (npc) => arcade.getPlayerStallState(npc).restroom === restroom,
-    );
+  /**
+   * Any non-distracted customer within 8 m whose facing cone and raycast LOS
+   * reach the eye. Walls and closed doors already block LOS, so an open stall
+   * door can be seen through from outside the restroom.
+   */
+  const findCustomerWitness = (eye: Vector3): string | null => {
+    if (!world || !npcManager) return null;
+    return npcManager.findWitness(eye, world.getInteractableManager());
   };
 
   const settleWardrobe = (disguiseId: DisguiseId): void => {
@@ -938,18 +933,23 @@ async function bootstrap(): Promise<void> {
     const stall = world.getPlayerStallState(world.getPlayerPosition());
     if (!stall.insideStall) return;
     const eye = world.getCamera().position.clone();
+    const witnessId = findCustomerWitness(eye);
     const outcome = stallChangeOutcome({
       guardSees: guards?.hasLineOfSight(eye) ?? false,
-      customerWitness: restroomCustomerWitness(eye, stall.restroom),
+      customerWitness: witnessId !== null,
     });
     applyAction({ type: 'EQUIP_DISGUISE', playerId: LOCAL_PLAYER_ID, disguiseId });
     if (state.players[LOCAL_PLAYER_ID]?.wardrobe.equipped !== disguiseId) return;
     if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
     if (outcome.alertGuards) guards?.alert(eye);
+    if (witnessId) npcManager?.turnToward(witnessId, eye);
     const name = `${DISGUISES[disguiseId].icon} ${DISGUISES[disguiseId].name}`;
-    if (outcome.markWanted) {
+    if (outcome.seenBy === 'security') {
       sound.playLose();
-      hud.showToast(`Changed into ${name}... but you were seen! Security knows this look.`, 4500);
+      hud.showToast('Security saw you change! This look is burned.', 4500);
+    } else if (outcome.seenBy === 'customer') {
+      sound.playLose();
+      hud.showToast('Someone saw you change! Security has your new look.', 4500);
     } else if (isOutfitWanted()) {
       sound.playUiClick();
       hud.showToast(`Changed into ${name}. Security still remembers this one.`, 4000);
@@ -966,7 +966,7 @@ async function bootstrap(): Promise<void> {
     if (!stall.insideStall || !player) return;
     const eye = world.getCamera().position.clone();
     const witnessed =
-      (guards?.hasLineOfSight(eye) ?? false) || restroomCustomerWitness(eye, stall.restroom);
+      (guards?.hasLineOfSight(eye) ?? false) || findCustomerWitness(eye) !== null;
     sound.playUiClick();
     openStealth<DisguiseId | null>(
       'wardrobe',
@@ -2223,7 +2223,7 @@ async function bootstrap(): Promise<void> {
       pickpocketTarget = null;
       if (mode === 'walking' && state.phase === 'shift') {
         const stall = world.getPlayerStallState(world.getPlayerPosition());
-        currentHit = getStallMirrorHit(stall.doorId, stall.doorClosed, currentHit);
+        currentHit = getStallMirrorHit(stall.insideStall ? stall.doorId : null, currentHit);
         const crime = state.players[LOCAL_PLAYER_ID]?.crime;
         if (npcManager && crime && !currentHit?.actionable) {
           const target = npcManager.findPickpocketTarget(

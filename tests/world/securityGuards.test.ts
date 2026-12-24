@@ -266,6 +266,47 @@ it('customer witnesses only see thefts inside a 110 degree facing cone', async (
   expect(npcs.hasWitness(eye(9), world, undefined, onlyFirst)).toBe(false); // beyond 8 m
 });
 
+describe('NpcManager.findWitness', () => {
+  async function witnessSetup() {
+    const world = new InteractableManager();
+    const npcs = await NpcManager.create(new THREE.Scene(), assets, graph, []);
+    const [npc] = npcs.getAgents();
+    Object.assign(npc, { x: 0, z: 0, yaw: 0 }); // facing +Z
+    const onlyFirst = (agent: typeof npc) => agent === npc;
+    return { world, npcs, npc, onlyFirst };
+  }
+
+  it('names a facing customer within 8 m and agrees with hasWitness', async () => {
+    const { world, npcs, npc, onlyFirst } = await witnessSetup();
+    expect(npcs.findWitness(eye(4), world, undefined, onlyFirst)).toBe(npc.id);
+    expect(npcs.findWitness(eye(7.9), world, undefined, onlyFirst)).toBe(npc.id);
+    expect(npcs.hasWitness(eye(4), world, undefined, onlyFirst)).toBe(true);
+    expect(npcs.findWitness(eye(4), world, npc.id, onlyFirst)).toBeNull();
+  });
+
+  it('returns null behind, beyond 8 m, or when distracted', async () => {
+    const { world, npcs, npc, onlyFirst } = await witnessSetup();
+    expect(npcs.findWitness(eye(-4), world, undefined, onlyFirst)).toBeNull();
+    expect(npcs.findWitness(eye(9), world, undefined, onlyFirst)).toBeNull();
+    npc.distracted = true;
+    expect(npcs.findWitness(eye(4), world, undefined, onlyFirst)).toBeNull();
+    expect(npcs.hasWitness(eye(4), world, undefined, onlyFirst)).toBe(false);
+  });
+
+  it('is blocked by a closed stall door pivot and sees through once it swings open', async () => {
+    const { world, npcs, npc, onlyFirst } = await witnessSetup();
+    const pivot = new THREE.Group();
+    pivot.position.set(-0.5, 0, 2);
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(1, 2.2, .05));
+    leaf.position.set(0.5, 1.1, 0);
+    pivot.add(leaf);
+    world.register('stall_door_1', pivot);
+    expect(npcs.findWitness(eye(4), world, undefined, onlyFirst)).toBeNull();
+    pivot.rotation.y = -Math.PI / 2;
+    expect(npcs.findWitness(eye(4), world, undefined, onlyFirst)).toBe(npc.id);
+  });
+});
+
 describe('guard humanoid rig', () => {
   // Patrol routing picks a random destination; pin it for deterministic tests.
   beforeEach(() => { vi.spyOn(Math, 'random').mockReturnValue(0); });
