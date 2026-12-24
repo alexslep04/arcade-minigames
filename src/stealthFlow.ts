@@ -1,9 +1,18 @@
-import { CLAW_MACHINE_TICKET_COST } from './sim/config';
-import type { NpcPocket } from './sim/types';
+import { BOOST_PAYOUT_MULTIPLIER, BOOST_RUNS, CLAW_MACHINE_TICKET_COST } from './sim/config';
+import type { PanelTarget } from './sim/jobs';
+import type { GameState, NpcPocket, ShiftJob, TamperAction } from './sim/types';
 import type { MachineSlotInteractableId } from './world/interactables';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
 export const PICKPOCKET_HOLD_SECONDS = 0.4;
+
+/** An overlay driven by a stealth session (claw, pickpocket, shakedown game, wardrobe, puzzle or board). */
+export interface StealthOverlay {
+  mount(container: HTMLElement): void;
+  update?(dt: number): void;
+  handleEscape(): void;
+  unmount(): void;
+}
 
 /**
  * One play of a claw, pickpocket, shakedown or wardrobe overlay. The play
@@ -140,13 +149,14 @@ export function slotNumber(id: MachineSlotInteractableId): number {
   return Number(id.slice('cabinet_'.length));
 }
 
-/** The nearest cabinet by walking distance; ties go to the lower slot index. */
+/** The nearest unblocked cabinet by walking distance; ties go to the lower slot index. */
 export function pickEscortCabinet(
   candidates: readonly { slotId: MachineSlotInteractableId; distance: number }[],
+  blocked?: ReadonlySet<MachineSlotInteractableId>,
 ): MachineSlotInteractableId | null {
   let best: { slotId: MachineSlotInteractableId; distance: number } | null = null;
   for (const candidate of candidates) {
-    if (!Number.isFinite(candidate.distance)) continue;
+    if (!Number.isFinite(candidate.distance) || blocked?.has(candidate.slotId)) continue;
     if (!best || candidate.distance < best.distance ||
         (candidate.distance === best.distance && slotNumber(candidate.slotId) < slotNumber(best.slotId))) {
       best = candidate;
@@ -198,4 +208,213 @@ export function clawNoPrizeMessage(forfeited: boolean): string {
   return forfeited
     ? `Prize Claw forfeited. The machine keeps your ${CLAW_MACHINE_TICKET_COST} Tickets.`
     : 'The claw slipped... no prize this time.';
+}
+
+/** V3B: hold `E` this long on a cabinet to open its panel instead of playing it. */
+export const PANEL_OPEN_HOLD_SECONDS = 0.6;
+
+/**
+ * Tap-vs-hold on one target. `press` starts it on keydown; `release` on keyup
+ * is a `'tap'` only while the press is live, under the hold time and on the
+ * same target. Reaching the hold time is a `'hold'`, once, and ends the press
+ * (so the later release does nothing). A target change, a lost key or
+ * `cancel` ends it with neither.
+ */
+export class TapOrHold {
+  private target: string | null = null;
+  private elapsed = 0;
+
+  constructor(private readonly holdSeconds = PANEL_OPEN_HOLD_SECONDS) {}
+
+  get progress(): number {
+    return this.target ? Math.min(1, this.elapsed / this.holdSeconds) : 0;
+  }
+
+  press(target: string): void {
+    this.target = target;
+    this.elapsed = 0;
+  }
+
+  update(dt: number, held: boolean, currentTarget: string | null): 'hold' | null {
+    if (this.target === null) return null;
+    if (!held || currentTarget !== this.target) {
+      this.cancel();
+      return null;
+    }
+    this.elapsed += dt;
+    if (this.elapsed + 1e-9 < this.holdSeconds) return null;
+    this.cancel();
+    return 'hold';
+  }
+
+  release(currentTarget: string | null): 'tap' | null {
+    const tap = this.target !== null && this.target === currentTarget &&
+      this.elapsed + 1e-9 < this.holdSeconds;
+    this.cancel();
+    return tap ? 'tap' : null;
+  }
+
+  cancel(): void {
+    this.target = null;
+    this.elapsed = 0;
+  }
+}
+
+/**
+ * The live menu entry for an armed panel action, or undefined when it must
+ * disarm: looking away, an escort, the shift over, a customer now playing the
+ * cabinet (machine players never witness, so a busy cabinet is never
+ * tamperable), or the entry gone or disabled.
+ */
+export function liveArmedEntry<E extends { kind: string; enabled: boolean }>(
+  entries: readonly E[],
+  kind: string,
+  o: { onTarget: boolean; busy: boolean; escorted: boolean; inShift: boolean },
+): E | undefined {
+  if (!o.onTarget || o.busy || o.escorted || !o.inShift) return undefined;
+  const entry = entries.find((e) => e.kind === kind);
+  return entry?.enabled ? entry : undefined;
+}
+
+/** The cabinet or claw a panel opens on, from its interactable id. */
+export function panelTargetFor(id: string): PanelTarget | null {
+  const cabinet = /^cabinet_(\d+)$/.exec(id);
+  if (cabinet) return { kind: 'cabinet', slot: Number(cabinet[1]) };
+  const claw = /^claw_machine_(\d)$/.exec(id);
+  if (claw) return { kind: 'claw', claw: Number(claw[1]) };
+  return null;
+}
+
+export const TAMPER_WITNESSED_TOAST = 'Someone saw you messing with that machine!';
+
+/**
+ * Spec 3.5, one suspicion rule: the assigned job action on its target is never
+ * judged; anything else seen by a witness burns the outfit and alerts Security.
+ */
+export function tamperOutcome(legitimate: boolean, witnessed: boolean): {
+  markWanted: boolean;
+  alertGuards: boolean;
+  toast: string | null;
+} {
+  const exposed = !legitimate && witnessed;
+  return { markWanted: exposed, alertGuards: exposed, toast: exposed ? TAMPER_WITNESSED_TOAST : null };
+}
+
+/** The success line for a tamper the sim applied; null when it refused (no change). */
+export function tamperSuccessToast(
+  tamper: TamperAction,
+  before: GameState,
+  after: GameState,
+  slot: number,
+): string | null {
+  if (after === before) return null;
+  const b = before.cabinets;
+  const a = after.cabinets;
+  switch (tamper) {
+    case 'skim': {
+      const cents = b.coinBoxCents[slot] - a.coinBoxCents[slot];
+      return cents > 0 ? `Skimmed $${(cents / 100).toFixed(2)} from the coin box.` : null;
+    }
+    case 'pull': {
+      const tickets = a.hopperPulledTickets[slot] - b.hopperPulledTickets[slot];
+      return tickets > 0 ? `Pulled ${tickets} Tickets from the hopper.` : null;
+    }
+    case 'boost':
+      return a.boostRunsLeft[slot] > b.boostRunsLeft[slot]
+        ? `Boosted: next ${BOOST_RUNS} paid runs pay +${Math.round((BOOST_PAYOUT_MULTIPLIER - 1) * 100)}%.`
+        : null;
+    case 'wipe':
+      return after.cabinetRecords[slot] !== before.cabinetRecords[slot]
+        ? `Record wiped back to the house score (${after.cabinetRecords[slot]}).`
+        : null;
+  }
+}
+
+const OPEN_PANEL = 'Open panel (Key/Toolkit)';
+
+/**
+ * The cabinet prompt with its panel half. `playPrompt` is the existing play
+ * prompt without the record/challenge suffix, which stays last. A broken
+ * cabinet opens its panel on a tap; a playable one plays on a tap and opens
+ * the panel on a hold. No Key or Toolkit, no panel.
+ */
+export function cabinetPanelPrompt(o: {
+  playPrompt: string;
+  playActionable: boolean;
+  recordSuffix: string;
+  broken: boolean;
+  repairJob: boolean;
+  jobTarget: boolean;
+  hasTools: boolean;
+}): { prompt: string; actionable: boolean } {
+  const job = o.jobTarget ? ' (Job)' : '';
+  if (o.broken) {
+    if (o.repairJob) return { prompt: `[E] Repair (Job)${o.recordSuffix}`, actionable: true };
+    return o.hasTools
+      ? { prompt: `OUT OF ORDER · [E] ${OPEN_PANEL}${job}${o.recordSuffix}`, actionable: true }
+      : { prompt: `OUT OF ORDER${o.recordSuffix}`, actionable: false };
+  }
+  return o.hasTools
+    ? { prompt: `${o.playPrompt} · [Hold E] ${OPEN_PANEL}${job}${o.recordSuffix}`, actionable: true }
+    : { prompt: `${o.playPrompt}${o.recordSuffix}`, actionable: o.playActionable };
+}
+
+/** A jammed claw is always somebody's unjam job; a tap opens its panel. */
+export function jammedClawPrompt(): string {
+  return 'JAMMED · [E] Unjam (Job)';
+}
+
+/** V3B: hold `E` this long on a spill to clean it. */
+export const SPILL_HOLD_SECONDS = 3;
+
+export const REPAIR_ABANDONED_TOAST = "Repair abandoned — the job's still yours.";
+
+/** The toast for a finished job action. `reward` is tickets, or for a coin box the cents taken. */
+export function jobCompletionToast(job: ShiftJob, reward: number): string {
+  switch (job.type) {
+    case 'repair':
+      return `Repaired! +${reward} Tickets.`;
+    case 'collect_coins':
+      return `Collected $${(reward / 100).toFixed(2)} — deliver it at the Job Board.`;
+    case 'unjam_claw':
+      return `Unjammed! +${reward} Tickets.`;
+    case 'clean_spill':
+      return `Spill cleaned! +${reward} Tickets.`;
+    case 'collect_glasses':
+      return `Glasses returned! +${reward} Tickets.`;
+  }
+}
+
+/** How long a clock-out warning stays armed for the confirming second press. */
+export const CLOCK_OUT_CONFIRM_MS = 5000;
+
+/**
+ * Clocking out pockets any undelivered coin-box cash and fails its job, so the
+ * first press while carrying only warns; a second within the window goes
+ * through. `warnedAtMs` is the armed warning (null: none); `warning` is the
+ * toast to show instead of clocking out (null: clock out).
+ */
+export function clockOutConfirm(
+  jobCashCents: number,
+  warnedAtMs: number | null,
+  nowMs: number,
+): { warning: string | null; warnedAtMs: number | null } {
+  const confirmed = warnedAtMs !== null && nowMs - warnedAtMs <= CLOCK_OUT_CONFIRM_MS;
+  if (jobCashCents <= 0 || confirmed) return { warning: null, warnedAtMs: null };
+  return {
+    warning: `You're still carrying $${(jobCashCents / 100).toFixed(2)} from a coin box — hand it in at the Job Board first. Press [E] on the manager again to clock out anyway.`,
+    warnedAtMs: nowMs,
+  };
+}
+
+/** What a shakedown took back, or null when the player had nothing to lose. */
+export function confiscationToast(lootCents: number, tickets: number, jobCashCents: number): string | null {
+  const parts: string[] = [];
+  if (lootCents > 0 || tickets > 0) {
+    parts.push(`Security confiscated your stolen loot: $${(lootCents / 100).toFixed(2)} and ${tickets} Tickets returned.`);
+  }
+  if (jobCashCents > 0) {
+    parts.push(`Security took the $${(jobCashCents / 100).toFixed(2)} coin-box cash you were carrying.`);
+  }
+  return parts.length ? parts.join(' ') : null;
 }

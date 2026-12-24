@@ -59,7 +59,8 @@ describe('Prize Claw', () => {
     camera.position.z = 2;
     camera.updateMatrixWorld();
     manager.register('claw_machine_0', new Mesh(new BoxGeometry()));
-    const state = createInitialState();
+    // Seeded: a random unjam job could jam claw 0.
+    const state = createInitialState(() => 0.5);
     state.phase = 'shift';
     state.tickets = 149;
     expect(manager.update(camera, state)?.actionable).toBe(false);

@@ -3,6 +3,7 @@ import { cabinetPromptSuffix } from './recordDisplay';
 import {
   ALL_MACHINE_IDS,
   CLAW_MACHINE_TICKET_COST,
+  GLASSES_PER_JOB,
   HIGH_LOW_DICE_CONFIG,
   LOCAL_PLAYER_ID,
   MACHINES,
@@ -13,6 +14,8 @@ import {
   isBankrupt,
   isNextArcadePlayFree,
 } from '../sim/engine';
+import { isJammedClaw, isLegitimateAction } from '../sim/jobs';
+import { cabinetPanelPrompt, jammedClawPrompt } from '../stealthFlow';
 import type {
   DiceBetTarget,
   GameState,
@@ -47,6 +50,8 @@ export type DiceSeatId = 'dice_seat_0' | 'dice_seat_1' | 'dice_seat_2';
 export type OutOfOrderId = `out_of_order_${number}`;
 
 export type MachineSlotInteractableId = `cabinet_${number}`;
+export type SpillId = `spill_${number}`;
+export type GlassId = `glass_${number}_${number}`;
 
 export type DoorInteractableId =
   | 'south_restroom_door'
@@ -97,7 +102,11 @@ export type InteractableId =
   | DiceDirectId
   | SlotInteractableId
   | 'loan_shark'
-  | 'bartender';
+  | 'bartender'
+  | 'job_board'
+  | SpillId
+  | GlassId
+  | 'glasses_return';
 
 export interface InteractableHit {
   id: InteractableId;
@@ -133,6 +142,19 @@ export function isClawMachineId(id: string): id is ClawMachineId {
 
 export function isStallMirrorId(id: string): id is StallMirrorId {
   return /^(south_)?stall_mirror_[0-4]$/.test(id);
+}
+
+export function isSpillId(id: string): id is SpillId {
+  return /^spill_\d+$/.test(id);
+}
+
+export function parseGlassId(id: string): { set: number; index: number } | null {
+  const match = /^glass_(\d+)_(\d+)$/.exec(id);
+  return match ? { set: Number(match[1]), index: Number(match[2]) } : null;
+}
+
+export function isGlassId(id: string): id is GlassId {
+  return parseGlassId(id) !== null;
 }
 
 export function getStallMirrorHit(
@@ -511,6 +533,31 @@ export class InteractableManager {
     return this.buildHit(closestId, state, playerId, context);
   }
 
+  /** The pay-and-play half of a cabinet prompt, without the record suffix. */
+  private playPrompt(
+    machineId: MachineId,
+    label: string,
+    state: GameState,
+    playerId: string,
+  ): { prompt: string; actionable: boolean } {
+    const isJackpot =
+      state.activeEvents.includes('jackpot_night') &&
+      state.jackpotMachineId === machineId;
+    const jackpotSuffix = isJackpot ? ' ★ 2.5x' : '';
+    if (isNextArcadePlayFree(state)) {
+      return { prompt: `[E] Play ${label} — FREE (Loyalty Card)${jackpotSuffix}`, actionable: true };
+    }
+    if (isNextArcadePlayFree(state, machineId)) {
+      return { prompt: `[E] Play ${label} — FREE (Free Samples)${jackpotSuffix}`, actionable: true };
+    }
+    const costCents = getEffectiveMachineCostCents(state, machineId);
+    const cashCents = state.players[playerId]?.cashCents ?? 0;
+    const price = formatDollars(costCents);
+    return cashCents >= costCents
+      ? { prompt: `[E] Play ${label} — ${price}${jackpotSuffix}`, actionable: true }
+      : { prompt: `Play ${label} — ${price} (Not enough cash)`, actionable: false };
+  }
+
   private buildHit(
     id: InteractableId,
     state: GameState,
@@ -539,6 +586,38 @@ export class InteractableManager {
         id,
         prompt: isOpen ? `[E] Close ${doorLabel}` : `[E] Open ${doorLabel}`,
         actionable: true,
+      };
+    }
+
+    // Readable before the shift starts as well as during it.
+    if (id === 'job_board') {
+      return { id, prompt: '[E] Job Board', actionable: true };
+    }
+
+    // Job props do nothing outside a shift; an empty prompt hides the HUD pill.
+    if ((isSpillId(id) || isGlassId(id) || id === 'glasses_return') && state.phase !== 'shift') {
+      return { id, prompt: '', actionable: false };
+    }
+
+    if (isSpillId(id)) {
+      return { id, prompt: '[Hold E] Clean spill (Job)', actionable: true };
+    }
+
+    if (isGlassId(id)) {
+      return { id, prompt: '[E] Pick up glass (Job)', actionable: true };
+    }
+
+    if (id === 'glasses_return') {
+      // With two glasses runs open, the fuller one is what the tray reports.
+      const carried = Math.max(0, ...state.jobs.list
+        .filter((j) => j.type === 'collect_glasses' && j.status === 'open')
+        .map((j) => j.progress));
+      const full = carried >= GLASSES_PER_JOB;
+      const count = `(${carried}/${GLASSES_PER_JOB})`;
+      return {
+        id,
+        prompt: full ? `[E] Return glasses ${count}` : `Return glasses here ${count}`,
+        actionable: full,
       };
     }
 
@@ -604,6 +683,9 @@ export class InteractableManager {
 
     // state.phase === 'shift'
     if (isClawMachineId(id)) {
+      if (isJammedClaw(state, Number(id.slice('claw_machine_'.length)))) {
+        return { id, prompt: jammedClawPrompt(), actionable: true };
+      }
       const actionable = state.tickets >= CLAW_MACHINE_TICKET_COST;
       const label = `Play Prize Claw (${CLAW_MACHINE_TICKET_COST} Tickets)`;
       return { id, actionable, prompt: actionable ? `[E] ${label}` : `${label} — Not enough tickets` };
@@ -616,55 +698,36 @@ export class InteractableManager {
 
     if (resolvedMachineId) {
       const label = MACHINES[resolvedMachineId].name;
-      const recordSuffix = isMachineSlotId(id)
-        ? cabinetPromptSuffix(
-            state.cabinetRecords[Number(id.slice('cabinet_'.length))],
-            state.dailyChallenge,
-            resolvedMachineId,
-          )
+      const slot = isMachineSlotId(id) ? Number(id.slice('cabinet_'.length)) : null;
+      const recordSuffix = slot !== null
+        ? cabinetPromptSuffix(state.cabinetRecords[slot], state.dailyChallenge, resolvedMachineId)
         : '';
-      if (context?.occupiedMachines?.has(id)) {
+      const broken = slot !== null && (state.cabinets.broken[slot] ?? false);
+      if (!broken && context?.occupiedMachines?.has(id)) {
         return {
           id,
           prompt: `${label} — Machine in Use${recordSuffix}`,
           actionable: false,
         };
       }
-
-      const isJackpot =
-        state.activeEvents.includes('jackpot_night') &&
-        state.jackpotMachineId === resolvedMachineId;
-      const jackpotSuffix = isJackpot ? ' ★ 2.5x' : '';
-
-      if (isNextArcadePlayFree(state)) {
-        return {
-          id,
-          prompt: `[E] Play ${label} — FREE (Loyalty Card)${jackpotSuffix}${recordSuffix}`,
-          actionable: true,
-        };
+      const play = this.playPrompt(resolvedMachineId, label, state, playerId);
+      if (slot === null) {
+        return { id, prompt: `${play.prompt}${recordSuffix}`, actionable: play.actionable };
       }
-      if (isNextArcadePlayFree(state, resolvedMachineId)) {
-        return {
-          id,
-          prompt: `[E] Play ${label} — FREE (Free Samples)${jackpotSuffix}${recordSuffix}`,
-          actionable: true,
-        };
-      }
-
-      const costCents = getEffectiveMachineCostCents(state, resolvedMachineId);
-      const cashCents = state.players[playerId]?.cashCents ?? 0;
-      const price = formatDollars(costCents);
-      if (cashCents >= costCents) {
-        return {
-          id,
-          prompt: `[E] Play ${label} — ${price}${jackpotSuffix}${recordSuffix}`,
-          actionable: true,
-        };
-      }
+      // V3B: tap plays, hold opens the cabinet panel; a broken cabinet opens it on a tap.
+      const staff = state.players[playerId]?.staff;
       return {
         id,
-        prompt: `Play ${label} — ${price} (Not enough cash)${recordSuffix}`,
-        actionable: false,
+        ...cabinetPanelPrompt({
+          playPrompt: play.prompt,
+          playActionable: play.actionable,
+          recordSuffix,
+          broken,
+          repairJob: isLegitimateAction(state.jobs, 'repair', slot),
+          jobTarget: isLegitimateAction(state.jobs, 'repair', slot) ||
+            isLegitimateAction(state.jobs, 'collect', slot),
+          hasTools: !!staff && (staff.cabinetKey || staff.toolkit),
+        }),
       };
     }
 

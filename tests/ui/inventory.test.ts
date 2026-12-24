@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState } from '../../src/sim/engine';
-import type { GameState } from '../../src/sim/types';
+import type { GameState, ShiftJob } from '../../src/sim/types';
 import { DISGUISES } from '../../src/sim/wardrobe';
 import { HudView } from '../../src/ui/hud';
 import { buildInventoryView, stallChangeHint } from '../../src/ui/inventoryModel';
@@ -17,6 +17,19 @@ function shiftState(): GameState {
   return state;
 }
 
+const STAFF_ROWS = [
+  'Toolkit Repairs and unjams',
+  'Cabinet Key Opens coin boxes',
+  'Override Cards ×0 For boost or wipe',
+];
+
+const JOBS: ShiftJob[] = [
+  { id: 'job_0', type: 'repair', target: 7, status: 'done', progress: 0 },
+  { id: 'job_1', type: 'collect_coins', target: 12, status: 'carrying', progress: 0 },
+  { id: 'job_2', type: 'unjam_claw', target: 1, status: 'failed', progress: 0 },
+  { id: 'job_3', type: 'collect_glasses', target: 0, status: 'open', progress: 2 },
+];
+
 const rows = (state: GameState, ctx = OUTSIDE) =>
   buildInventoryView(state, LOCAL_PLAYER_ID, ctx).items.map(r => `${r.label} ${r.value}`);
 
@@ -30,7 +43,8 @@ describe('buildInventoryView', () => {
     expect(items[0]).toBe('Cash $12.34');
     expect(items[1]).toBe('Tickets 40 / Quota 500');
     expect(items.join('|')).not.toContain('Hot Loot');
-    expect(items).toHaveLength(2);
+    expect(items.join('|')).not.toContain('Job Cash');
+    expect(items.slice(2)).toEqual(STAFF_ROWS);
   });
 
   it('adds hot loot, loan debt, buffs and owned upgrades in order', () => {
@@ -49,7 +63,27 @@ describe('buildInventoryView', () => {
       'Corporate Espresso active this shift',
       'Liquid Luck 3 plays',
       'Sticky Fingers Lv 2/2',
+      ...STAFF_ROWS,
     ]);
+  });
+
+  it('shows the Override Card count and Job Cash only when non-zero', () => {
+    const state = shiftState();
+    const staff = state.players[LOCAL_PLAYER_ID].staff;
+    staff.overrideCards = 2;
+    staff.jobCashCents = 350;
+    const items = rows(state);
+    expect(items).toContain('Override Cards ×2 For boost or wipe');
+    expect(items).toContain('Job Cash $3.50 — deliver at the Job Board');
+  });
+
+  it('lists the 4 shift jobs with their statuses', () => {
+    const state = shiftState();
+    state.jobs.list = JOBS.map((job) => ({ ...job }));
+    const view = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
+    expect(view.jobs.map((j) => j.status)).toEqual(['done', 'carrying', 'failed', 'open']);
+    expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — 40 Tickets');
+    expect(view.jobs[0].label).toContain('(cabinet 8)');
   });
 
   it('flags the wanted equipped outfit and pursuit', () => {
@@ -117,12 +151,28 @@ describe('InventoryModal', () => {
     return { container, modal, finish, buttons };
   }
 
+  it('renders a Jobs section with 4 rows and their statuses', () => {
+    const { container } = createContainer();
+    const state = shiftState();
+    state.jobs.list = JOBS.map((job) => ({ ...job }));
+    new InventoryModal().mount(container as unknown as HTMLElement,
+      buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), vi.fn());
+    const jobRows = container.findAll(el => el.classList.contains('inventory-job'));
+    expect(jobRows).toHaveLength(4);
+    expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Carrying', 'Failed ✗', 'Open']);
+    expect(jobRows[3].textContent).toContain('Collect 3 glasses at Token Tap (2/3) — 35 Tickets');
+    expect(container.textContent).toContain('Toolkit');
+    expect(container.textContent).toContain('Cabinet Key');
+    expect(container.textContent).toContain('Override Cards ×0');
+    expect(container.textContent).not.toContain('Job Cash');
+  });
+
   it('renders Items, Wearing and Disguises sections using the stealth overlay classes', () => {
     const { container } = mountModal();
     expect(container.findOne(el => el.classList.contains('stealth-overlay'))).toBeDefined();
     expect(container.findOne(el => el.classList.contains('stealth-panel'))).toBeDefined();
     const headings = container.findAll(el => el.tagName === 'H3').map(el => el.textContent);
-    expect(headings).toEqual(['Items', 'Wearing', 'Disguises']);
+    expect(headings).toEqual(['Items', 'Jobs', 'Wearing', 'Disguises']);
     expect(container.textContent).toContain('Cash');
   });
 

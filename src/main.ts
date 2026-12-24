@@ -56,8 +56,17 @@ import {
   isBankrupt,
   isNextArcadePlayFree,
 } from './sim/engine';
+import {
+  isJammedClaw,
+  isLegitimateAction,
+  jobsDoneCount,
+  panelEntries,
+  type PanelActionKind,
+  type PanelTarget,
+} from './sim/jobs';
 import { getRouletteColor } from './sim/roulette';
 import { DISGUISES } from './sim/wardrobe';
+import { createCabinetStatusSelector } from './world/cabinetStatus';
 import { pocketAreaAt } from './world/areas';
 import type {
   Action,
@@ -68,11 +77,16 @@ import type {
   GameState,
   MachineId,
   NpcPocket,
+  TamperAction,
   UpgradeId,
 } from './sim/types';
 import { BarModal } from './ui/barModal';
 import { HudView } from './ui/hud';
 import { InventoryModal } from './ui/inventoryModal';
+import { ALL_JOBS_BONUS_QUIP, buildJobBoardView, deliveryToast } from './ui/jobBoardModel';
+import { JobBoardModal } from './ui/jobBoardModal';
+import { PanelMenu } from './ui/panelMenu';
+import { JobActions } from './jobActions';
 import { buildInventoryView, stallChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -97,6 +111,8 @@ import {
   createStealthSession,
   escortBearingRad,
   escortBlockedToast,
+  clockOutConfirm,
+  confiscationToast,
   escortCabinetPrompt,
   escortObjectiveText,
   escortStatus,
@@ -106,6 +122,12 @@ import {
   pickpocketPrompt,
   shakedownBannerText,
   stallChangeOutcome,
+  TapOrHold,
+  liveArmedEntry,
+  panelTargetFor,
+  tamperOutcome,
+  tamperSuccessToast,
+  type StealthOverlay,
 } from './stealthFlow';
 import { BlackjackTable3D } from './world/blackjackTable3d';
 import {
@@ -130,6 +152,7 @@ import {
   parseRouletteBetId,
   type BlackjackSeatId,
   type InteractableHit,
+  type InteractableId,
   type MachineSlotInteractableId,
   type RouletteSeatId,
   type SlotInteractableId,
@@ -162,7 +185,15 @@ type AppMode =
   | 'report'
   | 'pause';
 
-type StealthMode = 'claw_machine' | 'pickpocket' | 'wardrobe' | 'shakedown' | 'inventory';
+type StealthMode =
+  | 'claw_machine'
+  | 'pickpocket'
+  | 'wardrobe'
+  | 'shakedown'
+  | 'inventory'
+  | 'job_board'
+  | 'cabinet_panel'
+  | 'wiring';
 
 /** Modes in which the player is sitting at, or standing at, a casino seat spot. */
 const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
@@ -172,14 +203,6 @@ const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
 
 /** The first-unlock disguise tip shows once per page session (not persisted). */
 let disguiseTipShown = false;
-
-/** An overlay driven by a stealth session (claw, pickpocket, shakedown game or wardrobe). */
-interface StealthOverlay {
-  mount(container: HTMLElement): void;
-  update?(dt: number): void;
-  handleEscape(): void;
-  unmount(): void;
-}
 
 type MinigameFactory = (
   sound: SoundManager,
@@ -467,6 +490,7 @@ async function bootstrap(): Promise<void> {
   const pauseMenu = new PauseMenuModal();
   const wardrobeModal = new WardrobeModal();
   const inventoryModal = new InventoryModal();
+  const jobBoardModal = new JobBoardModal();
   const blackjackView = new BlackjackView(sound);
   const rouletteView = new RouletteView(sound);
   const slotsView = new SlotsView(sound);
@@ -609,6 +633,7 @@ async function bootstrap(): Promise<void> {
   let blackjackTable3d: BlackjackTable3D | null = null;
   let rouletteTable3d: RouletteTable3D | null = null;
   let npcManager: NpcManager | null = null;
+  const selectCabinetStatus = createCabinetStatusSelector();
   let guards: SecurityGuardManager | null = null;
   // Customer stall use: which stalls NPCs have reserved or locked, and the player's stall.
   const stallOccupancy = new StallOccupancy();
@@ -665,7 +690,20 @@ async function bootstrap(): Promise<void> {
   let eKeyHeld = false;
   const keyStorage = typeof localStorage === 'undefined' ? null : localStorage;
   let keyBindings: KeyBindings = loadKeyBindings(keyStorage);
+  // V3B cabinet panel: a tap plays, a 0.6 s hold opens the panel, and a
+  // chosen action arms its own hold, which fills while E is held on it.
+  const panelPress = new TapOrHold();
+  const panelMenu = new PanelMenu((code) => matchesAction(keyBindings, 'interact', code));
+  let armedAction: { kind: PanelActionKind; hitId: string; target: PanelTarget; hold: HoldToAct } | null = null;
+  /** Drops a pending tap/hold press, any armed panel action and a spill hold. */
+  const clearPanelInput = (): void => {
+    panelPress.cancel();
+    armedAction = null;
+    jobActions.cancel();
+  };
   let lastGuardShoutAt = -Infinity;
+  /** When the manager last warned about clocking out with job cash (null: not armed). */
+  let clockOutWarnedAt: number | null = null;
 
   let wasPointerLocked = false;
   let suppressNextPointerLock = false;
@@ -693,7 +731,10 @@ async function bootstrap(): Promise<void> {
   };
 
   const applyAction = (action: Action): GameState => {
+    const hadJobsBonus = state.jobs.bonusAwarded;
     state = dispatch(state, action);
+    // Here so every job completion path announces the all-jobs bonus, once.
+    if (!hadJobsBonus && state.jobs.bonusAwarded) hud.showToast(ALL_JOBS_BONUS_QUIP, 5000);
     return state;
   };
 
@@ -1135,6 +1176,139 @@ async function bootstrap(): Promise<void> {
     );
   };
 
+  const jobActions = new JobActions({
+    getState: () => state,
+    applyAction,
+    toast: (message, durationMs) => hud.showToast(message, durationMs),
+    sound,
+    rng: Math.random,
+    openWiring: (build, resolve) => openStealth<boolean>('wiring', false, build, resolve),
+    pickGlass: (jobId, index) => world?.pickGlass(jobId, index) ?? false,
+  });
+
+  /** Job Board: hands in any carried coin boxes first, then shows the shift's jobs. */
+  const openJobBoard = (): void => {
+    if (mode !== 'walking' || (state.phase !== 'pre_shift' && state.phase !== 'shift')) return;
+    const cents = state.players[LOCAL_PLAYER_ID]?.staff.jobCashCents ?? 0;
+    if (state.phase === 'shift' && cents > 0) {
+      const before = state;
+      const after = applyAction({ type: 'JOB_DELIVER_COIN_BOX', playerId: LOCAL_PLAYER_ID });
+      const toast = deliveryToast(before, after, LOCAL_PLAYER_ID);
+      if (toast) {
+        sound.playTicketPayout();
+        hud.showToast(toast, 5000);
+      }
+    }
+    const view = buildJobBoardView(state);
+    sound.playUiClick();
+    openStealth<null>(
+      'job_board',
+      null,
+      (finish) => ({
+        mount: (container) => jobBoardModal.mount(container, view, () => finish(null)),
+        handleEscape: () => jobBoardModal.handleEscape(),
+        unmount: () => jobBoardModal.unmount(),
+      }),
+      () => {},
+    );
+  };
+
+  const hasPanelTools = (): boolean => {
+    const staff = state.players[LOCAL_PLAYER_ID]?.staff;
+    return !!staff && (staff.cabinetKey || staff.toolkit);
+  };
+
+  /** A customer is playing this cabinet: no panel, and an armed action disarms. */
+  const isBusyCabinet = (hitId: string): boolean => npcManager?.getOccupiedMachines().has(hitId) ?? false;
+
+  /** The current menu entry for an armed action; undefined means disarm. */
+  const livePanelEntry = (hitId: string, target: PanelTarget, kind: PanelActionKind, onTarget: boolean) =>
+    liveArmedEntry(panelEntries(state, LOCAL_PLAYER_ID, target), kind, {
+      onTarget,
+      busy: isBusyCabinet(hitId),
+      escorted: escort !== null,
+      inShift: state.phase === 'shift',
+    });
+
+  /** The cabinet panel (world-live: guards and customers keep moving). A pick arms its hold. */
+  const openCabinetPanel = (hitId: string): void => {
+    const target = panelTargetFor(hitId);
+    if (!target || mode !== 'walking' || state.phase !== 'shift' || escort) return;
+    const machineId = target.kind === 'cabinet' ? state.machineSlotAssignment[target.slot] : null;
+    if (isBusyCabinet(hitId)) {
+      sound.playLose();
+      hud.showToast(`${machineId ? MACHINES[machineId].name : 'Cabinet'} — Machine in Use!`, 2500);
+      return;
+    }
+    const entries = panelEntries(state, LOCAL_PLAYER_ID, target);
+    if (entries.length === 0 || !hasPanelTools()) {
+      sound.playLose();
+      hud.showToast(target.kind === 'claw' ? "JAMMED — someone's been assigned to fix it." : 'OUT OF ORDER', 2500);
+      return;
+    }
+    const title = target.kind === 'claw'
+      ? `Prize Claw ${target.claw + 1}`
+      : `${machineId ? MACHINES[machineId].name : 'Cabinet'} (cabinet ${target.slot + 1})`;
+    clearPanelInput();
+    sound.playUiClick();
+    openStealth<PanelActionKind | null>(
+      'cabinet_panel',
+      null,
+      (finish) => ({
+        mount: (container) => panelMenu.mount(container, title, entries, finish),
+        handleEscape: () => panelMenu.handleEscape(),
+        unmount: () => panelMenu.unmount(),
+      }),
+      (kind, forced) => {
+        const entry = kind && !forced ? livePanelEntry(hitId, target, kind, true) : undefined;
+        // The puzzle is the repair action itself, so it gets no armed hold.
+        if (entry?.kind === 'repair' && target.kind === 'cabinet') {
+          jobActions.openRepair(target.slot);
+        } else if (entry?.enabled) {
+          armedAction = { kind: entry.kind, hitId, target, hold: new HoldToAct(entry.holdSeconds) };
+        }
+      },
+    );
+  };
+
+  /** A finished tamper hold: the one-rule witness check runs only if the sim took the action. */
+  const settleTamper = (tamper: TamperAction, slot: number): void => {
+    if (!world) return;
+    const eye = world.getCamera().position.clone();
+    const legitimate = isLegitimateAction(state.jobs, tamper, slot);
+    const before = state;
+    applyAction({ type: 'CABINET_TAMPER', playerId: LOCAL_PLAYER_ID, slotIndex: slot, tamper });
+    const success = tamperSuccessToast(tamper, before, state, slot);
+    if (!success) {
+      sound.playLose();
+      return;
+    }
+    const witnessId = findCustomerWitness(eye);
+    const outcome = tamperOutcome(legitimate, witnessId !== null || (guards?.hasLineOfSight(eye) ?? false));
+    if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
+    if (outcome.alertGuards) guards?.alert(eye);
+    if (outcome.markWanted && witnessId) npcManager?.turnToward(witnessId, eye);
+    if (outcome.toast) {
+      sound.playLose();
+      hud.showToast(`${success} ${outcome.toast}`, 4500);
+    } else {
+      if (tamper === 'pull') sound.playTicketPayout();
+      else sound.playCoinInsert();
+      hud.showToast(success, 3500);
+    }
+  };
+
+  const completeArmedAction = (): void => {
+    const armed = armedAction;
+    armedAction = null;
+    if (!armed) return;
+    if (armed.kind === 'repair' || armed.kind === 'collect' || armed.kind === 'unjam') {
+      jobActions.complete(armed.kind, armed.target);
+    } else if (armed.target.kind === 'cabinet') {
+      settleTamper(armed.kind, armed.target.slot);
+    }
+  };
+
   /**
    * Dispatches the shakedown resolve (while the shift runs) and, unless
    * `toast` is false, reports the cut. `lead` prefixes the guard's line.
@@ -1208,6 +1382,12 @@ async function bootstrap(): Promise<void> {
   };
 
   const startShakedown = (guardId: string): void => {
+    // A catch closes an open cabinet panel first (its world-live mode).
+    if (mode === 'cabinet_panel' && stealth?.mode === 'cabinet_panel') {
+      forfeitStealth();
+      setMode('walking');
+      world?.requestPointerLock();
+    }
     const player = state.players[LOCAL_PLAYER_ID];
     if (!player || state.phase !== 'shift' || mode !== 'walking' || escort || !world || !guards) {
       guards?.clearPursuit();
@@ -1215,28 +1395,27 @@ async function bootstrap(): Promise<void> {
     }
     const cashBefore = player.cashCents;
     const ticketsBefore = state.tickets;
+    const jobCashBefore = player.staff.jobCashCents;
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
     if (!caught?.crime.shakedownActive) {
       guards.clearPursuit();
       return;
     }
+    // A catch drops any armed panel action, whether or not an escort follows.
+    clearPanelInput();
     const returnedCash = cashBefore - caught.cashCents;
     const returnedTickets = ticketsBefore - state.tickets;
     sound.playLose();
-    if (returnedCash > 0 || returnedTickets > 0) {
-      hud.showToast(
-        `Security confiscated your stolen loot: $${(returnedCash / 100).toFixed(2)} and ${returnedTickets} Tickets returned.`,
-        5000,
-      );
-    }
+    const confiscated = confiscationToast(returnedCash, returnedTickets, jobCashBefore);
+    if (confiscated) hud.showToast(confiscated, 5000);
     // The nearest cabinet by the guards' walking distance.
     const playerPos = world.getPlayerPosition();
     const anchors = world.getCabinetAnchors();
     const slotId = pickEscortCabinet(anchors.map((anchor) => ({
       slotId: anchor.slotId,
       distance: guards!.pathDistance(playerPos, anchor.position),
-    })));
+    })), selectCabinetStatus(state).blockedSlots);
     const anchor = anchors.find((a) => a.slotId === slotId);
     if (!slotId || !anchor) {
       // Nowhere to play: an immediate fail, never a stuck escort.
@@ -1304,6 +1483,8 @@ async function bootstrap(): Promise<void> {
     forfeitStealth();
     forfeitEscort();
     pickpocketHold.cancel();
+    clearPanelInput();
+    clockOutWarnedAt = null;
     pickpocketTarget = null;
     guards?.clearPursuit();
     unmountActiveMinigame();
@@ -1427,6 +1608,8 @@ async function bootstrap(): Promise<void> {
     // Before START_RUN: the guard and escort always clear (the dispatch only runs mid-shift).
     forfeitEscort();
     pickpocketHold.cancel();
+    clearPanelInput();
+    clockOutWarnedAt = null;
     pickpocketTarget = null;
     unmountActiveMinigame();
     teardownLounge();
@@ -1738,9 +1921,87 @@ async function bootstrap(): Promise<void> {
     wasPointerLocked = isLocked;
   });
 
+  /** Pays for and opens an arcade cabinet (a tap on a slot, or E on a legacy machine). */
+  const playCabinet = (hitId: InteractableId): void => {
+    if (!isMachineSlotId(hitId) && !isMachineInteractableId(hitId)) return;
+    if (state.phase !== 'shift') return;
+
+    const machineId = isMachineSlotId(hitId)
+      ? world?.getSlotMachineId(hitId) ?? null
+      : hitId;
+    if (!machineId) return;
+
+    const slotId: MachineSlotInteractableId | null = isMachineSlotId(hitId)
+      ? hitId
+      : null;
+
+    // A broken cabinet (even one that broke during the press) opens its panel on a tap.
+    if (slotId !== null && state.cabinets.broken[slotNumber(slotId)]) {
+      openCabinetPanel(slotId);
+      return;
+    }
+
+    if (npcManager?.getOccupiedMachines().has(hitId)) {
+      sound.playLose();
+      hud.showToast(`${MACHINES[machineId].name} — Machine in Use!`, 2500);
+      return;
+    }
+
+    const player = state.players[LOCAL_PLAYER_ID];
+    const wasLoyaltyFree = isNextArcadePlayFree(state);
+    const wasFree = isNextArcadePlayFree(state, machineId);
+    const costCents = getEffectiveMachineCostCents(state, machineId);
+
+    if (!wasFree && (!player || player.cashCents < costCents)) {
+      sound.playLose();
+      hud.showToast('Not enough cash!');
+      return;
+    }
+
+    applyAction({
+      type: 'PAY_MACHINE_ENTRY',
+      playerId: LOCAL_PLAYER_ID,
+      machineId,
+      slotIndex: slotId ? slotNumber(slotId) : undefined,
+    });
+
+    if (!state.players[LOCAL_PLAYER_ID]?.activeMachine) {
+      sound.playLose();
+      hud.showToast('Not enough cash!');
+      return;
+    }
+
+    sound.playCoinInsert();
+    if (wasLoyaltyFree) {
+      hud.showToast('Loyalty Card: FREE PLAY!');
+    } else if (wasFree) {
+      hud.showToast('Free Samples: FREE PLAY!');
+    }
+
+    setMode('minigame');
+    world?.exitPointerLock();
+
+    activeMachineId = machineId;
+    activeCabinetSlotId = slotId;
+    activeMinigame = createMinigame(machineId, sound, (res) =>
+      handleMinigameComplete(machineId, res),
+    );
+    activeMinigame.mount(minigameContainer);
+    world?.setLiveCabinetScreen(
+      activeCabinetSlotId ?? machineId,
+      activeMinigame.getDisplayCanvas(),
+    );
+  };
+
   // Global keyboard handler for Esc and E interactions
   window.addEventListener('keyup', (event: KeyboardEvent) => {
-    if (matchesAction(keyBindings, 'interact', event.code)) eKeyHeld = false;
+    if (!matchesAction(keyBindings, 'interact', event.code)) return;
+    eKeyHeld = false;
+    // Key-up under 0.6 s on the pressed cabinet is a tap: play it, exactly once.
+    const hitId = currentHit?.id ?? null;
+    if (panelPress.release(hitId) === 'tap' && hitId && mode === 'walking' && !escort) {
+      playCabinet(hitId);
+    }
   });
   window.addEventListener('blur', () => {
     eKeyHeld = false;
@@ -1751,6 +2012,7 @@ async function bootstrap(): Promise<void> {
     if (matchesAction(keyBindings, 'interact', event.code)) eKeyHeld = true;
 
     if (event.key === 'Escape') {
+      clearPanelInput();
       if (stealth && mode === stealth.mode) {
         event.preventDefault();
         const active = stealth;
@@ -1839,6 +2101,12 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    // The cabinet panel owns Digit1..6, the arrows and the interact key.
+    if (mode === 'cabinet_panel') {
+      if (panelMenu.handleKey(event.code)) event.preventDefault();
+      return;
+    }
+
     if (matchesAction(keyBindings, 'inventory', event.code)) {
       // No outfit changes while Security walks you to the machine.
       if (escort) return;
@@ -1875,8 +2143,14 @@ async function bootstrap(): Promise<void> {
       }
     }
 
+    // E on an armed panel action's target fills its hold (see tick).
+    if (armedAction?.hitId === hitId) return;
+
     // A customer holds this casino seat: the player can never take it.
     if (seatOccupancy.takenIds().has(hitId)) return;
+
+    // Spills, glasses and the return tray (a spill's hold fills in the tick).
+    if (jobActions.interact(hitId)) return;
 
     if (isStallMirrorId(hitId)) {
       openWardrobe();
@@ -1885,6 +2159,11 @@ async function bootstrap(): Promise<void> {
 
     if (isClawMachineId(hitId)) {
       if (state.phase !== 'shift') return;
+      // A jammed claw cannot be played: a tap opens its panel.
+      if (isJammedClaw(state, Number(hitId.slice('claw_machine_'.length)))) {
+        openCabinetPanel(hitId);
+        return;
+      }
       if (state.tickets < CLAW_MACHINE_TICKET_COST) {
         sound.playLose();
         hud.showToast(`The Prize Claw costs ${CLAW_MACHINE_TICKET_COST} Tickets!`);
@@ -1948,6 +2227,11 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (hitId === 'job_board') {
+      openJobBoard();
+      return;
+    }
+
     if (hitId === 'bartender') {
       if (state.phase === 'shift') {
         sound.playUiClick();
@@ -1996,6 +2280,17 @@ async function bootstrap(): Promise<void> {
           state.tickets >= state.quota ||
           isBankrupt(state, LOCAL_PLAYER_ID)
         ) {
+          const confirm = clockOutConfirm(
+            state.players[LOCAL_PLAYER_ID]?.staff.jobCashCents ?? 0,
+            clockOutWarnedAt,
+            performance.now(),
+          );
+          clockOutWarnedAt = confirm.warnedAtMs;
+          if (confirm.warning) {
+            sound.playUiClick();
+            hud.showToast(formatPrompt(confirm.warning, keyBindings), 5000);
+            return;
+          }
           const next = applyAction({
             type: 'CLOCK_OUT',
             playerId: LOCAL_PLAYER_ID,
@@ -2029,66 +2324,20 @@ async function bootstrap(): Promise<void> {
 
     if (isMachineSlotId(hitId) || isMachineInteractableId(hitId)) {
       if (state.phase !== 'shift') return;
-
-      const machineId = isMachineSlotId(hitId)
-        ? world?.getSlotMachineId(hitId) ?? null
-        : hitId;
-      if (!machineId) return;
-
-      const slotId: MachineSlotInteractableId | null = isMachineSlotId(hitId)
-        ? hitId
-        : null;
-
-      if (npcManager?.getOccupiedMachines().has(hitId)) {
-        sound.playLose();
-        hud.showToast(`${MACHINES[machineId].name} — Machine in Use!`, 2500);
-        return;
+      if (isMachineSlotId(hitId)) {
+        // A broken cabinet cannot be played: a tap opens its panel.
+        if (state.cabinets.broken[slotNumber(hitId)]) {
+          openCabinetPanel(hitId);
+          return;
+        }
+        // Tap plays on key-up, a 0.6 s hold opens the panel (see tick). A busy
+        // machine, or no Key/Toolkit, offers no panel and plays (or refuses) now.
+        if (hasPanelTools() && !npcManager?.getOccupiedMachines().has(hitId)) {
+          panelPress.press(hitId);
+          return;
+        }
       }
-
-      const player = state.players[LOCAL_PLAYER_ID];
-      const wasLoyaltyFree = isNextArcadePlayFree(state);
-      const wasFree = isNextArcadePlayFree(state, machineId);
-      const costCents = getEffectiveMachineCostCents(state, machineId);
-
-      if (!wasFree && (!player || player.cashCents < costCents)) {
-        sound.playLose();
-        hud.showToast('Not enough cash!');
-        return;
-      }
-
-      applyAction({
-        type: 'PAY_MACHINE_ENTRY',
-        playerId: LOCAL_PLAYER_ID,
-        machineId,
-        slotIndex: slotId ? slotNumber(slotId) : undefined,
-      });
-
-      if (!state.players[LOCAL_PLAYER_ID]?.activeMachine) {
-        sound.playLose();
-        hud.showToast('Not enough cash!');
-        return;
-      }
-
-      sound.playCoinInsert();
-      if (wasLoyaltyFree) {
-        hud.showToast('Loyalty Card: FREE PLAY!');
-      } else if (wasFree) {
-        hud.showToast('Free Samples: FREE PLAY!');
-      }
-
-      setMode('minigame');
-      world?.exitPointerLock();
-
-      activeMachineId = machineId;
-      activeCabinetSlotId = slotId;
-      activeMinigame = createMinigame(machineId, sound, (res) =>
-        handleMinigameComplete(machineId, res),
-      );
-      activeMinigame.mount(minigameContainer);
-      world?.setLiveCabinetScreen(
-        activeCabinetSlotId ?? machineId,
-        activeMinigame.getDisplayCanvas(),
-      );
+      playCabinet(hitId);
       return;
     }
 
@@ -2421,11 +2670,35 @@ async function bootstrap(): Promise<void> {
   // The escort's HUD objective line, refreshed each walking frame.
   let escortObjective: { text: string; bearingRad: number | null } | null = null;
 
+  /**
+   * The cabinet tap-vs-hold press and the armed action's hold. An armed action
+   * disarms when the player leaves walking, looks away or the entry goes
+   * stale. Returns the armed prompt while aimed at its target.
+   */
+  const updatePanelHolds = (dt: number): string | null => {
+    const hitId = mode === 'walking' ? (currentHit?.id ?? null) : null;
+    const pressing = eKeyHeld && mode === 'walking' && !escort && state.phase === 'shift';
+    if (panelPress.update(dt, pressing, hitId) === 'hold' && hitId) openCabinetPanel(hitId);
+    if (!armedAction) return null;
+    const entry = livePanelEntry(armedAction.hitId, armedAction.target, armedAction.kind, hitId === armedAction.hitId);
+    if (!entry) {
+      armedAction = null;
+      return null;
+    }
+    if (armedAction.hold.update(dt, eKeyHeld, armedAction.hitId)) {
+      completeArmedAction();
+      return null;
+    }
+    return `[Hold E] ${entry.label}`;
+  };
+
   const tick = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
     // In-stall discoverability hint, set below while walking a shift.
     let stallHint: string | null = null;
+    // `[Hold E] <action>` while aimed at an armed panel action's target.
+    let armedPrompt: string | null = null;
 
     if (activeMinigame && mode === 'minigame') {
       activeMinigame.update(dt);
@@ -2506,6 +2779,7 @@ async function bootstrap(): Promise<void> {
           world.getPlayerPosition(),
           guards?.getAgents() ?? [],
         );
+        npcManager.setBlockedSlots(selectCabinetStatus(state).blockedSlots);
         const finishedSlots = npcManager.update(
           dt,
           // The escort cabinet stays clear for the caught player.
@@ -2528,6 +2802,10 @@ async function bootstrap(): Promise<void> {
         state.machineSlotAssignment,
         state.dailyChallenge.awarded ? null : state.dailyChallenge.machineId,
       );
+      const status = selectCabinetStatus(state);
+      world.setCabinetStatus(status.cabinets);
+      world.setClawStatus(status.jammedClaws, status.clawJobTargets);
+      world.setJobProps(state.jobs);
 
       currentHit = world.update(
         dt,
@@ -2541,10 +2819,11 @@ async function bootstrap(): Promise<void> {
         { espressoActive, paused: mode === 'pause' || mode === 'title' },
       );
 
-      // Guards run only while walking a shift; overlays and modals pause them.
-      // A catch opens the shakedown and leaves walking mode.
+      // Guards run only while walking a shift (or standing at the world-live
+      // cabinet panel); overlays and modals pause them. A catch opens the
+      // shakedown and leaves walking mode, closing the panel first.
       const eye = world.getCamera().position;
-      if (guards && mode === 'walking' && state.phase === 'shift') {
+      if (guards && (mode === 'walking' || mode === 'cabinet_panel') && state.phase === 'shift') {
         guards.update(dt, eye, isOutfitWanted());
       }
 
@@ -2605,6 +2884,12 @@ async function bootstrap(): Promise<void> {
       if (pickpocketHold.update(dt, eKeyHeld && mode === 'walking' && !escort, holdTarget?.id ?? null) && holdTarget) {
         startPickpocket(holdTarget.id, holdTarget.distracted);
       }
+      armedPrompt = updatePanelHolds(dt);
+      jobActions.updateSpillHold(
+        dt,
+        eKeyHeld && mode === 'walking' && !escort,
+        mode === 'walking' ? (currentHit?.id ?? null) : null,
+      );
       rouletteTable3d?.setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
@@ -2628,6 +2913,7 @@ async function bootstrap(): Promise<void> {
     const rawPrompt =
       mode === 'walking'
         ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted) : null) ??
+          armedPrompt ??
           (escort && escortHit ? escortCabinetPrompt(state.cabinetRecords[escort.slotIndex] ?? 0) : null) ??
           currentHit?.prompt ??
           (world && !world.isPointerLocked() ? 'Click to look around' : null)
@@ -2635,7 +2921,8 @@ async function bootstrap(): Promise<void> {
     const promptText = rawPrompt === null ? null : formatPrompt(rawPrompt, keyBindings);
     const promptActionable =
       mode === 'walking'
-        ? !!pickpocketTarget || escortHit || (!escortBlocked && (currentHit?.actionable ?? false))
+        ? !!pickpocketTarget || armedPrompt !== null || escortHit ||
+          (!escortBlocked && (currentHit?.actionable ?? false))
         : false;
 
     let cashOverrideCents: number | undefined;
@@ -2664,9 +2951,17 @@ async function bootstrap(): Promise<void> {
       espressoActive,
       liquidLuckPlaysRemaining,
       pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
-      holdProgress: pickpocketHold.progress,
+      holdProgress: Math.max(
+        pickpocketHold.progress,
+        panelPress.progress,
+        armedAction?.hold.progress ?? 0,
+        jobActions.holdProgress,
+      ),
       hint: stallHint,
       objective: mode === 'walking' ? escortObjective : null,
+      jobs: state.phase === 'shift'
+        ? { done: jobsDoneCount(state), total: state.jobs.list.length }
+        : null,
     });
 
     requestAnimationFrame(tick);

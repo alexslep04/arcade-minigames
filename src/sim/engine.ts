@@ -1,3 +1,10 @@
+import {
+  addNpcSessionCoins,
+  boostedTickets,
+  consumeBoostRun,
+  createCabinetEconomy,
+  stepBreakdowns,
+} from './cabinets';
 import { applyCrime, createCrimeState, resolveShakedown } from './crime';
 import { applyWardrobe, createWardrobe } from './wardrobe';
 import {
@@ -73,6 +80,14 @@ import {
   resolveHighLowDiceRoll,
   rollDiceBets,
 } from './highLowDice';
+import {
+  applyCabinetTamper,
+  applyJob,
+  createShiftJobs,
+  failCarryingJobs,
+  jobProtectedSlots,
+  repairSlots,
+} from './jobs';
 import {
   advanceShiftLoan,
   borrowFromLoanShark,
@@ -204,6 +219,7 @@ function createPlayerState(
   return {
     id,
     cashCents,
+    staff: { toolkit: true, cabinetKey: true, overrideCards: 0, jobCashCents: 0 },
     blackjack: createInitialBlackjackState(),
     wardrobe: createWardrobe(),
     crime: createCrimeState(),
@@ -228,6 +244,11 @@ export function createInitialState(rng: () => number = Math.random): GameState {
   const machineSlotAssignment = createShuffledMachineSlotAssignment(rng);
   const cabinetRecords = createCabinetRecords(machineSlotAssignment);
   const dailyChallenge = pickDailyChallenge(null, rng);
+  const player = createPlayerState(LOCAL_PLAYER_ID, schedule.baseBudgetCents, rng);
+  // Drawn after every other roll so seeded runs keep their values.
+  const { jobs, cabinets } = createShiftJobs(
+    rng, createCabinetEconomy(machineSlotAssignment.length, rng), [],
+  );
   return {
     phase: 'pre_shift',
     shift: 1,
@@ -240,6 +261,8 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     jackpotMachineId: null,
     machineSlotAssignment,
     cabinetRecords,
+    cabinets,
+    jobs,
     dailyChallenge,
     upgrades: {
       ticket_printer: 0,
@@ -254,11 +277,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     teamArcadePlaysThisShift: 0,
     teamMachinePlaysThisShift: createEmptyMachineRecord(),
     players: {
-      [LOCAL_PLAYER_ID]: createPlayerState(
-        LOCAL_PLAYER_ID,
-        schedule.baseBudgetCents,
-        rng,
-      ),
+      [LOCAL_PLAYER_ID]: player,
     },
     lastReport: null,
     totalTicketsEarned: 0,
@@ -450,7 +469,22 @@ function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
   return next;
 }
 
-function evaluateShift(state: GameState, playerId: PlayerId): GameState {
+/** Carried job cash that was never delivered ends up in the player's pocket. */
+function pocketJobCash(state: GameState): GameState {
+  const players: Record<PlayerId, PlayerState> = {};
+  for (const [id, player] of Object.entries(state.players)) {
+    players[id] = {
+      ...player,
+      cashCents: player.cashCents + player.staff.jobCashCents,
+      staff: { ...player.staff, jobCashCents: 0 },
+    };
+  }
+  return { ...state, players };
+}
+
+function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
+  const pocketedCents = endingState.players[playerId]?.staff.jobCashCents ?? 0;
+  const state = pocketJobCash({ ...endingState, jobs: failCarryingJobs(endingState.jobs) });
   const passed = state.tickets >= state.quota;
 
   if (passed) {
@@ -477,6 +511,7 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
       true,
       reportPlayerCash,
       excessTickets,
+      pocketedCents,
     );
 
     return {
@@ -497,7 +532,7 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
     };
   }
 
-  const report = buildShiftReport(state, playerId, false, 0, 0);
+  const report = buildShiftReport(state, playerId, false, 0, 0, pocketedCents);
 
   return {
     ...state,
@@ -524,6 +559,15 @@ export function dispatch(
     case 'SECURITY_SHAKEDOWN_BEGIN':
     case 'SECURITY_SHAKEDOWN_RESOLVE':
       return applyCrime(state, action);
+
+    case 'CABINET_TAMPER':
+      return applyCabinetTamper(state, action);
+
+    case 'JOB_COMPLETE':
+    case 'JOB_COLLECT_COIN_BOX':
+    case 'JOB_DELIVER_COIN_BOX':
+    case 'JOB_PICK_GLASS':
+      return applyJob(state, action);
 
     case 'START_RUN':
       return createInitialState(rng);
@@ -577,7 +621,8 @@ export function dispatch(
         player.activeMachine !== null ||
         player.blackjack.phase === 'player_turn' ||
         player.roulette.pendingBets.length > 0 ||
-        player.highLowDice.pendingBets.length > 0
+        player.highLowDice.pendingBets.length > 0 ||
+        (action.slotIndex !== undefined && state.cabinets.broken[action.slotIndex])
       ) {
         return state;
       }
@@ -664,9 +709,18 @@ export function dispatch(
             action.machineId,
             priorPlays,
           );
-      const ticketsAwarded = useLiquidLuck
+      const luckyTickets = useLiquidLuck
         ? Math.round(rawTickets * LIQUID_LUCK_TICKET_MULTIPLIER)
         : rawTickets;
+      const boostSlot =
+        !forfeited &&
+        !active.wasFree &&
+        active.slotIndex !== undefined &&
+        state.cabinets.boostRunsLeft[active.slotIndex] > 0
+          ? active.slotIndex
+          : undefined;
+      const ticketsAwarded =
+        boostSlot === undefined ? luckyTickets : boostedTickets(luckyTickets);
 
       const refundChance =
         UPGRADES.spare_change.refundChanceByLevel[state.upgrades.spare_change] ??
@@ -729,6 +783,10 @@ export function dispatch(
         tickets: state.tickets + ticketsAwarded + challengeTickets,
         totalTicketsEarned: state.totalTicketsEarned + ticketsAwarded + challengeTickets,
         cabinetRecords,
+        cabinets:
+          boostSlot === undefined
+            ? state.cabinets
+            : consumeBoostRun(state.cabinets, boostSlot),
         dailyChallenge: challengeWon ? { ...dailyChallenge, awarded: true } : dailyChallenge,
         players: {
           ...state.players,
@@ -747,7 +805,8 @@ export function dispatch(
         action.slotIndex,
         rollNpcSessionScore(machineId, rng),
       );
-      return cabinetRecords === state.cabinetRecords ? state : { ...state, cabinetRecords };
+      const cabinets = addNpcSessionCoins(state.cabinets, action.slotIndex);
+      return { ...state, cabinetRecords, cabinets };
     }
 
     case 'CLOCK_OUT': {
@@ -780,9 +839,15 @@ export function dispatch(
       }
       const nextTime = Math.max(0, state.timeRemainingSeconds - action.deltaSeconds);
       if (nextTime > 0) {
+        const protectedSlots = jobProtectedSlots(state);
+        for (const player of Object.values(state.players)) {
+          const slot = player.activeMachine?.slotIndex;
+          if (slot !== undefined) protectedSlots.add(slot);
+        }
         return {
           ...state,
           timeRemainingSeconds: nextTime,
+          cabinets: stepBreakdowns(state, nextTime, protectedSlots, rng),
         };
       }
 
@@ -904,6 +969,13 @@ export function dispatch(
       }
 
       const machineSlotAssignment = createShuffledMachineSlotAssignment(rng);
+      const dailyChallenge = pickDailyChallenge(state.dailyChallenge.machineId, rng);
+      // Drawn after every other roll so seeded runs keep their values.
+      const { jobs, cabinets } = createShiftJobs(
+        rng,
+        createCabinetEconomy(machineSlotAssignment.length, rng),
+        repairSlots(state.jobs.list),
+      );
 
       return {
         ...state,
@@ -917,7 +989,9 @@ export function dispatch(
         jackpotMachineId,
         machineSlotAssignment,
         cabinetRecords: createCabinetRecords(machineSlotAssignment),
-        dailyChallenge: pickDailyChallenge(state.dailyChallenge.machineId, rng),
+        cabinets,
+        jobs,
+        dailyChallenge,
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),
         players: updatedPlayers,

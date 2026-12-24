@@ -826,6 +826,8 @@ export class NpcManager {
   private readonly loanSharkBaseRotY: number;
   private loanSharkPhase = 0;
   private readonly rng: () => number;
+  /** Cabinets no customer may walk to or play (broken). */
+  private blockedSlots: ReadonlySet<string> = new Set();
   /** Last restroom context passed to update, so turnToward can drop a reservation. */
   private restroom: NpcRestroomContext | undefined;
   /** Last casino context passed to update: turnToward releases seats, poses look up spot kinds. */
@@ -935,6 +937,7 @@ export class NpcManager {
 
     for (const entry of this.entries) {
       takenByOthers.clear();
+      for (const slotId of this.blockedSlots) takenByOthers.add(slotId);
       for (const other of this.entries) {
         if (other !== entry && other.state.targetSlotId !== null) {
           takenByOthers.add(other.state.targetSlotId);
@@ -1066,6 +1069,16 @@ export class NpcManager {
 
     for (const entry of this.entries) {
       if (this.isAtOrBoundForMachine(entry.state)) this.releaseMachine(entry);
+    }
+  }
+
+  /** Replaces the blocked set; a customer on a newly blocked slot is shooed off it. */
+  setBlockedSlots(slots: ReadonlySet<string>): void {
+    if (slots === this.blockedSlots) return;
+    const previous = this.blockedSlots;
+    this.blockedSlots = slots;
+    for (const slotId of slots) {
+      if (!previous.has(slotId)) this.shooFromCabinet(slotId as MachineSlotInteractableId);
     }
   }
 

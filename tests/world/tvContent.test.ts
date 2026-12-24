@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID, MACHINES, UPGRADES } from '../../src/sim/config';
 import { createInitialState } from '../../src/sim/engine';
-import type { GameState, MachineId } from '../../src/sim/types';
+import type { GameState, JobStatus, MachineId, ShiftJob } from '../../src/sim/types';
 import { DISGUISES } from '../../src/sim/wardrobe';
 import {
   ARCADE_HEADLINES,
@@ -12,6 +12,7 @@ import {
   tvCardKey,
   tvFeed,
   wantedPosterCard,
+  type TvCard,
 } from '../../src/world/tvContent';
 
 function midShift(): GameState {
@@ -21,6 +22,9 @@ function midShift(): GameState {
   state.timeRemainingSeconds = 301;
   state.tickets = 420;
   state.quota = 900;
+  // No open jobs and nothing broken, so the two conditional cards stay out.
+  state.jobs = { ...state.jobs, list: [] };
+  state.cabinets = { ...state.cabinets, broken: state.cabinets.broken.map(() => false) };
   return state;
 }
 
@@ -31,7 +35,10 @@ const ROTATION_14 = [...KINDS, ...KINDS];
 describe('tvContent cards', () => {
   it('builds the shift, jackpot, specials, news, upgrades, challenge and records cards in order', () => {
     expect(TV_CARD_SECONDS).toBe(8);
-    const pre = buildTvCards(createInitialState(() => 0.5), LOCAL_PLAYER_ID);
+    const fresh = midShift();
+    fresh.phase = 'pre_shift';
+    fresh.shift = 1;
+    const pre = buildTvCards(fresh, LOCAL_PLAYER_ID);
     expect(pre.map(c => c.kind)).toEqual(KINDS);
     expect(pre[0].title).toBe('SHIFT 1');
     expect(pre[0].lines).toEqual(['CLOCK IN AT THE MANAGER BOOTH']);
@@ -172,6 +179,83 @@ describe('tvContent challenge and records cards', () => {
       if (seen.length === 3) break;
     }
     expect(names).toEqual(seen);
+  });
+});
+
+const job = (id: string, status: JobStatus): ShiftJob => ({
+  id, type: 'clean_spill', target: 0, status, progress: 0,
+});
+const withJobs = (state: GameState, ...statuses: JobStatus[]): GameState => {
+  state.jobs = { ...state.jobs, list: statuses.map((s, i) => job(`job_${i}`, s)) };
+  return state;
+};
+const withBroken = (state: GameState, ...slots: number[]): GameState => {
+  state.cabinets = { ...state.cabinets, broken: state.cabinets.broken.map((_, i) => slots.includes(i)) };
+  return state;
+};
+const cardOf = (state: GameState, kind: TvCard['kind']) =>
+  buildTvCards(state, LOCAL_PLAYER_ID).find(c => c.kind === kind);
+
+describe('tvContent help wanted and technical difficulties cards', () => {
+  it('Help Wanted shows the open job count, only during a shift with open jobs', () => {
+    const state = withJobs(midShift(), 'open', 'done', 'open', 'carrying');
+    expect(cardOf(state, 'help_wanted')).toEqual({
+      kind: 'help_wanted',
+      title: 'HELP WANTED',
+      lines: ['2 JOBS OPEN', 'SEE THE JOB BOARD'],
+      accent: '#ff8c42',
+    });
+    expect(cardOf(withJobs(midShift(), 'done', 'failed', 'carrying'), 'help_wanted')).toBeUndefined();
+    for (const phase of ['pre_shift', 'report'] as const) {
+      const off = withJobs(midShift(), 'open');
+      off.phase = phase;
+      expect(cardOf(off, 'help_wanted'), phase).toBeUndefined();
+    }
+  });
+
+  it('Help Wanted reads JOB for one and JOBS for several, with the board on its own line', () => {
+    expect(cardOf(withJobs(midShift(), 'open'), 'help_wanted')!.lines)
+      .toEqual(['1 JOB OPEN', 'SEE THE JOB BOARD']);
+    expect(cardOf(withJobs(midShift(), 'open', 'open', 'open'), 'help_wanted')!.lines)
+      .toEqual(['3 JOBS OPEN', 'SEE THE JOB BOARD']);
+  });
+
+  it('Technical Difficulties lists up to three broken cabinets by game, only when any is broken', () => {
+    expect(cardOf(midShift(), 'tech_difficulties')).toBeUndefined();
+    const state = withBroken(midShift(), 30, 2, 17, 8);
+    const name = (slot: number) => `${MACHINES[state.machineSlotAssignment[slot]].name} — OUT OF ORDER`;
+    expect(cardOf(state, 'tech_difficulties')).toEqual({
+      kind: 'tech_difficulties',
+      title: 'TECHNICAL DIFFICULTIES',
+      lines: [name(2), name(8), name(17)],
+      accent: '#ff5c5c',
+    });
+    expect(cardOf(withBroken(midShift(), 5), 'tech_difficulties')!.lines).toHaveLength(1);
+  });
+
+  it('both cards join the end of the rotation on the TVs', () => {
+    const state = withBroken(withJobs(midShift(), 'open'), 2);
+    const all = [...KINDS, 'help_wanted', 'tech_difficulties'];
+    expect(buildTvCards(state, LOCAL_PLAYER_ID).map(c => c.kind)).toEqual(all);
+    const feed = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 0 });
+    expect(feed.cards.map(c => c.kind)).toEqual(Array.from({ length: 14 }, (_, i) => all[i % all.length]));
+  });
+
+  it('the card key changes with the open-job count and the broken set, and only then', () => {
+    const state = withBroken(withJobs(midShift(), 'open', 'open'), 2);
+    state.machineSlotAssignment = state.machineSlotAssignment.map((id, i) =>
+      (i === 2 ? 'snake' : i === 3 ? 'asteroids' : id));
+    const keys = () => ['help_wanted', 'tech_difficulties']
+      .map(kind => tvCardKey(cardOf(state, kind as TvCard['kind'])!));
+    const [jobsKey, brokenKey] = keys();
+    state.timeRemainingSeconds -= 60;
+    state.tickets += 5;
+    expect(keys()).toEqual([jobsKey, brokenKey]);
+    withJobs(state, 'open', 'done');
+    expect(keys()[0]).not.toBe(jobsKey);
+    expect(keys()[1]).toBe(brokenKey);
+    withBroken(state, 3);
+    expect(keys()[1]).not.toBe(brokenKey);
   });
 });
 

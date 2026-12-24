@@ -1,9 +1,11 @@
 import { UPGRADES } from '../sim/config';
-import type { DisguiseId, GameState, PlayerId, UpgradeId } from '../sim/types';
+import type { DisguiseId, GameState, JobStatus, PlayerId, UpgradeId } from '../sim/types';
 import { DISGUISES } from '../sim/wardrobe';
+import { buildJobBoardView } from './jobBoardModel';
 
 export interface InventoryView {
   items: { label: string; value: string }[];
+  jobs: { label: string; status: JobStatus }[];
   outfit: { id: DisguiseId; icon: string; name: string; wanted: boolean; pursued: boolean };
   disguises: {
     id: DisguiseId;
@@ -42,7 +44,7 @@ export function buildInventoryView(
   ctx: { insideStall: boolean; pursued: boolean },
 ): InventoryView {
   const player = state.players[playerId];
-  const { wardrobe, crime, loan, barBuffs } = player;
+  const { wardrobe, crime, loan, barBuffs, staff } = player;
   const items: InventoryView['items'] = [
     { label: 'Cash', value: cash(player.cashCents) },
     { label: 'Tickets', value: `${state.tickets.toLocaleString()} / Quota ${state.quota.toLocaleString()}` },
@@ -63,11 +65,19 @@ export function buildInventoryView(
     if (level > 0) items.push({ label: UPGRADES[id].name, value: `Lv ${level}/${UPGRADES[id].maxLevel}` });
   }
 
+  if (staff.toolkit) items.push({ label: 'Toolkit', value: 'Repairs and unjams' });
+  if (staff.cabinetKey) items.push({ label: 'Cabinet Key', value: 'Opens coin boxes' });
+  items.push({ label: `Override Cards ×${staff.overrideCards}`, value: 'For boost or wipe' });
+  if (staff.jobCashCents > 0) {
+    items.push({ label: 'Job Cash', value: `${cash(staff.jobCashCents)} — deliver at the Job Board` });
+  }
+
   const isWanted = (id: DisguiseId) => wardrobe.wantedOutfitsThisShift.includes(id);
   const worn = DISGUISES[wardrobe.equipped];
   const canChange = ctx.insideStall && state.phase === 'shift';
   return {
     items,
+    jobs: buildJobBoardView(state).jobs,
     outfit: {
       id: wardrobe.equipped,
       icon: worn.icon,

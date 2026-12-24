@@ -986,6 +986,72 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     manager.dispose();
   });
 
+  const blockedAnchors = (): CabinetAnchor[] => [
+    ...SAMPLE_SPOTS,
+    { slotId: 'cabinet_3' as const, machineId: 'snake' as const, x: 4, z: 3.67, yaw: 0 },
+  ].map((s) => ({
+    slotId: s.slotId,
+    machineId: s.machineId,
+    position: new THREE.Vector3(s.x, 0, s.z),
+    facingYaw: s.yaw,
+  }));
+
+  const seeded = () => {
+    let seed = 7;
+    return () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+  };
+
+  it('V3B never picks a blocked slot over 500 seeded destination picks', async () => {
+    const manager = await NpcManager.create(
+      new THREE.Scene(), new AssetRegistry(), graph(), blockedAnchors(), null, seeded());
+    manager.setBlockedSlots(new Set(['cabinet_3']));
+    const agents = manager.getAgents() as unknown as Array<ReturnType<typeof createCustomerNpcState>>;
+    const park = () => {
+      for (const agent of agents) {
+        Object.assign(agent, { activity: 'lounging', stateTimer: 9, targetSlotId: null,
+          targetMachineId: null, path: [] });
+      }
+    };
+    const picked = new Set<string | null>();
+    for (let i = 0; i < 500; i++) {
+      park();
+      agents[0].stateTimer = 0;
+      manager.update(0.016, null);
+      picked.add(agents[0].targetSlotId);
+    }
+    expect(picked.has('cabinet_3')).toBe(false);
+    expect(picked.has('cabinet_0')).toBe(true);
+
+    // Unblocked again, the slot comes back into the pool.
+    manager.setBlockedSlots(new Set());
+    for (let i = 0; i < 500 && !picked.has('cabinet_3'); i++) {
+      park();
+      agents[0].stateTimer = 0;
+      manager.update(0.016, null);
+      picked.add(agents[0].targetSlotId);
+    }
+    expect(picked.has('cabinet_3')).toBe(true);
+    manager.dispose();
+  });
+
+  it('V3B shoos the NPC playing a slot when it becomes blocked', async () => {
+    const manager = await NpcManager.create(
+      new THREE.Scene(), new AssetRegistry(), graph(), blockedAnchors(), null, () => 0.5);
+    const [player] = manager.getAgents() as unknown as Array<ReturnType<typeof createCustomerNpcState>>;
+    Object.assign(player, { activity: 'playing_machine', targetSlotId: 'cabinet_0',
+      targetMachineId: 'snake', distracted: true, stateTimer: 9 });
+
+    manager.setBlockedSlots(new Set(['cabinet_0']));
+
+    expect(player.activity).toBe('roaming');
+    expect(player.targetSlotId).toBeNull();
+    expect(manager.getOccupiedMachines().has('cabinet_0')).toBe(false);
+    manager.dispose();
+  });
+
   it('V3A shooFromCabinet displaces an NPC playing at or walking to that slot, and returns false otherwise', async () => {
     const anchors: CabinetAnchor[] = SAMPLE_SPOTS.map((s) => ({
       slotId: s.slotId,

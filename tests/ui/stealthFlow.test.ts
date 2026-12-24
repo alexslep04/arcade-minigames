@@ -19,7 +19,22 @@ import {
   pickpocketPrompt,
   shakedownBannerText,
   stallChangeOutcome,
+  PANEL_OPEN_HOLD_SECONDS,
+  liveArmedEntry,
+  TapOrHold,
+  CLOCK_OUT_CONFIRM_MS,
+  clockOutConfirm,
+  confiscationToast,
+  cabinetPanelPrompt,
+  jammedClawPrompt,
+  panelTargetFor,
+  tamperOutcome,
+  tamperSuccessToast,
+  jobCompletionToast,
 } from '../../src/stealthFlow';
+import { LOCAL_PLAYER_ID, MACHINE_SCORE_PROFILES } from '../../src/sim/config';
+import { createInitialState, dispatch } from '../../src/sim/engine';
+import type { GameState, JobType, ShiftJob, TamperAction } from '../../src/sim/types';
 
 describe('createStealthSession', () => {
   it('resolves a finished play exactly once and ignores later forfeits and callbacks', () => {
@@ -232,5 +247,282 @@ describe('clawNoPrizeMessage', () => {
   it('says Forfeited for a back-out and slipped for a real miss', () => {
     expect(clawNoPrizeMessage(true)).toBe('Prize Claw forfeited. The machine keeps your 150 Tickets.');
     expect(clawNoPrizeMessage(false)).toBe('The claw slipped... no prize this time.');
+  });
+});
+
+describe('pickEscortCabinet with blocked slots', () => {
+  const candidates = [
+    { slotId: 'cabinet_3', distance: 2 },
+    { slotId: 'cabinet_7', distance: 4.5 },
+  ] as const;
+
+  it('skips a blocked slot even when it is nearest', () => {
+    expect(pickEscortCabinet(candidates, new Set(['cabinet_3'] as const))).toBe('cabinet_7');
+  });
+
+  it('returns null when every candidate is blocked', () => {
+    expect(pickEscortCabinet(candidates, new Set(['cabinet_3', 'cabinet_7'] as const))).toBeNull();
+  });
+});
+
+describe('TapOrHold (cabinet tap to play, hold for the panel)', () => {
+  it('a release at 0.3 s on the same target is a tap', () => {
+    expect(PANEL_OPEN_HOLD_SECONDS).toBe(0.6);
+    const press = new TapOrHold();
+    press.press('cabinet_3');
+    expect(press.update(0.3, true, 'cabinet_3')).toBeNull();
+    expect(press.progress).toBeCloseTo(0.5);
+    expect(press.release('cabinet_3')).toBe('tap');
+    // One press, one tap.
+    expect(press.release('cabinet_3')).toBeNull();
+    expect(press.progress).toBe(0);
+  });
+
+  it('reaching 0.6 s is a hold, once, and the later release does nothing', () => {
+    const press = new TapOrHold();
+    press.press('cabinet_3');
+    expect(press.update(0.35, true, 'cabinet_3')).toBeNull();
+    expect(press.update(0.25, true, 'cabinet_3')).toBe('hold');
+    expect(press.update(0.5, true, 'cabinet_3')).toBeNull();
+    expect(press.release('cabinet_3')).toBeNull();
+  });
+
+  it('a target change mid-press is neither a tap nor a hold', () => {
+    const press = new TapOrHold();
+    press.press('cabinet_3');
+    expect(press.update(0.2, true, 'cabinet_4')).toBeNull();
+    expect(press.update(0.6, true, 'cabinet_3')).toBeNull();
+    expect(press.release('cabinet_3')).toBeNull();
+
+    press.press('cabinet_3');
+    expect(press.release('cabinet_4')).toBeNull();
+    expect(press.release('cabinet_3')).toBeNull();
+  });
+
+  it('cancel() and a lost key (held false) end the press', () => {
+    const press = new TapOrHold();
+    press.press('cabinet_3');
+    press.cancel();
+    expect(press.update(0.7, true, 'cabinet_3')).toBeNull();
+    expect(press.release('cabinet_3')).toBeNull();
+
+    press.press('cabinet_3');
+    expect(press.update(0.1, false, 'cabinet_3')).toBeNull();
+    expect(press.release('cabinet_3')).toBeNull();
+  });
+
+  it('does nothing without a press', () => {
+    const press = new TapOrHold();
+    expect(press.update(1, true, 'cabinet_3')).toBeNull();
+    expect(press.release('cabinet_3')).toBeNull();
+  });
+});
+
+describe('tamperOutcome (one suspicion rule)', () => {
+  it('a legitimate job action is never judged, witnessed or not', () => {
+    expect(tamperOutcome(true, true)).toEqual({ markWanted: false, alertGuards: false, toast: null });
+    expect(tamperOutcome(true, false)).toEqual({ markWanted: false, alertGuards: false, toast: null });
+  });
+
+  it('unseen tampering gets away clean', () => {
+    expect(tamperOutcome(false, false)).toEqual({ markWanted: false, alertGuards: false, toast: null });
+  });
+
+  it('seen tampering burns the outfit and alerts Security', () => {
+    expect(tamperOutcome(false, true)).toEqual({
+      markWanted: true,
+      alertGuards: true,
+      toast: 'Someone saw you messing with that machine!',
+    });
+  });
+});
+
+describe('tamperSuccessToast', () => {
+  const slot = 4;
+  const base = () => {
+    const state = createInitialState(() => 0.5);
+    state.phase = 'shift';
+    state.machineSlotAssignment[slot] = 'snake';
+    return state;
+  };
+  const tamper = (s: GameState, kind: TamperAction) =>
+    dispatch(s, { type: 'CABINET_TAMPER', playerId: LOCAL_PLAYER_ID, slotIndex: slot, tamper: kind });
+
+  it('words a skim from the coin box delta', () => {
+    const before = base();
+    const after = tamper(before, 'skim');
+    expect(tamperSuccessToast('skim', before, after, slot))
+      .toBe(`Skimmed $${(before.cabinets.coinBoxCents[slot] / 100).toFixed(2)} from the coin box.`);
+  });
+
+  it('words a pull from the hopper delta', () => {
+    const before = base();
+    const after = tamper(before, 'pull');
+    expect(tamperSuccessToast('pull', before, after, slot)).toBe('Pulled 48 Tickets from the hopper.');
+  });
+
+  it('words a boost and a wipe', () => {
+    const before = base();
+    before.players[LOCAL_PLAYER_ID].staff.overrideCards = 2;
+    before.cabinetRecords[slot] = 999_999;
+    const boosted = tamper(before, 'boost');
+    expect(tamperSuccessToast('boost', before, boosted, slot)).toBe('Boosted: next 3 paid runs pay +50%.');
+    const wiped = tamper(before, 'wipe');
+    expect(tamperSuccessToast('wipe', before, wiped, slot))
+      .toBe(`Record wiped back to the house score (${MACHINE_SCORE_PROFILES.snake.houseRecord}).`);
+  });
+
+  it('is null when the sim refused (no change)', () => {
+    const before = base();
+    before.cabinets.coinBoxCents[slot] = 0;
+    const after = tamper(before, 'skim');
+    expect(after).toBe(before);
+    expect(tamperSuccessToast('skim', before, after, slot)).toBeNull();
+  });
+});
+
+describe('panelTargetFor', () => {
+  it('maps cabinets and claws, and nothing else', () => {
+    expect(panelTargetFor('cabinet_0')).toEqual({ kind: 'cabinet', slot: 0 });
+    expect(panelTargetFor('cabinet_41')).toEqual({ kind: 'cabinet', slot: 41 });
+    expect(panelTargetFor('claw_machine_2')).toEqual({ kind: 'claw', claw: 2 });
+    expect(panelTargetFor('snake')).toBeNull();
+    expect(panelTargetFor('job_board')).toBeNull();
+  });
+});
+
+describe('cabinetPanelPrompt', () => {
+  const base = {
+    playPrompt: '[E] Play Snake — $1.00',
+    playActionable: true,
+    recordSuffix: " · Today's Best 1200",
+    broken: false,
+    repairJob: false,
+    jobTarget: false,
+    hasTools: true,
+  };
+
+  it('a playable cabinet offers tap to play and hold for the panel, keeping the record suffix', () => {
+    expect(cabinetPanelPrompt(base)).toEqual({
+      prompt: "[E] Play Snake — $1.00 · [Hold E] Open panel (Key/Toolkit) · Today's Best 1200",
+      actionable: true,
+    });
+  });
+
+  it('marks the panel half of a job target', () => {
+    expect(cabinetPanelPrompt({ ...base, jobTarget: true }).prompt)
+      .toBe("[E] Play Snake — $1.00 · [Hold E] Open panel (Key/Toolkit) (Job) · Today's Best 1200");
+  });
+
+  it('keeps the panel reachable when the player cannot afford a play', () => {
+    expect(cabinetPanelPrompt({
+      ...base, playPrompt: 'Play Snake — $1.00 (Not enough cash)', playActionable: false,
+    })).toEqual({
+      prompt: "Play Snake — $1.00 (Not enough cash) · [Hold E] Open panel (Key/Toolkit) · Today's Best 1200",
+      actionable: true,
+    });
+  });
+
+  it('a broken repair target reads Repair (Job)', () => {
+    expect(cabinetPanelPrompt({ ...base, broken: true, repairJob: true, jobTarget: true })).toEqual({
+      prompt: "[E] Repair (Job) · Today's Best 1200",
+      actionable: true,
+    });
+  });
+
+  it('another broken cabinet is out of order with a tap-open panel', () => {
+    expect(cabinetPanelPrompt({ ...base, broken: true })).toEqual({
+      prompt: "OUT OF ORDER · [E] Open panel (Key/Toolkit) · Today's Best 1200",
+      actionable: true,
+    });
+  });
+
+  it('without a Key or Toolkit there is no panel half', () => {
+    expect(cabinetPanelPrompt({ ...base, hasTools: false })).toEqual({
+      prompt: "[E] Play Snake — $1.00 · Today's Best 1200",
+      actionable: true,
+    });
+    expect(cabinetPanelPrompt({ ...base, hasTools: false, broken: true })).toEqual({
+      prompt: "OUT OF ORDER · Today's Best 1200",
+      actionable: false,
+    });
+  });
+
+  it('a jammed claw prompts the unjam job', () => {
+    expect(jammedClawPrompt()).toBe('JAMMED · [E] Unjam (Job)');
+  });
+});
+
+describe('liveArmedEntry (an armed panel action stays armed only while valid)', () => {
+  const entries = [
+    { kind: 'skim', enabled: true },
+    { kind: 'boost', enabled: false },
+  ];
+  const ok = { onTarget: true, busy: false, escorted: false, inShift: true };
+
+  it('keeps an enabled entry on its target', () => {
+    expect(liveArmedEntry(entries, 'skim', ok)).toBe(entries[0]);
+  });
+
+  it('disarms when a customer starts playing the cabinet (machine players never witness)', () => {
+    expect(liveArmedEntry(entries, 'skim', { ...ok, busy: true })).toBeUndefined();
+  });
+
+  it('disarms when the player looks away, is escorted or the shift ends', () => {
+    expect(liveArmedEntry(entries, 'skim', { ...ok, onTarget: false })).toBeUndefined();
+    expect(liveArmedEntry(entries, 'skim', { ...ok, escorted: true })).toBeUndefined();
+    expect(liveArmedEntry(entries, 'skim', { ...ok, inShift: false })).toBeUndefined();
+  });
+
+  it('disarms a disabled or vanished entry', () => {
+    expect(liveArmedEntry(entries, 'boost', ok)).toBeUndefined();
+    expect(liveArmedEntry(entries, 'collect', ok)).toBeUndefined();
+  });
+});
+
+describe('jobCompletionToast', () => {
+  const job = (type: JobType): ShiftJob => ({ id: 'job_0', type, target: 0, status: 'open', progress: 0 });
+
+  it('words each job completion; a collect reports the cents taken', () => {
+    expect(jobCompletionToast(job('repair'), 60)).toBe('Repaired! +60 Tickets.');
+    expect(jobCompletionToast(job('collect_coins'), 500)).toBe('Collected $5.00 — deliver it at the Job Board.');
+    expect(jobCompletionToast(job('unjam_claw'), 40)).toBe('Unjammed! +40 Tickets.');
+    expect(jobCompletionToast(job('clean_spill'), 30)).toBe('Spill cleaned! +30 Tickets.');
+    expect(jobCompletionToast(job('collect_glasses'), 35)).toBe('Glasses returned! +35 Tickets.');
+  });
+});
+
+describe('clockOutConfirm (carrying coin-box cash)', () => {
+  it('warns on the first press and arms the confirmation', () => {
+    const first = clockOutConfirm(500, null, 1000);
+    expect(first.warning).toBe(
+      "You're still carrying $5.00 from a coin box — hand it in at the Job Board first. Press [E] on the manager again to clock out anyway.",
+    );
+    expect(first.warnedAtMs).toBe(1000);
+  });
+
+  it('proceeds on a second press within 5 s and disarms', () => {
+    expect(clockOutConfirm(500, 1000, 1000 + CLOCK_OUT_CONFIRM_MS)).toEqual({ warning: null, warnedAtMs: null });
+  });
+
+  it('warns again, re-armed, on a press after 5 s', () => {
+    const late = clockOutConfirm(500, 1000, 1001 + CLOCK_OUT_CONFIRM_MS);
+    expect(late.warning).not.toBeNull();
+    expect(late.warnedAtMs).toBe(1001 + CLOCK_OUT_CONFIRM_MS);
+  });
+
+  it('never warns with no job cash', () => {
+    expect(clockOutConfirm(0, null, 1000)).toEqual({ warning: null, warnedAtMs: null });
+  });
+});
+
+describe('confiscationToast', () => {
+  it('names job cash alone, alongside loot, and stays quiet with nothing taken', () => {
+    const job = 'Security took the $6.00 coin-box cash you were carrying.';
+    const loot = 'Security confiscated your stolen loot: $2.00 and 48 Tickets returned.';
+    expect(confiscationToast(0, 0, 600)).toBe(job);
+    expect(confiscationToast(200, 48, 0)).toBe(loot);
+    expect(confiscationToast(200, 48, 600)).toBe(`${loot} ${job}`);
+    expect(confiscationToast(0, 0, 0)).toBeNull();
   });
 });

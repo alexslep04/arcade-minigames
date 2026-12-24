@@ -8,7 +8,8 @@ import {
   LOCAL_PLAYER_ID,
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../sim/config';
-import type { GameState, MachineId } from '../sim/types';
+import type { GameState, MachineId, ShiftJobsState } from '../sim/types';
+import { JobProps } from './jobProps';
 import {
   AssetRegistry,
   MACHINE_ASSET_ID,
@@ -35,6 +36,12 @@ import {
 } from './interactables';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CabinetRecordPlates, RECORD_PLATE_FLAG } from './cabinetRecordPlates';
+import {
+  CABINET_STATUS_FLAG,
+  CLAW_STATUS_LAYOUT,
+  CabinetStatusOverlays,
+  type CabinetStatusView,
+} from './cabinetStatus';
 import {
   ArcadeTvManager,
   TV_BEZEL,
@@ -633,6 +640,8 @@ interface InteractiveDoorEntry {
   outer: boolean;
 }
 
+const NO_BOOSTED_CLAWS: readonly boolean[] = [];
+
 interface PlacedCabinet {
   slotId: MachineSlotInteractableId;
   machineId: MachineId;
@@ -665,8 +674,8 @@ function disposeObjectTree(root: THREE.Object3D): void {
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
-    // Record plates outlive their cabinet; CabinetRecordPlates disposes them.
-    if (obj.userData?.[RECORD_PLATE_FLAG]) return;
+    // Record plates and status markers outlive their cabinet; their owners dispose them.
+    if (obj.userData?.[RECORD_PLATE_FLAG] || obj.userData?.[CABINET_STATUS_FLAG]) return;
     if (obj.geometry && !disposedGeos.has(obj.geometry)) {
       obj.geometry.dispose();
       disposedGeos.add(obj.geometry);
@@ -719,6 +728,8 @@ interface PopulateResult {
   doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   tvManager: ArcadeTvManager;
   recordPlates: CabinetRecordPlates;
+  cabinetStatus: CabinetStatusOverlays;
+  clawStatus: CabinetStatusOverlays;
   casinoSeatSpots: CasinoSeatSpot[];
 }
 
@@ -754,6 +765,9 @@ export class ArcadeWorld {
   private readonly doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   private readonly tvManager: ArcadeTvManager;
   private readonly recordPlates: CabinetRecordPlates;
+  private readonly cabinetStatus: CabinetStatusOverlays;
+  private readonly clawStatus: CabinetStatusOverlays;
+  private readonly jobProps: JobProps;
   private readonly casinoSeatSpots: CasinoSeatSpot[];
 
   private yaw = 0;
@@ -814,6 +828,9 @@ export class ArcadeWorld {
     this.doors = populated.doors;
     this.tvManager = populated.tvManager;
     this.recordPlates = populated.recordPlates;
+    this.cabinetStatus = populated.cabinetStatus;
+    this.clawStatus = populated.clawStatus;
+    this.jobProps = new JobProps(scene, interactables);
     this.casinoSeatSpots = populated.casinoSeatSpots;
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
@@ -2233,6 +2250,43 @@ export class ArcadeWorld {
     deskMonitor.position.set(mbMaxX - 0.85, counterH + 0.24, mbMinZ);
     scene.add(deskMonitor);
 
+    // Cork Job Board standing on the north counter's outer edge, at eye level.
+    const boardW = 1.1;
+    const boardH = 0.9;
+    const boardD = 0.08;
+    const boardX = managerX + 1.2;
+    const boardY = counterH + 0.08 + boardH / 2; // on the counter top slab
+    const boardZ = mbMinZ - counterT / 2 + boardD / 2;
+    const jobBoard = new THREE.Group();
+    jobBoard.name = 'job_board';
+    // The cork sits 2 mm back so the sign and notes on its face stay inside the collider.
+    const cork = new THREE.Mesh(
+      new THREE.BoxGeometry(boardW, boardH, boardD - 0.002),
+      new THREE.MeshStandardMaterial({ color: 0xa9743f, roughness: 0.95 }),
+    );
+    cork.position.z = 0.001;
+    jobBoard.add(cork);
+    const addFace = (x: number, y: number, w: number, h: number, mat: THREE.Material) => {
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      face.position.set(x, y, -boardD / 2);
+      face.rotation.y = Math.PI;
+      jobBoard.add(face);
+      return face;
+    };
+    // Drawn once; disposeObjectTree frees the texture with its material.
+    const signTex = createZoneSignTexture(
+      'JOB BOARD', '#14101f', '#00e5ff', '#fff3c4', 'bold 68px sans-serif',
+    );
+    addFace(0, 0.28, 1.0, 0.25, new THREE.MeshBasicMaterial({ map: signTex })).name = 'job_board_sign';
+    // Pinned notes, one per shift job.
+    const noteMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
+    for (const x of [-0.36, -0.12, 0.12, 0.36]) addFace(x, -0.14, 0.19, 0.4, noteMat);
+    jobBoard.position.set(boardX, boardY, boardZ);
+    scene.add(jobBoard);
+    interactables.registerOccluder(jobBoard);
+    interactables.register('job_board', jobBoard);
+    physics.addStaticBox(boardX, boardY, boardZ, boardW / 2, boardH / 2, boardD / 2);
+
     const managerNpc = await assets.instantiate('manager_npc');
     managerNpc.position.set(managerX, 0, managerZ);
     managerNpc.rotation.y = Math.PI;
@@ -2322,6 +2376,7 @@ export class ArcadeWorld {
 
     const placedCabinets: PlacedCabinet[] = [];
     const recordPlates = new CabinetRecordPlates(machineSlots.length);
+    const cabinetStatus = new CabinetStatusOverlays(machineSlots.length);
 
     for (let slotIdx = 0; slotIdx < machineSlots.length; slotIdx++) {
       const slot = machineSlots[slotIdx];
@@ -2332,6 +2387,7 @@ export class ArcadeWorld {
       cab.rotation.y = slot.rotY;
       scene.add(cab);
       recordPlates.attach(slotIdx, cab);
+      cabinetStatus.attach(slotIdx, cab);
 
       const isSideFacing = Math.abs(Math.sin(slot.rotY)) > 0.5;
       physics.addStaticBox(
@@ -2960,7 +3016,8 @@ export class ArcadeWorld {
     // ========================================================================
     // 4B. Three Prize Claw cabinets (Lobby, Prize corner, South Lounge)
     // ========================================================================
-    for (const { id, x, z, rotY } of CLAW_MACHINE_PLACEMENTS) {
+    const clawStatus = new CabinetStatusOverlays(CLAW_MACHINE_PLACEMENTS.length, CLAW_STATUS_LAYOUT);
+    for (const [index, { id, x, z, rotY }] of CLAW_MACHINE_PLACEMENTS.entries()) {
       const claw = await assets.instantiate('claw_machine');
       claw.position.set(x, 0, z);
       claw.rotation.y = rotY;
@@ -2969,6 +3026,7 @@ export class ArcadeWorld {
       physics.addStaticBox(x, 1.15, z, sideways ? 0.6 : 0.7, 1.15, sideways ? 0.7 : 0.6);
       // Registered interactables already block guard sight and walking.
       interactables.register(id, claw);
+      clawStatus.attach(index, claw);
     }
 
     // ========================================================================
@@ -3020,6 +3078,8 @@ export class ArcadeWorld {
       doors,
       tvManager,
       recordPlates,
+      cabinetStatus,
+      clawStatus,
       casinoSeatSpots,
     };
   }
@@ -3053,6 +3113,26 @@ export class ArcadeWorld {
     challengeMachineId: MachineId | null,
   ): void {
     this.recordPlates.update(records, assignment, challengeMachineId);
+  }
+
+  /** Out-of-order signs, job wrenches and boost sparkle; cheap to call every frame. */
+  setCabinetStatus(view: CabinetStatusView): void {
+    this.cabinetStatus.update(view);
+  }
+
+  /** Spill decals and glasses for the open jobs; cheap to call every frame. */
+  setJobProps(jobs: ShiftJobsState): void {
+    this.jobProps.sync(jobs);
+  }
+
+  /** Picks up that glass of a glasses job; false if it is already gone. */
+  pickGlass(jobId: string, index: number): boolean {
+    return this.jobProps.pickGlass(jobId, index);
+  }
+
+  /** JAMMED signs and job wrenches on the claw machines, by claw index. */
+  setClawStatus(jammed: readonly boolean[], jobTargets: ReadonlySet<number>): void {
+    this.clawStatus.update({ broken: jammed, jobTargets, boosted: NO_BOOSTED_CLAWS });
   }
 
   getSlotMachineId(slotId: MachineSlotInteractableId): MachineId | null {
@@ -3128,6 +3208,7 @@ export class ArcadeWorld {
       cab.rotation.y = slot.rotY;
       this.scene.add(cab);
       this.recordPlates.attach(i, cab);
+      this.cabinetStatus.attach(i, cab);
 
       this.interactables.registerMachineSlot(slotId, machineId, cab);
       this.liveScreenTargets.set(slotId, cab);
@@ -3547,6 +3628,9 @@ export class ArcadeWorld {
     this.physics.dispose();
     this.tvManager.dispose();
     this.recordPlates.dispose();
+    this.cabinetStatus.dispose();
+    this.clawStatus.dispose();
+    this.jobProps.dispose();
 
     disposeObjectTree(this.scene);
 

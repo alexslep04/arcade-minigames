@@ -566,7 +566,8 @@ describe('InteractableManager (Baccarat, High-Low Dice, stall_door_2, new cabine
   });
 
   it('isolates per-slot duplicate cabinet occupancy (cabinet_0 vs cabinet_1) and cleans up slot mapping on unregister', () => {
-    const preShiftState: GameState = createInitialState();
+    // Seeded: a random repair job would break a cabinet under test.
+    const preShiftState: GameState = createInitialState(() => 0.5);
     const shiftState: GameState = dispatch(preShiftState, {
       type: 'START_SHIFT',
       playerId: LOCAL_PLAYER_ID,
