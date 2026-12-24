@@ -68,6 +68,38 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
     expect(npc.stateTimer).toBeCloseTo(13, 5);
   });
 
+  it('reports the slot exactly once when a machine session runs out', () => {
+    let seed = 1;
+    const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const npc = createCustomerNpcState('npc-s', -12.17, -2.2);
+    npc.targetX = -12.17;
+    npc.targetZ = -2.2;
+    npc.targetSlotId = 'cabinet_0';
+    npc.targetMachineId = 'snake';
+    expect(stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, undefined, rng)).toBeNull();
+    expect(npc.activity).toBe('playing_machine');
+
+    const finished: string[] = [];
+    for (let i = 0; i < 400 && npc.activity === 'playing_machine'; i++) {
+      const slot = stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, undefined, rng);
+      if (slot !== null) finished.push(slot);
+    }
+    expect(finished).toEqual(['cabinet_0']);
+    expect(stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, undefined, rng)).toBeNull();
+  });
+
+  it('reports nothing when the player takes the cabinet', () => {
+    const npc = createCustomerNpcState('npc-d', -12.17, -2.2);
+    npc.activity = 'playing_machine';
+    npc.targetSlotId = 'cabinet_0';
+    npc.targetMachineId = 'snake';
+    npc.stateTimer = 0.05;
+    expect(
+      stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, 'cabinet_0', undefined, () => 0.5),
+    ).toBeNull();
+    expect(npc.activity).toBe('roaming');
+  });
+
   it('transitions to lounging on arrival at a non-machine waypoint', () => {
     const npc = createCustomerNpcState('npc-2', 0.05, -5.05);
     npc.targetX = 0;

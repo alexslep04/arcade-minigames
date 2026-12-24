@@ -34,6 +34,7 @@ import {
   type SlotInteractableId,
 } from './interactables';
 import type RAPIER from '@dimforge/rapier3d-compat';
+import { CabinetRecordPlates, RECORD_PLATE_FLAG } from './cabinetRecordPlates';
 import { ArcadeTvManager, TV_BEZEL, TvPortraitRenderer, type TvPlacement } from './arcadeTvs';
 import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
@@ -622,6 +623,8 @@ function disposeObjectTree(root: THREE.Object3D): void {
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
+    // Record plates outlive their cabinet; CabinetRecordPlates disposes them.
+    if (obj.userData?.[RECORD_PLATE_FLAG]) return;
     if (obj.geometry && !disposedGeos.has(obj.geometry)) {
       obj.geometry.dispose();
       disposedGeos.add(obj.geometry);
@@ -673,6 +676,7 @@ interface PopulateResult {
   loanSharkObject: THREE.Object3D;
   doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   tvManager: ArcadeTvManager;
+  recordPlates: CabinetRecordPlates;
 }
 
 export class ArcadeWorld {
@@ -706,6 +710,7 @@ export class ArcadeWorld {
   private readonly loanSharkObject: THREE.Object3D;
   private readonly doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   private readonly tvManager: ArcadeTvManager;
+  private readonly recordPlates: CabinetRecordPlates;
 
   private yaw = 0;
   private pitch = 0;
@@ -764,6 +769,7 @@ export class ArcadeWorld {
     this.loanSharkObject = populated.loanSharkObject;
     this.doors = populated.doors;
     this.tvManager = populated.tvManager;
+    this.recordPlates = populated.recordPlates;
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (!this.inputEnabled) return;
@@ -2267,6 +2273,7 @@ export class ArcadeWorld {
     );
 
     const placedCabinets: PlacedCabinet[] = [];
+    const recordPlates = new CabinetRecordPlates(machineSlots.length);
 
     for (let slotIdx = 0; slotIdx < machineSlots.length; slotIdx++) {
       const slot = machineSlots[slotIdx];
@@ -2276,6 +2283,7 @@ export class ArcadeWorld {
       cab.position.set(slot.x, 0, slot.z);
       cab.rotation.y = slot.rotY;
       scene.add(cab);
+      recordPlates.attach(slotIdx, cab);
 
       const isSideFacing = Math.abs(Math.sin(slot.rotY)) > 0.5;
       physics.addStaticBox(
@@ -2930,6 +2938,7 @@ export class ArcadeWorld {
       loanSharkObject: loanSharkNpc,
       doors,
       tvManager,
+      recordPlates,
     };
   }
 
@@ -2953,6 +2962,15 @@ export class ArcadeWorld {
     );
     if (!fallbackCabinet) return;
     bindLiveScreenTexture(fallbackCabinet.object, sourceCanvas);
+  }
+
+  /** Refreshes the cabinet record plates; cheap to call every frame. */
+  setCabinetRecords(
+    records: readonly number[],
+    assignment: readonly MachineId[],
+    challengeMachineId: MachineId | null,
+  ): void {
+    this.recordPlates.update(records, assignment, challengeMachineId);
   }
 
   getSlotMachineId(slotId: MachineSlotInteractableId): MachineId | null {
@@ -3027,6 +3045,7 @@ export class ArcadeWorld {
       cab.position.set(slot.x, 0, slot.z);
       cab.rotation.y = slot.rotY;
       this.scene.add(cab);
+      this.recordPlates.attach(i, cab);
 
       this.interactables.registerMachineSlot(slotId, machineId, cab);
       this.liveScreenTargets.set(slotId, cab);
@@ -3406,6 +3425,7 @@ export class ArcadeWorld {
     this.quotaBoard.dispose();
     this.physics.dispose();
     this.tvManager.dispose();
+    this.recordPlates.dispose();
 
     disposeObjectTree(this.scene);
 

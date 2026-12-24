@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cabinetPromptSuffix } from './recordDisplay';
 import {
   ALL_MACHINE_IDS,
   CLAW_MACHINE_TICKET_COST,
@@ -563,10 +564,17 @@ export class InteractableManager {
 
     if (resolvedMachineId) {
       const label = MACHINES[resolvedMachineId].name;
+      const recordSuffix = isMachineSlotId(id)
+        ? cabinetPromptSuffix(
+            state.cabinetRecords[Number(id.slice('cabinet_'.length))],
+            state.dailyChallenge,
+            resolvedMachineId,
+          )
+        : '';
       if (context?.occupiedMachines?.has(id)) {
         return {
           id,
-          prompt: `${label} — Machine in Use`,
+          prompt: `${label} — Machine in Use${recordSuffix}`,
           actionable: false,
         };
       }
@@ -579,14 +587,14 @@ export class InteractableManager {
       if (isNextArcadePlayFree(state)) {
         return {
           id,
-          prompt: `[E] Play ${label} — FREE (Loyalty Card)${jackpotSuffix}`,
+          prompt: `[E] Play ${label} — FREE (Loyalty Card)${jackpotSuffix}${recordSuffix}`,
           actionable: true,
         };
       }
       if (isNextArcadePlayFree(state, resolvedMachineId)) {
         return {
           id,
-          prompt: `[E] Play ${label} — FREE (Free Samples)${jackpotSuffix}`,
+          prompt: `[E] Play ${label} — FREE (Free Samples)${jackpotSuffix}${recordSuffix}`,
           actionable: true,
         };
       }
@@ -597,13 +605,13 @@ export class InteractableManager {
       if (cashCents >= costCents) {
         return {
           id,
-          prompt: `[E] Play ${label} — ${price}${jackpotSuffix}`,
+          prompt: `[E] Play ${label} — ${price}${jackpotSuffix}${recordSuffix}`,
           actionable: true,
         };
       }
       return {
         id,
-        prompt: `Play ${label} — ${price} (Not enough cash)`,
+        prompt: `Play ${label} — ${price} (Not enough cash)${recordSuffix}`,
         actionable: false,
       };
     }

@@ -38,6 +38,7 @@ import { WhackAMoleMinigame } from './minigames/whackAMole';
 import {
   CLAW_MACHINE_TICKET_COST,
   CLAW_PLUSHIE_REFUND,
+  DAILY_CHALLENGE_REWARD_TICKETS,
   DRINKS,
   EVENTS,
   LOCAL_PLAYER_ID,
@@ -46,6 +47,7 @@ import {
   HIGH_LOW_DICE_CONFIG,
   ROULETTE_CONFIG,
 } from './sim/config';
+import { describeDailyChallenge } from './sim/records';
 import { rollNpcPocket } from './sim/crime';
 import {
   createInitialState,
@@ -657,6 +659,25 @@ async function bootstrap(): Promise<void> {
     return state;
   };
 
+  const recordArcadeResult = (
+    machineId: MachineId,
+    baseTickets: number,
+    forfeited: boolean,
+  ): void => {
+    const wasAwarded = state.dailyChallenge.awarded;
+    applyAction({
+      type: 'RECORD_ARCADE_RESULT',
+      playerId: LOCAL_PLAYER_ID,
+      machineId,
+      baseTickets,
+      forfeited,
+    });
+    if (!wasAwarded && state.dailyChallenge.awarded) {
+      sound.playWin();
+      hud.showToast(`★ DAILY CHALLENGE COMPLETE! +${DAILY_CHALLENGE_REWARD_TICKETS} Tickets`, 5000);
+    }
+  };
+
   const showActiveEventAnnouncement = (): void => {
     if (state.activeEvents.length === 0) return;
     sound.playPaChime();
@@ -1222,13 +1243,7 @@ async function bootstrap(): Promise<void> {
     const refundsBefore = playerBefore?.shiftStats.refundsTriggered ?? 0;
     const ticketsBefore = state.tickets;
 
-    applyAction({
-      type: 'RECORD_ARCADE_RESULT',
-      playerId: LOCAL_PLAYER_ID,
-      machineId,
-      baseTickets: result.baseTickets,
-      forfeited: !result.completedNaturally,
-    });
+    recordArcadeResult(machineId, result.baseTickets, !result.completedNaturally);
 
     const earned = state.tickets - ticketsBefore;
     if (earned > 0) {
@@ -1822,7 +1837,10 @@ async function bootstrap(): Promise<void> {
         npcPockets.clear();
         guards?.reset(state.shift);
         sound.playShiftBell();
-        hud.showToast(nextManagerQuip('clockIn'), 5500);
+        hud.showToast(
+          `${nextManagerQuip('clockIn')} ${describeDailyChallenge(state.dailyChallenge)}`,
+          5500,
+        );
       } else if (state.phase === 'shift') {
         if (
           state.tickets >= state.quota ||
@@ -2272,13 +2290,7 @@ async function bootstrap(): Promise<void> {
           const finishedMachineId = activeMachineId;
           const forced = activeMinigame.forceEnd();
           unmountActiveMinigame();
-          applyAction({
-            type: 'RECORD_ARCADE_RESULT',
-            playerId: LOCAL_PLAYER_ID,
-            machineId: finishedMachineId,
-            baseTickets: forced.baseTickets,
-            forfeited: false,
-          });
+          recordArcadeResult(finishedMachineId, forced.baseTickets, false);
         }
 
         teardownLounge();
@@ -2332,8 +2344,26 @@ async function bootstrap(): Promise<void> {
           world.getPlayerPosition(),
           guards?.getAgents() ?? [],
         );
-        npcManager.update(dt, activeCabinetSlotId ?? activeMachineId, npcRestroom);
+        const finishedSlots = npcManager.update(
+          dt,
+          activeCabinetSlotId ?? activeMachineId,
+          npcRestroom,
+        );
+        if (state.phase === 'shift') {
+          for (const slotId of finishedSlots) {
+            applyAction({
+              type: 'NPC_MACHINE_SESSION',
+              slotIndex: Number(slotId.slice('cabinet_'.length)),
+            });
+          }
+        }
       }
+
+      world.setCabinetRecords(
+        state.cabinetRecords,
+        state.machineSlotAssignment,
+        state.dailyChallenge.machineId,
+      );
 
       currentHit = world.update(
         dt,

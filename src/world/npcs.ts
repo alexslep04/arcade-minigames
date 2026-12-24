@@ -415,6 +415,7 @@ export function createCustomerNpcState(
 
 /**
  * Advances a single customer NPC state machine by `dt` seconds.
+ * Returns the slot whose machine session ran out during this step, else null.
  */
 export function stepNpcAgent(
   npc: NpcAgentState,
@@ -425,8 +426,8 @@ export function stepNpcAgent(
   takenSlots?: ReadonlySet<string>,
   rng: () => number = Math.random,
   restroom?: NpcRestroomContext,
-): void {
-  if (dt <= 0) return;
+): MachineSlotInteractableId | null {
+  if (dt <= 0) return null;
 
   npc.animPhase += dt;
 
@@ -436,7 +437,7 @@ export function stepNpcAgent(
       if (npc.targetStallId !== null) restroom?.setStallDoor(npc.targetStallId, true, false);
       abandonStall(npc, waypoints, restroom, rng);
     }
-    return;
+    return null;
   }
 
   if (npc.activity === 'playing_machine') {
@@ -456,11 +457,12 @@ export function stepNpcAgent(
         npc.targetZ = npc.z;
         npc.path = [];
       }
-      return;
+      return null;
     }
 
     npc.stateTimer -= dt;
     if (npc.stateTimer <= 0) {
+      const finishedSlotId = npc.targetSlotId;
       npc.activity = 'roaming';
       npc.distracted = false;
       npc.targetSlotId = null;
@@ -474,8 +476,9 @@ export function stepNpcAgent(
         rng,
         restroom,
       );
+      return finishedSlotId;
     }
-    return;
+    return null;
   }
 
   if (npc.activity === 'lounging') {
@@ -495,7 +498,7 @@ export function stepNpcAgent(
         restroom,
       );
     }
-    return;
+    return null;
   }
 
   // 'roaming'
@@ -523,14 +526,14 @@ export function stepNpcAgent(
 
   const remaining = Math.hypot(npc.targetX - npc.x, npc.targetZ - npc.z);
   if (remaining > ARRIVAL_RADIUS_M) {
-    return;
+    return null;
   }
 
   if (npc.path.length > 0) {
     const nextHop = npc.path.shift()!;
     npc.targetX = nextHop.x;
     npc.targetZ = nextHop.z;
-    return;
+    return null;
   }
 
   if (npc.targetStallId !== null) {
@@ -550,10 +553,10 @@ export function stepNpcAgent(
         npc.yaw = Math.atan2(waypoints[outside].x - npc.x, waypoints[outside].z - npc.z);
       }
       restroom.setStallDoor(id, false, true);
-      return;
+      return null;
     }
     abandonStall(npc, waypoints, restroom, rng);
-    return;
+    return null;
   }
 
   const targetSlotId = npc.targetSlotId;
@@ -579,7 +582,7 @@ export function stepNpcAgent(
     npc.targetMachineId = matchedSpot.machineId;
     npc.distracted = true;
     npc.stateTimer = 8 + rng() * 10;
-    return;
+    return null;
   }
 
   npc.activity = 'lounging';
@@ -587,6 +590,7 @@ export function stepNpcAgent(
   npc.targetMachineId = null;
   npc.distracted = false;
   npc.stateTimer = 3 + rng() * 5;
+  return null;
 }
 
 function isTintableStandardOrBasic(
@@ -771,9 +775,10 @@ export class NpcManager {
     dt: number,
     activePlayerCabinet: OccupiedCabinetId | null,
     restroom?: NpcRestroomContext,
-  ): void {
+  ): readonly MachineSlotInteractableId[] {
+    const finishedSlots: MachineSlotInteractableId[] = [];
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
-    if (clampedDt <= 0) return;
+    if (clampedDt <= 0) return finishedSlots;
     this.restroom = restroom;
 
     const takenByOthers = new Set<string>();
@@ -786,7 +791,7 @@ export class NpcManager {
         }
       }
 
-      stepNpcAgent(
+      const finishedSlotId = stepNpcAgent(
         entry.state,
         clampedDt,
         this.waypoints,
@@ -796,6 +801,7 @@ export class NpcManager {
         this.rng,
         restroom,
       );
+      if (finishedSlotId !== null) finishedSlots.push(finishedSlotId);
 
       this.applyVisualAnimation(entry);
     }
@@ -807,6 +813,7 @@ export class NpcManager {
       this.loanSharkObject.rotation.y =
         this.loanSharkBaseRotY + Math.sin(this.loanSharkPhase * 0.9) * 0.04;
     }
+    return finishedSlots;
   }
 
   getAgents(): readonly NpcAgentState[] {

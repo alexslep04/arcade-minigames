@@ -46,6 +46,7 @@ import {
   type CabinetAnchor,
   type MachineSlotTransform,
 } from '../../src/world/scene';
+import { CabinetRecordPlates } from '../../src/world/cabinetRecordPlates';
 import { BaccaratTable3D } from '../../src/world/baccaratTable3d';
 import { DiceTable3D } from '../../src/world/diceTable3d';
 import { createMock2dDocument } from './mock2d';
@@ -661,6 +662,27 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
     manager.dispose();
   });
 
+  it('appends the cabinet record and live challenge to slot prompts', () => {
+    const base = dispatch(createInitialState(), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
+    const machineId = base.machineSlotAssignment[0];
+    const state: GameState = {
+      ...base,
+      cabinetRecords: [74, ...base.cabinetRecords.slice(1)],
+      dailyChallenge: { machineId, targetScore: 90, awarded: false },
+    };
+    const manager = new InteractableManager();
+    manager.registerMachineSlot('cabinet_0', machineId, createTargetMeshAtOrigin());
+    const camera = createCameraLookingAtOrigin();
+
+    expect(manager.update(camera, state, LOCAL_PLAYER_ID)?.prompt).toMatch(
+      /· Today's Best 74 · ★ Challenge 90$/,
+    );
+    const busy = manager.update(camera, state, LOCAL_PLAYER_ID, {
+      occupiedMachines: new Set(['cabinet_0']),
+    });
+    expect(busy?.prompt).toMatch(/Machine in Use · Today's Best 74 · ★ Challenge 90$/);
+  });
+
   it('ArcadeWorld.applyMachineSlotAssignment registers cabinet_0..41 via registerMachineSlot, disposes old GPU resources, isolates duplicate slots, and updates liveScreenTargets & cabinetAnchors', async () => {
     const mockDoc = createMock2dDocument();
     try {
@@ -703,6 +725,18 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         }),
       );
 
+      const recordPlates = new CabinetRecordPlates(initial.length);
+      initialCabinets.forEach((cab, i) => recordPlates.attach(i, cab.object));
+      const firstPlate = initialCabinets[0].object.children.at(-1) as THREE.Mesh<
+        THREE.PlaneGeometry,
+        THREE.MeshBasicMaterial
+      >;
+      const plateDisposeSpies = [
+        vi.spyOn(firstPlate.geometry, 'dispose'),
+        vi.spyOn(firstPlate.material, 'dispose'),
+        vi.spyOn(firstPlate.material.map!, 'dispose'),
+      ];
+
       const worldStub = Object.assign(Object.create(ArcadeWorld.prototype), {
         scene,
         assetRegistry,
@@ -718,6 +752,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         placedCabinets: initialCabinets,
         targetMachineAssignment: [...initial],
         assignmentEpoch: 0,
+        recordPlates,
       }) as ArcadeWorld;
 
       expect(worldStub.getSlotMachineId('cabinet_0')).toBe(initial[0]);
@@ -758,6 +793,9 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
 
       expect(liveDisposeSpy).toHaveBeenCalledTimes(1);
       expect(attractDisposeSpy).toHaveBeenCalledTimes(1);
+      // The plate moves to the new cabinet with its GPU resources intact.
+      for (const spy of plateDisposeSpies) expect(spy).not.toHaveBeenCalled();
+      expect(firstPlate.parent).toBe(liveScreenTargets.get('cabinet_0'));
       expect(geoDisposeSpy).toHaveBeenCalled();
       expect(scene.children).not.toContain(firstObjBefore);
       expect('interactableId' in firstObjBefore.userData).toBe(false);
