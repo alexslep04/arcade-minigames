@@ -314,7 +314,7 @@ Behaviour:
   ```ts
   export function createCabinetRecords(assignment: readonly MachineId[]): number[]; // houseRecord per slot
   export function rollNpcSessionScore(machineId: MachineId, rng: Rng): number;
-  //   min(skilledRun, floor(houseRecord * (0.4 + 1.2 * rng() ** 2)))   → 24..96 for 60/120
+  //   min(skilledRun, floor(houseRecord * (0.4 + 1.2 * rng() ** 2)))   → 24..95 for 60/120
   export function challengeTargetFor(machineId: MachineId): number; // round(1.5 * houseRecord / 5) * 5 → 90
   export function pickDailyChallenge(previous: MachineId | null, rng: Rng): DailyChallenge;
   //   uniform over ALL_MACHINE_IDS minus previous (one rng() call, clamped index); awarded false
@@ -349,7 +349,7 @@ Behaviour:
 
 - [ ] **Step 1:** Write failing tests in `tests/sim/records.test.ts`:
   - `createCabinetRecords` of a 42-slot assignment returns 42 × `60`.
-  - `rollNpcSessionScore` gives `24` for rng `0` and `96` for rng `0.999999`. Over 2,000 seeded rolls it never exceeds `skilledRun`, and around 20–40% beat 60.
+  - `rollNpcSessionScore` gives `24` for rng `0` and `95` for rng `0.999999`. Over 2,000 seeded rolls it never exceeds `skilledRun`, and around 20–40% beat 60.
   - With the profile temporarily mocked to `houseRecord 110`, `rollNpcSessionScore` is capped at `120`.
   - `challengeTargetFor('snake') === 90`.
   - `pickDailyChallenge('snake', rng)` over 500 seeded calls never returns `'snake'` and covers all other 19 games.
@@ -360,7 +360,7 @@ Behaviour:
   - `NEXT_SHIFT` resets records to 60 and never repeats the challenge machine.
   - **Paid run:** `PAY_MACHINE_ENTRY {slotIndex: 3}` then `RECORD_ARCADE_RESULT baseTickets 74` gives `records[3] === 74`, with Ticket Printer at level 5 and Double Trouble active, which proves the record is raw. A forfeited run leaves the record unchanged. A `slotIndex` whose machine mismatches is ignored.
   - **Challenge:** the first run ≥ 90 on the challenge game pays +200 tickets once. A second qualifying run pays nothing extra. A run on another game pays nothing.
-  - **NPC sessions:** `NPC_MACHINE_SESSION` with rng `0.999999` sets the slot to 96; outside the shift it is a no-op.
+  - **NPC sessions:** `NPC_MACHINE_SESSION` with rng `0.999999` sets the slot to 95; outside the shift it is a no-op.
   - **Shakedown** at $10.00 cash with the slot's record at 60:
     - `baseTickets 61` → cash `900` and record `61`;
     - `60` (tie) → cash `500` and record unchanged;
