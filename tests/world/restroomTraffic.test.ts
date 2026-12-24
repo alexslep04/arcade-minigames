@@ -47,6 +47,19 @@ describe('resolveOuterDoorOpen', () => {
     });
 });
 
+describe('resolveOuterDoorOpen with a guard in the swing', () => {
+  it('a guard in the swing holds an already-open door open', () => {
+    expect(resolveOuterDoorOpen({
+      playerOpen: false, npcNear: false, playerInSwing: false, guardInSwing: true, currentlyOpen: true,
+    })).toBe(true);
+  });
+  it('a guard in the swing never opens a closed door', () => {
+    expect(resolveOuterDoorOpen({
+      playerOpen: false, npcNear: false, playerInSwing: false, guardInSwing: true, currentlyOpen: false,
+    })).toBe(false);
+  });
+});
+
 describe('StallOccupancy', () => {
   it('reserve fails for the player stall and for a stall another NPC holds', () => {
     const occ = new StallOccupancy();

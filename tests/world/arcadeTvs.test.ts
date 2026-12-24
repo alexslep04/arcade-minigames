@@ -136,6 +136,41 @@ describe('ArcadeTvManager', () => {
     manager.dispose();
   });
 
+  it('dresses the portrait in per-disguise headwear, rebuilt (and disposed) on each outfit change', () => {
+    const portrait = new TvPortraitRenderer(stubRenderer());
+    const signature = (root: THREE.Object3D) => {
+      const parts: string[] = [];
+      root.traverse(obj => {
+        if (obj instanceof THREE.Mesh) {
+          parts.push(`${obj.geometry.type}:${JSON.stringify(obj.geometry.parameters)}`);
+        }
+      });
+      return parts.sort().join('|');
+    };
+    const headwearOf = () => portrait.figure!.getObjectByName('portrait_headwear')!;
+    const seen = new Map<string, string>();
+    for (const id of Object.keys(DISGUISES) as (keyof typeof DISGUISES)[]) {
+      portrait.render(DISGUISES[id].palette, id);
+      const hw = headwearOf();
+      expect(hw.userData.disguiseId).toBe(id);
+      seen.set(id, signature(hw));
+    }
+    // Every disguise has a distinct headwear silhouette.
+    expect(new Set(seen.values()).size).toBe(Object.keys(DISGUISES).length);
+    expect(seen.get('trench_coat')).not.toBe(seen.get('chef_hat'));
+    // The body never also wears the stock baseball cap under the disguise headwear.
+    portrait.render(DISGUISES.chef_hat.palette, 'chef_hat');
+    expect(portrait.figure!.children.filter(c => c.name === 'portrait_headwear')).toHaveLength(1);
+
+    // Switching outfits disposes the previous headwear.
+    const oldMeshes: THREE.Mesh[] = [];
+    headwearOf().traverse(o => { if (o instanceof THREE.Mesh) oldMeshes.push(o); });
+    const spies = oldMeshes.map(m => vi.spyOn(m.geometry, 'dispose'));
+    portrait.render(DISGUISES.trench_coat.palette, 'trench_coat');
+    for (const spy of spies) expect(spy).toHaveBeenCalled();
+    portrait.dispose();
+  });
+
   it('draws posters without a portrait renderer', () => {
     const manager = new ArcadeTvManager(null);
     const group = manager.addTv(PLACEMENTS[0]);

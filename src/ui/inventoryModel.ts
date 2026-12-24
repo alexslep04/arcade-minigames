@@ -20,6 +20,19 @@ export interface InventoryView {
 
 export const INVENTORY_EQUIP_HINT = 'Change in a restroom stall';
 
+/**
+ * In-stall prompt to open the inventory, shown only when the player owns a
+ * disguise beyond the default uniform (otherwise there is nothing to change).
+ */
+export function stallChangeHint(
+  insideStall: boolean,
+  wardrobe: GameState['players'][PlayerId]['wardrobe'],
+  inventoryKeyLabel: string,
+): string | null {
+  if (!insideStall || wardrobe.unlocked.length <= 1) return null;
+  return `Press [${inventoryKeyLabel}] to change disguise`;
+}
+
 const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 /** Pure view model for the Inventory modal (no DOM, no three). */

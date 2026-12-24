@@ -37,8 +37,13 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = Object.freeze({
 export const KEYBINDS_STORAGE_KEY = 'payToWork.keybinds';
 export const KEYBINDS_VERSION = 1;
 
-/** Codes that can never be bound (Escape is the fixed Pause / Back key). */
-export const RESERVED_CODES: ReadonlySet<string> = new Set(['Escape', 'MetaLeft', 'MetaRight']);
+/**
+ * Codes that can never be bound: Escape is the fixed Pause / Back key; Meta,
+ * Tab, Ctrl and Alt drive browser / OS shortcuts (Ctrl+W closes the tab).
+ */
+export const RESERVED_CODES: ReadonlySet<string> = new Set([
+  'Escape', 'MetaLeft', 'MetaRight', 'Tab', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight',
+]);
 
 const RIGHT_TO_LEFT: Readonly<Record<string, string>> = {
   ShiftRight: 'ShiftLeft',

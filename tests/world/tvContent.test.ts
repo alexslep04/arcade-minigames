@@ -167,4 +167,16 @@ describe('tvContent wanted poster', () => {
     // ...but a pursuit in the clean outfit shows the last known look.
     expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, elapsedSeconds: 0 }).portrait).toBe('tourist_shirt');
   });
+
+  it('tvFeed never shows the WANTED poster outside a shift (report screen)', () => {
+    const state = midShift();
+    const wardrobe = wardrobeOf(state);
+    wardrobe.equipped = 'tourist_shirt';
+    wardrobe.wantedOutfitsThisShift = ['tourist_shirt'];
+    expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, elapsedSeconds: 0 }).portrait).toBe('tourist_shirt');
+    state.phase = 'report';
+    const report = tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, elapsedSeconds: 0 });
+    expect(report.portrait).toBeNull();
+    expect(report.cards.some(c => c.kind === 'wanted')).toBe(false);
+  });
 });

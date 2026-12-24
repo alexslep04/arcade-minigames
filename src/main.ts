@@ -71,7 +71,7 @@ import type {
 import { BarModal } from './ui/barModal';
 import { HudView } from './ui/hud';
 import { InventoryModal } from './ui/inventoryModal';
-import { buildInventoryView } from './ui/inventoryModel';
+import { buildInventoryView, stallChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
   DEFAULT_KEY_BINDINGS,
@@ -218,6 +218,29 @@ export function loungeEntryWarning(pendingBets: number, spinning: boolean) {
   if (spinning) return 'Wait for the roulette spin to finish first.';
   if (pendingBets) return 'Spin or clear your table bets first.';
   return null;
+}
+
+const dollars = (cents: number) => `$${(Math.abs(cents) / 100).toFixed(2)}`;
+
+/**
+ * Walk-up dice result toast. Reports the net result: a hedged roll that pays
+ * back no more than was staked is neutral, never "YOU WIN".
+ */
+export function walkUpDiceToast(
+  d1: number,
+  d2: number,
+  total: number,
+  stakeCents: number,
+  payoutCents: number,
+): { outcome: 'win' | 'push' | 'lose'; text: string } {
+  const head = `DICE: ${d1} + ${d2} = ${total}`;
+  if (payoutCents <= 0) return { outcome: 'lose', text: `${head} — No Win.` };
+  const net = payoutCents - stakeCents;
+  if (net > 0) return { outcome: 'win', text: `${head} — YOU WIN +${dollars(net)}!` };
+  if (net === 0) {
+    return { outcome: 'push', text: `${head} — Paid ${dollars(payoutCents)} (net $0.00) — broke even.` };
+  }
+  return { outcome: 'push', text: `${head} — Paid ${dollars(payoutCents)} (net -${dollars(net)}).` };
 }
 
 export function createLounge(
@@ -2072,6 +2095,8 @@ async function bootstrap(): Promise<void> {
         hud.showToast('Place at least one $0.50 bet on the felt first!');
         return;
       }
+      const stakeCents = (state.players[LOCAL_PLAYER_ID]?.highLowDice.pendingBets ?? [])
+        .reduce((sum, bet) => sum + bet.amountCents, 0);
       applyAction({ type: 'DICE_ROLL_BETS', playerId: LOCAL_PLAYER_ID });
       const rolled = state.players[LOCAL_PLAYER_ID]?.highLowDice;
       if (!rolled?.dice || rolled.total === null) return;
@@ -2081,15 +2106,16 @@ async function bootstrap(): Promise<void> {
       // Chips stay on the felt until the dice land; syncBets then clears them.
       diceTable.startRoll(rolled.dice, () => {
         diceTable.syncBets(state, LOCAL_PLAYER_ID);
-        if (payoutCents > 0) {
+        const toast = walkUpDiceToast(d1, d2, total, stakeCents, payoutCents);
+        if (toast.outcome === 'win') {
           sound.playWin();
-          hud.showToast(
-            `DICE: ${d1} + ${d2} = ${total} — YOU WIN +$${(payoutCents / 100).toFixed(2)}!`,
-            5000,
-          );
+          hud.showToast(toast.text, 5000);
+        } else if (toast.outcome === 'push') {
+          sound.playUiClick();
+          hud.showToast(toast.text, 4500);
         } else {
           sound.playLose();
-          hud.showToast(`DICE: ${d1} + ${d2} = ${total} — No Win.`, 4000);
+          hud.showToast(toast.text, 4000);
         }
       });
       return;
@@ -2292,7 +2318,11 @@ async function bootstrap(): Promise<void> {
         stallOccupancy.setPlayerStall(
           playerStall.insideStall ? (playerStall.doorId as StallDoorId | null) : null,
         );
-        world.updateRestroomDoorTraffic(npcManager.getAgents(), world.getPlayerPosition());
+        world.updateRestroomDoorTraffic(
+          npcManager.getAgents(),
+          world.getPlayerPosition(),
+          guards?.getAgents() ?? [],
+        );
         npcManager.update(dt, activeCabinetSlotId ?? activeMachineId, npcRestroom);
       }
 
@@ -2317,7 +2347,11 @@ async function bootstrap(): Promise<void> {
       pickpocketTarget = null;
       if (mode === 'walking' && state.phase === 'shift') {
         const stall = world.getPlayerStallState(world.getPlayerPosition());
-        if (stall.insideStall) stallHint = `Press [${keyLabel(keyBindings.inventory)}] to change disguise`;
+        const wardrobe = state.players[LOCAL_PLAYER_ID]?.wardrobe;
+        const changeHint = wardrobe
+          ? stallChangeHint(stall.insideStall, wardrobe, keyLabel(keyBindings.inventory))
+          : null;
+        if (changeHint) stallHint = changeHint;
         currentHit = getStallMirrorHit(stall.insideStall ? stall.doorId : null, currentHit);
         const crime = state.players[LOCAL_PLAYER_ID]?.crime;
         if (npcManager && crime && !currentHit?.actionable) {

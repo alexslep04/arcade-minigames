@@ -456,4 +456,39 @@ describe('walk-up dice bets (placeDiceBet / clearDiceBets / rollDiceBets)', () =
     expect(cash(expired)).toBe(1000);
     expect(pending(expired)).toEqual([]);
   });
+  it('CLOCK_OUT with quota met refunds pending dice and roulette chips before carryover', () => {
+    let s: GameState = { ...makeShiftState(1000), tickets: 500, quota: 500 };
+    s = placeDiceBet(s, LOCAL_PLAYER_ID, 'under_7', 50);
+    s = placeDiceBet(s, LOCAL_PLAYER_ID, 'exact_7', 100);
+    s = dispatch(s, {
+      type: 'ROULETTE_PLACE_BET',
+      playerId: LOCAL_PLAYER_ID,
+      betType: 'red',
+      amountCents: 200,
+    });
+    expect(cash(s)).toBe(650);
+    const out = dispatch(s, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+    expect(out.phase).toBe('report');
+    expect(pending(out)).toEqual([]);
+    expect(out.players[LOCAL_PLAYER_ID].roulette.pendingBets).toEqual([]);
+    // 50% carryover of the fully refunded $10.00, not of $6.50.
+    expect(cash(out)).toBe(500);
+    expect(out.lastReport?.cashCarriedOverCents).toBe(500);
+  });
+
+  it('TICK_TIMER expiry refunds pending dice and roulette chips exactly once', () => {
+    let s: GameState = { ...makeShiftState(1000), tickets: 500, quota: 500 };
+    s = placeDiceBet(s, LOCAL_PLAYER_ID, 'over_7', 100);
+    s = dispatch(s, {
+      type: 'ROULETTE_PLACE_BET',
+      playerId: LOCAL_PLAYER_ID,
+      betType: 'black',
+      amountCents: 100,
+    });
+    expect(cash(s)).toBe(800);
+    const expired = dispatch(s, { type: 'TICK_TIMER', deltaSeconds: s.timeRemainingSeconds + 5 });
+    expect(pending(expired)).toEqual([]);
+    expect(expired.players[LOCAL_PLAYER_ID].roulette.pendingBets).toEqual([]);
+    expect(cash(expired)).toBe(500);
+  });
 });

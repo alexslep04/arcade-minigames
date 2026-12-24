@@ -1611,6 +1611,31 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
+  it('updateRestroomDoorTraffic: a guard in the doorway holds an open outer door but never opens a closed one', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { world } = await buildArcade();
+      const far = { x: 0, z: 0 };
+      const open = () => world.getDoorOpenStates().restroom_door;
+      const guardInDoorway = { x: -30.5, z: -10.5 };
+
+      // A guard alone in the doorway never opens the closed door.
+      world.updateRestroomDoorTraffic([], far, [guardInDoorway]);
+      expect(open()).toBe(false);
+
+      // A customer opens it; once the customer leaves, the guard in the swing keeps it open.
+      world.updateRestroomDoorTraffic([{ x: -30, z: -10.5 }], far, []);
+      expect(open()).toBe(true);
+      world.updateRestroomDoorTraffic([{ x: -20, z: -10.5 }], far, [guardInDoorway]);
+      expect(open()).toBe(true);
+      // A guard further than 1.2 m from the doorway centre does not hold it.
+      world.updateRestroomDoorTraffic([], far, [{ x: -28.5, z: -10.5 }]);
+      expect(open()).toBe(false);
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
   it('updateRestroomDoorTraffic opens the outer door for a nearby customer, closes it after, never on the player, and respects a player-opened door', async () => {
     const mockDoc = createMock2dDocument();
     try {

@@ -4,7 +4,7 @@ import { createInitialState } from '../../src/sim/engine';
 import type { GameState } from '../../src/sim/types';
 import { DISGUISES } from '../../src/sim/wardrobe';
 import { HudView } from '../../src/ui/hud';
-import { buildInventoryView } from '../../src/ui/inventoryModel';
+import { buildInventoryView, stallChangeHint } from '../../src/ui/inventoryModel';
 import { InventoryModal } from '../../src/ui/inventoryModal';
 import { createContainer } from './mockDom';
 
@@ -183,5 +183,24 @@ describe('HUD hint', () => {
     hud.update(state, LOCAL_PLAYER_ID, null, false, { hint: null });
     expect(hint.textContent).toBe('');
     expect(hint.classList.contains('is-hidden')).toBe(true);
+  });
+});
+
+describe('stallChangeHint', () => {
+  const baseWardrobe = () => createInitialState(() => 0.5).players[LOCAL_PLAYER_ID].wardrobe;
+  const otherId = (Object.keys(DISGUISES) as (keyof typeof DISGUISES)[]).find(id => id !== 'default')!;
+
+  it('is null outside a stall', () => {
+    const wardrobe = { ...baseWardrobe(), unlocked: [...baseWardrobe().unlocked, otherId] };
+    expect(stallChangeHint(false, wardrobe, 'I')).toBeNull();
+  });
+  it('is null in a stall when only the default outfit is owned', () => {
+    const wardrobe = baseWardrobe();
+    expect(wardrobe.unlocked).toEqual(['default']);
+    expect(stallChangeHint(true, wardrobe, 'I')).toBeNull();
+  });
+  it('names the inventory key in a stall when another disguise is owned', () => {
+    const wardrobe = { ...baseWardrobe(), unlocked: [...baseWardrobe().unlocked, otherId] };
+    expect(stallChangeHint(true, wardrobe, 'I')).toBe('Press [I] to change disguise');
   });
 });

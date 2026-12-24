@@ -583,6 +583,8 @@ interface InteractiveDoorEntry {
   playerOpen: boolean;
   /** Last traffic update saw a customer within OUTER_DOOR_NPC_RADIUS_M (outer doors only). */
   npcNear: boolean;
+  /** A security guard stands in the swing (holds an open door; never opens it). */
+  guardInSwing: boolean;
   /** Stall doors: occupied by an NPC; toggles are ignored. */
   locked: boolean;
   outer: boolean;
@@ -1575,6 +1577,7 @@ export class ArcadeWorld {
       isOpen: false,
       playerOpen: false,
       npcNear: false,
+      guardInSwing: false,
       locked: false,
       outer: true,
     });
@@ -2029,6 +2032,7 @@ export class ArcadeWorld {
           isOpen: false,
           playerOpen: false,
           npcNear: false,
+      guardInSwing: false,
           locked: false,
           outer: false,
         });
@@ -3154,6 +3158,7 @@ export class ArcadeWorld {
         npcNear: entry.npcNear,
         playerInSwing:
           Math.hypot(player.x - center.x, player.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M,
+        guardInSwing: entry.guardInSwing,
         currentlyOpen: entry.isOpen,
       });
     } else {
@@ -3192,23 +3197,28 @@ export class ArcadeWorld {
   /**
    * Customer traffic for the outer restroom doors: a customer within 2.0 m of
    * the doorway centre holds the door open, and an open door never closes
-   * while the player stands within 1.2 m. Guards are never passed in, so they
-   * cannot open a door; they only read the live door state through canWalk.
+   * while the player or a security guard stands within 1.2 m. Guards never
+   * open a closed door (they read the live door state through canWalk); a
+   * guard in the swing only keeps an already-open door from shutting on it.
    */
   updateRestroomDoorTraffic(
     agents: readonly { x: number; z: number }[],
     player: { x: number; z: number },
+    guards: readonly { x: number; z: number }[] = [],
   ): void {
     for (const [id, center] of Object.entries(OUTER_DOORWAY_CENTERS)) {
       const entry = this.doors.get(id as DoorInteractableId);
       if (!entry) continue;
       entry.npcNear = agents.some(a =>
         Math.hypot(a.x - center.x, a.z - center.z) <= OUTER_DOOR_NPC_RADIUS_M);
+      entry.guardInSwing = guards.some(g =>
+        Math.hypot(g.x - center.x, g.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M);
       const open = resolveOuterDoorOpen({
         playerOpen: entry.playerOpen,
         npcNear: entry.npcNear,
         playerInSwing:
           Math.hypot(player.x - center.x, player.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M,
+        guardInSwing: entry.guardInSwing,
         currentlyOpen: entry.isOpen,
       });
       if (open === entry.isOpen) continue;

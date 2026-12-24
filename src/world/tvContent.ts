@@ -132,7 +132,8 @@ export function wantedPosterCard(disguiseId: DisguiseId): TvCard {
 /**
  * Every TV's card for this frame. While the worn outfit is wanted or guards
  * are pursuing, all TVs show the poster of the known look (a pursuit with no
- * wanted entry falls back to the worn outfit); otherwise each TV rotates.
+ * wanted entry falls back to the worn outfit); otherwise, and always outside
+ * the shift phase, each TV rotates.
  */
 export function tvFeed(
   state: GameState,
@@ -140,7 +141,8 @@ export function tvFeed(
   ctx: { pursued: boolean; elapsedSeconds: number },
   tvCount = 8,
 ): TvFeed {
-  const wardrobe = state.players[playerId]?.wardrobe;
+  // The poster is a shift-only alert; the report screen goes back to normal cards.
+  const wardrobe = state.phase === 'shift' ? state.players[playerId]?.wardrobe : undefined;
   if (wardrobe) {
     const outfitWanted = wardrobe.wantedOutfitsThisShift.includes(wardrobe.equipped);
     if (outfitWanted || ctx.pursued) {

@@ -369,8 +369,9 @@ export function isBankrupt(state: GameState, playerId: PlayerId): boolean {
 }
 
 /**
- * Settles V2C-3A wagers left open when the shift clock expires:
- * Casino War tie and Three-Card Monte stakes are refunded; a bought scratch
+ * Settles wagers left open when the shift ends (clock expiry or CLOCK_OUT):
+ * pending Roulette / walk-up Dice chips, Casino War tie and Three-Card Monte
+ * stakes are refunded; a bought scratch
  * ticket has a predetermined prize, so it is auto-scratched and credited once.
  */
 function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
@@ -385,6 +386,30 @@ function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
         ...next.shiftStats,
         casinoNetCents: next.shiftStats.casinoNetCents + refund,
       },
+    };
+  }
+  // Walk-up Roulette and Dice chips still on the felt go back to the pocket
+  // (same as DICE_CLEAR_BETS / ROULETTE_CLEAR_BETS) before carryover is computed.
+  const rouletteRefund = next.roulette.pendingBets.reduce(
+    (sum, bet) => sum + bet.amountCents,
+    0,
+  );
+  if (rouletteRefund > 0) {
+    next = {
+      ...next,
+      cashCents: next.cashCents + rouletteRefund,
+      roulette: { ...next.roulette, pendingBets: [] },
+    };
+  }
+  const diceRefund = next.highLowDice.pendingBets.reduce(
+    (sum, bet) => sum + bet.amountCents,
+    0,
+  );
+  if (diceRefund > 0) {
+    next = {
+      ...next,
+      cashCents: next.cashCents + diceRefund,
+      highLowDice: { ...next.highLowDice, pendingBets: [] },
     };
   }
   if (next.threeCardMonte.phase === 'picking') {
@@ -704,7 +729,8 @@ export function dispatch(
         };
       }
 
-      // Timer hit 0: return any unfinished Blackjack, Roulette & walk-up Dice bets and evaluate the shift.
+      // Timer hit 0: return any unfinished Blackjack bet and evaluate the shift
+      // (Roulette / walk-up Dice chips are refunded in settleUnresolvedCasinoWagers).
       // V2C-3A: refund a Casino War tie / Monte stake; auto-scratch a bought ticket.
       const settledPlayers: Record<PlayerId, PlayerState> = {};
       for (const [id, rawPlayer] of Object.entries(state.players)) {
@@ -713,18 +739,9 @@ export function dispatch(
           player.blackjack.phase === 'player_turn' && player.blackjack.betCents > 0
             ? player.blackjack.betCents
             : 0;
-        const rouletteRefund = player.roulette.pendingBets.reduce(
-          (sum, bet) => sum + bet.amountCents,
-          0,
-        );
-        const diceRefund = player.highLowDice.pendingBets.reduce(
-          (sum, bet) => sum + bet.amountCents,
-          0,
-        );
-
         settledPlayers[id] = {
           ...player,
-          cashCents: player.cashCents + bjRefund + rouletteRefund + diceRefund,
+          cashCents: player.cashCents + bjRefund,
           blackjack:
             bjRefund > 0
               ? {
@@ -737,17 +754,6 @@ export function dispatch(
                   payoutCents: 0,
                 }
               : player.blackjack,
-          roulette:
-            rouletteRefund > 0
-              ? {
-                  ...player.roulette,
-                  pendingBets: [],
-                }
-              : player.roulette,
-          highLowDice:
-            diceRefund > 0
-              ? { ...player.highLowDice, pendingBets: [] }
-              : player.highLowDice,
           activeMachine: null,
         };
       }

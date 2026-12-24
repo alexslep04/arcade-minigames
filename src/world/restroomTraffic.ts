@@ -14,7 +14,10 @@ export const ALL_STALL_DOOR_IDS: readonly StallDoorId[] = [
 export const RESTROOM_VISIT_CHANCE = 0.12;
 /** A customer within this distance of a doorway centre holds the outer door open. */
 export const OUTER_DOOR_NPC_RADIUS_M = 2.0;
-/** An open outer door never closes while the player is this close to the doorway centre. */
+/**
+ * An open outer door never closes while the player, or a security guard, is
+ * this close to the doorway centre. Guards only ever hold an already-open door.
+ */
 export const OUTER_DOOR_PLAYER_CLEAR_M = 1.2;
 /** An NPC never closes a stall door while the player is this close to its centre. */
 export const STALL_DOOR_PLAYER_CLEAR_M = 0.9;
@@ -27,9 +30,12 @@ export function resolveOuterDoorOpen(i: {
   playerOpen: boolean;
   npcNear: boolean;
   playerInSwing: boolean;
+  /** A guard in the swing holds an open door open; it never opens a closed one. */
+  guardInSwing?: boolean;
   currentlyOpen: boolean;
 }): boolean {
-  return i.playerOpen || i.npcNear || (i.currentlyOpen && i.playerInSwing);
+  return i.playerOpen || i.npcNear ||
+    (i.currentlyOpen && (i.playerInSwing || i.guardInSwing === true));
 }
 
 /** Tracks which NPC has reserved or is occupying each stall, and the player's stall. */

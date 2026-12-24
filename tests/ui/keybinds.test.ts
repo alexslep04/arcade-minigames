@@ -47,7 +47,9 @@ describe('keybinds defaults', () => {
     expect(KEY_ACTIONS.map((a) => a.id)).toEqual(Object.keys(DEFAULT_KEY_BINDINGS));
     expect(KEYBINDS_STORAGE_KEY).toBe('payToWork.keybinds');
     expect(KEYBINDS_VERSION).toBe(1);
-    expect([...RESERVED_CODES].sort()).toEqual(['Escape', 'MetaLeft', 'MetaRight']);
+    expect([...RESERVED_CODES].sort()).toEqual([
+      'AltLeft', 'AltRight', 'ControlLeft', 'ControlRight', 'Escape', 'MetaLeft', 'MetaRight', 'Tab',
+    ]);
   });
 });
 
@@ -64,8 +66,10 @@ describe('rebind', () => {
     expect(next).toEqual({ ...DEFAULT_KEY_BINDINGS, interact: 'KeyF' });
   });
 
-  it('ignores Escape, Meta keys and empty codes', () => {
-    for (const code of ['Escape', 'MetaLeft', 'MetaRight', '']) {
+  it('ignores Escape, Meta, Tab, Ctrl, Alt keys and empty codes', () => {
+    for (const code of [
+      'Escape', 'MetaLeft', 'MetaRight', 'Tab', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', '',
+    ]) {
       expect(rebind(DEFAULT_KEY_BINDINGS, 'interact', code)).toBe(DEFAULT_KEY_BINDINGS);
     }
   });
@@ -168,6 +172,11 @@ describe('loadKeyBindings / saveKeyBindings', () => {
     ['empty entry', { version: 1, bindings: { ...DEFAULT_KEY_BINDINGS, interact: '' } }],
     ['missing entry', { version: 1, bindings: { moveForward: 'KeyW' } }],
     ['reserved code', { version: 1, bindings: { ...DEFAULT_KEY_BINDINGS, interact: 'Escape' } }],
+    ['stored Tab', { version: 1, bindings: { ...DEFAULT_KEY_BINDINGS, interact: 'Tab' } }],
+    ['stored ControlLeft', { version: 1, bindings: { ...DEFAULT_KEY_BINDINGS, sprint: 'ControlLeft' } }],
+    ['stored ControlRight', { version: 1, bindings: { ...DEFAULT_KEY_BINDINGS, jump: 'ControlRight' } }],
+    ['stored AltLeft', { version: 1, bindings: { ...DEFAULT_KEY_BINDINGS, inventory: 'AltLeft' } }],
+    ['stored AltRight', { version: 1, bindings: { ...DEFAULT_KEY_BINDINGS, inventory: 'AltRight' } }],
     ['duplicates', { version: 1, bindings: { ...DEFAULT_KEY_BINDINGS, interact: 'KeyW' } }],
     ['normalised duplicates', { version: 1, bindings: { ...DEFAULT_KEY_BINDINGS, jump: 'ShiftRight' } }],
   ])('falls back to defaults for %s', (_name, payload) => {
