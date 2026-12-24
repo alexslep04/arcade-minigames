@@ -862,10 +862,10 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(state.phase).toBe('shift');
 
     state = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 100 });
-    expect(state.timeRemainingSeconds).toBe(380);
+    expect(state.timeRemainingSeconds).toBe(SHIFT_DURATION_SECONDS - 100);
     expect(state.phase).toBe('shift');
 
-    state = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 400 });
+    state = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: SHIFT_DURATION_SECONDS - 100 });
     expect(state.timeRemainingSeconds).toBe(0);
     expect(state.phase).toBe('fired');
     expect(state.lastReport?.quotaMet).toBe(false);
@@ -1216,7 +1216,7 @@ describe('cabinet records and daily challenge', () => {
     const action = { type: 'NPC_MACHINE_SESSION', slotIndex: 3 } as const;
     const state = recordShift();
     expect(dispatch(state, action, () => 0.999999).cabinetRecords[3]).toBe(95);
-    expect(dispatch(state, action, () => 0)).toBe(state);
+    expect(dispatch(state, action, () => 0).cabinetRecords).toBe(state.cabinetRecords);
     expect(dispatch(state, { ...action, slotIndex: 42 }, () => 0.999999)).toBe(state);
     const preShift: GameState = { ...state, phase: 'pre_shift' };
     expect(dispatch(preShift, action, () => 0.999999)).toBe(preShift);

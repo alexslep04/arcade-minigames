@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { selectEmployeeTitle, buildShiftReport } from '../../src/sim/report';
 import { createInitialState } from '../../src/sim/engine';
-import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID, SHIFT_DURATION_SECONDS } from '../../src/sim/config';
 import type { MachineId, PlayerShiftStats } from '../../src/sim/types';
 
 function emptyMachines(
@@ -132,12 +132,12 @@ describe('selectEmployeeTitle deterministic priority', () => {
     expect(selectEmployeeTitle(stats, 500, 525, 400)).toBe('Bare Minimum');
   });
 
-  it('8. selects Clock Watcher when timeRemainingSeconds > SHIFT_DURATION_SECONDS / 2 (240s)', () => {
+  it('8. selects Clock Watcher when timeRemainingSeconds > SHIFT_DURATION_SECONDS / 2', () => {
     const stats = makeStats({
       machineTickets: emptyMachines({ snake: 300, brick_breaker: 300 }),
       ticketsEarned: 600,
     });
-    expect(selectEmployeeTitle(stats, 500, 600, 241)).toBe('Clock Watcher');
+    expect(selectEmployeeTitle(stats, 500, 600, SHIFT_DURATION_SECONDS / 2 + 1)).toBe('Clock Watcher');
   });
 
   it('9. falls back to Adequate Cog when no higher rule matches', () => {
@@ -145,7 +145,7 @@ describe('selectEmployeeTitle deterministic priority', () => {
       machineTickets: emptyMachines({ snake: 300, brick_breaker: 300 }),
       ticketsEarned: 600,
     });
-    expect(selectEmployeeTitle(stats, 500, 600, 240)).toBe('Adequate Cog');
+    expect(selectEmployeeTitle(stats, 500, 600, SHIFT_DURATION_SECONDS / 2)).toBe('Adequate Cog');
   });
 });
 

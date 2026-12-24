@@ -28,8 +28,8 @@ import {
 } from '../../src/sim/config';
 
 describe('sim config', () => {
-  it('sets shift duration to 8 minutes (480s)', () => {
-    expect(SHIFT_DURATION_SECONDS).toBe(480);
+  it('sets shift duration to 12 minutes (720s)', () => {
+    expect(SHIFT_DURATION_SECONDS).toBe(720);
   });
 
   it('matches V2C steeper quota and budget table for shifts 1-10', () => {

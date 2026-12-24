@@ -112,6 +112,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
     next = {
       ...player,
       cashCents: Math.max(0, player.cashCents - crime.stolenCashCents),
+      staff: { ...player.staff, jobCashCents: 0 },
       wardrobe: { ...wardrobe, clawPaid: false },
       crime: {
         ...crime,

@@ -8,7 +8,15 @@ import type {
   UpgradeId,
 } from './types';
 
-export const SHIFT_DURATION_SECONDS = 480;
+export const SHIFT_DURATION_SECONDS = 720;
+export const COIN_BOX_START_CENTS = 200;
+export const COIN_BOX_NPC_SESSION_CENTS = 100;
+export const HOPPER_START_TICKETS = 120;
+export const HOPPER_PULL_CAP_RATE = 0.4;
+export const BOOST_RUNS = 3;
+export const BOOST_PAYOUT_MULTIPLIER = 1.5;
+export const BREAKDOWN_INTERVAL_SECONDS = [120, 180] as const;
+export const MAX_BROKEN_CABINETS = 3;
 export const CLAW_MACHINE_TICKET_COST = 150;
 export const CLAW_PLUSHIE_REFUND = 75;
 export const SHAKEDOWN_PASS_FEE_RATE = 0.10;

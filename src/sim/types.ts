@@ -293,7 +293,29 @@ export interface NpcPocket {
   amount: number;
 }
 
+/** Per-cabinet economy; every array is parallel to `machineSlotAssignment`. */
+export interface CabinetEconomyState {
+  coinBoxCents: number[];
+  hopperTickets: number[];
+  hopperPulledTickets: number[];
+  broken: boolean[];
+  boostRunsLeft: number[];
+  /** `timeRemainingSeconds` at which the next breakdown is due. */
+  nextBreakdownAtSeconds: number;
+}
+
+/** Run-persistent staff items, plus the coin-box cash carried for delivery. */
+export interface StaffState {
+  toolkit: boolean;
+  cabinetKey: boolean;
+  overrideCards: number;
+  jobCashCents: number;
+}
+
+export type TamperAction = 'skim' | 'pull' | 'boost' | 'wipe';
+
 export interface PlayerState {
+  staff: StaffState;
   wardrobe: {
     unlocked: DisguiseId[];
     equipped: DisguiseId;
@@ -362,6 +384,7 @@ export interface GameState {
   machineSlotAssignment: MachineId[];
   /** Today's best raw score per cabinet slot, parallel to `machineSlotAssignment`. */
   cabinetRecords: number[];
+  cabinets: CabinetEconomyState;
   dailyChallenge: DailyChallenge;
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
@@ -396,6 +419,7 @@ export type Action =
       forfeited?: boolean;
     }
   | { type: 'NPC_MACHINE_SESSION'; slotIndex: number }
+  | { type: 'CABINET_TAMPER'; playerId: PlayerId; slotIndex: number; tamper: TamperAction }
   | { type: 'START_RUN' }
   | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId }
   | { type: 'START_SHIFT'; playerId: PlayerId }

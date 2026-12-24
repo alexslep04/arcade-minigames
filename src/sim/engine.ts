@@ -1,3 +1,11 @@
+import {
+  addNpcSessionCoins,
+  applyTamper,
+  boostedTickets,
+  consumeBoostRun,
+  createCabinetEconomy,
+  stepBreakdowns,
+} from './cabinets';
 import { applyCrime, createCrimeState, resolveShakedown } from './crime';
 import { applyWardrobe, createWardrobe } from './wardrobe';
 import {
@@ -204,6 +212,7 @@ function createPlayerState(
   return {
     id,
     cashCents,
+    staff: { toolkit: true, cabinetKey: true, overrideCards: 0, jobCashCents: 0 },
     blackjack: createInitialBlackjackState(),
     wardrobe: createWardrobe(),
     crime: createCrimeState(),
@@ -228,6 +237,9 @@ export function createInitialState(rng: () => number = Math.random): GameState {
   const machineSlotAssignment = createShuffledMachineSlotAssignment(rng);
   const cabinetRecords = createCabinetRecords(machineSlotAssignment);
   const dailyChallenge = pickDailyChallenge(null, rng);
+  const player = createPlayerState(LOCAL_PLAYER_ID, schedule.baseBudgetCents, rng);
+  // Drawn after every other roll so seeded runs keep their values.
+  const cabinets = createCabinetEconomy(machineSlotAssignment.length, rng);
   return {
     phase: 'pre_shift',
     shift: 1,
@@ -240,6 +252,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     jackpotMachineId: null,
     machineSlotAssignment,
     cabinetRecords,
+    cabinets,
     dailyChallenge,
     upgrades: {
       ticket_printer: 0,
@@ -254,11 +267,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     teamArcadePlaysThisShift: 0,
     teamMachinePlaysThisShift: createEmptyMachineRecord(),
     players: {
-      [LOCAL_PLAYER_ID]: createPlayerState(
-        LOCAL_PLAYER_ID,
-        schedule.baseBudgetCents,
-        rng,
-      ),
+      [LOCAL_PLAYER_ID]: player,
     },
     lastReport: null,
     totalTicketsEarned: 0,
@@ -450,7 +459,26 @@ function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
   return next;
 }
 
-function evaluateShift(state: GameState, playerId: PlayerId): GameState {
+/** Slots that must not break down because a job points at them (filled in by jobs). */
+function jobProtectedSlots(_state: GameState): Set<number> {
+  return new Set<number>();
+}
+
+/** Carried job cash that was never delivered ends up in the player's pocket. */
+function pocketJobCash(state: GameState): GameState {
+  const players: Record<PlayerId, PlayerState> = {};
+  for (const [id, player] of Object.entries(state.players)) {
+    players[id] = {
+      ...player,
+      cashCents: player.cashCents + player.staff.jobCashCents,
+      staff: { ...player.staff, jobCashCents: 0 },
+    };
+  }
+  return { ...state, players };
+}
+
+function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
+  const state = pocketJobCash(endingState);
   const passed = state.tickets >= state.quota;
 
   if (passed) {
@@ -524,6 +552,9 @@ export function dispatch(
     case 'SECURITY_SHAKEDOWN_BEGIN':
     case 'SECURITY_SHAKEDOWN_RESOLVE':
       return applyCrime(state, action);
+
+    case 'CABINET_TAMPER':
+      return applyTamper(state, action);
 
     case 'START_RUN':
       return createInitialState(rng);
@@ -664,9 +695,18 @@ export function dispatch(
             action.machineId,
             priorPlays,
           );
-      const ticketsAwarded = useLiquidLuck
+      const luckyTickets = useLiquidLuck
         ? Math.round(rawTickets * LIQUID_LUCK_TICKET_MULTIPLIER)
         : rawTickets;
+      const boostSlot =
+        !forfeited &&
+        !active.wasFree &&
+        active.slotIndex !== undefined &&
+        state.cabinets.boostRunsLeft[active.slotIndex] > 0
+          ? active.slotIndex
+          : undefined;
+      const ticketsAwarded =
+        boostSlot === undefined ? luckyTickets : boostedTickets(luckyTickets);
 
       const refundChance =
         UPGRADES.spare_change.refundChanceByLevel[state.upgrades.spare_change] ??
@@ -729,6 +769,10 @@ export function dispatch(
         tickets: state.tickets + ticketsAwarded + challengeTickets,
         totalTicketsEarned: state.totalTicketsEarned + ticketsAwarded + challengeTickets,
         cabinetRecords,
+        cabinets:
+          boostSlot === undefined
+            ? state.cabinets
+            : consumeBoostRun(state.cabinets, boostSlot),
         dailyChallenge: challengeWon ? { ...dailyChallenge, awarded: true } : dailyChallenge,
         players: {
           ...state.players,
@@ -747,7 +791,8 @@ export function dispatch(
         action.slotIndex,
         rollNpcSessionScore(machineId, rng),
       );
-      return cabinetRecords === state.cabinetRecords ? state : { ...state, cabinetRecords };
+      const cabinets = addNpcSessionCoins(state.cabinets, action.slotIndex);
+      return { ...state, cabinetRecords, cabinets };
     }
 
     case 'CLOCK_OUT': {
@@ -780,9 +825,15 @@ export function dispatch(
       }
       const nextTime = Math.max(0, state.timeRemainingSeconds - action.deltaSeconds);
       if (nextTime > 0) {
+        const protectedSlots = jobProtectedSlots(state);
+        for (const player of Object.values(state.players)) {
+          const slot = player.activeMachine?.slotIndex;
+          if (slot !== undefined) protectedSlots.add(slot);
+        }
         return {
           ...state,
           timeRemainingSeconds: nextTime,
+          cabinets: stepBreakdowns(state, nextTime, protectedSlots, rng),
         };
       }
 
@@ -904,6 +955,9 @@ export function dispatch(
       }
 
       const machineSlotAssignment = createShuffledMachineSlotAssignment(rng);
+      const dailyChallenge = pickDailyChallenge(state.dailyChallenge.machineId, rng);
+      // Drawn after every other roll so seeded runs keep their values.
+      const cabinets = createCabinetEconomy(machineSlotAssignment.length, rng);
 
       return {
         ...state,
@@ -917,7 +971,8 @@ export function dispatch(
         jackpotMachineId,
         machineSlotAssignment,
         cabinetRecords: createCabinetRecords(machineSlotAssignment),
-        dailyChallenge: pickDailyChallenge(state.dailyChallenge.machineId, rng),
+        cabinets,
+        dailyChallenge,
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),
         players: updatedPlayers,
