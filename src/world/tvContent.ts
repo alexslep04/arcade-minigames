@@ -1,4 +1,5 @@
 import { DAILY_CHALLENGE_REWARD_TICKETS, DRINKS, EVENTS, MACHINES, UPGRADES } from '../sim/config';
+import { openJobCount } from '../sim/jobs';
 import type { DisguiseId, GameState, MachineId, PlayerId, PlayerState } from '../sim/types';
 import { DISGUISES } from '../sim/wardrobe';
 
@@ -10,7 +11,9 @@ import { DISGUISES } from '../sim/wardrobe';
 export const TV_CARD_SECONDS = 8;
 
 export interface TvCard {
-  kind: 'shift' | 'jackpot' | 'specials' | 'news' | 'upgrades' | 'challenge' | 'records' | 'wanted';
+  kind:
+    | 'shift' | 'jackpot' | 'specials' | 'news' | 'upgrades' | 'challenge' | 'records'
+    | 'help_wanted' | 'tech_difficulties' | 'wanted';
   title: string;
   lines: string[];
   accent: string;
@@ -39,7 +42,11 @@ export const ARCADE_HEADLINES: readonly string[] = [
 
 const formatDollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
-/** The rotating cards: shift, jackpot, specials, news, upgrades, challenge and records, in that order. */
+/**
+ * The rotating cards: shift, jackpot, specials, news, upgrades, challenge and
+ * records, in that order, then Help Wanted (open jobs during a shift) and
+ * Technical Difficulties (broken cabinets) while they apply.
+ */
 export function buildTvCards(state: GameState, _playerId: PlayerId): TvCard[] {
   const shift: TvCard = state.phase === 'shift'
     ? {
@@ -110,7 +117,31 @@ export function buildTvCards(state: GameState, _playerId: PlayerId): TvCard[] {
     accent: '#56f4df',
   };
 
-  return [shift, jackpot, specials, news, upgrades, challenge, records];
+  const cards = [shift, jackpot, specials, news, upgrades, challenge, records];
+
+  const openJobs = state.phase === 'shift' ? openJobCount(state) : 0;
+  if (openJobs > 0) {
+    cards.push({
+      kind: 'help_wanted',
+      title: 'HELP WANTED',
+      lines: [`${openJobs} JOBS OPEN — SEE THE JOB BOARD`],
+      accent: '#ff8c42',
+    });
+  }
+
+  const broken = state.machineSlotAssignment
+    .filter((_, slot) => state.cabinets.broken[slot])
+    .slice(0, 3);
+  if (broken.length > 0) {
+    cards.push({
+      kind: 'tech_difficulties',
+      title: 'TECHNICAL DIFFICULTIES',
+      lines: broken.map(id => `${MACHINES[id].name} — OUT OF ORDER`),
+      accent: '#ff5c5c',
+    });
+  }
+
+  return cards;
 }
 
 /** The best `count` cabinet records, one per distinct game; ties go to the lower slot. */

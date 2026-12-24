@@ -416,15 +416,21 @@ function drawInfoCard(ctx: CanvasRenderingContext2D, card: TvCard): void {
   const title = wrapText(ctx, card.title, maxWidth).slice(0, 2);
   title.forEach((line, i) => ctx.fillText(line, 32, 26 + i * 48, maxWidth));
 
-  ctx.font = '28px monospace';
   ctx.fillStyle = '#e8ecf5';
   let y = 26 + title.length * 48 + 18;
-  for (const text of card.lines) {
-    for (const line of wrapText(ctx, text, maxWidth)) {
-      if (y + 32 > H) return;
-      ctx.fillText(line, 32, y, maxWidth);
-      y += 36;
-    }
+  // Body text steps down a size when the wrapped lines would run off the screen.
+  let lines: string[] = [];
+  let step = 0;
+  for (const size of [28, 22]) {
+    ctx.font = `${size}px monospace`;
+    lines = card.lines.flatMap(text => wrapText(ctx, text, maxWidth));
+    step = size + 8;
+    if (y + (lines.length - 1) * step + size + 4 <= H) break;
+  }
+  for (const line of lines) {
+    if (y + step - 4 > H) return;
+    ctx.fillText(line, 32, y, maxWidth);
+    y += step;
   }
 }
 

@@ -211,6 +211,24 @@ describe('ArcadeTvManager', () => {
     manager.dispose();
   });
 
+  it('fits all three lines of the longest Technical Difficulties card on the canvas', () => {
+    const manager = new ArcadeTvManager(null);
+    const group = manager.addMount(MOUNTS[6]).getObjectByName('tv_0')!;
+    const ctx = ctxOf(group);
+    // Monospace advance: 0.6 em, so wrapping follows the font the card picks.
+    ctx.measureText.mockImplementation((text: string) =>
+      ({ width: text.length * Number(/(\d+)px/.exec(ctx.font)![1]) * 0.6 }));
+    const lines = ['Neon Air Hockey', 'Missile Command', 'Memory Matrix'].map(n => `${n} — OUT OF ORDER`);
+    manager.update({
+      cards: [{ kind: 'tech_difficulties', title: 'TECHNICAL DIFFICULTIES', lines, accent: '#ff5c5c' }],
+      portrait: null,
+    });
+    const drawn = ctx.fillText.mock.calls.map(([text]) => text).join(' ');
+    for (const line of lines) expect(drawn).toContain(line);
+    for (const [, , y] of ctx.fillText.mock.calls) expect(y).toBeLessThan(288 - 20);
+    manager.dispose();
+  });
+
   it('renders the portrait once per wanted outfit and shows overlays only on wanted cards', () => {
     const renderer = stubRenderer();
     const portrait = new TvPortraitRenderer(renderer);
