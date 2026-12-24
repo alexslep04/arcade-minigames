@@ -1997,6 +1997,33 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         const hits = fixtures.filter(f => f.intersectsBox(inner));
         expect(hits.map(h => [h.min.toArray(), h.max.toArray()]), `tv_${i}`).toEqual([]);
       });
+      // Mount hardware (poles, canopies, yokes, links, wall plates, arms) clears the
+      // trusses and every other fixture too; a 5 mm inset ignores the ceiling and
+      // wall contacts where the canopy and plates sit flush.
+      const screenUnits = new Set<THREE.Object3D>();
+      for (const s of screens) s.traverse(o => screenUnits.add(o));
+      mounts.forEach((g, i) => {
+        for (const part of g.children) {
+          if (screenUnits.has(part) || !(part instanceof THREE.Mesh)) continue;
+          const inner = new THREE.Box3().setFromObject(part).expandByScalar(-0.005);
+          const hits = fixtures.filter(f => f.intersectsBox(inner));
+          expect(hits.map(h => [h.min.toArray(), h.max.toArray()]), `${ARCADE_TV_MOUNTS[i].id} ${part.name}`)
+            .toEqual([]);
+        }
+      });
+      // Each wall plate stands in front of its wall: never inside a solid, yet touching one.
+      const wallMounts = ARCADE_TV_MOUNTS.flatMap((m, i) => (m.kind === 'wall_arm' ? [mounts[i]] : []));
+      expect(wallMounts).toHaveLength(2);
+      const solidBox = (b: typeof staticBoxes[number]) => new THREE.Box3(
+        new THREE.Vector3(b.x - b.hx, b.y - b.hy, b.z - b.hz), new THREE.Vector3(b.x + b.hx, b.y + b.hy, b.z + b.hz));
+      const solids = staticBoxes.map(solidBox);
+      for (const g of wallMounts) {
+        const plate = new THREE.Box3().setFromObject(g.getObjectByName('tv_wall_plate')!);
+        expect(solids.filter(s => s.intersectsBox(plate.clone().expandByScalar(-0.001))), `${g.name} plate inside a wall`)
+          .toEqual([]);
+        expect(solids.some(s => s.intersectsBox(plate.clone().expandByScalar(0.005))), `${g.name} plate on its wall`)
+          .toBe(true);
+      }
       // Mounts never intersect one another.
       const mountBoxes = mounts.map(g => new THREE.Box3().setFromObject(g));
       mountBoxes.forEach((box, i) => mountBoxes.forEach((other, j) => {

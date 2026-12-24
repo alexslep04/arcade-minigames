@@ -322,12 +322,14 @@ const TV_PAIR_Y = 3.1; // screen centre; the tilted bezel bottom stays above 2.6
 export const ARCADE_TV_MOUNTS: readonly TvMount[] = [
   { id: 'tv_pair_lobby_west', kind: 'ceiling_pair', x: -11.8, z: -17.5, rotY: Math.PI / 2, screenY: TV_PAIR_Y },
   { id: 'tv_pair_lobby_east', kind: 'ceiling_pair', x: 9.8, z: -17.5, rotY: -Math.PI / 2, screenY: TV_PAIR_Y },
-  { id: 'tv_pair_hall_west', kind: 'ceiling_pair', x: -11.8, z: -9.2, rotY: Math.PI / 2, screenY: TV_PAIR_Y },
+  // Shifted 0.4 m north of the z = -9.2 truss (0.24 m deep) so the drop pole clears it.
+  { id: 'tv_pair_hall_west', kind: 'ceiling_pair', x: -11.8, z: -9.6, rotY: Math.PI / 2, screenY: TV_PAIR_Y },
   { id: 'tv_pair_hall_east', kind: 'ceiling_pair', x: 9.8, z: 11.8, rotY: -Math.PI / 2, screenY: TV_PAIR_Y },
   { id: 'tv_pair_west_wing', kind: 'ceiling_pair', x: -19.8, z: -19.8, rotY: 0, screenY: TV_PAIR_Y },
   { id: 'tv_pair_south_lounge', kind: 'ceiling_pair', x: -11.8, z: 16.5, rotY: Math.PI / 2, screenY: TV_PAIR_Y },
-  { id: 'tv_wall_token_tap', kind: 'wall_arm', x: -24.5, y: 3.1, z: 2.25 + 0.25, rotY: 0 },
-  { id: 'tv_wall_lucky_lounge', kind: 'wall_arm', x: 28.94 - 0.25, y: 3.1, z: 0, rotY: -Math.PI / 2 },
+  // Both wall arms stand 0.33 m off the wall face, so each 0.02 m plate sits flush on it.
+  { id: 'tv_wall_token_tap', kind: 'wall_arm', x: -24.5, y: 3.1, z: 2.17 + 0.33, rotY: 0 },
+  { id: 'tv_wall_lucky_lounge', kind: 'wall_arm', x: 29.0 - 0.33, y: 3.1, z: 0, rotY: -Math.PI / 2 },
 ];
 
 export const MANAGER_BOOTH_BOUNDS = {

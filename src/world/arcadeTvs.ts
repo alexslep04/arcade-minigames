@@ -40,7 +40,11 @@ const YOKE = { y: 0.5, width: 0.08, height: 0.05, depth: 2 * PAIR_OFFSET + 0.06 
 /** Housing top-rear (after tilt) up to the yoke underside, one link per screen. */
 const LINK = { bottom: 0.29, z: PAIR_OFFSET - 0.03 } as const;
 const POLE_RADIUS = 0.03;
-/** Wall arm: the plate's front face sits this far behind the screen centre. */
+/**
+ * Wall arm: the plate's front face sits this far behind the screen centre, so
+ * a wall-arm screen centre goes WALL_PLATE_FACE + 0.02 (plate depth) out from
+ * the wall face for the plate to sit flush on it.
+ */
 const WALL_PLATE_FACE = 0.31;
 const WALL_ARM_LENGTH = 0.25;
 const HOUSING = { width: 1.2, height: 0.6, depth: 0.08 } as const;
@@ -197,6 +201,23 @@ export class TvPortraitRenderer {
   }
 }
 
+/** Adds a named mesh at a local position under `parent` and returns it. */
+function addMesh(
+  parent: THREE.Object3D,
+  name: string,
+  geometry: THREE.BufferGeometry,
+  material: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = name;
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
 interface TvEntry {
   group: THREE.Group;
   ctx: CanvasRenderingContext2D;
@@ -273,13 +294,7 @@ export class ArcadeTvManager {
     group.name = mount.id;
     const g = this.geometries;
     const m = this.materials;
-    const add = (name: string, geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.name = name;
-      mesh.position.set(x, y, z);
-      group.add(mesh);
-      return mesh;
-    };
+    const add = addMesh.bind(null, group);
 
     if (mount.kind === 'ceiling_pair') {
       group.position.set(mount.x, mount.screenY, mount.z);
@@ -314,13 +329,7 @@ export class ArcadeTvManager {
     unit.name = `tv_${this.tvs.length}`;
     unit.position.set(x, 0, z);
     unit.rotation.set(TV_TILT_RAD, yaw, 0, 'YXZ');
-    const add = (name: string, geometry: THREE.BufferGeometry, material: THREE.Material, px: number, py: number, pz: number) => {
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.name = name;
-      mesh.position.set(px, py, pz);
-      unit.add(mesh);
-      return mesh;
-    };
+    const add = addMesh.bind(null, unit);
 
     add('tv_bezel', g.bezel, m.bezel, 0, 0, 0);
 
