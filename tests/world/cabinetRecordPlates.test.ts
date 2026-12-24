@@ -59,6 +59,15 @@ describe('CabinetRecordPlates', () => {
     expect(draws()).toEqual([3, 1, 3]);
   });
 
+  it('redraws the challenge plates without the star once the challenge is cleared', () => {
+    const records = [60, 60, 60];
+    plates.update(records, ASSIGNMENT, 'snake');
+    plates.update(records, ASSIGNMENT, null);
+    // Star + text, then text alone; the other game's plate is left as it was.
+    expect(draws()).toEqual([3, 1, 3]);
+    expect(ctxOf(plateOf(cabinets[0])).fillText.mock.calls.at(-1)![0]).toBe("TODAY'S BEST 60");
+  });
+
   it('re-parents on attach and forces a redraw', () => {
     plates.update([60, 60, 60], ASSIGNMENT, null);
     const plate = plateOf(cabinets[0]);

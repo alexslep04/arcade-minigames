@@ -1039,8 +1039,9 @@ async function bootstrap(): Promise<void> {
   };
 
   /**
-   * Any non-distracted customer within 8 m whose facing cone and raycast LOS
-   * reach the eye. Walls and closed doors already block LOS, so an open stall
+   * Any customer within 8 m whose facing cone and raycast LOS reach the eye,
+   * seated gamblers included; only machine players and stall users are
+   * excluded. Walls and closed doors already block LOS, so an open stall
    * door can be seen through from outside the restroom.
    */
   const findCustomerWitness = (eye: Vector3): string | null => {
@@ -2525,7 +2526,7 @@ async function bootstrap(): Promise<void> {
       world.setCabinetRecords(
         state.cabinetRecords,
         state.machineSlotAssignment,
-        state.dailyChallenge.machineId,
+        state.dailyChallenge.awarded ? null : state.dailyChallenge.machineId,
       );
 
       currentHit = world.update(
@@ -2566,7 +2567,7 @@ async function bootstrap(): Promise<void> {
           resolveEscort({ baseTickets: 0, completedNaturally: false }, true, 'Too slow — Security lost patience. ');
         } else {
           escortObjective = {
-            text: escortObjectiveText(MACHINES[escort.machineId].name),
+            text: formatPrompt(escortObjectiveText(MACHINES[escort.machineId].name), keyBindings),
             bearingRad: escortBearingRad(
               world.getCamera().getWorldDirection(new Vector3()),
               playerPos,

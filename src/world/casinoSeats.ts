@@ -70,6 +70,7 @@ export class SeatOccupancy {
   private playerSeat: string | null = null;
   private readonly holders = new Map<string, string>();
   private readonly occupied = new Set<string>();
+  private readonly taken = new Set<string>();
 
   setPlayerSeat(id: string | null): void {
     this.playerSeat = id;
@@ -114,8 +115,13 @@ export class SeatOccupancy {
     return this.holders.get(id) ?? null;
   }
 
-  /** Seats reserved or occupied by an NPC (never the player's own). */
+  /**
+   * Seats reserved or occupied by an NPC (never the player's own). The same Set
+   * is refilled on every call, so read it straight away and don't keep it.
+   */
   takenIds(): ReadonlySet<string> {
-    return new Set(this.holders.keys());
+    this.taken.clear();
+    for (const id of this.holders.keys()) this.taken.add(id);
+    return this.taken;
   }
 }

@@ -22,6 +22,12 @@ interface Plate {
 export class CabinetRecordPlates {
   private readonly geometry = new THREE.PlaneGeometry(0.7, 0.12);
   private readonly plates: Plate[];
+  /** Inputs of the last update; sim arrays are replaced, never mutated. */
+  private seen: {
+    records: readonly number[];
+    assignment: readonly MachineId[];
+    challengeMachineId: MachineId | null;
+  } | null = null;
 
   constructor(slotCount: number) {
     this.plates = Array.from({ length: slotCount }, () => {
@@ -45,6 +51,7 @@ export class CabinetRecordPlates {
     if (!plate) return;
     cabinet.add(plate.mesh);
     plate.lastKey = null;
+    this.seen = null;
   }
 
   update(
@@ -52,6 +59,14 @@ export class CabinetRecordPlates {
     assignment: readonly MachineId[],
     challengeMachineId: MachineId | null,
   ): void {
+    const seen = this.seen;
+    if (
+      seen &&
+      seen.records === records &&
+      seen.assignment === assignment &&
+      seen.challengeMachineId === challengeMachineId
+    ) return;
+    this.seen = { records, assignment, challengeMachineId };
     for (let i = 0; i < this.plates.length; i++) {
       const record = records[i];
       if (record === undefined) continue;

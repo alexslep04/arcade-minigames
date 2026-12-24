@@ -32,7 +32,8 @@ const graph = [
 async function setup() {
   const world = new InteractableManager();
   const caught = vi.fn();
-  const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, graph, world, caught);
+  const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, graph, world, caught,
+    undefined, undefined, () => 0);
   return { guards, world, caught, guard: guards.getAgents()[0] };
 }
 
@@ -156,7 +157,8 @@ it('refreshes the moving child of an already cached stall', async () => {
 async function setupGraph(nodes: { x: number; z: number; neighbors?: number[] }[]) {
   const world = new InteractableManager();
   const caught = vi.fn();
-  const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, world, caught);
+  const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, world, caught,
+    undefined, undefined, () => 0);
   return { guards, world, caught, guard: guards.getAgents()[0] };
 }
 
@@ -344,7 +346,8 @@ describe('guard humanoid rig', () => {
   async function realSetup() {
     const scene = new THREE.Scene();
     const world = new InteractableManager();
-    const guards = await SecurityGuardManager.create(scene, new AssetRegistry(), graph, world, vi.fn());
+    const guards = await SecurityGuardManager.create(scene, new AssetRegistry(), graph, world, vi.fn(),
+      undefined, undefined, () => 0);
     const mesh = scene.children[0];
     return { guards, scene, mesh, guard: guards.getAgents()[0],
       phase: () => (guards as unknown as { phases: number[] }).phases[0] };
@@ -812,7 +815,7 @@ describe('V3A guards: speed constants and door opening', () => {
         { x: 0, z: 0, neighbors: [1] },
         { x: 4, z: 0, neighbors: [0, 2] },
         { x: 4, z: 6, neighbors: [1] },
-      ], world, vi.fn());
+      ], world, vi.fn(), undefined, undefined, () => 0);
       expect(guards.pathDistance({ x: 0, z: 0 }, { x: 0, z: 6 })).toBeCloseTo(6);
       const wall = new THREE.Mesh(new THREE.BoxGeometry(6, 3, .2));
       wall.position.set(0, 1.5, 3);
