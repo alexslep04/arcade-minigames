@@ -11,8 +11,14 @@ import {
   type StallDoorId,
   type StallOccupancy,
 } from './restroomTraffic';
+import {
+  CASINO_VISIT_CHANCE,
+  rollGambleSeconds,
+  type CasinoSeatSpot,
+  type SeatOccupancy,
+} from './casinoSeats';
 
-export type NpcActivity = 'roaming' | 'playing_machine' | 'lounging' | 'using_stall';
+export type NpcActivity = 'roaming' | 'playing_machine' | 'lounging' | 'using_stall' | 'gambling';
 
 export type RestroomZone = 'west_restroom' | 'south_restroom';
 
@@ -48,6 +54,12 @@ export interface NpcRestroomContext {
   stallDoorCenter(id: StallDoorId): { x: number; z: number };
 }
 
+/** Spec 3.8: what a customer needs to gamble in a Lucky Lounge seat. */
+export interface NpcCasinoContext {
+  occupancy: SeatOccupancy;
+  spots: readonly CasinoSeatSpot[];
+}
+
 export interface MachineSpot {
   slotId: MachineSlotInteractableId;
   machineId: MachineId;
@@ -71,12 +83,14 @@ export interface NpcAgentState {
   targetStallId: StallDoorId | null;
   /** Stall just left: its door is closed behind the customer once clear of it. */
   exitingStallId: StallDoorId | null;
+  /** Casino spot reserved (walking to it) or occupied (gambling) by this NPC. */
+  targetSeatId: string | null;
   stateTimer: number;
   distracted: boolean;
   animPhase: number;
 }
 
-export const CUSTOMER_NPC_COUNT = 14;
+export const CUSTOMER_NPC_COUNT = 18;
 const WALK_SPEED_MPS = 1.6;
 const ARRIVAL_RADIUS_M = 0.15;
 const MACHINE_PICK_CHANCE = 0.55;
@@ -350,6 +364,82 @@ function abandonStall(
   }
 }
 
+/**
+ * Spec 3.8: reserves a free casino spot and routes to it through the nearest
+ * lounge node, the spot's aisle approach and its entry point.
+ */
+function tryStartCasinoVisit(
+  npc: NpcAgentState,
+  waypoints: readonly WaypointXZ[],
+  casino: NpcCasinoContext,
+  rng: () => number,
+): boolean {
+  const spot = casino.occupancy.pickFree(casino.spots, rng);
+  if (!spot || !casino.occupancy.reserve(spot.id, npc.id)) return false;
+  npc.targetSeatId = spot.id;
+  // Customers only enter the lounge through roamable nodes, never a restroom node.
+  let goal: number | undefined;
+  let best = Infinity;
+  waypoints.forEach((wp, index) => {
+    const distance = Math.hypot(wp.x - spot.approach.x, wp.z - spot.approach.z);
+    if (wp.zone === undefined && distance < best) {
+      best = distance;
+      goal = index;
+    }
+  });
+  assignNpcRoute(npc, spot.approach.x, spot.approach.z, null, null, waypoints, goal);
+  let last = npc.path.length > 0 ? npc.path[npc.path.length - 1] : { x: npc.targetX, z: npc.targetZ };
+  for (const point of [spot.entry, { x: spot.x, z: spot.z }]) {
+    if (Math.hypot(point.x - last.x, point.z - last.z) <= 1e-6) continue;
+    npc.path.push({ x: point.x, z: point.z });
+    last = point;
+  }
+  return true;
+}
+
+/** Drops a casino reservation or seat and roams off. */
+function leaveCasinoSeat(
+  npc: NpcAgentState,
+  waypoints: readonly WaypointXZ[],
+  casino: NpcCasinoContext | undefined,
+  rng: () => number,
+): void {
+  const id = npc.targetSeatId;
+  const spot = id !== null ? casino?.spots.find((candidate) => candidate.id === id) : undefined;
+  if (id !== null) casino?.occupancy.release(id, npc.id);
+  npc.targetSeatId = null;
+  npc.activity = 'roaming';
+  npc.distracted = false;
+  // On the spot: step back out the way we came in (entry, then the aisle
+  // approach) and route on from there, so the walk never cuts through a table.
+  const onSpot = spot !== undefined && Math.hypot(npc.x - spot.x, npc.z - spot.z) <= ARRIVAL_RADIUS_M;
+  const { x, z } = npc;
+  if (onSpot) {
+    npc.x = spot.approach.x;
+    npc.z = spot.approach.z;
+  }
+  const routed = pickFreeWaypoint(npc, waypoints, rng);
+  npc.x = x;
+  npc.z = z;
+  if (!routed) {
+    npc.targetX = npc.x;
+    npc.targetZ = npc.z;
+    npc.path = [];
+    return;
+  }
+  if (onSpot) {
+    const route = [spot.entry, spot.approach, { x: npc.targetX, z: npc.targetZ }, ...npc.path];
+    const deduped: WaypointXZ[] = [];
+    for (const point of route) {
+      const prev = deduped[deduped.length - 1] ?? { x: npc.x, z: npc.z };
+      if (Math.hypot(point.x - prev.x, point.z - prev.z) > 1e-6) deduped.push({ x: point.x, z: point.z });
+    }
+    npc.targetX = deduped[0]?.x ?? npc.x;
+    npc.targetZ = deduped[0]?.z ?? npc.z;
+    npc.path = deduped.slice(1);
+  }
+}
+
 function pickNextDestination(
   npc: NpcAgentState,
   waypoints: readonly WaypointXZ[],
@@ -358,8 +448,12 @@ function pickNextDestination(
   takenSlots: ReadonlySet<string> | undefined,
   rng: () => number,
   restroom?: NpcRestroomContext,
+  casino?: NpcCasinoContext,
 ): void {
   if (restroom && rng() < RESTROOM_VISIT_CHANCE && tryStartStallVisit(npc, waypoints, restroom, rng)) {
+    return;
+  }
+  if (casino && rng() < CASINO_VISIT_CHANCE && tryStartCasinoVisit(npc, waypoints, casino, rng)) {
     return;
   }
 
@@ -413,6 +507,7 @@ export function createCustomerNpcState(
     targetMachineId: null,
     targetStallId: null,
     exitingStallId: null,
+    targetSeatId: null,
     stateTimer: 0,
     distracted: false,
     animPhase: 0,
@@ -432,6 +527,7 @@ export function stepNpcAgent(
   takenSlots?: ReadonlySet<string>,
   rng: () => number = Math.random,
   restroom?: NpcRestroomContext,
+  casino?: NpcCasinoContext,
 ): MachineSlotInteractableId | null {
   if (dt <= 0) return null;
 
@@ -499,6 +595,7 @@ export function stepNpcAgent(
         takenSlots,
         rng,
         restroom,
+        casino,
       );
       return finishedSlotId;
     }
@@ -520,8 +617,15 @@ export function stepNpcAgent(
         takenSlots,
         rng,
         restroom,
+        casino,
       );
     }
+    return null;
+  }
+
+  if (npc.activity === 'gambling') {
+    npc.stateTimer -= dt;
+    if (npc.stateTimer <= 0) leaveCasinoSeat(npc, waypoints, casino, rng);
     return null;
   }
 
@@ -580,6 +684,22 @@ export function stepNpcAgent(
       return null;
     }
     abandonStall(npc, waypoints, restroom, rng);
+    return null;
+  }
+
+  if (npc.targetSeatId !== null) {
+    const id = npc.targetSeatId;
+    const spot = casino?.spots.find((candidate) => candidate.id === id);
+    if (casino && spot && casino.occupancy.occupy(id, npc.id)) {
+      npc.activity = 'gambling';
+      npc.stateTimer = rollGambleSeconds(rng);
+      npc.distracted = true;
+      npc.x = spot.x;
+      npc.z = spot.z;
+      npc.yaw = spot.yaw;
+      return null;
+    }
+    leaveCasinoSeat(npc, waypoints, casino, rng);
     return null;
   }
 
@@ -694,7 +814,7 @@ interface NpcEntry {
 }
 
 /**
- * Manages the 14 roaming/playing Customer NPCs and subtle idle animation for the Loan Shark.
+ * Manages the 18 roaming/playing/gambling Customer NPCs and subtle idle animation for the Loan Shark.
  */
 export class NpcManager {
   private readonly scene: THREE.Scene;
@@ -708,6 +828,10 @@ export class NpcManager {
   private readonly rng: () => number;
   /** Last restroom context passed to update, so turnToward can drop a reservation. */
   private restroom: NpcRestroomContext | undefined;
+  /** Last casino context passed to update: turnToward releases seats, poses look up spot kinds. */
+  private casino: NpcCasinoContext | undefined;
+  private seatKindsFor: readonly CasinoSeatSpot[] | null = null;
+  private readonly seatKinds = new Map<string, CasinoSeatSpot['kind']>();
 
   private constructor(
     scene: THREE.Scene,
@@ -799,11 +923,13 @@ export class NpcManager {
     dt: number,
     activePlayerCabinet: OccupiedCabinetId | null,
     restroom?: NpcRestroomContext,
+    casino?: NpcCasinoContext,
   ): readonly MachineSlotInteractableId[] {
     const finishedSlots: MachineSlotInteractableId[] = [];
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
     if (clampedDt <= 0) return finishedSlots;
     this.restroom = restroom;
+    this.casino = casino;
 
     const takenByOthers = new Set<string>();
 
@@ -824,6 +950,7 @@ export class NpcManager {
         takenByOthers,
         this.rng,
         restroom,
+        casino,
       );
       if (finishedSlotId !== null) finishedSlots.push(finishedSlotId);
 
@@ -850,6 +977,8 @@ export class NpcManager {
       position: new THREE.Vector3(state.x, 0, state.z),
       facing: new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)),
       isPlayingMachine: state.activity === 'playing_machine',
+      /** Spec 3.1/3.8: playing a machine or gambling in a casino seat. */
+      distracted: state.activity === 'playing_machine' || state.activity === 'gambling',
       inStall: state.activity === 'using_stall',
     }));
   }
@@ -876,8 +1005,9 @@ export class NpcManager {
   findWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
     filter?: (npc: NpcAgentState) => boolean): string | null {
     const witness = this.entries.find(({ state }) => {
-      // Customers inside a stall never witness, whatever their facing.
-      if (state.id === excludeId || state.distracted || state.activity === 'playing_machine' ||
+      // Customers inside a stall never witness, whatever their facing. Seated
+      // gamblers do, through their seat's facing cone (spec 3.8).
+      if (state.id === excludeId || state.activity === 'playing_machine' ||
           state.activity === 'using_stall' || (filter && !filter(state))) return false;
       const origin = new THREE.Vector3(state.x, 1.65, state.z);
       // Same 110 degree forward cone as the guards: customers facing away miss it.
@@ -904,6 +1034,10 @@ export class NpcManager {
     if (npc.targetStallId !== null) {
       this.restroom?.occupancy.release(npc.targetStallId, npc.id);
       npc.targetStallId = null;
+    }
+    if (npc.targetSeatId !== null) {
+      this.casino?.occupancy.release(npc.targetSeatId, npc.id);
+      npc.targetSeatId = null;
     }
     npc.yaw = Math.atan2(eye.x - npc.x, eye.z - npc.z);
     npc.activity = 'lounging';
@@ -1014,6 +1148,17 @@ export class NpcManager {
     this.loanSharkObject = null;
   }
 
+  /** The kind of the casino spot `id` in the last casino context, or null. */
+  private seatKindOf(id: string | null): CasinoSeatSpot['kind'] | null {
+    if (id === null || !this.casino) return null;
+    if (this.seatKindsFor !== this.casino.spots) {
+      this.seatKinds.clear();
+      for (const spot of this.casino.spots) this.seatKinds.set(spot.id, spot.kind);
+      this.seatKindsFor = this.casino.spots;
+    }
+    return this.seatKinds.get(id) ?? null;
+  }
+
   private applyVisualAnimation(entry: NpcEntry): void {
     const { state, mesh } = entry;
     const { leftLeg, rightLeg, leftArm, rightArm } = entry.rig;
@@ -1026,7 +1171,19 @@ export class NpcManager {
       return;
     }
 
-    if (state.activity === 'playing_machine') {
+    const seatKind = state.activity === 'gambling' ? this.seatKindOf(state.targetSeatId) : null;
+    if (seatKind === 'seat') {
+      // Seated at a table: thighs forward, hips dropped onto the stool, cards in hand.
+      mesh.position.set(state.x, -0.22, state.z);
+      if (leftLeg) leftLeg.rotation.x = -Math.PI / 2;
+      if (rightLeg) rightLeg.rotation.x = -Math.PI / 2;
+      const flick = Math.sin(state.animPhase * 3) * 0.08;
+      if (leftArm) leftArm.rotation.x = -0.5 + flick;
+      if (rightArm) rightArm.rotation.x = -0.5 - flick;
+      return;
+    }
+
+    if (state.activity === 'playing_machine' || state.activity === 'gambling') {
       const playBob = Math.abs(Math.sin(state.animPhase * 4)) * 0.015;
       mesh.position.set(state.x, playBob, state.z);
       if (leftLeg) leftLeg.rotation.x = 0;

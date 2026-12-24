@@ -28,6 +28,7 @@ import {
   type SlotInteractableId,
 } from '../../src/world/interactables';
 import { NpcManager } from '../../src/world/npcs';
+import type { CasinoSeatSpot } from '../../src/world/casinoSeats';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
@@ -1213,11 +1214,12 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       buildRoomShell: (s: THREE.Scene, p: unknown, i: InteractableManager) => void;
       buildZonePartitions: (s: THREE.Scene, p: unknown, i: InteractableManager, d: Map<string, unknown>) => void;
       populateArcade: (s: THREE.Scene, p: unknown, a: AssetRegistry, i: InteractableManager,
-        q: QuotaBoard, d: Map<string, unknown>) => Promise<{ cabinetAnchors: CabinetAnchor[] }>;
+        q: QuotaBoard, d: Map<string, unknown>) => Promise<{ cabinetAnchors: CabinetAnchor[];
+          casinoSeatSpots: CasinoSeatSpot[] }>;
     };
     worldClass.buildRoomShell(scene, physicsStub, interactables);
     worldClass.buildZonePartitions(scene, physicsStub, interactables, doors);
-    const { cabinetAnchors } =
+    const { cabinetAnchors, casinoSeatSpots } =
       await worldClass.populateArcade(scene, physicsStub, assets, interactables, quotaBoard, doors);
     scene.updateMatrixWorld(true);
     quotaBoard.dispose();
@@ -1229,6 +1231,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       stamina: { value: 1, exhausted: false },
       quotaBoard: { update: vi.fn() },
       interactables: { update: vi.fn(() => null) },
+      casinoSeatSpots,
     }) as ArcadeWorld;
     return { staticBoxes, interactables, register, instantiateSpy, doors, world, cabinetAnchors, scene };
   }
@@ -1995,6 +1998,119 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       customer.forEach((node, i) => {
         for (const j of node.neighbors) expect(interactables.canWalk(node, customer[j]), `customer ${i} -> ${j}`).toBe(true);
       });
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('V3A getCasinoSeatSpots: 34 unique spots (24 seats at their seat objects facing the table, 10 stands), all registered, each reachable from the nearest lounge node via approach and entry', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { interactables, register, world } = await buildArcade();
+      const spots = world.getCasinoSeatSpots();
+      expect(spots).toHaveLength(34);
+      expect(new Set(spots.map(s => s.id)).size).toBe(34);
+      expect(spots.filter(s => s.kind === 'seat')).toHaveLength(24);
+      expect(spots.filter(s => s.kind === 'stand')).toHaveLength(10);
+      const seatIds = [
+        ...[0, 1, 2].map(i => `blackjack_seat_${i}`), ...[0, 1, 2].map(i => `blackjack_1_seat_${i}`),
+        ...[0, 1, 2].map(i => `baccarat_seat_${i}`), ...[0, 1, 2, 3, 4, 5].map(i => `roulette_seat_${i}`),
+        ...[0, 1, 2].map(i => `dice_seat_${i}`), ...[0, 1, 2].map(i => `casino_war_seat_${i}`),
+        ...[0, 1, 2].map(i => `monte_seat_${i}`),
+      ];
+      const standIds = [...[0, 1, 2, 3, 4, 5, 6, 7].map(i => `slots_${i}`), 'plinko_0', 'plinko_1'];
+      expect(spots.filter(s => s.kind === 'seat').map(s => s.id).sort()).toEqual([...seatIds].sort());
+      expect(spots.filter(s => s.kind === 'stand').map(s => s.id).sort()).toEqual([...standIds].sort());
+      expect(spots.some(s => s.id === 'money_wheel' || s.id === 'scratch_kiosk')).toBe(false);
+
+      const registered = new Map(register.mock.calls.map(([id, object]) => [id as string, object]));
+      const objects = (interactables as unknown as { objects: Map<string, THREE.Object3D> }).objects;
+      const graph = createArcadeNavigationGraph();
+      const loungeNodes = graph.filter(n => n.x > 17);
+      for (const spot of spots) {
+        expect(spot.interactableId, spot.id).toBe(spot.id);
+        expect(registered.has(spot.interactableId), spot.id).toBe(true);
+        const object = objects.get(spot.interactableId)!;
+        if (spot.kind === 'seat') {
+          const p = object.getWorldPosition(new THREE.Vector3());
+          expect(spot.x, spot.id).toBeCloseTo(p.x, 6);
+          expect(spot.z, spot.id).toBeCloseTo(p.z, 6);
+          // Faces the table centre (x = 23 for every lounge table).
+          const facing = { x: Math.sin(spot.yaw), z: Math.cos(spot.yaw) };
+          const table = object.parent!.getWorldPosition(new THREE.Vector3());
+          const toTable = { x: table.x - spot.x, z: table.z - spot.z };
+          const len = Math.hypot(toTable.x, toTable.z);
+          expect(facing.x * toTable.x / len + facing.z * toTable.z / len, spot.id).toBeCloseTo(1, 6);
+          expect(spot.approach.x, spot.id).toBe(spot.x < 23 - 1e-6 ? 20.95 : 26);
+          expect(spot.entry.x, spot.id).toBeCloseTo(spot.x, 6);
+          expect(spot.entry.z, spot.id).toBeCloseTo(spot.approach.z, 6);
+        } else if (spot.id.startsWith('slots_')) {
+          expect(spot.x).toBe(27.3);
+          expect(spot.yaw).toBeCloseTo(Math.PI / 2, 6);
+          expect(spot.approach).toEqual({ x: 26, z: spot.z });
+          expect(spot.entry).toEqual(spot.approach);
+        } else {
+          expect(spot.x).toBe(18.9);
+          expect(spot.z).toBe(spot.id === 'plinko_0' ? 7 : 10);
+          expect(spot.yaw).toBeCloseTo(-Math.PI / 2, 6);
+          expect(spot.approach).toEqual({ x: 20.95, z: spot.z });
+        }
+
+        const d = (n: { x: number; z: number }) => Math.hypot(n.x - spot.approach.x, n.z - spot.approach.z);
+        const nearest = loungeNodes.reduce((best, n) => (d(n) < d(best) ? n : best));
+        expect(interactables.canWalk(nearest, spot.approach), `${spot.id} node -> approach`).toBe(true);
+        expect(interactables.canWalk(spot.approach, spot.entry), `${spot.id} approach -> entry`).toBe(true);
+        // The last step ends on the seat itself: lift that stool out (the seat object
+        // and any stool leg beneath it) so only neighbouring props are tested.
+        const own = spot.kind === 'seat'
+          ? [object, ...object.parent!.children.filter(c => c !== object && c instanceof THREE.Mesh &&
+            Math.hypot(c.getWorldPosition(new THREE.Vector3()).x - spot.x,
+              c.getWorldPosition(new THREE.Vector3()).z - spot.z) < 0.05)]
+          : [];
+        const parents = own.map(o => o.parent!);
+        own.forEach(o => o.removeFromParent());
+        try {
+          expect(interactables.canWalk(spot.entry, spot), `${spot.id} entry -> spot`).toBe(true);
+        } finally {
+          own.forEach((o, i) => parents[i].add(o));
+        }
+      }
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('V3A Seat Taken: a taken blackjack_seat_1 is shown as Seat Taken and not actionable, while roulette_bet_red stays bettable; ArcadeWorld forwards takenSeats', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { interactables, world } = await buildArcade();
+      const state = { ...createInitialState(), phase: 'shift' as const };
+      const seat = (interactables as unknown as { objects: Map<string, THREE.Object3D> }).objects
+        .get('blackjack_seat_1')!;
+      const p = seat.getWorldPosition(new THREE.Vector3());
+      const camera = new THREE.PerspectiveCamera();
+      camera.position.set(p.x, 1.6, p.z + 1.4);
+      camera.lookAt(p.x, 0.6, p.z);
+      camera.updateMatrixWorld();
+      const free = interactables.update(camera, state, LOCAL_PLAYER_ID, { takenSeats: new Set() });
+      expect(free?.id).toBe('blackjack_seat_1');
+      expect(free?.actionable).toBe(true);
+      const allTaken = new Set(world.getCasinoSeatSpots().map(s => s.id));
+      expect(interactables.update(camera, state, LOCAL_PLAYER_ID, { takenSeats: allTaken }))
+        .toEqual({ id: 'blackjack_seat_1', prompt: 'Seat Taken', actionable: false });
+
+      // Walk-up felt bets are never seats: still usable with every seat taken.
+      const betMgr = new InteractableManager();
+      betMgr.register('roulette_bet_red', createTargetMeshAtOrigin());
+      expect(allTaken.has('roulette_bet_red')).toBe(false);
+      const bet = betMgr.update(createCameraLookingAtOrigin(), state, LOCAL_PLAYER_ID, { takenSeats: allTaken });
+      expect(bet?.prompt).toBe('[E] Bet $0.50 on RED (1:1)');
+      expect(bet?.actionable).toBe(true);
+
+      Object.assign(world, { cameraOverride: false });
+      world.update(0.016, createInitialState(), { takenSeats: new Set(['slots_2']) });
+      const stubUpdate = (world as unknown as { interactables: { update: ReturnType<typeof vi.fn> } }).interactables.update;
+      expect(stubUpdate.mock.calls.at(-1)?.[3]?.takenSeats?.has('slots_2')).toBe(true);
     } finally {
       mockDoc.restore();
     }

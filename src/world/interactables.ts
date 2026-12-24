@@ -112,6 +112,11 @@ export interface InteractableContext {
   lockedDoors?: ReadonlySet<DoorInteractableId>;
   rouletteSpinning?: boolean;
   diceRolling?: boolean;
+  /**
+   * Spec 3.8: casino seats and stands a customer has reserved or is using.
+   * Shown as Seat Taken and not actionable. Felt bet ids are never in it.
+   */
+  takenSeats?: ReadonlySet<string>;
 }
 
 export interface ParsedRouletteBetId {
@@ -512,6 +517,9 @@ export class InteractableManager {
     playerId: string,
     context?: InteractableContext,
   ): InteractableHit {
+    if (context?.takenSeats?.has(id)) {
+      return { id, prompt: 'Seat Taken', actionable: false };
+    }
     if (isOutOfOrderId(id)) {
       return {
         id,

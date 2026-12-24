@@ -134,7 +134,8 @@ import {
   type RouletteSeatId,
   type SlotInteractableId,
 } from './world/interactables';
-import { NpcManager, type NpcRestroomContext } from './world/npcs';
+import { NpcManager, type NpcCasinoContext, type NpcRestroomContext } from './world/npcs';
+import { SeatOccupancy } from './world/casinoSeats';
 import { STALL_DOOR_PLAYER_CLEAR_M, StallOccupancy, type StallDoorId } from './world/restroomTraffic';
 import { RouletteTable3D } from './world/rouletteTable3d';
 import { ArcadeWorld, isGuardOpenableDoor } from './world/scene';
@@ -162,6 +163,12 @@ type AppMode =
   | 'pause';
 
 type StealthMode = 'claw_machine' | 'pickpocket' | 'wardrobe' | 'shakedown' | 'inventory';
+
+/** Modes in which the player is sitting at, or standing at, a casino seat spot. */
+const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
+  'blackjack', 'roulette', 'baccarat', 'high_low_dice', 'slots',
+  'casino_war', 'three_card_monte', 'plinko',
+]);
 
 /** The first-unlock disguise tip shows once per page session (not persisted). */
 let disguiseTipShown = false;
@@ -605,6 +612,15 @@ async function bootstrap(): Promise<void> {
   let guards: SecurityGuardManager | null = null;
   // Customer stall use: which stalls NPCs have reserved or locked, and the player's stall.
   const stallOccupancy = new StallOccupancy();
+  // Spec 3.8: Lucky Lounge seats customers gamble in, and the one the player is using.
+  const seatOccupancy = new SeatOccupancy();
+  let npcCasino: NpcCasinoContext | null = null;
+  let playerSeatId: string | null = null;
+  /** Records the casino seat/stand the player is using (null when they leave it). */
+  const setPlayerSeat = (id: string | null): void => {
+    playerSeatId = id !== null && npcCasino?.spots.some((spot) => spot.id === id) ? id : null;
+    seatOccupancy.setPlayerSeat(playerSeatId);
+  };
   const npcRestroom: NpcRestroomContext = {
     occupancy: stallOccupancy,
     canCloseStall: (id) => {
@@ -726,6 +742,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const unmountActiveSlots = (): void => {
+    setPlayerSeat(null);
     if (activeSlotId) {
       world?.setLiveCabinetScreen(activeSlotId, null);
       activeSlotId = null;
@@ -734,6 +751,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const standUpFromTable = (): void => {
+    setPlayerSeat(null);
     if (!seatedTable?.isSeated()) return;
     const stand = seatedTable.standUp();
     world?.setCameraOverride(false);
@@ -1608,6 +1626,7 @@ async function bootstrap(): Promise<void> {
   const lounge = createLounge(fixtures, minigameContainer, () => state, applyAction, () => closeLounge());
 
   function teardownLounge() {
+    setPlayerSeat(null);
     if (!lounge.isOpen()) return;
     lounge.unmount();
     world?.setCameraOverride(false);
@@ -1630,6 +1649,7 @@ async function bootstrap(): Promise<void> {
     world.getCabinetAnchors(),
     world.getLoanSharkObject(),
   );
+  npcCasino = { occupancy: seatOccupancy, spots: world.getCasinoSeatSpots() };
   await syncDailyCabinetLayout();
   guards = await SecurityGuardManager.create(
     world.getScene(),
@@ -1853,6 +1873,9 @@ async function bootstrap(): Promise<void> {
         return;
       }
     }
+
+    // A customer holds this casino seat: the player can never take it.
+    if (seatOccupancy.takenIds().has(hitId)) return;
 
     if (isStallMirrorId(hitId)) {
       openWardrobe();
@@ -2106,6 +2129,7 @@ async function bootstrap(): Promise<void> {
         camera.position.copy(pose.cameraPos);
         camera.lookAt(pose.lookAt);
       }
+      setPlayerSeat(hitId);
       lounge.open(game, boardIndex);
       return;
     }
@@ -2125,6 +2149,7 @@ async function bootstrap(): Promise<void> {
 
       sound.playUiClick();
       setMode('blackjack');
+      setPlayerSeat(hitId);
       world?.exitPointerLock();
 
       if (anchor && seatedTable && world) {
@@ -2282,6 +2307,7 @@ async function bootstrap(): Promise<void> {
 
       sound.playUiClick();
       setMode('roulette');
+      setPlayerSeat(hitId);
       world?.exitPointerLock();
 
       if (anchor && seatedTable && world) {
@@ -2322,6 +2348,7 @@ async function bootstrap(): Promise<void> {
 
       sound.playUiClick();
       setMode('baccarat');
+      setPlayerSeat(hitId);
       world?.exitPointerLock();
 
       if (anchor && seatedTable && world) {
@@ -2347,6 +2374,7 @@ async function bootstrap(): Promise<void> {
 
       sound.playUiClick();
       setMode('high_low_dice');
+      setPlayerSeat(hitId);
       world?.exitPointerLock();
 
       if (anchor && seatedTable && world) {
@@ -2369,6 +2397,7 @@ async function bootstrap(): Promise<void> {
       activeSlotId = hitId;
       sound.playUiClick();
       setMode('slots');
+      setPlayerSeat(hitId);
       world?.exitPointerLock();
 
       slotsView.mount(
@@ -2464,6 +2493,8 @@ async function bootstrap(): Promise<void> {
       blackjackTable3d?.update(dt);
       rouletteTable3d?.update(dt);
       if (npcManager) {
+        // Belt and braces: whatever closed the seat, the player only holds it while seated.
+        if (playerSeatId !== null && !PLAYER_SEAT_MODES.has(mode)) setPlayerSeat(null);
         const playerStall = world.getPlayerStallState(world.getPlayerPosition());
         // insideStall always names a stall door, never an outer one.
         stallOccupancy.setPlayerStall(
@@ -2479,6 +2510,7 @@ async function bootstrap(): Promise<void> {
           // The escort cabinet stays clear for the caught player.
           activeCabinetSlotId ?? activeMachineId ?? escort?.slotId ?? null,
           npcRestroom,
+          npcCasino ?? undefined,
         );
         if (state.phase === 'shift') {
           for (const slotId of finishedSlots) {
@@ -2501,6 +2533,7 @@ async function bootstrap(): Promise<void> {
         state,
         {
           occupiedMachines: npcManager?.getOccupiedMachines(),
+          takenSeats: seatOccupancy.takenIds(),
           rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
           diceRolling: world.getDiceTable().isRolling(),
         },
@@ -2563,7 +2596,7 @@ async function bootstrap(): Promise<void> {
             new Set(crime.pickpocketedNpcIds),
           );
           if (target) {
-            pickpocketTarget = { id: target.id, distracted: target.isPlayingMachine };
+            pickpocketTarget = { id: target.id, distracted: target.distracted };
           }
         }
       }

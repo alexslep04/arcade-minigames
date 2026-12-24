@@ -40,6 +40,12 @@ import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import type { WaypointNode } from './npcs';
+import {
+  CASINO_PLINKO_STAND_X,
+  CASINO_SLOT_STAND_X,
+  createCasinoSeatSpot,
+  type CasinoSeatSpot,
+} from './casinoSeats';
 import { PhysicsWorld } from './physics';
 import {
   OUTER_DOOR_NPC_RADIUS_M,
@@ -703,6 +709,7 @@ interface PopulateResult {
   doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   tvManager: ArcadeTvManager;
   recordPlates: CabinetRecordPlates;
+  casinoSeatSpots: CasinoSeatSpot[];
 }
 
 export class ArcadeWorld {
@@ -737,6 +744,7 @@ export class ArcadeWorld {
   private readonly doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   private readonly tvManager: ArcadeTvManager;
   private readonly recordPlates: CabinetRecordPlates;
+  private readonly casinoSeatSpots: CasinoSeatSpot[];
 
   private yaw = 0;
   private pitch = 0;
@@ -796,6 +804,7 @@ export class ArcadeWorld {
     this.doors = populated.doors;
     this.tvManager = populated.tvManager;
     this.recordPlates = populated.recordPlates;
+    this.casinoSeatSpots = populated.casinoSeatSpots;
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (!this.inputEnabled) return;
@@ -2082,8 +2091,8 @@ export class ArcadeWorld {
     seatIds: readonly T[],
     fallbackPositions: readonly Array<{ x: number; z: number }>[number][],
     interactables: InteractableManager,
-  ): void {
-    seatIds.forEach((seatId, idx) => {
+  ): THREE.Object3D[] {
+    return seatIds.map((seatId, idx) => {
       let seatObj: THREE.Object3D | null = table.getObjectByName(seatId.replace('blackjack_1_', 'blackjack_')) ?? null;
       if (!seatObj) {
         table.traverse((child) => {
@@ -2114,6 +2123,7 @@ export class ArcadeWorld {
         seatObj = fallback;
       }
       interactables.register(seatId, seatObj);
+      return seatObj;
     });
   }
 
@@ -2762,6 +2772,12 @@ export class ArcadeWorld {
     }
 
     // ========================================================================
+    // Spec 3.8: every casino seat a customer can gamble in, with its table.
+    const casinoSeatSources: Array<{ id: string; seat: THREE.Object3D; table: THREE.Object3D }> = [];
+    const addSeatSources = (table: THREE.Object3D, ids: readonly string[], seats: readonly THREE.Object3D[]) => {
+      ids.forEach((id, i) => casinoSeatSources.push({ id, seat: seats[i], table }));
+    };
+
     // Two Blackjack tables share local seat markers but use distinct interaction IDs.
     const addBlackjack = async (index: 0 | 1, z: number) => {
       const table = await assets.instantiate('blackjack_table');
@@ -2770,13 +2786,14 @@ export class ArcadeWorld {
       scene.add(table);
       interactables.registerOccluder(table);
       physics.addStaticBox(23, 0.5, z, 1.3, 0.5, 0.68);
-      ArcadeWorld.registerTableSeats(
+      const seatIds = index === 0 ? ['blackjack_seat_0', 'blackjack_seat_1', 'blackjack_seat_2'] as const
+        : ['blackjack_1_seat_0', 'blackjack_1_seat_1', 'blackjack_1_seat_2'] as const;
+      addSeatSources(table, seatIds, ArcadeWorld.registerTableSeats(
         table,
-        index === 0 ? ['blackjack_seat_0', 'blackjack_seat_1', 'blackjack_seat_2']
-          : ['blackjack_1_seat_0', 'blackjack_1_seat_1', 'blackjack_1_seat_2'],
+        seatIds,
         [-0.78, 0, 0.78].map(x => ({ x, z: 0.94 })),
         interactables,
-      );
+      ));
       return table;
     };
     const blackjackTable = await addBlackjack(0, -15);
@@ -2787,16 +2804,17 @@ export class ArcadeWorld {
     scene.add(baccaratTable.group);
     interactables.registerOccluder(baccaratTable.group);
     physics.addStaticBox(23.0, 0.5, -7, 1.3, 0.5, 0.68);
-    ArcadeWorld.registerTableSeats(
+    const baccaratSeatIds = ['baccarat_seat_0', 'baccarat_seat_1', 'baccarat_seat_2'] as const;
+    addSeatSources(baccaratTable.group, baccaratSeatIds, ArcadeWorld.registerTableSeats(
       baccaratTable.group,
-      ['baccarat_seat_0', 'baccarat_seat_1', 'baccarat_seat_2'],
+      baccaratSeatIds,
       [
         { x: -0.78, z: 0.94 },
         { x: 0, z: 0.94 },
         { x: 0.78, z: 0.94 },
       ],
       interactables,
-    );
+    ));
 
     // Physical 3D Extended Roulette (6 seats, 3.60m x 1.60m) at (23.0, 0, 4)
     const rouletteTable = await assets.instantiate('roulette_table');
@@ -2805,16 +2823,17 @@ export class ArcadeWorld {
     scene.add(rouletteTable);
     interactables.registerOccluder(rouletteTable);
     physics.addStaticBox(23.0, 0.5, 4, 1.84, 0.5, 0.84);
-    ArcadeWorld.registerTableSeats(
+    const rouletteSeatIds = [
+      'roulette_seat_0',
+      'roulette_seat_1',
+      'roulette_seat_2',
+      'roulette_seat_3',
+      'roulette_seat_4',
+      'roulette_seat_5',
+    ] as const;
+    addSeatSources(rouletteTable, rouletteSeatIds, ArcadeWorld.registerTableSeats(
       rouletteTable,
-      [
-        'roulette_seat_0',
-        'roulette_seat_1',
-        'roulette_seat_2',
-        'roulette_seat_3',
-        'roulette_seat_4',
-        'roulette_seat_5',
-      ],
+      rouletteSeatIds,
       [
         { x: -1.05, z: 1.12 },
         { x: 0.12, z: 1.12 },
@@ -2824,23 +2843,24 @@ export class ArcadeWorld {
         { x: 1.18, z: -1.12 },
       ],
       interactables,
-    );
+    ));
 
     // Physical 3D High-Low Dice Table (3 seats) at (23.0, 0, 9)
     const diceTable = new DiceTable3D([23.0, 0, 9], Math.PI);
     scene.add(diceTable.group);
     interactables.registerOccluder(diceTable.group);
     physics.addStaticBox(23.0, 0.5, 9, 1.3, 0.5, 0.68);
-    ArcadeWorld.registerTableSeats(
+    const diceSeatIds = ['dice_seat_0', 'dice_seat_1', 'dice_seat_2'] as const;
+    addSeatSources(diceTable.group, diceSeatIds, ArcadeWorld.registerTableSeats(
       diceTable.group,
-      ['dice_seat_0', 'dice_seat_1', 'dice_seat_2'],
+      diceSeatIds,
       [
         { x: -0.78, z: 0.94 },
         { x: 0, z: 0.94 },
         { x: 0.78, z: 0.94 },
       ],
       interactables,
-    );
+    ));
 
     const casinoFixtures: PopulateResult['casinoFixtures'] = {
       moneyWheel: new MoneyWheel3D(),
@@ -2856,6 +2876,7 @@ export class ArcadeWorld {
       physics.addStaticBox(23, 0.5, z, 1.2, 0.5, 0.7);
       for (const seat of [0, 1, 2] as const) {
         interactables.register(`${id}_seat_${seat}`, table.getSeatMesh(seat));
+        casinoSeatSources.push({ id: `${id}_seat_${seat}`, seat: table.getSeatMesh(seat), table: table.group });
       }
     }
 
@@ -2950,6 +2971,24 @@ export class ArcadeWorld {
       (node) => new THREE.Vector3(node.x, 0, node.z),
     );
 
+    // Spec 3.8: 24 table seats facing their table centre, then 10 standing
+    // spots in front of the slots (facing +X) and the plinko boards (facing -X).
+    const seatWorld = new THREE.Vector3();
+    const tableWorld = new THREE.Vector3();
+    const casinoSeatSpots: CasinoSeatSpot[] = casinoSeatSources.map(({ id, seat, table }) => {
+      table.updateWorldMatrix(true, true);
+      seat.getWorldPosition(seatWorld);
+      table.getWorldPosition(tableWorld);
+      const yaw = Math.atan2(tableWorld.x - seatWorld.x, tableWorld.z - seatWorld.z);
+      return createCasinoSeatSpot(id, 'seat', seatWorld.x, seatWorld.z, yaw, tableWorld.z);
+    });
+    slotZs.forEach((z, index) => {
+      casinoSeatSpots.push(createCasinoSeatSpot(`slots_${index}`, 'stand', CASINO_SLOT_STAND_X, z, Math.PI / 2));
+    });
+    for (const [index, z] of [7, 10].entries()) {
+      casinoSeatSpots.push(createCasinoSeatSpot(`plinko_${index}`, 'stand', CASINO_PLINKO_STAND_X, z, -Math.PI / 2));
+    }
+
     return {
       liveScreenTargets,
       machineSlots,
@@ -2967,6 +3006,7 @@ export class ArcadeWorld {
       doors,
       tvManager,
       recordPlates,
+      casinoSeatSpots,
     };
   }
 
@@ -3134,6 +3174,13 @@ export class ArcadeWorld {
       machineId: anchor.machineId,
       position: anchor.position.clone(),
       facingYaw: anchor.facingYaw,
+    }));
+  }
+
+  /** Spec 3.8: the 34 Lucky Lounge spots customers gamble at (24 seats, 10 stands). */
+  getCasinoSeatSpots(): CasinoSeatSpot[] {
+    return this.casinoSeatSpots.map((spot) => ({
+      ...spot, approach: { ...spot.approach }, entry: { ...spot.entry },
     }));
   }
 

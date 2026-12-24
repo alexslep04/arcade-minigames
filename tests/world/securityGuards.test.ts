@@ -302,13 +302,16 @@ describe('NpcManager.findWitness', () => {
     expect(npcs.findWitness(eye(4), world, npc.id, onlyFirst)).toBeNull();
   });
 
-  it('returns null behind, beyond 8 m, or when distracted', async () => {
+  it('returns null behind, beyond 8 m, or while playing a machine; a distracted seated gambler still witnesses (V3A 3.8)', async () => {
     const { world, npcs, npc, onlyFirst } = await witnessSetup();
     expect(npcs.findWitness(eye(-4), world, undefined, onlyFirst)).toBeNull();
     expect(npcs.findWitness(eye(9), world, undefined, onlyFirst)).toBeNull();
-    npc.distracted = true;
+    Object.assign(npc, { activity: 'playing_machine', distracted: true });
     expect(npcs.findWitness(eye(4), world, undefined, onlyFirst)).toBeNull();
     expect(npcs.hasWitness(eye(4), world, undefined, onlyFirst)).toBe(false);
+    Object.assign(npc, { activity: 'gambling', distracted: true });
+    expect(npcs.findWitness(eye(4), world, undefined, onlyFirst)).toBe(npc.id);
+    expect(npcs.findWitness(eye(-4), world, undefined, onlyFirst)).toBeNull();
   });
 
   it('is blocked by a closed stall door pivot and sees through once it swings open', async () => {
