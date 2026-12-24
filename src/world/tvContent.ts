@@ -124,7 +124,7 @@ export function buildTvCards(state: GameState, _playerId: PlayerId): TvCard[] {
     cards.push({
       kind: 'help_wanted',
       title: 'HELP WANTED',
-      lines: [`${openJobs} JOBS OPEN — SEE THE JOB BOARD`],
+      lines: [`${openJobs} ${openJobs === 1 ? 'JOB' : 'JOBS'} OPEN`, 'SEE THE JOB BOARD'],
       accent: '#ff8c42',
     });
   }
