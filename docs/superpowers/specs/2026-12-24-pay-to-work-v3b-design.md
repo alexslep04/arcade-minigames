@@ -1,7 +1,7 @@
 # Pay to Work — V3B Design: Arcade Jobs, the Dual-Use Toolkit & Machine Rigging
 
 **Date:** 2026-12-24
-**Status:** Draft, awaiting approval
+**Status:** Approved (2026-12-24)
 **Depends on:** V3A merged. It needs per-cabinet records, the 42 cabinets, the escort shakedown and halved starting cash.
 **Series:** V3A → **V3B (this)** → V3C Scavenging & the Fence → V3D Back of House
 
@@ -58,6 +58,10 @@ The equipment is deliberately dual-use. The toolkit and key you get to do your j
 ### 3.3 Job board
 - **Where:** a new **Job Board** interaction at the manager booth, `[E] Job Board`, opens a safe-DOM modal.
 - **Assignment:** each shift assigns **4 jobs**, seeded from the types below. All are assigned at once, and the player does them in any order. Jobs cost nothing.
+- **Variety** *(user decision)*: job types and targets are re-randomised every shift.
+  - Repair targets are drawn from all 42 cabinets, and a cabinet that was a repair target last shift is excluded this shift.
+  - Spill spots, glasses positions and coin-box cabinets are re-drawn too.
+  - No shift has more than 2 jobs of the same type.
 - **Visibility:** the jobs appear in the Inventory, in a "Jobs" section, and as a compact HUD tracker, for example "Jobs 1/4". Each assigned target gets a small wrench marker in the world.
 
 | Job | Action | Reward (tickets) |
@@ -101,8 +105,17 @@ The equipment is deliberately dual-use. The toolkit and key you get to do your j
 - **Tampering actions:** chosen from the panel menu, each a 3 s hold with a progress ring.
   - **Skim coin box (Key):** take the whole coin box into your cash.
   - **Pull tickets (Key):** take tickets up to the remaining 40% allowance.
-  - **Boost payout (Toolkit):** your next 3 paid runs on that cabinet pay +50% tickets. This is a controller proposal; strike it if unwanted.
-  - **Wipe record (Toolkit):** reset that cabinet's daily record to its house record, which sets up an easier shakedown. Also a controller proposal.
+  - **Boost payout (Toolkit + Override Card):** your next 3 paid runs on that cabinet pay +50% tickets.
+  - **Wipe record (Toolkit + Override Card):** reset that cabinet's daily record to its house record, which sets up an easier shakedown.
+- **Override Cards** *(the user approved Boost and Wipe and asked for a separate credential)*:
+  - Boost and Wipe each consume **one Technician Override Card**. These are Inventory items, run-persistent and stackable.
+  - Without a card, those two menu entries show disabled with "Needs an Override Card".
+  - Skim and Pull need only the Key.
+  - **Sources:**
+    - **V3B:** completing all 4 jobs in a shift awards **1 Override Card**, in addition to the +150 tickets.
+    - **V3C:** Dez sells them for **$10**, at most 1 per shift.
+    - **V3D:** the manager's office desk drawer holds **1 per shift**.
+  - Cards are not confiscated by shakedowns, because they look like staff property.
 - **Choosing the action:** a small context menu, using the same pattern as the inventory modal. The panel opens after the hold.
 - **Witness check:** at the moment the hold completes, using the existing rules:
   - customers: 110° cone, 8 m, LOS

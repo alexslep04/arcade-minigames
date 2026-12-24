@@ -1,7 +1,7 @@
 # Pay to Work — V3D Design: Back of House
 
 **Date:** 2026-12-24
-**Status:** Draft, awaiting approval
+**Status:** Approved (2026-12-24)
 **Depends on:** V3A (guards, records, escort), V3B (job board, Toolkit, longer shifts), V3C (fence for selling guard items).
 **Series:** V3A → V3B → V3C → **V3D (this)**
 
@@ -21,7 +21,7 @@ The staff-only side of the arcade becomes a high-risk, high-reward layer that ti
 **Anti-goals:**
 - A heist so safe it's done every shift.
 - Doors that soft-lock the player.
-- Guards opening doors. The ruling stands: guards never open doors. A guard on the staff side walks through doors only while they're open.
+- Locking guards out. Since V3A, guards open every door except stall doors (user decision). Staff doors, the staff corridor and the new casino restroom are all guard-accessible.
 
 ---
 
@@ -46,6 +46,8 @@ The staff-only side of the arcade becomes a high-risk, high-reward layer that ti
 | **Manager's office** | Desk, **safe** | Safe-crack minigame: 3-number dial timing. Pays **$15–$40** cash, once per shift. |
 | **Prize stockroom** | Prize crates, disguise crate | Take **150 tickets** *or* one random locked disguise, once per shift. |
 | **Electrical room** | Breaker panel | **Blackout** (§3.4). |
+
+The **manager's office desk drawer** also holds **1 Technician Override Card per shift** (see V3B), taken with a 2 s hold. It is witnessable like any theft.
 
 ### 3.2 Access
 - **Doors:** the `STAFF ONLY` door and each room door need the right key.
@@ -82,9 +84,22 @@ The staff-only side of the arcade becomes a high-risk, high-reward layer that ti
 - **Shakedown after an alarm:** the shakedown fail penalty rises to **all cash** (pass stays 10%). *(Controller call)* An alarm behaves like a louder wanted state. Changing into a clean disguise unseen clears the pursuit and the alarm, the same as today's wanted rule. Otherwise the alarm clears at resolution or shift end.
 - Customers never enter the staff wing.
 
-### 3.6 Guards and nav
-- **Patrol:** guards get staff-wing patrol nodes, and one guard visits the wing on its rounds. Guards traverse staff doors only when the door is already open.
-- **Door traffic:** a guard holds an open door open while in its swing (the V2 rule), but never opens a closed one. Patrolling guards therefore sometimes find a door the player left open, which is part of the risk.
+### 3.6 Third restroom: casino restroom
+*(User request.)*
+- **Location:** a third restroom annex opening off the Lucky Lounge. The builder picks the exact spot that fits: an exterior annex off the lounge's east or north side, or a walled corner inside the lounge.
+- **Layout:** a `RESTROOM` doorway, a sink vanity, and **3 stalls** with ids `casino_stall_door_0..2`. Built like the existing annexes: floor collider coverage, walls and stall partitions as occluders, and its own lighting.
+- **Integrates with everything that already covers the West and South restrooms:**
+  - `getPlayerStallState` returns restroom `'casino'`.
+  - Stall locks and NPC stall visits apply, using customer restroom nodes.
+  - Guard common-area nodes, but no stall interiors (V3A §3.10).
+  - Area loot: the restroom rule, 50/50 cash or tickets.
+  - Disguise changes and the stall hint.
+  - Scavenging candidate spots (V3C).
+  - Spill job spots (V3B).
+
+### 3.7 Guards and nav
+- **Patrol:** guards get staff-wing patrol nodes, and one guard visits the wing on its rounds.
+- **Door traffic:** guards open staff doors with their own keycards, using the V3A §3.10 door-opening behaviour. During an alarm or pursuit they follow you through any door. The only exception is stall doors.
 - **Customers:** customer nav never includes staff nodes.
 
 ---
@@ -112,7 +127,7 @@ The staff-only side of the arcade becomes a high-risk, high-reward layer that ti
   - the alarm escalating the shakedown penalty
 - World tests for:
   - door access by key or pass
-  - guards never opening doors
+  - guards opening staff and restroom doors but never stall doors
   - staff nodes absent from the customer graph
   - blackout witness ranges
 - Browser smoke: lift a keycard, enter the security office, recover loot, then trigger a blackout and watch the emergency lighting.

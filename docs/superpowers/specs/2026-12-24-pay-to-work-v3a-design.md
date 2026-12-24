@@ -1,7 +1,7 @@
 # Pay to Work — V3A Design: Crime-Loop Rebalance, Escorted Shakedowns & a Living Casino
 
 **Date:** 2026-12-24
-**Status:** Draft, awaiting approval
+**Status:** Approved (2026-12-24)
 **Baseline:** `main` at `15e948c` (V2 complete through V2C-3B Revisions)
 **Series:** V3A (this) → V3B Jobs, Toolkit & Rigging → V3C Scavenging & the Fence → V3D Back of House
 
@@ -24,6 +24,7 @@ V3A fixes these and makes the world feel more alive. It also lays groundwork the
 - Guards that feel harmless.
 - Pickpocketing so profitable that playing machines becomes pointless.
 - An escort that can soft-lock the player.
+- Guards breaking the one safe hiding spot. A **closed stall** with you inside stays guard-proof.
 
 ---
 
@@ -147,7 +148,28 @@ V3A fixes these and makes the world feel more alive. It also lays groundwork the
   - one line in the shift-start manager quip
 - Shakedown runs never count toward the challenge.
 
-### 3.10 Starting cash halved
+### 3.10 Guards open doors (except stall doors)
+*(User decision, replaces the V2C-3B ruling that guards never open doors.)*
+- **What guards can open:** any door in the arcade, including the restroom entrance doors and, from V3D, staff doors. They **can never open a stall door**.
+  - The player hiding in a stall with the door shut is therefore safe from guards. Closed stall doors also block line of sight.
+  - An open stall gives no protection: guards can see in and catch you.
+- **Nav:**
+  - Guards get the restroom common-area nodes: the entry plus the sink and aisle nodes in both annexes. They do not get stall-interior nodes.
+  - The guard graph still excludes stall interiors, and in V3D it gains staff-wing nodes.
+  - Customer-only restroom behaviour from V2C-3B Revisions (stall visits) is unchanged.
+- **Opening a door:**
+  - When a guard's next path step crosses a closed openable door, it stops about 0.4 s, opens the door with the normal door animation and collider toggle, and walks through.
+  - The door then auto-closes once no guard, customer or player is within the swing radius. Reuse the restroom door traffic rule, extended so guards can *open* as well as hold.
+- **Pursuit and investigation:**
+  - A guard can now follow you into a restroom.
+  - If your last known position is inside a closed stall, the guard goes to the stall door, searches for its normal 3 s, and resumes patrol. It never forces the stall.
+- **Tests:**
+  - Guards path through closed restroom doors.
+  - Guards never toggle a stall door.
+  - A closed occupied stall is never entered or seen into.
+  - Door auto-close never re-enables a collider on any agent.
+
+### 3.11 Starting cash halved
 - Each shift's base budget is halved: the table becomes $5.00, $5.00, $5.50, $5.50, $6.00, $6.00, $6.50, $6.50, $7.00, $7.50. The per-shift increment past the table drops from +$1.00 to +$0.50.
 - Quotas, Deep Pockets (+$2.00/level) and Piggy Bank carryover are unchanged (controller call). Their relative value rises, which is intended.
 
@@ -157,7 +179,7 @@ V3A fixes these and makes the world feel more alive. It also lays groundwork the
 - **Keybinds:** every new prompt goes through `formatPrompt`, including "Seat Taken", "Walk to…", the cabinet record line and the challenge.
 - **Witness rules:** unchanged. Seated gamblers witness normally.
 - **TVs:** the WANTED poster still pre-empts all cards. During an escort, all screens show the WANTED poster with the subline "BEING ESCORTED".
-- **Guards:** escort mode is a new guard state alongside patrol, pursue and investigate. Only the catching guard escorts, and the other guards keep patrolling.
+- **Guards:** escort mode is a new guard state alongside patrol, pursue and investigate. Only the catching guard escorts, and the other guards keep patrolling. Guards open doors per §3.10, and the escort walk may pass through doors.
 - **The loan shark, quota, report and fired screens:** unchanged, but halved cash makes the loan shark more relevant, which is intended.
 - **Pure sim boundary:** records, house records, the challenge, area loot and shakedown math live in `src/sim`. Seat occupancy and escort movement live in `src/world`.
 

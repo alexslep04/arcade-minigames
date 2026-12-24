@@ -1,7 +1,7 @@
 # Pay to Work — V3C Design: Scavenging & the Fence
 
 **Date:** 2026-12-24
-**Status:** Draft, awaiting approval
+**Status:** Approved (2026-12-24)
 **Depends on:** V3A merged (area zones, halved cash). It does not need V3B, but if V3B is merged its Inventory "Jobs" section and job cash coexist with this slice.
 **Series:** V3A → V3B → **V3C (this)** → V3D Back of House
 
@@ -75,6 +75,7 @@ Carrying an unreturned wallet when caught means it is confiscated, with no extra
   - Prices are set per shift and are deterministic for that shift.
 - **Buy tab:**
   - **Disguises for cash.** The stock is 3 locked disguises each shift (seeded), priced **$8–$20** by rarity. Buying one unlocks it in the run wardrobe, exactly as a claw prize does.
+  - **Technician Override Card** (from V3B): **$10**, at most 1 per shift.
   - Optional V3D additions (left as a hook): a "Blackout timer" or similar.
 - **Refusal:** Dez won't deal while your current outfit is wanted, or while any guard has LOS to you: "Not now — you're hot." The modal shows the reason and disables buying and selling.
 
