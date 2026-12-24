@@ -140,13 +140,14 @@ export function slotNumber(id: MachineSlotInteractableId): number {
   return Number(id.slice('cabinet_'.length));
 }
 
-/** The nearest cabinet by walking distance; ties go to the lower slot index. */
+/** The nearest unblocked cabinet by walking distance; ties go to the lower slot index. */
 export function pickEscortCabinet(
   candidates: readonly { slotId: MachineSlotInteractableId; distance: number }[],
+  blocked?: ReadonlySet<MachineSlotInteractableId>,
 ): MachineSlotInteractableId | null {
   let best: { slotId: MachineSlotInteractableId; distance: number } | null = null;
   for (const candidate of candidates) {
-    if (!Number.isFinite(candidate.distance)) continue;
+    if (!Number.isFinite(candidate.distance) || blocked?.has(candidate.slotId)) continue;
     if (!best || candidate.distance < best.distance ||
         (candidate.distance === best.distance && slotNumber(candidate.slotId) < slotNumber(best.slotId))) {
       best = candidate;

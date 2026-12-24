@@ -56,9 +56,10 @@ import {
   isBankrupt,
   isNextArcadePlayFree,
 } from './sim/engine';
-import { jobsDoneCount } from './sim/jobs';
+import { isJammedClaw, jobsDoneCount } from './sim/jobs';
 import { getRouletteColor } from './sim/roulette';
 import { DISGUISES } from './sim/wardrobe';
+import { createCabinetStatusSelector } from './world/cabinetStatus';
 import { pocketAreaAt } from './world/areas';
 import type {
   Action,
@@ -619,6 +620,7 @@ async function bootstrap(): Promise<void> {
   let blackjackTable3d: BlackjackTable3D | null = null;
   let rouletteTable3d: RouletteTable3D | null = null;
   let npcManager: NpcManager | null = null;
+  const selectCabinetStatus = createCabinetStatusSelector();
   let guards: SecurityGuardManager | null = null;
   // Customer stall use: which stalls NPCs have reserved or locked, and the player's stall.
   const stallOccupancy = new StallOccupancy();
@@ -1276,7 +1278,7 @@ async function bootstrap(): Promise<void> {
     const slotId = pickEscortCabinet(anchors.map((anchor) => ({
       slotId: anchor.slotId,
       distance: guards!.pathDistance(playerPos, anchor.position),
-    })));
+    })), selectCabinetStatus(state).blockedSlots);
     const anchor = anchors.find((a) => a.slotId === slotId);
     if (!slotId || !anchor) {
       // Nowhere to play: an immediate fail, never a stuck escort.
@@ -1925,6 +1927,11 @@ async function bootstrap(): Promise<void> {
 
     if (isClawMachineId(hitId)) {
       if (state.phase !== 'shift') return;
+      if (isJammedClaw(state, Number(hitId.slice('claw_machine_'.length)))) {
+        sound.playLose();
+        hud.showToast('JAMMED — needs a Toolkit.', 2500);
+        return;
+      }
       if (state.tickets < CLAW_MACHINE_TICKET_COST) {
         sound.playLose();
         hud.showToast(`The Prize Claw costs ${CLAW_MACHINE_TICKET_COST} Tickets!`);
@@ -2083,6 +2090,12 @@ async function bootstrap(): Promise<void> {
       const slotId: MachineSlotInteractableId | null = isMachineSlotId(hitId)
         ? hitId
         : null;
+
+      if (slotId !== null && state.cabinets.broken[slotNumber(slotId)]) {
+        sound.playLose();
+        hud.showToast('OUT OF ORDER — needs a repair.', 2500);
+        return;
+      }
 
       if (npcManager?.getOccupiedMachines().has(hitId)) {
         sound.playLose();
@@ -2551,6 +2564,7 @@ async function bootstrap(): Promise<void> {
           world.getPlayerPosition(),
           guards?.getAgents() ?? [],
         );
+        npcManager.setBlockedSlots(selectCabinetStatus(state).blockedSlots);
         const finishedSlots = npcManager.update(
           dt,
           // The escort cabinet stays clear for the caught player.
@@ -2573,6 +2587,9 @@ async function bootstrap(): Promise<void> {
         state.machineSlotAssignment,
         state.dailyChallenge.awarded ? null : state.dailyChallenge.machineId,
       );
+      const status = selectCabinetStatus(state);
+      world.setCabinetStatus(status.cabinets);
+      world.setClawStatus(status.jammedClaws, status.clawJobTargets);
 
       currentHit = world.update(
         dt,

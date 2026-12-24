@@ -234,3 +234,18 @@ describe('clawNoPrizeMessage', () => {
     expect(clawNoPrizeMessage(false)).toBe('The claw slipped... no prize this time.');
   });
 });
+
+describe('pickEscortCabinet with blocked slots', () => {
+  const candidates = [
+    { slotId: 'cabinet_3', distance: 2 },
+    { slotId: 'cabinet_7', distance: 4.5 },
+  ] as const;
+
+  it('skips a blocked slot even when it is nearest', () => {
+    expect(pickEscortCabinet(candidates, new Set(['cabinet_3'] as const))).toBe('cabinet_7');
+  });
+
+  it('returns null when every candidate is blocked', () => {
+    expect(pickEscortCabinet(candidates, new Set(['cabinet_3', 'cabinet_7'] as const))).toBeNull();
+  });
+});

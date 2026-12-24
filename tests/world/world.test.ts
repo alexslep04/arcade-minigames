@@ -50,6 +50,7 @@ import {
   type MachineSlotTransform,
 } from '../../src/world/scene';
 import { CabinetRecordPlates } from '../../src/world/cabinetRecordPlates';
+import { CabinetStatusOverlays } from '../../src/world/cabinetStatus';
 import { tvMountScreens } from '../../src/world/arcadeTvs';
 import { BaccaratTable3D } from '../../src/world/baccaratTable3d';
 import { DiceTable3D } from '../../src/world/diceTable3d';
@@ -741,6 +742,18 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         vi.spyOn(firstPlate.material.map!, 'dispose'),
       ];
 
+      const cabinetStatus = new CabinetStatusOverlays(initial.length);
+      initialCabinets.forEach((cab, i) => cabinetStatus.attach(i, cab.object));
+      const firstSign = initialCabinets[0].object.getObjectByName('status_sign') as THREE.Mesh<
+        THREE.PlaneGeometry,
+        THREE.MeshBasicMaterial
+      >;
+      const signDisposeSpies = [
+        vi.spyOn(firstSign.geometry, 'dispose'),
+        vi.spyOn(firstSign.material, 'dispose'),
+        vi.spyOn(firstSign.material.map!, 'dispose'),
+      ];
+
       const worldStub = Object.assign(Object.create(ArcadeWorld.prototype), {
         scene,
         assetRegistry,
@@ -757,6 +770,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         targetMachineAssignment: [...initial],
         assignmentEpoch: 0,
         recordPlates,
+        cabinetStatus,
       }) as ArcadeWorld;
 
       expect(worldStub.getSlotMachineId('cabinet_0')).toBe(initial[0]);
@@ -800,6 +814,9 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       // The plate moves to the new cabinet with its GPU resources intact.
       for (const spy of plateDisposeSpies) expect(spy).not.toHaveBeenCalled();
       expect(firstPlate.parent).toBe(liveScreenTargets.get('cabinet_0'));
+      // So do the status markers.
+      for (const spy of signDisposeSpies) expect(spy).not.toHaveBeenCalled();
+      expect(firstSign.parent).toBe(liveScreenTargets.get('cabinet_0'));
       expect(geoDisposeSpy).toHaveBeenCalled();
       expect(scene.children).not.toContain(firstObjBefore);
       expect('interactableId' in firstObjBefore.userData).toBe(false);

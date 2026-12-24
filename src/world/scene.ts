@@ -36,6 +36,12 @@ import {
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CabinetRecordPlates, RECORD_PLATE_FLAG } from './cabinetRecordPlates';
 import {
+  CABINET_STATUS_FLAG,
+  CLAW_STATUS_LAYOUT,
+  CabinetStatusOverlays,
+  type CabinetStatusView,
+} from './cabinetStatus';
+import {
   ArcadeTvManager,
   TV_BEZEL,
   TV_BEZEL_HEIGHT,
@@ -633,6 +639,8 @@ interface InteractiveDoorEntry {
   outer: boolean;
 }
 
+const NO_BOOSTED_CLAWS: readonly boolean[] = [];
+
 interface PlacedCabinet {
   slotId: MachineSlotInteractableId;
   machineId: MachineId;
@@ -665,8 +673,8 @@ function disposeObjectTree(root: THREE.Object3D): void {
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
-    // Record plates outlive their cabinet; CabinetRecordPlates disposes them.
-    if (obj.userData?.[RECORD_PLATE_FLAG]) return;
+    // Record plates and status markers outlive their cabinet; their owners dispose them.
+    if (obj.userData?.[RECORD_PLATE_FLAG] || obj.userData?.[CABINET_STATUS_FLAG]) return;
     if (obj.geometry && !disposedGeos.has(obj.geometry)) {
       obj.geometry.dispose();
       disposedGeos.add(obj.geometry);
@@ -719,6 +727,8 @@ interface PopulateResult {
   doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   tvManager: ArcadeTvManager;
   recordPlates: CabinetRecordPlates;
+  cabinetStatus: CabinetStatusOverlays;
+  clawStatus: CabinetStatusOverlays;
   casinoSeatSpots: CasinoSeatSpot[];
 }
 
@@ -754,6 +764,8 @@ export class ArcadeWorld {
   private readonly doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   private readonly tvManager: ArcadeTvManager;
   private readonly recordPlates: CabinetRecordPlates;
+  private readonly cabinetStatus: CabinetStatusOverlays;
+  private readonly clawStatus: CabinetStatusOverlays;
   private readonly casinoSeatSpots: CasinoSeatSpot[];
 
   private yaw = 0;
@@ -814,6 +826,8 @@ export class ArcadeWorld {
     this.doors = populated.doors;
     this.tvManager = populated.tvManager;
     this.recordPlates = populated.recordPlates;
+    this.cabinetStatus = populated.cabinetStatus;
+    this.clawStatus = populated.clawStatus;
     this.casinoSeatSpots = populated.casinoSeatSpots;
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
@@ -2359,6 +2373,7 @@ export class ArcadeWorld {
 
     const placedCabinets: PlacedCabinet[] = [];
     const recordPlates = new CabinetRecordPlates(machineSlots.length);
+    const cabinetStatus = new CabinetStatusOverlays(machineSlots.length);
 
     for (let slotIdx = 0; slotIdx < machineSlots.length; slotIdx++) {
       const slot = machineSlots[slotIdx];
@@ -2369,6 +2384,7 @@ export class ArcadeWorld {
       cab.rotation.y = slot.rotY;
       scene.add(cab);
       recordPlates.attach(slotIdx, cab);
+      cabinetStatus.attach(slotIdx, cab);
 
       const isSideFacing = Math.abs(Math.sin(slot.rotY)) > 0.5;
       physics.addStaticBox(
@@ -2997,7 +3013,8 @@ export class ArcadeWorld {
     // ========================================================================
     // 4B. Three Prize Claw cabinets (Lobby, Prize corner, South Lounge)
     // ========================================================================
-    for (const { id, x, z, rotY } of CLAW_MACHINE_PLACEMENTS) {
+    const clawStatus = new CabinetStatusOverlays(CLAW_MACHINE_PLACEMENTS.length, CLAW_STATUS_LAYOUT);
+    for (const [index, { id, x, z, rotY }] of CLAW_MACHINE_PLACEMENTS.entries()) {
       const claw = await assets.instantiate('claw_machine');
       claw.position.set(x, 0, z);
       claw.rotation.y = rotY;
@@ -3006,6 +3023,7 @@ export class ArcadeWorld {
       physics.addStaticBox(x, 1.15, z, sideways ? 0.6 : 0.7, 1.15, sideways ? 0.7 : 0.6);
       // Registered interactables already block guard sight and walking.
       interactables.register(id, claw);
+      clawStatus.attach(index, claw);
     }
 
     // ========================================================================
@@ -3057,6 +3075,8 @@ export class ArcadeWorld {
       doors,
       tvManager,
       recordPlates,
+      cabinetStatus,
+      clawStatus,
       casinoSeatSpots,
     };
   }
@@ -3090,6 +3110,16 @@ export class ArcadeWorld {
     challengeMachineId: MachineId | null,
   ): void {
     this.recordPlates.update(records, assignment, challengeMachineId);
+  }
+
+  /** Out-of-order signs, job wrenches and boost sparkle; cheap to call every frame. */
+  setCabinetStatus(view: CabinetStatusView): void {
+    this.cabinetStatus.update(view);
+  }
+
+  /** JAMMED signs and job wrenches on the claw machines, by claw index. */
+  setClawStatus(jammed: readonly boolean[], jobTargets: ReadonlySet<number>): void {
+    this.clawStatus.update({ broken: jammed, jobTargets, boosted: NO_BOOSTED_CLAWS });
   }
 
   getSlotMachineId(slotId: MachineSlotInteractableId): MachineId | null {
@@ -3165,6 +3195,7 @@ export class ArcadeWorld {
       cab.rotation.y = slot.rotY;
       this.scene.add(cab);
       this.recordPlates.attach(i, cab);
+      this.cabinetStatus.attach(i, cab);
 
       this.interactables.registerMachineSlot(slotId, machineId, cab);
       this.liveScreenTargets.set(slotId, cab);
@@ -3584,6 +3615,8 @@ export class ArcadeWorld {
     this.physics.dispose();
     this.tvManager.dispose();
     this.recordPlates.dispose();
+    this.cabinetStatus.dispose();
+    this.clawStatus.dispose();
 
     disposeObjectTree(this.scene);
 
