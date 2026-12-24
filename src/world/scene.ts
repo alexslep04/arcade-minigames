@@ -41,6 +41,12 @@ import { PhysicsWorld } from './physics';
 import { QuotaBoard } from './quotaBoard';
 import type { SeatAnchor } from './seatedTable';
 import {
+  DEFAULT_KEY_BINDINGS,
+  normalizeCode,
+  type KeyAction,
+  type KeyBindings,
+} from '../ui/keybinds';
+import {
   createStaminaState,
   stepSprintStamina,
   type StaminaState,
@@ -617,6 +623,7 @@ export class ArcadeWorld {
   private inputEnabled = false;
   private cameraOverride = false;
   private readonly keys = new Set<string>();
+  private keyBindings: KeyBindings = DEFAULT_KEY_BINDINGS;
   private readonly desiredDelta = new THREE.Vector3();
 
   private verticalVelocity = 0;
@@ -669,13 +676,14 @@ export class ArcadeWorld {
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (!this.inputEnabled) return;
-      if (e.code === 'Space') {
+      const code = normalizeCode(e.code);
+      if (code === normalizeCode(this.keyBindings.jump)) {
         e.preventDefault();
       }
-      this.keys.add(e.code);
+      this.keys.add(code);
     };
     this.onKeyUpBound = (e: KeyboardEvent) => {
-      this.keys.delete(e.code);
+      this.keys.delete(normalizeCode(e.code));
     };
     this.onMouseMoveBound = (e: MouseEvent) => {
       if (!this.inputEnabled || this.cameraOverride || !this.isPointerLocked()) {
@@ -3197,23 +3205,32 @@ export class ArcadeWorld {
     }
   }
 
+  /** Applies the player's live key bindings to movement, sprint and jump. */
+  setKeyBindings(bindings: KeyBindings): void {
+    this.keyBindings = bindings;
+    this.keys.clear();
+  }
+
+  private isActionHeld(action: KeyAction): boolean {
+    return this.keys.has(normalizeCode(this.keyBindings[action]));
+  }
+
   private updateMovement(dt: number, espressoActive?: boolean): void {
     let forwardInput = 0;
     let rightInput = 0;
 
-    if (this.keys.has('KeyW')) forwardInput += 1;
-    if (this.keys.has('KeyS')) forwardInput -= 1;
-    if (this.keys.has('KeyD')) rightInput += 1;
-    if (this.keys.has('KeyA')) rightInput -= 1;
+    if (this.isActionHeld('moveForward')) forwardInput += 1;
+    if (this.isActionHeld('moveBack')) forwardInput -= 1;
+    if (this.isActionHeld('moveRight')) rightInput += 1;
+    if (this.isActionHeld('moveLeft')) rightInput -= 1;
 
-    if (this.keys.has('Space') && this.grounded) {
+    if (this.isActionHeld('jump') && this.grounded) {
       this.verticalVelocity = JUMP_VELOCITY;
       this.grounded = false;
     }
 
     const isHorizontalMoving = forwardInput !== 0 || rightInput !== 0;
-    const wantsSprint =
-      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const wantsSprint = this.isActionHeld('sprint');
     const staminaStep = stepSprintStamina(
       this.stamina,
       wantsSprint,

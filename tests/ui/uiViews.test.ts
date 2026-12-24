@@ -5,6 +5,8 @@ import type { GameState, MachineId, ShiftReport } from '../../src/sim/types';
 import { HudView } from '../../src/ui/hud';
 import { ShiftReportModal } from '../../src/ui/shiftReport';
 import { UpgradeShopModal } from '../../src/ui/upgradeShop';
+import { PauseMenuModal, type PauseMenuCallbacks } from '../../src/ui/pauseMenu';
+import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 
 import { createContainer } from './mockDom';
 
@@ -323,5 +325,136 @@ describe('ShiftReportModal', () => {
     expect(container.textContent).toContain('950 / 1,100');
     expect(container.textContent).toContain('3,450');
     expect(container.textContent).toContain('$18.50');
+  });
+});
+
+describe('PauseMenuModal Controls (keybinds) section', () => {
+  type El = ReturnType<ReturnType<typeof createContainer>['doc']['createElement']>;
+
+  function setupPause() {
+    const { doc, container } = createContainer();
+    const view = new EventTarget();
+    Object.assign(doc, { defaultView: view });
+    const callbacks: PauseMenuCallbacks = {
+      onResume: vi.fn(),
+      onRestart: vi.fn(),
+      onSensitivityChange: vi.fn(),
+      onVolumeChange: vi.fn(),
+      onRebind: vi.fn(),
+      onResetKeybinds: vi.fn(),
+    };
+    const menu = new PauseMenuModal();
+    menu.mount(container as unknown as HTMLElement, callbacks);
+    menu.open(1, 0.5, DEFAULT_KEY_BINDINGS);
+    const rows = () => container.findAll((el: El) => el.classList.contains('pause-keybind-row'));
+    const rowFor = (label: string) => rows().find((r: El) => r.children[0]?.textContent === label)!;
+    const buttonFor = (label: string) => rowFor(label).findOne((el: El) => el.tagName === 'BUTTON')!;
+    const key = (code: string) => {
+      const event = Object.assign(new Event('keydown', { cancelable: true }), { code, key: code === 'Escape' ? 'Escape' : code });
+      view.dispatchEvent(event);
+      return event;
+    };
+    return { container, view, callbacks, menu, rows, rowFor, buttonFor, key };
+  }
+
+  it('lists 8 rebindable action rows and 1 fixed, disabled Esc row', () => {
+    const { rows, buttonFor } = setupPause();
+    const all = rows();
+    expect(all).toHaveLength(9);
+    const fixed = all.filter((r: El) => r.classList.contains('is-fixed'));
+    expect(fixed).toHaveLength(1);
+    expect(fixed[0].textContent).toContain('Pause / Back');
+    expect(fixed[0].textContent).toContain('Esc (fixed)');
+    expect(fixed[0].findOne((el: El) => el.tagName === 'BUTTON')!.disabled).toBe(true);
+    expect(buttonFor('Interact').textContent).toBe('E');
+    expect(buttonFor('Sprint').textContent).toBe('Shift');
+    expect(buttonFor('Jump').textContent).toBe('Space');
+    expect(buttonFor('Inventory').textContent).toBe('I');
+  });
+
+  it('captures a key after clicking a row, calls onRebind and stops the event', () => {
+    const { view, callbacks, menu, buttonFor, key } = setupPause();
+    const button = buttonFor('Interact');
+    button.click();
+    // Node's EventTarget has no capture phase: register the observer after capture starts.
+    const later = vi.fn();
+    view.addEventListener('keydown', later);
+    expect(menu.isCapturingKey()).toBe(true);
+    expect(button.textContent).toBe('Press a key… (Esc to cancel)');
+    expect(button.classList.contains('is-capturing')).toBe(true);
+
+    const event = key('KeyF');
+    expect(callbacks.onRebind).toHaveBeenCalledWith('interact', 'KeyF');
+    expect(event.defaultPrevented).toBe(true);
+    expect(later).not.toHaveBeenCalled();
+    expect(menu.isCapturingKey()).toBe(false);
+    expect(button.classList.contains('is-capturing')).toBe(false);
+
+    menu.setKeyBindings({ ...DEFAULT_KEY_BINDINGS, interact: 'KeyF' });
+    expect(buttonFor('Interact').textContent).toBe('F');
+
+    // After capture ends, keys pass through untouched.
+    key('KeyG');
+    expect(later).toHaveBeenCalledTimes(1);
+    expect(callbacks.onRebind).toHaveBeenCalledTimes(1);
+  });
+
+  it('Esc during capture cancels without calling onRebind or resuming', () => {
+    const { view, callbacks, menu, buttonFor, key } = setupPause();
+    buttonFor('Jump').click();
+    const later = vi.fn();
+    view.addEventListener('keydown', later);
+    const event = key('Escape');
+    expect(event.defaultPrevented).toBe(true);
+    expect(later).not.toHaveBeenCalled();
+    expect(callbacks.onRebind).not.toHaveBeenCalled();
+    expect(callbacks.onResume).not.toHaveBeenCalled();
+    expect(menu.isCapturingKey()).toBe(false);
+    expect(buttonFor('Jump').textContent).toBe('Space');
+    expect(menu.isOpen()).toBe(true);
+  });
+
+  it('close() and unmount() cancel the capture and remove the listener', () => {
+    const { callbacks, menu, buttonFor, key } = setupPause();
+    buttonFor('Interact').click();
+    menu.close();
+    expect(menu.isCapturingKey()).toBe(false);
+    key('KeyF');
+    expect(callbacks.onRebind).not.toHaveBeenCalled();
+
+    menu.open(1, 0.5, DEFAULT_KEY_BINDINGS);
+    buttonFor('Interact').click();
+    menu.unmount();
+    expect(menu.isCapturingKey()).toBe(false);
+    key('KeyF');
+    expect(callbacks.onRebind).not.toHaveBeenCalled();
+  });
+
+  it('Reset to Defaults calls onResetKeybinds', () => {
+    const { container, callbacks } = setupPause();
+    const reset = container.findOne((el: El) => el.tagName === 'BUTTON' && el.textContent === 'Reset to Defaults')!;
+    reset.click();
+    expect(callbacks.onResetKeybinds).toHaveBeenCalledTimes(1);
+  });
+
+  it('builds and drives the Controls section without any innerHTML access', () => {
+    const { container } = createContainer();
+    const proto = Object.getPrototypeOf(container) as object;
+    Object.defineProperty(proto, 'innerHTML', {
+      configurable: true,
+      get() { throw new Error('innerHTML read'); },
+      set() { throw new Error('innerHTML write'); },
+    });
+    try {
+      const { menu, buttonFor, key } = setupPause();
+      buttonFor('Move Forward').click();
+      key('ArrowUp');
+      menu.setKeyBindings({ ...DEFAULT_KEY_BINDINGS, moveForward: 'ArrowUp' });
+      expect(buttonFor('Move Forward').textContent).toBe('↑');
+      menu.close();
+      menu.unmount();
+    } finally {
+      delete (proto as { innerHTML?: unknown }).innerHTML;
+    }
   });
 });

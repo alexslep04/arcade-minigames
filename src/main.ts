@@ -71,6 +71,16 @@ import type {
 import { BarModal } from './ui/barModal';
 import { HudView } from './ui/hud';
 import { LoanSharkModal } from './ui/loanSharkModal';
+import {
+  DEFAULT_KEY_BINDINGS,
+  controlsSummary,
+  formatPrompt,
+  loadKeyBindings,
+  matchesAction,
+  rebind,
+  saveKeyBindings,
+  type KeyBindings,
+} from './ui/keybinds';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { ShiftReportModal } from './ui/shiftReport';
 import { UpgradeShopModal } from './ui/upgradeShop';
@@ -343,8 +353,9 @@ export function createLounge(
 
 function createTitleOverlay(
   doc: Document,
+  controlsText: string,
   onStart: () => void,
-): { overlay: HTMLDivElement; startButton: HTMLButtonElement } {
+): { overlay: HTMLDivElement; startButton: HTMLButtonElement; controls: HTMLParagraphElement } {
   const overlay = doc.createElement('div');
   overlay.className = 'title-overlay';
 
@@ -371,8 +382,7 @@ function createTitleOverlay(
 
   const controls = doc.createElement('p');
   controls.className = 'title-controls';
-  controls.textContent =
-    'WASD Move · Shift Sprint · Space Jump · Mouse Look · E Interact · Esc Pause';
+  controls.textContent = controlsText;
 
   const triggerStart = (): void => {
     if (startButton.disabled) return;
@@ -388,7 +398,7 @@ function createTitleOverlay(
   card.append(kicker, heading, subtitle, startButton, controls);
   overlay.appendChild(card);
 
-  return { overlay, startButton };
+  return { overlay, startButton, controls };
 }
 
 async function bootstrap(): Promise<void> {
@@ -566,6 +576,8 @@ async function bootstrap(): Promise<void> {
   const npcPockets = new PocketCache();
   let pickpocketTarget: { id: string; distracted: boolean } | null = null;
   let eKeyHeld = false;
+  const keyStorage = typeof localStorage === 'undefined' ? null : localStorage;
+  let keyBindings: KeyBindings = loadKeyBindings(keyStorage);
   let lastGuardShoutAt = -Infinity;
 
   let wasPointerLocked = false;
@@ -762,6 +774,17 @@ async function bootstrap(): Promise<void> {
     pauseMenu.close();
     setMode('walking');
     world?.requestPointerLock();
+  };
+
+  /** Persists a new binding map and pushes it to every live consumer. */
+  const applyKeyBindings = (next: KeyBindings): void => {
+    if (next === keyBindings) return;
+    keyBindings = next;
+    eKeyHeld = false;
+    saveKeyBindings(keyStorage, keyBindings);
+    world?.setKeyBindings(keyBindings);
+    pauseMenu.setKeyBindings(keyBindings);
+    titleControls.textContent = controlsSummary(keyBindings);
   };
 
   const isOutfitWanted = (): boolean => {
@@ -1218,8 +1241,9 @@ async function bootstrap(): Promise<void> {
     world?.requestPointerLock();
   };
 
-  const { overlay: titleOverlay, startButton } = createTitleOverlay(
+  const { overlay: titleOverlay, startButton, controls: titleControls } = createTitleOverlay(
     document,
+    controlsSummary(keyBindings),
     () => {
       sound.unlock();
       sound.playUiClick();
@@ -1351,9 +1375,12 @@ async function bootstrap(): Promise<void> {
     onVolumeChange: (value: number) => {
       sound.setVolume(value);
     },
+    onRebind: (action, code) => applyKeyBindings(rebind(keyBindings, action, code)),
+    onResetKeybinds: () => applyKeyBindings(DEFAULT_KEY_BINDINGS),
   });
 
   world = await ArcadeWorld.create(worldContainer);
+  world.setKeyBindings(keyBindings);
   world.setMouseSensitivity(BASE_MOUSE_SENSITIVITY * sensitivityMultiplier);
   world.setInputEnabled(false);
 
@@ -1464,7 +1491,7 @@ async function bootstrap(): Promise<void> {
     const isLocked = world?.isPointerLocked() ?? false;
     if (wasPointerLocked && !isLocked && mode === 'walking' && !overlayReleasedLock) {
       setMode('pause');
-      pauseMenu.open(sensitivityMultiplier, sound.getVolume());
+      pauseMenu.open(sensitivityMultiplier, sound.getVolume(), keyBindings);
     }
     if (!isLocked) overlayReleasedLock = false;
     wasPointerLocked = isLocked;
@@ -1472,7 +1499,7 @@ async function bootstrap(): Promise<void> {
 
   // Global keyboard handler for Esc and E interactions
   window.addEventListener('keyup', (event: KeyboardEvent) => {
-    if (event.code === 'KeyE') eKeyHeld = false;
+    if (matchesAction(keyBindings, 'interact', event.code)) eKeyHeld = false;
   });
   window.addEventListener('blur', () => {
     eKeyHeld = false;
@@ -1480,7 +1507,7 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.repeat) return;
-    if (event.code === 'KeyE') eKeyHeld = true;
+    if (matchesAction(keyBindings, 'interact', event.code)) eKeyHeld = true;
 
     if (event.key === 'Escape') {
       if (stealth && mode === stealth.mode) {
@@ -1558,18 +1585,20 @@ async function bootstrap(): Promise<void> {
       }
       if (mode === 'pause') {
         event.preventDefault();
+        // Belt-and-braces: the capture listener already stops propagation.
+        if (pauseMenu.isCapturingKey()) return;
         resumeFromPause();
         return;
       }
       if (mode === 'walking' && world && !world.isPointerLocked()) {
         event.preventDefault();
         setMode('pause');
-        pauseMenu.open(sensitivityMultiplier, sound.getVolume());
+        pauseMenu.open(sensitivityMultiplier, sound.getVolume(), keyBindings);
       }
       return;
     }
 
-    if (event.code !== 'KeyE') return;
+    if (!matchesAction(keyBindings, 'interact', event.code)) return;
     // A pickpocket target is acted on by holding E (see tick), not by a tap.
     if (mode !== 'walking' || pickpocketTarget || !currentHit) return;
     pickpocketHold.cancel();
@@ -2221,12 +2250,13 @@ async function bootstrap(): Promise<void> {
       world.render();
     }
 
-    const promptText =
+    const rawPrompt =
       mode === 'walking'
         ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted) : null) ??
           currentHit?.prompt ??
           (world && !world.isPointerLocked() ? 'Click to look around' : null)
         : null;
+    const promptText = rawPrompt === null ? null : formatPrompt(rawPrompt, keyBindings);
     const promptActionable =
       mode === 'walking' ? !!pickpocketTarget || (currentHit?.actionable ?? false) : false;
 

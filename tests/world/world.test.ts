@@ -28,6 +28,7 @@ import {
   type SlotInteractableId,
 } from '../../src/world/interactables';
 import { NpcManager } from '../../src/world/npcs';
+import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
   ArcadeWorld,
@@ -1534,5 +1535,58 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     } finally {
       mockDoc.restore();
     }
+  });
+});
+
+describe('V2C-3B keybinds: ArcadeWorld movement reads the live binding map', () => {
+  function movementStub() {
+    const deltas: THREE.Vector3[] = [];
+    const world = Object.assign(Object.create(ArcadeWorld.prototype), {
+      keys: new Set<string>(),
+      yaw: 0,
+      grounded: true,
+      verticalVelocity: 0,
+      stamina: { value: 1, exhausted: false },
+      desiredDelta: new THREE.Vector3(),
+      camera: new THREE.PerspectiveCamera(),
+      physics: {
+        movePlayer: (d: THREE.Vector3) => {
+          deltas.push(d.clone());
+          return new THREE.Vector3(0, 0, d.z);
+        },
+        isGrounded: () => true,
+      },
+    }) as ArcadeWorld;
+    const internals = world as unknown as { keys: Set<string>; updateMovement(dt: number): void };
+    return { world, internals, deltas };
+  }
+
+  it('moves forward on a rebound ArrowUp and ignores KeyW', () => {
+    const { world, internals, deltas } = movementStub();
+    world.setKeyBindings({ ...DEFAULT_KEY_BINDINGS, moveForward: 'ArrowUp' });
+
+    internals.keys.add('KeyW');
+    internals.updateMovement(0.1);
+    expect(deltas).toHaveLength(0);
+
+    internals.keys.clear();
+    internals.keys.add('ArrowUp');
+    internals.updateMovement(0.1);
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0].z).toBeLessThan(0); // forward is -Z at yaw 0
+    expect(deltas[0].x).toBeCloseTo(0, 6);
+  });
+
+  it('jumps on the bound jump key, not on Space', () => {
+    const { world, internals, deltas } = movementStub();
+    world.setKeyBindings({ ...DEFAULT_KEY_BINDINGS, jump: 'KeyJ' });
+    internals.keys.add('Space');
+    internals.updateMovement(0.1);
+    expect(deltas).toHaveLength(0);
+    internals.keys.clear();
+    internals.keys.add('KeyJ');
+    internals.updateMovement(0.1);
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0].y).toBeGreaterThan(0);
   });
 });
