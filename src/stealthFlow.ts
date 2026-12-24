@@ -1,5 +1,5 @@
-import { ALL_MACHINE_IDS } from './sim/config';
-import type { MachineId, Rng } from './sim/types';
+import { ALL_MACHINE_IDS, CLAW_MACHINE_TICKET_COST, SHAKEDOWN_TARGET_TICKETS } from './sim/config';
+import type { MachineId, NpcPocket, Rng } from './sim/types';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
 export const PICKPOCKET_HOLD_SECONDS = 0.4;
@@ -72,6 +72,28 @@ export class HoldToAct {
   }
 }
 
+/**
+ * Spec 3.2 / Review Focus 4: each customer's pocket is rolled once per shift,
+ * so backing out of the minigame with Esc cannot re-roll it. Clear on every
+ * shift start, next shift and new run.
+ */
+export class PocketCache {
+  private readonly pockets = new Map<string, NpcPocket>();
+
+  pocketFor(npcId: string, roll: () => NpcPocket): NpcPocket {
+    let pocket = this.pockets.get(npcId);
+    if (!pocket) {
+      pocket = roll();
+      this.pockets.set(npcId, pocket);
+    }
+    return pocket;
+  }
+
+  clear(): void {
+    this.pockets.clear();
+  }
+}
+
 export function pickpocketPrompt(distracted: boolean): string {
   return distracted ? '[Hold E] Pickpocket (Distracted — Easier)' : '[Hold E] Pickpocket';
 }
@@ -99,4 +121,16 @@ export function stallChangeOutcome({ guardSees, customerWitness }: {
 export function pickShakedownMachine(rng: Rng): MachineId {
   const index = Math.min(ALL_MACHINE_IDS.length - 1, Math.floor(rng() * ALL_MACHINE_IDS.length));
   return ALL_MACHINE_IDS[index];
+}
+
+/** Spec 3.3 banner, shown for the whole shakedown game. */
+export function shakedownBannerText(machineName: string): string {
+  return `CORRUPT SECURITY SHAKEDOWN: Score at least ${SHAKEDOWN_TARGET_TICKETS} base tickets on ${machineName} and I'll look the other way!`;
+}
+
+/** A real miss vs backing out (Esc / Forfeit button); both keep the paid tickets. */
+export function clawNoPrizeMessage(forfeited: boolean): string {
+  return forfeited
+    ? `Prize Claw forfeited. The machine keeps your ${CLAW_MACHINE_TICKET_COST} Tickets.`
+    : 'The claw slipped... no prize this time.';
 }

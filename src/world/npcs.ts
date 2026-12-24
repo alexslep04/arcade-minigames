@@ -48,6 +48,7 @@ export const CUSTOMER_NPC_COUNT = 14;
 const WALK_SPEED_MPS = 1.6;
 const ARRIVAL_RADIUS_M = 0.15;
 const MACHINE_PICK_CHANCE = 0.55;
+const WITNESS_CONE_COS = Math.cos(55 * Math.PI / 180);
 
 const RETRO_PALETTE: ReadonlyArray<{ shirt: number; hat: number }> = [
   { shirt: 0x00bbf9, hat: 0xfee440 },
@@ -714,7 +715,12 @@ export class NpcManager {
       if (state.id === excludeId || state.distracted || state.activity === 'playing_machine' ||
           (filter && !filter(state))) return false;
       const origin = new THREE.Vector3(state.x, 1.65, state.z);
-      return origin.distanceTo(eye) <= 8 && world.hasLineOfSight(origin, eye);
+      // Same 110 degree forward cone as the guards: customers facing away miss it.
+      const dx = eye.x - state.x;
+      const dz = eye.z - state.z;
+      const facing = dx * Math.sin(state.yaw) + dz * Math.cos(state.yaw);
+      return origin.distanceTo(eye) <= 8 && facing >= Math.hypot(dx, dz) * WITNESS_CONE_COS
+        && world.hasLineOfSight(origin, eye);
     });
   }
 

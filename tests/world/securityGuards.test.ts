@@ -252,3 +252,16 @@ it('catches a player pacing slowly behind the counter', async () => {
   expect(by).toBe('guard_0');
   expect(at).toBeLessThan(4.5);
 });
+
+it('customer witnesses only see thefts inside a 110 degree facing cone', async () => {
+  const world = new InteractableManager();
+  const npcs = await NpcManager.create(new THREE.Scene(), assets, graph, []);
+  const [npc] = npcs.getAgents();
+  const onlyFirst = (agent: typeof npc) => agent === npc;
+  Object.assign(npc, { x: 0, z: 0, yaw: 0 }); // facing +Z
+  expect(npcs.hasWitness(eye(4), world, undefined, onlyFirst)).toBe(true);
+  expect(npcs.hasWitness(eye(4, 4), world, undefined, onlyFirst)).toBe(true); // 45 degrees off
+  expect(npcs.hasWitness(eye(-4), world, undefined, onlyFirst)).toBe(false); // behind
+  expect(npcs.hasWitness(eye(0, 4), world, undefined, onlyFirst)).toBe(false); // 90 degrees off
+  expect(npcs.hasWitness(eye(9), world, undefined, onlyFirst)).toBe(false); // beyond 8 m
+});

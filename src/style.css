@@ -2313,3 +2313,22 @@ body {
   background: conic-gradient(#56f4df var(--hold), #121522aa 0);
   mask: radial-gradient(transparent 51%, black 55%);
 }
+
+/* V2C-3B: persistent Corrupt Security Shakedown target banner (above arcade frames). */
+.shakedown-banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 250;
+  max-width: min(92vw, 760px);
+  padding: 8px 16px;
+  border: 2px solid #ff4d5e;
+  border-radius: 8px;
+  background: rgba(30, 6, 10, 0.92);
+  color: #ffd6da;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: center;
+  pointer-events: none;
+}

@@ -2,11 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { ALL_MACHINE_IDS } from '../../src/sim/config';
 import {
   HoldToAct,
+  clawNoPrizeMessage,
+  PocketCache,
   PICKPOCKET_HOLD_SECONDS,
   createStealthSession,
   pickShakedownMachine,
   pickpocketOutcome,
   pickpocketPrompt,
+  shakedownBannerText,
   stallChangeOutcome,
 } from '../../src/stealthFlow';
 
@@ -126,5 +129,40 @@ describe('pickShakedownMachine', () => {
     expect(pickShakedownMachine(() => 0)).toBe(ALL_MACHINE_IDS[0]);
     expect(pickShakedownMachine(() => 0.999999)).toBe(ALL_MACHINE_IDS[ALL_MACHINE_IDS.length - 1]);
     expect(pickShakedownMachine(() => 1)).toBe(ALL_MACHINE_IDS[ALL_MACHINE_IDS.length - 1]);
+  });
+});
+
+describe('PocketCache', () => {
+  it('rolls one pocket per NPC per shift so Esc never re-rolls', () => {
+    const cache = new PocketCache();
+    const roll = vi.fn()
+      .mockReturnValueOnce({ kind: 'cash', amount: 400 })
+      .mockReturnValueOnce({ kind: 'tickets', amount: 40 })
+      .mockReturnValueOnce({ kind: 'cash', amount: 100 });
+    const first = cache.pocketFor('customer_0', roll);
+    expect(first).toEqual({ kind: 'cash', amount: 400 });
+    // Backing out with Esc and holding E again shows the same pocket.
+    expect(cache.pocketFor('customer_0', roll)).toBe(first);
+    expect(cache.pocketFor('customer_1', roll)).toEqual({ kind: 'tickets', amount: 40 });
+    expect(roll).toHaveBeenCalledTimes(2);
+    // A new shift (or run) rolls fresh pockets.
+    cache.clear();
+    expect(cache.pocketFor('customer_0', roll)).toEqual({ kind: 'cash', amount: 100 });
+    expect(roll).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('shakedownBannerText', () => {
+  it('states the 60 base ticket target and the game', () => {
+    expect(shakedownBannerText('Snake')).toBe(
+      "CORRUPT SECURITY SHAKEDOWN: Score at least 60 base tickets on Snake and I'll look the other way!",
+    );
+  });
+});
+
+describe('clawNoPrizeMessage', () => {
+  it('says Forfeited for a back-out and slipped for a real miss', () => {
+    expect(clawNoPrizeMessage(true)).toBe('Prize Claw forfeited. The machine keeps your 150 Tickets.');
+    expect(clawNoPrizeMessage(false)).toBe('The claw slipped... no prize this time.');
   });
 });

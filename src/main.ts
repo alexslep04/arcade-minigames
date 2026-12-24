@@ -76,10 +76,13 @@ import { UpgradeShopModal } from './ui/upgradeShop';
 import { WardrobeModal } from './ui/wardrobeModal';
 import {
   HoldToAct,
+  PocketCache,
+  clawNoPrizeMessage,
   createStealthSession,
   pickShakedownMachine,
   pickpocketOutcome,
   pickpocketPrompt,
+  shakedownBannerText,
   stallChangeOutcome,
 } from './stealthFlow';
 import { BlackjackTable3D } from './world/blackjackTable3d';
@@ -557,6 +560,7 @@ async function bootstrap(): Promise<void> {
     forfeit: () => void;
   } | null = null;
   const pickpocketHold = new HoldToAct();
+  const npcPockets = new PocketCache();
   let pickpocketTarget: { id: string; distracted: boolean } | null = null;
   let eKeyHeld = false;
   let lastGuardShoutAt = -Infinity;
@@ -803,12 +807,12 @@ async function bootstrap(): Promise<void> {
     stealth?.forfeit();
   };
 
-  const settleClaw = (grabbed: boolean, forced: boolean): void => {
+  const settleClaw = (grabbed: boolean, forced: boolean, forfeited: boolean): void => {
     if (!grabbed) {
       applyAction({ type: 'CLAW_CANCEL', playerId: LOCAL_PLAYER_ID });
       if (!forced) {
         sound.playLose();
-        hud.showToast('The claw slipped... no prize this time.', 3000);
+        hud.showToast(clawNoPrizeMessage(forfeited), 3000);
       }
       return;
     }
@@ -872,7 +876,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const startPickpocket = (npcId: string, distracted: boolean): void => {
-    const pocket = rollNpcPocket(Math.random);
+    const pocket = npcPockets.pocketFor(npcId, () => rollNpcPocket(Math.random));
     sound.playUiClick();
     openStealth<number | null>(
       'pickpocket',
@@ -999,14 +1003,29 @@ async function bootstrap(): Promise<void> {
         5000,
       );
     }
-    hud.showToast(
-      `CORRUPT SECURITY SHAKEDOWN: Score at least ${SHAKEDOWN_TARGET_TICKETS} base tickets on ${MACHINES[machineId].name} and I'll look the other way!`,
-      7000,
-    );
     openStealth<MinigameResult>(
       'shakedown',
       { baseTickets: 0, completedNaturally: false },
-      (finish) => createMinigame(machineId, sound, finish),
+      (finish) => {
+        const game = createMinigame(machineId, sound, finish);
+        // The target banner stays up for the whole shakedown game.
+        const banner = document.createElement('div');
+        banner.className = 'shakedown-banner';
+        banner.setAttribute('role', 'status');
+        banner.textContent = shakedownBannerText(MACHINES[machineId].name);
+        return {
+          mount: (container) => {
+            game.mount(container);
+            container.append(banner);
+          },
+          update: (dt) => game.update(dt),
+          handleEscape: () => game.handleEscape(),
+          unmount: () => {
+            banner.remove();
+            game.unmount();
+          },
+        };
+      },
       settleShakedown,
     );
   };
@@ -1115,6 +1134,7 @@ async function bootstrap(): Promise<void> {
   const handleNextShift = (): void => {
     sound.playUiClick();
     applyAction({ type: 'NEXT_SHIFT' });
+    npcPockets.clear();
     guards?.reset(state.shift);
     void syncDailyCabinetLayout();
     blackjackTable3d?.syncState(
@@ -1174,6 +1194,7 @@ async function bootstrap(): Promise<void> {
     }
     hud.clearToasts();
     applyAction({ type: 'START_RUN' });
+    npcPockets.clear();
     guards?.reset(state.shift);
     void syncDailyCabinetLayout();
     blackjackTable3d?.syncState(
@@ -1567,11 +1588,33 @@ async function bootstrap(): Promise<void> {
         return;
       }
       sound.playCoinInsert();
+      // A real miss only reports from inside update() once the drop ends;
+      // Esc and the Forfeit button report from outside it.
+      let inUpdate = false;
+      let forfeited = false;
       openStealth<boolean>(
         'claw_machine',
         false,
-        (finish) => new ClawMachineMinigame(finish),
-        settleClaw,
+        (finish) => {
+          const game = new ClawMachineMinigame((grabbed) => {
+            forfeited = !grabbed && !inUpdate;
+            finish(grabbed);
+          });
+          return {
+            mount: (container) => game.mount(container),
+            update: (dt) => {
+              inUpdate = true;
+              try {
+                game.update(dt);
+              } finally {
+                inUpdate = false;
+              }
+            },
+            handleEscape: () => game.handleEscape(),
+            unmount: () => game.unmount(),
+          };
+        },
+        (grabbed, forced) => settleClaw(grabbed, forced, forfeited),
       );
       return;
     }
@@ -1627,6 +1670,7 @@ async function bootstrap(): Promise<void> {
     if (hitId === 'manager') {
       if (state.phase === 'pre_shift') {
         applyAction({ type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
+        npcPockets.clear();
         guards?.reset(state.shift);
         sound.playShiftBell();
         hud.showToast(nextManagerQuip('clockIn'), 5500);
