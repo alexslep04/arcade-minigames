@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { AssetRegistry } from '../../src/world/assets';
 import { InteractableManager } from '../../src/world/interactables';
@@ -267,6 +267,9 @@ it('customer witnesses only see thefts inside a 110 degree facing cone', async (
 });
 
 describe('guard humanoid rig', () => {
+  // Patrol routing picks a random destination; pin it for deterministic tests.
+  beforeEach(() => { vi.spyOn(Math, 'random').mockReturnValue(0); });
+  afterEach(() => { vi.restoreAllMocks(); });
   const colorsOf = (root: THREE.Object3D) => {
     const colors = new Set<number>();
     root.traverse(child => {
