@@ -274,6 +274,72 @@ export class InteractableManager {
     MachineId
   >();
   private readonly occluders = new Set<THREE.Object3D>();
+  private readonly staticBounds = new WeakMap<THREE.Object3D, THREE.Box3>();
+  private readonly doorTransforms = new WeakMap<THREE.Object3D, THREE.Matrix4>();
+
+  // Doors move independently of the render loop. Static cabinets are replaced
+  // on reshuffle, so key their broad-phase bounds by object, never by slot.
+  private blocked(from: THREE.Vector3, to: THREE.Vector3, walking: boolean): boolean {
+    const direction = to.clone().sub(from);
+    const length = direction.length();
+    if (length < 1e-6) return false;
+    const caster = new THREE.Raycaster(from, direction.normalize(), 0, length);
+    const segment = new THREE.Box3().setFromPoints([from, to]);
+    if (walking) segment.expandByVector(new THREE.Vector3(.22, .78, .22));
+    const intersects = (root: THREE.Object3D, dynamic = false) => {
+      let bounds = this.staticBounds.get(root);
+      if (dynamic) {
+        root.updateWorldMatrix(true, false);
+        if (!this.doorTransforms.get(root)?.equals(root.matrixWorld)) {
+          this.doorTransforms.set(root, root.matrixWorld.clone());
+          bounds = undefined;
+        }
+      }
+      if (!bounds) {
+        root.updateWorldMatrix(true, true);
+        bounds = new THREE.Box3().setFromObject(root);
+        this.staticBounds.set(root, bounds);
+      }
+      if (!bounds.intersectsBox(segment)) return false;
+      if (!walking) return caster.intersectObject(root, true).length > 0;
+
+      // Sweep a body along the segment, including below eye level. Test
+      // individual meshes so open frames and stall entrances remain passable.
+      const box = new THREE.Box3();
+      const hit = new THREE.Vector3();
+      let blocked = false;
+      root.traverse(child => {
+        if (blocked || !(child instanceof THREE.Mesh)) return;
+        if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+        box.copy(child.geometry.boundingBox).applyMatrix4(child.matrixWorld);
+        if (!box.intersectsBox(segment)) return;
+        box.expandByVector(new THREE.Vector3(.22, .78, .22));
+        blocked = box.containsPoint(from) ||
+          (caster.ray.intersectBox(box, hit) !== null && hit.distanceTo(from) <= length);
+      });
+      return blocked;
+    };
+    // Update moving pivots before testing their parent stall groups.
+    for (const [id, object] of this.objects) {
+      if (isDoorInteractableId(id)) {
+        if (intersects(object, true)) return true;
+      } else if ((isMachineSlotId(id) || id.startsWith('out_of_order_') ||
+        id.startsWith('claw_machine_')) && intersects(object)) return true;
+    }
+    for (const object of this.occluders) {
+      if (intersects(object)) return true;
+    }
+    return false;
+  }
+
+  hasLineOfSight(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    return !this.blocked(from, to, false);
+  }
+
+  canWalk(from: { x: number; z: number }, to: { x: number; z: number }): boolean {
+    return !this.blocked(new THREE.Vector3(from.x, .85, from.z),
+      new THREE.Vector3(to.x, .85, to.z), true);
+  }
 
   constructor() {
     this.raycaster.near = 0.05;
