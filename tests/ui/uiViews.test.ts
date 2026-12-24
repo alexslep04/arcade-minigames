@@ -164,8 +164,9 @@ describe('UpgradeShopModal', () => {
     const cards = container.findAll((el) => el.classList.contains('shop-card'));
     expect(cards).toHaveLength(7);
     const stickyEffect = cards[6].findOne(el => el.classList.contains('shop-card-effect'));
-    expect(stickyEffect?.textContent).toContain('10%');
-    expect(stickyEffect?.textContent).toContain('25%');
+    expect(stickyEffect?.textContent).toBe(
+      'Grab zones +0%, marker −0% → Grab zones +25%, marker −15%',
+    );
 
     const printerCard = cards[0];
     const printerButton = printerCard.findOne((el) =>

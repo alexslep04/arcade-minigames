@@ -57,6 +57,7 @@ import {
 } from './sim/engine';
 import { getRouletteColor } from './sim/roulette';
 import { DISGUISES } from './sim/wardrobe';
+import { pocketAreaAt } from './world/areas';
 import type {
   Action,
   BaccaratBetTarget,
@@ -960,7 +961,9 @@ async function bootstrap(): Promise<void> {
   };
 
   const startPickpocket = (npcId: string, distracted: boolean): void => {
-    const pocket = npcPockets.pocketFor(npcId, () => rollNpcPocket(Math.random));
+    const agent = npcManager?.getAgents().find((a) => a.id === npcId);
+    const pocket = npcPockets.pocketFor(npcId, () =>
+      rollNpcPocket(Math.random, agent ? pocketAreaAt(agent.x, agent.z) : 'arcade'));
     sound.playUiClick();
     openStealth<number | null>(
       'pickpocket',

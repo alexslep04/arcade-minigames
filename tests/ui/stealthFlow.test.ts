@@ -152,6 +152,15 @@ describe('PocketCache', () => {
   });
 });
 
+it('locks the first area roll even when the NPC moves to another area', () => {
+  const cache = new PocketCache();
+  const rollA = vi.fn(() => ({ kind: 'tickets' as const, amount: 80 }));
+  const rollB = vi.fn(() => ({ kind: 'cash' as const, amount: 800 }));
+  const first = cache.pocketFor('npc_1', rollA);
+  expect(cache.pocketFor('npc_1', rollB)).toBe(first);
+  expect(rollB).not.toHaveBeenCalled();
+});
+
 describe('shakedownBannerText', () => {
   it('states the 60 base ticket target and the game', () => {
     expect(shakedownBannerText('Snake')).toBe(
