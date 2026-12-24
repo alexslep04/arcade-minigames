@@ -116,7 +116,11 @@ export class SecurityGuardManager {
   private route(g: Guard, goal: WaypointXZ | null): WaypointXZ[] {
     const byDistance = (point: WaypointXZ) => this.graph.map((_, i) => i)
       .sort((a, b) => distance(point, this.graph[a]) - distance(point, this.graph[b]));
-    const start = byDistance(g).find(i => this.world.canWalk(g, this.graph[i]));
+    // Keep progress: while the node being walked to is still reachable, plan
+    // from it rather than from the nearest node, usually the one just left.
+    const heading = g.path.length ? this.graph.indexOf(g.path[0]) : -1;
+    const start = heading >= 0 && this.world.canWalk(g, this.graph[heading])
+      ? heading : byDistance(g).find(i => this.world.canWalk(g, this.graph[i]));
     if (start === undefined) return [];
     if (goal && distance(g, this.graph[start]) > .001 &&
         this.world.canWalk(this.graph[start], goal)) return [this.graph[start]];
@@ -139,6 +143,10 @@ export class SecurityGuardManager {
     const path: number[] = [];
     for (let i = end; i !== -1; i = parent.get(i)!) path.unshift(i);
     if (distance(g, this.graph[start]) < .001) path.shift();
+    // Skip leading nodes when a later one is directly walkable from here.
+    for (let k = path.length - 1; k > 0; k--) {
+      if (this.world.canWalk(g, this.graph[path[k]])) return path.slice(k).map(i => this.graph[i]);
+    }
     return path.map(i => this.graph[i]);
   }
 

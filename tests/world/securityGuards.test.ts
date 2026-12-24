@@ -166,8 +166,9 @@ it('re-plans a pursuit route when the sighted player moves', async () => {
     { x: 2.5, z: 0, neighbors: [0] },
     { x: -2.5, z: 0, neighbors: [0] },
   ]);
-  const counter = new THREE.Mesh(new THREE.BoxGeometry(2, 1, .2));
-  counter.position.set(0, .5, 2);
+  // Spans x -1..2: node (2.5,0) can reach (2.5,15) but not (-2.5,15).
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(3, 1, .2));
+  counter.position.set(.5, .5, 2);
   world.registerOccluder(counter);
   guards.update(.1, eye(15, 2.5), true);
   expect(guard.mode).toBe('pursuing');
@@ -201,4 +202,53 @@ it('keeps investigating a report while the outfit is not wanted', async () => {
   guards.update(.1, eye(3.4), true);
   guards.update(.1, eye(3.4), false);
   expect(guard.mode).toBe('patrolling');
+});
+
+// Reviewer scenario: a long low counter gives sight but no walk, so the
+// guard must route around its end while the player moves.
+async function chase(playerX: (t: number) => number) {
+  const { guards, world, caught } = await setupGraph([
+    { x: 0, z: 0, neighbors: [1] },
+    { x: 10, z: 0, neighbors: [0, 2] },
+    { x: 10, z: 5, neighbors: [1] },
+  ]);
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(18, 1, .2));
+  counter.position.set(-1, .5, 2.5);
+  world.registerOccluder(counter);
+  const [guard, other] = guards.getAgents() as readonly { x: number; z: number }[];
+  Object.assign(guard, { x: 2, z: 0 });
+  Object.assign(other, { x: 1000, z: -1000 });
+  for (let frame = 1; frame <= 600; frame++) {
+    guards.update(1 / 60, eye(5, playerX(frame / 60)), true);
+    if (caught.mock.calls.length) return { at: frame / 60, by: caught.mock.calls[0][0] };
+  }
+  return { at: Infinity, by: undefined };
+}
+const pace = (speed: number) => (t: number) => {
+  const p = (t * speed) % 12;
+  return p < 6 ? -3 + p : 9 - p;
+};
+
+it('catches a player who stands still behind the counter', async () => {
+  const { at, by } = await chase(() => 0);
+  expect(by).toBe('guard_0');
+  expect(at).toBeLessThan(4.5);
+});
+
+it('catches a player walking away along the counter', async () => {
+  const { at, by } = await chase(t => Math.max(-6, -3 * t));
+  expect(by).toBe('guard_0');
+  expect(at).toBeLessThan(5.5);
+});
+
+it('catches a player pacing quickly behind the counter', async () => {
+  const { at, by } = await chase(pace(4.8));
+  expect(by).toBe('guard_0');
+  expect(at).toBeLessThan(5);
+});
+
+it('catches a player pacing slowly behind the counter', async () => {
+  const { at, by } = await chase(pace(1.5));
+  expect(by).toBe('guard_0');
+  expect(at).toBeLessThan(4.5);
 });
