@@ -4,6 +4,7 @@ import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } fr
 import { InteractableManager, type DoorInteractableId } from '../../src/world/interactables';
 import {
   GUARD_CHASE_SPEED_MPS,
+  GUARD_DOOR_AVOID_SECONDS,
   GUARD_DOOR_PAUSE_SECONDS,
   GUARD_DOOR_WAIT_CAP_SECONDS,
   GUARD_PATROL_SPEED_MPS,
@@ -423,6 +424,7 @@ describe('V3A guards: speed constants and door opening', () => {
     expect(GUARD_CHASE_SPEED_MPS).toBe(6.0);
     expect(GUARD_DOOR_PAUSE_SECONDS).toBe(0.4);
     expect(GUARD_DOOR_WAIT_CAP_SECONDS).toBe(1.5);
+    expect(GUARD_DOOR_AVOID_SECONDS).toBe(5);
   });
 
   it('a pursuing guard covers 6.0 m/s x dt per unobstructed update', async () => {
@@ -497,15 +499,25 @@ describe('V3A guards: speed constants and door opening', () => {
     return { doors, calls, run, guard, state };
   }
 
-  it('re-arms: a door that is closed again while the guard waits is reopened after another pause', async () => {
+  it('re-arms: a door that is closed again while the guard waits is reopened after another pause, until the cap from the first open hands off to a re-plan around it', async () => {
     // Traffic shuts the door right after each open, and the leaf never clears.
     const { calls, run, guard } = await doorway(state => state.set('restroom_door', false));
-    run(1.4);
-    expect(guard.z).toBeLessThan(3);
+    const trace = run(8);
     expect(calls.length).toBeGreaterThanOrEqual(2);
     for (let i = 1; i < calls.length; i++) {
       expect(calls[i] - calls[i - 1]).toBeGreaterThanOrEqual(GUARD_DOOR_PAUSE_SECONDS - 1e-9);
     }
+    // Re-opens never extend the cap: it runs from the first open of the wait.
+    expect(calls.at(-1)! - calls[0]).toBeLessThanOrEqual(GUARD_DOOR_WAIT_CAP_SECONDS + 1e-9);
+    const capAt = calls[0] + GUARD_DOOR_WAIT_CAP_SECONDS;
+    // Then the guard walks on: around the leaf's end, never through it, to B.
+    const after = trace.filter(s => s.t > capAt + 1 / 32 + 1e-9);
+    expect(Math.hypot(after[0].x - trace[0].x, after[0].z - trace[0].z)).toBeGreaterThan(0);
+    const reached = trace.findIndex(s => Math.hypot(s.x, s.z - 6) < 0.05);
+    expect(reached).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...trace.slice(0, reached).map(s => s.x))).toBeGreaterThan(1.5);
+    expect(trace.some(s => Math.abs(s.x) < 1.1 && s.z > 2.5 && s.z < 3.5)).toBe(false);
+    expect(guard.mode).toBe('patrolling');
   });
 
   it('wait cap: a door that stays open but still blocks is treated as a wall and the guard re-plans around it', async () => {
