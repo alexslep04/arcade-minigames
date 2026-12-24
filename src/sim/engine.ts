@@ -71,6 +71,12 @@ import {
   SLOTS_CONFIG,
   UPGRADES,
 } from './config';
+import {
+  applyToolAction,
+  carriedStaffEquipment,
+  MISSING_EQUIPMENT_FINE_CENTS,
+  returnAllTools,
+} from './equipment';
 import { getCombinedEventModifiers, rollShiftEvents } from './events';
 import {
   clearDiceBets,
@@ -219,7 +225,14 @@ function createPlayerState(
   return {
     id,
     cashCents,
-    staff: { toolkit: true, cabinetKey: true, overrideCards: 0, jobCashCents: 0 },
+    staff: {
+      cabinetKey: false,
+      toolkit: false,
+      mop: false,
+      skimmer: false,
+      overrideCards: 0,
+      jobCashCents: 0,
+    },
     blackjack: createInitialBlackjackState(),
     wardrobe: createWardrobe(),
     crime: createCrimeState(),
@@ -469,6 +482,13 @@ function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
   return next;
 }
 
+/** Every tool goes back to its home spot. */
+function returnEveryonesTools(players: GameState['players']): GameState['players'] {
+  return Object.fromEntries(
+    Object.entries(players).map(([id, p]) => [id, { ...p, staff: returnAllTools(p.staff) }]),
+  );
+}
+
 /** Carried job cash that was never delivered ends up in the player's pocket. */
 function pocketJobCash(state: GameState): GameState {
   const players: Record<PlayerId, PlayerState> = {};
@@ -488,6 +508,7 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
   const passed = state.tickets >= state.quota;
 
   if (passed) {
+    let equipmentFineCents = 0;
     const excessTickets = state.tickets - state.quota;
     const carryoverRate =
       UPGRADES.piggy_bank.carryoverRatesByLevel[state.upgrades.piggy_bank] ?? 0.5;
@@ -495,7 +516,12 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
     const updatedPlayers: Record<PlayerId, PlayerState> = {};
     for (const [id, player] of Object.entries(state.players)) {
       const settled = player.crime.shakedownActive ? resolveShakedown(player, false) : player;
-      const carriedCash = floorToHalfDollar(settled.cashCents * carryoverRate);
+      const fineCents =
+        carriedStaffEquipment(settled.staff).length * MISSING_EQUIPMENT_FINE_CENTS;
+      if (id === playerId) equipmentFineCents = fineCents;
+      const carriedCash = floorToHalfDollar(
+        Math.max(0, settled.cashCents - fineCents) * carryoverRate,
+      );
       updatedPlayers[id] = {
         ...settled,
         wardrobe: { ...settled.wardrobe, clawPaid: false },
@@ -512,13 +538,14 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
       reportPlayerCash,
       excessTickets,
       pocketedCents,
+      equipmentFineCents,
     );
 
     return {
       ...state,
       phase: 'report',
       tickets: excessTickets,
-      players: updatedPlayers,
+      players: returnEveryonesTools(updatedPlayers),
       lastReport: report,
     };
   }
@@ -537,7 +564,7 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
   return {
     ...state,
     phase: 'fired',
-    players: updatedPlayers,
+    players: returnEveryonesTools(updatedPlayers),
     lastReport: report,
   };
 }
@@ -562,6 +589,10 @@ export function dispatch(
 
     case 'CABINET_TAMPER':
       return applyCabinetTamper(state, action);
+
+    case 'TAKE_TOOL':
+    case 'RETURN_TOOL':
+      return applyToolAction(state, action);
 
     case 'JOB_COMPLETE':
     case 'JOB_COLLECT_COIN_BOX':
@@ -608,6 +639,7 @@ export function dispatch(
       return {
         ...state,
         phase: 'shift',
+        players: returnEveryonesTools(state.players),
       };
     }
 

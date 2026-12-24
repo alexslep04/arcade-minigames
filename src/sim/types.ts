@@ -304,10 +304,18 @@ export interface CabinetEconomyState {
   nextBreakdownAtSeconds: number;
 }
 
-/** Run-persistent staff items, plus the coin-box cash carried for delivery. */
+/** A physical item taken from, and returned to, its home spot. */
+export type ToolId = 'cabinetKey' | 'toolkit' | 'mop' | 'skimmer';
+
+/**
+ * Tools currently carried (reset every shift), run-persistent Override Cards,
+ * and the coin-box cash carried for delivery.
+ */
 export interface StaffState {
-  toolkit: boolean;
   cabinetKey: boolean;
+  toolkit: boolean;
+  mop: boolean;
+  skimmer: boolean;
   overrideCards: number;
   jobCashCents: number;
 }
@@ -397,6 +405,8 @@ export interface ShiftReport {
   jobsCompleted: number;
   jobsTotal: number;
   jobCashPocketedCents: number;
+  /** Charged for staff equipment still out when a passed shift ended. */
+  equipmentFineCents: number;
 }
 
 export interface GameState {
@@ -449,6 +459,8 @@ export type Action =
     }
   | { type: 'NPC_MACHINE_SESSION'; slotIndex: number }
   | { type: 'CABINET_TAMPER'; playerId: PlayerId; slotIndex: number; tamper: TamperAction }
+  | { type: 'TAKE_TOOL'; playerId: PlayerId; tool: ToolId }
+  | { type: 'RETURN_TOOL'; playerId: PlayerId; tool: ToolId }
   | { type: 'JOB_COMPLETE'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_COLLECT_COIN_BOX'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_DELIVER_COIN_BOX'; playerId: PlayerId }

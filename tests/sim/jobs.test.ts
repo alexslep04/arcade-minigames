@@ -25,6 +25,7 @@ import {
   type PanelActionKind,
 } from '../../src/sim/jobs';
 import type { GameState, JobStatus, JobType, PlayerState, ShiftJob } from '../../src/sim/types';
+import { withTools } from './testHelpers';
 
 const playerId = LOCAL_PLAYER_ID;
 
@@ -46,13 +47,14 @@ function shift(list: ShiftJob[] = STANDARD, overrides: Partial<GameState> = {}):
   const base = createInitialState(() => 0.5);
   const broken = base.cabinets.broken.map((_, slot) =>
     list.some((j) => j.type === 'repair' && j.target === slot && j.status === 'open'));
-  return {
+  const state: GameState = {
     ...base,
     phase: 'shift',
     cabinets: { ...base.cabinets, broken },
     jobs: { list, bonusAwarded: false, previousRepairSlots: [] },
     ...overrides,
   };
+  return withTools(state, playerId, ['cabinetKey', 'toolkit', 'mop', 'skimmer']);
 }
 
 const me = (state: GameState): PlayerState => state.players[playerId];

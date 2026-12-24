@@ -25,7 +25,7 @@ describe('Bar sim (100% Cash-only)', () => {
     const start = shiftState({ tickets: 100 });
     const after = buyBarDrink(start, LOCAL_PLAYER_ID, 'espresso');
 
-    expect(after.players[LOCAL_PLAYER_ID].cashCents).toBe(300);
+    expect(after.players[LOCAL_PLAYER_ID].cashCents).toBe(800);
     expect(after.players[LOCAL_PLAYER_ID].shiftStats.cashSpentCents).toBe(200);
     expect(after.players[LOCAL_PLAYER_ID].barBuffs.espressoActive).toBe(true);
     expect(after.players[LOCAL_PLAYER_ID].barBuffs.boughtDrinksThisShift).toContain(
@@ -41,7 +41,7 @@ describe('Bar sim (100% Cash-only)', () => {
     const start = shiftState({ tickets: 50 });
     const after = buyBarDrink(start, LOCAL_PLAYER_ID, 'liquid_luck');
 
-    expect(after.players[LOCAL_PLAYER_ID].cashCents).toBe(200);
+    expect(after.players[LOCAL_PLAYER_ID].cashCents).toBe(700);
     expect(after.players[LOCAL_PLAYER_ID].shiftStats.cashSpentCents).toBe(300);
     expect(
       after.players[LOCAL_PLAYER_ID].barBuffs.liquidLuckPlaysRemaining,
@@ -58,14 +58,14 @@ describe('Bar sim (100% Cash-only)', () => {
   it('allows unlimited House Tap Water for $0 with zero stat buffs', () => {
     let state = shiftState({ tickets: 75 });
     state = buyBarDrink(state, LOCAL_PLAYER_ID, 'tap_water');
-    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(500);
+    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
     expect(state.players[LOCAL_PLAYER_ID].barBuffs.espressoActive).toBe(false);
     expect(state.players[LOCAL_PLAYER_ID].barBuffs.liquidLuckPlaysRemaining).toBe(0);
     expect(state.tickets).toBe(75);
 
     // Can order again without limit
     const second = buyBarDrink(state, LOCAL_PLAYER_ID, 'tap_water');
-    expect(second.players[LOCAL_PLAYER_ID].cashCents).toBe(500);
+    expect(second.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
   });
 
   it('rejects drink purchase when insufficient cash, outside shift, or during an active session', () => {
@@ -95,7 +95,7 @@ describe('Bar sim (100% Cash-only)', () => {
       playerId: LOCAL_PLAYER_ID,
       drinkId: 'liquid_luck',
     });
-    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(200);
+    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(700);
     expect(
       state.players[LOCAL_PLAYER_ID].barBuffs.liquidLuckPlaysRemaining,
     ).toBe(3);

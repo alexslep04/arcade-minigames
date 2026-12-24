@@ -29,7 +29,7 @@ describe('Loan Shark sim (100% Cash-only)', () => {
       const start = shiftState({ tickets: 123, quota: 500 });
       const next = borrowFromLoanShark(start, LOCAL_PLAYER_ID, principal);
 
-      expect(next.players[LOCAL_PLAYER_ID].cashCents).toBe(500 + principal);
+      expect(next.players[LOCAL_PLAYER_ID].cashCents).toBe(1000 + principal);
       expect(next.players[LOCAL_PLAYER_ID].loan).toEqual({
         debtCents: principal * 2,
         overdueShifts: 0,
@@ -106,7 +106,7 @@ describe('Loan Shark sim (100% Cash-only)', () => {
 
     // Partial repayment of $5.00
     const partial = repayLoanShark(borrowed, LOCAL_PLAYER_ID, 500);
-    expect(partial.players[LOCAL_PLAYER_ID].cashCents).toBe(500);
+    expect(partial.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
     expect(partial.players[LOCAL_PLAYER_ID].loan.debtCents).toBe(500);
     expect(partial.tickets).toBe(250);
     expect(partial.quota).toBe(500);
@@ -127,7 +127,7 @@ describe('Loan Shark sim (100% Cash-only)', () => {
       },
     };
     const cleared = repayLoanShark(preShiftOverdue, LOCAL_PLAYER_ID, 9999);
-    expect(cleared.players[LOCAL_PLAYER_ID].cashCents).toBe(0);
+    expect(cleared.players[LOCAL_PLAYER_ID].cashCents).toBe(500);
     expect(cleared.players[LOCAL_PLAYER_ID].loan.debtCents).toBe(0);
     expect(cleared.players[LOCAL_PLAYER_ID].loan.overdueShifts).toBe(0);
 
@@ -236,7 +236,7 @@ describe('Loan Shark sim (100% Cash-only)', () => {
       playerId: LOCAL_PLAYER_ID,
       principalCents: 1000,
     });
-    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(1500);
+    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(2000);
     expect(state.players[LOCAL_PLAYER_ID].loan.debtCents).toBe(2000);
 
     state = dispatch(state, {
@@ -245,6 +245,6 @@ describe('Loan Shark sim (100% Cash-only)', () => {
       amountCents: 2000,
     });
     expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(0);
-    expect(state.players[LOCAL_PLAYER_ID].loan.debtCents).toBe(500);
+    expect(state.players[LOCAL_PLAYER_ID].loan.debtCents).toBe(0);
   });
 });

@@ -35,6 +35,7 @@ import {
 import { LOCAL_PLAYER_ID, MACHINE_SCORE_PROFILES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, JobType, ShiftJob, TamperAction } from '../../src/sim/types';
+import { withTools } from '../sim/testHelpers';
 
 describe('createStealthSession', () => {
   it('resolves a finished play exactly once and ignores later forfeits and callbacks', () => {
@@ -343,7 +344,7 @@ describe('tamperSuccessToast', () => {
     const state = createInitialState(() => 0.5);
     state.phase = 'shift';
     state.machineSlotAssignment[slot] = 'snake';
-    return state;
+    return withTools(state, LOCAL_PLAYER_ID, ['cabinetKey', 'toolkit', 'skimmer']);
   };
   const tamper = (s: GameState, kind: TamperAction) =>
     dispatch(s, { type: 'CABINET_TAMPER', playerId: LOCAL_PLAYER_ID, slotIndex: slot, tamper: kind });

@@ -4,6 +4,7 @@ import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { Action, GameState, JobType, ShiftJob } from '../../src/sim/types';
 import type { WiringPuzzle } from '../../src/ui/wiringPuzzle';
+import { withTools } from '../sim/testHelpers';
 
 type JobSpec = [JobType, number, Partial<ShiftJob>?];
 
@@ -12,6 +13,7 @@ function setup(specs: JobSpec[]) {
     type: 'START_SHIFT',
     playerId: LOCAL_PLAYER_ID,
   });
+  state = withTools(state, LOCAL_PLAYER_ID, ['cabinetKey', 'toolkit', 'mop']);
   state = {
     ...state,
     jobs: {

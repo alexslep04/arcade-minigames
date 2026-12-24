@@ -157,9 +157,9 @@ it('expires pending challenges and keeps only wardrobe ownership and selection a
   const state = wanted();
   const ended = dispatch(dispatch(state, catchPlayer), { type: 'TICK_TIMER', deltaSeconds: 999 });
   const caughtCash = state.players.local.cashCents - state.players.local.crime.stolenCashCents;
-  // $5.00 caught, 50% cut to $2.50, then 50% carryover floored to a half dollar.
-  expect(caughtCash).toBe(500);
-  expect(ended.players.local.cashCents).toBe(100);
+  // $10.00 caught, 50% cut to $5.00, then 50% carryover floored to a half dollar.
+  expect(caughtCash).toBe(1000);
+  expect(ended.players.local.cashCents).toBe(250);
   const next = dispatch(ended, { type: 'NEXT_SHIFT' });
   expect(next.players.local.wardrobe).toEqual({ ...state.players.local.wardrobe, wantedOutfitsThisShift: [] });
   expect(next.players.local.crime).toEqual(shift().players.local.crime);

@@ -138,21 +138,21 @@ export interface ShiftScheduleEntry {
 }
 
 const SHIFT_SCHEDULE_TABLE: readonly ShiftScheduleEntry[] = [
-  { baseBudgetCents: 500, quota: 500 },
-  { baseBudgetCents: 500, quota: 750 },
-  { baseBudgetCents: 550, quota: 1150 },
-  { baseBudgetCents: 550, quota: 1700 },
-  { baseBudgetCents: 600, quota: 2450 },
-  { baseBudgetCents: 600, quota: 3500 },
-  { baseBudgetCents: 650, quota: 5000 },
-  { baseBudgetCents: 650, quota: 7000 },
-  { baseBudgetCents: 700, quota: 9800 },
-  { baseBudgetCents: 750, quota: 13500 },
+  { baseBudgetCents: 1000, quota: 500 },
+  { baseBudgetCents: 1000, quota: 750 },
+  { baseBudgetCents: 1100, quota: 1150 },
+  { baseBudgetCents: 1100, quota: 1700 },
+  { baseBudgetCents: 1200, quota: 2450 },
+  { baseBudgetCents: 1200, quota: 3500 },
+  { baseBudgetCents: 1300, quota: 5000 },
+  { baseBudgetCents: 1300, quota: 7000 },
+  { baseBudgetCents: 1400, quota: 9800 },
+  { baseBudgetCents: 1500, quota: 13500 },
 ];
 
 /**
  * Returns the baseline daily budget (in cents) and ticket quota for a 1-indexed shift.
- * Shifts 1-10 follow the fixed V2C steeper table; shifts 11+ add $0.50 every
+ * Shifts 1-10 follow the fixed V2C steeper table; shifts 11+ add $1.00 every
  * even shift (12, 14, ...) and scale quota by 1.38x rounded to the nearest 50.
  */
 export function getShiftSchedule(shift: number): ShiftScheduleEntry {
@@ -166,7 +166,7 @@ export function getShiftSchedule(shift: number): ShiftScheduleEntry {
 
   for (let s = SHIFT_SCHEDULE_TABLE.length + 1; s <= normalizedShift; s++) {
     if (s % 2 === 0) {
-      baseBudgetCents += 50;
+      baseBudgetCents += 100;
     }
     quota = Math.round((quota * 1.38) / 50) * 50;
   }

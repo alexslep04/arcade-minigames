@@ -7,6 +7,7 @@ import { HudView } from '../../src/ui/hud';
 import { buildInventoryView, stallChangeHint } from '../../src/ui/inventoryModel';
 import { InventoryModal } from '../../src/ui/inventoryModal';
 import { createContainer } from './mockDom';
+import { withTools } from '../sim/testHelpers';
 
 const OUTSIDE = { insideStall: false, pursued: false };
 const INSIDE = { insideStall: true, pursued: false };
@@ -14,7 +15,7 @@ const INSIDE = { insideStall: true, pursued: false };
 function shiftState(): GameState {
   const state = createInitialState(() => 0.5);
   state.phase = 'shift';
-  return state;
+  return withTools(state, LOCAL_PLAYER_ID, ['cabinetKey', 'toolkit']);
 }
 
 const STAFF_ROWS = [

@@ -16,6 +16,7 @@ import {
   PANEL_HOLD_SECONDS,
   SPILL_SPOT_COUNT,
 } from './config';
+import { missingRequirement, type GatedAction } from './equipment';
 import type {
   Action,
   GameState,
@@ -51,6 +52,13 @@ const JOB_ACTION_TYPES = {
   collect: 'collect_coins',
   unjam: 'unjam_claw',
 } as const satisfies Partial<Record<PanelActionKind, JobType>>;
+
+/** What finishing a job of each type needs; glasses need nothing. */
+const COMPLETION_REQUIREMENTS: Partial<Record<JobType, GatedAction>> = {
+  repair: 'repair',
+  unjam_claw: 'unjam',
+  clean_spill: 'mop',
+};
 
 function pickFrom<T>(pool: readonly T[], rng: Rng): T {
   return pool[Math.max(0, Math.min(pool.length - 1, Math.floor(rng() * pool.length)))];
@@ -175,32 +183,34 @@ export function panelEntries(
   const player = state.players[playerId];
   if (!player) return [];
   if (target.kind === 'claw') {
-    return isJammedClaw(state, target.claw) ? [entry('unjam', 'Unjam (Job)', null, true)] : [];
+    return isJammedClaw(state, target.claw)
+      ? [entry('unjam', 'Unjam (Job)', missingRequirement(player.staff, 'unjam'), true)]
+      : [];
   }
   const { slot } = target;
   const machineId = state.machineSlotAssignment[slot];
   if (!machineId) return [];
 
+  const missing = (kind: PanelActionKind) => missingRequirement(player.staff, kind);
   const entries: PanelEntry[] = [];
   if (isLegitimateAction(state.jobs, 'repair', slot)) {
-    entries.push(entry('repair', 'Repair (Job)', null, true));
+    entries.push(entry('repair', 'Repair (Job)', missing('repair'), true));
   }
   if (isLegitimateAction(state.jobs, 'collect', slot)) {
-    entries.push(entry('collect', 'Collect coin box (Job)', null, true));
+    entries.push(entry('collect', 'Collect coin box (Job)', missing('collect'), true));
   }
   const { cabinets } = state;
   const box = cabinets.coinBoxCents[slot];
   const allowance = hopperPullAllowance(cabinets, slot);
-  const noCard = player.staff.overrideCards <= 0 ? 'Needs an Override Card' : null;
   entries.push(
     entry('skim', `Skim coin box ($${(box / 100).toFixed(2)})`,
-      box > 0 ? null : 'Coin box is empty'),
+      missing('skim') ?? (box > 0 ? null : 'Coin box is empty')),
     entry('pull', `Pull tickets (${allowance})`,
-      allowance > 0 ? null : 'Hopper limit reached'),
+      missing('pull') ?? (allowance > 0 ? null : 'Hopper limit reached')),
     entry('boost', 'Boost payout (Override Card)',
-      noCard ?? (cabinets.boostRunsLeft[slot] > 0 ? 'Already boosted' : null)),
+      missing('boost') ?? (cabinets.boostRunsLeft[slot] > 0 ? 'Already boosted' : null)),
     entry('wipe', 'Wipe record (Override Card)',
-      noCard ?? (state.cabinetRecords[slot] <= MACHINE_SCORE_PROFILES[machineId].houseRecord
+      missing('wipe') ?? (state.cabinetRecords[slot] <= MACHINE_SCORE_PROFILES[machineId].houseRecord
         ? 'Already at the house record'
         : null)),
   );
@@ -307,7 +317,9 @@ export function applyJob(state: GameState, action: JobAction): GameState {
   }
 
   if (action.type === 'JOB_COLLECT_COIN_BOX') {
-    if (job.type !== 'collect_coins' || !player.staff.cabinetKey) return state;
+    if (job.type !== 'collect_coins' || missingRequirement(player.staff, 'collect') !== null) {
+      return state;
+    }
     const cents = state.cabinets.coinBoxCents[job.target];
     const coinBoxCents = state.cabinets.coinBoxCents.map((v, slot) => (slot === job.target ? 0 : v));
     return withPlayer(
@@ -323,7 +335,8 @@ export function applyJob(state: GameState, action: JobAction): GameState {
   // JOB_COMPLETE: collect jobs finish on delivery instead.
   if (job.type === 'collect_coins') return state;
   if (job.type === 'collect_glasses' && job.progress < GLASSES_PER_JOB) return state;
-  if ((job.type === 'repair' || job.type === 'unjam_claw') && !player.staff.toolkit) return state;
+  const gated = COMPLETION_REQUIREMENTS[job.type];
+  if (gated && missingRequirement(player.staff, gated) !== null) return state;
   let next: GameState = { ...state, jobs: setStatus(state.jobs, isThis, 'done') };
   if (job.type === 'repair') {
     const broken = next.cabinets.broken.map((b, slot) => b && slot !== job.target);
