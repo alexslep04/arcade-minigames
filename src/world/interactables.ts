@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   ALL_MACHINE_IDS,
   CLAW_MACHINE_TICKET_COST,
+  HIGH_LOW_DICE_CONFIG,
   LOCAL_PLAYER_ID,
   MACHINES,
   ROULETTE_CONFIG,
@@ -11,7 +12,12 @@ import {
   isBankrupt,
   isNextArcadePlayFree,
 } from '../sim/engine';
-import type { GameState, MachineId, RouletteBetType } from '../sim/types';
+import type {
+  DiceBetTarget,
+  GameState,
+  MachineId,
+  RouletteBetType,
+} from '../sim/types';
 
 type SeatIndex = 0 | 1 | 2;
 export type ClawMachineId = `claw_machine_${SeatIndex}`;
@@ -58,6 +64,16 @@ export type RouletteDirectId =
   | 'roulette_clear_bets'
   | RouletteBetInteractableId;
 
+export type DiceBetInteractableId =
+  | 'dice_bet_under_7'
+  | 'dice_bet_exact_7'
+  | 'dice_bet_over_7';
+
+export type DiceDirectId =
+  | DiceBetInteractableId
+  | 'dice_roll'
+  | 'dice_clear_bets';
+
 export type InteractableId =
   | ClawMachineId
   | StallMirrorId
@@ -77,6 +93,7 @@ export type InteractableId =
   | BaccaratSeatId
   | DiceSeatId
   | RouletteDirectId
+  | DiceDirectId
   | SlotInteractableId
   | 'loan_shark'
   | 'bartender';
@@ -90,7 +107,10 @@ export interface InteractableHit {
 export interface InteractableContext {
   occupiedMachines?: ReadonlySet<string>;
   doorOpenStates?: Readonly<Partial<Record<DoorInteractableId, boolean>>>;
+  /** Stall doors occupied by an NPC: shown as occupied and not actionable. */
+  lockedDoors?: ReadonlySet<DoorInteractableId>;
   rouletteSpinning?: boolean;
+  diceRolling?: boolean;
 }
 
 export interface ParsedRouletteBetId {
@@ -111,10 +131,10 @@ export function isStallMirrorId(id: string): id is StallMirrorId {
 
 export function getStallMirrorHit(
   insideStallDoor: DoorInteractableId | null,
-  doorClosed: boolean,
   aimedHit: InteractableHit | null,
 ): InteractableHit | null {
-  if (!insideStallDoor || !doorClosed || (aimedHit && isDoorInteractableId(aimedHit.id))) {
+  // Changing with the door open is allowed (and risky); aiming at a door keeps it usable.
+  if (!insideStallDoor || (aimedHit && isDoorInteractableId(aimedHit.id))) {
     return aimedHit;
   }
   const id = insideStallDoor.replace('stall_door_', 'stall_mirror_');
@@ -226,6 +246,22 @@ export function parseRouletteBetId(
     default:
       return null;
   }
+}
+
+const DICE_BET_LABELS: Readonly<Record<DiceBetInteractableId, { target: DiceBetTarget; label: string }>> = {
+  dice_bet_under_7: { target: 'under_7', label: 'UNDER 7 (1:1)' },
+  dice_bet_exact_7: { target: 'exact_7', label: 'EXACT 7 (4:1)' },
+  dice_bet_over_7: { target: 'over_7', label: 'OVER 7 (1:1)' },
+};
+
+export function isDiceBetId(id: InteractableId): id is DiceBetInteractableId {
+  return Object.prototype.hasOwnProperty.call(DICE_BET_LABELS, id);
+}
+
+export function parseDiceBetId(
+  id: InteractableId,
+): { target: DiceBetTarget; label: string } | null {
+  return isDiceBetId(id) ? { ...DICE_BET_LABELS[id] } : null;
 }
 
 export function isSlotInteractableId(
@@ -440,6 +476,9 @@ export class InteractableManager {
     }
 
     if (isDoorInteractableId(id)) {
+      if (context?.lockedDoors?.has(id)) {
+        return { id, prompt: 'Stall Occupied', actionable: false };
+      }
       const isOpen = context?.doorOpenStates?.[id] ?? false;
       const doorLabel =
         id.endsWith('restroom_door') ? 'Restroom Door' : 'Stall Door';
@@ -704,6 +743,81 @@ export class InteractableManager {
       return {
         id,
         prompt: `Bet ${formatDollars(stepCents)} on ${label} (Not enough cash)`,
+        actionable: false,
+      };
+    }
+
+    const diceRolling = context?.diceRolling ?? false;
+    const diceBetCents = (player?.highLowDice.pendingBets ?? []).reduce(
+      (sum, bet) => sum + bet.amountCents,
+      0,
+    );
+
+    if (id === 'dice_roll') {
+      if (diceRolling) {
+        return { id, prompt: 'Dice — Rolling...', actionable: false };
+      }
+      if (diceBetCents > 0) {
+        return {
+          id,
+          prompt: `[E] Roll Dice (Total Bet: ${formatDollars(diceBetCents)})`,
+          actionable: true,
+        };
+      }
+      return {
+        id,
+        prompt: `Dice — Place ${formatDollars(HIGH_LOW_DICE_CONFIG.minBetCents)} bets on the felt first`,
+        actionable: false,
+      };
+    }
+
+    if (id === 'dice_clear_bets') {
+      if (diceRolling) {
+        return {
+          id,
+          prompt: 'Clear Dice Bets — Dice Rolling...',
+          actionable: false,
+        };
+      }
+      if (diceBetCents > 0) {
+        return {
+          id,
+          prompt: `[E] Clear Dice Bets (${formatDollars(diceBetCents)})`,
+          actionable: true,
+        };
+      }
+      return {
+        id,
+        prompt: 'Clear Dice Bets — No bets placed',
+        actionable: false,
+      };
+    }
+
+    const diceBet = parseDiceBetId(id);
+    if (diceBet) {
+      if (diceRolling) {
+        return {
+          id,
+          prompt: 'Betting Closed — Dice Rolling...',
+          actionable: false,
+        };
+      }
+      const zoneCents = (player?.highLowDice.pendingBets ?? [])
+        .filter((bet) => bet.target === diceBet.target)
+        .reduce((sum, bet) => sum + bet.amountCents, 0);
+      const stepCents = HIGH_LOW_DICE_CONFIG.minBetCents;
+      const currentSuffix =
+        zoneCents > 0 ? ` (Current: ${formatDollars(zoneCents)})` : '';
+      if ((player?.cashCents ?? 0) >= stepCents) {
+        return {
+          id,
+          prompt: `[E] Bet ${formatDollars(stepCents)} on ${diceBet.label}${currentSuffix}`,
+          actionable: true,
+        };
+      }
+      return {
+        id,
+        prompt: `Bet ${formatDollars(stepCents)} on ${diceBet.label} (Not enough cash)`,
         actionable: false,
       };
     }

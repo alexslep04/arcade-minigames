@@ -25,10 +25,13 @@ import {
 } from '../../src/world/diceTable3d';
 import {
   InteractableManager,
+  isDiceBetId,
   isDoorInteractableId,
   isMachineSlotId,
+  parseDiceBetId,
   type BaccaratSeatId,
   type DiceSeatId,
+  type InteractableId,
 } from '../../src/world/interactables';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
@@ -659,5 +662,224 @@ describe('InteractableManager (Baccarat, High-Low Dice, stall_door_2, new cabine
       expect(openHit?.actionable).toBe(true);
       expect(openHit?.prompt).toContain('[E] Close Stall');
     }
+  });
+});
+
+function makeDiceShiftState(cashCents = 1000): GameState {
+  const base = dispatch(createInitialState(() => 0.5), {
+    type: 'START_SHIFT',
+    playerId: LOCAL_PLAYER_ID,
+  });
+  return {
+    ...base,
+    players: {
+      ...base.players,
+      [LOCAL_PLAYER_ID]: { ...base.players[LOCAL_PLAYER_ID], cashCents },
+    },
+  };
+}
+
+describe('DiceTable3D walk-up felt betting (Review Focus #7)', () => {
+  it('registers all 5 dice ids at the painted felt / pit / plaque local positions', () => {
+    const table = new DiceTable3D([5, 0, -3], Math.PI / 2);
+    const interactables = new InteractableManager();
+    const registerSpy = vi.spyOn(interactables, 'register');
+    table.registerDirectInteractables(interactables);
+
+    const registered = new Map<string, THREE.Object3D>();
+    for (const [id, obj] of registerSpy.mock.calls) {
+      registered.set(id, obj);
+    }
+    const expected: Record<string, [number, number, number]> = {
+      dice_bet_under_7: [-0.683, DICE_TABLE_FELT_Y + 0.009, DICE_ZONES_CENTER_Z],
+      dice_bet_exact_7: [0, DICE_TABLE_FELT_Y + 0.009, DICE_ZONES_CENTER_Z],
+      dice_bet_over_7: [0.683, DICE_TABLE_FELT_Y + 0.009, DICE_ZONES_CENTER_Z],
+      dice_roll: [0, 0.935 + 0.08, DICE_PIT_CENTER_Z],
+      dice_clear_bets: [1.08, DICE_TABLE_FELT_Y + 0.03, DICE_ZONES_CENTER_Z],
+    };
+    expect([...registered.keys()].sort()).toEqual(Object.keys(expected).sort());
+    for (const [id, [x, y, z]] of Object.entries(expected)) {
+      const obj = registered.get(id)!;
+      expect(Math.abs(obj.position.x - x)).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(obj.position.y - y)).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(obj.position.z - z)).toBeLessThanOrEqual(0.01);
+      // Hit meshes live in table-local space (parented under the table group).
+      let root: THREE.Object3D = obj;
+      while (root.parent) root = root.parent;
+      expect(root).toBe(table.group);
+    }
+    const under = registered.get('dice_bet_under_7') as THREE.Mesh;
+    const params = (under.geometry as THREE.BoxGeometry).parameters;
+    expect(params.width).toBeCloseTo(0.6, 5);
+    expect(params.height).toBeCloseTo(0.018, 5);
+    expect(params.depth).toBeCloseTo(0.3, 5);
+
+    expect(isDiceBetId('dice_bet_over_7')).toBe(true);
+    expect(isDiceBetId('dice_roll')).toBe(false);
+    expect(parseDiceBetId('dice_bet_under_7')).toEqual({ target: 'under_7', label: 'UNDER 7 (1:1)' });
+    expect(parseDiceBetId('dice_bet_exact_7')).toEqual({ target: 'exact_7', label: 'EXACT 7 (4:1)' });
+    expect(parseDiceBetId('dice_bet_over_7')).toEqual({ target: 'over_7', label: 'OVER 7 (1:1)' });
+
+    table.dispose();
+  });
+
+  it('a standing player in front of the table can aim at every felt spot, the dice and the plaque past the seats', () => {
+    // Mirrors scene.ts: table at (23, 0, 9) rotated PI, registered as an occluder, seats registered.
+    const table = new DiceTable3D([23, 0, 9], Math.PI);
+    const mgr = new InteractableManager();
+    mgr.registerOccluder(table.group);
+    for (const seatId of ['dice_seat_0', 'dice_seat_1', 'dice_seat_2'] as DiceSeatId[]) {
+      mgr.register(seatId, table.getSeatMesh(seatId)!);
+    }
+    table.registerDirectInteractables(mgr);
+    table.group.updateMatrixWorld(true);
+    const state = makeDiceShiftState(1000);
+
+    const targets: Array<[InteractableId, number, number, number]> = [
+      ['dice_bet_under_7', -0.683, DICE_TABLE_FELT_Y + 0.018, DICE_ZONES_CENTER_Z],
+      ['dice_bet_exact_7', 0, DICE_TABLE_FELT_Y + 0.018, DICE_ZONES_CENTER_Z],
+      ['dice_bet_over_7', 0.683, DICE_TABLE_FELT_Y + 0.018, DICE_ZONES_CENTER_Z],
+      ['dice_roll', 0, 0.935 + 0.1, DICE_PIT_CENTER_Z],
+      ['dice_clear_bets', 1.08, DICE_TABLE_FELT_Y + 0.06, DICE_ZONES_CENTER_Z],
+    ];
+    for (const [id, lx, ly, lz] of targets) {
+      // Stand 1.7 m in front of the table edge (behind the stools), eye height 1.65 m.
+      const eye = table.group.localToWorld(new THREE.Vector3(lx * 0.5, 1.65, 1.7));
+      const aim = table.group.localToWorld(new THREE.Vector3(lx, ly, lz));
+      const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
+      camera.position.copy(eye);
+      camera.lookAt(aim);
+      camera.updateMatrixWorld(true);
+      expect(mgr.update(camera, state, LOCAL_PLAYER_ID)?.id).toBe(id);
+    }
+
+    table.dispose();
+  });
+
+  it('syncBets builds chip stacks only for targets with bets and clears them when bets empty', () => {
+    const table = new DiceTable3D();
+    let state = makeDiceShiftState(1000);
+    state = dispatch(state, { type: 'DICE_PLACE_BET', playerId: LOCAL_PLAYER_ID, target: 'under_7', amountCents: 50 });
+    state = dispatch(state, { type: 'DICE_PLACE_BET', playerId: LOCAL_PLAYER_ID, target: 'exact_7', amountCents: 50 });
+    state = dispatch(state, { type: 'DICE_PLACE_BET', playerId: LOCAL_PLAYER_ID, target: 'exact_7', amountCents: 50 });
+
+    table.syncBets(state, LOCAL_PLAYER_ID);
+    const chips = table.group.getObjectByName('dice_felt_chips')!;
+    // UNDER: 1x 50c chip; EXACT: $1.00 = 1x $1 chip. No OVER chips.
+    expect(chips.children).toHaveLength(2);
+    const xs = chips.children.map((c) => c.position.x).sort((a, b) => a - b);
+    expect(xs[0]).toBeCloseTo(-0.683, 2);
+    expect(xs[1]).toBeCloseTo(0, 2);
+    for (const chip of chips.children) {
+      expect(chip.position.z).toBeCloseTo(DICE_ZONES_CENTER_Z, 5);
+      expect(chip.position.y).toBeGreaterThan(DICE_TABLE_FELT_Y);
+    }
+
+    state = dispatch(state, { type: 'DICE_CLEAR_BETS', playerId: LOCAL_PLAYER_ID });
+    table.syncBets(state, LOCAL_PLAYER_ID);
+    expect(chips.children).toHaveLength(0);
+
+    table.dispose();
+  });
+
+  it('highlight visibility follows the hovered bet id and hides while rolling', () => {
+    const table = new DiceTable3D();
+    table.registerDirectInteractables(new InteractableManager());
+    const highlight = table.group.getObjectByName('dice_bet_highlight')!;
+    expect(highlight.visible).toBe(false);
+
+    table.setHighlightedBetId('dice_bet_over_7');
+    expect(highlight.visible).toBe(true);
+    expect(highlight.position.x).toBeCloseTo(0.683, 2);
+    expect(highlight.position.z).toBeCloseTo(DICE_ZONES_CENTER_Z, 5);
+
+    table.setHighlightedBetId('dice_roll');
+    expect(highlight.visible).toBe(false);
+    table.setHighlightedBetId('dice_bet_under_7');
+    expect(highlight.visible).toBe(true);
+    table.setHighlightedBetId(null);
+    expect(highlight.visible).toBe(false);
+
+    table.startRoll([3, 4]);
+    table.setHighlightedBetId('dice_bet_under_7');
+    expect(highlight.visible).toBe(false);
+
+    table.dispose();
+  });
+
+  it('dispose() frees the hit-zone geometries', () => {
+    const table = new DiceTable3D();
+    const interactables = new InteractableManager();
+    const registerSpy = vi.spyOn(interactables, 'register');
+    table.registerDirectInteractables(interactables);
+    const spies = registerSpy.mock.calls.map(([, obj]) =>
+      vi.spyOn((obj as THREE.Mesh).geometry, 'dispose'),
+    );
+    expect(spies).toHaveLength(5);
+    table.dispose();
+    for (const spy of spies) {
+      expect(spy).toHaveBeenCalled();
+    }
+  });
+
+  it('resolves roll / clear / bet-spot prompts for no bets, bets, rolling, and too little cash', () => {
+    const camera = createCameraLookingAtOrigin();
+    const promptFor = (
+      id: InteractableId,
+      state: GameState,
+      diceRolling = false,
+    ) => {
+      const mgr = new InteractableManager();
+      mgr.register(id, createTargetMeshAtOrigin());
+      return mgr.update(camera, state, LOCAL_PLAYER_ID, { diceRolling });
+    };
+
+    const empty = makeDiceShiftState(1000);
+    let withBets = dispatch(empty, { type: 'DICE_PLACE_BET', playerId: LOCAL_PLAYER_ID, target: 'under_7', amountCents: 50 });
+    withBets = dispatch(withBets, { type: 'DICE_PLACE_BET', playerId: LOCAL_PLAYER_ID, target: 'under_7', amountCents: 50 });
+    withBets = dispatch(withBets, { type: 'DICE_PLACE_BET', playerId: LOCAL_PLAYER_ID, target: 'over_7', amountCents: 50 });
+
+    expect(promptFor('dice_roll', empty)).toMatchObject({
+      prompt: 'Dice — Place $0.50 bets on the felt first',
+      actionable: false,
+    });
+    expect(promptFor('dice_roll', withBets)).toMatchObject({
+      prompt: '[E] Roll Dice (Total Bet: $1.50)',
+      actionable: true,
+    });
+    expect(promptFor('dice_roll', withBets, true)).toMatchObject({
+      prompt: 'Dice — Rolling...',
+      actionable: false,
+    });
+
+    expect(promptFor('dice_clear_bets', empty)).toMatchObject({
+      prompt: 'Clear Dice Bets — No bets placed',
+      actionable: false,
+    });
+    expect(promptFor('dice_clear_bets', withBets)).toMatchObject({
+      prompt: '[E] Clear Dice Bets ($1.50)',
+      actionable: true,
+    });
+    expect(promptFor('dice_clear_bets', withBets, true)).toMatchObject({
+      prompt: 'Clear Dice Bets — Dice Rolling...',
+      actionable: false,
+    });
+
+    expect(promptFor('dice_bet_exact_7', empty)).toMatchObject({
+      prompt: '[E] Bet $0.50 on EXACT 7 (4:1)',
+      actionable: true,
+    });
+    expect(promptFor('dice_bet_under_7', withBets)).toMatchObject({
+      prompt: '[E] Bet $0.50 on UNDER 7 (1:1) (Current: $1.00)',
+      actionable: true,
+    });
+    expect(promptFor('dice_bet_under_7', withBets, true)).toMatchObject({
+      prompt: 'Betting Closed — Dice Rolling...',
+      actionable: false,
+    });
+    expect(promptFor('dice_bet_under_7', makeDiceShiftState(25))).toMatchObject({
+      prompt: 'Bet $0.50 on UNDER 7 (1:1) (Not enough cash)',
+      actionable: false,
+    });
   });
 });

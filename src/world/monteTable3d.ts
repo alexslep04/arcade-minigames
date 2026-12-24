@@ -1,5 +1,6 @@
 ﻿import * as T from 'three';
 import { CasinoTable, part, label } from './casinoFixture';
+import { monteSwapDurations } from '../sim/threeCardMonte';
 
 const xAt = (slot: number) => (slot - 1) * 0.62;
 export class MonteTable3D extends CasinoTable {
@@ -83,7 +84,14 @@ export class MonteTable3D extends CasinoTable {
     this.resetCups();
     this.token.position.x = xAt(initialCup);
     const preview = 0.95;
-    const duration = preview + 0.42 * swaps.length;
+    const durations = monteSwapDurations(swaps.length);
+    const starts: number[] = [];
+    let shuffleSeconds = 0;
+    for (const seconds of durations) {
+      starts.push(shuffleSeconds);
+      shuffleSeconds += seconds;
+    }
+    const duration = preview + shuffleSeconds;
     let completed = 0;
     this.animate(
       duration,
@@ -93,8 +101,14 @@ export class MonteTable3D extends CasinoTable {
         this.cups[initialCup].position.y =
           1 + 0.44 * T.MathUtils.clamp((preview - time) / 0.3, 0, 1);
         if (time < preview) return;
-        const progress = t === 1 ? swaps.length : (time - preview) / 0.42;
-        while (completed < Math.floor(progress)) {
+        const elapsed = time - preview;
+        let active = t === 1 ? swaps.length : 0;
+        while (
+          active < swaps.length &&
+          elapsed >= starts[active] + durations[active]
+        )
+          active++;
+        while (completed < active) {
           const [a, b] = swaps[completed++];
           [this.slots[a], this.slots[b]] = [this.slots[b], this.slots[a]];
         }
@@ -104,7 +118,8 @@ export class MonteTable3D extends CasinoTable {
           return;
         }
         const [a, b] = swaps[completed];
-        const angle = Math.PI * (progress - completed);
+        const angle =
+          (Math.PI * (elapsed - starts[completed])) / durations[completed];
         const u = (1 - Math.cos(angle)) / 2;
         const depth = 0.42 * Math.sin(angle);
         this.slots[a].position.set(

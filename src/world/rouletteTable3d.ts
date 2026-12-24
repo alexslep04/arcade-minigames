@@ -9,6 +9,7 @@ import type {
   InteractableManager,
   RouletteBetInteractableId,
 } from './interactables';
+import { ChipStackRenderer } from './casinoChips';
 import type { SeatAnchor } from './seatedTable';
 
 const FELT_TOP_Y = 0.925;
@@ -32,8 +33,6 @@ const BALL_COUNTER_TURNS = 4.2;
 
 const CHIP_RADIUS = 0.026;
 const CHIP_HEIGHT = 0.0075;
-const CHIP_SEGMENTS = 14;
-const MAX_CHIPS_PER_STACK = 10;
 
 const DEFAULT_SEAT_LOCAL_XS = [-1.05, 0.12, 1.18] as const;
 const DEFAULT_SEAT_LOCAL_Z = 1.12;
@@ -47,51 +46,6 @@ const LOOK_AT_LOCAL_Z = 0.0;
 // Player capsule radius (0.35) + controller offset (0.05) = 0.40, plus +0.44m extra
 // clearance => standUpLocalZ = 1.72m on both +Z and -Z sides.
 const STAND_UP_LOCAL_Z = 1.72;
-
-interface ChipDenomSpec {
-  cents: number;
-  label: string;
-  bodyHex: string;
-  bodyColor: number;
-  accentHex: string;
-}
-
-const CHIP_DENOMS: readonly ChipDenomSpec[] = [
-  {
-    cents: 2500,
-    label: '$25',
-    bodyHex: '#6b21a8',
-    bodyColor: 0x6b21a8,
-    accentHex: '#facc15',
-  },
-  {
-    cents: 500,
-    label: '$5',
-    bodyHex: '#b91c1c',
-    bodyColor: 0xb91c1c,
-    accentHex: '#fef3c7',
-  },
-  {
-    cents: 100,
-    label: '$1',
-    bodyHex: '#1d4ed8',
-    bodyColor: 0x1d4ed8,
-    accentHex: '#fde047',
-  },
-  {
-    cents: 50,
-    label: '50¢',
-    bodyHex: '#d97706',
-    bodyColor: 0xd97706,
-    accentHex: '#fefce8',
-  },
-];
-
-interface CachedChipMaterials {
-  texture: THREE.CanvasTexture | null;
-  sideMaterial: THREE.MeshStandardMaterial;
-  capMaterial: THREE.MeshStandardMaterial;
-}
 
 /**
  * Maps a European roulette number (0..36) to its exact pocket slot index in
@@ -114,84 +68,6 @@ function pocketColorHex(color: 'green' | 'red' | 'black'): number {
   if (color === 'green') return 0x128a46;
   if (color === 'red') return 0xc81e2b;
   return 0x15161c;
-}
-
-function createCanvas2D(
-  width: number,
-  height: number,
-): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
-  if (typeof document === 'undefined' || !document.createElement) {
-    return null;
-  }
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    return null;
-  }
-  return { canvas, ctx };
-}
-
-function createChipTopTexture(spec: ChipDenomSpec): THREE.CanvasTexture | null {
-  const surface = createCanvas2D(128, 128);
-  if (!surface) {
-    return null;
-  }
-  const { canvas, ctx } = surface;
-  const cx = 64;
-  const cy = 64;
-
-  ctx.fillStyle = spec.bodyHex;
-  ctx.fillRect(0, 0, 128, 128);
-
-  ctx.fillStyle = spec.accentHex;
-  for (let i = 0; i < 8; i++) {
-    const angle = (i * Math.PI) / 4;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(angle);
-    ctx.fillRect(-6, -62, 12, 14);
-    ctx.restore();
-  }
-
-  ctx.beginPath();
-  ctx.arc(cx, cy, 40, 0, Math.PI * 2);
-  ctx.fillStyle = '#faf7ed';
-  ctx.fill();
-  ctx.strokeStyle = spec.accentHex;
-  ctx.lineWidth = 4;
-  ctx.stroke();
-
-  ctx.fillStyle = spec.bodyHex;
-  ctx.font = 'bold 28px monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(spec.label, cx, cy + 1);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-function buildChipBreakdown(betCents: number): ChipDenomSpec[] {
-  if (betCents <= 0) {
-    return [];
-  }
-  const chips: ChipDenomSpec[] = [];
-  let remaining = betCents;
-
-  for (const denom of CHIP_DENOMS) {
-    while (remaining >= denom.cents && chips.length < MAX_CHIPS_PER_STACK) {
-      chips.push(denom);
-      remaining -= denom.cents;
-    }
-  }
-  if (chips.length === 0) {
-    chips.push(CHIP_DENOMS[CHIP_DENOMS.length - 1]);
-  }
-  return chips;
 }
 
 function feltCanvasToLocalXZ(cx: number, cy: number): { x: number; z: number } {
@@ -282,8 +158,7 @@ export class RouletteTable3D {
   private readonly pocketRimMaterial: THREE.MeshStandardMaterial;
   private readonly pocketIndicatorGroup: THREE.Group;
 
-  private readonly chipGeometry: THREE.CylinderGeometry;
-  private readonly chipMaterialCache = new Map<number, CachedChipMaterials>();
+  private readonly chipRenderer = new ChipStackRenderer(CHIP_RADIUS, CHIP_HEIGHT);
 
   private readonly hitZonesGroup: THREE.Group;
   private readonly hitZoneGeometries: THREE.BufferGeometry[] = [];
@@ -411,13 +286,6 @@ export class RouletteTable3D {
 
     // Position ball resting cleanly in pocket 0 before first spin
     this.positionBallInWheel(this.targetPocketLocalAngle, BALL_POCKET_RADIUS, BALL_REST_Y);
-
-    this.chipGeometry = new THREE.CylinderGeometry(
-      CHIP_RADIUS,
-      CHIP_RADIUS,
-      CHIP_HEIGHT,
-      CHIP_SEGMENTS,
-    );
 
     this.buildSeats();
   }
@@ -586,28 +454,14 @@ export class RouletteTable3D {
     }
     this.lastBetsSignature = signature;
 
-    this.clearChips();
-
-    for (const { bet, totalCents } of aggregated.values()) {
-      const pos = getBetLocalPosition(bet);
-      const chips = buildChipBreakdown(totalCents);
-
-      for (let i = 0; i < chips.length; i++) {
-        const mats = this.getChipMaterials(chips[i]);
-        const chipMesh = new THREE.Mesh(this.chipGeometry, [
-          mats.sideMaterial,
-          mats.capMaterial,
-          mats.capMaterial,
-        ]);
-        chipMesh.position.set(
-          pos.x,
-          FELT_TOP_Y + CHIP_HEIGHT / 2 + i * (CHIP_HEIGHT + 0.0005),
-          pos.z,
-        );
-        chipMesh.rotation.y = (i * 0.45) % (Math.PI * 2);
-        this.chipsGroup.add(chipMesh);
-      }
-    }
+    this.chipRenderer.render(
+      this.chipsGroup,
+      Array.from(aggregated.values(), ({ bet, totalCents }) => ({
+        ...getBetLocalPosition(bet),
+        cents: totalCents,
+      })),
+      FELT_TOP_Y,
+    );
   }
 
   /**
@@ -735,7 +589,7 @@ export class RouletteTable3D {
     this.disposed = true;
     this.cancelSpinAnimation();
 
-    this.clearChips();
+    this.chipRenderer.clear(this.chipsGroup);
 
     this.wheelGroup.remove(this.ballMesh);
     this.wheelGroup.remove(this.pocketIndicatorGroup);
@@ -750,7 +604,7 @@ export class RouletteTable3D {
     this.pocketRingGeometry.dispose();
     this.pocketMaterial.dispose();
     this.pocketRimMaterial.dispose();
-    this.chipGeometry.dispose();
+    this.chipRenderer.dispose();
     this.hitZoneMaterial.dispose();
     for (const geo of this.hitZoneGeometries) {
       geo.dispose();
@@ -759,12 +613,6 @@ export class RouletteTable3D {
     this.hoverHighlightGeo.dispose();
     this.hoverHighlightMat.dispose();
 
-    for (const cached of this.chipMaterialCache.values()) {
-      cached.sideMaterial.dispose();
-      cached.capMaterial.dispose();
-      cached.texture?.dispose();
-    }
-    this.chipMaterialCache.clear();
   }
 
   private findWheelGroup(): THREE.Object3D | null {
@@ -865,38 +713,6 @@ export class RouletteTable3D {
           cardRight: cardRight.clone().multiplyScalar(zSign),
         });
       }
-    }
-  }
-
-  private getChipMaterials(spec: ChipDenomSpec): CachedChipMaterials {
-    const cached = this.chipMaterialCache.get(spec.cents);
-    if (cached) {
-      return cached;
-    }
-
-    const texture = createChipTopTexture(spec);
-    const sideMaterial = new THREE.MeshStandardMaterial({
-      color: spec.bodyColor,
-      roughness: 0.42,
-      metalness: 0.1,
-    });
-    const capMaterial = new THREE.MeshStandardMaterial({
-      map: texture ?? undefined,
-      color: texture ? 0xffffff : spec.bodyColor,
-      roughness: 0.4,
-      metalness: 0.1,
-    });
-
-    const entry: CachedChipMaterials = { texture, sideMaterial, capMaterial };
-    this.chipMaterialCache.set(spec.cents, entry);
-    return entry;
-  }
-
-  private clearChips(): void {
-    while (this.chipsGroup.children.length > 0) {
-      this.chipsGroup.remove(
-        this.chipsGroup.children[this.chipsGroup.children.length - 1],
-      );
     }
   }
 }

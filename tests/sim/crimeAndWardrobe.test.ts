@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { rollNpcPocket, stealCapPercent } from '../../src/sim/crime';
-import type { GameState } from '../../src/sim/types';
+import type { DisguiseId, GameState } from '../../src/sim/types';
+import { DISGUISES } from '../../src/sim/wardrobe';
 
 const playerId = 'local';
 const shift = (tickets = 2000): GameState => ({ ...createInitialState(), phase: 'shift', tickets });
@@ -118,4 +119,20 @@ it('expires pending challenges and keeps only wardrobe ownership and selection a
   expect(next.players.local.wardrobe).toEqual({ ...state.players.local.wardrobe, wantedOutfitsThisShift: [] });
   expect(next.players.local.crime).toEqual(shift().players.local.crime);
   expect(dispatch(next, { type: 'START_RUN' }).players.local.wardrobe).toEqual(shift().players.local.wardrobe);
+});
+
+it('gives every disguise a distinct four-colour palette', () => {
+  const ids = Object.keys(DISGUISES) as DisguiseId[];
+  expect(ids).toHaveLength(7);
+  for (const id of ids) {
+    const { palette } = DISGUISES[id];
+    const values = [palette.shirt, palette.pants, palette.hat, palette.accent];
+    for (const value of values) {
+      expect(Number.isInteger(value)).toBe(true);
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(0xffffff);
+    }
+  }
+  expect(new Set(ids.map(id => DISGUISES[id].palette.shirt)).size).toBe(7);
+  expect(DISGUISES.default.palette).toEqual({ shirt: 0xd62839, pants: 0x1d2433, hat: 0xd62839, accent: 0xffd166 });
 });

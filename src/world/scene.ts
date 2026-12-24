@@ -34,12 +34,26 @@ import {
   type SlotInteractableId,
 } from './interactables';
 import type RAPIER from '@dimforge/rapier3d-compat';
+import { ArcadeTvManager, TV_BEZEL, TvPortraitRenderer, type TvPlacement } from './arcadeTvs';
+import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import type { WaypointNode } from './npcs';
 import { PhysicsWorld } from './physics';
+import {
+  OUTER_DOOR_NPC_RADIUS_M,
+  OUTER_DOOR_PLAYER_CLEAR_M,
+  resolveOuterDoorOpen,
+  type StallDoorId,
+} from './restroomTraffic';
 import { QuotaBoard } from './quotaBoard';
 import type { SeatAnchor } from './seatedTable';
+import {
+  DEFAULT_KEY_BINDINGS,
+  normalizeCode,
+  type KeyAction,
+  type KeyBindings,
+} from '../ui/keybinds';
 import {
   createStaminaState,
   stepSprintStamina,
@@ -122,6 +136,43 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
   ];
 }
 
+/**
+ * The arcade graph plus customer-only restroom nodes (indices 37-58) in the
+ * West and South annexes. Guards never use this graph: they keep
+ * createArcadeNavigationGraph() and so never path into a restroom.
+ * Per annex (West layout frame): entry E, a spine S0-S4 beside the stall
+ * doors (E links to S2 and S3) and one stall interior T_k per stall, linked
+ * only to S_k. Coordinates clear the vanity, partitions and toilets.
+ */
+export function createCustomerNavigationGraph(): WaypointNode[] {
+  const nodes: WaypointNode[] = createArcadeNavigationGraph();
+  const link = (a: number, b: number) => {
+    nodes[a].neighbors.push(b);
+    nodes[b].neighbors.push(a);
+  };
+  const annexes = [
+    { south: false, zone: 'west_restroom' as const, base: 26 },
+    { south: true, zone: 'south_restroom' as const, base: 15 },
+  ];
+  for (const { south, zone, base } of annexes) {
+    const add = (x: number, z: number, stallId?: StallDoorId): number => {
+      const p = fromAnnexLayout(x, z, south);
+      nodes.push({ x: p.x, z: p.z, neighbors: [], zone, ...(stallId ? { stallId } : {}) });
+      return nodes.length - 1;
+    };
+    const entry = add(-32.2, -10.5);
+    link(base, entry);
+    const spine = STALL_ZS.map((sz) => add(-33.4, sz));
+    for (let k = 1; k < spine.length; k++) link(spine[k - 1], spine[k]);
+    link(entry, spine[2]);
+    link(entry, spine[3]);
+    STALL_ZS.forEach((sz, k) => {
+      link(spine[k], add(-36.3, sz, `${south ? 'south_' : ''}stall_door_${k}` as StallDoorId));
+    });
+  }
+  return nodes;
+}
+
 export interface MachineSlotTransform {
   x: number;
   z: number;
@@ -183,6 +234,20 @@ function toAnnexLayout(x: number, z: number, south: boolean): { x: number; z: nu
   return { x: rootZ - z, z: x - rootX };
 }
 
+/** Maps a shared West-annex layout point into world XZ (inverse of toAnnexLayout). */
+function fromAnnexLayout(x: number, z: number, south: boolean): { x: number; z: number } {
+  if (!south) return { x, z };
+  const rootX = SOUTH_RESTROOM_ANNEX_BOUNDS.minX - RESTROOM_ANNEX_BOUNDS.minZ;
+  const rootZ = SOUTH_RESTROOM_ANNEX_BOUNDS.minZ + RESTROOM_ANNEX_BOUNDS.maxX;
+  return { x: z + rootX, z: rootZ - x };
+}
+
+/** Doorway centres of the two outer restroom doors. */
+const OUTER_DOORWAY_CENTERS = {
+  restroom_door: { x: -31.0, z: -10.5 },
+  south_restroom_door: { x: -1.0, z: 23.0 },
+} as const;
+
 export interface PlayerStallState {
   insideStall: boolean;
   /** True only while the stall door is shut and its pivot has finished swinging closed. */
@@ -206,6 +271,26 @@ export const CLAW_MACHINE_PLACEMENTS = [
   { id: 'claw_machine_2', x: 3.2, z: 22.3, rotY: Math.PI },
 ] as const satisfies ReadonlyArray<{ id: ClawMachineId; x: number; z: number; rotY: number }>;
 
+const PILLAR_TV_OFFSET = 0.32 + TV_BEZEL.depth / 2; // collider half-extent + half bezel depth
+const TV_Y = 3.0; // screen centre; bottom edge 2.62 clears any walking or jumping capsule
+
+/**
+ * 8 arcade TVs (bezel 1.28 x 0.76 x 0.08 m, model faces +Z), flush on pillar
+ * colliders or inset on walls, clear of the quota board, menu board and signs.
+ */
+export const ARCADE_TV_PLACEMENTS: readonly TvPlacement[] = [
+  { id: 'tv_0', x: -13.2 + PILLAR_TV_OFFSET, y: TV_Y, z: -17.5, rotY: Math.PI / 2 }, // Lobby pillar, faces +X
+  { id: 'tv_1', x: 11.2 - PILLAR_TV_OFFSET, y: TV_Y, z: -17.5, rotY: -Math.PI / 2 }, // Lobby pillar, faces -X
+  { id: 'tv_2', x: -13.2 + PILLAR_TV_OFFSET, y: TV_Y, z: -9.2, rotY: Math.PI / 2 }, // Hall pillar, faces +X
+  { id: 'tv_3', x: 11.2 - PILLAR_TV_OFFSET, y: TV_Y, z: 11.8, rotY: -Math.PI / 2 }, // Hall pillar, faces -X
+  { id: 'tv_4', x: -19.8, y: TV_Y, z: -21.2 + PILLAR_TV_OFFSET, rotY: 0 }, // West Wing pillar, faces +Z
+  { id: 'tv_5', x: -13.2 + PILLAR_TV_OFFSET, y: TV_Y, z: 16.5, rotY: Math.PI / 2 }, // South Lounge pillar, faces +X
+  { id: 'tv_6', x: -24.5, y: TV_Y, z: 2.25, rotY: 0 }, // Token Tap north wall (face z = 2.17), faces +Z
+  // Lucky Lounge east wall: perimeter box at x = 29.17, half-depth 0.17, so the
+  // interior face is x = 29.0; inset 0.06.
+  { id: 'tv_7', x: 29.0 - 0.06, y: TV_Y, z: 0, rotY: -Math.PI / 2 },
+];
+
 export const MANAGER_BOOTH_BOUNDS = {
   minX: -10.0,
   maxX: -6.2,
@@ -217,11 +302,25 @@ export const MANAGER_BOOTH_BOUNDS = {
   prizeZ: -14.6,
 } as const;
 
+/**
+ * The Token Tap bar: one seamless U-shaped counter open to the West back-bar
+ * wall (front run at x ∈ [-27.76, -27.04] plus north/south returns reaching
+ * back to x = -30.8). Top surfaces overhang the patron faces by `topOverhang`.
+ */
 export const TOKEN_TAP_BAR_LAYOUT = {
   counterX: -27.4,
-  counterHalfX: 0.44,
+  counterHalfX: 0.36,
   counterZ: 12.0,
-  counterHalfZ: 2.22,
+  counterHalfZ: 2.6,
+  frontMinZ: 10.12,
+  frontMaxZ: 13.88,
+  returnMinX: -30.8,
+  returnDepth: 0.72,
+  northReturnZ: [9.40, 10.12] as const,
+  southReturnZ: [13.88, 14.60] as const,
+  topOverhang: 0.08,
+  topY: 1.0,
+  topThickness: 0.08,
   bartenderX: -28.25,
   bartenderHalfX: 0.35,
   bartenderZ: 12.0,
@@ -480,6 +579,15 @@ interface InteractiveDoorEntry {
   openAngle: number;
   currentAngle: number;
   isOpen: boolean;
+  /** Outer doors: the player's own open/close choice (NPC traffic may also hold it open). */
+  playerOpen: boolean;
+  /** Last traffic update saw a customer within OUTER_DOOR_NPC_RADIUS_M (outer doors only). */
+  npcNear: boolean;
+  /** A security guard stands in the swing (holds an open door; never opens it). */
+  guardInSwing: boolean;
+  /** Stall doors: occupied by an NPC; toggles are ignored. */
+  locked: boolean;
+  outer: boolean;
 }
 
 interface PlacedCabinet {
@@ -564,6 +672,7 @@ interface PopulateResult {
   diceTable: DiceTable3D;
   loanSharkObject: THREE.Object3D;
   doors: Map<DoorInteractableId, InteractiveDoorEntry>;
+  tvManager: ArcadeTvManager;
 }
 
 export class ArcadeWorld {
@@ -596,6 +705,7 @@ export class ArcadeWorld {
   private readonly diceTable: DiceTable3D;
   private readonly loanSharkObject: THREE.Object3D;
   private readonly doors: Map<DoorInteractableId, InteractiveDoorEntry>;
+  private readonly tvManager: ArcadeTvManager;
 
   private yaw = 0;
   private pitch = 0;
@@ -603,6 +713,7 @@ export class ArcadeWorld {
   private inputEnabled = false;
   private cameraOverride = false;
   private readonly keys = new Set<string>();
+  private keyBindings: KeyBindings = DEFAULT_KEY_BINDINGS;
   private readonly desiredDelta = new THREE.Vector3();
 
   private verticalVelocity = 0;
@@ -652,16 +763,18 @@ export class ArcadeWorld {
     this.diceTable = populated.diceTable;
     this.loanSharkObject = populated.loanSharkObject;
     this.doors = populated.doors;
+    this.tvManager = populated.tvManager;
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (!this.inputEnabled) return;
-      if (e.code === 'Space') {
+      const code = normalizeCode(e.code);
+      if (code === normalizeCode(this.keyBindings.jump)) {
         e.preventDefault();
       }
-      this.keys.add(e.code);
+      this.keys.add(code);
     };
     this.onKeyUpBound = (e: KeyboardEvent) => {
-      this.keys.delete(e.code);
+      this.keys.delete(normalizeCode(e.code));
     };
     this.onMouseMoveBound = (e: MouseEvent) => {
       if (!this.inputEnabled || this.cameraOverride || !this.isPointerLocked()) {
@@ -730,6 +843,7 @@ export class ArcadeWorld {
       interactables,
       quotaBoard,
       doors,
+      new TvPortraitRenderer(renderer),
     );
 
     return new ArcadeWorld(
@@ -1461,6 +1575,11 @@ export class ArcadeWorld {
       openAngle: -Math.PI * 0.52,
       currentAngle: 0,
       isOpen: false,
+      playerOpen: false,
+      npcNear: false,
+      guardInSwing: false,
+      locked: false,
+      outer: true,
     });
 
     // Flush "RESTROOM" sign on interior face of West exterior wall (x = -31.0)
@@ -1911,6 +2030,11 @@ export class ArcadeWorld {
           openAngle: -Math.PI * 0.5, // swings outward into +X corridor without colliding with neighbors
           currentAngle: 0,
           isOpen: false,
+          playerOpen: false,
+          npcNear: false,
+      guardInSwing: false,
+          locked: false,
+          outer: false,
         });
       }
     }
@@ -1966,6 +2090,7 @@ export class ArcadeWorld {
     interactables: InteractableManager,
     quotaBoard: QuotaBoard,
     doors: Map<DoorInteractableId, InteractiveDoorEntry>,
+    tvPortrait: TvPortraitRenderer | null = null,
   ): Promise<PopulateResult> {
     const liveScreenTargets = new Map<
       MachineSlotInteractableId | SlotInteractableId,
@@ -2260,6 +2385,21 @@ export class ArcadeWorld {
       physics.addStaticBox(px, ROOM_HEIGHT / 2, pz, 0.32, ROOM_HEIGHT / 2, 0.32);
     }
 
+    // 8 Arcade TVs on pillars and walls: live info cards and the WANTED poster.
+    const tvManager = new ArcadeTvManager(tvPortrait);
+    for (const placement of ARCADE_TV_PLACEMENTS) {
+      const tv = tvManager.addTv(placement);
+      scene.add(tv);
+      interactables.registerOccluder(tv);
+      const sideways = Math.abs(Math.sin(placement.rotY)) > 0.5;
+      const halfW = TV_BEZEL.width / 2;
+      const halfD = TV_BEZEL.depth / 2;
+      physics.addStaticBox(
+        placement.x, placement.y, placement.z,
+        sideways ? halfD : halfW, TV_BEZEL.height / 2, sideways ? halfW : halfD,
+      );
+    }
+
     // Overhead ceiling light beams / trusses spanning Central Hall & West Wing
     const trussMat = new THREE.MeshStandardMaterial({
       color: 0x181c34,
@@ -2485,40 +2625,25 @@ export class ArcadeWorld {
     // ========================================================================
     // 3. "The Token Tap" Expanded Sit-Down Bar (South-West, x ∈ [-31, -15], z ∈ [2, 23])
     // ========================================================================
+    // One seamless U-shaped counter (front run + north/south returns): a single
+    // occluder group with one Rapier box per body block plus its patron overhang.
+    const {
+      counterX, counterZ, counterHalfX, frontMinZ, frontMaxZ,
+      returnMinX, northReturnZ, southReturnZ, topOverhang,
+    } = TOKEN_TAP_BAR_LAYOUT;
     const barCounter = await assets.instantiate('bar_counter');
-    barCounter.position.set(
-      TOKEN_TAP_BAR_LAYOUT.counterX,
-      0,
-      TOKEN_TAP_BAR_LAYOUT.counterZ,
-    );
-    barCounter.rotation.y = Math.PI / 2;
+    barCounter.position.set(counterX, 0, counterZ);
+    barCounter.rotation.y = 0;
     scene.add(barCounter);
     interactables.registerOccluder(barCounter);
-    physics.addStaticBox(
-      TOKEN_TAP_BAR_LAYOUT.counterX,
-      0.55,
-      TOKEN_TAP_BAR_LAYOUT.counterZ,
-      TOKEN_TAP_BAR_LAYOUT.counterHalfX,
-      0.55,
-      TOKEN_TAP_BAR_LAYOUT.counterHalfZ,
-    );
-
-    const { counterX, counterZ, counterHalfZ } = TOKEN_TAP_BAR_LAYOUT;
-    const wingWidth = counterX + 30.8;
-    for (const side of [-1, 1]) {
-      const wing = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(wingWidth, 1, 0.6),
-        new THREE.MeshStandardMaterial({ color: 0x3b2214 }));
-      body.position.y = 0.5;
-      const top = new THREE.Mesh(new THREE.BoxGeometry(wingWidth, 0.1, 0.68),
-        new THREE.MeshStandardMaterial({ color: 0x5c2e17, roughness: 0.28 }));
-      top.position.y = 1.05;
-      wing.add(body, top);
-      wing.position.set(counterX - wingWidth / 2, 0, counterZ + side * counterHalfZ);
-      scene.add(wing);
-      interactables.registerOccluder(wing);
-      physics.addStaticBox(wing.position.x, 0.55, wing.position.z, wingWidth / 2, 0.55, 0.34);
-    }
+    const patronX = counterX + counterHalfX + topOverhang;
+    const addBarCollider = (minX: number, maxX: number, minZ: number, maxZ: number) => {
+      physics.addStaticBox((minX + maxX) / 2, 0.55, (minZ + maxZ) / 2,
+        (maxX - minX) / 2, 0.55, (maxZ - minZ) / 2);
+    };
+    addBarCollider(counterX - counterHalfX, patronX, frontMinZ, frontMaxZ);
+    addBarCollider(returnMinX, patronX, northReturnZ[0] - topOverhang, northReturnZ[1]);
+    addBarCollider(returnMinX, patronX, southReturnZ[0], southReturnZ[1] + topOverhang);
 
     const bartenderNpc = await assets.instantiate('bartender_npc');
     bartenderNpc.position.set(
@@ -2802,6 +2927,7 @@ export class ArcadeWorld {
       diceTable,
       loanSharkObject: loanSharkNpc,
       doors,
+      tvManager,
     };
   }
 
@@ -2974,6 +3100,11 @@ export class ArcadeWorld {
     }));
   }
 
+  /** Customer-only graph: the arcade graph plus the restroom nodes. Never give this to guards. */
+  getCustomerNavigationGraph(): WaypointNode[] {
+    return createCustomerNavigationGraph();
+  }
+
   getBlackjackTableObject(index = 0): THREE.Object3D {
     return index === 1 ? this.secondBlackjackTable : this.blackjackTable;
   }
@@ -2988,6 +3119,11 @@ export class ArcadeWorld {
 
   getDiceTable(): DiceTable3D {
     return this.diceTable;
+  }
+
+  /** Pushes this frame's TV cards; canvases redraw only when a card changes. */
+  setTvFeed(feed: TvFeed): void {
+    this.tvManager.update(feed);
   }
 
   getBaccaratSeatAnchor(seatId: BaccaratSeatId): SeatAnchor | null {
@@ -3009,9 +3145,86 @@ export class ArcadeWorld {
   toggleDoor(id: DoorInteractableId): boolean {
     const entry = this.doors.get(id);
     if (!entry) return false;
-    entry.isOpen = !entry.isOpen;
+    if (entry.locked) return entry.isOpen;
+    if (entry.outer) {
+      // The player asks for the opposite of what they see. A customer walking
+      // through, or the player standing in the swing, may still hold it open;
+      // traffic updates finish the close once both are clear.
+      entry.playerOpen = !entry.isOpen;
+      const center = OUTER_DOORWAY_CENTERS[id as keyof typeof OUTER_DOORWAY_CENTERS];
+      const player = this.physics.getPlayerPosition();
+      entry.isOpen = resolveOuterDoorOpen({
+        playerOpen: entry.playerOpen,
+        npcNear: entry.npcNear,
+        playerInSwing:
+          Math.hypot(player.x - center.x, player.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M,
+        guardInSwing: entry.guardInSwing,
+        currentlyOpen: entry.isOpen,
+      });
+    } else {
+      entry.isOpen = !entry.isOpen;
+    }
     this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
     return entry.isOpen;
+  }
+
+  /** NPC stall use: opens or closes a stall door and sets its occupied lock. */
+  setStallDoorState(id: StallDoorId, open: boolean, locked: boolean): void {
+    const entry = this.doors.get(id);
+    if (!entry) return;
+    entry.isOpen = open;
+    entry.locked = locked;
+    this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
+  }
+
+  isDoorLocked(id: DoorInteractableId): boolean {
+    return this.doors.get(id)?.locked ?? false;
+  }
+
+  getLockedDoors(): ReadonlySet<DoorInteractableId> {
+    const locked = new Set<DoorInteractableId>();
+    for (const entry of this.doors.values()) if (entry.locked) locked.add(entry.id);
+    return locked;
+  }
+
+  /** World XZ centre of a stall door's closed leaf. */
+  getStallDoorCenter(id: StallDoorId): { x: number; z: number } {
+    const south = id.startsWith('south_');
+    const k = Number(id.slice(-1));
+    return fromAnnexLayout(STALL_CENTER_X + 0.72, STALL_ZS[k], south);
+  }
+
+  /**
+   * Customer traffic for the outer restroom doors: a customer within 2.0 m of
+   * the doorway centre holds the door open, and an open door never closes
+   * while the player or a security guard stands within 1.2 m. Guards never
+   * open a closed door (they read the live door state through canWalk); a
+   * guard in the swing only keeps an already-open door from shutting on it.
+   */
+  updateRestroomDoorTraffic(
+    agents: readonly { x: number; z: number }[],
+    player: { x: number; z: number },
+    guards: readonly { x: number; z: number }[] = [],
+  ): void {
+    for (const [id, center] of Object.entries(OUTER_DOORWAY_CENTERS)) {
+      const entry = this.doors.get(id as DoorInteractableId);
+      if (!entry) continue;
+      entry.npcNear = agents.some(a =>
+        Math.hypot(a.x - center.x, a.z - center.z) <= OUTER_DOOR_NPC_RADIUS_M);
+      entry.guardInSwing = guards.some(g =>
+        Math.hypot(g.x - center.x, g.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M);
+      const open = resolveOuterDoorOpen({
+        playerOpen: entry.playerOpen,
+        npcNear: entry.npcNear,
+        playerInSwing:
+          Math.hypot(player.x - center.x, player.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M,
+        guardInSwing: entry.guardInSwing,
+        currentlyOpen: entry.isOpen,
+      });
+      if (open === entry.isOpen) continue;
+      entry.isOpen = open;
+      this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
+    }
   }
 
   getPlayerStallState(pos: { x: number; z: number }): PlayerStallState {
@@ -3163,6 +3376,7 @@ export class ArcadeWorld {
     return this.interactables.update(this.camera, state, LOCAL_PLAYER_ID, {
       ...context,
       doorOpenStates: this.getDoorOpenStates(),
+      lockedDoors: this.getLockedDoors(),
     });
   }
 
@@ -3189,6 +3403,7 @@ export class ArcadeWorld {
     this.diceTable?.dispose();
     this.quotaBoard.dispose();
     this.physics.dispose();
+    this.tvManager.dispose();
 
     disposeObjectTree(this.scene);
 
@@ -3198,23 +3413,32 @@ export class ArcadeWorld {
     }
   }
 
+  /** Applies the player's live key bindings to movement, sprint and jump. */
+  setKeyBindings(bindings: KeyBindings): void {
+    this.keyBindings = bindings;
+    this.keys.clear();
+  }
+
+  private isActionHeld(action: KeyAction): boolean {
+    return this.keys.has(normalizeCode(this.keyBindings[action]));
+  }
+
   private updateMovement(dt: number, espressoActive?: boolean): void {
     let forwardInput = 0;
     let rightInput = 0;
 
-    if (this.keys.has('KeyW')) forwardInput += 1;
-    if (this.keys.has('KeyS')) forwardInput -= 1;
-    if (this.keys.has('KeyD')) rightInput += 1;
-    if (this.keys.has('KeyA')) rightInput -= 1;
+    if (this.isActionHeld('moveForward')) forwardInput += 1;
+    if (this.isActionHeld('moveBack')) forwardInput -= 1;
+    if (this.isActionHeld('moveRight')) rightInput += 1;
+    if (this.isActionHeld('moveLeft')) rightInput -= 1;
 
-    if (this.keys.has('Space') && this.grounded) {
+    if (this.isActionHeld('jump') && this.grounded) {
       this.verticalVelocity = JUMP_VELOCITY;
       this.grounded = false;
     }
 
     const isHorizontalMoving = forwardInput !== 0 || rightInput !== 0;
-    const wantsSprint =
-      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const wantsSprint = this.isActionHeld('sprint');
     const staminaStep = stepSprintStamina(
       this.stamina,
       wantsSprint,

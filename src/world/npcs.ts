@@ -1,10 +1,19 @@
 import * as THREE from 'three';
 import type { MachineId } from '../sim/types';
 import type { AssetRegistry } from './assets';
+import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import type { InteractableManager, MachineSlotInteractableId } from './interactables';
 import type { CabinetAnchor } from './scene';
+import {
+  RESTROOM_VISIT_CHANCE,
+  rollStallSeconds,
+  type StallDoorId,
+  type StallOccupancy,
+} from './restroomTraffic';
 
-export type NpcActivity = 'roaming' | 'playing_machine' | 'lounging';
+export type NpcActivity = 'roaming' | 'playing_machine' | 'lounging' | 'using_stall';
+
+export type RestroomZone = 'west_restroom' | 'south_restroom';
 
 export type OccupiedCabinetId = MachineSlotInteractableId | MachineId;
 
@@ -12,12 +21,28 @@ export interface WaypointXZ {
   x: number;
   z: number;
   neighbors?: readonly number[];
+  /** Customer-only restroom node: never a roaming destination or spawn point. */
+  zone?: RestroomZone;
+  /** Stall interior node: the stall door it sits behind. */
+  stallId?: StallDoorId;
 }
 
 export interface WaypointNode {
   x: number;
   z: number;
   neighbors: number[];
+  zone?: RestroomZone;
+  stallId?: StallDoorId;
+}
+
+/** What a customer needs to use a restroom stall. */
+export interface NpcRestroomContext {
+  occupancy: StallOccupancy;
+  /** False while the player is inside the stall or within 0.9 m of its door centre. */
+  canCloseStall(id: StallDoorId): boolean;
+  setStallDoor(id: StallDoorId, open: boolean, locked: boolean): void;
+  /** Live door state: a customer never walks through a closed stall door. */
+  isStallDoorOpen(id: StallDoorId): boolean;
 }
 
 export interface MachineSpot {
@@ -39,6 +64,8 @@ export interface NpcAgentState {
   path: WaypointXZ[];
   targetSlotId: MachineSlotInteractableId | null;
   targetMachineId: MachineId | null;
+  /** Stall reserved (walking to it) or occupied (using_stall) by this NPC. */
+  targetStallId: StallDoorId | null;
   stateTimer: number;
   distracted: boolean;
   animPhase: number;
@@ -260,7 +287,11 @@ function pickFreeWaypoint(
   rng: () => number,
 ): boolean {
   if (waypoints.length === 0) return false;
-  const indexed = waypoints.map((wp, index) => ({ wp, index }));
+  // Restroom nodes are only reached through a stall reservation.
+  const roamable = waypoints
+    .map((wp, index) => ({ wp, index }))
+    .filter(({ wp }) => wp.zone === undefined);
+  const indexed = roamable.length > 0 ? roamable : waypoints.map((wp, index) => ({ wp, index }));
   const farWaypoints = indexed.filter(
     ({ wp }) => Math.hypot(wp.x - npc.x, wp.z - npc.z) > 0.3,
   );
@@ -278,6 +309,42 @@ function pickFreeWaypoint(
   return true;
 }
 
+/** Reserves a free stall, opens its door and routes to the stall interior node. */
+function tryStartStallVisit(
+  npc: NpcAgentState,
+  waypoints: readonly WaypointXZ[],
+  restroom: NpcRestroomContext,
+  rng: () => number,
+): boolean {
+  const id = restroom.occupancy.pickFree(rng);
+  if (!id) return false;
+  const goal = waypoints.findIndex((wp) => wp.stallId === id);
+  if (goal < 0 || !restroom.occupancy.reserve(id, npc.id)) return false;
+  // Open it so the customer visibly walks in.
+  restroom.setStallDoor(id, true, false);
+  npc.targetStallId = id;
+  assignNpcRoute(npc, waypoints[goal].x, waypoints[goal].z, null, null, waypoints, goal);
+  return true;
+}
+
+/** Drops a stall reservation and heads back out of the restroom. */
+function abandonStall(
+  npc: NpcAgentState,
+  waypoints: readonly WaypointXZ[],
+  restroom: NpcRestroomContext | undefined,
+  rng: () => number,
+): void {
+  if (npc.targetStallId !== null) restroom?.occupancy.release(npc.targetStallId, npc.id);
+  npc.targetStallId = null;
+  npc.activity = 'roaming';
+  npc.distracted = false;
+  if (!pickFreeWaypoint(npc, waypoints, rng)) {
+    npc.targetX = npc.x;
+    npc.targetZ = npc.z;
+    npc.path = [];
+  }
+}
+
 function pickNextDestination(
   npc: NpcAgentState,
   waypoints: readonly WaypointXZ[],
@@ -285,7 +352,12 @@ function pickNextDestination(
   occupiedByPlayer: OccupiedCabinetId | null,
   takenSlots: ReadonlySet<string> | undefined,
   rng: () => number,
+  restroom?: NpcRestroomContext,
 ): void {
+  if (restroom && rng() < RESTROOM_VISIT_CHANCE && tryStartStallVisit(npc, waypoints, restroom, rng)) {
+    return;
+  }
+
   const availableSpots = machineSpots.filter(
     (spot) =>
       !isSpotOccupiedByPlayer(spot.slotId, spot.machineId, occupiedByPlayer) &&
@@ -334,6 +406,7 @@ export function createCustomerNpcState(
     path: [],
     targetSlotId: null,
     targetMachineId: null,
+    targetStallId: null,
     stateTimer: 0,
     distracted: false,
     animPhase: 0,
@@ -351,10 +424,20 @@ export function stepNpcAgent(
   occupiedByPlayer: OccupiedCabinetId | null,
   takenSlots?: ReadonlySet<string>,
   rng: () => number = Math.random,
+  restroom?: NpcRestroomContext,
 ): void {
   if (dt <= 0) return;
 
   npc.animPhase += dt;
+
+  if (npc.activity === 'using_stall') {
+    npc.stateTimer -= dt;
+    if (npc.stateTimer <= 0) {
+      if (npc.targetStallId !== null) restroom?.setStallDoor(npc.targetStallId, true, false);
+      abandonStall(npc, waypoints, restroom, rng);
+    }
+    return;
+  }
 
   if (npc.activity === 'playing_machine') {
     if (
@@ -389,6 +472,7 @@ export function stepNpcAgent(
         occupiedByPlayer,
         takenSlots,
         rng,
+        restroom,
       );
     }
     return;
@@ -408,12 +492,23 @@ export function stepNpcAgent(
         occupiedByPlayer,
         takenSlots,
         rng,
+        restroom,
       );
     }
     return;
   }
 
   // 'roaming'
+  // Heading to a stall: give it up the moment the player takes it or shuts its
+  // door, so the customer never walks through the leaf into the player's stall.
+  if (
+    npc.targetStallId !== null && restroom &&
+    (restroom.occupancy.isPlayerStall(npc.targetStallId) ||
+      !restroom.isStallDoorOpen(npc.targetStallId))
+  ) {
+    abandonStall(npc, waypoints, restroom, rng);
+  }
+
   const dx = npc.targetX - npc.x;
   const dz = npc.targetZ - npc.z;
   const dist = Math.hypot(dx, dz);
@@ -435,6 +530,29 @@ export function stepNpcAgent(
     const nextHop = npc.path.shift()!;
     npc.targetX = nextHop.x;
     npc.targetZ = nextHop.z;
+    return;
+  }
+
+  if (npc.targetStallId !== null) {
+    const id = npc.targetStallId;
+    if (restroom && restroom.occupancy.occupy(id, npc.id) && restroom.canCloseStall(id)) {
+      npc.activity = 'using_stall';
+      npc.stateTimer = rollStallSeconds(rng);
+      npc.distracted = true;
+      // Stand on the stall node and face the door: its only neighbour is the spine node outside.
+      const stallNode = waypoints.find((wp) => wp.stallId === id);
+      if (stallNode) {
+        npc.x = stallNode.x;
+        npc.z = stallNode.z;
+      }
+      const outside = stallNode?.neighbors?.[0];
+      if (outside !== undefined && waypoints[outside]) {
+        npc.yaw = Math.atan2(waypoints[outside].x - npc.x, waypoints[outside].z - npc.z);
+      }
+      restroom.setStallDoor(id, false, true);
+      return;
+    }
+    abandonStall(npc, waypoints, restroom, rng);
     return;
   }
 
@@ -544,10 +662,7 @@ function cloneAndTintCustomerMesh(
 interface NpcEntry {
   state: NpcAgentState;
   mesh: THREE.Object3D;
-  leftLeg: THREE.Object3D | null;
-  rightLeg: THREE.Object3D | null;
-  leftArm: THREE.Object3D | null;
-  rightArm: THREE.Object3D | null;
+  rig: CharacterRig;
 }
 
 /**
@@ -562,6 +677,9 @@ export class NpcManager {
   private readonly loanSharkBaseY: number;
   private readonly loanSharkBaseRotY: number;
   private loanSharkPhase = 0;
+  private readonly rng: () => number;
+  /** Last restroom context passed to update, so turnToward can drop a reservation. */
+  private restroom: NpcRestroomContext | undefined;
 
   private constructor(
     scene: THREE.Scene,
@@ -569,8 +687,10 @@ export class NpcManager {
     machineSpots: MachineSpot[],
     entries: NpcEntry[],
     loanSharkObject: THREE.Object3D | null,
+    rng: () => number,
   ) {
     this.scene = scene;
+    this.rng = rng;
     this.waypoints = waypoints;
     this.machineSpots = machineSpots;
     this.entries = entries;
@@ -587,12 +707,21 @@ export class NpcManager {
     waypoints: readonly (THREE.Vector3 | WaypointNode)[],
     cabinetAnchors: readonly CabinetAnchor[],
     loanSharkObject: THREE.Object3D | null = null,
+    rng: () => number = Math.random,
   ): Promise<NpcManager> {
     const waypointsXZ: WaypointXZ[] = waypoints.map((wp) =>
       'neighbors' in wp
-        ? { x: wp.x, z: wp.z, neighbors: [...wp.neighbors] }
+        ? {
+          x: wp.x,
+          z: wp.z,
+          neighbors: [...wp.neighbors],
+          ...(wp.zone ? { zone: wp.zone } : {}),
+          ...(wp.stallId ? { stallId: wp.stallId } : {}),
+        }
         : { x: wp.x, z: wp.z },
     );
+    // Customers never spawn inside a restroom.
+    const spawnPoints = waypointsXZ.filter((wp) => wp.zone === undefined);
     const machineSpots: MachineSpot[] = cabinetAnchors.map((anchor) => ({
       slotId: anchor.slotId,
       machineId: anchor.machineId,
@@ -606,15 +735,15 @@ export class NpcManager {
 
     for (let i = 0; i < CUSTOMER_NPC_COUNT; i++) {
       const spawn =
-        waypointsXZ.length > 0
-          ? waypointsXZ[Math.floor((i * waypointsXZ.length) / CUSTOMER_NPC_COUNT)]
+        spawnPoints.length > 0
+          ? spawnPoints[Math.floor((i * spawnPoints.length) / CUSTOMER_NPC_COUNT)]
           : { x: 0, z: 0 };
 
       const state = createCustomerNpcState(`customer_${i}`, spawn.x, spawn.z);
       state.animPhase = i * 0.85;
       state.activity = 'lounging';
       state.stateTimer = 0;
-      stepNpcAgent(state, 0.01, waypointsXZ, machineSpots, null, initialTaken);
+      stepNpcAgent(state, 0.01, waypointsXZ, machineSpots, null, initialTaken, rng);
       if (state.targetSlotId !== null) {
         initialTaken.add(state.targetSlotId);
       }
@@ -625,14 +754,7 @@ export class NpcManager {
       mesh.rotation.y = state.yaw;
       scene.add(mesh);
 
-      entries.push({
-        state,
-        mesh,
-        leftLeg: mesh.getObjectByName('left_leg') ?? null,
-        rightLeg: mesh.getObjectByName('right_leg') ?? null,
-        leftArm: mesh.getObjectByName('left_arm') ?? null,
-        rightArm: mesh.getObjectByName('right_arm') ?? null,
-      });
+      entries.push({ state, mesh, rig: findRig(mesh) });
     }
 
     return new NpcManager(
@@ -641,12 +763,18 @@ export class NpcManager {
       machineSpots,
       entries,
       loanSharkObject,
+      rng,
     );
   }
 
-  update(dt: number, activePlayerCabinet: OccupiedCabinetId | null): void {
+  update(
+    dt: number,
+    activePlayerCabinet: OccupiedCabinetId | null,
+    restroom?: NpcRestroomContext,
+  ): void {
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
     if (clampedDt <= 0) return;
+    this.restroom = restroom;
 
     const takenByOthers = new Set<string>();
 
@@ -665,6 +793,8 @@ export class NpcManager {
         this.machineSpots,
         activePlayerCabinet,
         takenByOthers,
+        this.rng,
+        restroom,
       );
 
       this.applyVisualAnimation(entry);
@@ -689,6 +819,7 @@ export class NpcManager {
       position: new THREE.Vector3(state.x, 0, state.z),
       facing: new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)),
       isPlayingMachine: state.activity === 'playing_machine',
+      inStall: state.activity === 'using_stall',
     }));
   }
 
@@ -700,7 +831,8 @@ export class NpcManager {
     for (const customer of this.getCustomers()) {
       const offset = customer.position.clone().sub(eye).setY(0);
       const distance = offset.length();
-      if (distance > range || (nearest && distance === range) || excluded.has(customer.id)) continue;
+      if (distance > range || (nearest && distance === range) || excluded.has(customer.id) ||
+          customer.inStall) continue;
       if (look.dot(customer.facing) <= .2 || offset.dot(customer.facing) <= 0 ||
           offset.dot(look) <= 0 || !world.hasLineOfSight(eye, customer.position.clone().setY(1.65))) continue;
       nearest = customer;
@@ -709,11 +841,13 @@ export class NpcManager {
     return nearest;
   }
 
-  hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
-    filter?: (npc: NpcAgentState) => boolean): boolean {
-    return this.entries.some(({ state }) => {
+  /** Returns the id of the first customer who can see `eye`, or null. */
+  findWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
+    filter?: (npc: NpcAgentState) => boolean): string | null {
+    const witness = this.entries.find(({ state }) => {
+      // Customers inside a stall never witness, whatever their facing.
       if (state.id === excludeId || state.distracted || state.activity === 'playing_machine' ||
-          (filter && !filter(state))) return false;
+          state.activity === 'using_stall' || (filter && !filter(state))) return false;
       const origin = new THREE.Vector3(state.x, 1.65, state.z);
       // Same 110 degree forward cone as the guards: customers facing away miss it.
       const dx = eye.x - state.x;
@@ -722,12 +856,24 @@ export class NpcManager {
       return origin.distanceTo(eye) <= 8 && facing >= Math.hypot(dx, dz) * WITNESS_CONE_COS
         && world.hasLineOfSight(origin, eye);
     });
+    return witness?.state.id ?? null;
+  }
+
+  hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
+    filter?: (npc: NpcAgentState) => boolean): boolean {
+    return this.findWitness(eye, world, excludeId, filter) !== null;
   }
 
   turnToward(id: string, eye: THREE.Vector3): void {
     const entry = this.entries.find(({ state }) => state.id === id);
     if (!entry) return;
     const npc = entry.state;
+    // A customer behind a locked stall door cannot turn to look.
+    if (npc.activity === 'using_stall') return;
+    if (npc.targetStallId !== null) {
+      this.restroom?.occupancy.release(npc.targetStallId, npc.id);
+      npc.targetStallId = null;
+    }
     npc.yaw = Math.atan2(eye.x - npc.x, eye.z - npc.z);
     npc.activity = 'lounging';
     npc.stateTimer = 2;
@@ -763,7 +909,7 @@ export class NpcManager {
         state.distracted = false;
         state.targetSlotId = null;
         state.targetMachineId = null;
-        if (!pickFreeWaypoint(state, this.waypoints, Math.random)) {
+        if (!pickFreeWaypoint(state, this.waypoints, this.rng)) {
           state.targetX = state.x;
           state.targetZ = state.z;
           state.path = [];
@@ -817,16 +963,14 @@ export class NpcManager {
   }
 
   private applyVisualAnimation(entry: NpcEntry): void {
-    const { state, mesh, leftLeg, rightLeg, leftArm, rightArm } = entry;
+    const { state, mesh } = entry;
+    const { leftLeg, rightLeg, leftArm, rightArm } = entry.rig;
     mesh.rotation.y = state.yaw;
 
     if (state.activity === 'roaming') {
-      const stride = Math.sin(state.animPhase * 7);
-      mesh.position.set(state.x, Math.abs(stride) * 0.05, state.z);
-      if (leftLeg) leftLeg.rotation.x = stride * 0.45;
-      if (rightLeg) rightLeg.rotation.x = -stride * 0.45;
-      if (leftArm) leftArm.rotation.x = -stride * 0.35;
-      if (rightArm) rightArm.rotation.x = stride * 0.35;
+      // animPhase advances 1/s, so this phase is animPhase * 7 (unchanged look).
+      applyWalkPose(entry.rig, state.animPhase * walkPhaseRate(WALK_SPEED_MPS),
+        WALK_SPEED_MPS, state.x, state.z);
       return;
     }
 
@@ -841,7 +985,7 @@ export class NpcManager {
       return;
     }
 
-    // 'lounging'
+    // 'lounging' / 'using_stall' (hidden behind the locked stall door)
     const idleShift = Math.sin(state.animPhase * 2) * 0.008 + 0.008;
     mesh.position.set(state.x, idleShift, state.z);
     if (leftLeg) leftLeg.rotation.x = 0;

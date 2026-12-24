@@ -3005,37 +3005,6 @@ function buildClawMachine(): THREE.Group {
   return group;
 }
 
-function buildSecurityGuard(): THREE.Group {
-  const group = new THREE.Group();
-  const navy = new THREE.MeshStandardMaterial({ color: 0x142044 });
-  const uniform = new THREE.MeshStandardMaterial({ color: 0x2159bc });
-  const gold = new THREE.MeshBasicMaterial({ color: 0xffce48 });
-  const part = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    group.add(mesh);
-    return mesh;
-  };
-  for (const side of [-1, 1]) {
-    part(new THREE.BoxGeometry(.21, .86, .25), navy, side * .13, .43, 0);
-    part(new THREE.BoxGeometry(.22, .15, .36), navy, side * .13, .075, .05);
-    part(new THREE.CapsuleGeometry(.095, .37), uniform, side * .35, 1.17, 0);
-    part(new THREE.BoxGeometry(.19, .055, .17), gold, side * .35, 1.32, 0);
-  }
-  part(new THREE.BoxGeometry(.55, .65, .34), uniform, 0, 1.175, 0);
-  part(new THREE.BoxGeometry(.57, .09, .36), navy, 0, .9, 0);
-  part(new THREE.BoxGeometry(.085, .105, .02), gold, .14, 1.33, .175);
-  part(new THREE.SphereGeometry(.21), new THREE.MeshStandardMaterial({ color: 0xbf855d }), 0, 1.65, 0);
-  part(new THREE.BoxGeometry(.38, .075, .09), navy, 0, 1.68, .15);
-  part(new THREE.CylinderGeometry(.24, .22, .15), navy, 0, 1.875, 0);
-  part(new THREE.BoxGeometry(.4, .03, .24), navy, 0, 1.8, .17);
-  part(new THREE.BoxGeometry(.09, .085, .02), gold, 0, 1.87, .23);
-  part(new THREE.BoxGeometry(.17, .17, .34), uniform, -.35, .99, .19);
-  part(new THREE.CylinderGeometry(.11, .065, .32), navy, -.35, 1.06, .38).rotation.x = Math.PI / 2;
-  part(new THREE.CircleGeometry(.09), new THREE.MeshBasicMaterial({ color: 0xfff8c2 }), -.35, 1.06, .541);
-  return group;
-}
-
 function buildManagerNpc(): THREE.Group {
   const group = new THREE.Group();
 
@@ -3290,20 +3259,37 @@ function buildLoanSharkNpc(): THREE.Group {
   return group;
 }
 
-function buildCustomerNpc(): THREE.Group {
+export interface HumanoidLook {
+  shirt: number;
+  pants: number;
+  hat: number;
+  skin?: number;
+  accent?: number;
+  headwear: 'cap' | 'security_cap' | 'none';
+  guardTrim?: boolean;
+}
+
+/**
+ * The shared customer body used by customers, guards and the TV portrait:
+ * hip pivots `left_leg` / `right_leg` and shoulder pivots `left_arm` /
+ * `right_arm` for `characterRig`. Mirrored parts share one geometry per body.
+ */
+export function buildHumanoid(look: HumanoidLook): THREE.Group {
   const group = new THREE.Group();
+  // Guards keep fixed uniform colours; only customer bodies are tintable.
+  const tintable = !look.guardTrim;
 
   // Dedicated per-instance materials so NpcManager can tint shirt/hat cleanly per NPC
   const shirtMat = new THREE.MeshStandardMaterial({
-    color: 0x3a86ff,
+    color: look.shirt,
     roughness: 0.72,
   });
   const hatMat = new THREE.MeshStandardMaterial({
-    color: 0xff006e,
+    color: look.hat,
     roughness: 0.68,
   });
   const pantsMat = new THREE.MeshStandardMaterial({
-    color: 0x262c3d,
+    color: look.pants,
     roughness: 0.82,
   });
   const shoeMat = new THREE.MeshStandardMaterial({
@@ -3311,47 +3297,39 @@ function buildCustomerNpc(): THREE.Group {
     roughness: 0.8,
   });
   const skinMat = new THREE.MeshStandardMaterial({
-    color: 0xefc29d,
+    color: look.skin ?? 0xefc29d,
     roughness: 0.65,
   });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+  // Created only for looks that use an accent, so customers carry no extra material.
+  let accentMat: THREE.MeshStandardMaterial | null = null;
+  const accent = () => (accentMat ??= new THREE.MeshStandardMaterial({
+    color: look.accent ?? 0xffce48,
+    roughness: 0.4,
+    metalness: 0.35,
+  }));
 
   group.userData.shirtMaterial = shirtMat;
   group.userData.hatMaterial = hatMat;
   group.userData.pantsMaterial = pantsMat;
 
   // Legs (with hip pivot groups for walking animation)
-  const leftLegPivot = new THREE.Group();
-  leftLegPivot.name = 'left_leg';
-  leftLegPivot.position.set(-0.11, 0.72, 0);
-  const leftLegMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.15, 0.66, 0.16),
-    pantsMat,
-  );
-  leftLegMesh.position.y = -0.33;
-  const leftShoe = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.08, 0.22),
-    shoeMat,
-  );
-  leftShoe.position.set(0, -0.68, 0.03);
-  leftLegPivot.add(leftLegMesh, leftShoe);
-  group.add(leftLegPivot);
-
-  const rightLegPivot = new THREE.Group();
-  rightLegPivot.name = 'right_leg';
-  rightLegPivot.position.set(0.11, 0.72, 0);
-  const rightLegMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.15, 0.66, 0.16),
-    pantsMat,
-  );
-  rightLegMesh.position.y = -0.33;
-  const rightShoe = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.08, 0.22),
-    shoeMat,
-  );
-  rightShoe.position.set(0, -0.68, 0.03);
-  rightLegPivot.add(rightLegMesh, rightShoe);
-  group.add(rightLegPivot);
+  const legGeo = new THREE.BoxGeometry(0.15, 0.66, 0.16);
+  const shoeGeo = new THREE.BoxGeometry(0.16, 0.08, 0.22);
+  for (const [side, name] of [
+    [-1, 'left_leg'],
+    [1, 'right_leg'],
+  ] as const) {
+    const legPivot = new THREE.Group();
+    legPivot.name = name;
+    legPivot.position.set(side * 0.11, 0.72, 0);
+    const legMesh = new THREE.Mesh(legGeo, pantsMat);
+    legMesh.position.y = -0.33;
+    const shoe = new THREE.Mesh(shoeGeo, shoeMat);
+    shoe.position.set(0, -0.68, 0.03);
+    legPivot.add(legMesh, shoe);
+    group.add(legPivot);
+  }
 
   // Torso (shirt)
   const torso = new THREE.Mesh(
@@ -3359,11 +3337,14 @@ function buildCustomerNpc(): THREE.Group {
     shirtMat,
   );
   torso.name = 'torso';
-  torso.userData.tintRole = 'shirt';
+  if (tintable) torso.userData.tintRole = 'shirt';
   torso.position.set(0, 1.0, 0);
   group.add(torso);
 
   // Arms (with shoulder pivots)
+  const sleeveGeo = new THREE.BoxGeometry(0.13, 0.28, 0.14);
+  const forearmGeo = new THREE.BoxGeometry(0.11, 0.24, 0.12);
+  const epauletteGeo = look.guardTrim ? new THREE.BoxGeometry(0.14, 0.03, 0.15) : null;
   for (const [side, name] of [
     [-1, 'left_arm'],
     [1, 'right_arm'],
@@ -3372,20 +3353,21 @@ function buildCustomerNpc(): THREE.Group {
     armPivot.name = name;
     armPivot.position.set(side * 0.3, 1.22, 0);
 
-    const sleeve = new THREE.Mesh(
-      new THREE.BoxGeometry(0.13, 0.28, 0.14),
-      shirtMat,
-    );
-    sleeve.userData.tintRole = 'shirt';
+    const sleeve = new THREE.Mesh(sleeveGeo, shirtMat);
+    if (tintable) sleeve.userData.tintRole = 'shirt';
     sleeve.position.y = -0.14;
 
-    const forearm = new THREE.Mesh(
-      new THREE.BoxGeometry(0.11, 0.24, 0.12),
-      skinMat,
-    );
+    const forearm = new THREE.Mesh(forearmGeo, skinMat);
     forearm.position.y = -0.38;
 
     armPivot.add(sleeve, forearm);
+    if (epauletteGeo) {
+      // Rides the shoulder pivot so it swings with the arm.
+      const epaulette = new THREE.Mesh(epauletteGeo, accent());
+      epaulette.name = 'guard_epaulette';
+      epaulette.position.y = 0.015;
+      armPivot.add(epaulette);
+    }
     group.add(armPivot);
   }
 
@@ -3396,30 +3378,94 @@ function buildCustomerNpc(): THREE.Group {
   group.add(head);
 
   // Eyes
+  const eyeGeo = new THREE.BoxGeometry(0.038, 0.038, 0.02);
   for (const ex of [-0.065, 0.065]) {
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.038, 0.02), eyeMat);
+    const eye = new THREE.Mesh(eyeGeo, eyeMat);
     eye.position.set(ex, 1.48, 0.145);
     group.add(eye);
   }
 
-  // Baseball cap (tintable hat)
-  const capCrown = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 0.11, 0.3),
-    hatMat,
-  );
-  capCrown.userData.tintRole = 'hat';
-  capCrown.position.set(0, 1.63, 0);
-  group.add(capCrown);
+  if (look.headwear === 'cap') {
+    // Baseball cap (tintable hat)
+    const capCrown = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.11, 0.3),
+      hatMat,
+    );
+    if (tintable) capCrown.userData.tintRole = 'hat';
+    capCrown.position.set(0, 1.63, 0);
+    group.add(capCrown);
 
-  const capBrim = new THREE.Mesh(
-    new THREE.BoxGeometry(0.28, 0.03, 0.14),
-    hatMat,
-  );
-  capBrim.userData.tintRole = 'hat';
-  capBrim.position.set(0, 1.59, 0.18);
-  group.add(capBrim);
+    const capBrim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.03, 0.14),
+      hatMat,
+    );
+    if (tintable) capBrim.userData.tintRole = 'hat';
+    capBrim.position.set(0, 1.59, 0.18);
+    group.add(capBrim);
+  } else if (look.headwear === 'security_cap') {
+    const cap = new THREE.Group();
+    cap.name = 'security_cap';
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.12, 0.31), hatMat);
+    crown.position.set(0, 1.64, 0);
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, 0.16), hatMat);
+    brim.position.set(0, 1.59, 0.2);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.335, 0.03, 0.315), accent());
+    band.position.set(0, 1.6, 0);
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.01), accent());
+    badge.position.set(0, 1.66, 0.16);
+    cap.add(crown, brim, band, badge);
+    group.add(cap);
+  }
+
+  if (look.guardTrim) {
+    const chestBadge = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.015), accent());
+    chestBadge.name = 'guard_chest_badge';
+    chestBadge.position.set(0.12, 1.1, 0.125);
+    group.add(chestBadge);
+
+    const belt = new THREE.Mesh(
+      new THREE.BoxGeometry(0.48, 0.06, 0.25),
+      new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 }),
+    );
+    belt.name = 'guard_belt';
+    belt.position.set(0, 0.74, 0);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.01), accent());
+    buckle.position.set(0, 0.74, 0.13);
+    group.add(belt, buckle);
+
+    // Small flashlight clipped to the outside of the right forearm.
+    const flashlight = new THREE.Group();
+    flashlight.name = 'guard_flashlight';
+    flashlight.position.set(0.075, -0.34, 0.02);
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.022, 0.14, 8),
+      new THREE.MeshStandardMaterial({ color: 0x23262e, roughness: 0.4, metalness: 0.6 }),
+    );
+    const lens = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.026, 0.026, 0.012, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfff8c2 }),
+    );
+    lens.position.y = -0.076;
+    flashlight.add(barrel, lens);
+    group.getObjectByName('right_arm')!.add(flashlight);
+  }
 
   return group;
+}
+
+function buildCustomerNpc(): THREE.Group {
+  return buildHumanoid({ shirt: 0x3a86ff, pants: 0x262c3d, hat: 0xff006e, headwear: 'cap' });
+}
+
+function buildSecurityGuard(): THREE.Group {
+  return buildHumanoid({
+    shirt: 0x1b2a5c,
+    pants: 0x101a3a,
+    hat: 0x101a3a,
+    accent: 0xffce48,
+    headwear: 'security_cap',
+    guardTrim: true,
+  });
 }
 
 function buildBathroomStall(): THREE.Group {
@@ -3534,6 +3580,18 @@ function buildBathroomStall(): THREE.Group {
   return group;
 }
 
+/**
+ * The Token Tap bar: one seamless U-shaped counter, open to the West back-bar
+ * wall. Built in group-local coordinates (world minus the group origin at
+ * `TOKEN_TAP_BAR_LAYOUT.counterX/counterZ`, `rotation.y = 0`).
+ *
+ * - Three non-overlapping walnut body blocks share faces exactly (front run
+ *   plus north/south returns), y 0..1.0.
+ * - One mahogany top extruded from a single U outline (union of the bodies,
+ *   grown 0.08 on the patron faces), y 1.0..1.08.
+ * - One 0.04-thick U front panel, one brass footrail and one amber LED strip
+ *   following the patron faces with rounded corners.
+ */
 function buildBarCounter(): THREE.Group {
   const group = new THREE.Group();
 
@@ -3561,83 +3619,162 @@ function buildBarCounter(): THREE.Group {
     opacity: 0.75,
   });
 
-  // Main wooden counter body (4.4m wide x 1.0m tall x 0.72m deep)
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(4.4, 1.0, 0.72),
-    walnutMat,
-  );
-  body.position.set(0, 0.5, 0);
-  group.add(body);
+  // Local footprint (world: counterX = -27.4, counterZ = 12.0).
+  const frontX = 0.36; // patron face of the front run (world x = -27.04)
+  const innerX = -0.36; // bartender face of the front run (world x = -27.76)
+  const backX = -3.4; // open West end of both returns (world x = -30.8)
+  const innerZ = 1.88; // front/return shared faces (world z = 10.12 / 13.88)
+  const outerZ = 2.6; // return patron faces (world z = 9.40 / 14.60)
+  const overhang = 0.08;
 
-  // Decorative front raised wainscoting panels (+Z patron side)
-  for (let i = -1.5; i <= 1.5; i += 1.0) {
-    const panel = new THREE.Mesh(
-      new THREE.BoxGeometry(0.82, 0.62, 0.04),
-      mahoganyTopMat,
+  // Three abutting body blocks (no overlap, shared faces at z = ±innerZ).
+  const addBody = (name: string, minX: number, maxX: number, minZ: number, maxZ: number) => {
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(maxX - minX, 1.0, maxZ - minZ),
+      walnutMat,
     );
-    panel.position.set(i, 0.54, 0.37);
-    group.add(panel);
-  }
+    body.name = name;
+    body.position.set((minX + maxX) / 2, 0.5, (minZ + maxZ) / 2);
+    group.add(body);
+  };
+  addBody('bar_counter_body_front', innerX, frontX, -innerZ, innerZ);
+  addBody('bar_counter_body_north', backX, frontX, -outerZ, -innerZ);
+  addBody('bar_counter_body_south', backX, frontX, innerZ, outerZ);
 
-  // Polished bar top overhang (4.54m x 0.08m x 0.88m)
+  // Extrude an XZ outline upward: the shape lives in (x, -z) and is rotated
+  // -90° about X so extrusion depth runs along +Y.
+  const flatExtrusion = (outline: Array<[number, number]>, depth: number) => {
+    const shape = new THREE.Shape();
+    outline.forEach(([x, z], i) => {
+      if (i === 0) shape.moveTo(x, -z);
+      else shape.lineTo(x, -z);
+    });
+    shape.closePath();
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+    geometry.rotateX(-Math.PI / 2);
+    return geometry;
+  };
+
+  // Single polished U top, flush with the inner faces and the open West end.
+  const topThickness = 0.08;
   const top = new THREE.Mesh(
-    new THREE.BoxGeometry(4.54, 0.08, 0.88),
+    flatExtrusion([
+      [backX, -outerZ - overhang],
+      [frontX + overhang, -outerZ - overhang],
+      [frontX + overhang, outerZ + overhang],
+      [backX, outerZ + overhang],
+      [backX, innerZ],
+      [innerX, innerZ],
+      [innerX, -innerZ],
+      [backX, -innerZ],
+    ], topThickness),
     mahoganyTopMat,
   );
-  top.position.set(0, 1.04, 0.04);
+  top.name = 'bar_counter_top';
+  top.position.y = 1.0;
   group.add(top);
 
-  // Warm amber under-counter LED strip
-  const ledStrip = new THREE.Mesh(
-    new THREE.BoxGeometry(4.36, 0.03, 0.03),
-    amberGlowMat,
+  // One continuous 0.04 m raised front panel hugging the three patron faces.
+  const panelThickness = 0.04;
+  const panelHeight = 0.62;
+  const frontPanel = new THREE.Mesh(
+    flatExtrusion([
+      [backX, -outerZ - panelThickness],
+      [frontX + panelThickness, -outerZ - panelThickness],
+      [frontX + panelThickness, outerZ + panelThickness],
+      [backX, outerZ + panelThickness],
+      [backX, outerZ],
+      [frontX, outerZ],
+      [frontX, -outerZ],
+      [backX, -outerZ],
+    ], panelHeight),
+    mahoganyTopMat,
   );
-  ledStrip.position.set(0, 0.98, 0.43);
-  group.add(ledStrip);
+  frontPanel.name = 'bar_counter_front_panel';
+  frontPanel.position.y = 0.54 - panelHeight / 2;
+  group.add(frontPanel);
 
-  // Brass footrail along front (+Z)
+  // U path `offset` metres outside the patron faces with rounded corners.
+  const patronPath = (offset: number, y: number, cornerRadius: number) => {
+    const x = frontX + offset;
+    const z = outerZ + offset;
+    const path = new THREE.CurvePath<THREE.Vector3>();
+    path.add(new THREE.LineCurve3(
+      new THREE.Vector3(backX, y, -z),
+      new THREE.Vector3(x - cornerRadius, y, -z),
+    ));
+    path.add(new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(x - cornerRadius, y, -z),
+      new THREE.Vector3(x, y, -z),
+      new THREE.Vector3(x, y, -z + cornerRadius),
+    ));
+    path.add(new THREE.LineCurve3(
+      new THREE.Vector3(x, y, -z + cornerRadius),
+      new THREE.Vector3(x, y, z - cornerRadius),
+    ));
+    path.add(new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(x, y, z - cornerRadius),
+      new THREE.Vector3(x, y, z),
+      new THREE.Vector3(x - cornerRadius, y, z),
+    ));
+    path.add(new THREE.LineCurve3(
+      new THREE.Vector3(x - cornerRadius, y, z),
+      new THREE.Vector3(backX, y, z),
+    ));
+    return path;
+  };
+
+  // Brass footrail 0.10 m outside the patron faces.
   const footrail = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.025, 0.025, 4.3, 12),
+    new THREE.TubeGeometry(patronPath(0.1, 0.22, 0.12), 256, 0.025, 10, false),
     brassMat,
   );
-  footrail.rotation.z = Math.PI / 2;
-  footrail.position.set(0, 0.22, 0.48);
+  footrail.name = 'bar_counter_footrail';
   group.add(footrail);
 
-  for (const bx of [-1.8, -0.6, 0.6, 1.8]) {
+  for (const bz of [-1.8, -0.6, 0.6, 1.8]) {
     const bracket = new THREE.Mesh(
-      new THREE.BoxGeometry(0.04, 0.04, 0.14),
+      new THREE.BoxGeometry(0.14, 0.04, 0.04),
       brassMat,
     );
-    bracket.position.set(bx, 0.22, 0.41);
+    bracket.position.set(0.41, 0.22, bz);
     group.add(bracket);
   }
 
-  // Offset draft beer tap tower (placed off-center at x = -1.2 so center ray to bartender stays open)
+  // Warm amber under-counter LED strip, 0.03 m inside the top's patron edge.
+  const ledStrip = new THREE.Mesh(
+    new THREE.TubeGeometry(patronPath(overhang - 0.03, 0.98, 0.12), 256, 0.015, 6, false),
+    amberGlowMat,
+  );
+  ledStrip.name = 'bar_counter_led_strip';
+  group.add(ledStrip);
+
+  // Draft beer tap tower on the front run at world (-27.5, 13.2), clear of the
+  // centre ray to the bartender at z = 12.
   const tapTower = new THREE.Mesh(
     new THREE.CylinderGeometry(0.06, 0.08, 0.36, 12),
     brassMat,
   );
-  tapTower.position.set(-1.2, 1.26, -0.1);
+  tapTower.position.set(-0.1, 1.26, 1.2);
   group.add(tapTower);
 
-  for (const tx of [-1.32, -1.2, -1.08]) {
+  for (const tz of [1.32, 1.2, 1.08]) {
     const handle = new THREE.Mesh(
       new THREE.CylinderGeometry(0.016, 0.012, 0.16, 8),
       amberGlowMat,
     );
-    handle.position.set(tx, 1.44, -0.02);
-    handle.rotation.x = 0.25;
+    handle.position.set(-0.02, 1.44, tz);
+    handle.rotation.z = -0.25; // lean toward the patrons (+X)
     group.add(handle);
   }
 
-  // Coasters & pint glasses along the bar top
-  for (const gx of [-0.45, 0.95, 1.45]) {
+  // Pint glasses on the front run
+  for (const gz of [0.45, -0.95, -1.45]) {
     const glass = new THREE.Mesh(
       new THREE.CylinderGeometry(0.042, 0.032, 0.14, 10),
       glassMat,
     );
-    glass.position.set(gx, 1.15, 0.14);
+    glass.position.set(0.14, 1.15, gz);
     group.add(glass);
   }
 

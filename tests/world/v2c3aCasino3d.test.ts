@@ -12,6 +12,7 @@ import {
 import { rollPlinkoPath, plinkoStartPosition } from '../../src/sim/plinko';
 import { createInitialCasinoWarState } from '../../src/sim/casinoWar';
 import { createInitialState } from '../../src/sim/engine';
+import { monteSwapDurations } from '../../src/sim/threeCardMonte';
 
 it('centers each wheel segment at twelve before callback', () => {
   const wheel = new MoneyWheel3D();
@@ -91,6 +92,55 @@ it('hides token during swaps and raises picked and winning physical cups', () =>
   expect(cups[0].position.y).toBeGreaterThan(base);
   expect(cups[2].position.y).toBeGreaterThan(base);
   expect(cups[1].position.y).toBe(base);
+  table.dispose();
+});
+
+it('runs an 11-swap shuffle on the ramping schedule without cup overlap', () => {
+  const table = new MonteTable3D();
+  const cups = [0, 1, 2].map((i) => table.group.getObjectByName('cup_' + i)!);
+  const token = table.group.getObjectByName('token')!;
+  const xAt = (slot: number) => (slot - 1) * 0.62;
+  const swaps: [number, number][] = [
+    [0, 1],
+    [1, 2],
+    [0, 2],
+    [1, 2],
+    [0, 1],
+    [0, 2],
+    [1, 2],
+    [0, 1],
+    [0, 2],
+    [1, 2],
+    [0, 1],
+  ];
+  const order = [0, 1, 2];
+  let winningCup = 0;
+  for (const [a, b] of swaps) {
+    [order[a], order[b]] = [order[b], order[a]];
+    if (winningCup === a) winningCup = b;
+    else if (winningCup === b) winningCup = a;
+  }
+  const total =
+    0.95 + monteSwapDurations(swaps.length).reduce((sum, d) => sum + d, 0);
+  const dt = 0.02;
+  let elapsed = 0;
+  table.startShuffle(0, swaps, winningCup);
+  while (table.isAnimating() && elapsed < 10) {
+    table.update(dt);
+    elapsed += dt;
+    for (let i = 0; i < 3; i++)
+      for (let j = i + 1; j < 3; j++)
+        expect(
+          cups[i].position.distanceTo(cups[j].position),
+        ).toBeGreaterThanOrEqual(0.34);
+  }
+  expect(table.isAnimating()).toBe(false);
+  expect(elapsed).toBeGreaterThanOrEqual(total);
+  expect(elapsed).toBeLessThanOrEqual(total + dt);
+  order.forEach((cup, slot) =>
+    expect(cups[cup].position.x).toBeCloseTo(xAt(slot)),
+  );
+  expect(token.position.x).toBeCloseTo(xAt(winningCup));
   table.dispose();
 });
 

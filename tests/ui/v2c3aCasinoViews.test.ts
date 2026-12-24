@@ -1,4 +1,4 @@
-import { createLounge, loungeEntryWarning } from '../../src/main';
+import { createLounge, loungeEntryWarning, walkUpDiceToast } from '../../src/main';
 import { createInitialState, dispatch, isBankrupt } from '../../src/sim/engine';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { MoneyWheel3D } from '../../src/world/moneyWheel3d';
@@ -155,7 +155,7 @@ it('resumes a paid pick and conceals bankruptcy until the physical reveal', () =
 });
 
 it('explains pending roulette bets and spins before lounge entry', () => {
-  expect(loungeEntryWarning(1, false)).toMatch(/clear/);
+  expect(loungeEntryWarning(1, false)).toBe('Spin or clear your table bets first.');
   expect(loungeEntryWarning(0, true)).toMatch(/finish/);
   expect(loungeEntryWarning(0, false)).toBeNull();
 });
@@ -174,4 +174,26 @@ it('refreshes the same result on animation changes and remount', () => {
     expect(root.labels).toContain('$12.34');
     wheel.unmount();
   }
+});
+
+it('walk-up dice toast reports the net result, not the gross payout', () => {
+  // Hedged UNDER + OVER $0.50 each, total 9: $1.00 paid on $1.00 staked -> net $0.
+  expect(walkUpDiceToast(4, 5, 9, 100, 100)).toEqual({
+    outcome: 'push',
+    text: 'DICE: 4 + 5 = 9 — Paid $1.00 (net $0.00) — broke even.',
+  });
+  // UNDER $1.00 + EXACT $0.50, total 4: $2.00 paid on $1.50 staked -> net +$0.50 win.
+  expect(walkUpDiceToast(1, 3, 4, 150, 200)).toEqual({
+    outcome: 'win',
+    text: 'DICE: 1 + 3 = 4 — YOU WIN +$0.50!',
+  });
+  // Paid back less than staked: neutral, not a win.
+  expect(walkUpDiceToast(3, 4, 7, 300, 250)).toEqual({
+    outcome: 'push',
+    text: 'DICE: 3 + 4 = 7 — Paid $2.50 (net -$0.50).',
+  });
+  expect(walkUpDiceToast(6, 6, 12, 50, 0)).toEqual({
+    outcome: 'lose',
+    text: 'DICE: 6 + 6 = 12 — No Win.',
+  });
 });

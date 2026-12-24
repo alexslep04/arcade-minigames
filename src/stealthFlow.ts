@@ -114,8 +114,10 @@ export function stallChangeOutcome({ guardSees, customerWitness }: {
   guardSees: boolean;
   customerWitness: boolean;
 }) {
-  const markWanted = guardSees || customerWitness;
-  return { markWanted, alertGuards: customerWitness && !guardSees };
+  // Any witness burns the new look and reports it; security outranks a customer.
+  const seen = guardSees || customerWitness;
+  const seenBy: 'security' | 'customer' | null = guardSees ? 'security' : customerWitness ? 'customer' : null;
+  return { markWanted: seen, alertGuards: seen, seenBy };
 }
 
 export function pickShakedownMachine(rng: Rng): MachineId {

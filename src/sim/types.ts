@@ -162,6 +162,11 @@ export interface BaccaratState {
 
 export type DiceBetTarget = 'under_7' | 'over_7' | 'exact_7';
 
+export interface DiceBet {
+  target: DiceBetTarget;
+  amountCents: number;
+}
+
 export interface HighLowDiceState {
   phase: 'betting' | 'resolved';
   betTarget: DiceBetTarget | null;
@@ -170,6 +175,8 @@ export interface HighLowDiceState {
   total: number | null;
   won: boolean | null;
   payoutCents: number;
+  /** Walk-up felt chips (stakes already deducted from cash), settled by `DICE_ROLL_BETS`. */
+  pendingBets: DiceBet[];
 }
 
 export type MoneyWheelTier = 1 | 2 | 5 | 10 | 20 | 40;
@@ -420,6 +427,14 @@ export type Action =
       betCents: number;
     }
   | { type: 'DICE_RESET'; playerId: PlayerId }
+  | {
+      type: 'DICE_PLACE_BET';
+      playerId: PlayerId;
+      target: DiceBetTarget;
+      amountCents: number;
+    }
+  | { type: 'DICE_CLEAR_BETS'; playerId: PlayerId }
+  | { type: 'DICE_ROLL_BETS'; playerId: PlayerId }
   | {
       type: 'MONEY_WHEEL_SPIN';
       playerId: PlayerId;

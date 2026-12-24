@@ -1,9 +1,21 @@
+import {
+  DEFAULT_KEY_BINDINGS,
+  KEY_ACTIONS,
+  keyLabel,
+  type KeyAction,
+  type KeyBindings,
+} from './keybinds';
+
 export interface PauseMenuCallbacks {
   onResume: () => void;
   onRestart: () => void;
   onSensitivityChange: (v: number) => void;
   onVolumeChange: (v: number) => void;
+  onRebind: (action: KeyAction, code: string) => void;
+  onResetKeybinds: () => void;
 }
+
+const CAPTURE_TEXT = 'Press a key… (Esc to cancel)';
 
 export class PauseMenuModal {
   private overlay: HTMLDivElement | null = null;
@@ -13,6 +25,23 @@ export class PauseMenuModal {
   private volumeReadout: HTMLSpanElement | null = null;
   private openState = false;
   private callbacks: PauseMenuCallbacks | null = null;
+  private keyBindings: KeyBindings = DEFAULT_KEY_BINDINGS;
+  private readonly keyButtons = new Map<KeyAction, HTMLButtonElement>();
+  private capturingAction: KeyAction | null = null;
+  private captureTarget: EventTarget | null = null;
+
+  private readonly onCaptureKeyDown = (event: Event): void => {
+    const action = this.capturingAction;
+    if (!action) return;
+    const key = event as KeyboardEvent;
+    key.preventDefault();
+    key.stopImmediatePropagation();
+    if (key.repeat) return;
+    const code = key.code;
+    this.cancelCapture();
+    if (code === 'Escape' || key.key === 'Escape' || !code) return;
+    this.callbacks?.onRebind(action, code);
+  };
 
   mount(container: HTMLElement, callbacks: PauseMenuCallbacks): void {
     this.unmount();
@@ -121,7 +150,56 @@ export class PauseMenuModal {
 
     actions.append(resumeBtn, restartBtn);
 
-    panel.append(heading, controls, actions);
+    // Controls (keybinds) section
+    const keybinds = doc.createElement('div');
+    keybinds.className = 'pause-keybinds';
+    const keybindsHeading = doc.createElement('h3');
+    keybindsHeading.className = 'pause-keybinds-heading';
+    keybindsHeading.textContent = 'Controls';
+    keybinds.appendChild(keybindsHeading);
+
+    this.keyButtons.clear();
+    for (const { id, label } of KEY_ACTIONS) {
+      const row = doc.createElement('div');
+      row.className = 'pause-keybind-row';
+      const rowLabel = doc.createElement('span');
+      rowLabel.className = 'pause-keybind-label';
+      rowLabel.textContent = label;
+      const keyBtn = doc.createElement('button');
+      keyBtn.type = 'button';
+      keyBtn.className = 'ptw-btn pause-keybind-key';
+      keyBtn.textContent = keyLabel(this.keyBindings[id]);
+      keyBtn.addEventListener('click', () => this.startCapture(id));
+      row.append(rowLabel, keyBtn);
+      keybinds.appendChild(row);
+      this.keyButtons.set(id, keyBtn);
+    }
+
+    const fixedRow = doc.createElement('div');
+    fixedRow.className = 'pause-keybind-row is-fixed';
+    fixedRow.setAttribute('aria-label', 'Pause / Back — Esc (fixed)');
+    const fixedLabel = doc.createElement('span');
+    fixedLabel.className = 'pause-keybind-label';
+    fixedLabel.textContent = 'Pause / Back';
+    const fixedBtn = doc.createElement('button');
+    fixedBtn.type = 'button';
+    fixedBtn.className = 'ptw-btn pause-keybind-key';
+    fixedBtn.textContent = 'Esc (fixed)';
+    fixedBtn.disabled = true;
+    fixedRow.append(fixedLabel, fixedBtn);
+
+    const resetBtn = doc.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'ptw-btn pause-keybinds-reset';
+    resetBtn.textContent = 'Reset to Defaults';
+    resetBtn.addEventListener('click', () => {
+      this.cancelCapture();
+      this.callbacks?.onResetKeybinds();
+    });
+
+    keybinds.append(fixedRow, resetBtn);
+
+    panel.append(heading, controls, keybinds, actions);
     overlay.appendChild(panel);
     container.appendChild(overlay);
 
@@ -133,8 +211,11 @@ export class PauseMenuModal {
     this.openState = false;
   }
 
-  open(sensitivity: number, volume: number): void {
+  open(sensitivity: number, volume: number, bindings: KeyBindings): void {
     if (!this.overlay) return;
+
+    this.cancelCapture();
+    this.setKeyBindings(bindings);
 
     const clampedSens = Math.min(2.5, Math.max(0.2, sensitivity));
     if (this.sensitivityInput) {
@@ -158,6 +239,7 @@ export class PauseMenuModal {
   }
 
   close(): void {
+    this.cancelCapture();
     this.openState = false;
     if (this.overlay) {
       this.overlay.classList.add('is-hidden');
@@ -168,7 +250,47 @@ export class PauseMenuModal {
     return this.openState;
   }
 
+  setKeyBindings(bindings: KeyBindings): void {
+    this.keyBindings = bindings;
+    for (const [action, button] of this.keyButtons) {
+      if (action !== this.capturingAction) button.textContent = keyLabel(bindings[action]);
+    }
+  }
+
+  isCapturingKey(): boolean {
+    return this.capturingAction !== null;
+  }
+
+  private startCapture(action: KeyAction): void {
+    const button = this.keyButtons.get(action);
+    const view = this.overlay?.ownerDocument.defaultView ?? null;
+    if (!button || !view) return;
+    this.cancelCapture();
+    this.capturingAction = action;
+    button.textContent = CAPTURE_TEXT;
+    button.classList.add('is-capturing');
+    // Drop focus so Space/Enter cannot re-activate the button while capturing.
+    button.blur?.();
+    view.addEventListener('keydown', this.onCaptureKeyDown, { capture: true });
+    this.captureTarget = view;
+  }
+
+  private cancelCapture(): void {
+    this.captureTarget?.removeEventListener('keydown', this.onCaptureKeyDown, { capture: true });
+    this.captureTarget = null;
+    const action = this.capturingAction;
+    this.capturingAction = null;
+    if (!action) return;
+    const button = this.keyButtons.get(action);
+    if (button) {
+      button.classList.remove('is-capturing');
+      button.textContent = keyLabel(this.keyBindings[action]);
+    }
+  }
+
   unmount(): void {
+    this.cancelCapture();
+    this.keyButtons.clear();
     if (this.overlay) {
       this.overlay.remove();
     }

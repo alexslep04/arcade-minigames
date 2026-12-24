@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import type { DiceSeatId } from './interactables';
+import type { DiceBetTarget, GameState, PlayerId } from '../sim/types';
+import { ChipStackRenderer } from './casinoChips';
+import type {
+  DiceBetInteractableId,
+  DiceSeatId,
+  InteractableId,
+  InteractableManager,
+} from './interactables';
 import type { SeatAnchor } from './seatedTable';
 
 const TABLE_TOP_Y = 0.92;
@@ -20,6 +27,22 @@ export const DICE_ZONES_CENTER_Z = 0.28;
 const DICE_ZONES_DEPTH = 0.32;
 export const DICE_ZONES_MIN_Z = DICE_ZONES_CENTER_Z - DICE_ZONES_DEPTH / 2;
 export const DICE_ZONES_MAX_Z = DICE_ZONES_CENTER_Z + DICE_ZONES_DEPTH / 2;
+
+// Walk-up felt hit zones match the painted zones (canvas 1024 wide -> x = (cx/1024 - 0.5) * FELT_WIDTH).
+const BET_ZONE_WIDTH = 0.6;
+const BET_ZONE_DEPTH = 0.3;
+const BET_ZONE_HEIGHT = 0.018;
+const BET_ZONES: readonly {
+  id: DiceBetInteractableId;
+  target: DiceBetTarget;
+  x: number;
+}[] = [
+  { id: 'dice_bet_under_7', target: 'under_7', x: -0.683 },
+  { id: 'dice_bet_exact_7', target: 'exact_7', x: 0 },
+  { id: 'dice_bet_over_7', target: 'over_7', x: 0.683 },
+];
+const CHIP_RADIUS = 0.03;
+const CHIP_HEIGHT = 0.0085;
 
 const SEAT_LOCAL_XS = [-0.78, 0, 0.78] as const;
 const SEAT_LOCAL_Z = 0.94;
@@ -274,6 +297,13 @@ export class DiceTable3D {
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly ownedTextures: THREE.Texture[] = [];
 
+  private readonly chipsGroup: THREE.Group;
+  private readonly hitZonesGroup: THREE.Group;
+  private readonly hitZoneMaterial: THREE.MeshBasicMaterial;
+  private readonly hoverHighlightMesh: THREE.Mesh;
+  private readonly chipRenderer = new ChipStackRenderer(CHIP_RADIUS, CHIP_HEIGHT);
+  private lastBetsSignature = '';
+
   private rolling = false;
   private rollElapsed = 0;
   private onRollComplete: (() => void) | null = null;
@@ -299,8 +329,104 @@ export class DiceTable3D {
 
     this.buildTableGeometry();
     this.diceMeshes = this.buildDiceMeshes();
+
+    this.chipsGroup = new THREE.Group();
+    this.chipsGroup.name = 'dice_felt_chips';
+    this.hitZonesGroup = new THREE.Group();
+    this.hitZonesGroup.name = 'dice_direct_hit_zones';
+    this.hitZoneMaterial = this.trackMaterial(
+      new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }),
+    );
+    this.hoverHighlightMesh = new THREE.Mesh(
+      this.trackGeometry(new THREE.PlaneGeometry(BET_ZONE_WIDTH, BET_ZONE_DEPTH)),
+      this.trackMaterial(
+        new THREE.MeshBasicMaterial({
+          color: 0xffd166,
+          transparent: true,
+          opacity: 0.34,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
+    );
+    this.hoverHighlightMesh.name = 'dice_bet_highlight';
+    this.hoverHighlightMesh.rotation.x = -Math.PI / 2;
+    this.hoverHighlightMesh.position.set(0, DICE_TABLE_FELT_Y + 0.004, DICE_ZONES_CENTER_Z);
+    this.hoverHighlightMesh.visible = false;
+    this.group.add(this.chipsGroup, this.hitZonesGroup, this.hoverHighlightMesh);
+
     this.reset();
     this.updateSeatAnchors();
+  }
+
+  /**
+   * Registers invisible walk-up hit zones in table-local space: the 3 painted
+   * betting spots, the dice pit (roll) and a Clear Bets plaque on the right rail.
+   */
+  registerDirectInteractables(interactables: InteractableManager): void {
+    if (this.disposed || this.hitZonesGroup.children.length > 0) return;
+
+    const addZone = (
+      id: InteractableId,
+      size: [number, number, number],
+      pos: [number, number, number],
+    ): void => {
+      const mesh = new THREE.Mesh(
+        this.trackGeometry(new THREE.BoxGeometry(size[0], size[1], size[2])),
+        this.hitZoneMaterial,
+      );
+      mesh.name = id;
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      this.hitZonesGroup.add(mesh);
+      interactables.register(id, mesh);
+    };
+
+    for (const zone of BET_ZONES) {
+      addZone(
+        zone.id,
+        [BET_ZONE_WIDTH, BET_ZONE_HEIGHT, BET_ZONE_DEPTH],
+        [zone.x, DICE_TABLE_FELT_Y + BET_ZONE_HEIGHT / 2, DICE_ZONES_CENTER_Z],
+      );
+    }
+    addZone('dice_roll', [1.15, 0.16, 0.4], [0, PIT_FELT_Y + 0.08, DICE_PIT_CENTER_Z]);
+    addZone(
+      'dice_clear_bets',
+      [0.14, 0.06, 0.3],
+      [1.08, DICE_TABLE_FELT_Y + 0.03, DICE_ZONES_CENTER_Z],
+    );
+  }
+
+  /**
+   * Gold hover glow over the aimed betting spot; hidden for other ids and while rolling.
+   */
+  setHighlightedBetId(id: InteractableId | null): void {
+    const zone = this.rolling || this.disposed ? undefined : BET_ZONES.find((z) => z.id === id);
+    if (!zone) {
+      this.hoverHighlightMesh.visible = false;
+      return;
+    }
+    this.hoverHighlightMesh.position.x = zone.x;
+    this.hoverHighlightMesh.visible = true;
+  }
+
+  /**
+   * Renders one chip stack per target with pending walk-up bets (deduped on a signature).
+   */
+  syncBets(state: GameState, playerId: PlayerId): void {
+    if (this.disposed) return;
+    const pendingBets = state.players[playerId]?.highLowDice.pendingBets ?? [];
+    const stacks = BET_ZONES.map((zone) => ({
+      x: zone.x,
+      z: DICE_ZONES_CENTER_Z,
+      cents: pendingBets
+        .filter((bet) => bet.target === zone.target)
+        .reduce((sum, bet) => sum + bet.amountCents, 0),
+    })).filter((stack) => stack.cents > 0);
+
+    const signature = stacks.map((stack) => `${stack.x}:${stack.cents}`).join('|');
+    if (signature === this.lastBetsSignature) return;
+    this.lastBetsSignature = signature;
+    this.chipRenderer.render(this.chipsGroup, stacks, DICE_TABLE_FELT_Y);
   }
 
   getSeatMesh(seatId: DiceSeatId): THREE.Object3D | null {
@@ -491,6 +617,9 @@ export class DiceTable3D {
     this.rolling = false;
     this.onRollComplete = null;
     this.rollTracks = null;
+
+    this.chipRenderer.clear(this.chipsGroup);
+    this.chipRenderer.dispose();
 
     for (const geom of this.ownedGeometries) {
       geom.dispose();
@@ -724,8 +853,10 @@ export class DiceTable3D {
     const seatCushionGeo = this.trackGeometry(
       new THREE.CylinderGeometry(0.21, 0.2, 0.1, 16),
     );
+    // Seat hitbox stays below the felt (top 0.88 < 0.925) so it never blocks
+    // aiming at the walk-up betting spots from behind the stools.
     const seatHitboxGeo = this.trackGeometry(
-      new THREE.BoxGeometry(0.72, 1.15, 0.92),
+      new THREE.BoxGeometry(0.72, 0.86, 0.92),
     );
     const velvetMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
@@ -762,7 +893,7 @@ export class DiceTable3D {
       seatGroup.add(cushion);
 
       const hitbox = new THREE.Mesh(seatHitboxGeo, hitboxMat);
-      hitbox.position.set(0, 0.62, -0.22);
+      hitbox.position.set(0, 0.45, -0.22);
       seatGroup.add(hitbox);
 
       this.group.add(seatGroup);

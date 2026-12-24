@@ -197,6 +197,7 @@ function makeDiceState(
     total: null,
     won: null,
     payoutCents: 0,
+    pendingBets: [],
     ...overrides,
   };
 }

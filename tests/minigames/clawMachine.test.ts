@@ -84,9 +84,14 @@ describe('Prize Claw', () => {
   });
 });
 
-it('offers disguises inside closed stalls while keeping the door usable', () => {
+it('offers disguises inside stalls with the door open or closed while keeping the door usable', () => {
   const door: InteractableHit = { id: 'stall_door_1', actionable: true, prompt: 'Open' };
-  expect(getStallMirrorHit('stall_door_1', true, door)).toBe(door);
-  expect(getStallMirrorHit('stall_door_1', false, null)).toBeNull();
-  expect(getStallMirrorHit('south_stall_door_4', true, null)?.id).toBe('south_stall_mirror_4');
+  const other: InteractableHit = { id: 'cabinet_0', actionable: true, prompt: '[E] Play' };
+  expect(getStallMirrorHit('stall_door_1', null)).toEqual({
+    id: 'stall_mirror_1', prompt: '[E] Change Disguise', actionable: true,
+  });
+  expect(getStallMirrorHit('stall_door_1', door)).toBe(door);
+  expect(getStallMirrorHit(null, other)).toBe(other);
+  expect(getStallMirrorHit(null, null)).toBeNull();
+  expect(getStallMirrorHit('south_stall_door_4', null)?.id).toBe('south_stall_mirror_4');
 });

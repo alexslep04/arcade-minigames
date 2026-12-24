@@ -1,14 +1,43 @@
 import { CLAW_MACHINE_TICKET_COST, CLAW_PLUSHIE_REFUND } from './config';
 import type { Action, DisguiseId, GameState, PlayerState, Rng } from './types';
 
-export const DISGUISES: Record<DisguiseId, { name: string; icon: string }> = {
-  default: { name: 'Arcade Uniform', icon: '👕' },
-  trench_coat: { name: 'Suspicious Trench Coat & Fedora', icon: '🧥' },
-  neon_shades: { name: '80s Neon Tracksuit & Shades', icon: '🕶️' },
-  chef_hat: { name: 'Food Court Chef Apron & Toque', icon: '🧑‍🍳' },
-  tourist_shirt: { name: 'Hawaiian Tourist Shirt & Bucket Hat', icon: '🌺' },
-  fake_mustache: { name: 'Executive Blazer & Fake Mustache', icon: '🥸' },
-  mascot_head: { name: 'Giant Token Mascot Head', icon: '🪙' },
+/** Outfit colours for the player's character, shared by every disguise view. */
+export interface DisguisePalette {
+  shirt: number;
+  pants: number;
+  hat: number;
+  accent: number;
+}
+
+export const DISGUISES: Record<DisguiseId, { name: string; icon: string; palette: DisguisePalette }> = {
+  default: {
+    name: 'Arcade Uniform', icon: '👕',
+    palette: { shirt: 0xd62839, pants: 0x1d2433, hat: 0xd62839, accent: 0xffd166 },
+  },
+  trench_coat: {
+    name: 'Suspicious Trench Coat & Fedora', icon: '🧥',
+    palette: { shirt: 0x8a6a3f, pants: 0x2b2b2b, hat: 0x4a3b2a, accent: 0x1a1a1a },
+  },
+  neon_shades: {
+    name: '80s Neon Tracksuit & Shades', icon: '🕶️',
+    palette: { shirt: 0xff2bd6, pants: 0x7b2cff, hat: 0x00e5ff, accent: 0x111111 },
+  },
+  chef_hat: {
+    name: 'Food Court Chef Apron & Toque', icon: '🧑‍🍳',
+    palette: { shirt: 0xf5f5f5, pants: 0x3c3c3c, hat: 0xffffff, accent: 0xe63946 },
+  },
+  tourist_shirt: {
+    name: 'Hawaiian Tourist Shirt & Bucket Hat', icon: '🌺',
+    palette: { shirt: 0xff9f1c, pants: 0xd9c48f, hat: 0xf2e3b3, accent: 0x2ec4b6 },
+  },
+  fake_mustache: {
+    name: 'Executive Blazer & Fake Mustache', icon: '🥸',
+    palette: { shirt: 0x1f2a44, pants: 0x14161f, hat: 0x3b2414, accent: 0x3b2414 },
+  },
+  mascot_head: {
+    name: 'Giant Token Mascot Head', icon: '🪙',
+    palette: { shirt: 0xffd700, pants: 0xffd700, hat: 0xffc300, accent: 0xb8860b },
+  },
 };
 
 type Wardrobe = PlayerState['wardrobe'];

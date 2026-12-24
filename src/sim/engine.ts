@@ -65,9 +65,12 @@ import {
 } from './config';
 import { getCombinedEventModifiers, rollShiftEvents } from './events';
 import {
+  clearDiceBets,
   createInitialHighLowDiceState,
+  placeDiceBet,
   resetHighLowDiceTable,
   resolveHighLowDiceRoll,
+  rollDiceBets,
 } from './highLowDice';
 import {
   advanceShiftLoan,
@@ -326,7 +329,10 @@ export function isBankrupt(state: GameState, playerId: PlayerId): boolean {
   if (player.blackjack.phase === 'player_turn') {
     return false;
   }
-  if (player.roulette.pendingBets.length > 0) {
+  if (
+    player.roulette.pendingBets.length > 0 ||
+    player.highLowDice.pendingBets.length > 0
+  ) {
     return false;
   }
   // An unresolved cash wager (War tie, Monte pick, unscratched ticket) is still live.
@@ -363,8 +369,9 @@ export function isBankrupt(state: GameState, playerId: PlayerId): boolean {
 }
 
 /**
- * Settles V2C-3A wagers left open when the shift clock expires:
- * Casino War tie and Three-Card Monte stakes are refunded; a bought scratch
+ * Settles wagers left open when the shift ends (clock expiry or CLOCK_OUT):
+ * pending Roulette / walk-up Dice chips, Casino War tie and Three-Card Monte
+ * stakes are refunded; a bought scratch
  * ticket has a predetermined prize, so it is auto-scratched and credited once.
  */
 function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
@@ -379,6 +386,30 @@ function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
         ...next.shiftStats,
         casinoNetCents: next.shiftStats.casinoNetCents + refund,
       },
+    };
+  }
+  // Walk-up Roulette and Dice chips still on the felt go back to the pocket
+  // (same as DICE_CLEAR_BETS / ROULETTE_CLEAR_BETS) before carryover is computed.
+  const rouletteRefund = next.roulette.pendingBets.reduce(
+    (sum, bet) => sum + bet.amountCents,
+    0,
+  );
+  if (rouletteRefund > 0) {
+    next = {
+      ...next,
+      cashCents: next.cashCents + rouletteRefund,
+      roulette: { ...next.roulette, pendingBets: [] },
+    };
+  }
+  const diceRefund = next.highLowDice.pendingBets.reduce(
+    (sum, bet) => sum + bet.amountCents,
+    0,
+  );
+  if (diceRefund > 0) {
+    next = {
+      ...next,
+      cashCents: next.cashCents + diceRefund,
+      highLowDice: { ...next.highLowDice, pendingBets: [] },
     };
   }
   if (next.threeCardMonte.phase === 'picking') {
@@ -522,7 +553,8 @@ export function dispatch(
         !player ||
         player.activeMachine !== null ||
         player.blackjack.phase === 'player_turn' ||
-        player.roulette.pendingBets.length > 0
+        player.roulette.pendingBets.length > 0 ||
+        player.highLowDice.pendingBets.length > 0
       ) {
         return state;
       }
@@ -697,7 +729,8 @@ export function dispatch(
         };
       }
 
-      // Timer hit 0: return any unfinished Blackjack & Roulette bets and evaluate the shift.
+      // Timer hit 0: return any unfinished Blackjack bet and evaluate the shift
+      // (Roulette / walk-up Dice chips are refunded in settleUnresolvedCasinoWagers).
       // V2C-3A: refund a Casino War tie / Monte stake; auto-scratch a bought ticket.
       const settledPlayers: Record<PlayerId, PlayerState> = {};
       for (const [id, rawPlayer] of Object.entries(state.players)) {
@@ -706,14 +739,9 @@ export function dispatch(
           player.blackjack.phase === 'player_turn' && player.blackjack.betCents > 0
             ? player.blackjack.betCents
             : 0;
-        const rouletteRefund = player.roulette.pendingBets.reduce(
-          (sum, bet) => sum + bet.amountCents,
-          0,
-        );
-
         settledPlayers[id] = {
           ...player,
-          cashCents: player.cashCents + bjRefund + rouletteRefund,
+          cashCents: player.cashCents + bjRefund,
           blackjack:
             bjRefund > 0
               ? {
@@ -726,13 +754,6 @@ export function dispatch(
                   payoutCents: 0,
                 }
               : player.blackjack,
-          roulette:
-            rouletteRefund > 0
-              ? {
-                  ...player.roulette,
-                  pendingBets: [],
-                }
-              : player.roulette,
           activeMachine: null,
         };
       }
@@ -899,6 +920,20 @@ export function dispatch(
 
     case 'DICE_RESET':
       return resetHighLowDiceTable(state, action.playerId);
+
+    case 'DICE_PLACE_BET':
+      return placeDiceBet(
+        state,
+        action.playerId,
+        action.target,
+        action.amountCents,
+      );
+
+    case 'DICE_CLEAR_BETS':
+      return clearDiceBets(state, action.playerId);
+
+    case 'DICE_ROLL_BETS':
+      return rollDiceBets(state, action.playerId, rng);
 
     case 'MONEY_WHEEL_SPIN':
       return spinMoneyWheel(state, action.playerId, action.tier, action.betCents, rng);

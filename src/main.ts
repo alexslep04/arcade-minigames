@@ -43,6 +43,7 @@ import {
   LOCAL_PLAYER_ID,
   MACHINES,
   MANAGER_QUIPS,
+  HIGH_LOW_DICE_CONFIG,
   ROULETTE_CONFIG,
   SHAKEDOWN_TARGET_TICKETS,
 } from './sim/config';
@@ -69,7 +70,20 @@ import type {
 } from './sim/types';
 import { BarModal } from './ui/barModal';
 import { HudView } from './ui/hud';
+import { InventoryModal } from './ui/inventoryModal';
+import { buildInventoryView, stallChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
+import {
+  DEFAULT_KEY_BINDINGS,
+  controlsSummary,
+  formatPrompt,
+  keyLabel,
+  loadKeyBindings,
+  matchesAction,
+  rebind,
+  saveKeyBindings,
+  type KeyBindings,
+} from './ui/keybinds';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { ShiftReportModal } from './ui/shiftReport';
 import { UpgradeShopModal } from './ui/upgradeShop';
@@ -93,6 +107,7 @@ import {
   isBaccaratSeatId,
   isBlackjackSeatId,
   isClawMachineId,
+  isDiceBetId,
   isDiceSeatId,
   isDoorInteractableId,
   isMachineInteractableId,
@@ -103,6 +118,7 @@ import {
   isSlotInteractableId,
   isStallMirrorId,
   getStallMirrorHit,
+  parseDiceBetId,
   parseRouletteBetId,
   type BlackjackSeatId,
   type InteractableHit,
@@ -110,9 +126,11 @@ import {
   type RouletteSeatId,
   type SlotInteractableId,
 } from './world/interactables';
-import { NpcManager } from './world/npcs';
+import { NpcManager, type NpcRestroomContext } from './world/npcs';
+import { STALL_DOOR_PLAYER_CLEAR_M, StallOccupancy, type StallDoorId } from './world/restroomTraffic';
 import { RouletteTable3D } from './world/rouletteTable3d';
 import { ArcadeWorld } from './world/scene';
+import { tvFeed } from './world/tvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
 
@@ -135,7 +153,10 @@ type AppMode =
   | 'report'
   | 'pause';
 
-type StealthMode = 'claw_machine' | 'pickpocket' | 'wardrobe' | 'shakedown';
+type StealthMode = 'claw_machine' | 'pickpocket' | 'wardrobe' | 'shakedown' | 'inventory';
+
+/** The first-unlock disguise tip shows once per page session (not persisted). */
+let disguiseTipShown = false;
 
 /** An overlay driven by a stealth session (claw, pickpocket, shakedown game or wardrobe). */
 interface StealthOverlay {
@@ -195,8 +216,31 @@ function parseSeatIndex(id: BlackjackSeatId | RouletteSeatId): number {
 
 export function loungeEntryWarning(pendingBets: number, spinning: boolean) {
   if (spinning) return 'Wait for the roulette spin to finish first.';
-  if (pendingBets) return 'Spin or clear your roulette bets first.';
+  if (pendingBets) return 'Spin or clear your table bets first.';
   return null;
+}
+
+const dollars = (cents: number) => `$${(Math.abs(cents) / 100).toFixed(2)}`;
+
+/**
+ * Walk-up dice result toast. Reports the net result: a hedged roll that pays
+ * back no more than was staked is neutral, never "YOU WIN".
+ */
+export function walkUpDiceToast(
+  d1: number,
+  d2: number,
+  total: number,
+  stakeCents: number,
+  payoutCents: number,
+): { outcome: 'win' | 'push' | 'lose'; text: string } {
+  const head = `DICE: ${d1} + ${d2} = ${total}`;
+  if (payoutCents <= 0) return { outcome: 'lose', text: `${head} — No Win.` };
+  const net = payoutCents - stakeCents;
+  if (net > 0) return { outcome: 'win', text: `${head} — YOU WIN +${dollars(net)}!` };
+  if (net === 0) {
+    return { outcome: 'push', text: `${head} — Paid ${dollars(payoutCents)} (net $0.00) — broke even.` };
+  }
+  return { outcome: 'push', text: `${head} — Paid ${dollars(payoutCents)} (net -${dollars(net)}).` };
 }
 
 export function createLounge(
@@ -340,8 +384,9 @@ export function createLounge(
 
 function createTitleOverlay(
   doc: Document,
+  controlsText: string,
   onStart: () => void,
-): { overlay: HTMLDivElement; startButton: HTMLButtonElement } {
+): { overlay: HTMLDivElement; startButton: HTMLButtonElement; controls: HTMLParagraphElement } {
   const overlay = doc.createElement('div');
   overlay.className = 'title-overlay';
 
@@ -368,8 +413,7 @@ function createTitleOverlay(
 
   const controls = doc.createElement('p');
   controls.className = 'title-controls';
-  controls.textContent =
-    'WASD Move · Shift Sprint · Space Jump · Mouse Look · E Interact · Esc Pause';
+  controls.textContent = controlsText;
 
   const triggerStart = (): void => {
     if (startButton.disabled) return;
@@ -385,7 +429,7 @@ function createTitleOverlay(
   card.append(kicker, heading, subtitle, startButton, controls);
   overlay.appendChild(card);
 
-  return { overlay, startButton };
+  return { overlay, startButton, controls };
 }
 
 async function bootstrap(): Promise<void> {
@@ -407,6 +451,7 @@ async function bootstrap(): Promise<void> {
   const shiftReportModal = new ShiftReportModal();
   const pauseMenu = new PauseMenuModal();
   const wardrobeModal = new WardrobeModal();
+  const inventoryModal = new InventoryModal();
   const blackjackView = new BlackjackView(sound);
   const rouletteView = new RouletteView(sound);
   const slotsView = new SlotsView(sound);
@@ -550,6 +595,21 @@ async function bootstrap(): Promise<void> {
   let rouletteTable3d: RouletteTable3D | null = null;
   let npcManager: NpcManager | null = null;
   let guards: SecurityGuardManager | null = null;
+  // Customer stall use: which stalls NPCs have reserved or locked, and the player's stall.
+  const stallOccupancy = new StallOccupancy();
+  const npcRestroom: NpcRestroomContext = {
+    occupancy: stallOccupancy,
+    canCloseStall: (id) => {
+      if (!world) return false;
+      const pos = world.getPlayerPosition();
+      const stall = world.getPlayerStallState(pos);
+      if (stall.insideStall && stall.doorId === id) return false;
+      const door = world.getStallDoorCenter(id);
+      return Math.hypot(pos.x - door.x, pos.z - door.z) > STALL_DOOR_PLAYER_CLEAR_M;
+    },
+    setStallDoor: (id, open, locked) => world?.setStallDoorState(id, open, locked),
+    isStallDoorOpen: (id) => world?.getDoorOpenStates()[id] ?? false,
+  };
 
   // V2C-3B stealth overlays: one session per play, resolved exactly once.
   let stealth: {
@@ -563,6 +623,8 @@ async function bootstrap(): Promise<void> {
   const npcPockets = new PocketCache();
   let pickpocketTarget: { id: string; distracted: boolean } | null = null;
   let eKeyHeld = false;
+  const keyStorage = typeof localStorage === 'undefined' ? null : localStorage;
+  let keyBindings: KeyBindings = loadKeyBindings(keyStorage);
   let lastGuardShoutAt = -Infinity;
 
   let wasPointerLocked = false;
@@ -761,6 +823,17 @@ async function bootstrap(): Promise<void> {
     world?.requestPointerLock();
   };
 
+  /** Persists a new binding map and pushes it to every live consumer. */
+  const applyKeyBindings = (next: KeyBindings): void => {
+    if (next === keyBindings) return;
+    keyBindings = next;
+    eKeyHeld = false;
+    saveKeyBindings(keyStorage, keyBindings);
+    world?.setKeyBindings(keyBindings);
+    pauseMenu.setKeyBindings(keyBindings);
+    titleControls.textContent = controlsSummary(keyBindings);
+  };
+
   const isOutfitWanted = (): boolean => {
     const wardrobe = state.players[LOCAL_PLAYER_ID]?.wardrobe;
     return !!wardrobe && wardrobe.wantedOutfitsThisShift.includes(wardrobe.equipped);
@@ -828,6 +901,17 @@ async function bootstrap(): Promise<void> {
         `PRIZE CLAW: Unlocked ${DISGUISES[prize].icon} ${DISGUISES[prize].name}! Change into it inside any restroom stall.`,
         5500,
       );
+      if (!disguiseTipShown) {
+        disguiseTipShown = true;
+        window.setTimeout(() => {
+          const interact = keyLabel(keyBindings.interact);
+          const inventory = keyLabel(keyBindings.inventory);
+          hud.showToast(
+            `New disguise! Step into any restroom stall and press [${interact}] or open your Inventory [${inventory}] to change.`,
+            7000,
+          );
+        }, 5600);
+      }
     } else if (state.tickets > ticketsBefore) {
       sound.playTicketPayout();
       hud.showToast(
@@ -891,19 +975,14 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  /** A non-distracted customer in the same restroom annex can see the change. */
-  const restroomCustomerWitness = (
-    eye: Vector3,
-    restroom: 'west' | 'south' | null,
-  ): boolean => {
-    if (!world || !npcManager || !restroom) return false;
-    const arcade = world;
-    return npcManager.hasWitness(
-      eye,
-      arcade.getInteractableManager(),
-      undefined,
-      (npc) => arcade.getPlayerStallState(npc).restroom === restroom,
-    );
+  /**
+   * Any non-distracted customer within 8 m whose facing cone and raycast LOS
+   * reach the eye. Walls and closed doors already block LOS, so an open stall
+   * door can be seen through from outside the restroom.
+   */
+  const findCustomerWitness = (eye: Vector3): string | null => {
+    if (!world || !npcManager) return null;
+    return npcManager.findWitness(eye, world.getInteractableManager());
   };
 
   const settleWardrobe = (disguiseId: DisguiseId): void => {
@@ -912,18 +991,23 @@ async function bootstrap(): Promise<void> {
     const stall = world.getPlayerStallState(world.getPlayerPosition());
     if (!stall.insideStall) return;
     const eye = world.getCamera().position.clone();
+    const witnessId = findCustomerWitness(eye);
     const outcome = stallChangeOutcome({
       guardSees: guards?.hasLineOfSight(eye) ?? false,
-      customerWitness: restroomCustomerWitness(eye, stall.restroom),
+      customerWitness: witnessId !== null,
     });
     applyAction({ type: 'EQUIP_DISGUISE', playerId: LOCAL_PLAYER_ID, disguiseId });
     if (state.players[LOCAL_PLAYER_ID]?.wardrobe.equipped !== disguiseId) return;
     if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
     if (outcome.alertGuards) guards?.alert(eye);
+    if (witnessId) npcManager?.turnToward(witnessId, eye);
     const name = `${DISGUISES[disguiseId].icon} ${DISGUISES[disguiseId].name}`;
-    if (outcome.markWanted) {
+    if (outcome.seenBy === 'security') {
       sound.playLose();
-      hud.showToast(`Changed into ${name}... but you were seen! Security knows this look.`, 4500);
+      hud.showToast('Security saw you change! This look is burned.', 4500);
+    } else if (outcome.seenBy === 'customer') {
+      sound.playLose();
+      hud.showToast('Someone saw you change! Security has your new look.', 4500);
     } else if (isOutfitWanted()) {
       sound.playUiClick();
       hud.showToast(`Changed into ${name}. Security still remembers this one.`, 4000);
@@ -940,7 +1024,7 @@ async function bootstrap(): Promise<void> {
     if (!stall.insideStall || !player) return;
     const eye = world.getCamera().position.clone();
     const witnessed =
-      (guards?.hasLineOfSight(eye) ?? false) || restroomCustomerWitness(eye, stall.restroom);
+      (guards?.hasLineOfSight(eye) ?? false) || findCustomerWitness(eye) !== null;
     sound.playUiClick();
     openStealth<DisguiseId | null>(
       'wardrobe',
@@ -953,6 +1037,33 @@ async function bootstrap(): Promise<void> {
         ),
         handleEscape: () => wardrobeModal.handleEscape(),
         unmount: () => wardrobeModal.unmount(),
+      }),
+      (disguiseId, forced) => {
+        if (disguiseId && !forced) settleWardrobe(disguiseId);
+      },
+    );
+  };
+
+  /**
+   * Inventory (I): items, worn outfit and disguise collection. Equipping is
+   * only offered inside a stall and settles through `settleWardrobe`, so the
+   * privacy and witness rules match the E wardrobe exactly.
+   */
+  const openInventory = (): void => {
+    if (mode !== 'walking' || !world) return;
+    const stall = world.getPlayerStallState(world.getPlayerPosition());
+    const view = buildInventoryView(state, LOCAL_PLAYER_ID, {
+      insideStall: stall.insideStall,
+      pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
+    });
+    sound.playUiClick();
+    openStealth<DisguiseId | null>(
+      'inventory',
+      null,
+      (finish) => ({
+        mount: (container) => inventoryModal.mount(container, view, finish),
+        handleEscape: () => inventoryModal.handleEscape(),
+        unmount: () => inventoryModal.unmount(),
       }),
       (disguiseId, forced) => {
         if (disguiseId && !forced) settleWardrobe(disguiseId);
@@ -1059,6 +1170,7 @@ async function bootstrap(): Promise<void> {
       LOCAL_PLAYER_ID,
     );
     rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+    world?.getDiceTable().syncBets(state, LOCAL_PLAYER_ID);
     const playerAfter = state.players[LOCAL_PLAYER_ID];
     if (playerAfter) {
       world?.getBaccaratTable().syncHand(playerAfter.baccarat);
@@ -1144,6 +1256,7 @@ async function bootstrap(): Promise<void> {
     );
     rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
     world?.getDiceTable().reset();
+    world?.getDiceTable().syncBets(state, LOCAL_PLAYER_ID);
     const playerNext = state.players[LOCAL_PLAYER_ID];
     if (playerNext) {
       world?.getBaccaratTable().syncHand(playerNext.baccarat);
@@ -1203,6 +1316,7 @@ async function bootstrap(): Promise<void> {
       LOCAL_PLAYER_ID,
     );
     rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+    world?.getDiceTable().syncBets(state, LOCAL_PLAYER_ID);
     const playerRestart = state.players[LOCAL_PLAYER_ID];
     if (playerRestart) {
       world?.getBaccaratTable().syncHand(playerRestart.baccarat);
@@ -1212,8 +1326,9 @@ async function bootstrap(): Promise<void> {
     world?.requestPointerLock();
   };
 
-  const { overlay: titleOverlay, startButton } = createTitleOverlay(
+  const { overlay: titleOverlay, startButton, controls: titleControls } = createTitleOverlay(
     document,
+    controlsSummary(keyBindings),
     () => {
       sound.unlock();
       sound.playUiClick();
@@ -1345,9 +1460,12 @@ async function bootstrap(): Promise<void> {
     onVolumeChange: (value: number) => {
       sound.setVolume(value);
     },
+    onRebind: (action, code) => applyKeyBindings(rebind(keyBindings, action, code)),
+    onResetKeybinds: () => applyKeyBindings(DEFAULT_KEY_BINDINGS),
   });
 
   world = await ArcadeWorld.create(worldContainer);
+  world.setKeyBindings(keyBindings);
   world.setMouseSensitivity(BASE_MOUSE_SENSITIVITY * sensitivityMultiplier);
   world.setInputEnabled(false);
 
@@ -1374,10 +1492,12 @@ async function bootstrap(): Promise<void> {
   }
   rouletteTable3d = new RouletteTable3D(world.getRouletteTableObject());
   rouletteTable3d.registerDirectInteractables(world.getInteractableManager());
+  world.getDiceTable().registerDirectInteractables(world.getInteractableManager());
+  // Customers get the restroom nodes; guards keep the arcade graph and never enter.
   npcManager = await NpcManager.create(
     world.getScene(),
     world.assetRegistry,
-    world.getNavigationGraph(),
+    world.getCustomerNavigationGraph(),
     world.getCabinetAnchors(),
     world.getLoanSharkObject(),
   );
@@ -1457,7 +1577,7 @@ async function bootstrap(): Promise<void> {
     const isLocked = world?.isPointerLocked() ?? false;
     if (wasPointerLocked && !isLocked && mode === 'walking' && !overlayReleasedLock) {
       setMode('pause');
-      pauseMenu.open(sensitivityMultiplier, sound.getVolume());
+      pauseMenu.open(sensitivityMultiplier, sound.getVolume(), keyBindings);
     }
     if (!isLocked) overlayReleasedLock = false;
     wasPointerLocked = isLocked;
@@ -1465,7 +1585,7 @@ async function bootstrap(): Promise<void> {
 
   // Global keyboard handler for Esc and E interactions
   window.addEventListener('keyup', (event: KeyboardEvent) => {
-    if (event.code === 'KeyE') eKeyHeld = false;
+    if (matchesAction(keyBindings, 'interact', event.code)) eKeyHeld = false;
   });
   window.addEventListener('blur', () => {
     eKeyHeld = false;
@@ -1473,7 +1593,7 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.repeat) return;
-    if (event.code === 'KeyE') eKeyHeld = true;
+    if (matchesAction(keyBindings, 'interact', event.code)) eKeyHeld = true;
 
     if (event.key === 'Escape') {
       if (stealth && mode === stealth.mode) {
@@ -1551,18 +1671,34 @@ async function bootstrap(): Promise<void> {
       }
       if (mode === 'pause') {
         event.preventDefault();
+        // Belt-and-braces: the capture listener already stops propagation.
+        if (pauseMenu.isCapturingKey()) return;
         resumeFromPause();
         return;
       }
       if (mode === 'walking' && world && !world.isPointerLocked()) {
         event.preventDefault();
         setMode('pause');
-        pauseMenu.open(sensitivityMultiplier, sound.getVolume());
+        pauseMenu.open(sensitivityMultiplier, sound.getVolume(), keyBindings);
       }
       return;
     }
 
-    if (event.code !== 'KeyE') return;
+    if (matchesAction(keyBindings, 'inventory', event.code)) {
+      if (mode === 'walking') {
+        event.preventDefault();
+        openInventory();
+        return;
+      }
+      if (mode === 'inventory' && stealth?.mode === 'inventory') {
+        // Toggle close: same path as Esc, so Pause never opens.
+        event.preventDefault();
+        stealth.escape();
+        return;
+      }
+    }
+
+    if (!matchesAction(keyBindings, 'interact', event.code)) return;
     // A pickpocket target is acted on by holding E (see tick), not by a tap.
     if (mode !== 'walking' || pickpocketTarget || !currentHit) return;
     pickpocketHold.cancel();
@@ -1629,6 +1765,11 @@ async function bootstrap(): Promise<void> {
     }
 
     if (isDoorInteractableId(hitId)) {
+      if (world?.isDoorLocked(hitId)) {
+        sound.playLose();
+        hud.showToast("Occupied! Someone's in there.", 2500);
+        return;
+      }
       sound.playUiClick();
       world?.toggleDoor(hitId);
       return;
@@ -1780,8 +1921,10 @@ async function bootstrap(): Promise<void> {
       : hitId === 'money_wheel' ? 'money_wheel'
       : hitId === 'scratch_kiosk' ? 'scratch_off' : null;
     if (game && world && state.phase === 'shift') {
+      const tablePlayer = state.players[LOCAL_PLAYER_ID];
       const warning = loungeEntryWarning(
-        state.players[LOCAL_PLAYER_ID].roulette.pendingBets.length,
+        tablePlayer.roulette.pendingBets.length +
+          tablePlayer.highLowDice.pendingBets.length,
         rouletteTable3d?.isSpinning() ?? false,
       );
       if (warning) {
@@ -1911,6 +2054,73 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (isDiceBetId(hitId)) {
+      const diceTable = world?.getDiceTable();
+      const parsed = parseDiceBetId(hitId);
+      if (state.phase !== 'shift' || !diceTable || diceTable.isRolling() || !parsed) return;
+      const player = state.players[LOCAL_PLAYER_ID];
+      const betAmount = HIGH_LOW_DICE_CONFIG.minBetCents;
+      if (!player || player.cashCents < betAmount) {
+        sound.playLose();
+        hud.showToast('Not enough cash ($0.50 per chip)!');
+        return;
+      }
+      applyAction({
+        type: 'DICE_PLACE_BET',
+        playerId: LOCAL_PLAYER_ID,
+        target: parsed.target,
+        amountCents: betAmount,
+      });
+      sound.playCoinInsert();
+      diceTable.syncBets(state, LOCAL_PLAYER_ID);
+      return;
+    }
+
+    if (hitId === 'dice_clear_bets') {
+      const diceTable = world?.getDiceTable();
+      if (state.phase !== 'shift' || !diceTable || diceTable.isRolling()) return;
+      if ((state.players[LOCAL_PLAYER_ID]?.highLowDice.pendingBets.length ?? 0) === 0) return;
+      applyAction({ type: 'DICE_CLEAR_BETS', playerId: LOCAL_PLAYER_ID });
+      sound.playUiClick();
+      diceTable.syncBets(state, LOCAL_PLAYER_ID);
+      hud.showToast('Dice bets cleared & refunded.', 2500);
+      return;
+    }
+
+    if (hitId === 'dice_roll') {
+      const diceTable = world?.getDiceTable();
+      if (state.phase !== 'shift' || !diceTable || diceTable.isRolling()) return;
+      if ((state.players[LOCAL_PLAYER_ID]?.highLowDice.pendingBets.length ?? 0) === 0) {
+        sound.playUiClick();
+        hud.showToast('Place at least one $0.50 bet on the felt first!');
+        return;
+      }
+      const stakeCents = (state.players[LOCAL_PLAYER_ID]?.highLowDice.pendingBets ?? [])
+        .reduce((sum, bet) => sum + bet.amountCents, 0);
+      applyAction({ type: 'DICE_ROLL_BETS', playerId: LOCAL_PLAYER_ID });
+      const rolled = state.players[LOCAL_PLAYER_ID]?.highLowDice;
+      if (!rolled?.dice || rolled.total === null) return;
+      const [d1, d2] = rolled.dice;
+      const { total, payoutCents } = rolled;
+      sound.playCoinInsert();
+      // Chips stay on the felt until the dice land; syncBets then clears them.
+      diceTable.startRoll(rolled.dice, () => {
+        diceTable.syncBets(state, LOCAL_PLAYER_ID);
+        const toast = walkUpDiceToast(d1, d2, total, stakeCents, payoutCents);
+        if (toast.outcome === 'win') {
+          sound.playWin();
+          hud.showToast(toast.text, 5000);
+        } else if (toast.outcome === 'push') {
+          sound.playUiClick();
+          hud.showToast(toast.text, 4500);
+        } else {
+          sound.playLose();
+          hud.showToast(toast.text, 4000);
+        }
+      });
+      return;
+    }
+
     if (isRouletteSeatId(hitId)) {
       if (state.phase !== 'shift') return;
 
@@ -1977,6 +2187,10 @@ async function bootstrap(): Promise<void> {
       const anchor = world?.getDiceSeatAnchor(hitId);
       const player = state.players[LOCAL_PLAYER_ID];
       if (!player) return;
+      if (player.highLowDice.pendingBets.length > 0) {
+        hud.showToast('Roll or clear your dice bets first.');
+        return;
+      }
 
       sound.playUiClick();
       setMode('high_low_dice');
@@ -2019,10 +2233,14 @@ async function bootstrap(): Promise<void> {
 
   // Main requestAnimationFrame loop
   let lastTime = performance.now();
+  // Drives the arcade TV card rotation; frozen while paused.
+  let tvElapsed = 0;
 
   const tick = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
+    // In-stall discoverability hint, set below while walking a shift.
+    let stallHint: string | null = null;
 
     if (activeMinigame && mode === 'minigame') {
       activeMinigame.update(dt);
@@ -2094,7 +2312,19 @@ async function bootstrap(): Promise<void> {
       lounge.update(dt);
       blackjackTable3d?.update(dt);
       rouletteTable3d?.update(dt);
-      npcManager?.update(dt, activeCabinetSlotId ?? activeMachineId);
+      if (npcManager) {
+        const playerStall = world.getPlayerStallState(world.getPlayerPosition());
+        // insideStall always names a stall door, never an outer one.
+        stallOccupancy.setPlayerStall(
+          playerStall.insideStall ? (playerStall.doorId as StallDoorId | null) : null,
+        );
+        world.updateRestroomDoorTraffic(
+          npcManager.getAgents(),
+          world.getPlayerPosition(),
+          guards?.getAgents() ?? [],
+        );
+        npcManager.update(dt, activeCabinetSlotId ?? activeMachineId, npcRestroom);
+      }
 
       currentHit = world.update(
         dt,
@@ -2102,6 +2332,7 @@ async function bootstrap(): Promise<void> {
         {
           occupiedMachines: npcManager?.getOccupiedMachines(),
           rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
+          diceRolling: world.getDiceTable().isRolling(),
         },
         { espressoActive, paused: mode === 'pause' || mode === 'title' },
       );
@@ -2116,7 +2347,12 @@ async function bootstrap(): Promise<void> {
       pickpocketTarget = null;
       if (mode === 'walking' && state.phase === 'shift') {
         const stall = world.getPlayerStallState(world.getPlayerPosition());
-        currentHit = getStallMirrorHit(stall.doorId, stall.doorClosed, currentHit);
+        const wardrobe = state.players[LOCAL_PLAYER_ID]?.wardrobe;
+        const changeHint = wardrobe
+          ? stallChangeHint(stall.insideStall, wardrobe, keyLabel(keyBindings.inventory))
+          : null;
+        if (changeHint) stallHint = changeHint;
+        currentHit = getStallMirrorHit(stall.insideStall ? stall.doorId : null, currentHit);
         const crime = state.players[LOCAL_PLAYER_ID]?.crime;
         if (npcManager && crime && !currentHit?.actionable) {
           const target = npcManager.findPickpocketTarget(
@@ -2137,15 +2373,24 @@ async function bootstrap(): Promise<void> {
       rouletteTable3d?.setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
+      world.getDiceTable().setHighlightedBetId(
+        mode === 'walking' ? (currentHit?.id ?? null) : null,
+      );
+      if (mode !== 'pause' && mode !== 'title') tvElapsed += dt;
+      world.setTvFeed(tvFeed(state, LOCAL_PLAYER_ID, {
+        pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
+        elapsedSeconds: tvElapsed,
+      }));
       world.render();
     }
 
-    const promptText =
+    const rawPrompt =
       mode === 'walking'
         ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted) : null) ??
           currentHit?.prompt ??
           (world && !world.isPointerLocked() ? 'Click to look around' : null)
         : null;
+    const promptText = rawPrompt === null ? null : formatPrompt(rawPrompt, keyBindings);
     const promptActionable =
       mode === 'walking' ? !!pickpocketTarget || (currentHit?.actionable ?? false) : false;
 
@@ -2176,6 +2421,7 @@ async function bootstrap(): Promise<void> {
       liquidLuckPlaysRemaining,
       pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
       holdProgress: pickpocketHold.progress,
+      hint: stallHint,
     });
 
     requestAnimationFrame(tick);

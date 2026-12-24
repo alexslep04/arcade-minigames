@@ -1,6 +1,6 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import type { AssetRegistry } from '../../src/world/assets';
+import { AssetRegistry } from '../../src/world/assets';
 import { InteractableManager } from '../../src/world/interactables';
 import { SecurityGuardManager } from '../../src/world/securityGuards';
 import { NpcManager } from '../../src/world/npcs';
@@ -264,4 +264,130 @@ it('customer witnesses only see thefts inside a 110 degree facing cone', async (
   expect(npcs.hasWitness(eye(-4), world, undefined, onlyFirst)).toBe(false); // behind
   expect(npcs.hasWitness(eye(0, 4), world, undefined, onlyFirst)).toBe(false); // 90 degrees off
   expect(npcs.hasWitness(eye(9), world, undefined, onlyFirst)).toBe(false); // beyond 8 m
+});
+
+describe('NpcManager.findWitness', () => {
+  async function witnessSetup() {
+    const world = new InteractableManager();
+    const npcs = await NpcManager.create(new THREE.Scene(), assets, graph, []);
+    const [npc] = npcs.getAgents();
+    Object.assign(npc, { x: 0, z: 0, yaw: 0 }); // facing +Z
+    const onlyFirst = (agent: typeof npc) => agent === npc;
+    return { world, npcs, npc, onlyFirst };
+  }
+
+  it('names a facing customer within 8 m and agrees with hasWitness', async () => {
+    const { world, npcs, npc, onlyFirst } = await witnessSetup();
+    expect(npcs.findWitness(eye(4), world, undefined, onlyFirst)).toBe(npc.id);
+    expect(npcs.findWitness(eye(7.9), world, undefined, onlyFirst)).toBe(npc.id);
+    expect(npcs.hasWitness(eye(4), world, undefined, onlyFirst)).toBe(true);
+    expect(npcs.findWitness(eye(4), world, npc.id, onlyFirst)).toBeNull();
+  });
+
+  it('returns null behind, beyond 8 m, or when distracted', async () => {
+    const { world, npcs, npc, onlyFirst } = await witnessSetup();
+    expect(npcs.findWitness(eye(-4), world, undefined, onlyFirst)).toBeNull();
+    expect(npcs.findWitness(eye(9), world, undefined, onlyFirst)).toBeNull();
+    npc.distracted = true;
+    expect(npcs.findWitness(eye(4), world, undefined, onlyFirst)).toBeNull();
+    expect(npcs.hasWitness(eye(4), world, undefined, onlyFirst)).toBe(false);
+  });
+
+  it('is blocked by a closed stall door pivot and sees through once it swings open', async () => {
+    const { world, npcs, npc, onlyFirst } = await witnessSetup();
+    const pivot = new THREE.Group();
+    pivot.position.set(-0.5, 0, 2);
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(1, 2.2, .05));
+    leaf.position.set(0.5, 1.1, 0);
+    pivot.add(leaf);
+    world.register('stall_door_1', pivot);
+    expect(npcs.findWitness(eye(4), world, undefined, onlyFirst)).toBeNull();
+    pivot.rotation.y = -Math.PI / 2;
+    expect(npcs.findWitness(eye(4), world, undefined, onlyFirst)).toBe(npc.id);
+  });
+});
+
+describe('guard humanoid rig', () => {
+  // Patrol routing picks a random destination; pin it for deterministic tests.
+  beforeEach(() => { vi.spyOn(Math, 'random').mockReturnValue(0); });
+  afterEach(() => { vi.restoreAllMocks(); });
+  const colorsOf = (root: THREE.Object3D) => {
+    const colors = new Set<number>();
+    root.traverse(child => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      for (const mat of mats) if ('color' in mat) colors.add((mat as THREE.MeshStandardMaterial).color.getHex());
+    });
+    return colors;
+  };
+  async function realSetup() {
+    const scene = new THREE.Scene();
+    const world = new InteractableManager();
+    const guards = await SecurityGuardManager.create(scene, new AssetRegistry(), graph, world, vi.fn());
+    const mesh = scene.children[0];
+    return { guards, scene, mesh, guard: guards.getAgents()[0],
+      phase: () => (guards as unknown as { phases: number[] }).phases[0] };
+  }
+
+  it('uses the shared NPC body with a navy and yellow uniform', async () => {
+    const { mesh } = await realSetup();
+    for (const name of ['left_leg', 'right_leg', 'left_arm', 'right_arm']) {
+      expect(mesh.getObjectByName(name)).toBeDefined();
+    }
+    const colors = colorsOf(mesh);
+    expect(colors.has(0x1b2a5c)).toBe(true);
+    expect(colors.has(0xffce48)).toBe(true);
+  });
+
+  it('animates legs while patrolling and cycles them much faster when pursuing', async () => {
+    const { guards, mesh, guard, phase } = await realSetup();
+    const leftLeg = mesh.getObjectByName('left_leg')!;
+    const rightLeg = mesh.getObjectByName('right_leg')!;
+    let before = phase();
+    guards.update(.1, eye(-20), false);
+    expect(guard.mode).toBe('patrolling');
+    expect(leftLeg.rotation.x).not.toBe(0);
+    expect(Math.sign(rightLeg.rotation.x)).toBe(-Math.sign(leftLeg.rotation.x));
+    const patrolDelta = phase() - before;
+    expect(patrolDelta).toBeGreaterThan(0);
+
+    const ahead = () => eye(guard.z + 9 * Math.cos(guard.yaw), guard.x + 9 * Math.sin(guard.yaw));
+    guards.update(.1, ahead(), true);
+    expect(guard.mode).toBe('pursuing');
+    before = phase();
+    guards.update(.1, ahead(), true);
+    const pursuitDelta = phase() - before;
+    expect(pursuitDelta).toBeGreaterThanOrEqual(3.5 * patrolDelta);
+  });
+
+  it('rests in a neutral pose while spinning in place during a search', async () => {
+    const { guards, mesh, guard } = await realSetup();
+    guards.alert({ x: guard.x, z: guard.z });
+    guards.update(.1, eye(-20), false);
+    expect(guard.mode).toBe('investigating');
+    expect(mesh.getObjectByName('left_leg')!.rotation.x).toBe(0);
+    expect(mesh.position.y).toBe(0);
+  });
+
+  it('disposes each geometry and material exactly once', async () => {
+    const { guards, scene } = await realSetup();
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    let meshCount = 0;
+    for (const root of [...scene.children]) {
+      root.traverse(child => {
+        if (!(child instanceof THREE.Mesh)) return;
+        meshCount++;
+        geometries.add(child.geometry);
+        materials.add(child.material as THREE.Material);
+      });
+    }
+    // Shared within a body, so naive per-mesh disposal would double-dispose.
+    expect(geometries.size).toBeLessThan(meshCount);
+    const geoSpies = [...geometries].map(g => vi.spyOn(g, 'dispose'));
+    const matSpies = [...materials].map(m => vi.spyOn(m, 'dispose'));
+    guards.dispose();
+    for (const spy of [...geoSpies, ...matSpies]) expect(spy).toHaveBeenCalledTimes(1);
+    expect(scene.children).toHaveLength(0);
+  });
 });
