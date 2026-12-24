@@ -33,7 +33,8 @@ function formatNextLevelSummary(upgradeId: UpgradeId, level: number): string {
       const { zoneScaleByLevel, markerSpeedScaleByLevel } = UPGRADES.sticky_fingers;
       const fmt = (l: number) =>
         `Grab zones +${Math.round((zoneScaleByLevel[l] - 1) * 100)}%, marker −${Math.round((1 - markerSpeedScaleByLevel[l]) * 100)}%`;
-      return isMaxed ? `${fmt(level)} (Maxed)` : `${fmt(level)} → ${fmt(level + 1)}`;
+      if (isMaxed) return `${fmt(level)} (Maxed)`;
+      return level === 0 ? `Next (Lv 1): ${fmt(1)}` : `${fmt(level)} → ${fmt(level + 1)}`;
     }
     case 'ticket_printer': {
       const per = UPGRADES.ticket_printer.bonusPerLevel;

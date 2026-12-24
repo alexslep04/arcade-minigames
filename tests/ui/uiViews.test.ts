@@ -164,9 +164,7 @@ describe('UpgradeShopModal', () => {
     const cards = container.findAll((el) => el.classList.contains('shop-card'));
     expect(cards).toHaveLength(7);
     const stickyEffect = cards[6].findOne(el => el.classList.contains('shop-card-effect'));
-    expect(stickyEffect?.textContent).toBe(
-      'Grab zones +0%, marker −0% → Grab zones +25%, marker −15%',
-    );
+    expect(stickyEffect?.textContent).toBe('Next (Lv 1): Grab zones +25%, marker −15%');
 
     const printerCard = cards[0];
     const printerButton = printerCard.findOne((el) =>
@@ -194,6 +192,20 @@ describe('UpgradeShopModal', () => {
     expect(deepPocketsBtn?.textContent).toBe('MAXED');
     expect(deepPocketsBtn?.disabled).toBe(true);
   });
+});
+
+it.each([
+  [1, 'Grab zones +25%, marker −15% → Grab zones +50%, marker −30%'],
+  [2, 'Grab zones +50%, marker −30% (Maxed)'],
+])('summarises Sticky Fingers at level %i', (level, summary) => {
+  const { container } = createContainer();
+  const shop = new UpgradeShopModal();
+  shop.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+  const state = createInitialState();
+  state.upgrades.sticky_fingers = level;
+  shop.open(state);
+  const cards = container.findAll((el) => el.classList.contains('shop-card'));
+  expect(cards[6].findOne(el => el.classList.contains('shop-card-effect'))?.textContent).toBe(summary);
 });
 
 describe('ShiftReportModal', () => {

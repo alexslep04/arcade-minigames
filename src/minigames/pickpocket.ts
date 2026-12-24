@@ -2,6 +2,9 @@ import type { NpcPocket } from '../sim/types';
 import { pickpocketZones } from '../sim/crime';
 import type { MinigameController } from './types';
 
+/** Zones narrower than this (% of the track) cannot fit a label. */
+const MIN_LABEL_WIDTH_PERCENT = 12;
+
 interface Options {
   pocket: NpcPocket;
   distracted: boolean;
@@ -35,8 +38,9 @@ export class PickpocketMinigame implements MinigameController {
     let start = 0;
     for (const { end, prize } of this.layout.zones) {
       const zone = doc.createElement('span');
-      zone.style.width = end - start + '%';
-      zone.textContent = prize ? prize + '%' : 'Busted';
+      const width = end - start;
+      zone.style.width = width + '%';
+      if (width >= MIN_LABEL_WIDTH_PERCENT) zone.textContent = prize ? prize + '%' : 'Busted';
       track.append(zone);
       start = end;
     }

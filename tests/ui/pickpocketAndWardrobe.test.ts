@@ -66,6 +66,19 @@ it('labels the zones and widens them for distracted targets', () => {
   }
 });
 
+it.each([
+  [1, ['', '25%', '50%', '25%', '']],
+  [2, ['', '25%', '50%', '25%', '']],
+])('drops labels from zones too narrow to hold them (distracted, level %i)', (stickyFingersLevel, labels) => {
+  const { host, container } = setup();
+  const game = new PickpocketMinigame({ ...options, distracted: true, stickyFingersLevel }, vi.fn());
+  game.mount(host);
+  const spans = container.findOne(el => el.className === 'pocket-track')!.children.slice(0, 5);
+  expect(spans.map(el => el.textContent)).toEqual(labels);
+  expect(spans.reduce((sum, el) => sum + parseFloat(el.style.width!), 0)).toBeCloseTo(100);
+  game.unmount();
+});
+
 it('slows the marker with Sticky Fingers', () => {
   for (const [stickyFingersLevel, left] of [[0, 14], [2, 9.8]]) {
     const { host, container } = setup();
