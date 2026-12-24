@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID, MACHINES, UPGRADES } from '../../src/sim/config';
 import { createInitialState } from '../../src/sim/engine';
-import type { GameState } from '../../src/sim/types';
+import type { GameState, MachineId } from '../../src/sim/types';
 import { DISGUISES } from '../../src/sim/wardrobe';
 import {
   ARCADE_HEADLINES,
@@ -25,12 +25,14 @@ function midShift(): GameState {
 }
 
 const wardrobeOf = (state: GameState) => state.players[LOCAL_PLAYER_ID].wardrobe;
+const KINDS = ['shift', 'jackpot', 'specials', 'news', 'upgrades', 'challenge', 'records'];
+const ROTATION_14 = [...KINDS, ...KINDS];
 
 describe('tvContent cards', () => {
-  it('builds the shift, jackpot, specials, news and upgrades cards in order', () => {
+  it('builds the shift, jackpot, specials, news, upgrades, challenge and records cards in order', () => {
     expect(TV_CARD_SECONDS).toBe(8);
     const pre = buildTvCards(createInitialState(() => 0.5), LOCAL_PLAYER_ID);
-    expect(pre.map(c => c.kind)).toEqual(['shift', 'jackpot', 'specials', 'news', 'upgrades']);
+    expect(pre.map(c => c.kind)).toEqual(KINDS);
     expect(pre[0].title).toBe('SHIFT 1');
     expect(pre[0].lines).toEqual(['CLOCK IN AT THE MANAGER BOOTH']);
     expect(pre[1].title).toBe('PRIZE COUNTER: TEAM UPGRADES');
@@ -44,7 +46,8 @@ describe('tvContent cards', () => {
     expect(pre[4].title).toBe('ON SALE AT THE PRIZE COUNTER');
 
     const mid = buildTvCards(midShift(), LOCAL_PLAYER_ID);
-    expect(mid.map(c => c.kind)).toEqual(['shift', 'jackpot', 'specials', 'news', 'upgrades']);
+    expect(mid).toHaveLength(7);
+    expect(mid.map(c => c.kind)).toEqual(KINDS);
     expect(mid[0].title).toBe('SHIFT 3');
     expect(mid[0].lines).toEqual(['6 MIN LEFT', 'TICKETS 420 / 900']);
     for (const card of mid) expect(card.accent).toMatch(/^#[0-9a-f]{6}$/i);
@@ -79,7 +82,9 @@ describe('tvContent cards', () => {
     expect(selectTvCard(cards, 0, 7.99).kind).toBe('shift');
     expect(selectTvCard(cards, 0, 8).kind).toBe('jackpot');
     expect(selectTvCard(cards, 1, 8).kind).toBe('specials');
-    expect(selectTvCard(cards, 5, 0).kind).toBe('shift');
+    expect(selectTvCard(cards, 5, 0).kind).toBe('challenge');
+    expect(selectTvCard(cards, 6, 0).kind).toBe('records');
+    expect(selectTvCard(cards, 7, 0).kind).toBe('shift');
   });
 
   it('resolves a deterministic news headline per shift and cycle', () => {
@@ -88,7 +93,7 @@ describe('tvContent cards', () => {
     const newsAt = (elapsed: number) => {
       // Pick whichever TV is on the news card (index 3) during this cycle.
       const cycle = Math.floor(elapsed / TV_CARD_SECONDS);
-      const card = selectTvCard(cards, (3 - (cycle % 5) + 5) % 5, elapsed);
+      const card = selectTvCard(cards, (3 - (cycle % 7) + 7) % 7, elapsed);
       expect(card.kind).toBe('news');
       return card.lines[0];
     };
@@ -104,6 +109,69 @@ describe('tvContent cards', () => {
     shift4.shift = 4;
     expect(selectTvCard(buildTvCards(shift4, LOCAL_PLAYER_ID), 3, 0).lines[0])
       .toBe(ARCADE_HEADLINES[(4 * 7) % len]);
+  });
+});
+
+describe('tvContent challenge and records cards', () => {
+  it('shows the daily challenge, unawarded and awarded', () => {
+    const state = midShift();
+    state.dailyChallenge = { machineId: 'snake', targetScore: 90, awarded: false };
+    const open = buildTvCards(state, LOCAL_PLAYER_ID)[5];
+    expect(open).toEqual({
+      kind: 'challenge',
+      title: 'DAILY CHALLENGE',
+      lines: [MACHINES.snake.name, 'SCORE 90+ FOR 200 TICKETS', 'ANY CABINET COUNTS'],
+      accent: '#ffd700',
+    });
+    state.dailyChallenge = { machineId: 'pong_blitz', targetScore: 125, awarded: true };
+    const done = buildTvCards(state, LOCAL_PLAYER_ID)[5];
+    expect(done.lines).toEqual([MACHINES.pong_blitz.name, 'SCORE 125+ FOR 200 TICKETS', 'COMPLETED ★']);
+    expect(tvCardKey(done)).not.toBe(tvCardKey(open));
+  });
+
+  it("lists today's top 3 records, one per distinct game, ties to the lower slot", () => {
+    const state = midShift();
+    const assignment: MachineId[] = Array.from({ length: 42 }, () => 'snake');
+    assignment[3] = 'asteroids';
+    assignment[7] = 'pong_blitz';
+    assignment[9] = 'pong_blitz';
+    assignment[12] = 'dino_runner';
+    assignment[20] = 'asteroids';
+    state.machineSlotAssignment = assignment;
+    state.cabinetRecords = Array.from({ length: 42 }, () => 10);
+    state.cabinetRecords[0] = 500; // snake: best
+    state.cabinetRecords[5] = 480; // snake again: skipped (distinct games)
+    state.cabinetRecords[9] = 300; // pong_blitz, tied with asteroids at slot 20...
+    state.cabinetRecords[20] = 300; // ...lower slot 9 wins the tie
+    state.cabinetRecords[3] = 120; // asteroids' other slot
+    state.cabinetRecords[12] = 299; // dino_runner: 4th, cut
+    const records = buildTvCards(state, LOCAL_PLAYER_ID)[6];
+    expect(records).toEqual({
+      kind: 'records',
+      title: "TODAY'S RECORDS",
+      lines: [
+        `${MACHINES.snake.name} — 500`,
+        `${MACHINES.pong_blitz.name} — 300`,
+        `${MACHINES.asteroids.name} — 300`,
+      ],
+      accent: '#56f4df',
+    });
+  });
+
+  it('records card on a fresh run shows three distinct games at their house records', () => {
+    const state = createInitialState(() => 0.5);
+    const lines = buildTvCards(state, LOCAL_PLAYER_ID)[6].lines;
+    expect(lines).toHaveLength(3);
+    const names = lines.map(l => l.split(' — ')[0]);
+    expect(new Set(names).size).toBe(3);
+    // All house records tie, so the three lowest slots with distinct games win.
+    const seen: string[] = [];
+    for (const id of state.machineSlotAssignment) {
+      const name = MACHINES[id].name;
+      if (!seen.includes(name)) seen.push(name);
+      if (seen.length === 3) break;
+    }
+    expect(names).toEqual(seen);
   });
 });
 
@@ -139,33 +207,32 @@ describe('tvContent wanted poster', () => {
   it('tvFeed shows the poster on every TV while wanted and normal cards once it clears', () => {
     const state = midShift();
     const wardrobe = wardrobeOf(state);
-    const clean = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, elapsedSeconds: 0 });
+    const clean = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 0 });
     expect(clean.portrait).toBeNull();
-    expect(clean.cards).toHaveLength(8);
-    expect(clean.cards.map(c => c.kind)).toEqual(
-      ['shift', 'jackpot', 'specials', 'news', 'upgrades', 'shift', 'jackpot', 'specials']);
+    expect(clean.cards).toHaveLength(14);
+    expect(clean.cards.map(c => c.kind)).toEqual(ROTATION_14);
 
     wardrobe.equipped = 'tourist_shirt';
     wardrobe.wantedOutfitsThisShift = ['tourist_shirt'];
-    const wanted = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, elapsedSeconds: 40 });
+    const wanted = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 40 });
     expect(wanted.portrait).toBe('tourist_shirt');
-    expect(wanted.cards).toHaveLength(8);
+    expect(wanted.cards).toHaveLength(14);
     for (const card of wanted.cards) expect(card).toEqual(wantedPosterCard('tourist_shirt'));
 
     // Pursued in a clean outfit with no wanted entries: the poster shows what you wear.
     wardrobe.equipped = 'mascot_head';
     wardrobe.wantedOutfitsThisShift = [];
-    const pursued = tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, elapsedSeconds: 0 }, 3);
+    const pursued = tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, escorted: false, elapsedSeconds: 0 }, 3);
     expect(pursued.portrait).toBe('mascot_head');
     expect(pursued.cards.map(c => c.kind)).toEqual(['wanted', 'wanted', 'wanted']);
 
     // Changed clean after being spotted and no longer pursued: the TVs go back to normal.
     wardrobe.wantedOutfitsThisShift = ['tourist_shirt'];
-    const cleared = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, elapsedSeconds: 0 });
+    const cleared = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 0 });
     expect(cleared.portrait).toBeNull();
     expect(cleared.cards.some(c => c.kind === 'wanted')).toBe(false);
     // ...but a pursuit in the clean outfit shows the last known look.
-    expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, elapsedSeconds: 0 }).portrait).toBe('tourist_shirt');
+    expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, escorted: false, elapsedSeconds: 0 }).portrait).toBe('tourist_shirt');
   });
 
   it('tvFeed never shows the WANTED poster outside a shift (report screen)', () => {
@@ -173,10 +240,40 @@ describe('tvContent wanted poster', () => {
     const wardrobe = wardrobeOf(state);
     wardrobe.equipped = 'tourist_shirt';
     wardrobe.wantedOutfitsThisShift = ['tourist_shirt'];
-    expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, elapsedSeconds: 0 }).portrait).toBe('tourist_shirt');
+    expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 0 }).portrait).toBe('tourist_shirt');
     state.phase = 'report';
-    const report = tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, elapsedSeconds: 0 });
+    const report = tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, escorted: false, elapsedSeconds: 0 });
     expect(report.portrait).toBeNull();
     expect(report.cards.some(c => c.kind === 'wanted')).toBe(false);
+  });
+
+  it('while escorted every one of the 14 screens shows the BEING ESCORTED poster', () => {
+    expect(wantedPosterCard('chef_hat', true).lines).toEqual(
+      [DISGUISES.chef_hat.name, 'BEING ESCORTED', 'REPORT TO ARCADE SECURITY']);
+    expect(wantedPosterCard('chef_hat').lines[1]).toBe('REWARD: 500 TICKETS');
+    expect(tvCardKey(wantedPosterCard('chef_hat', true))).not.toBe(tvCardKey(wantedPosterCard('chef_hat')));
+
+    const state = midShift();
+    const wardrobe = wardrobeOf(state);
+    wardrobe.equipped = 'neon_shades';
+    // Escorted in a clean outfit: the poster still shows, with the escorted subline.
+    const escorted = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: true, elapsedSeconds: 16 });
+    expect(escorted.cards).toHaveLength(14);
+    expect(escorted.portrait).toBe('neon_shades');
+    for (const card of escorted.cards) expect(card).toEqual(wantedPosterCard('neon_shades', true));
+
+    // Wanted and escorted: the known look, escorted subline.
+    wardrobe.wantedOutfitsThisShift = ['trench_coat'];
+    wardrobe.equipped = 'trench_coat';
+    const both = tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, escorted: true, elapsedSeconds: 0 });
+    for (const card of both.cards) expect(card.lines[1]).toBe('BEING ESCORTED');
+    expect(both.portrait).toBe('trench_coat');
+  });
+
+  it('defaults to 14 TVs', () => {
+    const feed = tvFeed(midShift(), LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 0 });
+    expect(feed.cards).toHaveLength(14);
+    expect(tvFeed(midShift(), LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 0 }, 5).cards)
+      .toHaveLength(5);
   });
 });

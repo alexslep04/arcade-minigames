@@ -86,6 +86,11 @@ export interface HudUpdateOptions {
   liquidLuckPlaysRemaining?: number;
   /** Secondary line under the prompt (e.g. the in-stall disguise hint). */
   hint?: string | null;
+  /**
+   * Top-centre objective line (the shakedown escort). `bearingRad` turns the
+   * arrow: 0 is dead ahead, positive is clockwise; null hides the arrow.
+   */
+  objective?: { text: string; bearingRad: number | null } | null;
 }
 
 export class HudView {
@@ -109,6 +114,12 @@ export class HudView {
   private crosshairEl: HTMLDivElement | null = null;
   private promptEl: HTMLDivElement | null = null;
   private hintEl: HTMLDivElement | null = null;
+  private objectiveEl: HTMLDivElement | null = null;
+  private objectiveArrowEl: HTMLSpanElement | null = null;
+  private objectiveTextEl: HTMLSpanElement | null = null;
+  /** Last rendered objective, as `text` and the bearing rounded to 0.01 rad. */
+  private lastObjectiveText: string | null = null;
+  private lastObjectiveBearing: number | null = null;
 
   private readonly toastTimers = new Set<number>();
 
@@ -201,8 +212,19 @@ export class HudView {
     bankruptBanner.textContent =
       'OUT OF FUNDS — Report to the Manager behind the counter to clock out.';
 
+    const objective = doc.createElement('div');
+    objective.className = 'hud-objective is-hidden';
+    objective.setAttribute('role', 'status');
+    const objectiveArrow = doc.createElement('span');
+    objectiveArrow.className = 'hud-objective-arrow is-hidden';
+    objectiveArrow.textContent = '▲';
+    const objectiveText = doc.createElement('span');
+    objectiveText.className = 'hud-objective-text';
+    objective.append(objectiveArrow, objectiveText);
+
     topCenter.append(
       shiftRow,
+      objective,
       staminaWrap,
       buffsRow,
       eventsRow,
@@ -245,6 +267,11 @@ export class HudView {
     this.crosshairEl = crosshair;
     this.promptEl = prompt;
     this.hintEl = hint;
+    this.objectiveEl = objective;
+    this.objectiveArrowEl = objectiveArrow;
+    this.objectiveTextEl = objectiveText;
+    this.lastObjectiveText = null;
+    this.lastObjectiveBearing = null;
   }
 
   update(
@@ -447,6 +474,29 @@ export class HudView {
       if (this.hintEl.textContent !== hintText) this.hintEl.textContent = hintText;
       this.hintEl.classList.toggle('is-hidden', !hintText);
     }
+
+    this.updateObjective(options?.objective ?? null);
+  }
+
+  /** Touches the DOM only when the text or the rounded bearing changes. */
+  private updateObjective(objective: { text: string; bearingRad: number | null } | null): void {
+    const line = this.objectiveEl;
+    const arrow = this.objectiveArrowEl;
+    const textEl = this.objectiveTextEl;
+    if (!line || !arrow || !textEl) return;
+    const text = objective?.text ?? null;
+    const bearing = objective && objective.bearingRad !== null && Number.isFinite(objective.bearingRad)
+      ? Math.round(objective.bearingRad * 100) / 100 : null;
+    if (text !== this.lastObjectiveText) {
+      this.lastObjectiveText = text;
+      textEl.textContent = text ?? '';
+      line.classList.toggle('is-hidden', text === null);
+    }
+    if (text !== null && bearing !== this.lastObjectiveBearing) {
+      this.lastObjectiveBearing = bearing;
+      arrow.classList.toggle('is-hidden', bearing === null);
+      if (bearing !== null) arrow.style.transform = `rotate(${bearing}rad)`;
+    }
   }
 
   showToast(message: string, durationMs = 4000): void {
@@ -517,5 +567,10 @@ export class HudView {
     this.crosshairEl = null;
     this.promptEl = null;
     this.hintEl = null;
+    this.objectiveEl = null;
+    this.objectiveArrowEl = null;
+    this.objectiveTextEl = null;
+    this.lastObjectiveText = null;
+    this.lastObjectiveBearing = null;
   }
 }

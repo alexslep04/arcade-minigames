@@ -1,6 +1,9 @@
 import type { NpcPocket } from '../sim/types';
-import { stealCapPercent } from '../sim/crime';
+import { pickpocketZones } from '../sim/crime';
 import type { MinigameController } from './types';
+
+/** Zones narrower than this (% of the track) cannot fit a label. */
+const MIN_LABEL_WIDTH_PERCENT = 12;
 
 interface Options {
   pocket: NpcPocket;
@@ -13,19 +16,10 @@ export class PickpocketMinigame implements MinigameController {
   private marker?: HTMLElement;
   private travel = 0;
   private position = 0;
-  private readonly zones;
+  private readonly layout;
 
   constructor(private readonly options: Options, private readonly finish: (percent: number | null) => void) {
-    const cap = stealCapPercent(options.stickyFingersLevel);
-    const edge = options.distracted ? 18 : 28;
-    const half = Math.floor(cap / 2);
-    this.zones = [
-      { end: edge, prize: 0 },
-      { end: edge + 16, prize: half },
-      { end: 84 - edge, prize: cap },
-      { end: 100 - edge, prize: half },
-      { end: 100, prize: 0 },
-    ];
+    this.layout = pickpocketZones(options.distracted, options.stickyFingersLevel);
   }
 
   mount(container: HTMLElement) {
@@ -42,10 +36,11 @@ export class PickpocketMinigame implements MinigameController {
     const track = doc.createElement('div');
     track.className = 'pocket-track';
     let start = 0;
-    for (const { end, prize } of this.zones) {
+    for (const { end, prize } of this.layout.zones) {
       const zone = doc.createElement('span');
-      zone.style.width = end - start + '%';
-      zone.textContent = prize ? prize + '%' : 'Busted';
+      const width = end - start;
+      zone.style.width = width + '%';
+      if (width >= MIN_LABEL_WIDTH_PERCENT) zone.textContent = prize ? prize + '%' : 'Busted';
       track.append(zone);
       start = end;
     }
@@ -63,7 +58,7 @@ export class PickpocketMinigame implements MinigameController {
 
   update(dt: number) {
     if (!this.marker) return;
-    this.travel = (this.travel + dt * (this.options.distracted ? 90 : 140)) % 200;
+    this.travel = (this.travel + dt * this.layout.markerSpeed) % 200;
     this.position = Math.min(this.travel, 200 - this.travel);
     this.marker.style.left = this.position + '%';
   }
@@ -71,7 +66,7 @@ export class PickpocketMinigame implements MinigameController {
   private down = (event: KeyboardEvent) => {
     if (!this.root || event.repeat || event.code !== 'Space') return;
     event.preventDefault();
-    const prize = this.zones.find(zone => this.position < zone.end)?.prize ?? 0;
+    const prize = this.layout.zones.find(zone => this.position < zone.end)?.prize ?? 0;
     this.unmount();
     this.finish(prize);
   };

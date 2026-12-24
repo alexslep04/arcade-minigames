@@ -142,6 +142,81 @@ describe('HudView', () => {
   });
 });
 
+describe('HudView objective', () => {
+  it('renders the objective text and arrow rotation, hides on null, skips identical writes and never touches innerHTML', () => {
+    const { container } = createContainer();
+    const proto = Object.getPrototypeOf(container) as object;
+    Object.defineProperty(proto, 'innerHTML', {
+      configurable: true,
+      get() { throw new Error('innerHTML read'); },
+      set() { throw new Error('innerHTML write'); },
+    });
+    try {
+      const hud = new HudView();
+      hud.mount(container as unknown as HTMLElement);
+      const state = createInitialState();
+      const line = container.findOne((el) => el.classList.contains('hud-objective'))!;
+      const arrow = container.findOne((el) => el.classList.contains('hud-objective-arrow'))!;
+      const text = container.findOne((el) => el.classList.contains('hud-objective-text'))!;
+      expect(line).toBeDefined();
+      expect(line.classList.contains('is-hidden')).toBe(true);
+      // The objective sits in the top-centre block, under the shift row.
+      const topCenter = container.findOne((el) => el.classList.contains('hud-top-center'))!;
+      expect(topCenter.children.indexOf(line)).toBeGreaterThan(0);
+
+      // Count DOM writes on the text and the arrow transform.
+      let textWrites = 0;
+      let transformWrites = 0;
+      let transform = '';
+      const textDesc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(text), 'textContent')!;
+      Object.defineProperty(text, 'textContent', {
+        configurable: true,
+        get() { return textDesc.get!.call(this); },
+        set(v: string) { textWrites++; textDesc.set!.call(this, v); },
+      });
+      Object.defineProperty(arrow.style, 'transform', {
+        configurable: true,
+        get() { return transform; },
+        set(v: string) { transformWrites++; transform = v; },
+      });
+
+      const objective = { text: 'Walk to Snake — Security is watching', bearingRad: 0.5 };
+      hud.update(state, LOCAL_PLAYER_ID, null, false, { objective });
+      expect(line.classList.contains('is-hidden')).toBe(false);
+      expect(text.textContent).toBe('Walk to Snake — Security is watching');
+      expect((arrow.style as unknown as { transform: string }).transform).toBe('rotate(0.5rad)');
+      expect(arrow.classList.contains('is-hidden')).toBe(false);
+      expect(textWrites).toBe(1);
+      expect(transformWrites).toBe(1);
+
+      // Identical (or sub-rounding) objective: no DOM writes.
+      hud.update(state, LOCAL_PLAYER_ID, null, false, { objective: { ...objective } });
+      hud.update(state, LOCAL_PLAYER_ID, null, false, { objective: { ...objective, bearingRad: 0.5001 } });
+      expect(textWrites).toBe(1);
+      expect(transformWrites).toBe(1);
+
+      // A new bearing rewrites only the arrow.
+      hud.update(state, LOCAL_PLAYER_ID, null, false, { objective: { ...objective, bearingRad: -1.25 } });
+      expect((arrow.style as unknown as { transform: string }).transform).toBe('rotate(-1.25rad)');
+      expect(textWrites).toBe(1);
+      expect(transformWrites).toBe(2);
+
+      // No bearing: the arrow hides, the text stays.
+      hud.update(state, LOCAL_PLAYER_ID, null, false, { objective: { ...objective, bearingRad: null } });
+      expect(arrow.classList.contains('is-hidden')).toBe(true);
+      expect(line.classList.contains('is-hidden')).toBe(false);
+
+      hud.update(state, LOCAL_PLAYER_ID, null, false, { objective: null });
+      expect(line.classList.contains('is-hidden')).toBe(true);
+      hud.update(state, LOCAL_PLAYER_ID, null, false, {});
+      expect(line.classList.contains('is-hidden')).toBe(true);
+      hud.unmount();
+    } finally {
+      delete (proto as { innerHTML?: unknown }).innerHTML;
+    }
+  });
+});
+
 describe('UpgradeShopModal', () => {
   it('formats ticket balances and aggressive upgrade costs with toLocaleString and shows pips + next-level summary', () => {
     const { container } = createContainer();
@@ -164,8 +239,7 @@ describe('UpgradeShopModal', () => {
     const cards = container.findAll((el) => el.classList.contains('shop-card'));
     expect(cards).toHaveLength(7);
     const stickyEffect = cards[6].findOne(el => el.classList.contains('shop-card-effect'));
-    expect(stickyEffect?.textContent).toContain('10%');
-    expect(stickyEffect?.textContent).toContain('25%');
+    expect(stickyEffect?.textContent).toBe('Next (Lv 1): Grab zones +25%, marker −15%');
 
     const printerCard = cards[0];
     const printerButton = printerCard.findOne((el) =>
@@ -193,6 +267,20 @@ describe('UpgradeShopModal', () => {
     expect(deepPocketsBtn?.textContent).toBe('MAXED');
     expect(deepPocketsBtn?.disabled).toBe(true);
   });
+});
+
+it.each([
+  [1, 'Grab zones +25%, marker −15% → Grab zones +50%, marker −30%'],
+  [2, 'Grab zones +50%, marker −30% (Maxed)'],
+])('summarises Sticky Fingers at level %i', (level, summary) => {
+  const { container } = createContainer();
+  const shop = new UpgradeShopModal();
+  shop.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+  const state = createInitialState();
+  state.upgrades.sticky_fingers = level;
+  shop.open(state);
+  const cards = container.findAll((el) => el.classList.contains('shop-card'));
+  expect(cards[6].findOne(el => el.classList.contains('shop-card-effect'))?.textContent).toBe(summary);
 });
 
 describe('ShiftReportModal', () => {

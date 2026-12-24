@@ -1,21 +1,21 @@
 import { expect, it } from 'vitest';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { rollNpcPocket, stealCapPercent } from '../../src/sim/crime';
+import { isShakedownPass, pickpocketZones, POCKET_BOUNDS, rollNpcPocket, type PocketArea } from '../../src/sim/crime';
 import type { DisguiseId, GameState } from '../../src/sim/types';
 import { DISGUISES } from '../../src/sim/wardrobe';
 
 const playerId = 'local';
-const shift = (tickets = 2000): GameState => ({ ...createInitialState(), phase: 'shift', tickets });
+const shift = (tickets = 2000): GameState => ({ ...createInitialState(() => 0.5), phase: 'shift', tickets });
 const pay = { type: 'CLAW_PAY_TICKETS', playerId } as const;
 const win = { type: 'CLAW_WIN_PRIZE', playerId } as const;
 const mark = { type: 'MARK_OUTFIT_WANTED', playerId } as const;
 const equip = { type: 'EQUIP_DISGUISE', playerId, disguiseId: 'trench_coat' } as const;
 const theft = {
   type: 'PICKPOCKET_RESOLVE', playerId, npcId: 'one',
-  pocket: { kind: 'cash', amount: 400 }, percent: 100,
+  pocket: { kind: 'cash', amount: 400 }, percent: 50,
 } as const;
 const catchPlayer = { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId } as const;
-const resolve = { type: 'SECURITY_SHAKEDOWN_RESOLVE', playerId, baseTickets: 60 } as const;
+const resolve = { type: 'SECURITY_SHAKEDOWN_RESOLVE', playerId, slotIndex: 0, baseTickets: 61 } as const;
 
 it('requires one ticket payment per claw attempt, including misses', () => {
   const poor = shift(149);
@@ -41,26 +41,66 @@ it('awards every disguise before plushie refunds and never charges cash', () => 
   }
 });
 
-it('rolls cash or ticket pockets within the specified bounds', () => {
-  for (const [roll, cash, tickets] of [[0, 100, 40], [0.99999, 400, 150]]) {
-    for (const [kind, amount, first] of [['cash', cash, 0], ['tickets', tickets, 0.9]] as const) {
-      const rolls = [first, roll];
-      expect(rollNpcPocket(() => rolls.shift()!)).toEqual({ kind, amount });
+it.each([
+  ['arcade', [0], { kind: 'tickets', amount: 80 }],
+  ['casino', [0.999999], { kind: 'cash', amount: 800 }],
+  ['bar', [0.4, 0], { kind: 'cash', amount: 200 }],
+  ['restroom', [0.6, 0.999999], { kind: 'tickets', amount: 300 }],
+] as const)('rolls a %s pocket', (area, script, expected) => {
+  const rolls: number[] = [...script];
+  expect(rollNpcPocket(() => rolls.shift()!, area)).toEqual(expected);
+  expect(rolls).toEqual([]);
+});
+
+it('keeps every seeded pocket roll within its bounds', () => {
+  let seed = 1;
+  const rng = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (const area of ['arcade', 'casino', 'restroom', 'bar'] as PocketArea[]) {
+    for (let i = 0; i < 1000; i++) {
+      const { kind, amount } = rollNpcPocket(rng, area);
+      const [min, max] = POCKET_BOUNDS[kind];
+      expect(Number.isInteger(amount)).toBe(true);
+      expect(amount).toBeGreaterThanOrEqual(min);
+      expect(amount).toBeLessThanOrEqual(max);
     }
   }
 });
 
-it('caps theft by purchased level and prevents retries', () => {
-  let state = { ...createInitialState(), tickets: 2200 };
-  for (const [level, cap] of [10, 25, 50].entries()) {
-    expect(stealCapPercent(level)).toBe(cap);
-    const result = dispatch(dispatch(state, { type: 'START_SHIFT', playerId }), theft);
-    expect(result.players.local.cashCents).toBe(state.players.local.cashCents + 4 * cap);
+it.each([
+  [false, 0, [28, 44, 56, 72, 100], 140],
+  [true, 0, [18, 34, 66, 82, 100], 90],
+  [false, 2, [17, 41, 59, 83, 100], 98],
+  [true, 2, [2, 26, 74, 98, 100], 63],
+] as const)('lays out pickpocket zones (distracted %s, level %i)', (distracted, level, ends, speed) => {
+  const { zones, markerSpeed } = pickpocketZones(distracted, level);
+  expect(zones.map(z => z.end)).toEqual(ends);
+  expect(zones.map(z => z.prize)).toEqual([0, 25, 50, 25, 0]);
+  expect(markerSpeed).toBeCloseTo(speed);
+});
+
+it('slows the level 1 marker', () => {
+  expect(pickpocketZones(false, 1).markerSpeed).toBeCloseTo(119);
+});
+
+it.each([[50, 200], [25, 100]])('pays %i%% of the pocket once, whatever the Sticky Fingers level', (percent, loot) => {
+  for (const level of [0, 1, 2]) {
+    const state = shift();
+    state.upgrades = { ...state.upgrades, sticky_fingers: level };
+    const result = dispatch(state, { ...theft, percent });
+    expect(result.players.local.cashCents).toBe(state.players.local.cashCents + loot);
+    expect(result.players.local.crime.stolenCashCents).toBe(loot);
     expect(result.players.local.wardrobe.wantedOutfitsThisShift).toEqual([]);
-    expect(dispatch(result, theft)).toBe(result);
-    state = dispatch(state, { type: 'BUY_UPGRADE', playerId, upgradeId: 'sticky_fingers' });
-    expect(state.tickets).toBe(level === 0 ? 1600 : 0);
+    expect(dispatch(result, { ...theft, percent })).toBe(result);
   }
+});
+
+it('rejects other percents and out-of-bounds pockets', () => {
+  const state = shift();
+  for (const percent of [10, 100, -25, 49.9, NaN]) expect(dispatch(state, { ...theft, percent })).toBe(state);
+  for (const pocket of [
+    { kind: 'cash', amount: 150 }, { kind: 'cash', amount: 801 },
+    { kind: 'tickets', amount: 79 }, { kind: 'tickets', amount: 301 },
+  ] as const) expect(dispatch(state, { ...theft, pocket })).toBe(state);
 });
 
 it('a miss burns the outfit and consumes the attempt without loot', () => {
@@ -75,22 +115,24 @@ function wanted() {
   const unlocked = dispatch(dispatch(shift(), pay), win, () => 0);
   const changed = dispatch(dispatch(unlocked, mark), equip);
   return dispatch(dispatch(changed, theft), {
-    ...theft, npcId: 'two', pocket: { kind: 'tickets', amount: 100 }, percent: 5, witnessed: true,
+    ...theft, npcId: 'two', pocket: { kind: 'tickets', amount: 100 }, percent: 25, witnessed: true,
   });
 }
 
 it.each([[60, false], [61, false], [100, false], [59, false], [100, true]] as const)(
   'confiscates once before scoring %i (forfeit %s)', (baseTickets, forfeited) => {
     const state = wanted();
-    expect(state.tickets).toBe(1855);
+    expect(state.tickets).toBe(1875);
     expect(dispatch(state, resolve)).toBe(state);
     const caught = dispatch(state, catchPlayer);
     expect(dispatch(caught, catchPlayer)).toBe(caught);
-    expect(caught.players.local.cashCents).toBe(state.players.local.cashCents - 40);
+    expect(caught.players.local.cashCents).toBe(state.players.local.cashCents - 200);
     expect(caught.tickets).toBe(1850);
     expect(caught.players.local.crime).toMatchObject({ stolenCashCents: 0, stolenTickets: 0, arrestsThisShift: 1 });
     const end = dispatch(caught, { ...resolve, baseTickets, forfeited });
-    expect(end.players.local.cashCents).toBe(baseTickets >= 60 && !forfeited ? shift().players.local.cashCents : 0);
+    const held = caught.players.local.cashCents;
+    const cut = Math.floor(held * (baseTickets > 60 && !forfeited ? 0.1 : 0.5));
+    expect(end.players.local.cashCents).toBe(held - cut);
     expect(end.tickets).toBe(1850);
     expect(end.players.local.wardrobe.wantedOutfitsThisShift).toEqual(['default']);
     expect(end.phase).toBe('shift');
@@ -114,7 +156,10 @@ it('limits confiscation to available balances and rejects stale callbacks after 
 it('expires pending challenges and keeps only wardrobe ownership and selection across shifts', () => {
   const state = wanted();
   const ended = dispatch(dispatch(state, catchPlayer), { type: 'TICK_TIMER', deltaSeconds: 999 });
-  expect(ended.players.local.cashCents).toBe(0);
+  const caughtCash = state.players.local.cashCents - state.players.local.crime.stolenCashCents;
+  // $5.00 caught, 50% cut to $2.50, then 50% carryover floored to a half dollar.
+  expect(caughtCash).toBe(500);
+  expect(ended.players.local.cashCents).toBe(100);
   const next = dispatch(ended, { type: 'NEXT_SHIFT' });
   expect(next.players.local.wardrobe).toEqual({ ...state.players.local.wardrobe, wantedOutfitsThisShift: [] });
   expect(next.players.local.crime).toEqual(shift().players.local.crime);
@@ -135,4 +180,18 @@ it('gives every disguise a distinct four-colour palette', () => {
   }
   expect(new Set(ids.map(id => DISGUISES[id].palette.shirt)).size).toBe(7);
   expect(DISGUISES.default.palette).toEqual({ shirt: 0xd62839, pants: 0x1d2433, hat: 0xd62839, accent: 0xffd166 });
+});
+
+it('isShakedownPass: only a finite, unforfeited strict beat on a valid slot passes', () => {
+  const records = [60, 40];
+  expect(isShakedownPass(records, 0, 61, false)).toBe(true);
+  expect(isShakedownPass(records, 0, 61.9, false)).toBe(true);
+  expect(isShakedownPass(records, 0, 60.9, false)).toBe(false); // floors to a tie
+  expect(isShakedownPass(records, 0, 60, false)).toBe(false);
+  expect(isShakedownPass(records, 0, 99, true)).toBe(false);
+  expect(isShakedownPass(records, 1, 41, false)).toBe(true);
+  expect(isShakedownPass(records, 2, 999, false)).toBe(false);
+  expect(isShakedownPass(records, -1, 999, false)).toBe(false);
+  expect(isShakedownPass(records, 0, Infinity, false)).toBe(false);
+  expect(isShakedownPass(records, 0, NaN, false)).toBe(false);
 });

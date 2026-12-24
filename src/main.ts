@@ -38,6 +38,7 @@ import { WhackAMoleMinigame } from './minigames/whackAMole';
 import {
   CLAW_MACHINE_TICKET_COST,
   CLAW_PLUSHIE_REFUND,
+  DAILY_CHALLENGE_REWARD_TICKETS,
   DRINKS,
   EVENTS,
   LOCAL_PLAYER_ID,
@@ -45,9 +46,9 @@ import {
   MANAGER_QUIPS,
   HIGH_LOW_DICE_CONFIG,
   ROULETTE_CONFIG,
-  SHAKEDOWN_TARGET_TICKETS,
 } from './sim/config';
-import { rollNpcPocket } from './sim/crime';
+import { describeDailyChallenge } from './sim/records';
+import { isShakedownPass, rollNpcPocket } from './sim/crime';
 import {
   createInitialState,
   dispatch,
@@ -57,6 +58,7 @@ import {
 } from './sim/engine';
 import { getRouletteColor } from './sim/roulette';
 import { DISGUISES } from './sim/wardrobe';
+import { pocketAreaAt } from './world/areas';
 import type {
   Action,
   BaccaratBetTarget,
@@ -93,8 +95,14 @@ import {
   PocketCache,
   clawNoPrizeMessage,
   createStealthSession,
-  pickShakedownMachine,
+  escortBearingRad,
+  escortBlockedToast,
+  escortCabinetPrompt,
+  escortObjectiveText,
+  escortStatus,
+  pickEscortCabinet,
   pickpocketOutcome,
+  slotNumber,
   pickpocketPrompt,
   shakedownBannerText,
   stallChangeOutcome,
@@ -126,10 +134,11 @@ import {
   type RouletteSeatId,
   type SlotInteractableId,
 } from './world/interactables';
-import { NpcManager, type NpcRestroomContext } from './world/npcs';
+import { NpcManager, type NpcCasinoContext, type NpcRestroomContext } from './world/npcs';
+import { SeatOccupancy } from './world/casinoSeats';
 import { STALL_DOOR_PLAYER_CLEAR_M, StallOccupancy, type StallDoorId } from './world/restroomTraffic';
 import { RouletteTable3D } from './world/rouletteTable3d';
-import { ArcadeWorld } from './world/scene';
+import { ArcadeWorld, isGuardOpenableDoor } from './world/scene';
 import { tvFeed } from './world/tvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
@@ -154,6 +163,12 @@ type AppMode =
   | 'pause';
 
 type StealthMode = 'claw_machine' | 'pickpocket' | 'wardrobe' | 'shakedown' | 'inventory';
+
+/** Modes in which the player is sitting at, or standing at, a casino seat spot. */
+const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
+  'blackjack', 'roulette', 'baccarat', 'high_low_dice', 'slots',
+  'casino_war', 'three_card_monte', 'plinko',
+]);
 
 /** The first-unlock disguise tip shows once per page session (not persisted). */
 let disguiseTipShown = false;
@@ -597,6 +612,15 @@ async function bootstrap(): Promise<void> {
   let guards: SecurityGuardManager | null = null;
   // Customer stall use: which stalls NPCs have reserved or locked, and the player's stall.
   const stallOccupancy = new StallOccupancy();
+  // Spec 3.8: Lucky Lounge seats customers gamble in, and the one the player is using.
+  const seatOccupancy = new SeatOccupancy();
+  let npcCasino: NpcCasinoContext | null = null;
+  let playerSeatId: string | null = null;
+  /** Records the casino seat/stand the player is using (null when they leave it). */
+  const setPlayerSeat = (id: string | null): void => {
+    playerSeatId = id !== null && npcCasino?.spots.some((spot) => spot.id === id) ? id : null;
+    seatOccupancy.setPlayerSeat(playerSeatId);
+  };
   const npcRestroom: NpcRestroomContext = {
     occupancy: stallOccupancy,
     canCloseStall: (id) => {
@@ -609,6 +633,8 @@ async function bootstrap(): Promise<void> {
     },
     setStallDoor: (id, open, locked) => world?.setStallDoorState(id, open, locked),
     isStallDoorOpen: (id) => world?.getDoorOpenStates()[id] ?? false,
+    // Before the world exists nothing is near any door (canCloseStall is false then).
+    stallDoorCenter: (id) => world?.getStallDoorCenter(id) ?? { x: Infinity, z: Infinity },
   };
 
   // V2C-3B stealth overlays: one session per play, resolved exactly once.
@@ -620,6 +646,20 @@ async function bootstrap(): Promise<void> {
     forfeit: () => void;
   } | null = null;
   const pickpocketHold = new HoldToAct();
+  /**
+   * Spec 3.7: a caught player walking (then playing) the escort cabinet. It
+   * resolves exactly once through `resolveEscort`.
+   */
+  let escort: {
+    guardId: string;
+    slotId: MachineSlotInteractableId;
+    slotIndex: number;
+    machineId: MachineId;
+    /** The cabinet's standing spot, for the HUD bearing arrow. */
+    target: { x: number; z: number };
+    elapsed: number;
+    phase: 'walking' | 'playing';
+  } | null = null;
   const npcPockets = new PocketCache();
   let pickpocketTarget: { id: string; distracted: boolean } | null = null;
   let eKeyHeld = false;
@@ -657,6 +697,25 @@ async function bootstrap(): Promise<void> {
     return state;
   };
 
+  const recordArcadeResult = (
+    machineId: MachineId,
+    baseTickets: number,
+    forfeited: boolean,
+  ): void => {
+    const wasAwarded = state.dailyChallenge.awarded;
+    applyAction({
+      type: 'RECORD_ARCADE_RESULT',
+      playerId: LOCAL_PLAYER_ID,
+      machineId,
+      baseTickets,
+      forfeited,
+    });
+    if (!wasAwarded && state.dailyChallenge.awarded) {
+      sound.playWin();
+      hud.showToast(`★ DAILY CHALLENGE COMPLETE! +${DAILY_CHALLENGE_REWARD_TICKETS} Tickets`, 5000);
+    }
+  };
+
   const showActiveEventAnnouncement = (): void => {
     if (state.activeEvents.length === 0) return;
     sound.playPaChime();
@@ -683,6 +742,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const unmountActiveSlots = (): void => {
+    setPlayerSeat(null);
     if (activeSlotId) {
       world?.setLiveCabinetScreen(activeSlotId, null);
       activeSlotId = null;
@@ -691,6 +751,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const standUpFromTable = (): void => {
+    setPlayerSeat(null);
     if (!seatedTable?.isSeated()) return;
     const stand = seatedTable.standUp();
     world?.setCameraOverride(false);
@@ -960,7 +1021,9 @@ async function bootstrap(): Promise<void> {
   };
 
   const startPickpocket = (npcId: string, distracted: boolean): void => {
-    const pocket = npcPockets.pocketFor(npcId, () => rollNpcPocket(Math.random));
+    const agent = npcManager?.getAgents().find((a) => a.id === npcId);
+    const pocket = npcPockets.pocketFor(npcId, () =>
+      rollNpcPocket(Math.random, agent ? pocketAreaAt(agent.x, agent.z) : 'arcade'));
     sound.playUiClick();
     openStealth<number | null>(
       'pickpocket',
@@ -976,8 +1039,9 @@ async function bootstrap(): Promise<void> {
   };
 
   /**
-   * Any non-distracted customer within 8 m whose facing cone and raycast LOS
-   * reach the eye. Walls and closed doors already block LOS, so an open stall
+   * Any customer within 8 m whose facing cone and raycast LOS reach the eye,
+   * seated gamblers included; only machine players and stall users are
+   * excluded. Walls and closed doors already block LOS, so an open stall
    * door can be seen through from outside the restroom.
    */
   const findCustomerWitness = (eye: Vector3): string | null => {
@@ -1071,28 +1135,81 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  const settleShakedown = (result: MinigameResult, forced: boolean): void => {
-    const forfeited = forced || !result.completedNaturally;
+  /**
+   * Dispatches the shakedown resolve (while the shift runs) and, unless
+   * `toast` is false, reports the cut. `lead` prefixes the guard's line.
+   */
+  const settleShakedown = (
+    slotIndex: number,
+    baseTickets: number,
+    forfeited: boolean,
+    toast: boolean,
+    lead = '',
+  ): void => {
+    if (state.phase !== 'shift') return;
+    const cashBefore = state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
+    const passed = isShakedownPass(state.cabinetRecords, slotIndex, baseTickets, forfeited);
     applyAction({
       type: 'SECURITY_SHAKEDOWN_RESOLVE',
       playerId: LOCAL_PLAYER_ID,
-      baseTickets: result.baseTickets,
+      slotIndex,
+      baseTickets,
       forfeited,
     });
-    guards?.clearPursuit();
-    if (forced) return;
-    if (!forfeited && result.baseTickets >= SHAKEDOWN_TARGET_TICKETS) {
+    if (!toast) return;
+    const cashAfter = state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
+    const cut = `(−$${((cashBefore - cashAfter) / 100).toFixed(2)})`;
+    if (passed) {
       sound.playWin();
-      hud.showToast(`Guard: "Nice score, kid. I didn't see nothin'."`, 5000);
+      hud.showToast(`${lead}Guard: "Nice score, kid. Processing fee." ${cut}`, 5000);
     } else {
       sound.playLose();
-      hud.showToast('Guard: "Weak. Hand over your wallet." (All cash confiscated)', 5000);
+      hud.showToast(`${lead}Guard: "Weak. Half your wallet, thanks." ${cut}`, 5000);
     }
   };
 
-  const startShakedown = (): void => {
+  /**
+   * Ends the escort exactly once: settles the shakedown, then returns every
+   * guard to patrol. A forced end (timer, shift end, restart) is silent;
+   * `lead` explains a flight or timeout.
+   */
+  const resolveEscort = (result: MinigameResult, forced: boolean, lead?: string): void => {
+    if (!escort) return;
+    const { slotIndex } = escort;
+    escort = null;
+    settleShakedown(
+      slotIndex,
+      result.baseTickets,
+      forced || !result.completedNaturally,
+      !forced || lead !== undefined,
+      lead,
+    );
+    guards?.endEscort();
+    guards?.clearPursuit();
+  };
+
+  /** Lead for a forced end of a playing escort, set only inside forfeitEscort. */
+  let escortForfeitLead: string | undefined;
+
+  /**
+   * Ends a walking or playing escort as a fail: timer expiry (toasted with
+   * `lead`, spec 3.7), shift end and restart (silent).
+   */
+  const forfeitEscort = (lead?: string): void => {
+    if (!escort) return;
+    escortForfeitLead = lead;
+    try {
+      // A playing escort settles through its overlay, exactly once.
+      if (escort.phase === 'playing' && stealth?.mode === 'shakedown') stealth.forfeit();
+      resolveEscort({ baseTickets: 0, completedNaturally: false }, true, lead);
+    } finally {
+      escortForfeitLead = undefined;
+    }
+  };
+
+  const startShakedown = (guardId: string): void => {
     const player = state.players[LOCAL_PLAYER_ID];
-    if (!player || state.phase !== 'shift' || mode !== 'walking') {
+    if (!player || state.phase !== 'shift' || mode !== 'walking' || escort || !world || !guards) {
       guards?.clearPursuit();
       return;
     }
@@ -1101,12 +1218,11 @@ async function bootstrap(): Promise<void> {
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
     if (!caught?.crime.shakedownActive) {
-      guards?.clearPursuit();
+      guards.clearPursuit();
       return;
     }
     const returnedCash = cashBefore - caught.cashCents;
     const returnedTickets = ticketsBefore - state.tickets;
-    const machineId = pickShakedownMachine(Math.random);
     sound.playLose();
     if (returnedCash > 0 || returnedTickets > 0) {
       hud.showToast(
@@ -1114,6 +1230,39 @@ async function bootstrap(): Promise<void> {
         5000,
       );
     }
+    // The nearest cabinet by the guards' walking distance.
+    const playerPos = world.getPlayerPosition();
+    const anchors = world.getCabinetAnchors();
+    const slotId = pickEscortCabinet(anchors.map((anchor) => ({
+      slotId: anchor.slotId,
+      distance: guards!.pathDistance(playerPos, anchor.position),
+    })));
+    const anchor = anchors.find((a) => a.slotId === slotId);
+    if (!slotId || !anchor) {
+      // Nowhere to play: an immediate fail, never a stuck escort.
+      settleShakedown(-1, 0, true, true);
+      guards.clearPursuit();
+      return;
+    }
+    npcManager?.shooFromCabinet(slotId);
+    guards.beginEscort(guardId);
+    escort = {
+      guardId,
+      slotId,
+      slotIndex: slotNumber(slotId),
+      machineId: anchor.machineId,
+      target: { x: anchor.position.x, z: anchor.position.z },
+      elapsed: 0,
+      phase: 'walking',
+    };
+  };
+
+  /** E on the escort cabinet: a free run on the record, settled by resolveEscort. */
+  const startEscortGame = (): void => {
+    if (!escort || escort.phase !== 'walking' || state.phase !== 'shift') return;
+    const { slotId, slotIndex, machineId } = escort;
+    escort.phase = 'playing';
+    sound.playUiClick();
     openStealth<MinigameResult>(
       'shakedown',
       { baseTickets: 0, completedNaturally: false },
@@ -1123,21 +1272,23 @@ async function bootstrap(): Promise<void> {
         const banner = document.createElement('div');
         banner.className = 'shakedown-banner';
         banner.setAttribute('role', 'status');
-        banner.textContent = shakedownBannerText(MACHINES[machineId].name);
+        banner.textContent = shakedownBannerText(MACHINES[machineId].name, state.cabinetRecords[slotIndex]);
         return {
           mount: (container) => {
             game.mount(container);
             container.append(banner);
+            world?.setLiveCabinetScreen(slotId, game.getDisplayCanvas());
           },
           update: (dt) => game.update(dt),
           handleEscape: () => game.handleEscape(),
           unmount: () => {
+            world?.setLiveCabinetScreen(slotId, null);
             banner.remove();
             game.unmount();
           },
         };
       },
-      settleShakedown,
+      (result, forced) => resolveEscort(result, forced, forced ? escortForfeitLead : undefined),
     );
   };
 
@@ -1151,6 +1302,7 @@ async function bootstrap(): Promise<void> {
 
   const handleShiftEnded = (): void => {
     forfeitStealth();
+    forfeitEscort();
     pickpocketHold.cancel();
     pickpocketTarget = null;
     guards?.clearPursuit();
@@ -1214,13 +1366,7 @@ async function bootstrap(): Promise<void> {
     const refundsBefore = playerBefore?.shiftStats.refundsTriggered ?? 0;
     const ticketsBefore = state.tickets;
 
-    applyAction({
-      type: 'RECORD_ARCADE_RESULT',
-      playerId: LOCAL_PLAYER_ID,
-      machineId,
-      baseTickets: result.baseTickets,
-      forfeited: !result.completedNaturally,
-    });
+    recordArcadeResult(machineId, result.baseTickets, !result.completedNaturally);
 
     const earned = state.tickets - ticketsBefore;
     if (earned > 0) {
@@ -1278,6 +1424,8 @@ async function bootstrap(): Promise<void> {
   const handleRestartRun = (): void => {
     sound.playUiClick();
     forfeitStealth();
+    // Before START_RUN: the guard and escort always clear (the dispatch only runs mid-shift).
+    forfeitEscort();
     pickpocketHold.cancel();
     pickpocketTarget = null;
     unmountActiveMinigame();
@@ -1479,6 +1627,7 @@ async function bootstrap(): Promise<void> {
   const lounge = createLounge(fixtures, minigameContainer, () => state, applyAction, () => closeLounge());
 
   function teardownLounge() {
+    setPlayerSeat(null);
     if (!lounge.isOpen()) return;
     lounge.unmount();
     world?.setCameraOverride(false);
@@ -1493,7 +1642,7 @@ async function bootstrap(): Promise<void> {
   rouletteTable3d = new RouletteTable3D(world.getRouletteTableObject());
   rouletteTable3d.registerDirectInteractables(world.getInteractableManager());
   world.getDiceTable().registerDirectInteractables(world.getInteractableManager());
-  // Customers get the restroom nodes; guards keep the arcade graph and never enter.
+  // Customers get every restroom node; guards get the common areas, never stall interiors.
   npcManager = await NpcManager.create(
     world.getScene(),
     world.assetRegistry,
@@ -1501,14 +1650,20 @@ async function bootstrap(): Promise<void> {
     world.getCabinetAnchors(),
     world.getLoanSharkObject(),
   );
+  npcCasino = { occupancy: seatOccupancy, spots: world.getCasinoSeatSpots() };
   await syncDailyCabinetLayout();
   guards = await SecurityGuardManager.create(
     world.getScene(),
     world.assetRegistry,
-    world.getNavigationGraph(),
+    world.getGuardNavigationGraph(),
     world.getInteractableManager(),
     startShakedown,
     shoutOnPursuit,
+    {
+      canOpen: isGuardOpenableDoor,
+      isOpen: (id) => world?.isDoorOpen(id) ?? false,
+      open: (id) => { world?.openDoorForGuard(id); },
+    },
   );
   guards.reset(state.shift);
   window.addEventListener('pagehide', () => {
@@ -1685,6 +1840,8 @@ async function bootstrap(): Promise<void> {
     }
 
     if (matchesAction(keyBindings, 'inventory', event.code)) {
+      // No outfit changes while Security walks you to the machine.
+      if (escort) return;
       if (mode === 'walking') {
         event.preventDefault();
         openInventory();
@@ -1704,6 +1861,22 @@ async function bootstrap(): Promise<void> {
     pickpocketHold.cancel();
 
     const hitId = currentHit.id;
+
+    if (escort) {
+      // Only the escort cabinet and the two outer restroom doors respond.
+      if (hitId === escort.slotId) {
+        startEscortGame();
+        return;
+      }
+      if (hitId !== 'restroom_door' && hitId !== 'south_restroom_door') {
+        sound.playLose();
+        hud.showToast(escortBlockedToast(), 2500);
+        return;
+      }
+    }
+
+    // A customer holds this casino seat: the player can never take it.
+    if (seatOccupancy.takenIds().has(hitId)) return;
 
     if (isStallMirrorId(hitId)) {
       openWardrobe();
@@ -1735,7 +1908,7 @@ async function bootstrap(): Promise<void> {
           const game = new ClawMachineMinigame((grabbed) => {
             forfeited = !grabbed && !inUpdate;
             finish(grabbed);
-          });
+          }, Math.random);
           return {
             mount: (container) => game.mount(container),
             update: (dt) => {
@@ -1814,7 +1987,10 @@ async function bootstrap(): Promise<void> {
         npcPockets.clear();
         guards?.reset(state.shift);
         sound.playShiftBell();
-        hud.showToast(nextManagerQuip('clockIn'), 5500);
+        hud.showToast(
+          `${nextManagerQuip('clockIn')} ${describeDailyChallenge(state.dailyChallenge)}`,
+          5500,
+        );
       } else if (state.phase === 'shift') {
         if (
           state.tickets >= state.quota ||
@@ -1884,6 +2060,7 @@ async function bootstrap(): Promise<void> {
         type: 'PAY_MACHINE_ENTRY',
         playerId: LOCAL_PLAYER_ID,
         machineId,
+        slotIndex: slotId ? slotNumber(slotId) : undefined,
       });
 
       if (!state.players[LOCAL_PLAYER_ID]?.activeMachine) {
@@ -1953,6 +2130,7 @@ async function bootstrap(): Promise<void> {
         camera.position.copy(pose.cameraPos);
         camera.lookAt(pose.lookAt);
       }
+      setPlayerSeat(hitId);
       lounge.open(game, boardIndex);
       return;
     }
@@ -1972,6 +2150,7 @@ async function bootstrap(): Promise<void> {
 
       sound.playUiClick();
       setMode('blackjack');
+      setPlayerSeat(hitId);
       world?.exitPointerLock();
 
       if (anchor && seatedTable && world) {
@@ -2129,6 +2308,7 @@ async function bootstrap(): Promise<void> {
 
       sound.playUiClick();
       setMode('roulette');
+      setPlayerSeat(hitId);
       world?.exitPointerLock();
 
       if (anchor && seatedTable && world) {
@@ -2169,6 +2349,7 @@ async function bootstrap(): Promise<void> {
 
       sound.playUiClick();
       setMode('baccarat');
+      setPlayerSeat(hitId);
       world?.exitPointerLock();
 
       if (anchor && seatedTable && world) {
@@ -2194,6 +2375,7 @@ async function bootstrap(): Promise<void> {
 
       sound.playUiClick();
       setMode('high_low_dice');
+      setPlayerSeat(hitId);
       world?.exitPointerLock();
 
       if (anchor && seatedTable && world) {
@@ -2216,6 +2398,7 @@ async function bootstrap(): Promise<void> {
       activeSlotId = hitId;
       sound.playUiClick();
       setMode('slots');
+      setPlayerSeat(hitId);
       world?.exitPointerLock();
 
       slotsView.mount(
@@ -2235,6 +2418,8 @@ async function bootstrap(): Promise<void> {
   let lastTime = performance.now();
   // Drives the arcade TV card rotation; frozen while paused.
   let tvElapsed = 0;
+  // The escort's HUD objective line, refreshed each walking frame.
+  let escortObjective: { text: string; bearingRad: number | null } | null = null;
 
   const tick = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
@@ -2257,19 +2442,15 @@ async function bootstrap(): Promise<void> {
     if (state.phase === 'shift' && mode !== 'pause' && mode !== 'title') {
       // Critical timer-expiry ordering: finalize active arcade/casino state before TICK_TIMER hits 0
       if (state.timeRemainingSeconds - dt <= 0) {
-        // Claw cancels and a running shakedown forfeits before the shift settles.
+        // The escort (walking or playing) fails with its toast while the shift
+        // still runs; then the claw cancels before the shift settles.
+        forfeitEscort("Shift's over! ");
         forfeitStealth();
         if (activeMinigame && activeMachineId) {
           const finishedMachineId = activeMachineId;
           const forced = activeMinigame.forceEnd();
           unmountActiveMinigame();
-          applyAction({
-            type: 'RECORD_ARCADE_RESULT',
-            playerId: LOCAL_PLAYER_ID,
-            machineId: finishedMachineId,
-            baseTickets: forced.baseTickets,
-            forfeited: false,
-          });
+          recordArcadeResult(finishedMachineId, forced.baseTickets, false);
         }
 
         teardownLounge();
@@ -2313,6 +2494,8 @@ async function bootstrap(): Promise<void> {
       blackjackTable3d?.update(dt);
       rouletteTable3d?.update(dt);
       if (npcManager) {
+        // Belt and braces: whatever closed the seat, the player only holds it while seated.
+        if (playerSeatId !== null && !PLAYER_SEAT_MODES.has(mode)) setPlayerSeat(null);
         const playerStall = world.getPlayerStallState(world.getPlayerPosition());
         // insideStall always names a stall door, never an outer one.
         stallOccupancy.setPlayerStall(
@@ -2323,14 +2506,35 @@ async function bootstrap(): Promise<void> {
           world.getPlayerPosition(),
           guards?.getAgents() ?? [],
         );
-        npcManager.update(dt, activeCabinetSlotId ?? activeMachineId, npcRestroom);
+        const finishedSlots = npcManager.update(
+          dt,
+          // The escort cabinet stays clear for the caught player.
+          activeCabinetSlotId ?? activeMachineId ?? escort?.slotId ?? null,
+          npcRestroom,
+          npcCasino ?? undefined,
+        );
+        if (state.phase === 'shift') {
+          for (const slotId of finishedSlots) {
+            applyAction({
+              type: 'NPC_MACHINE_SESSION',
+              slotIndex: slotNumber(slotId),
+            });
+          }
+        }
       }
+
+      world.setCabinetRecords(
+        state.cabinetRecords,
+        state.machineSlotAssignment,
+        state.dailyChallenge.awarded ? null : state.dailyChallenge.machineId,
+      );
 
       currentHit = world.update(
         dt,
         state,
         {
           occupiedMachines: npcManager?.getOccupiedMachines(),
+          takenSeats: seatOccupancy.takenIds(),
           rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
           diceRolling: world.getDiceTable().isRolling(),
         },
@@ -2344,6 +2548,35 @@ async function bootstrap(): Promise<void> {
         guards.update(dt, eye, isOutfitWanted());
       }
 
+      // Escort walk: Pause and overlays freeze the clock; fleeing or the
+      // clock running out fails the shakedown.
+      escortObjective = null;
+      if (escort && escort.phase === 'walking' && mode === 'walking' && state.phase === 'shift') {
+        escort.elapsed += dt;
+        const playerPos = world.getPlayerPosition();
+        const escortGuard = guards?.getEscortGuard() ?? null;
+        const status = escortStatus({
+          playerToGuardM: escortGuard
+            ? Math.hypot(escortGuard.x - playerPos.x, escortGuard.z - playerPos.z)
+            : Infinity,
+          elapsedS: escort.elapsed,
+        });
+        if (status === 'fled') {
+          resolveEscort({ baseTickets: 0, completedNaturally: false }, true, 'You walked away from Security! ');
+        } else if (status === 'timeout') {
+          resolveEscort({ baseTickets: 0, completedNaturally: false }, true, 'Too slow — Security lost patience. ');
+        } else {
+          escortObjective = {
+            text: formatPrompt(escortObjectiveText(MACHINES[escort.machineId].name), keyBindings),
+            bearingRad: escortBearingRad(
+              world.getCamera().getWorldDirection(new Vector3()),
+              playerPos,
+              escort.target,
+            ),
+          };
+        }
+      }
+
       pickpocketTarget = null;
       if (mode === 'walking' && state.phase === 'shift') {
         const stall = world.getPlayerStallState(world.getPlayerPosition());
@@ -2351,10 +2584,12 @@ async function bootstrap(): Promise<void> {
         const changeHint = wardrobe
           ? stallChangeHint(stall.insideStall, wardrobe, keyLabel(keyBindings.inventory))
           : null;
-        if (changeHint) stallHint = changeHint;
+        // The inventory is locked during an escort, so no change hint.
+        if (changeHint && !escort) stallHint = changeHint;
         currentHit = getStallMirrorHit(stall.insideStall ? stall.doorId : null, currentHit);
         const crime = state.players[LOCAL_PLAYER_ID]?.crime;
-        if (npcManager && crime && !currentHit?.actionable) {
+        // No pickpocketing while escorted.
+        if (npcManager && crime && !escort && !currentHit?.actionable) {
           const target = npcManager.findPickpocketTarget(
             eye,
             world.getCamera().getWorldDirection(new Vector3()),
@@ -2362,12 +2597,12 @@ async function bootstrap(): Promise<void> {
             new Set(crime.pickpocketedNpcIds),
           );
           if (target) {
-            pickpocketTarget = { id: target.id, distracted: target.isPlayingMachine };
+            pickpocketTarget = { id: target.id, distracted: target.distracted };
           }
         }
       }
       const holdTarget = pickpocketTarget;
-      if (pickpocketHold.update(dt, eKeyHeld && mode === 'walking', holdTarget?.id ?? null) && holdTarget) {
+      if (pickpocketHold.update(dt, eKeyHeld && mode === 'walking' && !escort, holdTarget?.id ?? null) && holdTarget) {
         startPickpocket(holdTarget.id, holdTarget.distracted);
       }
       rouletteTable3d?.setHighlightedBetId(
@@ -2379,20 +2614,29 @@ async function bootstrap(): Promise<void> {
       if (mode !== 'pause' && mode !== 'title') tvElapsed += dt;
       world.setTvFeed(tvFeed(state, LOCAL_PLAYER_ID, {
         pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
+        escorted: escort !== null,
         elapsedSeconds: tvElapsed,
       }));
       world.render();
     }
 
+    // While escorted, the escort cabinet shows the record to beat and every
+    // other target except the outer restroom doors is muted.
+    const escortHit = !!escort && currentHit?.id === escort.slotId;
+    const escortBlocked = !!escort && !!currentHit && !escortHit &&
+      currentHit.id !== 'restroom_door' && currentHit.id !== 'south_restroom_door';
     const rawPrompt =
       mode === 'walking'
         ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted) : null) ??
+          (escort && escortHit ? escortCabinetPrompt(state.cabinetRecords[escort.slotIndex] ?? 0) : null) ??
           currentHit?.prompt ??
           (world && !world.isPointerLocked() ? 'Click to look around' : null)
         : null;
     const promptText = rawPrompt === null ? null : formatPrompt(rawPrompt, keyBindings);
     const promptActionable =
-      mode === 'walking' ? !!pickpocketTarget || (currentHit?.actionable ?? false) : false;
+      mode === 'walking'
+        ? !!pickpocketTarget || escortHit || (!escortBlocked && (currentHit?.actionable ?? false))
+        : false;
 
     let cashOverrideCents: number | undefined;
     if (rouletteTable3d?.isSpinning() && player) {
@@ -2422,6 +2666,7 @@ async function bootstrap(): Promise<void> {
       pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
       holdProgress: pickpocketHold.progress,
       hint: stallHint,
+      objective: mode === 'walking' ? escortObjective : null,
     });
 
     requestAnimationFrame(tick);

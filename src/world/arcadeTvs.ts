@@ -4,24 +4,58 @@ import { DISGUISES, type DisguisePalette } from '../sim/wardrobe';
 import { buildHumanoid } from './assets';
 import { tvCardKey, type TvCard, type TvFeed } from './tvContent';
 
-export interface TvPlacement {
-  id: string;
-  /** Screen centre. */
+/**
+ * A TV mount. A `ceiling_pair` hangs two screens back to back (facing `rotY`
+ * and `rotY + PI`) from a drop pole, centred at `screenY`; a `wall_arm` holds
+ * one screen centred at (x, y, z) facing `rotY` (0 faces +Z), its arm
+ * reaching back to a wall plate WALL_PLATE_FACE metres behind the screen.
+ */
+export type TvMount =
+  | { id: string; kind: 'ceiling_pair'; x: number; z: number; rotY: number; screenY: number }
+  | { id: string; kind: 'wall_arm'; x: number; y: number; z: number; rotY: number };
+
+/** One screen's centre and facing yaw, before the downward tilt. */
+export interface TvScreenPose {
   x: number;
   y: number;
   z: number;
-  /** Yaw of the screen's facing direction (0 faces +Z). */
   rotY: number;
 }
 
 export const TV_CANVAS_WIDTH = 512;
 export const TV_CANVAS_HEIGHT = 288;
-export const TV_BEZEL = { width: 1.28, height: 0.76, depth: 0.08 } as const;
-const SCREEN_W = 1.2;
-const SCREEN_H = 0.675;
-const PORTRAIT_SIZE = 0.36;
-const PORTRAIT_X = -0.33;
-const PORTRAIT_Y = 0.02;
+/** Visible screen, 16:9 like the 512x288 canvas. */
+export const TV_SCREEN = { width: 1.5, height: 0.85 } as const;
+/** Bezel border and depth: the glossy black bezel box is 1.58 x 0.93 x 0.06. */
+export const TV_BEZEL = { border: 0.04, depth: 0.06 } as const;
+export const TV_BEZEL_WIDTH = TV_SCREEN.width + 2 * TV_BEZEL.border;
+export const TV_BEZEL_HEIGHT = TV_SCREEN.height + 2 * TV_BEZEL.border;
+/** Every screen is pitched down toward the floor by this much. */
+export const TV_TILT_RAD = 8 * Math.PI / 180;
+/** The ceiling the drop poles hang from (matches scene ROOM_HEIGHT). */
+export const TV_CEILING_Y = 5.0;
+/** Distance from a pair's pole axis to each screen centre (back-to-back gap). */
+const PAIR_OFFSET = 0.2;
+const YOKE = { y: 0.5, width: 0.08, height: 0.05, depth: 2 * PAIR_OFFSET + 0.06 } as const;
+/** Housing top-rear (after tilt) up to the yoke underside, one link per screen. */
+const LINK = { bottom: 0.29, z: PAIR_OFFSET - 0.03 } as const;
+const POLE_RADIUS = 0.03;
+/**
+ * Wall arm: the plate's front face sits this far behind the screen centre, so
+ * a wall-arm screen centre goes WALL_PLATE_FACE + 0.02 (plate depth) out from
+ * the wall face for the plate to sit flush on it.
+ */
+const WALL_PLATE_FACE = 0.31;
+const WALL_ARM_LENGTH = 0.25;
+const HOUSING = { width: 1.2, height: 0.6, depth: 0.08 } as const;
+const SCREEN_Z = TV_BEZEL.depth / 2 + 0.001;
+const SCREEN_W = TV_SCREEN.width;
+const SCREEN_H = TV_SCREEN.height;
+/** The portrait overlay, scaled 1.25x with the screen (was 0.36 on a 1.2 m screen). */
+const PORTRAIT_SIZE = 0.45;
+const PORTRAIT_X = -0.4125;
+const PORTRAIT_Y = 0.025;
+const BOTTOM_BORDER_Y = -(SCREEN_H / 2 + TV_BEZEL.border / 2);
 
 /** The canvas region behind the portrait overlay plane. */
 const FRAME = {
@@ -30,6 +64,17 @@ const FRAME = {
   w: (PORTRAIT_SIZE / SCREEN_W) * TV_CANVAS_WIDTH,
   h: (PORTRAIT_SIZE / SCREEN_H) * TV_CANVAS_HEIGHT,
 };
+
+/** Each screen of a mount, in build order: a pair's front (rotY) then back (rotY + PI). */
+export function tvMountScreens(mount: TvMount): TvScreenPose[] {
+  if (mount.kind === 'wall_arm') return [{ x: mount.x, y: mount.y, z: mount.z, rotY: mount.rotY }];
+  const dx = Math.sin(mount.rotY) * PAIR_OFFSET;
+  const dz = Math.cos(mount.rotY) * PAIR_OFFSET;
+  return [
+    { x: mount.x + dx, y: mount.screenY, z: mount.z + dz, rotY: mount.rotY },
+    { x: mount.x - dx, y: mount.screenY, z: mount.z - dz, rotY: mount.rotY + Math.PI },
+  ];
+}
 
 function disposeTree(root: THREE.Object3D): void {
   const resources = new Set<{ dispose: () => void }>();
@@ -156,6 +201,23 @@ export class TvPortraitRenderer {
   }
 }
 
+/** Adds a named mesh at a local position under `parent` and returns it. */
+function addMesh(
+  parent: THREE.Object3D,
+  name: string,
+  geometry: THREE.BufferGeometry,
+  material: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = name;
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
 interface TvEntry {
   group: THREE.Group;
   ctx: CanvasRenderingContext2D;
@@ -183,34 +245,93 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
 }
 
 /**
- * The arcade's wall and pillar TVs. Each TV owns a 512x288 canvas that is
- * redrawn only when its card key changes; wanted cards also show a shared
- * portrait overlay backed by the TvPortraitRenderer's render target.
+ * The arcade's ceiling-hung and wall-arm TVs. Each screen owns a 512x288
+ * canvas that is redrawn only when its card key changes; wanted cards also
+ * show a shared portrait overlay backed by the TvPortraitRenderer's render
+ * target. Every other geometry and material is created once per manager.
  */
 export class ArcadeTvManager {
   private readonly tvs: TvEntry[] = [];
+  private readonly mounts: THREE.Group[] = [];
   private lastPortrait: DisguiseId | null = null;
-  private readonly bezelGeometry = new THREE.BoxGeometry(TV_BEZEL.width, TV_BEZEL.height, TV_BEZEL.depth);
-  private readonly screenGeometry = new THREE.PlaneGeometry(SCREEN_W, SCREEN_H);
-  private readonly overlayGeometry = new THREE.PlaneGeometry(PORTRAIT_SIZE, PORTRAIT_SIZE);
-  private readonly mountGeometry = new THREE.BoxGeometry(0.36, 0.22, 0.02);
-  private readonly bezelMaterial = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.45, metalness: 0.4 });
-  private readonly mountMaterial = new THREE.MeshStandardMaterial({ color: 0x2a2d36, roughness: 0.6, metalness: 0.6 });
-  private readonly overlayMaterial: THREE.MeshBasicMaterial;
+  private readonly geometries = {
+    bezel: new THREE.BoxGeometry(TV_BEZEL_WIDTH, TV_BEZEL_HEIGHT, TV_BEZEL.depth),
+    screen: new THREE.PlaneGeometry(SCREEN_W, SCREEN_H),
+    overlay: new THREE.PlaneGeometry(PORTRAIT_SIZE, PORTRAIT_SIZE),
+    housing: new THREE.BoxGeometry(HOUSING.width, HOUSING.height, HOUSING.depth),
+    vent: new THREE.BoxGeometry(0.9, 0.025, 0.004),
+    badge: new THREE.PlaneGeometry(0.12, 0.03),
+    led: new THREE.BoxGeometry(0.012, 0.012, 0.012),
+    /** Unit-height pole, scaled to each drop. */
+    pole: new THREE.CylinderGeometry(POLE_RADIUS, POLE_RADIUS, 1, 12),
+    canopy: new THREE.CylinderGeometry(0.09, 0.09, 0.03, 16),
+    yoke: new THREE.BoxGeometry(YOKE.width, YOKE.height, YOKE.depth),
+    link: new THREE.BoxGeometry(0.05, YOKE.y - YOKE.height / 2 - LINK.bottom, 0.04),
+    plate: new THREE.BoxGeometry(0.3, 0.3, 0.02),
+    arm: new THREE.BoxGeometry(0.06, 0.06, WALL_ARM_LENGTH),
+  };
+  private readonly materials = {
+    bezel: new THREE.MeshStandardMaterial({ color: 0x0b0c10, roughness: 0.25, metalness: 0.3 }),
+    glass: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.06, depthWrite: false }),
+    housing: new THREE.MeshStandardMaterial({ color: 0x15171d, roughness: 0.6, metalness: 0.2 }),
+    vent: new THREE.MeshStandardMaterial({ color: 0x030304, roughness: 0.9, metalness: 0 }),
+    badge: new THREE.MeshBasicMaterial({ color: 0x9aa0ab }),
+    led: new THREE.MeshStandardMaterial({ color: 0x330000, emissive: 0xff2020, emissiveIntensity: 1.6 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x2a2d36, roughness: 0.5, metalness: 0.7 }),
+    overlay: new THREE.MeshBasicMaterial(),
+  };
 
   constructor(private readonly portrait: TvPortraitRenderer | null) {
-    this.overlayMaterial = new THREE.MeshBasicMaterial({ map: portrait?.texture ?? null });
+    this.materials.overlay.map = portrait?.texture ?? null;
   }
 
-  addTv(placement: TvPlacement): THREE.Group {
+  /**
+   * Builds a mount group (named `mount.id`) with its screens, named `tv_<n>`
+   * in the order they join the internal list (the order `update` reads cards).
+   */
+  addMount(mount: TvMount): THREE.Group {
     const group = new THREE.Group();
-    group.name = placement.id;
-    group.position.set(placement.x, placement.y, placement.z);
-    group.rotation.y = placement.rotY;
+    group.name = mount.id;
+    const g = this.geometries;
+    const m = this.materials;
+    const add = addMesh.bind(null, group);
 
-    const bezel = new THREE.Mesh(this.bezelGeometry, this.bezelMaterial);
-    bezel.name = 'tv_bezel';
-    group.add(bezel);
+    if (mount.kind === 'ceiling_pair') {
+      group.position.set(mount.x, mount.screenY, mount.z);
+      group.rotation.y = mount.rotY;
+      const poleBottom = YOKE.y + YOKE.height / 2;
+      const poleTop = TV_CEILING_Y - mount.screenY;
+      const pole = add('tv_pole', g.pole, m.metal, 0, (poleTop + poleBottom) / 2, 0);
+      pole.scale.y = poleTop - poleBottom;
+      add('tv_canopy', g.canopy, m.metal, 0, poleTop - 0.015, 0);
+      add('tv_yoke', g.yoke, m.metal, 0, YOKE.y, 0);
+      const linkY = (LINK.bottom + YOKE.y - YOKE.height / 2) / 2;
+      add('tv_link', g.link, m.metal, 0, linkY, LINK.z);
+      add('tv_link', g.link, m.metal, 0, linkY, -LINK.z);
+      group.add(this.buildScreen(0, PAIR_OFFSET, 0));
+      group.add(this.buildScreen(0, -PAIR_OFFSET, Math.PI));
+    } else {
+      group.position.set(mount.x, mount.y, mount.z);
+      group.rotation.y = mount.rotY;
+      add('tv_wall_plate', g.plate, m.metal, 0, 0, -WALL_PLATE_FACE - 0.01);
+      add('tv_arm', g.arm, m.metal, 0, 0, -WALL_PLATE_FACE + WALL_ARM_LENGTH / 2);
+      group.add(this.buildScreen(0, 0, 0));
+    }
+    this.mounts.push(group);
+    return group;
+  }
+
+  /** One screen unit facing local +Z after `yaw`, pitched down by TV_TILT_RAD about its centre. */
+  private buildScreen(x: number, z: number, yaw: number): THREE.Group {
+    const g = this.geometries;
+    const m = this.materials;
+    const unit = new THREE.Group();
+    unit.name = `tv_${this.tvs.length}`;
+    unit.position.set(x, 0, z);
+    unit.rotation.set(TV_TILT_RAD, yaw, 0, 'YXZ');
+    const add = addMesh.bind(null, unit);
+
+    add('tv_bezel', g.bezel, m.bezel, 0, 0, 0);
 
     const canvas = document.createElement('canvas');
     canvas.width = TV_CANVAS_WIDTH;
@@ -218,32 +339,29 @@ export class ArcadeTvManager {
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const screenMaterial = new THREE.MeshBasicMaterial({ map: texture });
-    const screen = new THREE.Mesh(this.screenGeometry, screenMaterial);
-    screen.name = 'tv_screen';
-    screen.position.z = 0.041;
-    group.add(screen);
+    add('tv_screen', g.screen, screenMaterial, 0, 0, SCREEN_Z);
 
-    const overlay = new THREE.Mesh(this.overlayGeometry, this.overlayMaterial);
-    overlay.name = 'tv_portrait';
-    overlay.position.set(PORTRAIT_X, PORTRAIT_Y, 0.043);
+    const overlay = add('tv_portrait', g.overlay, m.overlay, PORTRAIT_X, PORTRAIT_Y, SCREEN_Z + 0.001);
     overlay.visible = false;
-    group.add(overlay);
+    add('tv_glass', g.screen, m.glass, 0, 0, SCREEN_Z + 0.002);
 
-    // Bracket between the bezel back and its pillar or wall.
-    const mount = new THREE.Mesh(this.mountGeometry, this.mountMaterial);
-    mount.name = 'tv_mount';
-    mount.position.z = -TV_BEZEL.depth / 2 - 0.01;
-    group.add(mount);
+    const housingZ = -TV_BEZEL.depth / 2 - HOUSING.depth / 2;
+    add('tv_housing', g.housing, m.housing, 0, 0, housingZ);
+    for (let k = 0; k < 5; k++) {
+      add('tv_vent', g.vent, m.vent, 0, -0.2 + k * 0.1, housingZ - HOUSING.depth / 2 - 0.002);
+    }
+    add('tv_badge', g.badge, m.badge, 0, BOTTOM_BORDER_Y, SCREEN_Z);
+    add('tv_led', g.led, m.led, TV_SCREEN.width / 2 - 0.04, BOTTOM_BORDER_Y, TV_BEZEL.depth / 2 + 0.003);
 
     this.tvs.push({
-      group,
+      group: unit,
       ctx: canvas.getContext('2d')!,
       texture,
       screenMaterial,
       overlay,
       lastKey: null,
     });
-    return group;
+    return unit;
   }
 
   update(feed: TvFeed): void {
@@ -267,16 +385,14 @@ export class ArcadeTvManager {
   }
 
   dispose(): void {
+    for (const mount of this.mounts) mount.removeFromParent();
+    this.mounts.length = 0;
     for (const tv of this.tvs) {
-      tv.group.removeFromParent();
       tv.texture.dispose();
       tv.screenMaterial.dispose();
     }
     this.tvs.length = 0;
-    for (const res of [
-      this.bezelGeometry, this.screenGeometry, this.overlayGeometry, this.mountGeometry,
-      this.bezelMaterial, this.mountMaterial, this.overlayMaterial,
-    ]) res.dispose();
+    for (const res of [...Object.values(this.geometries), ...Object.values(this.materials)]) res.dispose();
     this.portrait?.dispose();
   }
 }

@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { PickpocketMinigame } from '../../src/minigames/pickpocket';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { pickpocketZones } from '../../src/sim/crime';
 import { createInitialState } from '../../src/sim/engine';
 import { HudView } from '../../src/ui/hud';
 import { WardrobeModal } from '../../src/ui/wardrobeModal';
@@ -16,27 +17,29 @@ function setup() {
 
 const options = { pocket: { kind: 'tickets' as const, amount: 100 }, distracted: false, stickyFingersLevel: 0 };
 
-it.each([[0, 10], [1, 25], [2, 50]])('awards the level %i cap once', (stickyFingersLevel, cap) => {
+it.each([0, 1, 2])('awards the centre prize once at level %i', (stickyFingersLevel) => {
   const { host, stop } = setup();
   const finish = vi.fn();
   const game = new PickpocketMinigame({ ...options, stickyFingersLevel }, finish);
   game.mount(host);
-  game.update(50 / 140);
+  game.update(50 / pickpocketZones(false, stickyFingersLevel).markerSpeed);
   stop();
   game.handleEscape();
   stop();
-  expect(finish).toHaveBeenCalledExactlyOnceWith(cap);
+  expect(finish).toHaveBeenCalledExactlyOnceWith(50);
 });
 
 it.each([
-  // Normal sweep 140%/s: half zones are 28-44% and 56-72%.
-  [false, 0, 35 / 140, 5],
-  [false, 2, 35 / 140, 25],
-  [false, 1, 135 / 140, 12], // on the return sweep at 65%
-  [false, 0, 50 / 140, 10], // full cap between the half zones
-  // Distracted sweep 90%/s: half zones are 18-34% and 66-82%.
-  [true, 0, 25 / 90, 5],
-  [true, 2, 70 / 90, 25],
+  // Normal sweep 140%/s: 25% bands are 28-44% and 56-72%.
+  [false, 0, 35 / 140, 25],
+  [false, 0, 50 / 140, 50],
+  [false, 0, 135 / 140, 25], // on the return sweep at 65%
+  [false, 0, 20 / 140, 0],
+  // Level 2 sweeps 98%/s: bands are 17-41% and 59-83%.
+  [false, 2, 20 / 98, 25],
+  // Distracted sweep 90%/s: bands are 18-34% and 66-82%.
+  [true, 0, 25 / 90, 25],
+  [true, 0, 40 / 90, 50],
 ])('times a grab (distracted %s, level %i, %fs) to %i%%', (distracted, stickyFingersLevel, seconds, prize) => {
   const { host, stop } = setup();
   const finish = vi.fn();
@@ -47,18 +50,44 @@ it.each([
   expect(finish).toHaveBeenCalledExactlyOnceWith(prize);
 });
 
-it('widens safe and top zones and slows the distracted sweep', () => {
+it('labels the zones and widens them for distracted targets', () => {
   for (const distracted of [false, true]) {
     const { host, stop, container } = setup();
     const finish = vi.fn();
     const game = new PickpocketMinigame({ ...options, distracted }, finish);
     game.mount(host);
     const track = container.findOne(el => el.className === 'pocket-track')!;
+    expect(track.children.slice(0, 5).map(el => el.textContent)).toEqual(['Busted', '25%', '50%', '25%', 'Busted']);
     expect(track.children[0].style.width).toBe(distracted ? '18%' : '28%');
     expect(track.children[2].style.width).toBe(distracted ? '32%' : '12%');
     game.update(0.55);
     stop();
-    expect(finish).toHaveBeenCalledWith(distracted ? 10 : 0);
+    expect(finish).toHaveBeenCalledWith(distracted ? 50 : 0);
+  }
+});
+
+it.each([
+  [1, ['', '25%', '50%', '25%', '']],
+  [2, ['', '25%', '50%', '25%', '']],
+])('drops labels from zones too narrow to hold them (distracted, level %i)', (stickyFingersLevel, labels) => {
+  const { host, container } = setup();
+  const game = new PickpocketMinigame({ ...options, distracted: true, stickyFingersLevel }, vi.fn());
+  game.mount(host);
+  const spans = container.findOne(el => el.className === 'pocket-track')!.children.slice(0, 5);
+  expect(spans.map(el => el.textContent)).toEqual(labels);
+  expect(spans.reduce((sum, el) => sum + parseFloat(el.style.width!), 0)).toBeCloseTo(100);
+  game.unmount();
+});
+
+it('slows the marker with Sticky Fingers', () => {
+  for (const [stickyFingersLevel, left] of [[0, 14], [2, 9.8]]) {
+    const { host, container } = setup();
+    const game = new PickpocketMinigame({ ...options, stickyFingersLevel }, vi.fn());
+    game.mount(host);
+    game.update(0.1);
+    const track = container.findOne(el => el.className === 'pocket-track')!;
+    expect(parseFloat((track.children[5].style as unknown as { left: string }).left)).toBeCloseTo(left);
+    game.unmount();
   }
 });
 

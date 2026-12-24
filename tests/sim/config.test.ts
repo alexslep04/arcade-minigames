@@ -33,21 +33,21 @@ describe('sim config', () => {
   });
 
   it('matches V2C steeper quota and budget table for shifts 1-10', () => {
-    expect(getShiftSchedule(1)).toEqual({ baseBudgetCents: 1000, quota: 500 });
-    expect(getShiftSchedule(2)).toEqual({ baseBudgetCents: 1000, quota: 750 });
-    expect(getShiftSchedule(3)).toEqual({ baseBudgetCents: 1100, quota: 1150 });
-    expect(getShiftSchedule(4)).toEqual({ baseBudgetCents: 1100, quota: 1700 });
-    expect(getShiftSchedule(5)).toEqual({ baseBudgetCents: 1200, quota: 2450 });
-    expect(getShiftSchedule(6)).toEqual({ baseBudgetCents: 1200, quota: 3500 });
-    expect(getShiftSchedule(7)).toEqual({ baseBudgetCents: 1300, quota: 5000 });
-    expect(getShiftSchedule(8)).toEqual({ baseBudgetCents: 1300, quota: 7000 });
-    expect(getShiftSchedule(9)).toEqual({ baseBudgetCents: 1400, quota: 9800 });
-    expect(getShiftSchedule(10)).toEqual({ baseBudgetCents: 1500, quota: 13500 });
+    expect(getShiftSchedule(1)).toEqual({ baseBudgetCents: 500, quota: 500 });
+    expect(getShiftSchedule(2)).toEqual({ baseBudgetCents: 500, quota: 750 });
+    expect(getShiftSchedule(3)).toEqual({ baseBudgetCents: 550, quota: 1150 });
+    expect(getShiftSchedule(4)).toEqual({ baseBudgetCents: 550, quota: 1700 });
+    expect(getShiftSchedule(5)).toEqual({ baseBudgetCents: 600, quota: 2450 });
+    expect(getShiftSchedule(6)).toEqual({ baseBudgetCents: 600, quota: 3500 });
+    expect(getShiftSchedule(7)).toEqual({ baseBudgetCents: 650, quota: 5000 });
+    expect(getShiftSchedule(8)).toEqual({ baseBudgetCents: 650, quota: 7000 });
+    expect(getShiftSchedule(9)).toEqual({ baseBudgetCents: 700, quota: 9800 });
+    expect(getShiftSchedule(10)).toEqual({ baseBudgetCents: 750, quota: 13500 });
   });
 
-  it('scales shifts 11+ by +$1 every even shift and 1.38x quota rounded to nearest 50', () => {
-    expect(getShiftSchedule(11)).toEqual({ baseBudgetCents: 1500, quota: 18650 });
-    expect(getShiftSchedule(12)).toEqual({ baseBudgetCents: 1600, quota: 25750 });
+  it('scales shifts 11+ by +$0.50 every even shift and 1.38x quota rounded to nearest 50', () => {
+    expect(getShiftSchedule(11)).toEqual({ baseBudgetCents: 750, quota: 18650 });
+    expect(getShiftSchedule(12)).toEqual({ baseBudgetCents: 800, quota: 25750 });
   });
 
   it('defines V2C steeper upgrade cost curves verbatim', () => {
@@ -81,10 +81,10 @@ describe('sim config', () => {
     });
   });
 
-  it('defines all 20 skill-based arcade machines at $1.00 base cost with 2 cabinets each (40 slots) and 1-life Brick Breaker default', () => {
+  it('defines all 20 skill-based arcade machines at $1.00 base cost with 2 cabinets each plus 2 extra copies (42 slots) and 1-life Brick Breaker default', () => {
     expect(ALL_MACHINE_IDS).toHaveLength(20);
     expect(CABINETS_PER_MACHINE).toBe(2);
-    expect(TOTAL_ARCADE_CABINET_SLOTS).toBe(40);
+    expect(TOTAL_ARCADE_CABINET_SLOTS).toBe(42);
     expect(ALL_MACHINE_IDS).toEqual([
       'snake',
       'brick_breaker',

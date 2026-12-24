@@ -34,11 +34,26 @@ import {
   type SlotInteractableId,
 } from './interactables';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { ArcadeTvManager, TV_BEZEL, TvPortraitRenderer, type TvPlacement } from './arcadeTvs';
+import { CabinetRecordPlates, RECORD_PLATE_FLAG } from './cabinetRecordPlates';
+import {
+  ArcadeTvManager,
+  TV_BEZEL,
+  TV_BEZEL_HEIGHT,
+  TV_BEZEL_WIDTH,
+  TvPortraitRenderer,
+  tvMountScreens,
+  type TvMount,
+} from './arcadeTvs';
 import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import type { WaypointNode } from './npcs';
+import {
+  CASINO_PLINKO_STAND_X,
+  CASINO_SLOT_STAND_X,
+  createCasinoSeatSpot,
+  type CasinoSeatSpot,
+} from './casinoSeats';
 import { PhysicsWorld } from './physics';
 import {
   OUTER_DOOR_NPC_RADIUS_M,
@@ -62,7 +77,7 @@ import {
 
 /**
  * Builds the symmetric, collision-free navigable waypoint graph covering the
- * 62m x 46m dense 40-cabinet mega-arcade: North Grand Lobby, Central Retro
+ * 62m x 46m dense 42-cabinet mega-arcade: North Grand Lobby, Central Retro
  * Arcade Hall, South Arcade Lounge, Reclaimed West Arcade Wing (with exterior
  * Restroom annex doorway at x = -31.0, z ∈ [-11.4, -9.6]), The Token Tap Bar,
  * and the East Corridor archway (x ∈ [13, 17], z ∈ [-3, 3]) as the sole
@@ -137,9 +152,9 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
 }
 
 /**
- * The arcade graph plus customer-only restroom nodes (indices 37-58) in the
- * West and South annexes. Guards never use this graph: they keep
- * createArcadeNavigationGraph() and so never path into a restroom.
+ * The arcade graph plus customer restroom nodes (indices 37-58) in the West
+ * and South annexes. Guards use createGuardNavigationGraph(), which drops the
+ * stall interiors.
  * Per annex (West layout frame): entry E, a spine S0-S4 beside the stall
  * doors (E links to S2 and S3) and one stall interior T_k per stall, linked
  * only to S_k. Coordinates clear the vanity, partitions and toilets.
@@ -171,6 +186,30 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
     });
   }
   return nodes;
+}
+
+/**
+ * The guard graph: the arcade graph (0-36) plus each annex's entry and spine
+ * (West 37-42, South 43-48), re-indexed from the customer graph with their
+ * zone tags. Stall interiors are left out, so guards never path into a stall.
+ */
+export function createGuardNavigationGraph(): WaypointNode[] {
+  const customer = createCustomerNavigationGraph();
+  const remap = new Map<number, number>();
+  customer.forEach((node, i) => {
+    if (!node.stallId) remap.set(i, remap.size);
+  });
+  return customer.filter(node => !node.stallId).map(node => ({
+    x: node.x,
+    z: node.z,
+    neighbors: node.neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!),
+    ...(node.zone ? { zone: node.zone } : {}),
+  }));
+}
+
+/** Guards may open any door except a stall door. */
+export function isGuardOpenableDoor(id: DoorInteractableId): boolean {
+  return !id.includes('stall_door');
 }
 
 export interface MachineSlotTransform {
@@ -271,24 +310,26 @@ export const CLAW_MACHINE_PLACEMENTS = [
   { id: 'claw_machine_2', x: 3.2, z: 22.3, rotY: Math.PI },
 ] as const satisfies ReadonlyArray<{ id: ClawMachineId; x: number; z: number; rotY: number }>;
 
-const PILLAR_TV_OFFSET = 0.32 + TV_BEZEL.depth / 2; // collider half-extent + half bezel depth
-const TV_Y = 3.0; // screen centre; bottom edge 2.62 clears any walking or jumping capsule
+const TV_PAIR_Y = 3.1; // screen centre; the tilted bezel bottom stays above 2.6 m
 
 /**
- * 8 arcade TVs (bezel 1.28 x 0.76 x 0.08 m, model faces +Z), flush on pillar
- * colliders or inset on walls, clear of the quota board, menu board and signs.
+ * 6 ceiling-hung back-to-back pairs (screens tv_0..tv_11) over open floor
+ * 1.4 m out from the pillars that used to carry the TVs, and 2 wall-arm TVs
+ * (tv_12, tv_13): the Token Tap north wall (face z = 2.17) and the Lucky
+ * Lounge east wall (face x = 29.0). Clear of the quota board, menu board,
+ * signs, trusses and every cabinet.
  */
-export const ARCADE_TV_PLACEMENTS: readonly TvPlacement[] = [
-  { id: 'tv_0', x: -13.2 + PILLAR_TV_OFFSET, y: TV_Y, z: -17.5, rotY: Math.PI / 2 }, // Lobby pillar, faces +X
-  { id: 'tv_1', x: 11.2 - PILLAR_TV_OFFSET, y: TV_Y, z: -17.5, rotY: -Math.PI / 2 }, // Lobby pillar, faces -X
-  { id: 'tv_2', x: -13.2 + PILLAR_TV_OFFSET, y: TV_Y, z: -9.2, rotY: Math.PI / 2 }, // Hall pillar, faces +X
-  { id: 'tv_3', x: 11.2 - PILLAR_TV_OFFSET, y: TV_Y, z: 11.8, rotY: -Math.PI / 2 }, // Hall pillar, faces -X
-  { id: 'tv_4', x: -19.8, y: TV_Y, z: -21.2 + PILLAR_TV_OFFSET, rotY: 0 }, // West Wing pillar, faces +Z
-  { id: 'tv_5', x: -13.2 + PILLAR_TV_OFFSET, y: TV_Y, z: 16.5, rotY: Math.PI / 2 }, // South Lounge pillar, faces +X
-  { id: 'tv_6', x: -24.5, y: TV_Y, z: 2.25, rotY: 0 }, // Token Tap north wall (face z = 2.17), faces +Z
-  // Lucky Lounge east wall: perimeter box at x = 29.17, half-depth 0.17, so the
-  // interior face is x = 29.0; inset 0.06.
-  { id: 'tv_7', x: 29.0 - 0.06, y: TV_Y, z: 0, rotY: -Math.PI / 2 },
+export const ARCADE_TV_MOUNTS: readonly TvMount[] = [
+  { id: 'tv_pair_lobby_west', kind: 'ceiling_pair', x: -11.8, z: -17.5, rotY: Math.PI / 2, screenY: TV_PAIR_Y },
+  { id: 'tv_pair_lobby_east', kind: 'ceiling_pair', x: 9.8, z: -17.5, rotY: -Math.PI / 2, screenY: TV_PAIR_Y },
+  // Shifted 0.4 m north of the z = -9.2 truss (0.24 m deep) so the drop pole clears it.
+  { id: 'tv_pair_hall_west', kind: 'ceiling_pair', x: -11.8, z: -9.6, rotY: Math.PI / 2, screenY: TV_PAIR_Y },
+  { id: 'tv_pair_hall_east', kind: 'ceiling_pair', x: 9.8, z: 11.8, rotY: -Math.PI / 2, screenY: TV_PAIR_Y },
+  { id: 'tv_pair_west_wing', kind: 'ceiling_pair', x: -19.8, z: -19.8, rotY: 0, screenY: TV_PAIR_Y },
+  { id: 'tv_pair_south_lounge', kind: 'ceiling_pair', x: -11.8, z: 16.5, rotY: Math.PI / 2, screenY: TV_PAIR_Y },
+  // Both wall arms stand 0.33 m off the wall face, so each 0.02 m plate sits flush on it.
+  { id: 'tv_wall_token_tap', kind: 'wall_arm', x: -24.5, y: 3.1, z: 2.17 + 0.33, rotY: 0 },
+  { id: 'tv_wall_lucky_lounge', kind: 'wall_arm', x: 29.0 - 0.33, y: 3.1, z: 0, rotY: -Math.PI / 2 },
 ];
 
 export const MANAGER_BOOTH_BOUNDS = {
@@ -583,8 +624,10 @@ interface InteractiveDoorEntry {
   playerOpen: boolean;
   /** Last traffic update saw a customer within OUTER_DOOR_NPC_RADIUS_M (outer doors only). */
   npcNear: boolean;
-  /** A security guard stands in the swing (holds an open door; never opens it). */
+  /** A security guard stands in the swing (holds an open door; standing there never opens it). */
   guardInSwing: boolean;
+  /** Outer doors: a guard opened it and is still within OUTER_DOOR_NPC_RADIUS_M. */
+  guardOpened: boolean;
   /** Stall doors: occupied by an NPC; toggles are ignored. */
   locked: boolean;
   outer: boolean;
@@ -622,6 +665,8 @@ function disposeObjectTree(root: THREE.Object3D): void {
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
+    // Record plates outlive their cabinet; CabinetRecordPlates disposes them.
+    if (obj.userData?.[RECORD_PLATE_FLAG]) return;
     if (obj.geometry && !disposedGeos.has(obj.geometry)) {
       obj.geometry.dispose();
       disposedGeos.add(obj.geometry);
@@ -673,6 +718,8 @@ interface PopulateResult {
   loanSharkObject: THREE.Object3D;
   doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   tvManager: ArcadeTvManager;
+  recordPlates: CabinetRecordPlates;
+  casinoSeatSpots: CasinoSeatSpot[];
 }
 
 export class ArcadeWorld {
@@ -706,6 +753,8 @@ export class ArcadeWorld {
   private readonly loanSharkObject: THREE.Object3D;
   private readonly doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   private readonly tvManager: ArcadeTvManager;
+  private readonly recordPlates: CabinetRecordPlates;
+  private readonly casinoSeatSpots: CasinoSeatSpot[];
 
   private yaw = 0;
   private pitch = 0;
@@ -764,6 +813,8 @@ export class ArcadeWorld {
     this.loanSharkObject = populated.loanSharkObject;
     this.doors = populated.doors;
     this.tvManager = populated.tvManager;
+    this.recordPlates = populated.recordPlates;
+    this.casinoSeatSpots = populated.casinoSeatSpots;
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (!this.inputEnabled) return;
@@ -1578,6 +1629,7 @@ export class ArcadeWorld {
       playerOpen: false,
       npcNear: false,
       guardInSwing: false,
+      guardOpened: false,
       locked: false,
       outer: true,
     });
@@ -2032,7 +2084,8 @@ export class ArcadeWorld {
           isOpen: false,
           playerOpen: false,
           npcNear: false,
-      guardInSwing: false,
+          guardInSwing: false,
+          guardOpened: false,
           locked: false,
           outer: false,
         });
@@ -2048,8 +2101,8 @@ export class ArcadeWorld {
     seatIds: readonly T[],
     fallbackPositions: readonly Array<{ x: number; z: number }>[number][],
     interactables: InteractableManager,
-  ): void {
-    seatIds.forEach((seatId, idx) => {
+  ): THREE.Object3D[] {
+    return seatIds.map((seatId, idx) => {
       let seatObj: THREE.Object3D | null = table.getObjectByName(seatId.replace('blackjack_1_', 'blackjack_')) ?? null;
       if (!seatObj) {
         table.traverse((child) => {
@@ -2080,6 +2133,7 @@ export class ArcadeWorld {
         seatObj = fallback;
       }
       interactables.register(seatId, seatObj);
+      return seatObj;
     });
   }
 
@@ -2200,8 +2254,8 @@ export class ArcadeWorld {
     scene.add(quotaBoard.mesh);
 
     // ========================================================================
-    // 2. Dense 40-Cabinet Arcade Floor (Central Hall + Reclaimed West Wing)
-    //    40 Playable Cabinet Slots (cabinet_0..39) + 4 Decorative Out-of-Order
+    // 2. Dense 42-Cabinet Arcade Floor (Central Hall + Reclaimed West Wing)
+    //    42 Playable Cabinet Slots (cabinet_0..41) + 4 Decorative Out-of-Order
     // ========================================================================
     const slotTransforms: MachineSlotTransform[] = [
       // Island 1 (Central Hall NW, spine x = -8.0, z ∈ [-9.6, -2.4]): 8 slots
@@ -2251,9 +2305,13 @@ export class ArcadeWorld {
       { x: -22.45, z: -7.0, rotY: Math.PI / 2 },
       { x: -22.45, z: -5.2, rotY: Math.PI / 2 },
       { x: -22.45, z: -3.4, rotY: Math.PI / 2 },
+      // South Hall pair (where two benches stood), facing North into the hall
+      { x: -5.5, z: 14.5, rotY: Math.PI },
+      { x: 4.5, z: 14.5, rotY: Math.PI },
     ];
 
     const defaultMachines: MachineId[] = [
+      ...ALL_MACHINE_IDS,
       ...ALL_MACHINE_IDS,
       ...ALL_MACHINE_IDS,
     ].slice(0, TOTAL_ARCADE_CABINET_SLOTS);
@@ -2263,6 +2321,7 @@ export class ArcadeWorld {
     );
 
     const placedCabinets: PlacedCabinet[] = [];
+    const recordPlates = new CabinetRecordPlates(machineSlots.length);
 
     for (let slotIdx = 0; slotIdx < machineSlots.length; slotIdx++) {
       const slot = machineSlots[slotIdx];
@@ -2272,6 +2331,7 @@ export class ArcadeWorld {
       cab.position.set(slot.x, 0, slot.z);
       cab.rotation.y = slot.rotY;
       scene.add(cab);
+      recordPlates.attach(slotIdx, cab);
 
       const isSideFacing = Math.abs(Math.sin(slot.rotY)) > 0.5;
       physics.addStaticBox(
@@ -2385,19 +2445,23 @@ export class ArcadeWorld {
       physics.addStaticBox(px, ROOM_HEIGHT / 2, pz, 0.32, ROOM_HEIGHT / 2, 0.32);
     }
 
-    // 8 Arcade TVs on pillars and walls: live info cards and the WANTED poster.
+    // 14 arcade TV screens: 6 ceiling-hung pairs and 2 wall arms showing live
+    // info cards and the WANTED poster. One static box per screen over its
+    // bezel (axis-aligned, tilt ignored); poles and arms sit above head height.
     const tvManager = new ArcadeTvManager(tvPortrait);
-    for (const placement of ARCADE_TV_PLACEMENTS) {
-      const tv = tvManager.addTv(placement);
-      scene.add(tv);
-      interactables.registerOccluder(tv);
-      const sideways = Math.abs(Math.sin(placement.rotY)) > 0.5;
-      const halfW = TV_BEZEL.width / 2;
-      const halfD = TV_BEZEL.depth / 2;
-      physics.addStaticBox(
-        placement.x, placement.y, placement.z,
-        sideways ? halfD : halfW, TV_BEZEL.height / 2, sideways ? halfW : halfD,
-      );
+    for (const mount of ARCADE_TV_MOUNTS) {
+      const group = tvManager.addMount(mount);
+      scene.add(group);
+      interactables.registerOccluder(group);
+      for (const screen of tvMountScreens(mount)) {
+        const sideways = Math.abs(Math.sin(screen.rotY)) > 0.5;
+        const halfW = TV_BEZEL_WIDTH / 2;
+        const halfD = TV_BEZEL.depth / 2;
+        physics.addStaticBox(
+          screen.x, screen.y, screen.z,
+          sideways ? halfD : halfW, TV_BEZEL_HEIGHT / 2, sideways ? halfW : halfD,
+        );
+      }
     }
 
     // Overhead ceiling light beams / trusses spanning Central Hall & West Wing
@@ -2451,12 +2515,10 @@ export class ArcadeWorld {
       physics.addStaticBox(vp.x, 1.0, vp.z, 0.46, 1.0, 0.5);
     }
 
-    // 5 Waiting Benches (North Grand Lobby, South Hall & West Wing)
+    // 3 Waiting Benches (North Grand Lobby & West Wing)
     const benchPlacements: Array<{ x: number; z: number; rotY: number }> = [
       { x: -10.5, z: -21.8, rotY: 0 },
       { x: 8.0, z: -21.8, rotY: 0 },
-      { x: -5.5, z: 14.5, rotY: Math.PI },
-      { x: 4.5, z: 14.5, rotY: Math.PI },
       { x: -23.0, z: 0.8, rotY: Math.PI },
     ];
     for (const bp of benchPlacements) {
@@ -2724,6 +2786,12 @@ export class ArcadeWorld {
     }
 
     // ========================================================================
+    // Spec 3.8: every casino seat a customer can gamble in, with its table.
+    const casinoSeatSources: Array<{ id: string; seat: THREE.Object3D; table: THREE.Object3D }> = [];
+    const addSeatSources = (table: THREE.Object3D, ids: readonly string[], seats: readonly THREE.Object3D[]) => {
+      ids.forEach((id, i) => casinoSeatSources.push({ id, seat: seats[i], table }));
+    };
+
     // Two Blackjack tables share local seat markers but use distinct interaction IDs.
     const addBlackjack = async (index: 0 | 1, z: number) => {
       const table = await assets.instantiate('blackjack_table');
@@ -2732,13 +2800,14 @@ export class ArcadeWorld {
       scene.add(table);
       interactables.registerOccluder(table);
       physics.addStaticBox(23, 0.5, z, 1.3, 0.5, 0.68);
-      ArcadeWorld.registerTableSeats(
+      const seatIds = index === 0 ? ['blackjack_seat_0', 'blackjack_seat_1', 'blackjack_seat_2'] as const
+        : ['blackjack_1_seat_0', 'blackjack_1_seat_1', 'blackjack_1_seat_2'] as const;
+      addSeatSources(table, seatIds, ArcadeWorld.registerTableSeats(
         table,
-        index === 0 ? ['blackjack_seat_0', 'blackjack_seat_1', 'blackjack_seat_2']
-          : ['blackjack_1_seat_0', 'blackjack_1_seat_1', 'blackjack_1_seat_2'],
+        seatIds,
         [-0.78, 0, 0.78].map(x => ({ x, z: 0.94 })),
         interactables,
-      );
+      ));
       return table;
     };
     const blackjackTable = await addBlackjack(0, -15);
@@ -2749,16 +2818,17 @@ export class ArcadeWorld {
     scene.add(baccaratTable.group);
     interactables.registerOccluder(baccaratTable.group);
     physics.addStaticBox(23.0, 0.5, -7, 1.3, 0.5, 0.68);
-    ArcadeWorld.registerTableSeats(
+    const baccaratSeatIds = ['baccarat_seat_0', 'baccarat_seat_1', 'baccarat_seat_2'] as const;
+    addSeatSources(baccaratTable.group, baccaratSeatIds, ArcadeWorld.registerTableSeats(
       baccaratTable.group,
-      ['baccarat_seat_0', 'baccarat_seat_1', 'baccarat_seat_2'],
+      baccaratSeatIds,
       [
         { x: -0.78, z: 0.94 },
         { x: 0, z: 0.94 },
         { x: 0.78, z: 0.94 },
       ],
       interactables,
-    );
+    ));
 
     // Physical 3D Extended Roulette (6 seats, 3.60m x 1.60m) at (23.0, 0, 4)
     const rouletteTable = await assets.instantiate('roulette_table');
@@ -2767,16 +2837,17 @@ export class ArcadeWorld {
     scene.add(rouletteTable);
     interactables.registerOccluder(rouletteTable);
     physics.addStaticBox(23.0, 0.5, 4, 1.84, 0.5, 0.84);
-    ArcadeWorld.registerTableSeats(
+    const rouletteSeatIds = [
+      'roulette_seat_0',
+      'roulette_seat_1',
+      'roulette_seat_2',
+      'roulette_seat_3',
+      'roulette_seat_4',
+      'roulette_seat_5',
+    ] as const;
+    addSeatSources(rouletteTable, rouletteSeatIds, ArcadeWorld.registerTableSeats(
       rouletteTable,
-      [
-        'roulette_seat_0',
-        'roulette_seat_1',
-        'roulette_seat_2',
-        'roulette_seat_3',
-        'roulette_seat_4',
-        'roulette_seat_5',
-      ],
+      rouletteSeatIds,
       [
         { x: -1.05, z: 1.12 },
         { x: 0.12, z: 1.12 },
@@ -2786,23 +2857,24 @@ export class ArcadeWorld {
         { x: 1.18, z: -1.12 },
       ],
       interactables,
-    );
+    ));
 
     // Physical 3D High-Low Dice Table (3 seats) at (23.0, 0, 9)
     const diceTable = new DiceTable3D([23.0, 0, 9], Math.PI);
     scene.add(diceTable.group);
     interactables.registerOccluder(diceTable.group);
     physics.addStaticBox(23.0, 0.5, 9, 1.3, 0.5, 0.68);
-    ArcadeWorld.registerTableSeats(
+    const diceSeatIds = ['dice_seat_0', 'dice_seat_1', 'dice_seat_2'] as const;
+    addSeatSources(diceTable.group, diceSeatIds, ArcadeWorld.registerTableSeats(
       diceTable.group,
-      ['dice_seat_0', 'dice_seat_1', 'dice_seat_2'],
+      diceSeatIds,
       [
         { x: -0.78, z: 0.94 },
         { x: 0, z: 0.94 },
         { x: 0.78, z: 0.94 },
       ],
       interactables,
-    );
+    ));
 
     const casinoFixtures: PopulateResult['casinoFixtures'] = {
       moneyWheel: new MoneyWheel3D(),
@@ -2818,6 +2890,7 @@ export class ArcadeWorld {
       physics.addStaticBox(23, 0.5, z, 1.2, 0.5, 0.7);
       for (const seat of [0, 1, 2] as const) {
         interactables.register(`${id}_seat_${seat}`, table.getSeatMesh(seat));
+        casinoSeatSources.push({ id: `${id}_seat_${seat}`, seat: table.getSeatMesh(seat), table: table.group });
       }
     }
 
@@ -2912,6 +2985,24 @@ export class ArcadeWorld {
       (node) => new THREE.Vector3(node.x, 0, node.z),
     );
 
+    // Spec 3.8: 24 table seats facing their table centre, then 10 standing
+    // spots in front of the slots (facing +X) and the plinko boards (facing -X).
+    const seatWorld = new THREE.Vector3();
+    const tableWorld = new THREE.Vector3();
+    const casinoSeatSpots: CasinoSeatSpot[] = casinoSeatSources.map(({ id, seat, table }) => {
+      table.updateWorldMatrix(true, true);
+      seat.getWorldPosition(seatWorld);
+      table.getWorldPosition(tableWorld);
+      const yaw = Math.atan2(tableWorld.x - seatWorld.x, tableWorld.z - seatWorld.z);
+      return createCasinoSeatSpot(id, 'seat', seatWorld.x, seatWorld.z, yaw, tableWorld.z);
+    });
+    slotZs.forEach((z, index) => {
+      casinoSeatSpots.push(createCasinoSeatSpot(`slots_${index}`, 'stand', CASINO_SLOT_STAND_X, z, Math.PI / 2));
+    });
+    for (const [index, z] of [7, 10].entries()) {
+      casinoSeatSpots.push(createCasinoSeatSpot(`plinko_${index}`, 'stand', CASINO_PLINKO_STAND_X, z, -Math.PI / 2));
+    }
+
     return {
       liveScreenTargets,
       machineSlots,
@@ -2928,6 +3019,8 @@ export class ArcadeWorld {
       loanSharkObject: loanSharkNpc,
       doors,
       tvManager,
+      recordPlates,
+      casinoSeatSpots,
     };
   }
 
@@ -2953,12 +3046,21 @@ export class ArcadeWorld {
     bindLiveScreenTexture(fallbackCabinet.object, sourceCanvas);
   }
 
+  /** Refreshes the cabinet record plates; cheap to call every frame. */
+  setCabinetRecords(
+    records: readonly number[],
+    assignment: readonly MachineId[],
+    challengeMachineId: MachineId | null,
+  ): void {
+    this.recordPlates.update(records, assignment, challengeMachineId);
+  }
+
   getSlotMachineId(slotId: MachineSlotInteractableId): MachineId | null {
     return this.interactables.getSlotMachineId(slotId);
   }
 
   /**
-   * Replaces the 40 playable arcade cabinets (`cabinet_0..39`) to match `assignment`,
+   * Replaces the 42 playable arcade cabinets (`cabinet_0..41`) to match `assignment`,
    * cleanly disposing old cabinet GPU resources, live screen bindings, and attract
    * updaters while keeping the fixed Rapier slot colliders untouched.
    * Returns `true` when the assignment was applied, or `false` if skipped
@@ -3025,6 +3127,7 @@ export class ArcadeWorld {
       cab.position.set(slot.x, 0, slot.z);
       cab.rotation.y = slot.rotY;
       this.scene.add(cab);
+      this.recordPlates.attach(i, cab);
 
       this.interactables.registerMachineSlot(slotId, machineId, cab);
       this.liveScreenTargets.set(slotId, cab);
@@ -3088,6 +3191,13 @@ export class ArcadeWorld {
     }));
   }
 
+  /** Spec 3.8: the 34 Lucky Lounge spots customers gamble at (24 seats, 10 stands). */
+  getCasinoSeatSpots(): CasinoSeatSpot[] {
+    return this.casinoSeatSpots.map((spot) => ({
+      ...spot, approach: { ...spot.approach }, entry: { ...spot.entry },
+    }));
+  }
+
   getRoomWaypoints(): THREE.Vector3[] {
     return this.roomWaypoints.map((wp) => wp.clone());
   }
@@ -3100,9 +3210,14 @@ export class ArcadeWorld {
     }));
   }
 
-  /** Customer-only graph: the arcade graph plus the restroom nodes. Never give this to guards. */
+  /** Customer graph: the arcade graph plus the restroom nodes, stall interiors included. */
   getCustomerNavigationGraph(): WaypointNode[] {
     return createCustomerNavigationGraph();
+  }
+
+  /** Guard graph: the arcade graph plus the restroom common areas, never stall interiors. */
+  getGuardNavigationGraph(): WaypointNode[] {
+    return createGuardNavigationGraph();
   }
 
   getBlackjackTableObject(index = 0): THREE.Object3D {
@@ -3159,6 +3274,7 @@ export class ArcadeWorld {
         playerInSwing:
           Math.hypot(player.x - center.x, player.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M,
         guardInSwing: entry.guardInSwing,
+        guardOpened: entry.guardOpened,
         currentlyOpen: entry.isOpen,
       });
     } else {
@@ -3168,6 +3284,22 @@ export class ArcadeWorld {
     return entry.isOpen;
   }
 
+  /**
+   * A guard opens an outer door with the normal swing and collider toggle. It
+   * stays held while a guard is within OUTER_DOOR_NPC_RADIUS_M of the doorway;
+   * updateRestroomDoorTraffic closes it after. Stall doors never open for guards.
+   */
+  openDoorForGuard(id: DoorInteractableId): boolean {
+    const entry = this.doors.get(id);
+    if (!entry || !entry.outer || !isGuardOpenableDoor(id)) return false;
+    entry.guardOpened = true;
+    if (!entry.isOpen) {
+      entry.isOpen = true;
+      this.physics.setColliderEnabled(entry.collider, false);
+    }
+    return true;
+  }
+
   /** NPC stall use: opens or closes a stall door and sets its occupied lock. */
   setStallDoorState(id: StallDoorId, open: boolean, locked: boolean): void {
     const entry = this.doors.get(id);
@@ -3175,6 +3307,11 @@ export class ArcadeWorld {
     entry.isOpen = open;
     entry.locked = locked;
     this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
+  }
+
+  /** Logical door state (the leaf may still be swinging). */
+  isDoorOpen(id: DoorInteractableId): boolean {
+    return this.doors.get(id)?.isOpen ?? false;
   }
 
   isDoorLocked(id: DoorInteractableId): boolean {
@@ -3195,11 +3332,11 @@ export class ArcadeWorld {
   }
 
   /**
-   * Customer traffic for the outer restroom doors: a customer within 2.0 m of
-   * the doorway centre holds the door open, and an open door never closes
-   * while the player or a security guard stands within 1.2 m. Guards never
-   * open a closed door (they read the live door state through canWalk); a
-   * guard in the swing only keeps an already-open door from shutting on it.
+   * Traffic for the outer restroom doors: a customer within 2.0 m of the
+   * doorway centre holds the door open, and an open door never closes while
+   * the player or a security guard stands within 1.2 m. A guard-opened door
+   * stays held until no guard is within 2.0 m, then closes once nobody is in
+   * the swing, so the collider never comes back on an agent.
    */
   updateRestroomDoorTraffic(
     agents: readonly { x: number; z: number }[],
@@ -3213,12 +3350,17 @@ export class ArcadeWorld {
         Math.hypot(a.x - center.x, a.z - center.z) <= OUTER_DOOR_NPC_RADIUS_M);
       entry.guardInSwing = guards.some(g =>
         Math.hypot(g.x - center.x, g.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M);
+      if (entry.guardOpened && !guards.some(g =>
+        Math.hypot(g.x - center.x, g.z - center.z) <= OUTER_DOOR_NPC_RADIUS_M)) {
+        entry.guardOpened = false;
+      }
       const open = resolveOuterDoorOpen({
         playerOpen: entry.playerOpen,
         npcNear: entry.npcNear,
         playerInSwing:
           Math.hypot(player.x - center.x, player.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M,
         guardInSwing: entry.guardInSwing,
+        guardOpened: entry.guardOpened,
         currentlyOpen: entry.isOpen,
       });
       if (open === entry.isOpen) continue;
@@ -3404,6 +3546,7 @@ export class ArcadeWorld {
     this.quotaBoard.dispose();
     this.physics.dispose();
     this.tvManager.dispose();
+    this.recordPlates.dispose();
 
     disposeObjectTree(this.scene);
 

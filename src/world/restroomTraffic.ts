@@ -16,11 +16,13 @@ export const RESTROOM_VISIT_CHANCE = 0.12;
 export const OUTER_DOOR_NPC_RADIUS_M = 2.0;
 /**
  * An open outer door never closes while the player, or a security guard, is
- * this close to the doorway centre. Guards only ever hold an already-open door.
+ * this close to the doorway centre.
  */
 export const OUTER_DOOR_PLAYER_CLEAR_M = 1.2;
 /** An NPC never closes a stall door while the player is this close to its centre. */
 export const STALL_DOOR_PLAYER_CLEAR_M = 0.9;
+/** A customer leaving a stall closes its door once this far from the door centre. */
+export const STALL_DOOR_NPC_CLOSE_M = 1.2;
 
 export function rollStallSeconds(rng: () => number): number {
   return 6 + rng() * 9;
@@ -30,11 +32,13 @@ export function resolveOuterDoorOpen(i: {
   playerOpen: boolean;
   npcNear: boolean;
   playerInSwing: boolean;
-  /** A guard in the swing holds an open door open; it never opens a closed one. */
+  /** A guard in the swing holds an open door open; standing there never opens a closed one. */
   guardInSwing?: boolean;
+  /** A guard opened this door and is still within OUTER_DOOR_NPC_RADIUS_M of it. */
+  guardOpened?: boolean;
   currentlyOpen: boolean;
 }): boolean {
-  return i.playerOpen || i.npcNear ||
+  return i.playerOpen || i.npcNear || i.guardOpened === true ||
     (i.currentlyOpen && (i.playerInSwing || i.guardInSwing === true));
 }
 

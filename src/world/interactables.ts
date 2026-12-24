@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cabinetPromptSuffix } from './recordDisplay';
 import {
   ALL_MACHINE_IDS,
   CLAW_MACHINE_TICKET_COST,
@@ -111,6 +112,11 @@ export interface InteractableContext {
   lockedDoors?: ReadonlySet<DoorInteractableId>;
   rouletteSpinning?: boolean;
   diceRolling?: boolean;
+  /**
+   * Spec 3.8: casino seats and stands a customer has reserved or is using.
+   * Shown as Seat Taken and not actionable. Felt bet ids are never in it.
+   */
+  takenSeats?: ReadonlySet<string>;
 }
 
 export interface ParsedRouletteBetId {
@@ -312,13 +318,19 @@ export class InteractableManager {
   private readonly occluders = new Set<THREE.Object3D>();
   private readonly staticBounds = new WeakMap<THREE.Object3D, THREE.Box3>();
   private readonly doorTransforms = new WeakMap<THREE.Object3D, THREE.Matrix4>();
+  /** Registered door pivots, and each pivot's subtree, for passDoor skips. */
+  private readonly doorObjects = new Map<DoorInteractableId, THREE.Object3D>();
+  private readonly doorParts = new WeakMap<THREE.Object3D, readonly THREE.Object3D[]>();
 
   // Doors move independently of the render loop. Static cabinets are replaced
   // on reshuffle, so key their broad-phase bounds by object, never by slot.
-  private blocked(from: THREE.Vector3, to: THREE.Vector3, walking: boolean): boolean {
+  // Returns a hit test for one root against the from -> to segment, or null
+  // for a zero-length segment. `skip` meshes (passable doors) never block.
+  private sweep(from: THREE.Vector3, to: THREE.Vector3, walking: boolean,
+    skip?: ReadonlySet<THREE.Object3D>) {
     const direction = to.clone().sub(from);
     const length = direction.length();
-    if (length < 1e-6) return false;
+    if (length < 1e-6) return null;
     const caster = new THREE.Raycaster(from, direction.normalize(), 0, length);
     const segment = new THREE.Box3().setFromPoints([from, to]);
     if (walking) segment.expandByVector(new THREE.Vector3(.22, .78, .22));
@@ -345,7 +357,7 @@ export class InteractableManager {
       const hit = new THREE.Vector3();
       let blocked = false;
       root.traverse(child => {
-        if (blocked || !(child instanceof THREE.Mesh)) return;
+        if (blocked || !(child instanceof THREE.Mesh) || skip?.has(child)) return;
         if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
         box.copy(child.geometry.boundingBox).applyMatrix4(child.matrixWorld);
         if (!box.intersectsBox(segment)) return;
@@ -355,10 +367,32 @@ export class InteractableManager {
       });
       return blocked;
     };
+    return intersects;
+  }
+
+  /** Door objects passDoor accepts are skipped, including inside parent occluders. */
+  private blocked(from: THREE.Vector3, to: THREE.Vector3, walking: boolean,
+    passDoor?: (id: DoorInteractableId) => boolean): boolean {
+    let skip: Set<THREE.Object3D> | undefined;
+    if (passDoor) {
+      for (const [id, object] of this.doorObjects) {
+        if (!passDoor(id)) continue;
+        let parts = this.doorParts.get(object);
+        if (!parts) {
+          const all: THREE.Object3D[] = [];
+          object.traverse(child => { all.push(child); });
+          this.doorParts.set(object, parts = all);
+        }
+        skip ??= new Set();
+        for (const part of parts) skip.add(part);
+      }
+    }
+    const intersects = this.sweep(from, to, walking, skip);
+    if (!intersects) return false;
     // Update moving pivots before testing their parent stall groups.
     for (const [id, object] of this.objects) {
       if (isDoorInteractableId(id)) {
-        if (intersects(object, true)) return true;
+        if (!skip?.has(object) && intersects(object, true)) return true;
       } else if ((isMachineSlotId(id) || id.startsWith('out_of_order_') ||
         id.startsWith('claw_machine_')) && intersects(object)) return true;
     }
@@ -372,9 +406,23 @@ export class InteractableManager {
     return !this.blocked(from, to, false);
   }
 
-  canWalk(from: { x: number; z: number }, to: { x: number; z: number }): boolean {
+  /** passDoor lets a planner treat doors it can open as passable. */
+  canWalk(from: { x: number; z: number }, to: { x: number; z: number },
+    passDoor?: (id: DoorInteractableId) => boolean): boolean {
     return !this.blocked(new THREE.Vector3(from.x, .85, from.z),
+      new THREE.Vector3(to.x, .85, to.z), true, passDoor);
+  }
+
+  /** Door ids whose live (possibly swinging) leaf blocks a body walking from -> to. */
+  blockingDoors(from: { x: number; z: number }, to: { x: number; z: number }): DoorInteractableId[] {
+    const intersects = this.sweep(new THREE.Vector3(from.x, .85, from.z),
       new THREE.Vector3(to.x, .85, to.z), true);
+    if (!intersects) return [];
+    const ids: DoorInteractableId[] = [];
+    for (const [id, object] of this.doorObjects) {
+      if (intersects(object, true)) ids.push(id);
+    }
+    return ids;
   }
 
   constructor() {
@@ -385,6 +433,7 @@ export class InteractableManager {
   register(id: InteractableId, object: THREE.Object3D): void {
     object.userData.interactableId = id;
     this.objects.set(id, object);
+    if (isDoorInteractableId(id)) this.doorObjects.set(id, object);
   }
 
   registerMachineSlot(
@@ -410,6 +459,7 @@ export class InteractableManager {
       delete object.userData.interactableId;
     }
     this.objects.delete(id);
+    if (isDoorInteractableId(id)) this.doorObjects.delete(id);
   }
 
   /**
@@ -467,6 +517,9 @@ export class InteractableManager {
     playerId: string,
     context?: InteractableContext,
   ): InteractableHit {
+    if (context?.takenSeats?.has(id)) {
+      return { id, prompt: 'Seat Taken', actionable: false };
+    }
     if (isOutOfOrderId(id)) {
       return {
         id,
@@ -563,10 +616,17 @@ export class InteractableManager {
 
     if (resolvedMachineId) {
       const label = MACHINES[resolvedMachineId].name;
+      const recordSuffix = isMachineSlotId(id)
+        ? cabinetPromptSuffix(
+            state.cabinetRecords[Number(id.slice('cabinet_'.length))],
+            state.dailyChallenge,
+            resolvedMachineId,
+          )
+        : '';
       if (context?.occupiedMachines?.has(id)) {
         return {
           id,
-          prompt: `${label} — Machine in Use`,
+          prompt: `${label} — Machine in Use${recordSuffix}`,
           actionable: false,
         };
       }
@@ -579,14 +639,14 @@ export class InteractableManager {
       if (isNextArcadePlayFree(state)) {
         return {
           id,
-          prompt: `[E] Play ${label} — FREE (Loyalty Card)${jackpotSuffix}`,
+          prompt: `[E] Play ${label} — FREE (Loyalty Card)${jackpotSuffix}${recordSuffix}`,
           actionable: true,
         };
       }
       if (isNextArcadePlayFree(state, resolvedMachineId)) {
         return {
           id,
-          prompt: `[E] Play ${label} — FREE (Free Samples)${jackpotSuffix}`,
+          prompt: `[E] Play ${label} — FREE (Free Samples)${jackpotSuffix}${recordSuffix}`,
           actionable: true,
         };
       }
@@ -597,13 +657,13 @@ export class InteractableManager {
       if (cashCents >= costCents) {
         return {
           id,
-          prompt: `[E] Play ${label} — ${price}${jackpotSuffix}`,
+          prompt: `[E] Play ${label} — ${price}${jackpotSuffix}${recordSuffix}`,
           actionable: true,
         };
       }
       return {
         id,
-        prompt: `Play ${label} — ${price} (Not enough cash)`,
+        prompt: `Play ${label} — ${price} (Not enough cash)${recordSuffix}`,
         actionable: false,
       };
     }

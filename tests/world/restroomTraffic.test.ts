@@ -4,6 +4,7 @@ import {
   OUTER_DOOR_NPC_RADIUS_M,
   OUTER_DOOR_PLAYER_CLEAR_M,
   RESTROOM_VISIT_CHANCE,
+  STALL_DOOR_NPC_CLOSE_M,
   STALL_DOOR_PLAYER_CLEAR_M,
   StallOccupancy,
   resolveOuterDoorOpen,
@@ -16,6 +17,7 @@ describe('restroom traffic constants and rolls', () => {
     expect(OUTER_DOOR_NPC_RADIUS_M).toBe(2.0);
     expect(OUTER_DOOR_PLAYER_CLEAR_M).toBe(1.2);
     expect(STALL_DOOR_PLAYER_CLEAR_M).toBe(0.9);
+    expect(STALL_DOOR_NPC_CLOSE_M).toBe(1.2);
     expect(ALL_STALL_DOOR_IDS).toEqual([
       'stall_door_0', 'stall_door_1', 'stall_door_2', 'stall_door_3', 'stall_door_4',
       'south_stall_door_0', 'south_stall_door_1', 'south_stall_door_2', 'south_stall_door_3', 'south_stall_door_4',
@@ -58,6 +60,26 @@ describe('resolveOuterDoorOpen with a guard in the swing', () => {
       playerOpen: false, npcNear: false, playerInSwing: false, guardInSwing: true, currentlyOpen: false,
     })).toBe(false);
   });
+});
+
+describe('resolveOuterDoorOpen with a guard-opened door (V3A)', () => {
+  const cases: Array<[boolean, boolean, boolean, boolean, boolean, boolean, boolean]> = [
+    // playerOpen, npcNear, playerInSwing, guardInSwing, guardOpened, currentlyOpen => open
+    [false, false, false, false, true, false, true], // a guard opens a closed door
+    [false, false, false, false, true, true, true], // and holds it while near
+    [false, false, false, false, false, true, false], // closes once nobody is near
+    [false, false, true, false, false, true, true], // never on the player in the swing
+    [false, false, false, true, false, true, true], // never on a guard in the swing
+    [false, true, false, false, false, true, true], // never on a nearby customer
+    [false, false, false, true, false, false, false], // a guard in the swing alone never opens it
+    [true, false, false, false, true, false, true],
+  ];
+  it.each(cases)('playerOpen=%s npcNear=%s playerInSwing=%s guardInSwing=%s guardOpened=%s open=%s -> %s',
+    (playerOpen, npcNear, playerInSwing, guardInSwing, guardOpened, currentlyOpen, expected) => {
+      expect(resolveOuterDoorOpen({
+        playerOpen, npcNear, playerInSwing, guardInSwing, guardOpened, currentlyOpen,
+      })).toBe(expected);
+    });
 });
 
 describe('StallOccupancy', () => {

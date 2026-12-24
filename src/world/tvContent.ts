@@ -1,5 +1,5 @@
-import { DRINKS, EVENTS, MACHINES, UPGRADES } from '../sim/config';
-import type { DisguiseId, GameState, PlayerId, PlayerState } from '../sim/types';
+import { DAILY_CHALLENGE_REWARD_TICKETS, DRINKS, EVENTS, MACHINES, UPGRADES } from '../sim/config';
+import type { DisguiseId, GameState, MachineId, PlayerId, PlayerState } from '../sim/types';
 import { DISGUISES } from '../sim/wardrobe';
 
 /**
@@ -10,7 +10,7 @@ import { DISGUISES } from '../sim/wardrobe';
 export const TV_CARD_SECONDS = 8;
 
 export interface TvCard {
-  kind: 'shift' | 'jackpot' | 'specials' | 'news' | 'upgrades' | 'wanted';
+  kind: 'shift' | 'jackpot' | 'specials' | 'news' | 'upgrades' | 'challenge' | 'records' | 'wanted';
   title: string;
   lines: string[];
   accent: string;
@@ -39,7 +39,7 @@ export const ARCADE_HEADLINES: readonly string[] = [
 
 const formatDollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
-/** The rotating cards: shift, jackpot, specials, news and upgrades, in that order. */
+/** The rotating cards: shift, jackpot, specials, news, upgrades, challenge and records, in that order. */
 export function buildTvCards(state: GameState, _playerId: PlayerId): TvCard[] {
   const shift: TvCard = state.phase === 'shift'
     ? {
@@ -91,7 +91,43 @@ export function buildTvCards(state: GameState, _playerId: PlayerId): TvCard[] {
     accent: '#7bff6b',
   };
 
-  return [shift, jackpot, specials, news, upgrades];
+  const { machineId, targetScore, awarded } = state.dailyChallenge;
+  const challenge: TvCard = {
+    kind: 'challenge',
+    title: 'DAILY CHALLENGE',
+    lines: [
+      MACHINES[machineId].name,
+      `SCORE ${targetScore}+ FOR ${DAILY_CHALLENGE_REWARD_TICKETS} TICKETS`,
+      awarded ? 'COMPLETED ★' : 'ANY CABINET COUNTS',
+    ],
+    accent: '#ffd700',
+  };
+
+  const records: TvCard = {
+    kind: 'records',
+    title: "TODAY'S RECORDS",
+    lines: topRecords(state, 3).map(({ machineId: id, record }) => `${MACHINES[id].name} — ${record}`),
+    accent: '#56f4df',
+  };
+
+  return [shift, jackpot, specials, news, upgrades, challenge, records];
+}
+
+/** The best `count` cabinet records, one per distinct game; ties go to the lower slot. */
+function topRecords(state: GameState, count: number): Array<{ machineId: MachineId; record: number }> {
+  const slots = state.cabinetRecords
+    .map((record, slot) => ({ record, slot, machineId: state.machineSlotAssignment[slot] }))
+    .filter(s => s.machineId !== undefined)
+    .sort((a, b) => b.record - a.record || a.slot - b.slot);
+  const seen = new Set<MachineId>();
+  const top: Array<{ machineId: MachineId; record: number }> = [];
+  for (const s of slots) {
+    if (seen.has(s.machineId)) continue;
+    seen.add(s.machineId);
+    top.push({ machineId: s.machineId, record: s.record });
+    if (top.length === count) break;
+  }
+  return top;
 }
 
 function headline(shift: number, cycle: number): string {
@@ -119,35 +155,41 @@ export function knownAppearance(wardrobe: PlayerState['wardrobe']): DisguiseId |
   return wantedOutfitsThisShift[wantedOutfitsThisShift.length - 1] ?? null;
 }
 
-export function wantedPosterCard(disguiseId: DisguiseId): TvCard {
+/** The WANTED poster; while the player is escorted the reward line reads BEING ESCORTED. */
+export function wantedPosterCard(disguiseId: DisguiseId, escorted = false): TvCard {
   return {
     kind: 'wanted',
     title: 'WANTED',
-    lines: [DISGUISES[disguiseId].name, 'REWARD: 500 TICKETS', 'REPORT TO ARCADE SECURITY'],
+    lines: [
+      DISGUISES[disguiseId].name,
+      escorted ? 'BEING ESCORTED' : 'REWARD: 500 TICKETS',
+      'REPORT TO ARCADE SECURITY',
+    ],
     accent: '#ff2a2a',
     disguiseId,
   };
 }
 
 /**
- * Every TV's card for this frame. While the worn outfit is wanted or guards
- * are pursuing, all TVs show the poster of the known look (a pursuit with no
- * wanted entry falls back to the worn outfit); otherwise, and always outside
- * the shift phase, each TV rotates.
+ * Every TV's card for this frame. While the worn outfit is wanted, guards are
+ * pursuing or the player is being escorted, all TVs show the poster of the
+ * known look (falling back to the worn outfit), with a BEING ESCORTED subline
+ * during an escort; otherwise, and always outside the shift phase, each TV
+ * rotates.
  */
 export function tvFeed(
   state: GameState,
   playerId: PlayerId,
-  ctx: { pursued: boolean; elapsedSeconds: number },
-  tvCount = 8,
+  ctx: { pursued: boolean; escorted: boolean; elapsedSeconds: number },
+  tvCount = 14,
 ): TvFeed {
   // The poster is a shift-only alert; the report screen goes back to normal cards.
   const wardrobe = state.phase === 'shift' ? state.players[playerId]?.wardrobe : undefined;
   if (wardrobe) {
     const outfitWanted = wardrobe.wantedOutfitsThisShift.includes(wardrobe.equipped);
-    if (outfitWanted || ctx.pursued) {
+    if (outfitWanted || ctx.pursued || ctx.escorted) {
       const id = knownAppearance(wardrobe) ?? wardrobe.equipped;
-      const poster = wantedPosterCard(id);
+      const poster = wantedPosterCard(id, ctx.escorted);
       return { cards: Array.from({ length: tvCount }, () => poster), portrait: id };
     }
   }

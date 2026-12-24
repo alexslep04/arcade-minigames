@@ -1,5 +1,4 @@
 import { UPGRADES } from '../sim/config';
-import { stealCapPercent } from '../sim/crime';
 import type { GameState, UpgradeId } from '../sim/types';
 
 const UPGRADE_ORDER: readonly UpgradeId[] = [
@@ -31,8 +30,11 @@ function formatNextLevelSummary(upgradeId: UpgradeId, level: number): string {
   const isMaxed = level >= UPGRADES[upgradeId].maxLevel;
   switch (upgradeId) {
     case 'sticky_fingers': {
-      const current = `Steal up to ${stealCapPercent(level)}%`;
-      return isMaxed ? `${current} (Maxed)` : `${current} → ${stealCapPercent(level + 1)}%`;
+      const { zoneScaleByLevel, markerSpeedScaleByLevel } = UPGRADES.sticky_fingers;
+      const fmt = (l: number) =>
+        `Grab zones +${Math.round((zoneScaleByLevel[l] - 1) * 100)}%, marker −${Math.round((1 - markerSpeedScaleByLevel[l]) * 100)}%`;
+      if (isMaxed) return `${fmt(level)} (Maxed)`;
+      return level === 0 ? `Next (Lv 1): ${fmt(1)}` : `${fmt(level)} → ${fmt(level + 1)}`;
     }
     case 'ticket_printer': {
       const per = UPGRADES.ticket_printer.bonusPerLevel;

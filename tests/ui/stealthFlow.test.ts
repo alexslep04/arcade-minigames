@@ -1,12 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ALL_MACHINE_IDS } from '../../src/sim/config';
 import {
   HoldToAct,
   clawNoPrizeMessage,
   PocketCache,
   PICKPOCKET_HOLD_SECONDS,
   createStealthSession,
-  pickShakedownMachine,
+  ESCORT_FLEE_DISTANCE_M,
+  ESCORT_FOLLOW_DISTANCE_M,
+  ESCORT_TIME_LIMIT_S,
+  escortBearingRad,
+  escortBlockedToast,
+  escortCabinetPrompt,
+  escortObjectiveText,
+  escortStatus,
+  pickEscortCabinet,
+  slotNumber,
   pickpocketOutcome,
   pickpocketPrompt,
   shakedownBannerText,
@@ -124,11 +132,62 @@ describe('stallChangeOutcome', () => {
     });
 });
 
-describe('pickShakedownMachine', () => {
-  it('picks a random arcade minigame from every machine', () => {
-    expect(pickShakedownMachine(() => 0)).toBe(ALL_MACHINE_IDS[0]);
-    expect(pickShakedownMachine(() => 0.999999)).toBe(ALL_MACHINE_IDS[ALL_MACHINE_IDS.length - 1]);
-    expect(pickShakedownMachine(() => 1)).toBe(ALL_MACHINE_IDS[ALL_MACHINE_IDS.length - 1]);
+describe('escort rules', () => {
+  it('pins the escort constants', () => {
+    expect(ESCORT_FLEE_DISTANCE_M).toBe(6);
+    expect(ESCORT_TIME_LIMIT_S).toBe(30);
+    expect(ESCORT_FOLLOW_DISTANCE_M).toBe(1.5);
+  });
+
+  it('escortStatus: fled beyond 6 m, timeout beyond 30 s, fled first', () => {
+    expect(escortStatus({ playerToGuardM: 6.0, elapsedS: 0 })).toBe('walking');
+    expect(escortStatus({ playerToGuardM: 6.01, elapsedS: 0 })).toBe('fled');
+    expect(escortStatus({ playerToGuardM: 1, elapsedS: 30 })).toBe('walking');
+    expect(escortStatus({ playerToGuardM: 1, elapsedS: 30.01 })).toBe('timeout');
+    expect(escortStatus({ playerToGuardM: 6.01, elapsedS: 30.01 })).toBe('fled');
+    expect(escortStatus({ playerToGuardM: Infinity, elapsedS: 0 })).toBe('fled');
+  });
+
+  it('pickEscortCabinet: smallest finite distance, ties to the lower slot index, none finite -> null', () => {
+    expect(pickEscortCabinet([
+      { slotId: 'cabinet_3', distance: 12 },
+      { slotId: 'cabinet_7', distance: 4.5 },
+      { slotId: 'cabinet_1', distance: Infinity },
+    ])).toBe('cabinet_7');
+    expect(pickEscortCabinet([
+      { slotId: 'cabinet_12', distance: 4 },
+      { slotId: 'cabinet_2', distance: 4 },
+      { slotId: 'cabinet_10', distance: 4 },
+    ])).toBe('cabinet_2');
+    expect(pickEscortCabinet([
+      { slotId: 'cabinet_0', distance: Infinity },
+      { slotId: 'cabinet_1', distance: NaN },
+    ])).toBeNull();
+    expect(pickEscortCabinet([])).toBeNull();
+  });
+
+  it('slotNumber parses a cabinet_N id', () => {
+    expect(slotNumber('cabinet_0')).toBe(0);
+    expect(slotNumber('cabinet_41')).toBe(41);
+  });
+
+  it('copy helpers', () => {
+    expect(escortObjectiveText('Snake')).toBe('Walk to Snake — Security is watching');
+    expect(escortCabinetPrompt(74)).toBe("[E] Play for Security — Beat Today's Best 74");
+    expect(escortBlockedToast()).toBe('Security is watching — get to the machine.');
+  });
+
+  it('escortBearingRad: 0 dead ahead, positive to the right, negative to the left, null on top of the target', () => {
+    const forward = { x: 0, z: -1 }; // three.js cameras look down -Z; +X is to the right
+    const at = { x: 0, z: 0 };
+    expect(escortBearingRad(forward, at, { x: 0, z: -5 })).toBeCloseTo(0);
+    expect(escortBearingRad(forward, at, { x: 5, z: 0 })).toBeCloseTo(Math.PI / 2);
+    expect(escortBearingRad(forward, at, { x: -5, z: 0 })).toBeCloseTo(-Math.PI / 2);
+    expect(Math.abs(escortBearingRad(forward, at, { x: 0, z: 5 })!)).toBeCloseTo(Math.PI);
+    // Facing +X, a target at -Z is to the left.
+    expect(escortBearingRad({ x: 1, z: 0 }, at, { x: 0, z: -5 })).toBeCloseTo(-Math.PI / 2);
+    expect(escortBearingRad(forward, at, { x: 0.001, z: 0 })).toBeNull();
+    expect(escortBearingRad({ x: 0, z: 0 }, at, { x: 3, z: 0 })).toBeNull();
   });
 });
 
@@ -152,10 +211,19 @@ describe('PocketCache', () => {
   });
 });
 
+it('locks the first area roll even when the NPC moves to another area', () => {
+  const cache = new PocketCache();
+  const rollA = vi.fn(() => ({ kind: 'tickets' as const, amount: 80 }));
+  const rollB = vi.fn(() => ({ kind: 'cash' as const, amount: 800 }));
+  const first = cache.pocketFor('npc_1', rollA);
+  expect(cache.pocketFor('npc_1', rollB)).toBe(first);
+  expect(rollB).not.toHaveBeenCalled();
+});
+
 describe('shakedownBannerText', () => {
-  it('states the 60 base ticket target and the game', () => {
-    expect(shakedownBannerText('Snake')).toBe(
-      "CORRUPT SECURITY SHAKEDOWN: Score at least 60 base tickets on Snake and I'll look the other way!",
+  it('states the record to beat, the game and the stake', () => {
+    expect(shakedownBannerText('Snake', 74)).toBe(
+      "SECURITY SHAKEDOWN: Beat today's best of 74 on Snake — or lose half your wallet.",
     );
   });
 });

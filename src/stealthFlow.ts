@@ -1,5 +1,6 @@
-import { ALL_MACHINE_IDS, CLAW_MACHINE_TICKET_COST, SHAKEDOWN_TARGET_TICKETS } from './sim/config';
-import type { MachineId, NpcPocket, Rng } from './sim/types';
+import { CLAW_MACHINE_TICKET_COST } from './sim/config';
+import type { NpcPocket } from './sim/types';
+import type { MachineSlotInteractableId } from './world/interactables';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
 export const PICKPOCKET_HOLD_SECONDS = 0.4;
@@ -120,14 +121,76 @@ export function stallChangeOutcome({ guardSees, customerWitness }: {
   return { markWanted: seen, alertGuards: seen, seenBy };
 }
 
-export function pickShakedownMachine(rng: Rng): MachineId {
-  const index = Math.min(ALL_MACHINE_IDS.length - 1, Math.floor(rng() * ALL_MACHINE_IDS.length));
-  return ALL_MACHINE_IDS[index];
+/** Spec 3.7: the escort fails as a flight beyond this distance from the guard. */
+export const ESCORT_FLEE_DISTANCE_M = 6;
+/** Spec 3.7: the escort fails if the cabinet is not reached (E pressed) in this time. */
+export const ESCORT_TIME_LIMIT_S = 30;
+/** Spec 3.7: the escorting guard stops this far from the player. */
+export const ESCORT_FOLLOW_DISTANCE_M = 1.5;
+
+/** Fleeing outranks the clock. */
+export function escortStatus(i: { playerToGuardM: number; elapsedS: number }): 'walking' | 'fled' | 'timeout' {
+  if (!(i.playerToGuardM <= ESCORT_FLEE_DISTANCE_M)) return 'fled';
+  if (i.elapsedS > ESCORT_TIME_LIMIT_S) return 'timeout';
+  return 'walking';
+}
+
+/** The slot index of a `cabinet_N` id. */
+export function slotNumber(id: MachineSlotInteractableId): number {
+  return Number(id.slice('cabinet_'.length));
+}
+
+/** The nearest cabinet by walking distance; ties go to the lower slot index. */
+export function pickEscortCabinet(
+  candidates: readonly { slotId: MachineSlotInteractableId; distance: number }[],
+): MachineSlotInteractableId | null {
+  let best: { slotId: MachineSlotInteractableId; distance: number } | null = null;
+  for (const candidate of candidates) {
+    if (!Number.isFinite(candidate.distance)) continue;
+    if (!best || candidate.distance < best.distance ||
+        (candidate.distance === best.distance && slotNumber(candidate.slotId) < slotNumber(best.slotId))) {
+      best = candidate;
+    }
+  }
+  return best?.slotId ?? null;
+}
+
+export function escortObjectiveText(gameName: string): string {
+  return `Walk to ${gameName} — Security is watching`;
+}
+
+export function escortCabinetPrompt(record: number): string {
+  return `[E] Play for Security — Beat Today's Best ${record}`;
+}
+
+export function escortBlockedToast(): string {
+  return 'Security is watching — get to the machine.';
+}
+
+/**
+ * Signed XZ angle from the view direction to the target: 0 dead ahead,
+ * positive clockwise seen from above (to the right), in (-PI, PI]. Null when
+ * the view has no horizontal direction or the target is within 5 cm.
+ */
+export function escortBearingRad(
+  forward: { x: number; z: number },
+  from: { x: number; z: number },
+  to: { x: number; z: number },
+): number | null {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  if (Math.hypot(forward.x, forward.z) < 1e-6 || Math.hypot(dx, dz) < 0.05) return null;
+  // Heading measured clockwise from -Z, with +X to the right.
+  const heading = (x: number, z: number) => Math.atan2(x, -z);
+  let bearing = heading(dx, dz) - heading(forward.x, forward.z);
+  while (bearing > Math.PI) bearing -= 2 * Math.PI;
+  while (bearing <= -Math.PI) bearing += 2 * Math.PI;
+  return bearing;
 }
 
 /** Spec 3.3 banner, shown for the whole shakedown game. */
-export function shakedownBannerText(machineName: string): string {
-  return `CORRUPT SECURITY SHAKEDOWN: Score at least ${SHAKEDOWN_TARGET_TICKETS} base tickets on ${machineName} and I'll look the other way!`;
+export function shakedownBannerText(machineName: string, record: number): string {
+  return `SECURITY SHAKEDOWN: Beat today's best of ${record} on ${machineName} — or lose half your wallet.`;
 }
 
 /** A real miss vs backing out (Esc / Forfeit button); both keep the paid tickets. */

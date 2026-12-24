@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MachineId } from '../../src/sim/types';
 import { AssetRegistry } from '../../src/world/assets';
 import { InteractableManager, type MachineSlotInteractableId } from '../../src/world/interactables';
-import { ALL_STALL_DOOR_IDS, StallOccupancy } from '../../src/world/restroomTraffic';
+import { ALL_STALL_DOOR_IDS, StallOccupancy, type StallDoorId } from '../../src/world/restroomTraffic';
+import { SeatOccupancy, createCasinoSeatSpot, type CasinoSeatSpot } from '../../src/world/casinoSeats';
 import {
   CUSTOMER_NPC_COUNT,
   NpcManager,
@@ -20,6 +21,16 @@ import {
   createCustomerNavigationGraph,
   type CabinetAnchor,
 } from '../../src/world/scene';
+
+// World XZ door-leaf centres, as ArcadeWorld.getStallDoorCenter reports them:
+// layout (-35.93, z_k) in the West annex, rotated into the South annex.
+const STALL_ZS = [-14.8, -12.9, -11.0, -9.1, -7.2];
+const STALL_DOOR_CENTERS = Object.fromEntries(ALL_STALL_DOOR_IDS.map((id) => {
+  const k = Number(id.slice(-1));
+  return [id, id.startsWith('south_')
+    ? { x: STALL_ZS[k] + 9.5, z: 35.93 - 8 }
+    : { x: -35.93, z: STALL_ZS[k] }];
+})) as Record<StallDoorId, { x: number; z: number }>;
 
 const SAMPLE_WAYPOINTS: WaypointXZ[] = [
   { x: 0, z: -5 },
@@ -66,6 +77,38 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
     expect(npc.z).toBeCloseTo(-2.2, 5);
     expect(npc.yaw).toBeCloseTo(-Math.PI / 2, 5);
     expect(npc.stateTimer).toBeCloseTo(13, 5);
+  });
+
+  it('reports the slot exactly once when a machine session runs out', () => {
+    let seed = 1;
+    const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const npc = createCustomerNpcState('npc-s', -12.17, -2.2);
+    npc.targetX = -12.17;
+    npc.targetZ = -2.2;
+    npc.targetSlotId = 'cabinet_0';
+    npc.targetMachineId = 'snake';
+    expect(stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, undefined, rng)).toBeNull();
+    expect(npc.activity).toBe('playing_machine');
+
+    const finished: string[] = [];
+    for (let i = 0; i < 400 && npc.activity === 'playing_machine'; i++) {
+      const slot = stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, undefined, rng);
+      if (slot !== null) finished.push(slot);
+    }
+    expect(finished).toEqual(['cabinet_0']);
+    expect(stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, undefined, rng)).toBeNull();
+  });
+
+  it('reports nothing when the player takes the cabinet', () => {
+    const npc = createCustomerNpcState('npc-d', -12.17, -2.2);
+    npc.activity = 'playing_machine';
+    npc.targetSlotId = 'cabinet_0';
+    npc.targetMachineId = 'snake';
+    npc.stateTimer = 0.05;
+    expect(
+      stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, 'cabinet_0', undefined, () => 0.5),
+    ).toBeNull();
+    expect(npc.activity).toBe('roaming');
   });
 
   it('transitions to lounging on arrival at a non-machine waypoint', () => {
@@ -260,7 +303,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
         minZ: MANAGER_BOOTH_BOUNDS.prizeZ - 0.36,
         maxZ: MANAGER_BOOTH_BOUNDS.prizeZ + 0.36,
       },
-      // 6 Arcade Cabinet Islands + East Wall Bank (all 40 playable + 4 decorative OOO)
+      // 6 Arcade Cabinet Islands + East Wall Bank (all 42 playable + 4 decorative OOO)
       { name: 'island_1', minX: -9.05, maxX: -6.95, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_2', minX: 2.95, maxX: 5.05, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_3', minX: -8.8, maxX: -2.0, minZ: 4.45, maxZ: 6.55 },
@@ -282,11 +325,11 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       { name: 'pillar_hall_se', minX: 10.88, maxX: 11.52, minZ: 11.48, maxZ: 12.12 },
       { name: 'pillar_south_w', minX: -13.52, maxX: -12.88, minZ: 16.18, maxZ: 16.82 },
       { name: 'pillar_south_e', minX: 10.88, maxX: 11.52, minZ: 13.88, maxZ: 14.52 },
-      // 5 Waiting Benches
+      // 3 Waiting Benches and the 2 south-hall cabinets
       { name: 'bench_lobby_nw', minX: -11.52, maxX: -9.48, minZ: -22.14, maxZ: -21.46 },
       { name: 'bench_lobby_ne', minX: 6.98, maxX: 9.02, minZ: -22.14, maxZ: -21.46 },
-      { name: 'bench_south_w', minX: -6.52, maxX: -4.48, minZ: 14.16, maxZ: 14.84 },
-      { name: 'bench_south_e', minX: 3.48, maxX: 5.52, minZ: 14.16, maxZ: 14.84 },
+      { name: 'cabinet_40', minX: -6.02, maxX: -4.98, minZ: 14.0, maxZ: 15.0 },
+      { name: 'cabinet_41', minX: 3.98, maxX: 5.02, minZ: 14.0, maxZ: 15.0 },
       { name: 'bench_west_wing', minX: -24.02, maxX: -21.98, minZ: 0.46, maxZ: 1.14 },
       // 6 Vending Machines
       { name: 'vending_nw_0', minX: -30.66, maxX: -29.74, minZ: -18.7, maxZ: -17.7 },
@@ -484,8 +527,8 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
 });
 
 describe('NpcManager', () => {
-  it('spawns 14 uniquely tinted customer NPCs across the expanded nav graph, animates Loan Shark, vacates player cabinet slot, and disposes cleanly', async () => {
-    expect(CUSTOMER_NPC_COUNT).toBe(14);
+  it('spawns 18 uniquely tinted customer NPCs across the expanded nav graph, animates Loan Shark, vacates player cabinet slot, and disposes cleanly', async () => {
+    expect(CUSTOMER_NPC_COUNT).toBe(18);
     const scene = new THREE.Scene();
     const assets = new AssetRegistry();
     const waypoints = createArcadeNavigationGraph();
@@ -510,9 +553,9 @@ describe('NpcManager', () => {
     );
 
     const agents = manager.getAgents();
-    expect(agents).toHaveLength(14);
-    // 1 loanShark + 14 customer NPCs in scene
-    expect(scene.children).toHaveLength(15);
+    expect(agents).toHaveLength(18);
+    // 1 loanShark + 18 customer NPCs in scene
+    expect(scene.children).toHaveLength(19);
 
     // Verify customer NPCs have distinct shirt material instances and unique tints
     const customerObjects = scene.children.filter((obj) => obj !== loanShark);
@@ -527,7 +570,7 @@ describe('NpcManager', () => {
         }
       });
     }
-    expect(shirtMaterials.size).toBe(14);
+    expect(shirtMaterials.size).toBe(18);
     // Customer 0 takes palette entry 0: torso and both cap pieces recoloured.
     const first = customerObjects[0];
     const torso = first.getObjectByName('torso') as THREE.Mesh;
@@ -613,7 +656,7 @@ describe('NpcManager', () => {
     }));
 
     const manager = await NpcManager.create(scene, assets, waypoints, anchors, null);
-    expect(manager.getAgents()).toHaveLength(14);
+    expect(manager.getAgents()).toHaveLength(18);
     manager.update(0.05, null);
     manager.dispose();
     expect(scene.children).toHaveLength(0);
@@ -634,7 +677,8 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     const setStallDoor = vi.fn((id: string, open: boolean) => { doors.set(id, open); });
     const canCloseStall = vi.fn(canClose);
     const isStallDoorOpen = (id: string) => doors.get(id) ?? false;
-    return { occupancy, canCloseStall, setStallDoor, isStallDoorOpen, doors };
+    const stallDoorCenter = (id: StallDoorId) => STALL_DOOR_CENTERS[id];
+    return { occupancy, canCloseStall, setStallDoor, isStallDoorOpen, stallDoorCenter, doors };
   }
 
   /** Steps until `done` holds (or a step budget runs out). */
@@ -677,7 +721,7 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     const t2 = restroom.find(n => n.stallId === 'south_stall_door_2')!;
     expect(t2.x).toBeCloseTo(-11.0 + 9.5, 6);
     expect(t2.z).toBeCloseTo(28.3, 6);
-    // The guard graph is still the 37-node arcade graph.
+    // The arcade graph is still 37 nodes with no zone tags.
     expect(base).toHaveLength(37);
     expect(base.some(n => 'zone' in n)).toBe(false);
   });
@@ -788,6 +832,78 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     expect(ctx.occupancy.holderOf('stall_door_0')).toBeNull();
   });
 
+  /** Forces a West stall visit with rng 0 and steps until the NPC has just left the stall. */
+  function visitAndLeave(ctx: ReturnType<typeof restroomCtx>) {
+    const nodes = graph();
+    const npc = createCustomerNpcState('npc-wc', nodes[26].x, nodes[26].z);
+    npc.activity = 'lounging';
+    const rng = () => 0;
+    const step = () => stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, ctx);
+    step();
+    expect(npc.targetStallId).toBe('stall_door_0');
+    expect(runUntil(step, () => npc.activity === 'using_stall')).toBe(true);
+    expect(runUntil(step, () => npc.activity !== 'using_stall')).toBe(true);
+    expect(npc.exitingStallId).toBe('stall_door_0');
+    expect(ctx.doors.get('stall_door_0')).toBe(true);
+    return { npc, step, door: ctx.stallDoorCenter('stall_door_0') };
+  }
+
+  it('V3A: after a stall visit the NPC closes the stall door, unlocked, once 1.2 m clear of it, and the stall is free again', () => {
+    const ctx = restroomCtx();
+    const { npc, step, door } = visitAndLeave(ctx);
+    let closedAt: number | null = null;
+    for (let i = 0; i < 200 && closedAt === null; i++) {
+      const before = Math.hypot(npc.x - door.x, npc.z - door.z);
+      step();
+      const last = ctx.setStallDoor.mock.calls.at(-1);
+      if (last && last[0] === 'stall_door_0' && last[1] === false) {
+        expect(last).toEqual(['stall_door_0', false, false]);
+        closedAt = before;
+      } else {
+        expect(before, `step ${i}`).toBeLessThan(1.2);
+      }
+    }
+    expect(closedAt).not.toBeNull();
+    expect(closedAt!).toBeGreaterThanOrEqual(1.2);
+    expect(closedAt!).toBeLessThan(1.2 + 0.16 + 1e-9); // one 0.1 s step at 1.6 m/s
+    expect(npc.exitingStallId).toBeNull();
+    expect(ctx.doors.get('stall_door_0')).toBe(false);
+    expect(ctx.occupancy.holderOf('stall_door_0')).toBeNull();
+    expect(ctx.occupancy.isLocked('stall_door_0')).toBe(false);
+    expect(ctx.occupancy.freeStalls()).toContain('stall_door_0');
+    expect(ctx.occupancy.pickFree(() => 0)).toBe('stall_door_0');
+    const calls = ctx.setStallDoor.mock.calls.length;
+    for (let i = 0; i < 50; i++) step();
+    expect(ctx.setStallDoor.mock.calls.slice(calls)
+      .some(([id, open]) => id === 'stall_door_0' && open === false)).toBe(false);
+  });
+
+  it('V3A: the NPC never closes the stall when canCloseStall is false (player inside or at the door)', () => {
+    let playerAtDoor = false;
+    const ctx = restroomCtx(new StallOccupancy(), () => !playerAtDoor);
+    const { npc, step } = visitAndLeave(ctx);
+    playerAtDoor = true;
+    const calls = ctx.setStallDoor.mock.calls.length;
+    for (let i = 0; i < 60; i++) step();
+    expect(ctx.canCloseStall).toHaveBeenLastCalledWith('stall_door_0');
+    expect(ctx.setStallDoor.mock.calls.slice(calls)
+      .some(([id, open]) => id === 'stall_door_0' && open === false)).toBe(false);
+    expect(ctx.doors.get('stall_door_0')).toBe(true);
+    expect(npc.exitingStallId).toBeNull();
+  });
+
+  it('V3A: the NPC never closes a stall another NPC has reserved', () => {
+    const ctx = restroomCtx();
+    const { npc, step } = visitAndLeave(ctx);
+    expect(ctx.occupancy.reserve('stall_door_0', 'npc-other')).toBe(true);
+    const calls = ctx.setStallDoor.mock.calls.length;
+    for (let i = 0; i < 60; i++) step();
+    expect(ctx.setStallDoor.mock.calls.slice(calls)
+      .some(([id, open]) => id === 'stall_door_0' && open === false)).toBe(false);
+    expect(ctx.doors.get('stall_door_0')).toBe(true);
+    expect(npc.exitingStallId).toBeNull();
+  });
+
   it('random roaming over 500 seeded picks never targets a restroom node, and without a restroom context never visits', () => {
     const nodes = graph();
     let seed = 7;
@@ -867,6 +983,264 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     expect(manager.findPickpocketTarget(behind, forward, world, others)?.id).toBe(npc.id);
     npc.activity = 'using_stall';
     expect(manager.findPickpocketTarget(behind, forward, world, others)).toBeNull();
+    manager.dispose();
+  });
+
+  it('V3A shooFromCabinet displaces an NPC playing at or walking to that slot, and returns false otherwise', async () => {
+    const anchors: CabinetAnchor[] = SAMPLE_SPOTS.map((s) => ({
+      slotId: s.slotId,
+      machineId: s.machineId,
+      position: new THREE.Vector3(s.x, 0, s.z),
+      facingYaw: s.yaw,
+    }));
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), graph(), anchors, null, () => 0.5);
+    const [player, walker, idle] = manager.getAgents() as unknown as Array<ReturnType<typeof createCustomerNpcState>>;
+    Object.assign(player, { activity: 'playing_machine', targetSlotId: 'cabinet_0', targetMachineId: 'snake',
+      distracted: true, stateTimer: 9 });
+    Object.assign(walker, { activity: 'roaming', targetSlotId: 'cabinet_2', targetMachineId: 'pong_blitz',
+      distracted: false });
+    Object.assign(idle, { activity: 'lounging', targetSlotId: null, targetMachineId: null });
+    for (const other of manager.getAgents().slice(3)) {
+      Object.assign(other, { activity: 'lounging', targetSlotId: null, targetMachineId: null });
+    }
+    expect(manager.getOccupiedMachines().has('cabinet_0')).toBe(true);
+
+    expect(manager.shooFromCabinet('cabinet_0')).toBe(true);
+    expect(player.activity).toBe('roaming');
+    expect(player.distracted).toBe(false);
+    expect(player.targetSlotId).toBeNull();
+    expect(player.targetMachineId).toBeNull();
+    expect(Math.hypot(player.targetX - player.x, player.targetZ - player.z)).toBeGreaterThan(0.3);
+    expect(manager.getOccupiedMachines().has('cabinet_0')).toBe(false);
+
+    expect(manager.shooFromCabinet('cabinet_2')).toBe(true);
+    expect(walker.activity).toBe('roaming');
+    expect(walker.targetSlotId).toBeNull();
+
+    expect(manager.shooFromCabinet('cabinet_1')).toBe(false);
+    expect(manager.shooFromCabinet('cabinet_0')).toBe(false);
+    expect(idle.activity).toBe('lounging');
+    manager.dispose();
+  });
+
+  it('V3A setCabinetAnchors and shooFromCabinet both reset a released player\'s seated-at-machine pose at once', async () => {
+    const anchors: CabinetAnchor[] = SAMPLE_SPOTS.map((s) => ({
+      slotId: s.slotId,
+      machineId: s.machineId,
+      position: new THREE.Vector3(s.x, 0, s.z),
+      facingYaw: s.yaw,
+    }));
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), graph(), anchors, null, () => 0.5);
+    type Entry = { state: ReturnType<typeof createCustomerNpcState>; rig: { leftArm?: THREE.Object3D; rightArm?: THREE.Object3D } };
+    const [entry] = (manager as unknown as { entries: Entry[] }).entries;
+    expect(entry.rig.leftArm).toBeDefined();
+    const playAt = (slotId: MachineSlotInteractableId, machineId: MachineId) => {
+      const spot = SAMPLE_SPOTS.find((s) => s.slotId === slotId)!;
+      Object.assign(entry.state, { activity: 'playing_machine', targetSlotId: slotId, targetMachineId: machineId,
+        x: spot.x, z: spot.z, distracted: true, stateTimer: 30 });
+      manager.update(0.016, null);
+      expect(entry.state.activity).toBe('playing_machine');
+      // The play pose holds both arms forward at the controls.
+      expect(entry.rig.leftArm!.rotation.x).toBeLessThan(-0.3);
+    };
+    const armsReleased = () =>
+      Math.abs(entry.rig.leftArm!.rotation.x) < 0.3 && Math.abs(entry.rig.rightArm!.rotation.x) < 0.3;
+
+    playAt('cabinet_0', 'snake');
+    manager.setCabinetAnchors(anchors);
+    expect(entry.state.activity).toBe('roaming');
+    expect(armsReleased()).toBe(true);
+
+    playAt('cabinet_2', 'pong_blitz');
+    expect(manager.shooFromCabinet('cabinet_2')).toBe(true);
+    expect(entry.state.activity).toBe('roaming');
+    expect(armsReleased()).toBe(true);
+    manager.dispose();
+  });
+});
+
+describe('V3A customers gamble in the Lucky Lounge (Task 8)', () => {
+  const graph = () => createCustomerNavigationGraph();
+  // Lounge spots as ArcadeWorld.getCasinoSeatSpots() builds them.
+  const SPOTS: CasinoSeatSpot[] = [
+    createCasinoSeatSpot('blackjack_seat_0', 'seat', 22.22, -14.06,
+      Math.atan2(23 - 22.22, -15 + 14.06), -15),
+    createCasinoSeatSpot('blackjack_seat_1', 'seat', 23, -14.06, Math.PI, -15),
+    createCasinoSeatSpot('roulette_seat_4', 'seat', 22.88, 5.12, Math.atan2(0.12, -1.12), 4),
+    createCasinoSeatSpot('slots_3', 'stand', 27.3, -5.8, Math.PI / 2),
+    createCasinoSeatSpot('plinko_0', 'stand', 18.9, 7, -Math.PI / 2),
+  ];
+  const casinoCtx = (occupancy = new SeatOccupancy(), spots: readonly CasinoSeatSpot[] = SPOTS) =>
+    ({ occupancy, spots });
+  const activityOf = (npc: { activity: string }) => npc.activity;
+  const fullRoute = (npc: { targetX: number; targetZ: number; path: WaypointXZ[] }) =>
+    [{ x: npc.targetX, z: npc.targetZ }, ...npc.path].map(p => ({ x: p.x, z: p.z }));
+  const finalTarget = (npc: { targetX: number; targetZ: number; path: WaypointXZ[] }) =>
+    npc.path.length > 0 ? npc.path[npc.path.length - 1] : { x: npc.targetX, z: npc.targetZ };
+
+  it('a forced visit reserves a spot, routes via the lounge node, approach and entry, sits gambling and distracted for 20–60 s, then releases the seat and leaves for a non-zone node', () => {
+    const nodes = graph();
+    const ctx = casinoCtx();
+    const npc = createCustomerNpcState('npc-g', nodes[28].x, nodes[28].z);
+    npc.activity = 'lounging';
+    const rng = () => 0;
+    stepNpcAgent(npc, 0.1, nodes, SAMPLE_SPOTS, null, undefined, rng, undefined, ctx);
+    const spot = SPOTS[0];
+    expect(npc.targetSeatId).toBe(spot.id);
+    expect(ctx.occupancy.holderOf(spot.id)).toBe('npc-g');
+    expect(ctx.occupancy.takenIds().has(spot.id)).toBe(true);
+    expect(npc.targetSlotId).toBeNull();
+    expect(fullRoute(npc).slice(-3)).toEqual([spot.approach, spot.entry, { x: spot.x, z: spot.z }]);
+
+    let steps = 0;
+    while (activityOf(npc) !== 'gambling' && steps++ < 2000) {
+      stepNpcAgent(npc, 0.1, nodes, SAMPLE_SPOTS, null, undefined, rng, undefined, ctx);
+    }
+    expect(npc.activity).toBe('gambling');
+    expect(npc.distracted).toBe(true);
+    expect(npc.x).toBe(spot.x);
+    expect(npc.z).toBe(spot.z);
+    expect(npc.yaw).toBe(spot.yaw);
+    expect(npc.stateTimer).toBe(20); // rollGambleSeconds(() => 0)
+    expect(ctx.occupancy.isOccupied(spot.id)).toBe(true);
+
+    let elapsed = 0;
+    while (activityOf(npc) === 'gambling' && elapsed < 100) {
+      stepNpcAgent(npc, 0.1, nodes, SAMPLE_SPOTS, null, undefined, rng, undefined, ctx);
+      elapsed += 0.1;
+    }
+    expect(elapsed).toBeGreaterThan(19.95);
+    expect(elapsed).toBeLessThan(20.15);
+    expect(npc.activity).toBe('roaming');
+    expect(npc.distracted).toBe(false);
+    expect(npc.targetSeatId).toBeNull();
+    expect(ctx.occupancy.holderOf(spot.id)).toBeNull();
+    // Steps back out the way it came in, never cutting across the table.
+    expect(fullRoute(npc).slice(0, 2)).toEqual([spot.entry, spot.approach]);
+    expect(ctx.occupancy.takenIds().size).toBe(0);
+    const dest = nodes.find(n => Math.hypot(n.x - finalTarget(npc).x, n.z - finalTarget(npc).z) < 1e-6);
+    expect(dest).toBeDefined();
+    expect(dest!.zone).toBeUndefined();
+  });
+
+  it('a longest roll gambles just under 60 s, and a spot taken before arrival sends the NPC roaming without sitting', () => {
+    const nodes = graph();
+    const ctx = casinoCtx(new SeatOccupancy(), [SPOTS[3]]);
+    const npc = createCustomerNpcState('npc-s', nodes[30].x, nodes[30].z);
+    npc.activity = 'lounging';
+    let rolls = 0;
+    // First roll forces the visit; every later roll is the maximum.
+    const rng = () => (rolls++ === 0 ? 0 : 0.999999);
+    stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, undefined, ctx);
+    expect(npc.targetSeatId).toBe('slots_3');
+    for (let i = 0; i < 2000 && activityOf(npc) !== 'gambling'; i++) {
+      stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, undefined, ctx);
+    }
+    expect(npc.activity).toBe('gambling');
+    expect(npc.stateTimer).toBeGreaterThan(59.9);
+    expect(npc.stateTimer).toBeLessThan(60);
+
+    // Arrival without a live reservation never sits.
+    const late = createCustomerNpcState('npc-late', nodes[30].x, nodes[30].z);
+    const lateCtx = casinoCtx(new SeatOccupancy(), [SPOTS[3]]);
+    late.activity = 'lounging';
+    stepNpcAgent(late, 0.1, nodes, [], null, undefined, () => 0, undefined, lateCtx);
+    expect(late.targetSeatId).toBe('slots_3');
+    lateCtx.occupancy.release('slots_3', 'npc-late');
+    lateCtx.occupancy.reserve('slots_3', 'someone-else');
+    for (let i = 0; i < 2000 && late.targetSeatId !== null; i++) {
+      stepNpcAgent(late, 0.1, nodes, [], null, undefined, () => 0, undefined, lateCtx);
+    }
+    expect(late.targetSeatId).toBeNull();
+    expect(late.activity).not.toBe('gambling');
+    expect(lateCtx.occupancy.holderOf('slots_3')).toBe('someone-else');
+  });
+
+  it('the player\'s seat is never chosen over 500 seeded picks, and without a casino context nobody gambles', () => {
+    const nodes = graph();
+    const ctx = casinoCtx();
+    ctx.occupancy.setPlayerSeat('blackjack_seat_1');
+    let seed = 11;
+    const rng = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const npc = createCustomerNpcState('npc-p', nodes[24].x, nodes[24].z);
+    let visits = 0;
+    for (let i = 0; i < 500; i++) {
+      npc.activity = 'lounging';
+      npc.stateTimer = 0;
+      stepNpcAgent(npc, 0.01, nodes, SAMPLE_SPOTS, null, undefined, rng, undefined, ctx);
+      if (npc.targetSeatId !== null) {
+        visits++;
+        expect(npc.targetSeatId, `pick ${i}`).not.toBe('blackjack_seat_1');
+        ctx.occupancy.release(npc.targetSeatId, npc.id);
+        npc.targetSeatId = null;
+      }
+    }
+    expect(visits).toBeGreaterThan(50);
+
+    const plain = createCustomerNpcState('npc-plain', nodes[24].x, nodes[24].z);
+    for (let i = 0; i < 200; i++) {
+      plain.activity = 'lounging';
+      plain.stateTimer = 0;
+      stepNpcAgent(plain, 0.01, nodes, SAMPLE_SPOTS, null, undefined, rng);
+      expect(plain.targetSeatId).toBeNull();
+    }
+  });
+
+  it('NpcManager: gamblers witness through their seat facing, count as distracted, sit with both legs at -π/2, stand at slots in the play pose, and turnToward releases the seat', async () => {
+    const nodes = graph();
+    const scene = new THREE.Scene();
+    const manager = await NpcManager.create(scene, new AssetRegistry(), nodes, [], null, () => 0.5);
+    type Entry = {
+      state: ReturnType<typeof createCustomerNpcState>;
+      mesh: THREE.Object3D;
+      rig: { leftLeg?: THREE.Object3D; rightLeg?: THREE.Object3D; leftArm?: THREE.Object3D; rightArm?: THREE.Object3D };
+    };
+    const entries = (manager as unknown as { entries: Entry[] }).entries;
+    for (const { state } of entries) Object.assign(state, { activity: 'lounging', stateTimer: 999 });
+    const [seated, stander] = entries;
+    const ctx = casinoCtx();
+    const sitAt = (entry: Entry, spot: CasinoSeatSpot) => {
+      ctx.occupancy.reserve(spot.id, entry.state.id);
+      ctx.occupancy.occupy(spot.id, entry.state.id);
+      Object.assign(entry.state, { activity: 'gambling', targetSeatId: spot.id, x: spot.x, z: spot.z,
+        yaw: spot.yaw, distracted: true, stateTimer: 30 });
+    };
+    sitAt(seated, SPOTS[1]); // blackjack_seat_1 faces -Z (toward the table at z = -15)
+    sitAt(stander, SPOTS[3]);
+    manager.update(0.016, null, undefined, ctx);
+    expect(seated.state.activity).toBe('gambling');
+    expect(seated.rig.leftLeg!.rotation.x).toBeCloseTo(-Math.PI / 2, 6);
+    expect(seated.rig.rightLeg!.rotation.x).toBeCloseTo(-Math.PI / 2, 6);
+    expect(seated.mesh.position.y).toBeCloseTo(-0.22, 6);
+    expect(seated.rig.leftArm!.rotation.x).toBeLessThan(-0.35);
+    expect(seated.rig.leftArm!.rotation.x).toBeGreaterThan(-0.65);
+    // A stand uses the playing_machine pose: legs straight, arms at the controls.
+    expect(stander.rig.leftLeg!.rotation.x).toBe(0);
+    expect(stander.rig.leftArm!.rotation.x).toBeLessThan(-0.3);
+    expect(stander.mesh.position.y).toBeGreaterThanOrEqual(0);
+
+    const customers = manager.getCustomers();
+    expect(customers.find(c => c.id === seated.state.id)!.distracted).toBe(true);
+    expect(customers.find(c => c.id === stander.state.id)!.distracted).toBe(true);
+    expect(customers.find(c => c.id === entries[2].state.id)!.distracted).toBe(false);
+
+    // Witness: the seated gambler faces -Z; a player 3 m in front is seen, one behind is not.
+    const world = new InteractableManager();
+    const only = (a: { id: string }) => a.id === seated.state.id;
+    expect(manager.findWitness(new THREE.Vector3(23, 1.65, -14.06 - 3), world, undefined, only)).toBe(seated.state.id);
+    expect(manager.findWitness(new THREE.Vector3(23, 1.65, -14.06 + 3), world, undefined, only)).toBeNull();
+    expect(manager.findWitness(new THREE.Vector3(23, 1.65, -14.06 - 9), world, undefined, only)).toBeNull();
+
+    // turnToward releases the seat first.
+    manager.turnToward(seated.state.id, new THREE.Vector3(23, 1.65, -10));
+    expect(seated.state.targetSeatId).toBeNull();
+    expect(seated.state.activity).toBe('lounging');
+    expect(ctx.occupancy.holderOf('blackjack_seat_1')).toBeNull();
+    expect(seated.rig.leftLeg!.rotation.x).toBe(0);
+    expect(seated.mesh.position.y).toBeGreaterThanOrEqual(0);
     manager.dispose();
   });
 });

@@ -3,13 +3,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState } from '../../src/sim/engine';
 import { DISGUISES } from '../../src/sim/wardrobe';
-import { ArcadeTvManager, TvPortraitRenderer, type TvPlacement } from '../../src/world/arcadeTvs';
+import {
+  ArcadeTvManager,
+  TV_BEZEL,
+  TV_SCREEN,
+  TV_TILT_RAD,
+  TvPortraitRenderer,
+  tvMountScreens,
+  type TvMount,
+} from '../../src/world/arcadeTvs';
 import { tvFeed, wantedPosterCard, type TvCard } from '../../src/world/tvContent';
 import { createMock2dDocument, type Mock2dContext } from './mock2d';
 
-const PLACEMENTS: TvPlacement[] = Array.from({ length: 8 }, (_, i) => ({
-  id: `tv_${i}`, x: i * 3, y: 3, z: 0, rotY: 0,
-}));
+/** 6 ceiling pairs + 2 wall arms = 14 screens. */
+const MOUNTS: TvMount[] = [
+  ...Array.from({ length: 6 }, (_, i): TvMount => ({
+    id: `tv_pair_${i}`, kind: 'ceiling_pair', x: i * 4, z: 0, rotY: (i % 4) * Math.PI / 2, screenY: 3.1,
+  })),
+  { id: 'tv_wall_0', kind: 'wall_arm', x: -5, y: 3.1, z: 2.5, rotY: 0 },
+  { id: 'tv_wall_1', kind: 'wall_arm', x: 28.69, y: 3.1, z: 0, rotY: -Math.PI / 2 },
+];
+const SCREENS = 14;
 
 function stubRenderer() {
   return {
@@ -19,23 +33,36 @@ function stubRenderer() {
   };
 }
 
-function screenOf(group: THREE.Group): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> {
+function screenOf(group: THREE.Object3D): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> {
   return group.getObjectByName('tv_screen') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 }
 
-function ctxOf(group: THREE.Group): Mock2dContext {
+function ctxOf(group: THREE.Object3D): Mock2dContext {
   const canvas = screenOf(group).material.map!.image as { getContext: () => Mock2dContext };
   return canvas.getContext();
+}
+
+/** Mounts every MOUNT under one root and returns the 14 screen units tv_0..tv_13. */
+function mountAll(manager: ArcadeTvManager) {
+  const root = new THREE.Group();
+  const mounts = MOUNTS.map(m => {
+    const g = manager.addMount(m);
+    root.add(g);
+    return g;
+  });
+  root.updateMatrixWorld(true);
+  const screens = Array.from({ length: SCREENS }, (_, i) => root.getObjectByName(`tv_${i}`)!);
+  return { root, mounts, screens };
 }
 
 function normalFeed(elapsedSeconds = 0) {
   const state = createInitialState(() => 0.5);
   state.phase = 'shift';
-  return tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, elapsedSeconds });
+  return tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds });
 }
 
 function wantedFeed(id: 'trench_coat' | 'chef_hat') {
-  return { cards: Array.from({ length: 8 }, () => wantedPosterCard(id)), portrait: id };
+  return { cards: Array.from({ length: SCREENS }, () => wantedPosterCard(id)), portrait: id };
 }
 
 describe('ArcadeTvManager', () => {
@@ -43,31 +70,125 @@ describe('ArcadeTvManager', () => {
   beforeEach(() => { mockDoc = createMock2dDocument(); });
   afterEach(() => mockDoc.restore());
 
-  it('builds a bezel, a 512x288 canvas screen, a shared portrait overlay and a mount', () => {
+  it('a ceiling pair gives 2 back-to-back screens and a wall arm 1, so 6 pairs + 2 walls = 14 screens', () => {
+    expect(TV_SCREEN).toEqual({ width: 1.5, height: 0.85 });
+    expect(TV_BEZEL).toEqual({ border: 0.04, depth: 0.06 });
+    expect(TV_TILT_RAD).toBeCloseTo(8 * Math.PI / 180);
     const manager = new ArcadeTvManager(new TvPortraitRenderer(stubRenderer()));
-    const group = manager.addTv({ id: 'tv_9', x: 1, y: 3, z: 2, rotY: Math.PI / 2 });
-    expect(group.position.toArray()).toEqual([1, 3, 2]);
-    expect(group.rotation.y).toBeCloseTo(Math.PI / 2);
-    const bezel = group.getObjectByName('tv_bezel') as THREE.Mesh<THREE.BoxGeometry>;
-    expect(bezel.geometry.parameters).toMatchObject({ width: 1.28, height: 0.76, depth: 0.08 });
-    const screen = screenOf(group);
-    expect(screen.position.z).toBeCloseTo(0.041);
-    const map = screen.material.map as THREE.CanvasTexture;
-    expect(map).toBeInstanceOf(THREE.CanvasTexture);
-    expect([map.image.width, map.image.height]).toEqual([512, 288]);
-    const overlay = group.getObjectByName('tv_portrait') as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-    expect(overlay.position.toArray()).toEqual([-0.33, 0.02, 0.043]);
-    expect(overlay.visible).toBe(false);
-    const second = manager.addTv(PLACEMENTS[0]);
-    const overlay2 = second.getObjectByName('tv_portrait') as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-    expect(overlay2.material).toBe(overlay.material);
-    expect(group.getObjectByName('tv_mount')).toBeDefined();
+    const pair = manager.addMount(MOUNTS[0]);
+    expect(pair.name).toBe('tv_pair_0');
+    expect(pair.children.filter(c => c.name.startsWith('tv_') && /^tv_\d+$/.test(c.name)).map(c => c.name))
+      .toEqual(['tv_0', 'tv_1']);
+    expect(pair.getObjectByName('tv_pole')).toBeDefined();
+    expect(pair.getObjectByName('tv_yoke')).toBeDefined();
+    const wall = manager.addMount(MOUNTS[6]);
+    expect(wall.children.filter(c => /^tv_\d+$/.test(c.name)).map(c => c.name)).toEqual(['tv_2']);
+    expect(wall.getObjectByName('tv_wall_plate')).toBeDefined();
+    expect(wall.getObjectByName('tv_arm')).toBeDefined();
+    manager.dispose();
+
+    const all = new ArcadeTvManager(null);
+    const { screens } = mountAll(all);
+    expect(screens.every(s => s instanceof THREE.Object3D)).toBe(true);
+    expect(new Set(screens).size).toBe(SCREENS);
+    all.dispose();
+  });
+
+  it('tvMountScreens: pairs face rotY and rotY + PI, wall arms face rotY, matching the built screens', () => {
+    const manager = new ArcadeTvManager(null);
+    const { screens } = mountAll(manager);
+    const poses = MOUNTS.flatMap(m => tvMountScreens(m));
+    expect(poses).toHaveLength(SCREENS);
+    const pair = tvMountScreens(MOUNTS[1]);
+    expect(pair[1].rotY - pair[0].rotY).toBeCloseTo(Math.PI);
+    poses.forEach((pose, i) => {
+      const world = screens[i].getWorldPosition(new THREE.Vector3());
+      expect(world.x, `tv_${i}`).toBeCloseTo(pose.x, 5);
+      expect(world.y, `tv_${i}`).toBeCloseTo(pose.y, 5);
+      expect(world.z, `tv_${i}`).toBeCloseTo(pose.z, 5);
+      // The screen's facing (ignoring tilt) points along the pose yaw.
+      const n = new THREE.Vector3(0, 0, 1).applyQuaternion(screenOf(screens[i]).getWorldQuaternion(new THREE.Quaternion()));
+      expect(Math.atan2(n.x, n.z)).toBeCloseTo(Math.atan2(Math.sin(pose.rotY), Math.cos(pose.rotY)), 5);
+    });
+    // The two screens of a pair sit back to back without touching.
+    const a = new THREE.Box3().setFromObject(screens[0]);
+    const b = new THREE.Box3().setFromObject(screens[1]);
+    expect(a.intersectsBox(b)).toBe(false);
+    manager.dispose();
+  });
+
+  it('builds a 1.5 x 0.85 canvas screen in a 1.58 x 0.93 x 0.06 bezel, pitched 8 degrees down, with glass, housing, vents, badge and LED', () => {
+    const manager = new ArcadeTvManager(new TvPortraitRenderer(stubRenderer()));
+    const { screens } = mountAll(manager);
+    for (const unit of screens) {
+      const screen = screenOf(unit);
+      expect((screen.geometry as THREE.PlaneGeometry).parameters).toMatchObject({ width: 1.5, height: 0.85 });
+      const map = screen.material.map as THREE.CanvasTexture;
+      expect(map).toBeInstanceOf(THREE.CanvasTexture);
+      expect([map.image.width, map.image.height]).toEqual([512, 288]);
+      const bezel = unit.getObjectByName('tv_bezel') as THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
+      expect(bezel.geometry.parameters.width).toBeCloseTo(1.58);
+      expect(bezel.geometry.parameters.height).toBeCloseTo(0.93);
+      expect(bezel.geometry.parameters.depth).toBeCloseTo(0.06);
+      expect(bezel.material.color.getHex()).toBe(0x0b0c10);
+      expect(bezel.material.roughness).toBeCloseTo(0.25);
+      expect(bezel.material.metalness).toBeCloseTo(0.3);
+      // Pitched 8 deg (+-0.5) below horizontal.
+      const n = new THREE.Vector3(0, 0, 1).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion()));
+      const pitchDeg = Math.asin(-n.y) * 180 / Math.PI;
+      expect(pitchDeg).toBeGreaterThan(7.5);
+      expect(pitchDeg).toBeLessThan(8.5);
+
+      const glass = unit.getObjectByName('tv_glass') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+      expect(glass.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+      expect(glass.material.transparent).toBe(true);
+      expect(glass.material.opacity).toBeCloseTo(0.06);
+      expect(glass.material.depthWrite).toBe(false);
+      expect(glass.position.z - screen.position.z).toBeCloseTo(0.002);
+      const housing = unit.getObjectByName('tv_housing') as THREE.Mesh<THREE.BoxGeometry>;
+      expect(housing.geometry.parameters).toMatchObject({ width: 1.2, height: 0.6, depth: 0.08 });
+      const vents: THREE.Object3D[] = [];
+      unit.traverse(o => { if (o.name === 'tv_vent') vents.push(o); });
+      expect(vents).toHaveLength(5);
+      const badge = unit.getObjectByName('tv_badge') as THREE.Mesh<THREE.PlaneGeometry>;
+      expect(badge.geometry.parameters).toMatchObject({ width: 0.12, height: 0.03 });
+      expect(badge.position.y).toBeLessThan(-TV_SCREEN.height / 2);
+      const led = unit.getObjectByName('tv_led') as THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
+      expect(led.geometry.parameters.width).toBeCloseTo(0.012);
+      expect(led.material.emissive.r).toBeGreaterThan(0.5);
+      expect(led.position.x).toBeGreaterThan(0);
+      expect(led.position.y).toBeLessThan(-TV_SCREEN.height / 2);
+      const overlay = unit.getObjectByName('tv_portrait') as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+      expect(overlay.visible).toBe(false);
+      expect(overlay.position.z).toBeGreaterThan(screen.position.z);
+    }
+    // Every screen gets its own canvas texture and material; the overlay material is shared.
+    expect(new Set(screens.map(s => screenOf(s).material)).size).toBe(SCREENS);
+    expect(new Set(screens.map(s => screenOf(s).material.map)).size).toBe(SCREENS);
+    const overlayMats = new Set(screens.map(s => (s.getObjectByName('tv_portrait') as THREE.Mesh).material));
+    expect(overlayMats.size).toBe(1);
+    // Shared geometry: one bezel geometry for all 14 screens.
+    expect(new Set(screens.map(s => (s.getObjectByName('tv_bezel') as THREE.Mesh).geometry)).size).toBe(1);
+    manager.dispose();
+  });
+
+  it('hangs pairs from the ceiling on a drop pole and pitches every screen bottom above 2.55 m', () => {
+    const manager = new ArcadeTvManager(null);
+    const { mounts, screens } = mountAll(manager);
+    const pole = mounts[0].getObjectByName('tv_pole')!;
+    const poleBox = new THREE.Box3().setFromObject(pole);
+    expect(poleBox.max.y).toBeCloseTo(5.0, 3);
+    const yokeBox = new THREE.Box3().setFromObject(mounts[0].getObjectByName('tv_yoke')!);
+    expect(poleBox.min.y).toBeCloseTo(yokeBox.max.y, 3);
+    for (const unit of screens) {
+      expect(new THREE.Box3().setFromObject(unit).min.y).toBeGreaterThanOrEqual(2.55);
+    }
     manager.dispose();
   });
 
   it('redraws each canvas only when its card key changes', () => {
     const manager = new ArcadeTvManager(null);
-    const groups = PLACEMENTS.map(p => manager.addTv(p));
+    const { screens: groups } = mountAll(manager);
     const versions = () => groups.map(g => screenOf(g).material.map!.version);
     const before = versions();
     const feed = normalFeed();
@@ -78,15 +199,15 @@ describe('ArcadeTvManager', () => {
     for (const g of groups) expect(ctxOf(g).fillText.mock.calls.length).toBeGreaterThan(0);
     const draws = groups.map(g => ctxOf(g).fillText.mock.calls.length);
 
-    // Change TV 2 only.
+    // Change TV 12 only.
     const changed = { ...feed, cards: feed.cards.slice() };
     const custom: TvCard = { kind: 'news', title: 'ARCADE NEWS', lines: ['BREAKING'], accent: '#00e5ff' };
-    changed.cards[2] = custom;
+    changed.cards[12] = custom;
     manager.update(changed);
-    expect(versions()).toEqual(before.map((v, i) => v + (i === 2 ? 2 : 1)));
+    expect(versions()).toEqual(before.map((v, i) => v + (i === 12 ? 2 : 1)));
     expect(groups.map(g => ctxOf(g).fillText.mock.calls.length).filter((n, i) => n !== draws[i]))
       .toHaveLength(1);
-    expect(ctxOf(groups[2]).fillText.mock.calls.some(([text]) => text === 'BREAKING')).toBe(true);
+    expect(ctxOf(groups[12]).fillText.mock.calls.some(([text]) => text === 'BREAKING')).toBe(true);
     manager.dispose();
   });
 
@@ -94,7 +215,7 @@ describe('ArcadeTvManager', () => {
     const renderer = stubRenderer();
     const portrait = new TvPortraitRenderer(renderer);
     const manager = new ArcadeTvManager(portrait);
-    const groups = PLACEMENTS.map(p => manager.addTv(p));
+    const { screens: groups } = mountAll(manager);
     const overlays = () => groups.map(g => g.getObjectByName('tv_portrait')!.visible);
 
     manager.update(normalFeed());
@@ -110,12 +231,19 @@ describe('ArcadeTvManager', () => {
     expect(overlays().every(v => v)).toBe(true);
     const ctx = ctxOf(groups[0]);
     expect(ctx.fillText.mock.calls.some(([text]) => text === 'WANTED')).toBe(true);
-    // Long lines word-wrap, so check the drawn words in order.
     expect(ctx.fillText.mock.calls.map(([text]) => text).join(' ')).toContain(DISGUISES.trench_coat.name);
 
-    // The figure wears the wanted palette.
     const shirt = portrait.figure!.userData.shirtMaterial as THREE.MeshStandardMaterial;
     expect(shirt.color.getHex()).toBe(DISGUISES.trench_coat.palette.shirt);
+
+    // The escorted poster is a new key (redraw) but the same outfit (no re-render).
+    const escorted = { cards: Array.from({ length: SCREENS }, () => wantedPosterCard('trench_coat', true)), portrait: 'trench_coat' as const };
+    const v0 = screenOf(groups[13]).material.map!.version;
+    manager.update(escorted);
+    manager.update(escorted);
+    expect(screenOf(groups[13]).material.map!.version).toBe(v0 + 1);
+    expect(renderer.render).toHaveBeenCalledTimes(1);
+    expect(ctxOf(groups[13]).fillText.mock.calls.some(([text]) => text === 'BEING ESCORTED')).toBe(true);
 
     manager.update(wantedFeed('chef_hat'));
     expect(renderer.render).toHaveBeenCalledTimes(2);
@@ -126,10 +254,9 @@ describe('ArcadeTvManager', () => {
     const mixed = normalFeed();
     mixed.cards[4] = wantedPosterCard('chef_hat');
     manager.update({ cards: mixed.cards, portrait: 'chef_hat' });
-    expect(overlays()).toEqual([false, false, false, false, true, false, false, false]);
+    expect(overlays()).toEqual(groups.map((_, i) => i === 4));
     expect(renderer.render).toHaveBeenCalledTimes(2);
 
-    // Clearing wanted hides every overlay without re-rendering.
     manager.update(normalFeed());
     expect(overlays().every(v => !v)).toBe(true);
     expect(renderer.render).toHaveBeenCalledTimes(2);
@@ -173,17 +300,17 @@ describe('ArcadeTvManager', () => {
 
   it('draws posters without a portrait renderer', () => {
     const manager = new ArcadeTvManager(null);
-    const group = manager.addTv(PLACEMENTS[0]);
+    const group = manager.addMount(MOUNTS[6]).getObjectByName('tv_0')!;
     expect(() => manager.update({ cards: [wantedPosterCard('chef_hat')], portrait: 'chef_hat' })).not.toThrow();
     expect(ctxOf(group).fillText.mock.calls.some(([text]) => text === 'WANTED')).toBe(true);
     expect(group.getObjectByName('tv_portrait')!.visible).toBe(false);
     manager.dispose();
   });
 
-  it('dispose frees all 8 canvas textures, the render target and the figure', () => {
+  it('dispose frees all 14 canvas textures, every shared geometry and material, the render target and the figure', () => {
     const portrait = new TvPortraitRenderer(stubRenderer());
     const manager = new ArcadeTvManager(portrait);
-    const groups = PLACEMENTS.map(p => manager.addTv(p));
+    const { root, mounts, screens: groups } = mountAll(manager);
     manager.update(wantedFeed('trench_coat'));
 
     const textureSpies = groups.map(g => vi.spyOn(screenOf(g).material.map!, 'dispose'));
@@ -199,25 +326,28 @@ describe('ArcadeTvManager', () => {
     expect(figureMaterials.size).toBeGreaterThan(3);
     const materialSpies = [...figureMaterials].map(m => vi.spyOn(m, 'dispose'));
     const geometrySpies = [...figureGeometries].map(g => vi.spyOn(g, 'dispose'));
-    const tvGeometrySpies: Array<ReturnType<typeof vi.spyOn>> = [];
-    const tvMaterialSpies: Array<ReturnType<typeof vi.spyOn>> = [];
+    const tvSpies: Array<ReturnType<typeof vi.spyOn>> = [];
     const seen = new Set<object>();
-    for (const g of groups) {
+    for (const g of mounts) {
       g.traverse(obj => {
         if (!(obj instanceof THREE.Mesh)) return;
         for (const res of [obj.geometry, obj.material as THREE.Material]) {
           if (seen.has(res)) continue;
           seen.add(res);
-          (res instanceof THREE.BufferGeometry ? tvGeometrySpies : tvMaterialSpies).push(vi.spyOn(res, 'dispose'));
+          tvSpies.push(vi.spyOn(res, 'dispose'));
         }
       });
     }
+    // 14 screen materials plus the shared bezel, glass, housing, vent, badge, LED, overlay and metal materials.
+    expect(seen.size).toBeGreaterThan(SCREENS + 10);
 
     manager.dispose();
     for (const spy of textureSpies) expect(spy).toHaveBeenCalledTimes(1);
     expect(targetSpy).toHaveBeenCalledTimes(1);
     for (const spy of [...materialSpies, ...geometrySpies]) expect(spy).toHaveBeenCalled();
-    for (const spy of [...tvGeometrySpies, ...tvMaterialSpies]) expect(spy).toHaveBeenCalled();
+    for (const spy of tvSpies) expect(spy).toHaveBeenCalledTimes(1);
     expect(portrait.figure).toBeNull();
+    // Mount groups are detached from the scene.
+    expect(root.children).toHaveLength(0);
   });
 });
