@@ -1,4 +1,5 @@
 import './style.css';
+import { Vector3 } from 'three';
 import { MoneyWheelView } from './minigames/moneyWheelView';
 import { CasinoWarView } from './minigames/casinoWarView';
 import { PlinkoView } from './minigames/plinkoView';
@@ -11,6 +12,7 @@ import { AsteroidsMinigame } from './minigames/asteroids';
 import { BaccaratView } from './minigames/baccaratView';
 import { BlackjackView } from './minigames/blackjackView';
 import { BrickBreakerMinigame } from './minigames/brickBreaker';
+import { ClawMachineMinigame } from './minigames/clawMachine';
 import { CentipedeZapMinigame } from './minigames/centipedeZap';
 import { CrossyLaneMinigame } from './minigames/crossyLane';
 import { DiceView } from './minigames/diceView';
@@ -20,6 +22,7 @@ import { LaserDodgeMinigame } from './minigames/laserDodge';
 import { MemoryMatrixMinigame } from './minigames/memoryMatrix';
 import { MissileCommandMinigame } from './minigames/missileCommand';
 import { PacMazeMinigame } from './minigames/pacMaze';
+import { PickpocketMinigame } from './minigames/pickpocket';
 import { PinballBlitzMinigame } from './minigames/pinballBlitz';
 import { PongBlitzMinigame } from './minigames/pongBlitz';
 import { ReactionRushMinigame } from './minigames/reactionRush';
@@ -33,13 +36,17 @@ import { TargetGalleryMinigame } from './minigames/targetGallery';
 import type { MinigameController, MinigameResult } from './minigames/types';
 import { WhackAMoleMinigame } from './minigames/whackAMole';
 import {
+  CLAW_MACHINE_TICKET_COST,
+  CLAW_PLUSHIE_REFUND,
   DRINKS,
   EVENTS,
   LOCAL_PLAYER_ID,
   MACHINES,
   MANAGER_QUIPS,
   ROULETTE_CONFIG,
+  SHAKEDOWN_TARGET_TICKETS,
 } from './sim/config';
+import { rollNpcPocket } from './sim/crime';
 import {
   createInitialState,
   dispatch,
@@ -48,13 +55,16 @@ import {
   isNextArcadePlayFree,
 } from './sim/engine';
 import { getRouletteColor } from './sim/roulette';
+import { DISGUISES } from './sim/wardrobe';
 import type {
   Action,
   BaccaratBetTarget,
   DiceBetTarget,
+  DisguiseId,
   DrinkId,
   GameState,
   MachineId,
+  NpcPocket,
   UpgradeId,
 } from './sim/types';
 import { BarModal } from './ui/barModal';
@@ -63,6 +73,15 @@ import { LoanSharkModal } from './ui/loanSharkModal';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { ShiftReportModal } from './ui/shiftReport';
 import { UpgradeShopModal } from './ui/upgradeShop';
+import { WardrobeModal } from './ui/wardrobeModal';
+import {
+  HoldToAct,
+  createStealthSession,
+  pickShakedownMachine,
+  pickpocketOutcome,
+  pickpocketPrompt,
+  stallChangeOutcome,
+} from './stealthFlow';
 import { BlackjackTable3D } from './world/blackjackTable3d';
 import {
   isCasinoWarSeatId,
@@ -70,6 +89,7 @@ import {
   isPlinkoId,
   isBaccaratSeatId,
   isBlackjackSeatId,
+  isClawMachineId,
   isDiceSeatId,
   isDoorInteractableId,
   isMachineInteractableId,
@@ -78,6 +98,8 @@ import {
   isRouletteBetId,
   isRouletteSeatId,
   isSlotInteractableId,
+  isStallMirrorId,
+  getStallMirrorHit,
   parseRouletteBetId,
   type BlackjackSeatId,
   type InteractableHit,
@@ -89,6 +111,7 @@ import { NpcManager } from './world/npcs';
 import { RouletteTable3D } from './world/rouletteTable3d';
 import { ArcadeWorld } from './world/scene';
 import { SeatedTableController } from './world/seatedTable';
+import { SecurityGuardManager } from './world/securityGuards';
 
 type LoungeMode = 'money_wheel' | 'casino_war' | 'plinko' | 'three_card_monte' | 'scratch_off';
 
@@ -105,8 +128,19 @@ type AppMode =
   | 'shop'
   | 'bar'
   | 'loan_shark'
+  | StealthMode
   | 'report'
   | 'pause';
+
+type StealthMode = 'claw_machine' | 'pickpocket' | 'wardrobe' | 'shakedown';
+
+/** An overlay driven by a stealth session (claw, pickpocket, shakedown game or wardrobe). */
+interface StealthOverlay {
+  mount(container: HTMLElement): void;
+  update?(dt: number): void;
+  handleEscape(): void;
+  unmount(): void;
+}
 
 type MinigameFactory = (
   sound: SoundManager,
@@ -369,6 +403,7 @@ async function bootstrap(): Promise<void> {
   const loanSharkModal = new LoanSharkModal();
   const shiftReportModal = new ShiftReportModal();
   const pauseMenu = new PauseMenuModal();
+  const wardrobeModal = new WardrobeModal();
   const blackjackView = new BlackjackView(sound);
   const rouletteView = new RouletteView(sound);
   const slotsView = new SlotsView(sound);
@@ -511,9 +546,27 @@ async function bootstrap(): Promise<void> {
   let blackjackTable3d: BlackjackTable3D | null = null;
   let rouletteTable3d: RouletteTable3D | null = null;
   let npcManager: NpcManager | null = null;
+  let guards: SecurityGuardManager | null = null;
+
+  // V2C-3B stealth overlays: one session per play, resolved exactly once.
+  let stealth: {
+    mode: StealthMode;
+    overlay: StealthOverlay;
+    open: () => boolean;
+    escape: () => void;
+    forfeit: () => void;
+  } | null = null;
+  const pickpocketHold = new HoldToAct();
+  let pickpocketTarget: { id: string; distracted: boolean } | null = null;
+  let eKeyHeld = false;
+  let lastGuardShoutAt = -Infinity;
 
   let wasPointerLocked = false;
   let suppressNextPointerLock = false;
+  // Set when a stealth overlay releases the lock itself. The async
+  // pointerlockchange may land after a quick Esc has already returned to
+  // walking, which must not open Pause.
+  let overlayReleasedLock = false;
 
   const quipCounters: Record<keyof typeof MANAGER_QUIPS, number> = {
     clockIn: 0,
@@ -704,7 +757,273 @@ async function bootstrap(): Promise<void> {
     world?.requestPointerLock();
   };
 
+  const isOutfitWanted = (): boolean => {
+    const wardrobe = state.players[LOCAL_PLAYER_ID]?.wardrobe;
+    return !!wardrobe && wardrobe.wantedOutfitsThisShift.includes(wardrobe.equipped);
+  };
+
+  /**
+   * Opens a claw, pickpocket, shakedown or wardrobe overlay. `resolve` runs
+   * exactly once: from the overlay's own finish callback (then the player
+   * returns to walking), or forced via `forfeitStealth` on timer expiry, shift
+   * end or restart (the caller owns the next mode). Late callbacks are dropped.
+   */
+  const openStealth = <T>(
+    nextMode: StealthMode,
+    forfeitValue: T,
+    build: (finish: (value: T) => void) => StealthOverlay,
+    resolve: (value: T, forced: boolean) => void,
+  ): void => {
+    let overlay: StealthOverlay | null = null;
+    const session = createStealthSession<T>(forfeitValue, (value, forced) => {
+      if (stealth?.overlay === overlay) stealth = null;
+      overlay?.unmount();
+      resolve(value, forced);
+      if (forced || mode !== nextMode) return;
+      setMode('walking');
+      if (!suppressNextPointerLock) world?.requestPointerLock();
+    });
+    overlay = build(session.finish);
+    stealth = {
+      mode: nextMode,
+      overlay,
+      open: () => session.open,
+      escape: () => session.finish(forfeitValue),
+      forfeit: () => session.forfeit(),
+    };
+    pickpocketHold.cancel();
+    pickpocketTarget = null;
+    setMode(nextMode);
+    overlayReleasedLock = world?.isPointerLocked() ?? false;
+    world?.exitPointerLock();
+    overlay.mount(minigameContainer);
+  };
+
+  const forfeitStealth = (): void => {
+    stealth?.forfeit();
+  };
+
+  const settleClaw = (grabbed: boolean, forced: boolean): void => {
+    if (!grabbed) {
+      applyAction({ type: 'CLAW_CANCEL', playerId: LOCAL_PLAYER_ID });
+      if (!forced) {
+        sound.playLose();
+        hud.showToast('The claw slipped... no prize this time.', 3000);
+      }
+      return;
+    }
+    const before = state.players[LOCAL_PLAYER_ID]?.wardrobe.unlocked ?? [];
+    const ticketsBefore = state.tickets;
+    applyAction({ type: 'CLAW_WIN_PRIZE', playerId: LOCAL_PLAYER_ID });
+    const prize = state.players[LOCAL_PLAYER_ID]?.wardrobe.unlocked.find(
+      (id) => !before.includes(id),
+    );
+    if (prize) {
+      sound.playWin();
+      hud.showToast(
+        `PRIZE CLAW: Unlocked ${DISGUISES[prize].icon} ${DISGUISES[prize].name}! Change into it inside any restroom stall.`,
+        5500,
+      );
+    } else if (state.tickets > ticketsBefore) {
+      sound.playTicketPayout();
+      hud.showToast(
+        `PRIZE CLAW: You own every disguise, so here's a plushie and +${CLAW_PLUSHIE_REFUND} Tickets back!`,
+        5000,
+      );
+    }
+  };
+
+  const settlePickpocket = (npcId: string, pocket: NpcPocket, percent: number): void => {
+    if (!world) return;
+    const eye = world.getCamera().position.clone();
+    const witnessed =
+      (npcManager?.hasWitness(eye, world.getInteractableManager(), npcId) ?? false) ||
+      (guards?.hasLineOfSight(eye, 8) ?? false);
+    const before = state;
+    const cashBefore = before.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
+    applyAction({
+      type: 'PICKPOCKET_RESOLVE',
+      playerId: LOCAL_PLAYER_ID,
+      npcId,
+      pocket,
+      percent,
+      witnessed,
+    });
+    if (state === before) return;
+    const outcome = pickpocketOutcome(percent, witnessed);
+    if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
+    if (outcome.alertGuards) guards?.alert(eye);
+    if (outcome.busted) {
+      npcManager?.turnToward(npcId, eye);
+      sound.playLose();
+      hud.showToast('BUSTED! "HEY! THIEF!" Your outfit is now Wanted by Security.', 4500);
+      return;
+    }
+    const cashLoot = (state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0) - cashBefore;
+    const ticketLoot = state.tickets - before.tickets;
+    const loot = cashLoot > 0 ? `$${(cashLoot / 100).toFixed(2)}` : `${ticketLoot} Tickets`;
+    if (witnessed) {
+      sound.playLose();
+      hud.showToast(`Lifted ${loot}... but someone saw you! Security has your description.`, 4500);
+    } else {
+      sound.playCoinInsert();
+      hud.showToast(`Lifted ${loot} without a trace.`, 3000);
+    }
+  };
+
+  const startPickpocket = (npcId: string, distracted: boolean): void => {
+    const pocket = rollNpcPocket(Math.random);
+    sound.playUiClick();
+    openStealth<number | null>(
+      'pickpocket',
+      null,
+      (finish) => new PickpocketMinigame(
+        { pocket, distracted, stickyFingersLevel: state.upgrades.sticky_fingers },
+        finish,
+      ),
+      (percent, forced) => {
+        if (percent !== null && !forced) settlePickpocket(npcId, pocket, percent);
+      },
+    );
+  };
+
+  /** A non-distracted customer in the same restroom annex can see the change. */
+  const restroomCustomerWitness = (
+    eye: Vector3,
+    restroom: 'west' | 'south' | null,
+  ): boolean => {
+    if (!world || !npcManager || !restroom) return false;
+    const arcade = world;
+    return npcManager.hasWitness(
+      eye,
+      arcade.getInteractableManager(),
+      undefined,
+      (npc) => arcade.getPlayerStallState(npc).restroom === restroom,
+    );
+  };
+
+  const settleWardrobe = (disguiseId: DisguiseId): void => {
+    if (!world) return;
+    // Re-check privacy at selection time.
+    const stall = world.getPlayerStallState(world.getPlayerPosition());
+    if (!stall.insideStall) return;
+    const eye = world.getCamera().position.clone();
+    const outcome = stallChangeOutcome({
+      guardSees: guards?.hasLineOfSight(eye) ?? false,
+      customerWitness: restroomCustomerWitness(eye, stall.restroom),
+    });
+    applyAction({ type: 'EQUIP_DISGUISE', playerId: LOCAL_PLAYER_ID, disguiseId });
+    if (state.players[LOCAL_PLAYER_ID]?.wardrobe.equipped !== disguiseId) return;
+    if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
+    if (outcome.alertGuards) guards?.alert(eye);
+    const name = `${DISGUISES[disguiseId].icon} ${DISGUISES[disguiseId].name}`;
+    if (outcome.markWanted) {
+      sound.playLose();
+      hud.showToast(`Changed into ${name}... but you were seen! Security knows this look.`, 4500);
+    } else if (isOutfitWanted()) {
+      sound.playUiClick();
+      hud.showToast(`Changed into ${name}. Security still remembers this one.`, 4000);
+    } else {
+      sound.playUiClick();
+      hud.showToast(`Changed into ${name}. Fresh look: Security won't recognise you.`, 4000);
+    }
+  };
+
+  const openWardrobe = (): void => {
+    if (!world || state.phase !== 'shift') return;
+    const stall = world.getPlayerStallState(world.getPlayerPosition());
+    const player = state.players[LOCAL_PLAYER_ID];
+    if (!stall.insideStall || !player) return;
+    const eye = world.getCamera().position.clone();
+    const witnessed =
+      (guards?.hasLineOfSight(eye) ?? false) || restroomCustomerWitness(eye, stall.restroom);
+    sound.playUiClick();
+    openStealth<DisguiseId | null>(
+      'wardrobe',
+      null,
+      (finish) => ({
+        mount: (container) => wardrobeModal.mount(
+          container,
+          { wardrobe: player.wardrobe, doorOpen: !stall.doorClosed, witnessed },
+          finish,
+        ),
+        handleEscape: () => wardrobeModal.handleEscape(),
+        unmount: () => wardrobeModal.unmount(),
+      }),
+      (disguiseId, forced) => {
+        if (disguiseId && !forced) settleWardrobe(disguiseId);
+      },
+    );
+  };
+
+  const settleShakedown = (result: MinigameResult, forced: boolean): void => {
+    const forfeited = forced || !result.completedNaturally;
+    applyAction({
+      type: 'SECURITY_SHAKEDOWN_RESOLVE',
+      playerId: LOCAL_PLAYER_ID,
+      baseTickets: result.baseTickets,
+      forfeited,
+    });
+    guards?.clearPursuit();
+    if (forced) return;
+    if (!forfeited && result.baseTickets >= SHAKEDOWN_TARGET_TICKETS) {
+      sound.playWin();
+      hud.showToast(`Guard: "Nice score, kid. I didn't see nothin'."`, 5000);
+    } else {
+      sound.playLose();
+      hud.showToast('Guard: "Weak. Hand over your wallet." (All cash confiscated)', 5000);
+    }
+  };
+
+  const startShakedown = (): void => {
+    const player = state.players[LOCAL_PLAYER_ID];
+    if (!player || state.phase !== 'shift' || mode !== 'walking') {
+      guards?.clearPursuit();
+      return;
+    }
+    const cashBefore = player.cashCents;
+    const ticketsBefore = state.tickets;
+    applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
+    const caught = state.players[LOCAL_PLAYER_ID];
+    if (!caught?.crime.shakedownActive) {
+      guards?.clearPursuit();
+      return;
+    }
+    const returnedCash = cashBefore - caught.cashCents;
+    const returnedTickets = ticketsBefore - state.tickets;
+    const machineId = pickShakedownMachine(Math.random);
+    sound.playLose();
+    if (returnedCash > 0 || returnedTickets > 0) {
+      hud.showToast(
+        `Security confiscated your stolen loot: $${(returnedCash / 100).toFixed(2)} and ${returnedTickets} Tickets returned.`,
+        5000,
+      );
+    }
+    hud.showToast(
+      `CORRUPT SECURITY SHAKEDOWN: Score at least ${SHAKEDOWN_TARGET_TICKETS} base tickets on ${MACHINES[machineId].name} and I'll look the other way!`,
+      7000,
+    );
+    openStealth<MinigameResult>(
+      'shakedown',
+      { baseTickets: 0, completedNaturally: false },
+      (finish) => createMinigame(machineId, sound, finish),
+      settleShakedown,
+    );
+  };
+
+  const shoutOnPursuit = (): void => {
+    const now = performance.now();
+    if (now - lastGuardShoutAt < 4000) return;
+    lastGuardShoutAt = now;
+    sound.playLose();
+    hud.showToast('Security: "HEY! STOP RIGHT THERE!"', 3000);
+  };
+
   const handleShiftEnded = (): void => {
+    forfeitStealth();
+    pickpocketHold.cancel();
+    pickpocketTarget = null;
+    guards?.clearPursuit();
     unmountActiveMinigame();
     teardownLounge();
     rouletteTable3d?.cancelSpinAnimation();
@@ -796,6 +1115,7 @@ async function bootstrap(): Promise<void> {
   const handleNextShift = (): void => {
     sound.playUiClick();
     applyAction({ type: 'NEXT_SHIFT' });
+    guards?.reset(state.shift);
     void syncDailyCabinetLayout();
     blackjackTable3d?.syncState(
       state,
@@ -824,6 +1144,9 @@ async function bootstrap(): Promise<void> {
 
   const handleRestartRun = (): void => {
     sound.playUiClick();
+    forfeitStealth();
+    pickpocketHold.cancel();
+    pickpocketTarget = null;
     unmountActiveMinigame();
     teardownLounge();
     rouletteTable3d?.cancelSpinAnimation();
@@ -851,6 +1174,7 @@ async function bootstrap(): Promise<void> {
     }
     hud.clearToasts();
     applyAction({ type: 'START_RUN' });
+    guards?.reset(state.shift);
     void syncDailyCabinetLayout();
     blackjackTable3d?.syncState(
       state,
@@ -1037,6 +1361,19 @@ async function bootstrap(): Promise<void> {
     world.getLoanSharkObject(),
   );
   await syncDailyCabinetLayout();
+  guards = await SecurityGuardManager.create(
+    world.getScene(),
+    world.assetRegistry,
+    world.getNavigationGraph(),
+    world.getInteractableManager(),
+    startShakedown,
+    shoutOnPursuit,
+  );
+  guards.reset(state.shift);
+  window.addEventListener('pagehide', () => {
+    guards?.dispose();
+    guards = null;
+  });
 
   const triggerRouletteSpin = (): void => {
     if (state.phase !== 'shift') return;
@@ -1097,18 +1434,37 @@ async function bootstrap(): Promise<void> {
   // Pointer Lock exit while walking opens Pause Menu (only when actually transitioning from locked -> unlocked)
   document.addEventListener('pointerlockchange', () => {
     const isLocked = world?.isPointerLocked() ?? false;
-    if (wasPointerLocked && !isLocked && mode === 'walking') {
+    if (wasPointerLocked && !isLocked && mode === 'walking' && !overlayReleasedLock) {
       setMode('pause');
       pauseMenu.open(sensitivityMultiplier, sound.getVolume());
     }
+    if (!isLocked) overlayReleasedLock = false;
     wasPointerLocked = isLocked;
   });
 
   // Global keyboard handler for Esc and E interactions
+  window.addEventListener('keyup', (event: KeyboardEvent) => {
+    if (event.code === 'KeyE') eKeyHeld = false;
+  });
+  window.addEventListener('blur', () => {
+    eKeyHeld = false;
+  });
+
   window.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.repeat) return;
+    if (event.code === 'KeyE') eKeyHeld = true;
 
     if (event.key === 'Escape') {
+      if (stealth && mode === stealth.mode) {
+        event.preventDefault();
+        const active = stealth;
+        suppressNextPointerLock = true;
+        active.overlay.handleEscape();
+        // Fallback: an overlay that ignored Esc still resolves as a forfeit.
+        if (active.open()) active.escape();
+        suppressNextPointerLock = false;
+        return;
+      }
       if (lounge.isOpen()) {
         event.preventDefault();
         closeLounge(false);
@@ -1186,9 +1542,39 @@ async function bootstrap(): Promise<void> {
     }
 
     if (event.code !== 'KeyE') return;
-    if (mode !== 'walking' || !currentHit) return;
+    // A pickpocket target is acted on by holding E (see tick), not by a tap.
+    if (mode !== 'walking' || pickpocketTarget || !currentHit) return;
+    pickpocketHold.cancel();
 
     const hitId = currentHit.id;
+
+    if (isStallMirrorId(hitId)) {
+      openWardrobe();
+      return;
+    }
+
+    if (isClawMachineId(hitId)) {
+      if (state.phase !== 'shift') return;
+      if (state.tickets < CLAW_MACHINE_TICKET_COST) {
+        sound.playLose();
+        hud.showToast(`The Prize Claw costs ${CLAW_MACHINE_TICKET_COST} Tickets!`);
+        return;
+      }
+      applyAction({ type: 'CLAW_PAY_TICKETS', playerId: LOCAL_PLAYER_ID });
+      if (!state.players[LOCAL_PLAYER_ID]?.wardrobe.clawPaid) {
+        sound.playLose();
+        hud.showToast(`The Prize Claw costs ${CLAW_MACHINE_TICKET_COST} Tickets!`);
+        return;
+      }
+      sound.playCoinInsert();
+      openStealth<boolean>(
+        'claw_machine',
+        false,
+        (finish) => new ClawMachineMinigame(finish),
+        settleClaw,
+      );
+      return;
+    }
 
     if (isOutOfOrderId(hitId)) {
       sound.playUiClick();
@@ -1241,6 +1627,7 @@ async function bootstrap(): Promise<void> {
     if (hitId === 'manager') {
       if (state.phase === 'pre_shift') {
         applyAction({ type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
+        guards?.reset(state.shift);
         sound.playShiftBell();
         hud.showToast(nextManagerQuip('clockIn'), 5500);
       } else if (state.phase === 'shift') {
@@ -1601,9 +1988,15 @@ async function bootstrap(): Promise<void> {
       slotsView.update(dt);
     }
 
+    if (stealth && mode === stealth.mode) {
+      stealth.overlay.update?.(dt);
+    }
+
     if (state.phase === 'shift' && mode !== 'pause' && mode !== 'title') {
       // Critical timer-expiry ordering: finalize active arcade/casino state before TICK_TIMER hits 0
       if (state.timeRemainingSeconds - dt <= 0) {
+        // Claw cancels and a running shakedown forfeits before the shift settles.
+        forfeitStealth();
         if (activeMinigame && activeMachineId) {
           const finishedMachineId = activeMachineId;
           const forced = activeMinigame.forceEnd();
@@ -1668,6 +2061,35 @@ async function bootstrap(): Promise<void> {
         },
         { espressoActive, paused: mode === 'pause' || mode === 'title' },
       );
+
+      // Guards run only while walking a shift; overlays and modals pause them.
+      // A catch opens the shakedown and leaves walking mode.
+      const eye = world.getCamera().position;
+      if (guards && mode === 'walking' && state.phase === 'shift') {
+        guards.update(dt, eye, isOutfitWanted());
+      }
+
+      pickpocketTarget = null;
+      if (mode === 'walking' && state.phase === 'shift') {
+        const stall = world.getPlayerStallState(world.getPlayerPosition());
+        currentHit = getStallMirrorHit(stall.doorId, stall.doorClosed, currentHit);
+        const crime = state.players[LOCAL_PLAYER_ID]?.crime;
+        if (npcManager && crime && !currentHit?.actionable) {
+          const target = npcManager.findPickpocketTarget(
+            eye,
+            world.getCamera().getWorldDirection(new Vector3()),
+            world.getInteractableManager(),
+            new Set(crime.pickpocketedNpcIds),
+          );
+          if (target) {
+            pickpocketTarget = { id: target.id, distracted: target.isPlayingMachine };
+          }
+        }
+      }
+      const holdTarget = pickpocketTarget;
+      if (pickpocketHold.update(dt, eKeyHeld && mode === 'walking', holdTarget?.id ?? null) && holdTarget) {
+        startPickpocket(holdTarget.id, holdTarget.distracted);
+      }
       rouletteTable3d?.setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
@@ -1676,11 +2098,12 @@ async function bootstrap(): Promise<void> {
 
     const promptText =
       mode === 'walking'
-        ? currentHit?.prompt ??
+        ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted) : null) ??
+          currentHit?.prompt ??
           (world && !world.isPointerLocked() ? 'Click to look around' : null)
         : null;
     const promptActionable =
-      mode === 'walking' ? currentHit?.actionable ?? false : false;
+      mode === 'walking' ? !!pickpocketTarget || (currentHit?.actionable ?? false) : false;
 
     let cashOverrideCents: number | undefined;
     if (rouletteTable3d?.isSpinning() && player) {
@@ -1707,6 +2130,8 @@ async function bootstrap(): Promise<void> {
       showStamina: mode === 'walking',
       espressoActive,
       liquidLuckPlaysRemaining,
+      pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
+      holdProgress: pickpocketHold.progress,
     });
 
     requestAnimationFrame(tick);

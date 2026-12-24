@@ -28,6 +28,25 @@ it.each([[0, 10], [1, 25], [2, 50]])('awards the level %i cap once', (stickyFing
   expect(finish).toHaveBeenCalledExactlyOnceWith(cap);
 });
 
+it.each([
+  // Normal sweep 140%/s: half zones are 28-44% and 56-72%.
+  [false, 0, 35 / 140, 5],
+  [false, 2, 35 / 140, 25],
+  [false, 1, 135 / 140, 12], // on the return sweep at 65%
+  [false, 0, 50 / 140, 10], // full cap between the half zones
+  // Distracted sweep 90%/s: half zones are 18-34% and 66-82%.
+  [true, 0, 25 / 90, 5],
+  [true, 2, 70 / 90, 25],
+])('times a grab (distracted %s, level %i, %fs) to %i%%', (distracted, stickyFingersLevel, seconds, prize) => {
+  const { host, stop } = setup();
+  const finish = vi.fn();
+  const game = new PickpocketMinigame({ ...options, distracted, stickyFingersLevel }, finish);
+  game.mount(host);
+  game.update(seconds);
+  stop();
+  expect(finish).toHaveBeenCalledExactlyOnceWith(prize);
+});
+
 it('widens safe and top zones and slows the distracted sweep', () => {
   for (const distracted of [false, true]) {
     const { host, stop, container } = setup();

@@ -78,7 +78,7 @@ function wanted() {
   });
 }
 
-it.each([[60, false], [59, false], [100, true]] as const)(
+it.each([[60, false], [61, false], [100, false], [59, false], [100, true]] as const)(
   'confiscates once before scoring %i (forfeit %s)', (baseTickets, forfeited) => {
     const state = wanted();
     expect(state.tickets).toBe(1855);
@@ -89,7 +89,7 @@ it.each([[60, false], [59, false], [100, true]] as const)(
     expect(caught.tickets).toBe(1850);
     expect(caught.players.local.crime).toMatchObject({ stolenCashCents: 0, stolenTickets: 0, arrestsThisShift: 1 });
     const end = dispatch(caught, { ...resolve, baseTickets, forfeited });
-    expect(end.players.local.cashCents).toBe(baseTickets === 60 ? shift().players.local.cashCents : 0);
+    expect(end.players.local.cashCents).toBe(baseTickets >= 60 && !forfeited ? shift().players.local.cashCents : 0);
     expect(end.tickets).toBe(1850);
     expect(end.players.local.wardrobe.wantedOutfitsThisShift).toEqual(['default']);
     expect(end.phase).toBe('shift');
