@@ -1278,6 +1278,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const state = createInitialState();
       state.phase = 'shift';
       state.tickets = 150;
+      // No unjam jobs: a jammed claw prompts its panel instead of a play (V3B).
+      state.jobs.list = [];
       const graph = createArcadeNavigationGraph();
       for (const placement of CLAW_MACHINE_PLACEMENTS) {
         const call = register.mock.calls.find(([id]) => id === placement.id);

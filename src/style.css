@@ -2405,6 +2405,15 @@ body {
 .job-row--done, .job-row--failed { opacity: 0.65; }
 .job-row--failed b { color: #ff94a5; }
 .job-bonus { margin: 0; color: #ffdd63; }
+
+/* Cabinet panel: world-live, so a light scrim and a compact list off-centre */
+.cabinet-panel-overlay { background: #0508192e; place-items: center end; padding-right: 6vw; }
+.cabinet-panel { width: min(92vw, 360px); text-align: left; }
+.cabinet-panel > strong { font-size: 16px; text-align: center; }
+.stealth-panel .panel-entry { justify-content: flex-start; padding: 9px 12px; }
+.stealth-panel .panel-entry.is-highlighted { border-color: #56f4df; background: #56f4df20; }
+.panel-label { display: grid; gap: 2px; }
+.panel-reason { color: #ff94a5; font-size: 12px; }
 .hud-jobs {
   width: fit-content;
   padding: 4px 11px;

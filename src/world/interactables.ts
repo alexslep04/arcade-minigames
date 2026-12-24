@@ -14,6 +14,8 @@ import {
   isBankrupt,
   isNextArcadePlayFree,
 } from '../sim/engine';
+import { isJammedClaw, isLegitimateAction } from '../sim/jobs';
+import { cabinetPanelPrompt, jammedClawPrompt } from '../stealthFlow';
 import type {
   DiceBetTarget,
   GameState,
@@ -531,6 +533,31 @@ export class InteractableManager {
     return this.buildHit(closestId, state, playerId, context);
   }
 
+  /** The pay-and-play half of a cabinet prompt, without the record suffix. */
+  private playPrompt(
+    machineId: MachineId,
+    label: string,
+    state: GameState,
+    playerId: string,
+  ): { prompt: string; actionable: boolean } {
+    const isJackpot =
+      state.activeEvents.includes('jackpot_night') &&
+      state.jackpotMachineId === machineId;
+    const jackpotSuffix = isJackpot ? ' ★ 2.5x' : '';
+    if (isNextArcadePlayFree(state)) {
+      return { prompt: `[E] Play ${label} — FREE (Loyalty Card)${jackpotSuffix}`, actionable: true };
+    }
+    if (isNextArcadePlayFree(state, machineId)) {
+      return { prompt: `[E] Play ${label} — FREE (Free Samples)${jackpotSuffix}`, actionable: true };
+    }
+    const costCents = getEffectiveMachineCostCents(state, machineId);
+    const cashCents = state.players[playerId]?.cashCents ?? 0;
+    const price = formatDollars(costCents);
+    return cashCents >= costCents
+      ? { prompt: `[E] Play ${label} — ${price}${jackpotSuffix}`, actionable: true }
+      : { prompt: `Play ${label} — ${price} (Not enough cash)`, actionable: false };
+  }
+
   private buildHit(
     id: InteractableId,
     state: GameState,
@@ -651,6 +678,9 @@ export class InteractableManager {
 
     // state.phase === 'shift'
     if (isClawMachineId(id)) {
+      if (isJammedClaw(state, Number(id.slice('claw_machine_'.length)))) {
+        return { id, prompt: jammedClawPrompt(), actionable: true };
+      }
       const actionable = state.tickets >= CLAW_MACHINE_TICKET_COST;
       const label = `Play Prize Claw (${CLAW_MACHINE_TICKET_COST} Tickets)`;
       return { id, actionable, prompt: actionable ? `[E] ${label}` : `${label} — Not enough tickets` };
@@ -663,55 +693,36 @@ export class InteractableManager {
 
     if (resolvedMachineId) {
       const label = MACHINES[resolvedMachineId].name;
-      const recordSuffix = isMachineSlotId(id)
-        ? cabinetPromptSuffix(
-            state.cabinetRecords[Number(id.slice('cabinet_'.length))],
-            state.dailyChallenge,
-            resolvedMachineId,
-          )
+      const slot = isMachineSlotId(id) ? Number(id.slice('cabinet_'.length)) : null;
+      const recordSuffix = slot !== null
+        ? cabinetPromptSuffix(state.cabinetRecords[slot], state.dailyChallenge, resolvedMachineId)
         : '';
-      if (context?.occupiedMachines?.has(id)) {
+      const broken = slot !== null && (state.cabinets.broken[slot] ?? false);
+      if (!broken && context?.occupiedMachines?.has(id)) {
         return {
           id,
           prompt: `${label} — Machine in Use${recordSuffix}`,
           actionable: false,
         };
       }
-
-      const isJackpot =
-        state.activeEvents.includes('jackpot_night') &&
-        state.jackpotMachineId === resolvedMachineId;
-      const jackpotSuffix = isJackpot ? ' ★ 2.5x' : '';
-
-      if (isNextArcadePlayFree(state)) {
-        return {
-          id,
-          prompt: `[E] Play ${label} — FREE (Loyalty Card)${jackpotSuffix}${recordSuffix}`,
-          actionable: true,
-        };
+      const play = this.playPrompt(resolvedMachineId, label, state, playerId);
+      if (slot === null) {
+        return { id, prompt: `${play.prompt}${recordSuffix}`, actionable: play.actionable };
       }
-      if (isNextArcadePlayFree(state, resolvedMachineId)) {
-        return {
-          id,
-          prompt: `[E] Play ${label} — FREE (Free Samples)${jackpotSuffix}${recordSuffix}`,
-          actionable: true,
-        };
-      }
-
-      const costCents = getEffectiveMachineCostCents(state, resolvedMachineId);
-      const cashCents = state.players[playerId]?.cashCents ?? 0;
-      const price = formatDollars(costCents);
-      if (cashCents >= costCents) {
-        return {
-          id,
-          prompt: `[E] Play ${label} — ${price}${jackpotSuffix}${recordSuffix}`,
-          actionable: true,
-        };
-      }
+      // V3B: tap plays, hold opens the cabinet panel; a broken cabinet opens it on a tap.
+      const staff = state.players[playerId]?.staff;
       return {
         id,
-        prompt: `Play ${label} — ${price} (Not enough cash)${recordSuffix}`,
-        actionable: false,
+        ...cabinetPanelPrompt({
+          playPrompt: play.prompt,
+          playActionable: play.actionable,
+          recordSuffix,
+          broken,
+          repairJob: isLegitimateAction(state.jobs, 'repair', slot),
+          jobTarget: isLegitimateAction(state.jobs, 'repair', slot) ||
+            isLegitimateAction(state.jobs, 'collect', slot),
+          hasTools: !!staff && (staff.cabinetKey || staff.toolkit),
+        }),
       };
     }
 

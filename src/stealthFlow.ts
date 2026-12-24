@@ -1,5 +1,6 @@
-import { CLAW_MACHINE_TICKET_COST } from './sim/config';
-import type { NpcPocket } from './sim/types';
+import { BOOST_PAYOUT_MULTIPLIER, BOOST_RUNS, CLAW_MACHINE_TICKET_COST } from './sim/config';
+import type { PanelTarget } from './sim/jobs';
+import type { GameState, NpcPocket, TamperAction } from './sim/types';
 import type { MachineSlotInteractableId } from './world/interactables';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
@@ -199,4 +200,142 @@ export function clawNoPrizeMessage(forfeited: boolean): string {
   return forfeited
     ? `Prize Claw forfeited. The machine keeps your ${CLAW_MACHINE_TICKET_COST} Tickets.`
     : 'The claw slipped... no prize this time.';
+}
+
+/** V3B: hold `E` this long on a cabinet to open its panel instead of playing it. */
+export const PANEL_HOLD_SECONDS = 0.6;
+
+/**
+ * Tap-vs-hold on one target. `press` starts it on keydown; `release` on keyup
+ * is a `'tap'` only while the press is live, under the hold time and on the
+ * same target. Reaching the hold time is a `'hold'`, once, and ends the press
+ * (so the later release does nothing). A target change, a lost key or
+ * `cancel` ends it with neither.
+ */
+export class TapOrHold {
+  private target: string | null = null;
+  private elapsed = 0;
+
+  constructor(private readonly holdSeconds = PANEL_HOLD_SECONDS) {}
+
+  get progress(): number {
+    return this.target ? Math.min(1, this.elapsed / this.holdSeconds) : 0;
+  }
+
+  press(target: string): void {
+    this.target = target;
+    this.elapsed = 0;
+  }
+
+  update(dt: number, held: boolean, currentTarget: string | null): 'hold' | null {
+    if (this.target === null) return null;
+    if (!held || currentTarget !== this.target) {
+      this.cancel();
+      return null;
+    }
+    this.elapsed += dt;
+    if (this.elapsed + 1e-9 < this.holdSeconds) return null;
+    this.cancel();
+    return 'hold';
+  }
+
+  release(currentTarget: string | null): 'tap' | null {
+    const tap = this.target !== null && this.target === currentTarget &&
+      this.elapsed + 1e-9 < this.holdSeconds;
+    this.cancel();
+    return tap ? 'tap' : null;
+  }
+
+  cancel(): void {
+    this.target = null;
+    this.elapsed = 0;
+  }
+}
+
+/** The cabinet or claw a panel opens on, from its interactable id. */
+export function panelTargetFor(id: string): PanelTarget | null {
+  const cabinet = /^cabinet_(\d+)$/.exec(id);
+  if (cabinet) return { kind: 'cabinet', slot: Number(cabinet[1]) };
+  const claw = /^claw_machine_(\d)$/.exec(id);
+  if (claw) return { kind: 'claw', claw: Number(claw[1]) };
+  return null;
+}
+
+export const TAMPER_WITNESSED_TOAST = 'Someone saw you messing with that machine!';
+
+/**
+ * Spec 3.5, one suspicion rule: the assigned job action on its target is never
+ * judged; anything else seen by a witness burns the outfit and alerts Security.
+ */
+export function tamperOutcome(legitimate: boolean, witnessed: boolean): {
+  markWanted: boolean;
+  alertGuards: boolean;
+  toast: string | null;
+} {
+  const exposed = !legitimate && witnessed;
+  return { markWanted: exposed, alertGuards: exposed, toast: exposed ? TAMPER_WITNESSED_TOAST : null };
+}
+
+/** The success line for a tamper the sim applied; null when it refused (no change). */
+export function tamperSuccessToast(
+  tamper: TamperAction,
+  before: GameState,
+  after: GameState,
+  slot: number,
+): string | null {
+  if (after === before) return null;
+  const b = before.cabinets;
+  const a = after.cabinets;
+  switch (tamper) {
+    case 'skim': {
+      const cents = b.coinBoxCents[slot] - a.coinBoxCents[slot];
+      return cents > 0 ? `Skimmed $${(cents / 100).toFixed(2)} from the coin box.` : null;
+    }
+    case 'pull': {
+      const tickets = a.hopperPulledTickets[slot] - b.hopperPulledTickets[slot];
+      return tickets > 0 ? `Pulled ${tickets} Tickets from the hopper.` : null;
+    }
+    case 'boost':
+      return a.boostRunsLeft[slot] > b.boostRunsLeft[slot]
+        ? `Boosted: next ${BOOST_RUNS} paid runs pay +${Math.round((BOOST_PAYOUT_MULTIPLIER - 1) * 100)}%.`
+        : null;
+    case 'wipe':
+      return after.cabinetRecords[slot] !== before.cabinetRecords[slot]
+        ? `Record wiped back to the house score (${after.cabinetRecords[slot]}).`
+        : null;
+  }
+}
+
+const OPEN_PANEL = 'Open panel (Key/Toolkit)';
+
+/**
+ * The cabinet prompt with its panel half. `playPrompt` is the existing play
+ * prompt without the record/challenge suffix, which stays last. A broken
+ * cabinet opens its panel on a tap; a playable one plays on a tap and opens
+ * the panel on a hold. No Key or Toolkit, no panel.
+ */
+export function cabinetPanelPrompt(o: {
+  playPrompt: string;
+  playActionable: boolean;
+  recordSuffix: string;
+  broken: boolean;
+  repairJob: boolean;
+  jobTarget: boolean;
+  hasTools: boolean;
+}): { prompt: string; actionable: boolean } {
+  const job = o.jobTarget ? ' (Job)' : '';
+  if (o.broken) {
+    if (o.repairJob) return { prompt: `[E] Repair (Job)${o.recordSuffix}`, actionable: true };
+    return o.hasTools
+      ? { prompt: `OUT OF ORDER · [E] ${OPEN_PANEL}${job}${o.recordSuffix}`, actionable: true }
+      : { prompt: `OUT OF ORDER${o.recordSuffix}`, actionable: false };
+  }
+  return o.hasTools
+    ? { prompt: `${o.playPrompt} · [Hold E] ${OPEN_PANEL}${job}${o.recordSuffix}`, actionable: true }
+    : { prompt: `${o.playPrompt}${o.recordSuffix}`, actionable: o.playActionable };
+}
+
+/** A jammed claw is always somebody's unjam job; a tap opens its panel. */
+export function jammedClawPrompt(): string {
+  return 'JAMMED · [E] Unjam (Job)';
 }
