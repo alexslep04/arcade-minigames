@@ -1,4 +1,5 @@
 import { SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE, UPGRADES } from './config';
+import { failCarryingJobs } from './jobs';
 import { applyRecordScore } from './records';
 import { markWanted } from './wardrobe';
 import type { Action, GameState, NpcPocket, PlayerState, Rng } from './types';
@@ -96,7 +97,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
   const player = state.players[action.playerId];
   if (state.phase !== 'shift' || !player) return state;
   const { crime, wardrobe } = player;
-  let { tickets, cabinetRecords } = state;
+  let { tickets, cabinetRecords, jobs } = state;
   let next: PlayerState;
   if (action.type === 'SECURITY_SHAKEDOWN_RESOLVE') {
     if (!crime.shakedownActive) return state;
@@ -109,6 +110,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
   } else if (action.type === 'SECURITY_SHAKEDOWN_BEGIN') {
     if (!wardrobe.wantedOutfitsThisShift.includes(wardrobe.equipped)) return state;
     tickets = Math.max(0, tickets - crime.stolenTickets);
+    jobs = failCarryingJobs(jobs);
     next = {
       ...player,
       cashCents: Math.max(0, player.cashCents - crime.stolenCashCents),
@@ -146,5 +148,5 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
       },
     };
   }
-  return { ...state, tickets, cabinetRecords, players: { ...state.players, [action.playerId]: next } };
+  return { ...state, tickets, cabinetRecords, jobs, players: { ...state.players, [action.playerId]: next } };
 }

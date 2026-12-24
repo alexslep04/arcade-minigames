@@ -314,6 +314,31 @@ export interface StaffState {
 
 export type TamperAction = 'skim' | 'pull' | 'boost' | 'wipe';
 
+export type JobType =
+  | 'repair'
+  | 'collect_coins'
+  | 'clean_spill'
+  | 'unjam_claw'
+  | 'collect_glasses';
+
+export type JobStatus = 'open' | 'carrying' | 'done' | 'failed';
+
+export interface ShiftJob {
+  id: string;
+  type: JobType;
+  /** Cabinet slot (repair, collect), spill spot, claw index or glasses set. */
+  target: number;
+  status: JobStatus;
+  /** Glasses picked up so far; 0 for other job types. */
+  progress: number;
+}
+
+export interface ShiftJobsState {
+  list: ShiftJob[];
+  bonusAwarded: boolean;
+  previousRepairSlots: number[];
+}
+
 export interface PlayerState {
   staff: StaffState;
   wardrobe: {
@@ -369,6 +394,9 @@ export interface ShiftReport {
   title: string;
   remark: string;
   meritRaiseNote: string;
+  jobsCompleted: number;
+  jobsTotal: number;
+  jobCashPocketedCents: number;
 }
 
 export interface GameState {
@@ -385,6 +413,7 @@ export interface GameState {
   /** Today's best raw score per cabinet slot, parallel to `machineSlotAssignment`. */
   cabinetRecords: number[];
   cabinets: CabinetEconomyState;
+  jobs: ShiftJobsState;
   dailyChallenge: DailyChallenge;
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
@@ -420,6 +449,10 @@ export type Action =
     }
   | { type: 'NPC_MACHINE_SESSION'; slotIndex: number }
   | { type: 'CABINET_TAMPER'; playerId: PlayerId; slotIndex: number; tamper: TamperAction }
+  | { type: 'JOB_COMPLETE'; playerId: PlayerId; jobId: string }
+  | { type: 'JOB_COLLECT_COIN_BOX'; playerId: PlayerId; jobId: string }
+  | { type: 'JOB_DELIVER_COIN_BOX'; playerId: PlayerId }
+  | { type: 'JOB_PICK_GLASS'; playerId: PlayerId; jobId: string }
   | { type: 'START_RUN' }
   | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId }
   | { type: 'START_SHIFT'; playerId: PlayerId }

@@ -4,6 +4,7 @@ import {
   HR_MERIT_RAISE_REMARKS,
   SHIFT_DURATION_SECONDS,
 } from './config';
+import { jobsDoneCount } from './jobs';
 import type {
   GameState,
   MachineId,
@@ -192,6 +193,7 @@ export function buildShiftReport(
   passed: boolean,
   cashCarriedOverCents: number,
   excessTickets: number,
+  jobCashPocketedCents = 0,
 ): ShiftReport {
   const stats = state.players[playerId]?.shiftStats ?? createEmptyShiftStats();
   const title = selectEmployeeTitle(
@@ -224,5 +226,8 @@ export function buildShiftReport(
     title,
     remark,
     meritRaiseNote: buildMeritRaiseNote(state.shift, passed),
+    jobsCompleted: jobsDoneCount(state),
+    jobsTotal: state.jobs.list.length,
+    jobCashPocketedCents,
   };
 }

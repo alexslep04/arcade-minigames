@@ -69,6 +69,37 @@ function play(
   );
 }
 
+/** Draws made by job generation: one type and one target per job. */
+const JOB_DRAWS = 8;
+
+/** Replays `build`, forcing one draw to 0 at a time, to pin where each roll happens. */
+function expectDrawOrder(build: (rng: () => number) => GameState): void {
+  let draws = 0;
+  const state = build(() => (++draws, 0.5));
+  const forced = (index: number) => {
+    let n = 0;
+    return build(() => (++n === index ? 0 : 0.5));
+  };
+  const older = (s: GameState) => [
+    s.activeEvents, s.jackpotMachineId, s.machineSlotAssignment, s.dailyChallenge,
+    me(s).baccarat.shoe,
+  ];
+
+  const breakdown = forced(draws - JOB_DRAWS);
+  expect(breakdown.cabinets.nextBreakdownAtSeconds).toBe(SHIFT_DURATION_SECONDS - 120);
+  expect(older(breakdown)).toEqual(older(state));
+  expect(breakdown.jobs).toEqual(state.jobs);
+
+  let changedJobs = 0;
+  for (let index = draws - JOB_DRAWS + 1; index <= draws; index++) {
+    const next = forced(index);
+    expect(older(next)).toEqual(older(state));
+    expect(next.cabinets.nextBreakdownAtSeconds).toBe(state.cabinets.nextBreakdownAtSeconds);
+    if (JSON.stringify(next.jobs) !== JSON.stringify(state.jobs)) changedJobs++;
+  }
+  expect(changedJobs).toBe(JOB_DRAWS);
+}
+
 describe('V3B cabinet constants', () => {
   it('uses the spec values verbatim', () => {
     expect(COIN_BOX_START_CENTS).toBe(200);
@@ -104,32 +135,15 @@ describe('cabinet economy setup', () => {
       .toBe(SHIFT_DURATION_SECONDS - 150);
   });
 
-  it('draws the breakdown schedule after every existing draw', () => {
-    let draws = 0;
-    const state = createInitialState(() => (++draws, 0.5));
-    let replay = 0;
-    const last = createInitialState(() => (++replay === draws ? 0 : 0.5));
-    expect(last.cabinets.nextBreakdownAtSeconds).toBe(SHIFT_DURATION_SECONDS - 120);
-    expect(last.machineSlotAssignment).toEqual(state.machineSlotAssignment);
-    expect(last.dailyChallenge).toEqual(state.dailyChallenge);
-    expect(me(last).baccarat.shoe).toEqual(me(state).baccarat.shoe);
+  it('draws the breakdown schedule after every older draw, and jobs last', () => {
+    expectDrawOrder((rng) => createInitialState(rng));
   });
 });
 
 describe('NEXT_SHIFT draw order', () => {
-  it('draws the breakdown schedule after every existing draw', () => {
+  it('draws the breakdown schedule after every older draw, and jobs last', () => {
     const report: GameState = { ...createInitialState(() => 0.5), phase: 'report' };
-    let draws = 0;
-    const next = dispatch(report, { type: 'NEXT_SHIFT' }, () => (++draws, 0.5));
-    let replay = 0;
-    const last = dispatch(report, { type: 'NEXT_SHIFT' }, () => (++replay === draws ? 0 : 0.5));
-    expect(replay).toBe(draws);
-    expect(last.cabinets.nextBreakdownAtSeconds).toBe(SHIFT_DURATION_SECONDS - 120);
-    expect(last.activeEvents).toEqual(next.activeEvents);
-    expect(last.jackpotMachineId).toBe(next.jackpotMachineId);
-    expect(last.machineSlotAssignment).toEqual(next.machineSlotAssignment);
-    expect(last.dailyChallenge).toEqual(next.dailyChallenge);
-    expect(me(last).baccarat.shoe).toEqual(me(next).baccarat.shoe);
+    expectDrawOrder((rng) => dispatch(report, { type: 'NEXT_SHIFT' }, rng));
   });
 });
 

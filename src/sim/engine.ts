@@ -1,6 +1,5 @@
 import {
   addNpcSessionCoins,
-  applyTamper,
   boostedTickets,
   consumeBoostRun,
   createCabinetEconomy,
@@ -81,6 +80,14 @@ import {
   resolveHighLowDiceRoll,
   rollDiceBets,
 } from './highLowDice';
+import {
+  applyCabinetTamper,
+  applyJob,
+  createShiftJobs,
+  failCarryingJobs,
+  jobProtectedSlots,
+  repairSlots,
+} from './jobs';
 import {
   advanceShiftLoan,
   borrowFromLoanShark,
@@ -239,7 +246,9 @@ export function createInitialState(rng: () => number = Math.random): GameState {
   const dailyChallenge = pickDailyChallenge(null, rng);
   const player = createPlayerState(LOCAL_PLAYER_ID, schedule.baseBudgetCents, rng);
   // Drawn after every other roll so seeded runs keep their values.
-  const cabinets = createCabinetEconomy(machineSlotAssignment.length, rng);
+  const { jobs, cabinets } = createShiftJobs(
+    rng, createCabinetEconomy(machineSlotAssignment.length, rng), [],
+  );
   return {
     phase: 'pre_shift',
     shift: 1,
@@ -253,6 +262,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     machineSlotAssignment,
     cabinetRecords,
     cabinets,
+    jobs,
     dailyChallenge,
     upgrades: {
       ticket_printer: 0,
@@ -459,11 +469,6 @@ function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
   return next;
 }
 
-/** Slots that must not break down because a job points at them (filled in by jobs). */
-function jobProtectedSlots(_state: GameState): Set<number> {
-  return new Set<number>();
-}
-
 /** Carried job cash that was never delivered ends up in the player's pocket. */
 function pocketJobCash(state: GameState): GameState {
   const players: Record<PlayerId, PlayerState> = {};
@@ -478,7 +483,8 @@ function pocketJobCash(state: GameState): GameState {
 }
 
 function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
-  const state = pocketJobCash(endingState);
+  const pocketedCents = endingState.players[playerId]?.staff.jobCashCents ?? 0;
+  const state = pocketJobCash({ ...endingState, jobs: failCarryingJobs(endingState.jobs) });
   const passed = state.tickets >= state.quota;
 
   if (passed) {
@@ -505,6 +511,7 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
       true,
       reportPlayerCash,
       excessTickets,
+      pocketedCents,
     );
 
     return {
@@ -525,7 +532,7 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
     };
   }
 
-  const report = buildShiftReport(state, playerId, false, 0, 0);
+  const report = buildShiftReport(state, playerId, false, 0, 0, pocketedCents);
 
   return {
     ...state,
@@ -554,7 +561,13 @@ export function dispatch(
       return applyCrime(state, action);
 
     case 'CABINET_TAMPER':
-      return applyTamper(state, action);
+      return applyCabinetTamper(state, action);
+
+    case 'JOB_COMPLETE':
+    case 'JOB_COLLECT_COIN_BOX':
+    case 'JOB_DELIVER_COIN_BOX':
+    case 'JOB_PICK_GLASS':
+      return applyJob(state, action);
 
     case 'START_RUN':
       return createInitialState(rng);
@@ -958,7 +971,11 @@ export function dispatch(
       const machineSlotAssignment = createShuffledMachineSlotAssignment(rng);
       const dailyChallenge = pickDailyChallenge(state.dailyChallenge.machineId, rng);
       // Drawn after every other roll so seeded runs keep their values.
-      const cabinets = createCabinetEconomy(machineSlotAssignment.length, rng);
+      const { jobs, cabinets } = createShiftJobs(
+        rng,
+        createCabinetEconomy(machineSlotAssignment.length, rng),
+        repairSlots(state.jobs.list),
+      );
 
       return {
         ...state,
@@ -973,6 +990,7 @@ export function dispatch(
         machineSlotAssignment,
         cabinetRecords: createCabinetRecords(machineSlotAssignment),
         cabinets,
+        jobs,
         dailyChallenge,
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),

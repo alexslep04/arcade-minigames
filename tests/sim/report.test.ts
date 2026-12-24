@@ -193,4 +193,14 @@ describe('buildShiftReport', () => {
     expect(report.remark.length).toBeGreaterThan(0);
     expect(report.meritRaiseNote.length).toBeGreaterThan(0);
   });
+
+  it('reports job counts and pocketed job cash', () => {
+    const state = createInitialState(() => 0.5);
+    state.jobs.list[0].status = 'done';
+    const report = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0, 300);
+    expect(report.jobsCompleted).toBe(1);
+    expect(report.jobsTotal).toBe(4);
+    expect(report.jobCashPocketedCents).toBe(300);
+    expect(buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0).jobCashPocketedCents).toBe(0);
+  });
 });

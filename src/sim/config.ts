@@ -1,6 +1,7 @@
 import type {
   DrinkId,
   EventId,
+  JobType,
   MachineId,
   MoneyWheelTier,
   PlayerId,
@@ -17,6 +18,31 @@ export const BOOST_RUNS = 3;
 export const BOOST_PAYOUT_MULTIPLIER = 1.5;
 export const BREAKDOWN_INTERVAL_SECONDS = [120, 180] as const;
 export const MAX_BROKEN_CABINETS = 3;
+export const JOBS_PER_SHIFT = 4;
+export const MAX_JOBS_PER_TYPE = 2;
+export const JOB_REWARD_TICKETS: Record<JobType, number> = {
+  repair: 60,
+  collect_coins: 40,
+  clean_spill: 30,
+  unjam_claw: 40,
+  collect_glasses: 35,
+};
+export const ALL_JOBS_BONUS_TICKETS = 150;
+export const ALL_JOBS_BONUS_OVERRIDE_CARDS = 1;
+export const SPILL_SPOT_COUNT = 8;
+export const GLASSES_SET_COUNT = 4;
+export const GLASSES_PER_JOB = 3;
+export const CLAW_MACHINE_COUNT = 3;
+/** Hold time for each cabinet panel action; repair is the wiring puzzle's limit. */
+export const PANEL_HOLD_SECONDS = {
+  repair: 10,
+  collect: 2,
+  unjam: 3,
+  skim: 3,
+  pull: 3,
+  boost: 3,
+  wipe: 3,
+} as const;
 export const CLAW_MACHINE_TICKET_COST = 150;
 export const CLAW_PLUSHIE_REFUND = 75;
 export const SHAKEDOWN_PASS_FEE_RATE = 0.10;
