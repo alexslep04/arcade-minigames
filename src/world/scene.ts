@@ -35,7 +35,15 @@ import {
 } from './interactables';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CabinetRecordPlates, RECORD_PLATE_FLAG } from './cabinetRecordPlates';
-import { ArcadeTvManager, TV_BEZEL, TvPortraitRenderer, type TvPlacement } from './arcadeTvs';
+import {
+  ArcadeTvManager,
+  TV_BEZEL,
+  TV_BEZEL_HEIGHT,
+  TV_BEZEL_WIDTH,
+  TvPortraitRenderer,
+  tvMountScreens,
+  type TvMount,
+} from './arcadeTvs';
 import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
@@ -302,24 +310,24 @@ export const CLAW_MACHINE_PLACEMENTS = [
   { id: 'claw_machine_2', x: 3.2, z: 22.3, rotY: Math.PI },
 ] as const satisfies ReadonlyArray<{ id: ClawMachineId; x: number; z: number; rotY: number }>;
 
-const PILLAR_TV_OFFSET = 0.32 + TV_BEZEL.depth / 2; // collider half-extent + half bezel depth
-const TV_Y = 3.0; // screen centre; bottom edge 2.62 clears any walking or jumping capsule
+const TV_PAIR_Y = 3.1; // screen centre; the tilted bezel bottom stays above 2.6 m
 
 /**
- * 8 arcade TVs (bezel 1.28 x 0.76 x 0.08 m, model faces +Z), flush on pillar
- * colliders or inset on walls, clear of the quota board, menu board and signs.
+ * 6 ceiling-hung back-to-back pairs (screens tv_0..tv_11) over open floor
+ * 1.4 m out from the pillars that used to carry the TVs, and 2 wall-arm TVs
+ * (tv_12, tv_13): the Token Tap north wall (face z = 2.17) and the Lucky
+ * Lounge east wall (face x = 29.0). Clear of the quota board, menu board,
+ * signs, trusses and every cabinet.
  */
-export const ARCADE_TV_PLACEMENTS: readonly TvPlacement[] = [
-  { id: 'tv_0', x: -13.2 + PILLAR_TV_OFFSET, y: TV_Y, z: -17.5, rotY: Math.PI / 2 }, // Lobby pillar, faces +X
-  { id: 'tv_1', x: 11.2 - PILLAR_TV_OFFSET, y: TV_Y, z: -17.5, rotY: -Math.PI / 2 }, // Lobby pillar, faces -X
-  { id: 'tv_2', x: -13.2 + PILLAR_TV_OFFSET, y: TV_Y, z: -9.2, rotY: Math.PI / 2 }, // Hall pillar, faces +X
-  { id: 'tv_3', x: 11.2 - PILLAR_TV_OFFSET, y: TV_Y, z: 11.8, rotY: -Math.PI / 2 }, // Hall pillar, faces -X
-  { id: 'tv_4', x: -19.8, y: TV_Y, z: -21.2 + PILLAR_TV_OFFSET, rotY: 0 }, // West Wing pillar, faces +Z
-  { id: 'tv_5', x: -13.2 + PILLAR_TV_OFFSET, y: TV_Y, z: 16.5, rotY: Math.PI / 2 }, // South Lounge pillar, faces +X
-  { id: 'tv_6', x: -24.5, y: TV_Y, z: 2.25, rotY: 0 }, // Token Tap north wall (face z = 2.17), faces +Z
-  // Lucky Lounge east wall: perimeter box at x = 29.17, half-depth 0.17, so the
-  // interior face is x = 29.0; inset 0.06.
-  { id: 'tv_7', x: 29.0 - 0.06, y: TV_Y, z: 0, rotY: -Math.PI / 2 },
+export const ARCADE_TV_MOUNTS: readonly TvMount[] = [
+  { id: 'tv_pair_lobby_west', kind: 'ceiling_pair', x: -11.8, z: -17.5, rotY: Math.PI / 2, screenY: TV_PAIR_Y },
+  { id: 'tv_pair_lobby_east', kind: 'ceiling_pair', x: 9.8, z: -17.5, rotY: -Math.PI / 2, screenY: TV_PAIR_Y },
+  { id: 'tv_pair_hall_west', kind: 'ceiling_pair', x: -11.8, z: -9.2, rotY: Math.PI / 2, screenY: TV_PAIR_Y },
+  { id: 'tv_pair_hall_east', kind: 'ceiling_pair', x: 9.8, z: 11.8, rotY: -Math.PI / 2, screenY: TV_PAIR_Y },
+  { id: 'tv_pair_west_wing', kind: 'ceiling_pair', x: -19.8, z: -19.8, rotY: 0, screenY: TV_PAIR_Y },
+  { id: 'tv_pair_south_lounge', kind: 'ceiling_pair', x: -11.8, z: 16.5, rotY: Math.PI / 2, screenY: TV_PAIR_Y },
+  { id: 'tv_wall_token_tap', kind: 'wall_arm', x: -24.5, y: 3.1, z: 2.25 + 0.25, rotY: 0 },
+  { id: 'tv_wall_lucky_lounge', kind: 'wall_arm', x: 28.94 - 0.25, y: 3.1, z: 0, rotY: -Math.PI / 2 },
 ];
 
 export const MANAGER_BOOTH_BOUNDS = {
@@ -2435,19 +2443,23 @@ export class ArcadeWorld {
       physics.addStaticBox(px, ROOM_HEIGHT / 2, pz, 0.32, ROOM_HEIGHT / 2, 0.32);
     }
 
-    // 8 Arcade TVs on pillars and walls: live info cards and the WANTED poster.
+    // 14 arcade TV screens: 6 ceiling-hung pairs and 2 wall arms showing live
+    // info cards and the WANTED poster. One static box per screen over its
+    // bezel (axis-aligned, tilt ignored); poles and arms sit above head height.
     const tvManager = new ArcadeTvManager(tvPortrait);
-    for (const placement of ARCADE_TV_PLACEMENTS) {
-      const tv = tvManager.addTv(placement);
-      scene.add(tv);
-      interactables.registerOccluder(tv);
-      const sideways = Math.abs(Math.sin(placement.rotY)) > 0.5;
-      const halfW = TV_BEZEL.width / 2;
-      const halfD = TV_BEZEL.depth / 2;
-      physics.addStaticBox(
-        placement.x, placement.y, placement.z,
-        sideways ? halfD : halfW, TV_BEZEL.height / 2, sideways ? halfW : halfD,
-      );
+    for (const mount of ARCADE_TV_MOUNTS) {
+      const group = tvManager.addMount(mount);
+      scene.add(group);
+      interactables.registerOccluder(group);
+      for (const screen of tvMountScreens(mount)) {
+        const sideways = Math.abs(Math.sin(screen.rotY)) > 0.5;
+        const halfW = TV_BEZEL_WIDTH / 2;
+        const halfD = TV_BEZEL.depth / 2;
+        physics.addStaticBox(
+          screen.x, screen.y, screen.z,
+          sideways ? halfD : halfW, TV_BEZEL_HEIGHT / 2, sideways ? halfW : halfD,
+        );
+      }
     }
 
     // Overhead ceiling light beams / trusses spanning Central Hall & West Wing

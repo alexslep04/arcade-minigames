@@ -2613,6 +2613,7 @@ async function bootstrap(): Promise<void> {
       if (mode !== 'pause' && mode !== 'title') tvElapsed += dt;
       world.setTvFeed(tvFeed(state, LOCAL_PLAYER_ID, {
         pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
+        escorted: escort !== null,
         elapsedSeconds: tvElapsed,
       }));
       world.render();
