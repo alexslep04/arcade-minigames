@@ -5,28 +5,29 @@
  */
 import { GLASSES_PER_JOB, JOB_REWARD_TICKETS, LOCAL_PLAYER_ID } from './sim/config';
 import { isLegitimateAction, type PanelTarget } from './sim/jobs';
-import type { Action, GameState, ShiftJob } from './sim/types';
-import { HoldToAct, jobCompletionToast, REPAIR_ABANDONED_TOAST, SPILL_HOLD_SECONDS } from './stealthFlow';
+import type { Action, GameState, Rng, ShiftJob } from './sim/types';
+import {
+  HoldToAct,
+  jobCompletionToast,
+  REPAIR_ABANDONED_TOAST,
+  SPILL_HOLD_SECONDS,
+  type StealthOverlay,
+} from './stealthFlow';
 import { WiringPuzzle } from './ui/wiringPuzzle';
 import { isGlassId, isSpillId, parseGlassId } from './world/interactables';
 
 const JOB_TYPE = { repair: 'repair', collect: 'collect_coins', unjam: 'unjam_claw' } as const;
-
-export interface JobOverlay {
-  mount(container: HTMLElement): void;
-  update?(dt: number): void;
-  handleEscape(): void;
-  unmount(): void;
-}
 
 export interface JobActionDeps {
   getState(): GameState;
   applyAction(action: Action): GameState;
   toast(message: string, durationMs?: number): void;
   sound: { playTicketPayout(): void; playUiClick(): void };
+  /** Shuffles the repair puzzle's terminals. */
+  rng: Rng;
   /** Opens the repair puzzle as a stealth session, so shift end and restart forfeit it. */
   openWiring(
-    build: (finish: (solved: boolean) => void) => JobOverlay,
+    build: (finish: (solved: boolean) => void) => StealthOverlay,
     resolve: (solved: boolean, forced: boolean) => void,
   ): void;
   /** Takes that glass off its table; false when it is not there to take. */
@@ -48,15 +49,7 @@ export class JobActions {
 
   openRepair(slot: number): void {
     this.deps.openWiring(
-      (finish) => {
-        const puzzle = new WiringPuzzle(Math.random, finish);
-        return {
-          mount: (container) => puzzle.mount(container),
-          update: (dt) => puzzle.update(dt),
-          handleEscape: () => puzzle.handleEscape(),
-          unmount: () => puzzle.unmount(),
-        };
-      },
+      (finish) => new WiringPuzzle(this.deps.rng, finish),
       (solved, forced) => {
         // A forced close is the shift ending or a restart: nothing to report.
         if (forced) return;

@@ -6,6 +6,14 @@ import type { MachineSlotInteractableId } from './world/interactables';
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
 export const PICKPOCKET_HOLD_SECONDS = 0.4;
 
+/** An overlay driven by a stealth session (claw, pickpocket, shakedown game, wardrobe, puzzle or board). */
+export interface StealthOverlay {
+  mount(container: HTMLElement): void;
+  update?(dt: number): void;
+  handleEscape(): void;
+  unmount(): void;
+}
+
 /**
  * One play of a claw, pickpocket, shakedown or wardrobe overlay. The play
  * resolves exactly once: either through `finish` (the overlay's own callback)

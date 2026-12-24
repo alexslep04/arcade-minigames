@@ -3,6 +3,7 @@ import { JobActions } from '../../src/jobActions';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { Action, GameState, JobType, ShiftJob } from '../../src/sim/types';
+import type { WiringPuzzle } from '../../src/ui/wiringPuzzle';
 
 type JobSpec = [JobType, number, Partial<ShiftJob>?];
 
@@ -25,6 +26,7 @@ function setup(specs: JobSpec[]) {
   const actions: Action[] = [];
   const sound = { playTicketPayout: vi.fn(), playUiClick: vi.fn() };
   const picked = new Set<string>();
+  let puzzle: WiringPuzzle | null = null;
   let wiring: { finish: (solved: boolean) => void; forfeit: () => void } | null = null;
   const jobActions = new JobActions({
     getState: () => state,
@@ -35,7 +37,9 @@ function setup(specs: JobSpec[]) {
     },
     toast: (message) => toasts.push(message),
     sound,
-    openWiring: (_build, resolve) => {
+    rng: () => 0,
+    openWiring: (build, resolve) => {
+      puzzle = build(() => {}) as WiringPuzzle;
       wiring = { finish: (solved) => resolve(solved, false), forfeit: () => resolve(false, true) };
     },
     pickGlass: (jobId, index) => {
@@ -50,6 +54,7 @@ function setup(specs: JobSpec[]) {
     get state() { return state; },
     set state(next) { state = next; },
     get wiring() { return wiring; },
+    get puzzle() { return puzzle; },
     job: (i: number) => state.jobs.list[i],
   };
 }
@@ -67,6 +72,12 @@ describe('JobActions', () => {
     expect(t.state.tickets).toBe(tickets + 60);
     expect(t.toasts).toEqual(['Repaired! +60 Tickets.']);
     expect(t.sound.playTicketPayout).toHaveBeenCalledTimes(1);
+  });
+
+  it('shuffles the repair puzzle with the injected rng', () => {
+    const t = setup([['repair', 2]]);
+    t.jobActions.openRepair(2);
+    expect(t.puzzle!.terminals).toEqual(['yellow', 'blue', 'red']);
   });
 
   it('a failed puzzle keeps the job open and says so; a forced close is silent', () => {

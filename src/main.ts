@@ -125,6 +125,7 @@ import {
   panelTargetFor,
   tamperOutcome,
   tamperSuccessToast,
+  type StealthOverlay,
 } from './stealthFlow';
 import { BlackjackTable3D } from './world/blackjackTable3d';
 import {
@@ -200,14 +201,6 @@ const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
 
 /** The first-unlock disguise tip shows once per page session (not persisted). */
 let disguiseTipShown = false;
-
-/** An overlay driven by a stealth session (claw, pickpocket, shakedown game, wardrobe or board). */
-interface StealthOverlay {
-  mount(container: HTMLElement): void;
-  update?(dt: number): void;
-  handleEscape(): void;
-  unmount(): void;
-}
 
 type MinigameFactory = (
   sound: SoundManager,
@@ -1184,6 +1177,7 @@ async function bootstrap(): Promise<void> {
     applyAction,
     toast: (message, durationMs) => hud.showToast(message, durationMs),
     sound,
+    rng: Math.random,
     openWiring: (build, resolve) => openStealth<boolean>('wiring', false, build, resolve),
     pickGlass: (jobId, index) => world?.pickGlass(jobId, index) ?? false,
   });

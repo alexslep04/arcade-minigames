@@ -674,7 +674,8 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
   });
 
   it('appends the cabinet record and live challenge to slot prompts', () => {
-    const base = dispatch(createInitialState(), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
+    // Seeded: a random repair job would put cabinet 0 out of order.
+    const base = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
     const machineId = base.machineSlotAssignment[0];
     const state: GameState = {
       ...base,
@@ -2383,16 +2384,19 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
 
   it('job prop prompts are live only during a shift', async () => {
     const mockDoc = createMock2dDocument();
-    const { interactables } = await buildArcade();
-    const build = (id: string, phase: 'pre_shift' | 'shift') =>
-      (interactables as unknown as {
-        buildHit(id: string, state: unknown, playerId: string): { prompt: string; actionable: boolean };
-      }).buildHit(id, { ...createInitialState(() => 0.5), phase }, 'local');
-    for (const id of ['spill_0', 'glass_0_0', 'glasses_return']) {
-      expect(build(id, 'pre_shift')).toEqual({ id, prompt: '', actionable: false });
-      expect(build(id, 'shift').prompt).not.toBe('');
+    try {
+      const { interactables } = await buildArcade();
+      const build = (id: string, phase: 'pre_shift' | 'shift') =>
+        (interactables as unknown as {
+          buildHit(id: string, state: unknown, playerId: string): { prompt: string; actionable: boolean };
+        }).buildHit(id, { ...createInitialState(() => 0.5), phase }, 'local');
+      for (const id of ['spill_0', 'glass_0_0', 'glasses_return']) {
+        expect(build(id, 'pre_shift')).toEqual({ id, prompt: '', actionable: false });
+        expect(build(id, 'shift').prompt).not.toBe('');
+      }
+    } finally {
+      mockDoc.restore();
     }
-    mockDoc.restore();
   });
 
   it('shows and registers only the open jobs\' props, hides picked glasses and allocates nothing on repeat calls', async () => {
