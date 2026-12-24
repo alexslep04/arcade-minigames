@@ -526,6 +526,19 @@ describe('NpcManager', () => {
       });
     }
     expect(shirtMaterials.size).toBe(14);
+    // Customer 0 takes palette entry 0: torso and both cap pieces recoloured.
+    const first = customerObjects[0];
+    const torso = first.getObjectByName('torso') as THREE.Mesh;
+    expect((torso.material as THREE.MeshStandardMaterial).color.getHex()).toBe(0x00bbf9);
+    const capPieces: THREE.Mesh[] = [];
+    first.traverse((child) => {
+      if (child instanceof THREE.Mesh && child.userData.tintRole === 'hat') capPieces.push(child);
+    });
+    expect(capPieces).toHaveLength(2);
+    for (const cap of capPieces) {
+      expect((cap.material as THREE.MeshStandardMaterial).color.getHex()).toBe(0xfee440);
+      expect(cap.material).toBe(first.userData.hatMaterial);
+    }
     expect(shirtColors.size).toBeGreaterThan(1);
 
     const baseSharkY = loanShark.position.y;

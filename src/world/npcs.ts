@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MachineId } from '../sim/types';
 import type { AssetRegistry } from './assets';
+import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import type { InteractableManager, MachineSlotInteractableId } from './interactables';
 import type { CabinetAnchor } from './scene';
 
@@ -544,10 +545,7 @@ function cloneAndTintCustomerMesh(
 interface NpcEntry {
   state: NpcAgentState;
   mesh: THREE.Object3D;
-  leftLeg: THREE.Object3D | null;
-  rightLeg: THREE.Object3D | null;
-  leftArm: THREE.Object3D | null;
-  rightArm: THREE.Object3D | null;
+  rig: CharacterRig;
 }
 
 /**
@@ -625,14 +623,7 @@ export class NpcManager {
       mesh.rotation.y = state.yaw;
       scene.add(mesh);
 
-      entries.push({
-        state,
-        mesh,
-        leftLeg: mesh.getObjectByName('left_leg') ?? null,
-        rightLeg: mesh.getObjectByName('right_leg') ?? null,
-        leftArm: mesh.getObjectByName('left_arm') ?? null,
-        rightArm: mesh.getObjectByName('right_arm') ?? null,
-      });
+      entries.push({ state, mesh, rig: findRig(mesh) });
     }
 
     return new NpcManager(
@@ -817,16 +808,14 @@ export class NpcManager {
   }
 
   private applyVisualAnimation(entry: NpcEntry): void {
-    const { state, mesh, leftLeg, rightLeg, leftArm, rightArm } = entry;
+    const { state, mesh } = entry;
+    const { leftLeg, rightLeg, leftArm, rightArm } = entry.rig;
     mesh.rotation.y = state.yaw;
 
     if (state.activity === 'roaming') {
-      const stride = Math.sin(state.animPhase * 7);
-      mesh.position.set(state.x, Math.abs(stride) * 0.05, state.z);
-      if (leftLeg) leftLeg.rotation.x = stride * 0.45;
-      if (rightLeg) rightLeg.rotation.x = -stride * 0.45;
-      if (leftArm) leftArm.rotation.x = -stride * 0.35;
-      if (rightArm) rightArm.rotation.x = stride * 0.35;
+      // animPhase advances 1/s, so this phase is animPhase * 7 (unchanged look).
+      applyWalkPose(entry.rig, state.animPhase * walkPhaseRate(WALK_SPEED_MPS),
+        WALK_SPEED_MPS, state.x, state.z);
       return;
     }
 

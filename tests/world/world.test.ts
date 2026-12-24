@@ -1412,6 +1412,42 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       mockDoc.restore();
     }
   });
+  it('builds customers and security guards from the same humanoid body: customers tintable, guards in a navy/yellow uniform with a security cap', async () => {
+    const registry = new AssetRegistry();
+    const customer = await registry.instantiate('customer_npc');
+    const guard = await registry.instantiate('security_guard_npc');
+    const describeBody = (root: THREE.Object3D) => ({
+      legs: ['left_leg', 'right_leg'].map(n => root.getObjectByName(n)!.position.toArray()),
+      arms: ['left_arm', 'right_arm'].map(n => root.getObjectByName(n)!.position.toArray()),
+      head: root.getObjectByName('head')!.position.toArray(),
+      torso: new THREE.Box3().setFromObject(root.getObjectByName('torso')!).getSize(new THREE.Vector3()).toArray(),
+    });
+    expect(describeBody(guard)).toEqual(describeBody(customer));
+    expect(describeBody(customer).legs[0][1]).toBeCloseTo(0.72);
+    expect(describeBody(customer).arms[0][1]).toBeCloseTo(1.22);
+    expect(customer.userData.shirtMaterial).toBeInstanceOf(THREE.MeshStandardMaterial);
+    expect((customer.userData.shirtMaterial as THREE.MeshStandardMaterial).color.getHex()).toBe(0x3a86ff);
+    expect((customer.userData.hatMaterial as THREE.MeshStandardMaterial).color.getHex()).toBe(0xff006e);
+
+    const roles: string[] = [];
+    guard.traverse(o => { if (o.userData.tintRole) roles.push(o.userData.tintRole as string); });
+    expect(roles).toEqual([]);
+    const cap = guard.getObjectByName('security_cap')!;
+    expect(cap).toBeDefined();
+    const capColors = new Set<number>();
+    cap.traverse(o => {
+      if (o instanceof THREE.Mesh) capColors.add((o.material as THREE.MeshStandardMaterial).color.getHex());
+    });
+    expect(capColors).toEqual(new Set([0x101a3a, 0xffce48]));
+    // Epaulettes and flashlight ride the arm pivots so they swing with the arms.
+    const rightArm = guard.getObjectByName('right_arm')!;
+    expect(rightArm.getObjectByName('guard_epaulette')).toBeDefined();
+    expect(rightArm.getObjectByName('guard_flashlight')).toBeDefined();
+    expect(guard.getObjectByName('left_arm')!.getObjectByName('guard_epaulette')).toBeDefined();
+    expect(guard.getObjectByName('guard_chest_badge')!.position.toArray()).toEqual([0.12, 1.10, 0.125]);
+    expect(guard.getObjectByName('guard_belt')!.position.y).toBeCloseTo(0.74);
+  });
+
   it('builds the Token Tap bar as one seamless U-shaped counter: abutting bodies, a single top, no z-fighting, matching colliders and a reachable bartender', async () => {
     const mockDoc = createMock2dDocument();
     try {

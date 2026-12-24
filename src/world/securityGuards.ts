@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AssetRegistry } from './assets';
+import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import type { InteractableManager } from './interactables';
 import type { WaypointXZ } from './npcs';
 
@@ -22,6 +23,8 @@ export class SecurityGuardManager {
   private guards: Guard[] = [];
   private caught = false;
   private wasWanted = false;
+  private readonly rigs: CharacterRig[];
+  private readonly phases: number[];
 
   private constructor(
     private readonly meshes: THREE.Object3D[],
@@ -29,7 +32,10 @@ export class SecurityGuardManager {
     private readonly world: InteractableManager,
     private readonly onCatchPlayer: (id: string) => void,
     private readonly onPursuit?: (id: string) => void,
-  ) {}
+  ) {
+    this.rigs = meshes.map(findRig);
+    this.phases = meshes.map(() => 0);
+  }
 
   static async create(scene: THREE.Scene, assets: AssetRegistry,
     graph: readonly WaypointXZ[], world: InteractableManager,
@@ -57,7 +63,8 @@ export class SecurityGuardManager {
         ?? candidates[0] ?? { x: 0, z: 0 };
       this.guards.push({ id: 'guard_' + i, x, z, yaw: 0, mode: 'patrolling',
         lastKnownPlayerPos: null, path: [], pathGoal: null, searchRemaining: 0, retry: 0 });
-      mesh.position.set(x, 0, z);
+      this.phases[i] = 0;
+      applyWalkPose(this.rigs[i], 0, 0, x, z);
       mesh.rotation.y = 0;
     });
   }
@@ -210,8 +217,14 @@ export class SecurityGuardManager {
       } else if (g.mode === 'pursuing') {
         this.investigate(g);
       }
+      const fromX = g.x;
+      const fromZ = g.z;
       this.move(g, dt);
-      this.meshes[i].position.set(g.x, 0, g.z);
+      // Animate from the distance actually covered: sprinting guards stride
+      // faster and wider, a guard spinning in place stands neutral.
+      const speed = Math.hypot(g.x - fromX, g.z - fromZ) / dt;
+      this.phases[i] += dt * walkPhaseRate(speed);
+      applyWalkPose(this.rigs[i], this.phases[i], speed, g.x, g.z);
       this.meshes[i].rotation.y = g.yaw;
       if (g.mode === 'pursuing' && distance(g, eye) <= 1.3 &&
           this.world.canWalk(g, eye) && this.sees(g, eye, 16)) {
@@ -223,15 +236,21 @@ export class SecurityGuardManager {
   }
 
   dispose(): void {
+    // Mirrored body parts share geometry, so dispose each resource once.
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
     for (const mesh of this.meshes) {
       mesh.removeFromParent();
       mesh.traverse(child => {
         if (!(child instanceof THREE.Mesh)) return;
-        child.geometry.dispose();
-        const materials = Array.isArray(child.material) ? child.material : [child.material];
-        for (const material of materials) material.dispose();
+        geometries.add(child.geometry);
+        for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
+          materials.add(material);
+        }
       });
     }
-    this.meshes.length = this.guards.length = 0;
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of materials) material.dispose();
+    this.meshes.length = this.guards.length = this.rigs.length = this.phases.length = 0;
   }
 }

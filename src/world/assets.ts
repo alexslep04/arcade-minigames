@@ -3005,37 +3005,6 @@ function buildClawMachine(): THREE.Group {
   return group;
 }
 
-function buildSecurityGuard(): THREE.Group {
-  const group = new THREE.Group();
-  const navy = new THREE.MeshStandardMaterial({ color: 0x142044 });
-  const uniform = new THREE.MeshStandardMaterial({ color: 0x2159bc });
-  const gold = new THREE.MeshBasicMaterial({ color: 0xffce48 });
-  const part = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    group.add(mesh);
-    return mesh;
-  };
-  for (const side of [-1, 1]) {
-    part(new THREE.BoxGeometry(.21, .86, .25), navy, side * .13, .43, 0);
-    part(new THREE.BoxGeometry(.22, .15, .36), navy, side * .13, .075, .05);
-    part(new THREE.CapsuleGeometry(.095, .37), uniform, side * .35, 1.17, 0);
-    part(new THREE.BoxGeometry(.19, .055, .17), gold, side * .35, 1.32, 0);
-  }
-  part(new THREE.BoxGeometry(.55, .65, .34), uniform, 0, 1.175, 0);
-  part(new THREE.BoxGeometry(.57, .09, .36), navy, 0, .9, 0);
-  part(new THREE.BoxGeometry(.085, .105, .02), gold, .14, 1.33, .175);
-  part(new THREE.SphereGeometry(.21), new THREE.MeshStandardMaterial({ color: 0xbf855d }), 0, 1.65, 0);
-  part(new THREE.BoxGeometry(.38, .075, .09), navy, 0, 1.68, .15);
-  part(new THREE.CylinderGeometry(.24, .22, .15), navy, 0, 1.875, 0);
-  part(new THREE.BoxGeometry(.4, .03, .24), navy, 0, 1.8, .17);
-  part(new THREE.BoxGeometry(.09, .085, .02), gold, 0, 1.87, .23);
-  part(new THREE.BoxGeometry(.17, .17, .34), uniform, -.35, .99, .19);
-  part(new THREE.CylinderGeometry(.11, .065, .32), navy, -.35, 1.06, .38).rotation.x = Math.PI / 2;
-  part(new THREE.CircleGeometry(.09), new THREE.MeshBasicMaterial({ color: 0xfff8c2 }), -.35, 1.06, .541);
-  return group;
-}
-
 function buildManagerNpc(): THREE.Group {
   const group = new THREE.Group();
 
@@ -3290,20 +3259,37 @@ function buildLoanSharkNpc(): THREE.Group {
   return group;
 }
 
-function buildCustomerNpc(): THREE.Group {
+export interface HumanoidLook {
+  shirt: number;
+  pants: number;
+  hat: number;
+  skin?: number;
+  accent?: number;
+  headwear: 'cap' | 'security_cap' | 'none';
+  guardTrim?: boolean;
+}
+
+/**
+ * The shared customer body used by customers, guards and the TV portrait:
+ * hip pivots `left_leg` / `right_leg` and shoulder pivots `left_arm` /
+ * `right_arm` for `characterRig`. Mirrored parts share one geometry per body.
+ */
+export function buildHumanoid(look: HumanoidLook): THREE.Group {
   const group = new THREE.Group();
+  // Guards keep fixed uniform colours; only customer bodies are tintable.
+  const tintable = !look.guardTrim;
 
   // Dedicated per-instance materials so NpcManager can tint shirt/hat cleanly per NPC
   const shirtMat = new THREE.MeshStandardMaterial({
-    color: 0x3a86ff,
+    color: look.shirt,
     roughness: 0.72,
   });
   const hatMat = new THREE.MeshStandardMaterial({
-    color: 0xff006e,
+    color: look.hat,
     roughness: 0.68,
   });
   const pantsMat = new THREE.MeshStandardMaterial({
-    color: 0x262c3d,
+    color: look.pants,
     roughness: 0.82,
   });
   const shoeMat = new THREE.MeshStandardMaterial({
@@ -3311,47 +3297,39 @@ function buildCustomerNpc(): THREE.Group {
     roughness: 0.8,
   });
   const skinMat = new THREE.MeshStandardMaterial({
-    color: 0xefc29d,
+    color: look.skin ?? 0xefc29d,
     roughness: 0.65,
   });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+  // Created only for looks that use an accent, so customers carry no extra material.
+  let accentMat: THREE.MeshStandardMaterial | null = null;
+  const accent = () => (accentMat ??= new THREE.MeshStandardMaterial({
+    color: look.accent ?? 0xffce48,
+    roughness: 0.4,
+    metalness: 0.35,
+  }));
 
   group.userData.shirtMaterial = shirtMat;
   group.userData.hatMaterial = hatMat;
   group.userData.pantsMaterial = pantsMat;
 
   // Legs (with hip pivot groups for walking animation)
-  const leftLegPivot = new THREE.Group();
-  leftLegPivot.name = 'left_leg';
-  leftLegPivot.position.set(-0.11, 0.72, 0);
-  const leftLegMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.15, 0.66, 0.16),
-    pantsMat,
-  );
-  leftLegMesh.position.y = -0.33;
-  const leftShoe = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.08, 0.22),
-    shoeMat,
-  );
-  leftShoe.position.set(0, -0.68, 0.03);
-  leftLegPivot.add(leftLegMesh, leftShoe);
-  group.add(leftLegPivot);
-
-  const rightLegPivot = new THREE.Group();
-  rightLegPivot.name = 'right_leg';
-  rightLegPivot.position.set(0.11, 0.72, 0);
-  const rightLegMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.15, 0.66, 0.16),
-    pantsMat,
-  );
-  rightLegMesh.position.y = -0.33;
-  const rightShoe = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.08, 0.22),
-    shoeMat,
-  );
-  rightShoe.position.set(0, -0.68, 0.03);
-  rightLegPivot.add(rightLegMesh, rightShoe);
-  group.add(rightLegPivot);
+  const legGeo = new THREE.BoxGeometry(0.15, 0.66, 0.16);
+  const shoeGeo = new THREE.BoxGeometry(0.16, 0.08, 0.22);
+  for (const [side, name] of [
+    [-1, 'left_leg'],
+    [1, 'right_leg'],
+  ] as const) {
+    const legPivot = new THREE.Group();
+    legPivot.name = name;
+    legPivot.position.set(side * 0.11, 0.72, 0);
+    const legMesh = new THREE.Mesh(legGeo, pantsMat);
+    legMesh.position.y = -0.33;
+    const shoe = new THREE.Mesh(shoeGeo, shoeMat);
+    shoe.position.set(0, -0.68, 0.03);
+    legPivot.add(legMesh, shoe);
+    group.add(legPivot);
+  }
 
   // Torso (shirt)
   const torso = new THREE.Mesh(
@@ -3359,11 +3337,14 @@ function buildCustomerNpc(): THREE.Group {
     shirtMat,
   );
   torso.name = 'torso';
-  torso.userData.tintRole = 'shirt';
+  if (tintable) torso.userData.tintRole = 'shirt';
   torso.position.set(0, 1.0, 0);
   group.add(torso);
 
   // Arms (with shoulder pivots)
+  const sleeveGeo = new THREE.BoxGeometry(0.13, 0.28, 0.14);
+  const forearmGeo = new THREE.BoxGeometry(0.11, 0.24, 0.12);
+  const epauletteGeo = look.guardTrim ? new THREE.BoxGeometry(0.14, 0.03, 0.15) : null;
   for (const [side, name] of [
     [-1, 'left_arm'],
     [1, 'right_arm'],
@@ -3372,20 +3353,21 @@ function buildCustomerNpc(): THREE.Group {
     armPivot.name = name;
     armPivot.position.set(side * 0.3, 1.22, 0);
 
-    const sleeve = new THREE.Mesh(
-      new THREE.BoxGeometry(0.13, 0.28, 0.14),
-      shirtMat,
-    );
-    sleeve.userData.tintRole = 'shirt';
+    const sleeve = new THREE.Mesh(sleeveGeo, shirtMat);
+    if (tintable) sleeve.userData.tintRole = 'shirt';
     sleeve.position.y = -0.14;
 
-    const forearm = new THREE.Mesh(
-      new THREE.BoxGeometry(0.11, 0.24, 0.12),
-      skinMat,
-    );
+    const forearm = new THREE.Mesh(forearmGeo, skinMat);
     forearm.position.y = -0.38;
 
     armPivot.add(sleeve, forearm);
+    if (epauletteGeo) {
+      // Rides the shoulder pivot so it swings with the arm.
+      const epaulette = new THREE.Mesh(epauletteGeo, accent());
+      epaulette.name = 'guard_epaulette';
+      epaulette.position.y = 0.015;
+      armPivot.add(epaulette);
+    }
     group.add(armPivot);
   }
 
@@ -3396,30 +3378,94 @@ function buildCustomerNpc(): THREE.Group {
   group.add(head);
 
   // Eyes
+  const eyeGeo = new THREE.BoxGeometry(0.038, 0.038, 0.02);
   for (const ex of [-0.065, 0.065]) {
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.038, 0.02), eyeMat);
+    const eye = new THREE.Mesh(eyeGeo, eyeMat);
     eye.position.set(ex, 1.48, 0.145);
     group.add(eye);
   }
 
-  // Baseball cap (tintable hat)
-  const capCrown = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 0.11, 0.3),
-    hatMat,
-  );
-  capCrown.userData.tintRole = 'hat';
-  capCrown.position.set(0, 1.63, 0);
-  group.add(capCrown);
+  if (look.headwear === 'cap') {
+    // Baseball cap (tintable hat)
+    const capCrown = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.11, 0.3),
+      hatMat,
+    );
+    if (tintable) capCrown.userData.tintRole = 'hat';
+    capCrown.position.set(0, 1.63, 0);
+    group.add(capCrown);
 
-  const capBrim = new THREE.Mesh(
-    new THREE.BoxGeometry(0.28, 0.03, 0.14),
-    hatMat,
-  );
-  capBrim.userData.tintRole = 'hat';
-  capBrim.position.set(0, 1.59, 0.18);
-  group.add(capBrim);
+    const capBrim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.03, 0.14),
+      hatMat,
+    );
+    if (tintable) capBrim.userData.tintRole = 'hat';
+    capBrim.position.set(0, 1.59, 0.18);
+    group.add(capBrim);
+  } else if (look.headwear === 'security_cap') {
+    const cap = new THREE.Group();
+    cap.name = 'security_cap';
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.12, 0.31), hatMat);
+    crown.position.set(0, 1.64, 0);
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, 0.16), hatMat);
+    brim.position.set(0, 1.59, 0.2);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.335, 0.03, 0.315), accent());
+    band.position.set(0, 1.6, 0);
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.01), accent());
+    badge.position.set(0, 1.66, 0.16);
+    cap.add(crown, brim, band, badge);
+    group.add(cap);
+  }
+
+  if (look.guardTrim) {
+    const chestBadge = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.015), accent());
+    chestBadge.name = 'guard_chest_badge';
+    chestBadge.position.set(0.12, 1.1, 0.125);
+    group.add(chestBadge);
+
+    const belt = new THREE.Mesh(
+      new THREE.BoxGeometry(0.48, 0.06, 0.25),
+      new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 }),
+    );
+    belt.name = 'guard_belt';
+    belt.position.set(0, 0.74, 0);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.01), accent());
+    buckle.position.set(0, 0.74, 0.13);
+    group.add(belt, buckle);
+
+    // Small flashlight clipped to the outside of the right forearm.
+    const flashlight = new THREE.Group();
+    flashlight.name = 'guard_flashlight';
+    flashlight.position.set(0.075, -0.34, 0.02);
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.022, 0.14, 8),
+      new THREE.MeshStandardMaterial({ color: 0x23262e, roughness: 0.4, metalness: 0.6 }),
+    );
+    const lens = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.026, 0.026, 0.012, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfff8c2 }),
+    );
+    lens.position.y = -0.076;
+    flashlight.add(barrel, lens);
+    group.getObjectByName('right_arm')!.add(flashlight);
+  }
 
   return group;
+}
+
+function buildCustomerNpc(): THREE.Group {
+  return buildHumanoid({ shirt: 0x3a86ff, pants: 0x262c3d, hat: 0xff006e, headwear: 'cap' });
+}
+
+function buildSecurityGuard(): THREE.Group {
+  return buildHumanoid({
+    shirt: 0x1b2a5c,
+    pants: 0x101a3a,
+    hat: 0x101a3a,
+    accent: 0xffce48,
+    headwear: 'security_cap',
+    guardTrim: true,
+  });
 }
 
 function buildBathroomStall(): THREE.Group {
