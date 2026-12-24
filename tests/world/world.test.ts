@@ -1327,6 +1327,14 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
       expect(occluders.has(board)).toBe(true);
 
+      // Its face sits at about eye level and carries a readable sign.
+      const faceY = new THREE.Box3().setFromObject(board).getCenter(new THREE.Vector3()).y;
+      expect(faceY).toBeGreaterThanOrEqual(1.2);
+      expect(faceY).toBeLessThanOrEqual(1.8);
+      const sign = board.getObjectByName('job_board_sign') as THREE.Mesh;
+      expect(sign).toBeInstanceOf(THREE.Mesh);
+      expect((sign.material as THREE.MeshBasicMaterial).map).toBeInstanceOf(THREE.CanvasTexture);
+
       // The collider matches the board and intersects no other solid.
       const bounds = new THREE.Box3().setFromObject(board);
       const centre = bounds.getCenter(new THREE.Vector3());

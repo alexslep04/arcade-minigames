@@ -44,7 +44,6 @@ import {
   LOCAL_PLAYER_ID,
   MACHINES,
   MANAGER_QUIPS,
-  JOB_REWARD_TICKETS,
   HIGH_LOW_DICE_CONFIG,
   ROULETTE_CONFIG,
 } from './sim/config';
@@ -57,6 +56,7 @@ import {
   isBankrupt,
   isNextArcadePlayFree,
 } from './sim/engine';
+import { jobsDoneCount } from './sim/jobs';
 import { getRouletteColor } from './sim/roulette';
 import { DISGUISES } from './sim/wardrobe';
 import { pocketAreaAt } from './world/areas';
@@ -73,9 +73,9 @@ import type {
 } from './sim/types';
 import { BarModal } from './ui/barModal';
 import { HudView } from './ui/hud';
-import { jobsDoneCount } from './sim/jobs';
 import { InventoryModal } from './ui/inventoryModal';
-import { ALL_JOBS_BONUS_QUIP, buildJobBoardView, JobBoardModal } from './ui/jobBoardModal';
+import { ALL_JOBS_BONUS_QUIP, buildJobBoardView, deliveryToast } from './ui/jobBoardModel';
+import { JobBoardModal } from './ui/jobBoardModal';
 import { buildInventoryView, stallChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -1153,15 +1153,12 @@ async function bootstrap(): Promise<void> {
     if (mode !== 'walking' || (state.phase !== 'pre_shift' && state.phase !== 'shift')) return;
     const cents = state.players[LOCAL_PLAYER_ID]?.staff.jobCashCents ?? 0;
     if (state.phase === 'shift' && cents > 0) {
-      const boxes = state.jobs.list.filter((job) => job.status === 'carrying').length;
       const before = state;
-      if (applyAction({ type: 'JOB_DELIVER_COIN_BOX', playerId: LOCAL_PLAYER_ID }) !== before) {
+      const after = applyAction({ type: 'JOB_DELIVER_COIN_BOX', playerId: LOCAL_PLAYER_ID });
+      const toast = deliveryToast(before, after, LOCAL_PLAYER_ID);
+      if (toast) {
         sound.playTicketPayout();
-        hud.showToast(
-          `Delivered $${(cents / 100).toFixed(2)} to the arcade: ` +
-            `+${boxes * JOB_REWARD_TICKETS.collect_coins} Tickets (${JOB_REWARD_TICKETS.collect_coins} per coin box).`,
-          5000,
-        );
+        hud.showToast(toast, 5000);
       }
     }
     const view = buildJobBoardView(state);

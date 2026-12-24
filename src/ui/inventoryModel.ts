@@ -1,7 +1,7 @@
 import { UPGRADES } from '../sim/config';
 import type { DisguiseId, GameState, JobStatus, PlayerId, UpgradeId } from '../sim/types';
 import { DISGUISES } from '../sim/wardrobe';
-import { buildJobBoardView } from './jobBoardModal';
+import { buildJobBoardView } from './jobBoardModel';
 
 export interface InventoryView {
   items: { label: string; value: string }[];

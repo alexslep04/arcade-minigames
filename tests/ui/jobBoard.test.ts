@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createInitialState } from '../../src/sim/engine';
+import { LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, ShiftJob } from '../../src/sim/types';
-import { buildJobBoardView, describeJob, JobBoardModal, jobNames } from '../../src/ui/jobBoardModal';
+import { JobBoardModal } from '../../src/ui/jobBoardModal';
+import { buildJobBoardView, deliveryToast, describeJob, jobNames } from '../../src/ui/jobBoardModel';
 import { createContainer } from './mockDom';
 
 const job = (type: ShiftJob['type'], target: number, extra: Partial<ShiftJob> = {}): ShiftJob =>
@@ -24,9 +26,9 @@ describe('describeJob', () => {
   const names = jobNames(boardState());
 
   it('words every job type with its reward', () => {
-    expect(describeJob(job('repair', 7), names)).toBe('Repair Snake (cabinet 7) — 60 Tickets');
+    expect(describeJob(job('repair', 7), names)).toBe('Repair Snake (cabinet 8) — 60 Tickets');
     expect(describeJob(job('collect_coins', 12), names))
-      .toBe('Collect the coin box from Pong Blitz (cabinet 12) — 40 Tickets');
+      .toBe('Collect the coin box from Pong Blitz (cabinet 13) — 40 Tickets');
     expect(describeJob(job('unjam_claw', 1), names)).toBe('Unjam Prize Claw 2 — 40 Tickets');
     expect(describeJob(job('collect_glasses', 0, { progress: 2 }), names))
       .toBe('Collect 3 glasses at Token Tap (2/3) — 35 Tickets');
@@ -53,22 +55,39 @@ describe('JobBoardModal', () => {
   it('lists the 4 jobs with done and failed marks and the bonus line', () => {
     const { container } = mountBoard();
     expect(container.findAll((el) => el.classList.contains('job-row')).map((el) => el.textContent)).toEqual([
-      '✓Repair Snake (cabinet 7) — 60 Tickets',
-      '✗Collect the coin box from Pong Blitz (cabinet 12) — 40 Tickets',
+      '✓Repair Snake (cabinet 8) — 60 Tickets',
+      '✗Collect the coin box from Pong Blitz (cabinet 13) — 40 Tickets',
       '•Unjam Prize Claw 2 — 40 Tickets',
       '•Collect 3 glasses at Token Tap (2/3) — 35 Tickets',
     ]);
     expect(container.textContent).toContain('Finish all 4: +150 Tickets & an Override Card');
   });
 
-  it('calls finish once on Escape and from the Close button', () => {
+  it('calls finish once on Escape', () => {
     const { container, modal, finish } = mountBoard();
+    modal.handleEscape();
+    modal.handleEscape();
+    expect(finish).toHaveBeenCalledOnce();
+    expect(container.children).toHaveLength(0);
+  });
+
+  it('calls finish once from the Close button', () => {
+    const { container, finish } = mountBoard();
     const close = container.findOne((el) => el.tagName === 'BUTTON')!;
-    modal.handleEscape();
-    modal.handleEscape();
+    close.click();
     close.click();
     expect(finish).toHaveBeenCalledOnce();
     expect(container.children).toHaveLength(0);
+  });
+
+  it('marks a carried coin box apart from an open job', () => {
+    const state = boardState();
+    state.jobs.list[1].status = 'carrying';
+    const { container } = createContainer();
+    new JobBoardModal().mount(container as unknown as HTMLElement, buildJobBoardView(state), vi.fn());
+    const lines = container.findAll((el) => el.classList.contains('job-row')).map((el) => el.textContent);
+    expect(lines[1]).toBe('⧗Collect the coin box from Pong Blitz (cabinet 13) — 40 Tickets — carrying, deliver here');
+    expect(lines[2].startsWith('•')).toBe(true);
   });
 
   it('removes its root on unmount without finishing', () => {
@@ -92,5 +111,34 @@ describe('JobBoardModal', () => {
     } finally {
       delete (proto as { innerHTML?: unknown }).innerHTML;
     }
+  });
+});
+
+describe('deliveryToast', () => {
+  const deliver = (state: GameState) => deliveryToast(
+    state, dispatch(state, { type: 'JOB_DELIVER_COIN_BOX', playerId: LOCAL_PLAYER_ID }), LOCAL_PLAYER_ID);
+
+  function carrying(): GameState {
+    const state = boardState();
+    state.phase = 'shift';
+    state.jobs.list[1].status = 'carrying';
+    state.players[LOCAL_PLAYER_ID].staff.jobCashCents = 350;
+    return state;
+  }
+
+  it('reports the cash handed in and the tickets the sim paid', () => {
+    expect(deliver(carrying())).toBe('Delivered $3.50 to the arcade: +40 Tickets (40 per coin box).');
+  });
+
+  it('leaves the all-jobs bonus to its own quip', () => {
+    const state = carrying();
+    for (const j of state.jobs.list) if (j.status !== 'carrying') j.status = 'done';
+    expect(deliver(state)).toBe('Delivered $3.50 to the arcade: +40 Tickets (40 per coin box).');
+  });
+
+  it('is null when nothing was delivered', () => {
+    const state = boardState();
+    state.phase = 'shift';
+    expect(deliver(state)).toBeNull();
   });
 });

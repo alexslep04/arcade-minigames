@@ -83,6 +83,7 @@ describe('buildInventoryView', () => {
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
     expect(view.jobs.map((j) => j.status)).toEqual(['done', 'carrying', 'failed', 'open']);
     expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — 40 Tickets');
+    expect(view.jobs[0].label).toContain('(cabinet 8)');
   });
 
   it('flags the wanted equipped outfit and pursuit', () => {
