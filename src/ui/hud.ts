@@ -1,3 +1,4 @@
+import { DISGUISES } from '../sim/wardrobe';
 import { EVENTS, MACHINES, SHIFT_DURATION_SECONDS } from '../sim/config';
 import { isBankrupt } from '../sim/engine';
 import type { EventId, GameState, MachineId, PlayerId } from '../sim/types';
@@ -75,6 +76,8 @@ function formatEventShortEffect(
 }
 
 export interface HudUpdateOptions {
+  pursued?: boolean;
+  holdProgress?: number;
   showCrosshair?: boolean;
   cashOverrideCents?: number;
   stamina?: StaminaState;
@@ -84,6 +87,8 @@ export interface HudUpdateOptions {
 }
 
 export class HudView {
+  private outfit?: HTMLSpanElement;
+  private alert?: HTMLSpanElement;
   private root: HTMLDivElement | null = null;
   private cashValueEl: HTMLSpanElement | null = null;
   private ticketsPillEl: HTMLDivElement | null = null;
@@ -135,7 +140,11 @@ export class HudView {
     ticketsValue.textContent = '0 / 0';
     ticketsPill.append(ticketsLabel, ticketsValue);
 
-    topLeft.append(cashPill, ticketsPill);
+    this.outfit = doc.createElement('span');
+    this.outfit.className = 'hud-outfit';
+    this.alert = doc.createElement('span');
+    this.alert.className = 'hud-alert is-hidden';
+    topLeft.append(cashPill, ticketsPill, this.outfit, this.alert);
 
     // Top-center: Shift #, Phase / Clock, Active Event
     const topCenter = doc.createElement('div');
@@ -241,6 +250,16 @@ export class HudView {
     if (!this.root) return;
 
     const player = state.players[playerId];
+    if (this.outfit && this.alert) {
+      const wardrobe = player?.wardrobe;
+      const outfit = wardrobe && DISGUISES[wardrobe.equipped];
+      const label = outfit ? outfit.icon + ' ' + outfit.name : '';
+      if (this.outfit.textContent !== label) this.outfit.textContent = label;
+      const wanted = wardrobe?.wantedOutfitsThisShift.includes(wardrobe.equipped);
+      const status = options?.pursued ? 'PURSUED' : wanted ? 'WANTED' : '';
+      if (this.alert.textContent !== status) this.alert.textContent = status;
+      this.alert.classList.toggle('is-hidden', !status);
+    }
     const cashCents =
       options?.cashOverrideCents ?? (player ? player.cashCents : 0);
 
@@ -389,6 +408,9 @@ export class HudView {
     }
 
     if (this.crosshairEl) {
+      const progress = Math.min(1, Math.max(0, options?.holdProgress ?? 0));
+      this.crosshairEl.classList.toggle('is-holding', progress > 0);
+      if (progress) this.crosshairEl.style.setProperty('--hold', progress * 360 + 'deg');
       const showCrosshair = options?.showCrosshair ?? true;
       this.crosshairEl.classList.toggle('is-hidden', !showCrosshair);
       this.crosshairEl.classList.toggle(
@@ -462,6 +484,8 @@ export class HudView {
       this.root.remove();
     }
 
+    this.outfit = undefined;
+    this.alert = undefined;
     this.root = null;
     this.cashValueEl = null;
     this.ticketsPillEl = null;

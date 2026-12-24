@@ -2217,3 +2217,118 @@ body {
   .lounge-dock .casino-btn { padding: 7px 5px; min-width: 30px; font-size: 12px; }
   .lounge-header span { white-space: nowrap; }
 }
+
+/* Stealth interactions */
+.stealth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  background: #05081991;
+  pointer-events: auto;
+}
+
+.stealth-panel {
+  display: grid;
+  gap: 10px;
+  width: min(92vw, 470px);
+  max-height: 90dvh;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: clamp(12px, 4vw, 24px);
+  border: 1px solid #56f4df;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #192442, #110f24);
+  box-shadow: 0 16px 60px #060613bb;
+  color: #dae2ff;
+  font-size: 14px;
+  text-align: center;
+}
+
+.stealth-panel strong { font-size: 20px; color: white; }
+.stealth-panel button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  padding: 12px;
+  border: 1px solid #ffffff38;
+  border-radius: 10px;
+  background: #ffffff09;
+  color: white;
+  cursor: pointer;
+}
+
+.stealth-panel button:last-child { justify-content: center; }
+.stealth-panel button:disabled { color: #bbc4dc; cursor: default; }
+.stealth-panel button:enabled:is(:hover, :focus-visible) { border-color: #56f4df; background: #56f4df20; }
+.stealth-panel b { color: #56f4df; }
+.stealth-panel .wardrobe-warning { color: #ff94a5; }
+
+.pocket-track {
+  display: flex;
+  position: relative;
+  margin: 16px 0;
+  font: bold clamp(10px, 3vw, 14px)/42px system-ui;
+  color: #140e22;
+}
+
+.pocket-track span { background: #ff8392; box-shadow: inset 0 0 0 1px #130f24; }
+.pocket-track span:nth-child(even) { background: #63e2ff; }
+.pocket-track span:nth-child(3) { background: #ffdd63; }
+.pocket-track i {
+  position: absolute;
+  inset-block: -8px;
+  width: 4px;
+  transform: translateX(-50%);
+  border-radius: 4px;
+  background: white;
+  box-shadow: 0 0 0 2px #151327, 0 0 12px white;
+}
+
+.hud-outfit, .hud-alert {
+  width: fit-content;
+  max-width: min(32vw, 210px);
+  padding: 5px 10px;
+  border-radius: 12px;
+  color: white;
+  background: #101326df;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hud-alert { background: #ad1035; letter-spacing: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .hud-alert { animation: security-pulse 850ms ease-in-out infinite alternate; }
+}
+@keyframes security-pulse { to { box-shadow: 0 0 16px #ff305b; } }
+
+.hud-crosshair.is-holding::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  background: conic-gradient(#56f4df var(--hold), #121522aa 0);
+  mask: radial-gradient(transparent 51%, black 55%);
+}
+
+/* V2C-3B: persistent Corrupt Security Shakedown target banner (above arcade frames). */
+.shakedown-banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 250;
+  max-width: min(92vw, 760px);
+  padding: 8px 16px;
+  border: 2px solid #ff4d5e;
+  border-radius: 8px;
+  background: rgba(30, 6, 10, 0.92);
+  color: #ffd6da;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: center;
+  pointer-events: none;
+}

@@ -22,6 +22,7 @@ import {
 import {
   InteractableManager,
   type BlackjackSeatId,
+  type DoorInteractableId,
   type MachineSlotInteractableId,
   type RouletteSeatId,
   type SlotInteractableId,
@@ -30,7 +31,9 @@ import { NpcManager } from '../../src/world/npcs';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
   ArcadeWorld,
+  CLAW_MACHINE_PLACEMENTS,
   MANAGER_BOOTH_BOUNDS,
+  createArcadeNavigationGraph,
   RESTROOM_ANNEX_BOUNDS,
   SOUTH_RESTROOM_ANNEX_BOUNDS,
   ROOM_DEPTH,
@@ -1166,6 +1169,234 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       expect(pillarCalls.length).toBeGreaterThanOrEqual(12);
 
       quotaBoard.dispose();
+    } finally {
+      mockDoc.restore();
+    }
+  });
+});
+
+describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
+  async function buildArcade() {
+    const scene = new THREE.Scene();
+    const staticBoxes: Array<{ x: number; y: number; z: number; hx: number; hy: number; hz: number }> = [];
+    const physicsStub = {
+      addStaticBox: vi.fn((x: number, y: number, z: number, hx: number, hy: number, hz: number) => {
+        staticBoxes.push({ x, y, z, hx, hy, hz });
+        return { id: staticBoxes.length };
+      }),
+      setColliderEnabled: vi.fn(),
+    };
+    const assets = new AssetRegistry();
+    const instantiateSpy = vi.spyOn(assets, 'instantiate');
+    const interactables = new InteractableManager();
+    const register = vi.spyOn(interactables, 'register');
+    const quotaBoard = new QuotaBoard();
+    const doors = new Map();
+    const worldClass = ArcadeWorld as unknown as {
+      buildRoomShell: (s: THREE.Scene, p: unknown, i: InteractableManager) => void;
+      buildZonePartitions: (s: THREE.Scene, p: unknown, i: InteractableManager, d: Map<string, unknown>) => void;
+      populateArcade: (s: THREE.Scene, p: unknown, a: AssetRegistry, i: InteractableManager,
+        q: QuotaBoard, d: Map<string, unknown>) => Promise<unknown>;
+    };
+    worldClass.buildRoomShell(scene, physicsStub, interactables);
+    worldClass.buildZonePartitions(scene, physicsStub, interactables, doors);
+    await worldClass.populateArcade(scene, physicsStub, assets, interactables, quotaBoard, doors);
+    scene.updateMatrixWorld(true);
+    quotaBoard.dispose();
+    const world = Object.assign(Object.create(ArcadeWorld.prototype), {
+      doors,
+      physics: physicsStub,
+      inputEnabled: false,
+      cameraOverride: true,
+      stamina: { value: 1, exhausted: false },
+      quotaBoard: { update: vi.fn() },
+      interactables: { update: vi.fn(() => null) },
+    }) as ArcadeWorld;
+    return { staticBoxes, interactables, register, instantiateSpy, doors, world };
+  }
+
+  it('places claw_machine_0..2 in the Lobby, Prize corner and South Lounge as solid, sight-blocking, interactable cabinets clear of every nav edge, and every arcade nav edge passes canWalk', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { staticBoxes, interactables, register, instantiateSpy } = await buildArcade();
+      expect(CLAW_MACHINE_PLACEMENTS.map(p => p.id)).toEqual(['claw_machine_0', 'claw_machine_1', 'claw_machine_2']);
+      expect(instantiateSpy.mock.calls.filter(([id]) => id === 'claw_machine')).toHaveLength(3);
+      const [lobby, prize, south] = CLAW_MACHINE_PLACEMENTS;
+      expect(lobby.x).toBeGreaterThan(-15);
+      expect(lobby.x).toBeLessThan(13);
+      expect(lobby.z).toBeLessThan(-13);
+      expect(Math.hypot(prize.x - MANAGER_BOOTH_BOUNDS.prizeX, prize.z - MANAGER_BOOTH_BOUNDS.prizeZ)).toBeLessThan(2.5);
+      expect(south.z).toBeGreaterThan(15);
+      expect(south.z).toBeLessThan(23);
+
+      const camera = new THREE.PerspectiveCamera();
+      const state = createInitialState();
+      state.phase = 'shift';
+      state.tickets = 150;
+      const graph = createArcadeNavigationGraph();
+      for (const placement of CLAW_MACHINE_PLACEMENTS) {
+        const call = register.mock.calls.find(([id]) => id === placement.id);
+        expect(call, placement.id).toBeDefined();
+        const cabinet = call![1];
+        expect(cabinet.position.x).toBeCloseTo(placement.x);
+        expect(cabinet.position.z).toBeCloseTo(placement.z);
+        expect(cabinet.rotation.y).toBeCloseTo(placement.rotY);
+
+        // Rapier collider matching the rotated 1.4 x 2.3 x 1.2 m footprint.
+        const sideways = Math.abs(Math.sin(placement.rotY)) > 0.5;
+        const box = staticBoxes.find(b => b.x === placement.x && b.z === placement.z);
+        expect(box, placement.id).toBeDefined();
+        expect(box!.hx).toBeCloseTo(sideways ? 0.6 : 0.7);
+        expect(box!.hz).toBeCloseTo(sideways ? 0.7 : 0.6);
+        expect(box!.y + box!.hy).toBeCloseTo(2.3);
+
+        // No other solid (walls, counters, plants...) overlaps the cabinet footprint.
+        const overlaps = staticBoxes.filter(b => b !== box && b.y + b.hy > 0 &&
+          Math.abs(b.x - box!.x) < b.hx + box!.hx && Math.abs(b.z - box!.z) < b.hz + box!.hz);
+        expect(overlaps, placement.id).toHaveLength(0);
+
+        // A player standing 1.1 m in front of the glass can aim at it and is offered a play.
+        const front = new THREE.Vector3(Math.sin(placement.rotY), 0, Math.cos(placement.rotY));
+        const stand = new THREE.Vector3(placement.x, 1.65, placement.z).addScaledVector(front, 0.6 + 1.1);
+        expect(staticBoxes.some(b => b.y > 0 && b.y - b.hy < 1.8 &&
+          Math.abs(b.x - stand.x) < b.hx + 0.35 && Math.abs(b.z - stand.z) < b.hz + 0.35), placement.id).toBe(false);
+        camera.position.copy(stand);
+        camera.lookAt(placement.x, 1.2, placement.z);
+        camera.updateMatrixWorld();
+        expect(interactables.update(camera, state, LOCAL_PLAYER_ID)).toEqual({
+          id: placement.id, prompt: '[E] Play Prize Claw (150 Tickets)', actionable: true,
+        });
+
+        // Guards cannot see or walk across the cabinet. Cast sideways along its local X axis
+        // between open floor points (the back faces a wall, which would block on its own).
+        const side = new THREE.Vector3(Math.cos(placement.rotY), 0, -Math.sin(placement.rotY));
+        const left = new THREE.Vector3(placement.x, 1.2, placement.z).addScaledVector(side, -1.05);
+        const right = new THREE.Vector3(placement.x, 1.2, placement.z).addScaledVector(side, 1.05);
+        expect(interactables.hasLineOfSight(left, right), placement.id).toBe(false);
+        expect(interactables.canWalk(left, right), placement.id).toBe(false);
+        // Without the cabinet the same segment is clear, so the cabinet is what blocks it.
+        interactables.unregister(placement.id);
+        expect(interactables.hasLineOfSight(left, right), `${placement.id} removed`).toBe(true);
+        expect(interactables.canWalk(left, right), `${placement.id} removed`).toBe(true);
+        interactables.register(placement.id, cabinet);
+      }
+
+      // Every nav-graph edge in the fully built arcade (claws, cabinets, doors, furniture)
+      // stays walkable for the padded guard body used by SecurityGuardManager.
+      for (let i = 0; i < graph.length; i++) {
+        for (const j of graph[i].neighbors) {
+          expect(interactables.canWalk(graph[i], graph[j]), `edge ${i} -> ${j}`).toBe(true);
+        }
+      }
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('hangs a recognisable teddy plush alongside the capsules inside the claw cabinet glass', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const claw = await new AssetRegistry().instantiate('claw_machine');
+      claw.updateMatrixWorld(true);
+      const plush = claw.getObjectByName('claw_plush');
+      expect(plush).toBeDefined();
+      const meshes: THREE.Mesh[] = [];
+      plush!.traverse(o => { if (o instanceof THREE.Mesh) meshes.push(o); });
+      // Body, head, two ears, snout and a hanging string at minimum.
+      expect(meshes.length).toBeGreaterThanOrEqual(6);
+      const bounds = new THREE.Box3().setFromObject(plush!);
+      // Inside the 1.36 x 1.2 x 1.16 m glass (y 0.8..2.0), reaching up to the ceiling rail.
+      expect(bounds.min.x).toBeGreaterThan(-0.66);
+      expect(bounds.max.x).toBeLessThan(0.66);
+      expect(bounds.min.z).toBeGreaterThan(-0.58);
+      expect(bounds.max.z).toBeLessThan(0.58);
+      expect(bounds.min.y).toBeGreaterThan(0.8);
+      expect(bounds.max.y).toBeCloseTo(2.0, 2);
+      // Clear of the gripper column (x = 0) and of every capsule, string and post in the cabinet.
+      expect(bounds.min.x).toBeGreaterThan(0.06);
+      const plushMeshes = new Set(meshes);
+      claw.traverse(o => {
+        if (!(o instanceof THREE.Mesh) || plushMeshes.has(o)) return;
+        const box = new THREE.Box3().setFromObject(o);
+        if (box.getSize(new THREE.Vector3()).x > 1) return; // shell, glass and marquee panels
+        expect(box.intersectsBox(bounds), `${o.geometry.type} at ${o.position.toArray()}`).toBe(false);
+      });
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('reports getPlayerStallState for all 10 stalls, tracking the live swinging door pivot, while doors still open and close', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { staticBoxes, doors, world } = await buildArcade();
+      const state = createInitialState();
+      const settle = () => {
+        for (let i = 0; i < 60; i++) world.update(0.1, state);
+      };
+      expect(world.getPlayerStallState({ x: -1, z: -21 })).toEqual({
+        insideStall: false, doorClosed: false, restroom: null, doorId: null,
+      });
+      expect(world.getPlayerStallState({ x: -33, z: -10.5 })).toEqual({
+        insideStall: false, doorClosed: false, restroom: 'west', doorId: null,
+      });
+      expect(world.getPlayerStallState({ x: -1, z: 25 })).toEqual({
+        insideStall: false, doorClosed: false, restroom: 'south', doorId: null,
+      });
+
+      const physics = await PhysicsWorld.create();
+      try {
+        const colliders = staticBoxes.map(({ x, y, z, hx, hy, hz }) => physics.addStaticBox(x, y, z, hx, hy, hz));
+        Object.assign(world, {
+          physics: { setColliderEnabled: (c: { id: number }, on: boolean) => physics.setColliderEnabled(colliders[c.id - 1], on) },
+        });
+        for (const restroom of ['west', 'south'] as const) {
+          for (let i = 0; i < 5; i++) {
+            const doorId = `${restroom === 'south' ? 'south_' : ''}stall_door_${i}` as DoorInteractableId;
+            const entry = doors.get(doorId);
+            const door = staticBoxes[entry.collider.id - 1];
+            // Into the stall is world -X for the West annex and +Z for the quarter-turned South annex.
+            const inward = restroom === 'west' ? { x: -1, z: 0 } : { x: 0, z: 1 };
+            const at = (depth: number, side = 0) => ({
+              x: door.x + inward.x * depth + inward.z * side,
+              z: door.z + inward.z * depth + inward.x * side,
+            });
+            const inside = at(0.44);
+            expect(world.getPlayerStallState(inside), doorId).toEqual({
+              insideStall: true, doorClosed: true, restroom, doorId,
+            });
+            // Outside the door in the annex corridor, and across the partition in the neighbour stall.
+            expect(world.getPlayerStallState(at(-0.8)).insideStall, doorId).toBe(false);
+            expect(world.getPlayerStallState(at(0.44, 1.9)).doorId, doorId).not.toBe(doorId);
+
+            // Opening swings the pivot; doorClosed only returns once the door has swung shut again.
+            world.toggleDoor(doorId);
+            expect(world.getPlayerStallState(inside).doorClosed).toBe(false);
+            settle();
+            expect(Math.abs(entry.pivot.rotation.y)).toBeCloseTo(Math.PI / 2);
+            physics.setPlayerPosition(inside.x, 0, inside.z);
+            for (let s = 0; s < 30; s++) physics.movePlayer(new THREE.Vector3(-inward.x * 0.05, 0, -inward.z * 0.05));
+            const out = physics.getPlayerPosition();
+            expect(world.getPlayerStallState({ x: out.x, z: out.z }).insideStall, doorId).toBe(false);
+            physics.setPlayerPosition(inside.x, 0, inside.z);
+
+            world.toggleDoor(doorId);
+            expect(world.getPlayerStallState(inside).doorClosed).toBe(false);
+            world.update(0.05, state);
+            expect(world.getPlayerStallState(inside).doorClosed).toBe(false);
+            settle();
+            expect(world.getPlayerStallState(inside).doorClosed).toBe(true);
+            // A closed door keeps the player in the stall.
+            for (let s = 0; s < 30; s++) physics.movePlayer(new THREE.Vector3(-inward.x * 0.05, 0, -inward.z * 0.05));
+            const kept = physics.getPlayerPosition();
+            expect(world.getPlayerStallState({ x: kept.x, z: kept.z }), doorId).toEqual({
+              insideStall: true, doorClosed: true, restroom, doorId,
+            });
+          }
+        }
+      } finally {
+        physics.dispose();
+      }
     } finally {
       mockDoc.restore();
     }

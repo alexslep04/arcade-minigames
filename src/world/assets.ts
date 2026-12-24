@@ -5,6 +5,8 @@ import { EUROPEAN_WHEEL_ORDER, getRouletteColor } from '../sim/roulette';
 import type { MachineId } from '../sim/types';
 
 export type AssetId =
+  | 'claw_machine'
+  | 'security_guard_npc'
   | 'snake_cabinet'
   | 'brick_breaker_cabinet'
   | 'space_shooter_cabinet'
@@ -2934,6 +2936,106 @@ function buildPrizeTerminal(): THREE.Group {
   return group;
 }
 
+function buildClawMachine(): THREE.Group {
+  const group = new THREE.Group();
+  const shell = new THREE.MeshStandardMaterial({ color: 0x542f97 });
+  const light = new THREE.MeshBasicMaterial({ color: 0x56f4df });
+  const trim = new THREE.MeshStandardMaterial({ color: 0xff518b });
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+  box(1.4, .74, 1.19, 0, .37, 0, shell);
+  box(.64, .27, .04, 0, .36, .58, new THREE.MeshStandardMaterial({ color: 0x17152d }));
+  box(1.4, .06, 1.2, 0, .77, 0, light);
+  box(1.4, .3, 1.19, 0, 2.15, 0, trim);
+  box(1.34, .27, .02, 0, 2.15, .59, new THREE.MeshBasicMaterial({
+    map: createMarqueeTexture('PRIZE CLAW — TICKETS ONLY', '#211951', '#56f4df'),
+  }));
+  box(1.36, 1.2, 1.16, 0, 1.4, 0, new THREE.MeshStandardMaterial({
+    transparent: true, opacity: .13, color: 0x9ceeff, depthWrite: false,
+  }));
+  for (const x of [-.66, .66]) {
+    for (const z of [-.56, .56]) box(.08, 1.2, .08, x, 1.4, z, trim);
+  }
+  box(.04, .34, .04, 0, 1.83, .25, light);
+  for (const side of [-1, 1]) {
+    box(.045, .2, .045, side * .07, 1.61, .25, light).rotation.z = side * .7;
+  }
+  const sphere = new THREE.SphereGeometry(.145, 16, 12);
+  [0xff6998, 0x56f4df, 0xffce48, 0xaf91ff].forEach((color, i) => {
+    const material = new THREE.MeshStandardMaterial({ color });
+    const x = (i - 1.5) * .31;
+    const height = 1.3 + (i % 2) * .19;
+    box(.009, 2 - height, .009, x, 1 + height / 2, -.25, light);
+    for (const [y, z] of [[height, -.25], [.95, .25]]) {
+      const capsule = new THREE.Mesh(sphere, material);
+      capsule.position.set(x, y, z);
+      group.add(capsule);
+      box(.29, .026, .12, x, y, z + .07, shell);
+    }
+  });
+  // Teddy plush hanging behind the capsule row, above the low x=.155 capsule and
+  // beside the gripper column, so nothing overlaps it.
+  const plush = new THREE.Group();
+  plush.name = 'claw_plush';
+  const fur = new THREE.MeshStandardMaterial({ color: 0xc98a4b });
+  const muzzle = new THREE.MeshStandardMaterial({ color: 0xf1d3a8 });
+  const eye = new THREE.MeshBasicMaterial({ color: 0x15111c });
+  const ball = (r: number, material: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), material);
+    mesh.position.set(x, y, z);
+    plush.add(mesh);
+  };
+  ball(.1, fur, 0, 1.66, 0);
+  ball(.075, fur, 0, 1.8, 0);
+  for (const side of [-1, 1]) {
+    ball(.032, fur, side * .058, 1.865, 0);
+    ball(.035, fur, side * .07, 1.6, .04);
+    ball(.012, eye, side * .028, 1.82, .066);
+  }
+  ball(.032, muzzle, 0, 1.78, .065);
+  const string = new THREE.Mesh(new THREE.BoxGeometry(.009, .11, .009), light);
+  string.position.set(0, 1.945, 0);
+  plush.add(string);
+  plush.position.set(.2, 0, -.45);
+  group.add(plush);
+  return group;
+}
+
+function buildSecurityGuard(): THREE.Group {
+  const group = new THREE.Group();
+  const navy = new THREE.MeshStandardMaterial({ color: 0x142044 });
+  const uniform = new THREE.MeshStandardMaterial({ color: 0x2159bc });
+  const gold = new THREE.MeshBasicMaterial({ color: 0xffce48 });
+  const part = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+  for (const side of [-1, 1]) {
+    part(new THREE.BoxGeometry(.21, .86, .25), navy, side * .13, .43, 0);
+    part(new THREE.BoxGeometry(.22, .15, .36), navy, side * .13, .075, .05);
+    part(new THREE.CapsuleGeometry(.095, .37), uniform, side * .35, 1.17, 0);
+    part(new THREE.BoxGeometry(.19, .055, .17), gold, side * .35, 1.32, 0);
+  }
+  part(new THREE.BoxGeometry(.55, .65, .34), uniform, 0, 1.175, 0);
+  part(new THREE.BoxGeometry(.57, .09, .36), navy, 0, .9, 0);
+  part(new THREE.BoxGeometry(.085, .105, .02), gold, .14, 1.33, .175);
+  part(new THREE.SphereGeometry(.21), new THREE.MeshStandardMaterial({ color: 0xbf855d }), 0, 1.65, 0);
+  part(new THREE.BoxGeometry(.38, .075, .09), navy, 0, 1.68, .15);
+  part(new THREE.CylinderGeometry(.24, .22, .15), navy, 0, 1.875, 0);
+  part(new THREE.BoxGeometry(.4, .03, .24), navy, 0, 1.8, .17);
+  part(new THREE.BoxGeometry(.09, .085, .02), gold, 0, 1.87, .23);
+  part(new THREE.BoxGeometry(.17, .17, .34), uniform, -.35, .99, .19);
+  part(new THREE.CylinderGeometry(.11, .065, .32), navy, -.35, 1.06, .38).rotation.x = Math.PI / 2;
+  part(new THREE.CircleGeometry(.09), new THREE.MeshBasicMaterial({ color: 0xfff8c2 }), -.35, 1.06, .541);
+  return group;
+}
+
 function buildManagerNpc(): THREE.Group {
   const group = new THREE.Group();
 
@@ -4391,6 +4493,10 @@ export class AssetRegistry {
         return buildPrizeTerminal();
       case 'manager_npc':
         return buildManagerNpc();
+      case 'claw_machine':
+        return buildClawMachine();
+      case 'security_guard_npc':
+        return buildSecurityGuard();
       case 'loan_shark_npc':
         return buildLoanSharkNpc();
       case 'customer_npc':

@@ -13,6 +13,7 @@ import {
   type WaypointXZ,
 } from '../../src/world/npcs';
 import {
+  CLAW_MACHINE_PLACEMENTS,
   MANAGER_BOOTH_BOUNDS,
   createArcadeNavigationGraph,
   type CabinetAnchor,
@@ -342,7 +343,15 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       ...[-2.5, 2.5].map(z => ({
         name: 'velvet_rope', minX: 17.3, maxX: 19.1, minZ: z - 0.1, maxZ: z + 0.1,
       })),
+      // 3 Prize Claw cabinets (1.4 x 1.2 m), padded by an NPC/guard body radius
+      ...CLAW_MACHINE_PLACEMENTS.map(({ id, x, z, rotY }) => {
+        const sideways = Math.abs(Math.sin(rotY)) > 0.5;
+        const hx = (sideways ? 0.6 : 0.7) + 0.35;
+        const hz = (sideways ? 0.7 : 0.6) + 0.35;
+        return { name: id, minX: x - hx, maxX: x + hx, minZ: z - hz, maxZ: z + hz };
+      }),
     ];
+    expect(solidObstacles.filter(o => o.name.startsWith('claw_machine_'))).toHaveLength(3);
 
     // Verify graph spans all 6 major zones including reclaimed West Arcade Wing (x < -21)
     expect(graph.some((n) => n.x >= -15 && n.x <= 13 && n.z < -13)).toBe(true); // Lobby

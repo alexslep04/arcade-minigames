@@ -23,6 +23,7 @@ import {
   InteractableManager,
   type BaccaratSeatId,
   type BlackjackSeatId,
+  type ClawMachineId,
   type DiceSeatId,
   type DoorInteractableId,
   type InteractableContext,
@@ -169,6 +170,41 @@ function annexFrame(scene: THREE.Scene, physics: PhysicsWorld, south: boolean) {
       : physics.addStaticBox(x, y, z, hx, hy, hz);
   return { root, addBox };
 }
+
+// Stall layout in the West annex frame; the South annex reuses it through annexFrame.
+const STALL_ZS = [-14.8, -12.9, -11.0, -9.1, -7.2] as const;
+const STALL_CENTER_X = -36.65;
+
+/** Maps a world XZ point into the shared West-annex layout frame (inverse of annexFrame). */
+function toAnnexLayout(x: number, z: number, south: boolean): { x: number; z: number } {
+  if (!south) return { x, z };
+  const rootX = SOUTH_RESTROOM_ANNEX_BOUNDS.minX - RESTROOM_ANNEX_BOUNDS.minZ;
+  const rootZ = SOUTH_RESTROOM_ANNEX_BOUNDS.minZ + RESTROOM_ANNEX_BOUNDS.maxX;
+  return { x: rootZ - z, z: x - rootX };
+}
+
+export interface PlayerStallState {
+  insideStall: boolean;
+  /** True only while the stall door is shut and its pivot has finished swinging closed. */
+  doorClosed: boolean;
+  /** Annex containing the player, whether or not they are in a stall. */
+  restroom: 'west' | 'south' | null;
+  /** The stall's door, for getStallMirrorHit. */
+  doorId: DoorInteractableId | null;
+}
+
+/**
+ * 3 Prize Claw cabinets (1.4 x 2.3 x 1.2 m, model faces +Z). All stand against
+ * walls, clear of nav edges, doorways and the restroom entrance.
+ */
+export const CLAW_MACHINE_PLACEMENTS = [
+  // North Grand Lobby: north wall just East of the entrance doors, facing the hall.
+  { id: 'claw_machine_0', x: 3.6, z: -22.3, rotY: 0 },
+  // Prize corner: back to the lobby divider, beside the Prize Counter, facing the lobby.
+  { id: 'claw_machine_1', x: -13.6, z: -13.8, rotY: Math.PI },
+  // South Arcade Lounge: south wall East of the restroom doorway, facing North.
+  { id: 'claw_machine_2', x: 3.2, z: 22.3, rotY: Math.PI },
+] as const satisfies ReadonlyArray<{ id: ClawMachineId; x: number; z: number; rotY: number }>;
 
 export const MANAGER_BOOTH_BOUNDS = {
   minX: -10.0,
@@ -1825,8 +1861,8 @@ export class ArcadeWorld {
     south: boolean,
   ) {
     const { root, addBox } = annexFrame(scene, physics, south);
-    const stallZs = [-14.8, -12.9, -11.0, -9.1, -7.2] as const;
-    const stallCenterX = -36.65;
+    const stallZs = STALL_ZS;
+    const stallCenterX = STALL_CENTER_X;
     for (let stallIdx = 0; stallIdx < stallZs.length; stallIdx++) {
       const sz = stallZs[stallIdx];
       const stall = await assets.instantiate('bathroom_stall');
@@ -2724,6 +2760,20 @@ export class ArcadeWorld {
     physics.addStaticBox(27.5, 0.45, 15.2, 0.45, 0.45, 0.45);
 
     // ========================================================================
+    // 4B. Three Prize Claw cabinets (Lobby, Prize corner, South Lounge)
+    // ========================================================================
+    for (const { id, x, z, rotY } of CLAW_MACHINE_PLACEMENTS) {
+      const claw = await assets.instantiate('claw_machine');
+      claw.position.set(x, 0, z);
+      claw.rotation.y = rotY;
+      scene.add(claw);
+      const sideways = Math.abs(Math.sin(rotY)) > 0.5;
+      physics.addStaticBox(x, 1.15, z, sideways ? 0.6 : 0.7, 1.15, sideways ? 0.7 : 0.6);
+      // Registered interactables already block guard sight and walking.
+      interactables.register(id, claw);
+    }
+
+    // ========================================================================
     // 5. Five walk-in stalls in each exterior annex
     // ========================================================================
     await ArcadeWorld.populateStalls(scene, physics, interactables, doors, assets, false);
@@ -2962,6 +3012,26 @@ export class ArcadeWorld {
     entry.isOpen = !entry.isOpen;
     this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
     return entry.isOpen;
+  }
+
+  getPlayerStallState(pos: { x: number; z: number }): PlayerStallState {
+    const annexes = [
+      { restroom: 'west' as const, south: false, b: RESTROOM_ANNEX_BOUNDS },
+      { restroom: 'south' as const, south: true, b: SOUTH_RESTROOM_ANNEX_BOUNDS },
+    ];
+    const annex = annexes.find(({ b }) =>
+      pos.x >= b.minX && pos.x <= b.maxX && pos.z >= b.minZ && pos.z <= b.maxZ);
+    if (!annex) return { insideStall: false, doorClosed: false, restroom: null, doorId: null };
+    // Stall interior runs from the back wall to the closed door plane, between partitions.
+    const local = toAnnexLayout(pos.x, pos.z, annex.south);
+    const stallIdx = STALL_ZS.findIndex(sz => Math.abs(local.z - sz) <= 0.6);
+    const inside = stallIdx >= 0 && local.x >= STALL_CENTER_X - 0.85 && local.x <= STALL_CENTER_X + 0.72;
+    if (!inside) return { insideStall: false, doorClosed: false, restroom: annex.restroom, doorId: null };
+    const doorId = `${annex.south ? 'south_' : ''}stall_door_${stallIdx}` as DoorInteractableId;
+    const door = this.doors.get(doorId);
+    const doorClosed = !!door && !door.isOpen &&
+      Math.abs(door.currentAngle - door.closedAngle) < 0.01;
+    return { insideStall: true, doorClosed, restroom: annex.restroom, doorId };
   }
 
   getDoorOpenStates(): Readonly<Record<DoorInteractableId, boolean>> {

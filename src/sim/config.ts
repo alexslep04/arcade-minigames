@@ -9,6 +9,9 @@ import type {
 } from './types';
 
 export const SHIFT_DURATION_SECONDS = 480;
+export const CLAW_MACHINE_TICKET_COST = 150;
+export const CLAW_PLUSHIE_REFUND = 75;
+export const SHAKEDOWN_TARGET_TICKETS = 60;
 
 export const LOCAL_PLAYER_ID: PlayerId = 'local';
 
@@ -396,7 +399,13 @@ export interface DoubleTroubleConfig extends UpgradeConfig {
   doublePlaysPerShiftByLevel: readonly number[];
 }
 
+export interface StickyFingersConfig extends UpgradeConfig {
+  id: 'sticky_fingers';
+  capPercentByLevel: readonly number[];
+}
+
 export type AnyUpgradeConfig =
+  | StickyFingersConfig
   | TicketPrinterConfig
   | DeepPocketsConfig
   | LoyaltyCardConfig
@@ -405,6 +414,7 @@ export type AnyUpgradeConfig =
   | DoubleTroubleConfig;
 
 export const UPGRADES: {
+  sticky_fingers: StickyFingersConfig;
   ticket_printer: TicketPrinterConfig;
   deep_pockets: DeepPocketsConfig;
   loyalty_card: LoyaltyCardConfig;
@@ -412,6 +422,14 @@ export const UPGRADES: {
   spare_change: SpareChangeConfig;
   double_trouble: DoubleTroubleConfig;
 } = {
+  sticky_fingers: {
+    id: 'sticky_fingers',
+    name: 'Sticky Fingers',
+    maxLevel: 2,
+    costs: [600, 1600],
+    capPercentByLevel: [10, 25, 50],
+    description: 'Raise the pickpocket limit to 25%, then 50%.',
+  },
   ticket_printer: {
     id: 'ticket_printer',
     name: 'Ticket Printer',

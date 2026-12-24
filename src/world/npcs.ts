@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MachineId } from '../sim/types';
 import type { AssetRegistry } from './assets';
-import type { MachineSlotInteractableId } from './interactables';
+import type { InteractableManager, MachineSlotInteractableId } from './interactables';
 import type { CabinetAnchor } from './scene';
 
 export type NpcActivity = 'roaming' | 'playing_machine' | 'lounging';
@@ -48,6 +48,7 @@ export const CUSTOMER_NPC_COUNT = 14;
 const WALK_SPEED_MPS = 1.6;
 const ARRIVAL_RADIUS_M = 0.15;
 const MACHINE_PICK_CHANCE = 0.55;
+const WITNESS_CONE_COS = Math.cos(55 * Math.PI / 180);
 
 const RETRO_PALETTE: ReadonlyArray<{ shirt: number; hat: number }> = [
   { shirt: 0x00bbf9, hat: 0xfee440 },
@@ -114,6 +115,7 @@ export function findWaypointIndexPath(
   waypoints: readonly WaypointXZ[],
   startIdx: number,
   goalIdx: number,
+  canTraverse?: (from: WaypointXZ, to: WaypointXZ) => boolean,
 ): number[] | null {
   if (
     startIdx < 0 ||
@@ -141,6 +143,7 @@ export function findWaypointIndexPath(
       if (next < 0 || next >= waypoints.length || visited[next] === 1) {
         continue;
       }
+      if (canTraverse && !canTraverse(waypoints[current], waypoints[next])) continue;
       visited[next] = 1;
       parent[next] = current;
       if (next === goalIdx) {
@@ -678,6 +681,60 @@ export class NpcManager {
 
   getAgents(): readonly NpcAgentState[] {
     return this.entries.map((entry) => entry.state);
+  }
+
+  getCustomers() {
+    return this.entries.map(({ state }) => ({
+      id: state.id,
+      position: new THREE.Vector3(state.x, 0, state.z),
+      facing: new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)),
+      isPlayingMachine: state.activity === 'playing_machine',
+    }));
+  }
+
+  findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3,
+    world: InteractableManager, excluded: ReadonlySet<string>) {
+    const look = forward.clone().setY(0).normalize();
+    let nearest = null;
+    let range = 2;
+    for (const customer of this.getCustomers()) {
+      const offset = customer.position.clone().sub(eye).setY(0);
+      const distance = offset.length();
+      if (distance > range || (nearest && distance === range) || excluded.has(customer.id)) continue;
+      if (look.dot(customer.facing) <= .2 || offset.dot(customer.facing) <= 0 ||
+          offset.dot(look) <= 0 || !world.hasLineOfSight(eye, customer.position.clone().setY(1.65))) continue;
+      nearest = customer;
+      range = distance;
+    }
+    return nearest;
+  }
+
+  hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
+    filter?: (npc: NpcAgentState) => boolean): boolean {
+    return this.entries.some(({ state }) => {
+      if (state.id === excludeId || state.distracted || state.activity === 'playing_machine' ||
+          (filter && !filter(state))) return false;
+      const origin = new THREE.Vector3(state.x, 1.65, state.z);
+      // Same 110 degree forward cone as the guards: customers facing away miss it.
+      const dx = eye.x - state.x;
+      const dz = eye.z - state.z;
+      const facing = dx * Math.sin(state.yaw) + dz * Math.cos(state.yaw);
+      return origin.distanceTo(eye) <= 8 && facing >= Math.hypot(dx, dz) * WITNESS_CONE_COS
+        && world.hasLineOfSight(origin, eye);
+    });
+  }
+
+  turnToward(id: string, eye: THREE.Vector3): void {
+    const entry = this.entries.find(({ state }) => state.id === id);
+    if (!entry) return;
+    const npc = entry.state;
+    npc.yaw = Math.atan2(eye.x - npc.x, eye.z - npc.z);
+    npc.activity = 'lounging';
+    npc.stateTimer = 2;
+    npc.distracted = false;
+    npc.targetSlotId = npc.targetMachineId = null;
+    npc.path = [];
+    this.applyVisualAnimation(entry);
   }
 
   /**
