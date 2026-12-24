@@ -69,7 +69,8 @@ The equipment is deliberately dual-use. The toolkit and key you get to do your j
 | **Collect glasses** | Pick up 3 glowing glasses at Token Tap tables, return them to the bar | 35 |
 
 - **All-jobs bonus:** completing all 4 jobs in a shift awards **+150 tickets** once, with a manager quip.
-- **Breakdowns:** cabinets break at random, about one every 2–3 minutes, seeded, with at most 3 broken at once. Broken cabinets:
+- **Repair-job targets** *(controller call)*: an assigned repair job's cabinet **starts the shift broken**, so every assigned job is always doable and the all-jobs bonus is always reachable.
+- **Breakdowns:** in addition, cabinets break at random, about one every 2–3 minutes, seeded, with at most 3 broken at once. Broken cabinets:
   - show `OUT OF ORDER`
   - can't be played by anyone, and NPCs avoid them
   - are excluded from shakedown escorts
@@ -92,7 +93,12 @@ The equipment is deliberately dual-use. The toolkit and key you get to do your j
 ### 3.5 Rigging: one suspicion rule
 **An action is legitimate only if it is the assigned job action on the assigned job target. Everything else done with the Toolkit or Cabinet Key is tampering.**
 
-- **Tampering actions:** hold E 3 s at a cabinet, with a progress ring.
+- **Input and order of steps** *(controller call)*. This applies to job targets and tampering alike:
+  1. **Tap E** on a cabinet plays it, as today.
+  2. **Hold E for 0.6 s** opens the **panel menu**, using the same hold pattern as pickpocketing. Opening the menu is never witnessed.
+  3. The panel menu is a small HUD list. The world stays live while it is open: guards and NPCs keep moving. The player picks an action with the interact key or a number key, or presses Esc to close.
+  4. The chosen action then runs its own hold: 2–3 s for job actions, 3 s for tampering, or the 10 s wiring puzzle for repairs. **Witnesses are checked when that action completes.** At that point the action is known, so the suspicion rule can apply.
+- **Tampering actions:** chosen from the panel menu, each a 3 s hold with a progress ring.
   - **Skim coin box (Key):** take the whole coin box into your cash.
   - **Pull tickets (Key):** take tickets up to the remaining 40% allowance.
   - **Boost payout (Toolkit):** your next 3 paid runs on that cabinet pay +50% tickets. This is a controller proposal; strike it if unwanted.

@@ -57,6 +57,11 @@ A wallet is an Inventory item with three options:
 
 Carrying an unreturned wallet when caught means it is confiscated, with no extra penalty.
 
+*(Controller calls):*
+- **Clean sale:** cash from selling to Dez is clean, because laundering is what a fence is for. Emptying a wallet yourself is the quick but dirty option.
+- **Pockets are run state:** carried wallets and plushies persist across shifts and reset on `START_RUN`. The cap of 2 wallets per shift still limits supply.
+- **Plushie trigger unchanged:** plushies still only drop once every disguise is owned. They are a late-run sell item.
+
 ### 3.3 The fence
 - **Who and where:** a distinct NPC character, "Dez" (controller name), in a recognisable outfit (trench coat, cap, sunglasses), built on the shared humanoid.
   - He sits in the back booth of the Token Tap during shifts and is always present.

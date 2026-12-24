@@ -42,7 +42,7 @@ The staff-only side of the arcade becomes a high-risk, high-reward layer that ti
 
 | Room | Contents | Payoff |
 |---|---|---|
-| **Security office** | Camera monitors, guard lockers, **evidence locker** | Recover everything confiscated from you *this shift* (shakedown cuts plus confiscated loot). Opens with a security keycard. |
+| **Security office** | Camera monitors, guard lockers, **evidence locker** | Recover everything confiscated from you *this shift*: escort shakedown cuts (10%/50%/all) and confiscated stolen loot, skims and wallets. *(Controller call)* Recovered cash and tickets are **clean**, and tickets count toward the quota. The **guard-pickpocket wipe is not recoverable**; it stays final. The sim keeps a per-shift confiscation ledger for this. Opens with a security keycard. |
 | **Manager's office** | Desk, **safe** | Safe-crack minigame: 3-number dial timing. Pays **$15–$40** cash, once per shift. |
 | **Prize stockroom** | Prize crates, disguise crate | Take **150 tickets** *or* one random locked disguise, once per shift. |
 | **Electrical room** | Breaker panel | **Blackout** (§3.4). |
@@ -56,8 +56,10 @@ The staff-only side of the arcade becomes a high-risk, high-reward layer that ti
   - **V3B job additions:**
     - "Restock the prize stockroom": carry 2 boxes from the stockroom to the prize counter. This grants a stockroom pass while the job is active.
     - "Reset the breaker": appears automatically after any blackout and grants an electrical-room pass.
+    - *(Controller call)* "Restock" joins V3B's random pool of 4. "Reset the breaker" is an **extra** job: it pays 40 tickets and does not count toward the 4 or the all-jobs bonus. The player who caused the blackout may take it, which is deliberate, because everyone here is corrupt. Restock pays 50 tickets.
     - Both are legitimate inside their room. Taking the stockroom payoff while on the restock job counts as tampering and is witnessed by the normal rules.
 - **Locked doors:** without a key, the prompt reads "Staff only — keycard required".
+- **Job passes** *(controller call)* cover the `STAFF ONLY` door, the corridor and their target room. Holding a keycard is not permission: a keycard holder seen by a guard is still trespassing.
 
 ### 3.3 Pickpocketing guards
 - **Eligibility:** guards become valid targets under the same behind-the-target rule (dot > 0.2) and hold-E 0.4 s, but only while patrolling. Never during pursuit, investigation or escort.
@@ -77,7 +79,7 @@ The staff-only side of the arcade becomes a high-risk, high-reward layer that ti
 
 ### 3.5 Being caught back there
 - **Trespassing:** a guard with LOS to the player inside any staff room or corridor, without a matching job pass, counts as trespassing. The outfit is marked wanted, an **alarm** sounds, and **all** guards pursue.
-- **Shakedown after an alarm:** the shakedown fail penalty rises to **all cash** (pass stays 10%). The alarm clears at resolution or shift end.
+- **Shakedown after an alarm:** the shakedown fail penalty rises to **all cash** (pass stays 10%). *(Controller call)* An alarm behaves like a louder wanted state. Changing into a clean disguise unseen clears the pursuit and the alarm, the same as today's wanted rule. Otherwise the alarm clears at resolution or shift end.
 - Customers never enter the staff wing.
 
 ### 3.6 Guards and nav

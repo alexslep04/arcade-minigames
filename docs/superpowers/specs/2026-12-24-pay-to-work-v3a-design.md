@@ -51,7 +51,7 @@ V3A fixes these and makes the world feel more alive. It also lays groundwork the
   | Restroom annexes (West and South) | 50/50 cash or tickets |
   | Token Tap bar and booths | 50/50 cash or tickets |
 
-  The pocket is still rolled once per NPC per shift. The existing pocket cache is keyed by NPC and should also store the area roll, so walking an NPC into another zone cannot re-roll it.
+  The pocket is still rolled once per NPC per shift. The existing pocket cache is keyed by NPC and should also store the area roll, so walking an NPC into another zone cannot re-roll it. *(Controller call:)* the first time the minigame opens on an NPC, even if cancelled with Esc, locks both the loot type and the amount for the shift. Waiting for the NPC to walk into the casino does not change it.
 - **Payout zones:** the centre zone pays **50%** and the surrounding success bands pay **25%**. Anything outside the success range ends the attempt as a bust, with the current consequences unchanged: outfit marked wanted, guards alerted, NPC turns, NPC consumed for the shift.
 - **Sticky Fingers is repurposed** so the upgrade stays meaningful (controller call). Instead of raising percentages, it makes the bar easier:
   - L1 widens both success bands and the centre by 25% and slows the marker by 15%.
@@ -100,11 +100,14 @@ V3A fixes these and makes the world feel more alive. It also lays groundwork the
 ### 3.7 Escorted high-score shakedown (replaces the random-game shakedown)
 
 **Per-cabinet daily records**
-- Every cabinet slot (all 42) keeps its own **record**: the most tickets earned in a single attempt on that cabinet this shift.
+- Every cabinet slot (all 42) keeps its own **record**: the best single-attempt score on that cabinet this shift.
+  - *(Controller call)* Records, the shakedown comparison and the daily-challenge target all use the **raw game score (`baseTickets`)**, before Ticket Printer, events, Double Trouble or Liquid Luck multipliers. This keeps a free, unboosted shakedown run comparable with boosted paid runs.
+  - The cabinet shows "TODAY'S BEST" in raw score.
 - At shift start, each record resets to that game's **house record**, a modest per-game value that should match a decent but not great run. Add a `houseRecord` per MachineId in config; the builder sets each from the game's ticket range, roughly 45–55% of its "skilled run" target.
 - **A record updates whenever anyone beats it:**
   - **The player:** any normal paid run, or a shakedown run.
   - **NPCs:** when an NPC finishes a machine session, the sim rolls a seeded session score from that game's distribution. If it beats the record, the record updates. Records therefore climb over the shift.
+  - *(Controller call)* NPC session scores are **capped at the game's skilled-run target**, so NPCs alone never push a record past what a skilled player can reach. Only the player can set records above that cap.
 - Records are visible:
   - on the cabinet's screen attract text or marquee ("TODAY'S BEST 74")
   - in the cabinet interact prompt
