@@ -203,7 +203,7 @@ export function clawNoPrizeMessage(forfeited: boolean): string {
 }
 
 /** V3B: hold `E` this long on a cabinet to open its panel instead of playing it. */
-export const PANEL_HOLD_SECONDS = 0.6;
+export const PANEL_OPEN_HOLD_SECONDS = 0.6;
 
 /**
  * Tap-vs-hold on one target. `press` starts it on keydown; `release` on keyup
@@ -216,7 +216,7 @@ export class TapOrHold {
   private target: string | null = null;
   private elapsed = 0;
 
-  constructor(private readonly holdSeconds = PANEL_HOLD_SECONDS) {}
+  constructor(private readonly holdSeconds = PANEL_OPEN_HOLD_SECONDS) {}
 
   get progress(): number {
     return this.target ? Math.min(1, this.elapsed / this.holdSeconds) : 0;
@@ -250,6 +250,22 @@ export class TapOrHold {
     this.target = null;
     this.elapsed = 0;
   }
+}
+
+/**
+ * The live menu entry for an armed panel action, or undefined when it must
+ * disarm: looking away, an escort, the shift over, a customer now playing the
+ * cabinet (machine players never witness, so a busy cabinet is never
+ * tamperable), or the entry gone or disabled.
+ */
+export function liveArmedEntry<E extends { kind: string; enabled: boolean }>(
+  entries: readonly E[],
+  kind: string,
+  o: { onTarget: boolean; busy: boolean; escorted: boolean; inShift: boolean },
+): E | undefined {
+  if (!o.onTarget || o.busy || o.escorted || !o.inShift) return undefined;
+  const entry = entries.find((e) => e.kind === kind);
+  return entry?.enabled ? entry : undefined;
 }
 
 /** The cabinet or claw a panel opens on, from its interactable id. */

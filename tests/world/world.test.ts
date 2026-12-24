@@ -1275,10 +1275,11 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       expect(south.z).toBeLessThan(23);
 
       const camera = new THREE.PerspectiveCamera();
-      const state = createInitialState();
+      const state = createInitialState(() => 0.5);
       state.phase = 'shift';
       state.tickets = 150;
-      // No unjam jobs: a jammed claw prompts its panel instead of a play (V3B).
+      // This rng rolls an unjam job on a claw, and a jammed claw prompts its
+      // panel instead of a play (V3B): clear the jobs so every claw offers a play.
       state.jobs.list = [];
       const graph = createArcadeNavigationGraph();
       for (const placement of CLAW_MACHINE_PLACEMENTS) {

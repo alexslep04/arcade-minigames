@@ -3,7 +3,9 @@ import type { PanelActionKind, PanelEntry } from '../sim/jobs';
 /**
  * Safe-DOM cabinet panel: a small list of job and tamper actions. Digit1..6
  * pick an enabled entry, the arrows move the highlight over enabled entries
- * and the interact key (or Enter) picks it; buttons are clickable. Disabled
+ * and the interact key (or Enter) picks it; buttons are clickable. Buttons
+ * never take focus and Space is consumed, so no native Space/Enter activation
+ * can pick behind the menu's back. Disabled
  * entries show their reason. `finish` runs once: with the kind, or null on
  * Esc / Close. A forced `unmount` never finishes.
  */
@@ -68,6 +70,7 @@ export class PanelMenu {
       this.pick(Number(digit[1]) - 1);
       return true;
     }
+    if (code === 'Space') return true;
     if (code === 'ArrowDown' || code === 'ArrowUp') {
       this.move(code === 'ArrowDown' ? 1 : -1);
       return true;
@@ -118,6 +121,5 @@ export class PanelMenu {
   private setHighlight(index: number): void {
     this.highlight = index;
     this.buttons.forEach((button, i) => button.classList.toggle('is-highlighted', i === index));
-    this.buttons[index]?.focus?.();
   }
 }

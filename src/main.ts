@@ -120,6 +120,7 @@ import {
   shakedownBannerText,
   stallChangeOutcome,
   TapOrHold,
+  liveArmedEntry,
   panelTargetFor,
   tamperOutcome,
   tamperSuccessToast,
@@ -1207,21 +1208,34 @@ async function bootstrap(): Promise<void> {
     return !!staff && (staff.cabinetKey || staff.toolkit);
   };
 
-  /** The current menu entry for an action, so a stale or spent one disarms. */
-  const livePanelEntry = (target: PanelTarget, kind: PanelActionKind) =>
-    panelEntries(state, LOCAL_PLAYER_ID, target).find((e) => e.kind === kind);
+  /** A customer is playing this cabinet: no panel, and an armed action disarms. */
+  const isBusyCabinet = (hitId: string): boolean => npcManager?.getOccupiedMachines().has(hitId) ?? false;
+
+  /** The current menu entry for an armed action; undefined means disarm. */
+  const livePanelEntry = (hitId: string, target: PanelTarget, kind: PanelActionKind, onTarget: boolean) =>
+    liveArmedEntry(panelEntries(state, LOCAL_PLAYER_ID, target), kind, {
+      onTarget,
+      busy: isBusyCabinet(hitId),
+      escorted: escort !== null,
+      inShift: state.phase === 'shift',
+    });
 
   /** The cabinet panel (world-live: guards and customers keep moving). A pick arms its hold. */
   const openCabinetPanel = (hitId: string): void => {
     const target = panelTargetFor(hitId);
     if (!target || mode !== 'walking' || state.phase !== 'shift' || escort) return;
+    const machineId = target.kind === 'cabinet' ? state.machineSlotAssignment[target.slot] : null;
+    if (isBusyCabinet(hitId)) {
+      sound.playLose();
+      hud.showToast(`${machineId ? MACHINES[machineId].name : 'Cabinet'} — Machine in Use!`, 2500);
+      return;
+    }
     const entries = panelEntries(state, LOCAL_PLAYER_ID, target);
     if (entries.length === 0 || !hasPanelTools()) {
       sound.playLose();
       hud.showToast(target.kind === 'claw' ? "JAMMED — someone's been assigned to fix it." : 'OUT OF ORDER', 2500);
       return;
     }
-    const machineId = target.kind === 'cabinet' ? state.machineSlotAssignment[target.slot] : null;
     const title = target.kind === 'claw'
       ? `Prize Claw ${target.claw + 1}`
       : `${machineId ? MACHINES[machineId].name : 'Cabinet'} (cabinet ${target.slot + 1})`;
@@ -1236,7 +1250,7 @@ async function bootstrap(): Promise<void> {
         unmount: () => panelMenu.unmount(),
       }),
       (kind, forced) => {
-        const entry = kind && !forced ? livePanelEntry(target, kind) : undefined;
+        const entry = kind && !forced ? livePanelEntry(hitId, target, kind, true) : undefined;
         if (entry?.enabled) {
           armedAction = { kind: entry.kind, hitId, target, hold: new HoldToAct(entry.holdSeconds) };
         }
@@ -1911,8 +1925,11 @@ async function bootstrap(): Promise<void> {
       ? hitId
       : null;
 
-    // A broken cabinet opens its panel on a tap instead (see the keydown).
-    if (slotId !== null && state.cabinets.broken[slotNumber(slotId)]) return;
+    // A broken cabinet (even one that broke during the press) opens its panel on a tap.
+    if (slotId !== null && state.cabinets.broken[slotNumber(slotId)]) {
+      openCabinetPanel(slotId);
+      return;
+    }
 
     if (npcManager?.getOccupiedMachines().has(hitId)) {
       sound.playLose();
@@ -2639,10 +2656,8 @@ async function bootstrap(): Promise<void> {
     const pressing = eKeyHeld && mode === 'walking' && !escort && state.phase === 'shift';
     if (panelPress.update(dt, pressing, hitId) === 'hold' && hitId) openCabinetPanel(hitId);
     if (!armedAction) return null;
-    const entry = hitId === armedAction.hitId && !escort && state.phase === 'shift'
-      ? livePanelEntry(armedAction.target, armedAction.kind)
-      : undefined;
-    if (!entry?.enabled) {
+    const entry = livePanelEntry(armedAction.hitId, armedAction.target, armedAction.kind, hitId === armedAction.hitId);
+    if (!entry) {
       armedAction = null;
       return null;
     }

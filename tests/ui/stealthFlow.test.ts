@@ -19,7 +19,8 @@ import {
   pickpocketPrompt,
   shakedownBannerText,
   stallChangeOutcome,
-  PANEL_HOLD_SECONDS,
+  PANEL_OPEN_HOLD_SECONDS,
+  liveArmedEntry,
   TapOrHold,
   cabinetPanelPrompt,
   jammedClawPrompt,
@@ -262,7 +263,7 @@ describe('pickEscortCabinet with blocked slots', () => {
 
 describe('TapOrHold (cabinet tap to play, hold for the panel)', () => {
   it('a release at 0.3 s on the same target is a tap', () => {
-    expect(PANEL_HOLD_SECONDS).toBe(0.6);
+    expect(PANEL_OPEN_HOLD_SECONDS).toBe(0.6);
     const press = new TapOrHold();
     press.press('cabinet_3');
     expect(press.update(0.3, true, 'cabinet_3')).toBeNull();
@@ -445,5 +446,32 @@ describe('cabinetPanelPrompt', () => {
 
   it('a jammed claw prompts the unjam job', () => {
     expect(jammedClawPrompt()).toBe('JAMMED · [E] Unjam (Job)');
+  });
+});
+
+describe('liveArmedEntry (an armed panel action stays armed only while valid)', () => {
+  const entries = [
+    { kind: 'skim', enabled: true },
+    { kind: 'boost', enabled: false },
+  ];
+  const ok = { onTarget: true, busy: false, escorted: false, inShift: true };
+
+  it('keeps an enabled entry on its target', () => {
+    expect(liveArmedEntry(entries, 'skim', ok)).toBe(entries[0]);
+  });
+
+  it('disarms when a customer starts playing the cabinet (machine players never witness)', () => {
+    expect(liveArmedEntry(entries, 'skim', { ...ok, busy: true })).toBeUndefined();
+  });
+
+  it('disarms when the player looks away, is escorted or the shift ends', () => {
+    expect(liveArmedEntry(entries, 'skim', { ...ok, onTarget: false })).toBeUndefined();
+    expect(liveArmedEntry(entries, 'skim', { ...ok, escorted: true })).toBeUndefined();
+    expect(liveArmedEntry(entries, 'skim', { ...ok, inShift: false })).toBeUndefined();
+  });
+
+  it('disarms a disabled or vanished entry', () => {
+    expect(liveArmedEntry(entries, 'boost', ok)).toBeUndefined();
+    expect(liveArmedEntry(entries, 'collect', ok)).toBeUndefined();
   });
 });

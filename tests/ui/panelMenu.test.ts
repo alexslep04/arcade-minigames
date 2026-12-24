@@ -111,6 +111,21 @@ describe('PanelMenu', () => {
     expect(container.children).toHaveLength(0);
   });
 
+  it('Space is consumed and picks nothing, and no entry button takes focus (no native activation)', () => {
+    const { container } = createContainer();
+    const doc = container.ownerDocument;
+    const create = doc.createElement.bind(doc);
+    const focus = vi.fn();
+    doc.createElement = (tag: string) => Object.assign(create(tag), { focus }) as ReturnType<typeof create>;
+    const finish = vi.fn();
+    const menu = new PanelMenu((code) => code === 'KeyE');
+    menu.mount(container as unknown as HTMLElement, 'Snake', ENTRIES, finish);
+    menu.handleKey('ArrowDown');
+    expect(menu.handleKey('Space')).toBe(true);
+    expect(finish).not.toHaveBeenCalled();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
   it('with nothing enabled, the interact key does nothing', () => {
     const { menu, finish } = mountMenu([entry('boost', 'Boost payout (Override Card)', 'Needs an Override Card')]);
     expect(menu.handleKey('KeyE')).toBe(true);
