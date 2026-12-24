@@ -2590,6 +2590,7 @@ async function bootstrap(): Promise<void> {
       const status = selectCabinetStatus(state);
       world.setCabinetStatus(status.cabinets);
       world.setClawStatus(status.jammedClaws, status.clawJobTargets);
+      world.setJobProps(state.jobs);
 
       currentHit = world.update(
         dt,

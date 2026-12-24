@@ -3,6 +3,7 @@ import { cabinetPromptSuffix } from './recordDisplay';
 import {
   ALL_MACHINE_IDS,
   CLAW_MACHINE_TICKET_COST,
+  GLASSES_PER_JOB,
   HIGH_LOW_DICE_CONFIG,
   LOCAL_PLAYER_ID,
   MACHINES,
@@ -47,6 +48,8 @@ export type DiceSeatId = 'dice_seat_0' | 'dice_seat_1' | 'dice_seat_2';
 export type OutOfOrderId = `out_of_order_${number}`;
 
 export type MachineSlotInteractableId = `cabinet_${number}`;
+export type SpillId = `spill_${number}`;
+export type GlassId = `glass_${number}_${number}`;
 
 export type DoorInteractableId =
   | 'south_restroom_door'
@@ -98,7 +101,10 @@ export type InteractableId =
   | SlotInteractableId
   | 'loan_shark'
   | 'bartender'
-  | 'job_board';
+  | 'job_board'
+  | SpillId
+  | GlassId
+  | 'glasses_return';
 
 export interface InteractableHit {
   id: InteractableId;
@@ -134,6 +140,19 @@ export function isClawMachineId(id: string): id is ClawMachineId {
 
 export function isStallMirrorId(id: string): id is StallMirrorId {
   return /^(south_)?stall_mirror_[0-4]$/.test(id);
+}
+
+export function isSpillId(id: string): id is SpillId {
+  return /^spill_\d+$/.test(id);
+}
+
+export function parseGlassId(id: string): { set: number; index: number } | null {
+  const match = /^glass_(\d+)_(\d+)$/.exec(id);
+  return match ? { set: Number(match[1]), index: Number(match[2]) } : null;
+}
+
+export function isGlassId(id: string): id is GlassId {
+  return parseGlassId(id) !== null;
 }
 
 export function getStallMirrorHit(
@@ -546,6 +565,28 @@ export class InteractableManager {
     // Readable before the shift starts as well as during it.
     if (id === 'job_board') {
       return { id, prompt: '[E] Job Board', actionable: true };
+    }
+
+    if (isSpillId(id)) {
+      return { id, prompt: '[Hold E] Clean spill (Job)', actionable: true };
+    }
+
+    if (isGlassId(id)) {
+      return { id, prompt: '[E] Pick up glass (Job)', actionable: true };
+    }
+
+    if (id === 'glasses_return') {
+      // With two glasses runs open, the fuller one is what the tray reports.
+      const carried = Math.max(0, ...state.jobs.list
+        .filter((j) => j.type === 'collect_glasses' && j.status === 'open')
+        .map((j) => j.progress));
+      const full = carried >= GLASSES_PER_JOB;
+      const count = `(${carried}/${GLASSES_PER_JOB})`;
+      return {
+        id,
+        prompt: full ? `[E] Return glasses ${count}` : `Return glasses here ${count}`,
+        actionable: full,
+      };
     }
 
     if (id === 'loan_shark') {

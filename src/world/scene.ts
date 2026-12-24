@@ -8,7 +8,8 @@ import {
   LOCAL_PLAYER_ID,
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../sim/config';
-import type { GameState, MachineId } from '../sim/types';
+import type { GameState, MachineId, ShiftJobsState } from '../sim/types';
+import { JobProps } from './jobProps';
 import {
   AssetRegistry,
   MACHINE_ASSET_ID,
@@ -766,6 +767,7 @@ export class ArcadeWorld {
   private readonly recordPlates: CabinetRecordPlates;
   private readonly cabinetStatus: CabinetStatusOverlays;
   private readonly clawStatus: CabinetStatusOverlays;
+  private readonly jobProps: JobProps;
   private readonly casinoSeatSpots: CasinoSeatSpot[];
 
   private yaw = 0;
@@ -828,6 +830,7 @@ export class ArcadeWorld {
     this.recordPlates = populated.recordPlates;
     this.cabinetStatus = populated.cabinetStatus;
     this.clawStatus = populated.clawStatus;
+    this.jobProps = new JobProps(scene, interactables);
     this.casinoSeatSpots = populated.casinoSeatSpots;
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
@@ -3117,6 +3120,11 @@ export class ArcadeWorld {
     this.cabinetStatus.update(view);
   }
 
+  /** Spill decals and glasses for the open jobs; cheap to call every frame. */
+  setJobProps(jobs: ShiftJobsState): void {
+    this.jobProps.sync(jobs);
+  }
+
   /** JAMMED signs and job wrenches on the claw machines, by claw index. */
   setClawStatus(jammed: readonly boolean[], jobTargets: ReadonlySet<number>): void {
     this.clawStatus.update({ broken: jammed, jobTargets, boosted: NO_BOOSTED_CLAWS });
@@ -3617,6 +3625,7 @@ export class ArcadeWorld {
     this.recordPlates.dispose();
     this.cabinetStatus.dispose();
     this.clawStatus.dispose();
+    this.jobProps.dispose();
 
     disposeObjectTree(this.scene);
 

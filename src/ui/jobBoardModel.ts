@@ -6,6 +6,7 @@ import {
   MACHINES,
 } from '../sim/config';
 import type { GameState, JobStatus, PlayerId, ShiftJob } from '../sim/types';
+import { SPILL_SPOTS, type SpillArea } from '../world/jobSpots';
 
 /** Shown once when the last of the four jobs is done. */
 export const ALL_JOBS_BONUS_QUIP =
@@ -23,13 +24,17 @@ export interface JobBoardView {
   bonusAwarded: boolean;
 }
 
-// Placeholder areas until the real spill spots are placed in the world.
-const SPILL_AREAS = ['near the bar', 'near the restrooms', 'in the snack alcove'] as const;
-const defaultSpillArea = (i: number): string => SPILL_AREAS[i % SPILL_AREAS.length];
+const SPILL_AREA_LABELS: Record<SpillArea, string> = {
+  bar: 'near the bar',
+  restrooms: 'near the restrooms',
+  snack: 'in the snack alcove',
+};
+const spillArea = (i: number): string => SPILL_AREA_LABELS[SPILL_SPOTS[i].area];
 
 export function jobNames(state: GameState): JobNames {
   return {
     slot: (i) => `${MACHINES[state.machineSlotAssignment[i]].name} (cabinet ${i + 1})`,
+    spillArea,
   };
 }
 
@@ -40,7 +45,7 @@ function jobTask(job: ShiftJob, names: JobNames): string {
     case 'collect_coins':
       return `Collect the coin box from ${names.slot(job.target)}`;
     case 'clean_spill':
-      return `Clean a spill ${(names.spillArea ?? defaultSpillArea)(job.target)}`;
+      return `Clean a spill ${(names.spillArea ?? spillArea)(job.target)}`;
     case 'unjam_claw':
       return `Unjam Prize Claw ${job.target + 1}`;
     case 'collect_glasses':

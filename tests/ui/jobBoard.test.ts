@@ -34,10 +34,10 @@ describe('describeJob', () => {
       .toBe('Collect 3 glasses at Token Tap (2/3) — 35 Tickets');
   });
 
-  it('names a spill by the injected area, with three placeholder areas by default', () => {
+  it('names a spill by the injected area, with the real spot areas by default', () => {
     expect(describeJob(job('clean_spill', 0), names)).toBe('Clean a spill near the bar — 30 Tickets');
-    expect(describeJob(job('clean_spill', 1), names)).toBe('Clean a spill near the restrooms — 30 Tickets');
-    expect(describeJob(job('clean_spill', 2), names)).toBe('Clean a spill in the snack alcove — 30 Tickets');
+    expect(describeJob(job('clean_spill', 3), names)).toBe('Clean a spill near the restrooms — 30 Tickets');
+    expect(describeJob(job('clean_spill', 6), names)).toBe('Clean a spill in the snack alcove — 30 Tickets');
     expect(describeJob(job('clean_spill', 5), { ...names, spillArea: (i) => `at spot ${i}` }))
       .toBe('Clean a spill at spot 5 — 30 Tickets');
   });
