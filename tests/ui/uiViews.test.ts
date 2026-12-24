@@ -509,10 +509,10 @@ describe('PauseMenuModal Controls (keybinds) section', () => {
     return { container, view, callbacks, menu, rows, rowFor, buttonFor, key };
   }
 
-  it('lists 8 rebindable action rows and 1 fixed, disabled Esc row', () => {
+  it('lists 11 rebindable action rows and 1 fixed, disabled Esc row', () => {
     const { rows, buttonFor } = setupPause();
     const all = rows();
-    expect(all).toHaveLength(9);
+    expect(all).toHaveLength(12);
     const fixed = all.filter((r: El) => r.classList.contains('is-fixed'));
     expect(fixed).toHaveLength(1);
     expect(fixed[0].textContent).toContain('Pause / Back');
@@ -522,6 +522,9 @@ describe('PauseMenuModal Controls (keybinds) section', () => {
     expect(buttonFor('Sprint').textContent).toBe('Shift');
     expect(buttonFor('Jump').textContent).toBe('Space');
     expect(buttonFor('Inventory').textContent).toBe('I');
+    expect(buttonFor('Work (Repair / Unjam / Collect / Mop)').textContent).toBe('F');
+    expect(buttonFor('Skim').textContent).toBe('G');
+    expect(buttonFor('Change Disguise').textContent).toBe('C');
   });
 
   it('captures a key after clicking a row, calls onRebind and stops the event', () => {

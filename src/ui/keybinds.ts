@@ -8,7 +8,10 @@ export type KeyAction =
   | 'sprint'
   | 'jump'
   | 'interact'
-  | 'inventory';
+  | 'inventory'
+  | 'work'
+  | 'skim'
+  | 'changeDisguise';
 
 export const KEY_ACTIONS: readonly { id: KeyAction; label: string }[] = [
   { id: 'moveForward', label: 'Move Forward' },
@@ -19,6 +22,9 @@ export const KEY_ACTIONS: readonly { id: KeyAction; label: string }[] = [
   { id: 'jump', label: 'Jump' },
   { id: 'interact', label: 'Interact' },
   { id: 'inventory', label: 'Inventory' },
+  { id: 'work', label: 'Work (Repair / Unjam / Collect / Mop)' },
+  { id: 'skim', label: 'Skim' },
+  { id: 'changeDisguise', label: 'Change Disguise' },
 ];
 
 export type KeyBindings = Readonly<Record<KeyAction, string>>;
@@ -32,10 +38,18 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = Object.freeze({
   jump: 'Space',
   interact: 'KeyE',
   inventory: 'KeyI',
+  work: 'KeyF',
+  skim: 'KeyG',
+  changeDisguise: 'KeyC',
 });
 
 export const KEYBINDS_STORAGE_KEY = 'payToWork.keybinds';
-export const KEYBINDS_VERSION = 1;
+export const KEYBINDS_VERSION = 2;
+
+/** Actions a v1 save does not contain. */
+const V2_ACTIONS: readonly KeyAction[] = ['work', 'skim', 'changeDisguise'];
+/** Tried in order when a new action's default is already taken by a v1 binding. */
+const MIGRATION_FALLBACK_CODES = ['KeyR', 'KeyT', 'KeyV', 'KeyX', 'KeyZ', 'KeyB', 'KeyN', 'KeyM'];
 
 /**
  * Codes that can never be bound: Escape is the fixed Pause / Back key; Meta,
@@ -98,10 +112,23 @@ export function keyLabel(code: string): string {
   return normalized;
 }
 
-/** Rewrites the canonical `[E]` / `[Hold E]` prompt markers with the bound interact key. */
+const PROMPT_TOKEN_ACTIONS: Readonly<Record<string, KeyAction>> = {
+  E: 'interact',
+  F: 'work',
+  G: 'skim',
+  C: 'changeDisguise',
+};
+
+/**
+ * Rewrites the canonical `[E]` / `[F]` / `[G]` / `[C]` prompt markers (optionally
+ * `Hold `) with the bound keys. Single pass, so swapped keys never substitute twice.
+ */
 export function formatPrompt(prompt: string, b: KeyBindings): string {
-  const label = keyLabel(b.interact);
-  return prompt.split('[Hold E]').join(`[Hold ${label}]`).split('[E]').join(`[${label}]`);
+  return prompt.replace(
+    /\[(Hold )?([EFGC])\]/g,
+    (_match, hold: string | undefined, letter: string) =>
+      `[${hold ?? ''}${keyLabel(b[PROMPT_TOKEN_ACTIONS[letter]])}]`,
+  );
 }
 
 export function controlsSummary(b: KeyBindings): string {
@@ -119,6 +146,9 @@ export function controlsSummary(b: KeyBindings): string {
     `${keyLabel(b.jump)} Jump`,
     'Mouse Look',
     `${keyLabel(b.interact)} Interact`,
+    `${keyLabel(b.work)} Work`,
+    `${keyLabel(b.skim)} Skim`,
+    `${keyLabel(b.changeDisguise)} Disguise`,
     `${keyLabel(b.inventory)} Inventory`,
     'Esc Pause',
   ].join(' · ');
@@ -132,19 +162,28 @@ export function loadKeyBindings(storage: Pick<Storage, 'getItem'> | null): KeyBi
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null) return DEFAULT_KEY_BINDINGS;
     const { version, bindings } = parsed as { version?: unknown; bindings?: unknown };
-    if (version !== KEYBINDS_VERSION || typeof bindings !== 'object' || bindings === null) {
+    if ((version !== 1 && version !== KEYBINDS_VERSION) || typeof bindings !== 'object' || bindings === null) {
       return DEFAULT_KEY_BINDINGS;
     }
     const source = bindings as Record<string, unknown>;
     const result = {} as Record<KeyAction, string>;
     const seen = new Set<string>();
     for (const { id } of KEY_ACTIONS) {
+      if (version === 1 && V2_ACTIONS.includes(id)) continue;
       const value = source[id];
       if (typeof value !== 'string' || value.length === 0) return DEFAULT_KEY_BINDINGS;
       const code = normalizeCode(value);
       if (RESERVED_CODES.has(code) || seen.has(code)) return DEFAULT_KEY_BINDINGS;
       seen.add(code);
       result[id] = code;
+    }
+    if (version === 1) {
+      // Eight stored codes plus earlier new actions can never exhaust the fallbacks.
+      for (const id of V2_ACTIONS) {
+        const code = [DEFAULT_KEY_BINDINGS[id], ...MIGRATION_FALLBACK_CODES].find((c) => !seen.has(c))!;
+        seen.add(code);
+        result[id] = code;
+      }
     }
     return result;
   } catch {
