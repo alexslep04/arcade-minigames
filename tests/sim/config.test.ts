@@ -51,7 +51,8 @@ describe('sim config', () => {
   });
 
   it('defines V2C steeper upgrade cost curves verbatim', () => {
-    expect(Object.keys(UPGRADES)).toHaveLength(6);
+    expect(Object.keys(UPGRADES)).toHaveLength(7);
+    expect(UPGRADES.sticky_fingers.costs).toEqual([600, 1600]);
     expect(UPGRADES.ticket_printer.costs).toEqual([500, 1200, 2600, 5500, 11000]);
     expect(UPGRADES.deep_pockets.costs).toEqual([450, 1100, 2400, 5000, 10000]);
     expect(UPGRADES.loyalty_card.costs).toEqual([600, 1600, 4000]);

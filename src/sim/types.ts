@@ -20,6 +20,7 @@ export type EventId =
   | 'ticket_flood';
 
 export type UpgradeId =
+  | 'sticky_fingers'
   | 'ticket_printer'
   | 'deep_pockets'
   | 'loyalty_card'
@@ -269,7 +270,28 @@ export interface PlayerShiftStats {
   cashSpentCents: number;
 }
 
+export type DisguiseId = 'default' | 'trench_coat' | 'neon_shades' | 'chef_hat'
+  | 'tourist_shirt' | 'fake_mustache' | 'mascot_head';
+
+export interface NpcPocket {
+  kind: 'cash' | 'tickets';
+  amount: number;
+}
+
 export interface PlayerState {
+  wardrobe: {
+    unlocked: DisguiseId[];
+    equipped: DisguiseId;
+    wantedOutfitsThisShift: DisguiseId[];
+    clawPaid: boolean;
+  };
+  crime: {
+    stolenCashCents: number;
+    stolenTickets: number;
+    pickpocketedNpcIds: string[];
+    arrestsThisShift: number;
+    shakedownActive: boolean;
+  };
   id: PlayerId;
   cashCents: number;
   blackjack: BlackjackHandState;
@@ -334,6 +356,26 @@ export interface GameState {
 }
 
 export type Action =
+  | { type: 'CLAW_PAY_TICKETS'; playerId: PlayerId }
+  | { type: 'CLAW_WIN_PRIZE'; playerId: PlayerId }
+  | { type: 'CLAW_CANCEL'; playerId: PlayerId }
+  | { type: 'EQUIP_DISGUISE'; playerId: PlayerId; disguiseId: DisguiseId }
+  | { type: 'MARK_OUTFIT_WANTED'; playerId: PlayerId }
+  | {
+      type: 'PICKPOCKET_RESOLVE';
+      playerId: PlayerId;
+      npcId: string;
+      pocket: NpcPocket;
+      percent: number;
+      witnessed?: boolean;
+    }
+  | { type: 'SECURITY_SHAKEDOWN_BEGIN'; playerId: PlayerId }
+  | {
+      type: 'SECURITY_SHAKEDOWN_RESOLVE';
+      playerId: PlayerId;
+      baseTickets: number;
+      forfeited?: boolean;
+    }
   | { type: 'START_RUN' }
   | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId }
   | { type: 'START_SHIFT'; playerId: PlayerId }

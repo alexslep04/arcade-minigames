@@ -1,3 +1,5 @@
+import { applyCrime, createCrimeState, resolveShakedown } from './crime';
+import { applyWardrobe, createWardrobe } from './wardrobe';
 import {
   createInitialBaccaratState,
   resetBaccaratTable,
@@ -182,6 +184,8 @@ function createPlayerState(
     id,
     cashCents,
     blackjack: createInitialBlackjackState(),
+    wardrobe: createWardrobe(),
+    crime: createCrimeState(),
     roulette: createInitialRouletteState(),
     baccarat: createInitialBaccaratState(rng),
     highLowDice: createInitialHighLowDiceState(),
@@ -218,6 +222,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
       piggy_bank: 0,
       spare_change: 0,
       double_trouble: 0,
+      sticky_fingers: 0,
     },
     teamArcadePlaysThisRun: 0,
     teamArcadePlaysThisShift: 0,
@@ -401,9 +406,11 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
 
     const updatedPlayers: Record<PlayerId, PlayerState> = {};
     for (const [id, player] of Object.entries(state.players)) {
-      const carriedCash = floorToHalfDollar(player.cashCents * carryoverRate);
+      const settled = player.crime.shakedownActive ? resolveShakedown(player, false) : player;
+      const carriedCash = floorToHalfDollar(settled.cashCents * carryoverRate);
       updatedPlayers[id] = {
-        ...player,
+        ...settled,
+        wardrobe: { ...settled.wardrobe, clawPaid: false },
         cashCents: carriedCash,
         activeMachine: null,
       };
@@ -430,7 +437,8 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
   const updatedPlayers: Record<PlayerId, PlayerState> = {};
   for (const [id, player] of Object.entries(state.players)) {
     updatedPlayers[id] = {
-      ...player,
+      ...(player.crime.shakedownActive ? resolveShakedown(player, false) : player),
+      wardrobe: createWardrobe(),
       activeMachine: null,
     };
   }
@@ -451,6 +459,18 @@ export function dispatch(
   rng: () => number = Math.random,
 ): GameState {
   switch (action.type) {
+    case 'CLAW_PAY_TICKETS':
+    case 'CLAW_WIN_PRIZE':
+    case 'CLAW_CANCEL':
+    case 'MARK_OUTFIT_WANTED':
+    case 'EQUIP_DISGUISE':
+      return applyWardrobe(state, action, rng);
+
+    case 'PICKPOCKET_RESOLVE':
+    case 'SECURITY_SHAKEDOWN_BEGIN':
+    case 'SECURITY_SHAKEDOWN_RESOLVE':
+      return applyCrime(state, action);
+
     case 'START_RUN':
       return createInitialState(rng);
 
@@ -767,6 +787,8 @@ export function dispatch(
         updatedPlayers[id] = {
           ...player,
           cashCents: player.cashCents + remainingBudgetCents,
+          crime: createCrimeState(),
+          wardrobe: { ...player.wardrobe, wantedOutfitsThisShift: [], clawPaid: false },
           blackjack: {
             ...player.blackjack,
             phase: 'betting',
