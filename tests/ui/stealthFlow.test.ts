@@ -34,6 +34,14 @@ describe('createStealthSession', () => {
     expect(settle).toHaveBeenCalledExactlyOnceWith(forfeit, true);
   });
 
+  it('forfeits an open inventory session with null on teardown (timer, shift end, restart)', () => {
+    const settle = vi.fn();
+    const inventory = createStealthSession<string | null>(null, settle);
+    expect(inventory.forfeit()).toBe(true);
+    expect(inventory.finish('chef_hat')).toBe(false);
+    expect(settle).toHaveBeenCalledExactlyOnceWith(null, true);
+  });
+
   it('keeps sessions independent so an old play never resolves a newer one', () => {
     const first = vi.fn();
     const second = vi.fn();

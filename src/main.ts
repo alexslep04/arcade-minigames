@@ -70,11 +70,14 @@ import type {
 } from './sim/types';
 import { BarModal } from './ui/barModal';
 import { HudView } from './ui/hud';
+import { InventoryModal } from './ui/inventoryModal';
+import { buildInventoryView } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
   DEFAULT_KEY_BINDINGS,
   controlsSummary,
   formatPrompt,
+  keyLabel,
   loadKeyBindings,
   matchesAction,
   rebind,
@@ -148,7 +151,10 @@ type AppMode =
   | 'report'
   | 'pause';
 
-type StealthMode = 'claw_machine' | 'pickpocket' | 'wardrobe' | 'shakedown';
+type StealthMode = 'claw_machine' | 'pickpocket' | 'wardrobe' | 'shakedown' | 'inventory';
+
+/** The first-unlock disguise tip shows once per page session (not persisted). */
+let disguiseTipShown = false;
 
 /** An overlay driven by a stealth session (claw, pickpocket, shakedown game or wardrobe). */
 interface StealthOverlay {
@@ -420,6 +426,7 @@ async function bootstrap(): Promise<void> {
   const shiftReportModal = new ShiftReportModal();
   const pauseMenu = new PauseMenuModal();
   const wardrobeModal = new WardrobeModal();
+  const inventoryModal = new InventoryModal();
   const blackjackView = new BlackjackView(sound);
   const rouletteView = new RouletteView(sound);
   const slotsView = new SlotsView(sound);
@@ -854,6 +861,17 @@ async function bootstrap(): Promise<void> {
         `PRIZE CLAW: Unlocked ${DISGUISES[prize].icon} ${DISGUISES[prize].name}! Change into it inside any restroom stall.`,
         5500,
       );
+      if (!disguiseTipShown) {
+        disguiseTipShown = true;
+        window.setTimeout(() => {
+          const interact = keyLabel(keyBindings.interact);
+          const inventory = keyLabel(keyBindings.inventory);
+          hud.showToast(
+            `New disguise! Step into any restroom stall and press [${interact}] or open your Inventory [${inventory}] to change.`,
+            7000,
+          );
+        }, 5600);
+      }
     } else if (state.tickets > ticketsBefore) {
       sound.playTicketPayout();
       hud.showToast(
@@ -979,6 +997,33 @@ async function bootstrap(): Promise<void> {
         ),
         handleEscape: () => wardrobeModal.handleEscape(),
         unmount: () => wardrobeModal.unmount(),
+      }),
+      (disguiseId, forced) => {
+        if (disguiseId && !forced) settleWardrobe(disguiseId);
+      },
+    );
+  };
+
+  /**
+   * Inventory (I): items, worn outfit and disguise collection. Equipping is
+   * only offered inside a stall and settles through `settleWardrobe`, so the
+   * privacy and witness rules match the E wardrobe exactly.
+   */
+  const openInventory = (): void => {
+    if (mode !== 'walking' || !world) return;
+    const stall = world.getPlayerStallState(world.getPlayerPosition());
+    const view = buildInventoryView(state, LOCAL_PLAYER_ID, {
+      insideStall: stall.insideStall,
+      pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
+    });
+    sound.playUiClick();
+    openStealth<DisguiseId | null>(
+      'inventory',
+      null,
+      (finish) => ({
+        mount: (container) => inventoryModal.mount(container, view, finish),
+        handleEscape: () => inventoryModal.handleEscape(),
+        unmount: () => inventoryModal.unmount(),
       }),
       (disguiseId, forced) => {
         if (disguiseId && !forced) settleWardrobe(disguiseId);
@@ -1598,6 +1643,20 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (matchesAction(keyBindings, 'inventory', event.code)) {
+      if (mode === 'walking') {
+        event.preventDefault();
+        openInventory();
+        return;
+      }
+      if (mode === 'inventory' && stealth?.mode === 'inventory') {
+        // Toggle close: same path as Esc, so Pause never opens.
+        event.preventDefault();
+        stealth.escape();
+        return;
+      }
+    }
+
     if (!matchesAction(keyBindings, 'interact', event.code)) return;
     // A pickpocket target is acted on by holding E (see tick), not by a tap.
     if (mode !== 'walking' || pickpocketTarget || !currentHit) return;
@@ -2129,6 +2188,8 @@ async function bootstrap(): Promise<void> {
   const tick = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
+    // In-stall discoverability hint, set below while walking a shift.
+    let stallHint: string | null = null;
 
     if (activeMinigame && mode === 'minigame') {
       activeMinigame.update(dt);
@@ -2223,6 +2284,7 @@ async function bootstrap(): Promise<void> {
       pickpocketTarget = null;
       if (mode === 'walking' && state.phase === 'shift') {
         const stall = world.getPlayerStallState(world.getPlayerPosition());
+        if (stall.insideStall) stallHint = `Press [${keyLabel(keyBindings.inventory)}] to change disguise`;
         currentHit = getStallMirrorHit(stall.insideStall ? stall.doorId : null, currentHit);
         const crime = state.players[LOCAL_PLAYER_ID]?.crime;
         if (npcManager && crime && !currentHit?.actionable) {
@@ -2287,6 +2349,7 @@ async function bootstrap(): Promise<void> {
       liquidLuckPlaysRemaining,
       pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
       holdProgress: pickpocketHold.progress,
+      hint: stallHint,
     });
 
     requestAnimationFrame(tick);

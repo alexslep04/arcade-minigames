@@ -84,6 +84,8 @@ export interface HudUpdateOptions {
   showStamina?: boolean;
   espressoActive?: boolean;
   liquidLuckPlaysRemaining?: number;
+  /** Secondary line under the prompt (e.g. the in-stall disguise hint). */
+  hint?: string | null;
 }
 
 export class HudView {
@@ -106,6 +108,7 @@ export class HudView {
   private toastContainerEl: HTMLDivElement | null = null;
   private crosshairEl: HTMLDivElement | null = null;
   private promptEl: HTMLDivElement | null = null;
+  private hintEl: HTMLDivElement | null = null;
 
   private readonly toastTimers = new Set<number>();
 
@@ -218,7 +221,10 @@ export class HudView {
     const prompt = doc.createElement('div');
     prompt.className = 'hud-prompt is-hidden';
 
-    root.append(topLeft, topCenter, toastContainer, crosshair, prompt);
+    const hint = doc.createElement('div');
+    hint.className = 'hud-hint is-hidden';
+
+    root.append(topLeft, topCenter, toastContainer, crosshair, prompt, hint);
     container.appendChild(root);
 
     this.root = root;
@@ -238,6 +244,7 @@ export class HudView {
     this.toastContainerEl = toastContainer;
     this.crosshairEl = crosshair;
     this.promptEl = prompt;
+    this.hintEl = hint;
   }
 
   update(
@@ -434,6 +441,12 @@ export class HudView {
         );
       }
     }
+
+    if (this.hintEl) {
+      const hintText = options?.hint ?? '';
+      if (this.hintEl.textContent !== hintText) this.hintEl.textContent = hintText;
+      this.hintEl.classList.toggle('is-hidden', !hintText);
+    }
   }
 
   showToast(message: string, durationMs = 4000): void {
@@ -503,5 +516,6 @@ export class HudView {
     this.toastContainerEl = null;
     this.crosshairEl = null;
     this.promptEl = null;
+    this.hintEl = null;
   }
 }

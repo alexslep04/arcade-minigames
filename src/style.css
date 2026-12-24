@@ -408,6 +408,20 @@ body {
   opacity: 0.85;
 }
 
+.hud-hint {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffd166;
+  background: rgba(11, 12, 18, 0.7);
+  white-space: nowrap;
+}
+
 /* ==========================================================================
    Shared Modals & Buttons
    ========================================================================== */
@@ -2326,6 +2340,35 @@ body {
 .stealth-panel button:enabled:is(:hover, :focus-visible) { border-color: #56f4df; background: #56f4df20; }
 .stealth-panel b { color: #56f4df; }
 .stealth-panel .wardrobe-warning { color: #ff94a5; }
+
+/* Inventory (I) */
+.inventory-panel { width: min(94vw, 560px); text-align: left; }
+.inventory-panel > strong { text-align: center; }
+.inventory-section {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #ffffff1f;
+  border-radius: 12px;
+  background: #ffffff06;
+}
+.inventory-section h3 {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #56f4df;
+}
+.inventory-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.inventory-row > span { flex: 1 1 auto; }
+.stealth-panel .inventory-equip { padding: 6px 12px; }
+.stealth-panel .inventory-equip[disabled] { opacity: 0.55; border-style: dashed; }
+.inventory-hint { flex-basis: 100%; color: #bbc4dc; font-size: 12px; }
 
 .pocket-track {
   display: flex;

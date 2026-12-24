@@ -1,0 +1,187 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { createInitialState } from '../../src/sim/engine';
+import type { GameState } from '../../src/sim/types';
+import { DISGUISES } from '../../src/sim/wardrobe';
+import { HudView } from '../../src/ui/hud';
+import { buildInventoryView } from '../../src/ui/inventoryModel';
+import { InventoryModal } from '../../src/ui/inventoryModal';
+import { createContainer } from './mockDom';
+
+const OUTSIDE = { insideStall: false, pursued: false };
+const INSIDE = { insideStall: true, pursued: false };
+
+function shiftState(): GameState {
+  const state = createInitialState(() => 0.5);
+  state.phase = 'shift';
+  return state;
+}
+
+const rows = (state: GameState, ctx = OUTSIDE) =>
+  buildInventoryView(state, LOCAL_PLAYER_ID, ctx).items.map(r => `${r.label} ${r.value}`);
+
+describe('buildInventoryView', () => {
+  it('lists cash and tickets first and no hot loot by default', () => {
+    const state = shiftState();
+    state.players[LOCAL_PLAYER_ID].cashCents = 1234;
+    state.tickets = 40;
+    state.quota = 500;
+    const items = rows(state);
+    expect(items[0]).toBe('Cash $12.34');
+    expect(items[1]).toBe('Tickets 40 / Quota 500');
+    expect(items.join('|')).not.toContain('Hot Loot');
+    expect(items).toHaveLength(2);
+  });
+
+  it('adds hot loot, loan debt, buffs and owned upgrades in order', () => {
+    const state = shiftState();
+    const player = state.players[LOCAL_PLAYER_ID];
+    player.crime.stolenCashCents = 250;
+    player.crime.stolenTickets = 30;
+    player.loan.debtCents = 5000;
+    player.barBuffs.espressoActive = true;
+    player.barBuffs.liquidLuckPlaysRemaining = 3;
+    state.upgrades.sticky_fingers = 2;
+    const items = rows(state);
+    expect(items.slice(2)).toEqual([
+      'Hot Loot $2.50 + 30 Tickets — returned if caught',
+      'Loan Debt $50.00',
+      'Corporate Espresso active this shift',
+      'Liquid Luck 3 plays',
+      'Sticky Fingers Lv 2/2',
+    ]);
+  });
+
+  it('flags the wanted equipped outfit and pursuit', () => {
+    const state = shiftState();
+    state.players[LOCAL_PLAYER_ID].wardrobe.wantedOutfitsThisShift.push('default');
+    const view = buildInventoryView(state, LOCAL_PLAYER_ID, { insideStall: false, pursued: true });
+    expect(view.outfit).toEqual({
+      id: 'default', icon: DISGUISES.default.icon, name: DISGUISES.default.name, wanted: true, pursued: true,
+    });
+  });
+
+  it('blocks every equip outside a stall with a hint', () => {
+    const state = shiftState();
+    state.players[LOCAL_PLAYER_ID].wardrobe.unlocked.push('chef_hat');
+    const view = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
+    expect(view.disguises.every(d => !d.canEquip)).toBe(true);
+    expect(view.equipHint).toBe('Change in a restroom stall');
+  });
+
+  it('allows owned, non-equipped disguises inside a stall during the shift and lists all 7 in order', () => {
+    const state = shiftState();
+    const wardrobe = state.players[LOCAL_PLAYER_ID].wardrobe;
+    wardrobe.unlocked.push('chef_hat');
+    wardrobe.wantedOutfitsThisShift.push('chef_hat');
+    const view = buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE);
+    expect(view.equipHint).toBeNull();
+    expect(view.disguises.map(d => d.id)).toEqual(Object.keys(DISGUISES));
+    const chef = view.disguises.find(d => d.id === 'chef_hat')!;
+    expect(chef).toMatchObject({ owned: true, equipped: false, wanted: true, canEquip: true });
+    expect(view.disguises.find(d => d.id === 'default')).toMatchObject({ owned: true, equipped: true, canEquip: false });
+    const locked = view.disguises.filter(d => d.id !== 'chef_hat' && d.id !== 'default');
+    expect(locked).toHaveLength(5);
+    expect(locked.every(d => !d.owned && !d.canEquip)).toBe(true);
+  });
+
+  it('never allows equipping outside the shift phase', () => {
+    const state = shiftState();
+    state.phase = 'pre_shift';
+    state.players[LOCAL_PLAYER_ID].wardrobe.unlocked.push('chef_hat');
+    const view = buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE);
+    expect(view.disguises.every(d => !d.canEquip)).toBe(true);
+  });
+});
+
+describe('InventoryModal', () => {
+  const restore: (() => void)[] = [];
+  afterEach(() => { restore.splice(0).forEach(fn => fn()); });
+
+  function mountModal(ctx = OUTSIDE) {
+    const { container } = createContainer();
+    // Any innerHTML access on the mock DOM fails the test.
+    const proto = Object.getPrototypeOf(container) as object;
+    Object.defineProperty(proto, 'innerHTML', {
+      configurable: true,
+      get() { throw new Error('innerHTML is forbidden'); },
+      set() { throw new Error('innerHTML is forbidden'); },
+    });
+    restore.push(() => { delete (proto as Record<string, unknown>).innerHTML; });
+    const state = shiftState();
+    state.players[LOCAL_PLAYER_ID].wardrobe.unlocked.push('chef_hat');
+    const finish = vi.fn();
+    const modal = new InventoryModal();
+    modal.mount(container as unknown as HTMLElement, buildInventoryView(state, LOCAL_PLAYER_ID, ctx), finish);
+    const buttons = container.findAll(el => el.tagName === 'BUTTON');
+    return { container, modal, finish, buttons };
+  }
+
+  it('renders Items, Wearing and Disguises sections using the stealth overlay classes', () => {
+    const { container } = mountModal();
+    expect(container.findOne(el => el.classList.contains('stealth-overlay'))).toBeDefined();
+    expect(container.findOne(el => el.classList.contains('stealth-panel'))).toBeDefined();
+    const headings = container.findAll(el => el.tagName === 'H3').map(el => el.textContent);
+    expect(headings).toEqual(['Items', 'Wearing', 'Disguises']);
+    expect(container.textContent).toContain('Cash');
+  });
+
+  it('disables Equip outside a stall and shows the hint', () => {
+    const { container, buttons } = mountModal(OUTSIDE);
+    const equips = buttons.filter(b => b.textContent === 'Equip');
+    expect(equips).toHaveLength(2);
+    expect(equips.every(b => b.disabled)).toBe(true);
+    expect(container.textContent).toContain('Change in a restroom stall');
+  });
+
+  it('equips an enabled disguise exactly once', () => {
+    const { buttons, finish, container } = mountModal(INSIDE);
+    const enabled = buttons.filter(b => b.textContent === 'Equip' && !b.disabled);
+    expect(enabled).toHaveLength(1);
+    enabled[0].click();
+    enabled[0].click();
+    expect(finish).toHaveBeenCalledExactlyOnceWith('chef_hat');
+    expect(container.children).toHaveLength(0);
+  });
+
+  it('renders locked disguises as disabled buttons', () => {
+    const { buttons } = mountModal(INSIDE);
+    const locked = buttons.filter(b => b.textContent === '🔒 Locked — win it from a Prize Claw');
+    expect(locked).toHaveLength(5);
+    expect(locked.every(b => b.disabled)).toBe(true);
+  });
+
+  it('closes with null on Escape and from the Close button', () => {
+    const { modal, finish, buttons } = mountModal();
+    const close = buttons.find(b => b.textContent === 'Close (Esc / I)')!;
+    expect(close).toBeDefined();
+    modal.handleEscape();
+    close.click();
+    expect(finish).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it('shows a WANTED badge on the worn outfit', () => {
+    const { container } = createContainer();
+    const state = shiftState();
+    state.players[LOCAL_PLAYER_ID].wardrobe.wantedOutfitsThisShift.push('default');
+    new InventoryModal().mount(container as unknown as HTMLElement,
+      buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), vi.fn());
+    expect(container.textContent).toContain('WANTED');
+  });
+});
+
+describe('HUD hint', () => {
+  it('renders the stall hint and hides it when null', () => {
+    const { container } = createContainer();
+    const hud = new HudView();
+    hud.mount(container as unknown as HTMLElement);
+    const state = shiftState();
+    hud.update(state, LOCAL_PLAYER_ID, null, false, { hint: 'Press [I] to change disguise' });
+    const hint = container.findOne(el => el.classList.contains('hud-hint'))!;
+    expect(hint.textContent).toBe('Press [I] to change disguise');
+    expect(hint.classList.contains('is-hidden')).toBe(false);
+    hud.update(state, LOCAL_PLAYER_ID, null, false, { hint: null });
+    expect(hint.textContent).toBe('');
+    expect(hint.classList.contains('is-hidden')).toBe(true);
+  });
+});
