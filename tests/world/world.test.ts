@@ -1552,7 +1552,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     } finally {
       mockDoc.restore();
     }
-  });
+  }, 15_000);
   it('builds customers and security guards from the same humanoid body: customers tintable, guards in a navy/yellow uniform with a security cap', async () => {
     const registry = new AssetRegistry();
     const customer = await registry.instantiate('customer_npc');

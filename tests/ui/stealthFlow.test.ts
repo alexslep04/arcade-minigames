@@ -22,6 +22,9 @@ import {
   PANEL_OPEN_HOLD_SECONDS,
   liveArmedEntry,
   TapOrHold,
+  CLOCK_OUT_CONFIRM_MS,
+  clockOutConfirm,
+  confiscationToast,
   cabinetPanelPrompt,
   jammedClawPrompt,
   panelTargetFor,
@@ -486,5 +489,40 @@ describe('jobCompletionToast', () => {
     expect(jobCompletionToast(job('unjam_claw'), 40)).toBe('Unjammed! +40 Tickets.');
     expect(jobCompletionToast(job('clean_spill'), 30)).toBe('Spill cleaned! +30 Tickets.');
     expect(jobCompletionToast(job('collect_glasses'), 35)).toBe('Glasses returned! +35 Tickets.');
+  });
+});
+
+describe('clockOutConfirm (carrying coin-box cash)', () => {
+  it('warns on the first press and arms the confirmation', () => {
+    const first = clockOutConfirm(500, null, 1000);
+    expect(first.warning).toBe(
+      "You're still carrying $5.00 from a coin box — hand it in at the Job Board first. Press [E] on the manager again to clock out anyway.",
+    );
+    expect(first.warnedAtMs).toBe(1000);
+  });
+
+  it('proceeds on a second press within 5 s and disarms', () => {
+    expect(clockOutConfirm(500, 1000, 1000 + CLOCK_OUT_CONFIRM_MS)).toEqual({ warning: null, warnedAtMs: null });
+  });
+
+  it('warns again, re-armed, on a press after 5 s', () => {
+    const late = clockOutConfirm(500, 1000, 1001 + CLOCK_OUT_CONFIRM_MS);
+    expect(late.warning).not.toBeNull();
+    expect(late.warnedAtMs).toBe(1001 + CLOCK_OUT_CONFIRM_MS);
+  });
+
+  it('never warns with no job cash', () => {
+    expect(clockOutConfirm(0, null, 1000)).toEqual({ warning: null, warnedAtMs: null });
+  });
+});
+
+describe('confiscationToast', () => {
+  it('names job cash alone, alongside loot, and stays quiet with nothing taken', () => {
+    const job = 'Security took the $6.00 coin-box cash you were carrying.';
+    const loot = 'Security confiscated your stolen loot: $2.00 and 48 Tickets returned.';
+    expect(confiscationToast(0, 0, 600)).toBe(job);
+    expect(confiscationToast(200, 48, 0)).toBe(loot);
+    expect(confiscationToast(200, 48, 600)).toBe(`${loot} ${job}`);
+    expect(confiscationToast(0, 0, 0)).toBeNull();
   });
 });

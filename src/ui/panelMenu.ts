@@ -42,6 +42,7 @@ export class PanelMenu {
     this.buttons = entries.map((entry, i) => {
       const button = el('button', 'panel-entry');
       button.type = 'button';
+      button.tabIndex = -1;
       button.disabled = !entry.enabled;
       const label = el('span', 'panel-label', entry.label);
       button.append(el('b', undefined, String(i + 1)), label);
@@ -53,6 +54,7 @@ export class PanelMenu {
 
     const close = el('button', undefined, 'Close (Esc)');
     close.type = 'button';
+    close.tabIndex = -1;
     close.addEventListener('click', () => this.handleEscape());
     panel.append(close);
     root.append(panel);

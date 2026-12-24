@@ -111,6 +111,8 @@ import {
   createStealthSession,
   escortBearingRad,
   escortBlockedToast,
+  clockOutConfirm,
+  confiscationToast,
   escortCabinetPrompt,
   escortObjectiveText,
   escortStatus,
@@ -700,6 +702,8 @@ async function bootstrap(): Promise<void> {
     jobActions.cancel();
   };
   let lastGuardShoutAt = -Infinity;
+  /** When the manager last warned about clocking out with job cash (null: not armed). */
+  let clockOutWarnedAt: number | null = null;
 
   let wasPointerLocked = false;
   let suppressNextPointerLock = false;
@@ -1391,21 +1395,20 @@ async function bootstrap(): Promise<void> {
     }
     const cashBefore = player.cashCents;
     const ticketsBefore = state.tickets;
+    const jobCashBefore = player.staff.jobCashCents;
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
     if (!caught?.crime.shakedownActive) {
       guards.clearPursuit();
       return;
     }
+    // A catch drops any armed panel action, whether or not an escort follows.
+    clearPanelInput();
     const returnedCash = cashBefore - caught.cashCents;
     const returnedTickets = ticketsBefore - state.tickets;
     sound.playLose();
-    if (returnedCash > 0 || returnedTickets > 0) {
-      hud.showToast(
-        `Security confiscated your stolen loot: $${(returnedCash / 100).toFixed(2)} and ${returnedTickets} Tickets returned.`,
-        5000,
-      );
-    }
+    const confiscated = confiscationToast(returnedCash, returnedTickets, jobCashBefore);
+    if (confiscated) hud.showToast(confiscated, 5000);
     // The nearest cabinet by the guards' walking distance.
     const playerPos = world.getPlayerPosition();
     const anchors = world.getCabinetAnchors();
@@ -1421,7 +1424,6 @@ async function bootstrap(): Promise<void> {
       return;
     }
     npcManager?.shooFromCabinet(slotId);
-    clearPanelInput();
     guards.beginEscort(guardId);
     escort = {
       guardId,
@@ -1482,6 +1484,7 @@ async function bootstrap(): Promise<void> {
     forfeitEscort();
     pickpocketHold.cancel();
     clearPanelInput();
+    clockOutWarnedAt = null;
     pickpocketTarget = null;
     guards?.clearPursuit();
     unmountActiveMinigame();
@@ -1606,6 +1609,7 @@ async function bootstrap(): Promise<void> {
     forfeitEscort();
     pickpocketHold.cancel();
     clearPanelInput();
+    clockOutWarnedAt = null;
     pickpocketTarget = null;
     unmountActiveMinigame();
     teardownLounge();
@@ -2276,6 +2280,17 @@ async function bootstrap(): Promise<void> {
           state.tickets >= state.quota ||
           isBankrupt(state, LOCAL_PLAYER_ID)
         ) {
+          const confirm = clockOutConfirm(
+            state.players[LOCAL_PLAYER_ID]?.staff.jobCashCents ?? 0,
+            clockOutWarnedAt,
+            performance.now(),
+          );
+          clockOutWarnedAt = confirm.warnedAtMs;
+          if (confirm.warning) {
+            sound.playUiClick();
+            hud.showToast(formatPrompt(confirm.warning, keyBindings), 5000);
+            return;
+          }
           const next = applyAction({
             type: 'CLOCK_OUT',
             playerId: LOCAL_PLAYER_ID,

@@ -38,6 +38,13 @@ describe('PanelMenu', () => {
     expect(rows().map((el) => el.disabled)).toEqual([false, false, false, true, true]);
   });
 
+  it('keeps every button out of the Tab order', () => {
+    const { container } = mountMenu();
+    const buttons = container.findAll((el) => el.tagName === 'BUTTON');
+    expect(buttons).toHaveLength(ENTRIES.length + 1);
+    expect(buttons.map((el) => (el as unknown as HTMLButtonElement).tabIndex)).toEqual(buttons.map(() => -1));
+  });
+
   it('Digit2 picks the second entry, once, and closes', () => {
     const { container, menu, finish } = mountMenu();
     expect(menu.handleKey('Digit2')).toBe(true);

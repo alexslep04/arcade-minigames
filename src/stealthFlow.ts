@@ -384,3 +384,37 @@ export function jobCompletionToast(job: ShiftJob, reward: number): string {
       return `Glasses returned! +${reward} Tickets.`;
   }
 }
+
+/** How long a clock-out warning stays armed for the confirming second press. */
+export const CLOCK_OUT_CONFIRM_MS = 5000;
+
+/**
+ * Clocking out pockets any undelivered coin-box cash and fails its job, so the
+ * first press while carrying only warns; a second within the window goes
+ * through. `warnedAtMs` is the armed warning (null: none); `warning` is the
+ * toast to show instead of clocking out (null: clock out).
+ */
+export function clockOutConfirm(
+  jobCashCents: number,
+  warnedAtMs: number | null,
+  nowMs: number,
+): { warning: string | null; warnedAtMs: number | null } {
+  const confirmed = warnedAtMs !== null && nowMs - warnedAtMs <= CLOCK_OUT_CONFIRM_MS;
+  if (jobCashCents <= 0 || confirmed) return { warning: null, warnedAtMs: null };
+  return {
+    warning: `You're still carrying $${(jobCashCents / 100).toFixed(2)} from a coin box — hand it in at the Job Board first. Press [E] on the manager again to clock out anyway.`,
+    warnedAtMs: nowMs,
+  };
+}
+
+/** What a shakedown took back, or null when the player had nothing to lose. */
+export function confiscationToast(lootCents: number, tickets: number, jobCashCents: number): string | null {
+  const parts: string[] = [];
+  if (lootCents > 0 || tickets > 0) {
+    parts.push(`Security confiscated your stolen loot: $${(lootCents / 100).toFixed(2)} and ${tickets} Tickets returned.`);
+  }
+  if (jobCashCents > 0) {
+    parts.push(`Security took the $${(jobCashCents / 100).toFixed(2)} coin-box cash you were carrying.`);
+  }
+  return parts.length ? parts.join(' ') : null;
+}
