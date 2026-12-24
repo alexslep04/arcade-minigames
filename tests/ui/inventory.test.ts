@@ -235,6 +235,36 @@ describe('HUD hint', () => {
     expect(hint.textContent).toBe('');
     expect(hint.classList.contains('is-hidden')).toBe(true);
   });
+
+  it('renders prompt lines one div each, muting disabled lines, and rebuilds only on change', () => {
+    const { container } = createContainer();
+    const hud = new HudView();
+    hud.mount(container as unknown as HTMLElement);
+    const state = shiftState();
+    const lines = [
+      { text: '[Hold E] Open Panel — Needs the Cabinet Key', enabled: false },
+      { text: '[Hold G] Skim', enabled: true },
+    ];
+    hud.update(state, LOCAL_PLAYER_ID, '[E] Play Snake', true, { hint: lines });
+    const hint = container.findOne(el => el.classList.contains('hud-hint'))!;
+    expect(hint.classList.contains('is-hidden')).toBe(false);
+    expect(hint.children.map(c => c.textContent)).toEqual(lines.map(l => l.text));
+    expect(hint.children.map(c => c.classList.contains('hud-hint-line--muted'))).toEqual([true, false]);
+    const pill = container.findOne(el => el.classList.contains('hud-prompt'))!;
+    expect(pill.classList.contains('hud-prompt--over-2-lines')).toBe(true);
+    const builds = hint.replaceChildrenCalls;
+    hud.update(state, LOCAL_PLAYER_ID, '[E] Play Snake', true, { hint: lines.map(l => ({ ...l })) });
+    expect(hint.replaceChildrenCalls).toBe(builds);
+    hud.update(state, LOCAL_PLAYER_ID, '[E] Play Snake', true, {
+      hint: [{ ...lines[0], enabled: true }, lines[1]],
+    });
+    expect(hint.replaceChildrenCalls).toBe(builds + 1);
+    expect(hint.children[0].classList.contains('hud-hint-line--muted')).toBe(false);
+    hud.update(state, LOCAL_PLAYER_ID, null, false, { hint: [] });
+    expect(hint.textContent).toBe('');
+    expect(hint.classList.contains('is-hidden')).toBe(true);
+    expect(pill.classList.contains('hud-prompt--over-2-lines')).toBe(false);
+  });
 });
 
 describe('stallChangeHint', () => {

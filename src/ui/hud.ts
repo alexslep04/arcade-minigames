@@ -1,3 +1,4 @@
+import type { PromptLine } from '../cabinetActions';
 import { DISGUISES } from '../sim/wardrobe';
 import { EVENTS, MACHINES, SHIFT_DURATION_SECONDS } from '../sim/config';
 import { isBankrupt } from '../sim/engine';
@@ -84,8 +85,11 @@ export interface HudUpdateOptions {
   showStamina?: boolean;
   espressoActive?: boolean;
   liquidLuckPlaysRemaining?: number;
-  /** Secondary line under the prompt (e.g. the in-stall disguise hint). */
-  hint?: string | null;
+  /**
+   * Under the prompt: one hint (e.g. the in-stall disguise hint) or a cabinet's
+   * action lines, already through `formatPrompt`; disabled lines are muted.
+   */
+  hint?: string | readonly PromptLine[] | null;
   /**
    * Top-centre objective line (the shakedown escort). `bearingRad` turns the
    * arrow: 0 is dead ahead, positive is clockwise; null hides the arrow.
@@ -118,6 +122,7 @@ export class HudView {
   private crosshairEl: HTMLDivElement | null = null;
   private promptEl: HTMLDivElement | null = null;
   private hintEl: HTMLDivElement | null = null;
+  private lastHintSignature: string | null = null;
   private objectiveEl: HTMLDivElement | null = null;
   private objectiveArrowEl: HTMLSpanElement | null = null;
   private objectiveTextEl: HTMLSpanElement | null = null;
@@ -275,6 +280,7 @@ export class HudView {
     this.crosshairEl = crosshair;
     this.promptEl = prompt;
     this.hintEl = hint;
+    this.lastHintSignature = null;
     this.objectiveEl = objective;
     this.objectiveArrowEl = objectiveArrow;
     this.objectiveTextEl = objectiveText;
@@ -487,13 +493,31 @@ export class HudView {
       }
     }
 
-    if (this.hintEl) {
-      const hintText = options?.hint ?? '';
-      if (this.hintEl.textContent !== hintText) this.hintEl.textContent = hintText;
-      this.hintEl.classList.toggle('is-hidden', !hintText);
-    }
+    this.updateHint(options?.hint ?? null);
 
     this.updateObjective(options?.objective ?? null);
+  }
+
+  /** One div per line; rebuilds only when the text or an enabled flag changes. */
+  private updateHint(hint: string | readonly PromptLine[] | null): void {
+    if (!this.hintEl) return;
+    const lines: readonly PromptLine[] = typeof hint === 'string'
+      ? (hint ? [{ text: hint, enabled: true }] : [])
+      : hint ?? [];
+    const signature = lines.map((l) => `${l.enabled ? '+' : '-'}${l.text}`).join('\n');
+    if (signature === this.lastHintSignature) return;
+    this.lastHintSignature = signature;
+    const doc = this.hintEl.ownerDocument;
+    this.hintEl.replaceChildren(...lines.map((l) => {
+      const div = doc.createElement('div');
+      div.className = l.enabled ? 'hud-hint-line' : 'hud-hint-line hud-hint-line--muted';
+      div.textContent = l.text;
+      return div;
+    }));
+    this.hintEl.classList.toggle('is-hidden', lines.length === 0);
+    // Lifts the prompt pill clear of a multi-line hint (a cabinet has at most three).
+    this.promptEl?.classList.toggle('hud-prompt--over-2-lines', lines.length === 2);
+    this.promptEl?.classList.toggle('hud-prompt--over-3-lines', lines.length >= 3);
   }
 
   /** Touches the DOM only when the text or the rounded bearing changes. */

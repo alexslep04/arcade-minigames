@@ -25,7 +25,6 @@ import {
   CLOCK_OUT_CONFIRM_MS,
   clockOutConfirm,
   confiscationToast,
-  cabinetPanelPrompt,
   jammedClawPrompt,
   panelTargetFor,
   tamperOutcome,
@@ -392,65 +391,10 @@ describe('panelTargetFor', () => {
   });
 });
 
-describe('cabinetPanelPrompt', () => {
-  const base = {
-    playPrompt: '[E] Play Snake — $1.00',
-    playActionable: true,
-    recordSuffix: " · Today's Best 1200",
-    broken: false,
-    repairJob: false,
-    jobTarget: false,
-    hasTools: true,
-  };
-
-  it('a playable cabinet offers tap to play and hold for the panel, keeping the record suffix', () => {
-    expect(cabinetPanelPrompt(base)).toEqual({
-      prompt: "[E] Play Snake — $1.00 · [Hold E] Open panel (Key/Toolkit) · Today's Best 1200",
-      actionable: true,
-    });
-  });
-
-  it('marks the panel half of a job target', () => {
-    expect(cabinetPanelPrompt({ ...base, jobTarget: true }).prompt)
-      .toBe("[E] Play Snake — $1.00 · [Hold E] Open panel (Key/Toolkit) (Job) · Today's Best 1200");
-  });
-
-  it('keeps the panel reachable when the player cannot afford a play', () => {
-    expect(cabinetPanelPrompt({
-      ...base, playPrompt: 'Play Snake — $1.00 (Not enough cash)', playActionable: false,
-    })).toEqual({
-      prompt: "Play Snake — $1.00 (Not enough cash) · [Hold E] Open panel (Key/Toolkit) · Today's Best 1200",
-      actionable: true,
-    });
-  });
-
-  it('a broken repair target reads Repair (Job)', () => {
-    expect(cabinetPanelPrompt({ ...base, broken: true, repairJob: true, jobTarget: true })).toEqual({
-      prompt: "[E] Repair (Job) · Today's Best 1200",
-      actionable: true,
-    });
-  });
-
-  it('another broken cabinet is out of order with a tap-open panel', () => {
-    expect(cabinetPanelPrompt({ ...base, broken: true })).toEqual({
-      prompt: "OUT OF ORDER · [E] Open panel (Key/Toolkit) · Today's Best 1200",
-      actionable: true,
-    });
-  });
-
-  it('without a Key or Toolkit there is no panel half', () => {
-    expect(cabinetPanelPrompt({ ...base, hasTools: false })).toEqual({
-      prompt: "[E] Play Snake — $1.00 · Today's Best 1200",
-      actionable: true,
-    });
-    expect(cabinetPanelPrompt({ ...base, hasTools: false, broken: true })).toEqual({
-      prompt: "OUT OF ORDER · Today's Best 1200",
-      actionable: false,
-    });
-  });
-
-  it('a jammed claw prompts the unjam job', () => {
-    expect(jammedClawPrompt()).toBe('JAMMED · [E] Unjam (Job)');
+describe('jammedClawPrompt', () => {
+  it('a jammed claw prompts the unjam job on the work key, with any missing tool', () => {
+    expect(jammedClawPrompt(null)).toBe('JAMMED · [F] Unjam (Job)');
+    expect(jammedClawPrompt('Needs the Toolkit')).toBe('JAMMED · [F] Unjam (Job) — Needs the Toolkit');
   });
 });
 
@@ -495,7 +439,7 @@ describe('jobCompletionToast', () => {
 
 describe('clockOutConfirm (carrying coin-box cash)', () => {
   it('warns on the first press and arms the confirmation', () => {
-    const first = clockOutConfirm(500, null, 1000);
+    const first = clockOutConfirm(500, [], null, 1000);
     expect(first.warning).toBe(
       "You're still carrying $5.00 from a coin box — hand it in at the Job Board first. Press [E] on the manager again to clock out anyway.",
     );
@@ -503,17 +447,40 @@ describe('clockOutConfirm (carrying coin-box cash)', () => {
   });
 
   it('proceeds on a second press within 5 s and disarms', () => {
-    expect(clockOutConfirm(500, 1000, 1000 + CLOCK_OUT_CONFIRM_MS)).toEqual({ warning: null, warnedAtMs: null });
+    expect(clockOutConfirm(500, [], 1000, 1000 + CLOCK_OUT_CONFIRM_MS)).toEqual({ warning: null, warnedAtMs: null });
   });
 
   it('warns again, re-armed, on a press after 5 s', () => {
-    const late = clockOutConfirm(500, 1000, 1001 + CLOCK_OUT_CONFIRM_MS);
+    const late = clockOutConfirm(500, [], 1000, 1001 + CLOCK_OUT_CONFIRM_MS);
     expect(late.warning).not.toBeNull();
     expect(late.warnedAtMs).toBe(1001 + CLOCK_OUT_CONFIRM_MS);
   });
 
-  it('never warns with no job cash', () => {
-    expect(clockOutConfirm(0, null, 1000)).toEqual({ warning: null, warnedAtMs: null });
+  it('never warns with no job cash and no equipment', () => {
+    expect(clockOutConfirm(0, [], null, 1000)).toEqual({ warning: null, warnedAtMs: null });
+  });
+});
+
+describe('clockOutConfirm (carrying staff equipment)', () => {
+  it('clockOutConfirm names carried equipment', () => {
+    expect(clockOutConfirm(0, ['cabinetKey', 'toolkit'], null, 0).warning)
+      .toBe('Return the Cabinet Key and Toolkit first, or pay $1.00 each. Press [E] on the manager again to clock out anyway.');
+    expect(clockOutConfirm(0, ['mop'], null, 0).warning)
+      .toBe('Return the Mop first, or pay $1.00. Press [E] on the manager again to clock out anyway.');
+    expect(clockOutConfirm(0, ['cabinetKey', 'toolkit', 'mop'], null, 0).warning)
+      .toBe('Return the Cabinet Key, Toolkit and Mop first, or pay $1.00 each. Press [E] on the manager again to clock out anyway.');
+  });
+
+  it('clockOutConfirm with job cash and equipment mentions both', () => {
+    const both = clockOutConfirm(500, ['cabinetKey'], null, 1000);
+    expect(both.warning).toBe(
+      "You're still carrying $5.00 from a coin box — hand it in at the Job Board first. Return the Cabinet Key too, or pay $1.00. Press [E] on the manager again to clock out anyway.",
+    );
+    expect(both.warnedAtMs).toBe(1000);
+  });
+
+  it('a second press within 5 s clocks out anyway', () => {
+    expect(clockOutConfirm(0, ['toolkit'], 1000, 2000)).toEqual({ warning: null, warnedAtMs: null });
   });
 });
 
@@ -521,9 +488,16 @@ describe('confiscationToast', () => {
   it('names job cash alone, alongside loot, and stays quiet with nothing taken', () => {
     const job = 'Security took the $6.00 coin-box cash you were carrying.';
     const loot = 'Security confiscated your stolen loot: $2.00 and 48 Tickets returned.';
-    expect(confiscationToast(0, 0, 600)).toBe(job);
-    expect(confiscationToast(200, 48, 0)).toBe(loot);
-    expect(confiscationToast(200, 48, 600)).toBe(`${loot} ${job}`);
-    expect(confiscationToast(0, 0, 0)).toBeNull();
+    expect(confiscationToast(0, 0, 600, [])).toBe(job);
+    expect(confiscationToast(200, 48, 0, [])).toBe(loot);
+    expect(confiscationToast(200, 48, 600, [])).toBe(`${loot} ${job}`);
+    expect(confiscationToast(0, 0, 0, [])).toBeNull();
+  });
+
+  it('confiscationToast names returned tools', () => {
+    const tools = 'Security took back your Cabinet Key and Skimmer.';
+    expect(confiscationToast(0, 0, 0, ['cabinetKey', 'skimmer'])).toBe(tools);
+    expect(confiscationToast(0, 0, 600, ['cabinetKey', 'skimmer']))
+      .toBe(`Security took the $6.00 coin-box cash you were carrying. ${tools}`);
   });
 });

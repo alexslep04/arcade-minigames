@@ -14,8 +14,9 @@ import {
   isBankrupt,
   isNextArcadePlayFree,
 } from '../sim/engine';
-import { isJammedClaw, isLegitimateAction } from '../sim/jobs';
-import { cabinetPanelPrompt, jammedClawPrompt } from '../stealthFlow';
+import { isJammedClaw } from '../sim/jobs';
+import { canOpenPanel, missingRequirement } from '../sim/equipment';
+import { jammedClawPrompt } from '../stealthFlow';
 import type {
   DiceBetTarget,
   GameState,
@@ -600,7 +601,11 @@ export class InteractableManager {
     }
 
     if (isSpillId(id)) {
-      return { id, prompt: '[Hold E] Clean spill (Job)', actionable: true };
+      const staff = state.players[playerId]?.staff;
+      const missing = staff ? missingRequirement(staff, 'mop') : 'Needs the Mop';
+      return missing
+        ? { id, prompt: `[Hold F] Mop spill (Job) — ${missing}`, actionable: false }
+        : { id, prompt: '[Hold F] Mop spill (Job)', actionable: true };
     }
 
     if (isGlassId(id)) {
@@ -684,7 +689,9 @@ export class InteractableManager {
     // state.phase === 'shift'
     if (isClawMachineId(id)) {
       if (isJammedClaw(state, Number(id.slice('claw_machine_'.length)))) {
-        return { id, prompt: jammedClawPrompt(), actionable: true };
+        const staff = state.players[playerId]?.staff;
+        const missing = staff ? missingRequirement(staff, 'unjam') : null;
+        return { id, prompt: jammedClawPrompt(missing), actionable: missing === null };
       }
       const actionable = state.tickets >= CLAW_MACHINE_TICKET_COST;
       const label = `Play Prize Claw (${CLAW_MACHINE_TICKET_COST} Tickets)`;
@@ -710,25 +717,14 @@ export class InteractableManager {
           actionable: false,
         };
       }
-      const play = this.playPrompt(resolvedMachineId, label, state, playerId);
-      if (slot === null) {
-        return { id, prompt: `${play.prompt}${recordSuffix}`, actionable: play.actionable };
+      // V3B2: the pill is the play (a broken cabinet opens its panel on a tap);
+      // the panel, job and skim lines under a cabinet's pill are `cabinetPromptLines`.
+      if (broken) {
+        const staff = state.players[playerId]?.staff;
+        return { id, prompt: `OUT OF ORDER${recordSuffix}`, actionable: !!staff && canOpenPanel(staff) };
       }
-      // V3B: tap plays, hold opens the cabinet panel; a broken cabinet opens it on a tap.
-      const staff = state.players[playerId]?.staff;
-      return {
-        id,
-        ...cabinetPanelPrompt({
-          playPrompt: play.prompt,
-          playActionable: play.actionable,
-          recordSuffix,
-          broken,
-          repairJob: isLegitimateAction(state.jobs, 'repair', slot),
-          jobTarget: isLegitimateAction(state.jobs, 'repair', slot) ||
-            isLegitimateAction(state.jobs, 'collect', slot),
-          hasTools: !!staff && (staff.cabinetKey || staff.toolkit),
-        }),
-      };
+      const play = this.playPrompt(resolvedMachineId, label, state, playerId);
+      return { id, prompt: `${play.prompt}${recordSuffix}`, actionable: play.actionable };
     }
 
     if (isCasinoWarSeatId(id) || isMonteSeatId(id)) {

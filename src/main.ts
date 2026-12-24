@@ -87,6 +87,14 @@ import { ALL_JOBS_BONUS_QUIP, buildJobBoardView, deliveryToast } from './ui/jobB
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
+import {
+  PANEL_NO_ACCESS_TOAST,
+  cabinetPromptLines,
+  panelHoldOutcome,
+  workTargetFor,
+  type PromptLine,
+} from './cabinetActions';
+import { carriedStaffEquipment, carriedTools } from './sim/equipment';
 import { buildInventoryView, stallChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -688,14 +696,28 @@ async function bootstrap(): Promise<void> {
   const npcPockets = new PocketCache();
   let pickpocketTarget: { id: string; distracted: boolean } | null = null;
   let eKeyHeld = false;
+  /** The work (F) and skim (G) keys, for their holds. */
+  let workKeyHeld = false;
+  let skimKeyHeld = false;
   const keyStorage = typeof localStorage === 'undefined' ? null : localStorage;
   let keyBindings: KeyBindings = loadKeyBindings(keyStorage);
   // V3B cabinet panel: a tap plays, a 0.6 s hold opens the panel, and a
   // chosen action arms its own hold, which fills while E is held on it.
+  // V3B2: F (unjam) and G (skim) arm the same kind of hold on their own key,
+  // which disarms as soon as that key is released.
   const panelPress = new TapOrHold();
   const panelMenu = new PanelMenu((code) => matchesAction(keyBindings, 'interact', code));
-  let armedAction: { kind: PanelActionKind; hitId: string; target: PanelTarget; hold: HoldToAct } | null = null;
-  /** Drops a pending tap/hold press, any armed panel action and a spill hold. */
+  type HoldKey = 'interact' | 'work' | 'skim';
+  let armedAction: {
+    kind: PanelActionKind;
+    hitId: string;
+    target: PanelTarget;
+    hold: HoldToAct;
+    key: HoldKey;
+  } | null = null;
+  const holdKeyDown = (key: HoldKey): boolean =>
+    key === 'interact' ? eKeyHeld : key === 'work' ? workKeyHeld : skimKeyHeld;
+  /** Drops a pending tap/hold press, any armed panel/F/G action and a spill hold. */
   const clearPanelInput = (): void => {
     panelPress.cancel();
     armedAction = null;
@@ -1213,13 +1235,18 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  const hasPanelTools = (): boolean => {
-    const staff = state.players[LOCAL_PLAYER_ID]?.staff;
-    return !!staff && (staff.cabinetKey || staff.toolkit);
-  };
-
   /** A customer is playing this cabinet: no panel, and an armed action disarms. */
   const isBusyCabinet = (hitId: string): boolean => npcManager?.getOccupiedMachines().has(hitId) ?? false;
+
+  /** A customer is playing this cabinet: say so and refuse (true). */
+  const refuseBusyCabinet = (hitId: string): boolean => {
+    if (!isBusyCabinet(hitId)) return false;
+    const target = panelTargetFor(hitId);
+    const machineId = target?.kind === 'cabinet' ? state.machineSlotAssignment[target.slot] : null;
+    sound.playLose();
+    hud.showToast(`${machineId ? MACHINES[machineId].name : 'Cabinet'} — Machine in Use!`, 2500);
+    return true;
+  };
 
   /** The current menu entry for an armed action; undefined means disarm. */
   const livePanelEntry = (hitId: string, target: PanelTarget, kind: PanelActionKind, onTarget: boolean) =>
@@ -1235,13 +1262,17 @@ async function bootstrap(): Promise<void> {
     const target = panelTargetFor(hitId);
     if (!target || mode !== 'walking' || state.phase !== 'shift' || escort) return;
     const machineId = target.kind === 'cabinet' ? state.machineSlotAssignment[target.slot] : null;
-    if (isBusyCabinet(hitId)) {
+    if (refuseBusyCabinet(hitId)) return;
+    const staff = state.players[LOCAL_PLAYER_ID]?.staff;
+    if (!staff) return;
+    // No Cabinet Key and no Override Card: the panel stays shut (and nothing plays).
+    if (panelHoldOutcome(staff) === 'no-access') {
       sound.playLose();
-      hud.showToast(`${machineId ? MACHINES[machineId].name : 'Cabinet'} — Machine in Use!`, 2500);
+      hud.showToast(PANEL_NO_ACCESS_TOAST, 3500);
       return;
     }
     const entries = panelEntries(state, LOCAL_PLAYER_ID, target);
-    if (entries.length === 0 || !hasPanelTools()) {
+    if (entries.length === 0) {
       sound.playLose();
       hud.showToast(target.kind === 'claw' ? "JAMMED — someone's been assigned to fix it." : 'OUT OF ORDER', 2500);
       return;
@@ -1265,10 +1296,34 @@ async function bootstrap(): Promise<void> {
         if (entry?.kind === 'repair' && target.kind === 'cabinet') {
           jobActions.openRepair(target.slot);
         } else if (entry?.enabled) {
-          armedAction = { kind: entry.kind, hitId, target, hold: new HoldToAct(entry.holdSeconds) };
+          armedAction = { kind: entry.kind, hitId, target, hold: new HoldToAct(entry.holdSeconds), key: 'interact' };
         }
       },
     );
+  };
+
+  /** Arms a hold on `key` for this panel entry; a disabled one toasts its reason. */
+  const armKeyHold = (hitId: string, target: PanelTarget, kind: PanelActionKind, key: HoldKey): void => {
+    if (refuseBusyCabinet(hitId)) return;
+    const entry = panelEntries(state, LOCAL_PLAYER_ID, target).find((e) => e.kind === kind);
+    if (!entry) return;
+    if (!entry.enabled) {
+      sound.playLose();
+      if (entry.reason) hud.showToast(entry.reason, 2500);
+      return;
+    }
+    panelPress.cancel();
+    armedAction = { kind, hitId, target, hold: new HoldToAct(entry.holdSeconds), key };
+  };
+
+  /** `F`: the legitimate job on what is aimed at; nothing where there is no job. */
+  const startWork = (hitId: InteractableId): void => {
+    const target = workTargetFor(state, hitId);
+    if (!target) return;
+    if (target.kind === 'collect' && refuseBusyCabinet(hitId)) return;
+    // Repair and collect happen here; mop fills in the tick while F stays down.
+    if (!jobActions.work(target) || target.kind !== 'unjam') return;
+    armKeyHold(hitId, { kind: 'claw', claw: target.claw }, 'unjam', 'work');
   };
 
   /** A finished tamper hold: the one-rule witness check runs only if the sim took the action. */
@@ -1396,6 +1451,7 @@ async function bootstrap(): Promise<void> {
     const cashBefore = player.cashCents;
     const ticketsBefore = state.tickets;
     const jobCashBefore = player.staff.jobCashCents;
+    const toolsBefore = carriedTools(player.staff);
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
     if (!caught?.crime.shakedownActive) {
@@ -1407,7 +1463,7 @@ async function bootstrap(): Promise<void> {
     const returnedCash = cashBefore - caught.cashCents;
     const returnedTickets = ticketsBefore - state.tickets;
     sound.playLose();
-    const confiscated = confiscationToast(returnedCash, returnedTickets, jobCashBefore);
+    const confiscated = confiscationToast(returnedCash, returnedTickets, jobCashBefore, toolsBefore);
     if (confiscated) hud.showToast(confiscated, 5000);
     // The nearest cabinet by the guards' walking distance.
     const playerPos = world.getPlayerPosition();
@@ -1995,6 +2051,8 @@ async function bootstrap(): Promise<void> {
 
   // Global keyboard handler for Esc and E interactions
   window.addEventListener('keyup', (event: KeyboardEvent) => {
+    if (matchesAction(keyBindings, 'work', event.code)) workKeyHeld = false;
+    if (matchesAction(keyBindings, 'skim', event.code)) skimKeyHeld = false;
     if (!matchesAction(keyBindings, 'interact', event.code)) return;
     eKeyHeld = false;
     // Key-up under 0.6 s on the pressed cabinet is a tap: play it, exactly once.
@@ -2005,11 +2063,15 @@ async function bootstrap(): Promise<void> {
   });
   window.addEventListener('blur', () => {
     eKeyHeld = false;
+    workKeyHeld = false;
+    skimKeyHeld = false;
   });
 
   window.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.repeat) return;
     if (matchesAction(keyBindings, 'interact', event.code)) eKeyHeld = true;
+    if (matchesAction(keyBindings, 'work', event.code)) workKeyHeld = true;
+    if (matchesAction(keyBindings, 'skim', event.code)) skimKeyHeld = true;
 
     if (event.key === 'Escape') {
       clearPanelInput();
@@ -2123,6 +2185,20 @@ async function bootstrap(): Promise<void> {
       }
     }
 
+    const work = matchesAction(keyBindings, 'work', event.code);
+    if (work || matchesAction(keyBindings, 'skim', event.code)) {
+      // F and G act only on what is aimed at while walking a shift, never escorted.
+      if (mode !== 'walking' || escort || state.phase !== 'shift' || !currentHit) return;
+      event.preventDefault();
+      const hitId = currentHit.id;
+      if (work) {
+        startWork(hitId);
+      } else if (isMachineSlotId(hitId)) {
+        armKeyHold(hitId, { kind: 'cabinet', slot: slotNumber(hitId) }, 'skim', 'skim');
+      }
+      return;
+    }
+
     if (!matchesAction(keyBindings, 'interact', event.code)) return;
     // A pickpocket target is acted on by holding E (see tick), not by a tap.
     if (mode !== 'walking' || pickpocketTarget || !currentHit) return;
@@ -2144,7 +2220,7 @@ async function bootstrap(): Promise<void> {
     }
 
     // E on an armed panel action's target fills its hold (see tick).
-    if (armedAction?.hitId === hitId) return;
+    if (armedAction?.key === 'interact' && armedAction.hitId === hitId) return;
 
     // A customer holds this casino seat: the player can never take it.
     if (seatOccupancy.takenIds().has(hitId)) return;
@@ -2280,8 +2356,10 @@ async function bootstrap(): Promise<void> {
           state.tickets >= state.quota ||
           isBankrupt(state, LOCAL_PLAYER_ID)
         ) {
+          const staff = state.players[LOCAL_PLAYER_ID]?.staff;
           const confirm = clockOutConfirm(
-            state.players[LOCAL_PLAYER_ID]?.staff.jobCashCents ?? 0,
+            staff?.jobCashCents ?? 0,
+            staff ? carriedStaffEquipment(staff) : [],
             clockOutWarnedAt,
             performance.now(),
           );
@@ -2330,9 +2408,9 @@ async function bootstrap(): Promise<void> {
           openCabinetPanel(hitId);
           return;
         }
-        // Tap plays on key-up, a 0.6 s hold opens the panel (see tick). A busy
-        // machine, or no Key/Toolkit, offers no panel and plays (or refuses) now.
-        if (hasPanelTools() && !npcManager?.getOccupiedMachines().has(hitId)) {
+        // Tap plays on key-up, a 0.6 s hold opens the panel if the player can
+        // (see tick and openCabinetPanel). A busy machine plays (or refuses) now.
+        if (!npcManager?.getOccupiedMachines().has(hitId)) {
           panelPress.press(hitId);
           return;
         }
@@ -2681,15 +2759,18 @@ async function bootstrap(): Promise<void> {
     if (panelPress.update(dt, pressing, hitId) === 'hold' && hitId) openCabinetPanel(hitId);
     if (!armedAction) return null;
     const entry = livePanelEntry(armedAction.hitId, armedAction.target, armedAction.kind, hitId === armedAction.hitId);
-    if (!entry) {
+    const held = holdKeyDown(armedAction.key);
+    // An F or G hold is one continuous press: letting go disarms it.
+    if (!entry || (!held && armedAction.key !== 'interact')) {
       armedAction = null;
       return null;
     }
-    if (armedAction.hold.update(dt, eKeyHeld, armedAction.hitId)) {
+    if (armedAction.hold.update(dt, held, armedAction.hitId)) {
       completeArmedAction();
       return null;
     }
-    return `[Hold E] ${entry.label}`;
+    const token = armedAction.key === 'interact' ? '[Hold E]' : armedAction.key === 'work' ? '[Hold F]' : '[Hold G]';
+    return `${token} ${entry.label}`;
   };
 
   const tick = (now: number): void => {
@@ -2887,7 +2968,7 @@ async function bootstrap(): Promise<void> {
       armedPrompt = updatePanelHolds(dt);
       jobActions.updateSpillHold(
         dt,
-        eKeyHeld && mode === 'walking' && !escort,
+        workKeyHeld && mode === 'walking' && !escort,
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
       rouletteTable3d?.setHighlightedBetId(
@@ -2919,6 +3000,17 @@ async function bootstrap(): Promise<void> {
           (world && !world.isPointerLocked() ? 'Click to look around' : null)
         : null;
     const promptText = rawPrompt === null ? null : formatPrompt(rawPrompt, keyBindings);
+    // V3B2: a cabinet's panel, job and skim lines sit under its play pill.
+    const cabinetHit = mode === 'walking' && state.phase === 'shift' && !escort && !pickpocketTarget &&
+      armedPrompt === null && currentHit && isMachineSlotId(currentHit.id) && !isBusyCabinet(currentHit.id)
+      ? currentHit.id
+      : null;
+    const cabinetLines: PromptLine[] = cabinetHit
+      ? cabinetPromptLines(state, LOCAL_PLAYER_ID, slotNumber(cabinetHit)).map((line) => ({
+        text: formatPrompt(line.text, keyBindings),
+        enabled: line.enabled,
+      }))
+      : [];
     const promptActionable =
       mode === 'walking'
         ? !!pickpocketTarget || armedPrompt !== null || escortHit ||
@@ -2957,7 +3049,7 @@ async function bootstrap(): Promise<void> {
         armedAction?.hold.progress ?? 0,
         jobActions.holdProgress,
       ),
-      hint: stallHint,
+      hint: cabinetLines.length > 0 ? cabinetLines : stallHint,
       objective: mode === 'walking' ? escortObjective : null,
       jobs: state.phase === 'shift'
         ? { done: jobsDoneCount(state), total: state.jobs.list.length }

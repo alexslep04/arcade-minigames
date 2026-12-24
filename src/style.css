@@ -443,12 +443,31 @@ body {
   left: 50%;
   transform: translateX(-50%);
   padding: 3px 12px;
-  border-radius: 999px;
+  border-radius: 10px;
+  text-align: center;
   font-size: 12px;
   font-weight: 600;
   color: #ffd166;
   background: rgba(11, 12, 18, 0.7);
   white-space: nowrap;
+}
+
+/* Clears a multi-line hint under the pill: 16 px per extra line (see .hud-hint-line). */
+.hud-prompt.hud-prompt--over-2-lines {
+  bottom: 50px;
+}
+
+.hud-prompt.hud-prompt--over-3-lines {
+  bottom: 66px;
+}
+
+.hud-hint-line {
+  line-height: 16px;
+}
+
+.hud-hint-line--muted {
+  color: var(--ptw-text-muted);
+  opacity: 0.8;
 }
 
 /* ==========================================================================
