@@ -3534,6 +3534,18 @@ function buildBathroomStall(): THREE.Group {
   return group;
 }
 
+/**
+ * The Token Tap bar: one seamless U-shaped counter, open to the West back-bar
+ * wall. Built in group-local coordinates (world minus the group origin at
+ * `TOKEN_TAP_BAR_LAYOUT.counterX/counterZ`, `rotation.y = 0`).
+ *
+ * - Three non-overlapping walnut body blocks share faces exactly (front run
+ *   plus north/south returns), y 0..1.0.
+ * - One mahogany top extruded from a single U outline (union of the bodies,
+ *   grown 0.08 on the patron faces), y 1.0..1.08.
+ * - One 0.04-thick U front panel, one brass footrail and one amber LED strip
+ *   following the patron faces with rounded corners.
+ */
 function buildBarCounter(): THREE.Group {
   const group = new THREE.Group();
 
@@ -3561,83 +3573,162 @@ function buildBarCounter(): THREE.Group {
     opacity: 0.75,
   });
 
-  // Main wooden counter body (4.4m wide x 1.0m tall x 0.72m deep)
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(4.4, 1.0, 0.72),
-    walnutMat,
-  );
-  body.position.set(0, 0.5, 0);
-  group.add(body);
+  // Local footprint (world: counterX = -27.4, counterZ = 12.0).
+  const frontX = 0.36; // patron face of the front run (world x = -27.04)
+  const innerX = -0.36; // bartender face of the front run (world x = -27.76)
+  const backX = -3.4; // open West end of both returns (world x = -30.8)
+  const innerZ = 1.88; // front/return shared faces (world z = 10.12 / 13.88)
+  const outerZ = 2.6; // return patron faces (world z = 9.40 / 14.60)
+  const overhang = 0.08;
 
-  // Decorative front raised wainscoting panels (+Z patron side)
-  for (let i = -1.5; i <= 1.5; i += 1.0) {
-    const panel = new THREE.Mesh(
-      new THREE.BoxGeometry(0.82, 0.62, 0.04),
-      mahoganyTopMat,
+  // Three abutting body blocks (no overlap, shared faces at z = ±innerZ).
+  const addBody = (name: string, minX: number, maxX: number, minZ: number, maxZ: number) => {
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(maxX - minX, 1.0, maxZ - minZ),
+      walnutMat,
     );
-    panel.position.set(i, 0.54, 0.37);
-    group.add(panel);
-  }
+    body.name = name;
+    body.position.set((minX + maxX) / 2, 0.5, (minZ + maxZ) / 2);
+    group.add(body);
+  };
+  addBody('bar_counter_body_front', innerX, frontX, -innerZ, innerZ);
+  addBody('bar_counter_body_north', backX, frontX, -outerZ, -innerZ);
+  addBody('bar_counter_body_south', backX, frontX, innerZ, outerZ);
 
-  // Polished bar top overhang (4.54m x 0.08m x 0.88m)
+  // Extrude an XZ outline upward: the shape lives in (x, -z) and is rotated
+  // -90° about X so extrusion depth runs along +Y.
+  const flatExtrusion = (outline: Array<[number, number]>, depth: number) => {
+    const shape = new THREE.Shape();
+    outline.forEach(([x, z], i) => {
+      if (i === 0) shape.moveTo(x, -z);
+      else shape.lineTo(x, -z);
+    });
+    shape.closePath();
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+    geometry.rotateX(-Math.PI / 2);
+    return geometry;
+  };
+
+  // Single polished U top, flush with the inner faces and the open West end.
+  const topThickness = 0.08;
   const top = new THREE.Mesh(
-    new THREE.BoxGeometry(4.54, 0.08, 0.88),
+    flatExtrusion([
+      [backX, -outerZ - overhang],
+      [frontX + overhang, -outerZ - overhang],
+      [frontX + overhang, outerZ + overhang],
+      [backX, outerZ + overhang],
+      [backX, innerZ],
+      [innerX, innerZ],
+      [innerX, -innerZ],
+      [backX, -innerZ],
+    ], topThickness),
     mahoganyTopMat,
   );
-  top.position.set(0, 1.04, 0.04);
+  top.name = 'bar_counter_top';
+  top.position.y = 1.0;
   group.add(top);
 
-  // Warm amber under-counter LED strip
-  const ledStrip = new THREE.Mesh(
-    new THREE.BoxGeometry(4.36, 0.03, 0.03),
-    amberGlowMat,
+  // One continuous 0.04 m raised front panel hugging the three patron faces.
+  const panelThickness = 0.04;
+  const panelHeight = 0.62;
+  const frontPanel = new THREE.Mesh(
+    flatExtrusion([
+      [backX, -outerZ - panelThickness],
+      [frontX + panelThickness, -outerZ - panelThickness],
+      [frontX + panelThickness, outerZ + panelThickness],
+      [backX, outerZ + panelThickness],
+      [backX, outerZ],
+      [frontX, outerZ],
+      [frontX, -outerZ],
+      [backX, -outerZ],
+    ], panelHeight),
+    mahoganyTopMat,
   );
-  ledStrip.position.set(0, 0.98, 0.43);
-  group.add(ledStrip);
+  frontPanel.name = 'bar_counter_front_panel';
+  frontPanel.position.y = 0.54 - panelHeight / 2;
+  group.add(frontPanel);
 
-  // Brass footrail along front (+Z)
+  // U path `offset` metres outside the patron faces with rounded corners.
+  const patronPath = (offset: number, y: number, cornerRadius: number) => {
+    const x = frontX + offset;
+    const z = outerZ + offset;
+    const path = new THREE.CurvePath<THREE.Vector3>();
+    path.add(new THREE.LineCurve3(
+      new THREE.Vector3(backX, y, -z),
+      new THREE.Vector3(x - cornerRadius, y, -z),
+    ));
+    path.add(new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(x - cornerRadius, y, -z),
+      new THREE.Vector3(x, y, -z),
+      new THREE.Vector3(x, y, -z + cornerRadius),
+    ));
+    path.add(new THREE.LineCurve3(
+      new THREE.Vector3(x, y, -z + cornerRadius),
+      new THREE.Vector3(x, y, z - cornerRadius),
+    ));
+    path.add(new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(x, y, z - cornerRadius),
+      new THREE.Vector3(x, y, z),
+      new THREE.Vector3(x - cornerRadius, y, z),
+    ));
+    path.add(new THREE.LineCurve3(
+      new THREE.Vector3(x - cornerRadius, y, z),
+      new THREE.Vector3(backX, y, z),
+    ));
+    return path;
+  };
+
+  // Brass footrail 0.10 m outside the patron faces.
   const footrail = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.025, 0.025, 4.3, 12),
+    new THREE.TubeGeometry(patronPath(0.1, 0.22, 0.12), 256, 0.025, 10, false),
     brassMat,
   );
-  footrail.rotation.z = Math.PI / 2;
-  footrail.position.set(0, 0.22, 0.48);
+  footrail.name = 'bar_counter_footrail';
   group.add(footrail);
 
-  for (const bx of [-1.8, -0.6, 0.6, 1.8]) {
+  for (const bz of [-1.8, -0.6, 0.6, 1.8]) {
     const bracket = new THREE.Mesh(
-      new THREE.BoxGeometry(0.04, 0.04, 0.14),
+      new THREE.BoxGeometry(0.14, 0.04, 0.04),
       brassMat,
     );
-    bracket.position.set(bx, 0.22, 0.41);
+    bracket.position.set(0.41, 0.22, bz);
     group.add(bracket);
   }
 
-  // Offset draft beer tap tower (placed off-center at x = -1.2 so center ray to bartender stays open)
+  // Warm amber under-counter LED strip, 0.03 m inside the top's patron edge.
+  const ledStrip = new THREE.Mesh(
+    new THREE.TubeGeometry(patronPath(overhang - 0.03, 0.98, 0.12), 256, 0.015, 6, false),
+    amberGlowMat,
+  );
+  ledStrip.name = 'bar_counter_led_strip';
+  group.add(ledStrip);
+
+  // Draft beer tap tower on the front run at world (-27.5, 13.2), clear of the
+  // centre ray to the bartender at z = 12.
   const tapTower = new THREE.Mesh(
     new THREE.CylinderGeometry(0.06, 0.08, 0.36, 12),
     brassMat,
   );
-  tapTower.position.set(-1.2, 1.26, -0.1);
+  tapTower.position.set(-0.1, 1.26, 1.2);
   group.add(tapTower);
 
-  for (const tx of [-1.32, -1.2, -1.08]) {
+  for (const tz of [1.32, 1.2, 1.08]) {
     const handle = new THREE.Mesh(
       new THREE.CylinderGeometry(0.016, 0.012, 0.16, 8),
       amberGlowMat,
     );
-    handle.position.set(tx, 1.44, -0.02);
-    handle.rotation.x = 0.25;
+    handle.position.set(-0.02, 1.44, tz);
+    handle.rotation.z = -0.25; // lean toward the patrons (+X)
     group.add(handle);
   }
 
-  // Coasters & pint glasses along the bar top
-  for (const gx of [-0.45, 0.95, 1.45]) {
+  // Pint glasses on the front run
+  for (const gz of [0.45, -0.95, -1.45]) {
     const glass = new THREE.Mesh(
       new THREE.CylinderGeometry(0.042, 0.032, 0.14, 10),
       glassMat,
     );
-    glass.position.set(gx, 1.15, 0.14);
+    glass.position.set(0.14, 1.15, gz);
     group.add(glass);
   }
 

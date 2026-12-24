@@ -875,10 +875,15 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       bartenderHalfX,
       stoolHalfExtent,
       stoolZPositions,
+      frontMinZ,
+      frontMaxZ,
+      northReturnZ,
+      southReturnZ,
     } = TOKEN_TAP_BAR_LAYOUT;
 
     expect(stoolZPositions).toHaveLength(4);
-    expect(counterHalfZ).toBeCloseTo(2.22, 4);
+    expect(counterHalfZ).toBeCloseTo(2.6, 4);
+    expect(counterX - counterHalfX).toBeCloseTo(-27.76, 4);
 
     // Center gap between middle stools must comfortably fit player capsule (>= 1.2m)
     const centerGap =
@@ -891,6 +896,12 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       expect(sz + stoolHalfExtent).toBeLessThan(22.83);
       expect(sz).toBeGreaterThanOrEqual(counterZ - counterHalfZ);
       expect(sz).toBeLessThanOrEqual(counterZ + counterHalfZ);
+      // Every stool seat faces the U counter's patron frontage (front run plus the
+      // return ends), never past the counter's outer corners.
+      expect(sz).toBeGreaterThanOrEqual(frontMinZ - 0.4);
+      expect(sz).toBeLessThanOrEqual(frontMaxZ + 0.4);
+      expect(sz - stoolHalfExtent).toBeGreaterThanOrEqual(northReturnZ[0]);
+      expect(sz + stoolHalfExtent).toBeLessThanOrEqual(southReturnZ[1]);
     }
 
     // Bartender sits cleanly behind the bar counter without overlapping its collider
@@ -1397,6 +1408,93 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       } finally {
         physics.dispose();
       }
+    } finally {
+      mockDoc.restore();
+    }
+  });
+  it('builds the Token Tap bar as one seamless U-shaped counter: abutting bodies, a single top, no z-fighting, matching colliders and a reachable bartender', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const counter = await new AssetRegistry().instantiate('bar_counter');
+      counter.position.set(TOKEN_TAP_BAR_LAYOUT.counterX, 0, TOKEN_TAP_BAR_LAYOUT.counterZ);
+      counter.updateMatrixWorld(true);
+      const meshes: THREE.Mesh[] = [];
+      counter.traverse(o => { if (o instanceof THREE.Mesh) meshes.push(o); });
+      const tops = meshes.filter(m => m.name === 'bar_counter_top');
+      const bodies = meshes.filter(m => /^bar_counter_body_/.test(m.name));
+      expect(tops).toHaveLength(1);
+      expect(bodies.map(b => b.name).sort()).toEqual(
+        ['bar_counter_body_front', 'bar_counter_body_north', 'bar_counter_body_south']);
+      expect(meshes.filter(m => m.name === 'bar_counter_front_panel')).toHaveLength(1);
+      expect(meshes.filter(m => m.name === 'bar_counter_footrail')).toHaveLength(1);
+
+      const boxOf = (m: THREE.Object3D) => new THREE.Box3().setFromObject(m);
+      const bodyBox = (name: string) => boxOf(bodies.find(b => b.name === name)!);
+      const front = bodyBox('bar_counter_body_front');
+      const north = bodyBox('bar_counter_body_north');
+      const south = bodyBox('bar_counter_body_south');
+      const expectBox = (b: THREE.Box3, minX: number, maxX: number, minZ: number, maxZ: number) => {
+        expect(b.min.x).toBeCloseTo(minX, 3);
+        expect(b.max.x).toBeCloseTo(maxX, 3);
+        expect(b.min.z).toBeCloseTo(minZ, 3);
+        expect(b.max.z).toBeCloseTo(maxZ, 3);
+        expect(b.min.y).toBeCloseTo(0, 3);
+        expect(b.max.y).toBeCloseTo(1.0, 3);
+      };
+      expectBox(front, -27.76, -27.04, 10.12, 13.88);
+      expectBox(north, -30.8, -27.04, 9.40, 10.12);
+      expectBox(south, -30.8, -27.04, 13.88, 14.60);
+      const volume = (b: THREE.Box3) => {
+        if (b.isEmpty()) return 0;
+        const s = b.getSize(new THREE.Vector3());
+        return s.x * s.y * s.z;
+      };
+      for (const [a, b] of [[front, north], [front, south], [north, south]]) {
+        expect(volume(a.clone().intersect(b))).toBeLessThanOrEqual(1e-6);
+      }
+      // Each return shares a face with the front body (no gap, no overlap).
+      expect(Math.abs(north.max.z - front.min.z)).toBeLessThanOrEqual(1e-4);
+      expect(Math.abs(south.min.z - front.max.z)).toBeLessThanOrEqual(1e-4);
+
+      const top = boxOf(tops[0]);
+      expect(tops[0].geometry.type).toBe('ExtrudeGeometry');
+      expect(top.min.x).toBeCloseTo(-30.8, 2);
+      expect(top.max.x).toBeCloseTo(-26.96, 2);
+      expect(top.min.z).toBeCloseTo(9.32, 2);
+      expect(top.max.z).toBeCloseTo(14.68, 2);
+      expect(top.min.y).toBeGreaterThanOrEqual(0.999);
+      expect(top.max.y).toBeLessThanOrEqual(1.081);
+      expect(top.max.y).toBeGreaterThan(1.079);
+      // No other surface is coplanar with the polished top face (no z-fighting).
+      for (const m of meshes) {
+        if (m === tops[0]) continue;
+        const b = boxOf(m);
+        const insideXZ = b.max.x > top.min.x && b.min.x < top.max.x &&
+          b.max.z > top.min.z && b.min.z < top.max.z;
+        if (insideXZ) expect(Math.abs(b.max.y - 1.08), m.name || m.geometry.type).toBeGreaterThan(0.005);
+      }
+
+      // Built in the arcade: exactly the 3 U colliders, the old wings are gone, and the bartender is reachable.
+      const { staticBoxes, interactables } = await buildArcade();
+      const near = (v: number, w: number) => Math.abs(v - w) <= 0.01;
+      const hasBox = (minX: number, maxX: number, minZ: number, maxZ: number) => staticBoxes.some(b =>
+        near(b.x - b.hx, minX) && near(b.x + b.hx, maxX) && near(b.z - b.hz, minZ) && near(b.z + b.hz, maxZ) &&
+        near(b.y, 0.55) && near(b.hy, 0.55));
+      expect(hasBox(-27.76, -26.96, 10.12, 13.88)).toBe(true);
+      expect(hasBox(-30.8, -26.96, 9.32, 10.12)).toBe(true);
+      expect(hasBox(-30.8, -26.96, 13.88, 14.68)).toBe(true);
+      for (const z of [9.78, 14.22]) {
+        expect(staticBoxes.some(b => near(b.x, -29.1) && near(b.z, z))).toBe(false);
+      }
+      const barBoxes = staticBoxes.filter(b => b.y > 0 && b.x + b.hx > -30.85 && b.x - b.hx < -26.9 &&
+        b.z + b.hz > 9.3 && b.z - b.hz < 14.7 && near(b.hy, 0.55));
+      expect(barBoxes).toHaveLength(3);
+
+      const camera = new THREE.PerspectiveCamera();
+      camera.position.set(-26.6, 1.65, 12);
+      camera.lookAt(TOKEN_TAP_BAR_LAYOUT.bartenderX, 1.5, TOKEN_TAP_BAR_LAYOUT.bartenderZ);
+      camera.updateMatrixWorld();
+      expect(interactables.update(camera, createInitialState(), LOCAL_PLAYER_ID)?.id).toBe('bartender');
     } finally {
       mockDoc.restore();
     }

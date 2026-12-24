@@ -217,11 +217,25 @@ export const MANAGER_BOOTH_BOUNDS = {
   prizeZ: -14.6,
 } as const;
 
+/**
+ * The Token Tap bar: one seamless U-shaped counter open to the West back-bar
+ * wall (front run at x ∈ [-27.76, -27.04] plus north/south returns reaching
+ * back to x = -30.8). Top surfaces overhang the patron faces by `topOverhang`.
+ */
 export const TOKEN_TAP_BAR_LAYOUT = {
   counterX: -27.4,
-  counterHalfX: 0.44,
+  counterHalfX: 0.36,
   counterZ: 12.0,
-  counterHalfZ: 2.22,
+  counterHalfZ: 2.6,
+  frontMinZ: 10.12,
+  frontMaxZ: 13.88,
+  returnMinX: -30.8,
+  returnDepth: 0.72,
+  northReturnZ: [9.40, 10.12] as const,
+  southReturnZ: [13.88, 14.60] as const,
+  topOverhang: 0.08,
+  topY: 1.0,
+  topThickness: 0.08,
   bartenderX: -28.25,
   bartenderHalfX: 0.35,
   bartenderZ: 12.0,
@@ -2485,40 +2499,25 @@ export class ArcadeWorld {
     // ========================================================================
     // 3. "The Token Tap" Expanded Sit-Down Bar (South-West, x ∈ [-31, -15], z ∈ [2, 23])
     // ========================================================================
+    // One seamless U-shaped counter (front run + north/south returns): a single
+    // occluder group with one Rapier box per body block plus its patron overhang.
+    const {
+      counterX, counterZ, counterHalfX, frontMinZ, frontMaxZ,
+      returnMinX, northReturnZ, southReturnZ, topOverhang,
+    } = TOKEN_TAP_BAR_LAYOUT;
     const barCounter = await assets.instantiate('bar_counter');
-    barCounter.position.set(
-      TOKEN_TAP_BAR_LAYOUT.counterX,
-      0,
-      TOKEN_TAP_BAR_LAYOUT.counterZ,
-    );
-    barCounter.rotation.y = Math.PI / 2;
+    barCounter.position.set(counterX, 0, counterZ);
+    barCounter.rotation.y = 0;
     scene.add(barCounter);
     interactables.registerOccluder(barCounter);
-    physics.addStaticBox(
-      TOKEN_TAP_BAR_LAYOUT.counterX,
-      0.55,
-      TOKEN_TAP_BAR_LAYOUT.counterZ,
-      TOKEN_TAP_BAR_LAYOUT.counterHalfX,
-      0.55,
-      TOKEN_TAP_BAR_LAYOUT.counterHalfZ,
-    );
-
-    const { counterX, counterZ, counterHalfZ } = TOKEN_TAP_BAR_LAYOUT;
-    const wingWidth = counterX + 30.8;
-    for (const side of [-1, 1]) {
-      const wing = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(wingWidth, 1, 0.6),
-        new THREE.MeshStandardMaterial({ color: 0x3b2214 }));
-      body.position.y = 0.5;
-      const top = new THREE.Mesh(new THREE.BoxGeometry(wingWidth, 0.1, 0.68),
-        new THREE.MeshStandardMaterial({ color: 0x5c2e17, roughness: 0.28 }));
-      top.position.y = 1.05;
-      wing.add(body, top);
-      wing.position.set(counterX - wingWidth / 2, 0, counterZ + side * counterHalfZ);
-      scene.add(wing);
-      interactables.registerOccluder(wing);
-      physics.addStaticBox(wing.position.x, 0.55, wing.position.z, wingWidth / 2, 0.55, 0.34);
-    }
+    const patronX = counterX + counterHalfX + topOverhang;
+    const addBarCollider = (minX: number, maxX: number, minZ: number, maxZ: number) => {
+      physics.addStaticBox((minX + maxX) / 2, 0.55, (minZ + maxZ) / 2,
+        (maxX - minX) / 2, 0.55, (maxZ - minZ) / 2);
+    };
+    addBarCollider(counterX - counterHalfX, patronX, frontMinZ, frontMaxZ);
+    addBarCollider(returnMinX, patronX, northReturnZ[0] - topOverhang, northReturnZ[1]);
+    addBarCollider(returnMinX, patronX, southReturnZ[0], southReturnZ[1] + topOverhang);
 
     const bartenderNpc = await assets.instantiate('bartender_npc');
     bartenderNpc.position.set(
