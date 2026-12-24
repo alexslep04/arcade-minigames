@@ -43,6 +43,13 @@ export interface PanelEntry {
 
 export type PanelTarget = { kind: 'cabinet'; slot: number } | { kind: 'claw'; claw: number };
 
+/** The job entries' labels, shared by the panel and the prompt lines. */
+export const JOB_ACTION_LABELS = {
+  repair: 'Repair (Job)',
+  collect: 'Collect coin box (Job)',
+  unjam: 'Unjam (Job)',
+} as const;
+
 const JOB_TYPES: readonly JobType[] = [
   'repair', 'collect_coins', 'clean_spill', 'unjam_claw', 'collect_glasses',
 ];
@@ -184,7 +191,7 @@ export function panelEntries(
   if (!player) return [];
   if (target.kind === 'claw') {
     return isJammedClaw(state, target.claw)
-      ? [entry('unjam', 'Unjam (Job)', missingRequirement(player.staff, 'unjam'), true)]
+      ? [entry('unjam', JOB_ACTION_LABELS.unjam, missingRequirement(player.staff, 'unjam'), true)]
       : [];
   }
   const { slot } = target;
@@ -194,10 +201,10 @@ export function panelEntries(
   const missing = (kind: PanelActionKind) => missingRequirement(player.staff, kind);
   const entries: PanelEntry[] = [];
   if (isLegitimateAction(state.jobs, 'repair', slot)) {
-    entries.push(entry('repair', 'Repair (Job)', missing('repair'), true));
+    entries.push(entry('repair', JOB_ACTION_LABELS.repair, missing('repair'), true));
   }
   if (isLegitimateAction(state.jobs, 'collect', slot)) {
-    entries.push(entry('collect', 'Collect coin box (Job)', missing('collect'), true));
+    entries.push(entry('collect', JOB_ACTION_LABELS.collect, missing('collect'), true));
   }
   const { cabinets } = state;
   const box = cabinets.coinBoxCents[slot];

@@ -91,6 +91,26 @@ describe('cabinetPromptLines', () => {
     );
   });
 
+  it('omits the skim line without the Cabinet Key or the Skimmer (ruling R7)', () => {
+    const s = withCoinBox(shift([], ['toolkit', 'mop']), 3, 200);
+    expect(cabinetPromptLines(s, P, 3)).toEqual([
+      { text: '[Hold E] Open Panel — Needs the Cabinet Key', enabled: false },
+    ]);
+    expect(cabinetPromptLines(withOverrideCards(s, 1), P, 3).map((l) => l.text)).toEqual(['[Hold E] Open Panel']);
+  });
+
+  it('the Skimmer alone shows the skim line, disabled for the key', () => {
+    const s = withCoinBox(shift([], ['skimmer']), 3, 200);
+    expect(cabinetPromptLines(s, P, 3)[1]).toEqual(
+      { text: '[Hold G] Skim — Needs the Cabinet Key', enabled: false },
+    );
+  });
+
+  it('no skim line on an empty coin box', () => {
+    const s = shift([], ['cabinetKey', 'skimmer']);
+    expect(cabinetPromptLines(s, P, 3)).toEqual([{ text: '[Hold E] Open Panel', enabled: true }]);
+  });
+
   it('orders the lines panel, job, skim', () => {
     const s = withCoinBox(shift([['collect_coins', 5]], ['cabinetKey', 'skimmer']), 5, 200);
     expect(cabinetPromptLines(s, P, 5).map((l) => l.text)).toEqual([

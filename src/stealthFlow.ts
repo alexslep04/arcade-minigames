@@ -1,5 +1,5 @@
 import { BOOST_PAYOUT_MULTIPLIER, BOOST_RUNS, CLAW_MACHINE_TICKET_COST } from './sim/config';
-import type { PanelTarget } from './sim/jobs';
+import { JOB_ACTION_LABELS, type PanelTarget } from './sim/jobs';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS } from './sim/equipment';
 import type { GameState, NpcPocket, ShiftJob, TamperAction, ToolId } from './sim/types';
 import type { MachineSlotInteractableId } from './world/interactables';
@@ -333,7 +333,7 @@ export function tamperSuccessToast(
 
 /** A jammed claw is always somebody's unjam job, done on the work key. `reason`: a missing tool. */
 export function jammedClawPrompt(reason: string | null): string {
-  return `JAMMED · [F] Unjam (Job)${reason ? ` — ${reason}` : ''}`;
+  return `JAMMED · [F] ${JOB_ACTION_LABELS.unjam}${reason ? ` — ${reason}` : ''}`;
 }
 
 /** V3B: hold the work key this long on a spill to mop it. */

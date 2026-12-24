@@ -4,6 +4,7 @@
  * Pure: every line is token text (`[E]`, `[Hold G]`) for `formatPrompt`.
  */
 import { canOpenPanel, missingRequirement } from './sim/equipment';
+import { JOB_ACTION_LABELS } from './sim/jobs';
 import type { GameState, JobType, PlayerId, StaffState } from './sim/types';
 import { panelTargetFor } from './stealthFlow';
 import type { InteractableId } from './world/interactables';
@@ -34,7 +35,8 @@ function line(text: string, reason: string | null): PromptLine {
 /**
  * The lines under a cabinet's play pill, in order: the panel (a tap opens a
  * broken cabinet's, a hold any other's), the F job, then the Hold G skim
- * while the coin box holds cash. Unavailable lines carry their reason.
+ * while the coin box holds cash and the player carries the Cabinet Key or the
+ * Skimmer. Unavailable lines carry their reason.
  */
 export function cabinetPromptLines(state: GameState, playerId: PlayerId, slot: number): PromptLine[] {
   const staff = state.players[playerId]?.staff;
@@ -45,10 +47,10 @@ export function cabinetPromptLines(state: GameState, playerId: PlayerId, slot: n
   ];
   const job = workTargetFor(state, `cabinet_${slot}` as InteractableId);
   if (job?.kind === 'repair' || job?.kind === 'collect') {
-    const label = job.kind === 'repair' ? 'Repair (Job)' : 'Collect coin box (Job)';
-    lines.push(line(`[F] ${label}`, missingRequirement(staff, job.kind)));
+    lines.push(line(`[F] ${JOB_ACTION_LABELS[job.kind]}`, missingRequirement(staff, job.kind)));
   }
-  if ((state.cabinets.coinBoxCents[slot] ?? 0) > 0) {
+  // Ruling R7: the skim line is for players carrying a skim tool, not every idle cabinet.
+  if ((state.cabinets.coinBoxCents[slot] ?? 0) > 0 && (staff.cabinetKey || staff.skimmer)) {
     lines.push(line('[Hold G] Skim', missingRequirement(staff, 'skim')));
   }
   return lines;
