@@ -2414,6 +2414,8 @@ body {
 .stealth-panel .panel-entry.is-highlighted { border-color: #56f4df; background: #56f4df20; }
 .panel-label { display: grid; gap: 2px; }
 .panel-reason { color: #ff94a5; font-size: 12px; }
+/* Repair wiring puzzle */
+.wiring-canvas { width: 100%; height: auto; border-radius: 12px; cursor: pointer; }
 .hud-jobs {
   width: fit-content;
   padding: 4px 11px;

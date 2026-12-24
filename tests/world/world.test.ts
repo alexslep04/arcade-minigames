@@ -2348,6 +2348,53 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
+  it('hides exactly the glass that was picked, and forgets picks when the job list changes', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { interactables, world, scene } = await buildArcade();
+      const jobProps = new JobProps(scene, interactables);
+      Object.assign(world, { jobProps });
+      const jobs = shiftJobs([['collect_glasses', 2]]);
+      expect(world.pickGlass(jobs.list[0].id, 1)).toBe(false);
+      world.setJobProps(jobs);
+
+      expect(world.pickGlass(jobs.list[0].id, 1)).toBe(true);
+      expect(world.pickGlass(jobs.list[0].id, 1)).toBe(false);
+      world.setJobProps(shiftJobs([['collect_glasses', 2, { progress: 1 }]]));
+      expect(shown(scene)).toEqual(['glass_2_0', 'glass_2_2']);
+      expect(registered(interactables)).toEqual(['glass_2_0', 'glass_2_2']);
+      expect(world.pickGlass(jobs.list[0].id, 1)).toBe(false);
+
+      // A new shift with the same job list starts with all three back.
+      world.setJobProps(shiftJobs([['collect_glasses', 2]]));
+      expect(shown(scene)).toEqual(['glass_2_0', 'glass_2_1', 'glass_2_2']);
+
+      // A different job list drops the picks even at the same progress.
+      expect(world.pickGlass(jobs.list[0].id, 2)).toBe(true);
+      world.setJobProps(shiftJobs([['collect_glasses', 2, { progress: 1 }]]));
+      world.setJobProps(shiftJobs([['collect_glasses', 1, { progress: 1 }]]));
+      world.setJobProps(shiftJobs([['collect_glasses', 2, { progress: 1 }]]));
+      expect(shown(scene)).toEqual(['glass_2_1', 'glass_2_2']);
+      jobProps.dispose();
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('job prop prompts are live only during a shift', async () => {
+    const mockDoc = createMock2dDocument();
+    const { interactables } = await buildArcade();
+    const build = (id: string, phase: 'pre_shift' | 'shift') =>
+      (interactables as unknown as {
+        buildHit(id: string, state: unknown, playerId: string): { prompt: string; actionable: boolean };
+      }).buildHit(id, { ...createInitialState(() => 0.5), phase }, 'local');
+    for (const id of ['spill_0', 'glass_0_0', 'glasses_return']) {
+      expect(build(id, 'pre_shift')).toEqual({ id, prompt: '', actionable: false });
+      expect(build(id, 'shift').prompt).not.toBe('');
+    }
+    mockDoc.restore();
+  });
+
   it('shows and registers only the open jobs\' props, hides picked glasses and allocates nothing on repeat calls', async () => {
     const mockDoc = createMock2dDocument();
     try {
@@ -2447,7 +2494,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     try {
       const { interactables, scene } = await buildArcade();
       const jobProps = new JobProps(scene, interactables);
-      const state = createInitialState(() => 0.5);
+      // Job props are live only during a shift.
+      const state: GameState = { ...createInitialState(() => 0.5), phase: 'shift' };
       const aim = (target: { x: number; y?: number; z: number }, from: [number, number]) => {
         scene.updateMatrixWorld(true);
         const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);

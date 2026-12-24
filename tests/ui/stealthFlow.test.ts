@@ -27,10 +27,11 @@ import {
   panelTargetFor,
   tamperOutcome,
   tamperSuccessToast,
+  jobCompletionToast,
 } from '../../src/stealthFlow';
 import { LOCAL_PLAYER_ID, MACHINE_SCORE_PROFILES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import type { GameState, TamperAction } from '../../src/sim/types';
+import type { GameState, JobType, ShiftJob, TamperAction } from '../../src/sim/types';
 
 describe('createStealthSession', () => {
   it('resolves a finished play exactly once and ignores later forfeits and callbacks', () => {
@@ -473,5 +474,17 @@ describe('liveArmedEntry (an armed panel action stays armed only while valid)', 
   it('disarms a disabled or vanished entry', () => {
     expect(liveArmedEntry(entries, 'boost', ok)).toBeUndefined();
     expect(liveArmedEntry(entries, 'collect', ok)).toBeUndefined();
+  });
+});
+
+describe('jobCompletionToast', () => {
+  const job = (type: JobType): ShiftJob => ({ id: 'job_0', type, target: 0, status: 'open', progress: 0 });
+
+  it('words each job completion; a collect reports the cents taken', () => {
+    expect(jobCompletionToast(job('repair'), 60)).toBe('Repaired! +60 Tickets.');
+    expect(jobCompletionToast(job('collect_coins'), 500)).toBe('Collected $5.00 — deliver it at the Job Board.');
+    expect(jobCompletionToast(job('unjam_claw'), 40)).toBe('Unjammed! +40 Tickets.');
+    expect(jobCompletionToast(job('clean_spill'), 30)).toBe('Spill cleaned! +30 Tickets.');
+    expect(jobCompletionToast(job('collect_glasses'), 35)).toBe('Glasses returned! +35 Tickets.');
   });
 });

@@ -1,6 +1,6 @@
 import { BOOST_PAYOUT_MULTIPLIER, BOOST_RUNS, CLAW_MACHINE_TICKET_COST } from './sim/config';
 import type { PanelTarget } from './sim/jobs';
-import type { GameState, NpcPocket, TamperAction } from './sim/types';
+import type { GameState, NpcPocket, ShiftJob, TamperAction } from './sim/types';
 import type { MachineSlotInteractableId } from './world/interactables';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
@@ -354,4 +354,25 @@ export function cabinetPanelPrompt(o: {
 /** A jammed claw is always somebody's unjam job; a tap opens its panel. */
 export function jammedClawPrompt(): string {
   return 'JAMMED · [E] Unjam (Job)';
+}
+
+/** V3B: hold `E` this long on a spill to clean it. */
+export const SPILL_HOLD_SECONDS = 3;
+
+export const REPAIR_ABANDONED_TOAST = "Repair abandoned — the job's still yours.";
+
+/** The toast for a finished job action. `reward` is tickets, or for a coin box the cents taken. */
+export function jobCompletionToast(job: ShiftJob, reward: number): string {
+  switch (job.type) {
+    case 'repair':
+      return `Repaired! +${reward} Tickets.`;
+    case 'collect_coins':
+      return `Collected $${(reward / 100).toFixed(2)} — deliver it at the Job Board.`;
+    case 'unjam_claw':
+      return `Unjammed! +${reward} Tickets.`;
+    case 'clean_spill':
+      return `Spill cleaned! +${reward} Tickets.`;
+    case 'collect_glasses':
+      return `Glasses returned! +${reward} Tickets.`;
+  }
 }

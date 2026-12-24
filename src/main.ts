@@ -86,6 +86,7 @@ import { InventoryModal } from './ui/inventoryModal';
 import { ALL_JOBS_BONUS_QUIP, buildJobBoardView, deliveryToast } from './ui/jobBoardModel';
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
+import { JobActions } from './jobActions';
 import { buildInventoryView, stallChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -188,7 +189,8 @@ type StealthMode =
   | 'shakedown'
   | 'inventory'
   | 'job_board'
-  | 'cabinet_panel';
+  | 'cabinet_panel'
+  | 'wiring';
 
 /** Modes in which the player is sitting at, or standing at, a casino seat spot. */
 const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
@@ -698,10 +700,11 @@ async function bootstrap(): Promise<void> {
   const panelPress = new TapOrHold();
   const panelMenu = new PanelMenu((code) => matchesAction(keyBindings, 'interact', code));
   let armedAction: { kind: PanelActionKind; hitId: string; target: PanelTarget; hold: HoldToAct } | null = null;
-  /** Drops a pending tap/hold press and any armed panel action. */
+  /** Drops a pending tap/hold press, any armed panel action and a spill hold. */
   const clearPanelInput = (): void => {
     panelPress.cancel();
     armedAction = null;
+    jobActions.cancel();
   };
   let lastGuardShoutAt = -Infinity;
 
@@ -1176,6 +1179,15 @@ async function bootstrap(): Promise<void> {
     );
   };
 
+  const jobActions = new JobActions({
+    getState: () => state,
+    applyAction,
+    toast: (message, durationMs) => hud.showToast(message, durationMs),
+    sound,
+    openWiring: (build, resolve) => openStealth<boolean>('wiring', false, build, resolve),
+    pickGlass: (jobId, index) => world?.pickGlass(jobId, index) ?? false,
+  });
+
   /** Job Board: hands in any carried coin boxes first, then shows the shift's jobs. */
   const openJobBoard = (): void => {
     if (mode !== 'walking' || (state.phase !== 'pre_shift' && state.phase !== 'shift')) return;
@@ -1251,15 +1263,15 @@ async function bootstrap(): Promise<void> {
       }),
       (kind, forced) => {
         const entry = kind && !forced ? livePanelEntry(hitId, target, kind, true) : undefined;
-        if (entry?.enabled) {
+        // The puzzle is the repair action itself, so it gets no armed hold.
+        if (entry?.kind === 'repair' && target.kind === 'cabinet') {
+          jobActions.openRepair(target.slot);
+        } else if (entry?.enabled) {
           armedAction = { kind: entry.kind, hitId, target, hold: new HoldToAct(entry.holdSeconds) };
         }
       },
     );
   };
-
-  /** Task 7 hook: repair, collect and unjam completions. Until then a finished hold only disarms. */
-  const completeJobAction = (_kind: 'repair' | 'collect' | 'unjam', _target: PanelTarget): void => {};
 
   /** A finished tamper hold: the one-rule witness check runs only if the sim took the action. */
   const settleTamper = (tamper: TamperAction, slot: number): void => {
@@ -1293,7 +1305,7 @@ async function bootstrap(): Promise<void> {
     armedAction = null;
     if (!armed) return;
     if (armed.kind === 'repair' || armed.kind === 'collect' || armed.kind === 'unjam') {
-      completeJobAction(armed.kind, armed.target);
+      jobActions.complete(armed.kind, armed.target);
     } else if (armed.target.kind === 'cabinet') {
       settleTamper(armed.kind, armed.target.slot);
     }
@@ -2139,6 +2151,9 @@ async function bootstrap(): Promise<void> {
     // A customer holds this casino seat: the player can never take it.
     if (seatOccupancy.takenIds().has(hitId)) return;
 
+    // Spills, glasses and the return tray (a spill's hold fills in the tick).
+    if (jobActions.interact(hitId)) return;
+
     if (isStallMirrorId(hitId)) {
       openWardrobe();
       return;
@@ -2861,6 +2876,11 @@ async function bootstrap(): Promise<void> {
         startPickpocket(holdTarget.id, holdTarget.distracted);
       }
       armedPrompt = updatePanelHolds(dt);
+      jobActions.updateSpillHold(
+        dt,
+        eKeyHeld && mode === 'walking' && !escort,
+        mode === 'walking' ? (currentHit?.id ?? null) : null,
+      );
       rouletteTable3d?.setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
@@ -2922,7 +2942,12 @@ async function bootstrap(): Promise<void> {
       espressoActive,
       liquidLuckPlaysRemaining,
       pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
-      holdProgress: Math.max(pickpocketHold.progress, panelPress.progress, armedAction?.hold.progress ?? 0),
+      holdProgress: Math.max(
+        pickpocketHold.progress,
+        panelPress.progress,
+        armedAction?.hold.progress ?? 0,
+        jobActions.holdProgress,
+      ),
       hint: stallHint,
       objective: mode === 'walking' ? escortObjective : null,
       jobs: state.phase === 'shift'

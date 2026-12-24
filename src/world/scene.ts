@@ -3125,6 +3125,11 @@ export class ArcadeWorld {
     this.jobProps.sync(jobs);
   }
 
+  /** Picks up that glass of a glasses job; false if it is already gone. */
+  pickGlass(jobId: string, index: number): boolean {
+    return this.jobProps.pickGlass(jobId, index);
+  }
+
   /** JAMMED signs and job wrenches on the claw machines, by claw index. */
   setClawStatus(jammed: readonly boolean[], jobTargets: ReadonlySet<number>): void {
     this.clawStatus.update({ broken: jammed, jobTargets, boosted: NO_BOOSTED_CLAWS });

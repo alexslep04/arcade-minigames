@@ -594,6 +594,11 @@ export class InteractableManager {
       return { id, prompt: '[E] Job Board', actionable: true };
     }
 
+    // Job props do nothing outside a shift; an empty prompt hides the HUD pill.
+    if ((isSpillId(id) || isGlassId(id) || id === 'glasses_return') && state.phase !== 'shift') {
+      return { id, prompt: '', actionable: false };
+    }
+
     if (isSpillId(id)) {
       return { id, prompt: '[Hold E] Clean spill (Job)', actionable: true };
     }

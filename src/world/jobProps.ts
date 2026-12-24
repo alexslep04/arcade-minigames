@@ -52,6 +52,10 @@ export class JobProps {
   private readonly glasses: Prop[][];
   private readonly tray = new THREE.Group();
   private seen: string | null = null;
+  /** The sim only counts glasses, so which ones are gone is remembered here, by job id. */
+  private readonly picked = new Map<string, Set<number>>();
+  private list: ShiftJobsState['list'] = [];
+  private listKey = '';
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -86,8 +90,20 @@ export class JobProps {
     interactables.register('glasses_return', this.tray);
   }
 
+  /** Takes glass `index` of an open glasses job off its table; false if it is not there. */
+  pickGlass(jobId: string, index: number): boolean {
+    const job = this.list.find((j) => j.id === jobId && j.type === 'collect_glasses' && j.status === 'open');
+    const picked = this.picked.get(jobId) ?? new Set<number>();
+    if (!job || picked.has(index) || !this.glasses[job.target]?.[index]?.object.visible) return false;
+    this.picked.set(jobId, picked.add(index));
+    this.seen = null;
+    return true;
+  }
+
   /** Shows the props of the open jobs; cheap to call every frame. */
   sync(jobs: ShiftJobsState): void {
+    this.list = jobs.list;
+    this.forgetStalePicks(jobs);
     const open = jobs.list.filter((j) => j.status === 'open');
     const signature = open.map((j) => `${j.type}:${j.target}:${j.progress}`).join();
     if (signature === this.seen) return;
@@ -97,9 +113,34 @@ export class JobProps {
     });
     this.glasses.forEach((set, s) => {
       const job = open.find((j) => j.type === 'collect_glasses' && j.target === s);
-      // The sim counts picked glasses, so they disappear in list order.
-      set.forEach((prop, k) => this.setShown(prop, job !== undefined && k >= job.progress));
+      const picked = job && this.picked.get(job.id);
+      // Progress with no pick behind it hides the rest in list order.
+      let unaccounted = (job?.progress ?? 0) - (picked?.size ?? 0);
+      set.forEach((prop, k) => {
+        let shown = job !== undefined && !picked?.has(k);
+        if (shown && unaccounted > 0) {
+          shown = false;
+          unaccounted--;
+        }
+        this.setShown(prop, shown);
+      });
     });
+  }
+
+  /** A new job list, or a count below the picks (a new shift), starts over. */
+  private forgetStalePicks(jobs: ShiftJobsState): void {
+    const listKey = jobs.list.map((j) => `${j.id}:${j.type}:${j.target}`).join();
+    if (listKey !== this.listKey) {
+      this.listKey = listKey;
+      this.picked.clear();
+      this.seen = null;
+      return;
+    }
+    for (const job of jobs.list) {
+      if ((this.picked.get(job.id)?.size ?? 0) <= job.progress) continue;
+      this.picked.delete(job.id);
+      this.seen = null;
+    }
   }
 
   dispose(): void {
