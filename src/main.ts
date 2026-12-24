@@ -584,6 +584,7 @@ async function bootstrap(): Promise<void> {
       return Math.hypot(pos.x - door.x, pos.z - door.z) > STALL_DOOR_PLAYER_CLEAR_M;
     },
     setStallDoor: (id, open, locked) => world?.setStallDoorState(id, open, locked),
+    isStallDoorOpen: (id) => world?.getDoorOpenStates()[id] ?? false,
   };
 
   // V2C-3B stealth overlays: one session per play, resolved exactly once.

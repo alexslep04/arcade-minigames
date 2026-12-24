@@ -41,6 +41,8 @@ export interface NpcRestroomContext {
   /** False while the player is inside the stall or within 0.9 m of its door centre. */
   canCloseStall(id: StallDoorId): boolean;
   setStallDoor(id: StallDoorId, open: boolean, locked: boolean): void;
+  /** Live door state: a customer never walks through a closed stall door. */
+  isStallDoorOpen(id: StallDoorId): boolean;
 }
 
 export interface MachineSpot {
@@ -497,6 +499,16 @@ export function stepNpcAgent(
   }
 
   // 'roaming'
+  // Heading to a stall: give it up the moment the player takes it or shuts its
+  // door, so the customer never walks through the leaf into the player's stall.
+  if (
+    npc.targetStallId !== null && restroom &&
+    (restroom.occupancy.isPlayerStall(npc.targetStallId) ||
+      !restroom.isStallDoorOpen(npc.targetStallId))
+  ) {
+    abandonStall(npc, waypoints, restroom, rng);
+  }
+
   const dx = npc.targetX - npc.x;
   const dz = npc.targetZ - npc.z;
   const dist = Math.hypot(dx, dz);

@@ -629,9 +629,12 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     nodes.find(n => Math.hypot(n.x - p.x, n.z - p.z) < 1e-6);
 
   function restroomCtx(occupancy = new StallOccupancy(), canClose = () => true) {
-    const setStallDoor = vi.fn();
+    // Live stall door states, as ArcadeWorld would report them.
+    const doors = new Map<string, boolean>();
+    const setStallDoor = vi.fn((id: string, open: boolean) => { doors.set(id, open); });
     const canCloseStall = vi.fn(canClose);
-    return { occupancy, canCloseStall, setStallDoor };
+    const isStallDoorOpen = (id: string) => doors.get(id) ?? false;
+    return { occupancy, canCloseStall, setStallDoor, isStallDoorOpen, doors };
   }
 
   /** Steps until `done` holds (or a step budget runs out). */
@@ -733,6 +736,40 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     expect(ctx.setStallDoor).not.toHaveBeenCalledWith('stall_door_0', false, true);
     expect(ctx.occupancy.holderOf('stall_door_0')).toBeNull();
     expect(nodeAt(nodes, finalTarget(npc))?.zone).toBeUndefined();
+  });
+
+  it.each([
+    ['the player walks into the open reserved stall', 'player'],
+    ['the player closes the reserved stall door', 'closed'],
+  ] as const)('abandons the reservation mid-route and never enters the stall when %s', (_label, how) => {
+    const nodes = graph();
+    const ctx = restroomCtx();
+    const npc = createCustomerNpcState('npc-wc', nodes[26].x, nodes[26].z);
+    npc.activity = 'lounging';
+    const rng = () => 0;
+    stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, ctx);
+    expect(npc.targetStallId).toBe('stall_door_0');
+    const t0 = nodes.find(n => n.stallId === 'stall_door_0')!;
+    // Walk until inside the annex corridor, past the entry, but not yet at the stall.
+    expect(runUntil(() => stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, ctx),
+      () => npc.x < -33.0)).toBe(true);
+    expect(npc.targetStallId).toBe('stall_door_0');
+    if (how === 'player') ctx.occupancy.setPlayerStall('stall_door_0');
+    else ctx.doors.set('stall_door_0', false);
+
+    let minDistToT = Infinity;
+    for (let i = 0; i < 400; i++) {
+      stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, ctx);
+      minDistToT = Math.min(minDistToT, Math.hypot(npc.x - t0.x, npc.z - t0.z));
+      // The stall interior lies west of the closed door plane (x = -35.93).
+      expect(npc.x, `step ${i}`).toBeGreaterThan(-35.93);
+      if (npc.activity === 'lounging') break;
+    }
+    expect(minDistToT).toBeGreaterThan(0.5);
+    expect(npc.targetStallId).toBeNull();
+    expect(ctx.occupancy.holderOf('stall_door_0')).toBeNull();
+    expect(ctx.setStallDoor).not.toHaveBeenCalledWith('stall_door_0', false, true);
+    expect(npc.activity).not.toBe('using_stall');
   });
 
   it('never locks a stall when canCloseStall is false (player at the door)', () => {

@@ -42,6 +42,10 @@ export class StallOccupancy {
     this.playerStall = id;
   }
 
+  isPlayerStall(id: StallDoorId): boolean {
+    return id === this.playerStall;
+  }
+
   /** Not reserved, not occupied, not the player's. */
   freeStalls(): StallDoorId[] {
     return ALL_STALL_DOOR_IDS.filter(id => id !== this.playerStall && !this.holders.has(id));

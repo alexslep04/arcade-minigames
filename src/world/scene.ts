@@ -3095,12 +3095,17 @@ export class ArcadeWorld {
     if (!entry) return false;
     if (entry.locked) return entry.isOpen;
     if (entry.outer) {
-      // A player choice; a customer walking through may still hold it open.
-      entry.playerOpen = !entry.playerOpen;
+      // The player asks for the opposite of what they see. A customer walking
+      // through, or the player standing in the swing, may still hold it open;
+      // traffic updates finish the close once both are clear.
+      entry.playerOpen = !entry.isOpen;
+      const center = OUTER_DOORWAY_CENTERS[id as keyof typeof OUTER_DOORWAY_CENTERS];
+      const player = this.physics.getPlayerPosition();
       entry.isOpen = resolveOuterDoorOpen({
         playerOpen: entry.playerOpen,
         npcNear: entry.npcNear,
-        playerInSwing: false,
+        playerInSwing:
+          Math.hypot(player.x - center.x, player.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M,
         currentlyOpen: entry.isOpen,
       });
     } else {

@@ -1015,6 +1015,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
           },
         ),
         setColliderEnabled: vi.fn(),
+        getPlayerPosition: vi.fn(() => new THREE.Vector3(0, 0, 0)),
       };
       const assets = new AssetRegistry();
       const instantiateSpy = vi.spyOn(assets, 'instantiate');
@@ -1198,6 +1199,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         return { id: staticBoxes.length };
       }),
       setColliderEnabled: vi.fn(),
+      getPlayerPosition: vi.fn(() => new THREE.Vector3(0, 0, 0)),
     };
     const assets = new AssetRegistry();
     const instantiateSpy = vi.spyOn(assets, 'instantiate');
@@ -1693,6 +1695,26 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       world.updateRestroomDoorTraffic([], far);
       expect(open()).toBe(false);
       expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, true);
+
+      // Pressing E on a door a customer holds open means "close": it shuts once they leave.
+      world.updateRestroomDoorTraffic([{ x: -30, z: -10.5 }], far);
+      expect(open()).toBe(true);
+      expect(world.toggleDoor('restroom_door')).toBe(true); // still held by the customer
+      world.updateRestroomDoorTraffic([{ x: -20, z: -10.5 }], far);
+      expect(open()).toBe(false);
+
+      // A manual close never drops the collider onto a player standing in the swing.
+      const stubPhysics = world as unknown as { physics: { getPlayerPosition: ReturnType<typeof vi.fn> } };
+      expect(world.toggleDoor('restroom_door')).toBe(true);
+      stubPhysics.physics.getPlayerPosition.mockReturnValue(new THREE.Vector3(-31.0, 0, -10.0));
+      physics.setColliderEnabled.mockClear();
+      expect(world.toggleDoor('restroom_door')).toBe(true);
+      expect(physics.setColliderEnabled).not.toHaveBeenCalledWith(entry.collider, true);
+      world.updateRestroomDoorTraffic([], { x: -31.0, z: -10.0 });
+      expect(open()).toBe(true);
+      world.updateRestroomDoorTraffic([], far); // stepped clear: the close completes
+      expect(open()).toBe(false);
+      stubPhysics.physics.getPlayerPosition.mockReturnValue(new THREE.Vector3(0, 0, 0));
 
       // South doorway centre is (-1.0, 23.0).
       world.updateRestroomDoorTraffic([{ x: -1.0, z: 21.5 }], far);
