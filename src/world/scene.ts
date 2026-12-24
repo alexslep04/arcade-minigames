@@ -38,6 +38,12 @@ import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import type { WaypointNode } from './npcs';
 import { PhysicsWorld } from './physics';
+import {
+  OUTER_DOOR_NPC_RADIUS_M,
+  OUTER_DOOR_PLAYER_CLEAR_M,
+  resolveOuterDoorOpen,
+  type StallDoorId,
+} from './restroomTraffic';
 import { QuotaBoard } from './quotaBoard';
 import type { SeatAnchor } from './seatedTable';
 import {
@@ -128,6 +134,43 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
   ];
 }
 
+/**
+ * The arcade graph plus customer-only restroom nodes (indices 37-58) in the
+ * West and South annexes. Guards never use this graph: they keep
+ * createArcadeNavigationGraph() and so never path into a restroom.
+ * Per annex (West layout frame): entry E, a spine S0-S4 beside the stall
+ * doors (E links to S2 and S3) and one stall interior T_k per stall, linked
+ * only to S_k. Coordinates clear the vanity, partitions and toilets.
+ */
+export function createCustomerNavigationGraph(): WaypointNode[] {
+  const nodes: WaypointNode[] = createArcadeNavigationGraph();
+  const link = (a: number, b: number) => {
+    nodes[a].neighbors.push(b);
+    nodes[b].neighbors.push(a);
+  };
+  const annexes = [
+    { south: false, zone: 'west_restroom' as const, base: 26 },
+    { south: true, zone: 'south_restroom' as const, base: 15 },
+  ];
+  for (const { south, zone, base } of annexes) {
+    const add = (x: number, z: number, stallId?: StallDoorId): number => {
+      const p = fromAnnexLayout(x, z, south);
+      nodes.push({ x: p.x, z: p.z, neighbors: [], zone, ...(stallId ? { stallId } : {}) });
+      return nodes.length - 1;
+    };
+    const entry = add(-32.2, -10.5);
+    link(base, entry);
+    const spine = STALL_ZS.map((sz) => add(-33.4, sz));
+    for (let k = 1; k < spine.length; k++) link(spine[k - 1], spine[k]);
+    link(entry, spine[2]);
+    link(entry, spine[3]);
+    STALL_ZS.forEach((sz, k) => {
+      link(spine[k], add(-36.3, sz, `${south ? 'south_' : ''}stall_door_${k}` as StallDoorId));
+    });
+  }
+  return nodes;
+}
+
 export interface MachineSlotTransform {
   x: number;
   z: number;
@@ -188,6 +231,20 @@ function toAnnexLayout(x: number, z: number, south: boolean): { x: number; z: nu
   const rootZ = SOUTH_RESTROOM_ANNEX_BOUNDS.minZ + RESTROOM_ANNEX_BOUNDS.maxX;
   return { x: rootZ - z, z: x - rootX };
 }
+
+/** Maps a shared West-annex layout point into world XZ (inverse of toAnnexLayout). */
+function fromAnnexLayout(x: number, z: number, south: boolean): { x: number; z: number } {
+  if (!south) return { x, z };
+  const rootX = SOUTH_RESTROOM_ANNEX_BOUNDS.minX - RESTROOM_ANNEX_BOUNDS.minZ;
+  const rootZ = SOUTH_RESTROOM_ANNEX_BOUNDS.minZ + RESTROOM_ANNEX_BOUNDS.maxX;
+  return { x: z + rootX, z: rootZ - x };
+}
+
+/** Doorway centres of the two outer restroom doors. */
+const OUTER_DOORWAY_CENTERS = {
+  restroom_door: { x: -31.0, z: -10.5 },
+  south_restroom_door: { x: -1.0, z: 23.0 },
+} as const;
 
 export interface PlayerStallState {
   insideStall: boolean;
@@ -500,6 +557,13 @@ interface InteractiveDoorEntry {
   openAngle: number;
   currentAngle: number;
   isOpen: boolean;
+  /** Outer doors: the player's own open/close choice (NPC traffic may also hold it open). */
+  playerOpen: boolean;
+  /** Last traffic update saw a customer within OUTER_DOOR_NPC_RADIUS_M (outer doors only). */
+  npcNear: boolean;
+  /** Stall doors: occupied by an NPC; toggles are ignored. */
+  locked: boolean;
+  outer: boolean;
 }
 
 interface PlacedCabinet {
@@ -1483,6 +1547,10 @@ export class ArcadeWorld {
       openAngle: -Math.PI * 0.52,
       currentAngle: 0,
       isOpen: false,
+      playerOpen: false,
+      npcNear: false,
+      locked: false,
+      outer: true,
     });
 
     // Flush "RESTROOM" sign on interior face of West exterior wall (x = -31.0)
@@ -1933,6 +2001,10 @@ export class ArcadeWorld {
           openAngle: -Math.PI * 0.5, // swings outward into +X corridor without colliding with neighbors
           currentAngle: 0,
           isOpen: false,
+          playerOpen: false,
+          npcNear: false,
+          locked: false,
+          outer: false,
         });
       }
     }
@@ -2981,6 +3053,11 @@ export class ArcadeWorld {
     }));
   }
 
+  /** Customer-only graph: the arcade graph plus the restroom nodes. Never give this to guards. */
+  getCustomerNavigationGraph(): WaypointNode[] {
+    return createCustomerNavigationGraph();
+  }
+
   getBlackjackTableObject(index = 0): THREE.Object3D {
     return index === 1 ? this.secondBlackjackTable : this.blackjackTable;
   }
@@ -3016,9 +3093,75 @@ export class ArcadeWorld {
   toggleDoor(id: DoorInteractableId): boolean {
     const entry = this.doors.get(id);
     if (!entry) return false;
-    entry.isOpen = !entry.isOpen;
+    if (entry.locked) return entry.isOpen;
+    if (entry.outer) {
+      // A player choice; a customer walking through may still hold it open.
+      entry.playerOpen = !entry.playerOpen;
+      entry.isOpen = resolveOuterDoorOpen({
+        playerOpen: entry.playerOpen,
+        npcNear: entry.npcNear,
+        playerInSwing: false,
+        currentlyOpen: entry.isOpen,
+      });
+    } else {
+      entry.isOpen = !entry.isOpen;
+    }
     this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
     return entry.isOpen;
+  }
+
+  /** NPC stall use: opens or closes a stall door and sets its occupied lock. */
+  setStallDoorState(id: StallDoorId, open: boolean, locked: boolean): void {
+    const entry = this.doors.get(id);
+    if (!entry) return;
+    entry.isOpen = open;
+    entry.locked = locked;
+    this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
+  }
+
+  isDoorLocked(id: DoorInteractableId): boolean {
+    return this.doors.get(id)?.locked ?? false;
+  }
+
+  getLockedDoors(): ReadonlySet<DoorInteractableId> {
+    const locked = new Set<DoorInteractableId>();
+    for (const entry of this.doors.values()) if (entry.locked) locked.add(entry.id);
+    return locked;
+  }
+
+  /** World XZ centre of a stall door's closed leaf. */
+  getStallDoorCenter(id: StallDoorId): { x: number; z: number } {
+    const south = id.startsWith('south_');
+    const k = Number(id.slice(-1));
+    return fromAnnexLayout(STALL_CENTER_X + 0.72, STALL_ZS[k], south);
+  }
+
+  /**
+   * Customer traffic for the outer restroom doors: a customer within 2.0 m of
+   * the doorway centre holds the door open, and an open door never closes
+   * while the player stands within 1.2 m. Guards are never passed in, so they
+   * cannot open a door; they only read the live door state through canWalk.
+   */
+  updateRestroomDoorTraffic(
+    agents: readonly { x: number; z: number }[],
+    player: { x: number; z: number },
+  ): void {
+    for (const [id, center] of Object.entries(OUTER_DOORWAY_CENTERS)) {
+      const entry = this.doors.get(id as DoorInteractableId);
+      if (!entry) continue;
+      entry.npcNear = agents.some(a =>
+        Math.hypot(a.x - center.x, a.z - center.z) <= OUTER_DOOR_NPC_RADIUS_M);
+      const open = resolveOuterDoorOpen({
+        playerOpen: entry.playerOpen,
+        npcNear: entry.npcNear,
+        playerInSwing:
+          Math.hypot(player.x - center.x, player.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M,
+        currentlyOpen: entry.isOpen,
+      });
+      if (open === entry.isOpen) continue;
+      entry.isOpen = open;
+      this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
+    }
   }
 
   getPlayerStallState(pos: { x: number; z: number }): PlayerStallState {
@@ -3170,6 +3313,7 @@ export class ArcadeWorld {
     return this.interactables.update(this.camera, state, LOCAL_PLAYER_ID, {
       ...context,
       doorOpenStates: this.getDoorOpenStates(),
+      lockedDoors: this.getLockedDoors(),
     });
   }
 

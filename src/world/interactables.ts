@@ -107,6 +107,8 @@ export interface InteractableHit {
 export interface InteractableContext {
   occupiedMachines?: ReadonlySet<string>;
   doorOpenStates?: Readonly<Partial<Record<DoorInteractableId, boolean>>>;
+  /** Stall doors occupied by an NPC: shown as occupied and not actionable. */
+  lockedDoors?: ReadonlySet<DoorInteractableId>;
   rouletteSpinning?: boolean;
   diceRolling?: boolean;
 }
@@ -474,6 +476,9 @@ export class InteractableManager {
     }
 
     if (isDoorInteractableId(id)) {
+      if (context?.lockedDoors?.has(id)) {
+        return { id, prompt: 'Stall Occupied', actionable: false };
+      }
       const isOpen = context?.doorOpenStates?.[id] ?? false;
       const doorLabel =
         id.endsWith('restroom_door') ? 'Restroom Door' : 'Stall Door';

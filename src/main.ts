@@ -126,7 +126,8 @@ import {
   type RouletteSeatId,
   type SlotInteractableId,
 } from './world/interactables';
-import { NpcManager } from './world/npcs';
+import { NpcManager, type NpcRestroomContext } from './world/npcs';
+import { STALL_DOOR_PLAYER_CLEAR_M, StallOccupancy, type StallDoorId } from './world/restroomTraffic';
 import { RouletteTable3D } from './world/rouletteTable3d';
 import { ArcadeWorld } from './world/scene';
 import { SeatedTableController } from './world/seatedTable';
@@ -570,6 +571,20 @@ async function bootstrap(): Promise<void> {
   let rouletteTable3d: RouletteTable3D | null = null;
   let npcManager: NpcManager | null = null;
   let guards: SecurityGuardManager | null = null;
+  // Customer stall use: which stalls NPCs have reserved or locked, and the player's stall.
+  const stallOccupancy = new StallOccupancy();
+  const npcRestroom: NpcRestroomContext = {
+    occupancy: stallOccupancy,
+    canCloseStall: (id) => {
+      if (!world) return false;
+      const pos = world.getPlayerPosition();
+      const stall = world.getPlayerStallState(pos);
+      if (stall.insideStall && stall.doorId === id) return false;
+      const door = world.getStallDoorCenter(id);
+      return Math.hypot(pos.x - door.x, pos.z - door.z) > STALL_DOOR_PLAYER_CLEAR_M;
+    },
+    setStallDoor: (id, open, locked) => world?.setStallDoorState(id, open, locked),
+  };
 
   // V2C-3B stealth overlays: one session per play, resolved exactly once.
   let stealth: {
@@ -1453,10 +1468,11 @@ async function bootstrap(): Promise<void> {
   rouletteTable3d = new RouletteTable3D(world.getRouletteTableObject());
   rouletteTable3d.registerDirectInteractables(world.getInteractableManager());
   world.getDiceTable().registerDirectInteractables(world.getInteractableManager());
+  // Customers get the restroom nodes; guards keep the arcade graph and never enter.
   npcManager = await NpcManager.create(
     world.getScene(),
     world.assetRegistry,
-    world.getNavigationGraph(),
+    world.getCustomerNavigationGraph(),
     world.getCabinetAnchors(),
     world.getLoanSharkObject(),
   );
@@ -1724,6 +1740,11 @@ async function bootstrap(): Promise<void> {
     }
 
     if (isDoorInteractableId(hitId)) {
+      if (world?.isDoorLocked(hitId)) {
+        sound.playLose();
+        hud.showToast("Occupied! Someone's in there.", 2500);
+        return;
+      }
       sound.playUiClick();
       world?.toggleDoor(hitId);
       return;
@@ -2261,7 +2282,15 @@ async function bootstrap(): Promise<void> {
       lounge.update(dt);
       blackjackTable3d?.update(dt);
       rouletteTable3d?.update(dt);
-      npcManager?.update(dt, activeCabinetSlotId ?? activeMachineId);
+      if (npcManager) {
+        const playerStall = world.getPlayerStallState(world.getPlayerPosition());
+        // insideStall always names a stall door, never an outer one.
+        stallOccupancy.setPlayerStall(
+          playerStall.insideStall ? (playerStall.doorId as StallDoorId | null) : null,
+        );
+        world.updateRestroomDoorTraffic(npcManager.getAgents(), world.getPlayerPosition());
+        npcManager.update(dt, activeCabinetSlotId ?? activeMachineId, npcRestroom);
+      }
 
       currentHit = world.update(
         dt,

@@ -35,6 +35,7 @@ import {
   CLAW_MACHINE_PLACEMENTS,
   MANAGER_BOOTH_BOUNDS,
   createArcadeNavigationGraph,
+  createCustomerNavigationGraph,
   RESTROOM_ANNEX_BOUNDS,
   SOUTH_RESTROOM_ANNEX_BOUNDS,
   ROOM_DEPTH,
@@ -1208,11 +1209,12 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       buildRoomShell: (s: THREE.Scene, p: unknown, i: InteractableManager) => void;
       buildZonePartitions: (s: THREE.Scene, p: unknown, i: InteractableManager, d: Map<string, unknown>) => void;
       populateArcade: (s: THREE.Scene, p: unknown, a: AssetRegistry, i: InteractableManager,
-        q: QuotaBoard, d: Map<string, unknown>) => Promise<unknown>;
+        q: QuotaBoard, d: Map<string, unknown>) => Promise<{ cabinetAnchors: CabinetAnchor[] }>;
     };
     worldClass.buildRoomShell(scene, physicsStub, interactables);
     worldClass.buildZonePartitions(scene, physicsStub, interactables, doors);
-    await worldClass.populateArcade(scene, physicsStub, assets, interactables, quotaBoard, doors);
+    const { cabinetAnchors } =
+      await worldClass.populateArcade(scene, physicsStub, assets, interactables, quotaBoard, doors);
     scene.updateMatrixWorld(true);
     quotaBoard.dispose();
     const world = Object.assign(Object.create(ArcadeWorld.prototype), {
@@ -1224,7 +1226,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       quotaBoard: { update: vi.fn() },
       interactables: { update: vi.fn(() => null) },
     }) as ArcadeWorld;
-    return { staticBoxes, interactables, register, instantiateSpy, doors, world };
+    return { staticBoxes, interactables, register, instantiateSpy, doors, world, cabinetAnchors };
   }
 
   it('places claw_machine_0..2 in the Lobby, Prize corner and South Lounge as solid, sight-blocking, interactable cabinets clear of every nav edge, and every arcade nav edge passes canWalk', async () => {
@@ -1532,6 +1534,173 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       camera.lookAt(TOKEN_TAP_BAR_LAYOUT.bartenderX, 1.5, TOKEN_TAP_BAR_LAYOUT.bartenderZ);
       camera.updateMatrixWorld();
       expect(interactables.update(camera, createInitialState(), LOCAL_PLAYER_ID)?.id).toBe('bartender');
+    } finally {
+      mockDoc.restore();
+    }
+  });
+  it('customer restroom nav: every edge passes canWalk with all restroom doors open; closed stall and outer doors block S_k -> T_k and the entry', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { interactables, doors, cabinetAnchors } = await buildArcade();
+      expect(cabinetAnchors).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
+      const graph = createCustomerNavigationGraph();
+      const setDoor = (id: string, open: boolean) => {
+        const entry = doors.get(id);
+        entry.pivot.rotation.y = open ? entry.openAngle : entry.closedAngle;
+        entry.pivot.updateMatrixWorld(true);
+      };
+      for (const id of doors.keys()) setDoor(id, true);
+      graph.forEach((node, i) => {
+        for (const j of node.neighbors) {
+          if (j < i) continue;
+          expect(interactables.canWalk(node, graph[j]), `edge ${i} -> ${j}`).toBe(true);
+        }
+      });
+
+      const t2 = graph.findIndex(n => n.stallId === 'stall_door_2');
+      const s2 = graph[t2].neighbors[0];
+      setDoor('stall_door_2', false);
+      expect(interactables.canWalk(graph[s2], graph[t2])).toBe(false);
+      for (const k of [0, 1, 2, 3, 4]) {
+        for (const prefix of ['', 'south_']) {
+          const id = `${prefix}stall_door_${k}`;
+          setDoor(id, false);
+          const t = graph.findIndex(n => n.stallId === id);
+          expect(interactables.canWalk(graph[graph[t].neighbors[0]], graph[t]), id).toBe(false);
+        }
+      }
+
+      const westE = graph[26].neighbors.find(j => j >= 37)!;
+      const southE = graph[15].neighbors.find(j => j >= 37)!;
+      setDoor('restroom_door', false);
+      expect(interactables.canWalk(graph[26], graph[westE])).toBe(false);
+      setDoor('south_restroom_door', false);
+      expect(interactables.canWalk(graph[15], graph[southE])).toBe(false);
+
+      // Routes snap to the nearest node: no cabinet spot is nearer a restroom node than an arcade one.
+      for (const anchor of cabinetAnchors) {
+        let best = 0;
+        graph.forEach((n, i) => {
+          const d = Math.hypot(n.x - anchor.position.x, n.z - anchor.position.z);
+          if (d < Math.hypot(graph[best].x - anchor.position.x, graph[best].z - anchor.position.z)) best = i;
+        });
+        expect(graph[best].zone, anchor.slotId).toBeUndefined();
+        // A customer playing a cabinet never holds an outer restroom door open.
+        expect(Math.hypot(anchor.position.x + 31.0, anchor.position.z + 10.5), anchor.slotId).toBeGreaterThan(2.0);
+        expect(Math.hypot(anchor.position.x + 1.0, anchor.position.z - 23.0), anchor.slotId).toBeGreaterThan(2.0);
+      }
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('a locked stall ignores toggles, keeps its collider on, reports Stall Occupied, and unlocks', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { interactables, doors, world } = await buildArcade();
+      const physics = (world as unknown as { physics: { setColliderEnabled: ReturnType<typeof vi.fn> } }).physics;
+      const entry = doors.get('stall_door_1');
+      world.toggleDoor('stall_door_1');
+      expect(world.getDoorOpenStates().stall_door_1).toBe(true);
+      world.setStallDoorState('stall_door_1', false, true);
+      expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, true);
+      expect(world.isDoorLocked('stall_door_1')).toBe(true);
+      expect([...world.getLockedDoors()]).toEqual(['stall_door_1']);
+      physics.setColliderEnabled.mockClear();
+      expect(world.toggleDoor('stall_door_1')).toBe(false);
+      expect(world.getDoorOpenStates().stall_door_1).toBe(false);
+      expect(physics.setColliderEnabled).not.toHaveBeenCalledWith(entry.collider, false);
+
+      // ArcadeWorld.update forwards the locked set to the interactables context.
+      Object.assign(world, { cameraOverride: false });
+      world.update(0.016, createInitialState());
+      const stubUpdate = (world as unknown as { interactables: { update: ReturnType<typeof vi.fn> } }).interactables.update;
+      expect(stubUpdate.mock.calls.at(-1)?.[3]?.lockedDoors?.has('stall_door_1')).toBe(true);
+
+      // The real prompt on the door leaf.
+      const center = world.getStallDoorCenter('stall_door_1');
+      expect(center.x).toBeCloseTo(-35.93, 5);
+      expect(center.z).toBeCloseTo(-12.9, 5);
+      const camera = new THREE.PerspectiveCamera();
+      camera.position.set(center.x + 1.3, 1.5, center.z);
+      camera.lookAt(center.x, 1.2, center.z);
+      camera.updateMatrixWorld();
+      entry.pivot.rotation.y = entry.closedAngle;
+      entry.pivot.updateMatrixWorld(true);
+      const state = createInitialState();
+      expect(interactables.update(camera, state, LOCAL_PLAYER_ID, {
+        doorOpenStates: world.getDoorOpenStates(), lockedDoors: world.getLockedDoors(),
+      })).toEqual({ id: 'stall_door_1', prompt: 'Stall Occupied', actionable: false });
+      expect(interactables.update(camera, state, LOCAL_PLAYER_ID, {
+        doorOpenStates: world.getDoorOpenStates(), lockedDoors: new Set(),
+      })?.prompt).toBe('[E] Open Stall Door');
+
+      world.setStallDoorState('stall_door_1', true, false);
+      expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, false);
+      expect(world.isDoorLocked('stall_door_1')).toBe(false);
+      expect(world.getLockedDoors().size).toBe(0);
+      expect(world.toggleDoor('stall_door_1')).toBe(false);
+
+      const south = world.getStallDoorCenter('south_stall_door_3');
+      expect(south.x).toBeCloseTo(-9.1 + 9.5, 5);
+      expect(south.z).toBeCloseTo(-8 + 35.93, 5);
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('updateRestroomDoorTraffic opens the outer door for a nearby customer, closes it after, never on the player, and respects a player-opened door', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { doors, world } = await buildArcade();
+      const physics = (world as unknown as { physics: { setColliderEnabled: ReturnType<typeof vi.fn> } }).physics;
+      const entry = doors.get('restroom_door');
+      const southEntry = doors.get('south_restroom_door');
+      const far = { x: 0, z: 0 };
+      const open = () => world.getDoorOpenStates().restroom_door;
+
+      world.updateRestroomDoorTraffic([{ x: -29.5, z: -10.5 }], far);
+      expect(open()).toBe(true);
+      expect(world.getDoorOpenStates().south_restroom_door).toBe(false);
+      expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, false);
+      physics.setColliderEnabled.mockClear();
+      world.updateRestroomDoorTraffic([{ x: -29.6, z: -10.5 }], far);
+      expect(physics.setColliderEnabled).not.toHaveBeenCalled(); // only on change
+
+      world.updateRestroomDoorTraffic([{ x: -20, z: -10.5 }], far);
+      expect(open()).toBe(false);
+      expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, true);
+
+      // The player in the swing keeps an NPC-opened door open until they step clear.
+      world.updateRestroomDoorTraffic([{ x: -30, z: -10.5 }], far);
+      expect(open()).toBe(true);
+      const inSwing = { x: -31.0, z: -9.5 };
+      world.updateRestroomDoorTraffic([], inSwing);
+      expect(open()).toBe(true);
+      world.updateRestroomDoorTraffic([], { x: -30.5, z: -10.5 });
+      expect(open()).toBe(true);
+      world.updateRestroomDoorTraffic([], far);
+      expect(open()).toBe(false);
+      // ...but standing in the swing never opens a closed door.
+      world.updateRestroomDoorTraffic([], inSwing);
+      expect(open()).toBe(false);
+
+      // A player-opened door stays open with no traffic; the player can close it again.
+      expect(world.toggleDoor('restroom_door')).toBe(true);
+      world.updateRestroomDoorTraffic([], far);
+      expect(open()).toBe(true);
+      expect(world.toggleDoor('restroom_door')).toBe(false);
+      world.updateRestroomDoorTraffic([], far);
+      expect(open()).toBe(false);
+      expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, true);
+
+      // South doorway centre is (-1.0, 23.0).
+      world.updateRestroomDoorTraffic([{ x: -1.0, z: 21.5 }], far);
+      expect(world.getDoorOpenStates().south_restroom_door).toBe(true);
+      expect(open()).toBe(false);
+      expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(southEntry.collider, false);
+      world.updateRestroomDoorTraffic([{ x: -1.0, z: 20.5 }], far);
+      expect(world.getDoorOpenStates().south_restroom_door).toBe(false);
     } finally {
       mockDoc.restore();
     }

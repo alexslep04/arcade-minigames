@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { MachineId } from '../../src/sim/types';
 import { AssetRegistry } from '../../src/world/assets';
-import type { MachineSlotInteractableId } from '../../src/world/interactables';
+import { InteractableManager, type MachineSlotInteractableId } from '../../src/world/interactables';
+import { ALL_STALL_DOOR_IDS, StallOccupancy } from '../../src/world/restroomTraffic';
 import {
   CUSTOMER_NPC_COUNT,
   NpcManager,
@@ -16,6 +17,7 @@ import {
   CLAW_MACHINE_PLACEMENTS,
   MANAGER_BOOTH_BOUNDS,
   createArcadeNavigationGraph,
+  createCustomerNavigationGraph,
   type CabinetAnchor,
 } from '../../src/world/scene';
 
@@ -616,5 +618,218 @@ describe('NpcManager', () => {
     manager.dispose();
     expect(scene.children).toHaveLength(0);
     expect(manager.getAgents()).toHaveLength(0);
+  });
+});
+
+describe('V2C-3B customer restroom visits (Task 8)', () => {
+  const graph = () => createCustomerNavigationGraph();
+  const finalTarget = (npc: { targetX: number; targetZ: number; path: WaypointXZ[] }) =>
+    npc.path.length > 0 ? npc.path[npc.path.length - 1] : { x: npc.targetX, z: npc.targetZ };
+  const nodeAt = (nodes: ReturnType<typeof graph>, p: { x: number; z: number }) =>
+    nodes.find(n => Math.hypot(n.x - p.x, n.z - p.z) < 1e-6);
+
+  function restroomCtx(occupancy = new StallOccupancy(), canClose = () => true) {
+    const setStallDoor = vi.fn();
+    const canCloseStall = vi.fn(canClose);
+    return { occupancy, canCloseStall, setStallDoor };
+  }
+
+  /** Steps until `done` holds (or a step budget runs out). */
+  function runUntil(step: () => void, done: () => boolean, max = 4000) {
+    for (let i = 0; i < max && !done(); i++) step();
+    return done();
+  }
+
+  it('createCustomerNavigationGraph adds 22 tagged restroom nodes, symmetric, leaving the base 37 untouched except two links', () => {
+    const nodes = graph();
+    const base = createArcadeNavigationGraph();
+    expect(nodes).toHaveLength(59);
+    nodes.forEach((n, i) => {
+      for (const j of n.neighbors) {
+        expect(nodes[j].neighbors, `${i} <-> ${j}`).toContain(i);
+      }
+    });
+    for (let i = 0; i < 37; i++) {
+      expect(nodes[i].x).toBe(base[i].x);
+      expect(nodes[i].z).toBe(base[i].z);
+      expect(nodes[i].zone).toBeUndefined();
+      const extra = nodes[i].neighbors.filter(j => !base[i].neighbors.includes(j));
+      expect(nodes[i].neighbors.slice(0, base[i].neighbors.length)).toEqual(base[i].neighbors);
+      if (i === 26 || i === 15) expect(extra).toHaveLength(1);
+      else expect(extra, `node ${i}`).toHaveLength(0);
+    }
+    const restroom = nodes.slice(37);
+    expect(restroom.every(n => n.zone === 'west_restroom' || n.zone === 'south_restroom')).toBe(true);
+    expect(restroom.filter(n => n.zone === 'west_restroom')).toHaveLength(11);
+    const westE = nodes[nodes[26].neighbors.find(j => j >= 37)!];
+    const southE = nodes[nodes[15].neighbors.find(j => j >= 37)!];
+    expect(westE).toMatchObject({ x: -32.2, z: -10.5, zone: 'west_restroom' });
+    expect(southE.x).toBeCloseTo(-1.0, 6);
+    expect(southE.z).toBeCloseTo(24.2, 6);
+    expect(southE.zone).toBe('south_restroom');
+    const stallIds = restroom.filter(n => n.stallId).map(n => n.stallId);
+    expect(new Set(stallIds).size).toBe(10);
+    expect([...stallIds].sort()).toEqual([...ALL_STALL_DOOR_IDS].sort());
+    for (const t of restroom.filter(n => n.stallId)) expect(t.neighbors).toHaveLength(1);
+    const t2 = restroom.find(n => n.stallId === 'south_stall_door_2')!;
+    expect(t2.x).toBeCloseTo(-11.0 + 9.5, 6);
+    expect(t2.z).toBeCloseTo(28.3, 6);
+    // The guard graph is still the 37-node arcade graph.
+    expect(base).toHaveLength(37);
+    expect(base.some(n => 'zone' in n)).toBe(false);
+  });
+
+  it('a forced visit reserves and opens a stall, walks to it, locks it while using it, then unlocks and leaves for a non-restroom node', () => {
+    const nodes = graph();
+    const ctx = restroomCtx();
+    const npc = createCustomerNpcState('npc-wc', nodes[26].x, nodes[26].z);
+    npc.activity = 'lounging';
+    const rng = () => 0;
+    stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, ctx);
+    expect(npc.targetStallId).toBe('stall_door_0');
+    expect(ctx.occupancy.holderOf('stall_door_0')).toBe('npc-wc');
+    expect(ctx.setStallDoor).toHaveBeenCalledWith('stall_door_0', true, false);
+    const t0 = nodes.find(n => n.stallId === 'stall_door_0')!;
+    expect(finalTarget(npc)).toEqual({ x: t0.x, z: t0.z });
+
+    expect(runUntil(() => stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, ctx),
+      () => npc.activity === 'using_stall')).toBe(true);
+    expect(Math.hypot(npc.x - t0.x, npc.z - t0.z)).toBeLessThan(0.2);
+    expect(ctx.setStallDoor).toHaveBeenLastCalledWith('stall_door_0', false, true);
+    expect(ctx.canCloseStall).toHaveBeenCalledWith('stall_door_0');
+    expect(ctx.occupancy.isLocked('stall_door_0')).toBe(true);
+    expect(npc.distracted).toBe(true);
+    expect(npc.stateTimer).toBe(6);
+    expect(npc.yaw).toBeCloseTo(Math.PI / 2, 5); // facing the door (+X in the West annex)
+
+    let elapsed = 0;
+    expect(runUntil(() => { stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, ctx); elapsed += 0.1; },
+      () => npc.activity !== 'using_stall')).toBe(true);
+    expect(elapsed).toBeGreaterThan(5.95);
+    expect(elapsed).toBeLessThan(6.15); // rollStallSeconds(() => 0) = 6 s
+    expect(ctx.setStallDoor).toHaveBeenLastCalledWith('stall_door_0', true, false);
+    expect(ctx.occupancy.isLocked('stall_door_0')).toBe(false);
+    expect(ctx.occupancy.holderOf('stall_door_0')).toBeNull();
+    expect(npc.targetStallId).toBeNull();
+    expect(npc.activity).toBe('roaming');
+    expect(npc.distracted).toBe(false);
+    const dest = nodeAt(nodes, finalTarget(npc));
+    expect(dest).toBeDefined();
+    expect(dest!.zone).toBeUndefined();
+  });
+
+  it('leaves without ever locking when the player takes the reserved stall first', () => {
+    const nodes = graph();
+    const ctx = restroomCtx();
+    const npc = createCustomerNpcState('npc-wc', nodes[26].x, nodes[26].z);
+    npc.activity = 'lounging';
+    const rng = () => 0;
+    stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, ctx);
+    expect(npc.targetStallId).toBe('stall_door_0');
+    ctx.occupancy.setPlayerStall('stall_door_0');
+    expect(runUntil(() => stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, ctx),
+      () => npc.targetStallId === null)).toBe(true);
+    expect(npc.activity).toBe('roaming');
+    expect(ctx.setStallDoor).not.toHaveBeenCalledWith('stall_door_0', false, true);
+    expect(ctx.occupancy.holderOf('stall_door_0')).toBeNull();
+    expect(nodeAt(nodes, finalTarget(npc))?.zone).toBeUndefined();
+  });
+
+  it('never locks a stall when canCloseStall is false (player at the door)', () => {
+    const nodes = graph();
+    const ctx = restroomCtx(new StallOccupancy(), () => false);
+    const npc = createCustomerNpcState('npc-wc', nodes[26].x, nodes[26].z);
+    npc.activity = 'lounging';
+    const rng = () => 0;
+    stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, ctx);
+    expect(runUntil(() => stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, ctx),
+      () => npc.targetStallId === null)).toBe(true);
+    expect(ctx.canCloseStall).toHaveBeenCalledWith('stall_door_0');
+    expect(npc.activity).not.toBe('using_stall');
+    expect(ctx.setStallDoor).not.toHaveBeenCalledWith(expect.anything(), false, true);
+    expect(ctx.occupancy.isLocked('stall_door_0')).toBe(false);
+    expect(ctx.occupancy.holderOf('stall_door_0')).toBeNull();
+  });
+
+  it('random roaming over 500 seeded picks never targets a restroom node, and without a restroom context never visits', () => {
+    const nodes = graph();
+    let seed = 7;
+    const rng = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const npc = createCustomerNpcState('npc-r', nodes[0].x, nodes[0].z);
+    for (let i = 0; i < 500; i++) {
+      npc.activity = 'lounging';
+      npc.stateTimer = 0;
+      stepNpcAgent(npc, 0.01, nodes, [], null, undefined, rng);
+      const dest = nodeAt(nodes, finalTarget(npc));
+      expect(dest, `pick ${i}`).toBeDefined();
+      expect(dest!.zone, `pick ${i}`).toBeUndefined();
+      expect(npc.targetStallId).toBeNull();
+      const next = nodes.indexOf(dest!);
+      npc.x = nodes[next].x;
+      npc.z = nodes[next].z;
+    }
+  });
+
+  it('NpcManager spawns only on non-restroom nodes, passes its rng and restroom context, and turnToward releases a reservation but never disturbs a stall user', async () => {
+    const nodes = graph();
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), nodes, [], null, () => 0.5);
+    const agents = manager.getAgents();
+    for (const a of agents) {
+      const spawnNode = nodes.find(n => Math.hypot(n.x - a.x, n.z - a.z) < 0.5);
+      expect(spawnNode?.zone).toBeUndefined();
+      expect(a.x).toBeGreaterThan(-31); // nobody starts inside a restroom annex
+      expect(a.z).toBeLessThan(23);
+    }
+
+    const ctx = restroomCtx();
+    const [walker, user] = agents as unknown as Array<ReturnType<typeof createCustomerNpcState>>;
+    Object.assign(walker, { x: nodes[26].x, z: nodes[26].z, activity: 'lounging', stateTimer: 0 });
+    let forced = true;
+    const managerRng = vi.fn(() => (forced ? 0 : 0.5));
+    (manager as unknown as { rng: () => number }).rng = managerRng;
+    manager.update(0.05, null, ctx);
+    expect(managerRng).toHaveBeenCalled();
+    forced = false;
+    expect(walker.targetStallId).not.toBeNull();
+    const reserved = walker.targetStallId!;
+    expect(ctx.occupancy.holderOf(reserved)).toBe(walker.id);
+    manager.turnToward(walker.id, new THREE.Vector3(0, 1.6, 0));
+    expect(walker.targetStallId).toBeNull();
+    expect(ctx.occupancy.holderOf(reserved)).toBeNull();
+    expect(walker.activity).toBe('lounging');
+
+    ctx.occupancy.reserve('stall_door_3', user.id);
+    ctx.occupancy.occupy('stall_door_3', user.id);
+    Object.assign(user, { activity: 'using_stall', targetStallId: 'stall_door_3', stateTimer: 5, yaw: 1.2, distracted: true });
+    manager.turnToward(user.id, new THREE.Vector3(0, 1.6, 0));
+    expect(user.activity).toBe('using_stall');
+    expect(user.yaw).toBe(1.2);
+    expect(ctx.occupancy.isLocked('stall_door_3')).toBe(true);
+    manager.dispose();
+  });
+
+  it('findWitness and findPickpocketTarget ignore a using_stall NPC that faces the player', async () => {
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), graph(), [], null, () => 0.5);
+    const [npc] = manager.getAgents() as unknown as Array<ReturnType<typeof createCustomerNpcState>>;
+    const only = (a: { id: string }) => a.id === npc.id;
+    const world = new InteractableManager();
+    Object.assign(npc, { x: 0, z: 0, yaw: 0, activity: 'roaming', distracted: false });
+    const eye = new THREE.Vector3(0, 1.65, 4);
+    expect(manager.findWitness(eye, world, undefined, only)).toBe(npc.id);
+    npc.activity = 'using_stall';
+    expect(manager.findWitness(eye, world, undefined, only)).toBeNull();
+
+    // Pickpocket: player behind the NPC, both facing +Z.
+    Object.assign(npc, { activity: 'roaming' });
+    const others = new Set(manager.getAgents().filter(a => a.id !== npc.id).map(a => a.id));
+    const behind = new THREE.Vector3(0, 1.65, -1);
+    const forward = new THREE.Vector3(0, 0, 1);
+    expect(manager.findPickpocketTarget(behind, forward, world, others)?.id).toBe(npc.id);
+    npc.activity = 'using_stall';
+    expect(manager.findPickpocketTarget(behind, forward, world, others)).toBeNull();
+    manager.dispose();
   });
 });

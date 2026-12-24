@@ -1,0 +1,88 @@
+/**
+ * Pure restroom-traffic rules: stall occupancy, the outer door auto-open rule
+ * and stall-visit rolls. No three.js, no DOM.
+ */
+
+export type StallDoorId = `${'' | 'south_'}stall_door_${0 | 1 | 2 | 3 | 4}`;
+
+export const ALL_STALL_DOOR_IDS: readonly StallDoorId[] = [
+  'stall_door_0', 'stall_door_1', 'stall_door_2', 'stall_door_3', 'stall_door_4',
+  'south_stall_door_0', 'south_stall_door_1', 'south_stall_door_2', 'south_stall_door_3', 'south_stall_door_4',
+];
+
+/** Chance per destination pick that a customer heads for a stall. */
+export const RESTROOM_VISIT_CHANCE = 0.12;
+/** A customer within this distance of a doorway centre holds the outer door open. */
+export const OUTER_DOOR_NPC_RADIUS_M = 2.0;
+/** An open outer door never closes while the player is this close to the doorway centre. */
+export const OUTER_DOOR_PLAYER_CLEAR_M = 1.2;
+/** An NPC never closes a stall door while the player is this close to its centre. */
+export const STALL_DOOR_PLAYER_CLEAR_M = 0.9;
+
+export function rollStallSeconds(rng: () => number): number {
+  return 6 + rng() * 9;
+}
+
+export function resolveOuterDoorOpen(i: {
+  playerOpen: boolean;
+  npcNear: boolean;
+  playerInSwing: boolean;
+  currentlyOpen: boolean;
+}): boolean {
+  return i.playerOpen || i.npcNear || (i.currentlyOpen && i.playerInSwing);
+}
+
+/** Tracks which NPC has reserved or is occupying each stall, and the player's stall. */
+export class StallOccupancy {
+  private playerStall: StallDoorId | null = null;
+  private readonly holders = new Map<StallDoorId, string>();
+  private readonly occupied = new Set<StallDoorId>();
+
+  setPlayerStall(id: StallDoorId | null): void {
+    this.playerStall = id;
+  }
+
+  /** Not reserved, not occupied, not the player's. */
+  freeStalls(): StallDoorId[] {
+    return ALL_STALL_DOOR_IDS.filter(id => id !== this.playerStall && !this.holders.has(id));
+  }
+
+  pickFree(rng: () => number): StallDoorId | null {
+    const free = this.freeStalls();
+    if (free.length === 0) return null;
+    return free[Math.min(free.length - 1, Math.floor(rng() * free.length))];
+  }
+
+  reserve(id: StallDoorId, npcId: string): boolean {
+    if (id === this.playerStall || this.holders.has(id)) return false;
+    this.holders.set(id, npcId);
+    return true;
+  }
+
+  /** Only the reserving NPC may occupy, and never the player's stall. */
+  occupy(id: StallDoorId, npcId: string): boolean {
+    if (id === this.playerStall || this.holders.get(id) !== npcId) return false;
+    this.occupied.add(id);
+    return true;
+  }
+
+  /** Clears a reservation or occupancy held by npcId. */
+  release(id: StallDoorId, npcId: string): void {
+    if (this.holders.get(id) !== npcId) return;
+    this.holders.delete(id);
+    this.occupied.delete(id);
+  }
+
+  /** Occupied by an NPC. */
+  isLocked(id: StallDoorId): boolean {
+    return this.occupied.has(id);
+  }
+
+  lockedIds(): ReadonlySet<StallDoorId> {
+    return new Set(this.occupied);
+  }
+
+  holderOf(id: StallDoorId): string | null {
+    return this.holders.get(id) ?? null;
+  }
+}
