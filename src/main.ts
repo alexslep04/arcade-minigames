@@ -1738,7 +1738,7 @@ async function bootstrap(): Promise<void> {
           const game = new ClawMachineMinigame((grabbed) => {
             forfeited = !grabbed && !inUpdate;
             finish(grabbed);
-          });
+          }, Math.random);
           return {
             mount: (container) => game.mount(container),
             update: (dt) => {
