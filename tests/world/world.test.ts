@@ -1267,10 +1267,18 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
           id: placement.id, prompt: '[E] Play Prize Claw (150 Tickets)', actionable: true,
         });
 
-        // Guards cannot see or walk through the cabinet.
-        const behind = new THREE.Vector3(placement.x, 1.2, placement.z).addScaledVector(front, -0.7);
-        expect(interactables.hasLineOfSight(stand, behind.clone().addScaledVector(front, -0.01)), placement.id).toBe(false);
-        expect(interactables.canWalk(stand, { x: placement.x, z: placement.z }), placement.id).toBe(false);
+        // Guards cannot see or walk across the cabinet. Cast sideways along its local X axis
+        // between open floor points (the back faces a wall, which would block on its own).
+        const side = new THREE.Vector3(Math.cos(placement.rotY), 0, -Math.sin(placement.rotY));
+        const left = new THREE.Vector3(placement.x, 1.2, placement.z).addScaledVector(side, -1.05);
+        const right = new THREE.Vector3(placement.x, 1.2, placement.z).addScaledVector(side, 1.05);
+        expect(interactables.hasLineOfSight(left, right), placement.id).toBe(false);
+        expect(interactables.canWalk(left, right), placement.id).toBe(false);
+        // Without the cabinet the same segment is clear, so the cabinet is what blocks it.
+        interactables.unregister(placement.id);
+        expect(interactables.hasLineOfSight(left, right), `${placement.id} removed`).toBe(true);
+        expect(interactables.canWalk(left, right), `${placement.id} removed`).toBe(true);
+        interactables.register(placement.id, cabinet);
       }
 
       // Every nav-graph edge in the fully built arcade (claws, cabinets, doors, furniture)
@@ -1304,6 +1312,15 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       expect(bounds.max.z).toBeLessThan(0.58);
       expect(bounds.min.y).toBeGreaterThan(0.8);
       expect(bounds.max.y).toBeCloseTo(2.0, 2);
+      // Clear of the gripper column (x = 0) and of every capsule, string and post in the cabinet.
+      expect(bounds.min.x).toBeGreaterThan(0.06);
+      const plushMeshes = new Set(meshes);
+      claw.traverse(o => {
+        if (!(o instanceof THREE.Mesh) || plushMeshes.has(o)) return;
+        const box = new THREE.Box3().setFromObject(o);
+        if (box.getSize(new THREE.Vector3()).x > 1) return; // shell, glass and marquee panels
+        expect(box.intersectsBox(bounds), `${o.geometry.type} at ${o.position.toArray()}`).toBe(false);
+      });
     } finally {
       mockDoc.restore();
     }
