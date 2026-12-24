@@ -102,6 +102,7 @@ import {
   escortStatus,
   pickEscortCabinet,
   pickpocketOutcome,
+  slotNumber,
   pickpocketPrompt,
   shakedownBannerText,
   stallChangeOutcome,
@@ -1168,9 +1169,23 @@ async function bootstrap(): Promise<void> {
     guards?.clearPursuit();
   };
 
-  /** Timer expiry, shift end and restart: a walking escort fails silently. */
-  const forfeitEscort = (): void => {
-    resolveEscort({ baseTickets: 0, completedNaturally: false }, true);
+  /** Lead for a forced end of a playing escort, set only inside forfeitEscort. */
+  let escortForfeitLead: string | undefined;
+
+  /**
+   * Ends a walking or playing escort as a fail: timer expiry (toasted with
+   * `lead`, spec 3.7), shift end and restart (silent).
+   */
+  const forfeitEscort = (lead?: string): void => {
+    if (!escort) return;
+    escortForfeitLead = lead;
+    try {
+      // A playing escort settles through its overlay, exactly once.
+      if (escort.phase === 'playing' && stealth?.mode === 'shakedown') stealth.forfeit();
+      resolveEscort({ baseTickets: 0, completedNaturally: false }, true, lead);
+    } finally {
+      escortForfeitLead = undefined;
+    }
   };
 
   const startShakedown = (guardId: string): void => {
@@ -1215,7 +1230,7 @@ async function bootstrap(): Promise<void> {
     escort = {
       guardId,
       slotId,
-      slotIndex: Number(slotId.slice('cabinet_'.length)),
+      slotIndex: slotNumber(slotId),
       machineId: anchor.machineId,
       target: { x: anchor.position.x, z: anchor.position.z },
       elapsed: 0,
@@ -1254,7 +1269,7 @@ async function bootstrap(): Promise<void> {
           },
         };
       },
-      (result, forced) => resolveEscort(result, forced),
+      (result, forced) => resolveEscort(result, forced, forced ? escortForfeitLead : undefined),
     );
   };
 
@@ -2021,7 +2036,7 @@ async function bootstrap(): Promise<void> {
         type: 'PAY_MACHINE_ENTRY',
         playerId: LOCAL_PLAYER_ID,
         machineId,
-        slotIndex: slotId ? Number(slotId.slice('cabinet_'.length)) : undefined,
+        slotIndex: slotId ? slotNumber(slotId) : undefined,
       });
 
       if (!state.players[LOCAL_PLAYER_ID]?.activeMachine) {
@@ -2397,10 +2412,10 @@ async function bootstrap(): Promise<void> {
     if (state.phase === 'shift' && mode !== 'pause' && mode !== 'title') {
       // Critical timer-expiry ordering: finalize active arcade/casino state before TICK_TIMER hits 0
       if (state.timeRemainingSeconds - dt <= 0) {
-        // Claw cancels and a running shakedown forfeits before the shift settles;
-        // a playing escort settles through its overlay, a walking one here.
+        // The escort (walking or playing) fails with its toast while the shift
+        // still runs; then the claw cancels before the shift settles.
+        forfeitEscort("Shift's over! ");
         forfeitStealth();
-        forfeitEscort();
         if (activeMinigame && activeMachineId) {
           const finishedMachineId = activeMachineId;
           const forced = activeMinigame.forceEnd();
@@ -2469,7 +2484,7 @@ async function bootstrap(): Promise<void> {
           for (const slotId of finishedSlots) {
             applyAction({
               type: 'NPC_MACHINE_SESSION',
-              slotIndex: Number(slotId.slice('cabinet_'.length)),
+              slotIndex: slotNumber(slotId),
             });
           }
         }
@@ -2535,7 +2550,8 @@ async function bootstrap(): Promise<void> {
         const changeHint = wardrobe
           ? stallChangeHint(stall.insideStall, wardrobe, keyLabel(keyBindings.inventory))
           : null;
-        if (changeHint) stallHint = changeHint;
+        // The inventory is locked during an escort, so no change hint.
+        if (changeHint && !escort) stallHint = changeHint;
         currentHit = getStallMirrorHit(stall.insideStall ? stall.doorId : null, currentHit);
         const crime = state.players[LOCAL_PLAYER_ID]?.crime;
         // No pickpocketing while escorted.

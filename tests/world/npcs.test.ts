@@ -1021,4 +1021,39 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     expect(idle.activity).toBe('lounging');
     manager.dispose();
   });
+
+  it('V3A setCabinetAnchors and shooFromCabinet both reset a released player\'s seated-at-machine pose at once', async () => {
+    const anchors: CabinetAnchor[] = SAMPLE_SPOTS.map((s) => ({
+      slotId: s.slotId,
+      machineId: s.machineId,
+      position: new THREE.Vector3(s.x, 0, s.z),
+      facingYaw: s.yaw,
+    }));
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), graph(), anchors, null, () => 0.5);
+    type Entry = { state: ReturnType<typeof createCustomerNpcState>; rig: { leftArm?: THREE.Object3D; rightArm?: THREE.Object3D } };
+    const [entry] = (manager as unknown as { entries: Entry[] }).entries;
+    expect(entry.rig.leftArm).toBeDefined();
+    const playAt = (slotId: MachineSlotInteractableId, machineId: MachineId) => {
+      const spot = SAMPLE_SPOTS.find((s) => s.slotId === slotId)!;
+      Object.assign(entry.state, { activity: 'playing_machine', targetSlotId: slotId, targetMachineId: machineId,
+        x: spot.x, z: spot.z, distracted: true, stateTimer: 30 });
+      manager.update(0.016, null);
+      expect(entry.state.activity).toBe('playing_machine');
+      // The play pose holds both arms forward at the controls.
+      expect(entry.rig.leftArm!.rotation.x).toBeLessThan(-0.3);
+    };
+    const armsReleased = () =>
+      Math.abs(entry.rig.leftArm!.rotation.x) < 0.3 && Math.abs(entry.rig.rightArm!.rotation.x) < 0.3;
+
+    playAt('cabinet_0', 'snake');
+    manager.setCabinetAnchors(anchors);
+    expect(entry.state.activity).toBe('roaming');
+    expect(armsReleased()).toBe(true);
+
+    playAt('cabinet_2', 'pong_blitz');
+    expect(manager.shooFromCabinet('cabinet_2')).toBe(true);
+    expect(entry.state.activity).toBe('roaming');
+    expect(armsReleased()).toBe(true);
+    manager.dispose();
+  });
 });

@@ -135,7 +135,8 @@ export function escortStatus(i: { playerToGuardM: number; elapsedS: number }): '
   return 'walking';
 }
 
-function slotNumber(id: MachineSlotInteractableId): number {
+/** The slot index of a `cabinet_N` id. */
+export function slotNumber(id: MachineSlotInteractableId): number {
   return Number(id.slice('cabinet_'.length));
 }
 

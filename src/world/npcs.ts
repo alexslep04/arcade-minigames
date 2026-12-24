@@ -931,21 +931,7 @@ export class NpcManager {
     }
 
     for (const entry of this.entries) {
-      const { state } = entry;
-      if (
-        state.activity === 'playing_machine' ||
-        (state.activity === 'roaming' && state.targetSlotId !== null)
-      ) {
-        state.activity = 'roaming';
-        state.distracted = false;
-        state.targetSlotId = null;
-        state.targetMachineId = null;
-        if (!pickFreeWaypoint(state, this.waypoints, this.rng)) {
-          state.targetX = state.x;
-          state.targetZ = state.z;
-          state.path = [];
-        }
-      }
+      if (this.isAtOrBoundForMachine(entry.state)) this.releaseMachine(entry);
     }
   }
 
@@ -956,22 +942,32 @@ export class NpcManager {
   shooFromCabinet(slotId: MachineSlotInteractableId): boolean {
     let displaced = false;
     for (const entry of this.entries) {
-      const { state } = entry;
-      if (state.targetSlotId !== slotId) continue;
-      if (state.activity !== 'playing_machine' && state.activity !== 'roaming') continue;
-      state.activity = 'roaming';
-      state.distracted = false;
-      state.targetSlotId = null;
-      state.targetMachineId = null;
-      if (!pickFreeWaypoint(state, this.waypoints, this.rng)) {
-        state.targetX = state.x;
-        state.targetZ = state.z;
-        state.path = [];
-      }
-      this.applyVisualAnimation(entry);
+      if (entry.state.targetSlotId !== slotId || !this.isAtOrBoundForMachine(entry.state)) continue;
+      this.releaseMachine(entry);
       displaced = true;
     }
     return displaced;
+  }
+
+  /** Playing a cabinet, or roaming toward one. */
+  private isAtOrBoundForMachine(state: NpcAgentState): boolean {
+    return state.activity === 'playing_machine' ||
+      (state.activity === 'roaming' && state.targetSlotId !== null);
+  }
+
+  /** Drops the NPC's cabinet, sends it roaming and refreshes its pose at once. */
+  private releaseMachine(entry: NpcEntry): void {
+    const { state } = entry;
+    state.activity = 'roaming';
+    state.distracted = false;
+    state.targetSlotId = null;
+    state.targetMachineId = null;
+    if (!pickFreeWaypoint(state, this.waypoints, this.rng)) {
+      state.targetX = state.x;
+      state.targetZ = state.z;
+      state.path = [];
+    }
+    this.applyVisualAnimation(entry);
   }
 
   /**

@@ -14,6 +14,7 @@ import {
   escortObjectiveText,
   escortStatus,
   pickEscortCabinet,
+  slotNumber,
   pickpocketOutcome,
   pickpocketPrompt,
   shakedownBannerText,
@@ -163,6 +164,11 @@ describe('escort rules', () => {
       { slotId: 'cabinet_1', distance: NaN },
     ])).toBeNull();
     expect(pickEscortCabinet([])).toBeNull();
+  });
+
+  it('slotNumber parses a cabinet_N id', () => {
+    expect(slotNumber('cabinet_0')).toBe(0);
+    expect(slotNumber('cabinet_41')).toBe(41);
   });
 
   it('copy helpers', () => {

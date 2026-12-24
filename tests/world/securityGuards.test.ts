@@ -825,6 +825,67 @@ describe('V3A guards: speed constants and door opening', () => {
       expect(guards.pathDistance({ x: 0, z: 0 }, { x: 20, z: 20 })).toBe(Infinity);
     });
 
+    it('in the real arcade, the escort follows a player out of the West annex through the closed outer door within 6 m', async () => {
+      const mockDoc = createMock2dDocument();
+      try {
+        const { interactables, world } = await buildArcade();
+        const state = createInitialState();
+        expect(world.isDoorOpen('restroom_door')).toBe(false);
+        const opened: DoorInteractableId[] = [];
+        const nodes = createGuardNavigationGraph();
+        const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, interactables,
+          vi.fn(), undefined, {
+            canOpen: (id: DoorInteractableId) => isGuardOpenableDoor(id),
+            isOpen: (id: DoorInteractableId) => world.isDoorOpen(id),
+            open: (id: DoorInteractableId) => { opened.push(id); world.openDoorForGuard(id); },
+          }, () => 0.5);
+        const [guard, other] = guards.getAgents() as readonly { x: number; z: number; mode: string }[];
+        // Caught on the annex spine: the guard stands 1.9 m behind the player.
+        Object.assign(guard, { x: -33.4, z: -14.8 });
+        Object.assign(other, { x: nodes[29].x, z: nodes[29].z });
+        guards.beginEscort('guard_0');
+        // The player walks S1 -> E -> out through the doorway into the hall at 4.8 m/s,
+        // opening the closed outer door from E (1.2 m from its centre).
+        const route = [{ x: -33.4, z: -12.9 }, { x: -32.2, z: -10.5 }, { x: -29, z: -10.5 }, { x: -22, z: -10.5 }];
+        const player = { ...route[0] };
+        let leg = 1;
+        let doorAsked = false;
+        let maxGap = 0;
+        const dt = 1 / 32;
+        for (let t = 0; t < 6; t += dt) {
+          if (leg < route.length) {
+            const target = route[leg];
+            const d = Math.hypot(target.x - player.x, target.z - player.z);
+            const step = Math.min(d, 4.8 * dt);
+            if (d > 1e-9) {
+              player.x += (target.x - player.x) * step / d;
+              player.z += (target.z - player.z) * step / d;
+            }
+            if (step >= d - 1e-9) {
+              if (leg === 1 && !doorAsked) {
+                world.toggleDoor('restroom_door');
+                doorAsked = true;
+              }
+              leg++;
+            }
+          }
+          guards.update(dt, new THREE.Vector3(player.x, 1.65, player.z), true);
+          world.updateRestroomDoorTraffic([], player, guards.getAgents());
+          world.update(dt, state);
+          maxGap = Math.max(maxGap, Math.hypot(guard.x - player.x, guard.z - player.z));
+        }
+        expect(doorAsked).toBe(true);
+        expect(world.isDoorOpen('restroom_door')).toBe(true);
+        expect(player.x).toBeCloseTo(-22);
+        expect(guard.mode).toBe('escorting');
+        expect(guard.x).toBeGreaterThan(-31); // it followed the player out into the hall
+        expect(opened.every(id => !id.includes('stall_door'))).toBe(true);
+        expect(maxGap, `max gap ${maxGap.toFixed(2)} m`).toBeLessThanOrEqual(6);
+      } finally {
+        mockDoc.restore();
+      }
+    }, SLOW);
+
     it('in the real arcade, pathDistance reaches every cabinet anchor from the hall and not a closed stall interior', async () => {
       const mockDoc = createMock2dDocument();
       try {
