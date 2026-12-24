@@ -330,6 +330,38 @@ describe('RouletteTable3D', () => {
 
     r3d.dispose();
   });
+
+  it('keeps the same chip count per stack after moving chip rendering to casinoChips (regression)', () => {
+    const { table } = buildTestRouletteTableMesh();
+    const r3d = new RouletteTable3D(table);
+
+    let state = makeShiftState(20000);
+    const place = (betType: 'red' | 'black' | 'odd' | 'even', amountCents: number): void => {
+      state = dispatch(state, {
+        type: 'ROULETTE_PLACE_BET',
+        playerId: LOCAL_PLAYER_ID,
+        betType,
+        amountCents,
+      });
+    };
+    place('red', 750); // $5 + $1 + $1 + 50c = 4 chips
+    place('black', 2650); // $25 + $1 + 50c = 3 chips
+    place('odd', 7450); // 2x$25 + 4x$5 + 4x$1 + 50c = 11 -> capped at 10
+    place('even', 50); // 1 chip
+    place('even', 50); // merged $1.00 -> 1x $1 chip
+
+    r3d.syncBets(state, LOCAL_PLAYER_ID);
+    const chipsGroup = table.getObjectByName('roulette_felt_chips')!;
+    const perStack = new Map<string, number>();
+    for (const chip of chipsGroup.children) {
+      const key = `${chip.position.x.toFixed(4)},${chip.position.z.toFixed(4)}`;
+      perStack.set(key, (perStack.get(key) ?? 0) + 1);
+    }
+    expect([...perStack.values()].sort((a, b) => a - b)).toEqual([1, 3, 4, 10]);
+    expect(chipsGroup.children).toHaveLength(18);
+
+    r3d.dispose();
+  });
 });
 
 describe('RouletteView', () => {

@@ -155,7 +155,7 @@ it('resumes a paid pick and conceals bankruptcy until the physical reveal', () =
 });
 
 it('explains pending roulette bets and spins before lounge entry', () => {
-  expect(loungeEntryWarning(1, false)).toMatch(/clear/);
+  expect(loungeEntryWarning(1, false)).toBe('Spin or clear your table bets first.');
   expect(loungeEntryWarning(0, true)).toMatch(/finish/);
   expect(loungeEntryWarning(0, false)).toBeNull();
 });

@@ -1,12 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import {
+  clearDiceBets,
   createInitialHighLowDiceState,
+  diceBetPayoutCents,
+  placeDiceBet,
   resetHighLowDiceTable,
   resolveHighLowDiceRoll,
+  rollDiceBets,
 } from '../../src/sim/highLowDice';
 import { HIGH_LOW_DICE_CONFIG, LOCAL_PLAYER_ID } from '../../src/sim/config';
-import { createInitialState, dispatch } from '../../src/sim/engine';
-import type { GameState } from '../../src/sim/types';
+import { createInitialState, dispatch, isBankrupt } from '../../src/sim/engine';
+import type { DiceBetTarget, GameState } from '../../src/sim/types';
 
 function rngForDice(d1: number, d2: number): () => number {
   const vals = [(d1 - 0.5) / 6, (d2 - 0.5) / 6];
@@ -41,6 +45,7 @@ describe('createInitialHighLowDiceState', () => {
       total: null,
       won: null,
       payoutCents: 0,
+      pendingBets: [],
     });
   });
 });
@@ -65,6 +70,7 @@ describe('resolveHighLowDiceRoll', () => {
       total: 2,
       won: true,
       payoutCents: 200,
+      pendingBets: [],
     });
     expect(winLow.players[LOCAL_PLAYER_ID].cashCents).toBe(1100);
     expect(winLow.players[LOCAL_PLAYER_ID].shiftStats.casinoNetCents).toBe(100);
@@ -158,6 +164,7 @@ describe('resolveHighLowDiceRoll', () => {
       total: 7,
       won: true,
       payoutCents: 1000,
+      pendingBets: [],
     });
     expect(win.players[LOCAL_PLAYER_ID].cashCents).toBe(1800);
     expect(win.players[LOCAL_PLAYER_ID].shiftStats.casinoNetCents).toBe(800);
@@ -225,5 +232,228 @@ describe('resolveHighLowDiceRoll', () => {
     expect(directReset.players[LOCAL_PLAYER_ID].highLowDice.phase).toBe(
       'betting',
     );
+  });
+});
+
+function cash(state: GameState): number {
+  return state.players[LOCAL_PLAYER_ID].cashCents;
+}
+
+function pending(state: GameState) {
+  return state.players[LOCAL_PLAYER_ID].highLowDice.pendingBets;
+}
+
+describe('walk-up dice bets (placeDiceBet / clearDiceBets / rollDiceBets)', () => {
+  it('placement deducts 50 per chip and merges into the same target', () => {
+    const start = makeShiftState(1000);
+    let s = placeDiceBet(start, LOCAL_PLAYER_ID, 'under_7', 50);
+    expect(cash(s)).toBe(950);
+    expect(pending(s)).toEqual([{ target: 'under_7', amountCents: 50 }]);
+
+    s = placeDiceBet(s, LOCAL_PLAYER_ID, 'under_7', 50);
+    expect(cash(s)).toBe(900);
+    expect(pending(s)).toEqual([{ target: 'under_7', amountCents: 100 }]);
+
+    s = placeDiceBet(s, LOCAL_PLAYER_ID, 'exact_7', 50);
+    expect(cash(s)).toBe(850);
+    expect(pending(s)).toEqual([
+      { target: 'under_7', amountCents: 100 },
+      { target: 'exact_7', amountCents: 50 },
+    ]);
+  });
+
+  it('rejects odd amounts, < 50, more than cash, outside the shift, and during a machine play', () => {
+    const start = makeShiftState(100);
+    expect(placeDiceBet(start, LOCAL_PLAYER_ID, 'over_7', 75)).toBe(start);
+    expect(placeDiceBet(start, LOCAL_PLAYER_ID, 'over_7', 0)).toBe(start);
+    expect(placeDiceBet(start, LOCAL_PLAYER_ID, 'over_7', 25)).toBe(start);
+    expect(placeDiceBet(start, LOCAL_PLAYER_ID, 'over_7', 50.5)).toBe(start);
+    expect(placeDiceBet(start, LOCAL_PLAYER_ID, 'over_7', 150)).toBe(start);
+
+    const preShift: GameState = { ...start, phase: 'pre_shift' };
+    expect(placeDiceBet(preShift, LOCAL_PLAYER_ID, 'over_7', 50)).toBe(preShift);
+
+    const inMachine: GameState = {
+      ...start,
+      players: {
+        ...start.players,
+        [LOCAL_PLAYER_ID]: {
+          ...start.players[LOCAL_PLAYER_ID],
+          activeMachine: {
+            machineId: 'snake',
+            paidCents: 50,
+            wasFree: false,
+            isDoubleTrouble: false,
+          },
+        },
+      },
+    };
+    expect(placeDiceBet(inMachine, LOCAL_PLAYER_ID, 'over_7', 50)).toBe(inMachine);
+  });
+
+  it('placing on a resolved table starts a fresh betting round', () => {
+    const rolled = resolveHighLowDiceRoll(
+      makeShiftState(1000),
+      LOCAL_PLAYER_ID,
+      'under_7',
+      100,
+      rngForDice(1, 1),
+    );
+    const s = placeDiceBet(rolled, LOCAL_PLAYER_ID, 'over_7', 50);
+    const dice = s.players[LOCAL_PLAYER_ID].highLowDice;
+    expect(dice.phase).toBe('betting');
+    expect(dice.dice).toBeNull();
+    expect(dice.total).toBeNull();
+    expect(dice.won).toBeNull();
+    expect(dice.payoutCents).toBe(0);
+    expect(dice.pendingBets).toEqual([{ target: 'over_7', amountCents: 50 }]);
+  });
+
+  it('clear refunds exactly and empties pending bets', () => {
+    let s = makeShiftState(1000);
+    s = placeDiceBet(s, LOCAL_PLAYER_ID, 'under_7', 50);
+    s = placeDiceBet(s, LOCAL_PLAYER_ID, 'exact_7', 50);
+    s = placeDiceBet(s, LOCAL_PLAYER_ID, 'exact_7', 50);
+    expect(cash(s)).toBe(850);
+    const cleared = clearDiceBets(s, LOCAL_PLAYER_ID);
+    expect(cash(cleared)).toBe(1000);
+    expect(pending(cleared)).toEqual([]);
+
+    const viaEngine = dispatch(s, { type: 'DICE_CLEAR_BETS', playerId: LOCAL_PLAYER_ID });
+    expect(cash(viaEngine)).toBe(1000);
+    expect(pending(viaEngine)).toEqual([]);
+  });
+
+  it('rolling with no bets is a no-op', () => {
+    const start = makeShiftState(1000);
+    expect(rollDiceBets(start, LOCAL_PLAYER_ID, rngForDice(3, 4))).toBe(start);
+    expect(
+      dispatch(start, { type: 'DICE_ROLL_BETS', playerId: LOCAL_PLAYER_ID }, rngForDice(3, 4)),
+    ).toBe(start);
+  });
+
+  it('multi-bet roll on a forced 7: exact $1.00 + under $0.50 pays $5.00', () => {
+    const start = makeShiftState(1000);
+    let s = dispatch(start, {
+      type: 'DICE_PLACE_BET',
+      playerId: LOCAL_PLAYER_ID,
+      target: 'exact_7',
+      amountCents: 50,
+    });
+    s = dispatch(s, {
+      type: 'DICE_PLACE_BET',
+      playerId: LOCAL_PLAYER_ID,
+      target: 'exact_7',
+      amountCents: 50,
+    });
+    s = dispatch(s, {
+      type: 'DICE_PLACE_BET',
+      playerId: LOCAL_PLAYER_ID,
+      target: 'under_7',
+      amountCents: 50,
+    });
+    expect(cash(s)).toBe(850);
+
+    const rolled = dispatch(
+      s,
+      { type: 'DICE_ROLL_BETS', playerId: LOCAL_PLAYER_ID },
+      rngForDice(3, 4),
+    );
+    const p = rolled.players[LOCAL_PLAYER_ID];
+    expect(p.cashCents).toBe(1000 - 150 + 500);
+    expect(p.highLowDice).toEqual({
+      phase: 'resolved',
+      betTarget: null,
+      betCents: 150,
+      dice: [3, 4],
+      total: 7,
+      won: true,
+      payoutCents: 500,
+      pendingBets: [],
+    });
+    expect(rolled.totalCashGambledCents).toBe(start.totalCashGambledCents + 150);
+    expect(p.shiftStats.cashSpentCents).toBe(
+      start.players[LOCAL_PLAYER_ID].shiftStats.cashSpentCents + 150,
+    );
+    expect(p.shiftStats.casinoNetCents).toBe(
+      start.players[LOCAL_PLAYER_ID].shiftStats.casinoNetCents + 350,
+    );
+  });
+
+  it('forced total 4: under pays 2x and over pays 0; single target is recorded', () => {
+    let s = makeShiftState(1000);
+    s = placeDiceBet(s, LOCAL_PLAYER_ID, 'under_7', 50);
+    s = placeDiceBet(s, LOCAL_PLAYER_ID, 'over_7', 50);
+    const rolled = rollDiceBets(s, LOCAL_PLAYER_ID, rngForDice(1, 3));
+    const dice = rolled.players[LOCAL_PLAYER_ID].highLowDice;
+    expect(dice.total).toBe(4);
+    expect(dice.payoutCents).toBe(100);
+    expect(dice.won).toBe(true);
+    expect(cash(rolled)).toBe(1000);
+
+    let single = placeDiceBet(makeShiftState(1000), LOCAL_PLAYER_ID, 'over_7', 50);
+    single = rollDiceBets(single, LOCAL_PLAYER_ID, rngForDice(1, 3));
+    const lost = single.players[LOCAL_PLAYER_ID].highLowDice;
+    expect(lost.betTarget).toBe('over_7');
+    expect(lost.won).toBe(false);
+    expect(lost.payoutCents).toBe(0);
+    expect(cash(single)).toBe(950);
+  });
+
+  it('roll payouts match diceBetPayoutCents for every total from 2 to 12', () => {
+    const expected = (target: DiceBetTarget, total: number, bet: number): number => {
+      if (target === 'under_7') return total < 7 ? bet * 2 : 0;
+      if (target === 'over_7') return total > 7 ? bet * 2 : 0;
+      return total === 7 ? bet * 5 : 0;
+    };
+    const targets: DiceBetTarget[] = ['under_7', 'exact_7', 'over_7'];
+    for (let total = 2; total <= 12; total++) {
+      const d1 = Math.max(1, total - 6);
+      const d2 = total - d1;
+      for (const target of targets) {
+        expect(diceBetPayoutCents(target, 100, total)).toBe(expected(target, total, 100));
+        const s = placeDiceBet(makeShiftState(1000), LOCAL_PLAYER_ID, target, 100);
+        const rolled = rollDiceBets(s, LOCAL_PLAYER_ID, rngForDice(d1, d2));
+        expect(rolled.players[LOCAL_PLAYER_ID].highLowDice.total).toBe(total);
+        expect(rolled.players[LOCAL_PLAYER_ID].highLowDice.payoutCents).toBe(
+          diceBetPayoutCents(target, 100, total),
+        );
+        expect(cash(rolled)).toBe(900 + diceBetPayoutCents(target, 100, total));
+      }
+    }
+  });
+
+  it('seated DICE_ROLL is rejected while walk-up bets are pending', () => {
+    const s = placeDiceBet(makeShiftState(1000), LOCAL_PLAYER_ID, 'under_7', 50);
+    expect(
+      dispatch(
+        s,
+        { type: 'DICE_ROLL', playerId: LOCAL_PLAYER_ID, target: 'over_7', betCents: 100 },
+        rngForDice(6, 6),
+      ),
+    ).toBe(s);
+  });
+
+  it('pending dice bets block out-of-funds and PAY_MACHINE_ENTRY', () => {
+    // $0.50 left: one chip leaves the player at $0 with a live wager.
+    const broke = makeShiftState(50);
+    expect(isBankrupt(placeDiceBet(broke, LOCAL_PLAYER_ID, 'under_7', 50), LOCAL_PLAYER_ID)).toBe(false);
+    const noBets = { ...broke, players: { ...broke.players, [LOCAL_PLAYER_ID]: { ...broke.players[LOCAL_PLAYER_ID], cashCents: 0 } } };
+    expect(isBankrupt(noBets, LOCAL_PLAYER_ID)).toBe(true);
+
+    const s = placeDiceBet(makeShiftState(5000), LOCAL_PLAYER_ID, 'under_7', 50);
+    expect(
+      dispatch(s, { type: 'PAY_MACHINE_ENTRY', playerId: LOCAL_PLAYER_ID, machineId: 'snake' }),
+    ).toBe(s);
+  });
+
+  it('TICK_TIMER to 0 refunds pending dice bets', () => {
+    let s = makeShiftState(1000);
+    s = placeDiceBet(s, LOCAL_PLAYER_ID, 'under_7', 50);
+    s = placeDiceBet(s, LOCAL_PLAYER_ID, 'over_7', 100);
+    expect(cash(s)).toBe(850);
+    const expired = dispatch(s, { type: 'TICK_TIMER', deltaSeconds: s.timeRemainingSeconds + 5 });
+    expect(cash(expired)).toBe(1000);
+    expect(pending(expired)).toEqual([]);
   });
 });

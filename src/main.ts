@@ -43,6 +43,7 @@ import {
   LOCAL_PLAYER_ID,
   MACHINES,
   MANAGER_QUIPS,
+  HIGH_LOW_DICE_CONFIG,
   ROULETTE_CONFIG,
   SHAKEDOWN_TARGET_TICKETS,
 } from './sim/config';
@@ -93,6 +94,7 @@ import {
   isBaccaratSeatId,
   isBlackjackSeatId,
   isClawMachineId,
+  isDiceBetId,
   isDiceSeatId,
   isDoorInteractableId,
   isMachineInteractableId,
@@ -103,6 +105,7 @@ import {
   isSlotInteractableId,
   isStallMirrorId,
   getStallMirrorHit,
+  parseDiceBetId,
   parseRouletteBetId,
   type BlackjackSeatId,
   type InteractableHit,
@@ -195,7 +198,7 @@ function parseSeatIndex(id: BlackjackSeatId | RouletteSeatId): number {
 
 export function loungeEntryWarning(pendingBets: number, spinning: boolean) {
   if (spinning) return 'Wait for the roulette spin to finish first.';
-  if (pendingBets) return 'Spin or clear your roulette bets first.';
+  if (pendingBets) return 'Spin or clear your table bets first.';
   return null;
 }
 
@@ -1059,6 +1062,7 @@ async function bootstrap(): Promise<void> {
       LOCAL_PLAYER_ID,
     );
     rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+    world?.getDiceTable().syncBets(state, LOCAL_PLAYER_ID);
     const playerAfter = state.players[LOCAL_PLAYER_ID];
     if (playerAfter) {
       world?.getBaccaratTable().syncHand(playerAfter.baccarat);
@@ -1144,6 +1148,7 @@ async function bootstrap(): Promise<void> {
     );
     rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
     world?.getDiceTable().reset();
+    world?.getDiceTable().syncBets(state, LOCAL_PLAYER_ID);
     const playerNext = state.players[LOCAL_PLAYER_ID];
     if (playerNext) {
       world?.getBaccaratTable().syncHand(playerNext.baccarat);
@@ -1203,6 +1208,7 @@ async function bootstrap(): Promise<void> {
       LOCAL_PLAYER_ID,
     );
     rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
+    world?.getDiceTable().syncBets(state, LOCAL_PLAYER_ID);
     const playerRestart = state.players[LOCAL_PLAYER_ID];
     if (playerRestart) {
       world?.getBaccaratTable().syncHand(playerRestart.baccarat);
@@ -1374,6 +1380,7 @@ async function bootstrap(): Promise<void> {
   }
   rouletteTable3d = new RouletteTable3D(world.getRouletteTableObject());
   rouletteTable3d.registerDirectInteractables(world.getInteractableManager());
+  world.getDiceTable().registerDirectInteractables(world.getInteractableManager());
   npcManager = await NpcManager.create(
     world.getScene(),
     world.assetRegistry,
@@ -1780,8 +1787,10 @@ async function bootstrap(): Promise<void> {
       : hitId === 'money_wheel' ? 'money_wheel'
       : hitId === 'scratch_kiosk' ? 'scratch_off' : null;
     if (game && world && state.phase === 'shift') {
+      const tablePlayer = state.players[LOCAL_PLAYER_ID];
       const warning = loungeEntryWarning(
-        state.players[LOCAL_PLAYER_ID].roulette.pendingBets.length,
+        tablePlayer.roulette.pendingBets.length +
+          tablePlayer.highLowDice.pendingBets.length,
         rouletteTable3d?.isSpinning() ?? false,
       );
       if (warning) {
@@ -1911,6 +1920,70 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (isDiceBetId(hitId)) {
+      const diceTable = world?.getDiceTable();
+      const parsed = parseDiceBetId(hitId);
+      if (state.phase !== 'shift' || !diceTable || diceTable.isRolling() || !parsed) return;
+      const player = state.players[LOCAL_PLAYER_ID];
+      const betAmount = HIGH_LOW_DICE_CONFIG.minBetCents;
+      if (!player || player.cashCents < betAmount) {
+        sound.playLose();
+        hud.showToast('Not enough cash ($0.50 per chip)!');
+        return;
+      }
+      applyAction({
+        type: 'DICE_PLACE_BET',
+        playerId: LOCAL_PLAYER_ID,
+        target: parsed.target,
+        amountCents: betAmount,
+      });
+      sound.playCoinInsert();
+      diceTable.syncBets(state, LOCAL_PLAYER_ID);
+      return;
+    }
+
+    if (hitId === 'dice_clear_bets') {
+      const diceTable = world?.getDiceTable();
+      if (state.phase !== 'shift' || !diceTable || diceTable.isRolling()) return;
+      if ((state.players[LOCAL_PLAYER_ID]?.highLowDice.pendingBets.length ?? 0) === 0) return;
+      applyAction({ type: 'DICE_CLEAR_BETS', playerId: LOCAL_PLAYER_ID });
+      sound.playUiClick();
+      diceTable.syncBets(state, LOCAL_PLAYER_ID);
+      hud.showToast('Dice bets cleared & refunded.', 2500);
+      return;
+    }
+
+    if (hitId === 'dice_roll') {
+      const diceTable = world?.getDiceTable();
+      if (state.phase !== 'shift' || !diceTable || diceTable.isRolling()) return;
+      if ((state.players[LOCAL_PLAYER_ID]?.highLowDice.pendingBets.length ?? 0) === 0) {
+        sound.playUiClick();
+        hud.showToast('Place at least one $0.50 bet on the felt first!');
+        return;
+      }
+      applyAction({ type: 'DICE_ROLL_BETS', playerId: LOCAL_PLAYER_ID });
+      const rolled = state.players[LOCAL_PLAYER_ID]?.highLowDice;
+      if (!rolled?.dice || rolled.total === null) return;
+      const [d1, d2] = rolled.dice;
+      const { total, payoutCents } = rolled;
+      sound.playCoinInsert();
+      // Chips stay on the felt until the dice land; syncBets then clears them.
+      diceTable.startRoll(rolled.dice, () => {
+        diceTable.syncBets(state, LOCAL_PLAYER_ID);
+        if (payoutCents > 0) {
+          sound.playWin();
+          hud.showToast(
+            `DICE: ${d1} + ${d2} = ${total} — YOU WIN +$${(payoutCents / 100).toFixed(2)}!`,
+            5000,
+          );
+        } else {
+          sound.playLose();
+          hud.showToast(`DICE: ${d1} + ${d2} = ${total} — No Win.`, 4000);
+        }
+      });
+      return;
+    }
+
     if (isRouletteSeatId(hitId)) {
       if (state.phase !== 'shift') return;
 
@@ -1977,6 +2050,10 @@ async function bootstrap(): Promise<void> {
       const anchor = world?.getDiceSeatAnchor(hitId);
       const player = state.players[LOCAL_PLAYER_ID];
       if (!player) return;
+      if (player.highLowDice.pendingBets.length > 0) {
+        hud.showToast('Roll or clear your dice bets first.');
+        return;
+      }
 
       sound.playUiClick();
       setMode('high_low_dice');
@@ -2102,6 +2179,7 @@ async function bootstrap(): Promise<void> {
         {
           occupiedMachines: npcManager?.getOccupiedMachines(),
           rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
+          diceRolling: world.getDiceTable().isRolling(),
         },
         { espressoActive, paused: mode === 'pause' || mode === 'title' },
       );
@@ -2135,6 +2213,9 @@ async function bootstrap(): Promise<void> {
         startPickpocket(holdTarget.id, holdTarget.distracted);
       }
       rouletteTable3d?.setHighlightedBetId(
+        mode === 'walking' ? (currentHit?.id ?? null) : null,
+      );
+      world.getDiceTable().setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
       world.render();

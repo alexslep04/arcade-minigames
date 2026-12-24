@@ -980,6 +980,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
             total: 7,
             won: true,
             payoutCents: 500,
+            pendingBets: [],
           },
         },
       },
@@ -1004,6 +1005,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
       total: null,
       won: null,
       payoutCents: 0,
+      pendingBets: [],
     });
   });
 

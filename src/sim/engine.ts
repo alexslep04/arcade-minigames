@@ -65,9 +65,12 @@ import {
 } from './config';
 import { getCombinedEventModifiers, rollShiftEvents } from './events';
 import {
+  clearDiceBets,
   createInitialHighLowDiceState,
+  placeDiceBet,
   resetHighLowDiceTable,
   resolveHighLowDiceRoll,
+  rollDiceBets,
 } from './highLowDice';
 import {
   advanceShiftLoan,
@@ -326,7 +329,10 @@ export function isBankrupt(state: GameState, playerId: PlayerId): boolean {
   if (player.blackjack.phase === 'player_turn') {
     return false;
   }
-  if (player.roulette.pendingBets.length > 0) {
+  if (
+    player.roulette.pendingBets.length > 0 ||
+    player.highLowDice.pendingBets.length > 0
+  ) {
     return false;
   }
   // An unresolved cash wager (War tie, Monte pick, unscratched ticket) is still live.
@@ -522,7 +528,8 @@ export function dispatch(
         !player ||
         player.activeMachine !== null ||
         player.blackjack.phase === 'player_turn' ||
-        player.roulette.pendingBets.length > 0
+        player.roulette.pendingBets.length > 0 ||
+        player.highLowDice.pendingBets.length > 0
       ) {
         return state;
       }
@@ -697,7 +704,7 @@ export function dispatch(
         };
       }
 
-      // Timer hit 0: return any unfinished Blackjack & Roulette bets and evaluate the shift.
+      // Timer hit 0: return any unfinished Blackjack, Roulette & walk-up Dice bets and evaluate the shift.
       // V2C-3A: refund a Casino War tie / Monte stake; auto-scratch a bought ticket.
       const settledPlayers: Record<PlayerId, PlayerState> = {};
       for (const [id, rawPlayer] of Object.entries(state.players)) {
@@ -710,10 +717,14 @@ export function dispatch(
           (sum, bet) => sum + bet.amountCents,
           0,
         );
+        const diceRefund = player.highLowDice.pendingBets.reduce(
+          (sum, bet) => sum + bet.amountCents,
+          0,
+        );
 
         settledPlayers[id] = {
           ...player,
-          cashCents: player.cashCents + bjRefund + rouletteRefund,
+          cashCents: player.cashCents + bjRefund + rouletteRefund + diceRefund,
           blackjack:
             bjRefund > 0
               ? {
@@ -733,6 +744,10 @@ export function dispatch(
                   pendingBets: [],
                 }
               : player.roulette,
+          highLowDice:
+            diceRefund > 0
+              ? { ...player.highLowDice, pendingBets: [] }
+              : player.highLowDice,
           activeMachine: null,
         };
       }
@@ -899,6 +914,20 @@ export function dispatch(
 
     case 'DICE_RESET':
       return resetHighLowDiceTable(state, action.playerId);
+
+    case 'DICE_PLACE_BET':
+      return placeDiceBet(
+        state,
+        action.playerId,
+        action.target,
+        action.amountCents,
+      );
+
+    case 'DICE_CLEAR_BETS':
+      return clearDiceBets(state, action.playerId);
+
+    case 'DICE_ROLL_BETS':
+      return rollDiceBets(state, action.playerId, rng);
 
     case 'MONEY_WHEEL_SPIN':
       return spinMoneyWheel(state, action.playerId, action.tier, action.betCents, rng);
