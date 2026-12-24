@@ -11,7 +11,10 @@ import type {
 export const SHIFT_DURATION_SECONDS = 480;
 export const CLAW_MACHINE_TICKET_COST = 150;
 export const CLAW_PLUSHIE_REFUND = 75;
-export const SHAKEDOWN_TARGET_TICKETS = 60;
+export const SHAKEDOWN_PASS_FEE_RATE = 0.10;
+export const SHAKEDOWN_FAIL_CUT_RATE = 0.50;
+export const DAILY_CHALLENGE_REWARD_TICKETS = 200;
+export const DAILY_CHALLENGE_TARGET_MULTIPLIER = 1.5;
 
 export const LOCAL_PLAYER_ID: PlayerId = 'local';
 
@@ -165,6 +168,18 @@ export const CABINETS_PER_MACHINE = 2;
 export const EXTRA_CABINET_SLOTS = 2;
 export const TOTAL_ARCADE_CABINET_SLOTS =
   ALL_MACHINE_IDS.length * CABINETS_PER_MACHINE + EXTRA_CABINET_SLOTS;
+
+export interface MachineScoreProfile {
+  /** Every cabinet's record at the start of a shift, in raw base tickets. */
+  houseRecord: number;
+  /** Ceiling for NPC session scores. */
+  skilledRun: number;
+}
+
+// All games were tuned to ~60-140 base tickets per skilled run; retune per game after playtest.
+export const MACHINE_SCORE_PROFILES = Object.fromEntries(
+  ALL_MACHINE_IDS.map((id) => [id, { houseRecord: 60, skilledRun: 120 }]),
+) as Record<MachineId, MachineScoreProfile>;
 
 export interface MachineConfig {
   id: MachineId;

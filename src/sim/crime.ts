@@ -1,4 +1,5 @@
-import { SHAKEDOWN_TARGET_TICKETS, UPGRADES } from './config';
+import { SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE, UPGRADES } from './config';
+import { applyRecordScore } from './records';
 import { markWanted } from './wardrobe';
 import type { Action, GameState, NpcPocket, PlayerState, Rng } from './types';
 
@@ -54,11 +55,16 @@ export function pickpocketZones(
   };
 }
 
+/** The corrupt guard's share of current cash, rounded down to a whole cent. */
+export function shakedownCutCents(cashCents: number, passed: boolean): number {
+  return Math.floor(cashCents * (passed ? SHAKEDOWN_PASS_FEE_RATE : SHAKEDOWN_FAIL_CUT_RATE));
+}
+
 export function resolveShakedown(player: PlayerState, passed: boolean): PlayerState {
   const { wardrobe } = player;
   return {
     ...player,
-    cashCents: passed ? player.cashCents : 0,
+    cashCents: player.cashCents - shakedownCutCents(player.cashCents, passed),
     crime: { ...player.crime, shakedownActive: false },
     wardrobe: {
       ...wardrobe,
@@ -75,12 +81,15 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
   const player = state.players[action.playerId];
   if (state.phase !== 'shift' || !player) return state;
   const { crime, wardrobe } = player;
-  let { tickets } = state;
+  let { tickets, cabinetRecords } = state;
   let next: PlayerState;
   if (action.type === 'SECURITY_SHAKEDOWN_RESOLVE') {
     if (!crime.shakedownActive) return state;
-    const passed = !action.forfeited && Number.isFinite(action.baseTickets)
-      && action.baseTickets >= SHAKEDOWN_TARGET_TICKETS;
+    const { slotIndex, baseTickets } = action;
+    // An invalid slot has no record, so the comparison is false.
+    const passed = !action.forfeited && Number.isFinite(baseTickets)
+      && Math.floor(baseTickets) > cabinetRecords[slotIndex];
+    if (passed) cabinetRecords = applyRecordScore(cabinetRecords, slotIndex, baseTickets);
     next = resolveShakedown(player, passed);
   } else if (crime.shakedownActive) {
     return state;
@@ -123,5 +132,5 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
       },
     };
   }
-  return { ...state, tickets, players: { ...state.players, [action.playerId]: next } };
+  return { ...state, tickets, cabinetRecords, players: { ...state.players, [action.playerId]: next } };
 }

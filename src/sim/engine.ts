@@ -52,6 +52,7 @@ import {
 import {
   ALL_MACHINE_IDS,
   BACCARAT_CONFIG,
+  DAILY_CHALLENGE_REWARD_TICKETS,
   getShiftSchedule,
   HIGH_LOW_DICE_CONFIG,
   LIQUID_LUCK_TICKET_MULTIPLIER,
@@ -78,6 +79,12 @@ import {
   createInitialLoanState,
   repayLoanShark,
 } from './loanShark';
+import {
+  applyRecordScore,
+  createCabinetRecords,
+  pickDailyChallenge,
+  rollNpcSessionScore,
+} from './records';
 import { buildShiftReport } from './report';
 import {
   clearRouletteBets,
@@ -218,6 +225,9 @@ function createPlayerState(
 
 export function createInitialState(rng: () => number = Math.random): GameState {
   const schedule = getShiftSchedule(1);
+  const machineSlotAssignment = createShuffledMachineSlotAssignment(rng);
+  const cabinetRecords = createCabinetRecords(machineSlotAssignment);
+  const dailyChallenge = pickDailyChallenge(null, rng);
   return {
     phase: 'pre_shift',
     shift: 1,
@@ -228,7 +238,9 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     activeEvents: [],
     lastEvents: [],
     jackpotMachineId: null,
-    machineSlotAssignment: createShuffledMachineSlotAssignment(rng),
+    machineSlotAssignment,
+    cabinetRecords,
+    dailyChallenge,
     upgrades: {
       ticket_printer: 0,
       deep_pockets: 0,
@@ -594,6 +606,11 @@ export function dispatch(
           wasFree,
           isDoubleTrouble,
           priorMachinePlaysThisShift,
+          slotIndex:
+            action.slotIndex !== undefined &&
+            state.machineSlotAssignment[action.slotIndex] === action.machineId
+              ? action.slotIndex
+              : undefined,
         },
         shiftStats: {
           ...player.shiftStats,
@@ -664,6 +681,20 @@ export function dispatch(
 
       const stats = player.shiftStats;
 
+      // Records and the daily challenge use the raw score, never the boosted payout.
+      const rawScore = forfeited ? 0 : Math.max(0, Math.floor(action.baseTickets));
+      const cabinetRecords =
+        !forfeited && active.slotIndex !== undefined
+          ? applyRecordScore(state.cabinetRecords, active.slotIndex, rawScore)
+          : state.cabinetRecords;
+      const { dailyChallenge } = state;
+      const challengeWon =
+        !forfeited &&
+        !dailyChallenge.awarded &&
+        action.machineId === dailyChallenge.machineId &&
+        rawScore >= dailyChallenge.targetScore;
+      const challengeTickets = challengeWon ? DAILY_CHALLENGE_REWARD_TICKETS : 0;
+
       const updatedPlayer: PlayerState = {
         ...player,
         cashCents: player.cashCents + refundCents,
@@ -679,7 +710,7 @@ export function dispatch(
           : player.barBuffs,
         shiftStats: {
           ...stats,
-          ticketsEarned: stats.ticketsEarned + ticketsAwarded,
+          ticketsEarned: stats.ticketsEarned + ticketsAwarded + challengeTickets,
           machinePlays: {
             ...stats.machinePlays,
             [action.machineId]: (stats.machinePlays[action.machineId] ?? 0) + 1,
@@ -695,13 +726,28 @@ export function dispatch(
 
       return {
         ...state,
-        tickets: state.tickets + ticketsAwarded,
-        totalTicketsEarned: state.totalTicketsEarned + ticketsAwarded,
+        tickets: state.tickets + ticketsAwarded + challengeTickets,
+        totalTicketsEarned: state.totalTicketsEarned + ticketsAwarded + challengeTickets,
+        cabinetRecords,
+        dailyChallenge: challengeWon ? { ...dailyChallenge, awarded: true } : dailyChallenge,
         players: {
           ...state.players,
           [action.playerId]: updatedPlayer,
         },
       };
+    }
+
+    case 'NPC_MACHINE_SESSION': {
+      const machineId = state.machineSlotAssignment[action.slotIndex];
+      if (state.phase !== 'shift' || !machineId) {
+        return state;
+      }
+      const cabinetRecords = applyRecordScore(
+        state.cabinetRecords,
+        action.slotIndex,
+        rollNpcSessionScore(machineId, rng),
+      );
+      return cabinetRecords === state.cabinetRecords ? state : { ...state, cabinetRecords };
     }
 
     case 'CLOCK_OUT': {
@@ -857,6 +903,8 @@ export function dispatch(
         };
       }
 
+      const machineSlotAssignment = createShuffledMachineSlotAssignment(rng);
+
       return {
         ...state,
         phase: 'pre_shift',
@@ -867,7 +915,9 @@ export function dispatch(
         activeEvents: nextEvents,
         lastEvents: [...previousEvents],
         jackpotMachineId,
-        machineSlotAssignment: createShuffledMachineSlotAssignment(rng),
+        machineSlotAssignment,
+        cabinetRecords: createCabinetRecords(machineSlotAssignment),
+        dailyChallenge: pickDailyChallenge(state.dailyChallenge.machineId, rng),
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),
         players: updatedPlayers,

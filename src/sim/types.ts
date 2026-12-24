@@ -259,6 +259,14 @@ export interface ActiveMachinePlay {
   wasFree: boolean;
   isDoubleTrouble: boolean;
   priorMachinePlaysThisShift?: number;
+  /** Cabinet slot being played, when known; its daily record is at stake. */
+  slotIndex?: number;
+}
+
+export interface DailyChallenge {
+  machineId: MachineId;
+  targetScore: number;
+  awarded: boolean;
 }
 
 export interface PlayerShiftStats {
@@ -352,6 +360,9 @@ export interface GameState {
   lastEvents: EventId[];
   jackpotMachineId: MachineId | null;
   machineSlotAssignment: MachineId[];
+  /** Today's best raw score per cabinet slot, parallel to `machineSlotAssignment`. */
+  cabinetRecords: number[];
+  dailyChallenge: DailyChallenge;
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
   teamArcadePlaysThisShift: number;
@@ -380,13 +391,15 @@ export type Action =
   | {
       type: 'SECURITY_SHAKEDOWN_RESOLVE';
       playerId: PlayerId;
+      slotIndex: number;
       baseTickets: number;
       forfeited?: boolean;
     }
+  | { type: 'NPC_MACHINE_SESSION'; slotIndex: number }
   | { type: 'START_RUN' }
   | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId }
   | { type: 'START_SHIFT'; playerId: PlayerId }
-  | { type: 'PAY_MACHINE_ENTRY'; playerId: PlayerId; machineId: MachineId }
+  | { type: 'PAY_MACHINE_ENTRY'; playerId: PlayerId; machineId: MachineId; slotIndex?: number }
   | {
       type: 'RECORD_ARCADE_RESULT';
       playerId: PlayerId;

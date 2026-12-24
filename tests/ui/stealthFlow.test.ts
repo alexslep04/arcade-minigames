@@ -162,9 +162,9 @@ it('locks the first area roll even when the NPC moves to another area', () => {
 });
 
 describe('shakedownBannerText', () => {
-  it('states the 60 base ticket target and the game', () => {
-    expect(shakedownBannerText('Snake')).toBe(
-      "CORRUPT SECURITY SHAKEDOWN: Score at least 60 base tickets on Snake and I'll look the other way!",
+  it('states the record to beat, the game and the stake', () => {
+    expect(shakedownBannerText('Snake', 74)).toBe(
+      "SECURITY SHAKEDOWN: Beat today's best of 74 on Snake — or lose half your wallet.",
     );
   });
 });

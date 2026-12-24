@@ -1,4 +1,4 @@
-import { ALL_MACHINE_IDS, CLAW_MACHINE_TICKET_COST, SHAKEDOWN_TARGET_TICKETS } from './sim/config';
+import { ALL_MACHINE_IDS, CLAW_MACHINE_TICKET_COST } from './sim/config';
 import type { MachineId, NpcPocket, Rng } from './sim/types';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
@@ -126,8 +126,8 @@ export function pickShakedownMachine(rng: Rng): MachineId {
 }
 
 /** Spec 3.3 banner, shown for the whole shakedown game. */
-export function shakedownBannerText(machineName: string): string {
-  return `CORRUPT SECURITY SHAKEDOWN: Score at least ${SHAKEDOWN_TARGET_TICKETS} base tickets on ${machineName} and I'll look the other way!`;
+export function shakedownBannerText(machineName: string, record: number): string {
+  return `SECURITY SHAKEDOWN: Beat today's best of ${record} on ${machineName} — or lose half your wallet.`;
 }
 
 /** A real miss vs backing out (Esc / Forfeit button); both keep the paid tickets. */

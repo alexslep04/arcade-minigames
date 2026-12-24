@@ -45,7 +45,6 @@ import {
   MANAGER_QUIPS,
   HIGH_LOW_DICE_CONFIG,
   ROULETTE_CONFIG,
-  SHAKEDOWN_TARGET_TICKETS,
 } from './sim/config';
 import { rollNpcPocket } from './sim/crime';
 import {
@@ -1074,22 +1073,27 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  const settleShakedown = (result: MinigameResult, forced: boolean): void => {
+  const settleShakedown = (slotIndex: number, result: MinigameResult, forced: boolean): void => {
+    const cashBefore = state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
     const forfeited = forced || !result.completedNaturally;
+    const passed = !forfeited && Math.floor(result.baseTickets) > state.cabinetRecords[slotIndex];
     applyAction({
       type: 'SECURITY_SHAKEDOWN_RESOLVE',
       playerId: LOCAL_PLAYER_ID,
+      slotIndex,
       baseTickets: result.baseTickets,
       forfeited,
     });
     guards?.clearPursuit();
     if (forced) return;
-    if (!forfeited && result.baseTickets >= SHAKEDOWN_TARGET_TICKETS) {
+    const cashAfter = state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
+    const cut = `(−$${((cashBefore - cashAfter) / 100).toFixed(2)})`;
+    if (passed) {
       sound.playWin();
-      hud.showToast(`Guard: "Nice score, kid. I didn't see nothin'."`, 5000);
+      hud.showToast(`Guard: "Nice score, kid. Processing fee." ${cut}`, 5000);
     } else {
       sound.playLose();
-      hud.showToast('Guard: "Weak. Hand over your wallet." (All cash confiscated)', 5000);
+      hud.showToast(`Guard: "Weak. Half your wallet, thanks." ${cut}`, 5000);
     }
   };
 
@@ -1110,6 +1114,7 @@ async function bootstrap(): Promise<void> {
     const returnedCash = cashBefore - caught.cashCents;
     const returnedTickets = ticketsBefore - state.tickets;
     const machineId = pickShakedownMachine(Math.random);
+    const slotIndex = state.machineSlotAssignment.indexOf(machineId);
     sound.playLose();
     if (returnedCash > 0 || returnedTickets > 0) {
       hud.showToast(
@@ -1126,7 +1131,7 @@ async function bootstrap(): Promise<void> {
         const banner = document.createElement('div');
         banner.className = 'shakedown-banner';
         banner.setAttribute('role', 'status');
-        banner.textContent = shakedownBannerText(MACHINES[machineId].name);
+        banner.textContent = shakedownBannerText(MACHINES[machineId].name, state.cabinetRecords[slotIndex]);
         return {
           mount: (container) => {
             game.mount(container);
@@ -1140,7 +1145,7 @@ async function bootstrap(): Promise<void> {
           },
         };
       },
-      settleShakedown,
+      (result, forced) => settleShakedown(slotIndex, result, forced),
     );
   };
 
@@ -1887,6 +1892,7 @@ async function bootstrap(): Promise<void> {
         type: 'PAY_MACHINE_ENTRY',
         playerId: LOCAL_PLAYER_ID,
         machineId,
+        slotIndex: slotId ? Number(slotId.slice('cabinet_'.length)) : undefined,
       });
 
       if (!state.players[LOCAL_PLAYER_ID]?.activeMachine) {
