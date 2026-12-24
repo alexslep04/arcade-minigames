@@ -3248,6 +3248,11 @@ export class ArcadeWorld {
     this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
   }
 
+  /** Logical door state (the leaf may still be swinging). */
+  isDoorOpen(id: DoorInteractableId): boolean {
+    return this.doors.get(id)?.isOpen ?? false;
+  }
+
   isDoorLocked(id: DoorInteractableId): boolean {
     return this.doors.get(id)?.locked ?? false;
   }

@@ -10,6 +10,11 @@ export const GUARD_CHASE_SPEED_MPS = 6.0;
 /** A guard stands this long at a closed door before opening it. */
 export const GUARD_DOOR_PAUSE_SECONDS = 0.4;
 /**
+ * After its first open, a guard still blocked this long gives up on the door
+ * and re-plans. An open leaf then counts as a wall, so it routes around it.
+ */
+export const GUARD_DOOR_WAIT_CAP_SECONDS = 1.5;
+/**
  * How far ahead a walking guard checks for door leaves. It stops this close
  * to a door, well inside the 2.0 m radius that keeps a guard-opened door held,
  * rather than at a far nav node whose edge happens to cross the doorway.
@@ -19,6 +24,8 @@ const GUARD_DOOR_LOOKAHEAD_M = 1.0;
 /** Which doors guards may open, and how. Stall doors are never openable. */
 export interface GuardDoorControl {
   canOpen(id: DoorInteractableId): boolean;
+  /** Logical door state: an open door's leaf is planned around like any wall. */
+  isOpen(id: DoorInteractableId): boolean;
   open(id: DoorInteractableId): void;
 }
 
@@ -33,8 +40,8 @@ interface Guard extends WaypointXZ {
   retry: number;
   /** Seconds spent standing at a door in the way. */
   doorWait: number;
-  /** Doors already opened during the current wait. */
-  doorsOpened: Set<DoorInteractableId>;
+  /** Doors opened during the current wait, with the doorWait at their last open. */
+  doorsOpened: Map<DoorInteractableId, number>;
 }
 
 function distance(a: WaypointXZ, b: WaypointXZ) {
@@ -88,7 +95,7 @@ export class SecurityGuardManager {
         ?? candidates[0] ?? { x: 0, z: 0 };
       this.guards.push({ id: 'guard_' + i, x, z, yaw: 0, mode: 'patrolling',
         lastKnownPlayerPos: null, path: [], pathGoal: null, searchRemaining: 0, retry: 0,
-        doorWait: 0, doorsOpened: new Set() });
+        doorWait: 0, doorsOpened: new Map() });
       this.phases[i] = 0;
       applyWalkPose(this.rigs[i], 0, 0, x, z);
       mesh.rotation.y = 0;
@@ -97,12 +104,20 @@ export class SecurityGuardManager {
 
   getAgents(): readonly Readonly<Guard>[] { return this.guards; }
 
-  /** Route planning: doors this guard can open count as passable. */
-  private canWalk(from: WaypointXZ, to: WaypointXZ): boolean {
-    return this.world.canWalk(from, to, this.passDoor);
+  /**
+   * Route planning: a closed door the guard can open counts as passable, as
+   * does a door it is opening right now (its leaf is still swinging). Any
+   * other open door's leaf is a wall to plan around.
+   */
+  private canWalk(from: WaypointXZ, to: WaypointXZ, g?: Guard): boolean {
+    return this.world.canWalk(from, to, id => this.passes(id, g));
   }
 
-  private readonly passDoor = (id: DoorInteractableId): boolean => this.doors?.canOpen(id) ?? false;
+  private passes(id: DoorInteractableId, g?: Guard): boolean {
+    const doors = this.doors;
+    if (!doors || !doors.canOpen(id)) return false;
+    return !doors.isOpen(id) || (g?.doorsOpened.has(id) ?? false);
+  }
 
   isPursuing(): boolean {
     return this.guards.some(g => g.mode === 'pursuing');
@@ -159,22 +174,22 @@ export class SecurityGuardManager {
     // Keep progress: while the node being walked to is still reachable, plan
     // from it rather than from the nearest node, usually the one just left.
     const heading = g.path.length ? this.graph.indexOf(g.path[0]) : -1;
-    const start = heading >= 0 && this.canWalk(g, this.graph[heading])
-      ? heading : byDistance(g).find(i => this.canWalk(g, this.graph[i]));
+    const start = heading >= 0 && this.canWalk(g, this.graph[heading], g)
+      ? heading : byDistance(g).find(i => this.canWalk(g, this.graph[i], g));
     if (start === undefined) return [];
     if (goal && distance(g, this.graph[start]) > .001 &&
-        this.canWalk(this.graph[start], goal)) return [this.graph[start]];
+        this.canWalk(this.graph[start], goal, g)) return [this.graph[start]];
     const parent = new Map<number, number>([[start, -1]]);
     for (const current of parent.keys()) {
       for (const next of this.graph[current].neighbors ?? []) {
         if (next < 0 || next >= this.graph.length || parent.has(next)) continue;
-        if (this.canWalk(this.graph[current], this.graph[next])) parent.set(next, current);
+        if (this.canWalk(this.graph[current], this.graph[next], g)) parent.set(next, current);
       }
     }
     let end: number | undefined;
     if (goal) {
       const reachable = byDistance(goal).filter(i => parent.has(i));
-      end = reachable.find(i => this.canWalk(this.graph[i], goal)) ?? reachable[0];
+      end = reachable.find(i => this.canWalk(this.graph[i], goal, g)) ?? reachable[0];
     } else {
       const options = [...parent.keys()].filter(i => i !== start);
       end = options[Math.min(options.length - 1, Math.floor(this.rng() * options.length))];
@@ -185,7 +200,7 @@ export class SecurityGuardManager {
     if (distance(g, this.graph[start]) < .001) path.shift();
     // Skip leading nodes when a later one is directly walkable from here.
     for (let k = path.length - 1; k > 0; k--) {
-      if (this.canWalk(g, this.graph[path[k]])) return path.slice(k).map(i => this.graph[i]);
+      if (this.canWalk(g, this.graph[path[k]], g)) return path.slice(k).map(i => this.graph[i]);
     }
     return path.map(i => this.graph[i]);
   }
@@ -194,13 +209,13 @@ export class SecurityGuardManager {
   // plan waits before retrying.
   private move(g: Guard, dt: number): void {
     const goal = g.lastKnownPlayerPos;
-    const direct = goal && this.canWalk(g, goal);
+    const direct = goal && this.canWalk(g, goal, g);
     g.retry -= dt;
     if (direct) {
       g.path = [];
       g.pathGoal = null;
     } else {
-      if (g.path.length && !this.canWalk(g, g.path[0])) g.path = [];
+      if (g.path.length && !this.canWalk(g, g.path[0], g)) g.path = [];
       const moved = !!goal && (!g.pathGoal || distance(goal, g.pathGoal) > 1);
       if (moved || (!g.path.length && g.retry <= 0)) {
         g.path = this.route(g, goal);
@@ -240,7 +255,7 @@ export class SecurityGuardManager {
     if (!doors) return false;
     const reach = Math.min(1, Math.max(GUARD_DOOR_LOOKAHEAD_M, stride) / remaining);
     const probe = { x: g.x + (next.x - g.x) * reach, z: g.z + (next.z - g.z) * reach };
-    const blocking = this.world.blockingDoors(g, probe).filter(id => doors.canOpen(id));
+    const blocking = this.world.blockingDoors(g, probe).filter(id => this.passes(id, g));
     if (!blocking.length) {
       g.doorWait = 0;
       g.doorsOpened.clear();
@@ -248,12 +263,24 @@ export class SecurityGuardManager {
     }
     g.yaw = Math.atan2(next.x - g.x, next.z - g.z);
     g.doorWait += dt;
-    if (g.doorWait >= GUARD_DOOR_PAUSE_SECONDS - 1e-9) {
-      for (const id of blocking) {
-        if (g.doorsOpened.has(id)) continue;
-        g.doorsOpened.add(id);
-        doors.open(id);
-      }
+    const pause = GUARD_DOOR_PAUSE_SECONDS - 1e-9;
+    if (g.doorWait < pause) return true;
+    // Open each blocking door once, and again after another pause if the
+    // traffic rule has shut it meanwhile.
+    for (const id of blocking) {
+      const last = g.doorsOpened.get(id);
+      if (last !== undefined && (doors.isOpen(id) || g.doorWait - last < pause)) continue;
+      g.doorsOpened.set(id, g.doorWait);
+      doors.open(id);
+    }
+    const firstOpen = Math.min(...g.doorsOpened.values());
+    if (g.doorWait - firstOpen >= GUARD_DOOR_WAIT_CAP_SECONDS - 1e-9) {
+      // Still blocked: give up on the door and re-plan from here.
+      g.doorWait = 0;
+      g.doorsOpened.clear();
+      g.path = [];
+      g.pathGoal = null;
+      g.retry = 0;
     }
     return true;
   }

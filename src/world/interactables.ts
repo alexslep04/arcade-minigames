@@ -313,6 +313,9 @@ export class InteractableManager {
   private readonly occluders = new Set<THREE.Object3D>();
   private readonly staticBounds = new WeakMap<THREE.Object3D, THREE.Box3>();
   private readonly doorTransforms = new WeakMap<THREE.Object3D, THREE.Matrix4>();
+  /** Registered door pivots, and each pivot's subtree, for passDoor skips. */
+  private readonly doorObjects = new Map<DoorInteractableId, THREE.Object3D>();
+  private readonly doorParts = new WeakMap<THREE.Object3D, readonly THREE.Object3D[]>();
 
   // Doors move independently of the render loop. Static cabinets are replaced
   // on reshuffle, so key their broad-phase bounds by object, never by slot.
@@ -367,10 +370,16 @@ export class InteractableManager {
     passDoor?: (id: DoorInteractableId) => boolean): boolean {
     let skip: Set<THREE.Object3D> | undefined;
     if (passDoor) {
-      for (const [id, object] of this.objects) {
-        if (!isDoorInteractableId(id) || !passDoor(id)) continue;
+      for (const [id, object] of this.doorObjects) {
+        if (!passDoor(id)) continue;
+        let parts = this.doorParts.get(object);
+        if (!parts) {
+          const all: THREE.Object3D[] = [];
+          object.traverse(child => { all.push(child); });
+          this.doorParts.set(object, parts = all);
+        }
         skip ??= new Set();
-        object.traverse(child => skip!.add(child));
+        for (const part of parts) skip.add(part);
       }
     }
     const intersects = this.sweep(from, to, walking, skip);
@@ -405,8 +414,8 @@ export class InteractableManager {
       new THREE.Vector3(to.x, .85, to.z), true);
     if (!intersects) return [];
     const ids: DoorInteractableId[] = [];
-    for (const [id, object] of this.objects) {
-      if (isDoorInteractableId(id) && intersects(object, true)) ids.push(id);
+    for (const [id, object] of this.doorObjects) {
+      if (intersects(object, true)) ids.push(id);
     }
     return ids;
   }
@@ -419,6 +428,7 @@ export class InteractableManager {
   register(id: InteractableId, object: THREE.Object3D): void {
     object.userData.interactableId = id;
     this.objects.set(id, object);
+    if (isDoorInteractableId(id)) this.doorObjects.set(id, object);
   }
 
   registerMachineSlot(
@@ -444,6 +454,7 @@ export class InteractableManager {
       delete object.userData.interactableId;
     }
     this.objects.delete(id);
+    if (isDoorInteractableId(id)) this.doorObjects.delete(id);
   }
 
   /**

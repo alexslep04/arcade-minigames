@@ -1534,7 +1534,11 @@ async function bootstrap(): Promise<void> {
     world.getInteractableManager(),
     startShakedown,
     shoutOnPursuit,
-    { canOpen: isGuardOpenableDoor, open: (id) => { world?.openDoorForGuard(id); } },
+    {
+      canOpen: isGuardOpenableDoor,
+      isOpen: (id) => world?.isDoorOpen(id) ?? false,
+      open: (id) => { world?.openDoorForGuard(id); },
+    },
   );
   guards.reset(state.shift);
   window.addEventListener('pagehide', () => {
