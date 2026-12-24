@@ -98,11 +98,13 @@ Restore the pre-halving shift budgets:
 ### 4.3 Job board on the wall
 
 - The job board moves off the counter onto the wall directly behind the manager. It sits above the manager's head height and is centred on them.
-- It becomes roughly **2.4 m × 1.4 m** (the V3B board is about a quarter of that). Its canvas resolution and fonts scale up so every open job line reads from the counter's customer side (~2.5–3 m).
+- It becomes roughly **2.4 m × 1.4 m** (the V3B board is about a third of that). Its fonts are sized so every job line reads from the counter's customer side (~3.5 m).
 - The `JOB BOARD` header is part of the board face, not a separate sign.
 - The manager's monitor, which the counter board used to hide, is visible again.
-- The existing board interaction stays: aim at the board or the manager and press E. The prompt follows the board.
-- **Redraw rule:** redraw only on job list change, as today.
+- The existing board interaction stays: aim at the board and press E to open the board view.
+- **Board face (new):** today the 3D board shows only blank pinned notes and the jobs are read in the modal. The new board draws every shift job on its face: the description and a status tag (OPEN, CARRYING, DONE, FAILED) on a canvas texture.
+  - **Redraw rule:** redraw only when the job list or a status changes.
+  - The E modal stays for detail.
 - **Reach** *(controller call)*: the booth is closed, so a player at the counter stands about 3.3 m from the wall behind the manager.
   - The board is mounted high (bottom edge ≈ 2.0 m) so the manager's body never blocks the aim ray.
   - The `job_board` interactable gets its own reach of 4.5 m. Every other target keeps `INTERACT_RANGE_METERS` (3.0 m).
