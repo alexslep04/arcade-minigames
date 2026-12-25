@@ -26,13 +26,34 @@ export const PLAYER_CLEARANCE_M = 0.7;
 export const PLAYER_WAIT_GIVE_UP_S = 3;
 
 export const CHOKE_RADIUS_M = 0.7;
+export const CHOKE_APPROACH_M = 1.6;
+export const TURN_MAX_WAIT_S = 3;
 
+export const GAP_SAMPLE_M = 0.25;
+export const ONE_PERSON_GAP_M = 1.3;
+export const GAP_DOOR_SKIP_M = 1.0;
+export const GAP_MERGE_M = 1.5;
+
+export const BLOCK_MOVED_RATIO = 0.3;
+export const BLOCK_CONTACT_M = 0.8;
+export const BLOCK_CLEAR_GRACE_S = 0.3;
+
+export const STEP_ASIDE_AFTER_S = 1.5;
 export const STEP_ASIDE_M = 0.8;
 export const STEP_ASIDE_SPEED_MPS = 1.6;
 export const STEP_ASIDE_HOLD_S = 2;
 
+export const GHOST_AFTER_S = 3;
+export const GHOST_MIN_SECONDS = 2;
+export const GHOST_RELEASE_M = 0.8;
+
+export const PURSUIT_CLEAR_AHEAD_M = 2.0;
+export const PURSUIT_CLEAR_SIDE_M = 0.7;
+
 /** How squarely the player must be ahead for a walker to wait. */
 const PLAYER_AHEAD_DOT = 0.3;
+/** How squarely ahead of the player's push a body must be to block it. */
+const BLOCK_AHEAD_DOT = 0.3;
 /**
  * A neighbour this squarely ahead turns the push to the walker's right. One behind pushes
  * straight on, so walkers in file draw apart instead of drifting right together.
@@ -455,4 +476,260 @@ function keepClear(
   const right = Math.max(0, SEPARATION_RADIUS_M - d) * turn;
   want.x += ux * short - heading.z * right;
   want.z += uz * short + heading.x * right;
+}
+
+/** A body near a chokepoint: inside it, or approaching. */
+interface TurnEntry {
+  readonly id: string;
+  /** The frame it was first seen here. */
+  readonly since: number;
+  /** The last frame it was seen here. */
+  seen: number;
+  inside: boolean;
+  pursuing: boolean;
+  /** Seconds told to wait here. At TURN_MAX_WAIT_S it may pass until it leaves. */
+  waited: number;
+}
+
+interface Turn {
+  readonly point: Chokepoint;
+  holder: string | null;
+  readonly entries: Map<string, TurnEntry>;
+}
+
+/** Lets one body at a time through each chokepoint, and nobody wait there for longer than TURN_MAX_WAIT_S. */
+export class TurnTaking {
+  private readonly turns: Turn[];
+  private readonly waiting = new Set<string>();
+  private frame = 0;
+
+  constructor(points: readonly Chokepoint[]) {
+    this.turns = points.map((point) => ({ point, holder: null, entries: new Map() }));
+  }
+
+  /** The ids that must wait this frame. The set is reused: read it before the next step. */
+  step(dt: number, movers: readonly CrowdBody[]): ReadonlySet<string> {
+    this.frame++;
+    this.waiting.clear();
+    for (const turn of this.turns) {
+      for (let i = 0; i < movers.length; i++) this.track(turn, movers[i]);
+      let holder: TurnEntry | null = null;
+      for (const e of turn.entries.values()) {
+        if (e.seen !== this.frame) turn.entries.delete(e.id);
+        else if (!holder || goesBefore(e, holder, turn.holder)) holder = e;
+      }
+      turn.holder = holder ? holder.id : null;
+      for (const e of turn.entries.values()) {
+        if (e === holder || e.inside || e.pursuing || e.waited >= TURN_MAX_WAIT_S - EPS) continue;
+        this.waiting.add(e.id);
+        e.waited += dt;
+      }
+    }
+    return this.waiting;
+  }
+
+  holderOf(pointId: string): string | null {
+    return this.turns.find((t) => t.point.id === pointId)?.holder ?? null;
+  }
+
+  reset(): void {
+    this.waiting.clear();
+    for (const turn of this.turns) {
+      turn.holder = null;
+      turn.entries.clear();
+    }
+  }
+
+  private track(turn: Turn, b: CrowdBody): void {
+    if (b.fixed || !b.heading) return;
+    const dx = turn.point.x - b.x;
+    const dz = turn.point.z - b.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > CHOKE_APPROACH_M * CHOKE_APPROACH_M) return;
+    const inside = d2 <= CHOKE_RADIUS_M * CHOKE_RADIUS_M;
+    if (!inside && b.heading.x * dx + b.heading.z * dz <= 0) return;
+    let e = turn.entries.get(b.id);
+    if (!e) {
+      e = { id: b.id, since: this.frame, seen: 0, inside, pursuing: b.pursuing, waited: 0 };
+      turn.entries.set(b.id, e);
+    }
+    e.seen = this.frame;
+    e.inside = inside;
+    e.pursuing = b.pursuing;
+  }
+}
+
+/** Who gets the turn: a pursuer, then the present holder, then the first inside by id, then the earliest approacher. */
+function goesBefore(a: TurnEntry, b: TurnEntry, holder: string | null): boolean {
+  if (a.pursuing !== b.pursuing) return a.pursuing;
+  if (a.id === holder || b.id === holder) return a.id === holder;
+  if (a.inside !== b.inside) return a.inside;
+  if (!a.inside && a.since !== b.since) return a.since < b.since;
+  return a.id < b.id;
+}
+
+/** Horizontal deltas of the last player step. */
+export interface PlayerMoveSample {
+  desired: XZ;
+  moved: XZ;
+}
+
+/**
+ * Frees a player held in by bodies: the movable blockers step aside at STEP_ASIDE_AFTER_S,
+ * and at GHOST_AFTER_S every blocker stops colliding with the player.
+ */
+export class PlayerBlockTracker {
+  private blockedFor = 0;
+  private freeFor = 0;
+  private readonly stepAside = new Map<string, XZ>();
+  private readonly ghosts = new Set<string>();
+  /** Seconds each ghost has been one. */
+  private readonly ghostAge = new Map<string, number>();
+  private readonly blockers: CrowdBody[] = [];
+  private readonly result: { stepAside: ReadonlyMap<string, XZ>; ghosts: ReadonlySet<string> } = {
+    stepAside: this.stepAside, ghosts: this.ghosts,
+  };
+
+  /**
+   * `move` is null without movement input. `stepAside` has entries only on the frame the
+   * 1.5 s mark passes. The result is reused: read it before the next step.
+   */
+  step(
+    dt: number, player: XZ, move: PlayerMoveSample | null, bodies: readonly CrowdBody[],
+  ): { stepAside: ReadonlyMap<string, XZ>; ghosts: ReadonlySet<string> } {
+    this.stepAside.clear();
+    if (dt <= 0) return this.result; // paused
+    this.releaseGhosts(dt, player, bodies);
+    this.findBlockers(player, move, bodies);
+    if (!move || this.blockers.length === 0) {
+      this.freeFor += dt;
+      if (this.freeFor >= BLOCK_CLEAR_GRACE_S - EPS) this.blockedFor = 0;
+      return this.result;
+    }
+
+    this.freeFor = 0;
+    const before = this.blockedFor;
+    this.blockedFor += dt;
+    if (before < STEP_ASIDE_AFTER_S - EPS && this.blockedFor >= STEP_ASIDE_AFTER_S - EPS) {
+      for (const b of this.blockers) {
+        if (!b.fixed) this.stepAside.set(b.id, sideOf(player, move.desired, b));
+      }
+    }
+    // The clock keeps running, so a second row of blockers turns into ghosts at once.
+    if (this.blockedFor >= GHOST_AFTER_S - EPS) {
+      for (const b of this.blockers) {
+        this.ghosts.add(b.id);
+        this.ghostAge.set(b.id, 0);
+      }
+    }
+    return this.result;
+  }
+
+  reset(): void {
+    this.blockedFor = 0;
+    this.freeFor = 0;
+    this.stepAside.clear();
+    this.ghosts.clear();
+    this.ghostAge.clear();
+    this.blockers.length = 0;
+  }
+
+  private releaseGhosts(dt: number, player: XZ, bodies: readonly CrowdBody[]): void {
+    for (const id of this.ghosts) {
+      const age = this.ghostAge.get(id)! + dt;
+      this.ghostAge.set(id, age);
+      const b = bodies.find((other) => other.id === id);
+      const clear = b && Math.hypot(b.x - player.x, b.z - player.z) >= GHOST_RELEASE_M - EPS;
+      if (b && !(clear && age >= GHOST_MIN_SECONDS - EPS)) continue;
+      this.ghosts.delete(id);
+      this.ghostAge.delete(id);
+    }
+  }
+
+  /** Fills `blockers` with the solid bodies the player pushes against without getting on. */
+  private findBlockers(player: XZ, move: PlayerMoveSample | null, bodies: readonly CrowdBody[]): void {
+    this.blockers.length = 0;
+    if (!move) return;
+    const { desired, moved } = move;
+    const wanted = Math.hypot(desired.x, desired.z);
+    if (wanted < EPS || Math.hypot(moved.x, moved.z) >= BLOCK_MOVED_RATIO * wanted) return;
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      const dx = b.x - player.x;
+      const dz = b.z - player.z;
+      const d = Math.hypot(dx, dz);
+      if (d > BLOCK_CONTACT_M || this.ghosts.has(b.id)) continue;
+      if (dx * desired.x + dz * desired.z >= BLOCK_AHEAD_DOT * d * wanted) this.blockers.push(b);
+    }
+  }
+}
+
+/** The unit perpendicular to `along` on the side of the line from `from` where `p` stands: right when level. */
+function sideOf(from: XZ, along: XZ, p: XZ): XZ {
+  const len = Math.hypot(along.x, along.z);
+  const rx = -along.z / len;
+  const rz = along.x / len;
+  const sign = (p.x - from.x) * rx + (p.z - from.z) * rz < -EPS ? -1 : 1;
+  return { x: rx * sign + 0, z: rz * sign + 0 }; // adding 0 turns -0 into 0
+}
+
+/** Directions for the customers in a pursuing guard's way. With several guards, the first one's line counts. */
+export function pursuitStepAsides(bodies: readonly CrowdBody[]): Map<string, XZ> {
+  const asides = new Map<string, XZ>();
+  for (const guard of bodies) {
+    if (guard.kind !== 'guard' || !guard.pursuing || !guard.heading) continue;
+    const { x: hx, z: hz } = guard.heading;
+    for (const b of bodies) {
+      if (b.kind !== 'customer' || b.fixed || asides.has(b.id)) continue;
+      const dx = b.x - guard.x;
+      const dz = b.z - guard.z;
+      const ahead = dx * hx + dz * hz;
+      if (ahead <= 0 || ahead > PURSUIT_CLEAR_AHEAD_M) continue;
+      if (Math.abs(dz * hx - dx * hz) > PURSUIT_CLEAR_SIDE_M) continue;
+      asides.set(b.id, sideOf(guard, guard.heading, b));
+    }
+  }
+  return asides;
+}
+
+/** Chokepoints where a nav edge runs through a gap for one person, away from the doorways. */
+export function findOnePersonGaps(
+  edges: readonly (readonly [XZ, XZ])[], floor: StaticObstacleGrid, doorways: readonly XZ[],
+): Chokepoint[] {
+  const gaps: Chokepoint[] = [];
+  const add = (x: number, z: number): void => {
+    if (gaps.some((g) => Math.hypot(g.x - x, g.z - z) <= GAP_MERGE_M)) return;
+    gaps.push({ id: `gap_${gaps.length}`, x, z });
+  };
+  for (const [a, b] of edges) {
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    if (len < EPS) continue;
+    const hx = (b.x - a.x) / len;
+    const hz = (b.z - a.z) / len;
+    const steps = Math.ceil(len / GAP_SAMPLE_M);
+    const narrowAt = (t: number): boolean => {
+      const x = a.x + hx * t;
+      const z = a.z + hz * t;
+      if (doorways.some((d) => Math.hypot(d.x - x, d.z - z) <= GAP_DOOR_SKIP_M)) return false;
+      return floor.clearWidth(x, z, -hz, hx, ONE_PERSON_GAP_M) < ONE_PERSON_GAP_M;
+    };
+    let first = -1;
+    for (let i = 0; i <= steps + 1; i++) {
+      if (i <= steps && narrowAt((i / steps) * len)) {
+        if (first < 0) first = i;
+        continue;
+      }
+      if (first < 0) continue;
+      // A narrow stretch ends here: mark its middle, or several points along a long one.
+      const from = (first / steps) * len;
+      const length = ((i - 1) / steps) * len - from;
+      const count = Math.max(1, Math.floor(length / GAP_MERGE_M));
+      for (let k = 0; k < count; k++) {
+        const t = from + ((k + 0.5) / count) * length;
+        add(a.x + hx * t, a.z + hz * t);
+      }
+      first = -1;
+    }
+  }
+  return gaps;
 }
