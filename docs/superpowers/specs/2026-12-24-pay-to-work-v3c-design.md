@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24
 **Status:** Approved (2026-12-24)
-**Depends on:** V3A merged (area zones, halved cash). It does not need V3B, but if V3B is merged its Inventory "Jobs" section and job cash coexist with this slice.
+**Depends on:** V3B2 (tools, prompts, owned-only Inventory, Token Tap lounge). The branch is stacked on `2026-12-24-pay-to-work-v3b2`.
 **Series:** V3A → V3B → **V3C (this)** → V3D Back of House
 **Revised by V3B2** ([design](2026-12-24-pay-to-work-v3b2-design.md)): starting cash is restored, not halved. The Inventory shows only what you carry, and Pockets follows a new Tools section and is hidden when empty. The fence does not buy the Skimmer. An Override Card alone now opens a cabinet panel. Series: V3A → V3B → V3B2 → V3C → V3D.
 
@@ -10,7 +10,7 @@
 
 ## 1. Intent
 
-Halved budgets make every dollar matter. Scavenging gives a low-risk, explore-the-map way to scrape together cash and tickets. Lost wallets give a moment of choice. The **fence** is a shady regular who turns found and stolen goods into cash. He also sells disguises for cash, which opens a second route into the wardrobe alongside the ticket-cost claw machine.
+Scavenging gives a low-risk, explore-the-map way to scrape together cash and tickets. Lost wallets give a moment of choice. The **fence** is a shady regular who turns found and stolen goods into cash. He also sells disguises for cash, which opens a second route into the wardrobe alongside the ticket-cost claw machine.
 
 **Success:**
 - Walking the arcade with your eyes open pays a little.
@@ -36,9 +36,9 @@ Halved budgets make every dollar matter. Scavenging gives a low-risk, explore-th
 
 ### 3.1 Hiding spots and finds
 - **Spots:**
-  - About **24 fixed candidate spots** across all zones: under benches and booth seats, behind or beside cabinets, restroom sink counters and bins, lounge couch cushions, near the entrance mat, the prize counter floor, and Token Tap booths.
+  - About **24 fixed candidate spots** across all zones: under benches and booth seats, behind or beside cabinets, restroom sink counters and bins, lounge couch cushions, near the entrance mat, the prize counter floor, and the two Token Tap booths Dez does not use.
   - Each shift, **8 spots** are active (seeded). Each active spot shows a faint glint, visible within about 6 m.
-- **Search:** hold E for 1 s (`[E] Search`, through `formatPrompt`). Searching is **not a crime** and never triggers witnesses.
+- **Search:** hold E for 1 s (`[Hold E] Search`, through `formatPrompt`). Searching is **not a crime** and never triggers witnesses.
 - **Item table**, rolled per active spot (seeded):
 
   | Item | Odds | Effect |
@@ -83,6 +83,25 @@ Carrying an unreturned wallet when caught means it is confiscated, with no extra
 ### 3.4 Inventory and HUD
 - **Inventory:** a new **"Pockets"** section lists carried items (wallets and plushies) with their per-item actions (Return / Empty), each enabled only where it applies. Returning needs you to be at the Lost & Found. In the Inventory that action is shown disabled, with a hint.
 - **Quick-find toast:** for example "Found 85¢ under the bench".
+
+---
+
+### 3.5 Reconciled with V3B2 (2026-12-24)
+
+Details settled against the current code. They keep the approved behaviour unless marked **changed**.
+
+- **Item odds (changed):** the approved odds add up to 95%, not 100%. They are used as weights 45 : 15 : 35, which gives about 47% / 16% / 37%.
+- **Spots per zone:** lobby 4, central hall 4, West Wing 4, snack alcove 3, Token Tap 4, restrooms 3, casino 2. Each shift takes one from every zone plus one more, so 8 spots always cover all 7 zones.
+- **When:** glints and searching exist only while a shift is running. Finds, prices and stock are rolled with the shift, after every existing roll.
+- **Lost & Found:** the prize counter only serves upgrades before a shift. During a shift it becomes the Lost & Found: `[E] Lost & Found — Return Wallet (+100 Tickets)` when carrying one, one wallet per press. The 100 tickets count as earned.
+- **Emptying a wallet** works only during a shift, because stolen loot is tracked per shift.
+- **Inventory:** Pockets sits after Tools and is hidden when empty. Carrying a wallet or plushie means the Inventory is not "empty". Return is always shown disabled there, with the hint "Return it at the Prize Counter".
+- **Dez's seat:** the booth at x = -27, the back corner of the Token Tap. The glasses job still uses that table, so its glasses must stay reachable.
+- **Dez outside a shift:** visible, but he only says "Catch me when you're on the clock."
+- **Refusal** is re-checked while the window is open, so a guard walking in stops the deal.
+- **Rarity:** common $8–$11 (Hawaiian Shirt, Chef Apron), uncommon $12–$15 (Neon Tracksuit, Fake Mustache), rare $16–$20 (Trench Coat, Mascot Head), in 50¢ steps.
+- **Shakedown:** takes carried wallets. Plushies are won fairly and stay.
+- **What a perfect sweep pays:** about $5.80 cash and 84 tickets from the ordinary finds, plus about $13.50 if every wallet is sold: roughly $19 a shift. The approved amounts date from when starting cash was going to be halved; it is now $10–$15.
 
 ---
 
