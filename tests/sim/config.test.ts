@@ -11,6 +11,9 @@ import {
   EXTRA_CABINET_SLOTS,
   TOTAL_ARCADE_CABINET_SLOTS,
   MACHINE_SCORE_PROFILES,
+  NEON_DRIFT_CONFIG,
+  SKEE_ROLL_CONFIG,
+  WIRE_RUNNER_CONFIG,
   BRICK_BREAKER_CONFIG,
   SPACE_SHOOTER_CONFIG,
   WHACK_A_MOLE_CONFIG,
@@ -28,6 +31,7 @@ import {
   LIQUID_LUCK_PLAYS,
   LOAN_SHARK_CONFIG,
 } from '../../src/sim/config';
+import { NEON_DRIFT_TRACK } from '../../src/minigames/neonDrift';
 
 describe('sim config', () => {
   it('sets shift duration to 12 minutes (720s)', () => {
@@ -157,12 +161,23 @@ describe('sim config', () => {
   });
 
   it("the new games' score profiles", () => {
-    expect(MACHINE_SCORE_PROFILES.skee_roll).toEqual({ houseRecord: 40, skilledRun: 70 });
-    expect(MACHINE_SCORE_PROFILES.neon_drift).toEqual({ houseRecord: 50, skilledRun: 90 });
+    expect(MACHINE_SCORE_PROFILES.skee_roll).toEqual({ houseRecord: 40, skilledRun: 70, maxRun: 90 });
+    expect(MACHINE_SCORE_PROFILES.neon_drift).toEqual({ houseRecord: 50, skilledRun: 90, maxRun: 108 });
+    expect(MACHINE_SCORE_PROFILES.wire_runner).toEqual({ houseRecord: 60, skilledRun: 120, maxRun: 150 });
     for (const id of ALL_MACHINE_IDS) {
-      if (id === 'skee_roll' || id === 'neon_drift') continue;
+      if (id === 'skee_roll' || id === 'neon_drift' || id === 'wire_runner') continue;
       expect(MACHINE_SCORE_PROFILES[id], id).toEqual({ houseRecord: 60, skilledRun: 120 });
     }
+  });
+
+  it('maxRun is what a perfect run pays', () => {
+    const { balls, pocketScore, ticketDivisor } = SKEE_ROLL_CONFIG;
+    expect(MACHINE_SCORE_PROFILES.skee_roll.maxRun).toBe((balls * pocketScore) / ticketDivisor);
+    const { laps, ticketsPerLap, ticketsPerCleanDrift } = NEON_DRIFT_CONFIG;
+    expect(MACHINE_SCORE_PROFILES.neon_drift.maxRun)
+      .toBe(laps * (ticketsPerLap + NEON_DRIFT_TRACK.length * ticketsPerCleanDrift));
+    const { ticketsPerLevel, maxLevels } = WIRE_RUNNER_CONFIG;
+    expect(MACHINE_SCORE_PROFILES.wire_runner.maxRun).toBe(ticketsPerLevel * maxLevels);
   });
 
   it('defines Baccarat and High-Low Dice betting configs', () => {

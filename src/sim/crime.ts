@@ -1,9 +1,10 @@
 import {
-  CUSTOMER_NPC_COUNT, GUARD_KEY_ZONE_PERCENT, SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE, UPGRADES,
+  CUSTOMER_NPC_COUNT, GUARD_KEY_ZONE_PERCENT, MACHINE_SCORE_PROFILES, SHAKEDOWN_FAIL_CUT_RATE,
+  SHAKEDOWN_PASS_FEE_RATE, UPGRADES,
 } from './config';
 import { carriesContraband } from './contraband';
 import { returnAllTools } from './equipment';
-import { applyRecordScore } from './records';
+import { applyRecordScore, maxRunToMatch } from './records';
 import { markWanted } from './wardrobe';
 import type { Action, CustomerPurse, GameState, NpcPocket, PlayerState, PocketArea, Rng } from './types';
 
@@ -120,17 +121,21 @@ export function shakedownCutCents(cashCents: number, passed: boolean): number {
 
 /**
  * A shakedown passes only on an unforfeited, finite score that strictly beats
- * the slot's record. An invalid slot has no record, so it never passes.
+ * the slot's record. A record already at `maxRun`, the most the game can pay,
+ * only has to be matched. An invalid slot has no record, so it never passes.
  */
 export function isShakedownPass(
   records: readonly number[],
   slotIndex: number,
   baseTickets: number,
   forfeited: boolean | undefined,
+  maxRun?: number,
 ): boolean {
   const record = records[slotIndex];
-  return !forfeited && Number.isFinite(baseTickets) && record !== undefined
-    && Math.floor(baseTickets) > record;
+  if (forfeited || !Number.isFinite(baseTickets) || record === undefined) return false;
+  const score = Math.floor(baseTickets);
+  const toMatch = maxRunToMatch(record, maxRun);
+  return toMatch === null ? score > record : score >= toMatch;
 }
 
 export function resolveShakedown(player: PlayerState, passed: boolean): PlayerState {
@@ -159,7 +164,8 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
   if (action.type === 'SECURITY_SHAKEDOWN_RESOLVE') {
     if (!crime.shakedownActive) return state;
     const { slotIndex, baseTickets } = action;
-    const passed = isShakedownPass(cabinetRecords, slotIndex, baseTickets, action.forfeited);
+    const maxRun = MACHINE_SCORE_PROFILES[state.machineSlotAssignment[slotIndex]]?.maxRun;
+    const passed = isShakedownPass(cabinetRecords, slotIndex, baseTickets, action.forfeited, maxRun);
     if (passed) cabinetRecords = applyRecordScore(cabinetRecords, slotIndex, baseTickets);
     next = resolveShakedown(player, passed);
   } else if (crime.shakedownActive) {

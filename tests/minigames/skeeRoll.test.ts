@@ -9,6 +9,7 @@ import {
   SkeeRollMinigame,
   stepSkeeRoll,
   type SkeePoints,
+  type SkeeRollState,
 } from '../../src/minigames/skeeRoll';
 import type { ArcadeMinigame } from '../../src/minigames/types';
 import { SKEE_ROLL_CONFIG } from '../../src/sim/config';
@@ -147,6 +148,44 @@ function start() {
 }
 
 describe('Skee-Roll cabinet', () => {
+  /** On the start screen, with the run inside the game. */
+  function open() {
+    const env = mountEnv();
+    const sound = mockSound();
+    const game = new SkeeRollMinigame(sound, vi.fn());
+    game.mount(env.container);
+    mounted.push(game);
+    return { env, sound, game, state: (game as unknown as { state: SkeeRollState }).state };
+  }
+
+  it.each([
+    ['a', 200],
+    ['ArrowRight', 280],
+  ])('%s held before the starting Space aims at once, without starting the game', (key, aimX) => {
+    const { env, sound, game, state } = open();
+    env.press(key);
+    game.update(0.25);
+    expect(game.hasStarted()).toBe(false);
+    expect(called(sound)).toEqual([]);
+    expect(state).toEqual(createSkeeRollState());
+
+    env.press(' ');
+    game.update(0.25);
+    expect(state.aimX).toBeCloseTo(aimX, 6);
+    expect(state.rolling).toBeNull();
+  });
+
+  it('a key let go, or a window left, before the start does not aim', () => {
+    const { env, game, state } = open();
+    env.press('a');
+    env.press('a', 'keyup');
+    env.press('d');
+    env.container.ownerDocument.defaultView!.dispatchEvent(new Event('blur'));
+    env.press(' ');
+    game.update(0.25);
+    expect(state.aimX).toBe(240);
+  });
+
   it('the starting press rolls no ball', () => {
     const { sound, game } = start();
     for (let i = 0; i < 8; i++) game.update(0.25);

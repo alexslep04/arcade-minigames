@@ -222,6 +222,43 @@ describe('Wire Runner rules', () => {
     expect(state.intro).toBeGreaterThan(0.99);
   });
 
+  it('a level ends the moment the spark reaches its end; the rest of the step runs the next intro', () => {
+    // A tenth of a pixel to go, and half a pixel from touching the wall.
+    for (const dt of [STEP, 0.25]) {
+      const state = running();
+      state.distance = WIRE_LEVEL_LENGTH_PX - 0.1;
+      state.sparkY = 240 + wireHalfWidth(1) - SPARK_RADIUS_PX - 0.5;
+      // A whole sub-step would steer 1.6 px, into the wall.
+      expect(stepWireRunner(state, dt, 1, flat)).toEqual({
+        touched: false,
+        cleared: true,
+        finished: null,
+      });
+      expect(state).toMatchObject({ level: { level: 2 }, distance: 0, sparkY: 240 });
+      expect(state.intro).toBeCloseTo(WIRE_INTRO_SECONDS - (dt - 0.1 / wireSpeed(1)), 9);
+    }
+  });
+
+  it('a wall reached before the end of the level still ends the run', () => {
+    const state = running();
+    state.distance = WIRE_LEVEL_LENGTH_PX - 1;
+    state.sparkY = 240 + wireHalfWidth(1) - SPARK_RADIUS_PX - 0.5;
+    expect(stepWireRunner(state, STEP, 1, flat).finished).toBe('touched');
+  });
+
+  it('a spark a rounding error from the end, or already there, clears the level', () => {
+    for (const distance of [1800 - 2 ** -42, 1800 - 1e-9, 1800]) {
+      for (const level of LEVELS.slice(0, 9)) {
+        const state = running();
+        state.level = createWireLevel(level, flat);
+        state.distance = distance;
+        expect(stepWireRunner(state, 0.25, 0, flat).cleared).toBe(true);
+        expect(state).toMatchObject({ level: { level: level + 1 }, distance: 0, levelsCleared: 1 });
+        expect(state.intro).toBeCloseTo(WIRE_INTRO_SECONDS - 0.25, 9);
+      }
+    }
+  });
+
   it('a steering bot clears all ten levels on twenty seeds', () => {
     for (const seed of SEEDS) {
       const rng = seeded(seed);
@@ -248,17 +285,22 @@ afterEach(() => {
 /** The run inside a game, for staging a situation that would take long to play to. */
 const runOf = (game: ArcadeMinigame) => (game as unknown as { state: WireRunnerState }).state;
 
-function start() {
+function open() {
   vi.spyOn(Math, 'random').mockReturnValue(0.5);
   const env = mountEnv();
   const sound = mockSound();
   const game = new WireRunnerMinigame(sound, vi.fn());
   game.mount(env.container);
   mounted.push(game);
-  env.press(' ');
-  env.press(' ', 'keyup');
-  sound.playRoundStart.mockClear();
   return { env, sound, game, state: runOf(game) };
+}
+
+function start() {
+  const session = open();
+  session.env.press(' ');
+  session.env.press(' ', 'keyup');
+  session.sound.playRoundStart.mockClear();
+  return session;
 }
 
 function stageClear(game: ArcadeMinigame): void {
@@ -292,6 +334,36 @@ describe('Wire Runner cabinet', () => {
     env.press(down, 'keyup');
     game.update(0.1);
     expect(state.sparkY).toBeCloseTo(240, 9);
+  });
+
+  it.each([
+    ['w', 220.5],
+    ['ArrowDown', 259.5],
+  ])('%s held before the starting Space steers after the intro, without starting the game', (key, y) => {
+    const { env, sound, game, state } = open();
+    env.press(key);
+    game.update(0.25);
+    expect(game.hasStarted()).toBe(false);
+    expect(called(sound)).toEqual([]);
+    expect(state).toMatchObject({ intro: WIRE_INTRO_SECONDS, distance: 0, sparkY: 240 });
+
+    env.press(' ');
+    for (let i = 0; i < 4; i++) game.update(0.25);
+    expect(state).toMatchObject({ intro: 0, sparkY: 240 });
+    game.update(0.1);
+    expect(state.sparkY).toBeCloseTo(y, 9);
+  });
+
+  it('a key let go, or a window left, before the start does not steer', () => {
+    const { env, game, state } = open();
+    env.press('w');
+    env.press('w', 'keyup');
+    env.press('s');
+    env.container.ownerDocument.defaultView!.dispatchEvent(new Event('blur'));
+    env.press(' ');
+    for (let i = 0; i < 5; i++) game.update(0.25);
+    expect(state.distance).toBeGreaterThan(0);
+    expect(state.sparkY).toBe(240);
   });
 
   it('losing the window lets go of the keys', () => {

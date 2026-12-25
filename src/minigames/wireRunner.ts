@@ -115,23 +115,34 @@ export function stepWireRunner(
       state.intro -= waited;
       remaining -= waited;
     } else {
-      const slice = Math.min(remaining, WIRE_PHYSICS_STEP_SECONDS);
-      remaining -= slice;
-      moveSpark(state, slice, steer, rng, step);
+      remaining -= moveSpark(
+        state,
+        Math.min(remaining, WIRE_PHYSICS_STEP_SECONDS),
+        steer,
+        rng,
+        step,
+      );
     }
   }
   return step;
 }
 
+/** Moves the spark for `maxSeconds`, or only to the end of the level; returns the seconds used. */
 function moveSpark(
   state: WireRunnerState,
-  dt: number,
+  maxSeconds: number,
   steer: -1 | 0 | 1,
   rng: () => number,
   step: WireRunnerStepResult,
-): void {
+): number {
   const { level } = state;
-  state.distance = Math.min(WIRE_LEVEL_LENGTH_PX, state.distance + level.speed * dt);
+  const toEnd = (WIRE_LEVEL_LENGTH_PX - state.distance) / level.speed;
+  const dt = Math.min(maxSeconds, toEnd);
+  // A slice that reaches the end lands exactly on it, so rounding never leaves a sliver to repeat.
+  state.distance =
+    dt === toEnd
+      ? WIRE_LEVEL_LENGTH_PX
+      : Math.min(WIRE_LEVEL_LENGTH_PX, state.distance + level.speed * dt);
   state.sparkY = clamp(
     state.sparkY + steer * sparkSteerSpeed(level.level) * dt,
     SPARK_RADIUS_PX,
@@ -145,6 +156,7 @@ function moveSpark(
   } else if (state.distance >= WIRE_LEVEL_LENGTH_PX) {
     clearLevel(state, rng, step);
   }
+  return dt;
 }
 
 function clearLevel(
@@ -207,6 +219,9 @@ export class WireRunnerMinigame implements ArcadeMinigame {
         this.started = true;
         this.sound.playRoundStart();
         this.render();
+      } else {
+        // Held from before the start, it steers as soon as the spark moves.
+        this.holdSteerKey(event);
       }
       return;
     }
@@ -219,13 +234,7 @@ export class WireRunnerMinigame implements ArcadeMinigame {
       return;
     }
 
-    const lower = event.key.toLowerCase();
-    if (isSteerKey(lower)) {
-      event.preventDefault();
-      this.heldKeys.add(lower);
-    } else if (isSpace) {
-      event.preventDefault();
-    }
+    if (!this.holdSteerKey(event) && isSpace) event.preventDefault();
   };
 
   private readonly handleKeyUp = (event: KeyboardEvent): void => {
@@ -314,6 +323,15 @@ export class WireRunnerMinigame implements ArcadeMinigame {
     this.mountedView = null;
     this.popup = null;
     this.heldKeys.clear();
+  }
+
+  /** Records a pressed steering key; false for any other key. */
+  private holdSteerKey(event: KeyboardEvent): boolean {
+    const lower = event.key.toLowerCase();
+    if (!isSteerKey(lower)) return false;
+    event.preventDefault();
+    this.heldKeys.add(lower);
+    return true;
   }
 
   private readSteer(): -1 | 0 | 1 {

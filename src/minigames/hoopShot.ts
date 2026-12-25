@@ -376,7 +376,7 @@ export class HoopShotMinigame implements ArcadeMinigame {
     ctx.fillRect(boardX, RIM_Y - 66, 7, 78);
   }
 
-  /** The rim and net, drawn over the ball so that a basket drops behind them. */
+  /** The rim and net, drawn over the ball so that it arrives behind them. */
   private drawRim(ctx: CanvasRenderingContext2D, rimX: number): void {
     ctx.strokeStyle = 'rgba(248, 250, 252, 0.7)';
     ctx.lineWidth = 1.5;

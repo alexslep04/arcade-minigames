@@ -336,9 +336,10 @@ function passCheckpoint(state: NeonDriftState, step: NeonDriftStepResult): void 
   state.laps += 1;
   state.baseTickets += NEON_DRIFT_CONFIG.ticketsPerLap;
   step.lapCompleted = true;
-  // A drift held over the last line belongs to the lap it ends, so it settles before the reset.
-  if (state.laps >= NEON_DRIFT_CONFIG.laps) finish(state, 'won', step);
+  // A drift held over the line belongs to the lap it ends, so it settles before the reset.
+  endDrift(state, step);
   state.paidCorners = [];
+  if (state.laps >= NEON_DRIFT_CONFIG.laps) finish(state, 'won', step);
 }
 
 function finish(
@@ -394,6 +395,9 @@ export class NeonDriftMinigame implements ArcadeMinigame {
         this.started = true;
         this.sound.playRoundStart();
         this.render();
+      } else {
+        // Held from before the start, it drives as soon as the race begins.
+        this.holdDrivingKey(event);
       }
       return;
     }
@@ -406,11 +410,8 @@ export class NeonDriftMinigame implements ArcadeMinigame {
       return;
     }
 
-    const lower = event.key.toLowerCase();
-    if (lower in KEY_ACTIONS) {
-      event.preventDefault();
-      this.heldKeys.add(lower);
-    } else if (isSpace) {
+    if (this.holdDrivingKey(event)) return;
+    if (isSpace) {
       event.preventDefault();
       // Only a fresh press drifts: the Space that started the game just repeats while held.
       if (!event.repeat) this.driftHeld = true;
@@ -512,6 +513,15 @@ export class NeonDriftMinigame implements ArcadeMinigame {
     this.trackCanvas = null;
     this.popup = null;
     this.handleWindowBlur();
+  }
+
+  /** Records a pressed gas, brake or steering key; false for any other key. */
+  private holdDrivingKey(event: KeyboardEvent): boolean {
+    const lower = event.key.toLowerCase();
+    if (!(lower in KEY_ACTIONS)) return false;
+    event.preventDefault();
+    this.heldKeys.add(lower);
+    return true;
   }
 
   private readInput(): NeonDriftInput {

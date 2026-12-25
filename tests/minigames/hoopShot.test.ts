@@ -188,6 +188,24 @@ describe('Hoop Shot rules', () => {
     expect(state).toEqual(ended);
   });
 
+  it('the hoop keeps sliding after the buzzer while the last ball is in the air', () => {
+    // The hoop is home at the buzzer and 57 px to the right when the ball lands.
+    for (const [landingX, result] of [[hoopX(0.6), 'basket'], [hoopX(0), 'miss']] as const) {
+      const state = createHoopShotState();
+      state.timeRemaining = 0.3;
+      state.slideTime = -0.3;
+      release(state, landingX);
+      stepHoopShot(state, 0.3);
+      expect(state).toMatchObject({ timeRemaining: 0, gameOver: false });
+      expect(hoopX(state.slideTime)).toBeCloseTo(360, 6);
+
+      stepHoopShot(state, 0.25);
+      expect(state.slideTime).toBeCloseTo(0.25, 6);
+      expect(hoopX(state.slideTime)).toBeCloseTo(390, 6);
+      expect(stepHoopShot(state, 0.351)).toMatchObject({ result, finished: true });
+    }
+  });
+
   it('with no ball in the air the game ends at the buzzer', () => {
     const state = createHoopShotState();
     expect(stepHoopShot(state, 44.9).finished).toBe(false);

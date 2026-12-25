@@ -16,6 +16,7 @@ import {
   type NeonDriftInput,
   type NeonDriftState,
 } from '../../src/minigames/neonDrift';
+import { ArcadeFrame } from '../../src/minigames/arcadeFrame';
 import type { ArcadeMinigame } from '../../src/minigames/types';
 import { NEON_DRIFT_CONFIG } from '../../src/sim/config';
 import { describeCabinetContract } from './cabinetContract';
@@ -65,6 +66,23 @@ function driftFor(state: NeonDriftState, seconds: number, t = 0.7) {
   place(state, 0, t, CAR_MAX_SPEED_PX_S);
   for (let i = 0; i < Math.round(seconds / STEP); i++) stepNeonDrift(state, STEP, DRIFT);
   return stepNeonDrift(state, STEP, GAS);
+}
+
+/** On the last stretch of a lap, at top speed `t` of the way from W7 to the line, without traffic. */
+function placeBeforeLine(state: NeonDriftState, t: number): void {
+  state.traffic = [];
+  state.nextCheckpoint = 0;
+  place(state, 7, t, CAR_MAX_SPEED_PX_S);
+}
+
+/** Holds a drift until the car crosses the line; returns the step that crossed it. */
+function driftOverLine(state: NeonDriftState) {
+  for (let i = 0; i < 200; i++) {
+    const step = stepNeonDrift(state, STEP, DRIFT);
+    if (step.lapCompleted) return step;
+    expect(step).toMatchObject({ crashed: false, cleanDrift: false });
+  }
+  throw new Error('never reached the line');
 }
 
 describe('Neon Drift rules', () => {
@@ -260,6 +278,43 @@ describe('Neon Drift rules', () => {
     expect(state).toMatchObject({ baseTickets: 24, cleanDrifts: 2 });
   });
 
+  it('a drift held over the line is paid in the lap it ends, then counts again', () => {
+    const state = createNeonDriftState();
+    placeBeforeLine(state, 0);
+    expect(driftOverLine(state).cleanDrift).toBe(true);
+    expect(state).toMatchObject({ laps: 1, baseTickets: 22, cleanDrifts: 1, paidCorners: [] });
+
+    // Still held: a new drift, near the line and no longer at W7.
+    stepNeonDrift(state, STEP, DRIFT);
+    expect(state.drift).toEqual({ held: STEP, corners: [0] });
+    expect(stepNeonDrift(state, STEP, GAS).cleanDrift).toBe(false);
+    expect(state).toMatchObject({ baseTickets: 22, paidCorners: [] });
+
+    // So lap 2 can pay W7 again.
+    placeBeforeLine(state, 0);
+    expect(driftOverLine(state).cleanDrift).toBe(true);
+    expect(state).toMatchObject({ laps: 2, baseTickets: 44, cleanDrifts: 2, paidCorners: [] });
+  });
+
+  it('a corner paid before the line is not paid again at the line', () => {
+    const state = createNeonDriftState();
+    placeBeforeLine(state, 0);
+    state.paidCorners = [7, 0];
+    expect(driftOverLine(state).cleanDrift).toBe(false);
+    expect(state).toMatchObject({ laps: 1, baseTickets: 20, cleanDrifts: 0 });
+  });
+
+  it('a drift under 0.4 s at the line is dropped, and its time does not carry over', () => {
+    const state = createNeonDriftState();
+    // About 0.3 s before the line.
+    placeBeforeLine(state, 0.435);
+    expect(driftOverLine(state).cleanDrift).toBe(false);
+    for (let i = 0; i < 24; i++) stepNeonDrift(state, STEP, DRIFT);
+    expect(state.drift!.held).toBeCloseTo(0.2, 6);
+    expect(stepNeonDrift(state, STEP, GAS).cleanDrift).toBe(false);
+    expect(state).toMatchObject({ laps: 1, baseTickets: 20, cleanDrifts: 0 });
+  });
+
   it('a drift that touches no corner, or is too slow, pays nothing', () => {
     const straight = createNeonDriftState();
     expect(driftFor(straight, 0.45, 0.3).cleanDrift).toBe(false);
@@ -404,6 +459,7 @@ describe('Neon Drift is drivable', () => {
 const mounted: ArcadeMinigame[] = [];
 afterEach(() => {
   for (const game of mounted.splice(0)) game.unmount();
+  vi.restoreAllMocks();
 });
 
 /** The running race inside a game, for staging a situation that would take long to drive to. */
@@ -459,6 +515,47 @@ describe('Neon Drift cabinet', () => {
     env.press(' ');
     driveFrames(game, 1);
     expect(state.drift).not.toBeNull();
+  });
+
+  it('gas held before the starting Space drives at once, without starting the game itself', () => {
+    const { env, sound, game, state } = open();
+    env.press('w');
+    driveFrames(game, 30);
+    expect(game.hasStarted()).toBe(false);
+    expect(called(sound)).toEqual([]);
+    expect(state).toEqual(createNeonDriftState());
+
+    env.press(' ');
+    driveFrames(game, 30);
+    expect(Math.hypot(state.car.vx, state.car.vy)).toBeCloseTo(40, 6);
+  });
+
+  it('a key let go, or a window left, before the start does not drive', () => {
+    const { env, game, state } = open();
+    env.press('w');
+    env.press('w', 'keyup');
+    env.press('ArrowUp');
+    env.container.ownerDocument.defaultView!.dispatchEvent(new Event('blur'));
+    env.press(' ');
+    driveFrames(game, 30);
+    expect(state.car).toEqual(createNeonDriftState().car);
+  });
+
+  it('a clean drift settled by the line shows with the lap in the same frame', () => {
+    const { env, sound, game, state } = start();
+    const setTickets = vi.spyOn(ArcadeFrame.prototype, 'setTickets');
+    const setHint = vi.spyOn(ArcadeFrame.prototype, 'setHint');
+    const setPrimaryStat = vi.spyOn(ArcadeFrame.prototype, 'setPrimaryStat');
+    placeBeforeLine(state, 0);
+    env.press('w');
+    env.press(' ');
+    for (let i = 0; i < 200 && state.laps === 0; i++) driveFrames(game, 1);
+
+    expect(called(sound).sort()).toEqual(['playCorrect', 'playPoint']);
+    expect((game as unknown as { popup: { text: string } }).popup.text).toBe('+22');
+    expect(setTickets).toHaveBeenLastCalledWith(22);
+    expect(setPrimaryStat).toHaveBeenLastCalledWith('2/3');
+    expect(setHint.mock.lastCall![0]).toMatch(/CLEAN DRIFTS 1$/);
   });
 
   it.each([

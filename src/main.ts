@@ -46,6 +46,7 @@ import {
   DRINKS,
   EVENTS,
   LOCAL_PLAYER_ID,
+  MACHINE_SCORE_PROFILES,
   MACHINES,
   MANAGER_QUIPS,
   HIGH_LOW_DICE_CONFIG,
@@ -1719,7 +1720,8 @@ async function bootstrap(): Promise<void> {
   ): void => {
     if (state.phase !== 'shift') return;
     const cashBefore = state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
-    const passed = isShakedownPass(state.cabinetRecords, slotIndex, baseTickets, forfeited);
+    const maxRun = MACHINE_SCORE_PROFILES[state.machineSlotAssignment[slotIndex]]?.maxRun;
+    const passed = isShakedownPass(state.cabinetRecords, slotIndex, baseTickets, forfeited, maxRun);
     applyAction({
       type: 'SECURITY_SHAKEDOWN_RESOLVE',
       playerId: LOCAL_PLAYER_ID,
@@ -1856,7 +1858,11 @@ async function bootstrap(): Promise<void> {
         const banner = document.createElement('div');
         banner.className = 'shakedown-banner';
         banner.setAttribute('role', 'status');
-        banner.textContent = shakedownBannerText(MACHINES[machineId].name, state.cabinetRecords[slotIndex]);
+        banner.textContent = shakedownBannerText(
+          MACHINES[machineId].name,
+          state.cabinetRecords[slotIndex],
+          MACHINE_SCORE_PROFILES[machineId].maxRun,
+        );
         return {
           mount: (container) => {
             game.mount(container);
@@ -3480,7 +3486,7 @@ async function bootstrap(): Promise<void> {
       world.render();
     }
 
-    // While escorted, the escort cabinet shows the record to beat and every
+    // While escorted, the escort cabinet shows the record to beat or match and every
     // other target except the outer doors is muted.
     const escortHit = !!escort && currentHit?.id === escort.slotId;
     const escortBlocked = !!escort && !!currentHit && !escortHit &&
@@ -3489,7 +3495,12 @@ async function bootstrap(): Promise<void> {
       mode === 'walking'
         ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted, pickpocketTarget.empty, pickpocketTarget.kind) : null) ??
           armedPrompt ??
-          (escort && escortHit ? escortCabinetPrompt(state.cabinetRecords[escort.slotIndex] ?? 0) : null) ??
+          (escort && escortHit
+            ? escortCabinetPrompt(
+              state.cabinetRecords[escort.slotIndex] ?? 0,
+              MACHINE_SCORE_PROFILES[escort.machineId].maxRun,
+            )
+            : null) ??
           currentHit?.prompt ??
           (world && !world.isPointerLocked() ? 'Click to look around' : null)
         : null;

@@ -153,6 +153,9 @@ export class SkeeRollMinigame implements ArcadeMinigame {
         this.started = true;
         this.sound.playRoundStart();
         this.render();
+      } else {
+        // Held from before the start, it aims as soon as the game begins.
+        this.holdAimKey(event);
       }
       return;
     }
@@ -165,14 +168,8 @@ export class SkeeRollMinigame implements ArcadeMinigame {
       return;
     }
 
-    const lower = event.key.toLowerCase();
-    if (lower === 'a' || lower === 'arrowleft') {
-      event.preventDefault();
-      this.leftPressed = true;
-    } else if (lower === 'd' || lower === 'arrowright') {
-      event.preventDefault();
-      this.rightPressed = true;
-    } else if (isSpace) {
+    if (this.holdAimKey(event)) return;
+    if (isSpace) {
       event.preventDefault();
       if (!event.repeat && releaseSkeeBall(this.state)) this.render();
     }
@@ -267,6 +264,16 @@ export class SkeeRollMinigame implements ArcadeMinigame {
     this.mountedView = null;
     this.popup = null;
     this.handleWindowBlur();
+  }
+
+  /** Records a pressed aiming key; false for any other key. */
+  private holdAimKey(event: KeyboardEvent): boolean {
+    const lower = event.key.toLowerCase();
+    if (lower === 'a' || lower === 'arrowleft') this.leftPressed = true;
+    else if (lower === 'd' || lower === 'arrowright') this.rightPressed = true;
+    else return false;
+    event.preventDefault();
+    return true;
   }
 
   private stepPlay(dt: number): void {

@@ -265,6 +265,8 @@ export interface MachineScoreProfile {
   houseRecord: number;
   /** Ceiling for NPC session scores. */
   skilledRun: number;
+  /** The most a perfect run can pay. A shakedown accepts a tie with a record that stands there. */
+  maxRun?: number;
 }
 
 // Most games were tuned to ~60-140 base tickets per skilled run; retune per game after playtest.
@@ -273,8 +275,9 @@ export const MACHINE_SCORE_PROFILES: Record<MachineId, MachineScoreProfile> = {
   ...(Object.fromEntries(
     ALL_MACHINE_IDS.map((id) => [id, { houseRecord: 60, skilledRun: 120 }]),
   ) as Record<MachineId, MachineScoreProfile>),
-  skee_roll: { houseRecord: 40, skilledRun: 70 },
-  neon_drift: { houseRecord: 50, skilledRun: 90 },
+  skee_roll: { houseRecord: 40, skilledRun: 70, maxRun: 90 },
+  neon_drift: { houseRecord: 50, skilledRun: 90, maxRun: 108 },
+  wire_runner: { houseRecord: 60, skilledRun: 120, maxRun: 150 },
 };
 
 export interface MachineConfig {
