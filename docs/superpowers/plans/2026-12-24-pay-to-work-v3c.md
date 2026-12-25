@@ -1,17 +1,18 @@
-# Pay to Work V3C — Scavenging & the Fence Implementation Plan
+# Pay to Work V3C — Scavenging, the Fence & Staff Changes Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Let the player search glinting spots for cash, tickets and lost wallets, and trade with Dez, a fence who buys wallets and plushies and sells disguises and an Override Card.
+**Goal:** Limit the player to one job item, pay jobs in cash, and add a toolbar, an employee room with a locker, a closet door and a slightly bigger crowd. Then let the player search glinting spots for cash, tickets and lost wallets, and trade with Dez the fence.
 
 **Architecture:**
-- **Sim (pure):** `src/sim/scavenge.ts` owns finds and wallets; `src/sim/fence.ts` owns prices, stock and deals. Both plug into `dispatch` like `crime.ts`.
+- **Staff changes come first** (Tasks 1–5), because they replace the tool flags everything later reads.
+- **Sim (pure):** `src/sim/equipment.ts` holds the one-item rule; `src/sim/scavenge.ts` owns finds and wallets; `src/sim/fence.ts` owns prices, stock and deals. `src/sim/locker.ts` owns storage. All plug into `dispatch` like `crime.ts`.
 - **Pure models (no three, no DOM):** spot data, find toasts, the fence view and the Inventory view, each unit tested.
 - **World and `main.ts`:** a `ScavengeProps` class modelled on `JobProps`, Dez on the shared humanoid, and overlays opened through `openStealth`.
 
 **Tech Stack:** TypeScript, Vite, Three.js, @dimforge/rapier3d-compat, Vitest, Web Audio.
 
-**Spec:** `docs/superpowers/specs/2026-12-24-pay-to-work-v3c-design.md`. Section refs (§3.x) point there. §3.5 wins where it differs from the older text.
+**Spec:** `docs/superpowers/specs/2026-12-24-pay-to-work-v3c-design.md`. Section refs (§3.x) point there. §3.5 and §3.6 win where they differ from the older text, and §3.6 wins over the V3B and V3B2 designs.
 
 **Branch:** `2026-12-24-pay-to-work-v3c`, stacked on `2026-12-24-pay-to-work-v3b2` (13e21e0).
 
@@ -23,12 +24,17 @@
 - **Tests:** deterministic, under `tests/**`. No unmocked `Math.random`.
 - **Geometry:** the floor collider top stays at y = -0.05. Solid props get accurate colliders and occluders. Every nav-graph edge stays walkable (`InteractableManager.canWalk`) with all 24 spots registered.
 - **Lifecycle and GPU:** holds and the fence window end on timer expiry, `handleShiftEnded` and `handleRestartRun`. No per-frame canvas redraw. Dispose all GPU resources.
-- **Scope:** no V2B online multiplayer. No keycards, door codes or tools as random finds. Dez does not buy the Skimmer.
+- **Scope:** no V2B online multiplayer. No security cameras and no payout rebalancing beyond job pay (both are in `pay-to-work-future.md`). No keycards, door codes or tools as random finds. Dez does not buy the Skimmer.
 - **Browser tests (user's hard rule):** only through `.superpowers/sdd/run-browser-test.ps1`, headless, with the pointer-lock stub installed before the page loads. If its check fails, stop. Do not change pointer lock in gameplay. Do not stop the dev server on port 4000.
 - **Every task:** `npm test`, `npx tsc --noEmit` and `npm run build` pass before the commit.
 
 | Item | Value |
 |---|---|
+| Job pay | repair 75¢; collect_coins, unjam_claw, clean_spill, collect_glasses 50¢ each |
+| All-jobs bonus | `ALL_JOBS_BONUS_CENTS = 100` and 1 Override Card |
+| Unreturned tool | `MISSING_EQUIPMENT_FINE_CENTS = 100` each, from next shift's starting cash |
+| Guards | 3 in shifts 1–4, 4 from shift 5 |
+| Customers | `CUSTOMER_NPC_COUNT = 30` (28 if fps falls below 55) |
 | Spots | 24 candidates, `ACTIVE_SPOTS_PER_SHIFT = 8` |
 | Glint range | 6 m |
 | Search | `[Hold E] Search`, `SEARCH_HOLD_SECONDS = 1` |
@@ -48,19 +54,199 @@
 
 ## Review Focus
 
-1. **A disguise won from the claw while it is in Dez's stock.** It must vanish from Buy, and buying it must cost nothing (Task 2, `stock hides and refuses a disguise won from the claw`).
-2. **The shift ending mid-search or mid-deal.** No find or sale may settle afterwards, and the held key must not carry into the next shift (Task 3 and Task 5 teardown tests).
-3. **A guard walking in while the fence window is open.** Buttons disable without reopening the window, and a click in the same frame is refused (Task 2 `guardSees refuses`, Task 5 `re-checks the refusal while open`).
-4. **Carrying wallets across shifts.** Two shifts can leave three or more wallets. Each has its own id and cash, and every one can be returned, sold or emptied once (Task 1, `wallet ids stay unique across shifts`).
-5. **A spot you can see but not reach.** Every spot must be searchable from somewhere the player can stand (Task 3, `every spot can be aimed at from a clear standing point`).
+1. **Getting stuck with full hands.** Whatever the player holds, there must be a way to empty their hands: tools go back, coins go to the manager, glasses go on the tray (Task 1, `every held item can be put down`).
+2. **The timer running out while carrying coins or a tool.** Coins never become the player's cash, and the deduction is charged once, next shift, never below $0 (Task 1 `deducts from next shift's starting cash`, Task 2 `coins never reach cash`).
+3. **A disguise won from the claw while it is in Dez's stock.** It must vanish from Buy, and buying it must cost nothing (Task 7, `stock hides and refuses a disguise won from the claw`).
+4. **The shift ending mid-search or mid-deal.** No find or sale may settle afterwards, and the held key must not carry into the next shift (Task 9 and Task 11 teardown tests).
+5. **A guard walking in while the fence window is open.** Buttons disable without reopening the window, and a click in the same frame is refused (Task 7 `guardSees refuses`, Task 11 `re-checks the refusal while open`).
+
+Also pinned by tests: wallet ids across shifts (Task 6) and spots you can see but not reach (Task 9).
 
 ---
 
-### Task 1: Sim — finds, wallets and confiscation
+### Task 1: Sim — one job item at a time, next-shift deduction
+
+**Files:**
+- Modify: `src/sim/types.ts`, `src/sim/equipment.ts`, `src/sim/jobs.ts`, `src/sim/cabinets.ts`, `src/sim/crime.ts`, `src/sim/engine.ts` (`evaluateShift`, `NEXT_SHIFT`), `src/sim/report.ts`
+- Modify callers: `src/cabinetActions.ts`, `src/stealthFlow.ts`, `src/main.ts`, `src/ui/inventoryModel.ts`, `src/ui/shiftReport.ts`, `src/world/interactables.ts`, `src/world/maintenanceCloset.ts` (`ToolSpotItems.sync`)
+- Test: `tests/sim/equipment.test.ts`, `tests/ui/cabinetActions.test.ts`, `tests/world/interactables.test.ts`, `tests/sim/testHelpers.ts` (`withTools` becomes `withTool(state, playerId, tool)`)
+
+**Interfaces — Produces:**
+- `StaffState` = `{ heldTool: ToolId | null; overrideCards: number; jobCashCents: number }`. The four booleans are gone.
+- `PlayerState.nextShiftDeductionCents: number`
+- `type HeldItem = { kind: 'tool'; tool: ToolId; coinCents: number } | { kind: 'glasses'; jobId: string; count: number }`
+- `equipment.ts`:
+  - `heldItem(state: GameState, playerId: PlayerId): HeldItem | null`
+  - `handsFullReason(state: GameState, playerId: PlayerId): string | null`: `Put back the Mop first`, `Hand the coins to the manager first` or `Return the glasses first`
+  - `toolsOut(player: PlayerState): ToolId[]` (the held tool; Task 8 adds the locker's)
+  - `REQUIRED_TOOL: Record<GatedAction, ToolId>`: repair, unjam, boost and wipe → toolkit; collect and pull → cabinetKey; skim → skimmer; mop → mop
+- `ShiftReport.unreturnedTools: ToolId[]`. `equipmentFineCents` stays.
+
+- [ ] **Step 1: Write the failing tests.**
+
+```ts
+it('takes a tool only with empty hands', () => { /* second TAKE_TOOL returns the same state */ });
+it('needs one item per action', () => { /* repair with only the Toolkit; skim with only the Skimmer; collect and pull with only the Key */ });
+it('boost and wipe need the Toolkit and an Override Card', () => {});
+it('opens a panel with the Key, Toolkit, Skimmer or a card, not the Mop', () => {});
+it('glasses need empty hands and block tools and a second set', () => {});
+it('the key cannot be put back while carrying coins', () => {});
+it('every held item can be put down', () => { /* each tool, key + coins, 1–3 glasses */ });
+it("deducts from next shift's starting cash", () => {
+  // passed shift holding the Mop: carryover is unchanged; NEXT_SHIFT cash = carryover + budget - 100; the shift after has no deduction
+});
+it('charges the Skimmer too', () => {});
+it('never takes cash below zero, even with a garnished budget', () => {});
+it('a run-ending shift charges nothing', () => {});
+it('a full-hands tool spot says why and is not actionable', () => { /* '[E] Take Toolkit — Put back the Mop first' */ });
+```
+
+- [ ] **Step 2: Run** the three test files. Expect FAIL.
+- [ ] **Step 3: Implement.**
+  - Apply the deduction in `NEXT_SHIFT` after the loan garnish, then reset it to 0.
+  - The clock-out warning becomes `Return the Mop first, or lose $1.00 from your next shift's starting cash.`, followed by the existing confirm line.
+  - The report line becomes `Mop not returned: −$1.00 from your next shift's starting cash`.
+  - The no-access toast becomes `You need the Cabinet Key, Toolkit, Skimmer or an Override Card.` The panel line's reason becomes `Needs the Cabinet Key, Toolkit or Skimmer`.
+- [ ] **Step 4: Run** `npm test`, `npx tsc --noEmit` and `npm run build`. Expect PASS.
+- [ ] **Step 5: Commit** `feat(sim): V3C one job item at a time, unreturned tools cost next shift`.
+
+---
+
+### Task 2: Jobs pay cash, and coins go to the manager
+
+**Files:**
+- Modify: `src/sim/config.ts`, `src/sim/jobs.ts`, `src/sim/engine.ts` (remove `pocketJobCash`), `src/sim/report.ts`, `src/ui/shiftReport.ts`, `src/ui/jobBoardModel.ts`, `src/ui/jobBoardModal.ts`, `src/jobActions.ts`, `src/stealthFlow.ts`, `src/world/interactables.ts` (`manager`), `src/main.ts`
+- Test: `tests/sim/jobs.test.ts`, `tests/ui/jobBoard.test.ts`, `tests/ui/jobActions.test.ts`, `tests/ui/stealthFlow.test.ts`, `tests/world/interactables.test.ts`
+
+**Interfaces — Produces:**
+- `JOB_REWARD_CENTS: Record<JobType, number>` and `ALL_JOBS_BONUS_CENTS`, replacing `JOB_REWARD_TICKETS` and `ALL_JOBS_BONUS_TICKETS`
+- `jobs.ts` exports `awardCash(state: GameState, playerId: PlayerId, cents: number): GameState`. `awardTickets` stays, exported, for Task 6.
+- `ShiftReport.jobCashForfeitedCents`, replacing `jobCashPocketedCents`
+- `clockOutConfirm` loses its `jobCashCents` parameter, because E on the manager hands coins in first
+
+- [ ] **Step 1: Write the failing tests.**
+
+```ts
+it('pays 75¢ for a repair and 50¢ for every other job, and no tickets', () => {});
+it('finishing all four pays $1.00 and an Override Card once', () => {});
+it('collecting coins leaves cash unchanged', () => {});
+it('handing in two coin boxes pays $1.00 and keeps none of the coins', () => {});
+it('coins never reach cash', () => { /* timer expiry, clock-out and shakedown each: job failed, cash not raised by the coins */ });
+it('job pay is not stolen loot', () => {});
+it('the manager takes coins before anything else', () => {
+  // '[E] Hand In Coins ($2.00)', actionable below quota, at quota and when out of funds
+});
+it('the job board no longer takes coins', () => {});
+it('job wording uses dollars', () => {
+  // board: 'Repair Snake (cabinet 8) — $0.75'
+  // toasts: 'Repaired! +$0.75.'  'Collected $2.00 for the arcade — hand it to the manager.'  'Manager: "All accounted for." +$0.50.'
+});
+```
+
+- [ ] **Step 2: Run** the five test files. Expect FAIL.
+- [ ] **Step 3: Implement.** Play `playCoinInsert` for job pay. The report's forfeited line is `Manager: "I took those coins out of your bag. No pay for that job."`
+- [ ] **Step 4: Run** `npm test`, `npx tsc --noEmit` and `npm run build`. Expect PASS.
+- [ ] **Step 5: Commit** `feat: V3C jobs pay cash and coin boxes go to the manager`.
+
+---
+
+### Task 3: Toolbar
+
+**Files:**
+- Create: `src/ui/toolbarModel.ts` (pure)
+- Modify: `src/ui/hud.ts`, `src/style.css`
+- Test: `tests/ui/toolbar.test.ts`, `tests/ui/uiViews.test.ts`
+
+**Interfaces:**
+- **Consumes:** `heldItem` from Task 1.
+- **Produces:** `buildToolbarView(state: GameState, playerId: PlayerId, cashOverrideCents?: number): { cash: string; tickets: string; quotaMet: boolean; held: string | null }`
+
+- [ ] **Step 1: Write the failing tests.**
+
+```ts
+it('shows cash, tickets against quota, and the held item', () => {
+  // held: 'Mop' | 'Cabinet Key + $2.00 coins' | 'Glasses 2/3' | null, drawn as 'Nothing'
+});
+it('honours the cash override during casino reveals', () => {});
+it('marks the quota as met', () => {});
+it('replaces the top-left cash and ticket pills', () => { /* each value appears once in the HUD */ });
+it('writes the DOM only when a value changes', () => {});
+```
+
+- [ ] **Step 2: Run** both test files. Expect FAIL.
+- [ ] **Step 3: Implement.** One bottom-centre bar with three segments. Raise `.hud-prompt` and `.hud-hint`, including the 2- and 3-line variants, to clear it. The bar must not cover any button in a casino, claw or arcade view at 1280×720.
+- [ ] **Step 4: Run** `npm test`, `npx tsc --noEmit` and `npm run build`. Expect PASS.
+- [ ] **Step 5: Commit** `feat(ui): V3C bottom toolbar with cash, tickets and held item`.
+
+---
+
+### Task 4: Closet door and employee room
+
+**Files:**
+- Create: `src/world/employeeRoom.ts`, `src/world/hingedDoor.ts` (the leaf, handle and collider shared by both new doors)
+- Modify: `src/world/maintenanceCloset.ts`, `src/world/scene.ts` (North wall gap, door registry, door traffic, guard nodes), `src/world/interactables.ts`, `src/reporters.ts`
+- Test: `tests/world/employeeRoom.test.ts`, `tests/world/maintenanceCloset.test.ts`, `tests/world/securityGuards.test.ts`, `tests/ui/reporters.test.ts`
+
+**Interfaces — Produces:**
+- `EMPLOYEE_ROOM_BOUNDS = { minX: -14.2, maxX: -9.68, minZ: -27, maxZ: -23, doorXMin: -13.4, doorXMax: -11.9, doorHeight: 2.6 }`
+- `DoorInteractableId` gains `'closet_door' | 'employee_door'`
+- `InteractableId` gains `'employee_locker'`, registered on the marked locker. Until Task 8 its prompt is `Your Locker`, not actionable.
+- `STAFF_AREAS` in `src/reporters.ts`: the closet and the employee room
+
+- [ ] **Step 1: Write the failing tests.**
+
+```ts
+it('both doors start closed, toggle with E and switch their collider', () => {});
+it('a closed door blocks sight and an open one does not', () => {});
+it('prompts name the door', () => { /* '[E] Open Closet Door', '[E] Close Employee Room Door' */ });
+it('guards open both doors and patrol inside both rooms', () => {});
+it('customers never open them and never enter', () => { /* includes a reporter waiting in front of the closet */ });
+it('a door never closes on the player or a guard', () => {});
+it('a reporter does not walk into either room', () => {});
+it('the room has a floor collider at y = -0.05 and solid walls', () => {});
+it('bench, plant and every nav edge stay clear of the new doorway', () => {});
+it('each tool spot is still reachable with the closet door open', () => {});
+```
+
+- [ ] **Step 2: Run** the four test files. Expect FAIL.
+- [ ] **Step 3: Implement.**
+  - Reuse the outer restroom door state (`outer: true`, `resolveOuterDoorOpen`), but feed it no customers. Rename `updateRestroomDoorTraffic` to `updateOuterDoorTraffic`.
+  - Leaves swing into the rooms and must not hit the tool spots or lockers.
+  - Room contents: a bank of six lockers on the back wall with one marked `YOU`, a bench, a table and a noticeboard. One point light, 7 m range.
+  - Guard nodes: one in front of the doorway, joined to lobby node 1, and one inside. Leave the North wall West of x = -15 free for V3D.
+- [ ] **Step 4: Run** `npm test`, `npx tsc --noEmit` and `npm run build`. Expect PASS.
+- [ ] **Step 5: Commit** `feat(world): V3C closet door and employee room`.
+
+---
+
+### Task 5: One more guard, four more customers
+
+**Files:**
+- Modify: `src/world/securityGuards.ts`, `src/world/npcs.ts`
+- Test: `tests/world/securityGuards.test.ts`, `tests/world/npcs.test.ts`
+
+- [ ] **Step 1: Write the failing tests.**
+
+```ts
+it('has 3 guards in shifts 1–4 and 4 from shift 5', () => {});
+it('starts guards on distinct nodes at least 8 m apart, none within 8 m of the player spawn', () => {});
+it('spawns 30 customers with no two on one spot', () => {});
+it('30 customers still leave a free cabinet, bar seat and stall', () => {});
+```
+
+- [ ] **Step 2: Run** both test files. Expect FAIL.
+- [ ] **Step 3: Implement** the counts, and adjust guard start nodes if the spacing test needs it.
+- [ ] **Step 4: Run** `npm test`, `npx tsc --noEmit` and `npm run build`. Expect PASS.
+- [ ] **Step 5: Measure fps** at spawn, the lobby and the lounge through `run-browser-test.ps1`. If any view is below 55, use 28 customers and measure again.
+- [ ] **Step 6: Commit** `feat(world): V3C three to four guards and 30 customers`.
+
+---
+
+### Task 6: Sim — finds, wallets and confiscation
 
 **Files:**
 - Create: `src/sim/scavenge.ts`
-- Modify: `src/sim/types.ts`, `src/sim/config.ts`, `src/sim/engine.ts` (`createInitialState`, `createPlayerState`, `NEXT_SHIFT`, `dispatch`), `src/sim/crime.ts` (`SECURITY_SHAKEDOWN_BEGIN`), `src/sim/jobs.ts` (export `awardTickets`)
+- Modify: `src/sim/types.ts`, `src/sim/config.ts`, `src/sim/engine.ts` (`createInitialState`, `createPlayerState`, `NEXT_SHIFT`, `dispatch`), `src/sim/crime.ts` (`SECURITY_SHAKEDOWN_BEGIN`), `src/sim/jobs.ts` (`awardTickets`, exported in Task 2)
 - Test: `tests/sim/scavenge.test.ts`
 
 **Interfaces — Produces:**
@@ -105,7 +291,7 @@ it('leaves the existing seeded rolls unchanged', () => { /* jobs, assignment and
 
 ---
 
-### Task 2: Sim — the fence and plushies
+### Task 7: Sim — the fence and plushies
 
 **Files:**
 - Create: `src/sim/fence.ts`
@@ -113,7 +299,7 @@ it('leaves the existing seeded rolls unchanged', () => { /* jobs, assignment and
 - Test: `tests/sim/fence.test.ts`, `tests/sim/crimeAndWardrobe.test.ts`
 
 **Interfaces:**
-- **Consumes:** `PlayerState.pockets` from Task 1.
+- **Consumes:** `PlayerState.pockets` from Task 6.
 - **Produces:**
   - `GameState.fence: { walletPriceCents: number; stock: { disguiseId: DisguiseId; priceCents: number }[]; cardSold: boolean }`
   - Actions, both with `playerId` and `guardSees: boolean`:
@@ -151,7 +337,43 @@ it('a claw win with every disguise owned gives 75 tickets and a plushie', () => 
 
 ---
 
-### Task 3: World — hiding spots, glints and searching
+### Task 8: Your locker
+
+**Files:**
+- Create: `src/sim/locker.ts`, `src/ui/lockerModel.ts` (pure), `src/ui/lockerModal.ts`
+- Modify: `src/sim/types.ts`, `src/sim/engine.ts`, `src/sim/equipment.ts` (`toolsOut`), `src/world/interactables.ts`, `src/world/maintenanceCloset.ts` (`ToolSpotItems.sync`), `src/main.ts` (`StealthMode` gains `'locker'`), `src/style.css`
+- Test: `tests/sim/locker.test.ts`, `tests/ui/locker.test.ts`
+
+**Interfaces:**
+- **Consumes:** `heldTool` and `toolsOut` (Task 1), `'employee_locker'` (Task 4), `pockets` (Task 6).
+- **Produces:**
+  - `PlayerState.locker: { tool: ToolId | null; wallets: Wallet[]; plushies: number }`
+  - `type LockerItem = { kind: 'tool' } | { kind: 'wallet'; walletId: string } | { kind: 'plushie' }`
+  - Actions, both with `playerId` and `item: LockerItem`: `{ type: 'LOCKER_STORE' }`, `{ type: 'LOCKER_TAKE' }`
+
+- [ ] **Step 1: Write the failing tests.**
+
+```ts
+it('stores and takes a tool, a wallet and a plushie', () => {});
+it('holds one tool, and taking it needs empty hands', () => {});
+it('refuses the key while it has coins, and refuses glasses', () => { /* reason: 'Hand the coins to the manager first' */ });
+it('a shakedown takes carried wallets and leaves the locker alone', () => {});
+it('a stored tool still counts as not returned', () => { /* one held + one stored = $2.00 next shift, both back on their spots */ });
+it('a stored tool is missing from its home spot and cannot be taken there', () => {});
+it('wallets and plushies persist through NEXT_SHIFT and reset on START_RUN', () => {});
+it('works only during a shift, and never during a shakedown', () => {});
+it('the window lists Carrying and In Your Locker, stays open after a move, and closes once on Esc', () => {});
+it('a forced close moves nothing', () => {});
+```
+
+- [ ] **Step 2: Run** both test files. Expect FAIL.
+- [ ] **Step 3: Implement.** Open with `openStealth<null>('locker', …)` and refresh in place after each move. Prompt: `[E] Open Your Locker`; before a shift, `Your Locker — Opens when your shift starts`, not actionable.
+- [ ] **Step 4: Run** `npm test`, `npx tsc --noEmit` and `npm run build`. Expect PASS.
+- [ ] **Step 5: Commit** `feat: V3C employee locker storage`.
+
+---
+
+### Task 9: World — hiding spots, glints and searching
 
 **Files:**
 - Create: `src/world/scavengeSpots.ts` (pure data), `src/world/scavengeProps.ts`, `src/scavengeActions.ts` (pure)
@@ -228,7 +450,7 @@ it('a search hold cut off by shift end or restart never dispatches', () => {});
 
 ---
 
-### Task 4: Lost & Found, Pockets and the TV card
+### Task 10: Lost & Found, Pockets and the TV card
 
 **Files:**
 - Modify: `src/ui/inventoryModel.ts`, `src/ui/inventoryModal.ts`, `src/world/interactables.ts` (`prize_counter` shift prompt), `src/world/tvContent.ts`, `src/main.ts`, `src/style.css`
@@ -269,7 +491,7 @@ it('adds the LOST & FOUND card to the TV rotation', () => {
 
 ---
 
-### Task 5: Dez and the fence window
+### Task 11: Dez and the fence window
 
 **Files:**
 - Create: `src/world/fenceNpc.ts`, `src/ui/fenceModel.ts` (pure), `src/ui/fenceModal.ts`
@@ -277,7 +499,7 @@ it('adds the LOST & FOUND card to the TV rotation', () => {
 - Test: `tests/world/fenceNpc.test.ts`, `tests/ui/fence.test.ts`
 
 **Interfaces:**
-- **Consumes:** everything Task 2 produces.
+- **Consumes:** everything Task 7 produces.
 - **Produces:**
   - `FENCE_SEAT = { x: -27, z: 21.4, yaw: Math.PI }` (nudge up to 0.2 m to sit on the bench)
   - `buildFenceNpc(): THREE.Group`, named `fence_npc`
@@ -320,7 +542,7 @@ it('a forced close settles no deal', () => {});
 
 ---
 
-### Task 6: Browser smoke and frame rate
+### Task 12: Browser smoke and frame rate
 
 **Files:**
 - Create: `.superpowers/sdd/2026-12-24-pay-to-work-v3c/smoke-v3c.cjs` (git-ignored)
@@ -331,10 +553,14 @@ it('a forced close settles no deal', () => {});
   - returning a wallet, and emptying one from the Inventory
   - selling a wallet and buying a disguise from Dez, then finding it in the wardrobe
   - the refusal while wanted
+  - taking the Mop, being refused the Toolkit, and the toolbar text for each
+  - collecting coins, handing them to the manager, and cash rising by exactly $0.50
+  - ending a shift with the Mop, and the $1.00 missing from the next shift's starting cash
+  - opening both new doors, and storing and taking an item in the locker
   - Esc closing the fence window without opening Pause
   - the shift ending with the fence window open
 - [ ] **Step 2: Run** it through `run-browser-test.ps1`. Expect every check to pass, no console errors and unchanged cursor limits.
-- [ ] **Step 3: Look at screenshots** of a glint, Dez, both fence tabs and the Pockets section. Fix anything clipped, overlapping or unreadable.
+- [ ] **Step 3: Look at screenshots** of a glint, Dez, both fence tabs, the Pockets section, the employee room, the locker window, and the toolbar while walking, at roulette, at blackjack and in an arcade game (1280×720). Fix anything clipped, overlapping or unreadable.
 - [ ] **Step 4: Measure fps** at spawn, the lobby and the Token Tap with `perf-customers.cjs`. Expect at least 55 in each.
-- [ ] **Step 5: Re-run** `smoke-v3b2.cjs`. Expect 50/50, updating only checks whose wording this slice changed on purpose.
+- [ ] **Step 5: Re-run** `smoke-v3b2.cjs`. Update only checks whose rules or wording this slice changed on purpose, list each one in the report, and expect the rest to pass.
 - [ ] **Step 6: Commit** any fixes as `fix: V3C smoke findings`.
