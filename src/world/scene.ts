@@ -11,6 +11,7 @@ import {
 import type { GameState, MachineId, ShiftJobsState, StaffState, ToolId } from '../sim/types';
 import type { JobBoardView } from '../ui/jobBoardModel';
 import { JobProps } from './jobProps';
+import { ScavengeProps } from './scavengeProps';
 import {
   AssetRegistry,
   MACHINE_ASSET_ID,
@@ -847,6 +848,7 @@ export class ArcadeWorld {
   private readonly cabinetStatus: CabinetStatusOverlays;
   private readonly clawStatus: CabinetStatusOverlays;
   private readonly jobProps: JobProps;
+  private readonly scavengeProps: ScavengeProps;
   private readonly casinoSeatSpots: CasinoSeatSpot[];
   private readonly barSeatSpots: CasinoSeatSpot[];
   private readonly lounge: TokenTapLounge;
@@ -914,6 +916,7 @@ export class ArcadeWorld {
     this.cabinetStatus = populated.cabinetStatus;
     this.clawStatus = populated.clawStatus;
     this.jobProps = new JobProps(scene, interactables);
+    this.scavengeProps = new ScavengeProps(scene, interactables);
     this.casinoSeatSpots = populated.casinoSeatSpots;
     this.barSeatSpots = populated.barSeatSpots;
     this.lounge = populated.lounge;
@@ -3233,6 +3236,12 @@ export class ArcadeWorld {
     this.jobProps.sync(jobs);
   }
 
+  /** Shows the searchable hiding spots and animates the glints near the camera; call every frame. */
+  updateScavengeSpots(dt: number, state: GameState): void {
+    this.scavengeProps.sync(state);
+    this.scavengeProps.update(dt, this.camera.position);
+  }
+
   /** Redraws the wall job board's face when the view's lines or bonus changed. */
   setJobBoardView(view: JobBoardView): void {
     this.jobBoardFace.update(view);
@@ -3773,6 +3782,7 @@ export class ArcadeWorld {
     this.cabinetStatus.dispose();
     this.clawStatus.dispose();
     this.jobProps.dispose();
+    this.scavengeProps.dispose();
     this.jobBoardFace.dispose();
     this.lounge.dispose();
 

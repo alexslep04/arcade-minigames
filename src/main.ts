@@ -89,6 +89,7 @@ import { ALL_JOBS_BONUS_QUIP, buildJobBoardView } from './ui/jobBoardModel';
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
+import { ScavengeActions } from './scavengeActions';
 import {
   PANEL_NO_ACCESS_TOAST,
   cabinetPromptLines,
@@ -168,6 +169,7 @@ import {
   isOutOfOrderId,
   isRouletteBetId,
   isRouletteSeatId,
+  isScavengeSpotId,
   isSlotInteractableId,
   isToolSpotId,
   toolSpotTool,
@@ -741,11 +743,12 @@ async function bootstrap(): Promise<void> {
   } | null = null;
   const holdKeyDown = (key: HoldKey): boolean =>
     key === 'interact' ? eKeyHeld : key === 'work' ? workKeyHeld : skimKeyHeld;
-  /** Drops a pending tap/hold press, any armed panel/F/G action and a spill hold. */
+  /** Drops a pending tap/hold press, any armed panel/F/G action and a spill or search hold. */
   const clearPanelInput = (): void => {
     panelPress.cancel();
     armedAction = null;
     jobActions.cancel();
+    scavengeActions.cancel();
   };
   let lastGuardShoutAt = -Infinity;
   /** When the manager last warned about clocking out with equipment still out (null: not armed). */
@@ -1019,6 +1022,7 @@ async function bootstrap(): Promise<void> {
       forfeit: () => session.forfeit(),
     };
     pickpocketHold.cancel();
+    scavengeActions.cancel();
     pickpocketTarget = null;
     setMode(nextMode);
     overlayReleasedLock = world?.isPointerLocked() ?? false;
@@ -1262,6 +1266,13 @@ async function bootstrap(): Promise<void> {
     rng: Math.random,
     openWiring: (build, resolve) => openStealth<boolean>('wiring', false, build, resolve),
     pickGlass: (jobId, index) => world?.pickGlass(jobId, index) ?? false,
+  });
+
+  const scavengeActions = new ScavengeActions({
+    getState: () => state,
+    applyAction,
+    toast: (message, durationMs) => hud.showToast(message, durationMs),
+    sound,
   });
 
   /** Job Board: shows the shift's jobs. */
@@ -2324,6 +2335,9 @@ async function bootstrap(): Promise<void> {
     pickpocketHold.cancel();
 
     const hitId = currentHit.id;
+    // A press on a hiding spot fills its search hold (see tick); any other press drops one.
+    if (isScavengeSpotId(hitId) && !escort) return;
+    scavengeActions.cancel();
 
     if (escort) {
       // Only the escort cabinet and the outer doors (restrooms, closet, employee room) respond.
@@ -3026,6 +3040,7 @@ async function bootstrap(): Promise<void> {
       world.setCabinetStatus(status.cabinets);
       world.setClawStatus(status.jammedClaws, status.clawJobTargets);
       world.setJobProps(state.jobs);
+      world.updateScavengeSpots(dt, state);
       const localPlayer = state.players[LOCAL_PLAYER_ID];
       if (localPlayer) world.setToolSpots(localPlayer.staff, localPlayer.locker.tool);
       if (state.jobs !== boardJobs || state.machineSlotAssignment !== boardAssignment) {
@@ -3114,6 +3129,8 @@ async function bootstrap(): Promise<void> {
       if (pickpocketHold.update(dt, eKeyHeld && mode === 'walking' && !escort, holdTarget?.id ?? null) && holdTarget) {
         startPickpocket(holdTarget.id, holdTarget.distracted);
       }
+      // The raw key, so a hold cancelled by an overlay or the shift ending waits for the key-up.
+      scavengeActions.updateHold(dt, eKeyHeld, mode === 'walking' ? (currentHit?.id ?? null) : null);
       armedPrompt = updatePanelHolds(dt);
       jobActions.updateSpillHold(
         dt,
@@ -3205,6 +3222,7 @@ async function bootstrap(): Promise<void> {
         panelPress.progress,
         armedAction?.hold.progress ?? 0,
         jobActions.holdProgress,
+        scavengeActions.progress,
       ),
       hint: cabinetLines.length > 0 ? cabinetLines : restroomHint,
       objective: mode === 'walking' ? escortObjective : null,

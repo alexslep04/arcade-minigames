@@ -1,0 +1,130 @@
+import { describe, expect, it, vi } from 'vitest';
+import { findToast, ScavengeActions } from '../../src/scavengeActions';
+import { LOCAL_PLAYER_ID as P, SEARCH_HOLD_SECONDS } from '../../src/sim/config';
+import { createInitialState, dispatch } from '../../src/sim/engine';
+import type { Action, Find, GameState } from '../../src/sim/types';
+import { SCAVENGE_SPOTS } from '../../src/world/scavengeSpots';
+
+const COINS: Find = { kind: 'coins', cents: 85 };
+
+function setup(finds: Record<number, Find> = { 0: COINS, 1: COINS }) {
+  const withFinds = (from: GameState): GameState => ({
+    ...from,
+    scavenge: { spots: Object.entries(finds).map(([spot, find]) => ({ spot: Number(spot), find, found: false })) },
+  });
+  let state = withFinds(dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P }));
+  const actions: Action[] = [];
+  const toasts: string[] = [];
+  const sound = { playCoinInsert: vi.fn(), playTicketPayout: vi.fn(), playCorrect: vi.fn() };
+  const search = new ScavengeActions({
+    getState: () => state,
+    applyAction: (action) => {
+      actions.push(action);
+      return (state = dispatch(state, action));
+    },
+    toast: (message) => toasts.push(message),
+    sound,
+  });
+  return {
+    search, actions, toasts, sound, withFinds,
+    get state() { return state; },
+    set state(next) { state = next; },
+    /** Runs `seconds` of 60 Hz frames. */
+    hold(seconds: number, hitId: string | null, held = true) {
+      for (let i = Math.round(seconds * 60); i > 0; i--) search.updateHold(1 / 60, held, hitId);
+    },
+  };
+}
+
+describe('findToast', () => {
+  it('findToast wording', () => {
+    expect(findToast({ kind: 'coins', cents: 85 }, 'under the bench')).toBe('Found 85¢ under the bench.');
+    expect(findToast({ kind: 'coins', cents: 125 }, 'by the sink')).toBe('Found $1.25 by the sink.');
+    expect(findToast({ kind: 'bill', cents: 300 }, 'by the sink')).toBe('Found $3.00 by the sink.');
+    expect(findToast({ kind: 'tickets', tickets: 40 }, 'by the sink')).toBe('Found 40 tickets by the sink.');
+    expect(findToast({ kind: 'wallet', walletId: 'wallet_1_0', cashCents: 500 }, 'by the sink'))
+      .toBe('Found a lost wallet by the sink. Return it at the Prize Counter, sell it to Dez, or empty it.');
+  });
+});
+
+describe('ScavengeActions', () => {
+  it('a full hold searches the spot once: pays, toasts and plays the coin sound', () => {
+    const t = setup();
+    const cash = t.state.players[P].cashCents;
+    t.hold(SEARCH_HOLD_SECONDS - 0.1, 'scavenge_0');
+    expect(t.search.progress).toBeCloseTo(0.9, 1);
+    expect(t.actions).toEqual([]);
+    t.hold(3, 'scavenge_0');
+    expect(t.actions).toEqual([{ type: 'SEARCH_SPOT', playerId: P, spot: 0 }]);
+    expect(t.state.players[P].cashCents).toBe(cash + 85);
+    expect(t.toasts).toEqual([`Found 85¢ ${SCAVENGE_SPOTS[0].where}.`]);
+    expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(1);
+    expect(t.search.progress).toBe(0);
+  });
+
+  it('plays the ticket sound for tickets and the chime for a wallet', () => {
+    const t = setup({ 0: { kind: 'tickets', tickets: 40 }, 1: { kind: 'wallet', walletId: 'w', cashCents: 500 } });
+    t.hold(1.1, 'scavenge_0');
+    expect(t.sound.playTicketPayout).toHaveBeenCalledTimes(1);
+    t.hold(0.1, null, false);
+    t.hold(1.1, 'scavenge_1');
+    expect(t.sound.playCorrect).toHaveBeenCalledTimes(1);
+    expect(t.state.players[P].pockets.wallets).toEqual([{ id: 'w', cashCents: 500 }]);
+    expect(t.sound.playCoinInsert).not.toHaveBeenCalled();
+  });
+
+  it('a tap does nothing, and letting go or looking away starts over', () => {
+    const t = setup();
+    t.hold(0.1, 'scavenge_0');
+    t.hold(0.1, 'scavenge_0', false);
+    expect(t.search.progress).toBe(0);
+    for (const [hitId, held] of [['scavenge_0', false], [null, true], ['cabinet_3', true], ['scavenge_1', true]] as const) {
+      t.hold(0.9, 'scavenge_0');
+      t.hold(0.05, hitId, held);
+      expect(t.search.progress, String(hitId)).toBeLessThan(0.1);
+      t.hold(0.05, null, false);
+    }
+    expect(t.actions).toEqual([]);
+  });
+
+  it('is muted while Security escorts the player', () => {
+    const t = setup();
+    t.hold(0.9, 'scavenge_0');
+    t.state = dispatch(t.state, { type: 'MARK_OUTFIT_WANTED', playerId: P });
+    t.state = dispatch(t.state, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: P });
+    expect(t.state.players[P].crime.shakedownActive).toBe(true);
+    t.hold(2, 'scavenge_0');
+    expect(t.search.progress).toBe(0);
+    expect(t.actions).toEqual([]);
+  });
+
+  it('an empty or already searched spot gives no toast and no sound', () => {
+    const t = setup();
+    t.hold(1.1, 'scavenge_7');
+    expect(t.toasts).toEqual([]);
+    expect(t.sound.playCoinInsert).not.toHaveBeenCalled();
+  });
+
+  it('a search hold cut off by shift end or restart never dispatches', () => {
+    const t = setup();
+    // Shift end: E stays down through the report and into the next shift.
+    t.hold(0.9, 'scavenge_0');
+    t.search.cancel();
+    t.state = { ...t.state, phase: 'report' };
+    t.hold(2, null);
+    t.state = t.withFinds({ ...t.state, phase: 'shift' });
+    t.hold(5, 'scavenge_0');
+    expect(t.search.progress).toBe(0);
+    // Restart: the same, straight into a new run.
+    t.hold(0.05, null, false);
+    t.hold(0.9, 'scavenge_0');
+    t.search.cancel();
+    t.state = t.withFinds(dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P }));
+    t.hold(5, 'scavenge_0');
+    expect(t.actions).toEqual([]);
+    // Letting go and pressing again is a new search.
+    t.hold(0.05, 'scavenge_0', false);
+    t.hold(1.1, 'scavenge_0');
+    expect(t.actions).toHaveLength(1);
+  });
+});

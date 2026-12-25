@@ -63,6 +63,8 @@ export type SpillId = `spill_${number}`;
 /** A tool's home spot: the booth key hook or a closet rack, bucket or locker. */
 export type ToolSpotId = `tool_spot_${ToolId}`;
 export type GlassId = `glass_${number}_${number}`;
+/** A hiding spot, by its index in `SCAVENGE_SPOTS`. */
+export type ScavengeSpotId = `scavenge_${number}`;
 
 /** Doors between the arcade floor and a side room: the restrooms and the two staff rooms. */
 export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'closet_door' | 'employee_door';
@@ -118,6 +120,7 @@ export type InteractableId =
   | 'job_board'
   | SpillId
   | GlassId
+  | ScavengeSpotId
   | 'glasses_return'
   | 'employee_locker'
   | ToolSpotId;
@@ -156,6 +159,10 @@ export function isClawMachineId(id: string): id is ClawMachineId {
 
 export function isSpillId(id: string): id is SpillId {
   return /^spill_\d+$/.test(id);
+}
+
+export function isScavengeSpotId(id: string): id is ScavengeSpotId {
+  return /^scavenge_\d+$/.test(id);
 }
 
 export function parseGlassId(id: string): { set: number; index: number } | null {
@@ -627,9 +634,14 @@ export class InteractableManager {
         : { id, prompt: 'Your Locker — Opens when your shift starts', actionable: false };
     }
 
-    // Job props do nothing outside a shift; an empty prompt hides the HUD pill.
-    if ((isSpillId(id) || isGlassId(id) || id === 'glasses_return') && state.phase !== 'shift') {
+    // Job props and hiding spots do nothing outside a shift; an empty prompt hides the HUD pill.
+    if ((isSpillId(id) || isGlassId(id) || isScavengeSpotId(id) || id === 'glasses_return') &&
+      state.phase !== 'shift') {
       return { id, prompt: '', actionable: false };
+    }
+
+    if (isScavengeSpotId(id)) {
+      return { id, prompt: '[Hold E] Search', actionable: true };
     }
 
     if (isSpillId(id)) {
