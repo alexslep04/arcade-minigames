@@ -491,6 +491,11 @@ export const NEON_DRIFT_CONFIG = {
   crashStallSeconds: 1.5,
 } as const;
 
+export const WIRE_RUNNER_CONFIG = {
+  ticketsPerLevel: 15,
+  maxLevels: 10,
+} as const;
+
 export interface UpgradeConfig {
   id: UpgradeId;
   name: string;

@@ -31,6 +31,7 @@ export type AssetId =
   | 'cabinet_skee_roll'
   | 'cabinet_hoop_shot'
   | 'cabinet_neon_drift'
+  | 'cabinet_wire_runner'
   | 'out_of_order_cabinet'
   | 'blackjack_table'
   | 'roulette_table'
@@ -2031,6 +2032,93 @@ function createNeonDriftScreenTexture(): {
       ctx.fillStyle = '#a5f3fc';
       ctx.font = 'bold 12px monospace';
       ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createWireRunnerScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = getScreenContext(canvas);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  // A zig-zag that repeats, so the scroll never ends
+  const zigZag = [76, 124, 92, 136, 72, 112] as const;
+  const spacing = 48;
+  const halfWidth = 18;
+  const sparkX = 72;
+  const scrollSpeed = 60;
+  const circuitY = (along: number): number => {
+    const index = Math.floor(along / spacing);
+    const from = zigZag[index % zigZag.length];
+    const to = zigZag[(index + 1) % zigZag.length];
+    return from + (to - from) * (along / spacing - index);
+  };
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#061a22';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#22d3ee';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('WIRE RUNNER', canvas.width / 2, 24);
+
+    // Both walls, glowing: a wide faint stroke under a thin bright one
+    const scroll = elapsed * scrollSpeed;
+    const firstPoint = Math.floor(scroll / spacing);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let side = -1; side <= 1; side += 2) {
+      for (let i = firstPoint; (i - 1) * spacing - scroll < canvas.width; i++) {
+        const x = i * spacing - scroll;
+        const y = zigZag[i % zigZag.length] + side * halfWidth;
+        if (i === firstPoint) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+    }
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.25)';
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#22d3ee';
+    ctx.stroke();
+
+    // Spark threading the circuit, with the trail it leaves
+    ctx.fillStyle = '#facc15';
+    for (let i = 0; i < 4; i++) {
+      const back = i * 9;
+      ctx.globalAlpha = 1 - i * 0.25;
+      ctx.beginPath();
+      ctx.arc(sparkX - back, circuitY(scroll + sparkX - back), 5 - i, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 12);
     }
     texture.needsUpdate = true;
   };
@@ -4764,6 +4852,21 @@ export class AssetRegistry {
           marqueeTitle: 'NEON DRIFT',
           marqueeBg: '#2e1065',
           marqueeFg: '#f0abfc',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_wire_runner': {
+        const { texture, updater } = createWireRunnerScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0x22d3ee,
+          accentSecondary: 0xfacc15,
+          bodyColor: 0x061a22,
+          marqueeTitle: 'WIRE RUNNER',
+          marqueeBg: '#083344',
+          marqueeFg: '#a5f3fc',
           screenTexture: texture,
           isLiveScreen: true,
         });
