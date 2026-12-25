@@ -13,6 +13,11 @@
 - There are 3 guards in shifts 1-4 and 4 from shift 5.
 - The camera monitors are scenery. Working cameras are a [future idea](pay-to-work-future.md).
 
+**Revised by V3C2** ([design](2026-12-25-pay-to-work-v3c2-design.md)):
+- The security room is built in V3C2, behind the lobby's east wall, with live cameras, monitors and the Skimmer. V3D's staff wing no longer needs a security office; its evidence locker idea needs a new home or is dropped.
+- Guards carry security room keys and can be pickpocketed (V3C2 §3.3). Other V3D keycards build on that.
+- Carrying contraband has next-shift penalties (V3C2 §3.4). The coin box job is gone.
+
 ---
 
 ## 1. Intent

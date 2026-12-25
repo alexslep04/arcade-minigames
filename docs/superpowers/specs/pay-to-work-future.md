@@ -3,7 +3,7 @@
 Not scheduled. Each needs its own design and approval before any work starts.
 
 ## Security cameras
-*(User idea, 2026-12-24. For a slice after V3D.)*
+*(User idea, 2026-12-24. **Scheduled:** built in V3C2, see [its design](2026-12-25-pay-to-work-v3c2-design.md) §3.2. The notes below are kept for history.)*
 
 Cameras that can catch the player doing something illegal.
 
@@ -16,6 +16,8 @@ Cameras that can catch the player doing something illegal.
 
 ## Balance pass
 *(User plan, 2026-12-24. The user will lead this.)*
+
+First changes, 2026-12-25 (V3C2 §3.11): Reaction Rush tripled, Air Hockey 100 per goal, Whack-a-Mole capped at 15 per strike, Stack Attack halved.
 
 - Many games pay too many tickets.
 - Some other mechanics are off too.
