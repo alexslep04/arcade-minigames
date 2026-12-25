@@ -12,6 +12,7 @@ import {
 import type { GameState, MachineId, ShiftJobsState, StaffState, ToolId } from '../sim/types';
 import type { JobBoardView } from '../ui/jobBoardModel';
 import { JobProps } from './jobProps';
+import { TRASH_BINS } from './jobSpots';
 import { ScavengeProps } from './scavengeProps';
 import { addFenceNpc } from './fenceNpc';
 import { addFrankCorner } from './loanShark';
@@ -754,6 +755,8 @@ interface InteractiveDoorEntry {
   guardOpened: boolean;
   /** Stall doors: occupied by an NPC; toggles are ignored. */
   locked: boolean;
+  /** Stall doors: held open by an unclog job; toggles are ignored. */
+  outOfOrder: boolean;
   outer: boolean;
   /** Staff room doors: whether a body is in the leaf's way where it swings into the room. */
   inSweep?: HingedDoor['inSweep'];
@@ -778,6 +781,7 @@ function registerHingedDoor(doors: Map<DoorInteractableId, InteractiveDoorEntry>
     guardInSwing: false,
     guardOpened: false,
     locked: false,
+    outOfOrder: false,
     outer: true,
     clearSeconds: 0,
   });
@@ -802,6 +806,7 @@ function registerStallDoor(
     guardInSwing: false,
     guardOpened: false,
     locked: false,
+    outOfOrder: false,
     outer: false,
     clearSeconds: 0,
   });
@@ -1882,6 +1887,7 @@ export class ArcadeWorld {
       guardInSwing: false,
       guardOpened: false,
       locked: false,
+      outOfOrder: false,
       outer: true,
       clearSeconds: 0,
     });
@@ -2915,20 +2921,12 @@ export class ArcadeWorld {
     }
 
     // 6 Trash Bins
-    const trashPositions: Array<[number, number]> = [
-      [-4.2, -21.8],
-      [-29.8, -14.8],
-      [12.2, -11.5],
-      [-14.2, 3.2],
-      [-14.2, 14.8],
-      [18.2, -11.5],
-    ];
-    for (const [tx, tz] of trashPositions) {
+    for (const { x, z } of TRASH_BINS) {
       const bin = await assets.instantiate('trash_bin');
-      bin.position.set(tx, 0, tz);
+      bin.position.set(x, 0, z);
       scene.add(bin);
       interactables.registerOccluder(bin);
-      physics.addStaticBox(tx, 0.4, tz, 0.24, 0.4, 0.24);
+      physics.addStaticBox(x, 0.4, z, 0.24, 0.4, 0.24);
     }
 
     // ========================================================================
@@ -3340,7 +3338,7 @@ export class ArcadeWorld {
     this.brokenScreens = broken;
   }
 
-  /** Spill decals and glasses for the open jobs; cheap to call every frame. */
+  /** Spills, glasses and marked bins, dispensers and toilets for the open jobs; cheap to call every frame. */
   setJobProps(jobs: ShiftJobsState): void {
     this.jobProps.sync(jobs);
   }
@@ -3623,7 +3621,7 @@ export class ArcadeWorld {
   toggleDoor(id: DoorInteractableId): boolean {
     const entry = this.doors.get(id);
     if (!entry) return false;
-    if (entry.locked) return entry.isOpen;
+    if (entry.locked || entry.outOfOrder) return entry.isOpen;
     if (entry.outer) {
       // The player asks for the opposite of what they see. A customer walking
       // through, or the player standing in the swing, may still hold it open;
@@ -3683,6 +3681,19 @@ export class ArcadeWorld {
     entry.isOpen = open;
     entry.locked = locked;
     this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
+  }
+
+  /**
+   * Holds the doors of the stalls being unclogged open; one a customer is still
+   * using opens after they leave. Cheap to call every frame.
+   */
+  setOutOfOrderStalls(ids: readonly StallDoorId[]): void {
+    for (const id of ALL_STALL_DOOR_IDS) {
+      const entry = this.doors.get(id);
+      if (!entry) continue;
+      entry.outOfOrder = ids.includes(id);
+      if (entry.outOfOrder && !entry.locked && !entry.isOpen) this.setStallDoorState(id, true, false);
+    }
   }
 
   /**

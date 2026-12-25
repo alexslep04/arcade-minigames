@@ -31,7 +31,7 @@ import {
 } from '../sim/equipment';
 import { isVendingSoldOut } from '../sim/vending';
 import { jammedClawPrompt } from '../stealthFlow';
-import type { VendingId } from './jobSpots';
+import { SOAP_DISPENSERS, TOILET_SPOTS, TRASH_BINS, type VendingId } from './jobSpots';
 import { parseVendingId } from './vendingMachines';
 import type {
   DiceBetTarget,
@@ -71,6 +71,10 @@ export type SpillId = `spill_${number}`;
 /** A tool's home spot: in the maintenance room, or the security room shelf. */
 export type ToolSpotId = `tool_spot_${ToolId}`;
 export type GlassId = `glass_${number}_${number}`;
+/** A job target, by its index in `TRASH_BINS`, `SOAP_DISPENSERS` or `TOILET_SPOTS`. */
+export type TrashBinId = `trash_bin_${number}`;
+export type SoapDispenserId = `soap_dispenser_${number}`;
+export type ToiletId = `toilet_${number}`;
 /** A hiding spot, by its index in `SCAVENGE_SPOTS`. */
 export type ScavengeSpotId = `scavenge_${number}`;
 
@@ -133,6 +137,9 @@ export type InteractableId =
   | SpillId
   | GlassId
   | ScavengeSpotId
+  | TrashBinId
+  | SoapDispenserId
+  | ToiletId
   | 'employee_locker'
   | 'maintenance_fridge'
   | 'soap_shelf'
@@ -152,6 +159,8 @@ export interface InteractableContext {
   doorOpenStates?: Readonly<Partial<Record<DoorInteractableId, boolean>>>;
   /** Stall doors occupied by an NPC: shown as occupied and not actionable. */
   lockedDoors?: ReadonlySet<DoorInteractableId>;
+  /** Stall doors held open by an unclog job: shown as out of order and not actionable. */
+  outOfOrderStalls?: ReadonlySet<DoorInteractableId>;
   rouletteSpinning?: boolean;
   diceRolling?: boolean;
   /**
@@ -190,6 +199,36 @@ export function parseGlassId(id: string): { set: number; index: number } | null 
 
 export function isGlassId(id: string): id is GlassId {
   return parseGlassId(id) !== null;
+}
+
+/** The index in `prefix + index`, or null for any other id or an index past `count`. */
+function parseTargetIndex(id: string, prefix: string, count: number): number | null {
+  const digits = id.startsWith(prefix) ? id.slice(prefix.length) : '';
+  return /^(0|[1-9]\d*)$/.test(digits) && Number(digits) < count ? Number(digits) : null;
+}
+
+export function parseTrashBinId(id: string): number | null {
+  return parseTargetIndex(id, 'trash_bin_', TRASH_BINS.length);
+}
+
+export function isTrashBinId(id: string): id is TrashBinId {
+  return parseTrashBinId(id) !== null;
+}
+
+export function parseSoapDispenserId(id: string): number | null {
+  return parseTargetIndex(id, 'soap_dispenser_', SOAP_DISPENSERS.length);
+}
+
+export function isSoapDispenserId(id: string): id is SoapDispenserId {
+  return parseSoapDispenserId(id) !== null;
+}
+
+export function parseToiletId(id: string): number | null {
+  return parseTargetIndex(id, 'toilet_', TOILET_SPOTS.length);
+}
+
+export function isToiletId(id: string): id is ToiletId {
+  return parseToiletId(id) !== null;
 }
 
 const TOOL_SPOT_IDS: ReadonlySet<string> = new Set(TOOL_IDS.map((tool) => `tool_spot_${tool}`));
@@ -649,6 +688,9 @@ export class InteractableManager {
       if (context?.lockedDoors?.has(id)) {
         return { id, prompt: 'Stall Occupied', actionable: false };
       }
+      if (context?.outOfOrderStalls?.has(id)) {
+        return { id, prompt: 'Stall Door — Out of Order', actionable: false };
+      }
       const isOpen = context?.doorOpenStates?.[id] ?? false;
       if (id === 'security_door' && !isOpen && !context?.securityDoorUnlocked) {
         return { id, prompt: SECURITY_DOOR_LOCKED_PROMPT, actionable: false };
@@ -674,8 +716,8 @@ export class InteractableManager {
 
     const supply = JOB_SUPPLIES[id];
     // Job props and hiding spots do nothing outside a shift; an empty prompt hides the HUD pill.
-    if ((supply || id === 'garbage_disposal' || isSpillId(id) || isGlassId(id) || isScavengeSpotId(id)) &&
-      state.phase !== 'shift') {
+    if ((supply || id === 'garbage_disposal' || isSpillId(id) || isGlassId(id) || isScavengeSpotId(id) ||
+      isTrashBinId(id) || isSoapDispenserId(id) || isToiletId(id)) && state.phase !== 'shift') {
       return { id, prompt: '', actionable: false };
     }
 
@@ -699,6 +741,28 @@ export class InteractableManager {
       return heldItem(state, playerId)?.kind === 'trash'
         ? { id, prompt: `[E] Dump ${JOB_ITEM_LABELS.trash} (Job)`, actionable: true }
         : { id, prompt: 'Garbage Disposal', actionable: false };
+    }
+
+    if (isTrashBinId(id)) {
+      const reason = handsFullReason(state, playerId);
+      const prompt = `[Hold E] Pull ${JOB_ITEM_LABELS.trash} (Job)`;
+      return reason
+        ? { id, prompt: `${prompt} — ${reason}`, actionable: false }
+        : { id, prompt, actionable: true };
+    }
+
+    if (isSoapDispenserId(id)) {
+      return heldItem(state, playerId)?.kind === JOB_ITEM_KIND.refill_soap
+        ? { id, prompt: '[E] Refill Soap (Job)', actionable: true }
+        : { id, prompt: 'Soap Dispenser — Empty (refills are in the maintenance room)', actionable: false };
+    }
+
+    if (isToiletId(id)) {
+      const staff = state.players[playerId]?.staff;
+      const missing = staff ? missingRequirement(staff, 'plunge') : 'Needs the Plunger';
+      return missing
+        ? { id, prompt: `[Hold F] Unclog Toilet (Job) — ${missing}`, actionable: false }
+        : { id, prompt: '[Hold F] Unclog Toilet (Job)', actionable: true };
     }
 
     if (isScavengeSpotId(id)) {

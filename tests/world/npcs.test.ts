@@ -925,6 +925,36 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     expect(npc.exitingStallId).toBeNull();
   });
 
+  it('customers never pick the out-of-order stall', async () => {
+    const nodes = graph();
+    let seed = 11;
+    const rng = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const ctx = restroomCtx();
+    ctx.occupancy.setOutOfOrder(['stall_door_3', 'south_stall_door_1']);
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), nodes, [], null, rng);
+    const npc = manager.getAgents()[0];
+    const visited = new Set<string>();
+    let picks = 0;
+    // One customer at a time decides, so every stall visit is a fresh pick.
+    for (let i = 0; i < 20000 && picks < 500; i++) {
+      npc.activity = 'lounging';
+      npc.stateTimer = 0;
+      stepNpcAgent(npc, 0.01, nodes, [], null, undefined, rng, ctx);
+      if (npc.targetStallId === null) continue;
+      picks++;
+      visited.add(npc.targetStallId);
+      ctx.occupancy.release(npc.targetStallId, npc.id);
+      npc.targetStallId = null;
+    }
+    manager.dispose();
+    expect(picks).toBe(500);
+    expect([...visited].sort()).toEqual(
+      ALL_STALL_DOOR_IDS.filter((id) => id !== 'stall_door_3' && id !== 'south_stall_door_1').sort());
+  });
+
   it('random roaming over 500 seeded picks never targets a restroom node, and without a restroom context never visits', () => {
     const nodes = graph();
     let seed = 7;

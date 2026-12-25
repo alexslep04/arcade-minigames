@@ -206,9 +206,14 @@ import { NpcManager, type NpcCasinoContext, type NpcRestroomContext } from './wo
 import { SeatOccupancy } from './world/casinoSeats';
 import { JUKEBOX_SPOT } from './world/jobSpots';
 import { parseVendingId } from './world/vendingMachines';
-import { STALL_DOOR_PLAYER_CLEAR_M, StallOccupancy, type StallDoorId } from './world/restroomTraffic';
+import {
+  ALL_STALL_DOOR_IDS,
+  STALL_DOOR_PLAYER_CLEAR_M,
+  StallOccupancy,
+  type StallDoorId,
+} from './world/restroomTraffic';
 import { RouletteTable3D } from './world/rouletteTable3d';
-import { ArcadeWorld, isGuardOpenableDoor } from './world/scene';
+import { ArcadeWorld, isGuardOpenableDoor, type PlayerStallState } from './world/scene';
 import { tvFeed } from './world/tvContent';
 import { buildLoungeSlides, type LoungeSlide } from './world/loungeTvContent';
 import { SeatedTableController } from './world/seatedTable';
@@ -351,6 +356,18 @@ export function buySoda(machine: number, deps: {
 export function jukeboxTuneVolume(mode: AppMode, broken: boolean, distanceM: number): number {
   const silent = broken || mode === 'pause' || mode === 'title' || mode === 'report';
   return silent ? 0 : jukeboxVolume(distanceM);
+}
+
+/** The stalls whose toilet a running shift's open job is to unclog. */
+export function outOfOrderStalls(state: GameState): StallDoorId[] {
+  return state.phase === 'shift'
+    ? openJobTargets(state, 'unclog_toilet').map((target) => ALL_STALL_DOOR_IDS[target])
+    : [];
+}
+
+/** The customer stall the player is in, or null: customers never use the employees' one. */
+export function playerStallDoor(stall: PlayerStallState): StallDoorId | null {
+  return ALL_STALL_DOOR_IDS.find((id) => id === stall.doorId) ?? null;
 }
 
 /** Every Fizz-O-Matic in stock, as shown outside a shift. */
@@ -2648,6 +2665,8 @@ async function bootstrap(): Promise<void> {
         hud.showToast("Occupied! Someone's in there.", 2500);
         return;
       }
+      // Held open until its toilet is unclogged.
+      if (outOfOrderStalls(state).some((id) => id === hitId)) return;
       // V3C2: the closed security door opens for a key valid this shift, or from inside;
       // escorted or not. An open one can always be closed.
       if (hitId === 'security_door' && world && !world.isDoorOpen(hitId) &&
@@ -3230,6 +3249,7 @@ async function bootstrap(): Promise<void> {
     const liquidLuckPlaysRemaining = barBuffs?.liquidLuckPlaysRemaining ?? 0;
 
     if (world) {
+      const outOfOrder = outOfOrderStalls(state);
       if (seatedTable?.isSeated()) {
         seatedTable.updateCamera(dt, world.getCamera());
       }
@@ -3239,11 +3259,8 @@ async function bootstrap(): Promise<void> {
       if (npcManager) {
         // Belt and braces: whatever closed the seat, the player only holds it while seated.
         if (playerSeatId !== null && !PLAYER_SEAT_MODES.has(mode)) setPlayerSeat(null);
-        const playerStall = world.getPlayerStallState(world.getPlayerPosition());
-        // insideStall always names a stall door, never an outer one.
-        stallOccupancy.setPlayerStall(
-          playerStall.insideStall ? (playerStall.doorId as StallDoorId | null) : null,
-        );
+        stallOccupancy.setPlayerStall(playerStallDoor(world.getPlayerStallState(world.getPlayerPosition())));
+        stallOccupancy.setOutOfOrder(outOfOrder);
         world.updateOuterDoorTraffic(
           npcManager.getAgents(),
           world.getPlayerPosition(),
@@ -3280,6 +3297,8 @@ async function bootstrap(): Promise<void> {
       world.setCabinetStatus(status.cabinets);
       world.setClawStatus(status.jammedClaws, status.clawJobTargets);
       world.setJobProps(state.jobs);
+      // After the customers moved, so a door one just closed behind them never swings.
+      world.setOutOfOrderStalls(outOfOrder);
       // Outside a shift the prompts say nothing is broken, so nothing looks it.
       const inShift = state.phase === 'shift';
       const jukeboxBroken = inShift && openJobTargets(state, 'repair_jukebox').length > 0;
@@ -3300,6 +3319,7 @@ async function bootstrap(): Promise<void> {
         {
           occupiedMachines: npcManager?.getOccupiedMachines(),
           takenSeats: seatOccupancy.takenIds(),
+          outOfOrderStalls: new Set(outOfOrder),
           rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
           diceRolling: world.getDiceTable().isRolling(),
           securityDoorUnlocked: securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition()),

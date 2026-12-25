@@ -9,8 +9,16 @@ import {
   InteractableManager,
   SECURITY_DOOR_LOCKED_PROMPT,
   isOuterDoorId,
+  isSoapDispenserId,
+  isToiletId,
   isToolSpotId,
+  isTrashBinId,
+  parseSoapDispenserId,
+  parseToiletId,
+  parseTrashBinId,
   toolSpotPrompt,
+  type InteractableContext,
+  type InteractableId,
 } from '../../src/world/interactables';
 import { withTool } from '../sim/testHelpers';
 
@@ -370,6 +378,64 @@ describe('the Fizz-O-Matics and the jukebox (V4B)', () => {
     const ready = shift([['repair_jukebox', 0]], 'jukeboxKey');
     expect(aim(id, ready)).toEqual({ id, prompt: '[Hold F] Repair Jukebox (Job)', actionable: true });
     expect(aim(id, dispatch(ready, { type: 'JOB_COMPLETE', playerId: P, jobId: 'job_0' }))).toEqual(playing);
+  });
+});
+
+describe('trash bins, soap dispensers and toilets (V4B)', () => {
+  const aim = (id: InteractableId, state: GameState, context?: InteractableContext) => {
+    const mgr = new InteractableManager();
+    mgr.register(id, boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), state, P, context);
+  };
+  const take = (state: GameState, jobId = 'job_0') => dispatch(state, { type: 'JOB_TAKE_ITEM', playerId: P, jobId });
+
+  it('parses their ids, only for targets that exist', () => {
+    expect(['trash_bin_0', 'trash_bin_5', 'trash_bin_6', 'trash_bin_05', 'trash_bin_', 'xtrash_bin_1']
+      .map(parseTrashBinId)).toEqual([0, 5, null, null, null, null]);
+    expect(['soap_dispenser_5', 'soap_dispenser_6', 'soap_shelf'].map(parseSoapDispenserId)).toEqual([5, null, null]);
+    expect(['toilet_9', 'toilet_10', 'stall_door_1'].map(parseToiletId)).toEqual([9, null, null]);
+    expect([isTrashBinId('trash_bin_1'), isSoapDispenserId('soap_dispenser_1'), isToiletId('toilet_1')])
+      .toEqual([true, true, true]);
+    expect([isTrashBinId('toilet_1'), isSoapDispenserId('trash_bin_1'), isToiletId('soap_dispenser_1')])
+      .toEqual([false, false, false]);
+  });
+
+  it('bin, dispenser and toilet prompts', () => {
+    const bin = '[Hold E] Pull Trash Bag (Job)';
+    const jobs: Array<[JobType, number]> = [['take_trash', 2], ['refill_soap', 4], ['unclog_toilet', 7], ['take_trash', 3]];
+    const reads = (id: InteractableId, prompt: string, actionable: boolean) => ({ id, prompt, actionable });
+    expect(aim('trash_bin_2', shift(jobs))).toEqual(reads('trash_bin_2', bin, true));
+    expect(aim('trash_bin_2', shift(jobs, 'plunger')))
+      .toEqual(reads('trash_bin_2', `${bin} — Put back the Plunger first`, false));
+    expect(aim('trash_bin_3', take(shift(jobs))))
+      .toEqual(reads('trash_bin_3', `${bin} — Dump the trash bag first`, false));
+
+    const empty = reads('soap_dispenser_4', 'Soap Dispenser — Empty (refills are in the maintenance room)', false);
+    expect(aim('soap_dispenser_4', shift(jobs))).toEqual(empty);
+    expect(aim('soap_dispenser_4', take(shift(jobs)))).toEqual(empty);
+    expect(aim('soap_dispenser_4', take(shift(jobs), 'job_1')))
+      .toEqual(reads('soap_dispenser_4', '[E] Refill Soap (Job)', true));
+
+    const unclog = '[Hold F] Unclog Toilet (Job)';
+    expect(aim('toilet_7', shift(jobs))).toEqual(reads('toilet_7', `${unclog} — Needs the Plunger`, false));
+    expect(aim('toilet_7', shift(jobs, 'mop'))).toEqual(reads('toilet_7', `${unclog} — Needs the Plunger`, false));
+    expect(aim('toilet_7', shift(jobs, 'plunger'))).toEqual(reads('toilet_7', unclog, true));
+
+    for (const id of ['trash_bin_2', 'soap_dispenser_4', 'toilet_7'] as const) {
+      expect(aim(id, { ...shift(jobs, 'plunger'), phase: 'pre_shift' })).toEqual(reads(id, '', false));
+    }
+  });
+
+  it('an out-of-order stall door says so, open or shut, and is not actionable', () => {
+    const id = 'south_stall_door_2';
+    const outOfOrderStalls = new Set([id] as const);
+    const outOfOrder = { id, prompt: 'Stall Door — Out of Order', actionable: false };
+    expect(aim(id, shift([]), { outOfOrderStalls })).toEqual(outOfOrder);
+    expect(aim(id, shift([]), { outOfOrderStalls, doorOpenStates: { [id]: true } })).toEqual(outOfOrder);
+    // Whoever is still inside comes first.
+    expect(aim(id, shift([]), { outOfOrderStalls, lockedDoors: outOfOrderStalls })?.prompt).toBe('Stall Occupied');
+    expect(aim('stall_door_2', shift([]), { outOfOrderStalls })?.prompt).toBe('[E] Open Stall Door');
+    expect(aim(id, shift([]), { outOfOrderStalls: new Set() })?.prompt).toBe('[E] Open Stall Door');
   });
 });
 

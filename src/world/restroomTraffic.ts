@@ -47,6 +47,7 @@ export class StallOccupancy {
   private playerStall: StallDoorId | null = null;
   private readonly holders = new Map<StallDoorId, string>();
   private readonly occupied = new Set<StallDoorId>();
+  private outOfOrder: ReadonlySet<StallDoorId> = new Set();
 
   setPlayerStall(id: StallDoorId | null): void {
     this.playerStall = id;
@@ -56,9 +57,15 @@ export class StallOccupancy {
     return id === this.playerStall;
   }
 
-  /** Not reserved, not occupied, not the player's. */
+  /** Nobody new may take these stalls; whoever already holds one keeps it until they leave. */
+  setOutOfOrder(ids: readonly StallDoorId[]): void {
+    this.outOfOrder = new Set(ids);
+  }
+
+  /** Not reserved, not occupied, not the player's, not out of order. */
   freeStalls(): StallDoorId[] {
-    return ALL_STALL_DOOR_IDS.filter(id => id !== this.playerStall && !this.holders.has(id));
+    return ALL_STALL_DOOR_IDS.filter(id => id !== this.playerStall && !this.holders.has(id) &&
+      !this.outOfOrder.has(id));
   }
 
   pickFree(rng: () => number): StallDoorId | null {
@@ -68,7 +75,7 @@ export class StallOccupancy {
   }
 
   reserve(id: StallDoorId, npcId: string): boolean {
-    if (id === this.playerStall || this.holders.has(id)) return false;
+    if (id === this.playerStall || this.holders.has(id) || this.outOfOrder.has(id)) return false;
     this.holders.set(id, npcId);
     return true;
   }

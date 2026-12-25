@@ -136,4 +136,25 @@ describe('StallOccupancy', () => {
     ALL_STALL_DOOR_IDS.forEach((id, i) => occ.reserve(id, `npc${i}`));
     expect(occ.pickFree(() => 0)).toBeNull();
   });
+
+  it('an out-of-order stall is skipped; an occupant keeps it until they leave', () => {
+    const occ = new StallOccupancy();
+    occ.reserve('stall_door_1', 'walking');
+    occ.reserve('stall_door_2', 'inside');
+    occ.occupy('stall_door_2', 'inside');
+    occ.setOutOfOrder(['stall_door_0', 'stall_door_1', 'stall_door_2']);
+    expect(occ.freeStalls()).toEqual(ALL_STALL_DOOR_IDS.slice(3));
+    expect(occ.pickFree(() => 0)).toBe('stall_door_3');
+    expect(occ.reserve('stall_door_0', 'a')).toBe(false);
+    // The two who already hold one carry on, and leave as usual.
+    expect(occ.occupy('stall_door_1', 'walking')).toBe(true);
+    expect(occ.isLocked('stall_door_2')).toBe(true);
+    occ.release('stall_door_1', 'walking');
+    occ.release('stall_door_2', 'inside');
+    expect(occ.lockedIds().size).toBe(0);
+    expect(occ.reserve('stall_door_2', 'inside')).toBe(false);
+    occ.setOutOfOrder([]);
+    expect(occ.freeStalls()).toHaveLength(10);
+    expect(occ.reserve('stall_door_0', 'a')).toBe(true);
+  });
 });
