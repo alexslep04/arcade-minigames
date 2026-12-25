@@ -136,6 +136,13 @@ function openJob(jobs: ShiftJobsState, type: JobType, target: number): ShiftJob 
   return jobs.list.find((j) => j.type === type && j.target === target && j.status === 'open');
 }
 
+/** The open glasses job whose full set is in hand, ready for the bartender. */
+export function glassesReadyJob(state: GameState): ShiftJob | null {
+  return state.jobs.list.find(
+    (j) => j.type === 'collect_glasses' && j.status === 'open' && j.progress >= GLASSES_PER_JOB,
+  ) ?? null;
+}
+
 export function isJammedClaw(state: GameState, clawIndex: number): boolean {
   return openJob(state.jobs, 'unjam_claw', clawIndex) !== undefined;
 }

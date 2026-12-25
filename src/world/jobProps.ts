@@ -1,8 +1,8 @@
-/** Spill decals, Token Tap glasses and the return tray. All collider-free. */
+/** Spill decals and Token Tap glasses. All collider-free. */
 import * as THREE from 'three';
 import type { ShiftJobsState } from '../sim/types';
 import type { InteractableId, InteractableManager } from './interactables';
-import { GLASSES_RETURN, GLASSES_SETS, SPILL_SPOTS, type SpillArea } from './jobSpots';
+import { GLASSES_SETS, SPILL_SPOTS, type SpillArea } from './jobSpots';
 
 /** Height of the floor overlay drawn in each spill area (bar boards, restroom tiles). */
 const FLOOR_OVERLAY_Y: Record<SpillArea, number> = { bar: 0.007, restrooms: 0.008, snack: 0 };
@@ -36,21 +36,12 @@ export class JobProps {
     transparent: true,
     opacity: 0.85,
   });
-  private readonly trayGeometry = new THREE.BoxGeometry(0.34, 0.03, 0.44);
-  private readonly trayMaterial = new THREE.MeshStandardMaterial({
-    color: 0xc9d2de,
-    emissive: 0x2a3644,
-    roughness: 0.3,
-    metalness: 0.8,
-  });
   /** Never drawn: makes the small props easy to aim at. */
   private readonly glassHitGeometry = new THREE.CylinderGeometry(0.1, 0.1, 0.2, 8);
-  private readonly trayHitGeometry = new THREE.BoxGeometry(0.34, 0.14, 0.44);
   private readonly hitMaterial = new THREE.MeshBasicMaterial({ visible: false });
 
   private readonly spills: Prop[];
   private readonly glasses: Prop[][];
-  private readonly tray = new THREE.Group();
   private seen: string | null = null;
   /** The sim only counts glasses, so which ones are gone is remembered here, by job id. */
   private readonly picked = new Map<string, Set<number>>();
@@ -78,16 +69,6 @@ export class JobProps {
       group.add(glass, hit);
       return this.addHidden(`glass_${s}_${k}`, group);
     }));
-
-    const tray = new THREE.Mesh(this.trayGeometry, this.trayMaterial);
-    const hit = new THREE.Mesh(this.trayHitGeometry, this.hitMaterial);
-    tray.position.y = 0.015;
-    hit.position.y = 0.07;
-    this.tray.add(tray, hit);
-    this.tray.name = 'glasses_return';
-    this.tray.position.set(GLASSES_RETURN.x, GLASSES_RETURN.y, GLASSES_RETURN.z);
-    scene.add(this.tray);
-    interactables.register('glasses_return', this.tray);
   }
 
   /** Takes glass `index` of an open glasses job off its table; false if it is not there. */
@@ -148,13 +129,10 @@ export class JobProps {
       this.setShown(prop, false);
       prop.object.removeFromParent();
     }
-    this.interactables.unregister('glasses_return');
-    this.tray.removeFromParent();
     this.seen = null;
     for (const resource of [
       this.spillGeometry, this.spillMaterial, this.glassGeometry, this.glassMaterial,
-      this.trayGeometry, this.trayMaterial, this.glassHitGeometry, this.trayHitGeometry,
-      this.hitMaterial,
+      this.glassHitGeometry, this.hitMaterial,
     ]) resource.dispose();
   }
 

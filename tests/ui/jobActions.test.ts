@@ -4,6 +4,7 @@ import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { Action, GameState, JobType, ShiftJob, ToolId } from '../../src/sim/types';
 import type { WiringPuzzle } from '../../src/ui/wiringPuzzle';
+import { GLASSES_SETS } from '../../src/world/jobSpots';
 import { withTool } from '../sim/testHelpers';
 
 type JobSpec = [JobType, number, Partial<ShiftJob>?];
@@ -193,20 +194,52 @@ describe('JobActions', () => {
     });
   });
 
-  it('picks each glass once and returns three at the tray', () => {
+  it('picks each glass once and hands three to the bartender', () => {
     const t = setup([['collect_glasses', 2]]);
     expect(t.jobActions.interact('glass_2_1')).toBe(true);
     t.jobActions.interact('glass_2_1');
     expect(t.job(0).progress).toBe(1);
-    t.jobActions.interact('glasses_return');
+    expect(t.jobActions.interact('bartender')).toBe(false);
     expect(t.job(0).status).toBe('open');
     t.jobActions.interact('glass_2_0');
     t.jobActions.interact('glass_2_2');
     expect(t.job(0).progress).toBe(3);
     expect(t.sound.playUiClick).toHaveBeenCalledTimes(3);
-    t.jobActions.interact('glasses_return');
+    t.jobActions.interact('bartender');
     expect(t.job(0).status).toBe('done');
     expect(t.toasts).toEqual(['Glasses returned! +$0.50.']);
+  });
+
+  it('E on the bartender hands over a full set, and orders drinks otherwise', () => {
+    const t = setup([['collect_glasses', 2, { progress: 3 }], ['clean_spill', 4]]);
+    const cash = t.state.players[LOCAL_PLAYER_ID].cashCents;
+    expect(t.jobActions.interact('bartender')).toBe(true);
+    expect(t.job(0).status).toBe('done');
+    expect(t.state.players[LOCAL_PLAYER_ID].cashCents).toBe(cash + 50);
+    expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(1);
+    expect(t.toasts).toEqual(['Glasses returned! +$0.50.']);
+    expect(t.jobActions.interact('bartender')).toBe(false);
+    expect(t.actions).toHaveLength(1);
+
+    const partial = setup([['collect_glasses', 2, { progress: 2 }]]);
+    expect(partial.jobActions.interact('bartender')).toBe(false);
+    expect(partial.job(0).status).toBe('open');
+    expect(partial.actions).toEqual([]);
+  });
+
+  it('two open glasses jobs', () => {
+    const t = setup([['collect_glasses', 1, { progress: 3 }], ['collect_glasses', 3]]);
+    expect(t.jobActions.interact('bartender')).toBe(true);
+    expect(t.job(0).status).toBe('done');
+    expect(t.job(1)).toMatchObject({ status: 'open', progress: 0 });
+    expect(t.jobActions.interact('bartender')).toBe(false);
+    for (const a of GLASSES_SETS[1]) {
+      for (const b of GLASSES_SETS[3]) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(0);
+    }
+    // The full job is found wherever it sits in the list.
+    const second = setup([['collect_glasses', 1], ['collect_glasses', 3, { progress: 3 }]]);
+    expect(second.jobActions.interact('bartender')).toBe(true);
+    expect([second.job(0).status, second.job(1).status]).toEqual(['open', 'done']);
   });
 
   it('leaves a glass on its table while the hands are full', () => {
@@ -226,7 +259,8 @@ describe('JobActions', () => {
     const t = setup([['collect_glasses', 2, { progress: 3 }], ['clean_spill', 4], ['collect_glasses', 0]]);
     t.state = { ...t.state, phase: 'pre_shift' };
     expect(t.jobActions.interact('glass_0_0')).toBe(true);
-    expect(t.jobActions.interact('glasses_return')).toBe(true);
+    // The bartender is the caller's: he answers before the shift too.
+    expect(t.jobActions.interact('bartender')).toBe(false);
     expect(t.jobActions.interact('spill_4')).toBe(true);
     t.jobActions.updateSpillHold(5, true, 'spill_4');
     expect(t.actions).toEqual([]);

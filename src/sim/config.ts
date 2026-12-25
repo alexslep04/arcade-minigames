@@ -32,6 +32,7 @@ export const JOB_REWARD_CENTS: Record<JobType, number> = {
 export const ALL_JOBS_BONUS_CENTS = 100;
 export const ALL_JOBS_BONUS_OVERRIDE_CARDS = 1;
 export const SPILL_SPOT_COUNT = 8;
+/** Layouts of glasses spread over the Token Tap; a glasses job's target picks one. */
 export const GLASSES_SET_COUNT = 4;
 export const GLASSES_PER_JOB = 3;
 export const CLAW_MACHINE_COUNT = 3;

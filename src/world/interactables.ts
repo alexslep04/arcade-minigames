@@ -15,7 +15,7 @@ import {
   isBankrupt,
   isNextArcadePlayFree,
 } from '../sim/engine';
-import { isJammedClaw } from '../sim/jobs';
+import { glassesReadyJob, isJammedClaw } from '../sim/jobs';
 import {
   TOOL_IDS,
   TOOL_LABELS,
@@ -123,7 +123,6 @@ export type InteractableId =
   | SpillId
   | GlassId
   | ScavengeSpotId
-  | 'glasses_return'
   | 'employee_locker'
   | ToolSpotId;
 
@@ -646,8 +645,7 @@ export class InteractableManager {
     }
 
     // Job props and hiding spots do nothing outside a shift; an empty prompt hides the HUD pill.
-    if ((isSpillId(id) || isGlassId(id) || isScavengeSpotId(id) || id === 'glasses_return') &&
-      state.phase !== 'shift') {
+    if ((isSpillId(id) || isGlassId(id) || isScavengeSpotId(id)) && state.phase !== 'shift') {
       return { id, prompt: '', actionable: false };
     }
 
@@ -672,20 +670,6 @@ export class InteractableManager {
       return reason
         ? { id, prompt: `[E] Pick up glass (Job) — ${reason}`, actionable: false }
         : { id, prompt: '[E] Pick up glass (Job)', actionable: true };
-    }
-
-    if (id === 'glasses_return') {
-      // With two glasses runs open, the fuller one is what the tray reports.
-      const carried = Math.max(0, ...state.jobs.list
-        .filter((j) => j.type === 'collect_glasses' && j.status === 'open')
-        .map((j) => j.progress));
-      const full = carried >= GLASSES_PER_JOB;
-      const count = `(${carried}/${GLASSES_PER_JOB})`;
-      return {
-        id,
-        prompt: full ? `[E] Return glasses ${count}` : `Return glasses here ${count}`,
-        actionable: full,
-      };
     }
 
     if (id === 'loan_shark') {
@@ -736,7 +720,9 @@ export class InteractableManager {
       }
       return {
         id,
-        prompt: '[E] Order Drinks — The Token Tap',
+        prompt: glassesReadyJob(state)
+          ? `[E] Hand Over Glasses (${GLASSES_PER_JOB}/${GLASSES_PER_JOB})`
+          : '[E] Order Drinks — The Token Tap',
         actionable: true,
       };
     }

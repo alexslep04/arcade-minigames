@@ -100,7 +100,7 @@ import {
   workTargetFor,
   type PromptLine,
 } from './cabinetActions';
-import { TOOL_LABELS } from './sim/equipment';
+import { heldItem, TOOL_LABELS } from './sim/equipment';
 import { carriesContraband, hasValidSecurityKey } from './sim/contraband';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
@@ -117,6 +117,7 @@ import {
 } from './ui/keybinds';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { ShiftReportModal } from './ui/shiftReport';
+import { heldItemHint } from './ui/toolbarModel';
 import { UpgradeShopModal } from './ui/upgradeShop';
 import { WardrobeModal } from './ui/wardrobeModal';
 import {
@@ -2525,7 +2526,7 @@ async function bootstrap(): Promise<void> {
     // A customer holds this casino seat: the player can never take it.
     if (seatOccupancy.takenIds().has(hitId)) return;
 
-    // Spills, glasses and the return tray (a spill's hold fills in the tick).
+    // Spills, glasses and handing a full set to the bartender (a spill's hold fills in the tick).
     if (jobActions.interact(hitId)) return;
 
     if (isClawMachineId(hitId)) {
@@ -3115,6 +3116,8 @@ async function bootstrap(): Promise<void> {
     lastTime = now;
     // Restroom discoverability hint, set below while walking a shift.
     let restroomHint: string | null = null;
+    // Where the job item in hand goes; also set below while walking a shift.
+    let jobItemHint: string | null = null;
     // `[Hold E] <action>` while aimed at an armed panel action's target.
     let armedPrompt: string | null = null;
 
@@ -3307,6 +3310,7 @@ async function bootstrap(): Promise<void> {
         const changeHint = me ? restroomChangeHint(inRestroom, me) : null;
         // Outfit changes are locked during an escort, so no change hint.
         if (changeHint && !escort) restroomHint = formatPrompt(changeHint, keyBindings);
+        jobItemHint = heldItemHint(heldItem(state, LOCAL_PLAYER_ID));
         // No pickpocketing while escorted. Spec 3.5: the same customer can be lifted
         // until their purse runs dry; an emptied one stays aimed but is not actionable.
         // V3C2 §3.3: guards carry a key; the nearer of a guard and a customer is the target.
@@ -3427,7 +3431,7 @@ async function bootstrap(): Promise<void> {
         jobActions.holdProgress,
         scavengeActions.progress,
       ),
-      hint: cabinetLines.length > 0 ? cabinetLines : restroomHint,
+      hint: cabinetLines.length > 0 ? cabinetLines : (restroomHint ?? jobItemHint),
       objective: mode === 'walking' ? hudObjective(escortObjective, state, LOCAL_PLAYER_ID) : null,
       jobs: state.phase === 'shift'
         ? { done: jobsDoneCount(state), total: state.jobs.list.length }

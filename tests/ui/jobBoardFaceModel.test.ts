@@ -7,7 +7,7 @@ describe('jobBoardFaceLines', () => {
     const view: JobBoardView = {
       jobs: [
         { label: 'Repair Snake (cabinet 8) — $0.75', status: 'done' },
-        { label: 'Collect 3 glasses at Token Tap (1/3) — $0.50', status: 'open' },
+        { label: 'Collect 3 glasses in the Token Tap and hand them to the bartender (1/3) — $0.50', status: 'open' },
         { label: 'Unjam Prize Claw 2 — $0.50', status: 'open' },
         { label: 'Clean a spill near the bar — $0.50', status: 'done' },
       ],
@@ -16,7 +16,7 @@ describe('jobBoardFaceLines', () => {
     const lines = jobBoardFaceLines(view);
     expect(lines).toEqual([
       { text: 'Repair Snake (cabinet 8) — $0.75', tag: 'DONE' },
-      { text: 'Collect 3 glasses at Token Tap (1/3) — $0.50', tag: 'OPEN' },
+      { text: 'Collect 3 glasses in the Token Tap and hand them to the bartender (1/3) — $0.50', tag: 'OPEN' },
       { text: 'Unjam Prize Claw 2 — $0.50', tag: 'OPEN' },
       { text: 'Clean a spill near the bar — $0.50', tag: 'DONE' },
     ]);

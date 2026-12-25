@@ -10,7 +10,7 @@ export const FENCE_SEAT = { x: -27, z: 21.4, yaw: Math.PI } as const;
 
 const COAT = 0x8a6a3f;
 const COAT_SHADE = 0x5e4526;
-/** Forearms on the table, hands short of the nearer row of glasses. */
+/** Forearms on the table. */
 const ARM_PITCH = -1.4;
 
 /**

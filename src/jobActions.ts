@@ -1,12 +1,12 @@
 /**
  * The player's side of the arcade jobs: the work key (F), the repair puzzle,
- * unjam completions, the spill hold, and picking up and returning glasses.
+ * unjam completions, the spill hold, and picking up glasses and handing them over.
  * None of it is witness-checked: doing the assigned job is an alibi.
  */
 import type { WorkTarget } from './cabinetActions';
 import { GLASSES_PER_JOB, JOB_REWARD_CENTS, LOCAL_PLAYER_ID } from './sim/config';
 import { glassBlockedReason, missingRequirement } from './sim/equipment';
-import { isLegitimateAction, type PanelTarget } from './sim/jobs';
+import { glassesReadyJob, isLegitimateAction, type PanelTarget } from './sim/jobs';
 import type { Action, GameState, Rng, ShiftJob } from './sim/types';
 import {
   HoldToAct,
@@ -89,9 +89,13 @@ export class JobActions {
     if (job) this.finishJob(job);
   }
 
-  /** `E` on a job prop (a spill takes `F`, so E does nothing there). True when the id is one. */
+  /**
+   * `E` on a job prop (a spill takes `F`, so E does nothing there), or on the
+   * bartender with a full set of glasses. False leaves the press to the caller.
+   */
   interact(hitId: string): boolean {
-    if (!isSpillId(hitId) && !isGlassId(hitId) && hitId !== 'glasses_return') return false;
+    if (hitId === 'bartender') return this.handOverGlasses();
+    if (!isSpillId(hitId) && !isGlassId(hitId)) return false;
     if (this.deps.getState().phase !== 'shift') return true;
     const glass = parseGlassId(hitId);
     if (glass) {
@@ -104,9 +108,6 @@ export class JobActions {
         this.deps.applyAction({ type: 'JOB_PICK_GLASS', playerId: LOCAL_PLAYER_ID, jobId: job.id });
         this.deps.sound.playUiClick();
       }
-    } else if (hitId === 'glasses_return') {
-      const job = this.openJob((j) => j.type === 'collect_glasses' && j.progress >= GLASSES_PER_JOB);
-      if (job) this.finishJob(job);
     }
     return true;
   }
@@ -121,6 +122,14 @@ export class JobActions {
     const spot = Number(target.slice('spill_'.length));
     const job = this.openJob((j) => j.type === 'clean_spill' && j.target === spot);
     if (job) this.finishJob(job);
+  }
+
+  private handOverGlasses(): boolean {
+    const state = this.deps.getState();
+    const job = state.phase === 'shift' ? glassesReadyJob(state) : null;
+    if (!job) return false;
+    this.finishJob(job);
+    return true;
   }
 
   private openJob(matches: (job: ShiftJob) => boolean): ShiftJob | undefined {

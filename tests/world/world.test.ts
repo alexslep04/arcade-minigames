@@ -58,7 +58,7 @@ import {
 import { CabinetRecordPlates } from '../../src/world/cabinetRecordPlates';
 import { CabinetStatusOverlays } from '../../src/world/cabinetStatus';
 import { JobProps } from '../../src/world/jobProps';
-import { GLASSES_RETURN, GLASSES_SETS, SPILL_SPOTS } from '../../src/world/jobSpots';
+import { GLASSES_SETS, SPILL_SPOTS } from '../../src/world/jobSpots';
 import { BAR_AREA } from '../../src/world/areas';
 import { tvMountScreens } from '../../src/world/arcadeTvs';
 import { BaccaratTable3D } from '../../src/world/baccaratTable3d';
@@ -2413,39 +2413,84 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('stands every glass on a Token Tap table top and the return tray on the bar counter', async () => {
+  it('stands every glass on its surface, with nothing else on top there', async () => {
     const mockDoc = createMock2dDocument();
     try {
-      const { staticBoxes, scene } = await buildArcade();
-      const tops: THREE.Box3[] = [];
-      scene.traverse((o) => {
-        if (o instanceof THREE.Mesh && o.geometry instanceof THREE.BoxGeometry &&
-          o.geometry.parameters.width === 1.45 && o.geometry.parameters.depth === 0.85) {
-          tops.push(new THREE.Box3().setFromObject(o));
+      const { scene } = await buildArcade();
+      const isBoothTop = (o: THREE.Object3D) => o instanceof THREE.Mesh && o.geometry instanceof THREE.BoxGeometry &&
+        o.geometry.parameters.width === 1.45 && o.geometry.parameters.depth === 0.85;
+      const isPartOf = (name: string) => (o: THREE.Object3D) => {
+        for (let at: THREE.Object3D | null = o; at; at = at.parent) if (at.name === name) return true;
+        return false;
+      };
+      const surfaces = {
+        table: { matches: isPartOf('lounge_coffee_table'), topY: 0.45 },
+        bar_end: { matches: isPartOf('bar_counter_top'), topY: 1.08 },
+        booth: { matches: isBoothTop, topY: 0.835 },
+      };
+      const down = new THREE.Raycaster();
+      for (const spot of GLASSES_SETS.flat()) {
+        const label = JSON.stringify(spot);
+        const { matches, topY } = surfaces[spot.place];
+        // The middle and four points on the rim (0.045 m).
+        for (const [dx, dz] of [[0, 0], [0.045, 0], [-0.045, 0], [0, 0.045], [0, -0.045]]) {
+          down.set(new THREE.Vector3(spot.x + dx, 3, spot.z + dz), new THREE.Vector3(0, -1, 0));
+          const hit = down.intersectObject(scene, true)[0];
+          expect(matches(hit.object), `${label} stands on ${hit.object.name}`).toBe(true);
+          expect(hit.point.y, label).toBeCloseTo(topY, 3);
+          expect(Math.abs(spot.y - hit.point.y), label).toBeLessThanOrEqual(0.05);
         }
-      });
-      expect(tops).toHaveLength(3);
-      for (const glass of GLASSES_SETS.flat()) {
-        const top = tops.find((t) => glass.x > t.min.x && glass.x < t.max.x && glass.z > t.min.z && glass.z < t.max.z);
-        expect(top, JSON.stringify(glass)).toBeDefined();
-        expect(Math.abs(glass.y - top!.max.y)).toBeLessThanOrEqual(0.05);
-        expect(staticBoxes.some((b) => solidDistance(b, glass.x, glass.z) === 0 && b.z === 20.85)).toBe(true);
+        // Dez's table stays clear.
+        if (spot.place === 'booth') expect(Math.abs(spot.x + 27), label).toBeGreaterThan(0.8);
       }
+    } finally {
+      mockDoc.restore();
+    }
+  });
 
-      const counter = scene.getObjectByName('bar_counter_top')!;
-      const down = new THREE.Raycaster(new THREE.Vector3(GLASSES_RETURN.x, 3, GLASSES_RETURN.z), new THREE.Vector3(0, -1, 0));
-      expect(down.intersectObject(counter).length).toBeGreaterThan(0);
-      expect(GLASSES_RETURN.y).toBeCloseTo(new THREE.Box3().setFromObject(counter).max.y, 3);
-      // The tray clears the taps, pint glasses and everything else standing on the counter.
-      new JobProps(scene, new InteractableManager());
-      const tray = scene.getObjectByName('glasses_return')!;
-      tray.updateMatrixWorld(true);
-      const footprint = new THREE.Box3().setFromObject(tray);
-      footprint.min.y += 0.005;
-      for (const part of counter.parent!.children) {
-        if (part === counter || /body|front_panel|footrail|led_strip/.test(part.name)) continue;
-        expect(new THREE.Box3().setFromObject(part).intersectsBox(footprint)).toBe(false);
-      }
+  it('every glass can be aimed at from open floor', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { staticBoxes, interactables, scene } = await buildArcade();
+      const jobProps = new JobProps(scene, interactables);
+      // Every layout out at once, so no glass may cover another's.
+      const jobs = shiftJobs(GLASSES_SETS.map((_, set): [ShiftJob['type'], number] => ['collect_glasses', set]));
+      jobProps.sync(jobs);
+      scene.updateMatrixWorld(true);
+      const state: GameState = { ...createInitialState(() => 0.5), phase: 'shift', jobs };
+      const solids = staticBoxes.filter((b) => b.y + b.hy > 0.1 && b.y - b.hy < 1.8);
+      const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
+      GLASSES_SETS.forEach((layout, set) => layout.forEach((spot, k) => {
+        const id = `glass_${set}_${k}`;
+        const stand = {
+          table: { x: -26.45, z: 5.6 },
+          bar_end: { x: spot.x, z: spot.z > 12 ? 15.25 : 8.75 },
+          booth: { x: spot.x, z: 19.4 },
+        }[spot.place];
+        // 0.35 m is the player capsule's radius.
+        for (const b of solids) expect(solidDistance(b, stand.x, stand.z), `${id} stand`).toBeGreaterThanOrEqual(0.35);
+        camera.position.set(stand.x, 1.65, stand.z);
+        camera.lookAt(spot.x, spot.y + 0.06, spot.z);
+        camera.updateMatrixWorld(true);
+        expect(interactables.update(camera, state)).toEqual(
+          { id, prompt: '[E] Pick up glass (Job)', actionable: true });
+      }));
+      jobProps.dispose();
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('builds no return tray', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { interactables, scene } = await buildArcade();
+      const jobProps = new JobProps(scene, interactables);
+      jobProps.sync(shiftJobs([['collect_glasses', 0, { progress: 3 }]]));
+      expect(scene.getObjectByName('glasses_return')).toBeUndefined();
+      expect((interactables as unknown as { objects: Map<string, THREE.Object3D> }).objects.has('glasses_return'))
+        .toBe(false);
+      jobProps.dispose();
     } finally {
       mockDoc.restore();
     }
@@ -2492,7 +2537,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         (interactables as unknown as {
           buildHit(id: string, state: unknown, playerId: string): { prompt: string; actionable: boolean };
         }).buildHit(id, { ...createInitialState(() => 0.5), phase }, 'local');
-      for (const id of ['spill_0', 'glass_0_0', 'glasses_return']) {
+      for (const id of ['spill_0', 'glass_0_0']) {
         expect(build(id, 'pre_shift')).toEqual({ id, prompt: '', actionable: false });
         expect(build(id, 'shift').prompt).not.toBe('');
       }
@@ -2579,23 +2624,23 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
 
       const resources = new Set<THREE.BufferGeometry | THREE.Material>();
       scene.traverse((o) => {
-        if (o instanceof THREE.Mesh && /^(spill|glass|glasses)_/.test(o.name || o.parent!.name)) {
+        if (o instanceof THREE.Mesh && /^(spill|glass)_/.test(o.name || o.parent!.name)) {
           resources.add(o.geometry).add(o.material as THREE.Material);
         }
       });
-      expect(resources.size).toBeGreaterThanOrEqual(8);
+      // Geometry and material of the decal, the glass and its hit volume.
+      expect(resources.size).toBe(6);
       const spies = [...resources].map((r) => vi.spyOn(r, 'dispose'));
       jobProps.dispose();
       for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
       expect(shown(scene)).toEqual([]);
-      expect(scene.getObjectByName('glasses_return')).toBeUndefined();
       expect(registered(interactables)).toEqual([]);
     } finally {
       mockDoc.restore();
     }
   });
 
-  it('aims spill, glass and tray prompts through the crosshair', async () => {
+  it('aims spill and glass prompts through the crosshair', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables, scene } = await buildArcade();
@@ -2611,8 +2656,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         return interactables.update(camera, state);
       };
       const spill = SPILL_SPOTS[0];
-      const glass = GLASSES_SETS[0][1];
-      const trayAim = () => aim(GLASSES_RETURN, [GLASSES_RETURN.x + 1.3, GLASSES_RETURN.z]);
+      const glass = GLASSES_SETS[0][2];
       const jobs = shiftJobs([['clean_spill', 0], ['collect_glasses', 0]]);
       jobProps.sync(jobs);
       state.jobs = jobs;
@@ -2625,18 +2669,10 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         { id: 'spill_0', prompt: '[Hold F] Mop spill (Job)', actionable: true });
       const aimGlass = () => aim({ ...glass, y: glass.y + 0.06 }, [glass.x, glass.z - 1.4]);
       expect(aimGlass()).toEqual(
-        { id: 'glass_0_1', prompt: '[E] Pick up glass (Job) — Put back the Mop first', actionable: false });
+        { id: 'glass_0_2', prompt: '[E] Pick up glass (Job) — Put back the Mop first', actionable: false });
       state.players = { ...state.players, [LOCAL_PLAYER_ID]: player };
       expect(aimGlass()).toEqual(
-        { id: 'glass_0_1', prompt: '[E] Pick up glass (Job)', actionable: true });
-      expect(trayAim()).toEqual({ id: 'glasses_return', prompt: 'Return glasses here (0/3)', actionable: false });
-
-      state.jobs = shiftJobs([['collect_glasses', 0, { progress: 2 }], ['collect_glasses', 1, { progress: 1 }]]);
-      expect(trayAim()?.prompt).toBe('Return glasses here (2/3)');
-      state.jobs = shiftJobs([['collect_glasses', 0, { progress: 1 }], ['collect_glasses', 1, { progress: 3 }]]);
-      expect(trayAim()).toEqual({ id: 'glasses_return', prompt: '[E] Return glasses (3/3)', actionable: true });
-      state.jobs = shiftJobs([['collect_glasses', 0, { progress: 3, status: 'done' }]]);
-      expect(trayAim()?.prompt).toBe('Return glasses here (0/3)');
+        { id: 'glass_0_2', prompt: '[E] Pick up glass (Job)', actionable: true });
       jobProps.dispose();
     } finally {
       mockDoc.restore();

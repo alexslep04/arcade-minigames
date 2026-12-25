@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SCAVENGE_SPOT_ZONES } from '../../src/sim/config';
-import { GLASSES_RETURN, GLASSES_SETS, SPILL_SPOTS } from '../../src/world/jobSpots';
+import { GLASSES_SETS, SPILL_SPOTS } from '../../src/world/jobSpots';
 import { SCAVENGE_SPOTS } from '../../src/world/scavengeSpots';
 
 // Fails the whole file if the spot list ever pulls in three.
@@ -24,7 +24,7 @@ describe('scavenge spot candidate list', () => {
   });
 
   it('keeps Token Tap spots off the glasses and away from the booth kept for Dez', () => {
-    const glasses = [...GLASSES_SETS.flat(), GLASSES_RETURN];
+    const glasses = GLASSES_SETS.flat();
     for (const spot of SCAVENGE_SPOTS.filter((s) => s.zone === 'bar')) {
       for (const g of glasses) {
         expect(Math.hypot(spot.x - g.x, spot.y - g.y, spot.z - g.z)).toBeGreaterThanOrEqual(0.6);
