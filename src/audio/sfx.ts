@@ -29,6 +29,7 @@ interface ClawMotorVoice {
 interface JukeboxNote {
   osc: OscillatorNode;
   gain: GainNode;
+  startsAt: number;
   endsAt: number;
 }
 
@@ -468,6 +469,7 @@ export class SoundManager {
     const gain = ctx.createGain();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(JUKEBOX_TUNE_HZ[this.jukeboxStep], startsAt);
+    gain.gain.value = 0; // A new gain is at 1 until its first event.
     gain.gain.setValueAtTime(0, startsAt);
     gain.gain.linearRampToValueAtTime(peak, startsAt + JUKEBOX_ATTACK_S);
     gain.gain.exponentialRampToValueAtTime(peak * 0.01, endsAt);
@@ -476,15 +478,21 @@ export class SoundManager {
     osc.onended = () => gain.disconnect();
     osc.start(startsAt);
     osc.stop(endsAt);
-    this.jukeboxNotes.push({ osc, gain, endsAt });
+    this.jukeboxNotes.push({ osc, gain, startsAt, endsAt });
     this.jukeboxNextAt = endsAt;
     this.jukeboxStep = (this.jukeboxStep + 1) % JUKEBOX_TUNE_HZ.length;
   }
 
   /** Fades the sounding note and drops the ones still to come. */
   private silenceJukebox(now: number): void {
-    for (const { osc, gain, endsAt } of this.jukeboxNotes) {
+    for (const { osc, gain, startsAt, endsAt } of this.jukeboxNotes) {
       if (endsAt <= now) continue;
+      if (startsAt > now) {
+        // Unheard so far: a fade would only let it start.
+        osc.stop(now);
+        gain.disconnect();
+        continue;
+      }
       const silentAt = now + JUKEBOX_CUT_S;
       gain.gain.cancelScheduledValues(now);
       gain.gain.setValueAtTime(gain.gain.value, now);

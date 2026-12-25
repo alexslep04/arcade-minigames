@@ -516,6 +516,27 @@ describe('the jukebox tune', () => {
     expect(audio.oscillators.slice(2).map((o) => o.start.mock.calls[0][0])).toEqual([30, 30.25]);
   });
 
+  it('silencing just before a note is due drops it without a pop', () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    sfx.unlock();
+    sfx.updateJukebox(1);
+    const [, , due] = audio.gains; // The master, the sounding note, the one due at 1.25 s.
+    // A new GainNode sits at 1 until its first event: never leave it there.
+    expect(due.gain.value).toBe(0);
+    due.gain.value = 1; // Even so, the cut must not read a level the note never played.
+    audio.clock.currentTime = 1.24;
+    sfx.updateJukebox(0);
+    const levels = [
+      ...due.gain.setValueAtTime.mock.calls,
+      ...due.gain.linearRampToValueAtTime.mock.calls,
+      ...due.gain.exponentialRampToValueAtTime.mock.calls,
+    ].map(([level]) => level as number);
+    expect(Math.max(...levels)).toBeLessThanOrEqual(0.03);
+    expect(audio.oscillators[1].stop.mock.calls.at(-1)![0]).toBeLessThan(1.25);
+    expect(due.disconnect).toHaveBeenCalled();
+  });
+
   it('a stalled frame loop resumes without a burst of late notes, and a muted game schedules none', () => {
     const audio = stubAudio();
     const sfx = new SoundManager();
