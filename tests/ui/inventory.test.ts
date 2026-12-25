@@ -543,6 +543,13 @@ describe('restroomChangeHint', () => {
   it('gives the change-key token in a restroom when another disguise is owned', () => {
     expect(restroomChangeHint(true, withOther())).toBe('Press [C] to change disguise');
   });
+  it('the restroom hint shows with one or two carried', () => {
+    const player = basePlayer();
+    for (const carried of [['chef_hat'], ['chef_hat', 'trench_coat']] as const) {
+      const wardrobe = { ...player.wardrobe, unlocked: ['default' as const, ...carried] };
+      expect(restroomChangeHint(true, { ...player, wardrobe })).toBe('Press [C] to change disguise');
+    }
+  });
   it('is null in a restroom when the only other disguise is in the locker', () => {
     const player = withOther();
     expect(restroomChangeHint(true, { ...player, locker: { ...player.locker, disguises: [otherId] } })).toBeNull();

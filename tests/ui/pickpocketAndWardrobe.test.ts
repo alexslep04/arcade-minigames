@@ -154,25 +154,26 @@ it('shows unlocked outfits, status, privacy warnings and ignores stale choices',
   expect(finish.mock.calls).toEqual([['chef_hat'], [null]]);
 });
 
-it('the wardrobe offers the uniform and the carried disguise only', () => {
+it('the wardrobe offers the uniform and both carried disguises', () => {
   const { host, container } = setup();
   const finish = vi.fn();
   const player = createInitialState(() => 0.5).players[LOCAL_PLAYER_ID];
-  player.wardrobe.unlocked.push('trench_coat', 'chef_hat', 'neon_shades');
+  player.wardrobe.unlocked.push('trench_coat', 'chef_hat', 'neon_shades', 'mascot_head');
   player.locker.disguises.push('trench_coat', 'neon_shades');
   const wearable = wearableDisguises(player);
-  expect(wearable).toEqual(['default', 'chef_hat']);
+  expect(wearable).toEqual(['default', 'chef_hat', 'mascot_head']);
   new WardrobeModal().mount(host, { wardrobe: player.wardrobe, wearable, inStall: true, doorOpen: false, witnessed: false }, finish);
   const buttons = container.findAll(el => el.tagName === 'BUTTON');
   expect(buttons.map(b => b.textContent.split(/Clean|WANTED/)[0])).toEqual([
     `${DISGUISES.default.icon} ${DISGUISES.default.name} (Wearing)`,
     `${DISGUISES.chef_hat.icon} ${DISGUISES.chef_hat.name}`,
+    `${DISGUISES.mascot_head.icon} ${DISGUISES.mascot_head.name}`,
     'Cancel (Esc)',
   ]);
   expect(container.textContent).not.toContain(DISGUISES.trench_coat.name);
   expect(container.textContent).not.toContain(DISGUISES.neon_shades.name);
-  buttons[1].click();
-  expect(finish).toHaveBeenCalledExactlyOnceWith('chef_hat');
+  buttons[2].click();
+  expect(finish).toHaveBeenCalledExactlyOnceWith('mascot_head');
 });
 
 it('tells the open restroom floor apart from a stall with its door open', () => {

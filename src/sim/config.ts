@@ -69,6 +69,8 @@ export const WALLET_RETURN_TICKETS = 100;
 export const WALLET_SALE_PRICE_CENTS = [600, 1200] as const;
 export const PLUSHIE_PRICE_CENTS = 200;
 export const FENCE_CARD_PRICE_CENTS = 1000;
+/** How many disguises can be on the player at once, worn or not. */
+export const MAX_CARRIED_DISGUISES = 2;
 export const FENCE_DISGUISE_STOCK_SIZE = 3;
 export const FENCE_REFUSAL = "Not now — you're hot.";
 /** Roaming customers `customer_0` … `customer_29`; each carries a purse per shift. */

@@ -4,7 +4,7 @@
  * plugs into `dispatch` like crime.ts.
  */
 import { handsFullReason, TOOL_LABELS } from './equipment';
-import { carriedDisguise, DISGUISE_CARRY_REFUSAL, UNIFORM_FIRST_REASON } from './wardrobe';
+import { carriedDisguises, disguiseCarryRefusal, UNIFORM_FIRST_REASON } from './wardrobe';
 import type { Action, DisguiseId, GameState, LockerItem, PlayerId, PlayerState } from './types';
 
 export type LockerDirection = 'store' | 'take';
@@ -13,15 +13,14 @@ export function createLocker(): PlayerState['locker'] {
   return { tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [] };
 }
 
-/** Why a disguise other than the carried one cannot be stored. */
+/** Why a disguise that is not carried cannot be stored. */
 export const NOT_CARRYING_DISGUISE_REASON = "You're not carrying that disguise";
 
-/** Only the carried disguise goes in, and only in uniform; one comes out only with none carried. */
+/** Any carried disguise but the worn one goes in; one comes out only below the carry limit. */
 function disguiseBlockedReason(player: PlayerState, direction: LockerDirection, id: DisguiseId): string | null {
-  const carried = carriedDisguise(player);
-  if (direction === 'take') return carried === null ? null : DISGUISE_CARRY_REFUSAL;
-  if (carried !== id) return NOT_CARRYING_DISGUISE_REASON;
-  return player.wardrobe.equipped !== 'default' ? UNIFORM_FIRST_REASON : null;
+  if (direction === 'take') return disguiseCarryRefusal(player);
+  if (!carriedDisguises(player).includes(id)) return NOT_CARRYING_DISGUISE_REASON;
+  return player.wardrobe.equipped === id ? UNIFORM_FIRST_REASON : null;
 }
 
 /** Why moving `item` that way is refused, or null when nothing stands in the way. */
@@ -77,7 +76,7 @@ function move(player: PlayerState, direction: LockerDirection, item: LockerItem)
     // Ownership stays in `wardrobe.unlocked`; the locker only says where it is.
     const { disguiseId } = item;
     if (storing) {
-      if (carriedDisguise(player) !== disguiseId) return null;
+      if (!carriedDisguises(player).includes(disguiseId)) return null;
       return { ...player, locker: { ...locker, disguises: [...locker.disguises, disguiseId] } };
     }
     if (!locker.disguises.includes(disguiseId)) return null;

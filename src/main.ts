@@ -65,7 +65,7 @@ import {
   type PanelTarget,
 } from './sim/jobs';
 import { getRouletteColor } from './sim/roulette';
-import { carriedDisguise, DISGUISE_CARRY_REFUSAL, DISGUISES, wearableDisguises } from './sim/wardrobe';
+import { disguiseCarryRefusal, DISGUISES, wearableDisguises } from './sim/wardrobe';
 import { createCabinetStatusSelector } from './world/cabinetStatus';
 import { pocketAreaAt } from './world/areas';
 import type {
@@ -2535,11 +2535,12 @@ async function bootstrap(): Promise<void> {
         openCabinetPanel(hitId);
         return;
       }
-      // One disguise on you at a time: refused before any tickets are taken.
+      // No room for another disguise: refused before any tickets are taken.
       const player = state.players[LOCAL_PLAYER_ID];
-      if (player && carriedDisguise(player) !== null) {
+      const carryRefusal = player ? disguiseCarryRefusal(player) : null;
+      if (carryRefusal !== null) {
         sound.playWrong();
-        hud.showToast(DISGUISE_CARRY_REFUSAL);
+        hud.showToast(carryRefusal);
         return;
       }
       if (state.tickets < CLAW_MACHINE_TICKET_COST) {

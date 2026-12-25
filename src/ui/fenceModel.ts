@@ -5,7 +5,7 @@ import {
 import { isKeyValid } from '../sim/contraband';
 import { fenceRefusal, fenceStock } from '../sim/fence';
 import type { Action, DisguiseId, GameState, PlayerId } from '../sim/types';
-import { carriedDisguise, DISGUISE_CARRY_REFUSAL, DISGUISES } from '../sim/wardrobe';
+import { disguiseCarryRefusal, DISGUISES } from '../sim/wardrobe';
 import { plushieRow, securityKeyLabel, walletLabel } from './inventoryModel';
 
 type WithoutContext<T> = T extends unknown ? Omit<T, 'playerId' | 'guardSees'> : never;
@@ -75,11 +75,11 @@ export function buildFenceView(state: GameState, playerId: PlayerId, guardSees: 
   }
 
   const stock = fenceStock(state, playerId);
-  const carrying = carriedDisguise(player) !== null;
+  const carryRefusal = disguiseCarryRefusal(player);
   const buy = stock.map(({ disguiseId, priceCents }) => deal(
     disguiseId, `${DISGUISES[disguiseId].icon} ${DISGUISES[disguiseId].name}`, priceCents,
     { type: 'FENCE_BUY', item: { kind: 'disguise', disguiseId } },
-    carrying ? DISGUISE_CARRY_REFUSAL : affordable(priceCents),
+    carryRefusal ?? affordable(priceCents),
   ));
   buy.push(deal('card', 'Technician Override Card', FENCE_CARD_PRICE_CENTS,
     { type: 'FENCE_BUY', item: { kind: 'card' } },

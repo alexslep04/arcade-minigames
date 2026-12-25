@@ -3,9 +3,12 @@ import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { carriesContraband, hasValidSecurityKey } from '../../src/sim/contraband';
 import { toolsOut } from '../../src/sim/equipment';
-import { lockerBlockedReason } from '../../src/sim/locker';
+import { lockerBlockedReason, NOT_CARRYING_DISGUISE_REASON } from '../../src/sim/locker';
 import type { DisguiseId, GameState, LockerItem, PlayerState, ToolId } from '../../src/sim/types';
-import { carriedDisguise, DISGUISE_CARRY_REFUSAL, UNIFORM_FIRST_REASON } from '../../src/sim/wardrobe';
+import {
+  carriedDisguises, DISGUISE_CARRY_REFUSAL, UNIFORM_FIRST_REASON, wearableDisguises,
+} from '../../src/sim/wardrobe';
+import { buildFenceView } from '../../src/ui/fenceModel';
 import { withTool } from './testHelpers';
 
 const playerId = LOCAL_PLAYER_ID;
@@ -176,33 +179,78 @@ describe('locker disguises', () => {
     });
   };
 
-  it('stores the carried disguise only in uniform, and takes one only with none carried', () => {
+  /** As `owning`, with the neon tracksuit carried too: two on you, one in the locker. */
+  const owningTwoCarried = (): GameState => {
     const s = owning();
-    expect(carriedDisguise(me(s))).toBe('chef_hat');
-    // Taking another needs the carried one put away first.
+    return patch(s, {
+      wardrobe: { ...me(s).wardrobe, unlocked: ['default', 'chef_hat', 'trench_coat', 'neon_shades'] },
+    });
+  };
+
+  it('stores a carried disguise unless it is worn, and takes one only below two carried', () => {
+    const s = owningTwoCarried();
+    expect(carriedDisguises(me(s))).toEqual(['chef_hat', 'neon_shades']);
+    // Taking a third needs a carried one put away first.
     expect(lockerBlockedReason(s, playerId, 'take', disguise('trench_coat'))).toBe(DISGUISE_CARRY_REFUSAL);
     expect(take(s, disguise('trench_coat'))).toBe(s);
     // Wearing it: change back first.
     const worn = equip(s, 'chef_hat');
     expect(lockerBlockedReason(worn, playerId, 'store', disguise('chef_hat'))).toBe(UNIFORM_FIRST_REASON);
     expect(store(worn, disguise('chef_hat'))).toBe(worn);
-    // Only the carried one can be stored; the locker one is already there.
-    expect(store(s, disguise('trench_coat'))).toBe(s);
-    expect(store(s, disguise('neon_shades'))).toBe(s);
+    // Only a carried one can be stored: not the locker's own, one not owned, or the uniform.
+    for (const id of ['trench_coat', 'mascot_head', 'default'] as const) {
+      expect(lockerBlockedReason(s, playerId, 'store', disguise(id))).toBe(NOT_CARRYING_DISGUISE_REASON);
+      expect(store(s, disguise(id))).toBe(s);
+    }
 
     expect(lockerBlockedReason(s, playerId, 'store', disguise('chef_hat'))).toBeNull();
     const stored = store(s, disguise('chef_hat'));
     expect(me(stored).locker.disguises).toEqual(['trench_coat', 'chef_hat']);
     expect(me(stored).wardrobe.unlocked).toEqual(me(s).wardrobe.unlocked);
-    expect(carriedDisguise(me(stored))).toBeNull();
+    expect(carriedDisguises(me(stored))).toEqual(['neon_shades']);
 
     expect(lockerBlockedReason(stored, playerId, 'take', disguise('trench_coat'))).toBeNull();
     const taken = take(stored, disguise('trench_coat'));
     expect(me(taken).locker.disguises).toEqual(['chef_hat']);
-    expect(carriedDisguise(me(taken))).toBe('trench_coat');
+    expect(carriedDisguises(me(taken))).toEqual(['trench_coat', 'neon_shades']);
     expect(take(taken, disguise('chef_hat'))).toBe(taken);
     // Not in the locker: nothing to take.
     expect(take(stored, disguise('neon_shades'))).toBe(stored);
+  });
+
+  it('wearing one disguise and carrying another', () => {
+    const s = equip(owningTwoCarried(), 'neon_shades');
+    expect(me(s).wardrobe.equipped).toBe('neon_shades');
+    expect(wearableDisguises(me(s))).toEqual(['default', 'chef_hat', 'neon_shades']);
+    // The worn one stays on; the other goes in without changing.
+    expect(lockerBlockedReason(s, playerId, 'store', disguise('neon_shades'))).toBe(UNIFORM_FIRST_REASON);
+    expect(store(s, disguise('neon_shades'))).toBe(s);
+    expect(lockerBlockedReason(s, playerId, 'store', disguise('chef_hat'))).toBeNull();
+    const stored = store(s, disguise('chef_hat'));
+    expect(me(stored).locker.disguises).toEqual(['trench_coat', 'chef_hat']);
+    expect(me(stored).wardrobe.equipped).toBe('neon_shades');
+    // In the locker, it cannot be put on.
+    expect(equip(stored, 'chef_hat')).toBe(stored);
+  });
+
+  it('the claw, Dez and the locker refuse a third with the two-disguise text', () => {
+    const base = owningTwoCarried();
+    const s: GameState = {
+      ...patch(base, { cashCents: 5000 }),
+      tickets: 2000,
+      fence: { walletPriceCents: 750, stock: [{ disguiseId: 'mascot_head', priceCents: 1950 }], cardSold: false },
+    };
+    for (const state of [s, equip(s, 'chef_hat')]) {
+      expect(dispatch(state, { type: 'CLAW_PAY_TICKETS', playerId })).toBe(state);
+      expect(dispatch(state, {
+        type: 'FENCE_BUY', playerId, item: { kind: 'disguise', disguiseId: 'mascot_head' }, guardSees: false,
+      })).toBe(state);
+      expect(take(state, disguise('trench_coat'))).toBe(state);
+      expect(lockerBlockedReason(state, playerId, 'take', disguise('trench_coat'))).toBe(DISGUISE_CARRY_REFUSAL);
+      expect(buildFenceView(state, playerId, false).buy[0]).toMatchObject({
+        key: 'mascot_head', enabled: false, reason: DISGUISE_CARRY_REFUSAL,
+      });
+    }
   });
 
   it('a shakedown leaves locker disguises alone; START_RUN empties the locker', () => {

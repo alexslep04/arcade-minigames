@@ -14,7 +14,7 @@ import {
 import { isKeyValid } from './contraband';
 import { awardCash } from './jobs';
 import { between, draw } from './scavenge';
-import { carriedDisguise, DISGUISES } from './wardrobe';
+import { disguiseCarryRefusal, DISGUISES } from './wardrobe';
 import type { Action, DisguiseId, GameState, PlayerId, PlayerState, Rng } from './types';
 
 /** Cents by rarity: common, uncommon, rare. */
@@ -114,8 +114,8 @@ function buy(
     const staff = { ...paid.staff, overrideCards: paid.staff.overrideCards + 1 };
     return withPlayer({ ...state, fence: { ...state.fence, cardSold: true } }, { ...paid, staff });
   }
-  // One disguise on you at a time: the carried one goes in the locker first.
-  if (carriedDisguise(player) !== null) return state;
+  // Hands full of disguises: one goes in the locker first.
+  if (disguiseCarryRefusal(player) !== null) return state;
   const offer = fenceStock(state, player.id).find((s) => s.disguiseId === item.disguiseId);
   const paid = offer && charge(player, offer.priceCents);
   if (!paid) return state;

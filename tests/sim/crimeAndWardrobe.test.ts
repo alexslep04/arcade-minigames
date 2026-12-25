@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest';
+import { MAX_CARRIED_DISGUISES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { isShakedownPass, pickpocketZones } from '../../src/sim/crime';
 import type { DisguiseId, GameState } from '../../src/sim/types';
 import {
-  carriedDisguise, DISGUISE_CARRY_REFUSAL, DISGUISES, UNIFORM_FIRST_REASON, wearableDisguises,
+  carriedDisguises, DISGUISE_CARRY_REFUSAL, disguiseCarryRefusal, DISGUISES, UNIFORM_FIRST_REASON, wearableDisguises,
 } from '../../src/sim/wardrobe';
 
 const playerId = 'local';
@@ -45,9 +46,9 @@ it('awards every disguise before plushie refunds and never charges cash', () => 
   const cash = state.players.local.cashCents;
   expect(dispatch(state, equip)).toBe(state);
   for (let i = 1; i <= 7; i++) {
-    // One disguise on you at a time: each prize goes in the locker before the next play.
-    const carried = carriedDisguise(state.players.local);
-    if (carried) state = stash(state, carried);
+    // Two disguises on you at most: with both hands full, one goes in the locker before the next play.
+    const carried = carriedDisguises(state.players.local);
+    if (carried.length >= MAX_CARRIED_DISGUISES) state = stash(state, carried[0]);
     state = dispatch(dispatch(state, pay), win, () => 0);
     expect(dispatch(state, win)).toBe(state);
     expect(new Set(state.players.local.wardrobe.unlocked).size).toBe(Math.min(i + 1, 7));
@@ -203,14 +204,14 @@ it('isShakedownPass: only a finite, unforfeited strict beat on a valid slot pass
 
 it('a claw win or a Dez purchase is carried', () => {
   const start = shift();
-  expect(carriedDisguise(start.players.local)).toBeNull();
+  expect(carriedDisguises(start.players.local)).toEqual([]);
   expect(wearableDisguises(start.players.local)).toEqual(['default']);
   const won = dispatch(dispatch(start, pay), win, () => 0);
-  expect(carriedDisguise(won.players.local)).toBe('trench_coat');
+  expect(carriedDisguises(won.players.local)).toEqual(['trench_coat']);
   expect(wearableDisguises(won.players.local)).toEqual(['default', 'trench_coat']);
   // Worn counts as carried.
   const worn = dispatch(won, equip);
-  expect(carriedDisguise(worn.players.local)).toBe('trench_coat');
+  expect(carriedDisguises(worn.players.local)).toEqual(['trench_coat']);
 
   const atDez: GameState = {
     ...start,
@@ -220,43 +221,83 @@ it('a claw win or a Dez purchase is carried', () => {
   const bought = dispatch(atDez, {
     type: 'FENCE_BUY', playerId, item: { kind: 'disguise', disguiseId: 'chef_hat' }, guardSees: false,
   });
-  expect(carriedDisguise(bought.players.local)).toBe('chef_hat');
+  expect(carriedDisguises(bought.players.local)).toEqual(['chef_hat']);
   expect(wearableDisguises(bought.players.local)).toEqual(['default', 'chef_hat']);
 });
 
-it('the claw refuses to start while a disguise is carried and takes no tickets', () => {
+/** The trench coat won from the claw, then the chef outfit bought from Dez: two carried. */
+const carryingTwo = (): GameState => {
   const won = dispatch(dispatch(shift(), pay), win, () => 0);
-  expect(dispatch(won, pay)).toBe(won);
-  const worn = dispatch(won, equip);
+  return dispatch({
+    ...won,
+    fence: {
+      walletPriceCents: 750,
+      stock: [{ disguiseId: 'chef_hat', priceCents: 850 }, { disguiseId: 'mascot_head', priceCents: 1950 }],
+      cardSold: false,
+    },
+    players: { local: { ...won.players.local, cashCents: 5000 } },
+  }, { type: 'FENCE_BUY', playerId, item: { kind: 'disguise', disguiseId: 'chef_hat' }, guardSees: false });
+};
+
+it('carries up to two disguises from the claw and Dez', () => {
+  const both = carryingTwo().players.local;
+  expect(both.cashCents).toBe(5000 - 850);
+  expect(both.locker.disguises).toEqual([]);
+  expect(carriedDisguises(both)).toEqual(['trench_coat', 'chef_hat']);
+  expect(wearableDisguises(both)).toEqual(['default', 'trench_coat', 'chef_hat']);
+
+  // The claw gives a second one too.
+  const one = dispatch(dispatch(shift(), pay), win, () => 0);
+  const two = dispatch(dispatch(one, pay), win, () => 0);
+  expect(two.tickets).toBe(one.tickets - 150);
+  expect(two.players.local.locker.disguises).toEqual([]);
+  expect(carriedDisguises(two.players.local)).toEqual(['trench_coat', 'neon_shades']);
+});
+
+it('disguiseCarryRefusal is null below two and the text at two', () => {
+  expect(MAX_CARRIED_DISGUISES).toBe(2);
+  const two = carryingTwo();
+  expect(disguiseCarryRefusal(shift().players.local)).toBeNull();
+  expect(disguiseCarryRefusal(two.players.local)).toBe(DISGUISE_CARRY_REFUSAL);
+  // Worn or not makes no difference; one in the locker does.
+  expect(disguiseCarryRefusal(dispatch(two, equip).players.local)).toBe(DISGUISE_CARRY_REFUSAL);
+  expect(disguiseCarryRefusal(stash(two, 'chef_hat').players.local)).toBeNull();
+});
+
+it('the claw refuses to start while two disguises are carried and takes no tickets', () => {
+  const two = carryingTwo();
+  expect(dispatch(two, pay)).toBe(two);
+  const worn = dispatch(two, equip);
   expect(dispatch(worn, pay)).toBe(worn);
-  // Stored in the locker, it no longer counts: the claw plays again.
-  const stored = stash(won, 'trench_coat');
+  // Stored in the locker, one no longer counts: the claw plays again.
+  const stored = stash(two, 'trench_coat');
   const again = dispatch(stored, pay);
   expect(again.tickets).toBe(stored.tickets - 150);
   expect(again.players.local.wardrobe.clawPaid).toBe(true);
 });
 
-it('a claw already paid still pays out, and never leaves two disguises on you', () => {
+it('a claw already paid still pays out, and never leaves three disguises on you', () => {
   // Not reachable through the game (the claw window is modal); the sim keeps the limit anyway.
   const paid = dispatch(shift(), pay);
   const holding: GameState = {
     ...paid,
-    players: { local: { ...paid.players.local, wardrobe: { ...paid.players.local.wardrobe, unlocked: ['default', 'chef_hat'] } } },
+    players: { local: { ...paid.players.local, wardrobe: { ...paid.players.local.wardrobe, unlocked: ['default', 'chef_hat', 'neon_shades'] } } },
   };
   const won = dispatch(holding, win, () => 0);
   const me = won.players.local;
-  expect(me.wardrobe.unlocked).toEqual(['default', 'chef_hat', 'trench_coat']);
+  expect(me.wardrobe.unlocked).toEqual(['default', 'chef_hat', 'neon_shades', 'trench_coat']);
   expect(me.locker.disguises).toEqual(['trench_coat']);
-  expect(carriedDisguise(me)).toBe('chef_hat');
+  expect(carriedDisguises(me)).toEqual(['chef_hat', 'neon_shades']);
 });
 
-it('carriedDisguise is the worn one, else the first in unlocked order, if state ever holds several', () => {
+it('carriedDisguises keeps unlocked order whatever is worn, and leaves out the locker', () => {
   const p = shift().players.local;
-  const odd = { ...p, wardrobe: { ...p.wardrobe, unlocked: ['default', 'chef_hat', 'trench_coat'] as DisguiseId[] } };
-  expect(carriedDisguise(odd)).toBe('chef_hat');
-  expect(carriedDisguise({ ...odd, wardrobe: { ...odd.wardrobe, equipped: 'trench_coat' } })).toBe('trench_coat');
-  expect(carriedDisguise({ ...odd, locker: { ...odd.locker, disguises: ['chef_hat'] } })).toBe('trench_coat');
-  expect(wearableDisguises(odd)).toEqual(['default', 'chef_hat']);
+  const both = { ...p, wardrobe: { ...p.wardrobe, unlocked: ['default', 'chef_hat', 'trench_coat'] as DisguiseId[] } };
+  expect(carriedDisguises(both)).toEqual(['chef_hat', 'trench_coat']);
+  expect(carriedDisguises({ ...both, wardrobe: { ...both.wardrobe, equipped: 'trench_coat' } }))
+    .toEqual(['chef_hat', 'trench_coat']);
+  expect(carriedDisguises({ ...both, locker: { ...both.locker, disguises: ['chef_hat'] } })).toEqual(['trench_coat']);
+  expect(wearableDisguises(both)).toEqual(['default', 'chef_hat', 'trench_coat']);
 });
 
 it('equipping a locker disguise is refused', () => {
@@ -269,6 +310,6 @@ it('equipping a locker disguise is refused', () => {
 });
 
 it('exports the carry refusal and the uniform-first reason verbatim', () => {
-  expect(DISGUISE_CARRY_REFUSAL).toBe("You're already carrying a disguise. Store it in your locker first.");
+  expect(DISGUISE_CARRY_REFUSAL).toBe("You're already carrying two disguises. Store one in your locker first.");
   expect(UNIFORM_FIRST_REASON).toBe('Change into your uniform first');
 });

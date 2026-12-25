@@ -111,7 +111,9 @@ describe('buildFenceView', () => {
   });
 
   it('Dez disables disguise rows with the carry reason, and FENCE_BUY refuses', () => {
-    const carrying = owning(shift(), ['default', 'trench_coat']);
+    // One carried leaves room for a second.
+    expect(view(owning(shift(), ['default', 'trench_coat'])).buy[0]).toMatchObject({ enabled: true, reason: null });
+    const carrying = owning(shift(), ['default', 'trench_coat', 'neon_shades']);
     const { buy } = view(carrying);
     expect(buy.map((d) => [d.key, d.enabled, d.reason])).toEqual([
       ['chef_hat', false, DISGUISE_CARRY_REFUSAL],
@@ -124,7 +126,7 @@ describe('buildFenceView', () => {
     }
     // A guard's refusal still comes first.
     expect(view(carrying, true).buy[0].reason).toBe(FENCE_REFUSAL);
-    // Stored in the locker, it is not carried.
+    // Stored in the locker, one no longer counts.
     const stored = withMe(carrying, { locker: { ...carrying.players[playerId].locker, disguises: ['trench_coat'] } });
     expect(view(stored).buy.map((d) => d.enabled)).toEqual([true, false, true]);
   });
@@ -378,15 +380,15 @@ describe('the fence window', () => {
     expect(t.me().staff.overrideCards).toBe(1);
   });
 
-  it('a bought disguise disables the other disguise rows at once, and storing it enables them live', () => {
-    const t = open(shift({ cashCents: 5000 }));
+  it('a second disguise disables the other disguise rows at once, and storing it enables them live', () => {
+    const t = open(owning(shift({ cashCents: 5000 }), ['default', 'trench_coat']));
     t.button('Buy').click();
     t.deals()[0].click();
-    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'trench_coat', 'chef_hat']);
     expect(t.deals().map((b) => b.disabled)).toEqual([true, false]);
     expect(t.container.textContent).toContain(DISGUISE_CARRY_REFUSAL);
     t.deals()[0].click();
-    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'trench_coat', 'chef_hat']);
     // Put away elsewhere (the window is world-live): the row enables without reopening.
     t.world.state = dispatch(t.world.state, {
       type: 'LOCKER_STORE', playerId, item: { kind: 'disguise', disguiseId: 'chef_hat' },
@@ -395,7 +397,7 @@ describe('the fence window', () => {
     expect(t.deals().map((b) => b.disabled)).toEqual([false, false]);
     expect(t.container.textContent).not.toContain(DISGUISE_CARRY_REFUSAL);
     t.deals()[0].click();
-    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat', 'mascot_head']);
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'trench_coat', 'chef_hat', 'mascot_head']);
   });
 
   it('a first click counts straight after a deal that took its row away', () => {
