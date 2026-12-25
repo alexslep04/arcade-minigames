@@ -101,7 +101,7 @@ import {
   type PromptLine,
 } from './cabinetActions';
 import { TOOL_LABELS } from './sim/equipment';
-import { carriesContraband } from './sim/contraband';
+import { carriesContraband, hasValidSecurityKey } from './sim/contraband';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -142,6 +142,8 @@ import {
   guardLiftOutcome,
   trespassSpotted,
   TRESPASS_TOAST,
+  securityDoorAlarm,
+  SECURITY_DOOR_ALARM_TOAST,
   type PickpocketTarget,
   shakedownBannerText,
   stallChangeOutcome,
@@ -1221,15 +1223,42 @@ async function bootstrap(): Promise<void> {
   const checkTrespass = (): void => {
     if (!world || escort) return;
     const eye = world.getCamera().position.clone();
+    // The sight checks run only for an unwanted player in the room.
     if (!trespassSpotted({
       inSecurityRoom: isInSecurityRoom(world.getPlayerPosition()),
       wanted: isOutfitWanted(),
-      securitySees: securitySees(eye),
+      securitySees: () => securitySees(eye),
     })) return;
     applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
     guards?.alert(eye);
     sound.playLose();
     hud.showToast(TRESPASS_TOAST, 4000);
+  };
+
+  /** Whether the player stood in the security room last frame; tracked every frame. */
+  let wasInSecurityRoom = false;
+
+  /**
+   * Ruling R21: a keyless step into the security room (behind a guard) trips
+   * the door alarm, once per entry: the outfit is marked wanted and the
+   * guards come. `live`: guards run this frame (a shift, walking).
+   */
+  const checkSecurityDoorAlarm = (live: boolean): void => {
+    if (!world) return;
+    const inside = isInSecurityRoom(world.getPlayerPosition());
+    const alarm = securityDoorAlarm({
+      wasInside: wasInSecurityRoom,
+      inside,
+      validKey: hasValidSecurityKey(state, LOCAL_PLAYER_ID),
+      escorted: escort !== null,
+    });
+    wasInSecurityRoom = inside;
+    if (!alarm || !live) return;
+    const eye = world.getCamera().position.clone();
+    applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
+    guards?.alert(eye);
+    sound.playLose();
+    hud.showToast(SECURITY_DOOR_ALARM_TOAST, 4000);
   };
 
   /** The tail follows a penalised player for the whole shift (V3C2 §3.4). */
@@ -3169,6 +3198,8 @@ async function bootstrap(): Promise<void> {
           guards?.getAgents() ?? [],
           // The security door's self-close clock stops with Pause, like the shift clock.
           mode === 'pause' || mode === 'title' ? 0 : dt,
+          // Ruling R21: a keyless player near its doorway does not hold the security door.
+          securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition()),
         );
         npcManager.setBlockedSlots(selectCabinetStatus(state).blockedSlots);
         const finishedSlots = npcManager.update(
@@ -3223,10 +3254,13 @@ async function bootstrap(): Promise<void> {
       // window; other overlays and modals pause them. A catch opens the
       // shakedown and leaves walking mode, closing the overlay first.
       const eye = world.getCamera().position;
-      if (guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift') {
+      const guardsLive = !!guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift';
+      if (guards && guardsLive) {
         guards.update(dt, eye, isOutfitWanted());
-        checkTrespass();
       }
+      // The alarm first: it marks the outfit wanted, so a trespass sighting adds nothing.
+      checkSecurityDoorAlarm(guardsLive);
+      if (guardsLive) checkTrespass();
       // V3C2 §3.2: the cameras are live while a guard sits at the monitors. Set
       // here, after the guards moved, so a click before the next frame already asks them.
       world.setSecurityCamerasLive(state.phase === 'shift' && (guards?.isMonitoring() ?? false));

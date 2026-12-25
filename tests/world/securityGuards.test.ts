@@ -16,6 +16,7 @@ import { ESCORT_FOLLOW_DISTANCE_M, trespassSpotted } from '../../src/stealthFlow
 import {
   isInSecurityRoom,
   SECURITY_DESK_SEAT,
+  SECURITY_DOOR_FRONT,
   SECURITY_DOOR_INSIDE,
   SECURITY_ROOM_BOUNDS,
 } from '../../src/world/securityRoom';
@@ -75,6 +76,33 @@ it('V3C2: guards start out on the floor, never in a staff room or a restroom ann
   }
   guards.dispose();
 });
+
+it('R21: a patrol never picks a security room node (53–55) as its destination', async () => {
+  // No geometry: every edge is walkable, so only the destination rule keeps them out.
+  const nodes = createGuardNavigationGraph();
+  const room: { x: number; z: number }[] = [53, 54, 55].map(i => nodes[i]);
+  expect(room.map(({ x, z }) => ({ x, z }))).toEqual([SECURITY_DOOR_FRONT, SECURITY_DOOR_INSIDE,
+    { x: SECURITY_DESK_SEAT.x, z: SECURITY_DESK_SEAT.z }]);
+  let picks = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    let s = seed;
+    const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, new InteractableManager(),
+      vi.fn(), undefined, undefined, () => (s = (s * 16807) % 2147483647) / 2147483647);
+    let goals: ({ x: number; z: number } | undefined)[] = guards.getAgents().map(() => undefined);
+    for (let t = 0; t < 300; t += 0.25) {
+      guards.update(0.25, eye(1000, 1000), false);
+      const now = guards.getAgents().map(g => g.path[g.path.length - 1]);
+      now.forEach((goal, i) => {
+        if (!goal || goal === goals[i]) return;
+        picks++;
+        expect(room.includes(goal), `seed ${seed}: node ${room.indexOf(goal) + 53}`).toBe(false);
+      });
+      goals = now;
+    }
+    guards.dispose();
+  }
+  expect(picks).toBeGreaterThan(500);
+}, 60_000);
 
 it('patrols past clean outfits and scales with shift', async () => {
   const { guards, guard, caught } = await setup();
@@ -1041,11 +1069,11 @@ describe('V3A guards: speed constants and door opening', () => {
       const dt = 1 / 32;
       let t = 0;
       /** One frame: the guards, then door traffic, then the world. */
-      const step = (player: { x: number; z: number }, wanted = false) => {
+      const step = (player: { x: number; z: number }, wanted = false, unlocked = false) => {
         t += dt;
         opener = '';
         guards.update(dt, new THREE.Vector3(player.x, 1.65, player.z), wanted);
-        world.updateOuterDoorTraffic([], player, guards.getAgents(), dt);
+        world.updateOuterDoorTraffic([], player, guards.getAgents(), dt, unlocked);
         world.update(dt, state);
       };
       /** Lets door leaves finish their swing, guards frozen and the clock stopped. */
@@ -1108,6 +1136,28 @@ describe('V3A guards: speed constants and door opening', () => {
         expect(isInSecurityRoom(visitor)).toBe(false);
         // The door shuts itself behind him.
         for (let i = 0; i < 8 / dt; i++) step(spawn);
+        expect(world.isDoorOpen('security_door')).toBe(false);
+      } finally {
+        mockDoc.restore();
+      }
+    }, SLOW);
+
+    it('R21: a keyless player waiting by the doorway cannot hold the door behind a visiting guard', async () => {
+      const mockDoc = createMock2dDocument();
+      try {
+        const { guards, world, opened, step, time } = await arcadeGuards(seededRng(3), { desk: true });
+        // Lobby side, within 1.2 m of the doorway centre, clear of the guard's line and the leaf's swing.
+        const wait = { x: 12.2, z: -18.2 };
+        expect(Math.hypot(wait.x - 13, wait.z + 17.5)).toBeLessThan(1.2);
+        let wasOpen = false;
+        while (!guards.isMonitoring() && time() < 150) {
+          step(wait);
+          wasOpen ||= world.isDoorOpen('security_door');
+        }
+        expect(guards.isMonitoring(), 'a guard sat down').toBe(true);
+        expect(opened.map(o => o.id)).toContain('security_door');
+        expect(wasOpen).toBe(true);
+        // He is at the desk, clear of the doorway: the door has shut on the waiting player.
         expect(world.isDoorOpen('security_door')).toBe(false);
       } finally {
         mockDoc.restore();
@@ -1430,7 +1480,7 @@ describe('V3C2 desk visits, guard keys and the tail (Task 11)', () => {
     const inside = eye(-18.5, 16);
     expect(isInSecurityRoom(inside)).toBe(true);
     const spotted = (at: THREE.Vector3, wanted = false) => trespassSpotted({
-      inSecurityRoom: isInSecurityRoom(at), wanted, securitySees: guards.hasLineOfSight(at),
+      inSecurityRoom: isInSecurityRoom(at), wanted, securitySees: () => guards.hasLineOfSight(at),
     });
     expect(spotted(inside)).toBe(true);
     let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });

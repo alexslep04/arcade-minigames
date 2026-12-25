@@ -35,6 +35,9 @@ import {
   hudObjective,
   shakedownToast,
   TAIL_OBJECTIVE_TEXT,
+  SECURITY_DOOR_ALARM_TOAST,
+  securityDoorAlarm,
+  trespassSpotted,
 } from '../../src/stealthFlow';
 import { LOCAL_PLAYER_ID, MACHINE_SCORE_PROFILES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
@@ -614,5 +617,31 @@ describe('V3C2 contraband copy', () => {
     // A Skimmer picked up after the equipment warning is still warned about.
     const tools = clockOutConfirm(['mop'], false, null, 1000, false);
     expect(clockOutConfirm(['mop'], false, tools.warnedAt, 2000, true).warnedAt?.reason).toBe('contraband');
+  });
+});
+
+describe('V3C2 security room crimes', () => {
+  it('trespass runs the sight check only for an unwanted player in the room', () => {
+    const sees = vi.fn(() => true);
+    expect(trespassSpotted({ inSecurityRoom: false, wanted: false, securitySees: sees })).toBe(false);
+    expect(trespassSpotted({ inSecurityRoom: true, wanted: true, securitySees: sees })).toBe(false);
+    expect(sees).not.toHaveBeenCalled();
+    expect(trespassSpotted({ inSecurityRoom: true, wanted: false, securitySees: sees })).toBe(true);
+    expect(sees).toHaveBeenCalledTimes(1);
+    expect(trespassSpotted({ inSecurityRoom: true, wanted: false, securitySees: () => false })).toBe(false);
+  });
+
+  it('the door alarm trips once, on a keyless step into the room, never during an escort', () => {
+    const base = { wasInside: false, inside: true, validKey: false, escorted: false };
+    expect(SECURITY_DOOR_ALARM_TOAST).toBe("Security door alarm! You don't have a key.");
+    expect(securityDoorAlarm(base)).toBe(true);
+    // With a key valid this shift, no alarm.
+    expect(securityDoorAlarm({ ...base, validKey: true })).toBe(false);
+    // Already inside: once per entry, not every frame.
+    expect(securityDoorAlarm({ ...base, wasInside: true })).toBe(false);
+    // Outside, or stepping out, is no entry.
+    expect(securityDoorAlarm({ ...base, inside: false })).toBe(false);
+    expect(securityDoorAlarm({ ...base, wasInside: true, inside: false })).toBe(false);
+    expect(securityDoorAlarm({ ...base, escorted: true })).toBe(false);
   });
 });

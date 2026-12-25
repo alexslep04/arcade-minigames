@@ -3685,12 +3685,17 @@ export class ArcadeWorld {
    * A self-closing door (the security door) also drops whoever opened it once
    * it has stood open `autoCloseSeconds` of `dt` with nobody in its doorway or
    * swing; anyone there restarts that clock.
+   * Ruling R21: the player near the security doorway holds it only while
+   * `securityDoorUnlocked` (a key valid this shift, or inside the room), so a
+   * keyless player cannot keep it open behind a guard; the player in its
+   * leaf's swing always holds it, so it never closes on anyone.
    */
   updateOuterDoorTraffic(
     agents: readonly { x: number; z: number }[],
     player: { x: number; z: number },
     guards: readonly { x: number; z: number }[] = [],
     dt = 0,
+    securityDoorUnlocked = false,
   ): void {
     for (const [id, doorway] of Object.entries(OUTER_DOORWAYS)) {
       const entry = this.doors.get(id as OuterDoorId);
@@ -3700,7 +3705,9 @@ export class ArcadeWorld {
       entry.npcNear = !doorway.staffOnly && agents.some(near);
       entry.guardInSwing = guards.some(g => isInOuterDoorSwing(entry, g));
       if (entry.guardOpened && !guards.some(near)) entry.guardOpened = false;
-      const playerInSwing = isInOuterDoorSwing(entry, player);
+      const playerInSwing = id === 'security_door' && !securityDoorUnlocked
+        ? entry.inSweep?.(player) ?? false
+        : isInOuterDoorSwing(entry, player);
       if (doorway.autoCloseSeconds !== undefined) {
         if (!entry.isOpen || playerInSwing || entry.guardInSwing) {
           entry.clearSeconds = 0;

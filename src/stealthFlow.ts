@@ -146,9 +146,23 @@ export function guardLiftOutcome(prize: number, witnessed: boolean) {
 
 export const TRESPASS_TOAST = 'Security: "You can\'t be in here!"';
 
-/** V3C2 §3.1: Security seeing an unwanted player in the security room is a crime. */
-export function trespassSpotted(i: { inSecurityRoom: boolean; wanted: boolean; securitySees: boolean }): boolean {
-  return i.inSecurityRoom && !i.wanted && i.securitySees;
+/**
+ * V3C2 §3.1: Security seeing an unwanted player in the security room is a
+ * crime. The sight check runs only for an unwanted player in the room.
+ */
+export function trespassSpotted(i: { inSecurityRoom: boolean; wanted: boolean; securitySees: () => boolean }): boolean {
+  return i.inSecurityRoom && !i.wanted && i.securitySees();
+}
+
+export const SECURITY_DOOR_ALARM_TOAST = "Security door alarm! You don't have a key.";
+
+/**
+ * Ruling R21: stepping into the security room without a key valid this shift
+ * (through a door someone else holds open) trips the door alarm, once per
+ * entry. Never during an escort.
+ */
+export function securityDoorAlarm(i: { wasInside: boolean; inside: boolean; validKey: boolean; escorted: boolean }): boolean {
+  return !i.wasInside && i.inside && !i.validKey && !i.escorted;
 }
 
 /**

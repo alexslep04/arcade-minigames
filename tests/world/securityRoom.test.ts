@@ -279,8 +279,8 @@ describe('security room (V3C2)', () => {
   it('closes 4 s after the doorway clears, never on a body', () => withArcade((arcade) => {
     const { world, doors, physics } = arcade;
     const door = doors.get(DOOR);
-    const step = (seconds: number, player = FAR, guards: { x: number; z: number }[] = []) => {
-      for (let t = 0; t < seconds - 1e-9; t += 0.25) world.updateOuterDoorTraffic([], player, guards, 0.25);
+    const step = (seconds: number, player = FAR, guards: { x: number; z: number }[] = [], unlocked = false) => {
+      for (let t = 0; t < seconds - 1e-9; t += 0.25) world.updateOuterDoorTraffic([], player, guards, 0.25, unlocked);
     };
     expect(world.toggleDoor(DOOR)).toBe(true);
     step(3.75);
@@ -289,14 +289,21 @@ describe('security room (V3C2)', () => {
     expect(world.isDoorOpen(DOOR)).toBe(false);
     expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(door.collider, true);
 
-    // The player or a guard in the doorway or the swing holds it; the clock restarts after.
+    // A guard in the doorway or the swing holds it, as does the player with a valid key
+    // (or inside); the clock restarts after. Ruling R21: a keyless player holds it
+    // only from the leaf's swing, so from the lobby side of the doorway it shuts on time.
     const spots = [DOORWAY, { x: DOORWAY.x - 1.1, z: DOORWAY.z }, SECURITY_DOOR_INSIDE, { x: 14.3, z: -16.6 }];
+    expect(door.inSweep(spots[1])).toBe(false);
     for (const spot of spots) {
-      for (const who of ['player', 'guard'] as const) {
+      for (const who of ['player with a key', 'keyless player', 'guard'] as const) {
         expect(world.toggleDoor(DOOR)).toBe(true);
         step(3);
-        if (who === 'player') step(10, spot);
-        else step(10, FAR, [spot]);
+        if (who === 'guard') step(10, FAR, [spot]);
+        else step(10, spot, [], who === 'player with a key');
+        if (who === 'keyless player' && !door.inSweep(spot)) {
+          expect(world.isDoorOpen(DOOR), `${who} at ${spot.x},${spot.z}`).toBe(false);
+          continue;
+        }
         expect(world.isDoorOpen(DOOR), `${who} at ${spot.x},${spot.z}`).toBe(true);
         step(3.75);
         expect(world.isDoorOpen(DOOR), `${who} left ${spot.x},${spot.z}`).toBe(true);
@@ -323,7 +330,8 @@ describe('security room (V3C2)', () => {
     expect(world.isDoorOpen('closet_door')).toBe(true);
     world.toggleDoor('closet_door');
 
-    // Anywhere the leaf sweeps, a body keeps it open whatever the clock says.
+    // Anywhere the leaf sweeps, a body keeps it open whatever the clock says, the
+    // keyless player's too: the door never closes on anyone.
     const leafSpots: { x: number; z: number }[] = [];
     for (let k = 0; k <= 6; k++) {
       door.pivot.rotation.y = door.closedAngle + (door.openAngle - door.closedAngle) * k / 6;
@@ -339,12 +347,55 @@ describe('security room (V3C2)', () => {
     for (const spot of leafSpots) {
       const at = `${spot.x.toFixed(2)},${spot.z.toFixed(2)}`;
       expect(world.toggleDoor(DOOR)).toBe(true);
-      step(8, spot);
+      step(8, spot, [], false);
       expect(world.isDoorOpen(DOOR), `player at ${at}`).toBe(true);
       step(8, FAR, [spot]);
       expect(world.isDoorOpen(DOOR), `guard at ${at}`).toBe(true);
       step(4);
       expect(world.isDoorOpen(DOOR), `closes once clear (${at})`).toBe(false);
+    }
+  }));
+
+  it('a keyless player waiting at the doorway cannot hold it open behind a guard (R21)', () => withArcade((arcade) => {
+    const { world, doors } = arcade;
+    const door = doors.get(DOOR);
+    // Lobby side, within the 1.2 m clear zone of the doorway centre, beside the guard's line.
+    const wait = { x: 12.2, z: DOORWAY.z - 0.7 };
+    expect(Math.hypot(wait.x - DOORWAY.x, wait.z - DOORWAY.z)).toBeLessThan(1.2);
+    expect(door.inSweep(wait)).toBe(false);
+    const dt = 1 / 16;
+    /** The guard walks front node -> inside -> desk at patrol pace; true each frame he still walks. */
+    const walk = (guard: { x: number; z: number }, route: { x: number; z: number }[]) => {
+      let budget = 1.8 * dt;
+      while (route.length && budget > 1e-12) {
+        const d = Math.hypot(route[0].x - guard.x, route[0].z - guard.z);
+        if (d <= budget) { Object.assign(guard, route.shift()); budget -= d; } else {
+          guard.x += (route[0].x - guard.x) * budget / d;
+          guard.z += (route[0].z - guard.z) * budget / d;
+          budget = 0;
+        }
+      }
+      return route.length > 0;
+    };
+    for (const unlocked of [false, true]) {
+      world.closeStaffDoors();
+      const guard = { ...SECURITY_DOOR_FRONT };
+      const route = [{ ...SECURITY_DOOR_INSIDE }, { x: SECURITY_DESK_SEAT.x, z: SECURITY_DESK_SEAT.z }];
+      world.openDoorForGuard(DOOR);
+      let clearedAt = -1;
+      for (let t = 0; walk(guard, route); t += dt) {
+        world.updateOuterDoorTraffic([], wait, [guard], dt, unlocked);
+        const guardNear = Math.hypot(guard.x - DOORWAY.x, guard.z - DOORWAY.z) <= 2 || door.inSweep(guard);
+        if (!guardNear && clearedAt < 0) clearedAt = t;
+        // Keyless: shut the moment the guard is clear of the doorway and the swing.
+        if (!unlocked && !guardNear) expect(world.isDoorOpen(DOOR), `t=${t.toFixed(2)}`).toBe(false);
+      }
+      expect(clearedAt, 'the guard got clear before the desk').toBeGreaterThan(0);
+      world.updateOuterDoorTraffic([], wait, [guard], dt, unlocked);
+      // With a key the player still holds it, until 4 s after he steps away.
+      expect(world.isDoorOpen(DOOR)).toBe(unlocked);
+      for (let t = 0; t < 4 + dt; t += dt) world.updateOuterDoorTraffic([], FAR, [guard], dt, unlocked);
+      expect(world.isDoorOpen(DOOR)).toBe(false);
     }
   }));
 
@@ -364,18 +415,25 @@ describe('security room (V3C2)', () => {
         isOpen: id => world.isDoorOpen(id),
         open: (id) => { opened.push(id); world.openDoorForGuard(id); },
       }, () => (seed = (seed * 16807) % 2147483647) / 2147483647);
+    // Ruling R21: only a desk visit takes a guard in; patrols never pick the room's nodes.
+    guards.setSecurityDesk(SECURITY_DESK_SEAT);
     const far = new THREE.Vector3(1000, 1.65, 1000);
     const state = createInitialState();
     /** The first guard to sit at the desk, when he got there, and when he was back in the lobby. */
     let seated: string | null = null;
     let atDesk = -1;
     let outAgain = -1;
+    /** Guards ever sent to the desk, and guards ever in the room. */
+    const sent = new Set<string>();
+    const entered = new Set<string>();
     for (let t = 0; t < 180; t += 1 / 16) {
       guards.update(1 / 16, far, false);
       world.updateOuterDoorTraffic([], FAR, guards.getAgents(), 1 / 16);
       world.update(1 / 16, state);
       for (const g of guards.getAgents()) {
-        expect(g.mode).toBe('patrolling');
+        expect(['patrolling', 'visiting', 'monitoring']).toContain(g.mode);
+        if (g.mode !== 'patrolling') sent.add(g.id);
+        if (inside(g)) entered.add(g.id);
         if (seated === null && Math.hypot(g.x - SECURITY_DESK_SEAT.x, g.z - SECURITY_DESK_SEAT.z) < 0.05) {
           seated = g.id;
           atDesk = t;
@@ -386,6 +444,7 @@ describe('security room (V3C2)', () => {
     expect(opened).toContain(DOOR);
     expect(atDesk).toBeGreaterThanOrEqual(0);
     expect(outAgain).toBeGreaterThan(atDesk);
+    expect([...entered].every(id => sent.has(id))).toBe(true);
     guards.dispose();
 
     // Customers: no node in or at the room, and they never open or hold the door.
