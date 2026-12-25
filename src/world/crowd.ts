@@ -53,6 +53,14 @@ export const PURSUIT_CLEAR_SIDE_M = 0.7;
 /** How squarely the player must be ahead for a walker to wait. */
 const PLAYER_AHEAD_DOT = 0.3;
 /**
+ * A walker held at the edge of the approach zone can be pushed out of it by a neighbour. Up to
+ * this far out, while still heading in, it keeps its place and the time it has waited. The
+ * margin is the widest swing of an offset.
+ */
+const TURN_KEEP_M = CHOKE_APPROACH_M + MAX_STEER_OFFSET_M + STEP_ASIDE_M;
+/** Farther out, turned away or standing, it keeps them this long. */
+const TURN_FORGET_S = 0.5;
+/**
  * How squarely ahead of the player's push a body must be to block it. Kept low: two bodies
  * just too close to pass between stop the player while standing almost beside it.
  */
@@ -481,16 +489,20 @@ function keepClear(
   want.z += uz * short + heading.x * right;
 }
 
-/** A body near a chokepoint: inside it, or approaching. */
+/** A body that is inside a chokepoint or approaching it, or was a moment ago. */
 interface TurnEntry {
   readonly id: string;
-  /** The frame it was first seen here. */
+  /** The frame it first came here. */
   readonly since: number;
-  /** The last frame it was seen here. */
+  /** The last frame the body existed. */
   seen: number;
+  /** Inside or approaching this frame. Only then can it hold the turn or wait. */
+  here: boolean;
   inside: boolean;
+  /** Seconds on the way out. At TURN_FORGET_S the entry goes. */
+  leaving: number;
   pursuing: boolean;
-  /** Seconds told to wait here. At TURN_MAX_WAIT_S it may pass until it leaves. */
+  /** Seconds told to wait here. At TURN_MAX_WAIT_S it may pass until it is forgotten. */
   waited: number;
 }
 
@@ -504,26 +516,35 @@ interface Turn {
 export class TurnTaking {
   private readonly turns: Turn[];
   private readonly waiting = new Set<string>();
+  /** Bodies inside any point. Made to wait, they would block that point for everyone else. */
+  private readonly inside = new Set<string>();
   private frame = 0;
 
   constructor(points: readonly Chokepoint[]) {
     this.turns = points.map((point) => ({ point, holder: null, entries: new Map() }));
   }
 
-  /** The ids that must wait this frame. The set is reused: read it before the next step. */
+  /**
+   * The ids that must wait this frame. The set is reused: read it before the next step.
+   * A body missing from `movers` is forgotten at once, so pass standing bodies too.
+   */
   step(dt: number, movers: readonly CrowdBody[]): ReadonlySet<string> {
     this.frame++;
     this.waiting.clear();
+    this.inside.clear();
     for (const turn of this.turns) {
-      for (let i = 0; i < movers.length; i++) this.track(turn, movers[i]);
+      for (let i = 0; i < movers.length; i++) this.track(turn, movers[i], dt);
+    }
+    for (const turn of this.turns) {
       let holder: TurnEntry | null = null;
       for (const e of turn.entries.values()) {
-        if (e.seen !== this.frame) turn.entries.delete(e.id);
-        else if (!holder || goesBefore(e, holder, turn.holder)) holder = e;
+        if (e.seen !== this.frame || e.leaving >= TURN_FORGET_S - EPS) turn.entries.delete(e.id);
+        else if (e.here && (!holder || goesBefore(e, holder, turn.holder))) holder = e;
       }
       turn.holder = holder ? holder.id : null;
       for (const e of turn.entries.values()) {
-        if (e === holder || e.inside || e.pursuing || e.waited >= TURN_MAX_WAIT_S - EPS) continue;
+        if (e === holder || !e.here || e.pursuing || this.inside.has(e.id)) continue;
+        if (e.waited >= TURN_MAX_WAIT_S - EPS) continue;
         this.waiting.add(e.id);
         e.waited += dt;
       }
@@ -537,27 +558,33 @@ export class TurnTaking {
 
   reset(): void {
     this.waiting.clear();
+    this.inside.clear();
     for (const turn of this.turns) {
       turn.holder = null;
       turn.entries.clear();
     }
   }
 
-  private track(turn: Turn, b: CrowdBody): void {
-    if (b.fixed || !b.heading) return;
+  private track(turn: Turn, b: CrowdBody, dt: number): void {
     const dx = turn.point.x - b.x;
     const dz = turn.point.z - b.z;
     const d2 = dx * dx + dz * dz;
-    if (d2 > CHOKE_APPROACH_M * CHOKE_APPROACH_M) return;
-    const inside = d2 <= CHOKE_RADIUS_M * CHOKE_RADIUS_M;
-    if (!inside && b.heading.x * dx + b.heading.z * dz <= 0) return;
+    const moving = !b.fixed && b.heading !== null;
+    const headingIn = moving && b.heading!.x * dx + b.heading!.z * dz > 0;
+    const inside = moving && d2 <= CHOKE_RADIUS_M * CHOKE_RADIUS_M;
+    const here = inside || (headingIn && d2 <= CHOKE_APPROACH_M * CHOKE_APPROACH_M);
+    if (inside) this.inside.add(b.id);
+    if (!here && turn.entries.size === 0) return;
     let e = turn.entries.get(b.id);
     if (!e) {
-      e = { id: b.id, since: this.frame, seen: 0, inside, pursuing: b.pursuing, waited: 0 };
+      if (!here) return;
+      e = { id: b.id, since: this.frame, seen: 0, here, inside, leaving: 0, pursuing: b.pursuing, waited: 0 };
       turn.entries.set(b.id, e);
     }
     e.seen = this.frame;
+    e.here = here;
     e.inside = inside;
+    e.leaving = here || (headingIn && d2 <= TURN_KEEP_M * TURN_KEEP_M) ? 0 : e.leaving + dt;
     e.pursuing = b.pursuing;
   }
 }
@@ -641,7 +668,8 @@ export class PlayerBlockTracker {
     for (const id of this.ghosts) {
       const age = this.ghostAge.get(id)! + dt;
       this.ghostAge.set(id, age);
-      const b = bodies.find((other) => other.id === id);
+      let b: CrowdBody | null = null;
+      for (let i = 0; i < bodies.length && !b; i++) if (bodies[i].id === id) b = bodies[i];
       const clear = b && Math.hypot(b.x - player.x, b.z - player.z) >= GHOST_RELEASE_M - EPS;
       if (b && !(clear && age >= GHOST_MIN_SECONDS - EPS)) continue;
       this.ghosts.delete(id);

@@ -3,6 +3,7 @@ import {
   CHOKE_APPROACH_M,
   CHOKE_RADIUS_M,
   CROWD_BODY_RADIUS_M,
+  CrowdGrid,
   BLOCK_MOVED_RATIO,
   GHOST_AFTER_S,
   GHOST_MIN_SECONDS,
@@ -12,11 +13,19 @@ import {
   StaticObstacleGrid,
   TURN_MAX_WAIT_S,
   TurnTaking,
+  createSteerState,
+  crowdHold,
+  displaced,
   findOnePersonGaps,
   pursuitStepAsides,
+  stepSteer,
+  type Chokepoint,
   type CrowdBody,
+  type CrowdContext,
   type PlayerMoveSample,
   type StaticBoxLike,
+  type SteerInput,
+  type SteerState,
   type XZ,
 } from '../../src/world/crowd';
 
@@ -61,9 +70,9 @@ describe('TurnTaking', () => {
     for (let i = 0; i < frames(TURN_MAX_WAIT_S, dt); i++) expect(waits(turns, bodies, dt)).toEqual(['b']);
     for (let i = 0; i < 100; i++) expect(waits(turns, bodies, dt)).toEqual([]);
     expect(turns.holderOf('door')).toBe('a');
-    // Leaving the approach zone ends the pass.
-    bodies[1].z = CHOKE_APPROACH_M + 0.1;
-    expect(waits(turns, bodies, dt)).toEqual([]);
+    // Leaving for good ends the pass.
+    bodies[1].z = CHOKE_APPROACH_M + 3;
+    for (let i = 0; i < frames(1, dt); i++) expect(waits(turns, bodies, dt)).toEqual([]);
     bodies[1].z = 1.5;
     expect(waits(turns, bodies, dt)).toEqual(['b']);
   });
@@ -148,6 +157,131 @@ describe('TurnTaking', () => {
     const turns = doorway();
     const bodies = [body('a', 0, 0, { heading: NORTH }), body('b', 0, 1.5, { heading: SOUTH })];
     for (let i = 0; i < 500; i++) expect(waits(turns, bodies, 0)).toEqual(['b']);
+  });
+});
+
+describe('TurnTaking with nudged waiters', () => {
+  const stuck = body('a', 0, 0, { heading: NORTH });
+
+  /** Seconds b is told to wait over 20 s, when `nudge` moves it for one frame every 2 s, or for good from 1 s on. */
+  function waitOf(dt: number, nudge: Partial<CrowdBody>, always = false): number {
+    const turns = doorway();
+    let waited = 0;
+    for (let i = 1; i <= frames(20, dt); i++) {
+      const nudged = always ? i > frames(1, dt) && i % 2 === 0 : i % frames(2, dt) === 0;
+      const b = body('b', 0, 1.59, { heading: SOUTH, ...(nudged ? nudge : {}) });
+      if (turns.step(dt, [stuck, b]).has('b')) waited += dt;
+    }
+    return waited;
+  }
+
+  it.each([1 / 60, 0.05])('a nudged waiter keeps its clock, frames of %f s', (dt) => {
+    for (const nudge of [{ z: 1.65 }, { z: 2.2 }, { heading: null }, { heading: NORTH }]) {
+      expect(waitOf(dt, nudge)).toBeCloseTo(TURN_MAX_WAIT_S);
+      expect(waitOf(dt, nudge, true)).toBeCloseTo(TURN_MAX_WAIT_S);
+    }
+  });
+
+  it('a waiter pushed just outside for a while keeps its clock', () => {
+    const turns = doorway();
+    const b = body('b', 0, 1.5, { heading: SOUTH });
+    for (let i = 0; i < frames(2, DT); i++) expect(waits(turns, [stuck, b])).toEqual(['b']);
+    b.z = 2;
+    for (let i = 0; i < frames(5, DT); i++) expect(waits(turns, [stuck, b])).toEqual([]);
+    b.z = 1.5;
+    for (let i = 0; i < frames(1, DT); i++) expect(waits(turns, [stuck, b])).toEqual(['b']);
+    expect(waits(turns, [stuck, b])).toEqual([]);
+  });
+
+  it('a waiter that leaves, turns away or stops for good is forgotten', () => {
+    for (const gone of [{ z: 5 }, { heading: NORTH }, { heading: null }, { fixed: true }]) {
+      const turns = doorway();
+      const b = body('b', 0, 1.5, { heading: SOUTH });
+      for (let i = 0; i < frames(2, DT); i++) waits(turns, [stuck, b]);
+      for (let i = 0; i < frames(1, DT); i++) expect(waits(turns, [stuck, { ...b, ...gone }])).toEqual([]);
+      for (let i = 0; i < frames(TURN_MAX_WAIT_S, DT); i++) expect(waits(turns, [stuck, b])).toEqual(['b']);
+      expect(waits(turns, [stuck, b])).toEqual([]);
+    }
+  });
+
+  it('a holder nudged outside loses the turn, as before', () => {
+    const turns = doorway();
+    const a = body('a', 0, -1.5, { heading: NORTH });
+    const b = body('b', 0, 1.5, { heading: SOUTH });
+    expect(waits(turns, [a, b])).toEqual(['b']);
+    expect(waits(turns, [{ ...a, z: -1.7 }, b])).toEqual([]);
+    expect(turns.holderOf('door')).toBe('b');
+  });
+});
+
+describe('a steered crowd at a doorway', () => {
+  const FLOOR = new StaticObstacleGrid([]);
+  interface Walker { s: SteerState; in: SteerInput; speed: number; waited: number; waitedInside: number; doneAt: number }
+
+  /** A walker along the z axis to the far side. */
+  const walker = (id: string, z: number, speed = WALK_MPS): Walker => ({
+    s: createSteerState(0, z),
+    in: { id, kind: 'customer', x: 0, z, target: { x: 0, z: z > 0 ? -8 : 8 }, fixed: false, pursuing: false },
+    speed, waited: 0, waitedInside: 0, doneAt: Infinity,
+  });
+
+  /** Frames as the managers run them: bodies, turns, then hold, advance and steer. */
+  function simulate(walkers: readonly Walker[], chokepoints: readonly Chokepoint[], dt: number, seconds = 40): void {
+    const turns = new TurnTaking(chokepoints);
+    const grid = new CrowdGrid();
+    for (let i = 1; i <= frames(seconds, dt); i++) {
+      const bodies = walkers.map(({ s, in: w }): CrowdBody => {
+        const to = w.target ? Math.sign(w.target.z - w.z) : 0;
+        return { ...w, ...displaced(s, w.x, w.z), heading: to === 0 ? null : { x: 0, z: to } };
+      });
+      grid.rebuild(bodies);
+      const waiting = turns.step(dt, bodies);
+      const ctx: CrowdContext = {
+        grid, floor: FLOOR, player: null, chokepoints, waiting, stepAside: new Map(), ghosts: new Set(),
+      };
+      walkers.forEach((w, k) => {
+        if (waiting.has(w.in.id)) {
+          w.waited += dt;
+          if (chokepoints.some((c) => Math.hypot(bodies[k].x - c.x, bodies[k].z - c.z) <= CHOKE_RADIUS_M)) w.waitedInside += dt;
+        }
+        if (!crowdHold(w.s, w.in, ctx, dt) && w.in.target) {
+          const left = w.in.target.z - w.in.z;
+          w.in.z += Math.sign(left) * Math.min(Math.abs(left), w.speed * dt);
+          if (w.in.z === w.in.target.z) {
+            w.in.target = null;
+            w.doneAt = i * dt;
+          }
+        }
+        stepSteer(w.s, w.in, ctx, dt);
+      });
+    }
+  }
+  const DOOR: readonly Chokepoint[] = [{ id: 'door', x: 0, z: 0 }];
+
+  it.each([1 / 60, 0.05])('nobody waits longer than 3 s, frames of %f s', (dt) => {
+    for (const spacing of [0.4, 0.55, 0.7, 0.9]) {
+      const queue = [1, 2, 3].map((k) => walker(`q${k}`, 2 + k * spacing));
+      simulate([walker('holder', 0, 0), ...queue], DOOR, dt);
+      const both = [0, 1, 2, 3].flatMap((k) => [walker(`n${k}`, 2 + k * spacing), walker(`s${k}`, -2 - k * spacing)]);
+      simulate(both, DOOR, dt);
+      for (const w of [...queue, ...both]) {
+        expect(w.waited, `${w.in.id}, spacing ${spacing}`).toBeLessThan(TURN_MAX_WAIT_S + 2 * dt);
+        expect(w.doneAt).toBeLessThan(40);
+      }
+    }
+  });
+
+  it.each([1 / 60, 0.05])('points close together don\'t lock opposed walkers, frames of %f s', (dt) => {
+    for (const apart of [1.5, 1.75, 2.25]) {
+      const points = [{ id: 'p', x: 0, z: -apart / 2 }, { id: 'q', x: 0, z: apart / 2 }];
+      const pair = [walker('a', -4), walker('b', 4)];
+      simulate(pair, points, dt);
+      for (const w of pair) {
+        expect(w.waitedInside, `${w.in.id}, ${apart} m apart`).toBe(0);
+        expect(w.waited).toBeLessThan(1);
+        expect(w.doneAt).toBeLessThan(12 / WALK_MPS + 1);
+      }
+    }
   });
 });
 
