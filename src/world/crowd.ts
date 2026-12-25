@@ -52,8 +52,11 @@ export const PURSUIT_CLEAR_SIDE_M = 0.7;
 
 /** How squarely the player must be ahead for a walker to wait. */
 const PLAYER_AHEAD_DOT = 0.3;
-/** How squarely ahead of the player's push a body must be to block it. */
-const BLOCK_AHEAD_DOT = 0.3;
+/**
+ * How squarely ahead of the player's push a body must be to block it. Kept low: two bodies
+ * just too close to pass between stop the player while standing almost beside it.
+ */
+const BLOCK_AHEAD_DOT = 0.05;
 /**
  * A neighbour this squarely ahead turns the push to the walker's right. One behind pushes
  * straight on, so walkers in file draw apart instead of drifting right together.

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CHOKE_APPROACH_M,
   CHOKE_RADIUS_M,
+  CROWD_BODY_RADIUS_M,
+  BLOCK_MOVED_RATIO,
   GHOST_AFTER_S,
   GHOST_MIN_SECONDS,
   GHOST_RELEASE_M,
@@ -255,6 +257,116 @@ describe('PlayerBlockTracker', () => {
     for (let i = 0; i < 500; i++) expect(t.step(0, PLAYER, STUCK, bodies).stepAside.size).toBe(0);
     run(t, STEP_ASIDE_AFTER_S, STUCK, bodies);
     expect(t.step(0, PLAYER, STUCK, bodies).stepAside.size).toBe(0);
+  });
+});
+
+describe('a player pressing between two standing bodies', () => {
+  const PLAYER_RADIUS_M = 0.35;
+  const STEP_M = 0.16;
+
+  /** Moves a disc by (vx, vz), sliding along the discs it meets. `reach` is the distance between centres at contact. */
+  function slide(p: XZ, vx: number, vz: number, discs: readonly XZ[], reach: number): XZ {
+    let { x, z } = p;
+    let left = 1;
+    const wx = vx;
+    const wz = vz;
+    const normals: XZ[] = [];
+    for (let pass = 0; pass < 4; pass++) {
+      let hit: XZ | null = null;
+      let first = 1;
+      for (const d of discs) {
+        const rx = x - d.x;
+        const rz = z - d.z;
+        const b = rx * vx + rz * vz;
+        if (b >= -1e-12) continue; // moving away
+        const a = vx * vx + vz * vz;
+        const root = b * b - a * (rx * rx + rz * rz - reach * reach);
+        if (root < 0) continue;
+        const t = Math.max(0, (-b - Math.sqrt(root)) / a);
+        if (t < first) {
+          first = t;
+          hit = d;
+        }
+      }
+      x += vx * first;
+      z += vz * first;
+      if (!hit) break;
+      const len = Math.hypot(x - hit.x, z - hit.z);
+      const n = { x: (x - hit.x) / len, z: (z - hit.z) / len };
+      // What is left of the push, less its part into this disc.
+      left *= 1 - first;
+      const into = wx * n.x + wz * n.z;
+      vx = (wx - into * n.x) * left;
+      vz = (wz - into * n.z) * left;
+      // Sliding off one disc into another already touched: wedged.
+      if (normals.some((m) => vx * m.x + vz * m.z < -1e-12)) break;
+      normals.push(n);
+    }
+    return { x, z };
+  }
+
+  /** Presses +Z from z = -1.5 for 8 s. A ghost no longer stops the player. */
+  function press(spacing: number, startX: number, skin: number) {
+    const reach = PLAYER_RADIUS_M + CROWD_BODY_RADIUS_M + skin;
+    const pair = [body('left', spacing / 2, 0), body('right', -spacing / 2, 0)];
+    const level = body('level', 0, 0);
+    const behind = body('behind', 0, 0);
+    const t = new PlayerBlockTracker();
+    const picked = new Set<string>();
+    let player: XZ = { x: startX, z: -1.5 };
+    let solid: readonly CrowdBody[] = pair;
+    let stopped = 0;
+    let longest = 0;
+    let asideAt: number | null = null;
+    let ghostAt: number | null = null;
+    let stopDot = 1;
+    for (let i = 0; i < frames(8, DT); i++) {
+      const next = slide(player, 0, STEP_M, solid, reach);
+      const moved = { x: next.x - player.x, z: next.z - player.z };
+      player = next;
+      stopped = Math.hypot(moved.x, moved.z) < BLOCK_MOVED_RATIO * STEP_M ? stopped + DT : 0;
+      longest = Math.max(longest, stopped);
+      if (stopped > 1) stopDot = Math.min(stopDot, -player.z / Math.hypot(player.x - spacing / 2, player.z));
+      Object.assign(level, { x: player.x + 0.7, z: player.z });
+      Object.assign(behind, { x: player.x - 0.6, z: player.z - 0.3 });
+      const { stepAside, ghosts } = t.step(DT, player, { desired: { x: 0, z: STEP_M }, moved }, [...pair, level, behind]);
+      for (const id of [...stepAside.keys(), ...ghosts]) picked.add(id);
+      if (stepAside.size > 0) asideAt ??= stopped;
+      if (ghosts.size > 0) ghostAt ??= stopped;
+      solid = pair.filter((b) => !ghosts.has(b.id));
+    }
+    return { longest, asideAt, ghostAt, stopDot, picked: [...picked].sort(), through: player.z > 1 };
+  }
+
+  const SPACINGS = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.25, 1.26, 1.28, 1.29, 1.295, 1.3, 1.35, 1.38, 1.39, 1.41];
+
+  // The player's character controller keeps a gap of 0.05 m.
+  it.each([0, 0.05])('is freed whenever really stopped, contact gap %f m', (skin) => {
+    for (const spacing of SPACINGS) {
+      const r = press(spacing, 0, skin);
+      const where = `spacing ${spacing}`;
+      expect(r.through, where).toBe(true);
+      if (spacing >= 2 * (PLAYER_RADIUS_M + CROWD_BODY_RADIUS_M + skin)) {
+        expect(r.picked, where).toEqual([]); // room to walk through
+        continue;
+      }
+      expect(r.asideAt, where).toBeCloseTo(STEP_ASIDE_AFTER_S);
+      expect(r.ghostAt, where).toBeCloseTo(GHOST_AFTER_S);
+      expect(r.longest, where).toBeCloseTo(GHOST_AFTER_S);
+      expect(r.picked, where).toEqual(['left', 'right']);
+    }
+  });
+
+  it('is freed when it slid off one body into the pocket, both bodies almost beside it', () => {
+    for (const startX of [0.1, -0.1, 0.3]) {
+      const r = press(1.28, startX, 0);
+      expect(r.stopDot).toBeLessThan(0.2);
+      expect(r.asideAt).toBeGreaterThan(0);
+      expect(r.asideAt).toBeLessThan(STEP_ASIDE_AFTER_S + 1e-6);
+      expect(r.longest).toBeLessThan(GHOST_AFTER_S + 1e-6);
+      expect(r.picked).toEqual(['left', 'right']);
+      expect(r.through).toBe(true);
+    }
   });
 });
 
