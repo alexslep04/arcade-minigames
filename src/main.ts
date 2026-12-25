@@ -90,6 +90,7 @@ import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
 import { ScavengeActions } from './scavengeActions';
+import { FenceOverlay } from './fenceActions';
 import {
   PANEL_NO_ACCESS_TOAST,
   cabinetPromptLines,
@@ -220,7 +221,11 @@ type StealthMode =
   | 'locker'
   | 'job_board'
   | 'cabinet_panel'
+  | 'fence'
   | 'wiring';
+
+/** Modes the guards keep moving in: a catch closes the overlay ones first. */
+const GUARD_LIVE_MODES: ReadonlySet<AppMode> = new Set<AppMode>(['walking', 'cabinet_panel', 'fence']);
 
 /** Modes in which the player is sitting at, or standing at, a casino seat spot. */
 const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
@@ -1277,6 +1282,24 @@ async function bootstrap(): Promise<void> {
     sound,
   });
 
+  /** Dez's window (world-live: a guard can walk in on a deal). Each deal settles as it is struck. */
+  const openFence = (): void => {
+    if (mode !== 'walking' || state.phase !== 'shift' || escort) return;
+    sound.playUiClick();
+    openStealth<null>(
+      'fence',
+      null,
+      (finish) => new FenceOverlay({
+        getState: () => state,
+        applyAction,
+        guardSees: () => !!world && (guards?.hasLineOfSight(world.getCamera().position) ?? false),
+        toast: (message, durationMs) => hud.showToast(message, durationMs),
+        sound,
+      }, () => finish(null)),
+      () => {},
+    );
+  };
+
   /** Job Board: shows the shift's jobs. */
   const openJobBoard = (): void => {
     if (mode !== 'walking' || (state.phase !== 'pre_shift' && state.phase !== 'shift')) return;
@@ -1553,8 +1576,8 @@ async function bootstrap(): Promise<void> {
   };
 
   const startShakedown = (guardId: string): void => {
-    // A catch closes an open cabinet panel first (its world-live mode).
-    if (mode === 'cabinet_panel' && stealth?.mode === 'cabinet_panel') {
+    // A catch closes an open cabinet panel or Dez's window first, settling nothing.
+    if (GUARD_LIVE_MODES.has(mode) && stealth?.mode === mode) {
       forfeitStealth();
       setMode('walking');
       world?.requestPointerLock();
@@ -2446,6 +2469,11 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (hitId === 'fence') {
+      openFence();
+      return;
+    }
+
     // Tool spots: take the tool off its spot, or put the carried one back.
     if (isToolSpotId(hitId)) {
       if (state.phase !== 'shift') return;
@@ -3065,11 +3093,11 @@ async function bootstrap(): Promise<void> {
         { espressoActive, paused: mode === 'pause' || mode === 'title' },
       );
 
-      // Guards run only while walking a shift (or standing at the world-live
-      // cabinet panel); overlays and modals pause them. A catch opens the
-      // shakedown and leaves walking mode, closing the panel first.
+      // Guards run only while walking a shift, at the cabinet panel or in Dez's
+      // window; other overlays and modals pause them. A catch opens the
+      // shakedown and leaves walking mode, closing the overlay first.
       const eye = world.getCamera().position;
-      if (guards && (mode === 'walking' || mode === 'cabinet_panel') && state.phase === 'shift') {
+      if (guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift') {
         guards.update(dt, eye, isOutfitWanted());
       }
       // Reports age on the shift clock (which Pause stops), like the timer above.

@@ -115,7 +115,7 @@ export const REPORTER_WALK_SPEED_MPS = 2.4;
 const REPORT_MARKER_HEIGHT_M = 2.25;
 const ARRIVAL_RADIUS_M = 0.15;
 /** Spec 4.8: still seated poses (no card flick): mesh lift, hip and shoulder pitch. */
-const COUCH_POSE = { y: -0.22, leg: -1.25, arm: -0.25 } as const;
+export const COUCH_POSE = { y: -0.22, leg: -1.25, arm: -0.25 } as const;
 const STOOL_POSE = { y: 0.1, leg: -1.0, arm: -0.85 } as const;
 const MACHINE_PICK_CHANCE = 0.55;
 const WITNESS_CONE_COS = Math.cos(55 * Math.PI / 180);

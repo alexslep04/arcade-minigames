@@ -1,0 +1,87 @@
+/** Pure view model for Dez's sell and buy window (no DOM, no three). */
+import { FENCE_CARD_PRICE_CENTS, PLUSHIE_PRICE_CENTS } from '../sim/config';
+import { fenceRefusal, fenceStock } from '../sim/fence';
+import type { Action, DisguiseId, GameState, PlayerId } from '../sim/types';
+import { DISGUISES } from '../sim/wardrobe';
+import { plushieRow, walletLabel } from './inventoryModel';
+
+type WithoutContext<T> = T extends unknown ? Omit<T, 'playerId' | 'guardSees'> : never;
+/** A deal as the window knows it; who makes it and who is watching are added when it is struck. */
+export type FenceDealAction = WithoutContext<Extract<Action, { type: 'FENCE_SELL' | 'FENCE_BUY' }>>;
+
+export interface FenceDeal {
+  /** Unique within its tab, and the same from one view to the next. */
+  key: string;
+  label: string;
+  priceCents: number;
+  enabled: boolean;
+  /** Why the deal is off; null exactly when it is enabled. */
+  reason: string | null;
+  action: FenceDealAction;
+}
+
+export interface FenceView {
+  cashCents: number;
+  /** Why Dez won't deal at all right now, or null. */
+  refusal: string | null;
+  /** This shift's greeting. */
+  line: string;
+  sell: FenceDeal[];
+  buy: FenceDeal[];
+  /** What Dez says when he wants nothing you carry, or has no disguise left for you. */
+  sellNote: string | null;
+  buyNote: string | null;
+}
+
+/** One per shift, in turn. */
+const GREETINGS = [
+  'You got something for me?',
+  'No names. What are you selling?',
+  'Keep it quiet. Show me what you have.',
+  'Back again? Good stuff only.',
+] as const;
+
+export function buildFenceView(state: GameState, playerId: PlayerId, guardSees: boolean): FenceView {
+  const player = state.players[playerId];
+  const { cashCents, pockets, wardrobe } = player;
+  const refusal = fenceRefusal(player, guardSees);
+  const deal = (
+    key: string, label: string, priceCents: number, action: FenceDealAction, blocked: string | null = null,
+  ): FenceDeal => {
+    const reason = refusal ?? blocked;
+    return { key, label, priceCents, enabled: reason === null, reason, action };
+  };
+  const affordable = (priceCents: number) => (cashCents < priceCents ? 'Not enough cash' : null);
+
+  const sell = pockets.wallets.map((wallet) => deal(
+    wallet.id, walletLabel(wallet), state.fence.walletPriceCents,
+    { type: 'FENCE_SELL', item: { kind: 'wallet', walletId: wallet.id } },
+  ));
+  if (pockets.plushies > 0) {
+    sell.push(deal('plushie', plushieRow(pockets.plushies).label, PLUSHIE_PRICE_CENTS,
+      { type: 'FENCE_SELL', item: { kind: 'plushie' } }));
+  }
+
+  const stock = fenceStock(state, playerId);
+  const buy = stock.map(({ disguiseId, priceCents }) => deal(
+    disguiseId, `${DISGUISES[disguiseId].icon} ${DISGUISES[disguiseId].name}`, priceCents,
+    { type: 'FENCE_BUY', item: { kind: 'disguise', disguiseId } }, affordable(priceCents),
+  ));
+  buy.push(deal('card', 'Technician Override Card', FENCE_CARD_PRICE_CENTS,
+    { type: 'FENCE_BUY', item: { kind: 'card' } },
+    state.fence.cardSold ? 'Sold out' : affordable(FENCE_CARD_PRICE_CENTS)));
+
+  const ownsAll = (Object.keys(DISGUISES) as DisguiseId[]).every((id) => wardrobe.unlocked.includes(id));
+  let buyNote: string | null = null;
+  if (ownsAll) buyNote = 'You own every outfit I can get.';
+  else if (stock.length === 0) buyNote = "That's every outfit I've got today.";
+  return {
+    cashCents,
+    refusal,
+    line: GREETINGS[(state.shift - 1) % GREETINGS.length],
+    sell,
+    buy,
+    sellNote: sell.length === 0 ? 'Nothing I want. Come back with something.' : null,
+    buyNote,
+  };
+}

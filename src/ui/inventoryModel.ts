@@ -1,6 +1,6 @@
 import { PLUSHIE_PRICE_CENTS, UPGRADES } from '../sim/config';
 import { TOOL_LABELS } from '../sim/equipment';
-import type { DisguiseId, GameState, JobStatus, PlayerId, ToolId, UpgradeId } from '../sim/types';
+import type { DisguiseId, GameState, JobStatus, PlayerId, ToolId, UpgradeId, Wallet } from '../sim/types';
 import { DISGUISES } from '../sim/wardrobe';
 import { buildJobBoardView } from './jobBoardModel';
 
@@ -49,12 +49,17 @@ export function restroomChangeHint(
   return 'Press [C] to change disguise';
 }
 
+/** A carried wallet, with what is inside. */
+export function walletLabel(wallet: Wallet): string {
+  return `Lost Wallet — ${cash(wallet.cashCents)} inside`;
+}
+
 /** The Inventory's one row for all carried plushies. */
 export function plushieRow(count: number): { label: string; value: string } {
   return { label: `Claw Plushie ×${count}`, value: `Dez pays ${cash(PLUSHIE_PRICE_CENTS)} each` };
 }
 
-const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+export const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 /** Pure view model for the Inventory modal (no DOM, no three). */
 export function buildInventoryView(
@@ -101,7 +106,7 @@ export function buildInventoryView(
   const owned = (Object.keys(DISGUISES) as DisguiseId[]).filter((id) => wardrobe.unlocked.includes(id));
   const wallets = pockets.wallets.map((wallet) => ({
     id: wallet.id,
-    label: `Lost Wallet — ${cash(wallet.cashCents)} inside`,
+    label: walletLabel(wallet),
     canEmpty: state.phase === 'shift',
   }));
   return {

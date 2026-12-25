@@ -118,6 +118,7 @@ export type InteractableId =
   | SlotInteractableId
   | 'loan_shark'
   | 'bartender'
+  | 'fence'
   | 'job_board'
   | SpillId
   | GlassId
@@ -699,6 +700,12 @@ export class InteractableManager {
         prompt: 'Frank: "Come see me during your shift if you need cash."',
         actionable: false,
       };
+    }
+
+    if (id === 'fence') {
+      return state.phase === 'shift'
+        ? { id, prompt: '[E] Talk to Dez', actionable: true }
+        : { id, prompt: 'Dez: "Catch me when you\'re on the clock."', actionable: false };
     }
 
     if (id === 'bartender') {

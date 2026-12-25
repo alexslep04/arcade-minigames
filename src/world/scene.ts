@@ -12,6 +12,7 @@ import type { GameState, MachineId, ShiftJobsState, StaffState, ToolId } from '.
 import type { JobBoardView } from '../ui/jobBoardModel';
 import { JobProps } from './jobProps';
 import { ScavengeProps } from './scavengeProps';
+import { addFenceNpc } from './fenceNpc';
 import {
   AssetRegistry,
   MACHINE_ASSET_ID,
@@ -2947,6 +2948,7 @@ export class ArcadeWorld {
       interactables.registerOccluder(boothTable);
       physics.addStaticBox(tx, 0.52, 20.85, 0.85, 0.52, 0.82);
     }
+    addFenceNpc(scene, physics, interactables);
 
     // ========================================================================
     // Spec 3.8: every casino seat a customer can gamble in, with its table.
