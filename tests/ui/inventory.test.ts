@@ -101,7 +101,15 @@ describe('buildInventoryView', () => {
     expect(view().every(d => !('owned' in d))).toBe(true);
   });
 
-  it('empty is true when no tools, no cards, no job cash, no jobs, and only the default uniform', () => {
+  it('a freshly started run has 4 jobs and still empty pockets (jobs are not pocket content)', () => {
+    const state = createInitialState(() => 0.5);
+    expect(state.jobs.list).toHaveLength(4);
+    expect(buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).empty).toBe(true);
+    state.phase = 'shift';
+    expect(buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).empty).toBe(true);
+  });
+
+  it('empty is true when no tools, no cards, no job cash, no hot loot, and only the default uniform', () => {
     const bare = () => {
       const state = createInitialState(() => 0.5);
       state.phase = 'shift';
@@ -121,9 +129,6 @@ describe('buildInventoryView', () => {
     const jobCash = bare();
     jobCash.players[LOCAL_PLAYER_ID].staff.jobCashCents = 100;
     expect(empty(jobCash)).toBe(false);
-    const jobs = bare();
-    jobs.jobs.list = [{ ...JOBS[0] }];
-    expect(empty(jobs)).toBe(false);
     const disguised = bare();
     disguised.players[LOCAL_PLAYER_ID].wardrobe.unlocked.push('chef_hat');
     expect(empty(disguised)).toBe(false);
@@ -211,7 +216,7 @@ describe('InventoryModal', () => {
     state.players[LOCAL_PLAYER_ID].wardrobe.unlocked.push('chef_hat');
     const finish = vi.fn();
     const modal = new InventoryModal();
-    modal.mount(container as unknown as HTMLElement, buildInventoryView(state, LOCAL_PLAYER_ID, ctx), finish);
+    modal.mount(container as unknown as HTMLElement, buildInventoryView(state, LOCAL_PLAYER_ID, ctx), 'I', finish);
     const buttons = container.findAll(el => el.tagName === 'BUTTON');
     return { container, modal, finish, buttons };
   }
@@ -221,7 +226,7 @@ describe('InventoryModal', () => {
     const state = shiftState();
     state.jobs.list = JOBS.map((job) => ({ ...job }));
     new InventoryModal().mount(container as unknown as HTMLElement,
-      buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), vi.fn());
+      buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
     const jobRows = container.findAll(el => el.classList.contains('inventory-job'));
     expect(jobRows).toHaveLength(4);
     expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Carrying', 'Failed ✗', 'Open']);
@@ -245,11 +250,10 @@ describe('InventoryModal', () => {
   it('hides empty sections and says the pockets are empty', () => {
     const { container } = createContainer();
     const state = createInitialState(() => 0.5);
-    state.jobs.list = [];
     new InventoryModal().mount(container as unknown as HTMLElement,
-      buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), vi.fn());
+      buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
     const headings = container.findAll(el => el.tagName === 'H3').map(el => el.textContent);
-    expect(headings).toEqual(['Outfit', 'Disguises', 'Items']);
+    expect(headings).toEqual(['Outfit', 'Disguises', 'Items', 'Jobs']);
     expect(container.textContent).toContain('Your pockets are empty.');
   });
 
@@ -286,12 +290,21 @@ describe('InventoryModal', () => {
     expect(finish).toHaveBeenCalledExactlyOnceWith(null);
   });
 
+  it('names the live Inventory key on the close button', () => {
+    const { container } = createContainer();
+    new InventoryModal().mount(container as unknown as HTMLElement,
+      buildInventoryView(shiftState(), LOCAL_PLAYER_ID, OUTSIDE), 'Tab', vi.fn());
+    const labels = container.findAll(el => el.tagName === 'BUTTON').map(b => b.textContent);
+    expect(labels).toContain('Close (Esc / Tab)');
+    expect(labels).not.toContain('Close (Esc / I)');
+  });
+
   it('shows a WANTED badge on the worn outfit', () => {
     const { container } = createContainer();
     const state = shiftState();
     state.players[LOCAL_PLAYER_ID].wardrobe.wantedOutfitsThisShift.push('default');
     new InventoryModal().mount(container as unknown as HTMLElement,
-      buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), vi.fn());
+      buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
     expect(container.textContent).toContain('WANTED');
   });
 });

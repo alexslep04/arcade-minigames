@@ -1,7 +1,7 @@
 import { BOOST_PAYOUT_MULTIPLIER, BOOST_RUNS, CLAW_MACHINE_TICKET_COST } from './sim/config';
 import { JOB_ACTION_LABELS, type PanelTarget } from './sim/jobs';
-import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS } from './sim/equipment';
-import type { GameState, NpcPocket, ShiftJob, TamperAction, ToolId } from './sim/types';
+import { carriedStaffEquipment, MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS } from './sim/equipment';
+import type { GameState, NpcPocket, ShiftJob, StaffState, TamperAction, ToolId } from './sim/types';
 import type { MachineSlotInteractableId } from './world/interactables';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
@@ -331,9 +331,9 @@ export function tamperSuccessToast(
   }
 }
 
-/** A jammed claw is always somebody's unjam job, done on the work key. `reason`: a missing tool. */
+/** A jammed claw is always somebody's unjam job, done by holding the work key. `reason`: a missing tool. */
 export function jammedClawPrompt(reason: string | null): string {
-  return `JAMMED · [F] ${JOB_ACTION_LABELS.unjam}${reason ? ` — ${reason}` : ''}`;
+  return `JAMMED · [Hold F] ${JOB_ACTION_LABELS.unjam}${reason ? ` — ${reason}` : ''}`;
 }
 
 /** V3B: hold the work key this long on a spill to mop it. */
@@ -367,6 +367,14 @@ function listNames(names: readonly string[]): string {
 
 function toolNames(tools: readonly ToolId[]): string {
   return listNames(tools.map((id) => TOOL_LABELS[id]));
+}
+
+/**
+ * The equipment a clock-out would fine. Below quota the clock-out ends the run,
+ * which charges no fine, so there is nothing to warn about.
+ */
+export function finedEquipment(tickets: number, quota: number, staff: StaffState | undefined): ToolId[] {
+  return staff && tickets >= quota ? carriedStaffEquipment(staff) : [];
 }
 
 /**

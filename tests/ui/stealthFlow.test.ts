@@ -24,6 +24,7 @@ import {
   TapOrHold,
   CLOCK_OUT_CONFIRM_MS,
   clockOutConfirm,
+  finedEquipment,
   confiscationToast,
   jammedClawPrompt,
   panelTargetFor,
@@ -393,8 +394,8 @@ describe('panelTargetFor', () => {
 
 describe('jammedClawPrompt', () => {
   it('a jammed claw prompts the unjam job on the work key, with any missing tool', () => {
-    expect(jammedClawPrompt(null)).toBe('JAMMED · [F] Unjam (Job)');
-    expect(jammedClawPrompt('Needs the Toolkit')).toBe('JAMMED · [F] Unjam (Job) — Needs the Toolkit');
+    expect(jammedClawPrompt(null)).toBe('JAMMED · [Hold F] Unjam (Job)');
+    expect(jammedClawPrompt('Needs the Toolkit')).toBe('JAMMED · [Hold F] Unjam (Job) — Needs the Toolkit');
   });
 });
 
@@ -481,6 +482,25 @@ describe('clockOutConfirm (carrying staff equipment)', () => {
 
   it('a second press within 5 s clocks out anyway', () => {
     expect(clockOutConfirm(0, ['toolkit'], 1000, 2000)).toEqual({ warning: null, warnedAtMs: null });
+  });
+});
+
+describe('finedEquipment (no warning when the clock-out ends the run)', () => {
+  const onShift = createInitialState(() => 0.5);
+  onShift.phase = 'shift';
+  const staff = withTools(onShift, LOCAL_PLAYER_ID, ['cabinetKey', 'mop']).players[LOCAL_PLAYER_ID].staff;
+
+  it('lists the carried equipment only when the quota is met', () => {
+    expect(finedEquipment(100, 100, staff)).toEqual(['cabinetKey', 'mop']);
+    expect(finedEquipment(99, 100, staff)).toEqual([]);
+    expect(finedEquipment(100, 100, undefined)).toEqual([]);
+  });
+
+  it('below quota: no equipment warning, but the coin-box cash warning stays', () => {
+    expect(clockOutConfirm(0, finedEquipment(0, 100, staff), null, 1000).warning).toBeNull();
+    const cash = clockOutConfirm(500, finedEquipment(0, 100, staff), null, 1000).warning!;
+    expect(cash).toContain("You're still carrying $5.00");
+    expect(cash).not.toContain('Return the');
   });
 });
 

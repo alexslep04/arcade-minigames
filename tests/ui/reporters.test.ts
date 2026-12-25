@@ -6,6 +6,8 @@ import {
   clearReports,
   dropReports,
   queueReport,
+  REPORT_CLOSET_WAIT_POINT,
+  reporterDestination,
   stepReports,
   tamperReported,
   type PendingReport,
@@ -57,6 +59,20 @@ describe('witness reporters (spec 4.4)', () => {
     expect(before).toEqual([]);
     expect(after).toEqual([{ npcId: 'customer_3', outfit: 'trench_coat', at, elapsed: 0 }]);
     expect(after[0].at).not.toBe(at);
+  });
+
+  it('heads for the nearest guard outside the closet, never one inside it', () => {
+    const from = { x: -7, z: -20 };
+    const inCloset = { x: -7.2, z: -23.4 };
+    const far = { x: 10, z: 5 };
+    const nearer = { x: -12, z: -20 };
+    expect(reporterDestination(from, [inCloset, far, nearer])).toEqual(nearer);
+    expect(reporterDestination(from, [inCloset, far])).toEqual(far);
+    expect(reporterDestination(from, [inCloset])).toEqual(REPORT_CLOSET_WAIT_POINT);
+    expect(reporterDestination(from, [])).toBeNull();
+    // In front of the doorway, on the lobby side of the North wall.
+    expect(REPORT_CLOSET_WAIT_POINT.x).toBeCloseTo(-7.2);
+    expect(REPORT_CLOSET_WAIT_POINT.z).toBeCloseTo(-21.2);
   });
 
   it('lands when within 1.5 m of a guard', () => {

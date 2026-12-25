@@ -871,7 +871,7 @@ interface NpcEntry {
 const REPORT_LINGER_SECONDS = 3;
 
 /**
- * Manages the 18 roaming/playing/gambling Customer NPCs and subtle idle animation for the Loan Shark.
+ * Manages the CUSTOMER_NPC_COUNT roaming/playing/gambling Customer NPCs and subtle idle animation for the Loan Shark.
  */
 export class NpcManager {
   private readonly scene: THREE.Scene;

@@ -18,7 +18,7 @@ export interface InventoryView {
   }[];
   /** Only the tools being carried. */
   tools: { id: ToolId; label: string; value: string }[];
-  /** Nothing beyond the basics: no tools, hot loot, cards, job cash, jobs or extra disguises. */
+  /** Nothing beyond the basics: no tools, hot loot, cards, job cash or extra disguises (jobs aren't carried). */
   empty: boolean;
   /** 'Change in a restroom' when the player is outside a restroom, else null. */
   equipHint: string | null;
@@ -99,7 +99,6 @@ export function buildInventoryView(
       !hasHotLoot &&
       staff.overrideCards <= 0 &&
       staff.jobCashCents <= 0 &&
-      jobs.length === 0 &&
       owned.every((id) => id === 'default'),
     outfit: {
       id: wardrobe.equipped,

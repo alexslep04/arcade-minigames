@@ -94,7 +94,7 @@ import {
   workTargetFor,
   type PromptLine,
 } from './cabinetActions';
-import { TOOL_LABELS, carriedStaffEquipment, carriedTools } from './sim/equipment';
+import { TOOL_LABELS, carriedTools } from './sim/equipment';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -120,6 +120,7 @@ import {
   escortBearingRad,
   escortBlockedToast,
   clockOutConfirm,
+  finedEquipment,
   confiscationToast,
   escortCabinetPrompt,
   escortObjectiveText,
@@ -141,6 +142,8 @@ import {
   REPORT_WITNESS_TOAST,
   clearReports,
   dropReports,
+  reporterDestination,
+  rerouteReporters,
   queueReport,
   stepReports,
   tamperReported,
@@ -963,6 +966,8 @@ async function bootstrap(): Promise<void> {
     if (next === keyBindings) return;
     keyBindings = next;
     eKeyHeld = false;
+    workKeyHeld = false;
+    skimKeyHeld = false;
     saveKeyBindings(keyStorage, keyBindings);
     world?.setKeyBindings(keyBindings);
     pauseMenu.setKeyBindings(keyBindings);
@@ -1203,7 +1208,7 @@ async function bootstrap(): Promise<void> {
       'inventory',
       null,
       (finish) => ({
-        mount: (container) => inventoryModal.mount(container, view, finish),
+        mount: (container) => inventoryModal.mount(container, view, keyLabel(keyBindings.inventory), finish),
         handleEscape: () => inventoryModal.handleEscape(),
         unmount: () => inventoryModal.unmount(),
       }),
@@ -1371,7 +1376,8 @@ async function bootstrap(): Promise<void> {
     const outfit = state.players[LOCAL_PLAYER_ID]?.wardrobe.equipped;
     const npc = npcManager?.getAgent(npcId);
     if (!outfit || !npc || !npcManager) return false;
-    if (!npcManager.startReport(npcId, nearestGuardXZ(npc.x, npc.z) ?? { x: npc.x, z: npc.z })) return false;
+    const destination = reporterDestination(npc, guards?.getAgents() ?? []) ?? { x: npc.x, z: npc.z };
+    if (!npcManager.startReport(npcId, destination)) return false;
     pendingReports = queueReport(pendingReports, npcId, outfit, { x: eye.x, z: eye.z });
     return true;
   };
@@ -1385,13 +1391,7 @@ async function bootstrap(): Promise<void> {
       guards?.alert(report.at);
       npcManager?.endReport(report.npcId);
     }
-    // A reporter that reached where its guard was heads for wherever the nearest guard is now.
-    for (const report of pending) {
-      if (!npcManager?.reportWalkDone(report.npcId)) continue;
-      const npc = npcManager.getAgent(report.npcId);
-      const guard = npc ? nearestGuardXZ(npc.x, npc.z) : null;
-      if (guard) npcManager.startReport(report.npcId, guard);
-    }
+    if (npcManager) rerouteReporters(pending, npcManager, guards?.getAgents() ?? []);
   };
 
   /** Shift end, run restart or a catch: reports in flight never land. */
@@ -2457,7 +2457,7 @@ async function bootstrap(): Promise<void> {
           const staff = state.players[LOCAL_PLAYER_ID]?.staff;
           const confirm = clockOutConfirm(
             staff?.jobCashCents ?? 0,
-            staff ? carriedStaffEquipment(staff) : [],
+            finedEquipment(state.tickets, state.quota, staff),
             clockOutWarnedAt,
             performance.now(),
           );

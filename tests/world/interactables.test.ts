@@ -70,11 +70,11 @@ describe('InteractableManager V3B2 equipment prompts', () => {
     const aim = (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
 
     expect(aim(shift([['unjam_claw', 1]], ['cabinetKey']))).toEqual({
-      id: 'claw_machine_1', prompt: 'JAMMED · [F] Unjam (Job) — Needs the Toolkit', actionable: false,
+      id: 'claw_machine_1', prompt: 'JAMMED · [Hold F] Unjam (Job) — Needs the Toolkit', actionable: false,
     });
-    expect(aim(shift([['unjam_claw', 1]]))?.prompt).toBe('JAMMED · [F] Unjam (Job) — Needs the Cabinet Key');
+    expect(aim(shift([['unjam_claw', 1]]))?.prompt).toBe('JAMMED · [Hold F] Unjam (Job) — Needs the Cabinet Key');
     expect(aim(shift([['unjam_claw', 1]], ['cabinetKey', 'toolkit']))).toEqual({
-      id: 'claw_machine_1', prompt: 'JAMMED · [F] Unjam (Job)', actionable: true,
+      id: 'claw_machine_1', prompt: 'JAMMED · [Hold F] Unjam (Job)', actionable: true,
     });
   });
 });

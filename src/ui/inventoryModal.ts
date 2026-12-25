@@ -13,7 +13,12 @@ export class InventoryModal {
   private root?: HTMLElement;
   private cancel?: () => void;
 
-  mount(container: HTMLElement, view: InventoryView, finish: (id: DisguiseId | null) => void) {
+  mount(
+    container: HTMLElement,
+    view: InventoryView,
+    inventoryKey: string,
+    finish: (id: DisguiseId | null) => void,
+  ) {
     this.unmount();
     const doc = container.ownerDocument;
     const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string) => {
@@ -88,7 +93,7 @@ export class InventoryModal {
     }
 
     this.cancel = () => choose(null);
-    const close = el('button', undefined, 'Close (Esc / I)');
+    const close = el('button', undefined, `Close (Esc / ${inventoryKey})`);
     close.type = 'button';
     close.addEventListener('click', this.cancel);
     panel.append(close);
