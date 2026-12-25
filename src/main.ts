@@ -139,6 +139,7 @@ import {
   slotNumber,
   pickpocketPrompt,
   choosePickpocketTarget,
+  pickpocketTargetEmpty,
   guardLiftOutcome,
   trespassSpotted,
   TRESPASS_TOAST,
@@ -3308,9 +3309,11 @@ async function bootstrap(): Promise<void> {
         // No pickpocketing while escorted. Spec 3.5: the same customer can be lifted
         // until their purse runs dry; an emptied one stays aimed but is not actionable.
         // V3C2 §3.3: guards carry a key; the nearer of a guard and a customer is the target.
+        // R23: one with something to take wins over a nearer empty one.
         if (me && !escort && !currentHit?.actionable) {
           const forward = world.getCamera().getWorldDirection(new Vector3());
-          const customer = npcManager?.findPickpocketTarget(eye, forward, world.getInteractableManager()) ?? null;
+          const customer = npcManager?.findPickpocketTarget(eye, forward, world.getInteractableManager(),
+            (id) => pickpocketTargetEmpty(state, 'customer', id)) ?? null;
           pickpocketTarget = choosePickpocketTarget(
             state,
             customer && {
@@ -3318,7 +3321,7 @@ async function bootstrap(): Promise<void> {
               distracted: customer.distracted,
               distance: Math.hypot(customer.position.x - eye.x, customer.position.z - eye.z),
             },
-            guards?.findPickpocketTarget(eye, forward) ?? null,
+            guards?.findPickpocketTarget(eye, forward, (id) => pickpocketTargetEmpty(state, 'guard', id)) ?? null,
           );
         }
       }
@@ -3364,7 +3367,7 @@ async function bootstrap(): Promise<void> {
       !isOuterDoorId(currentHit.id);
     const rawPrompt =
       mode === 'walking'
-        ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted, pickpocketTarget.empty) : null) ??
+        ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted, pickpocketTarget.empty, pickpocketTarget.kind) : null) ??
           armedPrompt ??
           (escort && escortHit ? escortCabinetPrompt(state.cabinetRecords[escort.slotIndex] ?? 0) : null) ??
           currentHit?.prompt ??

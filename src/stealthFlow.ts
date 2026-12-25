@@ -85,9 +85,15 @@ export class HoldToAct {
   }
 }
 
-/** Spec 3.5: an emptied customer stays the aimed target, but the prompt only says so. */
-export function pickpocketPrompt(distracted: boolean, empty = false): string {
-  if (empty) return 'Their pockets are empty';
+/** Ruling R23: a guard whose key is already lifted this shift. */
+export const GUARD_NO_KEY_PROMPT = 'No key on him';
+
+/**
+ * Spec 3.5: an emptied customer stays the aimed target, but the prompt only
+ * says so; a guard without his key says that instead (R23).
+ */
+export function pickpocketPrompt(distracted: boolean, empty = false, kind: PickpocketTarget['kind'] = 'customer'): string {
+  if (empty) return kind === 'guard' ? GUARD_NO_KEY_PROMPT : 'Their pockets are empty';
   return distracted ? '[Hold E] Pickpocket (Distracted — Easier)' : '[Hold E] Pickpocket';
 }
 
@@ -108,20 +114,32 @@ export interface PickpocketTarget {
 }
 
 /**
- * The nearer of the customer and the guard in reach (V3C2 §3.3). A customer
- * is empty once their purse is; a guard only once his key is lifted this shift.
+ * Nothing to take: a customer once their purse is empty; a guard only once his
+ * key is lifted this shift. The target finders skip these when they can (R23).
+ */
+export function pickpocketTargetEmpty(state: GameState, kind: PickpocketTarget['kind'], id: string): boolean {
+  if (kind === 'guard') return state.security.keysLifted.includes(id);
+  const purse = purseFor(state, id);
+  return !purse || purseEmpty(purse);
+}
+
+/**
+ * The customer or the guard in reach (V3C2 §3.3): ruling R23, one with
+ * something to take wins over an empty one; otherwise the nearer (an empty
+ * target is still aimed at, for its message).
  */
 export function choosePickpocketTarget(
   state: GameState,
   customer: { id: string; distracted: boolean; distance: number } | null,
   guard: { id: string; distance: number } | null,
 ): PickpocketTarget | null {
-  if (guard && (!customer || guard.distance < customer.distance)) {
-    return { kind: 'guard', id: guard.id, distracted: false, empty: state.security.keysLifted.includes(guard.id) };
-  }
-  if (!customer) return null;
-  const purse = purseFor(state, customer.id);
-  return { kind: 'customer', id: customer.id, distracted: customer.distracted, empty: !purse || purseEmpty(purse) };
+  const c: PickpocketTarget | null = customer && { kind: 'customer', id: customer.id,
+    distracted: customer.distracted, empty: pickpocketTargetEmpty(state, 'customer', customer.id) };
+  const g: PickpocketTarget | null = guard && { kind: 'guard', id: guard.id,
+    distracted: false, empty: pickpocketTargetEmpty(state, 'guard', guard.id) };
+  if (!c || !g) return c ?? g;
+  if (c.empty !== g.empty) return c.empty ? g : c;
+  return guard!.distance < customer!.distance ? g : c;
 }
 
 export const GUARD_KEY_LIFTED_TOAST = 'Lifted a security room key.';

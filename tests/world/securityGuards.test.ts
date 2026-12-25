@@ -189,6 +189,23 @@ it('checks behind, facing, distraction and turning', async () => {
   expect(npcs.getCustomers()[0].facing.z).toBeCloseTo(-1);
 });
 
+it('R23: an emptied customer nearer than a lootable one in reach does not hide it', async () => {
+  const world = new InteractableManager();
+  const npcs = await NpcManager.create(new THREE.Scene(), assets, graph, []);
+  const agents = npcs.getAgents();
+  agents.forEach((a, i) => Object.assign(a, { x: 1000 + i * 10, z: -1000 }));
+  // Both facing +Z, ahead of the player: customer_0 at 0.5 m, customer_1 at 1.3 m.
+  Object.assign(agents[0], { x: 0, z: 0, yaw: 0 });
+  Object.assign(agents[1], { x: 0, z: 0.8, yaw: 0 });
+  const find = (isEmpty?: (id: string) => boolean) =>
+    npcs.findPickpocketTarget(eye(-0.5), new THREE.Vector3(0, 0, 1), world, isEmpty)?.id;
+  expect(find()).toBe(agents[0].id);
+  expect(find(id => id === agents[0].id)).toBe(agents[1].id);
+  // Nothing to take from either: the nearest, for the message.
+  expect(find(() => true)).toBe(agents[0].id);
+  expect(find(id => id === agents[1].id)).toBe(agents[0].id);
+});
+
 it('investigates reports without seeing or catching through a closed wall', async () => {
   const { guards, guard, world, caught } = await setup();
   const wall = new THREE.Mesh(new THREE.BoxGeometry(20, 4, .1));
@@ -1471,6 +1488,20 @@ describe('V3C2 desk visits, guard keys and the tail (Task 11)', () => {
     wall.position.set(0, 1.5, -.5);
     world.registerOccluder(wall);
     expect(guards.findPickpocketTarget(eye(-1), ahead)).toBeNull();
+  });
+
+  it('R23: a guard whose key is lifted does not hide one in reach who has his', async () => {
+    const { guards } = await setup();
+    const [first, second] = guards.getAgents();
+    parkOthers(guards);
+    Object.assign(first, { x: 0, z: 0, yaw: 0 });
+    Object.assign(second, { x: 0, z: 0.8, yaw: 0 });
+    const find = (isEmpty?: (id: string) => boolean) =>
+      guards.findPickpocketTarget(eye(-0.5), new THREE.Vector3(0, 0, 1), isEmpty);
+    expect(find()).toEqual({ id: first.id, distance: 0.5 });
+    expect(find(id => id === first.id)?.id).toBe(second.id);
+    expect(find(() => true)?.id).toBe(first.id);
+    expect(find(id => id === second.id)?.id).toBe(first.id);
   });
 
   it('a trespasser seen by a guard is marked wanted', async () => {

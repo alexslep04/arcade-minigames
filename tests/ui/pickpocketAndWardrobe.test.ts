@@ -7,7 +7,9 @@ import type { NpcPocket } from '../../src/sim/types';
 import {
   choosePickpocketTarget,
   GUARD_KEY_LIFTED_TOAST,
+  GUARD_NO_KEY_PROMPT,
   guardLiftOutcome,
+  pickpocketTargetEmpty,
   pickpocketPrompt,
 } from '../../src/stealthFlow';
 import { HudView } from '../../src/ui/hud';
@@ -239,10 +241,29 @@ it('the nearer of a guard and a customer is the target; a guard reads empty only
   const lifted = { ...state, security: { keysLifted: ['guard_1'] } };
   const empty = choosePickpocketTarget(lifted, null, guard)!;
   expect(empty.empty).toBe(true);
-  expect(pickpocketPrompt(empty.distracted, empty.empty)).toBe('Their pockets are empty');
+  // R23: a guard with no key says so, not the customer line.
+  expect(GUARD_NO_KEY_PROMPT).toBe('No key on him');
+  expect(pickpocketPrompt(empty.distracted, empty.empty, empty.kind)).toBe(GUARD_NO_KEY_PROMPT);
+  expect(pickpocketPrompt(false, true, 'customer')).toBe('Their pockets are empty');
+  expect(pickpocketPrompt(false, false, 'guard')).toBe('[Hold E] Pickpocket');
   // A customer with an emptied purse still reads empty.
   const drained = { ...state, purses: state.purses.map((p, i) => i === 0 ? { ...p, cashLeft: 0, ticketsLeft: 0 } : p) };
   expect(choosePickpocketTarget(drained, customer, null)?.empty).toBe(true);
+
+  // R23: a lootable target in reach wins over a nearer empty one; with both empty, the nearer.
+  expect(choosePickpocketTarget(lifted, customer, guard))
+    .toEqual({ kind: 'customer', id: 'customer_0', distracted: true, empty: false });
+  expect(choosePickpocketTarget(drained, { ...customer, distance: 0.8 }, guard))
+    .toEqual({ kind: 'guard', id: 'guard_1', distracted: false, empty: false });
+  const both = { ...drained, security: { keysLifted: ['guard_1'] } };
+  expect(choosePickpocketTarget(both, customer, guard)).toMatchObject({ kind: 'guard', empty: true });
+  expect(choosePickpocketTarget(both, { ...customer, distance: 0.8 }, guard))
+    .toMatchObject({ kind: 'customer', empty: true });
+  // The finders' emptiness tests, as main.ts passes them in.
+  expect(pickpocketTargetEmpty(lifted, 'guard', 'guard_1')).toBe(true);
+  expect(pickpocketTargetEmpty(state, 'guard', 'guard_1')).toBe(false);
+  expect(pickpocketTargetEmpty(drained, 'customer', 'customer_0')).toBe(true);
+  expect(pickpocketTargetEmpty(state, 'customer', 'customer_0')).toBe(false);
 });
 
 it('a failed lift on a guard starts a shakedown at once', () => {

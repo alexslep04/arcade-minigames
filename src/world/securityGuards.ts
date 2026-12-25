@@ -217,22 +217,24 @@ export class SecurityGuardManager {
    * rules: within 2 m, from behind (both facing the same way, the guard ahead)
    * and in line of sight; any mode but pursuing or escorting. The nearest wins.
    */
-  findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3): { id: string; distance: number } | null {
+  findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3,
+    isEmpty: (id: string) => boolean = () => false): { id: string; distance: number } | null {
     const look = forward.clone().setY(0).normalize();
-    let nearest: { id: string; distance: number } | null = null;
-    let range = 2;
+    // Ruling R23: a guard `isEmpty` says has no key only wins when no guard in reach has one.
+    const best: Record<'full' | 'empty', { id: string; distance: number } | null> = { full: null, empty: null };
     for (const g of this.guards) {
       if (g.mode === 'pursuing' || g.mode === 'escorting') continue;
       const offset = new THREE.Vector3(g.x - eye.x, 0, g.z - eye.z);
       const reach = offset.length();
-      if (reach > range || (nearest && reach === range)) continue;
+      const kind = isEmpty(g.id) ? 'empty' : 'full';
+      const current = best[kind];
+      if (reach > 2 || (current && reach >= current.distance)) continue;
       const facing = new THREE.Vector3(Math.sin(g.yaw), 0, Math.cos(g.yaw));
       if (look.dot(facing) <= .2 || offset.dot(facing) <= 0 || offset.dot(look) <= 0 ||
           !this.world.hasLineOfSight(eye, new THREE.Vector3(g.x, 1.65, g.z))) continue;
-      nearest = { id: g.id, distance: reach };
-      range = reach;
+      best[kind] = { id: g.id, distance: reach };
     }
-    return nearest;
+    return best.full ?? best.empty;
   }
 
   /**

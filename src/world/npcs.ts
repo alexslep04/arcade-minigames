@@ -1047,20 +1047,27 @@ export class NpcManager {
     }));
   }
 
-  findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3, world: InteractableManager) {
+  /**
+   * The nearest customer the player can lift from: within 2 m, from behind,
+   * in line of sight. Ruling R23: one `isEmpty` says has nothing left only
+   * wins when no customer in reach has something.
+   */
+  findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3, world: InteractableManager,
+    isEmpty: (id: string) => boolean = () => false) {
     const look = forward.clone().setY(0).normalize();
-    let nearest = null;
-    let range = 2;
+    type Customer = ReturnType<NpcManager['getCustomers']>[number];
+    const best: Record<'full' | 'empty', { customer: Customer; distance: number } | null> = { full: null, empty: null };
     for (const customer of this.getCustomers()) {
       const offset = customer.position.clone().sub(eye).setY(0);
       const distance = offset.length();
-      if (distance > range || (nearest && distance === range) || customer.inStall) continue;
+      const kind = isEmpty(customer.id) ? 'empty' : 'full';
+      const current = best[kind];
+      if (distance > 2 || (current && distance >= current.distance) || customer.inStall) continue;
       if (look.dot(customer.facing) <= .2 || offset.dot(customer.facing) <= 0 ||
           offset.dot(look) <= 0 || !world.hasLineOfSight(eye, customer.position.clone().setY(1.65))) continue;
-      nearest = customer;
-      range = distance;
+      best[kind] = { customer, distance };
     }
-    return nearest;
+    return (best.full ?? best.empty)?.customer ?? null;
   }
 
   /** Returns the id of the first customer who can see `eye`, or null. */
