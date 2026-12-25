@@ -8,7 +8,7 @@ import {
   LOCAL_PLAYER_ID,
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../sim/config';
-import type { GameState, MachineId, ShiftJobsState, StaffState } from '../sim/types';
+import type { GameState, MachineId, ShiftJobsState, StaffState, ToolId } from '../sim/types';
 import type { JobBoardView } from '../ui/jobBoardModel';
 import { JobProps } from './jobProps';
 import {
@@ -3238,9 +3238,9 @@ export class ArcadeWorld {
     this.jobBoardFace.update(view);
   }
 
-  /** Shows each tool on its home spot unless carried; cheap to call every frame. */
-  setToolSpots(staff: StaffState): void {
-    this.toolSpots.sync(staff);
+  /** Shows each tool on its home spot unless carried or stored; cheap to call every frame. */
+  setToolSpots(staff: StaffState, stored: ToolId | null): void {
+    this.toolSpots.sync(staff, stored);
   }
 
   /** Picks up that glass of a glasses job; false if it is already gone. */

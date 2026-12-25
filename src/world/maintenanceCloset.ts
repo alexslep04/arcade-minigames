@@ -26,7 +26,7 @@ type ToolCarried = Pick<StaffState, 'heldTool'>;
 
 /**
  * Each tool's item mesh on its home spot: shown while the tool is on the spot,
- * hidden while carried. `sync` is cheap per frame and writes only on change.
+ * hidden while carried or in the locker. `sync` is cheap per frame and writes only on change.
  */
 export class ToolSpotItems {
   private readonly items = new Map<ToolId, THREE.Object3D>();
@@ -37,9 +37,9 @@ export class ToolSpotItems {
     this.shown.set(tool, item.visible);
   }
 
-  sync(staff: ToolCarried): void {
+  sync(staff: ToolCarried, stored: ToolId | null = null): void {
     for (const [tool, item] of this.items) {
-      const show = staff.heldTool !== tool;
+      const show = staff.heldTool !== tool && stored !== tool;
       if (this.shown.get(tool) === show) continue;
       this.shown.set(tool, show);
       item.visible = show;

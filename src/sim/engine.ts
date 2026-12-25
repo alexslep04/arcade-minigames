@@ -115,6 +115,7 @@ import {
   placeRouletteBet,
   spinRoulette,
 } from './roulette';
+import { applyLocker, createLocker } from './locker';
 import { applyScavenge, createPockets, generateScavenge } from './scavenge';
 import { spinSlots } from './slots';
 import type {
@@ -232,6 +233,7 @@ function createPlayerState(
       jobCashCents: 0,
     },
     pockets: createPockets(),
+    locker: createLocker(),
     blackjack: createInitialBlackjackState(),
     wardrobe: createWardrobe(),
     crime: createCrimeState(),
@@ -490,7 +492,11 @@ function returnEveryonesItems(players: GameState['players']): GameState['players
   return Object.fromEntries(
     Object.entries(players).map(([id, p]) => [
       id,
-      { ...p, staff: { ...returnAllTools(p.staff), jobCashCents: 0 } },
+      {
+        ...p,
+        staff: { ...returnAllTools(p.staff), jobCashCents: 0 },
+        locker: { ...p.locker, tool: null },
+      },
     ]),
   );
 }
@@ -585,6 +591,10 @@ export function dispatch(
     case 'TAKE_TOOL':
     case 'RETURN_TOOL':
       return applyToolAction(state, action);
+
+    case 'LOCKER_STORE':
+    case 'LOCKER_TAKE':
+      return applyLocker(state, action);
 
     case 'JOB_COMPLETE':
     case 'JOB_COLLECT_COIN_BOX':

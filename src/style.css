@@ -2460,6 +2460,10 @@ body {
 .stealth-panel .inventory-equip[disabled] { opacity: 0.55; border-style: dashed; }
 .inventory-hint { flex-basis: 100%; color: #bbc4dc; font-size: 12px; }
 
+/* Your locker: carried beside stored */
+.locker-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.locker-columns > .inventory-section { align-content: start; }
+
 /* Job Board and shift job tracker */
 .job-board-panel { width: min(94vw, 560px); }
 .job-row { display: flex; gap: 10px; text-align: left; }

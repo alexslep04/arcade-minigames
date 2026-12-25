@@ -233,6 +233,12 @@ describe('maintenance closet annex (V3B2)', () => {
       expect(items.mop.visible).toBe(true);
       expect(items.skimmer.visible).toBe(true);
 
+      // A tool in the locker is off its spot too.
+      populated.toolSpots.sync(staff(null), 'mop');
+      expect(items.mop.visible).toBe(false);
+      expect(items.toolkit.visible).toBe(true);
+      populated.toolSpots.sync(staff('toolkit'));
+
       // An unchanged sync never writes visible (a hand-set value survives it).
       items.mop.visible = false;
       populated.toolSpots.sync(staff('toolkit'));

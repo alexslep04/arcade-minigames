@@ -622,7 +622,9 @@ export class InteractableManager {
     }
 
     if (id === 'employee_locker') {
-      return { id, prompt: 'Your Locker', actionable: false };
+      return state.phase === 'shift'
+        ? { id, prompt: '[E] Open Your Locker', actionable: true }
+        : { id, prompt: 'Your Locker — Opens when your shift starts', actionable: false };
     }
 
     // Job props do nothing outside a shift; an empty prompt hides the HUD pill.
@@ -726,6 +728,9 @@ export class InteractableManager {
     // state.phase === 'shift'
     if (isToolSpotId(id)) {
       const tool = toolSpotTool(id);
+      if (state.players[playerId]?.locker.tool === tool) {
+        return { id, prompt: 'In your locker', actionable: false };
+      }
       const carried = state.players[playerId]?.staff.heldTool === tool;
       const reason = carried
         ? returnBlockedReason(state, playerId, tool)

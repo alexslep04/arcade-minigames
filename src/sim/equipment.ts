@@ -79,7 +79,7 @@ export function returnBlockedReason(state: GameState, playerId: PlayerId, tool: 
 
 /** The tools that are off their spots because of this player. */
 export function toolsOut(player: PlayerState): ToolId[] {
-  return player.staff.heldTool ? [player.staff.heldTool] : [];
+  return [player.staff.heldTool, player.locker.tool].filter((tool) => tool !== null);
 }
 
 export function returnAllTools(staff: StaffState): StaffState {
@@ -96,7 +96,7 @@ export function applyToolAction(
   if (state.phase !== 'shift' || !player || player.crime.shakedownActive) return state;
   const taking = action.type === 'TAKE_TOOL';
   if (taking) {
-    if (handsFullReason(state, playerId) !== null) return state;
+    if (player.locker.tool === tool || handsFullReason(state, playerId) !== null) return state;
   } else if (player.staff.heldTool !== tool || returnBlockedReason(state, playerId, tool) !== null) {
     return state;
   }

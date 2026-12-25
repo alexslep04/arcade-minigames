@@ -252,7 +252,7 @@ describe('employee room (V3C)', () => {
     }
   }));
 
-  it.each(['closed', 'open'])('the marked locker is aimable from inside with the door %s and reads "Your Locker"', (doorState) =>
+  it.each(['closed', 'open'])('the marked locker is aimable from inside with the door %s and prompts for the shift only', (doorState) =>
     withArcade((arcade) => {
       const { world, interactables, registered } = arcade;
       if (doorState === 'open') {
@@ -266,10 +266,10 @@ describe('employee room (V3C)', () => {
       const inside = createGuardNavigationGraph().find(n => n.z < -23 && n.x < b.maxX)!;
       const eye = new THREE.Vector3(inside.x, 1.6, inside.z);
       expect(eye.distanceTo(centre)).toBeLessThanOrEqual(3);
-      for (const state of [createInitialState(() => 0.5), shift()]) {
-        expect(interactables.update(aim(eye, centre), state, P))
-          .toEqual({ id: 'employee_locker', prompt: 'Your Locker', actionable: false });
-      }
+      expect(interactables.update(aim(eye, centre), createInitialState(() => 0.5), P)).toEqual(
+        { id: 'employee_locker', prompt: 'Your Locker — Opens when your shift starts', actionable: false });
+      expect(interactables.update(aim(eye, centre), shift(), P))
+        .toEqual({ id: 'employee_locker', prompt: '[E] Open Your Locker', actionable: true });
     }));
 
   it('bench, plant and every nav edge stay clear of the new doorway', () => withArcade(({ interactables, staticBoxes, doors }) => {

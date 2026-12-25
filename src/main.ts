@@ -83,6 +83,8 @@ import type {
 import { BarModal } from './ui/barModal';
 import { HudView } from './ui/hud';
 import { InventoryModal } from './ui/inventoryModal';
+import { LockerModal } from './ui/lockerModal';
+import { buildLockerView } from './ui/lockerModel';
 import { ALL_JOBS_BONUS_QUIP, buildJobBoardView } from './ui/jobBoardModel';
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
@@ -213,6 +215,7 @@ type StealthMode =
   | 'wardrobe'
   | 'shakedown'
   | 'inventory'
+  | 'locker'
   | 'job_board'
   | 'cabinet_panel'
   | 'wiring';
@@ -529,6 +532,7 @@ async function bootstrap(): Promise<void> {
   const pauseMenu = new PauseMenuModal();
   const wardrobeModal = new WardrobeModal();
   const inventoryModal = new InventoryModal();
+  const lockerModal = new LockerModal();
   const jobBoardModal = new JobBoardModal();
   const blackjackView = new BlackjackView(sound);
   const rouletteView = new RouletteView(sound);
@@ -1221,6 +1225,32 @@ async function bootstrap(): Promise<void> {
       (disguiseId, forced) => {
         if (disguiseId && !forced) settleWardrobe(disguiseId);
       },
+    );
+  };
+
+  /** Your locker: each move refreshes the open window. */
+  const openLocker = (): void => {
+    if (mode !== 'walking' || state.phase !== 'shift') return;
+    sound.playUiClick();
+    openStealth<null>(
+      'locker',
+      null,
+      (finish) => ({
+        mount: (container) => lockerModal.mount(
+          container,
+          buildLockerView(state, LOCAL_PLAYER_ID),
+          (direction, item) => {
+            const type = direction === 'store' ? 'LOCKER_STORE' : 'LOCKER_TAKE';
+            const before = state;
+            if (applyAction({ type, playerId: LOCAL_PLAYER_ID, item }) !== before) sound.playUiClick();
+            return buildLockerView(state, LOCAL_PLAYER_ID);
+          },
+          () => finish(null),
+        ),
+        handleEscape: () => lockerModal.handleEscape(),
+        unmount: () => lockerModal.unmount(),
+      }),
+      () => {},
     );
   };
 
@@ -2392,6 +2422,11 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (hitId === 'employee_locker') {
+      openLocker();
+      return;
+    }
+
     // Tool spots: take the tool off its spot, or put the carried one back.
     if (isToolSpotId(hitId)) {
       if (state.phase !== 'shift') return;
@@ -2991,8 +3026,8 @@ async function bootstrap(): Promise<void> {
       world.setCabinetStatus(status.cabinets);
       world.setClawStatus(status.jammedClaws, status.clawJobTargets);
       world.setJobProps(state.jobs);
-      const localStaff = state.players[LOCAL_PLAYER_ID]?.staff;
-      if (localStaff) world.setToolSpots(localStaff);
+      const localPlayer = state.players[LOCAL_PLAYER_ID];
+      if (localPlayer) world.setToolSpots(localPlayer.staff, localPlayer.locker.tool);
       if (state.jobs !== boardJobs || state.machineSlotAssignment !== boardAssignment) {
         boardJobs = state.jobs;
         boardAssignment = state.machineSlotAssignment;

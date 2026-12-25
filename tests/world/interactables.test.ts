@@ -226,6 +226,12 @@ describe('one job item at a time (V3C)', () => {
       { id: 'tool_spot_mop', prompt: '[E] Take Mop — Hand the coins to the manager first', actionable: false });
   });
 
+  it('the spot of a tool in the locker says so and is not actionable', () => {
+    const stored = dispatch(shift([], 'mop'), { type: 'LOCKER_STORE', playerId: P, item: { kind: 'tool' } });
+    expect(spot('mop')(stored)).toEqual({ id: 'tool_spot_mop', prompt: 'In your locker', actionable: false });
+    expect(spot('toolkit')(stored)?.prompt).toBe('[E] Take Toolkit');
+  });
+
   it('the key hook refuses the key while it has coins', () => {
     expect(spot('cabinetKey')(withCoins())).toEqual({
       id: 'tool_spot_cabinetKey',

@@ -110,7 +110,12 @@ class MockElement {
     this.listeners[type].push(cb);
   }
 
+  focus(): void {
+    if (!this.disabled) this.ownerDocument.activeElement = this;
+  }
+
   click(): void {
+    if (this.disabled) return;
     for (const cb of this.listeners['click'] ?? []) {
       cb({ target: this });
     }
@@ -140,6 +145,8 @@ class MockElement {
 }
 
 class MockDocument {
+  activeElement: MockElement | null = null;
+
   createElement(tag: string): MockElement {
     return new MockElement(tag, this);
   }

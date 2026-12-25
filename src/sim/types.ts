@@ -368,10 +368,17 @@ export interface Wallet {
   cashCents: number;
 }
 
+export type LockerItem =
+  | { kind: 'tool' }
+  | { kind: 'wallet'; walletId: string }
+  | { kind: 'plushie' };
+
 export interface PlayerState {
   staff: StaffState;
   /** Small items, kept across shifts until a new run; they never fill your hands. */
   pockets: { wallets: Wallet[]; plushies: number };
+  /** The employee room locker: kept like pockets, and a shakedown never touches it. */
+  locker: { tool: ToolId | null; wallets: Wallet[]; plushies: number };
   wardrobe: {
     unlocked: DisguiseId[];
     equipped: DisguiseId;
@@ -496,6 +503,8 @@ export type Action =
   | { type: 'CABINET_TAMPER'; playerId: PlayerId; slotIndex: number; tamper: TamperAction }
   | { type: 'TAKE_TOOL'; playerId: PlayerId; tool: ToolId }
   | { type: 'RETURN_TOOL'; playerId: PlayerId; tool: ToolId }
+  | { type: 'LOCKER_STORE'; playerId: PlayerId; item: LockerItem }
+  | { type: 'LOCKER_TAKE'; playerId: PlayerId; item: LockerItem }
   | { type: 'JOB_COMPLETE'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_COLLECT_COIN_BOX'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_DELIVER_COIN_BOX'; playerId: PlayerId }
