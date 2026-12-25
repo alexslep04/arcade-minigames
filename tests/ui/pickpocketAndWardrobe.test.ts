@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { PickpocketMinigame } from '../../src/minigames/pickpocket';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
-import { guardKeyZones, pickpocketZones } from '../../src/sim/crime';
+import { PICKPOCKET_BAND_PERCENT, guardKeyZones, pickpocketZones } from '../../src/sim/crime';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { NpcPocket } from '../../src/sim/types';
 import {
@@ -85,7 +85,8 @@ it('labels the zones and widens them for distracted targets', () => {
     expect(track.children.slice(0, 5).map(el => el.textContent)).toEqual(['Busted', '25%', '50%', '25%', 'Busted']);
     expect(track.children[0].style.width).toBe(distracted ? '18%' : '28%');
     expect(track.children[2].style.width).toBe(distracted ? '32%' : '12%');
-    game.update(0.55);
+    // One 0.6 s step: the press counts the last 50 ms swept, 77–84 % (Busted) or 49.5–54 % (centre).
+    game.update(0.6);
     stop();
     expect(finish).toHaveBeenCalledWith(distracted ? 50 : 0);
   }
@@ -221,6 +222,56 @@ it.each([0, 2])('a guard lift shows one tiny key zone at level %i and pays only 
     game.update(seconds);
     stop();
     expect(finish).toHaveBeenCalledExactlyOnceWith(prize);
+  }
+});
+
+/**
+ * Mounts a lift, steps `offset` s, then whole frames at `fps` until the marker
+ * has swept past `pastPercent` on its first pass, and presses Space.
+ */
+function pressAfterCrossing(target: ConstructorParameters<typeof PickpocketMinigame>[1]['target'],
+  markerSpeed: number, fps: number, offset: number, pastPercent: number) {
+  const { host, stop } = setup();
+  const finish = vi.fn();
+  const game = new PickpocketMinigame(mockSound(), { target, stickyFingersLevel: 0 }, finish);
+  game.mount(host);
+  game.update(offset);
+  let position = offset * markerSpeed;
+  while (position < pastPercent) {
+    game.update(1 / fps);
+    position += markerSpeed / fps;
+  }
+  stop();
+  return { finish, position };
+}
+
+it.each([60, 30])('a press lands on any zone the marker crossed this frame, at %i fps (frame-rate independent)', (fps) => {
+  // The guard's 3 % key zone at 140 %/s: about 21 ms of travel, under one 30 fps frame.
+  const guard = guardKeyZones(0);
+  const [keyStart, keyEnd] = [guard.zones[0].end, guard.zones[1].end];
+  let skipped = false;
+  for (const offset of [0, 0.004, 0.01, 0.017, 0.025]) {
+    // Pressed on the frame whose sweep crossed the zone's centre.
+    const { finish, position } = pressAfterCrossing({ kind: 'guard' }, guard.markerSpeed, fps, offset, 50);
+    expect(finish, `offset ${offset}`).toHaveBeenCalledExactlyOnceWith(100);
+    // Some of these frames never drew the marker inside the zone at all.
+    if (position >= keyEnd && position - guard.markerSpeed / fps < keyStart) skipped = true;
+    // A press clearly short of the zone, or clearly past it, takes nothing.
+    expect(pressAfterCrossing({ kind: 'guard' }, guard.markerSpeed, fps, offset, 40).finish).toHaveBeenCalledWith(0);
+    expect(pressAfterCrossing({ kind: 'guard' }, guard.markerSpeed, fps, offset, 60).finish).toHaveBeenCalledWith(0);
+  }
+  if (fps === 30) expect(skipped).toBe(true);
+
+  // Customers alike: leaving the upper 25 % band (56–72 %) for Busted, a press that frame still lifts.
+  const customer = pickpocketZones(false, 0);
+  const pocket = { target: { kind: 'customer' as const, pocket: options.pocket, distracted: false } };
+  const bandEnd = customer.zones[3].end;
+  for (const offset of [0, 0.01, 0.02]) {
+    const { finish, position } = pressAfterCrossing(pocket.target, customer.markerSpeed, fps, offset, bandEnd);
+    expect(position, `offset ${offset}`).toBeGreaterThanOrEqual(bandEnd);
+    expect(finish, `offset ${offset}`).toHaveBeenCalledExactlyOnceWith(PICKPOCKET_BAND_PERCENT);
+    expect(pressAfterCrossing(pocket.target, customer.markerSpeed, fps, offset, bandEnd + 10).finish)
+      .toHaveBeenCalledWith(0);
   }
 });
 
