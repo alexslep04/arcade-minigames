@@ -101,6 +101,7 @@ import {
   type PromptLine,
 } from './cabinetActions';
 import { TOOL_LABELS } from './sim/equipment';
+import { carriesContraband } from './sim/contraband';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -121,12 +122,15 @@ import { WardrobeModal } from './ui/wardrobeModal';
 import {
   HoldToAct,
   clawNoPrizeMessage,
+  clawPrizeToast,
   createStealthSession,
   escortBearingRad,
   escortBlockedToast,
   clockOutConfirm,
   finedEquipment,
   confiscationToast,
+  hudObjective,
+  shakedownToast,
   escortCabinetPrompt,
   escortObjectiveText,
   escortStatus,
@@ -1061,6 +1065,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
     const before = state.players[LOCAL_PLAYER_ID]?.wardrobe.unlocked ?? [];
+    const lockerBefore = state.players[LOCAL_PLAYER_ID]?.locker.disguises.length ?? 0;
     const ticketsBefore = state.tickets;
     applyAction({ type: 'CLAW_WIN_PRIZE', playerId: LOCAL_PLAYER_ID });
     const prize = state.players[LOCAL_PLAYER_ID]?.wardrobe.unlocked.find(
@@ -1068,11 +1073,10 @@ async function bootstrap(): Promise<void> {
     );
     if (prize) {
       sound.playWin();
-      hud.showToast(
-        `PRIZE CLAW: Unlocked ${DISGUISES[prize].icon} ${DISGUISES[prize].name}! Change into it inside any restroom.`,
-        5500,
-      );
-      if (!disguiseTipShown) {
+      const toLocker = (state.players[LOCAL_PLAYER_ID]?.locker.disguises.length ?? 0) > lockerBefore;
+      hud.showToast(clawPrizeToast(prize, toLocker), 5500);
+      // The tip says to change into it, so it waits for a prize you carry.
+      if (!disguiseTipShown && !toLocker) {
         disguiseTipShown = true;
         window.setTimeout(() => {
           const change = keyLabel(keyBindings.changeDisguise);
@@ -1172,7 +1176,7 @@ async function bootstrap(): Promise<void> {
     });
     if (state === before) return;
     if (outcome.shakedown) {
-      startShakedown(guardId);
+      startShakedown(guardId, true);
       return;
     }
     if (outcome.alertGuards) {
@@ -1675,7 +1679,8 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const startShakedown = (guardId: string): void => {
+  /** `guardLift`: a failed lift on this guard started it, and the toast says so first. */
+  const startShakedown = (guardId: string, guardLift = false): void => {
     // A catch closes an open cabinet panel or Dez's window first, settling nothing.
     if (GUARD_LIVE_MODES.has(mode) && stealth?.mode === mode) {
       forfeitStealth();
@@ -1691,6 +1696,8 @@ async function bootstrap(): Promise<void> {
     const ticketsBefore = state.tickets;
     const toolsBefore = player.staff.heldTool ? [player.staff.heldTool] : [];
     const walletsBefore = player.pockets.wallets.length;
+    // The shakedown takes the keys and the Skimmer, and a penalty comes with them.
+    const contraband = { keys: player.pockets.securityKeys.length, penalty: carriesContraband(player) };
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
     if (!caught?.crime.shakedownActive) {
@@ -1703,7 +1710,10 @@ async function bootstrap(): Promise<void> {
     const returnedCash = cashBefore - caught.cashCents;
     const returnedTickets = ticketsBefore - state.tickets;
     sound.playLose();
-    const confiscated = confiscationToast(returnedCash, returnedTickets, toolsBefore, walletsBefore);
+    const confiscated = shakedownToast(
+      guardLift,
+      confiscationToast(returnedCash, returnedTickets, toolsBefore, walletsBefore, contraband),
+    );
     if (confiscated) hud.showToast(confiscated, 5000);
     // The nearest cabinet by the guards' walking distance.
     const playerPos = world.getPlayerPosition();
@@ -2654,6 +2664,7 @@ async function bootstrap(): Promise<void> {
             state.tickets < state.quota,
             clockOutWarnedAt,
             performance.now(),
+            player?.staff.heldTool === 'skimmer',
           );
           clockOutWarnedAt = confirm.warnedAt;
           if (confirm.warning) {
@@ -3379,7 +3390,7 @@ async function bootstrap(): Promise<void> {
         scavengeActions.progress,
       ),
       hint: cabinetLines.length > 0 ? cabinetLines : restroomHint,
-      objective: mode === 'walking' ? escortObjective : null,
+      objective: mode === 'walking' ? hudObjective(escortObjective, state, LOCAL_PLAYER_ID) : null,
       jobs: state.phase === 'shift'
         ? { done: jobsDoneCount(state), total: state.jobs.list.length }
         : null,

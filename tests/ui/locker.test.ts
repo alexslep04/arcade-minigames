@@ -5,6 +5,8 @@ import type { GameState, LockerItem } from '../../src/sim/types';
 import { createStealthSession } from '../../src/stealthFlow';
 import { LockerModal } from '../../src/ui/lockerModal';
 import { buildLockerView } from '../../src/ui/lockerModel';
+import { lockerBlockedReason } from '../../src/sim/locker';
+import { DISGUISE_CARRY_REFUSAL, DISGUISES, UNIFORM_FIRST_REASON } from '../../src/sim/wardrobe';
 import { withTool } from '../sim/testHelpers';
 import { createContainer } from './mockDom';
 
@@ -65,6 +67,95 @@ describe('buildLockerView', () => {
     const stored = dispatch(s, { type: 'LOCKER_STORE', playerId, item: { kind: 'tool' } });
     expect(buildLockerView(stored, playerId).storedToolNote)
       .toBe("A stored tool still counts as not returned: $1.00 from your next shift's starting cash.");
+  });
+});
+
+describe('the locker in V3C2: keys, disguises and the Skimmer', () => {
+  /** Shift 2: a valid and an expired key on you, an expired one stored; trench coat carried, chef hat stored. */
+  function contraband(equipped: 'default' | 'trench_coat' = 'trench_coat'): GameState {
+    const base = empty();
+    const me = base.players[playerId];
+    return {
+      ...base,
+      shift: 2,
+      players: {
+        [playerId]: {
+          ...me,
+          wardrobe: { ...me.wardrobe, unlocked: ['default', 'trench_coat', 'chef_hat'], equipped },
+          pockets: { ...me.pockets, securityKeys: [{ shift: 2 }, { shift: 1 }] },
+          locker: { ...me.locker, disguises: ['chef_hat'], securityKeys: [{ shift: 1 }] },
+        },
+      },
+    };
+  }
+  const coat = `${DISGUISES.trench_coat.icon} ${DISGUISES.trench_coat.name}`;
+  const chef = `${DISGUISES.chef_hat.icon} ${DISGUISES.chef_hat.name}`;
+
+  it('the locker lists keys and disguises with their reasons', () => {
+    const worn = buildLockerView(contraband(), playerId);
+    expect(worn.carrying).toEqual([
+      { item: { kind: 'disguise', disguiseId: 'trench_coat' }, label: coat, blocked: UNIFORM_FIRST_REASON },
+      { item: { kind: 'key', shift: 2 }, label: 'Security Room Key (valid)', blocked: null },
+      { item: { kind: 'key', shift: 1 }, label: 'Security Room Key (expired)', blocked: null },
+    ]);
+    expect(worn.stored).toEqual([
+      { item: { kind: 'disguise', disguiseId: 'chef_hat' }, label: chef, blocked: DISGUISE_CARRY_REFUSAL },
+      { item: { kind: 'key', shift: 1 }, label: 'Security Room Key (expired)', blocked: null },
+    ]);
+
+    // In uniform the coat goes in; then the chef hat can come out.
+    const uniform = contraband('default');
+    expect(buildLockerView(uniform, playerId).carrying[0].blocked).toBeNull();
+    const stored = dispatch(uniform, { type: 'LOCKER_STORE', playerId, item: { kind: 'disguise', disguiseId: 'trench_coat' } });
+    const after = buildLockerView(stored, playerId);
+    expect(after.carrying.map((r) => r.label)).toEqual(['Security Room Key (valid)', 'Security Room Key (expired)']);
+    expect(after.stored.map((r) => [r.label, r.blocked])).toEqual([
+      [chef, null], [coat, null], ['Security Room Key (expired)', null],
+    ]);
+
+    // A key row moves that key.
+    const keyed = dispatch(uniform, { type: 'LOCKER_STORE', playerId, item: { kind: 'key', shift: 2 } });
+    expect(buildLockerView(keyed, playerId).stored.map((r) => r.label))
+      .toEqual([chef, 'Security Room Key (expired)', 'Security Room Key (valid)']);
+  });
+
+  it('refuses, with a reason, to store a disguise that is not the carried one', () => {
+    const s = contraband('default');
+    expect(lockerBlockedReason(s, playerId, 'store', { kind: 'disguise', disguiseId: 'chef_hat' }))
+      .toBe("You're not carrying that disguise");
+    expect(lockerBlockedReason(s, playerId, 'store', { kind: 'disguise', disguiseId: 'neon_shades' }))
+      .toBe("You're not carrying that disguise");
+    expect(lockerBlockedReason(s, playerId, 'store', { kind: 'disguise', disguiseId: 'trench_coat' })).toBeNull();
+  });
+
+  it('notes that a stored Skimmer stays, and keeps the fine note for any other tool', () => {
+    const skimming = withTool(empty(), playerId, 'skimmer');
+    expect(buildLockerView(skimming, playerId).carrying.map((r) => r.label)).toEqual(['Skimmer']);
+    const stored = dispatch(skimming, { type: 'LOCKER_STORE', playerId, item: { kind: 'tool' } });
+    expect(buildLockerView(stored, playerId).storedToolNote).toBe('A stored Skimmer stays here across shifts.');
+    const mop = dispatch(withTool(empty(), playerId, 'mop'), { type: 'LOCKER_STORE', playerId, item: { kind: 'tool' } });
+    expect(buildLockerView(mop, playerId).storedToolNote)
+      .toBe("A stored tool still counts as not returned: $1.00 from your next shift's starting cash.");
+  });
+
+  it('the window shows the rows with Store and Take, blocked ones disabled with their reason', () => {
+    const { container } = createContainer();
+    let state = contraband();
+    const modal = new LockerModal();
+    const move = vi.fn((side: Side, item: LockerItem) => {
+      state = dispatch(state, { type: side === 'store' ? 'LOCKER_STORE' : 'LOCKER_TAKE', playerId, item });
+      return buildLockerView(state, playerId);
+    });
+    modal.mount(container as unknown as HTMLElement, buildLockerView(state, playerId), move, vi.fn());
+    const button = (label: string) => container.findAll((el) => el.tagName === 'BUTTON')
+      .find((b) => b.attributes['aria-label'] === label)!;
+    expect(button(`Store ${coat}`).disabled).toBe(true);
+    expect(button(`Take ${chef}`).disabled).toBe(true);
+    expect(container.textContent).toContain(UNIFORM_FIRST_REASON);
+    expect(container.textContent).toContain(DISGUISE_CARRY_REFUSAL);
+    button('Store Security Room Key (valid)').click();
+    expect(move).toHaveBeenCalledExactlyOnceWith('store', { kind: 'key', shift: 2 });
+    expect(state.players[playerId].locker.securityKeys).toEqual([{ shift: 1 }, { shift: 2 }]);
   });
 });
 

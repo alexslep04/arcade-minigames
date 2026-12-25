@@ -129,6 +129,38 @@ describe('buildFenceView', () => {
     expect(view(stored).buy.map((d) => d.enabled)).toEqual([true, false, true]);
   });
 
+  it('Dez lists each carried key at its price; locker keys are not offered', () => {
+    const base = shift({ pockets: { wallets: [], plushies: 0, securityKeys: [{ shift: 3 }, { shift: 2 }, { shift: 3 }] } });
+    const keyed = withMe({ ...base, shift: 3 }, {
+      locker: { ...base.players[playerId].locker, securityKeys: [{ shift: 1 }] },
+    });
+    const { sell, sellNote } = view(keyed);
+    expect(sell.map((d) => [d.label, d.priceCents, d.enabled])).toEqual([
+      ['Security Room Key (valid)', 200, true],
+      ['Security Room Key (expired)', 100, true],
+      ['Security Room Key (valid)', 200, true],
+    ]);
+    expect(sell.map((d) => d.action)).toEqual([
+      { type: 'FENCE_SELL', item: { kind: 'key', shift: 3 } },
+      { type: 'FENCE_SELL', item: { kind: 'key', shift: 2 } },
+      { type: 'FENCE_SELL', item: { kind: 'key', shift: 3 } },
+    ]);
+    expect(new Set(sell.map((d) => d.key)).size).toBe(3);
+    expect(sellNote).toBeNull();
+    // Each row agrees with the sim, price included; the locker key stays put.
+    for (const deal of sell) {
+      const after = dispatch(keyed, { ...deal.action, playerId, guardSees: false });
+      expect(after.players[playerId].cashCents - keyed.players[playerId].cashCents).toBe(deal.priceCents);
+      expect(after.players[playerId].pockets.securityKeys).toHaveLength(2);
+      expect(after.players[playerId].locker.securityKeys).toEqual([{ shift: 1 }]);
+    }
+    // Only in the locker: nothing to sell.
+    const stored = withMe(keyed, { pockets: { wallets: [], plushies: 0, securityKeys: [] } });
+    expect(view(stored).sell).toEqual([]);
+    // A guard watching refuses the keys too.
+    expect(view(keyed, true).sell.every((d) => !d.enabled && d.reason === FENCE_REFUSAL)).toBe(true);
+  });
+
   it('greets with one of four lines by shift number', () => {
     const lines = [1, 2, 3, 4, 5].map((n) => view({ ...shift(), shift: n }).line);
     expect(new Set(lines.slice(0, 4)).size).toBe(4);
@@ -321,6 +353,16 @@ describe('the fence window', () => {
     t.press(0, 5);
     t.press(0, 6);
     expect(held()).toEqual([0, 0]);
+  });
+
+  it('a double click on a key row sells one key, not the row that moves into its place', () => {
+    const t = open(shift({ pockets: { wallets: [], plushies: 1, securityKeys: [{ shift: 1 }, { shift: 1 }] } }));
+    expect(t.deals().map((b) => b.textContent)).toEqual(['Sell $2.00', 'Sell $2.00', 'Sell $2.00']);
+    // The second identical key row: whichever key goes, the plushie must not.
+    t.press(1, 1);
+    t.press(1, 2);
+    expect(t.me().pockets.securityKeys).toHaveLength(1);
+    expect(t.me().pockets.plushies).toBe(1);
   });
 
   it('a third quick click after a purchase buys the next item', () => {

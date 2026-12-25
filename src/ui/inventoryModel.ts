@@ -1,6 +1,9 @@
 import { PLUSHIE_PRICE_CENTS, UPGRADES } from '../sim/config';
 import { TOOL_LABELS } from '../sim/equipment';
-import type { DisguiseId, GameState, JobStatus, PlayerId, PlayerState, ToolId, UpgradeId, Wallet } from '../sim/types';
+import { isKeyValid } from '../sim/contraband';
+import type {
+  DisguiseId, GameState, JobStatus, PlayerId, PlayerState, SecurityKey, ToolId, UpgradeId, Wallet,
+} from '../sim/types';
 import { carriedDisguise, DISGUISES, wearableDisguises } from '../sim/wardrobe';
 import { buildJobBoardView } from './jobBoardModel';
 
@@ -20,9 +23,11 @@ export interface InventoryView {
   disguisesInLocker: number;
   /** The one held tool, if any. */
   tools: { id: ToolId; label: string; value: string }[];
-  /** Carried wallets and plushies; what is in the locker is not listed. */
+  /** Carried wallets, security room keys and plushies; what is in the locker is not listed. */
   pockets: {
     wallets: { id: string; label: string; canEmpty: boolean }[];
+    /** One label per carried key. */
+    keys: string[];
     /** Where, or before a shift when, a wallet can be used. */
     walletHint: string;
     plushies: number;
@@ -41,7 +46,7 @@ const TOOL_VALUES: Record<ToolId, string> = {
   cabinetKey: 'Opens panels and pulls hoppers — return to the hook',
   toolkit: 'Repairs and unjams — return to the closet',
   mop: 'Cleans spills — return to the closet',
-  skimmer: 'Empties coin boxes into your pocket — return to the closet',
+  skimmer: "Empties coin boxes into your pocket — contraband if you're caught",
 };
 
 /**
@@ -60,6 +65,11 @@ export function restroomChangeHint(
 /** A carried wallet, with what is inside. */
 export function walletLabel(wallet: Wallet): string {
   return `Lost Wallet — ${cash(wallet.cashCents)} inside`;
+}
+
+/** A security room key opens the door only in the shift it was lifted. */
+export function securityKeyLabel(key: SecurityKey, shift: number): string {
+  return `Security Room Key (${isKeyValid(key, shift) ? 'valid' : 'expired'})`;
 }
 
 /** The Inventory's one row for all carried plushies. */
@@ -115,6 +125,7 @@ export function buildInventoryView(
     label: walletLabel(wallet),
     canEmpty: state.phase === 'shift',
   }));
+  const keys = pockets.securityKeys.map((key) => securityKeyLabel(key, state.shift));
   return {
     items,
     jobs,
@@ -122,11 +133,13 @@ export function buildInventoryView(
     pockets: {
       wallets,
       walletHint: state.phase === 'shift' ? WALLET_RETURN_HINT : WALLET_WAIT_HINT,
+      keys,
       plushies: pockets.plushies,
     },
     empty:
       tools.length === 0 &&
       wallets.length === 0 &&
+      keys.length === 0 &&
       pockets.plushies <= 0 &&
       !hasHotLoot &&
       staff.overrideCards <= 0 &&

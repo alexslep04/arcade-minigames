@@ -1,9 +1,12 @@
 /** Pure view model for Dez's sell and buy window (no DOM, no three). */
-import { FENCE_CARD_PRICE_CENTS, PLUSHIE_PRICE_CENTS } from '../sim/config';
+import {
+  FENCE_CARD_PRICE_CENTS, KEY_PRICE_EXPIRED_CENTS, KEY_PRICE_VALID_CENTS, PLUSHIE_PRICE_CENTS,
+} from '../sim/config';
+import { isKeyValid } from '../sim/contraband';
 import { fenceRefusal, fenceStock } from '../sim/fence';
 import type { Action, DisguiseId, GameState, PlayerId } from '../sim/types';
 import { carriedDisguise, DISGUISE_CARRY_REFUSAL, DISGUISES } from '../sim/wardrobe';
-import { plushieRow, walletLabel } from './inventoryModel';
+import { plushieRow, securityKeyLabel, walletLabel } from './inventoryModel';
 
 type WithoutContext<T> = T extends unknown ? Omit<T, 'playerId' | 'guardSees'> : never;
 /** A deal as the window knows it; who makes it and who is watching are added when it is struck. */
@@ -57,6 +60,15 @@ export function buildFenceView(state: GameState, playerId: PlayerId, guardSees: 
     wallet.id, walletLabel(wallet), state.fence.walletPriceCents,
     { type: 'FENCE_SELL', item: { kind: 'wallet', walletId: wallet.id } },
   ));
+  // One row per pocket key; the locker's are not for sale. Any sale renames every
+  // key row, so the window treats the clicked row as gone whichever of two equal
+  // keys the sim took, and a double click cannot take the row that slides up.
+  const keys = pockets.securityKeys;
+  keys.forEach((key, i) => sell.push(deal(
+    `key_${i}_of_${keys.length}`, securityKeyLabel(key, state.shift),
+    isKeyValid(key, state.shift) ? KEY_PRICE_VALID_CENTS : KEY_PRICE_EXPIRED_CENTS,
+    { type: 'FENCE_SELL', item: { kind: 'key', shift: key.shift } },
+  )));
   if (pockets.plushies > 0) {
     sell.push(deal('plushie', plushieRow(pockets.plushies).label, PLUSHIE_PRICE_CENTS,
       { type: 'FENCE_SELL', item: { kind: 'plushie' } }));

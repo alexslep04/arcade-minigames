@@ -84,7 +84,7 @@ describe('buildInventoryView', () => {
       [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and pulls hoppers — return to the hook' }],
       [{ id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the closet' }],
       [{ id: 'mop', label: 'Mop', value: 'Cleans spills — return to the closet' }],
-      [{ id: 'skimmer', label: 'Skimmer', value: 'Empties coin boxes into your pocket — return to the closet' }],
+      [{ id: 'skimmer', label: 'Skimmer', value: "Empties coin boxes into your pocket — contraband if you're caught" }],
     ]);
   });
 
@@ -429,6 +429,28 @@ describe('Pockets (V3C)', () => {
     empties[1].click();
     expect(finish).toHaveBeenCalledExactlyOnceWith({ kind: 'empty', walletId: 'wallet_1_1' });
     expect(container.children).toHaveLength(0);
+  });
+
+  it('the Inventory lists carried keys under Pockets', () => {
+    const state = bare();
+    state.shift = 2;
+    state.players[LOCAL_PLAYER_ID].pockets.securityKeys = [{ shift: 2 }, { shift: 1 }];
+    state.players[LOCAL_PLAYER_ID].locker.securityKeys = [{ shift: 1 }];
+    expect(view(state).pockets.keys).toEqual(['Security Room Key (valid)', 'Security Room Key (expired)']);
+    expect(view(state).empty).toBe(false);
+    const { container, headings } = mount(state);
+    expect(headings()).toContain('Pockets');
+    const pockets = container.findAll(el => el.classList.contains('inventory-section'))
+      .find(el => el.children[0].textContent === 'Pockets')!;
+    expect(pockets.findAll(el => el.classList.contains('inventory-row')).map(el => el.textContent))
+      .toEqual(['Security Room Key (valid)', 'Security Room Key (expired)']);
+    // A key is only listed: nothing to press.
+    expect(pockets.findAll(el => el.tagName === 'BUTTON')).toEqual([]);
+    // Keys in the locker only: nothing in the pockets.
+    state.players[LOCAL_PLAYER_ID].pockets.securityKeys = [];
+    expect(view(state).pockets.keys).toEqual([]);
+    expect(view(state).empty).toBe(true);
+    expect(mount(state).headings()).not.toContain('Pockets');
   });
 
   it('Escape still closes with null and Close keeps the focus', () => {

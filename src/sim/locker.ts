@@ -13,11 +13,15 @@ export function createLocker(): PlayerState['locker'] {
   return { tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [] };
 }
 
+/** Why a disguise other than the carried one cannot be stored. */
+export const NOT_CARRYING_DISGUISE_REASON = "You're not carrying that disguise";
+
 /** Only the carried disguise goes in, and only in uniform; one comes out only with none carried. */
 function disguiseBlockedReason(player: PlayerState, direction: LockerDirection, id: DisguiseId): string | null {
   const carried = carriedDisguise(player);
   if (direction === 'take') return carried === null ? null : DISGUISE_CARRY_REFUSAL;
-  return carried === id && player.wardrobe.equipped !== 'default' ? UNIFORM_FIRST_REASON : null;
+  if (carried !== id) return NOT_CARRYING_DISGUISE_REASON;
+  return player.wardrobe.equipped !== 'default' ? UNIFORM_FIRST_REASON : null;
 }
 
 /** Why moving `item` that way is refused, or null when nothing stands in the way. */

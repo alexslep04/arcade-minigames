@@ -1,8 +1,9 @@
 /** Pure view model for the locker window (no DOM, no three). */
 import { heldItem, MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS } from '../sim/equipment';
 import { lockerBlockedReason, type LockerDirection } from '../sim/locker';
-import type { GameState, LockerItem, PlayerId, PlayerState } from '../sim/types';
-import { cash, plushieRow, walletLabel } from './inventoryModel';
+import type { DisguiseId, GameState, LockerItem, PlayerId, PlayerState } from '../sim/types';
+import { carriedDisguise, DISGUISES } from '../sim/wardrobe';
+import { cash, plushieRow, securityKeyLabel, walletLabel } from './inventoryModel';
 import { describeHeld } from './toolbarModel';
 
 export interface LockerRow {
@@ -16,29 +17,53 @@ export interface LockerRow {
 export interface LockerView {
   carrying: LockerRow[];
   stored: LockerRow[];
-  /** What a stored tool costs at the end of the shift, or null when none is stored. */
+  /** What becomes of a stored tool at the end of the shift, or null when none is stored. */
   storedToolNote: string | null;
   /** Nothing carried and nothing stored. */
   empty: boolean;
 }
 
+type Row = { item: LockerItem; label: string };
+
+function disguiseRow(disguiseId: DisguiseId): Row {
+  const { icon, name } = DISGUISES[disguiseId];
+  return { item: { kind: 'disguise', disguiseId }, label: `${icon} ${name}` };
+}
+
+/** Wallets, then keys (one row each), then the plushies. */
 function pocketRows(
-  { wallets, plushies }: PlayerState['pockets'],
-): { item: LockerItem; label: string }[] {
-  const rows: { item: LockerItem; label: string }[] = wallets.map((wallet) => (
+  { wallets, plushies, securityKeys }: Pick<PlayerState['pockets'], 'wallets' | 'plushies' | 'securityKeys'>,
+  shift: number,
+): Row[] {
+  const rows: Row[] = wallets.map((wallet) => (
     { item: { kind: 'wallet', walletId: wallet.id }, label: walletLabel(wallet) }
   ));
+  for (const key of securityKeys) {
+    rows.push({ item: { kind: 'key', shift: key.shift }, label: securityKeyLabel(key, shift) });
+  }
   if (plushies > 0) rows.push({ item: { kind: 'plushie' }, label: plushieRow(plushies).label });
   return rows;
 }
 
+function storedToolNote(tool: PlayerState['locker']['tool']): string | null {
+  if (!tool) return null;
+  if (tool === 'skimmer') return 'A stored Skimmer stays here across shifts.';
+  return `A stored tool still counts as not returned: ${cash(MISSING_EQUIPMENT_FINE_CENTS)} from your next shift's starting cash.`;
+}
+
 export function buildLockerView(state: GameState, playerId: PlayerId): LockerView {
-  const { pockets, locker } = state.players[playerId];
+  const player = state.players[playerId];
+  const { pockets, locker } = player;
   const row = (direction: LockerDirection) =>
-    ({ item, label }: { item: LockerItem; label: string }): LockerRow =>
+    ({ item, label }: Row): LockerRow =>
       ({ item, label, blocked: lockerBlockedReason(state, playerId, direction, item) });
 
-  const carrying = pocketRows(pockets).map(row('store'));
+  // Only the carried disguise can go in: the locker's own are listed on its side.
+  const carried = carriedDisguise(player);
+  const carrying = [
+    ...(carried ? [disguiseRow(carried)] : []),
+    ...pocketRows(pockets, state.shift),
+  ].map(row('store'));
   const held = heldItem(state, playerId);
   if (held?.kind === 'tool') {
     carrying.unshift(row('store')({ item: { kind: 'tool' }, label: describeHeld(held) }));
@@ -50,14 +75,15 @@ export function buildLockerView(state: GameState, playerId: PlayerId): LockerVie
     });
   }
 
-  const stored = pocketRows(locker).map(row('take'));
-  if (locker.tool) stored.unshift(row('take')({ item: { kind: 'tool' }, label: TOOL_LABELS[locker.tool] }));
+  const stored = [
+    ...(locker.tool ? [{ item: { kind: 'tool' } as const, label: TOOL_LABELS[locker.tool] }] : []),
+    ...locker.disguises.map(disguiseRow),
+    ...pocketRows(locker, state.shift),
+  ].map(row('take'));
   return {
     carrying,
     stored,
-    storedToolNote: locker.tool
-      ? `A stored tool still counts as not returned: ${cash(MISSING_EQUIPMENT_FINE_CENTS)} from your next shift's starting cash.`
-      : null,
+    storedToolNote: storedToolNote(locker.tool),
     empty: carrying.length === 0 && stored.length === 0,
   };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   HoldToAct,
   clawNoPrizeMessage,
+  clawPrizeToast,
   PICKPOCKET_HOLD_SECONDS,
   createStealthSession,
   ESCORT_FLEE_DISTANCE_M,
@@ -30,6 +31,10 @@ import {
   tamperOutcome,
   tamperSuccessToast,
   jobCompletionToast,
+  GUARD_LIFT_BUSTED_TOAST,
+  hudObjective,
+  shakedownToast,
+  TAIL_OBJECTIVE_TEXT,
 } from '../../src/stealthFlow';
 import { LOCAL_PLAYER_ID, MACHINE_SCORE_PROFILES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
@@ -225,6 +230,15 @@ describe('clawNoPrizeMessage', () => {
   it('says Forfeited for a back-out and slipped for a real miss', () => {
     expect(clawNoPrizeMessage(true)).toBe('Prize Claw forfeited. The machine keeps your 150 Tickets.');
     expect(clawNoPrizeMessage(false)).toBe('The claw slipped... no prize this time.');
+  });
+});
+
+describe('clawPrizeToast', () => {
+  it('says where the prize went', () => {
+    expect(clawPrizeToast('trench_coat', false))
+      .toBe('PRIZE CLAW: Unlocked 🧥 Suspicious Trench Coat & Fedora! Change into it inside any restroom.');
+    expect(clawPrizeToast('trench_coat', true))
+      .toBe('PRIZE CLAW: Unlocked 🧥 Suspicious Trench Coat & Fedora! It went to your locker.');
   });
 });
 
@@ -517,5 +531,88 @@ describe('confiscationToast', () => {
   it('confiscationToast names returned tools', () => {
     const tools = 'Security took back your Cabinet Key and Skimmer.';
     expect(confiscationToast(0, 0, ['cabinetKey', 'skimmer'])).toBe(tools);
+  });
+});
+
+describe('V3C2 contraband copy', () => {
+  it('the shakedown toast names keys and the penalty', () => {
+    const keys = (keys: number, penalty: boolean) => confiscationToast(0, 0, [], 0, { keys, penalty });
+    expect(keys(1, true)).toBe(
+      'Security took 1 security room key. Next shift: half your starting cash, and a guard on your tail.',
+    );
+    expect(keys(2, true)).toBe(
+      'Security took 2 security room keys. Next shift: half your starting cash, and a guard on your tail.',
+    );
+    expect(keys(0, false)).toBeNull();
+    // The Skimmer alone: named with the tools, then the penalty.
+    expect(confiscationToast(200, 48, ['skimmer'], 1, { keys: 1, penalty: true })).toBe(
+      'Security confiscated your stolen loot: $2.00 and 48 Tickets returned. Security took 1 lost wallet. ' +
+      'Security took back your Skimmer. Security took 1 security room key. ' +
+      'Next shift: half your starting cash, and a guard on your tail.',
+    );
+    // The default keeps the V3C toast as it was.
+    expect(confiscationToast(0, 0, ['mop'])).toBe('Security took back your Mop.');
+  });
+
+  it("a failed guard lift leads the shakedown toast with why", () => {
+    expect(GUARD_LIFT_BUSTED_TOAST).toBe("Busted lifting a guard's key!");
+    expect(shakedownToast(true, 'Security took back your Mop.'))
+      .toBe("Busted lifting a guard's key! Security took back your Mop.");
+    expect(shakedownToast(true, null)).toBe(GUARD_LIFT_BUSTED_TOAST);
+    expect(shakedownToast(false, 'Security took back your Mop.')).toBe('Security took back your Mop.');
+    expect(shakedownToast(false, null)).toBeNull();
+  });
+
+  it('the HUD objective reads the tail line during a penalty shift, and the escort line wins', () => {
+    expect(TAIL_OBJECTIVE_TEXT).toBe('A guard is tailing you this shift');
+    const state = createInitialState(() => 0.5);
+    state.phase = 'shift';
+    expect(hudObjective(null, state, LOCAL_PLAYER_ID)).toBeNull();
+    state.players[LOCAL_PLAYER_ID].penalty = { pendingNextShift: false, activeThisShift: true };
+    expect(hudObjective(null, state, LOCAL_PLAYER_ID)).toEqual({ text: TAIL_OBJECTIVE_TEXT, bearingRad: null });
+    const escort = { text: 'Walk to Snake — Security is watching', bearingRad: 0.5 };
+    expect(hudObjective(escort, state, LOCAL_PLAYER_ID)).toBe(escort);
+    // Only during the shift: the report and the next pre-shift show nothing.
+    state.phase = 'report';
+    expect(hudObjective(null, state, LOCAL_PLAYER_ID)).toBeNull();
+    state.phase = 'pre_shift';
+    expect(hudObjective(null, state, LOCAL_PLAYER_ID)).toBeNull();
+    // A penalty still to come is not this shift's.
+    state.phase = 'shift';
+    state.players[LOCAL_PLAYER_ID].penalty = { pendingNextShift: true, activeThisShift: false };
+    expect(hudObjective(null, state, LOCAL_PLAYER_ID)).toBeNull();
+  });
+
+  it('the clock-out warns once about the Skimmer, and a second press goes through', () => {
+    const SKIMMER = 'Clocking out with the Skimmer gets it confiscated: next shift your starting cash is halved ' +
+      'and a guard tails you. Press [E] on the manager again to clock out anyway.';
+    const first = clockOutConfirm([], false, null, 1000, true);
+    expect(first).toEqual({ warning: SKIMMER, warnedAt: { reason: 'contraband', ms: 1000 } });
+    expect(formatPrompt(first.warning!, { ...DEFAULT_KEY_BINDINGS, interact: 'KeyQ' }))
+      .toContain('Press [Q] on the manager again');
+    expect(clockOutConfirm([], false, first.warnedAt, 1000 + CLOCK_OUT_CONFIRM_MS, true))
+      .toEqual({ warning: null, warnedAt: null });
+    // Too late: it warns again.
+    expect(clockOutConfirm([], false, first.warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS, true).warning).toBe(SKIMMER);
+    // Not holding it: no warning.
+    expect(clockOutConfirm([], false, null, 1000, false)).toEqual({ warning: null, warnedAt: null });
+    // Below quota the run ends anyway: only that warning.
+    expect(clockOutConfirm([], true, null, 1000, true).warnedAt?.reason).toBe('endsRun');
+  });
+
+  it('with the Skimmer in hand and a tool in the locker, each warning is given once, in turn', () => {
+    const mop = clockOutConfirm(['mop'], false, null, 1000, true);
+    expect(mop.warning).toContain('Return the Mop first');
+    expect(mop.warnedAt).toEqual({ reason: 'equipment', ms: 1000 });
+    const skimmer = clockOutConfirm(['mop'], false, mop.warnedAt, 2000, true);
+    expect(skimmer.warning).toContain('Clocking out with the Skimmer');
+    expect(skimmer.warnedAt).toEqual({ reason: 'contraband', ms: 2000 });
+    expect(clockOutConfirm(['mop'], false, skimmer.warnedAt, 3000, true)).toEqual({ warning: null, warnedAt: null });
+    // Too late for the second: back to the first.
+    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS, true).warnedAt?.reason)
+      .toBe('equipment');
+    // A Skimmer picked up after the equipment warning is still warned about.
+    const tools = clockOutConfirm(['mop'], false, null, 1000, false);
+    expect(clockOutConfirm(['mop'], false, tools.warnedAt, 2000, true).warnedAt?.reason).toBe('contraband');
   });
 });
