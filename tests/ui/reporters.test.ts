@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   REPORT_ARRIVE_RADIUS_M,
   REPORT_TIMEOUT_SECONDS,
   REPORT_WITNESS_TOAST,
   clearReports,
+  dropReports,
   queueReport,
   stepReports,
   tamperReported,
@@ -102,15 +103,25 @@ describe('witness reporters (spec 4.4)', () => {
     ]);
   });
 
-  it('cleared on teardown: a report queued before clearReports() never lands', () => {
+  it('cleared on teardown: dropReports cancels every reporter once and a report queued before it never lands', () => {
     let reports = queueReport([], 'customer_1', 'default', at);
-    reports = clearReports();
-    expect(reports).toEqual([]);
-    // Nothing left to land, near a guard or past the timeout.
-    const after = stepReports(reports, 30, () => 0);
-    expect(after.landed).toEqual([]);
-    expect(after.pending).toEqual([]);
-    const { landed } = run(reports, 30, 0.5, () => 0);
-    expect(landed).toEqual([]);
+    reports = queueReport(reports, 'customer_2', 'trench_coat', { x: 0, z: 0 });
+    // A half-walked report: it would land on the very next step near a guard.
+    reports = stepReports(reports, 10, () => null).pending;
+    expect(stepReports(reports, 0.1, () => 0).landed).toHaveLength(2);
+
+    const cancel = vi.fn();
+    const dropped = dropReports(reports, cancel);
+    expect(dropped).toEqual([]);
+    expect(cancel.mock.calls).toEqual([['customer_1'], ['customer_2']]);
+    // Nothing the drop saw lands afterwards, by a guard or past the timeout.
+    expect(stepReports(dropped, 30, () => 0)).toEqual({ pending: [], landed: [] });
+    expect(run(dropped, 30, 0.5, () => 0).landed).toEqual([]);
+    // The input list itself is not mutated, and an empty drop cancels nothing.
+    expect(reports).toHaveLength(2);
+    const none = vi.fn();
+    expect(dropReports([], none)).toEqual([]);
+    expect(none).not.toHaveBeenCalled();
+    expect(clearReports()).toEqual([]);
   });
 });

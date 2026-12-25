@@ -140,6 +140,7 @@ import {
 import {
   REPORT_WITNESS_TOAST,
   clearReports,
+  dropReports,
   queueReport,
   stepReports,
   tamperReported,
@@ -1364,14 +1365,16 @@ async function bootstrap(): Promise<void> {
 
   /**
    * Spec 4.4: witness `npcId` walks to the nearest guard to report the outfit
-   * worn now; it lands in stepPendingReports.
+   * worn now; it lands in stepPendingReports. False (nothing queued) when the
+   * NPC cannot set off.
    */
-  const startReporter = (npcId: string, eye: Vector3): void => {
+  const startReporter = (npcId: string, eye: Vector3): boolean => {
     const outfit = state.players[LOCAL_PLAYER_ID]?.wardrobe.equipped;
     const npc = npcManager?.getAgent(npcId);
-    if (!outfit || !npc) return;
-    npcManager?.startReport(npcId, nearestGuardXZ(npc.x, npc.z) ?? { x: npc.x, z: npc.z });
+    if (!outfit || !npc || !npcManager) return false;
+    if (!npcManager.startReport(npcId, nearestGuardXZ(npc.x, npc.z) ?? { x: npc.x, z: npc.z })) return false;
     pendingReports = queueReport(pendingReports, npcId, outfit, { x: eye.x, z: eye.z });
+    return true;
   };
 
   /** Ages reports in flight; a landed one flags its outfit and sends the guards to the scene. */
@@ -1393,10 +1396,7 @@ async function bootstrap(): Promise<void> {
   };
 
   /** Shift end, run restart or a catch: reports in flight never land. */
-  const dropReports = (): void => {
-    for (const report of pendingReports) npcManager?.cancelReport(report.npcId);
-    pendingReports = clearReports();
-  };
+  const cancelReporter = (npcId: string): void => npcManager?.cancelReport(npcId);
 
   /** A finished tamper hold: the one-rule witness check runs only if the sim took the action. */
   const settleTamper = (tamper: TamperAction, slot: number): void => {
@@ -1412,13 +1412,14 @@ async function bootstrap(): Promise<void> {
     }
     const witnessId = findCustomerWitness(eye);
     const guardSees = guards?.hasLineOfSight(eye) ?? false;
-    // A guard's line of sight is immediate; a customer alone walks off to report.
-    const outcome = tamperOutcome(legitimate, guardSees);
+    // A customer alone walks off to report. A guard's line of sight is
+    // immediate, as is a witness that cannot set off (the instant rule).
+    const reported = witnessId !== null && tamperReported(legitimate, guardSees, true) &&
+      startReporter(witnessId, eye);
+    const outcome = tamperOutcome(legitimate, guardSees || (witnessId !== null && !reported));
     if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
     if (outcome.alertGuards) guards?.alert(eye);
     if (outcome.markWanted && witnessId) npcManager?.turnToward(witnessId, eye);
-    const reported = tamperReported(legitimate, guardSees, witnessId !== null);
-    if (reported && witnessId !== null) startReporter(witnessId, eye);
     const warning = outcome.toast ?? (reported ? REPORT_WITNESS_TOAST : null);
     if (warning) {
       sound.playLose();
@@ -1537,7 +1538,7 @@ async function bootstrap(): Promise<void> {
     }
     // A catch drops any armed panel action and any report in flight, whether or not an escort follows.
     clearPanelInput();
-    dropReports();
+    pendingReports = dropReports(pendingReports, cancelReporter);
     const returnedCash = cashBefore - caught.cashCents;
     const returnedTickets = ticketsBefore - state.tickets;
     sound.playLose();
@@ -1618,7 +1619,7 @@ async function bootstrap(): Promise<void> {
     forfeitEscort();
     pickpocketHold.cancel();
     clearPanelInput();
-    dropReports();
+    pendingReports = dropReports(pendingReports, cancelReporter);
     clockOutWarnedAt = null;
     pickpocketTarget = null;
     guards?.clearPursuit();
@@ -1744,7 +1745,7 @@ async function bootstrap(): Promise<void> {
     forfeitEscort();
     pickpocketHold.cancel();
     clearPanelInput();
-    dropReports();
+    pendingReports = dropReports(pendingReports, cancelReporter);
     clockOutWarnedAt = null;
     pickpocketTarget = null;
     unmountActiveMinigame();

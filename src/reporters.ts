@@ -57,7 +57,23 @@ export function stepReports(
   return { pending, landed };
 }
 
-/** Teardown (shift end, run restart, catch): every report in flight is dropped. */
 export function clearReports(): PendingReport[] {
   return [];
+}
+
+/**
+ * Teardown (shift end, run restart, catch): cancels each in-flight reporter
+ * once and drops every report, so none of them can land afterwards.
+ */
+export function dropReports(
+  reports: readonly PendingReport[],
+  cancel: (npcId: string) => void,
+): PendingReport[] {
+  const cancelled = new Set<string>();
+  for (const { npcId } of reports) {
+    if (cancelled.has(npcId)) continue;
+    cancelled.add(npcId);
+    cancel(npcId);
+  }
+  return clearReports();
 }
