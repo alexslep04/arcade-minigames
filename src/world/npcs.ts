@@ -17,7 +17,6 @@ import {
   type CasinoSeatSpot,
   type SeatOccupancy,
 } from './casinoSeats';
-import { BAR_SEAT_IDS } from './tokenTapLounge';
 
 /**
  * `gambling`: sitting or standing at a casino spot, or at a Token Tap bar or
@@ -61,8 +60,8 @@ export interface NpcRestroomContext {
 }
 
 /**
- * Spec 3.8: what a customer needs to gamble in a Lucky Lounge seat. Spots
- * whose id is in BAR_SEAT_IDS are the Token Tap bar and lounge seats (spec 4.8).
+ * Spec 3.8: what a customer needs to gamble in a Lucky Lounge seat. Spots of
+ * kind `stool` or `couch` are the Token Tap bar and lounge seats (spec 4.8).
  */
 export interface NpcCasinoContext {
   occupancy: SeatOccupancy;
@@ -102,8 +101,8 @@ export interface NpcAgentState {
 export const CUSTOMER_NPC_COUNT = 26;
 /** Spec 4.8: chance a customer picking its next destination heads for a free bar or lounge seat. */
 export const BAR_VISIT_CHANCE = 0.25;
-const BAR_SEAT_ID_SET: ReadonlySet<string> = new Set(BAR_SEAT_IDS);
-const isBarSeat = (spot: CasinoSeatSpot) => BAR_SEAT_ID_SET.has(spot.id);
+/** Token Tap bar stools and lounge couch seats; every other spot is a casino spot. */
+const isBarSeat = (spot: CasinoSeatSpot) => spot.kind === 'couch' || spot.kind === 'stool';
 
 /** Seeded bar visit length: 20–45 s. */
 export function rollBarVisitSeconds(rng: () => number): number {

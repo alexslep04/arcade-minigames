@@ -1543,6 +1543,12 @@ describe('V3B2 bar visits and 26 customers (Task 9)', () => {
     const casinoOnly = idle(nodes, 'npc-casino');
     stepNpcAgent(casinoOnly, 0.1, nodes, SAMPLE_SPOTS, null, undefined, () => 0, undefined, full);
     expect(casinoOnly.targetSeatId).toBe('slots_3');
+    // Bar seats are classified by kind, so a fifth stool is still a bar seat.
+    const fifth = barStoolSeatSpots(TOKEN_TAP_BAR_LAYOUT.stoolX, [9.8, 11.0, 13.0, 14.2, 15.4])[4];
+    const extra = { occupancy: new SeatOccupancy(), spots: [...CASINO, fifth] };
+    const stoolGoer = idle(nodes, 'npc-fifth');
+    stepNpcAgent(stoolGoer, 0.1, nodes, SAMPLE_SPOTS, null, undefined, rolls([0, 0], 0.5), undefined, extra);
+    expect(stoolGoer.targetSeatId).toBe(fifth.id);
     const noCasino = barCtx();
     CASINO.forEach((s, i) => noCasino.occupancy.reserve(s.id, `gambler-${i}`));
     const skip = idle(nodes, 'npc-skip');
