@@ -126,6 +126,7 @@ export class PacMazeMinigame implements ArcadeMinigame {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.render();
       }
       return;
@@ -393,6 +394,7 @@ export class PacMazeMinigame implements ArcadeMinigame {
     // 5. Maze clear progression
     if (!this.gameOver && this.remainingDots <= 0) {
       this.baseTickets += MAZE_CLEAR_BONUS;
+      this.sound.playWin();
       this.level += 1;
       this.resetMaze();
       scoreChanged = true;

@@ -342,6 +342,7 @@ export class RhythmBeatMinigame implements ArcadeMinigame {
       this.chartTime = CHART_DURATION_S;
       this.chartCompleted = true;
       this.baseTickets += COMPLETION_BONUS;
+      this.sound.playWin();
       this.gameOver = true;
       this.frame?.setActionButton('[ESC] COLLECT', 'continue');
       this.syncHeader();

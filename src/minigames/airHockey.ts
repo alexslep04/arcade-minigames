@@ -93,6 +93,7 @@ export class AirHockeyMinigame implements ArcadeMinigame {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.servePuck(1);
         this.syncHeader();
         this.render();
@@ -469,6 +470,7 @@ export class AirHockeyMinigame implements ArcadeMinigame {
     if (this.timeRemaining <= 0) {
       this.baseTickets += SHUTOUT_BONUS;
       this.shutoutBonusAwarded = true;
+      this.sound.playWin();
       this.triggerGameOver(false);
       return;
     }

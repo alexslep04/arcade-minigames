@@ -162,6 +162,7 @@ export class PinballBlitzMinigame implements ArcadeMinigame {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.syncHeader();
         this.render();
       }
@@ -365,6 +366,7 @@ export class PinballBlitzMinigame implements ArcadeMinigame {
     this.inPlunger = false;
     this.gateClosed = false;
     this.plungerKickFlash = 0.25;
+    this.sound.playShot();
     this.ballVx = -18 + (Math.random() - 0.5) * 16;
     this.ballVy = -685 - Math.random() * 45;
     this.spawnSparks(this.ballX, this.ballY + 8, '#00f5d4', 8);
@@ -637,6 +639,7 @@ export class PinballBlitzMinigame implements ArcadeMinigame {
       ) {
         lane.lit = 0.65;
         lane.cooldown = 0.45;
+        this.sound.playPoint();
         this.awardTickets(
           ROLLOVER_TICKETS,
           lane.x + lane.width / 2,
@@ -659,6 +662,7 @@ export class PinballBlitzMinigame implements ArcadeMinigame {
       if (dist < BALL_RADIUS) {
         target.dropped = true;
         target.flash = 0.35;
+        this.sound.playTargetHit();
         this.ballVx = Math.max(190, Math.abs(this.ballVx) * 0.9);
         this.spawnSparks(target.x + target.width, target.y + target.height / 2, '#facc15', 8);
 
@@ -685,6 +689,7 @@ export class PinballBlitzMinigame implements ArcadeMinigame {
     ) {
       this.spinnerCooldown = 0.4;
       this.spinnerSpin = 1.0;
+      this.sound.playPegTick();
       this.awardTickets(SPINNER_TICKETS, SPINNER.x, SPINNER.y - 12, `+${SPINNER_TICKETS} SPIN`, '#c084fc');
       this.spawnSparks(SPINNER.x + SPINNER.width / 2, SPINNER.y + SPINNER.height / 2, '#c084fc', 6);
     }

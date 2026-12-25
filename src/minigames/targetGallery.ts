@@ -93,6 +93,7 @@ export class TargetGalleryMinigame implements ArcadeMinigame {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.seedInitialTargets();
         this.render();
       }
@@ -434,6 +435,7 @@ export class TargetGalleryMinigame implements ArcadeMinigame {
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     if (this.timeRemaining <= 0) {
       this.gameOver = true;
+      this.sound.playWin();
       this.frame?.setActionButton('[ESC] COLLECT', 'continue');
       this.syncHeader();
       return;

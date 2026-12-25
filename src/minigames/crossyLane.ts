@@ -61,6 +61,7 @@ export class CrossyLaneMinigame implements ArcadeMinigame {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.render();
       }
       return;

@@ -97,6 +97,7 @@ export class CentipedeZapMinigame implements ArcadeMinigame {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.syncHeader();
         this.render();
       }
@@ -438,6 +439,7 @@ export class CentipedeZapMinigame implements ArcadeMinigame {
     // Wave clear check
     if (this.chains.length === 0) {
       this.baseTickets += WAVE_CLEAR_BONUS;
+      this.sound.playWin();
       this.spawnWave(this.wave + 1);
       return;
     }

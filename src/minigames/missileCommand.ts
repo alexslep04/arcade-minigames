@@ -106,6 +106,7 @@ export class MissileCommandMinigame implements ArcadeMinigame {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.render();
       }
       return;
@@ -428,6 +429,7 @@ export class MissileCommandMinigame implements ArcadeMinigame {
 
     // 5. Advance warheads, check blast intercepts & base impacts
     const activeWarheads: Warhead[] = [];
+    let basesLost = 0;
     for (const warhead of this.warheads) {
       if (!warhead.alive) continue;
       warhead.x += warhead.vx * dt;
@@ -474,7 +476,7 @@ export class MissileCommandMinigame implements ArcadeMinigame {
         for (const base of this.bases) {
           if (base.alive && Math.abs(warhead.x - base.x) <= 32) {
             base.alive = false;
-            this.sound.playLifeLost();
+            basesLost += 1;
             scoreChanged = true;
           }
         }
@@ -485,17 +487,22 @@ export class MissileCommandMinigame implements ArcadeMinigame {
     }
     this.warheads = activeWarheads;
 
-    // 6. Check game over (all 3 bases destroyed)
+    // 6. Check game over (all 3 bases destroyed). The game-over sound
+    // replaces the base-lost sound for the frame the last base falls.
     const aliveCount = this.bases.filter((b) => b.alive).length;
     if (aliveCount === 0) {
       this.gameOver = true;
+      this.sound.playLose();
       this.frame?.setActionButton('[ESC] COLLECT', 'continue');
       scoreChanged = true;
+    } else if (basesLost > 0) {
+      this.sound.playLifeLost();
     }
 
     // 7. Wave clear
     if (!this.gameOver && this.warheadsRemainingToSpawn === 0 && this.warheads.length === 0) {
       this.baseTickets += WAVE_CLEAR_BONUS;
+      this.sound.playWin();
       this.prepareWave(this.wave + 1);
       scoreChanged = true;
     }

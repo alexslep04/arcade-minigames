@@ -138,6 +138,7 @@ export class AsteroidsMinigame implements ArcadeMinigame {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.render();
       }
       return;
@@ -495,6 +496,7 @@ export class AsteroidsMinigame implements ArcadeMinigame {
     // 8. Wave clear
     if (!this.gameOver && this.asteroids.length === 0) {
       this.baseTickets += WAVE_CLEAR_BONUS;
+      this.sound.playWin();
       this.wave += 1;
       this.spawnWave(this.wave);
       scoreChanged = true;
