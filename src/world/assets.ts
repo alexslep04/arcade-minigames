@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, label } from './casinoFixture';
+import { STALL_EXTENSION_M, STALL_LOCAL } from './stallLayout';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { EUROPEAN_WHEEL_ORDER, getRouletteColor } from '../sim/roulette';
 import type { MachineId } from '../sim/types';
@@ -3562,10 +3563,10 @@ function buildBathroomStall(): THREE.Group {
   // Side partition walls raised 0.25m off the floor
   for (const side of [-1, 1]) {
     const wall = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 1.8, 1.46),
+      new THREE.BoxGeometry(0.06, 1.8, STALL_LOCAL.frontZ - STALL_LOCAL.backZ),
       partitionMat,
     );
-    wall.position.set(side * 0.65, 1.15, 0);
+    wall.position.set(side * STALL_LOCAL.halfWidth, 1.15, (STALL_LOCAL.frontZ + STALL_LOCAL.backZ) / 2);
     group.add(wall);
 
     // Chrome support pilasters
@@ -3580,7 +3581,7 @@ function buildBathroomStall(): THREE.Group {
       new THREE.CylinderGeometry(0.025, 0.025, 0.28, 8),
       chromeMat,
     );
-    leg.position.set(side * 0.65, 0.14, -0.58);
+    leg.position.set(side * STALL_LOCAL.halfWidth, 0.14, -0.58 - STALL_EXTENSION_M);
     group.add(leg);
   }
 
@@ -3589,14 +3590,14 @@ function buildBathroomStall(): THREE.Group {
     new THREE.BoxGeometry(1.38, 0.06, 0.06),
     chromeMat,
   );
-  headrail.position.set(0, 2.05, 0.72);
+  headrail.position.set(0, 2.05, STALL_LOCAL.doorZ);
   group.add(headrail);
 
   // Interactive hinged stall door (starts closed; swings open on E)
   const doorPivot = new THREE.Group();
   doorPivot.name = 'stall_door_pivot';
   doorPivot.userData.stallDoorPivot = true;
-  doorPivot.position.set(-0.58, 1.15, 0.72);
+  doorPivot.position.set(-0.58, 1.15, STALL_LOCAL.doorZ);
   doorPivot.rotation.y = 0;
 
   const doorPanel = new THREE.Mesh(
@@ -3620,28 +3621,28 @@ function buildBathroomStall(): THREE.Group {
     new THREE.CylinderGeometry(0.16, 0.12, 0.4, 12),
     porcelainMat,
   );
-  toiletBase.position.set(0, 0.2, -0.34);
+  toiletBase.position.set(0, 0.2, -0.34 - STALL_EXTENSION_M);
   group.add(toiletBase);
 
   const toiletRim = new THREE.Mesh(
     new THREE.CylinderGeometry(0.2, 0.17, 0.08, 14),
     porcelainMat,
   );
-  toiletRim.position.set(0, 0.42, -0.3);
+  toiletRim.position.set(0, 0.42, -0.3 - STALL_EXTENSION_M);
   group.add(toiletRim);
 
   const toiletTank = new THREE.Mesh(
     new THREE.BoxGeometry(0.4, 0.44, 0.2),
     porcelainMat,
   );
-  toiletTank.position.set(0, 0.62, -0.55);
+  toiletTank.position.set(0, 0.62, -0.55 - STALL_EXTENSION_M);
   group.add(toiletTank);
 
   const flushHandle = new THREE.Mesh(
     new THREE.BoxGeometry(0.08, 0.025, 0.04),
     chromeMat,
   );
-  flushHandle.position.set(-0.22, 0.76, -0.45);
+  flushHandle.position.set(-0.22, 0.76, -0.45 - STALL_EXTENSION_M);
   group.add(flushHandle);
 
   return group;

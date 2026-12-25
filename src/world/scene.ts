@@ -119,6 +119,9 @@ import {
   stepSprintStamina,
   type StaminaState,
 } from './stamina';
+import { STALL_ANCHOR_X, STALL_LOCAL, STALL_ZS } from './stallLayout';
+
+export { STALL_ZS };
 
 /**
  * Builds the symmetric, collision-free navigable waypoint graph covering the
@@ -227,7 +230,7 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
     link(entry, spine[2]);
     link(entry, spine[3]);
     STALL_ZS.forEach((sz, k) => {
-      link(spine[k], add(-36.3, sz, `${south ? 'south_' : ''}stall_door_${k}` as StallDoorId));
+      link(spine[k], add(STALL_INTERIOR_X, sz, `${south ? 'south_' : ''}stall_door_${k}` as StallDoorId));
     });
   }
   return nodes;
@@ -298,7 +301,7 @@ export interface CabinetAnchor {
 }
 
 export const RESTROOM_ANNEX_BOUNDS = {
-  minX: -37.5,
+  minX: -38.1,
   maxX: -31.0,
   minZ: -16.0,
   maxZ: -5.0,
@@ -308,7 +311,7 @@ export const RESTROOM_ANNEX_BOUNDS = {
 } as const;
 
 export const SOUTH_RESTROOM_ANNEX_BOUNDS = {
-  minX: -6.5, maxX: 4.5, minZ: 23, maxZ: 29.5,
+  minX: -6.5, maxX: 4.5, minZ: 23, maxZ: 30.1,
   doorXMin: -1.9, doorXMax: -0.1, stallCount: 5,
 } as const;
 
@@ -331,9 +334,8 @@ function annexFrame(scene: THREE.Scene, physics: PhysicsWorld, south: boolean) {
   return { root, addBox };
 }
 
-// Stall layout in the West annex frame; the South annex reuses it through annexFrame.
-const STALL_ZS = [-14.8, -12.9, -11.0, -9.1, -7.2] as const;
-const STALL_CENTER_X = -36.65;
+/** Layout x where a customer stands inside a stall (the interior nav nodes). */
+const STALL_INTERIOR_X = STALL_ANCHOR_X + STALL_LOCAL.interiorZ;
 
 /** Maps a world XZ point into the shared West-annex layout frame (inverse of annexFrame). */
 function toAnnexLayout(x: number, z: number, south: boolean): { x: number; z: number } {
@@ -1593,13 +1595,13 @@ export class ArcadeWorld {
   ) {
     const { root, addBox } = annexFrame(scene, physics, south);
     const entranceId = south ? 'south_restroom_door' : 'restroom_door';
-    const annexMinX = RESTROOM_ANNEX_BOUNDS.minX; // -37.5
+    const annexMinX = RESTROOM_ANNEX_BOUNDS.minX; // -38.1
     const annexMaxX = RESTROOM_ANNEX_BOUNDS.maxX; // -31.0
     const annexMinZ = RESTROOM_ANNEX_BOUNDS.minZ; // -16.0
     const annexMaxZ = RESTROOM_ANNEX_BOUNDS.maxZ; // -5.0
-    const annexW = annexMaxX - annexMinX; // 6.5
+    const annexW = annexMaxX - annexMinX; // 7.1
     const annexD = annexMaxZ - annexMinZ; // 11.0
-    const annexCenterX = (annexMinX + annexMaxX) / 2; // -34.25
+    const annexCenterX = (annexMinX + annexMaxX) / 2; // -34.55
     const annexCenterZ = (annexMinZ + annexMaxZ) / 2; // -10.5
     const annexHeight = 3.8;
     const doorZMin = RESTROOM_ANNEX_BOUNDS.doorZMin; // -11.4
@@ -1653,7 +1655,7 @@ export class ArcadeWorld {
       metalness: 0.3,
     });
 
-    // Annex North wall: z = -16.0, x ∈ [-37.84, -31.00] (flush with x = -31.0 and NW exterior corner)
+    // Annex North wall: z = -16.0, x ∈ [-38.44, -31.00] (flush with x = -31.0 and NW exterior corner)
     const bathNorthWall = new THREE.Mesh(
       new THREE.BoxGeometry(annexW + 0.34, annexHeight, 0.34),
       bathWallMat,
@@ -1670,7 +1672,7 @@ export class ArcadeWorld {
       0.17,
     );
 
-    // Annex South wall: z = -5.0, x ∈ [-37.84, -31.00] (flush with x = -31.0 and SW exterior corner)
+    // Annex South wall: z = -5.0, x ∈ [-38.44, -31.00] (flush with x = -31.0 and SW exterior corner)
     const bathSouthWall = new THREE.Mesh(
       new THREE.BoxGeometry(annexW + 0.34, annexHeight, 0.34),
       bathWallMat,
@@ -1687,7 +1689,7 @@ export class ArcadeWorld {
       0.17,
     );
 
-    // Annex West wall: x = -37.5, z ∈ [-16.0, -5.0]
+    // Annex West wall: x = -38.1, z ∈ [-16.0, -5.0]
     const bathWestWall = new THREE.Mesh(
       new THREE.BoxGeometry(0.34, annexHeight, annexD + 0.34),
       bathWallMat,
@@ -2170,15 +2172,16 @@ export class ArcadeWorld {
     westWingSouthLight.position.set(-23.0, 4.2, -5.0);
     scene.add(westWingSouthLight);
 
+    const annexCenterX = (RESTROOM_ANNEX_BOUNDS.minX + RESTROOM_ANNEX_BOUNDS.maxX) / 2;
     const bathroomNorthLight = new THREE.PointLight(0xfff1dc, 14, 14, 1.25);
-    bathroomNorthLight.position.set(-34.25, 3.45, -13.0);
+    bathroomNorthLight.position.set(annexCenterX, 3.45, -13.0);
     scene.add(bathroomNorthLight);
 
     const bathroomSouthLight = new THREE.PointLight(0xfff1dc, 14, 14, 1.25);
-    bathroomSouthLight.position.set(-34.25, 3.45, -8.0);
+    bathroomSouthLight.position.set(annexCenterX, 3.45, -8.0);
     scene.add(bathroomSouthLight);
     const southAnnexLight = new THREE.PointLight(0xfff1dc, 22, 15, 1.25);
-    southAnnexLight.position.set(-1, 3.45, 26.25);
+    southAnnexLight.position.set(-1, 3.45, (SOUTH_RESTROOM_ANNEX_BOUNDS.minZ + SOUTH_RESTROOM_ANNEX_BOUNDS.maxZ) / 2);
     scene.add(southAnnexLight);
 
     // Zone 5: South-West Wing — The Token Tap Bar warm amber glow
@@ -2226,19 +2229,22 @@ export class ArcadeWorld {
   ) {
     const { root, addBox } = annexFrame(scene, physics, south);
     const stallZs = STALL_ZS;
-    const stallCenterX = STALL_CENTER_X;
+    // The stall asset faces +Z and is turned to face +X, so its local z adds to the anchor x.
+    const { halfWidth, frontZ, backZ, doorZ, toiletZ, toiletHalf } = STALL_LOCAL;
+    const partitionX = STALL_ANCHOR_X + (frontZ + backZ) / 2;
+    const partitionHalf = (frontZ - backZ) / 2 + 0.01;
     for (let stallIdx = 0; stallIdx < stallZs.length; stallIdx++) {
       const sz = stallZs[stallIdx];
       const stall = await assets.instantiate('bathroom_stall');
-      stall.position.set(stallCenterX, 0, sz);
+      stall.position.set(STALL_ANCHOR_X, 0, sz);
       stall.rotation.y = Math.PI / 2; // faces East (+X) into the annex corridor
       root.add(stall);
 
       // Side partition colliders so the player can walk INSIDE each stall when open
-      addBox(stallCenterX, 1.05, sz - 0.65, 0.74, 1.05, 0.05);
-      addBox(stallCenterX, 1.05, sz + 0.65, 0.74, 1.05, 0.05);
+      addBox(partitionX, 1.05, sz - halfWidth, partitionHalf, 1.05, 0.05);
+      addBox(partitionX, 1.05, sz + halfWidth, partitionHalf, 1.05, 0.05);
       // Toilet collider near the West back wall of the stall
-      addBox(stallCenterX - 0.4, 0.45, sz, 0.32, 0.45, 0.25);
+      addBox(STALL_ANCHOR_X + toiletZ, toiletHalf.up, sz, toiletHalf.along, toiletHalf.up, toiletHalf.across);
 
       // Register stall side walls as raycast occluders
       interactables.registerOccluder(stall);
@@ -2258,9 +2264,8 @@ export class ArcadeWorld {
 
       if (doorPivot) {
         interactables.register(doorId, doorPivot);
-        // Stall is rotated +PI/2 so local z=+0.72 sits at world x = -36.65 + 0.72 = -35.93
         const doorCollider = addBox(
-          stallCenterX + 0.72,
+          STALL_ANCHOR_X + doorZ,
           1.1,
           sz,
           0.08,
@@ -3660,7 +3665,14 @@ export class ArcadeWorld {
   getStallDoorCenter(id: StallDoorId): { x: number; z: number } {
     const south = id.startsWith('south_');
     const k = Number(id.slice(-1));
-    return fromAnnexLayout(STALL_CENTER_X + 0.72, STALL_ZS[k], south);
+    return fromAnnexLayout(STALL_ANCHOR_X + STALL_LOCAL.doorZ, STALL_ZS[k], south);
+  }
+
+  /** World XZ where someone stands inside a stall, clear of the toilet: its interior nav node. */
+  getStallInteriorPoint(id: StallDoorId): { x: number; z: number } {
+    const south = id.startsWith('south_');
+    const k = Number(id.slice(-1));
+    return fromAnnexLayout(STALL_INTERIOR_X, STALL_ZS[k], south);
   }
 
   /**
@@ -3735,7 +3747,8 @@ export class ArcadeWorld {
     // Stall interior runs from the back wall to the closed door plane, between partitions.
     const local = toAnnexLayout(pos.x, pos.z, annex.south);
     const stallIdx = STALL_ZS.findIndex(sz => Math.abs(local.z - sz) <= 0.6);
-    const inside = stallIdx >= 0 && local.x >= STALL_CENTER_X - 0.85 && local.x <= STALL_CENTER_X + 0.72;
+    const inside = stallIdx >= 0 && local.x >= STALL_ANCHOR_X + STALL_LOCAL.backWallZ &&
+      local.x <= STALL_ANCHOR_X + STALL_LOCAL.doorZ;
     if (!inside) return { insideStall: false, doorClosed: false, restroom: annex.restroom, doorId: null };
     const doorId = `${annex.south ? 'south_' : ''}stall_door_${stallIdx}` as DoorInteractableId;
     const door = this.doors.get(doorId);

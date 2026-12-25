@@ -735,7 +735,7 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     for (const t of restroom.filter(n => n.stallId)) expect(t.neighbors).toHaveLength(1);
     const t2 = restroom.find(n => n.stallId === 'south_stall_door_2')!;
     expect(t2.x).toBeCloseTo(-11.0 + 9.5, 6);
-    expect(t2.z).toBeCloseTo(28.3, 6);
+    expect(t2.z).toBeCloseTo(28.9, 6);
     // The arcade graph is still 37 nodes with no zone tags.
     expect(base).toHaveLength(37);
     expect(base.some(n => 'zone' in n)).toBe(false);

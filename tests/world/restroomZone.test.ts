@@ -5,8 +5,10 @@ describe('getPlayerRestroom', () => {
   it.each([
     ['west_restroom', 'mid-floor', { x: -33, z: -10.5 }],
     ['west_restroom', 'inside a stall', { x: -36.6, z: -11 }],
+    ['west_restroom', 'at the back of a stall', { x: -37.95, z: -11 }],
     ['south_restroom', 'mid-floor', { x: -1, z: 25 }],
     ['south_restroom', 'inside a stall', { x: -1.5, z: 28.65 }],
+    ['south_restroom', 'at the back of a stall', { x: -1.5, z: 29.95 }],
   ] as const)('is %s for a point %s', (zone, _where, pos) => {
     expect(getPlayerRestroom(pos)).toBe(zone);
   });

@@ -1110,8 +1110,8 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
   });
 
   it('defines exterior half-size 5-stall Restroom annex strictly outside x = -31 and 3-sided enclosed Manager booth + adjacent Prize Counter', () => {
-    // Exterior Restroom Annex: x ∈ [-37.5, -31.0], z ∈ [-16.0, -5.0] (71.5 m², half of old 140 m²)
-    expect(RESTROOM_ANNEX_BOUNDS.minX).toBe(-37.5);
+    // Exterior Restroom Annex: x ∈ [-38.1, -31.0], z ∈ [-16.0, -5.0] (78.1 m²)
+    expect(RESTROOM_ANNEX_BOUNDS.minX).toBe(-38.1);
     expect(RESTROOM_ANNEX_BOUNDS.maxX).toBe(-31.0);
     expect(RESTROOM_ANNEX_BOUNDS.minZ).toBe(-16.0);
     expect(RESTROOM_ANNEX_BOUNDS.maxZ).toBe(-5.0);
@@ -1121,7 +1121,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     const annexArea =
       (RESTROOM_ANNEX_BOUNDS.maxX - RESTROOM_ANNEX_BOUNDS.minX) *
       (RESTROOM_ANNEX_BOUNDS.maxZ - RESTROOM_ANNEX_BOUNDS.minZ);
-    expect(annexArea).toBeCloseTo(71.5, 4);
+    expect(annexArea).toBeCloseTo(78.1, 4);
     expect(RESTROOM_ANNEX_BOUNDS.maxX).toBeLessThanOrEqual(-ROOM_WIDTH / 2);
 
     // 3-Sided Enclosed Manager Booth + Adjacent Prize Counter
@@ -1236,7 +1236,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
 
       const bounds = SOUTH_RESTROOM_ANNEX_BOUNDS;
       expect(bounds.minZ).toBe(23);
-      expect((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)).toBe(71.5);
+      expect((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)).toBeCloseTo(78.1, 4);
       expect(doors.size).toBe(15); // 10 stalls, 2 restroom entrances, closet, employee room and security room
       const world = Object.assign(Object.create(ArcadeWorld.prototype), { doors, physics: physicsStub });
       for (const [id, entry] of doors) {

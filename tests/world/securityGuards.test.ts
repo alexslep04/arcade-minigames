@@ -1268,7 +1268,7 @@ describe('V3A guards: speed constants and door opening', () => {
         // Into the annex and up to stall 2; open it, step in and shut it.
         run(4, [{ x: -32.2, z: -10.5 }, { x: -33.4, z: -11.0 }]);
         world.toggleDoor('stall_door_2');
-        run(5, [{ x: -36.3, z: -11.0 }]);
+        run(5, [{ x: -36.9, z: -11.0 }]);
         world.toggleDoor('stall_door_2');
         expect(world.getPlayerStallState(player)).toMatchObject({ insideStall: true, doorClosed: false });
         const inStall = frames.length;
