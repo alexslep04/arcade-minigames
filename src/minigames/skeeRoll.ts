@@ -1,6 +1,7 @@
 import type { SoundManager } from '../audio/sfx';
 import { SKEE_ROLL_CONFIG } from '../sim/config';
 import { ArcadeFrame } from './arcadeFrame';
+import { drawPowerMeter, triangleWave } from './powerMeter';
 import type { ArcadeMinigame, MinigameResult } from './types';
 
 export type SkeePoints = 0 | 10 | 20 | 30 | 50 | 100;
@@ -74,10 +75,8 @@ export function createSkeeRollState(): SkeeRollState {
   };
 }
 
-/** The power meter: a triangle wave, 0 → 1 → 0 each period. */
 export function skeePower(meterTime: number): number {
-  const phase = (meterTime % SKEE_POWER_PERIOD_SECONDS) / SKEE_POWER_PERIOD_SECONDS;
-  return phase <= 0.5 ? phase * 2 : (1 - phase) * 2;
+  return triangleWave(meterTime, SKEE_POWER_PERIOD_SECONDS);
 }
 
 /** Where a ball comes to rest: more power carries it further up the lane. */
@@ -340,7 +339,17 @@ export class SkeeRollMinigame implements ArcadeMinigame {
     ctx.fillRect(0, 0, BOARD_SIZE, BOARD_SIZE);
 
     this.drawLane(ctx);
-    this.drawPowerMeter(ctx);
+    // The meter's top edge sits level with the point the ball would reach.
+    drawPowerMeter(ctx, skeePower(this.state.meterTime), {
+      x: METER_X,
+      y: LANDING_BASE_Y - LANDING_RANGE_PX,
+      width: METER_WIDTH,
+      height: LANDING_RANGE_PX,
+      backColor: '#1f1408',
+      fillColor: ACCENT,
+      frameColor: CYAN,
+      labelColor: '#fed7aa',
+    });
     this.drawBall(ctx);
 
     if (this.popup) {
@@ -417,23 +426,6 @@ export class SkeeRollMinigame implements ArcadeMinigame {
       ctx.font = 'bold 10px "Courier New", Consolas, monospace';
       ctx.fillText(String(SKEE_ROLL_CONFIG.pocketScore), pocket.x, pocket.y);
     }
-  }
-
-  /** The meter's top edge sits level with the point the ball would reach. */
-  private drawPowerMeter(ctx: CanvasRenderingContext2D): void {
-    const aimed = skeeLanding(this.state.aimX, skeePower(this.state.meterTime));
-    ctx.fillStyle = '#1f1408';
-    ctx.fillRect(METER_X, LANDING_BASE_Y - LANDING_RANGE_PX, METER_WIDTH, LANDING_RANGE_PX);
-    ctx.fillStyle = ACCENT;
-    ctx.fillRect(METER_X, aimed.y, METER_WIDTH, LANDING_BASE_Y - aimed.y);
-    ctx.strokeStyle = CYAN;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(METER_X, LANDING_BASE_Y - LANDING_RANGE_PX, METER_WIDTH, LANDING_RANGE_PX);
-    ctx.fillStyle = '#fed7aa';
-    ctx.font = 'bold 12px "Courier New", Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('POWER', METER_X + METER_WIDTH / 2, LANDING_BASE_Y + 16);
   }
 
   private drawBall(ctx: CanvasRenderingContext2D): void {

@@ -29,6 +29,7 @@ export type AssetId =
   | 'cabinet_air_hockey'
   | 'cabinet_centipede_zap'
   | 'cabinet_skee_roll'
+  | 'cabinet_hoop_shot'
   | 'out_of_order_cabinet'
   | 'blackjack_table'
   | 'roulette_table'
@@ -1867,6 +1868,84 @@ function createSkeeRollScreenTexture(): {
 
     if (Math.floor(elapsed * 2) % 2 === 0) {
       ctx.fillStyle = '#a5f3fc';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createHoopShotScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = getScreenContext(canvas);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#2a1306';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#fb923c';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('HOOP SHOT', canvas.width / 2, 20);
+
+    // Floor and backboard
+    ctx.fillStyle = '#7c3f17';
+    ctx.fillRect(0, 160, canvas.width, 4);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(218, 56, 5, 46);
+
+    // Ball arcing from the left into the hoop, then dropping through the net
+    const cycle = elapsed % 1.8;
+    const progress = Math.min(1, cycle / 1.1);
+    const drop = Math.max(0, cycle - 1.1) * 100;
+    if (drop < 60) {
+      ctx.beginPath();
+      ctx.arc(
+        36 + 160 * progress,
+        140 - 50 * progress - 200 * progress * (1 - progress) + drop,
+        8,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fillStyle = '#fb923c';
+      ctx.fill();
+    }
+
+    // Net and rim, in front of the ball
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const across of [-1, -0.5, 0, 0.5, 1]) {
+      ctx.moveTo(196 + 16 * across, 90);
+      ctx.lineTo(196 + 9 * across, 114);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(180, 88, 38, 4);
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#fed7aa';
       ctx.font = 'bold 12px monospace';
       ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
     }
@@ -4572,6 +4651,21 @@ export class AssetRegistry {
           marqueeTitle: 'SKEE-ROLL',
           marqueeBg: '#2b1a06',
           marqueeFg: '#fbbf24',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_hoop_shot': {
+        const { texture, updater } = createHoopShotScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xfb923c,
+          accentSecondary: 0xf8fafc,
+          bodyColor: 0x2a1306,
+          marqueeTitle: 'HOOP SHOT',
+          marqueeBg: '#3b1a07',
+          marqueeFg: '#fdba74',
           screenTexture: texture,
           isLiveScreen: true,
         });

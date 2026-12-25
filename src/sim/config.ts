@@ -475,6 +475,14 @@ export const SKEE_ROLL_CONFIG = {
   pocketScore: 100,
 } as const;
 
+export const HOOP_SHOT_CONFIG = {
+  durationSeconds: 45,
+  ticketsPerBasket: 3,
+  streakLength: 5,
+  streakBonus: 5,
+  slideAfterBaskets: 10,
+} as const;
+
 export interface UpgradeConfig {
   id: UpgradeId;
   name: string;
