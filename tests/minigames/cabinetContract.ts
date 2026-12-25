@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SoundManager } from '../../src/audio/sfx';
 import type { ArcadeMinigame, MinigameResult } from '../../src/minigames/types';
-import { called, mockSound, mountEnv, type MountEnv } from './sfxHarness';
+import { called, mockSound, mountEnv, type MockSound, type MountEnv } from './sfxHarness';
 
 export type CabinetCtor = new (
   sound: SoundManager,
@@ -12,8 +12,33 @@ export type CabinetCtor = new (
 export interface ContractHooks {
   /** Drives a started game until it has earned tickets and is still running; returns them. */
   earn(game: ArcadeMinigame, env: MountEnv): number;
-  /** Drives a started game to its natural end; returns the tickets earned in all. */
+  /**
+   * Drives a started game to its natural end; returns the tickets earned in all.
+   * It must earn some tickets before the end, so a collection that pays nothing fails.
+   */
   finish(game: ArcadeMinigame, env: MountEnv): number;
+}
+
+/** Longer than any game's own clock (the longest is a 60 s race), in frames of the longest dt. */
+const IDLE_FRAMES = 280;
+const IDLE_DT = 0.25;
+
+/** Lets about 70 s pass with no input. */
+function idle(game: ArcadeMinigame): void {
+  for (let i = 0; i < IDLE_FRAMES; i++) game.update(IDLE_DT);
+}
+
+/** Lets about 70 s pass with no input; returns the sounds of each frame. */
+function idleSounds(game: ArcadeMinigame, sound: MockSound): string[][] {
+  return Array.from({ length: IDLE_FRAMES }, () => {
+    clearSounds(sound);
+    game.update(IDLE_DT);
+    return called(sound);
+  });
+}
+
+function clearSounds(sound: MockSound): void {
+  for (const fn of Object.values(sound)) fn.mockClear();
 }
 
 /** The rules every cabinet game keeps, checked only through its public interface. */
@@ -73,7 +98,8 @@ export function describeCabinetContract(
         env.press(key);
         env.press(key, 'keyup');
       }
-      game.update(1 / 60);
+      // Nothing starts, sounds or ends by itself, however long the screen is left.
+      idle(game);
       expect(game.hasStarted()).toBe(false);
       expect(called(sound)).toEqual([]);
       expect(onComplete).not.toHaveBeenCalled();
@@ -129,6 +155,7 @@ export function describeCabinetContract(
     ])('after the natural end, %s collects once', (_key, collect) => {
       const { env, onComplete, game } = start();
       const total = hooks.finish(game, env);
+      expect(total).toBeGreaterThan(0);
       // The result waits for the player.
       game.update(0.1);
       expect(onComplete).not.toHaveBeenCalled();
@@ -138,26 +165,47 @@ export function describeCabinetContract(
       expect(onComplete.mock.calls).toEqual([[{ baseTickets: total, completedNaturally: true }]]);
     });
 
-    it('ignores a bad dt and does nothing after unmount', () => {
-      const { env, sound, onComplete, game } = start();
-      for (const fn of Object.values(sound)) fn.mockClear();
-      for (const dt of [NaN, Infinity, -1, 0]) game.update(dt);
-      expect(called(sound)).toEqual([]);
-      expect(onComplete).not.toHaveBeenCalled();
-      // A dt that leaked into the simulation would spoil the play that follows.
+    /** What a started game does over 70 s without input, after `firstUpdates`. */
+    function idlePlay(firstUpdates: number[]) {
+      const { sound, onComplete, game } = start();
+      clearSounds(sound);
+      for (const dt of firstUpdates) game.update(dt);
+      const firstSounds = called(sound);
+      return {
+        firstSounds,
+        idleSounds: idleSounds(game, sound),
+        completions: onComplete.mock.calls,
+        result: game.forceEnd(),
+      };
+    }
+
+    it('ignores a bad dt', () => {
+      const bad = [NaN, Infinity, -1, 0];
+      expect(idlePlay(bad)).toEqual(idlePlay([]));
+
+      // Nor does it spoil the play that follows.
+      const { env, onComplete, game } = start();
+      for (const dt of bad) game.update(dt);
       const earned = hooks.earn(game, env);
       expect(earned).toBeGreaterThan(0);
+      expect(onComplete).not.toHaveBeenCalled();
       expect(game.forceEnd().baseTickets).toBe(earned);
+    });
 
+    it('a long frame counts as 0.25 s', () => {
+      expect(idlePlay([10])).toEqual(idlePlay([0.25]));
+    });
+
+    it('does nothing after unmount', () => {
+      const { env, sound, onComplete, game } = start();
       // Unmounted in the middle of play.
-      const left = start();
-      hooks.earn(left.game, left.env);
-      left.game.unmount();
-      for (const fn of Object.values(left.sound)) fn.mockClear();
-      left.env.press(' ');
-      left.game.update(1);
-      expect(called(left.sound)).toEqual([]);
-      expect(left.onComplete).not.toHaveBeenCalled();
+      hooks.earn(game, env);
+      game.unmount();
+      clearSounds(sound);
+      env.press(' ');
+      idle(game);
+      expect(called(sound)).toEqual([]);
+      expect(onComplete).not.toHaveBeenCalled();
     });
 
     it('unmount removes every window listener it added', () => {
