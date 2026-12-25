@@ -137,6 +137,14 @@ import {
   tamperSuccessToast,
   type StealthOverlay,
 } from './stealthFlow';
+import {
+  REPORT_WITNESS_TOAST,
+  clearReports,
+  queueReport,
+  stepReports,
+  tamperReported,
+  type PendingReport,
+} from './reporters';
 import { BlackjackTable3D } from './world/blackjackTable3d';
 import {
   isCasinoWarSeatId,
@@ -700,6 +708,8 @@ async function bootstrap(): Promise<void> {
   } | null = null;
   const npcPockets = new PocketCache();
   let pickpocketTarget: { id: string; distracted: boolean } | null = null;
+  /** Spec 4.4: tamper witnesses walking to Security. */
+  let pendingReports: PendingReport[] = clearReports();
   let eKeyHeld = false;
   /** The work (F) and skim (G) keys, for their holds. */
   let workKeyHeld = false;
@@ -1331,6 +1341,63 @@ async function bootstrap(): Promise<void> {
     armKeyHold(hitId, { kind: 'claw', claw: target.claw }, 'unjam', 'work');
   };
 
+  /** The guard nearest to (x, z) in a straight line, or null with no guards. */
+  const nearestGuardXZ = (x: number, z: number): { x: number; z: number } | null => {
+    let nearest: { x: number; z: number } | null = null;
+    let best = Infinity;
+    for (const guard of guards?.getAgents() ?? []) {
+      const distance = Math.hypot(guard.x - x, guard.z - z);
+      if (distance < best) {
+        best = distance;
+        nearest = guard;
+      }
+    }
+    return nearest;
+  };
+
+  /** A reporter's distance to its nearest guard, for stepReports. */
+  const reporterGuardDistance = (npcId: string): number | null => {
+    const npc = npcManager?.getAgent(npcId);
+    const guard = npc ? nearestGuardXZ(npc.x, npc.z) : null;
+    return npc && guard ? Math.hypot(guard.x - npc.x, guard.z - npc.z) : null;
+  };
+
+  /**
+   * Spec 4.4: witness `npcId` walks to the nearest guard to report the outfit
+   * worn now; it lands in stepPendingReports.
+   */
+  const startReporter = (npcId: string, eye: Vector3): void => {
+    const outfit = state.players[LOCAL_PLAYER_ID]?.wardrobe.equipped;
+    const npc = npcManager?.getAgent(npcId);
+    if (!outfit || !npc) return;
+    npcManager?.startReport(npcId, nearestGuardXZ(npc.x, npc.z) ?? { x: npc.x, z: npc.z });
+    pendingReports = queueReport(pendingReports, npcId, outfit, { x: eye.x, z: eye.z });
+  };
+
+  /** Ages reports in flight; a landed one flags its outfit and sends the guards to the scene. */
+  const stepPendingReports = (dt: number): void => {
+    const { pending, landed } = stepReports(pendingReports, dt, reporterGuardDistance);
+    pendingReports = pending;
+    for (const report of landed) {
+      applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID, outfit: report.outfit });
+      guards?.alert(report.at);
+      npcManager?.endReport(report.npcId);
+    }
+    // A reporter that reached where its guard was heads for wherever the nearest guard is now.
+    for (const report of pending) {
+      if (!npcManager?.reportWalkDone(report.npcId)) continue;
+      const npc = npcManager.getAgent(report.npcId);
+      const guard = npc ? nearestGuardXZ(npc.x, npc.z) : null;
+      if (guard) npcManager.startReport(report.npcId, guard);
+    }
+  };
+
+  /** Shift end, run restart or a catch: reports in flight never land. */
+  const dropReports = (): void => {
+    for (const report of pendingReports) npcManager?.cancelReport(report.npcId);
+    pendingReports = clearReports();
+  };
+
   /** A finished tamper hold: the one-rule witness check runs only if the sim took the action. */
   const settleTamper = (tamper: TamperAction, slot: number): void => {
     if (!world) return;
@@ -1344,13 +1411,18 @@ async function bootstrap(): Promise<void> {
       return;
     }
     const witnessId = findCustomerWitness(eye);
-    const outcome = tamperOutcome(legitimate, witnessId !== null || (guards?.hasLineOfSight(eye) ?? false));
+    const guardSees = guards?.hasLineOfSight(eye) ?? false;
+    // A guard's line of sight is immediate; a customer alone walks off to report.
+    const outcome = tamperOutcome(legitimate, guardSees);
     if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
     if (outcome.alertGuards) guards?.alert(eye);
     if (outcome.markWanted && witnessId) npcManager?.turnToward(witnessId, eye);
-    if (outcome.toast) {
+    const reported = tamperReported(legitimate, guardSees, witnessId !== null);
+    if (reported && witnessId !== null) startReporter(witnessId, eye);
+    const warning = outcome.toast ?? (reported ? REPORT_WITNESS_TOAST : null);
+    if (warning) {
       sound.playLose();
-      hud.showToast(`${success} ${outcome.toast}`, 4500);
+      hud.showToast(`${success} ${warning}`, 4500);
     } else {
       if (tamper === 'pull') sound.playTicketPayout();
       else sound.playCoinInsert();
@@ -1463,8 +1535,9 @@ async function bootstrap(): Promise<void> {
       guards.clearPursuit();
       return;
     }
-    // A catch drops any armed panel action, whether or not an escort follows.
+    // A catch drops any armed panel action and any report in flight, whether or not an escort follows.
     clearPanelInput();
+    dropReports();
     const returnedCash = cashBefore - caught.cashCents;
     const returnedTickets = ticketsBefore - state.tickets;
     sound.playLose();
@@ -1545,6 +1618,7 @@ async function bootstrap(): Promise<void> {
     forfeitEscort();
     pickpocketHold.cancel();
     clearPanelInput();
+    dropReports();
     clockOutWarnedAt = null;
     pickpocketTarget = null;
     guards?.clearPursuit();
@@ -1670,6 +1744,7 @@ async function bootstrap(): Promise<void> {
     forfeitEscort();
     pickpocketHold.cancel();
     clearPanelInput();
+    dropReports();
     clockOutWarnedAt = null;
     pickpocketTarget = null;
     unmountActiveMinigame();
@@ -2931,6 +3006,10 @@ async function bootstrap(): Promise<void> {
       const eye = world.getCamera().position;
       if (guards && (mode === 'walking' || mode === 'cabinet_panel') && state.phase === 'shift') {
         guards.update(dt, eye, isOutfitWanted());
+      }
+      // Reports age on the shift clock (which Pause stops), like the timer above.
+      if (pendingReports.length > 0 && state.phase === 'shift' && mode !== 'pause' && mode !== 'title') {
+        stepPendingReports(dt);
       }
 
       // Escort walk: Pause and overlays freeze the clock; fleeing or the

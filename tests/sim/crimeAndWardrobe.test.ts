@@ -111,6 +111,20 @@ it('a miss burns the outfit and consumes the attempt without loot', () => {
   expect(dispatch(missed, theft)).toBe(missed);
 });
 
+it('MARK_OUTFIT_WANTED with outfit flags that outfit, not the equipped one', () => {
+  // A witness saw the default outfit; the player changed before the report landed.
+  const changed = dispatch(dispatch(dispatch(shift(), pay), win, () => 0), equip);
+  expect(changed.players.local.wardrobe.equipped).toBe('trench_coat');
+  const reported = dispatch(changed, { ...mark, outfit: 'default' });
+  expect(reported.players.local.wardrobe.equipped).toBe('trench_coat');
+  expect(reported.players.local.wardrobe.wantedOutfitsThisShift).toEqual(['default']);
+  // Flagging it again changes nothing; omitting outfit still flags the equipped one.
+  expect(dispatch(reported, { ...mark, outfit: 'default' }).players.local.wardrobe.wantedOutfitsThisShift)
+    .toEqual(['default']);
+  expect(dispatch(reported, mark).players.local.wardrobe.wantedOutfitsThisShift)
+    .toEqual(['default', 'trench_coat']);
+});
+
 function wanted() {
   const unlocked = dispatch(dispatch(shift(), pay), win, () => 0);
   const changed = dispatch(dispatch(unlocked, mark), equip);

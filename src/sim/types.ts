@@ -440,7 +440,8 @@ export type Action =
   | { type: 'CLAW_WIN_PRIZE'; playerId: PlayerId }
   | { type: 'CLAW_CANCEL'; playerId: PlayerId }
   | { type: 'EQUIP_DISGUISE'; playerId: PlayerId; disguiseId: DisguiseId }
-  | { type: 'MARK_OUTFIT_WANTED'; playerId: PlayerId }
+  /** `outfit` flags that outfit (a witness report of an earlier look) instead of the equipped one. */
+  | { type: 'MARK_OUTFIT_WANTED'; playerId: PlayerId; outfit?: DisguiseId }
   | {
       type: 'PICKPOCKET_RESOLVE';
       playerId: PlayerId;

@@ -18,7 +18,8 @@ import {
   type SeatOccupancy,
 } from './casinoSeats';
 
-export type NpcActivity = 'roaming' | 'playing_machine' | 'lounging' | 'using_stall' | 'gambling';
+/** `reporting`: a tamper witness walking to Security (spec 4.4); it waits at the end of its route. */
+export type NpcActivity = 'roaming' | 'playing_machine' | 'lounging' | 'using_stall' | 'gambling' | 'reporting';
 
 export type RestroomZone = 'west_restroom' | 'south_restroom';
 
@@ -92,6 +93,10 @@ export interface NpcAgentState {
 
 export const CUSTOMER_NPC_COUNT = 18;
 const WALK_SPEED_MPS = 1.6;
+/** Spec 4.4: a reporter heads for Security at a brisk walk. */
+export const REPORTER_WALK_SPEED_MPS = 2.4;
+/** Height of a reporter's "!" marker above the floor (customer hats top out near 1.8 m). */
+const REPORT_MARKER_HEIGHT_M = 2.25;
 const ARRIVAL_RADIUS_M = 0.15;
 const MACHINE_PICK_CHANCE = 0.55;
 const WITNESS_CONE_COS = Math.cos(55 * Math.PI / 180);
@@ -427,17 +432,23 @@ function leaveCasinoSeat(
     npc.path = [];
     return;
   }
-  if (onSpot) {
-    const route = [spot.entry, spot.approach, { x: npc.targetX, z: npc.targetZ }, ...npc.path];
-    const deduped: WaypointXZ[] = [];
-    for (const point of route) {
-      const prev = deduped[deduped.length - 1] ?? { x: npc.x, z: npc.z };
-      if (Math.hypot(point.x - prev.x, point.z - prev.z) > 1e-6) deduped.push({ x: point.x, z: point.z });
-    }
-    npc.targetX = deduped[0]?.x ?? npc.x;
-    npc.targetZ = deduped[0]?.z ?? npc.z;
-    npc.path = deduped.slice(1);
+  if (onSpot) stepOutOfSpot(npc, spot);
+}
+
+/**
+ * Prefixes the NPC's route with the spot's entry and aisle approach, so a
+ * customer leaving a casino spot never walks through its table.
+ */
+function stepOutOfSpot(npc: NpcAgentState, spot: CasinoSeatSpot): void {
+  const route = [spot.entry, spot.approach, { x: npc.targetX, z: npc.targetZ }, ...npc.path];
+  const deduped: WaypointXZ[] = [];
+  for (const point of route) {
+    const prev = deduped[deduped.length - 1] ?? { x: npc.x, z: npc.z };
+    if (Math.hypot(point.x - prev.x, point.z - prev.z) > 1e-6) deduped.push({ x: point.x, z: point.z });
   }
+  npc.targetX = deduped[0]?.x ?? npc.x;
+  npc.targetZ = deduped[0]?.z ?? npc.z;
+  npc.path = deduped.slice(1);
 }
 
 function pickNextDestination(
@@ -484,6 +495,39 @@ function pickNextDestination(
   npc.path = [];
   npc.targetSlotId = null;
   npc.targetMachineId = null;
+}
+
+/**
+ * Walks toward the current target at `speed`, taking the next hop on arrival.
+ * Returns true once the whole route has been walked.
+ */
+function advanceAlongRoute(npc: NpcAgentState, dt: number, speed: number): boolean {
+  const dx = npc.targetX - npc.x;
+  const dz = npc.targetZ - npc.z;
+  const dist = Math.hypot(dx, dz);
+
+  if (dist > 1e-4) {
+    const desiredYaw = Math.atan2(dx, dz);
+    npc.yaw += shortestAngleDiff(npc.yaw, desiredYaw) * Math.min(1, dt * 10);
+    const step = Math.min(dist, speed * dt);
+    npc.x += (dx / dist) * step;
+    npc.z += (dz / dist) * step;
+  }
+
+  if (Math.hypot(npc.targetX - npc.x, npc.targetZ - npc.z) > ARRIVAL_RADIUS_M) return false;
+  if (npc.path.length > 0) {
+    const nextHop = npc.path.shift()!;
+    npc.targetX = nextHop.x;
+    npc.targetZ = nextHop.z;
+    return false;
+  }
+  return true;
+}
+
+/** On the last hop and within the arrival radius of it. */
+function routeWalked(npc: NpcAgentState): boolean {
+  return npc.path.length === 0 &&
+    Math.hypot(npc.targetX - npc.x, npc.targetZ - npc.z) <= ARRIVAL_RADIUS_M;
 }
 
 /**
@@ -629,6 +673,11 @@ export function stepNpcAgent(
     return null;
   }
 
+  if (npc.activity === 'reporting') {
+    advanceAlongRoute(npc, dt, REPORTER_WALK_SPEED_MPS);
+    return null;
+  }
+
   // 'roaming'
   // Heading to a stall: give it up the moment the player takes it or shuts its
   // door, so the customer never walks through the leaf into the player's stall.
@@ -640,29 +689,7 @@ export function stepNpcAgent(
     abandonStall(npc, waypoints, restroom, rng);
   }
 
-  const dx = npc.targetX - npc.x;
-  const dz = npc.targetZ - npc.z;
-  const dist = Math.hypot(dx, dz);
-
-  if (dist > 1e-4) {
-    const desiredYaw = Math.atan2(dx, dz);
-    npc.yaw += shortestAngleDiff(npc.yaw, desiredYaw) * Math.min(1, dt * 10);
-    const step = Math.min(dist, WALK_SPEED_MPS * dt);
-    npc.x += (dx / dist) * step;
-    npc.z += (dz / dist) * step;
-  }
-
-  const remaining = Math.hypot(npc.targetX - npc.x, npc.targetZ - npc.z);
-  if (remaining > ARRIVAL_RADIUS_M) {
-    return null;
-  }
-
-  if (npc.path.length > 0) {
-    const nextHop = npc.path.shift()!;
-    npc.targetX = nextHop.x;
-    npc.targetZ = nextHop.z;
-    return null;
-  }
+  if (!advanceAlongRoute(npc, dt, WALK_SPEED_MPS)) return null;
 
   if (npc.targetStallId !== null) {
     const id = npc.targetStallId;
@@ -811,7 +838,12 @@ interface NpcEntry {
   state: NpcAgentState;
   mesh: THREE.Object3D;
   rig: CharacterRig;
+  /** The reporter "!" marker, built on this NPC's first report and reused. */
+  marker?: THREE.Sprite;
 }
+
+/** Seconds a reporter stands by the guard after its report lands. */
+const REPORT_LINGER_SECONDS = 3;
 
 /**
  * Manages the 18 roaming/playing/gambling Customer NPCs and subtle idle animation for the Loan Shark.
@@ -834,6 +866,8 @@ export class NpcManager {
   private casino: NpcCasinoContext | undefined;
   private seatKindsFor: readonly CasinoSeatSpot[] | null = null;
   private readonly seatKinds = new Map<string, CasinoSeatSpot['kind']>();
+  /** Shared by every reporter's "!" sprite; built on the first report, freed in dispose. */
+  private markerMaterial: THREE.SpriteMaterial | null = null;
 
   private constructor(
     scene: THREE.Scene,
@@ -1009,9 +1043,11 @@ export class NpcManager {
     filter?: (npc: NpcAgentState) => boolean): string | null {
     const witness = this.entries.find(({ state }) => {
       // Customers inside a stall never witness, whatever their facing. Seated
-      // gamblers do, through their seat's facing cone (spec 3.8).
+      // gamblers do, through their seat's facing cone (spec 3.8). A reporter
+      // already has a report in flight (spec 4.4).
       if (state.id === excludeId || state.activity === 'playing_machine' ||
-          state.activity === 'using_stall' || (filter && !filter(state))) return false;
+          state.activity === 'using_stall' || state.activity === 'reporting' ||
+          (filter && !filter(state))) return false;
       const origin = new THREE.Vector3(state.x, 1.65, state.z);
       // Same 110 degree forward cone as the guards: customers facing away miss it.
       const dx = eye.x - state.x;
@@ -1032,8 +1068,21 @@ export class NpcManager {
     const entry = this.entries.find(({ state }) => state.id === id);
     if (!entry) return;
     const npc = entry.state;
-    // A customer behind a locked stall door cannot turn to look.
-    if (npc.activity === 'using_stall') return;
+    // A customer behind a locked stall door cannot turn to look; a reporter
+    // keeps walking to Security.
+    if (npc.activity === 'using_stall' || npc.activity === 'reporting') return;
+    this.releaseReservations(npc);
+    npc.yaw = Math.atan2(eye.x - npc.x, eye.z - npc.z);
+    npc.activity = 'lounging';
+    npc.stateTimer = 2;
+    npc.distracted = false;
+    npc.targetSlotId = npc.targetMachineId = null;
+    npc.path = [];
+    this.applyVisualAnimation(entry);
+  }
+
+  /** Drops the NPC's stall and casino reservations. */
+  private releaseReservations(npc: NpcAgentState): void {
     if (npc.targetStallId !== null) {
       this.restroom?.occupancy.release(npc.targetStallId, npc.id);
       npc.targetStallId = null;
@@ -1042,13 +1091,123 @@ export class NpcManager {
       this.casino?.occupancy.release(npc.targetSeatId, npc.id);
       npc.targetSeatId = null;
     }
-    npc.yaw = Math.atan2(eye.x - npc.x, eye.z - npc.z);
-    npc.activity = 'lounging';
-    npc.stateTimer = 2;
+  }
+
+  private entryOf(id: string): NpcEntry | null {
+    for (const entry of this.entries) if (entry.state.id === id) return entry;
+    return null;
+  }
+
+  /** The live state of customer `id`, or null. */
+  getAgent(id: string): Readonly<NpcAgentState> | null {
+    return this.entryOf(id)?.state ?? null;
+  }
+
+  /**
+   * Spec 4.4: customer `id` stops what it is doing and walks the nav graph to
+   * `target` (the nearest guard) at a brisk walk, "!" overhead, then waits
+   * there until endReport or cancelReport. Calling it again re-routes the
+   * reporter. A customer locked in a stall cannot report.
+   */
+  startReport(id: string, target: { x: number; z: number }): boolean {
+    const entry = this.entryOf(id);
+    if (!entry || entry.state.activity === 'using_stall') return false;
+    const npc = entry.state;
+    const seatId = npc.activity === 'gambling' ? npc.targetSeatId : null;
+    const spot = seatId !== null ? this.casino?.spots.find((candidate) => candidate.id === seatId) : undefined;
+    this.releaseReservations(npc);
+    npc.activity = 'reporting';
     npc.distracted = false;
-    npc.targetSlotId = npc.targetMachineId = null;
-    npc.path = [];
+    npc.stateTimer = 0;
+    // A seated gambler routes from its aisle approach and steps out the way it came in.
+    const { x, z } = npc;
+    if (spot) {
+      npc.x = spot.approach.x;
+      npc.z = spot.approach.z;
+    }
+    assignNpcRoute(npc, target.x, target.z, null, null, this.waypoints);
+    npc.x = x;
+    npc.z = z;
+    if (spot) stepOutOfSpot(npc, spot);
+    this.showReportMarker(entry, true);
     this.applyVisualAnimation(entry);
+    return true;
+  }
+
+  /** The report landed: the reporter lingers by the guard a moment, then roams on. */
+  endReport(id: string): void {
+    this.stopReport(id, REPORT_LINGER_SECONDS);
+  }
+
+  /** The report was dropped (shift end, restart, catch): the reporter resumes at once. */
+  cancelReport(id: string): void {
+    this.stopReport(id, 0);
+  }
+
+  isReporting(id: string): boolean {
+    return this.entryOf(id)?.state.activity === 'reporting';
+  }
+
+  /** True once reporter `id` has walked its whole route (it is waiting at the target). */
+  reportWalkDone(id: string): boolean {
+    const npc = this.entryOf(id)?.state;
+    return npc?.activity === 'reporting' && routeWalked(npc);
+  }
+
+  private stopReport(id: string, linger: number): void {
+    const entry = this.entryOf(id);
+    if (!entry || entry.state.activity !== 'reporting') return;
+    const npc = entry.state;
+    npc.activity = 'lounging';
+    npc.stateTimer = linger;
+    npc.path = [];
+    npc.targetX = npc.x;
+    npc.targetZ = npc.z;
+    this.showReportMarker(entry, false);
+    this.applyVisualAnimation(entry);
+  }
+
+  private showReportMarker(entry: NpcEntry, visible: boolean): void {
+    if (!visible) {
+      if (entry.marker) entry.marker.visible = false;
+      return;
+    }
+    if (!entry.marker) {
+      const marker = new THREE.Sprite(this.reportMarkerMaterial());
+      marker.name = 'report_marker';
+      marker.position.set(0, REPORT_MARKER_HEIGHT_M, 0);
+      marker.scale.set(0.45, 0.45, 1);
+      entry.mesh.add(marker);
+      entry.marker = marker;
+    }
+    entry.marker.visible = true;
+  }
+
+  /** A yellow "!" disc, drawn once. */
+  private reportMarkerMaterial(): THREE.SpriteMaterial {
+    if (this.markerMaterial) return this.markerMaterial;
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.beginPath();
+      ctx.arc(32, 32, 28, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd23f';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#1b1b1b';
+      ctx.stroke();
+      ctx.fillStyle = '#1b1b1b';
+      ctx.font = 'bold 44px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', 32, 34);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.markerMaterial = new THREE.SpriteMaterial({ map: texture, transparent: true });
+    return this.markerMaterial;
   }
 
   /**
@@ -1159,6 +1318,10 @@ export class NpcManager {
 
     this.entries.length = 0;
     this.loanSharkObject = null;
+    // Sprites are not meshes: the shared "!" texture and material go here.
+    this.markerMaterial?.map?.dispose();
+    this.markerMaterial?.dispose();
+    this.markerMaterial = null;
   }
 
   /** The kind of the casino spot `id` in the last casino context, or null. */
@@ -1177,10 +1340,10 @@ export class NpcManager {
     const { leftLeg, rightLeg, leftArm, rightArm } = entry.rig;
     mesh.rotation.y = state.yaw;
 
-    if (state.activity === 'roaming') {
-      // animPhase advances 1/s, so this phase is animPhase * 7 (unchanged look).
-      applyWalkPose(entry.rig, state.animPhase * walkPhaseRate(WALK_SPEED_MPS),
-        WALK_SPEED_MPS, state.x, state.z);
+    if (state.activity === 'roaming' || (state.activity === 'reporting' && !routeWalked(state))) {
+      const speed = state.activity === 'reporting' ? REPORTER_WALK_SPEED_MPS : WALK_SPEED_MPS;
+      // animPhase advances 1/s, so a roamer's phase is animPhase * 7 (unchanged look).
+      applyWalkPose(entry.rig, state.animPhase * walkPhaseRate(speed), speed, state.x, state.z);
       return;
     }
 
@@ -1207,7 +1370,7 @@ export class NpcManager {
       return;
     }
 
-    // 'lounging' / 'using_stall' (hidden behind the locked stall door)
+    // 'lounging' / 'using_stall' (hidden behind the locked stall door) / a reporter waiting
     const idleShift = Math.sin(state.animPhase * 2) * 0.008 + 0.008;
     mesh.position.set(state.x, idleShift, state.z);
     if (leftLeg) leftLeg.rotation.x = 0;

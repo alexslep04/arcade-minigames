@@ -8,6 +8,7 @@ import { SeatOccupancy, createCasinoSeatSpot, type CasinoSeatSpot } from '../../
 import {
   CUSTOMER_NPC_COUNT,
   NpcManager,
+  REPORTER_WALK_SPEED_MPS,
   createCustomerNpcState,
   findWaypointIndexPath,
   stepNpcAgent,
@@ -21,6 +22,7 @@ import {
   createCustomerNavigationGraph,
   type CabinetAnchor,
 } from '../../src/world/scene';
+import { createMock2dDocument } from './mock2d';
 
 // World XZ door-leaf centres, as ArcadeWorld.getStallDoorCenter reports them:
 // layout (-35.93, z_k) in the West annex, rotated into the South annex.
@@ -1308,5 +1310,170 @@ describe('V3A customers gamble in the Lucky Lounge (Task 8)', () => {
     expect(seated.rig.leftLeg!.rotation.x).toBe(0);
     expect(seated.mesh.position.y).toBeGreaterThanOrEqual(0);
     manager.dispose();
+  });
+});
+
+describe('V3B2 witness reporters (Task 5)', () => {
+  const graph = () => createCustomerNavigationGraph();
+  type Entry = { state: ReturnType<typeof createCustomerNpcState>; mesh: THREE.Object3D };
+  const fullRoute = (npc: { targetX: number; targetZ: number; path: WaypointXZ[] }) =>
+    [{ x: npc.targetX, z: npc.targetZ }, ...npc.path].map(p => ({ x: p.x, z: p.z }));
+  const markerOf = (entry: Entry) => entry.mesh.getObjectByName('report_marker') ?? null;
+
+  async function setup() {
+    const doc = createMock2dDocument();
+    const nodes = graph();
+    const scene = new THREE.Scene();
+    const manager = await NpcManager.create(scene, new AssetRegistry(), nodes, [], null, () => 0.5);
+    const entries = (manager as unknown as { entries: Entry[] }).entries;
+    for (const { state } of entries) Object.assign(state, { activity: 'lounging', stateTimer: 999 });
+    return { doc, nodes, scene, manager, entries };
+  }
+
+  it('stepNpcAgent: a reporter walks its route at a brisk walk and then waits at the target', () => {
+    expect(REPORTER_WALK_SPEED_MPS).toBeGreaterThan(1.6);
+    const npc = createCustomerNpcState('npc-r', 0, 0);
+    Object.assign(npc, { activity: 'reporting', targetX: 6, targetZ: 0, path: [{ x: 6, z: 6 }] });
+    stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, undefined, () => 0.5);
+    expect(npc.x).toBeCloseTo(REPORTER_WALK_SPEED_MPS * 0.1, 6);
+    for (let i = 0; i < 200; i++) stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, undefined, () => 0.5);
+    expect(npc.activity).toBe('reporting');
+    expect(npc.x).toBeCloseTo(6, 6);
+    expect(npc.z).toBeCloseTo(6, 6);
+    expect(npc.path).toEqual([]);
+  });
+
+  it('startReport routes along the nav graph to the target, shows "!" overhead, and walks there', async () => {
+    const { doc, nodes, manager, entries } = await setup();
+    try {
+      const [reporter] = entries;
+      Object.assign(reporter.state, { x: nodes[0].x, z: nodes[0].z, targetSlotId: 'cabinet_2', targetMachineId: 'pong_blitz' });
+      const goal = nodes[20];
+      expect(manager.startReport(reporter.state.id, { x: goal.x, z: goal.z })).toBe(true);
+      expect(reporter.state.activity).toBe('reporting');
+      expect(reporter.state.targetSlotId).toBeNull();
+      expect(reporter.state.targetMachineId).toBeNull();
+      const route = fullRoute(reporter.state);
+      expect(route[route.length - 1]).toEqual({ x: goal.x, z: goal.z });
+      for (const point of route) {
+        expect(nodes.some(n => Math.hypot(n.x - point.x, n.z - point.z) < 1e-6)).toBe(true);
+      }
+      expect(manager.isReporting(reporter.state.id)).toBe(true);
+      const marker = markerOf(reporter);
+      expect(marker?.visible).toBe(true);
+      expect(marker!.position.y).toBeGreaterThan(1.9);
+
+      for (let i = 0; i < 2000 && !manager.reportWalkDone(reporter.state.id); i++) manager.update(0.1, null);
+      expect(manager.reportWalkDone(reporter.state.id)).toBe(true);
+      expect(Math.hypot(reporter.state.x - goal.x, reporter.state.z - goal.z)).toBeLessThan(0.2);
+      // It waits there for the report to land rather than roaming off.
+      for (let i = 0; i < 100; i++) manager.update(0.1, null);
+      expect(reporter.state.activity).toBe('reporting');
+      expect(manager.getAgent(reporter.state.id)).toBe(reporter.state);
+      expect(manager.getAgent('nobody')).toBeNull();
+      expect(manager.startReport('nobody', { x: 0, z: 0 })).toBe(false);
+    } finally {
+      manager.dispose();
+      doc.restore();
+    }
+  });
+
+  it('a reporter is never chosen as a new witness and ignores turnToward', async () => {
+    const { doc, manager, entries } = await setup();
+    try {
+      const [npc] = entries;
+      const world = new InteractableManager();
+      const only = (a: { id: string }) => a.id === npc.state.id;
+      Object.assign(npc.state, { x: 0, z: 0, yaw: 0 });
+      const eye = new THREE.Vector3(0, 1.65, 4);
+      expect(manager.findWitness(eye, world, undefined, only)).toBe(npc.state.id);
+      manager.startReport(npc.state.id, { x: 0, z: 0.1 });
+      Object.assign(npc.state, { yaw: 0 });
+      expect(manager.findWitness(eye, world, undefined, only)).toBeNull();
+      expect(manager.hasWitness(eye, world, undefined, only)).toBe(false);
+      manager.turnToward(npc.state.id, new THREE.Vector3(5, 1.65, 0));
+      expect(npc.state.activity).toBe('reporting');
+    } finally {
+      manager.dispose();
+      doc.restore();
+    }
+  });
+
+  it('endReport and cancelReport return the NPC to normal and hide the marker, which is built once', async () => {
+    const { doc, manager, entries } = await setup();
+    try {
+      const [a, b] = entries;
+      manager.startReport(a.state.id, { x: 0, z: 0 });
+      const marker = markerOf(a);
+      manager.endReport(a.state.id);
+      expect(a.state.activity).toBe('lounging');
+      expect(a.state.path).toEqual([]);
+      expect(manager.isReporting(a.state.id)).toBe(false);
+      expect(marker?.visible).toBe(false);
+      // A second report reuses the same marker object.
+      manager.startReport(a.state.id, { x: 0, z: 0 });
+      expect(markerOf(a)).toBe(marker);
+      expect(marker?.visible).toBe(true);
+      manager.cancelReport(a.state.id);
+      expect(a.state.activity).toBe('lounging');
+      expect(marker?.visible).toBe(false);
+      // Ending a non-reporter changes nothing.
+      Object.assign(b.state, { activity: 'roaming', stateTimer: 0 });
+      manager.endReport(b.state.id);
+      manager.cancelReport(b.state.id);
+      expect(b.state.activity).toBe('roaming');
+      // The NPC resumes its normal life once the lounge timer runs out.
+      for (let i = 0; i < 100; i++) manager.update(0.1, null);
+      expect(a.state.activity).not.toBe('reporting');
+    } finally {
+      manager.dispose();
+      doc.restore();
+    }
+  });
+
+  it('a stall user never reports; a seated gambler gives up the seat and steps out the way in', async () => {
+    const { doc, nodes, manager, entries } = await setup();
+    try {
+      const [user, gambler] = entries;
+      Object.assign(user.state, { activity: 'using_stall', targetStallId: 'stall_door_3' });
+      expect(manager.startReport(user.state.id, { x: 0, z: 0 })).toBe(false);
+      expect(user.state.activity).toBe('using_stall');
+
+      const spot = createCasinoSeatSpot('blackjack_seat_1', 'seat', 23, -14.06, Math.PI, -15);
+      const occupancy = new SeatOccupancy();
+      occupancy.reserve(spot.id, gambler.state.id);
+      occupancy.occupy(spot.id, gambler.state.id);
+      Object.assign(gambler.state, { activity: 'gambling', targetSeatId: spot.id, x: spot.x, z: spot.z,
+        yaw: spot.yaw, distracted: true, stateTimer: 30 });
+      manager.update(0.016, null, undefined, { occupancy, spots: [spot] });
+      expect(manager.startReport(gambler.state.id, { x: nodes[0].x, z: nodes[0].z })).toBe(true);
+      expect(occupancy.holderOf(spot.id)).toBeNull();
+      expect(gambler.state.targetSeatId).toBeNull();
+      expect(gambler.state.distracted).toBe(false);
+      const route = fullRoute(gambler.state);
+      expect(route[0]).toEqual(spot.entry);
+      expect(route[1]).toEqual(spot.approach);
+      expect(route[route.length - 1]).toEqual({ x: nodes[0].x, z: nodes[0].z });
+    } finally {
+      manager.dispose();
+      doc.restore();
+    }
+  });
+
+  it('dispose frees the marker texture and material', async () => {
+    const { doc, manager, entries } = await setup();
+    try {
+      manager.startReport(entries[0].state.id, { x: 0, z: 0 });
+      const sprite = markerOf(entries[0]) as THREE.Sprite;
+      const material = sprite.material;
+      const texture = material.map!;
+      const materialSpy = vi.spyOn(material, 'dispose');
+      const textureSpy = vi.spyOn(texture, 'dispose');
+      manager.dispose();
+      expect(materialSpy).toHaveBeenCalledTimes(1);
+      expect(textureSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      doc.restore();
+    }
   });
 });
