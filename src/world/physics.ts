@@ -1,9 +1,11 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { CROWD_BODY_HALF_HEIGHT_M, CROWD_BODY_RADIUS_M, type StaticBoxLike } from './crowd';
 
-const PLAYER_RADIUS = 0.35;
+export const PLAYER_RADIUS_M = 0.35;
 const PLAYER_HALF_HEIGHT = 0.55;
-const PLAYER_CENTER_Y = PLAYER_HALF_HEIGHT + PLAYER_RADIUS;
+const PLAYER_CENTER_Y = PLAYER_HALF_HEIGHT + PLAYER_RADIUS_M;
+const AGENT_CENTER_Y = CROWD_BODY_HALF_HEIGHT_M + CROWD_BODY_RADIUS_M;
 
 let rapierInitPromise: Promise<void> | null = null;
 
@@ -14,11 +16,23 @@ function ensureRapierInitialized(): Promise<void> {
   return rapierInitPromise;
 }
 
+/** A static box and the collider made from it. */
+export interface StaticBoxRecord extends StaticBoxLike {
+  collider: RAPIER.Collider;
+}
+
+/** The capsule of one customer, guard or worker. */
+export interface AgentBody {
+  readonly body: RAPIER.RigidBody;
+  readonly collider: RAPIER.Collider;
+}
+
 export class PhysicsWorld {
   private readonly world: RAPIER.World;
   private readonly playerBody: RAPIER.RigidBody;
   private readonly playerCollider: RAPIER.Collider;
   private readonly controller: RAPIER.KinematicCharacterController;
+  private readonly staticBoxes: StaticBoxRecord[] = [];
 
   private constructor(world: RAPIER.World) {
     this.world = world;
@@ -38,7 +52,7 @@ export class PhysicsWorld {
 
     const colliderDesc = RAPIER.ColliderDesc.capsule(
       PLAYER_HALF_HEIGHT,
-      PLAYER_RADIUS,
+      PLAYER_RADIUS_M,
     );
     this.playerCollider = this.world.createCollider(
       colliderDesc,
@@ -69,7 +83,41 @@ export class PhysicsWorld {
       cy,
       cz,
     );
-    return this.world.createCollider(colliderDesc);
+    const collider = this.world.createCollider(colliderDesc);
+    this.staticBoxes.push({ x: cx, y: cy, z: cz, hx, hy, hz, collider });
+    return collider;
+  }
+
+  /** Every static box so far, door leaves and the floor included. */
+  getStaticBoxes(): readonly StaticBoxRecord[] {
+    return this.staticBoxes;
+  }
+
+  /** A person's capsule, off until `setAgentBody` places it. */
+  addAgentBody(): AgentBody {
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, AGENT_CENTER_Y, 0),
+    );
+    const collider = this.world.createCollider(
+      RAPIER.ColliderDesc.capsule(CROWD_BODY_HALF_HEIGHT_M, CROWD_BODY_RADIUS_M).setEnabled(false),
+      body,
+    );
+    return { body, collider };
+  }
+
+  /** Takes effect at the next `stepAgents`. Only a solid capsule stops the player. */
+  setAgentBody(agent: AgentBody, x: number, z: number, solid: boolean): void {
+    agent.body.setNextKinematicTranslation({ x, y: AGENT_CENTER_Y, z });
+    agent.collider.setEnabled(solid);
+  }
+
+  removeAgentBody(agent: AgentBody): void {
+    this.world.removeRigidBody(agent.body); // and its collider
+  }
+
+  /** Moves the capsules now, so the next `movePlayer` meets them where they are this frame. */
+  stepAgents(): void {
+    this.world.step();
   }
 
   setColliderEnabled(collider: RAPIER.Collider, enabled: boolean): void {

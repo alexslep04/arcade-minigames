@@ -46,7 +46,9 @@ import {
   createCustomerNavigationGraph,
   createGuardNavigationGraph,
   isGuardOpenableDoor,
+  createWorkerNavigationGraph,
   RESTROOM_ANNEX_BOUNDS,
+  SPAWN_POS,
   SOUTH_RESTROOM_ANNEX_BOUNDS,
   ROOM_DEPTH,
   ROOM_HEIGHT,
@@ -63,6 +65,10 @@ import { BAR_AREA } from '../../src/world/areas';
 import { tvMountScreens } from '../../src/world/arcadeTvs';
 import { BaccaratTable3D } from '../../src/world/baccaratTable3d';
 import { DiceTable3D } from '../../src/world/diceTable3d';
+import { CROWD_BODY_RADIUS_M, GAP_DOOR_SKIP_M, type CrowdBody } from '../../src/world/crowd';
+import { DOOR_SPECS, doorChokepoints } from '../../src/world/doorRegistry';
+import { SECURITY_DESK_SEAT } from '../../src/world/securityRoom';
+import { buildArcade as buildSharedArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
 function createCameraLookingAtOrigin(): THREE.PerspectiveCamera {
@@ -2732,6 +2738,7 @@ describe('V2C-3B keybinds: ArcadeWorld movement reads the live binding map', () 
           deltas.push(d.clone());
           return new THREE.Vector3(0, 0, d.z);
         },
+        getPlayerPosition: () => new THREE.Vector3(),
         isGrounded: () => true,
       },
     }) as ArcadeWorld;
@@ -2766,6 +2773,205 @@ describe('V2C-3B keybinds: ArcadeWorld movement reads the live binding map', () 
     internals.updateMovement(0.1);
     expect(deltas).toHaveLength(1);
     expect(deltas[0].y).toBeGreaterThan(0);
+  });
+});
+
+describe('V4D the crowd\'s view of the arcade', () => {
+  async function withArcade(run: (arcade: Awaited<ReturnType<typeof buildSharedArcade>>) => void): Promise<void> {
+    const mock = createMock2dDocument();
+    try {
+      run(await buildSharedArcade());
+    } finally {
+      mock.restore();
+    }
+  }
+
+  it('the static floor ignores the floor and door colliders', async () => {
+    await withArcade(({ world, doors, staticBoxes }) => {
+      const floor = world.getStaticFloor();
+      expect(world.getStaticFloor()).toBe(floor);
+      for (const { id, doorway } of DOOR_SPECS) {
+        expect(doors.get(id).isOpen, id).toBe(false);
+        expect(floor.blockedDisc(doorway.x, doorway.z, CROWD_BODY_RADIUS_M), id).toBe(false);
+        const leaf = staticBoxes[doors.get(id).collider.id - 1];
+        expect(floor.blockedDisc(leaf.x, leaf.z, 0.05), `${id} leaf`).toBe(false);
+      }
+      expect(floor.blockedDisc(SPAWN_POS.x, SPAWN_POS.z, CROWD_BODY_RADIUS_M)).toBe(false);
+      const { counterX } = TOKEN_TAP_BAR_LAYOUT;
+      expect(floor.blockedDisc(counterX, TOKEN_TAP_BAR_LAYOUT.bartenderZ, 0.05)).toBe(true);
+    });
+  });
+
+  it('every nav node of customers, guards and workers is clear floor for a body', async () => {
+    await withArcade(({ world }) => {
+      const floor = world.getStaticFloor();
+      const graphs = {
+        customer: createCustomerNavigationGraph(),
+        guard: createGuardNavigationGraph(),
+        worker: createWorkerNavigationGraph(),
+      };
+      for (const [name, graph] of Object.entries(graphs)) {
+        graph.forEach((node, i) => {
+          // The desk chair is a seat: the guard sits on it.
+          if (node.x === SECURITY_DESK_SEAT.x && node.z === SECURITY_DESK_SEAT.z) return;
+          expect(floor.blockedDisc(node.x, node.z, CROWD_BODY_RADIUS_M), `${name} ${i}`).toBe(false);
+        });
+      }
+    });
+  });
+
+  it('the unique NPCs are solid: the manager, the bartender, Frank and Dez stand inside static boxes', async () => {
+    await withArcade(({ staticBoxes, registered }) => {
+      for (const id of ['manager', 'bartender', 'loan_shark', 'fence']) {
+        const npc = registered(id)!;
+        // A box at chest height through the middle, no wider than a person.
+        const chest = npc.getWorldPosition(new THREE.Vector3()).setY(1.05);
+        const around = staticBoxes.filter((b) => Math.abs(chest.x - b.x) <= b.hx &&
+          Math.abs(chest.y - b.y) <= b.hy && Math.abs(chest.z - b.z) <= b.hz && Math.max(b.hx, b.hz) <= 0.5);
+        expect(around.length, id).toBeGreaterThan(0);
+      }
+      expect(staticBoxes).toContainEqual({ x: -8.1, y: 0.9, z: -14.7, hx: 0.3, hy: 0.9, hz: 0.3 });
+    });
+  });
+
+  it('the chokepoints are the doorways, then the one-person gaps away from every door', async () => {
+    await withArcade(({ world }) => {
+      const points = world.getChokepoints();
+      expect(world.getChokepoints()).toBe(points);
+      const doorways = doorChokepoints();
+      expect(points.slice(0, doorways.length)).toEqual(doorways);
+      const gaps = points.slice(doorways.length);
+      expect(gaps.map((g) => g.id)).toEqual(gaps.map((_, i) => `gap_${i}`));
+      for (const gap of gaps) {
+        for (const { id, doorway } of DOOR_SPECS) {
+          expect(Math.hypot(doorway.x - gap.x, doorway.z - gap.z), `${gap.id} ${id}`).toBeGreaterThan(GAP_DOOR_SKIP_M);
+        }
+      }
+    });
+  });
+
+  /** A world that only walks, over real physics. */
+  async function walker() {
+    const physics = await PhysicsWorld.create();
+    physics.setPlayerPosition(0, 0, 0);
+    const world = Object.assign(Object.create(ArcadeWorld.prototype), {
+      keys: new Set<string>(),
+      keyBindings: DEFAULT_KEY_BINDINGS,
+      yaw: 0,
+      grounded: true,
+      verticalVelocity: 0,
+      inputEnabled: true,
+      cameraOverride: false,
+      stamina: { value: 1, exhausted: false },
+      desiredDelta: new THREE.Vector3(),
+      camera: new THREE.PerspectiveCamera(),
+      doors: new Map(),
+      quotaBoard: { update: vi.fn() },
+      interactables: { update: vi.fn(() => null) },
+      securityCameras: { update: vi.fn() },
+      moveSample: null,
+      playerHeading: null,
+      playerHeadingAge: 0,
+      physics,
+    }) as ArcadeWorld;
+    const keys = (world as unknown as { keys: Set<string> }).keys;
+    const state = createInitialState();
+    const step = (dt = 0.05, paused = false) => world.update(dt, state, undefined, { paused });
+    return { physics, world, keys, step };
+  }
+
+  it('getPlayerMoveSample and getPlayerHeading follow the last step', async () => {
+    const { physics, world, keys, step } = await walker();
+    try {
+      expect(world.getPlayerMoveSample()).toBeNull();
+      expect(world.getPlayerHeading()).toBeNull();
+
+      keys.add('KeyD'); // East at yaw 0
+      step();
+      const sample = world.getPlayerMoveSample()!;
+      expect(sample.desired.x).toBeCloseTo(0.24, 6);
+      expect(sample.desired.z).toBeCloseTo(0, 6);
+      // The controller drifts a millimetre or two on open floor.
+      expect(sample.moved.x).toBeCloseTo(0.24, 2);
+      expect(sample.moved.z).toBeCloseTo(0, 2);
+      expect(world.getPlayerHeading()!.x).toBeCloseTo(1, 6);
+
+      // Pushing into a wall: wanted, but not moved.
+      physics.addStaticBox(1.5, 1, 0, 0.2, 1, 3);
+      for (let i = 0; i < 20; i++) step();
+      expect(world.getPlayerMoveSample()!.desired.x).toBeCloseTo(0.24, 6);
+      expect(Math.abs(world.getPlayerMoveSample()!.moved.x)).toBeLessThan(0.001);
+      expect(world.getPlayerHeading()).toBeNull();
+
+      // Back out diagonally, then let go: the sample ends at once, the heading 0.5 s later.
+      keys.clear();
+      keys.add('KeyA').add('KeyW');
+      step();
+      const heading = world.getPlayerHeading()!;
+      expect(heading.x).toBeCloseTo(-Math.SQRT1_2, 3);
+      expect(heading.z).toBeCloseTo(-Math.SQRT1_2, 3);
+      keys.clear();
+      for (let i = 0; i < 9; i++) step();
+      expect(world.getPlayerMoveSample()).toBeNull();
+      expect(world.getPlayerHeading()).toEqual(heading);
+      for (let i = 0; i < 20; i++) step(0.05, true); // Pause stops its clock
+      expect(world.getPlayerHeading()).toEqual(heading);
+      step();
+      expect(world.getPlayerHeading()).toBeNull();
+    } finally {
+      physics.dispose();
+    }
+  });
+
+  it('a jump on the spot is no move, and an overlay ends the last one', async () => {
+    const { physics, world, keys, step } = await walker();
+    try {
+      keys.add('Space');
+      step();
+      expect(physics.getPlayerPosition().y).toBeGreaterThan(0);
+      expect(world.getPlayerMoveSample()).toBeNull();
+      expect(world.getPlayerHeading()).toBeNull();
+
+      keys.add('KeyW');
+      step();
+      expect(world.getPlayerMoveSample()).not.toBeNull();
+      world.setInputEnabled(false);
+      step();
+      expect(world.getPlayerMoveSample()).toBeNull();
+    } finally {
+      physics.dispose();
+    }
+  });
+
+  it('a new player position is not a move', async () => {
+    const { physics, world, keys, step } = await walker();
+    try {
+      keys.add('KeyW');
+      step();
+      expect(world.getPlayerHeading()).not.toBeNull();
+      world.setPlayerPose(new THREE.Vector3(5, 0, 5), 0);
+      expect(world.getPlayerMoveSample()).toBeNull();
+      expect(world.getPlayerHeading()).toBeNull();
+    } finally {
+      physics.dispose();
+    }
+  });
+
+  it('createPeople puts the crowd into this world', async () => {
+    const { physics, world } = await walker();
+    try {
+      const people = world.createPeople();
+      const stand: CrowdBody =
+        { id: 'a', kind: 'customer', x: 0, z: -2, heading: null, fixed: false, pursuing: false };
+      const ctx = people.beginFrame(0.05, [stand], { x: 0, z: 0 }, null);
+      expect(ctx.floor).toBe(world.getStaticFloor());
+      expect(ctx.chokepoints).toBe(world.getChokepoints());
+      people.syncBodies([stand], { x: 0, z: 0 }, new Set());
+      for (let i = 0; i < 20; i++) physics.movePlayer(new THREE.Vector3(0, 0, -0.2));
+      expect(physics.getPlayerPosition().z).toBeGreaterThan(-1.4);
+    } finally {
+      physics.dispose();
+    }
   });
 });
 

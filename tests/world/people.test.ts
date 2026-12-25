@@ -1,0 +1,403 @@
+import * as THREE from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  CROWD_BODY_RADIUS_M,
+  GHOST_AFTER_S,
+  GHOST_MIN_SECONDS,
+  GHOST_RELEASE_M,
+  STEP_ASIDE_AFTER_S,
+  StaticObstacleGrid,
+  TURN_MAX_WAIT_S,
+  type Chokepoint,
+  type CrowdBody,
+  type PlayerMoveSample,
+  type XZ,
+} from '../../src/world/crowd';
+import { People } from '../../src/world/people';
+import { PLAYER_RADIUS_M, PhysicsWorld, type AgentBody } from '../../src/world/physics';
+
+const DT = 0.05;
+const NOBODY: ReadonlySet<string> = new Set();
+/** Contact with a capsule, centre to centre: both radii and the controller's 0.05 m gap. */
+const CONTACT_M = CROWD_BODY_RADIUS_M + PLAYER_RADIUS_M + 0.05;
+
+const body = (id: string, x: number, z: number, over: Partial<CrowdBody> = {}): CrowdBody => ({
+  id, kind: 'customer', x, z, heading: null, fixed: false, pursuing: false, ...over,
+});
+const openFloor = () => new StaticObstacleGrid([]);
+const frames = (seconds: number) => Math.round(seconds / DT);
+
+const worlds: PhysicsWorld[] = [];
+async function createPhysics(): Promise<PhysicsWorld> {
+  const physics = await PhysicsWorld.create();
+  worlds.push(physics);
+  return physics;
+}
+afterEach(() => {
+  for (const world of worlds.splice(0)) world.dispose();
+});
+
+/** Records what `People` asks of the physics. */
+function stubPhysics() {
+  const bodies: AgentBody[] = [];
+  const last = new Map<AgentBody, { x: number; z: number; solid: boolean }>();
+  const physics = {
+    addAgentBody: vi.fn(() => {
+      const agent = {} as AgentBody;
+      bodies.push(agent);
+      return agent;
+    }),
+    setAgentBody: vi.fn((agent: AgentBody, x: number, z: number, solid: boolean) => {
+      last.set(agent, { x, z, solid });
+    }),
+    removeAgentBody: vi.fn(),
+    stepAgents: vi.fn(),
+  };
+  return { physics, bodies, at: (i: number) => last.get(bodies[i]) };
+}
+
+/** The player pushing straight against something that doesn't give. */
+const PUSH_NORTH: PlayerMoveSample = { desired: { x: 0, z: 0.2 }, moved: { x: 0, z: 0 } };
+
+describe('agent capsules', () => {
+  const walkNorth = (physics: PhysicsWorld, steps = 40): number => {
+    for (let i = 0; i < steps; i++) physics.movePlayer(new THREE.Vector3(0, 0, 0.1));
+    return physics.getPlayerPosition().z;
+  };
+
+  it('a customer capsule stops the player\'s character controller', async () => {
+    const physics = await createPhysics();
+    physics.setAgentBody(physics.addAgentBody(), 0, -4, true);
+    physics.stepAgents();
+    const z = walkNorth(physics);
+    expect(z).toBeLessThanOrEqual(-4 - CROWD_BODY_RADIUS_M - PLAYER_RADIUS_M + 0.06);
+    expect(z).toBeGreaterThan(-4 - CONTACT_M - 0.06);
+  });
+
+  it('a non-solid capsule lets the player through', async () => {
+    const physics = await createPhysics();
+    physics.setAgentBody(physics.addAgentBody(), 0, -4, false);
+    physics.stepAgents();
+    expect(walkNorth(physics)).toBeCloseTo(-2.2, 2);
+  });
+
+  it('a new capsule blocks nobody until it is placed, nor a removed one after', async () => {
+    const physics = await createPhysics();
+    physics.setPlayerPosition(0, 0, -2);
+    const agent = physics.addAgentBody();
+    physics.stepAgents();
+    expect(walkNorth(physics)).toBeCloseTo(2, 2);
+    physics.setPlayerPosition(0, 0, -2);
+    physics.setAgentBody(agent, 0, 0, true);
+    physics.removeAgentBody(agent);
+    physics.stepAgents();
+    expect(walkNorth(physics)).toBeCloseTo(2, 2);
+  });
+
+  it('the next move meets a capsule where it went this frame, however far that was', async () => {
+    const physics = await createPhysics();
+    const agent = physics.addAgentBody();
+    physics.setAgentBody(agent, 15, 10, true);
+    physics.stepAgents();
+    physics.setPlayerPosition(0, 0, 0);
+    physics.setAgentBody(agent, 0, 0.75, true);
+    physics.stepAgents();
+    expect(physics.movePlayer(new THREE.Vector3(0, 0, 0.5)).z).toBeLessThanOrEqual(0.06);
+    physics.setPlayerPosition(0, 0, 0);
+    physics.setAgentBody(agent, 15, 10, true);
+    physics.stepAgents();
+    expect(physics.movePlayer(new THREE.Vector3(0, 0, 0.5)).z).toBeCloseTo(0.5, 3);
+  });
+
+  it('the extra step leaves the player\'s controller alone, mid-jump too', async () => {
+    const run = async (extraSteps: number) => {
+      const physics = await createPhysics();
+      const agent = physics.addAgentBody();
+      const path: number[][] = [];
+      for (let i = 0; i < 40; i++) {
+        const y = i < 10 ? 0.08 : i < 20 ? -0.08 : 0;
+        const p = physics.movePlayer(new THREE.Vector3(0.03, y, 0.08));
+        for (let k = 0; k < extraSteps; k++) {
+          physics.setAgentBody(agent, 5 + i * 0.1, 5, true);
+          physics.stepAgents();
+        }
+        expect(physics.getPlayerPosition().toArray()).toEqual(p.toArray());
+        path.push([...p.toArray(), Number(physics.isGrounded())]);
+      }
+      return path;
+    };
+    expect(await run(3)).toEqual(await run(0));
+  });
+
+  it('records every static box with its collider', async () => {
+    const physics = await createPhysics();
+    const before = physics.getStaticBoxes().length;
+    const collider = physics.addStaticBox(1, 2, 3, 0.1, 0.2, 0.3);
+    physics.addAgentBody();
+    expect(physics.getStaticBoxes()).toHaveLength(before + 1);
+    const record = physics.getStaticBoxes()[before];
+    expect(record).toMatchObject({ x: 1, y: 2, z: 3, hx: 0.1, hy: 0.2, hz: 0.3 });
+    expect(record.collider).toBe(collider);
+  });
+});
+
+describe('People', () => {
+  it('a ghost turns solid again only once clear of the player', () => {
+    const { physics, at } = stubPhysics();
+    const people = new People(physics, openFloor(), []);
+    const player: XZ = { x: 0, z: 0 };
+    const npc = body('a', 0, 0.7, { fixed: true });
+    // Placed clear of the player, then met.
+    people.syncBodies([npc], { x: 0, z: -5 }, NOBODY);
+    expect(people.isSolid('a')).toBe(true);
+    const frame = (move: PlayerMoveSample | null) => {
+      const ctx = people.beginFrame(DT, [npc], player, move);
+      people.syncBodies([npc], player, NOBODY);
+      return ctx;
+    };
+    for (let i = 1; i < frames(GHOST_AFTER_S); i++) {
+      expect(frame(PUSH_NORTH).ghosts.has('a')).toBe(false);
+      expect(at(0)!.solid).toBe(true);
+    }
+    expect(frame(PUSH_NORTH).ghosts.has('a')).toBe(true);
+    expect(at(0)!.solid).toBe(false);
+    expect(people.isSolid('a')).toBe(false);
+
+    // Overlapping the player it stays off, long past the 2 s.
+    player.z = 0.5;
+    for (let i = 0; i < frames(GHOST_MIN_SECONDS + 3); i++) {
+      expect(frame(null).ghosts.has('a')).toBe(true);
+      expect(at(0)!.solid).toBe(false);
+    }
+    player.z = npc.z + GHOST_RELEASE_M - 0.01;
+    frame(null);
+    expect(at(0)!.solid).toBe(false);
+    player.z = npc.z + GHOST_RELEASE_M;
+    frame(null);
+    expect(at(0)!.solid).toBe(true);
+    expect(people.isSolid('a')).toBe(true);
+    expect(frame(null).ghosts.has('a')).toBe(false);
+  });
+
+  it('a ghost clear of the player still stays off for 2 s', () => {
+    const { physics } = stubPhysics();
+    const people = new People(physics, openFloor(), []);
+    const npc = body('a', 0, 0.7, { fixed: true });
+    people.syncBodies([npc], { x: 0, z: -5 }, NOBODY);
+    const frame = (player: XZ, move: PlayerMoveSample | null) => {
+      people.beginFrame(DT, [npc], player, move);
+      people.syncBodies([npc], player, NOBODY);
+      return people.isSolid('a');
+    };
+    for (let i = 0; i < frames(GHOST_AFTER_S); i++) frame({ x: 0, z: 0 }, PUSH_NORTH);
+    for (let i = 1; i < frames(GHOST_MIN_SECONDS); i++) expect(frame({ x: 0, z: 5 }, null)).toBe(false);
+    expect(frame({ x: 0, z: 5 }, null)).toBe(true);
+  });
+
+  it('a non-solid guard is never a blocker, and turns solid again only once clear', () => {
+    const { physics } = stubPhysics();
+    const people = new People(physics, openFloor(), []);
+    const guard = body('guard_0', 0, 0.7, { kind: 'guard' });
+    const customer = body('a', 0.3, 0.6);
+    const escort = new Set(['guard_0']);
+    const player: XZ = { x: 0, z: 0 };
+    people.syncBodies([guard, customer], { x: 0, z: -5 }, escort);
+    const asides = new Set<string>();
+    const ghosts = new Set<string>();
+    for (let i = 0; i < frames(GHOST_AFTER_S + 0.5); i++) {
+      const ctx = people.beginFrame(DT, [guard, customer], player, PUSH_NORTH);
+      for (const id of ctx.stepAside.keys()) asides.add(id);
+      for (const id of ctx.ghosts) ghosts.add(id);
+      // He doesn't collide with the player, so he neither waits for nor gives way to them.
+      expect(ctx.ghosts.has('guard_0')).toBe(true);
+      people.syncBodies([guard, customer], player, escort);
+      expect(people.isSolid('guard_0')).toBe(false);
+    }
+    expect([...asides]).toEqual(['a']);
+    expect(ghosts.has('a')).toBe(true);
+
+    // The escort is over with the player inside his capsule.
+    const after = () => {
+      people.beginFrame(DT, [guard, customer], player, null);
+      people.syncBodies([guard, customer], player, NOBODY);
+      return people.isSolid('guard_0');
+    };
+    player.z = 0.4;
+    for (let i = 0; i < frames(5); i++) expect(after()).toBe(false);
+    player.z = guard.z - GHOST_RELEASE_M;
+    expect(after()).toBe(true);
+    player.z = 0.1;
+    expect(after()).toBe(true); // solid from then on, near or not
+  });
+
+  it('gives each id one capsule and switches off one that is missing', () => {
+    const { physics, at } = stubPhysics();
+    const people = new People(physics, openFloor(), []);
+    const far: XZ = { x: 20, z: 20 };
+    people.syncBodies([body('a', 1, 2), body('b', 3, 4)], far, NOBODY);
+    people.syncBodies([body('b', 3, 5)], far, NOBODY);
+    expect(at(0)).toEqual({ x: 1, z: 2, solid: false });
+    expect(at(1)).toEqual({ x: 3, z: 5, solid: true });
+    expect([people.isSolid('a'), people.isSolid('b'), people.isSolid('nobody')]).toEqual([false, true, false]);
+    // It comes back on the player: off until clear.
+    people.syncBodies([body('a', 1, 2), body('b', 3, 5)], { x: 1, z: 2.5 }, NOBODY);
+    expect(people.isSolid('a')).toBe(false);
+    people.syncBodies([body('a', 1, 2), body('b', 3, 5)], far, NOBODY);
+    expect(people.isSolid('a')).toBe(true);
+    expect(physics.addAgentBody).toHaveBeenCalledTimes(2);
+    expect(physics.stepAgents).toHaveBeenCalledTimes(4);
+  });
+
+  const door: Chokepoint = { id: 'door', x: 10, z: 0 };
+  /** Two walkers meeting at the door, and a player pushing against a third body. */
+  const crowded = () => [
+    body('in', 10, 0, { heading: { x: 0, z: 1 } }),
+    body('out', 10, 1.5, { heading: { x: 0, z: -1 } }),
+    body('wall', 0, 0.7),
+  ];
+
+  it('beginFrame with dt 0 advances no clock', () => {
+    const { physics } = stubPhysics();
+    const people = new People(physics, openFloor(), [door]);
+    const bodies = crowded();
+    const player: XZ = { x: 0, z: 0 };
+    for (let i = 0; i < 300; i++) {
+      const ctx = people.beginFrame(0, bodies, player, PUSH_NORTH);
+      expect([...ctx.waiting]).toEqual(['out']);
+      expect(ctx.stepAside.size + ctx.ghosts.size).toBe(0);
+    }
+    // The clocks start from nothing.
+    for (let i = 1; i <= frames(TURN_MAX_WAIT_S); i++) {
+      const ctx = people.beginFrame(DT, bodies, player, PUSH_NORTH);
+      expect(ctx.waiting.has('out')).toBe(true);
+      expect(ctx.stepAside.has('wall')).toBe(i === frames(STEP_ASIDE_AFTER_S));
+      expect(ctx.ghosts.has('wall')).toBe(i === frames(GHOST_AFTER_S));
+    }
+    expect(people.beginFrame(DT, bodies, player, PUSH_NORTH).waiting.size).toBe(0);
+  });
+
+  it('beginFrame shares this frame\'s grid, floor, points and player', () => {
+    const { physics } = stubPhysics();
+    const floor = openFloor();
+    const people = new People(physics, floor, [door]);
+    const a = body('a', 1, 1);
+    expect(people.beginFrame(DT, [body('b', 1, 1)], { x: 0, z: 0 }, null).grid.near(1, 1, 0.5)).toHaveLength(1);
+    const ctx = people.beginFrame(DT, [a], { x: 3, z: 4 }, null);
+    expect(ctx.grid.near(1, 1, 0.5)).toEqual([a]);
+    expect(ctx.floor).toBe(floor);
+    expect(ctx.chokepoints).toEqual([door]);
+    expect(ctx.player).toEqual({ x: 3, z: 4 });
+  });
+
+  it('customers in a pursuing guard\'s way step aside, along with the player\'s blockers', () => {
+    const { physics } = stubPhysics();
+    const people = new People(physics, openFloor(), []);
+    const bodies = [
+      body('guard_0', 10, 0, { kind: 'guard', pursuing: true, heading: { x: 0, z: 1 } }),
+      body('ahead', 10.2, 1.5),
+      body('wall', 0, 0.7),
+    ];
+    let both = 0;
+    for (let i = 0; i < frames(GHOST_AFTER_S); i++) {
+      const { stepAside } = people.beginFrame(DT, bodies, { x: 0, z: 0 }, PUSH_NORTH);
+      expect(stepAside.get('ahead')).toEqual({ x: 1, z: 0 });
+      if (stepAside.has('wall')) both++;
+    }
+    expect(both).toBe(1);
+    expect(people.beginFrame(DT, [bodies[2]], { x: 0, z: 0 }, null).stepAside.size).toBe(0);
+  });
+
+  it('reset clears the turns, the block clock and the ghosts, but never puts a body on the player', () => {
+    const { physics } = stubPhysics();
+    const people = new People(physics, openFloor(), [door]);
+    const bodies = crowded();
+    const player: XZ = { x: 0, z: 0 };
+    people.syncBodies(bodies, { x: 0, z: -5 }, NOBODY);
+    const frame = () => {
+      const ctx = people.beginFrame(DT, bodies, player, PUSH_NORTH);
+      people.syncBodies(bodies, player, NOBODY);
+      return ctx;
+    };
+    for (let i = 0; i <= frames(GHOST_AFTER_S); i++) frame();
+    expect(frame().ghosts.has('wall')).toBe(true);
+    expect(frame().waiting.size).toBe(0); // its 3 s are up
+    people.reset();
+    expect([...people.beginFrame(DT, bodies, player, null).waiting]).toEqual(['out']);
+    people.syncBodies(bodies, player, NOBODY);
+    expect(people.isSolid('wall')).toBe(false); // still 0.7 m from the player
+    people.reset();
+    people.syncBodies(bodies, { x: 0, z: -5 }, NOBODY);
+    expect(people.isSolid('wall')).toBe(true); // no 2 s to serve
+    // The block clock starts again.
+    for (let i = 1; i < frames(GHOST_AFTER_S); i++) expect(frame().ghosts.has('wall')).toBe(false);
+    expect(frame().ghosts.has('wall')).toBe(true);
+  });
+
+  it('dispose removes every capsule', () => {
+    const { physics, bodies } = stubPhysics();
+    const people = new People(physics, openFloor(), []);
+    people.syncBodies([body('a', 1, 2), body('b', 3, 4)], { x: 9, z: 9 }, NOBODY);
+    people.dispose();
+    expect(physics.removeAgentBody.mock.calls.map(([agent]) => agent)).toEqual(bodies);
+    expect(people.isSolid('a')).toBe(false);
+    people.dispose();
+    expect(physics.removeAgentBody).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the player against real capsules', () => {
+  /** Walks the player North for `seconds` through `People`, as the frame loop does. */
+  async function pushNorth(bodies: CrowdBody[], start: XZ, seconds: number) {
+    const physics = await createPhysics();
+    const people = new People(physics, openFloor(), []);
+    physics.setPlayerPosition(start.x, 0, start.z);
+    people.syncBodies(bodies, { x: start.x, z: -9 }, NOBODY);
+    const step = 4.8 * DT;
+    const path: XZ[] = [];
+    let move: PlayerMoveSample | null = null;
+    let asideAt = -1;
+    let ghostAt = -1;
+    for (let i = 1; i <= frames(seconds); i++) {
+      const before = physics.getPlayerPosition();
+      const ctx = people.beginFrame(DT, bodies, { x: before.x, z: before.z }, move);
+      if (asideAt < 0 && ctx.stepAside.size > 0) asideAt = i * DT;
+      if (ghostAt < 0 && ctx.ghosts.size > 0) ghostAt = i * DT;
+      people.syncBodies(bodies, { x: before.x, z: before.z }, NOBODY);
+      const after = physics.movePlayer(new THREE.Vector3(0, 0, step));
+      move = { desired: { x: 0, z: step }, moved: { x: after.x - before.x, z: after.z - before.z } };
+      path.push({ x: after.x, z: after.z });
+    }
+    return { path, asideAt, ghostAt, people };
+  }
+
+  it.each([0.7, 1.0, 1.26, 1.35])('two standing bodies %f m apart stop the player, who is through by 3 s', async (gap) => {
+    const bodies = [body('a', -gap / 2, 0), body('b', gap / 2, 0)];
+    const { path, asideAt, ghostAt, people } = await pushNorth(bodies, { x: 0, z: -1 }, GHOST_AFTER_S + 1);
+    // Held in front of them: about 0.70 m from each centre.
+    const held = path[frames(2)];
+    expect(held.z).toBeLessThan(0);
+    for (const b of bodies) expect(Math.hypot(held.x - b.x, held.z - b.z)).toBeCloseTo(CONTACT_M, 1);
+    // They were met within the first 0.3 s.
+    expect(asideAt).toBeGreaterThan(STEP_ASIDE_AFTER_S);
+    expect(asideAt).toBeLessThan(STEP_ASIDE_AFTER_S + 0.3);
+    expect(ghostAt).toBeGreaterThan(GHOST_AFTER_S);
+    expect(ghostAt).toBeLessThan(GHOST_AFTER_S + 0.3);
+    expect(path[path.length - 1].z).toBeGreaterThan(1.5);
+    expect(people.isSolid('a')).toBe(false);
+  });
+
+  it('two standing bodies 1.5 m apart let the player pass', async () => {
+    const { path, ghostAt } = await pushNorth([body('a', -0.75, 0), body('b', 0.75, 0)], { x: 0, z: -1 }, 1);
+    expect(path[path.length - 1].z).toBeGreaterThan(3);
+    expect(ghostAt).toBe(-1);
+  });
+
+  it.each([0, 0.2, 0.5])('a capsule placed %f m from the player does not trap them', async (overlap) => {
+    const physics = await createPhysics();
+    physics.setPlayerPosition(0, 0, 0);
+    physics.setAgentBody(physics.addAgentBody(), 0, overlap, true);
+    physics.stepAgents();
+    for (let i = 0; i < 20; i++) physics.movePlayer(new THREE.Vector3(0, 0, -0.2));
+    expect(physics.getPlayerPosition().z).toBeLessThan(-2);
+  });
+});

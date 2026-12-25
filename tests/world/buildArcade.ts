@@ -27,11 +27,15 @@ export async function realPhysics(staticBoxes: readonly StaticBox[]) {
 export async function buildArcade() {
   const scene = new THREE.Scene();
   const staticBoxes: StaticBox[] = [];
+  const colliders: { id: number }[] = [];
   const physicsStub = {
     addStaticBox: vi.fn((x: number, y: number, z: number, hx: number, hy: number, hz: number) => {
       staticBoxes.push({ x, y, z, hx, hy, hz });
-      return { id: staticBoxes.length };
+      const collider = { id: staticBoxes.length };
+      colliders.push(collider);
+      return collider;
     }),
+    getStaticBoxes: () => staticBoxes.map((box, i) => ({ ...box, collider: colliders[i] })),
     setColliderEnabled: vi.fn(),
     getPlayerPosition: vi.fn(() => new THREE.Vector3(0, 0, 0)),
   };

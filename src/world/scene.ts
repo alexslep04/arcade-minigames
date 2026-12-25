@@ -63,7 +63,8 @@ import {
 import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
-import { DOOR_SPECS, areaAt, doorSpec, mayOpen, type DoorUser } from './doorRegistry';
+import { StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
+import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, type DoorUser } from './doorRegistry';
 import type { WaypointNode } from './npcs';
 import {
   CASINO_MONTE_APPROACH_X,
@@ -72,6 +73,7 @@ import {
   createCasinoSeatSpot,
   type CasinoSeatSpot,
 } from './casinoSeats';
+import { People } from './people';
 import { PhysicsWorld } from './physics';
 import {
   ALL_STALL_DOOR_IDS,
@@ -512,6 +514,9 @@ export const ROOM_HEIGHT = 5.0;
 const EYE_HEIGHT = 1.65;
 const MOVE_SPEED = 4.8;
 const SPRINT_SPEED = 7.6;
+/** A shorter step is the controller settling against a wall, not a move. */
+const PLAYER_MOVE_MIN_M = 1e-3;
+const PLAYER_HEADING_SECONDS = 0.5;
 const JUMP_VELOCITY = 5.8;
 const GRAVITY = -16.0;
 const MAX_PITCH_RAD = THREE.MathUtils.degToRad(80);
@@ -986,6 +991,14 @@ export class ArcadeWorld {
   private readonly keys = new Set<string>();
   private keyBindings: KeyBindings = DEFAULT_KEY_BINDINGS;
   private readonly desiredDelta = new THREE.Vector3();
+  /** The last step's, or null when the player didn't ask to walk. */
+  private moveSample: PlayerMoveSample | null = null;
+  /** The way of the last real move, and the seconds since. */
+  private playerHeading: XZ | null = null;
+  private playerHeadingAge = 0;
+
+  private staticFloor: StaticObstacleGrid | null = null;
+  private chokepoints: readonly Chokepoint[] | null = null;
 
   private verticalVelocity = 0;
   private grounded = true;
@@ -2502,6 +2515,7 @@ export class ArcadeWorld {
     managerNpc.position.set(managerX, 0, managerZ);
     managerNpc.rotation.y = Math.PI;
     scene.add(managerNpc);
+    physics.addStaticBox(managerX, 0.9, managerZ, 0.3, 0.9, 0.3);
     interactables.register('manager', managerNpc);
 
     // The Lost & Found bin beside the booth, and the Prize Counter / Team Upgrade
@@ -3498,8 +3512,27 @@ export class ArcadeWorld {
     return this.physics.getPlayerPosition();
   }
 
+  /**
+   * How the player's last step went, for telling whether someone is in their way.
+   * Null when they asked for no horizontal move, or an overlay had the controls.
+   */
+  getPlayerMoveSample(): PlayerMoveSample | null {
+    return this.moveSample;
+  }
+
+  /** The way the player last really moved (a unit vector), or null after 0.5 s without a move. */
+  getPlayerHeading(): XZ | null {
+    return this.playerHeading;
+  }
+
+  private forgetPlayerMove(): void {
+    this.moveSample = null;
+    this.playerHeading = null;
+  }
+
   setPlayerPose(position: THREE.Vector3, yaw: number, pitch = 0): void {
     this.physics.setPlayerPosition(position.x, position.y, position.z);
+    this.forgetPlayerMove();
     this.verticalVelocity = 0;
     this.grounded = true;
     this.yaw = yaw;
@@ -3590,6 +3623,31 @@ export class ArcadeWorld {
   /** Worker graph: the guard graph without the rooms workers never enter, plus their own waypoints. */
   getWorkerNavigationGraph(): WaypointNode[] {
     return createWorkerNavigationGraph();
+  }
+
+  /** Everything solid at body height but the doors, for steering. Built once: the arcade's solids never move. */
+  getStaticFloor(): StaticObstacleGrid {
+    if (!this.staticFloor) {
+      const leaves = new Set([...this.doors.values()].map((door) => door.collider));
+      this.staticFloor = new StaticObstacleGrid(this.physics.getStaticBoxes().filter((b) => !leaves.has(b.collider)));
+    }
+    return this.staticFloor;
+  }
+
+  /** Where people pass one at a time: the doorways, and the narrow gaps on customer and guard routes. */
+  getChokepoints(): readonly Chokepoint[] {
+    if (!this.chokepoints) {
+      const edges = [createCustomerNavigationGraph(), createGuardNavigationGraph()].flatMap((nodes) =>
+        nodes.flatMap((node, i) => node.neighbors.filter((j) => j > i).map((j) => [node, nodes[j]] as const)));
+      const doorways = DOOR_SPECS.map((door) => door.doorway);
+      this.chokepoints = [...doorChokepoints(), ...findOnePersonGaps(edges, this.getStaticFloor(), doorways)];
+    }
+    return this.chokepoints;
+  }
+
+  /** The crowd of this world. Dispose of it before the world. */
+  createPeople(): People {
+    return new People(this.physics, this.getStaticFloor(), this.getChokepoints());
   }
 
   getBlackjackTableObject(index = 0): THREE.Object3D {
@@ -3922,6 +3980,7 @@ export class ArcadeWorld {
 
   resetPlayerPosition(): void {
     this.physics.setPlayerPosition(SPAWN_POS.x, SPAWN_POS.y, SPAWN_POS.z);
+    this.forgetPlayerMove();
     this.verticalVelocity = 0;
     this.grounded = true;
     this.stamina.value = 1;
@@ -3946,7 +4005,10 @@ export class ArcadeWorld {
   ): InteractableHit | null {
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
 
+    this.moveSample = null;
     if (!options?.paused) {
+      this.playerHeadingAge += clampedDt;
+      if (this.playerHeadingAge >= PLAYER_HEADING_SECONDS - 1e-9) this.playerHeading = null;
       if (this.inputEnabled && !this.cameraOverride) {
         this.updateMovement(clampedDt, options?.espressoActive, options?.stamina);
       } else {
@@ -4106,7 +4168,17 @@ export class ArcadeWorld {
     const dy = this.verticalVelocity * dt;
 
     this.desiredDelta.set(dx, dy, dz);
+    const previous = this.physics.getPlayerPosition();
     const nextPos = this.physics.movePlayer(this.desiredDelta);
+    if (isHorizontalMoving) {
+      const moved = { x: nextPos.x - previous.x, z: nextPos.z - previous.z };
+      this.moveSample = { desired: { x: dx, z: dz }, moved };
+      const distance = Math.hypot(moved.x, moved.z);
+      if (distance >= PLAYER_MOVE_MIN_M) {
+        this.playerHeading = { x: moved.x / distance, z: moved.z / distance };
+        this.playerHeadingAge = 0;
+      }
+    }
 
     if (nextPos.y <= 0.001 && this.verticalVelocity <= 0) {
       this.verticalVelocity = 0;
