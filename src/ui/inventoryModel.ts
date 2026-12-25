@@ -18,7 +18,7 @@ export interface InventoryView {
   }[];
   /** Only the tools being carried. */
   tools: { id: ToolId; label: string; value: string }[];
-  /** Nothing beyond the basics: no tools, cards, job cash, jobs or extra disguises. */
+  /** Nothing beyond the basics: no tools, hot loot, cards, job cash, jobs or extra disguises. */
   empty: boolean;
   /** 'Change in a restroom' when the player is outside a restroom, else null. */
   equipHint: string | null;
@@ -60,7 +60,8 @@ export function buildInventoryView(
     { label: 'Cash', value: cash(player.cashCents) },
     { label: 'Tickets', value: `${state.tickets.toLocaleString()} / Quota ${state.quota.toLocaleString()}` },
   ];
-  if (crime.stolenCashCents + crime.stolenTickets > 0) {
+  const hasHotLoot = crime.stolenCashCents + crime.stolenTickets > 0;
+  if (hasHotLoot) {
     items.push({
       label: 'Hot Loot',
       value: `${cash(crime.stolenCashCents)} + ${crime.stolenTickets} Tickets — returned if caught`,
@@ -95,6 +96,7 @@ export function buildInventoryView(
     tools,
     empty:
       tools.length === 0 &&
+      !hasHotLoot &&
       staff.overrideCards <= 0 &&
       staff.jobCashCents <= 0 &&
       jobs.length === 0 &&

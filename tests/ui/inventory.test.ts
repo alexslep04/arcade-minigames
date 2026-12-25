@@ -84,7 +84,9 @@ describe('buildInventoryView', () => {
       { id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and coin boxes — return to the hook' },
       { id: 'skimmer', label: 'Skimmer', value: 'Empties coin boxes into your pocket' },
     ]);
-    expect(tools(withTools(none, LOCAL_PLAYER_ID, ['skimmer', 'mop', 'toolkit', 'cabinetKey'])).slice(1, 3)).toEqual([
+    const all = tools(withTools(none, LOCAL_PLAYER_ID, ['skimmer', 'mop', 'toolkit', 'cabinetKey']));
+    expect(all.map(t => t.id)).toEqual(['cabinetKey', 'toolkit', 'mop', 'skimmer']);
+    expect(all.slice(1, 3)).toEqual([
       { id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the closet' },
       { id: 'mop', label: 'Mop', value: 'Cleans spills — return to the closet' },
     ]);
@@ -125,6 +127,12 @@ describe('buildInventoryView', () => {
     const disguised = bare();
     disguised.players[LOCAL_PLAYER_ID].wardrobe.unlocked.push('chef_hat');
     expect(empty(disguised)).toBe(false);
+    const lootCash = bare();
+    lootCash.players[LOCAL_PLAYER_ID].crime.stolenCashCents = 100;
+    expect(empty(lootCash)).toBe(false);
+    const lootTickets = bare();
+    lootTickets.players[LOCAL_PLAYER_ID].crime.stolenTickets = 5;
+    expect(empty(lootTickets)).toBe(false);
   });
 
   it('shows the Override Card count and Job Cash only when non-zero', () => {
