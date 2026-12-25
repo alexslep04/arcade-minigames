@@ -55,6 +55,11 @@ export const MONITOR_FEED_HEIGHT = 144;
 const CEILING_Y = 5;
 const COS_HALF_ANGLE = Math.cos(THREE.MathUtils.degToRad(CAMERA_VIEW_HALF_ANGLE_DEG));
 const LAMP_DARK = 0x3a0a0a;
+/**
+ * Ruling R22: the lamp is a 7 cm dome hung under the housing's front, so the
+ * floor the camera watches sees it whole (about 12 px across at 10 m).
+ */
+const LAMP_RADIUS_M = 0.07;
 const LAMP_LIT = 0xff1a1a;
 const FEED_FOV_DEG = 60;
 const FEED_NEAR = 0.1;
@@ -119,7 +124,8 @@ export class SecurityCameras {
   constructor(private readonly scene: THREE.Scene, private readonly interactables: InteractableManager) {
     const housingGeometry = new THREE.BoxGeometry(0.16, 0.14, 0.3);
     const lensGeometry = new THREE.CylinderGeometry(0.05, 0.05, 0.06, 16);
-    const lampGeometry = new THREE.SphereGeometry(0.028, 12, 8);
+    // The lower half of a sphere: its open top sits flush on the housing's underside.
+    const lampGeometry = new THREE.SphereGeometry(LAMP_RADIUS_M, 16, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
     const rodGeometry = new THREE.CylinderGeometry(0.022, 0.022, 1, 8);
     const housingMaterial = new THREE.MeshStandardMaterial({ color: 0xd8dce2, roughness: 0.45, metalness: 0.3 });
     const darkMaterial = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.3, metalness: 0.5 });
@@ -142,7 +148,8 @@ export class SecurityCameras {
       lens.position.z = -0.04;
       const lamp = new THREE.Mesh(lampGeometry, this.lampMaterial);
       lamp.name = `security_camera_${i}_lamp`;
-      lamp.position.set(0, 0.085, -0.1);
+      // Under the housing's front half, clear of the lens; it faces the floor in view.
+      lamp.position.set(0, -0.07, -0.13);
       head.add(housing, lens, lamp);
       // The drop rod from the housing's middle up to the ceiling.
       const top = housing.getWorldPosition(new THREE.Vector3());

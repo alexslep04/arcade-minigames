@@ -255,6 +255,39 @@ describe('cameraSeesPoint', () => {
 });
 
 describe('SecurityCameras lamps', () => {
+  it('each lamp is a 7 cm dome under the housing\'s front, in plain view from the floor it watches (R22)', () => {
+    const scene = new THREE.Scene();
+    const cameras = new SecurityCameras(scene, new InteractableManager());
+    scene.updateMatrixWorld(true);
+    const raycaster = new THREE.Raycaster();
+    SECURITY_CAMERAS.forEach((cam, i) => {
+      const group = scene.getObjectByName(`security_camera_${i}`)!;
+      const lamp = group.getObjectByName(`security_camera_${i}_lamp`) as THREE.Mesh;
+      expect((lamp.geometry as THREE.SphereGeometry).parameters.radius, cam.id).toBeCloseTo(0.07, 3);
+      // Below the lens: it hangs from the housing's underside.
+      const lens = new THREE.Vector3(cam.x, cam.y, cam.z);
+      const lampBox = new THREE.Box3().setFromObject(lamp);
+      expect(lampBox.min.y, cam.id).toBeLessThan(cam.y - 0.1);
+      // Standing anywhere along its view, 3–14 m out, nothing of the camera hides the lamp.
+      const dome = lamp.localToWorld(new THREE.Vector3(0, -0.035, 0));
+      const heading = new THREE.Vector3(Math.sin(cam.yaw), 0, Math.cos(cam.yaw));
+      for (const d of [3, 6, 10, 14]) {
+        const viewer = lens.clone().addScaledVector(heading, d).setY(1.65);
+        raycaster.set(viewer, dome.clone().sub(viewer).normalize());
+        const [first] = raycaster.intersectObject(group, true);
+        expect(first?.object, `${cam.id} from ${d} m`).toBe(lamp);
+      }
+    });
+    // One shared dome geometry and material, freed on dispose.
+    const lamps = SECURITY_CAMERAS.map((_, i) => scene.getObjectByName(`security_camera_${i}_lamp`) as THREE.Mesh);
+    expect(new Set(lamps.map((lamp) => lamp.geometry)).size).toBe(1);
+    const geometryDispose = vi.spyOn(lamps[0].geometry, 'dispose');
+    const materialDispose = vi.spyOn(lamps[0].material as THREE.Material, 'dispose');
+    cameras.dispose();
+    expect(geometryDispose).toHaveBeenCalledTimes(1);
+    expect(materialDispose).toHaveBeenCalledTimes(1);
+  });
+
   it('lamps are dark when not live and flash at 1.5 Hz when live', () => {
     const scene = new THREE.Scene();
     const cameras = new SecurityCameras(scene, new InteractableManager());
