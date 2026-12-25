@@ -66,18 +66,31 @@ body {
   gap: 8px;
 }
 
-.hud-pill {
+/* Bottom-centre toolbar. 4px + 30px keeps it clear of the arcade cabinet frame at 720p. */
+.hud-toolbar {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 14px;
-  min-width: 196px;
-  padding: 8px 14px;
+  height: 30px;
   border-radius: 8px;
   background: var(--ptw-surface);
   border: 1px solid var(--ptw-border);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(6px);
+  white-space: nowrap;
+}
+
+.hud-toolbar-segment {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+}
+
+.hud-toolbar-segment + .hud-toolbar-segment {
+  border-left: 1px solid var(--ptw-border);
 }
 
 .hud-label {
@@ -89,7 +102,7 @@ body {
 
 .hud-value {
   font-family: var(--ptw-mono);
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 800;
 }
 
@@ -102,10 +115,7 @@ body {
 }
 
 .hud-tickets--met {
-  border-color: rgba(74, 222, 128, 0.65);
-  box-shadow:
-    0 0 14px rgba(74, 222, 128, 0.28),
-    0 6px 18px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.65), 0 0 14px rgba(74, 222, 128, 0.28);
 }
 
 .hud-tickets--met .hud-tickets-value {
@@ -409,7 +419,7 @@ body {
 
 .hud-prompt {
   position: absolute;
-  bottom: 34px;
+  bottom: 70px;
   left: 50%;
   transform: translateX(-50%);
   padding: 9px 18px;
@@ -439,7 +449,7 @@ body {
 
 .hud-hint {
   position: absolute;
-  bottom: 8px;
+  bottom: 44px;
   left: 50%;
   transform: translateX(-50%);
   padding: 3px 12px;
@@ -454,11 +464,11 @@ body {
 
 /* Clears a multi-line hint under the pill: 16 px per extra line (see .hud-hint-line). */
 .hud-prompt.hud-prompt--over-2-lines {
-  bottom: 50px;
+  bottom: 86px;
 }
 
 .hud-prompt.hud-prompt--over-3-lines {
-  bottom: 66px;
+  bottom: 102px;
 }
 
 .hud-hint-line {

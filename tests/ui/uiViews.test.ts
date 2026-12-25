@@ -613,3 +613,69 @@ describe('PauseMenuModal Controls (keybinds) section', () => {
     }
   });
 });
+
+describe('HudView toolbar', () => {
+  function mounted() {
+    const { container } = createContainer();
+    const hud = new HudView();
+    hud.mount(container as unknown as HTMLElement);
+    const state = createInitialState();
+    state.players[LOCAL_PLAYER_ID].cashCents = 1250;
+    state.tickets = 340;
+    state.quota = 500;
+    const byClass = (name: string) => container.findOne((el) => el.classList.contains(name))!;
+    return { container, hud, state, byClass };
+  }
+
+  it('replaces the top-left cash and ticket pills', () => {
+    const { container, hud, state, byClass } = mounted();
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    const bar = byClass('hud-toolbar');
+    expect(bar.children).toHaveLength(3);
+    expect(bar.children.map((segment) => segment.textContent)).toEqual([
+      'CASH$12.50', '🎟️ TICKETS340 / 500', 'HOLDINGNothing',
+    ]);
+    for (const value of ['$12.50', '340 / 500']) {
+      expect(container.findAll((el) => el.textContent === value)).toHaveLength(1);
+    }
+    expect(byClass('hud-top-left').textContent).not.toMatch(/CASH|TICKETS/);
+    hud.unmount();
+  });
+
+  it('highlights the tickets segment once the quota is met', () => {
+    const { hud, state, byClass } = mounted();
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    expect(byClass('hud-tickets').classList.contains('hud-tickets--met')).toBe(false);
+    hud.update({ ...state, tickets: 500 }, LOCAL_PLAYER_ID, null);
+    expect(byClass('hud-tickets').classList.contains('hud-tickets--met')).toBe(true);
+    hud.unmount();
+  });
+
+  it('writes the DOM only when a value changes', () => {
+    const { hud, state, byClass } = mounted();
+    const writes: string[] = [];
+    for (const name of ['hud-cash-value', 'hud-tickets-value', 'hud-held-value']) {
+      let text = byClass(name).textContent;
+      Object.defineProperty(byClass(name), 'textContent', {
+        get: () => text,
+        set: (value: string) => { text = value; writes.push(value); },
+      });
+    }
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    writes.length = 0;
+    hud.update({ ...state }, LOCAL_PLAYER_ID, null);
+    expect(writes).toEqual([]);
+    hud.update({ ...state, tickets: 341 }, LOCAL_PLAYER_ID, null);
+    expect(writes).toEqual(['341 / 500']);
+    hud.unmount();
+  });
+
+  it('can be hidden for views that show cash themselves', () => {
+    const { hud, state, byClass } = mounted();
+    hud.update(state, LOCAL_PLAYER_ID, null, false, { showToolbar: false });
+    expect(byClass('hud-toolbar').classList.contains('is-hidden')).toBe(true);
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    expect(byClass('hud-toolbar').classList.contains('is-hidden')).toBe(false);
+    hud.unmount();
+  });
+});

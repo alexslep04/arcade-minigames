@@ -40,7 +40,7 @@ describe('buildInventoryView', () => {
     expect(items[0]).toBe('Cash $12.34');
     expect(items[1]).toBe('Tickets 40 / Quota 500');
     expect(items.join('|')).not.toContain('Hot Loot');
-    expect(items.join('|')).not.toContain('Job Cash');
+    expect(items.join('|')).not.toContain('Arcade Coins');
     expect(items.slice(2)).toEqual([]);
   });
 
@@ -137,14 +137,14 @@ describe('buildInventoryView', () => {
     expect(empty(lootTickets)).toBe(false);
   });
 
-  it('shows the Override Card count and Job Cash only when non-zero', () => {
+  it('shows the Override Card count and Arcade Coins only when non-zero', () => {
     const state = shiftState();
     const staff = state.players[LOCAL_PLAYER_ID].staff;
     staff.overrideCards = 2;
     staff.jobCashCents = 350;
     const items = rows(state);
     expect(items).toContain('Override Cards ×2 For boost or wipe');
-    expect(items).toContain('Job Cash $3.50 in coins — hand them to the manager');
+    expect(items).toContain('Arcade Coins $3.50 in coins — hand them to the manager');
   });
 
   it('lists the 4 shift jobs with their statuses', () => {
@@ -230,7 +230,7 @@ describe('InventoryModal', () => {
     expect(jobRows[3].textContent).toContain('Collect 3 glasses at Token Tap (2/3) — $0.50');
     expect(container.textContent).toContain('Toolkit');
     expect(container.textContent).not.toContain('Override Cards');
-    expect(container.textContent).not.toContain('Job Cash');
+    expect(container.textContent).not.toContain('Arcade Coins');
   });
 
   it('renders Outfit, Disguises, Tools, Items and Jobs sections in order using the stealth overlay classes', () => {

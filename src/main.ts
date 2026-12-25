@@ -222,6 +222,11 @@ const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
   'casino_war', 'three_card_monte', 'plinko',
 ]);
 
+/** Views that show the cash themselves and would sit on top of the toolbar. */
+const CASH_VIEW_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
+  ...PLAYER_SEAT_MODES, 'money_wheel', 'scratch_off',
+]);
+
 /** The first-unlock disguise tip shows once per page session (not persisted). */
 let disguiseTipShown = false;
 
@@ -3150,6 +3155,7 @@ async function bootstrap(): Promise<void> {
     hud.update(lounge.hudState(), LOCAL_PLAYER_ID, promptText, promptActionable, {
       showCrosshair: mode === 'walking',
       cashOverrideCents,
+      showToolbar: !CASH_VIEW_MODES.has(mode),
       stamina: world?.getStaminaState(),
       showStamina: mode === 'walking',
       espressoActive,
