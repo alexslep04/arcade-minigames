@@ -3204,7 +3204,7 @@ async function bootstrap(): Promise<void> {
     lastTime = now;
     // Restroom discoverability hint, set below while walking a shift.
     let restroomHint: string | null = null;
-    // Where the job item in hand goes; also set below while walking a shift.
+    // Where the job item in hand goes, shown over the restroom hint; also set below while walking a shift.
     let jobItemHint: string | null = null;
     // `[Hold E] <action>` while aimed at an armed panel action's target.
     let armedPrompt: string | null = null;
@@ -3531,7 +3531,7 @@ async function bootstrap(): Promise<void> {
         jobActions.holdProgress,
         scavengeActions.progress,
       ),
-      hint: cabinetLines.length > 0 ? cabinetLines : (restroomHint ?? jobItemHint),
+      hint: cabinetLines.length > 0 ? cabinetLines : (jobItemHint ?? restroomHint),
       objective: mode === 'walking' ? hudObjective(escortObjective, state, LOCAL_PLAYER_ID) : null,
       jobs: state.phase === 'shift'
         ? { done: jobsDoneCount(state), total: state.jobs.list.length }

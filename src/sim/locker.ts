@@ -35,7 +35,7 @@ export function lockerBlockedReason(
   if (!player || item.kind !== 'tool') return null;
   if (direction === 'take') return handsFullReason(state, playerId);
   const held = player.staff.heldTool;
-  // Glasses are no tool: the only thing to do with them is finish the job.
+  // Glasses and job items are no tools: the only thing to do with them is finish the job.
   if (!held) return handsFullReason(state, playerId);
   const stored = player.locker.tool;
   return stored ? `Your locker already holds the ${TOOL_LABELS[stored]}` : null;

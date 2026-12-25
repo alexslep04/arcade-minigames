@@ -1,12 +1,13 @@
 import { PLUSHIE_PRICE_CENTS, UPGRADES } from '../sim/config';
-import { TOOL_LABELS } from '../sim/equipment';
+import { heldItem } from '../sim/equipment';
 import { isKeyValid } from '../sim/contraband';
 import type {
-  DisguiseId, GameState, JobStatus, PlayerId, PlayerState, SecurityKey, ToolId, UpgradeId, Wallet,
+  DisguiseId, GameState, HeldItem, JobStatus, PlayerId, PlayerState, SecurityKey, ToolId, UpgradeId, Wallet,
 } from '../sim/types';
 import { carriedDisguises, DISGUISES, wearableDisguises } from '../sim/wardrobe';
 import { activeBuffs } from './buffChips';
 import { buildJobBoardView } from './jobBoardModel';
+import { describeHeld, heldItemHint } from './toolbarModel';
 
 export interface InventoryView {
   items: { label: string; value: string }[];
@@ -22,8 +23,8 @@ export interface InventoryView {
   }[];
   /** Owned disguises in the locker; the modal shows `${n} more in your locker` when n > 0. */
   disguisesInLocker: number;
-  /** The one held tool, if any. */
-  tools: { id: ToolId; label: string; value: string }[];
+  /** The one thing in the player's hands, if any: a tool, glasses or a job item. */
+  tools: { id: ToolId | Exclude<HeldItem['kind'], 'tool'>; label: string; value: string }[];
   /** Carried wallets, security room keys and plushies; what is in the locker is not listed. */
   pockets: {
     wallets: { id: string; label: string; canEmpty: boolean }[];
@@ -33,7 +34,7 @@ export interface InventoryView {
     walletHint: string;
     plushies: number;
   };
-  /** Nothing beyond the basics: no tools, pocket items, hot loot, cards, job cash or carried disguise (jobs aren't carried). */
+  /** Nothing beyond the basics: empty hands, no pocket items, hot loot, cards, job cash or carried disguise (jobs aren't carried). */
   empty: boolean;
   /** 'Change in a restroom' when the player is outside a restroom, else null. */
   equipHint: string | null;
@@ -84,6 +85,13 @@ export function plushieRow(count: number): { label: string; value: string } {
 
 export const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
+/** What is in the player's hands, with what it is for or where it goes. */
+function heldRow(item: HeldItem): InventoryView['tools'][number] {
+  return item.kind === 'tool'
+    ? { id: item.tool, label: describeHeld(item), value: TOOL_VALUES[item.tool] }
+    : { id: item.kind, label: describeHeld(item), value: heldItemHint(item) ?? '' };
+}
+
 /** Pure view model for the Inventory modal (no DOM, no three). */
 export function buildInventoryView(
   state: GameState,
@@ -118,8 +126,8 @@ export function buildInventoryView(
   const worn = DISGUISES[wardrobe.equipped];
   const canChange = ctx.insideRestroom && state.phase === 'shift';
   const jobs = buildJobBoardView(state).jobs;
-  const held = staff.heldTool;
-  const tools = held ? [{ id: held, label: TOOL_LABELS[held], value: TOOL_VALUES[held] }] : [];
+  const held = heldItem(state, playerId);
+  const tools = held ? [heldRow(held)] : [];
   // The uniform and the carried disguises; the rest are in the locker.
   const onYou = wearableDisguises(player);
   const wallets = pockets.wallets.map((wallet) => ({

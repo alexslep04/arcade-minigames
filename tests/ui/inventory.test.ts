@@ -114,6 +114,25 @@ describe('buildInventoryView', () => {
     ]);
   });
 
+  it('lists carried glasses and job items, with where they go', () => {
+    const state = createInitialState(() => 0.5);
+    state.phase = 'shift';
+    const carrying = (type: ShiftJob['type'], progress: number) => {
+      state.jobs.list = [{ id: 'job_0', type, target: 0, status: 'open', progress }];
+      return buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
+    };
+    expect(carrying('take_trash', 0)).toMatchObject({ tools: [], empty: true });
+    const items = [
+      ['collect_glasses', 2, 'glasses', 'Glasses 2/3', 'Bring all 3 glasses to the bartender (2/3)'],
+      ['take_trash', 1, 'trash', 'Trash Bag', 'Take the trash bag to the garbage disposal in the maintenance room'],
+      ['restock_vending', 1, 'crate', 'Drinks Crate', 'Bring the crate to the SOLD OUT Fizz-O-Matic'],
+      ['refill_soap', 1, 'soap', 'Soap Refill', 'Bring the refill to the empty soap dispenser'],
+    ] as const;
+    for (const [type, progress, id, label, value] of items) {
+      expect(carrying(type, progress)).toMatchObject({ tools: [{ id, label, value }], empty: false });
+    }
+  });
+
   it('unowned disguises are omitted', () => {
     const state = shiftState();
     const view = () => buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE).disguises;

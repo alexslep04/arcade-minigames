@@ -43,14 +43,18 @@ export const GLASSES_SETS: readonly (readonly GlassSpot[])[] = [
   [glassSpot('table', -28.1, 5.45), glassSpot('bar_end', -29.0, 9.65), glassSpot('booth', -22.2, 20.75)],
 ];
 
-/** Indexed by a `take_trash` job's target. */
-export const TRASH_BINS: readonly { x: number; z: number }[] = [
-  { x: -4.2, z: -21.8 },
-  { x: -29.8, z: -14.8 },
-  { x: 12.2, z: -11.5 },
-  { x: -14.2, z: 3.2 },
-  { x: -14.2, z: 14.8 },
-  { x: 18.2, z: -11.5 },
+/**
+ * Indexed by a `take_trash` job's target. `area` names the bin on the job board, so
+ * each is distinct, and short enough for the job to fit the wall board's two lines.
+ */
+export const TRASH_BINS: readonly { x: number; z: number; area: string }[] = [
+  { x: -4.2, z: -21.8, area: 'lobby' },
+  { x: -29.8, z: -14.8, area: 'West Wing' },
+  { x: 12.2, z: -11.5, area: 'east hall' },
+  { x: -14.2, z: 3.2, area: 'west hall' },
+  // Just outside the Token Tap's east archway.
+  { x: -14.2, z: 14.8, area: 'near the bar' },
+  { x: 18.2, z: -11.5, area: 'casino' },
 ];
 
 export type VendingId = `vending_${number}`;

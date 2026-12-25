@@ -42,6 +42,13 @@ describe('job spot candidate lists', () => {
     expect(JUKEBOX_SPOT).toEqual({ x: -22.4, z: 2.5, frontZ: 2.81 });
   });
 
+  it('every bin has its own area label', () => {
+    const areas = TRASH_BINS.map(({ area }) => area);
+    expect(areas.every((area) => area?.trim())).toBe(true);
+    expect(new Set(areas).size).toBe(TRASH_BINS.length);
+    expect(areas).toEqual(['lobby', 'West Wing', 'east hall', 'west hall', 'near the bar', 'casino']);
+  });
+
   it('pins the bins, vending machines and soap dispensers', () => {
     expect(TRASH_BINS.map(({ x, z }) => [x, z])).toEqual(
       [[-4.2, -21.8], [-29.8, -14.8], [12.2, -11.5], [-14.2, 3.2], [-14.2, 14.8], [18.2, -11.5]]);

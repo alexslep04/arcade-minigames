@@ -38,7 +38,8 @@ describe('describeJob', () => {
 
   it('the job board names both steps', () => {
     const lines: [ShiftJob['type'], number, string][] = [
-      ['take_trash', 0, 'Take the trash from the marked bin to the garbage disposal — $0.50'],
+      ['take_trash', 0, 'Take the trash from the marked bin (lobby) to the garbage disposal — $0.50'],
+      ['take_trash', 1, 'Take the trash from the marked bin (West Wing) to the garbage disposal — $0.50'],
       ['repair_jukebox', 0, 'Repair the Token Tap jukebox with the Jukebox Key — $0.75'],
       ['restock_vending', 0, 'Bring a crate from the maintenance fridge to the SOLD OUT Fizz-O-Matic (West Wing) — $0.50'],
       ['restock_vending', 4, 'Bring a crate from the maintenance fridge to the SOLD OUT Fizz-O-Matic (snack lounge) — $0.50'],

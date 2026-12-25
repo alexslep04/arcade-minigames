@@ -5,7 +5,7 @@ import {
   MACHINES,
 } from '../sim/config';
 import type { GameState, JobStatus, ShiftJob } from '../sim/types';
-import { SOAP_DISPENSERS, SPILL_SPOTS, TOILET_SPOTS, VENDING_MACHINES, type SpillArea } from '../world/jobSpots';
+import { SOAP_DISPENSERS, SPILL_SPOTS, TOILET_SPOTS, TRASH_BINS, VENDING_MACHINES, type SpillArea } from '../world/jobSpots';
 
 /** Shown once when the last of the four jobs is done. */
 export const ALL_JOBS_BONUS_QUIP =
@@ -51,7 +51,7 @@ function jobTask(job: ShiftJob, names: JobNames): string {
     case 'collect_glasses':
       return `Collect ${GLASSES_PER_JOB} glasses in the Token Tap and hand them to the bartender (${job.progress}/${GLASSES_PER_JOB})`;
     case 'take_trash':
-      return 'Take the trash from the marked bin to the garbage disposal';
+      return `Take the trash from the marked bin (${TRASH_BINS[job.target].area}) to the garbage disposal`;
     case 'repair_jukebox':
       return 'Repair the Token Tap jukebox with the Jukebox Key';
     case 'restock_vending': {
