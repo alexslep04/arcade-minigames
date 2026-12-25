@@ -466,7 +466,10 @@ describe('claw machine', () => {
 });
 
 describe('pickpocket', () => {
-  const options = { pocket: { kind: 'tickets' as const, amount: 100 }, distracted: false, stickyFingersLevel: 0 };
+  const options = {
+    target: { kind: 'customer' as const, pocket: { kind: 'tickets' as const, amount: 100 }, distracted: false },
+    stickyFingersLevel: 0,
+  };
 
   function reach() {
     const { doc, container } = createContainer();

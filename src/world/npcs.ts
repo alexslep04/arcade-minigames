@@ -1047,16 +1047,14 @@ export class NpcManager {
     }));
   }
 
-  findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3,
-    world: InteractableManager, excluded: ReadonlySet<string> = new Set()) {
+  findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3, world: InteractableManager) {
     const look = forward.clone().setY(0).normalize();
     let nearest = null;
     let range = 2;
     for (const customer of this.getCustomers()) {
       const offset = customer.position.clone().sub(eye).setY(0);
       const distance = offset.length();
-      if (distance > range || (nearest && distance === range) || excluded.has(customer.id) ||
-          customer.inStall) continue;
+      if (distance > range || (nearest && distance === range) || customer.inStall) continue;
       if (look.dot(customer.facing) <= .2 || offset.dot(customer.facing) <= 0 ||
           offset.dot(look) <= 0 || !world.hasLineOfSight(eye, customer.position.clone().setY(1.65))) continue;
       nearest = customer;

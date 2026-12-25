@@ -1,5 +1,6 @@
 import { BOOST_PAYOUT_MULTIPLIER, BOOST_RUNS, CLAW_MACHINE_TICKET_COST } from './sim/config';
 import { JOB_ACTION_LABELS, type PanelTarget } from './sim/jobs';
+import { purseEmpty, purseFor } from './sim/crime';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
 import type { GameState, PlayerState, ShiftJob, TamperAction, ToolId } from './sim/types';
 import type { MachineSlotInteractableId } from './world/interactables';
@@ -94,6 +95,59 @@ export function pickpocketOutcome(percent: number, witnessed: boolean) {
   const busted = percent === 0;
   const exposed = busted || witnessed;
   return { busted, markWanted: exposed, alertGuards: exposed };
+}
+
+/** What the player aims at to pickpocket: a customer's purse or a guard's key. */
+export interface PickpocketTarget {
+  kind: 'customer' | 'guard';
+  id: string;
+  distracted: boolean;
+  /** Aimed at but nothing to take: the prompt says so and E does nothing. */
+  empty: boolean;
+}
+
+/**
+ * The nearer of the customer and the guard in reach (V3C2 §3.3). A customer
+ * is empty once their purse is; a guard only once his key is lifted this shift.
+ */
+export function choosePickpocketTarget(
+  state: GameState,
+  customer: { id: string; distracted: boolean; distance: number } | null,
+  guard: { id: string; distance: number } | null,
+): PickpocketTarget | null {
+  if (guard && (!customer || guard.distance < customer.distance)) {
+    return { kind: 'guard', id: guard.id, distracted: false, empty: state.security.keysLifted.includes(guard.id) };
+  }
+  if (!customer) return null;
+  const purse = purseFor(state, customer.id);
+  return { kind: 'customer', id: customer.id, distracted: customer.distracted, empty: !purse || purseEmpty(purse) };
+}
+
+export const GUARD_KEY_LIFTED_TOAST = 'Lifted a security room key.';
+
+/**
+ * A lift on a guard (V3C2 §3.3): the key zone takes his key; anything else and
+ * he notices, so the shakedown starts at once. A witnessed success alerts
+ * Security, as with customers (the sim marks the outfit wanted).
+ */
+export function guardLiftOutcome(prize: number, witnessed: boolean) {
+  const success = prize > 0;
+  const seen = success && witnessed;
+  return {
+    success,
+    shakedown: !success,
+    alertGuards: seen,
+    toast: !success ? null
+      : seen ? 'Lifted a security room key... but someone saw you! Security has your description.'
+        : GUARD_KEY_LIFTED_TOAST,
+  };
+}
+
+export const TRESPASS_TOAST = 'Security: "You can\'t be in here!"';
+
+/** V3C2 §3.1: Security seeing an unwanted player in the security room is a crime. */
+export function trespassSpotted(i: { inSecurityRoom: boolean; wanted: boolean; securitySees: boolean }): boolean {
+  return i.inSecurityRoom && !i.wanted && i.securitySees;
 }
 
 /**

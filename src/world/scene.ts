@@ -70,8 +70,10 @@ import {
 } from './casinoSeats';
 import { PhysicsWorld } from './physics';
 import {
+  ALL_STALL_DOOR_IDS,
   OUTER_DOOR_NPC_RADIUS_M,
   OUTER_DOOR_PLAYER_CLEAR_M,
+  STALL_DOOR_PLAYER_CLEAR_M,
   resolveOuterDoorOpen,
   type StallDoorId,
 } from './restroomTraffic';
@@ -3613,6 +3615,21 @@ export class ArcadeWorld {
     entry.isOpen = open;
     entry.locked = locked;
     this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
+  }
+
+  /**
+   * A doorway the player may need (the tail never stands in one): where a body
+   * keeps an outer door from closing (near its doorway or in a staff door's
+   * swing), or right in front of a stall door.
+   */
+  isInDoorway(point: { x: number; z: number }): boolean {
+    for (const entry of this.doors.values()) {
+      if (entry.outer && isInOuterDoorSwing(entry, point)) return true;
+    }
+    return ALL_STALL_DOOR_IDS.some((id) => {
+      const center = this.getStallDoorCenter(id);
+      return Math.hypot(point.x - center.x, point.z - center.z) <= STALL_DOOR_PLAYER_CLEAR_M;
+    });
   }
 
   /** Logical door state (the leaf may still be swinging). */

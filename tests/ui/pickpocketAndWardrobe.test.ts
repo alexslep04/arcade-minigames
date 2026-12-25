@@ -1,8 +1,15 @@
 import { expect, it, vi } from 'vitest';
 import { PickpocketMinigame } from '../../src/minigames/pickpocket';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
-import { pickpocketZones } from '../../src/sim/crime';
-import { createInitialState } from '../../src/sim/engine';
+import { guardKeyZones, pickpocketZones } from '../../src/sim/crime';
+import { createInitialState, dispatch } from '../../src/sim/engine';
+import type { NpcPocket } from '../../src/sim/types';
+import {
+  choosePickpocketTarget,
+  GUARD_KEY_LIFTED_TOAST,
+  guardLiftOutcome,
+  pickpocketPrompt,
+} from '../../src/stealthFlow';
 import { HudView } from '../../src/ui/hud';
 import { DISGUISES, wearableDisguises } from '../../src/sim/wardrobe';
 import { WardrobeModal } from '../../src/ui/wardrobeModal';
@@ -17,12 +24,15 @@ function setup() {
   return { container, host: container as unknown as HTMLElement, stop };
 }
 
-const options = { pocket: { kind: 'tickets' as const, amount: 100 }, distracted: false, stickyFingersLevel: 0 };
+const options = { pocket: { kind: 'tickets' as const, amount: 100 } as NpcPocket, distracted: false, stickyFingersLevel: 0 };
+/** A customer lift with the flat test options. */
+const lift = ({ pocket, distracted, stickyFingersLevel }: typeof options) =>
+  ({ target: { kind: 'customer' as const, pocket, distracted }, stickyFingersLevel });
 
 it.each([0, 1, 2])('awards the centre prize once at level %i', (stickyFingersLevel) => {
   const { host, stop } = setup();
   const finish = vi.fn();
-  const game = new PickpocketMinigame(mockSound(), { ...options, stickyFingersLevel }, finish);
+  const game = new PickpocketMinigame(mockSound(), lift({ ...options, stickyFingersLevel }), finish);
   game.mount(host);
   game.update(50 / pickpocketZones(false, stickyFingersLevel).markerSpeed);
   stop();
@@ -45,7 +55,7 @@ it.each([
 ])('times a grab (distracted %s, level %i, %fs) to %i%%', (distracted, stickyFingersLevel, seconds, prize) => {
   const { host, stop } = setup();
   const finish = vi.fn();
-  const game = new PickpocketMinigame(mockSound(), { ...options, distracted, stickyFingersLevel }, finish);
+  const game = new PickpocketMinigame(mockSound(), lift({ ...options, distracted, stickyFingersLevel }), finish);
   game.mount(host);
   game.update(seconds);
   stop();
@@ -57,7 +67,7 @@ it.each([
   [{ kind: 'tickets' as const, amount: 37 }, true, 'Pickpocket / 37 tickets (Distracted)'],
 ])('titles the lift with what is left in the pocket it takes from (%o)', (pocket, distracted, title) => {
   const { host, container } = setup();
-  const game = new PickpocketMinigame(mockSound(), { ...options, pocket, distracted }, vi.fn());
+  const game = new PickpocketMinigame(mockSound(), lift({ ...options, pocket, distracted }), vi.fn());
   game.mount(host);
   expect(container.findOne(el => el.tagName === 'STRONG')?.textContent).toBe(title);
   game.unmount();
@@ -67,7 +77,7 @@ it('labels the zones and widens them for distracted targets', () => {
   for (const distracted of [false, true]) {
     const { host, stop, container } = setup();
     const finish = vi.fn();
-    const game = new PickpocketMinigame(mockSound(), { ...options, distracted }, finish);
+    const game = new PickpocketMinigame(mockSound(), lift({ ...options, distracted }), finish);
     game.mount(host);
     const track = container.findOne(el => el.className === 'pocket-track')!;
     expect(track.children.slice(0, 5).map(el => el.textContent)).toEqual(['Busted', '25%', '50%', '25%', 'Busted']);
@@ -84,7 +94,7 @@ it.each([
   [2, ['', '25%', '50%', '25%', '']],
 ])('drops labels from zones too narrow to hold them (distracted, level %i)', (stickyFingersLevel, labels) => {
   const { host, container } = setup();
-  const game = new PickpocketMinigame(mockSound(), { ...options, distracted: true, stickyFingersLevel }, vi.fn());
+  const game = new PickpocketMinigame(mockSound(), lift({ ...options, distracted: true, stickyFingersLevel }), vi.fn());
   game.mount(host);
   const spans = container.findOne(el => el.className === 'pocket-track')!.children.slice(0, 5);
   expect(spans.map(el => el.textContent)).toEqual(labels);
@@ -95,7 +105,7 @@ it.each([
 it('slows the marker with Sticky Fingers', () => {
   for (const [stickyFingersLevel, left] of [[0, 14], [2, 9.8]]) {
     const { host, container } = setup();
-    const game = new PickpocketMinigame(mockSound(), { ...options, stickyFingersLevel }, vi.fn());
+    const game = new PickpocketMinigame(mockSound(), lift({ ...options, stickyFingersLevel }), vi.fn());
     game.mount(host);
     game.update(0.1);
     const track = container.findOne(el => el.className === 'pocket-track')!;
@@ -107,7 +117,7 @@ it('slows the marker with Sticky Fingers', () => {
 it('cancels without a theft and unmounts silently', () => {
   const { host, stop } = setup();
   const finish = vi.fn();
-  const game = new PickpocketMinigame(mockSound(), options, finish);
+  const game = new PickpocketMinigame(mockSound(), lift(options), finish);
   game.mount(host);
   game.handleEscape();
   game.mount(host);
@@ -191,4 +201,62 @@ it('shows pursuit ahead of wanted status and clears on changing clothes', () => 
   hud.update(state, LOCAL_PLAYER_ID, null);
   expect(container.textContent).toContain('Chef');
   expect(container.textContent).not.toMatch(/PURSUED|WANTED/);
+});
+
+it.each([0, 2])('a guard lift shows one tiny key zone at level %i and pays only in it', (stickyFingersLevel) => {
+  const { zones, markerSpeed } = guardKeyZones(stickyFingersLevel);
+  const width = zones[1].end - zones[0].end;
+  for (const [seconds, prize] of [[50 / markerSpeed, 100], [(50 - width) / markerSpeed, 0], [0.1, 0]] as const) {
+    const { host, stop, container } = setup();
+    const finish = vi.fn();
+    const game = new PickpocketMinigame(mockSound(), { target: { kind: 'guard' }, stickyFingersLevel }, finish);
+    game.mount(host);
+    expect(container.findOne(el => el.tagName === 'STRONG')?.textContent).toBe('Pickpocket / Security Room Key');
+    const spans = container.findOne(el => el.className === 'pocket-track')!.children.slice(0, 3);
+    [50 - width / 2, width, 50 - width / 2].forEach((w, i) => expect(parseFloat(spans[i].style.width!)).toBeCloseTo(w));
+    // Too narrow for a label: no partial zone, no 'Busted' text on the key zone.
+    expect(spans[1].textContent).toBe('');
+    game.update(seconds);
+    stop();
+    expect(finish).toHaveBeenCalledExactlyOnceWith(prize);
+  }
+});
+
+it('the nearer of a guard and a customer is the target; a guard reads empty only once his key is lifted', () => {
+  const state = createInitialState(() => 0.5);
+  const customer = { id: 'customer_0', distracted: true, distance: 1.5 };
+  const guard = { id: 'guard_1', distance: 1.2 };
+  expect(choosePickpocketTarget(state, customer, guard))
+    .toEqual({ kind: 'guard', id: 'guard_1', distracted: false, empty: false });
+  expect(choosePickpocketTarget(state, customer, { ...guard, distance: 1.8 }))
+    .toEqual({ kind: 'customer', id: 'customer_0', distracted: true, empty: false });
+  expect(choosePickpocketTarget(state, null, guard)?.kind).toBe('guard');
+  expect(choosePickpocketTarget(state, null, null)).toBeNull();
+  // A guard has no purse, and that never makes him empty.
+  const tail = choosePickpocketTarget(state, null, { id: 'guard_tail', distance: 1 });
+  expect(tail?.empty).toBe(false);
+  expect(pickpocketPrompt(tail!.distracted, tail!.empty)).toBe('[Hold E] Pickpocket');
+  const lifted = { ...state, security: { keysLifted: ['guard_1'] } };
+  const empty = choosePickpocketTarget(lifted, null, guard)!;
+  expect(empty.empty).toBe(true);
+  expect(pickpocketPrompt(empty.distracted, empty.empty)).toBe('Their pockets are empty');
+  // A customer with an emptied purse still reads empty.
+  const drained = { ...state, purses: state.purses.map((p, i) => i === 0 ? { ...p, cashLeft: 0, ticketsLeft: 0 } : p) };
+  expect(choosePickpocketTarget(drained, customer, null)?.empty).toBe(true);
+});
+
+it('a failed lift on a guard starts a shakedown at once', () => {
+  expect(guardLiftOutcome(0, false)).toEqual({ success: false, shakedown: true, alertGuards: false, toast: null });
+  expect(guardLiftOutcome(100, false)).toEqual({ success: true, shakedown: false, alertGuards: false,
+    toast: GUARD_KEY_LIFTED_TOAST });
+  expect(GUARD_KEY_LIFTED_TOAST).toBe('Lifted a security room key.');
+  const seen = guardLiftOutcome(100, true);
+  expect(seen).toMatchObject({ success: true, shakedown: false, alertGuards: true });
+  expect(seen.toast).toContain('someone saw you');
+  // The sim side: the failed lift marks the outfit wanted, so the shakedown can begin at once.
+  let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
+  state = dispatch(state, { type: 'PICKPOCKET_GUARD', playerId: LOCAL_PLAYER_ID, guardId: 'guard_0', success: false });
+  state = dispatch(state, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
+  expect(state.players[LOCAL_PLAYER_ID].crime.shakedownActive).toBe(true);
+  expect(state.security.keysLifted).toEqual([]);
 });

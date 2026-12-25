@@ -48,7 +48,7 @@ import {
   ROULETTE_CONFIG,
 } from './sim/config';
 import { describeDailyChallenge } from './sim/records';
-import { isShakedownPass, pocketToLift, purseEmpty, purseFor, type PocketArea } from './sim/crime';
+import { isShakedownPass, pocketToLift, purseFor, type PocketArea } from './sim/crime';
 import {
   createInitialState,
   dispatch,
@@ -134,6 +134,11 @@ import {
   pickpocketOutcome,
   slotNumber,
   pickpocketPrompt,
+  choosePickpocketTarget,
+  guardLiftOutcome,
+  trespassSpotted,
+  TRESPASS_TOAST,
+  type PickpocketTarget,
   shakedownBannerText,
   stallChangeOutcome,
   TapOrHold,
@@ -195,7 +200,7 @@ import { tvFeed } from './world/tvContent';
 import { buildLoungeSlides, type LoungeSlide } from './world/loungeTvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
-import { securityDoorUnlocked } from './world/securityRoom';
+import { SECURITY_DESK_SEAT, isInSecurityRoom, securityDoorUnlocked } from './world/securityRoom';
 
 type LoungeMode = 'money_wheel' | 'casino_war' | 'plinko' | 'three_card_monte' | 'scratch_off';
 
@@ -738,8 +743,8 @@ async function bootstrap(): Promise<void> {
     elapsed: number;
     phase: 'walking' | 'playing';
   } | null = null;
-  /** `empty`: the customer's purse is spent, so the prompt says so and no hold starts. */
-  let pickpocketTarget: { id: string; distracted: boolean; empty: boolean } | null = null;
+  /** `empty`: a spent purse or a lifted key, so the prompt says so and no hold starts. */
+  let pickpocketTarget: PickpocketTarget | null = null;
   /** Spec 4.4: tamper witnesses walking to Security. */
   let pendingReports: PendingReport[] = clearReports();
   let eKeyHeld = false;
@@ -1092,7 +1097,7 @@ async function bootstrap(): Promise<void> {
     const eye = world.getCamera().position.clone();
     const witnessed =
       (npcManager?.hasWitness(eye, world.getInteractableManager(), npcId) ?? false) ||
-      (guards?.hasLineOfSight(eye, 8) ?? false);
+      securitySees(eye, 8);
     const before = state;
     const cashBefore = before.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
     applyAction({
@@ -1137,13 +1142,92 @@ async function bootstrap(): Promise<void> {
       null,
       (finish) => new PickpocketMinigame(
         sound,
-        { pocket, distracted, stickyFingersLevel: state.upgrades.sticky_fingers },
+        { target: { kind: 'customer', pocket, distracted }, stickyFingersLevel: state.upgrades.sticky_fingers },
         finish,
       ),
       (percent, forced) => {
         if (percent !== null && !forced) settlePickpocket(npcId, area, percent);
       },
     );
+  };
+
+  /**
+   * V3C2 §3.3: a lift on a guard's security room key. The key zone takes it;
+   * anything else and he notices: the shakedown starts at once. A witnessed
+   * success follows the customers' witness rules.
+   */
+  const settleGuardPickpocket = (guardId: string, prize: number): void => {
+    if (!world) return;
+    const eye = world.getCamera().position.clone();
+    const witnessed = prize > 0 && (
+      (npcManager?.hasWitness(eye, world.getInteractableManager()) ?? false) || securitySees(eye, 8));
+    const outcome = guardLiftOutcome(prize, witnessed);
+    const before = state;
+    applyAction({
+      type: 'PICKPOCKET_GUARD',
+      playerId: LOCAL_PLAYER_ID,
+      guardId,
+      success: outcome.success,
+      witnessed,
+    });
+    if (state === before) return;
+    if (outcome.shakedown) {
+      startShakedown(guardId);
+      return;
+    }
+    if (outcome.alertGuards) {
+      guards?.alert(eye);
+      // The overlay's coin sound has just started; the sting follows it.
+      sound.playLose(0.15);
+    }
+    if (outcome.toast) hud.showToast(outcome.toast, outcome.alertGuards ? 4500 : 3000);
+  };
+
+  const startGuardPickpocket = (guardId: string): void => {
+    sound.playUiClick();
+    openStealth<number | null>(
+      'pickpocket',
+      null,
+      (finish) => new PickpocketMinigame(
+        sound,
+        { target: { kind: 'guard' }, stickyFingersLevel: state.upgrades.sticky_fingers },
+        finish,
+      ),
+      (prize, forced) => {
+        if (prize === null || forced) return;
+        // Back to walking first: a failed lift's shakedown starts from there, at once.
+        setMode('walking');
+        if (!suppressNextPointerLock) world?.requestPointerLock();
+        settleGuardPickpocket(guardId, prize);
+      },
+    );
+  };
+
+  /** Guards only until the live cameras join it (Task 12). */
+  const securitySees = (eye: Vector3, range?: number): boolean =>
+    guards?.hasLineOfSight(eye, range) ?? false;
+
+  /**
+   * V3C2 §3.1: Security seeing an unwanted player in the security room is a
+   * crime, like a theft: the outfit is marked wanted and the guards come.
+   */
+  const checkTrespass = (): void => {
+    if (!world || escort) return;
+    const eye = world.getCamera().position.clone();
+    if (!trespassSpotted({
+      inSecurityRoom: isInSecurityRoom(world.getPlayerPosition()),
+      wanted: isOutfitWanted(),
+      securitySees: securitySees(eye),
+    })) return;
+    applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
+    guards?.alert(eye);
+    sound.playLose();
+    hud.showToast(TRESPASS_TOAST, 4000);
+  };
+
+  /** The tail follows a penalised player for the whole shift (V3C2 §3.4). */
+  const resetGuards = (): void => {
+    guards?.reset(state.shift, { tail: state.players[LOCAL_PLAYER_ID]?.penalty.activeThisShift ?? false });
   };
 
   /**
@@ -1164,7 +1248,7 @@ async function bootstrap(): Promise<void> {
     const eye = world.getCamera().position.clone();
     const witnessId = findCustomerWitness(eye);
     const outcome = stallChangeOutcome({
-      guardSees: guards?.hasLineOfSight(eye) ?? false,
+      guardSees: securitySees(eye),
       customerWitness: witnessId !== null,
     });
     applyAction({ type: 'EQUIP_DISGUISE', playerId: LOCAL_PLAYER_ID, disguiseId });
@@ -1195,8 +1279,7 @@ async function bootstrap(): Promise<void> {
     if (!world.getPlayerRestroom(pos) || !player) return;
     const stall = world.getPlayerStallState(pos);
     const eye = world.getCamera().position.clone();
-    const witnessed =
-      (guards?.hasLineOfSight(eye) ?? false) || findCustomerWitness(eye) !== null;
+    const witnessed = securitySees(eye) || findCustomerWitness(eye) !== null;
     sound.playUiClick();
     openStealth<DisguiseId | null>(
       'wardrobe',
@@ -1291,6 +1374,10 @@ async function bootstrap(): Promise<void> {
     applyAction,
     toast: (message, durationMs) => hud.showToast(message, durationMs),
     sound,
+    securitySees: () => !!world && securitySees(world.getCamera().position),
+    alertGuards: () => {
+      if (world) guards?.alert(world.getCamera().position);
+    },
   });
 
   /** Dez's window (world-live: a guard can walk in on a deal). Each deal settles as it is struck. */
@@ -1303,7 +1390,7 @@ async function bootstrap(): Promise<void> {
       (finish) => new FenceOverlay({
         getState: () => state,
         applyAction,
-        guardSees: () => !!world && (guards?.hasLineOfSight(world.getCamera().position) ?? false),
+        guardSees: () => !!world && securitySees(world.getCamera().position),
         toast: (message, durationMs) => hud.showToast(message, durationMs),
         sound,
       }, () => finish(null)),
@@ -1482,7 +1569,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
     const witnessId = findCustomerWitness(eye);
-    const guardSees = guards?.hasLineOfSight(eye) ?? false;
+    const guardSees = securitySees(eye);
     // A customer alone walks off to report. A guard's line of sight is
     // immediate, as is a witness that cannot set off (the instant rule).
     const reported = witnessId !== null && tamperReported(legitimate, guardSees, true) &&
@@ -1784,7 +1871,7 @@ async function bootstrap(): Promise<void> {
     applyAction({ type: 'NEXT_SHIFT' });
     // Before the guards reset, so their start nodes never depend on a door left open.
     world?.closeStaffDoors();
-    guards?.reset(state.shift);
+    resetGuards();
     void syncDailyCabinetLayout();
     blackjackTable3d?.syncState(
       state,
@@ -1850,7 +1937,7 @@ async function bootstrap(): Promise<void> {
     hud.clearToasts();
     applyAction({ type: 'START_RUN' });
     world?.closeStaffDoors();
-    guards?.reset(state.shift);
+    resetGuards();
     void syncDailyCabinetLayout();
     blackjackTable3d?.syncState(
       state,
@@ -2058,9 +2145,11 @@ async function bootstrap(): Promise<void> {
       canOpen: isGuardOpenableDoor,
       isOpen: (id) => world?.isDoorOpen(id) ?? false,
       open: (id) => { world?.openDoorForGuard(id); },
+      inDoorway: (point) => world?.isInDoorway(point) ?? false,
     },
   );
-  guards.reset(state.shift);
+  guards.setSecurityDesk(SECURITY_DESK_SEAT);
+  resetGuards();
   window.addEventListener('pagehide', () => {
     guards?.dispose();
     guards = null;
@@ -2545,7 +2634,7 @@ async function bootstrap(): Promise<void> {
     if (hitId === 'manager') {
       if (state.phase === 'pre_shift') {
         applyAction({ type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
-        guards?.reset(state.shift);
+        resetGuards();
         sound.playShiftBell();
         hud.showToast(
           `${nextManagerQuip('clockIn')} ${describeDailyChallenge(state.dailyChallenge)}`,
@@ -3122,6 +3211,7 @@ async function bootstrap(): Promise<void> {
       const eye = world.getCamera().position;
       if (guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift') {
         guards.update(dt, eye, isOutfitWanted());
+        checkTrespass();
       }
       // Reports age on the shift clock (which Pause stops), like the timer above.
       if (pendingReports.length > 0 && state.phase === 'shift' && mode !== 'pause' && mode !== 'title') {
@@ -3166,21 +3256,25 @@ async function bootstrap(): Promise<void> {
         if (changeHint && !escort) restroomHint = formatPrompt(changeHint, keyBindings);
         // No pickpocketing while escorted. Spec 3.5: the same customer can be lifted
         // until their purse runs dry; an emptied one stays aimed but is not actionable.
-        if (npcManager && me && !escort && !currentHit?.actionable) {
-          const target = npcManager.findPickpocketTarget(
-            eye,
-            world.getCamera().getWorldDirection(new Vector3()),
-            world.getInteractableManager(),
+        // V3C2 §3.3: guards carry a key; the nearer of a guard and a customer is the target.
+        if (me && !escort && !currentHit?.actionable) {
+          const forward = world.getCamera().getWorldDirection(new Vector3());
+          const customer = npcManager?.findPickpocketTarget(eye, forward, world.getInteractableManager()) ?? null;
+          pickpocketTarget = choosePickpocketTarget(
+            state,
+            customer && {
+              id: customer.id,
+              distracted: customer.distracted,
+              distance: Math.hypot(customer.position.x - eye.x, customer.position.z - eye.z),
+            },
+            guards?.findPickpocketTarget(eye, forward) ?? null,
           );
-          if (target) {
-            const purse = purseFor(state, target.id);
-            pickpocketTarget = { id: target.id, distracted: target.distracted, empty: !purse || purseEmpty(purse) };
-          }
         }
       }
       const holdTarget = pickpocketTarget?.empty ? null : pickpocketTarget;
       if (pickpocketHold.update(dt, eKeyHeld && mode === 'walking' && !escort, holdTarget?.id ?? null) && holdTarget) {
-        startPickpocket(holdTarget.id, holdTarget.distracted);
+        if (holdTarget.kind === 'guard') startGuardPickpocket(holdTarget.id);
+        else startPickpocket(holdTarget.id, holdTarget.distracted);
       }
       // The raw key, so a hold cancelled by an overlay or the shift ending waits for the key-up.
       scavengeActions.updateHold(dt, eKeyHeld, mode === 'walking' ? (currentHit?.id ?? null) : null);

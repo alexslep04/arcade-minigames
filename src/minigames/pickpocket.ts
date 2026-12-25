@@ -1,15 +1,22 @@
 import type { SoundManager } from '../audio/sfx';
 import type { NpcPocket } from '../sim/types';
-import { pickpocketZones } from '../sim/crime';
+import { guardKeyZones, pickpocketZones } from '../sim/crime';
 import type { MinigameController } from './types';
 
 /** Zones narrower than this (% of the track) cannot fit a label. */
 const MIN_LABEL_WIDTH_PERCENT = 12;
 
 interface Options {
-  pocket: NpcPocket;
-  distracted: boolean;
+  /** A customer's pocket, or a guard's security room key (V3C2 §3.3). */
+  target: { kind: 'customer'; pocket: NpcPocket; distracted: boolean } | { kind: 'guard' };
   stickyFingersLevel: number;
+}
+
+function titleOf(target: Options['target']): string {
+  if (target.kind === 'guard') return 'Security Room Key';
+  const { pocket, distracted } = target;
+  const loot = pocket.kind === 'cash' ? '$' + (pocket.amount / 100).toFixed(2) : pocket.amount + ' tickets';
+  return loot + (distracted ? ' (Distracted)' : '');
 }
 
 export class PickpocketMinigame implements MinigameController {
@@ -25,7 +32,10 @@ export class PickpocketMinigame implements MinigameController {
     private readonly options: Options,
     private readonly finish: (percent: number | null) => void,
   ) {
-    this.layout = pickpocketZones(options.distracted, options.stickyFingersLevel);
+    const { target, stickyFingersLevel } = options;
+    this.layout = target.kind === 'guard'
+      ? guardKeyZones(stickyFingersLevel)
+      : pickpocketZones(target.distracted, stickyFingersLevel);
   }
 
   mount(container: HTMLElement) {
@@ -36,9 +46,7 @@ export class PickpocketMinigame implements MinigameController {
     const panel = doc.createElement('section');
     panel.className = 'stealth-panel';
     const title = doc.createElement('strong');
-    const { pocket, distracted } = this.options;
-    const loot = pocket.kind === 'cash' ? '$' + (pocket.amount / 100).toFixed(2) : pocket.amount + ' tickets';
-    title.textContent = 'Pickpocket / ' + loot + (distracted ? ' (Distracted)' : '');
+    title.textContent = 'Pickpocket / ' + titleOf(this.options.target);
     const track = doc.createElement('div');
     track.className = 'pocket-track';
     let start = 0;

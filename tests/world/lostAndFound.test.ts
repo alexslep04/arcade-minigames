@@ -292,7 +292,9 @@ describe('E at the lobby counters', () => {
       getState: () => state,
       applyAction: (action) => (state = dispatch(state, action)),
       toast: vi.fn(),
-      sound: { playCoinInsert: vi.fn(), playTicketPayout: vi.fn(), playCorrect: vi.fn() },
+      sound: { playCoinInsert: vi.fn(), playTicketPayout: vi.fn(), playCorrect: vi.fn(), playLose: vi.fn() },
+      securitySees: () => false,
+      alertGuards: vi.fn(),
     });
     if (lobbyCounterAction('lost_and_found', state.phase) === 'return_wallet') actions.returnWallet();
     expect(state.players[P].pockets.wallets.map(w => w.id)).toEqual(['wallet_1_1']);

@@ -992,12 +992,13 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
 
     // Pickpocket: player behind the NPC, both facing +Z.
     Object.assign(npc, { activity: 'roaming' });
-    const others = new Set(manager.getAgents().filter(a => a.id !== npc.id).map(a => a.id));
+    // Everyone else stands far off, so only this NPC is in reach.
+    for (const other of manager.getAgents()) if (other !== npc) Object.assign(other, { x: 1000, z: 1000 });
     const behind = new THREE.Vector3(0, 1.65, -1);
     const forward = new THREE.Vector3(0, 0, 1);
-    expect(manager.findPickpocketTarget(behind, forward, world, others)?.id).toBe(npc.id);
+    expect(manager.findPickpocketTarget(behind, forward, world)?.id).toBe(npc.id);
     npc.activity = 'using_stall';
-    expect(manager.findPickpocketTarget(behind, forward, world, others)).toBeNull();
+    expect(manager.findPickpocketTarget(behind, forward, world)).toBeNull();
     manager.dispose();
   });
 

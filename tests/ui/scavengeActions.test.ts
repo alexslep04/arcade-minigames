@@ -7,7 +7,7 @@ import { SCAVENGE_SPOTS } from '../../src/world/scavengeSpots';
 
 const COINS: Find = { kind: 'coins', cents: 85 };
 
-function setup(finds: Record<number, Find> = { 0: COINS, 1: COINS }) {
+function setup(finds: Record<number, Find> = { 0: COINS, 1: COINS }, seen = false) {
   const withFinds = (from: GameState): GameState => ({
     ...from,
     scavenge: { spots: Object.entries(finds).map(([spot, find]) => ({ spot: Number(spot), find, found: false })) },
@@ -15,7 +15,9 @@ function setup(finds: Record<number, Find> = { 0: COINS, 1: COINS }) {
   let state = withFinds(dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P }));
   const actions: Action[] = [];
   const toasts: string[] = [];
-  const sound = { playCoinInsert: vi.fn(), playTicketPayout: vi.fn(), playCorrect: vi.fn() };
+  const sound = { playCoinInsert: vi.fn(), playTicketPayout: vi.fn(), playCorrect: vi.fn(), playLose: vi.fn() };
+  const securitySees = vi.fn(() => seen);
+  const alertGuards = vi.fn();
   const search = new ScavengeActions({
     getState: () => state,
     applyAction: (action) => {
@@ -24,9 +26,11 @@ function setup(finds: Record<number, Find> = { 0: COINS, 1: COINS }) {
     },
     toast: (message) => toasts.push(message),
     sound,
+    securitySees,
+    alertGuards,
   });
   return {
-    search, actions, toasts, sound, withFinds,
+    search, actions, toasts, sound, withFinds, securitySees, alertGuards,
     get state() { return state; },
     set state(next) { state = next; },
     /** Runs `seconds` of 60 Hz frames. */
@@ -130,8 +134,9 @@ describe('ScavengeActions', () => {
 });
 
 describe('lost wallets', () => {
-  const carrying = (...cents: number[]) => {
-    const t = setup();
+  const carrying = (...cents: number[]) => carryingSeen(false, ...cents);
+  const carryingSeen = (seen: boolean, ...cents: number[]) => {
+    const t = setup(undefined, seen);
     t.state.players[P].pockets = {
       wallets: cents.map((cashCents, n) => ({ id: `wallet_1_${n}`, cashCents })),
       plushies: 0,
@@ -174,5 +179,28 @@ describe('lost wallets', () => {
       expect(t.sound.playTicketPayout).not.toHaveBeenCalled();
       expect(t.sound.playCoinInsert).not.toHaveBeenCalled();
     }
+  });
+  it('emptying a wallet in sight of a guard marks the outfit wanted', () => {
+    const t = carryingSeen(true, 500);
+    const cash = t.state.players[P].cashCents;
+    t.search.emptyWallet('wallet_1_0');
+    expect(t.state.players[P].cashCents).toBe(cash + 500);
+    expect(t.state.players[P].wardrobe.wantedOutfitsThisShift).toContain(t.state.players[P].wardrobe.equipped);
+    expect(t.alertGuards).toHaveBeenCalledTimes(1);
+    expect(t.sound.playLose).toHaveBeenCalledTimes(1);
+    expect(t.toasts).toEqual(['Emptied the wallet: +$5.00. Security saw you empty that wallet!']);
+    // Unseen: no flag, no alert (the other tests' default).
+    const unseen = carrying(500);
+    unseen.search.emptyWallet('wallet_1_0');
+    expect(unseen.state.players[P].wardrobe.wantedOutfitsThisShift).toEqual([]);
+    expect(unseen.alertGuards).not.toHaveBeenCalled();
+    expect(unseen.securitySees).toHaveBeenCalledTimes(1);
+  });
+
+  it('returning a wallet is never a crime, even in sight of a guard', () => {
+    const t = carryingSeen(true, 500);
+    t.search.returnWallet();
+    expect(t.state.players[P].wardrobe.wantedOutfitsThisShift).toEqual([]);
+    expect(t.alertGuards).not.toHaveBeenCalled();
   });
 });
