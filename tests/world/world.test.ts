@@ -14,7 +14,9 @@ import {
   bindLiveScreenTexture,
   clearCabinetScreenUpdaters,
   clearLiveScreenTextures,
+  disposeOutOfOrderTexture,
   removeCabinetScreenUpdater,
+  setCabinetScreenOutOfOrder,
   updateCabinetScreens,
   updateLiveScreenTextures,
   type AssetId,
@@ -147,6 +149,37 @@ describe('Live cabinet screen texture binding (GPU safety)', () => {
     clearLiveScreenTextures();
     expect(secondDispose).toHaveBeenCalledTimes(1);
     expect(mat.map).toBe(attractTexture);
+  });
+
+  it('unbinding a live screen restores the OUT OF ORDER card on a broken cabinet', () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const cabinet = new THREE.Group();
+      const attractTexture = new THREE.Texture();
+      const mat = new THREE.MeshBasicMaterial({ map: attractTexture });
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5), mat);
+      screen.userData.isLiveScreen = true;
+      screen.userData.attractTexture = attractTexture;
+      cabinet.add(screen);
+
+      setCabinetScreenOutOfOrder(cabinet, true);
+      const card = mat.map;
+      expect(card).not.toBe(attractTexture);
+
+      bindLiveScreenTexture(cabinet, createMockCanvas());
+      bindLiveScreenTexture(cabinet, null);
+      expect(mat.map).toBe(card);
+
+      bindLiveScreenTexture(cabinet, createMockCanvas());
+      clearLiveScreenTextures();
+      expect(mat.map).toBe(card);
+
+      setCabinetScreenOutOfOrder(cabinet, false);
+      expect(mat.map).toBe(attractTexture);
+    } finally {
+      disposeOutOfOrderTexture();
+      mockDoc.restore();
+    }
   });
 });
 
@@ -751,14 +784,13 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
 
       const cabinetStatus = new CabinetStatusOverlays(initial.length);
       initialCabinets.forEach((cab, i) => cabinetStatus.attach(i, cab.object));
-      const firstSign = initialCabinets[0].object.getObjectByName('status_sign') as THREE.Mesh<
-        THREE.PlaneGeometry,
+      const firstWrench = initialCabinets[0].object.getObjectByName('status_wrench') as THREE.Mesh<
+        THREE.BufferGeometry,
         THREE.MeshBasicMaterial
       >;
-      const signDisposeSpies = [
-        vi.spyOn(firstSign.geometry, 'dispose'),
-        vi.spyOn(firstSign.material, 'dispose'),
-        vi.spyOn(firstSign.material.map!, 'dispose'),
+      const wrenchDisposeSpies = [
+        vi.spyOn(firstWrench.geometry, 'dispose'),
+        vi.spyOn(firstWrench.material, 'dispose'),
       ];
 
       const worldStub = Object.assign(Object.create(ArcadeWorld.prototype), {
@@ -778,6 +810,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         assignmentEpoch: 0,
         recordPlates,
         cabinetStatus,
+        brokenScreens: [],
       }) as ArcadeWorld;
 
       expect(worldStub.getSlotMachineId('cabinet_0')).toBe(initial[0]);
@@ -822,8 +855,8 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       for (const spy of plateDisposeSpies) expect(spy).not.toHaveBeenCalled();
       expect(firstPlate.parent).toBe(liveScreenTargets.get('cabinet_0'));
       // So do the status markers.
-      for (const spy of signDisposeSpies) expect(spy).not.toHaveBeenCalled();
-      expect(firstSign.parent).toBe(liveScreenTargets.get('cabinet_0'));
+      for (const spy of wrenchDisposeSpies) expect(spy).not.toHaveBeenCalled();
+      expect(firstWrench.parent).toBe(liveScreenTargets.get('cabinet_0'));
       expect(geoDisposeSpy).toHaveBeenCalled();
       expect(scene.children).not.toContain(firstObjBefore);
       expect('interactableId' in firstObjBefore.userData).toBe(false);
@@ -866,6 +899,95 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         worldStub.applyMachineSlotAssignment([...initial, 'snake']),
       ).rejects.toThrow(/Expected 46 machine IDs/);
     } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('reassigning the cabinets keeps a broken slot on the card', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const scene = new THREE.Scene();
+      const assetRegistry = new AssetRegistry();
+      const interactables = new InteractableManager();
+      const liveScreenTargets = new Map<MachineSlotInteractableId | SlotInteractableId, THREE.Object3D>();
+      const initial: MachineId[] = ['snake', 'pong_blitz', 'air_hockey'];
+      const machineSlots: MachineSlotTransform[] = initial.map((_id, idx) => ({ x: idx * 2, z: 0, rotY: 0 }));
+      const placedCabinets = await Promise.all(initial.map(async (machineId, idx) => {
+        const slotId = `cabinet_${idx}` as MachineSlotInteractableId;
+        const object = await assetRegistry.instantiate(MACHINE_ASSET_ID[machineId]);
+        scene.add(object);
+        interactables.registerMachineSlot(slotId, machineId, object);
+        liveScreenTargets.set(slotId, object);
+        return { slotId, machineId, object };
+      }));
+      const cabinetStatus = new CabinetStatusOverlays(initial.length);
+      placedCabinets.forEach((cab, i) => cabinetStatus.attach(i, cab.object));
+      const world = Object.assign(Object.create(ArcadeWorld.prototype), {
+        scene,
+        assetRegistry,
+        interactables,
+        liveScreenTargets,
+        machineSlots,
+        cabinetAnchors: [],
+        placedCabinets,
+        targetMachineAssignment: [...initial],
+        assignmentEpoch: 0,
+        recordPlates: new CabinetRecordPlates(initial.length),
+        cabinetStatus,
+        brokenScreens: [],
+      }) as ArcadeWorld;
+
+      const screenOf = (slot: number) => {
+        let screen: THREE.Mesh | null = null;
+        liveScreenTargets.get(`cabinet_${slot}` as MachineSlotInteractableId)!.traverse((obj) => {
+          if (!screen && obj instanceof THREE.Mesh && obj.userData.isLiveScreen) screen = obj;
+        });
+        return screen! as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+      };
+      const showsCard = (slot: number) =>
+        screenOf(slot).material.map !== screenOf(slot).userData.attractTexture;
+      const view = (broken: boolean[]) => ({ broken, jobTargets: new Set<number>(), boosted: [false, false, false] });
+
+      world.setCabinetStatus(view([false, true, false]));
+      expect([0, 1, 2].map(showsCard)).toEqual([false, true, false]);
+      const card = screenOf(1).material.map!;
+      const cardDispose = vi.fn();
+      card.addEventListener('dispose', cardDispose);
+
+      // A repeat with a fresh array of the same flags leaves the screens alone.
+      const sentinel = new THREE.Texture();
+      screenOf(0).material.map = sentinel;
+      screenOf(1).material.map = sentinel;
+      world.setCabinetStatus(view([false, true, false]));
+      expect(screenOf(0).material.map).toBe(sentinel);
+      expect(screenOf(1).material.map).toBe(sentinel);
+      screenOf(0).material.map = screenOf(0).userData.attractTexture as THREE.Texture;
+      screenOf(1).material.map = card;
+
+      expect(await world.applyMachineSlotAssignment(['air_hockey', 'snake', 'pong_blitz'])).toBe(true);
+      expect([0, 1, 2].map(showsCard)).toEqual([false, true, false]);
+      expect(screenOf(1).material.map).toBe(card);
+      expect(liveScreenTargets.get('cabinet_1')!.userData.outOfOrder).toBe(true);
+      // The old broken cabinet's disposal leaves the shared card alive.
+      expect(cardDispose).not.toHaveBeenCalled();
+
+      // The new broken cabinet's attract canvas does not animate; the others do.
+      const attract = (slot: number) => screenOf(slot).userData.attractTexture as THREE.Texture;
+      const versions = [0, 1, 2].map((slot) => attract(slot).version);
+      for (let i = 0; i < 30; i++) updateCabinetScreens(1 / 10);
+      expect(attract(0).version).toBeGreaterThan(versions[0]);
+      expect(attract(1).version).toBe(versions[1]);
+      expect(attract(2).version).toBeGreaterThan(versions[2]);
+
+      // Repair after the reassignment restores the new cabinet's own attract screen.
+      world.setCabinetStatus(view([false, false, false]));
+      expect([0, 1, 2].map(showsCard)).toEqual([false, false, false]);
+
+      disposeOutOfOrderTexture();
+      expect(cardDispose).toHaveBeenCalledTimes(1);
+      cabinetStatus.dispose();
+    } finally {
+      disposeOutOfOrderTexture();
       mockDoc.restore();
     }
   });

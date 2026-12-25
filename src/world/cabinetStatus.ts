@@ -15,7 +15,8 @@ export interface CabinetStatusView {
 
 /** Where the markers sit on one kind of machine, in its local space. */
 export interface StatusLayout {
-  signText: string;
+  /** `null`: no floating sign (the machine's own screen says it). */
+  signText: string | null;
   signWidth: number;
   signHeight: number;
   signY: number;
@@ -25,12 +26,12 @@ export interface StatusLayout {
 }
 
 export const CABINET_STATUS_LAYOUT: StatusLayout = {
-  signText: 'OUT OF ORDER',
-  signWidth: 0.7,
-  signHeight: 0.18,
-  // Over the screen, proud of its tilted lower edge.
-  signY: 1.36,
-  signZ: 0.43,
+  // A broken cabinet's screen shows the OUT OF ORDER card instead.
+  signText: null,
+  signWidth: 0,
+  signHeight: 0,
+  signY: 0,
+  signZ: 0,
   wrenchY: 2.28,
   wrenchZ: 0.2,
 };
@@ -57,7 +58,7 @@ const SPARKLE_POINTS: ReadonlyArray<readonly [number, number]> = [
 /** The overlays are decoration: prompts and line of sight must pass through them. */
 const noRaycast = (): void => {};
 
-function createSignTexture(layout: StatusLayout): THREE.CanvasTexture {
+function createSignTexture(layout: StatusLayout & { signText: string }): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   const width = Math.round(layout.signWidth * SIGN_PX_PER_M);
   const height = Math.round(layout.signHeight * SIGN_PX_PER_M);
@@ -104,16 +105,18 @@ function createWrenchGeometry(): THREE.ExtrudeGeometry {
 }
 
 interface SlotMarkers {
-  sign: THREE.Mesh;
+  sign: THREE.Mesh | null;
   wrench: THREE.Mesh;
   sparkle: THREE.Points;
 }
 
-/** Out-of-order sign, job wrench and boost sparkle for each machine slot. */
+/** Out-of-order sign (if the layout has one), job wrench and boost sparkle for each machine slot. */
 export class CabinetStatusOverlays {
-  private readonly signTexture: THREE.CanvasTexture;
-  private readonly signGeometry: THREE.PlaneGeometry;
-  private readonly signMaterial: THREE.MeshBasicMaterial;
+  private readonly signParts: {
+    texture: THREE.CanvasTexture;
+    geometry: THREE.PlaneGeometry;
+    material: THREE.MeshBasicMaterial;
+  } | null;
   private readonly wrenchGeometry = createWrenchGeometry();
   private readonly wrenchMaterial = new THREE.MeshBasicMaterial({ color: 0xffd60a });
   private readonly sparkleGeometry = new THREE.BufferGeometry();
@@ -134,17 +137,29 @@ export class CabinetStatusOverlays {
   } | null = null;
 
   constructor(slotCount: number, layout: StatusLayout = CABINET_STATUS_LAYOUT) {
-    this.signTexture = createSignTexture(layout);
-    this.signGeometry = new THREE.PlaneGeometry(layout.signWidth, layout.signHeight);
-    this.signMaterial = new THREE.MeshBasicMaterial({ map: this.signTexture });
+    const { signText } = layout;
+    if (signText === null) {
+      this.signParts = null;
+    } else {
+      const texture = createSignTexture({ ...layout, signText });
+      this.signParts = {
+        texture,
+        geometry: new THREE.PlaneGeometry(layout.signWidth, layout.signHeight),
+        material: new THREE.MeshBasicMaterial({ map: texture }),
+      };
+    }
+    const signParts = this.signParts;
     this.sparkleGeometry.setAttribute(
       'position',
       new THREE.Float32BufferAttribute(SPARKLE_POINTS.flatMap(([x, y]) => [x, y, 0.45]), 3),
     );
     this.slots = Array.from({ length: slotCount }, (_, slot) => {
-      const sign = new THREE.Mesh(this.signGeometry, this.signMaterial);
-      sign.name = 'status_sign';
-      sign.position.set(0, layout.signY, layout.signZ);
+      let sign: THREE.Mesh | null = null;
+      if (signParts) {
+        sign = new THREE.Mesh(signParts.geometry, signParts.material);
+        sign.name = 'status_sign';
+        sign.position.set(0, layout.signY, layout.signZ);
+      }
 
       const wrench = new THREE.Mesh(this.wrenchGeometry, this.wrenchMaterial);
       wrench.name = 'status_wrench';
@@ -160,6 +175,7 @@ export class CabinetStatusOverlays {
       sparkle.name = 'status_sparkle';
 
       for (const marker of [sign, wrench, sparkle]) {
+        if (!marker) continue;
         marker.visible = false;
         marker.raycast = noRaycast;
         marker.userData[CABINET_STATUS_FLAG] = true;
@@ -172,7 +188,8 @@ export class CabinetStatusOverlays {
   attach(slot: number, cabinet: THREE.Object3D): void {
     const markers = this.slots[slot];
     if (!markers) return;
-    cabinet.add(markers.sign, markers.wrench, markers.sparkle);
+    if (markers.sign) cabinet.add(markers.sign);
+    cabinet.add(markers.wrench, markers.sparkle);
     this.seen = null;
   }
 
@@ -184,7 +201,7 @@ export class CabinetStatusOverlays {
     }
     this.seen = { broken, boosted, targets };
     this.slots.forEach(({ sign, wrench, sparkle }, slot) => {
-      sign.visible = broken[slot] === true;
+      if (sign) sign.visible = broken[slot] === true;
       wrench.visible = jobTargets.has(slot);
       sparkle.visible = boosted[slot] === true;
     });
@@ -192,15 +209,17 @@ export class CabinetStatusOverlays {
 
   dispose(): void {
     for (const { sign, wrench, sparkle } of this.slots) {
-      sign.removeFromParent();
+      sign?.removeFromParent();
       wrench.removeFromParent();
       sparkle.removeFromParent();
     }
     this.slots.length = 0;
-    this.signTexture.dispose();
+    if (this.signParts) {
+      const { texture, geometry, material } = this.signParts;
+      for (const resource of [texture, geometry, material]) resource.dispose();
+    }
     for (const resource of [
-      this.signGeometry, this.signMaterial, this.wrenchGeometry, this.wrenchMaterial,
-      this.sparkleGeometry, this.sparkleMaterial,
+      this.wrenchGeometry, this.wrenchMaterial, this.sparkleGeometry, this.sparkleMaterial,
     ]) resource.dispose();
   }
 }

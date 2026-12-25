@@ -19,7 +19,10 @@ import {
   bindLiveScreenTexture,
   clearCabinetScreenUpdaters,
   clearLiveScreenTextures,
+  disposeOutOfOrderTexture,
+  isOutOfOrderTexture,
   removeCabinetScreenUpdater,
+  setCabinetScreenOutOfOrder,
   updateCabinetScreens,
   updateLiveScreenTextures,
 } from './assets';
@@ -758,7 +761,7 @@ function disposeObjectTree(root: THREE.Object3D): void {
     }
     if (obj.userData?.attractTexture instanceof THREE.Texture) {
       const attractTex = obj.userData.attractTexture;
-      if (!disposedTextures.has(attractTex)) {
+      if (!disposedTextures.has(attractTex) && !isOutOfOrderTexture(attractTex)) {
         attractTex.dispose();
         disposedTextures.add(attractTex);
       }
@@ -768,7 +771,8 @@ function disposeObjectTree(root: THREE.Object3D): void {
     for (const mat of mats) {
       if (!mat || disposedMats.has(mat)) continue;
       if ('map' in mat && mat.map instanceof THREE.Texture) {
-        if (!disposedTextures.has(mat.map)) {
+        // The shared OUT OF ORDER card outlives every cabinet; the world disposes it.
+        if (!disposedTextures.has(mat.map) && !isOutOfOrderTexture(mat.map)) {
           mat.map.dispose();
           disposedTextures.add(mat.map);
         }
@@ -847,6 +851,8 @@ export class ArcadeWorld {
   private readonly tvManager: ArcadeTvManager;
   private readonly recordPlates: CabinetRecordPlates;
   private readonly cabinetStatus: CabinetStatusOverlays;
+  /** Each slot's broken flag as last shown on its cabinet screen. */
+  private brokenScreens: readonly boolean[] = [];
   private readonly clawStatus: CabinetStatusOverlays;
   private readonly jobProps: JobProps;
   private readonly scavengeProps: ScavengeProps;
@@ -3228,9 +3234,18 @@ export class ArcadeWorld {
     this.recordPlates.update(records, assignment, challengeMachineId);
   }
 
-  /** Out-of-order signs, job wrenches and boost sparkle; cheap to call every frame. */
+  /** Out-of-order screens, job wrenches and boost sparkle; cheap to call every frame. */
   setCabinetStatus(view: CabinetStatusView): void {
     this.cabinetStatus.update(view);
+    const { broken } = view;
+    if (broken === this.brokenScreens) return;
+    this.placedCabinets.forEach((cab, slot) => {
+      const isBroken = broken[slot] === true;
+      if (isBroken !== (this.brokenScreens[slot] === true)) {
+        setCabinetScreenOutOfOrder(cab.object, isBroken);
+      }
+    });
+    this.brokenScreens = broken;
   }
 
   /** Spill decals and glasses for the open jobs; cheap to call every frame. */
@@ -3343,6 +3358,8 @@ export class ArcadeWorld {
       this.liveScreenTargets.set(slotId, cab);
       this.placedCabinets.push({ slotId, machineId, object: cab });
       this.cabinetAnchors.push(createCabinetAnchor(slotId, machineId, slot));
+      // The new cabinet starts on its attract screen; a broken slot keeps the card.
+      if (this.brokenScreens[i] === true) setCabinetScreenOutOfOrder(cab, true);
     }
 
     return true;
@@ -3789,6 +3806,7 @@ export class ArcadeWorld {
     this.lounge.dispose();
 
     disposeObjectTree(this.scene);
+    disposeOutOfOrderTexture();
 
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {

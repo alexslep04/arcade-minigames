@@ -134,10 +134,71 @@ function getScreenMaterial(
   return null;
 }
 
+/** The one OUT OF ORDER card every broken and decorative cabinet screen shows. */
+let outOfOrderTexture: THREE.CanvasTexture | null = null;
+
+function getOutOfOrderTexture(): THREE.CanvasTexture {
+  outOfOrderTexture ??= createOutOfOrderTexture();
+  return outOfOrderTexture;
+}
+
+/** True for the shared OUT OF ORDER card, which only `disposeOutOfOrderTexture` frees. */
+export function isOutOfOrderTexture(texture: THREE.Texture): boolean {
+  return texture === outOfOrderTexture;
+}
+
+/** Frees the shared OUT OF ORDER card (world disposal); the next use draws a fresh one. */
+export function disposeOutOfOrderTexture(): void {
+  outOfOrderTexture?.dispose();
+  outOfOrderTexture = null;
+}
+
+/** What a screen shows when no live game is bound to it. */
+function restingScreenTexture(screenMesh: THREE.Mesh): THREE.Texture | null {
+  if (screenMesh.userData.outOfOrder) return getOutOfOrderTexture();
+  return (screenMesh.userData.attractTexture as THREE.Texture | undefined) ?? null;
+}
+
+/**
+ * Puts a cabinet out of order: its screen shows only the shared static card and
+ * its attract animation stops. Turned off, the attract screen and animation return.
+ */
+export function setCabinetScreenOutOfOrder(
+  cabinet: THREE.Object3D,
+  outOfOrder: boolean,
+): void {
+  const screenMesh = findLiveScreenMesh(cabinet);
+  if (!screenMesh) return;
+  const mat = getScreenMaterial(screenMesh);
+  if (!mat) return;
+
+  if (outOfOrder) {
+    cabinet.userData.outOfOrder = true;
+    screenMesh.userData.outOfOrder = true;
+  } else {
+    delete cabinet.userData.outOfOrder;
+    delete screenMesh.userData.outOfOrder;
+  }
+
+  const updater = cabinetScreenUpdaters.get(cabinet);
+  if (updater) {
+    if (outOfOrder) activeScreenUpdaters.delete(updater);
+    else activeScreenUpdaters.add(updater);
+  }
+
+  // A bound live game keeps the screen; unbinding shows the resting texture.
+  if (activeLiveScreens.has(screenMesh)) return;
+  const resting = restingScreenTexture(screenMesh);
+  if (mat.map !== resting) {
+    mat.map = resting;
+    mat.needsUpdate = true;
+  }
+}
+
 /**
  * Binds a live `<canvas>` to a 3D arcade cabinet or slot machine screen mesh.
  * Passing `null` disposes the temporary live `THREE.CanvasTexture` and restores
- * the cabinet's original attract-mode texture cleanly.
+ * the cabinet's resting texture: its attract screen, or the OUT OF ORDER card.
  */
 export function bindLiveScreenTexture(
   cabinet: THREE.Object3D,
@@ -153,18 +214,15 @@ export function bindLiveScreenTexture(
   const existingLiveTex = activeLiveScreens.get(screenMesh);
   if (existingLiveTex) {
     activeLiveScreens.delete(screenMesh);
-    const attractTex =
-      (screenMesh.userData.attractTexture as THREE.Texture | undefined) ?? null;
-    mat.map = attractTex;
+    mat.map = restingScreenTexture(screenMesh);
     mat.needsUpdate = true;
     existingLiveTex.dispose();
   }
 
   if (liveCanvas === null) {
-    const attractTex =
-      (screenMesh.userData.attractTexture as THREE.Texture | undefined) ?? null;
-    if (mat.map !== attractTex) {
-      mat.map = attractTex;
+    const resting = restingScreenTexture(screenMesh);
+    if (mat.map !== resting) {
+      mat.map = resting;
       mat.needsUpdate = true;
     }
     return;
@@ -192,16 +250,13 @@ export function updateLiveScreenTextures(): void {
 }
 
 /**
- * Disposes all live cabinet `CanvasTexture`s and restores original attract textures.
+ * Disposes all live cabinet `CanvasTexture`s and restores the resting textures.
  */
 export function clearLiveScreenTextures(): void {
   for (const [screenMesh, liveTex] of activeLiveScreens.entries()) {
     const mat = getScreenMaterial(screenMesh);
     if (mat) {
-      const attractTex =
-        (screenMesh.userData.attractTexture as THREE.Texture | undefined) ??
-        null;
-      mat.map = attractTex;
+      mat.map = restingScreenTexture(screenMesh);
       mat.needsUpdate = true;
     }
     liveTex.dispose();
@@ -4595,7 +4650,7 @@ export class AssetRegistry {
         return cabinet;
       }
       case 'out_of_order_cabinet': {
-        const texture = createOutOfOrderTexture();
+        const texture = getOutOfOrderTexture();
         return buildArcadeCabinet({
           accentPrimary: 0x882222,
           accentSecondary: 0x551818,
