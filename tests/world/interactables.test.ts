@@ -283,6 +283,48 @@ describe('one job item at a time (V3C)', () => {
   });
 });
 
+describe('the maintenance room supplies (V4B)', () => {
+  type SupplyId = 'maintenance_fridge' | 'soap_shelf' | 'garbage_disposal';
+  const aim = (id: SupplyId, state: GameState) => {
+    const mgr = new InteractableManager();
+    mgr.register(id, boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), state, P);
+  };
+  /** A shift with these jobs, the first one's item in hand. */
+  const holding = (specs: Array<[JobType, number]>): GameState =>
+    dispatch(shift(specs), { type: 'JOB_TAKE_ITEM', playerId: P, jobId: 'job_0' });
+
+  it.each([
+    { id: 'maintenance_fridge', job: 'restock_vending', take: '[E] Take Drinks Crate (Job)',
+      carrying: "Drinks Fridge — You're carrying a crate", none: 'Drinks Fridge — No machine needs restocking' },
+    { id: 'soap_shelf', job: 'refill_soap', take: '[E] Take Soap Refill (Job)',
+      carrying: "Soap Shelf — You're carrying a refill", none: 'Soap Shelf — No dispenser needs a refill' },
+  ] as const)('$id follows its jobs and the hands', ({ id, job, take, carrying, none }) => {
+    const refused = (prompt: string) => ({ id, prompt, actionable: false });
+    expect(aim(id, shift([[job, 1]]))).toEqual({ id, prompt: take, actionable: true });
+    expect(aim(id, shift([[job, 1]], 'mop'))).toEqual(refused(`${take} — Put back the Mop first`));
+    expect(aim(id, holding([['take_trash', 0], [job, 1]]))).toEqual(refused(`${take} — Dump the trash bag first`));
+    // An item in hand is said first, even with a second job of the type waiting.
+    expect(aim(id, holding([[job, 1], [job, 2]]))).toEqual(refused(carrying));
+    // Nothing to do beats full hands; a finished job no longer counts.
+    expect(aim(id, shift([]))).toEqual(refused(none));
+    expect(aim(id, shift([], 'mop'))).toEqual(refused(none));
+    const done = dispatch(holding([[job, 1]]), { type: 'JOB_DELIVER_ITEM', playerId: P, jobId: 'job_0' });
+    expect(aim(id, done)).toEqual(refused(none));
+    expect(aim(id, { ...shift([[job, 1]]), phase: 'pre_shift' })).toEqual(refused(''));
+  });
+
+  it('the garbage disposal takes a held trash bag only', () => {
+    const id = 'garbage_disposal';
+    const idle = { id, prompt: 'Garbage Disposal', actionable: false };
+    expect(aim(id, holding([['take_trash', 0]]))).toEqual({ id, prompt: '[E] Dump Trash Bag (Job)', actionable: true });
+    expect(aim(id, shift([['take_trash', 0]]))).toEqual(idle);
+    expect(aim(id, holding([['restock_vending', 0]]))).toEqual(idle);
+    expect(aim(id, shift([], 'mop'))).toEqual(idle);
+    expect(aim(id, { ...holding([['take_trash', 0]]), phase: 'pre_shift' })).toEqual({ id, prompt: '', actionable: false });
+  });
+});
+
 describe('the Lost & Found bin and the Prize Counter (V3C2)', () => {
   const aim = (id: 'lost_and_found' | 'prize_counter', state: GameState) => {
     const mgr = new InteractableManager();
@@ -348,6 +390,6 @@ describe('the security door (V3C2)', () => {
     const mgr = new InteractableManager();
     mgr.register('closet_door', boxAtOrigin());
     expect(mgr.update(cameraAtOrigin(), shift([]), P, { securityDoorUnlocked: false }))
-      .toEqual({ id: 'closet_door', prompt: '[E] Open Closet Door', actionable: true });
+      .toEqual({ id: 'closet_door', prompt: '[E] Open Maintenance Door', actionable: true });
   });
 });

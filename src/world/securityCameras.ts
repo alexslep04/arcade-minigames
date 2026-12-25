@@ -22,7 +22,7 @@ export interface SecurityCameraSpec {
 
 /**
  * Hung 0.8 m below the 5 m ceiling, 0.3–0.4 m off a wall, each aimed at a
- * point on the floor of its zone. None looks into a restroom, the closet, the
+ * point on the floor of its zone. None looks into a restroom, the maintenance room, the
  * employee room, the security room or Dez's booth: a doorway to one is behind
  * the camera, beyond its range or walled off from it. Nor does any feed show
  * one, since a feed ends at the same range (both tested).

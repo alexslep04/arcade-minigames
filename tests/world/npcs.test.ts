@@ -29,7 +29,7 @@ import {
   createCustomerNavigationGraph,
   type CabinetAnchor,
 } from '../../src/world/scene';
-import { MAINTENANCE_CLOSET_BOUNDS } from '../../src/world/maintenanceCloset';
+import { MAINTENANCE_ROOM_BOUNDS } from '../../src/world/maintenanceCloset';
 import { STAFF_AREAS, queueReport, reporterDestination, rerouteReporters } from '../../src/reporters';
 import { BAR_SEAT_IDS, TOKEN_TAP_LOUNGE_SEATS, barStoolSeatSpots } from '../../src/world/tokenTapLounge';
 import { createMock2dDocument } from './mock2d';
@@ -1412,7 +1412,7 @@ describe('V3B2 witness reporters (Task 5)', () => {
       expect(manager.startReport(reporter.state.id, dest)).toBe(true);
       // Every leg stays on the lobby side of the North wall.
       for (const point of fullRoute(reporter.state)) {
-        expect(point.z).toBeGreaterThan(MAINTENANCE_CLOSET_BOUNDS.maxZ);
+        expect(point.z).toBeGreaterThan(MAINTENANCE_ROOM_BOUNDS.maxZ);
       }
       const pending = queueReport([], reporter.state.id, 'default', { x: 0, z: 0 });
       for (let i = 0; i < 2000 && !manager.reportWalkDone(reporter.state.id); i++) manager.update(0.1, null);
@@ -1425,7 +1425,7 @@ describe('V3B2 witness reporters (Task 5)', () => {
         rerouteReporters(pending, manager, inside);
       }
       expect(start).not.toHaveBeenCalled();
-      expect(reporter.state.z).toBeGreaterThan(MAINTENANCE_CLOSET_BOUNDS.maxZ);
+      expect(reporter.state.z).toBeGreaterThan(MAINTENANCE_ROOM_BOUNDS.maxZ);
 
       // A guard coming out is followed again.
       const outside = { x: nodes[20].x, z: nodes[20].z };

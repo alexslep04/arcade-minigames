@@ -154,7 +154,7 @@ describe('ScavengeProps in the real arcade', () => {
       const stolen = eyes.filter((eye) => aimedId(eye, target) !== id);
       expect(stolen, id).toEqual([]);
     }
-  });
+  }, 20_000); // thousands of whole-arcade raycasts: a few seconds, more on a busy machine
 
   it('every nav edge stays walkable with all 24 spots registered', () => {
     const { interactables, doors } = arcade;

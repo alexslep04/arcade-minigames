@@ -86,10 +86,9 @@ import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom } from './employeeRoom';
 import { LOST_AND_FOUND_BIN, buildLostAndFound } from './lostAndFound';
 import type { HingedDoor } from './hingedDoor';
 import {
-  MAINTENANCE_CLOSET_BOUNDS,
+  MAINTENANCE_ROOM_BOUNDS,
   ToolSpotItems,
-  buildKeyHook,
-  buildMaintenanceCloset,
+  buildMaintenanceRoom,
 } from './maintenanceCloset';
 import { NORTH_WALL_BACK_Z, type NorthAnnexBounds } from './northAnnex';
 import {
@@ -242,7 +241,7 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
 /**
  * The guard graph: the arcade graph (0-36) plus each annex's entry and spine
  * (West 37-42, South 43-48), re-indexed from the customer graph with their
- * zone tags, then the staff rooms: closet (49-50), employee room (51-52) and
+ * zone tags, then the staff rooms: maintenance room (49-50), employee room (51-52) and
  * security room (53-55). Stall interiors are left out, so guards never path
  * into a stall.
  */
@@ -258,10 +257,10 @@ export function createGuardNavigationGraph(): WaypointNode[] {
     neighbors: node.neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!),
     ...(node.zone ? { zone: node.zone } : {}),
   }));
-  // The staff rooms behind the North wall, closet (49-50) then employee room
+  // The staff rooms behind the North wall, maintenance room (49-50) then employee room
   // (51-52): a lobby node before each door and one inside. Customers never go in.
   const staffRooms = [
-    { room: MAINTENANCE_CLOSET_BOUNDS, lobbyNodes: [0, 1] },
+    { room: MAINTENANCE_ROOM_BOUNDS, lobbyNodes: [0, 1] },
     { room: EMPLOYEE_ROOM_BOUNDS, lobbyNodes: [1] },
   ];
   for (const { room, lobbyNodes } of staffRooms) {
@@ -368,7 +367,7 @@ const OUTER_DOORWAYS: Readonly<Record<OuterDoorId,
   { x: number; z: number; staffOnly: boolean; autoCloseSeconds?: number }>> = {
   restroom_door: { x: -31.0, z: -10.5, staffOnly: false },
   south_restroom_door: { x: -1.0, z: 23.0, staffOnly: false },
-  closet_door: { ...northDoorway(MAINTENANCE_CLOSET_BOUNDS), staffOnly: true },
+  closet_door: { ...northDoorway(MAINTENANCE_ROOM_BOUNDS), staffOnly: true },
   employee_door: { ...northDoorway(EMPLOYEE_ROOM_BOUNDS), staffOnly: true },
   security_door: { ...SECURITY_DOORWAY, staffOnly: true, autoCloseSeconds: SECURITY_DOOR_CLOSE_SECONDS },
 };
@@ -1124,12 +1123,12 @@ export class ArcadeWorld {
     });
 
     // North wall x ∈ [-31, 17], split around the employee room and maintenance
-    // closet doorways (a lintel above each) into their exterior annexes.
-    const northDoorways = [EMPLOYEE_ROOM_BOUNDS, MAINTENANCE_CLOSET_BOUNDS]; // West to East
+    // room doorways (a lintel above each) into their exterior annexes.
+    const northDoorways = [EMPLOYEE_ROOM_BOUNDS, MAINTENANCE_ROOM_BOUNDS]; // West to East
     const northSegments = [
       [-31, EMPLOYEE_ROOM_BOUNDS.doorXMin],
-      [EMPLOYEE_ROOM_BOUNDS.doorXMax, MAINTENANCE_CLOSET_BOUNDS.doorXMin],
-      [MAINTENANCE_CLOSET_BOUNDS.doorXMax, 17],
+      [EMPLOYEE_ROOM_BOUNDS.doorXMax, MAINTENANCE_ROOM_BOUNDS.doorXMin],
+      [MAINTENANCE_ROOM_BOUNDS.doorXMax, 17],
     ];
     const northPanel = (left: number, right: number, base: number) => {
       const panel = new THREE.Mesh(new THREE.PlaneGeometry(right - left, ROOM_HEIGHT - base), wallMat);
@@ -2442,10 +2441,9 @@ export class ArcadeWorld {
     physics.addStaticBox(managerX, boardY, boardZ,
       JOB_BOARD_SIZE.width / 2, JOB_BOARD_SIZE.height / 2, JOB_BOARD_SIZE.depth / 2);
 
-    // Cabinet Key hook post on the customer side of the front counter's West end.
+    // The staff rooms, and the tools' home spots in them.
     const toolSpots = new ToolSpotItems();
-    buildKeyHook(scene, physics, interactables, toolSpots, mbMinX + 0.25, mbMinZ - counterT / 2 - 0.27);
-    registerHingedDoor(doors, buildMaintenanceCloset(scene, physics, interactables, toolSpots));
+    registerHingedDoor(doors, buildMaintenanceRoom(scene, physics, interactables, toolSpots));
     registerHingedDoor(doors, buildEmployeeRoom(scene, physics, interactables));
     const securityRoom = buildSecurityRoom(scene, physics, interactables, toolSpots);
     registerHingedDoor(doors, securityRoom.door);
@@ -3630,7 +3628,7 @@ export class ArcadeWorld {
   }
 
   /**
-   * A new shift or a restart shuts the closet, employee room and security room,
+   * A new shift or a restart shuts the maintenance room, employee room and security room,
    * whoever was holding them. The player is back at spawn, so no swing needs to
    * be waited out.
    */

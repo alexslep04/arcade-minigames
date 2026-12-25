@@ -15,14 +15,18 @@ import {
   isBankrupt,
   isNextArcadePlayFree,
 } from '../sim/engine';
-import { glassesReadyJob, isJammedClaw } from '../sim/jobs';
+import { glassesReadyJob, isJammedClaw, openJobTargets } from '../sim/jobs';
 import {
+  JOB_ITEM_KIND,
+  JOB_ITEM_LABELS,
   TOOL_IDS,
   TOOL_LABELS,
   canOpenPanel,
   glassBlockedReason,
   handsFullReason,
+  heldItem,
   missingRequirement,
+  type ItemJobType,
 } from '../sim/equipment';
 import { jammedClawPrompt } from '../stealthFlow';
 import type {
@@ -60,7 +64,7 @@ export type OutOfOrderId = `out_of_order_${number}`;
 
 export type MachineSlotInteractableId = `cabinet_${number}`;
 export type SpillId = `spill_${number}`;
-/** A tool's home spot: the booth key hook or a closet rack, bucket or locker. */
+/** A tool's home spot: in the maintenance room, or the security room shelf. */
 export type ToolSpotId = `tool_spot_${ToolId}`;
 export type GlassId = `glass_${number}_${number}`;
 /** A hiding spot, by its index in `SCAVENGE_SPOTS`. */
@@ -124,6 +128,9 @@ export type InteractableId =
   | GlassId
   | ScavengeSpotId
   | 'employee_locker'
+  | 'maintenance_fridge'
+  | 'soap_shelf'
+  | 'garbage_disposal'
   | ToolSpotId;
 
 export interface InteractableHit {
@@ -192,6 +199,18 @@ export function toolSpotPrompt(tool: ToolId, carried: boolean): string {
   return `[E] ${carried ? 'Return' : 'Take'} ${TOOL_LABELS[tool]}`;
 }
 
+/** Where a job's item is taken from: the maintenance room's fridge and soap shelf. */
+const JOB_SUPPLIES: Partial<Record<InteractableId, {
+  job: ItemJobType; label: string; item: string; noneNeeded: string;
+}>> = {
+  maintenance_fridge: {
+    job: 'restock_vending', label: 'Drinks Fridge', item: 'crate', noneNeeded: 'No machine needs restocking',
+  },
+  soap_shelf: {
+    job: 'refill_soap', label: 'Soap Shelf', item: 'refill', noneNeeded: 'No dispenser needs a refill',
+  },
+};
+
 const MACHINE_SLOT_ID_PATTERN = /^cabinet_\d+$/;
 
 export function isMachineInteractableId(id: InteractableId): id is MachineId {
@@ -215,7 +234,7 @@ export function isDoorInteractableId(
 const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   restroom_door: 'Restroom Door',
   south_restroom_door: 'Restroom Door',
-  closet_door: 'Closet Door',
+  closet_door: 'Maintenance Door',
   employee_door: 'Employee Room Door',
   security_door: 'Security Door',
 };
@@ -644,9 +663,33 @@ export class InteractableManager {
         : { id, prompt: 'Your Locker — Opens when your shift starts', actionable: false };
     }
 
+    const supply = JOB_SUPPLIES[id];
     // Job props and hiding spots do nothing outside a shift; an empty prompt hides the HUD pill.
-    if ((isSpillId(id) || isGlassId(id) || isScavengeSpotId(id)) && state.phase !== 'shift') {
+    if ((supply || id === 'garbage_disposal' || isSpillId(id) || isGlassId(id) || isScavengeSpotId(id)) &&
+      state.phase !== 'shift') {
       return { id, prompt: '', actionable: false };
+    }
+
+    if (supply) {
+      const { job, label, item, noneNeeded } = supply;
+      const kind = JOB_ITEM_KIND[job];
+      if (heldItem(state, playerId)?.kind === kind) {
+        return { id, prompt: `${label} — You're carrying a ${item}`, actionable: false };
+      }
+      if (openJobTargets(state, job).length === 0) {
+        return { id, prompt: `${label} — ${noneNeeded}`, actionable: false };
+      }
+      const reason = handsFullReason(state, playerId);
+      const prompt = `[E] Take ${JOB_ITEM_LABELS[kind]} (Job)`;
+      return reason
+        ? { id, prompt: `${prompt} — ${reason}`, actionable: false }
+        : { id, prompt, actionable: true };
+    }
+
+    if (id === 'garbage_disposal') {
+      return heldItem(state, playerId)?.kind === 'trash'
+        ? { id, prompt: `[E] Dump ${JOB_ITEM_LABELS.trash} (Job)`, actionable: true }
+        : { id, prompt: 'Garbage Disposal', actionable: false };
     }
 
     if (isScavengeSpotId(id)) {

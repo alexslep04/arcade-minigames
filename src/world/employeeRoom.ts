@@ -6,7 +6,7 @@ import type { PhysicsWorld } from './physics';
 
 /**
  * The employee room: an exterior annex behind the North wall, just West of the
- * maintenance closet (their side walls stand back to back). The North wall West
+ * maintenance room (their side walls stand back to back). The North wall West
  * of x = -15 stays free for V3D. `maxZ` is the lobby face of the North wall.
  */
 export const EMPLOYEE_ROOM_BOUNDS = {

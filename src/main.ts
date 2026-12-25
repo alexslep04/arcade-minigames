@@ -2511,7 +2511,7 @@ async function bootstrap(): Promise<void> {
     scavengeActions.cancel();
 
     if (escort) {
-      // Only the escort cabinet and the outer doors (restrooms, closet, employee room) respond.
+      // Only the escort cabinet and the outer doors (restrooms, maintenance room, employee room) respond.
       if (hitId === escort.slotId) {
         startEscortGame();
         return;

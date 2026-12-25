@@ -4,7 +4,7 @@ import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './char
 import { EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
 import { GuardVisitSchedule } from './guardVisits';
 import type { DoorInteractableId, InteractableManager } from './interactables';
-import { MAINTENANCE_CLOSET_BOUNDS } from './maintenanceCloset';
+import { MAINTENANCE_ROOM_BOUNDS } from './maintenanceCloset';
 import { SECURITY_DOOR_FRONT, SECURITY_ROOM_BOUNDS, isInSecurityRoom } from './securityRoom';
 import { COUCH_POSE, type WaypointXZ } from './npcs';
 import { SPAWN_POS } from './scene';
@@ -93,7 +93,7 @@ function distance(a: WaypointXZ, b: WaypointXZ) {
 }
 
 function inStaffRoom({ x, z }: WaypointXZ) {
-  return [MAINTENANCE_CLOSET_BOUNDS, EMPLOYEE_ROOM_BOUNDS, SECURITY_ROOM_BOUNDS]
+  return [MAINTENANCE_ROOM_BOUNDS, EMPLOYEE_ROOM_BOUNDS, SECURITY_ROOM_BOUNDS]
     .some(room => x >= room.minX && x <= room.maxX && z >= room.minZ && z <= room.maxZ);
 }
 

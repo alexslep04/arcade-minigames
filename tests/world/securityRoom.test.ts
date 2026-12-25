@@ -11,7 +11,7 @@ import {
   isOuterDoorId,
   type DoorInteractableId,
 } from '../../src/world/interactables';
-import { MAINTENANCE_CLOSET_BOUNDS } from '../../src/world/maintenanceCloset';
+import { MAINTENANCE_ROOM_BOUNDS } from '../../src/world/maintenanceCloset';
 import {
   ARCADE_TV_MOUNTS,
   createCustomerNavigationGraph,
@@ -492,7 +492,7 @@ describe('security room (V3C2)', () => {
       const named: THREE.Object3D[] = [];
       scene.traverse(o => { if (o.name === 'tool_spot_skimmer' || o.name === 'tool_item_skimmer') named.push(o); });
       expect(named).toHaveLength(2);
-      const c = MAINTENANCE_CLOSET_BOUNDS;
+      const c = MAINTENANCE_ROOM_BOUNDS;
       for (const o of named) {
         const p = centreOf(o);
         expect(p.x > c.minX && p.x < c.maxX && p.z > c.minZ && p.z < c.maxZ).toBe(false);

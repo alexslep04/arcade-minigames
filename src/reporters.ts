@@ -1,6 +1,6 @@
 import type { DisguiseId } from './sim/types';
 import { EMPLOYEE_ROOM_BOUNDS } from './world/employeeRoom';
-import { MAINTENANCE_CLOSET_BOUNDS } from './world/maintenanceCloset';
+import { MAINTENANCE_ROOM_BOUNDS } from './world/maintenanceCloset';
 import { SECURITY_DOOR_FRONT, SECURITY_ROOM_BOUNDS } from './world/securityRoom';
 
 type Point = { x: number; z: number };
@@ -10,7 +10,7 @@ export const STAFF_AREAS: readonly {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   waitPoint: Point;
 }[] = [
-  ...[MAINTENANCE_CLOSET_BOUNDS, EMPLOYEE_ROOM_BOUNDS].map((bounds) => ({
+  ...[MAINTENANCE_ROOM_BOUNDS, EMPLOYEE_ROOM_BOUNDS].map((bounds) => ({
     bounds,
     waitPoint: { x: (bounds.doorXMin + bounds.doorXMax) / 2, z: bounds.maxZ + 1.8 },
   })),
