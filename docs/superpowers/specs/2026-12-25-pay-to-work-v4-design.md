@@ -18,7 +18,7 @@ The arcade should feel like a real, staffed workplace that you can rob in planne
   - a maintenance room that works like a real back room
   - drinks that give small, short boosts
 - **Crime:**
-  - the staff wing from V3D: a keycard, the manager's safe, the prize stockroom, the evidence locker
+  - the staff wing from V3D: the manager's safe, the prize stockroom, the evidence locker. The wing is yours to walk as staff; the security room, the electrical room and the manager's office need a keycard
   - two big planned tools: **cutting the power** and **killing the cameras**
 - **The floor:**
   - people no longer walk through each other
@@ -80,7 +80,7 @@ The arcade should feel like a real, staffed workplace that you can rob in planne
 
 **A3 Tickets.**
 - There is no daily ticket allowance. Tickets over the quota carry into the next shift.
-- Only **half** carry over now: `floor(excess × 0.5)`, like the cash piggy bank.
+- Only **half** carry over now: `floor(excess × 0.5)`, a fixed rate. The Piggy Bank upgrade stays cash-only *(controller call)*.
 - The shift report shows `Tickets carried over: X (half of your extra Y)`.
 
 **A4 Stalls.**
@@ -232,11 +232,12 @@ The arcade should feel like a real, staffed workplace that you can rob in planne
   - emptying a bin into the disposal
   - restocking a vending machine
   - mopping a spill
+- **What is real** *(controller call)*: cabinets break down at random, apart from the player's job targets, and a worker's fix really repairs them in the sim. Bins, restocks and mopping are for show only and change no state.
 - Between jobs they rest in the maintenance room.
 - **Outage and camera repair come first** (V4F). The nearest free worker walks there and repairs for **30 s**. Power or cameras return only when the repair finishes.
 - **Crimes:** they witness crimes like customers (8 m, same cone and rules) and report them. They never chase.
 - **Doors and other limits:**
-  - They open every staff door with their own keycard: the maintenance room, the staff wing and the electrical room. They never open stall doors.
+  - Staff doors open for them (user's choice): the maintenance room, the staff wing and all three locked rooms. They never open stall doors.
   - They are not pickpocket targets (user's choice).
 - Worker choices use the world rng, and tests use a seeded rng.
 
@@ -259,6 +260,7 @@ The arcade should feel like a real, staffed workplace that you can rob in planne
   - the **manager's office** (safe, desk drawer)
   - the **prize stockroom**
 - Construction follows the restroom annexes, and the wing has its own lights.
+- **The wing is open to the player** (user's rule: you are staff). The `STAFF ONLY` door is an ordinary door that needs no key. Customers never enter.
 - The old V3D "security office" is the existing security room. The **evidence locker** goes there.
 
 **E2 The security keycard.**
@@ -266,9 +268,10 @@ The arcade should feel like a real, staffed workplace that you can rob in planne
   - valid only in the shift it was lifted, then expired but kept
   - contraband in pockets, safe in the locker
   - Dez pays $2.00 valid and $1.00 expired
-- It opens the security room, the `STAFF ONLY` door and every staff room.
-- **Job passes** open only the wing door and the room their job needs.
-- Without either, the prompt is `Staff only — keycard required`.
+- It opens the **three locked rooms**: the security room, the electrical room and the manager's office (user's choice).
+- The wing corridor and the prize stockroom need no key.
+- **Job passes** open only the locked room their job needs. The Restore Power pass opens the electrical room.
+- At a locked room without either, the prompt is `Staff only — keycard required`.
 
 **E3 Pickpocketing guards: one bar.**
 - Layout (user's design): `bust | radio | bust | keycard | bust | cash | bust`.
@@ -291,14 +294,18 @@ The arcade should feel like a real, staffed workplace that you can rob in planne
   - **Safe:** a dial-timing minigame, 3 numbers, about 10 s, Esc cancels with no reward. Pays $15–$40 once per shift. This is V3D's number; flagged for the balance pass, since starting cash is $10–$15.
   - **Desk drawer:** 1 Override Card per shift, taken with a 2 s hold, witnessable.
 - **Prize stockroom:** take 150 tickets *or* one random locked disguise, once per shift. Disguises respect A7's carry limit.
-- **Evidence locker** (in the security room): recover this shift's confiscated cash, tickets, wallets and loot. Contraband (Skimmer, clippers, keycards) cannot be recovered, and the next-shift penalty stays *(controller call)*. Recovered cash and tickets are clean.
+- **Evidence locker** (in the security room) holds **loot only** (user's choice): this shift's confiscated stolen cash, stolen tickets and wallets.
+  - Never the shakedown cut of clean money, and never contraband (Skimmer, clippers, keycards). The next-shift penalty stays.
+  - Taking from it is a hold-E theft that can be witnessed. What you take back is stolen loot again.
 
 **E5 Jobs and trespass.**
-- **Restock the prize stockroom:** carry 2 boxes one at a time from the stockroom to the Prize Counter, using a stockroom pass. It joins the random pool. Pay 50¢.
-- **Trespass:** a guard or live camera seeing the player in the wing without a valid keycard or a matching pass:
+- **Restock the prize stockroom:** carry 2 boxes one at a time from the stockroom to the Prize Counter. No pass is needed. It joins the random pool. Pay 50¢.
+- **Trespass** applies only inside the three locked rooms. A guard or live camera that sees the player there without a matching job pass (a keycard alone does not count):
   - sounds an **alarm**
   - all guards pursue
   - a failed shakedown then takes all cash
+- This replaces V3C2's milder security-room rule *(controller call)*. The R21 door alarm extends to all three locked doors.
+- The wing corridor and the stockroom are never trespass.
 - Customers never enter the wing.
 
 **E6 Casino restroom.** As V3D §3.6: an annex off the Lucky Lounge with 3 stalls, integrated with stalls, NPC visits, guards, loot, disguises, scavenging and spills.
@@ -306,7 +313,7 @@ The arcade should feel like a real, staffed workplace that you can rob in planne
 ### V4F — Lights out
 
 **F1 The electrical room.**
-- In the staff wing (keycard or Restore Power pass). It holds the **main power panel**, the **camera system panel**, and **its own camera**, a 9th camera that is live like the others.
+- In the staff wing, behind a keycard door (or the Restore Power pass). It holds the **main power panel**, the **camera system panel**, and **its own camera**, a 9th camera that is live like the others.
 
 **F2 Cutting the power.**
 - With the **wire clippers** in hand, hold E 3 s at the main panel. It is witnessable: guards, live cameras including the room's own, workers and customers.
@@ -328,6 +335,7 @@ The arcade should feel like a real, staffed workplace that you can rob in planne
   - Bystanders cannot witness it.
   - The target still catches you if you land in a bust zone.
 - **Other crimes** are still witnessed, but only within **3 m** by customers and workers and **6 m** by guards (V3D).
+- **Caught in the dark** (user's choice): the guard holds you in place until the power returns, then the escort runs as usual. If the shift ends during the hold, it settles like an escort cut off by the bell.
 - **Cameras keep working** on backup power (user's choice).
 - **Response:**
   - The nearest guard goes to investigate the electrical room.
@@ -388,10 +396,12 @@ The arcade should feel like a real, staffed workplace that you can rob in planne
   - vending rolls and buff timers
   - bar drinks
   - guard bar zones, once per guard, and loot
-  - keycard rules
+  - keycard rules: the three locked rooms, job passes, and trespass only inside them
   - safe and stockroom once per shift
-  - evidence locker recovery
+  - evidence locker: loot only, never contraband or the shakedown cut, and taking is a witnessable theft
   - outage rules: zones ×2, no bystander witness, the 3 m and 6 m ranges, machines refusing entry
+  - the dark-catch hold until power returns, and a shift ending during it
+  - worker cabinet repairs clearing real breakdowns
   - camera sabotage
   - clippers as contraband
 - **World tests:**
