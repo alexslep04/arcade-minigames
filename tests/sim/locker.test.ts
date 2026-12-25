@@ -3,7 +3,8 @@ import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { toolsOut } from '../../src/sim/equipment';
 import { lockerBlockedReason } from '../../src/sim/locker';
-import type { GameState, LockerItem, PlayerState, ToolId } from '../../src/sim/types';
+import type { DisguiseId, GameState, LockerItem, PlayerState, ToolId } from '../../src/sim/types';
+import { carriedDisguise, DISGUISE_CARRY_REFUSAL, UNIFORM_FIRST_REASON } from '../../src/sim/wardrobe';
 import { withTool } from './testHelpers';
 
 const playerId = LOCAL_PLAYER_ID;
@@ -24,18 +25,18 @@ const mopStored = () => store(hold(shift(), 'mop'), TOOL);
 
 describe('locker storage', () => {
   it('starts empty', () => {
-    expect(me(shift()).locker).toEqual({ tool: null, wallets: [], plushies: 0 });
+    expect(me(shift()).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [] });
   });
 
   it('stores and takes a tool, a wallet and a plushie', () => {
     let s = hold(stocked(), 'mop');
     s = store(store(store(s, TOOL), wallet('wallet_1_0')), PLUSHIE);
     expect(me(s).staff.heldTool).toBeNull();
-    expect(me(s).locker).toEqual({ tool: 'mop', wallets: [WALLETS[0]], plushies: 1 });
+    expect(me(s).locker).toEqual({ tool: 'mop', wallets: [WALLETS[0]], plushies: 1, disguises: [] });
     expect(me(s).pockets).toEqual({ wallets: [WALLETS[1]], plushies: 1 });
     s = take(take(take(s, TOOL), wallet('wallet_1_0')), PLUSHIE);
     expect(me(s).staff.heldTool).toBe('mop');
-    expect(me(s).locker).toEqual({ tool: null, wallets: [], plushies: 0 });
+    expect(me(s).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [] });
     expect(me(s).pockets).toEqual({ wallets: [WALLETS[1], WALLETS[0]], plushies: 2 });
   });
 
@@ -112,8 +113,8 @@ describe('locker storage', () => {
     let s = store(store(stocked(), wallet('wallet_1_0')), PLUSHIE);
     s = dispatch({ ...s, tickets: s.quota }, { type: 'CLOCK_OUT', playerId });
     s = dispatch(s, { type: 'NEXT_SHIFT' });
-    expect(me(s).locker).toEqual({ tool: null, wallets: [WALLETS[0]], plushies: 1 });
-    expect(me(dispatch(s, { type: 'START_RUN' })).locker).toEqual({ tool: null, wallets: [], plushies: 0 });
+    expect(me(s).locker).toEqual({ tool: null, wallets: [WALLETS[0]], plushies: 1, disguises: [] });
+    expect(me(dispatch(s, { type: 'START_RUN' })).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [] });
   });
 
   it('works only during a shift, and never during a shakedown', () => {
@@ -123,6 +124,94 @@ describe('locker storage', () => {
     for (const s of [shakedown, ...others]) {
       expect(store(s, PLUSHIE)).toBe(s);
       expect(take(s, wallet('wallet_1_0'))).toBe(s);
+    }
+  });
+});
+
+describe('locker disguises', () => {
+  const disguise = (disguiseId: DisguiseId): LockerItem => ({ kind: 'disguise', disguiseId });
+  const equip = (s: GameState, disguiseId: DisguiseId) =>
+    dispatch(s, { type: 'EQUIP_DISGUISE', playerId, disguiseId });
+  /** Owns the chef outfit (carried) and the trench coat (in the locker). */
+  const owning = (): GameState => {
+    const s = shift();
+    return patch(s, {
+      wardrobe: { ...me(s).wardrobe, unlocked: ['default', 'chef_hat', 'trench_coat'] },
+      locker: { ...me(s).locker, disguises: ['trench_coat'] },
+    });
+  };
+
+  it('stores the carried disguise only in uniform, and takes one only with none carried', () => {
+    const s = owning();
+    expect(carriedDisguise(me(s))).toBe('chef_hat');
+    // Taking another needs the carried one put away first.
+    expect(lockerBlockedReason(s, playerId, 'take', disguise('trench_coat'))).toBe(DISGUISE_CARRY_REFUSAL);
+    expect(take(s, disguise('trench_coat'))).toBe(s);
+    // Wearing it: change back first.
+    const worn = equip(s, 'chef_hat');
+    expect(lockerBlockedReason(worn, playerId, 'store', disguise('chef_hat'))).toBe(UNIFORM_FIRST_REASON);
+    expect(store(worn, disguise('chef_hat'))).toBe(worn);
+    // Only the carried one can be stored; the locker one is already there.
+    expect(store(s, disguise('trench_coat'))).toBe(s);
+    expect(store(s, disguise('neon_shades'))).toBe(s);
+
+    expect(lockerBlockedReason(s, playerId, 'store', disguise('chef_hat'))).toBeNull();
+    const stored = store(s, disguise('chef_hat'));
+    expect(me(stored).locker.disguises).toEqual(['trench_coat', 'chef_hat']);
+    expect(me(stored).wardrobe.unlocked).toEqual(me(s).wardrobe.unlocked);
+    expect(carriedDisguise(me(stored))).toBeNull();
+
+    expect(lockerBlockedReason(stored, playerId, 'take', disguise('trench_coat'))).toBeNull();
+    const taken = take(stored, disguise('trench_coat'));
+    expect(me(taken).locker.disguises).toEqual(['chef_hat']);
+    expect(carriedDisguise(me(taken))).toBe('trench_coat');
+    expect(take(taken, disguise('chef_hat'))).toBe(taken);
+    // Not in the locker: nothing to take.
+    expect(take(stored, disguise('neon_shades'))).toBe(stored);
+  });
+
+  it('a shakedown leaves locker disguises alone; START_RUN empties the locker', () => {
+    let s = owning();
+    s = dispatch(s, { type: 'MARK_OUTFIT_WANTED', playerId });
+    s = dispatch(s, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId });
+    expect(me(s).crime.shakedownActive).toBe(true);
+    expect(me(s).locker.disguises).toEqual(['trench_coat']);
+    expect(me(s).wardrobe.unlocked).toEqual(['default', 'chef_hat', 'trench_coat']);
+    const next = dispatch(dispatch({ ...owning(), tickets: s.quota }, { type: 'CLOCK_OUT', playerId }), { type: 'NEXT_SHIFT' });
+    expect(me(next).locker.disguises).toEqual(['trench_coat']);
+    expect(me(dispatch(next, { type: 'START_RUN' })).locker.disguises).toEqual([]);
+    // A run that ends forgets the outfits, so the locker forgets them too.
+    const fired = dispatch({ ...owning(), tickets: 0 }, { type: 'TICK_TIMER', deltaSeconds: 100000 });
+    expect(fired.phase).toBe('fired');
+    expect(me(fired).locker.disguises).toEqual([]);
+  });
+
+  it('wanted flags stay per outfit across a store and take', () => {
+    let s = equip(owning(), 'chef_hat');
+    s = dispatch(s, { type: 'MARK_OUTFIT_WANTED', playerId });
+    s = equip(s, 'default');
+    s = store(s, disguise('chef_hat'));
+    expect(me(s).locker.disguises).toEqual(['trench_coat', 'chef_hat']);
+    expect(me(s).wardrobe.wantedOutfitsThisShift).toEqual(['chef_hat']);
+    s = take(s, disguise('trench_coat'));
+    expect(me(s).locker.disguises).toEqual(['chef_hat']);
+    s = equip(s, 'trench_coat');
+    expect(me(s).wardrobe.wantedOutfitsThisShift).toEqual(['chef_hat']);
+    s = equip(s, 'default');
+    s = store(s, disguise('trench_coat'));
+    s = take(s, disguise('chef_hat'));
+    expect(me(s).locker.disguises).toEqual(['trench_coat']);
+    s = equip(s, 'chef_hat');
+    expect(me(s).wardrobe.equipped).toBe('chef_hat');
+    expect(me(s).wardrobe.wantedOutfitsThisShift).toEqual(['chef_hat']);
+  });
+
+  it('disguise moves work only during a shift, and never during a shakedown', () => {
+    const base = owning();
+    const shakedown = patch(base, { crime: { ...me(base).crime, shakedownActive: true } });
+    for (const s of [shakedown, { ...base, phase: 'pre_shift' as const }]) {
+      expect(store(s, disguise('chef_hat'))).toBe(s);
+      expect(take(s, disguise('trench_coat'))).toBe(s);
     }
   });
 });

@@ -1,7 +1,7 @@
 import { PLUSHIE_PRICE_CENTS, UPGRADES } from '../sim/config';
 import { TOOL_LABELS } from '../sim/equipment';
-import type { DisguiseId, GameState, JobStatus, PlayerId, ToolId, UpgradeId, Wallet } from '../sim/types';
-import { DISGUISES } from '../sim/wardrobe';
+import type { DisguiseId, GameState, JobStatus, PlayerId, PlayerState, ToolId, UpgradeId, Wallet } from '../sim/types';
+import { carriedDisguise, DISGUISES, wearableDisguises } from '../sim/wardrobe';
 import { buildJobBoardView } from './jobBoardModel';
 
 export interface InventoryView {
@@ -16,6 +16,8 @@ export interface InventoryView {
     wanted: boolean;
     canEquip: boolean;
   }[];
+  /** Owned disguises in the locker; the modal shows `${n} more in your locker` when n > 0. */
+  disguisesInLocker: number;
   /** The one held tool, if any. */
   tools: { id: ToolId; label: string; value: string }[];
   /** Carried wallets and plushies; what is in the locker is not listed. */
@@ -25,7 +27,7 @@ export interface InventoryView {
     walletHint: string;
     plushies: number;
   };
-  /** Nothing beyond the basics: no tools, pocket items, hot loot, cards, job cash or extra disguises (jobs aren't carried). */
+  /** Nothing beyond the basics: no tools, pocket items, hot loot, cards, job cash or carried disguise (jobs aren't carried). */
   empty: boolean;
   /** 'Change in a restroom' when the player is outside a restroom, else null. */
   equipHint: string | null;
@@ -43,15 +45,15 @@ const TOOL_VALUES: Record<ToolId, string> = {
 };
 
 /**
- * In-restroom prompt for Change Disguise, shown only when the player owns a
- * disguise beyond the default uniform (otherwise there is nothing to change).
+ * In-restroom prompt for Change Disguise, shown only when the player carries a
+ * disguise (otherwise there is nothing to change into).
  * `[C]` is a token: pass the result through `formatPrompt`.
  */
 export function restroomChangeHint(
   insideRestroom: boolean,
-  wardrobe: GameState['players'][PlayerId]['wardrobe'],
+  player: Pick<PlayerState, 'wardrobe' | 'locker'>,
 ): string | null {
-  if (!insideRestroom || wardrobe.unlocked.length <= 1) return null;
+  if (!insideRestroom || carriedDisguise(player) === null) return null;
   return 'Press [C] to change disguise';
 }
 
@@ -106,7 +108,8 @@ export function buildInventoryView(
   const jobs = buildJobBoardView(state).jobs;
   const held = staff.heldTool;
   const tools = held ? [{ id: held, label: TOOL_LABELS[held], value: TOOL_VALUES[held] }] : [];
-  const owned = (Object.keys(DISGUISES) as DisguiseId[]).filter((id) => wardrobe.unlocked.includes(id));
+  // The uniform and the carried disguise; the rest are in the locker.
+  const onYou = wearableDisguises(player);
   const wallets = pockets.wallets.map((wallet) => ({
     id: wallet.id,
     label: walletLabel(wallet),
@@ -127,7 +130,7 @@ export function buildInventoryView(
       pockets.plushies <= 0 &&
       !hasHotLoot &&
       staff.overrideCards <= 0 &&
-      owned.every((id) => id === 'default'),
+      onYou.every((id) => id === 'default'),
     outfit: {
       id: wardrobe.equipped,
       icon: worn.icon,
@@ -135,7 +138,7 @@ export function buildInventoryView(
       wanted: isWanted(wardrobe.equipped),
       pursued: ctx.pursued,
     },
-    disguises: owned.map((id) => {
+    disguises: onYou.map((id) => {
       const equipped = wardrobe.equipped === id;
       return {
         id,
@@ -146,6 +149,7 @@ export function buildInventoryView(
         canEquip: !equipped && canChange,
       };
     }),
+    disguisesInLocker: player.locker.disguises.length,
     equipHint: ctx.insideRestroom ? null : INVENTORY_EQUIP_HINT,
   };
 }

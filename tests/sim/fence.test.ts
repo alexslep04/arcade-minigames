@@ -9,7 +9,7 @@ import {
 } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { createFence, DISGUISE_PRICE_RANGES, fenceRefusal, fenceStock } from '../../src/sim/fence';
-import { DISGUISES } from '../../src/sim/wardrobe';
+import { carriedDisguise, DISGUISES } from '../../src/sim/wardrobe';
 import type { Action, DisguiseId, GameState, PlayerState, Wallet } from '../../src/sim/types';
 
 const playerId = LOCAL_PLAYER_ID;
@@ -192,6 +192,21 @@ describe('buying', () => {
     expect(me(again).staff.overrideCards).toBe(2);
   });
 
+  it('FENCE_BUY of a disguise refuses while one is carried; the card still sells', () => {
+    const carrying = withMe(shift(), { wardrobe: { ...me(shift()).wardrobe, unlocked: ['default', 'trench_coat'] } });
+    expect(buyDisguise(carrying, 'chef_hat')).toBe(carrying);
+    const worn = withMe(carrying, { wardrobe: { ...me(carrying).wardrobe, equipped: 'trench_coat' } });
+    expect(buyDisguise(worn, 'chef_hat')).toBe(worn);
+    expect(me(buyCard(carrying)).staff.overrideCards).toBe(1);
+    // In the locker it is not carried, so Dez sells.
+    const stored = withMe(carrying, { locker: { ...me(carrying).locker, disguises: ['trench_coat'] } });
+    const bought = buyDisguise(stored, 'chef_hat');
+    expect(me(bought).wardrobe.unlocked).toEqual(['default', 'trench_coat', 'chef_hat']);
+    expect(carriedDisguise(me(bought))).toBe('chef_hat');
+    // One bought: the next disguise waits until it is stored.
+    expect(buyDisguise(bought, 'mascot_head')).toBe(bought);
+  });
+
   it('refuses when the player is short of cash', () => {
     const poor = withMe(shift(), { cashCents: 849 });
     expect(buyDisguise(poor, 'chef_hat')).toBe(poor);
@@ -252,6 +267,8 @@ describe('plushies', () => {
     expect(CLAW_PLUSHIE_REFUND).toBe(75);
     const start = withMe({ ...shift(), tickets: 150 }, {
       wardrobe: { ...me(shift()).wardrobe, unlocked: ALL_IDS },
+      // All in the locker, so none is carried and the claw plays.
+      locker: { ...me(shift()).locker, disguises: ALL_IDS.filter((id) => id !== 'default') },
     });
     const paid = dispatch(start, { type: 'CLAW_PAY_TICKETS', playerId });
     const won = dispatch(paid, { type: 'CLAW_WIN_PRIZE', playerId });

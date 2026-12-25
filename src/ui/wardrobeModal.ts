@@ -3,6 +3,8 @@ import { DISGUISES } from '../sim/wardrobe';
 
 interface Options {
   wardrobe: PlayerState['wardrobe'];
+  /** The outfits on offer: the uniform and the carried disguise (`wearableDisguises`). */
+  wearable: DisguiseId[];
   /** False on the open restroom floor, where there is no door to close. */
   inStall: boolean;
   doorOpen: boolean;
@@ -13,7 +15,7 @@ export class WardrobeModal {
   private root?: HTMLElement;
   private cancel?: () => void;
 
-  mount(container: HTMLElement, { wardrobe, inStall, doorOpen, witnessed }: Options,
+  mount(container: HTMLElement, { wardrobe, wearable, inStall, doorOpen, witnessed }: Options,
     finish: (id: DisguiseId | null) => void) {
     this.unmount();
     const doc = container.ownerDocument;
@@ -37,7 +39,7 @@ export class WardrobeModal {
       this.unmount();
       finish(id);
     };
-    for (const id of wardrobe.unlocked) {
+    for (const id of wearable) {
       const { icon, name } = DISGUISES[id];
       const button = doc.createElement('button');
       button.type = 'button';

@@ -70,6 +70,9 @@ export class InventoryModal {
         if (view.equipHint) row.append(el('small', 'inventory-hint', view.equipHint));
         disguises.append(row);
       }
+      if (view.disguisesInLocker > 0) {
+        disguises.append(el('p', 'inventory-hint', `${view.disguisesInLocker} more in your locker`));
+      }
     }
 
     const labelled = (heading: string, entries: { label: string; value: string }[]) => {

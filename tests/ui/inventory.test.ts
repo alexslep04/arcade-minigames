@@ -181,6 +181,48 @@ describe('buildInventoryView', () => {
     expect(view.disguises.find(d => d.id === 'default')).toMatchObject({ equipped: true, canEquip: false });
   });
 
+  it('the inventory lists uniform and carried, then "2 more in your locker"', () => {
+    const state = shiftState();
+    const me = state.players[LOCAL_PLAYER_ID];
+    me.wardrobe.unlocked.push('trench_coat', 'chef_hat', 'neon_shades');
+    me.locker.disguises.push('trench_coat', 'neon_shades');
+    const view = buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE);
+    expect(view.disguises.map(d => d.id)).toEqual(['default', 'chef_hat']);
+    expect(view.disguisesInLocker).toBe(2);
+    expect(view.disguises.find(d => d.id === 'chef_hat')).toMatchObject({ canEquip: true });
+
+    const { container } = createContainer();
+    new InventoryModal().mount(container as unknown as HTMLElement, view, 'I', vi.fn());
+    const section = container.findAll(el => el.classList.contains('inventory-section'))
+      .find(el => el.children[0].textContent === 'Disguises')!;
+    expect(section.textContent).toContain(DISGUISES.chef_hat.name);
+    expect(section.textContent).not.toContain(DISGUISES.trench_coat.name);
+    expect(section.textContent).toContain('2 more in your locker');
+
+    // Nothing in the locker: no line; everything in the locker: only the uniform is listed.
+    me.locker.disguises.length = 0;
+    expect(buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE).disguisesInLocker).toBe(0);
+    const bare = createContainer();
+    new InventoryModal().mount(bare.container as unknown as HTMLElement,
+      buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE), 'I', vi.fn());
+    expect(bare.container.textContent).not.toContain('in your locker');
+    me.locker.disguises.push('trench_coat', 'chef_hat', 'neon_shades');
+    const allStored = buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE);
+    expect(allStored.disguises.map(d => d.id)).toEqual(['default']);
+    expect(allStored.disguisesInLocker).toBe(3);
+  });
+
+  it('only a carried disguise makes the inventory non-empty', () => {
+    const state = createInitialState(() => 0.5);
+    state.phase = 'shift';
+    const me = state.players[LOCAL_PLAYER_ID];
+    me.wardrobe.unlocked.push('chef_hat');
+    me.locker.disguises.push('chef_hat');
+    expect(buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).empty).toBe(true);
+    me.locker.disguises.length = 0;
+    expect(buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).empty).toBe(false);
+  });
+
   it('never allows equipping outside the shift phase', () => {
     const state = shiftState();
     state.phase = 'pre_shift';
@@ -460,20 +502,27 @@ describe('HUD hint', () => {
 });
 
 describe('restroomChangeHint', () => {
-  const baseWardrobe = () => createInitialState(() => 0.5).players[LOCAL_PLAYER_ID].wardrobe;
+  const basePlayer = () => createInitialState(() => 0.5).players[LOCAL_PLAYER_ID];
   const otherId = (Object.keys(DISGUISES) as (keyof typeof DISGUISES)[]).find(id => id !== 'default')!;
-  const withOther = () => ({ ...baseWardrobe(), unlocked: [...baseWardrobe().unlocked, otherId] });
+  const withOther = () => {
+    const player = basePlayer();
+    return { ...player, wardrobe: { ...player.wardrobe, unlocked: [...player.wardrobe.unlocked, otherId] } };
+  };
 
   it('is null outside a restroom', () => {
     expect(restroomChangeHint(false, withOther())).toBeNull();
   });
   it('is null in a restroom when only the default outfit is owned', () => {
-    const wardrobe = baseWardrobe();
-    expect(wardrobe.unlocked).toEqual(['default']);
-    expect(restroomChangeHint(true, wardrobe)).toBeNull();
+    const player = basePlayer();
+    expect(player.wardrobe.unlocked).toEqual(['default']);
+    expect(restroomChangeHint(true, player)).toBeNull();
   });
   it('gives the change-key token in a restroom when another disguise is owned', () => {
     expect(restroomChangeHint(true, withOther())).toBe('Press [C] to change disguise');
+  });
+  it('is null in a restroom when the only other disguise is in the locker', () => {
+    const player = withOther();
+    expect(restroomChangeHint(true, { ...player, locker: { ...player.locker, disguises: [otherId] } })).toBeNull();
   });
   it('shows the bound key once formatted', () => {
     const bindings = { ...DEFAULT_KEY_BINDINGS, changeDisguise: 'KeyV' };

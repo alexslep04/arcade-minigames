@@ -65,7 +65,7 @@ import {
   type PanelTarget,
 } from './sim/jobs';
 import { getRouletteColor } from './sim/roulette';
-import { DISGUISES } from './sim/wardrobe';
+import { carriedDisguise, DISGUISE_CARRY_REFUSAL, DISGUISES, wearableDisguises } from './sim/wardrobe';
 import { createCabinetStatusSelector } from './world/cabinetStatus';
 import { pocketAreaAt } from './world/areas';
 import type {
@@ -1203,6 +1203,7 @@ async function bootstrap(): Promise<void> {
           container,
           {
             wardrobe: player.wardrobe,
+            wearable: wearableDisguises(player),
             inStall: stall.insideStall,
             doorOpen: !stall.insideStall || !stall.doorClosed,
             witnessed,
@@ -2401,6 +2402,13 @@ async function bootstrap(): Promise<void> {
         openCabinetPanel(hitId);
         return;
       }
+      // One disguise on you at a time: refused before any tickets are taken.
+      const player = state.players[LOCAL_PLAYER_ID];
+      if (player && carriedDisguise(player) !== null) {
+        sound.playWrong();
+        hud.showToast(DISGUISE_CARRY_REFUSAL);
+        return;
+      }
       if (state.tickets < CLAW_MACHINE_TICKET_COST) {
         sound.playLose();
         hud.showToast(`The Prize Claw costs ${CLAW_MACHINE_TICKET_COST} Tickets!`);
@@ -3141,10 +3149,8 @@ async function bootstrap(): Promise<void> {
       pickpocketTarget = null;
       if (mode === 'walking' && state.phase === 'shift') {
         const inRestroom = world.getPlayerRestroom(world.getPlayerPosition()) !== null;
-        const wardrobe = state.players[LOCAL_PLAYER_ID]?.wardrobe;
-        const changeHint = wardrobe
-          ? restroomChangeHint(inRestroom, wardrobe)
-          : null;
+        const me = state.players[LOCAL_PLAYER_ID];
+        const changeHint = me ? restroomChangeHint(inRestroom, me) : null;
         // Outfit changes are locked during an escort, so no change hint.
         if (changeHint && !escort) restroomHint = formatPrompt(changeHint, keyBindings);
         const crime = state.players[LOCAL_PLAYER_ID]?.crime;

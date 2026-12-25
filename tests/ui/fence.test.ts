@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FenceOverlay } from '../../src/fenceActions';
 import { FENCE_REFUSAL, LOCAL_PLAYER_ID, PLUSHIE_PRICE_CENTS } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { DISGUISES } from '../../src/sim/wardrobe';
+import { DISGUISE_CARRY_REFUSAL, DISGUISES } from '../../src/sim/wardrobe';
 import type { DisguiseId, GameState, PlayerState } from '../../src/sim/types';
 import { createStealthSession } from '../../src/stealthFlow';
 import { buildFenceView } from '../../src/ui/fenceModel';
@@ -104,6 +104,25 @@ describe('buildFenceView', () => {
     const cleanedOut = view(owning(bare, ['default', 'chef_hat', 'mascot_head']));
     expect(cleanedOut.buy.map((d) => d.key)).toEqual(['card']);
     expect(cleanedOut.buyNote).toBe("That's every outfit I've got today.");
+  });
+
+  it('Dez disables disguise rows with the carry reason, and FENCE_BUY refuses', () => {
+    const carrying = owning(shift(), ['default', 'trench_coat']);
+    const { buy } = view(carrying);
+    expect(buy.map((d) => [d.key, d.enabled, d.reason])).toEqual([
+      ['chef_hat', false, DISGUISE_CARRY_REFUSAL],
+      ['mascot_head', false, DISGUISE_CARRY_REFUSAL],
+      ['card', true, null],
+    ]);
+    for (const deal of buy) {
+      const after = dispatch(carrying, { ...deal.action, playerId, guardSees: false });
+      expect(after !== carrying, deal.key).toBe(deal.enabled);
+    }
+    // A guard's refusal still comes first.
+    expect(view(carrying, true).buy[0].reason).toBe(FENCE_REFUSAL);
+    // Stored in the locker, it is not carried.
+    const stored = withMe(carrying, { locker: { ...carrying.players[playerId].locker, disguises: ['trench_coat'] } });
+    expect(view(stored).buy.map((d) => d.enabled)).toEqual([true, false, true]);
   });
 
   it('greets with one of four lines by shift number', () => {
@@ -300,12 +319,35 @@ describe('the fence window', () => {
   });
 
   it('a third quick click after a purchase buys the next item', () => {
-    const t = open(shift({ cashCents: 5000 }));
+    // One disguise in stock: the card moves up into its place once it is bought.
+    const start = shift({ cashCents: 5000 });
+    const t = open({ ...start, fence: { ...start.fence, stock: [start.fence.stock[0]] } });
     t.button('Buy').click();
     t.press(0, 1);
     t.press(0, 2);
     expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+    expect(t.me().staff.overrideCards).toBe(0);
     t.press(0, 3);
+    expect(t.me().staff.overrideCards).toBe(1);
+  });
+
+  it('a bought disguise disables the other disguise rows at once, and storing it enables them live', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    t.button('Buy').click();
+    t.deals()[0].click();
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+    expect(t.deals().map((b) => b.disabled)).toEqual([true, false]);
+    expect(t.container.textContent).toContain(DISGUISE_CARRY_REFUSAL);
+    t.deals()[0].click();
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+    // Put away elsewhere (the window is world-live): the row enables without reopening.
+    t.world.state = dispatch(t.world.state, {
+      type: 'LOCKER_STORE', playerId, item: { kind: 'disguise', disguiseId: 'chef_hat' },
+    });
+    t.overlay.update();
+    expect(t.deals().map((b) => b.disabled)).toEqual([false, false]);
+    expect(t.container.textContent).not.toContain(DISGUISE_CARRY_REFUSAL);
+    t.deals()[0].click();
     expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat', 'mascot_head']);
   });
 

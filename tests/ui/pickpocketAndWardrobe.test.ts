@@ -4,6 +4,7 @@ import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { pickpocketZones } from '../../src/sim/crime';
 import { createInitialState } from '../../src/sim/engine';
 import { HudView } from '../../src/ui/hud';
+import { DISGUISES, wearableDisguises } from '../../src/sim/wardrobe';
 import { WardrobeModal } from '../../src/ui/wardrobeModal';
 import { createContainer } from './mockDom';
 import { mockSound } from '../minigames/sfxHarness';
@@ -112,7 +113,8 @@ it('shows unlocked outfits, status, privacy warnings and ignores stale choices',
   const wardrobe = state.players[LOCAL_PLAYER_ID].wardrobe;
   wardrobe.unlocked.push('chef_hat');
   wardrobe.wantedOutfitsThisShift.push('default');
-  modal.mount(host, { wardrobe, inStall: true, doorOpen: true, witnessed: false }, finish);
+  const wearable = ['default', 'chef_hat'] as const;
+  modal.mount(host, { wardrobe, wearable: [...wearable], inStall: true, doorOpen: true, witnessed: false }, finish);
   expect(container.textContent).toContain('Door open');
   expect(container.textContent).toContain('WANTED');
   expect(container.textContent).toContain('Clean');
@@ -121,21 +123,42 @@ it('shows unlocked outfits, status, privacy warnings and ignores stale choices',
   expect(buttons[0].disabled).toBe(true);
   buttons[1].click();
   expect(finish).toHaveBeenCalledExactlyOnceWith('chef_hat');
-  modal.mount(host, { wardrobe, inStall: true, doorOpen: false, witnessed: true }, finish);
+  modal.mount(host, { wardrobe, wearable: [...wearable], inStall: true, doorOpen: false, witnessed: true }, finish);
   expect(container.textContent).toContain('Witness');
   buttons[1].click();
   modal.handleEscape();
   expect(finish.mock.calls).toEqual([['chef_hat'], [null]]);
 });
 
+it('the wardrobe offers the uniform and the carried disguise only', () => {
+  const { host, container } = setup();
+  const finish = vi.fn();
+  const player = createInitialState(() => 0.5).players[LOCAL_PLAYER_ID];
+  player.wardrobe.unlocked.push('trench_coat', 'chef_hat', 'neon_shades');
+  player.locker.disguises.push('trench_coat', 'neon_shades');
+  const wearable = wearableDisguises(player);
+  expect(wearable).toEqual(['default', 'chef_hat']);
+  new WardrobeModal().mount(host, { wardrobe: player.wardrobe, wearable, inStall: true, doorOpen: false, witnessed: false }, finish);
+  const buttons = container.findAll(el => el.tagName === 'BUTTON');
+  expect(buttons.map(b => b.textContent.split(/Clean|WANTED/)[0])).toEqual([
+    `${DISGUISES.default.icon} ${DISGUISES.default.name} (Wearing)`,
+    `${DISGUISES.chef_hat.icon} ${DISGUISES.chef_hat.name}`,
+    'Cancel (Esc)',
+  ]);
+  expect(container.textContent).not.toContain(DISGUISES.trench_coat.name);
+  expect(container.textContent).not.toContain(DISGUISES.neon_shades.name);
+  buttons[1].click();
+  expect(finish).toHaveBeenCalledExactlyOnceWith('chef_hat');
+});
+
 it('tells the open restroom floor apart from a stall with its door open', () => {
   const { host, container } = setup();
   const modal = new WardrobeModal();
   const wardrobe = createInitialState(() => 0.5).players[LOCAL_PLAYER_ID].wardrobe;
-  modal.mount(host, { wardrobe, inStall: false, doorOpen: true, witnessed: false }, vi.fn());
+  modal.mount(host, { wardrobe, wearable: ['default'], inStall: false, doorOpen: true, witnessed: false }, vi.fn());
   expect(container.textContent).toContain('Out in the open! Use a closed stall for privacy.');
   expect(container.textContent).not.toContain('Door open');
-  modal.mount(host, { wardrobe, inStall: true, doorOpen: true, witnessed: false }, vi.fn());
+  modal.mount(host, { wardrobe, wearable: ['default'], inStall: true, doorOpen: true, witnessed: false }, vi.fn());
   expect(container.textContent).toContain('Door open! Close it before changing for privacy.');
   expect(container.textContent).not.toContain('Out in the open');
 });

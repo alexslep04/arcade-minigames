@@ -548,6 +548,8 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
     updatedPlayers[id] = {
       ...(player.crime.shakedownActive ? resolveShakedown(player, false) : player),
       wardrobe: createWardrobe(),
+      // The outfits are gone, so the locker holds none of them.
+      locker: { ...player.locker, disguises: [] },
       activeMachine: null,
     };
   }

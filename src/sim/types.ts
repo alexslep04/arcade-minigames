@@ -366,14 +366,18 @@ export interface Wallet {
 export type LockerItem =
   | { kind: 'tool' }
   | { kind: 'wallet'; walletId: string }
-  | { kind: 'plushie' };
+  | { kind: 'plushie' }
+  | { kind: 'disguise'; disguiseId: DisguiseId };
 
 export interface PlayerState {
   staff: StaffState;
   /** Small items, kept across shifts until a new run; they never fill your hands. */
   pockets: { wallets: Wallet[]; plushies: number };
-  /** The employee room locker: kept like pockets, and a shakedown never touches it. */
-  locker: { tool: ToolId | null; wallets: Wallet[]; plushies: number };
+  /**
+   * The employee room locker: kept like pockets, and a shakedown never touches it.
+   * `disguises` is always a subset of `wardrobe.unlocked` (still "owned").
+   */
+  locker: { tool: ToolId | null; wallets: Wallet[]; plushies: number; disguises: DisguiseId[] };
   wardrobe: {
     unlocked: DisguiseId[];
     equipped: DisguiseId;
