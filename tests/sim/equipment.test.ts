@@ -6,6 +6,7 @@ import {
   canOpenPanel,
   handsFullReason,
   heldItem,
+  JOB_ITEM_LABELS,
   MISSING_EQUIPMENT_FINE_CENTS,
   PANEL_TOOLS,
   missingRequirement,
@@ -80,7 +81,7 @@ describe('equipment constants', () => {
   it('needs exactly one tool per action', () => {
     expect(REQUIRED_TOOL).toEqual({
       repair: 'toolkit', unjam: 'toolkit', boost: 'toolkit', wipe: 'toolkit',
-      pull: 'cabinetKey', skim: 'skimmer', mop: 'mop',
+      pull: 'cabinetKey', skim: 'skimmer', mop: 'mop', jukebox: 'jukeboxKey', plunge: 'plunger',
     });
   });
 
@@ -166,6 +167,21 @@ describe('held item', () => {
     const full = pick(pick(pick(shift(), 'job_4'), 'job_4'), 'job_4');
     expect(handsFullReason(full, playerId)).toBe('Hand the glasses to the bartender first');
     for (const tool of TOOL_IDS) expect(take(full, tool), tool).toBe(full);
+  });
+
+  it('job items block tools and tools block job items, with the next step named', () => {
+    expect(JOB_ITEM_LABELS).toEqual({ trash: 'Trash Bag', crate: 'Drinks Crate', soap: 'Soap Refill' });
+    const base = shift();
+    const state = { ...base, jobs: { ...base.jobs, list: [job(0, 'restock_vending', 1), job(1, 'collect_glasses', 0)] } };
+    const takeItem = (s: GameState) => dispatch(s, { type: 'JOB_TAKE_ITEM', playerId, jobId: 'job_0' });
+    const crate = takeItem(state);
+    expect(handsFullReason(crate, playerId)).toBe('Deliver the drinks crate first');
+    for (const tool of TOOL_IDS) expect(take(crate, tool), tool).toBe(crate);
+    expect(pick(crate, 'job_1')).toBe(crate);
+    const mop = hold(state, 'mop');
+    expect(takeItem(mop)).toBe(mop);
+    const glass = pick(state, 'job_1');
+    expect(takeItem(glass)).toBe(glass);
   });
 
   it('glasses need empty hands and block tools and a second set', () => {

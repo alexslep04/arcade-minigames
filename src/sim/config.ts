@@ -28,6 +28,11 @@ export const JOB_REWARD_CENTS: Record<JobType, number> = {
   clean_spill: 50,
   unjam_claw: 50,
   collect_glasses: 50,
+  take_trash: 50,
+  repair_jukebox: 75,
+  restock_vending: 50,
+  refill_soap: 50,
+  unclog_toilet: 50,
 };
 export const ALL_JOBS_BONUS_CENTS = 100;
 export const ALL_JOBS_BONUS_OVERRIDE_CARDS = 1;
@@ -36,6 +41,15 @@ export const SPILL_SPOT_COUNT = 8;
 export const GLASSES_SET_COUNT = 4;
 export const GLASSES_PER_JOB = 3;
 export const CLAW_MACHINE_COUNT = 3;
+export const TRASH_BIN_COUNT = 6;
+export const JUKEBOX_COUNT = 1;
+export const VENDING_MACHINE_COUNT = 6;
+export const SOAP_DISPENSER_COUNT = 6;
+export const TOILET_COUNT = 10;
+/** Hold times for the odd jobs done on the spot. */
+export const TRASH_PULL_HOLD_SECONDS = 1;
+export const JUKEBOX_REPAIR_HOLD_SECONDS = 3;
+export const UNCLOG_HOLD_SECONDS = 3;
 /** Hold time for each cabinet panel action; repair is the wiring puzzle's limit. */
 export const PANEL_HOLD_SECONDS = {
   repair: 10,

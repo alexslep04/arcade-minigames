@@ -12,11 +12,13 @@ import {
   STALL_ZS,
 } from '../../src/world/scene';
 import {
+  SOUTH_ANNEX_ROOT,
   STALL_ANCHOR_X,
   STALL_EXTENSION_M,
   STALL_LOCAL,
   STALL_MIN_CLEAR_M,
   stallToiletClearance,
+  stallWorldPoint,
 } from '../../src/world/stallLayout';
 import { buildArcade, type StaticBox } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
@@ -57,6 +59,19 @@ describe('stall layout', () => {
     expect(STALL_MIN_CLEAR_M).toBe(1.3);
     expect(stallToiletClearance()).toBeCloseTo(1.32, 6);
     expect(stallToiletClearance()).toBeGreaterThanOrEqual(STALL_MIN_CLEAR_M);
+  });
+
+  it('stallWorldPoint maps through the same South root as the scene', () => {
+    expect(SOUTH_ANNEX_ROOT).toEqual({
+      x: SOUTH_RESTROOM_ANNEX_BOUNDS.minX - RESTROOM_ANNEX_BOUNDS.minZ,
+      z: SOUTH_RESTROOM_ANNEX_BOUNDS.minZ + RESTROOM_ANNEX_BOUNDS.maxX,
+    });
+    for (const id of ALL_STALL_DOOR_IDS) {
+      const point = stallWorldPoint(Number(id.slice(-1)), isSouth(id), STALL_LOCAL.toiletZ);
+      const expected = at(id, -37.65);
+      expect(point.x, id).toBeCloseTo(expected.x, 6);
+      expect(point.z, id).toBeCloseTo(expected.z, 6);
+    }
   });
 
   it('every stall in both annexes leaves 1.3 m between the toilet and the closed door', () =>

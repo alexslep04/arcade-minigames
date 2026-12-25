@@ -632,6 +632,8 @@ export function dispatch(
 
     case 'JOB_COMPLETE':
     case 'JOB_PICK_GLASS':
+    case 'JOB_TAKE_ITEM':
+    case 'JOB_DELIVER_ITEM':
       return applyJob(state, action);
 
     case 'SEARCH_SPOT':

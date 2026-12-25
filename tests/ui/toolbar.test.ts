@@ -56,4 +56,16 @@ describe('heldItemHint', () => {
     expect(heldItemHint({ kind: 'tool', tool: 'mop' })).toBeNull();
     expect(heldItemHint(null)).toBeNull();
   });
+
+  it('names each job item and where it goes', () => {
+    const items = [
+      ['trash', 'Trash Bag', 'Take the trash bag to the garbage disposal in the maintenance room'],
+      ['crate', 'Drinks Crate', 'Bring the crate to the SOLD OUT Fizz-O-Matic'],
+      ['soap', 'Soap Refill', 'Bring the refill to the empty soap dispenser'],
+    ] as const;
+    for (const [kind, name, hint] of items) {
+      expect(describeHeld({ kind, jobId: 'job_0' })).toBe(name);
+      expect(heldItemHint({ kind, jobId: 'job_0' })).toBe(hint);
+    }
+  });
 });

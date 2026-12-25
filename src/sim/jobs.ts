@@ -11,12 +11,25 @@ import {
   GLASSES_SET_COUNT,
   JOB_REWARD_CENTS,
   JOBS_PER_SHIFT,
+  JUKEBOX_COUNT,
   MACHINE_SCORE_PROFILES,
   MAX_JOBS_PER_TYPE,
   PANEL_HOLD_SECONDS,
+  SOAP_DISPENSER_COUNT,
   SPILL_SPOT_COUNT,
+  TOILET_COUNT,
+  TRASH_BIN_COUNT,
+  VENDING_MACHINE_COUNT,
 } from './config';
-import { glassBlockedReason, missingRequirement, type GatedAction } from './equipment';
+import {
+  glassBlockedReason,
+  handsFullReason,
+  heldItem,
+  isItemJobType,
+  JOB_ITEM_KIND,
+  missingRequirement,
+  type GatedAction,
+} from './equipment';
 import type {
   Action,
   GameState,
@@ -29,6 +42,9 @@ import type {
   ShiftJobsState,
   TamperAction,
 } from './types';
+
+// Defined with the held-item rules, which need them too.
+export { isItemJobType, JOB_ITEM_KIND, type ItemJobType } from './equipment';
 
 export type PanelActionKind = 'repair' | 'unjam' | TamperAction;
 
@@ -49,18 +65,44 @@ export const JOB_ACTION_LABELS = {
   unjam: 'Unjam (Job)',
 } as const;
 
-const JOB_TYPES: readonly JobType[] = ['repair', 'clean_spill', 'unjam_claw', 'collect_glasses'];
+export const JOB_TYPES: readonly JobType[] = [
+  'repair', 'clean_spill', 'unjam_claw', 'collect_glasses',
+  'take_trash', 'repair_jukebox', 'restock_vending', 'refill_soap', 'unclog_toilet',
+];
+
+/** Targets of every type but repair, whose targets are the cabinet slots. */
+const JOB_TARGET_COUNTS: Record<Exclude<JobType, 'repair'>, number> = {
+  clean_spill: SPILL_SPOT_COUNT,
+  unjam_claw: CLAW_MACHINE_COUNT,
+  collect_glasses: GLASSES_SET_COUNT,
+  take_trash: TRASH_BIN_COUNT,
+  repair_jukebox: JUKEBOX_COUNT,
+  restock_vending: VENDING_MACHINE_COUNT,
+  refill_soap: SOAP_DISPENSER_COUNT,
+  unclog_toilet: TOILET_COUNT,
+};
+
+export function jobTargetCount(type: JobType, slotCount: number): number {
+  return type === 'repair' ? slotCount : JOB_TARGET_COUNTS[type];
+}
+
+/** The most jobs of one type a shift can have: each needs its own target. */
+export function jobTypeCap(type: JobType, slotCount: number): number {
+  return Math.min(MAX_JOBS_PER_TYPE, jobTargetCount(type, slotCount));
+}
 
 const JOB_ACTION_TYPES = {
   repair: 'repair',
   unjam: 'unjam_claw',
 } as const satisfies Partial<Record<PanelActionKind, JobType>>;
 
-/** What finishing a job of each type needs; glasses need nothing. */
+/** What finishing a job of each type needs in hand; glasses and carried items have their own rules. */
 const COMPLETION_REQUIREMENTS: Partial<Record<JobType, GatedAction>> = {
   repair: 'repair',
   unjam_claw: 'unjam',
   clean_spill: 'mop',
+  repair_jukebox: 'jukebox',
+  unclog_toilet: 'plunge',
 };
 
 function pickFrom<T>(pool: readonly T[], rng: Rng): T {
@@ -81,23 +123,17 @@ export function generateShiftJobs(
   const types: JobType[] = [];
   for (let i = 0; i < JOBS_PER_SHIFT; i++) {
     const pool = JOB_TYPES.filter(
-      (type) => types.filter((t) => t === type).length < MAX_JOBS_PER_TYPE,
+      (type) => types.filter((t) => t === type).length < jobTypeCap(type, slotCount),
     );
     types.push(pickFrom(pool, rng));
   }
 
-  const targetCounts: Record<JobType, number> = {
-    repair: slotCount,
-    clean_spill: SPILL_SPOT_COUNT,
-    unjam_claw: CLAW_MACHINE_COUNT,
-    collect_glasses: GLASSES_SET_COUNT,
-  };
   const targets: number[] = [];
   const assign = (index: number) => {
     const type = types[index];
     const taken = new Set(targets.filter((_, other) => types[other] === type));
     if (type === 'repair') previousRepairSlots.forEach((slot) => taken.add(slot));
-    const pool = Array.from({ length: targetCounts[type] }, (_, t) => t)
+    const pool = Array.from({ length: jobTargetCount(type, slotCount) }, (_, t) => t)
       .filter((t) => !taken.has(t));
     targets[index] = pickFrom(pool, rng);
   };
@@ -134,6 +170,11 @@ export function jobProtectedSlots(state: GameState): Set<number> {
 
 function openJob(jobs: ShiftJobsState, type: JobType, target: number): ShiftJob | undefined {
   return jobs.list.find((j) => j.type === type && j.target === target && j.status === 'open');
+}
+
+/** The targets of the open jobs of `type`, in list order. */
+export function openJobTargets(state: GameState, type: JobType): number[] {
+  return state.jobs.list.filter((j) => j.type === type && j.status === 'open').map((j) => j.target);
 }
 
 /** The open glasses job whose full set is in hand, ready for the bartender. */
@@ -270,7 +311,20 @@ function awardBonusIfComplete(state: GameState, playerId: PlayerId): GameState {
   );
 }
 
-type JobAction = Extract<Action, { type: 'JOB_COMPLETE' | 'JOB_PICK_GLASS' }>;
+function setProgress(state: GameState, jobId: string, progress: number): GameState {
+  const list = state.jobs.list.map((j) => (j.id === jobId ? { ...j, progress } : j));
+  return { ...state, jobs: { ...state.jobs, list } };
+}
+
+/** Marks the job done and pays it, with the all-jobs bonus when it was the last. */
+function finishJob(state: GameState, playerId: PlayerId, job: ShiftJob): GameState {
+  const done = { ...state, jobs: setStatus(state.jobs, (j) => j.id === job.id, 'done') };
+  return awardBonusIfComplete(awardCash(done, playerId, JOB_REWARD_CENTS[job.type]), playerId);
+}
+
+type JobAction = Extract<Action, {
+  type: 'JOB_COMPLETE' | 'JOB_PICK_GLASS' | 'JOB_TAKE_ITEM' | 'JOB_DELIVER_ITEM';
+}>;
 
 /** Returns `state` itself when the action is not possible. */
 export function applyJob(state: GameState, action: JobAction): GameState {
@@ -280,26 +334,35 @@ export function applyJob(state: GameState, action: JobAction): GameState {
 
   const job = state.jobs.list.find((j) => j.id === action.jobId);
   if (!job || job.status !== 'open') return state;
-  const isThis = (j: ShiftJob) => j.id === job.id;
 
   if (action.type === 'JOB_PICK_GLASS') {
     if (job.type !== 'collect_glasses' || job.progress >= GLASSES_PER_JOB) return state;
     if (glassBlockedReason(state, playerId, job.id) !== null) return state;
-    const list = state.jobs.list.map((j) => (isThis(j) ? { ...j, progress: j.progress + 1 } : j));
-    return { ...state, jobs: { ...state.jobs, list } };
+    return setProgress(state, job.id, job.progress + 1);
+  }
+
+  if (action.type === 'JOB_TAKE_ITEM') {
+    if (!isItemJobType(job.type) || job.progress !== 0) return state;
+    if (handsFullReason(state, playerId) !== null) return state;
+    return setProgress(state, job.id, 1);
+  }
+
+  if (action.type === 'JOB_DELIVER_ITEM') {
+    if (!isItemJobType(job.type)) return state;
+    const item = heldItem(state, playerId);
+    if (item?.kind !== JOB_ITEM_KIND[job.type]) return state;
+    // Any item of the kind will do; the job it was taken for then needs a new one.
+    const handedOver = item.jobId === job.id ? state : setProgress(state, item.jobId, 0);
+    return finishJob(handedOver, playerId, job);
   }
 
   // JOB_COMPLETE
+  if (isItemJobType(job.type)) return state;
   if (job.type === 'collect_glasses' && job.progress < GLASSES_PER_JOB) return state;
   const gated = COMPLETION_REQUIREMENTS[job.type];
   if (gated && missingRequirement(player.staff, gated) !== null) return state;
-  let next: GameState = { ...state, jobs: setStatus(state.jobs, isThis, 'done') };
-  if (job.type === 'repair') {
-    const broken = next.cabinets.broken.map((b, slot) => b && slot !== job.target);
-    next = { ...next, cabinets: { ...next.cabinets, broken } };
-  }
-  return awardBonusIfComplete(
-    awardCash(next, playerId, JOB_REWARD_CENTS[job.type]),
-    playerId,
-  );
+  const done = finishJob(state, playerId, job);
+  if (job.type !== 'repair') return done;
+  const broken = done.cabinets.broken.map((b, slot) => b && slot !== job.target);
+  return { ...done, cabinets: { ...done.cabinets, broken } };
 }

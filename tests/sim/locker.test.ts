@@ -77,6 +77,19 @@ describe('locker storage', () => {
     expect(lockerBlockedReason(glasses, playerId, 'store', TOOL)).toBe('Finish collecting the glasses first');
   });
 
+  it('refuses a carried job item, with the next step named', () => {
+    const soap: GameState = {
+      ...shift(),
+      jobs: {
+        list: [{ id: 'job_0', type: 'refill_soap', target: 0, status: 'open', progress: 1 }],
+        bonusAwarded: false,
+        previousRepairSlots: [],
+      },
+    };
+    expect(store(soap, TOOL)).toBe(soap);
+    expect(lockerBlockedReason(soap, playerId, 'store', TOOL)).toBe('Refill the soap dispenser first');
+  });
+
   it('a shakedown takes carried wallets and leaves the locker alone', () => {
     let s = store(store(hold(stocked(), 'mop'), TOOL), wallet('wallet_1_0'));
     s = hold(store(s, PLUSHIE), 'toolkit');

@@ -5,7 +5,7 @@ import {
   MACHINES,
 } from '../sim/config';
 import type { GameState, JobStatus, ShiftJob } from '../sim/types';
-import { SPILL_SPOTS, type SpillArea } from '../world/jobSpots';
+import { SOAP_DISPENSERS, SPILL_SPOTS, TOILET_SPOTS, VENDING_MACHINES, type SpillArea } from '../world/jobSpots';
 
 /** Shown once when the last of the four jobs is done. */
 export const ALL_JOBS_BONUS_QUIP =
@@ -30,6 +30,9 @@ const SPILL_AREA_LABELS: Record<SpillArea, string> = {
 };
 const spillArea = (i: number): string => SPILL_AREA_LABELS[SPILL_SPOTS[i].area];
 
+const VENDING_AREA_LABELS = { west: 'West Wing', snack: 'snack lounge' } as const;
+const RESTROOM_LABELS = { west: 'West restroom', south: 'South restroom' } as const;
+
 export function jobNames(state: GameState): JobNames {
   return {
     slot: (i) => `${MACHINES[state.machineSlotAssignment[i]].name} (cabinet ${i + 1})`,
@@ -47,6 +50,22 @@ function jobTask(job: ShiftJob, names: JobNames): string {
       return `Unjam Prize Claw ${job.target + 1}`;
     case 'collect_glasses':
       return `Collect ${GLASSES_PER_JOB} glasses in the Token Tap and hand them to the bartender (${job.progress}/${GLASSES_PER_JOB})`;
+    case 'take_trash':
+      return 'Take the trash from the marked bin to the garbage disposal';
+    case 'repair_jukebox':
+      return 'Repair the Token Tap jukebox with the Jukebox Key';
+    case 'restock_vending': {
+      const { area } = VENDING_MACHINES[job.target];
+      return `Bring a crate from the maintenance fridge to the SOLD OUT Fizz-O-Matic (${VENDING_AREA_LABELS[area]})`;
+    }
+    case 'refill_soap': {
+      const { restroom } = SOAP_DISPENSERS[job.target];
+      return `Bring a soap refill from the maintenance shelf to the empty dispenser (${RESTROOM_LABELS[restroom]})`;
+    }
+    case 'unclog_toilet': {
+      const { restroom, stall } = TOILET_SPOTS[job.target];
+      return `Unclog the OUT OF ORDER toilet (${RESTROOM_LABELS[restroom]}, stall ${stall + 1}) with the plunger`;
+    }
   }
 }
 

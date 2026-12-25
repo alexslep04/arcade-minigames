@@ -431,6 +431,11 @@ describe('jobCompletionToast', () => {
     expect(jobCompletionToast(job('unjam_claw'), 50)).toBe('Unjammed! +$0.50.');
     expect(jobCompletionToast(job('clean_spill'), 50)).toBe('Spill cleaned! +$0.50.');
     expect(jobCompletionToast(job('collect_glasses'), 50)).toBe('Glasses returned! +$0.50.');
+    expect(jobCompletionToast(job('take_trash'), 50)).toBe('Trash taken out! +$0.50.');
+    expect(jobCompletionToast(job('repair_jukebox'), 75)).toBe('Jukebox fixed! +$0.75.');
+    expect(jobCompletionToast(job('restock_vending'), 50)).toBe('Fizz-O-Matic restocked! +$0.50.');
+    expect(jobCompletionToast(job('refill_soap'), 50)).toBe('Soap refilled! +$0.50.');
+    expect(jobCompletionToast(job('unclog_toilet'), 50)).toBe('Toilet unclogged! +$0.50.');
   });
 });
 

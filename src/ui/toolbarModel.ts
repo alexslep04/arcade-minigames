@@ -1,6 +1,6 @@
 import { GLASSES_PER_JOB } from '../sim/config';
-import { heldItem, TOOL_LABELS } from '../sim/equipment';
-import type { GameState, HeldItem, PlayerId } from '../sim/types';
+import { heldItem, JOB_ITEM_LABELS, TOOL_LABELS } from '../sim/equipment';
+import type { GameState, HeldItem, JobItemKind, PlayerId } from '../sim/types';
 
 export interface ToolbarView {
   cash: string;
@@ -15,16 +15,24 @@ function formatCash(cents: number): string {
   return cents < 0 ? `-$${abs}` : `$${abs}`;
 }
 
-/** What is in the player's hands: a tool by name, or a set of glasses. */
+const JOB_ITEM_HINTS: Record<JobItemKind, string> = {
+  trash: 'Take the trash bag to the garbage disposal in the maintenance room',
+  crate: 'Bring the crate to the SOLD OUT Fizz-O-Matic',
+  soap: 'Bring the refill to the empty soap dispenser',
+};
+
+/** What is in the player's hands: a tool or carried item by name, or a set of glasses. */
 export function describeHeld(item: HeldItem): string {
-  return item.kind === 'glasses' ? `Glasses ${item.count}/${GLASSES_PER_JOB}` : TOOL_LABELS[item.tool];
+  if (item.kind === 'glasses') return `Glasses ${item.count}/${GLASSES_PER_JOB}`;
+  return item.kind === 'tool' ? TOOL_LABELS[item.tool] : JOB_ITEM_LABELS[item.kind];
 }
 
 /** Where a held job item goes, for the HUD hint; null for tools and empty hands. */
 export function heldItemHint(item: HeldItem | null): string | null {
-  return item?.kind === 'glasses'
+  if (!item || item.kind === 'tool') return null;
+  return item.kind === 'glasses'
     ? `Bring all ${GLASSES_PER_JOB} glasses to the bartender (${item.count}/${GLASSES_PER_JOB})`
-    : null;
+    : JOB_ITEM_HINTS[item.kind];
 }
 
 /** Pure view model for the bottom toolbar (no DOM, no three). */

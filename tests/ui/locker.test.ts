@@ -57,6 +57,14 @@ describe('buildLockerView', () => {
     ]);
   });
 
+  it('shows a held job item by name with no move, only the reason', () => {
+    const s = empty();
+    s.jobs.list = [{ id: 'job_0', type: 'restock_vending', target: 0, status: 'open', progress: 1 }];
+    expect(buildLockerView(s, playerId).carrying).toEqual([
+      { item: null, label: 'Drinks Crate', blocked: 'Deliver the drinks crate first' },
+    ]);
+  });
+
   it('is empty with nothing carried and nothing stored', () => {
     expect(buildLockerView(empty(), playerId)).toEqual({ carrying: [], stored: [], storedToolNote: null, empty: true });
   });

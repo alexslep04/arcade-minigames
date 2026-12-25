@@ -112,7 +112,9 @@ function expectDrawOrder(build: (rng: () => number) => GameState): void {
     expect(next.cabinets.nextBreakdownAtSeconds).toBe(state.cabinets.nextBreakdownAtSeconds);
     if (JSON.stringify(next.jobs) !== JSON.stringify(state.jobs)) changedJobs++;
   }
-  expect(changedJobs).toBe(JOB_DRAWS);
+  // The one jukebox leaves its target draw nothing to change; the draw still happens.
+  const oneTarget = state.jobs.list.filter((j) => j.type === 'repair_jukebox').length;
+  expect(changedJobs).toBe(JOB_DRAWS - oneTarget);
 }
 
 describe('V3B cabinet constants', () => {

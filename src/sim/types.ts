@@ -335,10 +335,14 @@ export interface StaffState {
   overrideCards: number;
 }
 
-/** The one job item in the player's hands: a tool or collected glasses. */
+/** An item carried from one spot to another to finish a job. */
+export type JobItemKind = 'trash' | 'crate' | 'soap';
+
+/** The one job item in the player's hands: a tool, collected glasses or a carried item. */
 export type HeldItem =
   | { kind: 'tool'; tool: ToolId }
-  | { kind: 'glasses'; jobId: string; count: number };
+  | { kind: 'glasses'; jobId: string; count: number }
+  | { kind: JobItemKind; jobId: string };
 
 export type TamperAction = 'skim' | 'pull' | 'boost' | 'wipe';
 
@@ -346,17 +350,22 @@ export type JobType =
   | 'repair'
   | 'clean_spill'
   | 'unjam_claw'
-  | 'collect_glasses';
+  | 'collect_glasses'
+  | 'take_trash'
+  | 'repair_jukebox'
+  | 'restock_vending'
+  | 'refill_soap'
+  | 'unclog_toilet';
 
 export type JobStatus = 'open' | 'done';
 
 export interface ShiftJob {
   id: string;
   type: JobType;
-  /** Cabinet slot (repair), spill spot, claw index or glasses set. */
+  /** Cabinet slot (repair), or an index into the job type's own spots. */
   target: number;
   status: JobStatus;
-  /** Glasses picked up so far; 0 for other job types. */
+  /** Glasses picked so far, or 1 while an item job's item is in hand; 0 for other job types. */
   progress: number;
 }
 
@@ -551,6 +560,8 @@ export type Action =
   | { type: 'LOCKER_TAKE'; playerId: PlayerId; item: LockerItem }
   | { type: 'JOB_COMPLETE'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_PICK_GLASS'; playerId: PlayerId; jobId: string }
+  | { type: 'JOB_TAKE_ITEM'; playerId: PlayerId; jobId: string }
+  | { type: 'JOB_DELIVER_ITEM'; playerId: PlayerId; jobId: string }
   | { type: 'SEARCH_SPOT'; playerId: PlayerId; spot: number }
   | { type: 'RETURN_WALLET'; playerId: PlayerId; walletId: string }
   | { type: 'EMPTY_WALLET'; playerId: PlayerId; walletId: string }

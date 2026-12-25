@@ -428,6 +428,16 @@ export function jobCompletionToast(job: ShiftJob, cents: number): string {
       return `Spill cleaned! +${dollars(cents)}.`;
     case 'collect_glasses':
       return `Glasses returned! +${dollars(cents)}.`;
+    case 'take_trash':
+      return `Trash taken out! +${dollars(cents)}.`;
+    case 'repair_jukebox':
+      return `Jukebox fixed! +${dollars(cents)}.`;
+    case 'restock_vending':
+      return `Fizz-O-Matic restocked! +${dollars(cents)}.`;
+    case 'refill_soap':
+      return `Soap refilled! +${dollars(cents)}.`;
+    case 'unclog_toilet':
+      return `Toilet unclogged! +${dollars(cents)}.`;
   }
 }
 

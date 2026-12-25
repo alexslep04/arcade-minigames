@@ -1,5 +1,7 @@
 /** Fixed candidate positions for per-shift job props (pure data: no three, no DOM). */
 
+import { STALL_LOCAL, STALL_ZS, stallWorldPoint } from './stallLayout';
+
 export type SpillArea = 'bar' | 'restrooms' | 'snack';
 
 /** Indexed by a `clean_spill` job's target. */
@@ -40,3 +42,62 @@ export const GLASSES_SETS: readonly (readonly GlassSpot[])[] = [
   [glassSpot('table', -27.05, 5.78), glassSpot('bar_end', -29.0, 14.35), glassSpot('booth', -17.7, 20.75)],
   [glassSpot('table', -28.1, 5.45), glassSpot('bar_end', -29.0, 9.65), glassSpot('booth', -22.2, 20.75)],
 ];
+
+/** Indexed by a `take_trash` job's target. */
+export const TRASH_BINS: readonly { x: number; z: number }[] = [
+  { x: -4.2, z: -21.8 },
+  { x: -29.8, z: -14.8 },
+  { x: 12.2, z: -11.5 },
+  { x: -14.2, z: 3.2 },
+  { x: -14.2, z: 14.8 },
+  { x: 18.2, z: -11.5 },
+];
+
+export type VendingId = `vending_${number}`;
+
+export interface VendingMachineSpot {
+  id: VendingId;
+  x: number;
+  z: number;
+  rotY: number;
+  area: 'west' | 'snack';
+  /** Where a player or worker stands to use it. */
+  stand: { x: number; z: number };
+}
+
+/** The Fizz-O-Matics, indexed by a `restock_vending` job's target. */
+export const VENDING_MACHINES: readonly VendingMachineSpot[] = [
+  { id: 'vending_0', x: -30.2, z: -18.2, rotY: Math.PI / 2, area: 'west', stand: { x: -29.2, z: -18.2 } },
+  { id: 'vending_1', x: -30.2, z: -16.6, rotY: Math.PI / 2, area: 'west', stand: { x: -29.2, z: -16.6 } },
+  { id: 'vending_2', x: -30.2, z: -3.6, rotY: Math.PI / 2, area: 'west', stand: { x: -29.2, z: -3.6 } },
+  { id: 'vending_3', x: -30.2, z: -2.0, rotY: Math.PI / 2, area: 'west', stand: { x: -29.2, z: -2.0 } },
+  { id: 'vending_4', x: 12.1, z: 16.0, rotY: -Math.PI / 2, area: 'snack', stand: { x: 11.1, z: 16.0 } },
+  { id: 'vending_5', x: 12.1, z: 17.8, rotY: -Math.PI / 2, area: 'snack', stand: { x: 11.1, z: 17.8 } },
+];
+
+/** Countertop pump bottles, indexed by a `refill_soap` job's target. */
+export const SOAP_DISPENSERS: readonly { x: number; y: number; z: number; restroom: 'west' | 'south' }[] = [
+  { x: -31.5, y: 0.95, z: -7.88, restroom: 'west' },
+  { x: -31.5, y: 0.95, z: -6.88, restroom: 'west' },
+  { x: -31.5, y: 0.95, z: -5.88, restroom: 'west' },
+  { x: 1.62, y: 0.95, z: 23.5, restroom: 'south' },
+  { x: 2.62, y: 0.95, z: 23.5, restroom: 'south' },
+  { x: 3.62, y: 0.95, z: 23.5, restroom: 'south' },
+];
+
+export interface ToiletSpot {
+  x: number;
+  z: number;
+  restroom: 'west' | 'south';
+  /** Stall index within its restroom. */
+  stall: number;
+}
+
+/** Indexed by an `unclog_toilet` job's target, in `ALL_STALL_DOOR_IDS` order. */
+export const TOILET_SPOTS: readonly ToiletSpot[] = (['west', 'south'] as const).flatMap((restroom) =>
+  STALL_ZS.map((_, stall) => ({
+    ...stallWorldPoint(stall, restroom === 'south', STALL_LOCAL.toiletZ), restroom, stall,
+  })));
+
+/** The Token Tap jukebox; `frontZ` is its front face. */
+export const JUKEBOX_SPOT = { x: -22.4, z: 2.5, frontZ: 2.81 } as const;

@@ -36,6 +36,20 @@ describe('describeJob', () => {
       .toBe('Collect 3 glasses in the Token Tap and hand them to the bartender (1/3) — $0.50');
   });
 
+  it('the job board names both steps', () => {
+    const lines: [ShiftJob['type'], number, string][] = [
+      ['take_trash', 0, 'Take the trash from the marked bin to the garbage disposal — $0.50'],
+      ['repair_jukebox', 0, 'Repair the Token Tap jukebox with the Jukebox Key — $0.75'],
+      ['restock_vending', 0, 'Bring a crate from the maintenance fridge to the SOLD OUT Fizz-O-Matic (West Wing) — $0.50'],
+      ['restock_vending', 4, 'Bring a crate from the maintenance fridge to the SOLD OUT Fizz-O-Matic (snack lounge) — $0.50'],
+      ['refill_soap', 2, 'Bring a soap refill from the maintenance shelf to the empty dispenser (West restroom) — $0.50'],
+      ['refill_soap', 3, 'Bring a soap refill from the maintenance shelf to the empty dispenser (South restroom) — $0.50'],
+      ['unclog_toilet', 0, 'Unclog the OUT OF ORDER toilet (West restroom, stall 1) with the plunger — $0.50'],
+      ['unclog_toilet', 7, 'Unclog the OUT OF ORDER toilet (South restroom, stall 3) with the plunger — $0.50'],
+    ];
+    for (const [type, target, line] of lines) expect(describeJob(job(type, target), names)).toBe(line);
+  });
+
   it('names a spill by the injected area, with the real spot areas by default', () => {
     expect(describeJob(job('clean_spill', 0), names)).toBe('Clean a spill near the bar — $0.50');
     expect(describeJob(job('clean_spill', 3), names)).toBe('Clean a spill near the restrooms — $0.50');

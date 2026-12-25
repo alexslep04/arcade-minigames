@@ -7,7 +7,7 @@ import { cash, plushieRow, securityKeyLabel, walletLabel } from './inventoryMode
 import { describeHeld } from './toolbarModel';
 
 export interface LockerRow {
-  /** What the row's button moves; null for glasses, which cannot be stored. */
+  /** What the row's button moves; null for glasses and job items, which cannot be stored. */
   item: LockerItem | null;
   label: string;
   /** Why the move is refused, or null when the button works. */
@@ -70,7 +70,9 @@ export function buildLockerView(state: GameState, playerId: PlayerId): LockerVie
   } else if (held) {
     carrying.unshift({
       item: null,
-      label: `${held.count} ${held.count === 1 ? 'glass' : 'glasses'}`,
+      label: held.kind === 'glasses'
+        ? `${held.count} ${held.count === 1 ? 'glass' : 'glasses'}`
+        : describeHeld(held),
       blocked: lockerBlockedReason(state, playerId, 'store', { kind: 'tool' }),
     });
   }
