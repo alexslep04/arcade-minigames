@@ -26,7 +26,7 @@ const AI_SPEED_PER_GOAL = 30;
 const MAX_PUCK_SPEED = 640;
 
 const MATCH_DURATION_S = 45;
-const GOAL_TICKETS = 22;
+const GOAL_TICKETS = 100;
 const SHUTOUT_BONUS = 15;
 
 function clamp(value: number, min: number, max: number): number {
@@ -35,7 +35,7 @@ function clamp(value: number, min: number, max: number): number {
 
 /**
  * 45-second 1-life Neon Air Hockey arcade minigame mounted inside ArcadeFrame.
- * Scoring on the AI awards +22 base tickets; allowing 1 goal ends the run immediately;
+ * Scoring on the AI awards +100 base tickets; allowing 1 goal ends the run immediately;
  * surviving all 45s awards a +15 shutout bonus.
  */
 export class AirHockeyMinigame implements MinigameController {
@@ -667,7 +667,7 @@ export class AirHockeyMinigame implements MinigameController {
     if (!this.started) {
       frame.drawStartBanner(
         'PRESS SPACE TO START',
-        'MOUSE OR WASD/ARROWS TO MOVE\n+22 PER GOAL  •  1 GOAL ALLOWED = GAME OVER',
+        `MOUSE OR WASD/ARROWS TO MOVE\n+${GOAL_TICKETS} PER GOAL  •  1 GOAL ALLOWED = GAME OVER`,
       );
     } else if (this.gameOver) {
       const headline = this.concededGoal ? 'GOAL CONCEDED!' : '45s SHUTOUT!';

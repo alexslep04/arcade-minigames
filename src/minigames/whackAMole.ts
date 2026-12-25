@@ -51,7 +51,6 @@ const CELL_HEIGHT = 132;
 
 const INITIAL_SPAWN_DELAY_S = 0.35;
 const BOMB_CHANCE = 0.18;
-const MAX_STREAK_BONUS = 16;
 
 const HOLE_KEYS = ['Q', 'W', 'E', 'A', 'S', 'D', 'Z', 'X', 'C'] as const;
 
@@ -183,6 +182,18 @@ export function stepWhackAMole(
 }
 
 /**
+ * Tickets the next mole strike pays at the given streak: base plus streak bonus,
+ * never more than `maxTicketsPerStrike`.
+ */
+function strikeTickets(streak: number): number {
+  const streakBonus = streak * WHACK_A_MOLE_CONFIG.streakBonusStep;
+  return Math.min(
+    WHACK_A_MOLE_CONFIG.maxTicketsPerStrike,
+    WHACK_A_MOLE_CONFIG.ticketsPerMole + streakBonus,
+  );
+}
+
+/**
  * Resolves whacking a hole by index (0-8): scores moles with streak bonus, resets streak on miss, or triggers 1-life bomb game over.
  */
 export function whackHole(state: WhackAMoleState, holeIndex: number): WhackResult {
@@ -197,11 +208,7 @@ export function whackHole(state: WhackAMoleState, holeIndex: number): WhackResul
 
   const hole = state.holes[holeIndex];
   if (hole.occupant === 'mole') {
-    const streakBonus = Math.min(
-      MAX_STREAK_BONUS,
-      state.streak * WHACK_A_MOLE_CONFIG.streakBonusStep,
-    );
-    const ticketsAwarded = WHACK_A_MOLE_CONFIG.ticketsPerMole + streakBonus;
+    const ticketsAwarded = strikeTickets(state.streak);
     state.baseTickets += ticketsAwarded;
     state.molesWhacked += 1;
     state.streak += 1;
@@ -457,10 +464,7 @@ export class WhackAMoleMinigame implements MinigameController {
     const secs = Math.ceil(this.state.timeRemaining);
     this.frame.setPrimaryStat(`${secs}s`);
     this.frame.setTickets(this.state.baseTickets);
-    const nextBonus = Math.min(
-      MAX_STREAK_BONUS,
-      this.state.streak * WHACK_A_MOLE_CONFIG.streakBonusStep,
-    );
+    const nextBonus = strikeTickets(this.state.streak) - WHACK_A_MOLE_CONFIG.ticketsPerMole;
     this.frame.setHint(
       `STREAK: ${this.state.streak} (+${nextBonus} NEXT)  •  AVOID RED BOMBS`,
     );

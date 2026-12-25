@@ -290,7 +290,46 @@ describe.each(BATCH_B_GAMES)('$name (V2C-2 Batch B)', ({ create }) => {
 });
 
 describe('ReactionRushMinigame gameplay behavior', () => {
-  it('awards +15 base tickets on a perfect center hit and ends on a miss outside the zone', () => {
+  it('Reaction Rush pays 30 a hit and 45 a perfect hit', () => {
+    const game = new ReactionRushMinigame(mockSound(), vi.fn());
+    const env = createMockMountEnvironment();
+
+    game.mount(env.container);
+    env.dispatchKey(' ', 'keydown');
+
+    // Cursor starts at 0.12 moving right at 0.78/s -> ~0.41 after 0.372s:
+    // 0.09 from the 0.50 centre, inside the 0.13 half zone but outside the 0.042 perfect core
+    game.update(0.2);
+    game.update(0.172);
+    env.dispatchKey(' ', 'keydown');
+
+    expect(game.forceEnd().baseTickets).toBe(30);
+    game.unmount();
+  });
+
+  it('Reaction Rush texts quote the new numbers', () => {
+    const game = new ReactionRushMinigame(mockSound(), vi.fn());
+    const env = createMockMountEnvironment();
+
+    game.mount(env.container);
+
+    const texts = env.createdElements.map((el) => el.textContent ?? '');
+    expect(texts.some((t) => t.includes('PERFECT CENTER +15'))).toBe(true);
+    expect(env.mockCtx.fillText).toHaveBeenCalledWith(
+      'CYAN ZONE: +30 TICKETS   •   GOLD CORE: +45 TICKETS',
+      expect.any(Number),
+      expect.any(Number),
+    );
+    expect(env.mockCtx.fillText).toHaveBeenCalledWith(
+      '+30 HIT  •  +15 PERFECT CENTER  •  1 MISS = OUT',
+      expect.any(Number),
+      expect.any(Number),
+    );
+
+    game.unmount();
+  });
+
+  it('awards +45 base tickets on a perfect center hit and ends on a miss outside the zone', () => {
     const onFinish = vi.fn();
     const game = new ReactionRushMinigame(mockSound(), onFinish);
     const env = createMockMountEnvironment();
@@ -304,7 +343,7 @@ describe('ReactionRushMinigame gameplay behavior', () => {
     env.dispatchKey(' ', 'keydown');
 
     const result = game.forceEnd();
-    expect(result.baseTickets).toBe(15);
+    expect(result.baseTickets).toBe(45);
     expect(result.completedNaturally).toBe(false);
 
     game.unmount();

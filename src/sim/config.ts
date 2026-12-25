@@ -423,12 +423,13 @@ export const WHACK_A_MOLE_CONFIG = {
   durationSeconds: 30,
   ticketsPerMole: 8,
   streakBonusStep: 1,
+  maxTicketsPerStrike: 15,
 } as const;
 
 export const STACK_ATTACK_CONFIG = {
-  baseTicketsPerFloor: 8,
-  floorIncrement: 4,
-  perfectBonus: 12,
+  baseTicketsPerFloor: 4,
+  floorIncrement: 2,
+  perfectBonus: 6,
 } as const;
 
 export const LASER_DODGE_CONFIG = {

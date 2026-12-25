@@ -147,11 +147,12 @@ describe('sim config', () => {
       durationSeconds: 30,
       ticketsPerMole: 8,
       streakBonusStep: 1,
+      maxTicketsPerStrike: 15,
     });
     expect(STACK_ATTACK_CONFIG).toEqual({
-      baseTicketsPerFloor: 8,
-      floorIncrement: 4,
-      perfectBonus: 12,
+      baseTicketsPerFloor: 4,
+      floorIncrement: 2,
+      perfectBonus: 6,
     });
     expect(LASER_DODGE_CONFIG).toEqual({
       ticketsPerOrb: 20,

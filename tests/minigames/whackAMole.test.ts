@@ -96,18 +96,33 @@ describe('whackHole', () => {
     expect(state.streak).toBe(2);
     expect(state.baseTickets).toBe(hit1.ticketsAwarded + hit2.ticketsAwarded);
 
-    // High streak bonus is capped at +16
+    // A high streak never pays more than the per-strike cap
     state.streak = 20;
     state.holes[2].occupant = 'mole';
     state.holes[2].timer = 1;
     const cappedHit = whackHole(state, 2);
     expect(cappedHit.outcome).toBe('hit');
-    expect(cappedHit.ticketsAwarded).toBe(WHACK_A_MOLE_CONFIG.ticketsPerMole + 16);
+    expect(cappedHit.ticketsAwarded).toBe(15);
 
     // Missing an empty hole resets streak to 0 and awards 0 tickets
     const miss = whackHole(state, 4);
     expect(miss).toEqual({ outcome: 'miss', ticketsAwarded: 0 });
     expect(state.streak).toBe(0);
+  });
+
+  it('Whack-a-Mole never pays more than 15 for one strike', () => {
+    const state = createWhackAMoleState();
+    const paid: number[] = [];
+    for (let i = 0; i < 17; i++) {
+      state.holes[0].occupant = 'mole';
+      state.holes[0].timer = 1;
+      paid.push(whackHole(state, 0).ticketsAwarded);
+    }
+    expect(paid[0]).toBe(8);
+    expect(paid[7]).toBe(15);
+    expect(paid[16]).toBe(15);
+    expect(Math.max(...paid)).toBe(15);
+    expect(state.baseTickets).toBe(paid.reduce((sum, n) => sum + n, 0));
   });
 
   it('sets hitBomb and gameOver immediately on bomb whack while preserving earned tickets', () => {
@@ -387,6 +402,42 @@ describe('WhackAMoleMinigame controller', () => {
       game.unmount();
     } finally {
       randomSpy.mockRestore();
+    }
+  });
+});
+
+describe('WhackAMoleMinigame streak hint', () => {
+  function findHint(node: unknown): string | null {
+    const el = node as { textContent?: string | null; children?: unknown[] };
+    if (typeof el.textContent === 'string' && el.textContent.startsWith('STREAK:')) {
+      return el.textContent;
+    }
+    for (const child of el.children ?? []) {
+      const found = findHint(child);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  it.each([
+    [0, '+0 NEXT'],
+    [3, '+3 NEXT'],
+    [7, '+7 NEXT'],
+    [20, '+7 NEXT'],
+  ])('at streak %i the hint shows what the next strike really adds (%s)', (streak, expected) => {
+    const game = new WhackAMoleMinigame(new SoundManager(), vi.fn());
+    const { container } = createMockMountContainer();
+    game.mount(container);
+    try {
+      const internals = game as unknown as {
+        state: { streak: number };
+        syncHeader(): void;
+      };
+      internals.state.streak = streak;
+      internals.syncHeader();
+      expect(findHint(container)).toContain(`STREAK: ${streak} (${expected})`);
+    } finally {
+      game.unmount();
     }
   });
 });
