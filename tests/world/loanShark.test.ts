@@ -14,15 +14,10 @@ import {
 } from '../../src/world/loanShark';
 import type { CasinoSeatSpot } from '../../src/world/casinoSeats';
 import { COUCH_POSE } from '../../src/world/npcs';
-import {
-  createArcadeNavigationGraph,
-  createCustomerNavigationGraph,
-  createGuardNavigationGraph,
-  disposeObjectTree,
-  isGuardOpenableDoor,
-} from '../../src/world/scene';
+import { disposeObjectTree } from '../../src/world/scene';
 import { buildArcade, type StaticBox } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
+import { expectNavEdgesWalkable, seatWalk, walkGap } from './walkClearance';
 
 /** Where the player walks up to Frank. */
 const WALK_UP = { x: 26.7, z: 13 };
@@ -114,53 +109,18 @@ describe('Frank', () => {
   });
 
   it('the corner blocks no nav edge and keeps the walk-up spot clear', () => {
-    const { interactables, staticBoxes, doors } = arcade;
-    const guard = createGuardNavigationGraph();
-    guard.forEach((node, i) => {
-      for (const j of node.neighbors) {
-        expect(interactables.canWalk(node, guard[j], isGuardOpenableDoor), `guard ${i} -> ${j}`).toBe(true);
-      }
-    });
-    const swing = (angleOf: (entry: { openAngle: number }) => number) => {
-      for (const entry of doors.values()) {
-        entry.pivot.rotation.y = angleOf(entry);
-        entry.pivot.updateMatrixWorld(true);
-      }
-    };
-    swing((entry) => entry.openAngle);
-    try {
-      const customer = createCustomerNavigationGraph();
-      customer.forEach((node, i) => {
-        for (const j of node.neighbors) expect(interactables.canWalk(node, customer[j]), `customer ${i} -> ${j}`).toBe(true);
-      });
-    } finally {
-      swing(() => 0);
-    }
-    expect(staticBoxes.filter((b) => b.y > 0 && b.y - b.hy < 1.8 &&
+    expectNavEdgesWalkable(arcade);
+    expect(arcade.staticBoxes.filter((b) => b.y > 0 && b.y - b.hy < 1.8 &&
       Math.abs(b.x - WALK_UP.x) < b.hx + 0.3 && Math.abs(b.z - WALK_UP.z) < b.hz + 0.3)).toEqual([]);
   });
 
   it('the walk to the two Monte seats beside him stays 0.3 m clear of everything solid, low furniture included', () => {
     const { casinoSeatSpots } = arcade.populated as unknown as { casinoSeatSpots: CasinoSeatSpot[] };
     const solid = arcade.staticBoxes.filter((b) => b.y + b.hy > 0);
-    const nodes = createArcadeNavigationGraph();
     for (const id of ['monte_seat_1', 'monte_seat_2']) {
-      const spot = casinoSeatSpots.find((s) => s.id === id)!;
-      const from = (n: { x: number; z: number }) => Math.hypot(n.x - spot.approach.x, n.z - spot.approach.z);
-      const nearest = nodes.reduce((best, n) => (from(n) < from(best) ? n : best));
-      const stops = [nearest, spot.approach, spot.entry, spot];
+      const stops = seatWalk(casinoSeatSpots.find((s) => s.id === id)!);
       for (let leg = 0; leg < stops.length - 1; leg++) {
-        const [a, b] = [stops[leg], stops[leg + 1]];
-        const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.01);
-        let gap = Infinity;
-        for (let i = 0; i <= steps; i++) {
-          const x = a.x + (b.x - a.x) * (i / steps);
-          const z = a.z + (b.z - a.z) * (i / steps);
-          for (const s of solid) {
-            gap = Math.min(gap, Math.hypot(Math.max(0, Math.abs(x - s.x) - s.hx), Math.max(0, Math.abs(z - s.z) - s.hz)));
-          }
-        }
-        expect(gap, `${id} leg ${leg}`).toBeGreaterThanOrEqual(0.3);
+        expect(walkGap(stops[leg], stops[leg + 1], solid), `${id} leg ${leg}`).toBeGreaterThanOrEqual(0.3);
       }
     }
   });

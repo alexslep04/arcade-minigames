@@ -103,7 +103,7 @@ export interface NpcAgentState {
 export { CUSTOMER_NPC_COUNT };
 /** Spec 4.8: chance a customer picking its next destination heads for a free bar or lounge seat. */
 export const BAR_VISIT_CHANCE = 0.25;
-/** Token Tap bar stools and lounge couch seats; every other spot is a casino spot. */
+/** Bar stools and couch seats (Token Tap and casino) take bar visits; every other spot is a casino spot. */
 const isBarSeat = (spot: CasinoSeatSpot) => spot.kind === 'couch' || spot.kind === 'stool';
 
 /** Seeded bar visit length: 20–45 s. */

@@ -5,9 +5,11 @@ import type { MachineId } from '../../src/sim/types';
 import { AssetRegistry } from '../../src/world/assets';
 import { InteractableManager, type MachineSlotInteractableId } from '../../src/world/interactables';
 import { ALL_STALL_DOOR_IDS, StallOccupancy, type StallDoorId } from '../../src/world/restroomTraffic';
+import { CASINO_COUCH_SEATS } from '../../src/world/casinoFurnishing';
 import { SeatOccupancy, createCasinoSeatSpot, type CasinoSeatSpot } from '../../src/world/casinoSeats';
 import {
   BAR_VISIT_CHANCE,
+  COUCH_POSE,
   CUSTOMER_NPC_COUNT,
   NpcManager,
   REPORTER_WALK_SPEED_MPS,
@@ -1751,6 +1753,49 @@ describe('V3B2 bar visits and 30 customers (Task 9)', () => {
     expect(stool.rig.leftArm!.rotation.x).toBe(stoolArm);
     expect(stool.rig.leftArm!.rotation.x).toBeLessThan(-0.6);
     expect(manager.getCustomers().find(c => c.id === couch.state.id)!.distracted).toBe(true);
+    manager.dispose();
+  });
+
+  it('customers lounge on the casino couch', async () => {
+    const nodes = graph();
+    const spots = [...BAR, ...CASINO_COUCH_SEATS];
+    let next: number[] = [];
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), nodes, [], null,
+      () => next.shift() ?? 0.5);
+    type Entry = {
+      state: ReturnType<typeof createCustomerNpcState>;
+      mesh: THREE.Object3D;
+      rig: { leftLeg?: THREE.Object3D };
+    };
+    const entries = (manager as unknown as { entries: Entry[] }).entries;
+    for (const { state } of entries) Object.assign(state, { activity: 'lounging', stateTimer: 999 });
+    const { state, mesh, rig } = entries[0];
+    for (const [i, spot] of CASINO_COUCH_SEATS.entries()) {
+      const ctx = { occupancy: new SeatOccupancy(), spots };
+      Object.assign(state, { activity: 'lounging', stateTimer: 0, targetSeatId: null, path: [],
+        x: nodes[28].x, z: nodes[28].z });
+      next = [0, (BAR.length + i + 0.5) / spots.length]; // a bar visit, then this seat
+      manager.update(0.05, null, undefined, ctx);
+      expect(state.targetSeatId).toBe(spot.id);
+      expect([{ x: state.targetX, z: state.targetZ }, ...state.path].slice(-3).map(({ x, z }) => ({ x, z })))
+        .toEqual([spot.approach, spot.entry, { x: spot.x, z: spot.z }]);
+
+      let closest = { approach: Infinity, entry: Infinity };
+      for (let tick = 0; tick < 1000 && state.activity === 'roaming'; tick++) {
+        manager.update(0.05, null, undefined, ctx);
+        const to = (p: { x: number; z: number }) => Math.hypot(state.x - p.x, state.z - p.z);
+        closest = { approach: Math.min(closest.approach, to(spot.approach)), entry: Math.min(closest.entry, to(spot.entry)) };
+      }
+      expect(closest.approach, spot.id).toBeLessThan(0.3);
+      expect(closest.entry, spot.id).toBeLessThan(0.3);
+      // A seated customer's activity is 'gambling' in every spot; kind `couch` gives the lounging pose and a bar visit's stay.
+      expect(state.activity).toBe('gambling');
+      expect(ctx.occupancy.isOccupied(spot.id)).toBe(true);
+      expect(state.stateTimer).toBe(rollBarVisitSeconds(() => 0.5));
+      expect([state.x, state.z, state.yaw]).toEqual([spot.x, spot.z, spot.yaw]);
+      expect(mesh.position.y).toBeCloseTo(COUCH_POSE.y, 6);
+      expect(rig.leftLeg!.rotation.x).toBe(COUCH_POSE.leg);
+    }
     manager.dispose();
   });
 });

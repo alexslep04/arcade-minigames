@@ -1,4 +1,5 @@
 import { MoneyWheel3D } from './moneyWheel3d';
+import { buildCasinoFurnishing, CASINO_COUCH_SEATS } from './casinoFurnishing';
 import { CasinoWarTable3D } from './casinoWarTable3d';
 import { MonteTable3D } from './monteTable3d';
 import { PlinkoMachine3D } from './plinkoMachine3d';
@@ -848,6 +849,7 @@ interface PopulateResult {
   baccaratTable: BaccaratTable3D;
   diceTable: DiceTable3D;
   loanSharkObject: THREE.Object3D;
+  casinoFurnishing: ReturnType<typeof buildCasinoFurnishing>;
   doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   tvManager: ArcadeTvManager;
   recordPlates: CabinetRecordPlates;
@@ -894,6 +896,7 @@ export class ArcadeWorld {
   private readonly baccaratTable: BaccaratTable3D;
   private readonly diceTable: DiceTable3D;
   private readonly loanSharkObject: THREE.Object3D;
+  private readonly casinoFurnishing: PopulateResult['casinoFurnishing'];
   private readonly doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   private readonly tvManager: ArcadeTvManager;
   private readonly recordPlates: CabinetRecordPlates;
@@ -968,6 +971,7 @@ export class ArcadeWorld {
     this.baccaratTable = populated.baccaratTable;
     this.diceTable = populated.diceTable;
     this.loanSharkObject = populated.loanSharkObject;
+    this.casinoFurnishing = populated.casinoFurnishing;
     this.doors = populated.doors;
     this.tvManager = populated.tvManager;
     this.recordPlates = populated.recordPlates;
@@ -3186,6 +3190,8 @@ export class ArcadeWorld {
     physics.addStaticBox(27.5, 0.78, 16.35, 1.2, 0.78, 0.12);
     physics.addStaticBox(27.5, 0.45, 15.2, 0.45, 0.45, 0.45);
 
+    const casinoFurnishing = buildCasinoFurnishing(scene, physics, interactables);
+
     // ========================================================================
     // 4B. Three Prize Claw cabinets (Lobby, West Wing, South Lounge)
     // ========================================================================
@@ -3251,6 +3257,7 @@ export class ArcadeWorld {
       baccaratTable,
       diceTable,
       loanSharkObject,
+      casinoFurnishing,
       doors,
       tvManager,
       recordPlates,
@@ -3506,6 +3513,13 @@ export class ArcadeWorld {
   /** Spec 4.8: the 8 Token Tap seats a bar visit can take (4 stools, then 4 lounge couch seats). */
   getBarSeatSpots(): CasinoSeatSpot[] {
     return this.barSeatSpots.map((spot) => ({
+      ...spot, approach: { ...spot.approach }, entry: { ...spot.entry },
+    }));
+  }
+
+  /** The 3 seats on the casino's corner couch, taken by a bar visit like the Token Tap's. */
+  getCasinoCouchSeatSpots(): CasinoSeatSpot[] {
+    return CASINO_COUCH_SEATS.map((spot) => ({
       ...spot, approach: { ...spot.approach }, entry: { ...spot.entry },
     }));
   }
@@ -3936,6 +3950,7 @@ export class ArcadeWorld {
     this.scavengeProps.dispose();
     this.jobBoardFace.dispose();
     this.lounge.dispose();
+    this.casinoFurnishing.dispose();
     // Before the scene sweep: the feeds hand the screens back their own materials.
     this.securityFeeds.dispose();
     this.securityCameras.dispose();

@@ -2175,8 +2175,11 @@ async function bootstrap(): Promise<void> {
     world.getCabinetAnchors(),
     world.getLoanSharkObject(),
   );
-  // Spec 4.8: the bar stools and lounge couch seats share the casino seat machinery.
-  npcCasino = { occupancy: seatOccupancy, spots: [...world.getCasinoSeatSpots(), ...world.getBarSeatSpots()] };
+  // Spec 4.8: the bar stools and every couch seat share the casino seat machinery.
+  npcCasino = {
+    occupancy: seatOccupancy,
+    spots: [...world.getCasinoSeatSpots(), ...world.getBarSeatSpots(), ...world.getCasinoCouchSeatSpots()],
+  };
   await syncDailyCabinetLayout();
   guards = await SecurityGuardManager.create(
     world.getScene(),
