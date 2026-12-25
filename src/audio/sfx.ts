@@ -28,6 +28,8 @@ export const SFX_MIN_INTERVAL_MS = 40;
 
 const CLAW_MOTOR_HZ = 74;
 const CLAW_MOTOR_GAIN = 0.07;
+/** Fade at each end of the hum, so it does not click. */
+const CLAW_MOTOR_RAMP_S = 0.025;
 
 /**
  * Procedural Web Audio API sound effects manager with lazy context creation,
@@ -133,10 +135,11 @@ export class SoundManager {
     ]);
   }
 
-  playLose(): void {
+  /** `delay` (seconds, on the audio clock) lets it follow another sound. */
+  playLose(delay = 0): void {
     this.playSequence([
-      { type: 'sawtooth', startFreq: 311, endFreq: 233, duration: 0.16, gain: 0.16, ramp: 'linear' },
-      { type: 'sawtooth', startFreq: 220, endFreq: 138, delay: 0.16, duration: 0.26, gain: 0.18, ramp: 'linear' },
+      { type: 'sawtooth', startFreq: 311, endFreq: 233, delay, duration: 0.16, gain: 0.16, ramp: 'linear' },
+      { type: 'sawtooth', startFreq: 220, endFreq: 138, delay: delay + 0.16, duration: 0.26, gain: 0.18, ramp: 'linear' },
     ]);
   }
 
@@ -312,8 +315,10 @@ export class SoundManager {
     const osc = audio.ctx.createOscillator();
     const gain = audio.ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(CLAW_MOTOR_HZ, audio.ctx.currentTime);
-    gain.gain.setValueAtTime(CLAW_MOTOR_GAIN, audio.ctx.currentTime);
+    const now = audio.ctx.currentTime;
+    osc.frequency.setValueAtTime(CLAW_MOTOR_HZ, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(CLAW_MOTOR_GAIN, now + CLAW_MOTOR_RAMP_S);
     osc.connect(gain);
     gain.connect(audio.master);
     osc.start();
@@ -321,10 +326,15 @@ export class SoundManager {
   }
 
   playClawMotorStop(): void {
-    if (!this.motor) return;
-    this.motor.osc.stop();
-    this.motor.gain.disconnect();
+    if (!this.motor || !this.ctx) return;
+    const { osc, gain } = this.motor;
     this.motor = null;
+    const now = this.ctx.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.linearRampToValueAtTime(0.0001, now + CLAW_MOTOR_RAMP_S);
+    osc.onended = () => gain.disconnect();
+    osc.stop(now + CLAW_MOTOR_RAMP_S);
   }
 
   playClawDrop(): void {

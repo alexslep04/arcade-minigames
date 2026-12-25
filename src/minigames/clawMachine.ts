@@ -31,6 +31,7 @@ export function createGripSignal(rng: () => number): (t: number) => number {
 export class ClawMachineMinigame implements MinigameController {
   private frame?: ArcadeFrame;
   private view?: Window;
+  private doc?: Document;
   private phase: 'ready' | 'aim' | 'drop' | 'done' = 'ready';
   private keys = new Set<string>();
   private rail = 240;
@@ -59,10 +60,19 @@ export class ClawMachineMinigame implements MinigameController {
     this.view.addEventListener('keydown', this.down);
     this.view.addEventListener('keyup', this.up);
     this.view.addEventListener('blur', this.clear);
+    this.doc = container.ownerDocument;
+    this.doc.addEventListener('visibilitychange', this.visibility);
     this.draw();
   }
 
   private clear = () => this.keys.clear();
+  /** A hidden page gets no updates, so the hum must not keep running there. */
+  private visibility = () => {
+    if (this.doc?.visibilityState === 'hidden') this.sound.playClawMotorStop();
+    else if (this.phase === 'aim' || (this.phase === 'drop' && this.elapsed < RAISED_AT_S)) {
+      this.sound.playClawMotorStart();
+    }
+  };
   private up = (e: KeyboardEvent) => { this.keys.delete(e.code); };
   private down = (e: KeyboardEvent) => {
     if (e.repeat || this.phase === 'done') return;
@@ -122,9 +132,11 @@ export class ClawMachineMinigame implements MinigameController {
     this.view?.removeEventListener('keydown', this.down);
     this.view?.removeEventListener('keyup', this.up);
     this.view?.removeEventListener('blur', this.clear);
+    this.doc?.removeEventListener('visibilitychange', this.visibility);
     this.frame?.unmount();
     this.frame = undefined;
     this.view = undefined;
+    this.doc = undefined;
   }
 
   getDisplayCanvas() { return this.frame?.canvas ?? null; }

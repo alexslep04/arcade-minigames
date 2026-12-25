@@ -1089,7 +1089,8 @@ async function bootstrap(): Promise<void> {
     const ticketLoot = state.tickets - before.tickets;
     const loot = cashLoot > 0 ? `$${(cashLoot / 100).toFixed(2)}` : `${ticketLoot} Tickets`;
     if (witnessed) {
-      sound.playLose();
+      // The overlay's coin sound has just started; the sting follows it.
+      sound.playLose(0.15);
       hud.showToast(`Lifted ${loot}... but someone saw you! Security has your description.`, 4500);
     } else {
       hud.showToast(`Lifted ${loot} without a trace.`, 3000);

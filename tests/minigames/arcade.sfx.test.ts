@@ -137,6 +137,17 @@ describe('pinball blitz', () => {
     expect(called(sound)).toEqual(['playPuckWall']);
   });
 
+  it('a contact slower than the wall-sound threshold bounces silently', () => {
+    const { sound, state } = table({ ballX: 22, ballY: 180, ballVx: -40 });
+    state.stepSimulation(1 / 120);
+    expect(state.ballVx).toBeGreaterThan(0);
+
+    // Settling onto a rail.
+    Object.assign(state, { ballX: 200, ballY: 296, ballVx: 0, ballVy: 40 });
+    expect(state.collideSegment(150, 300, 250, 300, 0.72)).toBe(true);
+    expect(called(sound)).toEqual([]);
+  });
+
   it('a drain plays playDrain', () => {
     const { sound, state } = table({ ballX: 194, ballY: 700 });
     state.stepSimulation(1 / 120);
@@ -396,8 +407,33 @@ describe('claw machine', () => {
     const game = new ClawMachineMinigame(sound, vi.fn(), () => 0.5, () => 80);
     game.mount(env.container);
     const drop = () => env.press('Space');
-    return { sound, game, drop };
+    return { sound, env, game, drop };
   }
+
+  it('silences the motor while the page is hidden and resumes it on return', () => {
+    const { sound, env, game, drop } = claw();
+    drop();
+    env.setVisibility('hidden');
+    expect(sound.playClawMotorStop).toHaveBeenCalledTimes(1);
+    env.setVisibility('visible');
+    expect(sound.playClawMotorStart).toHaveBeenCalledTimes(2);
+    game.unmount();
+  });
+
+  it('does not restart the motor on return when the claw is not moving, or after unmount', () => {
+    const { sound, env, game, drop } = claw();
+    env.setVisibility('hidden');
+    env.setVisibility('visible');
+    expect(sound.playClawMotorStart).not.toHaveBeenCalled();
+    drop();
+    game.unmount();
+    sound.playClawMotorStart.mockClear();
+    sound.playClawMotorStop.mockClear();
+    env.setVisibility('hidden');
+    env.setVisibility('visible');
+    expect(sound.playClawMotorStart).not.toHaveBeenCalled();
+    expect(sound.playClawMotorStop).not.toHaveBeenCalled();
+  });
 
   it('runs the motor while moving, plays drop and grab, then stops the motor', () => {
     const { sound, game, drop } = claw();

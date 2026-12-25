@@ -38,7 +38,7 @@ function play(roll = 0.5, grip = 80) {
   const done = vi.fn();
   const rng = vi.fn(() => roll);
   const game = new ClawMachineMinigame(mockSound(), done, rng, () => grip);
-  game.mount({ ownerDocument: { defaultView: view } } as unknown as HTMLElement);
+  game.mount({ ownerDocument: Object.assign(new EventTarget(), { defaultView: view }) } as unknown as HTMLElement);
   const press = (code: string, repeat = false) =>
     view.dispatchEvent(Object.assign(new Event('keydown'), { code, repeat }));
   return { done, rng, game, press };
@@ -99,7 +99,7 @@ describe('Prize Claw', () => {
     const view = new EventTarget();
     const signal = vi.fn(() => 80);
     const game = new ClawMachineMinigame(mockSound(), vi.fn(), () => 0.5, signal);
-    game.mount({ ownerDocument: { defaultView: view } } as unknown as HTMLElement);
+    game.mount({ ownerDocument: Object.assign(new EventTarget(), { defaultView: view }) } as unknown as HTMLElement);
     game.update(3);
     expect(signal).not.toHaveBeenCalled();
     view.dispatchEvent(Object.assign(new Event('keydown'), { code: 'Space', repeat: false }));

@@ -32,13 +32,19 @@ export function mountEnv() {
     getContext: () => ctx,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 480, height: 480 }),
   });
-  const container = {
-    ...createElement(),
-    ownerDocument: { createElement, defaultView: view },
-  } as unknown as HTMLElement;
+  const doc = Object.assign(new EventTarget(), {
+    createElement,
+    defaultView: view,
+    visibilityState: 'visible',
+  });
+  const container = { ...createElement(), ownerDocument: doc } as unknown as HTMLElement;
+  const setVisibility = (state: 'visible' | 'hidden') => {
+    doc.visibilityState = state;
+    doc.dispatchEvent(new Event('visibilitychange'));
+  };
   const press = (key: string, type: 'keydown' | 'keyup' = 'keydown') => {
     const code = key === ' ' ? 'Space' : key;
     view.dispatchEvent(Object.assign(new Event(type), { key, code, repeat: false }));
   };
-  return { container, press };
+  return { container, press, setVisibility };
 }

@@ -204,16 +204,22 @@ function stubAudio() {
     setValueAtTime: vi.fn(),
     exponentialRampToValueAtTime: vi.fn(),
     linearRampToValueAtTime: vi.fn(),
+    cancelScheduledValues: vi.fn(),
   });
   const node = () => ({ connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() });
   const oscillators: Array<ReturnType<typeof node> & { frequency: ReturnType<typeof param> }> = [];
   const noises: Array<ReturnType<typeof node>> = [];
+  const gains: Array<ReturnType<typeof node> & { gain: ReturnType<typeof param> }> = [];
   vi.stubGlobal('AudioContext', vi.fn(function (this: Record<string, unknown>) {
     Object.defineProperty(this, 'currentTime', { get: () => clock.currentTime });
     this.state = 'running';
     this.sampleRate = 8000;
     this.destination = {};
-    this.createGain = () => ({ ...node(), gain: param() });
+    this.createGain = () => {
+      const gain = { ...node(), gain: param() };
+      gains.push(gain);
+      return gain;
+    };
     this.createOscillator = () => {
       const osc = { ...node(), type: 'sine', frequency: param() };
       oscillators.push(osc);
@@ -231,7 +237,7 @@ function stubAudio() {
     this.createBiquadFilter = () => ({ ...node(), type: 'lowpass', frequency: param() });
   }));
   const voices = () => oscillators.length + noises.length;
-  return { clock, oscillators, noises, voices };
+  return { clock, oscillators, noises, gains, voices };
 }
 
 describe('SoundManager game sound set', () => {
@@ -309,6 +315,41 @@ describe('SoundManager game sound set', () => {
 
     sfx.playClawMotorStart();
     expect(audio.oscillators).toHaveLength(2);
+  });
+
+  it('the claw motor hum ramps in and out instead of clicking', () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    sfx.playClawMotorStart();
+    const motor = audio.oscillators[0];
+    const envelope = audio.gains[audio.gains.length - 1];
+    const { setValueAtTime, linearRampToValueAtTime, cancelScheduledValues } = envelope.gain;
+
+    expect(setValueAtTime.mock.calls[0]).toEqual([0.0001, 1]);
+    const [level, rampedInAt] = linearRampToValueAtTime.mock.calls[0];
+    expect(level).toBeGreaterThan(0.01);
+    expect(rampedInAt - 1).toBeGreaterThanOrEqual(0.02);
+    expect(rampedInAt - 1).toBeLessThanOrEqual(0.03);
+
+    audio.clock.currentTime = 2;
+    sfx.playClawMotorStop();
+    expect(cancelScheduledValues).toHaveBeenCalledWith(2);
+    const [floor, silentAt] = linearRampToValueAtTime.mock.calls[1];
+    expect(floor).toBe(0.0001);
+    expect(silentAt - 2).toBeGreaterThanOrEqual(0.02);
+    expect(silentAt - 2).toBeLessThanOrEqual(0.03);
+    // The source outlives the fade, and the gain is released only after it.
+    expect(motor.stop.mock.calls[0][0]).toBeGreaterThanOrEqual(silentAt);
+    expect(envelope.disconnect).not.toHaveBeenCalled();
+    (motor as unknown as { onended: () => void }).onended();
+    expect(envelope.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('playLose can be scheduled later on the audio clock', () => {
+    const audio = stubAudio();
+    new SoundManager().playLose(0.15);
+    expect(audio.oscillators[0].start.mock.calls[0][0]).toBeCloseTo(1.15);
+    expect(audio.oscillators[1].start.mock.calls[0][0]).toBeCloseTo(1.31);
   });
 
   it('new sounds are safe without Web Audio', () => {
