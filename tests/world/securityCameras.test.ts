@@ -18,6 +18,7 @@ import {
   SecurityMonitors,
   cameraForward,
   cameraSeesPoint,
+  createFeedCamera,
   type SecurityCameraSpec,
 } from '../../src/world/securityCameras';
 import { SECURITY_DOORWAY, SECURITY_ROOM_BOUNDS } from '../../src/world/securityRoom';
@@ -48,6 +49,9 @@ function grid(r: Rect, step: number, ys: readonly number[] = EYES_Y): THREE.Vect
   }
   return points;
 }
+
+/** How far in from a private area's bounds the feed test samples. */
+const INSET_M = 0.6;
 
 const inRect = (r: Rect, p: { x: number; z: number }) => p.x >= r.minX && p.x <= r.maxX && p.z >= r.minZ && p.z <= r.maxZ;
 
@@ -142,6 +146,48 @@ describe('security cameras in the real arcade', () => {
     setDoors(false);
     // The trespass check stays the guards' alone: a player at the monitors is unseen by every camera.
     expect(cameras.sees(new THREE.Vector3(15.3, 1.65, -20))).toBe(false);
+  });
+
+  it('no feed shows a private area: not in any feed frustum with a clear line from the lens', () => {
+    // What the monitors show, not just what the cameras "see": the whole feed
+    // frustum out to its far plane, at heights from the floor to above a head.
+    const ys = [0.1, 1.0, 1.65, 2.4];
+    const areas: [string, Rect][] = [
+      ['west restroom', RESTROOM_AREAS[0]],
+      ['south restroom', RESTROOM_AREAS[1]],
+      ['closet', MAINTENANCE_CLOSET_BOUNDS],
+      ['employee room', EMPLOYEE_ROOM_BOUNDS],
+      ['security room', SECURITY_ROOM_BOUNDS],
+      ["the spot in front of Dez", { minX: -30.4, maxX: -23.6, minZ: 17.4, maxZ: 19.7 }],
+      ["Dez's booth", { minX: FENCE_SEAT.x - 1.5, maxX: FENCE_SEAT.x + 1.5, minZ: 19.7, maxZ: 23 }],
+    ];
+    const feeds = SECURITY_CAMERAS.map((cam) => {
+      const camera = createFeedCamera(cam);
+      expect(camera.far, cam.id).toBeGreaterThanOrEqual(CAMERA_RANGE_M);
+      const frustum = new THREE.Frustum().setFromProjectionMatrix(
+        new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      return { cam, camera, frustum };
+    });
+    const shown: string[] = [];
+    for (const open of [false, true]) {
+      setDoors(open);
+      for (const [name, rect] of areas) {
+        // The room itself: 0.6 m in from each bound, past the 0.5 m North wall and the
+        // 0.34 m annex walls, so a wall's outer face or a door's recess is not the room.
+        const points = grid({ minX: rect.minX + INSET_M, maxX: rect.maxX - INSET_M,
+          minZ: rect.minZ + INSET_M, maxZ: rect.maxZ - INSET_M }, 0.25, ys);
+        for (const { cam, camera, frustum } of feeds) {
+          const point = points.find((p) => frustum.containsPoint(p) &&
+            arcade.interactables.hasLineOfSight(camera.position, p));
+          if (point) {
+            shown.push(`${cam.id} shows ${name}, doors ${open ? 'open' : 'shut'}, at ` +
+              `(${point.toArray().map((v) => v.toFixed(2)).join(', ')})`);
+          }
+        }
+      }
+    }
+    setDoors(false);
+    expect(shown).toEqual([]);
   });
 
   it('no camera sees the spot in front of Dez', () => {
@@ -313,6 +359,8 @@ describe('SecurityMonitors', () => {
       const camera = fake.renders[i].camera as THREE.PerspectiveCamera;
       const spec = SECURITY_CAMERAS[i];
       expect([camera.fov, camera.aspect]).toEqual([60, 16 / 9]);
+      // It shows no farther than the camera watches.
+      expect(camera.far).toBe(CAMERA_RANGE_M);
       expect(camera.position.toArray()).toEqual([spec.x, spec.y, spec.z]);
       const dir = camera.getWorldDirection(new THREE.Vector3());
       expect(dir.distanceTo(cameraForward(spec))).toBeLessThan(1e-6);
@@ -330,6 +378,24 @@ describe('SecurityMonitors', () => {
     const before = fake.renders.length;
     monitors.update(fake.renderer, scene, false, false);
     expect(fake.renders).toHaveLength(before);
+    monitors.dispose();
+  });
+
+  it('a feed render that throws still restores the screens and the previous target', () => {
+    const scene = new THREE.Scene();
+    const screens = makeScreens();
+    screens[3].visible = false; // whatever each screen was, it is again afterwards
+    const monitors = new SecurityMonitors(screens, SECURITY_CAMERAS);
+    const fake = fakeRenderer(screens);
+    fake.renderer.render.mockImplementationOnce(() => { throw new Error('context lost'); });
+    expect(() => monitors.update(fake.renderer, scene, true, false)).toThrow('context lost');
+    expect(fake.current()).toBe(fake.previous);
+    expect(screens.map((s) => s.visible)).toEqual(screens.map((_, i) => i !== 3));
+    // The next frame goes on with the next feed.
+    monitors.update(fake.renderer, scene, true, false);
+    expect(fake.renders).toHaveLength(1);
+    expect((screens[1].material as THREE.MeshBasicMaterial).map).toBe(fake.renders[0].target!.texture);
+    expect(fake.current()).toBe(fake.previous);
     monitors.dispose();
   });
 

@@ -24,7 +24,8 @@ export interface SecurityCameraSpec {
  * Hung 0.8 m below the 5 m ceiling, 0.3–0.4 m off a wall, each aimed at a
  * point on the floor of its zone. None looks into a restroom, the closet, the
  * employee room, the security room or Dez's booth: a doorway to one is behind
- * the camera, beyond its range or walled off from it (tested).
+ * the camera, beyond its range or walled off from it. Nor does any feed show
+ * one, since a feed ends at the same range (both tested).
  */
 export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // North wall, east of the entrance doors, over the lobby towards the manager's booth.
@@ -57,12 +58,34 @@ const LAMP_DARK = 0x3a0a0a;
 const LAMP_LIT = 0xff1a1a;
 const FEED_FOV_DEG = 60;
 const FEED_NEAR = 0.1;
-const FEED_FAR = 40;
+/**
+ * The feed shows no farther than the camera watches: past its sight range the
+ * monitor shows the dark backdrop, so a private area beyond range (Dez's
+ * booth, a restroom doorway) never appears on a monitor.
+ */
+const FEED_FAR = CAMERA_RANGE_M;
 
 /** The unit vector a camera looks along. */
 export function cameraForward(cam: SecurityCameraSpec): THREE.Vector3 {
   const flat = Math.cos(cam.pitch);
   return new THREE.Vector3(Math.sin(cam.yaw) * flat, Math.sin(cam.pitch), Math.cos(cam.yaw) * flat);
+}
+
+/** The feed's view from a camera: at its lens, looking where it points. */
+export function createFeedCamera(cam: SecurityCameraSpec): THREE.PerspectiveCamera {
+  const camera = new THREE.PerspectiveCamera(FEED_FOV_DEG, MONITOR_FEED_WIDTH / MONITOR_FEED_HEIGHT, FEED_NEAR, FEED_FAR);
+  camera.position.set(cam.x, cam.y, cam.z);
+  camera.lookAt(cameraForward(cam).add(camera.position));
+  camera.updateMatrixWorld(true);
+  return camera;
+}
+
+/** Each camera's lens point, made once per spec. */
+const lenses = new WeakMap<SecurityCameraSpec, THREE.Vector3>();
+function lensOf(cam: SecurityCameraSpec): THREE.Vector3 {
+  let lens = lenses.get(cam);
+  if (!lens) lenses.set(cam, lens = new THREE.Vector3(cam.x, cam.y, cam.z));
+  return lens;
 }
 
 /** Within range, inside the 45° cone round where it looks, and nothing a guard can't see through in between. */
@@ -79,7 +102,7 @@ export function cameraSeesPoint(
   const flat = Math.cos(cam.pitch);
   const along = dx * Math.sin(cam.yaw) * flat + dy * Math.sin(cam.pitch) + dz * Math.cos(cam.yaw) * flat;
   if (along < dist * COS_HALF_ANGLE) return false;
-  return world.hasLineOfSight(new THREE.Vector3(cam.x, cam.y, cam.z), eye);
+  return world.hasLineOfSight(lensOf(cam), eye);
 }
 
 /** The eight cameras in the arcade, their lamps, and whether they are live. */
@@ -192,10 +215,7 @@ export class SecurityMonitors {
       const screen = screens[i];
       const cam = cameras[i];
       const target = new THREE.WebGLRenderTarget(MONITOR_FEED_WIDTH, MONITOR_FEED_HEIGHT);
-      const camera = new THREE.PerspectiveCamera(FEED_FOV_DEG, MONITOR_FEED_WIDTH / MONITOR_FEED_HEIGHT, FEED_NEAR, FEED_FAR);
-      camera.position.set(cam.x, cam.y, cam.z);
-      camera.lookAt(cameraForward(cam).add(camera.position));
-      camera.updateMatrixWorld(true);
+      const camera = createFeedCamera(cam);
 
       const material = screen.material as THREE.MeshBasicMaterial;
       this.restore.push({ material, color: material.color.getHex(), map: material.map });
