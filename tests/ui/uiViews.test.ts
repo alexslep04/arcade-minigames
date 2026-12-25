@@ -346,6 +346,7 @@ describe('ShiftReportModal', () => {
       jobsCompleted: 0,
       jobsTotal: 4,
       jobCashPocketedCents: 0,
+      equipmentFineCents: 0,
       title: 'Paddle Prodigy',
       remark: 'Test remark.',
       meritRaiseNote:
@@ -413,6 +414,7 @@ describe('ShiftReportModal', () => {
       jobsCompleted: 0,
       jobsTotal: 4,
       jobCashPocketedCents: 0,
+      equipmentFineCents: 0,
       title: 'Adequate Cog',
       remark: 'Test remark.',
       meritRaiseNote: 'Merit note.',
@@ -437,6 +439,7 @@ describe('ShiftReportModal', () => {
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', meritRaiseNote: 'M',
       jobsCompleted: 3, jobsTotal: state.jobs.list.length, jobCashPocketedCents: 0,
+      equipmentFineCents: 0,
     };
     const line = 'Manager: "That coin box came back light. No bonus for you."';
 
@@ -446,6 +449,10 @@ describe('ShiftReportModal', () => {
 
     modal.showReport({ ...report, jobCashPocketedCents: 200 });
     expect(container.textContent).toContain(line);
+    expect(container.textContent).not.toContain('Missing equipment fine');
+
+    modal.showReport({ ...report, equipmentFineCents: 200 });
+    expect(container.textContent).toContain('Missing equipment fine: \u2212$2.00');
   });
 
   it('shows struggling-arcade termination copy and formatted stats on showFired', () => {
@@ -502,10 +509,10 @@ describe('PauseMenuModal Controls (keybinds) section', () => {
     return { container, view, callbacks, menu, rows, rowFor, buttonFor, key };
   }
 
-  it('lists 8 rebindable action rows and 1 fixed, disabled Esc row', () => {
+  it('lists 11 rebindable action rows and 1 fixed, disabled Esc row', () => {
     const { rows, buttonFor } = setupPause();
     const all = rows();
-    expect(all).toHaveLength(9);
+    expect(all).toHaveLength(12);
     const fixed = all.filter((r: El) => r.classList.contains('is-fixed'));
     expect(fixed).toHaveLength(1);
     expect(fixed[0].textContent).toContain('Pause / Back');
@@ -515,6 +522,9 @@ describe('PauseMenuModal Controls (keybinds) section', () => {
     expect(buttonFor('Sprint').textContent).toBe('Shift');
     expect(buttonFor('Jump').textContent).toBe('Space');
     expect(buttonFor('Inventory').textContent).toBe('I');
+    expect(buttonFor('Work (Repair / Unjam / Collect / Mop)').textContent).toBe('F');
+    expect(buttonFor('Skim').textContent).toBe('G');
+    expect(buttonFor('Change Disguise').textContent).toBe('C');
   });
 
   it('captures a key after clicking a row, calls onRebind and stops the event', () => {

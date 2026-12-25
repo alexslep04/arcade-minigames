@@ -695,7 +695,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
     expect(busy?.prompt).toMatch(/Machine in Use · Today's Best 74 · ★ Challenge 90$/);
   });
 
-  it('ArcadeWorld.applyMachineSlotAssignment registers cabinet_0..41 via registerMachineSlot, disposes old GPU resources, isolates duplicate slots, and updates liveScreenTargets & cabinetAnchors', async () => {
+  it('ArcadeWorld.applyMachineSlotAssignment registers cabinet_0..45 via registerMachineSlot, disposes old GPU resources, isolates duplicate slots, and updates liveScreenTargets & cabinetAnchors', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -709,7 +709,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       liveScreenTargets.set('slots_0', slotProp);
 
       const initial: MachineId[] = [
-        ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS, 'snake', 'brick_breaker',
+        ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS.slice(0, 6),
       ];
       expect(initial).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
 
@@ -858,13 +858,13 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       expect(newerApplied).toBe(true);
       expect(worldStub.getCabinetAnchors()[0].machineId).toBe(rotated[0]);
 
-      // Validation rejects assignments not matching exact 42-slot count
+      // Validation rejects assignments not matching exact 46-slot count
       await expect(
         worldStub.applyMachineSlotAssignment(['snake']),
-      ).rejects.toThrow(/Expected 42 machine IDs/);
+      ).rejects.toThrow(/Expected 46 machine IDs/);
       await expect(
         worldStub.applyMachineSlotAssignment([...initial, 'snake']),
-      ).rejects.toThrow(/Expected 42 machine IDs/);
+      ).rejects.toThrow(/Expected 46 machine IDs/);
     } finally {
       mockDoc.restore();
     }
@@ -1023,7 +1023,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(MANAGER_BOOTH_BOUNDS.minX - MANAGER_BOOTH_BOUNDS.prizeX).toBeLessThan(2.0);
   });
 
-  it('populates 42 playable cabinet slots (cabinet_0..41), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 12+ pillars)', async () => {
+  it('populates 46 playable cabinet slots (cabinet_0..45), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 12+ pillars)', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -1095,7 +1095,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       expect(floorCollider.z - floorCollider.hz).toBeCloseTo(-24, 5);
       expect(floorCollider.z + floorCollider.hz).toBeCloseTo(30.5, 5);
 
-      // 2. Exactly 42 playable cabinet slots (cabinet_0..41) with per-slot liveScreenTargets & anchors
+      // 2. Exactly 46 playable cabinet slots (cabinet_0..45) with per-slot liveScreenTargets & anchors
       expect(populated.machineSlots).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
       expect(populated.cabinetAnchors).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
       for (let i = 0; i < TOTAL_ARCADE_CABINET_SLOTS; i++) {
@@ -1342,7 +1342,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('mounts the Job Board on the booth front: solid, occluding, promptable and clear of every nav edge', async () => {
+  it('mounts the Job Board on the wall behind the manager: solid, occluding, promptable and clear of every nav edge', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { staticBoxes, interactables, register, doors } = await buildArcade();
@@ -1354,19 +1354,17 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
       expect(occluders.has(board)).toBe(true);
 
-      // Its face sits at about eye level and carries a readable sign.
-      const faceY = new THREE.Box3().setFromObject(board).getCenter(new THREE.Vector3()).y;
-      expect(faceY).toBeGreaterThanOrEqual(1.2);
-      expect(faceY).toBeLessThanOrEqual(1.8);
-      const sign = board.getObjectByName('job_board_sign') as THREE.Mesh;
-      expect(sign).toBeInstanceOf(THREE.Mesh);
-      expect((sign.material as THREE.MeshBasicMaterial).map).toBeInstanceOf(THREE.CanvasTexture);
+      // V3B2: it hangs above head height, its JOB BOARD header drawn on its canvas face.
+      expect(new THREE.Box3().setFromObject(board).min.y).toBeGreaterThanOrEqual(1.9);
+      const face = board.getObjectByName('job_board_face') as THREE.Mesh;
+      expect((face.material as THREE.MeshBasicMaterial).map).toBeInstanceOf(THREE.CanvasTexture);
 
       // The collider matches the board and intersects no other solid.
       const bounds = new THREE.Box3().setFromObject(board);
       const centre = bounds.getCenter(new THREE.Vector3());
       const size = bounds.getSize(new THREE.Vector3());
-      const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+      // The canvas face sits 1 mm proud of the frame the collider wraps.
+      const near = (a: number, b: number) => Math.abs(a - b) < 2e-3;
       const solid = staticBoxes.find(b => near(b.x, centre.x) && near(b.y, centre.y) && near(b.z, centre.z));
       expect(solid).toBeDefined();
       expect(solid!.hx).toBeCloseTo(size.x / 2);
@@ -1377,9 +1375,9 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         Math.abs(b.y - solid!.y) < b.hy + solid!.hy - 0.001 &&
         Math.abs(b.z - solid!.z) < b.hz + solid!.hz - 0.001)).toEqual([]);
 
-      // A player standing in front of it is offered the board, before and during a shift.
+      // A player at the counter in front of it is offered the board, before and during a shift.
       const camera = new THREE.PerspectiveCamera();
-      camera.position.set(centre.x, 1.65, centre.z - 1.2);
+      camera.position.set(centre.x, 1.65, MANAGER_BOOTH_BOUNDS.minZ - 0.5);
       camera.lookAt(centre);
       camera.updateMatrixWorld();
       const state = createInitialState(() => 0.5);
@@ -1407,37 +1405,6 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       customer.forEach((node, i) => {
         for (const j of node.neighbors) {
           expect(interactables.canWalk(node, customer[j]), `customer ${i} -> ${j}`).toBe(true);
-        }
-      });
-    } finally {
-      mockDoc.restore();
-    }
-  });
-
-  it('stands cabinet_40/41 where the two south-hall benches were, solid and walkable from the nav graph', async () => {
-    const mockDoc = createMock2dDocument();
-    try {
-      const { staticBoxes, interactables, cabinetAnchors } = await buildArcade();
-      const graph = createArcadeNavigationGraph();
-      for (const [index, x] of [[40, -5.5], [41, 4.5]]) {
-        const box = staticBoxes.find((b) => b.x === x && b.z === 14.5);
-        expect(box).toEqual({ x, y: 1, z: 14.5, hx: 0.52, hy: 1, hz: 0.5 });
-        expect(staticBoxes.filter((b) => b !== box && b.y + b.hy > 0 &&
-          Math.abs(b.x - x) < b.hx + 0.52 && Math.abs(b.z - 14.5) < b.hz + 0.5)).toHaveLength(0);
-
-        const anchor = cabinetAnchors[index];
-        expect(anchor.slotId).toBe(`cabinet_${index}`);
-        expect(anchor.position.x).toBeCloseTo(x);
-        expect(anchor.position.z).toBeCloseTo(13.32);
-        const distance = (n: { x: number; z: number }) =>
-          Math.hypot(n.x - anchor.position.x, n.z - anchor.position.z);
-        const nearest = graph.reduce((best, n) => (distance(n) < distance(best) ? n : best));
-        expect(interactables.canWalk(nearest, anchor.position), anchor.slotId).toBe(true);
-      }
-      expect(staticBoxes.filter((b) => b.hx === 1.02 && b.hz === 0.34 && b.z === 14.5)).toHaveLength(0);
-      graph.forEach((node, i) => {
-        for (const j of node.neighbors) {
-          expect(interactables.canWalk(node, graph[j]), `edge ${i} -> ${j}`).toBe(true);
         }
       });
     } finally {
@@ -1889,14 +1856,15 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('V3A guard nav: 49 nodes with restroom common areas, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
+  it('V3A guard nav: 51 nodes with restroom common areas and the V3B2 closet, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables } = await buildArcade();
       const guard = createGuardNavigationGraph();
       const arcade = createArcadeNavigationGraph();
       const customer = createCustomerNavigationGraph();
-      expect(guard).toHaveLength(49);
+      // 37 arcade + 12 restroom common-area nodes + the maintenance closet's 2 (V3B2).
+      expect(guard).toHaveLength(51);
       expect(guard.some(n => 'stallId' in n)).toBe(false);
       for (let i = 0; i < 37; i++) {
         expect(guard[i].x).toBe(arcade[i].x);
@@ -1906,7 +1874,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       // Every customer common-area restroom node is a guard node with its zone tag.
       const common = customer.slice(37).filter(n => !n.stallId);
       expect(common).toHaveLength(12);
-      expect(guard.slice(37).map(n => [n.x, n.z, n.zone])).toEqual(common.map(n => [n.x, n.z, n.zone]));
+      expect(guard.slice(37, 49).map(n => [n.x, n.z, n.zone])).toEqual(common.map(n => [n.x, n.z, n.zone]));
+      expect(guard.slice(49).every(n => n.zone === undefined && n.z < -21)).toBe(true);
       expect(guard.filter(n => n.zone === 'west_restroom')).toHaveLength(6);
       expect(guard.filter(n => n.zone === 'south_restroom')).toHaveLength(6);
       guard.forEach((n, i) => {
@@ -2516,7 +2485,11 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       state.jobs = jobs;
 
       expect(aim(spill, [spill.x, spill.z - 1.5])).toEqual(
-        { id: 'spill_0', prompt: '[Hold E] Clean spill (Job)', actionable: true });
+        { id: 'spill_0', prompt: '[Hold F] Mop spill (Job) — Needs the Mop', actionable: false });
+      const player = state.players[LOCAL_PLAYER_ID];
+      state.players = { ...state.players, [LOCAL_PLAYER_ID]: { ...player, staff: { ...player.staff, mop: true } } };
+      expect(aim(spill, [spill.x, spill.z - 1.5])).toEqual(
+        { id: 'spill_0', prompt: '[Hold F] Mop spill (Job)', actionable: true });
       expect(aim({ ...glass, y: glass.y + 0.06 }, [glass.x, glass.z - 1.4])).toEqual(
         { id: 'glass_0_1', prompt: '[E] Pick up glass (Job)', actionable: true });
       expect(trayAim()).toEqual({ id: 'glasses_return', prompt: 'Return glasses here (0/3)', actionable: false });

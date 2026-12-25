@@ -12,6 +12,10 @@ export class MoneyWheelView extends CasinoDock<MoneyWheelState, MoneyWheelViewCa
 
   protected animation() { return 'Spinning…'; }
 
+  protected cue(_prev: MoneyWheelState, next: MoneyWheelState, wasBusy: boolean, busy: boolean) {
+    this.cueReveal(next, wasBusy, busy, () => this.sound.playChip());
+  }
+
   protected render(state: MoneyWheelState) {
     if (state.phase === 'resolved') {
       this.result(`Landed on ${state.landedTier}× · ${state.won ? 'You win' : 'Miss'}`, state.payoutCents);

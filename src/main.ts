@@ -87,7 +87,15 @@ import { ALL_JOBS_BONUS_QUIP, buildJobBoardView, deliveryToast } from './ui/jobB
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
-import { buildInventoryView, stallChangeHint } from './ui/inventoryModel';
+import {
+  PANEL_NO_ACCESS_TOAST,
+  cabinetPromptLines,
+  panelHoldOutcome,
+  workTargetFor,
+  type PromptLine,
+} from './cabinetActions';
+import { TOOL_LABELS, carriedTools } from './sim/equipment';
+import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
   DEFAULT_KEY_BINDINGS,
@@ -112,6 +120,7 @@ import {
   escortBearingRad,
   escortBlockedToast,
   clockOutConfirm,
+  finedEquipment,
   confiscationToast,
   escortCabinetPrompt,
   escortObjectiveText,
@@ -129,6 +138,17 @@ import {
   tamperSuccessToast,
   type StealthOverlay,
 } from './stealthFlow';
+import {
+  REPORT_WITNESS_TOAST,
+  clearReports,
+  dropReports,
+  reporterDestination,
+  rerouteReporters,
+  queueReport,
+  stepReports,
+  tamperReported,
+  type PendingReport,
+} from './reporters';
 import { BlackjackTable3D } from './world/blackjackTable3d';
 import {
   isCasinoWarSeatId,
@@ -146,8 +166,8 @@ import {
   isRouletteBetId,
   isRouletteSeatId,
   isSlotInteractableId,
-  isStallMirrorId,
-  getStallMirrorHit,
+  isToolSpotId,
+  toolSpotTool,
   parseDiceBetId,
   parseRouletteBetId,
   type BlackjackSeatId,
@@ -163,6 +183,7 @@ import { STALL_DOOR_PLAYER_CLEAR_M, StallOccupancy, type StallDoorId } from './w
 import { RouletteTable3D } from './world/rouletteTable3d';
 import { ArcadeWorld, isGuardOpenableDoor } from './world/scene';
 import { tvFeed } from './world/tvContent';
+import { buildLoungeSlides, type LoungeSlide } from './world/loungeTvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
 
@@ -223,20 +244,20 @@ const MINIGAME_FACTORIES: Record<MachineId, MinigameFactory> = {
     new StackAttackMinigame(sound, onComplete),
   laser_dodge: (sound, onComplete) => new LaserDodgeMinigame(sound, onComplete),
   pong_blitz: (sound, onComplete) => new PongBlitzMinigame(sound, onComplete),
-  asteroids: (_sound, onComplete) => new AsteroidsMinigame(onComplete),
-  flappy_neon: (_sound, onComplete) => new FlappyNeonMinigame(onComplete),
-  pac_maze: (_sound, onComplete) => new PacMazeMinigame(onComplete),
-  crossy_lane: (_sound, onComplete) => new CrossyLaneMinigame(onComplete),
-  missile_command: (_sound, onComplete) =>
-    new MissileCommandMinigame(onComplete),
-  reaction_rush: (_sound, onComplete) => new ReactionRushMinigame(onComplete),
-  dino_runner: (_sound, onComplete) => new DinoRunnerMinigame(onComplete),
-  memory_matrix: (_sound, onComplete) => new MemoryMatrixMinigame(onComplete),
-  target_gallery: (_sound, onComplete) => new TargetGalleryMinigame(onComplete),
-  rhythm_beat: (_sound, onComplete) => new RhythmBeatMinigame(onComplete),
-  pinball_blitz: (_sound, onComplete) => new PinballBlitzMinigame(onComplete),
-  air_hockey: (_sound, onComplete) => new AirHockeyMinigame(onComplete),
-  centipede_zap: (_sound, onComplete) => new CentipedeZapMinigame(onComplete),
+  asteroids: (sound, onComplete) => new AsteroidsMinigame(sound, onComplete),
+  flappy_neon: (sound, onComplete) => new FlappyNeonMinigame(sound, onComplete),
+  pac_maze: (sound, onComplete) => new PacMazeMinigame(sound, onComplete),
+  crossy_lane: (sound, onComplete) => new CrossyLaneMinigame(sound, onComplete),
+  missile_command: (sound, onComplete) =>
+    new MissileCommandMinigame(sound, onComplete),
+  reaction_rush: (sound, onComplete) => new ReactionRushMinigame(sound, onComplete),
+  dino_runner: (sound, onComplete) => new DinoRunnerMinigame(sound, onComplete),
+  memory_matrix: (sound, onComplete) => new MemoryMatrixMinigame(sound, onComplete),
+  target_gallery: (sound, onComplete) => new TargetGalleryMinigame(sound, onComplete),
+  rhythm_beat: (sound, onComplete) => new RhythmBeatMinigame(sound, onComplete),
+  pinball_blitz: (sound, onComplete) => new PinballBlitzMinigame(sound, onComplete),
+  air_hockey: (sound, onComplete) => new AirHockeyMinigame(sound, onComplete),
+  centipede_zap: (sound, onComplete) => new CentipedeZapMinigame(sound, onComplete),
 };
 
 function createMinigame(
@@ -287,6 +308,7 @@ export function createLounge(
   read: () => GameState,
   act: (action: Action) => GameState,
   onExit: () => void,
+  sound: SoundManager,
 ) {
   const playerId = LOCAL_PLAYER_ID;
   const { moneyWheel, casinoWar, monte, plinko } = fixtures;
@@ -308,7 +330,9 @@ export function createLounge(
         moneyWheel.spinToSegment(wheel.landedSegmentIndex!);
         break;
       case 'PLINKO_DROP':
-        board.dropChip(action.column, drop.path, drop.bucketIndex!);
+        // The `active` check keeps the skip-to-the-end on leaving the table silent.
+        board.dropChip(action.column, drop.path, drop.bucketIndex!, undefined,
+          () => { if (active) sound.playPegTick(); });
         break;
       case 'MONTE_START':
         monte.startShuffle(cups.initialCup!, cups.swaps, cups.winningCup!);
@@ -327,16 +351,19 @@ export function createLounge(
 
   const views = {
     money_wheel: new MoneyWheelView({
+      sound,
       onExit,
       onSpin: (tier, betCents) => play({ type: 'MONEY_WHEEL_SPIN', playerId, tier, betCents }),
       onReset: () => play({ type: 'MONEY_WHEEL_RESET', playerId }),
     }),
     plinko: new PlinkoView({
+      sound,
       onExit,
       onDrop: (column, betCents) => play({ type: 'PLINKO_DROP', playerId, column, betCents }),
       onReset: () => play({ type: 'PLINKO_RESET', playerId }),
     }),
     casino_war: new CasinoWarView({
+      sound,
       onExit,
       onDeal: betCents => play({ type: 'CASINO_WAR_BET', playerId, betCents }),
       onSurrender: () => play({ type: 'CASINO_WAR_SURRENDER', playerId }),
@@ -344,12 +371,14 @@ export function createLounge(
       onReset: () => play({ type: 'CASINO_WAR_RESET', playerId }),
     }),
     three_card_monte: new MonteView({
+      sound,
       onExit,
       onStart: betCents => play({ type: 'MONTE_START', playerId, betCents }),
       onPick: cupIndex => play({ type: 'MONTE_PICK', playerId, cupIndex }),
       onReset: () => play({ type: 'MONTE_RESET', playerId }),
     }),
     scratch_off: new ScratchOffView({
+      sound,
       onExit,
       onBuy: tierId => play({ type: 'SCRATCH_BUY', playerId, tierId }),
       onReveal: panelIndex => play({ type: 'SCRATCH_REVEAL', playerId, panelIndex }),
@@ -392,7 +421,11 @@ export function createLounge(
     },
     update(dt: number) {
       if (!maskedPlayer) return;
+      const segment = moneyWheel.getCurrentSegmentIndex();
       moneyWheel.update(dt);
+      if (active === 'money_wheel' && moneyWheel.getCurrentSegmentIndex() !== segment) {
+        sound.playWheelTick();
+      }
       board.update(dt);
       monte.update(dt);
       if (!animating()) {
@@ -495,6 +528,7 @@ async function bootstrap(): Promise<void> {
   const rouletteView = new RouletteView(sound);
   const slotsView = new SlotsView(sound);
   const baccaratView = new BaccaratView({
+    sound,
     onBet: (target: BaccaratBetTarget, betCents: number) => {
       if (state.phase !== 'shift') return;
       const prevPhase = state.players[LOCAL_PLAYER_ID]?.baccarat.phase;
@@ -507,15 +541,8 @@ async function bootstrap(): Promise<void> {
       const player = state.players[LOCAL_PLAYER_ID];
       if (!player) return;
       world?.getBaccaratTable().syncHand(player.baccarat);
-      if (prevPhase === 'betting' && player.baccarat.phase === 'resolved') {
-        if (player.baccarat.payoutCents > player.baccarat.betCents) {
-          sound.playWin();
-        } else if (player.baccarat.payoutCents === player.baccarat.betCents) {
-          sound.playCoinInsert();
-        } else {
-          sound.playLose();
-        }
-      } else {
+      // The view sounds the deal and its result; this is only the refusal beep.
+      if (prevPhase !== 'betting' || player.baccarat.phase !== 'resolved') {
         sound.playLose();
       }
       baccaratView.update(player.baccarat, player.cashCents);
@@ -534,6 +561,7 @@ async function bootstrap(): Promise<void> {
     },
   });
   const diceView = new DiceView({
+    sound,
     onRoll: (target: DiceBetTarget, betCents: number) => {
       if (state.phase !== 'shift') return;
       const diceTable = world?.getDiceTable();
@@ -563,18 +591,12 @@ async function bootstrap(): Promise<void> {
         return;
       }
 
-      sound.playCoinInsert();
       const rolledDice = updatedPlayer.highLowDice.dice;
       if (diceTable) {
         diceTable.startRoll(rolledDice, () => {
           if (mode !== 'high_low_dice') return;
           const latestPlayer = state.players[LOCAL_PLAYER_ID];
           if (!latestPlayer) return;
-          if (latestPlayer.highLowDice.won) {
-            sound.playWin();
-          } else {
-            sound.playLose();
-          }
           diceView.update(
             latestPlayer.highLowDice,
             latestPlayer.cashCents,
@@ -590,11 +612,6 @@ async function bootstrap(): Promise<void> {
           true,
         );
       } else {
-        if (updatedPlayer.highLowDice.won) {
-          sound.playWin();
-        } else {
-          sound.playLose();
-        }
         diceView.update(
           updatedPlayer.highLowDice,
           updatedPlayer.cashCents,
@@ -621,6 +638,9 @@ async function bootstrap(): Promise<void> {
   let state: GameState = createInitialState();
   let mode: AppMode = 'title';
   let currentHit: InteractableHit | null = null;
+  /** What the wall job board last drew from: its view is rebuilt only when these change. */
+  let boardJobs: GameState['jobs'] | null = null;
+  let boardAssignment: GameState['machineSlotAssignment'] | null = null;
   let activeMinigame: MinigameController | null = null;
   let activeMachineId: MachineId | null = null;
   let activeCabinetSlotId: MachineSlotInteractableId | null = null;
@@ -687,15 +707,31 @@ async function bootstrap(): Promise<void> {
   } | null = null;
   const npcPockets = new PocketCache();
   let pickpocketTarget: { id: string; distracted: boolean } | null = null;
+  /** Spec 4.4: tamper witnesses walking to Security. */
+  let pendingReports: PendingReport[] = clearReports();
   let eKeyHeld = false;
+  /** The work (F) and skim (G) keys, for their holds. */
+  let workKeyHeld = false;
+  let skimKeyHeld = false;
   const keyStorage = typeof localStorage === 'undefined' ? null : localStorage;
   let keyBindings: KeyBindings = loadKeyBindings(keyStorage);
   // V3B cabinet panel: a tap plays, a 0.6 s hold opens the panel, and a
   // chosen action arms its own hold, which fills while E is held on it.
+  // V3B2: F (unjam) and G (skim) arm the same kind of hold on their own key,
+  // which disarms as soon as that key is released.
   const panelPress = new TapOrHold();
   const panelMenu = new PanelMenu((code) => matchesAction(keyBindings, 'interact', code));
-  let armedAction: { kind: PanelActionKind; hitId: string; target: PanelTarget; hold: HoldToAct } | null = null;
-  /** Drops a pending tap/hold press, any armed panel action and a spill hold. */
+  type HoldKey = 'interact' | 'work' | 'skim';
+  let armedAction: {
+    kind: PanelActionKind;
+    hitId: string;
+    target: PanelTarget;
+    hold: HoldToAct;
+    key: HoldKey;
+  } | null = null;
+  const holdKeyDown = (key: HoldKey): boolean =>
+    key === 'interact' ? eKeyHeld : key === 'work' ? workKeyHeld : skimKeyHeld;
+  /** Drops a pending tap/hold press, any armed panel/F/G action and a spill hold. */
   const clearPanelInput = (): void => {
     panelPress.cancel();
     armedAction = null;
@@ -930,6 +966,8 @@ async function bootstrap(): Promise<void> {
     if (next === keyBindings) return;
     keyBindings = next;
     eKeyHeld = false;
+    workKeyHeld = false;
+    skimKeyHeld = false;
     saveKeyBindings(keyStorage, keyBindings);
     world?.setKeyBindings(keyBindings);
     pauseMenu.setKeyBindings(keyBindings);
@@ -1000,16 +1038,16 @@ async function bootstrap(): Promise<void> {
     if (prize) {
       sound.playWin();
       hud.showToast(
-        `PRIZE CLAW: Unlocked ${DISGUISES[prize].icon} ${DISGUISES[prize].name}! Change into it inside any restroom stall.`,
+        `PRIZE CLAW: Unlocked ${DISGUISES[prize].icon} ${DISGUISES[prize].name}! Change into it inside any restroom.`,
         5500,
       );
       if (!disguiseTipShown) {
         disguiseTipShown = true;
         window.setTimeout(() => {
-          const interact = keyLabel(keyBindings.interact);
+          const change = keyLabel(keyBindings.changeDisguise);
           const inventory = keyLabel(keyBindings.inventory);
           hud.showToast(
-            `New disguise! Step into any restroom stall and press [${interact}] or open your Inventory [${inventory}] to change.`,
+            `New disguise! Step into any restroom and press [${change}] or open your Inventory [${inventory}] to change.`,
             7000,
           );
         }, 5600);
@@ -1045,7 +1083,6 @@ async function bootstrap(): Promise<void> {
     if (outcome.alertGuards) guards?.alert(eye);
     if (outcome.busted) {
       npcManager?.turnToward(npcId, eye);
-      sound.playLose();
       hud.showToast('BUSTED! "HEY! THIEF!" Your outfit is now Wanted by Security.', 4500);
       return;
     }
@@ -1053,10 +1090,10 @@ async function bootstrap(): Promise<void> {
     const ticketLoot = state.tickets - before.tickets;
     const loot = cashLoot > 0 ? `$${(cashLoot / 100).toFixed(2)}` : `${ticketLoot} Tickets`;
     if (witnessed) {
-      sound.playLose();
+      // The overlay's coin sound has just started; the sting follows it.
+      sound.playLose(0.15);
       hud.showToast(`Lifted ${loot}... but someone saw you! Security has your description.`, 4500);
     } else {
-      sound.playCoinInsert();
       hud.showToast(`Lifted ${loot} without a trace.`, 3000);
     }
   };
@@ -1070,6 +1107,7 @@ async function bootstrap(): Promise<void> {
       'pickpocket',
       null,
       (finish) => new PickpocketMinigame(
+        sound,
         { pocket, distracted, stickyFingersLevel: state.upgrades.sticky_fingers },
         finish,
       ),
@@ -1092,9 +1130,8 @@ async function bootstrap(): Promise<void> {
 
   const settleWardrobe = (disguiseId: DisguiseId): void => {
     if (!world) return;
-    // Re-check privacy at selection time.
-    const stall = world.getPlayerStallState(world.getPlayerPosition());
-    if (!stall.insideStall) return;
+    // Re-check the restroom at selection time.
+    if (!world.getPlayerRestroom(world.getPlayerPosition())) return;
     const eye = world.getCamera().position.clone();
     const witnessId = findCustomerWitness(eye);
     const outcome = stallChangeOutcome({
@@ -1124,9 +1161,10 @@ async function bootstrap(): Promise<void> {
 
   const openWardrobe = (): void => {
     if (!world || state.phase !== 'shift') return;
-    const stall = world.getPlayerStallState(world.getPlayerPosition());
+    const pos = world.getPlayerPosition();
     const player = state.players[LOCAL_PLAYER_ID];
-    if (!stall.insideStall || !player) return;
+    if (!world.getPlayerRestroom(pos) || !player) return;
+    const stall = world.getPlayerStallState(pos);
     const eye = world.getCamera().position.clone();
     const witnessed =
       (guards?.hasLineOfSight(eye) ?? false) || findCustomerWitness(eye) !== null;
@@ -1137,7 +1175,12 @@ async function bootstrap(): Promise<void> {
       (finish) => ({
         mount: (container) => wardrobeModal.mount(
           container,
-          { wardrobe: player.wardrobe, doorOpen: !stall.doorClosed, witnessed },
+          {
+            wardrobe: player.wardrobe,
+            inStall: stall.insideStall,
+            doorOpen: !stall.insideStall || !stall.doorClosed,
+            witnessed,
+          },
           finish,
         ),
         handleEscape: () => wardrobeModal.handleEscape(),
@@ -1151,14 +1194,13 @@ async function bootstrap(): Promise<void> {
 
   /**
    * Inventory (I): items, worn outfit and disguise collection. Equipping is
-   * only offered inside a stall and settles through `settleWardrobe`, so the
-   * privacy and witness rules match the E wardrobe exactly.
+   * only offered in a restroom and settles through `settleWardrobe`, so the
+   * witness rules match the Change Disguise wardrobe exactly.
    */
   const openInventory = (): void => {
     if (mode !== 'walking' || !world) return;
-    const stall = world.getPlayerStallState(world.getPlayerPosition());
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, {
-      insideStall: stall.insideStall,
+      insideRestroom: world.getPlayerRestroom(world.getPlayerPosition()) !== null,
       pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
     });
     sound.playUiClick();
@@ -1166,7 +1208,7 @@ async function bootstrap(): Promise<void> {
       'inventory',
       null,
       (finish) => ({
-        mount: (container) => inventoryModal.mount(container, view, finish),
+        mount: (container) => inventoryModal.mount(container, view, keyLabel(keyBindings.inventory), finish),
         handleEscape: () => inventoryModal.handleEscape(),
         unmount: () => inventoryModal.unmount(),
       }),
@@ -1213,13 +1255,18 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  const hasPanelTools = (): boolean => {
-    const staff = state.players[LOCAL_PLAYER_ID]?.staff;
-    return !!staff && (staff.cabinetKey || staff.toolkit);
-  };
-
   /** A customer is playing this cabinet: no panel, and an armed action disarms. */
   const isBusyCabinet = (hitId: string): boolean => npcManager?.getOccupiedMachines().has(hitId) ?? false;
+
+  /** A customer is playing this cabinet: say so and refuse (true). */
+  const refuseBusyCabinet = (hitId: string): boolean => {
+    if (!isBusyCabinet(hitId)) return false;
+    const target = panelTargetFor(hitId);
+    const machineId = target?.kind === 'cabinet' ? state.machineSlotAssignment[target.slot] : null;
+    sound.playLose();
+    hud.showToast(`${machineId ? MACHINES[machineId].name : 'Cabinet'} — Machine in Use!`, 2500);
+    return true;
+  };
 
   /** The current menu entry for an armed action; undefined means disarm. */
   const livePanelEntry = (hitId: string, target: PanelTarget, kind: PanelActionKind, onTarget: boolean) =>
@@ -1235,13 +1282,17 @@ async function bootstrap(): Promise<void> {
     const target = panelTargetFor(hitId);
     if (!target || mode !== 'walking' || state.phase !== 'shift' || escort) return;
     const machineId = target.kind === 'cabinet' ? state.machineSlotAssignment[target.slot] : null;
-    if (isBusyCabinet(hitId)) {
+    if (refuseBusyCabinet(hitId)) return;
+    const staff = state.players[LOCAL_PLAYER_ID]?.staff;
+    if (!staff) return;
+    // No Cabinet Key and no Override Card: the panel stays shut (and nothing plays).
+    if (panelHoldOutcome(staff) === 'no-access') {
       sound.playLose();
-      hud.showToast(`${machineId ? MACHINES[machineId].name : 'Cabinet'} — Machine in Use!`, 2500);
+      hud.showToast(PANEL_NO_ACCESS_TOAST, 3500);
       return;
     }
     const entries = panelEntries(state, LOCAL_PLAYER_ID, target);
-    if (entries.length === 0 || !hasPanelTools()) {
+    if (entries.length === 0) {
       sound.playLose();
       hud.showToast(target.kind === 'claw' ? "JAMMED — someone's been assigned to fix it." : 'OUT OF ORDER', 2500);
       return;
@@ -1265,11 +1316,86 @@ async function bootstrap(): Promise<void> {
         if (entry?.kind === 'repair' && target.kind === 'cabinet') {
           jobActions.openRepair(target.slot);
         } else if (entry?.enabled) {
-          armedAction = { kind: entry.kind, hitId, target, hold: new HoldToAct(entry.holdSeconds) };
+          armedAction = { kind: entry.kind, hitId, target, hold: new HoldToAct(entry.holdSeconds), key: 'interact' };
         }
       },
     );
   };
+
+  /** Arms a hold on `key` for this panel entry; a disabled one toasts its reason. */
+  const armKeyHold = (hitId: string, target: PanelTarget, kind: PanelActionKind, key: HoldKey): void => {
+    if (refuseBusyCabinet(hitId)) return;
+    const entry = panelEntries(state, LOCAL_PLAYER_ID, target).find((e) => e.kind === kind);
+    if (!entry) return;
+    if (!entry.enabled) {
+      sound.playLose();
+      if (entry.reason) hud.showToast(entry.reason, 2500);
+      return;
+    }
+    panelPress.cancel();
+    armedAction = { kind, hitId, target, hold: new HoldToAct(entry.holdSeconds), key };
+  };
+
+  /** `F`: the legitimate job on what is aimed at; nothing where there is no job. */
+  const startWork = (hitId: InteractableId): void => {
+    const target = workTargetFor(state, hitId);
+    if (!target) return;
+    if (target.kind === 'collect' && refuseBusyCabinet(hitId)) return;
+    // Repair and collect happen here; mop fills in the tick while F stays down.
+    if (!jobActions.work(target) || target.kind !== 'unjam') return;
+    armKeyHold(hitId, { kind: 'claw', claw: target.claw }, 'unjam', 'work');
+  };
+
+  /** The guard nearest to (x, z) in a straight line, or null with no guards. */
+  const nearestGuardXZ = (x: number, z: number): { x: number; z: number } | null => {
+    let nearest: { x: number; z: number } | null = null;
+    let best = Infinity;
+    for (const guard of guards?.getAgents() ?? []) {
+      const distance = Math.hypot(guard.x - x, guard.z - z);
+      if (distance < best) {
+        best = distance;
+        nearest = guard;
+      }
+    }
+    return nearest;
+  };
+
+  /** A reporter's distance to its nearest guard, for stepReports. */
+  const reporterGuardDistance = (npcId: string): number | null => {
+    const npc = npcManager?.getAgent(npcId);
+    const guard = npc ? nearestGuardXZ(npc.x, npc.z) : null;
+    return npc && guard ? Math.hypot(guard.x - npc.x, guard.z - npc.z) : null;
+  };
+
+  /**
+   * Spec 4.4: witness `npcId` walks to the nearest guard to report the outfit
+   * worn now; it lands in stepPendingReports. False (nothing queued) when the
+   * NPC cannot set off.
+   */
+  const startReporter = (npcId: string, eye: Vector3): boolean => {
+    const outfit = state.players[LOCAL_PLAYER_ID]?.wardrobe.equipped;
+    const npc = npcManager?.getAgent(npcId);
+    if (!outfit || !npc || !npcManager) return false;
+    const destination = reporterDestination(npc, guards?.getAgents() ?? []) ?? { x: npc.x, z: npc.z };
+    if (!npcManager.startReport(npcId, destination)) return false;
+    pendingReports = queueReport(pendingReports, npcId, outfit, { x: eye.x, z: eye.z });
+    return true;
+  };
+
+  /** Ages reports in flight; a landed one flags its outfit and sends the guards to the scene. */
+  const stepPendingReports = (dt: number): void => {
+    const { pending, landed } = stepReports(pendingReports, dt, reporterGuardDistance);
+    pendingReports = pending;
+    for (const report of landed) {
+      applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID, outfit: report.outfit });
+      guards?.alert(report.at);
+      npcManager?.endReport(report.npcId);
+    }
+    if (npcManager) rerouteReporters(pending, npcManager, guards?.getAgents() ?? []);
+  };
+
+  /** Shift end, run restart or a catch: reports in flight never land. */
+  const cancelReporter = (npcId: string): void => npcManager?.cancelReport(npcId);
 
   /** A finished tamper hold: the one-rule witness check runs only if the sim took the action. */
   const settleTamper = (tamper: TamperAction, slot: number): void => {
@@ -1284,13 +1410,19 @@ async function bootstrap(): Promise<void> {
       return;
     }
     const witnessId = findCustomerWitness(eye);
-    const outcome = tamperOutcome(legitimate, witnessId !== null || (guards?.hasLineOfSight(eye) ?? false));
+    const guardSees = guards?.hasLineOfSight(eye) ?? false;
+    // A customer alone walks off to report. A guard's line of sight is
+    // immediate, as is a witness that cannot set off (the instant rule).
+    const reported = witnessId !== null && tamperReported(legitimate, guardSees, true) &&
+      startReporter(witnessId, eye);
+    const outcome = tamperOutcome(legitimate, guardSees || (witnessId !== null && !reported));
     if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
     if (outcome.alertGuards) guards?.alert(eye);
     if (outcome.markWanted && witnessId) npcManager?.turnToward(witnessId, eye);
-    if (outcome.toast) {
+    const warning = outcome.toast ?? (reported ? REPORT_WITNESS_TOAST : null);
+    if (warning) {
       sound.playLose();
-      hud.showToast(`${success} ${outcome.toast}`, 4500);
+      hud.showToast(`${success} ${warning}`, 4500);
     } else {
       if (tamper === 'pull') sound.playTicketPayout();
       else sound.playCoinInsert();
@@ -1396,18 +1528,20 @@ async function bootstrap(): Promise<void> {
     const cashBefore = player.cashCents;
     const ticketsBefore = state.tickets;
     const jobCashBefore = player.staff.jobCashCents;
+    const toolsBefore = carriedTools(player.staff);
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
     if (!caught?.crime.shakedownActive) {
       guards.clearPursuit();
       return;
     }
-    // A catch drops any armed panel action, whether or not an escort follows.
+    // A catch drops any armed panel action and any report in flight, whether or not an escort follows.
     clearPanelInput();
+    pendingReports = dropReports(pendingReports, cancelReporter);
     const returnedCash = cashBefore - caught.cashCents;
     const returnedTickets = ticketsBefore - state.tickets;
     sound.playLose();
-    const confiscated = confiscationToast(returnedCash, returnedTickets, jobCashBefore);
+    const confiscated = confiscationToast(returnedCash, returnedTickets, jobCashBefore, toolsBefore);
     if (confiscated) hud.showToast(confiscated, 5000);
     // The nearest cabinet by the guards' walking distance.
     const playerPos = world.getPlayerPosition();
@@ -1484,6 +1618,7 @@ async function bootstrap(): Promise<void> {
     forfeitEscort();
     pickpocketHold.cancel();
     clearPanelInput();
+    pendingReports = dropReports(pendingReports, cancelReporter);
     clockOutWarnedAt = null;
     pickpocketTarget = null;
     guards?.clearPursuit();
@@ -1609,6 +1744,7 @@ async function bootstrap(): Promise<void> {
     forfeitEscort();
     pickpocketHold.cancel();
     clearPanelInput();
+    pendingReports = dropReports(pendingReports, cancelReporter);
     clockOutWarnedAt = null;
     pickpocketTarget = null;
     unmountActiveMinigame();
@@ -1807,7 +1943,7 @@ async function bootstrap(): Promise<void> {
   ];
   blackjackTable3d = blackjackTables[0];
   const fixtures = world.casinoFixtures;
-  const lounge = createLounge(fixtures, minigameContainer, () => state, applyAction, () => closeLounge());
+  const lounge = createLounge(fixtures, minigameContainer, () => state, applyAction, () => closeLounge(), sound);
 
   function teardownLounge() {
     setPlayerSeat(null);
@@ -1833,7 +1969,8 @@ async function bootstrap(): Promise<void> {
     world.getCabinetAnchors(),
     world.getLoanSharkObject(),
   );
-  npcCasino = { occupancy: seatOccupancy, spots: world.getCasinoSeatSpots() };
+  // Spec 4.8: the bar stools and lounge couch seats share the casino seat machinery.
+  npcCasino = { occupancy: seatOccupancy, spots: [...world.getCasinoSeatSpots(), ...world.getBarSeatSpots()] };
   await syncDailyCabinetLayout();
   guards = await SecurityGuardManager.create(
     world.getScene(),
@@ -1995,6 +2132,8 @@ async function bootstrap(): Promise<void> {
 
   // Global keyboard handler for Esc and E interactions
   window.addEventListener('keyup', (event: KeyboardEvent) => {
+    if (matchesAction(keyBindings, 'work', event.code)) workKeyHeld = false;
+    if (matchesAction(keyBindings, 'skim', event.code)) skimKeyHeld = false;
     if (!matchesAction(keyBindings, 'interact', event.code)) return;
     eKeyHeld = false;
     // Key-up under 0.6 s on the pressed cabinet is a tap: play it, exactly once.
@@ -2005,11 +2144,15 @@ async function bootstrap(): Promise<void> {
   });
   window.addEventListener('blur', () => {
     eKeyHeld = false;
+    workKeyHeld = false;
+    skimKeyHeld = false;
   });
 
   window.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.repeat) return;
     if (matchesAction(keyBindings, 'interact', event.code)) eKeyHeld = true;
+    if (matchesAction(keyBindings, 'work', event.code)) workKeyHeld = true;
+    if (matchesAction(keyBindings, 'skim', event.code)) skimKeyHeld = true;
 
     if (event.key === 'Escape') {
       clearPanelInput();
@@ -2123,6 +2266,29 @@ async function bootstrap(): Promise<void> {
       }
     }
 
+    if (matchesAction(keyBindings, 'changeDisguise', event.code)) {
+      // No outfit changes while Security walks you to the machine.
+      if (mode !== 'walking' || escort || !world || state.phase !== 'shift') return;
+      event.preventDefault();
+      if (world.getPlayerRestroom(world.getPlayerPosition())) openWardrobe();
+      else hud.showToast(INVENTORY_EQUIP_HINT, 2500);
+      return;
+    }
+
+    const work = matchesAction(keyBindings, 'work', event.code);
+    if (work || matchesAction(keyBindings, 'skim', event.code)) {
+      // F and G act only on what is aimed at while walking a shift, never escorted.
+      if (mode !== 'walking' || escort || state.phase !== 'shift' || !currentHit) return;
+      event.preventDefault();
+      const hitId = currentHit.id;
+      if (work) {
+        startWork(hitId);
+      } else if (isMachineSlotId(hitId)) {
+        armKeyHold(hitId, { kind: 'cabinet', slot: slotNumber(hitId) }, 'skim', 'skim');
+      }
+      return;
+    }
+
     if (!matchesAction(keyBindings, 'interact', event.code)) return;
     // A pickpocket target is acted on by holding E (see tick), not by a tap.
     if (mode !== 'walking' || pickpocketTarget || !currentHit) return;
@@ -2144,18 +2310,13 @@ async function bootstrap(): Promise<void> {
     }
 
     // E on an armed panel action's target fills its hold (see tick).
-    if (armedAction?.hitId === hitId) return;
+    if (armedAction?.key === 'interact' && armedAction.hitId === hitId) return;
 
     // A customer holds this casino seat: the player can never take it.
     if (seatOccupancy.takenIds().has(hitId)) return;
 
     // Spills, glasses and the return tray (a spill's hold fills in the tick).
     if (jobActions.interact(hitId)) return;
-
-    if (isStallMirrorId(hitId)) {
-      openWardrobe();
-      return;
-    }
 
     if (isClawMachineId(hitId)) {
       if (state.phase !== 'shift') return;
@@ -2184,7 +2345,7 @@ async function bootstrap(): Promise<void> {
         'claw_machine',
         false,
         (finish) => {
-          const game = new ClawMachineMinigame((grabbed) => {
+          const game = new ClawMachineMinigame(sound, (grabbed) => {
             forfeited = !grabbed && !inUpdate;
             finish(grabbed);
           }, Math.random);
@@ -2229,6 +2390,19 @@ async function bootstrap(): Promise<void> {
 
     if (hitId === 'job_board') {
       openJobBoard();
+      return;
+    }
+
+    // Tool spots: take the tool off its spot, or put the carried one back.
+    if (isToolSpotId(hitId)) {
+      if (state.phase !== 'shift') return;
+      const tool = toolSpotTool(hitId);
+      const carried = state.players[LOCAL_PLAYER_ID]?.staff[tool] ?? false;
+      const before = state;
+      const after = applyAction({ type: carried ? 'RETURN_TOOL' : 'TAKE_TOOL', playerId: LOCAL_PLAYER_ID, tool });
+      if (after === before) return;
+      sound.playUiClick();
+      hud.showToast(`${carried ? 'Returned' : 'Took'} the ${TOOL_LABELS[tool]}.`, 2500);
       return;
     }
 
@@ -2280,8 +2454,10 @@ async function bootstrap(): Promise<void> {
           state.tickets >= state.quota ||
           isBankrupt(state, LOCAL_PLAYER_ID)
         ) {
+          const staff = state.players[LOCAL_PLAYER_ID]?.staff;
           const confirm = clockOutConfirm(
-            state.players[LOCAL_PLAYER_ID]?.staff.jobCashCents ?? 0,
+            staff?.jobCashCents ?? 0,
+            finedEquipment(state.tickets, state.quota, staff),
             clockOutWarnedAt,
             performance.now(),
           );
@@ -2330,9 +2506,9 @@ async function bootstrap(): Promise<void> {
           openCabinetPanel(hitId);
           return;
         }
-        // Tap plays on key-up, a 0.6 s hold opens the panel (see tick). A busy
-        // machine, or no Key/Toolkit, offers no panel and plays (or refuses) now.
-        if (hasPanelTools() && !npcManager?.getOccupiedMachines().has(hitId)) {
+        // Tap plays on key-up, a 0.6 s hold opens the panel if the player can
+        // (see tick and openCabinetPanel). A busy machine plays (or refuses) now.
+        if (!npcManager?.getOccupiedMachines().has(hitId)) {
           panelPress.press(hitId);
           return;
         }
@@ -2530,7 +2706,7 @@ async function bootstrap(): Promise<void> {
       if (!rolled?.dice || rolled.total === null) return;
       const [d1, d2] = rolled.dice;
       const { total, payoutCents } = rolled;
-      sound.playCoinInsert();
+      sound.playDiceRoll();
       // Chips stay on the felt until the dice land; syncBets then clears them.
       diceTable.startRoll(rolled.dice, () => {
         diceTable.syncBets(state, LOCAL_PLAYER_ID);
@@ -2667,6 +2843,9 @@ async function bootstrap(): Promise<void> {
   let lastTime = performance.now();
   // Drives the arcade TV card rotation; frozen while paused.
   let tvElapsed = 0;
+  // The lounge TV slides, rebuilt only when the records or the cabinet layout change.
+  let loungeSlides: LoungeSlide[] = [];
+  let loungeSlidesFor: { records: number[]; assignment: GameState['machineSlotAssignment'] } | null = null;
   // The escort's HUD objective line, refreshed each walking frame.
   let escortObjective: { text: string; bearingRad: number | null } | null = null;
 
@@ -2681,22 +2860,25 @@ async function bootstrap(): Promise<void> {
     if (panelPress.update(dt, pressing, hitId) === 'hold' && hitId) openCabinetPanel(hitId);
     if (!armedAction) return null;
     const entry = livePanelEntry(armedAction.hitId, armedAction.target, armedAction.kind, hitId === armedAction.hitId);
-    if (!entry) {
+    const held = holdKeyDown(armedAction.key);
+    // An F or G hold is one continuous press: letting go disarms it.
+    if (!entry || (!held && armedAction.key !== 'interact')) {
       armedAction = null;
       return null;
     }
-    if (armedAction.hold.update(dt, eKeyHeld, armedAction.hitId)) {
+    if (armedAction.hold.update(dt, held, armedAction.hitId)) {
       completeArmedAction();
       return null;
     }
-    return `[Hold E] ${entry.label}`;
+    const token = armedAction.key === 'interact' ? '[Hold E]' : armedAction.key === 'work' ? '[Hold F]' : '[Hold G]';
+    return `${token} ${entry.label}`;
   };
 
   const tick = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
-    // In-stall discoverability hint, set below while walking a shift.
-    let stallHint: string | null = null;
+    // Restroom discoverability hint, set below while walking a shift.
+    let restroomHint: string | null = null;
     // `[Hold E] <action>` while aimed at an armed panel action's target.
     let armedPrompt: string | null = null;
 
@@ -2806,6 +2988,13 @@ async function bootstrap(): Promise<void> {
       world.setCabinetStatus(status.cabinets);
       world.setClawStatus(status.jammedClaws, status.clawJobTargets);
       world.setJobProps(state.jobs);
+      const localStaff = state.players[LOCAL_PLAYER_ID]?.staff;
+      if (localStaff) world.setToolSpots(localStaff);
+      if (state.jobs !== boardJobs || state.machineSlotAssignment !== boardAssignment) {
+        boardJobs = state.jobs;
+        boardAssignment = state.machineSlotAssignment;
+        world.setJobBoardView(buildJobBoardView(state));
+      }
 
       currentHit = world.update(
         dt,
@@ -2825,6 +3014,10 @@ async function bootstrap(): Promise<void> {
       const eye = world.getCamera().position;
       if (guards && (mode === 'walking' || mode === 'cabinet_panel') && state.phase === 'shift') {
         guards.update(dt, eye, isOutfitWanted());
+      }
+      // Reports age on the shift clock (which Pause stops), like the timer above.
+      if (pendingReports.length > 0 && state.phase === 'shift' && mode !== 'pause' && mode !== 'title') {
+        stepPendingReports(dt);
       }
 
       // Escort walk: Pause and overlays freeze the clock; fleeing or the
@@ -2858,14 +3051,13 @@ async function bootstrap(): Promise<void> {
 
       pickpocketTarget = null;
       if (mode === 'walking' && state.phase === 'shift') {
-        const stall = world.getPlayerStallState(world.getPlayerPosition());
+        const inRestroom = world.getPlayerRestroom(world.getPlayerPosition()) !== null;
         const wardrobe = state.players[LOCAL_PLAYER_ID]?.wardrobe;
         const changeHint = wardrobe
-          ? stallChangeHint(stall.insideStall, wardrobe, keyLabel(keyBindings.inventory))
+          ? restroomChangeHint(inRestroom, wardrobe)
           : null;
-        // The inventory is locked during an escort, so no change hint.
-        if (changeHint && !escort) stallHint = changeHint;
-        currentHit = getStallMirrorHit(stall.insideStall ? stall.doorId : null, currentHit);
+        // Outfit changes are locked during an escort, so no change hint.
+        if (changeHint && !escort) restroomHint = formatPrompt(changeHint, keyBindings);
         const crime = state.players[LOCAL_PLAYER_ID]?.crime;
         // No pickpocketing while escorted.
         if (npcManager && crime && !escort && !currentHit?.actionable) {
@@ -2887,7 +3079,7 @@ async function bootstrap(): Promise<void> {
       armedPrompt = updatePanelHolds(dt);
       jobActions.updateSpillHold(
         dt,
-        eKeyHeld && mode === 'walking' && !escort,
+        workKeyHeld && mode === 'walking' && !escort,
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
       rouletteTable3d?.setHighlightedBetId(
@@ -2896,7 +3088,14 @@ async function bootstrap(): Promise<void> {
       world.getDiceTable().setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
-      if (mode !== 'pause' && mode !== 'title') tvElapsed += dt;
+      const tvDt = mode !== 'pause' && mode !== 'title' ? dt : 0;
+      tvElapsed += tvDt;
+      if (loungeSlidesFor?.records !== state.cabinetRecords ||
+        loungeSlidesFor.assignment !== state.machineSlotAssignment) {
+        loungeSlides = buildLoungeSlides(state);
+        loungeSlidesFor = { records: state.cabinetRecords, assignment: state.machineSlotAssignment };
+      }
+      world.updateLoungeTv(tvDt, loungeSlides);
       world.setTvFeed(tvFeed(state, LOCAL_PLAYER_ID, {
         pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
         escorted: escort !== null,
@@ -2919,6 +3118,17 @@ async function bootstrap(): Promise<void> {
           (world && !world.isPointerLocked() ? 'Click to look around' : null)
         : null;
     const promptText = rawPrompt === null ? null : formatPrompt(rawPrompt, keyBindings);
+    // V3B2: a cabinet's panel, job and skim lines sit under its play pill.
+    const cabinetHit = mode === 'walking' && state.phase === 'shift' && !escort && !pickpocketTarget &&
+      armedPrompt === null && currentHit && isMachineSlotId(currentHit.id) && !isBusyCabinet(currentHit.id)
+      ? currentHit.id
+      : null;
+    const cabinetLines: PromptLine[] = cabinetHit
+      ? cabinetPromptLines(state, LOCAL_PLAYER_ID, slotNumber(cabinetHit)).map((line) => ({
+        text: formatPrompt(line.text, keyBindings),
+        enabled: line.enabled,
+      }))
+      : [];
     const promptActionable =
       mode === 'walking'
         ? !!pickpocketTarget || armedPrompt !== null || escortHit ||
@@ -2957,7 +3167,7 @@ async function bootstrap(): Promise<void> {
         armedAction?.hold.progress ?? 0,
         jobActions.holdProgress,
       ),
-      hint: stallHint,
+      hint: cabinetLines.length > 0 ? cabinetLines : restroomHint,
       objective: mode === 'walking' ? escortObjective : null,
       jobs: state.phase === 'shift'
         ? { done: jobsDoneCount(state), total: state.jobs.list.length }

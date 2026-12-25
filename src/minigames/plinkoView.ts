@@ -14,6 +14,10 @@ export class PlinkoView extends CasinoDock<PlinkoState, PlinkoViewCallbacks> {
 
   protected animation() { return 'Chip falling…'; }
 
+  protected cue(_prev: PlinkoState, next: PlinkoState, wasBusy: boolean, busy: boolean) {
+    this.cueReveal(next, wasBusy, busy, () => this.sound.playChip());
+  }
+
   protected render(state: PlinkoState) {
     if (state.phase === 'resolved') {
       this.result(`Bucket ${state.multiplier}×`, state.payoutCents);

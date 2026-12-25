@@ -10,6 +10,7 @@ import {
   MAX_BROKEN_CABINETS,
   SHIFT_DURATION_SECONDS,
 } from './config';
+import { missingRequirement } from './equipment';
 import type { Action, CabinetEconomyState, GameState, PlayerState, Rng } from './types';
 
 /** Seconds until the next breakdown, uniform over the configured interval. */
@@ -71,6 +72,7 @@ export function applyTamper(state: GameState, action: TamperCabinetAction): Game
     return state;
   }
   const { staff, crime } = player;
+  if (missingRequirement(staff, tamper) !== null) return state;
   const { cabinets } = state;
   let { tickets, cabinetRecords } = state;
   let nextCabinets = cabinets;
@@ -78,7 +80,7 @@ export function applyTamper(state: GameState, action: TamperCabinetAction): Game
 
   if (tamper === 'skim') {
     const cents = cabinets.coinBoxCents[slotIndex];
-    if (!staff.cabinetKey || cents <= 0) return state;
+    if (cents <= 0) return state;
     nextCabinets = { ...cabinets, coinBoxCents: replaceAt(cabinets.coinBoxCents, slotIndex, 0) };
     nextPlayer = {
       ...player,
@@ -87,7 +89,7 @@ export function applyTamper(state: GameState, action: TamperCabinetAction): Game
     };
   } else if (tamper === 'pull') {
     const amount = hopperPullAllowance(cabinets, slotIndex);
-    if (!staff.cabinetKey || amount <= 0) return state;
+    if (amount <= 0) return state;
     tickets += amount;
     nextCabinets = {
       ...cabinets,
@@ -103,8 +105,7 @@ export function applyTamper(state: GameState, action: TamperCabinetAction): Game
       crime: { ...crime, stolenTickets: crime.stolenTickets + amount },
     };
   } else {
-    // Boost and Wipe rig the service panel: Toolkit plus one Override Card.
-    if (!staff.toolkit || staff.overrideCards <= 0) return state;
+    // Boost and Wipe rig the service panel, consuming one Override Card.
     // A rig that would change nothing keeps the card.
     if (tamper === 'boost') {
       if (cabinets.boostRunsLeft[slotIndex] > 0) return state;

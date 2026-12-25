@@ -6,10 +6,13 @@ import { InteractableManager, type MachineSlotInteractableId } from '../../src/w
 import { ALL_STALL_DOOR_IDS, StallOccupancy, type StallDoorId } from '../../src/world/restroomTraffic';
 import { SeatOccupancy, createCasinoSeatSpot, type CasinoSeatSpot } from '../../src/world/casinoSeats';
 import {
+  BAR_VISIT_CHANCE,
   CUSTOMER_NPC_COUNT,
   NpcManager,
+  REPORTER_WALK_SPEED_MPS,
   createCustomerNpcState,
   findWaypointIndexPath,
+  rollBarVisitSeconds,
   stepNpcAgent,
   type MachineSpot,
   type WaypointXZ,
@@ -17,10 +20,15 @@ import {
 import {
   CLAW_MACHINE_PLACEMENTS,
   MANAGER_BOOTH_BOUNDS,
+  TOKEN_TAP_BAR_LAYOUT,
   createArcadeNavigationGraph,
   createCustomerNavigationGraph,
   type CabinetAnchor,
 } from '../../src/world/scene';
+import { MAINTENANCE_CLOSET_BOUNDS } from '../../src/world/maintenanceCloset';
+import { REPORT_CLOSET_WAIT_POINT, queueReport, reporterDestination, rerouteReporters } from '../../src/reporters';
+import { BAR_SEAT_IDS, TOKEN_TAP_LOUNGE_SEATS, barStoolSeatSpots } from '../../src/world/tokenTapLounge';
+import { createMock2dDocument } from './mock2d';
 
 // World XZ door-leaf centres, as ArcadeWorld.getStallDoorCenter reports them:
 // layout (-35.93, z_k) in the West annex, rotated into the South annex.
@@ -303,7 +311,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
         minZ: MANAGER_BOOTH_BOUNDS.prizeZ - 0.36,
         maxZ: MANAGER_BOOTH_BOUNDS.prizeZ + 0.36,
       },
-      // 6 Arcade Cabinet Islands + East Wall Bank (all 42 playable + 4 decorative OOO)
+      // 6 Arcade Cabinet Islands + East Wall Bank (all 46 playable + 4 decorative OOO)
       { name: 'island_1', minX: -9.05, maxX: -6.95, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_2', minX: 2.95, maxX: 5.05, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_3', minX: -8.8, maxX: -2.0, minZ: 4.45, maxZ: 6.55 },
@@ -527,8 +535,8 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
 });
 
 describe('NpcManager', () => {
-  it('spawns 18 uniquely tinted customer NPCs across the expanded nav graph, animates Loan Shark, vacates player cabinet slot, and disposes cleanly', async () => {
-    expect(CUSTOMER_NPC_COUNT).toBe(18);
+  it('spawns 26 uniquely tinted customer NPCs across the expanded nav graph, animates Loan Shark, vacates player cabinet slot, and disposes cleanly', async () => {
+    expect(CUSTOMER_NPC_COUNT).toBe(26);
     const scene = new THREE.Scene();
     const assets = new AssetRegistry();
     const waypoints = createArcadeNavigationGraph();
@@ -553,9 +561,9 @@ describe('NpcManager', () => {
     );
 
     const agents = manager.getAgents();
-    expect(agents).toHaveLength(18);
-    // 1 loanShark + 18 customer NPCs in scene
-    expect(scene.children).toHaveLength(19);
+    expect(agents).toHaveLength(26);
+    // 1 loanShark + 26 customer NPCs in scene
+    expect(scene.children).toHaveLength(27);
 
     // Verify customer NPCs have distinct shirt material instances and unique tints
     const customerObjects = scene.children.filter((obj) => obj !== loanShark);
@@ -570,7 +578,7 @@ describe('NpcManager', () => {
         }
       });
     }
-    expect(shirtMaterials.size).toBe(18);
+    expect(shirtMaterials.size).toBe(26);
     // Customer 0 takes palette entry 0: torso and both cap pieces recoloured.
     const first = customerObjects[0];
     const torso = first.getObjectByName('torso') as THREE.Mesh;
@@ -656,7 +664,7 @@ describe('NpcManager', () => {
     }));
 
     const manager = await NpcManager.create(scene, assets, waypoints, anchors, null);
-    expect(manager.getAgents()).toHaveLength(18);
+    expect(manager.getAgents()).toHaveLength(26);
     manager.update(0.05, null);
     manager.dispose();
     expect(scene.children).toHaveLength(0);
@@ -1307,6 +1315,391 @@ describe('V3A customers gamble in the Lucky Lounge (Task 8)', () => {
     expect(ctx.occupancy.holderOf('blackjack_seat_1')).toBeNull();
     expect(seated.rig.leftLeg!.rotation.x).toBe(0);
     expect(seated.mesh.position.y).toBeGreaterThanOrEqual(0);
+    manager.dispose();
+  });
+});
+
+describe('V3B2 witness reporters (Task 5)', () => {
+  const graph = () => createCustomerNavigationGraph();
+  type Entry = { state: ReturnType<typeof createCustomerNpcState>; mesh: THREE.Object3D };
+  const fullRoute = (npc: { targetX: number; targetZ: number; path: WaypointXZ[] }) =>
+    [{ x: npc.targetX, z: npc.targetZ }, ...npc.path].map(p => ({ x: p.x, z: p.z }));
+  const markerOf = (entry: Entry) => entry.mesh.getObjectByName('report_marker') ?? null;
+
+  async function setup() {
+    const doc = createMock2dDocument();
+    const nodes = graph();
+    const scene = new THREE.Scene();
+    const manager = await NpcManager.create(scene, new AssetRegistry(), nodes, [], null, () => 0.5);
+    const entries = (manager as unknown as { entries: Entry[] }).entries;
+    for (const { state } of entries) Object.assign(state, { activity: 'lounging', stateTimer: 999 });
+    return { doc, nodes, scene, manager, entries };
+  }
+
+  it('stepNpcAgent: a reporter walks its route at a brisk walk and then waits at the target', () => {
+    expect(REPORTER_WALK_SPEED_MPS).toBeGreaterThan(1.6);
+    const npc = createCustomerNpcState('npc-r', 0, 0);
+    Object.assign(npc, { activity: 'reporting', targetX: 6, targetZ: 0, path: [{ x: 6, z: 6 }] });
+    stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, undefined, () => 0.5);
+    expect(npc.x).toBeCloseTo(REPORTER_WALK_SPEED_MPS * 0.1, 6);
+    for (let i = 0; i < 200; i++) stepNpcAgent(npc, 0.1, SAMPLE_WAYPOINTS, SAMPLE_SPOTS, null, undefined, () => 0.5);
+    expect(npc.activity).toBe('reporting');
+    expect(npc.x).toBeCloseTo(6, 6);
+    expect(npc.z).toBeCloseTo(6, 6);
+    expect(npc.path).toEqual([]);
+  });
+
+  it('startReport routes along the nav graph to the target, shows "!" overhead, and walks there', async () => {
+    const { doc, nodes, manager, entries } = await setup();
+    try {
+      const [reporter] = entries;
+      Object.assign(reporter.state, { x: nodes[0].x, z: nodes[0].z, targetSlotId: 'cabinet_2', targetMachineId: 'pong_blitz' });
+      const goal = nodes[20];
+      expect(manager.startReport(reporter.state.id, { x: goal.x, z: goal.z })).toBe(true);
+      expect(reporter.state.activity).toBe('reporting');
+      expect(reporter.state.targetSlotId).toBeNull();
+      expect(reporter.state.targetMachineId).toBeNull();
+      const route = fullRoute(reporter.state);
+      expect(route[route.length - 1]).toEqual({ x: goal.x, z: goal.z });
+      for (const point of route) {
+        expect(nodes.some(n => Math.hypot(n.x - point.x, n.z - point.z) < 1e-6)).toBe(true);
+      }
+      expect(manager.isReporting(reporter.state.id)).toBe(true);
+      const marker = markerOf(reporter);
+      expect(marker?.visible).toBe(true);
+      expect(marker!.position.y).toBeGreaterThan(1.9);
+
+      for (let i = 0; i < 2000 && !manager.reportWalkDone(reporter.state.id); i++) manager.update(0.1, null);
+      expect(manager.reportWalkDone(reporter.state.id)).toBe(true);
+      expect(Math.hypot(reporter.state.x - goal.x, reporter.state.z - goal.z)).toBeLessThan(0.2);
+      // It waits there for the report to land rather than roaming off.
+      for (let i = 0; i < 100; i++) manager.update(0.1, null);
+      expect(reporter.state.activity).toBe('reporting');
+      expect(manager.getAgent(reporter.state.id)).toBe(reporter.state);
+      expect(manager.getAgent('nobody')).toBeNull();
+      expect(manager.startReport('nobody', { x: 0, z: 0 })).toBe(false);
+    } finally {
+      manager.dispose();
+      doc.restore();
+    }
+  });
+
+  it('with every guard in the closet, a reporter waits in the lobby without re-routing each frame', async () => {
+    const { doc, nodes, manager, entries } = await setup();
+    try {
+      const [reporter] = entries;
+      Object.assign(reporter.state, { x: nodes[20].x, z: nodes[20].z });
+      const inCloset = [{ x: -7.2, z: -24.6 }];
+      const dest = reporterDestination(reporter.state, inCloset)!;
+      expect(dest).toEqual(REPORT_CLOSET_WAIT_POINT);
+      expect(manager.startReport(reporter.state.id, dest)).toBe(true);
+      // Every leg stays on the lobby side of the North wall.
+      for (const point of fullRoute(reporter.state)) {
+        expect(point.z).toBeGreaterThan(MAINTENANCE_CLOSET_BOUNDS.maxZ);
+      }
+      const pending = queueReport([], reporter.state.id, 'default', { x: 0, z: 0 });
+      for (let i = 0; i < 2000 && !manager.reportWalkDone(reporter.state.id); i++) manager.update(0.1, null);
+      expect(manager.reportWalkDone(reporter.state.id)).toBe(true);
+      expect(Math.hypot(reporter.state.x - dest.x, reporter.state.z - dest.z)).toBeLessThan(0.2);
+
+      const start = vi.spyOn(manager, 'startReport');
+      for (let i = 0; i < 100; i++) {
+        manager.update(0.1, null);
+        rerouteReporters(pending, manager, inCloset);
+      }
+      expect(start).not.toHaveBeenCalled();
+      expect(reporter.state.z).toBeGreaterThan(MAINTENANCE_CLOSET_BOUNDS.maxZ);
+
+      // A guard coming out is followed again.
+      const outside = { x: nodes[20].x, z: nodes[20].z };
+      rerouteReporters(pending, manager, [...inCloset, outside]);
+      expect(start).toHaveBeenCalledExactlyOnceWith(reporter.state.id, outside);
+    } finally {
+      manager.dispose();
+      doc.restore();
+    }
+  });
+
+  it('a reporter is never chosen as a new witness and ignores turnToward', async () => {
+    const { doc, manager, entries } = await setup();
+    try {
+      const [npc] = entries;
+      const world = new InteractableManager();
+      const only = (a: { id: string }) => a.id === npc.state.id;
+      Object.assign(npc.state, { x: 0, z: 0, yaw: 0 });
+      const eye = new THREE.Vector3(0, 1.65, 4);
+      expect(manager.findWitness(eye, world, undefined, only)).toBe(npc.state.id);
+      manager.startReport(npc.state.id, { x: 0, z: 0.1 });
+      Object.assign(npc.state, { yaw: 0 });
+      expect(manager.findWitness(eye, world, undefined, only)).toBeNull();
+      expect(manager.hasWitness(eye, world, undefined, only)).toBe(false);
+      manager.turnToward(npc.state.id, new THREE.Vector3(5, 1.65, 0));
+      expect(npc.state.activity).toBe('reporting');
+    } finally {
+      manager.dispose();
+      doc.restore();
+    }
+  });
+
+  it('endReport and cancelReport return the NPC to normal and hide the marker, which is built once', async () => {
+    const { doc, manager, entries } = await setup();
+    try {
+      const [a, b] = entries;
+      manager.startReport(a.state.id, { x: 0, z: 0 });
+      const marker = markerOf(a);
+      manager.endReport(a.state.id);
+      expect(a.state.activity).toBe('lounging');
+      expect(a.state.path).toEqual([]);
+      expect(manager.isReporting(a.state.id)).toBe(false);
+      expect(marker?.visible).toBe(false);
+      // A second report reuses the same marker object.
+      manager.startReport(a.state.id, { x: 0, z: 0 });
+      expect(markerOf(a)).toBe(marker);
+      expect(marker?.visible).toBe(true);
+      manager.cancelReport(a.state.id);
+      expect(a.state.activity).toBe('lounging');
+      expect(marker?.visible).toBe(false);
+      // Ending a non-reporter changes nothing.
+      Object.assign(b.state, { activity: 'roaming', stateTimer: 0 });
+      manager.endReport(b.state.id);
+      manager.cancelReport(b.state.id);
+      expect(b.state.activity).toBe('roaming');
+      // The NPC resumes its normal life once the lounge timer runs out.
+      for (let i = 0; i < 100; i++) manager.update(0.1, null);
+      expect(a.state.activity).not.toBe('reporting');
+    } finally {
+      manager.dispose();
+      doc.restore();
+    }
+  });
+
+  it('a stall user never reports; a seated gambler gives up the seat and steps out the way in', async () => {
+    const { doc, nodes, manager, entries } = await setup();
+    try {
+      const [user, gambler] = entries;
+      Object.assign(user.state, { activity: 'using_stall', targetStallId: 'stall_door_3' });
+      expect(manager.startReport(user.state.id, { x: 0, z: 0 })).toBe(false);
+      expect(user.state.activity).toBe('using_stall');
+
+      const spot = createCasinoSeatSpot('blackjack_seat_1', 'seat', 23, -14.06, Math.PI, -15);
+      const occupancy = new SeatOccupancy();
+      occupancy.reserve(spot.id, gambler.state.id);
+      occupancy.occupy(spot.id, gambler.state.id);
+      Object.assign(gambler.state, { activity: 'gambling', targetSeatId: spot.id, x: spot.x, z: spot.z,
+        yaw: spot.yaw, distracted: true, stateTimer: 30 });
+      manager.update(0.016, null, undefined, { occupancy, spots: [spot] });
+      expect(manager.startReport(gambler.state.id, { x: nodes[0].x, z: nodes[0].z })).toBe(true);
+      expect(occupancy.holderOf(spot.id)).toBeNull();
+      expect(gambler.state.targetSeatId).toBeNull();
+      expect(gambler.state.distracted).toBe(false);
+      const route = fullRoute(gambler.state);
+      expect(route[0]).toEqual(spot.entry);
+      expect(route[1]).toEqual(spot.approach);
+      expect(route[route.length - 1]).toEqual({ x: nodes[0].x, z: nodes[0].z });
+    } finally {
+      manager.dispose();
+      doc.restore();
+    }
+  });
+
+  it('dispose frees the marker texture and material', async () => {
+    const { doc, manager, entries } = await setup();
+    try {
+      manager.startReport(entries[0].state.id, { x: 0, z: 0 });
+      const sprite = markerOf(entries[0]) as THREE.Sprite;
+      const material = sprite.material;
+      const texture = material.map!;
+      const materialSpy = vi.spyOn(material, 'dispose');
+      const textureSpy = vi.spyOn(texture, 'dispose');
+      manager.dispose();
+      expect(materialSpy).toHaveBeenCalledTimes(1);
+      expect(textureSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      doc.restore();
+    }
+  });
+});
+
+describe('V3B2 bar visits and 26 customers (Task 9)', () => {
+  const graph = () => createCustomerNavigationGraph();
+  const BAR: CasinoSeatSpot[] = [
+    ...barStoolSeatSpots(TOKEN_TAP_BAR_LAYOUT.stoolX, TOKEN_TAP_BAR_LAYOUT.stoolZPositions),
+    ...TOKEN_TAP_LOUNGE_SEATS,
+  ];
+  const CASINO: CasinoSeatSpot[] = [
+    createCasinoSeatSpot('slots_3', 'stand', 27.3, -5.8, Math.PI / 2),
+    createCasinoSeatSpot('plinko_0', 'stand', 18.9, 7, -Math.PI / 2),
+  ];
+  const barCtx = (occupancy = new SeatOccupancy()) => ({ occupancy, spots: [...CASINO, ...BAR] });
+  /** Returns `first` values in order, then `rest` forever. */
+  const rolls = (first: number[], rest: number) => {
+    let i = 0;
+    return () => (i < first.length ? first[i++] : rest);
+  };
+  const isBarSeat = (id: string | null) => id !== null && (BAR_SEAT_IDS as readonly string[]).includes(id);
+  const idle = (nodes: WaypointXZ[], id = 'npc-bar') => {
+    const npc = createCustomerNpcState(id, nodes[22].x, nodes[22].z);
+    npc.activity = 'lounging';
+    return npc;
+  };
+
+  it('with rng < 0.25 an idle NPC picks a free bar/lounge seat', () => {
+    expect(BAR_VISIT_CHANCE).toBe(0.25);
+    expect(BAR.map(s => s.id)).toEqual([...BAR_SEAT_IDS]);
+    const nodes = graph();
+    for (const [roll, visits] of [[0, true], [0.249, true], [0.25, false], [0.6, false]] as const) {
+      const ctx = barCtx();
+      const npc = idle(nodes);
+      // The bar roll, then 0.5 for everything after (never a casino visit: 0.5 >= 0.2).
+      stepNpcAgent(npc, 0.1, nodes, SAMPLE_SPOTS, null, undefined, rolls([roll], 0.5), undefined, ctx);
+      expect(isBarSeat(npc.targetSeatId), `roll ${roll}`).toBe(visits);
+      if (visits) {
+        expect(ctx.occupancy.holderOf(npc.targetSeatId!)).toBe(npc.id);
+        expect(npc.targetSlotId).toBeNull();
+      } else {
+        expect(npc.targetSeatId).toBeNull();
+      }
+    }
+
+    // It takes the one free seat, never a taken one.
+    const busy = barCtx();
+    BAR.filter(s => s.id !== 'lounge_seat_2').forEach((s, i) => busy.occupancy.reserve(s.id, `other-${i}`));
+    for (const pick of [0, 0.5, 0.999]) {
+      const npc = idle(nodes, `npc-${pick}`);
+      stepNpcAgent(npc, 0.1, nodes, SAMPLE_SPOTS, null, undefined, rolls([0, pick], 0.5), undefined, busy);
+      expect(npc.targetSeatId).toBe('lounge_seat_2');
+      busy.occupancy.release('lounge_seat_2', npc.id);
+    }
+
+    // The bar visit comes before the casino visit; the casino visit never takes a bar seat.
+    const always = barCtx();
+    const first = idle(nodes, 'npc-first');
+    stepNpcAgent(first, 0.1, nodes, SAMPLE_SPOTS, null, undefined, () => 0, undefined, always);
+    expect(isBarSeat(first.targetSeatId)).toBe(true);
+    const full = barCtx();
+    BAR.forEach((s, i) => full.occupancy.reserve(s.id, `other-${i}`));
+    const casinoOnly = idle(nodes, 'npc-casino');
+    stepNpcAgent(casinoOnly, 0.1, nodes, SAMPLE_SPOTS, null, undefined, () => 0, undefined, full);
+    expect(casinoOnly.targetSeatId).toBe('slots_3');
+    // Bar seats are classified by kind, so a fifth stool is still a bar seat.
+    const fifth = barStoolSeatSpots(TOKEN_TAP_BAR_LAYOUT.stoolX, [9.8, 11.0, 13.0, 14.2, 15.4])[4];
+    const extra = { occupancy: new SeatOccupancy(), spots: [...CASINO, fifth] };
+    const stoolGoer = idle(nodes, 'npc-fifth');
+    stepNpcAgent(stoolGoer, 0.1, nodes, SAMPLE_SPOTS, null, undefined, rolls([0, 0], 0.5), undefined, extra);
+    expect(stoolGoer.targetSeatId).toBe(fifth.id);
+    const noCasino = barCtx();
+    CASINO.forEach((s, i) => noCasino.occupancy.reserve(s.id, `gambler-${i}`));
+    const skip = idle(nodes, 'npc-skip');
+    stepNpcAgent(skip, 0.1, nodes, SAMPLE_SPOTS, null, undefined, rolls([0.3, 0], 0.5), undefined, noCasino);
+    expect(skip.targetSeatId).toBeNull();
+  });
+
+  it('bar visit dwell is within [20,45] s', () => {
+    expect(rollBarVisitSeconds(() => 0)).toBe(20);
+    expect(rollBarVisitSeconds(() => 0.999999)).toBeLessThan(45);
+    expect(rollBarVisitSeconds(() => 0.999999)).toBeGreaterThan(44.99);
+    const nodes = graph();
+    // Low rolls take bar_stool_0 and sit 20 s; high rolls take lounge_seat_3 and sit just under 45 s.
+    for (const [rest, seatId, dwell] of [[0, 'bar_stool_0', 20], [0.999999, 'lounge_seat_3', 45]] as const) {
+      const ctx = barCtx();
+      const npc = idle(nodes, `npc-${seatId}`);
+      const rng = rolls([0], rest);
+      stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, undefined, ctx);
+      expect(npc.targetSeatId).toBe(seatId);
+      const spot = BAR.find(s => s.id === seatId)!;
+      expect(npc.path[npc.path.length - 1]).toEqual({ x: spot.x, z: spot.z });
+      for (let i = 0; i < 2000 && npc.activity !== 'gambling'; i++) {
+        stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, undefined, ctx);
+      }
+      expect(npc.activity).toBe('gambling');
+      expect(npc.distracted).toBe(true);
+      expect([npc.x, npc.z, npc.yaw]).toEqual([spot.x, spot.z, spot.yaw]);
+      expect(ctx.occupancy.isOccupied(seatId)).toBe(true);
+      expect(npc.stateTimer).toBeGreaterThanOrEqual(20);
+      expect(npc.stateTimer).toBeLessThan(45);
+      expect(npc.stateTimer).toBeCloseTo(dwell, 3);
+
+      let elapsed = 0;
+      while (npc.activity === 'gambling' && elapsed < 100) {
+        stepNpcAgent(npc, 0.1, nodes, [], null, undefined, rng, undefined, ctx);
+        elapsed += 0.1;
+      }
+      expect(elapsed).toBeGreaterThan(dwell - 0.15);
+      expect(elapsed).toBeLessThan(dwell + 0.15);
+      expect(npc.targetSeatId).toBeNull();
+      expect(ctx.occupancy.holderOf(seatId)).toBeNull();
+      // Steps back out the way it came in.
+      expect([{ x: npc.targetX, z: npc.targetZ }, ...npc.path][0]).toEqual(spot.entry);
+    }
+
+    // A casino seat still gambles 20–60 s.
+    const ctx = barCtx();
+    const gambler = idle(nodes, 'npc-gambler');
+    const rng = rolls([0.3, 0], 0.999999);
+    stepNpcAgent(gambler, 0.1, nodes, [], null, undefined, rng, undefined, ctx);
+    expect(gambler.targetSeatId).toBe('plinko_0');
+    for (let i = 0; i < 4000 && gambler.activity !== 'gambling'; i++) {
+      stepNpcAgent(gambler, 0.1, nodes, [], null, undefined, rng, undefined, ctx);
+    }
+    expect(gambler.stateTimer).toBeGreaterThan(59.9);
+  });
+
+  it('26 customers spawn', async () => {
+    expect(CUSTOMER_NPC_COUNT).toBe(26);
+    const scene = new THREE.Scene();
+    let seed = 7;
+    const rng = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const nodes = graph();
+    const manager = await NpcManager.create(scene, new AssetRegistry(), nodes, [], null, rng);
+    const agents = manager.getAgents();
+    expect(agents).toHaveLength(26);
+    expect(new Set(agents.map(a => a.id)).size).toBe(26);
+    expect(scene.children).toHaveLength(26);
+    manager.dispose();
+    expect(scene.children).toHaveLength(0);
+  });
+
+  it('NpcManager: couch sitters lounge low with arms at rest; stool sitters perch high facing the counter', async () => {
+    const nodes = graph();
+    const scene = new THREE.Scene();
+    const manager = await NpcManager.create(scene, new AssetRegistry(), nodes, [], null, () => 0.5);
+    type Entry = {
+      state: ReturnType<typeof createCustomerNpcState>;
+      mesh: THREE.Object3D;
+      rig: { leftLeg?: THREE.Object3D; rightLeg?: THREE.Object3D; leftArm?: THREE.Object3D; rightArm?: THREE.Object3D };
+    };
+    const entries = (manager as unknown as { entries: Entry[] }).entries;
+    for (const { state } of entries) Object.assign(state, { activity: 'lounging', stateTimer: 999 });
+    const ctx = barCtx();
+    const sitAt = (entry: Entry, spot: CasinoSeatSpot) => {
+      ctx.occupancy.reserve(spot.id, entry.state.id);
+      ctx.occupancy.occupy(spot.id, entry.state.id);
+      Object.assign(entry.state, { activity: 'gambling', targetSeatId: spot.id, x: spot.x, z: spot.z,
+        yaw: spot.yaw, distracted: true, stateTimer: 30 });
+    };
+    const [couch, stool] = entries;
+    sitAt(couch, BAR.find(s => s.id === 'lounge_seat_0')!);
+    sitAt(stool, BAR.find(s => s.id === 'bar_stool_1')!);
+    manager.update(0.016, null, undefined, ctx);
+    const couchArm = couch.rig.leftArm!.rotation.x;
+    const stoolArm = stool.rig.leftArm!.rotation.x;
+    manager.update(0.3, null, undefined, ctx);
+
+    // Couch: hips down on the low cushion, knees bent toward the floor, arms still at rest.
+    expect(couch.mesh.position.y).toBeCloseTo(-0.22, 6);
+    expect(couch.rig.leftLeg!.rotation.x).toBeLessThan(-1);
+    expect(couch.rig.leftLeg!.rotation.x).toBeGreaterThan(-Math.PI / 2 + 0.1);
+    expect(couch.rig.leftArm!.rotation.x).toBe(couchArm);
+    expect(couch.rig.leftArm!.rotation.x).toBeGreaterThan(-0.4);
+    // Stool: hips up on the 0.77 m cushion, forearms on the counter, no card flick.
+    expect(stool.mesh.position.y).toBeGreaterThan(0);
+    expect(stool.rig.leftLeg!.rotation.x).toBeLessThan(-0.8);
+    expect(stool.rig.leftArm!.rotation.x).toBe(stoolArm);
+    expect(stool.rig.leftArm!.rotation.x).toBeLessThan(-0.6);
+    expect(manager.getCustomers().find(c => c.id === couch.state.id)!.distracted).toBe(true);
     manager.dispose();
   });
 });

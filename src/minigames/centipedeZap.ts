@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -55,6 +56,7 @@ function cellKey(col: number, row: number): string {
  * 1-life Neon Centipede Zap arcade minigame mounted inside ArcadeFrame.
  */
 export class CentipedeZapMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -165,7 +167,8 @@ export class CentipedeZapMinigame implements MinigameController {
     this.tryFire();
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
     this.seedMushrooms();
     this.spawnWave(1);
@@ -301,6 +304,7 @@ export class CentipedeZapMinigame implements MinigameController {
   private tryFire(): void {
     if (this.fireCooldown > 0 || this.bolts.length >= MAX_BOLTS) return;
     this.fireCooldown = FIRE_COOLDOWN_S;
+    this.sound.playShot();
     this.bolts.push({
       x: this.playerX,
       y: this.playerY - PLAYER_RADIUS - 4,
@@ -384,6 +388,7 @@ export class CentipedeZapMinigame implements MinigameController {
         this.bolts.splice(bIdx, 1);
         if (mushHp <= 1) {
           this.mushrooms.delete(key);
+          this.sound.playExplosion();
           this.spawnSparks(col * CELL + CELL / 2, row * CELL + CELL / 2, '#c026d3', 6);
         } else {
           this.mushrooms.set(key, mushHp - 1);
@@ -402,6 +407,7 @@ export class CentipedeZapMinigame implements MinigameController {
             hitSegment = true;
             this.bolts.splice(bIdx, 1);
             this.baseTickets += SEGMENT_TICKETS;
+            this.sound.playTargetHit();
             this.spawnSparks(seg.x, seg.y, '#84cc16', 8);
 
             // Spawn a mushroom where the segment was destroyed (if inside grid)
@@ -459,6 +465,8 @@ export class CentipedeZapMinigame implements MinigameController {
         // Player collision (1 hit = game over)
         if (Math.hypot(seg.x - this.playerX, seg.y - this.playerY) < SEGMENT_RADIUS + PLAYER_RADIUS - 2) {
           this.spawnSparks(this.playerX, this.playerY, '#ef4444', 16);
+          this.sound.playExplosion();
+          this.sound.playLifeLost();
           this.triggerGameOver();
           return;
         }

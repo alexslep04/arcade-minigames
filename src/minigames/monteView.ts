@@ -16,6 +16,13 @@ export class MonteView extends CasinoDock<ThreeCardMonteState, MonteViewCallback
     return state.phase === 'resolved' ? 'Revealing…' : 'Follow the token…';
   }
 
+  protected cue(prev: ThreeCardMonteState, next: ThreeCardMonteState, wasBusy: boolean, busy: boolean) {
+    // Revealing a picked cup animates too, but only the shuffle deals.
+    this.cueReveal(next, wasBusy, busy, () => {
+      if (prev.phase === 'betting') this.sound.playCardDeal();
+    });
+  }
+
   protected render(state: ThreeCardMonteState) {
     if (state.phase === 'resolved') {
       this.result(`Token · ${cups[state.winningCup!]} · ${state.won ? 'You win' : 'Miss'}`, state.payoutCents);

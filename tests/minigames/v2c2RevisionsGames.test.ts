@@ -4,6 +4,7 @@ import { CentipedeZapMinigame } from '../../src/minigames/centipedeZap';
 import { PinballBlitzMinigame } from '../../src/minigames/pinballBlitz';
 import type { MinigameController, MinigameResult } from '../../src/minigames/types';
 import { MACHINE_ASSET_ID } from '../../src/world/assets';
+import { mockSound } from './sfxHarness';
 
 interface MockElement {
   tagName: string;
@@ -168,9 +169,9 @@ interface RevisionGameEntry {
 }
 
 const REVISION_GAMES: readonly RevisionGameEntry[] = [
-  { name: 'PinballBlitzMinigame', create: (onFinish) => new PinballBlitzMinigame(onFinish) },
-  { name: 'AirHockeyMinigame', create: (onFinish) => new AirHockeyMinigame(onFinish) },
-  { name: 'CentipedeZapMinigame', create: (onFinish) => new CentipedeZapMinigame(onFinish) },
+  { name: 'PinballBlitzMinigame', create: (onFinish) => new PinballBlitzMinigame(mockSound(), onFinish) },
+  { name: 'AirHockeyMinigame', create: (onFinish) => new AirHockeyMinigame(mockSound(), onFinish) },
+  { name: 'CentipedeZapMinigame', create: (onFinish) => new CentipedeZapMinigame(mockSound(), onFinish) },
 ];
 
 describe.each(REVISION_GAMES)('$name (V2C-2 Revisions)', ({ create }) => {
@@ -302,7 +303,7 @@ describe('V2C-2 Revisions gameplay determinism checks', () => {
   it('PinballBlitzMinigame launches ball on Space and drains cleanly on 1-life loss', () => {
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const onFinish = vi.fn();
-    const game = new PinballBlitzMinigame(onFinish);
+    const game = new PinballBlitzMinigame(mockSound(), onFinish);
     const env = createMockMountEnvironment();
 
     try {
@@ -331,7 +332,7 @@ describe('V2C-2 Revisions gameplay determinism checks', () => {
   it('AirHockeyMinigame awards +15 shutout bonus when surviving 45s with center defense', () => {
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const onFinish = vi.fn();
-    const game = new AirHockeyMinigame(onFinish);
+    const game = new AirHockeyMinigame(mockSound(), onFinish);
     const env = createMockMountEnvironment();
 
     try {
@@ -358,7 +359,7 @@ describe('V2C-2 Revisions gameplay determinism checks', () => {
   });
 
   it.each([-1, 1])('escapes a fast top corner pin on side %i within two seconds', side => {
-    const game = new AirHockeyMinigame(vi.fn());
+    const game = new AirHockeyMinigame(mockSound(), vi.fn());
     const env = createMockMountEnvironment();
     game.mount(env.container);
     try {
@@ -382,7 +383,7 @@ describe('V2C-2 Revisions gameplay determinism checks', () => {
   it('AirHockeyMinigame breaks out of top-left corner trap with AI nearby within 2.0s-2.5s without wall teleport or phantom goals', () => {
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const onFinish = vi.fn();
-    const game = new AirHockeyMinigame(onFinish);
+    const game = new AirHockeyMinigame(mockSound(), onFinish);
     const env = createMockMountEnvironment();
 
     type AirHockeyInternals = {
@@ -445,7 +446,7 @@ describe('V2C-2 Revisions gameplay determinism checks', () => {
   it('CentipedeZapMinigame fires bolts on Space and awards tickets when destroying centipede segments', () => {
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
     const onFinish = vi.fn();
-    const game = new CentipedeZapMinigame(onFinish);
+    const game = new CentipedeZapMinigame(mockSound(), onFinish);
     const env = createMockMountEnvironment();
 
     try {

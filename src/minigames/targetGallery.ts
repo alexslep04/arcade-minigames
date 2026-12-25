@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -51,6 +52,7 @@ function clamp(value: number, min: number, max: number): number {
  * 35-second 1-life Target Gallery shooting arcade minigame mounted inside ArcadeFrame.
  */
 export class TargetGalleryMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -168,7 +170,8 @@ export class TargetGalleryMinigame implements MinigameController {
     this.fireAt(this.aimX, this.aimY);
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
   }
 
@@ -334,6 +337,7 @@ export class TargetGalleryMinigame implements MinigameController {
   private fireAt(x: number, y: number): void {
     if (this.gameOver || this.fireCooldown > 0) return;
     this.fireCooldown = FIRE_COOLDOWN_S;
+    this.sound.playShot();
 
     // Find closest target hit
     let hitIndex = -1;
@@ -349,6 +353,7 @@ export class TargetGalleryMinigame implements MinigameController {
     }
 
     if (hitIndex === -1) {
+      this.sound.playMiss();
       this.sparks.push({
         x,
         y,
@@ -372,6 +377,7 @@ export class TargetGalleryMinigame implements MinigameController {
         life: 0.55,
         maxLife: 0.55,
       });
+      this.sound.playBomb();
       this.bombedOut = true;
       this.gameOver = true;
       this.frame?.setActionButton('[ESC] COLLECT', 'continue');
@@ -384,6 +390,8 @@ export class TargetGalleryMinigame implements MinigameController {
     this.hits += 1;
     if (hitTarget.kind === 'golden') this.goldenHits += 1;
     this.baseTickets += earned;
+    if (hitTarget.kind === 'golden') this.sound.playBullseye();
+    else this.sound.playTargetHit();
 
     this.sparks.push({
       x: hitTarget.x,

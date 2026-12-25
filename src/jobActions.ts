@@ -1,9 +1,11 @@
 /**
- * The player's side of the arcade jobs: the repair puzzle, collect and unjam
- * completions, the spill hold, and picking up and returning glasses. None of
- * it is witness-checked: doing the assigned job is an alibi.
+ * The player's side of the arcade jobs: the work key (F), the repair puzzle,
+ * collect and unjam completions, the spill hold, and picking up and returning
+ * glasses. None of it is witness-checked: doing the assigned job is an alibi.
  */
+import type { WorkTarget } from './cabinetActions';
 import { GLASSES_PER_JOB, JOB_REWARD_TICKETS, LOCAL_PLAYER_ID } from './sim/config';
+import { missingRequirement } from './sim/equipment';
 import { isLegitimateAction, type PanelTarget } from './sim/jobs';
 import type { Action, GameState, Rng, ShiftJob } from './sim/types';
 import {
@@ -22,7 +24,7 @@ export interface JobActionDeps {
   getState(): GameState;
   applyAction(action: Action): GameState;
   toast(message: string, durationMs?: number): void;
-  sound: { playTicketPayout(): void; playUiClick(): void };
+  sound: { playTicketPayout(): void; playUiClick(): void; playLose(): void };
   /** Shuffles the repair puzzle's terminals. */
   rng: Rng;
   /** Opens the repair puzzle as a stealth session, so shift end and restart forfeit it. */
@@ -59,6 +61,26 @@ export class JobActions {
     );
   }
 
+  /**
+   * `F` on a job target. A missing tool is toasted and nothing happens; a
+   * repair opens the puzzle and a collect takes the box at once. Unjam and
+   * mop are holds: true means the caller may fill one while `F` stays down.
+   */
+  work(target: WorkTarget): boolean {
+    const staff = this.deps.getState().players[LOCAL_PLAYER_ID]?.staff;
+    if (this.deps.getState().phase !== 'shift' || !staff) return false;
+    const missing = missingRequirement(staff, target.kind);
+    if (missing) {
+      this.deps.sound.playLose();
+      this.deps.toast(missing, 2500);
+      return false;
+    }
+    if (target.kind === 'repair') this.openRepair(target.slot);
+    else if (target.kind === 'collect') this.complete('collect', { kind: 'cabinet', slot: target.slot });
+    else return true;
+    return false;
+  }
+
   /** A finished repair, collect or unjam; silently dropped if the job has since closed. */
   complete(kind: keyof typeof JOB_TYPE, target: PanelTarget): void {
     const index = target.kind === 'cabinet' ? target.slot : target.claw;
@@ -75,7 +97,7 @@ export class JobActions {
     this.dispatchJob('JOB_COLLECT_COIN_BOX', job, () => carried() - before);
   }
 
-  /** `E` on a job prop. True when the id is one, whether or not it did anything. */
+  /** `E` on a job prop (a spill takes `F`, so E does nothing there). True when the id is one. */
   interact(hitId: string): boolean {
     if (!isSpillId(hitId) && !isGlassId(hitId) && hitId !== 'glasses_return') return false;
     if (this.deps.getState().phase !== 'shift') return true;
@@ -95,10 +117,12 @@ export class JobActions {
     return true;
   }
 
-  /** Call every frame; a spill is cleaned by holding `E` on it, no panel. */
+  /** Call every frame with the work key's state; a spill is mopped by holding it, with the Mop. */
   updateSpillHold(dt: number, held: boolean, hitId: string | null): void {
-    const inShift = this.deps.getState().phase === 'shift';
-    const target = inShift && hitId && isSpillId(hitId) ? hitId : null;
+    const state = this.deps.getState();
+    const staff = state.players[LOCAL_PLAYER_ID]?.staff;
+    const canMop = state.phase === 'shift' && !!staff && missingRequirement(staff, 'mop') === null;
+    const target = canMop && hitId && isSpillId(hitId) ? hitId : null;
     if (!this.spillHold.update(dt, held, target) || !target) return;
     const spot = Number(target.slice('spill_'.length));
     const job = this.openJob((j) => j.type === 'clean_spill' && j.target === spot);

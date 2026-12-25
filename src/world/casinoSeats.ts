@@ -8,7 +8,11 @@ export interface CasinoSeatSpot {
   id: string;
   /** The player's seat/fixture id this spot blocks (same as id). */
   interactableId: string;
-  kind: 'seat' | 'stand';
+  /**
+   * `seat`: a casino table stool (cards in hand); `stand`: a slot or plinko
+   * spot; `couch`: a low Token Tap lounge couch; `stool`: a tall bar stool.
+   */
+  kind: 'seat' | 'stand' | 'couch' | 'stool';
   /** Where the NPC sits or stands, and the yaw it faces. */
   x: number;
   z: number;
@@ -43,7 +47,7 @@ export const CASINO_SEAT_BACK_OFF_M = 0.8;
  * from the table; a stand's approach is the aisle point at the spot's z.
  */
 export function createCasinoSeatSpot(
-  id: string, kind: CasinoSeatSpot['kind'], x: number, z: number, yaw: number,
+  id: string, kind: 'seat' | 'stand', x: number, z: number, yaw: number,
   tableZ = z,
 ): CasinoSeatSpot {
   const aisleX = x < CASINO_TABLE_X - 1e-6 ? CASINO_WEST_AISLE_X : CASINO_EAST_AISLE_X;

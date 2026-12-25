@@ -499,6 +499,8 @@ export class BlackjackView {
           this.sound.playWin();
         } else if (outcome === 'lose') {
           this.sound.playLose();
+        } else if (outcome === 'push') {
+          this.sound.playChip();
         }
       }
     }

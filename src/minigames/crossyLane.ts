@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -29,6 +30,7 @@ const CAR_COLORS = ['#f43f5e', '#fb923c', '#a855f7', '#38bdf8'] as const;
  * 1-life Crossy Lane arcade minigame across neon highway and river-log lanes.
  */
 export class CrossyLaneMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -90,7 +92,8 @@ export class CrossyLaneMinigame implements MinigameController {
     }
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
     this.ensureLanesUpTo(VISIBLE_ROWS + 6);
   }
@@ -244,11 +247,13 @@ export class CrossyLaneMinigame implements MinigameController {
     this.playerRow = nextRow;
     this.playerX = nextX;
     this.hopPulse = 0.12;
+    this.sound.playStep();
 
     if (this.playerRow > this.highestRow) {
       const delta = this.playerRow - this.highestRow;
       this.highestRow = this.playerRow;
       this.baseTickets += delta * TICKETS_PER_ROW;
+      this.sound.playPoint();
       this.ensureLanesUpTo(this.highestRow + VISIBLE_ROWS + 4);
       this.syncHeader();
     }
@@ -336,6 +341,7 @@ export class CrossyLaneMinigame implements MinigameController {
   private triggerGameOver(): void {
     if (this.gameOver) return;
     this.gameOver = true;
+    this.sound.playCrash();
     this.frame?.setActionButton('[ESC] COLLECT', 'continue');
     this.syncHeader();
   }

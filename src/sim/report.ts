@@ -194,6 +194,7 @@ export function buildShiftReport(
   cashCarriedOverCents: number,
   excessTickets: number,
   jobCashPocketedCents = 0,
+  equipmentFineCents = 0,
 ): ShiftReport {
   const stats = state.players[playerId]?.shiftStats ?? createEmptyShiftStats();
   const title = selectEmployeeTitle(
@@ -229,5 +230,6 @@ export function buildShiftReport(
     jobsCompleted: jobsDoneCount(state),
     jobsTotal: state.jobs.list.length,
     jobCashPocketedCents,
+    equipmentFineCents,
   };
 }

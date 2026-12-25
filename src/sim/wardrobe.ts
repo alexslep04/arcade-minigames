@@ -46,10 +46,11 @@ export function createWardrobe(): Wardrobe {
   return { unlocked: ['default'], equipped: 'default', wantedOutfitsThisShift: [], clawPaid: false };
 }
 
-export function markWanted(wardrobe: Wardrobe): Wardrobe {
-  const { equipped, wantedOutfitsThisShift } = wardrobe;
-  if (wantedOutfitsThisShift.includes(equipped)) return wardrobe;
-  return { ...wardrobe, wantedOutfitsThisShift: [...wantedOutfitsThisShift, equipped] };
+/** Flags `outfit` (the equipped one by default) as wanted for the rest of the shift. */
+export function markWanted(wardrobe: Wardrobe, outfit: DisguiseId = wardrobe.equipped): Wardrobe {
+  const { wantedOutfitsThisShift } = wardrobe;
+  if (wantedOutfitsThisShift.includes(outfit)) return wardrobe;
+  return { ...wardrobe, wantedOutfitsThisShift: [...wantedOutfitsThisShift, outfit] };
 }
 
 type WardrobeAction = Extract<Action, {
@@ -83,7 +84,7 @@ export function applyWardrobe(state: GameState, action: WardrobeAction, rng: Rng
       wardrobe = { ...wardrobe, equipped: action.disguiseId };
       break;
     case 'MARK_OUTFIT_WANTED':
-      wardrobe = markWanted(wardrobe);
+      wardrobe = markWanted(wardrobe, action.outfit);
       break;
   }
   return { ...state, tickets, players: { ...state.players, [action.playerId]: { ...player, wardrobe } } };

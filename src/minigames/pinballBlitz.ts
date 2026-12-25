@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -62,6 +63,8 @@ const BOARD_WIDTH = 420;
 const BOARD_HEIGHT = 560;
 
 const PLAYFIELD_LEFT = 20;
+/** Slower contacts than this make no wall sound. */
+const WALL_SOUND_MIN_SPEED = 60;
 const PLUNGER_WALL_X = 368;
 const PLAYFIELD_RIGHT = 400;
 const TOP_ARCH_Y = 34;
@@ -110,6 +113,7 @@ function closestPointOnSegment(
  * 1-ball (1-life) Neon Pinball arcade minigame mounted inside ArcadeFrame.
  */
 export class PinballBlitzMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -175,9 +179,11 @@ export class PinballBlitzMinigame implements MinigameController {
 
     if (lower === 'a' || lower === 'arrowleft') {
       event.preventDefault();
+      if (!this.leftPressed && !event.repeat && !this.gameOver) this.sound.playFlipper();
       this.leftPressed = true;
     } else if (lower === 'd' || lower === 'arrowright') {
       event.preventDefault();
+      if (!this.rightPressed && !event.repeat && !this.gameOver) this.sound.playFlipper();
       this.rightPressed = true;
     } else if (isSpace && !event.repeat) {
       event.preventDefault();
@@ -199,7 +205,8 @@ export class PinballBlitzMinigame implements MinigameController {
     this.rightPressed = false;
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
     this.leftFlipper = {
       side: 'left',
@@ -407,6 +414,7 @@ export class PinballBlitzMinigame implements MinigameController {
     by: number,
     restitution: number,
     extraRadius = 0,
+    bounce: 'wall' | 'slingshot' = 'wall',
   ): boolean {
     const pt = closestPointOnSegment(this.ballX, this.ballY, ax, ay, bx, by);
     const dx = this.ballX - pt.x;
@@ -421,6 +429,11 @@ export class PinballBlitzMinigame implements MinigameController {
       this.ballY = pt.y + ny * minDist;
 
       const vn = this.ballVx * nx + this.ballVy * ny;
+      // A ball resting or rolling on a rail is silent; only real impacts sound.
+      if (vn < -WALL_SOUND_MIN_SPEED) {
+        if (bounce === 'slingshot') this.sound.playBumper();
+        else this.sound.playPuckWall();
+      }
       if (vn < 0) {
         this.ballVx -= (1 + restitution) * vn * nx;
         this.ballVy -= (1 + restitution) * vn * ny;
@@ -546,14 +559,17 @@ export class PinballBlitzMinigame implements MinigameController {
     // Outer boundary walls
     if (this.ballX - BALL_RADIUS < PLAYFIELD_LEFT) {
       this.ballX = PLAYFIELD_LEFT + BALL_RADIUS;
+      if (this.ballVx < -WALL_SOUND_MIN_SPEED) this.sound.playPuckWall();
       this.ballVx = Math.abs(this.ballVx) * 0.78;
     }
     if (this.ballX + BALL_RADIUS > PLAYFIELD_RIGHT) {
       this.ballX = PLAYFIELD_RIGHT - BALL_RADIUS;
+      if (this.ballVx > WALL_SOUND_MIN_SPEED) this.sound.playPuckWall();
       this.ballVx = -Math.abs(this.ballVx) * 0.78;
     }
     if (this.ballY - BALL_RADIUS < TOP_ARCH_Y) {
       this.ballY = TOP_ARCH_Y + BALL_RADIUS;
+      if (this.ballVy < -WALL_SOUND_MIN_SPEED) this.sound.playPuckWall();
       this.ballVy = Math.abs(this.ballVy) * 0.78;
     }
 
@@ -570,10 +586,10 @@ export class PinballBlitzMinigame implements MinigameController {
     this.collideSegment(PLUNGER_WALL_X, 412, this.rightFlipper.pivotX, this.rightFlipper.pivotY, 0.72, 3);
 
     // Slingshot triangles above flippers
-    if (this.collideSegment(58, 360, 102, 424, 1.15, 2)) {
+    if (this.collideSegment(58, 360, 102, 424, 1.15, 2, 'slingshot')) {
       this.spawnSparks(this.ballX, this.ballY, '#38bdf8', 5);
     }
-    if (this.collideSegment(330, 360, 286, 424, 1.15, 2)) {
+    if (this.collideSegment(330, 360, 286, 424, 1.15, 2, 'slingshot')) {
       this.spawnSparks(this.ballX, this.ballY, '#38bdf8', 5);
     }
 
@@ -598,6 +614,7 @@ export class PinballBlitzMinigame implements MinigameController {
         if (bumper.cooldown <= 0) {
           bumper.flash = 0.25;
           bumper.cooldown = 0.14;
+          this.sound.playBumper();
           this.awardTickets(BUMPER_TICKETS, bumper.x, bumper.y - 16, `+${BUMPER_TICKETS}`, bumper.color);
           this.spawnSparks(bumper.x + nx * bumper.radius, bumper.y + ny * bumper.radius, bumper.color, 7);
         }
@@ -677,6 +694,7 @@ export class PinballBlitzMinigame implements MinigameController {
 
     // Drain check (1 ball = 1 life)
     if (this.ballY - BALL_RADIUS > BOARD_HEIGHT) {
+      this.sound.playDrain();
       this.triggerGameOver();
     }
   }

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { clawCatch, createGripSignal, ClawMachineMinigame } from '../../src/minigames/clawMachine';
 import { BoxGeometry, Mesh, PerspectiveCamera } from 'three';
 import { createInitialState } from '../../src/sim/engine';
-import { getStallMirrorHit, InteractableManager, type InteractableHit } from '../../src/world/interactables';
+import { InteractableManager } from '../../src/world/interactables';
+import { mockSound } from './sfxHarness';
 
 const hud = vi.hoisted(() => ({ stat: vi.fn(), ctx: undefined as unknown }));
 
@@ -36,8 +37,8 @@ function play(roll = 0.5, grip = 80) {
   const view = new EventTarget();
   const done = vi.fn();
   const rng = vi.fn(() => roll);
-  const game = new ClawMachineMinigame(done, rng, () => grip);
-  game.mount({ ownerDocument: { defaultView: view } } as unknown as HTMLElement);
+  const game = new ClawMachineMinigame(mockSound(), done, rng, () => grip);
+  game.mount({ ownerDocument: Object.assign(new EventTarget(), { defaultView: view }) } as unknown as HTMLElement);
   const press = (code: string, repeat = false) =>
     view.dispatchEvent(Object.assign(new Event('keydown'), { code, repeat }));
   return { done, rng, game, press };
@@ -97,8 +98,8 @@ describe('Prize Claw', () => {
     hud.stat.mockClear();
     const view = new EventTarget();
     const signal = vi.fn(() => 80);
-    const game = new ClawMachineMinigame(vi.fn(), () => 0.5, signal);
-    game.mount({ ownerDocument: { defaultView: view } } as unknown as HTMLElement);
+    const game = new ClawMachineMinigame(mockSound(), vi.fn(), () => 0.5, signal);
+    game.mount({ ownerDocument: Object.assign(new EventTarget(), { defaultView: view }) } as unknown as HTMLElement);
     game.update(3);
     expect(signal).not.toHaveBeenCalled();
     view.dispatchEvent(Object.assign(new Event('keydown'), { code: 'Space', repeat: false }));
@@ -195,16 +196,4 @@ describe('Prize Claw', () => {
     b.game.update(2);
     expect(b.done).not.toHaveBeenCalled();
   });
-});
-
-it('offers disguises inside stalls with the door open or closed while keeping the door usable', () => {
-  const door: InteractableHit = { id: 'stall_door_1', actionable: true, prompt: 'Open' };
-  const other: InteractableHit = { id: 'cabinet_0', actionable: true, prompt: '[E] Play' };
-  expect(getStallMirrorHit('stall_door_1', null)).toEqual({
-    id: 'stall_mirror_1', prompt: '[E] Change Disguise', actionable: true,
-  });
-  expect(getStallMirrorHit('stall_door_1', door)).toBe(door);
-  expect(getStallMirrorHit(null, other)).toBe(other);
-  expect(getStallMirrorHit(null, null)).toBeNull();
-  expect(getStallMirrorHit('south_stall_door_4', null)?.id).toBe('south_stall_mirror_4');
 });

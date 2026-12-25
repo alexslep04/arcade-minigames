@@ -14,18 +14,19 @@ import {
   isBankrupt,
   isNextArcadePlayFree,
 } from '../sim/engine';
-import { isJammedClaw, isLegitimateAction } from '../sim/jobs';
-import { cabinetPanelPrompt, jammedClawPrompt } from '../stealthFlow';
+import { isJammedClaw } from '../sim/jobs';
+import { TOOL_IDS, TOOL_LABELS, canOpenPanel, missingRequirement } from '../sim/equipment';
+import { jammedClawPrompt } from '../stealthFlow';
 import type {
   DiceBetTarget,
   GameState,
   MachineId,
   RouletteBetType,
+  ToolId,
 } from '../sim/types';
 
 type SeatIndex = 0 | 1 | 2;
 export type ClawMachineId = `claw_machine_${SeatIndex}`;
-export type StallMirrorId = `${'' | 'south_'}stall_mirror_${0 | 1 | 2 | 3 | 4}`;
 export type SlotInteractableId = `slots_${SeatIndex | 3 | 4 | 5 | 6 | 7}`;
 export type BlackjackSeatId = `blackjack${'' | '_1'}_seat_${SeatIndex}`;
 export type CasinoWarSeatId = `casino_war_seat_${SeatIndex}`;
@@ -51,6 +52,8 @@ export type OutOfOrderId = `out_of_order_${number}`;
 
 export type MachineSlotInteractableId = `cabinet_${number}`;
 export type SpillId = `spill_${number}`;
+/** A tool's home spot: the booth key hook or a closet rack, bucket or locker. */
+export type ToolSpotId = `tool_spot_${ToolId}`;
 export type GlassId = `glass_${number}_${number}`;
 
 export type DoorInteractableId =
@@ -82,7 +85,6 @@ export type DiceDirectId =
 
 export type InteractableId =
   | ClawMachineId
-  | StallMirrorId
   | CasinoWarSeatId
   | MonteSeatId
   | PlinkoId
@@ -106,7 +108,8 @@ export type InteractableId =
   | 'job_board'
   | SpillId
   | GlassId
-  | 'glasses_return';
+  | 'glasses_return'
+  | ToolSpotId;
 
 export interface InteractableHit {
   id: InteractableId;
@@ -140,10 +143,6 @@ export function isClawMachineId(id: string): id is ClawMachineId {
   return /^claw_machine_[0-2]$/.test(id);
 }
 
-export function isStallMirrorId(id: string): id is StallMirrorId {
-  return /^(south_)?stall_mirror_[0-4]$/.test(id);
-}
-
 export function isSpillId(id: string): id is SpillId {
   return /^spill_\d+$/.test(id);
 }
@@ -157,19 +156,21 @@ export function isGlassId(id: string): id is GlassId {
   return parseGlassId(id) !== null;
 }
 
-export function getStallMirrorHit(
-  insideStallDoor: DoorInteractableId | null,
-  aimedHit: InteractableHit | null,
-): InteractableHit | null {
-  // Changing with the door open is allowed (and risky); aiming at a door keeps it usable.
-  if (!insideStallDoor || (aimedHit && isDoorInteractableId(aimedHit.id))) {
-    return aimedHit;
-  }
-  const id = insideStallDoor.replace('stall_door_', 'stall_mirror_');
-  return isStallMirrorId(id)
-    ? { id, prompt: '[E] Change Disguise', actionable: true }
-    : aimedHit;
+const TOOL_SPOT_IDS: ReadonlySet<string> = new Set(TOOL_IDS.map((tool) => `tool_spot_${tool}`));
+
+export function isToolSpotId(id: string): id is ToolSpotId {
+  return TOOL_SPOT_IDS.has(id);
 }
+
+export function toolSpotTool(id: ToolSpotId): ToolId {
+  return id.slice('tool_spot_'.length) as ToolId;
+}
+
+/** Token text for a tool's home spot, e.g. `[E] Take Toolkit` / `[E] Return Toolkit`. */
+export function toolSpotPrompt(tool: ToolId, carried: boolean): string {
+  return `[E] ${carried ? 'Return' : 'Take'} ${TOOL_LABELS[tool]}`;
+}
+
 const MACHINE_SLOT_ID_PATTERN = /^cabinet_\d+$/;
 
 export function isMachineInteractableId(id: InteractableId): id is MachineId {
@@ -299,6 +300,12 @@ export function isSlotInteractableId(
 }
 
 const INTERACT_RANGE_METERS = 3.0;
+/** Targets with their own reach; every other target keeps INTERACT_RANGE_METERS. */
+export const INTERACT_RANGE_OVERRIDES: Partial<Record<InteractableId, number>> = { job_board: 4.5 };
+const MAX_INTERACT_RANGE_METERS = Math.max(
+  INTERACT_RANGE_METERS,
+  ...Object.values(INTERACT_RANGE_OVERRIDES).filter((range): range is number => range !== undefined),
+);
 const CENTER_NDC = new THREE.Vector2(0, 0);
 
 function formatDollars(cents: number): string {
@@ -449,7 +456,7 @@ export class InteractableManager {
 
   constructor() {
     this.raycaster.near = 0.05;
-    this.raycaster.far = INTERACT_RANGE_METERS;
+    this.raycaster.far = MAX_INTERACT_RANGE_METERS;
   }
 
   register(id: InteractableId, object: THREE.Object3D): void {
@@ -519,18 +526,17 @@ export class InteractableManager {
 
     this.raycaster.setFromCamera(CENTER_NDC, camera);
     const hits = this.raycaster.intersectObjects(rayObjects, true);
-    if (hits.length === 0) {
-      return null;
-    }
 
-    // Check strictly the closest physical hit first — if it's a wall or solid occluder,
-    // line-of-sight is blocked and nothing behind it can be interacted with.
-    const closestId = findInteractableId(hits[0].object);
-    if (!closestId) {
-      return null;
+    // Nearest first. A wall or solid occluder blocks everything behind it; a
+    // target beyond its own reach is ignored, so one further on with a longer
+    // reach (the wall job board) can still win.
+    for (const hit of hits) {
+      const id = findInteractableId(hit.object);
+      if (!id) return null;
+      if (hit.distance > (INTERACT_RANGE_OVERRIDES[id] ?? INTERACT_RANGE_METERS)) continue;
+      return this.buildHit(id, state, playerId, context);
     }
-
-    return this.buildHit(closestId, state, playerId, context);
+    return null;
   }
 
   /** The pay-and-play half of a cabinet prompt, without the record suffix. */
@@ -600,7 +606,11 @@ export class InteractableManager {
     }
 
     if (isSpillId(id)) {
-      return { id, prompt: '[Hold E] Clean spill (Job)', actionable: true };
+      const staff = state.players[playerId]?.staff;
+      const missing = staff ? missingRequirement(staff, 'mop') : 'Needs the Mop';
+      return missing
+        ? { id, prompt: `[Hold F] Mop spill (Job) — ${missing}`, actionable: false }
+        : { id, prompt: '[Hold F] Mop spill (Job)', actionable: true };
     }
 
     if (isGlassId(id)) {
@@ -682,9 +692,17 @@ export class InteractableManager {
     }
 
     // state.phase === 'shift'
+    if (isToolSpotId(id)) {
+      const tool = toolSpotTool(id);
+      const carried = state.players[playerId]?.staff[tool] ?? false;
+      return { id, prompt: toolSpotPrompt(tool, carried), actionable: true };
+    }
+
     if (isClawMachineId(id)) {
       if (isJammedClaw(state, Number(id.slice('claw_machine_'.length)))) {
-        return { id, prompt: jammedClawPrompt(), actionable: true };
+        const staff = state.players[playerId]?.staff;
+        const missing = staff ? missingRequirement(staff, 'unjam') : null;
+        return { id, prompt: jammedClawPrompt(missing), actionable: missing === null };
       }
       const actionable = state.tickets >= CLAW_MACHINE_TICKET_COST;
       const label = `Play Prize Claw (${CLAW_MACHINE_TICKET_COST} Tickets)`;
@@ -710,25 +728,14 @@ export class InteractableManager {
           actionable: false,
         };
       }
-      const play = this.playPrompt(resolvedMachineId, label, state, playerId);
-      if (slot === null) {
-        return { id, prompt: `${play.prompt}${recordSuffix}`, actionable: play.actionable };
+      // V3B2: the pill is the play (a broken cabinet opens its panel on a tap);
+      // the panel, job and skim lines under a cabinet's pill are `cabinetPromptLines`.
+      if (broken) {
+        const staff = state.players[playerId]?.staff;
+        return { id, prompt: `OUT OF ORDER${recordSuffix}`, actionable: !!staff && canOpenPanel(staff) };
       }
-      // V3B: tap plays, hold opens the cabinet panel; a broken cabinet opens it on a tap.
-      const staff = state.players[playerId]?.staff;
-      return {
-        id,
-        ...cabinetPanelPrompt({
-          playPrompt: play.prompt,
-          playActionable: play.actionable,
-          recordSuffix,
-          broken,
-          repairJob: isLegitimateAction(state.jobs, 'repair', slot),
-          jobTarget: isLegitimateAction(state.jobs, 'repair', slot) ||
-            isLegitimateAction(state.jobs, 'collect', slot),
-          hasTools: !!staff && (staff.cabinetKey || staff.toolkit),
-        }),
-      };
+      const play = this.playPrompt(resolvedMachineId, label, state, playerId);
+      return { id, prompt: `${play.prompt}${recordSuffix}`, actionable: play.actionable };
     }
 
     if (isCasinoWarSeatId(id) || isMonteSeatId(id)) {

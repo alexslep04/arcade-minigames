@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -48,6 +49,7 @@ const MILESTONE_10_BONUS = 25;
  * 1-life Flappy Neon laser-gate arcade minigame mounted inside ArcadeFrame.
  */
 export class FlappyNeonMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -115,7 +117,8 @@ export class FlappyNeonMinigame implements MinigameController {
     this.flap();
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
     this.seedInitialGates();
   }
@@ -213,6 +216,7 @@ export class FlappyNeonMinigame implements MinigameController {
   private flap(): void {
     if (this.gameOver) return;
     this.birdVy = FLAP_VELOCITY;
+    this.sound.playStep();
   }
 
   private createGate(x: number, difficultyIndex: number): LaserGate {
@@ -264,6 +268,7 @@ export class FlappyNeonMinigame implements MinigameController {
       if (!gate.passed && gate.x + GATE_WIDTH / 2 < BIRD_X) {
         gate.passed = true;
         this.gatesCleared += 1;
+        this.sound.playPoint();
         this.baseTickets += TICKETS_PER_GATE;
         scoreChanged = true;
 
@@ -335,6 +340,7 @@ export class FlappyNeonMinigame implements MinigameController {
   private triggerGameOver(): void {
     if (this.gameOver) return;
     this.gameOver = true;
+    this.sound.playCrash();
     this.frame?.setActionButton('[ESC] COLLECT', 'continue');
   }
 

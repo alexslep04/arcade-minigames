@@ -111,6 +111,20 @@ it('a miss burns the outfit and consumes the attempt without loot', () => {
   expect(dispatch(missed, theft)).toBe(missed);
 });
 
+it('MARK_OUTFIT_WANTED with outfit flags that outfit, not the equipped one', () => {
+  // A witness saw the default outfit; the player changed before the report landed.
+  const changed = dispatch(dispatch(dispatch(shift(), pay), win, () => 0), equip);
+  expect(changed.players.local.wardrobe.equipped).toBe('trench_coat');
+  const reported = dispatch(changed, { ...mark, outfit: 'default' });
+  expect(reported.players.local.wardrobe.equipped).toBe('trench_coat');
+  expect(reported.players.local.wardrobe.wantedOutfitsThisShift).toEqual(['default']);
+  // Flagging it again changes nothing; omitting outfit still flags the equipped one.
+  expect(dispatch(reported, { ...mark, outfit: 'default' }).players.local.wardrobe.wantedOutfitsThisShift)
+    .toEqual(['default']);
+  expect(dispatch(reported, mark).players.local.wardrobe.wantedOutfitsThisShift)
+    .toEqual(['default', 'trench_coat']);
+});
+
 function wanted() {
   const unlocked = dispatch(dispatch(shift(), pay), win, () => 0);
   const changed = dispatch(dispatch(unlocked, mark), equip);
@@ -157,9 +171,9 @@ it('expires pending challenges and keeps only wardrobe ownership and selection a
   const state = wanted();
   const ended = dispatch(dispatch(state, catchPlayer), { type: 'TICK_TIMER', deltaSeconds: 999 });
   const caughtCash = state.players.local.cashCents - state.players.local.crime.stolenCashCents;
-  // $5.00 caught, 50% cut to $2.50, then 50% carryover floored to a half dollar.
-  expect(caughtCash).toBe(500);
-  expect(ended.players.local.cashCents).toBe(100);
+  // $10.00 caught, 50% cut to $5.00, then 50% carryover floored to a half dollar.
+  expect(caughtCash).toBe(1000);
+  expect(ended.players.local.cashCents).toBe(250);
   const next = dispatch(ended, { type: 'NEXT_SHIFT' });
   expect(next.players.local.wardrobe).toEqual({ ...state.players.local.wardrobe, wantedOutfitsThisShift: [] });
   expect(next.players.local.crime).toEqual(shift().players.local.crime);

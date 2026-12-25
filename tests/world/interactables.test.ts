@@ -1,0 +1,169 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
+import { createInitialState, dispatch } from '../../src/sim/engine';
+import type { GameState, JobType, ToolId } from '../../src/sim/types';
+import {
+  INTERACT_RANGE_OVERRIDES,
+  InteractableManager,
+  isToolSpotId,
+  toolSpotPrompt,
+} from '../../src/world/interactables';
+import { withTools } from '../sim/testHelpers';
+
+function cameraAtOrigin(): THREE.PerspectiveCamera {
+  const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
+  camera.position.set(0, 0, 1.5);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+  return camera;
+}
+
+function boxAtOrigin(): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  mesh.updateMatrixWorld(true);
+  return mesh;
+}
+
+/** A shift with only these jobs and cabinet 2 broken. */
+function shift(specs: Array<[JobType, number]>, tools: ToolId[] = []): GameState {
+  let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
+  state = withTools(state, P, tools);
+  return {
+    ...state,
+    jobs: {
+      ...state.jobs,
+      list: specs.map(([type, target], i) => ({
+        id: `job_${i}`, type, target, status: 'open' as const, progress: 0,
+      })),
+    },
+    cabinets: { ...state.cabinets, broken: state.cabinets.broken.map((_, i) => i === 2) },
+  };
+}
+
+function withOverrideCards(state: GameState, cards: number): GameState {
+  const player = state.players[P];
+  return {
+    ...state,
+    players: { ...state.players, [P]: { ...player, staff: { ...player.staff, overrideCards: cards } } },
+  };
+}
+
+describe('InteractableManager V3B2 equipment prompts', () => {
+  it('a broken cabinet reads OUT OF ORDER, actionable only when the panel can open', () => {
+    const mgr = new InteractableManager();
+    mgr.registerMachineSlot('cabinet_2', 'snake', boxAtOrigin());
+    const aim = (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
+    const bare = shift([['repair', 2]], ['toolkit']);
+
+    const locked = aim(bare);
+    expect(locked?.id).toBe('cabinet_2');
+    expect(locked?.prompt).toMatch(/^OUT OF ORDER/);
+    expect(locked?.actionable).toBe(false);
+    expect(aim(withTools(bare, P, ['cabinetKey']))?.actionable).toBe(true);
+    expect(aim(withOverrideCards(bare, 1))?.actionable).toBe(true);
+  });
+
+  it('a jammed claw is not actionable while unjam is missing a tool', () => {
+    const mgr = new InteractableManager();
+    mgr.register('claw_machine_1', boxAtOrigin());
+    const aim = (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
+
+    expect(aim(shift([['unjam_claw', 1]], ['cabinetKey']))).toEqual({
+      id: 'claw_machine_1', prompt: 'JAMMED · [Hold F] Unjam (Job) — Needs the Toolkit', actionable: false,
+    });
+    expect(aim(shift([['unjam_claw', 1]]))?.prompt).toBe('JAMMED · [Hold F] Unjam (Job) — Needs the Cabinet Key');
+    expect(aim(shift([['unjam_claw', 1]], ['cabinetKey', 'toolkit']))).toEqual({
+      id: 'claw_machine_1', prompt: 'JAMMED · [Hold F] Unjam (Job)', actionable: true,
+    });
+  });
+});
+
+/** A 1 m box whose near face is `distance` metres down -Z from the origin. */
+function boxAhead(distance: number): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  mesh.position.set(0, 0, -(distance + 0.5));
+  mesh.updateMatrixWorld(true);
+  return mesh;
+}
+
+function cameraLookingDownMinusZ(): THREE.PerspectiveCamera {
+  const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
+  camera.position.set(0, 0, 0);
+  camera.lookAt(0, 0, -1);
+  camera.updateMatrixWorld(true);
+  return camera;
+}
+
+describe('InteractableManager per-id reach (V3B2)', () => {
+  const aim = (mgr: InteractableManager, state: GameState) => mgr.update(cameraLookingDownMinusZ(), state, P);
+
+  it('gives the job board 4.5 m and leaves everything else at 3.0 m', () => {
+    expect(INTERACT_RANGE_OVERRIDES).toEqual({ job_board: 4.5 });
+  });
+
+  it('a cabinet at 3.2 m is not hit, one at 2.9 m is', () => {
+    const state = shift([]);
+    const far = new InteractableManager();
+    far.registerMachineSlot('cabinet_2', 'snake', boxAhead(3.2));
+    expect(aim(far, state)).toBeNull();
+    const near = new InteractableManager();
+    near.registerMachineSlot('cabinet_2', 'snake', boxAhead(2.9));
+    expect(aim(near, state)?.id).toBe('cabinet_2');
+  });
+
+  it('the job board is hit at 4.4 m but not at 4.6 m', () => {
+    const state = createInitialState(() => 0.5);
+    const at44 = new InteractableManager();
+    at44.register('job_board', boxAhead(4.4));
+    expect(aim(at44, state)).toEqual({ id: 'job_board', prompt: '[E] Job Board', actionable: true });
+    const at46 = new InteractableManager();
+    at46.register('job_board', boxAhead(4.6));
+    expect(aim(at46, state)).toBeNull();
+  });
+
+  it('a nearer in-range target still wins over the board behind it', () => {
+    const mgr = new InteractableManager();
+    mgr.register('job_board', boxAhead(4.4));
+    mgr.register('manager', boxAhead(1.8));
+    expect(aim(mgr, createInitialState(() => 0.5))?.id).toBe('manager');
+  });
+
+  it('a target beyond its own reach is ignored, so the board behind it wins', () => {
+    const mgr = new InteractableManager();
+    mgr.register('job_board', boxAhead(4.4));
+    mgr.register('manager', boxAhead(3.2));
+    expect(aim(mgr, createInitialState(() => 0.5))?.id).toBe('job_board');
+  });
+
+  it('an occluder beyond 3.0 m still blocks the board', () => {
+    const mgr = new InteractableManager();
+    mgr.register('job_board', boxAhead(4.4));
+    mgr.registerOccluder(boxAhead(3.5));
+    expect(aim(mgr, createInitialState(() => 0.5))).toBeNull();
+  });
+});
+
+describe('tool spot prompts (V3B2)', () => {
+  it('toolSpotPrompt reads Take or Return with the tool label', () => {
+    expect(toolSpotPrompt('toolkit', false)).toBe('[E] Take Toolkit');
+    expect(toolSpotPrompt('toolkit', true)).toBe('[E] Return Toolkit');
+    expect(toolSpotPrompt('cabinetKey', false)).toBe('[E] Take Cabinet Key');
+    expect(toolSpotPrompt('skimmer', true)).toBe('[E] Return Skimmer');
+  });
+
+  it('isToolSpotId recognises the four spots only', () => {
+    for (const tool of ['cabinetKey', 'toolkit', 'mop', 'skimmer']) expect(isToolSpotId(`tool_spot_${tool}`)).toBe(true);
+    expect(isToolSpotId('tool_spot_wrench')).toBe(false);
+    expect(isToolSpotId('job_board')).toBe(false);
+  });
+
+  it('aiming at a spot offers Take, then Return once carried, and nothing before the shift', () => {
+    const mgr = new InteractableManager();
+    mgr.register('tool_spot_mop', boxAtOrigin());
+    const aim = (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
+    expect(aim(shift([]))).toEqual({ id: 'tool_spot_mop', prompt: '[E] Take Mop', actionable: true });
+    expect(aim(shift([], ['mop']))).toEqual({ id: 'tool_spot_mop', prompt: '[E] Return Mop', actionable: true });
+    expect(aim(createInitialState(() => 0.5))?.actionable).toBe(false);
+  });
+});

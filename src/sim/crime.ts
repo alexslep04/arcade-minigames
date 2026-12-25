@@ -1,4 +1,5 @@
 import { SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE, UPGRADES } from './config';
+import { returnAllTools } from './equipment';
 import { failCarryingJobs } from './jobs';
 import { applyRecordScore } from './records';
 import { markWanted } from './wardrobe';
@@ -114,7 +115,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
     next = {
       ...player,
       cashCents: Math.max(0, player.cashCents - crime.stolenCashCents),
-      staff: { ...player.staff, jobCashCents: 0 },
+      staff: { ...returnAllTools(player.staff), jobCashCents: 0 },
       wardrobe: { ...wardrobe, clawPaid: false },
       crime: {
         ...crime,

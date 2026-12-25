@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -64,6 +65,7 @@ function clamp(value: number, min: number, max: number): number {
  * 1-life (3-base defense) Missile Command arcade minigame mounted inside ArcadeFrame.
  */
 export class MissileCommandMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -180,7 +182,8 @@ export class MissileCommandMinigame implements MinigameController {
     this.fireInterceptor(this.aimX, this.aimY);
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
     this.prepareWave(1);
   }
@@ -353,6 +356,7 @@ export class MissileCommandMinigame implements MinigameController {
       targetY: ty,
     });
     this.fireCooldown = FIRE_COOLDOWN_S;
+    this.sound.playShot();
   }
 
   private stepSimulation(dt: number): void {
@@ -385,6 +389,7 @@ export class MissileCommandMinigame implements MinigameController {
       const remBefore = Math.hypot(shot.targetX - shot.x, shot.targetY - shot.y);
       const stepDist = INTERCEPTOR_SPEED * dt;
       if (remBefore <= stepDist + 4) {
+        this.sound.playExplosion();
         this.blasts.push({
           x: shot.targetX,
           y: shot.targetY,
@@ -434,6 +439,7 @@ export class MissileCommandMinigame implements MinigameController {
       if (intercepted) {
         warhead.alive = false;
         this.warheadsDestroyed += 1;
+        this.sound.playTargetHit();
         this.baseTickets += TICKETS_PER_WARHEAD;
         scoreChanged = true;
         this.blasts.push({
@@ -450,6 +456,7 @@ export class MissileCommandMinigame implements MinigameController {
 
       if (warhead.y >= GROUND_Y) {
         warhead.alive = false;
+        this.sound.playExplosion();
         this.blasts.push({
           x: warhead.x,
           y: GROUND_Y,
@@ -462,6 +469,7 @@ export class MissileCommandMinigame implements MinigameController {
         for (const base of this.bases) {
           if (base.alive && Math.abs(warhead.x - base.x) <= 32) {
             base.alive = false;
+            this.sound.playLifeLost();
             scoreChanged = true;
           }
         }

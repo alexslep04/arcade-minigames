@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -85,6 +86,7 @@ function oppositeDir(dir: Direction): Direction {
  * 1-life Pac-Maze arcade minigame on a 15x13 retro neon maze mounted inside ArcadeFrame.
  */
 export class PacMazeMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -153,7 +155,8 @@ export class PacMazeMinigame implements MinigameController {
     }
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
     this.resetMaze();
   }
@@ -330,12 +333,14 @@ export class PacMazeMinigame implements MinigameController {
       Math.hypot(this.playerX - pCol, this.playerY - pRow) < 0.35
     ) {
       if (this.dots[pRow][pCol]) {
+        this.sound.playPellet();
         this.dots[pRow][pCol] = false;
         this.remainingDots -= 1;
         this.dotsEaten += 1;
         this.baseTickets += TICKETS_PER_DOT;
         scoreChanged = true;
       } else if (this.pellets[pRow][pCol]) {
+        this.sound.playPowerUp();
         this.pellets[pRow][pCol] = false;
         this.remainingDots -= 1;
         this.dotsEaten += 1;
@@ -361,6 +366,7 @@ export class PacMazeMinigame implements MinigameController {
       if (dist < 0.62) {
         if (ghost.frightened) {
           this.ghostsChomped += 1;
+          this.sound.playTargetHit();
           this.baseTickets += TICKETS_PER_GHOST;
           ghost.x = ghost.homeCol;
           ghost.y = ghost.homeRow;
@@ -371,6 +377,7 @@ export class PacMazeMinigame implements MinigameController {
           scoreChanged = true;
         } else {
           this.gameOver = true;
+          this.sound.playLifeLost();
           this.frame?.setActionButton('[ESC] COLLECT', 'continue');
           scoreChanged = true;
           break;

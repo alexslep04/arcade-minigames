@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -94,6 +95,7 @@ function makeRockOffsets(seed: number): number[] {
  * 1-life vector-neon Asteroids arcade minigame mounted inside ArcadeFrame.
  */
 export class AsteroidsMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -187,7 +189,8 @@ export class AsteroidsMinigame implements MinigameController {
     this.firePressed = false;
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
     this.spawnWave(1);
   }
@@ -385,6 +388,7 @@ export class AsteroidsMinigame implements MinigameController {
         life: BOLT_LIFE_S,
       });
       this.fireCooldown = FIRE_COOLDOWN_S;
+      this.sound.playShot();
     }
 
     // 3. Move bolts
@@ -436,6 +440,7 @@ export class AsteroidsMinigame implements MinigameController {
 
       if (hit) {
         this.rocksDestroyed += 1;
+        this.sound.playExplosion();
         this.baseTickets += ROCK_TICKETS[rock.size];
         scoreChanged = true;
         this.spawnExplosion(rock.x, rock.y, ROCK_COLOR[rock.size], 8);
@@ -474,6 +479,7 @@ export class AsteroidsMinigame implements MinigameController {
       const dist = Math.hypot(this.shipX - rock.x, this.shipY - rock.y);
       if (dist <= rock.radius + SHIP_RADIUS - 3) {
         this.gameOver = true;
+        this.sound.playLifeLost();
         this.spawnExplosion(this.shipX, this.shipY, '#f87171', 16);
         this.frame?.setActionButton('[ESC] COLLECT', 'continue');
         scoreChanged = true;

@@ -284,6 +284,14 @@ export class ShiftReportModal {
       jobsRemarks.push(managerLine);
     }
 
+    if (report.equipmentFineCents > 0) {
+      const fineLine = doc.createElement('p');
+      fineLine.className = 'report-remark';
+      fineLine.textContent =
+        `Missing equipment fine: \u2212${formatCash(report.equipmentFineCents)}`;
+      jobsRemarks.push(fineLine);
+    }
+
     this.panel.append(
       memoBar,
       heading,

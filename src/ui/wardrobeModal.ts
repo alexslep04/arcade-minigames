@@ -3,6 +3,8 @@ import { DISGUISES } from '../sim/wardrobe';
 
 interface Options {
   wardrobe: PlayerState['wardrobe'];
+  /** False on the open restroom floor, where there is no door to close. */
+  inStall: boolean;
   doorOpen: boolean;
   witnessed: boolean;
 }
@@ -11,7 +13,7 @@ export class WardrobeModal {
   private root?: HTMLElement;
   private cancel?: () => void;
 
-  mount(container: HTMLElement, { wardrobe, doorOpen, witnessed }: Options,
+  mount(container: HTMLElement, { wardrobe, inStall, doorOpen, witnessed }: Options,
     finish: (id: DisguiseId | null) => void) {
     this.unmount();
     const doc = container.ownerDocument;
@@ -25,9 +27,10 @@ export class WardrobeModal {
     title.textContent = 'Wardrobe';
     const notice = doc.createElement('span');
     notice.textContent = witnessed ? 'Witness spotted! Security can identify your new outfit.'
+      : !inStall ? 'Out in the open! Use a closed stall for privacy.'
       : doorOpen ? 'Door open! Close it before changing for privacy.'
       : 'Private stall / Choose a clean outfit to lose security.';
-    if (doorOpen || witnessed) notice.className = 'wardrobe-warning';
+    if (!inStall || doorOpen || witnessed) notice.className = 'wardrobe-warning';
     panel.append(title, notice);
     const choose = (id: DisguiseId | null) => {
       if (this.root !== root) return;

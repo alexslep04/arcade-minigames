@@ -7,6 +7,7 @@ import { PlinkoMachine3D } from '../../src/world/plinkoMachine3d';
 import { CasinoWarTable3D } from '../../src/world/casinoWarTable3d';
 
 import { expect, it, vi } from 'vitest';
+import { mockSound } from '../minigames/sfxHarness';
 import { MoneyWheelView } from '../../src/minigames/moneyWheelView';
 import { CasinoWarView } from '../../src/minigames/casinoWarView';
 import { MonteView } from '../../src/minigames/monteView';
@@ -34,7 +35,7 @@ class NodeStub {
   button(label: string) { return this.all().find(c => c.textContent === label)!; }
 }
 
-const common = { onExit: vi.fn(), onReset: vi.fn() };
+const common = { sound: mockSound(), onExit: vi.fn(), onReset: vi.fn() };
 const resolved = { phase: 'resolved', payoutCents: 1234 } as const;
 
 it('masks settled cash and results through spin, drop, shuffle and reveal', () => {
@@ -106,7 +107,7 @@ it('resumes a paid pick and conceals bankruptcy until the physical reveal', () =
   const plinko: [PlinkoMachine3D, PlinkoMachine3D] = [new PlinkoMachine3D(), new PlinkoMachine3D()];
   const lounge = createLounge({ monte, moneyWheel, casinoWar, plinko },
     root as unknown as HTMLElement, () => state,
-    action => state = dispatch(state, action, () => 0.1), () => lounge.unmount());
+    action => state = dispatch(state, action, () => 0.1), () => lounge.unmount(), mockSound());
   lounge.open('three_card_monte', 0);
   root.button('Shuffle').onclick();
   expect(monte.isAnimating()).toBe(true);

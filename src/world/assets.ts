@@ -213,6 +213,14 @@ export function clearLiveScreenTextures(): void {
 // Procedural Attract-Mode Screen Textures (7 Arcade Games + Slots + OOO)
 // ============================================================================
 
+/**
+ * The 2D context for a screen that redraws all the time. The canvas stays in main
+ * memory: uploading about 25 GPU-backed canvases in one frame stalls the GPU ~36 ms.
+ */
+function getScreenContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+  return canvas.getContext('2d', { willReadFrequently: true })!;
+}
+
 function createSnakeScreenTexture(): {
   texture: THREE.CanvasTexture;
   updater: ScreenUpdater;
@@ -220,7 +228,7 @@ function createSnakeScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -337,7 +345,7 @@ function createBrickBreakerScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -474,7 +482,7 @@ function createSpaceShooterScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -560,7 +568,7 @@ function createWhackAMoleScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -645,7 +653,7 @@ function createStackAttackScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -709,7 +717,7 @@ function createLaserDodgeScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -786,7 +794,7 @@ function createPongBlitzScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -880,7 +888,7 @@ function createAsteroidsScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -959,7 +967,7 @@ function createFlappyNeonScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -1018,7 +1026,7 @@ function createPacMazeScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -1094,7 +1102,7 @@ function createCrossyLaneScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -1152,7 +1160,7 @@ function createMissileCommandScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -1221,7 +1229,7 @@ function createReactionRushScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -1276,7 +1284,7 @@ function createDinoRunnerScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -1333,7 +1341,7 @@ function createMemoryMatrixScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -1389,7 +1397,7 @@ function createTargetGalleryScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -1459,7 +1467,7 @@ function createRhythmBeatScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -1517,7 +1525,7 @@ function createPinballBlitzScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -1599,7 +1607,7 @@ function createAirHockeyScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -1676,7 +1684,7 @@ function createCentipedeZapScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -1754,7 +1762,7 @@ function createSlotsScreenTexture(): {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getScreenContext(canvas);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 

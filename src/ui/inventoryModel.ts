@@ -1,5 +1,6 @@
 import { UPGRADES } from '../sim/config';
-import type { DisguiseId, GameState, JobStatus, PlayerId, UpgradeId } from '../sim/types';
+import { carriedTools, TOOL_LABELS } from '../sim/equipment';
+import type { DisguiseId, GameState, JobStatus, PlayerId, ToolId, UpgradeId } from '../sim/types';
 import { DISGUISES } from '../sim/wardrobe';
 import { buildJobBoardView } from './jobBoardModel';
 
@@ -11,28 +12,38 @@ export interface InventoryView {
     id: DisguiseId;
     icon: string;
     name: string;
-    owned: boolean;
     equipped: boolean;
     wanted: boolean;
     canEquip: boolean;
   }[];
-  /** 'Change in a restroom stall' when the player is outside a stall, else null. */
+  /** Only the tools being carried. */
+  tools: { id: ToolId; label: string; value: string }[];
+  /** Nothing beyond the basics: no tools, hot loot, cards, job cash or extra disguises (jobs aren't carried). */
+  empty: boolean;
+  /** 'Change in a restroom' when the player is outside a restroom, else null. */
   equipHint: string | null;
 }
 
-export const INVENTORY_EQUIP_HINT = 'Change in a restroom stall';
+export const INVENTORY_EQUIP_HINT = 'Change in a restroom';
+
+const TOOL_VALUES: Record<ToolId, string> = {
+  cabinetKey: 'Opens panels and coin boxes — return to the hook',
+  toolkit: 'Repairs and unjams — return to the closet',
+  mop: 'Cleans spills — return to the closet',
+  skimmer: 'Empties coin boxes into your pocket',
+};
 
 /**
- * In-stall prompt to open the inventory, shown only when the player owns a
+ * In-restroom prompt for Change Disguise, shown only when the player owns a
  * disguise beyond the default uniform (otherwise there is nothing to change).
+ * `[C]` is a token: pass the result through `formatPrompt`.
  */
-export function stallChangeHint(
-  insideStall: boolean,
+export function restroomChangeHint(
+  insideRestroom: boolean,
   wardrobe: GameState['players'][PlayerId]['wardrobe'],
-  inventoryKeyLabel: string,
 ): string | null {
-  if (!insideStall || wardrobe.unlocked.length <= 1) return null;
-  return `Press [${inventoryKeyLabel}] to change disguise`;
+  if (!insideRestroom || wardrobe.unlocked.length <= 1) return null;
+  return 'Press [C] to change disguise';
 }
 
 const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -41,7 +52,7 @@ const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 export function buildInventoryView(
   state: GameState,
   playerId: PlayerId,
-  ctx: { insideStall: boolean; pursued: boolean },
+  ctx: { insideRestroom: boolean; pursued: boolean },
 ): InventoryView {
   const player = state.players[playerId];
   const { wardrobe, crime, loan, barBuffs, staff } = player;
@@ -49,7 +60,8 @@ export function buildInventoryView(
     { label: 'Cash', value: cash(player.cashCents) },
     { label: 'Tickets', value: `${state.tickets.toLocaleString()} / Quota ${state.quota.toLocaleString()}` },
   ];
-  if (crime.stolenCashCents + crime.stolenTickets > 0) {
+  const hasHotLoot = crime.stolenCashCents + crime.stolenTickets > 0;
+  if (hasHotLoot) {
     items.push({
       label: 'Hot Loot',
       value: `${cash(crime.stolenCashCents)} + ${crime.stolenTickets} Tickets — returned if caught`,
@@ -65,19 +77,29 @@ export function buildInventoryView(
     if (level > 0) items.push({ label: UPGRADES[id].name, value: `Lv ${level}/${UPGRADES[id].maxLevel}` });
   }
 
-  if (staff.toolkit) items.push({ label: 'Toolkit', value: 'Repairs and unjams' });
-  if (staff.cabinetKey) items.push({ label: 'Cabinet Key', value: 'Opens coin boxes' });
-  items.push({ label: `Override Cards ×${staff.overrideCards}`, value: 'For boost or wipe' });
+  if (staff.overrideCards > 0) {
+    items.push({ label: `Override Cards ×${staff.overrideCards}`, value: 'For boost or wipe' });
+  }
   if (staff.jobCashCents > 0) {
     items.push({ label: 'Job Cash', value: `${cash(staff.jobCashCents)} — deliver at the Job Board` });
   }
 
   const isWanted = (id: DisguiseId) => wardrobe.wantedOutfitsThisShift.includes(id);
   const worn = DISGUISES[wardrobe.equipped];
-  const canChange = ctx.insideStall && state.phase === 'shift';
+  const canChange = ctx.insideRestroom && state.phase === 'shift';
+  const jobs = buildJobBoardView(state).jobs;
+  const tools = carriedTools(staff).map((id) => ({ id, label: TOOL_LABELS[id], value: TOOL_VALUES[id] }));
+  const owned = (Object.keys(DISGUISES) as DisguiseId[]).filter((id) => wardrobe.unlocked.includes(id));
   return {
     items,
-    jobs: buildJobBoardView(state).jobs,
+    jobs,
+    tools,
+    empty:
+      tools.length === 0 &&
+      !hasHotLoot &&
+      staff.overrideCards <= 0 &&
+      staff.jobCashCents <= 0 &&
+      owned.every((id) => id === 'default'),
     outfit: {
       id: wardrobe.equipped,
       icon: worn.icon,
@@ -85,19 +107,17 @@ export function buildInventoryView(
       wanted: isWanted(wardrobe.equipped),
       pursued: ctx.pursued,
     },
-    disguises: (Object.keys(DISGUISES) as DisguiseId[]).map((id) => {
-      const owned = wardrobe.unlocked.includes(id);
+    disguises: owned.map((id) => {
       const equipped = wardrobe.equipped === id;
       return {
         id,
         icon: DISGUISES[id].icon,
         name: DISGUISES[id].name,
-        owned,
         equipped,
         wanted: isWanted(id),
-        canEquip: owned && !equipped && canChange,
+        canEquip: !equipped && canChange,
       };
     }),
-    equipHint: ctx.insideStall ? null : INVENTORY_EQUIP_HINT,
+    equipHint: ctx.insideRestroom ? null : INVENTORY_EQUIP_HINT,
   };
 }

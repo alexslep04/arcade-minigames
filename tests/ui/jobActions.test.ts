@@ -2,16 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { JobActions } from '../../src/jobActions';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import type { Action, GameState, JobType, ShiftJob } from '../../src/sim/types';
+import type { Action, GameState, JobType, ShiftJob, ToolId } from '../../src/sim/types';
 import type { WiringPuzzle } from '../../src/ui/wiringPuzzle';
+import { withTools } from '../sim/testHelpers';
 
 type JobSpec = [JobType, number, Partial<ShiftJob>?];
 
-function setup(specs: JobSpec[]) {
+function setup(specs: JobSpec[], tools: ToolId[] = ['cabinetKey', 'toolkit', 'mop']) {
   let state: GameState = dispatch(createInitialState(() => 0.5), {
     type: 'START_SHIFT',
     playerId: LOCAL_PLAYER_ID,
   });
+  state = withTools(state, LOCAL_PLAYER_ID, tools);
   state = {
     ...state,
     jobs: {
@@ -24,7 +26,7 @@ function setup(specs: JobSpec[]) {
   };
   const toasts: string[] = [];
   const actions: Action[] = [];
-  const sound = { playTicketPayout: vi.fn(), playUiClick: vi.fn() };
+  const sound = { playTicketPayout: vi.fn(), playUiClick: vi.fn(), playLose: vi.fn() };
   const picked = new Set<string>();
   let puzzle: WiringPuzzle | null = null;
   let wiring: { finish: (solved: boolean) => void; forfeit: () => void } | null = null;
@@ -135,6 +137,51 @@ describe('JobActions', () => {
     t.jobActions.updateSpillHold(2, true, 'spill_4');
     expect(t.job(0).status).toBe('open');
     expect(t.jobActions.holdProgress).toBe(0);
+  });
+
+  it('a spill hold without the Mop never fills', () => {
+    const t = setup([['clean_spill', 4]], ['cabinetKey', 'toolkit']);
+    t.jobActions.updateSpillHold(5, true, 'spill_4');
+    expect(t.jobActions.holdProgress).toBe(0);
+    expect(t.job(0).status).toBe('open');
+    expect(t.actions).toEqual([]);
+  });
+
+  describe('work (the F key)', () => {
+    it('repair opens the wiring puzzle; collect takes the box at once', () => {
+      const t = setup([['repair', 2], ['collect_coins', 4]]);
+      expect(t.jobActions.work({ kind: 'repair', slot: 2, jobId: 'job_0' })).toBe(false);
+      expect(t.wiring).not.toBeNull();
+      expect(t.jobActions.work({ kind: 'collect', slot: 4, jobId: 'job_1' })).toBe(false);
+      expect(t.job(1).status).toBe('carrying');
+      expect(t.toasts).toEqual(['Collected $2.00 — deliver it at the Job Board.']);
+    });
+
+    it('unjam and mop are holds the caller fills', () => {
+      const t = setup([['unjam_claw', 1], ['clean_spill', 4]]);
+      expect(t.jobActions.work({ kind: 'unjam', claw: 1, jobId: 'job_0' })).toBe(true);
+      expect(t.jobActions.work({ kind: 'mop', spill: 4, jobId: 'job_1' })).toBe(true);
+      expect(t.actions).toEqual([]);
+      expect(t.toasts).toEqual([]);
+    });
+
+    it('a missing requirement toasts the reason and does nothing', () => {
+      const t = setup([['repair', 2], ['clean_spill', 4], ['collect_coins', 4]], ['toolkit']);
+      expect(t.jobActions.work({ kind: 'mop', spill: 4, jobId: 'job_1' })).toBe(false);
+      expect(t.jobActions.work({ kind: 'repair', slot: 2, jobId: 'job_0' })).toBe(false);
+      expect(t.jobActions.work({ kind: 'collect', slot: 4, jobId: 'job_2' })).toBe(false);
+      expect(t.toasts).toEqual(['Needs the Mop', 'Needs the Cabinet Key', 'Needs the Cabinet Key']);
+      expect(t.sound.playLose).toHaveBeenCalledTimes(3);
+      expect(t.wiring).toBeNull();
+      expect(t.actions).toEqual([]);
+    });
+
+    it('does nothing outside a shift', () => {
+      const t = setup([['repair', 2]]);
+      t.state = { ...t.state, phase: 'pre_shift' };
+      expect(t.jobActions.work({ kind: 'repair', slot: 2, jobId: 'job_0' })).toBe(false);
+      expect(t.wiring).toBeNull();
+    });
   });
 
   it('picks each glass once and returns three at the tray', () => {
