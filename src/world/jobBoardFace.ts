@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import type { JobBoardView } from '../ui/jobBoardModel';
-import { jobBoardFaceLines, type JobBoardFaceLine, type JobBoardFaceTag } from '../ui/jobBoardFaceModel';
+import {
+  JOB_BOARD_PAD,
+  JOB_BOARD_TAG_WIDTH,
+  jobBoardFaceLines,
+  jobBoardRows,
+  layoutJobText,
+  type JobBoardFaceLine,
+  type JobBoardFaceTag,
+} from '../ui/jobBoardFaceModel';
 
 /** The wall board's outer size in metres; its face is local +Z. */
 export const JOB_BOARD_SIZE = { width: 2.4, height: 1.4, depth: 0.06 } as const;
@@ -21,33 +29,7 @@ const TAG_COLORS: Record<JobBoardFaceTag, string> = {
   DONE: '#00ff88',
 };
 
-/** Splits `text` into at most `maxLines` lines no wider than `maxWidth`, ending in … if cut. */
-function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
-  const lines: string[] = [];
-  let current = '';
-  const words = text.split(' ');
-  for (let i = 0; i < words.length; i++) {
-    const candidate = current ? `${current} ${words[i]}` : words[i];
-    if (!current || ctx.measureText(candidate).width <= maxWidth) {
-      current = candidate;
-      continue;
-    }
-    lines.push(current);
-    current = words[i];
-    if (lines.length === maxLines - 1) {
-      current = words.slice(i).join(' ');
-      break;
-    }
-  }
-  if (current) lines.push(current);
-  const last = lines.length - 1;
-  if (last >= 0 && ctx.measureText(lines[last]).width > maxWidth) {
-    let cut = lines[last];
-    while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxWidth) cut = cut.slice(0, -1);
-    lines[last] = `${cut.trimEnd()}…`;
-  }
-  return lines;
-}
+const jobFont = (px: number): string => `bold ${px}px sans-serif`;
 
 /** Header, one row per job (description and status tag), and the bonus line once paid. */
 const drawJobBoard: JobBoardDraw = (ctx, lines, view, { width: w, height: h }) => {
@@ -65,19 +47,20 @@ const drawJobBoard: JobBoardDraw = (ctx, lines, view, { width: w, height: h }) =
   ctx.fillStyle = '#ff2a9d';
   ctx.fillRect(60, 118, w - 120, 4);
 
-  const pad = 48;
-  const top = 140;
-  const bottom = h - (view.bonusAwarded ? 70 : 30);
+  const pad = JOB_BOARD_PAD;
+  const tagW = JOB_BOARD_TAG_WIDTH;
+  const { top, rowHeight, textWidth } = jobBoardRows({ width: w, height: h }, lines.length, view.bonusAwarded);
+  const measure = (text: string, px: number): number => {
+    ctx.font = jobFont(px);
+    return ctx.measureText(text).width;
+  };
   if (lines.length === 0) {
     ctx.fillStyle = '#fff3c4';
     ctx.font = 'bold 44px sans-serif';
-    ctx.fillText('No jobs posted.', w / 2, (top + bottom) / 2);
+    ctx.fillText('No jobs posted.', w / 2, top + rowHeight * 2);
   }
-  const rowH = (bottom - top) / Math.max(4, lines.length);
-  const tagW = 230;
-  const textW = w - pad * 2 - tagW - 30;
   lines.forEach(({ text, tag }, i) => {
-    const midY = top + rowH * (i + 0.5);
+    const midY = top + rowHeight * (i + 0.5);
     const color = TAG_COLORS[tag];
     ctx.fillStyle = color;
     ctx.fillRect(w - pad - tagW, midY - 30, tagW, 60);
@@ -86,13 +69,12 @@ const drawJobBoard: JobBoardDraw = (ctx, lines, view, { width: w, height: h }) =
     ctx.textAlign = 'center';
     ctx.fillText(tag, w - pad - tagW / 2, midY + 1);
 
-    ctx.font = 'bold 42px sans-serif';
+    const job = layoutJobText(text, textWidth, rowHeight, measure);
+    ctx.font = jobFont(job.px);
     ctx.textAlign = 'left';
     ctx.fillStyle = tag === 'DONE' ? '#9a93b8' : '#fff3c4';
-    const wrapped = wrapText(ctx, text, textW, 2);
-    const lineH = 50;
-    wrapped.forEach((part, k) => {
-      ctx.fillText(part, pad, midY + (k - (wrapped.length - 1) / 2) * lineH);
+    job.lines.forEach((part, k) => {
+      ctx.fillText(part, pad, midY + (k - (job.lines.length - 1) / 2) * job.lineHeight);
     });
   });
 
