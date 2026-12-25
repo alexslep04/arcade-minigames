@@ -52,6 +52,17 @@ it.each([
   expect(finish).toHaveBeenCalledExactlyOnceWith(prize);
 });
 
+it.each([
+  [{ kind: 'cash' as const, amount: 150 }, false, 'Pickpocket / $1.50'],
+  [{ kind: 'tickets' as const, amount: 37 }, true, 'Pickpocket / 37 tickets (Distracted)'],
+])('titles the lift with what is left in the pocket it takes from (%o)', (pocket, distracted, title) => {
+  const { host, container } = setup();
+  const game = new PickpocketMinigame(mockSound(), { ...options, pocket, distracted }, vi.fn());
+  game.mount(host);
+  expect(container.findOne(el => el.tagName === 'STRONG')?.textContent).toBe(title);
+  game.unmount();
+});
+
 it('labels the zones and widens them for distracted targets', () => {
   for (const distracted of [false, true]) {
     const { host, stop, container } = setup();

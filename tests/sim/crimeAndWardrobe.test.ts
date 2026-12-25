@@ -1,20 +1,28 @@
 import { expect, it } from 'vitest';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { isShakedownPass, pickpocketZones, POCKET_BOUNDS, rollNpcPocket, type PocketArea } from '../../src/sim/crime';
+import { isShakedownPass, pickpocketZones } from '../../src/sim/crime';
 import type { DisguiseId, GameState } from '../../src/sim/types';
 import {
   carriedDisguise, DISGUISE_CARRY_REFUSAL, DISGUISES, UNIFORM_FIRST_REASON, wearableDisguises,
 } from '../../src/sim/wardrobe';
 
 const playerId = 'local';
-const shift = (tickets = 2000): GameState => ({ ...createInitialState(() => 0.5), phase: 'shift', tickets });
+/** customer_0 carries $4.00 (casino lifts take cash); customer_1 carries 100 tickets (arcade lifts). */
+const shift = (tickets = 2000): GameState => {
+  const base = createInitialState(() => 0.5);
+  const purses = [
+    { cash: 400, tickets: 80, cashLeft: 400, ticketsLeft: 80, coin: 'cash' as const },
+    { cash: 200, tickets: 100, cashLeft: 200, ticketsLeft: 100, coin: 'tickets' as const },
+    ...base.purses.slice(2),
+  ];
+  return { ...base, phase: 'shift', tickets, purses };
+};
 const pay = { type: 'CLAW_PAY_TICKETS', playerId } as const;
 const win = { type: 'CLAW_WIN_PRIZE', playerId } as const;
 const mark = { type: 'MARK_OUTFIT_WANTED', playerId } as const;
 const equip = { type: 'EQUIP_DISGUISE', playerId, disguiseId: 'trench_coat' } as const;
 const theft = {
-  type: 'PICKPOCKET_RESOLVE', playerId, npcId: 'one',
-  pocket: { kind: 'cash', amount: 400 }, percent: 50,
+  type: 'PICKPOCKET_RESOLVE', playerId, npcId: 'customer_0', area: 'casino', percent: 50,
 } as const;
 const catchPlayer = { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId } as const;
 const resolve = { type: 'SECURITY_SHAKEDOWN_RESOLVE', playerId, slotIndex: 0, baseTickets: 61 } as const;
@@ -50,31 +58,6 @@ it('awards every disguise before plushie refunds and never charges cash', () => 
 });
 
 it.each([
-  ['arcade', [0], { kind: 'tickets', amount: 80 }],
-  ['casino', [0.999999], { kind: 'cash', amount: 800 }],
-  ['bar', [0.4, 0], { kind: 'cash', amount: 200 }],
-  ['restroom', [0.6, 0.999999], { kind: 'tickets', amount: 300 }],
-] as const)('rolls a %s pocket', (area, script, expected) => {
-  const rolls: number[] = [...script];
-  expect(rollNpcPocket(() => rolls.shift()!, area)).toEqual(expected);
-  expect(rolls).toEqual([]);
-});
-
-it('keeps every seeded pocket roll within its bounds', () => {
-  let seed = 1;
-  const rng = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-  for (const area of ['arcade', 'casino', 'restroom', 'bar'] as PocketArea[]) {
-    for (let i = 0; i < 1000; i++) {
-      const { kind, amount } = rollNpcPocket(rng, area);
-      const [min, max] = POCKET_BOUNDS[kind];
-      expect(Number.isInteger(amount)).toBe(true);
-      expect(amount).toBeGreaterThanOrEqual(min);
-      expect(amount).toBeLessThanOrEqual(max);
-    }
-  }
-});
-
-it.each([
   [false, 0, [28, 44, 56, 72, 100], 140],
   [true, 0, [18, 34, 66, 82, 100], 90],
   [false, 2, [17, 41, 59, 83, 100], 98],
@@ -90,7 +73,7 @@ it('slows the level 1 marker', () => {
   expect(pickpocketZones(false, 1).markerSpeed).toBeCloseTo(119);
 });
 
-it.each([[50, 200], [25, 100]])('pays %i%% of the pocket once, whatever the Sticky Fingers level', (percent, loot) => {
+it.each([[50, 200], [25, 100]])('pays %i%% of the pocket each lift, whatever the Sticky Fingers level', (percent, loot) => {
   for (const level of [0, 1, 2]) {
     const state = shift();
     state.upgrades = { ...state.upgrades, sticky_fingers: level };
@@ -98,25 +81,25 @@ it.each([[50, 200], [25, 100]])('pays %i%% of the pocket once, whatever the Stic
     expect(result.players.local.cashCents).toBe(state.players.local.cashCents + loot);
     expect(result.players.local.crime.stolenCashCents).toBe(loot);
     expect(result.players.local.wardrobe.wantedOutfitsThisShift).toEqual([]);
-    expect(dispatch(result, { ...theft, percent })).toBe(result);
+    // The same customer can be lifted again.
+    expect(dispatch(result, { ...theft, percent }).players.local.crime.stolenCashCents).toBe(2 * loot);
   }
 });
 
-it('rejects other percents and out-of-bounds pockets', () => {
+it('rejects other percents, non-customers and unknown areas', () => {
   const state = shift();
   for (const percent of [10, 100, -25, 49.9, NaN]) expect(dispatch(state, { ...theft, percent })).toBe(state);
-  for (const pocket of [
-    { kind: 'cash', amount: 150 }, { kind: 'cash', amount: 801 },
-    { kind: 'tickets', amount: 79 }, { kind: 'tickets', amount: 301 },
-  ] as const) expect(dispatch(state, { ...theft, pocket })).toBe(state);
+  for (const npcId of ['one', 'customer_30', 'customer_00']) expect(dispatch(state, { ...theft, npcId })).toBe(state);
+  expect(dispatch(state, { ...theft, area: 'lobby' as 'casino' })).toBe(state);
 });
 
-it('a miss burns the outfit and consumes the attempt without loot', () => {
+it('a miss burns the outfit without loot and leaves the purse for another try', () => {
   const state = shift();
   const missed = dispatch(state, { ...theft, percent: 0 });
   expect(missed.players.local.cashCents).toBe(state.players.local.cashCents);
   expect(missed.players.local.wardrobe.wantedOutfitsThisShift).toEqual(['default']);
-  expect(dispatch(missed, theft)).toBe(missed);
+  expect(missed.purses).toEqual(state.purses);
+  expect(dispatch(missed, theft).players.local.cashCents).toBe(state.players.local.cashCents + 200);
 });
 
 it('MARK_OUTFIT_WANTED with outfit flags that outfit, not the equipped one', () => {
@@ -137,7 +120,7 @@ function wanted() {
   const unlocked = dispatch(dispatch(shift(), pay), win, () => 0);
   const changed = dispatch(dispatch(unlocked, mark), equip);
   return dispatch(dispatch(changed, theft), {
-    ...theft, npcId: 'two', pocket: { kind: 'tickets', amount: 100 }, percent: 25, witnessed: true,
+    ...theft, npcId: 'customer_1', area: 'arcade', percent: 25, witnessed: true,
   });
 }
 

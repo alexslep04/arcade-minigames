@@ -69,6 +69,8 @@ export const PLUSHIE_PRICE_CENTS = 200;
 export const FENCE_CARD_PRICE_CENTS = 1000;
 export const FENCE_DISGUISE_STOCK_SIZE = 3;
 export const FENCE_REFUSAL = "Not now — you're hot.";
+/** Roaming customers `customer_0` … `customer_29`; each carries a purse per shift. */
+export const CUSTOMER_NPC_COUNT = 30;
 export const CLAW_MACHINE_TICKET_COST = 150;
 export const CLAW_PLUSHIE_REFUND = 75;
 export const SHAKEDOWN_PASS_FEE_RATE = 0.10;

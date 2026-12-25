@@ -1,7 +1,7 @@
 import { BOOST_PAYOUT_MULTIPLIER, BOOST_RUNS, CLAW_MACHINE_TICKET_COST } from './sim/config';
 import { JOB_ACTION_LABELS, type PanelTarget } from './sim/jobs';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
-import type { GameState, NpcPocket, PlayerState, ShiftJob, TamperAction, ToolId } from './sim/types';
+import type { GameState, PlayerState, ShiftJob, TamperAction, ToolId } from './sim/types';
 import type { MachineSlotInteractableId } from './world/interactables';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
@@ -83,29 +83,9 @@ export class HoldToAct {
   }
 }
 
-/**
- * Spec 3.2 / Review Focus 4: each customer's pocket is rolled once per shift,
- * so backing out of the minigame with Esc cannot re-roll it. Clear on every
- * shift start, next shift and new run.
- */
-export class PocketCache {
-  private readonly pockets = new Map<string, NpcPocket>();
-
-  pocketFor(npcId: string, roll: () => NpcPocket): NpcPocket {
-    let pocket = this.pockets.get(npcId);
-    if (!pocket) {
-      pocket = roll();
-      this.pockets.set(npcId, pocket);
-    }
-    return pocket;
-  }
-
-  clear(): void {
-    this.pockets.clear();
-  }
-}
-
-export function pickpocketPrompt(distracted: boolean): string {
+/** Spec 3.5: an emptied customer stays the aimed target, but the prompt only says so. */
+export function pickpocketPrompt(distracted: boolean, empty = false): string {
+  if (empty) return 'Their pockets are empty';
   return distracted ? '[Hold E] Pickpocket (Distracted — Easier)' : '[Hold E] Pickpocket';
 }
 

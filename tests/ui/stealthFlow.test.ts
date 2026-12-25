@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   HoldToAct,
   clawNoPrizeMessage,
-  PocketCache,
   PICKPOCKET_HOLD_SECONDS,
   createStealthSession,
   ESCORT_FLEE_DISTANCE_M,
@@ -123,6 +122,12 @@ describe('pickpocket wiring decisions', () => {
     expect(pickpocketPrompt(true)).toBe('[Hold E] Pickpocket (Distracted — Easier)');
   });
 
+  it('an emptied customer stays aimed but only says so', () => {
+    expect(pickpocketPrompt(false, true)).toBe('Their pockets are empty');
+    expect(pickpocketPrompt(true, true)).toBe('Their pockets are empty');
+    expect(pickpocketPrompt(true, false)).toBe('[Hold E] Pickpocket (Distracted — Easier)');
+  });
+
   it.each([
     [0, false, true],
     [0, true, true],
@@ -206,35 +211,6 @@ describe('escort rules', () => {
     expect(escortBearingRad(forward, at, { x: 0.001, z: 0 })).toBeNull();
     expect(escortBearingRad({ x: 0, z: 0 }, at, { x: 3, z: 0 })).toBeNull();
   });
-});
-
-describe('PocketCache', () => {
-  it('rolls one pocket per NPC per shift so Esc never re-rolls', () => {
-    const cache = new PocketCache();
-    const roll = vi.fn()
-      .mockReturnValueOnce({ kind: 'cash', amount: 400 })
-      .mockReturnValueOnce({ kind: 'tickets', amount: 40 })
-      .mockReturnValueOnce({ kind: 'cash', amount: 100 });
-    const first = cache.pocketFor('customer_0', roll);
-    expect(first).toEqual({ kind: 'cash', amount: 400 });
-    // Backing out with Esc and holding E again shows the same pocket.
-    expect(cache.pocketFor('customer_0', roll)).toBe(first);
-    expect(cache.pocketFor('customer_1', roll)).toEqual({ kind: 'tickets', amount: 40 });
-    expect(roll).toHaveBeenCalledTimes(2);
-    // A new shift (or run) rolls fresh pockets.
-    cache.clear();
-    expect(cache.pocketFor('customer_0', roll)).toEqual({ kind: 'cash', amount: 100 });
-    expect(roll).toHaveBeenCalledTimes(3);
-  });
-});
-
-it('locks the first area roll even when the NPC moves to another area', () => {
-  const cache = new PocketCache();
-  const rollA = vi.fn(() => ({ kind: 'tickets' as const, amount: 80 }));
-  const rollB = vi.fn(() => ({ kind: 'cash' as const, amount: 800 }));
-  const first = cache.pocketFor('npc_1', rollA);
-  expect(cache.pocketFor('npc_1', rollB)).toBe(first);
-  expect(rollB).not.toHaveBeenCalled();
 });
 
 describe('shakedownBannerText', () => {

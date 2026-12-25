@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CLAW_PLUSHIE_REFUND,
+  CUSTOMER_NPC_COUNT,
   FENCE_CARD_PRICE_CENTS,
   FENCE_DISGUISE_STOCK_SIZE,
   LOCAL_PLAYER_ID,
@@ -112,25 +113,28 @@ describe('createFence', () => {
   });
 
   /** `build`'s fence must come from its very last draws. */
-  function expectFenceDrawnLast(build: (rng: () => number) => GameState, unlocked: DisguiseId[]) {
+  /** The purses take the last 3 × CUSTOMER_NPC_COUNT draws; the fence comes just before them. */
+  function expectFenceDrawnBeforePurses(build: (rng: () => number) => GameState, unlocked: DisguiseId[]) {
     const values: number[] = [];
     const source = seeded(9);
     const state = build(() => (values.push(source()), values[values.length - 1]));
     let count = 0;
     createFence(() => (++count, 0.5), unlocked);
-    const tail = values.slice(-count);
+    const purseDraws = 3 * CUSTOMER_NPC_COUNT;
+    const tail = values.slice(-(count + purseDraws), -purseDraws);
+    expect(tail).toHaveLength(count);
     expect(state.fence).toEqual(createFence(() => tail.shift()!, unlocked));
   }
 
-  it('is drawn after every other roll, for the wardrobe going into the shift', () => {
-    expectFenceDrawnLast((rng) => createInitialState(rng), ['default']);
+  it('the fence is drawn just before the purses, for the wardrobe going into the shift', () => {
+    expectFenceDrawnBeforePurses((rng) => createInitialState(rng), ['default']);
     const unlocked = ALL_IDS.filter((id) => id !== 'neon_shades');
     const first = createInitialState(seeded(1));
     const report = withMe(
       { ...first, phase: 'report' },
       { wardrobe: { ...me(first).wardrobe, unlocked } },
     );
-    expectFenceDrawnLast((rng) => dispatch(report, { type: 'NEXT_SHIFT' }, rng), unlocked);
+    expectFenceDrawnBeforePurses((rng) => dispatch(report, { type: 'NEXT_SHIFT' }, rng), unlocked);
   });
 });
 

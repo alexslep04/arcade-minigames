@@ -288,9 +288,23 @@ export interface PlayerShiftStats {
 export type DisguiseId = 'default' | 'trench_coat' | 'neon_shades' | 'chef_hat'
   | 'tourist_shirt' | 'fake_mustache' | 'mascot_head';
 
+/** The pickpocket minigame's display: the pocket a lift would take from and what is left in it. */
 export interface NpcPocket {
   kind: 'cash' | 'tickets';
   amount: number;
+}
+
+/** Where a customer stands decides which pocket a lift tries first. */
+export type PocketArea = 'arcade' | 'casino' | 'restroom' | 'bar';
+
+/** Spec 3.5: one per customer per shift; lifts drain it until both pockets are empty. */
+export interface CustomerPurse {
+  cash: number;
+  tickets: number;
+  cashLeft: number;
+  ticketsLeft: number;
+  /** The pocket tried first away from the arcade floor and the casino. */
+  coin: 'cash' | 'tickets';
 }
 
 /** Per-cabinet economy; every array is parallel to `machineSlotAssignment`. */
@@ -387,7 +401,6 @@ export interface PlayerState {
   crime: {
     stolenCashCents: number;
     stolenTickets: number;
-    pickpocketedNpcIds: string[];
     arrestsThisShift: number;
     shakedownActive: boolean;
   };
@@ -462,6 +475,8 @@ export interface GameState {
     stock: { disguiseId: DisguiseId; priceCents: number }[];
     cardSold: boolean;
   };
+  /** Index i belongs to `customer_${i}`; re-rolled every shift. */
+  purses: CustomerPurse[];
   dailyChallenge: DailyChallenge;
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
@@ -484,7 +499,8 @@ export type Action =
       type: 'PICKPOCKET_RESOLVE';
       playerId: PlayerId;
       npcId: string;
-      pocket: NpcPocket;
+      /** Where the customer stood when the lift began. */
+      area: PocketArea;
       percent: number;
       witnessed?: boolean;
     }

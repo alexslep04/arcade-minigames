@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CUSTOMER_NPC_COUNT } from '../sim/config';
 import type { MachineId } from '../sim/types';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
@@ -98,7 +99,8 @@ export interface NpcAgentState {
   animPhase: number;
 }
 
-export const CUSTOMER_NPC_COUNT = 30;
+/** Moved to the sim (spec 3.5: one purse per customer); re-exported for world callers. */
+export { CUSTOMER_NPC_COUNT };
 /** Spec 4.8: chance a customer picking its next destination heads for a free bar or lounge seat. */
 export const BAR_VISIT_CHANCE = 0.25;
 /** Token Tap bar stools and lounge couch seats; every other spot is a casino spot. */
@@ -1046,7 +1048,7 @@ export class NpcManager {
   }
 
   findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3,
-    world: InteractableManager, excluded: ReadonlySet<string>) {
+    world: InteractableManager, excluded: ReadonlySet<string> = new Set()) {
     const look = forward.clone().setY(0).normalize();
     let nearest = null;
     let range = 2;

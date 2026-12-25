@@ -1,14 +1,15 @@
-import { SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE, UPGRADES } from './config';
+import { CUSTOMER_NPC_COUNT, SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE, UPGRADES } from './config';
 import { returnAllTools } from './equipment';
 import { applyRecordScore } from './records';
 import { markWanted } from './wardrobe';
-import type { Action, GameState, NpcPocket, PlayerState, Rng } from './types';
+import type { Action, CustomerPurse, GameState, NpcPocket, PlayerState, PocketArea, Rng } from './types';
+
+export type { PocketArea } from './types';
 
 export function createCrimeState(): PlayerState['crime'] {
   return {
     stolenCashCents: 0,
     stolenTickets: 0,
-    pickpocketedNpcIds: [],
     arrestsThisShift: 0,
     shakedownActive: false,
   };
@@ -16,15 +17,54 @@ export function createCrimeState(): PlayerState['crime'] {
 
 export const POCKET_BOUNDS = { cash: [200, 800], tickets: [80, 300] } as const;
 
-export type PocketArea = 'arcade' | 'casino' | 'restroom' | 'bar';
+export const POCKET_AREAS: readonly PocketArea[] = ['arcade', 'casino', 'restroom', 'bar'];
 
-/** Arcade floor customers carry tickets, casino customers cash; elsewhere it is a coin flip. */
-export function rollNpcPocket(rng: Rng, area: PocketArea): NpcPocket {
-  const kind = area === 'arcade' ? 'tickets'
-    : area === 'casino' ? 'cash'
-    : rng() < 0.5 ? 'cash' : 'tickets';
+type PocketKind = CustomerPurse['coin'];
+
+const rollPocket = (rng: Rng, kind: PocketKind): number => {
   const [min, max] = POCKET_BOUNDS[kind];
-  return { kind, amount: min + Math.floor(rng() * (max - min + 1)) };
+  return min + Math.floor(rng() * (max - min + 1));
+};
+
+/** Spec 3.5: three draws per customer, in order: cash, tickets, then the coin flip. */
+export function createPurses(rng: Rng): CustomerPurse[] {
+  return Array.from({ length: CUSTOMER_NPC_COUNT }, () => {
+    const cash = rollPocket(rng, 'cash');
+    const tickets = rollPocket(rng, 'tickets');
+    const coin: PocketKind = rng() < 0.5 ? 'cash' : 'tickets';
+    return { cash, tickets, cashLeft: cash, ticketsLeft: tickets, coin };
+  });
+}
+
+/** `customer_${i}` carries `state.purses[i]`; anyone else has no purse. */
+export function purseFor(state: GameState, npcId: string): CustomerPurse | null {
+  const match = /^customer_(0|[1-9]\d*)$/.exec(npcId);
+  return match ? state.purses[Number(match[1])] ?? null : null;
+}
+
+const pocketLeft = (purse: CustomerPurse, kind: PocketKind): number =>
+  kind === 'cash' ? purse.cashLeft : purse.ticketsLeft;
+
+/**
+ * Arcade floor customers are lifted for tickets, casino customers for cash;
+ * elsewhere the customer's coin decides. An empty pocket falls back to the
+ * other; null when both are empty.
+ */
+export function liftPocket(purse: CustomerPurse, area: PocketArea): PocketKind | null {
+  const first: PocketKind = area === 'arcade' ? 'tickets' : area === 'casino' ? 'cash' : purse.coin;
+  const second: PocketKind = first === 'cash' ? 'tickets' : 'cash';
+  if (pocketLeft(purse, first) > 0) return first;
+  return pocketLeft(purse, second) > 0 ? second : null;
+}
+
+export function purseEmpty(purse: CustomerPurse): boolean {
+  return purse.cashLeft <= 0 && purse.ticketsLeft <= 0;
+}
+
+/** What the minigame shows: the pocket a lift would take from and what is left in it. */
+export function pocketToLift(purse: CustomerPurse, area: PocketArea): NpcPocket | null {
+  const kind = liftPocket(purse, area);
+  return kind ? { kind, amount: pocketLeft(purse, kind) } : null;
 }
 
 export const PICKPOCKET_CENTER_PERCENT = 50;
@@ -97,7 +137,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
   const player = state.players[action.playerId];
   if (state.phase !== 'shift' || !player) return state;
   const { crime, wardrobe } = player;
-  let { tickets, cabinetRecords } = state;
+  let { tickets, cabinetRecords, purses } = state;
   let next: PlayerState;
   if (action.type === 'SECURITY_SHAKEDOWN_RESOLVE') {
     if (!crime.shakedownActive) return state;
@@ -126,17 +166,21 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
       },
     };
   } else {
-    const { npcId, pocket, percent, witnessed } = action;
-    if (!npcId || crime.pickpocketedNpcIds.includes(npcId) || wardrobe.clawPaid || player.activeMachine) return state;
-    const { kind, amount } = pocket;
-    if (kind !== 'cash' && kind !== 'tickets') return state;
-    const [min, max] = POCKET_BOUNDS[kind];
-    if (!Number.isInteger(amount) || amount < min || amount > max) return state;
+    const { npcId, area, percent, witnessed } = action;
+    if (wardrobe.clawPaid || player.activeMachine || !POCKET_AREAS.includes(area)) return state;
     if (percent !== 0 && percent !== PICKPOCKET_BAND_PERCENT && percent !== PICKPOCKET_CENTER_PERCENT) return state;
-    const loot = Math.floor(amount * percent / 100);
+    const purse = purseFor(state, npcId);
+    const kind = purse && liftPocket(purse, area);
+    if (!purse || !kind) return state;
+    const start = kind === 'cash' ? purse.cash : purse.tickets;
+    const loot = Math.min(pocketLeft(purse, kind), Math.floor(start * percent / 100));
     const cashLoot = kind === 'cash' ? loot : 0;
     const ticketLoot = kind === 'tickets' ? loot : 0;
     tickets += ticketLoot;
+    const index = state.purses.indexOf(purse);
+    purses = state.purses.map((p, i) => i !== index ? p : {
+      ...p, cashLeft: p.cashLeft - cashLoot, ticketsLeft: p.ticketsLeft - ticketLoot,
+    });
     next = {
       ...player,
       cashCents: player.cashCents + cashLoot,
@@ -145,9 +189,8 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
         ...crime,
         stolenCashCents: crime.stolenCashCents + cashLoot,
         stolenTickets: crime.stolenTickets + ticketLoot,
-        pickpocketedNpcIds: [...crime.pickpocketedNpcIds, npcId],
       },
     };
   }
-  return { ...state, tickets, cabinetRecords, players: { ...state.players, [action.playerId]: next } };
+  return { ...state, tickets, cabinetRecords, purses, players: { ...state.players, [action.playerId]: next } };
 }

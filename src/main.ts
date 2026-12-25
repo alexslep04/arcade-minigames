@@ -48,7 +48,7 @@ import {
   ROULETTE_CONFIG,
 } from './sim/config';
 import { describeDailyChallenge } from './sim/records';
-import { isShakedownPass, rollNpcPocket } from './sim/crime';
+import { isShakedownPass, pocketToLift, purseEmpty, purseFor, type PocketArea } from './sim/crime';
 import {
   createInitialState,
   dispatch,
@@ -76,7 +76,6 @@ import type {
   DrinkId,
   GameState,
   MachineId,
-  NpcPocket,
   Phase,
   TamperAction,
   UpgradeId,
@@ -121,7 +120,6 @@ import { UpgradeShopModal } from './ui/upgradeShop';
 import { WardrobeModal } from './ui/wardrobeModal';
 import {
   HoldToAct,
-  PocketCache,
   clawNoPrizeMessage,
   createStealthSession,
   escortBearingRad,
@@ -738,8 +736,8 @@ async function bootstrap(): Promise<void> {
     elapsed: number;
     phase: 'walking' | 'playing';
   } | null = null;
-  const npcPockets = new PocketCache();
-  let pickpocketTarget: { id: string; distracted: boolean } | null = null;
+  /** `empty`: the customer's purse is spent, so the prompt says so and no hold starts. */
+  let pickpocketTarget: { id: string; distracted: boolean; empty: boolean } | null = null;
   /** Spec 4.4: tamper witnesses walking to Security. */
   let pendingReports: PendingReport[] = clearReports();
   let eKeyHeld = false;
@@ -1087,7 +1085,7 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const settlePickpocket = (npcId: string, pocket: NpcPocket, percent: number): void => {
+  const settlePickpocket = (npcId: string, area: PocketArea, percent: number): void => {
     if (!world) return;
     const eye = world.getCamera().position.clone();
     const witnessed =
@@ -1099,7 +1097,7 @@ async function bootstrap(): Promise<void> {
       type: 'PICKPOCKET_RESOLVE',
       playerId: LOCAL_PLAYER_ID,
       npcId,
-      pocket,
+      area,
       percent,
       witnessed,
     });
@@ -1126,8 +1124,11 @@ async function bootstrap(): Promise<void> {
 
   const startPickpocket = (npcId: string, distracted: boolean): void => {
     const agent = npcManager?.getAgents().find((a) => a.id === npcId);
-    const pocket = npcPockets.pocketFor(npcId, () =>
-      rollNpcPocket(Math.random, agent ? pocketAreaAt(agent.x, agent.z) : 'arcade'));
+    // The area is fixed when the lift begins, so the title and the take agree.
+    const area: PocketArea = agent ? pocketAreaAt(agent.x, agent.z) : 'arcade';
+    const purse = purseFor(state, npcId);
+    const pocket = purse && pocketToLift(purse, area);
+    if (!pocket) return;
     sound.playUiClick();
     openStealth<number | null>(
       'pickpocket',
@@ -1138,7 +1139,7 @@ async function bootstrap(): Promise<void> {
         finish,
       ),
       (percent, forced) => {
-        if (percent !== null && !forced) settlePickpocket(npcId, pocket, percent);
+        if (percent !== null && !forced) settlePickpocket(npcId, area, percent);
       },
     );
   };
@@ -1779,7 +1780,6 @@ async function bootstrap(): Promise<void> {
   const handleNextShift = (): void => {
     sound.playUiClick();
     applyAction({ type: 'NEXT_SHIFT' });
-    npcPockets.clear();
     // Before the guards reset, so their start nodes never depend on a door left open.
     world?.closeStaffDoors();
     guards?.reset(state.shift);
@@ -1847,7 +1847,6 @@ async function bootstrap(): Promise<void> {
     }
     hud.clearToasts();
     applyAction({ type: 'START_RUN' });
-    npcPockets.clear();
     world?.closeStaffDoors();
     guards?.reset(state.shift);
     void syncDailyCabinetLayout();
@@ -2536,7 +2535,6 @@ async function bootstrap(): Promise<void> {
     if (hitId === 'manager') {
       if (state.phase === 'pre_shift') {
         applyAction({ type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
-        npcPockets.clear();
         guards?.reset(state.shift);
         sound.playShiftBell();
         hud.showToast(
@@ -3153,21 +3151,21 @@ async function bootstrap(): Promise<void> {
         const changeHint = me ? restroomChangeHint(inRestroom, me) : null;
         // Outfit changes are locked during an escort, so no change hint.
         if (changeHint && !escort) restroomHint = formatPrompt(changeHint, keyBindings);
-        const crime = state.players[LOCAL_PLAYER_ID]?.crime;
-        // No pickpocketing while escorted.
-        if (npcManager && crime && !escort && !currentHit?.actionable) {
+        // No pickpocketing while escorted. Spec 3.5: the same customer can be lifted
+        // until their purse runs dry; an emptied one stays aimed but is not actionable.
+        if (npcManager && me && !escort && !currentHit?.actionable) {
           const target = npcManager.findPickpocketTarget(
             eye,
             world.getCamera().getWorldDirection(new Vector3()),
             world.getInteractableManager(),
-            new Set(crime.pickpocketedNpcIds),
           );
           if (target) {
-            pickpocketTarget = { id: target.id, distracted: target.distracted };
+            const purse = purseFor(state, target.id);
+            pickpocketTarget = { id: target.id, distracted: target.distracted, empty: !purse || purseEmpty(purse) };
           }
         }
       }
-      const holdTarget = pickpocketTarget;
+      const holdTarget = pickpocketTarget?.empty ? null : pickpocketTarget;
       if (pickpocketHold.update(dt, eKeyHeld && mode === 'walking' && !escort, holdTarget?.id ?? null) && holdTarget) {
         startPickpocket(holdTarget.id, holdTarget.distracted);
       }
@@ -3208,7 +3206,7 @@ async function bootstrap(): Promise<void> {
       !isOuterDoorId(currentHit.id);
     const rawPrompt =
       mode === 'walking'
-        ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted) : null) ??
+        ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted, pickpocketTarget.empty) : null) ??
           armedPrompt ??
           (escort && escortHit ? escortCabinetPrompt(state.cabinetRecords[escort.slotIndex] ?? 0) : null) ??
           currentHit?.prompt ??
@@ -3228,8 +3226,9 @@ async function bootstrap(): Promise<void> {
       : [];
     const promptActionable =
       mode === 'walking'
-        ? !!pickpocketTarget || armedPrompt !== null || escortHit ||
-          (!escortBlocked && (currentHit?.actionable ?? false))
+        ? pickpocketTarget
+          ? !pickpocketTarget.empty
+          : armedPrompt !== null || escortHit || (!escortBlocked && (currentHit?.actionable ?? false))
         : false;
 
     let cashOverrideCents: number | undefined;

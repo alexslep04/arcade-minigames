@@ -6,7 +6,7 @@ import {
   createCabinetEconomy,
   stepBreakdowns,
 } from './cabinets';
-import { applyCrime, createCrimeState, resolveShakedown } from './crime';
+import { applyCrime, createCrimeState, createPurses, resolveShakedown } from './crime';
 import { applyWardrobe, createWardrobe } from './wardrobe';
 import {
   createInitialBaccaratState,
@@ -263,6 +263,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
   );
   const scavenge = generateScavenge(rng, 1);
   const fence = createFence(rng, player.wardrobe.unlocked);
+  const purses = createPurses(rng);
   return {
     phase: 'pre_shift',
     shift: 1,
@@ -279,6 +280,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     jobs,
     scavenge,
     fence,
+    purses,
     dailyChallenge,
     upgrades: {
       ticket_printer: 0,
@@ -1058,6 +1060,7 @@ export function dispatch(
       );
       const scavenge = generateScavenge(rng, nextShift);
       const fence = createFence(rng, updatedPlayers[LOCAL_PLAYER_ID].wardrobe.unlocked);
+      const purses = createPurses(rng);
 
       return {
         ...state,
@@ -1075,6 +1078,7 @@ export function dispatch(
         jobs,
         scavenge,
         fence,
+        purses,
         dailyChallenge,
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),
