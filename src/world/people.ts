@@ -1,4 +1,5 @@
 import {
+  CROWD_BODY_RADIUS_M,
   CrowdGrid,
   GHOST_RELEASE_M,
   PlayerBlockTracker,
@@ -11,7 +12,7 @@ import {
   type StaticObstacleGrid,
   type XZ,
 } from './crowd';
-import type { AgentBody, PhysicsWorld } from './physics';
+import { PLAYER_RADIUS_M, type AgentBody, type PhysicsWorld } from './physics';
 
 /** One person's capsule. */
 interface Agent {
@@ -25,6 +26,14 @@ interface Agent {
 }
 
 const EPS = 1e-6;
+/**
+ * The most a body moves on foot: a chasing guard (6 m/s) stepping aside (1.6 m/s), with a
+ * little over. A longer move is a snap: into a seat, a stall, or a new shift's place.
+ */
+const FASTEST_MPS = 8;
+const SNAP_SLACK_M = 0.01;
+/** Closer than this, the capsules overlap. The controller stops the player 0.05 m before it. */
+const OVERLAP_M = CROWD_BODY_RADIUS_M + PLAYER_RADIUS_M;
 
 /**
  * Runs the crowd's frame: `beginFrame` before the managers move their people,
@@ -39,6 +48,8 @@ export class People {
   /** The tracker's own set: bodies the player was stuck on. */
   private ghosts: ReadonlySet<string> = new Set();
   private syncs = 0;
+  /** The frame's length, from `beginFrame`. */
+  private dt = 0;
   /** What the context hands out, refilled each frame. */
   private readonly stepAside = new Map<string, XZ>();
   private readonly passable = new Set<string>();
@@ -59,6 +70,7 @@ export class People {
    * good for this frame only.
    */
   beginFrame(dt: number, bodies: readonly CrowdBody[], player: XZ, move: PlayerMoveSample | null): CrowdContext {
+    this.dt = dt;
     this.grid.rebuild(bodies);
     const waiting = this.turns.step(dt, bodies);
 
@@ -92,21 +104,25 @@ export class People {
 
   /**
    * Moves the capsules to the bodies. Those in `nonSolid` never stop the player. A body
-   * that is new or was off stays off until it is GHOST_RELEASE_M from the player.
+   * that is new, was off, or snapped to a new place stays off until it is GHOST_RELEASE_M
+   * from the player. So does one that overlaps the player: the controller would hold them
+   * inside it, or up on its head.
    */
   syncBodies(bodies: readonly CrowdBody[], player: XZ, nonSolid: ReadonlySet<string>): void {
     this.syncs++;
+    const walk = FASTEST_MPS * this.dt + SNAP_SLACK_M;
     for (const b of bodies) {
       let agent = this.agents.get(b.id);
       if (!agent) {
         agent = { body: this.physics.addAgentBody(), x: b.x, z: b.z, solid: false, seen: 0 };
         this.agents.set(b.id, agent);
       }
+      const gap = Math.hypot(b.x - player.x, b.z - player.z);
+      const staysSolid = agent.solid && gap >= OVERLAP_M && Math.hypot(b.x - agent.x, b.z - agent.z) <= walk;
+      agent.solid = !this.ghosts.has(b.id) && !nonSolid.has(b.id) && (staysSolid || gap >= GHOST_RELEASE_M - EPS);
       agent.seen = this.syncs;
       agent.x = b.x;
       agent.z = b.z;
-      agent.solid = !this.ghosts.has(b.id) && !nonSolid.has(b.id) &&
-        (agent.solid || Math.hypot(b.x - player.x, b.z - player.z) >= GHOST_RELEASE_M - EPS);
       this.physics.setAgentBody(agent.body, b.x, b.z, agent.solid);
     }
     for (const agent of this.agents.values()) {

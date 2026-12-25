@@ -102,7 +102,10 @@ describe('agent capsules', () => {
     physics.setPlayerPosition(0, 0, 0);
     physics.setAgentBody(agent, 0, 0.75, true);
     physics.stepAgents();
-    expect(physics.movePlayer(new THREE.Vector3(0, 0, 0.5)).z).toBeLessThanOrEqual(0.06);
+    const met = physics.movePlayer(new THREE.Vector3(0, 0, 0.5));
+    expect(met.z).toBeLessThanOrEqual(0.06);
+    expect(met.z).toBeGreaterThan(-0.01);
+    expect(Math.abs(met.x)).toBeLessThan(0.01);
     physics.setPlayerPosition(0, 0, 0);
     physics.setAgentBody(agent, 15, 10, true);
     physics.stepAgents();
@@ -226,8 +229,10 @@ describe('People', () => {
     for (let i = 0; i < frames(5); i++) expect(after()).toBe(false);
     player.z = guard.z - GHOST_RELEASE_M;
     expect(after()).toBe(true);
+    player.z = 0.04;
+    expect(after()).toBe(true); // solid from then on, touching or not
     player.z = 0.1;
-    expect(after()).toBe(true); // solid from then on, near or not
+    expect(after()).toBe(false); // but never overlapping the player
   });
 
   it('gives each id one capsule and switches off one that is missing', () => {
@@ -392,12 +397,104 @@ describe('the player against real capsules', () => {
     expect(ghostAt).toBe(-1);
   });
 
-  it.each([0, 0.2, 0.5])('a capsule placed %f m from the player does not trap them', async (overlap) => {
-    const physics = await createPhysics();
-    physics.setPlayerPosition(0, 0, 0);
-    physics.setAgentBody(physics.addAgentBody(), 0, overlap, true);
-    physics.stepAgents();
-    for (let i = 0; i < 20; i++) physics.movePlayer(new THREE.Vector3(0, 0, -0.2));
-    expect(physics.getPlayerPosition().z).toBeLessThan(-2);
+  const DIRECTIONS = Array.from({ length: 8 }, (_, i): XZ =>
+    ({ x: Math.cos((i * Math.PI) / 4), z: Math.sin((i * Math.PI) / 4) }));
+  const at = (id: string, from: XZ, dir: XZ, distance: number) =>
+    body(id, from.x + dir.x * distance, from.z + dir.z * distance);
+  /** One frame: a sync, then one step of the player. Returns how far they went beyond the step they asked for. */
+  const frame = (physics: PhysicsWorld, people: People, bodies: CrowdBody[], dir: XZ, step = 0.24): number => {
+    const before = physics.getPlayerPosition();
+    people.beginFrame(DT, bodies, { x: before.x, z: before.z }, null);
+    people.syncBodies(bodies, { x: before.x, z: before.z }, NOBODY);
+    const after = physics.movePlayer(new THREE.Vector3(dir.x * step, 0, dir.z * step));
+    return Math.hypot(after.x - before.x, after.z - before.z) - step;
+  };
+
+  it.each([
+    { name: 'new', first: false, gone: false },
+    { name: 'returning', first: true, gone: true },
+    { name: 'snapping across the room', first: true, gone: false },
+  ])('a $name body never throws the player', async ({ first, gone }) => {
+    const spot: XZ = { x: 5, z: 5 };
+    let solid = 0;
+    for (const distance of [0.8, 0.801, 0.75, 0.7, 0.4]) {
+      for (const side of DIRECTIONS) {
+        const physics = await createPhysics();
+        const people = new People(physics, openFloor(), []);
+        for (const dir of DIRECTIONS) {
+          physics.setPlayerPosition(spot.x, 0, spot.z);
+          const id = first ? 'a' : `a${dir.x},${dir.z}`;
+          if (first) people.syncBodies([body(id, -8, -5)], spot, NOBODY);
+          if (gone) people.syncBodies([], spot, NOBODY);
+          expect(frame(physics, people, [at(id, spot, side, distance)], dir)).toBeLessThan(0.01);
+          expect(physics.getPlayerPosition().y).toBeCloseTo(0, 3);
+          expect(people.isSolid(id)).toBe(distance >= GHOST_RELEASE_M);
+          if (people.isSolid(id)) solid++;
+        }
+        people.dispose();
+      }
+    }
+    expect(solid).toBeGreaterThan(0);
+  });
+
+  it('a body that snaps next to the player stays off until clear; one that walks there stays solid', () => {
+    const player: XZ = { x: 0, z: 0 };
+    const sync = (dt: number, fromZ: number, toZ: number) => {
+      const people = new People(stubPhysics().physics, openFloor(), []);
+      people.syncBodies([body('a', 0, fromZ)], player, NOBODY);
+      expect(people.isSolid('a')).toBe(true);
+      people.beginFrame(dt, [body('a', 0, fromZ)], player, null);
+      people.syncBodies([body('a', 0, toZ)], player, NOBODY);
+      return people;
+    };
+    // A chasing guard's step on a normal and on the slowest frame, and a customer's.
+    expect(sync(1 / 60, 0.8, 0.7).isSolid('a')).toBe(true);
+    expect(sync(0.1, 1.3, 0.7).isSolid('a')).toBe(true);
+    expect(sync(1 / 60, 0.82, 0.79).isSolid('a')).toBe(true);
+    // The same 0.6 m in a fast frame, and any move while time stands still, is a snap.
+    const snapped = sync(1 / 60, 1.3, 0.7);
+    expect(snapped.isSolid('a')).toBe(false);
+    expect(sync(0, 1.3, 0.7).isSolid('a')).toBe(false);
+    // Standing there doesn't make it solid; the player leaving does.
+    for (let i = 0; i < 100; i++) snapped.syncBodies([body('a', 0, 0.7)], player, NOBODY);
+    expect(snapped.isSolid('a')).toBe(false);
+    snapped.syncBodies([body('a', 0, 0.7)], { x: 0, z: -0.1 }, NOBODY);
+    expect(snapped.isSolid('a')).toBe(true);
+    // A snap that ends clear of the player is no matter.
+    expect(sync(1 / 60, 9, 0.8).isSolid('a')).toBe(true);
+  });
+
+  it.each([1.6, 6])('a body walking %f m/s past or into the player never carries them along', async (speed) => {
+    for (const offset of [0, 0.3, 0.6]) {
+      for (const dir of DIRECTIONS) {
+        const physics = await createPhysics();
+        const people = new People(physics, openFloor(), []);
+        physics.setPlayerPosition(0, 0, 0);
+        for (let i = 0; i < (4 / speed) * 60; i++) {
+          const walker = body('a', offset, -2 + (speed * i) / 60);
+          expect(frame(physics, people, [walker], { x: dir.x * (i % 2 ? 1 : -1), z: dir.z * (i % 2 ? 1 : -1) }, 0.02))
+            .toBeLessThan(0.01);
+        }
+        const { x, y, z } = physics.getPlayerPosition();
+        expect(Math.hypot(x, z)).toBeLessThan(0.5);
+        expect(y).toBeCloseTo(0, 3);
+        people.dispose();
+      }
+    }
+  });
+
+  it.each([0, 0.2, 0.4, 0.6])('a player put %f m from a solid body can walk off any way', async (overlap) => {
+    for (const dir of DIRECTIONS) {
+      const physics = await createPhysics();
+      const people = new People(physics, openFloor(), []);
+      const stander = [body('a', 0, overlap)];
+      people.syncBodies(stander, { x: 5, z: 5 }, NOBODY);
+      expect(people.isSolid('a')).toBe(true);
+      physics.setPlayerPosition(0, 0, 0);
+      for (let i = 0; i < 20; i++) frame(physics, people, stander, dir);
+      const { x, z } = physics.getPlayerPosition();
+      expect(Math.hypot(x, z), `${dir.x},${dir.z}`).toBeGreaterThan(3);
+      expect(people.isSolid('a')).toBe(true);
+    }
   });
 });

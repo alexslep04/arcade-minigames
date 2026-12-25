@@ -2852,6 +2852,8 @@ describe('V4D the crowd\'s view of the arcade', () => {
 
   /** A world that only walks, over real physics. */
   async function walker() {
+    // Other tests leave cabinets behind, which every step would redraw into their mocks.
+    clearCabinetScreenUpdaters();
     const physics = await PhysicsWorld.create();
     physics.setPlayerPosition(0, 0, 0);
     const world = Object.assign(Object.create(ArcadeWorld.prototype), {
@@ -2955,6 +2957,49 @@ describe('V4D the crowd\'s view of the arcade', () => {
     } finally {
       physics.dispose();
     }
+  });
+
+  it('jumping beside or onto a walking person neither launches the player nor leaves them up there', async () => {
+    const directions = [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]];
+    let highest = 0;
+    for (const stand of [0, 1]) { // the floor, and a 1 m high box to jump off
+      for (const speed of [1.6, 6]) {
+        for (const [nx, nz] of directions) {
+          for (const key of ['', 'KeyW', 'KeyA']) {
+            for (const ahead of [0.72, 0.9, 1.4]) {
+              const { physics, world, keys, step } = await walker();
+              if (stand) physics.addStaticBox(0, 0.45, 1, 0.5, 0.5, 1); // its top at 0.95, the front edge at z 0
+              physics.setPlayerPosition(0, stand, 0);
+              const people = world.createPeople();
+              const label = `${stand} m, ${speed} m/s, ${nx},${nz}, ${key}, ${ahead}`;
+              const dt = 1 / 30;
+              for (let i = 0; i < 60; i++) {
+                keys.clear();
+                if (i < 2) keys.add('Space');
+                if (key && i < 24) keys.add(key);
+                const t = Math.min(i, 20) * dt; // it walks 0.7 s, then stands
+                const person: CrowdBody = {
+                  id: 'a', kind: 'customer', x: nx * speed * t, z: -ahead + nz * speed * t,
+                  heading: null, fixed: false, pursuing: false,
+                };
+                const before = physics.getPlayerPosition();
+                people.beginFrame(dt, [person], { x: before.x, z: before.z }, null);
+                people.syncBodies([person], { x: before.x, z: before.z }, new Set());
+                step(dt);
+                const after = physics.getPlayerPosition();
+                expect(Math.hypot(after.x - before.x, after.z - before.z), label).toBeLessThan(4.8 * dt + 0.03);
+                highest = Math.max(highest, after.y - stand);
+              }
+              // Down again: on the floor, or back on the box.
+              const { y, z } = physics.getPlayerPosition();
+              expect(y, label).toBeLessThan(z > -0.4 ? stand + 0.02 : 0.02);
+              physics.dispose();
+            }
+          }
+        }
+      }
+    }
+    expect(highest).toBeLessThan(1.1); // a plain jump
   });
 
   it('createPeople puts the crowd into this world', async () => {

@@ -5,6 +5,9 @@ import { CROWD_BODY_HALF_HEIGHT_M, CROWD_BODY_RADIUS_M, type StaticBoxLike } fro
 export const PLAYER_RADIUS_M = 0.35;
 const PLAYER_HALF_HEIGHT = 0.55;
 const PLAYER_CENTER_Y = PLAYER_HALF_HEIGHT + PLAYER_RADIUS_M;
+/** A rise or fall that got no farther than this hangs. */
+const HUNG_MAX_M = 1e-5;
+const HUNG_NUDGE_M = 1e-3;
 const AGENT_CENTER_Y = CROWD_BODY_HALF_HEIGHT_M + CROWD_BODY_RADIUS_M;
 
 let rapierInitPromise: Promise<void> | null = null;
@@ -105,9 +108,15 @@ export class PhysicsWorld {
     return { body, collider };
   }
 
-  /** Takes effect at the next `stepAgents`. Only a solid capsule stops the player. */
+  /**
+   * Takes effect at the next `stepAgents`. Only a solid capsule stops the player. It is
+   * placed there, not driven: the controller carries the player along with a capsule that
+   * has a velocity, which a jump across the room would make enormous.
+   */
   setAgentBody(agent: AgentBody, x: number, z: number, solid: boolean): void {
-    agent.body.setNextKinematicTranslation({ x, y: AGENT_CENTER_Y, z });
+    const position = { x, y: AGENT_CENTER_Y, z };
+    agent.body.setTranslation(position, true);
+    agent.body.setNextKinematicTranslation(position);
     agent.collider.setEnabled(solid);
   }
 
@@ -137,6 +146,7 @@ export class PhysicsWorld {
       y: moveY,
       z: desiredDelta.z,
     });
+    if (moveY !== 0) this.freeHungPlayer(desiredDelta.x, moveY, desiredDelta.z);
 
     const corrected = this.controller.computedMovement();
     const current = this.playerBody.translation();
@@ -161,6 +171,27 @@ export class PhysicsWorld {
       updated.y - PLAYER_CENTER_Y,
       updated.z,
     );
+  }
+
+  /**
+   * Straight along the side of something round, a rise or fall can come out as no move at
+   * all, frame after frame: the player would hang in the air beside a person. Asks again
+   * from a hair farther out.
+   */
+  private freeHungPlayer(x: number, y: number, z: number): void {
+    const moved = this.controller.computedMovement();
+    if (Math.abs(moved.y) > HUNG_MAX_M || this.controller.computedGrounded()) return;
+    for (let i = 0; i < this.controller.numComputedCollisions(); i++) {
+      const normal = this.controller.computedCollision(i)?.normal1;
+      const side = normal ? Math.hypot(normal.x, normal.z) : 0;
+      if (!normal || side < 0.5) continue;
+      this.controller.computeColliderMovement(this.playerCollider, {
+        x: x + (normal.x / side) * HUNG_NUDGE_M,
+        y,
+        z: z + (normal.z / side) * HUNG_NUDGE_M,
+      });
+      return;
+    }
   }
 
   isGrounded(): boolean {
