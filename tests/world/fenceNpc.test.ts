@@ -84,7 +84,7 @@ describe('Dez in the real arcade', () => {
     }
   });
 
-  it('leaves all six glasses on his table reachable, and takes no aim from any target near him', () => {
+  it("leaves all six glasses on his table reachable, and takes no aim from the next table's glasses", () => {
     const targets = new Map<string, THREE.Vector3>();
     for (const [id, object] of (arcade.interactables as unknown as { objects: Map<string, THREE.Object3D> }).objects) {
       const middle = new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());

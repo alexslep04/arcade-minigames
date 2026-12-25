@@ -150,6 +150,18 @@ describe('the fence window', () => {
     return {
       container, doc, world, sound, toast, settled, session, overlay, buttons, button, deals,
       me: () => world.state.players[playerId],
+      /** A mouse press on a deal as a browser sends it: a disabled button gives no click, only the pointerdown. */
+      press: (index: number, detail: number) => {
+        const target = deals()[index];
+        for (const el of container.findAll((node) => 'pointerdown' in node.listeners)) {
+          el.listeners.pointerdown.forEach((cb) => cb({ target }));
+        }
+        if (!target.disabled) target.listeners.click.forEach((cb) => cb({ target, detail }));
+      },
+      guard: (sees: boolean) => {
+        world.guardSees = sees;
+        overlay!.update();
+      },
       /** One quiet frame of the game: the timer makes a new state, but nothing on show changes. */
       frame: () => {
         world.state = dispatch(world.state, { type: 'TICK_TIMER', deltaSeconds: 1 / 60 });
@@ -241,6 +253,83 @@ describe('the fence window', () => {
     click(2, 1);
     click(2, 2);
     expect(t.me().pockets.plushies).toBe(0);
+  });
+
+  it('swallows only the click straight after a deal that took its row away', () => {
+    const t = open();
+    const held = () => [t.me().pockets.wallets.length, t.me().pockets.plushies];
+    t.press(0, 1);
+    expect(held()).toEqual([1, 2]);
+    t.press(0, 2);
+    expect(held()).toEqual([1, 2]);
+    t.press(0, 3);
+    expect(held()).toEqual([0, 2]);
+    // The plushies have slid up: one click is swallowed, then each one sells.
+    t.press(0, 4);
+    expect(held()).toEqual([0, 2]);
+    t.press(0, 5);
+    t.press(0, 6);
+    expect(held()).toEqual([0, 0]);
+  });
+
+  it('a third quick click after a purchase buys the next item', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    t.button('Buy').click();
+    t.press(0, 1);
+    t.press(0, 2);
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+    t.press(0, 3);
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat', 'mascot_head']);
+  });
+
+  it('a first click counts straight after a deal that took its row away', () => {
+    const t = open();
+    t.press(0, 1);
+    t.press(0, 1);
+    expect(t.me().pockets.wallets).toHaveLength(0);
+  });
+
+  it('clicking through a refusal loses no click once it lifts', () => {
+    const t = open();
+    t.guard(true);
+    t.press(0, 1);
+    t.press(0, 2);
+    expect(t.me().pockets.wallets).toHaveLength(2);
+    t.guard(false);
+    t.press(0, 3);
+    expect(t.me().pockets.wallets).toHaveLength(1);
+  });
+
+  it('a click that fell on a disabled button after a deal was the one to lose', () => {
+    // The same run of clicks, then a new run whose first click met the refusal.
+    for (const [refused, next] of [[2, 3], [1, 2]]) {
+      const t = open();
+      t.press(0, 1);
+      t.guard(true);
+      t.press(0, refused);
+      t.guard(false);
+      t.press(0, next);
+      expect(t.me().pockets.wallets).toHaveLength(0);
+    }
+  });
+
+  it('a guard who shows for a moment does not let a double click take two deals', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    t.button('Buy').click();
+    t.press(0, 1);
+    t.guard(true);
+    t.guard(false);
+    t.press(0, 2);
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+  });
+
+  it('switching tabs forgets the click to swallow', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    t.button('Buy').click();
+    t.press(0, 1);
+    t.button('Sell').click();
+    t.press(0, 2);
+    expect(t.me().pockets.wallets).toHaveLength(1);
   });
 
   it('rebuilds nothing while the view is unchanged', () => {

@@ -38,19 +38,24 @@ export class FenceModal {
     let tab: Tab = 'sell';
     /** The deal buttons on screen, by deal key. */
     let buttons = new Map<string, HTMLButtonElement>();
-    let lastKey: string | null = null;
+    /** Mouse presses on the rows so far, and that count when the last deal took its row away. */
+    let presses = 0;
+    let rowGoneAt: number | null = null;
     // Everything but the rows outlives a refresh, so its focus does too.
     const line = el('p', 'fence-line');
     line.setAttribute('role', 'status');
     const money = el('span', 'fence-cash');
     const rows = el('div', 'inventory-section');
     rows.setAttribute('role', 'tabpanel');
+    // A press on a disabled button gives no click, but its pointerdown still bubbles to here.
+    rows.addEventListener('pointerdown', () => { presses++; });
     const tabButton = (id: Tab) => {
       const button = el('button', 'fence-tab', TAB_LABELS[id]);
       button.type = 'button';
       button.setAttribute('role', 'tab');
       button.addEventListener('click', () => {
         tab = id;
+        rowGoneAt = null;
         render();
       });
       return button;
@@ -72,10 +77,13 @@ export class FenceModal {
       button.setAttribute('aria-label', `${TAB_LABELS[tab]} ${deal.label} for ${price}`);
       button.addEventListener('click', (event) => {
         if (this.root !== root || buttons.get(deal.key) !== button) return;
-        // The rest of a double click that took the row above must not take this one too.
-        if (event.detail > 1 && deal.key !== lastKey) return;
-        lastKey = deal.key;
+        // The second half of a double click must not take the deal that slid into the
+        // place of the first. Only the very next press is dropped; any later one counts.
+        const slidIn = rowGoneAt !== null && presses <= rowGoneAt + 1 && event.detail > 1;
+        rowGoneAt = null;
+        if (slidIn) return;
         onDeal(deal.action);
+        if (!buttons.has(deal.key)) rowGoneAt = presses;
       });
       buttons.set(deal.key, button);
       const label = el('span', 'panel-label');
