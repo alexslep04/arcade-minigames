@@ -6,6 +6,7 @@ import { PlinkoMachine3D } from './plinkoMachine3d';
 import * as THREE from 'three';
 import {
   ALL_MACHINE_IDS,
+  GLINT_RANGE_METERS,
   LOCAL_PLAYER_ID,
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../sim/config';
@@ -127,6 +128,7 @@ import {
 import {
   createStaminaState,
   stepSprintStamina,
+  type StaminaMods,
   type StaminaState,
 } from './stamina';
 import { STALL_ANCHOR_X, STALL_LOCAL, STALL_ZS } from './stallLayout';
@@ -3354,9 +3356,9 @@ export class ArcadeWorld {
   }
 
   /** Shows the searchable hiding spots and animates the glints near the camera; call every frame. */
-  updateScavengeSpots(dt: number, state: GameState): void {
+  updateScavengeSpots(dt: number, state: GameState, glintRangeMeters = GLINT_RANGE_METERS): void {
     this.scavengeProps.sync(state);
-    this.scavengeProps.update(dt, this.camera.position);
+    this.scavengeProps.update(dt, this.camera.position, glintRangeMeters);
   }
 
   /** Redraws the wall job board's face when the view's lines or bonus changed. */
@@ -3921,13 +3923,13 @@ export class ArcadeWorld {
     dt: number,
     state: GameState,
     context?: InteractableContext,
-    options?: { espressoActive?: boolean; paused?: boolean },
+    options?: { espressoActive?: boolean; paused?: boolean; stamina?: StaminaMods },
   ): InteractableHit | null {
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
 
     if (!options?.paused) {
       if (this.inputEnabled && !this.cameraOverride) {
-        this.updateMovement(clampedDt, options?.espressoActive);
+        this.updateMovement(clampedDt, options?.espressoActive, options?.stamina);
       } else {
         stepSprintStamina(
           this.stamina,
@@ -3935,6 +3937,7 @@ export class ArcadeWorld {
           false,
           clampedDt,
           options?.espressoActive,
+          options?.stamina,
         );
       }
       this.diceTable?.update(clampedDt);
@@ -4028,7 +4031,7 @@ export class ArcadeWorld {
     return this.keys.has(normalizeCode(this.keyBindings[action]));
   }
 
-  private updateMovement(dt: number, espressoActive?: boolean): void {
+  private updateMovement(dt: number, espressoActive?: boolean, stamina?: StaminaMods): void {
     let forwardInput = 0;
     let rightInput = 0;
 
@@ -4050,6 +4053,7 @@ export class ArcadeWorld {
       isHorizontalMoving,
       dt,
       espressoActive,
+      stamina,
     );
 
     if (!isHorizontalMoving && this.grounded && this.verticalVelocity === 0) {

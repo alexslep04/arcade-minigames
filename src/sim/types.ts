@@ -75,6 +75,9 @@ export interface LoanSharkState {
   lastGarnishedCents: number;
 }
 
+/** The tables whose settled bet stays hidden while their animation runs. */
+export type RevealTable = 'roulette' | 'dice' | 'slots';
+
 export interface BarBuffState {
   espressoActive: boolean;
   liquidLuckPlaysRemaining: number;
@@ -83,6 +86,8 @@ export interface BarBuffState {
   /** The `timeRemainingSeconds` at which Lounge Lizard ends; null when not bought. */
   loungeLizardEndsAtSeconds: number | null;
   highRollerBetsLeft: number;
+  /** What High Roller added to each table's last settled bet; 0 when it added nothing. */
+  highRollerBonusCents: Readonly<Record<RevealTable, number>>;
   boughtDrinksThisShift: DrinkId[];
   /** The last soda bought. `endsAtSeconds` is the `timeRemainingSeconds` at which it ends. */
   vending: { soda: SodaId; endsAtSeconds: number } | null;

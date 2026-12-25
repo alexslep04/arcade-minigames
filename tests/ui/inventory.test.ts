@@ -62,6 +62,28 @@ describe('buildInventoryView', () => {
     ]);
   });
 
+  it('lists every active soda and drink, and drops one that has run out', () => {
+    const state = shiftState();
+    state.timeRemainingSeconds = 300;
+    const { barBuffs } = state.players[LOCAL_PLAYER_ID];
+    Object.assign(barBuffs, {
+      doubleShotActive: true, coldBrewActive: true, loungeLizardEndsAtSeconds: 200, highRollerBetsLeft: 3,
+      vending: { soda: 'glow_grape', endsAtSeconds: 260 },
+    });
+    expect(rows(state).slice(2)).toEqual([
+      'Double Shot active this shift',
+      'Cold Brew active this shift',
+      'Lounge Lizard Lounging customers are distracted',
+      'High Roller 3 bets',
+      'Glow Grape Hidden finds glint from 10 m',
+    ]);
+    state.timeRemainingSeconds = 150;
+    barBuffs.highRollerBetsLeft = 0;
+    expect(rows(state).slice(2)).toEqual(['Double Shot active this shift', 'Cold Brew active this shift']);
+    barBuffs.vending = { soda: 'lucky_lime', endsAtSeconds: 260 };
+    expect(rows(state).at(-1)).toBe('Lucky Lime Your next arcade play pays +10% tickets');
+  });
+
   it('Override Cards row only when > 0', () => {
     const state = shiftState();
     expect(rows(state).join('|')).not.toContain('Override Cards');

@@ -248,6 +248,19 @@ describe('ScavengeProps', () => {
     expect(at(1, 1)).toBe(false);
   });
 
+  it('Glow Grape shows glints from 10 m', () => {
+    const { scene, props } = setup();
+    props.sync(withSpots([0]));
+    const at = (metres: number, range?: number) => {
+      const p = glint(scene, 0).getWorldPosition(new THREE.Vector3());
+      props.update(0.016, p.setX(p.x + metres), range);
+      return isShown(glint(scene, 0));
+    };
+    expect(at(8)).toBe(false);
+    expect(at(8, 10)).toBe(true);
+    expect(at(10.05, 10)).toBe(false);
+  });
+
   it('pulses by scale alone: faint, additive, and hidden by walls', () => {
     const { scene, props } = setup();
     props.sync(withSpots([0]));

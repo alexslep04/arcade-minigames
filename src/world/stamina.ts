@@ -12,6 +12,15 @@ export interface StaminaStepResult {
   speedMultiplier: number;
 }
 
+/** What drinks other than Espresso change about sprinting. */
+export interface StaminaMods {
+  speedMultiplier: number;
+  regenMultiplier: number;
+  drainFree: boolean;
+}
+
+export const NO_STAMINA_MODS: StaminaMods = { speedMultiplier: 1, regenMultiplier: 1, drainFree: false };
+
 export const SPRINT_DRAIN_SECONDS = 3.0;
 export const SPRINT_REGEN_SECONDS = 6.0;
 export const ESPRESSO_DRAIN_SECONDS = 6.0;
@@ -35,6 +44,7 @@ export function stepSprintStamina(
   isMoving: boolean,
   dt: number,
   espressoActive?: boolean,
+  mods: StaminaMods = NO_STAMINA_MODS,
 ): StaminaStepResult {
   const safeDt = Number.isFinite(dt) ? Math.max(0, dt) : 0;
   state.value = Math.min(1, Math.max(0, state.value));
@@ -43,20 +53,19 @@ export function stepSprintStamina(
     const drainSeconds = espressoActive
       ? ESPRESSO_DRAIN_SECONDS
       : SPRINT_DRAIN_SECONDS;
-    state.value = Math.max(0, state.value - safeDt / drainSeconds);
+    if (!mods.drainFree) state.value = Math.max(0, state.value - safeDt / drainSeconds);
     if (state.value <= FLOAT_EPSILON) {
       state.value = 0;
       state.exhausted = true;
     }
     return {
       canSprint: true,
-      speedMultiplier: espressoActive ? ESPRESSO_SPRINT_MULTIPLIER : 1,
+      speedMultiplier: (espressoActive ? ESPRESSO_SPRINT_MULTIPLIER : 1) * mods.speedMultiplier,
     };
   }
 
-  const regenSeconds = espressoActive
-    ? ESPRESSO_REGEN_SECONDS
-    : SPRINT_REGEN_SECONDS;
+  const regenSeconds =
+    (espressoActive ? ESPRESSO_REGEN_SECONDS : SPRINT_REGEN_SECONDS) / mods.regenMultiplier;
   state.value = Math.min(1, state.value + safeDt / regenSeconds);
   if (state.value >= 1 - FLOAT_EPSILON) {
     state.value = 1;

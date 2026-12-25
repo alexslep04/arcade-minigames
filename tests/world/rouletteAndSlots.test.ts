@@ -482,6 +482,57 @@ describe('RouletteView', () => {
   });
 });
 
+/** A shift with $10.00 and High Roller running. */
+function highRollerShift(): GameState {
+  const state = makeShiftState(1000);
+  state.players[LOCAL_PLAYER_ID].barBuffs.highRollerBetsLeft = 5;
+  return state;
+}
+
+it('the roulette dock hides the payout and the High Roller bonus until the wheel stops', () => {
+  const { container, created } = createMockDom();
+  const view = new RouletteView(createMockSound());
+  const shown = (text: string) => created.some((el) => el.textContent === text);
+  view.mount(container, vi.fn(), vi.fn(), vi.fn());
+  let state = dispatch(highRollerShift(), {
+    type: 'ROULETTE_PLACE_BET', playerId: LOCAL_PLAYER_ID, betType: 'red', amountCents: 200,
+  });
+  view.render(state, LOCAL_PLAYER_ID, false);
+  state = dispatch(state, { type: 'ROULETTE_SPIN', playerId: LOCAL_PLAYER_ID }, () => 1 / 37);
+  view.render(state, LOCAL_PLAYER_ID, true);
+  expect(shown('$8.00')).toBe(true);
+  view.render(state, LOCAL_PLAYER_ID, false);
+  expect(shown('$8.00')).toBe(false);
+  expect(shown('$12.20')).toBe(true);
+  view.unmount();
+
+  // Sitting down while the wheel is already spinning gives nothing away either.
+  view.mount(container, vi.fn(), vi.fn(), vi.fn());
+  view.render(state, LOCAL_PLAYER_ID, true);
+  expect(shown('$8.00')).toBe(true);
+  view.unmount();
+});
+
+it('the slots cabinet and the HUD hide the High Roller bonus until the reels stop', () => {
+  const { container, created } = createMockDom();
+  const view = new SlotsView(createMockSound());
+  const shown = (text: string) => created.some((el) => el.textContent === text);
+  view.mount(container, vi.fn(), vi.fn());
+  let state = highRollerShift();
+  view.render(state, LOCAL_PLAYER_ID);
+  state = dispatch(state, { type: 'SLOTS_SPIN', playerId: LOCAL_PLAYER_ID, amountCents: 100 }, () => 0.5);
+  // A $3.00 return on $1.00, and 20 cents on top.
+  expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(1220);
+  view.render(state, LOCAL_PLAYER_ID);
+  expect(view.isSpinning()).toBe(true);
+  expect(shown('$9.00')).toBe(true);
+  expect(view.getDisplayedCashCents(state, LOCAL_PLAYER_ID)).toBe(900);
+  view.update(1.2);
+  expect(shown('$12.20')).toBe(true);
+  expect(view.getDisplayedCashCents(state, LOCAL_PLAYER_ID)).toBe(1220);
+  view.unmount();
+});
+
 describe('SlotsView', () => {
   it('manages getDisplayCanvas lifecycle, enforces Cash-only text, animates staggered reels, and blocks Esc mid-spin', () => {
     const sound = createMockSound();

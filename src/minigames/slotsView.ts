@@ -1,4 +1,5 @@
 import type { SoundManager } from '../audio/sfx';
+import { cashBeforeReveal } from '../sim/buffs';
 import { SLOTS_CONFIG } from '../sim/config';
 import type {
   Action,
@@ -143,6 +144,8 @@ export class SlotsView {
 
   private selectedBetCents: number = SLOTS_CONFIG.betPresetsCents[0];
   private latestCashCents = 0;
+  /** `latestCashCents` without the win the reels are still hiding. */
+  private latestHiddenWinCashCents = 0;
   private lastObservedSpins: number | null = null;
 
   private spinning = false;
@@ -242,6 +245,7 @@ export class SlotsView {
 
     this.currentPlayerId = playerId;
     this.latestCashCents = player.cashCents;
+    this.latestHiddenWinCashCents = cashBeforeReveal(player, ['slots']);
 
     const spins = player.shiftStats.slotsSpins;
 
@@ -336,15 +340,8 @@ export class SlotsView {
 
   getDisplayedCashCents(state: GameState, playerId: PlayerId): number {
     const player = state.players[playerId];
-    const cashCents = player ? player.cashCents : 0;
-    if (this.spinning) {
-      const payoutCents =
-        this.activeResult?.payoutCents ??
-        player?.lastSlotsResult?.payoutCents ??
-        0;
-      return Math.max(0, cashCents - payoutCents);
-    }
-    return cashCents;
+    if (!player) return 0;
+    return this.spinning ? cashBeforeReveal(player, ['slots']) : player.cashCents;
   }
 
   canClose(): boolean {
@@ -415,10 +412,7 @@ export class SlotsView {
   }
 
   private syncDomState(): void {
-    const displayedCashCents =
-      this.spinning && this.activeResult
-        ? Math.max(0, this.latestCashCents - this.activeResult.payoutCents)
-        : this.latestCashCents;
+    const displayedCashCents = this.spinning ? this.latestHiddenWinCashCents : this.latestCashCents;
 
     if (this.cashValueEl) {
       this.cashValueEl.textContent = formatCash(displayedCashCents);

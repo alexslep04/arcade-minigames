@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   activeSoda,
   buffEffects,
+  cashBeforeReveal,
   casinoSettlement,
   loungeLizardSecondsLeft,
   luckyLimePending,
@@ -349,6 +350,48 @@ describe('High Roller', () => {
     expect(spin(0.5)).toEqual([220, 220, 1]);
     expect(spin(0.5)).toEqual([220, 220, 0]);
     expect(spin(0.5)).toEqual([200, 200, 0]);
+  });
+
+  it('records the bonus of the last bet at each table that hides its result', () => {
+    let state = withDrinks({ highRollerBetsLeft: 3 });
+    const bonuses = () => state.players[playerId].barBuffs.highRollerBonusCents;
+    state = play(state, slots(100, 0.5));
+    expect(bonuses()).toEqual({ roulette: 0, dice: 0, slots: 20 });
+    // Another table's bet leaves it alone; the table's own next bet replaces it.
+    state = play(state, [{ type: 'DICE_ROLL', playerId, target: 'over_7', betCents: 100 }, () => 0.99]);
+    const { payoutCents } = state.players[playerId].highLowDice;
+    expect(payoutCents).toBeGreaterThan(100);
+    expect(bonuses()).toEqual({ roulette: 0, dice: Math.floor((payoutCents - 100) / 10), slots: 20 });
+    state = play(state, slots(100, 0, 0.5, 0.7));
+    expect(bonuses().slots).toBe(0);
+  });
+
+  it('clears the recorded bonus once the bonus bets run out', () => {
+    let state = play(withDrinks({ highRollerBetsLeft: 1 }), slots(100, 0.5));
+    expect(state.players[playerId].barBuffs.highRollerBonusCents.slots).toBe(20);
+    state = play(state, slots(100, 0.5));
+    expect(state.players[playerId].barBuffs).toMatchObject({
+      highRollerBetsLeft: 0, highRollerBonusCents: { slots: 0 },
+    });
+  });
+
+  it('cashBeforeReveal hides the payout and the bonus of every table still animating', () => {
+    let state = play(withDrinks({ highRollerBetsLeft: 5 }), slots(100, 0.5));
+    expect(state.players[playerId].cashCents).toBe(START_CASH + 220);
+    expect(cashBeforeReveal(state.players[playerId], ['slots'])).toBe(START_CASH - 100);
+    expect(cashBeforeReveal(state.players[playerId], [])).toBe(START_CASH + 220);
+
+    // The wheel is still spinning when the dice roll: neither win shows.
+    state = play(state, [{ type: 'ROULETTE_PLACE_BET', playerId, betType: 'red', amountCents: 200 }]);
+    const staked = state.players[playerId].cashCents;
+    state = play(state, [{ type: 'ROULETTE_SPIN', playerId }, () => 1 / 37]);
+    expect(state.players[playerId].cashCents).toBe(staked + 420);
+    expect(cashBeforeReveal(state.players[playerId], ['roulette'])).toBe(staked);
+    state = play(state, [{ type: 'DICE_PLACE_BET', playerId, target: 'over_7', amountCents: 100 }]);
+    state = play(state, [{ type: 'DICE_ROLL_BETS', playerId }, () => 0.99]);
+    const player = state.players[playerId];
+    expect(player.barBuffs.highRollerBonusCents.dice).toBeGreaterThan(0);
+    expect(cashBeforeReveal(player, ['roulette', 'dice'])).toBe(staked - 100);
   });
 
   it('a bet that does not settle, a refused action or a reset takes no High Roller bet', () => {

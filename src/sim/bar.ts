@@ -9,6 +9,7 @@ export function createInitialBarBuffs(): BarBuffState {
     coldBrewActive: false,
     loungeLizardEndsAtSeconds: null,
     highRollerBetsLeft: 0,
+    highRollerBonusCents: { roulette: 0, dice: 0, slots: 0 },
     boughtDrinksThisShift: [],
     vending: null,
   };

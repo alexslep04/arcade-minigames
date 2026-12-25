@@ -188,7 +188,20 @@ export class JobActions {
     }
   }
 
-  /** Call every frame with the interact key's state; holding it on a marked bin pulls its bag. */
+  /**
+   * Call on every press of the interact key with what it can act on (null: nothing).
+   * Only a press on a marked bin may pull a bag; any other waits for the key-up,
+   * so aiming at a bin with the key still down does nothing. A work hold carries on.
+   */
+  pressInteract(hitId: string | null): void {
+    if (hitId === null || !isTrashBinId(hitId)) this.trashHold.cancel();
+  }
+
+  /**
+   * Call every frame with the interact key's state; holding it on a marked bin
+   * pulls its bag. Like `updateWorkHold`, it takes the raw key, and a null `hitId`
+   * while nothing can be done: a cancelled hold stays cancelled until the key-up.
+   */
   updateItemHold(dt: number, held: boolean, hitId: string | null): void {
     const bin = hitId === null ? null : parseTrashBinId(hitId);
     const free = handsFullReason(this.deps.getState(), LOCAL_PLAYER_ID) === null;

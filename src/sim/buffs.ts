@@ -12,7 +12,7 @@ import {
   QUICK_GINGER_HOLD_SPEEDUP,
   STEADY_COLA_MARKER_SCALE,
 } from './config';
-import type { Action, GameState, PlayerId, PlayerState, SodaId } from './types';
+import type { Action, GameState, PlayerId, PlayerState, RevealTable, SodaId } from './types';
 
 export interface BuffEffects {
   sprintSpeedMultiplier: number;
@@ -166,16 +166,45 @@ export function casinoSettlement(
   }
 }
 
-/** High Roller: every settled bet uses one up, and a winning one pays a share of its profit on top. */
+const REVEAL_TABLE_OF: Partial<Record<Action['type'], RevealTable>> = {
+  ROULETTE_SPIN: 'roulette',
+  DICE_ROLL: 'dice',
+  DICE_ROLL_BETS: 'dice',
+  SLOTS_SPIN: 'slots',
+};
+
+/** The player's cash without what `tables` just paid: shown while their animations hide the result. */
+export function cashBeforeReveal(player: PlayerState, tables: readonly RevealTable[]): number {
+  const payoutCents: Record<RevealTable, number> = {
+    roulette: player.roulette.lastPayoutCents,
+    dice: player.highLowDice.payoutCents,
+    slots: player.lastSlotsResult?.payoutCents ?? 0,
+  };
+  const hiddenCents = tables.reduce(
+    (sum, table) => sum + payoutCents[table] + player.barBuffs.highRollerBonusCents[table],
+    0,
+  );
+  return Math.max(0, player.cashCents - hiddenCents);
+}
+
+/**
+ * High Roller: every settled bet uses one up, and a winning one pays a share of
+ * its profit on top. A table that hides its result keeps the bonus it added (or
+ * 0, once the bets run out), so its cash readout can hide that too.
+ */
 export function applyHighRoller(before: GameState, after: GameState, action: Action): GameState {
   if (!('playerId' in action)) return after;
   const playerBefore = before.players[action.playerId];
   const player = after.players[action.playerId];
-  if (!playerBefore || !player || player.barBuffs.highRollerBetsLeft <= 0) return after;
+  if (!playerBefore || !player) return after;
   const settlement = casinoSettlement(playerBefore, player, action);
   if (!settlement) return after;
+  const { barBuffs } = player;
+  const active = barBuffs.highRollerBetsLeft > 0;
   const profitCents = Math.max(0, settlement.payoutCents - settlement.stakeCents);
-  const bonusCents = Math.floor(profitCents * HIGH_ROLLER_WINNINGS_BONUS);
+  const bonusCents = active ? Math.floor(profitCents * HIGH_ROLLER_WINNINGS_BONUS) : 0;
+  const table = REVEAL_TABLE_OF[action.type];
+  if (!active && (!table || barBuffs.highRollerBonusCents[table] === 0)) return after;
   return {
     ...after,
     players: {
@@ -184,8 +213,11 @@ export function applyHighRoller(before: GameState, after: GameState, action: Act
         ...player,
         cashCents: player.cashCents + bonusCents,
         barBuffs: {
-          ...player.barBuffs,
-          highRollerBetsLeft: player.barBuffs.highRollerBetsLeft - 1,
+          ...barBuffs,
+          highRollerBetsLeft: active ? barBuffs.highRollerBetsLeft - 1 : 0,
+          highRollerBonusCents: table
+            ? { ...barBuffs.highRollerBonusCents, [table]: bonusCents }
+            : barBuffs.highRollerBonusCents,
         },
         shiftStats: {
           ...player.shiftStats,

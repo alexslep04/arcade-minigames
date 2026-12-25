@@ -266,6 +266,7 @@ describe('sim engine initial state & START_RUN', () => {
       coldBrewActive: false,
       loungeLizardEndsAtSeconds: null,
       highRollerBetsLeft: 0,
+      highRollerBonusCents: { roulette: 0, dice: 0, slots: 0 },
       boughtDrinksThisShift: [],
       vending: null,
     });
@@ -1283,6 +1284,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
             coldBrewActive: true,
             loungeLizardEndsAtSeconds: 120,
             highRollerBetsLeft: 4,
+            highRollerBonusCents: { roulette: 10, dice: 20, slots: 30 },
             boughtDrinksThisShift: ['espresso', 'liquid_luck'],
             vending: { soda: 'lucky_lime', endsAtSeconds: 300 },
           },
@@ -1308,6 +1310,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
       coldBrewActive: false,
       loungeLizardEndsAtSeconds: null,
       highRollerBetsLeft: 0,
+      highRollerBonusCents: { roulette: 0, dice: 0, slots: 0 },
       boughtDrinksThisShift: [],
       vending: null,
     });

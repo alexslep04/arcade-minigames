@@ -117,6 +117,24 @@ it('slows the marker with Sticky Fingers', () => {
   }
 });
 
+it('Steady Cola slows the pickpocket marker by 15%', () => {
+  const customer = { kind: 'customer' as const, pocket: options.pocket, distracted: false };
+  for (const target of [customer, { kind: 'guard' as const }]) {
+    const markerAt = (markerSpeedScale?: number) => {
+      const { host, container } = setup();
+      const game = new PickpocketMinigame(mockSound(), { target, stickyFingersLevel: 0, markerSpeedScale }, vi.fn());
+      game.mount(host);
+      game.update(0.1);
+      const { left } = container.findOne(el => el.className === 'pocket-track')!.children.at(-1)!
+        .style as unknown as { left: string };
+      game.unmount();
+      return parseFloat(left);
+    };
+    expect(markerAt()).toBeGreaterThan(5);
+    expect(markerAt(0.85)).toBeCloseTo(markerAt() * 0.85);
+  }
+});
+
 it('cancels without a theft and unmounts silently', () => {
   const { host, stop } = setup();
   const finish = vi.fn();

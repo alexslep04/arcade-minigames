@@ -1786,6 +1786,21 @@ describe('V3B2 bar visits and 30 customers (Task 9)', () => {
     manager.dispose();
   });
 
+  it('Lounge Lizard counts lounging customers as distracted', async () => {
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), graph(), [], null, () => 0.5);
+    const { entries } = manager as unknown as { entries: { state: ReturnType<typeof createCustomerNpcState> }[] };
+    const activities = ['lounging', 'roaming', 'playing_machine', 'gambling', 'using_stall'] as const;
+    activities.forEach((activity, i) => { entries[i].state.activity = activity; });
+    const distracted = () => activities.map((_, i) =>
+      manager.getCustomers().find((c) => c.id === entries[i].state.id)!.distracted);
+    expect(distracted()).toEqual([false, false, true, true, false]);
+    manager.setLoungeLizard(true);
+    expect(distracted()).toEqual([true, false, true, true, false]);
+    manager.setLoungeLizard(false);
+    expect(distracted()).toEqual([false, false, true, true, false]);
+    manager.dispose();
+  });
+
   it('customers lounge on the casino couch', async () => {
     const nodes = graph();
     const spots = [...BAR, ...CASINO_COUCH_SEATS];

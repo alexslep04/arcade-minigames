@@ -49,6 +49,8 @@ interface Options {
   /** A customer's pocket, or a guard's security room key (V3C2 §3.3). */
   target: { kind: 'customer'; pocket: NpcPocket; distracted: boolean } | { kind: 'guard' };
   stickyFingersLevel: number;
+  /** Multiplies the marker's speed (Steady Cola); 1 by default. */
+  markerSpeedScale?: number;
 }
 
 function titleOf(target: Options['target']): string {
@@ -73,10 +75,11 @@ export class PickpocketMinigame implements MinigameController {
     private readonly options: Options,
     private readonly finish: (percent: number | null) => void,
   ) {
-    const { target, stickyFingersLevel } = options;
-    this.layout = target.kind === 'guard'
+    const { target, stickyFingersLevel, markerSpeedScale = 1 } = options;
+    const layout = target.kind === 'guard'
       ? guardKeyZones(stickyFingersLevel)
       : pickpocketZones(target.distracted, stickyFingersLevel);
+    this.layout = { ...layout, markerSpeed: layout.markerSpeed * markerSpeedScale };
   }
 
   mount(container: HTMLElement) {

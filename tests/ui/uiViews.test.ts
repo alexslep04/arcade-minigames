@@ -4,6 +4,7 @@ import { createInitialState, dispatch } from '../../src/sim/engine';
 import { NO_CONTRABAND } from '../../src/sim/contraband';
 import { buildShiftReport } from '../../src/sim/report';
 import type { GameState, MachineId, ShiftReport } from '../../src/sim/types';
+import type { BuffChip } from '../../src/ui/buffChips';
 import { HudView } from '../../src/ui/hud';
 import { contrabandReportLines, ShiftReportModal, ticketCarryRow } from '../../src/ui/shiftReport';
 import { UpgradeShopModal } from '../../src/ui/upgradeShop';
@@ -694,6 +695,35 @@ describe('PauseMenuModal Controls (keybinds) section', () => {
     } finally {
       delete (proto as { innerHTML?: unknown }).innerHTML;
     }
+  });
+});
+
+describe('HudView buff chips', () => {
+  it('the HUD rebuilds the buff row only when a chip text changes', () => {
+    const { container } = createContainer();
+    const hud = new HudView();
+    hud.mount(container as unknown as HTMLElement);
+    const state = createInitialState();
+    const row = container.findOne((el) => el.classList.contains('hud-buffs-row'))!;
+    const show = (...chips: BuffChip[]) => hud.update(state, LOCAL_PLAYER_ID, null, false, { buffChips: chips });
+    const grape = (seconds: number): BuffChip => ({ id: 'soda', text: `🥤 GLOW GRAPE · ${seconds}s` });
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    expect(row.classList.contains('is-hidden')).toBe(true);
+
+    const calls = row.replaceChildrenCalls;
+    for (let i = 0; i < 60; i++) show({ id: 'cold-brew', text: '🧊 COLD BREW (holds 15% faster)' }, grape(43));
+    expect(row.replaceChildrenCalls).toBe(calls + 1);
+    expect(row.classList.contains('is-hidden')).toBe(false);
+    expect(row.children.map((pill) => [pill.className, pill.textContent])).toEqual([
+      ['hud-buff-pill hud-buff-pill--cold-brew', '🧊 COLD BREW (holds 15% faster)'],
+      ['hud-buff-pill hud-buff-pill--soda', '🥤 GLOW GRAPE · 43s'],
+    ]);
+    show({ id: 'cold-brew', text: '🧊 COLD BREW (holds 15% faster)' }, grape(42));
+    expect(row.replaceChildrenCalls).toBe(calls + 2);
+    show();
+    expect(row.children).toHaveLength(0);
+    expect(row.classList.contains('is-hidden')).toBe(true);
+    hud.unmount();
   });
 });
 

@@ -884,6 +884,7 @@ export class NpcManager {
   private readonly loanSharkBaseY: number;
   private readonly loanSharkBaseRotY: number;
   private loanSharkPhase = 0;
+  private loungeLizard = false;
   private readonly rng: () => number;
   /** Cabinets no customer may walk to or play (broken). */
   private blockedSlots: ReadonlySet<string> = new Set();
@@ -1035,14 +1036,20 @@ export class NpcManager {
     return this.entries.map((entry) => entry.state);
   }
 
+  /** While Lounge Lizard runs, customers standing about count as distracted too. */
+  setLoungeLizard(active: boolean): void {
+    this.loungeLizard = active;
+  }
+
   getCustomers() {
     return this.entries.map(({ state }) => ({
       id: state.id,
       position: new THREE.Vector3(state.x, 0, state.z),
       facing: new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)),
       isPlayingMachine: state.activity === 'playing_machine',
-      /** Spec 3.1/3.8: playing a machine or gambling in a casino seat. */
-      distracted: state.activity === 'playing_machine' || state.activity === 'gambling',
+      /** Spec 3.1/3.8: playing a machine or gambling in a casino seat; lounging too with Lounge Lizard. */
+      distracted: state.activity === 'playing_machine' || state.activity === 'gambling' ||
+        (this.loungeLizard && state.activity === 'lounging'),
       inStall: state.activity === 'using_stall',
     }));
   }

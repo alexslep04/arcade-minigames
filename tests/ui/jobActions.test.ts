@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { JobActions } from '../../src/jobActions';
-import { LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { buffEffects } from '../../src/sim/buffs';
+import { LOCAL_PLAYER_ID, PANEL_HOLD_SECONDS, SEARCH_HOLD_SECONDS } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { heldItem } from '../../src/sim/equipment';
 import type { Action, GameState, JobType, ShiftJob, ToolId } from '../../src/sim/types';
 import { workTargetFor } from '../../src/cabinetActions';
+import { HoldToAct } from '../../src/stealthFlow';
 import { heldItemHint } from '../../src/ui/toolbarModel';
 import type { WiringPuzzle } from '../../src/ui/wiringPuzzle';
 import { GLASSES_SETS } from '../../src/world/jobSpots';
@@ -140,8 +142,10 @@ describe('JobActions', () => {
   });
 
   it('releasing, looking away or cancelling restarts the spill hold', () => {
-    const t = setup([['clean_spill', 4]]);
+    const t = setup([['clean_spill', 4]], 'mop');
     t.jobActions.updateWorkHold(2, true, 'spill_4');
+    expect(t.jobActions.holdProgress).toBeCloseTo(2 / 3);
+    // Letting go of F drops it, and the next press starts from nothing.
     t.jobActions.updateWorkHold(0.1, false, 'spill_4');
     expect(t.jobActions.holdProgress).toBe(0);
     t.jobActions.updateWorkHold(2, true, 'spill_4');
@@ -259,7 +263,8 @@ describe('JobActions', () => {
   });
 
   it('does nothing for job props outside a shift', () => {
-    const t = setup([['collect_glasses', 2, { progress: 3 }], ['clean_spill', 4], ['collect_glasses', 0]]);
+    // Glasses still on their tables, so the hands are free for the Mop.
+    const t = setup([['clean_spill', 4], ['collect_glasses', 0]], 'mop');
     t.state = { ...t.state, phase: 'pre_shift' };
     expect(t.jobActions.interact('glass_0_0')).toBe(true);
     // The bartender is the caller's: he answers before the shift too.
@@ -267,6 +272,12 @@ describe('JobActions', () => {
     expect(t.jobActions.interact('spill_4')).toBe(true);
     t.jobActions.updateWorkHold(5, true, 'spill_4');
     expect(t.actions).toEqual([]);
+
+    const glasses = setup([['collect_glasses', 2, { progress: 3 }], ['collect_glasses', 0]]);
+    glasses.state = { ...glasses.state, phase: 'pre_shift' };
+    expect(glasses.jobActions.interact('glass_0_0')).toBe(true);
+    expect(glasses.jobActions.interact('bartender')).toBe(false);
+    expect(glasses.actions).toEqual([]);
   });
 
   it('leaves other interactables to the caller', () => {
@@ -373,6 +384,95 @@ describe('the V4B jobs', () => {
     full.jobActions.updateItemHold(5, true, 'trash_bin_2');
     expect(full.jobActions.holdProgress).toBe(0);
     expect(full.actions).toEqual([]);
+  });
+
+  it('an E press on anything but a marked bin never goes on to pull a bag', () => {
+    for (const pressed of ['garbage_disposal', 'scavenge_2', 'vending_0', null]) {
+      const t = setup([['take_trash', 2]]);
+      t.jobActions.pressInteract(pressed);
+      t.jobActions.updateItemHold(0.1, true, pressed);
+      t.jobActions.updateItemHold(5, true, 'trash_bin_2');
+      expect(t.jobActions.holdProgress).toBe(0);
+      expect(t.actions).toEqual([]);
+      // Let go, and a press on the bin itself works.
+      t.jobActions.updateItemHold(0.1, false, 'trash_bin_2');
+      t.jobActions.pressInteract('trash_bin_2');
+      t.jobActions.updateItemHold(1, true, 'trash_bin_2');
+      expect(t.job(0).progress).toBe(1);
+    }
+  });
+
+  it('an E press does not drop an F hold', () => {
+    const t = setup([['clean_spill', 4]], 'mop');
+    t.jobActions.updateWorkHold(1.5, true, 'spill_4');
+    t.jobActions.pressInteract('spill_4');
+    t.jobActions.pressInteract('scavenge_0');
+    expect(t.jobActions.holdProgress).toBeCloseTo(0.5);
+    t.jobActions.updateWorkHold(1.5, true, 'spill_4');
+    expect(t.job(0).status).toBe('done');
+  });
+
+  it('a hold cut off by an overlay, a seat or an escort needs a new press', () => {
+    const t = setup([['take_trash', 2], ['clean_spill', 4]]);
+    // As main does: cancelled on the way out of walking, then the raw key with no target.
+    const cutOff = (update: (held: boolean, aimed: boolean) => void) => {
+      update(true, true);
+      t.jobActions.cancel();
+      for (let i = 0; i < 10; i++) update(true, false);
+      for (let i = 0; i < 10; i++) update(true, true);
+      expect(t.jobActions.holdProgress).toBe(0);
+      expect(t.actions).toEqual([]);
+      update(false, true);
+      update(true, true);
+      expect(t.jobActions.holdProgress).toBeGreaterThan(0);
+      update(false, true);
+    };
+    cutOff((held, aimed) => t.jobActions.updateItemHold(0.5, held, aimed ? 'trash_bin_2' : null));
+    t.hold('mop');
+    cutOff((held, aimed) => t.jobActions.updateWorkHold(0.5, held, aimed ? 'spill_4' : null));
+  });
+
+  it('the hold rate speeds every listed hold', () => {
+    const FRAME = 0.05;
+    const withGinger = (state: GameState): GameState => {
+      const player = state.players[LOCAL_PLAYER_ID];
+      const vending = { soda: 'quick_ginger' as const, endsAtSeconds: state.timeRemainingSeconds - 60 };
+      return {
+        ...state,
+        players: { ...state.players, [LOCAL_PLAYER_ID]: { ...player, barBuffs: { ...player.barBuffs, vending } } },
+      };
+    };
+    /** Seconds of 50 ms frames until `done`, each scaled as main scales them. */
+    const secondsUntil = (state: () => GameState, step: (dt: number) => void, done: () => boolean) => {
+      let frames = 0;
+      for (; !done() && frames < 200; frames++) step(FRAME * buffEffects(state(), LOCAL_PLAYER_ID).holdRate);
+      return frames * FRAME;
+    };
+    const timed = (type: JobType, target: number, tool: ToolId | null, hitId: string, done: (t: Rig) => boolean) => {
+      const t = setup([[type, target]], tool);
+      t.state = withGinger(t.state);
+      return secondsUntil(() => t.state, (dt) => {
+        if (tool) t.jobActions.updateWorkHold(dt, true, hitId);
+        else t.jobActions.updateItemHold(dt, true, hitId);
+      }, () => done(t));
+    };
+    const finished = (t: Rig) => t.job(0).status === 'done';
+    expect(timed('clean_spill', 4, 'mop', 'spill_4', finished)).toBeCloseTo(2.4);
+    expect(timed('repair_jukebox', 0, 'jukeboxKey', 'jukebox', finished)).toBeCloseTo(2.4);
+    expect(timed('unclog_toilet', 7, 'plunger', 'toilet_7', finished)).toBeCloseTo(2.4);
+    expect(timed('take_trash', 2, null, 'trash_bin_2', (t) => t.job(0).progress === 1)).toBeCloseTo(0.8);
+
+    // The search and the lift (and an armed panel action) are the same timer.
+    const t = setup([]);
+    t.state = withGinger(t.state);
+    let searched = false;
+    const search = new HoldToAct(SEARCH_HOLD_SECONDS);
+    expect(secondsUntil(() => t.state, (dt) => {
+      searched = search.update(dt, true, 'scavenge_0') !== null;
+    }, () => searched)).toBeCloseTo(0.8);
+
+    // The wiring puzzle is a puzzle, not a hold: its limit stays 10 s.
+    expect(PANEL_HOLD_SECONDS.repair).toBe(10);
   });
 
   it('a second bag needs a new press and an empty hand', () => {

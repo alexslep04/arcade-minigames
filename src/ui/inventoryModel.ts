@@ -5,6 +5,7 @@ import type {
   DisguiseId, GameState, JobStatus, PlayerId, PlayerState, SecurityKey, ToolId, UpgradeId, Wallet,
 } from '../sim/types';
 import { carriedDisguises, DISGUISES, wearableDisguises } from '../sim/wardrobe';
+import { activeBuffs } from './buffChips';
 import { buildJobBoardView } from './jobBoardModel';
 
 export interface InventoryView {
@@ -90,7 +91,7 @@ export function buildInventoryView(
   ctx: { insideRestroom: boolean; pursued: boolean },
 ): InventoryView {
   const player = state.players[playerId];
-  const { wardrobe, crime, loan, barBuffs, staff, pockets } = player;
+  const { wardrobe, crime, loan, staff, pockets } = player;
   const items: InventoryView['items'] = [
     { label: 'Cash', value: cash(player.cashCents) },
     { label: 'Tickets', value: `${state.tickets.toLocaleString()} / Quota ${state.quota.toLocaleString()}` },
@@ -103,10 +104,7 @@ export function buildInventoryView(
     });
   }
   if (loan.debtCents > 0) items.push({ label: 'Loan Debt', value: cash(loan.debtCents) });
-  if (barBuffs.espressoActive) items.push({ label: 'Corporate Espresso', value: 'active this shift' });
-  if (barBuffs.liquidLuckPlaysRemaining > 0) {
-    items.push({ label: 'Liquid Luck', value: `${barBuffs.liquidLuckPlaysRemaining} plays` });
-  }
+  for (const { name, status } of activeBuffs(state, playerId)) items.push({ label: name, value: status });
   for (const id of Object.keys(UPGRADES) as UpgradeId[]) {
     const level = state.upgrades[id];
     if (level > 0) items.push({ label: UPGRADES[id].name, value: `Lv ${level}/${UPGRADES[id].maxLevel}` });
