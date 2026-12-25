@@ -199,14 +199,14 @@ const cardOf = (state: GameState, kind: TvCard['kind']) =>
 
 describe('tvContent help wanted and technical difficulties cards', () => {
   it('Help Wanted shows the open job count, only during a shift with open jobs', () => {
-    const state = withJobs(midShift(), 'open', 'done', 'open', 'carrying');
+    const state = withJobs(midShift(), 'open', 'done', 'open', 'done');
     expect(cardOf(state, 'help_wanted')).toEqual({
       kind: 'help_wanted',
       title: 'HELP WANTED',
       lines: ['2 JOBS OPEN', 'SEE THE JOB BOARD', 'TOOLS IN THE MAINTENANCE CLOSET'],
       accent: '#ff8c42',
     });
-    expect(cardOf(withJobs(midShift(), 'done', 'failed', 'carrying'), 'help_wanted')).toBeUndefined();
+    expect(cardOf(withJobs(midShift(), 'done', 'done', 'done'), 'help_wanted')).toBeUndefined();
     for (const phase of ['pre_shift', 'report'] as const) {
       const off = withJobs(midShift(), 'open');
       off.phase = phase;

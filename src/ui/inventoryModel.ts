@@ -36,7 +36,7 @@ export const WALLET_RETURN_HINT = 'Return it at the Prize Counter';
 export const WALLET_WAIT_HINT = 'Once your shift starts';
 
 const TOOL_VALUES: Record<ToolId, string> = {
-  cabinetKey: 'Opens panels and coin boxes — return to the hook',
+  cabinetKey: 'Opens panels and pulls hoppers — return to the hook',
   toolkit: 'Repairs and unjams — return to the closet',
   mop: 'Cleans spills — return to the closet',
   skimmer: 'Empties coin boxes into your pocket — return to the closet',
@@ -99,9 +99,6 @@ export function buildInventoryView(
   if (staff.overrideCards > 0) {
     items.push({ label: `Override Cards ×${staff.overrideCards}`, value: 'For boost or wipe' });
   }
-  if (staff.jobCashCents > 0) {
-    items.push({ label: 'Arcade Coins', value: `${cash(staff.jobCashCents)} in coins — hand them to the manager` });
-  }
 
   const isWanted = (id: DisguiseId) => wardrobe.wantedOutfitsThisShift.includes(id);
   const worn = DISGUISES[wardrobe.equipped];
@@ -130,7 +127,6 @@ export function buildInventoryView(
       pockets.plushies <= 0 &&
       !hasHotLoot &&
       staff.overrideCards <= 0 &&
-      staff.jobCashCents <= 0 &&
       owned.every((id) => id === 'default'),
     outfit: {
       id: wardrobe.equipped,

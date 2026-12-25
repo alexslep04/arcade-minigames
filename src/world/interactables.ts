@@ -23,7 +23,6 @@ import {
   glassBlockedReason,
   handsFullReason,
   missingRequirement,
-  returnBlockedReason,
 } from '../sim/equipment';
 import { jammedClawPrompt } from '../stealthFlow';
 import type {
@@ -752,9 +751,7 @@ export class InteractableManager {
         return { id, prompt: 'In your locker', actionable: false };
       }
       const carried = state.players[playerId]?.staff.heldTool === tool;
-      const reason = carried
-        ? returnBlockedReason(state, playerId, tool)
-        : handsFullReason(state, playerId);
+      const reason = carried ? null : handsFullReason(state, playerId);
       const prompt = toolSpotPrompt(tool, carried);
       return reason
         ? { id, prompt: `${prompt} — ${reason}`, actionable: false }
@@ -1030,15 +1027,7 @@ export class InteractableManager {
         : { id, prompt: 'Lost & Found — Upgrades open before your shift', actionable: false };
     }
 
-    // id === 'manager'. Carried coins are handed in before anything else.
-    const coinCents = state.players[playerId]?.staff.jobCashCents ?? 0;
-    if (coinCents > 0) {
-      return {
-        id,
-        prompt: `[E] Hand In Coins ($${(coinCents / 100).toFixed(2)})`,
-        actionable: true,
-      };
-    }
+    // id === 'manager'
     if (state.tickets >= state.quota) {
       return {
         id,

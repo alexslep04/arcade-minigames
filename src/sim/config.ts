@@ -23,7 +23,6 @@ export const JOBS_PER_SHIFT = 4;
 export const MAX_JOBS_PER_TYPE = 2;
 export const JOB_REWARD_CENTS: Record<JobType, number> = {
   repair: 75,
-  collect_coins: 50,
   clean_spill: 50,
   unjam_claw: 50,
   collect_glasses: 50,
@@ -37,7 +36,6 @@ export const CLAW_MACHINE_COUNT = 3;
 /** Hold time for each cabinet panel action; repair is the wiring puzzle's limit. */
 export const PANEL_HOLD_SECONDS = {
   repair: 10,
-  collect: 2,
   unjam: 3,
   skim: 3,
   pull: 3,

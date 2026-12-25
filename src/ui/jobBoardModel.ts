@@ -41,8 +41,6 @@ function jobTask(job: ShiftJob, names: JobNames): string {
   switch (job.type) {
     case 'repair':
       return `Repair ${names.slot(job.target)}`;
-    case 'collect_coins':
-      return `Collect the coin box from ${names.slot(job.target)}`;
     case 'clean_spill':
       return `Clean a spill ${(names.spillArea ?? spillArea)(job.target)}`;
     case 'unjam_claw':
@@ -64,14 +62,4 @@ export function buildJobBoardView(state: GameState): JobBoardView {
     jobs: state.jobs.list.map((job) => ({ label: describeJob(job, names), status: job.status })),
     bonusAwarded: state.jobs.bonusAwarded,
   };
-}
-
-/**
- * Toast for a coin box hand-in, from the state before and after the dispatch;
- * null when nothing was delivered. The all-jobs bonus is left to its own quip.
- */
-export function deliveryToast(before: GameState, after: GameState): string | null {
-  if (after === before) return null;
-  const boxes = before.jobs.list.filter((job) => job.status === 'carrying').length;
-  return `Manager: "All accounted for." +${dollars(boxes * JOB_REWARD_CENTS.collect_coins)}.`;
 }

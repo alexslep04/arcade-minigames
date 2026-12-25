@@ -2,7 +2,7 @@
  * The player's locker in the employee room: one tool plus any wallets and
  * plushies, safe from a shakedown. Pure; plugs into `dispatch` like crime.ts.
  */
-import { handsFullReason, returnBlockedReason, TOOL_LABELS } from './equipment';
+import { handsFullReason, TOOL_LABELS } from './equipment';
 import type { Action, GameState, LockerItem, PlayerId, PlayerState } from './types';
 
 export type LockerDirection = 'store' | 'take';
@@ -24,8 +24,6 @@ export function lockerBlockedReason(
   const held = player.staff.heldTool;
   // Glasses are no tool: the only thing to do with them is finish the job.
   if (!held) return handsFullReason(state, playerId);
-  const coins = returnBlockedReason(state, playerId, held);
-  if (coins) return coins;
   const stored = player.locker.tool;
   return stored ? `Your locker already holds the ${TOOL_LABELS[stored]}` : null;
 }

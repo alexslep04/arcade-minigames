@@ -149,9 +149,9 @@ describe('createCabinetStatusSelector', () => {
   it('derives markers, jammed claws and blocked slot ids from open jobs only', () => {
     const status = createCabinetStatusSelector()(stateWith([
       job('a', 'repair', 3),
-      job('b', 'collect_coins', 5),
+      job('b', 'repair', 5),
       job('c', 'unjam_claw', 2),
-      job('d', 'collect_coins', 6, 'carrying'),
+      job('d', 'repair', 6, 'done'),
       job('e', 'clean_spill', 1),
     ]));
     expect([...status.cabinets.jobTargets].sort()).toEqual([3, 5]);

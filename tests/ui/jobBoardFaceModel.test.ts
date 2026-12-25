@@ -3,21 +3,22 @@ import { jobBoardFaceLines } from '../../src/ui/jobBoardFaceModel';
 import type { JobBoardView } from '../../src/ui/jobBoardModel';
 
 describe('jobBoardFaceLines', () => {
-  it('maps every status to its tag and keeps the job order', () => {
+  it('the job board face has OPEN and DONE tags only', () => {
     const view: JobBoardView = {
       jobs: [
-        { label: 'Repair Snake (cabinet 8) — 60 Tickets', status: 'done' },
-        { label: 'Collect the coin box from Pong Blitz (cabinet 13) — 40 Tickets', status: 'carrying' },
-        { label: 'Unjam Prize Claw 2 — 40 Tickets', status: 'open' },
-        { label: 'Clean a spill near the bar — 30 Tickets', status: 'failed' },
+        { label: 'Repair Snake (cabinet 8) — $0.75', status: 'done' },
+        { label: 'Collect 3 glasses at Token Tap (1/3) — $0.50', status: 'open' },
+        { label: 'Unjam Prize Claw 2 — $0.50', status: 'open' },
+        { label: 'Clean a spill near the bar — $0.50', status: 'done' },
       ],
       bonusAwarded: false,
     };
-    expect(jobBoardFaceLines(view)).toEqual([
-      { text: 'Repair Snake (cabinet 8) — 60 Tickets', tag: 'DONE' },
-      { text: 'Collect the coin box from Pong Blitz (cabinet 13) — 40 Tickets', tag: 'CARRYING' },
-      { text: 'Unjam Prize Claw 2 — 40 Tickets', tag: 'OPEN' },
-      { text: 'Clean a spill near the bar — 30 Tickets', tag: 'FAILED' },
+    const lines = jobBoardFaceLines(view);
+    expect(lines).toEqual([
+      { text: 'Repair Snake (cabinet 8) — $0.75', tag: 'DONE' },
+      { text: 'Collect 3 glasses at Token Tap (1/3) — $0.50', tag: 'OPEN' },
+      { text: 'Unjam Prize Claw 2 — $0.50', tag: 'OPEN' },
+      { text: 'Clean a spill near the bar — $0.50', tag: 'DONE' },
     ]);
   });
 

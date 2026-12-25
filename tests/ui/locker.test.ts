@@ -40,12 +40,11 @@ describe('buildLockerView', () => {
     expect(view.empty).toBe(false);
   });
 
-  it('shows the coins with the key, and why the bag cannot be stored', () => {
+  it('shows the Cabinet Key by name, free to store', () => {
     const s = withTool(empty(), playerId, 'cabinetKey');
-    s.players[playerId].staff.jobCashCents = 200;
     const [row] = buildLockerView(s, playerId).carrying;
-    expect(row.label).toBe('Cabinet Key + $2.00 coins');
-    expect(row.blocked).toBe('Hand the coins to the manager first');
+    expect(row.label).toBe('Cabinet Key');
+    expect(row.blocked).toBeNull();
   });
 
   it('shows held glasses with no move, only the reason', () => {

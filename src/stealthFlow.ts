@@ -341,13 +341,11 @@ export const SPILL_HOLD_SECONDS = 3;
 
 export const REPAIR_ABANDONED_TOAST = "Repair abandoned — the job's still yours.";
 
-/** The toast for a finished job action. `cents` is the pay, or for a coin box the coins taken. */
+/** The toast for a finished job. `cents` is the pay. */
 export function jobCompletionToast(job: ShiftJob, cents: number): string {
   switch (job.type) {
     case 'repair':
       return `Repaired! +${dollars(cents)}.`;
-    case 'collect_coins':
-      return `Collected ${dollars(cents)} for the arcade — hand it to the manager.`;
     case 'unjam_claw':
       return `Unjammed! +${dollars(cents)}.`;
     case 'clean_spill':
@@ -392,8 +390,7 @@ export function finedEquipment(tickets: number, quota: number, player: PlayerSta
  * still out to next shift. Either way the first press only warns; a second within
  * the window, for the same reason, goes through. `warnedAt` is the armed warning
  * (null: none); `warning` is the toast to show instead of clocking out (null:
- * clock out). Carried coins never get this far: `E` on the manager hands them in
- * first.
+ * clock out).
  */
 export function clockOutConfirm(
   equipment: readonly ToolId[],
@@ -423,16 +420,12 @@ export function clockOutConfirm(
 export function confiscationToast(
   lootCents: number,
   tickets: number,
-  jobCashCents: number,
   tools: readonly ToolId[],
   wallets = 0,
 ): string | null {
   const parts: string[] = [];
   if (lootCents > 0 || tickets > 0) {
     parts.push(`Security confiscated your stolen loot: ${dollars(lootCents)} and ${tickets} Tickets returned.`);
-  }
-  if (jobCashCents > 0) {
-    parts.push(`Security took the ${dollars(jobCashCents)} coin-box cash you were carrying.`);
   }
   if (wallets > 0) parts.push(`Security took ${wallets} lost ${wallets === 1 ? 'wallet' : 'wallets'}.`);
   if (tools.length > 0) parts.push(`Security took back your ${toolNames(tools)}.`);

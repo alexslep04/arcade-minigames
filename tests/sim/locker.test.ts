@@ -55,11 +55,10 @@ describe('locker storage', () => {
     expect(lockerBlockedReason(second, playerId, 'take', TOOL)).toBe('Put back the Toolkit first');
   });
 
-  it('refuses the key while it has coins, and refuses glasses', () => {
-    let s = hold(shift(), 'cabinetKey');
-    s = patch(s, { staff: { ...me(s).staff, jobCashCents: 200 } });
-    expect(store(s, TOOL)).toBe(s);
-    expect(lockerBlockedReason(s, playerId, 'store', TOOL)).toBe('Hand the coins to the manager first');
+  it('stores the Cabinet Key with no coin rule, and refuses glasses', () => {
+    const s = hold(shift(), 'cabinetKey');
+    expect(lockerBlockedReason(s, playerId, 'store', TOOL)).toBeNull();
+    expect(me(store(s, TOOL)).locker.tool).toBe('cabinetKey');
 
     const glasses: GameState = {
       ...shift(),

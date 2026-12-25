@@ -70,14 +70,10 @@ describe('cabinetPromptLines', () => {
     );
   });
 
-  it('collect job → F collect line', () => {
-    const s = shift([['collect_coins', 5]]);
-    expect(cabinetPromptLines(s, P, 5)[1]).toEqual(
-      { text: '[F] Collect coin box (Job) — Needs the Cabinet Key', enabled: false },
-    );
-    expect(cabinetPromptLines(withTool(s, P, 'cabinetKey'), P, 5)[1]).toEqual(
-      { text: '[F] Collect coin box (Job)', enabled: true },
-    );
+  it('no F line on a cabinet without a repair job, whatever else shares its number', () => {
+    const s = withTool(shift([['clean_spill', 5], ['collect_glasses', 5], ['unjam_claw', 5]]), P, 'cabinetKey');
+    expect(cabinetPromptLines(s, P, 5)).toEqual([{ text: '[Hold E] Open Panel', enabled: true }]);
+    expect(workTargetFor(s, 'cabinet_5')).toBeNull();
   });
 
   it('shows the skim line only while holding the Skimmer', () => {
@@ -100,10 +96,10 @@ describe('cabinetPromptLines', () => {
   });
 
   it('orders the lines panel, job, skim', () => {
-    const s = withCoinBox(shift([['collect_coins', 5]], 'skimmer'), 5, 200);
-    expect(cabinetPromptLines(s, P, 5).map((l) => l.text)).toEqual([
-      '[Hold E] Open Panel',
-      '[F] Collect coin box (Job) — Needs the Cabinet Key',
+    const s = withCoinBox(shift([['repair', 2]], 'skimmer'), 2, 200);
+    expect(cabinetPromptLines(s, P, 2).map((l) => l.text)).toEqual([
+      '[E] Open Panel',
+      '[F] Repair (Job) — Needs the Toolkit',
       '[Hold G] Skim',
     ]);
   });
@@ -120,11 +116,10 @@ describe('cabinetPromptLines', () => {
 
 describe('workTargetFor', () => {
   it('workTargetFor: spill → mop, claw jammed → unjam, broken cabinet with job → repair, nothing → null', () => {
-    const s = shift([['clean_spill', 4], ['unjam_claw', 1], ['repair', 2], ['collect_coins', 5]]);
+    const s = shift([['clean_spill', 4], ['unjam_claw', 1], ['repair', 2]]);
     expect(workTargetFor(s, 'spill_4')).toEqual({ kind: 'mop', spill: 4, jobId: 'job_0' });
     expect(workTargetFor(s, 'claw_machine_1')).toEqual({ kind: 'unjam', claw: 1, jobId: 'job_1' });
     expect(workTargetFor(s, 'cabinet_2')).toEqual({ kind: 'repair', slot: 2, jobId: 'job_2' });
-    expect(workTargetFor(s, 'cabinet_5')).toEqual({ kind: 'collect', slot: 5, jobId: 'job_3' });
     expect(workTargetFor(s, 'cabinet_3')).toBeNull();
     expect(workTargetFor(s, 'spill_0')).toBeNull();
     expect(workTargetFor(s, 'claw_machine_0')).toBeNull();

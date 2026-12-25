@@ -16,7 +16,6 @@ export interface PromptLine {
 
 export type WorkTarget =
   | { kind: 'repair'; slot: number; jobId: string }
-  | { kind: 'collect'; slot: number; jobId: string }
   | { kind: 'unjam'; claw: number; jobId: string }
   | { kind: 'mop'; spill: number; jobId: string };
 
@@ -46,7 +45,7 @@ export function cabinetPromptLines(state: GameState, playerId: PlayerId, slot: n
     line(`${broken ? '[E]' : '[Hold E]'} Open Panel`, canOpenPanel(staff) ? null : 'Needs the Cabinet Key, Toolkit or Skimmer'),
   ];
   const job = workTargetFor(state, `cabinet_${slot}` as InteractableId);
-  if (job?.kind === 'repair' || job?.kind === 'collect') {
+  if (job?.kind === 'repair') {
     lines.push(line(`[F] ${JOB_ACTION_LABELS[job.kind]}`, missingRequirement(staff, job.kind)));
   }
   // Ruling R7: the skim line is for players holding the skim tool, not every idle cabinet.
@@ -75,7 +74,5 @@ export function workTargetFor(state: GameState, hitId: InteractableId | null): W
     return jobId ? { kind: 'unjam', claw: target.claw, jobId } : null;
   }
   const repair = openJobId(state, 'repair', target.slot);
-  if (repair) return { kind: 'repair', slot: target.slot, jobId: repair };
-  const collect = openJobId(state, 'collect_coins', target.slot);
-  return collect ? { kind: 'collect', slot: target.slot, jobId: collect } : null;
+  return repair ? { kind: 'repair', slot: target.slot, jobId: repair } : null;
 }

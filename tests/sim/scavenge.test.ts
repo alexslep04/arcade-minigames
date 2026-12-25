@@ -252,13 +252,14 @@ describe('seeded runs', () => {
     boostRunsLeft: Array(46).fill(0),
   };
 
-  // Values recorded at 00c6d1d, before scavenging existed.
+  // Values recorded at 00c6d1d, before scavenging existed. `jobs` and `broken` were
+  // re-recorded in V3C2 when the coin box job left the generator.
   it('leaves the existing seeded rolls unchanged', () => {
     const first = createInitialState(seeded(1234));
     expect(pinned(first)).toEqual({
       ...untouched,
       jobs: {
-        list: [job(0, 'clean_spill', 2), job(1, 'repair', 4), job(2, 'collect_coins', 6), job(3, 'unjam_claw', 2)],
+        list: [job(0, 'clean_spill', 2), job(1, 'repair', 4), job(2, 'clean_spill', 0), job(3, 'collect_glasses', 2)],
         bonusAwarded: false,
         previousRepairSlots: [],
       },

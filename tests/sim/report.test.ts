@@ -194,13 +194,16 @@ describe('buildShiftReport', () => {
     expect(report.meritRaiseNote.length).toBeGreaterThan(0);
   });
 
-  it('reports job counts and forfeited coins', () => {
+  it('reports job counts and the equipment fine, with no coin field', () => {
     const state = createInitialState(() => 0.5);
     state.jobs.list[0].status = 'done';
-    const report = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0, 300);
+    const report = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0, 100, ['mop']);
     expect(report.jobsCompleted).toBe(1);
     expect(report.jobsTotal).toBe(4);
-    expect(report.jobCashForfeitedCents).toBe(300);
-    expect(buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0).jobCashForfeitedCents).toBe(0);
+    expect(report.equipmentFineCents).toBe(100);
+    expect(report.unreturnedTools).toEqual(['mop']);
+    expect(report).not.toHaveProperty('jobCashForfeitedCents');
+    const bare = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0);
+    expect([bare.equipmentFineCents, bare.unreturnedTools]).toEqual([0, []]);
   });
 });

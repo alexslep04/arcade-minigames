@@ -423,17 +423,15 @@ describe('liveArmedEntry (an armed panel action stays armed only while valid)', 
 
   it('disarms a disabled or vanished entry', () => {
     expect(liveArmedEntry(entries, 'boost', ok)).toBeUndefined();
-    expect(liveArmedEntry(entries, 'collect', ok)).toBeUndefined();
+    expect(liveArmedEntry(entries, 'repair', ok)).toBeUndefined();
   });
 });
 
 describe('jobCompletionToast', () => {
   const job = (type: JobType): ShiftJob => ({ id: 'job_0', type, target: 0, status: 'open', progress: 0 });
 
-  it('words each job completion; a collect reports the cents taken', () => {
+  it('words each job completion with its pay', () => {
     expect(jobCompletionToast(job('repair'), 75)).toBe('Repaired! +$0.75.');
-    expect(jobCompletionToast(job('collect_coins'), 500))
-      .toBe('Collected $5.00 for the arcade — hand it to the manager.');
     expect(jobCompletionToast(job('unjam_claw'), 50)).toBe('Unjammed! +$0.50.');
     expect(jobCompletionToast(job('clean_spill'), 50)).toBe('Spill cleaned! +$0.50.');
     expect(jobCompletionToast(job('collect_glasses'), 50)).toBe('Glasses returned! +$0.50.');
@@ -524,29 +522,24 @@ describe('finedEquipment (no warning when the clock-out ends the run)', () => {
 });
 
 describe('confiscationToast', () => {
-  it('names job cash alone, alongside loot, and stays quiet with nothing taken', () => {
-    const job = 'Security took the $6.00 coin-box cash you were carrying.';
+  it('names the loot, and stays quiet with nothing taken', () => {
     const loot = 'Security confiscated your stolen loot: $2.00 and 48 Tickets returned.';
-    expect(confiscationToast(0, 0, 600, [])).toBe(job);
-    expect(confiscationToast(200, 48, 0, [])).toBe(loot);
-    expect(confiscationToast(200, 48, 600, [])).toBe(`${loot} ${job}`);
-    expect(confiscationToast(0, 0, 0, [])).toBeNull();
+    expect(confiscationToast(200, 48, [])).toBe(loot);
+    expect(confiscationToast(0, 0, [])).toBeNull();
   });
 
   it('names lost wallets, alone or alongside everything else', () => {
-    expect(confiscationToast(0, 0, 0, [], 1)).toBe('Security took 1 lost wallet.');
-    expect(confiscationToast(0, 0, 0, [], 2)).toBe('Security took 2 lost wallets.');
-    expect(confiscationToast(0, 0, 600, ['mop'], 2)).toBe(
-      'Security took the $6.00 coin-box cash you were carrying. Security took 2 lost wallets. ' +
+    expect(confiscationToast(0, 0, [], 1)).toBe('Security took 1 lost wallet.');
+    expect(confiscationToast(0, 0, [], 2)).toBe('Security took 2 lost wallets.');
+    expect(confiscationToast(200, 48, ['mop'], 2)).toBe(
+      'Security confiscated your stolen loot: $2.00 and 48 Tickets returned. Security took 2 lost wallets. ' +
       'Security took back your Mop.',
     );
-    expect(confiscationToast(0, 0, 0, [], 0)).toBeNull();
+    expect(confiscationToast(0, 0, [], 0)).toBeNull();
   });
 
   it('confiscationToast names returned tools', () => {
     const tools = 'Security took back your Cabinet Key and Skimmer.';
-    expect(confiscationToast(0, 0, 0, ['cabinetKey', 'skimmer'])).toBe(tools);
-    expect(confiscationToast(0, 0, 600, ['cabinetKey', 'skimmer']))
-      .toBe(`Security took the $6.00 coin-box cash you were carrying. ${tools}`);
+    expect(confiscationToast(0, 0, ['cabinetKey', 'skimmer'])).toBe(tools);
   });
 });

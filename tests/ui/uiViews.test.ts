@@ -345,7 +345,6 @@ describe('ShiftReportModal', () => {
       refundsTriggered: 2,
       jobsCompleted: 0,
       jobsTotal: 4,
-      jobCashForfeitedCents: 0,
       equipmentFineCents: 0, unreturnedTools: [],
       title: 'Paddle Prodigy',
       remark: 'Test remark.',
@@ -413,7 +412,6 @@ describe('ShiftReportModal', () => {
       refundsTriggered: 0,
       jobsCompleted: 0,
       jobsTotal: 4,
-      jobCashForfeitedCents: 0,
       equipmentFineCents: 0, unreturnedTools: [],
       title: 'Adequate Cog',
       remark: 'Test remark.',
@@ -427,7 +425,7 @@ describe('ShiftReportModal', () => {
     ).toHaveLength(0);
   });
 
-  it('renders the jobs row, and the manager line only when coins were taken back', () => {
+  it('the shift report has no coin line', () => {
     const { container } = createContainer();
     const modal = new ShiftReportModal();
     modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
@@ -438,18 +436,16 @@ describe('ShiftReportModal', () => {
       machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', meritRaiseNote: 'M',
-      jobsCompleted: 3, jobsTotal: state.jobs.list.length, jobCashForfeitedCents: 0,
+      jobsCompleted: 3, jobsTotal: state.jobs.list.length,
       equipmentFineCents: 0, unreturnedTools: [],
     };
-    const line = 'Manager: "I took those coins out of your bag. No pay for that job."';
-
     modal.showReport(report);
     expect(container.textContent).toContain('Jobs 3/4');
-    expect(container.textContent).not.toContain(line);
-
-    modal.showReport({ ...report, jobCashForfeitedCents: 200 });
-    expect(container.textContent).toContain(line);
+    expect(container.textContent).not.toContain('coins');
     expect(container.textContent).not.toContain('not returned');
+    // A stale report that still carries the old coin field shows no coin line.
+    modal.showReport({ ...report, jobCashForfeitedCents: 200 } as ShiftReport);
+    expect(container.textContent).not.toContain('coins');
 
     modal.showReport({ ...report, equipmentFineCents: 100, unreturnedTools: ['mop'] });
     expect(container.textContent).toContain("Mop not returned: \u2212$1.00 from your next shift's starting cash");

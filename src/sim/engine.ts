@@ -1,5 +1,6 @@
 import {
   addNpcSessionCoins,
+  applyTamper,
   boostedTickets,
   consumeBoostRun,
   createCabinetEconomy,
@@ -89,10 +90,8 @@ import {
   rollDiceBets,
 } from './highLowDice';
 import {
-  applyCabinetTamper,
   applyJob,
   createShiftJobs,
-  failCarryingJobs,
   jobProtectedSlots,
   repairSlots,
 } from './jobs';
@@ -230,7 +229,6 @@ function createPlayerState(
     staff: {
       heldTool: null,
       overrideCards: 0,
-      jobCashCents: 0,
     },
     pockets: createPockets(),
     locker: createLocker(),
@@ -487,23 +485,21 @@ function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
   return next;
 }
 
-/** Every tool goes back to its home spot, and any coins still carried go to the manager. */
+/** Every tool goes back to its home spot. */
 function returnEveryonesItems(players: GameState['players']): GameState['players'] {
   return Object.fromEntries(
     Object.entries(players).map(([id, p]) => [
       id,
       {
         ...p,
-        staff: { ...returnAllTools(p.staff), jobCashCents: 0 },
+        staff: returnAllTools(p.staff),
         locker: { ...p.locker, tool: null },
       },
     ]),
   );
 }
 
-function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
-  const forfeitedCents = endingState.players[playerId]?.staff.jobCashCents ?? 0;
-  const state = { ...endingState, jobs: failCarryingJobs(endingState.jobs) };
+function evaluateShift(state: GameState, playerId: PlayerId): GameState {
   const passed = state.tickets >= state.quota;
 
   if (passed) {
@@ -534,7 +530,6 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
       true,
       reportPlayerCash,
       excessTickets,
-      forfeitedCents,
       unreturnedTools.length * MISSING_EQUIPMENT_FINE_CENTS,
       unreturnedTools,
     );
@@ -557,7 +552,7 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
     };
   }
 
-  const report = buildShiftReport(state, playerId, false, 0, 0, forfeitedCents);
+  const report = buildShiftReport(state, playerId, false, 0, 0);
 
   return {
     ...state,
@@ -586,7 +581,7 @@ export function dispatch(
       return applyCrime(state, action);
 
     case 'CABINET_TAMPER':
-      return applyCabinetTamper(state, action);
+      return applyTamper(state, action);
 
     case 'TAKE_TOOL':
     case 'RETURN_TOOL':
@@ -597,8 +592,6 @@ export function dispatch(
       return applyLocker(state, action);
 
     case 'JOB_COMPLETE':
-    case 'JOB_COLLECT_COIN_BOX':
-    case 'JOB_DELIVER_COIN_BOX':
     case 'JOB_PICK_GLASS':
       return applyJob(state, action);
 

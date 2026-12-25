@@ -307,36 +307,31 @@ export interface CabinetEconomyState {
 /** A physical item taken from, and returned to, its home spot. */
 export type ToolId = 'cabinetKey' | 'toolkit' | 'mop' | 'skimmer';
 
-/**
- * The one tool in hand (reset every shift), run-persistent Override Cards,
- * and the coin-box cash carried for delivery.
- */
+/** The one tool in hand (reset every shift) and run-persistent Override Cards. */
 export interface StaffState {
   heldTool: ToolId | null;
   overrideCards: number;
-  jobCashCents: number;
 }
 
-/** The one job item in the player's hands: a tool (with any coins in its bag) or collected glasses. */
+/** The one job item in the player's hands: a tool or collected glasses. */
 export type HeldItem =
-  | { kind: 'tool'; tool: ToolId; coinCents: number }
+  | { kind: 'tool'; tool: ToolId }
   | { kind: 'glasses'; jobId: string; count: number };
 
 export type TamperAction = 'skim' | 'pull' | 'boost' | 'wipe';
 
 export type JobType =
   | 'repair'
-  | 'collect_coins'
   | 'clean_spill'
   | 'unjam_claw'
   | 'collect_glasses';
 
-export type JobStatus = 'open' | 'carrying' | 'done' | 'failed';
+export type JobStatus = 'open' | 'done';
 
 export interface ShiftJob {
   id: string;
   type: JobType;
-  /** Cabinet slot (repair, collect), spill spot, claw index or glasses set. */
+  /** Cabinet slot (repair), spill spot, claw index or glasses set. */
   target: number;
   status: JobStatus;
   /** Glasses picked up so far; 0 for other job types. */
@@ -436,8 +431,6 @@ export interface ShiftReport {
   meritRaiseNote: string;
   jobsCompleted: number;
   jobsTotal: number;
-  /** Coins still carried when the shift ended: the manager takes them back. */
-  jobCashForfeitedCents: number;
   /** Charged against next shift's starting cash for tools still out when a passed shift ended. */
   equipmentFineCents: number;
   unreturnedTools: ToolId[];
@@ -506,8 +499,6 @@ export type Action =
   | { type: 'LOCKER_STORE'; playerId: PlayerId; item: LockerItem }
   | { type: 'LOCKER_TAKE'; playerId: PlayerId; item: LockerItem }
   | { type: 'JOB_COMPLETE'; playerId: PlayerId; jobId: string }
-  | { type: 'JOB_COLLECT_COIN_BOX'; playerId: PlayerId; jobId: string }
-  | { type: 'JOB_DELIVER_COIN_BOX'; playerId: PlayerId }
   | { type: 'JOB_PICK_GLASS'; playerId: PlayerId; jobId: string }
   | { type: 'SEARCH_SPOT'; playerId: PlayerId; spot: number }
   | { type: 'RETURN_WALLET'; playerId: PlayerId; walletId: string }

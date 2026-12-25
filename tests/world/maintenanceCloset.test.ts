@@ -361,13 +361,13 @@ describe('JobBoardFace', () => {
     const mock = createMock2dDocument();
     try {
       const face = new JobBoardFace();
-      face.update(view(['carrying', 'failed']));
+      face.update(view(['open', 'done']));
       const material = (face.object.getObjectByName('job_board_face') as THREE.Mesh).material as THREE.MeshBasicMaterial;
       const ctx = (material.map!.image as { getContext: () => { fillText: ReturnType<typeof vi.fn> } })
         .getContext();
       const texts = ctx.fillText.mock.calls.map(([text]) => text);
       expect(texts).toContain('JOB BOARD');
-      expect(texts).toEqual(expect.arrayContaining(['CARRYING', 'FAILED']));
+      expect(texts).toEqual(expect.arrayContaining(['OPEN', 'DONE']));
       expect(texts.join(' ')).toContain('Job 0');
       expect(texts.join(' ')).toContain('Job 1');
       face.dispose();

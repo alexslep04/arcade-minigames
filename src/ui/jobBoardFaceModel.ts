@@ -2,7 +2,7 @@
 import type { JobStatus } from '../sim/types';
 import type { JobBoardView } from './jobBoardModel';
 
-export type JobBoardFaceTag = 'OPEN' | 'CARRYING' | 'DONE' | 'FAILED';
+export type JobBoardFaceTag = 'OPEN' | 'DONE';
 
 export interface JobBoardFaceLine {
   text: string;
@@ -11,9 +11,7 @@ export interface JobBoardFaceLine {
 
 const STATUS_TAGS: Record<JobStatus, JobBoardFaceTag> = {
   open: 'OPEN',
-  carrying: 'CARRYING',
   done: 'DONE',
-  failed: 'FAILED',
 };
 
 /** One line per shift job, in board order: its description and a status tag. */

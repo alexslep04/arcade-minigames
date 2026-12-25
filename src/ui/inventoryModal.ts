@@ -6,9 +6,7 @@ export type InventoryChoice = { kind: 'equip'; id: DisguiseId } | { kind: 'empty
 
 const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   open: 'Open',
-  carrying: 'Carrying',
   done: 'Done ✓',
-  failed: 'Failed ✗',
 };
 
 /** Safe-DOM Inventory overlay: the worn outfit, owned disguises, tools, items and jobs. */

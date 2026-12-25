@@ -194,7 +194,6 @@ export function buildShiftReport(
   passed: boolean,
   cashCarriedOverCents: number,
   excessTickets: number,
-  jobCashForfeitedCents = 0,
   equipmentFineCents = 0,
   unreturnedTools: ToolId[] = [],
 ): ShiftReport {
@@ -231,7 +230,6 @@ export function buildShiftReport(
     meritRaiseNote: buildMeritRaiseNote(state.shift, passed),
     jobsCompleted: jobsDoneCount(state),
     jobsTotal: state.jobs.list.length,
-    jobCashForfeitedCents,
     equipmentFineCents,
     unreturnedTools,
   };

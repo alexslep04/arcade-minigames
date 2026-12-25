@@ -1403,8 +1403,7 @@ async function bootstrap(): Promise<void> {
   const startWork = (hitId: InteractableId): void => {
     const target = workTargetFor(state, hitId);
     if (!target) return;
-    if (target.kind === 'collect' && refuseBusyCabinet(hitId)) return;
-    // Repair and collect happen here; mop fills in the tick while F stays down.
+    // Repair happens here; mop fills in the tick while F stays down.
     if (!jobActions.work(target) || target.kind !== 'unjam') return;
     armKeyHold(hitId, { kind: 'claw', claw: target.claw }, 'unjam', 'work');
   };
@@ -1497,7 +1496,7 @@ async function bootstrap(): Promise<void> {
     const armed = armedAction;
     armedAction = null;
     if (!armed) return;
-    if (armed.kind === 'repair' || armed.kind === 'collect' || armed.kind === 'unjam') {
+    if (armed.kind === 'repair' || armed.kind === 'unjam') {
       jobActions.complete(armed.kind, armed.target);
     } else if (armed.target.kind === 'cabinet') {
       settleTamper(armed.kind, armed.target.slot);
@@ -1590,7 +1589,6 @@ async function bootstrap(): Promise<void> {
     }
     const cashBefore = player.cashCents;
     const ticketsBefore = state.tickets;
-    const jobCashBefore = player.staff.jobCashCents;
     const toolsBefore = player.staff.heldTool ? [player.staff.heldTool] : [];
     const walletsBefore = player.pockets.wallets.length;
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
@@ -1605,9 +1603,7 @@ async function bootstrap(): Promise<void> {
     const returnedCash = cashBefore - caught.cashCents;
     const returnedTickets = ticketsBefore - state.tickets;
     sound.playLose();
-    const confiscated = confiscationToast(
-      returnedCash, returnedTickets, jobCashBefore, toolsBefore, walletsBefore,
-    );
+    const confiscated = confiscationToast(returnedCash, returnedTickets, toolsBefore, walletsBefore);
     if (confiscated) hud.showToast(confiscated, 5000);
     // The nearest cabinet by the guards' walking distance.
     const playerPos = world.getPlayerPosition();
@@ -2532,11 +2528,6 @@ async function bootstrap(): Promise<void> {
           5500,
         );
       } else if (state.phase === 'shift') {
-        // Coins first: this press does nothing else, and any armed warning is dropped.
-        if (jobActions.handInCoins()) {
-          clockOutWarnedAt = null;
-          return;
-        }
         if (
           state.tickets >= state.quota ||
           isBankrupt(state, LOCAL_PLAYER_ID)

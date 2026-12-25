@@ -22,8 +22,8 @@ function shiftState(): GameState {
 
 const JOBS: ShiftJob[] = [
   { id: 'job_0', type: 'repair', target: 7, status: 'done', progress: 0 },
-  { id: 'job_1', type: 'collect_coins', target: 12, status: 'carrying', progress: 0 },
-  { id: 'job_2', type: 'unjam_claw', target: 1, status: 'failed', progress: 0 },
+  { id: 'job_1', type: 'clean_spill', target: 3, status: 'open', progress: 0 },
+  { id: 'job_2', type: 'unjam_claw', target: 1, status: 'done', progress: 0 },
   { id: 'job_3', type: 'collect_glasses', target: 0, status: 'open', progress: 2 },
 ];
 
@@ -40,7 +40,6 @@ describe('buildInventoryView', () => {
     expect(items[0]).toBe('Cash $12.34');
     expect(items[1]).toBe('Tickets 40 / Quota 500');
     expect(items.join('|')).not.toContain('Hot Loot');
-    expect(items.join('|')).not.toContain('Arcade Coins');
     expect(items.slice(2)).toEqual([]);
   });
 
@@ -82,7 +81,7 @@ describe('buildInventoryView', () => {
     none.phase = 'shift';
     expect(tools(none)).toEqual([]);
     expect(TOOL_IDS.map((tool) => tools(withTool(none, LOCAL_PLAYER_ID, tool)))).toEqual([
-      [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and coin boxes — return to the hook' }],
+      [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and pulls hoppers — return to the hook' }],
       [{ id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the closet' }],
       [{ id: 'mop', label: 'Mop', value: 'Cleans spills — return to the closet' }],
       [{ id: 'skimmer', label: 'Skimmer', value: 'Empties coin boxes into your pocket — return to the closet' }],
@@ -106,7 +105,7 @@ describe('buildInventoryView', () => {
     expect(buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).empty).toBe(true);
   });
 
-  it('empty is true when no tools, no cards, no job cash, no hot loot, and only the default uniform', () => {
+  it('empty is true when no tools, no cards, no hot loot, and only the default uniform', () => {
     const bare = () => {
       const state = createInitialState(() => 0.5);
       state.phase = 'shift';
@@ -123,9 +122,6 @@ describe('buildInventoryView', () => {
     const cards = bare();
     cards.players[LOCAL_PLAYER_ID].staff.overrideCards = 1;
     expect(empty(cards)).toBe(false);
-    const jobCash = bare();
-    jobCash.players[LOCAL_PLAYER_ID].staff.jobCashCents = 100;
-    expect(empty(jobCash)).toBe(false);
     const disguised = bare();
     disguised.players[LOCAL_PLAYER_ID].wardrobe.unlocked.push('chef_hat');
     expect(empty(disguised)).toBe(false);
@@ -137,21 +133,20 @@ describe('buildInventoryView', () => {
     expect(empty(lootTickets)).toBe(false);
   });
 
-  it('shows the Override Card count and Arcade Coins only when non-zero', () => {
+  it('shows the Override Card count only when non-zero, and never any coins', () => {
     const state = shiftState();
-    const staff = state.players[LOCAL_PLAYER_ID].staff;
-    staff.overrideCards = 2;
-    staff.jobCashCents = 350;
+    expect(rows(state).join('|')).not.toContain('Override Cards');
+    state.players[LOCAL_PLAYER_ID].staff.overrideCards = 2;
     const items = rows(state);
     expect(items).toContain('Override Cards ×2 For boost or wipe');
-    expect(items).toContain('Arcade Coins $3.50 in coins — hand them to the manager');
+    expect(items.join('|')).not.toContain('Coins');
   });
 
   it('lists the 4 shift jobs with their statuses', () => {
     const state = shiftState();
     state.jobs.list = JOBS.map((job) => ({ ...job }));
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
-    expect(view.jobs.map((j) => j.status)).toEqual(['done', 'carrying', 'failed', 'open']);
+    expect(view.jobs.map((j) => j.status)).toEqual(['done', 'open', 'done', 'open']);
     expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — $0.50');
     expect(view.jobs[0].label).toContain('(cabinet 8)');
   });
@@ -226,7 +221,7 @@ describe('InventoryModal', () => {
       buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
     const jobRows = container.findAll(el => el.classList.contains('inventory-job'));
     expect(jobRows).toHaveLength(4);
-    expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Carrying', 'Failed ✗', 'Open']);
+    expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Open', 'Done ✓', 'Open']);
     expect(jobRows[3].textContent).toContain('Collect 3 glasses at Token Tap (2/3) — $0.50');
     expect(container.textContent).toContain('Toolkit');
     expect(container.textContent).not.toContain('Override Cards');

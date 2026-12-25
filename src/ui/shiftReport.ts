@@ -278,13 +278,6 @@ export class ShiftReportModal {
     actions.appendChild(nextBtn);
 
     const jobsRemarks: HTMLParagraphElement[] = [];
-    if (report.jobCashForfeitedCents > 0) {
-      const managerLine = doc.createElement('p');
-      managerLine.className = 'report-remark';
-      managerLine.textContent = 'Manager: "I took those coins out of your bag. No pay for that job."';
-      jobsRemarks.push(managerLine);
-    }
-
     for (const tool of report.unreturnedTools) {
       const fineLine = doc.createElement('p');
       fineLine.className = 'report-remark';

@@ -2471,8 +2471,7 @@ body {
 /* Job Board and shift job tracker */
 .job-board-panel { width: min(94vw, 560px); }
 .job-row { display: flex; gap: 10px; text-align: left; }
-.job-row--done, .job-row--failed { opacity: 0.65; }
-.job-row--failed b { color: #ff94a5; }
+.job-row--done { opacity: 0.65; }
 .job-bonus { margin: 0; color: #ffdd63; }
 
 /* Cabinet panel: world-live, so a light scrim and a compact list off-centre */

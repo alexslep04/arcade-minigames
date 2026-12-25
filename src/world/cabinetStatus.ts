@@ -231,9 +231,7 @@ export function createCabinetStatusSelector(): (state: GameState) => CabinetStat
       cabinets: {
         broken: cabinets.broken,
         boosted: cabinets.boostRunsLeft.map((runs) => runs > 0),
-        jobTargets: new Set(open
-          .filter((j) => j.type === 'repair' || j.type === 'collect_coins')
-          .map((j) => j.target)),
+        jobTargets: new Set(open.filter((j) => j.type === 'repair').map((j) => j.target)),
       },
       jammedClaws,
       clawJobTargets: new Set(open.filter((j) => j.type === 'unjam_claw').map((j) => j.target)),
