@@ -20,6 +20,7 @@ import {
 import { REQUIRED_TOOL, returnAllTools } from '../../src/sim/equipment';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { generateScavenge } from '../../src/sim/scavenge';
+import { createFence } from '../../src/sim/fence';
 import type { GameState, PlayerState, TamperAction } from '../../src/sim/types';
 
 const playerId = LOCAL_PLAYER_ID;
@@ -82,10 +83,11 @@ const JOB_DRAWS = 8;
 function expectDrawOrder(build: (rng: () => number) => GameState): void {
   let total = 0;
   const state = build(() => (++total, 0.5));
-  // Scavenging is rolled after the jobs; leave its draws off the end.
-  let scavengeDraws = 0;
-  generateScavenge(() => (++scavengeDraws, 0.5), 1);
-  const draws = total - scavengeDraws;
+  // Scavenging and then the fence are rolled after the jobs; leave their draws off the end.
+  let laterDraws = 0;
+  generateScavenge(() => (++laterDraws, 0.5), 1);
+  createFence(() => (++laterDraws, 0.5), ['default']);
+  const draws = total - laterDraws;
   const forced = (index: number) => {
     let n = 0;
     return build(() => (++n === index ? 0 : 0.5));

@@ -21,12 +21,12 @@ export function createPockets(): PlayerState['pockets'] {
 }
 
 /** A whole number from `min` to `max`, both included. */
-function between(rng: Rng, [min, max]: readonly [number, number]): number {
+export function between(rng: Rng, [min, max]: readonly [number, number]): number {
   return min + Math.min(max - min, Math.floor(rng() * (max - min + 1)));
 }
 
 /** Removes and returns one entry of `pool`. */
-function draw<T>(pool: T[], rng: Rng): T {
+export function draw<T>(pool: T[], rng: Rng): T {
   return pool.splice(between(rng, [0, pool.length - 1]), 1)[0];
 }
 

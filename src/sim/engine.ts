@@ -78,6 +78,7 @@ import {
   MISSING_EQUIPMENT_FINE_CENTS,
   returnAllTools,
 } from './equipment';
+import { applyFence, createFence } from './fence';
 import { getCombinedEventModifiers, rollShiftEvents } from './events';
 import {
   clearDiceBets,
@@ -261,6 +262,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     rng, createCabinetEconomy(machineSlotAssignment.length, rng), [],
   );
   const scavenge = generateScavenge(rng, 1);
+  const fence = createFence(rng, player.wardrobe.unlocked);
   return {
     phase: 'pre_shift',
     shift: 1,
@@ -276,6 +278,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     cabinets,
     jobs,
     scavenge,
+    fence,
     dailyChallenge,
     upgrades: {
       ticket_printer: 0,
@@ -593,6 +596,10 @@ export function dispatch(
     case 'RETURN_WALLET':
     case 'EMPTY_WALLET':
       return applyScavenge(state, action);
+
+    case 'FENCE_SELL':
+    case 'FENCE_BUY':
+      return applyFence(state, action);
 
     case 'START_RUN':
       return createInitialState(rng);
@@ -1007,6 +1014,7 @@ export function dispatch(
         repairSlots(state.jobs.list),
       );
       const scavenge = generateScavenge(rng, nextShift);
+      const fence = createFence(rng, updatedPlayers[LOCAL_PLAYER_ID].wardrobe.unlocked);
 
       return {
         ...state,
@@ -1023,6 +1031,7 @@ export function dispatch(
         cabinets,
         jobs,
         scavenge,
+        fence,
         dailyChallenge,
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),

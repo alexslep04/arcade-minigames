@@ -1061,7 +1061,7 @@ async function bootstrap(): Promise<void> {
     } else if (state.tickets > ticketsBefore) {
       sound.playTicketPayout();
       hud.showToast(
-        `PRIZE CLAW: You own every disguise, so here's a plushie and +${CLAW_PLUSHIE_REFUND} Tickets back!`,
+        `PRIZE CLAW: You own every disguise, so here's +${CLAW_PLUSHIE_REFUND} Tickets back and a plushie. Dez buys those!`,
         5000,
       );
     }

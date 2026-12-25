@@ -452,6 +452,12 @@ export interface GameState {
   cabinets: CabinetEconomyState;
   jobs: ShiftJobsState;
   scavenge: { spots: ScavengeSpot[] };
+  /** Dez's prices and stock, fixed for the shift. */
+  fence: {
+    walletPriceCents: number;
+    stock: { disguiseId: DisguiseId; priceCents: number }[];
+    cardSold: boolean;
+  };
   dailyChallenge: DailyChallenge;
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
@@ -497,6 +503,19 @@ export type Action =
   | { type: 'SEARCH_SPOT'; playerId: PlayerId; spot: number }
   | { type: 'RETURN_WALLET'; playerId: PlayerId; walletId: string }
   | { type: 'EMPTY_WALLET'; playerId: PlayerId; walletId: string }
+  /** `guardSees` is the world's line-of-sight check at the moment of the deal. */
+  | {
+      type: 'FENCE_SELL';
+      playerId: PlayerId;
+      item: { kind: 'wallet'; walletId: string } | { kind: 'plushie' };
+      guardSees: boolean;
+    }
+  | {
+      type: 'FENCE_BUY';
+      playerId: PlayerId;
+      item: { kind: 'disguise'; disguiseId: DisguiseId } | { kind: 'card' };
+      guardSees: boolean;
+    }
   | { type: 'START_RUN' }
   | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId }
   | { type: 'START_SHIFT'; playerId: PlayerId }

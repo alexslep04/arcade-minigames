@@ -38,6 +38,7 @@ it('awards every disguise before plushie refunds and never charges cash', () => 
     expect(new Set(state.players.local.wardrobe.unlocked).size).toBe(Math.min(i + 1, 7));
     expect(state.tickets).toBe(1050 - i * 150 + (i === 7 ? 75 : 0));
     expect(state.players.local.cashCents).toBe(cash);
+    expect(state.players.local.pockets.plushies).toBe(i === 7 ? 1 : 0);
   }
 });
 
