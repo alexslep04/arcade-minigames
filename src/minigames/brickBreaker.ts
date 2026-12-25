@@ -461,7 +461,7 @@ export class BrickBreakerMinigame implements ArcadeMinigame {
     this.render();
   }
 
-  /** True once the player has left the start screen and play began. */
+  /** No start screen: true from the first launch (Space or click) onward. */
   hasStarted(): boolean {
     return this.launchedOnce;
   }

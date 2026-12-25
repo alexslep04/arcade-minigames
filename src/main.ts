@@ -94,6 +94,7 @@ import { FenceOverlay } from './fenceActions';
 import {
   PANEL_NO_ACCESS_TOAST,
   arcadeExitAction,
+  arcadeTimeUpAction,
   cabinetPromptLines,
   panelHoldOutcome,
   workTargetFor,
@@ -802,20 +803,6 @@ async function bootstrap(): Promise<void> {
       sound.playWin();
       hud.showToast(`★ DAILY CHALLENGE COMPLETE! +${DAILY_CHALLENGE_REWARD_TICKETS} Tickets`, 5000);
     }
-  };
-
-  const recordArcadeResult = (
-    machineId: MachineId,
-    baseTickets: number,
-    forfeited: boolean,
-  ): void => {
-    applyArcadeExit({
-      type: 'RECORD_ARCADE_RESULT',
-      playerId: LOCAL_PLAYER_ID,
-      machineId,
-      baseTickets,
-      forfeited,
-    });
   };
 
   const showActiveEventAnnouncement = (): void => {
@@ -2988,9 +2975,11 @@ async function bootstrap(): Promise<void> {
         forfeitStealth();
         if (activeMinigame && activeMachineId) {
           const finishedMachineId = activeMachineId;
+          // Read before the unmount: a game still on its start screen costs nothing.
+          const started = activeMinigame.hasStarted();
           const forced = activeMinigame.forceEnd();
           unmountActiveMinigame();
-          recordArcadeResult(finishedMachineId, forced.baseTickets, false);
+          applyArcadeExit(arcadeTimeUpAction(LOCAL_PLAYER_ID, finishedMachineId, forced, started));
         }
 
         teardownLounge();

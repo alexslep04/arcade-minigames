@@ -99,3 +99,17 @@ export function arcadeExitAction(
     forfeited: !result.completedNaturally,
   };
 }
+
+/**
+ * What the shift running out dispatches for an open cabinet game: before its
+ * start the entry is cancelled, as with Esc; after it the forced result is
+ * recorded as a finished play (never a forfeit).
+ */
+export function arcadeTimeUpAction(
+  playerId: PlayerId,
+  machineId: MachineId,
+  forced: MinigameResult,
+  started: boolean,
+): Action {
+  return arcadeExitAction(playerId, machineId, { ...forced, completedNaturally: true }, started);
+}

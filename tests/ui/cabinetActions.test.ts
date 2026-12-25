@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   arcadeExitAction,
+  arcadeTimeUpAction,
   cabinetPromptLines,
   PANEL_NO_ACCESS_TOAST,
   panelHoldOutcome,
@@ -181,5 +182,24 @@ describe('arcadeExitAction', () => {
     expect(paid.players[P].activeMachine).not.toBeNull();
     const left = dispatch(paid, arcadeExitAction(P, 'snake', { baseTickets: 0, completedNaturally: false }, false));
     expect(left).toEqual(before);
+  });
+});
+
+describe('arcadeTimeUpAction', () => {
+  it('cancels a game still on its start screen when the shift runs out', () => {
+    const forced = { baseTickets: 0, completedNaturally: false };
+    expect(arcadeTimeUpAction(P, 'snake', forced, false)).toEqual({ type: 'CANCEL_MACHINE_ENTRY', playerId: P });
+
+    const before = shift();
+    const paid = dispatch(before, { type: 'PAY_MACHINE_ENTRY', playerId: P, machineId: 'snake' });
+    expect(dispatch(paid, arcadeTimeUpAction(P, 'snake', forced, false))).toEqual(before);
+  });
+
+  it('records a started game as a finished play, never a forfeit', () => {
+    for (const completedNaturally of [true, false]) {
+      expect(arcadeTimeUpAction(P, 'pac_maze', { baseTickets: 37, completedNaturally }, true)).toEqual({
+        type: 'RECORD_ARCADE_RESULT', playerId: P, machineId: 'pac_maze', baseTickets: 37, forfeited: false,
+      });
+    }
   });
 });
