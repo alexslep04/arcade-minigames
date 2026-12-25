@@ -84,7 +84,7 @@ export class LockerModal {
     render(view);
     root.append(panel);
     container.append(root);
-    closeButton.focus?.();
+    closeButton.focus?.({ preventScroll: true });
   }
 
   handleEscape() { this.cancel?.(); }

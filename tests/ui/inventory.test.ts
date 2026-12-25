@@ -295,6 +295,13 @@ describe('InventoryModal', () => {
     expect(labels).not.toContain('Close (Esc / I)');
   });
 
+  it('focuses Close without scrolling, so a tall Inventory opens at the top', () => {
+    const { container, buttons } = mountModal();
+    const close = buttons.at(-1)!;
+    expect(container.ownerDocument.activeElement).toBe(close);
+    expect(close.focusOptions).toEqual({ preventScroll: true });
+  });
+
   it('shows a WANTED badge on the worn outfit', () => {
     const { container } = createContainer();
     const state = shiftState();

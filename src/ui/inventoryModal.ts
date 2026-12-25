@@ -129,7 +129,7 @@ export class InventoryModal {
     panel.append(close);
     root.append(panel);
     container.append(root);
-    close.focus?.();
+    close.focus?.({ preventScroll: true });
   }
 
   handleEscape() { this.cancel?.(); }

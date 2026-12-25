@@ -108,6 +108,13 @@ describe('LockerModal', () => {
     expect(container.children).toHaveLength(0);
   });
 
+  it('focuses Close without scrolling, so a tall locker opens at the top', () => {
+    const { container, buttons } = mount();
+    const close = buttons().at(-1)!;
+    expect(container.ownerDocument.activeElement).toBe(close);
+    expect(close.focusOptions).toEqual({ preventScroll: true });
+  });
+
   it('keeps keyboard focus on a button after each move', () => {
     const { doc, buttons } = mount();
     expect(doc.activeElement).toBe(buttons().at(-1));
