@@ -426,6 +426,22 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
     }
   });
 
+  it('every held item has an actionable hand-in somewhere', () => {
+    const handIns: Array<[JobType, InteractableId]> = [
+      ['take_trash', 'garbage_disposal'], ['restock_vending', 'vending_3'], ['refill_soap', 'soap_dispenser_3'],
+    ];
+    const ids = handIns.map(([, id]) => id);
+    for (const [type, handIn] of handIns) {
+      const carrying = take(shift([[type, 3]]));
+      expect(heldItem(carrying, P)).not.toBeNull();
+      const open = ids.filter((id) => {
+        const hit = aim(id, carrying);
+        return hit?.actionable && hit.prompt.startsWith('[E]') && hit.prompt.endsWith('(Job)');
+      });
+      expect(open, type).toEqual([handIn]);
+    }
+  });
+
   it('an out-of-order stall door says so, open or shut, and is not actionable', () => {
     const id = 'south_stall_door_2';
     const outOfOrderStalls = new Set([id] as const);

@@ -46,7 +46,7 @@ describe('keybinds defaults', () => {
     });
     expect(KEY_ACTIONS.map((a) => a.label)).toEqual([
       'Move Forward', 'Move Back', 'Move Left', 'Move Right', 'Sprint', 'Jump', 'Interact', 'Inventory',
-      'Work (Repair / Unjam / Mop)', 'Skim', 'Change Disguise',
+      'Work (Repair / Unjam / Mop / Plunge)', 'Skim', 'Change Disguise',
     ]);
     expect(KEY_ACTIONS.map((a) => a.id)).toEqual(Object.keys(DEFAULT_KEY_BINDINGS));
     expect(KEYBINDS_STORAGE_KEY).toBe('payToWork.keybinds');
@@ -55,6 +55,10 @@ describe('keybinds defaults', () => {
       'AltLeft', 'AltRight', 'ControlLeft', 'ControlRight', 'Escape', 'MetaLeft', 'MetaRight', 'Tab',
     ]);
   });
+});
+
+it('the F key label names the plunger', () => {
+  expect(KEY_ACTIONS.find((a) => a.id === 'work')?.label).toBe('Work (Repair / Unjam / Mop / Plunge)');
 });
 
 describe('rebind', () => {
@@ -146,6 +150,13 @@ describe('formatPrompt', () => {
   it('maps each token to its own action', () => {
     const custom = { ...DEFAULT_KEY_BINDINGS, work: 'KeyR', skim: 'KeyT', changeDisguise: 'KeyV' };
     expect(formatPrompt('[F] [Hold F] [G] [Hold G] [C]', custom)).toBe('[R] [Hold R] [T] [Hold T] [V]');
+  });
+
+  it('the V4B job prompts follow swapped interact and work keys', () => {
+    const swapped = { ...DEFAULT_KEY_BINDINGS, interact: 'KeyF', work: 'KeyE' };
+    expect(formatPrompt('[Hold E] Pull Trash Bag (Job)', swapped)).toBe('[Hold F] Pull Trash Bag (Job)');
+    expect(formatPrompt('[E] Take Drinks Crate (Job)', swapped)).toBe('[F] Take Drinks Crate (Job)');
+    expect(formatPrompt('[Hold F] Unclog Toilet (Job)', swapped)).toBe('[Hold E] Unclog Toilet (Job)');
   });
 
   it('formatPrompt is single-pass', () => {

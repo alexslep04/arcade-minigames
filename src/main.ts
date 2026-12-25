@@ -191,6 +191,7 @@ import {
   isScavengeSpotId,
   isSlotInteractableId,
   isToolSpotId,
+  isTrashBinId,
   toolSpotTool,
   parseDiceBetId,
   parseRouletteBetId,
@@ -826,7 +827,7 @@ async function bootstrap(): Promise<void> {
   } | null = null;
   const holdKeyDown = (key: HoldKey): boolean =>
     key === 'interact' ? eKeyHeld : key === 'work' ? workKeyHeld : skimKeyHeld;
-  /** Drops a pending tap/hold press, any armed panel/F/G action and a spill or search hold. */
+  /** Drops a pending tap/hold press, any armed panel/F/G action and a job or search hold. */
   const clearPanelInput = (): void => {
     panelPress.cancel();
     armedAction = null;
@@ -1587,7 +1588,7 @@ async function bootstrap(): Promise<void> {
   const startWork = (hitId: InteractableId): void => {
     const target = workTargetFor(state, hitId);
     if (!target) return;
-    // Repair happens here; mop fills in the tick while F stays down.
+    // Repair happens here; mop, jukebox and plunge fill in the tick while F stays down.
     if (!jobActions.work(target) || target.kind !== 'unjam') return;
     armKeyHold(hitId, { kind: 'claw', claw: target.claw }, 'unjam', 'work');
   };
@@ -2558,6 +2559,8 @@ async function bootstrap(): Promise<void> {
     // A press on a hiding spot fills its search hold (see tick); any other press drops one.
     if (isScavengeSpotId(hitId) && !escort) return;
     scavengeActions.cancel();
+    // A press on a marked trash bin fills its own hold there.
+    if (isTrashBinId(hitId) && !escort) return;
 
     if (escort) {
       // Only the escort cabinet and the outer doors (restrooms, maintenance room, employee room) respond.
@@ -2578,7 +2581,7 @@ async function bootstrap(): Promise<void> {
     // A customer holds this casino seat: the player can never take it.
     if (seatOccupancy.takenIds().has(hitId)) return;
 
-    // Spills, glasses and handing a full set to the bartender (a spill's hold fills in the tick).
+    // Job props and supplies, a full set of glasses for the bartender, and restocking a Fizz-O-Matic.
     if (jobActions.interact(hitId)) return;
 
     const vendingMachine = parseVendingId(hitId);
@@ -3414,11 +3417,9 @@ async function bootstrap(): Promise<void> {
       // The raw key, so a hold cancelled by an overlay or the shift ending waits for the key-up.
       scavengeActions.updateHold(dt, eKeyHeld, mode === 'walking' ? (currentHit?.id ?? null) : null);
       armedPrompt = updatePanelHolds(dt);
-      jobActions.updateSpillHold(
-        dt,
-        workKeyHeld && mode === 'walking' && !escort,
-        mode === 'walking' ? (currentHit?.id ?? null) : null,
-      );
+      const jobHitId = mode === 'walking' ? (currentHit?.id ?? null) : null;
+      jobActions.updateItemHold(dt, eKeyHeld && mode === 'walking' && !escort, jobHitId);
+      jobActions.updateWorkHold(dt, workKeyHeld && mode === 'walking' && !escort, jobHitId);
       rouletteTable3d?.setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );

@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { JobActions } from '../../src/jobActions';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { heldItem } from '../../src/sim/equipment';
 import type { Action, GameState, JobType, ShiftJob, ToolId } from '../../src/sim/types';
+import { workTargetFor } from '../../src/cabinetActions';
+import { heldItemHint } from '../../src/ui/toolbarModel';
 import type { WiringPuzzle } from '../../src/ui/wiringPuzzle';
 import { GLASSES_SETS } from '../../src/world/jobSpots';
 import { withTool } from '../sim/testHelpers';
@@ -127,10 +130,10 @@ describe('JobActions', () => {
 
   it('cleans a spill after a 3 s hold on it, filling the ring', () => {
     const t = setup([['clean_spill', 4]], 'mop');
-    t.jobActions.updateSpillHold(1.5, true, 'spill_4');
+    t.jobActions.updateWorkHold(1.5, true, 'spill_4');
     expect(t.jobActions.holdProgress).toBeCloseTo(0.5);
     expect(t.job(0).status).toBe('open');
-    t.jobActions.updateSpillHold(1.5, true, 'spill_4');
+    t.jobActions.updateWorkHold(1.5, true, 'spill_4');
     expect(t.job(0).status).toBe('done');
     expect(t.toasts).toEqual(['Spill cleaned! +$0.50.']);
     expect(t.jobActions.holdProgress).toBe(0);
@@ -138,21 +141,21 @@ describe('JobActions', () => {
 
   it('releasing, looking away or cancelling restarts the spill hold', () => {
     const t = setup([['clean_spill', 4]]);
-    t.jobActions.updateSpillHold(2, true, 'spill_4');
-    t.jobActions.updateSpillHold(0.1, false, 'spill_4');
+    t.jobActions.updateWorkHold(2, true, 'spill_4');
+    t.jobActions.updateWorkHold(0.1, false, 'spill_4');
     expect(t.jobActions.holdProgress).toBe(0);
-    t.jobActions.updateSpillHold(2, true, 'spill_4');
-    t.jobActions.updateSpillHold(0.1, true, null);
-    t.jobActions.updateSpillHold(2, true, 'spill_4');
+    t.jobActions.updateWorkHold(2, true, 'spill_4');
+    t.jobActions.updateWorkHold(0.1, true, null);
+    t.jobActions.updateWorkHold(2, true, 'spill_4');
     t.jobActions.cancel();
-    t.jobActions.updateSpillHold(2, true, 'spill_4');
+    t.jobActions.updateWorkHold(2, true, 'spill_4');
     expect(t.job(0).status).toBe('open');
     expect(t.jobActions.holdProgress).toBe(0);
   });
 
   it('a spill hold without the Mop never fills', () => {
     const t = setup([['clean_spill', 4]], 'toolkit');
-    t.jobActions.updateSpillHold(5, true, 'spill_4');
+    t.jobActions.updateWorkHold(5, true, 'spill_4');
     expect(t.jobActions.holdProgress).toBe(0);
     expect(t.job(0).status).toBe('open');
     expect(t.actions).toEqual([]);
@@ -262,7 +265,7 @@ describe('JobActions', () => {
     // The bartender is the caller's: he answers before the shift too.
     expect(t.jobActions.interact('bartender')).toBe(false);
     expect(t.jobActions.interact('spill_4')).toBe(true);
-    t.jobActions.updateSpillHold(5, true, 'spill_4');
+    t.jobActions.updateWorkHold(5, true, 'spill_4');
     expect(t.actions).toEqual([]);
   });
 
@@ -270,5 +273,220 @@ describe('JobActions', () => {
     const t = setup([]);
     expect(t.jobActions.interact('cabinet_1')).toBe(false);
     expect(t.jobActions.interact('job_board')).toBe(false);
+  });
+});
+
+describe('the V4B jobs', () => {
+  type Rig = ReturnType<typeof setup>;
+  const press = (t: Rig, hitId: string) => t.jobActions.work(workTargetFor(t.state, hitId)!);
+  const cash = (t: Rig) => t.state.players[LOCAL_PLAYER_ID].cashCents;
+  const pullBag = (t: Rig, bin: number) => {
+    t.jobActions.updateItemHold(1, true, `trash_bin_${bin}`);
+    t.jobActions.updateItemHold(0, false, null);
+  };
+
+  it.each<{ type: JobType; target: number; cents: number; toast: string; play: (t: Rig) => void }>([
+    {
+      type: 'take_trash', target: 3, cents: 50, toast: 'Trash taken out! +$0.50.',
+      play: (t) => {
+        expect(t.jobActions.interact('trash_bin_3')).toBe(true);
+        pullBag(t, 3);
+        expect(t.jobActions.interact('garbage_disposal')).toBe(true);
+      },
+    },
+    {
+      type: 'repair_jukebox', target: 0, cents: 75, toast: 'Jukebox fixed! +$0.75.',
+      play: (t) => {
+        t.hold('jukeboxKey');
+        expect(press(t, 'jukebox')).toBe(true);
+        t.jobActions.updateWorkHold(2.9, true, 'jukebox');
+        expect(t.job(0).status).toBe('open');
+        t.jobActions.updateWorkHold(0.1, true, 'jukebox');
+      },
+    },
+    {
+      type: 'restock_vending', target: 4, cents: 50, toast: 'Fizz-O-Matic restocked! +$0.50.',
+      play: (t) => {
+        expect(t.jobActions.interact('maintenance_fridge')).toBe(true);
+        expect(t.jobActions.interact('vending_4')).toBe(true);
+      },
+    },
+    {
+      type: 'refill_soap', target: 5, cents: 50, toast: 'Soap refilled! +$0.50.',
+      play: (t) => {
+        expect(t.jobActions.interact('soap_shelf')).toBe(true);
+        expect(t.jobActions.interact('soap_dispenser_5')).toBe(true);
+      },
+    },
+    {
+      type: 'unclog_toilet', target: 7, cents: 50, toast: 'Toilet unclogged! +$0.50.',
+      play: (t) => {
+        t.hold('plunger');
+        expect(press(t, 'toilet_7')).toBe(true);
+        t.jobActions.updateWorkHold(2.9, true, 'toilet_7');
+        expect(t.job(0).status).toBe('open');
+        t.jobActions.updateWorkHold(0.1, true, 'toilet_7');
+      },
+    },
+  ])('$type can be finished end to end from its board line', ({ type, target, cents, toast, play }) => {
+    const t = setup([[type, target], ['clean_spill', 0]]);
+    const before = cash(t);
+    play(t);
+    expect(t.job(0).status).toBe('done');
+    expect(cash(t)).toBe(before + cents);
+    expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(1);
+    expect(t.toasts.at(-1)).toBe(toast);
+    expect(t.jobActions.holdProgress).toBe(0);
+    const item = heldItem(t.state, LOCAL_PLAYER_ID);
+    expect(item === null || item.kind === 'tool').toBe(true);
+  });
+
+  it('a bag is pulled by holding E 1 s on the marked bin, and only there', () => {
+    const t = setup([['take_trash', 2]]);
+    for (const other of ['trash_bin_1', 'scavenge_2', 'spill_2', null]) {
+      t.jobActions.updateItemHold(5, true, other);
+      expect(t.jobActions.holdProgress).toBe(0);
+    }
+    t.jobActions.updateItemHold(0.9, true, 'trash_bin_2');
+    expect(t.jobActions.holdProgress).toBeCloseTo(0.9);
+    expect(t.job(0).progress).toBe(0);
+    t.jobActions.updateItemHold(0.1, true, 'trash_bin_2');
+    expect(t.job(0)).toMatchObject({ status: 'open', progress: 1 });
+    expect(t.toasts).toEqual(['Pulled the trash bag.']);
+    expect(t.sound.playUiClick).toHaveBeenCalledTimes(1);
+    expect(t.actions).toHaveLength(1);
+  });
+
+  it('a bag hold restarts on release, looking away and cancel, and never fills with full hands', () => {
+    const t = setup([['take_trash', 2]]);
+    t.jobActions.updateItemHold(0.9, true, 'trash_bin_2');
+    t.jobActions.updateItemHold(0.1, false, 'trash_bin_2');
+    t.jobActions.updateItemHold(0.9, true, 'trash_bin_2');
+    t.jobActions.updateItemHold(0.1, true, null);
+    t.jobActions.updateItemHold(0.9, true, 'trash_bin_2');
+    t.jobActions.cancel();
+    t.jobActions.updateItemHold(0.9, true, 'trash_bin_2');
+    expect(t.jobActions.holdProgress).toBe(0);
+    expect(t.actions).toEqual([]);
+
+    const full = setup([['take_trash', 2]], 'mop');
+    full.jobActions.updateItemHold(5, true, 'trash_bin_2');
+    expect(full.jobActions.holdProgress).toBe(0);
+    expect(full.actions).toEqual([]);
+  });
+
+  it('a second bag needs a new press and an empty hand', () => {
+    const t = setup([['take_trash', 2], ['take_trash', 3]]);
+    t.jobActions.updateItemHold(1, true, 'trash_bin_2');
+    t.jobActions.interact('garbage_disposal');
+    t.jobActions.updateItemHold(5, true, 'trash_bin_3');
+    expect(t.job(1).progress).toBe(0);
+    t.jobActions.updateItemHold(0, false, null);
+    pullBag(t, 3);
+    t.jobActions.interact('garbage_disposal');
+    expect(t.state.jobs.list.map((j) => j.status)).toEqual(['done', 'done']);
+  });
+
+  it('E on either SOLD OUT machine with a crate restocks it', () => {
+    for (const [first, second] of [[1, 4], [4, 1]]) {
+      const t = setup([['restock_vending', 1], ['restock_vending', 4]]);
+      t.jobActions.interact('maintenance_fridge');
+      t.jobActions.interact('maintenance_fridge');
+      expect(t.toasts).toEqual(['Took a drinks crate.']);
+      expect(t.jobActions.interact(`vending_${first}`)).toBe(true);
+      expect(t.state.jobs.list.map((j) => [j.target, j.status, j.progress])).toEqual(
+        [1, 4].map((target) => [target, target === first ? 'done' : 'open',
+          target === first ? expect.any(Number) : 0]));
+      // The machine left takes a new crate from the fridge.
+      expect(t.jobActions.interact(`vending_${second}`)).toBe(false);
+      t.jobActions.interact('maintenance_fridge');
+      expect(t.jobActions.interact(`vending_${second}`)).toBe(true);
+      expect(t.state.jobs.list.map((j) => j.status)).toEqual(['done', 'done']);
+    }
+  });
+
+  it('E on either empty dispenser with a refill fills it', () => {
+    const t = setup([['refill_soap', 0], ['refill_soap', 5]]);
+    t.jobActions.interact('soap_shelf');
+    t.jobActions.interact('soap_dispenser_5');
+    expect(t.job(0)).toMatchObject({ status: 'open', progress: 0 });
+    expect(t.job(1).status).toBe('done');
+    t.jobActions.interact('soap_shelf');
+    t.jobActions.interact('soap_dispenser_0');
+    expect(t.job(0).status).toBe('done');
+  });
+
+  it('a vending machine that is not sold out falls through to the sale', () => {
+    const t = setup([['restock_vending', 4]]);
+    expect(t.jobActions.interact('vending_0')).toBe(false);
+    expect(t.jobActions.interact('vending_4')).toBe(false);
+    t.jobActions.interact('maintenance_fridge');
+    expect(t.jobActions.interact('vending_0')).toBe(false);
+    expect(heldItem(t.state, LOCAL_PLAYER_ID)).toEqual({ kind: 'crate', jobId: 'job_0' });
+  });
+
+  it('the wrong item, or none, hands nothing in', () => {
+    const t = setup([['take_trash', 0], ['refill_soap', 1], ['restock_vending', 2]]);
+    const targets = ['garbage_disposal', 'soap_dispenser_1', 'vending_2'];
+    targets.forEach((id) => t.jobActions.interact(id));
+    expect(t.actions).toEqual([]);
+    pullBag(t, 0);
+    ['soap_dispenser_1', 'vending_2', 'soap_shelf', 'maintenance_fridge'].forEach((id) => t.jobActions.interact(id));
+    expect(t.state.jobs.list.map((j) => [j.status, j.progress])).toEqual([['open', 1], ['open', 0], ['open', 0]]);
+    expect(t.toasts).toEqual(['Pulled the trash bag.']);
+    expect(t.sound.playCoinInsert).not.toHaveBeenCalled();
+  });
+
+  it('the jukebox and the toilet need their tool, toasting what is missing', () => {
+    const t = setup([['repair_jukebox', 0], ['unclog_toilet', 7]], 'mop');
+    expect(press(t, 'jukebox')).toBe(false);
+    expect(press(t, 'toilet_7')).toBe(false);
+    expect(t.toasts).toEqual(['Needs the Jukebox Key', 'Needs the Plunger']);
+    expect(t.sound.playLose).toHaveBeenCalledTimes(2);
+    for (const id of ['jukebox', 'toilet_7']) {
+      t.jobActions.updateWorkHold(5, true, id);
+      expect(t.jobActions.holdProgress).toBe(0);
+    }
+    expect(t.actions).toEqual([]);
+  });
+
+  it('a plunge restarts on another toilet, and on cancel', () => {
+    const t = setup([['unclog_toilet', 6], ['unclog_toilet', 7]], 'plunger');
+    t.jobActions.updateWorkHold(2.9, true, 'toilet_6');
+    t.jobActions.updateWorkHold(2.9, true, 'toilet_7');
+    expect(t.actions).toEqual([]);
+    t.jobActions.cancel();
+    t.jobActions.updateWorkHold(2.9, true, 'toilet_7');
+    expect(t.jobActions.holdProgress).toBe(0);
+    expect(t.actions).toEqual([]);
+  });
+
+  it('does nothing outside a shift', () => {
+    const t = setup([['take_trash', 0], ['restock_vending', 1], ['refill_soap', 2], ['unclog_toilet', 3]], 'plunger');
+    t.state = { ...t.state, phase: 'pre_shift' };
+    for (const id of ['maintenance_fridge', 'soap_shelf', 'garbage_disposal', 'soap_dispenser_2']) {
+      expect(t.jobActions.interact(id), id).toBe(true);
+    }
+    expect(t.jobActions.interact('vending_1')).toBe(false);
+    t.jobActions.updateItemHold(5, true, 'trash_bin_0');
+    t.jobActions.updateWorkHold(5, true, 'toilet_3');
+    expect(t.actions).toEqual([]);
+  });
+
+  it('the hint names the next step while carrying', () => {
+    const t = setup([['take_trash', 0], ['restock_vending', 1], ['refill_soap', 2]]);
+    const hint = () => heldItemHint(heldItem(t.state, LOCAL_PLAYER_ID));
+    expect(hint()).toBeNull();
+    pullBag(t, 0);
+    expect(hint()).toBe('Take the trash bag to the garbage disposal in the maintenance room');
+    t.jobActions.interact('garbage_disposal');
+    expect(hint()).toBeNull();
+    t.jobActions.interact('maintenance_fridge');
+    expect(hint()).toBe('Bring the crate to the SOLD OUT Fizz-O-Matic');
+    t.jobActions.interact('vending_1');
+    t.jobActions.interact('soap_shelf');
+    expect(hint()).toBe('Bring the refill to the empty soap dispenser');
+    t.jobActions.interact('soap_dispenser_2');
+    expect(hint()).toBeNull();
   });
 });
