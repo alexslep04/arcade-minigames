@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ALL_JOBS_BONUS_CENTS,
   ALL_JOBS_BONUS_OVERRIDE_CARDS,
-  ALL_JOBS_BONUS_TICKETS,
   CLAW_MACHINE_COUNT,
   GLASSES_PER_JOB,
   GLASSES_SET_COUNT,
-  JOB_REWARD_TICKETS,
+  JOB_REWARD_CENTS,
   JOBS_PER_SHIFT,
   LOCAL_PLAYER_ID,
   MAX_JOBS_PER_TYPE,
@@ -76,10 +76,10 @@ describe('V3B job constants', () => {
   it('uses the spec values verbatim', () => {
     expect(JOBS_PER_SHIFT).toBe(4);
     expect(MAX_JOBS_PER_TYPE).toBe(2);
-    expect(JOB_REWARD_TICKETS).toEqual({
-      repair: 60, collect_coins: 40, clean_spill: 30, unjam_claw: 40, collect_glasses: 35,
+    expect(JOB_REWARD_CENTS).toEqual({
+      repair: 75, collect_coins: 50, clean_spill: 50, unjam_claw: 50, collect_glasses: 50,
     });
-    expect(ALL_JOBS_BONUS_TICKETS).toBe(150);
+    expect(ALL_JOBS_BONUS_CENTS).toBe(100);
     expect(ALL_JOBS_BONUS_OVERRIDE_CARDS).toBe(1);
     expect([SPILL_SPOT_COUNT, GLASSES_SET_COUNT, GLASSES_PER_JOB, CLAW_MACHINE_COUNT])
       .toEqual([8, 4, 3, 3]);
@@ -179,9 +179,8 @@ describe('job actions', () => {
     const state = shift(STANDARD, { tickets: 10, totalTicketsEarned: 5 });
     expect(state.cabinets.broken[3]).toBe(true);
     const done = complete(holding(state, 'toolkit'), 'job_0');
-    expect(done.tickets).toBe(70);
-    expect(done.totalTicketsEarned).toBe(65);
-    expect(me(done).shiftStats.ticketsEarned).toBe(60);
+    expect(me(done).cashCents).toBe(me(state).cashCents + 75);
+    expect(done.tickets).toBe(10);
     expect(done.cabinets.broken[3]).toBe(false);
     expect(done.jobs.list[0].status).toBe('done');
     expect(complete(done, 'job_0')).toBe(done);
@@ -189,9 +188,9 @@ describe('job actions', () => {
 
   it('pays spill and claw jobs', () => {
     const state = shift([job(0, 'clean_spill', 5), job(1, 'unjam_claw', 1), job(2, 'repair', 3)]);
-    expect(complete(holding(state, 'mop'), 'job_0').tickets).toBe(30);
+    expect(me(complete(holding(state, 'mop'), 'job_0')).cashCents).toBe(me(state).cashCents + 50);
     const unjammed = complete(holding(state, 'toolkit'), 'job_1');
-    expect(unjammed.tickets).toBe(40);
+    expect(me(unjammed).cashCents).toBe(me(state).cashCents + 50);
     expect(isJammedClaw(unjammed, 1)).toBe(false);
   });
 
@@ -211,31 +210,58 @@ describe('job actions', () => {
     expect(pick(caught, 'job_3')).toBe(caught);
   });
 
-  it('collects the box as job cash and pays on delivery without keeping the cash', () => {
+  it('pays 75¢ for a repair and 50¢ for every other job, and no tickets', () => {
+    const cases: [ShiftJob, ToolId | null, number][] = [
+      [job(0, 'repair', 3), 'toolkit', 75],
+      [job(0, 'unjam_claw', 1), 'toolkit', 50],
+      [job(0, 'clean_spill', 0), 'mop', 50],
+      [job(0, 'collect_glasses', 2), null, 50],
+      [job(0, 'collect_coins', 7), 'cabinetKey', 50],
+    ];
+    for (const [first, tool, cents] of cases) {
+      // A second open job keeps the all-jobs bonus out of it.
+      let state = shift([first, job(1, 'repair', 5)]);
+      if (tool) state = holding(state, tool);
+      for (let i = 0; first.type === 'collect_glasses' && i < GLASSES_PER_JOB; i++) state = pick(state, 'job_0');
+      const done = first.type === 'collect_coins'
+        ? deliver(collect(state, 'job_0'))
+        : complete(state, 'job_0');
+      expect(done.jobs.list[0].status, first.type).toBe('done');
+      expect(me(done).cashCents - me(state).cashCents, first.type).toBe(cents);
+      expect(done.tickets, first.type).toBe(state.tickets);
+      expect(done.totalTicketsEarned, first.type).toBe(state.totalTicketsEarned);
+      expect(me(done).shiftStats, first.type).toEqual(me(state).shiftStats);
+    }
+  });
+
+  it('job pay is not stolen loot', () => {
+    const state = holding(shift(), 'toolkit');
+    const done = complete(state, 'job_0');
+    expect(me(done).cashCents).toBe(me(state).cashCents + 75);
+    expect(me(done).crime).toEqual(me(state).crime);
+  });
+
+  it('collecting coins leaves cash unchanged', () => {
     const state = holding(shift(), 'cabinetKey');
     expect(deliver(state)).toBe(state);
     const carrying = collect(state, 'job_1');
     expect(me(carrying).staff.jobCashCents).toBe(200);
+    expect(me(carrying).cashCents).toBe(me(state).cashCents);
     expect(carrying.cabinets.coinBoxCents[7]).toBe(0);
     expect(carrying.jobs.list[1].status).toBe('carrying');
-    expect(carrying.tickets).toBe(0);
     expect(collect(carrying, 'job_1')).toBe(carrying);
-
-    const delivered = deliver(carrying);
-    expect(delivered.tickets).toBe(40);
-    expect(delivered.totalTicketsEarned).toBe(40);
-    expect(delivered.jobs.list[1].status).toBe('done');
-    expect(me(delivered).staff.jobCashCents).toBe(0);
-    expect(me(delivered).cashCents).toBe(me(state).cashCents);
-    expect(deliver(delivered)).toBe(delivered);
   });
 
-  it('delivers two carried boxes together', () => {
-    const state = holding(shift([job(0, 'collect_coins', 7), job(1, 'collect_coins', 8)]), 'cabinetKey');
+  it('handing in two coin boxes pays $1.00 and keeps none of the coins', () => {
+    const state = holding(shift([
+      job(0, 'collect_coins', 7), job(1, 'collect_coins', 8), job(2, 'repair', 3),
+    ]), 'cabinetKey');
     const delivered = deliver(collect(collect(state, 'job_0'), 'job_1'));
-    expect(delivered.jobs.list.map((j) => j.status)).toEqual(['done', 'done']);
-    expect(delivered.tickets).toBe(40 + 40 + 150);
+    expect(delivered.jobs.list.map((j) => j.status)).toEqual(['done', 'done', 'open']);
+    expect(me(delivered).cashCents).toBe(me(state).cashCents + 100);
     expect(me(delivered).staff.jobCashCents).toBe(0);
+    expect(delivered.tickets).toBe(state.tickets);
+    expect(deliver(delivered)).toBe(delivered);
   });
 
   it('needs all three glasses before the job completes', () => {
@@ -248,7 +274,7 @@ describe('job actions', () => {
     expect(pick(state, 'job_3')).toBe(state);
     expect(pick(state, 'job_0')).toBe(state);
     const done = complete(state, 'job_3');
-    expect(done.tickets).toBe(35);
+    expect(me(done).cashCents).toBe(me(state).cashCents + 50);
     expect(done.jobs.list[3].status).toBe('done');
   });
 });
@@ -259,12 +285,13 @@ describe('all-jobs bonus', () => {
     job(2, 'unjam_claw', 1, 'done'), job(3, 'clean_spill', 0),
   ]);
 
-  it('pays tickets and one Override Card with the last job, once', () => {
+  it('finishing all four pays $1.00 and an Override Card once', () => {
     const state = holding(nearly(), 'mop');
     const done = complete(state, 'job_3');
-    expect(done.tickets).toBe(30 + 150);
-    expect(done.totalTicketsEarned).toBe(180);
-    expect(me(done).shiftStats.ticketsEarned).toBe(180);
+    expect(me(done).cashCents).toBe(me(state).cashCents + 50 + 100);
+    expect(done.tickets).toBe(state.tickets);
+    expect(done.totalTicketsEarned).toBe(state.totalTicketsEarned);
+    expect(me(done).shiftStats.ticketsEarned).toBe(0);
     expect(me(done).staff.overrideCards).toBe(1);
     expect(done.jobs.bonusAwarded).toBe(true);
     expect(complete(done, 'job_3')).toBe(done);
@@ -274,45 +301,54 @@ describe('all-jobs bonus', () => {
   it('is not paid again when already awarded', () => {
     const state = holding(nearly(), 'mop');
     const done = complete({ ...state, jobs: { ...state.jobs, bonusAwarded: true } }, 'job_3');
-    expect(done.tickets).toBe(30);
+    expect(me(done).cashCents).toBe(me(state).cashCents + 50);
     expect(me(done).staff.overrideCards).toBe(0);
   });
 
   it('can be completed by a delivery', () => {
     const state = holding(shift([job(0, 'repair', 3, 'done'), job(1, 'collect_coins', 7)]), 'cabinetKey');
     const done = deliver(collect(state, 'job_1'));
-    expect(done.tickets).toBe(190);
+    expect(me(done).cashCents).toBe(me(state).cashCents + 50 + 100);
     expect(me(done).staff.overrideCards).toBe(1);
   });
 });
 
 describe('undelivered, confiscated and skimmed boxes', () => {
-  it.each([['passed', 10000], ['fired', 0]])('fails a carried job at shift end when %s', (_n, tickets) => {
-    const state = shift([
+  it.each([
+    ['timer expiry, quota met', 10000, { type: 'TICK_TIMER', deltaSeconds: 9999 } as const],
+    ['timer expiry, fired', 0, { type: 'TICK_TIMER', deltaSeconds: 9999 } as const],
+    ['clock out', 10000, { type: 'CLOCK_OUT', playerId } as const],
+  ])('coins never reach cash: %s', (_n, tickets, action) => {
+    const state = holding(shift([
       job(0, 'repair', 3, 'done'), job(1, 'collect_coins', 7),
       job(2, 'unjam_claw', 1, 'done'), job(3, 'clean_spill', 0, 'done'),
-    ], { tickets });
-    const ended = expire(collect(holding(state, 'cabinetKey'), 'job_1'));
+    ], { tickets }), 'cabinetKey');
+    const ended = dispatch(collect(state, 'job_1'), action);
+    // The same ending without ever touching the box leaves the same cash.
+    expect(me(ended).cashCents).toBe(me(dispatch(state, action)).cashCents);
     expect(ended.jobs.list[1].status).toBe('failed');
     expect(ended.jobs.bonusAwarded).toBe(false);
     expect(me(ended).staff.overrideCards).toBe(0);
-    expect(ended.lastReport?.jobCashPocketedCents).toBe(200);
+    expect(ended.lastReport?.jobCashForfeitedCents).toBe(200);
     expect(ended.lastReport?.jobsCompleted).toBe(3);
     expect(ended.lastReport?.jobsTotal).toBe(4);
     expect(me(ended).staff.jobCashCents).toBe(0);
   });
 
-  it('fails a carried job on clock out', () => {
-    const state = shift(STANDARD, { tickets: 10000 });
-    const ended = dispatch(collect(holding(state, 'cabinetKey'), 'job_1'), { type: 'CLOCK_OUT', playerId });
+  it('running out of time with the key and coins costs the job and the key', () => {
+    const ended = expire(collect(holding(shift(STANDARD, { tickets: 10000 }), 'cabinetKey'), 'job_1'));
     expect(ended.jobs.list[1].status).toBe('failed');
-    expect(ended.lastReport?.jobCashPocketedCents).toBe(200);
+    expect(ended.lastReport?.unreturnedTools).toEqual(['cabinetKey']);
+    expect(me(ended).nextShiftDeductionCents).toBe(100);
   });
 
-  it('shakedown begin takes the job cash and fails the carried job', () => {
-    let state = collect(holding(shift(), 'cabinetKey'), 'job_1');
+  it('coins never reach cash: shakedown', () => {
+    let state = holding(shift(), 'cabinetKey');
+    const cash = me(state).cashCents;
+    state = collect(state, 'job_1');
     state = dispatch(state, { type: 'MARK_OUTFIT_WANTED', playerId });
     const caught = dispatch(state, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId });
+    expect(me(caught).cashCents).toBe(cash);
     expect(me(caught).staff.jobCashCents).toBe(0);
     expect(caught.jobs.list[1].status).toBe('failed');
     expect(caught.jobs.list[0].status).toBe('open');

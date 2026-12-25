@@ -989,7 +989,15 @@ export class InteractableManager {
       };
     }
 
-    // id === 'manager'
+    // id === 'manager'. Carried coins are handed in before anything else.
+    const coinCents = state.players[playerId]?.staff.jobCashCents ?? 0;
+    if (coinCents > 0) {
+      return {
+        id,
+        prompt: `[E] Hand In Coins ($${(coinCents / 100).toFixed(2)})`,
+        actionable: true,
+      };
+    }
     if (state.tickets >= state.quota) {
       return {
         id,

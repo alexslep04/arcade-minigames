@@ -20,14 +20,14 @@ export const BREAKDOWN_INTERVAL_SECONDS = [120, 180] as const;
 export const MAX_BROKEN_CABINETS = 3;
 export const JOBS_PER_SHIFT = 4;
 export const MAX_JOBS_PER_TYPE = 2;
-export const JOB_REWARD_TICKETS: Record<JobType, number> = {
-  repair: 60,
-  collect_coins: 40,
-  clean_spill: 30,
-  unjam_claw: 40,
-  collect_glasses: 35,
+export const JOB_REWARD_CENTS: Record<JobType, number> = {
+  repair: 75,
+  collect_coins: 50,
+  clean_spill: 50,
+  unjam_claw: 50,
+  collect_glasses: 50,
 };
-export const ALL_JOBS_BONUS_TICKETS = 150;
+export const ALL_JOBS_BONUS_CENTS = 100;
 export const ALL_JOBS_BONUS_OVERRIDE_CARDS = 1;
 export const SPILL_SPOT_COUNT = 8;
 export const GLASSES_SET_COUNT = 4;

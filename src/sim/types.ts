@@ -408,7 +408,8 @@ export interface ShiftReport {
   meritRaiseNote: string;
   jobsCompleted: number;
   jobsTotal: number;
-  jobCashPocketedCents: number;
+  /** Coins still carried when the shift ended: the manager takes them back. */
+  jobCashForfeitedCents: number;
   /** Charged against next shift's starting cash for tools still out when a passed shift ended. */
   equipmentFineCents: number;
   unreturnedTools: ToolId[];

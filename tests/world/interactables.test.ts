@@ -82,6 +82,39 @@ describe('InteractableManager V3B2 equipment prompts', () => {
   });
 });
 
+describe('the manager and carried coins (V3C)', () => {
+  function carrying(overrides: Partial<GameState> = {}, cashCents = 1000): GameState {
+    const state = shift([['collect_coins', 4]], 'cabinetKey');
+    const player = state.players[P];
+    return {
+      ...state,
+      ...overrides,
+      players: {
+        ...state.players,
+        [P]: { ...player, cashCents, staff: { ...player.staff, jobCashCents: 200 } },
+      },
+    };
+  }
+  const aimAt = (id: 'manager' | 'job_board', state: GameState) => {
+    const mgr = new InteractableManager();
+    mgr.register(id, boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), state, P);
+  };
+
+  it('the manager takes coins before anything else', () => {
+    const handIn = { id: 'manager', prompt: '[E] Hand In Coins ($2.00)', actionable: true };
+    const quota = carrying().quota;
+    expect(aimAt('manager', carrying({ tickets: 0 }))).toEqual(handIn);
+    expect(aimAt('manager', carrying({ tickets: quota }))).toEqual(handIn);
+    expect(aimAt('manager', carrying({ tickets: 0 }, 0))).toEqual(handIn);
+  });
+
+  it('the job board no longer takes coins', () => {
+    expect(aimAt('job_board', carrying()))
+      .toEqual({ id: 'job_board', prompt: '[E] Job Board', actionable: true });
+  });
+});
+
 /** A 1 m box whose near face is `distance` metres down -Z from the origin. */
 function boxAhead(distance: number): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());

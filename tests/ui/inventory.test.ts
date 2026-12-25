@@ -144,7 +144,7 @@ describe('buildInventoryView', () => {
     staff.jobCashCents = 350;
     const items = rows(state);
     expect(items).toContain('Override Cards ×2 For boost or wipe');
-    expect(items).toContain('Job Cash $3.50 — deliver at the Job Board');
+    expect(items).toContain('Job Cash $3.50 in coins — hand them to the manager');
   });
 
   it('lists the 4 shift jobs with their statuses', () => {
@@ -152,7 +152,7 @@ describe('buildInventoryView', () => {
     state.jobs.list = JOBS.map((job) => ({ ...job }));
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
     expect(view.jobs.map((j) => j.status)).toEqual(['done', 'carrying', 'failed', 'open']);
-    expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — 40 Tickets');
+    expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — $0.50');
     expect(view.jobs[0].label).toContain('(cabinet 8)');
   });
 
@@ -227,7 +227,7 @@ describe('InventoryModal', () => {
     const jobRows = container.findAll(el => el.classList.contains('inventory-job'));
     expect(jobRows).toHaveLength(4);
     expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Carrying', 'Failed ✗', 'Open']);
-    expect(jobRows[3].textContent).toContain('Collect 3 glasses at Token Tap (2/3) — 35 Tickets');
+    expect(jobRows[3].textContent).toContain('Collect 3 glasses at Token Tap (2/3) — $0.50');
     expect(container.textContent).toContain('Toolkit');
     expect(container.textContent).not.toContain('Override Cards');
     expect(container.textContent).not.toContain('Job Cash');

@@ -26,7 +26,7 @@ function setup(specs: JobSpec[], tool: ToolId | null = null) {
   };
   const toasts: string[] = [];
   const actions: Action[] = [];
-  const sound = { playTicketPayout: vi.fn(), playUiClick: vi.fn(), playLose: vi.fn() };
+  const sound = { playCoinInsert: vi.fn(), playUiClick: vi.fn(), playLose: vi.fn() };
   const picked = new Set<string>();
   let puzzle: WiringPuzzle | null = null;
   let wiring: { finish: (solved: boolean) => void; forfeit: () => void } | null = null;
@@ -70,17 +70,19 @@ function setup(specs: JobSpec[], tool: ToolId | null = null) {
 const ABANDONED = "Repair abandoned — the job's still yours.";
 
 describe('JobActions', () => {
-  it('a solved puzzle repairs the cabinet and pays 60', () => {
+  it('a solved puzzle repairs the cabinet and pays 75¢', () => {
     const t = setup([['repair', 2], ['clean_spill', 0]]);
     const tickets = t.state.tickets;
+    const cash = t.state.players[LOCAL_PLAYER_ID].cashCents;
     t.hold('toolkit');
     t.jobActions.openRepair(2);
     t.wiring!.finish(true);
     expect(t.job(0).status).toBe('done');
     expect(t.state.cabinets.broken[2]).toBe(false);
-    expect(t.state.tickets).toBe(tickets + 60);
-    expect(t.toasts).toEqual(['Repaired! +60 Tickets.']);
-    expect(t.sound.playTicketPayout).toHaveBeenCalledTimes(1);
+    expect(t.state.players[LOCAL_PLAYER_ID].cashCents).toBe(cash + 75);
+    expect(t.state.tickets).toBe(tickets);
+    expect(t.toasts).toEqual(['Repaired! +$0.75.']);
+    expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(1);
   });
 
   it('shuffles the repair puzzle with the injected rng', () => {
@@ -105,12 +107,26 @@ describe('JobActions', () => {
     const t = setup([['collect_coins', 4], ['unjam_claw', 1]], 'toolkit');
     t.jobActions.complete('unjam', { kind: 'claw', claw: 1 });
     expect(t.job(1).status).toBe('done');
-    expect(t.toasts).toEqual(['Unjammed! +40 Tickets.']);
+    expect(t.toasts).toEqual(['Unjammed! +$0.50.']);
     t.hold('cabinetKey');
     t.jobActions.complete('collect', { kind: 'cabinet', slot: 4 });
     expect(t.job(0).status).toBe('carrying');
-    expect(t.toasts[1]).toBe('Collected $2.00 — deliver it at the Job Board.');
-    expect(t.sound.playTicketPayout).toHaveBeenCalledTimes(2);
+    expect(t.toasts[1]).toBe('Collected $2.00 for the arcade — hand it to the manager.');
+    expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(2);
+  });
+
+  it('hands carried coins to the manager once, then leaves E to the manager', () => {
+    const t = setup([['collect_coins', 4], ['repair', 2]], 'cabinetKey');
+    expect(t.jobActions.handInCoins()).toBe(false);
+    t.jobActions.complete('collect', { kind: 'cabinet', slot: 4 });
+    const cash = t.state.players[LOCAL_PLAYER_ID].cashCents;
+    expect(t.jobActions.handInCoins()).toBe(true);
+    expect(t.job(0).status).toBe('done');
+    expect(t.state.players[LOCAL_PLAYER_ID].cashCents).toBe(cash + 50);
+    expect(t.toasts[1]).toBe('Manager: "All accounted for." +$0.50.');
+    expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(2);
+    expect(t.jobActions.handInCoins()).toBe(false);
+    expect(t.toasts).toHaveLength(2);
   });
 
   it('a job that is no longer legitimate is dropped silently', () => {
@@ -129,7 +145,7 @@ describe('JobActions', () => {
     expect(t.job(0).status).toBe('open');
     t.jobActions.updateSpillHold(1.5, true, 'spill_4');
     expect(t.job(0).status).toBe('done');
-    expect(t.toasts).toEqual(['Spill cleaned! +30 Tickets.']);
+    expect(t.toasts).toEqual(['Spill cleaned! +$0.50.']);
     expect(t.jobActions.holdProgress).toBe(0);
   });
 
@@ -163,7 +179,7 @@ describe('JobActions', () => {
       t.hold('cabinetKey');
       expect(t.jobActions.work({ kind: 'collect', slot: 4, jobId: 'job_1' })).toBe(false);
       expect(t.job(1).status).toBe('carrying');
-      expect(t.toasts).toEqual(['Collected $2.00 — deliver it at the Job Board.']);
+      expect(t.toasts).toEqual(['Collected $2.00 for the arcade — hand it to the manager.']);
     });
 
     it('unjam and mop are holds the caller fills', () => {
@@ -208,7 +224,7 @@ describe('JobActions', () => {
     expect(t.sound.playUiClick).toHaveBeenCalledTimes(3);
     t.jobActions.interact('glasses_return');
     expect(t.job(0).status).toBe('done');
-    expect(t.toasts).toEqual(['Glasses returned! +35 Tickets.']);
+    expect(t.toasts).toEqual(['Glasses returned! +$0.50.']);
   });
 
   it('leaves a glass on its table while the hands are full', () => {

@@ -341,19 +341,19 @@ export const SPILL_HOLD_SECONDS = 3;
 
 export const REPAIR_ABANDONED_TOAST = "Repair abandoned — the job's still yours.";
 
-/** The toast for a finished job action. `reward` is tickets, or for a coin box the cents taken. */
-export function jobCompletionToast(job: ShiftJob, reward: number): string {
+/** The toast for a finished job action. `cents` is the pay, or for a coin box the coins taken. */
+export function jobCompletionToast(job: ShiftJob, cents: number): string {
   switch (job.type) {
     case 'repair':
-      return `Repaired! +${reward} Tickets.`;
+      return `Repaired! +${dollars(cents)}.`;
     case 'collect_coins':
-      return `Collected $${(reward / 100).toFixed(2)} — deliver it at the Job Board.`;
+      return `Collected ${dollars(cents)} for the arcade — hand it to the manager.`;
     case 'unjam_claw':
-      return `Unjammed! +${reward} Tickets.`;
+      return `Unjammed! +${dollars(cents)}.`;
     case 'clean_spill':
-      return `Spill cleaned! +${reward} Tickets.`;
+      return `Spill cleaned! +${dollars(cents)}.`;
     case 'collect_glasses':
-      return `Glasses returned! +${reward} Tickets.`;
+      return `Glasses returned! +${dollars(cents)}.`;
   }
 }
 
@@ -378,33 +378,24 @@ export function finedEquipment(tickets: number, quota: number, player: PlayerSta
 }
 
 /**
- * Clocking out pockets any undelivered coin-box cash and fails its job, and
- * charges each tool still out to next shift, so the first press while
- * carrying either only warns; a second within the window goes through.
+ * Clocking out charges each tool still out to next shift, so the first press
+ * while one would be fined only warns; a second within the window goes through.
  * `warnedAtMs` is the armed warning (null: none); `warning` is the toast to
- * show instead of clocking out (null: clock out).
+ * show instead of clocking out (null: clock out). Carried coins never get this
+ * far: `E` on the manager hands them in first.
  */
 export function clockOutConfirm(
-  jobCashCents: number,
   equipment: readonly ToolId[],
   warnedAtMs: number | null,
   nowMs: number,
 ): { warning: string | null; warnedAtMs: number | null } {
   const confirmed = warnedAtMs !== null && nowMs - warnedAtMs <= CLOCK_OUT_CONFIRM_MS;
-  if ((jobCashCents <= 0 && equipment.length === 0) || confirmed) return { warning: null, warnedAtMs: null };
-  const parts: string[] = [];
-  if (jobCashCents > 0) {
-    parts.push(`You're still carrying ${dollars(jobCashCents)} from a coin box — hand it in at the Job Board first.`);
-  }
-  if (equipment.length > 0) {
-    const each = equipment.length > 1 ? ' each' : '';
-    const when = jobCashCents > 0 ? 'too' : 'first';
-    parts.push(
-      `Return the ${toolNames(equipment)} ${when}, or lose ${dollars(MISSING_EQUIPMENT_FINE_CENTS)}${each} from your next shift's starting cash.`,
-    );
-  }
-  parts.push('Press [E] on the manager again to clock out anyway.');
-  return { warning: parts.join(' '), warnedAtMs: nowMs };
+  if (equipment.length === 0 || confirmed) return { warning: null, warnedAtMs: null };
+  const each = equipment.length > 1 ? ' each' : '';
+  const warning =
+    `Return the ${toolNames(equipment)} first, or lose ${dollars(MISSING_EQUIPMENT_FINE_CENTS)}${each} ` +
+    "from your next shift's starting cash. Press [E] on the manager again to clock out anyway.";
+  return { warning, warnedAtMs: nowMs };
 }
 
 /** What a shakedown took back, or null when the player had nothing to lose. */

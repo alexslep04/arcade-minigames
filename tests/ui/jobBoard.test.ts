@@ -25,21 +25,21 @@ function boardState(): GameState {
 describe('describeJob', () => {
   const names = jobNames(boardState());
 
-  it('words every job type with its reward', () => {
-    expect(describeJob(job('repair', 7), names)).toBe('Repair Snake (cabinet 8) — 60 Tickets');
+  it('job wording uses dollars: every job type with its pay', () => {
+    expect(describeJob(job('repair', 7), names)).toBe('Repair Snake (cabinet 8) — $0.75');
     expect(describeJob(job('collect_coins', 12), names))
-      .toBe('Collect the coin box from Pong Blitz (cabinet 13) — 40 Tickets');
-    expect(describeJob(job('unjam_claw', 1), names)).toBe('Unjam Prize Claw 2 — 40 Tickets');
+      .toBe('Collect the coin box from Pong Blitz (cabinet 13) — $0.50');
+    expect(describeJob(job('unjam_claw', 1), names)).toBe('Unjam Prize Claw 2 — $0.50');
     expect(describeJob(job('collect_glasses', 0, { progress: 2 }), names))
-      .toBe('Collect 3 glasses at Token Tap (2/3) — 35 Tickets');
+      .toBe('Collect 3 glasses at Token Tap (2/3) — $0.50');
   });
 
   it('names a spill by the injected area, with the real spot areas by default', () => {
-    expect(describeJob(job('clean_spill', 0), names)).toBe('Clean a spill near the bar — 30 Tickets');
-    expect(describeJob(job('clean_spill', 3), names)).toBe('Clean a spill near the restrooms — 30 Tickets');
-    expect(describeJob(job('clean_spill', 6), names)).toBe('Clean a spill in the snack alcove — 30 Tickets');
+    expect(describeJob(job('clean_spill', 0), names)).toBe('Clean a spill near the bar — $0.50');
+    expect(describeJob(job('clean_spill', 3), names)).toBe('Clean a spill near the restrooms — $0.50');
+    expect(describeJob(job('clean_spill', 6), names)).toBe('Clean a spill in the snack alcove — $0.50');
     expect(describeJob(job('clean_spill', 5), { ...names, spillArea: (i) => `at spot ${i}` }))
-      .toBe('Clean a spill at spot 5 — 30 Tickets');
+      .toBe('Clean a spill at spot 5 — $0.50');
   });
 });
 
@@ -55,12 +55,12 @@ describe('JobBoardModal', () => {
   it('lists the 4 jobs with done and failed marks and the bonus line', () => {
     const { container } = mountBoard();
     expect(container.findAll((el) => el.classList.contains('job-row')).map((el) => el.textContent)).toEqual([
-      '✓Repair Snake (cabinet 8) — 60 Tickets',
-      '✗Collect the coin box from Pong Blitz (cabinet 13) — 40 Tickets',
-      '•Unjam Prize Claw 2 — 40 Tickets',
-      '•Collect 3 glasses at Token Tap (2/3) — 35 Tickets',
+      '✓Repair Snake (cabinet 8) — $0.75',
+      '✗Collect the coin box from Pong Blitz (cabinet 13) — $0.50',
+      '•Unjam Prize Claw 2 — $0.50',
+      '•Collect 3 glasses at Token Tap (2/3) — $0.50',
     ]);
-    expect(container.textContent).toContain('Finish all 4: +150 Tickets & an Override Card');
+    expect(container.textContent).toContain('Finish all 4: +$1.00 & an Override Card');
   });
 
   it('calls finish once on Escape', () => {
@@ -86,7 +86,7 @@ describe('JobBoardModal', () => {
     const { container } = createContainer();
     new JobBoardModal().mount(container as unknown as HTMLElement, buildJobBoardView(state), vi.fn());
     const lines = container.findAll((el) => el.classList.contains('job-row')).map((el) => el.textContent);
-    expect(lines[1]).toBe('⧗Collect the coin box from Pong Blitz (cabinet 13) — 40 Tickets — carrying, deliver here');
+    expect(lines[1]).toBe('⧗Collect the coin box from Pong Blitz (cabinet 13) — $0.50 — carrying, hand to the manager');
     expect(lines[2].startsWith('•')).toBe(true);
   });
 
@@ -116,7 +116,7 @@ describe('JobBoardModal', () => {
 
 describe('deliveryToast', () => {
   const deliver = (state: GameState) => deliveryToast(
-    state, dispatch(state, { type: 'JOB_DELIVER_COIN_BOX', playerId: LOCAL_PLAYER_ID }), LOCAL_PLAYER_ID);
+    state, dispatch(state, { type: 'JOB_DELIVER_COIN_BOX', playerId: LOCAL_PLAYER_ID }));
 
   function carrying(): GameState {
     const state = boardState();
@@ -126,14 +126,18 @@ describe('deliveryToast', () => {
     return state;
   }
 
-  it('reports the cash handed in and the tickets the sim paid', () => {
-    expect(deliver(carrying())).toBe('Delivered $3.50 to the arcade: +40 Tickets (40 per coin box).');
+  it('job wording uses dollars: the manager pays 50¢ per coin box', () => {
+    expect(deliver(carrying())).toBe('Manager: "All accounted for." +$0.50.');
+    const two = carrying();
+    two.jobs.list[0].type = 'collect_coins';
+    two.jobs.list[0].status = 'carrying';
+    expect(deliver(two)).toBe('Manager: "All accounted for." +$1.00.');
   });
 
   it('leaves the all-jobs bonus to its own quip', () => {
     const state = carrying();
     for (const j of state.jobs.list) if (j.status !== 'carrying') j.status = 'done';
-    expect(deliver(state)).toBe('Delivered $3.50 to the arcade: +40 Tickets (40 per coin box).');
+    expect(deliver(state)).toBe('Manager: "All accounted for." +$0.50.');
   });
 
   it('is null when nothing was delivered', () => {

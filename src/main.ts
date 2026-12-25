@@ -83,7 +83,7 @@ import type {
 import { BarModal } from './ui/barModal';
 import { HudView } from './ui/hud';
 import { InventoryModal } from './ui/inventoryModal';
-import { ALL_JOBS_BONUS_QUIP, buildJobBoardView, deliveryToast } from './ui/jobBoardModel';
+import { ALL_JOBS_BONUS_QUIP, buildJobBoardView } from './ui/jobBoardModel';
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
@@ -738,7 +738,7 @@ async function bootstrap(): Promise<void> {
     jobActions.cancel();
   };
   let lastGuardShoutAt = -Infinity;
-  /** When the manager last warned about clocking out with job cash (null: not armed). */
+  /** When the manager last warned about clocking out with equipment still out (null: not armed). */
   let clockOutWarnedAt: number | null = null;
 
   let wasPointerLocked = false;
@@ -1228,19 +1228,9 @@ async function bootstrap(): Promise<void> {
     pickGlass: (jobId, index) => world?.pickGlass(jobId, index) ?? false,
   });
 
-  /** Job Board: hands in any carried coin boxes first, then shows the shift's jobs. */
+  /** Job Board: shows the shift's jobs. */
   const openJobBoard = (): void => {
     if (mode !== 'walking' || (state.phase !== 'pre_shift' && state.phase !== 'shift')) return;
-    const cents = state.players[LOCAL_PLAYER_ID]?.staff.jobCashCents ?? 0;
-    if (state.phase === 'shift' && cents > 0) {
-      const before = state;
-      const after = applyAction({ type: 'JOB_DELIVER_COIN_BOX', playerId: LOCAL_PLAYER_ID });
-      const toast = deliveryToast(before, after, LOCAL_PLAYER_ID);
-      if (toast) {
-        sound.playTicketPayout();
-        hud.showToast(toast, 5000);
-      }
-    }
     const view = buildJobBoardView(state);
     sound.playUiClick();
     openStealth<null>(
@@ -2450,13 +2440,17 @@ async function bootstrap(): Promise<void> {
           5500,
         );
       } else if (state.phase === 'shift') {
+        // Coins first: this press does nothing else, and any armed warning is dropped.
+        if (jobActions.handInCoins()) {
+          clockOutWarnedAt = null;
+          return;
+        }
         if (
           state.tickets >= state.quota ||
           isBankrupt(state, LOCAL_PLAYER_ID)
         ) {
           const player = state.players[LOCAL_PLAYER_ID];
           const confirm = clockOutConfirm(
-            player?.staff.jobCashCents ?? 0,
             finedEquipment(state.tickets, state.quota, player),
             clockOutWarnedAt,
             performance.now(),

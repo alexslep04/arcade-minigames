@@ -348,21 +348,21 @@ describe('confiscation, shift end and resets', () => {
   it.each([
     ['clock out', { type: 'CLOCK_OUT', playerId } as const],
     ['timer expiry', { type: 'TICK_TIMER', deltaSeconds: 9999 } as const],
-  ])('moves job cash into cash before the Piggy Bank carryover on %s', (_name, action) => {
+  ])('leaves carried coins out of the Piggy Bank carryover on %s', (_name, action) => {
     const base = shift({ tickets: 10000 });
     const state = withPlayer(base, {
       cashCents: 400,
-      // Nothing in hand: this is about the job cash alone.
+      // Nothing in hand: this is about the carried coins alone.
       staff: { ...returnAllTools(me(base).staff), jobCashCents: 200 },
     });
     const ended = dispatch(state, action);
     expect(ended.phase).toBe('report');
-    expect(me(ended).cashCents).toBe(300);
+    expect(me(ended).cashCents).toBe(200);
     expect(me(ended).staff.jobCashCents).toBe(0);
-    expect(ended.lastReport?.cashCarriedOverCents).toBe(300);
+    expect(ended.lastReport?.cashCarriedOverCents).toBe(200);
   });
 
-  it('moves job cash into cash when the player is fired', () => {
+  it('takes the coins back when the player is fired', () => {
     const base = shift({ tickets: 0 });
     const state = withPlayer(base, {
       cashCents: 400,
@@ -370,7 +370,7 @@ describe('confiscation, shift end and resets', () => {
     });
     const fired = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 9999 });
     expect(fired.phase).toBe('fired');
-    expect(me(fired).cashCents).toBe(600);
+    expect(me(fired).cashCents).toBe(400);
     expect(me(fired).staff.jobCashCents).toBe(0);
   });
 

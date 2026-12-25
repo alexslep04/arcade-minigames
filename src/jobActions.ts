@@ -1,13 +1,14 @@
 /**
  * The player's side of the arcade jobs: the work key (F), the repair puzzle,
- * collect and unjam completions, the spill hold, and picking up and returning
- * glasses. None of it is witness-checked: doing the assigned job is an alibi.
+ * collect and unjam completions, the spill hold, picking up and returning
+ * glasses, and handing coins to the manager. None of it is witness-checked: doing the assigned job is an alibi.
  */
 import type { WorkTarget } from './cabinetActions';
-import { GLASSES_PER_JOB, JOB_REWARD_TICKETS, LOCAL_PLAYER_ID } from './sim/config';
+import { GLASSES_PER_JOB, JOB_REWARD_CENTS, LOCAL_PLAYER_ID } from './sim/config';
 import { glassBlockedReason, missingRequirement } from './sim/equipment';
 import { isLegitimateAction, type PanelTarget } from './sim/jobs';
 import type { Action, GameState, Rng, ShiftJob } from './sim/types';
+import { deliveryToast } from './ui/jobBoardModel';
 import {
   HoldToAct,
   jobCompletionToast,
@@ -24,7 +25,7 @@ export interface JobActionDeps {
   getState(): GameState;
   applyAction(action: Action): GameState;
   toast(message: string, durationMs?: number): void;
-  sound: { playTicketPayout(): void; playUiClick(): void; playLose(): void };
+  sound: { playCoinInsert(): void; playUiClick(): void; playLose(): void };
   /** Shuffles the repair puzzle's terminals. */
   rng: Rng;
   /** Opens the repair puzzle as a stealth session, so shift end and restart forfeit it. */
@@ -97,6 +98,18 @@ export class JobActions {
     this.dispatchJob('JOB_COLLECT_COIN_BOX', job, () => carried() - before);
   }
 
+  /** `E` on the manager: hands in carried coin boxes. False when there are none. */
+  handInCoins(): boolean {
+    const before = this.deps.getState();
+    if ((before.players[LOCAL_PLAYER_ID]?.staff.jobCashCents ?? 0) <= 0) return false;
+    const after = this.deps.applyAction({ type: 'JOB_DELIVER_COIN_BOX', playerId: LOCAL_PLAYER_ID });
+    const message = deliveryToast(before, after);
+    if (!message) return false;
+    this.deps.sound.playCoinInsert();
+    this.deps.toast(message, 5000);
+    return true;
+  }
+
   /** `E` on a job prop (a spill takes `F`, so E does nothing there). True when the id is one. */
   interact(hitId: string): boolean {
     if (!isSpillId(hitId) && !isGlassId(hitId) && hitId !== 'glasses_return') return false;
@@ -136,7 +149,7 @@ export class JobActions {
   }
 
   private finishJob(job: ShiftJob): void {
-    this.dispatchJob('JOB_COMPLETE', job, () => JOB_REWARD_TICKETS[job.type]);
+    this.dispatchJob('JOB_COMPLETE', job, () => JOB_REWARD_CENTS[job.type]);
   }
 
   /** Celebrates only when the sim took the action. The all-jobs quip is `applyAction`'s. */
@@ -147,7 +160,7 @@ export class JobActions {
   ): void {
     const before = this.deps.getState();
     if (this.deps.applyAction({ type, playerId: LOCAL_PLAYER_ID, jobId: job.id }) === before) return;
-    this.deps.sound.playTicketPayout();
+    this.deps.sound.playCoinInsert();
     this.deps.toast(jobCompletionToast(job, reward()), 3500);
   }
 }

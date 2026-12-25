@@ -478,29 +478,19 @@ function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
   return next;
 }
 
-/** Every tool goes back to its home spot. */
-function returnEveryonesTools(players: GameState['players']): GameState['players'] {
+/** Every tool goes back to its home spot, and any coins still carried go to the manager. */
+function returnEveryonesItems(players: GameState['players']): GameState['players'] {
   return Object.fromEntries(
-    Object.entries(players).map(([id, p]) => [id, { ...p, staff: returnAllTools(p.staff) }]),
+    Object.entries(players).map(([id, p]) => [
+      id,
+      { ...p, staff: { ...returnAllTools(p.staff), jobCashCents: 0 } },
+    ]),
   );
 }
 
-/** Carried job cash that was never delivered ends up in the player's pocket. */
-function pocketJobCash(state: GameState): GameState {
-  const players: Record<PlayerId, PlayerState> = {};
-  for (const [id, player] of Object.entries(state.players)) {
-    players[id] = {
-      ...player,
-      cashCents: player.cashCents + player.staff.jobCashCents,
-      staff: { ...player.staff, jobCashCents: 0 },
-    };
-  }
-  return { ...state, players };
-}
-
 function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
-  const pocketedCents = endingState.players[playerId]?.staff.jobCashCents ?? 0;
-  const state = pocketJobCash({ ...endingState, jobs: failCarryingJobs(endingState.jobs) });
+  const forfeitedCents = endingState.players[playerId]?.staff.jobCashCents ?? 0;
+  const state = { ...endingState, jobs: failCarryingJobs(endingState.jobs) };
   const passed = state.tickets >= state.quota;
 
   if (passed) {
@@ -531,7 +521,7 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
       true,
       reportPlayerCash,
       excessTickets,
-      pocketedCents,
+      forfeitedCents,
       unreturnedTools.length * MISSING_EQUIPMENT_FINE_CENTS,
       unreturnedTools,
     );
@@ -540,7 +530,7 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
       ...state,
       phase: 'report',
       tickets: excessTickets,
-      players: returnEveryonesTools(updatedPlayers),
+      players: returnEveryonesItems(updatedPlayers),
       lastReport: report,
     };
   }
@@ -554,12 +544,12 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
     };
   }
 
-  const report = buildShiftReport(state, playerId, false, 0, 0, pocketedCents);
+  const report = buildShiftReport(state, playerId, false, 0, 0, forfeitedCents);
 
   return {
     ...state,
     phase: 'fired',
-    players: returnEveryonesTools(updatedPlayers),
+    players: returnEveryonesItems(updatedPlayers),
     lastReport: report,
   };
 }
@@ -634,7 +624,7 @@ export function dispatch(
       return {
         ...state,
         phase: 'shift',
-        players: returnEveryonesTools(state.players),
+        players: returnEveryonesItems(state.players),
       };
     }
 

@@ -81,7 +81,7 @@ export function buildInventoryView(
     items.push({ label: `Override Cards ×${staff.overrideCards}`, value: 'For boost or wipe' });
   }
   if (staff.jobCashCents > 0) {
-    items.push({ label: 'Job Cash', value: `${cash(staff.jobCashCents)} — deliver at the Job Board` });
+    items.push({ label: 'Job Cash', value: `${cash(staff.jobCashCents)} in coins — hand them to the manager` });
   }
 
   const isWanted = (id: DisguiseId) => wardrobe.wantedOutfitsThisShift.includes(id);
