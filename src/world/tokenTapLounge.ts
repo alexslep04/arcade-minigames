@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CasinoSeatSpot } from './casinoSeats';
 import type { InteractableManager } from './interactables';
+import { JUKEBOX_SPOT } from './jobSpots';
 import { LoungeTv } from './loungeTv';
 import type { PhysicsWorld } from './physics';
 
@@ -82,6 +83,8 @@ export interface TokenTapLounge {
   /** Every top-level prop, named `lounge_*`. */
   readonly props: readonly THREE.Object3D[];
   readonly tv: LoungeTv;
+  /** Darkens the jukebox's lights and shows its OUT OF ORDER plate; cheap to call every frame. */
+  setJukeboxBroken(broken: boolean): void;
   /** Detaches the lounge, unregisters its occluders and frees every geometry, material and texture. */
   dispose(): void;
 }
@@ -202,6 +205,31 @@ function createDartboardTexture(): THREE.CanvasTexture {
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
+
+function createOutOfOrderPlateTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#c4141f';
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.strokeStyle = '#ffe9e0';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(14, 14, 484, 228);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 84px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('OUT OF', 256, 84, 440);
+  ctx.fillText('ORDER', 256, 176, 440);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** The jukebox's lights: side tubes, trim strip and record window. */
+const JUKEBOX_GLOW_COLORS = [0xff9f1c, 0xff2fa0, 0x00e5ff] as const;
+const JUKEBOX_DARK_COLOR = 0x0b0b10;
 
 /** Builds the lounge into `scene`, registering occluders and colliders. */
 export function buildTokenTapLounge(
@@ -338,11 +366,14 @@ export function buildTokenTapLounge(
     addProp('lounge_neon_sign', sign);
   }
 
-  // Jukebox against the North wall, facing the room (decor only).
+  // Jukebox against the North wall, facing the room.
+  const jukeboxGlow = JUKEBOX_GLOW_COLORS.map((color) => new THREE.MeshBasicMaterial({ color }));
+  const jukeboxPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.3),
+    new THREE.MeshBasicMaterial({ map: createOutOfOrderPlateTexture() }));
   {
     const jukebox = new THREE.Group();
     const w = 0.95;
-    const d = 0.62;
+    const d = 2 * (JUKEBOX_SPOT.frontZ - JUKEBOX_SPOT.z);
     const bodyH = 1.3;
     const body = standard(0x5a1a12, 0.4, 0.3);
     const chrome = standard(0xd8dde6, 0.2, 0.9);
@@ -351,15 +382,20 @@ export function buildTokenTapLounge(
     crown.rotation.x = Math.PI / 2;
     crown.position.y = bodyH;
     jukebox.add(crown);
-    const glow = [0xff9f1c, 0xff2fa0, 0x00e5ff].map((color) => new THREE.MeshBasicMaterial({ color }));
     // Glowing side tubes, a record window and a speaker grille on the front face.
-    for (const side of [-1, 1]) jukebox.add(box(0.06, bodyH - 0.1, 0.02, glow[0], side * (w / 2 - 0.08), bodyH / 2 + 0.05, d / 2 + 0.011));
-    jukebox.add(box(0.62, 0.34, 0.02, glow[2], 0, 1.05, d / 2 + 0.011));
-    jukebox.add(box(0.62, 0.06, 0.02, glow[1], 0, 0.8, d / 2 + 0.011));
+    for (const side of [-1, 1]) jukebox.add(box(0.06, bodyH - 0.1, 0.02, jukeboxGlow[0], side * (w / 2 - 0.08), bodyH / 2 + 0.05, d / 2 + 0.011));
+    jukebox.add(box(0.62, 0.34, 0.02, jukeboxGlow[2], 0, 1.05, d / 2 + 0.011));
+    jukebox.add(box(0.62, 0.06, 0.02, jukeboxGlow[1], 0, 0.8, d / 2 + 0.011));
     jukebox.add(box(0.62, 0.5, 0.02, chrome, 0, 0.4, d / 2 + 0.011));
-    jukebox.position.set(-22.4, 0, NORTH_WALL_Z + 0.02 + d / 2);
+    jukebox.position.set(JUKEBOX_SPOT.x, 0, JUKEBOX_SPOT.z);
     addProp('lounge_jukebox', jukebox);
     addFittedColliders(physics, [jukebox]);
+    interactables.register('jukebox', jukebox);
+    // Over the record window; added after the collider is fitted, which it is no part of.
+    jukeboxPlate.name = 'jukebox_out_of_order';
+    jukeboxPlate.position.set(0, 1.05, d / 2 + 0.025);
+    jukeboxPlate.visible = false;
+    jukebox.add(jukeboxPlate);
   }
 
   // Dartboard on the East wall's North segment, facing West.
@@ -378,14 +414,22 @@ export function buildTokenTapLounge(
     addProp('lounge_dartboard', dartboard);
   }
 
+  let jukeboxBroken = false;
   let disposed = false;
   return {
     props,
     tv,
+    setJukeboxBroken(broken) {
+      if (broken === jukeboxBroken) return;
+      jukeboxBroken = broken;
+      jukeboxPlate.visible = broken;
+      jukeboxGlow.forEach((light, i) => light.color.setHex(broken ? JUKEBOX_DARK_COLOR : JUKEBOX_GLOW_COLORS[i]));
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
       for (const prop of occluders) interactables.unregisterOccluder(prop);
+      interactables.unregister('jukebox');
       tv.dispose();
       root.removeFromParent();
       const resources = new Set<{ dispose: () => void }>();

@@ -115,6 +115,7 @@ import {
   type TokenTapLounge,
 } from './tokenTapLounge';
 import type { LoungeSlide } from './loungeTvContent';
+import { buildVendingMachines, type VendingMachines } from './vendingMachines';
 import type { SeatAnchor } from './seatedTable';
 import {
   DEFAULT_KEY_BINDINGS,
@@ -903,6 +904,7 @@ interface PopulateResult {
   /** Spec 4.8: the 4 bar stools then the 4 lounge couch seats. */
   barSeatSpots: CasinoSeatSpot[];
   lounge: TokenTapLounge;
+  vendingMachines: VendingMachines;
   jobBoardFace: JobBoardFace;
   toolSpots: ToolSpotItems;
   /** The security room's 8 monitor screens, security_monitor_0..7. */
@@ -953,6 +955,7 @@ export class ArcadeWorld {
   private readonly casinoSeatSpots: CasinoSeatSpot[];
   private readonly barSeatSpots: CasinoSeatSpot[];
   private readonly lounge: TokenTapLounge;
+  private readonly vendingMachines: VendingMachines;
   private readonly jobBoardFace: JobBoardFace;
   private readonly toolSpots: ToolSpotItems;
   private readonly securityMonitors: THREE.Mesh[];
@@ -1026,6 +1029,7 @@ export class ArcadeWorld {
     this.casinoSeatSpots = populated.casinoSeatSpots;
     this.barSeatSpots = populated.barSeatSpots;
     this.lounge = populated.lounge;
+    this.vendingMachines = populated.vendingMachines;
     this.jobBoardFace = populated.jobBoardFace;
     this.toolSpots = populated.toolSpots;
     this.securityMonitors = populated.securityMonitors;
@@ -2756,23 +2760,8 @@ export class ArcadeWorld {
       scene.add(strip);
     }
 
-    // 6 Decorative Vending Machines (West Wing & South Lounge)
-    const vendingPlacements: Array<{ x: number; z: number; rotY: number }> = [
-      { x: -30.2, z: -18.2, rotY: Math.PI / 2 },
-      { x: -30.2, z: -16.6, rotY: Math.PI / 2 },
-      { x: -30.2, z: -3.6, rotY: Math.PI / 2 },
-      { x: -30.2, z: -2.0, rotY: Math.PI / 2 },
-      { x: 12.1, z: 16.0, rotY: -Math.PI / 2 },
-      { x: 12.1, z: 17.8, rotY: -Math.PI / 2 },
-    ];
-    for (const vp of vendingPlacements) {
-      const vm = await assets.instantiate('vending_machine');
-      vm.position.set(vp.x, 0, vp.z);
-      vm.rotation.y = vp.rotY;
-      scene.add(vm);
-      interactables.registerOccluder(vm);
-      physics.addStaticBox(vp.x, 1.0, vp.z, 0.46, 1.0, 0.5);
-    }
+    // The 6 Fizz-O-Matics (West Wing & South Lounge)
+    const vendingMachines = await buildVendingMachines(scene, physics, interactables, assets);
 
     // 2 Waiting Benches (North Grand Lobby East & West Wing)
     const benchPlacements: Array<{ x: number; z: number; rotY: number }> = [
@@ -3298,6 +3287,7 @@ export class ArcadeWorld {
       casinoSeatSpots,
       barSeatSpots,
       lounge,
+      vendingMachines,
       jobBoardFace,
       toolSpots,
       securityMonitors: securityRoom.monitorScreens,
@@ -3353,6 +3343,16 @@ export class ArcadeWorld {
   /** Spill decals and glasses for the open jobs; cheap to call every frame. */
   setJobProps(jobs: ShiftJobsState): void {
     this.jobProps.sync(jobs);
+  }
+
+  /** The SOLD OUT cards on the Fizz-O-Matics, by machine index; cheap to call every frame. */
+  setVendingSoldOut(soldOut: readonly boolean[]): void {
+    this.vendingMachines.setSoldOut(soldOut);
+  }
+
+  /** The jukebox's broken look; cheap to call every frame. */
+  setJukeboxBroken(broken: boolean): void {
+    this.lounge.setJukeboxBroken(broken);
   }
 
   /** Shows the searchable hiding spots and animates the glints near the camera; call every frame. */
@@ -3992,6 +3992,7 @@ export class ArcadeWorld {
     this.scavengeProps.dispose();
     this.jobBoardFace.dispose();
     this.lounge.dispose();
+    this.vendingMachines.dispose();
     this.casinoFurnishing.dispose();
     // Before the scene sweep: the feeds hand the screens back their own materials.
     this.securityFeeds.dispose();

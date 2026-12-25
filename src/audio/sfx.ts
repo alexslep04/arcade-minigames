@@ -26,6 +26,12 @@ interface ClawMotorVoice {
   gain: GainNode;
 }
 
+interface JukeboxNote {
+  osc: OscillatorNode;
+  gain: GainNode;
+  endsAt: number;
+}
+
 const DEFAULT_VOLUME = 0.5;
 
 /** A single sound of the game set can restart at most this often. */
@@ -35,6 +41,24 @@ const CLAW_MOTOR_HZ = 74;
 export const CLAW_MOTOR_GAIN = 0.0175;
 /** Fade at each end of the hum, so it does not click. */
 const CLAW_MOTOR_RAMP_S = 0.025;
+
+/** Peak gain of a jukebox note at full volume. */
+export const JUKEBOX_MAX_GAIN = 0.03;
+export const JUKEBOX_AUDIBLE_RANGE_M = 12;
+export const JUKEBOX_FULL_VOLUME_RANGE_M = 2;
+const JUKEBOX_NOTE_S = 0.25;
+const JUKEBOX_LOOKAHEAD_S = 0.4;
+const JUKEBOX_ATTACK_S = 0.02;
+/** Fade of a note cut short, so it does not click. */
+const JUKEBOX_CUT_S = 0.025;
+/** One bar of C, then one of A minor seventh: C4 E4 G4 C5, A4 G4 E4 G4. */
+const JUKEBOX_TUNE_HZ = [261.63, 329.63, 392, 523.25, 440, 392, 329.63, 392] as const;
+
+/** The jukebox's volume in [0, 1] at `distanceM`: full close by, fading to nothing across the lounge. */
+export function jukeboxVolume(distanceM: number): number {
+  const volume = (JUKEBOX_AUDIBLE_RANGE_M - distanceM) / (JUKEBOX_AUDIBLE_RANGE_M - JUKEBOX_FULL_VOLUME_RANGE_M);
+  return Math.min(1, Math.max(0, volume));
+}
 
 /**
  * Procedural Web Audio API sound effects manager with lazy context creation,
@@ -49,6 +73,11 @@ export class SoundManager {
   private motor: ClawMotorVoice | null = null;
   /** The last hum told to stop, which is silent at `silentAt` on the audio clock. */
   private fadingMotor: (ClawMotorVoice & { silentAt: number }) | null = null;
+  /** Jukebox notes that are sounding or still to come. */
+  private jukeboxNotes: JukeboxNote[] = [];
+  /** When the next jukebox note is due on the audio clock, and its place in the tune. */
+  private jukeboxNextAt = 0;
+  private jukeboxStep = 0;
 
   /**
    * Lazily initializes the AudioContext and resumes it if suspended.
@@ -410,6 +439,60 @@ export class SoundManager {
       { type: 'triangle', startFreq: 1900, endFreq: 1400, delay, duration: 0.03, gain: 0.14 },
       { type: 'triangle', startFreq: 2500, endFreq: 1900, delay: delay + 0.045, duration: 0.04, gain: 0.12 },
     ]);
+  }
+
+  /**
+   * Keeps the jukebox playing at `volume01`; call every frame. Notes are
+   * scheduled a little ahead of the audio clock, and 0 silences those too.
+   */
+  updateJukebox(volume01: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    if (!(volume01 > 0) || this.volume <= 0) {
+      this.silenceJukebox(now);
+      return;
+    }
+    this.jukeboxNotes = this.jukeboxNotes.filter((note) => note.endsAt > now);
+    // After a silence or a stalled frame loop, pick up now instead of catching up.
+    this.jukeboxNextAt = Math.max(this.jukeboxNextAt, now);
+    const peak = JUKEBOX_MAX_GAIN * Math.min(1, volume01);
+    while (this.jukeboxNextAt < now + JUKEBOX_LOOKAHEAD_S) {
+      this.scheduleJukeboxNote(this.ctx, this.masterGain, peak);
+    }
+  }
+
+  private scheduleJukeboxNote(ctx: AudioContext, master: GainNode, peak: number): void {
+    const startsAt = this.jukeboxNextAt;
+    const endsAt = startsAt + JUKEBOX_NOTE_S;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(JUKEBOX_TUNE_HZ[this.jukeboxStep], startsAt);
+    gain.gain.setValueAtTime(0, startsAt);
+    gain.gain.linearRampToValueAtTime(peak, startsAt + JUKEBOX_ATTACK_S);
+    gain.gain.exponentialRampToValueAtTime(peak * 0.01, endsAt);
+    osc.connect(gain);
+    gain.connect(master);
+    osc.onended = () => gain.disconnect();
+    osc.start(startsAt);
+    osc.stop(endsAt);
+    this.jukeboxNotes.push({ osc, gain, endsAt });
+    this.jukeboxNextAt = endsAt;
+    this.jukeboxStep = (this.jukeboxStep + 1) % JUKEBOX_TUNE_HZ.length;
+  }
+
+  /** Fades the sounding note and drops the ones still to come. */
+  private silenceJukebox(now: number): void {
+    for (const { osc, gain, endsAt } of this.jukeboxNotes) {
+      if (endsAt <= now) continue;
+      const silentAt = now + JUKEBOX_CUT_S;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(gain.gain.value, now);
+      gain.gain.linearRampToValueAtTime(0, silentAt);
+      osc.stop(silentAt);
+    }
+    this.jukeboxNotes = [];
+    this.jukeboxNextAt = 0;
   }
 
   private ensureContext(): { ctx: AudioContext; master: GainNode } | null {

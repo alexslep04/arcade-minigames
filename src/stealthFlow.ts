@@ -1,9 +1,17 @@
-import { BOOST_PAYOUT_MULTIPLIER, BOOST_RUNS, CLAW_MACHINE_TICKET_COST } from './sim/config';
+import {
+  BOOST_PAYOUT_MULTIPLIER,
+  BOOST_RUNS,
+  CLAW_MACHINE_TICKET_COST,
+  SODA_BUFF_SECONDS,
+  SODAS,
+} from './sim/config';
 import { JOB_ACTION_LABELS, type PanelTarget } from './sim/jobs';
 import { purseEmpty, purseFor } from './sim/crime';
 import { isContrabandTool } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
-import type { DisguiseId, GameState, PlayerId, PlayerState, ShiftJob, TamperAction, ToolId } from './sim/types';
+import type {
+  DisguiseId, GameState, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
+} from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
 import type { MachineSlotInteractableId } from './world/interactables';
 
@@ -439,6 +447,13 @@ export function jobCompletionToast(job: ShiftJob, cents: number): string {
     case 'unclog_toilet':
       return `Toilet unclogged! +${dollars(cents)}.`;
   }
+}
+
+/** The toast for a Fizz-O-Matic sale. Lucky Lime waits for a play instead of running out. */
+export function sodaSaleToast(soda: SodaId): string {
+  const { name, effect } = SODAS[soda];
+  const lasts = soda === 'lucky_lime' ? '' : ` for ${SODA_BUFF_SECONDS} s`;
+  return `Fizz-O-Matic: ${name}! ${effect}${lasts}.`;
 }
 
 /** The HUD banner while out of funds below quota. */

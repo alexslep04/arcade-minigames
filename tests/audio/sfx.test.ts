@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CLAW_MOTOR_GAIN, SFX_MIN_INTERVAL_MS, SoundManager } from '../../src/audio/sfx';
+import {
+  CLAW_MOTOR_GAIN,
+  JUKEBOX_AUDIBLE_RANGE_M,
+  JUKEBOX_FULL_VOLUME_RANGE_M,
+  JUKEBOX_MAX_GAIN,
+  SFX_MIN_INTERVAL_MS,
+  SoundManager,
+  jukeboxVolume,
+} from '../../src/audio/sfx';
 
 describe('SoundManager', () => {
   afterEach(() => {
@@ -208,7 +216,7 @@ function stubAudio() {
     cancelScheduledValues: vi.fn(),
   });
   const node = () => ({ connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() });
-  const oscillators: Array<ReturnType<typeof node> & { frequency: ReturnType<typeof param> }> = [];
+  const oscillators: Array<ReturnType<typeof node> & { type: string; frequency: ReturnType<typeof param> }> = [];
   const noises: Array<ReturnType<typeof node>> = [];
   const gains: Array<ReturnType<typeof node> & { gain: ReturnType<typeof param> }> = [];
   vi.stubGlobal('AudioContext', vi.fn(function (this: Record<string, unknown>) {
@@ -436,5 +444,95 @@ describe('SoundManager game sound set', () => {
       sfx.playClawMotorStart();
       sfx.playClawMotorStop();
     }).not.toThrow();
+  });
+});
+
+describe('the jukebox tune', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('jukeboxVolume is 1 within 2 m and falls to 0 at 12 m', () => {
+    expect([JUKEBOX_FULL_VOLUME_RANGE_M, JUKEBOX_AUDIBLE_RANGE_M]).toEqual([2, 12]);
+    expect([0, 2, 7, 12, 20].map(jukeboxVolume)).toEqual([1, 1, 0.5, 0, 0]);
+  });
+
+  it('updateJukebox schedules notes ahead at a gain no louder than 0.03, and nothing at 0', () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    sfx.updateJukebox(1);
+    expect(audio.voices()).toBe(0); // Not unlocked yet.
+    sfx.unlock();
+    sfx.updateJukebox(0);
+    expect(audio.voices()).toBe(0);
+
+    const starts = () => audio.oscillators.map((o) => o.start.mock.calls[0][0] as number);
+    sfx.updateJukebox(1);
+    expect(starts()).toEqual([1, 1.25]);
+    // Every frame of two bars: one note each 0.25 s, never more than 0.4 s ahead.
+    for (let frame = 1; frame <= 240; frame++) {
+      audio.clock.currentTime = 1 + frame / 60;
+      sfx.updateJukebox(1);
+      expect(Math.max(...starts())).toBeLessThanOrEqual(audio.clock.currentTime + 0.4 + 1e-9);
+    }
+    starts().forEach((at, i) => expect(at).toBeCloseTo(1 + i * 0.25, 6));
+    expect(audio.oscillators).toHaveLength(18);
+    expect(audio.oscillators.every((o) => o.type === 'triangle')).toBe(true);
+    // An 8-note phrase that repeats.
+    const pitches = audio.oscillators.map((o) => o.frequency.setValueAtTime.mock.calls[0][0]);
+    expect(pitches.slice(8, 16)).toEqual(pitches.slice(0, 8));
+
+    expect(JUKEBOX_MAX_GAIN).toBe(0.03);
+    const peaks = () => audio.gains.slice(1).map((g) => Math.max(...[
+      ...g.gain.setValueAtTime.mock.calls,
+      ...g.gain.linearRampToValueAtTime.mock.calls,
+      ...g.gain.exponentialRampToValueAtTime.mock.calls,
+    ].map(([level]) => level as number)));
+    for (const peak of peaks()) expect(peak).toBeCloseTo(0.03, 9);
+    audio.clock.currentTime = 10;
+    const before = peaks().length;
+    sfx.updateJukebox(0.5);
+    for (const peak of peaks().slice(before)) expect(peak).toBeCloseTo(0.015, 9);
+  });
+
+  it('volume 0 silences the notes already scheduled', () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    sfx.unlock();
+    sfx.updateJukebox(1);
+    audio.clock.currentTime = 1.1;
+    sfx.updateJukebox(0);
+    const lastStop = () => audio.oscillators.map((o) => o.stop.mock.calls.at(-1)![0] as number);
+    expect(audio.oscillators).toHaveLength(2);
+    // The sounding note fades at once; the next one ends before it would start.
+    for (const at of lastStop()) expect(at).toBeLessThanOrEqual(1.15);
+    const stops = audio.oscillators.map((o) => o.stop.mock.calls.length);
+    sfx.updateJukebox(0);
+    expect(audio.oscillators.map((o) => o.stop.mock.calls.length)).toEqual(stops);
+
+    // Back on: it picks up now, not in the past.
+    audio.clock.currentTime = 30;
+    sfx.updateJukebox(1);
+    expect(audio.oscillators.slice(2).map((o) => o.start.mock.calls[0][0])).toEqual([30, 30.25]);
+  });
+
+  it('a stalled frame loop resumes without a burst of late notes, and a muted game schedules none', () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    sfx.unlock();
+    sfx.updateJukebox(1);
+    audio.clock.currentTime = 60;
+    sfx.updateJukebox(1);
+    expect(audio.oscillators.slice(2).map((o) => o.start.mock.calls[0][0])).toEqual([60, 60.25]);
+    sfx.setVolume(0);
+    audio.clock.currentTime = 61;
+    sfx.updateJukebox(1);
+    expect(audio.oscillators).toHaveLength(4);
+  });
+
+  it('is safe without Web Audio', () => {
+    const sfx = new SoundManager();
+    sfx.unlock();
+    expect(() => sfx.updateJukebox(1)).not.toThrow();
   });
 });

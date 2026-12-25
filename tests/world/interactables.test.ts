@@ -325,6 +325,54 @@ describe('the maintenance room supplies (V4B)', () => {
   });
 });
 
+describe('the Fizz-O-Matics and the jukebox (V4B)', () => {
+  const aim = (id: 'vending_1' | 'jukebox', state: GameState) => {
+    const mgr = new InteractableManager();
+    mgr.register(id, boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), state, P);
+  };
+  const withCash = (state: GameState, cashCents: number): GameState =>
+    ({ ...state, players: { ...state.players, [P]: { ...state.players[P], cashCents } } });
+  const preShift = (state: GameState): GameState => ({ ...state, phase: 'pre_shift' });
+
+  it('vending prompts by phase, stock, cash and a carried crate', () => {
+    const id = 'vending_1';
+    const reads = (prompt: string, actionable: boolean) => ({ id, prompt, actionable });
+    const buy = reads('[E] Fizz-O-Matic — $0.50', true);
+    const soldOut = reads('Fizz-O-Matic — SOLD OUT', false);
+    expect(aim(id, preShift(shift([['restock_vending', 1]]))))
+      .toEqual(reads('Fizz-O-Matic — Opens when your shift starts', false));
+    expect(aim(id, withCash(shift([]), 50))).toEqual(buy);
+    expect(aim(id, withCash(shift([]), 49))).toEqual(reads('Fizz-O-Matic — $0.50 (Not enough cash)', false));
+    // Another machine's job leaves this one in stock.
+    expect(aim(id, shift([['restock_vending', 0]]))).toEqual(buy);
+    expect(aim(id, shift([['restock_vending', 1]]))).toEqual(soldOut);
+    expect(aim(id, withCash(shift([['restock_vending', 1]]), 0))).toEqual(soldOut);
+    // A crate taken for any machine restocks this one; another job's item does not.
+    const crate = dispatch(shift([['restock_vending', 0], ['restock_vending', 1]]),
+      { type: 'JOB_TAKE_ITEM', playerId: P, jobId: 'job_0' });
+    expect(aim(id, crate)).toEqual(reads('[E] Restock Fizz-O-Matic (Job)', true));
+    const soap = dispatch(shift([['refill_soap', 0], ['restock_vending', 1]]),
+      { type: 'JOB_TAKE_ITEM', playerId: P, jobId: 'job_0' });
+    expect(aim(id, soap)).toEqual(soldOut);
+  });
+
+  it('jukebox prompts', () => {
+    const id = 'jukebox';
+    const playing = { id, prompt: 'Jukebox — Now Playing', actionable: false };
+    const broken = shift([['repair_jukebox', 0]]);
+    expect(aim(id, shift([]))).toEqual(playing);
+    expect(aim(id, preShift(broken))).toEqual(playing);
+    expect(aim(id, broken))
+      .toEqual({ id, prompt: '[Hold F] Repair Jukebox (Job) — Needs the Jukebox Key', actionable: false });
+    expect(aim(id, shift([['repair_jukebox', 0]], 'toolkit')))
+      .toEqual({ id, prompt: '[Hold F] Repair Jukebox (Job) — Needs the Jukebox Key', actionable: false });
+    const ready = shift([['repair_jukebox', 0]], 'jukeboxKey');
+    expect(aim(id, ready)).toEqual({ id, prompt: '[Hold F] Repair Jukebox (Job)', actionable: true });
+    expect(aim(id, dispatch(ready, { type: 'JOB_COMPLETE', playerId: P, jobId: 'job_0' }))).toEqual(playing);
+  });
+});
+
 describe('the Lost & Found bin and the Prize Counter (V3C2)', () => {
   const aim = (id: 'lost_and_found' | 'prize_counter', state: GameState) => {
     const mgr = new InteractableManager();

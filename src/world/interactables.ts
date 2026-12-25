@@ -8,6 +8,7 @@ import {
   LOCAL_PLAYER_ID,
   MACHINES,
   ROULETTE_CONFIG,
+  VENDING_PRICE_CENTS,
   WALLET_RETURN_TICKETS,
 } from '../sim/config';
 import {
@@ -28,7 +29,10 @@ import {
   missingRequirement,
   type ItemJobType,
 } from '../sim/equipment';
+import { isVendingSoldOut } from '../sim/vending';
 import { jammedClawPrompt } from '../stealthFlow';
+import type { VendingId } from './jobSpots';
+import { parseVendingId } from './vendingMachines';
 import type {
   DiceBetTarget,
   GameState,
@@ -133,6 +137,8 @@ export type InteractableId =
   | 'maintenance_fridge'
   | 'soap_shelf'
   | 'garbage_disposal'
+  | VendingId
+  | 'jukebox'
   | ToolSpotId;
 
 export interface InteractableHit {
@@ -716,6 +722,33 @@ export class InteractableManager {
       return reason
         ? { id, prompt: `[E] Pick up glass (Job) — ${reason}`, actionable: false }
         : { id, prompt: '[E] Pick up glass (Job)', actionable: true };
+    }
+
+    const machine = parseVendingId(id);
+    if (machine !== null) {
+      if (state.phase !== 'shift') {
+        return { id, prompt: 'Fizz-O-Matic — Opens when your shift starts', actionable: false };
+      }
+      if (isVendingSoldOut(state, machine)) {
+        return heldItem(state, playerId)?.kind === JOB_ITEM_KIND.restock_vending
+          ? { id, prompt: '[E] Restock Fizz-O-Matic (Job)', actionable: true }
+          : { id, prompt: 'Fizz-O-Matic — SOLD OUT', actionable: false };
+      }
+      const price = `Fizz-O-Matic — ${formatDollars(VENDING_PRICE_CENTS)}`;
+      return (state.players[playerId]?.cashCents ?? 0) >= VENDING_PRICE_CENTS
+        ? { id, prompt: `[E] ${price}`, actionable: true }
+        : { id, prompt: `${price} (Not enough cash)`, actionable: false };
+    }
+
+    if (id === 'jukebox') {
+      if (state.phase !== 'shift' || openJobTargets(state, 'repair_jukebox').length === 0) {
+        return { id, prompt: 'Jukebox — Now Playing', actionable: false };
+      }
+      const staff = state.players[playerId]?.staff;
+      const missing = staff ? missingRequirement(staff, 'jukebox') : 'Needs the Jukebox Key';
+      return missing
+        ? { id, prompt: `[Hold F] Repair Jukebox (Job) — ${missing}`, actionable: false }
+        : { id, prompt: '[Hold F] Repair Jukebox (Job)', actionable: true };
     }
 
     if (id === 'loan_shark') {

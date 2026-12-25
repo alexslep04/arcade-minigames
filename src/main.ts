@@ -6,7 +6,7 @@ import { PlinkoView } from './minigames/plinkoView';
 import { MonteView } from './minigames/monteView';
 import { ScratchOffView } from './minigames/scratchOffView';
 
-import { SoundManager } from './audio/sfx';
+import { SoundManager, jukeboxVolume } from './audio/sfx';
 import { AirHockeyMinigame } from './minigames/airHockey';
 import { AsteroidsMinigame } from './minigames/asteroids';
 import { BaccaratView } from './minigames/baccaratView';
@@ -60,11 +60,13 @@ import {
   isJammedClaw,
   isLegitimateAction,
   jobsDoneCount,
+  openJobTargets,
   panelEntries,
   type PanelActionKind,
   type PanelTarget,
 } from './sim/jobs';
 import { getRouletteColor } from './sim/roulette';
+import { soldOutMachines } from './sim/vending';
 import { disguiseCarryRefusal, DISGUISES, wearableDisguises } from './sim/wardrobe';
 import { createCabinetStatusSelector } from './world/cabinetStatus';
 import { pocketAreaAt } from './world/areas';
@@ -153,6 +155,7 @@ import {
   liveArmedEntry,
   panelTargetFor,
   tamperOutcome,
+  sodaSaleToast,
   tamperSuccessToast,
   type ClockOutWarnedAt,
   type StealthOverlay,
@@ -201,6 +204,8 @@ import {
 } from './world/interactables';
 import { NpcManager, type NpcCasinoContext, type NpcRestroomContext } from './world/npcs';
 import { SeatOccupancy } from './world/casinoSeats';
+import { JUKEBOX_SPOT } from './world/jobSpots';
+import { parseVendingId } from './world/vendingMachines';
 import { STALL_DOOR_PLAYER_CLEAR_M, StallOccupancy, type StallDoorId } from './world/restroomTraffic';
 import { RouletteTable3D } from './world/rouletteTable3d';
 import { ArcadeWorld, isGuardOpenableDoor } from './world/scene';
@@ -323,6 +328,33 @@ export function lobbyCounterAction(
   if (id === 'prize_counter') return phase === 'pre_shift' ? 'open_shop' : null;
   return phase === 'shift' ? 'return_wallet' : null;
 }
+
+/** What E does at a Fizz-O-Matic: one soda and its toast, or the buzzer when the sale is refused. */
+export function buySoda(machine: number, deps: {
+  getState(): GameState;
+  applyAction(action: Action): GameState;
+  toast(message: string, durationMs?: number): void;
+  sound: Pick<SoundManager, 'playCoinInsert' | 'playWrong'>;
+}): void {
+  const before = deps.getState();
+  const after = deps.applyAction({ type: 'VEND_BUY', playerId: LOCAL_PLAYER_ID, machine });
+  const bought = after.players[LOCAL_PLAYER_ID]?.barBuffs.vending;
+  if (after === before || !bought) {
+    deps.sound.playWrong();
+    return;
+  }
+  deps.sound.playCoinInsert();
+  deps.toast(sodaSaleToast(bought.soda), 3500);
+}
+
+/** How loud the jukebox plays: by distance, and silent when broken, paused, on the title or on the report. */
+export function jukeboxTuneVolume(mode: AppMode, broken: boolean, distanceM: number): number {
+  const silent = broken || mode === 'pause' || mode === 'title' || mode === 'report';
+  return silent ? 0 : jukeboxVolume(distanceM);
+}
+
+/** Every Fizz-O-Matic in stock, as shown outside a shift. */
+const NONE_SOLD_OUT: readonly boolean[] = [];
 
 const dollars = (cents: number) => `$${(Math.abs(cents) / 100).toFixed(2)}`;
 
@@ -2532,6 +2564,17 @@ async function bootstrap(): Promise<void> {
     // Spills, glasses and handing a full set to the bartender (a spill's hold fills in the tick).
     if (jobActions.interact(hitId)) return;
 
+    const vendingMachine = parseVendingId(hitId);
+    if (vendingMachine !== null) {
+      buySoda(vendingMachine, {
+        getState: () => state,
+        applyAction,
+        toast: (message, durationMs) => hud.showToast(message, durationMs),
+        sound,
+      });
+      return;
+    }
+
     if (isClawMachineId(hitId)) {
       if (state.phase !== 'shift') return;
       // A jammed claw cannot be played: a tap opens its panel.
@@ -3237,6 +3280,11 @@ async function bootstrap(): Promise<void> {
       world.setCabinetStatus(status.cabinets);
       world.setClawStatus(status.jammedClaws, status.clawJobTargets);
       world.setJobProps(state.jobs);
+      // Outside a shift the prompts say nothing is broken, so nothing looks it.
+      const inShift = state.phase === 'shift';
+      const jukeboxBroken = inShift && openJobTargets(state, 'repair_jukebox').length > 0;
+      world.setVendingSoldOut(inShift ? soldOutMachines(state) : NONE_SOLD_OUT);
+      world.setJukeboxBroken(jukeboxBroken);
       world.updateScavengeSpots(dt, state);
       const localPlayer = state.players[LOCAL_PLAYER_ID];
       if (localPlayer) world.setToolSpots(localPlayer.staff, localPlayer.locker.tool);
@@ -3259,10 +3307,14 @@ async function bootstrap(): Promise<void> {
         { espressoActive, paused: mode === 'pause' || mode === 'title' },
       );
 
+      const eye = world.getCamera().position;
+      sound.updateJukebox(jukeboxTuneVolume(
+        mode, jukeboxBroken, Math.hypot(eye.x - JUKEBOX_SPOT.x, eye.z - JUKEBOX_SPOT.z),
+      ));
+
       // Guards run only while walking a shift, at the cabinet panel or in Dez's
       // window; other overlays and modals pause them. A catch opens the
       // shakedown and leaves walking mode, closing the overlay first.
-      const eye = world.getCamera().position;
       const guardsLive = !!guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift';
       if (guards && guardsLive) {
         guards.update(dt, eye, isOutfitWanted());
