@@ -94,7 +94,7 @@ import {
   workTargetFor,
   type PromptLine,
 } from './cabinetActions';
-import { TOOL_LABELS, carriedTools } from './sim/equipment';
+import { TOOL_LABELS } from './sim/equipment';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -1528,7 +1528,7 @@ async function bootstrap(): Promise<void> {
     const cashBefore = player.cashCents;
     const ticketsBefore = state.tickets;
     const jobCashBefore = player.staff.jobCashCents;
-    const toolsBefore = carriedTools(player.staff);
+    const toolsBefore = player.staff.heldTool ? [player.staff.heldTool] : [];
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
     if (!caught?.crime.shakedownActive) {
@@ -2397,7 +2397,7 @@ async function bootstrap(): Promise<void> {
     if (isToolSpotId(hitId)) {
       if (state.phase !== 'shift') return;
       const tool = toolSpotTool(hitId);
-      const carried = state.players[LOCAL_PLAYER_ID]?.staff[tool] ?? false;
+      const carried = state.players[LOCAL_PLAYER_ID]?.staff.heldTool === tool;
       const before = state;
       const after = applyAction({ type: carried ? 'RETURN_TOOL' : 'TAKE_TOOL', playerId: LOCAL_PLAYER_ID, tool });
       if (after === before) return;
@@ -2454,10 +2454,10 @@ async function bootstrap(): Promise<void> {
           state.tickets >= state.quota ||
           isBankrupt(state, LOCAL_PLAYER_ID)
         ) {
-          const staff = state.players[LOCAL_PLAYER_ID]?.staff;
+          const player = state.players[LOCAL_PLAYER_ID];
           const confirm = clockOutConfirm(
-            staff?.jobCashCents ?? 0,
-            finedEquipment(state.tickets, state.quota, staff),
+            player?.staff.jobCashCents ?? 0,
+            finedEquipment(state.tickets, state.quota, player),
             clockOutWarnedAt,
             performance.now(),
           );

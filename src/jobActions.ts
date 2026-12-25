@@ -5,7 +5,7 @@
  */
 import type { WorkTarget } from './cabinetActions';
 import { GLASSES_PER_JOB, JOB_REWARD_TICKETS, LOCAL_PLAYER_ID } from './sim/config';
-import { missingRequirement } from './sim/equipment';
+import { glassBlockedReason, missingRequirement } from './sim/equipment';
 import { isLegitimateAction, type PanelTarget } from './sim/jobs';
 import type { Action, GameState, Rng, ShiftJob } from './sim/types';
 import {
@@ -106,7 +106,9 @@ export class JobActions {
       const job = this.openJob(
         (j) => j.type === 'collect_glasses' && j.target === glass.set && j.progress < GLASSES_PER_JOB,
       );
-      if (job && this.deps.pickGlass(job.id, glass.index)) {
+      // Checked before the prop leaves its table: the sim would refuse, but the glass would be gone.
+      const free = job && glassBlockedReason(this.deps.getState(), LOCAL_PLAYER_ID, job.id) === null;
+      if (job && free && this.deps.pickGlass(job.id, glass.index)) {
         this.deps.applyAction({ type: 'JOB_PICK_GLASS', playerId: LOCAL_PLAYER_ID, jobId: job.id });
         this.deps.sound.playUiClick();
       }

@@ -16,11 +16,11 @@ import {
   isGuardOpenableDoor,
 } from '../../src/world/scene';
 import { buildArcade, type StaticBox } from './buildArcade';
-import { withTools } from '../sim/testHelpers';
+import { withTool } from '../sim/testHelpers';
 import { createMock2dDocument } from './mock2d';
 
-function shiftState(tools: ToolId[] = []): GameState {
-  return withTools(dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P }), P, tools);
+function shiftState(tool: ToolId | null = null): GameState {
+  return withTool(dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P }), P, tool);
 }
 
 function aimFrom(eye: THREE.Vector3, target: THREE.Vector3): THREE.PerspectiveCamera {
@@ -210,18 +210,18 @@ describe('maintenance closet annex (V3B2)', () => {
         expect(item, tool).toBeDefined();
         return [tool, item!];
       })) as Record<ToolId, THREE.Object3D>;
-      const staff = (tools: ToolId[]) => shiftState(tools).players[P].staff;
-      populated.toolSpots.sync(staff([]));
+      const staff = (tool: ToolId | null) => shiftState(tool).players[P].staff;
+      populated.toolSpots.sync(staff(null));
       for (const tool of TOOL_IDS) expect(items[tool].visible, tool).toBe(true);
-      populated.toolSpots.sync(staff(['toolkit', 'cabinetKey']));
+      populated.toolSpots.sync(staff('toolkit'));
       expect(items.toolkit.visible).toBe(false);
-      expect(items.cabinetKey.visible).toBe(false);
+      expect(items.cabinetKey.visible).toBe(true);
       expect(items.mop.visible).toBe(true);
       expect(items.skimmer.visible).toBe(true);
 
       // An unchanged sync never writes visible (a hand-set value survives it).
       items.mop.visible = false;
-      populated.toolSpots.sync(staff(['toolkit', 'cabinetKey']));
+      populated.toolSpots.sync(staff('toolkit'));
       expect(items.mop.visible).toBe(false);
     } finally {
       mock.restore();

@@ -2487,10 +2487,14 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       expect(aim(spill, [spill.x, spill.z - 1.5])).toEqual(
         { id: 'spill_0', prompt: '[Hold F] Mop spill (Job) — Needs the Mop', actionable: false });
       const player = state.players[LOCAL_PLAYER_ID];
-      state.players = { ...state.players, [LOCAL_PLAYER_ID]: { ...player, staff: { ...player.staff, mop: true } } };
+      state.players = { ...state.players, [LOCAL_PLAYER_ID]: { ...player, staff: { ...player.staff, heldTool: 'mop' as const } } };
       expect(aim(spill, [spill.x, spill.z - 1.5])).toEqual(
         { id: 'spill_0', prompt: '[Hold F] Mop spill (Job)', actionable: true });
-      expect(aim({ ...glass, y: glass.y + 0.06 }, [glass.x, glass.z - 1.4])).toEqual(
+      const aimGlass = () => aim({ ...glass, y: glass.y + 0.06 }, [glass.x, glass.z - 1.4]);
+      expect(aimGlass()).toEqual(
+        { id: 'glass_0_1', prompt: '[E] Pick up glass (Job) — Put back the Mop first', actionable: false });
+      state.players = { ...state.players, [LOCAL_PLAYER_ID]: player };
+      expect(aimGlass()).toEqual(
         { id: 'glass_0_1', prompt: '[E] Pick up glass (Job)', actionable: true });
       expect(trayAim()).toEqual({ id: 'glasses_return', prompt: 'Return glasses here (0/3)', actionable: false });
 

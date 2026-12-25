@@ -9,7 +9,7 @@ import {
   isToolSpotId,
   toolSpotPrompt,
 } from '../../src/world/interactables';
-import { withTools } from '../sim/testHelpers';
+import { withTool } from '../sim/testHelpers';
 
 function cameraAtOrigin(): THREE.PerspectiveCamera {
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
@@ -26,9 +26,9 @@ function boxAtOrigin(): THREE.Mesh {
 }
 
 /** A shift with only these jobs and cabinet 2 broken. */
-function shift(specs: Array<[JobType, number]>, tools: ToolId[] = []): GameState {
+function shift(specs: Array<[JobType, number]>, tool: ToolId | null = null): GameState {
   let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
-  state = withTools(state, P, tools);
+  state = withTool(state, P, tool);
   return {
     ...state,
     jobs: {
@@ -54,13 +54,16 @@ describe('InteractableManager V3B2 equipment prompts', () => {
     const mgr = new InteractableManager();
     mgr.registerMachineSlot('cabinet_2', 'snake', boxAtOrigin());
     const aim = (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
-    const bare = shift([['repair', 2]], ['toolkit']);
+    const bare = shift([['repair', 2]], 'mop');
 
     const locked = aim(bare);
     expect(locked?.id).toBe('cabinet_2');
     expect(locked?.prompt).toMatch(/^OUT OF ORDER/);
     expect(locked?.actionable).toBe(false);
-    expect(aim(withTools(bare, P, ['cabinetKey']))?.actionable).toBe(true);
+    for (const tool of ['cabinetKey', 'toolkit', 'skimmer'] as const) {
+      const mopBack = dispatch(bare, { type: 'RETURN_TOOL', playerId: P, tool: 'mop' });
+      expect(aim(withTool(mopBack, P, tool))?.actionable, tool).toBe(true);
+    }
     expect(aim(withOverrideCards(bare, 1))?.actionable).toBe(true);
   });
 
@@ -69,11 +72,11 @@ describe('InteractableManager V3B2 equipment prompts', () => {
     mgr.register('claw_machine_1', boxAtOrigin());
     const aim = (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
 
-    expect(aim(shift([['unjam_claw', 1]], ['cabinetKey']))).toEqual({
+    expect(aim(shift([['unjam_claw', 1]], 'cabinetKey'))).toEqual({
       id: 'claw_machine_1', prompt: 'JAMMED · [Hold F] Unjam (Job) — Needs the Toolkit', actionable: false,
     });
-    expect(aim(shift([['unjam_claw', 1]]))?.prompt).toBe('JAMMED · [Hold F] Unjam (Job) — Needs the Cabinet Key');
-    expect(aim(shift([['unjam_claw', 1]], ['cabinetKey', 'toolkit']))).toEqual({
+    expect(aim(shift([['unjam_claw', 1]]))?.prompt).toBe('JAMMED · [Hold F] Unjam (Job) — Needs the Toolkit');
+    expect(aim(shift([['unjam_claw', 1]], 'toolkit'))).toEqual({
       id: 'claw_machine_1', prompt: 'JAMMED · [Hold F] Unjam (Job)', actionable: true,
     });
   });
@@ -163,7 +166,51 @@ describe('tool spot prompts (V3B2)', () => {
     mgr.register('tool_spot_mop', boxAtOrigin());
     const aim = (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
     expect(aim(shift([]))).toEqual({ id: 'tool_spot_mop', prompt: '[E] Take Mop', actionable: true });
-    expect(aim(shift([], ['mop']))).toEqual({ id: 'tool_spot_mop', prompt: '[E] Return Mop', actionable: true });
+    expect(aim(shift([], 'mop'))).toEqual({ id: 'tool_spot_mop', prompt: '[E] Return Mop', actionable: true });
     expect(aim(createInitialState(() => 0.5))?.actionable).toBe(false);
+  });
+});
+
+describe('one job item at a time (V3C)', () => {
+  const spot = (tool: ToolId) => {
+    const mgr = new InteractableManager();
+    mgr.register(`tool_spot_${tool}`, boxAtOrigin());
+    return (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
+  };
+  const withCoins = (): GameState => {
+    const state = shift([['collect_coins', 5]], 'cabinetKey');
+    return dispatch(state, { type: 'JOB_COLLECT_COIN_BOX', playerId: P, jobId: 'job_0' });
+  };
+  const holdingGlass = (): GameState =>
+    dispatch(shift([['collect_glasses', 0]]), { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
+
+  it('a full-hands tool spot says why and is not actionable', () => {
+    expect(spot('toolkit')(shift([], 'mop'))).toEqual(
+      { id: 'tool_spot_toolkit', prompt: '[E] Take Toolkit — Put back the Mop first', actionable: false });
+    expect(spot('mop')(holdingGlass())).toEqual(
+      { id: 'tool_spot_mop', prompt: '[E] Take Mop — Return the glasses first', actionable: false });
+    expect(spot('mop')(withCoins())).toEqual(
+      { id: 'tool_spot_mop', prompt: '[E] Take Mop — Hand the coins to the manager first', actionable: false });
+  });
+
+  it('the key hook refuses the key while it has coins', () => {
+    expect(spot('cabinetKey')(withCoins())).toEqual({
+      id: 'tool_spot_cabinetKey',
+      prompt: '[E] Return Cabinet Key — Hand the coins to the manager first',
+      actionable: false,
+    });
+  });
+
+  it('a glass with full hands says why', () => {
+    const mgr = new InteractableManager();
+    mgr.register('glass_0_0', boxAtOrigin());
+    const aim = (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
+    expect(aim(shift([['collect_glasses', 0]], 'mop'))).toEqual(
+      { id: 'glass_0_0', prompt: '[E] Pick up glass (Job) — Put back the Mop first', actionable: false });
+    expect(aim(holdingGlass())).toEqual(
+      { id: 'glass_0_0', prompt: '[E] Pick up glass (Job)', actionable: true });
+    const otherSet = dispatch(shift([['collect_glasses', 1], ['collect_glasses', 0]]),
+      { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
+    expect(aim(otherSet)?.prompt).toBe('[E] Pick up glass (Job) — Return the glasses first');
   });
 });

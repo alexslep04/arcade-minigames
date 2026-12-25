@@ -16,7 +16,7 @@ import {
   PANEL_HOLD_SECONDS,
   SPILL_SPOT_COUNT,
 } from './config';
-import { missingRequirement, type GatedAction } from './equipment';
+import { glassBlockedReason, missingRequirement, type GatedAction } from './equipment';
 import type {
   Action,
   GameState,
@@ -319,6 +319,7 @@ export function applyJob(state: GameState, action: JobAction): GameState {
 
   if (action.type === 'JOB_PICK_GLASS') {
     if (job.type !== 'collect_glasses' || job.progress >= GLASSES_PER_JOB) return state;
+    if (glassBlockedReason(state, playerId, job.id) !== null) return state;
     const list = state.jobs.list.map((j) => (isThis(j) ? { ...j, progress: j.progress + 1 } : j));
     return { ...state, jobs: { ...state.jobs, list } };
   }

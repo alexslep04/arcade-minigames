@@ -1,3 +1,4 @@
+import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS } from '../sim/equipment';
 import { ALL_MACHINE_IDS, MACHINES } from '../sim/config';
 import type { GameState, PlayerId, ShiftReport } from '../sim/types';
 
@@ -284,11 +285,11 @@ export class ShiftReportModal {
       jobsRemarks.push(managerLine);
     }
 
-    if (report.equipmentFineCents > 0) {
+    for (const tool of report.unreturnedTools) {
       const fineLine = doc.createElement('p');
       fineLine.className = 'report-remark';
       fineLine.textContent =
-        `Missing equipment fine: \u2212${formatCash(report.equipmentFineCents)}`;
+        `${TOOL_LABELS[tool]} not returned: \u2212${formatCash(MISSING_EQUIPMENT_FINE_CENTS)} from your next shift's starting cash`;
       jobsRemarks.push(fineLine);
     }
 

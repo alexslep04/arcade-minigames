@@ -24,8 +24,8 @@ import {
   panelEntries,
   type PanelActionKind,
 } from '../../src/sim/jobs';
-import type { GameState, JobStatus, JobType, PlayerState, ShiftJob } from '../../src/sim/types';
-import { withTools } from './testHelpers';
+import type { GameState, JobStatus, JobType, PlayerState, ShiftJob, ToolId } from '../../src/sim/types';
+import { withTool } from './testHelpers';
 
 const playerId = LOCAL_PLAYER_ID;
 
@@ -54,8 +54,10 @@ function shift(list: ShiftJob[] = STANDARD, overrides: Partial<GameState> = {}):
     jobs: { list, bonusAwarded: false, previousRepairSlots: [] },
     ...overrides,
   };
-  return withTools(state, playerId, ['cabinetKey', 'toolkit', 'mop', 'skimmer']);
+  return state;
 }
+
+const holding = (s: GameState, tool: ToolId) => withTool(s, playerId, tool);
 
 const me = (state: GameState): PlayerState => state.players[playerId];
 
@@ -176,7 +178,7 @@ describe('job actions', () => {
   it('pays a repair once and unbreaks the cabinet', () => {
     const state = shift(STANDARD, { tickets: 10, totalTicketsEarned: 5 });
     expect(state.cabinets.broken[3]).toBe(true);
-    const done = complete(state, 'job_0');
+    const done = complete(holding(state, 'toolkit'), 'job_0');
     expect(done.tickets).toBe(70);
     expect(done.totalTicketsEarned).toBe(65);
     expect(me(done).shiftStats.ticketsEarned).toBe(60);
@@ -187,14 +189,14 @@ describe('job actions', () => {
 
   it('pays spill and claw jobs', () => {
     const state = shift([job(0, 'clean_spill', 5), job(1, 'unjam_claw', 1), job(2, 'repair', 3)]);
-    expect(complete(state, 'job_0').tickets).toBe(30);
-    const unjammed = complete(state, 'job_1');
+    expect(complete(holding(state, 'mop'), 'job_0').tickets).toBe(30);
+    const unjammed = complete(holding(state, 'toolkit'), 'job_1');
     expect(unjammed.tickets).toBe(40);
     expect(isJammedClaw(unjammed, 1)).toBe(false);
   });
 
   it('ignores unknown, collect-type, wrong-phase and escorted completions', () => {
-    const state = shift();
+    const state = holding(shift(), 'toolkit');
     expect(complete(state, 'job_9')).toBe(state);
     expect(complete(state, 'job_1')).toBe(state);
     expect(dispatch(state, { type: 'JOB_COMPLETE', playerId: 'nobody', jobId: 'job_0' })).toBe(state);
@@ -210,7 +212,7 @@ describe('job actions', () => {
   });
 
   it('collects the box as job cash and pays on delivery without keeping the cash', () => {
-    const state = shift();
+    const state = holding(shift(), 'cabinetKey');
     expect(deliver(state)).toBe(state);
     const carrying = collect(state, 'job_1');
     expect(me(carrying).staff.jobCashCents).toBe(200);
@@ -229,7 +231,7 @@ describe('job actions', () => {
   });
 
   it('delivers two carried boxes together', () => {
-    const state = shift([job(0, 'collect_coins', 7), job(1, 'collect_coins', 8)]);
+    const state = holding(shift([job(0, 'collect_coins', 7), job(1, 'collect_coins', 8)]), 'cabinetKey');
     const delivered = deliver(collect(collect(state, 'job_0'), 'job_1'));
     expect(delivered.jobs.list.map((j) => j.status)).toEqual(['done', 'done']);
     expect(delivered.tickets).toBe(40 + 40 + 150);
@@ -258,7 +260,7 @@ describe('all-jobs bonus', () => {
   ]);
 
   it('pays tickets and one Override Card with the last job, once', () => {
-    const state = nearly();
+    const state = holding(nearly(), 'mop');
     const done = complete(state, 'job_3');
     expect(done.tickets).toBe(30 + 150);
     expect(done.totalTicketsEarned).toBe(180);
@@ -270,14 +272,14 @@ describe('all-jobs bonus', () => {
   });
 
   it('is not paid again when already awarded', () => {
-    const state = nearly();
+    const state = holding(nearly(), 'mop');
     const done = complete({ ...state, jobs: { ...state.jobs, bonusAwarded: true } }, 'job_3');
     expect(done.tickets).toBe(30);
     expect(me(done).staff.overrideCards).toBe(0);
   });
 
   it('can be completed by a delivery', () => {
-    const state = shift([job(0, 'repair', 3, 'done'), job(1, 'collect_coins', 7)]);
+    const state = holding(shift([job(0, 'repair', 3, 'done'), job(1, 'collect_coins', 7)]), 'cabinetKey');
     const done = deliver(collect(state, 'job_1'));
     expect(done.tickets).toBe(190);
     expect(me(done).staff.overrideCards).toBe(1);
@@ -290,7 +292,7 @@ describe('undelivered, confiscated and skimmed boxes', () => {
       job(0, 'repair', 3, 'done'), job(1, 'collect_coins', 7),
       job(2, 'unjam_claw', 1, 'done'), job(3, 'clean_spill', 0, 'done'),
     ], { tickets });
-    const ended = expire(collect(state, 'job_1'));
+    const ended = expire(collect(holding(state, 'cabinetKey'), 'job_1'));
     expect(ended.jobs.list[1].status).toBe('failed');
     expect(ended.jobs.bonusAwarded).toBe(false);
     expect(me(ended).staff.overrideCards).toBe(0);
@@ -302,13 +304,13 @@ describe('undelivered, confiscated and skimmed boxes', () => {
 
   it('fails a carried job on clock out', () => {
     const state = shift(STANDARD, { tickets: 10000 });
-    const ended = dispatch(collect(state, 'job_1'), { type: 'CLOCK_OUT', playerId });
+    const ended = dispatch(collect(holding(state, 'cabinetKey'), 'job_1'), { type: 'CLOCK_OUT', playerId });
     expect(ended.jobs.list[1].status).toBe('failed');
     expect(ended.lastReport?.jobCashPocketedCents).toBe(200);
   });
 
   it('shakedown begin takes the job cash and fails the carried job', () => {
-    let state = collect(shift(), 'job_1');
+    let state = collect(holding(shift(), 'cabinetKey'), 'job_1');
     state = dispatch(state, { type: 'MARK_OUTFIT_WANTED', playerId });
     const caught = dispatch(state, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId });
     expect(me(caught).staff.jobCashCents).toBe(0);
@@ -317,17 +319,20 @@ describe('undelivered, confiscated and skimmed boxes', () => {
   });
 
   it('skimming an open collect target takes the box as stolen cash and fails the job', () => {
-    const state = shift();
+    const state = holding(shift(), 'skimmer');
     const skim = (s: GameState, slotIndex: number) =>
       dispatch(s, { type: 'CABINET_TAMPER', playerId, slotIndex, tamper: 'skim' });
     const skimmed = skim(state, 7);
     expect(me(skimmed).crime.stolenCashCents).toBe(200);
     expect(me(skimmed).cashCents).toBe(me(state).cashCents + 200);
     expect(skimmed.jobs.list[1].status).toBe('failed');
-    expect(collect(skimmed, 'job_1')).toBe(skimmed);
+    const keyHeld = holding(dispatch(skimmed, { type: 'RETURN_TOOL', playerId, tool: 'skimmer' }), 'cabinetKey');
+    expect(collect(keyHeld, 'job_1')).toBe(keyHeld);
     expect(skim(state, 8).jobs).toBe(state.jobs);
-    const pulled = dispatch(state, { type: 'CABINET_TAMPER', playerId, slotIndex: 7, tamper: 'pull' });
-    expect(pulled.jobs).toBe(state.jobs);
+    const withKey = holding(shift(), 'cabinetKey');
+    const pulled = dispatch(withKey, { type: 'CABINET_TAMPER', playerId, slotIndex: 7, tamper: 'pull' });
+    expect(pulled).not.toBe(withKey);
+    expect(pulled.jobs).toBe(withKey.jobs);
   });
 });
 
@@ -371,7 +376,7 @@ describe('panelEntries', () => {
   });
 
   it('disables boost and wipe without a card', () => {
-    const [, , , boost, wipe] = cabinet(shift(), 7);
+    const [, , , boost, wipe] = cabinet(holding(shift(), 'toolkit'), 7);
     for (const entry of [boost, wipe]) {
       expect(entry.enabled).toBe(false);
       expect(entry.reason).toBe('Needs an Override Card');
@@ -387,23 +392,28 @@ describe('panelEntries', () => {
       ...base,
       cabinets: { ...base.cabinets, boostRunsLeft: boosted, coinBoxCents, hopperPulledTickets },
     };
-    expect(cabinet(state, 8).map((e) => [e.kind, e.enabled, e.reason])).toEqual([
-      ['skim', false, 'Coin box is empty'],
-      ['pull', false, 'Hopper limit reached'],
-      ['boost', false, 'Already boosted'],
-      ['wipe', false, 'Already at the house record'],
-    ]);
-    const noCards = cabinet(withStaff(state, { overrideCards: 0 }), 8);
+    // Each action is judged with the one tool it needs in hand.
+    const needs = [
+      ['skim', 'skimmer', 'Coin box is empty'],
+      ['pull', 'cabinetKey', 'Hopper limit reached'],
+      ['boost', 'toolkit', 'Already boosted'],
+      ['wipe', 'toolkit', 'Already at the house record'],
+    ] as const;
+    for (const [kind, tool, reason] of needs) {
+      expect(cabinet(holding(state, tool), 8).find((e) => e.kind === kind), kind)
+        .toMatchObject({ enabled: false, reason });
+    }
+    const noCards = cabinet(withStaff(holding(state, 'toolkit'), { overrideCards: 0 }), 8);
     expect(noCards[2].reason).toBe('Needs an Override Card');
     expect(noCards[3].reason).toBe('Needs an Override Card');
     const raised: GameState = {
       ...state, cabinetRecords: state.cabinetRecords.map((v, i) => (i === 8 ? 95 : v)),
     };
-    expect(cabinet(raised, 8)[3]).toMatchObject({ enabled: true, reason: null });
+    expect(cabinet(holding(raised, 'toolkit'), 8)[3]).toMatchObject({ enabled: true, reason: null });
   });
 
   it('lists repair first on a broken repair target only', () => {
-    const state = shift();
+    const state = holding(shift(), 'toolkit');
     expect(cabinet(state, 3)[0]).toEqual({
       kind: 'repair', label: 'Repair (Job)', enabled: true, reason: null,
       legitimate: true, holdSeconds: 10,
@@ -413,7 +423,7 @@ describe('panelEntries', () => {
   });
 
   it('offers only unjam on the jammed target claw', () => {
-    const state = shift();
+    const state = holding(shift(), 'toolkit');
     expect(claw(state, 0)).toEqual([]);
     expect(claw(state, 1)).toEqual([{
       kind: 'unjam', label: 'Unjam (Job)', enabled: true, reason: null,

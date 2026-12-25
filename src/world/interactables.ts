@@ -15,7 +15,15 @@ import {
   isNextArcadePlayFree,
 } from '../sim/engine';
 import { isJammedClaw } from '../sim/jobs';
-import { TOOL_IDS, TOOL_LABELS, canOpenPanel, missingRequirement } from '../sim/equipment';
+import {
+  TOOL_IDS,
+  TOOL_LABELS,
+  canOpenPanel,
+  glassBlockedReason,
+  handsFullReason,
+  missingRequirement,
+  returnBlockedReason,
+} from '../sim/equipment';
 import { jammedClawPrompt } from '../stealthFlow';
 import type {
   DiceBetTarget,
@@ -614,7 +622,14 @@ export class InteractableManager {
     }
 
     if (isGlassId(id)) {
-      return { id, prompt: '[E] Pick up glass (Job)', actionable: true };
+      const set = parseGlassId(id)?.set;
+      const job = state.jobs.list.find(
+        (j) => j.type === 'collect_glasses' && j.target === set && j.status === 'open',
+      );
+      const reason = job ? glassBlockedReason(state, playerId, job.id) : null;
+      return reason
+        ? { id, prompt: `[E] Pick up glass (Job) — ${reason}`, actionable: false }
+        : { id, prompt: '[E] Pick up glass (Job)', actionable: true };
     }
 
     if (id === 'glasses_return') {
@@ -694,8 +709,14 @@ export class InteractableManager {
     // state.phase === 'shift'
     if (isToolSpotId(id)) {
       const tool = toolSpotTool(id);
-      const carried = state.players[playerId]?.staff[tool] ?? false;
-      return { id, prompt: toolSpotPrompt(tool, carried), actionable: true };
+      const carried = state.players[playerId]?.staff.heldTool === tool;
+      const reason = carried
+        ? returnBlockedReason(state, playerId, tool)
+        : handsFullReason(state, playerId);
+      const prompt = toolSpotPrompt(tool, carried);
+      return reason
+        ? { id, prompt: `${prompt} — ${reason}`, actionable: false }
+        : { id, prompt, actionable: true };
     }
 
     if (isClawMachineId(id)) {

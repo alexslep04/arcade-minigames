@@ -1,5 +1,5 @@
 import { UPGRADES } from '../sim/config';
-import { carriedTools, TOOL_LABELS } from '../sim/equipment';
+import { TOOL_LABELS } from '../sim/equipment';
 import type { DisguiseId, GameState, JobStatus, PlayerId, ToolId, UpgradeId } from '../sim/types';
 import { DISGUISES } from '../sim/wardrobe';
 import { buildJobBoardView } from './jobBoardModel';
@@ -16,7 +16,7 @@ export interface InventoryView {
     wanted: boolean;
     canEquip: boolean;
   }[];
-  /** Only the tools being carried. */
+  /** The one held tool, if any. */
   tools: { id: ToolId; label: string; value: string }[];
   /** Nothing beyond the basics: no tools, hot loot, cards, job cash or extra disguises (jobs aren't carried). */
   empty: boolean;
@@ -88,7 +88,8 @@ export function buildInventoryView(
   const worn = DISGUISES[wardrobe.equipped];
   const canChange = ctx.insideRestroom && state.phase === 'shift';
   const jobs = buildJobBoardView(state).jobs;
-  const tools = carriedTools(staff).map((id) => ({ id, label: TOOL_LABELS[id], value: TOOL_VALUES[id] }));
+  const held = staff.heldTool;
+  const tools = held ? [{ id: held, label: TOOL_LABELS[held], value: TOOL_VALUES[held] }] : [];
   const owned = (Object.keys(DISGUISES) as DisguiseId[]).filter((id) => wardrobe.unlocked.includes(id));
   return {
     items,

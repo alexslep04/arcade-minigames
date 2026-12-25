@@ -26,7 +26,7 @@ const WALL_T = 0.34;
 const NORTH_WALL_BACK_Z = -23.5;
 
 type StaticBoxes = Pick<PhysicsWorld, 'addStaticBox'>;
-type ToolCarried = Pick<StaffState, ToolId>;
+type ToolCarried = Pick<StaffState, 'heldTool'>;
 
 /**
  * Each tool's item mesh on its home spot: shown while the tool is on the spot,
@@ -43,7 +43,7 @@ export class ToolSpotItems {
 
   sync(staff: ToolCarried): void {
     for (const [tool, item] of this.items) {
-      const show = !staff[tool];
+      const show = staff.heldTool !== tool;
       if (this.shown.get(tool) === show) continue;
       this.shown.set(tool, show);
       item.visible = show;

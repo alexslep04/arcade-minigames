@@ -74,7 +74,7 @@ import {
 } from './config';
 import {
   applyToolAction,
-  carriedStaffEquipment,
+  toolsOut,
   MISSING_EQUIPMENT_FINE_CENTS,
   returnAllTools,
 } from './equipment';
@@ -123,6 +123,7 @@ import type {
   PlayerId,
   PlayerShiftStats,
   PlayerState,
+  ToolId,
 } from './types';
 
 export function roundToNearestHalfDollar(cents: number): number {
@@ -222,11 +223,9 @@ function createPlayerState(
   return {
     id,
     cashCents,
+    nextShiftDeductionCents: 0,
     staff: {
-      cabinetKey: false,
-      toolkit: false,
-      mop: false,
-      skimmer: false,
+      heldTool: null,
       overrideCards: 0,
       jobCashCents: 0,
     },
@@ -505,7 +504,7 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
   const passed = state.tickets >= state.quota;
 
   if (passed) {
-    let equipmentFineCents = 0;
+    let unreturnedTools: ToolId[] = [];
     const excessTickets = state.tickets - state.quota;
     const carryoverRate =
       UPGRADES.piggy_bank.carryoverRatesByLevel[state.upgrades.piggy_bank] ?? 0.5;
@@ -513,16 +512,14 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
     const updatedPlayers: Record<PlayerId, PlayerState> = {};
     for (const [id, player] of Object.entries(state.players)) {
       const settled = player.crime.shakedownActive ? resolveShakedown(player, false) : player;
-      const fineCents =
-        carriedStaffEquipment(settled.staff).length * MISSING_EQUIPMENT_FINE_CENTS;
-      if (id === playerId) equipmentFineCents = fineCents;
-      const carriedCash = floorToHalfDollar(
-        Math.max(0, settled.cashCents - fineCents) * carryoverRate,
-      );
+      const out = toolsOut(settled);
+      if (id === playerId) unreturnedTools = out;
+      const carriedCash = floorToHalfDollar(settled.cashCents * carryoverRate);
       updatedPlayers[id] = {
         ...settled,
         wardrobe: { ...settled.wardrobe, clawPaid: false },
         cashCents: carriedCash,
+        nextShiftDeductionCents: out.length * MISSING_EQUIPMENT_FINE_CENTS,
         activeMachine: null,
       };
     }
@@ -535,7 +532,8 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
       reportPlayerCash,
       excessTickets,
       pocketedCents,
-      equipmentFineCents,
+      unreturnedTools.length * MISSING_EQUIPMENT_FINE_CENTS,
+      unreturnedTools,
     );
 
     return {
@@ -958,7 +956,11 @@ export function dispatch(
         );
         updatedPlayers[id] = {
           ...player,
-          cashCents: player.cashCents + remainingBudgetCents,
+          cashCents: Math.max(
+            0,
+            player.cashCents + remainingBudgetCents - player.nextShiftDeductionCents,
+          ),
+          nextShiftDeductionCents: 0,
           crime: createCrimeState(),
           wardrobe: { ...player.wardrobe, wantedOutfitsThisShift: [], clawPaid: false },
           blackjack: {

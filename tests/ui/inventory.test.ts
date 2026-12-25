@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState } from '../../src/sim/engine';
+import { TOOL_IDS } from '../../src/sim/equipment';
 import type { GameState, ShiftJob } from '../../src/sim/types';
 import { DISGUISES } from '../../src/sim/wardrobe';
 import { HudView } from '../../src/ui/hud';
@@ -8,7 +9,7 @@ import { buildInventoryView, restroomChangeHint } from '../../src/ui/inventoryMo
 import { InventoryModal } from '../../src/ui/inventoryModal';
 import { DEFAULT_KEY_BINDINGS, formatPrompt } from '../../src/ui/keybinds';
 import { createContainer } from './mockDom';
-import { withTools } from '../sim/testHelpers';
+import { withTool } from '../sim/testHelpers';
 
 const OUTSIDE = { insideRestroom: false, pursued: false };
 const INSIDE = { insideRestroom: true, pursued: false };
@@ -16,7 +17,7 @@ const INSIDE = { insideRestroom: true, pursued: false };
 function shiftState(): GameState {
   const state = createInitialState(() => 0.5);
   state.phase = 'shift';
-  return withTools(state, LOCAL_PLAYER_ID, ['cabinetKey', 'toolkit']);
+  return withTool(state, LOCAL_PLAYER_ID, 'toolkit');
 }
 
 const JOBS: ShiftJob[] = [
@@ -70,25 +71,21 @@ describe('buildInventoryView', () => {
   });
 
   it('Toolkit/Cabinet Key no longer appear in items', () => {
-    const state = withTools(shiftState(), LOCAL_PLAYER_ID, ['cabinetKey', 'toolkit', 'mop', 'skimmer']);
+    const state = shiftState();
     const labels = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).items.map(r => r.label);
     expect(labels).toEqual(['Cash', 'Tickets']);
   });
 
-  it('tools listed only when carried, in TOOL_IDS order', () => {
+  it('lists only the one held tool', () => {
     const tools = (state: GameState) => buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).tools;
     const none = createInitialState(() => 0.5);
     none.phase = 'shift';
     expect(tools(none)).toEqual([]);
-    expect(tools(withTools(none, LOCAL_PLAYER_ID, ['skimmer', 'cabinetKey']))).toEqual([
-      { id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and coin boxes — return to the hook' },
-      { id: 'skimmer', label: 'Skimmer', value: 'Empties coin boxes into your pocket' },
-    ]);
-    const all = tools(withTools(none, LOCAL_PLAYER_ID, ['skimmer', 'mop', 'toolkit', 'cabinetKey']));
-    expect(all.map(t => t.id)).toEqual(['cabinetKey', 'toolkit', 'mop', 'skimmer']);
-    expect(all.slice(1, 3)).toEqual([
-      { id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the closet' },
-      { id: 'mop', label: 'Mop', value: 'Cleans spills — return to the closet' },
+    expect(TOOL_IDS.map((tool) => tools(withTool(none, LOCAL_PLAYER_ID, tool)))).toEqual([
+      [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and coin boxes — return to the hook' }],
+      [{ id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the closet' }],
+      [{ id: 'mop', label: 'Mop', value: 'Cleans spills — return to the closet' }],
+      [{ id: 'skimmer', label: 'Skimmer', value: 'Empties coin boxes into your pocket' }],
     ]);
   });
 
@@ -122,7 +119,7 @@ describe('buildInventoryView', () => {
     base.tickets = 40;
     expect(empty(base)).toBe(true);
 
-    expect(empty(withTools(bare(), LOCAL_PLAYER_ID, ['mop']))).toBe(false);
+    expect(empty(withTool(bare(), LOCAL_PLAYER_ID, 'mop'))).toBe(false);
     const cards = bare();
     cards.players[LOCAL_PLAYER_ID].staff.overrideCards = 1;
     expect(empty(cards)).toBe(false);
@@ -232,7 +229,6 @@ describe('InventoryModal', () => {
     expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Carrying', 'Failed ✗', 'Open']);
     expect(jobRows[3].textContent).toContain('Collect 3 glasses at Token Tap (2/3) — 35 Tickets');
     expect(container.textContent).toContain('Toolkit');
-    expect(container.textContent).toContain('Cabinet Key');
     expect(container.textContent).not.toContain('Override Cards');
     expect(container.textContent).not.toContain('Job Cash');
   });
@@ -330,7 +326,7 @@ describe('HUD hint', () => {
     hud.mount(container as unknown as HTMLElement);
     const state = shiftState();
     const lines = [
-      { text: '[Hold E] Open Panel — Needs the Cabinet Key', enabled: false },
+      { text: '[Hold E] Open Panel — Needs the Cabinet Key, Toolkit or Skimmer', enabled: false },
       { text: '[Hold G] Skim', enabled: true },
     ];
     hud.update(state, LOCAL_PLAYER_ID, '[E] Play Snake', true, { hint: lines });

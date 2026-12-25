@@ -11,6 +11,7 @@ import type {
   PlayerId,
   PlayerShiftStats,
   ShiftReport,
+  ToolId,
 } from './types';
 
 function createEmptyMachineCounts(): Record<MachineId, number> {
@@ -195,6 +196,7 @@ export function buildShiftReport(
   excessTickets: number,
   jobCashPocketedCents = 0,
   equipmentFineCents = 0,
+  unreturnedTools: ToolId[] = [],
 ): ShiftReport {
   const stats = state.players[playerId]?.shiftStats ?? createEmptyShiftStats();
   const title = selectEmployeeTitle(
@@ -231,5 +233,6 @@ export function buildShiftReport(
     jobsTotal: state.jobs.list.length,
     jobCashPocketedCents,
     equipmentFineCents,
+    unreturnedTools,
   };
 }

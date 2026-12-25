@@ -308,17 +308,19 @@ export interface CabinetEconomyState {
 export type ToolId = 'cabinetKey' | 'toolkit' | 'mop' | 'skimmer';
 
 /**
- * Tools currently carried (reset every shift), run-persistent Override Cards,
+ * The one tool in hand (reset every shift), run-persistent Override Cards,
  * and the coin-box cash carried for delivery.
  */
 export interface StaffState {
-  cabinetKey: boolean;
-  toolkit: boolean;
-  mop: boolean;
-  skimmer: boolean;
+  heldTool: ToolId | null;
   overrideCards: number;
   jobCashCents: number;
 }
+
+/** The one job item in the player's hands: a tool (with any coins in its bag) or collected glasses. */
+export type HeldItem =
+  | { kind: 'tool'; tool: ToolId; coinCents: number }
+  | { kind: 'glasses'; jobId: string; count: number };
 
 export type TamperAction = 'skim' | 'pull' | 'boost' | 'wipe';
 
@@ -364,6 +366,8 @@ export interface PlayerState {
   };
   id: PlayerId;
   cashCents: number;
+  /** Taken from next shift's starting cash for tools still out at shift end. */
+  nextShiftDeductionCents: number;
   blackjack: BlackjackHandState;
   roulette: RouletteState;
   baccarat: BaccaratState;
@@ -405,8 +409,9 @@ export interface ShiftReport {
   jobsCompleted: number;
   jobsTotal: number;
   jobCashPocketedCents: number;
-  /** Charged for staff equipment still out when a passed shift ended. */
+  /** Charged against next shift's starting cash for tools still out when a passed shift ended. */
   equipmentFineCents: number;
+  unreturnedTools: ToolId[];
 }
 
 export interface GameState {

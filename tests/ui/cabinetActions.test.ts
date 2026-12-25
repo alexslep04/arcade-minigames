@@ -9,14 +9,14 @@ import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, JobType, ToolId } from '../../src/sim/types';
 import { TapOrHold } from '../../src/stealthFlow';
-import { withTools } from '../sim/testHelpers';
+import { withTool } from '../sim/testHelpers';
 
 type JobSpec = [JobType, number];
 
 /** A shift with only these jobs, every coin box empty and cabinet 2 broken. */
-function shift(specs: JobSpec[] = [], tools: ToolId[] = []): GameState {
+function shift(specs: JobSpec[] = [], tool: ToolId | null = null): GameState {
   let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
-  state = withTools(state, P, tools);
+  state = withTool(state, P, tool);
   return {
     ...state,
     jobs: {
@@ -47,15 +47,15 @@ function withOverrideCards(state: GameState, cards: number): GameState {
 }
 
 describe('cabinetPromptLines', () => {
+  const NO_PANEL = { text: '[Hold E] Open Panel — Needs the Cabinet Key, Toolkit or Skimmer', enabled: false };
+
   it('cabinet lines with nothing carried', () => {
-    const s = shift();
-    expect(cabinetPromptLines(s, P, 3)).toEqual([
-      { text: '[Hold E] Open Panel — Needs the Cabinet Key', enabled: false },
-    ]);
+    expect(cabinetPromptLines(shift(), P, 3)).toEqual([NO_PANEL]);
+    expect(cabinetPromptLines(shift([], 'mop'), P, 3)).toEqual([NO_PANEL]);
   });
 
-  it('repair job + key + toolkit', () => {
-    const s = shift([['repair', 2]], ['cabinetKey', 'toolkit']);
+  it('repair job + toolkit', () => {
+    const s = shift([['repair', 2]], 'toolkit');
     expect(cabinetPromptLines(s, P, 2)).toEqual([
       // A broken cabinet opens its panel on a tap.
       { text: '[E] Open Panel', enabled: true },
@@ -64,7 +64,7 @@ describe('cabinetPromptLines', () => {
   });
 
   it('repair job + key, no toolkit', () => {
-    const s = shift([['repair', 2]], ['cabinetKey']);
+    const s = shift([['repair', 2]], 'cabinetKey');
     expect(cabinetPromptLines(s, P, 2)).toContainEqual(
       { text: '[F] Repair (Job) — Needs the Toolkit', enabled: false },
     );
@@ -75,47 +75,35 @@ describe('cabinetPromptLines', () => {
     expect(cabinetPromptLines(s, P, 5)[1]).toEqual(
       { text: '[F] Collect coin box (Job) — Needs the Cabinet Key', enabled: false },
     );
-    expect(cabinetPromptLines(withTools(s, P, ['cabinetKey']), P, 5)[1]).toEqual(
+    expect(cabinetPromptLines(withTool(s, P, 'cabinetKey'), P, 5)[1]).toEqual(
       { text: '[F] Collect coin box (Job)', enabled: true },
     );
   });
 
-  it('coin box > 0 → skim line', () => {
-    const s = withCoinBox(shift([], ['cabinetKey']), 3, 200);
-    expect(cabinetPromptLines(s, P, 3)).toEqual([
-      { text: '[Hold E] Open Panel', enabled: true },
-      { text: '[Hold G] Skim — Needs the Skimmer', enabled: false },
-    ]);
-    expect(cabinetPromptLines(withTools(s, P, ['skimmer']), P, 3)[1]).toEqual(
-      { text: '[Hold G] Skim', enabled: true },
-    );
-  });
-
-  it('omits the skim line without the Cabinet Key or the Skimmer (ruling R7)', () => {
-    const s = withCoinBox(shift([], ['toolkit', 'mop']), 3, 200);
-    expect(cabinetPromptLines(s, P, 3)).toEqual([
-      { text: '[Hold E] Open Panel — Needs the Cabinet Key', enabled: false },
-    ]);
+  it('shows the skim line only while holding the Skimmer', () => {
+    const s = withCoinBox(shift(), 3, 200);
+    for (const tool of ['cabinetKey', 'toolkit'] as const) {
+      expect(cabinetPromptLines(withTool(s, P, tool), P, 3), tool).toEqual([
+        { text: '[Hold E] Open Panel', enabled: true },
+      ]);
+    }
     expect(cabinetPromptLines(withOverrideCards(s, 1), P, 3).map((l) => l.text)).toEqual(['[Hold E] Open Panel']);
-  });
-
-  it('the Skimmer alone shows the skim line, disabled for the key', () => {
-    const s = withCoinBox(shift([], ['skimmer']), 3, 200);
-    expect(cabinetPromptLines(s, P, 3)[1]).toEqual(
-      { text: '[Hold G] Skim — Needs the Cabinet Key', enabled: false },
-    );
+    expect(cabinetPromptLines(withTool(s, P, 'skimmer'), P, 3)).toEqual([
+      { text: '[Hold E] Open Panel', enabled: true },
+      { text: '[Hold G] Skim', enabled: true },
+    ]);
   });
 
   it('no skim line on an empty coin box', () => {
-    const s = shift([], ['cabinetKey', 'skimmer']);
+    const s = shift([], 'skimmer');
     expect(cabinetPromptLines(s, P, 3)).toEqual([{ text: '[Hold E] Open Panel', enabled: true }]);
   });
 
   it('orders the lines panel, job, skim', () => {
-    const s = withCoinBox(shift([['collect_coins', 5]], ['cabinetKey', 'skimmer']), 5, 200);
+    const s = withCoinBox(shift([['collect_coins', 5]], 'skimmer'), 5, 200);
     expect(cabinetPromptLines(s, P, 5).map((l) => l.text)).toEqual([
       '[Hold E] Open Panel',
-      '[F] Collect coin box (Job)',
+      '[F] Collect coin box (Job) — Needs the Cabinet Key',
       '[Hold G] Skim',
     ]);
   });
@@ -152,10 +140,12 @@ describe('workTargetFor', () => {
 });
 
 describe('panelHoldOutcome', () => {
-  it('opens with the Cabinet Key or an Override Card', () => {
-    expect(panelHoldOutcome(shift([], ['cabinetKey']).players[P].staff)).toBe('open');
+  it('opens with the Cabinet Key, Toolkit, Skimmer or an Override Card', () => {
+    for (const tool of ['cabinetKey', 'toolkit', 'skimmer'] as const) {
+      expect(panelHoldOutcome(shift([], tool).players[P].staff), tool).toBe('open');
+    }
     expect(panelHoldOutcome(withOverrideCards(shift(), 1).players[P].staff)).toBe('open');
-    expect(panelHoldOutcome(shift([], ['toolkit', 'skimmer', 'mop']).players[P].staff)).toBe('no-access');
+    expect(panelHoldOutcome(shift([], 'mop').players[P].staff)).toBe('no-access');
   });
 
   it('hold E without access does not open or play', () => {
@@ -168,7 +158,7 @@ describe('panelHoldOutcome', () => {
     // ...and without the key or a card the panel stays shut and the player is told where the key is.
     expect(panelHoldOutcome(staff)).toBe('no-access');
     expect(PANEL_NO_ACCESS_TOAST).toBe(
-      'You need the Cabinet Key (hook at the manager booth) or an Override Card.',
+      'You need the Cabinet Key, Toolkit, Skimmer or an Override Card.',
     );
   });
 });

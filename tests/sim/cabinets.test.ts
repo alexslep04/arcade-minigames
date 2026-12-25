@@ -17,10 +17,9 @@ import {
   hopperPullAllowance,
   stepBreakdowns,
 } from '../../src/sim/cabinets';
-import { returnAllTools } from '../../src/sim/equipment';
+import { REQUIRED_TOOL, returnAllTools } from '../../src/sim/equipment';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, PlayerState, TamperAction } from '../../src/sim/types';
-import { withTools } from './testHelpers';
 
 const playerId = LOCAL_PLAYER_ID;
 const NONE: ReadonlySet<number> = new Set<number>();
@@ -34,7 +33,7 @@ function shift(overrides: Partial<GameState> = {}): GameState {
     dailyChallenge: { ...base.dailyChallenge, awarded: true },
     ...overrides,
   };
-  return withTools(state, playerId, ['cabinetKey', 'toolkit', 'mop', 'skimmer']);
+  return state;
 }
 
 const me = (state: GameState): PlayerState => state.players[playerId];
@@ -53,8 +52,11 @@ function withSlot<T>(values: readonly T[], slot: number, value: T): T[] {
   return next;
 }
 
+/** Tampers with the one tool the action needs in hand; a refusal returns `state` itself. */
 function tamper(state: GameState, slotIndex: number, action: TamperAction): GameState {
-  return dispatch(state, { type: 'CABINET_TAMPER', playerId, slotIndex, tamper: action });
+  const armed = withPlayer(state, { staff: { ...me(state).staff, heldTool: REQUIRED_TOOL[action] } });
+  const next = dispatch(armed, { type: 'CABINET_TAMPER', playerId, slotIndex, tamper: action });
+  return next === armed ? state : next;
 }
 
 function play(
@@ -127,8 +129,7 @@ describe('cabinet economy setup', () => {
     expect(state.cabinets.broken).toEqual(Array(46).fill(false));
     expect(state.cabinets.boostRunsLeft).toEqual(Array(46).fill(0));
     expect(me(state).staff).toEqual({
-      cabinetKey: false, toolkit: false, mop: false, skimmer: false,
-      overrideCards: 0, jobCashCents: 0,
+      heldTool: null, overrideCards: 0, jobCashCents: 0,
     });
   });
 
@@ -351,7 +352,7 @@ describe('confiscation, shift end and resets', () => {
     const base = shift({ tickets: 10000 });
     const state = withPlayer(base, {
       cashCents: 400,
-      // Equipment put back, so no missing-equipment fine muddies the carryover.
+      // Nothing in hand: this is about the job cash alone.
       staff: { ...returnAllTools(me(base).staff), jobCashCents: 200 },
     });
     const ended = dispatch(state, action);
@@ -384,8 +385,7 @@ describe('confiscation, shift end and resets', () => {
     const next = dispatch(state, { type: 'NEXT_SHIFT' }, () => 0.5);
     expect(next.cabinets).toEqual(createCabinetEconomy(46, () => 0.5));
     expect(me(next).staff).toEqual({
-      cabinetKey: false, toolkit: false, mop: false, skimmer: false,
-      overrideCards: 2, jobCashCents: 0,
+      heldTool: null, overrideCards: 2, jobCashCents: 0,
     });
     const restarted = dispatch(next, { type: 'START_RUN' }, () => 0.5);
     expect(me(restarted).staff.overrideCards).toBe(0);

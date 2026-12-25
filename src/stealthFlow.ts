@@ -1,7 +1,7 @@
 import { BOOST_PAYOUT_MULTIPLIER, BOOST_RUNS, CLAW_MACHINE_TICKET_COST } from './sim/config';
 import { JOB_ACTION_LABELS, type PanelTarget } from './sim/jobs';
-import { carriedStaffEquipment, MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS } from './sim/equipment';
-import type { GameState, NpcPocket, ShiftJob, StaffState, TamperAction, ToolId } from './sim/types';
+import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
+import type { GameState, NpcPocket, PlayerState, ShiftJob, TamperAction, ToolId } from './sim/types';
 import type { MachineSlotInteractableId } from './world/interactables';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
@@ -373,13 +373,13 @@ function toolNames(tools: readonly ToolId[]): string {
  * The equipment a clock-out would fine. Below quota the clock-out ends the run,
  * which charges no fine, so there is nothing to warn about.
  */
-export function finedEquipment(tickets: number, quota: number, staff: StaffState | undefined): ToolId[] {
-  return staff && tickets >= quota ? carriedStaffEquipment(staff) : [];
+export function finedEquipment(tickets: number, quota: number, player: PlayerState | undefined): ToolId[] {
+  return player && tickets >= quota ? toolsOut(player) : [];
 }
 
 /**
  * Clocking out pockets any undelivered coin-box cash and fails its job, and
- * fines each piece of staff equipment still out, so the first press while
+ * charges each tool still out to next shift, so the first press while
  * carrying either only warns; a second within the window goes through.
  * `warnedAtMs` is the armed warning (null: none); `warning` is the toast to
  * show instead of clocking out (null: clock out).
@@ -399,7 +399,9 @@ export function clockOutConfirm(
   if (equipment.length > 0) {
     const each = equipment.length > 1 ? ' each' : '';
     const when = jobCashCents > 0 ? 'too' : 'first';
-    parts.push(`Return the ${toolNames(equipment)} ${when}, or pay ${dollars(MISSING_EQUIPMENT_FINE_CENTS)}${each}.`);
+    parts.push(
+      `Return the ${toolNames(equipment)} ${when}, or lose ${dollars(MISSING_EQUIPMENT_FINE_CENTS)}${each} from your next shift's starting cash.`,
+    );
   }
   parts.push('Press [E] on the manager again to clock out anyway.');
   return { warning: parts.join(' '), warnedAtMs: nowMs };

@@ -1,7 +1,7 @@
 import { dispatch } from '../../src/sim/engine';
 import type { GameState, PlayerId, ToolId } from '../../src/sim/types';
 
-/** Takes each tool off its home spot, as a player would. Needs a shift in progress. */
-export function withTools(state: GameState, playerId: PlayerId, tools: ToolId[]): GameState {
-  return tools.reduce((s, tool) => dispatch(s, { type: 'TAKE_TOOL', playerId, tool }), state);
+/** Takes `tool` off its home spot, as a player would (`null`: nothing). Needs a shift and empty hands. */
+export function withTool(state: GameState, playerId: PlayerId, tool: ToolId | null): GameState {
+  return tool ? dispatch(state, { type: 'TAKE_TOOL', playerId, tool }) : state;
 }
