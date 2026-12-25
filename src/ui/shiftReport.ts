@@ -51,6 +51,28 @@ function createMetricRow(
   return tr;
 }
 
+/**
+ * V3C2 §3.4: what Security confiscated at shift end, and the penalty to come.
+ * A run that ends has no next shift, so it never gets the penalty line.
+ */
+export function contrabandReportLines(contraband: ShiftReport['contraband'], runContinues: boolean): string[] {
+  const { skimmerTaken, keysTaken, penaltyNextShift } = contraband;
+  const lines: string[] = [];
+  if (skimmerTaken) lines.push('Security confiscated the Skimmer you were holding.');
+  if (keysTaken > 0) lines.push(`Security confiscated ${keysTaken} security room key${keysTaken === 1 ? '' : 's'}.`);
+  if (penaltyNextShift && runContinues) lines.push('Next shift: your starting cash is halved and a guard tails you.');
+  return lines;
+}
+
+function contrabandRemarks(doc: Document, contraband: ShiftReport['contraband'], runContinues: boolean) {
+  return contrabandReportLines(contraband, runContinues).map((text) => {
+    const line = doc.createElement('p');
+    line.className = 'report-remark report-contraband';
+    line.textContent = text;
+    return line;
+  });
+}
+
 const DEFAULT_FIRED_REMARK =
   'Quota missed. Please leave your visor and remaining dignity at the front counter.';
 
@@ -278,13 +300,6 @@ export class ShiftReportModal {
     actions.appendChild(nextBtn);
 
     const jobsRemarks: HTMLParagraphElement[] = [];
-    if (report.jobCashForfeitedCents > 0) {
-      const managerLine = doc.createElement('p');
-      managerLine.className = 'report-remark';
-      managerLine.textContent = 'Manager: "I took those coins out of your bag. No pay for that job."';
-      jobsRemarks.push(managerLine);
-    }
-
     for (const tool of report.unreturnedTools) {
       const fineLine = doc.createElement('p');
       fineLine.className = 'report-remark';
@@ -292,6 +307,7 @@ export class ShiftReportModal {
         `${TOOL_LABELS[tool]} not returned: \u2212${formatCash(MISSING_EQUIPMENT_FINE_CENTS)} from your next shift's starting cash`;
       jobsRemarks.push(fineLine);
     }
+    jobsRemarks.push(...contrabandRemarks(doc, report.contraband, report.quotaMet));
 
     this.panel.append(
       memoBar,
@@ -388,7 +404,10 @@ export class ShiftReportModal {
     });
     actions.appendChild(restartBtn);
 
-    this.panel.append(memoBar, heading, remark, firedCallout, table, actions);
+    const contraband = state.lastReport
+      ? contrabandRemarks(doc, state.lastReport.contraband, false)
+      : [];
+    this.panel.append(memoBar, heading, remark, ...contraband, firedCallout, table, actions);
     this.overlay.classList.remove('is-hidden');
     this.openState = true;
   }

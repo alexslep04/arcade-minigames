@@ -103,37 +103,23 @@ describe('JobActions', () => {
     expect(t.actions).toEqual([]);
   });
 
-  it('collects the coin box into job cash and unjams the claw', () => {
-    const t = setup([['collect_coins', 4], ['unjam_claw', 1]], 'toolkit');
+  it('unjams the claw', () => {
+    const t = setup([['repair', 4], ['unjam_claw', 1]], 'toolkit');
     t.jobActions.complete('unjam', { kind: 'claw', claw: 1 });
     expect(t.job(1).status).toBe('done');
     expect(t.toasts).toEqual(['Unjammed! +$0.50.']);
-    t.hold('cabinetKey');
-    t.jobActions.complete('collect', { kind: 'cabinet', slot: 4 });
-    expect(t.job(0).status).toBe('carrying');
-    expect(t.toasts[1]).toBe('Collected $2.00 for the arcade — hand it to the manager.');
-    expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(2);
+    expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(1);
   });
 
-  it('hands carried coins to the manager once, then leaves E to the manager', () => {
-    const t = setup([['collect_coins', 4], ['repair', 2]], 'cabinetKey');
-    expect(t.jobActions.handInCoins()).toBe(false);
-    t.jobActions.complete('collect', { kind: 'cabinet', slot: 4 });
-    const cash = t.state.players[LOCAL_PLAYER_ID].cashCents;
-    expect(t.jobActions.handInCoins()).toBe(true);
-    expect(t.job(0).status).toBe('done');
-    expect(t.state.players[LOCAL_PLAYER_ID].cashCents).toBe(cash + 50);
-    expect(t.toasts[1]).toBe('Manager: "All accounted for." +$0.50.');
-    expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(2);
-    expect(t.jobActions.handInCoins()).toBe(false);
-    expect(t.toasts).toHaveLength(2);
+  it('offers no hand-in', () => {
+    expect('handInCoins' in setup([]).jobActions).toBe(false);
   });
 
   it('a job that is no longer legitimate is dropped silently', () => {
-    const t = setup([['unjam_claw', 1, { status: 'failed' }], ['repair', 2, { status: 'done' }]]);
+    const t = setup([['unjam_claw', 1, { status: 'done' }], ['repair', 2, { status: 'done' }]]);
     t.jobActions.complete('unjam', { kind: 'claw', claw: 1 });
     t.jobActions.complete('repair', { kind: 'cabinet', slot: 2 });
-    t.jobActions.complete('collect', { kind: 'cabinet', slot: 7 });
+    t.jobActions.complete('repair', { kind: 'cabinet', slot: 7 });
     expect(t.actions).toEqual([]);
     expect(t.toasts).toEqual([]);
   });
@@ -172,14 +158,11 @@ describe('JobActions', () => {
   });
 
   describe('work (the F key)', () => {
-    it('repair opens the wiring puzzle; collect takes the box at once', () => {
-      const t = setup([['repair', 2], ['collect_coins', 4]], 'toolkit');
+    it('repair opens the wiring puzzle', () => {
+      const t = setup([['repair', 2]], 'toolkit');
       expect(t.jobActions.work({ kind: 'repair', slot: 2, jobId: 'job_0' })).toBe(false);
       expect(t.wiring).not.toBeNull();
-      t.hold('cabinetKey');
-      expect(t.jobActions.work({ kind: 'collect', slot: 4, jobId: 'job_1' })).toBe(false);
-      expect(t.job(1).status).toBe('carrying');
-      expect(t.toasts).toEqual(['Collected $2.00 for the arcade — hand it to the manager.']);
+      expect(t.actions).toEqual([]);
     });
 
     it('unjam and mop are holds the caller fills', () => {
@@ -193,12 +176,11 @@ describe('JobActions', () => {
     });
 
     it('a missing requirement toasts the reason and does nothing', () => {
-      const t = setup([['repair', 2], ['clean_spill', 4], ['collect_coins', 4]], 'skimmer');
+      const t = setup([['repair', 2], ['clean_spill', 4]], 'skimmer');
       expect(t.jobActions.work({ kind: 'mop', spill: 4, jobId: 'job_1' })).toBe(false);
       expect(t.jobActions.work({ kind: 'repair', slot: 2, jobId: 'job_0' })).toBe(false);
-      expect(t.jobActions.work({ kind: 'collect', slot: 4, jobId: 'job_2' })).toBe(false);
-      expect(t.toasts).toEqual(['Needs the Mop', 'Needs the Toolkit', 'Needs the Cabinet Key']);
-      expect(t.sound.playLose).toHaveBeenCalledTimes(3);
+      expect(t.toasts).toEqual(['Needs the Mop', 'Needs the Toolkit']);
+      expect(t.sound.playLose).toHaveBeenCalledTimes(2);
       expect(t.wiring).toBeNull();
       expect(t.actions).toEqual([]);
     });

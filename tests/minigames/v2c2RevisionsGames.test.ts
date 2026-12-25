@@ -358,6 +358,48 @@ describe('V2C-2 Revisions gameplay determinism checks', () => {
     }
   });
 
+  it('Air Hockey pays 100 base tickets a goal and keeps the 15 shutout bonus', () => {
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const game = new AirHockeyMinigame(mockSound(), vi.fn());
+    const env = createMockMountEnvironment();
+    game.mount(env.container);
+    try {
+      env.dispatchKey(' ', 'keydown');
+      env.dispatchKey(' ', 'keyup');
+      const sim = game as unknown as {
+        goalsScored: number; baseTickets: number; stepSimulation(dt: number): void;
+      };
+      // Puck already past the AI goal line in the mouth, AI mallet parked off to the side
+      Object.assign(game, { puckX: 220, puckY: 10, puckVx: 0, puckVy: -200,
+        aiX: 60, aiY: 70, serveTimer: 0 });
+      sim.stepSimulation(1 / 120);
+      expect(sim.goalsScored).toBe(1);
+      expect(sim.baseTickets).toBe(100);
+
+      Object.assign(game, { timeRemaining: 0.001 });
+      sim.stepSimulation(1 / 120);
+      expect(game.forceEnd().baseTickets).toBe(115);
+    } finally {
+      game.unmount();
+      randomSpy.mockRestore();
+    }
+  });
+
+  it('Air Hockey start banner reads +100 PER GOAL', () => {
+    const game = new AirHockeyMinigame(mockSound(), vi.fn());
+    const env = createMockMountEnvironment();
+    game.mount(env.container);
+    try {
+      expect(env.mockCtx.fillText).toHaveBeenCalledWith(
+        '+100 PER GOAL  •  1 GOAL ALLOWED = GAME OVER',
+        expect.any(Number),
+        expect.any(Number),
+      );
+    } finally {
+      game.unmount();
+    }
+  });
+
   it.each([-1, 1])('escapes a fast top corner pin on side %i within two seconds', side => {
     const game = new AirHockeyMinigame(mockSound(), vi.fn());
     const env = createMockMountEnvironment();

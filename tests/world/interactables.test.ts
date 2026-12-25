@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { handsFullReason, heldItem } from '../../src/sim/equipment';
 import type { GameState, JobType, ToolId } from '../../src/sim/types';
 import {
   INTERACT_RANGE_OVERRIDES,
   InteractableManager,
+  SECURITY_DOOR_LOCKED_PROMPT,
+  isOuterDoorId,
   isToolSpotId,
   toolSpotPrompt,
 } from '../../src/world/interactables';
@@ -82,31 +85,27 @@ describe('InteractableManager V3B2 equipment prompts', () => {
   });
 });
 
-describe('the manager and carried coins (V3C)', () => {
-  function carrying(overrides: Partial<GameState> = {}, cashCents = 1000): GameState {
-    const state = shift([['collect_coins', 4]], 'cabinetKey');
-    const player = state.players[P];
-    return {
-      ...state,
-      ...overrides,
-      players: {
-        ...state.players,
-        [P]: { ...player, cashCents, staff: { ...player.staff, jobCashCents: 200 } },
-      },
-    };
-  }
+describe('the manager (V3C2: no coin bag)', () => {
   const aimAt = (id: 'manager' | 'job_board', state: GameState) => {
     const mgr = new InteractableManager();
     mgr.register(id, boxAtOrigin());
     return mgr.update(cameraAtOrigin(), state, P);
   };
 
-  it('the manager takes coins before anything else', () => {
-    const handIn = { id: 'manager', prompt: '[E] Hand In Coins ($2.00)', actionable: true };
-    const quota = carrying().quota;
-    expect(aimAt('manager', carrying({ tickets: 0 }))).toEqual(handIn);
-    expect(aimAt('manager', carrying({ tickets: quota }))).toEqual(handIn);
-    expect(aimAt('manager', carrying({ tickets: 0 }, 0))).toEqual(handIn);
+  it('the manager offers no hand-in', () => {
+    const prompts: string[] = [];
+    for (const tool of [null, 'cabinetKey', 'toolkit', 'mop', 'skimmer'] as const) {
+      const state = shift([['repair', 4]], tool);
+      for (const tickets of [0, state.quota]) {
+        const prompt = aimAt('manager', { ...state, tickets })?.prompt ?? '';
+        prompts.push(prompt);
+        if (tickets === state.quota) {
+          expect(aimAt('manager', { ...state, tickets }), String(tool))
+            .toEqual({ id: 'manager', prompt: '[E] Clock Out Early — Quota Met!', actionable: true });
+        }
+      }
+    }
+    for (const prompt of prompts) expect(prompt).not.toContain('Hand In Coins');
   });
 
   it('with no funds and no quota, the manager says that clocking out ends the run', () => {
@@ -119,8 +118,8 @@ describe('the manager and carried coins (V3C)', () => {
     expect(aimAt('manager', broke)?.prompt).toBe('[E] Clock Out Early — Quota Met!');
   });
 
-  it('the job board no longer takes coins', () => {
-    expect(aimAt('job_board', carrying()))
+  it('the job board opens the board', () => {
+    expect(aimAt('job_board', shift([], 'cabinetKey')))
       .toEqual({ id: 'job_board', prompt: '[E] Job Board', actionable: true });
   });
 });
@@ -220,10 +219,6 @@ describe('one job item at a time (V3C)', () => {
     mgr.register(`tool_spot_${tool}`, boxAtOrigin());
     return (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
   };
-  const withCoins = (): GameState => {
-    const state = shift([['collect_coins', 5]], 'cabinetKey');
-    return dispatch(state, { type: 'JOB_COLLECT_COIN_BOX', playerId: P, jobId: 'job_0' });
-  };
   const holdingGlass = (): GameState =>
     dispatch(shift([['collect_glasses', 0]]), { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
 
@@ -235,8 +230,6 @@ describe('one job item at a time (V3C)', () => {
     let full = holdingGlass();
     for (let i = 1; i < 3; i++) full = dispatch(full, { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
     expect(spot('mop')(full)?.prompt).toBe('[E] Take Mop — Return the glasses first');
-    expect(spot('mop')(withCoins())).toEqual(
-      { id: 'tool_spot_mop', prompt: '[E] Take Mop — Hand the coins to the manager first', actionable: false });
   });
 
   it('the spot of a tool in the locker says so and is not actionable', () => {
@@ -245,12 +238,18 @@ describe('one job item at a time (V3C)', () => {
     expect(spot('toolkit')(stored)?.prompt).toBe('[E] Take Toolkit');
   });
 
-  it('the key hook refuses the key while it has coins', () => {
-    expect(spot('cabinetKey')(withCoins())).toEqual({
-      id: 'tool_spot_cabinetKey',
-      prompt: '[E] Return Cabinet Key — Hand the coins to the manager first',
-      actionable: false,
-    });
+  it('a held Cabinet Key goes back with no coin rule', () => {
+    // A key that has opened a panel and pulled a hopper still goes straight back.
+    const pulled = dispatch(shift([], 'cabinetKey'),
+      { type: 'CABINET_TAMPER', playerId: P, slotIndex: 5, tamper: 'pull' });
+    for (const state of [shift([], 'cabinetKey'), pulled]) {
+      expect(spot('cabinetKey')(state)).toEqual({
+        id: 'tool_spot_cabinetKey', prompt: '[E] Return Cabinet Key', actionable: true,
+      });
+      expect(handsFullReason(state, P)).toBe('Put back the Cabinet Key first');
+      expect(heldItem(state, P)).toEqual({ kind: 'tool', tool: 'cabinetKey' });
+    }
+    expect(pulled.players[P].staff).toEqual(shift([], 'cabinetKey').players[P].staff);
   });
 
   it('a glass with full hands says why', () => {
@@ -267,29 +266,71 @@ describe('one job item at a time (V3C)', () => {
   });
 });
 
-describe('the prize counter (V3C Lost & Found)', () => {
-  const aim = (state: GameState) => {
+describe('the Lost & Found bin and the Prize Counter (V3C2)', () => {
+  const aim = (id: 'lost_and_found' | 'prize_counter', state: GameState) => {
     const mgr = new InteractableManager();
-    mgr.register('prize_counter', boxAtOrigin());
+    mgr.register(id, boxAtOrigin());
     return mgr.update(cameraAtOrigin(), state, P);
   };
+  const withWallet = (state: GameState): GameState => {
+    state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0, securityKeys: [] };
+    return state;
+  };
 
-  it('prize counter in a shift offers a return only when carrying a wallet', () => {
-    const state = shift([]);
-    expect(aim(state)).toEqual({
-      id: 'prize_counter', prompt: 'Lost & Found — Upgrades open before your shift', actionable: false,
+  it('prompts by phase', () => {
+    // Before a shift, with or without a wallet.
+    for (const pre of [createInitialState(() => 0.5), withWallet(createInitialState(() => 0.5))]) {
+      expect(aim('lost_and_found', pre)).toEqual({
+        id: 'lost_and_found', prompt: 'Lost & Found — Open during your shift', actionable: false,
+      });
+      expect(aim('prize_counter', pre)).toEqual({
+        id: 'prize_counter', prompt: '[E] Prize Counter — Team Upgrades', actionable: true,
+      });
+    }
+    // In a shift: the bin takes a carried wallet; the counter is closed either way.
+    expect(aim('lost_and_found', shift([]))).toEqual({
+      id: 'lost_and_found', prompt: 'Lost & Found — Bring lost wallets here', actionable: false,
     });
-    state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0 };
-    expect(aim(state)).toEqual({
-      id: 'prize_counter', prompt: '[E] Lost & Found — Return Wallet (+100 Tickets)', actionable: true,
+    expect(aim('lost_and_found', withWallet(shift([])))).toEqual({
+      id: 'lost_and_found', prompt: '[E] Lost & Found — Return Wallet (+100 Tickets)', actionable: true,
     });
+    for (const during of [shift([]), withWallet(shift([]))]) {
+      expect(aim('prize_counter', during)).toEqual({
+        id: 'prize_counter', prompt: 'Prize Counter — Upgrades open before your shift', actionable: false,
+      });
+    }
+  });
+});
+
+describe('the security door (V3C2)', () => {
+  const aim = (context: Parameters<InteractableManager['update']>[3]) => {
+    const mgr = new InteractableManager();
+    mgr.register('security_door', boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), shift([]), P, context);
+  };
+
+  it('is a staff outer door labelled Security Door', () => {
+    expect(isOuterDoorId('security_door')).toBe(true);
+    expect(aim({ securityDoorUnlocked: true }))
+      .toEqual({ id: 'security_door', prompt: '[E] Open Security Door', actionable: true });
   });
 
-  it('prize counter before a shift still opens Team Upgrades', () => {
-    const state = createInitialState(() => 0.5);
-    state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0 };
-    expect(aim(state)).toEqual({
-      id: 'prize_counter', prompt: '[E] Prize Counter — Team Upgrades', actionable: true,
-    });
+  it('a closed door without the unlocked context reads locked and is not actionable', () => {
+    const locked = { id: 'security_door', prompt: 'Security Door — Locked (needs a key)', actionable: false };
+    expect(SECURITY_DOOR_LOCKED_PROMPT).toBe(locked.prompt);
+    expect(aim(undefined)).toEqual(locked);
+    expect(aim({ securityDoorUnlocked: false })).toEqual(locked);
+    expect(aim({ doorOpenStates: { security_door: false }, securityDoorUnlocked: false })).toEqual(locked);
+  });
+
+  it('an open door always offers Close, key or not; other doors ignore the key', () => {
+    for (const securityDoorUnlocked of [false, true]) {
+      expect(aim({ doorOpenStates: { security_door: true }, securityDoorUnlocked }))
+        .toEqual({ id: 'security_door', prompt: '[E] Close Security Door', actionable: true });
+    }
+    const mgr = new InteractableManager();
+    mgr.register('closet_door', boxAtOrigin());
+    expect(mgr.update(cameraAtOrigin(), shift([]), P, { securityDoorUnlocked: false }))
+      .toEqual({ id: 'closet_door', prompt: '[E] Open Closet Door', actionable: true });
   });
 });

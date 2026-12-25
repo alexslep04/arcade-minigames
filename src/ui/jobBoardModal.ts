@@ -4,9 +4,7 @@ import type { JobBoardView } from './jobBoardModel';
 
 const STATUS_MARKS: Record<JobStatus, string> = {
   open: '•',
-  carrying: '⧗',
   done: '✓',
-  failed: '✗',
 };
 
 /** Safe-DOM Job Board overlay: the shift's jobs and the all-jobs bonus. */
@@ -31,8 +29,7 @@ export class JobBoardModal {
 
     for (const { label, status } of view.jobs) {
       const row = el('div', `job-row job-row--${status}`);
-      const line = status === 'carrying' ? `${label} — carrying, hand to the manager` : label;
-      row.append(el('b', undefined, STATUS_MARKS[status]), el('span', undefined, line));
+      row.append(el('b', undefined, STATUS_MARKS[status]), el('span', undefined, label));
       panel.append(row);
     }
     panel.append(el('p', 'job-bonus',

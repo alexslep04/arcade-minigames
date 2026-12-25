@@ -15,11 +15,9 @@ function formatCash(cents: number): string {
   return cents < 0 ? `-$${abs}` : `$${abs}`;
 }
 
-/** What is in the player's hands: a tool with any coins, or a set of glasses. */
+/** What is in the player's hands: a tool by name, or a set of glasses. */
 export function describeHeld(item: HeldItem): string {
-  if (item.kind === 'glasses') return `Glasses ${item.count}/${GLASSES_PER_JOB}`;
-  const tool = TOOL_LABELS[item.tool];
-  return item.coinCents > 0 ? `${tool} + ${formatCash(item.coinCents)} coins` : tool;
+  return item.kind === 'glasses' ? `Glasses ${item.count}/${GLASSES_PER_JOB}` : TOOL_LABELS[item.tool];
 }
 
 /** Pure view model for the bottom toolbar (no DOM, no three). */

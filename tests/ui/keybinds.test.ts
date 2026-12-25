@@ -46,7 +46,7 @@ describe('keybinds defaults', () => {
     });
     expect(KEY_ACTIONS.map((a) => a.label)).toEqual([
       'Move Forward', 'Move Back', 'Move Left', 'Move Right', 'Sprint', 'Jump', 'Interact', 'Inventory',
-      'Work (Repair / Unjam / Collect / Mop)', 'Skim', 'Change Disguise',
+      'Work (Repair / Unjam / Mop)', 'Skim', 'Change Disguise',
     ]);
     expect(KEY_ACTIONS.map((a) => a.id)).toEqual(Object.keys(DEFAULT_KEY_BINDINGS));
     expect(KEYBINDS_STORAGE_KEY).toBe('payToWork.keybinds');

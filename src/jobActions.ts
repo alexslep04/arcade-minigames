@@ -1,14 +1,13 @@
 /**
  * The player's side of the arcade jobs: the work key (F), the repair puzzle,
- * collect and unjam completions, the spill hold, picking up and returning
- * glasses, and handing coins to the manager. None of it is witness-checked: doing the assigned job is an alibi.
+ * unjam completions, the spill hold, and picking up and returning glasses.
+ * None of it is witness-checked: doing the assigned job is an alibi.
  */
 import type { WorkTarget } from './cabinetActions';
 import { GLASSES_PER_JOB, JOB_REWARD_CENTS, LOCAL_PLAYER_ID } from './sim/config';
 import { glassBlockedReason, missingRequirement } from './sim/equipment';
 import { isLegitimateAction, type PanelTarget } from './sim/jobs';
 import type { Action, GameState, Rng, ShiftJob } from './sim/types';
-import { deliveryToast } from './ui/jobBoardModel';
 import {
   HoldToAct,
   jobCompletionToast,
@@ -19,7 +18,7 @@ import {
 import { WiringPuzzle } from './ui/wiringPuzzle';
 import { isGlassId, isSpillId, parseGlassId } from './world/interactables';
 
-const JOB_TYPE = { repair: 'repair', collect: 'collect_coins', unjam: 'unjam_claw' } as const;
+const JOB_TYPE = { repair: 'repair', unjam: 'unjam_claw' } as const;
 
 export interface JobActionDeps {
   getState(): GameState;
@@ -64,8 +63,8 @@ export class JobActions {
 
   /**
    * `F` on a job target. A missing tool is toasted and nothing happens; a
-   * repair opens the puzzle and a collect takes the box at once. Unjam and
-   * mop are holds: true means the caller may fill one while `F` stays down.
+   * repair opens the puzzle. Unjam and mop are holds: true means the caller
+   * may fill one while `F` stays down.
    */
   work(target: WorkTarget): boolean {
     const staff = this.deps.getState().players[LOCAL_PLAYER_ID]?.staff;
@@ -76,38 +75,18 @@ export class JobActions {
       this.deps.toast(missing, 2500);
       return false;
     }
-    if (target.kind === 'repair') this.openRepair(target.slot);
-    else if (target.kind === 'collect') this.complete('collect', { kind: 'cabinet', slot: target.slot });
-    else return true;
+    if (target.kind !== 'repair') return true;
+    this.openRepair(target.slot);
     return false;
   }
 
-  /** A finished repair, collect or unjam; silently dropped if the job has since closed. */
+  /** A finished repair or unjam; silently dropped if the job has since closed. */
   complete(kind: keyof typeof JOB_TYPE, target: PanelTarget): void {
     const index = target.kind === 'cabinet' ? target.slot : target.claw;
     const { jobs } = this.deps.getState();
     if (!isLegitimateAction(jobs, kind, index)) return;
     const job = this.openJob((j) => j.type === JOB_TYPE[kind] && j.target === index);
-    if (!job) return;
-    if (kind !== 'collect') {
-      this.finishJob(job);
-      return;
-    }
-    const carried = () => this.deps.getState().players[LOCAL_PLAYER_ID]?.staff.jobCashCents ?? 0;
-    const before = carried();
-    this.dispatchJob('JOB_COLLECT_COIN_BOX', job, () => carried() - before);
-  }
-
-  /** `E` on the manager: hands in carried coin boxes. False when there are none. */
-  handInCoins(): boolean {
-    const before = this.deps.getState();
-    if ((before.players[LOCAL_PLAYER_ID]?.staff.jobCashCents ?? 0) <= 0) return false;
-    const after = this.deps.applyAction({ type: 'JOB_DELIVER_COIN_BOX', playerId: LOCAL_PLAYER_ID });
-    const message = deliveryToast(before, after);
-    if (!message) return false;
-    this.deps.sound.playCoinInsert();
-    this.deps.toast(message, 5000);
-    return true;
+    if (job) this.finishJob(job);
   }
 
   /** `E` on a job prop (a spill takes `F`, so E does nothing there). True when the id is one. */
@@ -148,19 +127,13 @@ export class JobActions {
     return this.deps.getState().jobs.list.find((j) => j.status === 'open' && matches(j));
   }
 
-  private finishJob(job: ShiftJob): void {
-    this.dispatchJob('JOB_COMPLETE', job, () => JOB_REWARD_CENTS[job.type]);
-  }
-
   /** Celebrates only when the sim took the action. The all-jobs quip is `applyAction`'s. */
-  private dispatchJob(
-    type: 'JOB_COMPLETE' | 'JOB_COLLECT_COIN_BOX',
-    job: ShiftJob,
-    reward: () => number,
-  ): void {
+  private finishJob(job: ShiftJob): void {
     const before = this.deps.getState();
-    if (this.deps.applyAction({ type, playerId: LOCAL_PLAYER_ID, jobId: job.id }) === before) return;
+    if (this.deps.applyAction({ type: 'JOB_COMPLETE', playerId: LOCAL_PLAYER_ID, jobId: job.id }) === before) {
+      return;
+    }
     this.deps.sound.playCoinInsert();
-    this.deps.toast(jobCompletionToast(job, reward()), 3500);
+    this.deps.toast(jobCompletionToast(job, JOB_REWARD_CENTS[job.type]), 3500);
   }
 }

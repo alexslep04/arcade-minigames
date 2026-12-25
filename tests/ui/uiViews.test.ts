@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
-import { createInitialState } from '../../src/sim/engine';
+import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, MachineId, ShiftReport } from '../../src/sim/types';
 import { HudView } from '../../src/ui/hud';
 import { ShiftReportModal } from '../../src/ui/shiftReport';
@@ -345,8 +345,8 @@ describe('ShiftReportModal', () => {
       refundsTriggered: 2,
       jobsCompleted: 0,
       jobsTotal: 4,
-      jobCashForfeitedCents: 0,
       equipmentFineCents: 0, unreturnedTools: [],
+      contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Paddle Prodigy',
       remark: 'Test remark.',
       meritRaiseNote:
@@ -413,8 +413,8 @@ describe('ShiftReportModal', () => {
       refundsTriggered: 0,
       jobsCompleted: 0,
       jobsTotal: 4,
-      jobCashForfeitedCents: 0,
       equipmentFineCents: 0, unreturnedTools: [],
+      contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Adequate Cog',
       remark: 'Test remark.',
       meritRaiseNote: 'Merit note.',
@@ -427,7 +427,7 @@ describe('ShiftReportModal', () => {
     ).toHaveLength(0);
   });
 
-  it('renders the jobs row, and the manager line only when coins were taken back', () => {
+  it('the shift report has no coin line', () => {
     const { container } = createContainer();
     const modal = new ShiftReportModal();
     modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
@@ -438,21 +438,74 @@ describe('ShiftReportModal', () => {
       machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', meritRaiseNote: 'M',
-      jobsCompleted: 3, jobsTotal: state.jobs.list.length, jobCashForfeitedCents: 0,
+      jobsCompleted: 3, jobsTotal: state.jobs.list.length,
       equipmentFineCents: 0, unreturnedTools: [],
+      contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
-    const line = 'Manager: "I took those coins out of your bag. No pay for that job."';
-
     modal.showReport(report);
     expect(container.textContent).toContain('Jobs 3/4');
-    expect(container.textContent).not.toContain(line);
-
-    modal.showReport({ ...report, jobCashForfeitedCents: 200 });
-    expect(container.textContent).toContain(line);
+    expect(container.textContent).not.toContain('coins');
     expect(container.textContent).not.toContain('not returned');
+    // A stale report that still carries the old coin field shows no coin line.
+    modal.showReport({ ...report, jobCashForfeitedCents: 200 } as ShiftReport);
+    expect(container.textContent).not.toContain('coins');
 
     modal.showReport({ ...report, equipmentFineCents: 100, unreturnedTools: ['mop'] });
     expect(container.textContent).toContain("Mop not returned: \u2212$1.00 from your next shift's starting cash");
+  });
+
+  it('the report shows each contraband line', () => {
+    const { container } = createContainer();
+    const modal = new ShiftReportModal();
+    modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+    const report: ShiftReport = {
+      shift: 2, quota: 500, quotaMet: true, ticketsBeforeDeduction: 500, excessTicketsBanked: 0,
+      cashCarriedOverCents: 0, timeRemainingSeconds: 0, ticketsEarned: 0,
+      machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
+      casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
+      freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', meritRaiseNote: 'M',
+      jobsCompleted: 0, jobsTotal: 4, equipmentFineCents: 0, unreturnedTools: [],
+      contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: false },
+    };
+    const SKIMMER = 'Security confiscated the Skimmer you were holding.';
+    const NEXT = 'Next shift: your starting cash is halved and a guard tails you.';
+    const lines = () => container.findAll((el) => el.classList.contains('report-contraband'))
+      .map((el) => el.textContent);
+
+    modal.showReport(report);
+    expect(lines()).toEqual([]);
+    expect(container.textContent).not.toContain('Security confiscated');
+
+    modal.showReport({ ...report, contraband: { skimmerTaken: true, keysTaken: 2, penaltyNextShift: true } });
+    expect(lines()).toEqual([SKIMMER, 'Security confiscated 2 security room keys.', NEXT]);
+
+    modal.showReport({ ...report, contraband: { skimmerTaken: false, keysTaken: 1, penaltyNextShift: false } });
+    expect(lines()).toEqual(['Security confiscated 1 security room key.']);
+
+    // Caught earlier in the shift with nothing left to take: only the penalty.
+    modal.showReport({ ...report, contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: true } });
+    expect(lines()).toEqual([NEXT]);
+  });
+
+  it('a fired report names what was confiscated but never a next shift', () => {
+    const { container } = createContainer();
+    const modal = new ShiftReportModal();
+    modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+    const state = dispatch(
+      { ...createInitialState(() => 0.5), phase: 'shift' },
+      { type: 'TAKE_TOOL', playerId: LOCAL_PLAYER_ID, tool: 'skimmer' },
+    );
+    const me = state.players[LOCAL_PLAYER_ID];
+    // Out of cash below quota: the clock-out ends the run.
+    state.players[LOCAL_PLAYER_ID] = { ...me, cashCents: 0, pockets: { ...me.pockets, securityKeys: [{ shift: 1 }] } };
+    const fired = dispatch(state, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+    expect(fired.phase).toBe('fired');
+    expect(fired.lastReport?.contraband).toEqual({ skimmerTaken: true, keysTaken: 1, penaltyNextShift: true });
+
+    modal.showFired(fired, LOCAL_PLAYER_ID);
+    expect(container.textContent).toContain('Security confiscated the Skimmer you were holding.');
+    expect(container.textContent).toContain('Security confiscated 1 security room key.');
+    expect(container.textContent).not.toContain('Next shift');
   });
 
   it('shows struggling-arcade termination copy and formatted stats on showFired', () => {
@@ -522,7 +575,7 @@ describe('PauseMenuModal Controls (keybinds) section', () => {
     expect(buttonFor('Sprint').textContent).toBe('Shift');
     expect(buttonFor('Jump').textContent).toBe('Space');
     expect(buttonFor('Inventory').textContent).toBe('I');
-    expect(buttonFor('Work (Repair / Unjam / Collect / Mop)').textContent).toBe('F');
+    expect(buttonFor('Work (Repair / Unjam / Mop)').textContent).toBe('F');
     expect(buttonFor('Skim').textContent).toBe('G');
     expect(buttonFor('Change Disguise').textContent).toBe('C');
   });

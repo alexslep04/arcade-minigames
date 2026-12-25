@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 interface Bumper {
   x: number;
@@ -112,7 +112,7 @@ function closestPointOnSegment(
 /**
  * 1-ball (1-life) Neon Pinball arcade minigame mounted inside ArcadeFrame.
  */
-export class PinballBlitzMinigame implements MinigameController {
+export class PinballBlitzMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -162,6 +162,7 @@ export class PinballBlitzMinigame implements MinigameController {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.syncHeader();
         this.render();
       }
@@ -262,6 +263,11 @@ export class PinballBlitzMinigame implements MinigameController {
     this.render();
   }
 
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
+  }
+
   getDisplayCanvas(): HTMLCanvasElement | null {
     return this.frame?.canvas ?? null;
   }
@@ -360,6 +366,7 @@ export class PinballBlitzMinigame implements MinigameController {
     this.inPlunger = false;
     this.gateClosed = false;
     this.plungerKickFlash = 0.25;
+    this.sound.playShot();
     this.ballVx = -18 + (Math.random() - 0.5) * 16;
     this.ballVy = -685 - Math.random() * 45;
     this.spawnSparks(this.ballX, this.ballY + 8, '#00f5d4', 8);
@@ -632,6 +639,7 @@ export class PinballBlitzMinigame implements MinigameController {
       ) {
         lane.lit = 0.65;
         lane.cooldown = 0.45;
+        this.sound.playPoint();
         this.awardTickets(
           ROLLOVER_TICKETS,
           lane.x + lane.width / 2,
@@ -654,6 +662,7 @@ export class PinballBlitzMinigame implements MinigameController {
       if (dist < BALL_RADIUS) {
         target.dropped = true;
         target.flash = 0.35;
+        this.sound.playTargetHit();
         this.ballVx = Math.max(190, Math.abs(this.ballVx) * 0.9);
         this.spawnSparks(target.x + target.width, target.y + target.height / 2, '#facc15', 8);
 
@@ -680,6 +689,7 @@ export class PinballBlitzMinigame implements MinigameController {
     ) {
       this.spinnerCooldown = 0.4;
       this.spinnerSpin = 1.0;
+      this.sound.playPegTick();
       this.awardTickets(SPINNER_TICKETS, SPINNER.x, SPINNER.y - 12, `+${SPINNER_TICKETS} SPIN`, '#c084fc');
       this.spawnSparks(SPINNER.x + SPINNER.width / 2, SPINNER.y + SPINNER.height / 2, '#c084fc', 6);
     }

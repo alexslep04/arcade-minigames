@@ -18,9 +18,7 @@ export type JobBoardDraw = (
 
 const TAG_COLORS: Record<JobBoardFaceTag, string> = {
   OPEN: '#ffd166',
-  CARRYING: '#00e5ff',
   DONE: '#00ff88',
-  FAILED: '#ff5c77',
 };
 
 /** Splits `text` into at most `maxLines` lines no wider than `maxWidth`, ending in … if cut. */
@@ -90,7 +88,7 @@ const drawJobBoard: JobBoardDraw = (ctx, lines, view, { width: w, height: h }) =
 
     ctx.font = 'bold 42px sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillStyle = tag === 'DONE' || tag === 'FAILED' ? '#9a93b8' : '#fff3c4';
+    ctx.fillStyle = tag === 'DONE' ? '#9a93b8' : '#fff3c4';
     const wrapped = wrapText(ctx, text, textW, 2);
     const lineH = 50;
     wrapped.forEach((part, k) => {

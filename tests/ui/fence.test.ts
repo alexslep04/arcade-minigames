@@ -1,12 +1,15 @@
+import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FenceOverlay } from '../../src/fenceActions';
 import { FENCE_REFUSAL, LOCAL_PLAYER_ID, PLUSHIE_PRICE_CENTS } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { DISGUISES } from '../../src/sim/wardrobe';
+import { DISGUISE_CARRY_REFUSAL, DISGUISES } from '../../src/sim/wardrobe';
 import type { DisguiseId, GameState, PlayerState } from '../../src/sim/types';
 import { createStealthSession } from '../../src/stealthFlow';
 import { buildFenceView } from '../../src/ui/fenceModel';
 import { plushieRow } from '../../src/ui/inventoryModel';
+import { InteractableManager } from '../../src/world/interactables';
+import { SECURITY_CAMERAS, SecurityCameras, cameraForward } from '../../src/world/securityCameras';
 import { createContainer } from './mockDom';
 
 const playerId = LOCAL_PLAYER_ID;
@@ -36,6 +39,7 @@ function shift(patch: Partial<PlayerState> = {}): GameState {
     pockets: {
       wallets: [{ id: 'wallet_1_0', cashCents: 450 }, { id: 'wallet_1_1', cashCents: 900 }],
       plushies: 2,
+      securityKeys: [],
     },
     ...patch,
   });
@@ -97,13 +101,64 @@ describe('buildFenceView', () => {
   });
 
   it('notes an empty tab, and only claims every outfit is owned when it is', () => {
-    const bare = shift({ pockets: { wallets: [], plushies: 0 } });
+    const bare = shift({ pockets: { wallets: [], plushies: 0, securityKeys: [] } });
     expect(view(bare).sellNote).toBe('Nothing I want. Come back with something.');
     expect(view(owning(bare, Object.keys(DISGUISES) as DisguiseId[])).buyNote)
       .toBe('You own every outfit I can get.');
     const cleanedOut = view(owning(bare, ['default', 'chef_hat', 'mascot_head']));
     expect(cleanedOut.buy.map((d) => d.key)).toEqual(['card']);
     expect(cleanedOut.buyNote).toBe("That's every outfit I've got today.");
+  });
+
+  it('Dez disables disguise rows with the carry reason, and FENCE_BUY refuses', () => {
+    const carrying = owning(shift(), ['default', 'trench_coat']);
+    const { buy } = view(carrying);
+    expect(buy.map((d) => [d.key, d.enabled, d.reason])).toEqual([
+      ['chef_hat', false, DISGUISE_CARRY_REFUSAL],
+      ['mascot_head', false, DISGUISE_CARRY_REFUSAL],
+      ['card', true, null],
+    ]);
+    for (const deal of buy) {
+      const after = dispatch(carrying, { ...deal.action, playerId, guardSees: false });
+      expect(after !== carrying, deal.key).toBe(deal.enabled);
+    }
+    // A guard's refusal still comes first.
+    expect(view(carrying, true).buy[0].reason).toBe(FENCE_REFUSAL);
+    // Stored in the locker, it is not carried.
+    const stored = withMe(carrying, { locker: { ...carrying.players[playerId].locker, disguises: ['trench_coat'] } });
+    expect(view(stored).buy.map((d) => d.enabled)).toEqual([true, false, true]);
+  });
+
+  it('Dez lists each carried key at its price; locker keys are not offered', () => {
+    const base = shift({ pockets: { wallets: [], plushies: 0, securityKeys: [{ shift: 3 }, { shift: 2 }, { shift: 3 }] } });
+    const keyed = withMe({ ...base, shift: 3 }, {
+      locker: { ...base.players[playerId].locker, securityKeys: [{ shift: 1 }] },
+    });
+    const { sell, sellNote } = view(keyed);
+    expect(sell.map((d) => [d.label, d.priceCents, d.enabled])).toEqual([
+      ['Security Room Key (valid)', 200, true],
+      ['Security Room Key (expired)', 100, true],
+      ['Security Room Key (valid)', 200, true],
+    ]);
+    expect(sell.map((d) => d.action)).toEqual([
+      { type: 'FENCE_SELL', item: { kind: 'key', shift: 3 } },
+      { type: 'FENCE_SELL', item: { kind: 'key', shift: 2 } },
+      { type: 'FENCE_SELL', item: { kind: 'key', shift: 3 } },
+    ]);
+    expect(new Set(sell.map((d) => d.key)).size).toBe(3);
+    expect(sellNote).toBeNull();
+    // Each row agrees with the sim, price included; the locker key stays put.
+    for (const deal of sell) {
+      const after = dispatch(keyed, { ...deal.action, playerId, guardSees: false });
+      expect(after.players[playerId].cashCents - keyed.players[playerId].cashCents).toBe(deal.priceCents);
+      expect(after.players[playerId].pockets.securityKeys).toHaveLength(2);
+      expect(after.players[playerId].locker.securityKeys).toEqual([{ shift: 1 }]);
+    }
+    // Only in the locker: nothing to sell.
+    const stored = withMe(keyed, { pockets: { wallets: [], plushies: 0, securityKeys: [] } });
+    expect(view(stored).sell).toEqual([]);
+    // A guard watching refuses the keys too.
+    expect(view(keyed, true).sell.every((d) => !d.enabled && d.reason === FENCE_REFUSAL)).toBe(true);
   });
 
   it('greets with one of four lines by shift number', () => {
@@ -117,7 +172,8 @@ describe('the fence window', () => {
   const restore: (() => void)[] = [];
   afterEach(() => { restore.splice(0).forEach((fn) => fn()); });
 
-  function open(start: GameState = shift()) {
+  /** `sees` stands in for main.ts's securitySees; by default the test's own guard flag. */
+  function open(start: GameState = shift(), sees?: () => boolean) {
     const { container, doc } = createContainer();
     // Any innerHTML access on the mock DOM fails the test.
     const proto = Object.getPrototypeOf(container) as object;
@@ -139,7 +195,7 @@ describe('the fence window', () => {
     overlay = new FenceOverlay({
       getState: () => world.state,
       applyAction: (action) => (world.state = dispatch(world.state, action)),
-      guardSees: () => world.guardSees,
+      guardSees: () => (sees ? sees() : world.guardSees),
       toast,
       sound,
     }, () => session.finish(null));
@@ -204,7 +260,7 @@ describe('the fence window', () => {
     expect([t.deals().length, room()]).toEqual([2, '3']);
     // The most on either tab counts, and a smaller tab gives none of it back.
     const wallet = { id: 'wallet_1_9', cashCents: 500 };
-    t.world.state = withMe(t.world.state, { pockets: { wallets: [1, 2, 3, 4].map((n) => ({ ...wallet, id: `w${n}` })), plushies: 1 } });
+    t.world.state = withMe(t.world.state, { pockets: { wallets: [1, 2, 3, 4].map((n) => ({ ...wallet, id: `w${n}` })), plushies: 1, securityKeys: [] } });
     t.overlay.update();
     expect([t.deals().length, room()]).toEqual([5, '5']);
     t.button('Buy').click();
@@ -217,13 +273,13 @@ describe('the fence window', () => {
   });
 
   it('starts with only the room it needs each time it opens', () => {
-    const t = open(shift({ pockets: { wallets: [], plushies: 1 } }));
+    const t = open(shift({ pockets: { wallets: [], plushies: 1, securityKeys: [] } }));
     const rows = t.container.findOne((el) => el.attributes.role === 'tabpanel')!;
     expect((rows.style as unknown as Record<string, string>)['--fence-rows']).toBe('1');
   });
 
   it('shows an empty line per tab', () => {
-    const t = open(owning(shift({ pockets: { wallets: [], plushies: 0 } }), Object.keys(DISGUISES) as DisguiseId[]));
+    const t = open(owning(shift({ pockets: { wallets: [], plushies: 0, securityKeys: [] } }), Object.keys(DISGUISES) as DisguiseId[]));
     expect(t.container.textContent).toContain('Nothing I want. Come back with something.');
     t.button('Buy').click();
     expect(t.container.textContent).toContain('You own every outfit I can get.');
@@ -299,13 +355,46 @@ describe('the fence window', () => {
     expect(held()).toEqual([0, 0]);
   });
 
+  it('a double click on a key row sells one key, not the row that moves into its place', () => {
+    const t = open(shift({ pockets: { wallets: [], plushies: 1, securityKeys: [{ shift: 1 }, { shift: 1 }] } }));
+    expect(t.deals().map((b) => b.textContent)).toEqual(['Sell $2.00', 'Sell $2.00', 'Sell $2.00']);
+    // The second identical key row: whichever key goes, the plushie must not.
+    t.press(1, 1);
+    t.press(1, 2);
+    expect(t.me().pockets.securityKeys).toHaveLength(1);
+    expect(t.me().pockets.plushies).toBe(1);
+  });
+
   it('a third quick click after a purchase buys the next item', () => {
-    const t = open(shift({ cashCents: 5000 }));
+    // One disguise in stock: the card moves up into its place once it is bought.
+    const start = shift({ cashCents: 5000 });
+    const t = open({ ...start, fence: { ...start.fence, stock: [start.fence.stock[0]] } });
     t.button('Buy').click();
     t.press(0, 1);
     t.press(0, 2);
     expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+    expect(t.me().staff.overrideCards).toBe(0);
     t.press(0, 3);
+    expect(t.me().staff.overrideCards).toBe(1);
+  });
+
+  it('a bought disguise disables the other disguise rows at once, and storing it enables them live', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    t.button('Buy').click();
+    t.deals()[0].click();
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+    expect(t.deals().map((b) => b.disabled)).toEqual([true, false]);
+    expect(t.container.textContent).toContain(DISGUISE_CARRY_REFUSAL);
+    t.deals()[0].click();
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+    // Put away elsewhere (the window is world-live): the row enables without reopening.
+    t.world.state = dispatch(t.world.state, {
+      type: 'LOCKER_STORE', playerId, item: { kind: 'disguise', disguiseId: 'chef_hat' },
+    });
+    t.overlay.update();
+    expect(t.deals().map((b) => b.disabled)).toEqual([false, false]);
+    expect(t.container.textContent).not.toContain(DISGUISE_CARRY_REFUSAL);
+    t.deals()[0].click();
     expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat', 'mascot_head']);
   });
 
@@ -407,5 +496,53 @@ describe('the fence window', () => {
     expect(t.settled.mock.calls).toEqual([[true]]);
     expect(t.container.children).toHaveLength(0);
     expect(t.world.state).toBe(before);
+  });
+
+  /**
+   * Review focus 5: the cameras go live while the window is open. main.ts's
+   * securitySees is guards || the live cameras; here no guard sees the player
+   * and camera 0 has him in view, so only its live flag decides.
+   */
+  function underCamera() {
+    const cameras = new SecurityCameras(new THREE.Scene(), new InteractableManager());
+    const spec = SECURITY_CAMERAS[0];
+    const eye = cameraForward(spec).multiplyScalar(6).add(new THREE.Vector3(spec.x, spec.y, spec.z));
+    const guardsSee = false;
+    const t = open(shift(), () => guardsSee || cameras.sees(eye));
+    return { t, cameras };
+  }
+
+  it('Dez refuses while a live camera sees the player', () => {
+    const { t, cameras } = underCamera();
+    const panel = t.container.findOne((el) => el.classList.contains('stealth-panel'));
+    expect(t.deals().every((b) => !b.disabled)).toBe(true);
+    // A guard sits down at the monitors: the next frame's refresh disables every deal in place.
+    cameras.setLive(true);
+    t.overlay.update();
+    expect(t.container.textContent).toContain(FENCE_REFUSAL);
+    expect(t.deals().every((b) => b.disabled)).toBe(true);
+    expect(t.container.findOne((el) => el.classList.contains('stealth-panel'))).toBe(panel);
+    expect(t.settled).not.toHaveBeenCalled();
+    t.deals()[0].click();
+    expect(t.me().pockets.wallets).toHaveLength(2);
+    // He gets up: the deals come back, still without reopening.
+    cameras.setLive(false);
+    t.overlay.update();
+    expect(t.container.textContent).not.toContain(FENCE_REFUSAL);
+    expect(t.deals().every((b) => !b.disabled)).toBe(true);
+    expect(t.container.findOne((el) => el.classList.contains('stealth-panel'))).toBe(panel);
+    cameras.dispose();
+  });
+
+  it('a click in the same frame the cameras go live is refused', () => {
+    const { t, cameras } = underCamera();
+    cameras.setLive(true);
+    t.deals()[0].click();
+    expect(t.me().cashCents).toBe(1200);
+    expect(t.me().pockets.wallets).toHaveLength(2);
+    expect(t.sound.playWrong).toHaveBeenCalledOnce();
+    expect(t.sound.playCoinInsert).not.toHaveBeenCalled();
+    expect(t.container.textContent).toContain(FENCE_REFUSAL);
+    cameras.dispose();
   });
 });

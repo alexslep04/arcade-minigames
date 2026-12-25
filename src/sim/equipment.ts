@@ -17,12 +17,10 @@ export const TOOL_LABELS: Record<ToolId, string> = {
 
 export const MISSING_EQUIPMENT_FINE_CENTS = 100;
 
-export type GatedAction =
-  | 'repair' | 'collect' | 'unjam' | 'skim' | 'pull' | 'boost' | 'wipe' | 'mop';
+export type GatedAction = 'repair' | 'unjam' | 'skim' | 'pull' | 'boost' | 'wipe' | 'mop';
 
 export const REQUIRED_TOOL: Record<GatedAction, ToolId> = {
   repair: 'toolkit',
-  collect: 'cabinetKey',
   unjam: 'toolkit',
   skim: 'skimmer',
   pull: 'cabinetKey',
@@ -48,7 +46,7 @@ export function canOpenPanel(staff: StaffState): boolean {
 export function heldItem(state: GameState, playerId: PlayerId): HeldItem | null {
   const staff = state.players[playerId]?.staff;
   if (!staff) return null;
-  if (staff.heldTool) return { kind: 'tool', tool: staff.heldTool, coinCents: staff.jobCashCents };
+  if (staff.heldTool) return { kind: 'tool', tool: staff.heldTool };
   const job = state.jobs.list.find(
     (j) => j.type === 'collect_glasses' && j.status === 'open' && j.progress > 0,
   );
@@ -63,9 +61,7 @@ export function handsFullReason(state: GameState, playerId: PlayerId): string | 
     // The tray takes only a full set.
     return item.count < GLASSES_PER_JOB ? 'Finish collecting the glasses first' : 'Return the glasses first';
   }
-  return item.coinCents > 0
-    ? 'Hand the coins to the manager first'
-    : `Put back the ${TOOL_LABELS[item.tool]} first`;
+  return `Put back the ${TOOL_LABELS[item.tool]} first`;
 }
 
 /** Why a glass of job `jobId` cannot be picked up; more of the set in hand is fine. */
@@ -75,15 +71,13 @@ export function glassBlockedReason(state: GameState, playerId: PlayerId, jobId: 
   return handsFullReason(state, playerId);
 }
 
-/** Why the held `tool` cannot go back on its spot: the Key stays while it has coins. */
-export function returnBlockedReason(state: GameState, playerId: PlayerId, tool: ToolId): string | null {
-  const coins = state.players[playerId]?.staff.jobCashCents ?? 0;
-  return tool === 'cabinetKey' && coins > 0 ? handsFullReason(state, playerId) : null;
-}
-
-/** The tools that are off their spots because of this player. */
+/**
+ * The tools that are off their spots because of this player and fined at shift
+ * end. The Skimmer is contraband instead: confiscated from a hand, kept in the
+ * locker, never fined.
+ */
 export function toolsOut(player: PlayerState): ToolId[] {
-  return [player.staff.heldTool, player.locker.tool].filter((tool) => tool !== null);
+  return [player.staff.heldTool, player.locker.tool].filter((tool) => tool !== null && tool !== 'skimmer');
 }
 
 export function returnAllTools(staff: StaffState): StaffState {
@@ -101,7 +95,7 @@ export function applyToolAction(
   const taking = action.type === 'TAKE_TOOL';
   if (taking) {
     if (player.locker.tool === tool || handsFullReason(state, playerId) !== null) return state;
-  } else if (player.staff.heldTool !== tool || returnBlockedReason(state, playerId, tool) !== null) {
+  } else if (player.staff.heldTool !== tool) {
     return state;
   }
   return {

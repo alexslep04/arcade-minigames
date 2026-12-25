@@ -114,6 +114,20 @@ describe('dropStackBlock', () => {
     expect(state.activeSpeed).toBeGreaterThan(initialSpeed);
   });
 
+  it('Stack Attack pays half', () => {
+    const drop = (floorsStacked: number, perfect: boolean): number => {
+      const state = createStackAttackState();
+      state.floorsStacked = floorsStacked;
+      state.activeX = state.placed[0].x + (perfect ? 0 : 40);
+      const res = dropStackBlock(state);
+      expect(res.perfect).toBe(perfect);
+      return res.ticketsAwarded;
+    };
+    expect(drop(0, false)).toBe(4);
+    expect(drop(3, false)).toBe(10);
+    expect(drop(3, true)).toBe(16);
+  });
+
   it('trims activeWidth on partial overlap and escalates ticket payouts per floor', () => {
     const state = createStackAttackState();
     const prev = state.placed[0]; // x: 150, width: 180 -> [150, 330]

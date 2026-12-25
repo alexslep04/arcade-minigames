@@ -2,7 +2,8 @@
  * The player's side of scavenging: hold Interact on a glinting spot to search
  * it, then a toast and a sound for what was there, and the same for returning
  * or emptying a lost wallet. Searching is never witness-checked: it is not a
- * crime.
+ * crime. Emptying a wallet is, when Security sees it (V3C2 §3.2); no customer
+ * reports it.
  */
 import { LOCAL_PLAYER_ID, SEARCH_HOLD_SECONDS, WALLET_RETURN_TICKETS } from './sim/config';
 import type { Action, Find, GameState } from './sim/types';
@@ -19,7 +20,7 @@ function foundLabel(find: Find): string {
 export function findToast(find: Find, where: string): string {
   const found = `Found ${foundLabel(find)} ${where}.`;
   return find.kind === 'wallet'
-    ? `${found} Return it at the Prize Counter, sell it to Dez, or empty it.`
+    ? `${found} Return it at the Lost & Found, sell it to Dez, or empty it.`
     : found;
 }
 
@@ -27,7 +28,11 @@ export interface ScavengeActionDeps {
   getState(): GameState;
   applyAction(action: Action): GameState;
   toast(message: string, durationMs?: number): void;
-  sound: { playCoinInsert(): void; playTicketPayout(): void; playCorrect(): void };
+  sound: { playCoinInsert(): void; playTicketPayout(): void; playCorrect(): void; playLose(): void };
+  /** Security (a guard) sees the player now. */
+  securitySees(): boolean;
+  /** Sends the guards to where the player stands. */
+  alertGuards(): void;
 }
 
 export class ScavengeActions {
@@ -64,12 +69,20 @@ export class ScavengeActions {
     this.deps.toast(`Lost & Found: "Aren't you a sweetheart!" +${WALLET_RETURN_TICKETS} Tickets.`, 4000);
   }
 
-  /** Keeps the cash out of one carried wallet. */
+  /** Keeps the cash out of one carried wallet; in sight of Security that is a crime. */
   emptyWallet(walletId: string): void {
     const wallet = this.deps.getState().players[LOCAL_PLAYER_ID]?.pockets.wallets.find((w) => w.id === walletId);
     if (!wallet || !this.settle({ type: 'EMPTY_WALLET', playerId: LOCAL_PLAYER_ID, walletId })) return;
     this.deps.sound.playCoinInsert();
-    this.deps.toast(`Emptied the wallet: +$${(wallet.cashCents / 100).toFixed(2)}. That's hot cash.`, 4000);
+    const emptied = `Emptied the wallet: +$${(wallet.cashCents / 100).toFixed(2)}.`;
+    if (!this.deps.securitySees()) {
+      this.deps.toast(`${emptied} That's hot cash.`, 4000);
+      return;
+    }
+    this.deps.applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
+    this.deps.alertGuards();
+    this.deps.sound.playLose();
+    this.deps.toast(`${emptied} Security saw you empty that wallet!`, 4500);
   }
 
   /** Applies `action`; false when the sim refused it. */

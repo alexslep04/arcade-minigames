@@ -4,6 +4,7 @@ import {
   HR_MERIT_RAISE_REMARKS,
   SHIFT_DURATION_SECONDS,
 } from './config';
+import { type Contraband, NO_CONTRABAND } from './contraband';
 import { jobsDoneCount } from './jobs';
 import type {
   GameState,
@@ -194,9 +195,9 @@ export function buildShiftReport(
   passed: boolean,
   cashCarriedOverCents: number,
   excessTickets: number,
-  jobCashForfeitedCents = 0,
   equipmentFineCents = 0,
   unreturnedTools: ToolId[] = [],
+  contraband: Readonly<Contraband> = NO_CONTRABAND,
 ): ShiftReport {
   const stats = state.players[playerId]?.shiftStats ?? createEmptyShiftStats();
   const title = selectEmployeeTitle(
@@ -231,8 +232,8 @@ export function buildShiftReport(
     meritRaiseNote: buildMeritRaiseNote(state.shift, passed),
     jobsCompleted: jobsDoneCount(state),
     jobsTotal: state.jobs.list.length,
-    jobCashForfeitedCents,
     equipmentFineCents,
     unreturnedTools,
+    contraband: { ...contraband },
   };
 }

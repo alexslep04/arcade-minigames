@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 interface CentipedeSegment {
   x: number;
@@ -55,7 +55,7 @@ function cellKey(col: number, row: number): string {
 /**
  * 1-life Neon Centipede Zap arcade minigame mounted inside ArcadeFrame.
  */
-export class CentipedeZapMinigame implements MinigameController {
+export class CentipedeZapMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -97,6 +97,7 @@ export class CentipedeZapMinigame implements MinigameController {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.syncHeader();
         this.render();
       }
@@ -202,6 +203,11 @@ export class CentipedeZapMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {
@@ -433,6 +439,7 @@ export class CentipedeZapMinigame implements MinigameController {
     // Wave clear check
     if (this.chains.length === 0) {
       this.baseTickets += WAVE_CLEAR_BONUS;
+      this.sound.playWin();
       this.spawnWave(this.wave + 1);
       return;
     }

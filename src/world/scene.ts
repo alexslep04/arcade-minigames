@@ -19,7 +19,10 @@ import {
   bindLiveScreenTexture,
   clearCabinetScreenUpdaters,
   clearLiveScreenTextures,
+  disposeOutOfOrderTexture,
+  isOutOfOrderTexture,
   removeCabinetScreenUpdater,
+  setCabinetScreenOutOfOrder,
   updateCabinetScreens,
   updateLiveScreenTextures,
 } from './assets';
@@ -67,14 +70,17 @@ import {
 } from './casinoSeats';
 import { PhysicsWorld } from './physics';
 import {
+  ALL_STALL_DOOR_IDS,
   OUTER_DOOR_NPC_RADIUS_M,
   OUTER_DOOR_PLAYER_CLEAR_M,
+  STALL_DOOR_PLAYER_CLEAR_M,
   resolveOuterDoorOpen,
   type StallDoorId,
 } from './restroomTraffic';
 import { QuotaBoard } from './quotaBoard';
 import { JOB_BOARD_SIZE, JobBoardFace } from './jobBoardFace';
 import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom } from './employeeRoom';
+import { LOST_AND_FOUND_BIN, buildLostAndFound } from './lostAndFound';
 import type { HingedDoor } from './hingedDoor';
 import {
   MAINTENANCE_CLOSET_BOUNDS,
@@ -83,6 +89,17 @@ import {
   buildMaintenanceCloset,
 } from './maintenanceCloset';
 import { NORTH_WALL_BACK_Z, type NorthAnnexBounds } from './northAnnex';
+import {
+  SECURITY_DESK_SEAT,
+  SECURITY_DOOR_CLOSE_SECONDS,
+  SECURITY_DOOR_FRONT,
+  SECURITY_DOOR_INSIDE,
+  SECURITY_DOORWAY,
+  SECURITY_ROOM_BOUNDS,
+  buildSecurityRoom,
+  nearSecurityRoom,
+} from './securityRoom';
+import { SECURITY_CAMERAS, SecurityCameras, SecurityMonitors } from './securityCameras';
 import {
   TOKEN_TAP_LOUNGE_SEATS,
   barStoolSeatSpots,
@@ -110,8 +127,8 @@ import {
  * Restroom annex doorway at x = -31.0, z ∈ [-11.4, -9.6]), The Token Tap Bar,
  * and the East Corridor archway (x ∈ [13, 17], z ∈ [-3, 3]) as the sole
  * crossing into the Grand Lucky Lounge (x >= 17).
- * No edge crosses any wall, divider, 3-sided Manager booth, Prize Counter,
- * cabinet island, pillar, potted tree, bench, vending machine, display case,
+ * No edge crosses any wall, divider, 3-sided Manager booth, Lost & Found bin,
+ * Prize Counter, cabinet island, pillar, potted tree, bench, vending machine, display case,
  * bar counter/stool, casino table, or VIP booth.
  */
 export function createArcadeNavigationGraph(): WaypointNode[] {
@@ -219,7 +236,9 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
 /**
  * The guard graph: the arcade graph (0-36) plus each annex's entry and spine
  * (West 37-42, South 43-48), re-indexed from the customer graph with their
- * zone tags. Stall interiors are left out, so guards never path into a stall.
+ * zone tags, then the staff rooms: closet (49-50), employee room (51-52) and
+ * security room (53-55). Stall interiors are left out, so guards never path
+ * into a stall.
  */
 export function createGuardNavigationGraph(): WaypointNode[] {
   const customer = createCustomerNavigationGraph();
@@ -241,12 +260,20 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   ];
   for (const { room, lobbyNodes } of staffRooms) {
     const doorX = (room.doorXMin + room.doorXMax) / 2;
-    // 1.8 m out into the lobby, clear of the bench, bin and plant; 1.6 m in, past the 0.5 m wall.
+    // 1.8 m out into the lobby, clear of the trash bin and plant; 1.6 m in, past the 0.5 m wall.
     const front = nodes.push({ x: doorX, z: room.maxZ + 1.8, neighbors: [...lobbyNodes] }) - 1;
     const inside = nodes.push({ x: doorX, z: room.maxZ - 1.6, neighbors: [front] }) - 1;
     nodes[front].neighbors.push(inside);
     for (const lobby of lobbyNodes) nodes[lobby].neighbors.push(front);
   }
+  // V3C2 security room (53-55): in front of its door on the lobby's east wall,
+  // joined to lobby nodes 2 and 4, then just inside, then the desk seat.
+  const front = nodes.push({ ...SECURITY_DOOR_FRONT, neighbors: [2, 4] }) - 1;
+  const inside = nodes.push({ ...SECURITY_DOOR_INSIDE, neighbors: [front] }) - 1;
+  const desk = nodes.push({ x: SECURITY_DESK_SEAT.x, z: SECURITY_DESK_SEAT.z, neighbors: [inside] }) - 1;
+  nodes[front].neighbors.push(inside);
+  nodes[inside].neighbors.push(desk);
+  for (const lobby of [2, 4]) nodes[lobby].neighbors.push(front);
   return nodes;
 }
 
@@ -328,12 +355,17 @@ function fromAnnexLayout(x: number, z: number, south: boolean): { x: number; z: 
 const northDoorway = (room: NorthAnnexBounds) =>
   ({ x: (room.doorXMin + room.doorXMax) / 2, z: (room.maxZ + NORTH_WALL_BACK_Z) / 2 });
 
-/** Doorway centres of the outer doors. Customers never open the staff-only ones. */
-const OUTER_DOORWAYS: Readonly<Record<OuterDoorId, { x: number; z: number; staffOnly: boolean }>> = {
+/**
+ * Doorway centres of the outer doors. Customers never open the staff-only ones.
+ * A self-closing door shuts `autoCloseSeconds` after its doorway clears.
+ */
+const OUTER_DOORWAYS: Readonly<Record<OuterDoorId,
+  { x: number; z: number; staffOnly: boolean; autoCloseSeconds?: number }>> = {
   restroom_door: { x: -31.0, z: -10.5, staffOnly: false },
   south_restroom_door: { x: -1.0, z: 23.0, staffOnly: false },
   closet_door: { ...northDoorway(MAINTENANCE_CLOSET_BOUNDS), staffOnly: true },
   employee_door: { ...northDoorway(EMPLOYEE_ROOM_BOUNDS), staffOnly: true },
+  security_door: { ...SECURITY_DOORWAY, staffOnly: true, autoCloseSeconds: SECURITY_DOOR_CLOSE_SECONDS },
 };
 
 export interface PlayerStallState {
@@ -364,8 +396,9 @@ export function getPlayerRestroom(pos: { x: number; z: number }): RestroomZone |
 export const CLAW_MACHINE_PLACEMENTS = [
   // North Grand Lobby: north wall just East of the entrance doors, facing the hall.
   { id: 'claw_machine_0', x: 3.6, z: -22.3, rotY: 0 },
-  // Prize corner: back to the lobby divider, beside the Prize Counter, facing the lobby.
-  { id: 'claw_machine_1', x: -13.6, z: -13.8, rotY: Math.PI },
+  // West Wing: back to the West wall between the restroom doorway's plant and the
+  // vending machines, facing into the wing (V3C2: the Prize Counter took its lobby corner).
+  { id: 'claw_machine_1', x: -30.3, z: -6.4, rotY: Math.PI / 2 },
   // South Arcade Lounge: south wall East of the restroom doorway, facing North.
   { id: 'claw_machine_2', x: 3.2, z: 22.3, rotY: Math.PI },
 ] as const satisfies ReadonlyArray<{ id: ClawMachineId; x: number; z: number; rotY: number }>;
@@ -373,15 +406,15 @@ export const CLAW_MACHINE_PLACEMENTS = [
 const TV_PAIR_Y = 3.1; // screen centre; the tilted bezel bottom stays above 2.6 m
 
 /**
- * 6 ceiling-hung back-to-back pairs (screens tv_0..tv_11) over open floor
+ * 5 ceiling-hung back-to-back pairs (screens tv_0..tv_9) over open floor
  * 1.4 m out from the pillars that used to carry the TVs, and 2 wall-arm TVs
- * (tv_12, tv_13): the Token Tap north wall (face z = 2.17) and the Lucky
+ * (tv_10, tv_11): the Token Tap north wall (face z = 2.17) and the Lucky
  * Lounge east wall (face x = 29.0). Clear of the quota board, menu board,
- * signs, trusses and every cabinet.
+ * signs, trusses and every cabinet. V3C2: the lobby's east pair made way for
+ * the security room door.
  */
 export const ARCADE_TV_MOUNTS: readonly TvMount[] = [
   { id: 'tv_pair_lobby_west', kind: 'ceiling_pair', x: -11.8, z: -17.5, rotY: Math.PI / 2, screenY: TV_PAIR_Y },
-  { id: 'tv_pair_lobby_east', kind: 'ceiling_pair', x: 9.8, z: -17.5, rotY: -Math.PI / 2, screenY: TV_PAIR_Y },
   // Shifted 0.4 m north of the z = -9.2 truss (0.24 m deep) so the drop pole clears it.
   { id: 'tv_pair_hall_west', kind: 'ceiling_pair', x: -11.8, z: -9.6, rotY: Math.PI / 2, screenY: TV_PAIR_Y },
   { id: 'tv_pair_hall_east', kind: 'ceiling_pair', x: 9.8, z: 11.8, rotY: -Math.PI / 2, screenY: TV_PAIR_Y },
@@ -399,9 +432,12 @@ export const MANAGER_BOOTH_BOUNDS = {
   maxZ: -13.18, // North face of the lobby divider
   managerX: -8.1,
   managerZ: -14.7,
-  prizeX: -11.6,
-  prizeZ: -14.6,
+  lostFoundX: LOST_AND_FOUND_BIN.x,
+  lostFoundZ: LOST_AND_FOUND_BIN.z,
 } as const;
+
+/** The Prize Counter kiosk in the lobby's West corner, back to the divider, facing the lobby. */
+export const PRIZE_COUNTER_PLACEMENT = { x: -13.6, z: -13.8, rotY: Math.PI } as const;
 
 /**
  * The Token Tap bar: one seamless U-shaped counter open to the West back-bar
@@ -693,6 +729,8 @@ interface InteractiveDoorEntry {
   outer: boolean;
   /** Staff room doors: whether a body is in the leaf's way where it swings into the room. */
   inSweep?: HingedDoor['inSweep'];
+  /** Self-closing doors: seconds open with nobody in the doorway or the swing. */
+  clearSeconds: number;
 }
 
 /** The player or a guard here keeps an open outer door from closing. */
@@ -713,6 +751,7 @@ function registerHingedDoor(doors: Map<DoorInteractableId, InteractiveDoorEntry>
     guardOpened: false,
     locked: false,
     outer: true,
+    clearSeconds: 0,
   });
 }
 
@@ -758,7 +797,7 @@ function disposeObjectTree(root: THREE.Object3D): void {
     }
     if (obj.userData?.attractTexture instanceof THREE.Texture) {
       const attractTex = obj.userData.attractTexture;
-      if (!disposedTextures.has(attractTex)) {
+      if (!disposedTextures.has(attractTex) && !isOutOfOrderTexture(attractTex)) {
         attractTex.dispose();
         disposedTextures.add(attractTex);
       }
@@ -768,7 +807,8 @@ function disposeObjectTree(root: THREE.Object3D): void {
     for (const mat of mats) {
       if (!mat || disposedMats.has(mat)) continue;
       if ('map' in mat && mat.map instanceof THREE.Texture) {
-        if (!disposedTextures.has(mat.map)) {
+        // The shared OUT OF ORDER card outlives every cabinet; the world disposes it.
+        if (!disposedTextures.has(mat.map) && !isOutOfOrderTexture(mat.map)) {
           mat.map.dispose();
           disposedTextures.add(mat.map);
         }
@@ -812,6 +852,10 @@ interface PopulateResult {
   lounge: TokenTapLounge;
   jobBoardFace: JobBoardFace;
   toolSpots: ToolSpotItems;
+  /** The security room's 8 monitor screens, security_monitor_0..7. */
+  securityMonitors: THREE.Mesh[];
+  /** V3C2 §3.2: the cameras over the public areas. */
+  securityCameras: SecurityCameras;
 }
 
 export class ArcadeWorld {
@@ -847,6 +891,8 @@ export class ArcadeWorld {
   private readonly tvManager: ArcadeTvManager;
   private readonly recordPlates: CabinetRecordPlates;
   private readonly cabinetStatus: CabinetStatusOverlays;
+  /** Each slot's broken flag as last shown on its cabinet screen. */
+  private brokenScreens: readonly boolean[] = [];
   private readonly clawStatus: CabinetStatusOverlays;
   private readonly jobProps: JobProps;
   private readonly scavengeProps: ScavengeProps;
@@ -855,6 +901,10 @@ export class ArcadeWorld {
   private readonly lounge: TokenTapLounge;
   private readonly jobBoardFace: JobBoardFace;
   private readonly toolSpots: ToolSpotItems;
+  private readonly securityMonitors: THREE.Mesh[];
+  private readonly securityCameras: SecurityCameras;
+  /** The camera feeds on the monitor screens. */
+  private readonly securityFeeds: SecurityMonitors;
 
   private yaw = 0;
   private pitch = 0;
@@ -923,6 +973,9 @@ export class ArcadeWorld {
     this.lounge = populated.lounge;
     this.jobBoardFace = populated.jobBoardFace;
     this.toolSpots = populated.toolSpots;
+    this.securityMonitors = populated.securityMonitors;
+    this.securityCameras = populated.securityCameras;
+    this.securityFeeds = new SecurityMonitors(populated.securityMonitors, SECURITY_CAMERAS);
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (!this.inputEnabled) return;
@@ -1331,15 +1384,23 @@ export class ArcadeWorld {
     });
     const redGlowMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
 
-    // West face of East Corridor (x = 13.0): North z ∈ [-23, -3], South z ∈ [3, 23]
-    const loungeWestNorth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, ROOM_HEIGHT, 20.0),
-      loungeWallMat,
-    );
-    loungeWestNorth.position.set(13.0, ROOM_HEIGHT / 2, -13.0);
-    scene.add(loungeWestNorth);
-    interactables.registerOccluder(loungeWestNorth);
-    physics.addStaticBox(13.0, ROOM_HEIGHT / 2, -13.0, 0.18, ROOM_HEIGHT / 2, 10.0);
+    // West face of East Corridor (x = 13.0): North z ∈ [-23, -3], South z ∈ [3, 23].
+    // V3C2: the North run splits around the security room doorway, with a lintel over it.
+    const { doorZMin: secDoorZMin, doorZMax: secDoorZMax, doorHeight: secDoorH } = SECURITY_ROOM_BOUNDS;
+    const lobbyEastPanel = (zMin: number, zMax: number, yMin: number) => {
+      const panel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.36, ROOM_HEIGHT - yMin, zMax - zMin),
+        loungeWallMat,
+      );
+      panel.position.set(13.0, (yMin + ROOM_HEIGHT) / 2, (zMin + zMax) / 2);
+      scene.add(panel);
+      interactables.registerOccluder(panel);
+      physics.addStaticBox(13.0, (yMin + ROOM_HEIGHT) / 2, (zMin + zMax) / 2,
+        0.18, (ROOM_HEIGHT - yMin) / 2, (zMax - zMin) / 2);
+    };
+    lobbyEastPanel(-23.0, secDoorZMin, 0);
+    lobbyEastPanel(secDoorZMax, -3.0, 0);
+    lobbyEastPanel(secDoorZMin, secDoorZMax, secDoorH);
 
     const loungeWestSouth = new THREE.Mesh(
       new THREE.BoxGeometry(0.36, ROOM_HEIGHT, 20.0),
@@ -1763,6 +1824,7 @@ export class ArcadeWorld {
       guardOpened: false,
       locked: false,
       outer: true,
+      clearSeconds: 0,
     });
 
     // Flush "RESTROOM" sign on interior face of West exterior wall (x = -31.0)
@@ -2219,6 +2281,7 @@ export class ArcadeWorld {
           guardOpened: false,
           locked: false,
           outer: false,
+          clearSeconds: 0,
         });
       }
     }
@@ -2285,7 +2348,7 @@ export class ArcadeWorld {
 
     // ========================================================================
     // 1. North Grand Lobby (x ∈ [-15, 13], z ∈ [-23, -13])
-    //    3-Sided Enclosed Manager Booth + Immediately Adjacent Prize Counter
+    //    3-Sided Enclosed Manager Booth, the Lost & Found bin beside it, and the Prize Counter
     // ========================================================================
     const boothBaseMat = new THREE.MeshStandardMaterial({
       color: 0x1d223b,
@@ -2306,8 +2369,6 @@ export class ArcadeWorld {
       minZ: mbMinZ,
       managerX,
       managerZ,
-      prizeX,
-      prizeZ,
     } = MANAGER_BOOTH_BOUNDS;
     const mbCenterX = (mbMinX + mbMaxX) / 2; // -8.1
     const rearZ = MANAGER_BOOTH_BOUNDS.maxZ;
@@ -2383,6 +2444,9 @@ export class ArcadeWorld {
     buildKeyHook(scene, physics, interactables, toolSpots, mbMinX + 0.25, mbMinZ - counterT / 2 - 0.27);
     registerHingedDoor(doors, buildMaintenanceCloset(scene, physics, interactables, toolSpots));
     registerHingedDoor(doors, buildEmployeeRoom(scene, physics, interactables));
+    const securityRoom = buildSecurityRoom(scene, physics, interactables, toolSpots);
+    registerHingedDoor(doors, securityRoom.door);
+    const securityCameras = new SecurityCameras(scene, interactables);
 
     const managerNpc = await assets.instantiate('manager_npc');
     managerNpc.position.set(managerX, 0, managerZ);
@@ -2390,13 +2454,16 @@ export class ArcadeWorld {
     scene.add(managerNpc);
     interactables.register('manager', managerNpc);
 
-    // Prize Counter / Team Upgrade Station immediately adjacent to Manager Booth
+    // The Lost & Found bin beside the booth, and the Prize Counter / Team Upgrade
+    // Station kiosk in the lobby's West corner.
+    buildLostAndFound(scene, physics, interactables);
+    const prize = PRIZE_COUNTER_PLACEMENT;
     const prizeTerminal = await assets.instantiate('prize_terminal');
-    prizeTerminal.position.set(prizeX, 0, prizeZ);
-    prizeTerminal.rotation.y = Math.PI;
+    prizeTerminal.position.set(prize.x, 0, prize.z);
+    prizeTerminal.rotation.y = prize.rotY;
     scene.add(prizeTerminal);
     interactables.registerOccluder(prizeTerminal);
-    physics.addStaticBox(prizeX, 0.8, prizeZ, 0.45, 0.8, 0.36);
+    physics.addStaticBox(prize.x, 0.81, prize.z, 0.45, 0.81, 0.36); // the 1.62 m kiosk
     interactables.register('prize_counter', prizeTerminal);
 
     // Overhead Quota Board mounted above the Lobby-to-Hall neon archway, facing North toward spawn
@@ -2575,11 +2642,11 @@ export class ArcadeWorld {
       interactables.register(`out_of_order_${oooIdx}` as OutOfOrderId, cab);
     }
 
-    // 12 Architectural Neon Pillars across Lobby, West Wing, Central Hall & South Lounge
+    // 11 Architectural Neon Pillars across Lobby, West Wing, Central Hall & South Lounge
+    // (V3C2: the lobby's east pillar made way for the security room door).
     const pillarPositions: Array<[number, number]> = [
-      // Lobby (2)
+      // Lobby (1)
       [-13.2, -17.5],
-      [11.2, -17.5],
       // Reclaimed West Arcade Wing (4)
       [-26.2, -21.2],
       [-19.8, -21.2],
@@ -2602,7 +2669,7 @@ export class ArcadeWorld {
       physics.addStaticBox(px, ROOM_HEIGHT / 2, pz, 0.32, ROOM_HEIGHT / 2, 0.32);
     }
 
-    // 14 arcade TV screens: 6 ceiling-hung pairs and 2 wall arms showing live
+    // 12 arcade TV screens: 5 ceiling-hung pairs and 2 wall arms showing live
     // info cards and the WANTED poster. One static box per screen over its
     // bezel (axis-aligned, tilt ignored); poles and arms sit above head height.
     const tvManager = new ArcadeTvManager(tvPortrait);
@@ -2672,9 +2739,8 @@ export class ArcadeWorld {
       physics.addStaticBox(vp.x, 1.0, vp.z, 0.46, 1.0, 0.5);
     }
 
-    // 3 Waiting Benches (North Grand Lobby & West Wing)
+    // 2 Waiting Benches (North Grand Lobby East & West Wing)
     const benchPlacements: Array<{ x: number; z: number; rotY: number }> = [
-      { x: -10.5, z: -21.8, rotY: 0 },
       { x: 8.0, z: -21.8, rotY: 0 },
       { x: -23.0, z: 0.8, rotY: Math.PI },
     ];
@@ -3123,7 +3189,7 @@ export class ArcadeWorld {
     physics.addStaticBox(27.5, 0.45, 15.2, 0.45, 0.45, 0.45);
 
     // ========================================================================
-    // 4B. Three Prize Claw cabinets (Lobby, Prize corner, South Lounge)
+    // 4B. Three Prize Claw cabinets (Lobby, West Wing, South Lounge)
     // ========================================================================
     const clawStatus = new CabinetStatusOverlays(CLAW_MACHINE_PLACEMENTS.length, CLAW_STATUS_LAYOUT);
     for (const [index, { id, x, z, rotY }] of CLAW_MACHINE_PLACEMENTS.entries()) {
@@ -3194,6 +3260,8 @@ export class ArcadeWorld {
       lounge,
       jobBoardFace,
       toolSpots,
+      securityMonitors: securityRoom.monitorScreens,
+      securityCameras,
     };
   }
 
@@ -3228,9 +3296,18 @@ export class ArcadeWorld {
     this.recordPlates.update(records, assignment, challengeMachineId);
   }
 
-  /** Out-of-order signs, job wrenches and boost sparkle; cheap to call every frame. */
+  /** Out-of-order screens, job wrenches and boost sparkle; cheap to call every frame. */
   setCabinetStatus(view: CabinetStatusView): void {
     this.cabinetStatus.update(view);
+    const { broken } = view;
+    if (broken === this.brokenScreens) return;
+    this.placedCabinets.forEach((cab, slot) => {
+      const isBroken = broken[slot] === true;
+      if (isBroken !== (this.brokenScreens[slot] === true)) {
+        setCabinetScreenOutOfOrder(cab.object, isBroken);
+      }
+    });
+    this.brokenScreens = broken;
   }
 
   /** Spill decals and glasses for the open jobs; cheap to call every frame. */
@@ -3247,6 +3324,21 @@ export class ArcadeWorld {
   /** Redraws the wall job board's face when the view's lines or bonus changed. */
   setJobBoardView(view: JobBoardView): void {
     this.jobBoardFace.update(view);
+  }
+
+  /** The security room's monitor screens, in camera order (feeds come in V3C2 Task 12). */
+  getSecurityMonitorScreens(): readonly THREE.Mesh[] {
+    return this.securityMonitors;
+  }
+
+  /** V3C2 §3.2: the cameras are live (lamps flashing, seeing) while a guard is at the monitors. */
+  setSecurityCamerasLive(live: boolean): void {
+    this.securityCameras.setLive(live);
+  }
+
+  /** Whether a live camera sees this eye, as a guard would. */
+  securityCamerasSee(eye: THREE.Vector3): boolean {
+    return this.securityCameras.sees(eye);
   }
 
   /** Shows each tool on its home spot unless carried or stored; cheap to call every frame. */
@@ -3343,6 +3435,8 @@ export class ArcadeWorld {
       this.liveScreenTargets.set(slotId, cab);
       this.placedCabinets.push({ slotId, machineId, object: cab });
       this.cabinetAnchors.push(createCabinetAnchor(slotId, machineId, slot));
+      // The new cabinet starts on its attract screen; a broken slot keeps the card.
+      if (this.brokenScreens[i] === true) setCabinetScreenOutOfOrder(cab, true);
     }
 
     return true;
@@ -3520,14 +3614,16 @@ export class ArcadeWorld {
   }
 
   /**
-   * A new shift or a restart shuts the closet and employee room, whoever was
-   * holding them. The player is back at spawn, so no swing needs to be waited out.
+   * A new shift or a restart shuts the closet, employee room and security room,
+   * whoever was holding them. The player is back at spawn, so no swing needs to
+   * be waited out.
    */
   closeStaffDoors(): void {
     for (const [id, doorway] of Object.entries(OUTER_DOORWAYS)) {
       const entry = this.doors.get(id as OuterDoorId);
       if (!entry || !doorway.staffOnly) continue;
       entry.isOpen = entry.playerOpen = entry.guardOpened = entry.guardInSwing = false;
+      entry.clearSeconds = 0;
       entry.currentAngle = entry.pivot.rotation.y = entry.closedAngle;
       this.physics.setColliderEnabled(entry.collider, true);
     }
@@ -3540,6 +3636,21 @@ export class ArcadeWorld {
     entry.isOpen = open;
     entry.locked = locked;
     this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
+  }
+
+  /**
+   * A doorway the player may need (the tail never stands in one): where a body
+   * keeps an outer door from closing (near its doorway or in a staff door's
+   * swing), or right in front of a stall door.
+   */
+  isInDoorway(point: { x: number; z: number }): boolean {
+    for (const entry of this.doors.values()) {
+      if (entry.outer && isInOuterDoorSwing(entry, point)) return true;
+    }
+    return ALL_STALL_DOOR_IDS.some((id) => {
+      const center = this.getStallDoorCenter(id);
+      return Math.hypot(point.x - center.x, point.z - center.z) <= STALL_DOOR_PLAYER_CLEAR_M;
+    });
   }
 
   /** Logical door state (the leaf may still be swinging). */
@@ -3571,11 +3682,20 @@ export class ArcadeWorld {
    * a staff door's swing. A guard-opened door stays held until no guard is
    * within 2.0 m, then closes once nobody is in the swing, so the collider
    * never comes back on an agent.
+   * A self-closing door (the security door) also drops whoever opened it once
+   * it has stood open `autoCloseSeconds` of `dt` with nobody in its doorway or
+   * swing; anyone there restarts that clock.
+   * Ruling R21: the player near the security doorway holds it only while
+   * `securityDoorUnlocked` (a key valid this shift, or inside the room), so a
+   * keyless player cannot keep it open behind a guard; the player in its
+   * leaf's swing always holds it, so it never closes on anyone.
    */
   updateOuterDoorTraffic(
     agents: readonly { x: number; z: number }[],
     player: { x: number; z: number },
     guards: readonly { x: number; z: number }[] = [],
+    dt = 0,
+    securityDoorUnlocked = false,
   ): void {
     for (const [id, doorway] of Object.entries(OUTER_DOORWAYS)) {
       const entry = this.doors.get(id as OuterDoorId);
@@ -3585,14 +3705,29 @@ export class ArcadeWorld {
       entry.npcNear = !doorway.staffOnly && agents.some(near);
       entry.guardInSwing = guards.some(g => isInOuterDoorSwing(entry, g));
       if (entry.guardOpened && !guards.some(near)) entry.guardOpened = false;
+      const playerInSwing = id === 'security_door' && !securityDoorUnlocked
+        ? entry.inSweep?.(player) ?? false
+        : isInOuterDoorSwing(entry, player);
+      if (doorway.autoCloseSeconds !== undefined) {
+        if (!entry.isOpen || playerInSwing || entry.guardInSwing) {
+          entry.clearSeconds = 0;
+        } else {
+          entry.clearSeconds += dt;
+          if (entry.clearSeconds >= doorway.autoCloseSeconds - 1e-9) {
+            entry.playerOpen = entry.guardOpened = false;
+            entry.clearSeconds = 0;
+          }
+        }
+      }
       const open = resolveOuterDoorOpen({
         playerOpen: entry.playerOpen,
         npcNear: entry.npcNear,
-        playerInSwing: isInOuterDoorSwing(entry, player),
+        playerInSwing,
         guardInSwing: entry.guardInSwing,
         guardOpened: entry.guardOpened,
         currentlyOpen: entry.isOpen,
       });
+      if (!open) entry.clearSeconds = 0;
       if (open === entry.isOpen) continue;
       entry.isOpen = open;
       this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
@@ -3627,6 +3762,7 @@ export class ArcadeWorld {
       south_restroom_door: this.doors.get('south_restroom_door')?.isOpen ?? false,
       closet_door: this.doors.get('closet_door')?.isOpen ?? false,
       employee_door: this.doors.get('employee_door')?.isOpen ?? false,
+      security_door: this.doors.get('security_door')?.isOpen ?? false,
       south_stall_door_0: this.doors.get('south_stall_door_0')?.isOpen ?? false,
       south_stall_door_1: this.doors.get('south_stall_door_1')?.isOpen ?? false,
       south_stall_door_2: this.doors.get('south_stall_door_2')?.isOpen ?? false,
@@ -3727,6 +3863,7 @@ export class ArcadeWorld {
       }
       this.diceTable?.update(clampedDt);
     }
+    this.securityCameras.update(options?.paused ? 0 : clampedDt);
 
     // Smoothly animate the interactive doors
     for (const door of this.doors.values()) {
@@ -3757,6 +3894,9 @@ export class ArcadeWorld {
   }
 
   render(): void {
+    // At most one camera feed a frame, and only with the player in or at the security room.
+    this.securityFeeds.update(this.renderer, this.scene,
+      nearSecurityRoom(this.physics.getPlayerPosition()), this.securityCameras.isLampLit());
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -3787,8 +3927,12 @@ export class ArcadeWorld {
     this.scavengeProps.dispose();
     this.jobBoardFace.dispose();
     this.lounge.dispose();
+    // Before the scene sweep: the feeds hand the screens back their own materials.
+    this.securityFeeds.dispose();
+    this.securityCameras.dispose();
 
     disposeObjectTree(this.scene);
+    disposeOutOfOrderTexture();
 
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {

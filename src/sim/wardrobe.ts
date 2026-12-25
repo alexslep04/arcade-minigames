@@ -42,6 +42,30 @@ export const DISGUISES: Record<DisguiseId, { name: string; icon: string; palette
 
 type Wardrobe = PlayerState['wardrobe'];
 
+/** Why a new disguise cannot be had while one is already on you. */
+export const DISGUISE_CARRY_REFUSAL = "You're already carrying a disguise. Store it in your locker first.";
+/** Why a worn disguise cannot go in the locker. */
+export const UNIFORM_FIRST_REASON = 'Change into your uniform first';
+
+type Outfits = Pick<PlayerState, 'wardrobe' | 'locker'>;
+
+/**
+ * The one disguise on the player, worn or not: owned, not the uniform and not
+ * in the locker. Should state ever hold several, the worn one wins, else the
+ * first in `unlocked` order.
+ */
+export function carriedDisguise({ wardrobe, locker }: Outfits): DisguiseId | null {
+  const onYou = (id: DisguiseId) => id !== 'default' && !locker.disguises.includes(id);
+  if (wardrobe.unlocked.includes(wardrobe.equipped) && onYou(wardrobe.equipped)) return wardrobe.equipped;
+  return wardrobe.unlocked.find(onYou) ?? null;
+}
+
+/** What the player can change into: the uniform, plus the carried disguise. */
+export function wearableDisguises(player: Outfits): DisguiseId[] {
+  const carried = carriedDisguise(player);
+  return carried ? ['default', carried] : ['default'];
+}
+
 export function createWardrobe(): Wardrobe {
   return { unlocked: ['default'], equipped: 'default', wantedOutfitsThisShift: [], clawPaid: false };
 }
@@ -60,11 +84,12 @@ type WardrobeAction = Extract<Action, {
 export function applyWardrobe(state: GameState, action: WardrobeAction, rng: Rng): GameState {
   const player = state.players[action.playerId];
   if (state.phase !== 'shift' || !player || player.crime.shakedownActive) return state;
-  let { wardrobe, pockets } = player;
+  let { wardrobe, pockets, locker } = player;
   let { tickets } = state;
   switch (action.type) {
     case 'CLAW_PAY_TICKETS':
       if (wardrobe.clawPaid || tickets < CLAW_MACHINE_TICKET_COST || player.activeMachine) return state;
+      if (carriedDisguise(player) !== null) return state;
       tickets -= CLAW_MACHINE_TICKET_COST;
       wardrobe = { ...wardrobe, clawPaid: true };
       break;
@@ -78,16 +103,21 @@ export function applyWardrobe(state: GameState, action: WardrobeAction, rng: Rng
       if (remaining.length === 0) {
         tickets += CLAW_PLUSHIE_REFUND;
         pockets = { ...pockets, plushies: pockets.plushies + 1 };
-      } else wardrobe.unlocked = [...wardrobe.unlocked, remaining[Math.floor(rng() * remaining.length)]];
+      } else {
+        const prize = remaining[Math.floor(rng() * remaining.length)];
+        wardrobe.unlocked = [...wardrobe.unlocked, prize];
+        // Paid with none carried, so this cannot happen in play; never two on you.
+        if (carriedDisguise(player) !== null) locker = { ...locker, disguises: [...locker.disguises, prize] };
+      }
       break;
     }
     case 'EQUIP_DISGUISE':
-      if (!wardrobe.unlocked.includes(action.disguiseId)) return state;
+      if (!wearableDisguises(player).includes(action.disguiseId)) return state;
       wardrobe = { ...wardrobe, equipped: action.disguiseId };
       break;
     case 'MARK_OUTFIT_WANTED':
       wardrobe = markWanted(wardrobe, action.outfit);
       break;
   }
-  return { ...state, tickets, players: { ...state.players, [action.playerId]: { ...player, wardrobe, pockets } } };
+  return { ...state, tickets, players: { ...state.players, [action.playerId]: { ...player, wardrobe, pockets, locker } } };
 }

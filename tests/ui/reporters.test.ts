@@ -75,9 +75,13 @@ describe('witness reporters (spec 4.4)', () => {
     expect(STAFF_AREAS[0].waitPoint.z).toBeCloseTo(-21.2);
   });
 
-  it('a reporter does not walk into either room: it follows a guard outside, else waits in the lobby by the nearest one', () => {
-    expect(STAFF_AREAS).toHaveLength(2);
-    const [closet, room] = STAFF_AREAS;
+  it('a reporter does not walk into any staff room: it follows a guard outside, else waits in the lobby by the nearest one', () => {
+    expect(STAFF_AREAS).toHaveLength(3);
+    const [closet, room, security] = STAFF_AREAS;
+    // V3C2: the security room, its wait point in the lobby before the east-wall door.
+    expect(security.waitPoint).toEqual({ x: 11.4, z: -17.5 });
+    expect(reporterDestination({ x: 0, z: -18 }, [{ x: 15.3, z: -20 }])).toEqual(security.waitPoint);
+    expect(reporterDestination({ x: 0, z: -18 }, [{ x: 15.3, z: -20 }, { x: 10, z: 5 }])).toEqual({ x: 10, z: 5 });
     expect(room.waitPoint.x).toBeCloseTo(-12.65);
     expect(room.waitPoint.z).toBeCloseTo(-21.2);
     const from = { x: -10, z: -18 };
@@ -88,7 +92,12 @@ describe('witness reporters (spec 4.4)', () => {
     expect(reporterDestination(from, [inRoom])).toEqual(room.waitPoint);
     expect(reporterDestination({ x: -12, z: -18 }, [inCloset, inRoom])).toEqual(room.waitPoint);
     expect(reporterDestination({ x: -7, z: -18 }, [inRoom, inCloset])).toEqual(closet.waitPoint);
-    for (const { waitPoint } of STAFF_AREAS) expect(waitPoint.z).toBeGreaterThan(-23);
+    for (const { waitPoint, bounds } of STAFF_AREAS) {
+      expect(waitPoint.z).toBeGreaterThan(-23);
+      const inside = waitPoint.x >= bounds.minX && waitPoint.x <= bounds.maxX &&
+        waitPoint.z >= bounds.minZ && waitPoint.z <= bounds.maxZ;
+      expect(inside).toBe(false);
+    }
   });
 
   it('lands when within 1.5 m of a guard', () => {

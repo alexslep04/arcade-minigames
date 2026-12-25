@@ -23,7 +23,6 @@ import {
   glassBlockedReason,
   handsFullReason,
   missingRequirement,
-  returnBlockedReason,
 } from '../sim/equipment';
 import { jammedClawPrompt } from '../stealthFlow';
 import type {
@@ -67,8 +66,8 @@ export type GlassId = `glass_${number}_${number}`;
 /** A hiding spot, by its index in `SCAVENGE_SPOTS`. */
 export type ScavengeSpotId = `scavenge_${number}`;
 
-/** Doors between the arcade floor and a side room: the restrooms and the two staff rooms. */
-export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'closet_door' | 'employee_door';
+/** Doors between the arcade floor and a side room: the restrooms and the three staff rooms. */
+export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'closet_door' | 'employee_door' | 'security_door';
 
 export type DoorInteractableId =
   | OuterDoorId
@@ -105,6 +104,7 @@ export type InteractableId =
   | 'scratch_kiosk'
   | 'manager'
   | 'prize_counter'
+  | 'lost_and_found'
   | MachineId
   | MachineSlotInteractableId
   | OutOfOrderId
@@ -145,6 +145,8 @@ export interface InteractableContext {
    * Shown as Seat Taken and not actionable. Felt bet ids are never in it.
    */
   takenSeats?: ReadonlySet<string>;
+  /** V3C2: the player holds a security room key valid this shift, or stands inside the room. */
+  securityDoorUnlocked?: boolean;
 }
 
 export interface ParsedRouletteBetId {
@@ -216,7 +218,11 @@ const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   south_restroom_door: 'Restroom Door',
   closet_door: 'Closet Door',
   employee_door: 'Employee Room Door',
+  security_door: 'Security Door',
 };
+
+/** The closed security door without a valid key: its prompt, and the toast when E is pressed anyway. */
+export const SECURITY_DOOR_LOCKED_PROMPT = 'Security Door — Locked (needs a key)';
 
 export function isOuterDoorId(id: string): id is OuterDoorId {
   return Object.prototype.hasOwnProperty.call(OUTER_DOOR_LABELS, id);
@@ -617,6 +623,9 @@ export class InteractableManager {
         return { id, prompt: 'Stall Occupied', actionable: false };
       }
       const isOpen = context?.doorOpenStates?.[id] ?? false;
+      if (id === 'security_door' && !isOpen && !context?.securityDoorUnlocked) {
+        return { id, prompt: SECURITY_DOOR_LOCKED_PROMPT, actionable: false };
+      }
       const doorLabel = isOuterDoorId(id) ? OUTER_DOOR_LABELS[id] : 'Stall Door';
       return {
         id,
@@ -708,6 +717,15 @@ export class InteractableManager {
         : { id, prompt: 'Dez: "Catch me when you\'re on the clock."', actionable: false };
     }
 
+    if (id === 'lost_and_found') {
+      if (state.phase !== 'shift') {
+        return { id, prompt: 'Lost & Found — Open during your shift', actionable: false };
+      }
+      return state.players[playerId]?.pockets.wallets.length
+        ? { id, prompt: `[E] Lost & Found — Return Wallet (+${WALLET_RETURN_TICKETS} Tickets)`, actionable: true }
+        : { id, prompt: 'Lost & Found — Bring lost wallets here', actionable: false };
+    }
+
     if (id === 'bartender') {
       if (state.phase === 'pre_shift') {
         return {
@@ -752,9 +770,7 @@ export class InteractableManager {
         return { id, prompt: 'In your locker', actionable: false };
       }
       const carried = state.players[playerId]?.staff.heldTool === tool;
-      const reason = carried
-        ? returnBlockedReason(state, playerId, tool)
-        : handsFullReason(state, playerId);
+      const reason = carried ? null : handsFullReason(state, playerId);
       const prompt = toolSpotPrompt(tool, carried);
       return reason
         ? { id, prompt: `${prompt} — ${reason}`, actionable: false }
@@ -1024,21 +1040,10 @@ export class InteractableManager {
     }
 
     if (id === 'prize_counter') {
-      // In a shift the counter is the Lost & Found.
-      return state.players[playerId]?.pockets.wallets.length
-        ? { id, prompt: `[E] Lost & Found — Return Wallet (+${WALLET_RETURN_TICKETS} Tickets)`, actionable: true }
-        : { id, prompt: 'Lost & Found — Upgrades open before your shift', actionable: false };
+      return { id, prompt: 'Prize Counter — Upgrades open before your shift', actionable: false };
     }
 
-    // id === 'manager'. Carried coins are handed in before anything else.
-    const coinCents = state.players[playerId]?.staff.jobCashCents ?? 0;
-    if (coinCents > 0) {
-      return {
-        id,
-        prompt: `[E] Hand In Coins ($${(coinCents / 100).toFixed(2)})`,
-        actionable: true,
-      };
-    }
+    // id === 'manager'
     if (state.tickets >= state.quota) {
       return {
         id,

@@ -1,7 +1,7 @@
 import type { SoundManager } from '../audio/sfx';
 import { PONG_BLITZ_CONFIG } from '../sim/config';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 export interface PongBlitzState {
   width: number;
@@ -242,7 +242,7 @@ export function stepPongBlitz(
 /**
  * Self-contained 2D Canvas CRT overlay controller for the Pong Blitz cabinet.
  */
-export class PongBlitzMinigame implements MinigameController {
+export class PongBlitzMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onComplete: (result: MinigameResult) => void;
   private readonly state: PongBlitzState;
@@ -355,6 +355,11 @@ export class PongBlitzMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

@@ -48,7 +48,7 @@ export class ToolSpotItems {
 }
 
 /** Registers a tool's home spot as a solid, promptable prop showing `item`. */
-function addToolSpot(
+export function addToolSpot(
   scene: THREE.Scene,
   interactables: InteractableManager,
   toolSpots: ToolSpotItems,
@@ -65,9 +65,9 @@ function addToolSpot(
 }
 
 /**
- * The closet annex, its door and its three tool spots: the tool rack (toolkit),
- * the mop bucket (mop) and the open locker (skimmer). Disposed with the scene.
- * Returns the door for the world's door registry.
+ * The closet annex, its door and its two tool spots: the tool rack (toolkit)
+ * and the mop bucket (mop). V3C2 moved the Skimmer to the security room.
+ * Disposed with the scene. Returns the door for the world's door registry.
  */
 export function buildMaintenanceCloset(
   scene: THREE.Scene,
@@ -75,7 +75,7 @@ export function buildMaintenanceCloset(
   interactables: InteractableManager,
   toolSpots: ToolSpotItems,
 ): HingedDoor {
-  const { minX, maxX, minZ, doorXMin, doorXMax } = MAINTENANCE_CLOSET_BOUNDS;
+  const { maxX, minZ, doorXMin, doorXMax } = MAINTENANCE_CLOSET_BOUNDS;
   const doorX = (doorXMin + doorXMax) / 2;
   const opening = buildNorthAnnexShell(scene, physics, interactables, MAINTENANCE_CLOSET_BOUNDS,
     { sign: 'MAINTENANCE', floor: 0x4a4d55, wall: 0x3a4250, frame: 0x8a6d1f });
@@ -133,35 +133,7 @@ export function buildMaintenanceCloset(
     physics.addStaticBox(bx, 0.2, bz, 0.23, 0.2, 0.23);
   }
 
-  // Open locker against the West wall, the skimmer on its shelf.
-  {
-    const lockerW = 0.6; // along z
-    const lockerD = 0.5; // along x
-    const lockerH = 1.9;
-    const lz = minZ + 1.1;
-    const frontX = minX + lockerD;
-    const locker = new THREE.Group();
-    const lockerMat = new THREE.MeshStandardMaterial({ color: 0x3f6b5a, roughness: 0.5, metalness: 0.5 });
-    locker.add(box(0.03, lockerH, lockerW, lockerMat, minX + 0.015, lockerH / 2, lz));
-    for (const side of [-1, 1]) {
-      locker.add(box(lockerD, lockerH, 0.03, lockerMat, minX + lockerD / 2, lockerH / 2, lz + side * (lockerW / 2 - 0.015)));
-    }
-    for (const y of [0.05, 1.1, lockerH - 0.015]) {
-      locker.add(box(lockerD, 0.03, lockerW, lockerMat, minX + lockerD / 2, y, lz));
-    }
-    // The door stands open against the back wall side.
-    locker.add(box(0.03, lockerH - 0.04, lockerW, lockerMat, frontX + 0.03, lockerH / 2, lz - lockerW));
-    const skimmer = new THREE.Group();
-    skimmer.add(box(0.2, 0.06, 0.13, new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.4, metalness: 0.6 }),
-      minX + 0.25, 1.145, lz));
-    skimmer.add(box(0.08, 0.012, 0.05, new THREE.MeshBasicMaterial({ color: 0x00ff88 }), minX + 0.25, 1.181, lz));
-    locker.add(skimmer);
-    addToolSpot(scene, interactables, toolSpots, 'skimmer', locker, skimmer);
-    physics.addStaticBox(minX + lockerD / 2, lockerH / 2, lz, lockerD / 2, lockerH / 2, lockerW / 2);
-    physics.addStaticBox(frontX + 0.03, lockerH / 2, lz - lockerW, 0.02, lockerH / 2, lockerW / 2);
-  }
-
-  // Hung on the East jamb: opened from the West one, the leaf would hide the skimmer's locker.
+  // Hung on the East jamb: the open leaf rests along the doorway's East side.
   return buildHingedDoor(scene, physics, interactables,
     { id: 'closet_door', ...opening, hinge: 'east', color: 0x6b6f4a });
 }

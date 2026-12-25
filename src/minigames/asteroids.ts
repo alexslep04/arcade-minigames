@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 type AsteroidSize = 'large' | 'medium' | 'small';
 
@@ -94,7 +94,7 @@ function makeRockOffsets(seed: number): number[] {
 /**
  * 1-life vector-neon Asteroids arcade minigame mounted inside ArcadeFrame.
  */
-export class AsteroidsMinigame implements MinigameController {
+export class AsteroidsMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -138,6 +138,7 @@ export class AsteroidsMinigame implements MinigameController {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.render();
       }
       return;
@@ -222,6 +223,11 @@ export class AsteroidsMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {
@@ -490,6 +496,7 @@ export class AsteroidsMinigame implements MinigameController {
     // 8. Wave clear
     if (!this.gameOver && this.asteroids.length === 0) {
       this.baseTickets += WAVE_CLEAR_BONUS;
+      this.sound.playWin();
       this.wave += 1;
       this.spawnWave(this.wave);
       scoreChanged = true;

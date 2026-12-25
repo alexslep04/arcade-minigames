@@ -14,7 +14,9 @@ import {
   bindLiveScreenTexture,
   clearCabinetScreenUpdaters,
   clearLiveScreenTextures,
+  disposeOutOfOrderTexture,
   removeCabinetScreenUpdater,
+  setCabinetScreenOutOfOrder,
   updateCabinetScreens,
   updateLiveScreenTextures,
   type AssetId,
@@ -39,6 +41,7 @@ import {
   ArcadeWorld,
   CLAW_MACHINE_PLACEMENTS,
   MANAGER_BOOTH_BOUNDS,
+  PRIZE_COUNTER_PLACEMENT,
   createArcadeNavigationGraph,
   createCustomerNavigationGraph,
   createGuardNavigationGraph,
@@ -147,6 +150,37 @@ describe('Live cabinet screen texture binding (GPU safety)', () => {
     clearLiveScreenTextures();
     expect(secondDispose).toHaveBeenCalledTimes(1);
     expect(mat.map).toBe(attractTexture);
+  });
+
+  it('unbinding a live screen restores the OUT OF ORDER card on a broken cabinet', () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const cabinet = new THREE.Group();
+      const attractTexture = new THREE.Texture();
+      const mat = new THREE.MeshBasicMaterial({ map: attractTexture });
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5), mat);
+      screen.userData.isLiveScreen = true;
+      screen.userData.attractTexture = attractTexture;
+      cabinet.add(screen);
+
+      setCabinetScreenOutOfOrder(cabinet, true);
+      const card = mat.map;
+      expect(card).not.toBe(attractTexture);
+
+      bindLiveScreenTexture(cabinet, createMockCanvas());
+      bindLiveScreenTexture(cabinet, null);
+      expect(mat.map).toBe(card);
+
+      bindLiveScreenTexture(cabinet, createMockCanvas());
+      clearLiveScreenTextures();
+      expect(mat.map).toBe(card);
+
+      setCabinetScreenOutOfOrder(cabinet, false);
+      expect(mat.map).toBe(attractTexture);
+    } finally {
+      disposeOutOfOrderTexture();
+      mockDoc.restore();
+    }
   });
 });
 
@@ -751,14 +785,13 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
 
       const cabinetStatus = new CabinetStatusOverlays(initial.length);
       initialCabinets.forEach((cab, i) => cabinetStatus.attach(i, cab.object));
-      const firstSign = initialCabinets[0].object.getObjectByName('status_sign') as THREE.Mesh<
-        THREE.PlaneGeometry,
+      const firstWrench = initialCabinets[0].object.getObjectByName('status_wrench') as THREE.Mesh<
+        THREE.BufferGeometry,
         THREE.MeshBasicMaterial
       >;
-      const signDisposeSpies = [
-        vi.spyOn(firstSign.geometry, 'dispose'),
-        vi.spyOn(firstSign.material, 'dispose'),
-        vi.spyOn(firstSign.material.map!, 'dispose'),
+      const wrenchDisposeSpies = [
+        vi.spyOn(firstWrench.geometry, 'dispose'),
+        vi.spyOn(firstWrench.material, 'dispose'),
       ];
 
       const worldStub = Object.assign(Object.create(ArcadeWorld.prototype), {
@@ -778,6 +811,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         assignmentEpoch: 0,
         recordPlates,
         cabinetStatus,
+        brokenScreens: [],
       }) as ArcadeWorld;
 
       expect(worldStub.getSlotMachineId('cabinet_0')).toBe(initial[0]);
@@ -822,8 +856,8 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       for (const spy of plateDisposeSpies) expect(spy).not.toHaveBeenCalled();
       expect(firstPlate.parent).toBe(liveScreenTargets.get('cabinet_0'));
       // So do the status markers.
-      for (const spy of signDisposeSpies) expect(spy).not.toHaveBeenCalled();
-      expect(firstSign.parent).toBe(liveScreenTargets.get('cabinet_0'));
+      for (const spy of wrenchDisposeSpies) expect(spy).not.toHaveBeenCalled();
+      expect(firstWrench.parent).toBe(liveScreenTargets.get('cabinet_0'));
       expect(geoDisposeSpy).toHaveBeenCalled();
       expect(scene.children).not.toContain(firstObjBefore);
       expect('interactableId' in firstObjBefore.userData).toBe(false);
@@ -869,6 +903,95 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       mockDoc.restore();
     }
   });
+
+  it('reassigning the cabinets keeps a broken slot on the card', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const scene = new THREE.Scene();
+      const assetRegistry = new AssetRegistry();
+      const interactables = new InteractableManager();
+      const liveScreenTargets = new Map<MachineSlotInteractableId | SlotInteractableId, THREE.Object3D>();
+      const initial: MachineId[] = ['snake', 'pong_blitz', 'air_hockey'];
+      const machineSlots: MachineSlotTransform[] = initial.map((_id, idx) => ({ x: idx * 2, z: 0, rotY: 0 }));
+      const placedCabinets = await Promise.all(initial.map(async (machineId, idx) => {
+        const slotId = `cabinet_${idx}` as MachineSlotInteractableId;
+        const object = await assetRegistry.instantiate(MACHINE_ASSET_ID[machineId]);
+        scene.add(object);
+        interactables.registerMachineSlot(slotId, machineId, object);
+        liveScreenTargets.set(slotId, object);
+        return { slotId, machineId, object };
+      }));
+      const cabinetStatus = new CabinetStatusOverlays(initial.length);
+      placedCabinets.forEach((cab, i) => cabinetStatus.attach(i, cab.object));
+      const world = Object.assign(Object.create(ArcadeWorld.prototype), {
+        scene,
+        assetRegistry,
+        interactables,
+        liveScreenTargets,
+        machineSlots,
+        cabinetAnchors: [],
+        placedCabinets,
+        targetMachineAssignment: [...initial],
+        assignmentEpoch: 0,
+        recordPlates: new CabinetRecordPlates(initial.length),
+        cabinetStatus,
+        brokenScreens: [],
+      }) as ArcadeWorld;
+
+      const screenOf = (slot: number) => {
+        let screen: THREE.Mesh | null = null;
+        liveScreenTargets.get(`cabinet_${slot}` as MachineSlotInteractableId)!.traverse((obj) => {
+          if (!screen && obj instanceof THREE.Mesh && obj.userData.isLiveScreen) screen = obj;
+        });
+        return screen! as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+      };
+      const showsCard = (slot: number) =>
+        screenOf(slot).material.map !== screenOf(slot).userData.attractTexture;
+      const view = (broken: boolean[]) => ({ broken, jobTargets: new Set<number>(), boosted: [false, false, false] });
+
+      world.setCabinetStatus(view([false, true, false]));
+      expect([0, 1, 2].map(showsCard)).toEqual([false, true, false]);
+      const card = screenOf(1).material.map!;
+      const cardDispose = vi.fn();
+      card.addEventListener('dispose', cardDispose);
+
+      // A repeat with a fresh array of the same flags leaves the screens alone.
+      const sentinel = new THREE.Texture();
+      screenOf(0).material.map = sentinel;
+      screenOf(1).material.map = sentinel;
+      world.setCabinetStatus(view([false, true, false]));
+      expect(screenOf(0).material.map).toBe(sentinel);
+      expect(screenOf(1).material.map).toBe(sentinel);
+      screenOf(0).material.map = screenOf(0).userData.attractTexture as THREE.Texture;
+      screenOf(1).material.map = card;
+
+      expect(await world.applyMachineSlotAssignment(['air_hockey', 'snake', 'pong_blitz'])).toBe(true);
+      expect([0, 1, 2].map(showsCard)).toEqual([false, true, false]);
+      expect(screenOf(1).material.map).toBe(card);
+      expect(liveScreenTargets.get('cabinet_1')!.userData.outOfOrder).toBe(true);
+      // The old broken cabinet's disposal leaves the shared card alive.
+      expect(cardDispose).not.toHaveBeenCalled();
+
+      // The new broken cabinet's attract canvas does not animate; the others do.
+      const attract = (slot: number) => screenOf(slot).userData.attractTexture as THREE.Texture;
+      const versions = [0, 1, 2].map((slot) => attract(slot).version);
+      for (let i = 0; i < 30; i++) updateCabinetScreens(1 / 10);
+      expect(attract(0).version).toBeGreaterThan(versions[0]);
+      expect(attract(1).version).toBe(versions[1]);
+      expect(attract(2).version).toBeGreaterThan(versions[2]);
+
+      // Repair after the reassignment restores the new cabinet's own attract screen.
+      world.setCabinetStatus(view([false, false, false]));
+      expect([0, 1, 2].map(showsCard)).toEqual([false, false, false]);
+
+      disposeOutOfOrderTexture();
+      expect(cardDispose).toHaveBeenCalledTimes(1);
+      cabinetStatus.dispose();
+    } finally {
+      disposeOutOfOrderTexture();
+      mockDoc.restore();
+    }
+  });
 });
 
 describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearance)', () => {
@@ -881,6 +1004,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       doors: new Map(),
       quotaBoard: { update: vi.fn() },
       interactables: { update: vi.fn(() => null) },
+      securityCameras: { update: vi.fn() },
     }) as ArcadeWorld;
 
     // Repeated updates while paused must leave stamina completely unchanged
@@ -966,6 +1090,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       diceTable,
       quotaBoard: { update: vi.fn() },
       interactables: { update: vi.fn(() => null) },
+      securityCameras: { update: vi.fn() },
     }) as ArcadeWorld;
 
     expect(worldStub.getBaccaratTable()).toBe(baccaratTable);
@@ -1017,13 +1142,15 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(Math.abs(playerEastX - MANAGER_BOOTH_BOUNDS.managerX)).toBeLessThan(2.5);
     expect(Math.abs(MANAGER_BOOTH_BOUNDS.managerX - playerWestX)).toBeLessThan(2.5);
 
-    // Prize Counter immediately adjacent to West side of Manager booth
-    expect(MANAGER_BOOTH_BOUNDS.prizeX).toBe(-11.6);
-    expect(MANAGER_BOOTH_BOUNDS.prizeZ).toBe(-14.6);
-    expect(MANAGER_BOOTH_BOUNDS.minX - MANAGER_BOOTH_BOUNDS.prizeX).toBeLessThan(2.0);
+    // V3C2: the Lost & Found bin stands beside the West side of the Manager booth, where the
+    // Prize Counter kiosk stood; the kiosk took Prize Claw #2's old spot in the corner.
+    expect(MANAGER_BOOTH_BOUNDS.lostFoundX).toBe(-11.6);
+    expect(MANAGER_BOOTH_BOUNDS.lostFoundZ).toBe(-14.6);
+    expect(MANAGER_BOOTH_BOUNDS.minX - MANAGER_BOOTH_BOUNDS.lostFoundX).toBeLessThan(2.0);
+    expect(PRIZE_COUNTER_PLACEMENT).toEqual({ x: -13.6, z: -13.8, rotY: Math.PI });
   });
 
-  it('populates 46 playable cabinet slots (cabinet_0..45), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 12+ pillars)', async () => {
+  it('populates 46 playable cabinet slots (cabinet_0..45), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 11+ pillars)', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -1110,7 +1237,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       const bounds = SOUTH_RESTROOM_ANNEX_BOUNDS;
       expect(bounds.minZ).toBe(23);
       expect((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)).toBe(71.5);
-      expect(doors.size).toBe(14); // 10 stalls, 2 restroom entrances, closet and employee room
+      expect(doors.size).toBe(15); // 10 stalls, 2 restroom entrances, closet, employee room and security room
       const world = Object.assign(Object.create(ArcadeWorld.prototype), { doors, physics: physicsStub });
       for (const [id, entry] of doors) {
         expect(world.toggleDoor(id)).toBe(true);
@@ -1200,7 +1327,8 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
         expect(doors.has(`stall_door_${s}`)).toBe(true);
       }
 
-      // 4. Rich environmental decor counts: 16+ potted trees, 12+ neon pillars
+      // 4. Rich environmental decor counts: 16+ potted trees, 11+ neon pillars (V3C2: the
+      // lobby's east pillar made way for the security room door)
       const plantCalls = instantiateSpy.mock.calls.filter(
         (c) => c[0] === 'potted_plant',
       );
@@ -1208,7 +1336,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
         (c) => c[0] === 'neon_pillar',
       );
       expect(plantCalls.length).toBeGreaterThanOrEqual(16);
-      expect(pillarCalls.length).toBeGreaterThanOrEqual(12);
+      expect(pillarCalls.length).toBeGreaterThanOrEqual(11);
 
       quotaBoard.dispose();
     } finally {
@@ -1256,22 +1384,25 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       stamina: { value: 1, exhausted: false },
       quotaBoard: { update: vi.fn() },
       interactables: { update: vi.fn(() => null) },
+      securityCameras: { update: vi.fn() },
       casinoSeatSpots,
     }) as ArcadeWorld;
     return { staticBoxes, interactables, register, instantiateSpy, doors, world, cabinetAnchors, scene };
   }
 
-  it('places claw_machine_0..2 in the Lobby, Prize corner and South Lounge as solid, sight-blocking, interactable cabinets clear of every nav edge, and every arcade nav edge passes canWalk', async () => {
+  it('places claw_machine_0..2 in the Lobby, West Wing and South Lounge as solid, sight-blocking, interactable cabinets clear of every nav edge, and every arcade nav edge passes canWalk', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { staticBoxes, interactables, register, instantiateSpy } = await buildArcade();
       expect(CLAW_MACHINE_PLACEMENTS.map(p => p.id)).toEqual(['claw_machine_0', 'claw_machine_1', 'claw_machine_2']);
       expect(instantiateSpy.mock.calls.filter(([id]) => id === 'claw_machine')).toHaveLength(3);
-      const [lobby, prize, south] = CLAW_MACHINE_PLACEMENTS;
+      const [lobby, west, south] = CLAW_MACHINE_PLACEMENTS;
       expect(lobby.x).toBeGreaterThan(-15);
       expect(lobby.x).toBeLessThan(13);
       expect(lobby.z).toBeLessThan(-13);
-      expect(Math.hypot(prize.x - MANAGER_BOOTH_BOUNDS.prizeX, prize.z - MANAGER_BOOTH_BOUNDS.prizeZ)).toBeLessThan(2.5);
+      // V3C2: Prize Claw #2 gave its corner to the Prize Counter and stands on the West Wing's
+      // West wall, facing into the wing, between the restroom doorway and the vending machines.
+      expect(west).toEqual({ id: 'claw_machine_1', x: -30.3, z: -6.4, rotY: Math.PI / 2 });
       expect(south.z).toBeGreaterThan(15);
       expect(south.z).toBeLessThan(23);
 
@@ -1856,7 +1987,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('V3A guard nav: 53 nodes with restroom common areas, the V3B2 closet and the V3C employee room, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
+  it('V3A guard nav: 56 nodes with restroom common areas, the V3B2 closet, the V3C employee room and the V3C2 security room, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables } = await buildArcade();
@@ -1864,8 +1995,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const arcade = createArcadeNavigationGraph();
       const customer = createCustomerNavigationGraph();
       // 37 arcade + 12 restroom common-area nodes + the maintenance closet's 2 (V3B2)
-      // + the employee room's 2 (V3C).
-      expect(guard).toHaveLength(53);
+      // + the employee room's 2 (V3C) + the security room's 3 (V3C2).
+      expect(guard).toHaveLength(56);
       expect(guard.some(n => 'stallId' in n)).toBe(false);
       for (let i = 0; i < 37; i++) {
         expect(guard[i].x).toBe(arcade[i].x);
@@ -1876,7 +2007,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const common = customer.slice(37).filter(n => !n.stallId);
       expect(common).toHaveLength(12);
       expect(guard.slice(37, 49).map(n => [n.x, n.z, n.zone])).toEqual(common.map(n => [n.x, n.z, n.zone]));
-      expect(guard.slice(49).every(n => n.zone === undefined && n.z < -21)).toBe(true);
+      expect(guard.slice(49, 53).every(n => n.zone === undefined && n.z < -21)).toBe(true);
+      expect(guard.slice(53).every(n => n.zone === undefined && n.x > 11 && n.z < -17)).toBe(true);
       expect(guard.filter(n => n.zone === 'west_restroom')).toHaveLength(6);
       expect(guard.filter(n => n.zone === 'south_restroom')).toHaveLength(6);
       guard.forEach((n, i) => {
@@ -1990,14 +2122,14 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('V3A TVs: 6 ceiling-hung pairs and 2 wall arms give 14 screens high above the floor, solid and occluding, clear of fixtures, trusses, cabinets and every nav edge', async () => {
+  it('V3A TVs: 5 ceiling-hung pairs (V3C2) and 2 wall arms give 12 screens high above the floor, solid and occluding, clear of fixtures, trusses, cabinets and every nav edge', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { staticBoxes, interactables, doors, scene } = await buildArcade();
-      expect(ARCADE_TV_MOUNTS.filter(m => m.kind === 'ceiling_pair')).toHaveLength(6);
+      expect(ARCADE_TV_MOUNTS.filter(m => m.kind === 'ceiling_pair')).toHaveLength(5);
       expect(ARCADE_TV_MOUNTS.filter(m => m.kind === 'wall_arm')).toHaveLength(2);
       const poses = ARCADE_TV_MOUNTS.flatMap(m => tvMountScreens(m));
-      expect(poses).toHaveLength(14);
+      expect(poses).toHaveLength(12);
       const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
       const mounts = ARCADE_TV_MOUNTS.map(m => scene.getObjectByName(m.id) as THREE.Group);
       const tvParts = new Set<THREE.Object3D>();
@@ -2014,7 +2146,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         expect(pole.max.y, m.id).toBeCloseTo(ROOM_HEIGHT, 3);
       }
 
-      const screens = Array.from({ length: 14 }, (_, i) => scene.getObjectByName(`tv_${i}`)!);
+      const screens = Array.from({ length: 12 }, (_, i) => scene.getObjectByName(`tv_${i}`)!);
       const screenBoxes: THREE.Box3[] = [];
       screens.forEach((screen, i) => {
         expect(screen, `tv_${i}`).toBeDefined();

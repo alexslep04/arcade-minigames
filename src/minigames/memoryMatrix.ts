@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 type MatrixPhase = 'showing' | 'input' | 'roundClear';
 
@@ -24,7 +24,7 @@ const TICKETS_PER_ROUND = 12;
 /**
  * 1-life Memory Matrix neon tile-sequence arcade minigame mounted inside ArcadeFrame.
  */
-export class MemoryMatrixMinigame implements MinigameController {
+export class MemoryMatrixMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -147,6 +147,11 @@ export class MemoryMatrixMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

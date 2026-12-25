@@ -7,6 +7,7 @@ import type { ToolSpotItems } from '../../src/world/maintenanceCloset';
 import { PhysicsWorld } from '../../src/world/physics';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import { ArcadeWorld, type CabinetAnchor } from '../../src/world/scene';
+import type { SecurityCameras } from '../../src/world/securityCameras';
 
 export type StaticBox = { x: number; y: number; z: number; hx: number; hy: number; hz: number };
 
@@ -45,6 +46,7 @@ export async function buildArcade() {
     populateArcade: (s: THREE.Scene, p: unknown, a: AssetRegistry, i: InteractableManager,
       q: QuotaBoard, d: Map<string, unknown>) => Promise<{
       toolSpots: ToolSpotItems; jobBoardFace: JobBoardFace; cabinetAnchors: CabinetAnchor[];
+      securityCameras: SecurityCameras;
     }>;
   };
   worldClass.buildRoomShell(scene, physicsStub, interactables);
@@ -61,6 +63,7 @@ export async function buildArcade() {
     stamina: { value: 1, exhausted: false },
     quotaBoard: { update: vi.fn() },
     interactables,
+    securityCameras: populated.securityCameras,
   }) as ArcadeWorld;
   const registered = (id: string) => register.mock.calls.find(([rid]) => rid === id)?.[1];
   return { scene, staticBoxes, interactables, registered, doors, populated, world, physics: physicsStub };

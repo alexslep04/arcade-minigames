@@ -2,7 +2,7 @@
  * Arcade jobs: generation, progress and rewards, the suspicion rule and the
  * cabinet panel's menu entries. Pure; plugs into `dispatch` like crime.ts.
  */
-import { applyTamper, hopperPullAllowance } from './cabinets';
+import { hopperPullAllowance } from './cabinets';
 import {
   ALL_JOBS_BONUS_CENTS,
   ALL_JOBS_BONUS_OVERRIDE_CARDS,
@@ -30,7 +30,7 @@ import type {
   TamperAction,
 } from './types';
 
-export type PanelActionKind = 'repair' | 'collect' | 'unjam' | TamperAction;
+export type PanelActionKind = 'repair' | 'unjam' | TamperAction;
 
 export interface PanelEntry {
   kind: PanelActionKind;
@@ -46,17 +46,13 @@ export type PanelTarget = { kind: 'cabinet'; slot: number } | { kind: 'claw'; cl
 /** The job entries' labels, shared by the panel and the prompt lines. */
 export const JOB_ACTION_LABELS = {
   repair: 'Repair (Job)',
-  collect: 'Collect coin box (Job)',
   unjam: 'Unjam (Job)',
 } as const;
 
-const JOB_TYPES: readonly JobType[] = [
-  'repair', 'collect_coins', 'clean_spill', 'unjam_claw', 'collect_glasses',
-];
+const JOB_TYPES: readonly JobType[] = ['repair', 'clean_spill', 'unjam_claw', 'collect_glasses'];
 
 const JOB_ACTION_TYPES = {
   repair: 'repair',
-  collect: 'collect_coins',
   unjam: 'unjam_claw',
 } as const satisfies Partial<Record<PanelActionKind, JobType>>;
 
@@ -72,10 +68,10 @@ function pickFrom<T>(pool: readonly T[], rng: Rng): T {
 }
 
 /**
- * Draws all types first, then all targets (one draw each). A type or target that
- * is used up leaves the pool, which is the same distribution as re-drawing it
- * but always terminates. Repair targets are placed first so that a coin box is
- * never assigned on a cabinet that starts broken.
+ * Draws all types first, then all targets (one draw each, so two per job). A
+ * type or target that is used up leaves the pool, which is the same
+ * distribution as re-drawing it but always terminates. Repair targets are
+ * drawn first, keeping every seeded roll in its place.
  */
 export function generateShiftJobs(
   rng: Rng,
@@ -92,7 +88,6 @@ export function generateShiftJobs(
 
   const targetCounts: Record<JobType, number> = {
     repair: slotCount,
-    collect_coins: slotCount,
     clean_spill: SPILL_SPOT_COUNT,
     unjam_claw: CLAW_MACHINE_COUNT,
     collect_glasses: GLASSES_SET_COUNT,
@@ -100,10 +95,7 @@ export function generateShiftJobs(
   const targets: number[] = [];
   const assign = (index: number) => {
     const type = types[index];
-    const taken = new Set(
-      targets.filter((_, other) =>
-        types[other] === type || (type === 'collect_coins' && types[other] === 'repair')),
-    );
+    const taken = new Set(targets.filter((_, other) => types[other] === type));
     if (type === 'repair') previousRepairSlots.forEach((slot) => taken.add(slot));
     const pool = Array.from({ length: targetCounts[type] }, (_, t) => t)
       .filter((t) => !taken.has(t));
@@ -135,13 +127,9 @@ export function repairSlots(list: readonly ShiftJob[]): number[] {
   return list.filter((j) => j.type === 'repair').map((j) => j.target);
 }
 
-/** Targets of every assigned repair or collect job: these never break down at random. */
+/** Targets of every assigned repair job: these never break down at random. */
 export function jobProtectedSlots(state: GameState): Set<number> {
-  return new Set(
-    state.jobs.list
-      .filter((j) => j.type === 'repair' || j.type === 'collect_coins')
-      .map((j) => j.target),
-  );
+  return new Set(repairSlots(state.jobs.list));
 }
 
 function openJob(jobs: ShiftJobsState, type: JobType, target: number): ShiftJob | undefined {
@@ -158,7 +146,7 @@ export function isLegitimateAction(
   kind: PanelActionKind,
   target: number,
 ): boolean {
-  if (kind !== 'repair' && kind !== 'collect' && kind !== 'unjam') return false;
+  if (kind !== 'repair' && kind !== 'unjam') return false;
   return openJob(jobs, JOB_ACTION_TYPES[kind], target) !== undefined;
 }
 
@@ -203,9 +191,6 @@ export function panelEntries(
   if (isLegitimateAction(state.jobs, 'repair', slot)) {
     entries.push(entry('repair', JOB_ACTION_LABELS.repair, missing('repair'), true));
   }
-  if (isLegitimateAction(state.jobs, 'collect', slot)) {
-    entries.push(entry('collect', JOB_ACTION_LABELS.collect, missing('collect'), true));
-  }
   const { cabinets } = state;
   const box = cabinets.coinBoxCents[slot];
   const allowance = hopperPullAllowance(cabinets, slot);
@@ -231,26 +216,6 @@ function setStatus(
 ): ShiftJobsState {
   if (!jobs.list.some(matches)) return jobs;
   return { ...jobs, list: jobs.list.map((j) => (matches(j) ? { ...j, status } : j)) };
-}
-
-/** A carried coin box that is never delivered (shift end or confiscation). */
-export function failCarryingJobs(jobs: ShiftJobsState): ShiftJobsState {
-  return setStatus(jobs, (j) => j.status === 'carrying', 'failed');
-}
-
-/** `CABINET_TAMPER`: skimming an open collect target takes the box, so the job fails. */
-export function applyCabinetTamper(
-  state: GameState,
-  action: Extract<Action, { type: 'CABINET_TAMPER' }>,
-): GameState {
-  const next = applyTamper(state, action);
-  if (next === state || action.tamper !== 'skim') return next;
-  const jobs = setStatus(
-    next.jobs,
-    (j) => j.type === 'collect_coins' && j.target === action.slotIndex && j.status === 'open',
-    'failed',
-  );
-  return jobs === next.jobs ? next : { ...next, jobs };
 }
 
 /** Adds tickets to the same three counters an arcade result uses. */
@@ -298,26 +263,13 @@ function awardBonusIfComplete(state: GameState, playerId: PlayerId): GameState {
   );
 }
 
-type JobAction = Extract<Action, {
-  type: 'JOB_COMPLETE' | 'JOB_COLLECT_COIN_BOX' | 'JOB_DELIVER_COIN_BOX' | 'JOB_PICK_GLASS';
-}>;
+type JobAction = Extract<Action, { type: 'JOB_COMPLETE' | 'JOB_PICK_GLASS' }>;
 
 /** Returns `state` itself when the action is not possible. */
 export function applyJob(state: GameState, action: JobAction): GameState {
   const { playerId } = action;
   const player = state.players[playerId];
   if (state.phase !== 'shift' || !player || player.crime.shakedownActive) return state;
-
-  if (action.type === 'JOB_DELIVER_COIN_BOX') {
-    const carried = state.jobs.list.filter((j) => j.status === 'carrying');
-    if (carried.length === 0) return state;
-    const delivered = withPlayer(
-      { ...state, jobs: setStatus(state.jobs, (j) => j.status === 'carrying', 'done') },
-      { ...player, staff: { ...player.staff, jobCashCents: 0 } },
-    );
-    const pay = carried.length * JOB_REWARD_CENTS.collect_coins;
-    return awardBonusIfComplete(awardCash(delivered, playerId, pay), playerId);
-  }
 
   const job = state.jobs.list.find((j) => j.id === action.jobId);
   if (!job || job.status !== 'open') return state;
@@ -330,24 +282,7 @@ export function applyJob(state: GameState, action: JobAction): GameState {
     return { ...state, jobs: { ...state.jobs, list } };
   }
 
-  if (action.type === 'JOB_COLLECT_COIN_BOX') {
-    if (job.type !== 'collect_coins' || missingRequirement(player.staff, 'collect') !== null) {
-      return state;
-    }
-    const cents = state.cabinets.coinBoxCents[job.target];
-    const coinBoxCents = state.cabinets.coinBoxCents.map((v, slot) => (slot === job.target ? 0 : v));
-    return withPlayer(
-      {
-        ...state,
-        cabinets: { ...state.cabinets, coinBoxCents },
-        jobs: setStatus(state.jobs, isThis, 'carrying'),
-      },
-      { ...player, staff: { ...player.staff, jobCashCents: player.staff.jobCashCents + cents } },
-    );
-  }
-
-  // JOB_COMPLETE: collect jobs finish on delivery instead.
-  if (job.type === 'collect_coins') return state;
+  // JOB_COMPLETE
   if (job.type === 'collect_glasses' && job.progress < GLASSES_PER_JOB) return state;
   const gated = COMPLETION_REQUIREMENTS[job.type];
   if (gated && missingRequirement(player.staff, gated) !== null) return state;

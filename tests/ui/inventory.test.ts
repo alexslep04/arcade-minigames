@@ -22,8 +22,8 @@ function shiftState(): GameState {
 
 const JOBS: ShiftJob[] = [
   { id: 'job_0', type: 'repair', target: 7, status: 'done', progress: 0 },
-  { id: 'job_1', type: 'collect_coins', target: 12, status: 'carrying', progress: 0 },
-  { id: 'job_2', type: 'unjam_claw', target: 1, status: 'failed', progress: 0 },
+  { id: 'job_1', type: 'clean_spill', target: 3, status: 'open', progress: 0 },
+  { id: 'job_2', type: 'unjam_claw', target: 1, status: 'done', progress: 0 },
   { id: 'job_3', type: 'collect_glasses', target: 0, status: 'open', progress: 2 },
 ];
 
@@ -40,7 +40,6 @@ describe('buildInventoryView', () => {
     expect(items[0]).toBe('Cash $12.34');
     expect(items[1]).toBe('Tickets 40 / Quota 500');
     expect(items.join('|')).not.toContain('Hot Loot');
-    expect(items.join('|')).not.toContain('Arcade Coins');
     expect(items.slice(2)).toEqual([]);
   });
 
@@ -82,10 +81,10 @@ describe('buildInventoryView', () => {
     none.phase = 'shift';
     expect(tools(none)).toEqual([]);
     expect(TOOL_IDS.map((tool) => tools(withTool(none, LOCAL_PLAYER_ID, tool)))).toEqual([
-      [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and coin boxes — return to the hook' }],
+      [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and pulls hoppers — return to the hook' }],
       [{ id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the closet' }],
       [{ id: 'mop', label: 'Mop', value: 'Cleans spills — return to the closet' }],
-      [{ id: 'skimmer', label: 'Skimmer', value: 'Empties coin boxes into your pocket — return to the closet' }],
+      [{ id: 'skimmer', label: 'Skimmer', value: "Empties coin boxes into your pocket — contraband if you're caught" }],
     ]);
   });
 
@@ -106,7 +105,7 @@ describe('buildInventoryView', () => {
     expect(buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).empty).toBe(true);
   });
 
-  it('empty is true when no tools, no cards, no job cash, no hot loot, and only the default uniform', () => {
+  it('empty is true when no tools, no cards, no hot loot, and only the default uniform', () => {
     const bare = () => {
       const state = createInitialState(() => 0.5);
       state.phase = 'shift';
@@ -123,9 +122,6 @@ describe('buildInventoryView', () => {
     const cards = bare();
     cards.players[LOCAL_PLAYER_ID].staff.overrideCards = 1;
     expect(empty(cards)).toBe(false);
-    const jobCash = bare();
-    jobCash.players[LOCAL_PLAYER_ID].staff.jobCashCents = 100;
-    expect(empty(jobCash)).toBe(false);
     const disguised = bare();
     disguised.players[LOCAL_PLAYER_ID].wardrobe.unlocked.push('chef_hat');
     expect(empty(disguised)).toBe(false);
@@ -137,21 +133,20 @@ describe('buildInventoryView', () => {
     expect(empty(lootTickets)).toBe(false);
   });
 
-  it('shows the Override Card count and Arcade Coins only when non-zero', () => {
+  it('shows the Override Card count only when non-zero, and never any coins', () => {
     const state = shiftState();
-    const staff = state.players[LOCAL_PLAYER_ID].staff;
-    staff.overrideCards = 2;
-    staff.jobCashCents = 350;
+    expect(rows(state).join('|')).not.toContain('Override Cards');
+    state.players[LOCAL_PLAYER_ID].staff.overrideCards = 2;
     const items = rows(state);
     expect(items).toContain('Override Cards ×2 For boost or wipe');
-    expect(items).toContain('Arcade Coins $3.50 in coins — hand them to the manager');
+    expect(items.join('|')).not.toContain('Coins');
   });
 
   it('lists the 4 shift jobs with their statuses', () => {
     const state = shiftState();
     state.jobs.list = JOBS.map((job) => ({ ...job }));
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
-    expect(view.jobs.map((j) => j.status)).toEqual(['done', 'carrying', 'failed', 'open']);
+    expect(view.jobs.map((j) => j.status)).toEqual(['done', 'open', 'done', 'open']);
     expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — $0.50');
     expect(view.jobs[0].label).toContain('(cabinet 8)');
   });
@@ -184,6 +179,48 @@ describe('buildInventoryView', () => {
     const chef = view.disguises.find(d => d.id === 'chef_hat')!;
     expect(chef).toMatchObject({ equipped: false, wanted: true, canEquip: true });
     expect(view.disguises.find(d => d.id === 'default')).toMatchObject({ equipped: true, canEquip: false });
+  });
+
+  it('the inventory lists uniform and carried, then "2 more in your locker"', () => {
+    const state = shiftState();
+    const me = state.players[LOCAL_PLAYER_ID];
+    me.wardrobe.unlocked.push('trench_coat', 'chef_hat', 'neon_shades');
+    me.locker.disguises.push('trench_coat', 'neon_shades');
+    const view = buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE);
+    expect(view.disguises.map(d => d.id)).toEqual(['default', 'chef_hat']);
+    expect(view.disguisesInLocker).toBe(2);
+    expect(view.disguises.find(d => d.id === 'chef_hat')).toMatchObject({ canEquip: true });
+
+    const { container } = createContainer();
+    new InventoryModal().mount(container as unknown as HTMLElement, view, 'I', vi.fn());
+    const section = container.findAll(el => el.classList.contains('inventory-section'))
+      .find(el => el.children[0].textContent === 'Disguises')!;
+    expect(section.textContent).toContain(DISGUISES.chef_hat.name);
+    expect(section.textContent).not.toContain(DISGUISES.trench_coat.name);
+    expect(section.textContent).toContain('2 more in your locker');
+
+    // Nothing in the locker: no line; everything in the locker: only the uniform is listed.
+    me.locker.disguises.length = 0;
+    expect(buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE).disguisesInLocker).toBe(0);
+    const bare = createContainer();
+    new InventoryModal().mount(bare.container as unknown as HTMLElement,
+      buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE), 'I', vi.fn());
+    expect(bare.container.textContent).not.toContain('in your locker');
+    me.locker.disguises.push('trench_coat', 'chef_hat', 'neon_shades');
+    const allStored = buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE);
+    expect(allStored.disguises.map(d => d.id)).toEqual(['default']);
+    expect(allStored.disguisesInLocker).toBe(3);
+  });
+
+  it('only a carried disguise makes the inventory non-empty', () => {
+    const state = createInitialState(() => 0.5);
+    state.phase = 'shift';
+    const me = state.players[LOCAL_PLAYER_ID];
+    me.wardrobe.unlocked.push('chef_hat');
+    me.locker.disguises.push('chef_hat');
+    expect(buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).empty).toBe(true);
+    me.locker.disguises.length = 0;
+    expect(buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).empty).toBe(false);
   });
 
   it('never allows equipping outside the shift phase', () => {
@@ -226,7 +263,7 @@ describe('InventoryModal', () => {
       buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
     const jobRows = container.findAll(el => el.classList.contains('inventory-job'));
     expect(jobRows).toHaveLength(4);
-    expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Carrying', 'Failed ✗', 'Open']);
+    expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Open', 'Done ✓', 'Open']);
     expect(jobRows[3].textContent).toContain('Collect 3 glasses at Token Tap (2/3) — $0.50');
     expect(container.textContent).toContain('Toolkit');
     expect(container.textContent).not.toContain('Override Cards');
@@ -322,6 +359,7 @@ describe('Pockets (V3C)', () => {
     state.players[LOCAL_PLAYER_ID].pockets = {
       wallets: cents.map((cashCents, n) => ({ id: `wallet_1_${n}`, cashCents })),
       plushies,
+      securityKeys: [],
     };
     return state;
   };
@@ -351,7 +389,7 @@ describe('Pockets (V3C)', () => {
     expect(button('Return').disabled).toBe(true);
     expect(button('Empty').disabled).toBe(false);
     expect(container.textContent).toContain('Lost Wallet — $7.25 inside');
-    expect(container.textContent).toContain('Return it at the Prize Counter');
+    expect(container.textContent).toContain('Return it at the Lost & Found');
   });
 
   it('disables Empty outside a shift', () => {
@@ -367,7 +405,7 @@ describe('Pockets (V3C)', () => {
   it('before a shift, says when a wallet can be used instead of where', () => {
     const before = mount(carrying(bare('pre_shift'), 0, 725)).container.textContent;
     expect(before).toContain('Once your shift starts');
-    expect(before).not.toContain('Prize Counter');
+    expect(before).not.toContain('Lost & Found');
     expect(mount(carrying(bare(), 0, 725)).container.textContent).not.toContain('Once your shift starts');
   });
 
@@ -391,6 +429,28 @@ describe('Pockets (V3C)', () => {
     empties[1].click();
     expect(finish).toHaveBeenCalledExactlyOnceWith({ kind: 'empty', walletId: 'wallet_1_1' });
     expect(container.children).toHaveLength(0);
+  });
+
+  it('the Inventory lists carried keys under Pockets', () => {
+    const state = bare();
+    state.shift = 2;
+    state.players[LOCAL_PLAYER_ID].pockets.securityKeys = [{ shift: 2 }, { shift: 1 }];
+    state.players[LOCAL_PLAYER_ID].locker.securityKeys = [{ shift: 1 }];
+    expect(view(state).pockets.keys).toEqual(['Security Room Key (valid)', 'Security Room Key (expired)']);
+    expect(view(state).empty).toBe(false);
+    const { container, headings } = mount(state);
+    expect(headings()).toContain('Pockets');
+    const pockets = container.findAll(el => el.classList.contains('inventory-section'))
+      .find(el => el.children[0].textContent === 'Pockets')!;
+    expect(pockets.findAll(el => el.classList.contains('inventory-row')).map(el => el.textContent))
+      .toEqual(['Security Room Key (valid)', 'Security Room Key (expired)']);
+    // A key is only listed: nothing to press.
+    expect(pockets.findAll(el => el.tagName === 'BUTTON')).toEqual([]);
+    // Keys in the locker only: nothing in the pockets.
+    state.players[LOCAL_PLAYER_ID].pockets.securityKeys = [];
+    expect(view(state).pockets.keys).toEqual([]);
+    expect(view(state).empty).toBe(true);
+    expect(mount(state).headings()).not.toContain('Pockets');
   });
 
   it('Escape still closes with null and Close keeps the focus', () => {
@@ -465,20 +525,27 @@ describe('HUD hint', () => {
 });
 
 describe('restroomChangeHint', () => {
-  const baseWardrobe = () => createInitialState(() => 0.5).players[LOCAL_PLAYER_ID].wardrobe;
+  const basePlayer = () => createInitialState(() => 0.5).players[LOCAL_PLAYER_ID];
   const otherId = (Object.keys(DISGUISES) as (keyof typeof DISGUISES)[]).find(id => id !== 'default')!;
-  const withOther = () => ({ ...baseWardrobe(), unlocked: [...baseWardrobe().unlocked, otherId] });
+  const withOther = () => {
+    const player = basePlayer();
+    return { ...player, wardrobe: { ...player.wardrobe, unlocked: [...player.wardrobe.unlocked, otherId] } };
+  };
 
   it('is null outside a restroom', () => {
     expect(restroomChangeHint(false, withOther())).toBeNull();
   });
   it('is null in a restroom when only the default outfit is owned', () => {
-    const wardrobe = baseWardrobe();
-    expect(wardrobe.unlocked).toEqual(['default']);
-    expect(restroomChangeHint(true, wardrobe)).toBeNull();
+    const player = basePlayer();
+    expect(player.wardrobe.unlocked).toEqual(['default']);
+    expect(restroomChangeHint(true, player)).toBeNull();
   });
   it('gives the change-key token in a restroom when another disguise is owned', () => {
     expect(restroomChangeHint(true, withOther())).toBe('Press [C] to change disguise');
+  });
+  it('is null in a restroom when the only other disguise is in the locker', () => {
+    const player = withOther();
+    expect(restroomChangeHint(true, { ...player, locker: { ...player.locker, disguises: [otherId] } })).toBeNull();
   });
   it('shows the bound key once formatted', () => {
     const bindings = { ...DEFAULT_KEY_BINDINGS, changeDisguise: 'KeyV' };

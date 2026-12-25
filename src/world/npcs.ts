@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CUSTOMER_NPC_COUNT } from '../sim/config';
 import type { MachineId } from '../sim/types';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
@@ -98,7 +99,8 @@ export interface NpcAgentState {
   animPhase: number;
 }
 
-export const CUSTOMER_NPC_COUNT = 30;
+/** Moved to the sim (spec 3.5: one purse per customer); re-exported for world callers. */
+export { CUSTOMER_NPC_COUNT };
 /** Spec 4.8: chance a customer picking its next destination heads for a free bar or lounge seat. */
 export const BAR_VISIT_CHANCE = 0.25;
 /** Token Tap bar stools and lounge couch seats; every other spot is a casino spot. */
@@ -1045,22 +1047,27 @@ export class NpcManager {
     }));
   }
 
-  findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3,
-    world: InteractableManager, excluded: ReadonlySet<string>) {
+  /**
+   * The nearest customer the player can lift from: within 2 m, from behind,
+   * in line of sight. Ruling R23: one `isEmpty` says has nothing left only
+   * wins when no customer in reach has something.
+   */
+  findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3, world: InteractableManager,
+    isEmpty: (id: string) => boolean = () => false) {
     const look = forward.clone().setY(0).normalize();
-    let nearest = null;
-    let range = 2;
+    type Customer = ReturnType<NpcManager['getCustomers']>[number];
+    const best: Record<'full' | 'empty', { customer: Customer; distance: number } | null> = { full: null, empty: null };
     for (const customer of this.getCustomers()) {
       const offset = customer.position.clone().sub(eye).setY(0);
       const distance = offset.length();
-      if (distance > range || (nearest && distance === range) || excluded.has(customer.id) ||
-          customer.inStall) continue;
+      const kind = isEmpty(customer.id) ? 'empty' : 'full';
+      const current = best[kind];
+      if (distance > 2 || (current && distance >= current.distance) || customer.inStall) continue;
       if (look.dot(customer.facing) <= .2 || offset.dot(customer.facing) <= 0 ||
           offset.dot(look) <= 0 || !world.hasLineOfSight(eye, customer.position.clone().setY(1.65))) continue;
-      nearest = customer;
-      range = distance;
+      best[kind] = { customer, distance };
     }
-    return nearest;
+    return (best.full ?? best.empty)?.customer ?? null;
   }
 
   /** Returns the id of the first customer who can see `eye`, or null. */

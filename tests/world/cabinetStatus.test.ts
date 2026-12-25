@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../../src/sim/engine';
 import type { GameState, ShiftJob } from '../../src/sim/types';
 import {
+  CABINET_STATUS_LAYOUT,
   CLAW_STATUS_LAYOUT,
   CabinetStatusOverlays,
   createCabinetStatusSelector,
@@ -39,7 +40,7 @@ describe('CabinetStatusOverlays', () => {
   const visible = (name: string) => cabinets.map((c) => part(c, name).visible);
 
   it('starts hidden and shows each marker only on its own slots', () => {
-    for (const name of ['status_sign', 'status_wrench', 'status_sparkle']) {
+    for (const name of ['status_wrench', 'status_sparkle']) {
       expect(visible(name)).toEqual(NONE);
     }
     overlays.update(view({
@@ -47,9 +48,25 @@ describe('CabinetStatusOverlays', () => {
       jobTargets: new Set([1]),
       boosted: [false, false, true],
     }));
-    expect(visible('status_sign')).toEqual([true, false, false]);
     expect(visible('status_wrench')).toEqual([false, true, false]);
     expect(visible('status_sparkle')).toEqual([false, false, true]);
+  });
+
+  it('cabinets get no floating sign; claws keep JAMMED', () => {
+    expect(CABINET_STATUS_LAYOUT.signText).toBeNull();
+    overlays.update(view({ broken: [true, true, true] }));
+    for (const cabinet of cabinets) {
+      expect(cabinet.getObjectByName('status_sign')).toBeUndefined();
+      expect(cabinet.getObjectByName('status_wrench')).toBeDefined();
+      expect(cabinet.getObjectByName('status_sparkle')).toBeDefined();
+    }
+
+    const claws = new CabinetStatusOverlays(2, CLAW_STATUS_LAYOUT);
+    const clawGroups = [new THREE.Group(), new THREE.Group()];
+    clawGroups.forEach((claw, i) => claws.attach(i, claw));
+    claws.update(view({ broken: [true, false] }));
+    expect(clawGroups.map((claw) => part(claw, 'status_sign').visible)).toEqual([true, false]);
+    claws.dispose();
   });
 
   it('touches nothing on an identical repeat, even with a fresh job-target set', () => {
@@ -72,30 +89,24 @@ describe('CabinetStatusOverlays', () => {
   });
 
   it('re-parents on attach and reapplies the current state', () => {
-    const state = view({ broken: [true, false, false] });
+    const state = view({ jobTargets: new Set([0]) });
     overlays.update(state);
     const next = new THREE.Group();
     overlays.attach(0, next);
     expect(cabinets[0].children).toHaveLength(0);
     overlays.update(state);
-    expect(part(next, 'status_sign').visible).toBe(true);
+    expect(part(next, 'status_wrench').visible).toBe(true);
   });
 
-  it('shares one sign texture, drawn once with the OUT OF ORDER copy', () => {
-    const maps = cabinets.map((c) => part(c, 'status_sign').material.map!);
+  it('shares one JAMMED sign texture across the claws, drawn once', () => {
+    const claws = new CabinetStatusOverlays(3, CLAW_STATUS_LAYOUT);
+    const clawGroups = [new THREE.Group(), new THREE.Group(), new THREE.Group()];
+    clawGroups.forEach((claw, i) => claws.attach(i, claw));
+    const maps = clawGroups.map((c) => part(c, 'status_sign').material.map!);
     expect(new Set(maps).size).toBe(1);
     const ctx = (maps[0].image as HTMLCanvasElement).getContext('2d') as unknown as Mock2dContext;
-    overlays.update(view({ broken: [true, true, true] }));
+    claws.update(view({ broken: [true, true, true] }));
     expect(ctx.fillText).toHaveBeenCalledTimes(1);
-    expect(ctx.fillText.mock.calls[0][0]).toBe('OUT OF ORDER');
-  });
-
-  it('draws JAMMED with the claw layout', () => {
-    const claws = new CabinetStatusOverlays(1, CLAW_STATUS_LAYOUT);
-    const claw = new THREE.Group();
-    claws.attach(0, claw);
-    const map = part(claw, 'status_sign').material.map!;
-    const ctx = (map.image as HTMLCanvasElement).getContext('2d') as unknown as Mock2dContext;
     expect(ctx.fillText.mock.calls[0][0]).toBe('JAMMED');
     claws.dispose();
   });
@@ -111,21 +122,28 @@ describe('CabinetStatusOverlays', () => {
   });
 
   it('disposes every shared geometry, material and texture and detaches', () => {
-    const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
-    for (const child of cabinets[0].children as THREE.Mesh[]) {
-      const material = child.material as THREE.MeshBasicMaterial;
-      resources.add(child.geometry).add(material);
-      if (material.map) resources.add(material.map);
+    const claws = new CabinetStatusOverlays(3, CLAW_STATUS_LAYOUT);
+    const clawGroups = [new THREE.Group(), new THREE.Group(), new THREE.Group()];
+    clawGroups.forEach((claw, i) => claws.attach(i, claw));
+    // Cabinets: two geometries and two materials. Claws add the sign's three.
+    for (const [owner, group, count] of [
+      [overlays, cabinets[0], 4], [claws, clawGroups[0], 7],
+    ] as const) {
+      const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
+      for (const child of group.children as THREE.Mesh[]) {
+        const material = child.material as THREE.MeshBasicMaterial;
+        resources.add(child.geometry).add(material);
+        if (material.map) resources.add(material.map);
+      }
+      expect(resources.size).toBe(count);
+      const disposed = new Set<unknown>();
+      for (const resource of resources) {
+        (resource as THREE.Material).addEventListener('dispose', () => disposed.add(resource));
+      }
+      owner.dispose();
+      expect(disposed.size).toBe(count);
     }
-    // Three geometries, three materials, one texture.
-    expect(resources.size).toBe(7);
-    const disposed = new Set<unknown>();
-    for (const resource of resources) {
-      (resource as THREE.Material).addEventListener('dispose', () => disposed.add(resource));
-    }
-    overlays.dispose();
-    expect(disposed.size).toBe(7);
-    for (const cabinet of cabinets) expect(cabinet.children).toHaveLength(0);
+    for (const group of [...cabinets, ...clawGroups]) expect(group.children).toHaveLength(0);
   });
 });
 
@@ -149,9 +167,9 @@ describe('createCabinetStatusSelector', () => {
   it('derives markers, jammed claws and blocked slot ids from open jobs only', () => {
     const status = createCabinetStatusSelector()(stateWith([
       job('a', 'repair', 3),
-      job('b', 'collect_coins', 5),
+      job('b', 'repair', 5),
       job('c', 'unjam_claw', 2),
-      job('d', 'collect_coins', 6, 'carrying'),
+      job('d', 'repair', 6, 'done'),
       job('e', 'clean_spill', 1),
     ]));
     expect([...status.cabinets.jobTargets].sort()).toEqual([3, 5]);

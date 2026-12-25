@@ -4,11 +4,11 @@ import { PanelMenu } from '../../src/ui/panelMenu';
 import { createContainer } from './mockDom';
 
 const entry = (kind: PanelEntry['kind'], label: string, reason: string | null = null): PanelEntry => ({
-  kind, label, enabled: reason === null, reason, legitimate: kind === 'collect', holdSeconds: 3,
+  kind, label, enabled: reason === null, reason, legitimate: kind === 'repair', holdSeconds: 3,
 });
 
 const ENTRIES: PanelEntry[] = [
-  entry('collect', 'Collect coin box (Job)'),
+  entry('repair', 'Repair (Job)'),
   entry('skim', 'Skim coin box ($2.00)'),
   entry('pull', 'Pull tickets (48)'),
   entry('boost', 'Boost payout (Override Card)', 'Needs an Override Card'),
@@ -29,7 +29,7 @@ describe('PanelMenu', () => {
     const { container, rows } = mountMenu();
     expect(container.findOne((el) => el.tagName === 'STRONG')?.textContent).toBe('Snake (cabinet 5)');
     expect(rows().map((el) => el.textContent)).toEqual([
-      '1Collect coin box (Job)',
+      '1Repair (Job)',
       '2Skim coin box ($2.00)',
       '3Pull tickets (48)',
       '4Boost payout (Override Card)Needs an Override Card',

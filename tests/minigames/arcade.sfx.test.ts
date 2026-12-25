@@ -466,7 +466,10 @@ describe('claw machine', () => {
 });
 
 describe('pickpocket', () => {
-  const options = { pocket: { kind: 'tickets' as const, amount: 100 }, distracted: false, stickyFingersLevel: 0 };
+  const options = {
+    target: { kind: 'customer' as const, pocket: { kind: 'tickets' as const, amount: 100 }, distracted: false },
+    stickyFingersLevel: 0,
+  };
 
   function reach() {
     const { doc, container } = createContainer();
@@ -503,5 +506,188 @@ describe('pickpocket', () => {
     grab();
     expect(sound.playFumble).toHaveBeenCalledTimes(1);
     expect(sound.playCoinInsert).not.toHaveBeenCalled();
+  });
+});
+
+describe('V3C2 sound audit', () => {
+  const rock = (x: number, y: number) => ({
+    x, y, vx: 0, vy: 0, radius: 18, size: 'small', angle: 0, spin: 0, offsets: [1, 1, 1],
+  });
+  const segment = (x: number, y: number) => ({ x, y, dir: 1, row: Math.floor(y / 24), isHead: true });
+  const warhead = (x: number, y: number) => ({
+    startX: x, startY: 0, x, y, vx: 0, vy: 0, targetX: x, targetY: 448, alive: true,
+  });
+
+  it.each([
+    ['asteroids', AsteroidsMinigame],
+    ['centipede zap', CentipedeZapMinigame],
+    ['missile command', MissileCommandMinigame],
+    ['pac maze', PacMazeMinigame],
+    ['crossy lane', CrossyLaneMinigame],
+    ['dino runner', DinoRunnerMinigame],
+    ['target gallery', TargetGalleryMinigame],
+    ['pinball blitz', PinballBlitzMinigame],
+    ['air hockey', AirHockeyMinigame],
+  ] as [string, Ctor][])('%s: starting plays playRoundStart once', (_name, Game) => {
+    const { sound, env, game } = start(Game);
+    expect(called(sound)).toEqual(['playRoundStart']);
+    env.press(' ');
+    env.press(' ', 'keyup');
+    game.update(1 / 60);
+    expect(sound.playRoundStart).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['asteroids', AsteroidsMinigame],
+    ['missile command', MissileCommandMinigame],
+    ['pac maze', PacMazeMinigame],
+    ['pinball blitz', PinballBlitzMinigame],
+    ['air hockey', AirHockeyMinigame],
+  ] as [string, Ctor][])('%s: the start screen and its frames are silent', (_name, Game) => {
+    const sound = mockSound();
+    const env = mountEnv();
+    const game = new Game(sound, vi.fn());
+    game.mount(env.container);
+    mounted.push(game);
+    game.update(1 / 60);
+    game.update(1 / 60);
+    expect(called(sound)).toEqual([]);
+  });
+
+  it('asteroids: a wave clear plays playWin', () => {
+    const { sound, state, game } = startAndReset(AsteroidsMinigame);
+    state.asteroids = [rock(60, 60)];
+    state.bolts = [{ x: 60, y: 60, vx: 0, vy: 0, life: 1 }];
+    state.stepSimulation(1 / 60);
+    expect(called(sound).sort()).toEqual(['playExplosion', 'playWin']);
+    expect(state.wave).toBe(2);
+    game.update(1 / 60);
+    expect(sound.playWin).toHaveBeenCalledTimes(1);
+  });
+
+  it('centipede zap: a wave clear plays playWin', () => {
+    const { sound, state, game } = startAndReset(CentipedeZapMinigame);
+    state.mushrooms.clear();
+    state.chains = [[segment(200, 108)]];
+    state.bolts = [{ x: 200, y: 112 }];
+    state.stepSimulation(0.001);
+    expect(called(sound).sort()).toEqual(['playTargetHit', 'playWin']);
+    expect(state.wave).toBe(2);
+    game.update(1 / 60);
+    expect(sound.playWin).toHaveBeenCalledTimes(1);
+  });
+
+  it('missile command: a wave clear plays playWin', () => {
+    const { sound, state, game } = startAndReset(MissileCommandMinigame);
+    Object.assign(state, { warheadsRemainingToSpawn: 0, spawnTimer: 99 });
+    state.blasts = [{ x: 200, y: 100, radius: 30, maxRadius: 30, age: 0.2, duration: 1, color: '' }];
+    state.warheads = [warhead(200, 100)];
+    state.stepSimulation(1 / 60);
+    expect(called(sound).sort()).toEqual(['playTargetHit', 'playWin']);
+    expect(state.wave).toBe(2);
+    game.update(1 / 60);
+    expect(sound.playWin).toHaveBeenCalledTimes(1);
+  });
+
+  it('missile command: losing the last base plays playLose once instead of playLifeLost', () => {
+    const { sound, state, game } = startAndReset(MissileCommandMinigame);
+    Object.assign(state, { warheadsRemainingToSpawn: 1, spawnTimer: 99 });
+    state.bases[1].alive = false;
+    state.bases[2].alive = false;
+    state.warheads = [warhead(state.bases[0].x, 448)];
+    state.stepSimulation(1 / 60);
+    expect(state.gameOver).toBe(true);
+    expect(called(sound).sort()).toEqual(['playExplosion', 'playLose']);
+    game.update(1 / 60);
+    game.update(1 / 60);
+    expect(sound.playLose).toHaveBeenCalledTimes(1);
+  });
+
+  it('pac maze: a maze clear plays playWin', () => {
+    const { sound, state, game } = startAndReset(PacMazeMinigame);
+    Object.assign(state, { playerDir: 'none', queuedDir: 'none', ghosts: [], remainingDots: 1 });
+    state.pellets[state.playerY][state.playerX] = false;
+    state.dots[state.playerY][state.playerX] = true;
+    state.stepSimulation(0.001);
+    expect(called(sound).sort()).toEqual(['playPellet', 'playWin']);
+    expect(state.level).toBe(2);
+    state.ghosts = [];
+    game.update(0.001);
+    expect(sound.playWin).toHaveBeenCalledTimes(1);
+  });
+
+  it('rhythm beat: a completed song plays playWin once', () => {
+    const { sound, state, game } = startAndReset(RhythmBeatMinigame);
+    for (const note of state.notes) note.hit = true;
+    state.stepSimulation(60);
+    expect(state.chartCompleted).toBe(true);
+    expect(called(sound)).toEqual(['playWin']);
+    game.update(1 / 60);
+    expect(sound.playWin).toHaveBeenCalledTimes(1);
+  });
+
+  it('target gallery: time up plays playWin once', () => {
+    const { sound, state, game } = startAndReset(TargetGalleryMinigame);
+    state.timeRemaining = 0.01;
+    state.stepSimulation(0.1);
+    expect(state.gameOver).toBe(true);
+    expect(called(sound)).toEqual(['playWin']);
+    game.update(1 / 60);
+    expect(sound.playWin).toHaveBeenCalledTimes(1);
+  });
+
+  describe('pinball blitz', () => {
+    function table(ball: Internals) {
+      const session = startAndReset(PinballBlitzMinigame);
+      Object.assign(session.state, { inPlunger: false, ballVx: 0, ballVy: 0, ...ball });
+      return session;
+    }
+
+    it('the plunger launch plays playShot once', () => {
+      const { sound, env } = startAndReset(PinballBlitzMinigame);
+      env.press(' ');
+      env.press(' ', 'keyup');
+      env.press(' ');
+      expect(called(sound)).toEqual(['playShot']);
+      expect(sound.playShot).toHaveBeenCalledTimes(1);
+    });
+
+    it('a rollover plays playPoint once per pass', () => {
+      const { sound, state } = table({ ballX: 128, ballY: 100 });
+      state.stepSimulation(1 / 120);
+      state.stepSimulation(1 / 120);
+      expect(sound.playPoint).toHaveBeenCalledTimes(1);
+    });
+
+    it('a drop target plays playTargetHit', () => {
+      const { sound, state } = table({ ballX: 42 + 6, ballY: 252 });
+      state.stepSimulation(1 / 120);
+      expect(state.dropTargets[0].dropped).toBe(true);
+      expect(sound.playTargetHit).toHaveBeenCalledTimes(1);
+    });
+
+    it('the spinner plays playPegTick once per pass', () => {
+      const { sound, state } = table({ ballX: 346, ballY: 237 });
+      state.stepSimulation(1 / 120);
+      state.stepSimulation(1 / 120);
+      expect(sound.playPegTick).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('air hockey: a shutout at the bell plays playWin once', () => {
+    const { sound, state, game } = startAndReset(AirHockeyMinigame);
+    state.timeRemaining = 0.001;
+    state.stepSimulation(1 / 120);
+    expect(state.shutoutBonusAwarded).toBe(true);
+    expect(called(sound)).toEqual(['playWin']);
+    game.update(1 / 60);
+    expect(sound.playWin).toHaveBeenCalledTimes(1);
+  });
+
+  it('air hockey: a conceded goal plays no playWin', () => {
+    const { sound, state } = startAndReset(AirHockeyMinigame);
+    Object.assign(state, { serveTimer: 0, puckVx: 0, puckVy: 0, puckX: 220, puckY: 550 });
+    state.stepSimulation(1 / 120);
+    expect(called(sound)).toEqual(['playGoalAgainst']);
   });
 });

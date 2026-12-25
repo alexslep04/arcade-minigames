@@ -23,7 +23,6 @@ export const JOBS_PER_SHIFT = 4;
 export const MAX_JOBS_PER_TYPE = 2;
 export const JOB_REWARD_CENTS: Record<JobType, number> = {
   repair: 75,
-  collect_coins: 50,
   clean_spill: 50,
   unjam_claw: 50,
   collect_glasses: 50,
@@ -37,7 +36,6 @@ export const CLAW_MACHINE_COUNT = 3;
 /** Hold time for each cabinet panel action; repair is the wiring puzzle's limit. */
 export const PANEL_HOLD_SECONDS = {
   repair: 10,
-  collect: 2,
   unjam: 3,
   skim: 3,
   pull: 3,
@@ -71,6 +69,13 @@ export const PLUSHIE_PRICE_CENTS = 200;
 export const FENCE_CARD_PRICE_CENTS = 1000;
 export const FENCE_DISGUISE_STOCK_SIZE = 3;
 export const FENCE_REFUSAL = "Not now — you're hot.";
+/** Roaming customers `customer_0` … `customer_29`; each carries a purse per shift. */
+export const CUSTOMER_NPC_COUNT = 30;
+/** Spec 3.3: a guard's key zone, a quarter of the customer centre zone (12 %), before Sticky Fingers. */
+export const GUARD_KEY_ZONE_PERCENT = 3;
+/** What Dez pays for a security room key, valid this shift or expired. */
+export const KEY_PRICE_VALID_CENTS = 200;
+export const KEY_PRICE_EXPIRED_CENTS = 100;
 export const CLAW_MACHINE_TICKET_COST = 150;
 export const CLAW_PLUSHIE_REFUND = 75;
 export const SHAKEDOWN_PASS_FEE_RATE = 0.10;
@@ -425,12 +430,13 @@ export const WHACK_A_MOLE_CONFIG = {
   durationSeconds: 30,
   ticketsPerMole: 8,
   streakBonusStep: 1,
+  maxTicketsPerStrike: 15,
 } as const;
 
 export const STACK_ATTACK_CONFIG = {
-  baseTicketsPerFloor: 8,
-  floorIncrement: 4,
-  perfectBonus: 12,
+  baseTicketsPerFloor: 4,
+  floorIncrement: 2,
+  perfectBonus: 6,
 } as const;
 
 export const LASER_DODGE_CONFIG = {

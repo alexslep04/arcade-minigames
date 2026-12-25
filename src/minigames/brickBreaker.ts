@@ -1,7 +1,7 @@
 import type { SoundManager } from '../audio/sfx';
 import { BRICK_BREAKER_CONFIG } from '../sim/config';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 export interface Brick {
   row: number;
@@ -333,7 +333,7 @@ export function stepBrickBreaker(
 /**
  * Self-contained 2D Canvas CRT overlay controller for the Brick Breaker cabinet.
  */
-export class BrickBreakerMinigame implements MinigameController {
+export class BrickBreakerMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onComplete: (result: MinigameResult) => void;
   private readonly state: BrickBreakerState;
@@ -345,6 +345,8 @@ export class BrickBreakerMinigame implements MinigameController {
   private rightPressed = false;
   private mounted = false;
   private finished = false;
+  /** Set on the first launch; `state.launched` resets after every board clear. */
+  private launchedOnce = false;
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (!this.mounted || this.finished) return;
@@ -368,8 +370,7 @@ export class BrickBreakerMinigame implements MinigameController {
       !this.state.gameOver
     ) {
       event.preventDefault();
-      launchBall(this.state);
-      this.sound.playBrickHit();
+      this.launch();
     }
   };
 
@@ -408,10 +409,16 @@ export class BrickBreakerMinigame implements MinigameController {
       return;
     }
     if (!this.state.launched) {
-      launchBall(this.state);
-      this.sound.playBrickHit();
+      this.launch();
     }
   };
+
+  /** Brick Breaker has no start screen: its first launch starts the game. */
+  private launch(): void {
+    launchBall(this.state);
+    this.launchedOnce = true;
+    this.sound.playBrickHit();
+  }
 
   constructor(sound: SoundManager, onComplete: (result: MinigameResult) => void) {
     this.sound = sound;
@@ -452,6 +459,11 @@ export class BrickBreakerMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** No start screen: true from the first launch (Space or click) onward. */
+  hasStarted(): boolean {
+    return this.launchedOnce;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

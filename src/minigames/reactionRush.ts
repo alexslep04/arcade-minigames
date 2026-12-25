@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 interface FloatingNote {
   x: number;
@@ -36,8 +36,8 @@ const ZONE_SHRINK_PER_ROUND = 0.018;
 const MIN_ZONE_WIDTH = 0.068;
 const PERFECT_RATIO = 0.32;
 
-const HIT_TICKETS = 10;
-const PERFECT_BONUS_TICKETS = 5;
+const HIT_TICKETS = 30;
+const PERFECT_BONUS_TICKETS = 15;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -46,7 +46,7 @@ function clamp(value: number, min: number, max: number): number {
 /**
  * 1-life Reaction Rush timing-bar arcade minigame mounted inside ArcadeFrame.
  */
-export class ReactionRushMinigame implements MinigameController {
+export class ReactionRushMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -136,8 +136,7 @@ export class ReactionRushMinigame implements MinigameController {
       canvasHeight: BOARD_HEIGHT,
       primaryStatLabel: 'ROUND',
       initialPrimaryStatValue: '1',
-      footerText:
-        'SPACE TO START  •  SPACE / CLICK INSIDE ZONE  •  PERFECT CENTER +5  •  ESC FORFEIT',
+      footerText: `SPACE TO START  •  SPACE / CLICK INSIDE ZONE  •  PERFECT CENTER +${PERFECT_BONUS_TICKETS}  •  ESC FORFEIT`,
       onActionClick: () => {
         this.handleEscape();
       },
@@ -151,6 +150,11 @@ export class ReactionRushMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {
@@ -515,7 +519,7 @@ export class ReactionRushMinigame implements MinigameController {
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '12px "Courier New", Consolas, monospace';
     ctx.fillText(
-      'CYAN ZONE: +10 TICKETS   •   GOLD CORE: +15 TICKETS',
+      `CYAN ZONE: +${HIT_TICKETS} TICKETS   •   GOLD CORE: +${HIT_TICKETS + PERFECT_BONUS_TICKETS} TICKETS`,
       BOARD_WIDTH / 2,
       344,
     );
@@ -554,7 +558,7 @@ export class ReactionRushMinigame implements MinigameController {
     if (!this.started && !this.gameOver) {
       frame.drawStartBanner(
         'PRESS SPACE TO START',
-        'HIT SPACE / CLICK INSIDE THE NEON ZONE\n+10 HIT  •  +5 PERFECT CENTER  •  1 MISS = OUT',
+        `HIT SPACE / CLICK INSIDE THE NEON ZONE\n+${HIT_TICKETS} HIT  •  +${PERFECT_BONUS_TICKETS} PERFECT CENTER  •  1 MISS = OUT`,
       );
     }
 

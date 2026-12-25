@@ -1,11 +1,13 @@
 /**
  * V3B2 controls on a cabinet, claw or spill: the prompt lines under the HUD
- * pill, the job the work key (F) runs on what is aimed at, and the panel gate.
+ * pill, the job the work key (F) runs on what is aimed at, the panel gate,
+ * and what leaving a cabinet game dispatches.
  * Pure: every line is token text (`[E]`, `[Hold G]`) for `formatPrompt`.
  */
+import type { MinigameResult } from './minigames/types';
 import { canOpenPanel, missingRequirement } from './sim/equipment';
 import { JOB_ACTION_LABELS } from './sim/jobs';
-import type { GameState, JobType, PlayerId, StaffState } from './sim/types';
+import type { Action, GameState, JobType, MachineId, PlayerId, StaffState } from './sim/types';
 import { panelTargetFor } from './stealthFlow';
 import type { InteractableId } from './world/interactables';
 
@@ -16,7 +18,6 @@ export interface PromptLine {
 
 export type WorkTarget =
   | { kind: 'repair'; slot: number; jobId: string }
-  | { kind: 'collect'; slot: number; jobId: string }
   | { kind: 'unjam'; claw: number; jobId: string }
   | { kind: 'mop'; spill: number; jobId: string };
 
@@ -46,7 +47,7 @@ export function cabinetPromptLines(state: GameState, playerId: PlayerId, slot: n
     line(`${broken ? '[E]' : '[Hold E]'} Open Panel`, canOpenPanel(staff) ? null : 'Needs the Cabinet Key, Toolkit or Skimmer'),
   ];
   const job = workTargetFor(state, `cabinet_${slot}` as InteractableId);
-  if (job?.kind === 'repair' || job?.kind === 'collect') {
+  if (job?.kind === 'repair') {
     lines.push(line(`[F] ${JOB_ACTION_LABELS[job.kind]}`, missingRequirement(staff, job.kind)));
   }
   // Ruling R7: the skim line is for players holding the skim tool, not every idle cabinet.
@@ -75,7 +76,40 @@ export function workTargetFor(state: GameState, hitId: InteractableId | null): W
     return jobId ? { kind: 'unjam', claw: target.claw, jobId } : null;
   }
   const repair = openJobId(state, 'repair', target.slot);
-  if (repair) return { kind: 'repair', slot: target.slot, jobId: repair };
-  const collect = openJobId(state, 'collect_coins', target.slot);
-  return collect ? { kind: 'collect', slot: target.slot, jobId: collect } : null;
+  return repair ? { kind: 'repair', slot: target.slot, jobId: repair } : null;
+}
+
+/**
+ * What leaving a cabinet game dispatches: before its start the entry is
+ * cancelled (no charge, no play); after it the result is recorded, as a
+ * forfeit unless the game ended on its own.
+ */
+export function arcadeExitAction(
+  playerId: PlayerId,
+  machineId: MachineId,
+  result: MinigameResult,
+  started: boolean,
+): Action {
+  if (!started) return { type: 'CANCEL_MACHINE_ENTRY', playerId };
+  return {
+    type: 'RECORD_ARCADE_RESULT',
+    playerId,
+    machineId,
+    baseTickets: result.baseTickets,
+    forfeited: !result.completedNaturally,
+  };
+}
+
+/**
+ * What the shift running out dispatches for an open cabinet game: before its
+ * start the entry is cancelled, as with Esc; after it the forced result is
+ * recorded as a finished play (never a forfeit).
+ */
+export function arcadeTimeUpAction(
+  playerId: PlayerId,
+  machineId: MachineId,
+  forced: MinigameResult,
+  started: boolean,
+): Action {
+  return arcadeExitAction(playerId, machineId, { ...forced, completedNaturally: true }, started);
 }

@@ -701,6 +701,107 @@ describe('PAY_MACHINE_ENTRY & RECORD_ARCADE_RESULT', () => {
   });
 });
 
+describe('CANCEL_MACHINE_ENTRY', () => {
+  const pay = (state: GameState, machineId: MachineId = 'snake', slotIndex?: number) =>
+    dispatch(state, { type: 'PAY_MACHINE_ENTRY', playerId: LOCAL_PLAYER_ID, machineId, slotIndex });
+  const cancel = (state: GameState) =>
+    dispatch(state, { type: 'CANCEL_MACHINE_ENTRY', playerId: LOCAL_PLAYER_ID });
+
+  it('CANCEL_MACHINE_ENTRY refunds the fee and every counter', () => {
+    const base = withState({ phase: 'shift' });
+    const player = base.players[LOCAL_PLAYER_ID];
+    const machineId = base.machineSlotAssignment[0];
+    const before = withState({
+      phase: 'shift',
+      activeEvents: ['inflation'],
+      teamArcadePlaysThisRun: 7,
+      teamArcadePlaysThisShift: 0,
+      teamMachinePlaysThisShift: { ...base.teamMachinePlaysThisShift, [machineId]: 2 },
+      upgrades: { ...base.upgrades, double_trouble: 1, spare_change: 3, ticket_printer: 2 },
+      cabinets: { ...base.cabinets, broken: base.cabinets.broken.map(() => false) },
+      players: {
+        [LOCAL_PLAYER_ID]: {
+          ...player,
+          barBuffs: { ...player.barBuffs, liquidLuckPlaysRemaining: 2 },
+          shiftStats: {
+            ...player.shiftStats,
+            cashSpentCents: 300,
+            freePlaysTriggered: 1,
+            machinePlays: { ...player.shiftStats.machinePlays, [machineId]: 2 },
+          },
+        },
+      },
+    });
+    const fee = getEffectiveMachineCostCents(before, machineId);
+    expect(fee).toBeGreaterThan(0);
+
+    const paid = pay(before, machineId, 0);
+    const active = paid.players[LOCAL_PLAYER_ID].activeMachine;
+    expect(active).toMatchObject({ machineId, paidCents: fee, isDoubleTrouble: true, slotIndex: 0 });
+    expect(paid.players[LOCAL_PLAYER_ID].cashCents).toBe(before.players[LOCAL_PLAYER_ID].cashCents - fee);
+    expect(paid.teamMachinePlaysThisShift[machineId]).toBe(3);
+
+    const cancelled = cancel(paid);
+    expect(cancelled.players[LOCAL_PLAYER_ID].activeMachine).toBeNull();
+    expect(cancelled).toEqual(before);
+    expect(cancelled.teamMachinePlaysThisShift[machineId]).toBe(before.teamMachinePlaysThisShift[machineId]);
+    expect(cancelled.players[LOCAL_PLAYER_ID].shiftStats.cashSpentCents).toBe(300);
+    expect(cancelled.players[LOCAL_PLAYER_ID].barBuffs.liquidLuckPlaysRemaining).toBe(2);
+  });
+
+  it('a cancelled free play is still due next time', () => {
+    // Loyalty Card: play #5 is free at level 1.
+    const loyalty = withState({
+      phase: 'shift',
+      teamArcadePlaysThisRun: 4,
+      upgrades: { ...createInitialState().upgrades, loyalty_card: 1 },
+    });
+    let state = cancel(pay(loyalty));
+    expect(state.players[LOCAL_PLAYER_ID].shiftStats.freePlaysTriggered).toBe(0);
+    expect(isNextArcadePlayFree(state)).toBe(true);
+    state = pay(state);
+    expect(state.players[LOCAL_PLAYER_ID].activeMachine?.wasFree).toBe(true);
+    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
+    expect(state.players[LOCAL_PLAYER_ID].shiftStats.freePlaysTriggered).toBe(1);
+
+    // Free Samples: the first play on each machine this shift is free.
+    const samples = withState({ phase: 'shift', activeEvents: ['free_samples'] });
+    state = cancel(pay(samples));
+    expect(getEffectiveMachineCostCents(state, 'snake')).toBe(0);
+    state = pay(state);
+    expect(state.players[LOCAL_PLAYER_ID].activeMachine?.wasFree).toBe(true);
+    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
+
+    // Double Trouble: the first play of the shift pays double.
+    const doubled = withState({
+      phase: 'shift',
+      upgrades: { ...createInitialState().upgrades, double_trouble: 1 },
+    });
+    state = cancel(pay(doubled));
+    state = pay(state);
+    expect(state.players[LOCAL_PLAYER_ID].activeMachine?.isDoubleTrouble).toBe(true);
+    state = dispatch(
+      state,
+      { type: 'RECORD_ARCADE_RESULT', playerId: LOCAL_PLAYER_ID, machineId: 'snake', baseTickets: 50 },
+      () => 0.99,
+    );
+    expect(state.tickets).toBe(100);
+  });
+
+  it('does nothing with no active machine or outside a shift', () => {
+    const idle = withState({ phase: 'shift' });
+    expect(cancel(idle)).toBe(idle);
+
+    const paid = pay(idle);
+    const afterShift: GameState = { ...paid, phase: 'report' };
+    expect(cancel(afterShift)).toBe(afterShift);
+
+    expect(
+      dispatch(paid, { type: 'CANCEL_MACHINE_ENTRY', playerId: 'nobody' as typeof LOCAL_PLAYER_ID }),
+    ).toBe(paid);
+  });
+});
+
 describe('isBankrupt', () => {
   it('accounts for 50c Roulette/Slots min bet, free_samples, Loyalty Card, and active games', () => {
     const base = createInitialState();

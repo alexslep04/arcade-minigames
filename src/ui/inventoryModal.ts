@@ -6,12 +6,10 @@ export type InventoryChoice = { kind: 'equip'; id: DisguiseId } | { kind: 'empty
 
 const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   open: 'Open',
-  carrying: 'Carrying',
   done: 'Done ✓',
-  failed: 'Failed ✗',
 };
 
-/** Safe-DOM Inventory overlay: the worn outfit, owned disguises, tools, items and jobs. */
+/** Safe-DOM Inventory overlay: the worn outfit, owned disguises, tools, pockets, items and jobs. */
 export class InventoryModal {
   private root?: HTMLElement;
   private cancel?: () => void;
@@ -72,6 +70,9 @@ export class InventoryModal {
         if (view.equipHint) row.append(el('small', 'inventory-hint', view.equipHint));
         disguises.append(row);
       }
+      if (view.disguisesInLocker > 0) {
+        disguises.append(el('p', 'inventory-hint', `${view.disguisesInLocker} more in your locker`));
+      }
     }
 
     const labelled = (heading: string, entries: { label: string; value: string }[]) => {
@@ -85,8 +86,8 @@ export class InventoryModal {
     };
     labelled('Tools', view.tools);
 
-    const { wallets, walletHint, plushies } = view.pockets;
-    if (wallets.length > 0 || plushies > 0) {
+    const { wallets, walletHint, keys, plushies } = view.pockets;
+    if (wallets.length > 0 || keys.length > 0 || plushies > 0) {
       const box = section('Pockets');
       for (const wallet of wallets) {
         const row = el('div', 'inventory-row');
@@ -102,6 +103,11 @@ export class InventoryModal {
         }
         row.append(el('span', undefined, wallet.label), giveBack, empty,
           el('small', 'inventory-hint', walletHint));
+        box.append(row);
+      }
+      for (const key of keys) {
+        const row = el('div', 'inventory-row');
+        row.append(el('span', undefined, key));
         box.append(row);
       }
       if (plushies > 0) {

@@ -1,7 +1,9 @@
 import { BOOST_PAYOUT_MULTIPLIER, BOOST_RUNS, CLAW_MACHINE_TICKET_COST } from './sim/config';
 import { JOB_ACTION_LABELS, type PanelTarget } from './sim/jobs';
+import { purseEmpty, purseFor } from './sim/crime';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
-import type { GameState, NpcPocket, PlayerState, ShiftJob, TamperAction, ToolId } from './sim/types';
+import type { DisguiseId, GameState, PlayerId, PlayerState, ShiftJob, TamperAction, ToolId } from './sim/types';
+import { DISGUISES } from './sim/wardrobe';
 import type { MachineSlotInteractableId } from './world/interactables';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
@@ -83,29 +85,15 @@ export class HoldToAct {
   }
 }
 
+/** Ruling R23: a guard whose key is already lifted this shift. */
+export const GUARD_NO_KEY_PROMPT = 'No key on him';
+
 /**
- * Spec 3.2 / Review Focus 4: each customer's pocket is rolled once per shift,
- * so backing out of the minigame with Esc cannot re-roll it. Clear on every
- * shift start, next shift and new run.
+ * Spec 3.5: an emptied customer stays the aimed target, but the prompt only
+ * says so; a guard without his key says that instead (R23).
  */
-export class PocketCache {
-  private readonly pockets = new Map<string, NpcPocket>();
-
-  pocketFor(npcId: string, roll: () => NpcPocket): NpcPocket {
-    let pocket = this.pockets.get(npcId);
-    if (!pocket) {
-      pocket = roll();
-      this.pockets.set(npcId, pocket);
-    }
-    return pocket;
-  }
-
-  clear(): void {
-    this.pockets.clear();
-  }
-}
-
-export function pickpocketPrompt(distracted: boolean): string {
+export function pickpocketPrompt(distracted: boolean, empty = false, kind: PickpocketTarget['kind'] = 'customer'): string {
+  if (empty) return kind === 'guard' ? GUARD_NO_KEY_PROMPT : 'Their pockets are empty';
   return distracted ? '[Hold E] Pickpocket (Distracted — Easier)' : '[Hold E] Pickpocket';
 }
 
@@ -114,6 +102,85 @@ export function pickpocketOutcome(percent: number, witnessed: boolean) {
   const busted = percent === 0;
   const exposed = busted || witnessed;
   return { busted, markWanted: exposed, alertGuards: exposed };
+}
+
+/** What the player aims at to pickpocket: a customer's purse or a guard's key. */
+export interface PickpocketTarget {
+  kind: 'customer' | 'guard';
+  id: string;
+  distracted: boolean;
+  /** Aimed at but nothing to take: the prompt says so and E does nothing. */
+  empty: boolean;
+}
+
+/**
+ * Nothing to take: a customer once their purse is empty; a guard only once his
+ * key is lifted this shift. The target finders skip these when they can (R23).
+ */
+export function pickpocketTargetEmpty(state: GameState, kind: PickpocketTarget['kind'], id: string): boolean {
+  if (kind === 'guard') return state.security.keysLifted.includes(id);
+  const purse = purseFor(state, id);
+  return !purse || purseEmpty(purse);
+}
+
+/**
+ * The customer or the guard in reach (V3C2 §3.3): ruling R23, one with
+ * something to take wins over an empty one; otherwise the nearer (an empty
+ * target is still aimed at, for its message).
+ */
+export function choosePickpocketTarget(
+  state: GameState,
+  customer: { id: string; distracted: boolean; distance: number } | null,
+  guard: { id: string; distance: number } | null,
+): PickpocketTarget | null {
+  const c: PickpocketTarget | null = customer && { kind: 'customer', id: customer.id,
+    distracted: customer.distracted, empty: pickpocketTargetEmpty(state, 'customer', customer.id) };
+  const g: PickpocketTarget | null = guard && { kind: 'guard', id: guard.id,
+    distracted: false, empty: pickpocketTargetEmpty(state, 'guard', guard.id) };
+  if (!c || !g) return c ?? g;
+  if (c.empty !== g.empty) return c.empty ? g : c;
+  return guard!.distance < customer!.distance ? g : c;
+}
+
+export const GUARD_KEY_LIFTED_TOAST = 'Lifted a security room key.';
+
+/**
+ * A lift on a guard (V3C2 §3.3): the key zone takes his key; anything else and
+ * he notices, so the shakedown starts at once. A witnessed success alerts
+ * Security, as with customers (the sim marks the outfit wanted).
+ */
+export function guardLiftOutcome(prize: number, witnessed: boolean) {
+  const success = prize > 0;
+  const seen = success && witnessed;
+  return {
+    success,
+    shakedown: !success,
+    alertGuards: seen,
+    toast: !success ? null
+      : seen ? 'Lifted a security room key... but someone saw you! Security has your description.'
+        : GUARD_KEY_LIFTED_TOAST,
+  };
+}
+
+export const TRESPASS_TOAST = 'Security: "You can\'t be in here!"';
+
+/**
+ * V3C2 §3.1: Security seeing an unwanted player in the security room is a
+ * crime. The sight check runs only for an unwanted player in the room.
+ */
+export function trespassSpotted(i: { inSecurityRoom: boolean; wanted: boolean; securitySees: () => boolean }): boolean {
+  return i.inSecurityRoom && !i.wanted && i.securitySees();
+}
+
+export const SECURITY_DOOR_ALARM_TOAST = "Security door alarm! You don't have a key.";
+
+/**
+ * Ruling R21: stepping into the security room without a key valid this shift
+ * (through a door someone else holds open) trips the door alarm, once per
+ * entry. Never during an escort.
+ */
+export function securityDoorAlarm(i: { wasInside: boolean; inside: boolean; validKey: boolean; escorted: boolean }): boolean {
+  return !i.wasInside && i.inside && !i.validKey && !i.escorted;
 }
 
 /**
@@ -209,6 +276,14 @@ export function clawNoPrizeMessage(forfeited: boolean): string {
   return forfeited
     ? `Prize Claw forfeited. The machine keeps your ${CLAW_MACHINE_TICKET_COST} Tickets.`
     : 'The claw slipped... no prize this time.';
+}
+
+/** A won disguise: on you, to change into; or, should one already be on you, in your locker. */
+export function clawPrizeToast(prize: DisguiseId, toLocker: boolean): string {
+  const { icon, name } = DISGUISES[prize];
+  return toLocker
+    ? `PRIZE CLAW: Unlocked ${icon} ${name}! It went to your locker.`
+    : `PRIZE CLAW: Unlocked ${icon} ${name}! Change into it inside any restroom.`;
 }
 
 /** V3B: hold `E` this long on a cabinet to open its panel instead of playing it. */
@@ -341,13 +416,11 @@ export const SPILL_HOLD_SECONDS = 3;
 
 export const REPAIR_ABANDONED_TOAST = "Repair abandoned — the job's still yours.";
 
-/** The toast for a finished job action. `cents` is the pay, or for a coin box the coins taken. */
+/** The toast for a finished job. `cents` is the pay. */
 export function jobCompletionToast(job: ShiftJob, cents: number): string {
   switch (job.type) {
     case 'repair':
       return `Repaired! +${dollars(cents)}.`;
-    case 'collect_coins':
-      return `Collected ${dollars(cents)} for the arcade — hand it to the manager.`;
     case 'unjam_claw':
       return `Unjammed! +${dollars(cents)}.`;
     case 'clean_spill':
@@ -366,7 +439,7 @@ export const CLOCK_OUT_CONFIRM_MS = 5000;
 
 /** An armed clock-out warning: what it was about, and when it was given. */
 export interface ClockOutWarnedAt {
-  reason: 'equipment' | 'endsRun';
+  reason: 'equipment' | 'contraband' | 'endsRun';
   ms: number;
 }
 
@@ -387,31 +460,44 @@ export function finedEquipment(tickets: number, quota: number, player: PlayerSta
   return player && tickets >= quota ? toolsOut(player) : [];
 }
 
+/** V3C2 §3.4: the Skimmer in hand at shift end is confiscated and brings the penalty. */
+export const SKIMMER_CLOCK_OUT_WARNING =
+  'Clocking out with the Skimmer gets it confiscated: next shift your starting cash is halved ' +
+  'and a guard tails you. Press [E] on the manager again to clock out anyway.';
+
 /**
- * Clocking out below quota ends the run, and with quota met it charges each tool
- * still out to next shift. Either way the first press only warns; a second within
- * the window, for the same reason, goes through. `warnedAt` is the armed warning
+ * Clocking out below quota ends the run; with quota met it charges each tool
+ * still out to next shift, and a Skimmer in hand brings the penalty. Each such
+ * reason is warned about once, in turn (tools, then the Skimmer; ending the run
+ * alone below quota): a press within the window of the last warning goes on to
+ * the next reason, or clocks out after the last. `warnedAt` is the armed warning
  * (null: none); `warning` is the toast to show instead of clocking out (null:
- * clock out). Carried coins never get this far: `E` on the manager hands them in
- * first.
+ * clock out).
  */
 export function clockOutConfirm(
   equipment: readonly ToolId[],
   endsRun: boolean,
   warnedAt: ClockOutWarnedAt | null,
   nowMs: number,
+  holdingSkimmer = false,
 ): { warning: string | null; warnedAt: ClockOutWarnedAt | null } {
-  const reason = endsRun ? 'endsRun' : 'equipment';
-  const confirmed = warnedAt?.reason === reason && nowMs - warnedAt.ms <= CLOCK_OUT_CONFIRM_MS;
-  if (confirmed || (!endsRun && equipment.length === 0)) return { warning: null, warnedAt: null };
+  const reasons: ClockOutWarnedAt['reason'][] = endsRun ? ['endsRun'] : [
+    ...(equipment.length > 0 ? ['equipment' as const] : []),
+    ...(holdingSkimmer ? ['contraband' as const] : []),
+  ];
+  const live = warnedAt !== null && nowMs - warnedAt.ms <= CLOCK_OUT_CONFIRM_MS;
+  // A warning about a reason not in the list (-1) confirms nothing: start again from the first.
+  const reason = reasons[live ? reasons.indexOf(warnedAt.reason) + 1 : 0];
+  if (reason === undefined) return { warning: null, warnedAt: null };
   const armed: ClockOutWarnedAt = { reason, ms: nowMs };
-  if (endsRun) {
+  if (reason === 'endsRun') {
     return {
       warning: 'Clocking out below quota ends your run. Jobs and hidden finds still pay cash. ' +
         'Press [E] again to clock out.',
       warnedAt: armed,
     };
   }
+  if (reason === 'contraband') return { warning: SKIMMER_CLOCK_OUT_WARNING, warnedAt: armed };
   const each = equipment.length > 1 ? ' each' : '';
   const warning =
     `Return the ${toolNames(equipment)} first, or lose ${dollars(MISSING_EQUIPMENT_FINE_CENTS)}${each} ` +
@@ -423,20 +509,48 @@ export function clockOutConfirm(
 export function confiscationToast(
   lootCents: number,
   tickets: number,
-  jobCashCents: number,
   tools: readonly ToolId[],
   wallets = 0,
+  contraband: { keys: number; penalty: boolean } = { keys: 0, penalty: false },
 ): string | null {
   const parts: string[] = [];
   if (lootCents > 0 || tickets > 0) {
     parts.push(`Security confiscated your stolen loot: ${dollars(lootCents)} and ${tickets} Tickets returned.`);
   }
-  if (jobCashCents > 0) {
-    parts.push(`Security took the ${dollars(jobCashCents)} coin-box cash you were carrying.`);
-  }
   if (wallets > 0) parts.push(`Security took ${wallets} lost ${wallets === 1 ? 'wallet' : 'wallets'}.`);
   if (tools.length > 0) parts.push(`Security took back your ${toolNames(tools)}.`);
+  const { keys, penalty } = contraband;
+  if (keys > 0) parts.push(`Security took ${keys} security room key${keys === 1 ? '' : 's'}.`);
+  if (penalty) parts.push('Next shift: half your starting cash, and a guard on your tail.');
   return parts.length ? parts.join(' ') : null;
+}
+
+/** Leads the shakedown toast when a failed lift on a guard started it. */
+export const GUARD_LIFT_BUSTED_TOAST = "Busted lifting a guard's key!";
+
+/** The whole shakedown toast: why it started (a failed guard lift), then what was taken. */
+export function shakedownToast(guardLift: boolean, confiscated: string | null): string | null {
+  if (!guardLift) return confiscated;
+  return confiscated ? `${GUARD_LIFT_BUSTED_TOAST} ${confiscated}` : GUARD_LIFT_BUSTED_TOAST;
+}
+
+/** V3C2 §3.4: the HUD objective line for the whole of a penalty shift. */
+export const TAIL_OBJECTIVE_TEXT = 'A guard is tailing you this shift';
+
+export interface HudObjective {
+  text: string;
+  bearingRad: number | null;
+}
+
+/** The HUD objective line: an escort's wins, else the tail line during a penalty shift. */
+export function hudObjective(
+  escortObjective: HudObjective | null,
+  state: GameState,
+  playerId: PlayerId,
+): HudObjective | null {
+  if (escortObjective) return escortObjective;
+  const tailed = state.phase === 'shift' && (state.players[playerId]?.penalty.activeThisShift ?? false);
+  return tailed ? { text: TAIL_OBJECTIVE_TEXT, bearingRad: null } : null;
 }
 
 function dollars(cents: number): string {

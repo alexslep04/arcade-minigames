@@ -6,12 +6,15 @@ import {
   FENCE_CARD_PRICE_CENTS,
   FENCE_DISGUISE_STOCK_SIZE,
   FENCE_REFUSAL,
+  KEY_PRICE_EXPIRED_CENTS,
+  KEY_PRICE_VALID_CENTS,
   PLUSHIE_PRICE_CENTS,
   WALLET_SALE_PRICE_CENTS,
 } from './config';
+import { isKeyValid } from './contraband';
 import { awardCash } from './jobs';
 import { between, draw } from './scavenge';
-import { DISGUISES } from './wardrobe';
+import { carriedDisguise, DISGUISES } from './wardrobe';
 import type { Action, DisguiseId, GameState, PlayerId, PlayerState, Rng } from './types';
 
 /** Cents by rarity: common, uncommon, rare. */
@@ -67,16 +70,25 @@ function sell(
   player: PlayerState,
   item: Extract<FenceAction, { type: 'FENCE_SELL' }>['item'],
 ): GameState {
-  const { wallets, plushies } = player.pockets;
+  const { pockets } = player;
+  const { wallets, plushies, securityKeys } = pockets;
   if (item.kind === 'plushie') {
     if (plushies <= 0) return state;
-    const next = { ...player, pockets: { wallets, plushies: plushies - 1 } };
+    const next = { ...player, pockets: { ...pockets, plushies: plushies - 1 } };
     return awardCash(withPlayer(state, next), player.id, PLUSHIE_PRICE_CENTS);
+  }
+  if (item.kind === 'key') {
+    // Pocket keys only; valid or expired, it is clean cash.
+    const index = securityKeys.findIndex((key) => key.shift === item.shift);
+    if (index < 0) return state;
+    const price = isKeyValid(securityKeys[index], state.shift) ? KEY_PRICE_VALID_CENTS : KEY_PRICE_EXPIRED_CENTS;
+    const next = { ...player, pockets: { ...pockets, securityKeys: securityKeys.filter((_, i) => i !== index) } };
+    return awardCash(withPlayer(state, next), player.id, price);
   }
   const remaining = wallets.filter((w) => w.id !== item.walletId);
   if (remaining.length === wallets.length) return state;
   // Sold whole: the shift price is all the player gets, whatever is inside.
-  const next = { ...player, pockets: { wallets: remaining, plushies } };
+  const next = { ...player, pockets: { ...pockets, wallets: remaining } };
   return awardCash(withPlayer(state, next), player.id, state.fence.walletPriceCents);
 }
 
@@ -102,6 +114,8 @@ function buy(
     const staff = { ...paid.staff, overrideCards: paid.staff.overrideCards + 1 };
     return withPlayer({ ...state, fence: { ...state.fence, cardSold: true } }, { ...paid, staff });
   }
+  // One disguise on you at a time: the carried one goes in the locker first.
+  if (carriedDisguise(player) !== null) return state;
   const offer = fenceStock(state, player.id).find((s) => s.disguiseId === item.disguiseId);
   const paid = offer && charge(player, offer.priceCents);
   if (!paid) return state;

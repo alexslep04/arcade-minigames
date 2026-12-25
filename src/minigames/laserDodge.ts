@@ -1,7 +1,7 @@
 import type { SoundManager } from '../audio/sfx';
 import { LASER_DODGE_CONFIG } from '../sim/config';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 export type LaserPhase = 'warning' | 'active' | 'done';
 
@@ -266,7 +266,7 @@ export function stepLaserDodge(
 /**
  * Self-contained 2D Canvas CRT overlay controller for the Laser Dodge cabinet.
  */
-export class LaserDodgeMinigame implements MinigameController {
+export class LaserDodgeMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onComplete: (result: MinigameResult) => void;
   private readonly state: LaserDodgeState;
@@ -375,6 +375,11 @@ export class LaserDodgeMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

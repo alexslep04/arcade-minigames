@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 interface ArcadeBase {
   x: number;
@@ -64,7 +64,7 @@ function clamp(value: number, min: number, max: number): number {
 /**
  * 1-life (3-base defense) Missile Command arcade minigame mounted inside ArcadeFrame.
  */
-export class MissileCommandMinigame implements MinigameController {
+export class MissileCommandMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -106,6 +106,7 @@ export class MissileCommandMinigame implements MinigameController {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.render();
       }
       return;
@@ -217,6 +218,11 @@ export class MissileCommandMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {
@@ -423,6 +429,7 @@ export class MissileCommandMinigame implements MinigameController {
 
     // 5. Advance warheads, check blast intercepts & base impacts
     const activeWarheads: Warhead[] = [];
+    let basesLost = 0;
     for (const warhead of this.warheads) {
       if (!warhead.alive) continue;
       warhead.x += warhead.vx * dt;
@@ -469,7 +476,7 @@ export class MissileCommandMinigame implements MinigameController {
         for (const base of this.bases) {
           if (base.alive && Math.abs(warhead.x - base.x) <= 32) {
             base.alive = false;
-            this.sound.playLifeLost();
+            basesLost += 1;
             scoreChanged = true;
           }
         }
@@ -480,17 +487,22 @@ export class MissileCommandMinigame implements MinigameController {
     }
     this.warheads = activeWarheads;
 
-    // 6. Check game over (all 3 bases destroyed)
+    // 6. Check game over (all 3 bases destroyed). The game-over sound
+    // replaces the base-lost sound for the frame the last base falls.
     const aliveCount = this.bases.filter((b) => b.alive).length;
     if (aliveCount === 0) {
       this.gameOver = true;
+      this.sound.playLose();
       this.frame?.setActionButton('[ESC] COLLECT', 'continue');
       scoreChanged = true;
+    } else if (basesLost > 0) {
+      this.sound.playLifeLost();
     }
 
     // 7. Wave clear
     if (!this.gameOver && this.warheadsRemainingToSpawn === 0 && this.warheads.length === 0) {
       this.baseTickets += WAVE_CLEAR_BONUS;
+      this.sound.playWin();
       this.prepareWave(this.wave + 1);
       scoreChanged = true;
     }

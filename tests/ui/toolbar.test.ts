@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
-import { createInitialState } from '../../src/sim/engine';
+import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState } from '../../src/sim/types';
-import { buildToolbarView } from '../../src/ui/toolbarModel';
+import { buildToolbarView, describeHeld } from '../../src/ui/toolbarModel';
 import { withTool } from '../sim/testHelpers';
 
 function shiftState(): GameState {
@@ -23,12 +23,16 @@ describe('buildToolbarView', () => {
 
     expect(view(withTool(state, LOCAL_PLAYER_ID, 'mop')).held).toBe('Mop');
 
-    const carrying = withTool(state, LOCAL_PLAYER_ID, 'cabinetKey');
-    carrying.players[LOCAL_PLAYER_ID].staff.jobCashCents = 200;
-    expect(view(carrying).held).toBe('Cabinet Key + $2.00 coins');
-
     state.jobs.list = [{ id: 'job_0', type: 'collect_glasses', target: 0, status: 'open', progress: 2 }];
     expect(view(state).held).toBe('Glasses 2/3');
+  });
+
+  it('the toolbar shows a held tool by name only', () => {
+    const key = withTool(shiftState(), LOCAL_PLAYER_ID, 'cabinetKey');
+    expect(view(key).held).toBe('Cabinet Key');
+    const pulled = dispatch(key, { type: 'CABINET_TAMPER', playerId: LOCAL_PLAYER_ID, slotIndex: 5, tamper: 'pull' });
+    expect(view(pulled).held).toBe('Cabinet Key');
+    expect(describeHeld({ kind: 'tool', tool: 'skimmer' })).toBe('Skimmer');
   });
 
   it('honours the cash override during casino reveals', () => {
