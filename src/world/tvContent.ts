@@ -145,7 +145,7 @@ export function buildTvCards(state: GameState, _playerId: PlayerId): TvCard[] {
 }
 
 /** The best `count` cabinet records, one per distinct game; ties go to the lower slot. */
-function topRecords(state: GameState, count: number): Array<{ machineId: MachineId; record: number }> {
+export function topRecords(state: GameState, count: number): Array<{ machineId: MachineId; record: number }> {
   const slots = state.cabinetRecords
     .map((record, slot) => ({ record, slot, machineId: state.machineSlotAssignment[slot] }))
     .filter(s => s.machineId !== undefined)

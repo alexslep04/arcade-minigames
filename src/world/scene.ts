@@ -77,6 +77,13 @@ import {
   buildKeyHook,
   buildMaintenanceCloset,
 } from './maintenanceCloset';
+import {
+  TOKEN_TAP_LOUNGE_SEATS,
+  barStoolSeatSpots,
+  buildTokenTapLounge,
+  type TokenTapLounge,
+} from './tokenTapLounge';
+import type { LoungeSlide } from './loungeTvContent';
 import type { SeatAnchor } from './seatedTable';
 import {
   DEFAULT_KEY_BINDINGS,
@@ -761,6 +768,9 @@ interface PopulateResult {
   cabinetStatus: CabinetStatusOverlays;
   clawStatus: CabinetStatusOverlays;
   casinoSeatSpots: CasinoSeatSpot[];
+  /** Spec 4.8: the 4 bar stools then the 4 lounge couch seats. */
+  barSeatSpots: CasinoSeatSpot[];
+  lounge: TokenTapLounge;
   jobBoardFace: JobBoardFace;
   toolSpots: ToolSpotItems;
 }
@@ -801,6 +811,8 @@ export class ArcadeWorld {
   private readonly clawStatus: CabinetStatusOverlays;
   private readonly jobProps: JobProps;
   private readonly casinoSeatSpots: CasinoSeatSpot[];
+  private readonly barSeatSpots: CasinoSeatSpot[];
+  private readonly lounge: TokenTapLounge;
   private readonly jobBoardFace: JobBoardFace;
   private readonly toolSpots: ToolSpotItems;
 
@@ -866,6 +878,8 @@ export class ArcadeWorld {
     this.clawStatus = populated.clawStatus;
     this.jobProps = new JobProps(scene, interactables);
     this.casinoSeatSpots = populated.casinoSeatSpots;
+    this.barSeatSpots = populated.barSeatSpots;
+    this.lounge = populated.lounge;
     this.jobBoardFace = populated.jobBoardFace;
     this.toolSpots = populated.toolSpots;
 
@@ -2855,6 +2869,13 @@ export class ArcadeWorld {
       );
     }
 
+    // Spec 4.8/4.10: the lounge North of the counter; bar visits take a stool or a couch seat.
+    const lounge = buildTokenTapLounge(scene, physics, interactables);
+    const barSeatSpots = [
+      ...barStoolSeatSpots(TOKEN_TAP_BAR_LAYOUT.stoolX, TOKEN_TAP_BAR_LAYOUT.stoolZPositions),
+      ...TOKEN_TAP_LOUNGE_SEATS.map((spot) => ({ ...spot, approach: { ...spot.approach }, entry: { ...spot.entry } })),
+    ];
+
     // 3 Cozy Sit-Down Booth Tables along the South wall of The Token Tap (z = 20.6)
     const barTablePedestalMat = new THREE.MeshStandardMaterial({
       color: 0x26262e,
@@ -3140,6 +3161,8 @@ export class ArcadeWorld {
       cabinetStatus,
       clawStatus,
       casinoSeatSpots,
+      barSeatSpots,
+      lounge,
       jobBoardFace,
       toolSpots,
     };
@@ -3348,6 +3371,18 @@ export class ArcadeWorld {
     return this.casinoSeatSpots.map((spot) => ({
       ...spot, approach: { ...spot.approach }, entry: { ...spot.entry },
     }));
+  }
+
+  /** Spec 4.8: the 8 Token Tap seats a bar visit can take (4 stools, then 4 lounge couch seats). */
+  getBarSeatSpots(): CasinoSeatSpot[] {
+    return this.barSeatSpots.map((spot) => ({
+      ...spot, approach: { ...spot.approach }, entry: { ...spot.entry },
+    }));
+  }
+
+  /** Advances the lounge TV carousel; it redraws only when its slide or content changes. */
+  updateLoungeTv(dt: number, slides: readonly LoungeSlide[]): void {
+    this.lounge.tv.update(dt, slides);
   }
 
   getRoomWaypoints(): THREE.Vector3[] {
@@ -3705,6 +3740,7 @@ export class ArcadeWorld {
     this.clawStatus.dispose();
     this.jobProps.dispose();
     this.jobBoardFace.dispose();
+    this.lounge.dispose();
 
     disposeObjectTree(this.scene);
 

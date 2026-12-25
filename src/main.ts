@@ -180,6 +180,7 @@ import { STALL_DOOR_PLAYER_CLEAR_M, StallOccupancy, type StallDoorId } from './w
 import { RouletteTable3D } from './world/rouletteTable3d';
 import { ArcadeWorld, isGuardOpenableDoor } from './world/scene';
 import { tvFeed } from './world/tvContent';
+import { buildLoungeSlides, type LoungeSlide } from './world/loungeTvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
 
@@ -1972,7 +1973,8 @@ async function bootstrap(): Promise<void> {
     world.getCabinetAnchors(),
     world.getLoanSharkObject(),
   );
-  npcCasino = { occupancy: seatOccupancy, spots: world.getCasinoSeatSpots() };
+  // Spec 4.8: the bar stools and lounge couch seats share the casino seat machinery.
+  npcCasino = { occupancy: seatOccupancy, spots: [...world.getCasinoSeatSpots(), ...world.getBarSeatSpots()] };
   await syncDailyCabinetLayout();
   guards = await SecurityGuardManager.create(
     world.getScene(),
@@ -2845,6 +2847,9 @@ async function bootstrap(): Promise<void> {
   let lastTime = performance.now();
   // Drives the arcade TV card rotation; frozen while paused.
   let tvElapsed = 0;
+  // The lounge TV slides, rebuilt only when the records or the cabinet layout change.
+  let loungeSlides: LoungeSlide[] = [];
+  let loungeSlidesFor: { records: number[]; assignment: GameState['machineSlotAssignment'] } | null = null;
   // The escort's HUD objective line, refreshed each walking frame.
   let escortObjective: { text: string; bearingRad: number | null } | null = null;
 
@@ -3087,7 +3092,14 @@ async function bootstrap(): Promise<void> {
       world.getDiceTable().setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
-      if (mode !== 'pause' && mode !== 'title') tvElapsed += dt;
+      const tvDt = mode !== 'pause' && mode !== 'title' ? dt : 0;
+      tvElapsed += tvDt;
+      if (loungeSlidesFor?.records !== state.cabinetRecords ||
+        loungeSlidesFor.assignment !== state.machineSlotAssignment) {
+        loungeSlides = buildLoungeSlides(state);
+        loungeSlidesFor = { records: state.cabinetRecords, assignment: state.machineSlotAssignment };
+      }
+      world.updateLoungeTv(tvDt, loungeSlides);
       world.setTvFeed(tvFeed(state, LOCAL_PLAYER_ID, {
         pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
         escorted: escort !== null,

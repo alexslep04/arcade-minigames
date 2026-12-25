@@ -17,8 +17,13 @@ import {
   type CasinoSeatSpot,
   type SeatOccupancy,
 } from './casinoSeats';
+import { BAR_SEAT_IDS } from './tokenTapLounge';
 
-/** `reporting`: a tamper witness walking to Security (spec 4.4); it waits at the end of its route. */
+/**
+ * `gambling`: sitting or standing at a casino spot, or at a Token Tap bar or
+ * lounge seat (spec 4.8). `reporting`: a tamper witness walking to Security
+ * (spec 4.4); it waits at the end of its route.
+ */
 export type NpcActivity = 'roaming' | 'playing_machine' | 'lounging' | 'using_stall' | 'gambling' | 'reporting';
 
 export type RestroomZone = 'west_restroom' | 'south_restroom';
@@ -55,7 +60,10 @@ export interface NpcRestroomContext {
   stallDoorCenter(id: StallDoorId): { x: number; z: number };
 }
 
-/** Spec 3.8: what a customer needs to gamble in a Lucky Lounge seat. */
+/**
+ * Spec 3.8: what a customer needs to gamble in a Lucky Lounge seat. Spots
+ * whose id is in BAR_SEAT_IDS are the Token Tap bar and lounge seats (spec 4.8).
+ */
 export interface NpcCasinoContext {
   occupancy: SeatOccupancy;
   spots: readonly CasinoSeatSpot[];
@@ -91,13 +99,25 @@ export interface NpcAgentState {
   animPhase: number;
 }
 
-export const CUSTOMER_NPC_COUNT = 18;
+export const CUSTOMER_NPC_COUNT = 26;
+/** Spec 4.8: chance a customer picking its next destination heads for a free bar or lounge seat. */
+export const BAR_VISIT_CHANCE = 0.25;
+const BAR_SEAT_ID_SET: ReadonlySet<string> = new Set(BAR_SEAT_IDS);
+const isBarSeat = (spot: CasinoSeatSpot) => BAR_SEAT_ID_SET.has(spot.id);
+
+/** Seeded bar visit length: 20–45 s. */
+export function rollBarVisitSeconds(rng: () => number): number {
+  return 20 + rng() * 25;
+}
 const WALK_SPEED_MPS = 1.6;
 /** Spec 4.4: a reporter heads for Security at a brisk walk. */
 export const REPORTER_WALK_SPEED_MPS = 2.4;
 /** Height of a reporter's "!" marker above the floor (customer hats top out near 1.8 m). */
 const REPORT_MARKER_HEIGHT_M = 2.25;
 const ARRIVAL_RADIUS_M = 0.15;
+/** Spec 4.8: still seated poses (no card flick): mesh lift, hip and shoulder pitch. */
+const COUCH_POSE = { y: -0.22, leg: -1.25, arm: -0.25 } as const;
+const STOOL_POSE = { y: 0.1, leg: -1.0, arm: -0.85 } as const;
 const MACHINE_PICK_CHANCE = 0.55;
 const WITNESS_CONE_COS = Math.cos(55 * Math.PI / 180);
 
@@ -370,16 +390,17 @@ function abandonStall(
 }
 
 /**
- * Spec 3.8: reserves a free casino spot and routes to it through the nearest
- * lounge node, the spot's aisle approach and its entry point.
+ * Spec 3.8/4.8: reserves a free bar seat (`bar`) or casino spot and routes to
+ * it through the nearest node, the spot's approach and its entry point.
  */
 function tryStartCasinoVisit(
   npc: NpcAgentState,
   waypoints: readonly WaypointXZ[],
   casino: NpcCasinoContext,
   rng: () => number,
+  bar: boolean,
 ): boolean {
-  const spot = casino.occupancy.pickFree(casino.spots, rng);
+  const spot = casino.occupancy.pickFree(casino.spots.filter((candidate) => isBarSeat(candidate) === bar), rng);
   if (!spot || !casino.occupancy.reserve(spot.id, npc.id)) return false;
   npc.targetSeatId = spot.id;
   // Customers only enter the lounge through roamable nodes, never a restroom node.
@@ -464,7 +485,12 @@ function pickNextDestination(
   if (restroom && rng() < RESTROOM_VISIT_CHANCE && tryStartStallVisit(npc, waypoints, restroom, rng)) {
     return;
   }
-  if (casino && rng() < CASINO_VISIT_CHANCE && tryStartCasinoVisit(npc, waypoints, casino, rng)) {
+  // Spec 4.8: the bar visit roll comes first, and only where there is a bar.
+  if (casino && casino.spots.some(isBarSeat) && rng() < BAR_VISIT_CHANCE &&
+    tryStartCasinoVisit(npc, waypoints, casino, rng, true)) {
+    return;
+  }
+  if (casino && rng() < CASINO_VISIT_CHANCE && tryStartCasinoVisit(npc, waypoints, casino, rng, false)) {
     return;
   }
 
@@ -719,7 +745,7 @@ export function stepNpcAgent(
     const spot = casino?.spots.find((candidate) => candidate.id === id);
     if (casino && spot && casino.occupancy.occupy(id, npc.id)) {
       npc.activity = 'gambling';
-      npc.stateTimer = rollGambleSeconds(rng);
+      npc.stateTimer = isBarSeat(spot) ? rollBarVisitSeconds(rng) : rollGambleSeconds(rng);
       npc.distracted = true;
       npc.x = spot.x;
       npc.z = spot.z;
@@ -1348,6 +1374,17 @@ export class NpcManager {
     }
 
     const seatKind = state.activity === 'gambling' ? this.seatKindOf(state.targetSeatId) : null;
+    if (seatKind === 'couch' || seatKind === 'stool') {
+      // Couch: hips on the low cushion, knees bent toward the floor, hands in the lap.
+      // Stool: hips up on the 0.77 m cushion, feet toward the footrest, forearms on the counter.
+      const pose = seatKind === 'couch' ? COUCH_POSE : STOOL_POSE;
+      mesh.position.set(state.x, pose.y, state.z);
+      if (leftLeg) leftLeg.rotation.x = pose.leg;
+      if (rightLeg) rightLeg.rotation.x = pose.leg;
+      if (leftArm) leftArm.rotation.x = pose.arm;
+      if (rightArm) rightArm.rotation.x = pose.arm;
+      return;
+    }
     if (seatKind === 'seat') {
       // Seated at a table: thighs forward, hips dropped onto the stool, cards in hand.
       mesh.position.set(state.x, -0.22, state.z);
