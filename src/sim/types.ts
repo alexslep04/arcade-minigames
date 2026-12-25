@@ -50,7 +50,14 @@ export type MachineId =
   | 'air_hockey'
   | 'centipede_zap';
 
-export type DrinkId = 'espresso' | 'liquid_luck' | 'tap_water';
+export type DrinkId =
+  | 'espresso'
+  | 'liquid_luck'
+  | 'double_shot'
+  | 'cold_brew'
+  | 'lounge_lizard'
+  | 'high_roller'
+  | 'tap_water';
 
 /** The Fizz-O-Matic's random sodas. */
 export type SodaId =
@@ -71,6 +78,11 @@ export interface LoanSharkState {
 export interface BarBuffState {
   espressoActive: boolean;
   liquidLuckPlaysRemaining: number;
+  doubleShotActive: boolean;
+  coldBrewActive: boolean;
+  /** The `timeRemainingSeconds` at which Lounge Lizard ends; null when not bought. */
+  loungeLizardEndsAtSeconds: number | null;
+  highRollerBetsLeft: number;
   boughtDrinksThisShift: DrinkId[];
   /** The last soda bought. `endsAtSeconds` is the `timeRemainingSeconds` at which it ends. */
   vending: { soda: SodaId; endsAtSeconds: number } | null;

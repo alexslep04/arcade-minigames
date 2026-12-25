@@ -1,10 +1,14 @@
-import { DRINKS, LIQUID_LUCK_PLAYS } from './config';
+import { DRINKS, HIGH_ROLLER_BETS, LIQUID_LUCK_PLAYS, LOUNGE_LIZARD_SECONDS } from './config';
 import type { BarBuffState, DrinkId, GameState, PlayerId } from './types';
 
 export function createInitialBarBuffs(): BarBuffState {
   return {
     espressoActive: false,
     liquidLuckPlaysRemaining: 0,
+    doubleShotActive: false,
+    coldBrewActive: false,
+    loungeLizardEndsAtSeconds: null,
+    highRollerBetsLeft: 0,
     boughtDrinksThisShift: [],
     vending: null,
   };
@@ -65,6 +69,18 @@ export function buyBarDrink(
             drinkId === 'liquid_luck'
               ? LIQUID_LUCK_PLAYS
               : player.barBuffs.liquidLuckPlaysRemaining,
+          doubleShotActive:
+            drinkId === 'double_shot' ? true : player.barBuffs.doubleShotActive,
+          coldBrewActive:
+            drinkId === 'cold_brew' ? true : player.barBuffs.coldBrewActive,
+          loungeLizardEndsAtSeconds:
+            drinkId === 'lounge_lizard'
+              ? state.timeRemainingSeconds - LOUNGE_LIZARD_SECONDS
+              : player.barBuffs.loungeLizardEndsAtSeconds,
+          highRollerBetsLeft:
+            drinkId === 'high_roller'
+              ? HIGH_ROLLER_BETS
+              : player.barBuffs.highRollerBetsLeft,
           boughtDrinksThisShift: nextBought,
         },
         shiftStats: {

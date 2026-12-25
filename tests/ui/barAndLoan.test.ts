@@ -156,7 +156,7 @@ function makeShiftState(overrides?: Partial<GameState>): GameState {
 }
 
 describe('BarModal', () => {
-  it('mounts, opens, renders Cash-only bar copy & all 3 drinks, and closes cleanly', () => {
+  it('mounts, opens, renders Cash-only bar copy & all 7 drinks, and closes cleanly', () => {
     const { container } = createContainer();
     const modal = new BarModal();
     const onBuy = vi.fn();
@@ -179,7 +179,7 @@ describe('BarModal', () => {
     expect(container.textContent).toContain('THE TOKEN TAP — ARCADE BAR');
     expect(container.textContent).toContain('Cash: $5.50');
 
-    // All 3 drinks listed with exact descriptions and cash-only pricing
+    // The original drinks listed with exact descriptions and cash-only pricing
     expect(container.textContent).toContain('Corporate Espresso');
     expect(container.textContent).toContain('$2.00');
     expect(container.textContent).toContain(DRINKS.espresso.description);
@@ -195,18 +195,18 @@ describe('BarModal', () => {
     const cards = container.findAll((el) =>
       el.classList.contains('bar-modal-card'),
     );
-    expect(cards).toHaveLength(3);
+    expect(cards).toHaveLength(7);
 
     // Click each drink button
     const buyButtons = container.findAll((el) =>
       el.classList.contains('bar-modal-buy-btn'),
     );
-    expect(buyButtons).toHaveLength(3);
+    expect(buyButtons).toHaveLength(7);
     expect(buyButtons.every((b) => !b.disabled)).toBe(true);
 
     buyButtons[0].click();
     buyButtons[1].click();
-    buyButtons[2].click();
+    buyButtons[6].click();
     expect(onBuy).toHaveBeenNthCalledWith(1, 'espresso');
     expect(onBuy).toHaveBeenNthCalledWith(2, 'liquid_luck');
     expect(onBuy).toHaveBeenNthCalledWith(3, 'tap_water');
@@ -255,7 +255,7 @@ describe('BarModal', () => {
     const luckBtn = cards[1].findOne((el) =>
       el.classList.contains('bar-modal-buy-btn'),
     )!;
-    const waterBtn = cards[2].findOne((el) =>
+    const waterBtn = cards[6].findOne((el) =>
       el.classList.contains('bar-modal-buy-btn'),
     )!;
 
@@ -278,6 +278,50 @@ describe('BarModal', () => {
     expect(espressoBtn.disabled).toBe(true);
     expect(luckBtn.disabled).toBe(true);
     expect(waterBtn.disabled).toBe(true);
+  });
+
+  it('lists the new drinks before tap water and disables one already bought', () => {
+    const { container } = createContainer();
+    const modal = new BarModal();
+    const onBuy = vi.fn();
+    modal.mount(container as unknown as HTMLElement, onBuy, vi.fn());
+
+    const state = makeShiftState({ timeRemainingSeconds: 600 });
+    const player = state.players[LOCAL_PLAYER_ID];
+    player.cashCents = 1000;
+    player.barBuffs.boughtDrinksThisShift = ['double_shot', 'lounge_lizard', 'high_roller'];
+    player.barBuffs.loungeLizardEndsAtSeconds = 420;
+    player.barBuffs.highRollerBetsLeft = 2;
+    modal.open(state, LOCAL_PLAYER_ID);
+
+    const byClass = (name: string): MockElement[] =>
+      container.findAll((el) => el.classList.contains(name));
+    expect(byClass('bar-modal-card-name').map((el) => el.textContent)).toEqual([
+      'Corporate Espresso',
+      'Liquid Luck Beer',
+      'Double Shot',
+      'Cold Brew',
+      'Lounge Lizard',
+      'High Roller',
+      'House Tap Water',
+    ]);
+    const buttons = byClass('bar-modal-buy-btn');
+    expect(buttons.map((b) => b.disabled)).toEqual([false, false, true, false, true, true, false]);
+    expect(buttons[2].textContent).toBe('PURCHASED');
+    buttons[3].click();
+    expect(onBuy).toHaveBeenCalledWith('cold_brew');
+
+    const statuses = (): string[] => byClass('bar-modal-card-status').map((el) => el.textContent);
+    expect([statuses()[2], statuses()[4], statuses()[5]]).toEqual([
+      'Active this shift',
+      'Active this shift',
+      '2 bonus bets left',
+    ]);
+    // Once they have run out, the limit still holds but nothing is called active.
+    player.barBuffs.highRollerBetsLeft = 0;
+    state.timeRemainingSeconds = 420;
+    modal.update(state, LOCAL_PLAYER_ID);
+    expect([statuses()[4], statuses()[5]]).toEqual(['Used this shift', 'Used this shift']);
   });
 });
 

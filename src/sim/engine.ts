@@ -23,7 +23,7 @@ import {
   resolveBaccaratBet,
 } from './baccarat';
 import { buyBarDrink, createInitialBarBuffs } from './bar';
-import { luckyLimePending } from './buffs';
+import { applyHighRoller, CASINO_SETTLING_ACTIONS, luckyLimePending } from './buffs';
 import { applyVending } from './vending';
 import {
   CASINO_WAR_MIN_BET_CENTS,
@@ -606,6 +606,11 @@ export function dispatch(
   action: Action,
   rng: () => number = Math.random,
 ): GameState {
+  const next = reduce(state, action, rng);
+  return CASINO_SETTLING_ACTIONS.has(action.type) ? applyHighRoller(state, next, action) : next;
+}
+
+function reduce(state: GameState, action: Action, rng: () => number): GameState {
   switch (action.type) {
     case 'CLAW_PAY_TICKETS':
     case 'CLAW_WIN_PRIZE':

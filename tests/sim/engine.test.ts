@@ -262,6 +262,10 @@ describe('sim engine initial state & START_RUN', () => {
     expect(state.players[LOCAL_PLAYER_ID].barBuffs).toEqual({
       espressoActive: false,
       liquidLuckPlaysRemaining: 0,
+      doubleShotActive: false,
+      coldBrewActive: false,
+      loungeLizardEndsAtSeconds: null,
+      highRollerBetsLeft: 0,
       boughtDrinksThisShift: [],
       vending: null,
     });
@@ -1275,6 +1279,10 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
           barBuffs: {
             espressoActive: true,
             liquidLuckPlaysRemaining: 2,
+            doubleShotActive: true,
+            coldBrewActive: true,
+            loungeLizardEndsAtSeconds: 120,
+            highRollerBetsLeft: 4,
             boughtDrinksThisShift: ['espresso', 'liquid_luck'],
             vending: { soda: 'lucky_lime', endsAtSeconds: 300 },
           },
@@ -1296,6 +1304,10 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(shift3.players[LOCAL_PLAYER_ID].barBuffs).toEqual({
       espressoActive: false,
       liquidLuckPlaysRemaining: 0,
+      doubleShotActive: false,
+      coldBrewActive: false,
+      loungeLizardEndsAtSeconds: null,
+      highRollerBetsLeft: 0,
       boughtDrinksThisShift: [],
       vending: null,
     });

@@ -620,6 +620,42 @@ export const DRINKS: Record<DrinkId, DrinkConfig> = {
     limitPerShift: 1,
     toast: 'Cheers! Your next 3 arcade plays pay +25% bonus tickets.',
   },
+  double_shot: {
+    id: 'double_shot',
+    name: 'Double Shot',
+    costCents: 250,
+    description:
+      'Stamina recovers twice as fast for the rest of the shift.',
+    limitPerShift: 1,
+    toast: 'Two shots, no chaser. Your lungs have filed a complaint with HR.',
+  },
+  cold_brew: {
+    id: 'cold_brew',
+    name: 'Cold Brew',
+    costCents: 150,
+    description:
+      'Hold actions are 15% faster for the rest of the shift.',
+    limitPerShift: 1,
+    toast: 'Cold brew acquired. Your hands are now 15% more efficient.',
+  },
+  lounge_lizard: {
+    id: 'lounge_lizard',
+    name: 'Lounge Lizard',
+    costCents: 200,
+    description:
+      'Customers are distracted twice as often for 3 minutes — easier pickings.',
+    limitPerShift: 1,
+    toast: "Smooth. For the next 3 minutes everybody's attention is somewhere else.",
+  },
+  high_roller: {
+    id: 'high_roller',
+    name: 'High Roller',
+    costCents: 400,
+    description:
+      '+10% casino winnings on your next 5 bets.',
+    limitPerShift: 1,
+    toast: 'High Roller: the house pays you a little extra on your next 5 bets.',
+  },
   tap_water: {
     id: 'tap_water',
     name: 'House Tap Water',
@@ -633,6 +669,13 @@ export const DRINKS: Record<DrinkId, DrinkConfig> = {
 
 export const LIQUID_LUCK_TICKET_MULTIPLIER = 1.25;
 export const LIQUID_LUCK_PLAYS = 3;
+export const DOUBLE_SHOT_REGEN_MULTIPLIER = 2;
+export const COLD_BREW_HOLD_SPEEDUP = 0.15;
+/** How long Lounge Lizard lasts, in shift time. */
+export const LOUNGE_LIZARD_SECONDS = 180;
+export const HIGH_ROLLER_BETS = 5;
+/** Share of a winning bet's profit that High Roller adds. */
+export const HIGH_ROLLER_WINNINGS_BONUS = 0.1;
 
 export const VENDING_PRICE_CENTS = 50;
 /** How long a soda lasts, in shift time. */
