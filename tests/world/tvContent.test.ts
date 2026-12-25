@@ -202,7 +202,7 @@ describe('tvContent help wanted and technical difficulties cards', () => {
     expect(cardOf(state, 'help_wanted')).toEqual({
       kind: 'help_wanted',
       title: 'HELP WANTED',
-      lines: ['2 JOBS OPEN', 'SEE THE JOB BOARD'],
+      lines: ['2 JOBS OPEN', 'SEE THE JOB BOARD', 'TOOLS IN THE MAINTENANCE CLOSET'],
       accent: '#ff8c42',
     });
     expect(cardOf(withJobs(midShift(), 'done', 'failed', 'carrying'), 'help_wanted')).toBeUndefined();
@@ -213,11 +213,11 @@ describe('tvContent help wanted and technical difficulties cards', () => {
     }
   });
 
-  it('Help Wanted reads JOB for one and JOBS for several, with the board on its own line', () => {
+  it('Help Wanted reads JOB for one and JOBS for several, with the board and the tools hint on their own lines', () => {
     expect(cardOf(withJobs(midShift(), 'open'), 'help_wanted')!.lines)
-      .toEqual(['1 JOB OPEN', 'SEE THE JOB BOARD']);
+      .toEqual(['1 JOB OPEN', 'SEE THE JOB BOARD', 'TOOLS IN THE MAINTENANCE CLOSET']);
     expect(cardOf(withJobs(midShift(), 'open', 'open', 'open'), 'help_wanted')!.lines)
-      .toEqual(['3 JOBS OPEN', 'SEE THE JOB BOARD']);
+      .toEqual(['3 JOBS OPEN', 'SEE THE JOB BOARD', 'TOOLS IN THE MAINTENANCE CLOSET']);
   });
 
   it('Technical Difficulties lists up to three broken cabinets by game, only when any is broken', () => {
