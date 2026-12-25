@@ -64,10 +64,12 @@ export type SpillId = `spill_${number}`;
 export type ToolSpotId = `tool_spot_${ToolId}`;
 export type GlassId = `glass_${number}_${number}`;
 
+/** Doors between the arcade floor and a side room: the restrooms and the two staff rooms. */
+export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'closet_door' | 'employee_door';
+
 export type DoorInteractableId =
-  | 'south_restroom_door'
+  | OuterDoorId
   | `south_stall_door_${0 | 1 | 2 | 3 | 4}`
-  | 'restroom_door'
   | 'stall_door_0'
   | 'stall_door_1'
   | 'stall_door_2'
@@ -117,6 +119,7 @@ export type InteractableId =
   | SpillId
   | GlassId
   | 'glasses_return'
+  | 'employee_locker'
   | ToolSpotId;
 
 export interface InteractableHit {
@@ -196,7 +199,18 @@ export function isOutOfOrderId(id: InteractableId): id is OutOfOrderId {
 export function isDoorInteractableId(
   id: InteractableId,
 ): id is DoorInteractableId {
-  return /^(south_)?(restroom_door|stall_door_[0-4])$/.test(id);
+  return isOuterDoorId(id) || /^(south_)?stall_door_[0-4]$/.test(id);
+}
+
+const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
+  restroom_door: 'Restroom Door',
+  south_restroom_door: 'Restroom Door',
+  closet_door: 'Closet Door',
+  employee_door: 'Employee Room Door',
+};
+
+export function isOuterDoorId(id: string): id is OuterDoorId {
+  return Object.prototype.hasOwnProperty.call(OUTER_DOOR_LABELS, id);
 }
 
 export function isBlackjackSeatId(id: InteractableId): id is BlackjackSeatId {
@@ -594,8 +608,7 @@ export class InteractableManager {
         return { id, prompt: 'Stall Occupied', actionable: false };
       }
       const isOpen = context?.doorOpenStates?.[id] ?? false;
-      const doorLabel =
-        id.endsWith('restroom_door') ? 'Restroom Door' : 'Stall Door';
+      const doorLabel = isOuterDoorId(id) ? OUTER_DOOR_LABELS[id] : 'Stall Door';
       return {
         id,
         prompt: isOpen ? `[E] Close ${doorLabel}` : `[E] Open ${doorLabel}`,
@@ -606,6 +619,10 @@ export class InteractableManager {
     // Readable before the shift starts as well as during it.
     if (id === 'job_board') {
       return { id, prompt: '[E] Job Board', actionable: true };
+    }
+
+    if (id === 'employee_locker') {
+      return { id, prompt: 'Your Locker', actionable: false };
     }
 
     // Job props do nothing outside a shift; an empty prompt hides the HUD pill.

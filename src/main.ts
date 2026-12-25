@@ -160,6 +160,7 @@ import {
   isDiceBetId,
   isDiceSeatId,
   isDoorInteractableId,
+  isOuterDoorId,
   isMachineInteractableId,
   isMachineSlotId,
   isOutOfOrderId,
@@ -2292,12 +2293,12 @@ async function bootstrap(): Promise<void> {
     const hitId = currentHit.id;
 
     if (escort) {
-      // Only the escort cabinet and the two outer restroom doors respond.
+      // Only the escort cabinet and the outer doors (restrooms, closet, employee room) respond.
       if (hitId === escort.slotId) {
         startEscortGame();
         return;
       }
-      if (hitId !== 'restroom_door' && hitId !== 'south_restroom_door') {
+      if (!isOuterDoorId(hitId)) {
         sound.playLose();
         hud.showToast(escortBlockedToast(), 2500);
         return;
@@ -2955,7 +2956,7 @@ async function bootstrap(): Promise<void> {
         stallOccupancy.setPlayerStall(
           playerStall.insideStall ? (playerStall.doorId as StallDoorId | null) : null,
         );
-        world.updateRestroomDoorTraffic(
+        world.updateOuterDoorTraffic(
           npcManager.getAgents(),
           world.getPlayerPosition(),
           guards?.getAgents() ?? [],
@@ -3104,10 +3105,10 @@ async function bootstrap(): Promise<void> {
     }
 
     // While escorted, the escort cabinet shows the record to beat and every
-    // other target except the outer restroom doors is muted.
+    // other target except the outer doors is muted.
     const escortHit = !!escort && currentHit?.id === escort.slotId;
     const escortBlocked = !!escort && !!currentHit && !escortHit &&
-      currentHit.id !== 'restroom_door' && currentHit.id !== 'south_restroom_door';
+      !isOuterDoorId(currentHit.id);
     const rawPrompt =
       mode === 'walking'
         ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted) : null) ??

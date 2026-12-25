@@ -26,7 +26,7 @@ import {
   type CabinetAnchor,
 } from '../../src/world/scene';
 import { MAINTENANCE_CLOSET_BOUNDS } from '../../src/world/maintenanceCloset';
-import { REPORT_CLOSET_WAIT_POINT, queueReport, reporterDestination, rerouteReporters } from '../../src/reporters';
+import { STAFF_AREAS, queueReport, reporterDestination, rerouteReporters } from '../../src/reporters';
 import { BAR_SEAT_IDS, TOKEN_TAP_LOUNGE_SEATS, barStoolSeatSpots } from '../../src/world/tokenTapLounge';
 import { createMock2dDocument } from './mock2d';
 
@@ -1384,14 +1384,17 @@ describe('V3B2 witness reporters (Task 5)', () => {
     }
   });
 
-  it('with every guard in the closet, a reporter waits in the lobby without re-routing each frame', async () => {
+  it.each([
+    ['closet', { x: -7.2, z: -24.6 }, 0],
+    ['employee room', { x: -12.65, z: -24.6 }, 1],
+  ] as const)('with every guard in the %s, a reporter waits in the lobby without re-routing each frame', async (_room, guardAt, area) => {
     const { doc, nodes, manager, entries } = await setup();
     try {
       const [reporter] = entries;
       Object.assign(reporter.state, { x: nodes[20].x, z: nodes[20].z });
-      const inCloset = [{ x: -7.2, z: -24.6 }];
-      const dest = reporterDestination(reporter.state, inCloset)!;
-      expect(dest).toEqual(REPORT_CLOSET_WAIT_POINT);
+      const inside = [guardAt];
+      const dest = reporterDestination(reporter.state, inside)!;
+      expect(dest).toEqual(STAFF_AREAS[area].waitPoint);
       expect(manager.startReport(reporter.state.id, dest)).toBe(true);
       // Every leg stays on the lobby side of the North wall.
       for (const point of fullRoute(reporter.state)) {
@@ -1405,14 +1408,14 @@ describe('V3B2 witness reporters (Task 5)', () => {
       const start = vi.spyOn(manager, 'startReport');
       for (let i = 0; i < 100; i++) {
         manager.update(0.1, null);
-        rerouteReporters(pending, manager, inCloset);
+        rerouteReporters(pending, manager, inside);
       }
       expect(start).not.toHaveBeenCalled();
       expect(reporter.state.z).toBeGreaterThan(MAINTENANCE_CLOSET_BOUNDS.maxZ);
 
       // A guard coming out is followed again.
       const outside = { x: nodes[20].x, z: nodes[20].z };
-      rerouteReporters(pending, manager, [...inCloset, outside]);
+      rerouteReporters(pending, manager, [...inside, outside]);
       expect(start).toHaveBeenCalledExactlyOnceWith(reporter.state.id, outside);
     } finally {
       manager.dispose();

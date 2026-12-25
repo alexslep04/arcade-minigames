@@ -3,10 +3,10 @@ import {
   REPORT_ARRIVE_RADIUS_M,
   REPORT_TIMEOUT_SECONDS,
   REPORT_WITNESS_TOAST,
+  STAFF_AREAS,
   clearReports,
   dropReports,
   queueReport,
-  REPORT_CLOSET_WAIT_POINT,
   reporterDestination,
   stepReports,
   tamperReported,
@@ -68,11 +68,27 @@ describe('witness reporters (spec 4.4)', () => {
     const nearer = { x: -12, z: -20 };
     expect(reporterDestination(from, [inCloset, far, nearer])).toEqual(nearer);
     expect(reporterDestination(from, [inCloset, far])).toEqual(far);
-    expect(reporterDestination(from, [inCloset])).toEqual(REPORT_CLOSET_WAIT_POINT);
+    expect(reporterDestination(from, [inCloset])).toEqual(STAFF_AREAS[0].waitPoint);
     expect(reporterDestination(from, [])).toBeNull();
     // In front of the doorway, on the lobby side of the North wall.
-    expect(REPORT_CLOSET_WAIT_POINT.x).toBeCloseTo(-7.2);
-    expect(REPORT_CLOSET_WAIT_POINT.z).toBeCloseTo(-21.2);
+    expect(STAFF_AREAS[0].waitPoint.x).toBeCloseTo(-7.2);
+    expect(STAFF_AREAS[0].waitPoint.z).toBeCloseTo(-21.2);
+  });
+
+  it('a reporter does not walk into either room: it follows a guard outside, else waits in the lobby by the nearest one', () => {
+    expect(STAFF_AREAS).toHaveLength(2);
+    const [closet, room] = STAFF_AREAS;
+    expect(room.waitPoint.x).toBeCloseTo(-12.65);
+    expect(room.waitPoint.z).toBeCloseTo(-21.2);
+    const from = { x: -10, z: -18 };
+    const inRoom = { x: -12.65, z: -24.6 };
+    const inCloset = { x: -7.2, z: -24.6 };
+    const outside = { x: 10, z: 5 };
+    expect(reporterDestination(from, [inRoom, inCloset, outside])).toEqual(outside);
+    expect(reporterDestination(from, [inRoom])).toEqual(room.waitPoint);
+    expect(reporterDestination({ x: -12, z: -18 }, [inCloset, inRoom])).toEqual(room.waitPoint);
+    expect(reporterDestination({ x: -7, z: -18 }, [inRoom, inCloset])).toEqual(closet.waitPoint);
+    for (const { waitPoint } of STAFF_AREAS) expect(waitPoint.z).toBeGreaterThan(-23);
   });
 
   it('lands when within 1.5 m of a guard', () => {

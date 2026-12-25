@@ -32,6 +32,7 @@ import {
   type InteractableHit,
   type MachineSlotInteractableId,
   type OutOfOrderId,
+  type OuterDoorId,
   type RouletteSeatId,
   type SlotInteractableId,
 } from './interactables';
@@ -71,12 +72,15 @@ import {
 } from './restroomTraffic';
 import { QuotaBoard } from './quotaBoard';
 import { JOB_BOARD_SIZE, JobBoardFace } from './jobBoardFace';
+import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom } from './employeeRoom';
+import type { HingedDoor } from './hingedDoor';
 import {
   MAINTENANCE_CLOSET_BOUNDS,
   ToolSpotItems,
   buildKeyHook,
   buildMaintenanceCloset,
 } from './maintenanceCloset';
+import { NORTH_WALL_BACK_Z, type NorthAnnexBounds } from './northAnnex';
 import {
   TOKEN_TAP_LOUNGE_SEATS,
   barStoolSeatSpots,
@@ -227,16 +231,20 @@ export function createGuardNavigationGraph(): WaypointNode[] {
     neighbors: node.neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!),
     ...(node.zone ? { zone: node.zone } : {}),
   }));
-  // Maintenance closet (49-50): a lobby node before its doorway, joined to the
-  // North Lobby nodes 0 and 1, and one inside. Customers never go in.
-  const { doorXMin, doorXMax, maxZ: closetWallZ } = MAINTENANCE_CLOSET_BOUNDS;
-  const doorX = (doorXMin + doorXMax) / 2;
-  // 1.8 m out into the lobby, clear of the bench and bin; 1.6 m in, past the 0.5 m wall.
-  const front = nodes.push({ x: doorX, z: closetWallZ + 1.8, neighbors: [0, 1] }) - 1;
-  const inside = nodes.push({ x: doorX, z: closetWallZ - 1.6, neighbors: [front] }) - 1;
-  nodes[front].neighbors.push(inside);
-  nodes[0].neighbors.push(front);
-  nodes[1].neighbors.push(front);
+  // The staff rooms behind the North wall, closet (49-50) then employee room
+  // (51-52): a lobby node before each door and one inside. Customers never go in.
+  const staffRooms = [
+    { room: MAINTENANCE_CLOSET_BOUNDS, lobbyNodes: [0, 1] },
+    { room: EMPLOYEE_ROOM_BOUNDS, lobbyNodes: [1] },
+  ];
+  for (const { room, lobbyNodes } of staffRooms) {
+    const doorX = (room.doorXMin + room.doorXMax) / 2;
+    // 1.8 m out into the lobby, clear of the bench, bin and plant; 1.6 m in, past the 0.5 m wall.
+    const front = nodes.push({ x: doorX, z: room.maxZ + 1.8, neighbors: [...lobbyNodes] }) - 1;
+    const inside = nodes.push({ x: doorX, z: room.maxZ - 1.6, neighbors: [front] }) - 1;
+    nodes[front].neighbors.push(inside);
+    for (const lobby of lobbyNodes) nodes[lobby].neighbors.push(front);
+  }
   return nodes;
 }
 
@@ -314,11 +322,17 @@ function fromAnnexLayout(x: number, z: number, south: boolean): { x: number; z: 
   return { x: z + rootX, z: rootZ - x };
 }
 
-/** Doorway centres of the two outer restroom doors. */
-const OUTER_DOORWAY_CENTERS = {
-  restroom_door: { x: -31.0, z: -10.5 },
-  south_restroom_door: { x: -1.0, z: 23.0 },
-} as const;
+/** Middle of a doorway through the 0.5 m North wall. */
+const northDoorway = (room: NorthAnnexBounds) =>
+  ({ x: (room.doorXMin + room.doorXMax) / 2, z: (room.maxZ + NORTH_WALL_BACK_Z) / 2 });
+
+/** Doorway centres of the outer doors. Customers never open the staff-only ones. */
+const OUTER_DOORWAYS: Readonly<Record<OuterDoorId, { x: number; z: number; staffOnly: boolean }>> = {
+  restroom_door: { x: -31.0, z: -10.5, staffOnly: false },
+  south_restroom_door: { x: -1.0, z: 23.0, staffOnly: false },
+  closet_door: { ...northDoorway(MAINTENANCE_CLOSET_BOUNDS), staffOnly: true },
+  employee_door: { ...northDoorway(EMPLOYEE_ROOM_BOUNDS), staffOnly: true },
+};
 
 export interface PlayerStallState {
   insideStall: boolean;
@@ -675,6 +689,29 @@ interface InteractiveDoorEntry {
   /** Stall doors: occupied by an NPC; toggles are ignored. */
   locked: boolean;
   outer: boolean;
+  /** Staff room doors: whether a body is in the leaf's way where it swings into the room. */
+  inSweep?: HingedDoor['inSweep'];
+}
+
+/** The player or a guard here keeps an open outer door from closing. */
+function isInOuterDoorSwing(entry: InteractiveDoorEntry, point: { x: number; z: number }): boolean {
+  const center = OUTER_DOORWAYS[entry.id as OuterDoorId];
+  return Math.hypot(point.x - center.x, point.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M ||
+    (entry.inSweep?.(point) ?? false);
+}
+
+function registerHingedDoor(doors: Map<DoorInteractableId, InteractiveDoorEntry>, door: HingedDoor): void {
+  doors.set(door.id, {
+    ...door,
+    currentAngle: door.closedAngle,
+    isOpen: false,
+    playerOpen: false,
+    npcNear: false,
+    guardInSwing: false,
+    guardOpened: false,
+    locked: false,
+    outer: true,
+  });
 }
 
 const NO_BOOSTED_CLAWS: readonly boolean[] = [];
@@ -1017,31 +1054,22 @@ export class ArcadeWorld {
       metalness: 0.1,
     });
 
-    // North wall x ∈ [-31, 17], split around the maintenance closet doorway
-    // (height 2.6 m, lintel above) into the exterior closet annex.
-    const {
-      doorXMin: closetDoorXMin,
-      doorXMax: closetDoorXMax,
-      doorHeight: closetDoorHeight,
-    } = MAINTENANCE_CLOSET_BOUNDS;
-    const northSegments = [[-31, closetDoorXMin], [closetDoorXMax, 17]];
-    for (const [left, right] of northSegments) {
-      const northWall = new THREE.Mesh(new THREE.PlaneGeometry(right - left, ROOM_HEIGHT), wallMat);
-      northWall.position.set((left + right) / 2, ROOM_HEIGHT / 2, -ROOM_DEPTH / 2);
-      scene.add(northWall);
-      interactables.registerOccluder(northWall);
-    }
-    const northLintel = new THREE.Mesh(
-      new THREE.PlaneGeometry(closetDoorXMax - closetDoorXMin, ROOM_HEIGHT - closetDoorHeight),
-      wallMat,
-    );
-    northLintel.position.set(
-      (closetDoorXMin + closetDoorXMax) / 2,
-      closetDoorHeight + (ROOM_HEIGHT - closetDoorHeight) / 2,
-      -ROOM_DEPTH / 2,
-    );
-    scene.add(northLintel);
-    interactables.registerOccluder(northLintel);
+    // North wall x ∈ [-31, 17], split around the employee room and maintenance
+    // closet doorways (a lintel above each) into their exterior annexes.
+    const northDoorways = [EMPLOYEE_ROOM_BOUNDS, MAINTENANCE_CLOSET_BOUNDS]; // West to East
+    const northSegments = [
+      [-31, EMPLOYEE_ROOM_BOUNDS.doorXMin],
+      [EMPLOYEE_ROOM_BOUNDS.doorXMax, MAINTENANCE_CLOSET_BOUNDS.doorXMin],
+      [MAINTENANCE_CLOSET_BOUNDS.doorXMax, 17],
+    ];
+    const northPanel = (left: number, right: number, base: number) => {
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(right - left, ROOM_HEIGHT - base), wallMat);
+      panel.position.set((left + right) / 2, (base + ROOM_HEIGHT) / 2, -ROOM_DEPTH / 2);
+      scene.add(panel);
+      interactables.registerOccluder(panel);
+    };
+    for (const [left, right] of northSegments) northPanel(left, right, 0);
+    for (const door of northDoorways) northPanel(door.doorXMin, door.doorXMax, door.doorHeight);
 
     const { doorXMin, doorXMax } = SOUTH_RESTROOM_ANNEX_BOUNDS;
     const southSegments = [[-31, doorXMin], [doorXMax, 17]];
@@ -1132,7 +1160,7 @@ export class ArcadeWorld {
       }
     };
 
-    // The upper strip runs whole over the closet lintel; the lower one breaks for the doorway.
+    // The upper strip runs whole over the lintels; the lower one breaks for each doorway.
     addWallTrim(-7, -ROOM_DEPTH / 2 + 0.03, 48, 0, cyanTrimMat, null);
     for (const [left, right] of northSegments) {
       addWallTrim((left + right) / 2, -ROOM_DEPTH / 2 + 0.03, right - left, 0, null, magentaTrimMat);
@@ -1148,18 +1176,13 @@ export class ArcadeWorld {
     // Remaining perimeter colliders
     const halfW = ROOM_WIDTH / 2;
     const halfD = ROOM_DEPTH / 2;
-    for (const [left, right] of [[-(halfW + 0.5), closetDoorXMin], [closetDoorXMax, 17.5]]) {
-      physics.addStaticBox((left + right) / 2, ROOM_HEIGHT / 2, -(halfD + 0.25),
-        (right - left) / 2, ROOM_HEIGHT / 2, 0.25); // North
-    }
-    physics.addStaticBox(
-      (closetDoorXMin + closetDoorXMax) / 2,
-      closetDoorHeight + (ROOM_HEIGHT - closetDoorHeight) / 2,
-      -(halfD + 0.25),
-      (closetDoorXMax - closetDoorXMin) / 2,
-      (ROOM_HEIGHT - closetDoorHeight) / 2,
-      0.25,
-    ); // North closet lintel
+    const northCollider = (left: number, right: number, base: number) =>
+      physics.addStaticBox((left + right) / 2, (base + ROOM_HEIGHT) / 2, -(halfD + 0.25),
+        (right - left) / 2, (ROOM_HEIGHT - base) / 2, 0.25);
+    northSegments.forEach(([left, right], i) => northCollider(
+      i === 0 ? left - 0.5 : left, // past the corners at both ends
+      i === northSegments.length - 1 ? right + 0.5 : right, 0));
+    for (const door of northDoorways) northCollider(door.doorXMin, door.doorXMax, door.doorHeight);
 
     physics.addStaticBox(
       -(halfW + 0.17),
@@ -2354,7 +2377,8 @@ export class ArcadeWorld {
     // Cabinet Key hook post on the customer side of the front counter's West end.
     const toolSpots = new ToolSpotItems();
     buildKeyHook(scene, physics, interactables, toolSpots, mbMinX + 0.25, mbMinZ - counterT / 2 - 0.27);
-    buildMaintenanceCloset(scene, physics, interactables, toolSpots);
+    registerHingedDoor(doors, buildMaintenanceCloset(scene, physics, interactables, toolSpots));
+    registerHingedDoor(doors, buildEmployeeRoom(scene, physics, interactables));
 
     const managerNpc = await assets.instantiate('manager_npc');
     managerNpc.position.set(managerX, 0, managerZ);
@@ -3453,13 +3477,10 @@ export class ArcadeWorld {
       // through, or the player standing in the swing, may still hold it open;
       // traffic updates finish the close once both are clear.
       entry.playerOpen = !entry.isOpen;
-      const center = OUTER_DOORWAY_CENTERS[id as keyof typeof OUTER_DOORWAY_CENTERS];
-      const player = this.physics.getPlayerPosition();
       entry.isOpen = resolveOuterDoorOpen({
         playerOpen: entry.playerOpen,
         npcNear: entry.npcNear,
-        playerInSwing:
-          Math.hypot(player.x - center.x, player.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M,
+        playerInSwing: isInOuterDoorSwing(entry, this.physics.getPlayerPosition()),
         guardInSwing: entry.guardInSwing,
         guardOpened: entry.guardOpened,
         currentlyOpen: entry.isOpen,
@@ -3474,7 +3495,7 @@ export class ArcadeWorld {
   /**
    * A guard opens an outer door with the normal swing and collider toggle. It
    * stays held while a guard is within OUTER_DOOR_NPC_RADIUS_M of the doorway;
-   * updateRestroomDoorTraffic closes it after. Stall doors never open for guards.
+   * updateOuterDoorTraffic closes it after. Stall doors never open for guards.
    */
   openDoorForGuard(id: DoorInteractableId): boolean {
     const entry = this.doors.get(id);
@@ -3519,33 +3540,30 @@ export class ArcadeWorld {
   }
 
   /**
-   * Traffic for the outer restroom doors: a customer within 2.0 m of the
-   * doorway centre holds the door open, and an open door never closes while
-   * the player or a security guard stands within 1.2 m. A guard-opened door
-   * stays held until no guard is within 2.0 m, then closes once nobody is in
-   * the swing, so the collider never comes back on an agent.
+   * Traffic for the outer doors: a customer within 2.0 m of a restroom doorway
+   * centre holds its door open (staff doors ignore customers), and an open door
+   * never closes while the player or a security guard stands within 1.2 m or in
+   * a staff door's swing. A guard-opened door stays held until no guard is
+   * within 2.0 m, then closes once nobody is in the swing, so the collider
+   * never comes back on an agent.
    */
-  updateRestroomDoorTraffic(
+  updateOuterDoorTraffic(
     agents: readonly { x: number; z: number }[],
     player: { x: number; z: number },
     guards: readonly { x: number; z: number }[] = [],
   ): void {
-    for (const [id, center] of Object.entries(OUTER_DOORWAY_CENTERS)) {
-      const entry = this.doors.get(id as DoorInteractableId);
+    for (const [id, doorway] of Object.entries(OUTER_DOORWAYS)) {
+      const entry = this.doors.get(id as OuterDoorId);
       if (!entry) continue;
-      entry.npcNear = agents.some(a =>
-        Math.hypot(a.x - center.x, a.z - center.z) <= OUTER_DOOR_NPC_RADIUS_M);
-      entry.guardInSwing = guards.some(g =>
-        Math.hypot(g.x - center.x, g.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M);
-      if (entry.guardOpened && !guards.some(g =>
-        Math.hypot(g.x - center.x, g.z - center.z) <= OUTER_DOOR_NPC_RADIUS_M)) {
-        entry.guardOpened = false;
-      }
+      const near = (p: { x: number; z: number }) =>
+        Math.hypot(p.x - doorway.x, p.z - doorway.z) <= OUTER_DOOR_NPC_RADIUS_M;
+      entry.npcNear = !doorway.staffOnly && agents.some(near);
+      entry.guardInSwing = guards.some(g => isInOuterDoorSwing(entry, g));
+      if (entry.guardOpened && !guards.some(near)) entry.guardOpened = false;
       const open = resolveOuterDoorOpen({
         playerOpen: entry.playerOpen,
         npcNear: entry.npcNear,
-        playerInSwing:
-          Math.hypot(player.x - center.x, player.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M,
+        playerInSwing: isInOuterDoorSwing(entry, player),
         guardInSwing: entry.guardInSwing,
         guardOpened: entry.guardOpened,
         currentlyOpen: entry.isOpen,
@@ -3582,6 +3600,8 @@ export class ArcadeWorld {
     return {
       restroom_door: this.doors.get('restroom_door')?.isOpen ?? false,
       south_restroom_door: this.doors.get('south_restroom_door')?.isOpen ?? false,
+      closet_door: this.doors.get('closet_door')?.isOpen ?? false,
+      employee_door: this.doors.get('employee_door')?.isOpen ?? false,
       south_stall_door_0: this.doors.get('south_stall_door_0')?.isOpen ?? false,
       south_stall_door_1: this.doors.get('south_stall_door_1')?.isOpen ?? false,
       south_stall_door_2: this.doors.get('south_stall_door_2')?.isOpen ?? false,
@@ -3683,7 +3703,7 @@ export class ArcadeWorld {
       this.diceTable?.update(clampedDt);
     }
 
-    // Smoothly animate interactive restroom & stall doors
+    // Smoothly animate the interactive doors
     for (const door of this.doors.values()) {
       const target = door.isOpen ? door.openAngle : door.closedAngle;
       const diff = target - door.currentAngle;

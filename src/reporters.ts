@@ -1,21 +1,20 @@
 import type { DisguiseId } from './sim/types';
+import { EMPLOYEE_ROOM_BOUNDS } from './world/employeeRoom';
 import { MAINTENANCE_CLOSET_BOUNDS } from './world/maintenanceCloset';
 
-const CLOSET = MAINTENANCE_CLOSET_BOUNDS;
+type Point = { x: number; z: number };
 
-/** Where a reporter waits when every guard is in the closet: the lobby, in front of its doorway. */
-export const REPORT_CLOSET_WAIT_POINT = {
-  x: (CLOSET.doorXMin + CLOSET.doorXMax) / 2,
-  z: CLOSET.maxZ + 1.8,
-} as const;
+/** Rooms customers never enter, each with the lobby spot in front of its door where a reporter waits. */
+export const STAFF_AREAS = [MAINTENANCE_CLOSET_BOUNDS, EMPLOYEE_ROOM_BOUNDS].map((bounds) => ({
+  bounds,
+  waitPoint: { x: (bounds.doorXMin + bounds.doorXMax) / 2, z: bounds.maxZ + 1.8 },
+}));
 
 /** A reporter this close to where it is headed is waiting there, not walking. */
 const REPORT_WAITING_RADIUS_M = 0.2;
 
-type Point = { x: number; z: number };
-
-const inCloset = ({ x, z }: Point) =>
-  x >= CLOSET.minX && x <= CLOSET.maxX && z >= CLOSET.minZ && z <= CLOSET.maxZ;
+const staffAreaAt = ({ x, z }: Point) => STAFF_AREAS.find(({ bounds: b }) =>
+  x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ);
 
 /** Spec 4.4: a report lands at this age even if no guard was reached. */
 export const REPORT_TIMEOUT_SECONDS = 25;
@@ -75,22 +74,17 @@ export function stepReports(
 }
 
 /**
- * Where a reporter at `from` walks: the nearest guard outside the maintenance
- * closet (customers never go in), else the lobby in front of its doorway. Null
- * with no guards.
+ * Where a reporter at `from` walks: the nearest guard outside the staff areas
+ * (customers never go in), else the lobby in front of the door the nearest
+ * guard is behind. Null with no guards.
  */
 export function reporterDestination(from: Point, guards: readonly Point[]): Point | null {
-  let nearest: Point | null = null;
-  let best = Infinity;
-  for (const guard of guards) {
-    const distance = Math.hypot(guard.x - from.x, guard.z - from.z);
-    if (distance < best && !inCloset(guard)) {
-      best = distance;
-      nearest = guard;
-    }
-  }
-  if (nearest) return { x: nearest.x, z: nearest.z };
-  return guards.length > 0 ? REPORT_CLOSET_WAIT_POINT : null;
+  const distance = (guard: Point) => Math.hypot(guard.x - from.x, guard.z - from.z);
+  const byDistance = [...guards].sort((a, b) => distance(a) - distance(b));
+  const nearest = byDistance.find((guard) => !staffAreaAt(guard)) ?? byDistance[0];
+  if (!nearest) return null;
+  const { x, z } = staffAreaAt(nearest)?.waitPoint ?? nearest;
+  return { x, z };
 }
 
 /**

@@ -1110,7 +1110,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       const bounds = SOUTH_RESTROOM_ANNEX_BOUNDS;
       expect(bounds.minZ).toBe(23);
       expect((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)).toBe(71.5);
-      expect(doors.size).toBe(12);
+      expect(doors.size).toBe(14); // 10 stalls, 2 restroom entrances, closet and employee room
       const world = Object.assign(Object.create(ArcadeWorld.prototype), { doors, physics: physicsStub });
       for (const [id, entry] of doors) {
         expect(world.toggleDoor(id)).toBe(true);
@@ -1754,7 +1754,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('updateRestroomDoorTraffic: a guard in the doorway holds an open outer door but never opens a closed one', async () => {
+  it('updateOuterDoorTraffic: a guard in the doorway holds an open outer door but never opens a closed one', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { world } = await buildArcade();
@@ -1763,23 +1763,23 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const guardInDoorway = { x: -30.5, z: -10.5 };
 
       // A guard alone in the doorway never opens the closed door.
-      world.updateRestroomDoorTraffic([], far, [guardInDoorway]);
+      world.updateOuterDoorTraffic([], far, [guardInDoorway]);
       expect(open()).toBe(false);
 
       // A customer opens it; once the customer leaves, the guard in the swing keeps it open.
-      world.updateRestroomDoorTraffic([{ x: -30, z: -10.5 }], far, []);
+      world.updateOuterDoorTraffic([{ x: -30, z: -10.5 }], far, []);
       expect(open()).toBe(true);
-      world.updateRestroomDoorTraffic([{ x: -20, z: -10.5 }], far, [guardInDoorway]);
+      world.updateOuterDoorTraffic([{ x: -20, z: -10.5 }], far, [guardInDoorway]);
       expect(open()).toBe(true);
       // A guard further than 1.2 m from the doorway centre does not hold it.
-      world.updateRestroomDoorTraffic([], far, [{ x: -28.5, z: -10.5 }]);
+      world.updateOuterDoorTraffic([], far, [{ x: -28.5, z: -10.5 }]);
       expect(open()).toBe(false);
     } finally {
       mockDoc.restore();
     }
   });
 
-  it('updateRestroomDoorTraffic opens the outer door for a nearby customer, closes it after, never on the player, and respects a player-opened door', async () => {
+  it('updateOuterDoorTraffic opens the outer door for a nearby customer, closes it after, never on the player, and respects a player-opened door', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { doors, world } = await buildArcade();
@@ -1789,46 +1789,46 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const far = { x: 0, z: 0 };
       const open = () => world.getDoorOpenStates().restroom_door;
 
-      world.updateRestroomDoorTraffic([{ x: -29.5, z: -10.5 }], far);
+      world.updateOuterDoorTraffic([{ x: -29.5, z: -10.5 }], far);
       expect(open()).toBe(true);
       expect(world.getDoorOpenStates().south_restroom_door).toBe(false);
       expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, false);
       physics.setColliderEnabled.mockClear();
-      world.updateRestroomDoorTraffic([{ x: -29.6, z: -10.5 }], far);
+      world.updateOuterDoorTraffic([{ x: -29.6, z: -10.5 }], far);
       expect(physics.setColliderEnabled).not.toHaveBeenCalled(); // only on change
 
-      world.updateRestroomDoorTraffic([{ x: -20, z: -10.5 }], far);
+      world.updateOuterDoorTraffic([{ x: -20, z: -10.5 }], far);
       expect(open()).toBe(false);
       expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, true);
 
       // The player in the swing keeps an NPC-opened door open until they step clear.
-      world.updateRestroomDoorTraffic([{ x: -30, z: -10.5 }], far);
+      world.updateOuterDoorTraffic([{ x: -30, z: -10.5 }], far);
       expect(open()).toBe(true);
       const inSwing = { x: -31.0, z: -9.5 };
-      world.updateRestroomDoorTraffic([], inSwing);
+      world.updateOuterDoorTraffic([], inSwing);
       expect(open()).toBe(true);
-      world.updateRestroomDoorTraffic([], { x: -30.5, z: -10.5 });
+      world.updateOuterDoorTraffic([], { x: -30.5, z: -10.5 });
       expect(open()).toBe(true);
-      world.updateRestroomDoorTraffic([], far);
+      world.updateOuterDoorTraffic([], far);
       expect(open()).toBe(false);
       // ...but standing in the swing never opens a closed door.
-      world.updateRestroomDoorTraffic([], inSwing);
+      world.updateOuterDoorTraffic([], inSwing);
       expect(open()).toBe(false);
 
       // A player-opened door stays open with no traffic; the player can close it again.
       expect(world.toggleDoor('restroom_door')).toBe(true);
-      world.updateRestroomDoorTraffic([], far);
+      world.updateOuterDoorTraffic([], far);
       expect(open()).toBe(true);
       expect(world.toggleDoor('restroom_door')).toBe(false);
-      world.updateRestroomDoorTraffic([], far);
+      world.updateOuterDoorTraffic([], far);
       expect(open()).toBe(false);
       expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, true);
 
       // Pressing E on a door a customer holds open means "close": it shuts once they leave.
-      world.updateRestroomDoorTraffic([{ x: -30, z: -10.5 }], far);
+      world.updateOuterDoorTraffic([{ x: -30, z: -10.5 }], far);
       expect(open()).toBe(true);
       expect(world.toggleDoor('restroom_door')).toBe(true); // still held by the customer
-      world.updateRestroomDoorTraffic([{ x: -20, z: -10.5 }], far);
+      world.updateOuterDoorTraffic([{ x: -20, z: -10.5 }], far);
       expect(open()).toBe(false);
 
       // A manual close never drops the collider onto a player standing in the swing.
@@ -1838,33 +1838,34 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       physics.setColliderEnabled.mockClear();
       expect(world.toggleDoor('restroom_door')).toBe(true);
       expect(physics.setColliderEnabled).not.toHaveBeenCalledWith(entry.collider, true);
-      world.updateRestroomDoorTraffic([], { x: -31.0, z: -10.0 });
+      world.updateOuterDoorTraffic([], { x: -31.0, z: -10.0 });
       expect(open()).toBe(true);
-      world.updateRestroomDoorTraffic([], far); // stepped clear: the close completes
+      world.updateOuterDoorTraffic([], far); // stepped clear: the close completes
       expect(open()).toBe(false);
       stubPhysics.physics.getPlayerPosition.mockReturnValue(new THREE.Vector3(0, 0, 0));
 
       // South doorway centre is (-1.0, 23.0).
-      world.updateRestroomDoorTraffic([{ x: -1.0, z: 21.5 }], far);
+      world.updateOuterDoorTraffic([{ x: -1.0, z: 21.5 }], far);
       expect(world.getDoorOpenStates().south_restroom_door).toBe(true);
       expect(open()).toBe(false);
       expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(southEntry.collider, false);
-      world.updateRestroomDoorTraffic([{ x: -1.0, z: 20.5 }], far);
+      world.updateOuterDoorTraffic([{ x: -1.0, z: 20.5 }], far);
       expect(world.getDoorOpenStates().south_restroom_door).toBe(false);
     } finally {
       mockDoc.restore();
     }
   });
 
-  it('V3A guard nav: 51 nodes with restroom common areas and the V3B2 closet, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
+  it('V3A guard nav: 53 nodes with restroom common areas, the V3B2 closet and the V3C employee room, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables } = await buildArcade();
       const guard = createGuardNavigationGraph();
       const arcade = createArcadeNavigationGraph();
       const customer = createCustomerNavigationGraph();
-      // 37 arcade + 12 restroom common-area nodes + the maintenance closet's 2 (V3B2).
-      expect(guard).toHaveLength(51);
+      // 37 arcade + 12 restroom common-area nodes + the maintenance closet's 2 (V3B2)
+      // + the employee room's 2 (V3C).
+      expect(guard).toHaveLength(53);
       expect(guard.some(n => 'stallId' in n)).toBe(false);
       for (let i = 0; i < 37; i++) {
         expect(guard[i].x).toBe(arcade[i].x);
@@ -1939,31 +1940,31 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       expect(world.getDoorOpenStates().south_restroom_door).toBe(false);
 
       // A guard 1.5 m from the doorway centre keeps it open.
-      world.updateRestroomDoorTraffic([], far, [{ x: -29.5, z: -10.5 }]);
+      world.updateOuterDoorTraffic([], far, [{ x: -29.5, z: -10.5 }]);
       expect(open()).toBe(true);
       // The guard leaves and nobody is near: it closes.
-      world.updateRestroomDoorTraffic([], far, [{ x: -20, z: -10.5 }]);
+      world.updateOuterDoorTraffic([], far, [{ x: -20, z: -10.5 }]);
       expect(open()).toBe(false);
       expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(entry.collider, true);
 
       // The player 1.0 m from the doorway: the guard-opened door never closes on them.
       expect(world.openDoorForGuard('restroom_door')).toBe(true);
       const nearPlayer = { x: -30.0, z: -10.5 };
-      world.updateRestroomDoorTraffic([], nearPlayer, [{ x: -20, z: -10.5 }]);
+      world.updateOuterDoorTraffic([], nearPlayer, [{ x: -20, z: -10.5 }]);
       expect(open()).toBe(true);
-      world.updateRestroomDoorTraffic([], nearPlayer, []);
+      world.updateOuterDoorTraffic([], nearPlayer, []);
       expect(open()).toBe(true);
       // ...nor on a guard in the swing or a customer passing through.
-      world.updateRestroomDoorTraffic([], far, [{ x: -31.5, z: -10.5 }]);
+      world.updateOuterDoorTraffic([], far, [{ x: -31.5, z: -10.5 }]);
       expect(open()).toBe(true);
-      world.updateRestroomDoorTraffic([{ x: -32.5, z: -10.5 }], far, []);
+      world.updateOuterDoorTraffic([{ x: -32.5, z: -10.5 }], far, []);
       expect(open()).toBe(true);
-      world.updateRestroomDoorTraffic([], far, []);
+      world.updateOuterDoorTraffic([], far, []);
       expect(open()).toBe(false);
 
       // While a guard holds it open, pressing E cannot slam it on them.
       expect(world.openDoorForGuard('restroom_door')).toBe(true);
-      world.updateRestroomDoorTraffic([], far, [{ x: -29.5, z: -10.5 }]);
+      world.updateOuterDoorTraffic([], far, [{ x: -29.5, z: -10.5 }]);
       expect(world.toggleDoor('restroom_door')).toBe(true);
     } finally {
       mockDoc.restore();

@@ -1,0 +1,317 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { STAFF_AREAS } from '../../src/reporters';
+import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
+import { createInitialState, dispatch } from '../../src/sim/engine';
+import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
+import { isDoorInteractableId, isOuterDoorId, type InteractableId } from '../../src/world/interactables';
+import { MAINTENANCE_CLOSET_BOUNDS } from '../../src/world/maintenanceCloset';
+import { createCustomerNavigationGraph, createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
+import { buildArcade, realPhysics } from './buildArcade';
+import { createMock2dDocument } from './mock2d';
+
+const ROOMS = [
+  { id: 'closet_door', label: 'Closet Door', b: MAINTENANCE_CLOSET_BOUNDS },
+  { id: 'employee_door', label: 'Employee Room Door', b: EMPLOYEE_ROOM_BOUNDS },
+] as const;
+const doorX = (b: { doorXMin: number; doorXMax: number }) => (b.doorXMin + b.doorXMax) / 2;
+const FAR = { x: 0, z: 0 };
+const shift = () => dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
+
+type Arcade = Awaited<ReturnType<typeof buildArcade>>;
+
+/** Builds the arcade under a 2D canvas mock and always restores the document. */
+async function withArcade(run: (arcade: Arcade) => void | Promise<void>): Promise<void> {
+  const mock = createMock2dDocument();
+  try {
+    await run(await buildArcade());
+  } finally {
+    mock.restore();
+  }
+}
+
+/** Finishes every door's swing. */
+function settle({ doors }: Arcade): void {
+  for (const door of doors.values()) {
+    door.pivot.rotation.y = door.currentAngle = door.isOpen ? door.openAngle : door.closedAngle;
+    door.pivot.updateMatrixWorld(true);
+  }
+}
+
+function aim(eye: THREE.Vector3, target: THREE.Vector3): THREE.PerspectiveCamera {
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.copy(eye);
+  camera.lookAt(target);
+  camera.updateMatrixWorld(true);
+  return camera;
+}
+
+const centreOf = (object: THREE.Object3D) => new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());
+
+describe('closet and employee room doors (V3C)', () => {
+  it('are outer doors, like the restroom entrances and unlike the stalls', () => {
+    for (const id of ['closet_door', 'employee_door', 'restroom_door', 'south_restroom_door']) {
+      expect(isOuterDoorId(id), id).toBe(true);
+      expect(isDoorInteractableId(id as InteractableId), id).toBe(true);
+    }
+    for (const id of ['stall_door_0', 'south_stall_door_4', 'employee_locker', 'manager']) {
+      expect(isOuterDoorId(id), id).toBe(false);
+    }
+  });
+
+  it('both doors start closed, toggle with E and switch their collider', () => withArcade((arcade) => {
+    const { world, doors, physics } = arcade;
+    for (const { id } of ROOMS) {
+      const door = doors.get(id);
+      expect(world.isDoorOpen(id), id).toBe(false);
+      expect(door.pivot.rotation.y).toBe(door.closedAngle);
+      expect(world.toggleDoor(id)).toBe(true);
+      expect(world.getDoorOpenStates()[id]).toBe(true);
+      expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(door.collider, false);
+      world.updateOuterDoorTraffic([], FAR, []);
+      expect(world.isDoorOpen(id), 'stays open with nobody near').toBe(true);
+      expect(world.toggleDoor(id)).toBe(false);
+      expect(physics.setColliderEnabled).toHaveBeenLastCalledWith(door.collider, true);
+    }
+  }));
+
+  it.each(ROOMS)('$id: a closed door blocks sight and an open one does not', ({ id, b }) => withArcade((arcade) => {
+    const { world, interactables } = arcade;
+    const lobby = new THREE.Vector3(doorX(b), 1.65, b.maxZ + 1.5);
+    const seen = (dx: number, y: number) =>
+      interactables.hasLineOfSight(lobby, new THREE.Vector3(doorX(b) + dx, y, b.maxZ - 1.8));
+    // Straight through, low, high and beside each jamb: no gap round the closed leaf.
+    const targets = [[0, 1.65], [0, 0.1], [0.4, 2.4], [-0.6, 1], [0.6, 1]];
+    for (const [dx, y] of targets) expect(seen(dx, y), `closed ${dx},${y}`).toBe(false);
+    world.toggleDoor(id);
+    settle(arcade);
+    expect(seen(0, 1.65)).toBe(true);
+    expect(seen(0, 0.1)).toBe(true);
+  }));
+
+  it.each(ROOMS)('$id: prompts name the door, from both sides', ({ id, label, b }) => withArcade((arcade) => {
+    const { world, interactables, registered } = arcade;
+    const hit = (eyeZ: number) => interactables.update(
+      aim(new THREE.Vector3(doorX(b), 1.65, eyeZ), centreOf(registered(id)!)), shift(), P,
+      { doorOpenStates: world.getDoorOpenStates() });
+    for (const z of [b.maxZ + 1.2, b.maxZ - 2]) {
+      expect(hit(z)).toEqual({ id, prompt: `[E] Open ${label}`, actionable: true });
+    }
+    world.toggleDoor(id);
+    settle(arcade);
+    for (const z of [b.maxZ + 1.2, b.maxZ - 2]) {
+      expect(hit(z)).toEqual({ id, prompt: `[E] Close ${label}`, actionable: true });
+    }
+  }));
+
+  it('customers never open them and never enter', () => withArcade(({ world, physics }) => {
+    // Every reporter wait point, the doorways themselves and a step either side.
+    const agents = [
+      ...STAFF_AREAS.map(area => area.waitPoint),
+      ...ROOMS.flatMap(({ b }) => [0.6, 0, -0.25, -1].map(dz => ({ x: doorX(b), z: b.maxZ + dz }))),
+    ];
+    world.updateOuterDoorTraffic(agents, FAR, []);
+    for (const { id } of ROOMS) expect(world.isDoorOpen(id), id).toBe(false);
+    expect(physics.setColliderEnabled).not.toHaveBeenCalled();
+    // A customer in front does not hold an open one either.
+    for (const { id } of ROOMS) {
+      world.openDoorForGuard(id);
+      world.updateOuterDoorTraffic(agents, FAR, []);
+      expect(world.isDoorOpen(id), id).toBe(false);
+    }
+    expect(createCustomerNavigationGraph().every(n => n.z > -23)).toBe(true);
+  }));
+
+  it.each(ROOMS)('$id: a door never closes on the player or a guard, anywhere its leaf sweeps', ({ id, b }) =>
+    withArcade((arcade) => {
+      const { world, doors, physics } = arcade;
+      const door = doors.get(id);
+      // Sample the leaf's far half through its whole swing, plus the doorway itself.
+      const spots = [{ x: doorX(b), z: -23.25 }, { x: doorX(b), z: b.maxZ + 0.4 }];
+      for (let k = 0; k <= 6; k++) {
+        door.pivot.rotation.y = door.closedAngle + (door.openAngle - door.closedAngle) * k / 6;
+        door.pivot.updateMatrixWorld(true);
+        const leaf = door.pivot.getObjectByName('door_leaf') as THREE.Mesh;
+        for (const t of [0.25, 0, -0.25, 0.5, -0.5]) {
+          const width = (leaf.geometry as THREE.BoxGeometry).parameters.width;
+          const p = leaf.localToWorld(new THREE.Vector3(width * t, 0, 0));
+          spots.push({ x: p.x, z: p.z });
+        }
+      }
+      settle(arcade);
+      for (const spot of spots) {
+        const at = `${spot.x.toFixed(2)},${spot.z.toFixed(2)}`;
+        // The player's own close is held until they step clear.
+        physics.getPlayerPosition.mockReturnValue(new THREE.Vector3(FAR.x, 0, FAR.z));
+        expect(world.toggleDoor(id)).toBe(true);
+        physics.getPlayerPosition.mockReturnValue(new THREE.Vector3(spot.x, 0, spot.z));
+        expect(world.toggleDoor(id), `player at ${at}`).toBe(true);
+        world.updateOuterDoorTraffic([], spot, []);
+        expect(world.isDoorOpen(id), `player at ${at}`).toBe(true);
+        // ...and a guard there holds it as well.
+        world.updateOuterDoorTraffic([], FAR, [spot]);
+        expect(world.isDoorOpen(id), `guard at ${at}`).toBe(true);
+        world.updateOuterDoorTraffic([], FAR, []);
+        expect(world.isDoorOpen(id), 'closes once clear').toBe(false);
+      }
+    }));
+
+  it.each(ROOMS)('$id: a guard-opened door closes behind the guard', ({ id, b }) => withArcade(({ world }) => {
+    expect(world.openDoorForGuard(id)).toBe(true);
+    world.updateOuterDoorTraffic([], FAR, [{ x: doorX(b), z: b.maxZ + 1 }]);
+    expect(world.isDoorOpen(id)).toBe(true);
+    world.updateOuterDoorTraffic([], FAR, [{ x: doorX(b), z: b.maxZ + 4 }]);
+    expect(world.isDoorOpen(id)).toBe(false);
+  }));
+
+  it.each(ROOMS)('$id: the open leaf stays inside the room, clear of its walls and props', ({ id, b }) =>
+    withArcade((arcade) => {
+      const { world, doors, staticBoxes } = arcade;
+      world.toggleDoor(id);
+      settle(arcade);
+      const leaf = new THREE.Box3().setFromObject(doors.get(id).pivot);
+      expect(leaf.min.x).toBeGreaterThan(b.minX);
+      expect(leaf.max.x).toBeLessThan(b.maxX);
+      expect(leaf.min.z).toBeGreaterThan(b.minZ);
+      expect(leaf.max.z).toBeLessThan(-23.45);
+      const own = staticBoxes[doors.get(id).collider.id - 1];
+      for (const s of staticBoxes) {
+        if (s === own || s.y + s.hy <= 0) continue;
+        const solid = new THREE.Box3(
+          new THREE.Vector3(s.x - s.hx, s.y - s.hy, s.z - s.hz), new THREE.Vector3(s.x + s.hx, s.y + s.hy, s.z + s.hz));
+        expect(solid.expandByScalar(-0.015).intersectsBox(leaf), JSON.stringify(s)).toBe(false);
+      }
+    }));
+});
+
+describe('employee room (V3C)', () => {
+  const b = EMPLOYEE_ROOM_BOUNDS;
+
+  it('uses the agreed bounds, beside the closet and East of the wall kept free for V3D', () => {
+    expect(b).toEqual({ minX: -14.2, maxX: -9.68, minZ: -27, maxZ: -23, doorXMin: -13.4, doorXMax: -11.9, doorHeight: 2.6 });
+    expect(b.maxX).toBeLessThan(MAINTENANCE_CLOSET_BOUNDS.minX);
+  });
+
+  it('the room has a floor collider at y = -0.05 and solid walls', () => withArcade(async ({ staticBoxes, doors }) => {
+    const floors = staticBoxes.filter(f => Math.abs(f.y + f.hy + 0.05) < 1e-6);
+    for (const x of [b.minX + 0.05, doorX(b), b.maxX - 0.05]) {
+      for (const z of [b.minZ + 0.05, -25, b.maxZ - 0.2]) {
+        expect(floors.some(f => Math.abs(f.x - x) <= f.hx && Math.abs(f.z - z) <= f.hz), `${x},${z}`).toBe(true);
+      }
+    }
+    const { physics, setDoorCollider } = await realPhysics(staticBoxes);
+    try {
+      const push = (from: { x: number; z: number }, dx: number, dz: number) => {
+        physics.setPlayerPosition(from.x, 0, from.z);
+        for (let i = 0; i < 100; i++) {
+          expect(physics.movePlayer(new THREE.Vector3(dx * 0.05, 0, dz * 0.05)).y).toBeCloseTo(0);
+        }
+        return physics.getPlayerPosition();
+      };
+      const lobby = { x: doorX(b), z: b.maxZ + 1.8 };
+      const middle = { x: doorX(b), z: -24.8 };
+      expect(push(lobby, 0, -1).z).toBeGreaterThan(-23.3); // the closed door stops the player
+      expect(push(middle, 0, 1).z).toBeLessThan(-23.5);
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, -1], [1, -1], [-1, -1], [1, 1], [-1, 1]]) {
+        const p = push(middle, dx, dz);
+        expect(p.x, `${dx},${dz}`).toBeGreaterThan(b.minX);
+        expect(p.x, `${dx},${dz}`).toBeLessThan(b.maxX);
+        expect(p.z, `${dx},${dz}`).toBeGreaterThan(b.minZ);
+        expect(p.z, `${dx},${dz}`).toBeLessThan(b.maxZ);
+      }
+      setDoorCollider(doors.get('employee_door'), false);
+      expect(push(lobby, 0, -1).z).toBeLessThan(-25); // open: straight in...
+      expect(push(middle, 0, 1).z).toBeGreaterThan(b.maxZ); // ...and out again
+    } finally {
+      physics.dispose();
+    }
+  }));
+
+  it.each(['closed', 'open'])('the marked locker is aimable from inside with the door %s and reads "Your Locker"', (doorState) =>
+    withArcade((arcade) => {
+      const { world, interactables, registered } = arcade;
+      if (doorState === 'open') {
+        world.toggleDoor('employee_door');
+        settle(arcade);
+      }
+      const locker = registered('employee_locker')!;
+      const centre = centreOf(locker);
+      expect(centre.x).toBeGreaterThan(b.minX);
+      expect(centre.x).toBeLessThan(b.maxX);
+      const inside = createGuardNavigationGraph().find(n => n.z < -23 && n.x < b.maxX)!;
+      const eye = new THREE.Vector3(inside.x, 1.6, inside.z);
+      expect(eye.distanceTo(centre)).toBeLessThanOrEqual(3);
+      for (const state of [createInitialState(() => 0.5), shift()]) {
+        expect(interactables.update(aim(eye, centre), state, P))
+          .toEqual({ id: 'employee_locker', prompt: 'Your Locker', actionable: false });
+      }
+    }));
+
+  it('bench, plant and every nav edge stay clear of the new doorway', () => withArcade(({ interactables, staticBoxes, doors }) => {
+    const own = staticBoxes[doors.get('employee_door').collider.id - 1];
+    // No solid in a door-wide corridor from 1.6 m inside to 2.5 m out in the lobby.
+    const inCorridor = staticBoxes.filter(s => s !== own && s.y + s.hy > 0 && s.y - s.hy < 1.8 &&
+      s.x + s.hx > b.doorXMin + 0.07 && s.x - s.hx < b.doorXMax - 0.07 && s.z + s.hz > -24.6 && s.z - s.hz < -20.5);
+    expect(inCorridor).toEqual([]);
+    const guard = createGuardNavigationGraph();
+    const inside = guard.findIndex(n => n.z < -23 && n.x < b.maxX);
+    const front = guard[inside].neighbors[0];
+    expect(guard[front].x).toBeCloseTo(doorX(b));
+    expect(guard[front].neighbors).toContain(1);
+    guard.forEach((node, i) => {
+      for (const j of node.neighbors) {
+        expect(interactables.canWalk(node, guard[j], isGuardOpenableDoor), `${i} -> ${j}`).toBe(true);
+      }
+    });
+    expect(interactables.blockingDoors(guard[front], guard[inside])).toEqual(['employee_door']);
+  }));
+
+  it('the lobby wall is whole around the doorway: panels, lintel, colliders and trim', () =>
+    withArcade(({ scene, staticBoxes }) => {
+      const caster = new THREE.Raycaster();
+      /** The first surface a lobby ray at (x, y) meets, as a world z. */
+      const surface = (x: number, y: number) => {
+        caster.set(new THREE.Vector3(x, y, -22.5), new THREE.Vector3(0, 0, -1));
+        return caster.intersectObject(scene, true)[0]?.point.z ?? -Infinity;
+      };
+      const walls = [b.doorXMin - 0.02, b.doorXMax + 0.02, b.minX - 0.1, -9.34, -9.1,
+        MAINTENANCE_CLOSET_BOUNDS.doorXMin - 0.02, MAINTENANCE_CLOSET_BOUNDS.doorXMax + 0.02];
+      for (const x of walls) {
+        for (const y of [0.05, 2.62, 4.9]) expect(surface(x, y), `${x},${y}`).toBeGreaterThan(-23.001);
+        expect(staticBoxes.some(s => Math.abs(s.x - x) <= s.hx && Math.abs(s.z - -23.25) <= s.hz &&
+          s.y - s.hy <= 0 && s.y + s.hy >= 5), `collider at ${x}`).toBe(true);
+      }
+      for (const { b: room } of ROOMS) {
+        for (const x of [room.doorXMin + 0.02, doorX(room), room.doorXMax - 0.02]) {
+          expect(surface(x, 2.62), `lintel ${x}`).toBeGreaterThan(-23.001);
+          expect(staticBoxes.some(s => Math.abs(s.x - x) <= s.hx && Math.abs(s.z - -23.25) <= s.hz &&
+            s.y - s.hy <= 2.62 && s.y + s.hy >= 5), `lintel collider ${x}`).toBe(true);
+          expect(surface(x, 4.55), `upper strip ${x}`).toBeGreaterThan(-22.96);
+        }
+        // The lower strip breaks for the doorway: only the recessed door is there.
+        expect(surface(doorX(room), 1.05)).toBeLessThan(-23.3);
+      }
+      expect(surface(-9.5, 1.05), 'lower strip between the doorways').toBeGreaterThan(-22.96);
+    }));
+
+  it('has six lockers with one marked, a bench, a table, a noticeboard and one 7 m light', () => withArcade(({ scene }) => {
+    const named = (name: string) => {
+      const found: THREE.Object3D[] = [];
+      scene.traverse(o => { if (o.name === name) found.push(o); });
+      return found;
+    };
+    expect(named('employee_room_locker')).toHaveLength(6);
+    expect(named('employee_room_locker').filter(o => o.userData.interactableId === 'employee_locker')).toHaveLength(1);
+    for (const name of ['employee_room_bench', 'employee_room_table', 'employee_room_noticeboard']) {
+      expect(named(name), name).toHaveLength(1);
+      const c = centreOf(named(name)[0]);
+      expect(c.x).toBeGreaterThan(b.minX);
+      expect(c.x).toBeLessThan(b.maxX);
+    }
+    const lights: THREE.PointLight[] = [];
+    scene.traverse(o => {
+      if (o instanceof THREE.PointLight && o.position.z < b.maxZ && o.position.x < b.maxX && o.position.x > b.minX) lights.push(o);
+    });
+    expect(lights.map(l => l.distance)).toEqual([7]);
+  }));
+});
