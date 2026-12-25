@@ -101,7 +101,7 @@ import {
   type PromptLine,
 } from './cabinetActions';
 import { heldItem, TOOL_LABELS } from './sim/equipment';
-import { carriesContraband, hasValidSecurityKey } from './sim/contraband';
+import { carriesContraband, hasValidSecurityKey, isContrabandTool } from './sim/contraband';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -1727,7 +1727,7 @@ async function bootstrap(): Promise<void> {
     const ticketsBefore = state.tickets;
     const toolsBefore = player.staff.heldTool ? [player.staff.heldTool] : [];
     const walletsBefore = player.pockets.wallets.length;
-    // The shakedown takes the keys and the Skimmer, and a penalty comes with them.
+    // The shakedown takes the keys and any contraband tool, and a penalty comes with them.
     const contraband = { keys: player.pockets.securityKeys.length, penalty: carriesContraband(player) };
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
@@ -2694,12 +2694,13 @@ async function bootstrap(): Promise<void> {
           isBankrupt(state, LOCAL_PLAYER_ID)
         ) {
           const player = state.players[LOCAL_PLAYER_ID];
+          const heldTool = player?.staff.heldTool ?? null;
           const confirm = clockOutConfirm(
             finedEquipment(state.tickets, state.quota, player),
             state.tickets < state.quota,
             clockOutWarnedAt,
             performance.now(),
-            player?.staff.heldTool === 'skimmer',
+            isContrabandTool(heldTool) ? heldTool : null,
           );
           clockOutWarnedAt = confirm.warnedAt;
           if (confirm.warning) {

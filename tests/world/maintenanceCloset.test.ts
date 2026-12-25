@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { TOOL_IDS } from '../../src/sim/equipment';
 import type { GameState, ToolId } from '../../src/sim/types';
 import type { JobBoardView } from '../../src/ui/jobBoardModel';
 import { JobBoardFace } from '../../src/world/jobBoardFace';
@@ -17,6 +16,10 @@ import {
 import { buildArcade, realPhysics, type StaticBox } from './buildArcade';
 import { withTool } from '../sim/testHelpers';
 import { createMock2dDocument } from './mock2d';
+
+/** The tools that have a home spot in the world so far; V4B Task 5 places the other four. */
+const PLACED_TOOLS = ['cabinetKey', 'toolkit', 'mop', 'skimmer'] as const satisfies readonly ToolId[];
+type PlacedTool = (typeof PLACED_TOOLS)[number];
 
 function shiftState(tool: ToolId | null = null): GameState {
   return withTool(dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P }), P, tool);
@@ -167,7 +170,7 @@ describe('maintenance closet annex (V3B2)', () => {
       const guard = createGuardNavigationGraph();
       const closetNode = guard.find(n => n.z < -23 && n.x > MAINTENANCE_CLOSET_BOUNDS.minX)!;
       // V3C2: the Skimmer's spot is the security room shelf (tests/world/securityRoom.test.ts).
-      const stands: Record<Exclude<ToolId, 'skimmer'>, THREE.Vector3> = {
+      const stands: Record<Exclude<PlacedTool, 'skimmer'>, THREE.Vector3> = {
         cabinetKey: COUNTER_FRONT,
         toolkit: new THREE.Vector3(closetNode.x, 1.6, closetNode.z),
         mop: new THREE.Vector3(closetNode.x, 1.6, closetNode.z),
@@ -221,14 +224,14 @@ describe('maintenance closet annex (V3B2)', () => {
     const mock = createMock2dDocument();
     try {
       const { populated, registered } = await buildArcade();
-      const items = Object.fromEntries(TOOL_IDS.map(tool => {
+      const items = Object.fromEntries(PLACED_TOOLS.map(tool => {
         const item = registered(`tool_spot_${tool}`)!.getObjectByName(`tool_item_${tool}`);
         expect(item, tool).toBeDefined();
         return [tool, item!];
-      })) as Record<ToolId, THREE.Object3D>;
+      })) as Record<PlacedTool, THREE.Object3D>;
       const staff = (tool: ToolId | null) => shiftState(tool).players[P].staff;
       populated.toolSpots.sync(staff(null));
-      for (const tool of TOOL_IDS) expect(items[tool].visible, tool).toBe(true);
+      for (const tool of PLACED_TOOLS) expect(items[tool].visible, tool).toBe(true);
       populated.toolSpots.sync(staff('toolkit'));
       expect(items.toolkit.visible).toBe(false);
       expect(items.cabinetKey.visible).toBe(true);

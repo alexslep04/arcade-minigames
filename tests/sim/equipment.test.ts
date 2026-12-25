@@ -7,6 +7,7 @@ import {
   handsFullReason,
   heldItem,
   MISSING_EQUIPMENT_FINE_CENTS,
+  PANEL_TOOLS,
   missingRequirement,
   REQUIRED_TOOL,
   returnAllTools,
@@ -65,10 +66,13 @@ const withCards = (s: GameState, overrideCards: number) =>
   withPlayer(s, { staff: { ...me(s).staff, overrideCards } });
 
 describe('equipment constants', () => {
-  it('lists the four tools with their labels and the fine', () => {
-    expect(TOOL_IDS).toEqual(['cabinetKey', 'toolkit', 'mop', 'skimmer']);
+  it('lists the eight tools with their labels and the fine', () => {
+    expect(TOOL_IDS).toEqual([
+      'cabinetKey', 'toolkit', 'mop', 'skimmer', 'jukeboxKey', 'plunger', 'wireClippers', 'repairKit',
+    ]);
     expect(TOOL_LABELS).toEqual({
       cabinetKey: 'Cabinet Key', toolkit: 'Toolkit', mop: 'Mop', skimmer: 'Skimmer',
+      jukeboxKey: 'Jukebox Key', plunger: 'Plunger', wireClippers: 'Wire Clippers', repairKit: 'Repair Kit',
     });
     expect(MISSING_EQUIPMENT_FINE_CENTS).toBe(100);
   });
@@ -104,6 +108,18 @@ describe('taking and returning tools', () => {
     expect(take(taken, 'toolkit')).toBe(taken);
     expect(take(taken, 'mop')).toBe(taken);
     expect(held(giveBack(taken, 'mop'))).toBeNull();
+  });
+
+  it('the four new tools are taken and returned like any tool, one at a time', () => {
+    const plunger = take(shift(), 'plunger');
+    expect(held(plunger)).toBe('plunger');
+    expect(handsFullReason(plunger, playerId)).toBe('Put back the Plunger first');
+    expect(take(plunger, 'jukeboxKey')).toBe(plunger);
+    for (const tool of ['jukeboxKey', 'plunger', 'wireClippers', 'repairKit'] as const) {
+      const taken = take(giveBack(plunger, 'plunger'), tool);
+      expect(heldItem(taken, playerId)).toEqual({ kind: 'tool', tool });
+      expect(held(giveBack(taken, tool)), tool).toBeNull();
+    }
   });
 
   it('returns only the held tool', () => {
@@ -221,13 +237,18 @@ describe('requirements', () => {
     }
   });
 
-  it('opens a panel with the Key, Toolkit, Skimmer or a card, not the Mop', () => {
+  it('only the Cabinet Key, Toolkit, Skimmer or a card opens a panel', () => {
+    expect(PANEL_TOOLS).toEqual(['cabinetKey', 'toolkit', 'skimmer']);
     expect(canOpenPanel(emptyStaff)).toBe(false);
-    expect(canOpenPanel({ ...emptyStaff, heldTool: 'mop' })).toBe(false);
     for (const heldTool of ['cabinetKey', 'toolkit', 'skimmer'] as const) {
       expect(canOpenPanel({ ...emptyStaff, heldTool }), heldTool).toBe(true);
     }
-    expect(canOpenPanel({ ...emptyStaff, overrideCards: 1 })).toBe(true);
+    for (const heldTool of ['mop', 'jukeboxKey', 'plunger', 'wireClippers', 'repairKit'] as const) {
+      expect(canOpenPanel({ ...emptyStaff, heldTool }), heldTool).toBe(false);
+    }
+    for (const heldTool of [null, ...TOOL_IDS]) {
+      expect(canOpenPanel({ heldTool, overrideCards: 1 }), String(heldTool)).toBe(true);
+    }
   });
 
   it('panelEntries shows the missing-requirement reason before the existing reasons', () => {
@@ -283,6 +304,18 @@ describe('shift end and catches', () => {
     const again = clockOut({ ...started, tickets: started.quota });
     expect(again.lastReport?.equipmentFineCents).toBe(0);
     expect(me(again).nextShiftDeductionCents).toBe(0);
+  });
+
+  it('every tool except the Skimmer and the clippers is fined $1.00 at shift end', () => {
+    for (const tool of TOOL_IDS) {
+      const contraband = tool === 'skimmer' || tool === 'wireClippers';
+      const state = passing(1000, tool);
+      const out = contraband ? [] : [tool];
+      expect(toolsOut(me(state)), tool).toEqual(out);
+      const ended = clockOut(state);
+      expect(ended.lastReport?.unreturnedTools, tool).toEqual(out);
+      expect(me(ended).nextShiftDeductionCents, tool).toBe(contraband ? 0 : 100);
+    }
   });
 
   it('never charges the Skimmer: it is confiscated instead', () => {

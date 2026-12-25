@@ -43,10 +43,14 @@ export const WALLET_RETURN_HINT = 'Return it at the Lost & Found';
 export const WALLET_WAIT_HINT = 'Once your shift starts';
 
 const TOOL_VALUES: Record<ToolId, string> = {
-  cabinetKey: 'Opens panels and pulls hoppers — return to the hook',
-  toolkit: 'Repairs and unjams — return to the closet',
-  mop: 'Cleans spills — return to the closet',
+  cabinetKey: 'Opens panels and pulls hoppers — return to the key board',
+  toolkit: 'Repairs and unjams — return to the maintenance room',
+  mop: 'Cleans spills — return to the maintenance room',
   skimmer: "Empties coin boxes into your pocket — contraband if you're caught",
+  jukeboxKey: 'Opens the jukebox for repairs — return to the key board',
+  plunger: 'Unclogs toilets — return to the maintenance room',
+  wireClippers: "Cuts wires — contraband if you're caught",
+  repairKit: 'Heavy-duty electrical repairs — return to the maintenance room',
 };
 
 /**

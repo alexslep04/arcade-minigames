@@ -4,15 +4,25 @@
  * like jobs.ts.
  */
 import { GLASSES_PER_JOB } from './config';
+import { isContrabandTool } from './contraband';
 import type { Action, GameState, HeldItem, PlayerId, PlayerState, StaffState, ToolId } from './types';
 
-export const TOOL_IDS: readonly ToolId[] = ['cabinetKey', 'toolkit', 'mop', 'skimmer'];
+export const TOOL_IDS: readonly ToolId[] = [
+  'cabinetKey', 'toolkit', 'mop', 'skimmer', 'jukeboxKey', 'plunger', 'wireClippers', 'repairKit',
+];
+
+/** The tools that open a cabinet panel; an Override Card does too. */
+export const PANEL_TOOLS: readonly ToolId[] = ['cabinetKey', 'toolkit', 'skimmer'];
 
 export const TOOL_LABELS: Record<ToolId, string> = {
   cabinetKey: 'Cabinet Key',
   toolkit: 'Toolkit',
   mop: 'Mop',
   skimmer: 'Skimmer',
+  jukeboxKey: 'Jukebox Key',
+  plunger: 'Plunger',
+  wireClippers: 'Wire Clippers',
+  repairKit: 'Repair Kit',
 };
 
 export const MISSING_EQUIPMENT_FINE_CENTS = 100;
@@ -40,7 +50,7 @@ export function missingRequirement(staff: StaffState, action: GatedAction): stri
 }
 
 export function canOpenPanel(staff: StaffState): boolean {
-  return (staff.heldTool !== null && staff.heldTool !== 'mop') || staff.overrideCards > 0;
+  return (staff.heldTool !== null && PANEL_TOOLS.includes(staff.heldTool)) || staff.overrideCards > 0;
 }
 
 export function heldItem(state: GameState, playerId: PlayerId): HeldItem | null {
@@ -75,11 +85,12 @@ export function glassBlockedReason(state: GameState, playerId: PlayerId, jobId: 
 
 /**
  * The tools that are off their spots because of this player and fined at shift
- * end. The Skimmer is contraband instead: confiscated from a hand, kept in the
+ * end. Contraband tools are not: they are confiscated from a hand, kept in the
  * locker, never fined.
  */
 export function toolsOut(player: PlayerState): ToolId[] {
-  return [player.staff.heldTool, player.locker.tool].filter((tool) => tool !== null && tool !== 'skimmer');
+  return [player.staff.heldTool, player.locker.tool]
+    .filter((tool): tool is ToolId => tool !== null && !isContrabandTool(tool));
 }
 
 export function returnAllTools(staff: StaffState): StaffState {

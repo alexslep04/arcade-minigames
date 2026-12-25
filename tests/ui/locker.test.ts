@@ -151,6 +151,14 @@ describe('the locker in V3C2: keys, disguises and the Skimmer', () => {
       .toBe("A stored tool still counts as not returned: $1.00 from your next shift's starting cash.");
   });
 
+  it('the locker notes stored clippers stay across shifts', () => {
+    const stored = dispatch(withTool(empty(), playerId, 'wireClippers'),
+      { type: 'LOCKER_STORE', playerId, item: { kind: 'tool' } });
+    const view = buildLockerView(stored, playerId);
+    expect(view.stored.map((r) => r.label)).toEqual(['Wire Clippers']);
+    expect(view.storedToolNote).toBe('Stored Wire Clippers stay here across shifts.');
+  });
+
   it('the window shows the rows with Store and Take, blocked ones disabled with their reason', () => {
     const { container } = createContainer();
     let state = contraband();

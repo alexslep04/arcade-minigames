@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FenceOverlay } from '../../src/fenceActions';
 import { FENCE_REFUSAL, LOCAL_PLAYER_ID, PLUSHIE_PRICE_CENTS } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { TOOL_IDS } from '../../src/sim/equipment';
 import { DISGUISE_CARRY_REFUSAL, DISGUISES } from '../../src/sim/wardrobe';
 import type { DisguiseId, GameState, PlayerState } from '../../src/sim/types';
 import { createStealthSession } from '../../src/stealthFlow';
@@ -10,6 +11,7 @@ import { buildFenceView } from '../../src/ui/fenceModel';
 import { plushieRow } from '../../src/ui/inventoryModel';
 import { InteractableManager } from '../../src/world/interactables';
 import { SECURITY_CAMERAS, SecurityCameras, cameraForward } from '../../src/world/securityCameras';
+import { withTool } from '../sim/testHelpers';
 import { createContainer } from './mockDom';
 
 const playerId = LOCAL_PLAYER_ID;
@@ -66,6 +68,15 @@ describe('buildFenceView', () => {
 
   it('leaves out a disguise won from the claw this shift', () => {
     expect(view(owning(shift(), ['default', 'chef_hat'])).buy.map((d) => d.key)).toEqual(['mascot_head', 'card']);
+  });
+
+  it('Dez lists no tool to sell, the clippers included', () => {
+    const start = shift();
+    for (const tool of TOOL_IDS) {
+      const holding = withTool(start, playerId, tool);
+      expect(holding.players[playerId].staff.heldTool).toBe(tool);
+      expect(view(holding).sell, tool).toEqual(view(start).sell);
+    }
   });
 
   it('gives a reason on disabled deals', () => {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { handsFullReason, heldItem } from '../../src/sim/equipment';
+import { handsFullReason, heldItem, TOOL_IDS } from '../../src/sim/equipment';
 import type { GameState, JobType, ToolId } from '../../src/sim/types';
 import {
   INTERACT_RANGE_OVERRIDES,
@@ -197,8 +197,8 @@ describe('tool spot prompts (V3B2)', () => {
     expect(toolSpotPrompt('skimmer', true)).toBe('[E] Return Skimmer');
   });
 
-  it('isToolSpotId recognises the four spots only', () => {
-    for (const tool of ['cabinetKey', 'toolkit', 'mop', 'skimmer']) expect(isToolSpotId(`tool_spot_${tool}`)).toBe(true);
+  it('isToolSpotId recognises the tool spots only', () => {
+    for (const tool of TOOL_IDS) expect(isToolSpotId(`tool_spot_${tool}`)).toBe(true);
     expect(isToolSpotId('tool_spot_wrench')).toBe(false);
     expect(isToolSpotId('job_board')).toBe(false);
   });

@@ -1,6 +1,7 @@
 import { BOOST_PAYOUT_MULTIPLIER, BOOST_RUNS, CLAW_MACHINE_TICKET_COST } from './sim/config';
 import { JOB_ACTION_LABELS, type PanelTarget } from './sim/jobs';
 import { purseEmpty, purseFor } from './sim/crime';
+import { isContrabandTool } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
 import type { DisguiseId, GameState, PlayerId, PlayerState, ShiftJob, TamperAction, ToolId } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
@@ -465,10 +466,20 @@ export const SKIMMER_CLOCK_OUT_WARNING =
   'Clocking out with the Skimmer gets it confiscated: next shift your starting cash is halved ' +
   'and a guard tails you. Press [E] on the manager again to clock out anyway.';
 
+/** The same for the Wire Clippers. */
+export const CLIPPERS_CLOCK_OUT_WARNING =
+  'Clocking out with the Wire Clippers gets them confiscated: next shift your starting cash is halved ' +
+  'and a guard tails you. Press [E] on the manager again to clock out anyway.';
+
+/** The clock-out warning for the contraband tool in hand. */
+export function contrabandClockOutWarning(tool: ToolId): string {
+  return tool === 'wireClippers' ? CLIPPERS_CLOCK_OUT_WARNING : SKIMMER_CLOCK_OUT_WARNING;
+}
+
 /**
  * Clocking out below quota ends the run; with quota met it charges each tool
- * still out to next shift, and a Skimmer in hand brings the penalty. Each such
- * reason is warned about once, in turn (tools, then the Skimmer; ending the run
+ * still out to next shift, and contraband in hand brings the penalty. Each such
+ * reason is warned about once, in turn (tools, then contraband; ending the run
  * alone below quota): a press within the window of the last warning goes on to
  * the next reason, or clocks out after the last. `warnedAt` is the armed warning
  * (null: none); `warning` is the toast to show instead of clocking out (null:
@@ -479,11 +490,11 @@ export function clockOutConfirm(
   endsRun: boolean,
   warnedAt: ClockOutWarnedAt | null,
   nowMs: number,
-  holdingSkimmer = false,
+  heldContraband: ToolId | null = null,
 ): { warning: string | null; warnedAt: ClockOutWarnedAt | null } {
   const reasons: ClockOutWarnedAt['reason'][] = endsRun ? ['endsRun'] : [
     ...(equipment.length > 0 ? ['equipment' as const] : []),
-    ...(holdingSkimmer ? ['contraband' as const] : []),
+    ...(isContrabandTool(heldContraband) ? ['contraband' as const] : []),
   ];
   const live = warnedAt !== null && nowMs - warnedAt.ms <= CLOCK_OUT_CONFIRM_MS;
   // A warning about a reason not in the list (-1) confirms nothing: start again from the first.
@@ -497,7 +508,9 @@ export function clockOutConfirm(
       warnedAt: armed,
     };
   }
-  if (reason === 'contraband') return { warning: SKIMMER_CLOCK_OUT_WARNING, warnedAt: armed };
+  if (reason === 'contraband' && heldContraband) {
+    return { warning: contrabandClockOutWarning(heldContraband), warnedAt: armed };
+  }
   const each = equipment.length > 1 ? ' each' : '';
   const warning =
     `Return the ${toolNames(equipment)} first, or lose ${dollars(MISSING_EQUIPMENT_FINE_CENTS)}${each} ` +

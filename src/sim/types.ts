@@ -319,7 +319,15 @@ export interface CabinetEconomyState {
 }
 
 /** A physical item taken from, and returned to, its home spot. */
-export type ToolId = 'cabinetKey' | 'toolkit' | 'mop' | 'skimmer';
+export type ToolId =
+  | 'cabinetKey'
+  | 'toolkit'
+  | 'mop'
+  | 'skimmer'
+  | 'jukeboxKey'
+  | 'plunger'
+  | 'wireClippers'
+  | 'repairKit';
 
 /** The one tool in hand (reset every shift) and run-persistent Override Cards. */
 export interface StaffState {
@@ -469,7 +477,7 @@ export interface ShiftReport {
   equipmentFineCents: number;
   unreturnedTools: ToolId[];
   /** What security confiscated at shift end, and whether next shift is a penalty shift. */
-  contraband: { skimmerTaken: boolean; keysTaken: number; penaltyNextShift: boolean };
+  contraband: { skimmerTaken: boolean; clippersTaken: boolean; keysTaken: number; penaltyNextShift: boolean };
 }
 
 export interface GameState {

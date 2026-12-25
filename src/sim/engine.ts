@@ -11,6 +11,7 @@ import {
   confiscateAtShiftEnd,
   type Contraband,
   createPenalty,
+  isContrabandTool,
   NO_CONTRABAND,
   penaltyStartingCash,
 } from './contraband';
@@ -497,7 +498,7 @@ function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
   return next;
 }
 
-/** Every tool goes back to its home spot, except a Skimmer kept in the locker. */
+/** Every tool goes back to its home spot, except contraband kept in the locker. */
 function returnEveryonesItems(players: GameState['players']): GameState['players'] {
   return Object.fromEntries(
     Object.entries(players).map(([id, p]) => [
@@ -505,7 +506,7 @@ function returnEveryonesItems(players: GameState['players']): GameState['players
       {
         ...p,
         staff: returnAllTools(p.staff),
-        locker: { ...p.locker, tool: p.locker.tool === 'skimmer' ? 'skimmer' : null },
+        locker: { ...p.locker, tool: isContrabandTool(p.locker.tool) ? p.locker.tool : null },
       },
     ]),
   );

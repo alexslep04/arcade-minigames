@@ -75,16 +75,20 @@ describe('buildInventoryView', () => {
     expect(labels).toEqual(['Cash', 'Tickets']);
   });
 
-  it('lists only the one held tool', () => {
+  it('lists only the one held tool, each with its line', () => {
     const tools = (state: GameState) => buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).tools;
     const none = createInitialState(() => 0.5);
     none.phase = 'shift';
     expect(tools(none)).toEqual([]);
     expect(TOOL_IDS.map((tool) => tools(withTool(none, LOCAL_PLAYER_ID, tool)))).toEqual([
-      [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and pulls hoppers — return to the hook' }],
-      [{ id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the closet' }],
-      [{ id: 'mop', label: 'Mop', value: 'Cleans spills — return to the closet' }],
+      [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and pulls hoppers — return to the key board' }],
+      [{ id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the maintenance room' }],
+      [{ id: 'mop', label: 'Mop', value: 'Cleans spills — return to the maintenance room' }],
       [{ id: 'skimmer', label: 'Skimmer', value: "Empties coin boxes into your pocket — contraband if you're caught" }],
+      [{ id: 'jukeboxKey', label: 'Jukebox Key', value: 'Opens the jukebox for repairs — return to the key board' }],
+      [{ id: 'plunger', label: 'Plunger', value: 'Unclogs toilets — return to the maintenance room' }],
+      [{ id: 'wireClippers', label: 'Wire Clippers', value: "Cuts wires — contraband if you're caught" }],
+      [{ id: 'repairKit', label: 'Repair Kit', value: 'Heavy-duty electrical repairs — return to the maintenance room' }],
     ]);
   });
 

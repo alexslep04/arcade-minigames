@@ -170,7 +170,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
     next = {
       ...player,
       cashCents: Math.max(0, player.cashCents - crime.stolenCashCents),
-      // The Skimmer goes back to its shelf with the rest of the tools.
+      // Contraband tools go back to their spots with the rest.
       staff: returnAllTools(player.staff),
       // Carried wallets and keys are taken; plushies were won fairly.
       pockets: { ...player.pockets, wallets: [], securityKeys: [] },

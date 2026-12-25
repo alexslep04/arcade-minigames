@@ -24,6 +24,9 @@ import {
   TapOrHold,
   CLOCK_OUT_CONFIRM_MS,
   clockOutConfirm,
+  CLIPPERS_CLOCK_OUT_WARNING,
+  contrabandClockOutWarning,
+  SKIMMER_CLOCK_OUT_WARNING,
   finedEquipment,
   confiscationToast,
   jammedClawPrompt,
@@ -589,34 +592,47 @@ describe('V3C2 contraband copy', () => {
   it('the clock-out warns once about the Skimmer, and a second press goes through', () => {
     const SKIMMER = 'Clocking out with the Skimmer gets it confiscated: next shift your starting cash is halved ' +
       'and a guard tails you. Press [E] on the manager again to clock out anyway.';
-    const first = clockOutConfirm([], false, null, 1000, true);
+    const first = clockOutConfirm([], false, null, 1000, 'skimmer');
     expect(first).toEqual({ warning: SKIMMER, warnedAt: { reason: 'contraband', ms: 1000 } });
     expect(formatPrompt(first.warning!, { ...DEFAULT_KEY_BINDINGS, interact: 'KeyQ' }))
       .toContain('Press [Q] on the manager again');
-    expect(clockOutConfirm([], false, first.warnedAt, 1000 + CLOCK_OUT_CONFIRM_MS, true))
+    expect(clockOutConfirm([], false, first.warnedAt, 1000 + CLOCK_OUT_CONFIRM_MS, 'skimmer'))
       .toEqual({ warning: null, warnedAt: null });
     // Too late: it warns again.
-    expect(clockOutConfirm([], false, first.warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS, true).warning).toBe(SKIMMER);
+    expect(clockOutConfirm([], false, first.warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS, 'skimmer').warning).toBe(SKIMMER);
     // Not holding it: no warning.
-    expect(clockOutConfirm([], false, null, 1000, false)).toEqual({ warning: null, warnedAt: null });
+    expect(clockOutConfirm([], false, null, 1000)).toEqual({ warning: null, warnedAt: null });
     // Below quota the run ends anyway: only that warning.
-    expect(clockOutConfirm([], true, null, 1000, true).warnedAt?.reason).toBe('endsRun');
+    expect(clockOutConfirm([], true, null, 1000, 'skimmer').warnedAt?.reason).toBe('endsRun');
+  });
+
+  it('the clock-out warns once about held clippers, then goes through', () => {
+    expect(CLIPPERS_CLOCK_OUT_WARNING).toBe(
+      'Clocking out with the Wire Clippers gets them confiscated: next shift your starting cash is halved ' +
+      'and a guard tails you. Press [E] on the manager again to clock out anyway.');
+    expect(contrabandClockOutWarning('wireClippers')).toBe(CLIPPERS_CLOCK_OUT_WARNING);
+    expect(contrabandClockOutWarning('skimmer')).toBe(SKIMMER_CLOCK_OUT_WARNING);
+    const first = clockOutConfirm([], false, null, 0, 'wireClippers');
+    expect(first).toEqual({ warning: CLIPPERS_CLOCK_OUT_WARNING, warnedAt: { reason: 'contraband', ms: 0 } });
+    expect(clockOutConfirm([], false, first.warnedAt, CLOCK_OUT_CONFIRM_MS, 'wireClippers').warning).toBeNull();
+    // A tool that is not contraband never brings this warning.
+    expect(clockOutConfirm([], false, null, 0, 'plunger').warning).toBeNull();
   });
 
   it('with the Skimmer in hand and a tool in the locker, each warning is given once, in turn', () => {
-    const mop = clockOutConfirm(['mop'], false, null, 1000, true);
+    const mop = clockOutConfirm(['mop'], false, null, 1000, 'skimmer');
     expect(mop.warning).toContain('Return the Mop first');
     expect(mop.warnedAt).toEqual({ reason: 'equipment', ms: 1000 });
-    const skimmer = clockOutConfirm(['mop'], false, mop.warnedAt, 2000, true);
+    const skimmer = clockOutConfirm(['mop'], false, mop.warnedAt, 2000, 'skimmer');
     expect(skimmer.warning).toContain('Clocking out with the Skimmer');
     expect(skimmer.warnedAt).toEqual({ reason: 'contraband', ms: 2000 });
-    expect(clockOutConfirm(['mop'], false, skimmer.warnedAt, 3000, true)).toEqual({ warning: null, warnedAt: null });
+    expect(clockOutConfirm(['mop'], false, skimmer.warnedAt, 3000, 'skimmer')).toEqual({ warning: null, warnedAt: null });
     // Too late for the second: back to the first.
-    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS, true).warnedAt?.reason)
+    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS, 'skimmer').warnedAt?.reason)
       .toBe('equipment');
     // A Skimmer picked up after the equipment warning is still warned about.
-    const tools = clockOutConfirm(['mop'], false, null, 1000, false);
-    expect(clockOutConfirm(['mop'], false, tools.warnedAt, 2000, true).warnedAt?.reason).toBe('contraband');
+    const tools = clockOutConfirm(['mop'], false, null, 1000);
+    expect(clockOutConfirm(['mop'], false, tools.warnedAt, 2000, 'skimmer').warnedAt?.reason).toBe('contraband');
   });
 });
 

@@ -48,6 +48,7 @@ function pocketRows(
 function storedToolNote(tool: PlayerState['locker']['tool']): string | null {
   if (!tool) return null;
   if (tool === 'skimmer') return 'A stored Skimmer stays here across shifts.';
+  if (tool === 'wireClippers') return 'Stored Wire Clippers stay here across shifts.';
   return `A stored tool still counts as not returned: ${cash(MISSING_EQUIPMENT_FINE_CENTS)} from your next shift's starting cash.`;
 }
 
