@@ -90,8 +90,8 @@ function disposeTree(root: THREE.Object3D): void {
  * Portrait-only headwear keyed by disguise id: the hat (or face piece) is what
  * tells the disguises apart on a WANTED poster. Head box: 0.3 m wide, centre
  * y 1.46, top y 1.61, face at z 0.14; no hair or hat face may lie within 1 cm
- * of a parallel head face it overlaps (`hair` / `hat_crown` meshes). Every mesh owns its geometry and
- * material, so disposing the figure frees it all.
+ * of a parallel head face it overlaps (`hair` / `hat_crown` meshes). Every mesh
+ * owns its geometry and material, so disposing the figure frees it all.
  */
 export function buildPortraitHeadwear(id: DisguiseId, palette: DisguisePalette): THREE.Group {
   const group = new THREE.Group();

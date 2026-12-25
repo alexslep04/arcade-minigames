@@ -57,7 +57,8 @@ export function buildFrank(): THREE.Group {
   add(frank, 'hat_crown', new THREE.CylinderGeometry(0.16, 0.19, 0.21, 14), felt, 0, 1.705, 0);
   add(frank, 'hat_band', new THREE.CylinderGeometry(0.184, 0.19, 0.04, 14), crimson, 0, 1.677, 0);
 
-  // The rig's sleeve stops at the elbow; the jacket runs on to the wrist, where his hands meet the armrests.
+  // The rig's sleeve stops at the elbow; a short cuff carries the jacket just past it (to arm-local y -0.32).
+  // The bare forearm runs on to y -0.50, mostly hidden by the armrest.
   const cuff = new THREE.BoxGeometry(0.12, 0.06, 0.13);
   for (const side of ['left', 'right']) {
     const arm = frank.getObjectByName(`${side}_arm`)!;

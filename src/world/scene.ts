@@ -65,6 +65,7 @@ import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import type { WaypointNode } from './npcs';
 import {
+  CASINO_MONTE_APPROACH_X,
   CASINO_PLINKO_STAND_X,
   CASINO_SLOT_STAND_X,
   createCasinoSeatSpot,
@@ -3233,7 +3234,7 @@ export class ArcadeWorld {
       const yaw = Math.atan2(tableWorld.x - seatWorld.x, tableWorld.z - seatWorld.z);
       const spot = createCasinoSeatSpot(id, 'seat', seatWorld.x, seatWorld.z, yaw, tableWorld.z);
       // Frank's side table stands on the East aisle's South end, so these two are reached from West of it.
-      if (id === 'monte_seat_1' || id === 'monte_seat_2') spot.approach.x = 25.4;
+      if (id === 'monte_seat_1' || id === 'monte_seat_2') spot.approach.x = CASINO_MONTE_APPROACH_X;
       return spot;
     });
     slotZs.forEach((z, index) => {

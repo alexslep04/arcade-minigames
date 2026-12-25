@@ -10,7 +10,7 @@ export interface CasinoSeatSpot {
   interactableId: string;
   /**
    * `seat`: a casino table stool (cards in hand); `stand`: a slot or plinko
-   * spot; `couch`: a low Token Tap lounge couch; `stool`: a tall bar stool.
+   * spot; `couch`: a low couch (Token Tap or casino); `stool`: a tall bar stool.
    */
   kind: 'seat' | 'stand' | 'couch' | 'stool';
   /** Where the NPC sits or stands, and the yaw it faces. */
@@ -33,6 +33,8 @@ export interface CasinoSeatSpot {
 /** Lounge aisles: west of the tables (x = 20.95) and east of them (x = 26). */
 export const CASINO_WEST_AISLE_X = 20.95;
 export const CASINO_EAST_AISLE_X = 26;
+/** The approach x for monte_seat_1 and monte_seat_2, West of Frank's side table on the East aisle. */
+export const CASINO_MONTE_APPROACH_X = 25.4;
 const CASINO_TABLE_X = 23;
 /** Standing spots: in front of the slot banks (x = 28.2) and the plinko boards (x = 18). */
 export const CASINO_SLOT_STAND_X = 27.3;
@@ -45,6 +47,8 @@ export const CASINO_SEAT_BACK_OFF_M = 0.8;
  * anything west of the table line, else the east aisle. For a seat, pass the
  * table centre's z: the approach and entry sit 0.8 m behind the seat, away
  * from the table; a stand's approach is the aisle point at the spot's z.
+ * Exception: the scene moves the approach of monte_seat_1 and monte_seat_2 to
+ * CASINO_MONTE_APPROACH_X, because Frank's side table stands on the east aisle.
  */
 export function createCasinoSeatSpot(
   id: string, kind: 'seat' | 'stand', x: number, z: number, yaw: number,

@@ -60,7 +60,7 @@ export const TOKEN_TAP_LOUNGE_SEATS: readonly CasinoSeatSpot[] = [
 
 export const BAR_STOOL_SEAT_IDS = ['bar_stool_0', 'bar_stool_1', 'bar_stool_2', 'bar_stool_3'] as const;
 
-/** Spec 4.8: every seat a bar visit can take, the 4 stools then the 4 lounge seats. */
+/** Spec 4.8: every Token Tap seat, the 4 stools then the 4 lounge seats. */
 export const BAR_SEAT_IDS: readonly string[] = [
   ...BAR_STOOL_SEAT_IDS,
   ...TOKEN_TAP_LOUNGE_SEATS.map((seat) => seat.id),

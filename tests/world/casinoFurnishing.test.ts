@@ -236,7 +236,7 @@ describe('casino furnishing', () => {
       const stops = seatWalk(spot);
       expect(arcade.interactables.canWalk(stops[0], stops[1]), spot.id).toBe(true);
       expect(arcade.interactables.canWalk(stops[1], stops[2]), spot.id).toBe(true);
-      // Low furniture is under the canWalk ray, so measure the new pieces as well.
+      // Ask for 0.3 m around the new pieces, wider than canWalk's body (0.22 m each side).
       for (let leg = 0; leg < stops.length - 1; leg++) {
         expect(walkGap(stops[leg], stops[leg + 1], alone.boxes), `${spot.id} leg ${leg}`).toBeGreaterThanOrEqual(0.3);
       }

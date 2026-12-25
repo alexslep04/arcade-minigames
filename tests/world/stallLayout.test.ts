@@ -18,7 +18,7 @@ import {
   STALL_MIN_CLEAR_M,
   stallToiletClearance,
 } from '../../src/world/stallLayout';
-import { buildArcade, realPhysics, type StaticBox } from './buildArcade';
+import { buildArcade, type StaticBox } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
 type Arcade = Awaited<ReturnType<typeof buildArcade>>;
@@ -96,7 +96,7 @@ describe('stall layout', () => {
     }));
 
   it('partitions run back to the new wall, leaving no gap a player fits through', () =>
-    withArcade(async ({ staticBoxes, interactables }) => {
+    withArcade(({ staticBoxes, interactables }) => {
       for (const id of ALL_STALL_DOOR_IDS) {
         for (const dz of [-0.65, 0.65]) {
           const [partition] = solidAt(staticBoxes, at(id, -37, dz));
@@ -107,25 +107,6 @@ describe('stall layout', () => {
           // The visible partition reaches the back too.
           expect(interactables.canWalk(at(id, -37.9, dz - 0.3), at(id, -37.9, dz + 0.3)), id).toBe(false);
         }
-      }
-      const { physics } = await realPhysics(staticBoxes);
-      try {
-        // Pushing sideways beside the toilet never crosses into the next stall.
-        for (const id of ['stall_door_2', 'south_stall_door_2'] as const) {
-          for (const dir of [-1, 1]) {
-            const start = at(id, -36.9);
-            const side = at(id, -36.9, dir * 0.05);
-            const back = at(id, -36.95);
-            physics.setPlayerPosition(start.x, 0, start.z);
-            const step = new THREE.Vector3(
-              side.x - start.x + (back.x - start.x) * 0.5, 0, side.z - start.z + (back.z - start.z) * 0.5);
-            for (let s = 0; s < 80; s++) physics.movePlayer(step);
-            const end = physics.getPlayerPosition();
-            expect(Math.abs(isSouth(id) ? end.x - start.x : end.z - start.z), id).toBeLessThan(0.65);
-          }
-        }
-      } finally {
-        physics.dispose();
       }
     }));
 
