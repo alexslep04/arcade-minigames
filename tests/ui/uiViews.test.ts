@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { buildShiftReport } from '../../src/sim/report';
 import type { GameState, MachineId, ShiftReport } from '../../src/sim/types';
 import { HudView } from '../../src/ui/hud';
-import { ShiftReportModal } from '../../src/ui/shiftReport';
+import { ShiftReportModal, ticketCarryRow } from '../../src/ui/shiftReport';
 import { UpgradeShopModal } from '../../src/ui/upgradeShop';
 import { PauseMenuModal, type PauseMenuCallbacks } from '../../src/ui/pauseMenu';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
@@ -331,7 +332,8 @@ describe('ShiftReportModal', () => {
       quota: 1100,
       quotaMet: true,
       ticketsBeforeDeduction: 1600,
-      excessTicketsBanked: 500,
+      excessTickets: 500,
+      ticketsCarriedOver: 250,
       cashCarriedOverCents: 650,
       timeRemainingSeconds: 145,
       ticketsEarned: 1600,
@@ -399,7 +401,8 @@ describe('ShiftReportModal', () => {
       quota: 500,
       quotaMet: true,
       ticketsBeforeDeduction: 500,
-      excessTicketsBanked: 0,
+      excessTickets: 0,
+      ticketsCarriedOver: 0,
       cashCarriedOverCents: 200,
       timeRemainingSeconds: 60,
       ticketsEarned: 0,
@@ -427,13 +430,31 @@ describe('ShiftReportModal', () => {
     ).toHaveLength(0);
   });
 
+  it('the report shows the carry row', () => {
+    const { container } = createContainer();
+    const modal = new ShiftReportModal();
+    modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+    const report = buildShiftReport(createInitialState(() => 0.5), LOCAL_PLAYER_ID, true, 0, 150);
+
+    modal.showReport(report);
+
+    const row = container.findAll((el) => el.tagName === 'TR')
+      .find((tr) => tr.children[0]?.textContent === 'Tickets carried over:');
+    expect(row?.children[0].tagName).toBe('TH');
+    expect(row?.children[1].tagName).toBe('TD');
+    expect(row?.children[1].textContent).toBe('75 (half of your extra 150)');
+    expect(container.textContent).not.toContain('Excess Tickets Banked');
+    expect(ticketCarryRow({ ...report, excessTickets: 3001, ticketsCarriedOver: 1500 }).value)
+      .toBe(`${(1500).toLocaleString()} (half of your extra ${(3001).toLocaleString()})`);
+  });
+
   it('the shift report has no coin line', () => {
     const { container } = createContainer();
     const modal = new ShiftReportModal();
     modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
     const state = createInitialState(() => 0.5);
     const report: ShiftReport = {
-      shift: 1, quota: 500, quotaMet: true, ticketsBeforeDeduction: 500, excessTicketsBanked: 0,
+      shift: 1, quota: 500, quotaMet: true, ticketsBeforeDeduction: 500, excessTickets: 0, ticketsCarriedOver: 0,
       cashCarriedOverCents: 0, timeRemainingSeconds: 0, ticketsEarned: 0,
       machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
@@ -459,7 +480,7 @@ describe('ShiftReportModal', () => {
     const modal = new ShiftReportModal();
     modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
     const report: ShiftReport = {
-      shift: 2, quota: 500, quotaMet: true, ticketsBeforeDeduction: 500, excessTicketsBanked: 0,
+      shift: 2, quota: 500, quotaMet: true, ticketsBeforeDeduction: 500, excessTickets: 0, ticketsCarriedOver: 0,
       cashCarriedOverCents: 0, timeRemainingSeconds: 0, ticketsEarned: 0,
       machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,

@@ -11,6 +11,8 @@ import type {
 } from './types';
 
 export const SHIFT_DURATION_SECONDS = 720;
+/** Share of the tickets above quota that carries into the next shift. */
+export const TICKET_CARRYOVER_RATE = 0.5;
 export const COIN_BOX_START_CENTS = 200;
 export const COIN_BOX_NPC_SESSION_CENTS = 100;
 export const HOPPER_START_TICKETS = 120;

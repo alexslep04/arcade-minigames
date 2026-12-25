@@ -905,7 +905,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(next).toBe(state);
   });
 
-  it('CLOCK_OUT passes shift when quota met, carries excess tickets and Piggy Bank cash floored to 50c', () => {
+  it('CLOCK_OUT carries half the excess tickets and Piggy Bank cash as before', () => {
     const base = createInitialState();
     const lv0State = withState({
       phase: 'shift',
@@ -918,10 +918,11 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     });
     const lv0Report = dispatch(lv0State, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
     expect(lv0Report.phase).toBe('report');
-    expect(lv0Report.tickets).toBe(150);
+    expect(lv0Report.tickets).toBe(75);
     expect(lv0Report.players[LOCAL_PLAYER_ID].cashCents).toBe(150);
     expect(lv0Report.lastReport?.quotaMet).toBe(true);
-    expect(lv0Report.lastReport?.excessTicketsBanked).toBe(150);
+    expect(lv0Report.lastReport?.excessTickets).toBe(150);
+    expect(lv0Report.lastReport?.ticketsCarriedOver).toBe(75);
     expect(lv0Report.lastReport?.cashCarriedOverCents).toBe(150);
 
     const lv1State = {
@@ -937,6 +938,37 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     };
     const lv2Report = dispatch(lv2State, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
     expect(lv2Report.players[LOCAL_PLAYER_ID].cashCents).toBe(350);
+  });
+
+  it('the Piggy Bank does not change the ticket carry-over', () => {
+    const base = createInitialState();
+    for (const level of [0, 1, 2]) {
+      const state = withState({
+        phase: 'shift',
+        tickets: 650,
+        quota: 500,
+        upgrades: { ...base.upgrades, piggy_bank: level },
+      });
+      const next = dispatch(state, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+      expect(next.tickets).toBe(75);
+      expect(next.lastReport?.ticketsCarriedOver).toBe(75);
+    }
+  });
+
+  it('a fired report carries no tickets', () => {
+    const base = createInitialState();
+    const state = withState({
+      phase: 'shift',
+      tickets: 200,
+      quota: 500,
+      players: {
+        [LOCAL_PLAYER_ID]: { ...base.players[LOCAL_PLAYER_ID], cashCents: 0 },
+      },
+    });
+    const fired = dispatch(state, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+    expect(fired.phase).toBe('fired');
+    expect(fired.lastReport?.excessTickets).toBe(0);
+    expect(fired.lastReport?.ticketsCarriedOver).toBe(0);
   });
 
   it('CLOCK_OUT when bankrupt and under quota fires player with lastReport.quotaMet = false', () => {

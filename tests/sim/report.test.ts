@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { selectEmployeeTitle, buildShiftReport } from '../../src/sim/report';
+import { selectEmployeeTitle, buildShiftReport, carriedOverTickets } from '../../src/sim/report';
 import { NO_CONTRABAND } from '../../src/sim/contraband';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID, SHIFT_DURATION_SECONDS } from '../../src/sim/config';
@@ -150,6 +150,19 @@ describe('selectEmployeeTitle deterministic priority', () => {
   });
 });
 
+describe('carriedOverTickets', () => {
+  it.each([
+    [0, 0],
+    [1, 0],
+    [3, 1],
+    [151, 75],
+    [1000, 500],
+    [-5, 0],
+  ])('carriedOverTickets floors half and never goes negative: %i -> %i', (excess, carried) => {
+    expect(carriedOverTickets(excess)).toBe(carried);
+  });
+});
+
 describe('buildShiftReport', () => {
   it('populates all 7-machine ShiftReport fields, casino breakdown, and meritRaiseNote', () => {
     const state = createInitialState();
@@ -172,7 +185,8 @@ describe('buildShiftReport', () => {
     expect(report.quota).toBe(500);
     expect(report.quotaMet).toBe(true);
     expect(report.ticketsBeforeDeduction).toBe(620);
-    expect(report.excessTicketsBanked).toBe(120);
+    expect(report.excessTickets).toBe(120);
+    expect(report.ticketsCarriedOver).toBe(60);
     expect(report.cashCarriedOverCents).toBe(250);
     expect(report.timeRemainingSeconds).toBe(400);
     expect(report.ticketsEarned).toBe(620);

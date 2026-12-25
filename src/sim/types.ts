@@ -445,7 +445,10 @@ export interface ShiftReport {
   quota: number;
   quotaMet: boolean;
   ticketsBeforeDeduction: number;
-  excessTicketsBanked: number;
+  /** Tickets above quota at clock-out. */
+  excessTickets: number;
+  /** The part of `excessTickets` that starts the next shift. */
+  ticketsCarriedOver: number;
   cashCarriedOverCents: number;
   timeRemainingSeconds: number;
   ticketsEarned: number;

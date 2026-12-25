@@ -3,6 +3,7 @@ import {
   getShiftSchedule,
   HR_MERIT_RAISE_REMARKS,
   SHIFT_DURATION_SECONDS,
+  TICKET_CARRYOVER_RATE,
 } from './config';
 import { type Contraband, NO_CONTRABAND } from './contraband';
 import { jobsDoneCount } from './jobs';
@@ -189,6 +190,10 @@ function buildMeritRaiseNote(shift: number, passed: boolean): string {
   return `${remark} (${raisePart} · Next shift base quota: ${nextSchedule.quota.toLocaleString()} tickets.)`;
 }
 
+export function carriedOverTickets(excessTickets: number): number {
+  return Math.floor(Math.max(0, excessTickets) * TICKET_CARRYOVER_RATE);
+}
+
 export function buildShiftReport(
   state: GameState,
   playerId: PlayerId,
@@ -215,7 +220,8 @@ export function buildShiftReport(
     quota: state.quota,
     quotaMet: passed,
     ticketsBeforeDeduction: state.tickets,
-    excessTicketsBanked: excessTickets,
+    excessTickets,
+    ticketsCarriedOver: carriedOverTickets(excessTickets),
     cashCarriedOverCents,
     timeRemainingSeconds: state.timeRemainingSeconds,
     ticketsEarned: stats.ticketsEarned,
