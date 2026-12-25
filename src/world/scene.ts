@@ -125,7 +125,7 @@ export { STALL_ZS };
 
 /**
  * Builds the symmetric, collision-free navigable waypoint graph covering the
- * 62m x 46m dense 46-cabinet mega-arcade: North Grand Lobby, Central Retro
+ * 62m x 46m dense 48-cabinet mega-arcade: North Grand Lobby, Central Retro
  * Arcade Hall, South Arcade Lounge, Reclaimed West Arcade Wing (with exterior
  * Restroom annex doorway at x = -31.0, z ∈ [-11.4, -9.6]), The Token Tap Bar,
  * and the East Corridor archway (x ∈ [13, 17], z ∈ [-3, 3]) as the sole
@@ -437,6 +437,9 @@ export const MANAGER_BOOTH_BOUNDS = {
   lostFoundX: LOST_AND_FOUND_BIN.x,
   lostFoundZ: LOST_AND_FOUND_BIN.z,
 } as const;
+
+/** The divider behind the South Hall's North-facing West row; slots 46-47 back onto its South side. */
+export const SOUTH_HALL_SPINE = { x: -5.5, z: 15.08, w: 5.2, d: 0.14 } as const;
 
 /** The Prize Counter kiosk in the lobby's West corner, back to the divider, facing the lobby. */
 export const PRIZE_COUNTER_PLACEMENT = { x: -13.6, z: -13.8, rotY: Math.PI } as const;
@@ -2465,8 +2468,8 @@ export class ArcadeWorld {
     scene.add(quotaBoard.mesh);
 
     // ========================================================================
-    // 2. Dense 46-Cabinet Arcade Floor (Central Hall + Reclaimed West Wing)
-    //    46 Playable Cabinet Slots (cabinet_0..45) + 4 Decorative Out-of-Order
+    // 2. Dense 48-Cabinet Arcade Floor (Central Hall + Reclaimed West Wing)
+    //    48 Playable Cabinet Slots (cabinet_0..47) + 4 Decorative Out-of-Order
     // ========================================================================
     const slotTransforms: MachineSlotTransform[] = [
       // Island 1 (Central Hall NW, spine x = -8.0, z ∈ [-9.6, -2.4]): 8 slots
@@ -2523,6 +2526,9 @@ export class ArcadeWorld {
       { x: 2.7, z: 14.5, rotY: Math.PI },
       { x: 4.5, z: 14.5, rotY: Math.PI },
       { x: 6.3, z: 14.5, rotY: Math.PI },
+      // Behind the West row across its spine, facing South into the snack lounge
+      { x: -6.4, z: 15.66, rotY: 0 },
+      { x: -4.6, z: 15.66, rotY: 0 },
     ];
 
     const defaultMachines: MachineId[] = [
@@ -2566,7 +2572,7 @@ export class ArcadeWorld {
       cabinetAnchors.push(createCabinetAnchor(slotId, machineId, slot));
     }
 
-    // Glowing divider spines inside the 6 back-to-back arcade islands
+    // Glowing divider spines inside the 6 back-to-back arcade islands and the South Hall row
     const spineMat = new THREE.MeshStandardMaterial({
       color: 0x16192c,
       roughness: 0.6,
@@ -2607,6 +2613,8 @@ export class ArcadeWorld {
     // Reclaimed West Wing Islands 5-6
     addIslandSpine(-23.0, -16.0, 0.14, 5.2, spineNeonCyan);
     addIslandSpine(-23.0, -5.2, 0.14, 5.2, spineNeonPink);
+    // South Hall West row
+    addIslandSpine(SOUTH_HALL_SPINE.x, SOUTH_HALL_SPINE.z, SOUTH_HALL_SPINE.w, SOUTH_HALL_SPINE.d, spineNeonPink);
 
     // 4 decorative Out-of-Order filler cabinets (out_of_order_0..3) on South faces of Islands 3 & 4
     const oooPlacements: Array<{ x: number; z: number; rotY: number }> = [
@@ -3354,7 +3362,7 @@ export class ArcadeWorld {
   }
 
   /**
-   * Replaces the 46 playable arcade cabinets (`cabinet_0..45`) to match `assignment`,
+   * Replaces the 48 playable arcade cabinets (`cabinet_0..47`) to match `assignment`,
    * cleanly disposing old cabinet GPU resources, live screen bindings, and attract
    * updaters while keeping the fixed Rapier slot colliders untouched.
    * Returns `true` when the assignment was applied, or `false` if skipped

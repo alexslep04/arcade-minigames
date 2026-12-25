@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { TOTAL_ARCADE_CABINET_SLOTS } from '../../src/sim/config';
 import type { MachineId } from '../../src/sim/types';
 import { AssetRegistry } from '../../src/world/assets';
 import { InteractableManager, type MachineSlotInteractableId } from '../../src/world/interactables';
@@ -319,7 +320,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
         minZ: PRIZE_COUNTER_PLACEMENT.z - 0.36,
         maxZ: PRIZE_COUNTER_PLACEMENT.z + 0.36,
       },
-      // 6 Arcade Cabinet Islands + East Wall Bank (all 46 playable + 4 decorative OOO)
+      // 6 Arcade Cabinet Islands + East Wall Bank (all 48 playable + 4 decorative OOO)
       { name: 'island_1', minX: -9.05, maxX: -6.95, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_2', minX: 2.95, maxX: 5.05, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_3', minX: -8.8, maxX: -2.0, minZ: 4.45, maxZ: 6.55 },
@@ -345,6 +346,9 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       { name: 'bench_lobby_ne', minX: 6.98, maxX: 9.02, minZ: -22.14, maxZ: -21.46 },
       { name: 'cabinet_40', minX: -6.02, maxX: -4.98, minZ: 14.0, maxZ: 15.0 },
       { name: 'cabinet_41', minX: 3.98, maxX: 5.02, minZ: 14.0, maxZ: 15.0 },
+      { name: 'south_hall_spine', minX: -8.1, maxX: -2.9, minZ: 15.01, maxZ: 15.15 },
+      { name: 'cabinet_46', minX: -6.92, maxX: -5.88, minZ: 15.16, maxZ: 16.16 },
+      { name: 'cabinet_47', minX: -5.12, maxX: -4.08, minZ: 15.16, maxZ: 16.16 },
       { name: 'bench_west_wing', minX: -24.02, maxX: -21.98, minZ: 0.46, maxZ: 1.14 },
       // 6 Vending Machines
       { name: 'vending_nw_0', minX: -30.66, maxX: -29.74, minZ: -18.7, maxZ: -17.7 },
@@ -1675,8 +1679,8 @@ describe('V3B2 bar visits and 30 customers (Task 9)', () => {
 
   it('30 customers still leave a free cabinet and stall', async () => {
     const world = createArcadeNavigationGraph();
-    // Stand-ins for the 46 cabinets: one spot each, spread over the arcade nodes.
-    const cabinets = Array.from({ length: 46 }, (_, i) => ({ slotId: `cabinet_${i}`, machineId: 'pong',
+    // Stand-ins for the 48 cabinets: one spot each, spread over the arcade nodes.
+    const cabinets = Array.from({ length: TOTAL_ARCADE_CABINET_SLOTS }, (_, i) => ({ slotId: `cabinet_${i}`, machineId: 'pong',
       position: new THREE.Vector3(world[i % world.length].x, 0, world[i % world.length].z), facingYaw: 0 }),
     ) as unknown as CabinetAnchor[];
     // Bar and lounge seats are left out on purpose: only customers sit there, and

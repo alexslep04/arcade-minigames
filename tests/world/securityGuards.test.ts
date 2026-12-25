@@ -30,7 +30,7 @@ import {
   SPAWN_POS,
 } from '../../src/world/scene';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { LOCAL_PLAYER_ID, TOTAL_ARCADE_CABINET_SLOTS } from '../../src/sim/config';
 import { createMock2dDocument } from './mock2d';
 
 const assets = { instantiate: async () => new THREE.Group() } as unknown as AssetRegistry;
@@ -1046,7 +1046,7 @@ describe('V3A guards: speed constants and door opening', () => {
             isOpen: (id: DoorInteractableId) => world.isDoorOpen(id),
             open: (id: DoorInteractableId) => world.openDoorForGuard(id),
           }, () => 0.5);
-        expect(anchors).toHaveLength(46);
+        expect(anchors).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
         const from = { x: nodes[0].x, z: nodes[0].z };
         for (const anchor of anchors) {
           expect(guards.pathDistance(from, anchor.position), anchor.slotId).toBeLessThan(Infinity);

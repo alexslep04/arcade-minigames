@@ -7,6 +7,7 @@ import {
   LOCAL_PLAYER_ID,
   SCAVENGE_SPOT_ZONES,
   TICKET_FIND_RANGE,
+  TOTAL_ARCADE_CABINET_SLOTS,
   WALLET_CASH_CENTS,
   WALLET_RETURN_TICKETS,
 } from '../../src/sim/config';
@@ -245,28 +246,29 @@ describe('seeded runs', () => {
   }
 
   const untouched = {
-    records: Array(46).fill(60),
-    coinBoxCents: Array(46).fill(200),
-    hopperTickets: Array(46).fill(120),
-    hopperPulledTickets: Array(46).fill(0),
-    boostRunsLeft: Array(46).fill(0),
+    records: Array(TOTAL_ARCADE_CABINET_SLOTS).fill(60),
+    coinBoxCents: Array(TOTAL_ARCADE_CABINET_SLOTS).fill(200),
+    hopperTickets: Array(TOTAL_ARCADE_CABINET_SLOTS).fill(120),
+    hopperPulledTickets: Array(TOTAL_ARCADE_CABINET_SLOTS).fill(0),
+    boostRunsLeft: Array(TOTAL_ARCADE_CABINET_SLOTS).fill(0),
   };
 
   // Values recorded at 00c6d1d, before scavenging existed. `jobs` and `broken` were
-  // re-recorded in V3C2 when the coin box job left the generator.
+  // re-recorded in V3C2 when the coin box job left the generator. V4A Task 6 re-recorded
+  // `slots` and every roll after it for the 48-slot shuffle, which draws 4 more values.
   it('leaves the existing seeded rolls unchanged', () => {
     const first = createInitialState(seeded(1234));
     expect(pinned(first)).toEqual({
       ...untouched,
       jobs: {
-        list: [job(0, 'clean_spill', 2), job(1, 'repair', 4), job(2, 'clean_spill', 0), job(3, 'collect_glasses', 2)],
+        list: [job(0, 'repair', 45), job(1, 'clean_spill', 6), job(2, 'repair', 28), job(3, 'collect_glasses', 0)],
         bonusAwarded: false,
         previousRepairSlots: [],
       },
-      slots: 'snake brick_breaker pong_blitz laser_dodge pac_maze stack_attack space_shooter pac_maze brick_breaker stack_attack centipede_zap missile_command flappy_neon snake air_hockey whack_a_mole missile_command reaction_rush dino_runner pinball_blitz memory_matrix whack_a_mole memory_matrix air_hockey snake memory_matrix air_hockey target_gallery pong_blitz asteroids crossy_lane rhythm_beat flappy_neon reaction_rush whack_a_mole centipede_zap target_gallery crossy_lane brick_breaker centipede_zap dino_runner space_shooter laser_dodge pinball_blitz rhythm_beat asteroids',
-      broken: [4],
-      nextBreakdownAtSeconds: 571.1929841665551,
-      dailyChallenge: { machineId: 'crossy_lane', targetScore: 90, awarded: false },
+      slots: 'dino_runner crossy_lane target_gallery asteroids space_shooter pac_maze memory_matrix laser_dodge flappy_neon space_shooter air_hockey air_hockey brick_breaker pac_maze brick_breaker snake crossy_lane snake centipede_zap whack_a_mole dino_runner target_gallery pinball_blitz reaction_rush stack_attack flappy_neon pong_blitz stack_attack brick_breaker rhythm_beat pong_blitz snake asteroids missile_command memory_matrix air_hockey reaction_rush rhythm_beat whack_a_mole target_gallery pinball_blitz missile_command whack_a_mole centipede_zap memory_matrix laser_dodge laser_dodge centipede_zap',
+      broken: [28, 45],
+      nextBreakdownAtSeconds: 554.4286411022767,
+      dailyChallenge: { machineId: 'pong_blitz', targetScore: 90, awarded: false },
     });
 
     const second = dispatch({ ...first, phase: 'report' }, { type: 'NEXT_SHIFT' }, seeded(5678));
@@ -274,14 +276,14 @@ describe('seeded runs', () => {
     expect(pinned(second)).toEqual({
       ...untouched,
       jobs: {
-        list: [job(0, 'collect_glasses', 3), job(1, 'clean_spill', 7), job(2, 'repair', 33), job(3, 'unjam_claw', 2)],
+        list: [job(0, 'unjam_claw', 0), job(1, 'collect_glasses', 3), job(2, 'collect_glasses', 0), job(3, 'unjam_claw', 1)],
         bonusAwarded: false,
-        previousRepairSlots: [4],
+        previousRepairSlots: [45, 28],
       },
-      slots: 'target_gallery snake dino_runner memory_matrix stack_attack missile_command pong_blitz whack_a_mole space_shooter memory_matrix stack_attack pong_blitz reaction_rush missile_command air_hockey centipede_zap snake centipede_zap pong_blitz rhythm_beat air_hockey dino_runner crossy_lane brick_breaker flappy_neon pac_maze laser_dodge whack_a_mole laser_dodge rhythm_beat crossy_lane space_shooter crossy_lane memory_matrix reaction_rush pac_maze brick_breaker flappy_neon pinball_blitz target_gallery brick_breaker asteroids pinball_blitz asteroids pinball_blitz pac_maze',
-      broken: [33],
-      nextBreakdownAtSeconds: 577.7669865824282,
-      dailyChallenge: { machineId: 'pac_maze', targetScore: 90, awarded: false },
+      slots: 'asteroids snake laser_dodge rhythm_beat asteroids pong_blitz rhythm_beat memory_matrix centipede_zap centipede_zap crossy_lane brick_breaker space_shooter laser_dodge centipede_zap flappy_neon air_hockey whack_a_mole stack_attack dino_runner snake pac_maze missile_command pinball_blitz brick_breaker target_gallery memory_matrix target_gallery pac_maze crossy_lane pinball_blitz stack_attack pong_blitz memory_matrix flappy_neon space_shooter reaction_rush brick_breaker dino_runner reaction_rush crossy_lane missile_command air_hockey pinball_blitz whack_a_mole pac_maze pong_blitz asteroids',
+      broken: [],
+      nextBreakdownAtSeconds: 562.8836108185351,
+      dailyChallenge: { machineId: 'brick_breaker', targetScore: 90, awarded: false },
     });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_MACHINE_IDS, MACHINE_SCORE_PROFILES } from '../../src/sim/config';
+import { ALL_MACHINE_IDS, MACHINE_SCORE_PROFILES, TOTAL_ARCADE_CABINET_SLOTS } from '../../src/sim/config';
 import { createShuffledMachineSlotAssignment } from '../../src/sim/engine';
 import {
   applyRecordScore,
@@ -16,7 +16,7 @@ const seeded = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 21
 describe('cabinet records', () => {
   it('starts every slot at its house record', () => {
     const records = createCabinetRecords(createShuffledMachineSlotAssignment(seeded(3)));
-    expect(records).toEqual(Array(46).fill(60));
+    expect(records).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(60));
   });
 
   it('rolls NPC session scores between 24 and 95', () => {

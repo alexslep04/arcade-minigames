@@ -12,6 +12,7 @@ import {
   PANEL_HOLD_SECONDS,
   SHIFT_DURATION_SECONDS,
   SPILL_SPOT_COUNT,
+  TOTAL_ARCADE_CABINET_SLOTS,
 } from '../../src/sim/config';
 import { createCabinetEconomy } from '../../src/sim/cabinets';
 import { createInitialState, dispatch } from '../../src/sim/engine';
@@ -87,7 +88,7 @@ describe('V3B job constants', () => {
 });
 
 const JOB_TYPES: readonly JobType[] = ['repair', 'clean_spill', 'unjam_claw', 'collect_glasses'];
-const SLOTS = 46;
+const SLOTS = TOTAL_ARCADE_CABINET_SLOTS;
 
 describe('generateShiftJobs', () => {
   it('never generates a coin box job', () => {

@@ -10,6 +10,7 @@ import {
   LOCAL_PLAYER_ID,
   MAX_BROKEN_CABINETS,
   SHIFT_DURATION_SECONDS,
+  TOTAL_ARCADE_CABINET_SLOTS,
 } from '../../src/sim/config';
 import {
   boostedTickets,
@@ -130,20 +131,20 @@ describe('V3B cabinet constants', () => {
 });
 
 describe('cabinet economy setup', () => {
-  it('stocks all 46 cabinets and hands the player no staff items', () => {
+  it('stocks all 48 cabinets and hands the player no staff items', () => {
     const state = createInitialState(() => 0.5);
-    expect(state.cabinets.coinBoxCents).toEqual(Array(46).fill(200));
-    expect(state.cabinets.hopperTickets).toEqual(Array(46).fill(120));
-    expect(state.cabinets.hopperPulledTickets).toEqual(Array(46).fill(0));
-    expect(state.cabinets.broken).toEqual(Array(46).fill(false));
-    expect(state.cabinets.boostRunsLeft).toEqual(Array(46).fill(0));
+    expect(state.cabinets.coinBoxCents).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(200));
+    expect(state.cabinets.hopperTickets).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(120));
+    expect(state.cabinets.hopperPulledTickets).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(0));
+    expect(state.cabinets.broken).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(false));
+    expect(state.cabinets.boostRunsLeft).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(0));
     expect(me(state).staff).toEqual({ heldTool: null, overrideCards: 0 });
   });
 
   it('schedules the first breakdown 120-180 s into the shift', () => {
-    expect(createCabinetEconomy(46, () => 0).nextBreakdownAtSeconds)
+    expect(createCabinetEconomy(TOTAL_ARCADE_CABINET_SLOTS, () => 0).nextBreakdownAtSeconds)
       .toBe(SHIFT_DURATION_SECONDS - 120);
-    expect(createCabinetEconomy(46, () => 0.5).nextBreakdownAtSeconds)
+    expect(createCabinetEconomy(TOTAL_ARCADE_CABINET_SLOTS, () => 0.5).nextBreakdownAtSeconds)
       .toBe(SHIFT_DURATION_SECONDS - 150);
   });
 
@@ -164,13 +165,13 @@ describe('coin boxes', () => {
     const state = shift();
     const next = dispatch(state, { type: 'NPC_MACHINE_SESSION', slotIndex: 5 }, () => 0);
     expect(next.cabinetRecords).toBe(state.cabinetRecords);
-    expect(next.cabinets.coinBoxCents).toEqual(withSlot(Array(46).fill(200), 5, 300));
+    expect(next.cabinets.coinBoxCents).toEqual(withSlot(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(200), 5, 300));
   });
 
   it('gain nothing from the player\'s own plays', () => {
     const state = play(shift(), 5, 40);
     expect(state.tickets).toBeGreaterThan(0);
-    expect(state.cabinets.coinBoxCents).toEqual(Array(46).fill(200));
+    expect(state.cabinets.coinBoxCents).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(200));
   });
 });
 
@@ -243,7 +244,7 @@ describe('tampering', () => {
         crime: { ...me(stocked).crime, shakedownActive: true },
       });
       expect(tamper(caught, 7, action)).toBe(caught);
-      for (const slot of [-1, 46, 1.5]) {
+      for (const slot of [-1, TOTAL_ARCADE_CABINET_SLOTS, 1.5]) {
         expect(tamper(stocked, slot, action)).toBe(stocked);
       }
       expect(dispatch(stocked, {
@@ -359,7 +360,7 @@ describe('confiscation, shift end and resets', () => {
     };
     state = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 9999 });
     const next = dispatch(state, { type: 'NEXT_SHIFT' }, () => 0.5);
-    expect(next.cabinets).toEqual(createCabinetEconomy(46, () => 0.5));
+    expect(next.cabinets).toEqual(createCabinetEconomy(TOTAL_ARCADE_CABINET_SLOTS, () => 0.5));
     expect(me(next).staff).toEqual({ heldTool: null, overrideCards: 2 });
     const restarted = dispatch(next, { type: 'START_RUN' }, () => 0.5);
     expect(me(restarted).staff.overrideCards).toBe(0);
@@ -370,15 +371,15 @@ describe('breakdowns', () => {
   const start = SHIFT_DURATION_SECONDS - 120;
 
   it('breaks the lowest eligible slot with rng 0 and reschedules 120 s later', () => {
-    const state = shift({ cabinets: createCabinetEconomy(46, () => 0) });
+    const state = shift({ cabinets: createCabinetEconomy(TOTAL_ARCADE_CABINET_SLOTS, () => 0) });
     expect(stepBreakdowns(state, start + 1, NONE, () => 0)).toBe(state.cabinets);
     const next = stepBreakdowns(state, start, NONE, () => 0);
-    expect(next.broken).toEqual(withSlot(Array(46).fill(false), 0, true));
+    expect(next.broken).toEqual(withSlot(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(false), 0, true));
     expect(next.nextBreakdownAtSeconds).toBe(start - 120);
   });
 
   it('never breaks a protected or already broken slot', () => {
-    const state = shift({ cabinets: createCabinetEconomy(46, () => 0) });
+    const state = shift({ cabinets: createCabinetEconomy(TOTAL_ARCADE_CABINET_SLOTS, () => 0) });
     const next = stepBreakdowns(state, start, new Set([0, 1]), () => 0);
     expect(next.broken.indexOf(true)).toBe(2);
     const again = stepBreakdowns({ ...state, cabinets: next }, start - 120, new Set([0, 1]), () => 0);
@@ -386,7 +387,7 @@ describe('breakdowns', () => {
   });
 
   it('caps broken cabinets at 3 but keeps rescheduling', () => {
-    const economy = createCabinetEconomy(46, () => 0);
+    const economy = createCabinetEconomy(TOTAL_ARCADE_CABINET_SLOTS, () => 0);
     const broken = economy.broken.map((_, i) => i >= 10 && i < 13);
     const state = shift({ cabinets: { ...economy, broken } });
     const next = stepBreakdowns(state, start, NONE, () => 0);
@@ -395,15 +396,15 @@ describe('breakdowns', () => {
   });
 
   it('breaks nothing while a player is being escorted but keeps rescheduling', () => {
-    const base = shift({ cabinets: createCabinetEconomy(46, () => 0) });
+    const base = shift({ cabinets: createCabinetEconomy(TOTAL_ARCADE_CABINET_SLOTS, () => 0) });
     const state = withPlayer(base, { crime: { ...me(base).crime, shakedownActive: true } });
     const next = stepBreakdowns(state, start, NONE, () => 0);
-    expect(next.broken).toEqual(Array(46).fill(false));
+    expect(next.broken).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(false));
     expect(next.nextBreakdownAtSeconds).toBe(start - 120);
   });
 
   it('runs from TICK_TIMER and skips the cabinet the player is on', () => {
-    let state = shift({ cabinets: createCabinetEconomy(46, () => 0) });
+    let state = shift({ cabinets: createCabinetEconomy(TOTAL_ARCADE_CABINET_SLOTS, () => 0) });
     const machineId = state.machineSlotAssignment[0];
     state = dispatch(state, { type: 'PAY_MACHINE_ENTRY', playerId, machineId, slotIndex: 0 });
     const next = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 120 }, () => 0);
