@@ -483,6 +483,14 @@ export const HOOP_SHOT_CONFIG = {
   slideAfterBaskets: 10,
 } as const;
 
+export const NEON_DRIFT_CONFIG = {
+  laps: 3,
+  ticketsPerLap: 20,
+  ticketsPerCleanDrift: 2,
+  timeLimitSeconds: 60,
+  crashStallSeconds: 1.5,
+} as const;
+
 export interface UpgradeConfig {
   id: UpgradeId;
   name: string;

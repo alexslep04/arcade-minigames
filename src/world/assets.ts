@@ -30,6 +30,7 @@ export type AssetId =
   | 'cabinet_centipede_zap'
   | 'cabinet_skee_roll'
   | 'cabinet_hoop_shot'
+  | 'cabinet_neon_drift'
   | 'out_of_order_cabinet'
   | 'blackjack_table'
   | 'roulette_table'
@@ -1946,6 +1947,88 @@ function createHoopShotScreenTexture(): {
 
     if (Math.floor(elapsed * 2) % 2 === 0) {
       ctx.fillStyle = '#fed7aa';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createNeonDriftScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = getScreenContext(canvas);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  // The game's circuit, squeezed to fit between the title and the coin line
+  const circuit = [
+    [58, 46], [198, 46], [213, 82], [158, 103], [213, 129], [198, 154], [58, 154], [43, 100],
+  ] as const;
+  const lapSeconds = 5;
+  const legs = circuit.map(([x, y], i) => {
+    const [nextX, nextY] = circuit[(i + 1) % circuit.length];
+    return { x, y, dx: nextX - x, dy: nextY - y, length: Math.hypot(nextX - x, nextY - y) };
+  });
+  const lapLength = legs.reduce((sum, leg) => sum + leg.length, 0);
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#1a0b24';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#e879f9';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('NEON DRIFT', canvas.width / 2, 20);
+
+    // Glowing kerb, then the road over it
+    ctx.lineJoin = 'round';
+    for (const [width, color] of [[26, '#22d3ee'], [22, '#3b1d4f']] as const) {
+      ctx.beginPath();
+      circuit.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+
+    // Car looping the track
+    let along = ((elapsed % lapSeconds) / lapSeconds) * lapLength;
+    let legIndex = 0;
+    while (legIndex < legs.length - 1 && along > legs[legIndex].length) {
+      along -= legs[legIndex].length;
+      legIndex += 1;
+    }
+    const leg = legs[legIndex];
+    ctx.save();
+    ctx.translate(leg.x + (leg.dx * along) / leg.length, leg.y + (leg.dy * along) / leg.length);
+    ctx.rotate(Math.atan2(leg.dy, leg.dx));
+    ctx.fillStyle = '#e879f9';
+    ctx.fillRect(-8, -4, 16, 8);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(1, -3, 4, 6);
+    ctx.restore();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#a5f3fc';
       ctx.font = 'bold 12px monospace';
       ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
     }
@@ -4666,6 +4749,21 @@ export class AssetRegistry {
           marqueeTitle: 'HOOP SHOT',
           marqueeBg: '#3b1a07',
           marqueeFg: '#fdba74',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_neon_drift': {
+        const { texture, updater } = createNeonDriftScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xe879f9,
+          accentSecondary: 0x22d3ee,
+          bodyColor: 0x1a0b24,
+          marqueeTitle: 'NEON DRIFT',
+          marqueeBg: '#2e1065',
+          marqueeFg: '#f0abfc',
           screenTexture: texture,
           isLiveScreen: true,
         });

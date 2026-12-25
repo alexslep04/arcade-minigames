@@ -2,6 +2,7 @@ import type { SoundManager } from '../audio/sfx';
 import { SKEE_ROLL_CONFIG } from '../sim/config';
 import { ArcadeFrame } from './arcadeFrame';
 import { drawPowerMeter, triangleWave } from './powerMeter';
+import { drawScorePopup, stepScorePopup, type ScorePopup } from './scorePopup';
 import type { ArcadeMinigame, MinigameResult } from './types';
 
 export type SkeePoints = 0 | 10 | 20 | 30 | 50 | 100;
@@ -20,14 +21,6 @@ export interface SkeeRollState {
 export interface SkeeRollStepResult {
   landed: SkeePoints | null;
   finished: boolean;
-}
-
-interface LandingPopup {
-  x: number;
-  y: number;
-  text: string;
-  color: string;
-  ttl: number;
 }
 
 const BOARD_SIZE = 480;
@@ -142,7 +135,7 @@ export class SkeeRollMinigame implements ArcadeMinigame {
   private frame: ArcadeFrame | null = null;
   private mountedView: Window | null = null;
 
-  private popup: LandingPopup | null = null;
+  private popup: ScorePopup | null = null;
   private leftPressed = false;
   private rightPressed = false;
   private mounted = false;
@@ -240,11 +233,7 @@ export class SkeeRollMinigame implements ArcadeMinigame {
     if (!this.mounted || this.finished || !Number.isFinite(dt) || dt <= 0) return;
 
     const clampedDt = Math.min(dt, 0.25);
-    if (this.popup) {
-      this.popup.y -= 30 * clampedDt;
-      this.popup.ttl -= clampedDt;
-      if (this.popup.ttl <= 0) this.popup = null;
-    }
+    this.popup = stepScorePopup(this.popup, clampedDt);
 
     if (this.started && !this.state.gameOver) this.stepPlay(clampedDt);
     this.render();
@@ -352,16 +341,7 @@ export class SkeeRollMinigame implements ArcadeMinigame {
     });
     this.drawBall(ctx);
 
-    if (this.popup) {
-      ctx.save();
-      ctx.globalAlpha = clamp(this.popup.ttl * 1.5, 0, 1);
-      ctx.fillStyle = this.popup.color;
-      ctx.font = 'bold 20px "Courier New", Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(this.popup.text, this.popup.x, this.popup.y);
-      ctx.restore();
-    }
+    drawScorePopup(ctx, this.popup);
 
     // CRT scanlines
     ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';

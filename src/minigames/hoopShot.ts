@@ -2,6 +2,7 @@ import type { SoundManager } from '../audio/sfx';
 import { HOOP_SHOT_CONFIG } from '../sim/config';
 import { ArcadeFrame } from './arcadeFrame';
 import { drawPowerMeter, triangleWave } from './powerMeter';
+import { drawScorePopup, stepScorePopup, type ScorePopup } from './scorePopup';
 import type { ArcadeMinigame, MinigameResult } from './types';
 
 export interface HoopShotState {
@@ -22,14 +23,6 @@ export interface HoopShotStepResult {
   bonus: number;
   slideStarted: boolean;
   finished: boolean;
-}
-
-interface ShotPopup {
-  x: number;
-  y: number;
-  text: string;
-  color: string;
-  ttl: number;
 }
 
 export const HOOP_POWER_PERIOD_SECONDS = 1.4;
@@ -145,7 +138,7 @@ export class HoopShotMinigame implements ArcadeMinigame {
   private frame: ArcadeFrame | null = null;
   private mountedView: Window | null = null;
 
-  private popup: ShotPopup | null = null;
+  private popup: ScorePopup | null = null;
   private mounted = false;
   private started = false;
   private finished = false;
@@ -222,11 +215,7 @@ export class HoopShotMinigame implements ArcadeMinigame {
     if (!this.mounted || this.finished || !Number.isFinite(dt) || dt <= 0) return;
 
     const clampedDt = Math.min(dt, 0.25);
-    if (this.popup) {
-      this.popup.y -= 30 * clampedDt;
-      this.popup.ttl -= clampedDt;
-      if (this.popup.ttl <= 0) this.popup = null;
-    }
+    this.popup = stepScorePopup(this.popup, clampedDt);
 
     if (this.started && !this.state.gameOver) this.stepPlay(clampedDt);
     this.render();
@@ -338,16 +327,7 @@ export class HoopShotMinigame implements ArcadeMinigame {
     this.drawBall(ctx);
     this.drawRim(ctx, rimX);
 
-    if (this.popup) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, this.popup.ttl * 1.5);
-      ctx.fillStyle = this.popup.color;
-      ctx.font = 'bold 20px "Courier New", Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(this.popup.text, this.popup.x, this.popup.y);
-      ctx.restore();
-    }
+    drawScorePopup(ctx, this.popup);
 
     // CRT scanlines
     ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
