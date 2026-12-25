@@ -33,7 +33,10 @@ export const STEP_ASIDE_HOLD_S = 2;
 
 /** How squarely the player must be ahead for a walker to wait. */
 const PLAYER_AHEAD_DOT = 0.3;
-/** Beyond this |dot| with the heading, a push turns to the walker's right. */
+/**
+ * A neighbour this squarely ahead turns the push to the walker's right. One behind pushes
+ * straight on, so walkers in file draw apart instead of drifting right together.
+ */
 const HEAD_ON_DOT = 0.9;
 /**
  * Neighbours this far past the radius never push, but slow a body easing back toward
@@ -364,17 +367,26 @@ function wantLaneAndSeparation(s: SteerState, input: SteerInput, ctx: CrowdConte
   }
 
   const reach = SEPARATION_RADIUS_M + SETTLE_MARGIN_M;
-  const px = x + s.ox;
-  const pz = z + s.oz;
-  ctx.grid.near(px, pz, reach, neighbours);
+  ctx.grid.near(x + s.ox, z + s.oz, reach, neighbours);
+  // Neighbours stand where they were when the grid was built, before this frame's walk, so
+  // measure from where this body was then: otherwise a leader sees its follower a step too far off.
+  let bx = x;
+  let bz = z;
+  for (let i = 0; i < neighbours.length; i++) {
+    const n = neighbours[i];
+    if (n.id !== input.id) continue;
+    bx = n.x - s.ox;
+    bz = n.z - s.oz;
+    break;
+  }
   for (let i = 0; i < neighbours.length; i++) {
     const n = neighbours[i];
     if (n.id === input.id || (input.pursuing && n.kind === 'customer')) continue;
-    keepClear(s, input, n.x, n.z, input.id < n.id, !n.fixed);
+    keepClear(s, bx, bz, n.x, n.z, input.id < n.id, !n.fixed);
   }
   const { player } = ctx;
-  if (player && !ctx.ghosts.has(input.id) && Math.hypot(px - player.x, pz - player.z) <= reach) {
-    keepClear(s, input, player.x, player.z, true, false);
+  if (player && !ctx.ghosts.has(input.id) && Math.hypot(bx + s.ox - player.x, bz + s.oz - player.z) <= reach) {
+    keepClear(s, bx, bz, player.x, player.z, true, false);
   }
 
   const len = Math.hypot(want.x, want.z);
@@ -385,19 +397,22 @@ function wantLaneAndSeparation(s: SteerState, input: SteerInput, ctx: CrowdConte
 }
 
 /**
- * Pushes `want` until it keeps SEPARATION_RADIUS_M from a neighbour at (nx, nz). The
+ * Pushes `want` until a body whose route stands at (bx, bz) keeps SEPARATION_RADIUS_M
+ * from a neighbour at (nx, nz). The
  * push counts from where the body stands now, offset included: from the logical position
  * a rested pair would sink back together. When the neighbour gives way too, each closes
  * half of the error, so the pair settles instead of swinging about the radius.
  */
-function keepClear(s: SteerState, input: SteerInput, nx: number, nz: number, lowerId: boolean, shared: boolean): void {
-  let ux = input.x + s.ox - nx;
-  let uz = input.z + s.oz - nz;
+function keepClear(
+  s: SteerState, bx: number, bz: number, nx: number, nz: number, lowerId: boolean, shared: boolean,
+): void {
+  let ux = bx + s.ox - nx;
+  let uz = bz + s.oz - nz;
   const d = Math.hypot(ux, uz);
   if (d > EPS) {
     ux /= d;
     uz /= d;
-    if (Math.abs(ux * heading.x + uz * heading.z) > HEAD_ON_DOT) {
+    if (ux * heading.x + uz * heading.z < -HEAD_ON_DOT) {
       const push = Math.max(0, SEPARATION_RADIUS_M - d);
       want.x -= heading.z * push;
       want.z += heading.x * push;
@@ -408,7 +423,7 @@ function keepClear(s: SteerState, input: SteerInput, nx: number, nz: number, low
     uz = 0;
   }
   const goal = shared ? (SEPARATION_RADIUS_M + d) / 2 : SEPARATION_RADIUS_M;
-  const short = goal - ((input.x + want.x - nx) * ux + (input.z + want.z - nz) * uz);
+  const short = goal - ((bx + want.x - nx) * ux + (bz + want.z - nz) * uz);
   if (short > 0) {
     want.x += ux * short;
     want.z += uz * short;

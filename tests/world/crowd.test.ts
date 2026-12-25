@@ -42,7 +42,7 @@ function context(bodies: readonly CrowdBody[] = [], over: Partial<CrowdContext> 
   };
 }
 
-interface Walker { s: SteerState; in: SteerInput }
+interface Walker { s: SteerState; in: SteerInput; speed?: number }
 
 const walker = (id: string, x: number, z: number, over: Partial<SteerInput> = {}): Walker =>
   ({ s: createSteerState(x, z), in: input(id, x, z, over) });
@@ -64,7 +64,7 @@ function frame(walkers: readonly Walker[], over: Partial<CrowdContext> = {}, dt 
       const dx = t.x - w.in.x;
       const dz = t.z - w.in.z;
       const d = Math.hypot(dx, dz);
-      const k = d > 0 ? Math.min(1, (WALK_MPS * dt) / d) : 0;
+      const k = d > 0 ? Math.min(1, ((w.speed ?? WALK_MPS) * dt) / d) : 0;
       w.in.x += dx * k;
       w.in.z += dz * k;
     }
@@ -125,6 +125,57 @@ describe('crowd grids', () => {
     expect(Math.abs(walls.clearWidth(0.4, 0, -1, 0, 3) - 1.2)).toBeLessThanOrEqual(0.1);
     expect(walls.clearWidth(0, 0, 0, 1, 3)).toBeCloseTo(6, 5);
     expect(walls.clearWidth(1.1, 0, 1, 0, 3)).toBe(0);
+  });
+});
+
+/** Walkers on one straight route, 60 m long: the closest any two came, and what happened after `settleS`. */
+function walkInFile(starts: readonly { back: number; speed?: number }[], seconds: number, settleS: number, dt: number) {
+  const walkers = starts.map(({ back, speed }, i): Walker => (
+    { ...walker(`customer_${i}`, 0, -28 - back, { target: { x: 0, z: 32 } }), speed }));
+  const result = { min: Infinity, settledMin: Infinity, settledMove: 0, under055: 0, walkers };
+  for (let i = 0; i * dt < seconds; i++) {
+    const before = walkers.map((w) => ({ x: w.s.ox, z: w.s.oz }));
+    frame(walkers, {}, dt);
+    let closest = Infinity;
+    walkers.forEach((w, a) => {
+      for (const other of walkers.slice(a + 1)) closest = Math.min(closest, gap(at(w), at(other)));
+    });
+    result.min = Math.min(result.min, closest);
+    if (closest < 0.55) result.under055 += dt;
+    if (i * dt < settleS) continue;
+    result.settledMin = Math.min(result.settledMin, closest);
+    walkers.forEach((w, a) => {
+      result.settledMove = Math.max(result.settledMove, gap({ x: w.s.ox, z: w.s.oz }, before[a]));
+    });
+  }
+  return result;
+}
+
+describe.each([1 / 60, DT])('walkers in file, frames of %f s', (dt) => {
+  it('two at one speed, 0.4 m apart, draw apart and settle', () => {
+    const r = walkInFile([{ back: 0 }, { back: 0.4 }], 15, 5, dt);
+    expect(r.min).toBeGreaterThan(0.4); // never closer than they started
+    expect(r.settledMin).toBeGreaterThanOrEqual(0.69);
+    expect(r.settledMove).toBeLessThan(0.001);
+    for (const w of r.walkers) expect(w.s.ox).toBeCloseTo(-LANE_OFFSET_M, 2); // both back in the lane
+  });
+
+  it('a slightly faster follower passes without overlapping for long', () => {
+    const near = walkInFile([{ back: 0 }, { back: 0.4, speed: 1.8 }], 12, 5, dt);
+    expect(near.min).toBeGreaterThan(0.4);
+    expect(near.under055).toBeLessThan(0.3);
+    expect(near.walkers[1].in.z).toBeGreaterThan(near.walkers[0].in.z + 1);
+
+    const caughtUp = walkInFile([{ back: 0 }, { back: 1.5, speed: 1.8 }], 15, 5, dt);
+    expect(caughtUp.min).toBeGreaterThanOrEqual(0.64);
+    expect(caughtUp.walkers[1].in.z).toBeGreaterThan(caughtUp.walkers[0].in.z + 1);
+  });
+
+  it('three in file stay stable', () => {
+    const r = walkInFile([{ back: 0 }, { back: 0.4 }, { back: 0.8 }], 15, 5, dt);
+    expect(r.min).toBeGreaterThan(0.4);
+    expect(r.settledMin).toBeGreaterThanOrEqual(0.65);
+    expect(r.settledMove).toBeLessThan(0.001);
   });
 });
 
