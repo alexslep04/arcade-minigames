@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FenceOverlay } from '../../src/fenceActions';
 import { FENCE_REFUSAL, LOCAL_PLAYER_ID, PLUSHIE_PRICE_CENTS } from '../../src/sim/config';
@@ -7,6 +8,8 @@ import type { DisguiseId, GameState, PlayerState } from '../../src/sim/types';
 import { createStealthSession } from '../../src/stealthFlow';
 import { buildFenceView } from '../../src/ui/fenceModel';
 import { plushieRow } from '../../src/ui/inventoryModel';
+import { InteractableManager } from '../../src/world/interactables';
+import { SECURITY_CAMERAS, SecurityCameras, cameraForward } from '../../src/world/securityCameras';
 import { createContainer } from './mockDom';
 
 const playerId = LOCAL_PLAYER_ID;
@@ -137,7 +140,8 @@ describe('the fence window', () => {
   const restore: (() => void)[] = [];
   afterEach(() => { restore.splice(0).forEach((fn) => fn()); });
 
-  function open(start: GameState = shift()) {
+  /** `sees` stands in for main.ts's securitySees; by default the test's own guard flag. */
+  function open(start: GameState = shift(), sees?: () => boolean) {
     const { container, doc } = createContainer();
     // Any innerHTML access on the mock DOM fails the test.
     const proto = Object.getPrototypeOf(container) as object;
@@ -159,7 +163,7 @@ describe('the fence window', () => {
     overlay = new FenceOverlay({
       getState: () => world.state,
       applyAction: (action) => (world.state = dispatch(world.state, action)),
-      guardSees: () => world.guardSees,
+      guardSees: () => (sees ? sees() : world.guardSees),
       toast,
       sound,
     }, () => session.finish(null));
@@ -450,5 +454,53 @@ describe('the fence window', () => {
     expect(t.settled.mock.calls).toEqual([[true]]);
     expect(t.container.children).toHaveLength(0);
     expect(t.world.state).toBe(before);
+  });
+
+  /**
+   * Review focus 5: the cameras go live while the window is open. main.ts's
+   * securitySees is guards || the live cameras; here no guard sees the player
+   * and camera 0 has him in view, so only its live flag decides.
+   */
+  function underCamera() {
+    const cameras = new SecurityCameras(new THREE.Scene(), new InteractableManager());
+    const spec = SECURITY_CAMERAS[0];
+    const eye = cameraForward(spec).multiplyScalar(6).add(new THREE.Vector3(spec.x, spec.y, spec.z));
+    const guardsSee = false;
+    const t = open(shift(), () => guardsSee || cameras.sees(eye));
+    return { t, cameras };
+  }
+
+  it('Dez refuses while a live camera sees the player', () => {
+    const { t, cameras } = underCamera();
+    const panel = t.container.findOne((el) => el.classList.contains('stealth-panel'));
+    expect(t.deals().every((b) => !b.disabled)).toBe(true);
+    // A guard sits down at the monitors: the next frame's refresh disables every deal in place.
+    cameras.setLive(true);
+    t.overlay.update();
+    expect(t.container.textContent).toContain(FENCE_REFUSAL);
+    expect(t.deals().every((b) => b.disabled)).toBe(true);
+    expect(t.container.findOne((el) => el.classList.contains('stealth-panel'))).toBe(panel);
+    expect(t.settled).not.toHaveBeenCalled();
+    t.deals()[0].click();
+    expect(t.me().pockets.wallets).toHaveLength(2);
+    // He gets up: the deals come back, still without reopening.
+    cameras.setLive(false);
+    t.overlay.update();
+    expect(t.container.textContent).not.toContain(FENCE_REFUSAL);
+    expect(t.deals().every((b) => !b.disabled)).toBe(true);
+    expect(t.container.findOne((el) => el.classList.contains('stealth-panel'))).toBe(panel);
+    cameras.dispose();
+  });
+
+  it('a click in the same frame the cameras go live is refused', () => {
+    const { t, cameras } = underCamera();
+    cameras.setLive(true);
+    t.deals()[0].click();
+    expect(t.me().cashCents).toBe(1200);
+    expect(t.me().pockets.wallets).toHaveLength(2);
+    expect(t.sound.playWrong).toHaveBeenCalledOnce();
+    expect(t.sound.playCoinInsert).not.toHaveBeenCalled();
+    expect(t.container.textContent).toContain(FENCE_REFUSAL);
+    cameras.dispose();
   });
 });

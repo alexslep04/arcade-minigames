@@ -97,7 +97,9 @@ import {
   SECURITY_DOORWAY,
   SECURITY_ROOM_BOUNDS,
   buildSecurityRoom,
+  nearSecurityRoom,
 } from './securityRoom';
+import { SECURITY_CAMERAS, SecurityCameras, SecurityMonitors } from './securityCameras';
 import {
   TOKEN_TAP_LOUNGE_SEATS,
   barStoolSeatSpots,
@@ -852,6 +854,8 @@ interface PopulateResult {
   toolSpots: ToolSpotItems;
   /** The security room's 8 monitor screens, security_monitor_0..7. */
   securityMonitors: THREE.Mesh[];
+  /** V3C2 §3.2: the cameras over the public areas. */
+  securityCameras: SecurityCameras;
 }
 
 export class ArcadeWorld {
@@ -898,6 +902,9 @@ export class ArcadeWorld {
   private readonly jobBoardFace: JobBoardFace;
   private readonly toolSpots: ToolSpotItems;
   private readonly securityMonitors: THREE.Mesh[];
+  private readonly securityCameras: SecurityCameras;
+  /** The camera feeds on the monitor screens. */
+  private readonly securityFeeds: SecurityMonitors;
 
   private yaw = 0;
   private pitch = 0;
@@ -967,6 +974,8 @@ export class ArcadeWorld {
     this.jobBoardFace = populated.jobBoardFace;
     this.toolSpots = populated.toolSpots;
     this.securityMonitors = populated.securityMonitors;
+    this.securityCameras = populated.securityCameras;
+    this.securityFeeds = new SecurityMonitors(populated.securityMonitors, SECURITY_CAMERAS);
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (!this.inputEnabled) return;
@@ -2437,6 +2446,7 @@ export class ArcadeWorld {
     registerHingedDoor(doors, buildEmployeeRoom(scene, physics, interactables));
     const securityRoom = buildSecurityRoom(scene, physics, interactables, toolSpots);
     registerHingedDoor(doors, securityRoom.door);
+    const securityCameras = new SecurityCameras(scene, interactables);
 
     const managerNpc = await assets.instantiate('manager_npc');
     managerNpc.position.set(managerX, 0, managerZ);
@@ -3251,6 +3261,7 @@ export class ArcadeWorld {
       jobBoardFace,
       toolSpots,
       securityMonitors: securityRoom.monitorScreens,
+      securityCameras,
     };
   }
 
@@ -3318,6 +3329,16 @@ export class ArcadeWorld {
   /** The security room's monitor screens, in camera order (feeds come in V3C2 Task 12). */
   getSecurityMonitorScreens(): readonly THREE.Mesh[] {
     return this.securityMonitors;
+  }
+
+  /** V3C2 §3.2: the cameras are live (lamps flashing, seeing) while a guard is at the monitors. */
+  setSecurityCamerasLive(live: boolean): void {
+    this.securityCameras.setLive(live);
+  }
+
+  /** Whether a live camera sees this eye, as a guard would. */
+  securityCamerasSee(eye: THREE.Vector3): boolean {
+    return this.securityCameras.sees(eye);
   }
 
   /** Shows each tool on its home spot unless carried or stored; cheap to call every frame. */
@@ -3835,6 +3856,7 @@ export class ArcadeWorld {
       }
       this.diceTable?.update(clampedDt);
     }
+    this.securityCameras.update(options?.paused ? 0 : clampedDt);
 
     // Smoothly animate the interactive doors
     for (const door of this.doors.values()) {
@@ -3865,6 +3887,9 @@ export class ArcadeWorld {
   }
 
   render(): void {
+    // At most one camera feed a frame, and only with the player in or at the security room.
+    this.securityFeeds.update(this.renderer, this.scene,
+      nearSecurityRoom(this.physics.getPlayerPosition()), this.securityCameras.isLampLit());
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -3895,6 +3920,9 @@ export class ArcadeWorld {
     this.scavengeProps.dispose();
     this.jobBoardFace.dispose();
     this.lounge.dispose();
+    // Before the scene sweep: the feeds hand the screens back their own materials.
+    this.securityFeeds.dispose();
+    this.securityCameras.dispose();
 
     disposeObjectTree(this.scene);
     disposeOutOfOrderTexture();

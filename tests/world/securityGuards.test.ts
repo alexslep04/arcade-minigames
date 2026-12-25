@@ -611,6 +611,7 @@ describe('V3A guards: speed constants and door opening', () => {
       stamina: { value: 1, exhausted: false },
       quotaBoard: { update: vi.fn() },
       interactables: { update: vi.fn(() => null) },
+      securityCameras: { update: vi.fn() },
     }) as ArcadeWorld;
     return { interactables, world, anchors: populated.cabinetAnchors };
   }

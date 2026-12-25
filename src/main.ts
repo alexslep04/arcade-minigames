@@ -1203,9 +1203,12 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  /** Guards only until the live cameras join it (Task 12). */
+  /**
+   * The one sight check for every crime: a guard (within `range`, if given)
+   * or a live security camera (its own range) sees the eye. V3C2 §3.2.
+   */
   const securitySees = (eye: Vector3, range?: number): boolean =>
-    guards?.hasLineOfSight(eye, range) ?? false;
+    (guards?.hasLineOfSight(eye, range) ?? false) || (world?.securityCamerasSee(eye) ?? false);
 
   /**
    * V3C2 §3.1: Security seeing an unwanted player in the security room is a
@@ -3213,6 +3216,9 @@ async function bootstrap(): Promise<void> {
         guards.update(dt, eye, isOutfitWanted());
         checkTrespass();
       }
+      // V3C2 §3.2: the cameras are live while a guard sits at the monitors. Set
+      // here, after the guards moved, so a click before the next frame already asks them.
+      world.setSecurityCamerasLive(state.phase === 'shift' && (guards?.isMonitoring() ?? false));
       // Reports age on the shift clock (which Pause stops), like the timer above.
       if (pendingReports.length > 0 && state.phase === 'shift' && mode !== 'pause' && mode !== 'title') {
         stepPendingReports(dt);

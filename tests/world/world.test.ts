@@ -1004,6 +1004,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       doors: new Map(),
       quotaBoard: { update: vi.fn() },
       interactables: { update: vi.fn(() => null) },
+      securityCameras: { update: vi.fn() },
     }) as ArcadeWorld;
 
     // Repeated updates while paused must leave stamina completely unchanged
@@ -1089,6 +1090,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       diceTable,
       quotaBoard: { update: vi.fn() },
       interactables: { update: vi.fn(() => null) },
+      securityCameras: { update: vi.fn() },
     }) as ArcadeWorld;
 
     expect(worldStub.getBaccaratTable()).toBe(baccaratTable);
@@ -1382,6 +1384,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       stamina: { value: 1, exhausted: false },
       quotaBoard: { update: vi.fn() },
       interactables: { update: vi.fn(() => null) },
+      securityCameras: { update: vi.fn() },
       casinoSeatSpots,
     }) as ArcadeWorld;
     return { staticBoxes, interactables, register, instantiateSpy, doors, world, cabinetAnchors, scene };
