@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
-import { box, buildNorthAnnexShell } from './northAnnex';
+import { box, buildNorthAnnexShell, createSignTexture, type SideDoorway } from './northAnnex';
 import type { PhysicsWorld } from './physics';
 
 /**
  * The employee room: an exterior annex behind the North wall, just West of the
- * maintenance room (their side walls stand back to back). The North wall West
- * of x = -15 stays free for V3D. `maxZ` is the lobby face of the North wall.
+ * maintenance room (their side walls stand back to back). The employee
+ * restroom opens off its west wall. `maxZ` is the lobby face of the North wall.
  */
 export const EMPLOYEE_ROOM_BOUNDS = {
   minX: -14.2,
@@ -18,6 +18,9 @@ export const EMPLOYEE_ROOM_BOUNDS = {
   doorXMax: -11.9,
   doorHeight: 2.6,
 } as const;
+
+/** The employee restroom's doorway in the room's west wall, left of the lockers. */
+export const EMPLOYEE_RESTROOM_DOOR: SideDoorway = { zMin: -26.4, zMax: -25.2, height: 2.4 };
 
 const LOCKER_COUNT = 6;
 const LOCKER_W = 0.45;
@@ -55,7 +58,17 @@ export function buildEmployeeRoom(
 ): HingedDoor {
   const { minX, maxX, minZ } = EMPLOYEE_ROOM_BOUNDS;
   const opening = buildNorthAnnexShell(scene, physics, interactables, EMPLOYEE_ROOM_BOUNDS,
-    { sign: 'EMPLOYEES', floor: 0x5a4f45, wall: 0x4a5a66, frame: 0x8a6d1f });
+    { sign: 'EMPLOYEES', floor: 0x5a4f45, wall: 0x4a5a66, frame: 0x8a6d1f }, EMPLOYEE_RESTROOM_DOOR);
+  {
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.2, 0.3),
+      new THREE.MeshBasicMaterial({ map: createSignTexture('BATHROOM') }),
+    );
+    sign.name = 'employee_restroom_sign';
+    sign.rotation.y = Math.PI / 2;
+    sign.position.set(minX + 0.02, 2.75, (EMPLOYEE_RESTROOM_DOOR.zMin + EMPLOYEE_RESTROOM_DOOR.zMax) / 2);
+    scene.add(sign);
+  }
 
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x8c96a3, roughness: 0.4, metalness: 0.7 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x23262d, roughness: 0.7, metalness: 0.3 });

@@ -50,11 +50,11 @@ const centreOf = (object: THREE.Object3D) => new THREE.Box3().setFromObject(obje
 
 describe('closet and employee room doors (V3C)', () => {
   it('are outer doors, like the restroom entrances and unlike the stalls', () => {
-    for (const id of ['closet_door', 'employee_door', 'restroom_door', 'south_restroom_door']) {
+    for (const id of ['closet_door', 'employee_door', 'employee_restroom_door', 'restroom_door', 'south_restroom_door']) {
       expect(isOuterDoorId(id), id).toBe(true);
       expect(isDoorInteractableId(id as InteractableId), id).toBe(true);
     }
-    for (const id of ['stall_door_0', 'south_stall_door_4', 'employee_locker', 'manager']) {
+    for (const id of ['stall_door_0', 'south_stall_door_4', 'employee_stall_door', 'employee_locker', 'manager']) {
       expect(isOuterDoorId(id), id).toBe(false);
     }
   });

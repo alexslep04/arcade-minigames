@@ -70,8 +70,9 @@ export type GlassId = `glass_${number}_${number}`;
 /** A hiding spot, by its index in `SCAVENGE_SPOTS`. */
 export type ScavengeSpotId = `scavenge_${number}`;
 
-/** Doors between the arcade floor and a side room: the restrooms and the three staff rooms. */
-export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'closet_door' | 'employee_door' | 'security_door';
+/** Doors into a side room: the restrooms, the three staff rooms, and the employee restroom off the employee room. */
+export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'closet_door' | 'employee_door' |
+  'employee_restroom_door' | 'security_door';
 
 export type DoorInteractableId =
   | OuterDoorId
@@ -80,7 +81,8 @@ export type DoorInteractableId =
   | 'stall_door_1'
   | 'stall_door_2'
   | 'stall_door_3'
-  | 'stall_door_4';
+  | 'stall_door_4'
+  | 'employee_stall_door';
 
 export type RouletteBetInteractableId = `roulette_bet_${string}`;
 
@@ -228,7 +230,7 @@ export function isOutOfOrderId(id: InteractableId): id is OutOfOrderId {
 export function isDoorInteractableId(
   id: InteractableId,
 ): id is DoorInteractableId {
-  return isOuterDoorId(id) || /^(south_)?stall_door_[0-4]$/.test(id);
+  return isOuterDoorId(id) || /^((south_)?stall_door_[0-4]|employee_stall_door)$/.test(id);
 }
 
 const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
@@ -236,6 +238,7 @@ const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   south_restroom_door: 'Restroom Door',
   closet_door: 'Maintenance Door',
   employee_door: 'Employee Room Door',
+  employee_restroom_door: 'Bathroom Door',
   security_door: 'Security Door',
 };
 

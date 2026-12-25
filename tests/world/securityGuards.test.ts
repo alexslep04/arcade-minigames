@@ -58,11 +58,12 @@ it('V3C2: guards start out on the floor, never in a staff room or a restroom ann
   const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, new InteractableManager(),
     vi.fn(), undefined, undefined, () => 0);
   // Ruling R17: arcade floor nodes only, never the security door's front node 53.
+  // V4B: with 58 nodes each guard's share of the graph starts a node or so later.
   const startNodes = () => guards.getAgents().map(g => nodes.findIndex(n => n.x === g.x && n.z === g.z));
   guards.reset(1);
-  expect(startNodes()).toEqual([1, 18, 2]);
+  expect(startNodes()).toEqual([1, 19, 2]);
   guards.reset(5);
-  expect(startNodes()).toEqual([1, 14, 28, 2]);
+  expect(startNodes()).toEqual([1, 14, 29, 2]);
   for (const shift of [1, 5]) {
     guards.reset(shift);
     expect(startNodes().every(i => i >= 0 && i <= 36), `shift ${shift}`).toBe(true);
@@ -816,15 +817,15 @@ describe('V3A guards: speed constants and door opening', () => {
     }
   }, SLOW);
 
-  it('V3C guards open both doors and patrol inside both rooms', async () => {
+  it('V3C guards open the North wall staff doors and patrol inside each room, the V4B employee restroom too', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables, world } = await buildArcade();
       const state = createInitialState();
-      // The lobby corner of the real guard graph: nodes 0 and 1 and the four closet and
-      // employee room nodes (the security room's 53-55 have their own test).
+      // The lobby corner of the real guard graph: nodes 0 and 1, the four closet and
+      // employee room nodes and the employee restroom's two (the security room's 53-55 have their own test).
       const all = createGuardNavigationGraph();
-      const keep = [0, 1, 49, 50, 51, 52];
+      const keep = [0, 1, 49, 50, 51, 52, 56, 57];
       const nodes = keep.map(i => ({ ...all[i],
         neighbors: all[i].neighbors.filter(j => keep.includes(j)).map(j => keep.indexOf(j)) }));
       const opened = new Set<DoorInteractableId>();
@@ -843,11 +844,13 @@ describe('V3A guards: speed constants and door opening', () => {
         world.update(1 / 16, state);
         for (const g of guards.getAgents()) {
           expect(g.mode).toBe('patrolling');
-          if (g.z < -24) visited.add(g.x > -9.34 ? 'closet' : 'employee room');
+          if (g.z < -24) {
+            visited.add(g.x > -9.34 ? 'closet' : g.x > -14.2 ? 'employee room' : 'employee restroom');
+          }
         }
       }
-      expect([...opened].sort()).toEqual(['closet_door', 'employee_door']);
-      expect([...visited].sort()).toEqual(['closet', 'employee room']);
+      expect([...opened].sort()).toEqual(['closet_door', 'employee_door', 'employee_restroom_door']);
+      expect([...visited].sort()).toEqual(['closet', 'employee restroom', 'employee room']);
     } finally {
       mockDoc.restore();
     }

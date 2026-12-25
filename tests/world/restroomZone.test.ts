@@ -9,6 +9,8 @@ describe('getPlayerRestroom', () => {
     ['south_restroom', 'mid-floor', { x: -1, z: 25 }],
     ['south_restroom', 'inside a stall', { x: -1.5, z: 28.65 }],
     ['south_restroom', 'at the back of a stall', { x: -1.5, z: 29.95 }],
+    ['employee_restroom', 'mid-floor', { x: -15, z: -24.2 }],
+    ['employee_restroom', 'inside its stall', { x: -16.08, z: -26.2 }],
   ] as const)('is %s for a point %s', (zone, _where, pos) => {
     expect(getPlayerRestroom(pos)).toBe(zone);
   });
@@ -17,6 +19,8 @@ describe('getPlayerRestroom', () => {
     ['the central hall', { x: 0, z: 0 }],
     ['the arcade side of the West doorway', { x: -30.5, z: -10.5 }],
     ['the arcade side of the South doorway', { x: -1, z: 22.5 }],
+    ['the employee room', { x: -12.65, z: -24.6 }],
+    ['the lobby in front of the employee restroom', { x: -15.7, z: -22.5 }],
   ])('is null in %s', (_where, pos) => {
     expect(getPlayerRestroom(pos)).toBeNull();
   });
