@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { clawCatch, createGripSignal, ClawMachineMinigame } from '../../src/minigames/clawMachine';
 import { BoxGeometry, Mesh, PerspectiveCamera } from 'three';
 import { createInitialState } from '../../src/sim/engine';
-import { getStallMirrorHit, InteractableManager, type InteractableHit } from '../../src/world/interactables';
+import { InteractableManager } from '../../src/world/interactables';
 
 const hud = vi.hoisted(() => ({ stat: vi.fn(), ctx: undefined as unknown }));
 
@@ -195,16 +195,4 @@ describe('Prize Claw', () => {
     b.game.update(2);
     expect(b.done).not.toHaveBeenCalled();
   });
-});
-
-it('offers disguises inside stalls with the door open or closed while keeping the door usable', () => {
-  const door: InteractableHit = { id: 'stall_door_1', actionable: true, prompt: 'Open' };
-  const other: InteractableHit = { id: 'cabinet_0', actionable: true, prompt: '[E] Play' };
-  expect(getStallMirrorHit('stall_door_1', null)).toEqual({
-    id: 'stall_mirror_1', prompt: '[E] Change Disguise', actionable: true,
-  });
-  expect(getStallMirrorHit('stall_door_1', door)).toBe(door);
-  expect(getStallMirrorHit(null, other)).toBe(other);
-  expect(getStallMirrorHit(null, null)).toBeNull();
-  expect(getStallMirrorHit('south_stall_door_4', null)?.id).toBe('south_stall_mirror_4');
 });

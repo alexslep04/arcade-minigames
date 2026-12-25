@@ -86,7 +86,7 @@ export interface HudUpdateOptions {
   espressoActive?: boolean;
   liquidLuckPlaysRemaining?: number;
   /**
-   * Under the prompt: one hint (e.g. the in-stall disguise hint) or a cabinet's
+   * Under the prompt: one hint (e.g. the restroom disguise hint) or a cabinet's
    * action lines, already through `formatPrompt`; disabled lines are muted.
    */
   hint?: string | readonly PromptLine[] | null;

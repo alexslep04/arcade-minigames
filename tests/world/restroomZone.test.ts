@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { ArcadeWorld, getPlayerRestroom } from '../../src/world/scene';
+
+describe('getPlayerRestroom', () => {
+  it.each([
+    ['west_restroom', 'mid-floor', { x: -33, z: -10.5 }],
+    ['west_restroom', 'inside a stall', { x: -36.6, z: -11 }],
+    ['south_restroom', 'mid-floor', { x: -1, z: 25 }],
+    ['south_restroom', 'inside a stall', { x: -1.5, z: 28.65 }],
+  ] as const)('is %s for a point %s', (zone, _where, pos) => {
+    expect(getPlayerRestroom(pos)).toBe(zone);
+  });
+
+  it.each([
+    ['the central hall', { x: 0, z: 0 }],
+    ['the arcade side of the West doorway', { x: -30.5, z: -10.5 }],
+    ['the arcade side of the South doorway', { x: -1, z: 22.5 }],
+  ])('is null in %s', (_where, pos) => {
+    expect(getPlayerRestroom(pos)).toBeNull();
+  });
+
+  it('is exposed on the world', () => {
+    expect(ArcadeWorld.prototype.getPlayerRestroom({ x: -33, z: -10.5 })).toBe('west_restroom');
+  });
+});

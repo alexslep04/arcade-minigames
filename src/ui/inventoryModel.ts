@@ -16,23 +16,23 @@ export interface InventoryView {
     wanted: boolean;
     canEquip: boolean;
   }[];
-  /** 'Change in a restroom stall' when the player is outside a stall, else null. */
+  /** 'Change in a restroom' when the player is outside a restroom, else null. */
   equipHint: string | null;
 }
 
-export const INVENTORY_EQUIP_HINT = 'Change in a restroom stall';
+export const INVENTORY_EQUIP_HINT = 'Change in a restroom';
 
 /**
- * In-stall prompt to open the inventory, shown only when the player owns a
+ * In-restroom prompt for Change Disguise, shown only when the player owns a
  * disguise beyond the default uniform (otherwise there is nothing to change).
+ * `[C]` is a token: pass the result through `formatPrompt`.
  */
-export function stallChangeHint(
-  insideStall: boolean,
+export function restroomChangeHint(
+  insideRestroom: boolean,
   wardrobe: GameState['players'][PlayerId]['wardrobe'],
-  inventoryKeyLabel: string,
 ): string | null {
-  if (!insideStall || wardrobe.unlocked.length <= 1) return null;
-  return `Press [${inventoryKeyLabel}] to change disguise`;
+  if (!insideRestroom || wardrobe.unlocked.length <= 1) return null;
+  return 'Press [C] to change disguise';
 }
 
 const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -41,7 +41,7 @@ const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 export function buildInventoryView(
   state: GameState,
   playerId: PlayerId,
-  ctx: { insideStall: boolean; pursued: boolean },
+  ctx: { insideRestroom: boolean; pursued: boolean },
 ): InventoryView {
   const player = state.players[playerId];
   const { wardrobe, crime, loan, barBuffs, staff } = player;
@@ -74,7 +74,7 @@ export function buildInventoryView(
 
   const isWanted = (id: DisguiseId) => wardrobe.wantedOutfitsThisShift.includes(id);
   const worn = DISGUISES[wardrobe.equipped];
-  const canChange = ctx.insideStall && state.phase === 'shift';
+  const canChange = ctx.insideRestroom && state.phase === 'shift';
   return {
     items,
     jobs: buildJobBoardView(state).jobs,
@@ -98,6 +98,6 @@ export function buildInventoryView(
         canEquip: owned && !equipped && canChange,
       };
     }),
-    equipHint: ctx.insideStall ? null : INVENTORY_EQUIP_HINT,
+    equipHint: ctx.insideRestroom ? null : INVENTORY_EQUIP_HINT,
   };
 }

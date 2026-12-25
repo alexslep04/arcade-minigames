@@ -95,7 +95,7 @@ import {
   type PromptLine,
 } from './cabinetActions';
 import { TOOL_LABELS, carriedStaffEquipment, carriedTools } from './sim/equipment';
-import { buildInventoryView, stallChangeHint } from './ui/inventoryModel';
+import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
   DEFAULT_KEY_BINDINGS,
@@ -163,10 +163,8 @@ import {
   isRouletteBetId,
   isRouletteSeatId,
   isSlotInteractableId,
-  isStallMirrorId,
   isToolSpotId,
   toolSpotTool,
-  getStallMirrorHit,
   parseDiceBetId,
   parseRouletteBetId,
   type BlackjackSeatId,
@@ -1038,16 +1036,16 @@ async function bootstrap(): Promise<void> {
     if (prize) {
       sound.playWin();
       hud.showToast(
-        `PRIZE CLAW: Unlocked ${DISGUISES[prize].icon} ${DISGUISES[prize].name}! Change into it inside any restroom stall.`,
+        `PRIZE CLAW: Unlocked ${DISGUISES[prize].icon} ${DISGUISES[prize].name}! Change into it inside any restroom.`,
         5500,
       );
       if (!disguiseTipShown) {
         disguiseTipShown = true;
         window.setTimeout(() => {
-          const interact = keyLabel(keyBindings.interact);
+          const change = keyLabel(keyBindings.changeDisguise);
           const inventory = keyLabel(keyBindings.inventory);
           hud.showToast(
-            `New disguise! Step into any restroom stall and press [${interact}] or open your Inventory [${inventory}] to change.`,
+            `New disguise! Step into any restroom and press [${change}] or open your Inventory [${inventory}] to change.`,
             7000,
           );
         }, 5600);
@@ -1130,9 +1128,8 @@ async function bootstrap(): Promise<void> {
 
   const settleWardrobe = (disguiseId: DisguiseId): void => {
     if (!world) return;
-    // Re-check privacy at selection time.
-    const stall = world.getPlayerStallState(world.getPlayerPosition());
-    if (!stall.insideStall) return;
+    // Re-check the restroom at selection time.
+    if (!world.getPlayerRestroom(world.getPlayerPosition())) return;
     const eye = world.getCamera().position.clone();
     const witnessId = findCustomerWitness(eye);
     const outcome = stallChangeOutcome({
@@ -1162,9 +1159,10 @@ async function bootstrap(): Promise<void> {
 
   const openWardrobe = (): void => {
     if (!world || state.phase !== 'shift') return;
-    const stall = world.getPlayerStallState(world.getPlayerPosition());
+    const pos = world.getPlayerPosition();
     const player = state.players[LOCAL_PLAYER_ID];
-    if (!stall.insideStall || !player) return;
+    if (!world.getPlayerRestroom(pos) || !player) return;
+    const stall = world.getPlayerStallState(pos);
     const eye = world.getCamera().position.clone();
     const witnessed =
       (guards?.hasLineOfSight(eye) ?? false) || findCustomerWitness(eye) !== null;
@@ -1175,7 +1173,7 @@ async function bootstrap(): Promise<void> {
       (finish) => ({
         mount: (container) => wardrobeModal.mount(
           container,
-          { wardrobe: player.wardrobe, doorOpen: !stall.doorClosed, witnessed },
+          { wardrobe: player.wardrobe, doorOpen: !stall.insideStall || !stall.doorClosed, witnessed },
           finish,
         ),
         handleEscape: () => wardrobeModal.handleEscape(),
@@ -1189,14 +1187,13 @@ async function bootstrap(): Promise<void> {
 
   /**
    * Inventory (I): items, worn outfit and disguise collection. Equipping is
-   * only offered inside a stall and settles through `settleWardrobe`, so the
-   * privacy and witness rules match the E wardrobe exactly.
+   * only offered in a restroom and settles through `settleWardrobe`, so the
+   * witness rules match the Change Disguise wardrobe exactly.
    */
   const openInventory = (): void => {
     if (mode !== 'walking' || !world) return;
-    const stall = world.getPlayerStallState(world.getPlayerPosition());
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, {
-      insideStall: stall.insideStall,
+      insideRestroom: world.getPlayerRestroom(world.getPlayerPosition()) !== null,
       pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
     });
     sound.playUiClick();
@@ -2266,6 +2263,15 @@ async function bootstrap(): Promise<void> {
       }
     }
 
+    if (matchesAction(keyBindings, 'changeDisguise', event.code)) {
+      // No outfit changes while Security walks you to the machine.
+      if (mode !== 'walking' || escort || !world || state.phase !== 'shift') return;
+      event.preventDefault();
+      if (world.getPlayerRestroom(world.getPlayerPosition())) openWardrobe();
+      else hud.showToast(INVENTORY_EQUIP_HINT, 2500);
+      return;
+    }
+
     const work = matchesAction(keyBindings, 'work', event.code);
     if (work || matchesAction(keyBindings, 'skim', event.code)) {
       // F and G act only on what is aimed at while walking a shift, never escorted.
@@ -2308,11 +2314,6 @@ async function bootstrap(): Promise<void> {
 
     // Spills, glasses and the return tray (a spill's hold fills in the tick).
     if (jobActions.interact(hitId)) return;
-
-    if (isStallMirrorId(hitId)) {
-      openWardrobe();
-      return;
-    }
 
     if (isClawMachineId(hitId)) {
       if (state.phase !== 'shift') return;
@@ -2870,8 +2871,8 @@ async function bootstrap(): Promise<void> {
   const tick = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
-    // In-stall discoverability hint, set below while walking a shift.
-    let stallHint: string | null = null;
+    // Restroom discoverability hint, set below while walking a shift.
+    let restroomHint: string | null = null;
     // `[Hold E] <action>` while aimed at an armed panel action's target.
     let armedPrompt: string | null = null;
 
@@ -3044,14 +3045,13 @@ async function bootstrap(): Promise<void> {
 
       pickpocketTarget = null;
       if (mode === 'walking' && state.phase === 'shift') {
-        const stall = world.getPlayerStallState(world.getPlayerPosition());
+        const inRestroom = world.getPlayerRestroom(world.getPlayerPosition()) !== null;
         const wardrobe = state.players[LOCAL_PLAYER_ID]?.wardrobe;
         const changeHint = wardrobe
-          ? stallChangeHint(stall.insideStall, wardrobe, keyLabel(keyBindings.inventory))
+          ? restroomChangeHint(inRestroom, wardrobe)
           : null;
-        // The inventory is locked during an escort, so no change hint.
-        if (changeHint && !escort) stallHint = changeHint;
-        currentHit = getStallMirrorHit(stall.insideStall ? stall.doorId : null, currentHit);
+        // Outfit changes are locked during an escort, so no change hint.
+        if (changeHint && !escort) restroomHint = formatPrompt(changeHint, keyBindings);
         const crime = state.players[LOCAL_PLAYER_ID]?.crime;
         // No pickpocketing while escorted.
         if (npcManager && crime && !escort && !currentHit?.actionable) {
@@ -3154,7 +3154,7 @@ async function bootstrap(): Promise<void> {
         armedAction?.hold.progress ?? 0,
         jobActions.holdProgress,
       ),
-      hint: cabinetLines.length > 0 ? cabinetLines : stallHint,
+      hint: cabinetLines.length > 0 ? cabinetLines : restroomHint,
       objective: mode === 'walking' ? escortObjective : null,
       jobs: state.phase === 'shift'
         ? { done: jobsDoneCount(state), total: state.jobs.list.length }

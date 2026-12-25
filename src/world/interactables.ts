@@ -27,7 +27,6 @@ import type {
 
 type SeatIndex = 0 | 1 | 2;
 export type ClawMachineId = `claw_machine_${SeatIndex}`;
-export type StallMirrorId = `${'' | 'south_'}stall_mirror_${0 | 1 | 2 | 3 | 4}`;
 export type SlotInteractableId = `slots_${SeatIndex | 3 | 4 | 5 | 6 | 7}`;
 export type BlackjackSeatId = `blackjack${'' | '_1'}_seat_${SeatIndex}`;
 export type CasinoWarSeatId = `casino_war_seat_${SeatIndex}`;
@@ -86,7 +85,6 @@ export type DiceDirectId =
 
 export type InteractableId =
   | ClawMachineId
-  | StallMirrorId
   | CasinoWarSeatId
   | MonteSeatId
   | PlinkoId
@@ -145,10 +143,6 @@ export function isClawMachineId(id: string): id is ClawMachineId {
   return /^claw_machine_[0-2]$/.test(id);
 }
 
-export function isStallMirrorId(id: string): id is StallMirrorId {
-  return /^(south_)?stall_mirror_[0-4]$/.test(id);
-}
-
 export function isSpillId(id: string): id is SpillId {
   return /^spill_\d+$/.test(id);
 }
@@ -177,19 +171,6 @@ export function toolSpotPrompt(tool: ToolId, carried: boolean): string {
   return `[E] ${carried ? 'Return' : 'Take'} ${TOOL_LABELS[tool]}`;
 }
 
-export function getStallMirrorHit(
-  insideStallDoor: DoorInteractableId | null,
-  aimedHit: InteractableHit | null,
-): InteractableHit | null {
-  // Changing with the door open is allowed (and risky); aiming at a door keeps it usable.
-  if (!insideStallDoor || (aimedHit && isDoorInteractableId(aimedHit.id))) {
-    return aimedHit;
-  }
-  const id = insideStallDoor.replace('stall_door_', 'stall_mirror_');
-  return isStallMirrorId(id)
-    ? { id, prompt: '[E] Change Disguise', actionable: true }
-    : aimedHit;
-}
 const MACHINE_SLOT_ID_PATTERN = /^cabinet_\d+$/;
 
 export function isMachineInteractableId(id: InteractableId): id is MachineId {

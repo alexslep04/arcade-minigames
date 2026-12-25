@@ -4,13 +4,14 @@ import { createInitialState } from '../../src/sim/engine';
 import type { GameState, ShiftJob } from '../../src/sim/types';
 import { DISGUISES } from '../../src/sim/wardrobe';
 import { HudView } from '../../src/ui/hud';
-import { buildInventoryView, stallChangeHint } from '../../src/ui/inventoryModel';
+import { buildInventoryView, restroomChangeHint } from '../../src/ui/inventoryModel';
 import { InventoryModal } from '../../src/ui/inventoryModal';
+import { DEFAULT_KEY_BINDINGS, formatPrompt } from '../../src/ui/keybinds';
 import { createContainer } from './mockDom';
 import { withTools } from '../sim/testHelpers';
 
-const OUTSIDE = { insideStall: false, pursued: false };
-const INSIDE = { insideStall: true, pursued: false };
+const OUTSIDE = { insideRestroom: false, pursued: false };
+const INSIDE = { insideRestroom: true, pursued: false };
 
 function shiftState(): GameState {
   const state = createInitialState(() => 0.5);
@@ -90,21 +91,21 @@ describe('buildInventoryView', () => {
   it('flags the wanted equipped outfit and pursuit', () => {
     const state = shiftState();
     state.players[LOCAL_PLAYER_ID].wardrobe.wantedOutfitsThisShift.push('default');
-    const view = buildInventoryView(state, LOCAL_PLAYER_ID, { insideStall: false, pursued: true });
+    const view = buildInventoryView(state, LOCAL_PLAYER_ID, { insideRestroom: false, pursued: true });
     expect(view.outfit).toEqual({
       id: 'default', icon: DISGUISES.default.icon, name: DISGUISES.default.name, wanted: true, pursued: true,
     });
   });
 
-  it('blocks every equip outside a stall with a hint', () => {
+  it('blocks every equip outside a restroom with a hint', () => {
     const state = shiftState();
     state.players[LOCAL_PLAYER_ID].wardrobe.unlocked.push('chef_hat');
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
     expect(view.disguises.every(d => !d.canEquip)).toBe(true);
-    expect(view.equipHint).toBe('Change in a restroom stall');
+    expect(view.equipHint).toBe('Change in a restroom');
   });
 
-  it('allows owned, non-equipped disguises inside a stall during the shift and lists all 7 in order', () => {
+  it('allows owned, non-equipped disguises anywhere in a restroom during the shift and lists all 7 in order', () => {
     const state = shiftState();
     const wardrobe = state.players[LOCAL_PLAYER_ID].wardrobe;
     wardrobe.unlocked.push('chef_hat');
@@ -177,12 +178,12 @@ describe('InventoryModal', () => {
     expect(container.textContent).toContain('Cash');
   });
 
-  it('disables Equip outside a stall and shows the hint', () => {
+  it('disables Equip outside a restroom and shows the hint', () => {
     const { container, buttons } = mountModal(OUTSIDE);
     const equips = buttons.filter(b => b.textContent === 'Equip');
     expect(equips).toHaveLength(2);
     expect(equips.every(b => b.disabled)).toBe(true);
-    expect(container.textContent).toContain('Change in a restroom stall');
+    expect(container.textContent).toContain('Change in a restroom');
   });
 
   it('equips an enabled disguise exactly once', () => {
@@ -267,21 +268,25 @@ describe('HUD hint', () => {
   });
 });
 
-describe('stallChangeHint', () => {
+describe('restroomChangeHint', () => {
   const baseWardrobe = () => createInitialState(() => 0.5).players[LOCAL_PLAYER_ID].wardrobe;
   const otherId = (Object.keys(DISGUISES) as (keyof typeof DISGUISES)[]).find(id => id !== 'default')!;
+  const withOther = () => ({ ...baseWardrobe(), unlocked: [...baseWardrobe().unlocked, otherId] });
 
-  it('is null outside a stall', () => {
-    const wardrobe = { ...baseWardrobe(), unlocked: [...baseWardrobe().unlocked, otherId] };
-    expect(stallChangeHint(false, wardrobe, 'I')).toBeNull();
+  it('is null outside a restroom', () => {
+    expect(restroomChangeHint(false, withOther())).toBeNull();
   });
-  it('is null in a stall when only the default outfit is owned', () => {
+  it('is null in a restroom when only the default outfit is owned', () => {
     const wardrobe = baseWardrobe();
     expect(wardrobe.unlocked).toEqual(['default']);
-    expect(stallChangeHint(true, wardrobe, 'I')).toBeNull();
+    expect(restroomChangeHint(true, wardrobe)).toBeNull();
   });
-  it('names the inventory key in a stall when another disguise is owned', () => {
-    const wardrobe = { ...baseWardrobe(), unlocked: [...baseWardrobe().unlocked, otherId] };
-    expect(stallChangeHint(true, wardrobe, 'I')).toBe('Press [I] to change disguise');
+  it('gives the change-key token in a restroom when another disguise is owned', () => {
+    expect(restroomChangeHint(true, withOther())).toBe('Press [C] to change disguise');
+  });
+  it('shows the bound key once formatted', () => {
+    const bindings = { ...DEFAULT_KEY_BINDINGS, changeDisguise: 'KeyV' };
+    expect(formatPrompt(restroomChangeHint(true, withOther())!, bindings))
+      .toBe('Press [V] to change disguise');
   });
 });

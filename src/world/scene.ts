@@ -319,8 +319,19 @@ export interface PlayerStallState {
   doorClosed: boolean;
   /** Annex containing the player, whether or not they are in a stall. */
   restroom: 'west' | 'south' | null;
-  /** The stall's door, for getStallMirrorHit. */
+  /** The stall's door. */
   doorId: DoorInteractableId | null;
+}
+
+export type RestroomZone = 'west_restroom' | 'south_restroom';
+
+/** The restroom annex containing the point (stalls included), else null. */
+export function getPlayerRestroom(pos: { x: number; z: number }): RestroomZone | null {
+  const inside = (b: { minX: number; maxX: number; minZ: number; maxZ: number }) =>
+    pos.x >= b.minX && pos.x <= b.maxX && pos.z >= b.minZ && pos.z <= b.maxZ;
+  if (inside(RESTROOM_ANNEX_BOUNDS)) return 'west_restroom';
+  if (inside(SOUTH_RESTROOM_ANNEX_BOUNDS)) return 'south_restroom';
+  return null;
 }
 
 /**
@@ -3506,14 +3517,16 @@ export class ArcadeWorld {
     }
   }
 
+  getPlayerRestroom(pos: { x: number; z: number }): RestroomZone | null {
+    return getPlayerRestroom(pos);
+  }
+
   getPlayerStallState(pos: { x: number; z: number }): PlayerStallState {
-    const annexes = [
-      { restroom: 'west' as const, south: false, b: RESTROOM_ANNEX_BOUNDS },
-      { restroom: 'south' as const, south: true, b: SOUTH_RESTROOM_ANNEX_BOUNDS },
-    ];
-    const annex = annexes.find(({ b }) =>
-      pos.x >= b.minX && pos.x <= b.maxX && pos.z >= b.minZ && pos.z <= b.maxZ);
-    if (!annex) return { insideStall: false, doorClosed: false, restroom: null, doorId: null };
+    const zone = getPlayerRestroom(pos);
+    if (!zone) return { insideStall: false, doorClosed: false, restroom: null, doorId: null };
+    const annex = zone === 'west_restroom'
+      ? { restroom: 'west' as const, south: false }
+      : { restroom: 'south' as const, south: true };
     // Stall interior runs from the back wall to the closed door plane, between partitions.
     const local = toAnnexLayout(pos.x, pos.z, annex.south);
     const stallIdx = STALL_ZS.findIndex(sz => Math.abs(local.z - sz) <= 0.6);
