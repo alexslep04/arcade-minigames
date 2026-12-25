@@ -7,6 +7,7 @@ import type {
   PlayerId,
   ScavengeZone,
   ScratchTierId,
+  SodaId,
   UpgradeId,
 } from './types';
 
@@ -632,6 +633,23 @@ export const DRINKS: Record<DrinkId, DrinkConfig> = {
 
 export const LIQUID_LUCK_TICKET_MULTIPLIER = 1.25;
 export const LIQUID_LUCK_PLAYS = 3;
+
+export const VENDING_PRICE_CENTS = 50;
+/** How long a soda lasts, in shift time. */
+export const SODA_BUFF_SECONDS = 60;
+export const SODAS: Record<SodaId, { name: string; effect: string }> = {
+  fizz_rush: { name: 'Fizz Rush', effect: 'Sprint speed +20%' },
+  steady_cola: { name: 'Steady Cola', effect: 'Pickpocket marker 15% slower' },
+  glow_grape: { name: 'Glow Grape', effect: 'Hidden finds glint from 10 m' },
+  quick_ginger: { name: 'Quick Ginger', effect: 'Hold actions 25% faster' },
+  endless_energy: { name: 'Endless Energy', effect: "Sprinting doesn't drain stamina" },
+  lucky_lime: { name: 'Lucky Lime', effect: 'Your next arcade play pays +10% tickets' },
+};
+export const FIZZ_RUSH_SPRINT_MULTIPLIER = 1.2;
+export const STEADY_COLA_MARKER_SCALE = 0.85;
+export const GLOW_GRAPE_GLINT_RANGE_METERS = 10;
+export const QUICK_GINGER_HOLD_SPEEDUP = 0.25;
+export const LUCKY_LIME_TICKET_MULTIPLIER = 1.1;
 
 export const LOAN_SHARK_CONFIG = {
   loanPresetsCents: [500, 1000, 1500] as readonly number[],

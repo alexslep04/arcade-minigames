@@ -23,6 +23,8 @@ import {
   resolveBaccaratBet,
 } from './baccarat';
 import { buyBarDrink, createInitialBarBuffs } from './bar';
+import { luckyLimePending } from './buffs';
+import { applyVending } from './vending';
 import {
   CASINO_WAR_MIN_BET_CENTS,
   clearCasinoWarTable,
@@ -75,6 +77,7 @@ import {
   HIGH_LOW_DICE_CONFIG,
   LIQUID_LUCK_TICKET_MULTIPLIER,
   LOCAL_PLAYER_ID,
+  LUCKY_LIME_TICKET_MULTIPLIER,
   MACHINES,
   MIN_BLACKJACK_BET_CENTS,
   ROULETTE_CONFIG,
@@ -815,6 +818,7 @@ export function dispatch(
         Math.max(0, (state.teamMachinePlaysThisShift[action.machineId] ?? 1) - 1);
       const useLiquidLuck =
         !forfeited && player.barBuffs.liquidLuckPlaysRemaining > 0;
+      const useLuckyLime = !forfeited && luckyLimePending(player);
       const rawTickets = forfeited
         ? 0
         : calculateTicketPayout(
@@ -824,9 +828,12 @@ export function dispatch(
             action.machineId,
             priorPlays,
           );
-      const luckyTickets = useLiquidLuck
+      const luckTickets = useLiquidLuck
         ? Math.round(rawTickets * LIQUID_LUCK_TICKET_MULTIPLIER)
         : rawTickets;
+      const luckyTickets = useLuckyLime
+        ? Math.round(luckTickets * LUCKY_LIME_TICKET_MULTIPLIER)
+        : luckTickets;
       const boostSlot =
         !forfeited &&
         !active.wasFree &&
@@ -868,15 +875,13 @@ export function dispatch(
         ...player,
         cashCents: player.cashCents + refundCents,
         activeMachine: null,
-        barBuffs: useLiquidLuck
-          ? {
-              ...player.barBuffs,
-              liquidLuckPlaysRemaining: Math.max(
-                0,
-                player.barBuffs.liquidLuckPlaysRemaining - 1,
-              ),
-            }
-          : player.barBuffs,
+        barBuffs: {
+          ...player.barBuffs,
+          liquidLuckPlaysRemaining: useLiquidLuck
+            ? player.barBuffs.liquidLuckPlaysRemaining - 1
+            : player.barBuffs.liquidLuckPlaysRemaining,
+          vending: useLuckyLime ? null : player.barBuffs.vending,
+        },
         shiftStats: {
           ...stats,
           ticketsEarned: stats.ticketsEarned + ticketsAwarded + challengeTickets,
@@ -1251,6 +1256,9 @@ export function dispatch(
 
     case 'BAR_BUY_DRINK':
       return buyBarDrink(state, action.playerId, action.drinkId);
+
+    case 'VEND_BUY':
+      return applyVending(state, action, rng);
 
     default:
       return state;

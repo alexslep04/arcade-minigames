@@ -18,6 +18,7 @@ describe('Bar sim (100% Cash-only)', () => {
       espressoActive: false,
       liquidLuckPlaysRemaining: 0,
       boughtDrinksThisShift: [],
+      vending: null,
     });
   });
 
@@ -53,6 +54,18 @@ describe('Bar sim (100% Cash-only)', () => {
 
     // Second Liquid Luck in the same shift is rejected
     expect(buyBarDrink(after, LOCAL_PLAYER_ID, 'liquid_luck')).toBe(after);
+  });
+
+  it('a drink leaves the vending soda running', () => {
+    const vending = { soda: 'fizz_rush', endsAtSeconds: 500 } as const;
+    const start = shiftState();
+    start.players[LOCAL_PLAYER_ID] = {
+      ...start.players[LOCAL_PLAYER_ID],
+      barBuffs: { ...createInitialBarBuffs(), vending },
+    };
+    const after = buyBarDrink(start, LOCAL_PLAYER_ID, 'espresso');
+    expect(after.players[LOCAL_PLAYER_ID].barBuffs.espressoActive).toBe(true);
+    expect(after.players[LOCAL_PLAYER_ID].barBuffs.vending).toEqual(vending);
   });
 
   it('allows unlimited House Tap Water for $0 with zero stat buffs', () => {

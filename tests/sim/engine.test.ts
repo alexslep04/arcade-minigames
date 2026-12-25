@@ -24,7 +24,7 @@ import {
   EXTRA_CABINET_SLOTS,
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../../src/sim/config';
-import type { EventId, GameState, MachineId } from '../../src/sim/types';
+import type { Action, EventId, GameState, MachineId, SodaId } from '../../src/sim/types';
 
 function withState(overrides: Partial<GameState>): GameState {
   const base = createInitialState(() => 0.5);
@@ -263,6 +263,7 @@ describe('sim engine initial state & START_RUN', () => {
       espressoActive: false,
       liquidLuckPlaysRemaining: 0,
       boughtDrinksThisShift: [],
+      vending: null,
     });
     expectSlotAssignment(state.machineSlotAssignment);
     expect(state.lastReport).toBeNull();
@@ -700,6 +701,93 @@ describe('PAY_MACHINE_ENTRY & RECORD_ARCADE_RESULT', () => {
       baseTickets: 100,
     });
     expect(state.tickets).toBe(475);
+  });
+
+  it('Lucky Lime waits for the next counted play', () => {
+    const lime = { soda: 'lucky_lime', endsAtSeconds: 540 } as const;
+    const base = withState({ phase: 'shift', timeRemainingSeconds: 600 });
+    const player = base.players[LOCAL_PLAYER_ID];
+    let state: GameState = {
+      ...base,
+      players: {
+        [LOCAL_PLAYER_ID]: {
+          ...player,
+          barBuffs: { ...player.barBuffs, liquidLuckPlaysRemaining: 1, vending: lime },
+        },
+      },
+    };
+    const act = (action: Action) => {
+      state = dispatch(state, action, () => 0.5);
+    };
+    const vending = () => state.players[LOCAL_PLAYER_ID].barBuffs.vending;
+    const pay = { type: 'PAY_MACHINE_ENTRY', playerId: LOCAL_PLAYER_ID, machineId: 'snake' } as const;
+    const result = {
+      type: 'RECORD_ARCADE_RESULT', playerId: LOCAL_PLAYER_ID, machineId: 'snake', baseTickets: 100,
+    } as const;
+
+    for (let i = 0; i < 120; i++) act({ type: 'TICK_TIMER', deltaSeconds: 1 });
+    expect(state.timeRemainingSeconds).toBe(480);
+    expect(vending()).toEqual(lime);
+
+    act(pay);
+    act({ type: 'CANCEL_MACHINE_ENTRY', playerId: LOCAL_PLAYER_ID });
+    expect(vending()).toEqual(lime);
+
+    act(pay);
+    act({ ...result, forfeited: true });
+    expect(state.tickets).toBe(0);
+    expect(vending()).toEqual(lime);
+
+    act({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
+    act({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
+    expect(state.players[LOCAL_PLAYER_ID].crime.shakedownActive).toBe(true);
+    act({ type: 'SECURITY_SHAKEDOWN_RESOLVE', playerId: LOCAL_PLAYER_ID, slotIndex: 0, baseTickets: 61 });
+    expect(state.players[LOCAL_PLAYER_ID].crime.shakedownActive).toBe(false);
+    expect(vending()).toEqual(lime);
+
+    // 100 -> 125 with Liquid Luck -> 138 with Lucky Lime.
+    const before = state.tickets;
+    act(pay);
+    act(result);
+    expect(state.tickets - before).toBe(138);
+    expect(vending()).toBeNull();
+
+    act(pay);
+    act(result);
+    expect(state.tickets - before).toBe(238);
+  });
+
+  it('applies Lucky Lime before the cabinet boost, and other sodas pay no bonus', () => {
+    const play = (soda: SodaId) => {
+      const base = withState({ phase: 'shift' });
+      const player = base.players[LOCAL_PLAYER_ID];
+      const machineId = base.machineSlotAssignment[0];
+      const start: GameState = {
+        ...base,
+        cabinets: {
+          ...base.cabinets,
+          broken: base.cabinets.broken.map(() => false),
+          boostRunsLeft: base.cabinets.boostRunsLeft.map((_, slot) => (slot === 0 ? 1 : 0)),
+        },
+        players: {
+          [LOCAL_PLAYER_ID]: {
+            ...player,
+            barBuffs: { ...player.barBuffs, vending: { soda, endsAtSeconds: 0 } },
+          },
+        },
+      };
+      const paid = dispatch(start, {
+        type: 'PAY_MACHINE_ENTRY', playerId: LOCAL_PLAYER_ID, machineId, slotIndex: 0,
+      });
+      return dispatch(paid, {
+        type: 'RECORD_ARCADE_RESULT', playerId: LOCAL_PLAYER_ID, machineId, baseTickets: 6,
+      });
+    };
+    // 6 -> 7 with Lucky Lime -> 11 boosted. Boosting first would give 9 -> 10.
+    expect(play('lucky_lime').tickets).toBe(11);
+    const fizz = play('fizz_rush');
+    expect(fizz.tickets).toBe(9);
+    expect(fizz.players[LOCAL_PLAYER_ID].barBuffs.vending?.soda).toBe('fizz_rush');
   });
 });
 
@@ -1188,6 +1276,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
             espressoActive: true,
             liquidLuckPlaysRemaining: 2,
             boughtDrinksThisShift: ['espresso', 'liquid_luck'],
+            vending: { soda: 'lucky_lime', endsAtSeconds: 300 },
           },
         },
       },
@@ -1208,6 +1297,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
       espressoActive: false,
       liquidLuckPlaysRemaining: 0,
       boughtDrinksThisShift: [],
+      vending: null,
     });
   });
 

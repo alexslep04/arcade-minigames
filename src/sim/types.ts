@@ -52,6 +52,15 @@ export type MachineId =
 
 export type DrinkId = 'espresso' | 'liquid_luck' | 'tap_water';
 
+/** The Fizz-O-Matic's random sodas. */
+export type SodaId =
+  | 'fizz_rush'
+  | 'steady_cola'
+  | 'glow_grape'
+  | 'quick_ginger'
+  | 'endless_energy'
+  | 'lucky_lime';
+
 export interface LoanSharkState {
   debtCents: number;
   overdueShifts: number;
@@ -63,6 +72,8 @@ export interface BarBuffState {
   espressoActive: boolean;
   liquidLuckPlaysRemaining: number;
   boughtDrinksThisShift: DrinkId[];
+  /** The last soda bought. `endsAtSeconds` is the `timeRemainingSeconds` at which it ends. */
+  vending: { soda: SodaId; endsAtSeconds: number } | null;
 }
 
 export type Suit = 'spades' | 'hearts' | 'diamonds' | 'clubs';
@@ -662,4 +673,5 @@ export type Action =
   | { type: 'SCRATCH_RESET'; playerId: PlayerId }
   | { type: 'LOAN_BORROW'; playerId: PlayerId; principalCents: number }
   | { type: 'LOAN_REPAY'; playerId: PlayerId; amountCents: number }
-  | { type: 'BAR_BUY_DRINK'; playerId: PlayerId; drinkId: DrinkId };
+  | { type: 'BAR_BUY_DRINK'; playerId: PlayerId; drinkId: DrinkId }
+  | { type: 'VEND_BUY'; playerId: PlayerId; machine: number };

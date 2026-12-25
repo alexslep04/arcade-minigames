@@ -6,6 +6,7 @@ export function createInitialBarBuffs(): BarBuffState {
     espressoActive: false,
     liquidLuckPlaysRemaining: 0,
     boughtDrinksThisShift: [],
+    vending: null,
   };
 }
 
@@ -57,6 +58,7 @@ export function buyBarDrink(
         ...player,
         cashCents: player.cashCents - drink.costCents,
         barBuffs: {
+          ...player.barBuffs,
           espressoActive:
             drinkId === 'espresso' ? true : player.barBuffs.espressoActive,
           liquidLuckPlaysRemaining:
