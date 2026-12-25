@@ -5,6 +5,7 @@ import { FlappyNeonMinigame } from '../../src/minigames/flappyNeon';
 import { MissileCommandMinigame } from '../../src/minigames/missileCommand';
 import { PacMazeMinigame } from '../../src/minigames/pacMaze';
 import type { MinigameController, MinigameResult } from '../../src/minigames/types';
+import { mockSound } from './sfxHarness';
 
 interface MockElement {
   tagName: string;
@@ -169,11 +170,11 @@ interface BatchAGameEntry {
 }
 
 const BATCH_A_GAMES: readonly BatchAGameEntry[] = [
-  { name: 'AsteroidsMinigame', create: (onFinish) => new AsteroidsMinigame(onFinish) },
-  { name: 'FlappyNeonMinigame', create: (onFinish) => new FlappyNeonMinigame(onFinish) },
-  { name: 'PacMazeMinigame', create: (onFinish) => new PacMazeMinigame(onFinish) },
-  { name: 'CrossyLaneMinigame', create: (onFinish) => new CrossyLaneMinigame(onFinish) },
-  { name: 'MissileCommandMinigame', create: (onFinish) => new MissileCommandMinigame(onFinish) },
+  { name: 'AsteroidsMinigame', create: (onFinish) => new AsteroidsMinigame(mockSound(), onFinish) },
+  { name: 'FlappyNeonMinigame', create: (onFinish) => new FlappyNeonMinigame(mockSound(), onFinish) },
+  { name: 'PacMazeMinigame', create: (onFinish) => new PacMazeMinigame(mockSound(), onFinish) },
+  { name: 'CrossyLaneMinigame', create: (onFinish) => new CrossyLaneMinigame(mockSound(), onFinish) },
+  { name: 'MissileCommandMinigame', create: (onFinish) => new MissileCommandMinigame(mockSound(), onFinish) },
 ];
 
 describe.each(BATCH_A_GAMES)('$name (V2C-2 Batch A)', ({ create }) => {
@@ -291,7 +292,7 @@ describe.each(BATCH_A_GAMES)('$name (V2C-2 Batch A)', ({ create }) => {
 describe('CrossyLaneMinigame scoring behavior', () => {
   it('awards +6 base tickets per new highest row reached', () => {
     const onFinish = vi.fn();
-    const game = new CrossyLaneMinigame(onFinish);
+    const game = new CrossyLaneMinigame(mockSound(), onFinish);
     const env = createMockMountEnvironment();
 
     game.mount(env.container);
@@ -313,7 +314,7 @@ describe('PacMazeMinigame ghost patrolling', () => {
   it('moves all 3 ghosts out of their spawn tiles after 1 second of 60fps updates', () => {
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
     const onFinish = vi.fn();
-    const game = new PacMazeMinigame(onFinish);
+    const game = new PacMazeMinigame(mockSound(), onFinish);
     const env = createMockMountEnvironment();
 
     try {

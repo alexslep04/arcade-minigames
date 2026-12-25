@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -24,6 +25,7 @@ const TICKETS_PER_ROUND = 12;
  * 1-life Memory Matrix neon tile-sequence arcade minigame mounted inside ArcadeFrame.
  */
 export class MemoryMatrixMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -114,7 +116,8 @@ export class MemoryMatrixMinigame implements MinigameController {
     }
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
   }
 
@@ -218,6 +221,7 @@ export class MemoryMatrixMinigame implements MinigameController {
 
   private startRound(roundNumber: number): void {
     this.round = roundNumber;
+    this.sound.playRoundStart();
     this.gridSize = roundNumber >= 5 ? 4 : 3;
     const totalTiles = this.gridSize * this.gridSize;
     const seqLen = roundNumber < 5 ? 2 + roundNumber : 1 + roundNumber;
@@ -285,6 +289,7 @@ export class MemoryMatrixMinigame implements MinigameController {
 
     const expected = this.sequence[this.inputIndex];
     if (tileIndex === expected) {
+      this.sound.playCorrect();
       this.feedbackTile = tileIndex;
       this.feedbackColor = '#4ade80';
       this.feedbackTimer = 0.22;
@@ -313,6 +318,7 @@ export class MemoryMatrixMinigame implements MinigameController {
       this.feedbackColor = '#ef4444';
       this.feedbackTimer = 99;
       this.expectedTileOnFail = expected;
+      this.sound.playWrong();
       this.gameOver = true;
       this.frame?.setActionButton('[ESC] COLLECT', 'continue');
       this.syncHeader();

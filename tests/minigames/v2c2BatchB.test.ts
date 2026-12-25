@@ -5,6 +5,7 @@ import { ReactionRushMinigame } from '../../src/minigames/reactionRush';
 import { RhythmBeatMinigame } from '../../src/minigames/rhythmBeat';
 import { TargetGalleryMinigame } from '../../src/minigames/targetGallery';
 import type { MinigameController, MinigameResult } from '../../src/minigames/types';
+import { mockSound } from './sfxHarness';
 
 interface MockElement {
   tagName: string;
@@ -169,11 +170,11 @@ interface BatchBGameEntry {
 }
 
 const BATCH_B_GAMES: readonly BatchBGameEntry[] = [
-  { name: 'ReactionRushMinigame', create: (onFinish) => new ReactionRushMinigame(onFinish) },
-  { name: 'DinoRunnerMinigame', create: (onFinish) => new DinoRunnerMinigame(onFinish) },
-  { name: 'MemoryMatrixMinigame', create: (onFinish) => new MemoryMatrixMinigame(onFinish) },
-  { name: 'TargetGalleryMinigame', create: (onFinish) => new TargetGalleryMinigame(onFinish) },
-  { name: 'RhythmBeatMinigame', create: (onFinish) => new RhythmBeatMinigame(onFinish) },
+  { name: 'ReactionRushMinigame', create: (onFinish) => new ReactionRushMinigame(mockSound(), onFinish) },
+  { name: 'DinoRunnerMinigame', create: (onFinish) => new DinoRunnerMinigame(mockSound(), onFinish) },
+  { name: 'MemoryMatrixMinigame', create: (onFinish) => new MemoryMatrixMinigame(mockSound(), onFinish) },
+  { name: 'TargetGalleryMinigame', create: (onFinish) => new TargetGalleryMinigame(mockSound(), onFinish) },
+  { name: 'RhythmBeatMinigame', create: (onFinish) => new RhythmBeatMinigame(mockSound(), onFinish) },
 ];
 
 describe.each(BATCH_B_GAMES)('$name (V2C-2 Batch B)', ({ create }) => {
@@ -291,7 +292,7 @@ describe.each(BATCH_B_GAMES)('$name (V2C-2 Batch B)', ({ create }) => {
 describe('ReactionRushMinigame gameplay behavior', () => {
   it('awards +15 base tickets on a perfect center hit and ends on a miss outside the zone', () => {
     const onFinish = vi.fn();
-    const game = new ReactionRushMinigame(onFinish);
+    const game = new ReactionRushMinigame(mockSound(), onFinish);
     const env = createMockMountEnvironment();
 
     game.mount(env.container);
@@ -313,7 +314,7 @@ describe('ReactionRushMinigame gameplay behavior', () => {
 describe('RhythmBeatMinigame gameplay behavior', () => {
   it('awards +4 tickets for hitting the first lane-0 note on beat and ends on an empty lane tap', () => {
     const onFinish = vi.fn();
-    const game = new RhythmBeatMinigame(onFinish);
+    const game = new RhythmBeatMinigame(mockSound(), onFinish);
     const env = createMockMountEnvironment();
 
     game.mount(env.container);
@@ -330,7 +331,7 @@ describe('RhythmBeatMinigame gameplay behavior', () => {
 
     // Empty lane tap immediately triggers 1-life game over
     const onFinishMiss = vi.fn();
-    const game2 = new RhythmBeatMinigame(onFinishMiss);
+    const game2 = new RhythmBeatMinigame(mockSound(), onFinishMiss);
     const env2 = createMockMountEnvironment();
     game2.mount(env2.container);
     env2.dispatchKey(' ', 'keydown');

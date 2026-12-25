@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -82,6 +83,7 @@ function buildChart(): ChartNote[] {
  * 45-second 1-life 4-lane Rhythm Beat arcade minigame mounted inside ArcadeFrame.
  */
 export class RhythmBeatMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -115,6 +117,7 @@ export class RhythmBeatMinigame implements MinigameController {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.render();
       }
       return;
@@ -138,7 +141,8 @@ export class RhythmBeatMinigame implements MinigameController {
     }
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
   }
 
@@ -262,6 +266,7 @@ export class RhythmBeatMinigame implements MinigameController {
     if (!bestNote) {
       // Tapping an empty lane = 1-life game over
       this.failReason = 'EMPTY LANE TAP';
+      this.sound.playNoteMiss();
       this.gameOver = true;
       this.frame?.setActionButton('[ESC] COLLECT', 'continue');
       this.syncHeader();
@@ -270,6 +275,7 @@ export class RhythmBeatMinigame implements MinigameController {
     }
 
     bestNote.hit = true;
+    this.sound.playNoteHit();
     const isPerfect = bestDelta <= PERFECT_WINDOW_S;
     const earned = isPerfect ? PERFECT_TICKETS : GOOD_TICKETS;
 
@@ -318,6 +324,7 @@ export class RhythmBeatMinigame implements MinigameController {
     for (const note of this.notes) {
       if (!note.hit && this.chartTime - note.hitTime > MISS_THRESHOLD_S) {
         this.failReason = 'MISSED BEAT';
+        this.sound.playNoteMiss();
         this.gameOver = true;
         this.frame?.setActionButton('[ESC] COLLECT', 'continue');
         this.syncHeader();

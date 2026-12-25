@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -48,6 +49,7 @@ const SURVIVAL_MILESTONES: ReadonlyArray<{ seconds: number; bonus: number }> = [
  * 1-life Dino Runner side-scrolling arcade minigame mounted inside ArcadeFrame.
  */
 export class DinoRunnerMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -122,7 +124,8 @@ export class DinoRunnerMinigame implements MinigameController {
     this.jumpQueued = false;
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
   }
 
@@ -228,6 +231,7 @@ export class DinoRunnerMinigame implements MinigameController {
     if (this.gameOver) return;
     if (this.isGrounded()) {
       this.playerVy = JUMP_VELOCITY;
+      this.sound.playStep();
       this.playerBottomY = GROUND_Y - 1;
       this.jumpQueued = false;
     } else {
@@ -302,6 +306,7 @@ export class DinoRunnerMinigame implements MinigameController {
     ) {
       const milestone = SURVIVAL_MILESTONES[this.nextMilestoneIndex];
       this.baseTickets += milestone.bonus;
+      this.sound.playPoint();
       this.nextMilestoneIndex += 1;
       scoreChanged = true;
       this.popups.push({
@@ -343,6 +348,7 @@ export class DinoRunnerMinigame implements MinigameController {
       if (!obs.cleared && obs.x + obs.width < PLAYER_X) {
         obs.cleared = true;
         this.obstaclesCleared += 1;
+        this.sound.playPoint();
         this.baseTickets += TICKETS_PER_OBSTACLE;
         scoreChanged = true;
         this.popups.push({
@@ -376,6 +382,7 @@ export class DinoRunnerMinigame implements MinigameController {
 
       if (px1 < ox2 && px2 > ox1 && py1 < oy2 && py2 > oy1) {
         this.gameOver = true;
+        this.sound.playCrash();
         this.frame?.setActionButton('[ESC] COLLECT', 'continue');
         scoreChanged = true;
         break;

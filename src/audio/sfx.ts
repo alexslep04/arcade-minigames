@@ -13,7 +13,21 @@ interface GlobalAudioScope {
   webkitAudioContext?: typeof AudioContext;
 }
 
+interface NoiseSpec {
+  /** Low-pass cutoff sweep, in Hz. */
+  startFreq: number;
+  endFreq: number;
+  duration: number;
+  gain: number;
+}
+
 const DEFAULT_VOLUME = 0.5;
+
+/** A single sound of the game set can restart at most this often. */
+export const SFX_MIN_INTERVAL_MS = 40;
+
+const CLAW_MOTOR_HZ = 74;
+const CLAW_MOTOR_GAIN = 0.07;
 
 /**
  * Procedural Web Audio API sound effects manager with lazy context creation,
@@ -23,6 +37,9 @@ export class SoundManager {
   private volume = DEFAULT_VOLUME;
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private readonly lastPlayed = new Map<string, number>();
+  private motor: { osc: OscillatorNode; gain: GainNode } | null = null;
 
   /**
    * Lazily initializes the AudioContext and resumes it if suspended.
@@ -137,6 +154,205 @@ export class SoundManager {
     ]);
   }
 
+  playShot(): void {
+    this.playLimited('shot', [
+      { type: 'square', startFreq: 1200, endFreq: 260, duration: 0.07, gain: 0.1 },
+    ]);
+  }
+
+  playTargetHit(): void {
+    this.playLimited('targetHit', [
+      { type: 'triangle', startFreq: 740, endFreq: 1100, duration: 0.08, gain: 0.2 },
+    ]);
+  }
+
+  playBullseye(): void {
+    this.playLimited('bullseye', [
+      { type: 'sine', startFreq: 1568, duration: 0.09, gain: 0.22 },
+      { type: 'sine', startFreq: 2349, delay: 0.08, duration: 0.18, gain: 0.24 },
+    ]);
+  }
+
+  playBomb(): void {
+    this.playNoise('bomb', { startFreq: 500, endFreq: 60, duration: 0.55, gain: 0.5 });
+  }
+
+  playMiss(): void {
+    this.playLimited('miss', [
+      { type: 'sine', startFreq: 240, endFreq: 150, delay: 0.06, duration: 0.09, gain: 0.12 },
+    ]);
+  }
+
+  playPuckWall(): void {
+    this.playLimited('puckWall', [
+      { type: 'triangle', startFreq: 300, endFreq: 190, duration: 0.045, gain: 0.16 },
+    ]);
+  }
+
+  /** `speed01` is the impact speed in [0, 1]; harder hits sound higher. */
+  playPaddleHit(speed01: number): void {
+    const speed = Math.min(1, Math.max(0, speed01 || 0));
+    const freq = 360 + speed * 640;
+    this.playLimited('paddleHit', [
+      { type: 'square', startFreq: freq, endFreq: freq * 0.6, duration: 0.06, gain: 0.1 + speed * 0.08 },
+    ]);
+  }
+
+  playGoalFor(): void {
+    this.playLimited('goalFor', [
+      { type: 'square', startFreq: 587, duration: 0.1, gain: 0.14 },
+      { type: 'square', startFreq: 880, delay: 0.09, duration: 0.2, gain: 0.16 },
+    ]);
+  }
+
+  playGoalAgainst(): void {
+    this.playLimited('goalAgainst', [
+      { type: 'square', startFreq: 294, duration: 0.14, gain: 0.14 },
+      { type: 'square', startFreq: 196, delay: 0.13, duration: 0.28, gain: 0.16 },
+    ]);
+  }
+
+  playFlipper(): void {
+    this.playLimited('flipper', [
+      { type: 'square', startFreq: 160, endFreq: 90, duration: 0.04, gain: 0.14 },
+    ]);
+  }
+
+  playBumper(): void {
+    this.playLimited('bumper', [
+      { type: 'sine', startFreq: 520, endFreq: 1040, duration: 0.09, gain: 0.2 },
+    ]);
+  }
+
+  playDrain(): void {
+    this.playLimited('drain', [
+      { type: 'sawtooth', startFreq: 330, endFreq: 55, duration: 0.55, gain: 0.18 },
+    ]);
+  }
+
+  playExplosion(): void {
+    this.playNoise('explosion', { startFreq: 1800, endFreq: 120, duration: 0.3, gain: 0.32 });
+  }
+
+  playLifeLost(): void {
+    this.playLimited('lifeLost', [
+      { type: 'square', startFreq: 392, duration: 0.12, gain: 0.14 },
+      { type: 'square', startFreq: 277, delay: 0.12, duration: 0.12, gain: 0.14 },
+      { type: 'square', startFreq: 185, delay: 0.24, duration: 0.3, gain: 0.16 },
+    ]);
+  }
+
+  playPellet(): void {
+    this.playLimited('pellet', [
+      { type: 'square', startFreq: 620, endFreq: 930, duration: 0.035, gain: 0.07 },
+    ]);
+  }
+
+  playPowerUp(): void {
+    this.playLimited('powerUp', [
+      { type: 'square', startFreq: 330, endFreq: 1320, duration: 0.3, gain: 0.13 },
+    ]);
+  }
+
+  playStep(): void {
+    this.playLimited('step', [
+      { type: 'sine', startFreq: 260, endFreq: 420, duration: 0.05, gain: 0.14 },
+    ]);
+  }
+
+  playPoint(): void {
+    this.playLimited('point', [
+      { type: 'sine', startFreq: 1175, duration: 0.05, gain: 0.16 },
+      { type: 'sine', startFreq: 1568, delay: 0.045, duration: 0.09, gain: 0.16 },
+    ]);
+  }
+
+  playCrash(): void {
+    this.playNoise('crash', { startFreq: 2600, endFreq: 200, duration: 0.22, gain: 0.3 });
+  }
+
+  playCorrect(): void {
+    this.playLimited('correct', [
+      { type: 'sine', startFreq: 784, duration: 0.07, gain: 0.2 },
+      { type: 'sine', startFreq: 1047, delay: 0.06, duration: 0.1, gain: 0.2 },
+    ]);
+  }
+
+  playWrong(): void {
+    this.playLimited('wrong', [
+      { type: 'sawtooth', startFreq: 160, endFreq: 110, duration: 0.3, gain: 0.18 },
+    ]);
+  }
+
+  /** Delayed a beat so it can follow a "correct" chime without masking it. */
+  playRoundStart(): void {
+    this.playLimited('roundStart', [
+      { type: 'triangle', startFreq: 440, delay: 0.16, duration: 0.07, gain: 0.16 },
+      { type: 'triangle', startFreq: 660, delay: 0.23, duration: 0.12, gain: 0.16 },
+    ]);
+  }
+
+  playNoteHit(): void {
+    this.playLimited('noteHit', [
+      { type: 'triangle', startFreq: 880, duration: 0.07, gain: 0.2 },
+    ]);
+  }
+
+  playNoteMiss(): void {
+    this.playLimited('noteMiss', [
+      { type: 'sawtooth', startFreq: 140, endFreq: 70, duration: 0.2, gain: 0.18 },
+    ]);
+  }
+
+  /** Starts the looping claw motor hum; it runs until playClawMotorStop(). */
+  playClawMotorStart(): void {
+    if (this.motor) return;
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const osc = audio.ctx.createOscillator();
+    const gain = audio.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(CLAW_MOTOR_HZ, audio.ctx.currentTime);
+    gain.gain.setValueAtTime(CLAW_MOTOR_GAIN, audio.ctx.currentTime);
+    osc.connect(gain);
+    gain.connect(audio.master);
+    osc.start();
+    this.motor = { osc, gain };
+  }
+
+  playClawMotorStop(): void {
+    if (!this.motor) return;
+    this.motor.osc.stop();
+    this.motor.gain.disconnect();
+    this.motor = null;
+  }
+
+  playClawDrop(): void {
+    this.playLimited('clawDrop', [
+      { type: 'triangle', startFreq: 700, endFreq: 180, duration: 0.4, gain: 0.16, ramp: 'linear' },
+    ]);
+  }
+
+  playClawGrab(): void {
+    this.playLimited('clawGrab', [
+      { type: 'square', startFreq: 190, duration: 0.05, gain: 0.16 },
+      { type: 'square', startFreq: 250, delay: 0.06, duration: 0.07, gain: 0.16 },
+    ]);
+  }
+
+  playLiftTick(): void {
+    this.playLimited('liftTick', [
+      { type: 'sine', startFreq: 1500, duration: 0.025, gain: 0.08 },
+    ]);
+  }
+
+  playFumble(): void {
+    this.playLimited('fumble', [
+      { type: 'triangle', startFreq: 330, endFreq: 120, duration: 0.14, gain: 0.2 },
+      { type: 'triangle', startFreq: 240, endFreq: 80, delay: 0.1, duration: 0.18, gain: 0.18 },
+    ]);
+  }
+
   private ensureContext(): { ctx: AudioContext; master: GainNode } | null {
     if (this.ctx && this.masterGain) {
       return { ctx: this.ctx, master: this.masterGain };
@@ -162,6 +378,68 @@ export class SoundManager {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * The live context if sound `id` may play now: not muted, and not started
+   * within the last SFX_MIN_INTERVAL_MS on the AudioContext clock.
+   */
+  private claim(id: string): { ctx: AudioContext; master: GainNode } | null {
+    if (this.volume <= 0) return null;
+    const audio = this.ensureContext();
+    if (!audio) return null;
+    const now = audio.ctx.currentTime;
+    const last = this.lastPlayed.get(id);
+    if (last !== undefined && (now - last) * 1000 < SFX_MIN_INTERVAL_MS) return null;
+    this.lastPlayed.set(id, now);
+    return audio;
+  }
+
+  private playLimited(id: string, tones: readonly ToneSpec[]): void {
+    if (this.claim(id)) this.playSequence(tones);
+  }
+
+  /** A burst of low-pass filtered white noise with a decaying envelope. */
+  private playNoise(id: string, spec: NoiseSpec): void {
+    const audio = this.claim(id);
+    if (!audio) return;
+    const { ctx, master } = audio;
+    if (ctx.state === 'suspended') {
+      void Promise.resolve(ctx.resume()).catch(() => {});
+    }
+
+    const startTime = ctx.currentTime;
+    const endTime = startTime + spec.duration;
+
+    const source = ctx.createBufferSource();
+    source.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(spec.startFreq, startTime);
+    filter.frequency.exponentialRampToValueAtTime(spec.endFreq, endTime);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(spec.gain, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, endTime);
+
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(master);
+    source.start(startTime);
+    source.stop(endTime);
+  }
+
+  /** One second of noise from a fixed-seed generator, built once. */
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noiseBuffer) return this.noiseBuffer;
+    const buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let seed = 1;
+    for (let i = 0; i < data.length; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      data[i] = seed / 2 ** 31 - 1;
+    }
+    this.noiseBuffer = buffer;
+    return buffer;
   }
 
   private playSequence(tones: readonly ToneSpec[]): void {

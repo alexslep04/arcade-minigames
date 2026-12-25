@@ -6,6 +6,7 @@ import { createInitialState } from '../../src/sim/engine';
 import { HudView } from '../../src/ui/hud';
 import { WardrobeModal } from '../../src/ui/wardrobeModal';
 import { createContainer } from './mockDom';
+import { mockSound } from '../minigames/sfxHarness';
 
 function setup() {
   const { doc, container } = createContainer();
@@ -20,7 +21,7 @@ const options = { pocket: { kind: 'tickets' as const, amount: 100 }, distracted:
 it.each([0, 1, 2])('awards the centre prize once at level %i', (stickyFingersLevel) => {
   const { host, stop } = setup();
   const finish = vi.fn();
-  const game = new PickpocketMinigame({ ...options, stickyFingersLevel }, finish);
+  const game = new PickpocketMinigame(mockSound(), { ...options, stickyFingersLevel }, finish);
   game.mount(host);
   game.update(50 / pickpocketZones(false, stickyFingersLevel).markerSpeed);
   stop();
@@ -43,7 +44,7 @@ it.each([
 ])('times a grab (distracted %s, level %i, %fs) to %i%%', (distracted, stickyFingersLevel, seconds, prize) => {
   const { host, stop } = setup();
   const finish = vi.fn();
-  const game = new PickpocketMinigame({ ...options, distracted, stickyFingersLevel }, finish);
+  const game = new PickpocketMinigame(mockSound(), { ...options, distracted, stickyFingersLevel }, finish);
   game.mount(host);
   game.update(seconds);
   stop();
@@ -54,7 +55,7 @@ it('labels the zones and widens them for distracted targets', () => {
   for (const distracted of [false, true]) {
     const { host, stop, container } = setup();
     const finish = vi.fn();
-    const game = new PickpocketMinigame({ ...options, distracted }, finish);
+    const game = new PickpocketMinigame(mockSound(), { ...options, distracted }, finish);
     game.mount(host);
     const track = container.findOne(el => el.className === 'pocket-track')!;
     expect(track.children.slice(0, 5).map(el => el.textContent)).toEqual(['Busted', '25%', '50%', '25%', 'Busted']);
@@ -71,7 +72,7 @@ it.each([
   [2, ['', '25%', '50%', '25%', '']],
 ])('drops labels from zones too narrow to hold them (distracted, level %i)', (stickyFingersLevel, labels) => {
   const { host, container } = setup();
-  const game = new PickpocketMinigame({ ...options, distracted: true, stickyFingersLevel }, vi.fn());
+  const game = new PickpocketMinigame(mockSound(), { ...options, distracted: true, stickyFingersLevel }, vi.fn());
   game.mount(host);
   const spans = container.findOne(el => el.className === 'pocket-track')!.children.slice(0, 5);
   expect(spans.map(el => el.textContent)).toEqual(labels);
@@ -82,7 +83,7 @@ it.each([
 it('slows the marker with Sticky Fingers', () => {
   for (const [stickyFingersLevel, left] of [[0, 14], [2, 9.8]]) {
     const { host, container } = setup();
-    const game = new PickpocketMinigame({ ...options, stickyFingersLevel }, vi.fn());
+    const game = new PickpocketMinigame(mockSound(), { ...options, stickyFingersLevel }, vi.fn());
     game.mount(host);
     game.update(0.1);
     const track = container.findOne(el => el.className === 'pocket-track')!;
@@ -94,7 +95,7 @@ it('slows the marker with Sticky Fingers', () => {
 it('cancels without a theft and unmounts silently', () => {
   const { host, stop } = setup();
   const finish = vi.fn();
-  const game = new PickpocketMinigame(options, finish);
+  const game = new PickpocketMinigame(mockSound(), options, finish);
   game.mount(host);
   game.handleEscape();
   game.mount(host);

@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -7,6 +8,9 @@ const center = (index: number) => 60 + index * 120;
 export const CLAW_CAPSULE_RADIUS_PX = 32;
 export const CLAW_SWING_PX = 40;
 export const CLAW_SWING_PERIOD_S = 1.4;
+/** Seconds into the drop when the claw closes, and when it is back up. */
+const GRAB_AT_S = 0.6;
+const RAISED_AT_S = 1.3;
 
 /** Index of the capsule the claw closes on at `x`, or -1 for an empty grab. */
 export function clawCatch(x: number): number {
@@ -36,6 +40,7 @@ export class ClawMachineMinigame implements MinigameController {
   private held = false;
 
   constructor(
+    private readonly sound: SoundManager,
     private readonly onComplete: (grabbed: boolean) => void,
     private readonly rng = Math.random,
     private readonly gripSignal = createGripSignal(rng),
@@ -66,19 +71,26 @@ export class ClawMachineMinigame implements MinigameController {
     e.preventDefault();
     if (this.phase === 'ready') {
       this.phase = 'aim';
+      this.sound.playClawMotorStart();
     } else if (this.phase === 'aim') {
       // While aiming, `elapsed` is the grip clock; it restarts to time the drop.
       const locked = this.gripSignal(this.elapsed);
       this.caught = clawCatch(this.x);
       if (this.caught >= 0) this.held = this.rng() * 100 < locked;
       this.phase = 'drop';
+      this.sound.playClawDrop();
       this.elapsed = 0;
     }
   };
 
   update(dt: number): void {
     if (this.phase === 'done' || this.phase === 'ready') return;
+    const previous = this.elapsed;
     this.elapsed += dt;
+    if (this.phase === 'drop') {
+      if (previous < GRAB_AT_S && this.elapsed >= GRAB_AT_S) this.sound.playClawGrab();
+      if (this.elapsed >= RAISED_AT_S) this.sound.playClawMotorStop();
+    }
     if (this.phase === 'aim') {
       const dir = Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA'));
       this.rail = Math.max(55, Math.min(425, this.rail + dir * dt * 180));
@@ -86,6 +98,7 @@ export class ClawMachineMinigame implements MinigameController {
       this.frame?.setPrimaryStat(Math.round(this.gripSignal(this.elapsed)) + '%');
     } else if (this.elapsed >= 1.6) {
       this.phase = 'done';
+      this.sound.playClawMotorStop();
       this.onComplete(this.held);
       return;
     }
@@ -100,6 +113,7 @@ export class ClawMachineMinigame implements MinigameController {
 
   forceEnd(): MinigameResult {
     this.phase = 'done';
+    this.sound.playClawMotorStop();
     return { baseTickets: 0, completedNaturally: false };
   }
 
@@ -125,8 +139,8 @@ export class ClawMachineMinigame implements MinigameController {
       ctx.fill();
     };
     const dropping = this.phase === 'drop';
-    const lifting = dropping && this.elapsed >= 0.6;
-    const depth = dropping ? Math.min(1, this.elapsed / 0.6, Math.max(0, (1.3 - this.elapsed) / 0.6)) : 0;
+    const lifting = dropping && this.elapsed >= GRAB_AT_S;
+    const depth = dropping ? Math.min(1, this.elapsed / GRAB_AT_S, Math.max(0, (RAISED_AT_S - this.elapsed) / GRAB_AT_S)) : 0;
     const y = 70 + depth * 218;
     // A weak grip loses the capsule 1.0s into the drop; it falls back to rest.
     const slipped = dropping && this.caught >= 0 && !this.held && this.elapsed >= 1;

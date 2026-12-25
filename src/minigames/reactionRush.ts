@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -46,6 +47,7 @@ function clamp(value: number, min: number, max: number): number {
  * 1-life Reaction Rush timing-bar arcade minigame mounted inside ArcadeFrame.
  */
 export class ReactionRushMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -82,6 +84,7 @@ export class ReactionRushMinigame implements MinigameController {
       if (isSpace) {
         event.preventDefault();
         this.started = true;
+        this.sound.playRoundStart();
         this.render();
       }
       return;
@@ -117,7 +120,8 @@ export class ReactionRushMinigame implements MinigameController {
     this.evaluateStrike();
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
   }
 
@@ -274,6 +278,8 @@ export class ReactionRushMinigame implements MinigameController {
       const earned = HIT_TICKETS + (isPerfect ? PERFECT_BONUS_TICKETS : 0);
 
       this.hits += 1;
+      this.sound.playCorrect();
+      this.sound.playRoundStart();
       if (isPerfect) this.perfects += 1;
       this.baseTickets += earned;
       this.round += 1;
@@ -294,6 +300,7 @@ export class ReactionRushMinigame implements MinigameController {
       this.syncHeader();
       this.render();
     } else {
+      this.sound.playWrong();
       this.flashTimer = 0.35;
       this.flashColor = '#ef4444';
       this.spawnBurst(cursorX, trackMidY, '#ef4444', 18);

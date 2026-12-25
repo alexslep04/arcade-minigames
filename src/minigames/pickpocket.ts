@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import type { NpcPocket } from '../sim/types';
 import { pickpocketZones } from '../sim/crime';
 import type { MinigameController } from './types';
@@ -16,9 +17,14 @@ export class PickpocketMinigame implements MinigameController {
   private marker?: HTMLElement;
   private travel = 0;
   private position = 0;
+  private zone = 0;
   private readonly layout;
 
-  constructor(private readonly options: Options, private readonly finish: (percent: number | null) => void) {
+  constructor(
+    private readonly sound: SoundManager,
+    private readonly options: Options,
+    private readonly finish: (percent: number | null) => void,
+  ) {
     this.layout = pickpocketZones(options.distracted, options.stickyFingersLevel);
   }
 
@@ -52,6 +58,7 @@ export class PickpocketMinigame implements MinigameController {
     root.append(panel);
     container.append(root);
     this.travel = 0;
+    this.zone = 0;
     this.update(0);
     doc.defaultView?.addEventListener('keydown', this.down);
   }
@@ -61,12 +68,19 @@ export class PickpocketMinigame implements MinigameController {
     this.travel = (this.travel + dt * this.layout.markerSpeed) % 200;
     this.position = Math.min(this.travel, 200 - this.travel);
     this.marker.style.left = this.position + '%';
+    const zone = this.layout.zones.findIndex(({ end }) => this.position < end);
+    if (zone >= 0 && zone !== this.zone) {
+      this.zone = zone;
+      this.sound.playLiftTick();
+    }
   }
 
   private down = (event: KeyboardEvent) => {
     if (!this.root || event.repeat || event.code !== 'Space') return;
     event.preventDefault();
     const prize = this.layout.zones.find(zone => this.position < zone.end)?.prize ?? 0;
+    if (prize > 0) this.sound.playCoinInsert();
+    else this.sound.playFumble();
     this.unmount();
     this.finish(prize);
   };

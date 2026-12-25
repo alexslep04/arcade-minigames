@@ -241,20 +241,20 @@ const MINIGAME_FACTORIES: Record<MachineId, MinigameFactory> = {
     new StackAttackMinigame(sound, onComplete),
   laser_dodge: (sound, onComplete) => new LaserDodgeMinigame(sound, onComplete),
   pong_blitz: (sound, onComplete) => new PongBlitzMinigame(sound, onComplete),
-  asteroids: (_sound, onComplete) => new AsteroidsMinigame(onComplete),
-  flappy_neon: (_sound, onComplete) => new FlappyNeonMinigame(onComplete),
-  pac_maze: (_sound, onComplete) => new PacMazeMinigame(onComplete),
-  crossy_lane: (_sound, onComplete) => new CrossyLaneMinigame(onComplete),
-  missile_command: (_sound, onComplete) =>
-    new MissileCommandMinigame(onComplete),
-  reaction_rush: (_sound, onComplete) => new ReactionRushMinigame(onComplete),
-  dino_runner: (_sound, onComplete) => new DinoRunnerMinigame(onComplete),
-  memory_matrix: (_sound, onComplete) => new MemoryMatrixMinigame(onComplete),
-  target_gallery: (_sound, onComplete) => new TargetGalleryMinigame(onComplete),
-  rhythm_beat: (_sound, onComplete) => new RhythmBeatMinigame(onComplete),
-  pinball_blitz: (_sound, onComplete) => new PinballBlitzMinigame(onComplete),
-  air_hockey: (_sound, onComplete) => new AirHockeyMinigame(onComplete),
-  centipede_zap: (_sound, onComplete) => new CentipedeZapMinigame(onComplete),
+  asteroids: (sound, onComplete) => new AsteroidsMinigame(sound, onComplete),
+  flappy_neon: (sound, onComplete) => new FlappyNeonMinigame(sound, onComplete),
+  pac_maze: (sound, onComplete) => new PacMazeMinigame(sound, onComplete),
+  crossy_lane: (sound, onComplete) => new CrossyLaneMinigame(sound, onComplete),
+  missile_command: (sound, onComplete) =>
+    new MissileCommandMinigame(sound, onComplete),
+  reaction_rush: (sound, onComplete) => new ReactionRushMinigame(sound, onComplete),
+  dino_runner: (sound, onComplete) => new DinoRunnerMinigame(sound, onComplete),
+  memory_matrix: (sound, onComplete) => new MemoryMatrixMinigame(sound, onComplete),
+  target_gallery: (sound, onComplete) => new TargetGalleryMinigame(sound, onComplete),
+  rhythm_beat: (sound, onComplete) => new RhythmBeatMinigame(sound, onComplete),
+  pinball_blitz: (sound, onComplete) => new PinballBlitzMinigame(sound, onComplete),
+  air_hockey: (sound, onComplete) => new AirHockeyMinigame(sound, onComplete),
+  centipede_zap: (sound, onComplete) => new CentipedeZapMinigame(sound, onComplete),
 };
 
 function createMinigame(
@@ -1082,7 +1082,6 @@ async function bootstrap(): Promise<void> {
     if (outcome.alertGuards) guards?.alert(eye);
     if (outcome.busted) {
       npcManager?.turnToward(npcId, eye);
-      sound.playLose();
       hud.showToast('BUSTED! "HEY! THIEF!" Your outfit is now Wanted by Security.', 4500);
       return;
     }
@@ -1093,7 +1092,6 @@ async function bootstrap(): Promise<void> {
       sound.playLose();
       hud.showToast(`Lifted ${loot}... but someone saw you! Security has your description.`, 4500);
     } else {
-      sound.playCoinInsert();
       hud.showToast(`Lifted ${loot} without a trace.`, 3000);
     }
   };
@@ -1107,6 +1105,7 @@ async function bootstrap(): Promise<void> {
       'pickpocket',
       null,
       (finish) => new PickpocketMinigame(
+        sound,
         { pocket, distracted, stickyFingersLevel: state.upgrades.sticky_fingers },
         finish,
       ),
@@ -2349,7 +2348,7 @@ async function bootstrap(): Promise<void> {
         'claw_machine',
         false,
         (finish) => {
-          const game = new ClawMachineMinigame((grabbed) => {
+          const game = new ClawMachineMinigame(sound, (grabbed) => {
             forfeited = !grabbed && !inUpdate;
             finish(grabbed);
           }, Math.random);

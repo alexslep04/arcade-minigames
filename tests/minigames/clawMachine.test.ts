@@ -3,6 +3,7 @@ import { clawCatch, createGripSignal, ClawMachineMinigame } from '../../src/mini
 import { BoxGeometry, Mesh, PerspectiveCamera } from 'three';
 import { createInitialState } from '../../src/sim/engine';
 import { InteractableManager } from '../../src/world/interactables';
+import { mockSound } from './sfxHarness';
 
 const hud = vi.hoisted(() => ({ stat: vi.fn(), ctx: undefined as unknown }));
 
@@ -36,7 +37,7 @@ function play(roll = 0.5, grip = 80) {
   const view = new EventTarget();
   const done = vi.fn();
   const rng = vi.fn(() => roll);
-  const game = new ClawMachineMinigame(done, rng, () => grip);
+  const game = new ClawMachineMinigame(mockSound(), done, rng, () => grip);
   game.mount({ ownerDocument: { defaultView: view } } as unknown as HTMLElement);
   const press = (code: string, repeat = false) =>
     view.dispatchEvent(Object.assign(new Event('keydown'), { code, repeat }));
@@ -97,7 +98,7 @@ describe('Prize Claw', () => {
     hud.stat.mockClear();
     const view = new EventTarget();
     const signal = vi.fn(() => 80);
-    const game = new ClawMachineMinigame(vi.fn(), () => 0.5, signal);
+    const game = new ClawMachineMinigame(mockSound(), vi.fn(), () => 0.5, signal);
     game.mount({ ownerDocument: { defaultView: view } } as unknown as HTMLElement);
     game.update(3);
     expect(signal).not.toHaveBeenCalled();

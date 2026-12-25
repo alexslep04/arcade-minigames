@@ -1,3 +1,4 @@
+import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
 import type { MinigameController, MinigameResult } from './types';
 
@@ -38,6 +39,7 @@ function clamp(value: number, min: number, max: number): number {
  * surviving all 45s awards a +15 shutout bonus.
  */
 export class AirHockeyMinigame implements MinigameController {
+  private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
   private frame: ArcadeFrame | null = null;
@@ -163,7 +165,8 @@ export class AirHockeyMinigame implements MinigameController {
     );
   };
 
-  constructor(onFinish: (result: MinigameResult) => void) {
+  constructor(sound: SoundManager, onFinish: (result: MinigameResult) => void) {
+    this.sound = sound;
     this.onFinish = onFinish;
   }
 
@@ -426,6 +429,7 @@ export class AirHockeyMinigame implements MinigameController {
             BOARD_HEIGHT - RINK_MARGIN - PUCK_RADIUS,
           );
 
+      this.sound.playPaddleHit(clamp(-relVn / MAX_PUCK_SPEED, 0, 1));
       this.puckVx -= 1.85 * relVn * nx;
       this.puckVy -= 1.85 * relVn * ny;
       this.puckVx += mvx * 0.35;
@@ -483,9 +487,11 @@ export class AirHockeyMinigame implements MinigameController {
     if (this.puckX - PUCK_RADIUS < RINK_MARGIN) {
       this.puckX = RINK_MARGIN + PUCK_RADIUS;
       this.puckVx = Math.abs(this.puckVx) * 0.94;
+      this.sound.playPuckWall();
     } else if (this.puckX + PUCK_RADIUS > BOARD_WIDTH - RINK_MARGIN) {
       this.puckX = BOARD_WIDTH - RINK_MARGIN - PUCK_RADIUS;
       this.puckVx = -Math.abs(this.puckVx) * 0.94;
+      this.sound.playPuckWall();
     }
 
     const inGoalMouth =
@@ -497,6 +503,7 @@ export class AirHockeyMinigame implements MinigameController {
       if (inGoalMouth) {
         if (this.puckY < RINK_MARGIN - 4) {
           this.goalsScored += 1;
+          this.sound.playGoalFor();
           this.baseTickets += GOAL_TICKETS;
           this.goalFlashTimer = 0.45;
           this.spawnSparks(this.puckX, RINK_MARGIN, '#06b6d4', 14);
@@ -506,6 +513,7 @@ export class AirHockeyMinigame implements MinigameController {
       } else {
         this.puckY = RINK_MARGIN + PUCK_RADIUS;
         this.puckVy = Math.abs(this.puckVy) * 0.94;
+        this.sound.playPuckWall();
       }
     }
 
@@ -514,6 +522,7 @@ export class AirHockeyMinigame implements MinigameController {
       if (inGoalMouth) {
         if (this.puckY > BOARD_HEIGHT - RINK_MARGIN + 4) {
           this.concededGoal = true;
+          this.sound.playGoalAgainst();
           this.spawnSparks(this.puckX, BOARD_HEIGHT - RINK_MARGIN, '#ef4444', 16);
           this.triggerGameOver(true);
           return;
@@ -521,6 +530,7 @@ export class AirHockeyMinigame implements MinigameController {
       } else {
         this.puckY = BOARD_HEIGHT - RINK_MARGIN - PUCK_RADIUS;
         this.puckVy = -Math.abs(this.puckVy) * 0.94;
+        this.sound.playPuckWall();
       }
     }
 
