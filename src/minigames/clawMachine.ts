@@ -8,6 +8,9 @@ const center = (index: number) => 60 + index * 120;
 export const CLAW_CAPSULE_RADIUS_PX = 32;
 export const CLAW_SWING_PX = 40;
 export const CLAW_SWING_PERIOD_S = 1.4;
+/** Seconds of aiming with neither A nor D held before the motor hum fades, and how long the fade takes. */
+export const CLAW_HUM_IDLE_FADE_AFTER_S = 3;
+export const CLAW_HUM_IDLE_FADE_OUT_S = 0.5;
 /** Seconds into the drop when the claw closes, and when it is back up. */
 const GRAB_AT_S = 0.6;
 const RAISED_AT_S = 1.3;
@@ -36,6 +39,8 @@ export class ClawMachineMinigame implements MinigameController {
   private keys = new Set<string>();
   private rail = 240;
   private elapsed = 0;
+  /** Seconds of aiming since A or D was last held. */
+  private idle = 0;
   private x = 240;
   private caught = -1;
   private held = false;
@@ -69,7 +74,8 @@ export class ClawMachineMinigame implements MinigameController {
   /** A hidden page gets no updates, so the hum must not keep running there. */
   private visibility = () => {
     if (this.doc?.visibilityState === 'hidden') this.sound.playClawMotorStop();
-    else if (this.phase === 'aim' || (this.phase === 'drop' && this.elapsed < RAISED_AT_S)) {
+    else if ((this.phase === 'aim' && this.idle < CLAW_HUM_IDLE_FADE_AFTER_S) ||
+      (this.phase === 'drop' && this.elapsed < RAISED_AT_S)) {
       this.sound.playClawMotorStart();
     }
   };
@@ -88,6 +94,7 @@ export class ClawMachineMinigame implements MinigameController {
       this.caught = clawCatch(this.x);
       if (this.caught >= 0) this.held = this.rng() * 100 < locked;
       this.phase = 'drop';
+      this.sound.playClawMotorStart(); // The hum may have faded while idle.
       this.sound.playClawDrop();
       this.elapsed = 0;
     }
@@ -102,6 +109,7 @@ export class ClawMachineMinigame implements MinigameController {
       if (this.elapsed >= RAISED_AT_S) this.sound.playClawMotorStop();
     }
     if (this.phase === 'aim') {
+      this.updateIdleHum(dt);
       const dir = Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA'));
       this.rail = Math.max(55, Math.min(425, this.rail + dir * dt * 180));
       this.x = this.rail + CLAW_SWING_PX * Math.sin(2 * Math.PI * this.elapsed / CLAW_SWING_PERIOD_S);
@@ -113,6 +121,20 @@ export class ClawMachineMinigame implements MinigameController {
       return;
     }
     this.draw();
+  }
+
+  /** Fades the hum once the claw has been left alone, and brings it back on A or D. */
+  private updateIdleHum(dt: number): void {
+    if (this.keys.size > 0) {
+      this.idle = 0;
+      this.sound.playClawMotorStart(); // Does nothing while the hum is running.
+      return;
+    }
+    const wasRunning = this.idle < CLAW_HUM_IDLE_FADE_AFTER_S;
+    this.idle += dt;
+    if (wasRunning && this.idle >= CLAW_HUM_IDLE_FADE_AFTER_S) {
+      this.sound.playClawMotorStop(CLAW_HUM_IDLE_FADE_OUT_S);
+    }
   }
 
   handleEscape(): void {

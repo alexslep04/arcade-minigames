@@ -1,9 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { clawCatch, createGripSignal, ClawMachineMinigame } from '../../src/minigames/clawMachine';
+import {
+  CLAW_HUM_IDLE_FADE_AFTER_S,
+  CLAW_HUM_IDLE_FADE_OUT_S,
+  clawCatch,
+  createGripSignal,
+  ClawMachineMinigame,
+} from '../../src/minigames/clawMachine';
 import { BoxGeometry, Mesh, PerspectiveCamera } from 'three';
 import { createInitialState } from '../../src/sim/engine';
 import { InteractableManager } from '../../src/world/interactables';
-import { mockSound } from './sfxHarness';
+import { mockSound, mountEnv } from './sfxHarness';
 
 const hud = vi.hoisted(() => ({ stat: vi.fn(), ctx: undefined as unknown }));
 
@@ -195,5 +201,82 @@ describe('Prize Claw', () => {
     b.game.unmount();
     b.game.update(2);
     expect(b.done).not.toHaveBeenCalled();
+  });
+});
+
+describe('Prize Claw motor hum', () => {
+  /** A claw being aimed, with its hum running. */
+  function aiming() {
+    const sound = mockSound();
+    const env = mountEnv();
+    const game = new ClawMachineMinigame(sound, vi.fn(), () => 0.5, () => 80);
+    game.mount(env.container);
+    env.press('Space');
+    expect(sound.playClawMotorStart).toHaveBeenCalledTimes(1);
+    return { sound, env, game };
+  }
+
+  it('the hum fades after 3 s idle and comes back on A or D', () => {
+    expect([CLAW_HUM_IDLE_FADE_AFTER_S, CLAW_HUM_IDLE_FADE_OUT_S]).toEqual([3, 0.5]);
+    const { sound, env, game } = aiming();
+    let starts = 1;
+    let stops = 0;
+    for (const key of ['KeyD', 'KeyA']) {
+      game.update(2.9);
+      expect(sound.playClawMotorStop).toHaveBeenCalledTimes(stops);
+      game.update(0.2);
+      expect(sound.playClawMotorStop).toHaveBeenCalledTimes(++stops);
+      expect(sound.playClawMotorStop).toHaveBeenLastCalledWith(0.5);
+      game.update(1);
+      expect(sound.playClawMotorStop).toHaveBeenCalledTimes(stops);
+      expect(sound.playClawMotorStart).toHaveBeenCalledTimes(starts);
+
+      env.press(key);
+      game.update(0.016);
+      expect(sound.playClawMotorStart).toHaveBeenCalledTimes(++starts);
+      env.press(key, 'keyup');
+    }
+
+    game.update(3.1);
+    game.handleEscape();
+    game.update(1);
+    // Esc ends the fade at the normal, short ramp.
+    expect(sound.playClawMotorStop).toHaveBeenLastCalledWith();
+    expect(sound.playClawMotorStart).toHaveBeenCalledTimes(starts);
+    game.unmount();
+  });
+
+  it('holding A or D keeps the hum running', () => {
+    const { sound, env, game } = aiming();
+    env.press('KeyA');
+    game.update(2.9);
+    game.update(2.9);
+    env.press('KeyA', 'keyup');
+    game.update(2.9);
+    expect(sound.playClawMotorStop).not.toHaveBeenCalled();
+    game.unmount();
+  });
+
+  it('a hidden page shown again does not restart a faded hum', () => {
+    const { sound, env, game } = aiming();
+    game.update(3.1);
+    env.setVisibility('hidden');
+    env.setVisibility('visible');
+    expect(sound.playClawMotorStart).toHaveBeenCalledTimes(1);
+    game.unmount();
+  });
+
+  it('the drop restarts a faded hum for the descent', () => {
+    const { sound, env, game } = aiming();
+    game.update(3.1);
+    env.press('Space');
+    expect(sound.playClawMotorStart).toHaveBeenCalledTimes(2);
+    expect(sound.playClawMotorStart.mock.invocationCallOrder[1])
+      .toBeLessThan(sound.playClawDrop.mock.invocationCallOrder[0]);
+    // Hidden and shown during the descent, the hum resumes even though the aim had gone idle.
+    env.setVisibility('hidden');
+    env.setVisibility('visible');
+    expect(sound.playClawMotorStart).toHaveBeenCalledTimes(3);
+    game.unmount();
   });
 });

@@ -21,13 +21,18 @@ interface NoiseSpec {
   gain: number;
 }
 
+interface ClawMotorVoice {
+  osc: OscillatorNode;
+  gain: GainNode;
+}
+
 const DEFAULT_VOLUME = 0.5;
 
 /** A single sound of the game set can restart at most this often. */
 export const SFX_MIN_INTERVAL_MS = 40;
 
 const CLAW_MOTOR_HZ = 74;
-const CLAW_MOTOR_GAIN = 0.07;
+export const CLAW_MOTOR_GAIN = 0.0175;
 /** Fade at each end of the hum, so it does not click. */
 const CLAW_MOTOR_RAMP_S = 0.025;
 
@@ -41,7 +46,9 @@ export class SoundManager {
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private readonly lastPlayed = new Map<string, number>();
-  private motor: { osc: OscillatorNode; gain: GainNode } | null = null;
+  private motor: ClawMotorVoice | null = null;
+  /** The last hum told to stop, which is silent at `silentAt` on the audio clock. */
+  private fadingMotor: (ClawMotorVoice & { silentAt: number }) | null = null;
 
   /**
    * Lazily initializes the AudioContext and resumes it if suspended.
@@ -313,6 +320,7 @@ export class SoundManager {
     if (this.motor) return;
     const audio = this.ensureContext();
     if (!audio) return;
+    this.playClawMotorStop(); // Cuts short a hum still fading out, so two never overlap.
     const osc = audio.ctx.createOscillator();
     const gain = audio.ctx.createGain();
     osc.type = 'sawtooth';
@@ -326,28 +334,34 @@ export class SoundManager {
     this.motor = { osc, gain };
   }
 
-  playClawMotorStop(): void {
-    if (!this.motor || !this.ctx) return;
-    const { osc, gain } = this.motor;
-    this.motor = null;
+  /** Fades the hum out over `fadeSeconds`. Stopping again can only shorten a fade. */
+  playClawMotorStop(fadeSeconds: number = CLAW_MOTOR_RAMP_S): void {
+    if (!this.ctx) return;
     const now = this.ctx.currentTime;
+    const silentAt = now + fadeSeconds;
+    const fading = this.fadingMotor && silentAt < this.fadingMotor.silentAt ? this.fadingMotor : null;
+    const voice = this.motor ?? fading;
+    if (!voice) return;
+    const { osc, gain } = voice;
+    this.motor = null;
+    this.fadingMotor = { osc, gain, silentAt };
     gain.gain.cancelScheduledValues(now);
     gain.gain.setValueAtTime(gain.gain.value, now);
-    gain.gain.linearRampToValueAtTime(0.0001, now + CLAW_MOTOR_RAMP_S);
+    gain.gain.linearRampToValueAtTime(0.0001, silentAt);
     osc.onended = () => gain.disconnect();
-    osc.stop(now + CLAW_MOTOR_RAMP_S);
+    osc.stop(silentAt);
   }
 
   playClawDrop(): void {
     this.playLimited('clawDrop', [
-      { type: 'triangle', startFreq: 700, endFreq: 180, duration: 0.4, gain: 0.16, ramp: 'linear' },
+      { type: 'triangle', startFreq: 700, endFreq: 180, duration: 0.4, gain: 0.08, ramp: 'linear' },
     ]);
   }
 
   playClawGrab(): void {
     this.playLimited('clawGrab', [
-      { type: 'square', startFreq: 190, duration: 0.05, gain: 0.16 },
-      { type: 'square', startFreq: 250, delay: 0.06, duration: 0.07, gain: 0.16 },
+      { type: 'square', startFreq: 190, duration: 0.05, gain: 0.08 },
+      { type: 'square', startFreq: 250, delay: 0.06, duration: 0.07, gain: 0.08 },
     ]);
   }
 

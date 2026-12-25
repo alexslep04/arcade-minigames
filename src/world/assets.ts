@@ -3132,10 +3132,12 @@ function buildManagerNpc(): THREE.Group {
   }
 
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.3), skinMat);
+  head.name = 'head';
   head.position.set(0, 1.52, 0);
   group.add(head);
 
-  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.32), hairMat);
+  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.34), hairMat);
+  hair.name = 'hair';
   hair.position.set(0, 1.66, -0.01);
   group.add(hair);
 
@@ -3454,6 +3456,7 @@ export function buildHumanoid(look: HumanoidLook): THREE.Group {
       new THREE.BoxGeometry(0.32, 0.11, 0.3),
       hatMat,
     );
+    capCrown.name = 'hat_crown';
     if (tintable) capCrown.userData.tintRole = 'hat';
     capCrown.position.set(0, 1.63, 0);
     group.add(capCrown);
@@ -3469,6 +3472,7 @@ export function buildHumanoid(look: HumanoidLook): THREE.Group {
     const cap = new THREE.Group();
     cap.name = 'security_cap';
     const crown = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.12, 0.31), hatMat);
+    crown.name = 'hat_crown';
     crown.position.set(0, 1.64, 0);
     const brim = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, 0.16), hatMat);
     brim.position.set(0, 1.59, 0.2);
@@ -3956,14 +3960,16 @@ function buildBartenderNpc(): THREE.Group {
     new THREE.BoxGeometry(0.32, 0.32, 0.3),
     skinMat,
   );
+  head.name = 'head';
   head.position.set(0, 1.48, 0);
   group.add(head);
 
   // Hair & handlebar mustache
   const hair = new THREE.Mesh(
-    new THREE.BoxGeometry(0.34, 0.11, 0.32),
+    new THREE.BoxGeometry(0.34, 0.11, 0.34),
     hairMat,
   );
+  hair.name = 'hair';
   hair.position.set(0, 1.66, -0.01);
   group.add(hair);
 

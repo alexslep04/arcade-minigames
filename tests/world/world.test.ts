@@ -2640,6 +2640,24 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
+  it('the manager counter has no desk monitor', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { scene } = await buildArcade();
+      const at = new THREE.Vector3();
+      const monitors: THREE.Object3D[] = [];
+      scene.traverse((o) => {
+        if (!(o instanceof THREE.Mesh) || !(o.geometry instanceof THREE.BoxGeometry)) return;
+        const { width, height, depth } = o.geometry.parameters;
+        if (width !== 0.46 || height !== 0.32 || depth !== 0.08) return;
+        if (o.getWorldPosition(at).distanceTo(new THREE.Vector3(-7.05, 1.3, -16)) < 0.5) monitors.push(o);
+      });
+      expect(monitors).toHaveLength(0);
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
   it('aims spill and glass prompts through the crosshair', async () => {
     const mockDoc = createMock2dDocument();
     try {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SFX_MIN_INTERVAL_MS, SoundManager } from '../../src/audio/sfx';
+import { CLAW_MOTOR_GAIN, SFX_MIN_INTERVAL_MS, SoundManager } from '../../src/audio/sfx';
 
 describe('SoundManager', () => {
   afterEach(() => {
@@ -344,6 +344,81 @@ describe('SoundManager game sound set', () => {
     expect(envelope.disconnect).not.toHaveBeenCalled();
     (motor as unknown as { onended: () => void }).onended();
     expect(envelope.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('the claw motor hum plays at a quarter of its old level', () => {
+    const audio = stubAudio();
+    new SoundManager().playClawMotorStart();
+    const envelope = audio.gains[audio.gains.length - 1];
+    expect(envelope.gain.linearRampToValueAtTime.mock.calls[0][0]).toBe(0.0175);
+    expect(CLAW_MOTOR_GAIN).toBe(0.0175);
+  });
+
+  it('playClawMotorStop fades over the time it is given', () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    sfx.playClawMotorStart();
+    const envelope = audio.gains[audio.gains.length - 1];
+    audio.clock.currentTime = 2;
+    sfx.playClawMotorStop(0.5);
+    expect(envelope.gain.linearRampToValueAtTime.mock.calls[1]).toEqual([0.0001, 2.5]);
+    expect(audio.oscillators[0].stop.mock.calls[0][0]).toBeGreaterThanOrEqual(2.5);
+  });
+
+  it('a second stop cuts a long claw motor fade short, and never lengthens one', () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    sfx.playClawMotorStart();
+    const [motor] = audio.oscillators;
+    audio.clock.currentTime = 2;
+    sfx.playClawMotorStop(0.5);
+    audio.clock.currentTime = 2.1;
+    sfx.playClawMotorStop();
+    expect(motor.stop).toHaveBeenCalledTimes(2);
+    expect(motor.stop.mock.calls[1][0]).toBeCloseTo(2.125);
+
+    sfx.playClawMotorStop(0.5);
+    audio.clock.currentTime = 3;
+    sfx.playClawMotorStop();
+    expect(motor.stop).toHaveBeenCalledTimes(2);
+  });
+
+  it('restarting the claw motor during a fade cuts the old hum short', () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    sfx.playClawMotorStart();
+    audio.clock.currentTime = 2;
+    sfx.playClawMotorStop(0.5);
+    audio.clock.currentTime = 2.1;
+    sfx.playClawMotorStart();
+    const [old, current] = audio.oscillators;
+    expect(old.stop.mock.calls[1][0]).toBeCloseTo(2.125);
+    expect(current.stop).not.toHaveBeenCalled();
+    sfx.playClawMotorStop();
+    expect(current.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('no claw sound is louder than the other games\' sounds', () => {
+    /** The loudest level any voice of `play` reaches; the first gain is the master. */
+    const peakGain = (play: (sfx: SoundManager) => void) => {
+      const audio = stubAudio();
+      play(new SoundManager());
+      return Math.max(...audio.gains.slice(1).flatMap(({ gain }) => [
+        ...gain.setValueAtTime.mock.calls,
+        ...gain.linearRampToValueAtTime.mock.calls,
+        ...gain.exponentialRampToValueAtTime.mock.calls,
+      ].map(([level]) => level as number)));
+    };
+    const drop = peakGain((sfx) => sfx.playClawDrop());
+    const grab = peakGain((sfx) => sfx.playClawGrab());
+    const hum = peakGain((sfx) => sfx.playClawMotorStart());
+    expect([drop, grab, hum]).toEqual([0.08, 0.08, 0.0175]);
+
+    const others = ONE_SHOTS.filter((method) => !method.startsWith('playClaw'))
+      .map((method) => peakGain((sfx) => sfx[method]()))
+      .sort((a, b) => a - b);
+    const median = others[Math.floor(others.length / 2)];
+    for (const level of [drop, grab, hum]) expect(level).toBeLessThanOrEqual(median);
   });
 
   it('playLose can be scheduled later on the audio clock', () => {

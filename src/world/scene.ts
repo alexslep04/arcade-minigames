@@ -2413,18 +2413,6 @@ export class ArcadeWorld {
     addManagerCounterWall(mbMinX, mbCenterZ, counterT, mbDepth, boothNeonPink);
     addManagerCounterWall(mbMaxX, mbCenterZ, counterT, mbDepth, boothNeonPink);
 
-    // Manager desk POS monitor off to the East side of the front counter (keeps Manager unobstructed)
-    const deskMonitor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.32, 0.08),
-      new THREE.MeshStandardMaterial({
-        color: 0x10182b,
-        roughness: 0.3,
-        metalness: 0.5,
-      }),
-    );
-    deskMonitor.position.set(mbMaxX - 0.85, counterH + 0.24, mbMinZ);
-    scene.add(deskMonitor);
-
     // Job Board on the lobby divider's north face behind the manager, centred
     // on him, bottom edge 2.0 m so his body never blocks the aim from the counter.
     const jobBoardFace = new JobBoardFace();
