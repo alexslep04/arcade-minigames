@@ -145,7 +145,11 @@ describe('held item', () => {
     expect(handsFullReason(coins, playerId)).toBe('Hand the coins to the manager first');
     const glass = pick(shift(), 'job_4');
     expect(heldItem(glass, playerId)).toEqual({ kind: 'glasses', jobId: 'job_4', count: 1 });
-    expect(handsFullReason(glass, playerId)).toBe('Return the glasses first');
+    // The tray refuses a part set, so only a full one is sent there.
+    expect(handsFullReason(glass, playerId)).toBe('Finish collecting the glasses first');
+    const two = pick(glass, 'job_4');
+    expect(handsFullReason(two, playerId)).toBe('Finish collecting the glasses first');
+    expect(handsFullReason(pick(two, 'job_4'), playerId)).toBe('Return the glasses first');
   });
 
   it('glasses need empty hands and block tools and a second set', () => {

@@ -391,6 +391,9 @@ body {
   font-size: 13px;
   font-weight: 700;
   text-align: center;
+  /* Two even lines, clear of the toasts on the right at 1280px. */
+  max-width: 540px;
+  text-wrap: balance;
   box-shadow: 0 0 18px rgba(248, 113, 113, 0.35);
 }
 
@@ -2460,7 +2463,8 @@ body {
 .stealth-panel .inventory-equip[disabled] { opacity: 0.55; border-style: dashed; }
 .inventory-hint { flex-basis: 100%; color: #bbc4dc; font-size: 12px; }
 
-/* Your locker: carried beside stored */
+/* Your locker: carried beside stored, wide enough for a wallet and its button on one line */
+.locker-panel { width: min(94vw, 660px); }
 .locker-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
 .locker-columns > .inventory-section { align-content: start; }
 
@@ -2484,6 +2488,8 @@ body {
 .fence-overlay { align-items: start; padding-top: 16dvh; }
 .fence-panel { width: min(92vw, 430px); max-height: 80dvh; }
 .fence-panel .inventory-row { min-height: 38px; }
+/* Room for the most rows shown so far: 38px each, 6px gaps, 20px padding and 2px border. */
+.fence-rows { align-content: start; min-height: calc(var(--fence-rows, 0) * 44px + 16px); }
 .fence-panel p { margin: 0; }
 .fence-line { text-align: center; font-style: italic; }
 .fence-line.is-refusal { color: #ff94a5; font-style: normal; font-weight: 700; }

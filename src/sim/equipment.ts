@@ -3,6 +3,7 @@
  * each action needs, and the take/return actions. Pure; plugs into `dispatch`
  * like jobs.ts.
  */
+import { GLASSES_PER_JOB } from './config';
 import type { Action, GameState, HeldItem, PlayerId, PlayerState, StaffState, ToolId } from './types';
 
 export const TOOL_IDS: readonly ToolId[] = ['cabinetKey', 'toolkit', 'mop', 'skimmer'];
@@ -58,7 +59,10 @@ export function heldItem(state: GameState, playerId: PlayerId): HeldItem | null 
 export function handsFullReason(state: GameState, playerId: PlayerId): string | null {
   const item = heldItem(state, playerId);
   if (!item) return null;
-  if (item.kind === 'glasses') return 'Return the glasses first';
+  if (item.kind === 'glasses') {
+    // The tray takes only a full set.
+    return item.count < GLASSES_PER_JOB ? 'Finish collecting the glasses first' : 'Return the glasses first';
+  }
   return item.coinCents > 0
     ? 'Hand the coins to the manager first'
     : `Put back the ${TOOL_LABELS[item.tool]} first`;

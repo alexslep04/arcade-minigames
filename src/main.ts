@@ -140,6 +140,7 @@ import {
   panelTargetFor,
   tamperOutcome,
   tamperSuccessToast,
+  type ClockOutWarnedAt,
   type StealthOverlay,
 } from './stealthFlow';
 import {
@@ -756,8 +757,8 @@ async function bootstrap(): Promise<void> {
     scavengeActions.cancel();
   };
   let lastGuardShoutAt = -Infinity;
-  /** When the manager last warned about clocking out with equipment still out (null: not armed). */
-  let clockOutWarnedAt: number | null = null;
+  /** The manager's last clock-out warning, about equipment still out or the run ending (null: not armed). */
+  let clockOutWarnedAt: ClockOutWarnedAt | null = null;
 
   let wasPointerLocked = false;
   let suppressNextPointerLock = false;
@@ -1347,7 +1348,7 @@ async function bootstrap(): Promise<void> {
     if (refuseBusyCabinet(hitId)) return;
     const staff = state.players[LOCAL_PLAYER_ID]?.staff;
     if (!staff) return;
-    // No Cabinet Key and no Override Card: the panel stays shut (and nothing plays).
+    // No panel tool (Cabinet Key, Toolkit or Skimmer) and no Override Card: the panel stays shut (and nothing plays).
     if (panelHoldOutcome(staff) === 'no-access') {
       sound.playLose();
       hud.showToast(PANEL_NO_ACCESS_TOAST, 3500);
@@ -2543,10 +2544,11 @@ async function bootstrap(): Promise<void> {
           const player = state.players[LOCAL_PLAYER_ID];
           const confirm = clockOutConfirm(
             finedEquipment(state.tickets, state.quota, player),
+            state.tickets < state.quota,
             clockOutWarnedAt,
             performance.now(),
           );
-          clockOutWarnedAt = confirm.warnedAtMs;
+          clockOutWarnedAt = confirm.warnedAt;
           if (confirm.warning) {
             sound.playUiClick();
             hud.showToast(formatPrompt(confirm.warning, keyBindings), 5000);

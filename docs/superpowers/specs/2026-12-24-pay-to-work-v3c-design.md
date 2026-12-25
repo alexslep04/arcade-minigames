@@ -1,7 +1,7 @@
 # Pay to Work — V3C Design: Scavenging, the Fence & Staff Changes
 
 **Date:** 2026-12-24
-**Status:** Scavenging and fence approved (2026-12-24); staff changes in §3.6 awaiting review
+**Status:** Approved (2026-12-24): scavenging, the fence and the staff changes in §3.6
 **Depends on:** V3B2 (tools, prompts, owned-only Inventory, Token Tap lounge). The branch is stacked on `2026-12-24-pay-to-work-v3b2`.
 **Series:** V3A → V3B → **V3C (this)** → V3D Back of House
 **Revised by V3B2** ([design](2026-12-24-pay-to-work-v3b2-design.md)): starting cash is restored, not halved. The Inventory shows only what you carry, and Pockets follows a new Tools section and is hidden when empty. The fence does not buy the Skimmer. An Override Card alone now opens a cabinet panel. Series: V3A → V3B → V3B2 → V3C → V3D.

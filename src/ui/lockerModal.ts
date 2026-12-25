@@ -68,10 +68,11 @@ export class LockerModal {
       };
 
       const columns = el('div', 'locker-columns');
-      columns.append(
-        column('Carrying', 'store', next.carrying),
-        column('In Your Locker', 'take', next.stored),
-      );
+      // Carrying first: the columns fill `moves` in the order they are built.
+      const carrying = column('Carrying', 'store', next.carrying);
+      const stored = column('In Your Locker', 'take', next.stored);
+      if (next.storedToolNote) stored.append(el('small', 'inventory-hint', next.storedToolNote));
+      columns.append(carrying, stored);
       const title = el('strong', undefined, 'Your Locker');
       const note = next.empty
         ? [el('p', 'inventory-hint', 'You are carrying nothing and your locker is empty.')]

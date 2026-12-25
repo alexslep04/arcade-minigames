@@ -3,6 +3,7 @@ import { DISGUISES } from '../sim/wardrobe';
 import { EVENTS, MACHINES, SHIFT_DURATION_SECONDS } from '../sim/config';
 import { isBankrupt } from '../sim/engine';
 import type { EventId, GameState, MachineId, PlayerId } from '../sim/types';
+import { OUT_OF_FUNDS_BANNER } from '../stealthFlow';
 import type { StaminaState } from '../world/stamina';
 import { buildToolbarView } from './toolbarModel';
 
@@ -220,8 +221,7 @@ export class HudView {
 
     const bankruptBanner = doc.createElement('div');
     bankruptBanner.className = 'hud-bankrupt-banner is-hidden';
-    bankruptBanner.textContent =
-      'OUT OF FUNDS — Report to the Manager behind the counter to clock out.';
+    bankruptBanner.textContent = OUT_OF_FUNDS_BANNER;
 
     const objective = doc.createElement('div');
     objective.className = 'hud-objective is-hidden';

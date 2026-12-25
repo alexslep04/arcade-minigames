@@ -1049,7 +1049,7 @@ export class InteractableManager {
     if (isBankrupt(state, playerId)) {
       return {
         id,
-        prompt: '[E] Clock Out — Out of Funds',
+        prompt: '[E] Clock Out — Ends Your Run',
         actionable: true,
       };
     }

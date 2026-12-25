@@ -35,6 +35,7 @@ import {
 import { LOCAL_PLAYER_ID, MACHINE_SCORE_PROFILES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, JobType, ShiftJob, TamperAction } from '../../src/sim/types';
+import { DEFAULT_KEY_BINDINGS, formatPrompt } from '../../src/ui/keybinds';
 import { withTool } from '../sim/testHelpers';
 
 describe('createStealthSession', () => {
@@ -441,31 +442,66 @@ describe('jobCompletionToast', () => {
 
 describe('clockOutConfirm (carrying staff equipment)', () => {
   it('clockOutConfirm names carried equipment', () => {
-    expect(clockOutConfirm(['cabinetKey', 'toolkit'], null, 0).warning)
+    expect(clockOutConfirm(['cabinetKey', 'toolkit'], false, null, 0).warning)
       .toBe("Return the Cabinet Key and Toolkit first, or lose $1.00 each from your next shift's starting cash. Press [E] on the manager again to clock out anyway.");
-    expect(clockOutConfirm(['mop'], null, 0).warning)
+    expect(clockOutConfirm(['mop'], false, null, 0).warning)
       .toBe("Return the Mop first, or lose $1.00 from your next shift's starting cash. Press [E] on the manager again to clock out anyway.");
-    expect(clockOutConfirm(['cabinetKey', 'toolkit', 'mop'], null, 0).warning)
+    expect(clockOutConfirm(['cabinetKey', 'toolkit', 'mop'], false, null, 0).warning)
       .toBe("Return the Cabinet Key, Toolkit and Mop first, or lose $1.00 each from your next shift's starting cash. Press [E] on the manager again to clock out anyway.");
   });
 
   it('warns on the first press and arms the confirmation', () => {
-    expect(clockOutConfirm(['toolkit'], null, 1000).warnedAtMs).toBe(1000);
+    expect(clockOutConfirm(['toolkit'], false, null, 1000).warnedAt).toEqual({ reason: 'equipment', ms: 1000 });
   });
 
   it('a second press within 5 s clocks out anyway and disarms', () => {
-    expect(clockOutConfirm(['toolkit'], 1000, 1000 + CLOCK_OUT_CONFIRM_MS))
-      .toEqual({ warning: null, warnedAtMs: null });
+    expect(clockOutConfirm(['toolkit'], false, { reason: 'equipment', ms: 1000 }, 1000 + CLOCK_OUT_CONFIRM_MS))
+      .toEqual({ warning: null, warnedAt: null });
   });
 
   it('warns again, re-armed, on a press after 5 s', () => {
-    const late = clockOutConfirm(['toolkit'], 1000, 1001 + CLOCK_OUT_CONFIRM_MS);
+    const late = clockOutConfirm(['toolkit'], false, { reason: 'equipment', ms: 1000 }, 1001 + CLOCK_OUT_CONFIRM_MS);
     expect(late.warning).not.toBeNull();
-    expect(late.warnedAtMs).toBe(1001 + CLOCK_OUT_CONFIRM_MS);
+    expect(late.warnedAt).toEqual({ reason: 'equipment', ms: 1001 + CLOCK_OUT_CONFIRM_MS });
   });
 
   it('never warns with no equipment', () => {
-    expect(clockOutConfirm([], null, 1000)).toEqual({ warning: null, warnedAtMs: null });
+    expect(clockOutConfirm([], false, null, 1000)).toEqual({ warning: null, warnedAt: null });
+  });
+});
+
+describe('clockOutConfirm (below quota, where clocking out ends the run)', () => {
+  const ENDS_RUN = 'Clocking out below quota ends your run. Jobs and hidden finds still pay cash. ' +
+    'Press [E] again to clock out.';
+
+  it('the first press only warns, with the live interact key', () => {
+    const first = clockOutConfirm([], true, null, 1000);
+    expect(first).toEqual({ warning: ENDS_RUN, warnedAt: { reason: 'endsRun', ms: 1000 } });
+    expect(formatPrompt(first.warning!, { ...DEFAULT_KEY_BINDINGS, interact: 'KeyQ' }))
+      .toContain('Press [Q] again to clock out.');
+  });
+
+  it('a second press within 5 s ends the run; a later one warns again', () => {
+    const { warnedAt } = clockOutConfirm([], true, null, 1000);
+    expect(clockOutConfirm([], true, warnedAt, 1000 + CLOCK_OUT_CONFIRM_MS))
+      .toEqual({ warning: null, warnedAt: null });
+    expect(clockOutConfirm([], true, warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS).warning).toBe(ENDS_RUN);
+  });
+
+  it('a warning armed for one reason does not confirm the other', () => {
+    // Quota is met between the presses with a tool still out.
+    const ending = clockOutConfirm([], true, null, 1000);
+    const fined = clockOutConfirm(['mop'], false, ending.warnedAt, 2000);
+    expect(fined.warning).toContain('Return the Mop first, or lose $1.00');
+    expect(fined.warnedAt).toEqual({ reason: 'equipment', ms: 2000 });
+    expect(clockOutConfirm(['mop'], false, fined.warnedAt, 3000).warning).toBeNull();
+    // And the other way round.
+    expect(clockOutConfirm([], true, fined.warnedAt, 3000).warning).toBe(ENDS_RUN);
+  });
+
+  it('quota met between the presses with nothing out clocks out as usual', () => {
+    const { warnedAt } = clockOutConfirm([], true, null, 1000);
+    expect(clockOutConfirm([], false, warnedAt, 2000)).toEqual({ warning: null, warnedAt: null });
   });
 });
 
@@ -480,8 +516,10 @@ describe('finedEquipment (no warning when the clock-out ends the run)', () => {
     expect(finedEquipment(100, 100, undefined)).toEqual([]);
   });
 
-  it('below quota: no equipment warning', () => {
-    expect(clockOutConfirm(finedEquipment(0, 100, player), null, 1000).warning).toBeNull();
+  it('below quota: the warning is about the run, never the equipment', () => {
+    const { warning } = clockOutConfirm(finedEquipment(0, 100, player), true, null, 1000);
+    expect(warning).toContain('ends your run');
+    expect(warning).not.toContain('Mop');
   });
 });
 

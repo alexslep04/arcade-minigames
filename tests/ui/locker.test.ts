@@ -32,8 +32,10 @@ const empty = (): GameState => ({ ...createInitialState(() => 0.5), phase: 'shif
 describe('buildLockerView', () => {
   it('lists what is carried beside what is stored', () => {
     const view = buildLockerView(stocked(), playerId);
-    expect(view.carrying.map((r) => r.label)).toEqual(['Mop', 'Lost Wallet', 'Plushie ×2']);
-    expect(view.stored.map((r) => r.label)).toEqual(['Lost Wallet']);
+    expect(view.carrying.map((r) => r.label)).toEqual(
+      ['Mop', 'Lost Wallet — $5.00 inside', 'Claw Plushie ×2'],
+    );
+    expect(view.stored.map((r) => r.label)).toEqual(['Lost Wallet — $7.00 inside']);
     expect(view.carrying.every((r) => r.blocked === null)).toBe(true);
     expect(view.empty).toBe(false);
   });
@@ -50,12 +52,20 @@ describe('buildLockerView', () => {
     const s = empty();
     s.jobs.list = [{ id: 'job_0', type: 'collect_glasses', target: 0, status: 'open', progress: 1 }];
     expect(buildLockerView(s, playerId).carrying).toEqual([
-      { item: null, label: '1 glass', blocked: 'Return the glasses first' },
+      { item: null, label: '1 glass', blocked: 'Finish collecting the glasses first' },
     ]);
   });
 
   it('is empty with nothing carried and nothing stored', () => {
-    expect(buildLockerView(empty(), playerId)).toEqual({ carrying: [], stored: [], empty: true });
+    expect(buildLockerView(empty(), playerId)).toEqual({ carrying: [], stored: [], storedToolNote: null, empty: true });
+  });
+
+  it('says that a stored tool still counts as not returned', () => {
+    const s = stocked();
+    expect(buildLockerView(s, playerId).storedToolNote).toBeNull();
+    const stored = dispatch(s, { type: 'LOCKER_STORE', playerId, item: { kind: 'tool' } });
+    expect(buildLockerView(stored, playerId).storedToolNote)
+      .toBe("A stored tool still counts as not returned: $1.00 from your next shift's starting cash.");
   });
 });
 
@@ -106,6 +116,16 @@ describe('LockerModal', () => {
     modal.handleEscape();
     expect(close).toHaveBeenCalledOnce();
     expect(container.children).toHaveLength(0);
+  });
+
+  it('shows the stored-tool note in the locker column only while a tool is stored', () => {
+    const { buttons, column } = mount();
+    const note = 'A stored tool still counts as not returned';
+    expect(column('In Your Locker').textContent).not.toContain(note);
+    buttons().find((b) => b.textContent === 'Store')!.click();
+    expect(column('In Your Locker').textContent).toContain(note);
+    buttons().find((b) => b.textContent === 'Take')!.click();
+    expect(column('In Your Locker').textContent).not.toContain(note);
   });
 
   it('focuses Close without scrolling, so a tall locker opens at the top', () => {

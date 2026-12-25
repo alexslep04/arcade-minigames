@@ -41,11 +41,13 @@ export class FenceModal {
     /** Mouse presses on the rows so far, and that count when the last deal took its row away. */
     let presses = 0;
     let rowGoneAt: number | null = null;
+    /** The most deals shown at once since the window opened, on either tab. */
+    let mostRows = 0;
     // Everything but the rows outlives a refresh, so its focus does too.
     const line = el('p', 'fence-line');
     line.setAttribute('role', 'status');
     const money = el('span', 'fence-cash');
-    const rows = el('div', 'inventory-section');
+    const rows = el('div', 'inventory-section fence-rows');
     rows.setAttribute('role', 'tabpanel');
     // A press on a disabled button gives no click, but its pointerdown still bubbles to here.
     rows.addEventListener('pointerdown', () => { presses++; });
@@ -105,6 +107,9 @@ export class FenceModal {
         ...(note ? [el('p', 'inventory-hint', note)] : []),
         ...current[tab].map(dealRow),
       );
+      // Room once taken is kept: Close must not slide up under the second half of a double click.
+      mostRows = Math.max(mostRows, current[tab].length);
+      rows.style.setProperty('--fence-rows', String(mostRows));
       if (focused === undefined) return;
       // A deal that is gone or off hands focus to its tab, never to the next
       // deal or to Close: a second Enter must not spend money or shut the window.

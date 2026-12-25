@@ -19,7 +19,12 @@ export interface InventoryView {
   /** The one held tool, if any. */
   tools: { id: ToolId; label: string; value: string }[];
   /** Carried wallets and plushies; what is in the locker is not listed. */
-  pockets: { wallets: { id: string; label: string; canEmpty: boolean }[]; plushies: number };
+  pockets: {
+    wallets: { id: string; label: string; canEmpty: boolean }[];
+    /** Where, or before a shift when, a wallet can be used. */
+    walletHint: string;
+    plushies: number;
+  };
   /** Nothing beyond the basics: no tools, pocket items, hot loot, cards, job cash or extra disguises (jobs aren't carried). */
   empty: boolean;
   /** 'Change in a restroom' when the player is outside a restroom, else null. */
@@ -28,12 +33,13 @@ export interface InventoryView {
 
 export const INVENTORY_EQUIP_HINT = 'Change in a restroom';
 export const WALLET_RETURN_HINT = 'Return it at the Prize Counter';
+export const WALLET_WAIT_HINT = 'Once your shift starts';
 
 const TOOL_VALUES: Record<ToolId, string> = {
   cabinetKey: 'Opens panels and coin boxes — return to the hook',
   toolkit: 'Repairs and unjams — return to the closet',
   mop: 'Cleans spills — return to the closet',
-  skimmer: 'Empties coin boxes into your pocket',
+  skimmer: 'Empties coin boxes into your pocket — return to the closet',
 };
 
 /**
@@ -113,7 +119,11 @@ export function buildInventoryView(
     items,
     jobs,
     tools,
-    pockets: { wallets, plushies: pockets.plushies },
+    pockets: {
+      wallets,
+      walletHint: state.phase === 'shift' ? WALLET_RETURN_HINT : WALLET_WAIT_HINT,
+      plushies: pockets.plushies,
+    },
     empty:
       tools.length === 0 &&
       wallets.length === 0 &&

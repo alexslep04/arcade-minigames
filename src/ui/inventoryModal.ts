@@ -1,5 +1,5 @@
 import type { DisguiseId, JobStatus } from '../sim/types';
-import { plushieRow, WALLET_RETURN_HINT, type InventoryView } from './inventoryModel';
+import { plushieRow, type InventoryView } from './inventoryModel';
 
 /** What the player picked before the Inventory closed. */
 export type InventoryChoice = { kind: 'equip'; id: DisguiseId } | { kind: 'empty'; walletId: string };
@@ -85,7 +85,7 @@ export class InventoryModal {
     };
     labelled('Tools', view.tools);
 
-    const { wallets, plushies } = view.pockets;
+    const { wallets, walletHint, plushies } = view.pockets;
     if (wallets.length > 0 || plushies > 0) {
       const box = section('Pockets');
       for (const wallet of wallets) {
@@ -101,7 +101,7 @@ export class InventoryModal {
           empty.addEventListener('click', () => choose({ kind: 'empty', walletId: wallet.id }));
         }
         row.append(el('span', undefined, wallet.label), giveBack, empty,
-          el('small', 'inventory-hint', WALLET_RETURN_HINT));
+          el('small', 'inventory-hint', walletHint));
         box.append(row);
       }
       if (plushies > 0) {

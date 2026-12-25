@@ -195,6 +195,33 @@ describe('the fence window', () => {
     expect(t.sound.playWrong).not.toHaveBeenCalled();
   });
 
+  it('keeps room for the most rows shown, so Close never moves up under a double click', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    const room = () => (t.container.findOne((el) => el.attributes.role === 'tabpanel')!
+      .style as unknown as Record<string, string>)['--fence-rows'];
+    expect([t.deals().length, room()]).toEqual([3, '3']);
+    t.deals()[0].click();
+    expect([t.deals().length, room()]).toEqual([2, '3']);
+    // The most on either tab counts, and a smaller tab gives none of it back.
+    const wallet = { id: 'wallet_1_9', cashCents: 500 };
+    t.world.state = withMe(t.world.state, { pockets: { wallets: [1, 2, 3, 4].map((n) => ({ ...wallet, id: `w${n}` })), plushies: 1 } });
+    t.overlay.update();
+    expect([t.deals().length, room()]).toEqual([5, '5']);
+    t.button('Buy').click();
+    expect([t.deals().length, room()]).toEqual([3, '5']);
+    t.deals()[0].click();
+    expect([t.deals().length, room()]).toEqual([2, '5']);
+    // Close itself is never held back.
+    t.button('Close').click();
+    expect(t.settled.mock.calls).toEqual([[false]]);
+  });
+
+  it('starts with only the room it needs each time it opens', () => {
+    const t = open(shift({ pockets: { wallets: [], plushies: 1 } }));
+    const rows = t.container.findOne((el) => el.attributes.role === 'tabpanel')!;
+    expect((rows.style as unknown as Record<string, string>)['--fence-rows']).toBe('1');
+  });
+
   it('shows an empty line per tab', () => {
     const t = open(owning(shift({ pockets: { wallets: [], plushies: 0 } }), Object.keys(DISGUISES) as DisguiseId[]));
     expect(t.container.textContent).toContain('Nothing I want. Come back with something.');

@@ -15,7 +15,8 @@ function formatCash(cents: number): string {
   return cents < 0 ? `-$${abs}` : `$${abs}`;
 }
 
-function describeHeld(item: HeldItem): string {
+/** What is in the player's hands: a tool with any coins, or a set of glasses. */
+export function describeHeld(item: HeldItem): string {
   if (item.kind === 'glasses') return `Glasses ${item.count}/${GLASSES_PER_JOB}`;
   const tool = TOOL_LABELS[item.tool];
   return item.coinCents > 0 ? `${tool} + ${formatCash(item.coinCents)} coins` : tool;

@@ -85,7 +85,7 @@ describe('buildInventoryView', () => {
       [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and coin boxes — return to the hook' }],
       [{ id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the closet' }],
       [{ id: 'mop', label: 'Mop', value: 'Cleans spills — return to the closet' }],
-      [{ id: 'skimmer', label: 'Skimmer', value: 'Empties coin boxes into your pocket' }],
+      [{ id: 'skimmer', label: 'Skimmer', value: 'Empties coin boxes into your pocket — return to the closet' }],
     ]);
   });
 
@@ -364,6 +364,13 @@ describe('Pockets (V3C)', () => {
     expect(finish).not.toHaveBeenCalled();
   });
 
+  it('before a shift, says when a wallet can be used instead of where', () => {
+    const before = mount(carrying(bare('pre_shift'), 0, 725)).container.textContent;
+    expect(before).toContain('Once your shift starts');
+    expect(before).not.toContain('Prize Counter');
+    expect(mount(carrying(bare(), 0, 725)).container.textContent).not.toContain('Once your shift starts');
+  });
+
   it('lists plushies as one row with a count', () => {
     const { container, buttons } = mount(carrying(bare(), 2));
     expect(container.textContent).toContain('Claw Plushie ×2');
@@ -391,6 +398,23 @@ describe('Pockets (V3C)', () => {
     expect(container.ownerDocument.activeElement).toBe(buttons.at(-1));
     modal.handleEscape();
     expect(finish).toHaveBeenCalledExactlyOnceWith(null);
+  });
+});
+
+describe('HUD out-of-funds banner', () => {
+  it('says what still pays, only while out of funds in a shift', () => {
+    const { container } = createContainer();
+    const hud = new HudView();
+    hud.mount(container as unknown as HTMLElement);
+    const state = shiftState();
+    const banner = container.findOne(el => el.classList.contains('hud-bankrupt-banner'))!;
+    hud.update(state, LOCAL_PLAYER_ID, null, false);
+    expect(banner.classList.contains('is-hidden')).toBe(true);
+    state.players[LOCAL_PLAYER_ID].cashCents = 0;
+    hud.update(state, LOCAL_PLAYER_ID, null, false);
+    expect(banner.classList.contains('is-hidden')).toBe(false);
+    expect(banner.textContent).toBe(
+      'OUT OF FUNDS — Jobs, hidden finds and Dez still pay cash. Clocking out now ends your run.');
   });
 });
 

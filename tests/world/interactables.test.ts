@@ -109,6 +109,16 @@ describe('the manager and carried coins (V3C)', () => {
     expect(aimAt('manager', carrying({ tickets: 0 }, 0))).toEqual(handIn);
   });
 
+  it('with no funds and no quota, the manager says that clocking out ends the run', () => {
+    const broke = shift([]);
+    broke.tickets = 0;
+    broke.players[P].cashCents = 0;
+    expect(aimAt('manager', broke))
+      .toEqual({ id: 'manager', prompt: '[E] Clock Out — Ends Your Run', actionable: true });
+    broke.tickets = broke.quota;
+    expect(aimAt('manager', broke)?.prompt).toBe('[E] Clock Out Early — Quota Met!');
+  });
+
   it('the job board no longer takes coins', () => {
     expect(aimAt('job_board', carrying()))
       .toEqual({ id: 'job_board', prompt: '[E] Job Board', actionable: true });
@@ -221,7 +231,10 @@ describe('one job item at a time (V3C)', () => {
     expect(spot('toolkit')(shift([], 'mop'))).toEqual(
       { id: 'tool_spot_toolkit', prompt: '[E] Take Toolkit — Put back the Mop first', actionable: false });
     expect(spot('mop')(holdingGlass())).toEqual(
-      { id: 'tool_spot_mop', prompt: '[E] Take Mop — Return the glasses first', actionable: false });
+      { id: 'tool_spot_mop', prompt: '[E] Take Mop — Finish collecting the glasses first', actionable: false });
+    let full = holdingGlass();
+    for (let i = 1; i < 3; i++) full = dispatch(full, { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
+    expect(spot('mop')(full)?.prompt).toBe('[E] Take Mop — Return the glasses first');
     expect(spot('mop')(withCoins())).toEqual(
       { id: 'tool_spot_mop', prompt: '[E] Take Mop — Hand the coins to the manager first', actionable: false });
   });
@@ -250,7 +263,7 @@ describe('one job item at a time (V3C)', () => {
       { id: 'glass_0_0', prompt: '[E] Pick up glass (Job)', actionable: true });
     const otherSet = dispatch(shift([['collect_glasses', 1], ['collect_glasses', 0]]),
       { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
-    expect(aim(otherSet)?.prompt).toBe('[E] Pick up glass (Job) — Return the glasses first');
+    expect(aim(otherSet)?.prompt).toBe('[E] Pick up glass (Job) — Finish collecting the glasses first');
   });
 });
 

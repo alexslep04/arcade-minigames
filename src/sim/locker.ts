@@ -22,7 +22,7 @@ export function lockerBlockedReason(
   if (!player || item.kind !== 'tool') return null;
   if (direction === 'take') return handsFullReason(state, playerId);
   const held = player.staff.heldTool;
-  // Glasses are no tool: the only thing to do with them is take them back.
+  // Glasses are no tool: the only thing to do with them is finish the job.
   if (!held) return handsFullReason(state, playerId);
   const coins = returnBlockedReason(state, playerId, held);
   if (coins) return coins;

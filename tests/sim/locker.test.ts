@@ -70,7 +70,7 @@ describe('locker storage', () => {
       },
     };
     expect(store(glasses, TOOL)).toBe(glasses);
-    expect(lockerBlockedReason(glasses, playerId, 'store', TOOL)).toBe('Return the glasses first');
+    expect(lockerBlockedReason(glasses, playerId, 'store', TOOL)).toBe('Finish collecting the glasses first');
   });
 
   it('a shakedown takes carried wallets and leaves the locker alone', () => {
