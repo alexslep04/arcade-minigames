@@ -1,7 +1,7 @@
 # Pay to Work — V4 Design: Staff, Power and the Floor
 
 **Date:** 2026-12-25
-**Status:** Draft for the user's review
+**Status:** Approved (2026-12-25). Plans: `docs/superpowers/plans/2026-12-25-pay-to-work-v4{a..f}.md`
 **Merges:** the V3D design ([back of house](2026-12-24-pay-to-work-v3d-design.md)) with the user's 2026-12-25 change list. V3D is not built separately; this document replaces it. Where the two disagreed, the user's answers below decide.
 **Depends on:** V3A–V3C2 (all merged to main).
 **Series:** V3A → V3B → V3B2 → V3C → V3C2 → **V4A → V4B → V4C → V4D → V4E → V4F**

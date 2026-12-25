@@ -1,7 +1,7 @@
 # Pay to Work — V3D Design: Back of House
 
 **Date:** 2026-12-24
-**Status:** Approved (2026-12-24)
+**Status:** Superseded (2026-12-25) by [V4](2026-12-25-pay-to-work-v4-design.md). Not built on its own; V4 merges it with the 2026-12-25 change list.
 **Depends on:** V3A (guards, records, escort), V3B (job board, Toolkit, longer shifts), V3C (fence for selling guard items).
 **Series:** V3A → V3B → V3C → **V3D (this)**
 **Revised by V3B2** ([design](2026-12-24-pay-to-work-v3b2-design.md)): V3B2 adds an open maintenance closet annex near the manager booth. Put the STAFF ONLY door on the same exterior wall, beside the closet; the closet stays open with no keycard. The Toolkit is no longer a starting item; it lives in the closet. Disguises change with a key anywhere in a restroom, including the new casino restroom. Series: V3A → V3B → V3B2 → V3C → V3D.
