@@ -267,7 +267,7 @@ describe('InventoryModal', () => {
     expect(enabled).toHaveLength(1);
     enabled[0].click();
     enabled[0].click();
-    expect(finish).toHaveBeenCalledExactlyOnceWith('chef_hat');
+    expect(finish).toHaveBeenCalledExactlyOnceWith({ kind: 'equip', id: 'chef_hat' });
     expect(container.children).toHaveLength(0);
   });
 
@@ -302,6 +302,88 @@ describe('InventoryModal', () => {
     new InventoryModal().mount(container as unknown as HTMLElement,
       buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
     expect(container.textContent).toContain('WANTED');
+  });
+});
+
+describe('Pockets (V3C)', () => {
+  const bare = (phase: GameState['phase'] = 'shift') => {
+    const state = createInitialState(() => 0.5);
+    state.phase = phase;
+    return state;
+  };
+  const carrying = (state: GameState, plushies = 0, ...cents: number[]) => {
+    state.players[LOCAL_PLAYER_ID].pockets = {
+      wallets: cents.map((cashCents, n) => ({ id: `wallet_1_${n}`, cashCents })),
+      plushies,
+    };
+    return state;
+  };
+  const view = (state: GameState) => buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
+  const mount = (state: GameState) => {
+    const { container } = createContainer();
+    const finish = vi.fn();
+    const modal = new InventoryModal();
+    modal.mount(container as unknown as HTMLElement, view(state), 'I', finish);
+    const buttons = container.findAll(el => el.tagName === 'BUTTON');
+    const headings = () => container.findAll(el => el.tagName === 'H3').map(el => el.textContent);
+    return { container, modal, finish, buttons, headings };
+  };
+
+  it('shows Pockets after Tools, and hides it when nothing is carried', () => {
+    const state = carrying(withTool(bare(), LOCAL_PLAYER_ID, 'mop'), 0, 725);
+    expect(mount(state).headings()).toEqual(['Outfit', 'Disguises', 'Tools', 'Pockets', 'Items', 'Jobs']);
+    expect(mount(bare()).headings()).not.toContain('Pockets');
+  });
+
+  it('labels a wallet with its cash and offers Return (disabled, with hint) and Empty', () => {
+    const state = carrying(bare(), 0, 725);
+    expect(view(state).pockets.wallets)
+      .toEqual([{ id: 'wallet_1_0', label: 'Lost Wallet — $7.25 inside', canEmpty: true }]);
+    const { container, buttons } = mount(state);
+    const button = (text: string) => buttons.find(b => b.textContent === text)!;
+    expect(button('Return').disabled).toBe(true);
+    expect(button('Empty').disabled).toBe(false);
+    expect(container.textContent).toContain('Lost Wallet — $7.25 inside');
+    expect(container.textContent).toContain('Return it at the Prize Counter');
+  });
+
+  it('disables Empty outside a shift', () => {
+    const state = carrying(bare('pre_shift'), 0, 725);
+    expect(view(state).pockets.wallets[0].canEmpty).toBe(false);
+    const { buttons, finish } = mount(state);
+    const empty = buttons.find(b => b.textContent === 'Empty')!;
+    expect(empty.disabled).toBe(true);
+    empty.click();
+    expect(finish).not.toHaveBeenCalled();
+  });
+
+  it('lists plushies as one row with a count', () => {
+    const { container, buttons } = mount(carrying(bare(), 2));
+    expect(container.textContent).toContain('Claw Plushie ×2');
+    expect(container.textContent).toContain('Dez pays $2.00 each');
+    expect(buttons.filter(b => b.textContent === 'Return' || b.textContent === 'Empty')).toHaveLength(0);
+  });
+
+  it('a wallet or plushie means the inventory is not empty', () => {
+    expect(view(bare()).empty).toBe(true);
+    expect(view(carrying(bare(), 0, 500)).empty).toBe(false);
+    expect(view(carrying(bare(), 1)).empty).toBe(false);
+  });
+
+  it('Empty finishes with that wallet id', () => {
+    const { buttons, finish, container } = mount(carrying(bare(), 0, 500, 700));
+    const empties = buttons.filter(b => b.textContent === 'Empty');
+    empties[1].click();
+    empties[1].click();
+    expect(finish).toHaveBeenCalledExactlyOnceWith({ kind: 'empty', walletId: 'wallet_1_1' });
+    expect(container.children).toHaveLength(0);
+  });
+
+  it('Escape still closes with null and Close keeps the focus', () => {
+    const { modal, finish, buttons, container } = mount(carrying(bare(), 1, 500));
+    expect(container.ownerDocument.activeElement).toBe(buttons.at(-1));
+    modal.handleEscape();
+    expect(finish).toHaveBeenCalledExactlyOnceWith(null);
   });
 });
 

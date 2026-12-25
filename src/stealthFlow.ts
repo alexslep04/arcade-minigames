@@ -404,6 +404,7 @@ export function confiscationToast(
   tickets: number,
   jobCashCents: number,
   tools: readonly ToolId[],
+  wallets = 0,
 ): string | null {
   const parts: string[] = [];
   if (lootCents > 0 || tickets > 0) {
@@ -412,6 +413,7 @@ export function confiscationToast(
   if (jobCashCents > 0) {
     parts.push(`Security took the ${dollars(jobCashCents)} coin-box cash you were carrying.`);
   }
+  if (wallets > 0) parts.push(`Security took ${wallets} lost ${wallets === 1 ? 'wallet' : 'wallets'}.`);
   if (tools.length > 0) parts.push(`Security took back your ${toolNames(tools)}.`);
   return parts.length ? parts.join(' ') : null;
 }

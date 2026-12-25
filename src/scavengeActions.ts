@@ -1,9 +1,10 @@
 /**
  * The player's side of scavenging: hold Interact on a glinting spot to search
- * it, then a toast and a sound for what was there. Never witness-checked:
- * searching is not a crime.
+ * it, then a toast and a sound for what was there, and the same for returning
+ * or emptying a lost wallet. Searching is never witness-checked: it is not a
+ * crime.
  */
-import { LOCAL_PLAYER_ID, SEARCH_HOLD_SECONDS } from './sim/config';
+import { LOCAL_PLAYER_ID, SEARCH_HOLD_SECONDS, WALLET_RETURN_TICKETS } from './sim/config';
 import type { Action, Find, GameState } from './sim/types';
 import { HoldToAct } from './stealthFlow';
 import { isScavengeSpotId } from './world/interactables';
@@ -53,6 +54,28 @@ export class ScavengeActions {
     const free = state.phase === 'shift' && !state.players[LOCAL_PLAYER_ID]?.crime.shakedownActive;
     const target = free && hitId && isScavengeSpotId(hitId) ? hitId : null;
     if (this.hold.update(dt, held, target) && target) this.search(Number(target.slice('scavenge_'.length)));
+  }
+
+  /** Hands the oldest carried wallet in at the Lost & Found. */
+  returnWallet(): void {
+    const wallet = this.deps.getState().players[LOCAL_PLAYER_ID]?.pockets.wallets[0];
+    if (!wallet || !this.settle({ type: 'RETURN_WALLET', playerId: LOCAL_PLAYER_ID, walletId: wallet.id })) return;
+    this.deps.sound.playTicketPayout();
+    this.deps.toast(`Lost & Found: "Aren't you a sweetheart!" +${WALLET_RETURN_TICKETS} Tickets.`, 4000);
+  }
+
+  /** Keeps the cash out of one carried wallet. */
+  emptyWallet(walletId: string): void {
+    const wallet = this.deps.getState().players[LOCAL_PLAYER_ID]?.pockets.wallets.find((w) => w.id === walletId);
+    if (!wallet || !this.settle({ type: 'EMPTY_WALLET', playerId: LOCAL_PLAYER_ID, walletId })) return;
+    this.deps.sound.playCoinInsert();
+    this.deps.toast(`Emptied the wallet: +$${(wallet.cashCents / 100).toFixed(2)}. That's hot cash.`, 4000);
+  }
+
+  /** Applies `action`; false when the sim refused it. */
+  private settle(action: Action): boolean {
+    const before = this.deps.getState();
+    return this.deps.applyAction(action) !== before;
   }
 
   private search(spot: number): void {

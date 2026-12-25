@@ -253,3 +253,30 @@ describe('one job item at a time (V3C)', () => {
     expect(aim(otherSet)?.prompt).toBe('[E] Pick up glass (Job) — Return the glasses first');
   });
 });
+
+describe('the prize counter (V3C Lost & Found)', () => {
+  const aim = (state: GameState) => {
+    const mgr = new InteractableManager();
+    mgr.register('prize_counter', boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), state, P);
+  };
+
+  it('prize counter in a shift offers a return only when carrying a wallet', () => {
+    const state = shift([]);
+    expect(aim(state)).toEqual({
+      id: 'prize_counter', prompt: 'Lost & Found — Upgrades open before your shift', actionable: false,
+    });
+    state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0 };
+    expect(aim(state)).toEqual({
+      id: 'prize_counter', prompt: '[E] Lost & Found — Return Wallet (+100 Tickets)', actionable: true,
+    });
+  });
+
+  it('prize counter before a shift still opens Team Upgrades', () => {
+    const state = createInitialState(() => 0.5);
+    state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0 };
+    expect(aim(state)).toEqual({
+      id: 'prize_counter', prompt: '[E] Prize Counter — Team Upgrades', actionable: true,
+    });
+  });
+});

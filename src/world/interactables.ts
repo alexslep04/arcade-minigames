@@ -8,6 +8,7 @@ import {
   LOCAL_PLAYER_ID,
   MACHINES,
   ROULETTE_CONFIG,
+  WALLET_RETURN_TICKETS,
 } from '../sim/config';
 import {
   getEffectiveMachineCostCents,
@@ -1016,11 +1017,10 @@ export class InteractableManager {
     }
 
     if (id === 'prize_counter') {
-      return {
-        id,
-        prompt: 'Prize Counter — Open during Pre-Shift only',
-        actionable: false,
-      };
+      // In a shift the counter is the Lost & Found.
+      return state.players[playerId]?.pockets.wallets.length
+        ? { id, prompt: `[E] Lost & Found — Return Wallet (+${WALLET_RETURN_TICKETS} Tickets)`, actionable: true }
+        : { id, prompt: 'Lost & Found — Upgrades open before your shift', actionable: false };
     }
 
     // id === 'manager'. Carried coins are handed in before anything else.

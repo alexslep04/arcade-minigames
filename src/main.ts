@@ -82,7 +82,7 @@ import type {
 } from './sim/types';
 import { BarModal } from './ui/barModal';
 import { HudView } from './ui/hud';
-import { InventoryModal } from './ui/inventoryModal';
+import { InventoryModal, type InventoryChoice } from './ui/inventoryModal';
 import { LockerModal } from './ui/lockerModal';
 import { buildLockerView } from './ui/lockerModel';
 import { ALL_JOBS_BONUS_QUIP, buildJobBoardView } from './ui/jobBoardModel';
@@ -1218,7 +1218,7 @@ async function bootstrap(): Promise<void> {
       pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
     });
     sound.playUiClick();
-    openStealth<DisguiseId | null>(
+    openStealth<InventoryChoice | null>(
       'inventory',
       null,
       (finish) => ({
@@ -1226,8 +1226,10 @@ async function bootstrap(): Promise<void> {
         handleEscape: () => inventoryModal.handleEscape(),
         unmount: () => inventoryModal.unmount(),
       }),
-      (disguiseId, forced) => {
-        if (disguiseId && !forced) settleWardrobe(disguiseId);
+      (choice, forced) => {
+        if (!choice || forced) return;
+        if (choice.kind === 'equip') settleWardrobe(choice.id);
+        else scavengeActions.emptyWallet(choice.walletId);
       },
     );
   };
@@ -1566,6 +1568,7 @@ async function bootstrap(): Promise<void> {
     const ticketsBefore = state.tickets;
     const jobCashBefore = player.staff.jobCashCents;
     const toolsBefore = player.staff.heldTool ? [player.staff.heldTool] : [];
+    const walletsBefore = player.pockets.wallets.length;
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
     if (!caught?.crime.shakedownActive) {
@@ -1578,7 +1581,9 @@ async function bootstrap(): Promise<void> {
     const returnedCash = cashBefore - caught.cashCents;
     const returnedTickets = ticketsBefore - state.tickets;
     sound.playLose();
-    const confiscated = confiscationToast(returnedCash, returnedTickets, jobCashBefore, toolsBefore);
+    const confiscated = confiscationToast(
+      returnedCash, returnedTickets, jobCashBefore, toolsBefore, walletsBefore,
+    );
     if (confiscated) hud.showToast(confiscated, 5000);
     // The nearest cabinet by the guards' walking distance.
     const playerPos = world.getPlayerPosition();
@@ -2544,8 +2549,7 @@ async function bootstrap(): Promise<void> {
         world?.exitPointerLock();
         upgradeShop.open(state);
       } else if (state.phase === 'shift') {
-        sound.playUiClick();
-        hud.showToast('Prize Counter is only open during Pre-Shift.');
+        scavengeActions.returnWallet();
       }
       return;
     }

@@ -495,6 +495,16 @@ describe('confiscationToast', () => {
     expect(confiscationToast(0, 0, 0, [])).toBeNull();
   });
 
+  it('names lost wallets, alone or alongside everything else', () => {
+    expect(confiscationToast(0, 0, 0, [], 1)).toBe('Security took 1 lost wallet.');
+    expect(confiscationToast(0, 0, 0, [], 2)).toBe('Security took 2 lost wallets.');
+    expect(confiscationToast(0, 0, 600, ['mop'], 2)).toBe(
+      'Security took the $6.00 coin-box cash you were carrying. Security took 2 lost wallets. ' +
+      'Security took back your Mop.',
+    );
+    expect(confiscationToast(0, 0, 0, [], 0)).toBeNull();
+  });
+
   it('confiscationToast names returned tools', () => {
     const tools = 'Security took back your Cabinet Key and Skimmer.';
     expect(confiscationToast(0, 0, 0, ['cabinetKey', 'skimmer'])).toBe(tools);

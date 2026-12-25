@@ -128,3 +128,50 @@ describe('ScavengeActions', () => {
     expect(t.actions).toHaveLength(1);
   });
 });
+
+describe('lost wallets', () => {
+  const carrying = (...cents: number[]) => {
+    const t = setup();
+    t.state.players[P].pockets = {
+      wallets: cents.map((cashCents, n) => ({ id: `wallet_1_${n}`, cashCents })),
+      plushies: 0,
+    };
+    return t;
+  };
+  const ids = (t: ReturnType<typeof setup>) => t.state.players[P].pockets.wallets.map((w) => w.id);
+
+  it('returns the oldest wallet, one per press, with the clerk line', () => {
+    const t = carrying(500, 700);
+    const tickets = t.state.tickets;
+    t.search.returnWallet();
+    expect(ids(t)).toEqual(['wallet_1_1']);
+    expect(t.state.tickets).toBe(tickets + 100);
+    expect(t.sound.playTicketPayout).toHaveBeenCalledTimes(1);
+    expect(t.toasts).toEqual(['Lost & Found: "Aren\'t you a sweetheart!" +100 Tickets.']);
+  });
+
+  it('empties the chosen wallet into hot cash', () => {
+    const t = carrying(500, 725);
+    const cash = t.state.players[P].cashCents;
+    t.search.emptyWallet('wallet_1_1');
+    expect(ids(t)).toEqual(['wallet_1_0']);
+    expect(t.state.players[P].cashCents).toBe(cash + 725);
+    expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(1);
+    expect(t.toasts).toEqual(["Emptied the wallet: +$7.25. That's hot cash."]);
+  });
+
+  it('stays quiet when there is nothing to do or the sim refuses', () => {
+    const none = carrying();
+    none.search.returnWallet();
+    none.search.emptyWallet('wallet_1_0');
+    const off = carrying(500);
+    off.state = { ...off.state, phase: 'report' };
+    off.search.returnWallet();
+    off.search.emptyWallet('wallet_1_0');
+    for (const t of [none, off]) {
+      expect(t.toasts).toEqual([]);
+      expect(t.sound.playTicketPayout).not.toHaveBeenCalled();
+      expect(t.sound.playCoinInsert).not.toHaveBeenCalled();
+    }
+  });
+});
