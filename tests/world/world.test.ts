@@ -1342,7 +1342,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('mounts the Job Board on the booth front: solid, occluding, promptable and clear of every nav edge', async () => {
+  it('mounts the Job Board on the wall behind the manager: solid, occluding, promptable and clear of every nav edge', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { staticBoxes, interactables, register, doors } = await buildArcade();
@@ -1354,19 +1354,17 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
       expect(occluders.has(board)).toBe(true);
 
-      // Its face sits at about eye level and carries a readable sign.
-      const faceY = new THREE.Box3().setFromObject(board).getCenter(new THREE.Vector3()).y;
-      expect(faceY).toBeGreaterThanOrEqual(1.2);
-      expect(faceY).toBeLessThanOrEqual(1.8);
-      const sign = board.getObjectByName('job_board_sign') as THREE.Mesh;
-      expect(sign).toBeInstanceOf(THREE.Mesh);
-      expect((sign.material as THREE.MeshBasicMaterial).map).toBeInstanceOf(THREE.CanvasTexture);
+      // V3B2: it hangs above head height, its JOB BOARD header drawn on its canvas face.
+      expect(new THREE.Box3().setFromObject(board).min.y).toBeGreaterThanOrEqual(1.9);
+      const face = board.getObjectByName('job_board_face') as THREE.Mesh;
+      expect((face.material as THREE.MeshBasicMaterial).map).toBeInstanceOf(THREE.CanvasTexture);
 
       // The collider matches the board and intersects no other solid.
       const bounds = new THREE.Box3().setFromObject(board);
       const centre = bounds.getCenter(new THREE.Vector3());
       const size = bounds.getSize(new THREE.Vector3());
-      const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+      // The canvas face sits 1 mm proud of the frame the collider wraps.
+      const near = (a: number, b: number) => Math.abs(a - b) < 2e-3;
       const solid = staticBoxes.find(b => near(b.x, centre.x) && near(b.y, centre.y) && near(b.z, centre.z));
       expect(solid).toBeDefined();
       expect(solid!.hx).toBeCloseTo(size.x / 2);
@@ -1377,9 +1375,9 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         Math.abs(b.y - solid!.y) < b.hy + solid!.hy - 0.001 &&
         Math.abs(b.z - solid!.z) < b.hz + solid!.hz - 0.001)).toEqual([]);
 
-      // A player standing in front of it is offered the board, before and during a shift.
+      // A player at the counter in front of it is offered the board, before and during a shift.
       const camera = new THREE.PerspectiveCamera();
-      camera.position.set(centre.x, 1.65, centre.z - 1.2);
+      camera.position.set(centre.x, 1.65, MANAGER_BOOTH_BOUNDS.minZ - 0.5);
       camera.lookAt(centre);
       camera.updateMatrixWorld();
       const state = createInitialState(() => 0.5);
@@ -1889,14 +1887,15 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('V3A guard nav: 49 nodes with restroom common areas, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
+  it('V3A guard nav: 51 nodes with restroom common areas and the V3B2 closet, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables } = await buildArcade();
       const guard = createGuardNavigationGraph();
       const arcade = createArcadeNavigationGraph();
       const customer = createCustomerNavigationGraph();
-      expect(guard).toHaveLength(49);
+      // 37 arcade + 12 restroom common-area nodes + the maintenance closet's 2 (V3B2).
+      expect(guard).toHaveLength(51);
       expect(guard.some(n => 'stallId' in n)).toBe(false);
       for (let i = 0; i < 37; i++) {
         expect(guard[i].x).toBe(arcade[i].x);
@@ -1906,7 +1905,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       // Every customer common-area restroom node is a guard node with its zone tag.
       const common = customer.slice(37).filter(n => !n.stallId);
       expect(common).toHaveLength(12);
-      expect(guard.slice(37).map(n => [n.x, n.z, n.zone])).toEqual(common.map(n => [n.x, n.z, n.zone]));
+      expect(guard.slice(37, 49).map(n => [n.x, n.z, n.zone])).toEqual(common.map(n => [n.x, n.z, n.zone]));
+      expect(guard.slice(49).every(n => n.zone === undefined && n.z < -21)).toBe(true);
       expect(guard.filter(n => n.zone === 'west_restroom')).toHaveLength(6);
       expect(guard.filter(n => n.zone === 'south_restroom')).toHaveLength(6);
       guard.forEach((n, i) => {

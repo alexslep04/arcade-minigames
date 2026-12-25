@@ -94,7 +94,7 @@ import {
   workTargetFor,
   type PromptLine,
 } from './cabinetActions';
-import { carriedStaffEquipment, carriedTools } from './sim/equipment';
+import { TOOL_LABELS, carriedStaffEquipment, carriedTools } from './sim/equipment';
 import { buildInventoryView, stallChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -155,6 +155,8 @@ import {
   isRouletteSeatId,
   isSlotInteractableId,
   isStallMirrorId,
+  isToolSpotId,
+  toolSpotTool,
   getStallMirrorHit,
   parseDiceBetId,
   parseRouletteBetId,
@@ -629,6 +631,9 @@ async function bootstrap(): Promise<void> {
   let state: GameState = createInitialState();
   let mode: AppMode = 'title';
   let currentHit: InteractableHit | null = null;
+  /** What the wall job board last drew from: its view is rebuilt only when these change. */
+  let boardJobs: GameState['jobs'] | null = null;
+  let boardAssignment: GameState['machineSlotAssignment'] | null = null;
   let activeMinigame: MinigameController | null = null;
   let activeMachineId: MachineId | null = null;
   let activeCabinetSlotId: MachineSlotInteractableId | null = null;
@@ -2308,6 +2313,19 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    // Tool spots: take the tool off its spot, or put the carried one back.
+    if (isToolSpotId(hitId)) {
+      if (state.phase !== 'shift') return;
+      const tool = toolSpotTool(hitId);
+      const carried = state.players[LOCAL_PLAYER_ID]?.staff[tool] ?? false;
+      const before = state;
+      const after = applyAction({ type: carried ? 'RETURN_TOOL' : 'TAKE_TOOL', playerId: LOCAL_PLAYER_ID, tool });
+      if (after === before) return;
+      sound.playUiClick();
+      hud.showToast(`${carried ? 'Returned' : 'Took'} the ${TOOL_LABELS[tool]}.`, 2500);
+      return;
+    }
+
     if (hitId === 'bartender') {
       if (state.phase === 'shift') {
         sound.playUiClick();
@@ -2887,6 +2905,13 @@ async function bootstrap(): Promise<void> {
       world.setCabinetStatus(status.cabinets);
       world.setClawStatus(status.jammedClaws, status.clawJobTargets);
       world.setJobProps(state.jobs);
+      const localStaff = state.players[LOCAL_PLAYER_ID]?.staff;
+      if (localStaff) world.setToolSpots(localStaff);
+      if (state.jobs !== boardJobs || state.machineSlotAssignment !== boardAssignment) {
+        boardJobs = state.jobs;
+        boardAssignment = state.machineSlotAssignment;
+        world.setJobBoardView(buildJobBoardView(state));
+      }
 
       currentHit = world.update(
         dt,

@@ -8,7 +8,8 @@ import {
   LOCAL_PLAYER_ID,
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../sim/config';
-import type { GameState, MachineId, ShiftJobsState } from '../sim/types';
+import type { GameState, MachineId, ShiftJobsState, StaffState } from '../sim/types';
+import type { JobBoardView } from '../ui/jobBoardModel';
 import { JobProps } from './jobProps';
 import {
   AssetRegistry,
@@ -69,6 +70,13 @@ import {
   type StallDoorId,
 } from './restroomTraffic';
 import { QuotaBoard } from './quotaBoard';
+import { JOB_BOARD_SIZE, JobBoardFace } from './jobBoardFace';
+import {
+  MAINTENANCE_CLOSET_BOUNDS,
+  ToolSpotItems,
+  buildKeyHook,
+  buildMaintenanceCloset,
+} from './maintenanceCloset';
 import type { SeatAnchor } from './seatedTable';
 import {
   DEFAULT_KEY_BINDINGS,
@@ -206,12 +214,21 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   customer.forEach((node, i) => {
     if (!node.stallId) remap.set(i, remap.size);
   });
-  return customer.filter(node => !node.stallId).map(node => ({
+  const nodes: WaypointNode[] = customer.filter(node => !node.stallId).map(node => ({
     x: node.x,
     z: node.z,
     neighbors: node.neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!),
     ...(node.zone ? { zone: node.zone } : {}),
   }));
+  // Maintenance closet (49-50): a lobby node before its doorway, joined to the
+  // North Lobby nodes 0 and 1, and one inside. Customers never go in.
+  const doorX = (MAINTENANCE_CLOSET_BOUNDS.doorXMin + MAINTENANCE_CLOSET_BOUNDS.doorXMax) / 2;
+  const front = nodes.push({ x: doorX, z: -21.2, neighbors: [0, 1] }) - 1;
+  const inside = nodes.push({ x: doorX, z: -24.6, neighbors: [front] }) - 1;
+  nodes[front].neighbors.push(inside);
+  nodes[0].neighbors.push(front);
+  nodes[1].neighbors.push(front);
+  return nodes;
 }
 
 /** Guards may open any door except a stall door. */
@@ -731,6 +748,8 @@ interface PopulateResult {
   cabinetStatus: CabinetStatusOverlays;
   clawStatus: CabinetStatusOverlays;
   casinoSeatSpots: CasinoSeatSpot[];
+  jobBoardFace: JobBoardFace;
+  toolSpots: ToolSpotItems;
 }
 
 export class ArcadeWorld {
@@ -769,6 +788,8 @@ export class ArcadeWorld {
   private readonly clawStatus: CabinetStatusOverlays;
   private readonly jobProps: JobProps;
   private readonly casinoSeatSpots: CasinoSeatSpot[];
+  private readonly jobBoardFace: JobBoardFace;
+  private readonly toolSpots: ToolSpotItems;
 
   private yaw = 0;
   private pitch = 0;
@@ -832,6 +853,8 @@ export class ArcadeWorld {
     this.clawStatus = populated.clawStatus;
     this.jobProps = new JobProps(scene, interactables);
     this.casinoSeatSpots = populated.casinoSeatSpots;
+    this.jobBoardFace = populated.jobBoardFace;
+    this.toolSpots = populated.toolSpots;
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (!this.inputEnabled) return;
@@ -967,13 +990,28 @@ export class ArcadeWorld {
       metalness: 0.1,
     });
 
-    const northWall = new THREE.Mesh(
-      new THREE.PlaneGeometry(48, ROOM_HEIGHT),
+    // North wall x ∈ [-31, 17], split around the maintenance closet doorway
+    // (height 2.6 m, lintel above) into the exterior closet annex.
+    const { doorXMin: closetDoorXMin, doorXMax: closetDoorXMax } = MAINTENANCE_CLOSET_BOUNDS;
+    const northSegments = [[-31, closetDoorXMin], [closetDoorXMax, 17]];
+    const closetDoorHeight = 2.6;
+    for (const [left, right] of northSegments) {
+      const northWall = new THREE.Mesh(new THREE.PlaneGeometry(right - left, ROOM_HEIGHT), wallMat);
+      northWall.position.set((left + right) / 2, ROOM_HEIGHT / 2, -ROOM_DEPTH / 2);
+      scene.add(northWall);
+      interactables.registerOccluder(northWall);
+    }
+    const northLintel = new THREE.Mesh(
+      new THREE.PlaneGeometry(closetDoorXMax - closetDoorXMin, ROOM_HEIGHT - closetDoorHeight),
       wallMat,
     );
-    northWall.position.set(-7, ROOM_HEIGHT / 2, -ROOM_DEPTH / 2);
-    scene.add(northWall);
-    interactables.registerOccluder(northWall);
+    northLintel.position.set(
+      (closetDoorXMin + closetDoorXMax) / 2,
+      closetDoorHeight + (ROOM_HEIGHT - closetDoorHeight) / 2,
+      -ROOM_DEPTH / 2,
+    );
+    scene.add(northLintel);
+    interactables.registerOccluder(northLintel);
 
     const { doorXMin, doorXMax } = SOUTH_RESTROOM_ANNEX_BOUNDS;
     const southSegments = [[-31, doorXMin], [doorXMax, 17]];
@@ -1060,7 +1098,9 @@ export class ArcadeWorld {
       scene.add(lower);
     };
 
-    addWallTrim(-7, -ROOM_DEPTH / 2 + 0.03, 48, 0, cyanTrimMat, magentaTrimMat);
+    for (const [left, right] of northSegments) {
+      addWallTrim((left + right) / 2, -ROOM_DEPTH / 2 + 0.03, right - left, 0, cyanTrimMat, magentaTrimMat);
+    }
     for (const [left, right] of southSegments) {
       addWallTrim((left + right) / 2, 22.97, right - left, Math.PI, cyanTrimMat, magentaTrimMat);
     }
@@ -1072,7 +1112,18 @@ export class ArcadeWorld {
     // Remaining perimeter colliders
     const halfW = ROOM_WIDTH / 2;
     const halfD = ROOM_DEPTH / 2;
-    physics.addStaticBox(-7, ROOM_HEIGHT / 2, -(halfD + 0.25), 24.5, ROOM_HEIGHT / 2, 0.25); // North
+    for (const [left, right] of [[-(halfW + 0.5), closetDoorXMin], [closetDoorXMax, 17.5]]) {
+      physics.addStaticBox((left + right) / 2, ROOM_HEIGHT / 2, -(halfD + 0.25),
+        (right - left) / 2, ROOM_HEIGHT / 2, 0.25); // North
+    }
+    physics.addStaticBox(
+      (closetDoorXMin + closetDoorXMax) / 2,
+      closetDoorHeight + (ROOM_HEIGHT - closetDoorHeight) / 2,
+      -(halfD + 0.25),
+      (closetDoorXMax - closetDoorXMin) / 2,
+      (ROOM_HEIGHT - closetDoorHeight) / 2,
+      0.25,
+    ); // North closet lintel
 
     physics.addStaticBox(
       -(halfW + 0.17),
@@ -2250,42 +2301,24 @@ export class ArcadeWorld {
     deskMonitor.position.set(mbMaxX - 0.85, counterH + 0.24, mbMinZ);
     scene.add(deskMonitor);
 
-    // Cork Job Board standing on the north counter's outer edge, at eye level.
-    const boardW = 1.1;
-    const boardH = 0.9;
-    const boardD = 0.08;
-    const boardX = managerX + 1.2;
-    const boardY = counterH + 0.08 + boardH / 2; // on the counter top slab
-    const boardZ = mbMinZ - counterT / 2 + boardD / 2;
-    const jobBoard = new THREE.Group();
-    jobBoard.name = 'job_board';
-    // The cork sits 2 mm back so the sign and notes on its face stay inside the collider.
-    const cork = new THREE.Mesh(
-      new THREE.BoxGeometry(boardW, boardH, boardD - 0.002),
-      new THREE.MeshStandardMaterial({ color: 0xa9743f, roughness: 0.95 }),
-    );
-    cork.position.z = 0.001;
-    jobBoard.add(cork);
-    const addFace = (x: number, y: number, w: number, h: number, mat: THREE.Material) => {
-      const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-      face.position.set(x, y, -boardD / 2);
-      face.rotation.y = Math.PI;
-      jobBoard.add(face);
-      return face;
-    };
-    // Drawn once; disposeObjectTree frees the texture with its material.
-    const signTex = createZoneSignTexture(
-      'JOB BOARD', '#14101f', '#00e5ff', '#fff3c4', 'bold 68px sans-serif',
-    );
-    addFace(0, 0.28, 1.0, 0.25, new THREE.MeshBasicMaterial({ map: signTex })).name = 'job_board_sign';
-    // Pinned notes, one per shift job.
-    const noteMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
-    for (const x of [-0.36, -0.12, 0.12, 0.36]) addFace(x, -0.14, 0.19, 0.4, noteMat);
-    jobBoard.position.set(boardX, boardY, boardZ);
-    scene.add(jobBoard);
-    interactables.registerOccluder(jobBoard);
-    interactables.register('job_board', jobBoard);
-    physics.addStaticBox(boardX, boardY, boardZ, boardW / 2, boardH / 2, boardD / 2);
+    // Job Board on the lobby divider's north face behind the manager, centred
+    // on him, bottom edge 2.0 m so his body never blocks the aim from the counter.
+    const jobBoardFace = new JobBoardFace();
+    const board = jobBoardFace.object;
+    const boardY = 2.0 + JOB_BOARD_SIZE.height / 2;
+    const boardZ = rearZ - JOB_BOARD_SIZE.depth / 2;
+    board.position.set(managerX, boardY, boardZ);
+    board.rotation.y = Math.PI; // face the customers (-Z)
+    scene.add(board);
+    interactables.registerOccluder(board);
+    interactables.register('job_board', board);
+    physics.addStaticBox(managerX, boardY, boardZ,
+      JOB_BOARD_SIZE.width / 2, JOB_BOARD_SIZE.height / 2, JOB_BOARD_SIZE.depth / 2);
+
+    // Cabinet Key hook post on the customer side of the front counter's West end.
+    const toolSpots = new ToolSpotItems();
+    buildKeyHook(scene, physics, interactables, toolSpots, mbMinX + 0.25, mbMinZ - counterT / 2 - 0.27);
+    buildMaintenanceCloset(scene, physics, interactables, toolSpots);
 
     const managerNpc = await assets.instantiate('manager_npc');
     managerNpc.position.set(managerX, 0, managerZ);
@@ -3081,6 +3114,8 @@ export class ArcadeWorld {
       cabinetStatus,
       clawStatus,
       casinoSeatSpots,
+      jobBoardFace,
+      toolSpots,
     };
   }
 
@@ -3123,6 +3158,16 @@ export class ArcadeWorld {
   /** Spill decals and glasses for the open jobs; cheap to call every frame. */
   setJobProps(jobs: ShiftJobsState): void {
     this.jobProps.sync(jobs);
+  }
+
+  /** Redraws the wall job board's face when the view's lines or bonus changed. */
+  setJobBoardView(view: JobBoardView): void {
+    this.jobBoardFace.update(view);
+  }
+
+  /** Shows each tool on its home spot unless carried; cheap to call every frame. */
+  setToolSpots(staff: StaffState): void {
+    this.toolSpots.sync(staff);
   }
 
   /** Picks up that glass of a glasses job; false if it is already gone. */
@@ -3631,6 +3676,7 @@ export class ArcadeWorld {
     this.cabinetStatus.dispose();
     this.clawStatus.dispose();
     this.jobProps.dispose();
+    this.jobBoardFace.dispose();
 
     disposeObjectTree(this.scene);
 

@@ -15,13 +15,14 @@ import {
   isNextArcadePlayFree,
 } from '../sim/engine';
 import { isJammedClaw } from '../sim/jobs';
-import { canOpenPanel, missingRequirement } from '../sim/equipment';
+import { TOOL_IDS, TOOL_LABELS, canOpenPanel, missingRequirement } from '../sim/equipment';
 import { jammedClawPrompt } from '../stealthFlow';
 import type {
   DiceBetTarget,
   GameState,
   MachineId,
   RouletteBetType,
+  ToolId,
 } from '../sim/types';
 
 type SeatIndex = 0 | 1 | 2;
@@ -52,6 +53,8 @@ export type OutOfOrderId = `out_of_order_${number}`;
 
 export type MachineSlotInteractableId = `cabinet_${number}`;
 export type SpillId = `spill_${number}`;
+/** A tool's home spot: the booth key hook or a closet rack, bucket or locker. */
+export type ToolSpotId = `tool_spot_${ToolId}`;
 export type GlassId = `glass_${number}_${number}`;
 
 export type DoorInteractableId =
@@ -107,7 +110,8 @@ export type InteractableId =
   | 'job_board'
   | SpillId
   | GlassId
-  | 'glasses_return';
+  | 'glasses_return'
+  | ToolSpotId;
 
 export interface InteractableHit {
   id: InteractableId;
@@ -156,6 +160,21 @@ export function parseGlassId(id: string): { set: number; index: number } | null 
 
 export function isGlassId(id: string): id is GlassId {
   return parseGlassId(id) !== null;
+}
+
+const TOOL_SPOT_IDS: ReadonlySet<string> = new Set(TOOL_IDS.map((tool) => `tool_spot_${tool}`));
+
+export function isToolSpotId(id: string): id is ToolSpotId {
+  return TOOL_SPOT_IDS.has(id);
+}
+
+export function toolSpotTool(id: ToolSpotId): ToolId {
+  return id.slice('tool_spot_'.length) as ToolId;
+}
+
+/** Token text for a tool's home spot, e.g. `[E] Take Toolkit` / `[E] Return Toolkit`. */
+export function toolSpotPrompt(tool: ToolId, carried: boolean): string {
+  return `[E] ${carried ? 'Return' : 'Take'} ${TOOL_LABELS[tool]}`;
 }
 
 export function getStallMirrorHit(
@@ -300,6 +319,12 @@ export function isSlotInteractableId(
 }
 
 const INTERACT_RANGE_METERS = 3.0;
+/** Targets with their own reach; every other target keeps INTERACT_RANGE_METERS. */
+export const INTERACT_RANGE_OVERRIDES: Partial<Record<InteractableId, number>> = { job_board: 4.5 };
+const MAX_INTERACT_RANGE_METERS = Math.max(
+  INTERACT_RANGE_METERS,
+  ...Object.values(INTERACT_RANGE_OVERRIDES).filter((range): range is number => range !== undefined),
+);
 const CENTER_NDC = new THREE.Vector2(0, 0);
 
 function formatDollars(cents: number): string {
@@ -450,7 +475,7 @@ export class InteractableManager {
 
   constructor() {
     this.raycaster.near = 0.05;
-    this.raycaster.far = INTERACT_RANGE_METERS;
+    this.raycaster.far = MAX_INTERACT_RANGE_METERS;
   }
 
   register(id: InteractableId, object: THREE.Object3D): void {
@@ -520,18 +545,17 @@ export class InteractableManager {
 
     this.raycaster.setFromCamera(CENTER_NDC, camera);
     const hits = this.raycaster.intersectObjects(rayObjects, true);
-    if (hits.length === 0) {
-      return null;
-    }
 
-    // Check strictly the closest physical hit first — if it's a wall or solid occluder,
-    // line-of-sight is blocked and nothing behind it can be interacted with.
-    const closestId = findInteractableId(hits[0].object);
-    if (!closestId) {
-      return null;
+    // Nearest first. A wall or solid occluder blocks everything behind it; a
+    // target beyond its own reach is ignored, so one further on with a longer
+    // reach (the wall job board) can still win.
+    for (const hit of hits) {
+      const id = findInteractableId(hit.object);
+      if (!id) return null;
+      if (hit.distance > (INTERACT_RANGE_OVERRIDES[id] ?? INTERACT_RANGE_METERS)) continue;
+      return this.buildHit(id, state, playerId, context);
     }
-
-    return this.buildHit(closestId, state, playerId, context);
+    return null;
   }
 
   /** The pay-and-play half of a cabinet prompt, without the record suffix. */
@@ -687,6 +711,12 @@ export class InteractableManager {
     }
 
     // state.phase === 'shift'
+    if (isToolSpotId(id)) {
+      const tool = toolSpotTool(id);
+      const carried = state.players[playerId]?.staff[tool] ?? false;
+      return { id, prompt: toolSpotPrompt(tool, carried), actionable: true };
+    }
+
     if (isClawMachineId(id)) {
       if (isJammedClaw(state, Number(id.slice('claw_machine_'.length)))) {
         const staff = state.players[playerId]?.staff;
