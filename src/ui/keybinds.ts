@@ -22,7 +22,7 @@ export const KEY_ACTIONS: readonly { id: KeyAction; label: string }[] = [
   { id: 'jump', label: 'Jump' },
   { id: 'interact', label: 'Interact' },
   { id: 'inventory', label: 'Inventory' },
-  { id: 'work', label: 'Work (Repair / Unjam / Collect / Mop)' },
+  { id: 'work', label: 'Work (Repair / Unjam / Mop)' },
   { id: 'skim', label: 'Skim' },
   { id: 'changeDisguise', label: 'Change Disguise' },
 ];

@@ -575,7 +575,7 @@ describe('PauseMenuModal Controls (keybinds) section', () => {
     expect(buttonFor('Sprint').textContent).toBe('Shift');
     expect(buttonFor('Jump').textContent).toBe('Space');
     expect(buttonFor('Inventory').textContent).toBe('I');
-    expect(buttonFor('Work (Repair / Unjam / Collect / Mop)').textContent).toBe('F');
+    expect(buttonFor('Work (Repair / Unjam / Mop)').textContent).toBe('F');
     expect(buttonFor('Skim').textContent).toBe('G');
     expect(buttonFor('Change Disguise').textContent).toBe('C');
   });
