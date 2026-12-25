@@ -222,9 +222,11 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   }));
   // Maintenance closet (49-50): a lobby node before its doorway, joined to the
   // North Lobby nodes 0 and 1, and one inside. Customers never go in.
-  const doorX = (MAINTENANCE_CLOSET_BOUNDS.doorXMin + MAINTENANCE_CLOSET_BOUNDS.doorXMax) / 2;
-  const front = nodes.push({ x: doorX, z: -21.2, neighbors: [0, 1] }) - 1;
-  const inside = nodes.push({ x: doorX, z: -24.6, neighbors: [front] }) - 1;
+  const { doorXMin, doorXMax, maxZ: closetWallZ } = MAINTENANCE_CLOSET_BOUNDS;
+  const doorX = (doorXMin + doorXMax) / 2;
+  // 1.8 m out into the lobby, clear of the bench and bin; 1.6 m in, past the 0.5 m wall.
+  const front = nodes.push({ x: doorX, z: closetWallZ + 1.8, neighbors: [0, 1] }) - 1;
+  const inside = nodes.push({ x: doorX, z: closetWallZ - 1.6, neighbors: [front] }) - 1;
   nodes[front].neighbors.push(inside);
   nodes[0].neighbors.push(front);
   nodes[1].neighbors.push(front);
@@ -992,9 +994,12 @@ export class ArcadeWorld {
 
     // North wall x ∈ [-31, 17], split around the maintenance closet doorway
     // (height 2.6 m, lintel above) into the exterior closet annex.
-    const { doorXMin: closetDoorXMin, doorXMax: closetDoorXMax } = MAINTENANCE_CLOSET_BOUNDS;
+    const {
+      doorXMin: closetDoorXMin,
+      doorXMax: closetDoorXMax,
+      doorHeight: closetDoorHeight,
+    } = MAINTENANCE_CLOSET_BOUNDS;
     const northSegments = [[-31, closetDoorXMin], [closetDoorXMax, 17]];
-    const closetDoorHeight = 2.6;
     for (const [left, right] of northSegments) {
       const northWall = new THREE.Mesh(new THREE.PlaneGeometry(right - left, ROOM_HEIGHT), wallMat);
       northWall.position.set((left + right) / 2, ROOM_HEIGHT / 2, -ROOM_DEPTH / 2);
@@ -1078,28 +1083,34 @@ export class ArcadeWorld {
       z: number,
       width: number,
       rotY: number,
-      upperMat: THREE.Material,
-      lowerMat: THREE.Material,
+      upperMat: THREE.Material | null,
+      lowerMat: THREE.Material | null,
     ): void => {
-      const upper = new THREE.Mesh(
-        new THREE.BoxGeometry(width, 0.06, 0.04),
-        upperMat,
-      );
-      upper.position.set(x, 4.55, z);
-      upper.rotation.y = rotY;
-      scene.add(upper);
+      if (upperMat) {
+        const upper = new THREE.Mesh(
+          new THREE.BoxGeometry(width, 0.06, 0.04),
+          upperMat,
+        );
+        upper.position.set(x, 4.55, z);
+        upper.rotation.y = rotY;
+        scene.add(upper);
+      }
 
-      const lower = new THREE.Mesh(
-        new THREE.BoxGeometry(width, 0.05, 0.04),
-        lowerMat,
-      );
-      lower.position.set(x, 1.05, z);
-      lower.rotation.y = rotY;
-      scene.add(lower);
+      if (lowerMat) {
+        const lower = new THREE.Mesh(
+          new THREE.BoxGeometry(width, 0.05, 0.04),
+          lowerMat,
+        );
+        lower.position.set(x, 1.05, z);
+        lower.rotation.y = rotY;
+        scene.add(lower);
+      }
     };
 
+    // The upper strip runs whole over the closet lintel; the lower one breaks for the doorway.
+    addWallTrim(-7, -ROOM_DEPTH / 2 + 0.03, 48, 0, cyanTrimMat, null);
     for (const [left, right] of northSegments) {
-      addWallTrim((left + right) / 2, -ROOM_DEPTH / 2 + 0.03, right - left, 0, cyanTrimMat, magentaTrimMat);
+      addWallTrim((left + right) / 2, -ROOM_DEPTH / 2 + 0.03, right - left, 0, null, magentaTrimMat);
     }
     for (const [left, right] of southSegments) {
       addWallTrim((left + right) / 2, 22.97, right - left, Math.PI, cyanTrimMat, magentaTrimMat);

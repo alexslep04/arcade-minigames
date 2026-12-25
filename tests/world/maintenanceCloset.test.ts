@@ -104,6 +104,11 @@ describe('maintenance closet annex (V3B2)', () => {
       // The doorway is open: no solid below the lintel in the wall's thickness.
       expect(staticBoxes.filter(s => s.y - s.hy < 2.5 && s.y + s.hy > 0 &&
         Math.abs(s.x - doorX) < s.hx + 0.5 && Math.abs(s.z - -23.25) < s.hz + 0.2)).toEqual([]);
+      // The door frame trim is solid too: a thin collider on each jamb.
+      for (const jx of [b.doorXMin + 0.03, b.doorXMax - 0.03]) {
+        expect(staticBoxes.some(s => Math.abs(s.x - jx) < 1e-6 && s.hx <= 0.05 && s.y - s.hy <= 0 &&
+          s.y + s.hy >= b.doorHeight - 0.01 && Math.abs(s.z - -23.25) <= s.hz), `jamb at x=${jx}`).toBe(true);
+      }
       // ...but the wall either side of it is still solid.
       for (const x of [b.doorXMin - 0.3, b.doorXMax + 0.3, -20, 10]) {
         expect(staticBoxes.some(s => s.y - s.hy < 1 && s.y + s.hy > 1 &&
@@ -208,7 +213,16 @@ describe('maintenance closet annex (V3B2)', () => {
           Math.abs(s.z - centre.z) <= s.hz + 0.05 && s.y + s.hy > 0.3 && s.y - s.hy < 0.1), tool).toBe(true);
       }
       // The key hook stands on the booth's customer side, in front of the counter.
-      expect(centreOf(registered('tool_spot_cabinetKey')!).z).toBeLessThan(boothMinZ);
+      const hook = registered('tool_spot_cabinetKey')!;
+      expect(centreOf(hook).z).toBeLessThan(boothMinZ);
+      // Its colliders together cover the whole prop: base disc, post, key board and key.
+      const hookBox = new THREE.Box3().setFromObject(hook);
+      const near = staticBoxes.filter(s => s.y > 0 && Math.abs(s.x - hookBox.getCenter(new THREE.Vector3()).x) < 0.3 &&
+        Math.abs(s.z - hookBox.getCenter(new THREE.Vector3()).z) < 0.3);
+      const union = new THREE.Box3();
+      for (const s of near) union.union(new THREE.Box3(
+        new THREE.Vector3(s.x - s.hx, s.y - s.hy, s.z - s.hz), new THREE.Vector3(s.x + s.hx, s.y + s.hy, s.z + s.hz)));
+      expect(union.containsBox(hookBox.clone().expandByScalar(-0.005))).toBe(true);
       // Closet spots are inside the closet.
       const b = MAINTENANCE_CLOSET_BOUNDS;
       for (const tool of ['toolkit', 'mop', 'skimmer'] as const) {

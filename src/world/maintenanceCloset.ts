@@ -16,10 +16,11 @@ export const MAINTENANCE_CLOSET_BOUNDS = {
   maxZ: -23.0,
   doorXMin: -7.95,
   doorXMax: -6.45,
+  doorHeight: 2.6,
 } as const;
 
 const CLOSET_HEIGHT = 3.2;
-const DOOR_HEIGHT = 2.6;
+const DOOR_HEIGHT = MAINTENANCE_CLOSET_BOUNDS.doorHeight;
 const WALL_T = 0.34;
 /** The closet face of the North wall. */
 const NORTH_WALL_BACK_Z = -23.5;
@@ -162,10 +163,13 @@ export function buildMaintenanceCloset(
 
   // Door frame trim and the MAINTENANCE sign over the doorway, on the lobby side.
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x8a6d1f, roughness: 0.5, metalness: 0.4 });
+  const frameZ = (maxZ + NORTH_WALL_BACK_Z) / 2;
   for (const jx of [doorXMin + 0.03, doorXMax - 0.03]) {
-    scene.add(box(0.06, DOOR_HEIGHT, 0.52, frameMat, jx, DOOR_HEIGHT / 2, (maxZ + NORTH_WALL_BACK_Z) / 2));
+    scene.add(box(0.06, DOOR_HEIGHT, 0.52, frameMat, jx, DOOR_HEIGHT / 2, frameZ));
+    physics.addStaticBox(jx, DOOR_HEIGHT / 2, frameZ, 0.03, DOOR_HEIGHT / 2, 0.26);
   }
-  scene.add(box(doorXMax - doorXMin, 0.06, 0.52, frameMat, doorX, DOOR_HEIGHT - 0.03, (maxZ + NORTH_WALL_BACK_Z) / 2));
+  scene.add(box(doorXMax - doorXMin, 0.06, 0.52, frameMat, doorX, DOOR_HEIGHT - 0.03, frameZ));
+  physics.addStaticBox(doorX, DOOR_HEIGHT - 0.03, frameZ, (doorXMax - doorXMin) / 2, 0.03, 0.26);
   const sign = new THREE.Mesh(
     new THREE.PlaneGeometry(1.6, 0.4),
     new THREE.MeshBasicMaterial({ map: createClosetSignTexture() }),
@@ -291,5 +295,8 @@ export function buildKeyHook(
   key.add(box(0.03, 0.012, 0.006, brassMat, x + 0.014, 1.255, z - 0.115));
   hook.add(key);
   addToolSpot(scene, interactables, toolSpots, 'cabinetKey', hook, key);
-  physics.addStaticBox(x, 0.75, z, 0.1, 0.75, 0.1);
+  // The base disc, the post, and the key board with the key hanging in front of it.
+  physics.addStaticBox(x, 0.02, z, 0.18, 0.02, 0.18);
+  physics.addStaticBox(x, 0.77, z, 0.035, 0.73, 0.035);
+  physics.addStaticBox(x, 1.39, z - 0.08, 0.15, 0.14, 0.045);
 }
