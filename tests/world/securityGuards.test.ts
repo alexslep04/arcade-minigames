@@ -11,6 +11,7 @@ import {
   SecurityGuardManager,
 } from '../../src/world/securityGuards';
 import { ESCORT_FOLLOW_DISTANCE_M } from '../../src/stealthFlow';
+import { isInSecurityRoom } from '../../src/world/securityRoom';
 import { NpcManager } from '../../src/world/npcs';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
@@ -41,6 +42,24 @@ async function setup() {
     undefined, undefined, () => 0);
   return { guards, world, caught, guard: guards.getAgents()[0] };
 }
+
+it('V3C2: guards start out on the floor, never in a staff room or a restroom annex', async () => {
+  // No geometry: every edge is walkable, so only the start rule picks the nodes.
+  const nodes = createGuardNavigationGraph();
+  const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, new InteractableManager(),
+    vi.fn(), undefined, undefined, () => 0);
+  for (const shift of [1, 5]) {
+    guards.reset(shift);
+    for (const g of guards.getAgents()) {
+      const node = nodes.find(n => n.x === g.x && n.z === g.z);
+      expect(node, `${g.id} on a node`).toBeDefined();
+      expect(node!.zone, `${g.id} in shift ${shift}`).toBeUndefined();
+      expect(isInSecurityRoom(g), `${g.id} in shift ${shift}`).toBe(false);
+      expect(g.z, `${g.id} in shift ${shift}`).toBeGreaterThan(-23);
+    }
+  }
+  guards.dispose();
+});
 
 it('patrols past clean outfits and scales with shift', async () => {
   const { guards, guard, caught } = await setup();
@@ -741,9 +760,10 @@ describe('V3A guards: speed constants and door opening', () => {
     try {
       const { interactables, world } = await buildArcade();
       const state = createInitialState();
-      // The lobby corner of the real guard graph: nodes 0 and 1 and the four staff-room nodes.
+      // The lobby corner of the real guard graph: nodes 0 and 1 and the four closet and
+      // employee room nodes (the security room's 53-55 have their own test).
       const all = createGuardNavigationGraph();
-      const keep = [0, 1, ...all.flatMap((_, i) => (i >= 49 ? [i] : []))];
+      const keep = [0, 1, 49, 50, 51, 52];
       const nodes = keep.map(i => ({ ...all[i],
         neighbors: all[i].neighbors.filter(j => keep.includes(j)).map(j => keep.indexOf(j)) }));
       const opened = new Set<DoorInteractableId>();

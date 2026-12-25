@@ -4,6 +4,7 @@ import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './char
 import { EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
 import type { DoorInteractableId, InteractableManager } from './interactables';
 import { MAINTENANCE_CLOSET_BOUNDS } from './maintenanceCloset';
+import { SECURITY_ROOM_BOUNDS } from './securityRoom';
 import type { WaypointXZ } from './npcs';
 import { SPAWN_POS } from './scene';
 import { ESCORT_FOLLOW_DISTANCE_M } from '../stealthFlow';
@@ -67,7 +68,7 @@ function distance(a: WaypointXZ, b: WaypointXZ) {
 }
 
 function inStaffRoom({ x, z }: WaypointXZ) {
-  return [MAINTENANCE_CLOSET_BOUNDS, EMPLOYEE_ROOM_BOUNDS]
+  return [MAINTENANCE_CLOSET_BOUNDS, EMPLOYEE_ROOM_BOUNDS, SECURITY_ROOM_BOUNDS]
     .some(room => x >= room.minX && x <= room.maxX && z >= room.minZ && z <= room.maxZ);
 }
 
@@ -121,8 +122,9 @@ export class SecurityGuardManager {
       const candidates = [...this.graph.slice(start), ...this.graph.slice(0, start)];
       const walkable = candidates.filter(node =>
         node.neighbors?.some(j => this.canWalk(node, this.graph[j])));
-      // From this guard's share of the graph, the first node with room to start.
-      const { x, z } = walkable.find(node => !inStaffRoom(node) &&
+      // From this guard's share of the graph, the first node with room to start,
+      // out on the floor: never in a staff room or a restroom annex.
+      const { x, z } = walkable.find(node => !inStaffRoom(node) && !node.zone &&
         [SPAWN_POS, ...this.guards].every(other => distance(node, other) >= GUARD_START_SPACING_M))
         ?? walkable[0] ?? candidates[0] ?? { x: 0, z: 0 };
       this.guards.push({ id: 'guard_' + i, x, z, yaw: 0, mode: 'patrolling',

@@ -10,8 +10,9 @@ const LEAF_GAP = 0.005;
 const SWEEP_MARGIN_M = 0.35;
 
 /** A doorway in a wall facing +Z, its room on the -Z side. */
-export interface HingedDoorSpec {
+export interface NorthWallDoorSpec {
   id: OuterDoorId;
+  wall?: 'north';
   /** The clear opening, between the frame's inner faces. */
   xMin: number;
   xMax: number;
@@ -22,6 +23,23 @@ export interface HingedDoorSpec {
   hinge: 'west' | 'east';
   color: number;
 }
+
+/** A doorway in a wall facing -X, its room on the +X side. */
+export interface EastWallDoorSpec {
+  id: OuterDoorId;
+  wall: 'east';
+  /** The clear opening, between the frame's inner faces. */
+  zMin: number;
+  zMax: number;
+  height: number;
+  /** The frame's room-side face: the closed leaf sits flush with it. */
+  roomX: number;
+  /** The jamb it hangs on. The leaf always swings a quarter turn into the room (+X). */
+  hinge: 'north' | 'south';
+  color: number;
+}
+
+export type HingedDoorSpec = NorthWallDoorSpec | EastWallDoorSpec;
 
 export interface HingedDoor {
   id: OuterDoorId;
@@ -34,6 +52,23 @@ export interface HingedDoor {
   inSweep(point: { x: number; z: number }): boolean;
 }
 
+/**
+ * An east-wall door is built in the north-wall frame under a parent turned
+ * -π/2 about Y, which takes local +X to world +Z and local -Z to world +X.
+ * Local x is world z, local z is minus world x; north (-Z) is the local west.
+ */
+function toNorthFrame(spec: EastWallDoorSpec): NorthWallDoorSpec {
+  return {
+    id: spec.id,
+    xMin: spec.zMin,
+    xMax: spec.zMax,
+    height: spec.height,
+    roomZ: -spec.roomX,
+    hinge: spec.hinge === 'north' ? 'west' : 'east',
+    color: spec.color,
+  };
+}
+
 /** Builds and registers a closed door: the leaf with a handle on both faces, and its collider. */
 export function buildHingedDoor(
   scene: THREE.Scene,
@@ -41,7 +76,9 @@ export function buildHingedDoor(
   interactables: InteractableManager,
   spec: HingedDoorSpec,
 ): HingedDoor {
-  const { id, xMin, xMax, height, roomZ, hinge, color } = spec;
+  const east = spec.wall === 'east';
+  const local = spec.wall === 'east' ? toNorthFrame(spec) : spec;
+  const { id, xMin, xMax, height, roomZ, hinge, color } = local;
   /** Direction along X from the hinge to the closed leaf's free edge. */
   const dir = hinge === 'west' ? 1 : -1;
   const hingeX = hinge === 'west' ? xMin + LEAF_GAP : xMax - LEAF_GAP;
@@ -65,11 +102,22 @@ export function buildHingedDoor(
     handle.position.set(dir * (width - 0.18), 1.06, z);
     pivot.add(handle);
   }
-  scene.add(pivot);
+  if (east) {
+    const mount = new THREE.Group();
+    mount.name = `${id}_mount`;
+    mount.rotation.y = -Math.PI / 2;
+    mount.add(pivot);
+    scene.add(mount);
+  } else {
+    scene.add(pivot);
+  }
   interactables.register(id, pivot);
 
-  const collider = physics.addStaticBox(
-    (xMin + xMax) / 2, height / 2, roomZ + LEAF_T / 2, (xMax - xMin) / 2, height / 2, LEAF_T / 2);
+  const centreX = (xMin + xMax) / 2;
+  const leafZ = roomZ + LEAF_T / 2;
+  const collider = east
+    ? physics.addStaticBox(-leafZ, height / 2, centreX, LEAF_T / 2, height / 2, (xMax - xMin) / 2)
+    : physics.addStaticBox(centreX, height / 2, leafZ, (xMax - xMin) / 2, height / 2, LEAF_T / 2);
 
   return {
     id,
@@ -77,7 +125,8 @@ export function buildHingedDoor(
     collider,
     closedAngle: 0,
     openAngle: dir * Math.PI / 2,
-    inSweep: ({ x, z }) => {
+    inSweep: (point) => {
+      const { x, z } = east ? { x: point.z, z: -point.x } : point;
       const along = (x - hingeX) * dir;
       const inward = roomZ - z;
       return along >= -SWEEP_MARGIN_M && inward >= -SWEEP_MARGIN_M &&

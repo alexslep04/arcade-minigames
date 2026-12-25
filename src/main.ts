@@ -178,6 +178,7 @@ import {
   toolSpotTool,
   parseDiceBetId,
   parseRouletteBetId,
+  SECURITY_DOOR_LOCKED_PROMPT,
   type BlackjackSeatId,
   type InteractableHit,
   type InteractableId,
@@ -194,6 +195,7 @@ import { tvFeed } from './world/tvContent';
 import { buildLoungeSlides, type LoungeSlide } from './world/loungeTvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
+import { securityDoorUnlocked } from './world/securityRoom';
 
 type LoungeMode = 'money_wheel' | 'casino_war' | 'plinko' | 'three_card_monte' | 'scratch_off';
 
@@ -2466,6 +2468,14 @@ async function bootstrap(): Promise<void> {
         hud.showToast("Occupied! Someone's in there.", 2500);
         return;
       }
+      // V3C2: the closed security door opens for a key valid this shift, or from inside;
+      // escorted or not. An open one can always be closed.
+      if (hitId === 'security_door' && world && !world.isDoorOpen(hitId) &&
+        !securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition())) {
+        sound.playLose();
+        hud.showToast(SECURITY_DOOR_LOCKED_PROMPT, 2500);
+        return;
+      }
       sound.playUiClick();
       world?.toggleDoor(hitId);
       return;
@@ -3054,6 +3064,8 @@ async function bootstrap(): Promise<void> {
           npcManager.getAgents(),
           world.getPlayerPosition(),
           guards?.getAgents() ?? [],
+          // The security door's self-close clock stops with Pause, like the shift clock.
+          mode === 'pause' || mode === 'title' ? 0 : dt,
         );
         npcManager.setBlockedSlots(selectCabinetStatus(state).blockedSlots);
         const finishedSlots = npcManager.update(
@@ -3099,6 +3111,7 @@ async function bootstrap(): Promise<void> {
           takenSeats: seatOccupancy.takenIds(),
           rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
           diceRolling: world.getDiceTable().isRolling(),
+          securityDoorUnlocked: securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition()),
         },
         { espressoActive, paused: mode === 'pause' || mode === 'title' },
       );

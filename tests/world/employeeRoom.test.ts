@@ -125,6 +125,11 @@ describe('closet and employee room doors (V3C)', () => {
       expect(world.isDoorOpen('restroom_door')).toBe(true);
       world.updateOuterDoorTraffic([], FAR, []);
       for (const { id } of ROOMS) expect(world.isDoorOpen(id), `${id} stays closed`).toBe(false);
+      // V3C2: the security door shuts with them.
+      world.toggleDoor('security_door');
+      world.closeStaffDoors();
+      expect(world.isDoorOpen('security_door')).toBe(false);
+      expect(world.isDoorOpen('restroom_door')).toBe(true);
       // One press opens it again.
       for (const { id } of ROOMS) expect(world.toggleDoor(id), id).toBe(true);
     }));

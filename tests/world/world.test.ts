@@ -1148,7 +1148,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(PRIZE_COUNTER_PLACEMENT).toEqual({ x: -13.6, z: -13.8, rotY: Math.PI });
   });
 
-  it('populates 46 playable cabinet slots (cabinet_0..45), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 12+ pillars)', async () => {
+  it('populates 46 playable cabinet slots (cabinet_0..45), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 11+ pillars)', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -1235,7 +1235,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       const bounds = SOUTH_RESTROOM_ANNEX_BOUNDS;
       expect(bounds.minZ).toBe(23);
       expect((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)).toBe(71.5);
-      expect(doors.size).toBe(14); // 10 stalls, 2 restroom entrances, closet and employee room
+      expect(doors.size).toBe(15); // 10 stalls, 2 restroom entrances, closet, employee room and security room
       const world = Object.assign(Object.create(ArcadeWorld.prototype), { doors, physics: physicsStub });
       for (const [id, entry] of doors) {
         expect(world.toggleDoor(id)).toBe(true);
@@ -1325,7 +1325,8 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
         expect(doors.has(`stall_door_${s}`)).toBe(true);
       }
 
-      // 4. Rich environmental decor counts: 16+ potted trees, 12+ neon pillars
+      // 4. Rich environmental decor counts: 16+ potted trees, 11+ neon pillars (V3C2: the
+      // lobby's east pillar made way for the security room door)
       const plantCalls = instantiateSpy.mock.calls.filter(
         (c) => c[0] === 'potted_plant',
       );
@@ -1333,7 +1334,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
         (c) => c[0] === 'neon_pillar',
       );
       expect(plantCalls.length).toBeGreaterThanOrEqual(16);
-      expect(pillarCalls.length).toBeGreaterThanOrEqual(12);
+      expect(pillarCalls.length).toBeGreaterThanOrEqual(11);
 
       quotaBoard.dispose();
     } finally {
@@ -1983,7 +1984,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('V3A guard nav: 53 nodes with restroom common areas, the V3B2 closet and the V3C employee room, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
+  it('V3A guard nav: 56 nodes with restroom common areas, the V3B2 closet, the V3C employee room and the V3C2 security room, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables } = await buildArcade();
@@ -1991,8 +1992,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const arcade = createArcadeNavigationGraph();
       const customer = createCustomerNavigationGraph();
       // 37 arcade + 12 restroom common-area nodes + the maintenance closet's 2 (V3B2)
-      // + the employee room's 2 (V3C).
-      expect(guard).toHaveLength(53);
+      // + the employee room's 2 (V3C) + the security room's 3 (V3C2).
+      expect(guard).toHaveLength(56);
       expect(guard.some(n => 'stallId' in n)).toBe(false);
       for (let i = 0; i < 37; i++) {
         expect(guard[i].x).toBe(arcade[i].x);
@@ -2003,7 +2004,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const common = customer.slice(37).filter(n => !n.stallId);
       expect(common).toHaveLength(12);
       expect(guard.slice(37, 49).map(n => [n.x, n.z, n.zone])).toEqual(common.map(n => [n.x, n.z, n.zone]));
-      expect(guard.slice(49).every(n => n.zone === undefined && n.z < -21)).toBe(true);
+      expect(guard.slice(49, 53).every(n => n.zone === undefined && n.z < -21)).toBe(true);
+      expect(guard.slice(53).every(n => n.zone === undefined && n.x > 11 && n.z < -17)).toBe(true);
       expect(guard.filter(n => n.zone === 'west_restroom')).toHaveLength(6);
       expect(guard.filter(n => n.zone === 'south_restroom')).toHaveLength(6);
       guard.forEach((n, i) => {
@@ -2117,14 +2119,14 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('V3A TVs: 6 ceiling-hung pairs and 2 wall arms give 14 screens high above the floor, solid and occluding, clear of fixtures, trusses, cabinets and every nav edge', async () => {
+  it('V3A TVs: 5 ceiling-hung pairs (V3C2) and 2 wall arms give 12 screens high above the floor, solid and occluding, clear of fixtures, trusses, cabinets and every nav edge', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { staticBoxes, interactables, doors, scene } = await buildArcade();
-      expect(ARCADE_TV_MOUNTS.filter(m => m.kind === 'ceiling_pair')).toHaveLength(6);
+      expect(ARCADE_TV_MOUNTS.filter(m => m.kind === 'ceiling_pair')).toHaveLength(5);
       expect(ARCADE_TV_MOUNTS.filter(m => m.kind === 'wall_arm')).toHaveLength(2);
       const poses = ARCADE_TV_MOUNTS.flatMap(m => tvMountScreens(m));
-      expect(poses).toHaveLength(14);
+      expect(poses).toHaveLength(12);
       const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
       const mounts = ARCADE_TV_MOUNTS.map(m => scene.getObjectByName(m.id) as THREE.Group);
       const tvParts = new Set<THREE.Object3D>();
@@ -2141,7 +2143,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         expect(pole.max.y, m.id).toBeCloseTo(ROOM_HEIGHT, 3);
       }
 
-      const screens = Array.from({ length: 14 }, (_, i) => scene.getObjectByName(`tv_${i}`)!);
+      const screens = Array.from({ length: 12 }, (_, i) => scene.getObjectByName(`tv_${i}`)!);
       const screenBoxes: THREE.Box3[] = [];
       screens.forEach((screen, i) => {
         expect(screen, `tv_${i}`).toBeDefined();

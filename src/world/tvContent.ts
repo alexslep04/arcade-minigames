@@ -17,6 +17,12 @@ import { DISGUISES } from '../sim/wardrobe';
 
 export const TV_CARD_SECONDS = 8;
 
+/**
+ * Screens on the arcade's TV mounts (V3C2: 12, the lobby's east pair gone).
+ * At most 10 cards rotate, so every card is always on some screen.
+ */
+export const ARCADE_TV_SCREEN_COUNT = 12;
+
 export interface TvCard {
   kind:
     | 'shift' | 'jackpot' | 'specials' | 'news' | 'upgrades' | 'challenge' | 'records'
@@ -230,7 +236,7 @@ export function tvFeed(
   state: GameState,
   playerId: PlayerId,
   ctx: { pursued: boolean; escorted: boolean; elapsedSeconds: number },
-  tvCount = 14,
+  tvCount = ARCADE_TV_SCREEN_COUNT,
 ): TvFeed {
   // The poster is a shift-only alert; the report screen goes back to normal cards.
   const wardrobe = state.phase === 'shift' ? state.players[playerId]?.wardrobe : undefined;

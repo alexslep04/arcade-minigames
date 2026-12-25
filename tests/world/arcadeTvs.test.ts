@@ -15,15 +15,15 @@ import {
 import { tvFeed, wantedPosterCard, type TvCard } from '../../src/world/tvContent';
 import { createMock2dDocument, type Mock2dContext } from './mock2d';
 
-/** 6 ceiling pairs + 2 wall arms = 14 screens. */
+/** 5 ceiling pairs + 2 wall arms = 12 screens, as in the arcade (V3C2). */
 const MOUNTS: TvMount[] = [
-  ...Array.from({ length: 6 }, (_, i): TvMount => ({
+  ...Array.from({ length: 5 }, (_, i): TvMount => ({
     id: `tv_pair_${i}`, kind: 'ceiling_pair', x: i * 4, z: 0, rotY: (i % 4) * Math.PI / 2, screenY: 3.1,
   })),
   { id: 'tv_wall_0', kind: 'wall_arm', x: -5, y: 3.1, z: 2.5, rotY: 0 },
   { id: 'tv_wall_1', kind: 'wall_arm', x: 28.69, y: 3.1, z: 0, rotY: -Math.PI / 2 },
 ];
-const SCREENS = 14;
+const SCREENS = 12;
 
 function stubRenderer() {
   return {
@@ -42,7 +42,7 @@ function ctxOf(group: THREE.Object3D): Mock2dContext {
   return canvas.getContext();
 }
 
-/** Mounts every MOUNT under one root and returns the 14 screen units tv_0..tv_13. */
+/** Mounts every MOUNT under one root and returns the 12 screen units tv_0..tv_11. */
 function mountAll(manager: ArcadeTvManager) {
   const root = new THREE.Group();
   const mounts = MOUNTS.map(m => {
@@ -70,7 +70,7 @@ describe('ArcadeTvManager', () => {
   beforeEach(() => { mockDoc = createMock2dDocument(); });
   afterEach(() => mockDoc.restore());
 
-  it('a ceiling pair gives 2 back-to-back screens and a wall arm 1, so 6 pairs + 2 walls = 14 screens', () => {
+  it('a ceiling pair gives 2 back-to-back screens and a wall arm 1, so 5 pairs + 2 walls = 12 screens', () => {
     expect(TV_SCREEN).toEqual({ width: 1.5, height: 0.85 });
     expect(TV_BEZEL).toEqual({ border: 0.04, depth: 0.06 });
     expect(TV_TILT_RAD).toBeCloseTo(8 * Math.PI / 180);
@@ -81,7 +81,7 @@ describe('ArcadeTvManager', () => {
       .toEqual(['tv_0', 'tv_1']);
     expect(pair.getObjectByName('tv_pole')).toBeDefined();
     expect(pair.getObjectByName('tv_yoke')).toBeDefined();
-    const wall = manager.addMount(MOUNTS[6]);
+    const wall = manager.addMount(MOUNTS[5]);
     expect(wall.children.filter(c => /^tv_\d+$/.test(c.name)).map(c => c.name)).toEqual(['tv_2']);
     expect(wall.getObjectByName('tv_wall_plate')).toBeDefined();
     expect(wall.getObjectByName('tv_arm')).toBeDefined();
@@ -167,7 +167,7 @@ describe('ArcadeTvManager', () => {
     expect(new Set(screens.map(s => screenOf(s).material.map)).size).toBe(SCREENS);
     const overlayMats = new Set(screens.map(s => (s.getObjectByName('tv_portrait') as THREE.Mesh).material));
     expect(overlayMats.size).toBe(1);
-    // Shared geometry: one bezel geometry for all 14 screens.
+    // Shared geometry: one bezel geometry for all 12 screens.
     expect(new Set(screens.map(s => (s.getObjectByName('tv_bezel') as THREE.Mesh).geometry)).size).toBe(1);
     manager.dispose();
   });
@@ -199,21 +199,22 @@ describe('ArcadeTvManager', () => {
     for (const g of groups) expect(ctxOf(g).fillText.mock.calls.length).toBeGreaterThan(0);
     const draws = groups.map(g => ctxOf(g).fillText.mock.calls.length);
 
-    // Change TV 12 only.
+    // Change the last TV only.
+    const last = SCREENS - 1;
     const changed = { ...feed, cards: feed.cards.slice() };
     const custom: TvCard = { kind: 'news', title: 'ARCADE NEWS', lines: ['BREAKING'], accent: '#00e5ff' };
-    changed.cards[12] = custom;
+    changed.cards[last] = custom;
     manager.update(changed);
-    expect(versions()).toEqual(before.map((v, i) => v + (i === 12 ? 2 : 1)));
+    expect(versions()).toEqual(before.map((v, i) => v + (i === last ? 2 : 1)));
     expect(groups.map(g => ctxOf(g).fillText.mock.calls.length).filter((n, i) => n !== draws[i]))
       .toHaveLength(1);
-    expect(ctxOf(groups[12]).fillText.mock.calls.some(([text]) => text === 'BREAKING')).toBe(true);
+    expect(ctxOf(groups[last]).fillText.mock.calls.some(([text]) => text === 'BREAKING')).toBe(true);
     manager.dispose();
   });
 
   it('fits all three lines of the longest Technical Difficulties card on the canvas', () => {
     const manager = new ArcadeTvManager(null);
-    const group = manager.addMount(MOUNTS[6]).getObjectByName('tv_0')!;
+    const group = manager.addMount(MOUNTS[5]).getObjectByName('tv_0')!;
     const ctx = ctxOf(group);
     // Monospace advance: 0.6 em, so wrapping follows the font the card picks.
     ctx.measureText.mockImplementation((text: string) =>
@@ -256,12 +257,12 @@ describe('ArcadeTvManager', () => {
 
     // The escorted poster is a new key (redraw) but the same outfit (no re-render).
     const escorted = { cards: Array.from({ length: SCREENS }, () => wantedPosterCard('trench_coat', true)), portrait: 'trench_coat' as const };
-    const v0 = screenOf(groups[13]).material.map!.version;
+    const v0 = screenOf(groups[SCREENS - 1]).material.map!.version;
     manager.update(escorted);
     manager.update(escorted);
-    expect(screenOf(groups[13]).material.map!.version).toBe(v0 + 1);
+    expect(screenOf(groups[SCREENS - 1]).material.map!.version).toBe(v0 + 1);
     expect(renderer.render).toHaveBeenCalledTimes(1);
-    expect(ctxOf(groups[13]).fillText.mock.calls.some(([text]) => text === 'BEING ESCORTED')).toBe(true);
+    expect(ctxOf(groups[SCREENS - 1]).fillText.mock.calls.some(([text]) => text === 'BEING ESCORTED')).toBe(true);
 
     manager.update(wantedFeed('chef_hat'));
     expect(renderer.render).toHaveBeenCalledTimes(2);
@@ -318,14 +319,14 @@ describe('ArcadeTvManager', () => {
 
   it('draws posters without a portrait renderer', () => {
     const manager = new ArcadeTvManager(null);
-    const group = manager.addMount(MOUNTS[6]).getObjectByName('tv_0')!;
+    const group = manager.addMount(MOUNTS[5]).getObjectByName('tv_0')!;
     expect(() => manager.update({ cards: [wantedPosterCard('chef_hat')], portrait: 'chef_hat' })).not.toThrow();
     expect(ctxOf(group).fillText.mock.calls.some(([text]) => text === 'WANTED')).toBe(true);
     expect(group.getObjectByName('tv_portrait')!.visible).toBe(false);
     manager.dispose();
   });
 
-  it('dispose frees all 14 canvas textures, every shared geometry and material, the render target and the figure', () => {
+  it('dispose frees all 12 canvas textures, every shared geometry and material, the render target and the figure', () => {
     const portrait = new TvPortraitRenderer(stubRenderer());
     const manager = new ArcadeTvManager(portrait);
     const { root, mounts, screens: groups } = mountAll(manager);
@@ -356,7 +357,7 @@ describe('ArcadeTvManager', () => {
         }
       });
     }
-    // 14 screen materials plus the shared bezel, glass, housing, vent, badge, LED, overlay and metal materials.
+    // 12 screen materials plus the shared bezel, glass, housing, vent, badge, LED, overlay and metal materials.
     expect(seen.size).toBeGreaterThan(SCREENS + 10);
 
     manager.dispose();

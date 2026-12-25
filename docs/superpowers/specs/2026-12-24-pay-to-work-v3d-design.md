@@ -15,6 +15,7 @@
 
 **Revised by V3C2** ([design](2026-12-25-pay-to-work-v3c2-design.md)):
 - The security room is built in V3C2, behind the lobby's east wall, with live cameras, monitors and the Skimmer. V3D's staff wing no longer needs a security office; its evidence locker idea needs a new home or is dropped.
+- As built: the room fills x 13–17 from the North wall to z = -15. Its locked, self-closing `SECURITY` door is in the lobby's east wall at z ≈ -17.5, where the east pillar and its TV pair stood. The closet no longer holds the Skimmer.
 - Guards carry security room keys and can be pickpocketed (V3C2 §3.3). Other V3D keycards build on that.
 - Carrying contraband has next-shift penalties (V3C2 §3.4). The coin box job is gone.
 

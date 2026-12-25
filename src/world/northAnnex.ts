@@ -45,7 +45,8 @@ export function box(
   return mesh;
 }
 
-function createSignTexture(text: string): THREE.CanvasTexture {
+/** The gold-on-dark door sign texture of the staff rooms. */
+export function createSignTexture(text: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 128;

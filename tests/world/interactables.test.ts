@@ -7,6 +7,8 @@ import type { GameState, JobType, ToolId } from '../../src/sim/types';
 import {
   INTERACT_RANGE_OVERRIDES,
   InteractableManager,
+  SECURITY_DOOR_LOCKED_PROMPT,
+  isOuterDoorId,
   isToolSpotId,
   toolSpotPrompt,
 } from '../../src/world/interactables';
@@ -297,5 +299,38 @@ describe('the Lost & Found bin and the Prize Counter (V3C2)', () => {
         id: 'prize_counter', prompt: 'Prize Counter — Upgrades open before your shift', actionable: false,
       });
     }
+  });
+});
+
+describe('the security door (V3C2)', () => {
+  const aim = (context: Parameters<InteractableManager['update']>[3]) => {
+    const mgr = new InteractableManager();
+    mgr.register('security_door', boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), shift([]), P, context);
+  };
+
+  it('is a staff outer door labelled Security Door', () => {
+    expect(isOuterDoorId('security_door')).toBe(true);
+    expect(aim({ securityDoorUnlocked: true }))
+      .toEqual({ id: 'security_door', prompt: '[E] Open Security Door', actionable: true });
+  });
+
+  it('a closed door without the unlocked context reads locked and is not actionable', () => {
+    const locked = { id: 'security_door', prompt: 'Security Door — Locked (needs a key)', actionable: false };
+    expect(SECURITY_DOOR_LOCKED_PROMPT).toBe(locked.prompt);
+    expect(aim(undefined)).toEqual(locked);
+    expect(aim({ securityDoorUnlocked: false })).toEqual(locked);
+    expect(aim({ doorOpenStates: { security_door: false }, securityDoorUnlocked: false })).toEqual(locked);
+  });
+
+  it('an open door always offers Close, key or not; other doors ignore the key', () => {
+    for (const securityDoorUnlocked of [false, true]) {
+      expect(aim({ doorOpenStates: { security_door: true }, securityDoorUnlocked }))
+        .toEqual({ id: 'security_door', prompt: '[E] Close Security Door', actionable: true });
+    }
+    const mgr = new InteractableManager();
+    mgr.register('closet_door', boxAtOrigin());
+    expect(mgr.update(cameraAtOrigin(), shift([]), P, { securityDoorUnlocked: false }))
+      .toEqual({ id: 'closet_door', prompt: '[E] Open Closet Door', actionable: true });
   });
 });

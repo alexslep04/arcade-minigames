@@ -166,15 +166,15 @@ describe('maintenance closet annex (V3B2)', () => {
       }
       const guard = createGuardNavigationGraph();
       const closetNode = guard.find(n => n.z < -23 && n.x > MAINTENANCE_CLOSET_BOUNDS.minX)!;
-      const stands: Record<ToolId, THREE.Vector3> = {
+      // V3C2: the Skimmer's spot is the security room shelf (tests/world/securityRoom.test.ts).
+      const stands: Record<Exclude<ToolId, 'skimmer'>, THREE.Vector3> = {
         cabinetKey: COUNTER_FRONT,
         toolkit: new THREE.Vector3(closetNode.x, 1.6, closetNode.z),
         mop: new THREE.Vector3(closetNode.x, 1.6, closetNode.z),
-        skimmer: new THREE.Vector3(closetNode.x, 1.6, closetNode.z),
       };
       const state = shiftState();
       const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
-      for (const tool of TOOL_IDS) {
+      for (const tool of ['cabinetKey', 'toolkit', 'mop'] as const) {
         const spot = registered(`tool_spot_${tool}`);
         expect(spot, tool).toBeDefined();
         expect(occluders.has(spot!), tool).toBe(true);
@@ -201,9 +201,11 @@ describe('maintenance closet annex (V3B2)', () => {
       for (const s of near) union.union(new THREE.Box3(
         new THREE.Vector3(s.x - s.hx, s.y - s.hy, s.z - s.hz), new THREE.Vector3(s.x + s.hx, s.y + s.hy, s.z + s.hz)));
       expect(union.containsBox(hookBox.clone().expandByScalar(-0.005))).toBe(true);
-      // Closet spots are inside the closet.
+      // Closet spots are inside the closet; the Skimmer's is not.
       const b = MAINTENANCE_CLOSET_BOUNDS;
-      for (const tool of ['toolkit', 'mop', 'skimmer'] as const) {
+      const inCloset = (c: THREE.Vector3) => c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < -23.5;
+      expect(inCloset(centreOf(registered('tool_spot_skimmer')!))).toBe(false);
+      for (const tool of ['toolkit', 'mop'] as const) {
         const c = centreOf(registered(`tool_spot_${tool}`)!);
         expect(c.x, tool).toBeGreaterThan(b.minX);
         expect(c.x, tool).toBeLessThan(b.maxX);
