@@ -1173,7 +1173,12 @@ async function bootstrap(): Promise<void> {
       (finish) => ({
         mount: (container) => wardrobeModal.mount(
           container,
-          { wardrobe: player.wardrobe, doorOpen: !stall.insideStall || !stall.doorClosed, witnessed },
+          {
+            wardrobe: player.wardrobe,
+            inStall: stall.insideStall,
+            doorOpen: !stall.insideStall || !stall.doorClosed,
+            witnessed,
+          },
           finish,
         ),
         handleEscape: () => wardrobeModal.handleEscape(),

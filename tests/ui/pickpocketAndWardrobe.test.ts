@@ -111,7 +111,7 @@ it('shows unlocked outfits, status, privacy warnings and ignores stale choices',
   const wardrobe = state.players[LOCAL_PLAYER_ID].wardrobe;
   wardrobe.unlocked.push('chef_hat');
   wardrobe.wantedOutfitsThisShift.push('default');
-  modal.mount(host, { wardrobe, doorOpen: true, witnessed: false }, finish);
+  modal.mount(host, { wardrobe, inStall: true, doorOpen: true, witnessed: false }, finish);
   expect(container.textContent).toContain('Door open');
   expect(container.textContent).toContain('WANTED');
   expect(container.textContent).toContain('Clean');
@@ -120,11 +120,23 @@ it('shows unlocked outfits, status, privacy warnings and ignores stale choices',
   expect(buttons[0].disabled).toBe(true);
   buttons[1].click();
   expect(finish).toHaveBeenCalledExactlyOnceWith('chef_hat');
-  modal.mount(host, { wardrobe, doorOpen: false, witnessed: true }, finish);
+  modal.mount(host, { wardrobe, inStall: true, doorOpen: false, witnessed: true }, finish);
   expect(container.textContent).toContain('Witness');
   buttons[1].click();
   modal.handleEscape();
   expect(finish.mock.calls).toEqual([['chef_hat'], [null]]);
+});
+
+it('tells the open restroom floor apart from a stall with its door open', () => {
+  const { host, container } = setup();
+  const modal = new WardrobeModal();
+  const wardrobe = createInitialState(() => 0.5).players[LOCAL_PLAYER_ID].wardrobe;
+  modal.mount(host, { wardrobe, inStall: false, doorOpen: true, witnessed: false }, vi.fn());
+  expect(container.textContent).toContain('Out in the open! Use a closed stall for privacy.');
+  expect(container.textContent).not.toContain('Door open');
+  modal.mount(host, { wardrobe, inStall: true, doorOpen: true, witnessed: false }, vi.fn());
+  expect(container.textContent).toContain('Door open! Close it before changing for privacy.');
+  expect(container.textContent).not.toContain('Out in the open');
 });
 
 it('shows pursuit ahead of wanted status and clears on changing clothes', () => {
