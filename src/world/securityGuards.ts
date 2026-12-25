@@ -1,12 +1,10 @@
 import * as THREE from 'three';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
-import { EMPLOYEE_RESTROOM_BOUNDS } from './employeeRestroom';
-import { EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
+import { isInStaffArea } from './doorRegistry';
 import { GuardVisitSchedule } from './guardVisits';
 import type { DoorInteractableId, InteractableManager } from './interactables';
-import { MAINTENANCE_ROOM_BOUNDS } from './maintenanceCloset';
-import { SECURITY_DOOR_FRONT, SECURITY_ROOM_BOUNDS, isInSecurityRoom } from './securityRoom';
+import { SECURITY_DOOR_FRONT, isInSecurityRoom } from './securityRoom';
 import { COUCH_POSE, type WaypointXZ } from './npcs';
 import { SPAWN_POS } from './scene';
 import { ESCORT_FOLLOW_DISTANCE_M } from '../stealthFlow';
@@ -93,11 +91,6 @@ function distance(a: WaypointXZ, b: WaypointXZ) {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
 
-function inStaffRoom({ x, z }: WaypointXZ) {
-  return [MAINTENANCE_ROOM_BOUNDS, EMPLOYEE_ROOM_BOUNDS, EMPLOYEE_RESTROOM_BOUNDS, SECURITY_ROOM_BOUNDS]
-    .some(room => x >= room.minX && x <= room.maxX && z >= room.minZ && z <= room.maxZ);
-}
-
 /**
  * Ruling R21: the security room's nodes (53–55: before its door, just inside,
  * the desk) are never a patrol destination. Only a desk visit, or a pursuit or
@@ -171,8 +164,8 @@ export class SecurityGuardManager {
     const tailSlot = this.meshes.length - 1;
     // Out on the arcade floor: never in a staff room or a restroom annex, and
     // never on the node before a staff door.
-    const onFloor = (node: WaypointXZ) => !inStaffRoom(node) && !node.zone &&
-      !(node.neighbors ?? []).some(j => this.graph[j] && inStaffRoom(this.graph[j]));
+    const onFloor = (node: WaypointXZ) => !isInStaffArea(node) && !node.zone &&
+      !(node.neighbors ?? []).some(j => this.graph[j] && isInStaffArea(this.graph[j]));
     this.meshes.forEach((mesh, i) => {
       const tail = i === tailSlot;
       mesh.visible = tail ? !!opts.tail : i < count;

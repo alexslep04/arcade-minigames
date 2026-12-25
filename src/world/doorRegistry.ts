@@ -1,0 +1,217 @@
+import { RESTROOM_AREAS } from './areas';
+import type { Chokepoint, XZ } from './crowd';
+import { EMPLOYEE_RESTROOM_BOUNDS, EMPLOYEE_STALL } from './employeeRestroom';
+import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
+import type { DoorInteractableId } from './interactables';
+import { MAINTENANCE_DOOR_ID, MAINTENANCE_ROOM_BOUNDS } from './maintenanceCloset';
+import { NORTH_WALL_BACK_Z, WALL_T, type NorthAnnexBounds } from './northAnnex';
+import {
+  SECURITY_DOOR_CLOSE_SECONDS,
+  SECURITY_DOOR_FRONT,
+  SECURITY_DOORWAY,
+  SECURITY_ROOM_BOUNDS,
+} from './securityRoom';
+import { SOUTH_ANNEX_ROOT, STALL_LOCAL, STALL_ZS, stallWorldPoint } from './stallLayout';
+
+/**
+ * Every door and every room behind one: who may open which door, who goes into
+ * which area, and where a guard looks inside it. A new door is one row in
+ * `DOOR_SPECS`, a new room one row in `AREA_SPECS`. Never import scene.ts here
+ * (an import cycle).
+ */
+
+export type DoorAccess = 'public' | 'staff' | 'keycard' | 'stall';
+export type DoorUser = 'customer' | 'worker' | 'guard';
+export type AreaId = 'west_restroom' | 'south_restroom' | 'maintenance_room' | 'employee_room' | 'security_room' |
+  'employee_restroom';
+export type AreaKind = 'restroom' | 'staff_room' | 'locked_room';
+
+export interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
+
+export interface DoorSpec {
+  id: DoorInteractableId;
+  access: DoorAccess;
+  /** The middle of the doorway. */
+  doorway: XZ;
+  /** The area behind the door; null for a stall. */
+  area: AreaId | null;
+  /** A self-closing door shuts this long after its doorway clears. */
+  autoCloseSeconds?: number;
+}
+
+/** Where a searching guard stands, and which way he looks: `yaw` is atan2(dx, dz). */
+export interface SearchPoint { x: number; z: number; yaw: number }
+
+export interface AreaSpec {
+  id: AreaId;
+  kind: AreaKind;
+  bounds: readonly Rect[];
+  /** Whether customers go in. */
+  customers: boolean;
+  /** Whether maintenance workers go in. */
+  workers: boolean;
+  /** Whether a guard follows a wanted player in and searches it. */
+  guardFollow: boolean;
+  searchPoints: readonly SearchPoint[];
+  /** Outside the door, where a customer reporting to a guard inside waits. Required when `customers` is false. */
+  waitPoint: XZ | null;
+}
+
+/** What a guard needs to follow someone into an area and search it. */
+export interface SearchArea {
+  id: AreaId;
+  bounds: readonly Rect[];
+  doorways: readonly XZ[];
+  points: readonly SearchPoint[];
+}
+
+const doorCentreX = (room: NorthAnnexBounds) => (room.doorXMin + room.doorXMax) / 2;
+
+/** Middle of a doorway through the 0.5 m North wall. */
+const northDoorway = (room: NorthAnnexBounds): XZ =>
+  ({ x: doorCentreX(room), z: (room.maxZ + NORTH_WALL_BACK_Z) / 2 });
+
+/** The lobby in front of a North wall staff room's door. */
+const lobbyWaitPoint = (room: NorthAnnexBounds): XZ => ({ x: doorCentreX(room), z: room.maxZ + 1.8 });
+
+const stallDoors = (south: boolean): DoorSpec[] => STALL_ZS.map((_, k) => ({
+  id: `${south ? 'south_' : ''}stall_door_${k}` as DoorInteractableId,
+  access: 'stall',
+  doorway: stallWorldPoint(k, south, STALL_LOCAL.doorZ),
+  area: null,
+}));
+
+export const DOOR_SPECS: readonly DoorSpec[] = [
+  { id: 'restroom_door', access: 'public', doorway: { x: -31.0, z: -10.5 }, area: 'west_restroom' },
+  { id: 'south_restroom_door', access: 'public', doorway: { x: -1.0, z: 23.0 }, area: 'south_restroom' },
+  {
+    id: MAINTENANCE_DOOR_ID, access: 'staff',
+    doorway: northDoorway(MAINTENANCE_ROOM_BOUNDS), area: 'maintenance_room',
+  },
+  { id: 'employee_door', access: 'staff', doorway: northDoorway(EMPLOYEE_ROOM_BOUNDS), area: 'employee_room' },
+  {
+    id: 'security_door', access: 'staff', doorway: { ...SECURITY_DOORWAY }, area: 'security_room',
+    autoCloseSeconds: SECURITY_DOOR_CLOSE_SECONDS,
+  },
+  {
+    id: 'employee_restroom_door', access: 'staff',
+    doorway: {
+      x: EMPLOYEE_ROOM_BOUNDS.minX - WALL_T / 2,
+      z: (EMPLOYEE_RESTROOM_DOOR.zMin + EMPLOYEE_RESTROOM_DOOR.zMax) / 2,
+    },
+    area: 'employee_restroom',
+  },
+  ...stallDoors(false),
+  ...stallDoors(true),
+  {
+    id: 'employee_stall_door', access: 'stall',
+    doorway: { x: EMPLOYEE_STALL.anchorX, z: EMPLOYEE_STALL.anchorZ + STALL_LOCAL.doorZ }, area: null,
+  },
+];
+
+/** In the hallway beside the stalls, facing their doors (-X). */
+const WEST_RESTROOM_POINTS: readonly SearchPoint[] = [
+  { x: -32.2, z: -10.5, yaw: -Math.PI / 2 },
+  { x: -33.4, z: -12.9, yaw: -Math.PI / 2 },
+  { x: -33.4, z: -9.1, yaw: -Math.PI / 2 },
+];
+
+/** The same spots in the South annex, a quarter turn round: its stall doors face -Z, so he looks +Z. */
+const SOUTH_RESTROOM_POINTS: readonly SearchPoint[] = WEST_RESTROOM_POINTS.map(({ x, z }) =>
+  ({ x: z + SOUTH_ANNEX_ROOT.x, z: SOUTH_ANNEX_ROOT.z - x, yaw: 0 }));
+
+export const AREA_SPECS: readonly AreaSpec[] = [
+  {
+    id: 'west_restroom', kind: 'restroom', bounds: [RESTROOM_AREAS[0]],
+    customers: true, workers: true, guardFollow: true,
+    searchPoints: WEST_RESTROOM_POINTS, waitPoint: null,
+  },
+  {
+    id: 'south_restroom', kind: 'restroom', bounds: [RESTROOM_AREAS[1]],
+    customers: true, workers: true, guardFollow: true,
+    searchPoints: SOUTH_RESTROOM_POINTS, waitPoint: null,
+  },
+  {
+    id: 'maintenance_room', kind: 'staff_room', bounds: [MAINTENANCE_ROOM_BOUNDS],
+    customers: false, workers: true, guardFollow: true,
+    searchPoints: [
+      { x: -7.2, z: -24.6, yaw: Math.PI },
+      { x: -5.6, z: -25.3, yaw: Math.PI / 2 },
+      { x: -8.0, z: -25.4, yaw: -Math.PI / 2 },
+    ],
+    waitPoint: lobbyWaitPoint(MAINTENANCE_ROOM_BOUNDS),
+  },
+  {
+    id: 'employee_room', kind: 'staff_room', bounds: [EMPLOYEE_ROOM_BOUNDS],
+    customers: false, workers: false, guardFollow: true,
+    searchPoints: [
+      { x: -12.65, z: -24.6, yaw: Math.PI },
+      { x: -11.4, z: -25.4, yaw: Math.PI },
+    ],
+    waitPoint: lobbyWaitPoint(EMPLOYEE_ROOM_BOUNDS),
+  },
+  {
+    id: 'security_room', kind: 'locked_room', bounds: [SECURITY_ROOM_BOUNDS],
+    customers: false, workers: true, guardFollow: false,
+    searchPoints: [{ x: 14.4, z: -17.5, yaw: Math.PI / 2 }],
+    // The door is on the lobby's east wall; this is its guard nav front node.
+    waitPoint: { ...SECURITY_DOOR_FRONT },
+  },
+  {
+    id: 'employee_restroom', kind: 'restroom', bounds: [EMPLOYEE_RESTROOM_BOUNDS],
+    customers: false, workers: false, guardFollow: true,
+    searchPoints: [
+      { x: -14.97, z: -25.8, yaw: -Math.PI / 2 },
+      { x: -15.0, z: -24.4, yaw: -1.95 },
+    ],
+    // Entered through the employee room, so the wait is before that room's door.
+    waitPoint: lobbyWaitPoint(EMPLOYEE_ROOM_BOUNDS),
+  },
+];
+
+const OPENS: Readonly<Record<DoorUser, readonly DoorAccess[]>> = {
+  customer: ['public', 'stall'],
+  worker: ['public', 'staff', 'keycard'],
+  guard: ['public', 'staff', 'keycard'],
+};
+
+export function mayOpen(user: DoorUser, access: DoorAccess): boolean {
+  return OPENS[user].includes(access);
+}
+
+const DOORS_BY_ID: ReadonlyMap<string, DoorSpec> = new Map(DOOR_SPECS.map((door) => [door.id, door]));
+
+export function doorSpec(id: string): DoorSpec | null {
+  return DOORS_BY_ID.get(id) ?? null;
+}
+
+export function areaSpec(id: AreaId): AreaSpec {
+  return AREA_SPECS.find((area) => area.id === id)!;
+}
+
+const inRect = ({ x, z }: XZ, r: Rect) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
+
+/** The area containing the point, or null out on the floor. */
+export function areaAt(p: XZ): AreaSpec | null {
+  return AREA_SPECS.find((area) => area.bounds.some((r) => inRect(p, r))) ?? null;
+}
+
+/** Inside a room customers never enter. */
+export function isInStaffArea(p: XZ): boolean {
+  return areaAt(p)?.customers === false;
+}
+
+/** The doorways people take in turn: every door but the stalls'. */
+export function doorChokepoints(): Chokepoint[] {
+  return DOOR_SPECS.filter((door) => door.access !== 'stall').map(({ id, doorway }) => ({ id, ...doorway }));
+}
+
+/** The areas a guard follows a wanted player into. */
+export function followAreas(): SearchArea[] {
+  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, searchPoints }) => ({
+    id,
+    bounds,
+    doorways: DOOR_SPECS.filter((door) => door.area === id).map((door) => door.doorway),
+    points: searchPoints,
+  }));
+}
