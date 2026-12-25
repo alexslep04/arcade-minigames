@@ -4,10 +4,23 @@ import { AssetRegistry } from '../../src/world/assets';
 import { InteractableManager } from '../../src/world/interactables';
 import type { JobBoardFace } from '../../src/world/jobBoardFace';
 import type { ToolSpotItems } from '../../src/world/maintenanceCloset';
+import { PhysicsWorld } from '../../src/world/physics';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import { ArcadeWorld, type CabinetAnchor } from '../../src/world/scene';
 
 export type StaticBox = { x: number; y: number; z: number; hx: number; hy: number; hz: number };
+
+/** Real physics from the recorded colliders; `setDoorCollider` switches a door's one by its build entry. */
+export async function realPhysics(staticBoxes: readonly StaticBox[]) {
+  const physics = await PhysicsWorld.create();
+  const colliders = staticBoxes.map(({ x, y, z, hx, hy, hz }) => physics.addStaticBox(x, y, z, hx, hy, hz));
+  return {
+    physics,
+    /** The stub numbers colliders from 1 in build order. */
+    setDoorCollider: (entry: { collider: { id: number } }, enabled: boolean) =>
+      physics.setColliderEnabled(colliders[entry.collider.id - 1], enabled),
+  };
+}
 
 /** The whole arcade built headlessly, recording every static collider. Needs a 2D document mock. */
 export async function buildArcade() {
@@ -39,6 +52,16 @@ export async function buildArcade() {
   const populated = await worldClass.populateArcade(scene, physicsStub, assets, interactables, quotaBoard, doors);
   scene.updateMatrixWorld(true);
   quotaBoard.dispose();
+  // The door logic of a live world (toggles, traffic, swing animation) over these doors.
+  const world = Object.assign(Object.create(ArcadeWorld.prototype), {
+    doors,
+    physics: physicsStub,
+    inputEnabled: false,
+    cameraOverride: true,
+    stamina: { value: 1, exhausted: false },
+    quotaBoard: { update: vi.fn() },
+    interactables,
+  }) as ArcadeWorld;
   const registered = (id: string) => register.mock.calls.find(([rid]) => rid === id)?.[1];
-  return { scene, staticBoxes, interactables, registered, doors, populated };
+  return { scene, staticBoxes, interactables, registered, doors, populated, world, physics: physicsStub };
 }

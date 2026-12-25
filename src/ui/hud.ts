@@ -3,12 +3,9 @@ import { DISGUISES } from '../sim/wardrobe';
 import { EVENTS, MACHINES, SHIFT_DURATION_SECONDS } from '../sim/config';
 import { isBankrupt } from '../sim/engine';
 import type { EventId, GameState, MachineId, PlayerId } from '../sim/types';
+import { OUT_OF_FUNDS_BANNER } from '../stealthFlow';
 import type { StaminaState } from '../world/stamina';
-
-function formatCash(cents: number): string {
-  const abs = (Math.abs(cents) / 100).toFixed(2);
-  return cents < 0 ? `-$${abs}` : `$${abs}`;
-}
+import { buildToolbarView } from './toolbarModel';
 
 function formatCountdown(seconds: number): string {
   const clamped = Math.max(0, Math.ceil(seconds));
@@ -81,6 +78,8 @@ export interface HudUpdateOptions {
   holdProgress?: number;
   showCrosshair?: boolean;
   cashOverrideCents?: number;
+  /** Casino views move the toolbar out from under their dock; defaults to 'bottom'. */
+  toolbarPosition?: 'bottom' | 'top-left';
   stamina?: StaminaState;
   showStamina?: boolean;
   espressoActive?: boolean;
@@ -103,9 +102,12 @@ export class HudView {
   private outfit?: HTMLSpanElement;
   private alert?: HTMLSpanElement;
   private root: HTMLDivElement | null = null;
+  private toolbarEl: HTMLDivElement | null = null;
+  private lastToolbarSignature: string | null = null;
   private cashValueEl: HTMLSpanElement | null = null;
-  private ticketsPillEl: HTMLDivElement | null = null;
+  private ticketsSegmentEl: HTMLDivElement | null = null;
   private ticketsValueEl: HTMLSpanElement | null = null;
+  private heldValueEl: HTMLSpanElement | null = null;
   private shiftBadgeEl: HTMLSpanElement | null = null;
   private phaseBadgeEl: HTMLSpanElement | null = null;
   private staminaWrapEl: HTMLDivElement | null = null;
@@ -139,29 +141,9 @@ export class HudView {
     const root = doc.createElement('div');
     root.className = 'hud-root';
 
-    // Top-left: Cash & Tickets
+    // Top-left: jobs, outfit and WANTED
     const topLeft = doc.createElement('div');
     topLeft.className = 'hud-top-left';
-
-    const cashPill = doc.createElement('div');
-    cashPill.className = 'hud-pill hud-cash';
-    const cashLabel = doc.createElement('span');
-    cashLabel.className = 'hud-label';
-    cashLabel.textContent = 'CASH';
-    const cashValue = doc.createElement('span');
-    cashValue.className = 'hud-value hud-cash-value';
-    cashValue.textContent = '$0.00';
-    cashPill.append(cashLabel, cashValue);
-
-    const ticketsPill = doc.createElement('div');
-    ticketsPill.className = 'hud-pill hud-tickets';
-    const ticketsLabel = doc.createElement('span');
-    ticketsLabel.className = 'hud-label';
-    ticketsLabel.textContent = '🎟️ TICKETS';
-    const ticketsValue = doc.createElement('span');
-    ticketsValue.className = 'hud-value hud-tickets-value';
-    ticketsValue.textContent = '0 / 0';
-    ticketsPill.append(ticketsLabel, ticketsValue);
 
     this.outfit = doc.createElement('span');
     this.outfit.className = 'hud-outfit';
@@ -169,7 +151,26 @@ export class HudView {
     this.alert.className = 'hud-alert is-hidden';
     const jobs = doc.createElement('span');
     jobs.className = 'hud-jobs is-hidden';
-    topLeft.append(cashPill, ticketsPill, jobs, this.outfit, this.alert);
+    topLeft.append(jobs, this.outfit, this.alert);
+
+    // Bottom-center toolbar: cash, tickets against quota, held job item
+    const toolbar = doc.createElement('div');
+    toolbar.className = 'hud-toolbar';
+    const segment = (name: string, label: string) => {
+      const el = doc.createElement('div');
+      el.className = `hud-toolbar-segment hud-${name}`;
+      const labelEl = doc.createElement('span');
+      labelEl.className = 'hud-label';
+      labelEl.textContent = label;
+      const value = doc.createElement('span');
+      value.className = `hud-value hud-${name}-value`;
+      el.append(labelEl, value);
+      toolbar.append(el);
+      return { el, value };
+    };
+    const cash = segment('cash', 'CASH');
+    const tickets = segment('tickets', '🎟️ TICKETS');
+    const held = segment('held', 'HOLDING');
 
     // Top-center: Shift #, Phase / Clock, Active Event
     const topCenter = doc.createElement('div');
@@ -220,8 +221,7 @@ export class HudView {
 
     const bankruptBanner = doc.createElement('div');
     bankruptBanner.className = 'hud-bankrupt-banner is-hidden';
-    bankruptBanner.textContent =
-      'OUT OF FUNDS — Report to the Manager behind the counter to clock out.';
+    bankruptBanner.textContent = OUT_OF_FUNDS_BANNER;
 
     const objective = doc.createElement('div');
     objective.className = 'hud-objective is-hidden';
@@ -257,13 +257,16 @@ export class HudView {
     const hint = doc.createElement('div');
     hint.className = 'hud-hint is-hidden';
 
-    root.append(topLeft, topCenter, toastContainer, crosshair, prompt, hint);
+    root.append(topLeft, topCenter, toastContainer, crosshair, prompt, hint, toolbar);
     container.appendChild(root);
 
     this.root = root;
-    this.cashValueEl = cashValue;
-    this.ticketsPillEl = ticketsPill;
-    this.ticketsValueEl = ticketsValue;
+    this.toolbarEl = toolbar;
+    this.lastToolbarSignature = null;
+    this.cashValueEl = cash.value;
+    this.ticketsSegmentEl = tickets.el;
+    this.ticketsValueEl = tickets.value;
+    this.heldValueEl = held.value;
     this.shiftBadgeEl = shiftBadge;
     this.phaseBadgeEl = phaseBadge;
     this.staminaWrapEl = staminaWrap;
@@ -308,21 +311,7 @@ export class HudView {
       if (this.alert.textContent !== status) this.alert.textContent = status;
       this.alert.classList.toggle('is-hidden', !status);
     }
-    const cashCents =
-      options?.cashOverrideCents ?? (player ? player.cashCents : 0);
-
-    if (this.cashValueEl) {
-      this.cashValueEl.textContent = formatCash(cashCents);
-    }
-
-    if (this.ticketsValueEl) {
-      this.ticketsValueEl.textContent = `${state.tickets.toLocaleString()} / ${state.quota.toLocaleString()}`;
-    }
-
-    if (this.ticketsPillEl) {
-      const quotaMet = state.tickets >= state.quota;
-      this.ticketsPillEl.classList.toggle('hud-tickets--met', quotaMet);
-    }
+    this.updateToolbar(state, playerId, options);
 
     if (this.shiftBadgeEl) {
       this.shiftBadgeEl.textContent = `SHIFT #${state.shift}`;
@@ -577,6 +566,22 @@ export class HudView {
     }
   }
 
+  private updateToolbar(state: GameState, playerId: PlayerId, options?: HudUpdateOptions): void {
+    const view = buildToolbarView(state, playerId, options?.cashOverrideCents);
+    const casino = options?.toolbarPosition === 'top-left';
+    const signature = `${casino}|${view.cash}|${view.tickets}|${view.quotaMet}|${view.held}`;
+    if (signature === this.lastToolbarSignature) return;
+    this.lastToolbarSignature = signature;
+    this.toolbarEl?.classList.toggle('hud-toolbar--casino', casino);
+    this.ticketsSegmentEl?.classList.toggle('hud-tickets--met', view.quotaMet);
+    const write = (el: HTMLSpanElement | null, text: string) => {
+      if (el && el.textContent !== text) el.textContent = text;
+    };
+    write(this.cashValueEl, view.cash);
+    write(this.ticketsValueEl, view.tickets);
+    write(this.heldValueEl, view.held ?? 'Nothing');
+  }
+
   setVisible(visible: boolean): void {
     if (!this.root) return;
     this.root.classList.toggle('is-hidden', !visible);
@@ -593,8 +598,10 @@ export class HudView {
     this.alert = undefined;
     this.root = null;
     this.cashValueEl = null;
-    this.ticketsPillEl = null;
+    this.ticketsSegmentEl = null;
     this.ticketsValueEl = null;
+    this.heldValueEl = null;
+    this.toolbarEl = null;
     this.shiftBadgeEl = null;
     this.phaseBadgeEl = null;
     this.staminaWrapEl = null;

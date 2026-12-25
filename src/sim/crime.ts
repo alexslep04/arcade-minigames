@@ -116,6 +116,8 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
       ...player,
       cashCents: Math.max(0, player.cashCents - crime.stolenCashCents),
       staff: { ...returnAllTools(player.staff), jobCashCents: 0 },
+      // Carried wallets are taken; plushies were won fairly.
+      pockets: { ...player.pockets, wallets: [] },
       wardrobe: { ...wardrobe, clawPaid: false },
       crime: {
         ...crime,

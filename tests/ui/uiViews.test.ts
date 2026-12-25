@@ -345,8 +345,8 @@ describe('ShiftReportModal', () => {
       refundsTriggered: 2,
       jobsCompleted: 0,
       jobsTotal: 4,
-      jobCashPocketedCents: 0,
-      equipmentFineCents: 0,
+      jobCashForfeitedCents: 0,
+      equipmentFineCents: 0, unreturnedTools: [],
       title: 'Paddle Prodigy',
       remark: 'Test remark.',
       meritRaiseNote:
@@ -413,8 +413,8 @@ describe('ShiftReportModal', () => {
       refundsTriggered: 0,
       jobsCompleted: 0,
       jobsTotal: 4,
-      jobCashPocketedCents: 0,
-      equipmentFineCents: 0,
+      jobCashForfeitedCents: 0,
+      equipmentFineCents: 0, unreturnedTools: [],
       title: 'Adequate Cog',
       remark: 'Test remark.',
       meritRaiseNote: 'Merit note.',
@@ -427,7 +427,7 @@ describe('ShiftReportModal', () => {
     ).toHaveLength(0);
   });
 
-  it('renders the jobs row, and the manager line only when job cash was pocketed', () => {
+  it('renders the jobs row, and the manager line only when coins were taken back', () => {
     const { container } = createContainer();
     const modal = new ShiftReportModal();
     modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
@@ -438,21 +438,21 @@ describe('ShiftReportModal', () => {
       machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', meritRaiseNote: 'M',
-      jobsCompleted: 3, jobsTotal: state.jobs.list.length, jobCashPocketedCents: 0,
-      equipmentFineCents: 0,
+      jobsCompleted: 3, jobsTotal: state.jobs.list.length, jobCashForfeitedCents: 0,
+      equipmentFineCents: 0, unreturnedTools: [],
     };
-    const line = 'Manager: "That coin box came back light. No bonus for you."';
+    const line = 'Manager: "I took those coins out of your bag. No pay for that job."';
 
     modal.showReport(report);
     expect(container.textContent).toContain('Jobs 3/4');
     expect(container.textContent).not.toContain(line);
 
-    modal.showReport({ ...report, jobCashPocketedCents: 200 });
+    modal.showReport({ ...report, jobCashForfeitedCents: 200 });
     expect(container.textContent).toContain(line);
-    expect(container.textContent).not.toContain('Missing equipment fine');
+    expect(container.textContent).not.toContain('not returned');
 
-    modal.showReport({ ...report, equipmentFineCents: 200 });
-    expect(container.textContent).toContain('Missing equipment fine: \u2212$2.00');
+    modal.showReport({ ...report, equipmentFineCents: 100, unreturnedTools: ['mop'] });
+    expect(container.textContent).toContain("Mop not returned: \u2212$1.00 from your next shift's starting cash");
   });
 
   it('shows struggling-arcade termination copy and formatted stats on showFired', () => {
@@ -611,5 +611,86 @@ describe('PauseMenuModal Controls (keybinds) section', () => {
     } finally {
       delete (proto as { innerHTML?: unknown }).innerHTML;
     }
+  });
+});
+
+describe('HudView toolbar', () => {
+  function mounted() {
+    const { container } = createContainer();
+    const hud = new HudView();
+    hud.mount(container as unknown as HTMLElement);
+    const state = createInitialState();
+    state.players[LOCAL_PLAYER_ID].cashCents = 1250;
+    state.tickets = 340;
+    state.quota = 500;
+    const byClass = (name: string) => container.findOne((el) => el.classList.contains(name))!;
+    return { container, hud, state, byClass };
+  }
+
+  it('replaces the top-left cash and ticket pills', () => {
+    const { container, hud, state, byClass } = mounted();
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    const bar = byClass('hud-toolbar');
+    expect(bar.children).toHaveLength(3);
+    expect(bar.children.map((segment) => segment.textContent)).toEqual([
+      'CASH$12.50', '🎟️ TICKETS340 / 500', 'HOLDINGNothing',
+    ]);
+    for (const value of ['$12.50', '340 / 500']) {
+      expect(container.findAll((el) => el.textContent === value)).toHaveLength(1);
+    }
+    expect(byClass('hud-top-left').textContent).not.toMatch(/CASH|TICKETS/);
+    hud.unmount();
+  });
+
+  it('highlights the tickets segment once the quota is met', () => {
+    const { hud, state, byClass } = mounted();
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    expect(byClass('hud-tickets').classList.contains('hud-tickets--met')).toBe(false);
+    hud.update({ ...state, tickets: 500 }, LOCAL_PLAYER_ID, null);
+    expect(byClass('hud-tickets').classList.contains('hud-tickets--met')).toBe(true);
+    hud.unmount();
+  });
+
+  it('writes the DOM only when a value changes', () => {
+    const { hud, state, byClass } = mounted();
+    const writes: string[] = [];
+    for (const name of ['hud-cash-value', 'hud-tickets-value', 'hud-held-value']) {
+      let text = byClass(name).textContent;
+      Object.defineProperty(byClass(name), 'textContent', {
+        get: () => text,
+        set: (value: string) => { text = value; writes.push(value); },
+      });
+    }
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    writes.length = 0;
+    hud.update({ ...state }, LOCAL_PLAYER_ID, null);
+    expect(writes).toEqual([]);
+    hud.update({ ...state, tickets: 341 }, LOCAL_PLAYER_ID, null);
+    expect(writes).toEqual(['341 / 500']);
+    hud.unmount();
+  });
+
+  it('moves to the top left for casino views and back again', () => {
+    const { hud, state, byClass } = mounted();
+    const classes = () => byClass('hud-toolbar').classList;
+    hud.update(state, LOCAL_PLAYER_ID, null, false, { toolbarPosition: 'top-left' });
+    expect(classes().contains('hud-toolbar--casino')).toBe(true);
+    expect(classes().contains('is-hidden')).toBe(false);
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    expect(classes().contains('hud-toolbar--casino')).toBe(false);
+    hud.unmount();
+  });
+
+  it('keeps writing the values, masked cash included, in the casino position', () => {
+    const { hud, state, byClass } = mounted();
+    const options = { toolbarPosition: 'top-left' as const, cashOverrideCents: 900 };
+    hud.update(state, LOCAL_PLAYER_ID, null, false, options);
+    expect(byClass('hud-cash-value').textContent).toBe('$9.00');
+    expect(byClass('hud-tickets-value').textContent).toBe('340 / 500');
+    expect(byClass('hud-held-value').textContent).toBe('Nothing');
+    hud.update({ ...state, tickets: 360 }, LOCAL_PLAYER_ID, null, false, { toolbarPosition: 'top-left' });
+    expect(byClass('hud-cash-value').textContent).toBe('$12.50');
+    expect(byClass('hud-tickets-value').textContent).toBe('360 / 500');
+    hud.unmount();
   });
 });

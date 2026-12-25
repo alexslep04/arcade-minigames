@@ -4,19 +4,19 @@
  */
 import { applyTamper, hopperPullAllowance } from './cabinets';
 import {
+  ALL_JOBS_BONUS_CENTS,
   ALL_JOBS_BONUS_OVERRIDE_CARDS,
-  ALL_JOBS_BONUS_TICKETS,
   CLAW_MACHINE_COUNT,
   GLASSES_PER_JOB,
   GLASSES_SET_COUNT,
-  JOB_REWARD_TICKETS,
+  JOB_REWARD_CENTS,
   JOBS_PER_SHIFT,
   MACHINE_SCORE_PROFILES,
   MAX_JOBS_PER_TYPE,
   PANEL_HOLD_SECONDS,
   SPILL_SPOT_COUNT,
 } from './config';
-import { missingRequirement, type GatedAction } from './equipment';
+import { glassBlockedReason, missingRequirement, type GatedAction } from './equipment';
 import type {
   Action,
   GameState,
@@ -253,8 +253,8 @@ export function applyCabinetTamper(
   return jobs === next.jobs ? next : { ...next, jobs };
 }
 
-/** Adds job tickets to the same three counters an arcade result uses. */
-function awardTickets(state: GameState, playerId: PlayerId, amount: number): GameState {
+/** Adds tickets to the same three counters an arcade result uses. */
+export function awardTickets(state: GameState, playerId: PlayerId, amount: number): GameState {
   const player = state.players[playerId];
   const { shiftStats } = player;
   return {
@@ -275,10 +275,16 @@ function withPlayer(state: GameState, player: PlayerState): GameState {
   return { ...state, players: { ...state.players, [player.id]: player } };
 }
 
+/** Clean cash for honest work: not loot, and not a ticket counter. */
+export function awardCash(state: GameState, playerId: PlayerId, cents: number): GameState {
+  const player = state.players[playerId];
+  return withPlayer(state, { ...player, cashCents: player.cashCents + cents });
+}
+
 function awardBonusIfComplete(state: GameState, playerId: PlayerId): GameState {
   const { jobs } = state;
   if (jobs.bonusAwarded || !jobs.list.every((j) => j.status === 'done')) return state;
-  const paid = awardTickets(state, playerId, ALL_JOBS_BONUS_TICKETS);
+  const paid = awardCash(state, playerId, ALL_JOBS_BONUS_CENTS);
   const player = paid.players[playerId];
   return withPlayer(
     { ...paid, jobs: { ...jobs, bonusAwarded: true } },
@@ -309,8 +315,8 @@ export function applyJob(state: GameState, action: JobAction): GameState {
       { ...state, jobs: setStatus(state.jobs, (j) => j.status === 'carrying', 'done') },
       { ...player, staff: { ...player.staff, jobCashCents: 0 } },
     );
-    const reward = carried.length * JOB_REWARD_TICKETS.collect_coins;
-    return awardBonusIfComplete(awardTickets(delivered, playerId, reward), playerId);
+    const pay = carried.length * JOB_REWARD_CENTS.collect_coins;
+    return awardBonusIfComplete(awardCash(delivered, playerId, pay), playerId);
   }
 
   const job = state.jobs.list.find((j) => j.id === action.jobId);
@@ -319,6 +325,7 @@ export function applyJob(state: GameState, action: JobAction): GameState {
 
   if (action.type === 'JOB_PICK_GLASS') {
     if (job.type !== 'collect_glasses' || job.progress >= GLASSES_PER_JOB) return state;
+    if (glassBlockedReason(state, playerId, job.id) !== null) return state;
     const list = state.jobs.list.map((j) => (isThis(j) ? { ...j, progress: j.progress + 1 } : j));
     return { ...state, jobs: { ...state.jobs, list } };
   }
@@ -350,7 +357,7 @@ export function applyJob(state: GameState, action: JobAction): GameState {
     next = { ...next, cabinets: { ...next.cabinets, broken } };
   }
   return awardBonusIfComplete(
-    awardTickets(next, playerId, JOB_REWARD_TICKETS[job.type]),
+    awardCash(next, playerId, JOB_REWARD_CENTS[job.type]),
     playerId,
   );
 }

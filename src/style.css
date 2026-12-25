@@ -66,18 +66,63 @@ body {
   gap: 8px;
 }
 
-.hud-pill {
+/* Bottom-centre toolbar. 4px + 30px keeps it clear of the arcade cabinet frame at 720p. */
+.hud-toolbar {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 14px;
-  min-width: 196px;
-  padding: 8px 14px;
+  height: 30px;
   border-radius: 8px;
   background: var(--ptw-surface);
   border: 1px solid var(--ptw-border);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(6px);
+  white-space: nowrap;
+}
+
+.hud-toolbar-segment {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+}
+
+.hud-toolbar-segment + .hud-toolbar-segment {
+  border-left: 1px solid var(--ptw-border);
+}
+
+/*
+ * Casino views: a narrow column under the jobs, outfit and WANTED pills
+ * (which end by y=112), left of the slots cabinet.
+ */
+.hud-toolbar--casino {
+  top: 124px;
+  bottom: auto;
+  left: 16px;
+  transform: none;
+  flex-direction: column;
+  width: 214px;
+  height: auto;
+  white-space: normal;
+}
+
+.hud-toolbar--casino .hud-toolbar-segment {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  padding: 5px 10px;
+}
+
+.hud-toolbar--casino .hud-toolbar-segment + .hud-toolbar-segment {
+  border-left: none;
+  border-top: 1px solid var(--ptw-border);
+}
+
+.hud-toolbar--casino .hud-value {
+  margin-left: auto;
+  text-align: right;
 }
 
 .hud-label {
@@ -89,7 +134,7 @@ body {
 
 .hud-value {
   font-family: var(--ptw-mono);
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 800;
 }
 
@@ -102,10 +147,7 @@ body {
 }
 
 .hud-tickets--met {
-  border-color: rgba(74, 222, 128, 0.65);
-  box-shadow:
-    0 0 14px rgba(74, 222, 128, 0.28),
-    0 6px 18px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.65), 0 0 14px rgba(74, 222, 128, 0.28);
 }
 
 .hud-tickets--met .hud-tickets-value {
@@ -349,6 +391,9 @@ body {
   font-size: 13px;
   font-weight: 700;
   text-align: center;
+  /* Two even lines, clear of the toasts on the right at 1280px. */
+  max-width: 540px;
+  text-wrap: balance;
   box-shadow: 0 0 18px rgba(248, 113, 113, 0.35);
 }
 
@@ -409,7 +454,7 @@ body {
 
 .hud-prompt {
   position: absolute;
-  bottom: 34px;
+  bottom: 70px;
   left: 50%;
   transform: translateX(-50%);
   padding: 9px 18px;
@@ -439,7 +484,7 @@ body {
 
 .hud-hint {
   position: absolute;
-  bottom: 8px;
+  bottom: 44px;
   left: 50%;
   transform: translateX(-50%);
   padding: 3px 12px;
@@ -454,11 +499,11 @@ body {
 
 /* Clears a multi-line hint under the pill: 16 px per extra line (see .hud-hint-line). */
 .hud-prompt.hud-prompt--over-2-lines {
-  bottom: 50px;
+  bottom: 86px;
 }
 
 .hud-prompt.hud-prompt--over-3-lines {
-  bottom: 66px;
+  bottom: 102px;
 }
 
 .hud-hint-line {
@@ -2418,6 +2463,11 @@ body {
 .stealth-panel .inventory-equip[disabled] { opacity: 0.55; border-style: dashed; }
 .inventory-hint { flex-basis: 100%; color: #bbc4dc; font-size: 12px; }
 
+/* Your locker: carried beside stored, wide enough for a wallet and its button on one line */
+.locker-panel { width: min(94vw, 660px); }
+.locker-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.locker-columns > .inventory-section { align-content: start; }
+
 /* Job Board and shift job tracker */
 .job-board-panel { width: min(94vw, 560px); }
 .job-row { display: flex; gap: 10px; text-align: left; }
@@ -2426,13 +2476,27 @@ body {
 .job-bonus { margin: 0; color: #ffdd63; }
 
 /* Cabinet panel: world-live, so a light scrim and a compact list off-centre */
-.cabinet-panel-overlay { background: #0508192e; place-items: center end; padding-right: 6vw; }
+.cabinet-panel-overlay, .fence-overlay { background: #0508192e; place-items: center end; padding-right: 6vw; }
 .cabinet-panel { width: min(92vw, 360px); text-align: left; }
 .cabinet-panel > strong { font-size: 16px; text-align: center; }
 .stealth-panel .panel-entry { justify-content: flex-start; padding: 9px 12px; }
 .stealth-panel .panel-entry.is-highlighted { border-color: #56f4df; background: #56f4df20; }
 .panel-label { display: grid; gap: 2px; }
 .panel-reason { color: #ff94a5; font-size: 12px; }
+/* Dez: world-live too, so a guard walking in stays in view. Hung from the top with
+   fixed row heights, so nothing moves under the cursor when a refusal comes or goes. */
+.fence-overlay { align-items: start; padding-top: 16dvh; }
+.fence-panel { width: min(92vw, 430px); max-height: 80dvh; }
+.fence-panel .inventory-row { min-height: 38px; }
+/* Room for the most rows shown so far: 38px each, 6px gaps, 20px padding and 2px border. */
+.fence-rows { align-content: start; min-height: calc(var(--fence-rows, 0) * 44px + 16px); }
+.fence-panel p { margin: 0; }
+.fence-line { text-align: center; font-style: italic; }
+.fence-line.is-refusal { color: #ff94a5; font-style: normal; font-weight: 700; }
+.fence-cash { text-align: center; color: #ffdd63; }
+.fence-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stealth-panel .fence-tab { justify-content: center; padding: 8px 12px; }
+.stealth-panel .fence-tab[aria-selected='true'] { border-color: #56f4df; background: #56f4df33; font-weight: 700; }
 /* Repair wiring puzzle */
 .wiring-canvas { width: 100%; height: auto; border-radius: 12px; cursor: pointer; }
 .hud-jobs {

@@ -29,11 +29,11 @@ function midShift(): GameState {
 }
 
 const wardrobeOf = (state: GameState) => state.players[LOCAL_PLAYER_ID].wardrobe;
-const KINDS = ['shift', 'jackpot', 'specials', 'news', 'upgrades', 'challenge', 'records'];
-const ROTATION_14 = [...KINDS, ...KINDS];
+const KINDS = ['shift', 'jackpot', 'specials', 'news', 'upgrades', 'challenge', 'records', 'lost_found'];
+const ROTATION_14 = [...KINDS, ...KINDS].slice(0, 14);
 
 describe('tvContent cards', () => {
-  it('builds the shift, jackpot, specials, news, upgrades, challenge and records cards in order', () => {
+  it('builds the shift, jackpot, specials, news, upgrades, challenge, records and lost & found cards in order', () => {
     expect(TV_CARD_SECONDS).toBe(8);
     const fresh = midShift();
     fresh.phase = 'pre_shift';
@@ -53,7 +53,7 @@ describe('tvContent cards', () => {
     expect(pre[4].title).toBe('ON SALE AT THE PRIZE COUNTER');
 
     const mid = buildTvCards(midShift(), LOCAL_PLAYER_ID);
-    expect(mid).toHaveLength(7);
+    expect(mid).toHaveLength(8);
     expect(mid.map(c => c.kind)).toEqual(KINDS);
     expect(mid[0].title).toBe('SHIFT 3');
     expect(mid[0].lines).toEqual(['6 MIN LEFT', 'TICKETS 420 / 900']);
@@ -91,7 +91,8 @@ describe('tvContent cards', () => {
     expect(selectTvCard(cards, 1, 8).kind).toBe('specials');
     expect(selectTvCard(cards, 5, 0).kind).toBe('challenge');
     expect(selectTvCard(cards, 6, 0).kind).toBe('records');
-    expect(selectTvCard(cards, 7, 0).kind).toBe('shift');
+    expect(selectTvCard(cards, 7, 0).kind).toBe('lost_found');
+    expect(selectTvCard(cards, 8, 0).kind).toBe('shift');
   });
 
   it('resolves a deterministic news headline per shift and cycle', () => {
@@ -100,7 +101,7 @@ describe('tvContent cards', () => {
     const newsAt = (elapsed: number) => {
       // Pick whichever TV is on the news card (index 3) during this cycle.
       const cycle = Math.floor(elapsed / TV_CARD_SECONDS);
-      const card = selectTvCard(cards, (3 - (cycle % 7) + 7) % 7, elapsed);
+      const card = selectTvCard(cards, (3 - (cycle % 8) + 8) % 8, elapsed);
       expect(card.kind).toBe('news');
       return card.lines[0];
     };
@@ -256,6 +257,21 @@ describe('tvContent help wanted and technical difficulties cards', () => {
     expect(keys()[1]).toBe(brokenKey);
     withBroken(state, 3);
     expect(keys()[1]).not.toBe(brokenKey);
+  });
+});
+
+describe('tvContent lost & found card', () => {
+  it('adds the LOST & FOUND card to the TV rotation', () => {
+    for (const phase of ['pre_shift', 'shift'] as const) {
+      const state = midShift();
+      state.phase = phase;
+      expect(cardOf(state, 'lost_found'), phase).toEqual({
+        kind: 'lost_found',
+        title: 'LOST & FOUND',
+        lines: ['REWARDS FOR HONEST FOLKS', '100 TICKETS PER WALLET', 'AT THE PRIZE COUNTER'],
+        accent: '#c9a2ff',
+      });
+    }
   });
 });
 

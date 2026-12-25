@@ -5,6 +5,13 @@
 **Depends on:** V3A (guards, records, escort), V3B (job board, Toolkit, longer shifts), V3C (fence for selling guard items).
 **Series:** V3A → V3B → V3C → **V3D (this)**
 **Revised by V3B2** ([design](2026-12-24-pay-to-work-v3b2-design.md)): V3B2 adds an open maintenance closet annex near the manager booth. Put the STAFF ONLY door on the same exterior wall, beside the closet; the closet stays open with no keycard. The Toolkit is no longer a starting item; it lives in the closet. Disguises change with a key anywhere in a restroom, including the new casino restroom. Series: V3A → V3B → V3B2 → V3C → V3D.
+**Revised by V3C** ([design](2026-12-24-pay-to-work-v3c-design.md), §3.6):
+- The closet now has a door, and an employee room with the player's locker sits just West of it. Both need no keycard and are not part of the staff wing. The `STAFF ONLY` door goes further West on the same wall (x < -15).
+- The security office stays a separate room. Its evidence locker is not the player's locker.
+- Jobs pay cash: restock $0.50 and reset the breaker $0.50. These replace the ticket amounts below.
+- Players hold one job item at a time, so the two stockroom boxes are carried one by one.
+- There are 3 guards in shifts 1-4 and 4 from shift 5.
+- The camera monitors are scenery. Working cameras are a [future idea](pay-to-work-future.md).
 
 ---
 

@@ -1,26 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { advanceShiftLoan } from '../../src/sim/loanShark';
 import {
   canOpenPanel,
-  carriedStaffEquipment,
-  carriedTools,
+  handsFullReason,
+  heldItem,
   MISSING_EQUIPMENT_FINE_CENTS,
   missingRequirement,
+  REQUIRED_TOOL,
   returnAllTools,
-  STAFF_EQUIPMENT,
   TOOL_IDS,
   TOOL_LABELS,
+  toolsOut,
 } from '../../src/sim/equipment';
 import { panelEntries } from '../../src/sim/jobs';
 import type { GameState, JobType, PlayerState, ShiftJob, StaffState, ToolId } from '../../src/sim/types';
-import { withTools } from './testHelpers';
+import { withTool } from './testHelpers';
 
 const playerId = LOCAL_PLAYER_ID;
 
 const emptyStaff: StaffState = {
-  cabinetKey: false, toolkit: false, mop: false, skimmer: false,
-  overrideCards: 0, jobCashCents: 0,
+  heldTool: null, overrideCards: 0, jobCashCents: 0,
 };
 
 function job(n: number, type: JobType, target: number): ShiftJob {
@@ -32,6 +33,8 @@ const JOBS: ShiftJob[] = [
   job(1, 'collect_coins', 7),
   job(2, 'unjam_claw', 1),
   job(3, 'clean_spill', 2),
+  job(4, 'collect_glasses', 0),
+  job(5, 'collect_glasses', 1),
 ];
 
 function shift(overrides: Partial<GameState> = {}): GameState {
@@ -54,43 +57,62 @@ function withPlayer(state: GameState, patch: Partial<PlayerState>): GameState {
 const take = (s: GameState, tool: ToolId) => dispatch(s, { type: 'TAKE_TOOL', playerId, tool });
 const giveBack = (s: GameState, tool: ToolId) => dispatch(s, { type: 'RETURN_TOOL', playerId, tool });
 const clockOut = (s: GameState) => dispatch(s, { type: 'CLOCK_OUT', playerId });
-const flags = (s: GameState) => TOOL_IDS.map((tool) => me(s).staff[tool]);
+const held = (s: GameState) => me(s).staff.heldTool;
+const hold = (s: GameState, tool: ToolId | null) => withTool(s, playerId, tool);
+const pick = (s: GameState, jobId: string) => dispatch(s, { type: 'JOB_PICK_GLASS', playerId, jobId });
+const collect = (s: GameState) =>
+  dispatch(s, { type: 'JOB_COLLECT_COIN_BOX', playerId, jobId: 'job_1' });
+const complete = (s: GameState, jobId: string) => dispatch(s, { type: 'JOB_COMPLETE', playerId, jobId });
+const tamper = (s: GameState, kind: 'skim' | 'pull' | 'boost' | 'wipe') =>
+  dispatch(s, { type: 'CABINET_TAMPER', playerId, slotIndex: 0, tamper: kind });
+const withCards = (s: GameState, overrideCards: number) =>
+  withPlayer(s, { staff: { ...me(s).staff, overrideCards } });
 
 describe('equipment constants', () => {
-  it('lists the four tools with their labels and the three that are staff equipment', () => {
+  it('lists the four tools with their labels and the fine', () => {
     expect(TOOL_IDS).toEqual(['cabinetKey', 'toolkit', 'mop', 'skimmer']);
-    expect(STAFF_EQUIPMENT).toEqual(['cabinetKey', 'toolkit', 'mop']);
     expect(TOOL_LABELS).toEqual({
       cabinetKey: 'Cabinet Key', toolkit: 'Toolkit', mop: 'Mop', skimmer: 'Skimmer',
     });
     expect(MISSING_EQUIPMENT_FINE_CENTS).toBe(100);
   });
 
-  it('reports what is carried and returns it all, leaving cards and job cash', () => {
-    const staff = { ...emptyStaff, toolkit: true, skimmer: true, overrideCards: 2, jobCashCents: 50 };
-    expect(carriedTools(staff)).toEqual(['toolkit', 'skimmer']);
-    expect(carriedStaffEquipment(staff)).toEqual(['toolkit']);
+  it('needs exactly one tool per action', () => {
+    expect(REQUIRED_TOOL).toEqual({
+      repair: 'toolkit', unjam: 'toolkit', boost: 'toolkit', wipe: 'toolkit',
+      collect: 'cabinetKey', pull: 'cabinetKey', skim: 'skimmer', mop: 'mop',
+    });
+  });
+
+  it('reports the held tool and returns it, leaving cards and job cash', () => {
+    const state = shift();
+    expect(toolsOut(me(state))).toEqual([]);
+    expect(toolsOut(me(hold(state, 'skimmer')))).toEqual(['skimmer']);
+    const staff = { heldTool: 'toolkit' as const, overrideCards: 2, jobCashCents: 50 };
     expect(returnAllTools(staff)).toEqual({ ...emptyStaff, overrideCards: 2, jobCashCents: 50 });
   });
 });
 
 describe('taking and returning tools', () => {
-  it('START_RUN grants no tools', () => {
+  it('START_RUN grants no tools and no deduction', () => {
     const state = dispatch(shift(), { type: 'START_RUN' }, () => 0.5);
     expect(me(state).staff).toEqual(emptyStaff);
+    expect(me(state).nextShiftDeductionCents).toBe(0);
   });
 
-  it('TAKE_TOOL / RETURN_TOOL flip one flag', () => {
+  it('takes a tool only with empty hands', () => {
     const taken = take(shift(), 'mop');
-    expect(flags(taken)).toEqual([false, false, true, false]);
-    expect(flags(giveBack(taken, 'mop'))).toEqual([false, false, false, false]);
+    expect(held(taken)).toBe('mop');
+    expect(take(taken, 'toolkit')).toBe(taken);
+    expect(take(taken, 'mop')).toBe(taken);
+    expect(held(giveBack(taken, 'mop'))).toBeNull();
   });
 
-  it('are no-ops when already in that state', () => {
+  it('returns only the held tool', () => {
     const state = shift();
     expect(giveBack(state, 'mop')).toBe(state);
     const taken = take(state, 'mop');
-    expect(take(taken, 'mop')).toBe(taken);
+    expect(giveBack(taken, 'toolkit')).toBe(taken);
   });
 
   it('work only during a shift, for a known player who is not being escorted', () => {
@@ -102,49 +124,124 @@ describe('taking and returning tools', () => {
     expect(take(escorted, 'toolkit')).toBe(escorted);
   });
 
-  it('START_SHIFT resets every tool to its spot', () => {
+  it('START_SHIFT puts the held tool back', () => {
     const base = createInitialState(() => 0.5);
-    const stale = withPlayer(base, {
-      staff: { ...emptyStaff, cabinetKey: true, skimmer: true, overrideCards: 1 },
-    });
+    const stale = withPlayer(base, { staff: { ...emptyStaff, heldTool: 'cabinetKey', overrideCards: 1 } });
     const started = dispatch(stale, { type: 'START_SHIFT', playerId });
     expect(me(started).staff).toEqual({ ...emptyStaff, overrideCards: 1 });
   });
 });
 
+describe('held item', () => {
+  it('is nothing, a tool with its coins, or a set of glasses', () => {
+    expect(heldItem(shift(), playerId)).toBeNull();
+    expect(handsFullReason(shift(), playerId)).toBeNull();
+    expect(heldItem(shift(), 'nobody')).toBeNull();
+    const mop = hold(shift(), 'mop');
+    expect(heldItem(mop, playerId)).toEqual({ kind: 'tool', tool: 'mop', coinCents: 0 });
+    expect(handsFullReason(mop, playerId)).toBe('Put back the Mop first');
+    const coins = collect(hold(shift(), 'cabinetKey'));
+    expect(heldItem(coins, playerId)).toEqual({ kind: 'tool', tool: 'cabinetKey', coinCents: 200 });
+    expect(handsFullReason(coins, playerId)).toBe('Hand the coins to the manager first');
+    const glass = pick(shift(), 'job_4');
+    expect(heldItem(glass, playerId)).toEqual({ kind: 'glasses', jobId: 'job_4', count: 1 });
+    // The tray refuses a part set, so only a full one is sent there.
+    expect(handsFullReason(glass, playerId)).toBe('Finish collecting the glasses first');
+    const two = pick(glass, 'job_4');
+    expect(handsFullReason(two, playerId)).toBe('Finish collecting the glasses first');
+    expect(handsFullReason(pick(two, 'job_4'), playerId)).toBe('Return the glasses first');
+  });
+
+  it('glasses need empty hands and block tools and a second set', () => {
+    const mop = hold(shift(), 'mop');
+    expect(pick(mop, 'job_4')).toBe(mop);
+    const one = pick(shift(), 'job_4');
+    for (const tool of TOOL_IDS) expect(take(one, tool), tool).toBe(one);
+    expect(pick(one, 'job_5')).toBe(one);
+    const three = pick(pick(one, 'job_4'), 'job_4');
+    expect(heldItem(three, playerId)).toEqual({ kind: 'glasses', jobId: 'job_4', count: 3 });
+    const returned = complete(three, 'job_4');
+    expect(heldItem(returned, playerId)).toBeNull();
+    expect(pick(returned, 'job_5')).not.toBe(returned);
+  });
+
+  it('the key cannot be put back while carrying coins', () => {
+    const coins = collect(hold(shift(), 'cabinetKey'));
+    expect(giveBack(coins, 'cabinetKey')).toBe(coins);
+    const delivered = dispatch(coins, { type: 'JOB_DELIVER_COIN_BOX', playerId });
+    expect(held(giveBack(delivered, 'cabinetKey'))).toBeNull();
+  });
+
+  it('every held item can be put down', () => {
+    const empty = (s: GameState) => expect(heldItem(s, playerId)).toBeNull();
+    for (const tool of TOOL_IDS) empty(giveBack(hold(shift(), tool), tool));
+    empty(giveBack(
+      dispatch(collect(hold(shift(), 'cabinetKey')), { type: 'JOB_DELIVER_COIN_BOX', playerId }),
+      'cabinetKey',
+    ));
+    for (const count of [1, 2, 3]) {
+      let state = shift();
+      for (let i = 0; i < count; i++) state = pick(state, 'job_4');
+      // Whatever is left can still be picked up, then the set goes on the tray.
+      for (let i = count; i < 3; i++) state = pick(state, 'job_4');
+      empty(complete(state, 'job_4'));
+    }
+  });
+});
+
 describe('requirements', () => {
   it('requirement reasons', () => {
-    const none = { ...emptyStaff };
-    const key = { ...none, cabinetKey: true };
-    expect(missingRequirement(none, 'repair')).toBe('Needs the Cabinet Key');
-    expect(missingRequirement(key, 'repair')).toBe('Needs the Toolkit');
-    expect(missingRequirement(key, 'skim')).toBe('Needs the Skimmer');
-    expect(missingRequirement(key, 'pull')).toBeNull();
-    expect(missingRequirement(key, 'collect')).toBeNull();
-    expect(missingRequirement(key, 'unjam')).toBe('Needs the Toolkit');
-    expect(missingRequirement(none, 'mop')).toBe('Needs the Mop');
-    expect(missingRequirement(none, 'boost')).toBe('Needs the Toolkit');
-    expect(missingRequirement({ ...none, toolkit: true }, 'wipe')).toBe('Needs an Override Card');
-    expect(missingRequirement({ ...none, toolkit: true, overrideCards: 1 }, 'boost')).toBeNull();
+    const holding = (heldTool: ToolId | null, overrideCards = 0) => ({ ...emptyStaff, heldTool, overrideCards });
+    expect(missingRequirement(holding(null), 'repair')).toBe('Needs the Toolkit');
+    expect(missingRequirement(holding('cabinetKey'), 'unjam')).toBe('Needs the Toolkit');
+    expect(missingRequirement(holding('cabinetKey'), 'skim')).toBe('Needs the Skimmer');
+    expect(missingRequirement(holding(null), 'pull')).toBe('Needs the Cabinet Key');
+    expect(missingRequirement(holding(null), 'collect')).toBe('Needs the Cabinet Key');
+    expect(missingRequirement(holding(null), 'mop')).toBe('Needs the Mop');
+    expect(missingRequirement(holding(null), 'boost')).toBe('Needs the Toolkit');
+    expect(missingRequirement(holding('toolkit'), 'wipe')).toBe('Needs an Override Card');
+    expect(missingRequirement(holding('toolkit', 1), 'boost')).toBeNull();
   });
 
-  it('canOpenPanel with key or at least one card only', () => {
+  it('needs one item per action', () => {
+    const toolkit = hold(shift(), 'toolkit');
+    expect(complete(toolkit, 'job_0').jobs.list[0].status).toBe('done');
+    expect(complete(toolkit, 'job_2').jobs.list[2].status).toBe('done');
+    const skimmer = hold(shift(), 'skimmer');
+    const skimmed = tamper(skimmer, 'skim');
+    expect(skimmed.cabinets.coinBoxCents[0]).toBe(0);
+    expect(me(skimmed).cashCents).toBe(me(skimmer).cashCents + skimmer.cabinets.coinBoxCents[0]);
+    const key = hold(shift(), 'cabinetKey');
+    expect(collect(key).jobs.list[1].status).toBe('carrying');
+    expect(tamper(key, 'pull')).not.toBe(key);
+    expect(tamper(key, 'skim')).toBe(key);
+    expect(complete(key, 'job_0')).toBe(key);
+    expect(complete(hold(shift(), 'mop'), 'job_3').jobs.list[3].status).toBe('done');
+
+    const bare = shift();
+    for (const id of ['job_0', 'job_2', 'job_3']) expect(complete(bare, id)).toBe(bare);
+    expect(collect(bare)).toBe(bare);
+  });
+
+  it('boost and wipe need the Toolkit and an Override Card', () => {
+    const record = shift();
+    record.cabinetRecords[0] = 999_999;
+    for (const kind of ['boost', 'wipe'] as const) {
+      const noCard = hold(record, 'toolkit');
+      expect(tamper(noCard, kind)).toBe(noCard);
+      const noKit = withCards(hold(record, 'cabinetKey'), 1);
+      expect(tamper(noKit, kind)).toBe(noKit);
+      expect(me(tamper(withCards(hold(record, 'toolkit'), 1), kind)).staff.overrideCards).toBe(0);
+    }
+  });
+
+  it('opens a panel with the Key, Toolkit, Skimmer or a card, not the Mop', () => {
     expect(canOpenPanel(emptyStaff)).toBe(false);
-    expect(canOpenPanel({ ...emptyStaff, toolkit: true, mop: true, skimmer: true })).toBe(false);
-    expect(canOpenPanel({ ...emptyStaff, cabinetKey: true })).toBe(true);
+    expect(canOpenPanel({ ...emptyStaff, heldTool: 'mop' })).toBe(false);
+    for (const heldTool of ['cabinetKey', 'toolkit', 'skimmer'] as const) {
+      expect(canOpenPanel({ ...emptyStaff, heldTool }), heldTool).toBe(true);
+    }
     expect(canOpenPanel({ ...emptyStaff, overrideCards: 1 })).toBe(true);
-  });
-
-  it('skim without Skimmer is refused; with key + skimmer it applies', () => {
-    const skim = (s: GameState) =>
-      dispatch(s, { type: 'CABINET_TAMPER', playerId, slotIndex: 0, tamper: 'skim' });
-    const keyOnly = withTools(shift(), playerId, ['cabinetKey']);
-    expect(skim(keyOnly)).toBe(keyOnly);
-    const skimmerOnly = withTools(shift(), playerId, ['skimmer']);
-    expect(skim(skimmerOnly)).toBe(skimmerOnly);
-    const both = withTools(shift(), playerId, ['cabinetKey', 'skimmer']);
-    expect(skim(both).cabinets.coinBoxCents[0]).toBe(0);
-    expect(me(skim(both)).cashCents).toBe(me(both).cashCents + both.cabinets.coinBoxCents[0]);
   });
 
   it('panelEntries shows the missing-requirement reason before the existing reasons', () => {
@@ -157,96 +254,91 @@ describe('requirements', () => {
       Object.fromEntries(panelEntries(s, playerId, { kind: 'cabinet', slot })
         .map((e) => [e.kind, [e.enabled, e.reason]]));
     expect(reasons(empty, 3)).toMatchObject({
-      repair: [false, 'Needs the Cabinet Key'],
-      skim: [false, 'Needs the Cabinet Key'],
+      repair: [false, 'Needs the Toolkit'],
+      skim: [false, 'Needs the Skimmer'],
       pull: [false, 'Needs the Cabinet Key'],
       boost: [false, 'Needs the Toolkit'],
       wipe: [false, 'Needs the Toolkit'],
     });
     expect(reasons(state, 7).collect).toEqual([false, 'Needs the Cabinet Key']);
-    expect(reasons(withTools(empty, playerId, ['cabinetKey']), 3).skim)
-      .toEqual([false, 'Needs the Skimmer']);
-    expect(reasons(withTools(empty, playerId, ['cabinetKey', 'skimmer']), 3).skim)
-      .toEqual([false, 'Coin box is empty']);
+    expect(reasons(hold(empty, 'skimmer'), 3).skim).toEqual([false, 'Coin box is empty']);
     expect(panelEntries(state, playerId, { kind: 'claw', claw: 1 })[0])
-      .toMatchObject({ enabled: false, reason: 'Needs the Cabinet Key', legitimate: true });
-  });
-
-  it('repair / unjam / clean_spill completion and coin collection are no-ops without their tools', () => {
-    const complete = (s: GameState, jobId: string) =>
-      dispatch(s, { type: 'JOB_COMPLETE', playerId, jobId });
-    const collect = (s: GameState) =>
-      dispatch(s, { type: 'JOB_COLLECT_COIN_BOX', playerId, jobId: 'job_1' });
-    const state = shift();
-    for (const id of ['job_0', 'job_2', 'job_3']) expect(complete(state, id)).toBe(state);
-    expect(collect(state)).toBe(state);
-
-    const keyOnly = withTools(state, playerId, ['cabinetKey']);
-    expect(complete(keyOnly, 'job_0')).toBe(keyOnly);
-    expect(complete(keyOnly, 'job_2')).toBe(keyOnly);
-    const toolkitOnly = withTools(state, playerId, ['toolkit']);
-    expect(complete(toolkitOnly, 'job_0')).toBe(toolkitOnly);
-    expect(complete(toolkitOnly, 'job_2')).toBe(toolkitOnly);
-
-    const equipped = withTools(state, playerId, ['cabinetKey', 'toolkit']);
-    expect(complete(equipped, 'job_0').jobs.list[0].status).toBe('done');
-    expect(complete(equipped, 'job_2').jobs.list[2].status).toBe('done');
-    expect(complete(withTools(state, playerId, ['mop']), 'job_3').jobs.list[3].status).toBe('done');
-    expect(collect(keyOnly).jobs.list[1].status).toBe('carrying');
+      .toMatchObject({ enabled: false, reason: 'Needs the Toolkit', legitimate: true });
   });
 });
 
 describe('shift end and catches', () => {
-  const ALL: ToolId[] = ['cabinetKey', 'toolkit', 'mop', 'skimmer'];
-  const passing = (cashCents: number, tools: ToolId[] = ALL) => {
-    const state = withTools(shift(), playerId, tools);
+  const passing = (cashCents: number, tool: ToolId = 'mop') => {
+    const state = hold(shift(), tool);
     return withPlayer({ ...state, tickets: state.quota }, { cashCents });
   };
+  const nextShift = (s: GameState) => dispatch(s, { type: 'NEXT_SHIFT' }, () => 0.5);
+  /** What NEXT_SHIFT adds to carried cash, taken from a shift that ended with empty hands. */
+  const budget = () => {
+    const clean = clockOut(withPlayer({ ...shift(), tickets: shift().quota }, { cashCents: 1000 }));
+    return me(nextShift(clean)).cashCents - me(clean).cashCents;
+  };
 
-  it('passed shift: $1.00 fine per carried staff item (not skimmer), tools reset, report shows fine', () => {
+  it("deducts from next shift's starting cash", () => {
     const ended = clockOut(passing(1000));
     expect(ended.phase).toBe('report');
-    expect(ended.lastReport?.equipmentFineCents).toBe(300);
-    // (1000 - 300) * 50% carryover, floored to a half dollar.
-    expect(me(ended).cashCents).toBe(350);
-    expect(ended.lastReport?.cashCarriedOverCents).toBe(350);
-    expect(flags(ended)).toEqual([false, false, false, false]);
-  });
-
-  it('charges nothing when only the skimmer is out', () => {
-    const ended = clockOut(passing(1000, ['skimmer']));
-    expect(ended.lastReport?.equipmentFineCents).toBe(0);
-    expect(me(ended).cashCents).toBe(500);
-    expect(flags(ended)).toEqual([false, false, false, false]);
-  });
-
-  it('applies the fine when the timer expires too', () => {
-    const ended = dispatch(passing(1000, ['mop']), { type: 'TICK_TIMER', deltaSeconds: 9999 });
     expect(ended.lastReport?.equipmentFineCents).toBe(100);
-    expect(flags(ended)).toEqual([false, false, false, false]);
+    expect(ended.lastReport?.unreturnedTools).toEqual(['mop']);
+    // The carryover is untouched: 50% of 1000.
+    expect(me(ended).cashCents).toBe(500);
+    expect(ended.lastReport?.cashCarriedOverCents).toBe(500);
+    expect(me(ended).nextShiftDeductionCents).toBe(100);
+    expect(held(ended)).toBeNull();
+
+    const next = nextShift(ended);
+    expect(me(next).cashCents).toBe(500 + budget() - 100);
+    expect(me(next).nextShiftDeductionCents).toBe(0);
+
+    const started = dispatch(next, { type: 'START_SHIFT', playerId });
+    const again = clockOut({ ...started, tickets: started.quota });
+    expect(again.lastReport?.equipmentFineCents).toBe(0);
+    expect(me(again).nextShiftDeductionCents).toBe(0);
   });
 
-  it('fine floors at zero before carryover', () => {
-    const ended = clockOut(passing(150));
-    expect(me(ended).cashCents).toBe(0);
-    expect(ended.lastReport?.cashCarriedOverCents).toBe(0);
+  it('charges the Skimmer too', () => {
+    const ended = clockOut(passing(1000, 'skimmer'));
+    expect(ended.lastReport?.unreturnedTools).toEqual(['skimmer']);
+    expect(me(ended).nextShiftDeductionCents).toBe(100);
   });
 
-  it('failed (run-ending) shift: no fine, tools reset', () => {
-    const state = withPlayer(withTools(shift(), playerId, ALL), { cashCents: 1000 });
+  it('charges when the timer expires too', () => {
+    const ended = dispatch(passing(1000), { type: 'TICK_TIMER', deltaSeconds: 9999 });
+    expect(ended.lastReport?.equipmentFineCents).toBe(100);
+    expect(held(ended)).toBeNull();
+  });
+
+  it('never takes cash below zero, even with a garnished budget', () => {
+    const ended = clockOut(passing(0));
+    const inDebt = withPlayer(ended, {
+      loan: { ...me(ended).loan, debtCents: 1_000_000, overdueShifts: 9 },
+    });
+    const { remainingBudgetCents } = advanceShiftLoan(me(inDebt).loan, budget());
+    const next = nextShift(withPlayer(inDebt, { nextShiftDeductionCents: remainingBudgetCents + 100 }));
+    expect(me(next).cashCents).toBe(0);
+    expect(me(next).nextShiftDeductionCents).toBe(0);
+  });
+
+  it('a run-ending shift charges nothing', () => {
+    const state = withPlayer(hold(shift(), 'mop'), { cashCents: 1000 });
     // CLOCK_OUT is refused under quota, so only the clock can end a run.
     const ended = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 9999 });
     expect(ended.phase).toBe('fired');
     expect(ended.lastReport?.equipmentFineCents).toBe(0);
+    expect(ended.lastReport?.unreturnedTools).toEqual([]);
     expect(me(ended).cashCents).toBe(1000);
-    expect(flags(ended)).toEqual([false, false, false, false]);
+    expect(me(ended).nextShiftDeductionCents).toBe(0);
+    expect(held(ended)).toBeNull();
   });
 
-  it('shakedown begin returns every carried tool', () => {
-    const state = withTools(shift(), playerId, ALL);
-    const wanted = dispatch(state, { type: 'MARK_OUTFIT_WANTED', playerId });
+  it('shakedown begin takes back the held tool', () => {
+    const wanted = dispatch(hold(shift(), 'skimmer'), { type: 'MARK_OUTFIT_WANTED', playerId });
     const caught = dispatch(wanted, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId });
     expect(me(caught).crime.shakedownActive).toBe(true);
-    expect(flags(caught)).toEqual([false, false, false, false]);
+    expect(held(caught)).toBeNull();
   });
 });

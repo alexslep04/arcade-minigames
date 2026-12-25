@@ -1,4 +1,11 @@
-import { DAILY_CHALLENGE_REWARD_TICKETS, DRINKS, EVENTS, MACHINES, UPGRADES } from '../sim/config';
+import {
+  DAILY_CHALLENGE_REWARD_TICKETS,
+  DRINKS,
+  EVENTS,
+  MACHINES,
+  UPGRADES,
+  WALLET_RETURN_TICKETS,
+} from '../sim/config';
 import { openJobCount } from '../sim/jobs';
 import type { DisguiseId, GameState, MachineId, PlayerId, PlayerState } from '../sim/types';
 import { DISGUISES } from '../sim/wardrobe';
@@ -13,7 +20,7 @@ export const TV_CARD_SECONDS = 8;
 export interface TvCard {
   kind:
     | 'shift' | 'jackpot' | 'specials' | 'news' | 'upgrades' | 'challenge' | 'records'
-    | 'help_wanted' | 'tech_difficulties' | 'wanted';
+    | 'lost_found' | 'help_wanted' | 'tech_difficulties' | 'wanted';
   title: string;
   lines: string[];
   accent: string;
@@ -43,8 +50,8 @@ export const ARCADE_HEADLINES: readonly string[] = [
 const formatDollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
 /**
- * The rotating cards: shift, jackpot, specials, news, upgrades, challenge and
- * records, in that order, then Help Wanted (open jobs during a shift) and
+ * The rotating cards: shift, jackpot, specials, news, upgrades, challenge,
+ * records and Lost & Found, in that order, then Help Wanted (open jobs during a shift) and
  * Technical Difficulties (broken cabinets) while they apply.
  */
 export function buildTvCards(state: GameState, _playerId: PlayerId): TvCard[] {
@@ -117,7 +124,14 @@ export function buildTvCards(state: GameState, _playerId: PlayerId): TvCard[] {
     accent: '#56f4df',
   };
 
-  const cards = [shift, jackpot, specials, news, upgrades, challenge, records];
+  const lostFound: TvCard = {
+    kind: 'lost_found',
+    title: 'LOST & FOUND',
+    lines: ['REWARDS FOR HONEST FOLKS', `${WALLET_RETURN_TICKETS} TICKETS PER WALLET`, 'AT THE PRIZE COUNTER'],
+    accent: '#c9a2ff',
+  };
+
+  const cards = [shift, jackpot, specials, news, upgrades, challenge, records, lostFound];
 
   const openJobs = state.phase === 'shift' ? openJobCount(state) : 0;
   if (openJobs > 0) {

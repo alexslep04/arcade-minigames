@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState } from '../../src/sim/engine';
+import { TOOL_IDS } from '../../src/sim/equipment';
 import type { GameState, ShiftJob } from '../../src/sim/types';
 import { DISGUISES } from '../../src/sim/wardrobe';
 import { HudView } from '../../src/ui/hud';
@@ -8,7 +9,7 @@ import { buildInventoryView, restroomChangeHint } from '../../src/ui/inventoryMo
 import { InventoryModal } from '../../src/ui/inventoryModal';
 import { DEFAULT_KEY_BINDINGS, formatPrompt } from '../../src/ui/keybinds';
 import { createContainer } from './mockDom';
-import { withTools } from '../sim/testHelpers';
+import { withTool } from '../sim/testHelpers';
 
 const OUTSIDE = { insideRestroom: false, pursued: false };
 const INSIDE = { insideRestroom: true, pursued: false };
@@ -16,7 +17,7 @@ const INSIDE = { insideRestroom: true, pursued: false };
 function shiftState(): GameState {
   const state = createInitialState(() => 0.5);
   state.phase = 'shift';
-  return withTools(state, LOCAL_PLAYER_ID, ['cabinetKey', 'toolkit']);
+  return withTool(state, LOCAL_PLAYER_ID, 'toolkit');
 }
 
 const JOBS: ShiftJob[] = [
@@ -39,7 +40,7 @@ describe('buildInventoryView', () => {
     expect(items[0]).toBe('Cash $12.34');
     expect(items[1]).toBe('Tickets 40 / Quota 500');
     expect(items.join('|')).not.toContain('Hot Loot');
-    expect(items.join('|')).not.toContain('Job Cash');
+    expect(items.join('|')).not.toContain('Arcade Coins');
     expect(items.slice(2)).toEqual([]);
   });
 
@@ -70,25 +71,21 @@ describe('buildInventoryView', () => {
   });
 
   it('Toolkit/Cabinet Key no longer appear in items', () => {
-    const state = withTools(shiftState(), LOCAL_PLAYER_ID, ['cabinetKey', 'toolkit', 'mop', 'skimmer']);
+    const state = shiftState();
     const labels = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).items.map(r => r.label);
     expect(labels).toEqual(['Cash', 'Tickets']);
   });
 
-  it('tools listed only when carried, in TOOL_IDS order', () => {
+  it('lists only the one held tool', () => {
     const tools = (state: GameState) => buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).tools;
     const none = createInitialState(() => 0.5);
     none.phase = 'shift';
     expect(tools(none)).toEqual([]);
-    expect(tools(withTools(none, LOCAL_PLAYER_ID, ['skimmer', 'cabinetKey']))).toEqual([
-      { id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and coin boxes — return to the hook' },
-      { id: 'skimmer', label: 'Skimmer', value: 'Empties coin boxes into your pocket' },
-    ]);
-    const all = tools(withTools(none, LOCAL_PLAYER_ID, ['skimmer', 'mop', 'toolkit', 'cabinetKey']));
-    expect(all.map(t => t.id)).toEqual(['cabinetKey', 'toolkit', 'mop', 'skimmer']);
-    expect(all.slice(1, 3)).toEqual([
-      { id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the closet' },
-      { id: 'mop', label: 'Mop', value: 'Cleans spills — return to the closet' },
+    expect(TOOL_IDS.map((tool) => tools(withTool(none, LOCAL_PLAYER_ID, tool)))).toEqual([
+      [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and coin boxes — return to the hook' }],
+      [{ id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the closet' }],
+      [{ id: 'mop', label: 'Mop', value: 'Cleans spills — return to the closet' }],
+      [{ id: 'skimmer', label: 'Skimmer', value: 'Empties coin boxes into your pocket — return to the closet' }],
     ]);
   });
 
@@ -122,7 +119,7 @@ describe('buildInventoryView', () => {
     base.tickets = 40;
     expect(empty(base)).toBe(true);
 
-    expect(empty(withTools(bare(), LOCAL_PLAYER_ID, ['mop']))).toBe(false);
+    expect(empty(withTool(bare(), LOCAL_PLAYER_ID, 'mop'))).toBe(false);
     const cards = bare();
     cards.players[LOCAL_PLAYER_ID].staff.overrideCards = 1;
     expect(empty(cards)).toBe(false);
@@ -140,14 +137,14 @@ describe('buildInventoryView', () => {
     expect(empty(lootTickets)).toBe(false);
   });
 
-  it('shows the Override Card count and Job Cash only when non-zero', () => {
+  it('shows the Override Card count and Arcade Coins only when non-zero', () => {
     const state = shiftState();
     const staff = state.players[LOCAL_PLAYER_ID].staff;
     staff.overrideCards = 2;
     staff.jobCashCents = 350;
     const items = rows(state);
     expect(items).toContain('Override Cards ×2 For boost or wipe');
-    expect(items).toContain('Job Cash $3.50 — deliver at the Job Board');
+    expect(items).toContain('Arcade Coins $3.50 in coins — hand them to the manager');
   });
 
   it('lists the 4 shift jobs with their statuses', () => {
@@ -155,7 +152,7 @@ describe('buildInventoryView', () => {
     state.jobs.list = JOBS.map((job) => ({ ...job }));
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
     expect(view.jobs.map((j) => j.status)).toEqual(['done', 'carrying', 'failed', 'open']);
-    expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — 40 Tickets');
+    expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — $0.50');
     expect(view.jobs[0].label).toContain('(cabinet 8)');
   });
 
@@ -230,11 +227,10 @@ describe('InventoryModal', () => {
     const jobRows = container.findAll(el => el.classList.contains('inventory-job'));
     expect(jobRows).toHaveLength(4);
     expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Carrying', 'Failed ✗', 'Open']);
-    expect(jobRows[3].textContent).toContain('Collect 3 glasses at Token Tap (2/3) — 35 Tickets');
+    expect(jobRows[3].textContent).toContain('Collect 3 glasses at Token Tap (2/3) — $0.50');
     expect(container.textContent).toContain('Toolkit');
-    expect(container.textContent).toContain('Cabinet Key');
     expect(container.textContent).not.toContain('Override Cards');
-    expect(container.textContent).not.toContain('Job Cash');
+    expect(container.textContent).not.toContain('Arcade Coins');
   });
 
   it('renders Outfit, Disguises, Tools, Items and Jobs sections in order using the stealth overlay classes', () => {
@@ -271,7 +267,7 @@ describe('InventoryModal', () => {
     expect(enabled).toHaveLength(1);
     enabled[0].click();
     enabled[0].click();
-    expect(finish).toHaveBeenCalledExactlyOnceWith('chef_hat');
+    expect(finish).toHaveBeenCalledExactlyOnceWith({ kind: 'equip', id: 'chef_hat' });
     expect(container.children).toHaveLength(0);
   });
 
@@ -299,6 +295,13 @@ describe('InventoryModal', () => {
     expect(labels).not.toContain('Close (Esc / I)');
   });
 
+  it('focuses Close without scrolling, so a tall Inventory opens at the top', () => {
+    const { container, buttons } = mountModal();
+    const close = buttons.at(-1)!;
+    expect(container.ownerDocument.activeElement).toBe(close);
+    expect(close.focusOptions).toEqual({ preventScroll: true });
+  });
+
   it('shows a WANTED badge on the worn outfit', () => {
     const { container } = createContainer();
     const state = shiftState();
@@ -306,6 +309,112 @@ describe('InventoryModal', () => {
     new InventoryModal().mount(container as unknown as HTMLElement,
       buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
     expect(container.textContent).toContain('WANTED');
+  });
+});
+
+describe('Pockets (V3C)', () => {
+  const bare = (phase: GameState['phase'] = 'shift') => {
+    const state = createInitialState(() => 0.5);
+    state.phase = phase;
+    return state;
+  };
+  const carrying = (state: GameState, plushies = 0, ...cents: number[]) => {
+    state.players[LOCAL_PLAYER_ID].pockets = {
+      wallets: cents.map((cashCents, n) => ({ id: `wallet_1_${n}`, cashCents })),
+      plushies,
+    };
+    return state;
+  };
+  const view = (state: GameState) => buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
+  const mount = (state: GameState) => {
+    const { container } = createContainer();
+    const finish = vi.fn();
+    const modal = new InventoryModal();
+    modal.mount(container as unknown as HTMLElement, view(state), 'I', finish);
+    const buttons = container.findAll(el => el.tagName === 'BUTTON');
+    const headings = () => container.findAll(el => el.tagName === 'H3').map(el => el.textContent);
+    return { container, modal, finish, buttons, headings };
+  };
+
+  it('shows Pockets after Tools, and hides it when nothing is carried', () => {
+    const state = carrying(withTool(bare(), LOCAL_PLAYER_ID, 'mop'), 0, 725);
+    expect(mount(state).headings()).toEqual(['Outfit', 'Disguises', 'Tools', 'Pockets', 'Items', 'Jobs']);
+    expect(mount(bare()).headings()).not.toContain('Pockets');
+  });
+
+  it('labels a wallet with its cash and offers Return (disabled, with hint) and Empty', () => {
+    const state = carrying(bare(), 0, 725);
+    expect(view(state).pockets.wallets)
+      .toEqual([{ id: 'wallet_1_0', label: 'Lost Wallet — $7.25 inside', canEmpty: true }]);
+    const { container, buttons } = mount(state);
+    const button = (text: string) => buttons.find(b => b.textContent === text)!;
+    expect(button('Return').disabled).toBe(true);
+    expect(button('Empty').disabled).toBe(false);
+    expect(container.textContent).toContain('Lost Wallet — $7.25 inside');
+    expect(container.textContent).toContain('Return it at the Prize Counter');
+  });
+
+  it('disables Empty outside a shift', () => {
+    const state = carrying(bare('pre_shift'), 0, 725);
+    expect(view(state).pockets.wallets[0].canEmpty).toBe(false);
+    const { buttons, finish } = mount(state);
+    const empty = buttons.find(b => b.textContent === 'Empty')!;
+    expect(empty.disabled).toBe(true);
+    empty.click();
+    expect(finish).not.toHaveBeenCalled();
+  });
+
+  it('before a shift, says when a wallet can be used instead of where', () => {
+    const before = mount(carrying(bare('pre_shift'), 0, 725)).container.textContent;
+    expect(before).toContain('Once your shift starts');
+    expect(before).not.toContain('Prize Counter');
+    expect(mount(carrying(bare(), 0, 725)).container.textContent).not.toContain('Once your shift starts');
+  });
+
+  it('lists plushies as one row with a count', () => {
+    const { container, buttons } = mount(carrying(bare(), 2));
+    expect(container.textContent).toContain('Claw Plushie ×2');
+    expect(container.textContent).toContain('Dez pays $2.00 each');
+    expect(buttons.filter(b => b.textContent === 'Return' || b.textContent === 'Empty')).toHaveLength(0);
+  });
+
+  it('a wallet or plushie means the inventory is not empty', () => {
+    expect(view(bare()).empty).toBe(true);
+    expect(view(carrying(bare(), 0, 500)).empty).toBe(false);
+    expect(view(carrying(bare(), 1)).empty).toBe(false);
+  });
+
+  it('Empty finishes with that wallet id', () => {
+    const { buttons, finish, container } = mount(carrying(bare(), 0, 500, 700));
+    const empties = buttons.filter(b => b.textContent === 'Empty');
+    empties[1].click();
+    empties[1].click();
+    expect(finish).toHaveBeenCalledExactlyOnceWith({ kind: 'empty', walletId: 'wallet_1_1' });
+    expect(container.children).toHaveLength(0);
+  });
+
+  it('Escape still closes with null and Close keeps the focus', () => {
+    const { modal, finish, buttons, container } = mount(carrying(bare(), 1, 500));
+    expect(container.ownerDocument.activeElement).toBe(buttons.at(-1));
+    modal.handleEscape();
+    expect(finish).toHaveBeenCalledExactlyOnceWith(null);
+  });
+});
+
+describe('HUD out-of-funds banner', () => {
+  it('says what still pays, only while out of funds in a shift', () => {
+    const { container } = createContainer();
+    const hud = new HudView();
+    hud.mount(container as unknown as HTMLElement);
+    const state = shiftState();
+    const banner = container.findOne(el => el.classList.contains('hud-bankrupt-banner'))!;
+    hud.update(state, LOCAL_PLAYER_ID, null, false);
+    expect(banner.classList.contains('is-hidden')).toBe(true);
+    state.players[LOCAL_PLAYER_ID].cashCents = 0;
+    hud.update(state, LOCAL_PLAYER_ID, null, false);
+    expect(banner.classList.contains('is-hidden')).toBe(false);
+    expect(banner.textContent).toBe(
+      'OUT OF FUNDS — Jobs, hidden finds and Dez still pay cash. Clocking out now ends your run.');
   });
 });
 
@@ -330,7 +439,7 @@ describe('HUD hint', () => {
     hud.mount(container as unknown as HTMLElement);
     const state = shiftState();
     const lines = [
-      { text: '[Hold E] Open Panel — Needs the Cabinet Key', enabled: false },
+      { text: '[Hold E] Open Panel — Needs the Cabinet Key, Toolkit or Skimmer', enabled: false },
       { text: '[Hold G] Skim', enabled: true },
     ];
     hud.update(state, LOCAL_PLAYER_ID, '[E] Play Snake', true, { hint: lines });

@@ -110,7 +110,16 @@ class MockElement {
     this.listeners[type].push(cb);
   }
 
+  /** What the last `focus` call was given. */
+  focusOptions: { preventScroll?: boolean } | undefined;
+
+  focus(options?: { preventScroll?: boolean }): void {
+    this.focusOptions = options;
+    if (!this.disabled) this.ownerDocument.activeElement = this;
+  }
+
   click(): void {
+    if (this.disabled) return;
     for (const cb of this.listeners['click'] ?? []) {
       cb({ target: this });
     }
@@ -140,6 +149,8 @@ class MockElement {
 }
 
 class MockDocument {
+  activeElement: MockElement | null = null;
+
   createElement(tag: string): MockElement {
     return new MockElement(tag, this);
   }

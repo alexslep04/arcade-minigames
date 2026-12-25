@@ -74,10 +74,11 @@ import {
 } from './config';
 import {
   applyToolAction,
-  carriedStaffEquipment,
+  toolsOut,
   MISSING_EQUIPMENT_FINE_CENTS,
   returnAllTools,
 } from './equipment';
+import { applyFence, createFence } from './fence';
 import { getCombinedEventModifiers, rollShiftEvents } from './events';
 import {
   clearDiceBets,
@@ -114,6 +115,8 @@ import {
   placeRouletteBet,
   spinRoulette,
 } from './roulette';
+import { applyLocker, createLocker } from './locker';
+import { applyScavenge, createPockets, generateScavenge } from './scavenge';
 import { spinSlots } from './slots';
 import type {
   Action,
@@ -123,6 +126,7 @@ import type {
   PlayerId,
   PlayerShiftStats,
   PlayerState,
+  ToolId,
 } from './types';
 
 export function roundToNearestHalfDollar(cents: number): number {
@@ -222,14 +226,14 @@ function createPlayerState(
   return {
     id,
     cashCents,
+    nextShiftDeductionCents: 0,
     staff: {
-      cabinetKey: false,
-      toolkit: false,
-      mop: false,
-      skimmer: false,
+      heldTool: null,
       overrideCards: 0,
       jobCashCents: 0,
     },
+    pockets: createPockets(),
+    locker: createLocker(),
     blackjack: createInitialBlackjackState(),
     wardrobe: createWardrobe(),
     crime: createCrimeState(),
@@ -259,6 +263,8 @@ export function createInitialState(rng: () => number = Math.random): GameState {
   const { jobs, cabinets } = createShiftJobs(
     rng, createCabinetEconomy(machineSlotAssignment.length, rng), [],
   );
+  const scavenge = generateScavenge(rng, 1);
+  const fence = createFence(rng, player.wardrobe.unlocked);
   return {
     phase: 'pre_shift',
     shift: 1,
@@ -273,6 +279,8 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     cabinetRecords,
     cabinets,
     jobs,
+    scavenge,
+    fence,
     dailyChallenge,
     upgrades: {
       ticket_printer: 0,
@@ -479,33 +487,27 @@ function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
   return next;
 }
 
-/** Every tool goes back to its home spot. */
-function returnEveryonesTools(players: GameState['players']): GameState['players'] {
+/** Every tool goes back to its home spot, and any coins still carried go to the manager. */
+function returnEveryonesItems(players: GameState['players']): GameState['players'] {
   return Object.fromEntries(
-    Object.entries(players).map(([id, p]) => [id, { ...p, staff: returnAllTools(p.staff) }]),
+    Object.entries(players).map(([id, p]) => [
+      id,
+      {
+        ...p,
+        staff: { ...returnAllTools(p.staff), jobCashCents: 0 },
+        locker: { ...p.locker, tool: null },
+      },
+    ]),
   );
 }
 
-/** Carried job cash that was never delivered ends up in the player's pocket. */
-function pocketJobCash(state: GameState): GameState {
-  const players: Record<PlayerId, PlayerState> = {};
-  for (const [id, player] of Object.entries(state.players)) {
-    players[id] = {
-      ...player,
-      cashCents: player.cashCents + player.staff.jobCashCents,
-      staff: { ...player.staff, jobCashCents: 0 },
-    };
-  }
-  return { ...state, players };
-}
-
 function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
-  const pocketedCents = endingState.players[playerId]?.staff.jobCashCents ?? 0;
-  const state = pocketJobCash({ ...endingState, jobs: failCarryingJobs(endingState.jobs) });
+  const forfeitedCents = endingState.players[playerId]?.staff.jobCashCents ?? 0;
+  const state = { ...endingState, jobs: failCarryingJobs(endingState.jobs) };
   const passed = state.tickets >= state.quota;
 
   if (passed) {
-    let equipmentFineCents = 0;
+    let unreturnedTools: ToolId[] = [];
     const excessTickets = state.tickets - state.quota;
     const carryoverRate =
       UPGRADES.piggy_bank.carryoverRatesByLevel[state.upgrades.piggy_bank] ?? 0.5;
@@ -513,16 +515,14 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
     const updatedPlayers: Record<PlayerId, PlayerState> = {};
     for (const [id, player] of Object.entries(state.players)) {
       const settled = player.crime.shakedownActive ? resolveShakedown(player, false) : player;
-      const fineCents =
-        carriedStaffEquipment(settled.staff).length * MISSING_EQUIPMENT_FINE_CENTS;
-      if (id === playerId) equipmentFineCents = fineCents;
-      const carriedCash = floorToHalfDollar(
-        Math.max(0, settled.cashCents - fineCents) * carryoverRate,
-      );
+      const out = toolsOut(settled);
+      if (id === playerId) unreturnedTools = out;
+      const carriedCash = floorToHalfDollar(settled.cashCents * carryoverRate);
       updatedPlayers[id] = {
         ...settled,
         wardrobe: { ...settled.wardrobe, clawPaid: false },
         cashCents: carriedCash,
+        nextShiftDeductionCents: out.length * MISSING_EQUIPMENT_FINE_CENTS,
         activeMachine: null,
       };
     }
@@ -534,15 +534,16 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
       true,
       reportPlayerCash,
       excessTickets,
-      pocketedCents,
-      equipmentFineCents,
+      forfeitedCents,
+      unreturnedTools.length * MISSING_EQUIPMENT_FINE_CENTS,
+      unreturnedTools,
     );
 
     return {
       ...state,
       phase: 'report',
       tickets: excessTickets,
-      players: returnEveryonesTools(updatedPlayers),
+      players: returnEveryonesItems(updatedPlayers),
       lastReport: report,
     };
   }
@@ -556,12 +557,12 @@ function evaluateShift(endingState: GameState, playerId: PlayerId): GameState {
     };
   }
 
-  const report = buildShiftReport(state, playerId, false, 0, 0, pocketedCents);
+  const report = buildShiftReport(state, playerId, false, 0, 0, forfeitedCents);
 
   return {
     ...state,
     phase: 'fired',
-    players: returnEveryonesTools(updatedPlayers),
+    players: returnEveryonesItems(updatedPlayers),
     lastReport: report,
   };
 }
@@ -591,11 +592,24 @@ export function dispatch(
     case 'RETURN_TOOL':
       return applyToolAction(state, action);
 
+    case 'LOCKER_STORE':
+    case 'LOCKER_TAKE':
+      return applyLocker(state, action);
+
     case 'JOB_COMPLETE':
     case 'JOB_COLLECT_COIN_BOX':
     case 'JOB_DELIVER_COIN_BOX':
     case 'JOB_PICK_GLASS':
       return applyJob(state, action);
+
+    case 'SEARCH_SPOT':
+    case 'RETURN_WALLET':
+    case 'EMPTY_WALLET':
+      return applyScavenge(state, action);
+
+    case 'FENCE_SELL':
+    case 'FENCE_BUY':
+      return applyFence(state, action);
 
     case 'START_RUN':
       return createInitialState(rng);
@@ -636,7 +650,7 @@ export function dispatch(
       return {
         ...state,
         phase: 'shift',
-        players: returnEveryonesTools(state.players),
+        players: returnEveryonesItems(state.players),
       };
     }
 
@@ -958,7 +972,11 @@ export function dispatch(
         );
         updatedPlayers[id] = {
           ...player,
-          cashCents: player.cashCents + remainingBudgetCents,
+          cashCents: Math.max(
+            0,
+            player.cashCents + remainingBudgetCents - player.nextShiftDeductionCents,
+          ),
+          nextShiftDeductionCents: 0,
           crime: createCrimeState(),
           wardrobe: { ...player.wardrobe, wantedOutfitsThisShift: [], clawPaid: false },
           blackjack: {
@@ -1005,6 +1023,8 @@ export function dispatch(
         createCabinetEconomy(machineSlotAssignment.length, rng),
         repairSlots(state.jobs.list),
       );
+      const scavenge = generateScavenge(rng, nextShift);
+      const fence = createFence(rng, updatedPlayers[LOCAL_PLAYER_ID].wardrobe.unlocked);
 
       return {
         ...state,
@@ -1020,6 +1040,8 @@ export function dispatch(
         cabinetRecords: createCabinetRecords(machineSlotAssignment),
         cabinets,
         jobs,
+        scavenge,
+        fence,
         dailyChallenge,
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),

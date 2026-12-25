@@ -1,6 +1,6 @@
-import { UPGRADES } from '../sim/config';
-import { carriedTools, TOOL_LABELS } from '../sim/equipment';
-import type { DisguiseId, GameState, JobStatus, PlayerId, ToolId, UpgradeId } from '../sim/types';
+import { PLUSHIE_PRICE_CENTS, UPGRADES } from '../sim/config';
+import { TOOL_LABELS } from '../sim/equipment';
+import type { DisguiseId, GameState, JobStatus, PlayerId, ToolId, UpgradeId, Wallet } from '../sim/types';
 import { DISGUISES } from '../sim/wardrobe';
 import { buildJobBoardView } from './jobBoardModel';
 
@@ -16,21 +16,30 @@ export interface InventoryView {
     wanted: boolean;
     canEquip: boolean;
   }[];
-  /** Only the tools being carried. */
+  /** The one held tool, if any. */
   tools: { id: ToolId; label: string; value: string }[];
-  /** Nothing beyond the basics: no tools, hot loot, cards, job cash or extra disguises (jobs aren't carried). */
+  /** Carried wallets and plushies; what is in the locker is not listed. */
+  pockets: {
+    wallets: { id: string; label: string; canEmpty: boolean }[];
+    /** Where, or before a shift when, a wallet can be used. */
+    walletHint: string;
+    plushies: number;
+  };
+  /** Nothing beyond the basics: no tools, pocket items, hot loot, cards, job cash or extra disguises (jobs aren't carried). */
   empty: boolean;
   /** 'Change in a restroom' when the player is outside a restroom, else null. */
   equipHint: string | null;
 }
 
 export const INVENTORY_EQUIP_HINT = 'Change in a restroom';
+export const WALLET_RETURN_HINT = 'Return it at the Prize Counter';
+export const WALLET_WAIT_HINT = 'Once your shift starts';
 
 const TOOL_VALUES: Record<ToolId, string> = {
   cabinetKey: 'Opens panels and coin boxes — return to the hook',
   toolkit: 'Repairs and unjams — return to the closet',
   mop: 'Cleans spills — return to the closet',
-  skimmer: 'Empties coin boxes into your pocket',
+  skimmer: 'Empties coin boxes into your pocket — return to the closet',
 };
 
 /**
@@ -46,7 +55,17 @@ export function restroomChangeHint(
   return 'Press [C] to change disguise';
 }
 
-const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+/** A carried wallet, with what is inside. */
+export function walletLabel(wallet: Wallet): string {
+  return `Lost Wallet — ${cash(wallet.cashCents)} inside`;
+}
+
+/** The Inventory's one row for all carried plushies. */
+export function plushieRow(count: number): { label: string; value: string } {
+  return { label: `Claw Plushie ×${count}`, value: `Dez pays ${cash(PLUSHIE_PRICE_CENTS)} each` };
+}
+
+export const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 /** Pure view model for the Inventory modal (no DOM, no three). */
 export function buildInventoryView(
@@ -55,7 +74,7 @@ export function buildInventoryView(
   ctx: { insideRestroom: boolean; pursued: boolean },
 ): InventoryView {
   const player = state.players[playerId];
-  const { wardrobe, crime, loan, barBuffs, staff } = player;
+  const { wardrobe, crime, loan, barBuffs, staff, pockets } = player;
   const items: InventoryView['items'] = [
     { label: 'Cash', value: cash(player.cashCents) },
     { label: 'Tickets', value: `${state.tickets.toLocaleString()} / Quota ${state.quota.toLocaleString()}` },
@@ -81,21 +100,34 @@ export function buildInventoryView(
     items.push({ label: `Override Cards ×${staff.overrideCards}`, value: 'For boost or wipe' });
   }
   if (staff.jobCashCents > 0) {
-    items.push({ label: 'Job Cash', value: `${cash(staff.jobCashCents)} — deliver at the Job Board` });
+    items.push({ label: 'Arcade Coins', value: `${cash(staff.jobCashCents)} in coins — hand them to the manager` });
   }
 
   const isWanted = (id: DisguiseId) => wardrobe.wantedOutfitsThisShift.includes(id);
   const worn = DISGUISES[wardrobe.equipped];
   const canChange = ctx.insideRestroom && state.phase === 'shift';
   const jobs = buildJobBoardView(state).jobs;
-  const tools = carriedTools(staff).map((id) => ({ id, label: TOOL_LABELS[id], value: TOOL_VALUES[id] }));
+  const held = staff.heldTool;
+  const tools = held ? [{ id: held, label: TOOL_LABELS[held], value: TOOL_VALUES[held] }] : [];
   const owned = (Object.keys(DISGUISES) as DisguiseId[]).filter((id) => wardrobe.unlocked.includes(id));
+  const wallets = pockets.wallets.map((wallet) => ({
+    id: wallet.id,
+    label: walletLabel(wallet),
+    canEmpty: state.phase === 'shift',
+  }));
   return {
     items,
     jobs,
     tools,
+    pockets: {
+      wallets,
+      walletHint: state.phase === 'shift' ? WALLET_RETURN_HINT : WALLET_WAIT_HINT,
+      plushies: pockets.plushies,
+    },
     empty:
       tools.length === 0 &&
+      wallets.length === 0 &&
+      pockets.plushies <= 0 &&
       !hasHotLoot &&
       staff.overrideCards <= 0 &&
       staff.jobCashCents <= 0 &&

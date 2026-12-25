@@ -1,4 +1,4 @@
-import { ALL_JOBS_BONUS_OVERRIDE_CARDS, ALL_JOBS_BONUS_TICKETS } from '../sim/config';
+import { ALL_JOBS_BONUS_CENTS, ALL_JOBS_BONUS_OVERRIDE_CARDS } from '../sim/config';
 import type { JobStatus } from '../sim/types';
 import type { JobBoardView } from './jobBoardModel';
 
@@ -31,12 +31,12 @@ export class JobBoardModal {
 
     for (const { label, status } of view.jobs) {
       const row = el('div', `job-row job-row--${status}`);
-      const line = status === 'carrying' ? `${label} — carrying, deliver here` : label;
+      const line = status === 'carrying' ? `${label} — carrying, hand to the manager` : label;
       row.append(el('b', undefined, STATUS_MARKS[status]), el('span', undefined, line));
       panel.append(row);
     }
     panel.append(el('p', 'job-bonus',
-      `Finish all ${view.jobs.length}: +${ALL_JOBS_BONUS_TICKETS} Tickets & ` +
+      `Finish all ${view.jobs.length}: +$${(ALL_JOBS_BONUS_CENTS / 100).toFixed(2)} & ` +
       `${ALL_JOBS_BONUS_OVERRIDE_CARDS === 1 ? 'an Override Card' : `${ALL_JOBS_BONUS_OVERRIDE_CARDS} Override Cards`}` +
       `${view.bonusAwarded ? ' ✓' : ''}`));
 

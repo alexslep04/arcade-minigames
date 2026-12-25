@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import type { StaffState, ToolId } from '../sim/types';
+import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
+import { box, buildNorthAnnexShell } from './northAnnex';
 import type { PhysicsWorld } from './physics';
 
 /**
  * The maintenance closet: an exterior annex behind the North wall (z = -23),
- * entered through an open doorway from the lobby, near the manager booth.
- * Everything West of it on the North wall stays free for V3D's staff wing.
+ * entered through a door from the lobby, near the manager booth. The employee
+ * room stands West of it.
  * `maxZ` is the lobby face of the North wall (0.5 m thick, to z = -23.5).
  */
 export const MAINTENANCE_CLOSET_BOUNDS = {
@@ -19,18 +21,12 @@ export const MAINTENANCE_CLOSET_BOUNDS = {
   doorHeight: 2.6,
 } as const;
 
-const CLOSET_HEIGHT = 3.2;
-const DOOR_HEIGHT = MAINTENANCE_CLOSET_BOUNDS.doorHeight;
-const WALL_T = 0.34;
-/** The closet face of the North wall. */
-const NORTH_WALL_BACK_Z = -23.5;
-
 type StaticBoxes = Pick<PhysicsWorld, 'addStaticBox'>;
-type ToolCarried = Pick<StaffState, ToolId>;
+type ToolCarried = Pick<StaffState, 'heldTool'>;
 
 /**
  * Each tool's item mesh on its home spot: shown while the tool is on the spot,
- * hidden while carried. `sync` is cheap per frame and writes only on change.
+ * hidden while carried or in the locker. `sync` is cheap per frame and writes only on change.
  */
 export class ToolSpotItems {
   private readonly items = new Map<ToolId, THREE.Object3D>();
@@ -41,9 +37,9 @@ export class ToolSpotItems {
     this.shown.set(tool, item.visible);
   }
 
-  sync(staff: ToolCarried): void {
+  sync(staff: ToolCarried, stored: ToolId | null = null): void {
     for (const [tool, item] of this.items) {
-      const show = !staff[tool];
+      const show = staff.heldTool !== tool && stored !== tool;
       if (this.shown.get(tool) === show) continue;
       this.shown.set(tool, show);
       item.visible = show;
@@ -68,118 +64,21 @@ function addToolSpot(
   toolSpots.add(tool, item);
 }
 
-function box(w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-  mesh.position.set(x, y, z);
-  return mesh;
-}
-
-function createClosetSignTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#1d1a10';
-  ctx.fillRect(0, 0, 512, 128);
-  ctx.strokeStyle = '#ffd166';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(8, 8, 496, 112);
-  ctx.fillStyle = '#ffd166';
-  ctx.font = 'bold 54px monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('MAINTENANCE', 256, 66, 460);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 /**
- * The closet annex (floor collider extension, walls, ceiling, light, sign) and
- * its three tool spots: the tool rack (toolkit), the mop bucket (mop) and the
- * open locker (skimmer). The lobby side of the North wall and its doorway gap
- * are built with the room shell. Disposed with the scene.
+ * The closet annex, its door and its three tool spots: the tool rack (toolkit),
+ * the mop bucket (mop) and the open locker (skimmer). Disposed with the scene.
+ * Returns the door for the world's door registry.
  */
 export function buildMaintenanceCloset(
   scene: THREE.Scene,
   physics: StaticBoxes,
   interactables: InteractableManager,
   toolSpots: ToolSpotItems,
-): void {
-  const { minX, maxX, minZ, maxZ, doorXMin, doorXMax } = MAINTENANCE_CLOSET_BOUNDS;
-  const width = maxX - minX;
-  const depth = maxZ - minZ;
-  const centerX = (minX + maxX) / 2;
-  const centerZ = (minZ + maxZ) / 2;
+): HingedDoor {
+  const { minX, maxX, minZ, doorXMin, doorXMax } = MAINTENANCE_CLOSET_BOUNDS;
   const doorX = (doorXMin + doorXMax) / 2;
-
-  // Floor collider extension under the closet and its walls, top at y = -0.05.
-  physics.addStaticBox(centerX, -0.3, (minZ - WALL_T + maxZ) / 2,
-    width / 2 + WALL_T, 0.25, (depth + WALL_T) / 2);
-
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(width, depth),
-    new THREE.MeshStandardMaterial({ color: 0x4a4d55, roughness: 0.9, metalness: 0.05 }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(centerX, 0.004, centerZ);
-  scene.add(floor);
-
-  const ceiling = new THREE.Mesh(
-    new THREE.PlaneGeometry(width, depth),
-    new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.9 }),
-  );
-  ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.set(centerX, CLOSET_HEIGHT, centerZ);
-  scene.add(ceiling);
-  scene.add(box(1.2, 0.05, 0.3, new THREE.MeshBasicMaterial({ color: 0xfff4e0 }),
-    centerX, CLOSET_HEIGHT - 0.025, (minZ + NORTH_WALL_BACK_Z) / 2));
-
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x3a4250, roughness: 0.85, metalness: 0.1 });
-  const solidWall = (x: number, z: number, w: number, d: number) => {
-    const wall = box(w, CLOSET_HEIGHT, d, wallMat, x, CLOSET_HEIGHT / 2, z);
-    scene.add(wall);
-    interactables.registerOccluder(wall);
-    physics.addStaticBox(x, CLOSET_HEIGHT / 2, z, w / 2, CLOSET_HEIGHT / 2, d / 2);
-  };
-  // West and East walls run to the North wall's lobby face; the back wall closes the corners.
-  solidWall(minX - WALL_T / 2, (minZ + maxZ) / 2, WALL_T, depth);
-  solidWall(maxX + WALL_T / 2, (minZ + maxZ) / 2, WALL_T, depth);
-  solidWall(centerX, minZ - WALL_T / 2, width + WALL_T * 2, WALL_T);
-
-  // The closet face of the North wall around the doorway (its colliders are the
-  // North wall's). 2 cm behind the lobby face so the two never z-fight.
-  const frontZ = (NORTH_WALL_BACK_Z + maxZ - 0.02) / 2;
-  const frontD = maxZ - 0.02 - NORTH_WALL_BACK_Z;
-  for (const [left, right] of [[minX, doorXMin], [doorXMax, maxX]]) {
-    const piece = box(right - left, CLOSET_HEIGHT, frontD, wallMat, (left + right) / 2, CLOSET_HEIGHT / 2, frontZ);
-    scene.add(piece);
-    interactables.registerOccluder(piece);
-  }
-  const header = box(doorXMax - doorXMin, CLOSET_HEIGHT - DOOR_HEIGHT, frontD, wallMat,
-    doorX, DOOR_HEIGHT + (CLOSET_HEIGHT - DOOR_HEIGHT) / 2, frontZ);
-  scene.add(header);
-  interactables.registerOccluder(header);
-
-  // Door frame trim and the MAINTENANCE sign over the doorway, on the lobby side.
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x8a6d1f, roughness: 0.5, metalness: 0.4 });
-  const frameZ = (maxZ + NORTH_WALL_BACK_Z) / 2;
-  for (const jx of [doorXMin + 0.03, doorXMax - 0.03]) {
-    scene.add(box(0.06, DOOR_HEIGHT, 0.52, frameMat, jx, DOOR_HEIGHT / 2, frameZ));
-    physics.addStaticBox(jx, DOOR_HEIGHT / 2, frameZ, 0.03, DOOR_HEIGHT / 2, 0.26);
-  }
-  scene.add(box(doorXMax - doorXMin, 0.06, 0.52, frameMat, doorX, DOOR_HEIGHT - 0.03, frameZ));
-  physics.addStaticBox(doorX, DOOR_HEIGHT - 0.03, frameZ, (doorXMax - doorXMin) / 2, 0.03, 0.26);
-  const sign = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.6, 0.4),
-    new THREE.MeshBasicMaterial({ map: createClosetSignTexture() }),
-  );
-  sign.position.set(doorX, 3.0, maxZ + 0.02);
-  scene.add(sign);
-
-  const light = new THREE.PointLight(0xfff1dc, 10, 7, 1.3);
-  light.position.set(centerX, CLOSET_HEIGHT - 0.3, (minZ + NORTH_WALL_BACK_Z) / 2);
-  scene.add(light);
+  const opening = buildNorthAnnexShell(scene, physics, interactables, MAINTENANCE_CLOSET_BOUNDS,
+    { sign: 'MAINTENANCE', floor: 0x4a4d55, wall: 0x3a4250, frame: 0x8a6d1f });
 
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x8c96a3, roughness: 0.4, metalness: 0.7 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x23262d, roughness: 0.7, metalness: 0.3 });
@@ -261,6 +160,10 @@ export function buildMaintenanceCloset(
     physics.addStaticBox(minX + lockerD / 2, lockerH / 2, lz, lockerD / 2, lockerH / 2, lockerW / 2);
     physics.addStaticBox(frontX + 0.03, lockerH / 2, lz - lockerW, 0.02, lockerH / 2, lockerW / 2);
   }
+
+  // Hung on the East jamb: opened from the West one, the leaf would hide the skimmer's locker.
+  return buildHingedDoor(scene, physics, interactables,
+    { id: 'closet_door', ...opening, hinge: 'east', color: 0x6b6f4a });
 }
 
 /**

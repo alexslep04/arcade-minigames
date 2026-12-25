@@ -1,0 +1,411 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FenceOverlay } from '../../src/fenceActions';
+import { FENCE_REFUSAL, LOCAL_PLAYER_ID, PLUSHIE_PRICE_CENTS } from '../../src/sim/config';
+import { createInitialState, dispatch } from '../../src/sim/engine';
+import { DISGUISES } from '../../src/sim/wardrobe';
+import type { DisguiseId, GameState, PlayerState } from '../../src/sim/types';
+import { createStealthSession } from '../../src/stealthFlow';
+import { buildFenceView } from '../../src/ui/fenceModel';
+import { plushieRow } from '../../src/ui/inventoryModel';
+import { createContainer } from './mockDom';
+
+const playerId = LOCAL_PLAYER_ID;
+
+function withMe(state: GameState, patch: Partial<PlayerState>): GameState {
+  return { ...state, players: { ...state.players, [playerId]: { ...state.players[playerId], ...patch } } };
+}
+
+const owning = (state: GameState, unlocked: DisguiseId[]) =>
+  withMe(state, { wardrobe: { ...state.players[playerId].wardrobe, unlocked } });
+
+/** A running shift with $12, two wallets, two plushies and a known stock. */
+function shift(patch: Partial<PlayerState> = {}): GameState {
+  return withMe({
+    ...createInitialState(() => 0.5),
+    phase: 'shift',
+    fence: {
+      walletPriceCents: 750,
+      stock: [
+        { disguiseId: 'chef_hat', priceCents: 850 },
+        { disguiseId: 'mascot_head', priceCents: 1950 },
+      ],
+      cardSold: false,
+    },
+  }, {
+    cashCents: 1200,
+    pockets: {
+      wallets: [{ id: 'wallet_1_0', cashCents: 450 }, { id: 'wallet_1_1', cashCents: 900 }],
+      plushies: 2,
+    },
+    ...patch,
+  });
+}
+
+const view = (state: GameState, guardSees = false) => buildFenceView(state, playerId, guardSees);
+
+describe('buildFenceView', () => {
+  it('Sell lists each wallet and one plushie row; Buy lists stock and the card', () => {
+    const { cashCents, refusal, sell, buy, sellNote, buyNote } = view(shift());
+    expect(cashCents).toBe(1200);
+    expect(refusal).toBeNull();
+    expect(sell.map((d) => [d.key, d.label, d.priceCents, d.enabled])).toEqual([
+      ['wallet_1_0', 'Lost Wallet — $4.50 inside', 750, true],
+      ['wallet_1_1', 'Lost Wallet — $9.00 inside', 750, true],
+      ['plushie', plushieRow(2).label, PLUSHIE_PRICE_CENTS, true],
+    ]);
+    expect(sell[1].action).toEqual({ type: 'FENCE_SELL', item: { kind: 'wallet', walletId: 'wallet_1_1' } });
+    expect(buy.map((d) => [d.key, d.priceCents])).toEqual([['chef_hat', 850], ['mascot_head', 1950], ['card', 1000]]);
+    expect(buy[0].label).toContain(DISGUISES.chef_hat.name);
+    expect(buy[2].label).toBe('Technician Override Card');
+    expect([sellNote, buyNote]).toEqual([null, null]);
+  });
+
+  it('leaves out a disguise won from the claw this shift', () => {
+    expect(view(owning(shift(), ['default', 'chef_hat'])).buy.map((d) => d.key)).toEqual(['mascot_head', 'card']);
+  });
+
+  it('gives a reason on disabled deals', () => {
+    const start = shift();
+    const { buy } = view({ ...start, fence: { ...start.fence, cardSold: true } });
+    expect(buy.map((d) => [d.enabled, d.reason])).toEqual([
+      [true, null], [false, 'Not enough cash'], [false, 'Sold out'],
+    ]);
+  });
+
+  it('agrees with the sim: enabled deals go through and disabled ones do not', () => {
+    for (const guardSees of [false, true]) {
+      const start = shift();
+      const { sell, buy } = view(start, guardSees);
+      for (const deal of [...sell, ...buy]) {
+        const after = dispatch(start, { ...deal.action, playerId, guardSees });
+        expect(after !== start, deal.key).toBe(deal.enabled);
+        const paid = after.players[playerId].cashCents - start.players[playerId].cashCents;
+        if (deal.enabled) expect(Math.abs(paid)).toBe(deal.priceCents);
+      }
+    }
+  });
+
+  it('a refusal disables every deal and shows the reason', () => {
+    const wanted = shift();
+    wanted.players[playerId].wardrobe.wantedOutfitsThisShift = ['default'];
+    for (const hot of [view(shift(), true), view(wanted)]) {
+      expect(hot.refusal).toBe(FENCE_REFUSAL);
+      for (const deal of [...hot.sell, ...hot.buy]) {
+        expect([deal.enabled, deal.reason]).toEqual([false, FENCE_REFUSAL]);
+      }
+    }
+  });
+
+  it('notes an empty tab, and only claims every outfit is owned when it is', () => {
+    const bare = shift({ pockets: { wallets: [], plushies: 0 } });
+    expect(view(bare).sellNote).toBe('Nothing I want. Come back with something.');
+    expect(view(owning(bare, Object.keys(DISGUISES) as DisguiseId[])).buyNote)
+      .toBe('You own every outfit I can get.');
+    const cleanedOut = view(owning(bare, ['default', 'chef_hat', 'mascot_head']));
+    expect(cleanedOut.buy.map((d) => d.key)).toEqual(['card']);
+    expect(cleanedOut.buyNote).toBe("That's every outfit I've got today.");
+  });
+
+  it('greets with one of four lines by shift number', () => {
+    const lines = [1, 2, 3, 4, 5].map((n) => view({ ...shift(), shift: n }).line);
+    expect(new Set(lines.slice(0, 4)).size).toBe(4);
+    expect(lines[4]).toBe(lines[0]);
+  });
+});
+
+describe('the fence window', () => {
+  const restore: (() => void)[] = [];
+  afterEach(() => { restore.splice(0).forEach((fn) => fn()); });
+
+  function open(start: GameState = shift()) {
+    const { container, doc } = createContainer();
+    // Any innerHTML access on the mock DOM fails the test.
+    const proto = Object.getPrototypeOf(container) as object;
+    Object.defineProperty(proto, 'innerHTML', {
+      configurable: true,
+      get() { throw new Error('innerHTML is forbidden'); },
+      set() { throw new Error('innerHTML is forbidden'); },
+    });
+    restore.push(() => { delete (proto as Record<string, unknown>).innerHTML; });
+    const world = { state: start, guardSees: false };
+    const sound = { playCoinInsert: vi.fn(), playCorrect: vi.fn(), playWrong: vi.fn() };
+    const toast = vi.fn();
+    const settled = vi.fn();
+    let overlay: FenceOverlay | null = null;
+    const session = createStealthSession<null>(null, (_, forced) => {
+      overlay?.unmount();
+      settled(forced);
+    });
+    overlay = new FenceOverlay({
+      getState: () => world.state,
+      applyAction: (action) => (world.state = dispatch(world.state, action)),
+      guardSees: () => world.guardSees,
+      toast,
+      sound,
+    }, () => session.finish(null));
+    overlay.mount(container as unknown as HTMLElement);
+    const buttons = () => container.findAll((el) => el.tagName === 'BUTTON');
+    const button = (text: string) => buttons().find((b) => b.textContent.startsWith(text))!;
+    const deals = () => buttons().filter((b) => b.classList.contains('inventory-equip'));
+    return {
+      container, doc, world, sound, toast, settled, session, overlay, buttons, button, deals,
+      me: () => world.state.players[playerId],
+      /** A mouse press on a deal as a browser sends it: a disabled button gives no click, only the pointerdown. */
+      press: (index: number, detail: number) => {
+        const target = deals()[index];
+        for (const el of container.findAll((node) => 'pointerdown' in node.listeners)) {
+          el.listeners.pointerdown.forEach((cb) => cb({ target }));
+        }
+        if (!target.disabled) target.listeners.click.forEach((cb) => cb({ target, detail }));
+      },
+      guard: (sees: boolean) => {
+        world.guardSees = sees;
+        overlay!.update();
+      },
+      /** One quiet frame of the game: the timer makes a new state, but nothing on show changes. */
+      frame: () => {
+        world.state = dispatch(world.state, { type: 'TICK_TIMER', deltaSeconds: 1 / 60 });
+        overlay!.update();
+      },
+    };
+  }
+
+  it('switches tabs, stays open after a deal and keeps the chosen tab on refresh', () => {
+    const t = open();
+    const panel = t.container.findOne((el) => el.classList.contains('stealth-panel'));
+    expect(t.deals().map((b) => b.textContent)).toEqual(['Sell $7.50', 'Sell $7.50', 'Sell $2.00']);
+    t.deals()[0].click();
+    expect(t.me().cashCents).toBe(1950);
+    expect(t.container.textContent).toContain('$19.50');
+    expect(t.sound.playCoinInsert).toHaveBeenCalledOnce();
+    expect(t.deals()).toHaveLength(2);
+
+    t.button('Buy').click();
+    expect(t.button('Buy').attributes['aria-selected']).toBe('true');
+    expect(t.button('Sell').attributes['aria-selected']).toBe('false');
+    expect(t.deals().map((b) => b.textContent)).toEqual(['Buy $8.50', 'Buy $19.50', 'Buy $10.00']);
+    t.deals()[0].click();
+    expect(t.me().wardrobe.unlocked).toContain('chef_hat');
+    expect(t.sound.playCorrect).toHaveBeenCalledOnce();
+    expect(t.toast.mock.calls.map(([text]) => text))
+      .toEqual(['Dez: "Looks good on you." Change into it in any restroom.']);
+    expect(t.deals().map((b) => b.textContent)).toEqual(['Buy $19.50', 'Buy $10.00']);
+    expect(t.container.findOne((el) => el.classList.contains('stealth-panel'))).toBe(panel);
+    expect(t.settled).not.toHaveBeenCalled();
+    expect(t.sound.playWrong).not.toHaveBeenCalled();
+  });
+
+  it('keeps room for the most rows shown, so Close never moves up under a double click', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    const room = () => (t.container.findOne((el) => el.attributes.role === 'tabpanel')!
+      .style as unknown as Record<string, string>)['--fence-rows'];
+    expect([t.deals().length, room()]).toEqual([3, '3']);
+    t.deals()[0].click();
+    expect([t.deals().length, room()]).toEqual([2, '3']);
+    // The most on either tab counts, and a smaller tab gives none of it back.
+    const wallet = { id: 'wallet_1_9', cashCents: 500 };
+    t.world.state = withMe(t.world.state, { pockets: { wallets: [1, 2, 3, 4].map((n) => ({ ...wallet, id: `w${n}` })), plushies: 1 } });
+    t.overlay.update();
+    expect([t.deals().length, room()]).toEqual([5, '5']);
+    t.button('Buy').click();
+    expect([t.deals().length, room()]).toEqual([3, '5']);
+    t.deals()[0].click();
+    expect([t.deals().length, room()]).toEqual([2, '5']);
+    // Close itself is never held back.
+    t.button('Close').click();
+    expect(t.settled.mock.calls).toEqual([[false]]);
+  });
+
+  it('starts with only the room it needs each time it opens', () => {
+    const t = open(shift({ pockets: { wallets: [], plushies: 1 } }));
+    const rows = t.container.findOne((el) => el.attributes.role === 'tabpanel')!;
+    expect((rows.style as unknown as Record<string, string>)['--fence-rows']).toBe('1');
+  });
+
+  it('shows an empty line per tab', () => {
+    const t = open(owning(shift({ pockets: { wallets: [], plushies: 0 } }), Object.keys(DISGUISES) as DisguiseId[]));
+    expect(t.container.textContent).toContain('Nothing I want. Come back with something.');
+    t.button('Buy').click();
+    expect(t.container.textContent).toContain('You own every outfit I can get.');
+    expect(t.container.textContent).not.toContain('Nothing I want');
+    expect(t.deals()).toHaveLength(1);
+  });
+
+  it('Esc closes once', () => {
+    const t = open();
+    t.overlay.handleEscape();
+    t.overlay.handleEscape();
+    expect(t.settled.mock.calls).toEqual([[false]]);
+    expect(t.container.children).toHaveLength(0);
+  });
+
+  it('re-checks the refusal while open', () => {
+    const t = open();
+    const stale = t.deals()[0];
+    t.world.guardSees = true;
+    t.overlay.update();
+    expect(t.container.textContent).toContain(FENCE_REFUSAL);
+    expect(t.deals().every((b) => b.disabled)).toBe(true);
+    expect(t.settled).not.toHaveBeenCalled();
+    stale.click();
+    t.deals()[0].click();
+    expect(t.me().pockets.wallets).toHaveLength(2);
+
+    t.world.guardSees = false;
+    t.overlay.update();
+    expect(t.container.textContent).not.toContain(FENCE_REFUSAL);
+    expect(t.deals().every((b) => !b.disabled)).toBe(true);
+  });
+
+  it('a click in the same frame a guard appears is refused', () => {
+    const t = open();
+    t.world.guardSees = true;
+    t.deals()[0].click();
+    expect(t.me().cashCents).toBe(1200);
+    expect(t.me().pockets.wallets).toHaveLength(2);
+    expect(t.sound.playWrong).toHaveBeenCalledOnce();
+    expect(t.sound.playCoinInsert).not.toHaveBeenCalled();
+    expect(t.container.textContent).toContain(FENCE_REFUSAL);
+  });
+
+  it('a double click takes one deal, not the one that moves into its place', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    t.button('Buy').click();
+    const click = (index: number, detail: number) => t.deals()[index].listeners.click[0]({ detail });
+    click(0, 1);
+    click(0, 2);
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+    // Quick clicks on the same row are meant: plushies sell one each.
+    t.button('Sell').click();
+    click(2, 1);
+    click(2, 2);
+    expect(t.me().pockets.plushies).toBe(0);
+  });
+
+  it('swallows only the click straight after a deal that took its row away', () => {
+    const t = open();
+    const held = () => [t.me().pockets.wallets.length, t.me().pockets.plushies];
+    t.press(0, 1);
+    expect(held()).toEqual([1, 2]);
+    t.press(0, 2);
+    expect(held()).toEqual([1, 2]);
+    t.press(0, 3);
+    expect(held()).toEqual([0, 2]);
+    // The plushies have slid up: one click is swallowed, then each one sells.
+    t.press(0, 4);
+    expect(held()).toEqual([0, 2]);
+    t.press(0, 5);
+    t.press(0, 6);
+    expect(held()).toEqual([0, 0]);
+  });
+
+  it('a third quick click after a purchase buys the next item', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    t.button('Buy').click();
+    t.press(0, 1);
+    t.press(0, 2);
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+    t.press(0, 3);
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat', 'mascot_head']);
+  });
+
+  it('a first click counts straight after a deal that took its row away', () => {
+    const t = open();
+    t.press(0, 1);
+    t.press(0, 1);
+    expect(t.me().pockets.wallets).toHaveLength(0);
+  });
+
+  it('clicking through a refusal loses no click once it lifts', () => {
+    const t = open();
+    t.guard(true);
+    t.press(0, 1);
+    t.press(0, 2);
+    expect(t.me().pockets.wallets).toHaveLength(2);
+    t.guard(false);
+    t.press(0, 3);
+    expect(t.me().pockets.wallets).toHaveLength(1);
+  });
+
+  it('a click that fell on a disabled button after a deal was the one to lose', () => {
+    // The same run of clicks, then a new run whose first click met the refusal.
+    for (const [refused, next] of [[2, 3], [1, 2]]) {
+      const t = open();
+      t.press(0, 1);
+      t.guard(true);
+      t.press(0, refused);
+      t.guard(false);
+      t.press(0, next);
+      expect(t.me().pockets.wallets).toHaveLength(0);
+    }
+  });
+
+  it('a guard who shows for a moment does not let a double click take two deals', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    t.button('Buy').click();
+    t.press(0, 1);
+    t.guard(true);
+    t.guard(false);
+    t.press(0, 2);
+    expect(t.me().wardrobe.unlocked).toEqual(['default', 'chef_hat']);
+  });
+
+  it('switching tabs forgets the click to swallow', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    t.button('Buy').click();
+    t.press(0, 1);
+    t.button('Sell').click();
+    t.press(0, 2);
+    expect(t.me().pockets.wallets).toHaveLength(1);
+  });
+
+  it('rebuilds nothing while the view is unchanged', () => {
+    const t = open();
+    const before = t.buttons();
+    for (let i = 0; i < 5; i++) t.frame();
+    // A new player object with the same money and pockets is still the same view.
+    t.world.state = withMe(t.world.state, {});
+    t.frame();
+    expect(t.buttons()).toEqual(before);
+    t.buttons().forEach((b, i) => expect(b).toBe(before[i]));
+  });
+
+  it('opens on Close without scrolling, and keeps focus through a refresh', () => {
+    const t = open();
+    const close = t.button('Close');
+    expect(t.doc.activeElement).toBe(close);
+    expect(close.focusOptions).toEqual({ preventScroll: true });
+    t.world.guardSees = true;
+    t.overlay.update();
+    expect(t.doc.activeElement).toBe(close);
+    t.world.guardSees = false;
+    t.overlay.update();
+
+    // Selling one plushie of two leaves its row focused.
+    t.deals()[2].focus();
+    t.deals()[2].click();
+    expect(t.doc.activeElement).toBe(t.deals()[2]);
+    // A sold wallet's focus goes to the tab, so a second Enter cannot sell or close anything.
+    t.deals()[0].focus();
+    t.deals()[0].click();
+    expect(t.doc.activeElement).toBe(t.button('Sell'));
+    // So does a deal that a refusal has just disabled.
+    t.deals()[0].focus();
+    t.world.guardSees = true;
+    t.overlay.update();
+    expect(t.doc.activeElement).toBe(t.button('Sell'));
+  });
+
+  it('a forced close settles no deal', () => {
+    const t = open();
+    const before = t.world.state;
+    const deal = t.deals()[0];
+    t.session.forfeit();
+    deal.click();
+    t.overlay.update();
+    t.overlay.handleEscape();
+    expect(t.settled.mock.calls).toEqual([[true]]);
+    expect(t.container.children).toHaveLength(0);
+    expect(t.world.state).toBe(before);
+  });
+});

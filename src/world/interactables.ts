@@ -8,6 +8,7 @@ import {
   LOCAL_PLAYER_ID,
   MACHINES,
   ROULETTE_CONFIG,
+  WALLET_RETURN_TICKETS,
 } from '../sim/config';
 import {
   getEffectiveMachineCostCents,
@@ -15,7 +16,15 @@ import {
   isNextArcadePlayFree,
 } from '../sim/engine';
 import { isJammedClaw } from '../sim/jobs';
-import { TOOL_IDS, TOOL_LABELS, canOpenPanel, missingRequirement } from '../sim/equipment';
+import {
+  TOOL_IDS,
+  TOOL_LABELS,
+  canOpenPanel,
+  glassBlockedReason,
+  handsFullReason,
+  missingRequirement,
+  returnBlockedReason,
+} from '../sim/equipment';
 import { jammedClawPrompt } from '../stealthFlow';
 import type {
   DiceBetTarget,
@@ -55,11 +64,15 @@ export type SpillId = `spill_${number}`;
 /** A tool's home spot: the booth key hook or a closet rack, bucket or locker. */
 export type ToolSpotId = `tool_spot_${ToolId}`;
 export type GlassId = `glass_${number}_${number}`;
+/** A hiding spot, by its index in `SCAVENGE_SPOTS`. */
+export type ScavengeSpotId = `scavenge_${number}`;
+
+/** Doors between the arcade floor and a side room: the restrooms and the two staff rooms. */
+export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'closet_door' | 'employee_door';
 
 export type DoorInteractableId =
-  | 'south_restroom_door'
+  | OuterDoorId
   | `south_stall_door_${0 | 1 | 2 | 3 | 4}`
-  | 'restroom_door'
   | 'stall_door_0'
   | 'stall_door_1'
   | 'stall_door_2'
@@ -105,10 +118,13 @@ export type InteractableId =
   | SlotInteractableId
   | 'loan_shark'
   | 'bartender'
+  | 'fence'
   | 'job_board'
   | SpillId
   | GlassId
+  | ScavengeSpotId
   | 'glasses_return'
+  | 'employee_locker'
   | ToolSpotId;
 
 export interface InteractableHit {
@@ -145,6 +161,10 @@ export function isClawMachineId(id: string): id is ClawMachineId {
 
 export function isSpillId(id: string): id is SpillId {
   return /^spill_\d+$/.test(id);
+}
+
+export function isScavengeSpotId(id: string): id is ScavengeSpotId {
+  return /^scavenge_\d+$/.test(id);
 }
 
 export function parseGlassId(id: string): { set: number; index: number } | null {
@@ -188,7 +208,18 @@ export function isOutOfOrderId(id: InteractableId): id is OutOfOrderId {
 export function isDoorInteractableId(
   id: InteractableId,
 ): id is DoorInteractableId {
-  return /^(south_)?(restroom_door|stall_door_[0-4])$/.test(id);
+  return isOuterDoorId(id) || /^(south_)?stall_door_[0-4]$/.test(id);
+}
+
+const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
+  restroom_door: 'Restroom Door',
+  south_restroom_door: 'Restroom Door',
+  closet_door: 'Closet Door',
+  employee_door: 'Employee Room Door',
+};
+
+export function isOuterDoorId(id: string): id is OuterDoorId {
+  return Object.prototype.hasOwnProperty.call(OUTER_DOOR_LABELS, id);
 }
 
 export function isBlackjackSeatId(id: InteractableId): id is BlackjackSeatId {
@@ -586,8 +617,7 @@ export class InteractableManager {
         return { id, prompt: 'Stall Occupied', actionable: false };
       }
       const isOpen = context?.doorOpenStates?.[id] ?? false;
-      const doorLabel =
-        id.endsWith('restroom_door') ? 'Restroom Door' : 'Stall Door';
+      const doorLabel = isOuterDoorId(id) ? OUTER_DOOR_LABELS[id] : 'Stall Door';
       return {
         id,
         prompt: isOpen ? `[E] Close ${doorLabel}` : `[E] Open ${doorLabel}`,
@@ -600,9 +630,20 @@ export class InteractableManager {
       return { id, prompt: '[E] Job Board', actionable: true };
     }
 
-    // Job props do nothing outside a shift; an empty prompt hides the HUD pill.
-    if ((isSpillId(id) || isGlassId(id) || id === 'glasses_return') && state.phase !== 'shift') {
+    if (id === 'employee_locker') {
+      return state.phase === 'shift'
+        ? { id, prompt: '[E] Open Your Locker', actionable: true }
+        : { id, prompt: 'Your Locker — Opens when your shift starts', actionable: false };
+    }
+
+    // Job props and hiding spots do nothing outside a shift; an empty prompt hides the HUD pill.
+    if ((isSpillId(id) || isGlassId(id) || isScavengeSpotId(id) || id === 'glasses_return') &&
+      state.phase !== 'shift') {
       return { id, prompt: '', actionable: false };
+    }
+
+    if (isScavengeSpotId(id)) {
+      return { id, prompt: '[Hold E] Search', actionable: true };
     }
 
     if (isSpillId(id)) {
@@ -614,7 +655,14 @@ export class InteractableManager {
     }
 
     if (isGlassId(id)) {
-      return { id, prompt: '[E] Pick up glass (Job)', actionable: true };
+      const set = parseGlassId(id)?.set;
+      const job = state.jobs.list.find(
+        (j) => j.type === 'collect_glasses' && j.target === set && j.status === 'open',
+      );
+      const reason = job ? glassBlockedReason(state, playerId, job.id) : null;
+      return reason
+        ? { id, prompt: `[E] Pick up glass (Job) — ${reason}`, actionable: false }
+        : { id, prompt: '[E] Pick up glass (Job)', actionable: true };
     }
 
     if (id === 'glasses_return') {
@@ -652,6 +700,12 @@ export class InteractableManager {
         prompt: 'Frank: "Come see me during your shift if you need cash."',
         actionable: false,
       };
+    }
+
+    if (id === 'fence') {
+      return state.phase === 'shift'
+        ? { id, prompt: '[E] Talk to Dez', actionable: true }
+        : { id, prompt: 'Dez: "Catch me when you\'re on the clock."', actionable: false };
     }
 
     if (id === 'bartender') {
@@ -694,8 +748,17 @@ export class InteractableManager {
     // state.phase === 'shift'
     if (isToolSpotId(id)) {
       const tool = toolSpotTool(id);
-      const carried = state.players[playerId]?.staff[tool] ?? false;
-      return { id, prompt: toolSpotPrompt(tool, carried), actionable: true };
+      if (state.players[playerId]?.locker.tool === tool) {
+        return { id, prompt: 'In your locker', actionable: false };
+      }
+      const carried = state.players[playerId]?.staff.heldTool === tool;
+      const reason = carried
+        ? returnBlockedReason(state, playerId, tool)
+        : handsFullReason(state, playerId);
+      const prompt = toolSpotPrompt(tool, carried);
+      return reason
+        ? { id, prompt: `${prompt} — ${reason}`, actionable: false }
+        : { id, prompt, actionable: true };
     }
 
     if (isClawMachineId(id)) {
@@ -961,14 +1024,21 @@ export class InteractableManager {
     }
 
     if (id === 'prize_counter') {
-      return {
-        id,
-        prompt: 'Prize Counter — Open during Pre-Shift only',
-        actionable: false,
-      };
+      // In a shift the counter is the Lost & Found.
+      return state.players[playerId]?.pockets.wallets.length
+        ? { id, prompt: `[E] Lost & Found — Return Wallet (+${WALLET_RETURN_TICKETS} Tickets)`, actionable: true }
+        : { id, prompt: 'Lost & Found — Upgrades open before your shift', actionable: false };
     }
 
-    // id === 'manager'
+    // id === 'manager'. Carried coins are handed in before anything else.
+    const coinCents = state.players[playerId]?.staff.jobCashCents ?? 0;
+    if (coinCents > 0) {
+      return {
+        id,
+        prompt: `[E] Hand In Coins ($${(coinCents / 100).toFixed(2)})`,
+        actionable: true,
+      };
+    }
     if (state.tickets >= state.quota) {
       return {
         id,
@@ -979,7 +1049,7 @@ export class InteractableManager {
     if (isBankrupt(state, playerId)) {
       return {
         id,
-        prompt: '[E] Clock Out — Out of Funds',
+        prompt: '[E] Clock Out — Ends Your Run',
         actionable: true,
       };
     }

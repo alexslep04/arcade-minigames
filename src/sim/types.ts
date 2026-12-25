@@ -308,17 +308,19 @@ export interface CabinetEconomyState {
 export type ToolId = 'cabinetKey' | 'toolkit' | 'mop' | 'skimmer';
 
 /**
- * Tools currently carried (reset every shift), run-persistent Override Cards,
+ * The one tool in hand (reset every shift), run-persistent Override Cards,
  * and the coin-box cash carried for delivery.
  */
 export interface StaffState {
-  cabinetKey: boolean;
-  toolkit: boolean;
-  mop: boolean;
-  skimmer: boolean;
+  heldTool: ToolId | null;
   overrideCards: number;
   jobCashCents: number;
 }
+
+/** The one job item in the player's hands: a tool (with any coins in its bag) or collected glasses. */
+export type HeldItem =
+  | { kind: 'tool'; tool: ToolId; coinCents: number }
+  | { kind: 'glasses'; jobId: string; count: number };
 
 export type TamperAction = 'skim' | 'pull' | 'boost' | 'wipe';
 
@@ -347,8 +349,36 @@ export interface ShiftJobsState {
   previousRepairSlots: number[];
 }
 
+export type ScavengeZone = 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'restroom' | 'casino';
+
+export type Find =
+  | { kind: 'coins' | 'bill'; cents: number }
+  | { kind: 'tickets'; tickets: number }
+  | { kind: 'wallet'; walletId: string; cashCents: number };
+
+/** An active hiding spot this shift; `spot` indexes `SCAVENGE_SPOT_ZONES`. */
+export interface ScavengeSpot {
+  spot: number;
+  find: Find;
+  found: boolean;
+}
+
+export interface Wallet {
+  id: string;
+  cashCents: number;
+}
+
+export type LockerItem =
+  | { kind: 'tool' }
+  | { kind: 'wallet'; walletId: string }
+  | { kind: 'plushie' };
+
 export interface PlayerState {
   staff: StaffState;
+  /** Small items, kept across shifts until a new run; they never fill your hands. */
+  pockets: { wallets: Wallet[]; plushies: number };
+  /** The employee room locker: kept like pockets, and a shakedown never touches it. */
+  locker: { tool: ToolId | null; wallets: Wallet[]; plushies: number };
   wardrobe: {
     unlocked: DisguiseId[];
     equipped: DisguiseId;
@@ -364,6 +394,8 @@ export interface PlayerState {
   };
   id: PlayerId;
   cashCents: number;
+  /** Taken from next shift's starting cash for tools still out at shift end. */
+  nextShiftDeductionCents: number;
   blackjack: BlackjackHandState;
   roulette: RouletteState;
   baccarat: BaccaratState;
@@ -404,9 +436,11 @@ export interface ShiftReport {
   meritRaiseNote: string;
   jobsCompleted: number;
   jobsTotal: number;
-  jobCashPocketedCents: number;
-  /** Charged for staff equipment still out when a passed shift ended. */
+  /** Coins still carried when the shift ended: the manager takes them back. */
+  jobCashForfeitedCents: number;
+  /** Charged against next shift's starting cash for tools still out when a passed shift ended. */
   equipmentFineCents: number;
+  unreturnedTools: ToolId[];
 }
 
 export interface GameState {
@@ -424,6 +458,13 @@ export interface GameState {
   cabinetRecords: number[];
   cabinets: CabinetEconomyState;
   jobs: ShiftJobsState;
+  scavenge: { spots: ScavengeSpot[] };
+  /** Dez's prices and stock, fixed for the shift. */
+  fence: {
+    walletPriceCents: number;
+    stock: { disguiseId: DisguiseId; priceCents: number }[];
+    cardSold: boolean;
+  };
   dailyChallenge: DailyChallenge;
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
@@ -462,10 +503,28 @@ export type Action =
   | { type: 'CABINET_TAMPER'; playerId: PlayerId; slotIndex: number; tamper: TamperAction }
   | { type: 'TAKE_TOOL'; playerId: PlayerId; tool: ToolId }
   | { type: 'RETURN_TOOL'; playerId: PlayerId; tool: ToolId }
+  | { type: 'LOCKER_STORE'; playerId: PlayerId; item: LockerItem }
+  | { type: 'LOCKER_TAKE'; playerId: PlayerId; item: LockerItem }
   | { type: 'JOB_COMPLETE'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_COLLECT_COIN_BOX'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_DELIVER_COIN_BOX'; playerId: PlayerId }
   | { type: 'JOB_PICK_GLASS'; playerId: PlayerId; jobId: string }
+  | { type: 'SEARCH_SPOT'; playerId: PlayerId; spot: number }
+  | { type: 'RETURN_WALLET'; playerId: PlayerId; walletId: string }
+  | { type: 'EMPTY_WALLET'; playerId: PlayerId; walletId: string }
+  /** `guardSees` is the world's line-of-sight check at the moment of the deal. */
+  | {
+      type: 'FENCE_SELL';
+      playerId: PlayerId;
+      item: { kind: 'wallet'; walletId: string } | { kind: 'plushie' };
+      guardSees: boolean;
+    }
+  | {
+      type: 'FENCE_BUY';
+      playerId: PlayerId;
+      item: { kind: 'disguise'; disguiseId: DisguiseId } | { kind: 'card' };
+      guardSees: boolean;
+    }
   | { type: 'START_RUN' }
   | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId }
   | { type: 'START_SHIFT'; playerId: PlayerId }

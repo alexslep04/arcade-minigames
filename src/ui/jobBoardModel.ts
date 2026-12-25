@@ -1,11 +1,10 @@
 /** Job wording and view models (no DOM, no three). */
 import {
-  ALL_JOBS_BONUS_TICKETS,
   GLASSES_PER_JOB,
-  JOB_REWARD_TICKETS,
+  JOB_REWARD_CENTS,
   MACHINES,
 } from '../sim/config';
-import type { GameState, JobStatus, PlayerId, ShiftJob } from '../sim/types';
+import type { GameState, JobStatus, ShiftJob } from '../sim/types';
 import { SPILL_SPOTS, type SpillArea } from '../world/jobSpots';
 
 /** Shown once when the last of the four jobs is done. */
@@ -53,8 +52,10 @@ function jobTask(job: ShiftJob, names: JobNames): string {
   }
 }
 
+const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
+
 export function describeJob(job: ShiftJob, names: JobNames): string {
-  return `${jobTask(job, names)} — ${JOB_REWARD_TICKETS[job.type]} Tickets`;
+  return `${jobTask(job, names)} — ${dollars(JOB_REWARD_CENTS[job.type])}`;
 }
 
 export function buildJobBoardView(state: GameState): JobBoardView {
@@ -69,10 +70,8 @@ export function buildJobBoardView(state: GameState): JobBoardView {
  * Toast for a coin box hand-in, from the state before and after the dispatch;
  * null when nothing was delivered. The all-jobs bonus is left to its own quip.
  */
-export function deliveryToast(before: GameState, after: GameState, playerId: PlayerId): string | null {
+export function deliveryToast(before: GameState, after: GameState): string | null {
   if (after === before) return null;
-  const cents = before.players[playerId]?.staff.jobCashCents ?? 0;
-  const bonus = !before.jobs.bonusAwarded && after.jobs.bonusAwarded ? ALL_JOBS_BONUS_TICKETS : 0;
-  return `Delivered $${(cents / 100).toFixed(2)} to the arcade: ` +
-    `+${after.tickets - before.tickets - bonus} Tickets (${JOB_REWARD_TICKETS.collect_coins} per coin box).`;
+  const boxes = before.jobs.list.filter((job) => job.status === 'carrying').length;
+  return `Manager: "All accounted for." +${dollars(boxes * JOB_REWARD_CENTS.collect_coins)}.`;
 }

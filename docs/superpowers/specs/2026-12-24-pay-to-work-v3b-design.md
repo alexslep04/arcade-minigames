@@ -5,6 +5,7 @@
 **Depends on:** V3A merged. It needs per-cabinet records, the 42 cabinets, the escort shakedown and halved starting cash.
 **Series:** V3A → **V3B (this)** → V3C Scavenging & the Fence → V3D Back of House
 **Revised by V3B2** ([design](2026-12-24-pay-to-work-v3b2-design.md)): the Toolkit and Cabinet Key are no longer granted at START_RUN. They are taken from the booth key hook and the maintenance closet. The job board moves to the wall behind the manager. Customer tamper witnesses now walk to a guard to report you. Disguises change with the Change Disguise key anywhere in a restroom, replacing the stall mirror. Starting cash is no longer halved. Where this doc conflicts with V3B2, V3B2 wins.
+**Superseded in part by V3C** ([design](2026-12-24-pay-to-work-v3c-design.md), §3.6): job rewards in tickets, pocketing undelivered coins, and two-tool requirements.
 
 ---
 

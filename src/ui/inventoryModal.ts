@@ -1,5 +1,8 @@
 import type { DisguiseId, JobStatus } from '../sim/types';
-import type { InventoryView } from './inventoryModel';
+import { plushieRow, type InventoryView } from './inventoryModel';
+
+/** What the player picked before the Inventory closed. */
+export type InventoryChoice = { kind: 'equip'; id: DisguiseId } | { kind: 'empty'; walletId: string };
 
 const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   open: 'Open',
@@ -17,7 +20,7 @@ export class InventoryModal {
     container: HTMLElement,
     view: InventoryView,
     inventoryKey: string,
-    finish: (id: DisguiseId | null) => void,
+    finish: (choice: InventoryChoice | null) => void,
   ) {
     this.unmount();
     const doc = container.ownerDocument;
@@ -31,10 +34,10 @@ export class InventoryModal {
     const panel = el('section', 'stealth-panel inventory-panel');
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Inventory');
-    const choose = (id: DisguiseId | null) => {
+    const choose = (choice: InventoryChoice | null) => {
       if (this.root !== root) return;
       this.unmount();
-      finish(id);
+      finish(choice);
     };
     const section = (heading: string) => {
       const box = el('div', 'inventory-section');
@@ -64,7 +67,7 @@ export class InventoryModal {
         const button = el('button', 'inventory-equip', 'Equip');
         button.type = 'button';
         button.disabled = !d.canEquip;
-        if (d.canEquip) button.addEventListener('click', () => choose(d.id));
+        if (d.canEquip) button.addEventListener('click', () => choose({ kind: 'equip', id: d.id }));
         row.append(button);
         if (view.equipHint) row.append(el('small', 'inventory-hint', view.equipHint));
         disguises.append(row);
@@ -81,6 +84,33 @@ export class InventoryModal {
       }
     };
     labelled('Tools', view.tools);
+
+    const { wallets, walletHint, plushies } = view.pockets;
+    if (wallets.length > 0 || plushies > 0) {
+      const box = section('Pockets');
+      for (const wallet of wallets) {
+        const row = el('div', 'inventory-row');
+        // Returning happens at the counter itself, so here it is never enabled.
+        const giveBack = el('button', 'inventory-equip', 'Return');
+        giveBack.type = 'button';
+        giveBack.disabled = true;
+        const empty = el('button', 'inventory-equip', 'Empty');
+        empty.type = 'button';
+        empty.disabled = !wallet.canEmpty;
+        if (wallet.canEmpty) {
+          empty.addEventListener('click', () => choose({ kind: 'empty', walletId: wallet.id }));
+        }
+        row.append(el('span', undefined, wallet.label), giveBack, empty,
+          el('small', 'inventory-hint', walletHint));
+        box.append(row);
+      }
+      if (plushies > 0) {
+        const { label, value } = plushieRow(plushies);
+        const row = el('div', 'inventory-row');
+        row.append(el('span', undefined, label), el('b', undefined, value));
+        box.append(row);
+      }
+    }
     labelled('Items', view.items);
 
     if (view.jobs.length > 0) {
@@ -99,7 +129,7 @@ export class InventoryModal {
     panel.append(close);
     root.append(panel);
     container.append(root);
-    close.focus?.();
+    close.focus?.({ preventScroll: true });
   }
 
   handleEscape() { this.cancel?.(); }

@@ -1,7 +1,7 @@
 import { BOOST_PAYOUT_MULTIPLIER, BOOST_RUNS, CLAW_MACHINE_TICKET_COST } from './sim/config';
 import { JOB_ACTION_LABELS, type PanelTarget } from './sim/jobs';
-import { carriedStaffEquipment, MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS } from './sim/equipment';
-import type { GameState, NpcPocket, ShiftJob, StaffState, TamperAction, ToolId } from './sim/types';
+import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
+import type { GameState, NpcPocket, PlayerState, ShiftJob, TamperAction, ToolId } from './sim/types';
 import type { MachineSlotInteractableId } from './world/interactables';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
@@ -341,24 +341,34 @@ export const SPILL_HOLD_SECONDS = 3;
 
 export const REPAIR_ABANDONED_TOAST = "Repair abandoned — the job's still yours.";
 
-/** The toast for a finished job action. `reward` is tickets, or for a coin box the cents taken. */
-export function jobCompletionToast(job: ShiftJob, reward: number): string {
+/** The toast for a finished job action. `cents` is the pay, or for a coin box the coins taken. */
+export function jobCompletionToast(job: ShiftJob, cents: number): string {
   switch (job.type) {
     case 'repair':
-      return `Repaired! +${reward} Tickets.`;
+      return `Repaired! +${dollars(cents)}.`;
     case 'collect_coins':
-      return `Collected $${(reward / 100).toFixed(2)} — deliver it at the Job Board.`;
+      return `Collected ${dollars(cents)} for the arcade — hand it to the manager.`;
     case 'unjam_claw':
-      return `Unjammed! +${reward} Tickets.`;
+      return `Unjammed! +${dollars(cents)}.`;
     case 'clean_spill':
-      return `Spill cleaned! +${reward} Tickets.`;
+      return `Spill cleaned! +${dollars(cents)}.`;
     case 'collect_glasses':
-      return `Glasses returned! +${reward} Tickets.`;
+      return `Glasses returned! +${dollars(cents)}.`;
   }
 }
 
+/** The HUD banner while out of funds below quota. */
+export const OUT_OF_FUNDS_BANNER =
+  'OUT OF FUNDS — Jobs, hidden finds and Dez still pay cash. Clocking out now ends your run.';
+
 /** How long a clock-out warning stays armed for the confirming second press. */
 export const CLOCK_OUT_CONFIRM_MS = 5000;
+
+/** An armed clock-out warning: what it was about, and when it was given. */
+export interface ClockOutWarnedAt {
+  reason: 'equipment' | 'endsRun';
+  ms: number;
+}
 
 /** `A`, `A and B`, `A, B and C`. */
 function listNames(names: readonly string[]): string {
@@ -373,36 +383,40 @@ function toolNames(tools: readonly ToolId[]): string {
  * The equipment a clock-out would fine. Below quota the clock-out ends the run,
  * which charges no fine, so there is nothing to warn about.
  */
-export function finedEquipment(tickets: number, quota: number, staff: StaffState | undefined): ToolId[] {
-  return staff && tickets >= quota ? carriedStaffEquipment(staff) : [];
+export function finedEquipment(tickets: number, quota: number, player: PlayerState | undefined): ToolId[] {
+  return player && tickets >= quota ? toolsOut(player) : [];
 }
 
 /**
- * Clocking out pockets any undelivered coin-box cash and fails its job, and
- * fines each piece of staff equipment still out, so the first press while
- * carrying either only warns; a second within the window goes through.
- * `warnedAtMs` is the armed warning (null: none); `warning` is the toast to
- * show instead of clocking out (null: clock out).
+ * Clocking out below quota ends the run, and with quota met it charges each tool
+ * still out to next shift. Either way the first press only warns; a second within
+ * the window, for the same reason, goes through. `warnedAt` is the armed warning
+ * (null: none); `warning` is the toast to show instead of clocking out (null:
+ * clock out). Carried coins never get this far: `E` on the manager hands them in
+ * first.
  */
 export function clockOutConfirm(
-  jobCashCents: number,
   equipment: readonly ToolId[],
-  warnedAtMs: number | null,
+  endsRun: boolean,
+  warnedAt: ClockOutWarnedAt | null,
   nowMs: number,
-): { warning: string | null; warnedAtMs: number | null } {
-  const confirmed = warnedAtMs !== null && nowMs - warnedAtMs <= CLOCK_OUT_CONFIRM_MS;
-  if ((jobCashCents <= 0 && equipment.length === 0) || confirmed) return { warning: null, warnedAtMs: null };
-  const parts: string[] = [];
-  if (jobCashCents > 0) {
-    parts.push(`You're still carrying ${dollars(jobCashCents)} from a coin box — hand it in at the Job Board first.`);
+): { warning: string | null; warnedAt: ClockOutWarnedAt | null } {
+  const reason = endsRun ? 'endsRun' : 'equipment';
+  const confirmed = warnedAt?.reason === reason && nowMs - warnedAt.ms <= CLOCK_OUT_CONFIRM_MS;
+  if (confirmed || (!endsRun && equipment.length === 0)) return { warning: null, warnedAt: null };
+  const armed: ClockOutWarnedAt = { reason, ms: nowMs };
+  if (endsRun) {
+    return {
+      warning: 'Clocking out below quota ends your run. Jobs and hidden finds still pay cash. ' +
+        'Press [E] again to clock out.',
+      warnedAt: armed,
+    };
   }
-  if (equipment.length > 0) {
-    const each = equipment.length > 1 ? ' each' : '';
-    const when = jobCashCents > 0 ? 'too' : 'first';
-    parts.push(`Return the ${toolNames(equipment)} ${when}, or pay ${dollars(MISSING_EQUIPMENT_FINE_CENTS)}${each}.`);
-  }
-  parts.push('Press [E] on the manager again to clock out anyway.');
-  return { warning: parts.join(' '), warnedAtMs: nowMs };
+  const each = equipment.length > 1 ? ' each' : '';
+  const warning =
+    `Return the ${toolNames(equipment)} first, or lose ${dollars(MISSING_EQUIPMENT_FINE_CENTS)}${each} ` +
+    "from your next shift's starting cash. Press [E] on the manager again to clock out anyway.";
+  return { warning, warnedAt: armed };
 }
 
 /** What a shakedown took back, or null when the player had nothing to lose. */
@@ -411,6 +425,7 @@ export function confiscationToast(
   tickets: number,
   jobCashCents: number,
   tools: readonly ToolId[],
+  wallets = 0,
 ): string | null {
   const parts: string[] = [];
   if (lootCents > 0 || tickets > 0) {
@@ -419,6 +434,7 @@ export function confiscationToast(
   if (jobCashCents > 0) {
     parts.push(`Security took the ${dollars(jobCashCents)} coin-box cash you were carrying.`);
   }
+  if (wallets > 0) parts.push(`Security took ${wallets} lost ${wallets === 1 ? 'wallet' : 'wallets'}.`);
   if (tools.length > 0) parts.push(`Security took back your ${toolNames(tools)}.`);
   return parts.length ? parts.join(' ') : null;
 }

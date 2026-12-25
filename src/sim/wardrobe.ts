@@ -60,7 +60,7 @@ type WardrobeAction = Extract<Action, {
 export function applyWardrobe(state: GameState, action: WardrobeAction, rng: Rng): GameState {
   const player = state.players[action.playerId];
   if (state.phase !== 'shift' || !player || player.crime.shakedownActive) return state;
-  let { wardrobe } = player;
+  let { wardrobe, pockets } = player;
   let { tickets } = state;
   switch (action.type) {
     case 'CLAW_PAY_TICKETS':
@@ -75,8 +75,10 @@ export function applyWardrobe(state: GameState, action: WardrobeAction, rng: Rng
       if (action.type === 'CLAW_CANCEL') break;
       const ids = Object.keys(DISGUISES) as DisguiseId[];
       const remaining = ids.filter(id => !wardrobe.unlocked.includes(id));
-      if (remaining.length === 0) tickets += CLAW_PLUSHIE_REFUND;
-      else wardrobe.unlocked = [...wardrobe.unlocked, remaining[Math.floor(rng() * remaining.length)]];
+      if (remaining.length === 0) {
+        tickets += CLAW_PLUSHIE_REFUND;
+        pockets = { ...pockets, plushies: pockets.plushies + 1 };
+      } else wardrobe.unlocked = [...wardrobe.unlocked, remaining[Math.floor(rng() * remaining.length)]];
       break;
     }
     case 'EQUIP_DISGUISE':
@@ -87,5 +89,5 @@ export function applyWardrobe(state: GameState, action: WardrobeAction, rng: Rng
       wardrobe = markWanted(wardrobe, action.outfit);
       break;
   }
-  return { ...state, tickets, players: { ...state.players, [action.playerId]: { ...player, wardrobe } } };
+  return { ...state, tickets, players: { ...state.players, [action.playerId]: { ...player, wardrobe, pockets } } };
 }

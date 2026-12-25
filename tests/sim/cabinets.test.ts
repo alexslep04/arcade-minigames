@@ -17,10 +17,11 @@ import {
   hopperPullAllowance,
   stepBreakdowns,
 } from '../../src/sim/cabinets';
-import { returnAllTools } from '../../src/sim/equipment';
+import { REQUIRED_TOOL, returnAllTools } from '../../src/sim/equipment';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { generateScavenge } from '../../src/sim/scavenge';
+import { createFence } from '../../src/sim/fence';
 import type { GameState, PlayerState, TamperAction } from '../../src/sim/types';
-import { withTools } from './testHelpers';
 
 const playerId = LOCAL_PLAYER_ID;
 const NONE: ReadonlySet<number> = new Set<number>();
@@ -34,7 +35,7 @@ function shift(overrides: Partial<GameState> = {}): GameState {
     dailyChallenge: { ...base.dailyChallenge, awarded: true },
     ...overrides,
   };
-  return withTools(state, playerId, ['cabinetKey', 'toolkit', 'mop', 'skimmer']);
+  return state;
 }
 
 const me = (state: GameState): PlayerState => state.players[playerId];
@@ -53,8 +54,11 @@ function withSlot<T>(values: readonly T[], slot: number, value: T): T[] {
   return next;
 }
 
+/** Tampers with the one tool the action needs in hand; a refusal returns `state` itself. */
 function tamper(state: GameState, slotIndex: number, action: TamperAction): GameState {
-  return dispatch(state, { type: 'CABINET_TAMPER', playerId, slotIndex, tamper: action });
+  const armed = withPlayer(state, { staff: { ...me(state).staff, heldTool: REQUIRED_TOOL[action] } });
+  const next = dispatch(armed, { type: 'CABINET_TAMPER', playerId, slotIndex, tamper: action });
+  return next === armed ? state : next;
 }
 
 function play(
@@ -77,8 +81,13 @@ const JOB_DRAWS = 8;
 
 /** Replays `build`, forcing one draw to 0 at a time, to pin where each roll happens. */
 function expectDrawOrder(build: (rng: () => number) => GameState): void {
-  let draws = 0;
-  const state = build(() => (++draws, 0.5));
+  let total = 0;
+  const state = build(() => (++total, 0.5));
+  // Scavenging and then the fence are rolled after the jobs; leave their draws off the end.
+  let laterDraws = 0;
+  generateScavenge(() => (++laterDraws, 0.5), 1);
+  createFence(() => (++laterDraws, 0.5), ['default']);
+  const draws = total - laterDraws;
   const forced = (index: number) => {
     let n = 0;
     return build(() => (++n === index ? 0 : 0.5));
@@ -127,8 +136,7 @@ describe('cabinet economy setup', () => {
     expect(state.cabinets.broken).toEqual(Array(46).fill(false));
     expect(state.cabinets.boostRunsLeft).toEqual(Array(46).fill(0));
     expect(me(state).staff).toEqual({
-      cabinetKey: false, toolkit: false, mop: false, skimmer: false,
-      overrideCards: 0, jobCashCents: 0,
+      heldTool: null, overrideCards: 0, jobCashCents: 0,
     });
   });
 
@@ -139,13 +147,13 @@ describe('cabinet economy setup', () => {
       .toBe(SHIFT_DURATION_SECONDS - 150);
   });
 
-  it('draws the breakdown schedule after every older draw, and jobs last', () => {
+  it('draws the breakdown schedule after every older draw, and jobs after it', () => {
     expectDrawOrder((rng) => createInitialState(rng));
   });
 });
 
 describe('NEXT_SHIFT draw order', () => {
-  it('draws the breakdown schedule after every older draw, and jobs last', () => {
+  it('draws the breakdown schedule after every older draw, and jobs after it', () => {
     const report: GameState = { ...createInitialState(() => 0.5), phase: 'report' };
     expectDrawOrder((rng) => dispatch(report, { type: 'NEXT_SHIFT' }, rng));
   });
@@ -347,21 +355,21 @@ describe('confiscation, shift end and resets', () => {
   it.each([
     ['clock out', { type: 'CLOCK_OUT', playerId } as const],
     ['timer expiry', { type: 'TICK_TIMER', deltaSeconds: 9999 } as const],
-  ])('moves job cash into cash before the Piggy Bank carryover on %s', (_name, action) => {
+  ])('leaves carried coins out of the Piggy Bank carryover on %s', (_name, action) => {
     const base = shift({ tickets: 10000 });
     const state = withPlayer(base, {
       cashCents: 400,
-      // Equipment put back, so no missing-equipment fine muddies the carryover.
+      // Nothing in hand: this is about the carried coins alone.
       staff: { ...returnAllTools(me(base).staff), jobCashCents: 200 },
     });
     const ended = dispatch(state, action);
     expect(ended.phase).toBe('report');
-    expect(me(ended).cashCents).toBe(300);
+    expect(me(ended).cashCents).toBe(200);
     expect(me(ended).staff.jobCashCents).toBe(0);
-    expect(ended.lastReport?.cashCarriedOverCents).toBe(300);
+    expect(ended.lastReport?.cashCarriedOverCents).toBe(200);
   });
 
-  it('moves job cash into cash when the player is fired', () => {
+  it('takes the coins back when the player is fired', () => {
     const base = shift({ tickets: 0 });
     const state = withPlayer(base, {
       cashCents: 400,
@@ -369,7 +377,7 @@ describe('confiscation, shift end and resets', () => {
     });
     const fired = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 9999 });
     expect(fired.phase).toBe('fired');
-    expect(me(fired).cashCents).toBe(600);
+    expect(me(fired).cashCents).toBe(400);
     expect(me(fired).staff.jobCashCents).toBe(0);
   });
 
@@ -384,8 +392,7 @@ describe('confiscation, shift end and resets', () => {
     const next = dispatch(state, { type: 'NEXT_SHIFT' }, () => 0.5);
     expect(next.cabinets).toEqual(createCabinetEconomy(46, () => 0.5));
     expect(me(next).staff).toEqual({
-      cabinetKey: false, toolkit: false, mop: false, skimmer: false,
-      overrideCards: 2, jobCashCents: 0,
+      heldTool: null, overrideCards: 2, jobCashCents: 0,
     });
     const restarted = dispatch(next, { type: 'START_RUN' }, () => 0.5);
     expect(me(restarted).staff.overrideCards).toBe(0);

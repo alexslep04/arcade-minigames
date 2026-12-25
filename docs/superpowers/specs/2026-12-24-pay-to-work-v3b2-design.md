@@ -2,6 +2,8 @@
 
 Status: draft for review (2026-12-24). V3B2 slots between V3B (merged at `093dbe9`) and V3C. Where this doc conflicts with the V3B, V3C or V3D designs, this doc wins. Those docs carry a short "Revised by V3B2" note pointing here.
 
+**Superseded in part by V3C** ([design](2026-12-24-pay-to-work-v3c-design.md), §3.6): carrying several tools, two-tool requirements, the fine taken before carryover, the Skimmer exemption, the open closet doorway, and 26 customers.
+
 ## 1. Intent
 
 V3B made the player staff. In practice the staff powers arrive free: the toolkit and cabinet key are in your pocket from the first second, E does everything, and a customer who sees you tamper triggers an instant, invisible alert. V3B2 makes those powers physical. You fetch the key from the hook at the manager booth, take tools from a maintenance closet, use one key per kind of action, and get reported by a customer you can actually see walking to security.
