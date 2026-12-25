@@ -69,6 +69,7 @@ export class PlinkoMachine3D extends CasinoFixture {
     path: ('L' | 'R')[],
     bucketIndex: number,
     onComplete?: () => void,
+    onPeg?: () => void,
   ) {
     let pos = plinkoStartPosition(startColumn);
     const points = [xAt(pos)];
@@ -79,6 +80,7 @@ export class PlinkoMachine3D extends CasinoFixture {
     points.push(xAt(bucketIndex * 2));
     this.chip.visible = true;
     this.landed = null;
+    let pegs = 0;
     this.animate(
       0.32 * (points.length - 1),
       (t) => {
@@ -91,6 +93,10 @@ export class PlinkoMachine3D extends CasinoFixture {
           Math.sin((u * Math.PI) / 2),
         );
         this.chip.position.y = yAt(row + u * u);
+        if (row > pegs) {
+          pegs = row;
+          onPeg?.();
+        }
         if (t === 1) this.landed = bucketIndex;
       },
       onComplete,

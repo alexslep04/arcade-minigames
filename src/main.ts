@@ -305,6 +305,7 @@ export function createLounge(
   read: () => GameState,
   act: (action: Action) => GameState,
   onExit: () => void,
+  sound: SoundManager,
 ) {
   const playerId = LOCAL_PLAYER_ID;
   const { moneyWheel, casinoWar, monte, plinko } = fixtures;
@@ -326,7 +327,9 @@ export function createLounge(
         moneyWheel.spinToSegment(wheel.landedSegmentIndex!);
         break;
       case 'PLINKO_DROP':
-        board.dropChip(action.column, drop.path, drop.bucketIndex!);
+        // The `active` check keeps the skip-to-the-end on leaving the table silent.
+        board.dropChip(action.column, drop.path, drop.bucketIndex!, undefined,
+          () => { if (active) sound.playPegTick(); });
         break;
       case 'MONTE_START':
         monte.startShuffle(cups.initialCup!, cups.swaps, cups.winningCup!);
@@ -345,16 +348,19 @@ export function createLounge(
 
   const views = {
     money_wheel: new MoneyWheelView({
+      sound,
       onExit,
       onSpin: (tier, betCents) => play({ type: 'MONEY_WHEEL_SPIN', playerId, tier, betCents }),
       onReset: () => play({ type: 'MONEY_WHEEL_RESET', playerId }),
     }),
     plinko: new PlinkoView({
+      sound,
       onExit,
       onDrop: (column, betCents) => play({ type: 'PLINKO_DROP', playerId, column, betCents }),
       onReset: () => play({ type: 'PLINKO_RESET', playerId }),
     }),
     casino_war: new CasinoWarView({
+      sound,
       onExit,
       onDeal: betCents => play({ type: 'CASINO_WAR_BET', playerId, betCents }),
       onSurrender: () => play({ type: 'CASINO_WAR_SURRENDER', playerId }),
@@ -362,12 +368,14 @@ export function createLounge(
       onReset: () => play({ type: 'CASINO_WAR_RESET', playerId }),
     }),
     three_card_monte: new MonteView({
+      sound,
       onExit,
       onStart: betCents => play({ type: 'MONTE_START', playerId, betCents }),
       onPick: cupIndex => play({ type: 'MONTE_PICK', playerId, cupIndex }),
       onReset: () => play({ type: 'MONTE_RESET', playerId }),
     }),
     scratch_off: new ScratchOffView({
+      sound,
       onExit,
       onBuy: tierId => play({ type: 'SCRATCH_BUY', playerId, tierId }),
       onReveal: panelIndex => play({ type: 'SCRATCH_REVEAL', playerId, panelIndex }),
@@ -410,7 +418,11 @@ export function createLounge(
     },
     update(dt: number) {
       if (!maskedPlayer) return;
+      const segment = moneyWheel.getCurrentSegmentIndex();
       moneyWheel.update(dt);
+      if (active === 'money_wheel' && moneyWheel.getCurrentSegmentIndex() !== segment) {
+        sound.playWheelTick();
+      }
       board.update(dt);
       monte.update(dt);
       if (!animating()) {
@@ -513,6 +525,7 @@ async function bootstrap(): Promise<void> {
   const rouletteView = new RouletteView(sound);
   const slotsView = new SlotsView(sound);
   const baccaratView = new BaccaratView({
+    sound,
     onBet: (target: BaccaratBetTarget, betCents: number) => {
       if (state.phase !== 'shift') return;
       const prevPhase = state.players[LOCAL_PLAYER_ID]?.baccarat.phase;
@@ -525,15 +538,8 @@ async function bootstrap(): Promise<void> {
       const player = state.players[LOCAL_PLAYER_ID];
       if (!player) return;
       world?.getBaccaratTable().syncHand(player.baccarat);
-      if (prevPhase === 'betting' && player.baccarat.phase === 'resolved') {
-        if (player.baccarat.payoutCents > player.baccarat.betCents) {
-          sound.playWin();
-        } else if (player.baccarat.payoutCents === player.baccarat.betCents) {
-          sound.playCoinInsert();
-        } else {
-          sound.playLose();
-        }
-      } else {
+      // The view sounds the deal and its result; this is only the refusal beep.
+      if (prevPhase !== 'betting' || player.baccarat.phase !== 'resolved') {
         sound.playLose();
       }
       baccaratView.update(player.baccarat, player.cashCents);
@@ -552,6 +558,7 @@ async function bootstrap(): Promise<void> {
     },
   });
   const diceView = new DiceView({
+    sound,
     onRoll: (target: DiceBetTarget, betCents: number) => {
       if (state.phase !== 'shift') return;
       const diceTable = world?.getDiceTable();
@@ -581,18 +588,12 @@ async function bootstrap(): Promise<void> {
         return;
       }
 
-      sound.playCoinInsert();
       const rolledDice = updatedPlayer.highLowDice.dice;
       if (diceTable) {
         diceTable.startRoll(rolledDice, () => {
           if (mode !== 'high_low_dice') return;
           const latestPlayer = state.players[LOCAL_PLAYER_ID];
           if (!latestPlayer) return;
-          if (latestPlayer.highLowDice.won) {
-            sound.playWin();
-          } else {
-            sound.playLose();
-          }
           diceView.update(
             latestPlayer.highLowDice,
             latestPlayer.cashCents,
@@ -608,11 +609,6 @@ async function bootstrap(): Promise<void> {
           true,
         );
       } else {
-        if (updatedPlayer.highLowDice.won) {
-          sound.playWin();
-        } else {
-          sound.playLose();
-        }
         diceView.update(
           updatedPlayer.highLowDice,
           updatedPlayer.cashCents,
@@ -1947,7 +1943,7 @@ async function bootstrap(): Promise<void> {
   ];
   blackjackTable3d = blackjackTables[0];
   const fixtures = world.casinoFixtures;
-  const lounge = createLounge(fixtures, minigameContainer, () => state, applyAction, () => closeLounge());
+  const lounge = createLounge(fixtures, minigameContainer, () => state, applyAction, () => closeLounge(), sound);
 
   function teardownLounge() {
     setPlayerSeat(null);
@@ -2710,7 +2706,7 @@ async function bootstrap(): Promise<void> {
       if (!rolled?.dice || rolled.total === null) return;
       const [d1, d2] = rolled.dice;
       const { total, payoutCents } = rolled;
-      sound.playCoinInsert();
+      sound.playDiceRoll();
       // Chips stay on the felt until the dice land; syncBets then clears them.
       diceTable.startRoll(rolled.dice, () => {
         diceTable.syncBets(state, LOCAL_PLAYER_ID);

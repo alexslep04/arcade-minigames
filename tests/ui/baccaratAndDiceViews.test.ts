@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { mockSound } from '../minigames/sfxHarness';
 import { BACCARAT_CONFIG, HIGH_LOW_DICE_CONFIG } from '../../src/sim/config';
 import type { BaccaratState, HighLowDiceState } from '../../src/sim/types';
 import { BaccaratView } from '../../src/minigames/baccaratView';
@@ -208,7 +209,7 @@ describe('BaccaratView', () => {
     const onBet = vi.fn();
     const onReset = vi.fn();
     const onExit = vi.fn();
-    const view = new BaccaratView({ onBet, onReset, onExit });
+    const view = new BaccaratView({ sound: mockSound(), onBet, onReset, onExit });
 
     view.mount(container as unknown as HTMLElement);
     view.update(makeBaccaratState(), 250); // $2.50: can afford $1 and $2, not $5
@@ -279,7 +280,7 @@ describe('BaccaratView', () => {
     const onBet = vi.fn();
     const onReset = vi.fn();
     const onExit = vi.fn();
-    const view = new BaccaratView({ onBet, onReset, onExit });
+    const view = new BaccaratView({ sound: mockSound(), onBet, onReset, onExit });
 
     view.mount(container as unknown as HTMLElement);
 
@@ -366,6 +367,7 @@ describe('BaccaratView', () => {
   it('builds the entire Baccarat overlay with safe DOM (zero innerHTML access)', () => {
     const { container } = createContainer();
     const view = new BaccaratView({
+      sound: mockSound(),
       onBet: vi.fn(),
       onReset: vi.fn(),
       onExit: vi.fn(),
@@ -397,7 +399,7 @@ describe('DiceView', () => {
     const onRoll = vi.fn();
     const onReset = vi.fn();
     const onExit = vi.fn();
-    const view = new DiceView({ onRoll, onReset, onExit });
+    const view = new DiceView({ sound: mockSound(), onRoll, onReset, onExit });
 
     view.mount(container as unknown as HTMLElement);
     view.update(makeDiceState(), 200, false); // $2.00: can afford $0.50, $1.00, $2.00; not $5.00
@@ -468,7 +470,7 @@ describe('DiceView', () => {
     const onRoll = vi.fn();
     const onReset = vi.fn();
     const onExit = vi.fn();
-    const view = new DiceView({ onRoll, onReset, onExit });
+    const view = new DiceView({ sound: mockSound(), onRoll, onReset, onExit });
 
     view.mount(container as unknown as HTMLElement);
 
@@ -539,6 +541,7 @@ describe('DiceView', () => {
   it('builds the entire Dice overlay with safe DOM (zero innerHTML access)', () => {
     const { container } = createContainer();
     const view = new DiceView({
+      sound: mockSound(),
       onRoll: vi.fn(),
       onReset: vi.fn(),
       onExit: vi.fn(),

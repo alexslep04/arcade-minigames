@@ -1,6 +1,6 @@
 import { SCRATCH_TIERS } from '../sim/scratchOff';
 import type { ScratchOffState, ScratchPanelIndex, ScratchTierId } from '../sim/types';
-import { CasinoDock, cash, type DockCallbacks } from './casinoDock';
+import { CasinoDock, SETTLE_DELAY_S, cash, playSettlement, type DockCallbacks } from './casinoDock';
 
 export interface ScratchOffViewCallbacks extends DockCallbacks {
   onBuy(tier: ScratchTierId): void;
@@ -9,6 +9,15 @@ export interface ScratchOffViewCallbacks extends DockCallbacks {
 
 export class ScratchOffView extends CasinoDock<ScratchOffState, ScratchOffViewCallbacks> {
   protected readonly title = 'Lucky Scratch-Off Kiosk';
+
+  protected cue(prev: ScratchOffState, next: ScratchOffState) {
+    if (prev.phase === 'idle' && next.phase !== 'idle') this.sound.playChip();
+    const shown = (state: ScratchOffState) => state.revealed.filter(Boolean).length;
+    if (shown(next) > shown(prev)) this.sound.playScratch();
+    if (next.phase === 'resolved' && prev.phase !== 'resolved') {
+      playSettlement(this.sound, next.payoutCents, next.ticketCostCents, SETTLE_DELAY_S);
+    }
+  }
 
   protected render(state: ScratchOffState) {
     if (state.phase === 'idle') {

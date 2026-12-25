@@ -1,4 +1,17 @@
+import type { SoundManager } from '../audio/sfx';
+
+/** Gap between the deal (or scratch) sound and the result that follows it. */
+export const SETTLE_DELAY_S = 0.15;
+
+/** The sound of a settled bet: more back than staked, the stake back, or less. */
+export function playSettlement(sound: SoundManager, payoutCents: number, stakeCents: number, delay = 0) {
+  if (payoutCents > stakeCents) sound.playWin(delay);
+  else if (payoutCents === stakeCents) sound.playChip(delay);
+  else sound.playLose(delay);
+}
+
 export interface DockCallbacks {
+  sound: SoundManager;
   onReset(): void;
   onExit(): void;
 }
@@ -21,6 +34,26 @@ export abstract class CasinoDock<S, C extends DockCallbacks> {
   protected abstract readonly title: string;
   protected abstract render(state: S): void;
   protected animation(_state: S): string { return 'Dealing…'; }
+  /** Sounds for the change from the last shown state. Never called for the first one. */
+  protected abstract cue(prev: S, next: S, wasBusy: boolean, busy: boolean): void;
+
+  protected get sound() { return this.callbacks.sound; }
+
+  /**
+   * For games whose outcome stays hidden behind a table animation: a sound when
+   * it starts, the settlement when it lands.
+   */
+  protected cueReveal(
+    next: { phase: string; betCents: number; payoutCents: number },
+    wasBusy: boolean,
+    busy: boolean,
+    start: () => void,
+  ) {
+    if (busy && !wasBusy) start();
+    else if (wasBusy && !busy && next.phase === 'resolved') {
+      playSettlement(this.sound, next.payoutCents, next.betCents);
+    }
+  }
 
   mount(container: HTMLElement): void {
     this.unmount();
@@ -37,10 +70,12 @@ export abstract class CasinoDock<S, C extends DockCallbacks> {
     this.root?.remove();
     this.root = this.bar = this.latest = undefined;
     this.stake = 0;
+    this.busy = false;
   }
 
   update(state: S, cashCents: number, animating = false): void {
     if (!this.bar || (this.latest === state && this.balance === cashCents && this.busy === animating)) return;
+    if (this.latest !== undefined) this.cue(this.latest, state, this.busy, animating);
     this.latest = state;
     this.balance = cashCents;
     this.busy = animating;

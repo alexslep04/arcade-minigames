@@ -1,6 +1,6 @@
 import { CASINO_WAR_BETS } from '../sim/casinoWar';
 import type { Card, CasinoWarState } from '../sim/types';
-import { CasinoDock, cash, type DockCallbacks } from './casinoDock';
+import { CasinoDock, SETTLE_DELAY_S, cash, playSettlement, type DockCallbacks } from './casinoDock';
 
 export interface CasinoWarViewCallbacks extends DockCallbacks {
   onDeal(cents: number): void;
@@ -14,6 +14,16 @@ function face(card: Card | null) {
 
 export class CasinoWarView extends CasinoDock<CasinoWarState, CasinoWarViewCallbacks> {
   protected readonly title = 'Casino War';
+
+  protected cue(prev: CasinoWarState, next: CasinoWarState) {
+    const dealt = (prev.phase === 'betting' && next.phase !== 'betting')
+      || (!prev.warPlayerCard && !!next.warPlayerCard);
+    if (dealt) this.sound.playCardDeal();
+    if (next.phase === 'resolved' && prev.phase !== 'resolved') {
+      playSettlement(this.sound, next.payoutCents, next.betCents + next.warBetCents,
+        dealt ? SETTLE_DELAY_S : 0);
+    }
+  }
 
   protected render(state: CasinoWarState) {
     if (state.phase === 'betting') {

@@ -126,12 +126,13 @@ export class SoundManager {
     ]);
   }
 
-  playWin(): void {
+  /** `delay` (seconds, on the audio clock) lets it follow another sound. */
+  playWin(delay = 0): void {
     this.playSequence([
-      { type: 'triangle', startFreq: 523, duration: 0.09, gain: 0.22 },
-      { type: 'triangle', startFreq: 659, delay: 0.08, duration: 0.09, gain: 0.22 },
-      { type: 'triangle', startFreq: 784, delay: 0.16, duration: 0.09, gain: 0.22 },
-      { type: 'sine', startFreq: 1047, delay: 0.24, duration: 0.24, gain: 0.26 },
+      { type: 'triangle', startFreq: 523, delay, duration: 0.09, gain: 0.22 },
+      { type: 'triangle', startFreq: 659, delay: delay + 0.08, duration: 0.09, gain: 0.22 },
+      { type: 'triangle', startFreq: 784, delay: delay + 0.16, duration: 0.09, gain: 0.22 },
+      { type: 'sine', startFreq: 1047, delay: delay + 0.24, duration: 0.24, gain: 0.26 },
     ]);
   }
 
@@ -360,6 +361,40 @@ export class SoundManager {
     this.playLimited('fumble', [
       { type: 'triangle', startFreq: 330, endFreq: 120, duration: 0.14, gain: 0.2 },
       { type: 'triangle', startFreq: 240, endFreq: 80, delay: 0.1, duration: 0.18, gain: 0.18 },
+    ]);
+  }
+
+  /** Two dice rattling, then settling. */
+  playDiceRoll(): void {
+    this.playLimited(
+      'diceRoll',
+      [0, 0.09, 0.17, 0.3, 0.46, 0.68].map((delay, i): ToneSpec => (
+        { type: 'square', startFreq: i % 2 ? 210 : 280, endFreq: 110, delay, duration: 0.035, gain: 0.11 }
+      )),
+    );
+  }
+
+  playWheelTick(): void {
+    this.playLimited('wheelTick', [
+      { type: 'square', startFreq: 1800, endFreq: 900, duration: 0.018, gain: 0.07 },
+    ]);
+  }
+
+  playPegTick(): void {
+    this.playLimited('pegTick', [
+      { type: 'sine', startFreq: 2100, endFreq: 1500, duration: 0.03, gain: 0.12 },
+    ]);
+  }
+
+  playScratch(): void {
+    this.playNoise('scratch', { startFreq: 6000, endFreq: 2500, duration: 0.14, gain: 0.22 });
+  }
+
+  /** Chips placed on, or returned from, the felt. */
+  playChip(delay = 0): void {
+    this.playLimited('chip', [
+      { type: 'triangle', startFreq: 1900, endFreq: 1400, delay, duration: 0.03, gain: 0.14 },
+      { type: 'triangle', startFreq: 2500, endFreq: 1900, delay: delay + 0.045, duration: 0.04, gain: 0.12 },
     ]);
   }
 

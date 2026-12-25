@@ -1,11 +1,14 @@
+import type { SoundManager } from '../audio/sfx';
 import { BACCARAT_CONFIG } from '../sim/config';
 import type {
   BaccaratBetTarget,
   BaccaratOutcome,
   BaccaratState,
 } from '../sim/types';
+import { SETTLE_DELAY_S, playSettlement } from './casinoDock';
 
 export interface BaccaratViewCallbacks {
+  sound: SoundManager;
   onBet(target: BaccaratBetTarget, betCents: number): void;
   onReset(): void;
   onExit(): void;
@@ -163,6 +166,10 @@ export class BaccaratView {
   update(state: BaccaratState, cashCents: number): void {
     if (!this.mounted) return;
 
+    if (this.latestState && this.latestState.phase !== 'resolved' && state.phase === 'resolved') {
+      this.callbacks.sound.playCardDeal();
+      playSettlement(this.callbacks.sound, state.payoutCents, state.betCents, SETTLE_DELAY_S);
+    }
     this.latestState = state;
     this.latestCashCents = cashCents;
 

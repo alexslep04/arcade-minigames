@@ -1,7 +1,9 @@
+import type { SoundManager } from '../audio/sfx';
 import { HIGH_LOW_DICE_CONFIG } from '../sim/config';
 import type { DiceBetTarget, HighLowDiceState } from '../sim/types';
 
 export interface DiceViewCallbacks {
+  sound: SoundManager;
   onRoll(target: DiceBetTarget, betCents: number): void;
   onReset(): void;
   onExit(): void;
@@ -110,6 +112,7 @@ export class DiceView {
   update(state: HighLowDiceState, cashCents: number, rolling: boolean): void {
     if (!this.mounted) return;
 
+    this.cue(state, rolling);
     this.latestState = state;
     this.latestCashCents = cashCents;
     this.latestRolling = rolling;
@@ -163,6 +166,21 @@ export class DiceView {
     }
 
     this.syncSelectionVisuals();
+  }
+
+  /** Rattle when the dice are thrown; the result only once they have landed. */
+  private cue(state: HighLowDiceState, rolling: boolean): void {
+    const prev = this.latestState;
+    if (!prev) return;
+    const landed = !rolling && state.phase === 'resolved';
+    const wasLanded = !this.latestRolling && prev.phase === 'resolved';
+    // Without a 3D table the roll and its result arrive in one update.
+    const thrown = (rolling && !this.latestRolling) || (landed && prev.phase !== 'resolved');
+    if (thrown) this.callbacks.sound.playDiceRoll();
+    if (landed && !wasLanded) {
+      if (state.won) this.callbacks.sound.playWin();
+      else this.callbacks.sound.playLose();
+    }
   }
 
   unmount(): void {

@@ -194,6 +194,7 @@ const ONE_SHOTS = [
   'playExplosion', 'playLifeLost', 'playPellet', 'playPowerUp', 'playStep', 'playPoint', 'playCrash',
   'playCorrect', 'playWrong', 'playRoundStart', 'playNoteHit', 'playNoteMiss',
   'playClawDrop', 'playClawGrab', 'playLiftTick', 'playFumble',
+  'playDiceRoll', 'playWheelTick', 'playPegTick', 'playScratch', 'playChip',
 ] as const;
 
 /** Records every source node (oscillator or noise buffer) the manager creates. */
