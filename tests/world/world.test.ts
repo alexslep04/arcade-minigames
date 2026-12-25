@@ -1299,7 +1299,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       walkUp('south_restroom_door', -1, 21.8, -1, 1.4, 23);
       walkUp('bartender', -26.5, 12, -28.25, 1.5, 12);
       walkUp('manager', -8.1, -16.7, -8.1, 1.5, -14.7);
-      walkUp('loan_shark', 26.7, 13, 26.7, 1.45, 14.4);
+      walkUp('loan_shark', 26.7, 13, 26.7, 1.15, 14.4);
       for (const [id, z] of [['money_wheel', -8], ['plinko_0', 7], ['plinko_1', 10], ['scratch_kiosk', 13]] as const) {
         walkUp(id, 19.5, z, 18, 1.5, z);
       }
@@ -2295,7 +2295,9 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
           const toTable = { x: table.x - spot.x, z: table.z - spot.z };
           const len = Math.hypot(toTable.x, toTable.z);
           expect(facing.x * toTable.x / len + facing.z * toTable.z / len, spot.id).toBeCloseTo(1, 6);
-          expect(spot.approach.x, spot.id).toBe(spot.x < 23 - 1e-6 ? 20.95 : 26);
+          // Frank's side table stands on the East aisle by the last two Monte seats.
+          const besideFrank = spot.id === 'monte_seat_1' || spot.id === 'monte_seat_2';
+          expect(spot.approach.x, spot.id).toBe(besideFrank ? 25.4 : spot.x < 23 - 1e-6 ? 20.95 : 26);
           expect(spot.entry.x, spot.id).toBeCloseTo(spot.x, 6);
           expect(spot.entry.z, spot.id).toBeCloseTo(spot.approach.z, 6);
         } else if (spot.id.startsWith('slots_')) {

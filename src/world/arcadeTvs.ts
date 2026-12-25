@@ -89,7 +89,8 @@ function disposeTree(root: THREE.Object3D): void {
 /**
  * Portrait-only headwear keyed by disguise id: the hat (or face piece) is what
  * tells the disguises apart on a WANTED poster. Head box: 0.3 m wide, centre
- * y 1.46, top y 1.61, face at z 0.14. Every mesh owns its geometry and
+ * y 1.46, top y 1.61, face at z 0.14; no hair or hat face may lie within 1 cm
+ * of a parallel head face it overlaps (`hair` / `hat_crown` meshes). Every mesh owns its geometry and
  * material, so disposing the figure frees it all.
  */
 export function buildPortraitHeadwear(id: DisguiseId, palette: DisguisePalette): THREE.Group {
@@ -97,42 +98,43 @@ export function buildPortraitHeadwear(id: DisguiseId, palette: DisguisePalette):
   group.name = 'portrait_headwear';
   group.userData.disguiseId = id;
   const mat = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
-  const add = (geometry: THREE.BufferGeometry, color: number, x: number, y: number, z: number) => {
+  const add = (geometry: THREE.BufferGeometry, color: number, x: number, y: number, z: number, name = '') => {
     const mesh = new THREE.Mesh(geometry, mat(color));
+    mesh.name = name;
     mesh.position.set(x, y, z);
     group.add(mesh);
     return mesh;
   };
   switch (id) {
     case 'default': // Baseball cap.
-      add(new THREE.BoxGeometry(0.32, 0.11, 0.3), palette.hat, 0, 1.63, 0);
+      add(new THREE.BoxGeometry(0.32, 0.11, 0.3), palette.hat, 0, 1.63, 0, 'hat_crown');
       add(new THREE.BoxGeometry(0.28, 0.03, 0.14), palette.hat, 0, 1.59, 0.18);
       break;
     case 'trench_coat': // Fedora: wide brim, pinched crown, dark band.
       add(new THREE.CylinderGeometry(0.3, 0.3, 0.025, 20), palette.hat, 0, 1.62, 0);
-      add(new THREE.CylinderGeometry(0.15, 0.17, 0.15, 20), palette.hat, 0, 1.7, 0);
+      add(new THREE.CylinderGeometry(0.15, 0.17, 0.15, 20), palette.hat, 0, 1.7, 0, 'hat_crown');
       add(new THREE.CylinderGeometry(0.172, 0.172, 0.035, 20), palette.accent, 0, 1.645, 0);
       break;
     case 'neon_shades': // Sweatband and wrap-around shades.
-      add(new THREE.BoxGeometry(0.32, 0.05, 0.3), palette.hat, 0, 1.57, 0);
+      add(new THREE.BoxGeometry(0.32, 0.05, 0.3), palette.hat, 0, 1.57, 0, 'hat_crown');
       add(new THREE.BoxGeometry(0.29, 0.06, 0.02), palette.accent, 0, 1.48, 0.155);
       break;
     case 'chef_hat': // Toque: tall band with a puffed top.
-      add(new THREE.CylinderGeometry(0.15, 0.15, 0.12, 20), palette.hat, 0, 1.67, 0);
+      add(new THREE.CylinderGeometry(0.15, 0.15, 0.12, 20), palette.hat, 0, 1.67, 0, 'hat_crown');
       add(new THREE.SphereGeometry(0.13, 16, 10), palette.hat, 0, 1.75, 0);
       add(new THREE.CylinderGeometry(0.155, 0.155, 0.03, 20), palette.accent, 0, 1.62, 0);
       break;
     case 'tourist_shirt': // Bucket hat: sloped crown and drooping brim.
-      add(new THREE.CylinderGeometry(0.13, 0.17, 0.12, 20), palette.hat, 0, 1.67, 0);
+      add(new THREE.CylinderGeometry(0.13, 0.17, 0.12, 20), palette.hat, 0, 1.67, 0, 'hat_crown');
       add(new THREE.CylinderGeometry(0.2, 0.25, 0.04, 20), palette.hat, 0, 1.6, 0);
       add(new THREE.CylinderGeometry(0.171, 0.171, 0.03, 20), palette.accent, 0, 1.63, 0);
       break;
     case 'fake_mustache': // Slicked hair and a bushy fake mustache.
-      add(new THREE.BoxGeometry(0.31, 0.06, 0.29), palette.hat, 0, 1.63, -0.005);
+      add(new THREE.BoxGeometry(0.32, 0.06, 0.31), palette.hat, 0, 1.63, -0.005, 'hair');
       add(new THREE.BoxGeometry(0.16, 0.035, 0.03), palette.accent, 0, 1.41, 0.15);
       break;
     case 'mascot_head': { // Giant token head: a coin disc facing forward with a rim.
-      const coin = add(new THREE.CylinderGeometry(0.27, 0.27, 0.34, 28), palette.hat, 0, 1.47, 0);
+      const coin = add(new THREE.CylinderGeometry(0.27, 0.27, 0.34, 28), palette.hat, 0, 1.47, 0, 'hat_crown');
       coin.rotation.x = Math.PI / 2;
       add(new THREE.TorusGeometry(0.27, 0.025, 8, 28), palette.accent, 0, 1.47, 0.17);
       add(new THREE.BoxGeometry(0.06, 0.06, 0.02), 0x111111, -0.08, 1.5, 0.175);
@@ -141,6 +143,19 @@ export function buildPortraitHeadwear(id: DisguiseId, palette: DisguisePalette):
     }
   }
   return group;
+}
+
+/** The shared character body in a disguise palette, wearing that disguise's headwear. */
+export function buildPortraitFigure(palette: DisguisePalette, id: DisguiseId): THREE.Group {
+  const figure = buildHumanoid({
+    shirt: palette.shirt,
+    pants: palette.pants,
+    hat: palette.hat,
+    accent: palette.accent,
+    headwear: 'none',
+  });
+  figure.add(buildPortraitHeadwear(id, palette));
+  return figure;
 }
 
 /**
@@ -173,14 +188,7 @@ export class TvPortraitRenderer {
 
   render(palette: DisguisePalette, disguiseId: DisguiseId = 'default'): void {
     this.disposeFigure();
-    this.figure = buildHumanoid({
-      shirt: palette.shirt,
-      pants: palette.pants,
-      hat: palette.hat,
-      accent: palette.accent,
-      headwear: 'none',
-    });
-    this.figure.add(buildPortraitHeadwear(disguiseId, palette));
+    this.figure = buildPortraitFigure(palette, disguiseId);
     this.scene.add(this.figure);
     const previous = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.target);

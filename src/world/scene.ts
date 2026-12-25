@@ -13,6 +13,7 @@ import type { JobBoardView } from '../ui/jobBoardModel';
 import { JobProps } from './jobProps';
 import { ScavengeProps } from './scavengeProps';
 import { addFenceNpc } from './fenceNpc';
+import { addFrankCorner } from './loanShark';
 import {
   AssetRegistry,
   MACHINE_ASSET_ID,
@@ -787,7 +788,8 @@ function createCabinetAnchor(
   };
 }
 
-function disposeObjectTree(root: THREE.Object3D): void {
+/** Frees every geometry, material and texture under `root`, each once. */
+export function disposeObjectTree(root: THREE.Object3D): void {
   const disposedGeos = new Set<THREE.BufferGeometry>();
   const disposedMats = new Set<THREE.Material>();
   const disposedTextures = new Set<THREE.Texture>();
@@ -3154,12 +3156,7 @@ export class ArcadeWorld {
       liveScreenTargets.set(id, slot);
     }
 
-    const loanSharkNpc = await assets.instantiate('loan_shark_npc');
-    loanSharkNpc.position.set(26.7, 0, 14.4);
-    loanSharkNpc.rotation.y = -Math.PI * 0.72;
-    scene.add(loanSharkNpc);
-    physics.addStaticBox(26.7, 0.9, 14.4, 0.35, 0.9, 0.35);
-    interactables.register('loan_shark', loanSharkNpc);
+    const loanSharkObject = addFrankCorner(scene, physics, interactables);
 
     // Decorative VIP velvet booth divider & cocktail table next to Frank
     const vipBooth = new THREE.Group();
@@ -3228,7 +3225,10 @@ export class ArcadeWorld {
       seat.getWorldPosition(seatWorld);
       table.getWorldPosition(tableWorld);
       const yaw = Math.atan2(tableWorld.x - seatWorld.x, tableWorld.z - seatWorld.z);
-      return createCasinoSeatSpot(id, 'seat', seatWorld.x, seatWorld.z, yaw, tableWorld.z);
+      const spot = createCasinoSeatSpot(id, 'seat', seatWorld.x, seatWorld.z, yaw, tableWorld.z);
+      // Frank's side table stands on the East aisle's South end, so these two are reached from West of it.
+      if (id === 'monte_seat_1' || id === 'monte_seat_2') spot.approach.x = 25.4;
+      return spot;
     });
     slotZs.forEach((z, index) => {
       casinoSeatSpots.push(createCasinoSeatSpot(`slots_${index}`, 'stand', CASINO_SLOT_STAND_X, z, Math.PI / 2));
@@ -3250,7 +3250,7 @@ export class ArcadeWorld {
       rouletteTable,
       baccaratTable,
       diceTable,
-      loanSharkObject: loanSharkNpc,
+      loanSharkObject,
       doors,
       tvManager,
       recordPlates,
