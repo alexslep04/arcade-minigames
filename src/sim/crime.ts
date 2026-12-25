@@ -1,4 +1,7 @@
-import { CUSTOMER_NPC_COUNT, SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE, UPGRADES } from './config';
+import {
+  CUSTOMER_NPC_COUNT, GUARD_KEY_ZONE_PERCENT, SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE, UPGRADES,
+} from './config';
+import { carriesContraband } from './contraband';
 import { returnAllTools } from './equipment';
 import { applyRecordScore } from './records';
 import { markWanted } from './wardrobe';
@@ -71,7 +74,7 @@ export const PICKPOCKET_CENTER_PERCENT = 50;
 export const PICKPOCKET_BAND_PERCENT = 25;
 
 /** `end` is the zone's right edge in % of the track. */
-export interface PickpocketZone { end: number; prize: 0 | 25 | 50 }
+export interface PickpocketZone { end: number; prize: 0 | 25 | 50 | 100 }
 
 /** Track layout and marker speed (% of track per second) for one grab attempt. */
 export function pickpocketZones(
@@ -93,6 +96,20 @@ export function pickpocketZones(
       { end: 100, prize: 0 },
     ],
     markerSpeed: (distracted ? 90 : 140) * (markerSpeedScaleByLevel[stickyFingersLevel] ?? 1),
+  };
+}
+
+/** A guard's key: one small centred zone with no partial band (spec 3.3). */
+export function guardKeyZones(stickyFingersLevel: number): { zones: PickpocketZone[]; markerSpeed: number } {
+  const { zoneScaleByLevel, markerSpeedScaleByLevel } = UPGRADES.sticky_fingers;
+  const width = GUARD_KEY_ZONE_PERCENT * (zoneScaleByLevel[stickyFingersLevel] ?? 1);
+  return {
+    zones: [
+      { end: 50 - width / 2, prize: 0 },
+      { end: 50 + width / 2, prize: 100 },
+      { end: 100, prize: 0 },
+    ],
+    markerSpeed: 140 * (markerSpeedScaleByLevel[stickyFingersLevel] ?? 1),
   };
 }
 
@@ -153,9 +170,11 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
     next = {
       ...player,
       cashCents: Math.max(0, player.cashCents - crime.stolenCashCents),
+      // The Skimmer goes back to its shelf with the rest of the tools.
       staff: returnAllTools(player.staff),
-      // Carried wallets are taken; plushies were won fairly.
-      pockets: { ...player.pockets, wallets: [] },
+      // Carried wallets and keys are taken; plushies were won fairly.
+      pockets: { ...player.pockets, wallets: [], securityKeys: [] },
+      penalty: carriesContraband(player) ? { ...player.penalty, pendingNextShift: true } : player.penalty,
       wardrobe: { ...wardrobe, clawPaid: false },
       crime: {
         ...crime,

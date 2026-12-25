@@ -4,6 +4,8 @@ import {
   CUSTOMER_NPC_COUNT,
   FENCE_CARD_PRICE_CENTS,
   FENCE_DISGUISE_STOCK_SIZE,
+  KEY_PRICE_EXPIRED_CENTS,
+  KEY_PRICE_VALID_CENTS,
   LOCAL_PLAYER_ID,
   PLUSHIE_PRICE_CENTS,
   WALLET_SALE_PRICE_CENTS,
@@ -53,7 +55,7 @@ function shift(): GameState {
         cardSold: false,
       },
     },
-    { cashCents: 10000, pockets: { wallets: WALLETS, plushies: 1 } },
+    { cashCents: 10000, pockets: { wallets: WALLETS, plushies: 1, securityKeys: [] } },
   );
 }
 
@@ -144,7 +146,7 @@ describe('selling', () => {
     const next = sellWallet(start, 'wallet_1_1');
     expect(me(next).cashCents).toBe(me(start).cashCents + 750);
     expect(me(next).crime.stolenCashCents).toBe(0);
-    expect(me(next).pockets).toEqual({ wallets: [WALLETS[0]], plushies: 1 });
+    expect(me(next).pockets).toEqual({ wallets: [WALLETS[0]], plushies: 1, securityKeys: [] });
     expect(sellWallet(next, 'wallet_1_1')).toBe(next);
   });
 
@@ -153,8 +155,44 @@ describe('selling', () => {
     const start = shift();
     const next = sellPlushie(start);
     expect(me(next).cashCents).toBe(me(start).cashCents + 200);
-    expect(me(next).pockets).toEqual({ wallets: WALLETS, plushies: 0 });
+    expect(me(next).pockets).toEqual({ wallets: WALLETS, plushies: 0, securityKeys: [] });
     expect(sellPlushie(next)).toBe(next);
+  });
+});
+
+describe('selling keys', () => {
+  const sellKey = (state: GameState, keyShift: number, guardSees = false) =>
+    dispatch(state, { type: 'FENCE_SELL', playerId, item: { kind: 'key', shift: keyShift }, guardSees });
+  /** Shift 3, with a valid key and an expired one in pockets and one in the locker. */
+  const keyed = (): GameState => {
+    const base = { ...shift(), shift: 3 };
+    return withMe(base, {
+      pockets: { ...me(base).pockets, securityKeys: [{ shift: 2 }, { shift: 3 }] },
+      locker: { ...me(base).locker, securityKeys: [{ shift: 3 }] },
+    });
+  };
+
+  it('Dez pays $2.00 for a valid key and $1.00 for an expired one', () => {
+    expect(KEY_PRICE_VALID_CENTS).toBe(200);
+    expect(KEY_PRICE_EXPIRED_CENTS).toBe(100);
+    const start = keyed();
+    const valid = sellKey(start, 3);
+    expect(me(valid).cashCents).toBe(10000 + 200);
+    expect(me(valid).crime.stolenCashCents).toBe(0);
+    expect(me(valid).pockets.securityKeys).toEqual([{ shift: 2 }]);
+    // Only pocket keys sell; the locker's stays put.
+    expect(sellKey(valid, 3)).toBe(valid);
+    const expired = sellKey(valid, 2);
+    expect(me(expired).cashCents).toBe(10000 + 300);
+    expect(me(expired).pockets.securityKeys).toEqual([]);
+    expect(me(expired).locker.securityKeys).toEqual([{ shift: 3 }]);
+    expect(sellKey(start, 3, true)).toBe(start);
+  });
+
+  it('still will not buy the Skimmer', () => {
+    const holding = withMe(shift(), { staff: { ...me(shift()).staff, heldTool: 'skimmer' } });
+    const offer = { type: 'FENCE_SELL', playerId, item: { kind: 'tool', tool: 'skimmer' }, guardSees: false };
+    expect(dispatch(holding, offer as unknown as Action)).toBe(holding);
   });
 });
 
@@ -277,7 +315,7 @@ describe('plushies', () => {
     const paid = dispatch(start, { type: 'CLAW_PAY_TICKETS', playerId });
     const won = dispatch(paid, { type: 'CLAW_WIN_PRIZE', playerId });
     expect(won.tickets).toBe(75);
-    expect(me(won).pockets).toEqual({ wallets: WALLETS, plushies: 2 });
+    expect(me(won).pockets).toEqual({ wallets: WALLETS, plushies: 2, securityKeys: [] });
     expect(me(paid).pockets.plushies).toBe(1);
   });
 });

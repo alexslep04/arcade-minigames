@@ -83,7 +83,9 @@ describe('equipment constants', () => {
   it('reports the held tool and returns it, leaving cards', () => {
     const state = shift();
     expect(toolsOut(me(state))).toEqual([]);
-    expect(toolsOut(me(hold(state, 'skimmer')))).toEqual(['skimmer']);
+    expect(toolsOut(me(hold(state, 'mop')))).toEqual(['mop']);
+    // The Skimmer is contraband, not equipment: it is never fined.
+    expect(toolsOut(me(hold(state, 'skimmer')))).toEqual([]);
     const staff = { heldTool: 'toolkit' as const, overrideCards: 2 };
     expect(returnAllTools(staff)).toEqual({ ...emptyStaff, overrideCards: 2 });
   });
@@ -278,10 +280,12 @@ describe('shift end and catches', () => {
     expect(me(again).nextShiftDeductionCents).toBe(0);
   });
 
-  it('charges the Skimmer too', () => {
+  it('never charges the Skimmer: it is confiscated instead', () => {
     const ended = clockOut(passing(1000, 'skimmer'));
-    expect(ended.lastReport?.unreturnedTools).toEqual(['skimmer']);
-    expect(me(ended).nextShiftDeductionCents).toBe(100);
+    expect(ended.lastReport?.unreturnedTools).toEqual([]);
+    expect(ended.lastReport?.equipmentFineCents).toBe(0);
+    expect(me(ended).nextShiftDeductionCents).toBe(0);
+    expect(ended.lastReport?.contraband.skimmerTaken).toBe(true);
   });
 
   it('charges when the timer expires too', () => {

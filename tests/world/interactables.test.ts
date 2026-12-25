@@ -271,7 +271,7 @@ describe('the Lost & Found bin and the Prize Counter (V3C2)', () => {
     return mgr.update(cameraAtOrigin(), state, P);
   };
   const withWallet = (state: GameState): GameState => {
-    state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0 };
+    state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0, securityKeys: [] };
     return state;
   };
 

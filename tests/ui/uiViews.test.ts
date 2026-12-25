@@ -346,6 +346,7 @@ describe('ShiftReportModal', () => {
       jobsCompleted: 0,
       jobsTotal: 4,
       equipmentFineCents: 0, unreturnedTools: [],
+      contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Paddle Prodigy',
       remark: 'Test remark.',
       meritRaiseNote:
@@ -413,6 +414,7 @@ describe('ShiftReportModal', () => {
       jobsCompleted: 0,
       jobsTotal: 4,
       equipmentFineCents: 0, unreturnedTools: [],
+      contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Adequate Cog',
       remark: 'Test remark.',
       meritRaiseNote: 'Merit note.',
@@ -438,6 +440,7 @@ describe('ShiftReportModal', () => {
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', meritRaiseNote: 'M',
       jobsCompleted: 3, jobsTotal: state.jobs.list.length,
       equipmentFineCents: 0, unreturnedTools: [],
+      contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
     modal.showReport(report);
     expect(container.textContent).toContain('Jobs 3/4');

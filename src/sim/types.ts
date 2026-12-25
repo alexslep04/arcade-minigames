@@ -377,21 +377,33 @@ export interface Wallet {
   cashCents: number;
 }
 
+/** Spec 3.3: lifted from a guard; it opens the security door only in `shift`. */
+export interface SecurityKey {
+  shift: number;
+}
+
 export type LockerItem =
   | { kind: 'tool' }
   | { kind: 'wallet'; walletId: string }
   | { kind: 'plushie' }
-  | { kind: 'disguise'; disguiseId: DisguiseId };
+  | { kind: 'disguise'; disguiseId: DisguiseId }
+  | { kind: 'key'; shift: number };
 
 export interface PlayerState {
   staff: StaffState;
   /** Small items, kept across shifts until a new run; they never fill your hands. */
-  pockets: { wallets: Wallet[]; plushies: number };
+  pockets: { wallets: Wallet[]; plushies: number; securityKeys: SecurityKey[] };
   /**
    * The employee room locker: kept like pockets, and a shakedown never touches it.
    * `disguises` is always a subset of `wardrobe.unlocked` (still "owned").
    */
-  locker: { tool: ToolId | null; wallets: Wallet[]; plushies: number; disguises: DisguiseId[] };
+  locker: {
+    tool: ToolId | null;
+    wallets: Wallet[];
+    plushies: number;
+    disguises: DisguiseId[];
+    securityKeys: SecurityKey[];
+  };
   wardrobe: {
     unlocked: DisguiseId[];
     equipped: DisguiseId;
@@ -408,6 +420,8 @@ export interface PlayerState {
   cashCents: number;
   /** Taken from next shift's starting cash for tools still out at shift end. */
   nextShiftDeductionCents: number;
+  /** Spec 3.4: one shift of halved starting cash and a tail guard; never stacks. */
+  penalty: { pendingNextShift: boolean; activeThisShift: boolean };
   blackjack: BlackjackHandState;
   roulette: RouletteState;
   baccarat: BaccaratState;
@@ -451,6 +465,8 @@ export interface ShiftReport {
   /** Charged against next shift's starting cash for tools still out when a passed shift ended. */
   equipmentFineCents: number;
   unreturnedTools: ToolId[];
+  /** What security confiscated at shift end, and whether next shift is a penalty shift. */
+  contraband: { skimmerTaken: boolean; keysTaken: number; penaltyNextShift: boolean };
 }
 
 export interface GameState {
@@ -477,6 +493,8 @@ export interface GameState {
   };
   /** Index i belongs to `customer_${i}`; re-rolled every shift. */
   purses: CustomerPurse[];
+  /** Guard ids whose key was lifted this shift; reset every shift with no roll. */
+  security: { keysLifted: string[] };
   dailyChallenge: DailyChallenge;
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
@@ -504,6 +522,8 @@ export type Action =
       percent: number;
       witnessed?: boolean;
     }
+  /** `success` is the minigame's result; the world starts the shakedown on a failure. */
+  | { type: 'PICKPOCKET_GUARD'; playerId: PlayerId; guardId: string; success: boolean; witnessed?: boolean }
   | { type: 'SECURITY_SHAKEDOWN_BEGIN'; playerId: PlayerId }
   | {
       type: 'SECURITY_SHAKEDOWN_RESOLVE';
@@ -527,7 +547,7 @@ export type Action =
   | {
       type: 'FENCE_SELL';
       playerId: PlayerId;
-      item: { kind: 'wallet'; walletId: string } | { kind: 'plushie' };
+      item: { kind: 'wallet'; walletId: string } | { kind: 'plushie' } | { kind: 'key'; shift: number };
       guardSees: boolean;
     }
   | {

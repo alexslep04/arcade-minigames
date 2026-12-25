@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { carriesContraband, hasValidSecurityKey } from '../../src/sim/contraband';
 import { toolsOut } from '../../src/sim/equipment';
 import { lockerBlockedReason } from '../../src/sim/locker';
 import type { DisguiseId, GameState, LockerItem, PlayerState, ToolId } from '../../src/sim/types';
@@ -19,25 +20,25 @@ const TOOL: LockerItem = { kind: 'tool' };
 const PLUSHIE: LockerItem = { kind: 'plushie' };
 const wallet = (walletId: string): LockerItem => ({ kind: 'wallet', walletId });
 const WALLETS = [{ id: 'wallet_1_0', cashCents: 500 }, { id: 'wallet_1_1', cashCents: 700 }];
-const stocked = () => patch(shift(), { pockets: { wallets: [...WALLETS], plushies: 2 } });
+const stocked = () => patch(shift(), { pockets: { wallets: [...WALLETS], plushies: 2, securityKeys: [] } });
 /** One Mop stored, nothing in hand. */
 const mopStored = () => store(hold(shift(), 'mop'), TOOL);
 
 describe('locker storage', () => {
   it('starts empty', () => {
-    expect(me(shift()).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [] });
+    expect(me(shift()).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [] });
   });
 
   it('stores and takes a tool, a wallet and a plushie', () => {
     let s = hold(stocked(), 'mop');
     s = store(store(store(s, TOOL), wallet('wallet_1_0')), PLUSHIE);
     expect(me(s).staff.heldTool).toBeNull();
-    expect(me(s).locker).toEqual({ tool: 'mop', wallets: [WALLETS[0]], plushies: 1, disguises: [] });
-    expect(me(s).pockets).toEqual({ wallets: [WALLETS[1]], plushies: 1 });
+    expect(me(s).locker).toEqual({ tool: 'mop', wallets: [WALLETS[0]], plushies: 1, disguises: [], securityKeys: [] });
+    expect(me(s).pockets).toEqual({ wallets: [WALLETS[1]], plushies: 1, securityKeys: [] });
     s = take(take(take(s, TOOL), wallet('wallet_1_0')), PLUSHIE);
     expect(me(s).staff.heldTool).toBe('mop');
-    expect(me(s).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [] });
-    expect(me(s).pockets).toEqual({ wallets: [WALLETS[1], WALLETS[0]], plushies: 2 });
+    expect(me(s).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [] });
+    expect(me(s).pockets).toEqual({ wallets: [WALLETS[1], WALLETS[0]], plushies: 2, securityKeys: [] });
   });
 
   it('returns the same state for anything that is not there', () => {
@@ -113,8 +114,8 @@ describe('locker storage', () => {
     let s = store(store(stocked(), wallet('wallet_1_0')), PLUSHIE);
     s = dispatch({ ...s, tickets: s.quota }, { type: 'CLOCK_OUT', playerId });
     s = dispatch(s, { type: 'NEXT_SHIFT' });
-    expect(me(s).locker).toEqual({ tool: null, wallets: [WALLETS[0]], plushies: 1, disguises: [] });
-    expect(me(dispatch(s, { type: 'START_RUN' })).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [] });
+    expect(me(s).locker).toEqual({ tool: null, wallets: [WALLETS[0]], plushies: 1, disguises: [], securityKeys: [] });
+    expect(me(dispatch(s, { type: 'START_RUN' })).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [] });
   });
 
   it('works only during a shift, and never during a shakedown', () => {
@@ -125,6 +126,40 @@ describe('locker storage', () => {
       expect(store(s, PLUSHIE)).toBe(s);
       expect(take(s, wallet('wallet_1_0'))).toBe(s);
     }
+  });
+});
+
+describe('locker keys', () => {
+  const key = (n: number): LockerItem => ({ kind: 'key', shift: n });
+  const withPocketKeys = (s: GameState, ...shifts: number[]) =>
+    patch(s, { pockets: { ...me(s).pockets, securityKeys: shifts.map((n) => ({ shift: n })) } });
+
+  it('the locker stores and takes keys; stored keys are not contraband', () => {
+    let s = withPocketKeys(shift(), 1, 0, 1, 0, 1);
+    expect(carriesContraband(me(s))).toBe(true);
+    expect(lockerBlockedReason(s, playerId, 'store', key(1))).toBeNull();
+    // Any number, valid or expired.
+    for (const n of [1, 0, 1, 0, 1]) s = store(s, key(n));
+    expect(me(s).pockets.securityKeys).toEqual([]);
+    expect(me(s).locker.securityKeys).toEqual([1, 0, 1, 0, 1].map((n) => ({ shift: n })));
+    expect(carriesContraband(me(s))).toBe(false);
+    expect(hasValidSecurityKey(s, playerId)).toBe(false);
+    expect(store(s, key(1))).toBe(s);
+
+    expect(lockerBlockedReason(s, playerId, 'take', key(0))).toBeNull();
+    const taken = take(s, key(0));
+    expect(me(taken).pockets.securityKeys).toEqual([{ shift: 0 }]);
+    expect(me(taken).locker.securityKeys).toEqual([1, 1, 0, 1].map((n) => ({ shift: n })));
+    expect(carriesContraband(me(taken))).toBe(true);
+    expect(take(s, key(7))).toBe(s);
+    // A key does not need empty hands.
+    expect(me(take(hold(s, 'mop'), key(1))).pockets.securityKeys).toEqual([{ shift: 1 }]);
+  });
+
+  it('keys move only during a shift, and never during a shakedown', () => {
+    const base = withPocketKeys(shift(), 1);
+    const shakedown = patch(base, { crime: { ...me(base).crime, shakedownActive: true } });
+    for (const s of [shakedown, { ...base, phase: 'pre_shift' as const }]) expect(store(s, key(1))).toBe(s);
   });
 });
 

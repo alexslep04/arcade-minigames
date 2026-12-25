@@ -44,7 +44,7 @@ function shiftWith(finds: Find[], wallets: Wallet[] = []): GameState {
       phase: 'shift',
       scavenge: { spots: finds.map((find, spot) => ({ spot, find, found: false })) },
     },
-    { pockets: { wallets, plushies: 0 } },
+    { pockets: { wallets, plushies: 0, securityKeys: [] } },
   );
 }
 
@@ -202,17 +202,17 @@ describe('wallets', () => {
   it('a shakedown takes wallets and emptied cash but leaves plushies and found cash', () => {
     const start = shiftWith([{ kind: 'bill', cents: 300 }], WALLETS);
     const stocked = withMe(start, {
-      pockets: { wallets: WALLETS, plushies: 2 },
+      pockets: { wallets: WALLETS, plushies: 2, securityKeys: [] },
       wardrobe: { ...me(start).wardrobe, wantedOutfitsThisShift: [me(start).wardrobe.equipped] },
     });
     const emptied = dispatch(search(stocked, 0), { type: 'EMPTY_WALLET', playerId, walletId: 'wallet_1_1' });
     const next = dispatch(emptied, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId });
-    expect(me(next).pockets).toEqual({ wallets: [], plushies: 2 });
+    expect(me(next).pockets).toEqual({ wallets: [], plushies: 2, securityKeys: [] });
     expect(me(next).cashCents).toBe(me(start).cashCents + 300);
   });
 
   it('pockets persist through NEXT_SHIFT and reset on START_RUN', () => {
-    const pockets = { wallets: WALLETS, plushies: 1 };
+    const pockets = { wallets: WALLETS, plushies: 1, securityKeys: [] };
     const report = withMe({ ...shiftWith([]), phase: 'report' }, { pockets });
     const next = dispatch(report, { type: 'NEXT_SHIFT' }, seeded(3));
     expect(me(next).pockets).toEqual(pockets);
@@ -220,7 +220,7 @@ describe('wallets', () => {
     const ids = next.scavenge.spots.flatMap((s) => (s.find.kind === 'wallet' ? [s.find.walletId] : []));
     expect(ids).toContain('wallet_2_0');
     expect(me(dispatch(next, { type: 'START_RUN' }, seeded(4))).pockets).toEqual(createPockets());
-    expect(createPockets()).toEqual({ wallets: [], plushies: 0 });
+    expect(createPockets()).toEqual({ wallets: [], plushies: 0, securityKeys: [] });
   });
 });
 

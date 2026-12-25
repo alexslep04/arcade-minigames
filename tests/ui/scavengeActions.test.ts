@@ -135,6 +135,7 @@ describe('lost wallets', () => {
     t.state.players[P].pockets = {
       wallets: cents.map((cashCents, n) => ({ id: `wallet_1_${n}`, cashCents })),
       plushies: 0,
+      securityKeys: [],
     };
     return t;
   };

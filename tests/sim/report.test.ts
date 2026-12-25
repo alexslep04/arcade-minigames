@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { selectEmployeeTitle, buildShiftReport } from '../../src/sim/report';
-import { createInitialState } from '../../src/sim/engine';
+import { NO_CONTRABAND } from '../../src/sim/contraband';
+import { createInitialState, dispatch } from '../../src/sim/engine';
 import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID, SHIFT_DURATION_SECONDS } from '../../src/sim/config';
 import type { MachineId, PlayerShiftStats } from '../../src/sim/types';
 
@@ -205,5 +206,32 @@ describe('buildShiftReport', () => {
     expect(report).not.toHaveProperty('jobCashForfeitedCents');
     const bare = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0);
     expect([bare.equipmentFineCents, bare.unreturnedTools]).toEqual([0, []]);
+  });
+
+  it('the report names what was taken and the penalty to come', () => {
+    const state = createInitialState(() => 0.5);
+    const bare = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0);
+    expect(bare.contraband).toEqual({ skimmerTaken: false, keysTaken: 0, penaltyNextShift: false });
+    expect(NO_CONTRABAND).toEqual(bare.contraband);
+    const taken = { skimmerTaken: true, keysTaken: 2, penaltyNextShift: true };
+    const report = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0, 0, [], taken);
+    expect(report.contraband).toEqual(taken);
+    expect(report.contraband).not.toBe(taken);
+
+    // The engine: the Skimmer and two keys on you at clock-out.
+    const shift: typeof state = { ...state, phase: 'shift', tickets: state.quota };
+    const me = shift.players[LOCAL_PLAYER_ID];
+    const loaded = {
+      ...shift,
+      players: {
+        [LOCAL_PLAYER_ID]: {
+          ...me,
+          staff: { ...me.staff, heldTool: 'skimmer' as const },
+          pockets: { ...me.pockets, securityKeys: [{ shift: 1 }, { shift: 0 }] },
+        },
+      },
+    };
+    const ended = dispatch(loaded, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+    expect(ended.lastReport?.contraband).toEqual(taken);
   });
 });

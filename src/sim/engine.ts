@@ -6,6 +6,14 @@ import {
   createCabinetEconomy,
   stepBreakdowns,
 } from './cabinets';
+import {
+  applyGuardPickpocket,
+  confiscateAtShiftEnd,
+  type Contraband,
+  createPenalty,
+  NO_CONTRABAND,
+  penaltyStartingCash,
+} from './contraband';
 import { applyCrime, createCrimeState, createPurses, resolveShakedown } from './crime';
 import { applyWardrobe, createWardrobe } from './wardrobe';
 import {
@@ -226,6 +234,7 @@ function createPlayerState(
     id,
     cashCents,
     nextShiftDeductionCents: 0,
+    penalty: createPenalty(),
     staff: {
       heldTool: null,
       overrideCards: 0,
@@ -281,6 +290,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     scavenge,
     fence,
     purses,
+    security: { keysLifted: [] },
     dailyChallenge,
     upgrades: {
       ticket_printer: 0,
@@ -487,7 +497,7 @@ function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
   return next;
 }
 
-/** Every tool goes back to its home spot. */
+/** Every tool goes back to its home spot, except a Skimmer kept in the locker. */
 function returnEveryonesItems(players: GameState['players']): GameState['players'] {
   return Object.fromEntries(
     Object.entries(players).map(([id, p]) => [
@@ -495,14 +505,35 @@ function returnEveryonesItems(players: GameState['players']): GameState['players
       {
         ...p,
         staff: returnAllTools(p.staff),
-        locker: { ...p.locker, tool: null },
+        locker: { ...p.locker, tool: p.locker.tool === 'skimmer' ? 'skimmer' : null },
       },
     ]),
   );
 }
 
+/**
+ * Settles an open shakedown, then confiscates contraband. Returns each player
+ * and what was taken from `playerId`.
+ */
+function settleEveryone(
+  players: GameState['players'],
+  playerId: PlayerId,
+): { players: Record<PlayerId, PlayerState>; contraband: Contraband } {
+  const settled: Record<PlayerId, PlayerState> = {};
+  let contraband: Contraband = { ...NO_CONTRABAND };
+  for (const [id, player] of Object.entries(players)) {
+    const result = confiscateAtShiftEnd(
+      player.crime.shakedownActive ? resolveShakedown(player, false) : player,
+    );
+    settled[id] = result.player;
+    if (id === playerId) contraband = result.contraband;
+  }
+  return { players: settled, contraband };
+}
+
 function evaluateShift(state: GameState, playerId: PlayerId): GameState {
   const passed = state.tickets >= state.quota;
+  const { players, contraband } = settleEveryone(state.players, playerId);
 
   if (passed) {
     let unreturnedTools: ToolId[] = [];
@@ -511,8 +542,7 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
       UPGRADES.piggy_bank.carryoverRatesByLevel[state.upgrades.piggy_bank] ?? 0.5;
 
     const updatedPlayers: Record<PlayerId, PlayerState> = {};
-    for (const [id, player] of Object.entries(state.players)) {
-      const settled = player.crime.shakedownActive ? resolveShakedown(player, false) : player;
+    for (const [id, settled] of Object.entries(players)) {
       const out = toolsOut(settled);
       if (id === playerId) unreturnedTools = out;
       const carriedCash = floorToHalfDollar(settled.cashCents * carryoverRate);
@@ -534,6 +564,7 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
       excessTickets,
       unreturnedTools.length * MISSING_EQUIPMENT_FINE_CENTS,
       unreturnedTools,
+      contraband,
     );
 
     return {
@@ -546,9 +577,9 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
   }
 
   const updatedPlayers: Record<PlayerId, PlayerState> = {};
-  for (const [id, player] of Object.entries(state.players)) {
+  for (const [id, player] of Object.entries(players)) {
     updatedPlayers[id] = {
-      ...(player.crime.shakedownActive ? resolveShakedown(player, false) : player),
+      ...player,
       wardrobe: createWardrobe(),
       // The outfits are gone, so the locker holds none of them.
       locker: { ...player.locker, disguises: [] },
@@ -556,7 +587,7 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
     };
   }
 
-  const report = buildShiftReport(state, playerId, false, 0, 0);
+  const report = buildShiftReport(state, playerId, false, 0, 0, 0, [], contraband);
 
   return {
     ...state,
@@ -578,6 +609,9 @@ export function dispatch(
     case 'MARK_OUTFIT_WANTED':
     case 'EQUIP_DISGUISE':
       return applyWardrobe(state, action, rng);
+
+    case 'PICKPOCKET_GUARD':
+      return applyGuardPickpocket(state, action);
 
     case 'PICKPOCKET_RESOLVE':
     case 'SECURITY_SHAKEDOWN_BEGIN':
@@ -1005,13 +1039,18 @@ export function dispatch(
           player.loan,
           dailyBudgetCents,
         );
+        const { pendingNextShift } = player.penalty;
         updatedPlayers[id] = {
           ...player,
-          cashCents: Math.max(
-            0,
-            player.cashCents + remainingBudgetCents - player.nextShiftDeductionCents,
-          ),
+          // A penalty halves the start once, however many reasons (spec 3.4).
+          cashCents: pendingNextShift
+            ? penaltyStartingCash(player.cashCents, remainingBudgetCents, player.nextShiftDeductionCents)
+            : Math.max(
+                0,
+                player.cashCents + remainingBudgetCents - player.nextShiftDeductionCents,
+              ),
           nextShiftDeductionCents: 0,
+          penalty: { pendingNextShift: false, activeThisShift: pendingNextShift },
           crime: createCrimeState(),
           wardrobe: { ...player.wardrobe, wantedOutfitsThisShift: [], clawPaid: false },
           blackjack: {
@@ -1079,6 +1118,7 @@ export function dispatch(
         scavenge,
         fence,
         purses,
+        security: { keysLifted: [] },
         dailyChallenge,
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),

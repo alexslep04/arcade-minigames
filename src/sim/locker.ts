@@ -1,7 +1,7 @@
 /**
  * The player's locker in the employee room: one tool plus any wallets,
- * plushies and disguises, safe from a shakedown. Pure; plugs into `dispatch`
- * like crime.ts.
+ * plushies, disguises and security room keys, safe from a shakedown. Pure;
+ * plugs into `dispatch` like crime.ts.
  */
 import { handsFullReason, TOOL_LABELS } from './equipment';
 import { carriedDisguise, DISGUISE_CARRY_REFUSAL, UNIFORM_FIRST_REASON } from './wardrobe';
@@ -10,7 +10,7 @@ import type { Action, DisguiseId, GameState, LockerItem, PlayerId, PlayerState }
 export type LockerDirection = 'store' | 'take';
 
 export function createLocker(): PlayerState['locker'] {
-  return { tool: null, wallets: [], plushies: 0, disguises: [] };
+  return { tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [] };
 }
 
 /** Only the carried disguise goes in, and only in uniform; one comes out only with none carried. */
@@ -38,7 +38,15 @@ export function lockerBlockedReason(
   return stored ? `Your locker already holds the ${TOOL_LABELS[stored]}` : null;
 }
 
-type Pockets = PlayerState['pockets'];
+type Pockets = Pick<PlayerState['pockets'], 'wallets' | 'plushies'>;
+type Keys = PlayerState['pockets']['securityKeys'];
+
+/** Moves one key lifted in `shift` (valid or expired), or null when `from` has none. */
+function moveKey(from: Keys, to: Keys, shift: number): { from: Keys; to: Keys } | null {
+  const index = from.findIndex((key) => key.shift === shift);
+  if (index < 0) return null;
+  return { from: from.filter((_, i) => i !== index), to: [...to, from[index]] };
+}
 
 /** Moves one wallet or plushie between two sets, or null when `from` does not have it. */
 function movePocketItem(
@@ -71,6 +79,18 @@ function move(player: PlayerState, direction: LockerDirection, item: LockerItem)
     if (!locker.disguises.includes(disguiseId)) return null;
     return { ...player, locker: { ...locker, disguises: locker.disguises.filter((id) => id !== disguiseId) } };
   }
+  if (item.kind === 'key') {
+    const [from, to] = storing ? [pockets, locker] : [locker, pockets];
+    const moved = moveKey(from.securityKeys, to.securityKeys, item.shift);
+    if (!moved) return null;
+    const pocketKeys = storing ? moved.from : moved.to;
+    const lockerKeys = storing ? moved.to : moved.from;
+    return {
+      ...player,
+      pockets: { ...pockets, securityKeys: pocketKeys },
+      locker: { ...locker, securityKeys: lockerKeys },
+    };
+  }
   if (item.kind === 'tool') {
     const tool = storing ? staff.heldTool : locker.tool;
     if (!tool) return null;
@@ -85,7 +105,7 @@ function move(player: PlayerState, direction: LockerDirection, item: LockerItem)
   if (!moved) return null;
   return {
     ...player,
-    pockets: storing ? moved.from : moved.to,
+    pockets: { ...pockets, ...(storing ? moved.from : moved.to) },
     locker: { ...locker, ...(storing ? moved.to : moved.from) },
   };
 }

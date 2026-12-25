@@ -71,9 +71,13 @@ export function glassBlockedReason(state: GameState, playerId: PlayerId, jobId: 
   return handsFullReason(state, playerId);
 }
 
-/** The tools that are off their spots because of this player. */
+/**
+ * The tools that are off their spots because of this player and fined at shift
+ * end. The Skimmer is contraband instead: confiscated from a hand, kept in the
+ * locker, never fined.
+ */
 export function toolsOut(player: PlayerState): ToolId[] {
-  return [player.staff.heldTool, player.locker.tool].filter((tool) => tool !== null);
+  return [player.staff.heldTool, player.locker.tool].filter((tool) => tool !== null && tool !== 'skimmer');
 }
 
 export function returnAllTools(staff: StaffState): StaffState {

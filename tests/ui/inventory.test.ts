@@ -359,6 +359,7 @@ describe('Pockets (V3C)', () => {
     state.players[LOCAL_PLAYER_ID].pockets = {
       wallets: cents.map((cashCents, n) => ({ id: `wallet_1_${n}`, cashCents })),
       plushies,
+      securityKeys: [],
     };
     return state;
   };

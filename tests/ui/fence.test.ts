@@ -36,6 +36,7 @@ function shift(patch: Partial<PlayerState> = {}): GameState {
     pockets: {
       wallets: [{ id: 'wallet_1_0', cashCents: 450 }, { id: 'wallet_1_1', cashCents: 900 }],
       plushies: 2,
+      securityKeys: [],
     },
     ...patch,
   });
@@ -97,7 +98,7 @@ describe('buildFenceView', () => {
   });
 
   it('notes an empty tab, and only claims every outfit is owned when it is', () => {
-    const bare = shift({ pockets: { wallets: [], plushies: 0 } });
+    const bare = shift({ pockets: { wallets: [], plushies: 0, securityKeys: [] } });
     expect(view(bare).sellNote).toBe('Nothing I want. Come back with something.');
     expect(view(owning(bare, Object.keys(DISGUISES) as DisguiseId[])).buyNote)
       .toBe('You own every outfit I can get.');
@@ -223,7 +224,7 @@ describe('the fence window', () => {
     expect([t.deals().length, room()]).toEqual([2, '3']);
     // The most on either tab counts, and a smaller tab gives none of it back.
     const wallet = { id: 'wallet_1_9', cashCents: 500 };
-    t.world.state = withMe(t.world.state, { pockets: { wallets: [1, 2, 3, 4].map((n) => ({ ...wallet, id: `w${n}` })), plushies: 1 } });
+    t.world.state = withMe(t.world.state, { pockets: { wallets: [1, 2, 3, 4].map((n) => ({ ...wallet, id: `w${n}` })), plushies: 1, securityKeys: [] } });
     t.overlay.update();
     expect([t.deals().length, room()]).toEqual([5, '5']);
     t.button('Buy').click();
@@ -236,13 +237,13 @@ describe('the fence window', () => {
   });
 
   it('starts with only the room it needs each time it opens', () => {
-    const t = open(shift({ pockets: { wallets: [], plushies: 1 } }));
+    const t = open(shift({ pockets: { wallets: [], plushies: 1, securityKeys: [] } }));
     const rows = t.container.findOne((el) => el.attributes.role === 'tabpanel')!;
     expect((rows.style as unknown as Record<string, string>)['--fence-rows']).toBe('1');
   });
 
   it('shows an empty line per tab', () => {
-    const t = open(owning(shift({ pockets: { wallets: [], plushies: 0 } }), Object.keys(DISGUISES) as DisguiseId[]));
+    const t = open(owning(shift({ pockets: { wallets: [], plushies: 0, securityKeys: [] } }), Object.keys(DISGUISES) as DisguiseId[]));
     expect(t.container.textContent).toContain('Nothing I want. Come back with something.');
     t.button('Buy').click();
     expect(t.container.textContent).toContain('You own every outfit I can get.');
