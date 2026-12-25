@@ -469,6 +469,12 @@ export const PONG_BLITZ_CONFIG = {
   scorePointBonus: 60,
 } as const;
 
+export const SKEE_ROLL_CONFIG = {
+  balls: 9,
+  ticketDivisor: 10,
+  pocketScore: 100,
+} as const;
+
 export interface UpgradeConfig {
   id: UpgradeId;
   name: string;

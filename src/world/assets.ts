@@ -28,6 +28,7 @@ export type AssetId =
   | 'cabinet_pinball_blitz'
   | 'cabinet_air_hockey'
   | 'cabinet_centipede_zap'
+  | 'cabinet_skee_roll'
   | 'out_of_order_cabinet'
   | 'blackjack_table'
   | 'roulette_table'
@@ -1792,6 +1793,80 @@ function createCentipedeZapScreenTexture(): {
 
     if (Math.floor(elapsed * 2) % 2 === 0) {
       ctx.fillStyle = '#d9f99d';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createSkeeRollScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = getScreenContext(canvas);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#1f1408';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#f59e0b';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('SKEE-ROLL', canvas.width / 2, 20);
+
+    // Lane
+    ctx.fillStyle = '#4a2a10';
+    ctx.fillRect(98, 108, 60, 62);
+
+    // Rings, widest first, and the two pockets
+    const rings = [
+      { radius: 40, color: '#7c2d12' },
+      { radius: 29, color: '#c2410c' },
+      { radius: 19, color: '#f59e0b' },
+      { radius: 9, color: '#fde047' },
+    ];
+    for (const ring of rings) {
+      ctx.beginPath();
+      ctx.arc(128, 72, ring.radius, 0, Math.PI * 2);
+      ctx.fillStyle = ring.color;
+      ctx.fill();
+    }
+    ctx.fillStyle = '#22d3ee';
+    for (const x of [80, 176]) {
+      ctx.beginPath();
+      ctx.arc(x, 42, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Ball rolling up the lane into the centre ring, then resting a moment
+    const progress = Math.min(1, (elapsed % 1.8) / 1.2);
+    ctx.beginPath();
+    ctx.arc(128, 162 - 90 * progress, 8 - 3 * progress, 0, Math.PI * 2);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fill();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#a5f3fc';
       ctx.font = 'bold 12px monospace';
       ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
     }
@@ -4482,6 +4557,21 @@ export class AssetRegistry {
           marqueeTitle: 'CENTIPEDE ZAP',
           marqueeBg: '#12240c',
           marqueeFg: '#a3e635',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_skee_roll': {
+        const { texture, updater } = createSkeeRollScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xf59e0b,
+          accentSecondary: 0x22d3ee,
+          bodyColor: 0x1f1408,
+          marqueeTitle: 'SKEE-ROLL',
+          marqueeBg: '#2b1a06',
+          marqueeFg: '#fbbf24',
           screenTexture: texture,
           isLiveScreen: true,
         });

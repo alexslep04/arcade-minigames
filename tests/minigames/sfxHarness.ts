@@ -11,6 +11,11 @@ export function mockSound(): MockSound {
   return Object.fromEntries(names.map((name) => [name, vi.fn()])) as unknown as MockSound;
 }
 
+/** The names of the sounds played so far. */
+export function called(sound: MockSound): string[] {
+  return Object.keys(sound).filter((name) => sound[name].mock.calls.length > 0);
+}
+
 /** Just enough DOM, canvas and keyboard for an ArcadeFrame game to mount. */
 export function mountEnv() {
   const ctx = new Proxy({} as Record<string | symbol, unknown>, {
@@ -42,9 +47,11 @@ export function mountEnv() {
     doc.visibilityState = state;
     doc.dispatchEvent(new Event('visibilitychange'));
   };
-  const press = (key: string, type: 'keydown' | 'keyup' = 'keydown') => {
+  const press = (key: string, type: 'keydown' | 'keyup' = 'keydown', repeat = false) => {
     const code = key === ' ' ? 'Space' : key;
-    view.dispatchEvent(Object.assign(new Event(type), { key, code, repeat: false }));
+    view.dispatchEvent(Object.assign(new Event(type), { key, code, repeat }));
   };
   return { container, press, setVisibility };
 }
+
+export type MountEnv = ReturnType<typeof mountEnv>;
