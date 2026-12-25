@@ -114,6 +114,7 @@ import {
   placeRouletteBet,
   spinRoulette,
 } from './roulette';
+import { applyScavenge, createPockets, generateScavenge } from './scavenge';
 import { spinSlots } from './slots';
 import type {
   Action,
@@ -229,6 +230,7 @@ function createPlayerState(
       overrideCards: 0,
       jobCashCents: 0,
     },
+    pockets: createPockets(),
     blackjack: createInitialBlackjackState(),
     wardrobe: createWardrobe(),
     crime: createCrimeState(),
@@ -258,6 +260,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
   const { jobs, cabinets } = createShiftJobs(
     rng, createCabinetEconomy(machineSlotAssignment.length, rng), [],
   );
+  const scavenge = generateScavenge(rng, 1);
   return {
     phase: 'pre_shift',
     shift: 1,
@@ -272,6 +275,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     cabinetRecords,
     cabinets,
     jobs,
+    scavenge,
     dailyChallenge,
     upgrades: {
       ticket_printer: 0,
@@ -584,6 +588,11 @@ export function dispatch(
     case 'JOB_DELIVER_COIN_BOX':
     case 'JOB_PICK_GLASS':
       return applyJob(state, action);
+
+    case 'SEARCH_SPOT':
+    case 'RETURN_WALLET':
+    case 'EMPTY_WALLET':
+      return applyScavenge(state, action);
 
     case 'START_RUN':
       return createInitialState(rng);
@@ -997,6 +1006,7 @@ export function dispatch(
         createCabinetEconomy(machineSlotAssignment.length, rng),
         repairSlots(state.jobs.list),
       );
+      const scavenge = generateScavenge(rng, nextShift);
 
       return {
         ...state,
@@ -1012,6 +1022,7 @@ export function dispatch(
         cabinetRecords: createCabinetRecords(machineSlotAssignment),
         cabinets,
         jobs,
+        scavenge,
         dailyChallenge,
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),

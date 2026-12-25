@@ -5,6 +5,7 @@ import type {
   MachineId,
   MoneyWheelTier,
   PlayerId,
+  ScavengeZone,
   ScratchTierId,
   UpgradeId,
 } from './types';
@@ -43,6 +44,32 @@ export const PANEL_HOLD_SECONDS = {
   boost: 3,
   wipe: 3,
 } as const;
+/** The zone of each candidate hiding spot, by spot index. */
+export const SCAVENGE_SPOT_ZONES: readonly ScavengeZone[] = [
+  'lobby', 'lobby', 'lobby', 'lobby',
+  'hall', 'hall', 'hall', 'hall',
+  'west', 'west', 'west', 'west',
+  'snack', 'snack', 'snack',
+  'bar', 'bar', 'bar', 'bar',
+  'restroom', 'restroom', 'restroom',
+  'casino', 'casino',
+];
+export const ACTIVE_SPOTS_PER_SHIFT = 8;
+export const GLINT_RANGE_METERS = 6;
+export const SEARCH_HOLD_SECONDS = 1;
+export const FIND_WEIGHTS = { coins: 45, bill: 15, tickets: 35 } as const;
+export const COIN_FIND_CENTS = [25, 150] as const;
+/** Whole dollars only. */
+export const BILL_FIND_CENTS = [100, 500] as const;
+export const TICKET_FIND_RANGE = [10, 60] as const;
+/** Every shift hides one wallet; this is the chance of a second. */
+export const SECOND_WALLET_CHANCE = 0.5;
+export const WALLET_CASH_CENTS = [400, 1000] as const;
+export const WALLET_RETURN_TICKETS = 100;
+export const WALLET_SALE_PRICE_CENTS = [600, 1200] as const;
+export const PLUSHIE_PRICE_CENTS = 200;
+export const FENCE_CARD_PRICE_CENTS = 1000;
+export const FENCE_DISGUISE_STOCK_SIZE = 3;
 export const CLAW_MACHINE_TICKET_COST = 150;
 export const CLAW_PLUSHIE_REFUND = 75;
 export const SHAKEDOWN_PASS_FEE_RATE = 0.10;

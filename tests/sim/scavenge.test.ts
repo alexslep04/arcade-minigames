@@ -1,0 +1,286 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ACTIVE_SPOTS_PER_SHIFT,
+  BILL_FIND_CENTS,
+  COIN_FIND_CENTS,
+  FIND_WEIGHTS,
+  LOCAL_PLAYER_ID,
+  SCAVENGE_SPOT_ZONES,
+  TICKET_FIND_RANGE,
+  WALLET_CASH_CENTS,
+  WALLET_RETURN_TICKETS,
+} from '../../src/sim/config';
+import { createInitialState, dispatch } from '../../src/sim/engine';
+import { createPockets, generateScavenge } from '../../src/sim/scavenge';
+import type { Action, Find, GameState, PlayerState, ScavengeZone, Wallet } from '../../src/sim/types';
+
+const playerId = LOCAL_PLAYER_ID;
+
+/** mulberry32 */
+function seeded(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const SHIFTS = Array.from({ length: 500 }, (_, seed) => generateScavenge(seeded(seed), 1));
+const ALL_FINDS = SHIFTS.flatMap((s) => s.spots.map((spot) => spot.find));
+
+const me = (state: GameState): PlayerState => state.players[playerId];
+
+function withMe(state: GameState, patch: Partial<PlayerState>): GameState {
+  return { ...state, players: { ...state.players, [playerId]: { ...me(state), ...patch } } };
+}
+
+/** A shift whose spots 0.. hold exactly `finds`. */
+function shiftWith(finds: Find[], wallets: Wallet[] = []): GameState {
+  const base = createInitialState(seeded(1));
+  return withMe(
+    {
+      ...base,
+      phase: 'shift',
+      scavenge: { spots: finds.map((find, spot) => ({ spot, find, found: false })) },
+    },
+    { pockets: { wallets, plushies: 0 } },
+  );
+}
+
+const search = (state: GameState, spot: number) =>
+  dispatch(state, { type: 'SEARCH_SPOT', playerId, spot });
+
+const WALLETS: Wallet[] = [
+  { id: 'wallet_1_0', cashCents: 450 },
+  { id: 'wallet_1_1', cashCents: 900 },
+];
+
+describe('generateScavenge', () => {
+  it('has 24 candidate spots by zone', () => {
+    const zones: ScavengeZone[] = ['lobby', 'hall', 'west', 'snack', 'bar', 'restroom', 'casino'];
+    const counts = [4, 4, 4, 3, 4, 3, 2];
+    expect(SCAVENGE_SPOT_ZONES).toEqual(zones.flatMap((z, i) => Array(counts[i]).fill(z)));
+  });
+
+  it('activates 8 distinct spots covering all 7 zones', () => {
+    for (const { spots } of SHIFTS) {
+      expect(spots).toHaveLength(ACTIVE_SPOTS_PER_SHIFT);
+      expect(new Set(spots.map((s) => s.spot)).size).toBe(ACTIVE_SPOTS_PER_SHIFT);
+      expect(new Set(spots.map((s) => SCAVENGE_SPOT_ZONES[s.spot])).size).toBe(7);
+      expect(spots.every((s) => !s.found)).toBe(true);
+    }
+  });
+
+  it('places 1 or 2 wallets, and both counts occur', () => {
+    const counts = SHIFTS.map((s) => s.spots.filter((spot) => spot.find.kind === 'wallet').length);
+    expect(new Set(counts)).toEqual(new Set([1, 2]));
+    const two = counts.filter((c) => c === 2).length / counts.length;
+    expect(Math.abs(two - 0.5)).toBeLessThan(0.07);
+  });
+
+  it('keeps every find inside its range, with whole-dollar bills', () => {
+    const inside = (value: number, [min, max]: readonly [number, number]) => {
+      expect(Number.isInteger(value)).toBe(true);
+      expect(value).toBeGreaterThanOrEqual(min);
+      expect(value).toBeLessThanOrEqual(max);
+    };
+    for (const find of ALL_FINDS) {
+      if (find.kind === 'coins') inside(find.cents, COIN_FIND_CENTS);
+      else if (find.kind === 'bill') {
+        inside(find.cents, BILL_FIND_CENTS);
+        expect(find.cents % 100).toBe(0);
+      } else if (find.kind === 'tickets') inside(find.tickets, TICKET_FIND_RANGE);
+      else if (find.kind === 'wallet') inside(find.cashCents, WALLET_CASH_CENTS);
+    }
+    expect([COIN_FIND_CENTS, BILL_FIND_CENTS, TICKET_FIND_RANGE, WALLET_CASH_CENTS])
+      .toEqual([[25, 150], [100, 500], [10, 60], [400, 1000]]);
+  });
+
+  it('rolls ordinary finds at 45:15:35', () => {
+    expect(FIND_WEIGHTS).toEqual({ coins: 45, bill: 15, tickets: 35 });
+    const ordinary = ALL_FINDS.filter((f) => f.kind !== 'wallet');
+    for (const [kind, weight] of Object.entries(FIND_WEIGHTS)) {
+      const share = ordinary.filter((f) => f.kind === kind).length / ordinary.length;
+      expect(Math.abs(share - weight / 95)).toBeLessThan(0.03);
+    }
+  });
+
+  it('wallet ids stay unique across shifts', () => {
+    const rng = seeded(7);
+    const ids = [1, 2, 3, 4].flatMap((shift) => {
+      const found = generateScavenge(rng, shift).spots.flatMap((s) =>
+        s.find.kind === 'wallet' ? [s.find.walletId] : []);
+      expect([...found].sort()).toEqual(found.map((_, n) => `wallet_${shift}_${n}`).sort());
+      return found;
+    });
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe('searching', () => {
+  it('coins and bills add clean cash', () => {
+    const start = shiftWith([{ kind: 'coins', cents: 85 }, { kind: 'bill', cents: 300 }]);
+    const next = search(search(start, 0), 1);
+    expect(me(next).cashCents).toBe(me(start).cashCents + 385);
+    expect(me(next).crime.stolenCashCents).toBe(0);
+    expect(next.tickets).toBe(start.tickets);
+  });
+
+  it('tickets count toward quota and as earned', () => {
+    const start = shiftWith([{ kind: 'tickets', tickets: 40 }]);
+    const next = search(start, 0);
+    expect(next.tickets).toBe(start.tickets + 40);
+    expect(next.totalTicketsEarned).toBe(start.totalTicketsEarned + 40);
+    expect(me(next).shiftStats.ticketsEarned).toBe(40);
+    expect(me(next).crime.stolenTickets).toBe(0);
+  });
+
+  it('a wallet goes to pockets and changes no cash', () => {
+    const start = shiftWith([{ kind: 'wallet', walletId: 'wallet_1_0', cashCents: 450 }]);
+    const next = search(start, 0);
+    expect(me(next).pockets.wallets).toEqual([{ id: 'wallet_1_0', cashCents: 450 }]);
+    expect(me(next).cashCents).toBe(me(start).cashCents);
+    expect(next.tickets).toBe(start.tickets);
+  });
+
+  it('a spot pays once, and an inactive spot pays nothing', () => {
+    const next = search(shiftWith([{ kind: 'coins', cents: 85 }]), 0);
+    expect(next.scavenge.spots[0].found).toBe(true);
+    expect(search(next, 0)).toBe(next);
+    expect(search(next, 5)).toBe(next);
+  });
+});
+
+describe('wallets', () => {
+  it('returning a wallet pays 100 earned tickets and removes only that wallet', () => {
+    expect(WALLET_RETURN_TICKETS).toBe(100);
+    const start = shiftWith([], WALLETS);
+    const next = dispatch(start, { type: 'RETURN_WALLET', playerId, walletId: 'wallet_1_0' });
+    expect(next.tickets).toBe(start.tickets + 100);
+    expect(next.totalTicketsEarned).toBe(start.totalTicketsEarned + 100);
+    expect(me(next).shiftStats.ticketsEarned).toBe(100);
+    expect(me(next).pockets.wallets).toEqual([WALLETS[1]]);
+    expect(me(next).cashCents).toBe(me(start).cashCents);
+  });
+
+  it('emptying a wallet pays its cash as stolen loot', () => {
+    const start = shiftWith([], WALLETS);
+    const next = dispatch(start, { type: 'EMPTY_WALLET', playerId, walletId: 'wallet_1_1' });
+    expect(me(next).cashCents).toBe(me(start).cashCents + 900);
+    expect(me(next).crime.stolenCashCents).toBe(900);
+    expect(me(next).pockets.wallets).toEqual([WALLETS[0]]);
+  });
+
+  it('all three actions do nothing outside a shift, during a shakedown, or with an unknown id', () => {
+    const start = shiftWith([{ kind: 'coins', cents: 85 }], WALLETS);
+    const actions: Action[] = [
+      { type: 'SEARCH_SPOT', playerId, spot: 0 },
+      { type: 'RETURN_WALLET', playerId, walletId: 'wallet_1_0' },
+      { type: 'EMPTY_WALLET', playerId, walletId: 'wallet_1_0' },
+    ];
+    const shaken = withMe(start, { crime: { ...me(start).crime, shakedownActive: true } });
+    const blocked: GameState[] = [
+      { ...start, phase: 'pre_shift' },
+      { ...start, phase: 'report' },
+      { ...start, phase: 'fired' },
+      shaken,
+    ];
+    for (const action of actions) {
+      for (const state of blocked) expect(dispatch(state, action)).toBe(state);
+      const stranger = { ...action, playerId: 'nobody' } as Action;
+      expect(dispatch(start, stranger)).toBe(start);
+    }
+    const unknown: Action[] = [
+      { type: 'SEARCH_SPOT', playerId, spot: 23 },
+      { type: 'RETURN_WALLET', playerId, walletId: 'wallet_9_9' },
+      { type: 'EMPTY_WALLET', playerId, walletId: 'wallet_9_9' },
+    ];
+    for (const action of unknown) expect(dispatch(start, action)).toBe(start);
+  });
+
+  it('a shakedown takes wallets and emptied cash but leaves plushies and found cash', () => {
+    const start = shiftWith([{ kind: 'bill', cents: 300 }], WALLETS);
+    const stocked = withMe(start, {
+      pockets: { wallets: WALLETS, plushies: 2 },
+      wardrobe: { ...me(start).wardrobe, wantedOutfitsThisShift: [me(start).wardrobe.equipped] },
+    });
+    const emptied = dispatch(search(stocked, 0), { type: 'EMPTY_WALLET', playerId, walletId: 'wallet_1_1' });
+    const next = dispatch(emptied, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId });
+    expect(me(next).pockets).toEqual({ wallets: [], plushies: 2 });
+    expect(me(next).cashCents).toBe(me(start).cashCents + 300);
+  });
+
+  it('pockets persist through NEXT_SHIFT and reset on START_RUN', () => {
+    const pockets = { wallets: WALLETS, plushies: 1 };
+    const report = withMe({ ...shiftWith([]), phase: 'report' }, { pockets });
+    const next = dispatch(report, { type: 'NEXT_SHIFT' }, seeded(3));
+    expect(me(next).pockets).toEqual(pockets);
+    expect(next.scavenge.spots).toHaveLength(ACTIVE_SPOTS_PER_SHIFT);
+    const ids = next.scavenge.spots.flatMap((s) => (s.find.kind === 'wallet' ? [s.find.walletId] : []));
+    expect(ids).toContain('wallet_2_0');
+    expect(me(dispatch(next, { type: 'START_RUN' }, seeded(4))).pockets).toEqual(createPockets());
+    expect(createPockets()).toEqual({ wallets: [], plushies: 0 });
+  });
+});
+
+describe('seeded runs', () => {
+  const job = (n: number, type: string, target: number) =>
+    ({ id: `job_${n}`, type, target, status: 'open', progress: 0 });
+
+  function pinned(state: GameState) {
+    const { cabinets } = state;
+    return {
+      jobs: state.jobs,
+      slots: state.machineSlotAssignment.join(' '),
+      records: state.cabinetRecords,
+      coinBoxCents: cabinets.coinBoxCents,
+      hopperTickets: cabinets.hopperTickets,
+      hopperPulledTickets: cabinets.hopperPulledTickets,
+      boostRunsLeft: cabinets.boostRunsLeft,
+      broken: cabinets.broken.flatMap((b, slot) => (b ? [slot] : [])),
+      nextBreakdownAtSeconds: cabinets.nextBreakdownAtSeconds,
+      dailyChallenge: state.dailyChallenge,
+    };
+  }
+
+  const untouched = {
+    records: Array(46).fill(60),
+    coinBoxCents: Array(46).fill(200),
+    hopperTickets: Array(46).fill(120),
+    hopperPulledTickets: Array(46).fill(0),
+    boostRunsLeft: Array(46).fill(0),
+  };
+
+  // Values recorded at 00c6d1d, before scavenging existed.
+  it('leaves the existing seeded rolls unchanged', () => {
+    const first = createInitialState(seeded(1234));
+    expect(pinned(first)).toEqual({
+      ...untouched,
+      jobs: {
+        list: [job(0, 'clean_spill', 2), job(1, 'repair', 4), job(2, 'collect_coins', 6), job(3, 'unjam_claw', 2)],
+        bonusAwarded: false,
+        previousRepairSlots: [],
+      },
+      slots: 'snake brick_breaker pong_blitz laser_dodge pac_maze stack_attack space_shooter pac_maze brick_breaker stack_attack centipede_zap missile_command flappy_neon snake air_hockey whack_a_mole missile_command reaction_rush dino_runner pinball_blitz memory_matrix whack_a_mole memory_matrix air_hockey snake memory_matrix air_hockey target_gallery pong_blitz asteroids crossy_lane rhythm_beat flappy_neon reaction_rush whack_a_mole centipede_zap target_gallery crossy_lane brick_breaker centipede_zap dino_runner space_shooter laser_dodge pinball_blitz rhythm_beat asteroids',
+      broken: [4],
+      nextBreakdownAtSeconds: 571.1929841665551,
+      dailyChallenge: { machineId: 'crossy_lane', targetScore: 90, awarded: false },
+    });
+
+    const second = dispatch({ ...first, phase: 'report' }, { type: 'NEXT_SHIFT' }, seeded(5678));
+    expect(second.activeEvents).toEqual(['jackpot_night']);
+    expect(pinned(second)).toEqual({
+      ...untouched,
+      jobs: {
+        list: [job(0, 'collect_glasses', 3), job(1, 'clean_spill', 7), job(2, 'repair', 33), job(3, 'unjam_claw', 2)],
+        bonusAwarded: false,
+        previousRepairSlots: [4],
+      },
+      slots: 'target_gallery snake dino_runner memory_matrix stack_attack missile_command pong_blitz whack_a_mole space_shooter memory_matrix stack_attack pong_blitz reaction_rush missile_command air_hockey centipede_zap snake centipede_zap pong_blitz rhythm_beat air_hockey dino_runner crossy_lane brick_breaker flappy_neon pac_maze laser_dodge whack_a_mole laser_dodge rhythm_beat crossy_lane space_shooter crossy_lane memory_matrix reaction_rush pac_maze brick_breaker flappy_neon pinball_blitz target_gallery brick_breaker asteroids pinball_blitz asteroids pinball_blitz pac_maze',
+      broken: [33],
+      nextBreakdownAtSeconds: 577.7669865824282,
+      dailyChallenge: { machineId: 'pac_maze', targetScore: 90, awarded: false },
+    });
+  });
+});

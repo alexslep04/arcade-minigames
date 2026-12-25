@@ -19,6 +19,7 @@ import {
 } from '../../src/sim/cabinets';
 import { REQUIRED_TOOL, returnAllTools } from '../../src/sim/equipment';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { generateScavenge } from '../../src/sim/scavenge';
 import type { GameState, PlayerState, TamperAction } from '../../src/sim/types';
 
 const playerId = LOCAL_PLAYER_ID;
@@ -79,8 +80,12 @@ const JOB_DRAWS = 8;
 
 /** Replays `build`, forcing one draw to 0 at a time, to pin where each roll happens. */
 function expectDrawOrder(build: (rng: () => number) => GameState): void {
-  let draws = 0;
-  const state = build(() => (++draws, 0.5));
+  let total = 0;
+  const state = build(() => (++total, 0.5));
+  // Scavenging is rolled after the jobs; leave its draws off the end.
+  let scavengeDraws = 0;
+  generateScavenge(() => (++scavengeDraws, 0.5), 1);
+  const draws = total - scavengeDraws;
   const forced = (index: number) => {
     let n = 0;
     return build(() => (++n === index ? 0 : 0.5));
@@ -140,13 +145,13 @@ describe('cabinet economy setup', () => {
       .toBe(SHIFT_DURATION_SECONDS - 150);
   });
 
-  it('draws the breakdown schedule after every older draw, and jobs last', () => {
+  it('draws the breakdown schedule after every older draw, and jobs after it', () => {
     expectDrawOrder((rng) => createInitialState(rng));
   });
 });
 
 describe('NEXT_SHIFT draw order', () => {
-  it('draws the breakdown schedule after every older draw, and jobs last', () => {
+  it('draws the breakdown schedule after every older draw, and jobs after it', () => {
     const report: GameState = { ...createInitialState(() => 0.5), phase: 'report' };
     expectDrawOrder((rng) => dispatch(report, { type: 'NEXT_SHIFT' }, rng));
   });

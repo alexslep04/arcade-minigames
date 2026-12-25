@@ -349,8 +349,29 @@ export interface ShiftJobsState {
   previousRepairSlots: number[];
 }
 
+export type ScavengeZone = 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'restroom' | 'casino';
+
+export type Find =
+  | { kind: 'coins' | 'bill'; cents: number }
+  | { kind: 'tickets'; tickets: number }
+  | { kind: 'wallet'; walletId: string; cashCents: number };
+
+/** An active hiding spot this shift; `spot` indexes `SCAVENGE_SPOT_ZONES`. */
+export interface ScavengeSpot {
+  spot: number;
+  find: Find;
+  found: boolean;
+}
+
+export interface Wallet {
+  id: string;
+  cashCents: number;
+}
+
 export interface PlayerState {
   staff: StaffState;
+  /** Small items, kept across shifts until a new run; they never fill your hands. */
+  pockets: { wallets: Wallet[]; plushies: number };
   wardrobe: {
     unlocked: DisguiseId[];
     equipped: DisguiseId;
@@ -430,6 +451,7 @@ export interface GameState {
   cabinetRecords: number[];
   cabinets: CabinetEconomyState;
   jobs: ShiftJobsState;
+  scavenge: { spots: ScavengeSpot[] };
   dailyChallenge: DailyChallenge;
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
@@ -472,6 +494,9 @@ export type Action =
   | { type: 'JOB_COLLECT_COIN_BOX'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_DELIVER_COIN_BOX'; playerId: PlayerId }
   | { type: 'JOB_PICK_GLASS'; playerId: PlayerId; jobId: string }
+  | { type: 'SEARCH_SPOT'; playerId: PlayerId; spot: number }
+  | { type: 'RETURN_WALLET'; playerId: PlayerId; walletId: string }
+  | { type: 'EMPTY_WALLET'; playerId: PlayerId; walletId: string }
   | { type: 'START_RUN' }
   | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId }
   | { type: 'START_SHIFT'; playerId: PlayerId }
