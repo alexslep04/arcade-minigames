@@ -1,7 +1,7 @@
 import type { SoundManager } from '../audio/sfx';
 import { SNAKE_CONFIG } from '../sim/config';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
@@ -201,7 +201,7 @@ export function calculateSnakeBaseTickets(foodEaten: number): number {
 /**
  * Self-contained 2D Canvas CRT overlay controller for the Snake arcade cabinet.
  */
-export class SnakeMinigame implements MinigameController {
+export class SnakeMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onComplete: (result: MinigameResult) => void;
   private readonly state: SnakeState;
@@ -272,6 +272,11 @@ export class SnakeMinigame implements MinigameController {
     this.mountedView?.addEventListener('keydown', this.handleKeyDown);
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

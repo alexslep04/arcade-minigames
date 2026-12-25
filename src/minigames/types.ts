@@ -17,3 +17,11 @@ export interface MinigameController {
   unmount(): void;
   getDisplayCanvas(): HTMLCanvasElement | null;
 }
+
+/**
+ * A cabinet game. Leaving it before `hasStarted()` costs nothing (the entry is
+ * cancelled), so it flips exactly when the player leaves the start screen.
+ */
+export interface ArcadeMinigame extends MinigameController {
+  hasStarted(): boolean;
+}

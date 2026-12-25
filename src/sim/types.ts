@@ -520,6 +520,8 @@ export type Action =
   | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId }
   | { type: 'START_SHIFT'; playerId: PlayerId }
   | { type: 'PAY_MACHINE_ENTRY'; playerId: PlayerId; machineId: MachineId; slotIndex?: number }
+  /** Leaving a cabinet game before its start: undoes PAY_MACHINE_ENTRY exactly. */
+  | { type: 'CANCEL_MACHINE_ENTRY'; playerId: PlayerId }
   | {
       type: 'RECORD_ARCADE_RESULT';
       playerId: PlayerId;

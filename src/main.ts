@@ -33,7 +33,7 @@ import { SnakeMinigame } from './minigames/snake';
 import { SpaceShooterMinigame } from './minigames/spaceShooter';
 import { StackAttackMinigame } from './minigames/stackAttack';
 import { TargetGalleryMinigame } from './minigames/targetGallery';
-import type { MinigameController, MinigameResult } from './minigames/types';
+import type { ArcadeMinigame, MinigameResult } from './minigames/types';
 import { WhackAMoleMinigame } from './minigames/whackAMole';
 import {
   CLAW_MACHINE_TICKET_COST,
@@ -93,6 +93,7 @@ import { ScavengeActions } from './scavengeActions';
 import { FenceOverlay } from './fenceActions';
 import {
   PANEL_NO_ACCESS_TOAST,
+  arcadeExitAction,
   cabinetPromptLines,
   panelHoldOutcome,
   workTargetFor,
@@ -245,7 +246,7 @@ let disguiseTipShown = false;
 type MinigameFactory = (
   sound: SoundManager,
   onComplete: (result: MinigameResult) => void,
-) => MinigameController;
+) => ArcadeMinigame;
 
 export const BASE_MOUSE_SENSITIVITY = 0.0011;
 
@@ -281,7 +282,7 @@ function createMinigame(
   machineId: MachineId,
   sound: SoundManager,
   onComplete: (result: MinigameResult) => void,
-): MinigameController {
+): ArcadeMinigame {
   return MINIGAME_FACTORIES[machineId](sound, onComplete);
 }
 
@@ -659,7 +660,7 @@ async function bootstrap(): Promise<void> {
   /** What the wall job board last drew from: its view is rebuilt only when these change. */
   let boardJobs: GameState['jobs'] | null = null;
   let boardAssignment: GameState['machineSlotAssignment'] | null = null;
-  let activeMinigame: MinigameController | null = null;
+  let activeMinigame: ArcadeMinigame | null = null;
   let activeMachineId: MachineId | null = null;
   let activeCabinetSlotId: MachineSlotInteractableId | null = null;
   let activeSlotId: SlotInteractableId | null = null;
@@ -793,23 +794,28 @@ async function bootstrap(): Promise<void> {
     return state;
   };
 
+  /** Settles the open cabinet play: records its result, or cancels a play that never started. */
+  const applyArcadeExit = (action: Action): void => {
+    const wasAwarded = state.dailyChallenge.awarded;
+    applyAction(action);
+    if (!wasAwarded && state.dailyChallenge.awarded) {
+      sound.playWin();
+      hud.showToast(`★ DAILY CHALLENGE COMPLETE! +${DAILY_CHALLENGE_REWARD_TICKETS} Tickets`, 5000);
+    }
+  };
+
   const recordArcadeResult = (
     machineId: MachineId,
     baseTickets: number,
     forfeited: boolean,
   ): void => {
-    const wasAwarded = state.dailyChallenge.awarded;
-    applyAction({
+    applyArcadeExit({
       type: 'RECORD_ARCADE_RESULT',
       playerId: LOCAL_PLAYER_ID,
       machineId,
       baseTickets,
       forfeited,
     });
-    if (!wasAwarded && state.dailyChallenge.awarded) {
-      sound.playWin();
-      hud.showToast(`★ DAILY CHALLENGE COMPLETE! +${DAILY_CHALLENGE_REWARD_TICKETS} Tickets`, 5000);
-    }
   };
 
   const showActiveEventAnnouncement = (): void => {
@@ -1738,13 +1744,15 @@ async function bootstrap(): Promise<void> {
   ): void => {
     if (!activeMinigame) return;
 
+    // Read before the unmount: Esc on the start screen cancels the entry (no charge, no play).
+    const started = activeMinigame.hasStarted();
     unmountActiveMinigame();
 
     const playerBefore = state.players[LOCAL_PLAYER_ID];
     const refundsBefore = playerBefore?.shiftStats.refundsTriggered ?? 0;
     const ticketsBefore = state.tickets;
 
-    recordArcadeResult(machineId, result.baseTickets, !result.completedNaturally);
+    applyArcadeExit(arcadeExitAction(LOCAL_PLAYER_ID, machineId, result, started));
 
     const earned = state.tickets - ticketsBefore;
     if (earned > 0) {

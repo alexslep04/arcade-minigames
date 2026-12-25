@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 interface Bumper {
   x: number;
@@ -112,7 +112,7 @@ function closestPointOnSegment(
 /**
  * 1-ball (1-life) Neon Pinball arcade minigame mounted inside ArcadeFrame.
  */
-export class PinballBlitzMinigame implements MinigameController {
+export class PinballBlitzMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -260,6 +260,11 @@ export class PinballBlitzMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

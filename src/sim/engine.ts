@@ -716,6 +716,44 @@ export function dispatch(
       };
     }
 
+    case 'CANCEL_MACHINE_ENTRY': {
+      if (state.phase !== 'shift') {
+        return state;
+      }
+      const player = state.players[action.playerId];
+      const active = player?.activeMachine;
+      if (!player || !active) {
+        return state;
+      }
+      // Undoes exactly what PAY_MACHINE_ENTRY changed, so a free play or a
+      // Double Trouble play is still due on the next real play.
+      return {
+        ...state,
+        teamArcadePlaysThisRun: state.teamArcadePlaysThisRun - 1,
+        teamArcadePlaysThisShift: state.teamArcadePlaysThisShift - 1,
+        teamMachinePlaysThisShift: {
+          ...state.teamMachinePlaysThisShift,
+          [active.machineId]:
+            active.priorMachinePlaysThisShift ??
+            Math.max(0, (state.teamMachinePlaysThisShift[active.machineId] ?? 1) - 1),
+        },
+        players: {
+          ...state.players,
+          [action.playerId]: {
+            ...player,
+            cashCents: player.cashCents + active.paidCents,
+            activeMachine: null,
+            shiftStats: {
+              ...player.shiftStats,
+              cashSpentCents: player.shiftStats.cashSpentCents - active.paidCents,
+              freePlaysTriggered:
+                player.shiftStats.freePlaysTriggered - (active.wasFree ? 1 : 0),
+            },
+          },
+        },
+      };
+    }
+
     case 'RECORD_ARCADE_RESULT': {
       if (state.phase !== 'shift' || !Number.isFinite(action.baseTickets)) {
         return state;

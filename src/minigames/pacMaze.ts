@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 type Direction = 'up' | 'down' | 'left' | 'right' | 'none';
 
@@ -85,7 +85,7 @@ function oppositeDir(dir: Direction): Direction {
 /**
  * 1-life Pac-Maze arcade minigame on a 15x13 retro neon maze mounted inside ArcadeFrame.
  */
-export class PacMazeMinigame implements MinigameController {
+export class PacMazeMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -185,6 +185,11 @@ export class PacMazeMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

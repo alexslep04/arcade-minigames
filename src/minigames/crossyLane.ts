@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 type LaneType = 'safe' | 'road' | 'water';
 
@@ -29,7 +29,7 @@ const CAR_COLORS = ['#f43f5e', '#fb923c', '#a855f7', '#38bdf8'] as const;
 /**
  * 1-life Crossy Lane arcade minigame across neon highway and river-log lanes.
  */
-export class CrossyLaneMinigame implements MinigameController {
+export class CrossyLaneMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -122,6 +122,11 @@ export class CrossyLaneMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

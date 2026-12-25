@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 interface LaserGate {
   x: number;
@@ -48,7 +48,7 @@ const MILESTONE_10_BONUS = 25;
 /**
  * 1-life Flappy Neon laser-gate arcade minigame mounted inside ArcadeFrame.
  */
-export class FlappyNeonMinigame implements MinigameController {
+export class FlappyNeonMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -149,6 +149,11 @@ export class FlappyNeonMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

@@ -1,7 +1,7 @@
 import type { SoundManager } from '../audio/sfx';
 import { SPACE_SHOOTER_CONFIG } from '../sim/config';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 export interface SpaceAlien {
   x: number;
@@ -354,7 +354,7 @@ export function stepSpaceShooter(
 /**
  * Self-contained 2D Canvas CRT overlay controller for the Space Shooter cabinet.
  */
-export class SpaceShooterMinigame implements MinigameController {
+export class SpaceShooterMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onComplete: (result: MinigameResult) => void;
   private readonly state: SpaceShooterState;
@@ -462,6 +462,11 @@ export class SpaceShooterMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

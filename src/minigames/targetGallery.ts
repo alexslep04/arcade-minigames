@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 type TargetKind = 'normal' | 'golden' | 'bomb';
 
@@ -51,7 +51,7 @@ function clamp(value: number, min: number, max: number): number {
 /**
  * 35-second 1-life Target Gallery shooting arcade minigame mounted inside ArcadeFrame.
  */
-export class TargetGalleryMinigame implements MinigameController {
+export class TargetGalleryMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -204,6 +204,11 @@ export class TargetGalleryMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

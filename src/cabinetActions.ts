@@ -1,11 +1,13 @@
 /**
  * V3B2 controls on a cabinet, claw or spill: the prompt lines under the HUD
- * pill, the job the work key (F) runs on what is aimed at, and the panel gate.
+ * pill, the job the work key (F) runs on what is aimed at, the panel gate,
+ * and what leaving a cabinet game dispatches.
  * Pure: every line is token text (`[E]`, `[Hold G]`) for `formatPrompt`.
  */
+import type { MinigameResult } from './minigames/types';
 import { canOpenPanel, missingRequirement } from './sim/equipment';
 import { JOB_ACTION_LABELS } from './sim/jobs';
-import type { GameState, JobType, PlayerId, StaffState } from './sim/types';
+import type { Action, GameState, JobType, MachineId, PlayerId, StaffState } from './sim/types';
 import { panelTargetFor } from './stealthFlow';
 import type { InteractableId } from './world/interactables';
 
@@ -75,4 +77,25 @@ export function workTargetFor(state: GameState, hitId: InteractableId | null): W
   }
   const repair = openJobId(state, 'repair', target.slot);
   return repair ? { kind: 'repair', slot: target.slot, jobId: repair } : null;
+}
+
+/**
+ * What leaving a cabinet game dispatches: before its start the entry is
+ * cancelled (no charge, no play); after it the result is recorded, as a
+ * forfeit unless the game ended on its own.
+ */
+export function arcadeExitAction(
+  playerId: PlayerId,
+  machineId: MachineId,
+  result: MinigameResult,
+  started: boolean,
+): Action {
+  if (!started) return { type: 'CANCEL_MACHINE_ENTRY', playerId };
+  return {
+    type: 'RECORD_ARCADE_RESULT',
+    playerId,
+    machineId,
+    baseTickets: result.baseTickets,
+    forfeited: !result.completedNaturally,
+  };
 }

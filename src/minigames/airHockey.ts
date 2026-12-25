@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 interface Spark {
   x: number;
@@ -38,7 +38,7 @@ function clamp(value: number, min: number, max: number): number {
  * Scoring on the AI awards +100 base tickets; allowing 1 goal ends the run immediately;
  * surviving all 45s awards a +15 shutout bonus.
  */
-export class AirHockeyMinigame implements MinigameController {
+export class AirHockeyMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -198,6 +198,11 @@ export class AirHockeyMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

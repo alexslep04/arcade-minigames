@@ -1,7 +1,7 @@
 import type { SoundManager } from '../audio/sfx';
 import { STACK_ATTACK_CONFIG } from '../sim/config';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 export interface StackBlock {
   x: number;
@@ -217,7 +217,7 @@ export function dropStackBlock(state: StackAttackState): StackAttackDropResult {
 /**
  * Self-contained 2D Canvas CRT overlay controller for the Stack Attack cabinet.
  */
-export class StackAttackMinigame implements MinigameController {
+export class StackAttackMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onComplete: (result: MinigameResult) => void;
   private readonly state: StackAttackState;
@@ -292,6 +292,11 @@ export class StackAttackMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

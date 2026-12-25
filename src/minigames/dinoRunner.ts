@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 type ObstacleKind = 'spike' | 'drone';
 
@@ -48,7 +48,7 @@ const SURVIVAL_MILESTONES: ReadonlyArray<{ seconds: number; bonus: number }> = [
 /**
  * 1-life Dino Runner side-scrolling arcade minigame mounted inside ArcadeFrame.
  */
-export class DinoRunnerMinigame implements MinigameController {
+export class DinoRunnerMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -156,6 +156,11 @@ export class DinoRunnerMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

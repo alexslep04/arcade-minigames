@@ -1,7 +1,7 @@
 import type { SoundManager } from '../audio/sfx';
 import { WHACK_A_MOLE_CONFIG } from '../sim/config';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 export type HoleOccupant = 'empty' | 'mole' | 'bomb';
 
@@ -231,7 +231,7 @@ export function whackHole(state: WhackAMoleState, holeIndex: number): WhackResul
 /**
  * Self-contained 2D Canvas CRT overlay controller for the Whack-a-Mole cabinet.
  */
-export class WhackAMoleMinigame implements MinigameController {
+export class WhackAMoleMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onComplete: (result: MinigameResult) => void;
   private readonly state: WhackAMoleState;
@@ -333,6 +333,11 @@ export class WhackAMoleMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

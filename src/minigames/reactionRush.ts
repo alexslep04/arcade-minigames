@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/sfx';
 import { ArcadeFrame } from './arcadeFrame';
-import type { MinigameController, MinigameResult } from './types';
+import type { ArcadeMinigame, MinigameResult } from './types';
 
 interface FloatingNote {
   x: number;
@@ -46,7 +46,7 @@ function clamp(value: number, min: number, max: number): number {
 /**
  * 1-life Reaction Rush timing-bar arcade minigame mounted inside ArcadeFrame.
  */
-export class ReactionRushMinigame implements MinigameController {
+export class ReactionRushMinigame implements ArcadeMinigame {
   private readonly sound: SoundManager;
   private readonly onFinish: (result: MinigameResult) => void;
 
@@ -150,6 +150,11 @@ export class ReactionRushMinigame implements MinigameController {
 
     this.syncHeader();
     this.render();
+  }
+
+  /** True once the player has left the start screen and play began. */
+  hasStarted(): boolean {
+    return this.started;
   }
 
   getDisplayCanvas(): HTMLCanvasElement | null {

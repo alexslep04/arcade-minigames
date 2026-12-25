@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  arcadeExitAction,
   cabinetPromptLines,
   PANEL_NO_ACCESS_TOAST,
   panelHoldOutcome,
@@ -155,5 +156,30 @@ describe('panelHoldOutcome', () => {
     expect(PANEL_NO_ACCESS_TOAST).toBe(
       'You need the Cabinet Key, Toolkit, Skimmer or an Override Card.',
     );
+  });
+});
+
+describe('arcadeExitAction', () => {
+  it('arcadeExitAction cancels before the start and records after it', () => {
+    const forfeit = { baseTickets: 0, completedNaturally: false };
+    const finished = { baseTickets: 42, completedNaturally: true };
+
+    expect(arcadeExitAction(P, 'snake', forfeit, false)).toEqual({ type: 'CANCEL_MACHINE_ENTRY', playerId: P });
+    expect(arcadeExitAction(P, 'snake', finished, false)).toEqual({ type: 'CANCEL_MACHINE_ENTRY', playerId: P });
+
+    expect(arcadeExitAction(P, 'snake', forfeit, true)).toEqual({
+      type: 'RECORD_ARCADE_RESULT', playerId: P, machineId: 'snake', baseTickets: 0, forfeited: true,
+    });
+    expect(arcadeExitAction(P, 'air_hockey', finished, true)).toEqual({
+      type: 'RECORD_ARCADE_RESULT', playerId: P, machineId: 'air_hockey', baseTickets: 42, forfeited: false,
+    });
+  });
+
+  it('a pre-start exit leaves the run as it was before the coin went in', () => {
+    const before = shift();
+    const paid = dispatch(before, { type: 'PAY_MACHINE_ENTRY', playerId: P, machineId: 'snake' });
+    expect(paid.players[P].activeMachine).not.toBeNull();
+    const left = dispatch(paid, arcadeExitAction(P, 'snake', { baseTickets: 0, completedNaturally: false }, false));
+    expect(left).toEqual(before);
   });
 });
