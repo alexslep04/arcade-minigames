@@ -305,7 +305,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
         minZ: MANAGER_BOOTH_BOUNDS.prizeZ - 0.36,
         maxZ: MANAGER_BOOTH_BOUNDS.prizeZ + 0.36,
       },
-      // 6 Arcade Cabinet Islands + East Wall Bank (all 42 playable + 4 decorative OOO)
+      // 6 Arcade Cabinet Islands + East Wall Bank (all 46 playable + 4 decorative OOO)
       { name: 'island_1', minX: -9.05, maxX: -6.95, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_2', minX: 2.95, maxX: 5.05, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_3', minX: -8.8, maxX: -2.0, minZ: 4.45, maxZ: 6.55 },

@@ -695,7 +695,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
     expect(busy?.prompt).toMatch(/Machine in Use · Today's Best 74 · ★ Challenge 90$/);
   });
 
-  it('ArcadeWorld.applyMachineSlotAssignment registers cabinet_0..41 via registerMachineSlot, disposes old GPU resources, isolates duplicate slots, and updates liveScreenTargets & cabinetAnchors', async () => {
+  it('ArcadeWorld.applyMachineSlotAssignment registers cabinet_0..45 via registerMachineSlot, disposes old GPU resources, isolates duplicate slots, and updates liveScreenTargets & cabinetAnchors', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -709,7 +709,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       liveScreenTargets.set('slots_0', slotProp);
 
       const initial: MachineId[] = [
-        ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS, 'snake', 'brick_breaker',
+        ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS.slice(0, 6),
       ];
       expect(initial).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
 
@@ -858,13 +858,13 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       expect(newerApplied).toBe(true);
       expect(worldStub.getCabinetAnchors()[0].machineId).toBe(rotated[0]);
 
-      // Validation rejects assignments not matching exact 42-slot count
+      // Validation rejects assignments not matching exact 46-slot count
       await expect(
         worldStub.applyMachineSlotAssignment(['snake']),
-      ).rejects.toThrow(/Expected 42 machine IDs/);
+      ).rejects.toThrow(/Expected 46 machine IDs/);
       await expect(
         worldStub.applyMachineSlotAssignment([...initial, 'snake']),
-      ).rejects.toThrow(/Expected 42 machine IDs/);
+      ).rejects.toThrow(/Expected 46 machine IDs/);
     } finally {
       mockDoc.restore();
     }
@@ -1023,7 +1023,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(MANAGER_BOOTH_BOUNDS.minX - MANAGER_BOOTH_BOUNDS.prizeX).toBeLessThan(2.0);
   });
 
-  it('populates 42 playable cabinet slots (cabinet_0..41), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 12+ pillars)', async () => {
+  it('populates 46 playable cabinet slots (cabinet_0..45), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 12+ pillars)', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -1095,7 +1095,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       expect(floorCollider.z - floorCollider.hz).toBeCloseTo(-24, 5);
       expect(floorCollider.z + floorCollider.hz).toBeCloseTo(30.5, 5);
 
-      // 2. Exactly 42 playable cabinet slots (cabinet_0..41) with per-slot liveScreenTargets & anchors
+      // 2. Exactly 46 playable cabinet slots (cabinet_0..45) with per-slot liveScreenTargets & anchors
       expect(populated.machineSlots).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
       expect(populated.cabinetAnchors).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
       for (let i = 0; i < TOTAL_ARCADE_CABINET_SLOTS; i++) {
@@ -1405,37 +1405,6 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       customer.forEach((node, i) => {
         for (const j of node.neighbors) {
           expect(interactables.canWalk(node, customer[j]), `customer ${i} -> ${j}`).toBe(true);
-        }
-      });
-    } finally {
-      mockDoc.restore();
-    }
-  });
-
-  it('stands cabinet_40/41 where the two south-hall benches were, solid and walkable from the nav graph', async () => {
-    const mockDoc = createMock2dDocument();
-    try {
-      const { staticBoxes, interactables, cabinetAnchors } = await buildArcade();
-      const graph = createArcadeNavigationGraph();
-      for (const [index, x] of [[40, -5.5], [41, 4.5]]) {
-        const box = staticBoxes.find((b) => b.x === x && b.z === 14.5);
-        expect(box).toEqual({ x, y: 1, z: 14.5, hx: 0.52, hy: 1, hz: 0.5 });
-        expect(staticBoxes.filter((b) => b !== box && b.y + b.hy > 0 &&
-          Math.abs(b.x - x) < b.hx + 0.52 && Math.abs(b.z - 14.5) < b.hz + 0.5)).toHaveLength(0);
-
-        const anchor = cabinetAnchors[index];
-        expect(anchor.slotId).toBe(`cabinet_${index}`);
-        expect(anchor.position.x).toBeCloseTo(x);
-        expect(anchor.position.z).toBeCloseTo(13.32);
-        const distance = (n: { x: number; z: number }) =>
-          Math.hypot(n.x - anchor.position.x, n.z - anchor.position.z);
-        const nearest = graph.reduce((best, n) => (distance(n) < distance(best) ? n : best));
-        expect(interactables.canWalk(nearest, anchor.position), anchor.slotId).toBe(true);
-      }
-      expect(staticBoxes.filter((b) => b.hx === 1.02 && b.hz === 0.34 && b.z === 14.5)).toHaveLength(0);
-      graph.forEach((node, i) => {
-        for (const j of node.neighbors) {
-          expect(interactables.canWalk(node, graph[j]), `edge ${i} -> ${j}`).toBe(true);
         }
       });
     } finally {

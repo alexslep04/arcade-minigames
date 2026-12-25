@@ -903,7 +903,7 @@ describe('V3A guards: speed constants and door opening', () => {
             isOpen: (id: DoorInteractableId) => world.isDoorOpen(id),
             open: (id: DoorInteractableId) => world.openDoorForGuard(id),
           }, () => 0.5);
-        expect(anchors).toHaveLength(42);
+        expect(anchors).toHaveLength(46);
         const from = { x: nodes[0].x, z: nodes[0].z };
         for (const anchor of anchors) {
           expect(guards.pathDistance(from, anchor.position), anchor.slotId).toBeLessThan(Infinity);

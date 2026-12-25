@@ -5,55 +5,19 @@ import { createInitialState, dispatch } from '../../src/sim/engine';
 import { TOOL_IDS } from '../../src/sim/equipment';
 import type { GameState, ToolId } from '../../src/sim/types';
 import type { JobBoardView } from '../../src/ui/jobBoardModel';
-import { AssetRegistry } from '../../src/world/assets';
-import { InteractableManager } from '../../src/world/interactables';
 import { JobBoardFace } from '../../src/world/jobBoardFace';
-import { MAINTENANCE_CLOSET_BOUNDS, ToolSpotItems } from '../../src/world/maintenanceCloset';
+import { MAINTENANCE_CLOSET_BOUNDS } from '../../src/world/maintenanceCloset';
 import { PhysicsWorld } from '../../src/world/physics';
-import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
-  ArcadeWorld,
   MANAGER_BOOTH_BOUNDS,
   createArcadeNavigationGraph,
   createCustomerNavigationGraph,
   createGuardNavigationGraph,
   isGuardOpenableDoor,
 } from '../../src/world/scene';
+import { buildArcade, type StaticBox } from './buildArcade';
 import { withTools } from '../sim/testHelpers';
 import { createMock2dDocument } from './mock2d';
-
-type StaticBox = { x: number; y: number; z: number; hx: number; hy: number; hz: number };
-
-async function buildArcade() {
-  const scene = new THREE.Scene();
-  const staticBoxes: StaticBox[] = [];
-  const physicsStub = {
-    addStaticBox: vi.fn((x: number, y: number, z: number, hx: number, hy: number, hz: number) => {
-      staticBoxes.push({ x, y, z, hx, hy, hz });
-      return { id: staticBoxes.length };
-    }),
-    setColliderEnabled: vi.fn(),
-    getPlayerPosition: vi.fn(() => new THREE.Vector3(0, 0, 0)),
-  };
-  const assets = new AssetRegistry();
-  const interactables = new InteractableManager();
-  const register = vi.spyOn(interactables, 'register');
-  const quotaBoard = new QuotaBoard();
-  const doors = new Map();
-  const worldClass = ArcadeWorld as unknown as {
-    buildRoomShell: (s: THREE.Scene, p: unknown, i: InteractableManager) => void;
-    buildZonePartitions: (s: THREE.Scene, p: unknown, i: InteractableManager, d: Map<string, unknown>) => void;
-    populateArcade: (s: THREE.Scene, p: unknown, a: AssetRegistry, i: InteractableManager,
-      q: QuotaBoard, d: Map<string, unknown>) => Promise<{ toolSpots: ToolSpotItems; jobBoardFace: JobBoardFace }>;
-  };
-  worldClass.buildRoomShell(scene, physicsStub, interactables);
-  worldClass.buildZonePartitions(scene, physicsStub, interactables, doors);
-  const populated = await worldClass.populateArcade(scene, physicsStub, assets, interactables, quotaBoard, doors);
-  scene.updateMatrixWorld(true);
-  quotaBoard.dispose();
-  const registered = (id: string) => register.mock.calls.find(([rid]) => rid === id)?.[1];
-  return { scene, staticBoxes, interactables, registered, doors, populated };
-}
 
 function shiftState(tools: ToolId[] = []): GameState {
   return withTools(dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P }), P, tools);

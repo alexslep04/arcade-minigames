@@ -1277,7 +1277,7 @@ export class NpcManager {
   }
 
   /**
-   * Returns the set of individual cabinet slots (`cabinet_0..41`) currently being played by an NPC.
+   * Returns the set of individual cabinet slots (`cabinet_0..45`) currently being played by an NPC.
    */
   getOccupiedMachines(): ReadonlySet<string> {
     const occupied = new Set<string>();

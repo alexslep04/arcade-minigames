@@ -88,10 +88,10 @@ describe('sim config', () => {
     });
   });
 
-  it('defines all 20 skill-based arcade machines at $1.00 base cost with 2 cabinets each plus 2 extra copies (42 slots) and 1-life Brick Breaker default', () => {
+  it('defines all 20 skill-based arcade machines at $1.00 base cost with 2 cabinets each plus 6 extra copies (46 slots) and 1-life Brick Breaker default', () => {
     expect(ALL_MACHINE_IDS).toHaveLength(20);
     expect(CABINETS_PER_MACHINE).toBe(2);
-    expect(TOTAL_ARCADE_CABINET_SLOTS).toBe(42);
+    expect(TOTAL_ARCADE_CABINET_SLOTS).toBe(46);
     expect(ALL_MACHINE_IDS).toEqual([
       'snake',
       'brick_breaker',
