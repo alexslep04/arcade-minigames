@@ -77,6 +77,7 @@ import type {
   GameState,
   MachineId,
   NpcPocket,
+  Phase,
   TamperAction,
   UpgradeId,
 } from './sim/types';
@@ -296,6 +297,18 @@ export function loungeEntryWarning(pendingBets: number, spinning: boolean) {
   if (spinning) return 'Wait for the roulette spin to finish first.';
   if (pendingBets) return 'Spin or clear your table bets first.';
   return null;
+}
+
+/**
+ * What E does at the lobby counters: the Prize Counter opens Team Upgrades
+ * before a shift; the Lost & Found bin takes a wallet during one.
+ */
+export function lobbyCounterAction(
+  id: 'prize_counter' | 'lost_and_found',
+  phase: Phase,
+): 'open_shop' | 'return_wallet' | null {
+  if (id === 'prize_counter') return phase === 'pre_shift' ? 'open_shop' : null;
+  return phase === 'shift' ? 'return_wallet' : null;
 }
 
 const dollars = (cents: number) => `$${(Math.abs(cents) / 100).toFixed(2)}`;
@@ -2558,13 +2571,14 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    if (hitId === 'prize_counter') {
-      if (state.phase === 'pre_shift') {
+    if (hitId === 'prize_counter' || hitId === 'lost_and_found') {
+      const action = lobbyCounterAction(hitId, state.phase);
+      if (action === 'open_shop') {
         sound.playUiClick();
         setMode('shop');
         world?.exitPointerLock();
         upgradeShop.open(state);
-      } else if (state.phase === 'shift') {
+      } else if (action === 'return_wallet') {
         scavengeActions.returnWallet();
       }
       return;

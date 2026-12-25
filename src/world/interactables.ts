@@ -104,6 +104,7 @@ export type InteractableId =
   | 'scratch_kiosk'
   | 'manager'
   | 'prize_counter'
+  | 'lost_and_found'
   | MachineId
   | MachineSlotInteractableId
   | OutOfOrderId
@@ -707,6 +708,15 @@ export class InteractableManager {
         : { id, prompt: 'Dez: "Catch me when you\'re on the clock."', actionable: false };
     }
 
+    if (id === 'lost_and_found') {
+      if (state.phase !== 'shift') {
+        return { id, prompt: 'Lost & Found — Open during your shift', actionable: false };
+      }
+      return state.players[playerId]?.pockets.wallets.length
+        ? { id, prompt: `[E] Lost & Found — Return Wallet (+${WALLET_RETURN_TICKETS} Tickets)`, actionable: true }
+        : { id, prompt: 'Lost & Found — Bring lost wallets here', actionable: false };
+    }
+
     if (id === 'bartender') {
       if (state.phase === 'pre_shift') {
         return {
@@ -1021,10 +1031,7 @@ export class InteractableManager {
     }
 
     if (id === 'prize_counter') {
-      // In a shift the counter is the Lost & Found.
-      return state.players[playerId]?.pockets.wallets.length
-        ? { id, prompt: `[E] Lost & Found — Return Wallet (+${WALLET_RETURN_TICKETS} Tickets)`, actionable: true }
-        : { id, prompt: 'Lost & Found — Upgrades open before your shift', actionable: false };
+      return { id, prompt: 'Prize Counter — Upgrades open before your shift', actionable: false };
     }
 
     // id === 'manager'

@@ -43,7 +43,7 @@ describe('findToast', () => {
     expect(findToast({ kind: 'bill', cents: 300 }, 'by the sink')).toBe('Found $3.00 by the sink.');
     expect(findToast({ kind: 'tickets', tickets: 40 }, 'by the sink')).toBe('Found 40 tickets by the sink.');
     expect(findToast({ kind: 'wallet', walletId: 'wallet_1_0', cashCents: 500 }, 'by the sink'))
-      .toBe('Found a lost wallet by the sink. Return it at the Prize Counter, sell it to Dez, or empty it.');
+      .toBe('Found a lost wallet by the sink. Return it at the Lost & Found, sell it to Dez, or empty it.');
   });
 });
 

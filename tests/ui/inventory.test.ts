@@ -346,7 +346,7 @@ describe('Pockets (V3C)', () => {
     expect(button('Return').disabled).toBe(true);
     expect(button('Empty').disabled).toBe(false);
     expect(container.textContent).toContain('Lost Wallet — $7.25 inside');
-    expect(container.textContent).toContain('Return it at the Prize Counter');
+    expect(container.textContent).toContain('Return it at the Lost & Found');
   });
 
   it('disables Empty outside a shift', () => {
@@ -362,7 +362,7 @@ describe('Pockets (V3C)', () => {
   it('before a shift, says when a wallet can be used instead of where', () => {
     const before = mount(carrying(bare('pre_shift'), 0, 725)).container.textContent;
     expect(before).toContain('Once your shift starts');
-    expect(before).not.toContain('Prize Counter');
+    expect(before).not.toContain('Lost & Found');
     expect(mount(carrying(bare(), 0, 725)).container.textContent).not.toContain('Once your shift starts');
   });
 

@@ -127,7 +127,7 @@ export function buildTvCards(state: GameState, _playerId: PlayerId): TvCard[] {
   const lostFound: TvCard = {
     kind: 'lost_found',
     title: 'LOST & FOUND',
-    lines: ['REWARDS FOR HONEST FOLKS', `${WALLET_RETURN_TICKETS} TICKETS PER WALLET`, 'AT THE PRIZE COUNTER'],
+    lines: ['REWARDS FOR HONEST FOLKS', `${WALLET_RETURN_TICKETS} TICKETS PER WALLET`, 'AT THE LOST & FOUND'],
     accent: '#c9a2ff',
   };
 

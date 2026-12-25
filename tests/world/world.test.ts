@@ -41,6 +41,7 @@ import {
   ArcadeWorld,
   CLAW_MACHINE_PLACEMENTS,
   MANAGER_BOOTH_BOUNDS,
+  PRIZE_COUNTER_PLACEMENT,
   createArcadeNavigationGraph,
   createCustomerNavigationGraph,
   createGuardNavigationGraph,
@@ -1139,10 +1140,12 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(Math.abs(playerEastX - MANAGER_BOOTH_BOUNDS.managerX)).toBeLessThan(2.5);
     expect(Math.abs(MANAGER_BOOTH_BOUNDS.managerX - playerWestX)).toBeLessThan(2.5);
 
-    // Prize Counter immediately adjacent to West side of Manager booth
-    expect(MANAGER_BOOTH_BOUNDS.prizeX).toBe(-11.6);
-    expect(MANAGER_BOOTH_BOUNDS.prizeZ).toBe(-14.6);
-    expect(MANAGER_BOOTH_BOUNDS.minX - MANAGER_BOOTH_BOUNDS.prizeX).toBeLessThan(2.0);
+    // V3C2: the Lost & Found bin stands beside the West side of the Manager booth, where the
+    // Prize Counter kiosk stood; the kiosk took Prize Claw #2's old spot in the corner.
+    expect(MANAGER_BOOTH_BOUNDS.lostFoundX).toBe(-11.6);
+    expect(MANAGER_BOOTH_BOUNDS.lostFoundZ).toBe(-14.6);
+    expect(MANAGER_BOOTH_BOUNDS.minX - MANAGER_BOOTH_BOUNDS.lostFoundX).toBeLessThan(2.0);
+    expect(PRIZE_COUNTER_PLACEMENT).toEqual({ x: -13.6, z: -13.8, rotY: Math.PI });
   });
 
   it('populates 46 playable cabinet slots (cabinet_0..45), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 12+ pillars)', async () => {
@@ -1383,17 +1386,19 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     return { staticBoxes, interactables, register, instantiateSpy, doors, world, cabinetAnchors, scene };
   }
 
-  it('places claw_machine_0..2 in the Lobby, Prize corner and South Lounge as solid, sight-blocking, interactable cabinets clear of every nav edge, and every arcade nav edge passes canWalk', async () => {
+  it('places claw_machine_0..2 in the Lobby, West Wing and South Lounge as solid, sight-blocking, interactable cabinets clear of every nav edge, and every arcade nav edge passes canWalk', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { staticBoxes, interactables, register, instantiateSpy } = await buildArcade();
       expect(CLAW_MACHINE_PLACEMENTS.map(p => p.id)).toEqual(['claw_machine_0', 'claw_machine_1', 'claw_machine_2']);
       expect(instantiateSpy.mock.calls.filter(([id]) => id === 'claw_machine')).toHaveLength(3);
-      const [lobby, prize, south] = CLAW_MACHINE_PLACEMENTS;
+      const [lobby, west, south] = CLAW_MACHINE_PLACEMENTS;
       expect(lobby.x).toBeGreaterThan(-15);
       expect(lobby.x).toBeLessThan(13);
       expect(lobby.z).toBeLessThan(-13);
-      expect(Math.hypot(prize.x - MANAGER_BOOTH_BOUNDS.prizeX, prize.z - MANAGER_BOOTH_BOUNDS.prizeZ)).toBeLessThan(2.5);
+      // V3C2: Prize Claw #2 gave its corner to the Prize Counter and stands on the West Wing's
+      // West wall, facing into the wing, between the restroom doorway and the vending machines.
+      expect(west).toEqual({ id: 'claw_machine_1', x: -30.3, z: -6.4, rotY: Math.PI / 2 });
       expect(south.z).toBeGreaterThan(15);
       expect(south.z).toBeLessThan(23);
 

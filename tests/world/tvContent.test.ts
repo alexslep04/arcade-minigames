@@ -268,7 +268,7 @@ describe('tvContent lost & found card', () => {
       expect(cardOf(state, 'lost_found'), phase).toEqual({
         kind: 'lost_found',
         title: 'LOST & FOUND',
-        lines: ['REWARDS FOR HONEST FOLKS', '100 TICKETS PER WALLET', 'AT THE PRIZE COUNTER'],
+        lines: ['REWARDS FOR HONEST FOLKS', '100 TICKETS PER WALLET', 'AT THE LOST & FOUND'],
         accent: '#c9a2ff',
       });
     }

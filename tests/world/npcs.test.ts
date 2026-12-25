@@ -20,6 +20,7 @@ import {
 import {
   CLAW_MACHINE_PLACEMENTS,
   MANAGER_BOOTH_BOUNDS,
+  PRIZE_COUNTER_PLACEMENT,
   TOKEN_TAP_BAR_LAYOUT,
   createArcadeNavigationGraph,
   createCustomerNavigationGraph,
@@ -296,7 +297,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       { name: 'bar_booth_0', minX: -27.85, maxX: -26.15, minZ: 20.03, maxZ: 21.67 },
       { name: 'bar_booth_1', minX: -23.35, maxX: -21.65, minZ: 20.03, maxZ: 21.67 },
       { name: 'bar_booth_2', minX: -18.85, maxX: -17.15, minZ: 20.03, maxZ: 21.67 },
-      // 4-Sided Enclosed Manager Booth & Adjacent Prize Counter
+      // 4-Sided Enclosed Manager Booth, the Lost & Found bin beside it and the Prize Counter kiosk
       {
         name: 'manager_booth_enclosed',
         minX: MANAGER_BOOTH_BOUNDS.minX - 0.18,
@@ -305,11 +306,18 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
         maxZ: MANAGER_BOOTH_BOUNDS.maxZ,
       },
       {
+        name: 'lost_and_found',
+        minX: MANAGER_BOOTH_BOUNDS.lostFoundX - 0.4,
+        maxX: MANAGER_BOOTH_BOUNDS.lostFoundX + 0.4,
+        minZ: MANAGER_BOOTH_BOUNDS.lostFoundZ - 0.3,
+        maxZ: MANAGER_BOOTH_BOUNDS.lostFoundZ + 0.3,
+      },
+      {
         name: 'prize_counter',
-        minX: MANAGER_BOOTH_BOUNDS.prizeX - 0.45,
-        maxX: MANAGER_BOOTH_BOUNDS.prizeX + 0.45,
-        minZ: MANAGER_BOOTH_BOUNDS.prizeZ - 0.36,
-        maxZ: MANAGER_BOOTH_BOUNDS.prizeZ + 0.36,
+        minX: PRIZE_COUNTER_PLACEMENT.x - 0.45,
+        maxX: PRIZE_COUNTER_PLACEMENT.x + 0.45,
+        minZ: PRIZE_COUNTER_PLACEMENT.z - 0.36,
+        maxZ: PRIZE_COUNTER_PLACEMENT.z + 0.36,
       },
       // 6 Arcade Cabinet Islands + East Wall Bank (all 46 playable + 4 decorative OOO)
       { name: 'island_1', minX: -9.05, maxX: -6.95, minZ: -9.6, maxZ: -2.4 },
@@ -333,8 +341,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       { name: 'pillar_hall_se', minX: 10.88, maxX: 11.52, minZ: 11.48, maxZ: 12.12 },
       { name: 'pillar_south_w', minX: -13.52, maxX: -12.88, minZ: 16.18, maxZ: 16.82 },
       { name: 'pillar_south_e', minX: 10.88, maxX: 11.52, minZ: 13.88, maxZ: 14.52 },
-      // 3 Waiting Benches and the 2 south-hall cabinets
-      { name: 'bench_lobby_nw', minX: -11.52, maxX: -9.48, minZ: -22.14, maxZ: -21.46 },
+      // 2 Waiting Benches (V3C2 removed the one between the staff doors) and the 2 south-hall cabinets
       { name: 'bench_lobby_ne', minX: 6.98, maxX: 9.02, minZ: -22.14, maxZ: -21.46 },
       { name: 'cabinet_40', minX: -6.02, maxX: -4.98, minZ: 14.0, maxZ: 15.0 },
       { name: 'cabinet_41', minX: 3.98, maxX: 5.02, minZ: 14.0, maxZ: 15.0 },

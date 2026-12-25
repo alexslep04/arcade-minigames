@@ -264,29 +264,38 @@ describe('one job item at a time (V3C)', () => {
   });
 });
 
-describe('the prize counter (V3C Lost & Found)', () => {
-  const aim = (state: GameState) => {
+describe('the Lost & Found bin and the Prize Counter (V3C2)', () => {
+  const aim = (id: 'lost_and_found' | 'prize_counter', state: GameState) => {
     const mgr = new InteractableManager();
-    mgr.register('prize_counter', boxAtOrigin());
+    mgr.register(id, boxAtOrigin());
     return mgr.update(cameraAtOrigin(), state, P);
   };
-
-  it('prize counter in a shift offers a return only when carrying a wallet', () => {
-    const state = shift([]);
-    expect(aim(state)).toEqual({
-      id: 'prize_counter', prompt: 'Lost & Found — Upgrades open before your shift', actionable: false,
-    });
+  const withWallet = (state: GameState): GameState => {
     state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0 };
-    expect(aim(state)).toEqual({
-      id: 'prize_counter', prompt: '[E] Lost & Found — Return Wallet (+100 Tickets)', actionable: true,
-    });
-  });
+    return state;
+  };
 
-  it('prize counter before a shift still opens Team Upgrades', () => {
-    const state = createInitialState(() => 0.5);
-    state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0 };
-    expect(aim(state)).toEqual({
-      id: 'prize_counter', prompt: '[E] Prize Counter — Team Upgrades', actionable: true,
+  it('prompts by phase', () => {
+    // Before a shift, with or without a wallet.
+    for (const pre of [createInitialState(() => 0.5), withWallet(createInitialState(() => 0.5))]) {
+      expect(aim('lost_and_found', pre)).toEqual({
+        id: 'lost_and_found', prompt: 'Lost & Found — Open during your shift', actionable: false,
+      });
+      expect(aim('prize_counter', pre)).toEqual({
+        id: 'prize_counter', prompt: '[E] Prize Counter — Team Upgrades', actionable: true,
+      });
+    }
+    // In a shift: the bin takes a carried wallet; the counter is closed either way.
+    expect(aim('lost_and_found', shift([]))).toEqual({
+      id: 'lost_and_found', prompt: 'Lost & Found — Bring lost wallets here', actionable: false,
     });
+    expect(aim('lost_and_found', withWallet(shift([])))).toEqual({
+      id: 'lost_and_found', prompt: '[E] Lost & Found — Return Wallet (+100 Tickets)', actionable: true,
+    });
+    for (const during of [shift([]), withWallet(shift([]))]) {
+      expect(aim('prize_counter', during)).toEqual({
+        id: 'prize_counter', prompt: 'Prize Counter — Upgrades open before your shift', actionable: false,
+      });
+    }
   });
 });

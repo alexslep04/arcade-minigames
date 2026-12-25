@@ -32,7 +32,7 @@ export interface InventoryView {
 }
 
 export const INVENTORY_EQUIP_HINT = 'Change in a restroom';
-export const WALLET_RETURN_HINT = 'Return it at the Prize Counter';
+export const WALLET_RETURN_HINT = 'Return it at the Lost & Found';
 export const WALLET_WAIT_HINT = 'Once your shift starts';
 
 const TOOL_VALUES: Record<ToolId, string> = {

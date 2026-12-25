@@ -145,7 +145,7 @@ describe('ScavengeProps in the real arcade', () => {
   it('no spot takes over a target near it: aiming at its middle still gives its own prompt', () => {
     const ids = baseline.map((b) => b.id);
     expect(ids).toEqual(expect.arrayContaining([
-      'prize_counter', 'restroom_door', 'glass_1_0', 'glass_2_2',
+      'prize_counter', 'lost_and_found', 'restroom_door', 'glass_1_0', 'glass_2_2',
     ]));
     expect(ids.some((id) => id.startsWith('cabinet_'))).toBe(true);
     expect(ids.some((id) => id.startsWith('slots_'))).toBe(true);

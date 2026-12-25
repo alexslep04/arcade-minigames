@@ -19,7 +19,7 @@ function foundLabel(find: Find): string {
 export function findToast(find: Find, where: string): string {
   const found = `Found ${foundLabel(find)} ${where}.`;
   return find.kind === 'wallet'
-    ? `${found} Return it at the Prize Counter, sell it to Dez, or empty it.`
+    ? `${found} Return it at the Lost & Found, sell it to Dez, or empty it.`
     : found;
 }
 

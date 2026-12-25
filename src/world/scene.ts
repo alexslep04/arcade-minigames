@@ -78,6 +78,7 @@ import {
 import { QuotaBoard } from './quotaBoard';
 import { JOB_BOARD_SIZE, JobBoardFace } from './jobBoardFace';
 import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom } from './employeeRoom';
+import { LOST_AND_FOUND_BIN, buildLostAndFound } from './lostAndFound';
 import type { HingedDoor } from './hingedDoor';
 import {
   MAINTENANCE_CLOSET_BOUNDS,
@@ -113,8 +114,8 @@ import {
  * Restroom annex doorway at x = -31.0, z ∈ [-11.4, -9.6]), The Token Tap Bar,
  * and the East Corridor archway (x ∈ [13, 17], z ∈ [-3, 3]) as the sole
  * crossing into the Grand Lucky Lounge (x >= 17).
- * No edge crosses any wall, divider, 3-sided Manager booth, Prize Counter,
- * cabinet island, pillar, potted tree, bench, vending machine, display case,
+ * No edge crosses any wall, divider, 3-sided Manager booth, Lost & Found bin,
+ * Prize Counter, cabinet island, pillar, potted tree, bench, vending machine, display case,
  * bar counter/stool, casino table, or VIP booth.
  */
 export function createArcadeNavigationGraph(): WaypointNode[] {
@@ -244,7 +245,7 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   ];
   for (const { room, lobbyNodes } of staffRooms) {
     const doorX = (room.doorXMin + room.doorXMax) / 2;
-    // 1.8 m out into the lobby, clear of the bench, bin and plant; 1.6 m in, past the 0.5 m wall.
+    // 1.8 m out into the lobby, clear of the trash bin and plant; 1.6 m in, past the 0.5 m wall.
     const front = nodes.push({ x: doorX, z: room.maxZ + 1.8, neighbors: [...lobbyNodes] }) - 1;
     const inside = nodes.push({ x: doorX, z: room.maxZ - 1.6, neighbors: [front] }) - 1;
     nodes[front].neighbors.push(inside);
@@ -367,8 +368,9 @@ export function getPlayerRestroom(pos: { x: number; z: number }): RestroomZone |
 export const CLAW_MACHINE_PLACEMENTS = [
   // North Grand Lobby: north wall just East of the entrance doors, facing the hall.
   { id: 'claw_machine_0', x: 3.6, z: -22.3, rotY: 0 },
-  // Prize corner: back to the lobby divider, beside the Prize Counter, facing the lobby.
-  { id: 'claw_machine_1', x: -13.6, z: -13.8, rotY: Math.PI },
+  // West Wing: back to the West wall between the restroom doorway's plant and the
+  // vending machines, facing into the wing (V3C2: the Prize Counter took its lobby corner).
+  { id: 'claw_machine_1', x: -30.3, z: -6.4, rotY: Math.PI / 2 },
   // South Arcade Lounge: south wall East of the restroom doorway, facing North.
   { id: 'claw_machine_2', x: 3.2, z: 22.3, rotY: Math.PI },
 ] as const satisfies ReadonlyArray<{ id: ClawMachineId; x: number; z: number; rotY: number }>;
@@ -402,9 +404,12 @@ export const MANAGER_BOOTH_BOUNDS = {
   maxZ: -13.18, // North face of the lobby divider
   managerX: -8.1,
   managerZ: -14.7,
-  prizeX: -11.6,
-  prizeZ: -14.6,
+  lostFoundX: LOST_AND_FOUND_BIN.x,
+  lostFoundZ: LOST_AND_FOUND_BIN.z,
 } as const;
+
+/** The Prize Counter kiosk in the lobby's West corner, back to the divider, facing the lobby. */
+export const PRIZE_COUNTER_PLACEMENT = { x: -13.6, z: -13.8, rotY: Math.PI } as const;
 
 /**
  * The Token Tap bar: one seamless U-shaped counter open to the West back-bar
@@ -2291,7 +2296,7 @@ export class ArcadeWorld {
 
     // ========================================================================
     // 1. North Grand Lobby (x ∈ [-15, 13], z ∈ [-23, -13])
-    //    3-Sided Enclosed Manager Booth + Immediately Adjacent Prize Counter
+    //    3-Sided Enclosed Manager Booth, the Lost & Found bin beside it, and the Prize Counter
     // ========================================================================
     const boothBaseMat = new THREE.MeshStandardMaterial({
       color: 0x1d223b,
@@ -2312,8 +2317,6 @@ export class ArcadeWorld {
       minZ: mbMinZ,
       managerX,
       managerZ,
-      prizeX,
-      prizeZ,
     } = MANAGER_BOOTH_BOUNDS;
     const mbCenterX = (mbMinX + mbMaxX) / 2; // -8.1
     const rearZ = MANAGER_BOOTH_BOUNDS.maxZ;
@@ -2396,13 +2399,16 @@ export class ArcadeWorld {
     scene.add(managerNpc);
     interactables.register('manager', managerNpc);
 
-    // Prize Counter / Team Upgrade Station immediately adjacent to Manager Booth
+    // The Lost & Found bin beside the booth, and the Prize Counter / Team Upgrade
+    // Station kiosk in the lobby's West corner.
+    buildLostAndFound(scene, physics, interactables);
+    const prize = PRIZE_COUNTER_PLACEMENT;
     const prizeTerminal = await assets.instantiate('prize_terminal');
-    prizeTerminal.position.set(prizeX, 0, prizeZ);
-    prizeTerminal.rotation.y = Math.PI;
+    prizeTerminal.position.set(prize.x, 0, prize.z);
+    prizeTerminal.rotation.y = prize.rotY;
     scene.add(prizeTerminal);
     interactables.registerOccluder(prizeTerminal);
-    physics.addStaticBox(prizeX, 0.8, prizeZ, 0.45, 0.8, 0.36);
+    physics.addStaticBox(prize.x, 0.81, prize.z, 0.45, 0.81, 0.36); // the 1.62 m kiosk
     interactables.register('prize_counter', prizeTerminal);
 
     // Overhead Quota Board mounted above the Lobby-to-Hall neon archway, facing North toward spawn
@@ -2678,9 +2684,8 @@ export class ArcadeWorld {
       physics.addStaticBox(vp.x, 1.0, vp.z, 0.46, 1.0, 0.5);
     }
 
-    // 3 Waiting Benches (North Grand Lobby & West Wing)
+    // 2 Waiting Benches (North Grand Lobby East & West Wing)
     const benchPlacements: Array<{ x: number; z: number; rotY: number }> = [
-      { x: -10.5, z: -21.8, rotY: 0 },
       { x: 8.0, z: -21.8, rotY: 0 },
       { x: -23.0, z: 0.8, rotY: Math.PI },
     ];
@@ -3129,7 +3134,7 @@ export class ArcadeWorld {
     physics.addStaticBox(27.5, 0.45, 15.2, 0.45, 0.45, 0.45);
 
     // ========================================================================
-    // 4B. Three Prize Claw cabinets (Lobby, Prize corner, South Lounge)
+    // 4B. Three Prize Claw cabinets (Lobby, West Wing, South Lounge)
     // ========================================================================
     const clawStatus = new CabinetStatusOverlays(CLAW_MACHINE_PLACEMENTS.length, CLAW_STATUS_LAYOUT);
     for (const [index, { id, x, z, rotY }] of CLAW_MACHINE_PLACEMENTS.entries()) {

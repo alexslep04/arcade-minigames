@@ -3,10 +3,10 @@ import type { ScavengeZone } from '../sim/types';
 
 /** Indexed like `SCAVENGE_SPOT_ZONES`; `where` completes "Found 85¢ ...". */
 export const SCAVENGE_SPOTS: readonly { x: number; y: number; z: number; zone: ScavengeZone; where: string }[] = [
-  { x: -10.5, y: 0.05, z: -21.35, zone: 'lobby', where: 'under the bench' },
+  { x: -13.5, y: 0.05, z: -21.35, zone: 'lobby', where: 'beside the potted plant' },
   { x: 8.0, y: 0.05, z: -21.35, zone: 'lobby', where: 'under the bench' },
   { x: -2.6, y: 0.05, z: -22.3, zone: 'lobby', where: 'by the entrance mat' },
-  { x: -11.6, y: 0.05, z: -15.3, zone: 'lobby', where: 'by the prize counter' },
+  { x: -11.6, y: 0.05, z: -15.3, zone: 'lobby', where: 'by the Lost and Found bin' },
   { x: -8.0, y: 0.05, z: -2.0, zone: 'hall', where: 'beside a cabinet' },
   { x: 4.0, y: 0.05, z: -9.9, zone: 'hall', where: 'beside a cabinet' },
   { x: -9.2, y: 0.05, z: 5.4, zone: 'hall', where: 'beside a cabinet' },
