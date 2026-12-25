@@ -106,6 +106,9 @@ describe('crowd grids', () => {
     expect(counter.blockedDisc(0, 0, 0.05)).toBe(true);
     expect(counter.blockedDisc(1.25, 0.55, 0.3)).toBe(false); // past the corner, not just past the faces
     expect(counter.blockedDisc(50, 0, 0.3)).toBe(true);
+    expect(counter.blockedDisc(NaN, 5, 0.3)).toBe(true);
+    expect(counter.blockedDisc(5, NaN, 0.3)).toBe(true);
+    expect(counter.blockedDisc(5, 5, NaN)).toBe(true);
     expect(counter.blockedDisc(STATIC_GRID_BOUNDS.maxX - 0.2, 0, 0.3)).toBe(true);
   });
 
@@ -369,6 +372,71 @@ describe('steering', () => {
     expect(w.s.ox).toBeCloseTo(STEP_ASIDE_M - STEER_EASE_MPS * DT, 9);
     for (let i = 0; i < 40; i++) frame([w]);
     expect(w.s.ox).toBe(0);
+  });
+
+  it.each([1 / 60, 0.1])('a step-aside settles in front of a thin wall, frames of %f s', (dt) => {
+    // A stall partition: 0.1 m thick, its face 0.4 m away, clear floor behind it.
+    const floor = new StaticObstacleGrid([{ x: 0.45, y: 1, z: 0, hx: 0.05, hy: 1, hz: 3 }]);
+    const w = walker('customer_0', 0, 0);
+    frame([w], { floor, stepAside: new Map([['customer_0', { x: 1, z: 0 }]]) }, dt);
+    let last = w.s.ox;
+    for (let t = dt; t < 1.9; t += dt) {
+      frame([w], { floor }, dt);
+      expect(at(w).x).toBeLessThanOrEqual(0.1 + 1e-5); // never into the wall, nor past it
+      if (t > 0.5) expect(w.s.ox).toBeCloseTo(last, 9);
+      last = w.s.ox;
+    }
+  });
+
+  it.each([1 / 60, 0.1])('a step-aside toward a wall with half the room takes the half, frames of %f s', (dt) => {
+    const floor = new StaticObstacleGrid([{ x: 0.85, y: 1, z: 0, hx: 0.05, hy: 1, hz: 3 }]);
+    const w = walker('customer_0', 0, 0);
+    frame([w], { floor, stepAside: new Map([['customer_0', { x: 1, z: 0 }]]) }, dt);
+    for (let t = dt; t < 1.5; t += dt) frame([w], { floor }, dt);
+    expect(w.s.ox).toBeCloseTo(STEP_ASIDE_M / 2, 9);
+  });
+
+  it('a body that becomes fixed drops its step-aside and ignores new ones', () => {
+    const w = walker('customer_0', 0, 0);
+    const stepAside = new Map([['customer_0', { x: 1, z: 0 }]]);
+    frame([w], { stepAside });
+    w.in.fixed = true;
+    expect(crowdHold(w.s, w.in, context(), DT)).toBe(false);
+    expect(crowdHold(w.s, w.in, context([], { stepAside }), DT)).toBe(false);
+    for (let i = 0; i < 10; i++) frame([w], { stepAside });
+    expect(w.s.asideLeft).toBe(0);
+    expect(w.s.ox).toBe(0);
+    w.in.fixed = false; // standing up again, nothing is left over
+    expect(crowdHold(w.s, w.in, context(), DT)).toBe(false);
+    frame([w]);
+    expect(w.s.ox).toBe(0);
+  });
+
+  it.each([1 / 60, DT, 0.1])('a held walker settles behind a body straight ahead, frames of %f s', (dt) => {
+    for (const blocker of ['fixed', 'player'] as const) {
+      for (const ahead of [0.2, 0.3, 0.35, 0.4, 0.5, 0.65]) {
+        for (const side of [-0.1, 0, 0.1]) {
+          const w = walker('customer_0', 0, 0, { target: { x: 0, z: 10 } });
+          const settle = (): void => {
+            const self = { ...w.in, ...at(w), heading: { x: 0, z: 1 } };
+            const spot = { x: side, z: ahead };
+            const ctx = blocker === 'fixed'
+              ? context([self, body('seated', spot.x, spot.z, { fixed: true })])
+              : context([self], { player: spot });
+            stepSteer(w.s, w.in, ctx, dt); // the route is held: no advance
+          };
+          for (let t = 0; t < 8; t += dt) settle();
+          let moved = 0;
+          for (let i = 0; i < 30; i++) {
+            const { ox, oz } = w.s;
+            settle();
+            moved = Math.max(moved, Math.hypot(w.s.ox - ox, w.s.oz - oz));
+          }
+          expect(moved, `${blocker} ${ahead} m ahead, ${side} m aside`).toBeLessThan(0.001);
+          expect(gap(at(w), { x: side, z: ahead })).toBeGreaterThan(0.95 * Math.hypot(side, ahead));
+        }
+      }
+    }
   });
 
   it('imports nothing, so no three and no rapier', () => {

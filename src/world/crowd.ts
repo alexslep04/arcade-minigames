@@ -39,10 +39,20 @@ const PLAYER_AHEAD_DOT = 0.3;
  */
 const HEAD_ON_DOT = 0.9;
 /**
+ * From here to HEAD_ON_DOT the two pushes blend. With a hard switch, a walker held in
+ * front of a body flips between them for good.
+ */
+const HEAD_ON_BLEND_DOT = 0.5;
+/** Share of the way eased per frame inside the blend, where the wanted offset swings steeply. */
+const HEAD_ON_BLEND_GAIN = 0.25;
+/**
  * Neighbours this far past the radius never push, but slow a body easing back toward
  * them. Without it a packed idle group trembles for good.
  */
 const SETTLE_MARGIN_M = 0.3;
+/** Spacing of the discs that test the way to an offset, and their radius: together they cover the body's whole sweep. */
+const SWEEP_STEP_M = 0.1;
+const SWEEP_RADIUS_M = Math.hypot(CROWD_BODY_RADIUS_M, SWEEP_STEP_M / 2);
 const EPS = 1e-6;
 
 /** Positions are displaced positions. `heading` is a unit vector while walking, else null. */
@@ -156,7 +166,8 @@ export class StaticObstacleGrid {
   blockedDisc(x: number, z: number, radius: number): boolean {
     const { cells, cols, cellM } = this;
     const { minX, maxX, minZ, maxZ } = this.bounds;
-    if (x - radius < minX - EPS || x + radius > maxX + EPS || z - radius < minZ - EPS || z + radius > maxZ + EPS) return true;
+    const inside = x - radius >= minX - EPS && x + radius <= maxX + EPS && z - radius >= minZ - EPS && z + radius <= maxZ + EPS;
+    if (!inside) return true; // written so that NaN counts as outside
     const lx = x - minX;
     const lz = z - minZ;
     const reach = Math.max(0, radius - EPS);
@@ -253,7 +264,7 @@ export function displaced(s: SteerState, x: number, z: number): XZ {
 
 /** Whether the agent pauses its route this frame. */
 export function crowdHold(s: SteerState, input: SteerInput, ctx: CrowdContext, dt: number): boolean {
-  if (ctx.waiting.has(input.id) || s.asideLeft > 0 || ctx.stepAside.has(input.id)) {
+  if (ctx.waiting.has(input.id) || (!input.fixed && (s.asideLeft > 0 || ctx.stepAside.has(input.id)))) {
     s.playerWait = 0;
     return true;
   }
@@ -283,12 +294,16 @@ function playerAhead(s: SteerState, input: SteerInput, ctx: CrowdContext): boole
 const want: XZ = { x: 0, z: 0 };
 const heading: XZ = { x: 0, z: 0 };
 const neighbours: CrowdBody[] = [];
+/** The most of the way to `want` one frame may go. */
+let gain = 1;
 
 /** Eases the agent's offset toward its lane, clear of its neighbours, or toward its step-aside. */
 export function stepSteer(s: SteerState, input: SteerInput, ctx: CrowdContext, dt: number): void {
   const { x, z } = input;
   const dir = ctx.stepAside.get(input.id);
-  if (dir) {
+  if (input.fixed) {
+    s.asideLeft = 0;
+  } else if (dir) {
     s.aside ??= { x: 0, z: 0 };
     s.aside.x = dir.x * STEP_ASIDE_M;
     s.aside.z = dir.z * STEP_ASIDE_M;
@@ -297,6 +312,7 @@ export function stepSteer(s: SteerState, input: SteerInput, ctx: CrowdContext, d
   trackLeg(s, input);
 
   let speed = STEER_EASE_MPS;
+  gain = 1;
   want.x = 0;
   want.z = 0;
   if (!input.fixed) {
@@ -311,12 +327,13 @@ export function stepSteer(s: SteerState, input: SteerInput, ctx: CrowdContext, d
     }
   }
 
-  // Aim only for an offset with room, so a walker beside a wall settles instead of bouncing off it.
-  const room = roomFor(ctx.floor, x, z, want.x, want.z);
+  // Aim only for an offset the body can reach from its route. Aiming past a wall, or into
+  // one, would ease the offset up to it, halve it and start again, frame after frame.
+  const room = reachableShare(ctx.floor, x, z, want.x, want.z);
   const dx = want.x * room - s.ox;
   const dz = want.z * room - s.oz;
   const d = Math.hypot(dx, dz);
-  const k = d > speed * dt ? (speed * dt) / d : 1;
+  const k = Math.min(gain, d > speed * dt ? (speed * dt) / d : 1);
   s.ox += dx * k;
   s.oz += dz * k;
   // The eased offset can still cut a corner. Adding 0 turns -0 into 0.
@@ -325,7 +342,20 @@ export function stepSteer(s: SteerState, input: SteerInput, ctx: CrowdContext, d
   s.oz = s.oz * keep + 0;
 }
 
-/** The share of an offset the floor allows: all, half or none. */
+/** The share of an offset whose whole way out from the route is clear: all, half or none. */
+function reachableShare(floor: StaticObstacleGrid, x: number, z: number, ox: number, oz: number): number {
+  const len = Math.hypot(ox, oz);
+  if (len === 0) return 1;
+  // An even count, so that the half is a sample itself.
+  const steps = 2 * Math.ceil(len / (2 * SWEEP_STEP_M));
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    if (floor.blockedDisc(x + ox * t, z + oz * t, SWEEP_RADIUS_M)) return t > 0.5 ? 0.5 : 0;
+  }
+  return 1;
+}
+
+/** The share of an offset at which the body stands clear: all, half or none. */
 function roomFor(floor: StaticObstacleGrid, x: number, z: number, ox: number, oz: number): number {
   if (ox === 0 && oz === 0) return 1;
   if (!floor.blockedDisc(x + ox, z + oz, CROWD_BODY_RADIUS_M)) return 1;
@@ -409,23 +439,20 @@ function keepClear(
   let ux = bx + s.ox - nx;
   let uz = bz + s.oz - nz;
   const d = Math.hypot(ux, uz);
+  let turn = 0;
   if (d > EPS) {
     ux /= d;
     uz /= d;
-    if (ux * heading.x + uz * heading.z < -HEAD_ON_DOT) {
-      const push = Math.max(0, SEPARATION_RADIUS_M - d);
-      want.x -= heading.z * push;
-      want.z += heading.x * push;
-      return;
-    }
+    const ahead = -(ux * heading.x + uz * heading.z);
+    turn = Math.min(1, Math.max(0, (ahead - HEAD_ON_BLEND_DOT) / (HEAD_ON_DOT - HEAD_ON_BLEND_DOT)));
+    if (turn > 0 && turn < 1) gain = HEAD_ON_BLEND_GAIN;
   } else {
     ux = lowerId ? 1 : -1;
     uz = 0;
   }
   const goal = shared ? (SEPARATION_RADIUS_M + d) / 2 : SEPARATION_RADIUS_M;
-  const short = goal - ((bx + want.x - nx) * ux + (bz + want.z - nz) * uz);
-  if (short > 0) {
-    want.x += ux * short;
-    want.z += uz * short;
-  }
+  const short = Math.max(0, goal - ((bx + want.x - nx) * ux + (bz + want.z - nz) * uz)) * (1 - turn);
+  const right = Math.max(0, SEPARATION_RADIUS_M - d) * turn;
+  want.x += ux * short - heading.z * right;
+  want.z += uz * short + heading.x * right;
 }
