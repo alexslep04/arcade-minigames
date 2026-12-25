@@ -72,6 +72,10 @@ export const MACHINE_ASSET_ID: Record<MachineId, AssetId> = {
   pinball_blitz: 'cabinet_pinball_blitz',
   air_hockey: 'cabinet_air_hockey',
   centipede_zap: 'cabinet_centipede_zap',
+  skee_roll: 'cabinet_skee_roll',
+  hoop_shot: 'cabinet_hoop_shot',
+  neon_drift: 'cabinet_neon_drift',
+  wire_runner: 'cabinet_wire_runner',
 };
 
 type ScreenUpdater = (dt: number) => void;

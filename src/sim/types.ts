@@ -48,7 +48,11 @@ export type MachineId =
   | 'rhythm_beat'
   | 'pinball_blitz'
   | 'air_hockey'
-  | 'centipede_zap';
+  | 'centipede_zap'
+  | 'skee_roll'
+  | 'hoop_shot'
+  | 'neon_drift'
+  | 'wire_runner';
 
 export type DrinkId =
   | 'espresso'

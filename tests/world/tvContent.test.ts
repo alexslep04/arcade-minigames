@@ -173,9 +173,11 @@ describe('tvContent challenge and records cards', () => {
     expect(lines).toHaveLength(3);
     const names = lines.map(l => l.split(' — ')[0]);
     expect(new Set(names).size).toBe(3);
-    // All house records tie, so the three lowest slots with distinct games win.
+    // The highest house record is shared by most games, so the three lowest slots with distinct ones win.
     const seen: string[] = [];
-    for (const id of state.machineSlotAssignment) {
+    const best = Math.max(...state.cabinetRecords);
+    for (const [slot, id] of state.machineSlotAssignment.entries()) {
+      if (state.cabinetRecords[slot] !== best) continue;
       const name = MACHINES[id].name;
       if (!seen.includes(name)) seen.push(name);
       if (seen.length === 3) break;

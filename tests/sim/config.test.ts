@@ -8,7 +8,9 @@ import {
   MACHINES,
   ALL_MACHINE_IDS,
   CABINETS_PER_MACHINE,
+  EXTRA_CABINET_SLOTS,
   TOTAL_ARCADE_CABINET_SLOTS,
+  MACHINE_SCORE_PROFILES,
   BRICK_BREAKER_CONFIG,
   SPACE_SHOOTER_CONFIG,
   WHACK_A_MOLE_CONFIG,
@@ -106,9 +108,10 @@ describe('sim config', () => {
     });
   });
 
-  it('defines all 20 skill-based arcade machines at $1.00 base cost with 2 cabinets each plus 8 extra copies (48 slots) and 1-life Brick Breaker default', () => {
-    expect(ALL_MACHINE_IDS).toHaveLength(20);
+  it('defines all 24 skill-based arcade machines at $1.00, 2 cabinets each and no extras (48 slots)', () => {
+    expect(ALL_MACHINE_IDS).toHaveLength(24);
     expect(CABINETS_PER_MACHINE).toBe(2);
+    expect(EXTRA_CABINET_SLOTS).toBe(0);
     expect(TOTAL_ARCADE_CABINET_SLOTS).toBe(48);
     expect(ALL_MACHINE_IDS).toEqual([
       'snake',
@@ -131,10 +134,18 @@ describe('sim config', () => {
       'pinball_blitz',
       'air_hockey',
       'centipede_zap',
+      'skee_roll',
+      'hoop_shot',
+      'neon_drift',
+      'wire_runner',
     ]);
     expect(MACHINES.pinball_blitz.name).toBe('Neon Pinball');
     expect(MACHINES.air_hockey.name).toBe('Neon Air Hockey');
     expect(MACHINES.centipede_zap.name).toBe('Centipede Zap');
+    expect(MACHINES.skee_roll.name).toBe('Skee-Roll');
+    expect(MACHINES.hoop_shot.name).toBe('Hoop Shot');
+    expect(MACHINES.neon_drift.name).toBe('Neon Drift');
+    expect(MACHINES.wire_runner.name).toBe('Wire Runner');
     expect(Object.keys(MACHINES)).toEqual([...ALL_MACHINE_IDS]);
     for (const id of ALL_MACHINE_IDS) {
       expect(MACHINES[id].id).toBe(id);
@@ -143,6 +154,15 @@ describe('sim config', () => {
       expect(MACHINES[id].description.length).toBeGreaterThan(0);
     }
     expect(BRICK_BREAKER_CONFIG.lives).toBe(1);
+  });
+
+  it("the new games' score profiles", () => {
+    expect(MACHINE_SCORE_PROFILES.skee_roll).toEqual({ houseRecord: 40, skilledRun: 70 });
+    expect(MACHINE_SCORE_PROFILES.neon_drift).toEqual({ houseRecord: 50, skilledRun: 90 });
+    for (const id of ALL_MACHINE_IDS) {
+      if (id === 'skee_roll' || id === 'neon_drift') continue;
+      expect(MACHINE_SCORE_PROFILES[id], id).toEqual({ houseRecord: 60, skilledRun: 120 });
+    }
   });
 
   it('defines Baccarat and High-Low Dice betting configs', () => {

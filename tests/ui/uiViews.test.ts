@@ -35,6 +35,10 @@ function emptyMachineCounts(): Record<MachineId, number> {
     pinball_blitz: 0,
     air_hockey: 0,
     centipede_zap: 0,
+    skee_roll: 0,
+    hoop_shot: 0,
+    neon_drift: 0,
+    wire_runner: 0,
   };
 }
 

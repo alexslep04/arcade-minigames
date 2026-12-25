@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_MACHINE_IDS, MACHINE_SCORE_PROFILES, TOTAL_ARCADE_CABINET_SLOTS } from '../../src/sim/config';
+import { ALL_MACHINE_IDS, MACHINE_SCORE_PROFILES } from '../../src/sim/config';
 import { createShuffledMachineSlotAssignment } from '../../src/sim/engine';
 import {
   applyRecordScore,
@@ -15,8 +15,12 @@ const seeded = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 21
 
 describe('cabinet records', () => {
   it('starts every slot at its house record', () => {
-    const records = createCabinetRecords(createShuffledMachineSlotAssignment(seeded(3)));
-    expect(records).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(60));
+    const assignment = createShuffledMachineSlotAssignment(seeded(3));
+    const records = createCabinetRecords(assignment);
+    expect(records).toEqual(assignment.map((id) => MACHINE_SCORE_PROFILES[id].houseRecord));
+    expect(records[assignment.indexOf('snake')]).toBe(60);
+    expect(records[assignment.indexOf('skee_roll')]).toBe(40);
+    expect(records[assignment.indexOf('neon_drift')]).toBe(50);
   });
 
   it('rolls NPC session scores between 24 and 95', () => {
@@ -46,6 +50,21 @@ describe('cabinet records', () => {
     }
   });
 
+  it("NPC scores and challenge targets stay under each new game's best run", () => {
+    for (const [id, npcBest, target, bestRun] of [
+      ['skee_roll', 63, 60, 90],
+      ['hoop_shot', 95, 90, Infinity], // no fixed maximum
+      ['neon_drift', 79, 75, 108],
+      ['wire_runner', 95, 90, 150],
+    ] as const) {
+      expect(rollNpcSessionScore(id, () => 0.999999), id).toBe(npcBest);
+      expect(challengeTargetFor(id), id).toBe(target);
+      expect(npcBest, id).toBeLessThan(bestRun);
+      expect(target, id).toBeLessThanOrEqual(bestRun);
+      expect(MACHINE_SCORE_PROFILES[id].skilledRun, id).toBeLessThan(bestRun);
+    }
+  });
+
   it('only copies the records for a strict beat on a valid slot', () => {
     const records = [60, 70];
     for (const [slot, score] of [[0, 60], [0, 60.9], [0, 10], [0, NaN], [-1, 99], [2, 99], [0.5, 99]]) {
@@ -68,15 +87,19 @@ describe('daily challenge', () => {
     const seen = new Set<MachineId>();
     for (let i = 0; i < 500; i++) {
       const challenge = pickDailyChallenge('snake', rng);
-      expect(challenge).toMatchObject({ targetScore: 90, awarded: false });
+      expect(challenge).toMatchObject({
+        targetScore: challengeTargetFor(challenge.machineId),
+        awarded: false,
+      });
       seen.add(challenge.machineId);
     }
     expect(seen.has('snake')).toBe(false);
-    expect(seen.size).toBe(19);
+    expect(seen.size).toBe(23);
   });
 
   it('clamps an out-of-range roll', () => {
-    expect(pickDailyChallenge(null, () => 1).machineId).toBe(ALL_MACHINE_IDS[19]);
+    expect(pickDailyChallenge(null, () => 1).machineId).toBe(ALL_MACHINE_IDS[23]);
+    expect(ALL_MACHINE_IDS[23]).toBe('wire_runner');
   });
 
   it('describes the challenge', () => {

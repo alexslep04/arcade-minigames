@@ -248,11 +248,15 @@ export const ALL_MACHINE_IDS: readonly MachineId[] = [
   'pinball_blitz',
   'air_hockey',
   'centipede_zap',
+  'skee_roll',
+  'hoop_shot',
+  'neon_drift',
+  'wire_runner',
 ] as const;
 
 export const CABINETS_PER_MACHINE = 2;
-/** Extra cabinets, each a third copy of a distinct game drawn per run. */
-export const EXTRA_CABINET_SLOTS = 8;
+/** Kept at 0: every game has exactly two cabinets (V4C). */
+export const EXTRA_CABINET_SLOTS = 0;
 export const TOTAL_ARCADE_CABINET_SLOTS =
   ALL_MACHINE_IDS.length * CABINETS_PER_MACHINE + EXTRA_CABINET_SLOTS;
 
@@ -263,10 +267,15 @@ export interface MachineScoreProfile {
   skilledRun: number;
 }
 
-// All games were tuned to ~60-140 base tickets per skilled run; retune per game after playtest.
-export const MACHINE_SCORE_PROFILES = Object.fromEntries(
-  ALL_MACHINE_IDS.map((id) => [id, { houseRecord: 60, skilledRun: 120 }]),
-) as Record<MachineId, MachineScoreProfile>;
+// Most games were tuned to ~60-140 base tickets per skilled run; retune per game after playtest.
+// Skee-Roll (90) and Neon Drift (108) cap a perfect run, so theirs sit lower.
+export const MACHINE_SCORE_PROFILES: Record<MachineId, MachineScoreProfile> = {
+  ...(Object.fromEntries(
+    ALL_MACHINE_IDS.map((id) => [id, { houseRecord: 60, skilledRun: 120 }]),
+  ) as Record<MachineId, MachineScoreProfile>),
+  skee_roll: { houseRecord: 40, skilledRun: 70 },
+  neon_drift: { houseRecord: 50, skilledRun: 90 },
+};
 
 export interface MachineConfig {
   id: MachineId;
@@ -415,6 +424,34 @@ export const MACHINES: Record<MachineId, MachineConfig> = {
     baseCostCents: 100,
     description:
       'Blast winding neon centipedes and mushroom fields with 1 life.',
+  },
+  skee_roll: {
+    id: 'skee_roll',
+    name: 'Skee-Roll',
+    baseCostCents: 100,
+    description:
+      'Time the power meter and aim nine balls up the ramp. Rings score 10–100; tickets are your score ÷ 10.',
+  },
+  hoop_shot: {
+    id: 'hoop_shot',
+    name: 'Hoop Shot',
+    baseCostCents: 100,
+    description:
+      '45 seconds of free throws on a power meter. 3 tickets a basket, +5 for every 5 in a row; the hoop slides after 10.',
+  },
+  neon_drift: {
+    id: 'neon_drift',
+    name: 'Neon Drift',
+    baseCostCents: 100,
+    description:
+      'Top-down neon racer. Three laps against the clock: 20 tickets a lap, +2 per clean drift. Crashes cost time.',
+  },
+  wire_runner: {
+    id: 'wire_runner',
+    name: 'Wire Runner',
+    baseCostCents: 100,
+    description:
+      "Steer a spark through a twisting circuit. One touch and it's over; 15 tickets per level cleared.",
   },
 };
 

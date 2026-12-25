@@ -18,9 +18,11 @@ import { CrossyLaneMinigame } from './minigames/crossyLane';
 import { DiceView } from './minigames/diceView';
 import { DinoRunnerMinigame } from './minigames/dinoRunner';
 import { FlappyNeonMinigame } from './minigames/flappyNeon';
+import { HoopShotMinigame } from './minigames/hoopShot';
 import { LaserDodgeMinigame } from './minigames/laserDodge';
 import { MemoryMatrixMinigame } from './minigames/memoryMatrix';
 import { MissileCommandMinigame } from './minigames/missileCommand';
+import { NeonDriftMinigame } from './minigames/neonDrift';
 import { PacMazeMinigame } from './minigames/pacMaze';
 import { PickpocketMinigame } from './minigames/pickpocket';
 import { PinballBlitzMinigame } from './minigames/pinballBlitz';
@@ -28,6 +30,7 @@ import { PongBlitzMinigame } from './minigames/pongBlitz';
 import { ReactionRushMinigame } from './minigames/reactionRush';
 import { RhythmBeatMinigame } from './minigames/rhythmBeat';
 import { RouletteView } from './minigames/rouletteView';
+import { SkeeRollMinigame } from './minigames/skeeRoll';
 import { SlotsView } from './minigames/slotsView';
 import { SnakeMinigame } from './minigames/snake';
 import { SpaceShooterMinigame } from './minigames/spaceShooter';
@@ -35,6 +38,7 @@ import { StackAttackMinigame } from './minigames/stackAttack';
 import { TargetGalleryMinigame } from './minigames/targetGallery';
 import type { ArcadeMinigame, MinigameResult } from './minigames/types';
 import { WhackAMoleMinigame } from './minigames/whackAMole';
+import { WireRunnerMinigame } from './minigames/wireRunner';
 import {
   CLAW_MACHINE_TICKET_COST,
   CLAW_PLUSHIE_REFUND,
@@ -305,6 +309,10 @@ const MINIGAME_FACTORIES: Record<MachineId, MinigameFactory> = {
   pinball_blitz: (sound, onComplete) => new PinballBlitzMinigame(sound, onComplete),
   air_hockey: (sound, onComplete) => new AirHockeyMinigame(sound, onComplete),
   centipede_zap: (sound, onComplete) => new CentipedeZapMinigame(sound, onComplete),
+  skee_roll: (sound, onComplete) => new SkeeRollMinigame(sound, onComplete),
+  hoop_shot: (sound, onComplete) => new HoopShotMinigame(sound, onComplete),
+  neon_drift: (sound, onComplete) => new NeonDriftMinigame(sound, onComplete),
+  wire_runner: (sound, onComplete) => new WireRunnerMinigame(sound, onComplete),
 };
 
 function createMinigame(

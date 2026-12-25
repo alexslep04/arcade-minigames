@@ -167,8 +167,8 @@ describe('out-of-order cabinet screens', () => {
   });
 });
 
-/** The V4C cabinets, listed by asset id because they are built before their games are registered. */
-const V4C_CABINETS: AssetId[] = ['cabinet_skee_roll', 'cabinet_hoop_shot', 'cabinet_neon_drift', 'cabinet_wire_runner'];
+const V4C_CABINETS: AssetId[] = (['skee_roll', 'hoop_shot', 'neon_drift', 'wire_runner'] as const)
+  .map((id) => MACHINE_ASSET_ID[id]);
 
 describe('V4C attract screens', () => {
   it.each(V4C_CABINETS)('%s has a live attract screen that redraws at most 20 times a second', async (id) => {

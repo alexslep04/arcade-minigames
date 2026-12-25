@@ -69,7 +69,6 @@ import {
   standBlackjack,
 } from './blackjack';
 import {
-  EXTRA_CABINET_SLOTS,
   ALL_MACHINE_IDS,
   BACCARAT_CONFIG,
   DAILY_CHALLENGE_REWARD_TICKETS,
@@ -148,17 +147,19 @@ export function floorToHalfDollar(cents: number): number {
   return Math.floor(cents / 50) * 50;
 }
 
+/**
+ * Draws the slot assignment throws away. Up to V4B each one picked a third copy
+ * of a game; keeping the count leaves every later seeded roll in its place.
+ */
+const RETIRED_EXTRA_CABINET_DRAWS = 8;
+
+/** Two cabinets of every game, shuffled over the slots. */
 export function createShuffledMachineSlotAssignment(
   rng: () => number = Math.random,
 ): MachineId[] {
   const roll = (n: number) => Math.max(0, Math.min(n - 1, Math.floor(rng() * n)));
-  // Distinct games get a third cabinet: draw each from the remaining ids.
-  const pool: MachineId[] = [...ALL_MACHINE_IDS];
-  const extras = Array.from(
-    { length: EXTRA_CABINET_SLOTS },
-    () => pool.splice(roll(pool.length), 1)[0],
-  );
-  const slots: MachineId[] = [...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS, ...extras];
+  for (let i = 0; i < RETIRED_EXTRA_CABINET_DRAWS; i++) rng();
+  const slots: MachineId[] = [...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS];
   for (let i = slots.length - 1; i > 0; i--) {
     const j = roll(i + 1);
     const tmp = slots[i];
@@ -196,6 +197,10 @@ function createEmptyMachineRecord(): Record<MachineId, number> {
     pinball_blitz: 0,
     air_hockey: 0,
     centipede_zap: 0,
+    skee_roll: 0,
+    hoop_shot: 0,
+    neon_drift: 0,
+    wire_runner: 0,
   };
 }
 
