@@ -77,8 +77,8 @@ export interface HudUpdateOptions {
   holdProgress?: number;
   showCrosshair?: boolean;
   cashOverrideCents?: number;
-  /** False in views that show the cash themselves; defaults to true. */
-  showToolbar?: boolean;
+  /** Casino views move the toolbar out from under their dock; defaults to 'bottom'. */
+  toolbarPosition?: 'bottom' | 'top-left';
   stamina?: StaminaState;
   showStamina?: boolean;
   espressoActive?: boolean;
@@ -568,11 +568,11 @@ export class HudView {
 
   private updateToolbar(state: GameState, playerId: PlayerId, options?: HudUpdateOptions): void {
     const view = buildToolbarView(state, playerId, options?.cashOverrideCents);
-    const show = options?.showToolbar ?? true;
-    const signature = `${show}|${view.cash}|${view.tickets}|${view.quotaMet}|${view.held}`;
+    const casino = options?.toolbarPosition === 'top-left';
+    const signature = `${casino}|${view.cash}|${view.tickets}|${view.quotaMet}|${view.held}`;
     if (signature === this.lastToolbarSignature) return;
     this.lastToolbarSignature = signature;
-    this.toolbarEl?.classList.toggle('is-hidden', !show);
+    this.toolbarEl?.classList.toggle('hud-toolbar--casino', casino);
     this.ticketsSegmentEl?.classList.toggle('hud-tickets--met', view.quotaMet);
     const write = (el: HTMLSpanElement | null, text: string) => {
       if (el && el.textContent !== text) el.textContent = text;

@@ -670,12 +670,27 @@ describe('HudView toolbar', () => {
     hud.unmount();
   });
 
-  it('can be hidden for views that show cash themselves', () => {
+  it('moves to the top left for casino views and back again', () => {
     const { hud, state, byClass } = mounted();
-    hud.update(state, LOCAL_PLAYER_ID, null, false, { showToolbar: false });
-    expect(byClass('hud-toolbar').classList.contains('is-hidden')).toBe(true);
+    const classes = () => byClass('hud-toolbar').classList;
+    hud.update(state, LOCAL_PLAYER_ID, null, false, { toolbarPosition: 'top-left' });
+    expect(classes().contains('hud-toolbar--casino')).toBe(true);
+    expect(classes().contains('is-hidden')).toBe(false);
     hud.update(state, LOCAL_PLAYER_ID, null);
-    expect(byClass('hud-toolbar').classList.contains('is-hidden')).toBe(false);
+    expect(classes().contains('hud-toolbar--casino')).toBe(false);
+    hud.unmount();
+  });
+
+  it('keeps writing the values, masked cash included, in the casino position', () => {
+    const { hud, state, byClass } = mounted();
+    const options = { toolbarPosition: 'top-left' as const, cashOverrideCents: 900 };
+    hud.update(state, LOCAL_PLAYER_ID, null, false, options);
+    expect(byClass('hud-cash-value').textContent).toBe('$9.00');
+    expect(byClass('hud-tickets-value').textContent).toBe('340 / 500');
+    expect(byClass('hud-held-value').textContent).toBe('Nothing');
+    hud.update({ ...state, tickets: 360 }, LOCAL_PLAYER_ID, null, false, { toolbarPosition: 'top-left' });
+    expect(byClass('hud-cash-value').textContent).toBe('$12.50');
+    expect(byClass('hud-tickets-value').textContent).toBe('360 / 500');
     hud.unmount();
   });
 });

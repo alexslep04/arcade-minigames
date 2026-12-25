@@ -93,6 +93,38 @@ body {
   border-left: 1px solid var(--ptw-border);
 }
 
+/*
+ * Casino views: a narrow column under the jobs, outfit and WANTED pills
+ * (which end by y=112), left of the slots cabinet.
+ */
+.hud-toolbar--casino {
+  top: 124px;
+  bottom: auto;
+  left: 16px;
+  transform: none;
+  flex-direction: column;
+  width: 214px;
+  height: auto;
+  white-space: normal;
+}
+
+.hud-toolbar--casino .hud-toolbar-segment {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  padding: 5px 10px;
+}
+
+.hud-toolbar--casino .hud-toolbar-segment + .hud-toolbar-segment {
+  border-left: none;
+  border-top: 1px solid var(--ptw-border);
+}
+
+.hud-toolbar--casino .hud-value {
+  margin-left: auto;
+  text-align: right;
+}
+
 .hud-label {
   font-size: 11px;
   font-weight: 700;
