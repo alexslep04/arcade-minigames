@@ -18,6 +18,7 @@ import {
   createCustomerNavigationGraph,
   createGuardNavigationGraph,
   isGuardOpenableDoor,
+  SPAWN_POS,
 } from '../../src/world/scene';
 import { createInitialState } from '../../src/sim/engine';
 import { createMock2dDocument } from './mock2d';
@@ -29,6 +30,10 @@ const graph = [
   { x: 3, z: 0, neighbors: [0, 2] },
   { x: 3, z: 30, neighbors: [1] },
 ];
+/** Moves every guard but the first far off the fixture, facing away from it. */
+function parkOthers(guards: SecurityGuardManager) {
+  guards.getAgents().slice(1).forEach((g, i) => Object.assign(g, { x: 1000 + i * 10, z: -1000 }));
+}
 async function setup() {
   const world = new InteractableManager();
   const caught = vi.fn();
@@ -39,19 +44,20 @@ async function setup() {
 
 it('patrols past clean outfits and scales with shift', async () => {
   const { guards, guard, caught } = await setup();
-  expect(guards.getAgents()).toHaveLength(2);
+  expect(guards.getAgents()).toHaveLength(3);
   guards.update(.1, eye(1), false);
   expect(guard.mode).toBe('patrolling');
   expect(guard.x).toBeGreaterThan(0);
   expect(caught).not.toHaveBeenCalled();
   guards.reset(5);
-  expect(guards.getAgents()).toHaveLength(3);
+  expect(guards.getAgents()).toHaveLength(4);
   guards.dispose();
   expect(guards.getAgents()).toHaveLength(0);
 });
 
 it('sprints indefinitely, catches once and stops on clearance', async () => {
   const { guards, guard, caught } = await setup();
+  parkOthers(guards);
   for (let i = 0; i < 150; i++) guards.update(.1, eye(guard.z + 9), true);
   expect(guard.z).toBeCloseTo(90); // 150 x 0.1 s at 6.0 m/s
   guards.update(.1, eye(guard.z + 1), true);
@@ -488,11 +494,11 @@ describe('V3A guards: speed constants and door opening', () => {
       { x: 4, z: 0, neighbors: [0, 3] },
       { x: 4, z: 6, neighbors: [2, 1] },
     ], world, vi.fn(), undefined, doors, () => 0);
-    const [guard, other] = guards.getAgents() as readonly { x: number; z: number; mode: string }[];
+    const [guard, ...others] = guards.getAgents() as readonly { x: number; z: number; mode: string }[];
     Object.assign(guard, { x: 0, z: 0 });
-    Object.assign(other, { x: 1000, z: -1000 });
+    parkOthers(guards);
     guards.alert({ x: 0, z: 6 });
-    Object.assign(other, { mode: 'patrolling', lastKnownPlayerPos: null });
+    for (const other of others) Object.assign(other, { mode: 'patrolling', lastKnownPlayerPos: null });
     const run = (seconds: number) => {
       const trace: { t: number; x: number; z: number; mode: string }[] = [];
       const end = t + seconds;
@@ -972,5 +978,47 @@ describe('V3A guards: speed constants and door opening', () => {
         mockDoc.restore();
       }
     }, SLOW);
+  });
+});
+
+describe('V3C one more guard (Task 5)', () => {
+  const nodes = createGuardNavigationGraph();
+  const openWorld = () => new InteractableManager();
+  const create = async (rng: () => number = () => 0) => {
+    const scene = new THREE.Scene();
+    const guards = await SecurityGuardManager.create(scene, assets, nodes, openWorld(), vi.fn(),
+      undefined, undefined, rng);
+    return { guards, scene };
+  };
+
+  it('has 3 guards in shifts 1–4 and 4 from shift 5', async () => {
+    const { guards, scene } = await create();
+    expect(scene.children).toHaveLength(4);
+    for (const [shiftNumber, count] of [[1, 3], [2, 3], [4, 3], [5, 4], [9, 4], [1, 3]]) {
+      guards.reset(shiftNumber);
+      expect(guards.getAgents(), `shift ${shiftNumber}`).toHaveLength(count);
+      expect(scene.children.filter(mesh => mesh.visible), `shift ${shiftNumber}`).toHaveLength(count);
+    }
+    guards.dispose();
+    expect(scene.children).toHaveLength(0);
+  });
+
+  it('starts guards on distinct nodes at least 8 m apart, none within 8 m of the player spawn', async () => {
+    const { guards } = await create();
+    const other = await create(() => 0.999);
+    for (const shiftNumber of [1, 5]) {
+      guards.reset(shiftNumber);
+      other.guards.reset(shiftNumber);
+      const starts = guards.getAgents().map(({ x, z }) => ({ x, z }));
+      // Deterministic: the rng only picks patrol destinations.
+      expect(other.guards.getAgents().map(({ x, z }) => ({ x, z }))).toEqual(starts);
+      starts.forEach((a, i) => {
+        expect(nodes.some(n => n.x === a.x && n.z === a.z), `guard ${i} on a node`).toBe(true);
+        expect(Math.hypot(a.x - SPAWN_POS.x, a.z - SPAWN_POS.z), `guard ${i} and spawn`).toBeGreaterThanOrEqual(8);
+        // The closet and employee room lie behind the North wall.
+        expect(a.z, `guard ${i} outside the staff rooms`).toBeGreaterThan(-23);
+        for (const b of starts.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(8);
+      });
+    }
   });
 });

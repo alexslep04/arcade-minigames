@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
+import { EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
 import type { DoorInteractableId, InteractableManager } from './interactables';
+import { MAINTENANCE_CLOSET_BOUNDS } from './maintenanceCloset';
 import type { WaypointXZ } from './npcs';
+import { SPAWN_POS } from './scene';
 import { ESCORT_FOLLOW_DISTANCE_M } from '../stealthFlow';
 
 export const GUARD_PATROL_SPEED_MPS = 1.8;
@@ -26,6 +29,10 @@ export const GUARD_DOOR_AVOID_SECONDS = 5;
  * rather than at a far nav node whose edge happens to cross the doorway.
  */
 const GUARD_DOOR_LOOKAHEAD_M = 1.0;
+/** Guards on duty: three in shifts 1-4, four from shift 5. */
+const guardCount = (shift: number) => shift >= 5 ? 4 : 3;
+/** Guards start at least this far from each other and from the player's spawn. */
+const GUARD_START_SPACING_M = 8;
 
 /** Which doors guards may open, and how. Stall doors are never openable. */
 export interface GuardDoorControl {
@@ -59,6 +66,11 @@ function distance(a: WaypointXZ, b: WaypointXZ) {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
 
+function inStaffRoom({ x, z }: WaypointXZ) {
+  return [MAINTENANCE_CLOSET_BOUNDS, EMPLOYEE_ROOM_BOUNDS]
+    .some(room => x >= room.minX && x <= room.maxX && z >= room.minZ && z <= room.maxZ);
+}
+
 export class SecurityGuardManager {
   private guards: Guard[] = [];
   private caught = false;
@@ -87,7 +99,7 @@ export class SecurityGuardManager {
     graph: readonly WaypointXZ[], world: InteractableManager,
     onCatchPlayer: (id: string) => void, onPursuit?: (id: string) => void,
     doors?: GuardDoorControl, rng: () => number = () => Math.random()) {
-    const meshes = await Promise.all(Array.from({ length: 3 },
+    const meshes = await Promise.all(Array.from({ length: guardCount(Infinity) },
       () => assets.instantiate('security_guard_npc')));
     scene.add(...meshes);
     const manager = new SecurityGuardManager(meshes, graph, world, onCatchPlayer, onPursuit, doors, rng);
@@ -101,15 +113,18 @@ export class SecurityGuardManager {
     this.escortId = null;
     this.distanceCache = null;
     this.guards = [];
-    const count = shift >= 5 ? 3 : 2;
+    const count = guardCount(shift);
     this.meshes.forEach((mesh, i) => {
       mesh.visible = i < count;
       if (!mesh.visible) return;
       const start = Math.floor(i * this.graph.length / count);
       const candidates = [...this.graph.slice(start), ...this.graph.slice(0, start)];
-      const { x, z } = candidates.find(node =>
-        node.neighbors?.some(j => this.canWalk(node, this.graph[j])))
-        ?? candidates[0] ?? { x: 0, z: 0 };
+      const walkable = candidates.filter(node =>
+        node.neighbors?.some(j => this.canWalk(node, this.graph[j])));
+      // From this guard's share of the graph, the first node with room to start.
+      const { x, z } = walkable.find(node => !inStaffRoom(node) &&
+        [SPAWN_POS, ...this.guards].every(other => distance(node, other) >= GUARD_START_SPACING_M))
+        ?? walkable[0] ?? candidates[0] ?? { x: 0, z: 0 };
       this.guards.push({ id: 'guard_' + i, x, z, yaw: 0, mode: 'patrolling',
         lastKnownPlayerPos: null, path: [], pathGoal: null, searchRemaining: 0, retry: 0,
         doorWait: 0, doorsOpened: new Map(), doorFirstOpen: null, doorsAvoided: new Map() });

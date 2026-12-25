@@ -438,7 +438,7 @@ const SPRINT_SPEED = 7.6;
 const JUMP_VELOCITY = 5.8;
 const GRAVITY = -16.0;
 const MAX_PITCH_RAD = THREE.MathUtils.degToRad(80);
-const SPAWN_POS = new THREE.Vector3(-1, 0, -21.0);
+export const SPAWN_POS = new THREE.Vector3(-1, 0, -21.0);
 const SPAWN_YAW = Math.PI;
 
 function createRetroCarpetTexture(): THREE.CanvasTexture {
@@ -3506,6 +3506,20 @@ export class ArcadeWorld {
       this.physics.setColliderEnabled(entry.collider, false);
     }
     return true;
+  }
+
+  /**
+   * A new shift or a restart shuts the closet and employee room, whoever was
+   * holding them. The player is back at spawn, so no swing needs to be waited out.
+   */
+  closeStaffDoors(): void {
+    for (const [id, doorway] of Object.entries(OUTER_DOORWAYS)) {
+      const entry = this.doors.get(id as OuterDoorId);
+      if (!entry || !doorway.staffOnly) continue;
+      entry.isOpen = entry.playerOpen = entry.guardOpened = entry.guardInSwing = false;
+      entry.currentAngle = entry.pivot.rotation.y = entry.closedAngle;
+      this.physics.setColliderEnabled(entry.collider, true);
+    }
   }
 
   /** NPC stall use: opens or closes a stall door and sets its occupied lock. */

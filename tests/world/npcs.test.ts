@@ -535,8 +535,8 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
 });
 
 describe('NpcManager', () => {
-  it('spawns 26 uniquely tinted customer NPCs across the expanded nav graph, animates Loan Shark, vacates player cabinet slot, and disposes cleanly', async () => {
-    expect(CUSTOMER_NPC_COUNT).toBe(26);
+  it('spawns 30 uniquely tinted customer NPCs across the expanded nav graph, animates Loan Shark, vacates player cabinet slot, and disposes cleanly', async () => {
+    expect(CUSTOMER_NPC_COUNT).toBe(30);
     const scene = new THREE.Scene();
     const assets = new AssetRegistry();
     const waypoints = createArcadeNavigationGraph();
@@ -561,9 +561,9 @@ describe('NpcManager', () => {
     );
 
     const agents = manager.getAgents();
-    expect(agents).toHaveLength(26);
-    // 1 loanShark + 26 customer NPCs in scene
-    expect(scene.children).toHaveLength(27);
+    expect(agents).toHaveLength(30);
+    // 1 loanShark + 30 customer NPCs in scene
+    expect(scene.children).toHaveLength(31);
 
     // Verify customer NPCs have distinct shirt material instances and unique tints
     const customerObjects = scene.children.filter((obj) => obj !== loanShark);
@@ -578,7 +578,7 @@ describe('NpcManager', () => {
         }
       });
     }
-    expect(shirtMaterials.size).toBe(26);
+    expect(shirtMaterials.size).toBe(30);
     // Customer 0 takes palette entry 0: torso and both cap pieces recoloured.
     const first = customerObjects[0];
     const torso = first.getObjectByName('torso') as THREE.Mesh;
@@ -664,7 +664,7 @@ describe('NpcManager', () => {
     }));
 
     const manager = await NpcManager.create(scene, assets, waypoints, anchors, null);
-    expect(manager.getAgents()).toHaveLength(26);
+    expect(manager.getAgents()).toHaveLength(30);
     manager.update(0.05, null);
     manager.dispose();
     expect(scene.children).toHaveLength(0);
@@ -1523,7 +1523,7 @@ describe('V3B2 witness reporters (Task 5)', () => {
   });
 });
 
-describe('V3B2 bar visits and 26 customers (Task 9)', () => {
+describe('V3B2 bar visits and 30 customers (Task 9)', () => {
   const graph = () => createCustomerNavigationGraph();
   const BAR: CasinoSeatSpot[] = [
     ...barStoolSeatSpots(TOKEN_TAP_BAR_LAYOUT.stoolX, TOKEN_TAP_BAR_LAYOUT.stoolZPositions),
@@ -1647,23 +1647,59 @@ describe('V3B2 bar visits and 26 customers (Task 9)', () => {
     expect(gambler.stateTimer).toBeGreaterThan(59.9);
   });
 
-  it('26 customers spawn', async () => {
-    expect(CUSTOMER_NPC_COUNT).toBe(26);
+  const seeded = (seed: number) => () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+
+  it('spawns 30 customers with no two on one spot', async () => {
+    expect(CUSTOMER_NPC_COUNT).toBe(30);
     const scene = new THREE.Scene();
-    let seed = 7;
-    const rng = () => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed / 2147483648;
-    };
-    const nodes = graph();
-    const manager = await NpcManager.create(scene, new AssetRegistry(), nodes, [], null, rng);
+    const manager = await NpcManager.create(scene, new AssetRegistry(), graph(), [], null, seeded(7));
     const agents = manager.getAgents();
-    expect(agents).toHaveLength(26);
-    expect(new Set(agents.map(a => a.id)).size).toBe(26);
-    expect(scene.children).toHaveLength(26);
+    expect(agents).toHaveLength(30);
+    expect(new Set(agents.map(a => a.id)).size).toBe(30);
+    expect(new Set(agents.map(a => `${a.x},${a.z}`)).size).toBe(30);
+    expect(scene.children).toHaveLength(30);
     manager.dispose();
     expect(scene.children).toHaveLength(0);
   });
+
+  it('30 customers still leave a free cabinet and stall', async () => {
+    const world = createArcadeNavigationGraph();
+    // Stand-ins for the 46 cabinets: one spot each, spread over the arcade nodes.
+    const cabinets = Array.from({ length: 46 }, (_, i) => ({ slotId: `cabinet_${i}`, machineId: 'pong',
+      position: new THREE.Vector3(world[i % world.length].x, 0, world[i % world.length].z), facingYaw: 0 }),
+    ) as unknown as CabinetAnchor[];
+    // Bar and lounge seats are left out on purpose: only customers sit there, and
+    // all eight already filled at times with 26 customers.
+    const fewest = { cabinet: Infinity, stall: Infinity };
+    for (const seed of [1, 7, 42]) {
+      const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), graph(), cabinets, null,
+        seeded(seed));
+      const stalls = new StallOccupancy();
+      const open = new Set<StallDoorId>();
+      const restroom = {
+        occupancy: stalls,
+        canCloseStall: () => true,
+        setStallDoor: (id: StallDoorId, isOpen: boolean) => { if (isOpen) open.add(id); else open.delete(id); },
+        isStallDoorOpen: (id: StallDoorId) => open.has(id),
+        stallDoorCenter: (id: StallDoorId) => STALL_DOOR_CENTERS[id],
+      };
+      const casino = barCtx();
+      // Twenty simulated minutes at 10 Hz.
+      for (let tick = 0; tick < 12000; tick++) {
+        manager.update(0.1, null, restroom, casino);
+        const claimed = new Set(manager.getAgents().map(a => a.targetSlotId).filter(id => id !== null));
+        fewest.cabinet = Math.min(fewest.cabinet, cabinets.length - claimed.size);
+        fewest.stall = Math.min(fewest.stall,
+          ALL_STALL_DOOR_IDS.filter(id => stalls.holderOf(id) === null).length);
+      }
+      manager.dispose();
+    }
+    expect(fewest.cabinet).toBeGreaterThanOrEqual(1);
+    expect(fewest.stall).toBeGreaterThanOrEqual(1);
+  }, 60000);
 
   it('NpcManager: couch sitters lounge low with arms at rest; stool sitters perch high facing the counter', async () => {
     const nodes = graph();

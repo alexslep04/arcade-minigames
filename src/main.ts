@@ -1705,6 +1705,8 @@ async function bootstrap(): Promise<void> {
     sound.playUiClick();
     applyAction({ type: 'NEXT_SHIFT' });
     npcPockets.clear();
+    // Before the guards reset, so their start nodes never depend on a door left open.
+    world?.closeStaffDoors();
     guards?.reset(state.shift);
     void syncDailyCabinetLayout();
     blackjackTable3d?.syncState(
@@ -1771,6 +1773,7 @@ async function bootstrap(): Promise<void> {
     hud.clearToasts();
     applyAction({ type: 'START_RUN' });
     npcPockets.clear();
+    world?.closeStaffDoors();
     guards?.reset(state.shift);
     void syncDailyCabinetLayout();
     blackjackTable3d?.syncState(

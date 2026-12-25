@@ -104,6 +104,31 @@ describe('closet and employee room doors (V3C)', () => {
     }
   }));
 
+  it('both close at a new shift, whoever was holding them; restroom doors keep their state', () =>
+    withArcade((arcade) => {
+      const { world, doors, physics } = arcade;
+      world.toggleDoor('restroom_door');
+      // Held by the player's choice on one, by a guard on the other, and a guard in each swing.
+      world.toggleDoor('closet_door');
+      world.openDoorForGuard('employee_door');
+      world.updateOuterDoorTraffic([], FAR, ROOMS.map(({ b }) => ({ x: doorX(b), z: b.maxZ - 1 })));
+      settle(arcade);
+
+      world.closeStaffDoors();
+      for (const { id } of ROOMS) {
+        const door = doors.get(id);
+        expect(world.isDoorOpen(id), id).toBe(false);
+        expect(physics.setColliderEnabled).toHaveBeenCalledWith(door.collider, true);
+        expect([door.playerOpen, door.guardOpened, door.guardInSwing], id).toEqual([false, false, false]);
+        expect([door.currentAngle, door.pivot.rotation.y], id).toEqual([door.closedAngle, door.closedAngle]);
+      }
+      expect(world.isDoorOpen('restroom_door')).toBe(true);
+      world.updateOuterDoorTraffic([], FAR, []);
+      for (const { id } of ROOMS) expect(world.isDoorOpen(id), `${id} stays closed`).toBe(false);
+      // One press opens it again.
+      for (const { id } of ROOMS) expect(world.toggleDoor(id), id).toBe(true);
+    }));
+
   it('customers never open them and never enter', () => withArcade(({ world, physics }) => {
     // Every reporter wait point, the doorways themselves and a step either side.
     const agents = [

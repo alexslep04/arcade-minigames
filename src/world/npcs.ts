@@ -98,7 +98,7 @@ export interface NpcAgentState {
   animPhase: number;
 }
 
-export const CUSTOMER_NPC_COUNT = 26;
+export const CUSTOMER_NPC_COUNT = 30;
 /** Spec 4.8: chance a customer picking its next destination heads for a free bar or lounge seat. */
 export const BAR_VISIT_CHANCE = 0.25;
 /** Token Tap bar stools and lounge couch seats; every other spot is a casino spot. */
