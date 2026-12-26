@@ -12,8 +12,8 @@ vi.mock('three', () => {
 const DEZ_BOOTH_X = -27;
 
 describe('scavenge spot candidate list', () => {
-  it('has 24 spots whose zones match SCAVENGE_SPOT_ZONES', () => {
-    expect(SCAVENGE_SPOTS).toHaveLength(24);
+  it('has 25 spots whose zones match SCAVENGE_SPOT_ZONES', () => {
+    expect(SCAVENGE_SPOTS).toHaveLength(25);
     expect(SCAVENGE_SPOTS.map((s) => s.zone)).toEqual(SCAVENGE_SPOT_ZONES);
     for (const { where } of SCAVENGE_SPOTS) expect(where).toMatch(/^(under|by|beside|behind|between) (the|a) /);
   });

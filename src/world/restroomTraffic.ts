@@ -3,12 +3,21 @@
  * and stall-visit rolls. No three.js, no DOM.
  */
 
-export type StallDoorId = `${'' | 'south_'}stall_door_${0 | 1 | 2 | 3 | 4}`;
+import type { AnnexId } from './stallLayout';
+
+export type StallDoorId = `${'' | 'south_'}stall_door_${0 | 1 | 2 | 3 | 4}` | `casino_stall_door_${0 | 1 | 2}`;
 
 export const ALL_STALL_DOOR_IDS: readonly StallDoorId[] = [
   'stall_door_0', 'stall_door_1', 'stall_door_2', 'stall_door_3', 'stall_door_4',
   'south_stall_door_0', 'south_stall_door_1', 'south_stall_door_2', 'south_stall_door_3', 'south_stall_door_4',
+  'casino_stall_door_0', 'casino_stall_door_1', 'casino_stall_door_2',
 ];
+
+/** The annex a customers' stall is in. */
+export function annexOf(id: StallDoorId): AnnexId {
+  if (id.startsWith('casino_')) return 'casino';
+  return id.startsWith('south_') ? 'south' : 'west';
+}
 
 /** Chance per destination pick that a customer heads for a stall. */
 export const RESTROOM_VISIT_CHANCE = 0.12;
@@ -68,8 +77,11 @@ export class StallOccupancy {
       !this.outOfOrder.has(id));
   }
 
-  pickFree(rng: () => number): StallDoorId | null {
-    const free = this.freeStalls();
+  /** One draw over the free stalls: those in `annex` if it has any, else all of them. */
+  pickFree(rng: () => number, annex?: AnnexId): StallDoorId | null {
+    const all = this.freeStalls();
+    const there = all.filter((id) => annexOf(id) === annex);
+    const free = there.length > 0 ? there : all;
     if (free.length === 0) return null;
     return free[Math.min(free.length - 1, Math.floor(rng() * free.length))];
   }

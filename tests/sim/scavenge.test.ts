@@ -59,10 +59,11 @@ const WALLETS: Wallet[] = [
 ];
 
 describe('generateScavenge', () => {
-  it('has 24 candidate spots by zone', () => {
+  it('has 25 candidate spots by zone', () => {
     const zones: ScavengeZone[] = ['lobby', 'hall', 'west', 'snack', 'bar', 'restroom', 'casino'];
     const counts = [4, 4, 4, 3, 4, 3, 2];
-    expect(SCAVENGE_SPOT_ZONES).toEqual(zones.flatMap((z, i) => Array(counts[i]).fill(z)));
+    // The casino restroom's (V4E) comes last.
+    expect(SCAVENGE_SPOT_ZONES).toEqual([...zones.flatMap((z, i) => Array(counts[i]).fill(z)), 'restroom']);
   });
 
   it('activates 8 distinct spots covering all 7 zones', () => {

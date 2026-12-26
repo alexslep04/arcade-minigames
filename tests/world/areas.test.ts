@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pocketAreaAt, RESTROOM_AREAS } from '../../src/world/areas';
 import { RESTROOM_ANNEX_BOUNDS, SOUTH_RESTROOM_ANNEX_BOUNDS } from '../../src/world/scene';
+import { CASINO_RESTROOM_BOUNDS } from '../../src/world/stallLayout';
 
 describe('pocketAreaAt', () => {
   it.each([
@@ -12,7 +13,7 @@ describe('pocketAreaAt', () => {
 
   it('keeps restroom rectangles in step with the scene annexes', () => {
     expect(RESTROOM_AREAS).toEqual(
-      [RESTROOM_ANNEX_BOUNDS, SOUTH_RESTROOM_ANNEX_BOUNDS].map(
+      [RESTROOM_ANNEX_BOUNDS, SOUTH_RESTROOM_ANNEX_BOUNDS, CASINO_RESTROOM_BOUNDS].map(
         ({ minX, maxX, minZ, maxZ }) => ({ minX, maxX, minZ, maxZ }),
       ),
     );

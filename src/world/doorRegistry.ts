@@ -11,7 +11,7 @@ import {
   SECURITY_DOORWAY,
   SECURITY_ROOM_BOUNDS,
 } from './securityRoom';
-import { SOUTH_ANNEX_ROOT, STALL_LOCAL, STALL_ZS, stallWorldPoint } from './stallLayout';
+import { STALL_LOCAL, STALL_ZS, annexWorldPoint, casinoStallWorldPoint, stallWorldPoint } from './stallLayout';
 
 /**
  * Every door and every room behind one: who may open which door, who goes into
@@ -22,8 +22,8 @@ import { SOUTH_ANNEX_ROOT, STALL_LOCAL, STALL_ZS, stallWorldPoint } from './stal
 
 export type DoorAccess = 'public' | 'staff' | 'keycard' | 'stall';
 export type DoorUser = 'customer' | 'worker' | 'guard';
-export type AreaId = 'west_restroom' | 'south_restroom' | 'maintenance_room' | 'employee_room' | 'security_room' |
-  'employee_restroom';
+export type AreaId = 'west_restroom' | 'south_restroom' | 'casino_restroom' | 'maintenance_room' | 'employee_room' |
+  'security_room' | 'employee_restroom';
 export type AreaKind = 'restroom' | 'staff_room' | 'locked_room';
 
 export interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
@@ -84,6 +84,7 @@ const stallDoors = (south: boolean): DoorSpec[] => STALL_ZS.map((_, k) => ({
 export const DOOR_SPECS: readonly DoorSpec[] = [
   { id: 'restroom_door', access: 'public', doorway: { x: -31.0, z: -10.5 }, area: 'west_restroom' },
   { id: 'south_restroom_door', access: 'public', doorway: { x: -1.0, z: 23.0 }, area: 'south_restroom' },
+  { id: 'casino_restroom_door', access: 'public', doorway: { x: 29.17, z: -2.0 }, area: 'casino_restroom' },
   {
     id: MAINTENANCE_DOOR_ID, access: 'staff',
     doorway: northDoorway(MAINTENANCE_ROOM_BOUNDS), area: 'maintenance_room',
@@ -103,6 +104,12 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
   },
   ...stallDoors(false),
   ...stallDoors(true),
+  ...([0, 1, 2] as const).map((i): DoorSpec => ({
+    id: `casino_stall_door_${i}`,
+    access: 'stall',
+    doorway: casinoStallWorldPoint(i, STALL_LOCAL.doorZ),
+    area: null,
+  })),
   {
     id: 'employee_stall_door', access: 'stall',
     doorway: { x: EMPLOYEE_STALL.anchorX, z: EMPLOYEE_STALL.anchorZ + STALL_LOCAL.doorZ }, area: null,
@@ -118,7 +125,11 @@ const WEST_RESTROOM_POINTS: readonly SearchPoint[] = [
 
 /** The same spots in the South annex, a quarter turn round: its stall doors face -Z, so he looks +Z. */
 const SOUTH_RESTROOM_POINTS: readonly SearchPoint[] = WEST_RESTROOM_POINTS.map(({ x, z }) =>
-  ({ x: z + SOUTH_ANNEX_ROOT.x, z: SOUTH_ANNEX_ROOT.z - x, yaw: 0 }));
+  ({ ...annexWorldPoint('south', { x, z }), yaw: 0 }));
+
+/** And in the casino annex, half a turn round: he looks +X. */
+const CASINO_RESTROOM_POINTS: readonly SearchPoint[] = WEST_RESTROOM_POINTS.map(({ x, z }) =>
+  ({ ...annexWorldPoint('casino', { x, z }), yaw: Math.PI / 2 }));
 
 export const AREA_SPECS: readonly AreaSpec[] = [
   {
@@ -130,6 +141,11 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     id: 'south_restroom', kind: 'restroom', bounds: [RESTROOM_AREAS[1]],
     customers: true, workers: true, guardFollow: true,
     searchPoints: SOUTH_RESTROOM_POINTS, waitPoint: null,
+  },
+  {
+    id: 'casino_restroom', kind: 'restroom', bounds: [RESTROOM_AREAS[2]],
+    customers: true, workers: true, guardFollow: true,
+    searchPoints: CASINO_RESTROOM_POINTS, waitPoint: null,
   },
   {
     id: 'maintenance_room', kind: 'staff_room', bounds: [MAINTENANCE_ROOM_BOUNDS],

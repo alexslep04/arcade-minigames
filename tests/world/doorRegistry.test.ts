@@ -38,7 +38,8 @@ type Point = { x: number; z: number };
 
 const FAR = { x: 0, z: 0 };
 const NON_STALL = [
-  'restroom_door', 'south_restroom_door', 'closet_door', 'employee_door', 'security_door', 'employee_restroom_door',
+  'restroom_door', 'south_restroom_door', 'casino_restroom_door', 'closet_door', 'employee_door', 'security_door',
+  'employee_restroom_door',
 ];
 const workerOpens = (id: DoorInteractableId) => mayOpen('worker', doorSpec(id)?.access ?? 'stall');
 
@@ -95,6 +96,7 @@ describe('door registry (V4D)', () => {
     const rows: [string, DoorAccess, number, number, string | null][] = [
       ['restroom_door', 'public', -31.0, -10.5, 'west_restroom'],
       ['south_restroom_door', 'public', -1.0, 23.0, 'south_restroom'],
+      ['casino_restroom_door', 'public', 29.17, -2.0, 'casino_restroom'],
       ['closet_door', 'staff', -7.2, -23.25, 'maintenance_room'],
       ['employee_door', 'staff', -12.65, -23.25, 'employee_room'],
       ['security_door', 'staff', 13, -17.5, 'security_room'],
@@ -103,10 +105,12 @@ describe('door registry (V4D)', () => {
         [`stall_door_${k}`, 'stall', -35.93, z, null],
         [`south_stall_door_${k}`, 'stall', z + 9.5, 27.93, null],
       ]),
+      ...[0.4, -1.5, -3.4].map((z, i): [string, DoorAccess, number, number, null] =>
+        [`casino_stall_door_${i}`, 'stall', 33.93, z, null]),
       ['employee_stall_door', 'stall', -16.08, -24.83, null],
     ];
     expect(rows).toHaveLength(DOOR_SPECS.length);
-    expect(ids.slice(0, 6)).toEqual(NON_STALL);
+    expect(ids.slice(0, 7)).toEqual(NON_STALL);
     for (const [id, access, x, z, area] of rows) {
       const spec = doorSpec(id)!;
       expect([spec.access, spec.area], id).toEqual([access, area]);
@@ -130,6 +134,7 @@ describe('door registry (V4D)', () => {
     expect(AREA_SPECS.map((a) => [a.id, a.kind, a.customers, a.workers, a.guardFollow])).toEqual([
       ['west_restroom', 'restroom', true, true, true],
       ['south_restroom', 'restroom', true, true, true],
+      ['casino_restroom', 'restroom', true, true, true],
       ['maintenance_room', 'staff_room', false, true, true],
       ['employee_room', 'staff_room', false, false, true],
       ['security_room', 'locked_room', false, true, false],
@@ -153,6 +158,7 @@ describe('door registry (V4D)', () => {
     const table: Record<string, [number, number, number][]> = {
       west_restroom: [[-32.2, -10.5, -PI / 2], [-33.4, -12.9, -PI / 2], [-33.4, -9.1, -PI / 2]],
       south_restroom: [[-1.0, 24.2, 0], [-3.4, 25.4, 0], [0.4, 25.4, 0]],
+      casino_restroom: [[30.2, -2.0, PI / 2], [31.4, 0.4, PI / 2], [31.4, -3.4, PI / 2]],
       maintenance_room: [[-7.2, -24.6, PI], [-5.6, -25.3, PI / 2], [-8.0, -25.4, -PI / 2]],
       employee_room: [[-12.65, -24.6, PI], [-11.4, -25.4, PI]],
       security_room: [[14.4, -17.5, PI / 2]],
@@ -187,7 +193,9 @@ describe('door registry (V4D)', () => {
   it('followAreas: the follow areas with their doorways and points', () => {
     const areas = followAreas();
     expect(areas.map((a) => a.id))
-      .toEqual(['west_restroom', 'south_restroom', 'maintenance_room', 'employee_room', 'employee_restroom']);
+      .toEqual([
+        'west_restroom', 'south_restroom', 'casino_restroom', 'maintenance_room', 'employee_room', 'employee_restroom',
+      ]);
     for (const { id, bounds, doorways, points } of areas) {
       const door = DOOR_SPECS.find((d) => d.area === id)!;
       expect(doorways, id).toEqual([door.doorway]);
@@ -211,7 +219,7 @@ describe('door registry (V4D)', () => {
     });
   });
 
-  it('doorChokepoints lists the six non-stall doors', () => {
+  it('doorChokepoints lists the seven non-stall doors', () => {
     expect(doorChokepoints()).toEqual(NON_STALL.map((id) => ({ id, ...doorSpec(id)!.doorway })));
   });
 });
@@ -325,8 +333,8 @@ describe('door traffic through the registry (V4D)', () => {
     physics.setColliderEnabled.mockClear();
     world.closeStaffDoors();
     const open = [...doors.values()].filter((d) => d.isOpen).map((d) => d.id).sort();
-    expect(open).toEqual(['restroom_door', 'south_restroom_door', 'stall_door_1']);
-    for (const id of NON_STALL.slice(2)) {
+    expect(open).toEqual(['casino_restroom_door', 'restroom_door', 'south_restroom_door', 'stall_door_1']);
+    for (const id of NON_STALL.slice(3)) {
       expect(physics.setColliderEnabled).toHaveBeenCalledWith(doors.get(id).collider, true);
     }
     expect(physics.setColliderEnabled).toHaveBeenCalledTimes(4);

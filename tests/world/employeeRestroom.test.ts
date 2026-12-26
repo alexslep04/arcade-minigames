@@ -264,7 +264,7 @@ describe('employee restroom (V4B)', () => {
   it('guards open the bathroom door but never the stall; customers never come in', () => withArcade((arcade) => {
     const { interactables, world } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(58);
+    expect(guard).toHaveLength(63);
     expect(guard[56]).toEqual({ x: -12.9, z: -25.8, neighbors: [52, 57] });
     expect(guard[57]).toEqual({ x: -14.97, z: -25.8, neighbors: [56] });
     expect(guard[52].neighbors).toContain(56);

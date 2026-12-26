@@ -517,7 +517,7 @@ describe('security room (V3C2)', () => {
   it('every nav edge stays walkable, with the door passable for guards', () => withArcade((arcade) => {
     const { interactables, doors } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(58);
+    expect(guard).toHaveLength(63);
     const [front, door, desk] = [guard[53], guard[54], guard[55]];
     expect([front.x, front.z]).toEqual([SECURITY_DOOR_FRONT.x, SECURITY_DOOR_FRONT.z]);
     expect(SECURITY_DOOR_FRONT).toEqual({ x: 11.4, z: -17.5 });

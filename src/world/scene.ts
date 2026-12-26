@@ -36,6 +36,7 @@ import {
   type ClawMachineId,
   type DiceSeatId,
   type DoorInteractableId,
+  type OuterDoorId,
   type InteractableContext,
   type InteractableHit,
   type MachineSlotInteractableId,
@@ -65,7 +66,7 @@ import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
 import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, type DoorUser } from './doorRegistry';
-import type { WaypointNode } from './npcs';
+import type { RestroomZone, WaypointNode } from './npcs';
 import {
   CASINO_MONTE_APPROACH_X,
   CASINO_PLINKO_STAND_X,
@@ -80,6 +81,7 @@ import {
   OUTER_DOOR_NPC_RADIUS_M,
   OUTER_DOOR_PLAYER_CLEAR_M,
   STALL_DOOR_PLAYER_CLEAR_M,
+  annexOf,
   resolveOuterDoorOpen,
   type StallDoorId,
 } from './restroomTraffic';
@@ -133,7 +135,17 @@ import {
   type StaminaMods,
   type StaminaState,
 } from './stamina';
-import { STALL_ANCHOR_X, STALL_LOCAL, STALL_ZS } from './stallLayout';
+import {
+  CASINO_ANNEX_ROOT,
+  CASINO_RESTROOM_BOUNDS,
+  CASINO_STALL_LAYOUT_KS,
+  STALL_ANCHOR_X,
+  STALL_LOCAL,
+  STALL_ZS,
+  annexLayoutPoint,
+  annexWorldPoint,
+  type AnnexId,
+} from './stallLayout';
 
 export { STALL_ZS };
 
@@ -215,12 +227,13 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
 }
 
 /**
- * The arcade graph plus customer restroom nodes (indices 37-58) in the West
- * and South annexes. Guards use createGuardNavigationGraph(), which drops the
- * stall interiors.
- * Per annex (West layout frame): entry E, a spine S0-S4 beside the stall
+ * The arcade graph plus customer restroom nodes in the West and South annexes
+ * (indices 37-58) and the casino one (59-66). Guards use
+ * createGuardNavigationGraph(), which drops the stall interiors.
+ * Per annex (West layout frame): entry E, a spine S_k beside the stall
  * doors (E links to S2 and S3) and one stall interior T_k per stall, linked
- * only to S_k. Coordinates clear the vanity, partitions and toilets.
+ * only to S_k. The casino annex starts with a node square before its door.
+ * Coordinates clear the vanity, partitions and toilets.
  */
 export function createCustomerNavigationGraph(): WaypointNode[] {
   const nodes: WaypointNode[] = createArcadeNavigationGraph();
@@ -228,25 +241,28 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
     nodes[a].neighbors.push(b);
     nodes[b].neighbors.push(a);
   };
-  const annexes = [
-    { south: false, zone: 'west_restroom' as const, base: 26 },
-    { south: true, zone: 'south_restroom' as const, base: 15 },
-  ];
-  for (const { south, zone, base } of annexes) {
+  for (const [spec, base, frontX] of [
+    [WEST_ANNEX, 26, null], [SOUTH_ANNEX, 15, null], [CASINO_ANNEX, 30, -29.6],
+  ] as const) {
+    const { annex, stallKs, stallDoorId } = spec;
+    const zone = zoneOf(annex);
     const add = (x: number, z: number, stallId?: StallDoorId): number => {
-      const p = fromAnnexLayout(x, z, south);
+      const p = annexWorldPoint(annex, { x, z });
       nodes.push({ x: p.x, z: p.z, neighbors: [], zone, ...(stallId ? { stallId } : {}) });
       return nodes.length - 1;
     };
+    let outside: number = base;
+    if (frontX !== null) {
+      const front = add(frontX, -10.5);
+      link(base, front);
+      outside = front;
+    }
     const entry = add(-32.2, -10.5);
-    link(base, entry);
-    const spine = STALL_ZS.map((sz) => add(-33.4, sz));
-    for (let k = 1; k < spine.length; k++) link(spine[k - 1], spine[k]);
-    link(entry, spine[2]);
-    link(entry, spine[3]);
-    STALL_ZS.forEach((sz, k) => {
-      link(spine[k], add(STALL_INTERIOR_X, sz, `${south ? 'south_' : ''}stall_door_${k}` as StallDoorId));
-    });
+    link(outside, entry);
+    const spine = stallKs.map((k) => add(-33.4, STALL_ZS[k]));
+    for (let i = 1; i < spine.length; i++) link(spine[i - 1], spine[i]);
+    for (const k of [2, 3]) link(entry, spine[stallKs.indexOf(k)]);
+    stallKs.forEach((k, i) => link(spine[i], add(STALL_INTERIOR_X, STALL_ZS[k], stallDoorId(i))));
   }
   return nodes;
 }
@@ -255,21 +271,28 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
  * The guard graph: the arcade graph (0-36) plus each annex's entry and spine
  * (West 37-42, South 43-48), re-indexed from the customer graph with their
  * zone tags, then the staff rooms: maintenance room (49-50), employee room (51-52),
- * security room (53-55) and employee restroom (56-57). Stall interiors are left out, so guards never path
- * into a stall.
+ * security room (53-55) and employee restroom (56-57), then the casino restroom's front, entry and spine
+ * (58-62). Stall interiors are left out, so guards never path into a stall.
  */
 export function createGuardNavigationGraph(): WaypointNode[] {
   const customer = createCustomerNavigationGraph();
   const remap = new Map<number, number>();
-  customer.forEach((node, i) => {
-    if (!node.stallId) remap.set(i, remap.size);
-  });
-  const nodes: WaypointNode[] = customer.filter(node => !node.stallId).map(node => ({
-    x: node.x,
-    z: node.z,
-    neighbors: node.neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!),
-    ...(node.zone ? { zone: node.zone } : {}),
-  }));
+  const nodes: WaypointNode[] = [];
+  /** Copies the customer nodes that pass `take`, linked to each other and to those copied before. */
+  const copyNodes = (take: (node: WaypointNode) => boolean) => {
+    const from = nodes.length;
+    const taken = customer.map((_, i) => i).filter(i => !customer[i].stallId && take(customer[i]));
+    taken.forEach((i, k) => remap.set(i, from + k));
+    for (const i of taken) {
+      const { x, z, zone, neighbors } = customer[i];
+      const own = remap.get(i)!;
+      nodes.push({ x, z, neighbors: neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!), ...(zone ? { zone } : {}) });
+      for (const j of nodes[own].neighbors) if (j < from) nodes[j].neighbors.push(own);
+    }
+  };
+  // The casino restroom's come last, so that the staff rooms' keep their indices.
+  const inCasinoAnnex = (node: WaypointNode) => node.zone === 'casino_restroom';
+  copyNodes(node => !inCasinoAnnex(node));
   // The staff rooms behind the North wall, maintenance room (49-50) then employee room
   // (51-52): a lobby node before each door and one inside. Customers never go in.
   const staffRooms = [
@@ -298,6 +321,7 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   const bathroomInside = nodes.push({ x: -14.97, z: -25.8, neighbors: [bathroomFront] }) - 1;
   nodes[employeeRoomInside].neighbors.push(bathroomFront);
   nodes[bathroomFront].neighbors.push(bathroomInside);
+  copyNodes(inCasinoAnnex);
   return nodes;
 }
 
@@ -378,42 +402,101 @@ export const SOUTH_RESTROOM_ANNEX_BOUNDS = {
   doorXMin: -1.9, doorXMax: -0.1, stallCount: 5,
 } as const;
 
-// Reuse the West layout for the South annex. A quarter turn maps +X to -Z,
-// so the same local hinges, door angles and fixture coordinates work in both.
-function annexFrame(scene: THREE.Scene, physics: PhysicsWorld, south: boolean) {
+/** What sets one restroom annex apart; the rest is the shared West layout. All z are layout z. */
+interface RestroomAnnexSpec {
+  annex: AnnexId;
+  /** The shell's ends. */
+  minZ: number;
+  maxZ: number;
+  /** Indices into `STALL_ZS`; `stallDoorId` takes the position in this list. */
+  stallKs: readonly number[];
+  doorId: OuterDoorId;
+  stallDoorId(i: number): StallDoorId;
+  /** The sinks along the vanity, evenly spaced. */
+  sinks: readonly number[];
+  signWidth: number;
+  /** How far the end walls' faces stop short of the arcade side, so they never z-fight with its wall. */
+  endWallInset: number;
+  /** Ceiling light panels. */
+  panels: readonly number[];
+  lights: readonly { name: string; x: number; z: number; intensity: number; distance: number }[];
+}
+
+const FIVE_STALL_ANNEX = {
+  minZ: RESTROOM_ANNEX_BOUNDS.minZ,
+  maxZ: RESTROOM_ANNEX_BOUNDS.maxZ,
+  stallKs: [0, 1, 2, 3, 4],
+  sinks: [-8.2, -7.2, -6.2],
+  signWidth: 2.1,
+  endWallInset: 0,
+  panels: [-13.2, -7.8],
+} as const;
+
+const WEST_ANNEX: RestroomAnnexSpec = {
+  ...FIVE_STALL_ANNEX,
+  annex: 'west',
+  doorId: 'restroom_door',
+  stallDoorId: (i) => `stall_door_${i}` as StallDoorId,
+  lights: [
+    { name: 'west_restroom_light_north', x: -34.55, z: -13.0, intensity: 14, distance: 14 },
+    { name: 'west_restroom_light_south', x: -34.55, z: -8.0, intensity: 14, distance: 14 },
+  ],
+};
+
+const SOUTH_ANNEX: RestroomAnnexSpec = {
+  ...FIVE_STALL_ANNEX,
+  annex: 'south',
+  doorId: 'south_restroom_door',
+  stallDoorId: (i) => `south_stall_door_${i}` as StallDoorId,
+  lights: [{ name: 'south_restroom_light', x: -34.55, z: -10.5, intensity: 22, distance: 15 }],
+};
+
+const CASINO_ANNEX: RestroomAnnexSpec = {
+  annex: 'casino',
+  minZ: CASINO_ANNEX_ROOT.z - CASINO_RESTROOM_BOUNDS.maxZ,
+  maxZ: CASINO_ANNEX_ROOT.z - CASINO_RESTROOM_BOUNDS.minZ,
+  stallKs: CASINO_STALL_LAYOUT_KS,
+  doorId: 'casino_restroom_door',
+  stallDoorId: (i) => `casino_stall_door_${i}` as StallDoorId,
+  sinks: [-8.2, -7.2],
+  // Between the casino's wall TV and a sconce.
+  signWidth: 1.6,
+  endWallInset: 0.02,
+  panels: [-10.3],
+  lights: [{ name: 'casino_restroom_light', x: -34.5, z: -10.3, intensity: 14, distance: 10 }],
+};
+
+/** The customers' restroom annexes, in `ALL_STALL_DOOR_IDS` order. */
+const RESTROOM_ANNEXES: readonly RestroomAnnexSpec[] = [WEST_ANNEX, SOUTH_ANNEX, CASINO_ANNEX];
+
+/** Turns of the West layout about +Y. */
+const ANNEX_YAW: Readonly<Record<AnnexId, number>> = { west: 0, south: Math.PI / 2, casino: Math.PI };
+
+/** A group and a box collider builder in `annex`'s layout frame: local hinges, door angles and fixtures work in all. */
+function annexFrame(scene: THREE.Scene, physics: PhysicsWorld, annex: AnnexId) {
   const root = new THREE.Group();
   scene.add(root);
-  if (south) {
-    root.rotation.y = Math.PI / 2;
-    root.position.set(
-      SOUTH_RESTROOM_ANNEX_BOUNDS.minX - RESTROOM_ANNEX_BOUNDS.minZ,
-      0,
-      SOUTH_RESTROOM_ANNEX_BOUNDS.minZ + RESTROOM_ANNEX_BOUNDS.maxX,
-    );
-  }
-  const addBox = (x: number, y: number, z: number, hx: number, hy: number, hz: number) =>
-    south ? physics.addStaticBox(z + root.position.x, y, root.position.z - x, hz, hy, hx)
-      : physics.addStaticBox(x, y, z, hx, hy, hz);
+  const origin = annexWorldPoint(annex, { x: 0, z: 0 });
+  root.rotation.y = ANNEX_YAW[annex];
+  root.position.set(origin.x, 0, origin.z);
+  const quarterTurn = annex === 'south';
+  const addBox = (x: number, y: number, z: number, hx: number, hy: number, hz: number) => {
+    const p = annexWorldPoint(annex, { x, z });
+    return physics.addStaticBox(p.x, y, p.z, quarterTurn ? hz : hx, hy, quarterTurn ? hx : hz);
+  };
   return { root, addBox };
 }
 
 /** Layout x where a customer stands inside a stall (the interior nav nodes). */
 const STALL_INTERIOR_X = STALL_ANCHOR_X + STALL_LOCAL.interiorZ;
 
-/** Maps a world XZ point into the shared West-annex layout frame (inverse of annexFrame). */
-function toAnnexLayout(x: number, z: number, south: boolean): { x: number; z: number } {
-  if (!south) return { x, z };
-  const rootX = SOUTH_RESTROOM_ANNEX_BOUNDS.minX - RESTROOM_ANNEX_BOUNDS.minZ;
-  const rootZ = SOUTH_RESTROOM_ANNEX_BOUNDS.minZ + RESTROOM_ANNEX_BOUNDS.maxX;
-  return { x: rootZ - z, z: x - rootX };
-}
+const zoneOf = (annex: AnnexId): RestroomZone => `${annex}_restroom`;
 
-/** Maps a shared West-annex layout point into world XZ (inverse of toAnnexLayout). */
-function fromAnnexLayout(x: number, z: number, south: boolean): { x: number; z: number } {
-  if (!south) return { x, z };
-  const rootX = SOUTH_RESTROOM_ANNEX_BOUNDS.minX - RESTROOM_ANNEX_BOUNDS.minZ;
-  const rootZ = SOUTH_RESTROOM_ANNEX_BOUNDS.minZ + RESTROOM_ANNEX_BOUNDS.maxX;
-  return { x: z + rootX, z: rootZ - x };
+/** World point on the centre line of a customers' stall, `localAlong` metres along its local z. */
+function stallPoint(id: StallDoorId, localAlong: number): XZ {
+  const annex = annexOf(id);
+  const { stallKs } = RESTROOM_ANNEXES.find((spec) => spec.annex === annex)!;
+  return annexWorldPoint(annex, { x: STALL_ANCHOR_X + localAlong, z: STALL_ZS[stallKs[Number(id.slice(-1))]] });
 }
 
 export interface PlayerStallState {
@@ -421,12 +504,12 @@ export interface PlayerStallState {
   /** True only while the stall door is shut and its pivot has finished swinging closed. */
   doorClosed: boolean;
   /** Restroom containing the player, whether or not they are in a stall. */
-  restroom: 'west' | 'south' | 'employee' | null;
+  restroom: AnnexId | 'employee' | null;
   /** The stall's door. */
   doorId: DoorInteractableId | null;
 }
 
-export type RestroomZone = 'west_restroom' | 'south_restroom';
+export type { RestroomZone };
 /** The customers' restrooms and the employees' own. */
 export type PlayerRestroomZone = RestroomZone | 'employee_restroom';
 
@@ -436,6 +519,7 @@ export function getPlayerRestroom(pos: { x: number; z: number }): PlayerRestroom
     pos.x >= b.minX && pos.x <= b.maxX && pos.z >= b.minZ && pos.z <= b.maxZ;
   if (inside(RESTROOM_ANNEX_BOUNDS)) return 'west_restroom';
   if (inside(SOUTH_RESTROOM_ANNEX_BOUNDS)) return 'south_restroom';
+  if (inside(CASINO_RESTROOM_BOUNDS)) return 'casino_restroom';
   if (isInEmployeeRestroom(pos)) return 'employee_restroom';
   return null;
 }
@@ -1190,8 +1274,10 @@ export class ArcadeWorld {
     floor.rotation.x = -Math.PI / 2;
     scene.add(floor);
 
-    // Continuous floor under both annexes, top at -0.05 for the controller skin.
+    // Continuous floor under the West and South annexes, top at -0.05 for the controller skin.
     physics.addStaticBox(-3.5, -0.3, 3.25, 35.5, 0.25, 27.25);
+    // The casino annex's own, level with it.
+    physics.addStaticBox(32.72, -0.3, -2.2, 3.72, 0.25, 4.04);
 
     // Ceiling
     const ceiling = new THREE.Mesh(
@@ -1244,7 +1330,12 @@ export class ArcadeWorld {
     }
     perimeter((doorXMin + doorXMax) / 2, 23.17, doorXMax - doorXMin, 0.34, 2.6);
     for (const z of [-17.17, 17.17]) perimeter(23, z, 12, 0.34);
-    perimeter(29.17, 0, 0.34, 34.68);
+    // The casino's east wall, split around its restroom doorway with a lintel over it.
+    const { doorZMin: casinoDoorZMin, doorZMax: casinoDoorZMax } = CASINO_RESTROOM_BOUNDS;
+    for (const [from, to] of [[-17.34, casinoDoorZMin], [casinoDoorZMax, 17.34]]) {
+      perimeter(29.17, (from + to) / 2, 0.34, to - from);
+    }
+    perimeter(29.17, (casinoDoorZMin + casinoDoorZMax) / 2, 0.34, casinoDoorZMax - casinoDoorZMin, 2.6);
 
     // West exterior wall at x = -31 split ONLY around the single Restroom doorway cutout
     // (z ∈ [-11.4, -9.6], height 2.6m, lintel y ∈ [2.6, 5.0]) leading to the exterior annex.
@@ -1328,7 +1419,10 @@ export class ArcadeWorld {
     }
     addWallTrim(-ROOM_WIDTH / 2 + 0.03, westNorthCenterZ, westNorthLen, Math.PI / 2, cyanTrimMat, magentaTrimMat);
     addWallTrim(-ROOM_WIDTH / 2 + 0.03, westSouthCenterZ, westSouthLen, Math.PI / 2, cyanTrimMat, magentaTrimMat);
-    addWallTrim(28.97, 0, 34, -Math.PI / 2, goldTrimMat, goldTrimMat);
+    addWallTrim(28.97, 0, 34, -Math.PI / 2, goldTrimMat, null);
+    for (const [from, to] of [[-17, casinoDoorZMin], [casinoDoorZMax, 17]]) {
+      addWallTrim(28.97, (from + to) / 2, to - from, -Math.PI / 2, null, goldTrimMat);
+    }
     for (const z of [-16.97, 16.97]) addWallTrim(23, z, 12, 0, goldTrimMat, goldTrimMat);
 
     // Remaining perimeter colliders
@@ -1679,9 +1773,8 @@ export class ArcadeWorld {
     scene.add(loungeBorder);
 
     // ------------------------------------------------------------------------
-    // West and South restroom annexes
-    ArcadeWorld.buildAnnex(scene, physics, interactables, doors, false);
-    ArcadeWorld.buildAnnex(scene, physics, interactables, doors, true);
+    // The customers' restroom annexes
+    for (const spec of RESTROOM_ANNEXES) ArcadeWorld.buildAnnex(scene, physics, interactables, doors, spec);
     ArcadeWorld.buildBar(scene, physics, interactables, arcadeExteriorMat, goldMat);
   }
 
@@ -1690,18 +1783,18 @@ export class ArcadeWorld {
     physics: PhysicsWorld,
     interactables: InteractableManager,
     doors: Map<DoorInteractableId, InteractiveDoorEntry>,
-    south: boolean,
+    spec: RestroomAnnexSpec,
   ) {
-    const { root, addBox } = annexFrame(scene, physics, south);
-    const entranceId = south ? 'south_restroom_door' : 'restroom_door';
+    const { root, addBox } = annexFrame(scene, physics, spec.annex);
+    const entranceId = spec.doorId;
     const annexMinX = RESTROOM_ANNEX_BOUNDS.minX; // -38.1
     const annexMaxX = RESTROOM_ANNEX_BOUNDS.maxX; // -31.0
-    const annexMinZ = RESTROOM_ANNEX_BOUNDS.minZ; // -16.0
-    const annexMaxZ = RESTROOM_ANNEX_BOUNDS.maxZ; // -5.0
+    const annexMinZ = spec.minZ; // -16.0 (West)
+    const annexMaxZ = spec.maxZ; // -5.0 (West)
     const annexW = annexMaxX - annexMinX; // 7.1
-    const annexD = annexMaxZ - annexMinZ; // 11.0
+    const annexD = annexMaxZ - annexMinZ;
     const annexCenterX = (annexMinX + annexMaxX) / 2; // -34.55
-    const annexCenterZ = (annexMinZ + annexMaxZ) / 2; // -10.5
+    const annexCenterZ = (annexMinZ + annexMaxZ) / 2;
     const annexHeight = 3.8;
     const doorZMin = RESTROOM_ANNEX_BOUNDS.doorZMin; // -11.4
     const doorZMax = RESTROOM_ANNEX_BOUNDS.doorZMax; // -9.6
@@ -1733,13 +1826,19 @@ export class ArcadeWorld {
 
     // Warm ceiling light panels inside annex
     const annexLightPanelMat = new THREE.MeshBasicMaterial({ color: 0xfff4e0 });
-    for (const lz of [-13.2, -7.8]) {
+    for (const lz of spec.panels) {
       const panel = new THREE.Mesh(
         new THREE.BoxGeometry(2.4, 0.06, 0.48),
         annexLightPanelMat,
       );
       panel.position.set(annexCenterX, annexHeight - 0.03, lz);
       root.add(panel);
+    }
+    for (const { name, x, z, intensity, distance } of spec.lights) {
+      const light = new THREE.PointLight(0xfff1dc, intensity, distance, 1.25);
+      light.name = name;
+      light.position.set(x, 3.45, z);
+      root.add(light);
     }
 
     const bathWallTex = createBathroomWallTileTexture();
@@ -1756,10 +1855,10 @@ export class ArcadeWorld {
 
     // Annex North wall: z = -16.0, x ∈ [-38.44, -31.00] (flush with x = -31.0 and NW exterior corner)
     const bathNorthWall = new THREE.Mesh(
-      new THREE.BoxGeometry(annexW + 0.34, annexHeight, 0.34),
+      new THREE.BoxGeometry(annexW + 0.34 - spec.endWallInset, annexHeight, 0.34),
       bathWallMat,
     );
-    bathNorthWall.position.set(annexCenterX - 0.17, annexHeight / 2, annexMinZ - 0.17);
+    bathNorthWall.position.set(annexCenterX - 0.17 - spec.endWallInset / 2, annexHeight / 2, annexMinZ - 0.17);
     root.add(bathNorthWall);
     interactables.registerOccluder(bathNorthWall);
     addBox(
@@ -1773,10 +1872,10 @@ export class ArcadeWorld {
 
     // Annex South wall: z = -5.0, x ∈ [-38.44, -31.00] (flush with x = -31.0 and SW exterior corner)
     const bathSouthWall = new THREE.Mesh(
-      new THREE.BoxGeometry(annexW + 0.34, annexHeight, 0.34),
+      new THREE.BoxGeometry(annexW + 0.34 - spec.endWallInset, annexHeight, 0.34),
       bathWallMat,
     );
-    bathSouthWall.position.set(annexCenterX - 0.17, annexHeight / 2, annexMaxZ + 0.17);
+    bathSouthWall.position.set(annexCenterX - 0.17 - spec.endWallInset / 2, annexHeight / 2, annexMaxZ + 0.17);
     root.add(bathSouthWall);
     interactables.registerOccluder(bathSouthWall);
     addBox(
@@ -1806,7 +1905,7 @@ export class ArcadeWorld {
     );
 
     // Annex East interior tile overlays on the annex side of x = -31.34
-    const eastNorthLen = doorZMin - annexMinZ; // 4.6m
+    const eastNorthLen = doorZMin - annexMinZ;
     const bathEastNorthTile = new THREE.Mesh(
       new THREE.PlaneGeometry(eastNorthLen, annexHeight),
       bathWallMat,
@@ -1819,7 +1918,7 @@ export class ArcadeWorld {
     );
     root.add(bathEastNorthTile);
 
-    const eastSouthLen = annexMaxZ - doorZMax; // 4.6m
+    const eastSouthLen = annexMaxZ - doorZMax;
     const bathEastSouthTile = new THREE.Mesh(
       new THREE.PlaneGeometry(eastSouthLen, annexHeight),
       bathWallMat,
@@ -1938,7 +2037,7 @@ export class ArcadeWorld {
       'bold 56px monospace',
     );
     const restroomSign = new THREE.Mesh(
-      new THREE.BoxGeometry(0.1, 0.52, 2.1),
+      new THREE.BoxGeometry(0.1, 0.52 * (spec.signWidth / 2.1), spec.signWidth),
       [
         new THREE.MeshBasicMaterial({ map: restroomSignTex }), // +X facing West Arcade Wing
         doorFrameMat,
@@ -1948,10 +2047,13 @@ export class ArcadeWorld {
         doorFrameMat,
       ],
     );
+    restroomSign.name = `${spec.annex}_restroom_sign`;
     restroomSign.position.set(annexMaxX + 0.05, 3.05, doorCenterZ);
     root.add(restroomSign);
 
-    // Vanity counter with 3 sinks & mirror along East interior annex wall (z ∈ [-8.8, -5.6])
+    // Vanity counter with sinks & mirror along East interior annex wall, 0.6 m past the sinks at each end
+    const vanityZ = (spec.sinks[0] + spec.sinks[spec.sinks.length - 1]) / 2;
+    const vanityLen = Math.abs(spec.sinks[spec.sinks.length - 1] - spec.sinks[0]) + 1.2;
     const counterMat = new THREE.MeshStandardMaterial({
       color: 0x3b4d5e,
       roughness: 0.35,
@@ -1969,15 +2071,15 @@ export class ArcadeWorld {
     });
 
     const sinkCounter = new THREE.Mesh(
-      new THREE.BoxGeometry(0.68, 0.86, 3.2),
+      new THREE.BoxGeometry(0.68, 0.86, vanityLen),
       counterMat,
     );
-    sinkCounter.position.set(annexMaxX - 0.72, 0.43, -7.2);
+    sinkCounter.position.set(annexMaxX - 0.72, 0.43, vanityZ);
     root.add(sinkCounter);
     interactables.registerOccluder(sinkCounter);
-    addBox(annexMaxX - 0.72, 0.45, -7.2, 0.36, 0.45, 1.62);
+    addBox(annexMaxX - 0.72, 0.45, vanityZ, 0.36, 0.45, vanityLen / 2 + 0.02);
 
-    for (const sz of [-8.2, -7.2, -6.2]) {
+    for (const sz of spec.sinks) {
       const basin = new THREE.Mesh(
         new THREE.CylinderGeometry(0.2, 0.15, 0.06, 16),
         porcelainMat,
@@ -1994,14 +2096,14 @@ export class ArcadeWorld {
     }
 
     const mirrorFrame = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 1.1, 3.0),
+      new THREE.BoxGeometry(0.06, 1.1, vanityLen - 0.2),
       chromeMat,
     );
-    mirrorFrame.position.set(annexMaxX - 0.39, 1.62, -7.2);
+    mirrorFrame.position.set(annexMaxX - 0.39, 1.62, vanityZ);
     root.add(mirrorFrame);
 
     const mirrorGlass = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.86, 0.98),
+      new THREE.PlaneGeometry(vanityLen - 0.34, 0.98),
       new THREE.MeshStandardMaterial({
         color: 0xcfe8f7,
         roughness: 0.06,
@@ -2011,14 +2113,14 @@ export class ArcadeWorld {
       }),
     );
     mirrorGlass.rotation.y = -Math.PI / 2;
-    mirrorGlass.position.set(annexMaxX - 0.425, 1.62, -7.2);
+    mirrorGlass.position.set(annexMaxX - 0.425, 1.62, vanityZ);
     root.add(mirrorGlass);
 
     const vanityLight = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.08, 2.8),
+      new THREE.BoxGeometry(0.08, 0.08, vanityLen - 0.4),
       new THREE.MeshBasicMaterial({ color: 0xfff5e4 }),
     );
-    vanityLight.position.set(annexMaxX - 0.42, 2.3, -7.2);
+    vanityLight.position.set(annexMaxX - 0.42, 2.3, vanityZ);
     root.add(vanityLight);
   }
 
@@ -2263,7 +2365,7 @@ export class ArcadeWorld {
     southLoungeLight.position.set(-1.0, 4.1, 18.5);
     scene.add(southLoungeLight);
 
-    // Zone 4: Reclaimed West Arcade Wing & Exterior 5-Stall Restroom Annex lighting
+    // Zone 4: Reclaimed West Arcade Wing (each restroom annex builds its own lights)
     const westWingNorthLight = new THREE.PointLight(0x00e5ff, 18, 24, 1.25);
     westWingNorthLight.position.set(-23.0, 4.2, -16.0);
     scene.add(westWingNorthLight);
@@ -2271,18 +2373,6 @@ export class ArcadeWorld {
     const westWingSouthLight = new THREE.PointLight(0xff4da6, 18, 24, 1.25);
     westWingSouthLight.position.set(-23.0, 4.2, -5.0);
     scene.add(westWingSouthLight);
-
-    const annexCenterX = (RESTROOM_ANNEX_BOUNDS.minX + RESTROOM_ANNEX_BOUNDS.maxX) / 2;
-    const bathroomNorthLight = new THREE.PointLight(0xfff1dc, 14, 14, 1.25);
-    bathroomNorthLight.position.set(annexCenterX, 3.45, -13.0);
-    scene.add(bathroomNorthLight);
-
-    const bathroomSouthLight = new THREE.PointLight(0xfff1dc, 14, 14, 1.25);
-    bathroomSouthLight.position.set(annexCenterX, 3.45, -8.0);
-    scene.add(bathroomSouthLight);
-    const southAnnexLight = new THREE.PointLight(0xfff1dc, 22, 15, 1.25);
-    southAnnexLight.position.set(-1, 3.45, (SOUTH_RESTROOM_ANNEX_BOUNDS.minZ + SOUTH_RESTROOM_ANNEX_BOUNDS.maxZ) / 2);
-    scene.add(southAnnexLight);
 
     // Zone 5: South-West Wing — The Token Tap Bar warm amber glow
     const barMainLight = new THREE.PointLight(0xffa94d, 18, 24, 1.25);
@@ -2325,31 +2415,30 @@ export class ArcadeWorld {
     interactables: InteractableManager,
     doors: Map<DoorInteractableId, InteractiveDoorEntry>,
     assets: AssetRegistry,
-    south: boolean,
+    spec: RestroomAnnexSpec,
   ) {
-    const { root, addBox } = annexFrame(scene, physics, south);
-    const stallZs = STALL_ZS;
+    const { root, addBox } = annexFrame(scene, physics, spec.annex);
     // The stall asset faces +Z and is turned to face +X, so its local z adds to the anchor x.
-    const { halfWidth, frontZ, backZ, doorZ, toiletZ, toiletHalf } = STALL_LOCAL;
-    const partitionX = STALL_ANCHOR_X + (frontZ + backZ) / 2;
-    const partitionHalf = (frontZ - backZ) / 2 + 0.01;
-    for (let stallIdx = 0; stallIdx < stallZs.length; stallIdx++) {
-      const sz = stallZs[stallIdx];
+    const { halfWidth, partitionZ, partitionHalf, doorZ, doorHalf, toiletZ, toiletHalf } = STALL_LOCAL;
+    for (const [i, k] of spec.stallKs.entries()) {
+      const sz = STALL_ZS[k];
       const stall = await assets.instantiate('bathroom_stall');
       stall.position.set(STALL_ANCHOR_X, 0, sz);
       stall.rotation.y = Math.PI / 2; // faces East (+X) into the annex corridor
       root.add(stall);
 
       // Side partition colliders so the player can walk INSIDE each stall when open
-      addBox(partitionX, 1.05, sz - halfWidth, partitionHalf, 1.05, 0.05);
-      addBox(partitionX, 1.05, sz + halfWidth, partitionHalf, 1.05, 0.05);
+      for (const side of [-1, 1]) {
+        addBox(STALL_ANCHOR_X + partitionZ, partitionHalf.up, sz + side * halfWidth,
+          partitionHalf.along, partitionHalf.up, partitionHalf.across);
+      }
       // Toilet collider near the West back wall of the stall
       addBox(STALL_ANCHOR_X + toiletZ, toiletHalf.up, sz, toiletHalf.along, toiletHalf.up, toiletHalf.across);
 
       // Register stall side walls as raycast occluders
       interactables.registerOccluder(stall);
 
-      const doorId = `${south ? 'south_' : ''}stall_door_${stallIdx}` as DoorInteractableId;
+      const doorId = spec.stallDoorId(i);
       const doorPivot =
         stall.getObjectByName('stall_door_pivot') ??
         (() => {
@@ -2366,11 +2455,11 @@ export class ArcadeWorld {
         interactables.register(doorId, doorPivot);
         const doorCollider = addBox(
           STALL_ANCHOR_X + doorZ,
-          1.1,
+          doorHalf.up,
           sz,
-          0.08,
-          1.1,
-          0.56,
+          doorHalf.along,
+          doorHalf.up,
+          doorHalf.across,
         );
         registerStallDoor(doors, doorId, doorPivot, doorCollider);
       }
@@ -3258,10 +3347,11 @@ export class ArcadeWorld {
     }
 
     // ========================================================================
-    // 5. Five walk-in stalls in each exterior annex
+    // 5. The walk-in stalls of each restroom annex
     // ========================================================================
-    await ArcadeWorld.populateStalls(scene, physics, interactables, doors, assets, false);
-    await ArcadeWorld.populateStalls(scene, physics, interactables, doors, assets, true);
+    for (const spec of RESTROOM_ANNEXES) {
+      await ArcadeWorld.populateStalls(scene, physics, interactables, doors, assets, spec);
+    }
     // V4B: the employee restroom's own stall, which customers never use.
     const employeeRestroom = await buildEmployeeRestroom(scene, physics, interactables, assets);
     registerHingedDoor(doors, employeeRestroom.door);
@@ -3852,16 +3942,12 @@ export class ArcadeWorld {
 
   /** World XZ centre of a stall door's closed leaf. */
   getStallDoorCenter(id: StallDoorId): { x: number; z: number } {
-    const south = id.startsWith('south_');
-    const k = Number(id.slice(-1));
-    return fromAnnexLayout(STALL_ANCHOR_X + STALL_LOCAL.doorZ, STALL_ZS[k], south);
+    return stallPoint(id, STALL_LOCAL.doorZ);
   }
 
   /** World XZ where someone stands inside a stall, clear of the toilet: its interior nav node. */
   getStallInteriorPoint(id: StallDoorId): { x: number; z: number } {
-    const south = id.startsWith('south_');
-    const k = Number(id.slice(-1));
-    return fromAnnexLayout(STALL_INTERIOR_X, STALL_ZS[k], south);
+    return stallPoint(id, STALL_LOCAL.interiorZ);
   }
 
   /**
@@ -3941,11 +4027,11 @@ export class ArcadeWorld {
       const { along, across } = employeeStallLocal(pos);
       if (insideStall(along, across)) doorId = 'employee_stall_door';
     } else {
-      const south = zone === 'south_restroom';
-      restroom = south ? 'south' : 'west';
-      const local = toAnnexLayout(pos.x, pos.z, south);
-      const stallIdx = STALL_ZS.findIndex(sz => insideStall(local.x - STALL_ANCHOR_X, local.z - sz));
-      if (stallIdx >= 0) doorId = `${south ? 'south_' : ''}stall_door_${stallIdx}` as DoorInteractableId;
+      const { annex, stallKs, stallDoorId } = RESTROOM_ANNEXES.find((spec) => zoneOf(spec.annex) === zone)!;
+      restroom = annex;
+      const local = annexLayoutPoint(annex, pos);
+      const i = stallKs.findIndex((k) => insideStall(local.x - STALL_ANCHOR_X, local.z - STALL_ZS[k]));
+      if (i >= 0) doorId = stallDoorId(i);
     }
     if (!doorId) return { insideStall: false, doorClosed: false, restroom, doorId: null };
     const door = this.doors.get(doorId);
@@ -3963,6 +4049,10 @@ export class ArcadeWorld {
       employee_restroom_door: this.doors.get('employee_restroom_door')?.isOpen ?? false,
       employee_stall_door: this.doors.get('employee_stall_door')?.isOpen ?? false,
       security_door: this.doors.get('security_door')?.isOpen ?? false,
+      casino_restroom_door: this.doors.get('casino_restroom_door')?.isOpen ?? false,
+      casino_stall_door_0: this.doors.get('casino_stall_door_0')?.isOpen ?? false,
+      casino_stall_door_1: this.doors.get('casino_stall_door_1')?.isOpen ?? false,
+      casino_stall_door_2: this.doors.get('casino_stall_door_2')?.isOpen ?? false,
       south_stall_door_0: this.doors.get('south_stall_door_0')?.isOpen ?? false,
       south_stall_door_1: this.doors.get('south_stall_door_1')?.isOpen ?? false,
       south_stall_door_2: this.doors.get('south_stall_door_2')?.isOpen ?? false,

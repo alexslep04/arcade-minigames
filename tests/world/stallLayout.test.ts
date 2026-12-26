@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { RESTROOM_AREAS } from '../../src/world/areas';
 import { AssetRegistry } from '../../src/world/assets';
-import { ALL_STALL_DOOR_IDS, STALL_DOOR_NPC_CLOSE_M, type StallDoorId } from '../../src/world/restroomTraffic';
+import { ALL_STALL_DOOR_IDS, STALL_DOOR_NPC_CLOSE_M, annexOf, type StallDoorId } from '../../src/world/restroomTraffic';
 import {
   createCustomerNavigationGraph,
   createGuardNavigationGraph,
@@ -12,11 +12,13 @@ import {
   STALL_ZS,
 } from '../../src/world/scene';
 import {
+  CASINO_STALL_LAYOUT_KS,
   SOUTH_ANNEX_ROOT,
   STALL_ANCHOR_X,
   STALL_EXTENSION_M,
   STALL_LOCAL,
   STALL_MIN_CLEAR_M,
+  casinoStallWorldPoint,
   stallToiletClearance,
   stallWorldPoint,
 } from '../../src/world/stallLayout';
@@ -35,15 +37,17 @@ async function withArcade(run: (arcade: Arcade) => void | Promise<void>): Promis
 }
 
 const isSouth = (id: StallDoorId) => id.startsWith('south_');
-/** World point of a West-frame point; the South annex is a quarter turn of the West one. */
+/** World point of a West-frame point; the South annex is a quarter turn of the West one, the casino one a half. */
 const at = (id: StallDoorId, westX: number, dz = 0) => {
-  const z = STALL_ZS[Number(id.slice(-1))] + dz;
+  const i = Number(id.slice(-1));
+  if (annexOf(id) === 'casino') return { x: -2 - westX, z: -12.5 - (STALL_ZS[CASINO_STALL_LAYOUT_KS[i]] + dz) };
+  const z = STALL_ZS[i] + dz;
   return isSouth(id) ? { x: z + 9.5, z: -8 - westX } : { x: westX, z };
 };
 /** A box's West-frame x (into the stall is -X) with its half extents along and across the stall. */
 const along = (id: StallDoorId, b: StaticBox) => isSouth(id)
   ? { x: -8 - b.z, half: b.hz, halfAcross: b.hx }
-  : { x: b.x, half: b.hx, halfAcross: b.hz };
+  : { x: annexOf(id) === 'casino' ? -2 - b.x : b.x, half: b.hx, halfAcross: b.hz };
 const covers = (b: StaticBox, p: { x: number; z: number }) =>
   Math.abs(p.x - b.x) <= b.hx && Math.abs(p.z - b.z) <= b.hz;
 const solidAt = (boxes: StaticBox[], p: { x: number; z: number }) => boxes.filter(b => b.y > 0 && covers(b, p));
@@ -67,14 +71,16 @@ describe('stall layout', () => {
       z: SOUTH_RESTROOM_ANNEX_BOUNDS.minZ + RESTROOM_ANNEX_BOUNDS.maxX,
     });
     for (const id of ALL_STALL_DOOR_IDS) {
-      const point = stallWorldPoint(Number(id.slice(-1)), isSouth(id), STALL_LOCAL.toiletZ);
+      const i = Number(id.slice(-1));
+      const point = annexOf(id) === 'casino' ? casinoStallWorldPoint(i as 0 | 1 | 2, STALL_LOCAL.toiletZ)
+        : stallWorldPoint(i, isSouth(id), STALL_LOCAL.toiletZ);
       const expected = at(id, -37.65);
       expect(point.x, id).toBeCloseTo(expected.x, 6);
       expect(point.z, id).toBeCloseTo(expected.z, 6);
     }
   });
 
-  it('every stall in both annexes leaves 1.3 m between the toilet and the closed door', () =>
+  it('every stall in every annex leaves 1.3 m between the toilet and the closed door', () =>
     withArcade(({ staticBoxes, doors }) => {
       for (const id of ALL_STALL_DOOR_IDS) {
         const door = along(id, staticBoxes[doors.get(id).collider.id - 1]);

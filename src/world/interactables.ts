@@ -79,12 +79,13 @@ export type ToiletId = `toilet_${number}`;
 export type ScavengeSpotId = `scavenge_${number}`;
 
 /** Doors into a side room: the restrooms, the three staff rooms, and the employee restroom off the employee room. */
-export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'closet_door' | 'employee_door' |
-  'employee_restroom_door' | 'security_door';
+export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'casino_restroom_door' | 'closet_door' |
+  'employee_door' | 'employee_restroom_door' | 'security_door';
 
 export type DoorInteractableId =
   | OuterDoorId
   | `south_stall_door_${0 | 1 | 2 | 3 | 4}`
+  | `casino_stall_door_${0 | 1 | 2}`
   | 'stall_door_0'
   | 'stall_door_1'
   | 'stall_door_2'
@@ -275,12 +276,13 @@ export function isOutOfOrderId(id: InteractableId): id is OutOfOrderId {
 export function isDoorInteractableId(
   id: InteractableId,
 ): id is DoorInteractableId {
-  return isOuterDoorId(id) || /^((south_)?stall_door_[0-4]|employee_stall_door)$/.test(id);
+  return isOuterDoorId(id) || /^((south_)?stall_door_[0-4]|casino_stall_door_[0-2]|employee_stall_door)$/.test(id);
 }
 
 const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   restroom_door: 'Restroom Door',
   south_restroom_door: 'Restroom Door',
+  casino_restroom_door: 'Restroom Door',
   closet_door: 'Maintenance Door',
   employee_door: 'Employee Room Door',
   employee_restroom_door: 'Bathroom Door',

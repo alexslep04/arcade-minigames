@@ -74,6 +74,7 @@ export async function guardArcade(start: { x: number; z: number }) {
 export const DOORS = [
   ['restroom_door', { x: -31, z: -10.5 }, { x: -1, z: 0 }],
   ['south_restroom_door', { x: -1, z: 23 }, { x: 0, z: 1 }],
+  ['casino_restroom_door', { x: 29.17, z: -2 }, { x: 1, z: 0 }],
   ['closet_door', { x: -7.2, z: -23.25 }, { x: 0, z: -1 }],
   ['employee_door', { x: -12.65, z: -23.25 }, { x: 0, z: -1 }],
   ['employee_restroom_door', { x: -14.37, z: -25.8 }, { x: -1, z: 0 }],

@@ -1,8 +1,11 @@
 /**
- * Restroom stall numbers shared by the model, colliders, nav nodes and rules.
- * Pure data, no imports. Room coordinates are in the West annex layout frame;
- * the South annex maps them through scene.ts's annex transform.
+ * Restroom stall numbers shared by the model, colliders, nav nodes and rules,
+ * and the frames of the customers' annexes. Pure data, no imports. Room
+ * coordinates are in the West annex layout frame; `annexWorldPoint` maps them
+ * into the other annexes.
  */
+
+type XZ = { x: number; z: number };
 
 /** Centre z of each stall. */
 export const STALL_ZS = [-14.8, -12.9, -11.0, -9.1, -7.2] as const;
@@ -19,7 +22,12 @@ export const STALL_LOCAL = {
   /** Partition ends. */
   frontZ: 0.73,
   backZ: -1.33,
+  /** Side partition collider centre and half extents. */
+  partitionZ: -0.3,
+  partitionHalf: { along: 1.04, across: 0.05, up: 1.05 },
+  /** Door collider centre and half extents. */
   doorZ: 0.72,
+  doorHalf: { along: 0.08, across: 0.56, up: 1.1 },
   /** Inner face of the annex wall behind the stall. */
   backWallZ: -1.45,
   /** Toilet collider centre and half extents. */
@@ -32,20 +40,49 @@ export const STALL_LOCAL = {
 /** World origin of the South annex root, a quarter turn of the West layout frame. */
 export const SOUTH_ANNEX_ROOT = { x: 9.5, z: -8 } as const;
 
-/** World point on the centre line of stall `k`, `localAlong` metres along its local z. */
-export function stallWorldPoint(k: number, south: boolean, localAlong: number): { x: number; z: number } {
-  const x = STALL_ANCHOR_X + localAlong;
-  const z = STALL_ZS[k];
-  return south ? { x: z + SOUTH_ANNEX_ROOT.x, z: SOUTH_ANNEX_ROOT.z - x } : { x, z };
+/** World origin of the casino annex root, half a turn of the West layout frame. */
+export const CASINO_ANNEX_ROOT = { x: -2.0, z: -12.5 } as const;
+
+/** The casino annex has three stalls: these ones of `STALL_ZS`. */
+export const CASINO_STALL_LAYOUT_KS = [1, 2, 3] as const;
+
+/** The casino annex in world coordinates: its doorway is in the casino's east wall. */
+export const CASINO_RESTROOM_BOUNDS = {
+  minX: 29.0, maxX: 36.1, minZ: -5.9, maxZ: 1.5, doorZMin: -2.9, doorZMax: -1.1,
+} as const;
+
+/** The customers' restroom annexes, all built from the one West layout. */
+export type AnnexId = 'west' | 'south' | 'casino';
+
+/** World point of a layout point in `annex`. */
+export function annexWorldPoint(annex: AnnexId, { x, z }: XZ): XZ {
+  if (annex === 'south') return { x: z + SOUTH_ANNEX_ROOT.x, z: SOUTH_ANNEX_ROOT.z - x };
+  if (annex === 'casino') return { x: CASINO_ANNEX_ROOT.x - x, z: CASINO_ANNEX_ROOT.z - z };
+  return { x, z };
 }
 
-/** Half thickness of the door collider. */
-const DOOR_HALF_THICKNESS = 0.08;
+/** Layout point of a world point in `annex`: the inverse of `annexWorldPoint`. */
+export function annexLayoutPoint(annex: AnnexId, { x, z }: XZ): XZ {
+  if (annex === 'south') return { x: SOUTH_ANNEX_ROOT.z - z, z: x - SOUTH_ANNEX_ROOT.x };
+  // Half a turn undoes itself.
+  if (annex === 'casino') return annexWorldPoint(annex, { x, z });
+  return { x, z };
+}
+
+/** World point on the centre line of stall `k`, `localAlong` metres along its local z. */
+export function stallWorldPoint(k: number, south: boolean, localAlong: number): XZ {
+  return annexWorldPoint(south ? 'south' : 'west', { x: STALL_ANCHOR_X + localAlong, z: STALL_ZS[k] });
+}
+
+/** The same for the casino annex's stall `casino_stall_door_${i}`. */
+export function casinoStallWorldPoint(i: 0 | 1 | 2, localAlong: number): XZ {
+  return annexWorldPoint('casino', { x: STALL_ANCHOR_X + localAlong, z: STALL_ZS[CASINO_STALL_LAYOUT_KS[i]] });
+}
 
 /** Least floor to leave between the toilet and the closed door. */
 export const STALL_MIN_CLEAR_M = 1.3;
 
 /** Clear floor from the toilet's front to the closed door's inner face. */
 export function stallToiletClearance(): number {
-  return (STALL_LOCAL.doorZ - DOOR_HALF_THICKNESS) - (STALL_LOCAL.toiletZ + STALL_LOCAL.toiletHalf.along);
+  return (STALL_LOCAL.doorZ - STALL_LOCAL.doorHalf.along) - (STALL_LOCAL.toiletZ + STALL_LOCAL.toiletHalf.along);
 }

@@ -47,10 +47,11 @@ import { BAR_SEAT_IDS, TOKEN_TAP_LOUNGE_SEATS, barStoolSeatSpots } from '../../s
 import { createMock2dDocument } from './mock2d';
 
 // World XZ door-leaf centres, as ArcadeWorld.getStallDoorCenter reports them:
-// layout (-35.93, z_k) in the West annex, rotated into the South annex.
+// layout (-35.93, z_k) in the West annex, rotated into the South and casino annexes.
 const STALL_ZS = [-14.8, -12.9, -11.0, -9.1, -7.2];
 const STALL_DOOR_CENTERS = Object.fromEntries(ALL_STALL_DOOR_IDS.map((id) => {
   const k = Number(id.slice(-1));
+  if (id.startsWith('casino_')) return [id, { x: 33.93, z: [0.4, -1.5, -3.4][k] }];
   return [id, id.startsWith('south_')
     ? { x: STALL_ZS[k] + 9.5, z: 35.93 - 8 }
     : { x: -35.93, z: STALL_ZS[k] }];
@@ -720,10 +721,10 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     return done();
   }
 
-  it('createCustomerNavigationGraph adds 22 tagged restroom nodes, symmetric, leaving the base 37 untouched except two links', () => {
+  it('createCustomerNavigationGraph adds 30 tagged restroom nodes, symmetric, leaving the base 37 untouched except three links', () => {
     const nodes = graph();
     const base = createArcadeNavigationGraph();
-    expect(nodes).toHaveLength(59);
+    expect(nodes).toHaveLength(67);
     nodes.forEach((n, i) => {
       for (const j of n.neighbors) {
         expect(nodes[j].neighbors, `${i} <-> ${j}`).toContain(i);
@@ -735,12 +736,13 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
       expect(nodes[i].zone).toBeUndefined();
       const extra = nodes[i].neighbors.filter(j => !base[i].neighbors.includes(j));
       expect(nodes[i].neighbors.slice(0, base[i].neighbors.length)).toEqual(base[i].neighbors);
-      if (i === 26 || i === 15) expect(extra).toHaveLength(1);
+      if (i === 26 || i === 15 || i === 30) expect(extra).toHaveLength(1);
       else expect(extra, `node ${i}`).toHaveLength(0);
     }
     const restroom = nodes.slice(37);
-    expect(restroom.every(n => n.zone === 'west_restroom' || n.zone === 'south_restroom')).toBe(true);
+    expect(restroom.every(n => /^(west|south|casino)_restroom$/.test(n.zone!))).toBe(true);
     expect(restroom.filter(n => n.zone === 'west_restroom')).toHaveLength(11);
+    expect(restroom.filter(n => n.zone === 'casino_restroom')).toHaveLength(8);
     const westE = nodes[nodes[26].neighbors.find(j => j >= 37)!];
     const southE = nodes[nodes[15].neighbors.find(j => j >= 37)!];
     expect(westE).toMatchObject({ x: -32.2, z: -10.5, zone: 'west_restroom' });
@@ -748,7 +750,7 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     expect(southE.z).toBeCloseTo(24.2, 6);
     expect(southE.zone).toBe('south_restroom');
     const stallIds = restroom.filter(n => n.stallId).map(n => n.stallId);
-    expect(new Set(stallIds).size).toBe(10);
+    expect(new Set(stallIds).size).toBe(13);
     expect([...stallIds].sort()).toEqual([...ALL_STALL_DOOR_IDS].sort());
     for (const t of restroom.filter(n => n.stallId)) expect(t.neighbors).toHaveLength(1);
     const t2 = restroom.find(n => n.stallId === 'south_stall_door_2')!;

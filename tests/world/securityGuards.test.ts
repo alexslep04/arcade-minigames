@@ -57,12 +57,12 @@ it('V3C2: guards start out on the floor, never in a staff room or a restroom ann
   const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, new InteractableManager(),
     vi.fn(), undefined, undefined, () => 0);
   // Ruling R17: arcade floor nodes only, never the security door's front node 53.
-  // V4D: four guards share the 58 nodes in shifts 1-4, five from shift 5.
+  // V4D: four guards share the 63 nodes in shifts 1-4, five from shift 5.
   const startNodes = () => guards.getAgents().map(g => nodes.findIndex(n => n.x === g.x && n.z === g.z));
   guards.reset(1);
-  expect(startNodes()).toEqual([1, 14, 29, 2]);
+  expect(startNodes()).toEqual([1, 15, 31, 2]);
   guards.reset(5);
-  expect(startNodes()).toEqual([1, 11, 23, 34, 2]);
+  expect(startNodes()).toEqual([1, 12, 25, 2, 5]);
   for (const shift of [1, 5]) {
     guards.reset(shift);
     expect(startNodes().every(i => i >= 0 && i <= 36), `shift ${shift}`).toBe(true);
@@ -1651,7 +1651,10 @@ it('V4D: a guard is seen, sees and is robbed where his body stands, and walks hi
 it('V4D: without a crowd guards move exactly as before', async () => {
   let s = 11;
   const scene = new THREE.Scene();
-  const guards = await SecurityGuardManager.create(scene, assets, createGuardNavigationGraph(), new InteractableManager(),
+  // On the 58 nodes it was recorded with: later rooms' nodes come after them, and more nodes move the guards' starts.
+  const nodes = createGuardNavigationGraph().slice(0, 58)
+    .map(n => ({ ...n, neighbors: n.neighbors.filter(j => j < 58) }));
+  const guards = await SecurityGuardManager.create(scene, assets, nodes, new InteractableManager(),
     vi.fn(), undefined, undefined, () => (s = (s * 16807) % 2147483647) / 2147483647);
   guards.setSecurityDesk(SECURITY_DESK_SEAT);
   guards.reset(1);

@@ -118,7 +118,7 @@ async function buildStall(
   assets: Pick<AssetRegistry, 'instantiate'>,
 ): Promise<{ pivot: THREE.Object3D; collider: RAPIER.Collider }> {
   const { anchorX, anchorZ, rotY } = EMPLOYEE_STALL;
-  const { halfWidth, frontZ, backZ, doorZ, toiletZ, toiletHalf } = STALL_LOCAL;
+  const { halfWidth, partitionZ, partitionHalf, doorZ, doorHalf, toiletZ, toiletHalf } = STALL_LOCAL;
   const stall = await assets.instantiate('bathroom_stall');
   stall.position.set(anchorX, 0, anchorZ);
   stall.rotation.y = rotY;
@@ -126,15 +126,16 @@ async function buildStall(
   interactables.registerOccluder(stall);
 
   for (const side of [-1, 1]) {
-    physics.addStaticBox(anchorX + side * halfWidth, 1.05, anchorZ + (frontZ + backZ) / 2,
-      0.05, 1.05, (frontZ - backZ) / 2 + 0.01);
+    physics.addStaticBox(anchorX + side * halfWidth, partitionHalf.up, anchorZ + partitionZ,
+      partitionHalf.across, partitionHalf.up, partitionHalf.along);
   }
   physics.addStaticBox(anchorX, toiletHalf.up, anchorZ + toiletZ, toiletHalf.across, toiletHalf.up, toiletHalf.along);
 
   const pivot = stall.getObjectByName('stall_door_pivot');
   if (!pivot) throw new Error('bathroom_stall has no stall_door_pivot');
   interactables.register('employee_stall_door', pivot);
-  const collider = physics.addStaticBox(anchorX, 1.1, anchorZ + doorZ, 0.56, 1.1, 0.08);
+  const collider = physics.addStaticBox(anchorX, doorHalf.up, anchorZ + doorZ,
+    doorHalf.across, doorHalf.up, doorHalf.along);
   return { pivot, collider };
 }
 

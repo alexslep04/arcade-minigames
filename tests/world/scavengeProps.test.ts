@@ -133,7 +133,7 @@ describe('ScavengeProps in the real arcade', () => {
   });
 
   it('every spot can be aimed at from a clear standing point the player can walk to', () => {
-    expect(registeredSpots(arcade)).toHaveLength(24);
+    expect(registeredSpots(arcade)).toHaveLength(25);
     const unreachable = ALL.filter((n) => {
       const target = new THREE.Vector3(SCAVENGE_SPOTS[n].x, SCAVENGE_SPOTS[n].y, SCAVENGE_SPOTS[n].z);
       return !stands.some(({ x, z }) => {
@@ -144,8 +144,8 @@ describe('ScavengeProps in the real arcade', () => {
     expect(unreachable).toEqual([]);
     // The camera is still on the last spot.
     const hit = (from: GameState) => arcade.interactables.update(camera, from, P);
-    expect(hit(state)).toEqual({ id: 'scavenge_23', prompt: '[Hold E] Search', actionable: true });
-    expect(hit({ ...state, phase: 'pre_shift' })).toEqual({ id: 'scavenge_23', prompt: '', actionable: false });
+    expect(hit(state)).toEqual({ id: 'scavenge_24', prompt: '[Hold E] Search', actionable: true });
+    expect(hit({ ...state, phase: 'pre_shift' })).toEqual({ id: 'scavenge_24', prompt: '', actionable: false });
   });
 
   it('no spot takes over a target near it: aiming at its middle still gives its own prompt', () => {
@@ -168,7 +168,7 @@ describe('ScavengeProps in the real arcade', () => {
     }
   }, 20_000); // thousands of whole-arcade raycasts: a few seconds, more on a busy machine
 
-  it('every nav edge stays walkable with all 24 spots registered', () => {
+  it('every nav edge stays walkable with all 25 spots registered', () => {
     const { interactables, doors } = arcade;
     const guard = createGuardNavigationGraph();
     guard.forEach((node, i) => {
@@ -280,7 +280,7 @@ describe('ScavengeProps', () => {
   it('dispose unregisters every spot and frees shared resources', () => {
     const { scene, props, live } = setup();
     props.sync(withSpots(ALL));
-    expect(live.size).toBe(24);
+    expect(live.size).toBe(25);
     const resources = new Set<THREE.BufferGeometry | THREE.Material>();
     scene.traverse((o) => {
       if (o instanceof THREE.Mesh) resources.add(o.geometry).add(o.material as THREE.Material);

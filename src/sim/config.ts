@@ -69,6 +69,7 @@ export const SCAVENGE_SPOT_ZONES: readonly ScavengeZone[] = [
   'bar', 'bar', 'bar', 'bar',
   'restroom', 'restroom', 'restroom',
   'casino', 'casino',
+  'restroom', // the casino's
 ];
 export const ACTIVE_SPOTS_PER_SHIFT = 8;
 export const GLINT_RANGE_METERS = 6;

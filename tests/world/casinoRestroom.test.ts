@@ -1,0 +1,507 @@
+import * as THREE from 'three';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { SCAVENGE_SPOT_ZONES } from '../../src/sim/config';
+import { createInitialState } from '../../src/sim/engine';
+import { CASINO_AREA, RESTROOM_AREAS, pocketAreaAt } from '../../src/world/areas';
+import { CASINO_PALMS, CASINO_SCONCES, CASINO_SUIT_SIGNS } from '../../src/world/casinoFurnishing';
+import { CROWD_BODY_RADIUS_M } from '../../src/world/crowd';
+import { areaAt, areaSpec, doorChokepoints, followAreas } from '../../src/world/doorRegistry';
+import type { DoorInteractableId } from '../../src/world/interactables';
+import { createCustomerNpcState, stepNpcAgent, type NpcRestroomContext } from '../../src/world/npcs';
+import { ALL_STALL_DOOR_IDS, StallOccupancy, annexOf, type StallDoorId } from '../../src/world/restroomTraffic';
+import { SCAVENGE_SPOTS } from '../../src/world/scavengeSpots';
+import { ScavengeProps } from '../../src/world/scavengeProps';
+import {
+  ARCADE_TV_MOUNTS,
+  createCustomerNavigationGraph,
+  createGuardNavigationGraph,
+  isGuardOpenableDoor,
+} from '../../src/world/scene';
+import { SECURITY_CAMERAS, cameraSeesPoint } from '../../src/world/securityCameras';
+import {
+  CASINO_ANNEX_ROOT,
+  CASINO_RESTROOM_BOUNDS,
+  CASINO_STALL_LAYOUT_KS,
+  STALL_LOCAL,
+  annexLayoutPoint,
+  annexWorldPoint,
+  casinoStallWorldPoint,
+} from '../../src/world/stallLayout';
+import { buildArcade, type StaticBox } from './buildArcade';
+import { guardArcade } from './guardArcade';
+import { createMock2dDocument } from './mock2d';
+import { walkGap } from './walkClearance';
+
+type Arcade = Awaited<ReturnType<typeof buildArcade>>;
+type Point = { x: number; z: number };
+
+const CASINO_STALLS = ['casino_stall_door_0', 'casino_stall_door_1', 'casino_stall_door_2'] as const;
+const DOORWAY = { x: 29.17, z: -2 };
+const FAR = { x: 0, z: 0 };
+const EYE_Y = 1.65;
+
+/**
+ * Every collider past the arcade's west and south walls (the walls included)
+ * before the annexes shared a spec: x, y, z and half extents.
+ */
+const WEST_AND_SOUTH_BOXES: readonly (readonly number[])[] = [
+  [-16.45, 2.5, 23.17, 14.55, 2.5, 0.17],
+  [8.45, 2.5, 23.17, 8.55, 2.5, 0.17],
+  [-1, 3.8, 23.17, 0.9, 1.2, 0.17],
+  [-31.17, 2.5, -17.45, 0.17, 2.5, 6.05],
+  [-31.17, 2.5, 6.95, 0.17, 2.5, 16.55],
+  [-31.17, 3.8, -10.5, 0.17, 1.2, 0.9],
+  [-34.72, 1.9, -16.17, 3.72, 1.9, 0.17],
+  [-34.72, 1.9, -4.83, 3.72, 1.9, 0.17],
+  [-38.27, 1.9, -10.5, 0.17, 1.9, 5.67],
+  [-31.06, 1.26, -10.5, 0.1, 1.26, 0.9],
+  [-31.72, 0.45, -7.2, 0.36, 0.45, 1.62],
+  [-6.67, 1.9, 26.72, 0.17, 1.9, 3.72],
+  [4.67, 1.9, 26.72, 0.17, 1.9, 3.72],
+  [-1, 1.9, 30.27, 5.67, 1.9, 0.17],
+  [-1, 1.26, 23.06, 0.9, 1.26, 0.1],
+  [2.3, 0.45, 23.72, 1.62, 0.45, 0.36],
+  [-36.95, 1.05, -15.45, 1.04, 1.05, 0.05],
+  [-36.95, 1.05, -14.15, 1.04, 1.05, 0.05],
+  [-37.65, 0.45, -14.8, 0.32, 0.45, 0.25],
+  [-35.93, 1.1, -14.8, 0.08, 1.1, 0.56],
+  [-36.95, 1.05, -13.55, 1.04, 1.05, 0.05],
+  [-36.95, 1.05, -12.25, 1.04, 1.05, 0.05],
+  [-37.65, 0.45, -12.9, 0.32, 0.45, 0.25],
+  [-35.93, 1.1, -12.9, 0.08, 1.1, 0.56],
+  [-36.95, 1.05, -11.65, 1.04, 1.05, 0.05],
+  [-36.95, 1.05, -10.35, 1.04, 1.05, 0.05],
+  [-37.65, 0.45, -11, 0.32, 0.45, 0.25],
+  [-35.93, 1.1, -11, 0.08, 1.1, 0.56],
+  [-36.95, 1.05, -9.75, 1.04, 1.05, 0.05],
+  [-36.95, 1.05, -8.45, 1.04, 1.05, 0.05],
+  [-37.65, 0.45, -9.1, 0.32, 0.45, 0.25],
+  [-35.93, 1.1, -9.1, 0.08, 1.1, 0.56],
+  [-36.95, 1.05, -7.85, 1.04, 1.05, 0.05],
+  [-36.95, 1.05, -6.55, 1.04, 1.05, 0.05],
+  [-37.65, 0.45, -7.2, 0.32, 0.45, 0.25],
+  [-35.93, 1.1, -7.2, 0.08, 1.1, 0.56],
+  [-5.95, 1.05, 28.95, 0.05, 1.05, 1.04],
+  [-4.65, 1.05, 28.95, 0.05, 1.05, 1.04],
+  [-5.3, 0.45, 29.65, 0.25, 0.45, 0.32],
+  [-5.3, 1.1, 27.93, 0.56, 1.1, 0.08],
+  [-4.05, 1.05, 28.95, 0.05, 1.05, 1.04],
+  [-2.75, 1.05, 28.95, 0.05, 1.05, 1.04],
+  [-3.4, 0.45, 29.65, 0.25, 0.45, 0.32],
+  [-3.4, 1.1, 27.93, 0.56, 1.1, 0.08],
+  [-2.15, 1.05, 28.95, 0.05, 1.05, 1.04],
+  [-0.85, 1.05, 28.95, 0.05, 1.05, 1.04],
+  [-1.5, 0.45, 29.65, 0.25, 0.45, 0.32],
+  [-1.5, 1.1, 27.93, 0.56, 1.1, 0.08],
+  [-0.25, 1.05, 28.95, 0.05, 1.05, 1.04],
+  [1.05, 1.05, 28.95, 0.05, 1.05, 1.04],
+  [0.4, 0.45, 29.65, 0.25, 0.45, 0.32],
+  [0.4, 1.1, 27.93, 0.56, 1.1, 0.08],
+  [1.65, 1.05, 28.95, 0.05, 1.05, 1.04],
+  [2.95, 1.05, 28.95, 0.05, 1.05, 1.04],
+  [2.3, 0.45, 29.65, 0.25, 0.45, 0.32],
+  [2.3, 1.1, 27.93, 0.56, 1.1, 0.08],
+];
+
+const near = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+const covers = (b: StaticBox, x: number, y: number, z: number) =>
+  Math.abs(x - b.x) <= b.hx && Math.abs(y - b.y) <= b.hy && Math.abs(z - b.z) <= b.hz;
+
+describe('the casino restroom (V4E)', () => {
+  let mock: ReturnType<typeof createMock2dDocument>;
+  let arcade: Arcade;
+  beforeAll(async () => {
+    mock = createMock2dDocument();
+    arcade = await buildArcade();
+  });
+  afterAll(() => mock.restore());
+
+  /** Swings `ids` fully open or shut. */
+  const swing = (open: boolean, ids: Iterable<string> = arcade.doors.keys()) => {
+    for (const id of ids) {
+      const { pivot, openAngle, closedAngle } = arcade.doors.get(id);
+      pivot.rotation.y = open ? openAngle : closedAngle;
+      pivot.updateMatrixWorld(true);
+    }
+  };
+  /** What the arcade registered under `id`. */
+  const registered = (id: string) =>
+    (arcade.interactables as unknown as { objects: Map<string, THREE.Object3D> }).objects.get(id)!;
+  /** Everything solid at body height but the doors' leaves. */
+  const solids = () => {
+    const leaves = new Set([...arcade.doors.values()].map((d) => d.collider.id - 1));
+    return arcade.staticBoxes.filter((b, i) => !leaves.has(i) && b.y + b.hy > 0.1 && b.y - b.hy < 1.8);
+  };
+
+  it('the casino annex mirrors the West layout half a turn', () => {
+    expect(CASINO_ANNEX_ROOT).toEqual({ x: -2.0, z: -12.5 });
+    const entry = annexWorldPoint('casino', { x: -32.2, z: -10.5 });
+    expect(entry.x).toBeCloseTo(30.2, 6);
+    expect(entry.z).toBeCloseTo(-2.0, 6);
+    for (const annex of ['west', 'south', 'casino'] as const) {
+      const back = annexLayoutPoint(annex, annexWorldPoint(annex, { x: -33.4, z: -9.1 }));
+      expect(back.x, annex).toBeCloseTo(-33.4, 6);
+      expect(back.z, annex).toBeCloseTo(-9.1, 6);
+    }
+    expect(CASINO_STALL_LAYOUT_KS).toEqual([1, 2, 3]);
+    ([0.4, -1.5, -3.4] as const).forEach((z, i) => {
+      const door = casinoStallWorldPoint(i as 0 | 1 | 2, STALL_LOCAL.doorZ);
+      expect(door.x).toBeCloseTo(33.93, 6);
+      expect(door.z).toBeCloseTo(z, 6);
+      expect(arcade.world.getStallDoorCenter(CASINO_STALLS[i])).toEqual(door);
+    });
+    // The shell's corners land on the bounds.
+    const { minX, maxX, minZ, maxZ, doorZMin, doorZMax } = CASINO_RESTROOM_BOUNDS;
+    expect([minX, maxX, minZ, maxZ, doorZMin, doorZMax]).toEqual([29.0, 36.1, -5.9, 1.5, -2.9, -1.1]);
+    for (const [x, z] of [[minX + 1, minZ - 0.17], [minX + 1, maxZ + 0.17], [maxX + 0.17, -2.2]]) {
+      expect(arcade.staticBoxes.filter((b) => covers(b, x, 1, z)), `${x}, ${z}`).toHaveLength(1);
+    }
+    for (const [x, z] of [[minX + 1.5, minZ + 0.1], [minX + 1, maxZ - 0.1], [maxX - 0.1, 1.3]]) {
+      expect(arcade.staticBoxes.filter((b) => covers(b, x, 1, z)), `${x}, ${z}`).toHaveLength(0);
+    }
+  });
+
+  it('builds three casino stalls with doors that open and lock like the others', async () => {
+    expect(ALL_STALL_DOOR_IDS.slice(10)).toEqual(CASINO_STALLS);
+    expect(ALL_STALL_DOOR_IDS.map(annexOf)).toEqual(
+      [...Array(5).fill('west'), ...Array(5).fill('south'), ...Array(3).fill('casino')]);
+    const { world, doors, staticBoxes } = arcade;
+    const west = doors.get('stall_door_1');
+    for (const id of CASINO_STALLS) {
+      const door = doors.get(id);
+      expect(registered(id), id).toBe(door.pivot);
+      expect([door.closedAngle, door.openAngle, door.outer]).toEqual([west.closedAngle, west.openAngle, false]);
+      const box = staticBoxes[door.collider.id - 1];
+      const centre = world.getStallDoorCenter(id);
+      expect(near(box, centre), id).toBeLessThan(1e-6);
+      expect([box.hx, box.hz], id).toEqual([STALL_LOCAL.doorHalf.along, STALL_LOCAL.doorHalf.across]);
+      expect(world.isInDoorway(centre), id).toBe(true);
+      // The leaf hangs in its collider, and opens out into the hallway, away from the toilet.
+      const leaf = () => new THREE.Box3().setFromObject(door.pivot).getCenter(new THREE.Vector3());
+      expect(near(leaf(), centre), id).toBeLessThan(0.15);
+      swing(true, [id]);
+      expect(leaf().x, id).toBeLessThan(centre.x - 0.3);
+      swing(false, [id]);
+
+      expect(world.toggleDoor(id), id).toBe(true);
+      expect(world.getDoorOpenStates()[id], id).toBe(true);
+      expect(world.toggleDoor(id), id).toBe(false);
+      world.setStallDoorState(id, false, true);
+      expect(world.toggleDoor(id), id).toBe(false);
+      expect(world.getLockedDoors(), id).toContain(id);
+      world.setStallDoorState(id, false, false);
+      expect(world.openDoorForGuard(id), id).toBe(false);
+      expect(world.openDoorForWorker(id), id).toBe(false);
+    }
+  });
+
+  it('the West and South annexes are unchanged', async () => {
+    const boxes = arcade.staticBoxes.filter((b) => b.y > 0 && (b.x < -31 || b.z > 23));
+    expect(boxes).toHaveLength(WEST_AND_SOUTH_BOXES.length);
+    for (const row of WEST_AND_SOUTH_BOXES) {
+      const same = boxes.filter((b) => [b.x, b.y, b.z, b.hx, b.hy, b.hz].every((v, i) => Math.abs(v - row[i]) < 1e-4));
+      expect(same, row.join()).toHaveLength(1);
+    }
+  });
+
+  it('the doorway is clear: wall, trim and lintel split, TV, sconces and slots untouched', async () => {
+    const { scene, staticBoxes, doors } = arcade;
+    const leaf = doors.get('casino_restroom_door').collider.id - 1;
+    const at = (x: number, y: number, z: number) => staticBoxes.filter((b, i) => i !== leaf && covers(b, x, y, z));
+    for (const z of [-2.85, -2, -1.15]) {
+      for (const y of [0.1, 1.05, 2.5]) expect(at(29.17, y, z), `${y}, ${z}`).toEqual([]);
+      expect(at(29.17, 2.7, z), `lintel, ${z}`).toHaveLength(1);
+    }
+    for (const z of [-17, -2.95, -1.05, 17]) expect(at(29.17, 1.05, z), `wall, ${z}`).toHaveLength(1);
+
+    // What shows: nothing but the door and its frame stands in the opening, seen from the casino.
+    const visible: THREE.Box3[] = [];
+    scene.updateMatrixWorld(true);
+    const door = doors.get('casino_restroom_door').pivot as THREE.Object3D;
+    scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === door) return;
+      visible.push(new THREE.Box3().setFromObject(o));
+    });
+    const opening = new THREE.Box3(new THREE.Vector3(28.9, 0.1, -2.8), new THREE.Vector3(29.4, 2.5, -1.2));
+    expect(visible.filter((b) => b.intersectsBox(opening))).toEqual([]);
+
+    // The sign clears the sconce and the TV either side of it.
+    const sign = scene.getObjectByName('casino_restroom_sign')!;
+    const signBox = new THREE.Box3().setFromObject(sign);
+    expect(signBox.max.z - signBox.min.z).toBeCloseTo(1.6, 6);
+    expect((signBox.max.y + signBox.min.y) / 2).toBeCloseTo(3.05, 6);
+    const tv = ARCADE_TV_MOUNTS.find((m) => m.id === 'tv_wall_lucky_lounge')!;
+    expect(tv).toMatchObject({ x: 29.0 - 0.33, y: 3.1, z: 0 });
+    for (const name of ['casino_sconce_2', 'casino_sconce_3', ...CASINO_SUIT_SIGNS.map((_, i) => `casino_suit_sign_${i}`)]) {
+      const box = new THREE.Box3().setFromObject(scene.getObjectByName(name)!);
+      expect(box.intersectsBox(signBox), name).toBe(false);
+      expect(box.intersectsBox(opening), name).toBe(false);
+    }
+    expect(CASINO_SCONCES.filter((s) => s.x > 28).map((s) => s.z)).toEqual([-3.5, 3.5]);
+    expect(CASINO_PALMS[0]).toEqual({ x: 28.4, z: -16.4 });
+    [-10, -8.6, -7.2, -5.8, 3, 4.4, 5.8, 7.2].forEach((z, i) => {
+      expect(registered(`slots_${i}`).position).toMatchObject({ x: 28.2, z });
+    });
+
+    // One light, one floor collider under all of it, level with the arcade's.
+    const light = scene.getObjectByName('casino_restroom_light') as THREE.PointLight;
+    expect([light.color.getHex(), light.intensity, light.distance, light.decay, light.castShadow])
+      .toEqual([0xfff1dc, 14, 10, 1.25, false]);
+    const p = light.getWorldPosition(new THREE.Vector3());
+    [32.5, 3.45, -2.2].forEach((v, i) => expect(p.toArray()[i]).toBeCloseTo(v, 6));
+    const floor = staticBoxes.find((b) => near(b, { x: 32.72, z: -2.2 }) < 1e-6)!;
+    expect(floor).toEqual({ x: 32.72, y: -0.3, z: -2.2, hx: 3.72, hy: 0.25, hz: 4.04 });
+    // The vanity: two sinks.
+    const counter = at(29.72, 0.5, -4.8);
+    expect(counter).toHaveLength(1);
+    expect(counter[0].x).toBeCloseTo(29.72, 6);
+    expect(counter[0].z).toBeCloseTo(-4.8, 6);
+  });
+
+  it('every new customer and guard edge is walkable; guard nodes 49–57 keep their positions', async () => {
+    const { interactables, world } = arcade;
+    const customer = createCustomerNavigationGraph();
+    const guard = createGuardNavigationGraph();
+    const table: [number, number, number[], StallDoorId?][] = [
+      [27.6, -2.0, [30, 60]], [30.2, -2.0, [59, 62, 63]],
+      [31.4, 0.4, [62, 64]], [31.4, -1.5, [60, 61, 63, 65]], [31.4, -3.4, [60, 62, 66]],
+      [34.9, 0.4, [61], CASINO_STALLS[0]], [34.9, -1.5, [62], CASINO_STALLS[1]], [34.9, -3.4, [63], CASINO_STALLS[2]],
+    ];
+    expect(customer).toHaveLength(59 + table.length);
+    table.forEach(([x, z, neighbors, stallId], i) => {
+      const node = customer[59 + i];
+      expect(near(node, { x, z }), `customer ${59 + i}`).toBeLessThan(1e-6);
+      expect([...node.neighbors].sort((a, b) => a - b), `customer ${59 + i}`).toEqual(neighbors);
+      expect([node.zone, node.stallId]).toEqual(['casino_restroom', stallId]);
+    });
+    expect(guard).toHaveLength(63);
+    expect(guard.slice(49, 58).map(({ x, z }) => [x, z])).toEqual([
+      [-7.2, -21.2], [-7.2, -24.6], [-12.65, -21.2], [-12.65, -24.6],
+      [11.4, -17.5], [14.4, -17.5], [15.3, -20], [-12.9, -25.8], [-14.97, -25.8],
+    ]);
+    ([[30, 59], [58, 61, 62], [61], [59, 60, 62], [59, 61]] as const).forEach((neighbors, i) => {
+      const node = guard[58 + i];
+      expect(near(node, customer[59 + i]), `guard ${58 + i}`).toBeLessThan(1e-6);
+      expect([...node.neighbors].sort((a, b) => a - b), `guard ${58 + i}`).toEqual([...neighbors]);
+      expect(node.zone).toBe('casino_restroom');
+      expect(node.stallId).toBeUndefined();
+    });
+    for (const i of [30, 58, 59, 60, 61, 62]) {
+      for (const j of guard[i].neighbors) {
+        expect(guard[j].neighbors, `${j} <-> ${i}`).toContain(i);
+        expect(interactables.canWalk(guard[i], guard[j], isGuardOpenableDoor), `guard ${i} -> ${j}`).toBe(true);
+      }
+    }
+    swing(true);
+    for (let i = 59; i < customer.length; i++) {
+      for (const j of customer[i].neighbors) {
+        expect(customer[j].neighbors, `${j} <-> ${i}`).toContain(i);
+        expect(interactables.canWalk(customer[i], customer[j]), `customer ${i} -> ${j}`).toBe(true);
+        // A body fits all along it, the open leaves aside.
+        expect(walkGap(customer[i], customer[j], solids()), `customer ${i} -> ${j}`)
+          .toBeGreaterThan(CROWD_BODY_RADIUS_M);
+      }
+    }
+    swing(false);
+    // One new place to take turns: the door. No gap inside, so nobody at a stall holds up the hallway.
+    const inside = world.getChokepoints().filter((c) => near(c, { x: 32.5, z: -2.2 }) < 6);
+    expect(inside).toEqual([{ id: 'casino_restroom_door', ...DOORWAY }]);
+    expect(world.getChokepoints()).toHaveLength(doorChokepoints().length + 1);
+  });
+
+  it('guards search the casino restroom from the spine and never enter a stall', async () => {
+    const points = areaSpec('casino_restroom').searchPoints;
+    const expected = [[30.2, -2.0], [31.4, 0.4], [31.4, -3.4]];
+    expect(points).toHaveLength(3);
+    points.forEach((p, i) => {
+      expect(near(p, { x: expected[i][0], z: expected[i][1] })).toBeLessThan(1e-6);
+      expect(p.yaw).toBe(Math.PI / 2);
+    });
+    expect(followAreas().map((a) => a.id)).toContain('casino_restroom');
+
+    const { guards, guard, world, interactables, opened, search, nodes } = await guardArcade({ x: 26, z: -2 });
+    // Seen in the doorway, running in.
+    guards.investigateAt({ x: 28.4, z: -2 }, 1, { x: 1, z: 0 });
+    expect(guard.mode).toBe('investigating');
+    const { looked, seconds } = search(points);
+    expect(looked.slice(0, 3)).toEqual([0, 1, 2]);
+    expect(seconds).toBeLessThan(8);
+    expect([...new Set(opened)]).toEqual(['casino_restroom_door']);
+    for (const id of CASINO_STALLS) {
+      expect(isGuardOpenableDoor(id)).toBe(false);
+      expect(world.isDoorOpen(id)).toBe(false);
+      const interior = world.getStallInteriorPoint(id);
+      expect(nodes.some((n) => interactables.canWalk(n, interior, isGuardOpenableDoor)), id).toBe(false);
+    }
+  });
+
+  /** The live arcade's stall doors, as main.ts hands them to the customers. */
+  function restroomContext(): NpcRestroomContext & { occupancy: StallOccupancy } {
+    const { world } = arcade;
+    return {
+      occupancy: new StallOccupancy(),
+      canCloseStall: () => true,
+      setStallDoor: (id, open, locked) => world.setStallDoorState(id, open, locked),
+      isStallDoorOpen: (id) => world.isDoorOpen(id),
+      stallDoorCenter: (id) => world.getStallDoorCenter(id),
+    };
+  }
+
+  it('a casino customer visits the casino restroom and uses a casino stall', () => {
+    const { world, interactables } = arcade;
+    const nodes = createCustomerNavigationGraph();
+    const state = createInitialState(() => 0.5);
+    const ctx = restroomContext();
+    const rng = () => 0;
+    const customer = (at: Point) => {
+      const one = createCustomerNpcState('npc-wc', at.x, at.z);
+      one.activity = 'lounging';
+      return one;
+    };
+
+    // At a slot machine when the need comes.
+    const npc = customer({ x: 27.3, z: -5.8 });
+    const step = () => {
+      const from = { x: npc.x, z: npc.z };
+      stepNpcAgent(npc, 0.05, nodes, [], null, undefined, rng, ctx);
+      world.updateOuterDoorTraffic([npc], FAR, [], 0.05);
+      world.update(0.05, state);
+      // Doors still swinging aside: he opens the outer one 2 m off, walking up to it.
+      expect(interactables.canWalk(from, npc, () => true), `${npc.x}, ${npc.z}`).toBe(true);
+    };
+    const runUntil = (done: () => boolean, seconds: number) => {
+      for (let t = 0; t < seconds && !done(); t += 0.05) step();
+      return done();
+    };
+    step();
+    expect(npc.targetStallId).toBe('casino_stall_door_0');
+    expect(world.isDoorOpen('casino_stall_door_0')).toBe(true);
+    let doorHeld = false;
+    expect(runUntil(() => {
+      if (near(npc, DOORWAY) < 0.3) doorHeld = world.isDoorOpen('casino_restroom_door');
+      return npc.activity === 'using_stall';
+    }, 15)).toBe(true);
+    expect(doorHeld).toBe(true);
+    expect(near(npc, world.getStallInteriorPoint('casino_stall_door_0'))).toBeLessThan(1e-6);
+    expect(Math.sin(npc.yaw)).toBeCloseTo(-1, 6); // facing the stall door, west of him
+    expect(world.isDoorLocked('casino_stall_door_0')).toBe(true);
+    expect(ctx.occupancy.isLocked('casino_stall_door_0')).toBe(true);
+    // Out again: the stall shuts behind him, unlocked, then the outer door once he is gone.
+    expect(runUntil(() => npc.activity !== 'using_stall', 7)).toBe(true);
+    expect(npc.targetStallId).toBeNull();
+    expect(runUntil(() => npc.x < 26, 10)).toBe(true);
+    expect([world.isDoorOpen('casino_stall_door_0'), world.isDoorLocked('casino_stall_door_0')]).toEqual([false, false]);
+    expect(world.isDoorOpen('casino_restroom_door')).toBe(false);
+    expect(ctx.occupancy.freeStalls()).toEqual(ALL_STALL_DOOR_IDS);
+
+    /** The stall a customer at `at` heads for. */
+    const pick = (at: Point) => {
+      const one = customer(at);
+      stepNpcAgent(one, 0.01, nodes, [], null, undefined, rng, ctx);
+      const id = one.targetStallId!;
+      if (id) {
+        ctx.occupancy.release(id, one.id);
+        world.setStallDoorState(id, false, false);
+      }
+      return id;
+    };
+    expect(pick({ x: CASINO_AREA.minX, z: 0 })).toBe('casino_stall_door_0');
+    expect(pick({ x: CASINO_AREA.minX - 0.1, z: 0 })).toBe('stall_door_0');
+    // Some casino stalls taken: the next one. All taken: anywhere, as before.
+    ctx.occupancy.reserve('casino_stall_door_0', 'other');
+    ctx.occupancy.setPlayerStall('casino_stall_door_1');
+    expect(pick({ x: 23, z: 0 })).toBe('casino_stall_door_2');
+    ctx.occupancy.setOutOfOrder(['casino_stall_door_2']);
+    expect(pick({ x: 23, z: 0 })).toBe('stall_door_0');
+  });
+
+  it('a stall pick draws once, wherever the customer is', () => {
+    const occupancy = new StallOccupancy();
+    const rng = vi.fn(() => 0.999);
+    expect(occupancy.pickFree(rng, 'casino')).toBe('casino_stall_door_2');
+    expect(occupancy.pickFree(rng, 'south')).toBe('south_stall_door_4');
+    expect(occupancy.pickFree(rng)).toBe('casino_stall_door_2');
+    for (const id of CASINO_STALLS) occupancy.reserve(id, id);
+    expect(occupancy.pickFree(rng, 'casino')).toBe('south_stall_door_4');
+    expect(rng).toHaveBeenCalledTimes(4);
+  });
+
+  it('getPlayerRestroom and getPlayerStallState report the casino restroom and its stalls', async () => {
+    const { world } = arcade;
+    expect(world.getPlayerRestroom({ x: 31.4, z: -2 })).toBe('casino_restroom');
+    expect(world.getPlayerRestroom({ x: 28.5, z: -2 })).toBeNull();
+    expect(world.getPlayerStallState({ x: 31.4, z: -2 }))
+      .toEqual({ insideStall: false, doorClosed: false, restroom: 'casino', doorId: null });
+    CASINO_STALLS.forEach((id, i) => {
+      const inside = world.getStallInteriorPoint(id);
+      expect(near(inside, { x: 34.9, z: [0.4, -1.5, -3.4][i] }), id).toBeLessThan(1e-6);
+      expect(world.getPlayerRestroom(inside), id).toBe('casino_restroom');
+      expect(world.getPlayerStallState(inside), id)
+        .toEqual({ insideStall: true, doorClosed: true, restroom: 'casino', doorId: id });
+      expect(world.getPlayerStallState({ x: 35.95, z: inside.z }), id).toMatchObject({ insideStall: true, doorId: id });
+      expect(world.getPlayerStallState({ x: 33.8, z: inside.z }).insideStall, id).toBe(false);
+      world.setStallDoorState(id, true, false);
+      expect(world.getPlayerStallState(inside).doorClosed, id).toBe(false);
+      world.setStallDoorState(id, false, false);
+    });
+  });
+
+  it('pocketAreaAt counts the casino restroom as restroom', () => {
+    const { minX, maxX, minZ, maxZ } = CASINO_RESTROOM_BOUNDS;
+    expect(RESTROOM_AREAS[2]).toEqual({ minX, maxX, minZ, maxZ });
+    expect(pocketAreaAt(31.4, -2)).toBe('restroom');
+    expect(pocketAreaAt(34.9, 0.4)).toBe('restroom');
+    expect(pocketAreaAt(28, -2)).toBe('casino');
+    expect(areaAt({ x: 31.4, z: -2 })).toMatchObject(
+      { id: 'casino_restroom', kind: 'restroom', customers: true, workers: true, guardFollow: true });
+  });
+
+  it('no camera sees into the casino restroom', async () => {
+    const spots = createCustomerNavigationGraph().slice(60);
+    expect(spots).toHaveLength(7);
+    for (const open of [false, true]) {
+      swing(open);
+      for (const { x, z } of spots) {
+        const eye = new THREE.Vector3(x, EYE_Y, z);
+        expect(SECURITY_CAMERAS.filter((cam) => cameraSeesPoint(cam, eye, arcade.interactables)).map((c) => c.id),
+          `${x}, ${z}, doors ${open ? 'open' : 'shut'}`).toEqual([]);
+        expect(arcade.populated.securityCameras.sees(eye)).toBe(false);
+      }
+    }
+    swing(false);
+  });
+
+  it('the 25th scavenge spot sits by the casino sink and is registered', async () => {
+    expect(SCAVENGE_SPOTS).toHaveLength(25);
+    expect(SCAVENGE_SPOTS[24]).toEqual({ x: 29.7, y: 0.92, z: -4.3, zone: 'restroom', where: 'by the sink' });
+    expect(SCAVENGE_SPOT_ZONES[24]).toBe('restroom');
+    const props = new ScavengeProps(arcade.scene, arcade.interactables);
+    props.sync({
+      ...createInitialState(() => 0.5),
+      phase: 'shift',
+      scavenge: { spots: [{ spot: 24, find: { kind: 'coins', cents: 50 }, found: false }] },
+    });
+    expect(registered('scavenge_24').getWorldPosition(new THREE.Vector3()).toArray()).toEqual([29.7, 0.92, -4.3]);
+    props.dispose();
+  });
+
+  it('the casino restroom door swings into the annex and holds for whoever is in it', () => {
+    const { world, doors, interactables } = arcade;
+    const id: DoorInteractableId = 'casino_restroom_door';
+    const door = doors.get(id);
+    swing(true, [id]);
+    const leaf = new THREE.Box3().setFromObject(door.pivot);
+    expect(leaf.min.x).toBeGreaterThan(28.9);
+    expect(leaf.max.x).toBeGreaterThan(30.5);
+    // Clear of the way through.
+    expect(interactables.canWalk({ x: 27.6, z: -2 }, { x: 30.2, z: -2 })).toBe(true);
+    swing(false, [id]);
+    expect(interactables.canWalk({ x: 27.6, z: -2 }, { x: 30.2, z: -2 })).toBe(false);
+    expect(interactables.blockingDoors({ x: 27.6, z: -2 }, { x: 30.2, z: -2 })).toEqual([id]);
+    expect(world.toggleDoor(id)).toBe(true);
+    world.updateOuterDoorTraffic([], DOORWAY);
+    expect(world.toggleDoor(id)).toBe(false);
+    expect(world.isDoorOpen(id)).toBe(false);
+  });
+});
