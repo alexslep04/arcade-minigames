@@ -13,7 +13,7 @@ import { isContrabandTool } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
 import type { LockedRoomId } from './sim/staffWing';
 import type {
-  DisguiseId, GameState, GuardLoot, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
+  DisguiseId, GameState, GuardLoot, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
 import type { MachineSlotInteractableId } from './world/interactables';
@@ -380,8 +380,20 @@ export function shakedownResultLine(passed: boolean, alarm: boolean): string {
   return alarm ? 'Guard: "Weak. All your cash, thanks."' : 'Guard: "Weak. Half your wallet, thanks."';
 }
 
-/** V5A A6: follows the result line when the guard who caught you becomes your follower. */
-export const FOLLOWED_TOAST = 'The guard is sticking with you until the shift ends.';
+const FOLLOWED_TOAST = 'The guard is sticking with you until the shift ends.';
+
+/**
+ * V5A A6: whether the guard who caught the player follows them once the shakedown is settled,
+ * passed or not. `ending`: the bell or a restart settled it. At the bell the phase is still 'shift'.
+ */
+export function shakedownLeavesFollower(state: Pick<GameState, 'phase'>, ending: boolean): boolean {
+  return state.phase === 'shift' && !ending;
+}
+
+/** The toast for a settled shakedown: its result, then that the guard follows, if he does. */
+export function shakedownSettledToast(result: string, followed: boolean): string {
+  return followed ? `${result} ${FOLLOWED_TOAST}` : result;
+}
 
 /** A real miss vs backing out (Esc / Forfeit button); both keep the paid tickets. */
 export function clawNoPrizeMessage(forfeited: boolean): string {
@@ -676,7 +688,7 @@ export function shakedownToast(guardLift: boolean, confiscated: string | null): 
   return confiscated ? `${GUARD_LIFT_BUSTED_TOAST} ${confiscated}` : GUARD_LIFT_BUSTED_TOAST;
 }
 
-/** V3C2 §3.4: the HUD objective line for the whole of a penalty shift. */
+/** The HUD objective line while a guard follows the player: all of a penalty shift (V3C2 §3.4), or after a catch (V5A A6). */
 export const TAIL_OBJECTIVE_TEXT = 'A guard is tailing you this shift';
 
 export interface HudObjective {
@@ -684,15 +696,14 @@ export interface HudObjective {
   bearingRad: number | null;
 }
 
-/** The HUD objective line: an escort's wins, else the tail line during a penalty shift. */
+/** The HUD objective line: an escort's wins, else, in a shift, the tail line while a guard follows (`tailed`). */
 export function hudObjective(
   escortObjective: HudObjective | null,
-  state: GameState,
-  playerId: PlayerId,
+  state: Pick<GameState, 'phase'>,
+  tailed: boolean,
 ): HudObjective | null {
   if (escortObjective) return escortObjective;
-  const tailed = state.phase === 'shift' && (state.players[playerId]?.penalty.activeThisShift ?? false);
-  return tailed ? { text: TAIL_OBJECTIVE_TEXT, bearingRad: null } : null;
+  return state.phase === 'shift' && tailed ? { text: TAIL_OBJECTIVE_TEXT, bearingRad: null } : null;
 }
 
 function dollars(cents: number): string {

@@ -506,6 +506,11 @@ export class SecurityGuardManager {
     return true;
   }
 
+  /** Somebody has the duty to follow the player, also while he chases, searches or escorts. */
+  hasTail(): boolean {
+    return this.tailId !== null;
+  }
+
   getEscortGuard(): Readonly<Guard> | null {
     return this.escortId === null ? null : this.guards.find(g => g.id === this.escortId) ?? null;
   }

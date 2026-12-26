@@ -47,7 +47,8 @@ import {
   lockedDoorAlarm,
   lockedRoomTrespass,
   shakedownResultLine,
-  FOLLOWED_TOAST,
+  shakedownLeavesFollower,
+  shakedownSettledToast,
 } from '../../src/stealthFlow';
 import { LOCAL_PLAYER_ID, MACHINE_SCORE_PROFILES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
@@ -640,24 +641,16 @@ describe('V3C2 contraband copy', () => {
     expect(shakedownToast(false, null)).toBeNull();
   });
 
-  it('the HUD objective reads the tail line during a penalty shift, and the escort line wins', () => {
+  it('the HUD objective reads the tail line while a guard follows, and the escort line wins', () => {
     expect(TAIL_OBJECTIVE_TEXT).toBe('A guard is tailing you this shift');
-    const state = createInitialState(() => 0.5);
-    state.phase = 'shift';
-    expect(hudObjective(null, state, LOCAL_PLAYER_ID)).toBeNull();
-    state.players[LOCAL_PLAYER_ID].penalty = { pendingNextShift: false, activeThisShift: true };
-    expect(hudObjective(null, state, LOCAL_PLAYER_ID)).toEqual({ text: TAIL_OBJECTIVE_TEXT, bearingRad: null });
+    expect(hudObjective(null, { phase: 'shift' }, false)).toBeNull();
+    expect(hudObjective(null, { phase: 'shift' }, true)).toEqual({ text: TAIL_OBJECTIVE_TEXT, bearingRad: null });
     const escort = { text: 'Walk to Snake — Security is watching', bearingRad: 0.5 };
-    expect(hudObjective(escort, state, LOCAL_PLAYER_ID)).toBe(escort);
-    // Only during the shift: the report and the next pre-shift show nothing.
-    state.phase = 'report';
-    expect(hudObjective(null, state, LOCAL_PLAYER_ID)).toBeNull();
-    state.phase = 'pre_shift';
-    expect(hudObjective(null, state, LOCAL_PLAYER_ID)).toBeNull();
-    // A penalty still to come is not this shift's.
-    state.phase = 'shift';
-    state.players[LOCAL_PLAYER_ID].penalty = { pendingNextShift: true, activeThisShift: false };
-    expect(hudObjective(null, state, LOCAL_PLAYER_ID)).toBeNull();
+    expect(hudObjective(escort, { phase: 'shift' }, true)).toBe(escort);
+    // Only during the shift: a guard who still has the role then shows nothing.
+    for (const phase of ['pre_shift', 'report', 'fired'] as const) {
+      expect(hudObjective(null, { phase }, true), phase).toBeNull();
+    }
   });
 
   it('the clock-out warns once about the Skimmer, and a second press goes through', () => {
@@ -716,8 +709,20 @@ describe('shakedownResultLine', () => {
     }
   });
 
-  it('V5A: the result goes on to say that the guard follows', () => {
-    expect(FOLLOWED_TOAST).toBe('The guard is sticking with you until the shift ends.');
+  it('V5A: a shakedown settled during the shift leaves a follower, but not one the bell or a restart ends', () => {
+    expect(shakedownLeavesFollower({ phase: 'shift' }, false)).toBe(true);
+    // The clock runs out with the phase still on the shift.
+    expect(shakedownLeavesFollower({ phase: 'shift' }, true)).toBe(false);
+    for (const phase of ['pre_shift', 'report', 'fired'] as const) {
+      expect(shakedownLeavesFollower({ phase }, false), phase).toBe(false);
+    }
+  });
+
+  it('V5A: the result toast goes on to say that the guard follows, and only then', () => {
+    const result = 'Guard: "Weak. Half your wallet, thanks." (−$1.00)';
+    expect(shakedownSettledToast(result, true))
+      .toBe('Guard: "Weak. Half your wallet, thanks." (−$1.00) The guard is sticking with you until the shift ends.');
+    expect(shakedownSettledToast(result, false)).toBe(result);
   });
 
   it('says what the sim takes, with the alarm read before the resolve ends it', () => {

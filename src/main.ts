@@ -167,7 +167,8 @@ import {
   type PickpocketTarget,
   shakedownBannerText,
   shakedownResultLine,
-  FOLLOWED_TOAST,
+  shakedownLeavesFollower,
+  shakedownSettledToast,
   stallChangeOutcome,
   startEscortWalk,
   stepEscortWalk,
@@ -1959,8 +1960,8 @@ async function bootstrap(): Promise<void> {
 
   /**
    * Dispatches the shakedown resolve (while the shift runs), has the guard who caught the
-   * player follow them from here on, passed or not (unless the shift or run is ending), and,
-   * unless `toast` is false, reports the cut. `lead` prefixes the guard's line. Call it before `guards.endEscort()`.
+   * player follow them from here on (`shakedownLeavesFollower`), and, unless `toast` is false,
+   * reports the cut. `lead` prefixes the guard's line. Call it before `guards.endEscort()`.
    */
   const settleShakedown = (
     guardId: string,
@@ -1983,13 +1984,13 @@ async function bootstrap(): Promise<void> {
       baseTickets,
       forfeited,
     });
-    const followed = !forfeitingEscort && (guards?.followPlayer(guardId) ?? false);
+    const followed = shakedownLeavesFollower(state, forfeitingEscort) && (guards?.followPlayer(guardId) ?? false);
     if (!toast) return;
     const cashAfter = state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
     const cut = `(−$${((cashBefore - cashAfter) / 100).toFixed(2)})`;
     if (passed) sound.playWin();
     else sound.playLose();
-    hud.showToast(`${lead}${shakedownResultLine(passed, alarm)} ${cut}${followed ? ` ${FOLLOWED_TOAST}` : ''}`, 5000);
+    hud.showToast(shakedownSettledToast(`${lead}${shakedownResultLine(passed, alarm)} ${cut}`, followed), 5000);
   };
 
   /**
@@ -3962,7 +3963,7 @@ async function bootstrap(): Promise<void> {
         sabotageActions.progress,
       ),
       hint: cabinetLines.length > 0 ? cabinetLines : (jobItemHint ?? restroomHint),
-      objective: mode === 'walking' ? hudObjective(escortObjective, state, LOCAL_PLAYER_ID) : null,
+      objective: mode === 'walking' ? hudObjective(escortObjective, state, guards?.hasTail() ?? false) : null,
       jobs: state.phase === 'shift'
         ? { done: jobsDoneCount(state), total: countedJobs(state.jobs).length }
         : null,

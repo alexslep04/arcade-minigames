@@ -1326,6 +1326,44 @@ describe('V3A guards: speed constants and door opening', () => {
       }
     }, SLOW);
 
+    it.each([
+      ['out of the room', { x: -7.2, z: -24.6 }],
+      ['into the room', { x: -7.2, z: -21.6 }],
+    ])('V5A: an escort that ends in a doorway beside the player leaves a follower who clears it, %s', async (_way, player) => {
+      const mockDoc = createMock2dDocument();
+      try {
+        const { guards, world, step, settleDoors } = await arcadeGuards(seededRng(5));
+        world.toggleDoor('closet_door');
+        const guard = guards.getAgents().find(g => g.id === 'guard_1')!;
+        const start = { x: -7.2, z: -23 };
+        Object.assign(guard, start);
+        settleDoors(player);
+        guards.beginEscort('guard_1');
+        step(player);
+        expect(world.isInDoorway(guard)).toBe(true);
+        const gap = () => Math.hypot(guard.x - player.x, guard.z - player.z);
+        expect(gap()).toBeLessThan(TAIL_DISTANCE_M[0]);
+        expect(guards.followPlayer('guard_1')).toBe(true);
+        guards.endEscort();
+        let frames = 0;
+        while (world.isInDoorway(guard) && frames < 96) {
+          const before = gap();
+          step(player);
+          expect(gap()).toBeGreaterThan(before); // backing away, never through the player
+          frames++;
+        }
+        expect(world.isInDoorway(guard)).toBe(false);
+        // Clear of it he stands and watches.
+        const { x, z } = guard;
+        for (let i = 0; i < 32; i++) step(player);
+        expect({ x: guard.x, z: guard.z }).toEqual({ x, z });
+        expect(guard.mode).toBe('tailing');
+        guards.dispose();
+      } finally {
+        mockDoc.restore();
+      }
+    }, SLOW);
+
     it('waits outside a stall', async () => {
       const mockDoc = createMock2dDocument();
       try {
@@ -1779,7 +1817,9 @@ describe('V5A the guard who caught the player follows them', () => {
 
   it('there is only ever one follower, the first', async () => {
     const { guards } = await caughtBy1();
+    expect(guards.hasTail()).toBe(false);
     expect(guards.followPlayer('guard_9')).toBe(false); // nobody by that name, so the place is still free
+    expect(guards.hasTail()).toBe(false);
     expect(guards.followPlayer('guard_1')).toBe(true);
     // A second catch, by another guard and then by the follower himself.
     for (const id of ['guard_2', 'guard_1']) {
@@ -1872,7 +1912,12 @@ describe('V5A the guard who caught the player follows them', () => {
   it('a new shift frees him, and the next catch brings a follower again', async () => {
     const { guards } = await caughtBy1();
     guards.followPlayer('guard_1');
+    // Also while he is after them.
+    guards.update(.05, eye(10), true);
+    expect(tailing(guards)).toEqual([]);
+    expect(guards.hasTail()).toBe(true);
     guards.reset(4);
+    expect(guards.hasTail()).toBe(false);
     expect(guards.getAgents().every(g => g.mode === 'patrolling')).toBe(true);
     guards.beginEscort('guard_1');
     guards.endEscort();
@@ -1880,6 +1925,7 @@ describe('V5A the guard who caught the player follows them', () => {
     expect(guards.followPlayer('guard_2')).toBe(true);
     // A penalty shift's tail takes over from him.
     guards.reset(5, { tail: true });
+    expect(guards.hasTail()).toBe(true); // before any frame
     expect(tailing(guards)).toEqual([TAIL_GUARD_ID]);
   });
 });

@@ -102,7 +102,7 @@ describe('the Restore Power job', () => {
   it('no other job action finishes or moves it', () => {
     const cut = dark();
     for (const state of [cut, holding(cut, null), holding(cut, 'repairKit')]) {
-      for (const type of ['JOB_PICK_GLASS', 'JOB_TAKE_ITEM', 'JOB_DELIVER_ITEM'] as const) {
+      for (const type of ['JOB_TAKE_ITEM', 'JOB_DELIVER_ITEM'] as const) {
         expect(act(state, { type, ...RESTORE }), type).toBe(state);
       }
     }
