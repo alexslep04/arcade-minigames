@@ -34,8 +34,10 @@ export const WORKER_LOOK_SECONDS = 2;
 export const ROUTE_RETRY_SECONDS = 1;
 /** Every worker leaves a job alone for this long after one could not get to it. */
 export const UNREACHABLE_RETRY_SECONDS = 10;
-/** A worker still waiting at a door after this long plans again; the next time, he gives up. */
+/** A worker still waiting at a door after this long plans again; the next time at that door, he gives up. */
 export const DOOR_REPLAN_SECONDS = 3;
+/** Waits this near each other are at the same door. */
+const SAME_DOOR_M = 1.5;
 
 const EPS = 1e-6;
 
@@ -185,8 +187,8 @@ interface Worker extends WorkerAgent {
   retry: number;
   /** Seconds spent waiting at doors since he last moved. */
   doorWait: number;
-  /** Whether a door has made him plan this walk again. */
-  replanned: boolean;
+  /** Where doors have made him plan this walk again. */
+  doorStops: XZ[];
   /** What a watching worker goes back to; null is his rest. */
   resume: { mode: WorkerMode; timer: number; yaw: number } | null;
 }
@@ -233,7 +235,8 @@ export class WorkerBrain {
   private readonly unreachable = new Map<string, number>();
   /** Slots fixed in this step: the sim hears of them only after it. */
   private readonly justFixed = new Set<number>();
-  private finished: PriorityRepair[] = [];
+  /** Priority repairs finished in this step, whose `onDone` is still to run. */
+  private finished: { repair: PriorityRepair; workerId: string }[] = [];
 
   constructor(private readonly rng: () => number) {}
 
@@ -249,7 +252,7 @@ export class WorkerBrain {
         id: `worker_${i}`, x, z, yaw, mode: 'resting', job: null, leg: 0,
         timer: between(this.rng, WORKER_REST_SECONDS), path: [], seat: i, seated: true,
         priority: null, prop: null, steer: createSteerState(x, z),
-        goal: { x, z }, planned: true, retry: 0, doorWait: 0, replanned: false, resume: null,
+        goal: { x, z }, planned: true, retry: 0, doorWait: 0, doorStops: [], resume: null,
       };
     });
   }
@@ -272,10 +275,12 @@ export class WorkerBrain {
       this.stepWorker(w, dt, options, nav, crowd, events);
       if (crowd) stepSteer(w.steer, steerInput(w), crowd, dt);
     }
-    // Last, since a callback may ask for more, or reset the workers.
-    const { finished } = this;
-    this.finished = [];
-    for (const { onDone } of finished) onDone();
+    // Last, since a callback may ask for more, cancel one of these, or reset the workers.
+    while (this.finished.length) {
+      const { repair, workerId } = this.finished.shift()!;
+      events.push({ kind: 'priority_done', id: repair.id, workerId });
+      repair.onDone();
+    }
     return events;
   }
 
@@ -287,6 +292,7 @@ export class WorkerBrain {
   /** Drops a repair without `onDone`. Its worker goes to rest. */
   cancelPriorityRepair(id: string): void {
     this.queue = this.queue.filter(({ repair }) => repair.id !== id);
+    this.finished = this.finished.filter(({ repair }) => repair.id !== id);
     const w = this.workers.find(({ priority }) => priority?.id === id);
     if (w) this.goToRest(w);
   }
@@ -298,13 +304,21 @@ export class WorkerBrain {
     return w.mode === 'working' ? 'working' : 'walking';
   }
 
-  /** He drops his odd job and walks to `target`. False on a priority repair or while reporting already. */
+  /**
+   * He drops his odd job and walks to `target`. Called again, it sends the reporter there
+   * from where he is. False on a priority repair.
+   */
   startReport(id: string, target: XZ): boolean {
     const w = this.byId(id);
-    if (!w || w.priority || w.mode === 'reporting') return false;
+    if (!w || w.priority) return false;
+    // Until the next step plans the new way he keeps the old one, and so his turn at a
+    // doorway. After a failed plan he still waits before the next.
+    const { path, retry } = w.mode === 'reporting' ? w : { path: [], retry: 0 };
     this.dropJob(w);
     this.standUp(w);
     this.walkTo(w, target);
+    w.path = path;
+    w.retry = retry;
     w.mode = 'reporting';
     return true;
   }
@@ -473,7 +487,7 @@ export class WorkerBrain {
     w.planned = path !== null;
     w.retry = 0;
     w.doorWait = 0;
-    w.replanned = false;
+    w.doorStops = [];
   }
 
   /** He heads for the lowest free seat; with none, he rests on his feet. */
@@ -503,6 +517,7 @@ export class WorkerBrain {
       if (w.retry > EPS) return;
       const path = nav.route(w, w.goal);
       if (!path) {
+        w.path = [];
         this.giveUpWalk(w);
         return;
       }
@@ -538,11 +553,13 @@ export class WorkerBrain {
     w.doorWait += dt;
     if (w.doorWait < DOOR_REPLAN_SECONDS - EPS) return;
     w.doorWait = 0;
-    if (w.replanned && w.mode !== 'reporting') {
+    // The places are kept for the whole walk: a new plan may lead him off and back to a stuck door.
+    const again = w.doorStops.some((p) => distance(p, w) <= SAME_DOOR_M);
+    if (again && w.mode !== 'reporting') {
       this.giveUpWalk(w);
       return;
     }
-    w.replanned = true;
+    if (!again) w.doorStops.push({ x: w.x, z: w.z });
     w.planned = false;
     w.path = [];
   }
@@ -587,8 +604,7 @@ export class WorkerBrain {
       return;
     }
     if (w.priority) {
-      events.push({ kind: 'priority_done', id: w.priority.id, workerId: w.id });
-      this.finished.push(w.priority);
+      this.finished.push({ repair: w.priority, workerId: w.id });
     } else if (job.kind === 'fix_cabinet') {
       events.push({ kind: 'repaired_cabinet', slot: job.target, workerId: w.id });
       this.justFixed.add(job.target);

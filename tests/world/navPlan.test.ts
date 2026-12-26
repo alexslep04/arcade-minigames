@@ -72,6 +72,23 @@ describe('planRoute', () => {
     expect(checks).toBeLessThanOrEqual(61);
   });
 
+  it('a target only nodes out of reach see costs at most one check an end and one a link', () => {
+    // Two rows of 30: he can walk the near one, only the far one sees the target, and no link crosses.
+    const row = (z: number, first: number) => Array.from({ length: 30 }, (_, i): [number, number, number[]] =>
+      [i, z, [first + i - 1, first + i + 1, (first + i + 30) % 60].filter((j) => j >= 0 && j < 60)]);
+    const graph = graphOf([...row(0, 0), ...row(10, 30)]);
+    const links = graph.reduce((n, { neighbors }) => n + neighbors!.length, 0);
+    let checks = 0;
+    const sameSide = (a: XZ, b: XZ) => { checks++; return (a.z < 5) === (b.z < 5); };
+    expect(planRoute(graph, { x: 3, z: 1 }, { x: 20, z: 11 }, sameSide)).toBeNull();
+    expect(checks).toBeLessThanOrEqual(1 + 2 * graph.length + links);
+    // Shut in where he sees no node at all.
+    checks = 0;
+    const shutIn = (a: XZ, b: XZ) => { checks++; return a.z > -5 && b.z > -5; };
+    expect(planRoute(graph, { x: 3, z: -9 }, { x: 20, z: 11 }, shutIn)).toBeNull();
+    expect(checks).toBeLessThanOrEqual(2 + graph.length);
+  });
+
   it('imports no three and no rapier', () => {
     expect(navPlanSource).not.toMatch(/^import (?!type)/m);
   });
@@ -111,6 +128,16 @@ it('routes between a worker\'s places in the real arcade stay walkable and cheap
     }
     expect(most).toBeLessThanOrEqual(100);
     expect(total / plans).toBeLessThanOrEqual(40);
+
+    // Shut in the maintenance room by a door he can't pass: nodes see every place, he can't reach them.
+    const shutIn = (a: XZ, b: XZ) => { checks++; return interactables.canWalk(a, b); };
+    let mostCutOff = 0;
+    for (const to of places.slice(3)) {
+      checks = 0;
+      expect(planRoute(graph, places[0], to, shutIn), `${to.x},${to.z}`).toBeNull();
+      mostCutOff = Math.max(mostCutOff, checks);
+    }
+    expect(mostCutOff).toBeLessThanOrEqual(100);
   } finally {
     mock.restore();
   }

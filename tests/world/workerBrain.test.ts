@@ -461,6 +461,39 @@ describe('priority repairs', () => {
     brain.getAgents().forEach(expectResting);
   });
 
+  it('of two repairs finished in one step, the first onDone can reset or cancel the second', () => {
+    for (const stop of ['reset', 'cancel', 'nothing'] as const) {
+      const brain = brainOf(2);
+      const second = repairAt('second', site(5, 1), 1);
+      brain.requestPriorityRepair({
+        ...repairAt('first', site(5, 0), 1),
+        onDone: () => {
+          if (stop === 'reset') brain.reset(2, SITES);
+          if (stop === 'cancel') brain.cancelPriorityRepair('second');
+        },
+      });
+      brain.requestPriorityRepair(second);
+      const events = run(brain, 10, NOTHING).map((e) => (e.kind === 'priority_done' ? e.id : e.kind));
+      expect(second.done, stop).toBe(stop === 'nothing' ? 1 : 0);
+      expect(events, stop).toEqual(stop === 'nothing' ? ['first', 'second'] : ['first']);
+    }
+  });
+
+  it('an onDone that always asks for another repair ends the step', () => {
+    const brain = brainOf(1);
+    let done = 0;
+    const again = (): void => brain.requestPriorityRepair({
+      id: 'again', spot: site(0, 0), seconds: 0, onDone: () => { done++; again(); },
+    });
+    again();
+    for (let i = 0; i < 100; i++) {
+      const before = done;
+      brain.step(DT, NOTHING, openNav());
+      expect(done - before).toBeLessThanOrEqual(1);
+    }
+    expect(done).toBeGreaterThan(1);
+  });
+
   it('a request nobody can reach stays queued, is planned rarely, and holds up no other', () => {
     const brain = brainOf(3);
     const walled = site(50, 0);
@@ -499,7 +532,6 @@ describe('reports and looks', () => {
     const guard = { x: 6, z: 0 };
     expect(brain.startReport(w.id, guard)).toBe(true);
     expect(w).toMatchObject({ mode: 'reporting', job: null, prop: null });
-    expect(brain.startReport(w.id, { x: 0, z: 0 })).toBe(false);
     expect(brain.reportWalkDone(w.id)).toBe(false);
     const { seconds } = until(brain, options, () => brain.reportWalkDone(w.id));
     expect(seconds).toBeCloseTo(gap(from, guard) / 1.6, 0);
@@ -517,6 +549,46 @@ describe('reports and looks', () => {
     expect(Math.abs(linger - 3)).toBeLessThanOrEqual(FRAME);
     until(brain, NOTHING, () => w.seated);
     expectResting(w);
+  });
+
+  it('a reporter who has arrived is sent on to where the guard is now', () => {
+    const brain = brainOf(1);
+    const [w] = brain.getAgents();
+    brain.startReport(w.id, { x: 6, z: 0 });
+    until(brain, NOTHING, () => brain.reportWalkDone(w.id));
+    expect(brain.startReport(w.id, { x: 6, z: 8 })).toBe(true);
+    expect(w.mode).toBe('reporting');
+    expect(brain.reportWalkDone(w.id)).toBe(false);
+    const { seconds } = until(brain, NOTHING, () => brain.reportWalkDone(w.id));
+    expect(seconds).toBeCloseTo(8 / 1.6, 0);
+    expect(gap(w, { x: 6, z: 8 })).toBeLessThan(1e-6);
+  });
+
+  it('a reporter sent elsewhere mid-walk turns there from where he is, and keeps his turn at a doorway', () => {
+    const brain = brainOf(1);
+    const [w] = brain.getAgents();
+    brain.startReport(w.id, { x: 6, z: 0 });
+    run(brain, 1, NOTHING);
+    const { x, z } = w;
+    expect(brain.startReport(w.id, { x, z: 8 })).toBe(true);
+    expect(w).toMatchObject({ mode: 'reporting', x, z });
+    expect(workerBody(w).heading).not.toBeNull();
+    expect(brain.reportWalkDone(w.id)).toBe(false);
+    until(brain, NOTHING, () => brain.reportWalkDone(w.id));
+    expect(gap(w, { x, z: 8 })).toBeLessThan(1e-6);
+    expect(w.x).toBeCloseTo(x, 9);
+  });
+
+  it('sending a reporter elsewhere every frame, with no way there, does not plan every frame', () => {
+    const brain = brainOf(1);
+    const [w] = brain.getAgents();
+    const nav = openNav({ route: () => null });
+    for (let i = 0; i < 100; i++) {
+      brain.startReport(w.id, { x: 6, z: i });
+      brain.step(DT, NOTHING, nav);
+    }
+    expect(nav.plans).toBeLessThanOrEqual(6);
+    expect(workerBody(w).heading).toBeNull();
   });
 
   it('a cancelled report goes straight to rest; ending or cancelling none does nothing', () => {
@@ -661,6 +733,34 @@ describe('never stuck', () => {
     until(brain, options, () => w.job === null, nav, DOOR_REPLAN_SECONDS + DT);
     until(brain, options, () => w.seated, nav);
     expectResting(w);
+  });
+
+  it('two slow doors on one walk don\'t cost him the job', () => {
+    const brain = brainOf(1);
+    const [w] = brain.getAgents();
+    const slow = DOOR_REPLAN_SECONDS + 1;
+    const waited = { 2: 0, 7: 0 };
+    const nav = openNav({
+      doorAhead: (from) => ([2, 7] as const).some((x) => from.x >= x && from.x < x + 0.1 && (waited[x] += DT) < slow),
+    });
+    const options = only({ brokenSlots: [0] });
+    const { events } = until(brain, options, () => w.job !== null && w.mode === 'working', nav);
+    expect(events).toEqual([]);
+    expect(Math.min(waited[2], waited[7])).toBeGreaterThanOrEqual(slow);
+    expect(nav.plans).toBe(3);
+  });
+
+  it('a stuck door ends in giving up, even when the new plan first leads him away from it', () => {
+    const brain = brainOf(1);
+    const [w] = brain.getAgents();
+    // Every new plan from the door goes 4 m back, then to the same door.
+    const nav = openNav({
+      route: (from, to) => (from.x >= 2 && to.x === 10 ? [{ x: -2, z: 0 }, to] : [to]),
+      doorAhead: (from, to) => from.x >= 2 && to.x >= 2,
+    });
+    const options = only({ brokenSlots: [0] });
+    until(brain, options, () => w.job !== null, nav);
+    until(brain, options, () => w.job === null, nav, 20);
   });
 
   it('a priority repair behind a door that never opens goes back in the queue', () => {
