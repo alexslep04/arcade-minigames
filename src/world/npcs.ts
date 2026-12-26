@@ -136,8 +136,8 @@ const MACHINE_PICK_CHANCE = 0.55;
 /** A way round the player needs this much clear floor to each side: the tightest nav edges leave 0.21 m. */
 const DETOUR_CLEAR_RADIUS_M = 0.2;
 const DETOUR_SAMPLE_M = 0.1;
-/** A held customer whose body moves slower than this stands still instead of walking on the spot. */
-const SHUFFLE_SPEED_MPS = 0.3;
+/** Anyone held whose body moves slower than this is drawn standing, not walking on the spot. */
+export const SHUFFLE_SPEED_MPS = 0.3;
 const WITNESS_CONE_COS = Math.cos(55 * Math.PI / 180);
 
 const RETRO_PALETTE: ReadonlyArray<{ shirt: number; hat: number }> = [

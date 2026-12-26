@@ -20,7 +20,7 @@ import {
   type PlayerMoveSample,
   type XZ,
 } from '../../src/world/crowd';
-import { AssetRegistry } from '../../src/world/assets';
+import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
 import { InteractableManager } from '../../src/world/interactables';
 import { CASINO_COUCH_SEATS } from '../../src/world/casinoFurnishing';
 import { SeatOccupancy, type CasinoSeatSpot } from '../../src/world/casinoSeats';
@@ -31,10 +31,18 @@ import { StallOccupancy } from '../../src/world/restroomTraffic';
 import {
   createCustomerNavigationGraph,
   createGuardNavigationGraph,
+  isGuardOpenableDoor,
   type ArcadeWorld,
   type CabinetAnchor,
 } from '../../src/world/scene';
-import { SecurityGuardManager } from '../../src/world/securityGuards';
+import { SECURITY_DESK_SEAT } from '../../src/world/securityRoom';
+import {
+  GUARD_CHASE_SPEED_MPS,
+  GUARD_PATROL_SPEED_MPS,
+  SecurityGuardManager,
+  TAIL_GUARD_ID,
+} from '../../src/world/securityGuards';
+import { createInitialState } from '../../src/sim/engine';
 import { buildArcade, realPhysics } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -546,15 +554,18 @@ describe('the player against real capsules', () => {
   });
 });
 
-describe('customers in the real arcade', () => {
+describe('people in the real arcade', () => {
   const nodes = createCustomerNavigationGraph();
   const seeded = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const gap = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
 
-  /** The arcade with its colliders and doors live, 30 customers, and the frame as main.ts runs it. */
-  async function openArcade(seed: number) {
+  /**
+   * The arcade with its colliders and doors live, 30 customers, and the frame as main.ts runs it.
+   * With `shift`, that shift's guards and the tail are on duty too.
+   */
+  async function openArcade(seed: number, shift?: number) {
     const mockDoc = createMock2dDocument();
-    const { world, staticBoxes, populated } = await buildArcade();
+    const { world, staticBoxes, populated, interactables } = await buildArcade();
     const { physics, setDoorCollider } = await realPhysics(staticBoxes);
     worlds.push(physics);
     const built = (world as unknown as { physics: { getStaticBoxes(): unknown } }).physics;
@@ -575,6 +586,19 @@ describe('customers in the real arcade', () => {
     const rng = vi.fn(seeded(seed));
     const customers = await NpcManager.create(
       new THREE.Scene(), new AssetRegistry(), nodes, cabinetAnchors, null, rng);
+    const onCatch = vi.fn<(id: string) => void>();
+    const guards = shift === undefined ? null : await SecurityGuardManager.create(
+      new THREE.Scene(), new AssetRegistry(), createGuardNavigationGraph(), interactables, onCatch, undefined, {
+        canOpen: isGuardOpenableDoor,
+        isOpen: (id) => world.isDoorOpen(id),
+        open: (id) => { world.openDoorForGuard(id); },
+        inDoorway: (p) => world.isInDoorway(p),
+      }, seeded(seed + 1));
+    guards?.setSecurityDesk(SECURITY_DESK_SEAT);
+    guards?.reset(shift!, { tail: true });
+    // The mock canvases record every draw call, and nobody looks at the screens.
+    clearCabinetScreenUpdaters();
+    clearLiveScreenTextures();
     mockDoc.restore();
     const restroom: NpcRestroomContext = {
       occupancy: new StallOccupancy(),
@@ -588,23 +612,31 @@ describe('customers in the real arcade', () => {
     physics.setPlayerPosition(0, 0, -21); // out of the way
     /** One frame; the player then tries to walk by `step`. */
     let move: PlayerMoveSample | null = null;
-    const tick = (step: XZ | null = null, staff: readonly CrowdBody[] = []) => {
+    const state = createInitialState(() => 0.5);
+    const tick = (step: XZ | null = null, staff: readonly CrowdBody[] = guards?.getBodies(true) ?? [], wanted = false) => {
       const at = physics.getPlayerPosition();
-      world.updateOuterDoorTraffic(customers.getAgents(), at, staff, DT);
+      world.updateOuterDoorTraffic(customers.getAgents(), at, guards?.getAgents() ?? staff, DT);
       const ctx = people.beginFrame(DT, [...customers.getBodies(), ...staff], at, move);
       customers.update(DT, null, restroom, casino, ctx);
       const bodies = customers.getBodies();
-      people.syncBodies([...bodies, ...staff], at, NOBODY);
+      const escort = guards?.getEscortGuard();
+      people.syncBodies([...bodies, ...staff], at, escort ? new Set([escort.id]) : NOBODY);
       move = null;
       if (step) {
         const to = physics.movePlayer(new THREE.Vector3(step.x, 0, step.z));
         move = { desired: step, moved: { x: to.x - at.x, z: to.z - at.z } };
       }
+      if (guards) {
+        world.update(DT, state);
+        const { x, z } = physics.getPlayerPosition();
+        guards.update(DT, new THREE.Vector3(x, 1.65, z), wanted, ctx);
+      }
       return { ctx, bodies };
     };
     return {
-      world, physics, people, customers, casino, rng, tick,
+      world, physics, people, customers, casino, rng, tick, guards: guards!, onCatch,
       close: () => {
+        guards?.dispose();
         people.dispose();
         customers.dispose();
       },
@@ -705,8 +737,9 @@ describe('customers in the real arcade', () => {
    */
   const LONGEST_HOLD_S = TURN_MAX_WAIT_S + PLAYER_WAIT_GIVE_UP_S + STEP_ASIDE_HOLD_S;
 
-  it.each([1, 7, 42])('four busy minutes with 30 customers: nobody gets stuck, seed %i', async (seed) => {
-    const { world, physics, customers, casino, rng, tick, close } = await openArcade(seed);
+  /** Nobody on their feet stays in one place too long, walks into anything or shares a spot. */
+  async function fourBusyMinutes(seed: number, shift?: number): Promise<void> {
+    const { world, physics, customers, casino, rng, guards, onCatch, tick, close } = await openArcade(seed, shift);
     const floor = world.getStaticFloor();
     const solids = solidBoxes(world);
     // Where the walks cross; he stands at each for 25 s, then walks straight on to the next.
@@ -724,6 +757,9 @@ describe('customers in the real arcade', () => {
       return `${npc.activity} ${npc.targetX} ${npc.targetZ} ${goal.x} ${goal.z}`;
     }).join();
     let plan = plans();
+    /** Per guard: metres walked, and seconds free to walk. */
+    const rounds = new Map<string, { walked: number; free: number }>();
+    const spots = [...casino.spots, SECURITY_DESK_SEAT];
     for (let i = 0; i < frames(240); i++) {
       const at = physics.getPlayerPosition();
       const left = gap(at, stops[stop]);
@@ -741,23 +777,33 @@ describe('customers in the real arcade', () => {
         }
       }
       const draws = rng.mock.calls.length;
+      const staffBefore = guards?.getAgents().map(({ x, z }) => ({ x, z })) ?? [];
       const { bodies } = tick(step);
       const agents = customers.getAgents();
+      const staff = guards?.getAgents() ?? [];
+      staff.forEach((g, k) => {
+        const round = rounds.get(g.id) ?? { walked: 0, free: 0 };
+        rounds.set(g.id, round);
+        round.walked += gap(g, staffBefore[k]);
+        if (g.mode !== 'monitoring' && g.steer.playerWait === 0) round.free += DT;
+      });
       const before = plan;
       plan = plans();
       // Holding and steering draw nothing: only a new plan does.
       if (plan === before) expect(rng.mock.calls.length).toBe(draws);
 
-      bodies.forEach((b, k) => {
-        const npc = agents[k];
-        const label = `${b.id} (${npc.activity}) at ${b.x.toFixed(2)}, ${b.z.toFixed(2)}, ${(i * DT).toFixed(2)} s`;
-        seen.add(npc.activity);
+      [...bodies, ...(guards?.getBodies(true) ?? [])].forEach((b, k) => {
+        const guard = staff[k - bodies.length];
+        const npc = guard ?? agents[k];
+        const doing = guard ? guard.mode : agents[k].activity;
+        const label = `${b.id} (${doing}) at ${b.x.toFixed(2)}, ${b.z.toFixed(2)}, ${(i * DT).toFixed(2)} s`;
+        seen.add(doing);
         const offset = gap(b, npc);
         if (!(offset <= (b.fixed ? 0 : Math.max(MAX_STEER_OFFSET_M, STEP_ASIDE_M) + 1e-6))) {
           expect.fail(`${label}: ${offset} m off its route`);
         }
         // Clear of every wall and prop, except on the last step into a seat, which is one.
-        const bySeat = casino.spots.some((spot) => gap(spot, b) < 1);
+        const bySeat = spots.some((spot) => gap(spot, b) < 1);
         // The grid is coarse: it only tells who is worth measuring.
         if (!b.fixed && !bySeat && floor.blockedDisc(b.x, b.z, 0.2)) {
           const clear = Math.min(...solids.map((s) =>
@@ -768,6 +814,8 @@ describe('customers in the real arcade', () => {
         const last = since.get(b.id);
         if (!last || !b.heading || gap(last, b) > 0.5) {
           since.set(b.id, { x: b.x, z: b.z, seconds: 0 });
+        } else if (guard && guard.steer.playerWait > 0) {
+          // Staff wait for the player for as long as he stands there: only that doesn't count.
         } else if ((last.seconds += DT) > longest.seconds) {
           Object.assign(longest, { seconds: last.seconds, id: b.id, x: b.x, z: b.z });
         }
@@ -782,7 +830,246 @@ describe('customers in the real arcade', () => {
     // The walks between stops take up to 2.3 s; anybody in the player's way is out of it by 3 s.
     expect(stop).toBe(stops.length - 1);
     expect(longestWalk).toBeLessThan(2.3 + GHOST_AFTER_S + 1);
-    expect([...seen].sort()).toEqual(['gambling', 'lounging', 'playing_machine', 'roaming', 'using_stall']);
+    const doing = ['gambling', 'lounging', 'playing_machine', 'roaming', 'using_stall'];
+    if (guards) {
+      doing.push('monitoring', 'patrolling', 'tailing', 'visiting');
+      expect(onCatch).not.toHaveBeenCalled();
+      expect(rounds.size).toBe(6);
+      rounds.delete(TAIL_GUARD_ID);
+      // All but a tenth of the time the player left them: that goes on doors, turns and corners.
+      for (const [id, { walked, free }] of rounds) {
+        expect(walked, `${id} in ${free} s`).toBeGreaterThan(0.9 * free * GUARD_PATROL_SPEED_MPS);
+      }
+    }
+    expect([...seen].sort()).toEqual(doing.sort());
     close();
-  }, 120_000);
+  }
+
+  it.each([1, 7, 42])('four busy minutes with 30 customers: nobody gets stuck, seed %i',
+    (seed) => fourBusyMinutes(seed), 120_000);
+
+  it.each([1, 7, 42])('four busy minutes with five guards and the tail too: patrols keep moving, seed %i',
+    (seed) => fourBusyMinutes(seed, 5), 120_000);
+
+  /** Puts guard_0 at `at` looking along `yaw`, and everyone else on duty far outside. */
+  function onlyGuard(guards: SecurityGuardManager, at: XZ, yaw: number) {
+    guards.getAgents().forEach((g, i) =>
+      Object.assign(g, { path: [], ...(i === 0 ? { ...at, yaw } : { x: 200 + i * 10, z: 200 }) }));
+    return guards.getAgents()[0];
+  }
+
+  /** How long a guard 12 m behind takes to catch a player who runs a lap of the hall at 4.8 m/s. */
+  async function chase(seed: number, crowded: boolean): Promise<{ seconds: number; asides: number }> {
+    const { physics, customers, guards, onCatch, tick, close } = await openArcade(seed, 5);
+    const lap = [6, 8, 11, 12, 9, 10, 13, 12].map((i): XZ => nodes[i]);
+    const legs = lap.slice(1).map((b, i) => ({ a: lap[i], b, length: gap(lap[i], b) }));
+    const pointAt = (along: number): XZ => {
+      const leg = legs.find(({ length }) => (along -= length) <= 0)!;
+      const t = 1 + along / leg.length;
+      return { x: leg.a.x + (leg.b.x - leg.a.x) * t, z: leg.a.z + (leg.b.z - leg.a.z) * t };
+    };
+    // Seven walk the lap the other way; the rest stand about on the player's line.
+    stage(customers, crowded ? legs.map(({ a, b }) => [b, a] as const) : []);
+    if (crowded) {
+      const rng = seeded(seed + 100);
+      (customers.getAgents() as NpcAgentState[]).slice(legs.length).forEach((npc, i) => {
+        const p = pointAt(6 + i * 2.5);
+        Object.assign(npc, { x: p.x + rng() - 0.5, z: p.z + rng() - 0.5 });
+      });
+      customers.resetSteering();
+    }
+    onlyGuard(guards, lap[0], 0);
+    let asides = 0;
+    let seconds = 0;
+    for (; seconds < 13 && onCatch.mock.calls.length === 0; seconds += DT) {
+      // On rails, so that the crowd can only slow the guard.
+      const { x, z } = pointAt(12 + 4.8 * seconds);
+      physics.setPlayerPosition(x, 0, z);
+      asides += tick(null, guards.getBodies(true), true).ctx.stepAside.size;
+    }
+    expect(onCatch).toHaveBeenCalledOnce();
+    close();
+    return { seconds, asides };
+  }
+
+  it.each([1, 7, 42])('a pursuit through a crowd is as fast as through an empty hall, seed %i', async (seed) => {
+    const empty = await chase(seed, false);
+    const crowded = await chase(seed, true);
+    expect(empty.asides).toBe(0);
+    expect(crowded.asides).toBeGreaterThan(20);
+    expect(crowded.seconds).toBeLessThan(empty.seconds + 0.25);
+  });
+
+  it('a pursuing guard pushes past customers, who step aside', async () => {
+    const { physics, customers, guards, tick, close } = await openArcade(1, 1);
+    stage(customers, []);
+    const start = { x: -9, z: 18 };
+    const customer = customers.getAgents()[0] as NpcAgentState;
+    Object.assign(customer, { x: start.x + 1.5, z: start.z });
+    customers.resetSteering();
+    const guard = onlyGuard(guards, start, Math.PI / 2);
+    physics.setPlayerPosition(-1, 0, 18);
+    tick(null, guards.getBodies(true), true); // sees him, and sets off
+    expect(guard.mode).toBe('pursuing');
+    const { ctx } = tick(null, guards.getBodies(true), true);
+    expect(Math.abs(ctx.stepAside.get(customer.id)!.z)).toBeCloseTo(1, 6);
+    for (let i = 0; i < 8; i++) {
+      const from = { x: guard.x, z: guard.z };
+      tick(null, guards.getBodies(true), true);
+      expect(gap(guard, from)).toBeCloseTo(GUARD_CHASE_SPEED_MPS * DT, 6);
+    }
+    expect(guard.x).toBeGreaterThan(customer.x);
+    expect(Math.abs(customers.getBodies()[0].z - customer.z)).toBeGreaterThan(0.6);
+    close();
+  });
+
+  it('a seated monitoring guard is solid at the desk and never offset', async () => {
+    const { people, customers, guards, tick, close } = await openArcade(1, 1);
+    stage(customers, []);
+    const guard = onlyGuard(guards, { x: SECURITY_DESK_SEAT.x, z: SECURITY_DESK_SEAT.z + 0.05 }, Math.PI);
+    Object.assign(guard, { mode: 'visiting' });
+    Object.assign(guard.steer, { ox: 0.3, oz: 0 });
+    // Someone leans on him all along.
+    Object.assign(customers.getAgents()[0] as NpcAgentState, { x: SECURITY_DESK_SEAT.x + 0.4, z: SECURITY_DESK_SEAT.z });
+    for (let i = 0; i < frames(3); i++) {
+      tick();
+      expect(guard.mode).toBe('monitoring');
+      expect(guards.getBodies(true)[0]).toMatchObject({
+        x: SECURITY_DESK_SEAT.x, z: SECURITY_DESK_SEAT.z, heading: null, fixed: true,
+      });
+      if (i > 0) expect(people.isSolid(guard.id)).toBe(true);
+    }
+    close();
+  });
+});
+
+describe('guards in the crowd', () => {
+  /** One guard on an open floor walking +Z from the origin, with real capsules, and the frame as main.ts runs it. */
+  async function openFloorGuard(points: readonly Chokepoint[] = []) {
+    const physics = await createPhysics();
+    const people = new People(physics, openFloor(), points);
+    const onCatch = vi.fn<(id: string) => void>();
+    const guards = await SecurityGuardManager.create(new THREE.Scene(), new AssetRegistry(),
+      [{ x: 0, z: 0, neighbors: [1] }, { x: 0, z: 10, neighbors: [0] }], new InteractableManager(), onCatch,
+      undefined, undefined, () => 0);
+    guards.getAgents().slice(1).forEach((g, i) => Object.assign(g, { x: 200 + i * 10, z: 200 }));
+    physics.setPlayerPosition(-9, 0, -9);
+    let move: PlayerMoveSample | null = null;
+    const tick = ({ step, others = [], wanted = false }: { step?: XZ; others?: CrowdBody[]; wanted?: boolean } = {}) => {
+      const at = physics.getPlayerPosition();
+      const bodies = [...others, ...guards.getBodies(true)];
+      const ctx = people.beginFrame(DT, bodies, at, move);
+      const escort = guards.getEscortGuard();
+      people.syncBodies(bodies, at, escort ? new Set([escort.id]) : NOBODY);
+      move = null;
+      let { x, z } = at;
+      if (step) {
+        ({ x, z } = physics.movePlayer(new THREE.Vector3(step.x, 0, step.z)));
+        move = { desired: step, moved: { x: x - at.x, z: z - at.z } };
+      }
+      guards.update(DT, new THREE.Vector3(x, 1.65, z), wanted, ctx);
+      return ctx;
+    };
+    return { physics, people, guards, guard: guards.getAgents()[0], onCatch, tick };
+  }
+
+  it('a patrolling guard waits his turn at a doorway; a pursuing one never does', async () => {
+    // A customer stands in the doorway, on the way out.
+    const others = [body('c', 0.2, 5.2, { heading: { x: 0, z: -1 } })];
+    const patrol = await openFloorGuard([{ id: 'door', x: 0, z: 5 }]);
+    let waited = 0;
+    for (let i = 0; i < frames(7); i++) {
+      const { z } = patrol.guard;
+      const ctx = patrol.tick({ others });
+      if (!ctx.waiting.has(patrol.guard.id)) continue;
+      waited += DT;
+      expect(patrol.guard.z).toBe(z);
+      expect(5 - z).toBeGreaterThan(CHOKE_RADIUS_M);
+      expect(patrol.guards.getBodies(true)[0].heading).toEqual({ x: 0, z: 1 }); // keeps his place
+    }
+    expect(waited).toBeCloseTo(TURN_MAX_WAIT_S, 1);
+    expect(patrol.guard.z).toBeGreaterThan(6);
+
+    const pursuit = await openFloorGuard([{ id: 'door', x: 0, z: 5 }]);
+    pursuit.physics.setPlayerPosition(0, 0, 12);
+    for (let i = 1; !pursuit.onCatch.mock.calls.length; i++) {
+      pursuit.tick({ others, wanted: true });
+      expect(pursuit.guard.z).toBeCloseTo(i * GUARD_CHASE_SPEED_MPS * DT, 6);
+    }
+    expect(pursuit.guard.z).toBeGreaterThan(10);
+  });
+
+  it('a guard waits for a player in his way, for as long as it takes', async () => {
+    const { physics, guard, tick } = await openFloorGuard();
+    physics.setPlayerPosition(0, 0, 4);
+    for (let i = 0; i < frames(30); i++) tick();
+    expect(guard.mode).toBe('patrolling');
+    expect(4 - guard.z).toBeGreaterThan(0.3);
+    expect(guard.steer.playerWait).toBeGreaterThan(20);
+    physics.setPlayerPosition(-9, 0, -9);
+    for (let i = 0; i < frames(3); i++) tick();
+    expect(guard.z).toBeGreaterThan(8);
+  });
+
+  it('a pursuer never pins the player, and catches him with his capsule solid', async () => {
+    const { physics, people, guard, onCatch, tick } = await openFloorGuard();
+    physics.setPlayerPosition(0, 0, 6);
+    for (let i = 0; i < frames(3) && !onCatch.mock.calls.length; i++) tick({ wanted: true, step: { x: 0, z: -0.02 } });
+    expect(onCatch).toHaveBeenCalledOnce();
+    expect(people.isSolid(guard.id)).toBe(true);
+    const at = physics.getPlayerPosition();
+    // Before the capsules touch: a catch never depends on getting closer than they allow.
+    expect(Math.hypot(guard.x + guard.steer.ox - at.x, guard.z + guard.steer.oz - at.z)).toBeGreaterThan(CONTACT_M);
+  });
+
+  it('a wanted player in sight ends a guard\'s step aside', async () => {
+    const { physics, guard, tick } = await openFloorGuard();
+    tick();
+    guard.steer.asideLeft = STEP_ASIDE_HOLD_S;
+    const { z } = guard;
+    tick();
+    expect(guard.z).toBe(z);
+    physics.setPlayerPosition(0, 0, 12);
+    tick({ wanted: true });
+    expect(guard.mode).toBe('pursuing');
+    expect(guard.z - z).toBeCloseTo(GUARD_CHASE_SPEED_MPS * DT, 6);
+    expect(guard.steer.asideLeft).toBe(0);
+    // Nor does a new order hold him back.
+    guard.steer.asideLeft = STEP_ASIDE_HOLD_S;
+    tick({ wanted: true });
+    expect(guard.z - z).toBeCloseTo(2 * GUARD_CHASE_SPEED_MPS * DT, 6);
+  });
+
+  it('the escort guard never blocks the escort, before or after', async () => {
+    const { physics, people, guards, guard, tick } = await openFloorGuard();
+    physics.setPlayerPosition(0, 0, 1.2);
+    tick(); // solid, 1.2 m off
+    expect(people.isSolid(guard.id)).toBe(true);
+    guards.beginEscort(guard.id);
+    // The player walks straight through him, from the first frame on.
+    const step = { x: 0, z: -0.1 };
+    for (let i = 0; i < 24; i++) {
+      const { x, z } = physics.getPlayerPosition();
+      const ctx = tick({ step });
+      expect(people.isSolid(guard.id)).toBe(false);
+      expect(ctx.stepAside.size).toBe(0);
+      const to = physics.getPlayerPosition();
+      expect(Math.hypot(to.x - x, to.z - z + 0.1)).toBeLessThan(0.01);
+    }
+    // It ends with the player inside his capsule, whichever way he goes.
+    const at = physics.getPlayerPosition();
+    Object.assign(guard, { x: at.x, z: at.z + 0.1 });
+    guards.endEscort();
+    let turnedSolid = false;
+    for (let i = 0; i < frames(3); i++) {
+      const [b] = guards.getBodies(true);
+      const p = physics.getPlayerPosition();
+      const clear = Math.hypot(b.x - p.x, b.z - p.z) >= GHOST_RELEASE_M;
+      tick({ step: { x: 0, z: -0.02 } });
+      if (!turnedSolid) expect(people.isSolid(guard.id)).toBe(clear);
+      turnedSolid ||= clear;
+    }
+    expect(turnedSolid).toBe(true);
+    expect(people.isSolid(guard.id)).toBe(true);
+  });
 });

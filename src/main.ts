@@ -211,7 +211,7 @@ import {
   type RouletteSeatId,
   type SlotInteractableId,
 } from './world/interactables';
-import type { CrowdBody } from './world/crowd';
+import type { CrowdBody, CrowdContext } from './world/crowd';
 import { NpcManager, type NpcCasinoContext, type NpcRestroomContext } from './world/npcs';
 import type { People } from './world/people';
 import { SeatOccupancy } from './world/casinoSeats';
@@ -3321,6 +3321,8 @@ async function bootstrap(): Promise<void> {
       lounge.update(dt);
       blackjackTable3d?.update(dt);
       rouletteTable3d?.update(dt);
+      /** What everybody steers by this frame, the guards further down included. */
+      let crowd: CrowdContext | undefined;
       if (npcManager) {
         // The crowd's clocks stop with Pause and the title, like the shift clock.
         const liveDt = mode === 'pause' || mode === 'title' ? 0 : dt;
@@ -3341,7 +3343,7 @@ async function bootstrap(): Promise<void> {
         );
         npcManager.setBlockedSlots(selectCabinetStatus(state).blockedSlots);
         npcManager.setLoungeLizard(effects.loungeLizard);
-        const crowd = people?.beginFrame(liveDt, crowdBodies(), playerXZ, world.getPlayerMoveSample(), dt);
+        crowd = people?.beginFrame(liveDt, crowdBodies(), playerXZ, world.getPlayerMoveSample(), dt);
         const finishedSlots = npcManager.update(
           dt,
           // The escort cabinet stays clear for the caught player.
@@ -3419,7 +3421,7 @@ async function bootstrap(): Promise<void> {
       // A catch opens the shakedown and leaves walking mode, closing the overlay first.
       const live = guardsLive();
       if (guards && live) {
-        guards.update(dt, eye, isOutfitWanted());
+        guards.update(dt, eye, isOutfitWanted(), crowd);
       }
       // The alarm first: it marks the outfit wanted, so a trespass sighting adds nothing.
       checkSecurityDoorAlarm(live);

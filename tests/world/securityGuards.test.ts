@@ -11,6 +11,7 @@ import {
   SecurityGuardManager,
   TAIL_DISTANCE_M,
   TAIL_GUARD_ID,
+  guardCount,
 } from '../../src/world/securityGuards';
 import { ESCORT_FOLLOW_DISTANCE_M, trespassSpotted } from '../../src/stealthFlow';
 import {
@@ -20,6 +21,7 @@ import {
   SECURITY_DOOR_INSIDE,
   SECURITY_ROOM_BOUNDS,
 } from '../../src/world/securityRoom';
+import { isInStaffArea } from '../../src/world/doorRegistry';
 import { COUCH_POSE, NpcManager } from '../../src/world/npcs';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
@@ -58,12 +60,12 @@ it('V3C2: guards start out on the floor, never in a staff room or a restroom ann
   const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, new InteractableManager(),
     vi.fn(), undefined, undefined, () => 0);
   // Ruling R17: arcade floor nodes only, never the security door's front node 53.
-  // V4B: with 58 nodes each guard's share of the graph starts a node or so later.
+  // V4D: four guards share the 58 nodes in shifts 1-4, five from shift 5.
   const startNodes = () => guards.getAgents().map(g => nodes.findIndex(n => n.x === g.x && n.z === g.z));
   guards.reset(1);
-  expect(startNodes()).toEqual([1, 19, 2]);
-  guards.reset(5);
   expect(startNodes()).toEqual([1, 14, 29, 2]);
+  guards.reset(5);
+  expect(startNodes()).toEqual([1, 11, 23, 34, 2]);
   for (const shift of [1, 5]) {
     guards.reset(shift);
     expect(startNodes().every(i => i >= 0 && i <= 36), `shift ${shift}`).toBe(true);
@@ -107,13 +109,13 @@ it('R21: a patrol never picks a security room node (53–55) as its destination'
 
 it('patrols past clean outfits and scales with shift', async () => {
   const { guards, guard, caught } = await setup();
-  expect(guards.getAgents()).toHaveLength(3);
+  expect(guards.getAgents()).toHaveLength(4);
   guards.update(.1, eye(1), false);
   expect(guard.mode).toBe('patrolling');
   expect(guard.x).toBeGreaterThan(0);
   expect(caught).not.toHaveBeenCalled();
   guards.reset(5);
-  expect(guards.getAgents()).toHaveLength(4);
+  expect(guards.getAgents()).toHaveLength(5);
   guards.dispose();
   expect(guards.getAgents()).toHaveLength(0);
 });
@@ -1298,7 +1300,7 @@ describe('V3A guards: speed constants and door opening', () => {
   });
 });
 
-describe('V3C one more guard (Task 5)', () => {
+describe('V4D four and five guards (Task 6)', () => {
   const nodes = createGuardNavigationGraph();
   const openWorld = () => new InteractableManager();
   const create = async (rng: () => number = () => 0) => {
@@ -1308,11 +1310,12 @@ describe('V3C one more guard (Task 5)', () => {
     return { guards, scene };
   };
 
-  it('has 3 guards in shifts 1–4 and 4 from shift 5', async () => {
+  it('has 4 guards in shifts 1–4 and 5 from shift 5', async () => {
     const { guards, scene } = await create();
-    // Four guards at most, plus the penalty shift's tail.
-    expect(scene.children).toHaveLength(5);
-    for (const [shiftNumber, count] of [[1, 3], [2, 3], [4, 3], [5, 4], [9, 4], [1, 3]]) {
+    // Five guards at most, plus the penalty shift's tail.
+    expect(scene.children).toHaveLength(6);
+    for (const [shiftNumber, count] of [[1, 4], [2, 4], [4, 4], [5, 5], [9, 5], [1, 4]]) {
+      expect(guardCount(shiftNumber)).toBe(count);
       guards.reset(shiftNumber);
       expect(guards.getAgents(), `shift ${shiftNumber}`).toHaveLength(count);
       expect(scene.children.filter(mesh => mesh.visible), `shift ${shiftNumber}`).toHaveLength(count);
@@ -1321,7 +1324,7 @@ describe('V3C one more guard (Task 5)', () => {
     expect(scene.children).toHaveLength(0);
   });
 
-  it('starts guards on distinct nodes at least 8 m apart, none within 8 m of the player spawn', async () => {
+  it('starts guards on distinct floor nodes, 8 m apart in shift 1 and at least 6 m apart in shift 5', async () => {
     const { guards } = await create();
     const other = await create(() => 0.999);
     for (const shiftNumber of [1, 5]) {
@@ -1333,11 +1336,22 @@ describe('V3C one more guard (Task 5)', () => {
       starts.forEach((a, i) => {
         expect(nodes.some(n => n.x === a.x && n.z === a.z), `guard ${i} on a node`).toBe(true);
         expect(Math.hypot(a.x - SPAWN_POS.x, a.z - SPAWN_POS.z), `guard ${i} and spawn`).toBeGreaterThanOrEqual(8);
-        // The closet and employee room lie behind the North wall.
-        expect(a.z, `guard ${i} outside the staff rooms`).toBeGreaterThan(-23);
-        for (const b of starts.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(8);
+        expect(isInStaffArea(a), `guard ${i} outside the staff rooms`).toBe(false);
+        for (const b of starts.slice(i + 1)) {
+          expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(shiftNumber === 1 ? 8 : 6);
+        }
       });
     }
+  });
+
+  it('a guard with no node 8 m clear starts on the one farthest from the others, away from the spawn', async () => {
+    // Joined in a line; the last node is far from every guard, but beside the player's spawn.
+    const row = [{ x: 0, z: 0 }, { x: 0, z: 5 }, { x: 0, z: 12 }, { x: 0, z: 18 }, { x: SPAWN_POS.x, z: SPAWN_POS.z + 3 }]
+      .map((node, i) => ({ ...node, neighbors: [i - 1, i + 1].filter(j => j >= 0 && j < 5) }));
+    const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, row, openWorld(), vi.fn(),
+      undefined, undefined, () => 0);
+    // 0 and 12 have room. Then 18 is 6 m from the nearest guard and 5 only 5 m.
+    expect(guards.getAgents().map(g => g.z)).toEqual([0, 12, 18, 5]);
   });
 });
 
@@ -1356,17 +1370,17 @@ describe('V3C2 desk visits, guard keys and the tail (Task 11)', () => {
     const guards = await SecurityGuardManager.create(scene, assets, nodes, new InteractableManager(), vi.fn(),
       undefined, undefined, () => 0);
     expect(TAIL_DISTANCE_M).toEqual([3, 6]);
-    expect(scene.children).toHaveLength(5);
+    expect(scene.children).toHaveLength(6);
     for (const shift of [1, 5]) {
       guards.reset(shift, { tail: true });
       const tail = guards.getAgents().find(g => g.id === TAIL_GUARD_ID)!;
-      expect(guards.getAgents()).toHaveLength(shift >= 5 ? 5 : 4);
+      expect(guards.getAgents()).toHaveLength(shift >= 5 ? 6 : 5);
       expect(tail.mode).toBe('tailing');
       expect({ x: tail.x, z: tail.z }).toEqual({ x: -1, z: -15.5 }); // node 3, 5.5 m from the spawn
-      expect(scene.children[4].visible).toBe(true);
+      expect(scene.children[5].visible).toBe(true);
       guards.reset(shift);
       expect(guards.getAgents().some(g => g.id === TAIL_GUARD_ID)).toBe(false);
-      expect(scene.children[4].visible).toBe(false);
+      expect(scene.children[5].visible).toBe(false);
     }
     guards.dispose();
   });
@@ -1611,5 +1625,57 @@ it('V4D: getBodies tells the crowd where each guard walks, and when he stands', 
   // Seated at the monitors.
   Object.assign(guard, { mode: 'monitoring' });
   expect(body()).toMatchObject({ heading: null, fixed: true });
+  guards.dispose();
+});
+
+it('V4D: a guard is seen, sees and is robbed where his body stands, and walks his route', async () => {
+  const { guards, guard, world } = await setup();
+  parkOthers(guards);
+  Object.assign(guard, { x: 0, z: 0, yaw: 0 });
+  Object.assign(guard.steer, { ox: 0.5, oz: 0 });
+  expect(guards.getBodies(true)[0]).toMatchObject({ x: 0.5, z: 0 });
+  expect(guards.findPickpocketTarget(eye(-1, 0.5), new THREE.Vector3(0, 0, 1))).toEqual({ id: guard.id, distance: 1 });
+  // A post right in front of his route, which his body looks past.
+  const post = new THREE.Mesh(new THREE.BoxGeometry(.4, 3, .1));
+  post.position.set(0, 1.5, 1);
+  world.registerOccluder(post);
+  expect(guards.hasLineOfSight(eye(4, 0.5))).toBe(true);
+  Object.assign(guard.steer, { ox: 0 });
+  expect(guards.hasLineOfSight(eye(4, 0))).toBe(false);
+  // The route is measured from the logical position, whatever the offset.
+  const to = { x: -3, z: 0 };
+  const plain = guards.pathDistance(guard, to);
+  Object.assign(guard.steer, { ox: 0.5 });
+  expect(guards.pathDistance(guard, to)).toBe(plain);
+  guards.reset(1);
+  expect(guards.getAgents().every(g => g.steer.ox === 0 && g.steer.oz === 0)).toBe(true);
+});
+
+it('V4D: without a crowd guards move exactly as before', async () => {
+  let s = 11;
+  const scene = new THREE.Scene();
+  const guards = await SecurityGuardManager.create(scene, assets, createGuardNavigationGraph(), new InteractableManager(),
+    vi.fn(), undefined, undefined, () => (s = (s * 16807) % 2147483647) / 2147483647);
+  guards.setSecurityDesk(SECURITY_DESK_SEAT);
+  guards.reset(1);
+  // A report at 15 s, and a wanted player for a second at 30 s.
+  for (let i = 0; i < 1200; i++) {
+    if (i === 300) guards.alert({ x: -11, z: 0 });
+    guards.update(.05, eye(5, -11 + 4 * Math.sin(i * .01)), i > 600 && i < 620);
+    for (const g of guards.getAgents()) {
+      const { x, z } = scene.children[g.slot].position;
+      expect({ x, z }).toEqual({ x: g.x, z: g.z });
+    }
+  }
+  // Recorded from the code before the crowd, whose shift 5 had the same four guards.
+  const end = [
+    ['patrolling', -8.676957, -6.420703], ['visiting', -8.008039, -15.886841],
+    ['patrolling', -2.237651, 8.708977], ['patrolling', -22.532072, -9.220705],
+  ] as const;
+  guards.getAgents().forEach((g, i) => {
+    expect(g.mode).toBe(end[i][0]);
+    expect(g.x).toBeCloseTo(end[i][1], 5);
+    expect(g.z).toBeCloseTo(end[i][2], 5);
+  });
   guards.dispose();
 });

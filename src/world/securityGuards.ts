@@ -1,12 +1,22 @@
 import * as THREE from 'three';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
-import type { CrowdBody, XZ } from './crowd';
+import {
+  createSteerState,
+  crowdHold,
+  displaced,
+  stepSteer,
+  type CrowdBody,
+  type CrowdContext,
+  type SteerInput,
+  type SteerState,
+  type XZ,
+} from './crowd';
 import { isInStaffArea } from './doorRegistry';
 import { GuardVisitSchedule } from './guardVisits';
 import type { DoorInteractableId, InteractableManager } from './interactables';
 import { SECURITY_DOOR_FRONT, isInSecurityRoom } from './securityRoom';
-import { COUCH_POSE, type WaypointXZ } from './npcs';
+import { COUCH_POSE, SHUFFLE_SPEED_MPS, type WaypointXZ } from './npcs';
 import { SPAWN_POS } from './scene';
 import { ESCORT_FOLLOW_DISTANCE_M } from '../stealthFlow';
 
@@ -31,9 +41,12 @@ export const GUARD_DOOR_AVOID_SECONDS = 5;
  * rather than at a far nav node whose edge happens to cross the doorway.
  */
 const GUARD_DOOR_LOOKAHEAD_M = 1.0;
-/** Guards on duty: three in shifts 1-4, four from shift 5. */
-const guardCount = (shift: number) => shift >= 5 ? 4 : 3;
-/** Guards start at least this far from each other and from the player's spawn. */
+/** Guards on duty: four in shifts 1-4, five from shift 5. */
+export const guardCount = (shift: number): number => shift >= 5 ? 5 : 4;
+/**
+ * Guards start at least this far from the player's spawn, and from each other
+ * while the floor has a node that far from everyone.
+ */
 const GUARD_START_SPACING_M = 8;
 /**
  * The tail keeps this far behind a penalised player (V3C2 §3.4): beyond the
@@ -86,6 +99,8 @@ interface Guard extends WaypointXZ {
   doorsAvoided: Map<DoorInteractableId, number>;
   /** The tail only: closing in after the player got too far ahead. */
   closing: boolean;
+  /** How far the crowd has moved the body off its route. x and z are the route's. */
+  steer: SteerState;
 }
 
 function distance(a: WaypointXZ, b: WaypointXZ) {
@@ -149,7 +164,7 @@ export class SecurityGuardManager {
   }
 
   /**
-   * A new shift's guards: three, or four from shift 5, plus the tail when
+   * A new shift's guards: four, or five from shift 5, plus the tail when
    * `opts.tail` is set (a penalty shift). Nobody is at the desk.
    */
   reset(shift: number, opts: { tail?: boolean } = {}): void {
@@ -182,18 +197,35 @@ export class SecurityGuardManager {
           Math.abs(distance(b, SPAWN_POS) - TAIL_STOP_M))[0]
         // From this guard's share of the graph, the first floor node with room to start.
         : floor.find(node =>
-          [SPAWN_POS, ...this.guards].every(other => distance(node, other) >= GUARD_START_SPACING_M));
+          [SPAWN_POS, ...this.guards].every(other => distance(node, other) >= GUARD_START_SPACING_M))
+          ?? this.roomiestStart(floor);
       const { x, z } = pick ?? walkable[0] ?? candidates[0] ?? { x: 0, z: 0 };
       this.guards.push({ id: tail ? TAIL_GUARD_ID : 'guard_' + i, slot: i, x, z, yaw: 0,
         mode: tail ? 'tailing' : 'patrolling',
         lastKnownPlayerPos: null, path: [], pathGoal: null, searchRemaining: 0, retry: 0,
-        doorWait: 0, doorsOpened: new Map(), doorFirstOpen: null, doorsAvoided: new Map(), closing: false });
+        doorWait: 0, doorsOpened: new Map(), doorFirstOpen: null, doorsAvoided: new Map(), closing: false,
+        steer: createSteerState(x, z) });
       this.phases[i] = 0;
       applyWalkPose(this.rigs[i], 0, 0, x, z);
       mesh.rotation.y = 0;
     });
   }
 
+  /** The node farthest from every guard placed so far, clear of the player's spawn. */
+  private roomiestStart(floor: readonly WaypointXZ[]): WaypointXZ | undefined {
+    let best: WaypointXZ | undefined;
+    let bestRoom = 0;
+    for (const node of floor) {
+      if (distance(node, SPAWN_POS) < GUARD_START_SPACING_M) continue;
+      const room = Math.min(...this.guards.map(g => distance(node, g)));
+      if (room <= bestRoom) continue;
+      best = node;
+      bestRoom = room;
+    }
+    return best;
+  }
+
+  /** The guards on their routes. Their bodies may stand up to a step beside them: see `getBodies`. */
   getAgents(): readonly Readonly<Guard>[] { return this.guards; }
 
   /**
@@ -204,8 +236,7 @@ export class SecurityGuardManager {
     return this.guards.map((g) => ({
       id: g.id,
       kind: 'guard',
-      x: g.x,
-      z: g.z,
+      ...displaced(g.steer, g.x, g.z),
       heading: live ? this.headingOf(g) : null,
       fixed: g.mode === 'monitoring',
       pursuing: live && g.mode === 'pursuing',
@@ -214,6 +245,14 @@ export class SecurityGuardManager {
 
   /** The way the guard is walking, also while he waits at a door; null when he stands. */
   private headingOf(g: Guard): XZ | null {
+    const next = this.walkTarget(g);
+    if (!next) return null;
+    const d = distance(g, next);
+    return { x: (next.x - g.x) / d, z: (next.z - g.z) / d };
+  }
+
+  /** The route point the guard is walking to, or null when he stands. */
+  private walkTarget(g: Guard): XZ | null {
     if (g.mode === 'monitoring') return null;
     const goal = g.mode === 'visiting' ? this.desk : g.lastKnownPlayerPos;
     // `pathGoal` without a path: he has come as near to the goal as he can.
@@ -221,7 +260,15 @@ export class SecurityGuardManager {
     if (!next) return null;
     const d = distance(g, next);
     if (d < 1e-4 || (g.mode === 'escorting' && !g.path.length && d <= ESCORT_FOLLOW_DISTANCE_M + 1e-6)) return null;
-    return { x: (next.x - g.x) / d, z: (next.z - g.z) / d };
+    return next;
+  }
+
+  /** What the crowd steers a guard by. */
+  private steerInput(g: Guard): SteerInput {
+    return {
+      id: g.id, kind: 'guard', x: g.x, z: g.z,
+      target: this.walkTarget(g), fixed: g.mode === 'monitoring', pursuing: g.mode === 'pursuing',
+    };
   }
 
   /** Where guards sit in the security room; null (the default) means no visits. */
@@ -247,14 +294,15 @@ export class SecurityGuardManager {
     const best: Record<'full' | 'empty', { id: string; distance: number } | null> = { full: null, empty: null };
     for (const g of this.guards) {
       if (g.mode === 'pursuing' || g.mode === 'escorting') continue;
-      const offset = new THREE.Vector3(g.x - eye.x, 0, g.z - eye.z);
+      const { x, z } = displaced(g.steer, g.x, g.z);
+      const offset = new THREE.Vector3(x - eye.x, 0, z - eye.z);
       const reach = offset.length();
       const kind = isEmpty(g.id) ? 'empty' : 'full';
       const current = best[kind];
       if (reach > 2 || (current && reach >= current.distance)) continue;
       const facing = new THREE.Vector3(Math.sin(g.yaw), 0, Math.cos(g.yaw));
       if (look.dot(facing) <= .2 || offset.dot(facing) <= 0 || offset.dot(look) <= 0 ||
-          !this.world.hasLineOfSight(eye, new THREE.Vector3(g.x, 1.65, g.z))) continue;
+          !this.world.hasLineOfSight(eye, new THREE.Vector3(x, 1.65, z))) continue;
       best[kind] = { id: g.id, distance: reach };
     }
     return best.full ?? best.empty;
@@ -387,10 +435,12 @@ export class SecurityGuardManager {
     g.searchRemaining = 3;
   }
 
+  /** He sees from where his body stands. */
   private sees(g: Guard, eye: THREE.Vector3, range: number): boolean {
-    const origin = new THREE.Vector3(g.x, 1.65, g.z);
-    const dot = (eye.x - g.x) * Math.sin(g.yaw) + (eye.z - g.z) * Math.cos(g.yaw);
-    return origin.distanceTo(eye) <= range && dot >= distance(g, eye) * Math.cos(55 * Math.PI / 180)
+    const at = displaced(g.steer, g.x, g.z);
+    const origin = new THREE.Vector3(at.x, 1.65, at.z);
+    const dot = (eye.x - at.x) * Math.sin(g.yaw) + (eye.z - at.z) * Math.cos(g.yaw);
+    return origin.distanceTo(eye) <= range && dot >= distance(at, eye) * Math.cos(55 * Math.PI / 180)
       && this.world.hasLineOfSight(origin, eye);
   }
 
@@ -484,8 +534,13 @@ export class SecurityGuardManager {
     if (this.waitAtDoor(g, next, remaining, speed * dt, dt)) return;
     // Snap onto a node within float error so the route always advances.
     const step = dt * speed >= travel - 1e-9 ? travel / remaining : dt * speed / remaining;
-    const focus = g.mode === 'pursuing' && goal ? goal : next;
-    g.yaw = Math.atan2(focus.x - g.x, focus.z - g.z);
+    if (g.mode === 'pursuing' && goal) {
+      // Eyes on the player from where his body stands, however far that is off the route.
+      const at = displaced(g.steer, g.x, g.z);
+      g.yaw = Math.atan2(goal.x - at.x, goal.z - at.z);
+    } else {
+      g.yaw = Math.atan2(next.x - g.x, next.z - g.z);
+    }
     g.x += (next.x - g.x) * step;
     g.z += (next.z - g.z) * step;
     if (step === 1 && !direct) g.path.shift();
@@ -540,7 +595,8 @@ export class SecurityGuardManager {
     if (g.searchRemaining <= 1e-6) this.resumePatrol(g);
   }
 
-  update(dt: number, eye: THREE.Vector3, wanted: boolean): void {
+  /** With `crowd` (this frame's) the guards steer round everyone and wait their turn at doorways. */
+  update(dt: number, eye: THREE.Vector3, wanted: boolean, crowd?: CrowdContext): void {
     this.distanceCache = null;
     // Only the wanted -> clean transition drops pursuit; reports about a
     // not-yet-flagged outfit still get investigated.
@@ -564,25 +620,33 @@ export class SecurityGuardManager {
           g.path = [];
           g.retry = 0;
           g.mode = 'pursuing';
+          g.steer.asideLeft = 0; // no more standing aside
           this.onPursuit?.(g.id);
         }
         g.lastKnownPlayerPos = { x: eye.x, z: eye.z };
       } else if (g.mode === 'pursuing') {
         this.investigate(g);
       }
-      const fromX = g.x;
-      const fromZ = g.z;
-      if (g.mode === 'tailing') this.tail(g, dt, eye);
-      else if (g.mode !== 'monitoring') this.move(g, dt);
+      const from = displaced(g.steer, g.x, g.z);
+      // Nothing holds a pursuer: not a turn, the player or an order to step aside.
+      const held = crowd !== undefined && g.mode !== 'monitoring' && g.mode !== 'pursuing' &&
+        crowdHold(g.steer, this.steerInput(g), crowd, dt);
+      if (!held) {
+        if (g.mode === 'tailing') this.tail(g, dt, eye);
+        else if (g.mode !== 'monitoring') this.move(g, dt);
+      }
       if (g.mode === 'visiting' && this.desk && distance(g, this.desk) < 1e-3) this.sit(g, this.desk);
       if (g.mode === 'monitoring') {
         this.applySeatedPose(i, g);
       } else {
+        if (crowd) stepSteer(g.steer, this.steerInput(g), crowd, dt);
         // Animate from the distance actually covered: sprinting guards stride
         // faster and wider, a guard spinning in place stands neutral.
-        const speed = Math.hypot(g.x - fromX, g.z - fromZ) / dt;
+        const { x, z } = displaced(g.steer, g.x, g.z);
+        const covered = Math.hypot(x - from.x, z - from.z) / dt;
+        const speed = held && covered < SHUFFLE_SPEED_MPS ? 0 : covered;
         this.phases[i] += dt * walkPhaseRate(speed);
-        applyWalkPose(this.rigs[i], this.phases[i], speed, g.x, g.z);
+        applyWalkPose(this.rigs[i], this.phases[i], speed, x, z);
       }
       this.meshes[i].rotation.y = g.yaw;
       if (!escorting && g.mode === 'pursuing' && distance(g, eye) <= 1.3 &&
@@ -647,6 +711,7 @@ export class SecurityGuardManager {
     g.yaw = desk.yaw;
     g.path = [];
     g.pathGoal = null;
+    g.steer = createSteerState(desk.x, desk.z);
   }
 
   private applySeatedPose(slot: number, g: Guard): void {
