@@ -3,6 +3,7 @@ import { TRASH_BIN_COUNT, VENDING_MACHINE_COUNT } from '../sim/config';
 import { openJobTargets } from '../sim/jobs';
 import type { GameState } from '../sim/types';
 import {
+  PLAYER_CLEARANCE_M,
   createSteerState,
   crowdHold,
   displaced,
@@ -209,6 +210,16 @@ function walkTarget(w: Readonly<WorkerAgent>): XZ | null {
 
 /** On a seat or at work. A worker resting on his feet, with no way to a seat, can be moved out of the way. */
 const isFixed = (w: Readonly<WorkerAgent>): boolean => w.seated || w.mode === 'working';
+
+/**
+ * Whether the player stands where he is about to work. He waits then even if they don't collide:
+ * a body switched off for touching the player isn't held, and would work inside them.
+ */
+function playerOnStand(w: Readonly<Worker>, { player }: CrowdContext): boolean {
+  if (!player || !w.job || w.path.length !== 1 || distance(player, w.goal) >= PLAYER_CLEARANCE_M) return false;
+  // On his route or beside it: at work he stands on the route.
+  return Math.min(distance(player, w), distance(player, displaced(w.steer, w.x, w.z))) < PLAYER_CLEARANCE_M;
+}
 
 /** The worker as the crowd sees him. */
 export function workerBody(w: Readonly<WorkerAgent>): CrowdBody {
@@ -539,7 +550,7 @@ export class WorkerBrain {
     const next = w.path[0];
     if (next) {
       // He waits for the player as long as it takes; the crowd frees a player he blocks.
-      if (crowd && crowdHold(w.steer, steerInput(w), crowd, dt)) return;
+      if (crowd && (crowdHold(w.steer, steerInput(w), crowd, dt) || playerOnStand(w, crowd))) return;
       w.yaw = Math.atan2(next.x - w.x, next.z - w.z);
       if (nav.doorAhead(w, next)) {
         this.waitAtDoor(w, dt);

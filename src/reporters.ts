@@ -1,26 +1,37 @@
 import type { DisguiseId } from './sim/types';
-import { AREA_SPECS, DOOR_SPECS, type Rect } from './world/doorRegistry';
+import { AREA_SPECS, DOOR_SPECS, type AreaSpec, type Rect } from './world/doorRegistry';
 
 type Point = { x: number; z: number };
 
-/** Rooms customers never enter, each with the spot outside its door where a reporter waits. */
-export const STAFF_AREAS: readonly { bounds: Rect; waitPoint: Point }[] = AREA_SPECS
+/** A room customers never enter. */
+interface StaffArea {
+  bounds: readonly Rect[];
+  /** The middle of each doorway, in walls that belong to no room's bounds. */
+  doorways: readonly Point[];
+  /** The spot outside its door where a reporter waits. */
+  waitPoint: Point;
+}
+
+export const staffAreas = (specs: readonly AreaSpec[]): StaffArea[] => specs
   .filter((area) => !area.customers)
-  .map(({ bounds, waitPoint }) => ({ bounds: bounds[0], waitPoint: waitPoint! }));
+  .map(({ id, bounds, waitPoint }) => ({
+    bounds,
+    doorways: DOOR_SPECS.filter((door) => door.area === id).map(({ doorway }) => doorway),
+    waitPoint: waitPoint!,
+  }));
+
+export const STAFF_AREAS: readonly StaffArea[] = staffAreas(AREA_SPECS);
 
 /** A reporter this close to where it is headed is waiting there, not walking. */
 const REPORT_WAITING_RADIUS_M = 0.2;
 
-/** The middle of each staff room's doorways, in walls that belong to no room's bounds. */
-const STAFF_DOORWAYS = AREA_SPECS.filter((area) => !area.customers).flatMap((area) =>
-  DOOR_SPECS.filter((door) => door.area === area.id).map(({ doorway }) => ({ doorway, waitPoint: area.waitPoint! })));
-/** This near it, a guard stands in the doorway. */
+/** This near the middle of a doorway, a guard stands in the doorway. */
 const IN_DOORWAY_M = 0.4;
 
 /** The staff room the point is in, or in the doorway of. */
-const staffAreaAt = ({ x, z }: Point): { waitPoint: Point } | undefined => STAFF_AREAS.find(({ bounds: b }) =>
-  x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) ??
-  STAFF_DOORWAYS.find(({ doorway }) => Math.hypot(x - doorway.x, z - doorway.z) <= IN_DOORWAY_M);
+const staffAreaAt = ({ x, z }: Point, areas: readonly StaffArea[]): StaffArea | undefined =>
+  areas.find(({ bounds }) => bounds.some((b) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ)) ??
+  areas.find(({ doorways }) => doorways.some((d) => Math.hypot(x - d.x, z - d.z) <= IN_DOORWAY_M));
 
 /** Spec 4.4: a report lands at this age even if no guard was reached. */
 export const REPORT_TIMEOUT_SECONDS = 25;
@@ -84,12 +95,14 @@ export function stepReports(
  * (customers never go in), else the lobby in front of the door the nearest
  * guard is behind. Null with no guards.
  */
-export function reporterDestination(from: Point, guards: readonly Point[]): Point | null {
+export function reporterDestination(
+  from: Point, guards: readonly Point[], areas: readonly StaffArea[] = STAFF_AREAS,
+): Point | null {
   const distance = (guard: Point) => Math.hypot(guard.x - from.x, guard.z - from.z);
   const byDistance = [...guards].sort((a, b) => distance(a) - distance(b));
-  const nearest = byDistance.find((guard) => !staffAreaAt(guard)) ?? byDistance[0];
+  const nearest = byDistance.find((guard) => !staffAreaAt(guard, areas)) ?? byDistance[0];
   if (!nearest) return null;
-  const { x, z } = staffAreaAt(nearest)?.waitPoint ?? nearest;
+  const { x, z } = staffAreaAt(nearest, areas)?.waitPoint ?? nearest;
   return { x, z };
 }
 

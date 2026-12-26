@@ -11,7 +11,8 @@ export const CROWD_BODY_HALF_HEIGHT_M = 0.6;
 
 export const CROWD_CELL_M = 1.0;
 export const STATIC_CELL_M = 0.1;
-export const STATIC_GRID_BOUNDS = { minX: -42, maxX: 32, minZ: -34, maxZ: 34 };
+/** Everywhere people walk: a point outside counts as blocked. */
+export const STATIC_GRID_BOUNDS = { minX: -42, maxX: 38, minZ: -34, maxZ: 34 };
 /** A static box is an obstacle when it reaches into this height band. */
 export const BODY_MIN_Y = 0.1;
 export const BODY_MAX_Y = 1.9;

@@ -3,7 +3,7 @@ import { TRASH_BIN_COUNT, VENDING_MACHINE_COUNT } from '../../src/sim/config';
 import { createInitialState } from '../../src/sim/engine';
 import type { GameState, JobStatus, JobType, ShiftJob } from '../../src/sim/types';
 import { BASE_WALK_SPEED_MPS } from '../../src/world/characterRig';
-import { CrowdGrid, StaticObstacleGrid, type CrowdContext, type XZ } from '../../src/world/crowd';
+import { CrowdGrid, PLAYER_CLEARANCE_M, StaticObstacleGrid, type CrowdContext, type XZ } from '../../src/world/crowd';
 import { SPILL_SPOTS } from '../../src/world/jobSpots';
 import {
   DOOR_REPLAN_SECONDS,
@@ -809,6 +809,26 @@ describe('in the crowd', () => {
     run(brain, 2, options, openNav(), crowdOf({ waiting: new Set(['worker_0']) }));
     expect(w.x).toBe(x);
     expect(workerBody(w).heading).not.toBeNull();
+  });
+
+  it('never works where the player stands, even one who no longer collides with him', () => {
+    const brain = brainOf(1);
+    const w = brain.getAgents()[0];
+    const { x, z } = SITES.cabinets[4];
+    const options = only({ brokenSlots: [4] });
+    // The player is in a game beside the stand. The crowd has switched the worker's capsule off.
+    const crowd = crowdOf({ player: { x, z: z + 0.35 }, ghosts: new Set([w.id]) });
+    let closest = Infinity;
+    for (let i = 0; i < 40 / DT; i++) {
+      expect(brain.step(DT, options, openNav(), crowd)).toEqual([]);
+      const body = workerBody(w);
+      closest = Math.min(closest, Math.hypot(body.x - x, body.z - z - 0.35));
+    }
+    expect(w).toMatchObject({ mode: 'walking', job: { kind: 'fix_cabinet', target: 4 } });
+    expect(closest).toBeGreaterThan(PLAYER_CLEARANCE_M - WORKER_WALK_SPEED_MPS * DT - 1e-6);
+    // The player leaves, and he gets on with it.
+    const events = run(brain, 20, options, openNav(), crowdOf());
+    expect(events.filter((e) => e.kind === 'repaired_cabinet').length).toBeGreaterThan(0);
   });
 
   it('is fixed when seated or working, and his body stands where the crowd has moved it', () => {

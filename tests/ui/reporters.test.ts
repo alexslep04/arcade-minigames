@@ -8,10 +8,12 @@ import {
   dropReports,
   queueReport,
   reporterDestination,
+  staffAreas,
   stepReports,
   tamperReported,
   type PendingReport,
 } from '../../src/reporters';
+import { areaSpec } from '../../src/world/doorRegistry';
 
 const at = { x: 3, z: -4 };
 const noGuard = () => null;
@@ -97,8 +99,8 @@ describe('witness reporters (spec 4.4)', () => {
     expect(reporterDestination({ x: -7, z: -18 }, [inRoom, inCloset])).toEqual(closet.waitPoint);
     for (const { waitPoint, bounds } of STAFF_AREAS) {
       expect(waitPoint.z).toBeGreaterThan(-23);
-      const inside = waitPoint.x >= bounds.minX && waitPoint.x <= bounds.maxX &&
-        waitPoint.z >= bounds.minZ && waitPoint.z <= bounds.maxZ;
+      const inside = bounds.some((r) => waitPoint.x >= r.minX && waitPoint.x <= r.maxX &&
+        waitPoint.z >= r.minZ && waitPoint.z <= r.maxZ);
       expect(inside).toBe(false);
     }
   });
@@ -116,6 +118,21 @@ describe('witness reporters (spec 4.4)', () => {
     expect(reporterDestination(from, [{ x: -12.65, z: -23.25 }])).toEqual(room.waitPoint);
     // A restroom's customers walk in.
     expect(reporterDestination(from, [{ x: -31, z: -10.5 }])).toEqual({ x: -31, z: -10.5 });
+  });
+
+  it('a staff area of several rects counts whole', () => {
+    const { bounds: [hall], ...room } = areaSpec('employee_room');
+    const alcove = { minX: 20, maxX: 22, minZ: 30, maxZ: 33 };
+    const areas = staffAreas([{ ...room, bounds: [hall, alcove] }]);
+    const from = { x: 0, z: 0 };
+    const elsewhere = { x: 60, z: 60 };
+    for (const inside of [{ x: -12.65, z: -24.6 }, { x: 21, z: 32 }, { x: 20, z: 30 }]) {
+      expect(reporterDestination(from, [inside], areas)).toEqual(room.waitPoint);
+      expect(reporterDestination(from, [inside, elsewhere], areas)).toEqual(elsewhere);
+    }
+    // Its doorway still counts, and the floor between the rects does not.
+    expect(reporterDestination(from, [{ x: -12.65, z: -23.25 }], areas)).toEqual(room.waitPoint);
+    expect(reporterDestination(from, [{ x: 5, z: 5 }], areas)).toEqual({ x: 5, z: 5 });
   });
 
   it('lands when within 1.5 m of a guard', () => {

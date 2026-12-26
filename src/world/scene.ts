@@ -3789,7 +3789,7 @@ export class ArcadeWorld {
     for (const { id, access } of DOOR_SPECS) {
       const entry = this.doors.get(id);
       if (!entry || access === 'public' || access === 'stall') continue;
-      // A closed door's collider is already on.
+      // `isOpen` and the collider always change together, so only an open door's is off.
       if (entry.isOpen) this.physics.setColliderEnabled(entry.collider, true);
       entry.isOpen = entry.playerOpen = entry.guardOpened = entry.guardInSwing = false;
       entry.clearSeconds = 0;

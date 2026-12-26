@@ -19,6 +19,8 @@ import {
   type SteerState,
   type XZ,
 } from '../../src/world/crowd';
+import { AREA_SPECS } from '../../src/world/doorRegistry';
+import { createGuardNavigationGraph, createWorkerNavigationGraph } from '../../src/world/scene';
 import crowdSource from '../../src/world/crowd.ts?raw';
 
 const DT = 0.05;
@@ -110,6 +112,20 @@ describe('crowd grids', () => {
     expect(counter.blockedDisc(5, NaN, 0.3)).toBe(true);
     expect(counter.blockedDisc(5, 5, NaN)).toBe(true);
     expect(counter.blockedDisc(STATIC_GRID_BOUNDS.maxX - 0.2, 0, 0.3)).toBe(true);
+  });
+
+  it('the grid covers every area and every nav node, a body and all', () => {
+    const { minX, maxX, minZ, maxZ } = STATIC_GRID_BOUNDS;
+    const points = [
+      ...AREA_SPECS.flatMap(({ id, bounds }) => bounds.flatMap((r) =>
+        [{ at: id, x: r.minX, z: r.minZ }, { at: id, x: r.maxX, z: r.maxZ }])),
+      ...createGuardNavigationGraph().map(({ x, z }, i) => ({ at: `guard node ${i}`, x, z })),
+      ...createWorkerNavigationGraph().map(({ x, z }, i) => ({ at: `worker node ${i}`, x, z })),
+      // V4E's casino restroom: a point outside the grid counts as blocked.
+      { at: 'the casino restroom', x: 36.1, z: 0 },
+    ];
+    const M = CROWD_BODY_RADIUS_M;
+    expect(points.filter(({ x, z }) => !(x - M >= minX && x + M <= maxX && z - M >= minZ && z + M <= maxZ))).toEqual([]);
   });
 
   it('a wall thinner than a cell still blocks', () => {

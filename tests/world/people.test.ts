@@ -1103,6 +1103,8 @@ describe('guards in the crowd', () => {
     { pace: 'sprinting', speed: SPRINT_MPS },
   ])('an escort never waits at a contested doorway behind a $pace player', async ({ speed }) => {
     const door = { x: 0, z: 5 };
+    // Right behind the doorway: a guard held in front of it loses the player round the corner.
+    const corner = { x: 0, z: 5.5 };
     /** The widest gap, with a customer coming in from `from` metres outside the doorway. */
     const lead = async (from: number | null) => {
       const interactables = new InteractableManager();
@@ -1112,11 +1114,11 @@ describe('guards in the crowd', () => {
         interactables.registerOccluder(wall);
       }
       const { physics, guards, guard, tick } = await openFloorGuard([{ id: 'door', ...door }], interactables,
-        [{ x: 0, z: 0, neighbors: [1] }, { x: 0, z: 6.5, neighbors: [0, 2] }, { x: 12, z: 6.5, neighbors: [1] }]);
+        [{ x: 0, z: 0, neighbors: [1] }, { ...corner, neighbors: [0, 2] }, { x: 12, z: corner.z, neighbors: [1] }]);
       guards.beginEscort(guard.id);
       const customer = from === null ? null : body('c', 0, door.z + from, { heading: { x: 0, z: -1 } });
       let customerWaited = false;
-      const widest = leadEscort([{ x: 0, z: 1.5 }, { x: 0, z: 6.5 }, { x: 12, z: 6.5 }], speed, (at) => {
+      const widest = leadEscort([{ x: 0, z: 2.5 }, corner, { x: 12, z: corner.z }], speed, (at) => {
         physics.setPlayerPosition(at.x, 0, at.z);
         const ctx = tick({ others: customer ? [customer] : [] });
         if (ctx.waiting.has('c')) customerWaited = true;

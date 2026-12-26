@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { workersLive } from '../../src/main';
 import { queueReport, rerouteReporters, stepReports } from '../../src/reporters';
 import { dispatch } from '../../src/sim/engine';
 import type { GameState } from '../../src/sim/types';
 import { AssetRegistry, buildMaintenanceWorker } from '../../src/world/assets';
 import { createBystanders } from '../../src/world/bystanders';
 import {
-  CHOKE_RADIUS_M, GHOST_AFTER_S, PLAYER_CLEARANCE_M, STEP_ASIDE_AFTER_S, displaced, type PlayerMoveSample, type XZ,
+  CHOKE_RADIUS_M, GHOST_AFTER_S, PLAYER_CLEARANCE_M, STEP_ASIDE_AFTER_S, displaced,
+  type CrowdBody, type PlayerMoveSample, type XZ,
 } from '../../src/world/crowd';
 import { areaAt, doorChokepoints } from '../../src/world/doorRegistry';
 import { MAINTENANCE_REST_SPOTS } from '../../src/world/maintenanceCloset';
@@ -483,6 +485,62 @@ describe('workers in the arcade (V4D)', () => {
     expect(working.aside).toBe(Infinity);
     expect(working.ghost).toBeGreaterThanOrEqual(GHOST_AFTER_S);
     expect(working.past).toBeLessThan(GHOST_AFTER_S + 1.2);
+    people.dispose();
+    workers.dispose();
+  }, LONG);
+
+  it('workers run in every mode of a shift but Pause and the title', () => {
+    type Mode = Parameters<typeof workersLive>[1];
+    // Every mode main.ts has: one it gains or loses fails to compile here.
+    const live: Record<Mode, boolean> = {
+      title: false, pause: false,
+      walking: true, minigame: true, blackjack: true, roulette: true, baccarat: true, high_low_dice: true, slots: true,
+      money_wheel: true, casino_war: true, plinko: true, three_card_monte: true, scratch_off: true,
+      shop: true, bar: true, loan_shark: true, claw_machine: true, pickpocket: true, wardrobe: true, shakedown: true,
+      inventory: true, locker: true, job_board: true, cabinet_panel: true, fence: true, wiring: true, report: true,
+    };
+    for (const mode of Object.keys(live) as Mode[]) {
+      expect(workersLive('shift', mode), mode).toBe(live[mode]);
+      // The bell stops them in whatever mode it finds the player.
+      for (const phase of ['pre_shift', 'report', 'fired'] as const) expect(workersLive(phase, mode), mode).toBe(false);
+    }
+  });
+
+  it('while the player is in a game, a repair lands and a report reaches a guard who stands still', async () => {
+    const { workers, world, sites, step, state: base, opened } = await workerArcade();
+    const physics = { addAgentBody: vi.fn(() => ({})), setAgentBody: vi.fn(), removeAgentBody: vi.fn(), stepAgents: vi.fn() };
+    const people = new People(physics as unknown as PhysicsWorld, world.getStaticFloor(), world.getChokepoints());
+    // As main.ts runs an overlay: the player stands at the cabinet and asks for no move, and guards take no turns.
+    const player = sites.cabinets[0];
+    const guard = { x: 0, z: -14 };
+    let state = brokenShift(base, [1]);
+    const frame = () => {
+      const bodies: CrowdBody[] = [
+        { id: 'guard_0', kind: 'guard', ...guard, heading: null, fixed: false, pursuing: false }, ...workers.getBodies()];
+      const ctx = people.beginFrame(DT, bodies, player, null);
+      people.syncBodies(bodies, player, new Set());
+      for (const e of step(workerJobOptions(state), [guard], ctx)) {
+        if (e.kind === 'repaired_cabinet') state = dispatch(state, { type: 'WORKER_REPAIR_CABINET', slotIndex: e.slot });
+      }
+      for (const w of workers.getAgents()) {
+        if (w.mode === 'working') expect(gap(w, player)).toBeGreaterThan(PLAYER_CLEARANCE_M);
+      }
+    };
+    const reporter = 'worker_1';
+    expect(workers.startReport(reporter, guard)).toBe(true);
+    let reports = queueReport([], reporter, 'default', { x: 0, z: 0 });
+    let seconds = 0;
+    for (; reports.length && seconds < 24; seconds += DT) {
+      frame();
+      const { pending, landed } = stepReports(reports, DT, (id) => gap(workers.getAgent(id)!, guard));
+      reports = pending;
+      for (const { npcId } of landed) workers.endReport(npcId);
+    }
+    expect(reports).toEqual([]);
+    expect(seconds).toBeLessThan(20);
+    expect(opened).toContain('closet_door');
+    for (let i = 0; i < 60 / DT && state.cabinets.broken[1]; i++) frame();
+    expect(state.cabinets.broken[1]).toBe(false);
     people.dispose();
     workers.dispose();
   }, LONG);

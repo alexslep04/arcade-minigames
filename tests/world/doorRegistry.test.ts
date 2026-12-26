@@ -205,7 +205,7 @@ describe('door registry (V4D)', () => {
     ] as const;
     expect(STAFF_AREAS).toHaveLength(rows.length);
     rows.forEach(([bounds, x, z], i) => {
-      expect(STAFF_AREAS[i].bounds).toBe(bounds);
+      expect(STAFF_AREAS[i].bounds).toEqual([bounds]);
       expect(STAFF_AREAS[i].waitPoint.x).toBeCloseTo(x, 6);
       expect(STAFF_AREAS[i].waitPoint.z).toBeCloseTo(z, 6);
     });

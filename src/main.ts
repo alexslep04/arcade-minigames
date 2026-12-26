@@ -372,6 +372,14 @@ export function buySoda(machine: number, deps: {
   deps.toast(sodaSaleToast(bought.soda), 3500);
 }
 
+/**
+ * Whether the maintenance workers go about their work: all through a shift, whatever the
+ * player is doing, unless the game is paused or on the title.
+ */
+export function workersLive(phase: Phase, mode: AppMode): boolean {
+  return phase === 'shift' && mode !== 'pause' && mode !== 'title';
+}
+
 /** How loud the jukebox plays: by distance, and silent when broken, paused, on the title or on the report. */
 export function jukeboxTuneVolume(mode: AppMode, broken: boolean, distanceM: number): number {
   const silent = broken || mode === 'pause' || mode === 'title' || mode === 'report';
@@ -1352,11 +1360,12 @@ async function bootstrap(): Promise<void> {
    */
   const guardsLive = (): boolean => !!guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift';
 
-  /** Everyone's body: customers, then guards, then workers, who run and pause with the guards. */
-  const crowdBodies = (): CrowdBody[] => {
-    const live = guardsLive();
-    return [...(npcManager?.getBodies() ?? []), ...(guards?.getBodies(live) ?? []), ...(workers?.getBodies(live) ?? [])];
-  };
+  /** Everyone's body: customers, then guards, then workers. The workers walk on while an overlay pauses the guards. */
+  const crowdBodies = (): CrowdBody[] => [
+    ...(npcManager?.getBodies() ?? []),
+    ...(guards?.getBodies(guardsLive()) ?? []),
+    ...(workers?.getBodies(workersLive(state.phase, mode)) ?? []),
+  ];
 
   /** This shift's workers sit down to rest: no job, repair or report of theirs lands afterwards. */
   const resetWorkers = (): void => {
@@ -3471,7 +3480,7 @@ async function bootstrap(): Promise<void> {
         })) reportCameraSighting(eye);
         guards.update(dt, eye, isOutfitWanted(), crowd);
       }
-      if (workers && live) {
+      if (workers && workersLive(state.phase, mode)) {
         for (const e of workers.update(dt, workerJobOptions(state), crowd)) {
           // At once: the next step picks its jobs from the state.
           if (e.kind === 'repaired_cabinet') applyAction({ type: 'WORKER_REPAIR_CABINET', slotIndex: e.slot });
