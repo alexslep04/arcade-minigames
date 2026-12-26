@@ -88,9 +88,9 @@ describe('followThrough', () => {
   });
 
   it('a door out of one area into the next wins over the area he was seen in', () => {
-    expect(into(-13.2, -25.8, WEST)).toBe('employee_restroom');
-    expect(into(-13.2, -25.8, EAST)).toBe('employee_room');
-    expect(into(-13.2, -25.8, null)).toBe('employee_room');
+    expect(into(-15.3, -27.6, NORTH)).toBe('employee_restroom');
+    expect(into(-15.3, -27.6, SOUTH)).toBe('employee_room');
+    expect(into(-15.3, -27.6, null)).toBe('employee_room');
   });
 
   it('seen in a doorway, moving but not on the way out, he was going into the room', () => {

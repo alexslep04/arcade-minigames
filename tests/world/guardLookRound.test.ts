@@ -14,6 +14,14 @@ const SPOTS = [
   ['electrical_room', 'behind the open door', -27, -26.4],
   ['electrical_room', 'the west side', -30, -27.4],
   ['employee_room', 'behind the open door', -13.69, -24.27],
+  ['employee_room', 'the front west corner', -16.4, -23.9],
+  ['employee_room', 'past the bench', -16.4, -28.1],
+  ['employee_room', 'the back east corner', -10.1, -28.1],
+  ['employee_room', 'the front east corner', -10.1, -23.9],
+  ['employee_restroom', 'behind the open door', -16.35, -29.4],
+  ['employee_restroom', 'the back west corner', -16.4, -32.2],
+  ['employee_restroom', 'between the sink and the door wall', -12.6, -29.35],
+  ['employee_restroom', 'between the sink and the stall', -12.6, -30.75],
 ] as const satisfies readonly (readonly [AreaId, string, number, number])[];
 const LONG = 60_000;
 

@@ -107,7 +107,7 @@ describe('door registry (V4D)', () => {
       ['closet_door', 'staff', -7.2, -23.25, 'maintenance_room'],
       ['employee_door', 'staff', -12.65, -23.25, 'employee_room'],
       ['security_door', 'keycard', 13, -17.5, 'security_room'],
-      ['employee_restroom_door', 'staff', -14.37, -25.8, 'employee_restroom'],
+      ['employee_restroom_door', 'staff', -15.3, -28.77, 'employee_restroom'],
       ['staff_wing_door', 'staff', -19.5, -23.25, 'staff_wing'],
       ['stockroom_door', 'staff', -19.5, -25.6, 'prize_stockroom'],
       ['office_door', 'keycard', -22.9, -25.6, 'manager_office'],
@@ -118,7 +118,7 @@ describe('door registry (V4D)', () => {
       ]),
       ...[0.4, -1.5, -3.4].map((z, i): [string, DoorAccess, number, number, null] =>
         [`casino_stall_door_${i}`, 'stall', 33.93, z, null]),
-      ['employee_stall_door', 'stall', -16.08, -24.83, null],
+      ['employee_stall_door', 'stall', -14.37, -31.88, null],
     ];
     expect(rows).toHaveLength(DOOR_SPECS.length);
     expect(ids.slice(0, 11)).toEqual(NON_STALL);
@@ -175,9 +175,9 @@ describe('door registry (V4D)', () => {
       south_restroom: [[-1.0, 24.2, 0], [-3.4, 25.4, 0], [0.4, 25.4, 0], [3.1, 25.4, 0]],
       casino_restroom: [[30.2, -2.0, PI / 2], [31.4, 0.4, PI / 2], [31.4, -3.4, PI / 2], [31.4, -4.9, PI / 2]],
       maintenance_room: [[-7.2, -24.6, PI], [-5.6, -25.3, PI / 2], [-8.0, -25.4, -PI / 2]],
-      employee_room: [[-12.65, -24.6, PI], [-11.4, -25.4, PI], [-13.2, -25.5, 0]],
+      employee_room: [[-12.65, -24.6, PI], [-11.4, -26.0, PI], [-14.6, -25.9, -0.8]],
       security_room: [[14.4, -17.5, PI / 2], [15.4, -16.9, -PI / 2]],
-      employee_restroom: [[-14.97, -25.8, -PI / 2], [-15.0, -24.4, -1.95]],
+      employee_restroom: [[-15.3, -30.0, 3 * PI / 4], [-16.0, -31.4, 0]],
       staff_wing: [[-19.5, -24.5, -PI / 2], [-22.9, -24.5, -PI / 2], [-28.5, -24.5, -PI / 2]],
       prize_stockroom: [[-19.5, -27.5, PI], [-18.7, -27.6, 0]],
       manager_office: [[-22.9, -27.5, PI], [-23.9, -27.4, 0]],

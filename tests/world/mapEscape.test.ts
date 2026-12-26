@@ -110,6 +110,22 @@ describe('nobody jumps out of the map (V4E)', () => {
     expect(wayOut(id, NORTH_ANNEXES.includes(id) ? 160 : 60)).toBeNull();
   });
 
+  it.each([
+    ['employee_room', 'before the first locker', -13.975, 0, -27.7], ['employee_room', 'before the last locker', -11.725, 0, -27.7],
+    ['employee_room', 'on the bench', -16.6, 0.48, -26.0], ['employee_room', 'on the table', -10.03, 0.75, -26.0],
+    ['employee_restroom', 'on the sink', -12.425, 0.86, -30.05], ['employee_restroom', 'on the toilet', -12.65, 0.9, -31.88],
+    ['employee_restroom', 'beside the stall', -13.4, 0, -30.75],
+  ] as const)('%s: not from %s, whichever way he jumps', (id, _from, x, y, z) => {
+    for (let k = 0; k < 8; k++) {
+      put({ x, y, z });
+      for (let i = 0; i < 90; i++) {
+        const p = step(k * Math.PI / 4, 'KeyW', 'Space', 'ShiftLeft');
+        expect(within(id, p) && p.y + PLAYER_HEIGHT_M <= NORTH_ANNEX_HEIGHT && p.y > -0.1,
+          `way ${k}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}`).toBe(true);
+      }
+    }
+  });
+
   it('nobody is stuck on or behind the manager\'s desk: from anywhere over it he gets back to the floor', () => {
     const b = room('manager_office').bounds[0];
     for (let x = b.minX + 0.36; x < -24; x += 0.2) {

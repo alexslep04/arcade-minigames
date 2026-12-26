@@ -373,7 +373,7 @@ describe('workers in the arcade (V4D)', () => {
     const w = workers.getAgents()[0];
     standAt(w, { x: -7.2, z: -21.2 });
     // In the employee restroom's doorway, where no worker goes.
-    const guard = { x: -14.4, z: -25.8 };
+    const guard = { x: -15.3, z: -28.77 };
     by.startReport(w.id, guard);
     let reports = queueReport([], w.id, 'default', guard);
     const tick = (at: XZ) => {

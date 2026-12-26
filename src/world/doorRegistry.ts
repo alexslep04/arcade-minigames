@@ -1,6 +1,6 @@
 import { RESTROOM_AREAS } from './areas';
 import type { Chokepoint, XZ } from './crowd';
-import { EMPLOYEE_RESTROOM_BOUNDS, EMPLOYEE_STALL } from './employeeRestroom';
+import { EMPLOYEE_RESTROOM_BOUNDS, employeeStallPoint } from './employeeRestroom';
 import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
 import type { DoorInteractableId } from './interactables';
 import { MAINTENANCE_DOOR_ID, MAINTENANCE_ROOM_BOUNDS } from './maintenanceCloset';
@@ -116,8 +116,8 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
   {
     id: 'employee_restroom_door', access: 'staff',
     doorway: {
-      x: EMPLOYEE_ROOM_BOUNDS.minX - WALL_T / 2,
-      z: (EMPLOYEE_RESTROOM_DOOR.zMin + EMPLOYEE_RESTROOM_DOOR.zMax) / 2,
+      x: (EMPLOYEE_RESTROOM_DOOR.xMin + EMPLOYEE_RESTROOM_DOOR.xMax) / 2,
+      z: EMPLOYEE_ROOM_BOUNDS.minZ - WALL_T / 2,
     },
     area: 'employee_restroom',
   },
@@ -141,7 +141,7 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
   })),
   {
     id: 'employee_stall_door', access: 'stall',
-    doorway: { x: EMPLOYEE_STALL.anchorX, z: EMPLOYEE_STALL.anchorZ + STALL_LOCAL.doorZ }, area: null,
+    doorway: employeeStallPoint(STALL_LOCAL.doorZ), area: null,
   },
 ];
 
@@ -193,9 +193,9 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     customers: false, workers: false, guardFollow: true,
     searchPoints: [
       { x: -12.65, z: -24.6, yaw: Math.PI },
-      { x: -11.4, z: -25.4, yaw: Math.PI },
-      // Past the open leaf.
-      { x: -13.2, z: -25.5, yaw: 0 },
+      { x: -11.4, z: -26.0, yaw: Math.PI },
+      // Past the open leaf, by way of the front corner behind it.
+      { x: -14.6, z: -25.9, yaw: -0.8 },
     ],
     waitPoint: lobbyWaitPoint(EMPLOYEE_ROOM_BOUNDS),
   },
@@ -211,8 +211,9 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     id: 'employee_restroom', kind: 'restroom', bounds: [EMPLOYEE_RESTROOM_BOUNDS],
     customers: false, workers: false, guardFollow: true,
     searchPoints: [
-      { x: -14.97, z: -25.8, yaw: -Math.PI / 2 },
-      { x: -15.0, z: -24.4, yaw: -1.95 },
+      { x: -15.3, z: -30.0, yaw: Math.PI * 3 / 4 },
+      // Before the stall, where he sees into it and behind the open leaf.
+      { x: -16.0, z: -31.4, yaw: 0 },
     ],
     // Entered through the employee room, so the wait is before that room's door.
     waitPoint: lobbyWaitPoint(EMPLOYEE_ROOM_BOUNDS),

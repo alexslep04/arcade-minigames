@@ -27,14 +27,21 @@ export interface NorthAnnexLook {
   floor: number;
   wall: number;
   frame: number;
-  /** Its own light and ceiling panel, in the middle of the room; true by default. */
-  light?: boolean;
+  /** Its own light under a ceiling panel; an ordinary one by default, none when false. */
+  light?: AnnexLight | false;
 }
 
-/** A doorway through an annex's west wall, into the next annex. */
-export interface SideDoorway {
-  zMin: number;
-  zMax: number;
+export interface AnnexLight {
+  readonly intensity: number;
+  readonly distance: number;
+  /** The middle of the room if left out. */
+  readonly z?: number;
+}
+
+/** A doorway through an annex's back wall, into the room behind it. */
+export interface BackDoorway {
+  xMin: number;
+  xMax: number;
   height: number;
 }
 
@@ -55,18 +62,20 @@ export function box(
 }
 
 const CEILING_HALF_T = 0.25;
+const DEFAULT_LIGHT: AnnexLight = { intensity: 10, distance: 7 };
 
 /**
- * Makes a North annex's ceiling solid, over its walls and up to the North wall: props are high
- * enough to jump over the walls from. Its underside is where the ceiling's mesh is. It hides
- * nothing (no occluder), and hangs too high to be an obstacle to the crowd.
+ * Makes a North annex's ceiling solid, over its walls and up to `frontZ`, the North wall's back
+ * unless given: props are high enough to jump over the walls from. Its underside is where the
+ * ceiling's mesh is. It hides nothing (no occluder), and hangs too high to be an obstacle to the crowd.
  */
 export function addCeilingCollider(
   physics: Pick<PhysicsWorld, 'addStaticBox'>, { minX, maxX, minZ }: Pick<NorthAnnexBounds, 'minX' | 'maxX' | 'minZ'>,
+  frontZ: number = NORTH_WALL_BACK_Z,
 ): void {
   const backZ = minZ - WALL_T;
-  physics.addStaticBox((minX + maxX) / 2, NORTH_ANNEX_HEIGHT + CEILING_HALF_T, (backZ + NORTH_WALL_BACK_Z) / 2,
-    (maxX - minX) / 2 + WALL_T, CEILING_HALF_T, (NORTH_WALL_BACK_Z - backZ) / 2);
+  physics.addStaticBox((minX + maxX) / 2, NORTH_ANNEX_HEIGHT + CEILING_HALF_T, (backZ + frontZ) / 2,
+    (maxX - minX) / 2 + WALL_T, CEILING_HALF_T, (frontZ - backZ) / 2);
 }
 
 /** The gold-on-dark door sign texture of the staff rooms. */
@@ -94,7 +103,7 @@ export function createSignTexture(text: string): THREE.CanvasTexture {
  * The shell shared by the rooms behind the North wall: floor collider
  * extension, walls, ceiling, one light (unless `look.light` is false), door frame and sign. The lobby side of
  * the North wall and its doorway gap are built with the room shell. With
- * `westDoor`, the west wall is split around a framed doorway for the caller to
+ * `backDoor`, the back wall is split around a framed doorway for the caller to
  * hang a door in. Disposed with the scene.
  */
 export function buildNorthAnnexShell(
@@ -103,7 +112,7 @@ export function buildNorthAnnexShell(
   interactables: InteractableManager,
   bounds: NorthAnnexBounds,
   look: NorthAnnexLook,
-  westDoor?: SideDoorway,
+  backDoor?: BackDoorway,
 ): DoorOpening {
   const { minX, maxX, minZ, maxZ, doorXMin, doorXMax, doorHeight } = bounds;
   const width = maxX - minX;
@@ -134,10 +143,10 @@ export function buildNorthAnnexShell(
   scene.add(ceiling);
   addCeilingCollider(physics, bounds);
   if (look.light !== false) {
-    const lightZ = (minZ + NORTH_WALL_BACK_Z) / 2;
+    const { intensity, distance, z: lightZ = (minZ + NORTH_WALL_BACK_Z) / 2 } = look.light ?? DEFAULT_LIGHT;
     scene.add(box(1.2, 0.05, 0.3, new THREE.MeshBasicMaterial({ color: 0xfff4e0 }),
       centerX, height - 0.025, lightZ));
-    const light = new THREE.PointLight(0xfff1dc, 10, 7, 1.3);
+    const light = new THREE.PointLight(0xfff1dc, intensity, distance, 1.3);
     light.position.set(centerX, height - 0.3, lightZ);
     hangPanelClearOf(light, 'z', lightZ, 0.3);
     scene.add(light);
@@ -154,19 +163,18 @@ export function buildNorthAnnexShell(
   const solidWall = (x: number, z: number, w: number, d: number) => solid(wallMat, w, height, d, x, height / 2, z);
   // West and East walls run into the North wall; the back wall closes the corners.
   const frontZ = maxZ - LOBBY_FACE_INSET;
-  const westX = minX - WALL_T / 2;
-  if (westDoor) {
-    const { zMin, zMax, height: doorH } = westDoor;
-    const doorZ = (zMin + zMax) / 2;
-    for (const [from, to] of [[minZ, zMin], [zMax, frontZ]]) solidWall(westX, (from + to) / 2, WALL_T, to - from);
-    solid(wallMat, WALL_T, height - doorH, zMax - zMin, westX, (doorH + height) / 2, doorZ); // lintel
-    for (const jz of [zMin + FRAME_T / 2, zMax - FRAME_T / 2]) solid(frameMat, WALL_T, doorH, FRAME_T, westX, doorH / 2, jz);
-    solid(frameMat, WALL_T, FRAME_T, zMax - zMin, westX, doorH - FRAME_T / 2, doorZ);
+  for (const x of [minX - WALL_T / 2, maxX + WALL_T / 2]) solidWall(x, (minZ + frontZ) / 2, WALL_T, frontZ - minZ);
+  const backZ = minZ - WALL_T / 2;
+  if (backDoor) {
+    const { xMin, xMax, height: doorH } = backDoor;
+    const backDoorX = (xMin + xMax) / 2;
+    for (const [from, to] of [[minX - WALL_T, xMin], [xMax, maxX + WALL_T]]) solidWall((from + to) / 2, backZ, to - from, WALL_T);
+    solid(wallMat, xMax - xMin, height - doorH, WALL_T, backDoorX, (doorH + height) / 2, backZ); // lintel
+    for (const jx of [xMin + FRAME_T / 2, xMax - FRAME_T / 2]) solid(frameMat, FRAME_T, doorH, WALL_T, jx, doorH / 2, backZ);
+    solid(frameMat, xMax - xMin, FRAME_T, WALL_T, backDoorX, doorH - FRAME_T / 2, backZ);
   } else {
-    solidWall(westX, (minZ + frontZ) / 2, WALL_T, frontZ - minZ);
+    solidWall(centerX, backZ, width + WALL_T * 2, WALL_T);
   }
-  solidWall(maxX + WALL_T / 2, (minZ + frontZ) / 2, WALL_T, frontZ - minZ);
-  solidWall(centerX, minZ - WALL_T / 2, width + WALL_T * 2, WALL_T);
 
   // The room's face of the North wall around the doorway (its colliders are the North wall's).
   const liningZ = (NORTH_WALL_BACK_Z + frontZ) / 2;

@@ -88,7 +88,7 @@ export const DOORS = [
   ['casino_restroom_door', { x: 29.17, z: -2 }, { x: 1, z: 0 }],
   ['closet_door', { x: -7.2, z: -23.25 }, { x: 0, z: -1 }],
   ['employee_door', { x: -12.65, z: -23.25 }, { x: 0, z: -1 }],
-  ['employee_restroom_door', { x: -14.37, z: -25.8 }, { x: -1, z: 0 }],
+  ['employee_restroom_door', { x: -15.3, z: -28.77 }, { x: 0, z: -1 }],
   ['security_door', { x: 13, z: -17.5 }, { x: 1, z: 0 }],
   ['staff_wing_door', { x: -19.5, z: -23.25 }, { x: 0, z: -1 }],
   ['stockroom_door', { x: -19.5, z: -25.6 }, { x: 0, z: -1 }],
@@ -133,6 +133,18 @@ function pastDoor(door: { x: number; z: number }, dir: { x: number; z: number },
     .sort((a, b) => Math.hypot(a.x - door.x, a.z - door.z) - Math.hypot(b.x - door.x, b.z - door.z))[0];
 }
 
+/** The nodes at most 5 links from the one nearest the door: not those of a room that only shares a wall with it. */
+function nodesNear(nodes: ReturnType<typeof createGuardNavigationGraph>, door: { x: number; z: number }): Set<number> {
+  const from = (i: number) => Math.hypot(nodes[i].x - door.x, nodes[i].z - door.z);
+  let ring = [nodes.reduce((best, _, i) => (from(i) < from(best) ? i : best), 0)];
+  const near = new Set(ring);
+  for (let link = 0; link < 5; link++) {
+    ring = ring.flatMap(i => nodes[i].neighbors).filter(i => !near.has(i));
+    for (const i of ring) near.add(i);
+  }
+  return near;
+}
+
 /** Seconds until the guard, sent from `start`, is at `goal`; the frames in `calls` report it again. */
 async function doorTrips(id: DoorInteractableId, door: { x: number; z: number }, dir: { x: number; z: number }) {
   const made = await oneDoor(id);
@@ -171,8 +183,7 @@ export function describeShutDoors(ids: readonly (typeof DOORS)[number][0][]): vo
       const goal = pastDoor(door, way === 'in' ? inward : dir, inward);
       const { trip, guards, nodes } = await doorTrips(id, door, dir);
       if (way === 'out') guards.setSearchAreas([]); // the report is of a player outside
-      // Only here does he shuffle back onto the line for a frame, 0.1 m at most.
-      const backOff = id === 'employee_restroom_door' && way === 'in' ? .12 : .02;
+      const backOff = .02;
       const bad: string[] = [];
       let trips = 0;
       for (const out of OUTS) {
@@ -189,7 +200,8 @@ export function describeShutDoors(ids: readonly (typeof DOORS)[number][0][]): vo
         }
       }
       // From the nodes nearby, called again on the way.
-      for (const start of nodes.filter(n => Math.hypot(n.x - door.x, n.z - door.z) < 5 &&
+      const near = nodesNear(nodes, door);
+      for (const start of nodes.filter((n, i) => near.has(i) && Math.hypot(n.x - door.x, n.z - door.z) < 5 &&
         (n.x - door.x) * dir.x + (n.z - door.z) * dir.z < -.3)) {
         for (let again = 1; again <= 21; again += 4) {
           const result = trip(start, goal, f => f === again);

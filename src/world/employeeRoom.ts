@@ -1,31 +1,37 @@
 import * as THREE from 'three';
 import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
-import { box, buildNorthAnnexShell, createSignTexture, type SideDoorway } from './northAnnex';
+import { box, buildNorthAnnexShell, createSignTexture, type BackDoorway } from './northAnnex';
 import type { PhysicsWorld } from './physics';
 
 /**
  * The employee room: an exterior annex behind the North wall, just West of the
- * maintenance room (their side walls stand back to back). The employee
- * restroom opens off its west wall. `maxZ` is the lobby face of the North wall.
+ * maintenance room (their side walls stand back to back) and just East of the
+ * staff wing. The employee restroom is behind it, off its back wall. `maxZ` is
+ * the lobby face of the North wall.
  */
 export const EMPLOYEE_ROOM_BOUNDS = {
-  minX: -14.2,
+  minX: -16.8,
   maxX: -9.68,
-  minZ: -27,
+  minZ: -28.6,
   maxZ: -23,
   doorXMin: -13.4,
   doorXMax: -11.9,
   doorHeight: 2.6,
 } as const;
 
-/** The employee restroom's doorway in the room's west wall, left of the lockers. */
-export const EMPLOYEE_RESTROOM_DOOR: SideDoorway = { zMin: -26.4, zMax: -25.2, height: 2.4 };
+/** The employee restroom's doorway in the room's back wall, left of the lockers. */
+export const EMPLOYEE_RESTROOM_DOOR: BackDoorway = { xMin: -15.9, xMax: -14.7, height: 2.4 };
+
+/** A little to the front: the restroom's light reaches the back of the room too. */
+const LIGHT = { intensity: 14, distance: 9.5, z: -25.6 } as const;
 
 const LOCKER_COUNT = 6;
 const LOCKER_W = 0.45;
 const LOCKER_H = 1.9;
 const LOCKER_D = 0.5;
+/** The West side of the first locker, clear of the restroom's doorway. */
+const LOCKERS_MIN_X = -14.2;
 /** The player's locker, straight ahead of the doorway. */
 const YOUR_LOCKER_INDEX = 3;
 
@@ -48,8 +54,9 @@ function createNameplateTexture(): THREE.CanvasTexture {
 
 /**
  * The employee room annex, its door, and what stands in it: six lockers on the
- * back wall (one marked YOU), a bench, a table and a noticeboard. Disposed with
- * the scene. Returns the door for the world's door registry.
+ * back wall (one marked YOU), a bench along the West wall, and a table under a
+ * noticeboard at the East wall. Disposed with the scene. Returns the door for
+ * the world's door registry.
  */
 export function buildEmployeeRoom(
   scene: THREE.Scene,
@@ -58,15 +65,15 @@ export function buildEmployeeRoom(
 ): HingedDoor {
   const { minX, maxX, minZ } = EMPLOYEE_ROOM_BOUNDS;
   const opening = buildNorthAnnexShell(scene, physics, interactables, EMPLOYEE_ROOM_BOUNDS,
-    { sign: 'EMPLOYEES', floor: 0x5a4f45, wall: 0x4a5a66, frame: 0x8a6d1f }, EMPLOYEE_RESTROOM_DOOR);
+    { sign: 'EMPLOYEES', floor: 0x5a4f45, wall: 0x4a5a66, frame: 0x8a6d1f, light: LIGHT },
+    EMPLOYEE_RESTROOM_DOOR);
   {
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(1.2, 0.3),
       new THREE.MeshBasicMaterial({ map: createSignTexture('BATHROOM') }),
     );
     sign.name = 'employee_restroom_sign';
-    sign.rotation.y = Math.PI / 2;
-    sign.position.set(minX + 0.02, 2.75, (EMPLOYEE_RESTROOM_DOOR.zMin + EMPLOYEE_RESTROOM_DOOR.zMax) / 2);
+    sign.position.set((EMPLOYEE_RESTROOM_DOOR.xMin + EMPLOYEE_RESTROOM_DOOR.xMax) / 2, 2.75, minZ + 0.02);
     scene.add(sign);
   }
 
@@ -81,13 +88,13 @@ export function buildEmployeeRoom(
     physics.addStaticBox(x, height / 2, z, w / 2, height / 2, d / 2);
   };
 
-  // Lockers side by side from the West wall along the back wall.
+  // Lockers side by side along the back wall, from the restroom's doorway eastward.
   const lockerMat = new THREE.MeshStandardMaterial({ color: 0x3d5a80, roughness: 0.5, metalness: 0.45 });
   const yourMat = new THREE.MeshStandardMaterial({ color: 0xe0752d, roughness: 0.5, metalness: 0.35 });
   const lockerZ = minZ + LOCKER_D / 2;
   const doorZ = minZ + LOCKER_D + 0.01;
   for (let i = 0; i < LOCKER_COUNT; i++) {
-    const x = minX + LOCKER_W * (i + 0.5);
+    const x = LOCKERS_MIN_X + LOCKER_W * (i + 0.5);
     const yours = i === YOUR_LOCKER_INDEX;
     const locker = new THREE.Group();
     locker.add(box(LOCKER_W, LOCKER_H, LOCKER_D, darkMat, x, LOCKER_H / 2, lockerZ));
@@ -106,49 +113,50 @@ export function buildEmployeeRoom(
     addProp('locker', locker, x, lockerZ, LOCKER_W, LOCKER_H, LOCKER_D);
   }
 
-  // Bench along the East wall.
+  // Bench along the West wall, past the open door's leaf.
   {
-    const x = maxX - 0.2;
-    const z = -24.9;
+    const x = minX + 0.2;
+    const z = -26.0;
     const bench = new THREE.Group();
     bench.add(box(0.4, 0.06, 1.4, woodMat, x, 0.45, z));
     for (const dz of [-0.55, 0.55]) bench.add(box(0.34, 0.42, 0.06, steelMat, x, 0.21, z + dz));
     addProp('bench', bench, x, z, 0.4, 0.48, 1.4);
   }
 
-  // Table in the back corner beside the lockers, with a mug, the noticeboard above it.
-  const tableX = -10.5;
+  // Table against the East wall, with a mug, the noticeboard above it.
+  const tableZ = -26.0;
   {
-    const z = minZ + 0.35;
+    const x = maxX - 0.35;
     const table = new THREE.Group();
-    table.add(box(1.2, 0.05, 0.7, woodMat, tableX, 0.725, z));
-    for (const dx of [-0.55, 0.55]) {
-      for (const dz of [-0.3, 0.3]) table.add(box(0.05, 0.7, 0.05, steelMat, tableX + dx, 0.35, z + dz));
+    table.add(box(0.7, 0.05, 1.2, woodMat, x, 0.725, tableZ));
+    for (const dx of [-0.3, 0.3]) {
+      for (const dz of [-0.55, 0.55]) table.add(box(0.05, 0.7, 0.05, steelMat, x + dx, 0.35, tableZ + dz));
     }
     const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.1, 14),
       new THREE.MeshStandardMaterial({ color: 0xff2a9d, roughness: 0.4 }));
-    mug.position.set(tableX + 0.32, 0.8, z + 0.08);
+    mug.position.set(x - 0.08, 0.8, tableZ + 0.32);
     table.add(mug);
-    addProp('table', table, tableX, z, 1.2, 0.75, 0.7);
+    addProp('table', table, x, tableZ, 0.7, 0.75, 1.2);
   }
   {
     const board = new THREE.Group();
     board.name = 'employee_room_noticeboard';
-    board.add(box(1.3, 0.85, 0.03, woodMat, tableX, 1.6, minZ + 0.015));
-    board.add(box(1.2, 0.75, 0.01, new THREE.MeshStandardMaterial({ color: 0xc79a62, roughness: 1 }),
-      tableX, 1.6, minZ + 0.035));
+    // Built facing +Z, its middle at the origin, then hung on the East wall facing -X.
+    board.position.set(maxX, 1.6, tableZ);
+    board.rotation.y = -Math.PI / 2;
+    board.add(box(1.3, 0.85, 0.03, woodMat, 0, 0, 0.015));
+    board.add(box(1.2, 0.75, 0.01, new THREE.MeshStandardMaterial({ color: 0xc79a62, roughness: 1 }), 0, 0, 0.035));
     const notes: [number, number, number, number, number][] = [
       [-0.4, 0.12, 0.22, 0.3, 0xfdf6e3], [-0.08, 0.16, 0.2, 0.2, 0xffe066], [0.3, 0.1, 0.3, 0.38, 0xe8f1ff],
       [-0.12, -0.18, 0.28, 0.2, 0xffb3c6], [-0.46, -0.22, 0.16, 0.16, 0xb9fbc0],
     ];
     for (const [dx, dy, w, h, color] of notes) {
-      board.add(box(w, h, 0.004, new THREE.MeshStandardMaterial({ color, roughness: 0.9 }),
-        tableX + dx, 1.6 + dy, minZ + 0.042));
+      board.add(box(w, h, 0.004, new THREE.MeshStandardMaterial({ color, roughness: 0.9 }), dx, dy, 0.042));
     }
     scene.add(board);
   }
 
-  // Hung on the West jamb: the leaf opens towards the near side wall, clear of the lockers.
+  // Hung on the West jamb: the leaf opens clear of the lockers, the bench and the way to the restroom.
   return buildHingedDoor(scene, physics, interactables,
     { id: 'employee_door', ...opening, hinge: 'west', color: 0x2f5d73 });
 }

@@ -6,7 +6,7 @@ import type { NorthAnnexBounds } from './northAnnex';
 
 /**
  * Where everything in the staff wing is (V4E, pure data): a corridor behind the
- * North wall, West of the employee restroom, with the electrical room, the
+ * North wall, West of the employee room and its restroom, with the electrical room, the
  * manager's office and the prize stockroom in a row off it.
  */
 
