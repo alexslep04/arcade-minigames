@@ -196,16 +196,19 @@ export class SecurityGuardManager {
 
   getAgents(): readonly Readonly<Guard>[] { return this.guards; }
 
-  /** Every guard as the crowd sees it. */
-  getBodies(): CrowdBody[] {
+  /**
+   * Every guard as the crowd sees it. While the guards are not `live` (an overlay has
+   * paused them) each just stands there: solid, but clearing nobody's way and taking no turn.
+   */
+  getBodies(live: boolean): CrowdBody[] {
     return this.guards.map((g) => ({
       id: g.id,
       kind: 'guard',
       x: g.x,
       z: g.z,
-      heading: this.headingOf(g),
+      heading: live ? this.headingOf(g) : null,
       fixed: g.mode === 'monitoring',
-      pursuing: g.mode === 'pursuing',
+      pursuing: live && g.mode === 'pursuing',
     }));
   }
 

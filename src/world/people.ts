@@ -48,8 +48,8 @@ export class People {
   /** The tracker's own set: bodies the player was stuck on. */
   private ghosts: ReadonlySet<string> = new Set();
   private syncs = 0;
-  /** The frame's length, from `beginFrame`. */
-  private dt = 0;
+  /** How long people moved for in this frame, from `beginFrame`. */
+  private moveDt = 0;
   /** What the context hands out, refilled each frame. */
   private readonly stepAside = new Map<string, XZ>();
   private readonly passable = new Set<string>();
@@ -67,10 +67,13 @@ export class People {
   /**
    * The context the managers steer by. Pass every body, standing ones included, and
    * don't move them until the managers are done. The context's sets are reused: it is
-   * good for this frame only.
+   * good for this frame only. `dt` runs the clocks. `moveDt` is how long the people move
+   * for, which differs in Pause: they walk on while the clocks stand still.
    */
-  beginFrame(dt: number, bodies: readonly CrowdBody[], player: XZ, move: PlayerMoveSample | null): CrowdContext {
-    this.dt = dt;
+  beginFrame(
+    dt: number, bodies: readonly CrowdBody[], player: XZ, move: PlayerMoveSample | null, moveDt = dt,
+  ): CrowdContext {
+    this.moveDt = moveDt;
     this.grid.rebuild(bodies);
     const waiting = this.turns.step(dt, bodies);
 
@@ -110,7 +113,7 @@ export class People {
    */
   syncBodies(bodies: readonly CrowdBody[], player: XZ, nonSolid: ReadonlySet<string>): void {
     this.syncs++;
-    const walk = FASTEST_MPS * this.dt + SNAP_SLACK_M;
+    const walk = FASTEST_MPS * this.moveDt + SNAP_SLACK_M;
     for (const b of bodies) {
       let agent = this.agents.get(b.id);
       if (!agent) {

@@ -21,13 +21,20 @@ import {
   type XZ,
 } from '../../src/world/crowd';
 import { AssetRegistry } from '../../src/world/assets';
+import { InteractableManager } from '../../src/world/interactables';
 import { CASINO_COUCH_SEATS } from '../../src/world/casinoFurnishing';
 import { SeatOccupancy, type CasinoSeatSpot } from '../../src/world/casinoSeats';
 import { NpcManager, type NpcAgentState, type NpcRestroomContext } from '../../src/world/npcs';
 import { People } from '../../src/world/people';
 import { PLAYER_RADIUS_M, PhysicsWorld, type AgentBody, type StaticBoxRecord } from '../../src/world/physics';
 import { StallOccupancy } from '../../src/world/restroomTraffic';
-import { createCustomerNavigationGraph, type ArcadeWorld, type CabinetAnchor } from '../../src/world/scene';
+import {
+  createCustomerNavigationGraph,
+  createGuardNavigationGraph,
+  type ArcadeWorld,
+  type CabinetAnchor,
+} from '../../src/world/scene';
+import { SecurityGuardManager } from '../../src/world/securityGuards';
 import { buildArcade, realPhysics } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -479,6 +486,31 @@ describe('the player against real capsules', () => {
     expect(sync(1 / 60, 9, 0.8).isSolid('a')).toBe(true);
   });
 
+  it('in Pause a customer walks on solid while every clock stands still', () => {
+    const player: XZ = { x: 0, z: 0 };
+    const people = new People(stubPhysics().physics, openFloor(), []);
+    const at = (z: number) => [body('a', 0, z)];
+    people.syncBodies(at(1.2), player, NOBODY);
+    for (let i = 1; i <= 6; i++) {
+      people.beginFrame(0, at(1.2 - (i - 1) * 0.08), player, null, DT);
+      people.syncBodies(at(1.2 - i * 0.08), player, NOBODY);
+      expect(people.isSolid('a'), `step ${i}`).toBe(true);
+    }
+    // Pushing at it for longer than it takes to make a ghost.
+    const push: PlayerMoveSample = { desired: { x: 0, z: 0.2 }, moved: { x: 0, z: 0 } };
+    for (let i = 0; i < frames(GHOST_AFTER_S + 1); i++) {
+      const ctx = people.beginFrame(0, at(0.72), player, push, DT);
+      expect(ctx.stepAside.size + ctx.ghosts.size).toBe(0);
+      people.syncBodies(at(0.72), player, NOBODY);
+    }
+    expect(people.isSolid('a')).toBe(true);
+    // A jump across the room is still a snap.
+    people.syncBodies(at(9), player, NOBODY);
+    people.beginFrame(0, at(9), player, null, DT);
+    people.syncBodies(at(0.7), player, NOBODY);
+    expect(people.isSolid('a')).toBe(false);
+  });
+
   it.each([1.6, 6])('a body walking %f m/s past or into the player never carries them along', async (speed) => {
     for (const offset of [0, 0.3, 0.6]) {
       for (const dir of DIRECTIONS) {
@@ -556,13 +588,13 @@ describe('customers in the real arcade', () => {
     physics.setPlayerPosition(0, 0, -21); // out of the way
     /** One frame; the player then tries to walk by `step`. */
     let move: PlayerMoveSample | null = null;
-    const tick = (step: XZ | null = null) => {
+    const tick = (step: XZ | null = null, staff: readonly CrowdBody[] = []) => {
       const at = physics.getPlayerPosition();
-      world.updateOuterDoorTraffic(customers.getAgents(), at, [], DT);
-      const ctx = people.beginFrame(DT, customers.getBodies(), at, move);
+      world.updateOuterDoorTraffic(customers.getAgents(), at, staff, DT);
+      const ctx = people.beginFrame(DT, [...customers.getBodies(), ...staff], at, move);
       customers.update(DT, null, restroom, casino, ctx);
       const bodies = customers.getBodies();
-      people.syncBodies(bodies, at, NOBODY);
+      people.syncBodies([...bodies, ...staff], at, NOBODY);
       move = null;
       if (step) {
         const to = physics.movePlayer(new THREE.Vector3(step.x, 0, step.z));
@@ -637,6 +669,33 @@ describe('customers in the real arcade', () => {
     expect(through).toEqual([true, true]);
     expect(waited).toBeGreaterThan(0);
     expect(waited).toBeLessThan(TURN_MAX_WAIT_S);
+    close();
+  });
+
+  // The player opened a table or a minigame mid-chase: the guards stand still, the customers don't.
+  it.each([
+    { where: 'the hall', guard: { x: -6, z: 16.6 }, goal: { x: -6, z: 30 }, from: nodes[14], to: nodes[15], seconds: 9 },
+    { where: 'a doorway', guard: { x: -31, z: -10.5 }, goal: { x: -20, z: -10.5 }, from: { x: -33, z: -10.5 }, to: nodes[26],
+      seconds: 7 },
+  ])('a paused chase in $where holds nobody', async ({ guard, goal, from, to, seconds }) => {
+    const { customers, tick, close } = await openArcade(1);
+    const guards = await SecurityGuardManager.create(new THREE.Scene(), new AssetRegistry(), createGuardNavigationGraph(),
+      new InteractableManager(), vi.fn(), undefined, undefined, () => 0);
+    Object.assign(guards.getAgents()[0], { ...guard, mode: 'pursuing', path: [], pathGoal: null, lastKnownPlayerPos: goal });
+    stage(customers, [[from, to]]);
+    const [chaser] = guards.getBodies(true);
+    expect(chaser).toMatchObject({ pursuing: true, fixed: false });
+    expect(chaser.heading).not.toBeNull();
+    const [frozen] = guards.getBodies(false);
+    expect(frozen).toEqual({ ...chaser, pursuing: false, heading: null });
+    let arrived = Infinity;
+    for (let i = 0; i < frames(20) && arrived === Infinity; i++) {
+      const { ctx } = tick(null, [frozen]);
+      expect(ctx.stepAside.size).toBe(0);
+      if (gap(customers.getAgents()[0], to) < 0.2) arrived = i * DT;
+    }
+    expect(arrived).toBeLessThan(seconds);
+    guards.dispose();
     close();
   });
 

@@ -1337,8 +1337,15 @@ async function bootstrap(): Promise<void> {
     hud.showToast(SECURITY_DOOR_ALARM_TOAST, 4000);
   };
 
+  /**
+   * Guards run only while walking a shift, at the cabinet panel or in Dez's window;
+   * other overlays and modals pause them.
+   */
+  const guardsLive = (): boolean => !!guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift';
+
   /** Everyone's body: customers, then guards. */
-  const crowdBodies = (): CrowdBody[] => [...(npcManager?.getBodies() ?? []), ...(guards?.getBodies() ?? [])];
+  const crowdBodies = (): CrowdBody[] =>
+    [...(npcManager?.getBodies() ?? []), ...(guards?.getBodies(guardsLive()) ?? [])];
 
   /** The bell, a restart and a new shift: nobody keeps a turn, a step aside or a block. */
   const resetCrowd = (): void => {
@@ -3334,7 +3341,7 @@ async function bootstrap(): Promise<void> {
         );
         npcManager.setBlockedSlots(selectCabinetStatus(state).blockedSlots);
         npcManager.setLoungeLizard(effects.loungeLizard);
-        const crowd = people?.beginFrame(liveDt, crowdBodies(), playerXZ, world.getPlayerMoveSample());
+        const crowd = people?.beginFrame(liveDt, crowdBodies(), playerXZ, world.getPlayerMoveSample(), dt);
         const finishedSlots = npcManager.update(
           dt,
           // The escort cabinet stays clear for the caught player.
@@ -3409,16 +3416,14 @@ async function bootstrap(): Promise<void> {
         mode, jukeboxBroken, Math.hypot(eye.x - JUKEBOX_SPOT.x, eye.z - JUKEBOX_SPOT.z),
       ));
 
-      // Guards run only while walking a shift, at the cabinet panel or in Dez's
-      // window; other overlays and modals pause them. A catch opens the
-      // shakedown and leaves walking mode, closing the overlay first.
-      const guardsLive = !!guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift';
-      if (guards && guardsLive) {
+      // A catch opens the shakedown and leaves walking mode, closing the overlay first.
+      const live = guardsLive();
+      if (guards && live) {
         guards.update(dt, eye, isOutfitWanted());
       }
       // The alarm first: it marks the outfit wanted, so a trespass sighting adds nothing.
-      checkSecurityDoorAlarm(guardsLive);
-      if (guardsLive) checkTrespass();
+      checkSecurityDoorAlarm(live);
+      if (live) checkTrespass();
       // V3C2 §3.2: the cameras are live while a guard sits at the monitors. Set
       // here, after the guards moved, so a click before the next frame already asks them.
       world.setSecurityCamerasLive(state.phase === 'shift' && (guards?.isMonitoring() ?? false));

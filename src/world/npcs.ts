@@ -536,12 +536,21 @@ function pickDetour(
     if (canWalk(npc, wp)) start = i;
   });
   if (start < 0) return null;
-  const routes = waypoints
-    .filter((wp) => wp.zone === undefined && distance(wp) > 0.3)
-    .map((wp) => findWaypointIndexPath(waypoints, start, waypoints.indexOf(wp), canWalk))
-    .filter((route) => route !== null);
-  if (routes.length === 0) return null;
-  return pickRandomItem(routes, rng).map((i) => ({ x: waypoints[i].x, z: waypoints[i].z }));
+  // Breadth first over everything within reach: each waypoint's way back to the start.
+  const cameFrom = new Map<number, number>([[start, -1]]);
+  for (const current of cameFrom.keys()) {
+    for (const next of waypoints[current].neighbors ?? []) {
+      if (!cameFrom.has(next) && canWalk(waypoints[current], waypoints[next])) cameFrom.set(next, current);
+    }
+  }
+  const goals = waypoints.map((_, i) => i)
+    .filter((i) => cameFrom.has(i) && waypoints[i].zone === undefined && distance(waypoints[i]) > 0.3);
+  if (goals.length === 0) return null;
+  const route: WaypointXZ[] = [];
+  for (let i = pickRandomItem(goals, rng); i >= 0; i = cameFrom.get(i)!) {
+    route.unshift({ x: waypoints[i].x, z: waypoints[i].z });
+  }
+  return route;
 }
 
 /** Whether a customer can walk straight from `a` to `b`: clear floor, and not into the player. */

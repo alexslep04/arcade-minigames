@@ -1593,8 +1593,8 @@ it('V4D: getBodies tells the crowd where each guard walks, and when he stands', 
   parkOthers(guards);
   guards.update(.1, eye(1), false);
   expect(guard.path[0]).toMatchObject({ x: 3, z: 0 });
-  const body = () => guards.getBodies()[0];
-  expect(guards.getBodies()).toHaveLength(guards.getAgents().length);
+  const body = () => guards.getBodies(true)[0];
+  expect(guards.getBodies(true)).toHaveLength(guards.getAgents().length);
   expect(body()).toEqual({
     id: guard.id, kind: 'guard', x: guard.x, z: guard.z, heading: { x: 1, z: 0 }, fixed: false, pursuing: false,
   });

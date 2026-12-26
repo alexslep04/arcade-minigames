@@ -1995,6 +1995,30 @@ describe('V4D customers in the crowd', () => {
     expect(goal.zone).toBeUndefined();
   });
 
+  it('a way round is found in one search, and is the same as one search per goal finds', () => {
+    const nodes = graph();
+    const edges = nodes.reduce((sum, n) => sum + n.neighbors.length, 0);
+    for (let seed = 1; seed <= 200; seed++) {
+      const rng = seeded(seed * 7919);
+      const from = nodes[Math.floor(rng() * 37)];
+      const player = nodes[Math.floor(rng() * 37)];
+      // Off the node, so that the walk starts with a leg of its own.
+      const npc = createCustomerNpcState('a', from.x + 0.5, from.z);
+      const canWalk = vi.fn((_a: XZ, b: XZ) => b.x !== player.x || b.z !== player.z);
+      const near = (n: XZ) => Math.hypot(n.x - npc.x, n.z - npc.z);
+      const start = nodes.map((_, i) => i).filter((i) => !nodes[i].stallId && canWalk(npc, nodes[i]))
+        .reduce((best, i) => (near(nodes[i]) < near(nodes[best]) ? i : best));
+      const routes = nodes.flatMap((n, i) => (n.zone === undefined && near(n) > 0.3
+        ? [findWaypointIndexPath(nodes, start, i, canWalk)] : [])).filter((r) => r !== null);
+      const roll = rng();
+      const expected = routes[Math.floor(roll * routes.length)].map((i) => ({ x: nodes[i].x, z: nodes[i].z }));
+      canWalk.mockClear();
+      giveUpDestination(npc, nodes, undefined, undefined, () => roll, canWalk);
+      expect([{ x: npc.targetX, z: npc.targetZ }, ...npc.path], `seed ${seed}`).toEqual(expected);
+      expect(canWalk.mock.calls.length).toBeLessThanOrEqual(nodes.length + edges);
+    }
+  });
+
   it('a seated, machine-playing or stall customer is solid where it sits', async () => {
     const { manager, entries } = await setup();
     park(entries, 4);
