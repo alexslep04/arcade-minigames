@@ -1,5 +1,6 @@
 import {
   CUSTOMER_NPC_COUNT, GUARD_BAR_BUST_GAP_PERCENT, GUARD_BAR_ZONE_PERCENT, MACHINE_SCORE_PROFILES,
+  POCKET_MAX_SUCCESS_SPAN_PERCENT,
   SHAKEDOWN_ALARM_CUT_RATE, SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE, UPGRADES,
 } from './config';
 import { carriesContraband } from './contraband';
@@ -84,14 +85,20 @@ export function pickpocketMarkerSpeed(distracted: boolean, stickyFingersLevel: n
   return (distracted ? 90 : 140) * (UPGRADES.sticky_fingers.markerSpeedScaleByLevel[stickyFingersLevel] ?? 1);
 }
 
-/** Track layout and marker speed for one grab attempt on a customer. */
+/**
+ * Track layout and marker speed for one grab attempt on a customer. `zoneScale` widens the prize
+ * zones, all in the same proportion, up to POCKET_MAX_SUCCESS_SPAN_PERCENT together.
+ */
 export function pickpocketZones(
   distracted: boolean,
   stickyFingersLevel: number,
+  zoneScale = 1,
 ): { zones: PickpocketZone[]; markerSpeed: number } {
-  const scale = UPGRADES.sticky_fingers.zoneScaleByLevel[stickyFingersLevel] ?? 1;
-  const center = (distracted ? 32 : 12) * scale;
-  const band = 16 * scale;
+  const scale = (UPGRADES.sticky_fingers.zoneScaleByLevel[stickyFingersLevel] ?? 1) * zoneScale;
+  const span = ((distracted ? 32 : 12) + 2 * 16) * scale;
+  const fit = span > POCKET_MAX_SUCCESS_SPAN_PERCENT ? POCKET_MAX_SUCCESS_SPAN_PERCENT / span : 1;
+  const center = (distracted ? 32 : 12) * scale * fit;
+  const band = 16 * scale * fit;
   const left = 50 - center / 2;
   const right = 50 + center / 2;
   return {
@@ -111,10 +118,10 @@ export interface GuardBarZone { end: number; loot: GuardLoot }
 
 /**
  * V4 E3: a guard's one bar, `bust | radio | bust | keycard | bust | cash | bust`.
- * Sticky Fingers widens the loot, the gaps stay, and the edge busts split the rest.
+ * Sticky Fingers and `zoneScale` widen the loot, the gaps stay, and the edge busts split the rest.
  */
-export function guardBarZones(stickyLevel: number): GuardBarZone[] {
-  const scale = UPGRADES.sticky_fingers.zoneScaleByLevel[stickyLevel] ?? 1;
+export function guardBarZones(stickyLevel: number, zoneScale = 1): GuardBarZone[] {
+  const scale = (UPGRADES.sticky_fingers.zoneScaleByLevel[stickyLevel] ?? 1) * zoneScale;
   const radio = GUARD_BAR_ZONE_PERCENT.radio * scale;
   const keycard = GUARD_BAR_ZONE_PERCENT.keycard * scale;
   const cash = GUARD_BAR_ZONE_PERCENT.cash * scale;

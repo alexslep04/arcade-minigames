@@ -591,7 +591,7 @@ describe('security room (V3C2)', () => {
     expect(world.isDoorOpen(DOOR)).toBe(true);
   }));
 
-  it('has a desk and chair, 8 monitors on the east wall facing the desk, and one 6 m light; no cameras', () =>
+  it('has a desk and chair, 9 monitors on the east wall facing the desk, and one 6 m light; no cameras', () =>
     withArcade(({ scene, staticBoxes, interactables }) => {
       const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
       for (const name of ['security_room_desk', 'security_room_chair', 'security_room_evidence_locker']) {
@@ -606,7 +606,7 @@ describe('security room (V3C2)', () => {
       // The guard sits in the chair: it is solid for the player but no nav occluder.
       const chair = centreOf(scene.getObjectByName('security_room_chair')!);
       expect(Math.hypot(chair.x - SECURITY_DESK_SEAT.x, chair.z - SECURITY_DESK_SEAT.z)).toBeLessThan(0.3);
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 9; i++) {
         const screen = scene.getObjectByName(`security_monitor_${i}`) as THREE.Mesh;
         expect(screen, `monitor ${i}`).toBeInstanceOf(THREE.Mesh);
         const p = screen.getWorldPosition(new THREE.Vector3());
@@ -618,7 +618,7 @@ describe('security room (V3C2)', () => {
         const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion()));
         expect(normal.x).toBeCloseTo(-1);
       }
-      expect(scene.getObjectByName('security_monitor_8')).toBeUndefined();
+      expect(scene.getObjectByName('security_monitor_9')).toBeUndefined();
       const lights: THREE.PointLight[] = [];
       scene.traverse(o => { if (o instanceof THREE.PointLight && inside(o.position)) lights.push(o); });
       expect(lights.map(l => l.distance)).toEqual([6]);

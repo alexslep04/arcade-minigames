@@ -7,7 +7,7 @@ const STATUS_MARKS: Record<JobStatus, string> = {
   done: '✓',
 };
 
-/** Safe-DOM Job Board overlay: the shift's jobs and the all-jobs bonus. */
+/** Safe-DOM Job Board overlay: the shift's jobs, any extra one and the all-jobs bonus. */
 export class JobBoardModal {
   private root?: HTMLElement;
   private cancel?: () => void;
@@ -27,7 +27,7 @@ export class JobBoardModal {
     panel.setAttribute('aria-label', 'Job Board');
     panel.append(el('strong', undefined, 'Job Board'));
 
-    for (const { label, status } of view.jobs) {
+    for (const { label, status } of view.extra ? [...view.jobs, view.extra] : view.jobs) {
       const row = el('div', `job-row job-row--${status}`);
       row.append(el('b', undefined, STATUS_MARKS[status]), el('span', undefined, label));
       panel.append(row);

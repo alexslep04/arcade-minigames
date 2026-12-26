@@ -74,6 +74,25 @@ export const JOB_TYPES: readonly JobType[] = [
   'restock_stockroom',
 ];
 
+/** Jobs posted mid-shift on top of the four: never drawn, and never counted with them. */
+export const EXTRA_JOB_TYPES: readonly JobType[] = ['restore_power'];
+
+export const RESTORE_POWER_JOB_ID = 'restore_power';
+
+/** The job a power cut posts. */
+export function restorePowerJob(): ShiftJob {
+  return { id: RESTORE_POWER_JOB_ID, type: 'restore_power', target: 0, status: 'open', progress: 0 };
+}
+
+export function isExtraJob(job: ShiftJob): boolean {
+  return EXTRA_JOB_TYPES.includes(job.type);
+}
+
+/** The shift's own jobs: what every count, the report and the all-jobs bonus go by. */
+export function countedJobs(jobs: ShiftJobsState): ShiftJob[] {
+  return jobs.list.filter((j) => !isExtraJob(j));
+}
+
 /** Targets of every type but repair, whose targets are the cabinet slots. */
 const JOB_TARGET_COUNTS: Record<Exclude<JobType, 'repair'>, number> = {
   clean_spill: SPILL_SPOT_COUNT,
@@ -86,6 +105,8 @@ const JOB_TARGET_COUNTS: Record<Exclude<JobType, 'repair'>, number> = {
   unclog_toilet: TOILET_COUNT,
   // The one Prize Counter.
   restock_stockroom: 1,
+  // The one main power panel.
+  restore_power: 1,
 };
 
 export function jobTargetCount(type: JobType, slotCount: number): number {
@@ -109,6 +130,7 @@ const COMPLETION_REQUIREMENTS: Partial<Record<JobType, GatedAction>> = {
   clean_spill: 'mop',
   repair_jukebox: 'jukebox',
   unclog_toilet: 'plunge',
+  restore_power: 'restore',
 };
 
 function pickFrom<T>(pool: readonly T[], rng: Rng): T {
@@ -205,11 +227,11 @@ export function isLegitimateAction(
 }
 
 export function openJobCount(state: GameState): number {
-  return state.jobs.list.filter((j) => j.status === 'open').length;
+  return countedJobs(state.jobs).filter((j) => j.status === 'open').length;
 }
 
 export function jobsDoneCount(state: GameState): number {
-  return state.jobs.list.filter((j) => j.status === 'done').length;
+  return countedJobs(state.jobs).filter((j) => j.status === 'done').length;
 }
 
 function entry(
@@ -302,7 +324,7 @@ export function awardCash(state: GameState, playerId: PlayerId, cents: number): 
 
 function awardBonusIfComplete(state: GameState, playerId: PlayerId): GameState {
   const { jobs } = state;
-  if (jobs.bonusAwarded || !jobs.list.every((j) => j.status === 'done')) return state;
+  if (jobs.bonusAwarded || !countedJobs(jobs).every((j) => j.status === 'done')) return state;
   const paid = awardCash(state, playerId, ALL_JOBS_BONUS_CENTS);
   const player = paid.players[playerId];
   return withPlayer(
@@ -322,7 +344,7 @@ function setProgress(state: GameState, jobId: string, progress: number): GameSta
   return { ...state, jobs: { ...state.jobs, list } };
 }
 
-/** Marks the job done and pays it, with the all-jobs bonus when it was the last. */
+/** Marks the job done and pays it, with the all-jobs bonus when it was the last counted one. */
 function finishJob(state: GameState, playerId: PlayerId, job: ShiftJob): GameState {
   const done = { ...state, jobs: setStatus(state.jobs, (j) => j.id === job.id, 'done') };
   return awardBonusIfComplete(awardCash(done, playerId, JOB_REWARD_CENTS[job.type]), playerId);
@@ -373,6 +395,7 @@ export function applyJob(state: GameState, action: JobAction): GameState {
   const gated = COMPLETION_REQUIREMENTS[job.type];
   if (gated && missingRequirement(player.staff, gated) !== null) return state;
   const done = finishJob(state, playerId, job);
+  if (job.type === 'restore_power') return { ...done, power: { ...done.power, outage: false } };
   if (job.type !== 'repair') return done;
   const broken = done.cabinets.broken.map((b, slot) => b && slot !== job.target);
   return { ...done, cabinets: { ...done.cabinets, broken } };

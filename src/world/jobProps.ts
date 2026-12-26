@@ -1,5 +1,6 @@
 /** Spill decals, Token Tap glasses, and the marks on bins, soap dispensers and toilets. All collider-free. */
 import * as THREE from 'three';
+import { countedJobs } from '../sim/jobs';
 import type { JobType, ShiftJobsState } from '../sim/types';
 import type { InteractableId, InteractableManager } from './interactables';
 import {
@@ -11,6 +12,7 @@ import {
   type SpillArea,
 } from './jobSpots';
 import { STALL_LOCAL } from './stallLayout';
+import { keepLit } from './lighting';
 
 /** Height of the floor overlay drawn in each spill area (bar boards, restroom tiles). */
 const FLOOR_OVERLAY_Y: Record<SpillArea, number> = { bar: 0.007, restrooms: 0.008, snack: 0 };
@@ -164,6 +166,7 @@ export class JobProps {
     private readonly scene: THREE.Scene,
     private readonly interactables: InteractableManager,
   ) {
+    for (const sign of [this.tagMaterial, this.plateMaterial]) keepLit(sign);
     this.spills = SPILL_SPOTS.map(({ x, z, area }, n) => {
       const decal = new THREE.Mesh(this.spillGeometry, this.spillMaterial);
       decal.rotation.x = -Math.PI / 2;
@@ -283,9 +286,12 @@ export class JobProps {
     });
   }
 
-  /** A new job list, or a count below the picks (a new shift), starts over. */
+  /**
+   * A new job list, or a count below the picks (a new shift), starts over. The
+   * extra job comes and goes mid-shift, so it is no sign of a new list.
+   */
   private forgetStalePicks(jobs: ShiftJobsState): void {
-    const listKey = jobs.list.map((j) => `${j.id}:${j.type}:${j.target}`).join();
+    const listKey = countedJobs(jobs).map((j) => `${j.id}:${j.type}:${j.target}`).join();
     if (listKey !== this.listKey) {
       this.listKey = listKey;
       this.picked.clear();

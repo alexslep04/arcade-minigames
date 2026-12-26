@@ -6,7 +6,7 @@ import {
   TICKET_CARRYOVER_RATE,
 } from './config';
 import { type Contraband, NO_CONTRABAND } from './contraband';
-import { jobsDoneCount } from './jobs';
+import { countedJobs, jobsDoneCount } from './jobs';
 import type {
   GameState,
   MachineId,
@@ -253,7 +253,7 @@ export function buildShiftReport(
     remark,
     meritRaiseNote: buildMeritRaiseNote(state.shift, passed),
     jobsCompleted: jobsDoneCount(state),
-    jobsTotal: state.jobs.list.length,
+    jobsTotal: countedJobs(state.jobs).length,
     equipmentFineCents,
     unreturnedTools,
     contraband: { ...contraband },

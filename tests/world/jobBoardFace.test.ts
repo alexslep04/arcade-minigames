@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JOB_REWARD_CENTS, JOBS_PER_SHIFT, GLASSES_PER_JOB, MACHINES } from '../../src/sim/config';
 import { createInitialState } from '../../src/sim/engine';
-import { JOB_TYPES, jobTargetCount } from '../../src/sim/jobs';
+import { EXTRA_JOB_TYPES, JOB_TYPES, jobTargetCount } from '../../src/sim/jobs';
 import type { JobStatus, MachineId, ShiftJob } from '../../src/sim/types';
 import { jobBoardFaceLines, jobBoardRows, layoutJobText } from '../../src/ui/jobBoardFaceModel';
 import { buildJobBoardView, type JobBoardView } from '../../src/ui/jobBoardModel';
@@ -38,7 +38,7 @@ function everyPostedJob(): PostedJob[] {
   const posted = new Map<string, PostedJob>();
   for (const machine of Object.keys(MACHINES) as MachineId[]) {
     state.machineSlotAssignment.fill(machine);
-    for (const type of JOB_TYPES) {
+    for (const type of [...JOB_TYPES, ...EXTRA_JOB_TYPES]) {
       for (let target = 0; target < jobTargetCount(type, slots); target++) {
         for (let progress = 0; progress <= GLASSES_PER_JOB; progress++) {
           const job: ShiftJob = { id: 'job_0', type, target, progress, status: 'open' };
@@ -54,10 +54,14 @@ function everyPostedJob(): PostedJob[] {
 
 const POSTED = everyPostedJob();
 const SIZE = { width: 1200, height: 700 };
+/** The four jobs and the extra one. */
+const ROWS_WITH_EXTRA = JOBS_PER_SHIFT + 1;
 
 describe('layoutJobText', () => {
-  it.each([false, true])('fits every job line in a row, in full with its pay (bonus line: %s)', (bonus) => {
-    const { rowHeight, textWidth } = jobBoardRows(SIZE, JOBS_PER_SHIFT, bonus);
+  it.each([
+    [JOBS_PER_SHIFT, false], [JOBS_PER_SHIFT, true], [ROWS_WITH_EXTRA, false], [ROWS_WITH_EXTRA, true],
+  ])('fits every job line in one of %i rows, in full with its pay (bonus line: %s)', (rows, bonus) => {
+    const { rowHeight, textWidth } = jobBoardRows(SIZE, rows, bonus);
     for (const { text, pay } of POSTED) {
       const { lines, px, lineHeight } = layoutJobText(text, textWidth, rowHeight, measure);
       expect(lines.join(' ')).toBe(text);
@@ -81,7 +85,7 @@ describe('layoutJobText', () => {
   });
 
   it('cuts with … only when the smallest font is still too big', () => {
-    const { rowHeight, textWidth } = jobBoardRows(SIZE, JOBS_PER_SHIFT, true);
+    const { rowHeight, textWidth } = jobBoardRows(SIZE, ROWS_WITH_EXTRA, true);
     const { lines, px, lineHeight } = layoutJobText('Repair the thing '.repeat(20), textWidth, rowHeight, measure);
     expect(px).toBe(30);
     expect(lines).toHaveLength(3);
@@ -97,14 +101,15 @@ const originalDocument = globalThis.document;
 
 describe('the wall board as drawn', () => {
   let texts: DrawnText[] = [];
-  let rects: { x: number; y: number; w: number; h: number }[] = [];
+  let rects: { x: number; y: number; w: number; h: number; color: string }[] = [];
 
   beforeEach(() => {
     const ctx = {
       font: '',
+      fillStyle: '',
       textAlign: 'left',
       strokeRect: vi.fn(),
-      fillRect: (x: number, y: number, w: number, h: number) => { rects.push({ x, y, w, h }); },
+      fillRect: (x: number, y: number, w: number, h: number) => { rects.push({ x, y, w, h, color: ctx.fillStyle }); },
       measureText: (text: string) => ({ width: measure(text, fontPx()) }),
       fillText: (text: string, x: number, y: number) => {
         const px = fontPx();
@@ -132,20 +137,29 @@ describe('the wall board as drawn', () => {
     face.dispose();
   };
 
-  it.each<[JobStatus, boolean]>([['open', false], ['done', true]])(
-    'shows a full shift of any job (%s, bonus line: %s) without touching anything else',
-    (status, bonusAwarded) => {
+  it.each<[JobStatus, boolean, JobStatus | null]>([
+    ['open', false, null], ['done', true, null],
+    ['open', false, 'open'], ['open', false, 'done'], ['done', true, 'open'], ['done', true, 'done'],
+  ])(
+    'shows a full shift of any job (%s, bonus line: %s, extra job: %s) without touching anything else',
+    (status, bonusAwarded, extraStatus) => {
+      const rows = extraStatus ? ROWS_WITH_EXTRA : JOBS_PER_SHIFT;
       for (const { text } of POSTED) {
-        draw({ jobs: Array.from({ length: JOBS_PER_SHIFT }, () => ({ label: text, status })), bonusAwarded });
+        draw({
+          jobs: Array.from({ length: JOBS_PER_SHIFT }, () => ({ label: text, status })),
+          extra: extraStatus && { label: text, status: extraStatus },
+          bonusAwarded,
+        });
         const [, rule, ...tags] = rects;
         const header = texts.filter((t) => t.text === 'JOB BOARD');
         const bonus = texts.filter((t) => t.text.startsWith('ALL JOBS DONE'));
         const jobText = texts.filter((t) => t.left === 48);
         expect(header).toHaveLength(1);
         expect(bonus).toHaveLength(bonusAwarded ? 1 : 0);
-        expect(tags).toHaveLength(JOBS_PER_SHIFT);
+        expect(tags).toHaveLength(rows);
+        if (extraStatus) expect(tags[4].color).toBe(extraStatus === 'open' ? '#ff5c5c' : '#00ff88');
 
-        expect(jobText.map((t) => t.text).join(' ')).toBe(Array(JOBS_PER_SHIFT).fill(text).join(' '));
+        expect(jobText.map((t) => t.text).join(' ')).toBe(Array(rows).fill(text).join(' '));
         const floor = bonusAwarded ? bonus[0].top : SIZE.height - 14;
         let previousBottom = rule.y + rule.h;
         for (const line of jobText) {
@@ -161,7 +175,7 @@ describe('the wall board as drawn', () => {
   it('shrinks only the job that needs it', () => {
     const long = POSTED.reduce((a, b) => (b.text.length > a.text.length ? b : a)).text;
     const short = 'Unjam Prize Claw 2 — $0.50';
-    draw({ jobs: [{ label: short, status: 'open' }, { label: long, status: 'open' }], bonusAwarded: false });
+    draw({ jobs: [{ label: short, status: 'open' }, { label: long, status: 'open' }], extra: null, bonusAwarded: false });
     const jobText = texts.filter((t) => t.left === 48);
     expect(jobText[0]).toMatchObject({ text: short, px: 42 });
     expect(jobText.slice(1)).toHaveLength(3);

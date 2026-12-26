@@ -127,6 +127,7 @@ import {
   spinRoulette,
 } from './roulette';
 import { applyLocker, createLocker } from './locker';
+import { applyPower, createPowerState, refusedInTheDark } from './power';
 import { applyScavenge, createPockets, generateScavenge } from './scavenge';
 import { spinSlots } from './slots';
 import { applyStaffWing, createSecurityState, isAlarmActive } from './staffWing';
@@ -302,6 +303,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     fence,
     purses,
     security: createSecurityState(),
+    power: createPowerState(),
     dailyChallenge,
     upgrades: {
       ticket_printer: 0,
@@ -547,6 +549,7 @@ function settleEveryone(
 function evaluateShift(state: GameState, playerId: PlayerId): GameState {
   const passed = state.tickets >= state.quota;
   const { players, contraband } = settleEveryone(state.players, playerId);
+  const power = { ...state.power, outage: false, camerasDown: false };
 
   if (passed) {
     let unreturnedTools: ToolId[] = [];
@@ -583,6 +586,7 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
     return {
       ...state,
       phase: 'report',
+      power,
       tickets: carriedOverTickets(excessTickets),
       players: returnEveryonesItems(updatedPlayers),
       lastReport: report,
@@ -605,6 +609,7 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
   return {
     ...state,
     phase: 'fired',
+    power,
     players: returnEveryonesItems(updatedPlayers),
     lastReport: report,
   };
@@ -615,6 +620,7 @@ export function dispatch(
   action: Action,
   rng: () => number = Math.random,
 ): GameState {
+  if (refusedInTheDark(state, action)) return state;
   const next = reduce(state, action, rng);
   return CASINO_SETTLING_ACTIONS.has(action.type) ? applyHighRoller(state, next, action) : next;
 }
@@ -642,6 +648,12 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
     case 'EVIDENCE_TAKE':
     case 'TRESPASS_ALARM':
       return applyStaffWing(state, action, rng);
+
+    case 'POWER_CUT':
+    case 'CAMERA_CUT':
+    case 'POWER_RESTORED':
+    case 'CAMERAS_RESTORED':
+      return applyPower(state, action);
 
     case 'CABINET_TAMPER':
       return applyTamper(state, action);
@@ -1151,6 +1163,7 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
         fence,
         purses,
         security: createSecurityState(),
+        power: createPowerState(),
         dailyChallenge,
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),

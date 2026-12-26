@@ -1,9 +1,14 @@
 /**
  * Restroom stall numbers shared by the model, colliders, nav nodes and rules,
- * and the frames of the customers' annexes. Pure data, no imports. Room
+ * the frames of the customers' annexes, and the size of the rooms behind the
+ * North wall. Pure data, no imports. Room
  * coordinates are in the West annex layout frame; `annexWorldPoint` maps them
  * into the other annexes.
  */
+
+/** The back (annex) face of the North wall, 0.5 m thick from its lobby face at z = -23. */
+export const NORTH_WALL_BACK_Z = -23.5;
+export const NORTH_ANNEX_HEIGHT = 3.2;
 
 type XZ = { x: number; z: number };
 
@@ -45,6 +50,9 @@ export const CASINO_ANNEX_ROOT = { x: -2.0, z: -12.5 } as const;
 
 /** The casino annex has three stalls: these ones of `STALL_ZS`. */
 export const CASINO_STALL_LAYOUT_KS = [1, 2, 3] as const;
+
+/** The ceiling height of the three customers' restrooms. */
+export const RESTROOM_ANNEX_HEIGHT = 3.8;
 
 /** The casino annex in world coordinates: its doorway is in the casino's east wall. */
 export const CASINO_RESTROOM_BOUNDS = {

@@ -72,3 +72,22 @@ export async function buildArcade() {
   const registered = (id: string) => register.mock.calls.find(([rid]) => rid === id)?.[1];
   return { scene, staticBoxes, interactables, registered, doors, populated, world, physics: physicsStub };
 }
+
+/** A real ArcadeWorld, lights and all, over stub physics and renderer. Stubs `window` and needs a 2D document mock. */
+export async function buildWorld() {
+  const listeners = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  vi.stubGlobal('window', { ...listeners, innerWidth: 800, innerHeight: 600 });
+  Object.assign(document, listeners);
+  const arcade = await buildArcade();
+  const { scene, physics, interactables, populated } = arcade;
+  Object.assign(physics, { setPlayerPosition: vi.fn(), dispose: vi.fn() });
+  const worldClass = ArcadeWorld as unknown as {
+    buildLighting(scene: THREE.Scene): void;
+    new (...args: unknown[]): ArcadeWorld;
+  };
+  worldClass.buildLighting(scene);
+  const renderer = { dispose: vi.fn(), domElement: { parentElement: null } };
+  const world = new worldClass({}, renderer, scene, new THREE.PerspectiveCamera(), physics,
+    new AssetRegistry(), interactables, new QuotaBoard(), populated);
+  return { ...arcade, world };
+}

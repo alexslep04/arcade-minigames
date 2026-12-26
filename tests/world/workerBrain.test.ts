@@ -3,10 +3,11 @@ import { TRASH_BIN_COUNT, VENDING_MACHINE_COUNT } from '../../src/sim/config';
 import { createInitialState } from '../../src/sim/engine';
 import type { GameState, JobStatus, JobType, ShiftJob } from '../../src/sim/types';
 import { BASE_WALK_SPEED_MPS } from '../../src/world/characterRig';
-import { CrowdGrid, PLAYER_CLEARANCE_M, StaticObstacleGrid, type CrowdContext, type XZ } from '../../src/world/crowd';
+import { CrowdGrid, PLAYER_CLEARANCE_M, PLAYER_WAIT_GIVE_UP_S, StaticObstacleGrid, type CrowdContext, type XZ } from '../../src/world/crowd';
 import { SPILL_SPOTS } from '../../src/world/jobSpots';
 import {
   DOOR_REPLAN_SECONDS,
+  REPAIR_REACH_M,
   ROUTE_RETRY_SECONDS,
   UNREACHABLE_RETRY_SECONDS,
   WORKER_HANDOFF_SECONDS,
@@ -798,6 +799,96 @@ describe('in the crowd', () => {
     expect(workerBody(w).heading!.x).toBeCloseTo(1, 9);
     run(brain, 1, options, nav, crowdOf());
     expect(w.x).toBeGreaterThan(x + 1);
+  });
+
+  describe('on a priority repair, which must end (V4F)', () => {
+    /** The worker 4 m along his way to a panel on the wall x = 10.8, with these ways round the player. */
+    const onTheWay = (round: (to: XZ, player: XZ) => XZ[] | null) => {
+      const brain = brainOf(1);
+      const [w] = brain.getAgents();
+      const repair = Object.assign(repairAt('power', site(10, 0, Math.PI / 2), 5), { at: { x: 10.8, z: 0 } });
+      const asked: { from: XZ; to: XZ; player: XZ }[] = [];
+      const nav = openNav();
+      const withRound: WorkerNav = { ...nav, route: (from, to, player) => {
+        if (!player) return nav.route(from, to);
+        asked.push({ from: { x: from.x, z: from.z }, to, player });
+        return round(to, player);
+      } };
+      brain.requestPriorityRepair(repair);
+      until(brain, NOTHING, () => w.x >= 4, withRound);
+      const step = (seconds: number, player: XZ | null) => run(brain, seconds, NOTHING, withRound, crowdOf({ player }));
+      return { brain, w, repair, asked, step };
+    };
+
+    it('held on the way for 3 s he takes the way round the player, once', () => {
+      const { w, asked, step, repair } = onTheWay((to) => [{ x: 4.5, z: 2 }, { x: to.x, z: to.z }]);
+      const { x } = w;
+      const player = { x: x + 0.6, z: 0 };
+      step(PLAYER_WAIT_GIVE_UP_S - 0.1, player);
+      expect(asked).toEqual([]);
+      step(0.15, player);
+      expect(asked).toEqual([{ from: { x, z: 0 }, to: { x: 10, z: 0 }, player }]);
+      expect(w.path[0]).toEqual({ x: 4.5, z: 2 });
+      step(8, player);
+      expect(repair.done).toBe(0);
+      expect(w).toMatchObject({ mode: 'working', x: 10, z: 0 });
+      step(5, player);
+      expect([repair.done, asked.length]).toEqual([1, 1]);
+    });
+
+    it('with no way round, or held again, he walks on past the player', () => {
+      const { w, asked, step } = onTheWay(() => null);
+      const player = { x: w.x + 0.6, z: 0 };
+      step(PLAYER_WAIT_GIVE_UP_S + 1, player);
+      expect(w.x).toBeGreaterThan(player.x);
+      expect(asked).toHaveLength(1);
+
+      const again = onTheWay((to) => [{ x: to.x, z: to.z }]); // no real way round
+      const { x } = again.w;
+      again.step(2 * PLAYER_WAIT_GIVE_UP_S - 0.1, { x: x + 0.6, z: 0 });
+      expect(again.w.x).toBe(x);
+      again.step(1, { x: x + 0.6, z: 0 });
+      expect(again.w.x).toBeGreaterThan(x);
+      expect(again.asked).toHaveLength(1);
+    });
+
+    it('kept from his stand for 3 s he works from the nearest clear spot within reach, facing the repair', () => {
+      const { w, asked, step, repair } = onTheWay((to) => [{ x: 9.2, z: to.z }, { x: to.x, z: to.z }]);
+      const player = { x: 10, z: 0 };
+      step(3.6, player); // he comes up to them
+      expect(w.x).toBeCloseTo(10 - PLAYER_CLEARANCE_M, 0);
+      const waited = { x: w.x, z: w.z };
+      step(PLAYER_WAIT_GIVE_UP_S - 0.5, player);
+      expect({ x: w.x, z: w.z }).toEqual(waited);
+      step(3, player);
+      expect(w.mode).toBe('working');
+      expect(asked).toHaveLength(1);
+      expect(gap(w, player)).toBeGreaterThanOrEqual(PLAYER_CLEARANCE_M);
+      expect(gap(w, repair.at)).toBeLessThanOrEqual(REPAIR_REACH_M + 1e-9);
+      expect(w.yaw).toBeCloseTo(Math.atan2(repair.at.x - w.x, repair.at.z - w.z), 9);
+      step(5, player);
+      expect(repair.done).toBe(1);
+    });
+
+    it('with no such spot to walk to, he works at the stand with the player on it', () => {
+      const { w, step, repair } = onTheWay(() => null);
+      step(10, { x: 10, z: 0 });
+      expect(w).toMatchObject({ mode: 'working', x: 10, z: 0 });
+      step(5, { x: 10, z: 0 });
+      expect(repair.done).toBe(1);
+    });
+
+    it('short holds add up, so a player who steps in and out only delays him', () => {
+      const { w, asked, step } = onTheWay(() => null);
+      for (let i = 0; i < 7; i++) {
+        step(0.5, { x: w.x + 0.6, z: 0 });
+        step(0.05, null);
+      }
+      expect(asked).toHaveLength(1);
+      const { x } = w;
+      step(1, { x: x + 0.6, z: 0 });
+      expect(w.x).toBeGreaterThan(x + 1);
+    });
   });
 
   it('waits his turn at a doorway with his heading kept', () => {

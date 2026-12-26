@@ -363,3 +363,24 @@ it('exports the carry refusal and the uniform-first reason verbatim', () => {
   expect(DISGUISE_CARRY_REFUSAL).toBe("You're already carrying two disguises. Store one in your locker first.");
   expect(UNIFORM_FIRST_REASON).toBe('Change into your uniform first');
 });
+
+it('customer zones double in an outage, the success span capped at 96', () => {
+  const table = [
+    [false, 0, [6, 38, 62, 94, 100]],
+    [false, 1, [2, 36.909, 63.091, 98, 100]],
+    [false, 2, [2, 36.909, 63.091, 98, 100]],
+    [true, 0, [2, 26, 74, 98, 100]],
+    [true, 1, [2, 26, 74, 98, 100]],
+    [true, 2, [2, 26, 74, 98, 100]],
+  ] as const;
+  for (const [distracted, level, ends] of table) {
+    const dark = pickpocketZones(distracted, level, 2);
+    expect(dark.zones.map((z) => z.prize)).toEqual([0, 25, 50, 25, 0]);
+    ends.forEach((end, i) => expect(dark.zones[i].end, `distracted ${distracted}, level ${level}, zone ${i}`).toBeCloseTo(end, 3));
+    const lit = pickpocketZones(distracted, level);
+    expect(dark.markerSpeed).toBe(lit.markerSpeed);
+    expect(pickpocketZones(distracted, level, 1)).toEqual(lit);
+  }
+  // The widest lit bar is not cut down.
+  expect(pickpocketZones(true, 2).zones.map((z) => z.end)).toEqual([2, 26, 74, 98, 100]);
+});

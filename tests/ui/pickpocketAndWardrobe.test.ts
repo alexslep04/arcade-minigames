@@ -105,6 +105,25 @@ it.each([
   game.unmount();
 });
 
+it("zoneScale doubles a customer lift's zones; a guard's zones come as given", () => {
+  const widths = (target: ReturnType<typeof lift>['target'] | { kind: 'guard'; zones: ReturnType<typeof guardBarZones> }, zoneScale?: number) => {
+    const { host, container } = setup();
+    const game = new PickpocketMinigame(mockSound(), { target, stickyFingersLevel: 0, zoneScale }, vi.fn());
+    game.mount(host);
+    // The marker is the last child.
+    const spans = container.findOne(el => el.className === 'pocket-track')!.children.slice(0, -1);
+    const result = spans.map(el => parseFloat(el.style.width!));
+    game.unmount();
+    return result;
+  };
+  const { target } = lift(options);
+  expect(widths(target)).toEqual([28, 16, 12, 16, 28]);
+  expect(widths(target, 2)).toEqual([6, 32, 24, 32, 6]);
+  const guard = { kind: 'guard' as const, zones: guardBarZones(0, 2) };
+  expect(widths(guard)).toEqual([22, 16, 6, 12, 6, 16, 22]);
+  expect(widths(guard, 2)).toEqual(widths(guard));
+});
+
 it('slows the marker with Sticky Fingers', () => {
   for (const [stickyFingersLevel, left] of [[0, 14], [2, 9.8]]) {
     const { host, container } = setup();

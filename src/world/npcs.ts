@@ -1,16 +1,16 @@
 import * as THREE from 'three';
-import { CUSTOMER_NPC_COUNT } from '../sim/config';
+import { BYSTANDER_WITNESS_M, CUSTOMER_NPC_COUNT } from '../sim/config';
 import type { MachineId } from '../sim/types';
 import { isInCasino } from './areas';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import {
-  PLAYER_CLEARANCE_M,
   PLAYER_WAIT_GIVE_UP_S,
   createSteerState,
   crowdHold,
   displaced,
   stepSteer,
+  walksIntoPlayer,
   type CrowdBody,
   type CrowdContext,
   type SteerInput,
@@ -141,13 +141,15 @@ const DETOUR_SAMPLE_M = 0.1;
 export const SHUFFLE_SPEED_MPS = 0.3;
 const WITNESS_CONE_COS = Math.cos(55 * Math.PI / 180);
 
-/** Whether someone standing at `at`, facing `yaw`, sees `eye`: within 8 m, in a 110 degree forward cone, nothing between. */
-export function witnesses(at: XZ, yaw: number, eye: THREE.Vector3, world: InteractableManager): boolean {
+/** Whether someone standing at `at`, facing `yaw`, sees `eye`: within `rangeM`, in a 110 degree forward cone, nothing between. */
+export function witnesses(
+  at: XZ, yaw: number, eye: THREE.Vector3, world: InteractableManager, rangeM = BYSTANDER_WITNESS_M,
+): boolean {
   const origin = new THREE.Vector3(at.x, 1.65, at.z);
   const dx = eye.x - at.x;
   const dz = eye.z - at.z;
   const facing = dx * Math.sin(yaw) + dz * Math.cos(yaw);
-  return origin.distanceTo(eye) <= 8 && facing >= Math.hypot(dx, dz) * WITNESS_CONE_COS
+  return origin.distanceTo(eye) <= rangeM && facing >= Math.hypot(dx, dz) * WITNESS_CONE_COS
     && world.hasLineOfSight(origin, eye);
 }
 
@@ -570,11 +572,7 @@ function clearWayRound(crowd: CrowdContext, a: XZ, b: XZ): boolean {
   const dz = b.z - a.z;
   const length = Math.hypot(dx, dz);
   const { player, floor } = crowd;
-  if (player && length > 0) {
-    const t = Math.min(1, ((player.x - a.x) * dx + (player.z - a.z) * dz) / (length * length));
-    // Walking away from the player is fine however close they are.
-    if (t > 0 && Math.hypot(a.x + dx * t - player.x, a.z + dz * t - player.z) <= PLAYER_CLEARANCE_M) return false;
-  }
+  if (player && walksIntoPlayer(player, a, b)) return false;
   const steps = Math.max(1, Math.ceil(length / DETOUR_SAMPLE_M));
   for (let i = 0; i <= steps; i++) {
     if (floor.blockedDisc(a.x + (dx * i) / steps, a.z + (dz * i) / steps, DETOUR_CLEAR_RADIUS_M)) return false;
@@ -1018,7 +1016,7 @@ export class NpcManager {
   private loanSharkPhase = 0;
   private loungeLizard = false;
   private readonly rng: () => number;
-  /** Cabinets no customer may walk to or play (broken). */
+  /** Cabinets no customer may walk to or play (broken, or without power). */
   private blockedSlots: ReadonlySet<string> = new Set();
   /** Last restroom context passed to update, so turnToward can drop a reservation. */
   private restroom: NpcRestroomContext | undefined;
@@ -1265,9 +1263,9 @@ export class NpcManager {
     return (best.full ?? best.empty)?.customer ?? null;
   }
 
-  /** Returns the id of the first customer who can see `eye`, or null. */
+  /** Returns the id of the first customer who can see `eye` within `rangeM`, or null. */
   findWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
-    filter?: (npc: NpcAgentState) => boolean): string | null {
+    filter?: (npc: NpcAgentState) => boolean, rangeM = BYSTANDER_WITNESS_M): string | null {
     const witness = this.entries.find(({ state, steer }) => {
       // Customers inside a stall never witness, whatever their facing. Seated
       // gamblers do, through their seat's facing cone (spec 3.8). A reporter
@@ -1276,14 +1274,14 @@ export class NpcManager {
           state.activity === 'using_stall' || state.activity === 'reporting' ||
           (filter && !filter(state))) return false;
       // Same 110 degree forward cone as the guards: customers facing away miss it.
-      return witnesses(displaced(steer, state.x, state.z), state.yaw, eye, world);
+      return witnesses(displaced(steer, state.x, state.z), state.yaw, eye, world, rangeM);
     });
     return witness?.state.id ?? null;
   }
 
   hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
-    filter?: (npc: NpcAgentState) => boolean): boolean {
-    return this.findWitness(eye, world, excludeId, filter) !== null;
+    filter?: (npc: NpcAgentState) => boolean, rangeM = BYSTANDER_WITNESS_M): boolean {
+    return this.findWitness(eye, world, excludeId, filter, rangeM) !== null;
   }
 
   turnToward(id: string, eye: THREE.Vector3): void {

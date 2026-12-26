@@ -66,6 +66,20 @@ describe('the guard bar', () => {
     }
   });
 
+  it("the guard bar's loot zones double in an outage", () => {
+    const table = [
+      [0, [22, 38, 44, 56, 62, 78, 100]],
+      [1, [16.5, 36.5, 42.5, 57.5, 63.5, 83.5, 100]],
+      [2, [11, 35, 41, 59, 65, 89, 100]],
+    ] as const;
+    for (const [level, ends] of table) {
+      const zones = guardBarZones(level, 2);
+      expect(zones.map((z) => z.loot)).toEqual(['bust', 'radio', 'bust', 'keycard', 'bust', 'cash', 'bust']);
+      ends.forEach((end, i) => expect(zones[i].end, `level ${level} zone ${i}`).toBeCloseTo(end));
+      expect(guardBarZones(level, 1)).toEqual(guardBarZones(level));
+    }
+  });
+
   it.each([0, 1, 2])('pressing in the middle of each zone takes its loot (level %i)', (level) => {
     let start = 0;
     for (const { end, loot } of guardBarZones(level)) {

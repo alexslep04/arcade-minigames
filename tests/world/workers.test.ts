@@ -290,6 +290,11 @@ describe('workers in the arcade (V4D)', () => {
     expect(workers.findWitness(eye(-3), interactables), 'behind').toBeNull();
     expect(workers.findWitness(eye(1, 1.4), interactables), '54.5 degrees off').toBe('worker_0');
     expect(workers.findWitness(eye(1, 1.46), interactables), '55.6 degrees off').toBeNull();
+    // In an outage they see 3 m.
+    expect(bystanders.findWitness(eye(5), interactables, undefined, 3)).toBeNull();
+    expect(bystanders.hasWitness(eye(5), interactables, undefined, 3)).toBe(false);
+    expect(workers.hasWitness(eye(5), interactables, undefined, 3)).toBe(false);
+    expect(bystanders.findWitness(eye(2.5), interactables, undefined, 3)).toBe('worker_0');
     // From where his body stands.
     w.steer.ox = -0.5;
     expect(workers.findWitness(eye(7.8), interactables), 'too far from his body').toBeNull();
@@ -604,6 +609,10 @@ it('bystanders asks customers first, then workers, and routes calls by id', () =
   expect(both.by.findWitness(eye, world, 'customer_9')).toBe('customer_3');
   expect(both.customers.findWitness).toHaveBeenCalledWith(eye, world, 'customer_9');
   expect(both.workers.findWitness).not.toHaveBeenCalled();
+  const dark = make(null, null);
+  expect(dark.by.hasWitness(eye, world, 'customer_9', 3)).toBe(false);
+  expect(dark.customers.findWitness).toHaveBeenCalledWith(eye, world, 'customer_9', undefined, 3);
+  expect(dark.workers.findWitness).toHaveBeenCalledWith(eye, world, 'customer_9', 3);
   const second = make(null, 'worker_1');
   expect(second.by.findWitness(eye, world)).toBe('worker_1');
   expect(second.by.hasWitness(eye, world)).toBe(true);

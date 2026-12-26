@@ -8,10 +8,13 @@ import {
   CameraSightingClock,
   FOLLOW_DOOR_RADIUS_M,
   GUARD_AREA_SEARCH_SECONDS,
+  GUARD_FACE_TURN_RATE,
+  GUARD_LOOK_TURN_RATE,
   GUARD_SEARCH_SECONDS,
   HEADING_MIN_MOVE_M,
   LAST_KNOWN_LEAD_STEPS_M,
   SIGHT_TRAIL_SECONDS,
+  areaSearchSeconds,
   cameraReportDue,
   followThrough,
   headingFromTrail,
@@ -26,8 +29,18 @@ const NORTH = { x: 0, z: -1 };
 it('the search values match the plan', () => {
   expect([SIGHT_TRAIL_SECONDS, HEADING_MIN_MOVE_M, FOLLOW_DOOR_RADIUS_M]).toEqual([0.5, 0.2, 2.5]);
   expect(LAST_KNOWN_LEAD_STEPS_M).toEqual([2, 1.5, 1, 0.5]);
-  expect([GUARD_SEARCH_SECONDS, GUARD_AREA_SEARCH_SECONDS, AREA_POINT_LOOK_SECONDS]).toEqual([3, 6, 1.5]);
+  expect([GUARD_SEARCH_SECONDS, GUARD_AREA_SEARCH_SECONDS, AREA_POINT_LOOK_SECONDS]).toEqual([3, 6, 2.2]);
+  expect([GUARD_FACE_TURN_RATE, GUARD_LOOK_TURN_RATE]).toEqual([Math.PI * 2, Math.PI * 2 / 3]);
+  // At each point he sees all round him, with his 110 degree view.
+  expect(AREA_POINT_LOOK_SECONDS * GUARD_LOOK_TURN_RATE * 180 / Math.PI + 110).toBeGreaterThan(360);
   expect([CAMERA_REPORT_GUARDS, CAMERA_REPORT_INTERVAL_S]).toEqual([2, 2]);
+});
+
+it('a room is searched for 6 s, or as long as a look round from each of its points takes', () => {
+  expect(areaSearchSeconds(1)).toBe(6);
+  expect(areaSearchSeconds(2)).toBe(6);
+  expect(areaSearchSeconds(3)).toBeCloseTo(8.5, 9);
+  expect(areaSearchSeconds(4)).toBeCloseTo(11.65, 9);
 });
 
 it('headingFromTrail: null when still or under 0.2 m, else the unit direction over 0.5 s', () => {
@@ -78,6 +91,14 @@ describe('followThrough', () => {
     expect(into(-13.2, -25.8, WEST)).toBe('employee_restroom');
     expect(into(-13.2, -25.8, EAST)).toBe('employee_room');
     expect(into(-13.2, -25.8, null)).toBe('employee_room');
+  });
+
+  it('seen in a doorway, moving but not on the way out, he was going into the room', () => {
+    // In the middle of the security door, turning along the wall.
+    expect(into(13.02, -17.6, SOUTH)).toBe('security_room');
+    expect(into(13.02, -17.6, EAST)).toBe('security_room');
+    expect(into(13.02, -17.6, WEST)).toBeNull();
+    expect(into(13.02, -17.6, null)).toBeNull();
   });
 
   it('walking past a door is not going through it', () => {

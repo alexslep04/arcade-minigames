@@ -14,7 +14,7 @@ export type LockedRoomId = 'security_room' | 'manager_office' | 'electrical_room
 export const LOCKED_ROOMS: readonly LockedRoomId[] = ['security_room', 'manager_office', 'electrical_room'];
 
 /** The locked room an open job of each type lets you into without a keycard. */
-export const JOB_PASSES: Partial<Record<JobType, LockedRoomId>> = {};
+export const JOB_PASSES: Partial<Record<JobType, LockedRoomId>> = { restore_power: 'electrical_room' };
 
 export function hasJobPass(state: GameState, playerId: PlayerId, room: LockedRoomId): boolean {
   return state.players[playerId] !== undefined

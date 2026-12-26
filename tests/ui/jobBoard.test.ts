@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../../src/sim/engine';
+import { restorePowerJob } from '../../src/sim/jobs';
 import type { GameState, ShiftJob } from '../../src/sim/types';
+import { jobBoardFaceLines } from '../../src/ui/jobBoardFaceModel';
 import { JobBoardModal } from '../../src/ui/jobBoardModal';
 import { buildJobBoardView, describeJob, jobNames } from '../../src/ui/jobBoardModel';
 import { createContainer } from './mockDom';
@@ -20,6 +22,30 @@ function boardState(): GameState {
   ];
   return state;
 }
+
+/** The same board during an outage, or after the player's own restore. */
+function outageBoard(status: ShiftJob['status'] = 'open'): GameState {
+  const state = boardState();
+  state.jobs.list.push({ ...restorePowerJob(), status });
+  return state;
+}
+
+const RESTORE_LINE =
+  'Restore Power: take the Repair Kit to the main power panel in the electrical room (pass included) — $0.50';
+
+describe('buildJobBoardView', () => {
+  it('the board lists it apart, as EXTRA, after the four', () => {
+    expect(buildJobBoardView(boardState()).extra).toBeNull();
+    const view = buildJobBoardView(outageBoard());
+    expect(view.jobs).toEqual(buildJobBoardView(boardState()).jobs);
+    expect(view.jobs).toHaveLength(4);
+    expect(view.extra).toEqual({ label: RESTORE_LINE, status: 'open' });
+    const lines = jobBoardFaceLines(view);
+    expect(lines).toHaveLength(5);
+    expect(lines[4]).toEqual({ text: RESTORE_LINE, tag: 'EXTRA' });
+    expect(jobBoardFaceLines(buildJobBoardView(outageBoard('done')))[4]).toEqual({ text: RESTORE_LINE, tag: 'DONE' });
+  });
+});
 
 describe('describeJob', () => {
   const names = jobNames(boardState());
@@ -70,11 +96,11 @@ describe('describeJob', () => {
 });
 
 describe('JobBoardModal', () => {
-  function mountBoard() {
+  function mountBoard(state = boardState()) {
     const { container } = createContainer();
     const finish = vi.fn();
     const modal = new JobBoardModal();
-    modal.mount(container as unknown as HTMLElement, buildJobBoardView(boardState()), finish);
+    modal.mount(container as unknown as HTMLElement, buildJobBoardView(state), finish);
     return { container, modal, finish };
   }
 
@@ -87,6 +113,17 @@ describe('JobBoardModal', () => {
       '•Collect 3 glasses in the Token Tap and hand them to the bartender (2/3) — $0.50',
     ]);
     expect(container.textContent).toContain('Finish all 4: +$1.00 & an Override Card');
+  });
+
+  it('lists the extra job under the four, which stay four', () => {
+    for (const [status, mark] of [['open', '•'], ['done', '✓']] as const) {
+      const { container } = mountBoard(outageBoard(status));
+      const rows = container.findAll((el) => el.classList.contains('job-row'));
+      expect(rows).toHaveLength(5);
+      expect(rows[4].textContent).toBe(`${mark}${RESTORE_LINE}`);
+      expect(rows[4].classList.contains(`job-row--${status}`)).toBe(true);
+      expect(container.textContent).toContain('Finish all 4:');
+    }
   });
 
   it('calls finish once on Escape', () => {

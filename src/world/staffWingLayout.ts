@@ -1,5 +1,7 @@
+import { WING_HOLD_RANGE_M } from '../sim/config';
+import type { XZ } from './crowd';
 import type { Rect, SearchPoint } from './doorRegistry';
-import type { OuterDoorId, WingPropId } from './interactables';
+import type { ElectricalPanelId, OuterDoorId, WingPropId } from './interactables';
 import type { NorthAnnexBounds } from './northAnnex';
 
 /**
@@ -65,8 +67,21 @@ export interface WingSpot {
   stand: SearchPoint;
 }
 
+/** Whether the player is near enough to hold a key there: near the stand, or near any side of the thing itself. */
+export function inHoldReach({ x, z, w, d, stand }: Omit<WingSpot, 'id'>, player: XZ): boolean {
+  const toStand = Math.hypot(player.x - stand.x, player.z - stand.z);
+  const toProp = Math.hypot(
+    Math.max(0, Math.abs(player.x - x) - w / 2),
+    Math.max(0, Math.abs(player.z - z) - d / 2),
+  );
+  return Math.min(toStand, toProp) <= WING_HOLD_RANGE_M;
+}
+
 /** A spot the player does something at. */
 export type WingPropSpot = WingSpot & { id: WingPropId };
+
+/** One of the electrical room's two panels. */
+export type ElectricalPanelSpot = WingSpot & { id: ElectricalPanelId };
 
 /** The manager's desk, his chair behind it. The drawer is in its South face, towards the door. */
 export const OFFICE_DESK: WingSpot = {
@@ -109,17 +124,20 @@ export const STOCKROOM_BOXES: WingPropSpot = {
   stand: { x: -20.5, z: -27.0, yaw: -Math.PI / 2 },
 };
 
-/** On the electrical room's back wall. V4E builds them; V4F gives them something to do. */
-export const ELECTRICAL_MAIN_PANEL: WingSpot = {
+/** On the electrical room's back wall. */
+export const ELECTRICAL_MAIN_PANEL: ElectricalPanelSpot = {
   id: 'electrical_main_panel', x: -29.6, z: -29.15, w: 1.0, d: 0.3, h: 1.6, y: 0.6,
   stand: { x: -29.6, z: -28.2, yaw: Math.PI },
 };
-export const ELECTRICAL_CAMERA_PANEL: WingSpot = {
+export const ELECTRICAL_CAMERA_PANEL: ElectricalPanelSpot = {
   id: 'electrical_camera_panel', x: -27.6, z: -29.175, w: 0.8, d: 0.25, h: 1.2, y: 0.9,
   stand: { x: -27.6, z: -28.2, yaw: Math.PI },
 };
-/** Where V4F hangs the electrical room's camera. */
-export const ELECTRICAL_CAMERA_MOUNT = { x: -26.65, y: 2.8, z: -26.05, yaw: -2.557, pitch: -0.471 } as const;
+/**
+ * Where the electrical room's camera hangs: on the partition, just past the tip of the open door's
+ * leaf, so that nobody at either panel is hidden behind it.
+ */
+export const ELECTRICAL_CAMERA_MOUNT = { x: -26.65, y: 2.9, z: -27.1, yaw: -2.2, pitch: -0.66 } as const;
 
 /** The wing's lights, a glowing ceiling panel over each. */
 export const WING_LIGHTS = [

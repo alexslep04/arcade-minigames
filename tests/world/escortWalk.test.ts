@@ -1,6 +1,9 @@
 import * as THREE from 'three';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OutageResponse } from '../../src/outageResponse';
+import { POWER_BACK_TOAST, escortStartPhase } from '../../src/outageRules';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { isPowerOut } from '../../src/sim/power';
 import { hasJobPass, isAlarmActive } from '../../src/sim/staffWing';
 import type { Action, GameState } from '../../src/sim/types';
 import {
@@ -13,14 +16,19 @@ import {
   type EscortWalk,
 } from '../../src/stealthFlow';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
+import type { AssetRegistry } from '../../src/world/assets';
+import { createCabinetStatusSelector } from '../../src/world/cabinetStatus';
 import { lockedRoomAt } from '../../src/world/lockedRooms';
 import type { PhysicsWorld } from '../../src/world/physics';
-import { ArcadeWorld } from '../../src/world/scene';
+import { ArcadeWorld, createWorkerNavigationGraph } from '../../src/world/scene';
 import { FORFEIT_HOLD_SECONDS } from '../../src/world/securityGuards';
-import { SECURITY_DOOR_INSIDE } from '../../src/world/securityRoom';
+import { SECURITY_DESK_SEAT, SECURITY_DOOR_INSIDE } from '../../src/world/securityRoom';
 import { OFFICE_DESK, STOCKROOM_DISGUISE_CRATE, STOCKROOM_TICKET_CRATE } from '../../src/world/staffWingLayout';
+import { WorkerManager } from '../../src/world/workers';
+import { withTool } from '../sim/testHelpers';
 import { realPhysics } from './buildArcade';
 import { DT, guardArcade, parkOthers } from './guardArcade';
+import { NO_JOBS, parkMiller, workerOpens } from './workerArcade';
 
 type Point = { x: number; z: number };
 type SlotId = `cabinet_${number}`;
@@ -70,7 +78,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
   let physics: PhysicsWorld;
   const keys = new Set<string>();
   let player: { yaw: number; grounded: boolean; verticalVelocity: number; stamina: { value: number };
-    camera: THREE.Camera; updateMovement(dt: number): void };
+    camera: THREE.Camera; updateMovement(dt: number): void; setMovementHeld(held: boolean): void };
 
   let state: GameState;
   let escort: { slotId: SlotId; target: Point; walk: EscortWalk } | null;
@@ -78,7 +86,14 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
   let catches: number[];
   let alarms: number;
   let clock: number;
+  let dark = false;
   let blocked: ReadonlySet<SlotId>;
+  /** Caught in the dark: the guard who holds him, and the seconds he has. */
+  let held: { guardId: string; seconds: number } | null;
+  let workers: WorkerManager;
+  let outage: OutageResponse;
+  const toast = vi.fn();
+  const selectCabinetStatus = createCabinetStatusSelector();
 
   beforeAll(async () => {
     arcade = await guardArcade({ x: 0, z: 0 });
@@ -90,6 +105,29 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
     player = Object.assign(Object.create(ArcadeWorld.prototype), {
       physics, keys, keyBindings: DEFAULT_KEY_BINDINGS, yaw: 0, pitch: 0, camera: new THREE.PerspectiveCamera(),
       grounded: true, verticalVelocity: 0, stamina: { value: 1, exhausted: false }, desiredDelta: new THREE.Vector3(),
+    });
+  });
+  beforeAll(async () => {
+    const { interactables, world, guards, anchors } = arcade;
+    Object.assign(world, { cabinetAnchors: anchors });
+    workers = await WorkerManager.create(new THREE.Scene(), { instantiate: async () => new THREE.Group() } as unknown as AssetRegistry,
+      createWorkerNavigationGraph(), interactables, {
+        canOpen: workerOpens,
+        isOpen: (id) => world.isDoorOpen(id),
+        open: (id) => { world.openDoorForWorker(id); },
+      }, parkMiller(7));
+    outage = new OutageResponse({
+      world: { setPowerOut: vi.fn(), setCamerasDown: vi.fn() }, guards: () => guards, workers: () => workers,
+      desk: SECURITY_DESK_SEAT, dispatch: act, sound: { playPowerDown: vi.fn(), playPowerBack: vi.fn() }, toast,
+      powerOut: vi.fn(),
+      // main.ts's releaseHeldEscort.
+      powerBack: () => {
+        if (!held) return;
+        const { guardId } = held;
+        held = null;
+        player.setMovementHeld(false);
+        beginWalk(guardId);
+      },
     });
   });
   afterAll(() => physics.dispose());
@@ -110,7 +148,11 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
     world.closeStaffDoors();
     state = createInitialState(() => 0.5);
     act({ type: 'START_SHIFT', playerId: ME });
-    [escort, end, catches, alarms, clock, blocked] = [null, null, [], 0, 0, new Set()];
+    [escort, end, catches, alarms, clock, blocked, held] = [null, null, [], 0, 0, new Set(), null];
+    player.setMovementHeld(false);
+    outage.reset();
+    guards.setSecurityDesk(null);
+    toast.mockClear();
     arcade.caught.mockReset();
     arcade.caught.mockImplementation(caught);
   });
@@ -122,14 +164,27 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
 
   /** main.ts's startShakedown. */
   function caught(guardId: string): void {
-    const { guards, guard, anchors } = arcade;
     catches.push(clock);
     act({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: ME });
     expect(me().crime.shakedownActive).toBe(true);
-    const slotId = escortCabinetFor((a, b) => guards.pathDistance(a, b), here(), guards.escortStart(guardId), anchors, blocked);
+    if (escortStartPhase(isPowerOut(state)) === 'held') {
+      arcade.guards.beginEscort(guardId, { hold: true });
+      player.setMovementHeld(true);
+      held = { guardId, seconds: 0 };
+      return;
+    }
+    beginWalk(guardId);
+  }
+
+  /** And its beginEscortWalk. */
+  function beginWalk(guardId: string): void {
+    const { guards, guard, anchors } = arcade;
+    const out = new Set([...blocked, ...(dark ? selectCabinetStatus(state).blockedSlots : [])]);
+    const slotId = escortCabinetFor((a, b) => guards.pathDistance(a, b), here(), guards.escortStart(guardId), anchors, out);
     const anchor = anchors.find((a) => a.slotId === slotId);
     if (!slotId || !anchor) {
       settle();
+      guards.endEscort();
       guards.clearPursuit();
       return;
     }
@@ -138,29 +193,37 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
   }
 
   /** One frame. The player walks to `to`, or stands. */
-  const frame = (to: Point | null = null, ...held: string[]) => {
+  const frame = (to: Point | null = null, ...pressed: string[]) => {
     const { guards, guard, step, world, interactables } = arcade;
     clock += DT;
     keys.clear();
     if (to) {
       const p = here();
       player.yaw = Math.atan2(p.x - to.x, p.z - to.z);
-      for (const key of ['KeyW', ...held]) keys.add(key);
+      for (const key of ['KeyW', ...pressed]) keys.add(key);
       // He opens what is shut in his way.
       const ahead = gap(p, to) < 1.2 ? to : { x: p.x + (to.x - p.x) * 1.2 / gap(p, to), z: p.z + (to.z - p.z) * 1.2 / gap(p, to) };
       for (const id of interactables.blockingDoors(p, ahead)) if (!world.isDoorOpen(id)) world.toggleDoor(id);
     }
     player.stamina.value = 1;
     player.updateMovement(DT);
-    step(eye(), wanted());
+    step(eye(), wanted(), dark ? [...workers.getAgents()] : []);
     const room = lockedRoomAt(here());
     if (!guards.catchesHeld() && lockedRoomTrespass({
       room, hasPass: room !== null && hasJobPass(state, ME, room), alarmActive: isAlarmActive(me()),
-      escorted: escort !== null, securitySees: () => guards.hasLineOfSight(eye()),
+      escorted: escort !== null || held !== null, securitySees: () => guards.hasLineOfSight(eye()),
     })) {
       alarms++;
       act({ type: 'TRESPASS_ALARM', playerId: ME });
       guards.raiseAlarm(here());
+    }
+    if (dark) {
+      workers.update(DT, NO_JOBS);
+      if (held) held.seconds += DT;
+      // As in main.ts, where the power's return starts a walk that is first stepped in the next frame.
+      const walking = escort;
+      outage.step(state);
+      if (!walking) return;
     }
     if (!escort) return;
     const status = stepEscortWalk(escort.walk, DT, gap(guard, here()), clear());
@@ -207,6 +270,17 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
     return end !== null;
   };
 
+  /** Off what he is on and to the cabinet, the guard with him all the way. */
+  const goAlong = ({ out }: Place) => {
+    for (const p of out) expect(walkTo(p), `off to ${JSON.stringify(p)}, at ${JSON.stringify(here())}`).toBe(true);
+    walkToCabinet();
+    expect({ end, at: here(), took: escort?.walk.elapsedS }).toMatchObject({ end: 'arrived' });
+    // The guard came along.
+    expect(escort!.walk.met).toBe(true);
+    expect(gap(arcade.guard, here())).toBeLessThan(ESCORT_FLEE_DISTANCE_M);
+    expect(catches).toHaveLength(1);
+  };
+
   /** By the nav nodes, through any door a player on his way out may open. */
   const walkToCabinet = () => {
     const { nodes, interactables } = arcade;
@@ -242,13 +316,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
     expect(arcade.guards.getEscortGuard()?.id).toBe(guard.id);
     stand(2.5);
     expect(end).toBeNull();
-    for (const p of place.out) expect(walkTo(p), `off to ${JSON.stringify(p)}, at ${JSON.stringify(here())}`).toBe(true);
-    walkToCabinet();
-    expect({ end, at: here(), took: escort?.walk.elapsedS }).toMatchObject({ end: 'arrived' });
-    // The guard came along.
-    expect(escort!.walk.met).toBe(true);
-    expect(gap(guard, here())).toBeLessThan(ESCORT_FLEE_DISTANCE_M);
-    expect(catches).toHaveLength(1);
+    goAlong(place);
   });
 
   it.each(['behind the bar', 'on the bar', 'behind the lounge seats', 'behind the counter'])(
@@ -366,5 +434,133 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
       clearHold();
       expect(guards.catchesHeld()).toBe(false);
     }
+  });
+
+  describe('in the dark (V4F)', () => {
+    const LONG = 90_000;
+    const facing = () => {
+      const { guard } = arcade;
+      return Math.cos(Math.atan2(here().x - guard.x, here().z - guard.z) - guard.yaw);
+    };
+    beforeEach(() => {
+      dark = true;
+      workers.reset(1, arcade.world.getWorkerSites());
+      state = withTool(state, ME, 'wireClippers');
+      act({ type: 'POWER_CUT', playerId: ME });
+      expect(isPowerOut(state)).toBe(true);
+    });
+    afterEach(() => { dark = false; });
+
+    /** Until the worker has the power back. He tries to get away all the while. */
+    const sitOut = () => {
+      const { guards, guard } = arcade;
+      // Down on his feet, wherever he was caught.
+      for (let t = 0; t < 1; t += DT) frame({ x: 0, z: 0 }, 'Space', 'ShiftLeft');
+      const at = here();
+      const by = { x: guard.x, z: guard.z };
+      while (held) {
+        const { seconds } = held;
+        expect(selectCabinetStatus(state).blockedSlots.size).toBe(48);
+        frame({ x: 0, z: 0 }, 'Space', 'ShiftLeft');
+        if (!held) break;
+        expect(seconds).toBeLessThan(75);
+        expect(here().distanceTo(at)).toBeLessThan(1e-3);
+        expect(guard.mode).toBe('escorting');
+        expect(guards.getEscortGuard()?.id).toBe(guard.id);
+        expect(gap(guard, by)).toBeLessThan(1e-3);
+        expect(facing()).toBeGreaterThan(0.999);
+      }
+      return at;
+    };
+
+    const HELD_AT = ['on the office desk', 'on the ticket crate', 'on the security desk', 'behind Frank', 'on the bar',
+      'behind the counter', 'casino pocket, South'].map((name): [string, Place] => [name, PLACES[name]]);
+    it.each(HELD_AT)('%s: held till the worker is done, then a cabinet, and there with the guard', (_, place) => {
+      catchAt(place);
+      expect(held).not.toBeNull();
+      expect(escort).toBeNull();
+      const at = sitOut();
+      expect(at.y).toBeCloseTo(place.feet, 1);
+      expect(gap(at, place.spot)).toBeLessThan(0.1);
+      // In the frame of the power's return: a cabinet that works, and the 30 s from here.
+      expect(isPowerOut(state)).toBe(false);
+      expect(toast.mock.calls).toEqual([[POWER_BACK_TOAST]]);
+      expect(escort).not.toBeNull();
+      expect(selectCabinetStatus(state).blockedSlots.has(escort!.slotId)).toBe(false);
+      expect(escort!.walk.elapsedS).toBe(0);
+      expect(clock).toBeGreaterThan(ESCORT_TIME_LIMIT_S);
+      stand(2.5);
+      expect(end).toBeNull();
+      goAlong(place);
+    }, LONG);
+
+    it.each([['the floor', { from: { x: 0, z: -14 }, spot: { x: 0, z: -10 }, feet: 0, out: [] }], ['the office desk', PLACES['on the office desk']],
+      ['a crate', PLACES['on the ticket crate']]] as [string, Place][])(
+      'caught jumping on %s: he comes down on it or beside it, stays, and walks off', (_, place) => {
+        const { spot, feet, from } = place;
+        put(spot, feet);
+        act({ type: 'MARK_OUTFIT_WANTED', playerId: ME });
+        Object.assign(arcade.guard, { ...from, yaw: Math.atan2(spot.x - from.x, spot.z - from.z) });
+        // The guard has him as he goes up, off to one side.
+        for (let t = 0; t < 0.2; t += DT) frame({ x: spot.x + 1, z: spot.z }, 'Space');
+        expect(here().y).toBeGreaterThan(feet + 0.3);
+        if (!held) arcade.guards['catchPlayer'](arcade.guard as never);
+        expect(held).not.toBeNull();
+        const at = sitOut();
+        // Furniture holds him 5 cm up, as it does everybody.
+        expect(Math.min(Math.abs(at.y), Math.abs(at.y - feet))).toBeLessThan(0.06);
+        expect(escort).not.toBeNull();
+        if (at.y > 0.1) goAlong(place);
+        else {
+          walkToCabinet();
+          expect(end).toBe('arrived');
+        }
+      }, LONG);
+
+    it('another guard, the alarm and a fresh report: no second catch or siren, and the alarm still takes it all', () => {
+      const { guards, guard } = arcade;
+      act({ type: 'TRESPASS_ALARM', playerId: ME });
+      catchAt(PLACES['on the office desk']);
+      expect(isAlarmActive(me())).toBe(true);
+      const other = guards.getAgents()[1];
+      const by = { x: guard.x, z: guard.z };
+      let seconds = 0;
+      while (held && seconds < 20) {
+        // He keeps coming in, sent there, and looks at the player.
+        if (seconds % 4 < DT) {
+          Object.assign(other, OFFICE, { yaw: Math.atan2(here().x - OFFICE.x, here().z - OFFICE.z) });
+          guards.alert(here());
+          guards.investigateAt({ x: 0, z: 0 }, 5);
+          expect(guards.sendMonitorTo({ x: 0, z: 0 })).toBeNull();
+          guards.clearPursuit();
+        }
+        act({ type: 'MARK_OUTFIT_WANTED', playerId: ME });
+        frame();
+        seconds += DT;
+        expect(guards.isPursuing()).toBe(false);
+        expect(guard.mode).toBe('escorting');
+        expect(gap(guard, by)).toBeLessThan(1e-3);
+      }
+      expect(held).not.toBeNull();
+      expect([catches.length, alarms]).toEqual([1, 0]);
+      expect(isAlarmActive(me())).toBe(true);
+      expect(me().cashCents).toBeGreaterThan(0);
+      settle();
+      expect(me().cashCents).toBe(0);
+    }, LONG);
+
+    it('with every cabinet broken when the power returns, the hold ends in one failed shakedown', () => {
+      const { guards } = arcade;
+      blocked = new Set(arcade.anchors.map((a) => a.slotId));
+      catchAt(PLACES['behind the bar']);
+      sitOut();
+      expect(escort).toBeNull();
+      expect(me().crime.shakedownActive).toBe(false);
+      expect(guards.getEscortGuard()).toBeNull();
+      expect(guards.catchesHeld()).toBe(true);
+      const at = here();
+      frame({ x: at.x, z: at.z + 1 });
+      expect(gap(at, here())).toBeGreaterThan(0.05);
+    }, LONG);
   });
 });

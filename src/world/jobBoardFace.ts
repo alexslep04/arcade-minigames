@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { JobBoardView } from '../ui/jobBoardModel';
+import { keepLit } from './lighting';
 import {
   JOB_BOARD_PAD,
   JOB_BOARD_TAG_WIDTH,
@@ -27,6 +28,7 @@ export type JobBoardDraw = (
 const TAG_COLORS: Record<JobBoardFaceTag, string> = {
   OPEN: '#ffd166',
   DONE: '#00ff88',
+  EXTRA: '#ff5c5c',
 };
 
 const jobFont = (px: number): string => `bold ${px}px sans-serif`;
@@ -116,6 +118,7 @@ export class JobBoardFace {
     const faceGeometry = new THREE.PlaneGeometry(width - FRAME_M * 2, height - FRAME_M * 2);
     const frameMaterial = new THREE.MeshStandardMaterial({ color: 0x2a2140, roughness: 0.6, metalness: 0.3 });
     const faceMaterial = new THREE.MeshBasicMaterial({ map: this.texture });
+    keepLit(faceMaterial);
     this.geometries = [frameGeometry, faceGeometry];
     this.materials = [frameMaterial, faceMaterial];
 
@@ -127,7 +130,7 @@ export class JobBoardFace {
     this.object.name = 'job_board';
     this.object.add(frame, face);
 
-    this.update({ jobs: [], bonusAwarded: false });
+    this.update({ jobs: [], extra: null, bonusAwarded: false });
   }
 
   update(view: JobBoardView): void {

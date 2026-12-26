@@ -200,6 +200,7 @@ const ONE_SHOTS = [
   'playShot', 'playTargetHit', 'playBullseye', 'playBomb', 'playMiss',
   'playPuckWall', 'playGoalFor', 'playGoalAgainst',
   'playFlipper', 'playBumper', 'playDrain',
+  'playPowerDown', 'playPowerBack',
   'playExplosion', 'playLifeLost', 'playPellet', 'playPowerUp', 'playStep', 'playPoint', 'playCrash',
   'playCorrect', 'playWrong', 'playRoundStart', 'playNoteHit', 'playNoteMiss',
   'playClawDrop', 'playClawGrab', 'playLiftTick', 'playFumble',
@@ -445,6 +446,30 @@ describe('SoundManager game sound set', () => {
       sfx.playClawMotorStart();
       sfx.playClawMotorStop();
     }).not.toThrow();
+  });
+});
+
+describe('the power going and coming back', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('playPowerDown and playPowerBack schedule their tones', () => {
+    const { oscillators } = stubAudio();
+    const sfx = new SoundManager();
+    sfx.playPowerDown();
+    sfx.playPowerBack();
+    const tones = oscillators.map(({ type, frequency, start, stop }) => {
+      const [from] = frequency.setValueAtTime.mock.calls[0];
+      const [to] = frequency.exponentialRampToValueAtTime.mock.calls[0];
+      return { type, rises: to > from, start: start.mock.calls[0][0], stop: stop.mock.calls[0][0] };
+    });
+    expect(tones).toMatchObject([{ type: 'sawtooth', rises: false, start: 1 }, { type: 'triangle', rises: true, start: 1 }]);
+    // 0.8 s and 0.5 s, and the voice's own short tail.
+    expect(tones[0].stop - 1).toBeGreaterThanOrEqual(0.8);
+    expect(tones[0].stop - 1).toBeLessThan(0.9);
+    expect(tones[1].stop - 1).toBeGreaterThanOrEqual(0.5);
+    expect(tones[1].stop - 1).toBeLessThan(0.6);
   });
 });
 

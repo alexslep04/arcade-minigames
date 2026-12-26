@@ -15,6 +15,7 @@ import {
   type Rect,
 } from '../../src/world/doorRegistry';
 import { EMPLOYEE_RESTROOM_BOUNDS } from '../../src/world/employeeRestroom';
+import { areaSearchSeconds } from '../../src/world/guardSearch';
 import { InteractableManager, isOuterDoorId, type DoorInteractableId } from '../../src/world/interactables';
 import {
   ArcadeWorld,
@@ -413,7 +414,7 @@ describe('the staff wing (V4E)', () => {
       ['electrical_camera_panel', -27.6, 0.8, 1.2, 0.25, -29.05, 0.9, 2.1, -27.6, -28.2, Math.PI],
     ]);
     const m = ELECTRICAL_CAMERA_MOUNT;
-    expect(m).toEqual({ x: -26.65, y: 2.8, z: -26.05, yaw: -2.557, pitch: -0.471 });
+    expect(m).toEqual({ x: -26.65, y: 2.9, z: -27.1, yaw: -2.2, pitch: -0.66 });
     expect(m.x > b.minX && m.x < b.maxX && m.z > b.minZ && m.z < b.maxZ && m.y < 3.2).toBe(true);
     expect(inSweep(m)).toBe(false);
   });
@@ -545,7 +546,7 @@ describe('a guard in the staff wing (V4E)', () => {
       expect(guard.lastKnownPlayerPos, id).toMatchObject({ x: points[0].x, z: points[0].z });
       const { looked, seconds } = search(points, holders);
       expect(new Set(looked).size, id).toBe(points.length);
-      expect(Math.abs(seconds - 6), id).toBeLessThanOrEqual(0.2);
+      expect(Math.abs(seconds - areaSearchSeconds(points.length)), id).toBeLessThanOrEqual(0.2);
       const door = DOOR_SPECS.find((d) => d.area === id)!;
       if (id !== 'staff_wing') expect(opened, id).toContain(door.id);
       // Called to the aisle outside, he gets there.

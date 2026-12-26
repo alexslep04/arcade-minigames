@@ -293,6 +293,16 @@ export interface SteerInput {
   pursuing: boolean;
 }
 
+/** Whether walking straight from `a` to `b` brings a body into the player. Away from them is fine, however close they are. */
+export function walksIntoPlayer(player: XZ, a: XZ, b: XZ): boolean {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const length = Math.hypot(dx, dz);
+  if (length === 0) return false;
+  const t = Math.min(1, ((player.x - a.x) * dx + (player.z - a.z) * dz) / (length * length));
+  return t > 0 && Math.hypot(a.x + dx * t - player.x, a.z + dz * t - player.z) <= PLAYER_CLEARANCE_M;
+}
+
 export function displaced(s: SteerState, x: number, z: number): XZ {
   return { x: x + s.ox, z: z + s.oz };
 }

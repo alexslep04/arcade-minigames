@@ -65,6 +65,8 @@ interface Options {
   stickyFingersLevel: number;
   /** Multiplies the marker's speed (Steady Cola); 1 by default. */
   markerSpeedScale?: number;
+  /** Widens a customer's prize zones (an outage); 1 by default. A guard's zones come already widened. */
+  zoneScale?: number;
 }
 
 function titleOf(target: Options['target']): string {
@@ -74,13 +76,13 @@ function titleOf(target: Options['target']): string {
   return loot + (distracted ? ' (Distracted)' : '');
 }
 
-function trackZones(target: Options['target'], stickyFingersLevel: number): TrackZone[] {
+function trackZones({ target, stickyFingersLevel, zoneScale }: Options): TrackZone[] {
   if (target.kind === 'guard') {
     return target.zones.map(({ end, loot }) => (
       { end, result: loot, label: LOOT_LABELS[loot], className: lootClass(loot) }
     ));
   }
-  return pickpocketZones(target.distracted, stickyFingersLevel).zones.map(({ end, prize }) => (
+  return pickpocketZones(target.distracted, stickyFingersLevel, zoneScale).zones.map(({ end, prize }) => (
     { end, result: prize, label: prize ? prize + '%' : 'Busted', className: '' }
   ));
 }
@@ -103,7 +105,7 @@ export class PickpocketMinigame implements MinigameController {
     private readonly finish: (result: LiftResult | null) => void,
   ) {
     const { target, stickyFingersLevel, markerSpeedScale = 1 } = options;
-    this.zones = trackZones(target, stickyFingersLevel);
+    this.zones = trackZones(options);
     const distracted = target.kind === 'customer' && target.distracted;
     this.markerSpeed = pickpocketMarkerSpeed(distracted, stickyFingersLevel) * markerSpeedScale;
   }

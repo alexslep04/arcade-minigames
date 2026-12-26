@@ -6,6 +6,7 @@ import {
   STOCKROOM_BOXES_PER_JOB,
 } from '../sim/config';
 import { prizeBoxesDelivered } from '../sim/equipment';
+import { countedJobs, isExtraJob } from '../sim/jobs';
 import type { GameState, JobStatus, ShiftJob } from '../sim/types';
 import { SOAP_DISPENSERS, SPILL_SPOTS, TOILET_SPOTS, TRASH_BINS, VENDING_MACHINES, type SpillArea } from '../world/jobSpots';
 import { CASINO_RESTROOM_BOUNDS } from '../world/stallLayout';
@@ -21,8 +22,16 @@ export interface JobNames {
   spillArea?: (i: number) => string;
 }
 
+interface JobBoardRow {
+  label: string;
+  status: JobStatus;
+}
+
 export interface JobBoardView {
-  jobs: { label: string; status: JobStatus }[];
+  /** The shift's own jobs, which the bonus is for. */
+  jobs: JobBoardRow[];
+  /** The job a power cut posts, listed apart from the four. */
+  extra: JobBoardRow | null;
   bonusAwarded: boolean;
 }
 
@@ -76,6 +85,8 @@ function jobTask(job: ShiftJob, names: JobNames): string {
     }
     case 'restock_stockroom':
       return `Restock the Prize Counter: carry ${STOCKROOM_BOXES_PER_JOB} boxes from the prize stockroom (${prizeBoxesDelivered(job.progress)}/${STOCKROOM_BOXES_PER_JOB})`;
+    case 'restore_power':
+      return 'Restore Power: take the Repair Kit to the main power panel in the electrical room (pass included)';
   }
 }
 
@@ -87,8 +98,11 @@ export function describeJob(job: ShiftJob, names: JobNames): string {
 
 export function buildJobBoardView(state: GameState): JobBoardView {
   const names = jobNames(state);
+  const row = (job: ShiftJob): JobBoardRow => ({ label: describeJob(job, names), status: job.status });
+  const extra = state.jobs.list.find(isExtraJob);
   return {
-    jobs: state.jobs.list.map((job) => ({ label: describeJob(job, names), status: job.status })),
+    jobs: countedJobs(state.jobs).map(row),
+    extra: extra ? row(extra) : null,
     bonusAwarded: state.jobs.bonusAwarded,
   };
 }

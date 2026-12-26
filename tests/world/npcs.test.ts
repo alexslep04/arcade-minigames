@@ -1027,6 +1027,22 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     manager.dispose();
   });
 
+  it('a customer 5 m away witnesses with the power on but not in the dark; at 2.5 m she does', async () => {
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), graph(), [], null, () => 0.5);
+    const [npc] = manager.getAgents() as unknown as Array<ReturnType<typeof createCustomerNpcState>>;
+    const only = (a: { id: string }) => a.id === npc.id;
+    const world = new InteractableManager();
+    Object.assign(npc, { x: 0, z: 0, yaw: 0, activity: 'roaming', distracted: false });
+    const eye = (z: number) => new THREE.Vector3(0, 1.65, z);
+    expect(manager.findWitness(eye(5), world, undefined, only)).toBe(npc.id);
+    expect(manager.findWitness(eye(5), world, undefined, only, 8)).toBe(npc.id);
+    expect(manager.findWitness(eye(5), world, undefined, only, 3)).toBeNull();
+    expect(manager.hasWitness(eye(5), world, undefined, only, 3)).toBe(false);
+    expect(manager.findWitness(eye(2.5), world, undefined, only, 3)).toBe(npc.id);
+    expect(manager.hasWitness(eye(2.5), world, undefined, only, 3)).toBe(true);
+    manager.dispose();
+  });
+
   it('findWitness and findPickpocketTarget ignore a using_stall NPC that faces the player', async () => {
     const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), graph(), [], null, () => 0.5);
     const [npc] = manager.getAgents() as unknown as Array<ReturnType<typeof createCustomerNpcState>>;

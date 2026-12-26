@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { InteractableManager } from './interactables';
+import { hangPanelClearOf } from './lighting';
 import type { PhysicsWorld } from './physics';
+import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z } from './stallLayout';
 
-/** The back (annex) face of the North wall, 0.5 m thick from its lobby face at z = -23. */
-export const NORTH_WALL_BACK_Z = -23.5;
-export const NORTH_ANNEX_HEIGHT = 3.2;
+export { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z };
 export const WALL_T = 0.34;
 export const FRAME_T = 0.06;
 /** Annex walls stop this far behind the lobby face, so the two never z-fight. */
@@ -139,6 +139,7 @@ export function buildNorthAnnexShell(
       centerX, height - 0.025, lightZ));
     const light = new THREE.PointLight(0xfff1dc, 10, 7, 1.3);
     light.position.set(centerX, height - 0.3, lightZ);
+    hangPanelClearOf(light, 'z', lightZ, 0.3);
     scene.add(light);
   }
 

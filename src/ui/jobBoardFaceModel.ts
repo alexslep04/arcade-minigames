@@ -2,7 +2,7 @@
 import type { JobStatus } from '../sim/types';
 import type { JobBoardView } from './jobBoardModel';
 
-export type JobBoardFaceTag = 'OPEN' | 'DONE';
+export type JobBoardFaceTag = 'OPEN' | 'DONE' | 'EXTRA';
 
 export interface JobBoardFaceLine {
   text: string;
@@ -14,9 +14,12 @@ const STATUS_TAGS: Record<JobStatus, JobBoardFaceTag> = {
   done: 'DONE',
 };
 
-/** One line per shift job, in board order: its description and a status tag. */
+/** One line per shift job, in board order, then the extra one: its description and a status tag. */
 export function jobBoardFaceLines(view: JobBoardView): JobBoardFaceLine[] {
-  return view.jobs.map(({ label, status }) => ({ text: label, tag: STATUS_TAGS[status] }));
+  const lines = view.jobs.map(({ label, status }): JobBoardFaceLine => ({ text: label, tag: STATUS_TAGS[status] }));
+  const { extra } = view;
+  if (extra) lines.push({ text: extra.label, tag: extra.status === 'open' ? 'EXTRA' : STATUS_TAGS[extra.status] });
+  return lines;
 }
 
 /** Side margin of the board's rows, and the width of a row's status tag, in canvas px. */
@@ -67,7 +70,8 @@ const JOB_TEXT_STYLE: JobTextStyle = { px: 42, lineHeight: 50, maxLines: 2 };
 const LONG_JOB_TEXT_STYLES: readonly JobTextStyle[] = [
   { px: 36, lineHeight: 40, maxLines: 3 },
   { px: 33, lineHeight: 37, maxLines: 3 },
-  { px: 30, lineHeight: 34, maxLines: 3 },
+  // Three lines still fit a row with the extra job and the bonus line up (98 px).
+  { px: 30, lineHeight: 32, maxLines: 3 },
 ];
 
 /** Splits `text` at spaces into lines no wider than `maxWidth`; a wider word gets its own line. */

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { DisguiseId } from '../sim/types';
 import { DISGUISES, type DisguisePalette } from '../sim/wardrobe';
 import { buildHumanoid } from './assets';
+import { keepLit } from './lighting';
 import { tvCardKey, type TvCard, type TvFeed } from './tvContent';
 
 /**
@@ -291,6 +292,7 @@ export class ArcadeTvManager {
 
   constructor(private readonly portrait: TvPortraitRenderer | null) {
     this.materials.overlay.map = portrait?.texture ?? null;
+    keepLit(this.materials.overlay);
   }
 
   /**
@@ -347,6 +349,7 @@ export class ArcadeTvManager {
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const screenMaterial = new THREE.MeshBasicMaterial({ map: texture });
+    keepLit(screenMaterial);
     add('tv_screen', g.screen, screenMaterial, 0, 0, SCREEN_Z);
 
     const overlay = add('tv_portrait', g.overlay, m.overlay, PORTRAIT_X, PORTRAIT_Y, SCREEN_Z + 0.001);

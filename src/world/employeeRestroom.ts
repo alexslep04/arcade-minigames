@@ -4,6 +4,7 @@ import type { AssetRegistry } from './assets';
 import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
 import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
+import { hangPanelClearOf } from './lighting';
 import { FRAME_T, LOBBY_FACE_INSET, NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, WALL_T, addCeilingCollider, box } from './northAnnex';
 import type { PhysicsWorld } from './physics';
 import { STALL_LOCAL } from './stallLayout';
@@ -78,6 +79,7 @@ export async function buildEmployeeRestroom(
   scene.add(box(1.2, 0.05, 0.3, new THREE.MeshBasicMaterial({ color: 0xfff4e0 }), centerX, height - 0.025, lightZ));
   const light = new THREE.PointLight(0xfff1dc, 10, 7, 1.3);
   light.position.set(centerX, height - 0.3, lightZ);
+  hangPanelClearOf(light, 'z', lightZ, 0.3);
   scene.add(light);
 
   const wallMat = new THREE.MeshStandardMaterial({ color: 0x5d7480, roughness: 0.7, metalness: 0.1 });

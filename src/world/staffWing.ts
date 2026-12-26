@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
+import { hangPanelClearOf } from './lighting';
 import { FRAME_T, NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, buildNorthAnnexShell, createSignTexture } from './northAnnex';
 import type { PhysicsWorld } from './physics';
 import {
@@ -131,6 +132,7 @@ export function buildStaffWing(
     const light = new THREE.PointLight(0xfff1dc, 10, distance, 1.3);
     light.name = name;
     light.position.set(x, y, z);
+    hangPanelClearOf(light, 'z', z, 0.3);
     wing.add(light);
     return light;
   });
@@ -144,7 +146,9 @@ export function buildStaffWing(
     const { id, x, z, w, d, h, y } = spot;
     const front = z + d / 2;
     const midY = y + h / 2;
-    solid(w, h, d, caseMat, x, midY, z).name = id;
+    const panel = solid(w, h, d, caseMat, x, midY, z);
+    panel.name = id;
+    interactables.register(id, panel);
     box(w - 0.12, h - 0.12, 0.012, coverMat, x, midY, front + 0.006);
     box(detail === leverMat ? 0.08 : w - 0.3, detail === leverMat ? 0.3 : 0.05, 0.02, detail, x, midY + h / 4, front + 0.022);
   }

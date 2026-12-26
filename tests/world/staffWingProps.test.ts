@@ -347,14 +347,12 @@ describe('the staff wing props (V4E)', () => {
     }
   });
 
-  it('no electrical panel is interactable yet', async () => {
-    const { interactables } = arcade;
-    for (const { id, x, z, d, y, h, stand } of [ELECTRICAL_MAIN_PANEL, ELECTRICAL_CAMERA_PANEL]) {
-      expect(registered(id), id).toBeUndefined();
+  it('the two electrical panels are all there is to use in their room', () => {
+    for (const { id } of [ELECTRICAL_MAIN_PANEL, ELECTRICAL_CAMERA_PANEL]) {
+      expect(registered(id), id).toBeDefined();
+      // Not one of the wing's thefts, which `StaffWingActions` handles.
       expect(isWingPropId(id), id).toBe(false);
-      expect(interactables.update(aim(stand, new THREE.Vector3(x, y + h / 2, z + d / 2)), shift(), P), id).toBeNull();
     }
-    // Nor anything else in that room.
     const { minX, maxX, minZ, maxZ } = ELECTRICAL_ROOM_BOUNDS;
     const inRoom: string[] = [];
     arcade.scene.traverse((o) => {
@@ -363,6 +361,6 @@ describe('the staff wing props (V4E)', () => {
       const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
       if (c.x > minX && c.x < maxX && c.z > minZ && c.z < maxZ) inRoom.push(interactableId);
     });
-    expect(inRoom).toEqual([]);
+    expect(inRoom.sort()).toEqual(['electrical_camera_panel', 'electrical_main_panel']);
   });
 });

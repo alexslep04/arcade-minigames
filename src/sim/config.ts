@@ -35,6 +35,7 @@ export const JOB_REWARD_CENTS: Record<JobType, number> = {
   refill_soap: 50,
   unclog_toilet: 50,
   restock_stockroom: 50,
+  restore_power: 50,
 };
 export const ALL_JOBS_BONUS_CENTS = 100;
 export const ALL_JOBS_BONUS_OVERRIDE_CARDS = 1;
@@ -119,6 +120,22 @@ export const STOCKROOM_TICKETS = 150;
 export const WING_HOLD_SECONDS = 2;
 /** The hold breaks further than this from both the prop and the spot it is used from. */
 export const WING_HOLD_RANGE_M = 1.2;
+/** V4 F1/F2: the hold that cuts the power or the camera wires. */
+export const SABOTAGE_HOLD_SECONDS = 3;
+/** V4 F3: the hold that finishes the Restore Power job. */
+export const RESTORE_POWER_HOLD_SECONDS = 5;
+/** How long a maintenance worker takes to repair either cut. */
+export const OUTAGE_REPAIR_SECONDS = 30;
+/** How far a customer or a worker sees a crime: with the power on, and in an outage (V4 F3). */
+export const BYSTANDER_WITNESS_M = 8;
+export const OUTAGE_BYSTANDER_WITNESS_M = 3;
+/** How far a guard sees: with the power on, and in an outage. */
+export const GUARD_SIGHT_M = 16;
+export const OUTAGE_GUARD_SIGHT_M = 6;
+/** An outage widens a lift's prize zones this much. */
+export const OUTAGE_POCKET_ZONE_SCALE = 2;
+/** The most of the track a customer lift's prize zones may take: what Sticky Fingers II reaches on a distracted customer. */
+export const POCKET_MAX_SUCCESS_SPAN_PERCENT = 96;
 export const DAILY_CHALLENGE_REWARD_TICKETS = 200;
 export const DAILY_CHALLENGE_TARGET_MULTIPLIER = 1.5;
 

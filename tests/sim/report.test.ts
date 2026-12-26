@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { selectEmployeeTitle, buildShiftReport, carriedOverTickets } from '../../src/sim/report';
 import { NO_CONTRABAND } from '../../src/sim/contraband';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { restorePowerJob } from '../../src/sim/jobs';
 import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID, SHIFT_DURATION_SECONDS } from '../../src/sim/config';
 import type { MachineId, PlayerShiftStats } from '../../src/sim/types';
 
@@ -242,6 +243,16 @@ describe('buildShiftReport', () => {
     expect(report).not.toHaveProperty('jobCashForfeitedCents');
     const bare = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0);
     expect([bare.equipmentFineCents, bare.unreturnedTools]).toEqual([0, []]);
+  });
+
+  it('counts four jobs, whatever the Restore Power job does', () => {
+    const state = createInitialState(() => 0.5);
+    state.jobs.list[0].status = 'done';
+    for (const status of ['open', 'done'] as const) {
+      const extra = { ...state, jobs: { ...state.jobs, list: [...state.jobs.list, { ...restorePowerJob(), status }] } };
+      const { jobsCompleted, jobsTotal } = buildShiftReport(extra, LOCAL_PLAYER_ID, true, 0, 0);
+      expect([jobsCompleted, jobsTotal], status).toEqual([1, 4]);
+    }
   });
 
   it('the report names what was taken and the penalty to come', () => {

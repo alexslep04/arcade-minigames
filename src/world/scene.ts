@@ -16,6 +16,7 @@ import { SPILL_SPOTS, TRASH_BINS, VENDING_MACHINES } from './jobSpots';
 import { ScavengeProps } from './scavengeProps';
 import { addFenceNpc } from './fenceNpc';
 import { addFrankCorner } from './loanShark';
+import { LightingController, hangPanelClearOf } from './lighting';
 import {
   AssetRegistry,
   MACHINE_ASSET_ID,
@@ -48,6 +49,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { CabinetRecordPlates, RECORD_PLATE_FLAG } from './cabinetRecordPlates';
 import {
   CABINET_STATUS_FLAG,
+  CLAW_OUTAGE_LAYOUT,
   CLAW_STATUS_LAYOUT,
   CabinetStatusOverlays,
   type CabinetStatusView,
@@ -142,6 +144,7 @@ import {
   CASINO_ANNEX_ROOT,
   CASINO_RESTROOM_BOUNDS,
   CASINO_STALL_LAYOUT_KS,
+  RESTROOM_ANNEX_HEIGHT,
   STALL_ANCHOR_X,
   STALL_LOCAL,
   STALL_ZS,
@@ -474,6 +477,15 @@ const CASINO_ANNEX: RestroomAnnexSpec = {
 
 /** The customers' restroom annexes, in `ALL_STALL_DOOR_IDS` order. */
 const RESTROOM_ANNEXES: readonly RestroomAnnexSpec[] = [WEST_ANNEX, SOUTH_ANNEX, CASINO_ANNEX];
+
+/** The casino's ring chandeliers, one at each z. */
+const CHANDELIERS = { x: 23, zs: [-12, -4, 4, 12], radius: 1.15, bulbRadius: 0.115 } as const;
+
+/** The ceiling beam along the west wing, above its islands. */
+const WEST_WING_TRUSS = { x: -23.0, z: -10.2, w: 0.24, d: 22.0 } as const;
+
+/** How deep each annex's glowing ceiling panels are. */
+const ANNEX_LIGHT_PANEL_DEPTH_M = 0.48;
 
 /** How far each annex's end walls stop short of the arcade side, so they never z-fight with its wall. */
 const ANNEX_END_WALL_INSET_M = 0.02;
@@ -933,7 +945,10 @@ function registerStallDoor(
   });
 }
 
-const NO_BOOSTED_CLAWS: readonly boolean[] = [];
+/** `setClawStatus` flags: stable arrays, so an unchanged frame costs nothing. */
+const NO_CLAWS: readonly boolean[] = [];
+const EVERY_CLAW: readonly boolean[] = CLAW_MACHINE_PLACEMENTS.map(() => true);
+const NO_JOB_TARGETS: ReadonlySet<number> = new Set();
 
 interface PlacedCabinet {
   slotId: MachineSlotInteractableId;
@@ -1026,6 +1041,7 @@ interface PopulateResult {
   recordPlates: CabinetRecordPlates;
   cabinetStatus: CabinetStatusOverlays;
   clawStatus: CabinetStatusOverlays;
+  clawOutage: CabinetStatusOverlays;
   casinoSeatSpots: CasinoSeatSpot[];
   /** Spec 4.8: the 4 bar stools then the 4 lounge couch seats. */
   barSeatSpots: CasinoSeatSpot[];
@@ -1033,10 +1049,10 @@ interface PopulateResult {
   vendingMachines: VendingMachines;
   jobBoardFace: JobBoardFace;
   toolSpots: ToolSpotItems;
-  /** The security room's 8 monitor screens, security_monitor_0..7. */
+  /** The security room's 9 monitor screens, security_monitor_0..8. */
   securityMonitors: THREE.Mesh[];
   staffWing: StaffWing;
-  /** V3C2 §3.2: the cameras over the public areas. */
+  /** V3C2 §3.2: the cameras over the public areas, and V4F's in the electrical room. */
   securityCameras: SecurityCameras;
 }
 
@@ -1075,9 +1091,11 @@ export class ArcadeWorld {
   private readonly tvManager: ArcadeTvManager;
   private readonly recordPlates: CabinetRecordPlates;
   private readonly cabinetStatus: CabinetStatusOverlays;
-  /** Each slot's broken flag as last shown on its cabinet screen. */
-  private brokenScreens: readonly boolean[] = [];
+  /** Each slot's out-of-order flag as last shown on its cabinet screen. */
+  private outOfOrderScreens: readonly boolean[] = [];
   private readonly clawStatus: CabinetStatusOverlays;
+  /** The claws' OUT OF ORDER signs, shown in a power outage. */
+  private readonly clawOutage: CabinetStatusOverlays;
   private readonly jobProps: JobProps;
   private readonly scavengeProps: ScavengeProps;
   private readonly casinoSeatSpots: CasinoSeatSpot[];
@@ -1090,12 +1108,16 @@ export class ArcadeWorld {
   private readonly securityCameras: SecurityCameras;
   /** The camera feeds on the monitor screens. */
   private readonly securityFeeds: SecurityMonitors;
+  private readonly lighting: LightingController;
 
   private yaw = 0;
   private pitch = 0;
   private mouseSensitivity = 0.0011;
   private inputEnabled = false;
   private cameraOverride = false;
+  private movementHeld = false;
+  /** Held, he has come down on what is under him. */
+  private heldLanded = false;
   private readonly keys = new Set<string>();
   private keyBindings: KeyBindings = DEFAULT_KEY_BINDINGS;
   private readonly desiredDelta = new THREE.Vector3();
@@ -1161,6 +1183,7 @@ export class ArcadeWorld {
     this.recordPlates = populated.recordPlates;
     this.cabinetStatus = populated.cabinetStatus;
     this.clawStatus = populated.clawStatus;
+    this.clawOutage = populated.clawOutage;
     this.jobProps = new JobProps(scene, interactables);
     this.scavengeProps = new ScavengeProps(scene, interactables);
     this.casinoSeatSpots = populated.casinoSeatSpots;
@@ -1215,6 +1238,8 @@ export class ArcadeWorld {
     window.addEventListener('resize', this.onResizeBound);
 
     this.resetPlayerPosition();
+    // Last: it registers every light in the scene.
+    this.lighting = new LightingController(scene);
   }
 
   static async create(container: HTMLElement): Promise<ArcadeWorld> {
@@ -1255,7 +1280,7 @@ export class ArcadeWorld {
       new TvPortraitRenderer(renderer),
     );
 
-    return new ArcadeWorld(
+    const world = new ArcadeWorld(
       container,
       renderer,
       scene,
@@ -1266,6 +1291,8 @@ export class ArcadeWorld {
       quotaBoard,
       populated,
     );
+    world.lighting.warmUp(renderer, camera);
+    return world;
   }
 
   private static buildRoomShell(
@@ -1708,15 +1735,16 @@ export class ArcadeWorld {
 
     // Gold ring chandeliers with warm bulbs and velvet entry ropes.
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffdf94 });
-    for (const z of [-12, -4, 4, 12]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.055, 8, 40), goldMat);
+    const { x: ringX, radius: ringR, bulbRadius } = CHANDELIERS;
+    for (const z of CHANDELIERS.zs) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(ringR, 0.055, 8, 40), goldMat);
       ring.rotation.x = Math.PI / 2;
-      ring.position.set(23, 4, z);
+      ring.position.set(ringX, 4, z);
       scene.add(ring);
       for (let i = 0; i < 10; i++) {
         const angle = i * Math.PI / 5;
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), bulbMat);
-        bulb.position.set(23 + 1.15 * Math.cos(angle), 4, z + 1.15 * Math.sin(angle));
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(bulbRadius, 10, 8), bulbMat);
+        bulb.position.set(ringX + ringR * Math.cos(angle), 4, z + ringR * Math.sin(angle));
         scene.add(bulb);
         if (i % 2 === 0) {
           const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1), goldMat);
@@ -1804,7 +1832,7 @@ export class ArcadeWorld {
     const annexD = annexMaxZ - annexMinZ;
     const annexCenterX = (annexMinX + annexMaxX) / 2; // -34.55
     const annexCenterZ = (annexMinZ + annexMaxZ) / 2;
-    const annexHeight = 3.8;
+    const annexHeight = RESTROOM_ANNEX_HEIGHT;
     const doorZMin = RESTROOM_ANNEX_BOUNDS.doorZMin; // -11.4
     const doorZMax = RESTROOM_ANNEX_BOUNDS.doorZMax; // -9.6
     const doorCenterZ = (doorZMin + doorZMax) / 2; // -10.5
@@ -1837,7 +1865,7 @@ export class ArcadeWorld {
     const annexLightPanelMat = new THREE.MeshBasicMaterial({ color: 0xfff4e0 });
     for (const lz of spec.panels) {
       const panel = new THREE.Mesh(
-        new THREE.BoxGeometry(2.4, 0.06, 0.48),
+        new THREE.BoxGeometry(2.4, 0.06, ANNEX_LIGHT_PANEL_DEPTH_M),
         annexLightPanelMat,
       );
       panel.position.set(annexCenterX, annexHeight - 0.03, lz);
@@ -1847,6 +1875,7 @@ export class ArcadeWorld {
       const light = new THREE.PointLight(0xfff1dc, intensity, distance, 1.25);
       light.name = name;
       light.position.set(x, 3.45, z);
+      for (const lz of spec.panels) hangPanelClearOf(light, 'z', lz, ANNEX_LIGHT_PANEL_DEPTH_M);
       root.add(light);
     }
 
@@ -2377,10 +2406,12 @@ export class ArcadeWorld {
     // Zone 4: Reclaimed West Arcade Wing (each restroom annex builds its own lights)
     const westWingNorthLight = new THREE.PointLight(0x00e5ff, 18, 24, 1.25);
     westWingNorthLight.position.set(-23.0, 4.2, -16.0);
+    hangPanelClearOf(westWingNorthLight, 'x', WEST_WING_TRUSS.x, WEST_WING_TRUSS.w);
     scene.add(westWingNorthLight);
 
     const westWingSouthLight = new THREE.PointLight(0xff4da6, 18, 24, 1.25);
     westWingSouthLight.position.set(-23.0, 4.2, -5.0);
+    hangPanelClearOf(westWingSouthLight, 'x', WEST_WING_TRUSS.x, WEST_WING_TRUSS.w);
     scene.add(westWingSouthLight);
 
     // Zone 5: South-West Wing — The Token Tap Bar warm amber glow
@@ -2407,6 +2438,8 @@ export class ArcadeWorld {
 
     const loungeMidNorthLight = new THREE.PointLight(0xffd166, 16, 22, 1.25);
     loungeMidNorthLight.position.set(24.0, 4.2, -4.5);
+    // Its panel would hang right over a chandelier's ring.
+    hangPanelClearOf(loungeMidNorthLight, 'x', CHANDELIERS.x, 2 * (CHANDELIERS.radius + CHANDELIERS.bulbRadius));
     scene.add(loungeMidNorthLight);
 
     const loungeMidSouthLight = new THREE.PointLight(0xffaa44, 18, 24, 1.25);
@@ -2882,7 +2915,7 @@ export class ArcadeWorld {
     }> = [
       { x: -1.0, z: -9.2, w: 24.4, d: 0.24, glowMat: spineNeonCyan },
       { x: -1.0, z: 8.8, w: 24.4, d: 0.24, glowMat: spineNeonPink },
-      { x: -23.0, z: -10.2, w: 0.24, d: 22.0, glowMat: spineNeonCyan },
+      { ...WEST_WING_TRUSS, glowMat: spineNeonCyan },
     ];
     for (const tr of ceilingTrussSpecs) {
       const beam = new THREE.Mesh(
@@ -3345,6 +3378,7 @@ export class ArcadeWorld {
     // 4B. Three Prize Claw cabinets (Lobby, West Wing, South Lounge)
     // ========================================================================
     const clawStatus = new CabinetStatusOverlays(CLAW_MACHINE_PLACEMENTS.length, CLAW_STATUS_LAYOUT);
+    const clawOutage = new CabinetStatusOverlays(CLAW_MACHINE_PLACEMENTS.length, CLAW_OUTAGE_LAYOUT);
     for (const [index, { id, x, z, rotY }] of CLAW_MACHINE_PLACEMENTS.entries()) {
       const claw = await assets.instantiate('claw_machine');
       claw.position.set(x, 0, z);
@@ -3355,6 +3389,7 @@ export class ArcadeWorld {
       // Registered interactables already block guard sight and walking.
       interactables.register(id, claw);
       clawStatus.attach(index, claw);
+      clawOutage.attach(index, claw);
     }
 
     // ========================================================================
@@ -3418,6 +3453,7 @@ export class ArcadeWorld {
       recordPlates,
       cabinetStatus,
       clawStatus,
+      clawOutage,
       casinoSeatSpots,
       barSeatSpots,
       lounge,
@@ -3463,15 +3499,15 @@ export class ArcadeWorld {
   /** Out-of-order screens, job wrenches and boost sparkle; cheap to call every frame. */
   setCabinetStatus(view: CabinetStatusView): void {
     this.cabinetStatus.update(view);
-    const { broken } = view;
-    if (broken === this.brokenScreens) return;
+    const { outOfOrder } = view;
+    if (outOfOrder === this.outOfOrderScreens) return;
     this.placedCabinets.forEach((cab, slot) => {
-      const isBroken = broken[slot] === true;
-      if (isBroken !== (this.brokenScreens[slot] === true)) {
-        setCabinetScreenOutOfOrder(cab.object, isBroken);
+      const isOut = outOfOrder[slot] === true;
+      if (isOut !== (this.outOfOrderScreens[slot] === true)) {
+        setCabinetScreenOutOfOrder(cab.object, isOut);
       }
     });
-    this.brokenScreens = broken;
+    this.outOfOrderScreens = outOfOrder;
   }
 
   /** Spills, glasses and marked bins, dispensers and toilets for the open jobs; cheap to call every frame. */
@@ -3484,9 +3520,9 @@ export class ArcadeWorld {
     this.vendingMachines.setSoldOut(soldOut);
   }
 
-  /** The jukebox's broken look; cheap to call every frame. */
-  setJukeboxBroken(broken: boolean): void {
-    this.lounge.setJukeboxBroken(broken);
+  /** The jukebox's broken look; mended in an outage, it lights up when the power returns. Cheap to call every frame. */
+  setJukeboxBroken(broken: boolean, powerOut = false): void {
+    this.lounge.setJukeboxBroken(broken, powerOut);
   }
 
   /** Shows the searchable hiding spots and animates the glints near the camera; call every frame. */
@@ -3510,9 +3546,24 @@ export class ArcadeWorld {
     this.securityCameras.setLive(live);
   }
 
-  /** Whether a live camera sees this eye, as a guard would. */
+  /** V4 F2: a cut to the cameras' wires blinds them and leaves every monitor on NO SIGNAL. Cheap to call every frame. */
+  setCamerasDown(down: boolean): void {
+    this.securityCameras.setDown(down);
+    this.securityFeeds.setNoSignal(down);
+  }
+
+  /** Whether a live camera sees this eye, as a guard would. Never while they are down. */
   securityCamerasSee(eye: THREE.Vector3): boolean {
     return this.securityCameras.sees(eye);
+  }
+
+  /** A power outage: the lights go to the red emergency glow, and back. Cheap to call every frame. */
+  setPowerOut(out: boolean): void {
+    this.lighting.setPowerOut(out);
+  }
+
+  getLighting(): LightingController {
+    return this.lighting;
   }
 
   /** Shows each tool on its home spot unless carried or stored; cheap to call every frame. */
@@ -3525,9 +3576,10 @@ export class ArcadeWorld {
     return this.jobProps.pickGlass(jobId, index);
   }
 
-  /** JAMMED signs and job wrenches on the claw machines, by claw index. */
-  setClawStatus(jammed: readonly boolean[], jobTargets: ReadonlySet<number>): void {
-    this.clawStatus.update({ broken: jammed, jobTargets, boosted: NO_BOOSTED_CLAWS });
+  /** JAMMED signs (OUT OF ORDER ones on every claw in an outage) and job wrenches, by claw index. */
+  setClawStatus(jammed: readonly boolean[], jobTargets: ReadonlySet<number>, powerOut = false): void {
+    this.clawStatus.update({ outOfOrder: powerOut ? NO_CLAWS : jammed, jobTargets, boosted: NO_CLAWS });
+    this.clawOutage.update({ outOfOrder: powerOut ? EVERY_CLAW : NO_CLAWS, jobTargets: NO_JOB_TARGETS, boosted: NO_CLAWS });
   }
 
   getSlotMachineId(slotId: MachineSlotInteractableId): MachineId | null {
@@ -3609,8 +3661,8 @@ export class ArcadeWorld {
       this.liveScreenTargets.set(slotId, cab);
       this.placedCabinets.push({ slotId, machineId, object: cab });
       this.cabinetAnchors.push(createCabinetAnchor(slotId, machineId, slot));
-      // The new cabinet starts on its attract screen; a broken slot keeps the card.
-      if (this.brokenScreens[i] === true) setCabinetScreenOutOfOrder(cab, true);
+      // The new cabinet starts on its attract screen; an out-of-order slot keeps the card.
+      if (this.outOfOrderScreens[i] === true) setCabinetScreenOutOfOrder(cab, true);
     }
 
     return true;
@@ -3673,6 +3725,12 @@ export class ArcadeWorld {
       this.camera.position.set(pos.x, pos.y + EYE_HEIGHT, pos.z);
       this.applyCameraOrientation();
     }
+  }
+
+  /** Held, the player neither walks nor jumps, but still falls and looks round. */
+  setMovementHeld(held: boolean): void {
+    this.movementHeld = held;
+    this.heldLanded = false;
   }
 
   getMachineSlots(): MachineSlotTransform[] {
@@ -4247,6 +4305,7 @@ export class ArcadeWorld {
     this.recordPlates.dispose();
     this.cabinetStatus.dispose();
     this.clawStatus.dispose();
+    this.clawOutage.dispose();
     this.jobProps.dispose();
     this.scavengeProps.dispose();
     this.jobBoardFace.dispose();
@@ -4257,6 +4316,7 @@ export class ArcadeWorld {
     // Before the scene sweep: the feeds hand the screens back their own materials.
     this.securityFeeds.dispose();
     this.securityCameras.dispose();
+    this.lighting.dispose();
 
     disposeObjectTree(this.scene);
     disposeOutOfOrderTexture();
@@ -4281,14 +4341,16 @@ export class ArcadeWorld {
     let forwardInput = 0;
     let rightInput = 0;
 
-    if (this.isActionHeld('moveForward')) forwardInput += 1;
-    if (this.isActionHeld('moveBack')) forwardInput -= 1;
-    if (this.isActionHeld('moveRight')) rightInput += 1;
-    if (this.isActionHeld('moveLeft')) rightInput -= 1;
+    if (!this.movementHeld) {
+      if (this.isActionHeld('moveForward')) forwardInput += 1;
+      if (this.isActionHeld('moveBack')) forwardInput -= 1;
+      if (this.isActionHeld('moveRight')) rightInput += 1;
+      if (this.isActionHeld('moveLeft')) rightInput -= 1;
 
-    if (this.isActionHeld('jump') && this.grounded) {
-      this.verticalVelocity = JUMP_VELOCITY;
-      this.grounded = false;
+      if (this.isActionHeld('jump') && this.grounded) {
+        this.verticalVelocity = JUMP_VELOCITY;
+        this.grounded = false;
+      }
     }
 
     const isHorizontalMoving = forwardInput !== 0 || rightInput !== 0;
@@ -4305,6 +4367,8 @@ export class ArcadeWorld {
     if (!isHorizontalMoving && this.grounded && this.verticalVelocity === 0) {
       return;
     }
+    // On furniture the fall below never stops pressing down, harder and harder.
+    if (this.movementHeld && this.heldLanded) return;
 
     let dx = 0;
     let dz = 0;
@@ -4354,6 +4418,8 @@ export class ArcadeWorld {
     } else {
       this.grounded = this.physics.isGrounded() && this.verticalVelocity <= 0;
     }
+    // Grounded comes a few centimetres early.
+    this.heldLanded = this.grounded && previous.y - nextPos.y < 1e-4;
 
     this.camera.position.set(nextPos.x, nextPos.y + EYE_HEIGHT, nextPos.z);
   }
