@@ -2534,7 +2534,8 @@ body {
 .safe-time-left { height: 100%; background: #56f4df; transform-origin: left; }
 .safe-dial {
   position: relative;
-  width: min(100%, 260px);
+  /* At most half the window's height, or a short one clips it. */
+  width: min(100%, 260px, 50dvh);
   aspect-ratio: 1;
   border-radius: 50%;
   background: radial-gradient(#0b1026 58%, #2a3355 59%);

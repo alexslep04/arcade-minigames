@@ -90,8 +90,10 @@ const ready = (): GameState => {
 };
 
 describe('locked rooms', () => {
+  const passes = { ...JOB_PASSES };
   afterEach(() => {
     for (const type of Object.keys(JOB_PASSES) as JobType[]) delete JOB_PASSES[type];
+    Object.assign(JOB_PASSES, passes);
   });
 
   it('a keycard valid this shift opens every locked room; an expired one opens none', () => {
@@ -112,7 +114,8 @@ describe('locked rooms', () => {
   });
 
   it('a job pass opens only its room', () => {
-    expect(JOB_PASSES).toEqual({});
+    // Neither of these jobs has a pass of its own.
+    expect([JOB_PASSES.clean_spill, JOB_PASSES.repair]).toEqual([undefined, undefined]);
     const open = withJobs(shift(), ['clean_spill', 'open'], ['repair', 'open']);
     for (const room of LOCKED_ROOMS) expect(hasJobPass(open, playerId, room), room).toBe(false);
 

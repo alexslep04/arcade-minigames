@@ -216,7 +216,7 @@ describe('PICKPOCKET_GUARD', () => {
     expect(sell.map((d) => [d.label, d.priceCents, d.enabled])).toEqual([
       ['Security Keycard (valid)', 200, true],
       ['Security Keycard (expired)', 100, true],
-      ['Guard Radio', 800, true],
+      ['Guard Radio ×2', 800, true],
     ]);
     // Each row pays what it says, as clean cash.
     for (const deal of sell) {
@@ -231,7 +231,7 @@ describe('PICKPOCKET_GUARD', () => {
     const none = sellRadio(one);
     expect(me(none).cashCents).toBe(1600);
     expect(me(none).pockets.radios).toBe(0);
-    expect(buildFenceView(none, playerId, false).sell.map((d) => d.label)).not.toContain('Guard Radio');
+    expect(buildFenceView(none, playerId, false).sell.filter((d) => d.label.startsWith('Guard Radio'))).toEqual([]);
     expect(sellRadio(none)).toBe(none);
     expect(sellRadio(start, true)).toBe(start);
   });

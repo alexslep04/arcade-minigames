@@ -196,7 +196,7 @@ describe('the casino restroom (V4E)', () => {
     }
   });
 
-  it('the West and South annexes are unchanged', async () => {
+  it("the West and South annexes' colliders are unchanged", async () => {
     const boxes = arcade.staticBoxes.filter((b) => b.y > 0 && (b.x < -31 || b.z > 23));
     expect(boxes).toHaveLength(WEST_AND_SOUTH_BOXES.length);
     for (const row of WEST_AND_SOUTH_BOXES) {

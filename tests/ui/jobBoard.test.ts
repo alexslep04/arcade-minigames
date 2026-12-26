@@ -61,6 +61,9 @@ describe('describeJob', () => {
     expect(describeJob(job('clean_spill', 0), names)).toBe('Clean a spill near the bar — $0.50');
     expect(describeJob(job('clean_spill', 3), names)).toBe('Clean a spill near the restrooms — $0.50');
     expect(describeJob(job('clean_spill', 6), names)).toBe('Clean a spill in the snack alcove — $0.50');
+    // Of the three restrooms' spills only the casino's is told apart: it is across the building.
+    for (const spot of [4, 5]) expect(describeJob(job('clean_spill', spot), names)).toContain('near the restrooms');
+    expect(describeJob(job('clean_spill', 8), names)).toBe('Clean a spill by the casino restroom — $0.50');
     expect(describeJob(job('clean_spill', 5), { ...names, spillArea: (i) => `at spot ${i}` }))
       .toBe('Clean a spill at spot 5 — $0.50');
   });

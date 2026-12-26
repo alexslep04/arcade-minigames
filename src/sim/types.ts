@@ -433,7 +433,10 @@ export interface Wallet {
   cashCents: number;
 }
 
-/** A Security Keycard, lifted from a guard: it opens the security door only in `shift`. */
+/**
+ * A Security Keycard, lifted from a guard: it opens the security room,
+ * the manager's office and the electrical room, and only in `shift`.
+ */
 export interface SecurityKey {
   shift: number;
 }

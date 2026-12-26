@@ -7,7 +7,7 @@ import { isKeyValid } from '../sim/contraband';
 import { fenceRefusal, fenceStock } from '../sim/fence';
 import type { Action, DisguiseId, GameState, PlayerId } from '../sim/types';
 import { disguiseCarryRefusal, DISGUISES } from '../sim/wardrobe';
-import { plushieRow, securityKeyLabel, walletLabel } from './inventoryModel';
+import { plushieRow, radioRow, securityKeyLabel, walletLabel } from './inventoryModel';
 
 type WithoutContext<T> = T extends unknown ? Omit<T, 'playerId' | 'guardSees'> : never;
 /** A deal as the window knows it; who makes it and who is watching are added when it is struck. */
@@ -71,7 +71,8 @@ export function buildFenceView(state: GameState, playerId: PlayerId, guardSees: 
     { type: 'FENCE_SELL', item: { kind: 'key', shift: key.shift } },
   )));
   if (pockets.radios > 0) {
-    sell.push(deal('radio', 'Guard Radio', RADIO_PRICE_CENTS, { type: 'FENCE_SELL', item: { kind: 'radio' } }));
+    sell.push(deal('radio', radioRow(pockets.radios).label, RADIO_PRICE_CENTS,
+      { type: 'FENCE_SELL', item: { kind: 'radio' } }));
   }
   if (pockets.plushies > 0) {
     sell.push(deal('plushie', plushieRow(pockets.plushies).label, PLUSHIE_PRICE_CENTS,
