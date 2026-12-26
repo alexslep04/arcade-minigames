@@ -915,7 +915,7 @@ async function bootstrap(): Promise<void> {
   } | null = null;
   const pickpocketHold = new HoldToAct();
   /**
-   * Spec 3.7: a caught player walking (then playing) the escort cabinet. V4 F4: caught in an
+   * Spec 3.7: a caught player walking (then playing) the escort cabinet. V4 F3: caught in an
    * outage, held on the spot first. It resolves exactly once through `resolveEscort`.
    */
   let escort: { guardId: string; phase: 'held' } | {
@@ -3696,7 +3696,7 @@ async function bootstrap(): Promise<void> {
         const finishedSlots = npcManager.update(
           dt,
           // The escort cabinet stays clear for the caught player.
-          activeCabinetSlotId ?? activeMachineId ?? escortSlotId() ?? null,
+          activeCabinetSlotId ?? activeMachineId ?? escortSlotId(),
           npcRestroom,
           npcCasino ?? undefined,
           crowd,

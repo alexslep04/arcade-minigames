@@ -714,6 +714,21 @@ describe('Restore Power (V4F)', () => {
     expect(t.actions).toHaveLength(1);
   });
 
+  it('looking off the panel breaks the hold, and it needs a new press', () => {
+    for (const elsewhere of [null, 'spill_4']) {
+      const t = dark();
+      press(t);
+      frames(t, 3);
+      frames(t, 1 / 60, elsewhere);
+      expect(t.jobActions.holdProgress).toBe(0);
+      frames(t, 6);
+      expect([t.jobActions.holdProgress, t.actions]).toEqual([0, []]);
+      frames(t, 1 / 60, PANEL, false);
+      frames(t, 5.1);
+      expect(t.actions).toHaveLength(1);
+    }
+  });
+
   it('a worker who finishes first ends the hold: no JOB_COMPLETE, no pay', () => {
     const t = dark();
     const before = cash(t);

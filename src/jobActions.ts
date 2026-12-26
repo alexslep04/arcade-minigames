@@ -196,8 +196,10 @@ export class JobActions {
     const staff = state.players[LOCAL_PLAYER_ID]?.staff;
     const aimed = state.phase === 'shift' ? workTargetFor(state, hitId) : null;
     const target = aimed && staff && missingRequirement(staff, gateOf(aimed)) === null ? aimed : null;
-    // Out of its reach the hold breaks, and needs a new press.
-    if (target && !this.inReach(target)) this.workHolds.restore_power.cancel();
+    // Restoring the power breaks off out of the panel's reach, or once begun when the panel is no
+    // longer aimed at, and then needs a new press. The other holds just start over.
+    const restore = this.workHolds.restore_power;
+    if (target?.kind === 'restore_power' ? !this.inReach(target) : restore.progress > 0) restore.cancel();
     for (const kind of ['mop', 'jukebox', 'plunge', 'restore_power'] as const) {
       const jobId = target?.kind === kind ? target.jobId : null;
       if (!this.workHolds[kind].update(dt, held, jobId)) continue;

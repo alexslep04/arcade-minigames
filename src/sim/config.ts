@@ -122,7 +122,7 @@ export const WING_HOLD_SECONDS = 2;
 export const WING_HOLD_RANGE_M = 1.2;
 /** V4 F1/F2: the hold that cuts the power or the camera wires. */
 export const SABOTAGE_HOLD_SECONDS = 3;
-/** V4 F4: the hold that finishes the Restore Power job. */
+/** V4 F3: the hold that finishes the Restore Power job. */
 export const RESTORE_POWER_HOLD_SECONDS = 5;
 /** How long a maintenance worker takes to repair either cut. */
 export const OUTAGE_REPAIR_SECONDS = 30;
