@@ -12,8 +12,11 @@ import {
   escortBlockedToast,
   escortCabinetPrompt,
   escortObjectiveText,
+  escortCabinetFor,
   escortStatus,
   pickEscortCabinet,
+  startEscortWalk,
+  stepEscortWalk,
   slotNumber,
   pickpocketOutcome,
   pickpocketPrompt,
@@ -202,6 +205,41 @@ describe('escort rules', () => {
       { slotId: 'cabinet_1', distance: NaN },
     ])).toBeNull();
     expect(pickEscortCabinet([])).toBeNull();
+  });
+
+  it('escortCabinetFor: the nearest to the player; from the guard only when the player reaches none', () => {
+    const anchors = [
+      { slotId: 'cabinet_0' as const, position: { x: 0, z: 0 } },
+      { slotId: 'cabinet_1' as const, position: { x: 10, z: 0 } },
+    ];
+    const player = { x: 1, z: 0 };
+    const guard = { x: 9, z: 0 };
+    const walk = (a: { x: number }, b: { x: number }) => Math.abs(a.x - b.x);
+    const notFromPlayer = (a: { x: number }, b: { x: number }) => a === player ? Infinity : walk(a, b);
+    expect(escortCabinetFor(walk, player, guard, anchors)).toBe('cabinet_0');
+    expect(escortCabinetFor(notFromPlayer, player, guard, anchors)).toBe('cabinet_1');
+    expect(escortCabinetFor(notFromPlayer, player, guard, anchors, new Set(['cabinet_1']))).toBe('cabinet_0');
+    expect(escortCabinetFor(notFromPlayer, player, null, anchors)).toBeNull();
+    expect(escortCabinetFor(() => Infinity, player, guard, anchors)).toBeNull();
+  });
+
+  it('stepEscortWalk: a flight only counts once the guard has been with the player, the clock always runs', () => {
+    // Caught from across the furniture: he goes round it, 7 m off and more.
+    const walk = startEscortWalk(6.4, false);
+    expect(stepEscortWalk(walk, 1, 9, true)).toBe('walking');
+    // Near, but with the furniture still between them.
+    expect(stepEscortWalk(walk, 1, 1.2, false)).toBe('walking');
+    expect(stepEscortWalk(walk, 1, 7, false)).toBe('walking');
+    expect(walk).toEqual({ elapsedS: 3, met: false });
+    expect(stepEscortWalk(walk, 1, 1.6, true)).toBe('walking');
+    expect(stepEscortWalk(walk, 1, 6, false)).toBe('walking');
+    expect(stepEscortWalk(walk, 1, 6.01, false)).toBe('fled');
+    // Never near him: only the time limit.
+    const apart = startEscortWalk(6.4, false);
+    expect(stepEscortWalk(apart, 30, 8, false)).toBe('walking');
+    expect(stepEscortWalk(apart, 0.01, 8, false)).toBe('timeout');
+    // An ordinary catch, and a bust on a guard, start with him there.
+    for (const meters of [1.3, 2]) expect(stepEscortWalk(startEscortWalk(meters, true), 0.1, 6.01, true)).toBe('fled');
   });
 
   it('slotNumber parses a cabinet_N id', () => {

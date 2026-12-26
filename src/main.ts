@@ -148,8 +148,7 @@ import {
   shakedownToast,
   escortCabinetPrompt,
   escortObjectiveText,
-  escortStatus,
-  pickEscortCabinet,
+  escortCabinetFor,
   pickpocketOutcome,
   slotNumber,
   pickpocketPrompt,
@@ -166,6 +165,8 @@ import {
   shakedownBannerText,
   shakedownResultLine,
   stallChangeOutcome,
+  startEscortWalk,
+  stepEscortWalk,
   TapOrHold,
   liveArmedEntry,
   panelTargetFor,
@@ -173,6 +174,7 @@ import {
   sodaSaleToast,
   tamperSuccessToast,
   type ClockOutWarnedAt,
+  type EscortWalk,
   type StealthOverlay,
 } from './stealthFlow';
 import {
@@ -870,7 +872,7 @@ async function bootstrap(): Promise<void> {
     machineId: MachineId;
     /** The cabinet's standing spot, for the HUD bearing arrow. */
     target: { x: number; z: number };
-    elapsed: number;
+    walk: EscortWalk;
     phase: 'walking' | 'playing';
   } | null = null;
   /** `empty`: a spent purse or a lifted key, so the prompt says so and no hold starts. */
@@ -1381,7 +1383,8 @@ async function bootstrap(): Promise<void> {
    * without a job pass, sounds the alarm. `live`: guards run this frame (a shift, in a live mode).
    */
   const checkLockedRooms = (live: boolean): void => {
-    if (!world) return;
+    // Just out of a shakedown without a game: whoever steps in now is dealt with once that is over.
+    if (!world || guards?.catchesHeld()) return;
     const room = lockedRoomAt(world.getPlayerPosition());
     const wasRoom = wasLockedRoom;
     wasLockedRoom = room;
@@ -1901,7 +1904,7 @@ async function bootstrap(): Promise<void> {
    */
   const resolveEscort = (result: MinigameResult, forced: boolean, lead?: string): void => {
     if (!escort) return;
-    const { slotIndex } = escort;
+    const { slotIndex, phase } = escort;
     escort = null;
     settleShakedown(
       slotIndex,
@@ -1912,6 +1915,8 @@ async function bootstrap(): Promise<void> {
     );
     guards?.endEscort();
     guards?.clearPursuit();
+    // No game was played for it: a catch or an alarm must not follow on its heels.
+    if (phase === 'walking') guards?.holdCatches();
   };
 
   /** Lead for a forced end of a playing escort, set only inside forfeitEscort. */
@@ -1931,6 +1936,16 @@ async function bootstrap(): Promise<void> {
     } finally {
       escortForfeitLead = undefined;
     }
+  };
+
+  /** How far the escort is from the player, and whether he could walk straight to them. */
+  const escortGap = (player: { x: number; z: number }): { meters: number; clear: boolean } => {
+    const guard = guards?.getEscortGuard();
+    if (!guard || !world) return { meters: Infinity, clear: false };
+    return {
+      meters: Math.hypot(guard.x - player.x, guard.z - player.z),
+      clear: world.getInteractableManager().canWalk(guard, player),
+    };
   };
 
   /** `guardLift`: a bust lifting from this guard started it, and the toast says so first. */
@@ -1969,29 +1984,33 @@ async function bootstrap(): Promise<void> {
       confiscationToast(returnedCash, returnedTickets, toolsBefore, walletsBefore, contraband),
     );
     if (confiscated) hud.showToast(confiscated, 5000);
-    // The nearest cabinet by the guards' walking distance.
     const playerPos = world.getPlayerPosition();
     const anchors = world.getCabinetAnchors();
-    const slotId = pickEscortCabinet(anchors.map((anchor) => ({
-      slotId: anchor.slotId,
-      distance: guards!.pathDistance(playerPos, anchor.position),
-    })), selectCabinetStatus(state).blockedSlots);
+    const slotId = escortCabinetFor(
+      (from, to) => guards!.pathDistance(from, to),
+      playerPos,
+      guards.escortStart(guardId),
+      anchors,
+      selectCabinetStatus(state).blockedSlots,
+    );
     const anchor = anchors.find((a) => a.slotId === slotId);
     if (!slotId || !anchor) {
       // Nowhere to play: an immediate fail, never a stuck escort.
       settleShakedown(-1, 0, true, true);
       guards.clearPursuit();
+      guards.holdCatches();
       return;
     }
     npcManager?.shooFromCabinet(slotId);
     guards.beginEscort(guardId);
+    const guardGap = escortGap(playerPos);
     escort = {
       guardId,
       slotId,
       slotIndex: slotNumber(slotId),
       machineId: anchor.machineId,
       target: { x: anchor.position.x, z: anchor.position.z },
-      elapsed: 0,
+      walk: startEscortWalk(guardGap.meters, guardGap.clear),
       phase: 'walking',
     };
   };
@@ -2054,6 +2073,7 @@ async function bootstrap(): Promise<void> {
     clockOutWarnedAt = null;
     pickpocketTarget = null;
     guards?.clearPursuit();
+    guards?.releaseCatches();
     resetCrowd();
     unmountActiveMinigame();
     teardownLounge();
@@ -3616,15 +3636,9 @@ async function bootstrap(): Promise<void> {
       // clock running out fails the shakedown.
       escortObjective = null;
       if (escort && escort.phase === 'walking' && mode === 'walking' && state.phase === 'shift') {
-        escort.elapsed += dt;
         const playerPos = world.getPlayerPosition();
-        const escortGuard = guards?.getEscortGuard() ?? null;
-        const status = escortStatus({
-          playerToGuardM: escortGuard
-            ? Math.hypot(escortGuard.x - playerPos.x, escortGuard.z - playerPos.z)
-            : Infinity,
-          elapsedS: escort.elapsed,
-        });
+        const { meters, clear } = escortGap(playerPos);
+        const status = stepEscortWalk(escort.walk, dt, meters, clear);
         if (status === 'fled') {
           resolveEscort({ baseTickets: 0, completedNaturally: false }, true, 'You walked away from Security! ');
         } else if (status === 'timeout') {

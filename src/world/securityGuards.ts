@@ -81,6 +81,8 @@ export const GUARD_STANDOFF_RANGE_M = 6.5;
 export const GUARD_STANDOFF_SECONDS = 4;
 /** Shifting this little on his feet he is still standing there, so a player can't shuffle to put him off. */
 const STAND_SHIFT_M = 0.5;
+/** A shakedown settled without a game is followed by no catch and no trespass alarm for this long. */
+export const FORFEIT_HOLD_SECONDS = 5;
 /** A standing player's eye over their waist. */
 const EYE_OVER_WAIST_M = 0.8;
 /** Closing in on a player he can't walk to, he looks this far ahead at a time. */
@@ -190,6 +192,8 @@ export class SecurityGuardManager {
   private guards: Guard[] = [];
   private caught = false;
   private wasWanted = false;
+  /** Seconds left in which nobody is caught (`holdCatches`). */
+  private catchHold = 0;
   /** The guard escorting a caught player, if any. */
   private escortId: string | null = null;
   /** pathDistance's graph distances from its last `from`; dropped every update and reset. */
@@ -240,6 +244,7 @@ export class SecurityGuardManager {
   reset(shift: number, opts: { tail?: boolean } = {}): void {
     this.caught = false;
     this.wasWanted = false;
+    this.releaseCatches();
     this.escortId = null;
     this.distanceCache = null;
     this.visits.reset();
@@ -445,6 +450,35 @@ export class SecurityGuardManager {
 
   getEscortGuard(): Readonly<Guard> | null {
     return this.escortId === null ? null : this.guards.find(g => g.id === this.escortId) ?? null;
+  }
+
+  /**
+   * Where the guard would set out from with a caught player: where he stands, or, in a pocket he
+   * closed in to that no node sees, where his way out of it ends. Null for no such guard.
+   */
+  escortStart(guardId: string): WaypointXZ | null {
+    const g = this.guards.find(guard => guard.id === guardId);
+    if (!g) return null;
+    const inReach = this.graph.some(node => this.canWalk(g, node));
+    const { x, z } = (inReach ? undefined : this.wayOut(g).pop()) ?? g;
+    return { x, z };
+  }
+
+  /**
+   * After a shakedown settled without a game nobody is caught, and no trespass alarm sounds, for
+   * FORFEIT_HOLD_SECONDS: a player who can't be led off from where he is must not be caught again
+   * every frame. Guards still see and chase him. `reset` ends it too.
+   */
+  holdCatches(): void {
+    this.catchHold = FORFEIT_HOLD_SECONDS;
+  }
+
+  releaseCatches(): void {
+    this.catchHold = 0;
+  }
+
+  catchesHeld(): boolean {
+    return this.catchHold > 0;
   }
 
   /** Back to the guard's own duty: patrol, or following the player for the tail. */
@@ -1008,6 +1042,7 @@ export class SecurityGuardManager {
     const escorting = this.escortId !== null;
     if ((this.caught && !escorting) || dt <= 0) return;
     this.clock += dt;
+    this.catchHold = this.catchHold - dt > 1e-9 ? this.catchHold - dt : 0;
     this.stepVisits(dt);
     for (const g of this.guards) {
       const i = g.slot;
@@ -1071,7 +1106,7 @@ export class SecurityGuardManager {
       }
       this.meshes[i].rotation.y = g.yaw;
       const standing = !escorting && this.stepStand(g, eye, held, dt);
-      if (!escorting && g.mode === 'pursuing' && this.hasCaught(g, eye, standing)) {
+      if (!escorting && !this.catchesHeld() && g.mode === 'pursuing' && this.hasCaught(g, eye, standing)) {
         this.caught = true;
         this.onCatchPlayer(g.id);
         return;

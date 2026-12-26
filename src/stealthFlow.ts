@@ -250,6 +250,40 @@ export function escortStatus(i: { playerToGuardM: number; elapsedS: number }): '
   return 'walking';
 }
 
+/**
+ * The escort is with the player once he has been this near them with a clear way to them: the
+ * distance he follows at, and as much again as a guard may be off when a bust on him starts it.
+ */
+const ESCORT_MET_DISTANCE_M = ESCORT_FOLLOW_DISTANCE_M + 0.5;
+
+/** An escort on its way to the cabinet. */
+export interface EscortWalk {
+  elapsedS: number;
+  /**
+   * The guard has been with the player. Until then nobody walked away from him: he may catch
+   * from 6.5 m off, and has to get round the furniture between them first.
+   */
+  met: boolean;
+}
+
+/** `clear`: the guard could walk straight to the player. */
+const isWith = (playerToGuardM: number, clear: boolean): boolean =>
+  clear && playerToGuardM <= ESCORT_MET_DISTANCE_M;
+
+/** An ordinary catch, at arm's length on open floor, has the guard with the player from the start. */
+export function startEscortWalk(playerToGuardM: number, clear: boolean): EscortWalk {
+  return { elapsedS: 0, met: isWith(playerToGuardM, clear) };
+}
+
+/** One frame of an escort. A flight only counts once the guard has been with the player; the clock always runs. */
+export function stepEscortWalk(
+  walk: EscortWalk, dt: number, playerToGuardM: number, clear: boolean,
+): ReturnType<typeof escortStatus> {
+  walk.elapsedS += dt;
+  walk.met ||= isWith(playerToGuardM, clear);
+  return escortStatus({ playerToGuardM: walk.met ? playerToGuardM : 0, elapsedS: walk.elapsedS });
+}
+
 /** The slot index of a `cabinet_N` id. */
 export function slotNumber(id: MachineSlotInteractableId): number {
   return Number(id.slice('cabinet_'.length));
@@ -269,6 +303,25 @@ export function pickEscortCabinet(
     }
   }
   return best?.slotId ?? null;
+}
+
+type Spot = { x: number; z: number };
+
+/**
+ * The cabinet a caught player has to play: the nearest by the guards' `walkingDistance` from
+ * `player`. A player caught on furniture or in a pocket no guard can walk to reaches none:
+ * then the nearest from `guard`, where the escort sets out.
+ */
+export function escortCabinetFor(
+  walkingDistance: (from: Spot, to: Spot) => number,
+  player: Spot,
+  guard: Spot | null,
+  anchors: readonly { slotId: MachineSlotInteractableId; position: Spot }[],
+  blocked?: ReadonlySet<MachineSlotInteractableId>,
+): MachineSlotInteractableId | null {
+  const nearest = (from: Spot) => pickEscortCabinet(anchors.map(({ slotId, position }) =>
+    ({ slotId, distance: walkingDistance(from, position) })), blocked);
+  return nearest(player) ?? (guard && nearest(guard));
 }
 
 export function escortObjectiveText(gameName: string): string {
