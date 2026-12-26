@@ -5,7 +5,7 @@ import {
   LIQUID_LUCK_PLAYS,
   LOCAL_PLAYER_ID,
 } from '../../src/sim/config';
-import type { GameState } from '../../src/sim/types';
+import type { DrinkId, GameState } from '../../src/sim/types';
 
 function shiftState(overrides: Partial<GameState> = {}): GameState {
   const base = createInitialState();
@@ -17,7 +17,13 @@ describe('Bar sim (100% Cash-only)', () => {
     expect(createInitialBarBuffs()).toEqual({
       espressoActive: false,
       liquidLuckPlaysRemaining: 0,
+      doubleShotActive: false,
+      coldBrewActive: false,
+      loungeLizardEndsAtSeconds: null,
+      highRollerBetsLeft: 0,
+      highRollerBonusCents: { roulette: 0, dice: 0, slots: 0 },
       boughtDrinksThisShift: [],
+      vending: null,
     });
   });
 
@@ -53,6 +59,40 @@ describe('Bar sim (100% Cash-only)', () => {
 
     // Second Liquid Luck in the same shift is rejected
     expect(buyBarDrink(after, LOCAL_PLAYER_ID, 'liquid_luck')).toBe(after);
+  });
+
+  it.each<[DrinkId, number, object]>([
+    ['double_shot', 250, { doubleShotActive: true }],
+    ['cold_brew', 150, { coldBrewActive: true }],
+    ['lounge_lizard', 200, { loungeLizardEndsAtSeconds: 420 }],
+    ['high_roller', 400, { highRollerBetsLeft: 5 }],
+  ])('buys %s once per shift and sets only its own buff', (drinkId, costCents, buff) => {
+    const action = { type: 'BAR_BUY_DRINK', playerId: LOCAL_PLAYER_ID, drinkId } as const;
+    const start = shiftState({ timeRemainingSeconds: 600, tickets: 50 });
+    const after = dispatch(start, action);
+    const player = after.players[LOCAL_PLAYER_ID];
+
+    expect(player.cashCents).toBe(1000 - costCents);
+    expect(player.shiftStats.cashSpentCents).toBe(costCents);
+    expect(player.barBuffs).toEqual({
+      ...createInitialBarBuffs(),
+      ...buff,
+      boughtDrinksThisShift: [drinkId],
+    });
+    expect(after.tickets).toBe(50);
+    expect(dispatch(after, action)).toBe(after);
+  });
+
+  it('a drink leaves the vending soda running', () => {
+    const vending = { soda: 'fizz_rush', endsAtSeconds: 500 } as const;
+    const start = shiftState();
+    start.players[LOCAL_PLAYER_ID] = {
+      ...start.players[LOCAL_PLAYER_ID],
+      barBuffs: { ...createInitialBarBuffs(), vending },
+    };
+    const after = buyBarDrink(start, LOCAL_PLAYER_ID, 'espresso');
+    expect(after.players[LOCAL_PLAYER_ID].barBuffs.espressoActive).toBe(true);
+    expect(after.players[LOCAL_PLAYER_ID].barBuffs.vending).toEqual(vending);
   });
 
   it('allows unlimited House Tap Water for $0 with zero stat buffs', () => {

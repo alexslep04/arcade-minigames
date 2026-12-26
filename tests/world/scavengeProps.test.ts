@@ -3,9 +3,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GLINT_RANGE_METERS, LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, ShiftJob } from '../../src/sim/types';
-import { isScavengeSpotId, isToolSpotId, type InteractableId } from '../../src/world/interactables';
+import { isScavengeSpotId, isSoapDispenserId, isToolSpotId, type InteractableId } from '../../src/world/interactables';
 import { JobProps } from '../../src/world/jobProps';
-import { GLASSES_SETS, SPILL_SPOTS } from '../../src/world/jobSpots';
+import { GLASSES_SETS, SOAP_DISPENSERS, SPILL_SPOTS, TOILET_SPOTS, TRASH_BINS } from '../../src/world/jobSpots';
 import { ScavengeProps } from '../../src/world/scavengeProps';
 import { SCAVENGE_SPOTS } from '../../src/world/scavengeSpots';
 import { createCustomerNavigationGraph, createGuardNavigationGraph, isGuardOpenableDoor, SPAWN_POS } from '../../src/world/scene';
@@ -19,6 +19,8 @@ const CLEAR_M = 0.35;
 const CELL_M = 0.2;
 /** A target further than this from every spot cannot have one in front of it. */
 const NEAR_M = 2.5;
+/** How near a player using a sink stands. */
+const SINK_REACH_M = 1.5;
 
 type Arcade = Awaited<ReturnType<typeof buildArcade>>;
 type Registry = { objects: Map<InteractableId, THREE.Object3D> };
@@ -84,12 +86,16 @@ describe('ScavengeProps in the real arcade', () => {
     mock = createMock2dDocument();
     arcade = await buildArcade();
     stands = reachableStands(arcade);
-    // Spills and glasses share the floor and tables with the spots, so put all of them out.
+    // The job props share the floor, tables, bins and sinks with the spots, so put all of them out.
     const jobs = (type: ShiftJob['type'], count: number) => Array.from({ length: count }, (_, target) =>
       ({ id: `${type}_${target}`, type, target, status: 'open' as const, progress: 0 }));
     new JobProps(arcade.scene, arcade.interactables).sync({
       ...state.jobs,
-      list: [...jobs('clean_spill', SPILL_SPOTS.length), ...jobs('collect_glasses', GLASSES_SETS.length)],
+      list: [
+        ...jobs('clean_spill', SPILL_SPOTS.length), ...jobs('collect_glasses', GLASSES_SETS.length),
+        ...jobs('take_trash', TRASH_BINS.length), ...jobs('refill_soap', SOAP_DISPENSERS.length),
+        ...jobs('unclog_toilet', TOILET_SPOTS.length),
+      ],
     });
     arcade.scene.updateMatrixWorld(true);
 
@@ -146,15 +152,21 @@ describe('ScavengeProps in the real arcade', () => {
     const ids = baseline.map((b) => b.id);
     expect(ids).toEqual(expect.arrayContaining([
       'prize_counter', 'lost_and_found', 'restroom_door', 'glass_1_0', 'glass_2_2',
+      'trash_bin_1', 'trash_bin_5', 'soap_dispenser_0', 'soap_dispenser_2', 'soap_dispenser_4',
     ]));
     expect(ids.some((id) => id.startsWith('cabinet_'))).toBe(true);
     expect(ids.some((id) => id.startsWith('slots_'))).toBe(true);
     for (const { id, target, eyes } of baseline) {
       expect(eyes.length, `${id} has a standing point`).toBeGreaterThan(0);
-      const stolen = eyes.filter((eye) => aimedId(eye, target) !== id);
+      // Seen along the counter from further off, the spot by the sink is in front of the soap.
+      const from = isSoapDispenserId(id)
+        ? eyes.filter((eye) => Math.hypot(eye.x - target.x, eye.z - target.z) < SINK_REACH_M)
+        : eyes;
+      expect(from.length, `${id} has a near standing point`).toBeGreaterThan(0);
+      const stolen = from.filter((eye) => aimedId(eye, target) !== id);
       expect(stolen, id).toEqual([]);
     }
-  });
+  }, 20_000); // thousands of whole-arcade raycasts: a few seconds, more on a busy machine
 
   it('every nav edge stays walkable with all 24 spots registered', () => {
     const { interactables, doors } = arcade;
@@ -234,6 +246,19 @@ describe('ScavengeProps', () => {
     expect(at(1)).toBe(true);
     // An inactive spot never glints, however close.
     expect(at(1, 1)).toBe(false);
+  });
+
+  it('Glow Grape shows glints from 10 m', () => {
+    const { scene, props } = setup();
+    props.sync(withSpots([0]));
+    const at = (metres: number, range?: number) => {
+      const p = glint(scene, 0).getWorldPosition(new THREE.Vector3());
+      props.update(0.016, p.setX(p.x + metres), range);
+      return isShown(glint(scene, 0));
+    };
+    expect(at(8)).toBe(false);
+    expect(at(8, 10)).toBe(true);
+    expect(at(10.05, 10)).toBe(false);
   });
 
   it('pulses by scale alone: faint, additive, and hidden by walls', () => {

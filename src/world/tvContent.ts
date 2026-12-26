@@ -147,7 +147,7 @@ export function buildTvCards(state: GameState, _playerId: PlayerId): TvCard[] {
       lines: [
         `${openJobs} ${openJobs === 1 ? 'JOB' : 'JOBS'} OPEN`,
         'SEE THE JOB BOARD',
-        'TOOLS IN THE MAINTENANCE CLOSET',
+        'TOOLS IN THE MAINTENANCE ROOM',
       ],
       accent: '#ff8c42',
     });

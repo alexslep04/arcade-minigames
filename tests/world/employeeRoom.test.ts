@@ -5,13 +5,13 @@ import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
 import { isDoorInteractableId, isOuterDoorId, type InteractableId } from '../../src/world/interactables';
-import { MAINTENANCE_CLOSET_BOUNDS } from '../../src/world/maintenanceCloset';
+import { MAINTENANCE_ROOM_BOUNDS } from '../../src/world/maintenanceCloset';
 import { createCustomerNavigationGraph, createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
 import { buildArcade, realPhysics } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
 const ROOMS = [
-  { id: 'closet_door', label: 'Closet Door', b: MAINTENANCE_CLOSET_BOUNDS },
+  { id: 'closet_door', label: 'Maintenance Door', b: MAINTENANCE_ROOM_BOUNDS },
   { id: 'employee_door', label: 'Employee Room Door', b: EMPLOYEE_ROOM_BOUNDS },
 ] as const;
 const doorX = (b: { doorXMin: number; doorXMax: number }) => (b.doorXMin + b.doorXMax) / 2;
@@ -50,11 +50,11 @@ const centreOf = (object: THREE.Object3D) => new THREE.Box3().setFromObject(obje
 
 describe('closet and employee room doors (V3C)', () => {
   it('are outer doors, like the restroom entrances and unlike the stalls', () => {
-    for (const id of ['closet_door', 'employee_door', 'restroom_door', 'south_restroom_door']) {
+    for (const id of ['closet_door', 'employee_door', 'employee_restroom_door', 'restroom_door', 'south_restroom_door']) {
       expect(isOuterDoorId(id), id).toBe(true);
       expect(isDoorInteractableId(id as InteractableId), id).toBe(true);
     }
-    for (const id of ['stall_door_0', 'south_stall_door_4', 'employee_locker', 'manager']) {
+    for (const id of ['stall_door_0', 'south_stall_door_4', 'employee_stall_door', 'employee_locker', 'manager']) {
       expect(isOuterDoorId(id), id).toBe(false);
     }
   });
@@ -219,7 +219,7 @@ describe('employee room (V3C)', () => {
 
   it('uses the agreed bounds, beside the closet and East of the wall kept free for V3D', () => {
     expect(b).toEqual({ minX: -14.2, maxX: -9.68, minZ: -27, maxZ: -23, doorXMin: -13.4, doorXMax: -11.9, doorHeight: 2.6 });
-    expect(b.maxX).toBeLessThan(MAINTENANCE_CLOSET_BOUNDS.minX);
+    expect(b.maxX).toBeLessThan(MAINTENANCE_ROOM_BOUNDS.minX);
   });
 
   it('the room has a floor collider at y = -0.05 and solid walls', () => withArcade(async ({ staticBoxes, doors }) => {
@@ -305,7 +305,7 @@ describe('employee room (V3C)', () => {
         return caster.intersectObject(scene, true)[0]?.point.z ?? -Infinity;
       };
       const walls = [b.doorXMin - 0.02, b.doorXMax + 0.02, b.minX - 0.1, -9.34, -9.1,
-        MAINTENANCE_CLOSET_BOUNDS.doorXMin - 0.02, MAINTENANCE_CLOSET_BOUNDS.doorXMax + 0.02];
+        MAINTENANCE_ROOM_BOUNDS.doorXMin - 0.02, MAINTENANCE_ROOM_BOUNDS.doorXMax + 0.02];
       for (const x of walls) {
         for (const y of [0.05, 2.62, 4.9]) expect(surface(x, y), `${x},${y}`).toBeGreaterThan(-23.001);
         expect(staticBoxes.some(s => Math.abs(s.x - x) <= s.hx && Math.abs(s.z - -23.25) <= s.hz &&

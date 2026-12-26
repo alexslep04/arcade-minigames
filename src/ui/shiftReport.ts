@@ -63,9 +63,10 @@ export function ticketCarryRow(report: ShiftReport): { label: 'Tickets carried o
  * A run that ends has no next shift, so it never gets the penalty line.
  */
 export function contrabandReportLines(contraband: ShiftReport['contraband'], runContinues: boolean): string[] {
-  const { skimmerTaken, keysTaken, penaltyNextShift } = contraband;
+  const { skimmerTaken, clippersTaken, keysTaken, penaltyNextShift } = contraband;
   const lines: string[] = [];
   if (skimmerTaken) lines.push('Security confiscated the Skimmer you were holding.');
+  if (clippersTaken) lines.push('Security confiscated the Wire Clippers you were holding.');
   if (keysTaken > 0) lines.push(`Security confiscated ${keysTaken} security room key${keysTaken === 1 ? '' : 's'}.`);
   if (penaltyNextShift && runContinues) lines.push('Next shift: your starting cash is halved and a guard tails you.');
   return lines;

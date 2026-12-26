@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { InteractableManager } from '../../src/world/interactables';
-import { SPILL_SPOTS } from '../../src/world/jobSpots';
+import { JUKEBOX_SPOT, SPILL_SPOTS } from '../../src/world/jobSpots';
 import {
   TOKEN_TAP_BAR_LAYOUT,
   createArcadeNavigationGraph,
@@ -18,7 +18,7 @@ import {
 } from '../../src/world/tokenTapLounge';
 import type { CasinoSeatSpot } from '../../src/world/casinoSeats';
 import { buildArcade, type StaticBox } from './buildArcade';
-import { createMock2dDocument } from './mock2d';
+import { createMock2dDocument, type Mock2dContext } from './mock2d';
 
 interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
 
@@ -271,6 +271,49 @@ describe('Token Tap lounge (V3B2 Task 9)', () => {
           own.forEach(p => interactables.registerOccluder(p));
         }
       }
+    } finally {
+      mock.restore();
+    }
+  });
+
+  it('the broken jukebox is dark with an OUT OF ORDER light, and lights up when fixed', () => {
+    const mock = createMock2dDocument();
+    try {
+      const { lounge, boxes } = buildStandalone();
+      const jukebox = propNamed(lounge, 'lounge_jukebox');
+      expect(jukebox.userData.interactableId).toBe('jukebox');
+      expect([jukebox.position.x, jukebox.position.z]).toEqual([JUKEBOX_SPOT.x, JUKEBOX_SPOT.z]);
+      const [solid] = boxes.filter(b => Math.abs(b.x - JUKEBOX_SPOT.x) < 0.1 && b.z < 3);
+      expect(solid.z + solid.hz).toBeCloseTo(JUKEBOX_SPOT.frontZ, 1);
+
+      const plate = jukebox.getObjectByName('jukebox_out_of_order') as THREE.Mesh;
+      const { width, height } = (plate.geometry as THREE.PlaneGeometry).parameters;
+      expect([width, height, plate.position.y]).toEqual([0.6, 0.3, 1.05]);
+      const glows: THREE.MeshBasicMaterial[] = [];
+      jukebox.traverse(o => {
+        if (o !== plate && o instanceof THREE.Mesh && o.material instanceof THREE.MeshBasicMaterial) glows.push(o.material);
+      });
+      const colours = () => glows.map(m => m.color.getHex());
+      const lit = colours();
+      expect(new Set(lit)).toEqual(new Set([0xff9f1c, 0xff2fa0, 0x00e5ff]));
+      const ctx = ((plate.material as THREE.MeshBasicMaterial).map as THREE.CanvasTexture)
+        .image.getContext('2d') as unknown as Mock2dContext;
+
+      expect(plate.visible).toBe(false);
+      for (let i = 0; i < 3; i++) lounge.setJukeboxBroken(true);
+      expect(plate.visible).toBe(true);
+      for (const m of glows) expect(Math.max(m.color.r, m.color.g, m.color.b)).toBeLessThan(0.05);
+      // On top of the record window it covers.
+      const hit = new THREE.Raycaster(
+        new THREE.Vector3(JUKEBOX_SPOT.x, 1.05, 4), new THREE.Vector3(0, 0, -1)).intersectObject(jukebox, true)[0];
+      expect(hit.object).toBe(plate);
+      lounge.setJukeboxBroken(false);
+      expect(plate.visible).toBe(false);
+      expect(colours()).toEqual(lit);
+      expect(ctx.fillText.mock.calls.map(([text]) => text).join(' ')).toBe('OUT OF ORDER');
+
+      lounge.dispose();
+      expect(jukebox.userData.interactableId).toBeUndefined();
     } finally {
       mock.restore();
     }

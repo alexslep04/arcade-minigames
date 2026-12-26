@@ -29,7 +29,7 @@ import {
   createCustomerNavigationGraph,
   type CabinetAnchor,
 } from '../../src/world/scene';
-import { MAINTENANCE_CLOSET_BOUNDS } from '../../src/world/maintenanceCloset';
+import { MAINTENANCE_ROOM_BOUNDS } from '../../src/world/maintenanceCloset';
 import { STAFF_AREAS, queueReport, reporterDestination, rerouteReporters } from '../../src/reporters';
 import { BAR_SEAT_IDS, TOKEN_TAP_LOUNGE_SEATS, barStoolSeatSpots } from '../../src/world/tokenTapLounge';
 import { createMock2dDocument } from './mock2d';
@@ -925,6 +925,36 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     expect(npc.exitingStallId).toBeNull();
   });
 
+  it('customers never pick the out-of-order stall', async () => {
+    const nodes = graph();
+    let seed = 11;
+    const rng = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const ctx = restroomCtx();
+    ctx.occupancy.setOutOfOrder(['stall_door_3', 'south_stall_door_1']);
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), nodes, [], null, rng);
+    const npc = manager.getAgents()[0];
+    const visited = new Set<string>();
+    let picks = 0;
+    // One customer at a time decides, so every stall visit is a fresh pick.
+    for (let i = 0; i < 20000 && picks < 500; i++) {
+      npc.activity = 'lounging';
+      npc.stateTimer = 0;
+      stepNpcAgent(npc, 0.01, nodes, [], null, undefined, rng, ctx);
+      if (npc.targetStallId === null) continue;
+      picks++;
+      visited.add(npc.targetStallId);
+      ctx.occupancy.release(npc.targetStallId, npc.id);
+      npc.targetStallId = null;
+    }
+    manager.dispose();
+    expect(picks).toBe(500);
+    expect([...visited].sort()).toEqual(
+      ALL_STALL_DOOR_IDS.filter((id) => id !== 'stall_door_3' && id !== 'south_stall_door_1').sort());
+  });
+
   it('random roaming over 500 seeded picks never targets a restroom node, and without a restroom context never visits', () => {
     const nodes = graph();
     let seed = 7;
@@ -1412,7 +1442,7 @@ describe('V3B2 witness reporters (Task 5)', () => {
       expect(manager.startReport(reporter.state.id, dest)).toBe(true);
       // Every leg stays on the lobby side of the North wall.
       for (const point of fullRoute(reporter.state)) {
-        expect(point.z).toBeGreaterThan(MAINTENANCE_CLOSET_BOUNDS.maxZ);
+        expect(point.z).toBeGreaterThan(MAINTENANCE_ROOM_BOUNDS.maxZ);
       }
       const pending = queueReport([], reporter.state.id, 'default', { x: 0, z: 0 });
       for (let i = 0; i < 2000 && !manager.reportWalkDone(reporter.state.id); i++) manager.update(0.1, null);
@@ -1425,7 +1455,7 @@ describe('V3B2 witness reporters (Task 5)', () => {
         rerouteReporters(pending, manager, inside);
       }
       expect(start).not.toHaveBeenCalled();
-      expect(reporter.state.z).toBeGreaterThan(MAINTENANCE_CLOSET_BOUNDS.maxZ);
+      expect(reporter.state.z).toBeGreaterThan(MAINTENANCE_ROOM_BOUNDS.maxZ);
 
       // A guard coming out is followed again.
       const outside = { x: nodes[20].x, z: nodes[20].z };
@@ -1753,6 +1783,21 @@ describe('V3B2 bar visits and 30 customers (Task 9)', () => {
     expect(stool.rig.leftArm!.rotation.x).toBe(stoolArm);
     expect(stool.rig.leftArm!.rotation.x).toBeLessThan(-0.6);
     expect(manager.getCustomers().find(c => c.id === couch.state.id)!.distracted).toBe(true);
+    manager.dispose();
+  });
+
+  it('Lounge Lizard counts lounging customers as distracted', async () => {
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), graph(), [], null, () => 0.5);
+    const { entries } = manager as unknown as { entries: { state: ReturnType<typeof createCustomerNpcState> }[] };
+    const activities = ['lounging', 'roaming', 'playing_machine', 'gambling', 'using_stall'] as const;
+    activities.forEach((activity, i) => { entries[i].state.activity = activity; });
+    const distracted = () => activities.map((_, i) =>
+      manager.getCustomers().find((c) => c.id === entries[i].state.id)!.distracted);
+    expect(distracted()).toEqual([false, false, true, true, false]);
+    manager.setLoungeLizard(true);
+    expect(distracted()).toEqual([true, false, true, true, false]);
+    manager.setLoungeLizard(false);
+    expect(distracted()).toEqual([false, false, true, true, false]);
     manager.dispose();
   });
 

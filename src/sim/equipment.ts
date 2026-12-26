@@ -4,20 +4,66 @@
  * like jobs.ts.
  */
 import { GLASSES_PER_JOB } from './config';
-import type { Action, GameState, HeldItem, PlayerId, PlayerState, StaffState, ToolId } from './types';
+import { isContrabandTool } from './contraband';
+import type {
+  Action,
+  GameState,
+  HeldItem,
+  JobItemKind,
+  JobType,
+  PlayerId,
+  PlayerState,
+  StaffState,
+  ToolId,
+} from './types';
 
-export const TOOL_IDS: readonly ToolId[] = ['cabinetKey', 'toolkit', 'mop', 'skimmer'];
+export const TOOL_IDS: readonly ToolId[] = [
+  'cabinetKey', 'toolkit', 'mop', 'skimmer', 'jukeboxKey', 'plunger', 'wireClippers', 'repairKit',
+];
+
+/** The tools that open a cabinet panel; an Override Card does too. */
+export const PANEL_TOOLS: readonly ToolId[] = ['cabinetKey', 'toolkit', 'skimmer'];
 
 export const TOOL_LABELS: Record<ToolId, string> = {
   cabinetKey: 'Cabinet Key',
   toolkit: 'Toolkit',
   mop: 'Mop',
   skimmer: 'Skimmer',
+  jukeboxKey: 'Jukebox Key',
+  plunger: 'Plunger',
+  wireClippers: 'Wire Clippers',
+  repairKit: 'Repair Kit',
+};
+
+/** The jobs done by carrying an item somewhere. */
+export type ItemJobType = 'take_trash' | 'restock_vending' | 'refill_soap';
+
+export const JOB_ITEM_KIND: Record<ItemJobType, JobItemKind> = {
+  take_trash: 'trash',
+  restock_vending: 'crate',
+  refill_soap: 'soap',
+};
+
+export function isItemJobType(type: JobType): type is ItemJobType {
+  return type in JOB_ITEM_KIND;
+}
+
+export const JOB_ITEM_LABELS: Record<JobItemKind, string> = {
+  trash: 'Trash Bag',
+  crate: 'Drinks Crate',
+  soap: 'Soap Refill',
+};
+
+/** How to get each job item out of your hands. */
+const JOB_ITEM_FIRST: Record<JobItemKind, string> = {
+  trash: 'Dump the trash bag first',
+  crate: 'Deliver the drinks crate first',
+  soap: 'Refill the soap dispenser first',
 };
 
 export const MISSING_EQUIPMENT_FINE_CENTS = 100;
 
-export type GatedAction = 'repair' | 'unjam' | 'skim' | 'pull' | 'boost' | 'wipe' | 'mop';
+export type GatedAction = 'repair' | 'unjam' | 'skim' | 'pull' | 'boost' | 'wipe' | 'mop' | 'jukebox' | 'plunge';
 
 export const REQUIRED_TOOL: Record<GatedAction, ToolId> = {
   repair: 'toolkit',
@@ -27,6 +73,8 @@ export const REQUIRED_TOOL: Record<GatedAction, ToolId> = {
   boost: 'toolkit',
   wipe: 'toolkit',
   mop: 'mop',
+  jukebox: 'jukeboxKey',
+  plunge: 'plunger',
 };
 
 /** The first thing the player lacks for `action`, or null when nothing is missing. */
@@ -40,17 +88,20 @@ export function missingRequirement(staff: StaffState, action: GatedAction): stri
 }
 
 export function canOpenPanel(staff: StaffState): boolean {
-  return (staff.heldTool !== null && staff.heldTool !== 'mop') || staff.overrideCards > 0;
+  return (staff.heldTool !== null && PANEL_TOOLS.includes(staff.heldTool)) || staff.overrideCards > 0;
 }
 
 export function heldItem(state: GameState, playerId: PlayerId): HeldItem | null {
   const staff = state.players[playerId]?.staff;
   if (!staff) return null;
   if (staff.heldTool) return { kind: 'tool', tool: staff.heldTool };
-  const job = state.jobs.list.find(
-    (j) => j.type === 'collect_glasses' && j.status === 'open' && j.progress > 0,
-  );
-  return job ? { kind: 'glasses', jobId: job.id, count: job.progress } : null;
+  const started = state.jobs.list.filter((j) => j.status === 'open' && j.progress > 0);
+  const glasses = started.find((j) => j.type === 'collect_glasses');
+  if (glasses) return { kind: 'glasses', jobId: glasses.id, count: glasses.progress };
+  for (const { type, id } of started) {
+    if (isItemJobType(type)) return { kind: JOB_ITEM_KIND[type], jobId: id };
+  }
+  return null;
 }
 
 /** How to empty your hands, or null when they are already empty. */
@@ -63,7 +114,9 @@ export function handsFullReason(state: GameState, playerId: PlayerId): string | 
       ? 'Finish collecting the glasses first'
       : 'Hand the glasses to the bartender first';
   }
-  return `Put back the ${TOOL_LABELS[item.tool]} first`;
+  return item.kind === 'tool'
+    ? `Put back the ${TOOL_LABELS[item.tool]} first`
+    : JOB_ITEM_FIRST[item.kind];
 }
 
 /** Why a glass of job `jobId` cannot be picked up; more of the set in hand is fine. */
@@ -75,11 +128,12 @@ export function glassBlockedReason(state: GameState, playerId: PlayerId, jobId: 
 
 /**
  * The tools that are off their spots because of this player and fined at shift
- * end. The Skimmer is contraband instead: confiscated from a hand, kept in the
+ * end. Contraband tools are not: they are confiscated from a hand, kept in the
  * locker, never fined.
  */
 export function toolsOut(player: PlayerState): ToolId[] {
-  return [player.staff.heldTool, player.locker.tool].filter((tool) => tool !== null && tool !== 'skimmer');
+  return [player.staff.heldTool, player.locker.tool]
+    .filter((tool): tool is ToolId => tool !== null && !isContrabandTool(tool));
 }
 
 export function returnAllTools(staff: StaffState): StaffState {

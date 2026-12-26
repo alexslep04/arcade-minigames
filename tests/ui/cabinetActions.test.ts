@@ -129,6 +129,17 @@ describe('workTargetFor', () => {
     expect(workTargetFor(s, null)).toBeNull();
   });
 
+  it('the jukebox → jukebox, a clogged toilet → plunge, and nothing without their jobs', () => {
+    const s = shift([['repair_jukebox', 0], ['unclog_toilet', 7]]);
+    expect(workTargetFor(s, 'jukebox')).toEqual({ kind: 'jukebox', jobId: 'job_0' });
+    expect(workTargetFor(s, 'toilet_7')).toEqual({ kind: 'plunge', toilet: 7, jobId: 'job_1' });
+    expect(workTargetFor(s, 'toilet_0')).toBeNull();
+    expect(workTargetFor(shift(), 'jukebox')).toBeNull();
+    // The E jobs are not F's.
+    const items = shift([['take_trash', 0], ['restock_vending', 0], ['refill_soap', 0]]);
+    for (const id of ['trash_bin_0', 'vending_0', 'soap_dispenser_0'] as const) expect(workTargetFor(items, id)).toBeNull();
+  });
+
   it('ignores closed jobs', () => {
     const s = shift([['clean_spill', 4]]);
     const done = { ...s, jobs: { ...s.jobs, list: s.jobs.list.map((j) => ({ ...j, status: 'done' as const })) } };

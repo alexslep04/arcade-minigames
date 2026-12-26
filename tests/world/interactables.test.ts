@@ -2,15 +2,23 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { handsFullReason, heldItem } from '../../src/sim/equipment';
+import { handsFullReason, heldItem, TOOL_IDS } from '../../src/sim/equipment';
 import type { GameState, JobType, ToolId } from '../../src/sim/types';
 import {
   INTERACT_RANGE_OVERRIDES,
   InteractableManager,
   SECURITY_DOOR_LOCKED_PROMPT,
   isOuterDoorId,
+  isSoapDispenserId,
+  isToiletId,
   isToolSpotId,
+  isTrashBinId,
+  parseSoapDispenserId,
+  parseToiletId,
+  parseTrashBinId,
   toolSpotPrompt,
+  type InteractableContext,
+  type InteractableId,
 } from '../../src/world/interactables';
 import { withTool } from '../sim/testHelpers';
 
@@ -197,8 +205,8 @@ describe('tool spot prompts (V3B2)', () => {
     expect(toolSpotPrompt('skimmer', true)).toBe('[E] Return Skimmer');
   });
 
-  it('isToolSpotId recognises the four spots only', () => {
-    for (const tool of ['cabinetKey', 'toolkit', 'mop', 'skimmer']) expect(isToolSpotId(`tool_spot_${tool}`)).toBe(true);
+  it('isToolSpotId recognises the tool spots only', () => {
+    for (const tool of TOOL_IDS) expect(isToolSpotId(`tool_spot_${tool}`)).toBe(true);
     expect(isToolSpotId('tool_spot_wrench')).toBe(false);
     expect(isToolSpotId('job_board')).toBe(false);
   });
@@ -283,6 +291,170 @@ describe('one job item at a time (V3C)', () => {
   });
 });
 
+describe('the maintenance room supplies (V4B)', () => {
+  type SupplyId = 'maintenance_fridge' | 'soap_shelf' | 'garbage_disposal';
+  const aim = (id: SupplyId, state: GameState) => {
+    const mgr = new InteractableManager();
+    mgr.register(id, boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), state, P);
+  };
+  /** A shift with these jobs, the first one's item in hand. */
+  const holding = (specs: Array<[JobType, number]>): GameState =>
+    dispatch(shift(specs), { type: 'JOB_TAKE_ITEM', playerId: P, jobId: 'job_0' });
+
+  it.each([
+    { id: 'maintenance_fridge', job: 'restock_vending', take: '[E] Take Drinks Crate (Job)',
+      carrying: "Drinks Fridge — You're carrying a crate", none: 'Drinks Fridge — No machine needs restocking' },
+    { id: 'soap_shelf', job: 'refill_soap', take: '[E] Take Soap Refill (Job)',
+      carrying: "Soap Shelf — You're carrying a refill", none: 'Soap Shelf — No dispenser needs a refill' },
+  ] as const)('$id follows its jobs and the hands', ({ id, job, take, carrying, none }) => {
+    const refused = (prompt: string) => ({ id, prompt, actionable: false });
+    expect(aim(id, shift([[job, 1]]))).toEqual({ id, prompt: take, actionable: true });
+    expect(aim(id, shift([[job, 1]], 'mop'))).toEqual(refused(`${take} — Put back the Mop first`));
+    expect(aim(id, holding([['take_trash', 0], [job, 1]]))).toEqual(refused(`${take} — Dump the trash bag first`));
+    // An item in hand is said first, even with a second job of the type waiting.
+    expect(aim(id, holding([[job, 1], [job, 2]]))).toEqual(refused(carrying));
+    // Nothing to do beats full hands; a finished job no longer counts.
+    expect(aim(id, shift([]))).toEqual(refused(none));
+    expect(aim(id, shift([], 'mop'))).toEqual(refused(none));
+    const done = dispatch(holding([[job, 1]]), { type: 'JOB_DELIVER_ITEM', playerId: P, jobId: 'job_0' });
+    expect(aim(id, done)).toEqual(refused(none));
+    expect(aim(id, { ...shift([[job, 1]]), phase: 'pre_shift' })).toEqual(refused(''));
+  });
+
+  it('the garbage disposal takes a held trash bag only', () => {
+    const id = 'garbage_disposal';
+    const idle = { id, prompt: 'Garbage Disposal', actionable: false };
+    expect(aim(id, holding([['take_trash', 0]]))).toEqual({ id, prompt: '[E] Dump Trash Bag (Job)', actionable: true });
+    expect(aim(id, shift([['take_trash', 0]]))).toEqual(idle);
+    expect(aim(id, holding([['restock_vending', 0]]))).toEqual(idle);
+    expect(aim(id, shift([], 'mop'))).toEqual(idle);
+    expect(aim(id, { ...holding([['take_trash', 0]]), phase: 'pre_shift' })).toEqual({ id, prompt: '', actionable: false });
+  });
+});
+
+describe('the Fizz-O-Matics and the jukebox (V4B)', () => {
+  const aim = (id: 'vending_1' | 'jukebox', state: GameState) => {
+    const mgr = new InteractableManager();
+    mgr.register(id, boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), state, P);
+  };
+  const withCash = (state: GameState, cashCents: number): GameState =>
+    ({ ...state, players: { ...state.players, [P]: { ...state.players[P], cashCents } } });
+  const preShift = (state: GameState): GameState => ({ ...state, phase: 'pre_shift' });
+
+  it('vending prompts by phase, stock, cash and a carried crate', () => {
+    const id = 'vending_1';
+    const reads = (prompt: string, actionable: boolean) => ({ id, prompt, actionable });
+    const buy = reads('[E] Fizz-O-Matic — $0.50', true);
+    const soldOut = reads('Fizz-O-Matic — SOLD OUT', false);
+    expect(aim(id, preShift(shift([['restock_vending', 1]]))))
+      .toEqual(reads('Fizz-O-Matic — Opens when your shift starts', false));
+    expect(aim(id, withCash(shift([]), 50))).toEqual(buy);
+    expect(aim(id, withCash(shift([]), 49))).toEqual(reads('Fizz-O-Matic — $0.50 (Not enough cash)', false));
+    // Another machine's job leaves this one in stock.
+    expect(aim(id, shift([['restock_vending', 0]]))).toEqual(buy);
+    expect(aim(id, shift([['restock_vending', 1]]))).toEqual(soldOut);
+    expect(aim(id, withCash(shift([['restock_vending', 1]]), 0))).toEqual(soldOut);
+    // A crate taken for any machine restocks this one; another job's item does not.
+    const crate = dispatch(shift([['restock_vending', 0], ['restock_vending', 1]]),
+      { type: 'JOB_TAKE_ITEM', playerId: P, jobId: 'job_0' });
+    expect(aim(id, crate)).toEqual(reads('[E] Restock Fizz-O-Matic (Job)', true));
+    const soap = dispatch(shift([['refill_soap', 0], ['restock_vending', 1]]),
+      { type: 'JOB_TAKE_ITEM', playerId: P, jobId: 'job_0' });
+    expect(aim(id, soap)).toEqual(soldOut);
+  });
+
+  it('jukebox prompts', () => {
+    const id = 'jukebox';
+    const playing = { id, prompt: 'Jukebox — Now Playing', actionable: false };
+    const broken = shift([['repair_jukebox', 0]]);
+    expect(aim(id, shift([]))).toEqual(playing);
+    expect(aim(id, preShift(broken))).toEqual(playing);
+    expect(aim(id, broken))
+      .toEqual({ id, prompt: '[Hold F] Repair Jukebox (Job) — Needs the Jukebox Key', actionable: false });
+    expect(aim(id, shift([['repair_jukebox', 0]], 'toolkit')))
+      .toEqual({ id, prompt: '[Hold F] Repair Jukebox (Job) — Needs the Jukebox Key', actionable: false });
+    const ready = shift([['repair_jukebox', 0]], 'jukeboxKey');
+    expect(aim(id, ready)).toEqual({ id, prompt: '[Hold F] Repair Jukebox (Job)', actionable: true });
+    expect(aim(id, dispatch(ready, { type: 'JOB_COMPLETE', playerId: P, jobId: 'job_0' }))).toEqual(playing);
+  });
+});
+
+describe('trash bins, soap dispensers and toilets (V4B)', () => {
+  const aim = (id: InteractableId, state: GameState, context?: InteractableContext) => {
+    const mgr = new InteractableManager();
+    mgr.register(id, boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), state, P, context);
+  };
+  const take = (state: GameState, jobId = 'job_0') => dispatch(state, { type: 'JOB_TAKE_ITEM', playerId: P, jobId });
+
+  it('parses their ids, only for targets that exist', () => {
+    expect(['trash_bin_0', 'trash_bin_5', 'trash_bin_6', 'trash_bin_05', 'trash_bin_', 'xtrash_bin_1']
+      .map(parseTrashBinId)).toEqual([0, 5, null, null, null, null]);
+    expect(['soap_dispenser_5', 'soap_dispenser_6', 'soap_shelf'].map(parseSoapDispenserId)).toEqual([5, null, null]);
+    expect(['toilet_9', 'toilet_10', 'stall_door_1'].map(parseToiletId)).toEqual([9, null, null]);
+    expect([isTrashBinId('trash_bin_1'), isSoapDispenserId('soap_dispenser_1'), isToiletId('toilet_1')])
+      .toEqual([true, true, true]);
+    expect([isTrashBinId('toilet_1'), isSoapDispenserId('trash_bin_1'), isToiletId('soap_dispenser_1')])
+      .toEqual([false, false, false]);
+  });
+
+  it('bin, dispenser and toilet prompts', () => {
+    const bin = '[Hold E] Pull Trash Bag (Job)';
+    const jobs: Array<[JobType, number]> = [['take_trash', 2], ['refill_soap', 4], ['unclog_toilet', 7], ['take_trash', 3]];
+    const reads = (id: InteractableId, prompt: string, actionable: boolean) => ({ id, prompt, actionable });
+    expect(aim('trash_bin_2', shift(jobs))).toEqual(reads('trash_bin_2', bin, true));
+    expect(aim('trash_bin_2', shift(jobs, 'plunger')))
+      .toEqual(reads('trash_bin_2', `${bin} — Put back the Plunger first`, false));
+    expect(aim('trash_bin_3', take(shift(jobs))))
+      .toEqual(reads('trash_bin_3', `${bin} — Dump the trash bag first`, false));
+
+    const empty = reads('soap_dispenser_4', 'Soap Dispenser — Empty (refills are in the maintenance room)', false);
+    expect(aim('soap_dispenser_4', shift(jobs))).toEqual(empty);
+    expect(aim('soap_dispenser_4', take(shift(jobs)))).toEqual(empty);
+    expect(aim('soap_dispenser_4', take(shift(jobs), 'job_1')))
+      .toEqual(reads('soap_dispenser_4', '[E] Refill Soap (Job)', true));
+
+    const unclog = '[Hold F] Unclog Toilet (Job)';
+    expect(aim('toilet_7', shift(jobs))).toEqual(reads('toilet_7', `${unclog} — Needs the Plunger`, false));
+    expect(aim('toilet_7', shift(jobs, 'mop'))).toEqual(reads('toilet_7', `${unclog} — Needs the Plunger`, false));
+    expect(aim('toilet_7', shift(jobs, 'plunger'))).toEqual(reads('toilet_7', unclog, true));
+
+    for (const id of ['trash_bin_2', 'soap_dispenser_4', 'toilet_7'] as const) {
+      expect(aim(id, { ...shift(jobs, 'plunger'), phase: 'pre_shift' })).toEqual(reads(id, '', false));
+    }
+  });
+
+  it('every held item has an actionable hand-in somewhere', () => {
+    const handIns: Array<[JobType, InteractableId]> = [
+      ['take_trash', 'garbage_disposal'], ['restock_vending', 'vending_3'], ['refill_soap', 'soap_dispenser_3'],
+    ];
+    const ids = handIns.map(([, id]) => id);
+    for (const [type, handIn] of handIns) {
+      const carrying = take(shift([[type, 3]]));
+      expect(heldItem(carrying, P)).not.toBeNull();
+      const open = ids.filter((id) => {
+        const hit = aim(id, carrying);
+        return hit?.actionable && hit.prompt.startsWith('[E]') && hit.prompt.endsWith('(Job)');
+      });
+      expect(open, type).toEqual([handIn]);
+    }
+  });
+
+  it('an out-of-order stall door says so, open or shut, and is not actionable', () => {
+    const id = 'south_stall_door_2';
+    const outOfOrderStalls = new Set([id] as const);
+    const outOfOrder = { id, prompt: 'Stall Door — Out of Order', actionable: false };
+    expect(aim(id, shift([]), { outOfOrderStalls })).toEqual(outOfOrder);
+    expect(aim(id, shift([]), { outOfOrderStalls, doorOpenStates: { [id]: true } })).toEqual(outOfOrder);
+    // Whoever is still inside comes first.
+    expect(aim(id, shift([]), { outOfOrderStalls, lockedDoors: outOfOrderStalls })?.prompt).toBe('Stall Occupied');
+    expect(aim('stall_door_2', shift([]), { outOfOrderStalls })?.prompt).toBe('[E] Open Stall Door');
+    expect(aim(id, shift([]), { outOfOrderStalls: new Set() })?.prompt).toBe('[E] Open Stall Door');
+  });
+});
+
 describe('the Lost & Found bin and the Prize Counter (V3C2)', () => {
   const aim = (id: 'lost_and_found' | 'prize_counter', state: GameState) => {
     const mgr = new InteractableManager();
@@ -348,6 +520,6 @@ describe('the security door (V3C2)', () => {
     const mgr = new InteractableManager();
     mgr.register('closet_door', boxAtOrigin());
     expect(mgr.update(cameraAtOrigin(), shift([]), P, { securityDoorUnlocked: false }))
-      .toEqual({ id: 'closet_door', prompt: '[E] Open Closet Door', actionable: true });
+      .toEqual({ id: 'closet_door', prompt: '[E] Open Maintenance Door', actionable: true });
   });
 });

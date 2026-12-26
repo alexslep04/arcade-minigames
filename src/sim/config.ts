@@ -7,6 +7,7 @@ import type {
   PlayerId,
   ScavengeZone,
   ScratchTierId,
+  SodaId,
   UpgradeId,
 } from './types';
 
@@ -28,6 +29,11 @@ export const JOB_REWARD_CENTS: Record<JobType, number> = {
   clean_spill: 50,
   unjam_claw: 50,
   collect_glasses: 50,
+  take_trash: 50,
+  repair_jukebox: 75,
+  restock_vending: 50,
+  refill_soap: 50,
+  unclog_toilet: 50,
 };
 export const ALL_JOBS_BONUS_CENTS = 100;
 export const ALL_JOBS_BONUS_OVERRIDE_CARDS = 1;
@@ -36,6 +42,15 @@ export const SPILL_SPOT_COUNT = 8;
 export const GLASSES_SET_COUNT = 4;
 export const GLASSES_PER_JOB = 3;
 export const CLAW_MACHINE_COUNT = 3;
+export const TRASH_BIN_COUNT = 6;
+export const JUKEBOX_COUNT = 1;
+export const VENDING_MACHINE_COUNT = 6;
+export const SOAP_DISPENSER_COUNT = 6;
+export const TOILET_COUNT = 10;
+/** Hold times for the odd jobs done on the spot. */
+export const TRASH_PULL_HOLD_SECONDS = 1;
+export const JUKEBOX_REPAIR_HOLD_SECONDS = 3;
+export const UNCLOG_HOLD_SECONDS = 3;
 /** Hold time for each cabinet panel action; repair is the wiring puzzle's limit. */
 export const PANEL_HOLD_SECONDS = {
   repair: 10,
@@ -605,6 +620,42 @@ export const DRINKS: Record<DrinkId, DrinkConfig> = {
     limitPerShift: 1,
     toast: 'Cheers! Your next 3 arcade plays pay +25% bonus tickets.',
   },
+  double_shot: {
+    id: 'double_shot',
+    name: 'Double Shot',
+    costCents: 250,
+    description:
+      'Stamina recovers twice as fast for the rest of the shift.',
+    limitPerShift: 1,
+    toast: 'Two shots, no chaser. Your lungs have filed a complaint with HR.',
+  },
+  cold_brew: {
+    id: 'cold_brew',
+    name: 'Cold Brew',
+    costCents: 150,
+    description:
+      'Hold actions are 15% faster for the rest of the shift.',
+    limitPerShift: 1,
+    toast: 'Cold brew acquired. Your hands are now 15% more efficient.',
+  },
+  lounge_lizard: {
+    id: 'lounge_lizard',
+    name: 'Lounge Lizard',
+    costCents: 200,
+    description:
+      'Customers are distracted twice as often for 3 minutes — easier pickings.',
+    limitPerShift: 1,
+    toast: "Smooth. For the next 3 minutes everybody's attention is somewhere else.",
+  },
+  high_roller: {
+    id: 'high_roller',
+    name: 'High Roller',
+    costCents: 400,
+    description:
+      '+10% casino winnings on your next 5 bets.',
+    limitPerShift: 1,
+    toast: 'High Roller: the house pays you a little extra on your next 5 bets.',
+  },
   tap_water: {
     id: 'tap_water',
     name: 'House Tap Water',
@@ -618,6 +669,30 @@ export const DRINKS: Record<DrinkId, DrinkConfig> = {
 
 export const LIQUID_LUCK_TICKET_MULTIPLIER = 1.25;
 export const LIQUID_LUCK_PLAYS = 3;
+export const DOUBLE_SHOT_REGEN_MULTIPLIER = 2;
+export const COLD_BREW_HOLD_SPEEDUP = 0.15;
+/** How long Lounge Lizard lasts, in shift time. */
+export const LOUNGE_LIZARD_SECONDS = 180;
+export const HIGH_ROLLER_BETS = 5;
+/** Share of a winning bet's profit that High Roller adds. */
+export const HIGH_ROLLER_WINNINGS_BONUS = 0.1;
+
+export const VENDING_PRICE_CENTS = 50;
+/** How long a soda lasts, in shift time. */
+export const SODA_BUFF_SECONDS = 60;
+export const SODAS: Record<SodaId, { name: string; effect: string }> = {
+  fizz_rush: { name: 'Fizz Rush', effect: 'Sprint speed +20%' },
+  steady_cola: { name: 'Steady Cola', effect: 'Pickpocket marker 15% slower' },
+  glow_grape: { name: 'Glow Grape', effect: 'Hidden finds glint from 10 m' },
+  quick_ginger: { name: 'Quick Ginger', effect: 'Hold actions 25% faster' },
+  endless_energy: { name: 'Endless Energy', effect: "Sprinting doesn't drain stamina" },
+  lucky_lime: { name: 'Lucky Lime', effect: 'Your next arcade play pays +10% tickets' },
+};
+export const FIZZ_RUSH_SPRINT_MULTIPLIER = 1.2;
+export const STEADY_COLA_MARKER_SCALE = 0.85;
+export const GLOW_GRAPE_GLINT_RANGE_METERS = 10;
+export const QUICK_GINGER_HOLD_SPEEDUP = 0.25;
+export const LUCKY_LIME_TICKET_MULTIPLIER = 1.1;
 
 export const LOAN_SHARK_CONFIG = {
   loanPresetsCents: [500, 1000, 1500] as readonly number[],

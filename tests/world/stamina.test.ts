@@ -9,6 +9,7 @@ import {
   SPRINT_DRAIN_SECONDS,
   SPRINT_REGEN_SECONDS,
   STAMINA_RESUME_THRESHOLD,
+  NO_STAMINA_MODS,
   createStaminaState,
   stepSprintStamina,
 } from '../../src/world/stamina';
@@ -216,6 +217,35 @@ class MockHudDocument {
   }
 }
 
+describe('soda and drink stamina effects', () => {
+  it('Fizz Rush multiplies sprint speed, with Espresso too', () => {
+    const fizz = { ...NO_STAMINA_MODS, speedMultiplier: 1.2 };
+    expect(stepSprintStamina(createStaminaState(), true, true, 0.1, false, fizz).speedMultiplier).toBeCloseTo(1.2);
+    expect(stepSprintStamina(createStaminaState(), true, true, 0.1, true, fizz).speedMultiplier).toBeCloseTo(1.44);
+    // Walking is not sprinting.
+    expect(stepSprintStamina(createStaminaState(), false, true, 0.1, false, fizz))
+      .toEqual({ canSprint: false, speedMultiplier: 1 });
+  });
+
+  it('Endless Energy sprints without draining; Double Shot recovers twice as fast', () => {
+    const tireless = createStaminaState();
+    for (let i = 0; i < 50; i++) {
+      expect(stepSprintStamina(tireless, true, true, 0.1, false, { ...NO_STAMINA_MODS, drainFree: true }).canSprint)
+        .toBe(true);
+    }
+    expect(tireless).toEqual({ value: 1, exhausted: false });
+
+    const doubleShot = { ...NO_STAMINA_MODS, regenMultiplier: 2 };
+    for (const [espresso, seconds] of [[false, 3], [true, 1.75]] as const) {
+      const spent = { value: 0, exhausted: true };
+      stepSprintStamina(spent, false, false, seconds / 2, espresso, doubleShot);
+      expect(spent.value).toBeCloseTo(0.5, 6);
+      stepSprintStamina(spent, false, false, seconds / 2, espresso, doubleShot);
+      expect(spent.value).toBeCloseTo(1, 6);
+    }
+  });
+});
+
 describe('HudView stamina bar & active buff pills', () => {
   it('renders top stamina bar states (fill, low, espresso, hidden) and bar drink buff pills', () => {
     const doc = new MockHudDocument();
@@ -246,7 +276,10 @@ describe('HudView stamina bar & active buff pills', () => {
       stamina: { value: 0.6, exhausted: false },
       showStamina: true,
       espressoActive: true,
-      liquidLuckPlaysRemaining: 3,
+      buffChips: [
+        { id: 'espresso', text: '☕ ESPRESSO (+20% Sprint)' },
+        { id: 'luck', text: '🍺 LIQUID LUCK (3 plays +25%)' },
+      ],
     });
 
     expect(staminaWrap?.classList.contains('is-hidden')).toBe(false);
@@ -269,7 +302,7 @@ describe('HudView stamina bar & active buff pills', () => {
       stamina: { value: 0.2, exhausted: true },
       showStamina: true,
       espressoActive: false,
-      liquidLuckPlaysRemaining: 0,
+      buffChips: [],
     });
     expect(staminaFill?.style.width).toBe('20.0%');
     expect(staminaFill?.classList.contains('hud-stamina-fill--low')).toBe(true);

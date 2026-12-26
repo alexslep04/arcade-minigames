@@ -11,6 +11,7 @@ import {
   confiscateAtShiftEnd,
   type Contraband,
   createPenalty,
+  isContrabandTool,
   NO_CONTRABAND,
   penaltyStartingCash,
 } from './contraband';
@@ -22,6 +23,8 @@ import {
   resolveBaccaratBet,
 } from './baccarat';
 import { buyBarDrink, createInitialBarBuffs } from './bar';
+import { applyHighRoller, CASINO_SETTLING_ACTIONS, luckyLimePending } from './buffs';
+import { applyVending } from './vending';
 import {
   CASINO_WAR_MIN_BET_CENTS,
   clearCasinoWarTable,
@@ -74,6 +77,7 @@ import {
   HIGH_LOW_DICE_CONFIG,
   LIQUID_LUCK_TICKET_MULTIPLIER,
   LOCAL_PLAYER_ID,
+  LUCKY_LIME_TICKET_MULTIPLIER,
   MACHINES,
   MIN_BLACKJACK_BET_CENTS,
   ROULETTE_CONFIG,
@@ -497,7 +501,7 @@ function settleUnresolvedCasinoWagers(player: PlayerState): PlayerState {
   return next;
 }
 
-/** Every tool goes back to its home spot, except a Skimmer kept in the locker. */
+/** Every tool goes back to its home spot, except contraband kept in the locker. */
 function returnEveryonesItems(players: GameState['players']): GameState['players'] {
   return Object.fromEntries(
     Object.entries(players).map(([id, p]) => [
@@ -505,7 +509,7 @@ function returnEveryonesItems(players: GameState['players']): GameState['players
       {
         ...p,
         staff: returnAllTools(p.staff),
-        locker: { ...p.locker, tool: p.locker.tool === 'skimmer' ? 'skimmer' : null },
+        locker: { ...p.locker, tool: isContrabandTool(p.locker.tool) ? p.locker.tool : null },
       },
     ]),
   );
@@ -602,6 +606,11 @@ export function dispatch(
   action: Action,
   rng: () => number = Math.random,
 ): GameState {
+  const next = reduce(state, action, rng);
+  return CASINO_SETTLING_ACTIONS.has(action.type) ? applyHighRoller(state, next, action) : next;
+}
+
+function reduce(state: GameState, action: Action, rng: () => number): GameState {
   switch (action.type) {
     case 'CLAW_PAY_TICKETS':
     case 'CLAW_WIN_PRIZE':
@@ -631,6 +640,8 @@ export function dispatch(
 
     case 'JOB_COMPLETE':
     case 'JOB_PICK_GLASS':
+    case 'JOB_TAKE_ITEM':
+    case 'JOB_DELIVER_ITEM':
       return applyJob(state, action);
 
     case 'SEARCH_SPOT':
@@ -812,6 +823,7 @@ export function dispatch(
         Math.max(0, (state.teamMachinePlaysThisShift[action.machineId] ?? 1) - 1);
       const useLiquidLuck =
         !forfeited && player.barBuffs.liquidLuckPlaysRemaining > 0;
+      const useLuckyLime = !forfeited && luckyLimePending(player);
       const rawTickets = forfeited
         ? 0
         : calculateTicketPayout(
@@ -821,9 +833,12 @@ export function dispatch(
             action.machineId,
             priorPlays,
           );
-      const luckyTickets = useLiquidLuck
+      const luckTickets = useLiquidLuck
         ? Math.round(rawTickets * LIQUID_LUCK_TICKET_MULTIPLIER)
         : rawTickets;
+      const luckyTickets = useLuckyLime
+        ? Math.round(luckTickets * LUCKY_LIME_TICKET_MULTIPLIER)
+        : luckTickets;
       const boostSlot =
         !forfeited &&
         !active.wasFree &&
@@ -865,15 +880,13 @@ export function dispatch(
         ...player,
         cashCents: player.cashCents + refundCents,
         activeMachine: null,
-        barBuffs: useLiquidLuck
-          ? {
-              ...player.barBuffs,
-              liquidLuckPlaysRemaining: Math.max(
-                0,
-                player.barBuffs.liquidLuckPlaysRemaining - 1,
-              ),
-            }
-          : player.barBuffs,
+        barBuffs: {
+          ...player.barBuffs,
+          liquidLuckPlaysRemaining: useLiquidLuck
+            ? player.barBuffs.liquidLuckPlaysRemaining - 1
+            : player.barBuffs.liquidLuckPlaysRemaining,
+          vending: useLuckyLime ? null : player.barBuffs.vending,
+        },
         shiftStats: {
           ...stats,
           ticketsEarned: stats.ticketsEarned + ticketsAwarded + challengeTickets,
@@ -1248,6 +1261,9 @@ export function dispatch(
 
     case 'BAR_BUY_DRINK':
       return buyBarDrink(state, action.playerId, action.drinkId);
+
+    case 'VEND_BUY':
+      return applyVending(state, action, rng);
 
     default:
       return state;

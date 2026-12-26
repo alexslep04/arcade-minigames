@@ -7,7 +7,7 @@ import { cash, plushieRow, securityKeyLabel, walletLabel } from './inventoryMode
 import { describeHeld } from './toolbarModel';
 
 export interface LockerRow {
-  /** What the row's button moves; null for glasses, which cannot be stored. */
+  /** What the row's button moves; null for glasses and job items, which cannot be stored. */
   item: LockerItem | null;
   label: string;
   /** Why the move is refused, or null when the button works. */
@@ -48,6 +48,7 @@ function pocketRows(
 function storedToolNote(tool: PlayerState['locker']['tool']): string | null {
   if (!tool) return null;
   if (tool === 'skimmer') return 'A stored Skimmer stays here across shifts.';
+  if (tool === 'wireClippers') return 'Stored Wire Clippers stay here across shifts.';
   return `A stored tool still counts as not returned: ${cash(MISSING_EQUIPMENT_FINE_CENTS)} from your next shift's starting cash.`;
 }
 
@@ -69,7 +70,9 @@ export function buildLockerView(state: GameState, playerId: PlayerId): LockerVie
   } else if (held) {
     carrying.unshift({
       item: null,
-      label: `${held.count} ${held.count === 1 ? 'glass' : 'glasses'}`,
+      label: held.kind === 'glasses'
+        ? `${held.count} ${held.count === 1 ? 'glass' : 'glasses'}`
+        : describeHeld(held),
       blocked: lockerBlockedReason(state, playerId, 'store', { kind: 'tool' }),
     });
   }

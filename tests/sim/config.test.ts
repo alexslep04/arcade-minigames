@@ -69,7 +69,25 @@ describe('sim config', () => {
   });
 
   it('defines Cash-only Bar drinks and Loan Shark configs', () => {
-    expect(Object.keys(DRINKS)).toEqual(['espresso', 'liquid_luck', 'tap_water']);
+    expect(Object.keys(DRINKS)).toEqual([
+      'espresso',
+      'liquid_luck',
+      'double_shot',
+      'cold_brew',
+      'lounge_lizard',
+      'high_roller',
+      'tap_water',
+    ]);
+    expect(
+      ([DRINKS.double_shot, DRINKS.cold_brew, DRINKS.lounge_lizard, DRINKS.high_roller]).map(
+        (drink) => [drink.name, drink.costCents, drink.limitPerShift],
+      ),
+    ).toEqual([
+      ['Double Shot', 250, 1],
+      ['Cold Brew', 150, 1],
+      ['Lounge Lizard', 200, 1],
+      ['High Roller', 400, 1],
+    ]);
     expect(DRINKS.espresso.costCents).toBe(200);
     expect(DRINKS.espresso.limitPerShift).toBe(1);
     expect(DRINKS.liquid_luck.costCents).toBe(300);

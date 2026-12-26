@@ -76,8 +76,11 @@ describe('witness reporters (spec 4.4)', () => {
   });
 
   it('a reporter does not walk into any staff room: it follows a guard outside, else waits in the lobby by the nearest one', () => {
-    expect(STAFF_AREAS).toHaveLength(3);
-    const [closet, room, security] = STAFF_AREAS;
+    expect(STAFF_AREAS).toHaveLength(4);
+    const [closet, room, security, bathroom] = STAFF_AREAS;
+    // V4B: a guard in the employee restroom is waited for at the employee room's door.
+    expect(bathroom.waitPoint).toEqual(room.waitPoint);
+    expect(reporterDestination({ x: -20, z: -18 }, [{ x: -14.97, z: -25.8 }])).toEqual(room.waitPoint);
     // V3C2: the security room, its wait point in the lobby before the east-wall door.
     expect(security.waitPoint).toEqual({ x: 11.4, z: -17.5 });
     expect(reporterDestination({ x: 0, z: -18 }, [{ x: 15.3, z: -20 }])).toEqual(security.waitPoint);

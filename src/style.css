@@ -331,6 +331,36 @@ body {
   color: #bbf7d0;
 }
 
+.hud-buff-pill--double-shot {
+  border-color: rgba(251, 146, 60, 0.75);
+  background: rgba(124, 45, 18, 0.55);
+  color: #fed7aa;
+}
+
+.hud-buff-pill--cold-brew {
+  border-color: rgba(125, 211, 252, 0.7);
+  background: rgba(12, 74, 110, 0.55);
+  color: #bae6fd;
+}
+
+.hud-buff-pill--lounge-lizard {
+  border-color: rgba(45, 212, 191, 0.7);
+  background: rgba(19, 78, 74, 0.55);
+  color: #99f6e4;
+}
+
+.hud-buff-pill--high-roller {
+  border-color: rgba(248, 113, 113, 0.7);
+  background: rgba(127, 29, 29, 0.55);
+  color: #fecaca;
+}
+
+.hud-buff-pill--soda {
+  border-color: rgba(232, 121, 249, 0.7);
+  background: rgba(112, 26, 117, 0.55);
+  color: #f5d0fe;
+}
+
 .hud-events-row {
   display: flex;
   flex-wrap: wrap;

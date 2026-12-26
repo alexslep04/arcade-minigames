@@ -1,21 +1,25 @@
 import type { DisguiseId } from './sim/types';
+import { EMPLOYEE_RESTROOM_BOUNDS } from './world/employeeRestroom';
 import { EMPLOYEE_ROOM_BOUNDS } from './world/employeeRoom';
-import { MAINTENANCE_CLOSET_BOUNDS } from './world/maintenanceCloset';
+import { MAINTENANCE_ROOM_BOUNDS } from './world/maintenanceCloset';
 import { SECURITY_DOOR_FRONT, SECURITY_ROOM_BOUNDS } from './world/securityRoom';
 
 type Point = { x: number; z: number };
+
+/** The lobby in front of a North wall staff room's door. */
+const lobbyWaitPoint = (room: { doorXMin: number; doorXMax: number; maxZ: number }): Point =>
+  ({ x: (room.doorXMin + room.doorXMax) / 2, z: room.maxZ + 1.8 });
 
 /** Rooms customers never enter, each with the lobby spot in front of its door where a reporter waits. */
 export const STAFF_AREAS: readonly {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   waitPoint: Point;
 }[] = [
-  ...[MAINTENANCE_CLOSET_BOUNDS, EMPLOYEE_ROOM_BOUNDS].map((bounds) => ({
-    bounds,
-    waitPoint: { x: (bounds.doorXMin + bounds.doorXMax) / 2, z: bounds.maxZ + 1.8 },
-  })),
+  ...[MAINTENANCE_ROOM_BOUNDS, EMPLOYEE_ROOM_BOUNDS].map((bounds) => ({ bounds, waitPoint: lobbyWaitPoint(bounds) })),
   // V3C2: the security room's door is on the lobby's east wall; its guard nav front node.
   { bounds: SECURITY_ROOM_BOUNDS, waitPoint: { ...SECURITY_DOOR_FRONT } },
+  // V4B: the employee restroom is entered through the employee room.
+  { bounds: EMPLOYEE_RESTROOM_BOUNDS, waitPoint: lobbyWaitPoint(EMPLOYEE_ROOM_BOUNDS) },
 ];
 
 /** A reporter this close to where it is headed is waiting there, not walking. */

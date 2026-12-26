@@ -1,7 +1,7 @@
 /**
- * V3B2 controls on a cabinet, claw or spill: the prompt lines under the HUD
- * pill, the job the work key (F) runs on what is aimed at, the panel gate,
- * and what leaving a cabinet game dispatches.
+ * V3B2 controls on a cabinet, claw or other job target: the prompt lines
+ * under the HUD pill, the job the work key (F) runs on what is aimed at, the
+ * panel gate, and what leaving a cabinet game dispatches.
  * Pure: every line is token text (`[E]`, `[Hold G]`) for `formatPrompt`.
  */
 import type { MinigameResult } from './minigames/types';
@@ -9,7 +9,7 @@ import { canOpenPanel, missingRequirement } from './sim/equipment';
 import { JOB_ACTION_LABELS } from './sim/jobs';
 import type { Action, GameState, JobType, MachineId, PlayerId, StaffState } from './sim/types';
 import { panelTargetFor } from './stealthFlow';
-import type { InteractableId } from './world/interactables';
+import { parseToiletId } from './world/interactables';
 
 export interface PromptLine {
   text: string;
@@ -19,7 +19,9 @@ export interface PromptLine {
 export type WorkTarget =
   | { kind: 'repair'; slot: number; jobId: string }
   | { kind: 'unjam'; claw: number; jobId: string }
-  | { kind: 'mop'; spill: number; jobId: string };
+  | { kind: 'mop'; spill: number; jobId: string }
+  | { kind: 'jukebox'; jobId: string }
+  | { kind: 'plunge'; toilet: number; jobId: string };
 
 export const PANEL_NO_ACCESS_TOAST =
   'You need the Cabinet Key, Toolkit, Skimmer or an Override Card.';
@@ -46,7 +48,7 @@ export function cabinetPromptLines(state: GameState, playerId: PlayerId, slot: n
   const lines = [
     line(`${broken ? '[E]' : '[Hold E]'} Open Panel`, canOpenPanel(staff) ? null : 'Needs the Cabinet Key, Toolkit or Skimmer'),
   ];
-  const job = workTargetFor(state, `cabinet_${slot}` as InteractableId);
+  const job = workTargetFor(state, `cabinet_${slot}`);
   if (job?.kind === 'repair') {
     lines.push(line(`[F] ${JOB_ACTION_LABELS[job.kind]}`, missingRequirement(staff, job.kind)));
   }
@@ -62,12 +64,21 @@ function openJobId(state: GameState, type: JobType, target: number): string | nu
 }
 
 /** The open job the work key runs on `hitId`, or null (F does nothing there). */
-export function workTargetFor(state: GameState, hitId: InteractableId | null): WorkTarget | null {
+export function workTargetFor(state: GameState, hitId: string | null): WorkTarget | null {
   if (!hitId) return null;
   const spill = /^spill_(\d+)$/.exec(hitId);
   if (spill) {
     const jobId = openJobId(state, 'clean_spill', Number(spill[1]));
     return jobId ? { kind: 'mop', spill: Number(spill[1]), jobId } : null;
+  }
+  if (hitId === 'jukebox') {
+    const jobId = openJobId(state, 'repair_jukebox', 0);
+    return jobId ? { kind: 'jukebox', jobId } : null;
+  }
+  const toilet = parseToiletId(hitId);
+  if (toilet !== null) {
+    const jobId = openJobId(state, 'unclog_toilet', toilet);
+    return jobId ? { kind: 'plunge', toilet, jobId } : null;
   }
   const target = panelTargetFor(hitId);
   if (!target) return null;

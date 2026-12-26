@@ -256,17 +256,18 @@ describe('seeded runs', () => {
   // Values recorded at 00c6d1d, before scavenging existed. `jobs` and `broken` were
   // re-recorded in V3C2 when the coin box job left the generator. V4A Task 6 re-recorded
   // `slots` and every roll after it for the 48-slot shuffle, which draws 4 more values.
+  // V4B Task 2 re-recorded `jobs` and `broken` for the nine-type job pool (same draws).
   it('leaves the existing seeded rolls unchanged', () => {
     const first = createInitialState(seeded(1234));
     expect(pinned(first)).toEqual({
       ...untouched,
       jobs: {
-        list: [job(0, 'repair', 45), job(1, 'clean_spill', 6), job(2, 'repair', 28), job(3, 'collect_glasses', 0)],
+        list: [job(0, 'repair', 45), job(1, 'collect_glasses', 2), job(2, 'clean_spill', 6), job(3, 'restock_vending', 1)],
         bonusAwarded: false,
         previousRepairSlots: [],
       },
       slots: 'dino_runner crossy_lane target_gallery asteroids space_shooter pac_maze memory_matrix laser_dodge flappy_neon space_shooter air_hockey air_hockey brick_breaker pac_maze brick_breaker snake crossy_lane snake centipede_zap whack_a_mole dino_runner target_gallery pinball_blitz reaction_rush stack_attack flappy_neon pong_blitz stack_attack brick_breaker rhythm_beat pong_blitz snake asteroids missile_command memory_matrix air_hockey reaction_rush rhythm_beat whack_a_mole target_gallery pinball_blitz missile_command whack_a_mole centipede_zap memory_matrix laser_dodge laser_dodge centipede_zap',
-      broken: [28, 45],
+      broken: [45],
       nextBreakdownAtSeconds: 554.4286411022767,
       dailyChallenge: { machineId: 'pong_blitz', targetScore: 90, awarded: false },
     });
@@ -276,9 +277,9 @@ describe('seeded runs', () => {
     expect(pinned(second)).toEqual({
       ...untouched,
       jobs: {
-        list: [job(0, 'unjam_claw', 0), job(1, 'collect_glasses', 3), job(2, 'collect_glasses', 0), job(3, 'unjam_claw', 1)],
+        list: [job(0, 'restock_vending', 0), job(1, 'unclog_toilet', 8), job(2, 'unclog_toilet', 1), job(3, 'repair_jukebox', 0)],
         bonusAwarded: false,
-        previousRepairSlots: [45, 28],
+        previousRepairSlots: [45],
       },
       slots: 'asteroids snake laser_dodge rhythm_beat asteroids pong_blitz rhythm_beat memory_matrix centipede_zap centipede_zap crossy_lane brick_breaker space_shooter laser_dodge centipede_zap flappy_neon air_hockey whack_a_mole stack_attack dino_runner snake pac_maze missile_command pinball_blitz brick_breaker target_gallery memory_matrix target_gallery pac_maze crossy_lane pinball_blitz stack_attack pong_blitz memory_matrix flappy_neon space_shooter reaction_rush brick_breaker dino_runner reaction_rush crossy_lane missile_command air_hockey pinball_blitz whack_a_mole pac_maze pong_blitz asteroids',
       broken: [],

@@ -29,6 +29,16 @@ export const STALL_LOCAL = {
   interiorZ: -0.25,
 } as const;
 
+/** World origin of the South annex root, a quarter turn of the West layout frame. */
+export const SOUTH_ANNEX_ROOT = { x: 9.5, z: -8 } as const;
+
+/** World point on the centre line of stall `k`, `localAlong` metres along its local z. */
+export function stallWorldPoint(k: number, south: boolean, localAlong: number): { x: number; z: number } {
+  const x = STALL_ANCHOR_X + localAlong;
+  const z = STALL_ZS[k];
+  return south ? { x: z + SOUTH_ANNEX_ROOT.x, z: SOUTH_ANNEX_ROOT.z - x } : { x, z };
+}
+
 /** Half thickness of the door collider. */
 const DOOR_HALF_THICKNESS = 0.08;
 

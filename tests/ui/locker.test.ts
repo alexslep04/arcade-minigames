@@ -57,6 +57,14 @@ describe('buildLockerView', () => {
     ]);
   });
 
+  it('shows a held job item by name with no move, only the reason', () => {
+    const s = empty();
+    s.jobs.list = [{ id: 'job_0', type: 'restock_vending', target: 0, status: 'open', progress: 1 }];
+    expect(buildLockerView(s, playerId).carrying).toEqual([
+      { item: null, label: 'Drinks Crate', blocked: 'Deliver the drinks crate first' },
+    ]);
+  });
+
   it('is empty with nothing carried and nothing stored', () => {
     expect(buildLockerView(empty(), playerId)).toEqual({ carrying: [], stored: [], storedToolNote: null, empty: true });
   });
@@ -149,6 +157,14 @@ describe('the locker in V3C2: keys, disguises and the Skimmer', () => {
     const mop = dispatch(withTool(empty(), playerId, 'mop'), { type: 'LOCKER_STORE', playerId, item: { kind: 'tool' } });
     expect(buildLockerView(mop, playerId).storedToolNote)
       .toBe("A stored tool still counts as not returned: $1.00 from your next shift's starting cash.");
+  });
+
+  it('the locker notes stored clippers stay across shifts', () => {
+    const stored = dispatch(withTool(empty(), playerId, 'wireClippers'),
+      { type: 'LOCKER_STORE', playerId, item: { kind: 'tool' } });
+    const view = buildLockerView(stored, playerId);
+    expect(view.stored.map((r) => r.label)).toEqual(['Wire Clippers']);
+    expect(view.storedToolNote).toBe('Stored Wire Clippers stay here across shifts.');
   });
 
   it('the window shows the rows with Store and Take, blocked ones disabled with their reason', () => {

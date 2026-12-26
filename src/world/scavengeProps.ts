@@ -105,8 +105,8 @@ export class ScavengeProps {
     });
   }
 
-  /** Pulses the glints near `eye` and turns them to face it. Allocates nothing. */
-  update(dt: number, eye: THREE.Vector3): void {
+  /** Pulses the glints within `rangeMeters` of `eye` and turns them to face it. Allocates nothing. */
+  update(dt: number, eye: THREE.Vector3, rangeMeters = GLINT_RANGE_METERS): void {
     this.elapsed = (this.elapsed + dt) % PULSE_SECONDS;
     const wave = 0.5 + 0.5 * Math.sin((this.elapsed / PULSE_SECONDS) * Math.PI * 2);
     const scale = PULSE_MIN_SCALE + (1 - PULSE_MIN_SCALE) * wave;
@@ -116,7 +116,7 @@ export class ScavengeProps {
       const dx = eye.x - group.position.x;
       const dy = eye.y - group.position.y - GLINT_LIFT_M;
       const dz = eye.z - group.position.z;
-      glint.visible = dx * dx + dy * dy + dz * dz <= GLINT_RANGE_METERS * GLINT_RANGE_METERS;
+      glint.visible = dx * dx + dy * dy + dz * dz <= rangeMeters * rangeMeters;
       if (!glint.visible) continue;
       glint.scale.setScalar(scale);
       glint.lookAt(eye);

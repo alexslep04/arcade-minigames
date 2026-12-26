@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
 import { CASINO_AREA, RESTROOM_AREAS } from '../../src/world/areas';
+import { EMPLOYEE_RESTROOM_BOUNDS } from '../../src/world/employeeRestroom';
 import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
 import { FENCE_SEAT } from '../../src/world/fenceNpc';
 import { InteractableManager } from '../../src/world/interactables';
-import { MAINTENANCE_CLOSET_BOUNDS } from '../../src/world/maintenanceCloset';
+import { MAINTENANCE_ROOM_BOUNDS } from '../../src/world/maintenanceCloset';
 import { ArcadeWorld } from '../../src/world/scene';
 import {
   CAMERA_LAMP_FLASH_HZ,
@@ -130,8 +131,9 @@ describe('security cameras in the real arcade', () => {
     const rooms: [string, Rect][] = [
       ['west restroom', RESTROOM_AREAS[0]],
       ['south restroom', RESTROOM_AREAS[1]],
-      ['closet', MAINTENANCE_CLOSET_BOUNDS],
+      ['closet', MAINTENANCE_ROOM_BOUNDS],
       ['employee room', EMPLOYEE_ROOM_BOUNDS],
+      ['employee restroom', EMPLOYEE_RESTROOM_BOUNDS],
       ['security room', SECURITY_ROOM_BOUNDS],
     ];
     for (const open of [false, true]) {
@@ -155,8 +157,9 @@ describe('security cameras in the real arcade', () => {
     const areas: [string, Rect][] = [
       ['west restroom', RESTROOM_AREAS[0]],
       ['south restroom', RESTROOM_AREAS[1]],
-      ['closet', MAINTENANCE_CLOSET_BOUNDS],
+      ['closet', MAINTENANCE_ROOM_BOUNDS],
       ['employee room', EMPLOYEE_ROOM_BOUNDS],
+      ['employee restroom', EMPLOYEE_RESTROOM_BOUNDS],
       ['security room', SECURITY_ROOM_BOUNDS],
       ["the spot in front of Dez", { minX: -30.4, maxX: -23.6, minZ: 17.4, maxZ: 19.7 }],
       ["Dez's booth", { minX: FENCE_SEAT.x - 1.5, maxX: FENCE_SEAT.x + 1.5, minZ: 19.7, maxZ: 23 }],

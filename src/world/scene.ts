@@ -6,12 +6,14 @@ import { PlinkoMachine3D } from './plinkoMachine3d';
 import * as THREE from 'three';
 import {
   ALL_MACHINE_IDS,
+  GLINT_RANGE_METERS,
   LOCAL_PLAYER_ID,
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../sim/config';
 import type { GameState, MachineId, ShiftJobsState, StaffState, ToolId } from '../sim/types';
 import type { JobBoardView } from '../ui/jobBoardModel';
 import { JobProps } from './jobProps';
+import { TRASH_BINS } from './jobSpots';
 import { ScavengeProps } from './scavengeProps';
 import { addFenceNpc } from './fenceNpc';
 import { addFrankCorner } from './loanShark';
@@ -82,16 +84,21 @@ import {
 } from './restroomTraffic';
 import { QuotaBoard } from './quotaBoard';
 import { JOB_BOARD_SIZE, JobBoardFace } from './jobBoardFace';
-import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom } from './employeeRoom';
+import {
+  EMPLOYEE_STALL,
+  buildEmployeeRestroom,
+  employeeStallLocal,
+  isInEmployeeRestroom,
+} from './employeeRestroom';
+import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom } from './employeeRoom';
 import { LOST_AND_FOUND_BIN, buildLostAndFound } from './lostAndFound';
 import type { HingedDoor } from './hingedDoor';
 import {
-  MAINTENANCE_CLOSET_BOUNDS,
+  MAINTENANCE_ROOM_BOUNDS,
   ToolSpotItems,
-  buildKeyHook,
-  buildMaintenanceCloset,
+  buildMaintenanceRoom,
 } from './maintenanceCloset';
-import { NORTH_WALL_BACK_Z, type NorthAnnexBounds } from './northAnnex';
+import { NORTH_WALL_BACK_Z, WALL_T, type NorthAnnexBounds } from './northAnnex';
 import {
   SECURITY_DESK_SEAT,
   SECURITY_DOOR_CLOSE_SECONDS,
@@ -110,6 +117,7 @@ import {
   type TokenTapLounge,
 } from './tokenTapLounge';
 import type { LoungeSlide } from './loungeTvContent';
+import { buildVendingMachines, type VendingMachines } from './vendingMachines';
 import type { SeatAnchor } from './seatedTable';
 import {
   DEFAULT_KEY_BINDINGS,
@@ -120,6 +128,7 @@ import {
 import {
   createStaminaState,
   stepSprintStamina,
+  type StaminaMods,
   type StaminaState,
 } from './stamina';
 import { STALL_ANCHOR_X, STALL_LOCAL, STALL_ZS } from './stallLayout';
@@ -242,8 +251,8 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
 /**
  * The guard graph: the arcade graph (0-36) plus each annex's entry and spine
  * (West 37-42, South 43-48), re-indexed from the customer graph with their
- * zone tags, then the staff rooms: closet (49-50), employee room (51-52) and
- * security room (53-55). Stall interiors are left out, so guards never path
+ * zone tags, then the staff rooms: maintenance room (49-50), employee room (51-52),
+ * security room (53-55) and employee restroom (56-57). Stall interiors are left out, so guards never path
  * into a stall.
  */
 export function createGuardNavigationGraph(): WaypointNode[] {
@@ -258,10 +267,10 @@ export function createGuardNavigationGraph(): WaypointNode[] {
     neighbors: node.neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!),
     ...(node.zone ? { zone: node.zone } : {}),
   }));
-  // The staff rooms behind the North wall, closet (49-50) then employee room
+  // The staff rooms behind the North wall, maintenance room (49-50) then employee room
   // (51-52): a lobby node before each door and one inside. Customers never go in.
   const staffRooms = [
-    { room: MAINTENANCE_CLOSET_BOUNDS, lobbyNodes: [0, 1] },
+    { room: MAINTENANCE_ROOM_BOUNDS, lobbyNodes: [0, 1] },
     { room: EMPLOYEE_ROOM_BOUNDS, lobbyNodes: [1] },
   ];
   for (const { room, lobbyNodes } of staffRooms) {
@@ -272,6 +281,7 @@ export function createGuardNavigationGraph(): WaypointNode[] {
     nodes[front].neighbors.push(inside);
     for (const lobby of lobbyNodes) nodes[lobby].neighbors.push(front);
   }
+  const employeeRoomInside = nodes.length - 1;
   // V3C2 security room (53-55): in front of its door on the lobby's east wall,
   // joined to lobby nodes 2 and 4, then just inside, then the desk seat.
   const front = nodes.push({ ...SECURITY_DOOR_FRONT, neighbors: [2, 4] }) - 1;
@@ -280,6 +290,11 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   nodes[front].neighbors.push(inside);
   nodes[inside].neighbors.push(desk);
   for (const lobby of [2, 4]) nodes[lobby].neighbors.push(front);
+  // V4B employee restroom (56-57): in the employee room before its door, then just inside.
+  const bathroomFront = nodes.push({ x: -12.9, z: -25.8, neighbors: [employeeRoomInside] }) - 1;
+  const bathroomInside = nodes.push({ x: -14.97, z: -25.8, neighbors: [bathroomFront] }) - 1;
+  nodes[employeeRoomInside].neighbors.push(bathroomFront);
+  nodes[bathroomFront].neighbors.push(bathroomInside);
   return nodes;
 }
 
@@ -368,8 +383,13 @@ const OUTER_DOORWAYS: Readonly<Record<OuterDoorId,
   { x: number; z: number; staffOnly: boolean; autoCloseSeconds?: number }>> = {
   restroom_door: { x: -31.0, z: -10.5, staffOnly: false },
   south_restroom_door: { x: -1.0, z: 23.0, staffOnly: false },
-  closet_door: { ...northDoorway(MAINTENANCE_CLOSET_BOUNDS), staffOnly: true },
+  closet_door: { ...northDoorway(MAINTENANCE_ROOM_BOUNDS), staffOnly: true },
   employee_door: { ...northDoorway(EMPLOYEE_ROOM_BOUNDS), staffOnly: true },
+  employee_restroom_door: {
+    x: EMPLOYEE_ROOM_BOUNDS.minX - WALL_T / 2,
+    z: (EMPLOYEE_RESTROOM_DOOR.zMin + EMPLOYEE_RESTROOM_DOOR.zMax) / 2,
+    staffOnly: true,
+  },
   security_door: { ...SECURITY_DOORWAY, staffOnly: true, autoCloseSeconds: SECURITY_DOOR_CLOSE_SECONDS },
 };
 
@@ -377,20 +397,23 @@ export interface PlayerStallState {
   insideStall: boolean;
   /** True only while the stall door is shut and its pivot has finished swinging closed. */
   doorClosed: boolean;
-  /** Annex containing the player, whether or not they are in a stall. */
-  restroom: 'west' | 'south' | null;
+  /** Restroom containing the player, whether or not they are in a stall. */
+  restroom: 'west' | 'south' | 'employee' | null;
   /** The stall's door. */
   doorId: DoorInteractableId | null;
 }
 
 export type RestroomZone = 'west_restroom' | 'south_restroom';
+/** The customers' restrooms and the employees' own. */
+export type PlayerRestroomZone = RestroomZone | 'employee_restroom';
 
-/** The restroom annex containing the point (stalls included), else null. */
-export function getPlayerRestroom(pos: { x: number; z: number }): RestroomZone | null {
+/** The restroom containing the point (stalls included), else null. */
+export function getPlayerRestroom(pos: { x: number; z: number }): PlayerRestroomZone | null {
   const inside = (b: { minX: number; maxX: number; minZ: number; maxZ: number }) =>
     pos.x >= b.minX && pos.x <= b.maxX && pos.z >= b.minZ && pos.z <= b.maxZ;
   if (inside(RESTROOM_ANNEX_BOUNDS)) return 'west_restroom';
   if (inside(SOUTH_RESTROOM_ANNEX_BOUNDS)) return 'south_restroom';
+  if (isInEmployeeRestroom(pos)) return 'employee_restroom';
   return null;
 }
 
@@ -734,6 +757,8 @@ interface InteractiveDoorEntry {
   guardOpened: boolean;
   /** Stall doors: occupied by an NPC; toggles are ignored. */
   locked: boolean;
+  /** Stall doors: held open by an unclog job; toggles are ignored. */
+  outOfOrder: boolean;
   outer: boolean;
   /** Staff room doors: whether a body is in the leaf's way where it swings into the room. */
   inSweep?: HingedDoor['inSweep'];
@@ -758,7 +783,33 @@ function registerHingedDoor(doors: Map<DoorInteractableId, InteractiveDoorEntry>
     guardInSwing: false,
     guardOpened: false,
     locked: false,
+    outOfOrder: false,
     outer: true,
+    clearSeconds: 0,
+  });
+}
+
+function registerStallDoor(
+  doors: Map<DoorInteractableId, InteractiveDoorEntry>,
+  id: DoorInteractableId,
+  pivot: THREE.Object3D,
+  collider: RAPIER.Collider,
+): void {
+  doors.set(id, {
+    id,
+    pivot,
+    collider,
+    closedAngle: 0,
+    openAngle: -Math.PI * 0.5, // swings outward, out of the stall
+    currentAngle: 0,
+    isOpen: false,
+    playerOpen: false,
+    npcNear: false,
+    guardInSwing: false,
+    guardOpened: false,
+    locked: false,
+    outOfOrder: false,
+    outer: false,
     clearSeconds: 0,
   });
 }
@@ -860,6 +911,7 @@ interface PopulateResult {
   /** Spec 4.8: the 4 bar stools then the 4 lounge couch seats. */
   barSeatSpots: CasinoSeatSpot[];
   lounge: TokenTapLounge;
+  vendingMachines: VendingMachines;
   jobBoardFace: JobBoardFace;
   toolSpots: ToolSpotItems;
   /** The security room's 8 monitor screens, security_monitor_0..7. */
@@ -910,6 +962,7 @@ export class ArcadeWorld {
   private readonly casinoSeatSpots: CasinoSeatSpot[];
   private readonly barSeatSpots: CasinoSeatSpot[];
   private readonly lounge: TokenTapLounge;
+  private readonly vendingMachines: VendingMachines;
   private readonly jobBoardFace: JobBoardFace;
   private readonly toolSpots: ToolSpotItems;
   private readonly securityMonitors: THREE.Mesh[];
@@ -983,6 +1036,7 @@ export class ArcadeWorld {
     this.casinoSeatSpots = populated.casinoSeatSpots;
     this.barSeatSpots = populated.barSeatSpots;
     this.lounge = populated.lounge;
+    this.vendingMachines = populated.vendingMachines;
     this.jobBoardFace = populated.jobBoardFace;
     this.toolSpots = populated.toolSpots;
     this.securityMonitors = populated.securityMonitors;
@@ -1124,12 +1178,12 @@ export class ArcadeWorld {
     });
 
     // North wall x ∈ [-31, 17], split around the employee room and maintenance
-    // closet doorways (a lintel above each) into their exterior annexes.
-    const northDoorways = [EMPLOYEE_ROOM_BOUNDS, MAINTENANCE_CLOSET_BOUNDS]; // West to East
+    // room doorways (a lintel above each) into their exterior annexes.
+    const northDoorways = [EMPLOYEE_ROOM_BOUNDS, MAINTENANCE_ROOM_BOUNDS]; // West to East
     const northSegments = [
       [-31, EMPLOYEE_ROOM_BOUNDS.doorXMin],
-      [EMPLOYEE_ROOM_BOUNDS.doorXMax, MAINTENANCE_CLOSET_BOUNDS.doorXMin],
-      [MAINTENANCE_CLOSET_BOUNDS.doorXMax, 17],
+      [EMPLOYEE_ROOM_BOUNDS.doorXMax, MAINTENANCE_ROOM_BOUNDS.doorXMin],
+      [MAINTENANCE_ROOM_BOUNDS.doorXMax, 17],
     ];
     const northPanel = (left: number, right: number, base: number) => {
       const panel = new THREE.Mesh(new THREE.PlaneGeometry(right - left, ROOM_HEIGHT - base), wallMat);
@@ -1835,6 +1889,7 @@ export class ArcadeWorld {
       guardInSwing: false,
       guardOpened: false,
       locked: false,
+      outOfOrder: false,
       outer: true,
       clearSeconds: 0,
     });
@@ -2282,22 +2337,7 @@ export class ArcadeWorld {
           1.1,
           0.56,
         );
-        doors.set(doorId, {
-          id: doorId,
-          pivot: doorPivot,
-          collider: doorCollider,
-          closedAngle: 0,
-          openAngle: -Math.PI * 0.5, // swings outward into +X corridor without colliding with neighbors
-          currentAngle: 0,
-          isOpen: false,
-          playerOpen: false,
-          npcNear: false,
-          guardInSwing: false,
-          guardOpened: false,
-          locked: false,
-          outer: false,
-          clearSeconds: 0,
-        });
+        registerStallDoor(doors, doorId, doorPivot, doorCollider);
       }
     }
 
@@ -2442,10 +2482,9 @@ export class ArcadeWorld {
     physics.addStaticBox(managerX, boardY, boardZ,
       JOB_BOARD_SIZE.width / 2, JOB_BOARD_SIZE.height / 2, JOB_BOARD_SIZE.depth / 2);
 
-    // Cabinet Key hook post on the customer side of the front counter's West end.
+    // The staff rooms, and the tools' home spots in them.
     const toolSpots = new ToolSpotItems();
-    buildKeyHook(scene, physics, interactables, toolSpots, mbMinX + 0.25, mbMinZ - counterT / 2 - 0.27);
-    registerHingedDoor(doors, buildMaintenanceCloset(scene, physics, interactables, toolSpots));
+    registerHingedDoor(doors, buildMaintenanceRoom(scene, physics, interactables, toolSpots));
     registerHingedDoor(doors, buildEmployeeRoom(scene, physics, interactables));
     const securityRoom = buildSecurityRoom(scene, physics, interactables, toolSpots);
     registerHingedDoor(doors, securityRoom.door);
@@ -2729,23 +2768,8 @@ export class ArcadeWorld {
       scene.add(strip);
     }
 
-    // 6 Decorative Vending Machines (West Wing & South Lounge)
-    const vendingPlacements: Array<{ x: number; z: number; rotY: number }> = [
-      { x: -30.2, z: -18.2, rotY: Math.PI / 2 },
-      { x: -30.2, z: -16.6, rotY: Math.PI / 2 },
-      { x: -30.2, z: -3.6, rotY: Math.PI / 2 },
-      { x: -30.2, z: -2.0, rotY: Math.PI / 2 },
-      { x: 12.1, z: 16.0, rotY: -Math.PI / 2 },
-      { x: 12.1, z: 17.8, rotY: -Math.PI / 2 },
-    ];
-    for (const vp of vendingPlacements) {
-      const vm = await assets.instantiate('vending_machine');
-      vm.position.set(vp.x, 0, vp.z);
-      vm.rotation.y = vp.rotY;
-      scene.add(vm);
-      interactables.registerOccluder(vm);
-      physics.addStaticBox(vp.x, 1.0, vp.z, 0.46, 1.0, 0.5);
-    }
+    // The 6 Fizz-O-Matics (West Wing & South Lounge)
+    const vendingMachines = await buildVendingMachines(scene, physics, interactables, assets);
 
     // 2 Waiting Benches (North Grand Lobby East & West Wing)
     const benchPlacements: Array<{ x: number; z: number; rotY: number }> = [
@@ -2899,20 +2923,12 @@ export class ArcadeWorld {
     }
 
     // 6 Trash Bins
-    const trashPositions: Array<[number, number]> = [
-      [-4.2, -21.8],
-      [-29.8, -14.8],
-      [12.2, -11.5],
-      [-14.2, 3.2],
-      [-14.2, 14.8],
-      [18.2, -11.5],
-    ];
-    for (const [tx, tz] of trashPositions) {
+    for (const { x, z } of TRASH_BINS) {
       const bin = await assets.instantiate('trash_bin');
-      bin.position.set(tx, 0, tz);
+      bin.position.set(x, 0, z);
       scene.add(bin);
       interactables.registerOccluder(bin);
-      physics.addStaticBox(tx, 0.4, tz, 0.24, 0.4, 0.24);
+      physics.addStaticBox(x, 0.4, z, 0.24, 0.4, 0.24);
     }
 
     // ========================================================================
@@ -3214,6 +3230,10 @@ export class ArcadeWorld {
     // ========================================================================
     await ArcadeWorld.populateStalls(scene, physics, interactables, doors, assets, false);
     await ArcadeWorld.populateStalls(scene, physics, interactables, doors, assets, true);
+    // V4B: the employee restroom's own stall, which customers never use.
+    const employeeRestroom = await buildEmployeeRestroom(scene, physics, interactables, assets);
+    registerHingedDoor(doors, employeeRestroom.door);
+    registerStallDoor(doors, 'employee_stall_door', employeeRestroom.stall.pivot, employeeRestroom.stall.collider);
 
     // ========================================================================
     // 6. Collision-Free Navigation Graph & Room Waypoints for Customer NPCs
@@ -3267,6 +3287,7 @@ export class ArcadeWorld {
       casinoSeatSpots,
       barSeatSpots,
       lounge,
+      vendingMachines,
       jobBoardFace,
       toolSpots,
       securityMonitors: securityRoom.monitorScreens,
@@ -3319,15 +3340,25 @@ export class ArcadeWorld {
     this.brokenScreens = broken;
   }
 
-  /** Spill decals and glasses for the open jobs; cheap to call every frame. */
+  /** Spills, glasses and marked bins, dispensers and toilets for the open jobs; cheap to call every frame. */
   setJobProps(jobs: ShiftJobsState): void {
     this.jobProps.sync(jobs);
   }
 
+  /** The SOLD OUT cards on the Fizz-O-Matics, by machine index; cheap to call every frame. */
+  setVendingSoldOut(soldOut: readonly boolean[]): void {
+    this.vendingMachines.setSoldOut(soldOut);
+  }
+
+  /** The jukebox's broken look; cheap to call every frame. */
+  setJukeboxBroken(broken: boolean): void {
+    this.lounge.setJukeboxBroken(broken);
+  }
+
   /** Shows the searchable hiding spots and animates the glints near the camera; call every frame. */
-  updateScavengeSpots(dt: number, state: GameState): void {
+  updateScavengeSpots(dt: number, state: GameState, glintRangeMeters = GLINT_RANGE_METERS): void {
     this.scavengeProps.sync(state);
-    this.scavengeProps.update(dt, this.camera.position);
+    this.scavengeProps.update(dt, this.camera.position, glintRangeMeters);
   }
 
   /** Redraws the wall job board's face when the view's lines or bonus changed. */
@@ -3592,7 +3623,7 @@ export class ArcadeWorld {
   toggleDoor(id: DoorInteractableId): boolean {
     const entry = this.doors.get(id);
     if (!entry) return false;
-    if (entry.locked) return entry.isOpen;
+    if (entry.locked || entry.outOfOrder) return entry.isOpen;
     if (entry.outer) {
       // The player asks for the opposite of what they see. A customer walking
       // through, or the player standing in the swing, may still hold it open;
@@ -3630,7 +3661,7 @@ export class ArcadeWorld {
   }
 
   /**
-   * A new shift or a restart shuts the closet, employee room and security room,
+   * A new shift or a restart shuts the maintenance room, employee room, employee restroom and security room,
    * whoever was holding them. The player is back at spawn, so no swing needs to
    * be waited out.
    */
@@ -3655,6 +3686,19 @@ export class ArcadeWorld {
   }
 
   /**
+   * Holds the doors of the stalls being unclogged open; one a customer is still
+   * using opens after they leave. Cheap to call every frame.
+   */
+  setOutOfOrderStalls(ids: readonly StallDoorId[]): void {
+    for (const id of ALL_STALL_DOOR_IDS) {
+      const entry = this.doors.get(id);
+      if (!entry) continue;
+      entry.outOfOrder = ids.includes(id);
+      if (entry.outOfOrder && !entry.locked && !entry.isOpen) this.setStallDoorState(id, true, false);
+    }
+  }
+
+  /**
    * A doorway the player may need (the tail never stands in one): where a body
    * keeps an outer door from closing (near its doorway or in a staff door's
    * swing), or right in front of a stall door.
@@ -3663,10 +3707,11 @@ export class ArcadeWorld {
     for (const entry of this.doors.values()) {
       if (entry.outer && isInOuterDoorSwing(entry, point)) return true;
     }
-    return ALL_STALL_DOOR_IDS.some((id) => {
-      const center = this.getStallDoorCenter(id);
-      return Math.hypot(point.x - center.x, point.z - center.z) <= STALL_DOOR_PLAYER_CLEAR_M;
-    });
+    const stallDoors = [
+      ...ALL_STALL_DOOR_IDS.map((id) => this.getStallDoorCenter(id)),
+      { x: EMPLOYEE_STALL.anchorX, z: EMPLOYEE_STALL.anchorZ + STALL_LOCAL.doorZ },
+    ];
+    return stallDoors.some(({ x, z }) => Math.hypot(point.x - x, point.z - z) <= STALL_DOOR_PLAYER_CLEAR_M);
   }
 
   /** Logical door state (the leaf may still be swinging). */
@@ -3757,27 +3802,34 @@ export class ArcadeWorld {
     }
   }
 
-  getPlayerRestroom(pos: { x: number; z: number }): RestroomZone | null {
+  getPlayerRestroom(pos: { x: number; z: number }): PlayerRestroomZone | null {
     return getPlayerRestroom(pos);
   }
 
   getPlayerStallState(pos: { x: number; z: number }): PlayerStallState {
     const zone = getPlayerRestroom(pos);
     if (!zone) return { insideStall: false, doorClosed: false, restroom: null, doorId: null };
-    const annex = zone === 'west_restroom'
-      ? { restroom: 'west' as const, south: false }
-      : { restroom: 'south' as const, south: true };
     // Stall interior runs from the back wall to the closed door plane, between partitions.
-    const local = toAnnexLayout(pos.x, pos.z, annex.south);
-    const stallIdx = STALL_ZS.findIndex(sz => Math.abs(local.z - sz) <= 0.6);
-    const inside = stallIdx >= 0 && local.x >= STALL_ANCHOR_X + STALL_LOCAL.backWallZ &&
-      local.x <= STALL_ANCHOR_X + STALL_LOCAL.doorZ;
-    if (!inside) return { insideStall: false, doorClosed: false, restroom: annex.restroom, doorId: null };
-    const doorId = `${annex.south ? 'south_' : ''}stall_door_${stallIdx}` as DoorInteractableId;
+    const insideStall = (along: number, across: number) => Math.abs(across) <= 0.6 &&
+      along >= STALL_LOCAL.backWallZ && along <= STALL_LOCAL.doorZ;
+    let restroom: PlayerStallState['restroom'];
+    let doorId: DoorInteractableId | null = null;
+    if (zone === 'employee_restroom') {
+      restroom = 'employee';
+      const { along, across } = employeeStallLocal(pos);
+      if (insideStall(along, across)) doorId = 'employee_stall_door';
+    } else {
+      const south = zone === 'south_restroom';
+      restroom = south ? 'south' : 'west';
+      const local = toAnnexLayout(pos.x, pos.z, south);
+      const stallIdx = STALL_ZS.findIndex(sz => insideStall(local.x - STALL_ANCHOR_X, local.z - sz));
+      if (stallIdx >= 0) doorId = `${south ? 'south_' : ''}stall_door_${stallIdx}` as DoorInteractableId;
+    }
+    if (!doorId) return { insideStall: false, doorClosed: false, restroom, doorId: null };
     const door = this.doors.get(doorId);
     const doorClosed = !!door && !door.isOpen &&
       Math.abs(door.currentAngle - door.closedAngle) < 0.01;
-    return { insideStall: true, doorClosed, restroom: annex.restroom, doorId };
+    return { insideStall: true, doorClosed, restroom, doorId };
   }
 
   getDoorOpenStates(): Readonly<Record<DoorInteractableId, boolean>> {
@@ -3786,6 +3838,8 @@ export class ArcadeWorld {
       south_restroom_door: this.doors.get('south_restroom_door')?.isOpen ?? false,
       closet_door: this.doors.get('closet_door')?.isOpen ?? false,
       employee_door: this.doors.get('employee_door')?.isOpen ?? false,
+      employee_restroom_door: this.doors.get('employee_restroom_door')?.isOpen ?? false,
+      employee_stall_door: this.doors.get('employee_stall_door')?.isOpen ?? false,
       security_door: this.doors.get('security_door')?.isOpen ?? false,
       south_stall_door_0: this.doors.get('south_stall_door_0')?.isOpen ?? false,
       south_stall_door_1: this.doors.get('south_stall_door_1')?.isOpen ?? false,
@@ -3869,13 +3923,13 @@ export class ArcadeWorld {
     dt: number,
     state: GameState,
     context?: InteractableContext,
-    options?: { espressoActive?: boolean; paused?: boolean },
+    options?: { espressoActive?: boolean; paused?: boolean; stamina?: StaminaMods },
   ): InteractableHit | null {
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
 
     if (!options?.paused) {
       if (this.inputEnabled && !this.cameraOverride) {
-        this.updateMovement(clampedDt, options?.espressoActive);
+        this.updateMovement(clampedDt, options?.espressoActive, options?.stamina);
       } else {
         stepSprintStamina(
           this.stamina,
@@ -3883,6 +3937,7 @@ export class ArcadeWorld {
           false,
           clampedDt,
           options?.espressoActive,
+          options?.stamina,
         );
       }
       this.diceTable?.update(clampedDt);
@@ -3951,6 +4006,7 @@ export class ArcadeWorld {
     this.scavengeProps.dispose();
     this.jobBoardFace.dispose();
     this.lounge.dispose();
+    this.vendingMachines.dispose();
     this.casinoFurnishing.dispose();
     // Before the scene sweep: the feeds hand the screens back their own materials.
     this.securityFeeds.dispose();
@@ -3975,7 +4031,7 @@ export class ArcadeWorld {
     return this.keys.has(normalizeCode(this.keyBindings[action]));
   }
 
-  private updateMovement(dt: number, espressoActive?: boolean): void {
+  private updateMovement(dt: number, espressoActive?: boolean, stamina?: StaminaMods): void {
     let forwardInput = 0;
     let rightInput = 0;
 
@@ -3997,6 +4053,7 @@ export class ArcadeWorld {
       isHorizontalMoving,
       dt,
       espressoActive,
+      stamina,
     );
 
     if (!isHorizontalMoving && this.grounded && this.verticalVelocity === 0) {

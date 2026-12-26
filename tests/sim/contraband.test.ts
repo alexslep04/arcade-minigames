@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { getShiftSchedule, GUARD_KEY_ZONE_PERCENT, LOCAL_PLAYER_ID } from '../../src/sim/config';
 import {
   carriesContraband,
+  CONTRABAND_TOOLS,
   hasValidSecurityKey,
+  isContrabandTool,
   isKeyValid,
   NO_CONTRABAND,
   penaltyStartingCash,
 } from '../../src/sim/contraband';
 import { guardKeyZones } from '../../src/sim/crime';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { toolsOut } from '../../src/sim/equipment';
+import { TOOL_IDS, toolsOut } from '../../src/sim/equipment';
 import { advanceShiftLoan } from '../../src/sim/loanShark';
 import type { GameState, PlayerState, ToolId } from '../../src/sim/types';
 import { withTool } from './testHelpers';
@@ -169,7 +171,7 @@ describe('contraband', () => {
       expect(ended.lastReport?.unreturnedTools).toEqual([]);
       expect(ended.lastReport?.equipmentFineCents).toBe(0);
       expect(me(ended).nextShiftDeductionCents).toBe(0);
-      expect(ended.lastReport?.contraband).toEqual({ skimmerTaken: true, keysTaken: 0, penaltyNextShift: true });
+      expect(ended.lastReport?.contraband).toEqual({ skimmerTaken: true, clippersTaken: false, keysTaken: 0, penaltyNextShift: true });
       expect(pending(ended)).toBe(true);
     }
     const lost = fired(hold(shift(), 'skimmer'));
@@ -202,17 +204,68 @@ describe('contraband', () => {
     expect(me(clean).nextShiftDeductionCents).toBe(0);
   });
 
+  it('wire clippers are contraband like the Skimmer', () => {
+    expect(CONTRABAND_TOOLS).toEqual(['skimmer', 'wireClippers']);
+    expect(TOOL_IDS.filter(isContrabandTool)).toEqual(['skimmer', 'wireClippers']);
+    expect(isContrabandTool(null)).toBe(false);
+
+    // In hand, at a passed and at a fired shift end: confiscated, no fine, penalty.
+    const holding = hold(shift(), 'wireClippers');
+    expect(carriesContraband(me(holding))).toBe(true);
+    for (const [end, phase] of [[clockOut, 'report'], [fired, 'fired']] as const) {
+      const ended = end(holding);
+      expect(ended.phase).toBe(phase);
+      expect(me(ended).staff.heldTool).toBeNull();
+      expect(ended.lastReport?.contraband)
+        .toEqual({ skimmerTaken: false, clippersTaken: true, keysTaken: 0, penaltyNextShift: true });
+      expect(ended.lastReport?.unreturnedTools).toEqual([]);
+      expect(ended.lastReport?.equipmentFineCents).toBe(0);
+      expect(me(ended).nextShiftDeductionCents).toBe(0);
+      expect(pending(ended)).toBe(true);
+    }
+
+    // In the locker: kept, no fine, no penalty.
+    const stored = storeTool(holding);
+    expect(carriesContraband(me(stored))).toBe(false);
+    for (const end of [clockOut, fired]) {
+      const ended = end(stored);
+      expect(me(ended).locker.tool).toBe('wireClippers');
+      expect(ended.lastReport?.contraband).toEqual(NO_CONTRABAND);
+      expect(me(ended).nextShiftDeductionCents).toBe(0);
+      expect(pending(ended)).toBe(false);
+    }
+    const next = nextShift(clockOut(stored));
+    expect(me(next).locker.tool).toBe('wireClippers');
+    expect(me(startShift(next)).locker.tool).toBe('wireClippers');
+
+    // On the rack: nothing.
+    const clean = clockOut(shift());
+    expect(clean.lastReport?.contraband).toEqual(NO_CONTRABAND);
+    expect(pending(clean)).toBe(false);
+
+    // A shakedown sends them back to the rack, free to take again, and sets the penalty.
+    const taken = caught(holding);
+    expect(me(taken).crime.shakedownActive).toBe(true);
+    expect(me(taken).staff.heldTool).toBeNull();
+    expect(pending(taken)).toBe(true);
+    expect(me(hold(settle(taken), 'wireClippers')).staff.heldTool).toBe('wireClippers');
+    // Stored ones are left alone.
+    const spared = caught(stored);
+    expect(me(spared).locker.tool).toBe('wireClippers');
+    expect(pending(spared)).toBe(false);
+  });
+
   it('pocket keys are confiscated at shift end with no penalty; locker keys stay', () => {
     const ended = clockOut(withKeys(shift(), [1, 1], [1, 0]));
     expect(me(ended).pockets.securityKeys).toEqual([]);
     expect(me(ended).locker.securityKeys).toEqual([{ shift: 1 }, { shift: 0 }]);
-    expect(ended.lastReport?.contraband).toEqual({ skimmerTaken: false, keysTaken: 2, penaltyNextShift: false });
+    expect(ended.lastReport?.contraband).toEqual({ skimmerTaken: false, clippersTaken: false, keysTaken: 2, penaltyNextShift: false });
     expect(pending(ended)).toBe(false);
     expect(me(nextShift(ended)).locker.securityKeys).toEqual([{ shift: 1 }, { shift: 0 }]);
 
     const lost = fired(withKeys(shift(), [1]));
     expect(me(lost).pockets.securityKeys).toEqual([]);
-    expect(lost.lastReport?.contraband).toEqual({ skimmerTaken: false, keysTaken: 1, penaltyNextShift: false });
+    expect(lost.lastReport?.contraband).toEqual({ skimmerTaken: false, clippersTaken: false, keysTaken: 1, penaltyNextShift: false });
   });
 });
 
@@ -253,7 +306,7 @@ describe('the next-shift penalty', () => {
     expect(pending(s)).toBe(true);
     s = hold(settle(s), 'skimmer');
     const done = clockOut(patch(s, { cashCents: 3000 }));
-    expect(done.lastReport?.contraband).toEqual({ skimmerTaken: true, keysTaken: 0, penaltyNextShift: true });
+    expect(done.lastReport?.contraband).toEqual({ skimmerTaken: true, clippersTaken: false, keysTaken: 0, penaltyNextShift: true });
     const carried = me(done).cashCents;
     const clean = patch(done, { penalty: { pendingNextShift: false, activeThisShift: false } });
     const budget = me(nextShift(clean)).cashCents - carried;

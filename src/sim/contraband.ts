@@ -1,14 +1,23 @@
 /**
  * Security room keys, contraband and the next-shift penalty (spec 3.3, 3.4).
- * Contraband is the Skimmer in hand and any key in pockets; the locker is never
- * contraband. Pure; plugs into `dispatch` like crime.ts.
+ * Contraband is the Skimmer or the Wire Clippers in hand and any key in pockets;
+ * the locker is never contraband. Pure; plugs into `dispatch` like crime.ts.
  */
 import { markWanted } from './wardrobe';
-import type { Action, GameState, PlayerId, PlayerState, SecurityKey, ShiftReport } from './types';
+import type { Action, GameState, PlayerId, PlayerState, SecurityKey, ShiftReport, ToolId } from './types';
 
 export type Contraband = ShiftReport['contraband'];
 
-export const NO_CONTRABAND: Readonly<Contraband> = { skimmerTaken: false, keysTaken: 0, penaltyNextShift: false };
+export const NO_CONTRABAND: Readonly<Contraband> = {
+  skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false,
+};
+
+/** Tools no employee should have: never fined, but confiscated from a hand with the penalty. */
+export const CONTRABAND_TOOLS: readonly ToolId[] = ['skimmer', 'wireClippers'];
+
+export function isContrabandTool(tool: ToolId | null): boolean {
+  return tool !== null && CONTRABAND_TOOLS.includes(tool);
+}
 
 export function createPenalty(): PlayerState['penalty'] {
   return { pendingNextShift: false, activeThisShift: false };
@@ -25,7 +34,7 @@ export function hasValidSecurityKey(state: GameState, playerId: PlayerId): boole
 }
 
 export function carriesContraband(player: PlayerState): boolean {
-  return player.staff.heldTool === 'skimmer' || player.pockets.securityKeys.length > 0;
+  return isContrabandTool(player.staff.heldTool) || player.pockets.securityKeys.length > 0;
 }
 
 /** Halved after the garnish, then the usual deductions, never below $0. */
@@ -34,20 +43,26 @@ export function penaltyStartingCash(carriedCents: number, budgetCents: number, d
 }
 
 /**
- * Shift end: the Skimmer in hand is confiscated and brings the penalty; pocket
- * keys are confiscated without one. The locker keeps its Skimmer and keys.
+ * Shift end: a contraband tool in hand is confiscated and brings the penalty;
+ * pocket keys are confiscated without one. The locker keeps its tool and keys.
  */
 export function confiscateAtShiftEnd(player: PlayerState): { player: PlayerState; contraband: Contraband } {
-  const skimmerTaken = player.staff.heldTool === 'skimmer';
-  const pendingNextShift = player.penalty.pendingNextShift || skimmerTaken;
+  const { heldTool } = player.staff;
+  const toolTaken = isContrabandTool(heldTool);
+  const pendingNextShift = player.penalty.pendingNextShift || toolTaken;
   return {
     player: {
       ...player,
-      staff: skimmerTaken ? { ...player.staff, heldTool: null } : player.staff,
+      staff: toolTaken ? { ...player.staff, heldTool: null } : player.staff,
       pockets: { ...player.pockets, securityKeys: [] },
       penalty: { ...player.penalty, pendingNextShift },
     },
-    contraband: { skimmerTaken, keysTaken: player.pockets.securityKeys.length, penaltyNextShift: pendingNextShift },
+    contraband: {
+      skimmerTaken: heldTool === 'skimmer',
+      clippersTaken: heldTool === 'wireClippers',
+      keysTaken: player.pockets.securityKeys.length,
+      penaltyNextShift: pendingNextShift,
+    },
   };
 }
 

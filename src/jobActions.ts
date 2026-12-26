@@ -1,11 +1,26 @@
 /**
  * The player's side of the arcade jobs: the work key (F), the repair puzzle,
- * unjam completions, the spill hold, and picking up glasses and handing them over.
+ * unjam completions, the mop, jukebox, plunger and trash bag holds, and fetching
+ * and handing in glasses, crates and soap refills.
  * None of it is witness-checked: doing the assigned job is an alibi.
  */
-import type { WorkTarget } from './cabinetActions';
-import { GLASSES_PER_JOB, JOB_REWARD_CENTS, LOCAL_PLAYER_ID } from './sim/config';
-import { glassBlockedReason, missingRequirement } from './sim/equipment';
+import { workTargetFor, type WorkTarget } from './cabinetActions';
+import {
+  GLASSES_PER_JOB,
+  JOB_REWARD_CENTS,
+  JUKEBOX_REPAIR_HOLD_SECONDS,
+  LOCAL_PLAYER_ID,
+  TRASH_PULL_HOLD_SECONDS,
+  UNCLOG_HOLD_SECONDS,
+} from './sim/config';
+import {
+  glassBlockedReason,
+  handsFullReason,
+  heldItem,
+  JOB_ITEM_KIND,
+  missingRequirement,
+  type ItemJobType,
+} from './sim/equipment';
 import { glassesReadyJob, isLegitimateAction, type PanelTarget } from './sim/jobs';
 import type { Action, GameState, Rng, ShiftJob } from './sim/types';
 import {
@@ -16,9 +31,24 @@ import {
   type StealthOverlay,
 } from './stealthFlow';
 import { WiringPuzzle } from './ui/wiringPuzzle';
-import { isGlassId, isSpillId, parseGlassId } from './world/interactables';
+import {
+  isGlassId,
+  isSpillId,
+  isToiletId,
+  isTrashBinId,
+  parseGlassId,
+  parseSoapDispenserId,
+  parseTrashBinId,
+} from './world/interactables';
+import { parseVendingId } from './world/vendingMachines';
 
 const JOB_TYPE = { repair: 'repair', unjam: 'unjam_claw' } as const;
+
+/** Where each fetched item is taken from, and what taking it says. */
+const SUPPLIES: Readonly<Record<string, { job: ItemJobType; toast: string }>> = {
+  maintenance_fridge: { job: 'restock_vending', toast: 'Took a drinks crate.' },
+  soap_shelf: { job: 'refill_soap', toast: 'Took a soap refill.' },
+};
 
 export interface JobActionDeps {
   getState(): GameState;
@@ -37,16 +67,26 @@ export interface JobActionDeps {
 }
 
 export class JobActions {
-  private readonly spillHold = new HoldToAct(SPILL_HOLD_SECONDS);
+  /** The work key's holds, by what they do. */
+  private readonly workHolds = {
+    mop: new HoldToAct(SPILL_HOLD_SECONDS),
+    jukebox: new HoldToAct(JUKEBOX_REPAIR_HOLD_SECONDS),
+    plunge: new HoldToAct(UNCLOG_HOLD_SECONDS),
+  };
+  private readonly trashHold = new HoldToAct(TRASH_PULL_HOLD_SECONDS);
 
   constructor(private readonly deps: JobActionDeps) {}
 
   get holdProgress(): number {
-    return this.spillHold.progress;
+    return Math.max(...this.holds().map((hold) => hold.progress));
   }
 
   cancel(): void {
-    this.spillHold.cancel();
+    for (const hold of this.holds()) hold.cancel();
+  }
+
+  private holds(): HoldToAct[] {
+    return [...Object.values(this.workHolds), this.trashHold];
   }
 
   openRepair(slot: number): void {
@@ -63,8 +103,8 @@ export class JobActions {
 
   /**
    * `F` on a job target. A missing tool is toasted and nothing happens; a
-   * repair opens the puzzle. Unjam and mop are holds: true means the caller
-   * may fill one while `F` stays down.
+   * repair opens the puzzle. The rest are holds: true means one may fill while
+   * `F` stays down.
    */
   work(target: WorkTarget): boolean {
     const staff = this.deps.getState().players[LOCAL_PLAYER_ID]?.staff;
@@ -90,13 +130,32 @@ export class JobActions {
   }
 
   /**
-   * `E` on a job prop (a spill takes `F`, so E does nothing there), or on the
-   * bartender with a full set of glasses. False leaves the press to the caller.
+   * `E` on a job prop or supply (nothing happens on one that takes a hold), on
+   * the bartender with a full set of glasses, or on a SOLD OUT Fizz-O-Matic with
+   * a crate. False leaves the press to the caller.
    */
   interact(hitId: string): boolean {
     if (hitId === 'bartender') return this.handOverGlasses();
-    if (!isSpillId(hitId) && !isGlassId(hitId)) return false;
-    if (this.deps.getState().phase !== 'shift') return true;
+    const machine = parseVendingId(hitId);
+    if (machine !== null) return this.deliver('restock_vending', machine);
+    const supply = SUPPLIES[hitId];
+    if (supply) {
+      const job = this.openJob((j) => j.type === supply.job && j.progress === 0);
+      if (job) this.takeItem(job, supply.toast);
+      return true;
+    }
+    if (hitId === 'garbage_disposal') {
+      this.dumpTrash();
+      return true;
+    }
+    const dispenser = parseSoapDispenserId(hitId);
+    if (dispenser !== null) {
+      this.deliver('refill_soap', dispenser);
+      return true;
+    }
+    // Held, not pressed: see `updateItemHold` and `updateWorkHold`.
+    if (isTrashBinId(hitId) || isSpillId(hitId) || isToiletId(hitId)) return true;
+    if (!isGlassId(hitId)) return false;
     const glass = parseGlassId(hitId);
     if (glass) {
       const job = this.openJob(
@@ -112,16 +171,65 @@ export class JobActions {
     return true;
   }
 
-  /** Call every frame with the work key's state; a spill is mopped by holding it, with the Mop. */
-  updateSpillHold(dt: number, held: boolean, hitId: string | null): void {
+  /**
+   * Call every frame with the work key's state: mopping a spill, repairing the
+   * jukebox and unclogging a toilet each fill while it is held, with their tool.
+   */
+  updateWorkHold(dt: number, held: boolean, hitId: string | null): void {
     const state = this.deps.getState();
     const staff = state.players[LOCAL_PLAYER_ID]?.staff;
-    const canMop = state.phase === 'shift' && !!staff && missingRequirement(staff, 'mop') === null;
-    const target = canMop && hitId && isSpillId(hitId) ? hitId : null;
-    if (!this.spillHold.update(dt, held, target) || !target) return;
-    const spot = Number(target.slice('spill_'.length));
-    const job = this.openJob((j) => j.type === 'clean_spill' && j.target === spot);
-    if (job) this.finishJob(job);
+    const aimed = state.phase === 'shift' ? workTargetFor(state, hitId) : null;
+    const target = aimed && staff && missingRequirement(staff, aimed.kind) === null ? aimed : null;
+    for (const kind of ['mop', 'jukebox', 'plunge'] as const) {
+      const jobId = target?.kind === kind ? target.jobId : null;
+      if (!this.workHolds[kind].update(dt, held, jobId)) continue;
+      const job = this.openJob((j) => j.id === jobId);
+      if (job) this.finishJob(job);
+    }
+  }
+
+  /**
+   * Call on every press of the interact key with what it can act on (null: nothing).
+   * Only a press on a marked bin may pull a bag; any other waits for the key-up,
+   * so aiming at a bin with the key still down does nothing. A work hold carries on.
+   */
+  pressInteract(hitId: string | null): void {
+    if (hitId === null || !isTrashBinId(hitId)) this.trashHold.cancel();
+  }
+
+  /**
+   * Call every frame with the interact key's state; holding it on a marked bin
+   * pulls its bag. Like `updateWorkHold`, it takes the raw key, and a null `hitId`
+   * while nothing can be done: a cancelled hold stays cancelled until the key-up.
+   */
+  updateItemHold(dt: number, held: boolean, hitId: string | null): void {
+    const bin = hitId === null ? null : parseTrashBinId(hitId);
+    const free = handsFullReason(this.deps.getState(), LOCAL_PLAYER_ID) === null;
+    const job = free && bin !== null
+      ? this.openJob((j) => j.type === 'take_trash' && j.target === bin && j.progress === 0)
+      : undefined;
+    if (this.trashHold.update(dt, held, job?.id ?? null) && job) this.takeItem(job, 'Pulled the trash bag.');
+  }
+
+  private takeItem(job: ShiftJob, toast: string): void {
+    if (!this.apply({ type: 'JOB_TAKE_ITEM', playerId: LOCAL_PLAYER_ID, jobId: job.id })) return;
+    this.deps.sound.playUiClick();
+    this.deps.toast(toast, 2500);
+  }
+
+  /** Hands the carried item in at `target`; false when it needs none, or the item is not in hand. */
+  private deliver(type: ItemJobType, target: number): boolean {
+    if (heldItem(this.deps.getState(), LOCAL_PLAYER_ID)?.kind !== JOB_ITEM_KIND[type]) return false;
+    const job = this.openJob((j) => j.type === type && j.target === target);
+    if (!job) return false;
+    this.finishJob(job, 'JOB_DELIVER_ITEM');
+    return true;
+  }
+
+  private dumpTrash(): void {
+    const item = heldItem(this.deps.getState(), LOCAL_PLAYER_ID);
+    const job = item?.kind === 'trash' ? this.openJob((j) => j.id === item.jobId) : undefined;
+    if (job) this.finishJob(job, 'JOB_DELIVER_ITEM');
   }
 
   private handOverGlasses(): boolean {
@@ -132,16 +240,21 @@ export class JobActions {
     return true;
   }
 
+  /** The first open job that matches; none outside a shift. */
   private openJob(matches: (job: ShiftJob) => boolean): ShiftJob | undefined {
-    return this.deps.getState().jobs.list.find((j) => j.status === 'open' && matches(j));
+    const { phase, jobs } = this.deps.getState();
+    return phase === 'shift' ? jobs.list.find((j) => j.status === 'open' && matches(j)) : undefined;
+  }
+
+  /** Applies `action`; false when the sim refused it. */
+  private apply(action: Action): boolean {
+    const before = this.deps.getState();
+    return this.deps.applyAction(action) !== before;
   }
 
   /** Celebrates only when the sim took the action. The all-jobs quip is `applyAction`'s. */
-  private finishJob(job: ShiftJob): void {
-    const before = this.deps.getState();
-    if (this.deps.applyAction({ type: 'JOB_COMPLETE', playerId: LOCAL_PLAYER_ID, jobId: job.id }) === before) {
-      return;
-    }
+  private finishJob(job: ShiftJob, type: 'JOB_COMPLETE' | 'JOB_DELIVER_ITEM' = 'JOB_COMPLETE'): void {
+    if (!this.apply({ type, playerId: LOCAL_PLAYER_ID, jobId: job.id })) return;
     this.deps.sound.playCoinInsert();
     this.deps.toast(jobCompletionToast(job, JOB_REWARD_CENTS[job.type]), 3500);
   }

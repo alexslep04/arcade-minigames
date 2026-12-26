@@ -62,6 +62,28 @@ describe('buildInventoryView', () => {
     ]);
   });
 
+  it('lists every active soda and drink, and drops one that has run out', () => {
+    const state = shiftState();
+    state.timeRemainingSeconds = 300;
+    const { barBuffs } = state.players[LOCAL_PLAYER_ID];
+    Object.assign(barBuffs, {
+      doubleShotActive: true, coldBrewActive: true, loungeLizardEndsAtSeconds: 200, highRollerBetsLeft: 3,
+      vending: { soda: 'glow_grape', endsAtSeconds: 260 },
+    });
+    expect(rows(state).slice(2)).toEqual([
+      'Double Shot active this shift',
+      'Cold Brew active this shift',
+      'Lounge Lizard Lounging customers are distracted',
+      'High Roller 3 bets',
+      'Glow Grape Hidden finds glint from 10 m',
+    ]);
+    state.timeRemainingSeconds = 150;
+    barBuffs.highRollerBetsLeft = 0;
+    expect(rows(state).slice(2)).toEqual(['Double Shot active this shift', 'Cold Brew active this shift']);
+    barBuffs.vending = { soda: 'lucky_lime', endsAtSeconds: 260 };
+    expect(rows(state).at(-1)).toBe('Lucky Lime Your next arcade play pays +10% tickets');
+  });
+
   it('Override Cards row only when > 0', () => {
     const state = shiftState();
     expect(rows(state).join('|')).not.toContain('Override Cards');
@@ -75,17 +97,40 @@ describe('buildInventoryView', () => {
     expect(labels).toEqual(['Cash', 'Tickets']);
   });
 
-  it('lists only the one held tool', () => {
+  it('lists only the one held tool, each with its line', () => {
     const tools = (state: GameState) => buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).tools;
     const none = createInitialState(() => 0.5);
     none.phase = 'shift';
     expect(tools(none)).toEqual([]);
     expect(TOOL_IDS.map((tool) => tools(withTool(none, LOCAL_PLAYER_ID, tool)))).toEqual([
-      [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and pulls hoppers — return to the hook' }],
-      [{ id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the closet' }],
-      [{ id: 'mop', label: 'Mop', value: 'Cleans spills — return to the closet' }],
+      [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and pulls hoppers — return to the key board' }],
+      [{ id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the maintenance room' }],
+      [{ id: 'mop', label: 'Mop', value: 'Cleans spills — return to the maintenance room' }],
       [{ id: 'skimmer', label: 'Skimmer', value: "Empties coin boxes into your pocket — contraband if you're caught" }],
+      [{ id: 'jukeboxKey', label: 'Jukebox Key', value: 'Opens the jukebox for repairs — return to the key board' }],
+      [{ id: 'plunger', label: 'Plunger', value: 'Unclogs toilets — return to the maintenance room' }],
+      [{ id: 'wireClippers', label: 'Wire Clippers', value: "Cuts wires — contraband if you're caught" }],
+      [{ id: 'repairKit', label: 'Repair Kit', value: 'Heavy-duty electrical repairs — return to the maintenance room' }],
     ]);
+  });
+
+  it('lists carried glasses and job items, with where they go', () => {
+    const state = createInitialState(() => 0.5);
+    state.phase = 'shift';
+    const carrying = (type: ShiftJob['type'], progress: number) => {
+      state.jobs.list = [{ id: 'job_0', type, target: 0, status: 'open', progress }];
+      return buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
+    };
+    expect(carrying('take_trash', 0)).toMatchObject({ tools: [], empty: true });
+    const items = [
+      ['collect_glasses', 2, 'glasses', 'Glasses 2/3', 'Bring all 3 glasses to the bartender (2/3)'],
+      ['take_trash', 1, 'trash', 'Trash Bag', 'Take the trash bag to the garbage disposal in the maintenance room'],
+      ['restock_vending', 1, 'crate', 'Drinks Crate', 'Bring the crate to the SOLD OUT Fizz-O-Matic'],
+      ['refill_soap', 1, 'soap', 'Soap Refill', 'Bring the refill to the empty soap dispenser'],
+    ] as const;
+    for (const [type, progress, id, label, value] of items) {
+      expect(carrying(type, progress)).toMatchObject({ tools: [{ id, label, value }], empty: false });
+    }
   });
 
   it('unowned disguises are omitted', () => {

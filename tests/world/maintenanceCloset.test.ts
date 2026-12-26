@@ -2,11 +2,22 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { TOOL_IDS } from '../../src/sim/equipment';
+import { TOOL_IDS, TOOL_LABELS } from '../../src/sim/equipment';
 import type { GameState, ToolId } from '../../src/sim/types';
 import type { JobBoardView } from '../../src/ui/jobBoardModel';
 import { JobBoardFace } from '../../src/world/jobBoardFace';
-import { MAINTENANCE_CLOSET_BOUNDS } from '../../src/world/maintenanceCloset';
+import {
+  MAINTENANCE_DISPOSAL,
+  MAINTENANCE_DOOR_ID,
+  MAINTENANCE_FRIDGE,
+  MAINTENANCE_KEY_BOARD,
+  MAINTENANCE_MOP_BUCKET,
+  MAINTENANCE_REST_SPOTS,
+  MAINTENANCE_ROOM_BOUNDS,
+  MAINTENANCE_SOAP_SHELF,
+  MAINTENANCE_TOOL_RACK,
+} from '../../src/world/maintenanceCloset';
+import { NORTH_WALL_BACK_Z } from '../../src/world/northAnnex';
 import {
   MANAGER_BOOTH_BOUNDS,
   createArcadeNavigationGraph,
@@ -17,6 +28,7 @@ import {
 import { buildArcade, realPhysics, type StaticBox } from './buildArcade';
 import { withTool } from '../sim/testHelpers';
 import { createMock2dDocument } from './mock2d';
+import { expectNavEdgesWalkable, walkGap } from './walkClearance';
 
 function shiftState(tool: ToolId | null = null): GameState {
   return withTool(dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P }), P, tool);
@@ -32,34 +44,93 @@ function aimFrom(eye: THREE.Vector3, target: THREE.Vector3): THREE.PerspectiveCa
 
 const centreOf = (object: THREE.Object3D) => new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());
 
-/** No solid below head height within a padded body radius of (x, z). */
-const standable = (boxes: StaticBox[], x: number, z: number) => !boxes.some(b => b.y > 0 && b.y - b.hy < 1.8 &&
-  Math.abs(b.x - x) < b.hx + 0.3 && Math.abs(b.z - z) < b.hz + 0.3);
+type Arcade = Awaited<ReturnType<typeof buildArcade>>;
+type Point = { x: number; z: number };
+
+/** Builds the arcade under a 2D canvas mock and always restores the document. */
+async function withArcade(run: (arcade: Arcade) => void | Promise<void>): Promise<void> {
+  const mock = createMock2dDocument();
+  try {
+    await run(await buildArcade());
+  } finally {
+    mock.restore();
+  }
+}
+
+function openMaintenanceDoor({ doors }: Arcade): void {
+  const door = doors.get(MAINTENANCE_DOOR_ID);
+  door.pivot.rotation.y = door.openAngle;
+  door.pivot.updateMatrixWorld(true);
+}
+
+const occludersOf = ({ interactables }: Arcade) =>
+  (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
+
+const { hooks } = MAINTENANCE_KEY_BOARD;
+const { spots: rackSpots, standZ } = MAINTENANCE_TOOL_RACK;
+/** Where the player stands to use each thing in the room. The mop has no stand in the plan: in front of it. */
+const STANDS = {
+  tool_spot_cabinetKey: MAINTENANCE_KEY_BOARD.stand,
+  tool_spot_jukeboxKey: MAINTENANCE_KEY_BOARD.stand,
+  tool_spot_toolkit: { x: rackSpots.toolkit, z: standZ },
+  tool_spot_plunger: { x: rackSpots.plunger, z: standZ },
+  tool_spot_wireClippers: { x: rackSpots.wireClippers, z: standZ },
+  tool_spot_repairKit: { x: rackSpots.repairKit, z: standZ },
+  tool_spot_mop: { x: MAINTENANCE_MOP_BUCKET.x, z: MAINTENANCE_MOP_BUCKET.z + 0.7 },
+  maintenance_fridge: MAINTENANCE_FRIDGE.stand,
+  soap_shelf: MAINTENANCE_SOAP_SHELF.stand,
+  garbage_disposal: MAINTENANCE_DISPOSAL.stand,
+} as const satisfies Record<string, Point>;
+
+/** The colliders a standing body can touch: not the floors under it or anything over its head. */
+const bodyBoxes = (boxes: StaticBox[]) => boxes.filter(b => b.y + b.hy > 0 && b.y - b.hy < 1.8);
 
 const { managerX, managerZ, minZ: boothMinZ } = MANAGER_BOOTH_BOUNDS;
 /** Where a player stands at the booth's customer-side counter, eye 1.6 m. */
 const COUNTER_FRONT = new THREE.Vector3(managerX, 1.6, boothMinZ - 0.5);
 
-describe('maintenance closet annex (V3B2)', () => {
-  it('is an exterior annex of about 3.5 x 3 m off the North wall, near the manager booth, with its floor extended', async () => {
+describe('maintenance room (V3B2, grown in V4B)', () => {
+  it('is about twice the old floor area, behind the North wall and clear of the entrance', async () => {
     const mock = createMock2dDocument();
     try {
-      const { staticBoxes, doors } = await buildArcade();
-      const b = MAINTENANCE_CLOSET_BOUNDS;
+      const arcade = await buildArcade();
+      const { staticBoxes, doors } = arcade;
+      const b = MAINTENANCE_ROOM_BOUNDS;
       expect(b.maxZ).toBeLessThanOrEqual(-23);
-      expect(b.maxX - b.minX).toBeGreaterThanOrEqual(3.2);
-      expect(b.maxX - b.minX).toBeLessThanOrEqual(4.0);
-      expect(b.maxZ - b.minZ).toBeGreaterThanOrEqual(2.8);
-      expect(b.maxZ - b.minZ).toBeLessThanOrEqual(3.6);
+      expect(b).toEqual({
+        minX: -9.0, maxX: -3.7, minZ: -27.3, maxZ: -23.0, doorXMin: -7.95, doorXMax: -6.45, doorHeight: 2.6,
+      });
+      const area = (b.maxX - b.minX) * (NORTH_WALL_BACK_Z - b.minZ);
+      expect(area).toBeCloseTo(20.14, 6);
+      expect(area).toBeGreaterThanOrEqual(1.9 * 3.5 * 2.9);
+
+      // Its three own walls are colliders and occluders; the East one ends short of the entrance frame (x -3.3).
+      const occluders = [...occludersOf(arcade)].map(o => new THREE.Box3().setFromObject(o));
+      const walls = [
+        { name: 'west', x: b.minX - 0.17, z: -25 },
+        { name: 'east', x: b.maxX + 0.17, z: -25 },
+        { name: 'back', x: -6.35, z: b.minZ - 0.17 },
+      ];
+      for (const { name, x, z } of walls) {
+        const wall = staticBoxes.find(s => s.hy > 1.5 && Math.abs(s.x - x) < 0.01 + (name === 'back' ? s.hx : 0) &&
+          Math.abs(s.z - z) < 0.01 + (name === 'back' ? 0 : s.hz));
+        expect(wall, name).toBeDefined();
+        expect(occluders.some(o => o.containsPoint(new THREE.Vector3(x, 1.65, z))), name).toBe(true);
+        if (name === 'east') {
+          expect(wall!.x + wall!.hx).toBeCloseTo(-3.36, 6);
+          expect(wall!.x + wall!.hx).toBeLessThan(-3.3);
+        }
+      }
       expect(b.doorXMin).toBeGreaterThan(b.minX);
       expect(b.doorXMax).toBeLessThan(b.maxX);
       expect(b.doorXMax - b.doorXMin).toBeGreaterThanOrEqual(1.2);
       const doorX = (b.doorXMin + b.doorXMax) / 2;
       expect(Math.hypot(doorX - managerX, -23 - managerZ)).toBeLessThan(10);
 
-      // A floor collider with its top at y = -0.05 covers the whole closet floor.
+      // A floor collider with its top at y = -0.05 covers the whole room floor.
       const floors = staticBoxes.filter(f => Math.abs(f.y + f.hy + 0.05) < 1e-6);
-      for (const [x, z] of [[b.minX + 0.05, b.minZ + 0.05], [b.maxX - 0.05, b.minZ + 0.05], [doorX, b.maxZ - 0.2]]) {
+      for (const [x, z] of [[b.minX - 0.3, b.minZ - 0.3], [b.maxX + 0.3, b.minZ - 0.3], [b.minX + 0.05, b.maxZ - 0.2],
+        [b.maxX - 0.05, b.maxZ - 0.2], [doorX, b.maxZ - 0.2]]) {
         expect(floors.some(f => Math.abs(f.x - x) <= f.hx && Math.abs(f.z - z) <= f.hz), `${x},${z}`).toBe(true);
       }
       // Only the door itself (V3C) stands in the doorway below the lintel.
@@ -81,12 +152,12 @@ describe('maintenance closet annex (V3B2)', () => {
     }
   });
 
-  it('closet doorway edge is walkable through its door, for the nav sweep and the real player collider', async () => {
+  it('maintenance room doorway edge is walkable through its door, for the nav sweep and the real player collider', async () => {
     const mock = createMock2dDocument();
     try {
       const { interactables, staticBoxes, doors } = await buildArcade();
       const guard = createGuardNavigationGraph();
-      const b = MAINTENANCE_CLOSET_BOUNDS;
+      const b = MAINTENANCE_ROOM_BOUNDS;
       const inside = guard.findIndex(n => n.z < -23 && n.x > b.minX && n.x < b.maxX);
       expect(inside).toBeGreaterThanOrEqual(0);
       expect(guard[inside].z).toBeGreaterThan(b.minZ);
@@ -128,94 +199,161 @@ describe('maintenance closet annex (V3B2)', () => {
     }
   });
 
-  it('key hook and closet props block no nav edge', async () => {
-    const mock = createMock2dDocument();
-    try {
-      const { interactables, doors } = await buildArcade();
-      const arcade = createArcadeNavigationGraph();
-      arcade.forEach((node, i) => {
-        for (const j of node.neighbors) expect(interactables.canWalk(node, arcade[j]), `arcade ${i} -> ${j}`).toBe(true);
-      });
-      const guard = createGuardNavigationGraph();
-      guard.forEach((node, i) => {
-        for (const j of node.neighbors) {
-          expect(interactables.canWalk(node, guard[j], isGuardOpenableDoor), `guard ${i} -> ${j}`).toBe(true);
-        }
-      });
-      for (const entry of doors.values()) {
-        entry.pivot.rotation.y = entry.openAngle;
-        entry.pivot.updateMatrixWorld(true);
-      }
-      const customer = createCustomerNavigationGraph();
-      customer.forEach((node, i) => {
-        for (const j of node.neighbors) expect(interactables.canWalk(node, customer[j]), `customer ${i} -> ${j}`).toBe(true);
-      });
-    } finally {
-      mock.restore();
+  it('keeps its door, now labelled Maintenance Door; customers never enter', () => withArcade((arcade) => {
+    const { registered, doors, interactables, world } = arcade;
+    expect(MAINTENANCE_DOOR_ID).toBe('closet_door');
+    const door = doors.get(MAINTENANCE_DOOR_ID);
+    expect(door.pivot).toBe(registered(MAINTENANCE_DOOR_ID));
+    expect(door.pivot.position.x).toBeGreaterThan(-6.6); // hung on the East jamb
+    expect(interactables.update(
+      aimFrom(new THREE.Vector3(-7.2, 1.65, -21.8), centreOf(door.pivot)), shiftState(), P)?.prompt)
+      .toBe('[E] Open Maintenance Door');
+    const b = MAINTENANCE_ROOM_BOUNDS;
+    expect(createCustomerNavigationGraph().some(n => n.x > b.minX && n.x < b.maxX && n.z < b.maxZ)).toBe(false);
+    world.updateOuterDoorTraffic([{ x: -7.2, z: -22.8 }], { x: 0, z: 0 }, []);
+    expect(world.isDoorOpen(MAINTENANCE_DOOR_ID)).toBe(false);
+  }));
+
+  it('the key board holds the Cabinet Key and the Jukebox Key; the booth hook is gone', () => withArcade((arcade) => {
+    const { registered, scene, staticBoxes } = arcade;
+    for (const tool of ['cabinetKey', 'jukeboxKey'] as const) {
+      const hook = new THREE.Vector3(hooks[tool], MAINTENANCE_KEY_BOARD.y, MAINTENANCE_KEY_BOARD.z);
+      expect(centreOf(registered(`tool_spot_${tool}`)!).distanceTo(hook), tool).toBeLessThan(0.3);
+      expect(centreOf(scene.getObjectByName(`tool_item_${tool}`)!).distanceTo(hook), tool).toBeLessThan(0.3);
     }
+    const board = scene.getObjectByName('maintenance_room_key_board')!;
+    const bounds = new THREE.Box3().setFromObject(board);
+    expect(bounds.max.z).toBeCloseTo(NORTH_WALL_BACK_Z, 6);
+    expect([bounds.min.x, bounds.max.x]).toEqual([expect.closeTo(-8.9, 6), expect.closeTo(-8.1, 6)]);
+    // One label under each hook, on the board, facing the room.
+    const labels = board.children.filter(o => o.name === 'maintenance_label').sort((a, z) => a.position.x - z.position.x);
+    expect(labels.map(l => l.position.x)).toEqual([hooks.cabinetKey, hooks.jukeboxKey]);
+    for (const label of labels) {
+      expect(label.position.y).toBeLessThan(MAINTENANCE_KEY_BOARD.y);
+      expect(new THREE.Vector3(0, 0, 1).transformDirection(label.matrixWorld).z).toBeCloseTo(-1, 6);
+      const rect = new THREE.Box3().setFromObject(label);
+      expect(rect.min.x >= bounds.min.x && rect.max.x <= bounds.max.x && rect.min.y >= bounds.min.y).toBe(true);
+    }
+    // Nothing is left at the booth's customer side, prop or collider.
+    const booth = { x: -9.75, z: -16.45 };
+    for (const tool of TOOL_IDS) {
+      const c = centreOf(registered(`tool_spot_${tool}`)!);
+      expect(Math.hypot(c.x - booth.x, c.z - booth.z), tool).toBeGreaterThan(2);
+    }
+    expect(walkGap(booth, booth, bodyBoxes(staticBoxes))).toBeGreaterThan(0.2);
+  }));
+
+  it('the rack holds the toolkit, plunger, clippers and repair kit under their labels, with the mop bucket beside it', () =>
+    withArcade((arcade) => {
+      const { registered, scene, staticBoxes } = arcade;
+      const b = MAINTENANCE_ROOM_BOUNDS;
+      const texts = (plate: THREE.Object3D) => (((plate as THREE.Mesh).material as THREE.MeshBasicMaterial).map!.image as
+        { getContext: () => { fillText: ReturnType<typeof vi.fn> } }).getContext().fillText.mock.calls.map(([t]) => t);
+      const pegboard = scene.getObjectByName('maintenance_room_pegboard')!;
+      const labels = pegboard.children.filter(o => o.name === 'maintenance_label');
+      expect(labels).toHaveLength(4);
+      for (const tool of ['toolkit', 'plunger', 'wireClippers', 'repairKit'] as const) {
+        const label = labels.find(l => l.position.x === rackSpots[tool])!;
+        expect(texts(label), tool).toEqual([TOOL_LABELS[tool].toUpperCase()]);
+        expect(label.position.y).toBe(1.9);
+        const item = new THREE.Box3().setFromObject(scene.getObjectByName(`tool_item_${tool}`)!);
+        expect(item.getCenter(new THREE.Vector3()).x, tool).toBeCloseTo(rackSpots[tool], 2);
+        expect(item.max.y, tool).toBeLessThan(1.85);
+        expect(item.min.z, tool).toBeGreaterThan(b.minZ);
+        const onBench = tool === 'toolkit' || tool === 'repairKit';
+        if (onBench) expect(item.min.y, tool).toBeCloseTo(MAINTENANCE_TOOL_RACK.benchH, 6);
+        else expect(item.min.y, tool).toBeGreaterThan(MAINTENANCE_TOOL_RACK.benchH + 0.2);
+      }
+      expect(staticBoxes).toContainEqual({ x: -7.2, y: 0.45, z: -27.075, hx: 1.3, hy: 0.45, hz: 0.225 });
+      expect(staticBoxes).toContainEqual({ x: -5.55, y: 0.2, z: -26.95, hx: 0.23, hy: 0.2, hz: 0.23 });
+      const mop = centreOf(registered('tool_spot_mop')!);
+      expect([mop.x, mop.z]).toEqual([expect.closeTo(-5.55, 6), expect.closeTo(-26.95, 6)]);
+      const mopLabel = scene.children.find(o => o.name === 'maintenance_label')!;
+      expect(texts(mopLabel)).toEqual(['MOP']);
+      expect([mopLabel.position.x, mopLabel.position.y]).toEqual([-5.55, 1.6]);
+    }));
+
+  it('the fridge, shelf, disposal, rack and bench fill exactly their colliders and occlude', () => withArcade((arcade) => {
+    const { scene, staticBoxes } = arcade;
+    const occluders = occludersOf(arcade);
+    const props = {
+      fridge: MAINTENANCE_FRIDGE,
+      soap_shelf: MAINTENANCE_SOAP_SHELF,
+      disposal: MAINTENANCE_DISPOSAL,
+      tool_rack: { x: -7.2, z: -27.075, w: 2.6, d: 0.45, h: 0.9 },
+      bench: { x: -8.8, z: -25.7, w: 0.4, d: 1.8, h: 0.45 },
+    };
+    for (const [name, { x, z, w, d, h }] of Object.entries(props)) {
+      const prop = scene.getObjectByName(`maintenance_room_${name}`)!;
+      expect(occluders.has(prop), name).toBe(true);
+      const box = new THREE.Box3().setFromObject(prop);
+      expect([...box.min.toArray(), ...box.max.toArray()], name).toEqual(
+        [x - w / 2, 0, z - d / 2, x + w / 2, h, z + d / 2].map(v => expect.closeTo(v, 2)));
+      expect(staticBoxes, name).toContainEqual({ x, y: h / 2, z, hx: w / 2, hy: h / 2, hz: d / 2 });
+    }
+  }));
+
+  it.each(['closed', 'open'])('every tool spot, the fridge, the shelf and the disposal is aimable from its stand point (door %s)', (doorState) =>
+    withArcade((arcade) => {
+      const { interactables, registered } = arcade;
+      if (doorState === 'open') openMaintenanceDoor(arcade);
+      const b = MAINTENANCE_ROOM_BOUNDS;
+      const state = shiftState();
+      // V3C2: the Skimmer's spot is the security room shelf (tests/world/securityRoom.test.ts).
+      const placed = TOOL_IDS.filter(tool => tool !== 'skimmer').map(tool => `tool_spot_${tool}`);
+      expect(Object.keys(STANDS)).toEqual(expect.arrayContaining(placed));
+      for (const [id, stand] of Object.entries(STANDS)) {
+        const spot = registered(id)!;
+        expect(spot, id).toBeDefined();
+        if (id.startsWith('tool_spot_')) expect(spot.name).toBe(id);
+        expect(occludersOf(arcade).has(spot), id).toBe(true);
+        const eye = new THREE.Vector3(stand.x, 1.65, stand.z);
+        const centre = centreOf(spot);
+        expect(eye.distanceTo(centre), id).toBeLessThanOrEqual(3.0);
+        expect(centre.x > b.minX && centre.x < b.maxX && centre.z > b.minZ && centre.z < -23.5, id).toBe(true);
+        const hit = interactables.update(aimFrom(eye, centre), state, P);
+        expect(hit?.id, id).toBe(id);
+        if (id.startsWith('tool_spot_')) expect(hit!.actionable, id).toBe(true);
+      }
+      const skimmer = centreOf(registered('tool_spot_skimmer')!);
+      expect(skimmer.x > b.minX && skimmer.x < b.maxX && skimmer.z > b.minZ && skimmer.z < b.maxZ).toBe(false);
+    }));
+
+  it('every stand point is walkable from the room node and clear of solids', () => withArcade((arcade) => {
+    const { interactables, staticBoxes, doors } = arcade;
+    const room = createGuardNavigationGraph()[50];
+    expect([room.x, room.z]).toEqual([expect.closeTo(-7.2, 6), expect.closeTo(-24.6, 6)]);
+    const solids = bodyBoxes(staticBoxes);
+    const points: [string, Point][] = [
+      ...Object.entries(STANDS),
+      ...MAINTENANCE_REST_SPOTS.map(({ approach }, i): [string, Point] => [`rest approach ${i}`, approach]),
+    ];
+    for (const [name, point] of points) {
+      expect(interactables.canWalk(room, point), name).toBe(true);
+      expect(walkGap(point, point, solids), name).toBeGreaterThanOrEqual(0.35 - 1e-9);
+    }
+    // The leaf's sweep, x -7.89..-6.51 and z -24.88..-23.5, holds nothing but the closed leaf's own thickness.
+    const own = staticBoxes[doors.get(MAINTENANCE_DOOR_ID).collider.id - 1];
+    expect(staticBoxes.filter(s => s !== own && s.y + s.hy > 0 && s.y - s.hy < 2.5 &&
+      s.x + s.hx > -7.89 + 1e-6 && s.x - s.hx < -6.51 - 1e-6 && s.z + s.hz > -24.88 && s.z - s.hz < -23.52)).toEqual([]);
+  }));
+
+  it('has three rest spots on the bench, each facing the room from its approach', () => {
+    expect(MAINTENANCE_REST_SPOTS).toEqual([-26.2, -25.7, -25.2].map(z => ({
+      x: -8.78, z, yaw: Math.PI / 2, approach: { x: -8.2, z },
+    })));
   });
 
-  it.each(['closed', 'open'])('each tool spot is still reachable with the closet door %s: within 3.0 m of a walkable point, aimable and solid', async (doorState) => {
-    const mock = createMock2dDocument();
-    try {
-      const { interactables, registered, staticBoxes, doors } = await buildArcade();
-      if (doorState === 'open') {
-        const door = doors.get('closet_door');
-        door.pivot.rotation.y = door.openAngle;
-        door.pivot.updateMatrixWorld(true);
+  it('every nav edge stays walkable', () => withArcade((arcade) => {
+    expectNavEdgesWalkable(arcade);
+    // Customers' arcade edges are walkable with every door shut too.
+    const nodes = createArcadeNavigationGraph();
+    nodes.forEach((node, i) => {
+      for (const j of node.neighbors) {
+        expect(arcade.interactables.canWalk(node, nodes[j]), `arcade ${i} -> ${j}`).toBe(true);
       }
-      const guard = createGuardNavigationGraph();
-      const closetNode = guard.find(n => n.z < -23 && n.x > MAINTENANCE_CLOSET_BOUNDS.minX)!;
-      // V3C2: the Skimmer's spot is the security room shelf (tests/world/securityRoom.test.ts).
-      const stands: Record<Exclude<ToolId, 'skimmer'>, THREE.Vector3> = {
-        cabinetKey: COUNTER_FRONT,
-        toolkit: new THREE.Vector3(closetNode.x, 1.6, closetNode.z),
-        mop: new THREE.Vector3(closetNode.x, 1.6, closetNode.z),
-      };
-      const state = shiftState();
-      const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
-      for (const tool of ['cabinetKey', 'toolkit', 'mop'] as const) {
-        const spot = registered(`tool_spot_${tool}`);
-        expect(spot, tool).toBeDefined();
-        expect(occluders.has(spot!), tool).toBe(true);
-        const stand = stands[tool];
-        expect(standable(staticBoxes, stand.x, stand.z), tool).toBe(true);
-        expect(guard.some(n => interactables.canWalk(n, stand)), tool).toBe(true);
-        const centre = centreOf(spot!);
-        expect(stand.distanceTo(centre), tool).toBeLessThanOrEqual(3.0);
-        expect(interactables.update(aimFrom(stand, centre), state, P), tool).toMatchObject({
-          id: `tool_spot_${tool}`, actionable: true,
-        });
-        // The spot has a collider under its footprint (the mop bucket is a 0.4 m floor item).
-        expect(staticBoxes.some(s => Math.abs(s.x - centre.x) <= s.hx + 0.05 &&
-          Math.abs(s.z - centre.z) <= s.hz + 0.05 && s.y + s.hy > 0.3 && s.y - s.hy < 0.1), tool).toBe(true);
-      }
-      // The key hook stands on the booth's customer side, in front of the counter.
-      const hook = registered('tool_spot_cabinetKey')!;
-      expect(centreOf(hook).z).toBeLessThan(boothMinZ);
-      // Its colliders together cover the whole prop: base disc, post, key board and key.
-      const hookBox = new THREE.Box3().setFromObject(hook);
-      const near = staticBoxes.filter(s => s.y > 0 && Math.abs(s.x - hookBox.getCenter(new THREE.Vector3()).x) < 0.3 &&
-        Math.abs(s.z - hookBox.getCenter(new THREE.Vector3()).z) < 0.3);
-      const union = new THREE.Box3();
-      for (const s of near) union.union(new THREE.Box3(
-        new THREE.Vector3(s.x - s.hx, s.y - s.hy, s.z - s.hz), new THREE.Vector3(s.x + s.hx, s.y + s.hy, s.z + s.hz)));
-      expect(union.containsBox(hookBox.clone().expandByScalar(-0.005))).toBe(true);
-      // Closet spots are inside the closet; the Skimmer's is not.
-      const b = MAINTENANCE_CLOSET_BOUNDS;
-      const inCloset = (c: THREE.Vector3) => c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < -23.5;
-      expect(inCloset(centreOf(registered('tool_spot_skimmer')!))).toBe(false);
-      for (const tool of ['toolkit', 'mop'] as const) {
-        const c = centreOf(registered(`tool_spot_${tool}`)!);
-        expect(c.x, tool).toBeGreaterThan(b.minX);
-        expect(c.x, tool).toBeLessThan(b.maxX);
-        expect(c.z, tool).toBeGreaterThan(b.minZ);
-        expect(c.z, tool).toBeLessThan(-23.5);
-      }
-    } finally {
-      mock.restore();
-    }
-  });
+    });
+  }));
 
   it('shows each item on its spot only while it is not carried, touching visibility only on change', async () => {
     const mock = createMock2dDocument();

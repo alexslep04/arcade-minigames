@@ -50,7 +50,23 @@ export type MachineId =
   | 'air_hockey'
   | 'centipede_zap';
 
-export type DrinkId = 'espresso' | 'liquid_luck' | 'tap_water';
+export type DrinkId =
+  | 'espresso'
+  | 'liquid_luck'
+  | 'double_shot'
+  | 'cold_brew'
+  | 'lounge_lizard'
+  | 'high_roller'
+  | 'tap_water';
+
+/** The Fizz-O-Matic's random sodas. */
+export type SodaId =
+  | 'fizz_rush'
+  | 'steady_cola'
+  | 'glow_grape'
+  | 'quick_ginger'
+  | 'endless_energy'
+  | 'lucky_lime';
 
 export interface LoanSharkState {
   debtCents: number;
@@ -59,10 +75,22 @@ export interface LoanSharkState {
   lastGarnishedCents: number;
 }
 
+/** The tables whose settled bet stays hidden while their animation runs. */
+export type RevealTable = 'roulette' | 'dice' | 'slots';
+
 export interface BarBuffState {
   espressoActive: boolean;
   liquidLuckPlaysRemaining: number;
+  doubleShotActive: boolean;
+  coldBrewActive: boolean;
+  /** The `timeRemainingSeconds` at which Lounge Lizard ends; null when not bought. */
+  loungeLizardEndsAtSeconds: number | null;
+  highRollerBetsLeft: number;
+  /** What High Roller added to each table's last settled bet; 0 when it added nothing. */
+  highRollerBonusCents: Readonly<Record<RevealTable, number>>;
   boughtDrinksThisShift: DrinkId[];
+  /** The last soda bought. `endsAtSeconds` is the `timeRemainingSeconds` at which it ends. */
+  vending: { soda: SodaId; endsAtSeconds: number } | null;
 }
 
 export type Suit = 'spades' | 'hearts' | 'diamonds' | 'clubs';
@@ -319,7 +347,15 @@ export interface CabinetEconomyState {
 }
 
 /** A physical item taken from, and returned to, its home spot. */
-export type ToolId = 'cabinetKey' | 'toolkit' | 'mop' | 'skimmer';
+export type ToolId =
+  | 'cabinetKey'
+  | 'toolkit'
+  | 'mop'
+  | 'skimmer'
+  | 'jukeboxKey'
+  | 'plunger'
+  | 'wireClippers'
+  | 'repairKit';
 
 /** The one tool in hand (reset every shift) and run-persistent Override Cards. */
 export interface StaffState {
@@ -327,10 +363,14 @@ export interface StaffState {
   overrideCards: number;
 }
 
-/** The one job item in the player's hands: a tool or collected glasses. */
+/** An item carried from one spot to another to finish a job. */
+export type JobItemKind = 'trash' | 'crate' | 'soap';
+
+/** The one job item in the player's hands: a tool, collected glasses or a carried item. */
 export type HeldItem =
   | { kind: 'tool'; tool: ToolId }
-  | { kind: 'glasses'; jobId: string; count: number };
+  | { kind: 'glasses'; jobId: string; count: number }
+  | { kind: JobItemKind; jobId: string };
 
 export type TamperAction = 'skim' | 'pull' | 'boost' | 'wipe';
 
@@ -338,17 +378,22 @@ export type JobType =
   | 'repair'
   | 'clean_spill'
   | 'unjam_claw'
-  | 'collect_glasses';
+  | 'collect_glasses'
+  | 'take_trash'
+  | 'repair_jukebox'
+  | 'restock_vending'
+  | 'refill_soap'
+  | 'unclog_toilet';
 
 export type JobStatus = 'open' | 'done';
 
 export interface ShiftJob {
   id: string;
   type: JobType;
-  /** Cabinet slot (repair), spill spot, claw index or glasses set. */
+  /** Cabinet slot (repair), or an index into the job type's own spots. */
   target: number;
   status: JobStatus;
-  /** Glasses picked up so far; 0 for other job types. */
+  /** Glasses picked so far, or 1 while an item job's item is in hand; 0 for other job types. */
   progress: number;
 }
 
@@ -469,7 +514,7 @@ export interface ShiftReport {
   equipmentFineCents: number;
   unreturnedTools: ToolId[];
   /** What security confiscated at shift end, and whether next shift is a penalty shift. */
-  contraband: { skimmerTaken: boolean; keysTaken: number; penaltyNextShift: boolean };
+  contraband: { skimmerTaken: boolean; clippersTaken: boolean; keysTaken: number; penaltyNextShift: boolean };
 }
 
 export interface GameState {
@@ -543,6 +588,8 @@ export type Action =
   | { type: 'LOCKER_TAKE'; playerId: PlayerId; item: LockerItem }
   | { type: 'JOB_COMPLETE'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_PICK_GLASS'; playerId: PlayerId; jobId: string }
+  | { type: 'JOB_TAKE_ITEM'; playerId: PlayerId; jobId: string }
+  | { type: 'JOB_DELIVER_ITEM'; playerId: PlayerId; jobId: string }
   | { type: 'SEARCH_SPOT'; playerId: PlayerId; spot: number }
   | { type: 'RETURN_WALLET'; playerId: PlayerId; walletId: string }
   | { type: 'EMPTY_WALLET'; playerId: PlayerId; walletId: string }
@@ -643,4 +690,5 @@ export type Action =
   | { type: 'SCRATCH_RESET'; playerId: PlayerId }
   | { type: 'LOAN_BORROW'; playerId: PlayerId; principalCents: number }
   | { type: 'LOAN_REPAY'; playerId: PlayerId; amountCents: number }
-  | { type: 'BAR_BUY_DRINK'; playerId: PlayerId; drinkId: DrinkId };
+  | { type: 'BAR_BUY_DRINK'; playerId: PlayerId; drinkId: DrinkId }
+  | { type: 'VEND_BUY'; playerId: PlayerId; machine: number };

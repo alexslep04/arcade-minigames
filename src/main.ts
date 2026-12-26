@@ -6,7 +6,7 @@ import { PlinkoView } from './minigames/plinkoView';
 import { MonteView } from './minigames/monteView';
 import { ScratchOffView } from './minigames/scratchOffView';
 
-import { SoundManager } from './audio/sfx';
+import { SoundManager, jukeboxVolume } from './audio/sfx';
 import { AirHockeyMinigame } from './minigames/airHockey';
 import { AsteroidsMinigame } from './minigames/asteroids';
 import { BaccaratView } from './minigames/baccaratView';
@@ -48,6 +48,7 @@ import {
   ROULETTE_CONFIG,
 } from './sim/config';
 import { describeDailyChallenge } from './sim/records';
+import { buffEffects, cashBeforeReveal } from './sim/buffs';
 import { isShakedownPass, pocketToLift, purseFor, type PocketArea } from './sim/crime';
 import {
   createInitialState,
@@ -60,11 +61,13 @@ import {
   isJammedClaw,
   isLegitimateAction,
   jobsDoneCount,
+  openJobTargets,
   panelEntries,
   type PanelActionKind,
   type PanelTarget,
 } from './sim/jobs';
 import { getRouletteColor } from './sim/roulette';
+import { soldOutMachines } from './sim/vending';
 import { disguiseCarryRefusal, DISGUISES, wearableDisguises } from './sim/wardrobe';
 import { createCabinetStatusSelector } from './world/cabinetStatus';
 import { pocketAreaAt } from './world/areas';
@@ -77,6 +80,7 @@ import type {
   GameState,
   MachineId,
   Phase,
+  RevealTable,
   TamperAction,
   UpgradeId,
 } from './sim/types';
@@ -101,7 +105,7 @@ import {
   type PromptLine,
 } from './cabinetActions';
 import { heldItem, TOOL_LABELS } from './sim/equipment';
-import { carriesContraband, hasValidSecurityKey } from './sim/contraband';
+import { carriesContraband, hasValidSecurityKey, isContrabandTool } from './sim/contraband';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -115,6 +119,7 @@ import {
   saveKeyBindings,
   type KeyBindings,
 } from './ui/keybinds';
+import { buffChips } from './ui/buffChips';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { ShiftReportModal } from './ui/shiftReport';
 import { heldItemHint } from './ui/toolbarModel';
@@ -153,6 +158,7 @@ import {
   liveArmedEntry,
   panelTargetFor,
   tamperOutcome,
+  sodaSaleToast,
   tamperSuccessToast,
   type ClockOutWarnedAt,
   type StealthOverlay,
@@ -188,6 +194,7 @@ import {
   isScavengeSpotId,
   isSlotInteractableId,
   isToolSpotId,
+  isTrashBinId,
   toolSpotTool,
   parseDiceBetId,
   parseRouletteBetId,
@@ -201,9 +208,16 @@ import {
 } from './world/interactables';
 import { NpcManager, type NpcCasinoContext, type NpcRestroomContext } from './world/npcs';
 import { SeatOccupancy } from './world/casinoSeats';
-import { STALL_DOOR_PLAYER_CLEAR_M, StallOccupancy, type StallDoorId } from './world/restroomTraffic';
+import { JUKEBOX_SPOT } from './world/jobSpots';
+import { parseVendingId } from './world/vendingMachines';
+import {
+  ALL_STALL_DOOR_IDS,
+  STALL_DOOR_PLAYER_CLEAR_M,
+  StallOccupancy,
+  type StallDoorId,
+} from './world/restroomTraffic';
 import { RouletteTable3D } from './world/rouletteTable3d';
-import { ArcadeWorld, isGuardOpenableDoor } from './world/scene';
+import { ArcadeWorld, isGuardOpenableDoor, type PlayerStallState } from './world/scene';
 import { tvFeed } from './world/tvContent';
 import { buildLoungeSlides, type LoungeSlide } from './world/loungeTvContent';
 import { SeatedTableController } from './world/seatedTable';
@@ -323,6 +337,45 @@ export function lobbyCounterAction(
   if (id === 'prize_counter') return phase === 'pre_shift' ? 'open_shop' : null;
   return phase === 'shift' ? 'return_wallet' : null;
 }
+
+/** What E does at a Fizz-O-Matic: one soda and its toast, or the buzzer when the sale is refused. */
+export function buySoda(machine: number, deps: {
+  getState(): GameState;
+  applyAction(action: Action): GameState;
+  toast(message: string, durationMs?: number): void;
+  sound: Pick<SoundManager, 'playCoinInsert' | 'playWrong'>;
+}): void {
+  const before = deps.getState();
+  const after = deps.applyAction({ type: 'VEND_BUY', playerId: LOCAL_PLAYER_ID, machine });
+  const bought = after.players[LOCAL_PLAYER_ID]?.barBuffs.vending;
+  if (after === before || !bought) {
+    deps.sound.playWrong();
+    return;
+  }
+  deps.sound.playCoinInsert();
+  deps.toast(sodaSaleToast(bought.soda), 3500);
+}
+
+/** How loud the jukebox plays: by distance, and silent when broken, paused, on the title or on the report. */
+export function jukeboxTuneVolume(mode: AppMode, broken: boolean, distanceM: number): number {
+  const silent = broken || mode === 'pause' || mode === 'title' || mode === 'report';
+  return silent ? 0 : jukeboxVolume(distanceM);
+}
+
+/** The stalls whose toilet a running shift's open job is to unclog. */
+export function outOfOrderStalls(state: GameState): StallDoorId[] {
+  return state.phase === 'shift'
+    ? openJobTargets(state, 'unclog_toilet').map((target) => ALL_STALL_DOOR_IDS[target])
+    : [];
+}
+
+/** The customer stall the player is in, or null: customers never use the employees' one. */
+export function playerStallDoor(stall: PlayerStallState): StallDoorId | null {
+  return ALL_STALL_DOOR_IDS.find((id) => id === stall.doorId) ?? null;
+}
+
+/** Every Fizz-O-Matic in stock, as shown outside a shift. */
+const NONE_SOLD_OUT: readonly boolean[] = [];
 
 const dollars = (cents: number) => `$${(Math.abs(cents) / 100).toFixed(2)}`;
 
@@ -651,10 +704,7 @@ async function bootstrap(): Promise<void> {
         });
         diceView.update(
           updatedPlayer.highLowDice,
-          Math.max(
-            0,
-            updatedPlayer.cashCents - updatedPlayer.highLowDice.payoutCents,
-          ),
+          cashBeforeReveal(updatedPlayer, ['dice']),
           true,
         );
       } else {
@@ -777,7 +827,7 @@ async function bootstrap(): Promise<void> {
   } | null = null;
   const holdKeyDown = (key: HoldKey): boolean =>
     key === 'interact' ? eKeyHeld : key === 'work' ? workKeyHeld : skimKeyHeld;
-  /** Drops a pending tap/hold press, any armed panel/F/G action and a spill or search hold. */
+  /** Drops a pending tap/hold press, any armed panel/F/G action and a job or search hold. */
   const clearPanelInput = (): void => {
     panelPress.cancel();
     armedAction = null;
@@ -810,6 +860,8 @@ async function bootstrap(): Promise<void> {
 
   const setMode = (nextMode: AppMode): void => {
     mode = nextMode;
+    // An overlay or a seat cuts a job hold off: it needs a new press afterwards.
+    if (mode !== 'walking') jobActions.cancel();
     world?.setInputEnabled(mode === 'walking');
   };
 
@@ -1150,7 +1202,11 @@ async function bootstrap(): Promise<void> {
       null,
       (finish) => new PickpocketMinigame(
         sound,
-        { target: { kind: 'customer', pocket, distracted }, stickyFingersLevel: state.upgrades.sticky_fingers },
+        {
+          target: { kind: 'customer', pocket, distracted },
+          stickyFingersLevel: state.upgrades.sticky_fingers,
+          markerSpeedScale: buffEffects(state, LOCAL_PLAYER_ID).pickpocketMarkerScale,
+        },
         finish,
       ),
       (percent, forced) => {
@@ -1198,7 +1254,11 @@ async function bootstrap(): Promise<void> {
       null,
       (finish) => new PickpocketMinigame(
         sound,
-        { target: { kind: 'guard' }, stickyFingersLevel: state.upgrades.sticky_fingers },
+        {
+          target: { kind: 'guard' },
+          stickyFingersLevel: state.upgrades.sticky_fingers,
+          markerSpeedScale: buffEffects(state, LOCAL_PLAYER_ID).pickpocketMarkerScale,
+        },
         finish,
       ),
       (prize, forced) => {
@@ -1538,7 +1598,7 @@ async function bootstrap(): Promise<void> {
   const startWork = (hitId: InteractableId): void => {
     const target = workTargetFor(state, hitId);
     if (!target) return;
-    // Repair happens here; mop fills in the tick while F stays down.
+    // Repair happens here; mop, jukebox and plunge fill in the tick while F stays down.
     if (!jobActions.work(target) || target.kind !== 'unjam') return;
     armKeyHold(hitId, { kind: 'claw', claw: target.claw }, 'unjam', 'work');
   };
@@ -1727,7 +1787,7 @@ async function bootstrap(): Promise<void> {
     const ticketsBefore = state.tickets;
     const toolsBefore = player.staff.heldTool ? [player.staff.heldTool] : [];
     const walletsBefore = player.pockets.wallets.length;
-    // The shakedown takes the keys and the Skimmer, and a penalty comes with them.
+    // The shakedown takes the keys and any contraband tool, and a penalty comes with them.
     const contraband = { keys: player.pockets.securityKeys.length, penalty: carriesContraband(player) };
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
@@ -2361,7 +2421,11 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.repeat) return;
-    if (matchesAction(keyBindings, 'interact', event.code)) eKeyHeld = true;
+    if (matchesAction(keyBindings, 'interact', event.code)) {
+      eKeyHeld = true;
+      const aimed = mode === 'walking' && !escort && !pickpocketTarget;
+      jobActions.pressInteract(aimed ? (currentHit?.id ?? null) : null);
+    }
     if (matchesAction(keyBindings, 'work', event.code)) workKeyHeld = true;
     if (matchesAction(keyBindings, 'skim', event.code)) skimKeyHeld = true;
 
@@ -2509,9 +2573,11 @@ async function bootstrap(): Promise<void> {
     // A press on a hiding spot fills its search hold (see tick); any other press drops one.
     if (isScavengeSpotId(hitId) && !escort) return;
     scavengeActions.cancel();
+    // A press on a marked trash bin fills its own hold there.
+    if (isTrashBinId(hitId) && !escort) return;
 
     if (escort) {
-      // Only the escort cabinet and the outer doors (restrooms, closet, employee room) respond.
+      // Only the escort cabinet and the outer doors (restrooms, maintenance room, employee room) respond.
       if (hitId === escort.slotId) {
         startEscortGame();
         return;
@@ -2529,8 +2595,19 @@ async function bootstrap(): Promise<void> {
     // A customer holds this casino seat: the player can never take it.
     if (seatOccupancy.takenIds().has(hitId)) return;
 
-    // Spills, glasses and handing a full set to the bartender (a spill's hold fills in the tick).
+    // Job props and supplies, a full set of glasses for the bartender, and restocking a Fizz-O-Matic.
     if (jobActions.interact(hitId)) return;
+
+    const vendingMachine = parseVendingId(hitId);
+    if (vendingMachine !== null) {
+      buySoda(vendingMachine, {
+        getState: () => state,
+        applyAction,
+        toast: (message, durationMs) => hud.showToast(message, durationMs),
+        sound,
+      });
+      return;
+    }
 
     if (isClawMachineId(hitId)) {
       if (state.phase !== 'shift') return;
@@ -2605,6 +2682,8 @@ async function bootstrap(): Promise<void> {
         hud.showToast("Occupied! Someone's in there.", 2500);
         return;
       }
+      // Held open until its toilet is unclogged.
+      if (outOfOrderStalls(state).some((id) => id === hitId)) return;
       // V3C2: the closed security door opens for a key valid this shift, or from inside;
       // escorted or not. An open one can always be closed.
       if (hitId === 'security_door' && world && !world.isDoorOpen(hitId) &&
@@ -2694,12 +2773,13 @@ async function bootstrap(): Promise<void> {
           isBankrupt(state, LOCAL_PLAYER_ID)
         ) {
           const player = state.players[LOCAL_PLAYER_ID];
+          const heldTool = player?.staff.heldTool ?? null;
           const confirm = clockOutConfirm(
             finedEquipment(state.tickets, state.quota, player),
             state.tickets < state.quota,
             clockOutWarnedAt,
             performance.now(),
-            player?.staff.heldTool === 'skimmer',
+            isContrabandTool(heldTool) ? heldTool : null,
           );
           clockOutWarnedAt = confirm.warnedAt;
           if (confirm.warning) {
@@ -2950,6 +3030,9 @@ async function bootstrap(): Promise<void> {
       // Chips stay on the felt until the dice land; syncBets then clears them.
       diceTable.startRoll(rolled.dice, () => {
         diceTable.syncBets(state, LOCAL_PLAYER_ID);
+        // The player sat down while the dice were still rolling.
+        const seated = mode === 'high_low_dice' ? state.players[LOCAL_PLAYER_ID] : undefined;
+        if (seated) diceView.update(seated.highLowDice, seated.cashCents, false);
         const toast = walkUpDiceToast(d1, d2, total, stakeCents, payoutCents);
         if (toast.outcome === 'win') {
           sound.playWin();
@@ -3049,10 +3132,11 @@ async function bootstrap(): Promise<void> {
       }
 
       diceView.mount(minigameContainer);
+      const rolling = world?.getDiceTable().isRolling() ?? false;
       diceView.update(
         player.highLowDice,
-        player.cashCents,
-        world?.getDiceTable().isRolling() ?? false,
+        rolling ? cashBeforeReveal(player, ['dice']) : player.cashCents,
+        rolling,
       );
       return;
     }
@@ -3092,9 +3176,10 @@ async function bootstrap(): Promise<void> {
   /**
    * The cabinet tap-vs-hold press and the armed action's hold. An armed action
    * disarms when the player leaves walking, looks away or the entry goes
-   * stale. Returns the armed prompt while aimed at its target.
+   * stale. Returns the armed prompt while aimed at its target. `holdDt` is `dt`
+   * at the player's hold rate: drinks speed the armed hold, never the opener.
    */
-  const updatePanelHolds = (dt: number): string | null => {
+  const updatePanelHolds = (dt: number, holdDt: number): string | null => {
     const hitId = mode === 'walking' ? (currentHit?.id ?? null) : null;
     const pressing = eKeyHeld && mode === 'walking' && !escort && state.phase === 'shift';
     if (panelPress.update(dt, pressing, hitId) === 'hold' && hitId) openCabinetPanel(hitId);
@@ -3106,7 +3191,7 @@ async function bootstrap(): Promise<void> {
       armedAction = null;
       return null;
     }
-    if (armedAction.hold.update(dt, held, armedAction.hitId)) {
+    if (armedAction.hold.update(holdDt, held, armedAction.hitId)) {
       completeArmedAction();
       return null;
     }
@@ -3119,7 +3204,7 @@ async function bootstrap(): Promise<void> {
     lastTime = now;
     // Restroom discoverability hint, set below while walking a shift.
     let restroomHint: string | null = null;
-    // Where the job item in hand goes; also set below while walking a shift.
+    // Where the job item in hand goes, shown over the restroom hint; also set below while walking a shift.
     let jobItemHint: string | null = null;
     // `[Hold E] <action>` while aimed at an armed panel action's target.
     let armedPrompt: string | null = null;
@@ -3181,11 +3266,13 @@ async function bootstrap(): Promise<void> {
     }
 
     const player = state.players[LOCAL_PLAYER_ID];
-    const barBuffs = player?.barBuffs;
-    const espressoActive = barBuffs?.espressoActive ?? false;
-    const liquidLuckPlaysRemaining = barBuffs?.liquidLuckPlaysRemaining ?? 0;
+    const espressoActive = player?.barBuffs.espressoActive ?? false;
+    const effects = buffEffects(state, LOCAL_PLAYER_ID);
+    /** Hold actions fill on this clock. */
+    const holdDt = dt * effects.holdRate;
 
     if (world) {
+      const outOfOrder = outOfOrderStalls(state);
       if (seatedTable?.isSeated()) {
         seatedTable.updateCamera(dt, world.getCamera());
       }
@@ -3195,11 +3282,8 @@ async function bootstrap(): Promise<void> {
       if (npcManager) {
         // Belt and braces: whatever closed the seat, the player only holds it while seated.
         if (playerSeatId !== null && !PLAYER_SEAT_MODES.has(mode)) setPlayerSeat(null);
-        const playerStall = world.getPlayerStallState(world.getPlayerPosition());
-        // insideStall always names a stall door, never an outer one.
-        stallOccupancy.setPlayerStall(
-          playerStall.insideStall ? (playerStall.doorId as StallDoorId | null) : null,
-        );
+        stallOccupancy.setPlayerStall(playerStallDoor(world.getPlayerStallState(world.getPlayerPosition())));
+        stallOccupancy.setOutOfOrder(outOfOrder);
         world.updateOuterDoorTraffic(
           npcManager.getAgents(),
           world.getPlayerPosition(),
@@ -3210,6 +3294,7 @@ async function bootstrap(): Promise<void> {
           securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition()),
         );
         npcManager.setBlockedSlots(selectCabinetStatus(state).blockedSlots);
+        npcManager.setLoungeLizard(effects.loungeLizard);
         const finishedSlots = npcManager.update(
           dt,
           // The escort cabinet stays clear for the caught player.
@@ -3236,7 +3321,14 @@ async function bootstrap(): Promise<void> {
       world.setCabinetStatus(status.cabinets);
       world.setClawStatus(status.jammedClaws, status.clawJobTargets);
       world.setJobProps(state.jobs);
-      world.updateScavengeSpots(dt, state);
+      // After the customers moved, so a door one just closed behind them never swings.
+      world.setOutOfOrderStalls(outOfOrder);
+      // Outside a shift the prompts say nothing is broken, so nothing looks it.
+      const inShift = state.phase === 'shift';
+      const jukeboxBroken = inShift && openJobTargets(state, 'repair_jukebox').length > 0;
+      world.setVendingSoldOut(inShift ? soldOutMachines(state) : NONE_SOLD_OUT);
+      world.setJukeboxBroken(jukeboxBroken);
+      world.updateScavengeSpots(dt, state, effects.glintRangeMeters);
       const localPlayer = state.players[LOCAL_PLAYER_ID];
       if (localPlayer) world.setToolSpots(localPlayer.staff, localPlayer.locker.tool);
       if (state.jobs !== boardJobs || state.machineSlotAssignment !== boardAssignment) {
@@ -3251,17 +3343,30 @@ async function bootstrap(): Promise<void> {
         {
           occupiedMachines: npcManager?.getOccupiedMachines(),
           takenSeats: seatOccupancy.takenIds(),
+          outOfOrderStalls: new Set(outOfOrder),
           rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
           diceRolling: world.getDiceTable().isRolling(),
           securityDoorUnlocked: securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition()),
         },
-        { espressoActive, paused: mode === 'pause' || mode === 'title' },
+        {
+          espressoActive,
+          paused: mode === 'pause' || mode === 'title',
+          stamina: {
+            speedMultiplier: effects.sprintSpeedMultiplier,
+            regenMultiplier: effects.staminaRegenMultiplier,
+            drainFree: effects.staminaDrainFree,
+          },
+        },
       );
+
+      const eye = world.getCamera().position;
+      sound.updateJukebox(jukeboxTuneVolume(
+        mode, jukeboxBroken, Math.hypot(eye.x - JUKEBOX_SPOT.x, eye.z - JUKEBOX_SPOT.z),
+      ));
 
       // Guards run only while walking a shift, at the cabinet panel or in Dez's
       // window; other overlays and modals pause them. A catch opens the
       // shakedown and leaves walking mode, closing the overlay first.
-      const eye = world.getCamera().position;
       const guardsLive = !!guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift';
       if (guards && guardsLive) {
         guards.update(dt, eye, isOutfitWanted());
@@ -3334,18 +3439,17 @@ async function bootstrap(): Promise<void> {
         }
       }
       const holdTarget = pickpocketTarget?.empty ? null : pickpocketTarget;
-      if (pickpocketHold.update(dt, eKeyHeld && mode === 'walking' && !escort, holdTarget?.id ?? null) && holdTarget) {
+      if (pickpocketHold.update(holdDt, eKeyHeld && mode === 'walking' && !escort, holdTarget?.id ?? null) && holdTarget) {
         if (holdTarget.kind === 'guard') startGuardPickpocket(holdTarget.id);
         else startPickpocket(holdTarget.id, holdTarget.distracted);
       }
       // The raw key, so a hold cancelled by an overlay or the shift ending waits for the key-up.
-      scavengeActions.updateHold(dt, eKeyHeld, mode === 'walking' ? (currentHit?.id ?? null) : null);
-      armedPrompt = updatePanelHolds(dt);
-      jobActions.updateSpillHold(
-        dt,
-        workKeyHeld && mode === 'walking' && !escort,
-        mode === 'walking' ? (currentHit?.id ?? null) : null,
-      );
+      scavengeActions.updateHold(holdDt, eKeyHeld, mode === 'walking' ? (currentHit?.id ?? null) : null);
+      armedPrompt = updatePanelHolds(dt, holdDt);
+      // Raw keys here too; nothing can be worked on from an overlay, a seat or an escort.
+      const jobHitId = mode === 'walking' && !escort ? (currentHit?.id ?? null) : null;
+      jobActions.updateItemHold(holdDt, eKeyHeld, jobHitId);
+      jobActions.updateWorkHold(holdDt, workKeyHeld, jobHitId);
       rouletteTable3d?.setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
@@ -3400,32 +3504,25 @@ async function bootstrap(): Promise<void> {
           : armedPrompt !== null || escortHit || (!escortBlocked && (currentHit?.actionable ?? false))
         : false;
 
-    let cashOverrideCents: number | undefined;
-    if (rouletteTable3d?.isSpinning() && player) {
-      cashOverrideCents = Math.max(
-        0,
-        player.cashCents - player.roulette.lastPayoutCents,
-      );
-    } else if (world?.getDiceTable().isRolling() && player) {
-      cashOverrideCents = Math.max(
-        0,
-        player.cashCents - player.highLowDice.payoutCents,
-      );
-    } else if (mode === 'slots' && slotsView.isSpinning()) {
-      cashOverrideCents = slotsView.getDisplayedCashCents(
-        state,
-        LOCAL_PLAYER_ID,
-      );
-    }
+    // The cash readout hides what every table still animating has paid.
+    const hudState = lounge.hudState();
+    const hudPlayer = hudState.players[LOCAL_PLAYER_ID];
+    const hiding: RevealTable[] = [];
+    if (rouletteTable3d?.isSpinning()) hiding.push('roulette');
+    if (world?.getDiceTable().isRolling()) hiding.push('dice');
+    if (mode === 'slots' && slotsView.isSpinning()) hiding.push('slots');
+    const cashOverrideCents = hudPlayer && hiding.length > 0
+      ? cashBeforeReveal(hudPlayer, hiding)
+      : undefined;
 
-    hud.update(lounge.hudState(), LOCAL_PLAYER_ID, promptText, promptActionable, {
+    hud.update(hudState, LOCAL_PLAYER_ID, promptText, promptActionable, {
       showCrosshair: mode === 'walking',
       cashOverrideCents,
       toolbarPosition: CASINO_VIEW_MODES.has(mode) ? 'top-left' : 'bottom',
       stamina: world?.getStaminaState(),
       showStamina: mode === 'walking',
       espressoActive,
-      liquidLuckPlaysRemaining,
+      buffChips: buffChips(state, LOCAL_PLAYER_ID),
       pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
       holdProgress: Math.max(
         pickpocketHold.progress,
@@ -3434,7 +3531,7 @@ async function bootstrap(): Promise<void> {
         jobActions.holdProgress,
         scavengeActions.progress,
       ),
-      hint: cabinetLines.length > 0 ? cabinetLines : (restroomHint ?? jobItemHint),
+      hint: cabinetLines.length > 0 ? cabinetLines : (jobItemHint ?? restroomHint),
       objective: mode === 'walking' ? hudObjective(escortObjective, state, LOCAL_PLAYER_ID) : null,
       jobs: state.phase === 'shift'
         ? { done: jobsDoneCount(state), total: state.jobs.list.length }

@@ -1,11 +1,13 @@
 import { PLUSHIE_PRICE_CENTS, UPGRADES } from '../sim/config';
-import { TOOL_LABELS } from '../sim/equipment';
+import { heldItem } from '../sim/equipment';
 import { isKeyValid } from '../sim/contraband';
 import type {
-  DisguiseId, GameState, JobStatus, PlayerId, PlayerState, SecurityKey, ToolId, UpgradeId, Wallet,
+  DisguiseId, GameState, HeldItem, JobStatus, PlayerId, PlayerState, SecurityKey, ToolId, UpgradeId, Wallet,
 } from '../sim/types';
 import { carriedDisguises, DISGUISES, wearableDisguises } from '../sim/wardrobe';
+import { activeBuffs } from './buffChips';
 import { buildJobBoardView } from './jobBoardModel';
+import { describeHeld, heldItemHint } from './toolbarModel';
 
 export interface InventoryView {
   items: { label: string; value: string }[];
@@ -21,8 +23,8 @@ export interface InventoryView {
   }[];
   /** Owned disguises in the locker; the modal shows `${n} more in your locker` when n > 0. */
   disguisesInLocker: number;
-  /** The one held tool, if any. */
-  tools: { id: ToolId; label: string; value: string }[];
+  /** The one thing in the player's hands, if any: a tool, glasses or a job item. */
+  tools: { id: ToolId | Exclude<HeldItem['kind'], 'tool'>; label: string; value: string }[];
   /** Carried wallets, security room keys and plushies; what is in the locker is not listed. */
   pockets: {
     wallets: { id: string; label: string; canEmpty: boolean }[];
@@ -32,7 +34,7 @@ export interface InventoryView {
     walletHint: string;
     plushies: number;
   };
-  /** Nothing beyond the basics: no tools, pocket items, hot loot, cards, job cash or carried disguise (jobs aren't carried). */
+  /** Nothing beyond the basics: empty hands, no pocket items, hot loot, cards, job cash or carried disguise (jobs aren't carried). */
   empty: boolean;
   /** 'Change in a restroom' when the player is outside a restroom, else null. */
   equipHint: string | null;
@@ -43,10 +45,14 @@ export const WALLET_RETURN_HINT = 'Return it at the Lost & Found';
 export const WALLET_WAIT_HINT = 'Once your shift starts';
 
 const TOOL_VALUES: Record<ToolId, string> = {
-  cabinetKey: 'Opens panels and pulls hoppers — return to the hook',
-  toolkit: 'Repairs and unjams — return to the closet',
-  mop: 'Cleans spills — return to the closet',
+  cabinetKey: 'Opens panels and pulls hoppers — return to the key board',
+  toolkit: 'Repairs and unjams — return to the maintenance room',
+  mop: 'Cleans spills — return to the maintenance room',
   skimmer: "Empties coin boxes into your pocket — contraband if you're caught",
+  jukeboxKey: 'Opens the jukebox for repairs — return to the key board',
+  plunger: 'Unclogs toilets — return to the maintenance room',
+  wireClippers: "Cuts wires — contraband if you're caught",
+  repairKit: 'Heavy-duty electrical repairs — return to the maintenance room',
 };
 
 /**
@@ -79,6 +85,13 @@ export function plushieRow(count: number): { label: string; value: string } {
 
 export const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
+/** What is in the player's hands, with what it is for or where it goes. */
+function heldRow(item: HeldItem): InventoryView['tools'][number] {
+  return item.kind === 'tool'
+    ? { id: item.tool, label: describeHeld(item), value: TOOL_VALUES[item.tool] }
+    : { id: item.kind, label: describeHeld(item), value: heldItemHint(item) ?? '' };
+}
+
 /** Pure view model for the Inventory modal (no DOM, no three). */
 export function buildInventoryView(
   state: GameState,
@@ -86,7 +99,7 @@ export function buildInventoryView(
   ctx: { insideRestroom: boolean; pursued: boolean },
 ): InventoryView {
   const player = state.players[playerId];
-  const { wardrobe, crime, loan, barBuffs, staff, pockets } = player;
+  const { wardrobe, crime, loan, staff, pockets } = player;
   const items: InventoryView['items'] = [
     { label: 'Cash', value: cash(player.cashCents) },
     { label: 'Tickets', value: `${state.tickets.toLocaleString()} / Quota ${state.quota.toLocaleString()}` },
@@ -99,10 +112,7 @@ export function buildInventoryView(
     });
   }
   if (loan.debtCents > 0) items.push({ label: 'Loan Debt', value: cash(loan.debtCents) });
-  if (barBuffs.espressoActive) items.push({ label: 'Corporate Espresso', value: 'active this shift' });
-  if (barBuffs.liquidLuckPlaysRemaining > 0) {
-    items.push({ label: 'Liquid Luck', value: `${barBuffs.liquidLuckPlaysRemaining} plays` });
-  }
+  for (const { name, status } of activeBuffs(state, playerId)) items.push({ label: name, value: status });
   for (const id of Object.keys(UPGRADES) as UpgradeId[]) {
     const level = state.upgrades[id];
     if (level > 0) items.push({ label: UPGRADES[id].name, value: `Lv ${level}/${UPGRADES[id].maxLevel}` });
@@ -116,8 +126,8 @@ export function buildInventoryView(
   const worn = DISGUISES[wardrobe.equipped];
   const canChange = ctx.insideRestroom && state.phase === 'shift';
   const jobs = buildJobBoardView(state).jobs;
-  const held = staff.heldTool;
-  const tools = held ? [{ id: held, label: TOOL_LABELS[held], value: TOOL_VALUES[held] }] : [];
+  const held = heldItem(state, playerId);
+  const tools = held ? [heldRow(held)] : [];
   // The uniform and the carried disguises; the rest are in the locker.
   const onYou = wearableDisguises(player);
   const wallets = pockets.wallets.map((wallet) => ({

@@ -225,9 +225,9 @@ describe('buildShiftReport', () => {
   it('the report names what was taken and the penalty to come', () => {
     const state = createInitialState(() => 0.5);
     const bare = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0);
-    expect(bare.contraband).toEqual({ skimmerTaken: false, keysTaken: 0, penaltyNextShift: false });
+    expect(bare.contraband).toEqual({ skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false });
     expect(NO_CONTRABAND).toEqual(bare.contraband);
-    const taken = { skimmerTaken: true, keysTaken: 2, penaltyNextShift: true };
+    const taken = { skimmerTaken: true, clippersTaken: false, keysTaken: 2, penaltyNextShift: true };
     const report = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0, 0, [], taken);
     expect(report.contraband).toEqual(taken);
     expect(report.contraband).not.toBe(taken);

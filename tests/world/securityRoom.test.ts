@@ -11,7 +11,7 @@ import {
   isOuterDoorId,
   type DoorInteractableId,
 } from '../../src/world/interactables';
-import { MAINTENANCE_CLOSET_BOUNDS } from '../../src/world/maintenanceCloset';
+import { MAINTENANCE_ROOM_BOUNDS } from '../../src/world/maintenanceCloset';
 import {
   ARCADE_TV_MOUNTS,
   createCustomerNavigationGraph,
@@ -492,7 +492,7 @@ describe('security room (V3C2)', () => {
       const named: THREE.Object3D[] = [];
       scene.traverse(o => { if (o.name === 'tool_spot_skimmer' || o.name === 'tool_item_skimmer') named.push(o); });
       expect(named).toHaveLength(2);
-      const c = MAINTENANCE_CLOSET_BOUNDS;
+      const c = MAINTENANCE_ROOM_BOUNDS;
       for (const o of named) {
         const p = centreOf(o);
         expect(p.x > c.minX && p.x < c.maxX && p.z > c.minZ && p.z < c.maxZ).toBe(false);
@@ -517,7 +517,7 @@ describe('security room (V3C2)', () => {
   it('every nav edge stays walkable, with the door passable for guards', () => withArcade((arcade) => {
     const { interactables, doors } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(56);
+    expect(guard).toHaveLength(58);
     const [front, door, desk] = [guard[53], guard[54], guard[55]];
     expect([front.x, front.z]).toEqual([SECURITY_DOOR_FRONT.x, SECURITY_DOOR_FRONT.z]);
     expect(SECURITY_DOOR_FRONT).toEqual({ x: 11.4, z: -17.5 });

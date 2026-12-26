@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { NO_CONTRABAND } from '../../src/sim/contraband';
 import { buildShiftReport } from '../../src/sim/report';
 import type { GameState, MachineId, ShiftReport } from '../../src/sim/types';
+import type { BuffChip } from '../../src/ui/buffChips';
 import { HudView } from '../../src/ui/hud';
-import { ShiftReportModal, ticketCarryRow } from '../../src/ui/shiftReport';
+import { contrabandReportLines, ShiftReportModal, ticketCarryRow } from '../../src/ui/shiftReport';
 import { UpgradeShopModal } from '../../src/ui/upgradeShop';
 import { PauseMenuModal, type PauseMenuCallbacks } from '../../src/ui/pauseMenu';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
@@ -348,7 +350,7 @@ describe('ShiftReportModal', () => {
       jobsCompleted: 0,
       jobsTotal: 4,
       equipmentFineCents: 0, unreturnedTools: [],
-      contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: false },
+      contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Paddle Prodigy',
       remark: 'Test remark.',
       meritRaiseNote:
@@ -417,7 +419,7 @@ describe('ShiftReportModal', () => {
       jobsCompleted: 0,
       jobsTotal: 4,
       equipmentFineCents: 0, unreturnedTools: [],
-      contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: false },
+      contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Adequate Cog',
       remark: 'Test remark.',
       meritRaiseNote: 'Merit note.',
@@ -461,7 +463,7 @@ describe('ShiftReportModal', () => {
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', meritRaiseNote: 'M',
       jobsCompleted: 3, jobsTotal: state.jobs.list.length,
       equipmentFineCents: 0, unreturnedTools: [],
-      contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: false },
+      contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
     modal.showReport(report);
     expect(container.textContent).toContain('Jobs 3/4');
@@ -486,7 +488,7 @@ describe('ShiftReportModal', () => {
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', meritRaiseNote: 'M',
       jobsCompleted: 0, jobsTotal: 4, equipmentFineCents: 0, unreturnedTools: [],
-      contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: false },
+      contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
     const SKIMMER = 'Security confiscated the Skimmer you were holding.';
     const NEXT = 'Next shift: your starting cash is halved and a guard tails you.';
@@ -497,15 +499,23 @@ describe('ShiftReportModal', () => {
     expect(lines()).toEqual([]);
     expect(container.textContent).not.toContain('Security confiscated');
 
-    modal.showReport({ ...report, contraband: { skimmerTaken: true, keysTaken: 2, penaltyNextShift: true } });
+    modal.showReport({ ...report, contraband: { skimmerTaken: true, clippersTaken: false, keysTaken: 2, penaltyNextShift: true } });
     expect(lines()).toEqual([SKIMMER, 'Security confiscated 2 security room keys.', NEXT]);
 
-    modal.showReport({ ...report, contraband: { skimmerTaken: false, keysTaken: 1, penaltyNextShift: false } });
+    modal.showReport({ ...report, contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 1, penaltyNextShift: false } });
     expect(lines()).toEqual(['Security confiscated 1 security room key.']);
 
     // Caught earlier in the shift with nothing left to take: only the penalty.
-    modal.showReport({ ...report, contraband: { skimmerTaken: false, keysTaken: 0, penaltyNextShift: true } });
+    modal.showReport({ ...report, contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: true } });
     expect(lines()).toEqual([NEXT]);
+  });
+
+  it('the report names the clippers taken', () => {
+    const taken = { ...NO_CONTRABAND, clippersTaken: true, penaltyNextShift: true };
+    const CLIPPERS = 'Security confiscated the Wire Clippers you were holding.';
+    expect(contrabandReportLines(taken, true))
+      .toEqual([CLIPPERS, 'Next shift: your starting cash is halved and a guard tails you.']);
+    expect(contrabandReportLines(taken, false)).toEqual([CLIPPERS]);
   });
 
   it('a fired report names what was confiscated but never a next shift', () => {
@@ -521,7 +531,7 @@ describe('ShiftReportModal', () => {
     state.players[LOCAL_PLAYER_ID] = { ...me, cashCents: 0, pockets: { ...me.pockets, securityKeys: [{ shift: 1 }] } };
     const fired = dispatch(state, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
     expect(fired.phase).toBe('fired');
-    expect(fired.lastReport?.contraband).toEqual({ skimmerTaken: true, keysTaken: 1, penaltyNextShift: true });
+    expect(fired.lastReport?.contraband).toEqual({ skimmerTaken: true, clippersTaken: false, keysTaken: 1, penaltyNextShift: true });
 
     modal.showFired(fired, LOCAL_PLAYER_ID);
     expect(container.textContent).toContain('Security confiscated the Skimmer you were holding.');
@@ -596,7 +606,7 @@ describe('PauseMenuModal Controls (keybinds) section', () => {
     expect(buttonFor('Sprint').textContent).toBe('Shift');
     expect(buttonFor('Jump').textContent).toBe('Space');
     expect(buttonFor('Inventory').textContent).toBe('I');
-    expect(buttonFor('Work (Repair / Unjam / Mop)').textContent).toBe('F');
+    expect(buttonFor('Work (Repair / Unjam / Mop / Plunge)').textContent).toBe('F');
     expect(buttonFor('Skim').textContent).toBe('G');
     expect(buttonFor('Change Disguise').textContent).toBe('C');
   });
@@ -685,6 +695,35 @@ describe('PauseMenuModal Controls (keybinds) section', () => {
     } finally {
       delete (proto as { innerHTML?: unknown }).innerHTML;
     }
+  });
+});
+
+describe('HudView buff chips', () => {
+  it('the HUD rebuilds the buff row only when a chip text changes', () => {
+    const { container } = createContainer();
+    const hud = new HudView();
+    hud.mount(container as unknown as HTMLElement);
+    const state = createInitialState();
+    const row = container.findOne((el) => el.classList.contains('hud-buffs-row'))!;
+    const show = (...chips: BuffChip[]) => hud.update(state, LOCAL_PLAYER_ID, null, false, { buffChips: chips });
+    const grape = (seconds: number): BuffChip => ({ id: 'soda', text: `🥤 GLOW GRAPE · ${seconds}s` });
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    expect(row.classList.contains('is-hidden')).toBe(true);
+
+    const calls = row.replaceChildrenCalls;
+    for (let i = 0; i < 60; i++) show({ id: 'cold-brew', text: '🧊 COLD BREW (holds 15% faster)' }, grape(43));
+    expect(row.replaceChildrenCalls).toBe(calls + 1);
+    expect(row.classList.contains('is-hidden')).toBe(false);
+    expect(row.children.map((pill) => [pill.className, pill.textContent])).toEqual([
+      ['hud-buff-pill hud-buff-pill--cold-brew', '🧊 COLD BREW (holds 15% faster)'],
+      ['hud-buff-pill hud-buff-pill--soda', '🥤 GLOW GRAPE · 43s'],
+    ]);
+    show({ id: 'cold-brew', text: '🧊 COLD BREW (holds 15% faster)' }, grape(42));
+    expect(row.replaceChildrenCalls).toBe(calls + 2);
+    show();
+    expect(row.children).toHaveLength(0);
+    expect(row.classList.contains('is-hidden')).toBe(true);
+    hud.unmount();
   });
 });
 

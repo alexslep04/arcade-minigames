@@ -8,6 +8,7 @@ import {
   LOCAL_PLAYER_ID,
   MACHINES,
   ROULETTE_CONFIG,
+  VENDING_PRICE_CENTS,
   WALLET_RETURN_TICKETS,
 } from '../sim/config';
 import {
@@ -15,16 +16,23 @@ import {
   isBankrupt,
   isNextArcadePlayFree,
 } from '../sim/engine';
-import { glassesReadyJob, isJammedClaw } from '../sim/jobs';
+import { glassesReadyJob, isJammedClaw, openJobTargets } from '../sim/jobs';
 import {
+  JOB_ITEM_KIND,
+  JOB_ITEM_LABELS,
   TOOL_IDS,
   TOOL_LABELS,
   canOpenPanel,
   glassBlockedReason,
   handsFullReason,
+  heldItem,
   missingRequirement,
+  type ItemJobType,
 } from '../sim/equipment';
+import { isVendingSoldOut } from '../sim/vending';
 import { jammedClawPrompt } from '../stealthFlow';
+import { SOAP_DISPENSERS, TOILET_SPOTS, TRASH_BINS, type VendingId } from './jobSpots';
+import { parseVendingId } from './vendingMachines';
 import type {
   DiceBetTarget,
   GameState,
@@ -60,14 +68,19 @@ export type OutOfOrderId = `out_of_order_${number}`;
 
 export type MachineSlotInteractableId = `cabinet_${number}`;
 export type SpillId = `spill_${number}`;
-/** A tool's home spot: the booth key hook or a closet rack, bucket or locker. */
+/** A tool's home spot: in the maintenance room, or the security room shelf. */
 export type ToolSpotId = `tool_spot_${ToolId}`;
 export type GlassId = `glass_${number}_${number}`;
+/** A job target, by its index in `TRASH_BINS`, `SOAP_DISPENSERS` or `TOILET_SPOTS`. */
+export type TrashBinId = `trash_bin_${number}`;
+export type SoapDispenserId = `soap_dispenser_${number}`;
+export type ToiletId = `toilet_${number}`;
 /** A hiding spot, by its index in `SCAVENGE_SPOTS`. */
 export type ScavengeSpotId = `scavenge_${number}`;
 
-/** Doors between the arcade floor and a side room: the restrooms and the three staff rooms. */
-export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'closet_door' | 'employee_door' | 'security_door';
+/** Doors into a side room: the restrooms, the three staff rooms, and the employee restroom off the employee room. */
+export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'closet_door' | 'employee_door' |
+  'employee_restroom_door' | 'security_door';
 
 export type DoorInteractableId =
   | OuterDoorId
@@ -76,7 +89,8 @@ export type DoorInteractableId =
   | 'stall_door_1'
   | 'stall_door_2'
   | 'stall_door_3'
-  | 'stall_door_4';
+  | 'stall_door_4'
+  | 'employee_stall_door';
 
 export type RouletteBetInteractableId = `roulette_bet_${string}`;
 
@@ -123,7 +137,15 @@ export type InteractableId =
   | SpillId
   | GlassId
   | ScavengeSpotId
+  | TrashBinId
+  | SoapDispenserId
+  | ToiletId
   | 'employee_locker'
+  | 'maintenance_fridge'
+  | 'soap_shelf'
+  | 'garbage_disposal'
+  | VendingId
+  | 'jukebox'
   | ToolSpotId;
 
 export interface InteractableHit {
@@ -137,6 +159,8 @@ export interface InteractableContext {
   doorOpenStates?: Readonly<Partial<Record<DoorInteractableId, boolean>>>;
   /** Stall doors occupied by an NPC: shown as occupied and not actionable. */
   lockedDoors?: ReadonlySet<DoorInteractableId>;
+  /** Stall doors held open by an unclog job: shown as out of order and not actionable. */
+  outOfOrderStalls?: ReadonlySet<DoorInteractableId>;
   rouletteSpinning?: boolean;
   diceRolling?: boolean;
   /**
@@ -177,6 +201,36 @@ export function isGlassId(id: string): id is GlassId {
   return parseGlassId(id) !== null;
 }
 
+/** The index in `prefix + index`, or null for any other id or an index past `count`. */
+function parseTargetIndex(id: string, prefix: string, count: number): number | null {
+  const digits = id.startsWith(prefix) ? id.slice(prefix.length) : '';
+  return /^(0|[1-9]\d*)$/.test(digits) && Number(digits) < count ? Number(digits) : null;
+}
+
+export function parseTrashBinId(id: string): number | null {
+  return parseTargetIndex(id, 'trash_bin_', TRASH_BINS.length);
+}
+
+export function isTrashBinId(id: string): id is TrashBinId {
+  return parseTrashBinId(id) !== null;
+}
+
+export function parseSoapDispenserId(id: string): number | null {
+  return parseTargetIndex(id, 'soap_dispenser_', SOAP_DISPENSERS.length);
+}
+
+export function isSoapDispenserId(id: string): id is SoapDispenserId {
+  return parseSoapDispenserId(id) !== null;
+}
+
+export function parseToiletId(id: string): number | null {
+  return parseTargetIndex(id, 'toilet_', TOILET_SPOTS.length);
+}
+
+export function isToiletId(id: string): id is ToiletId {
+  return parseToiletId(id) !== null;
+}
+
 const TOOL_SPOT_IDS: ReadonlySet<string> = new Set(TOOL_IDS.map((tool) => `tool_spot_${tool}`));
 
 export function isToolSpotId(id: string): id is ToolSpotId {
@@ -191,6 +245,18 @@ export function toolSpotTool(id: ToolSpotId): ToolId {
 export function toolSpotPrompt(tool: ToolId, carried: boolean): string {
   return `[E] ${carried ? 'Return' : 'Take'} ${TOOL_LABELS[tool]}`;
 }
+
+/** Where a job's item is taken from: the maintenance room's fridge and soap shelf. */
+const JOB_SUPPLIES: Partial<Record<InteractableId, {
+  job: ItemJobType; label: string; item: string; noneNeeded: string;
+}>> = {
+  maintenance_fridge: {
+    job: 'restock_vending', label: 'Drinks Fridge', item: 'crate', noneNeeded: 'No machine needs restocking',
+  },
+  soap_shelf: {
+    job: 'refill_soap', label: 'Soap Shelf', item: 'refill', noneNeeded: 'No dispenser needs a refill',
+  },
+};
 
 const MACHINE_SLOT_ID_PATTERN = /^cabinet_\d+$/;
 
@@ -209,14 +275,15 @@ export function isOutOfOrderId(id: InteractableId): id is OutOfOrderId {
 export function isDoorInteractableId(
   id: InteractableId,
 ): id is DoorInteractableId {
-  return isOuterDoorId(id) || /^(south_)?stall_door_[0-4]$/.test(id);
+  return isOuterDoorId(id) || /^((south_)?stall_door_[0-4]|employee_stall_door)$/.test(id);
 }
 
 const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   restroom_door: 'Restroom Door',
   south_restroom_door: 'Restroom Door',
-  closet_door: 'Closet Door',
+  closet_door: 'Maintenance Door',
   employee_door: 'Employee Room Door',
+  employee_restroom_door: 'Bathroom Door',
   security_door: 'Security Door',
 };
 
@@ -621,6 +688,9 @@ export class InteractableManager {
       if (context?.lockedDoors?.has(id)) {
         return { id, prompt: 'Stall Occupied', actionable: false };
       }
+      if (context?.outOfOrderStalls?.has(id)) {
+        return { id, prompt: 'Stall Door — Out of Order', actionable: false };
+      }
       const isOpen = context?.doorOpenStates?.[id] ?? false;
       if (id === 'security_door' && !isOpen && !context?.securityDoorUnlocked) {
         return { id, prompt: SECURITY_DOOR_LOCKED_PROMPT, actionable: false };
@@ -644,9 +714,55 @@ export class InteractableManager {
         : { id, prompt: 'Your Locker — Opens when your shift starts', actionable: false };
     }
 
+    const supply = JOB_SUPPLIES[id];
     // Job props and hiding spots do nothing outside a shift; an empty prompt hides the HUD pill.
-    if ((isSpillId(id) || isGlassId(id) || isScavengeSpotId(id)) && state.phase !== 'shift') {
+    if ((supply || id === 'garbage_disposal' || isSpillId(id) || isGlassId(id) || isScavengeSpotId(id) ||
+      isTrashBinId(id) || isSoapDispenserId(id) || isToiletId(id)) && state.phase !== 'shift') {
       return { id, prompt: '', actionable: false };
+    }
+
+    if (supply) {
+      const { job, label, item, noneNeeded } = supply;
+      const kind = JOB_ITEM_KIND[job];
+      if (heldItem(state, playerId)?.kind === kind) {
+        return { id, prompt: `${label} — You're carrying a ${item}`, actionable: false };
+      }
+      if (openJobTargets(state, job).length === 0) {
+        return { id, prompt: `${label} — ${noneNeeded}`, actionable: false };
+      }
+      const reason = handsFullReason(state, playerId);
+      const prompt = `[E] Take ${JOB_ITEM_LABELS[kind]} (Job)`;
+      return reason
+        ? { id, prompt: `${prompt} — ${reason}`, actionable: false }
+        : { id, prompt, actionable: true };
+    }
+
+    if (id === 'garbage_disposal') {
+      return heldItem(state, playerId)?.kind === 'trash'
+        ? { id, prompt: `[E] Dump ${JOB_ITEM_LABELS.trash} (Job)`, actionable: true }
+        : { id, prompt: 'Garbage Disposal', actionable: false };
+    }
+
+    if (isTrashBinId(id)) {
+      const reason = handsFullReason(state, playerId);
+      const prompt = `[Hold E] Pull ${JOB_ITEM_LABELS.trash} (Job)`;
+      return reason
+        ? { id, prompt: `${prompt} — ${reason}`, actionable: false }
+        : { id, prompt, actionable: true };
+    }
+
+    if (isSoapDispenserId(id)) {
+      return heldItem(state, playerId)?.kind === JOB_ITEM_KIND.refill_soap
+        ? { id, prompt: '[E] Refill Soap (Job)', actionable: true }
+        : { id, prompt: 'Soap Dispenser — Empty (refills are in the maintenance room)', actionable: false };
+    }
+
+    if (isToiletId(id)) {
+      const staff = state.players[playerId]?.staff;
+      const missing = staff ? missingRequirement(staff, 'plunge') : 'Needs the Plunger';
+      return missing
+        ? { id, prompt: `[Hold F] Unclog Toilet (Job) — ${missing}`, actionable: false }
+        : { id, prompt: '[Hold F] Unclog Toilet (Job)', actionable: true };
     }
 
     if (isScavengeSpotId(id)) {
@@ -670,6 +786,33 @@ export class InteractableManager {
       return reason
         ? { id, prompt: `[E] Pick up glass (Job) — ${reason}`, actionable: false }
         : { id, prompt: '[E] Pick up glass (Job)', actionable: true };
+    }
+
+    const machine = parseVendingId(id);
+    if (machine !== null) {
+      if (state.phase !== 'shift') {
+        return { id, prompt: 'Fizz-O-Matic — Opens when your shift starts', actionable: false };
+      }
+      if (isVendingSoldOut(state, machine)) {
+        return heldItem(state, playerId)?.kind === JOB_ITEM_KIND.restock_vending
+          ? { id, prompt: '[E] Restock Fizz-O-Matic (Job)', actionable: true }
+          : { id, prompt: 'Fizz-O-Matic — SOLD OUT', actionable: false };
+      }
+      const price = `Fizz-O-Matic — ${formatDollars(VENDING_PRICE_CENTS)}`;
+      return (state.players[playerId]?.cashCents ?? 0) >= VENDING_PRICE_CENTS
+        ? { id, prompt: `[E] ${price}`, actionable: true }
+        : { id, prompt: `${price} (Not enough cash)`, actionable: false };
+    }
+
+    if (id === 'jukebox') {
+      if (state.phase !== 'shift' || openJobTargets(state, 'repair_jukebox').length === 0) {
+        return { id, prompt: 'Jukebox — Now Playing', actionable: false };
+      }
+      const staff = state.players[playerId]?.staff;
+      const missing = staff ? missingRequirement(staff, 'jukebox') : 'Needs the Jukebox Key';
+      return missing
+        ? { id, prompt: `[Hold F] Repair Jukebox (Job) — ${missing}`, actionable: false }
+        : { id, prompt: '[Hold F] Repair Jukebox (Job)', actionable: true };
     }
 
     if (id === 'loan_shark') {

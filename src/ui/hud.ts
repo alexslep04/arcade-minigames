@@ -5,6 +5,7 @@ import { isBankrupt } from '../sim/engine';
 import type { EventId, GameState, MachineId, PlayerId } from '../sim/types';
 import { OUT_OF_FUNDS_BANNER } from '../stealthFlow';
 import type { StaminaState } from '../world/stamina';
+import type { BuffChip } from './buffChips';
 import { buildToolbarView } from './toolbarModel';
 
 function formatCountdown(seconds: number): string {
@@ -83,7 +84,8 @@ export interface HudUpdateOptions {
   stamina?: StaminaState;
   showStamina?: boolean;
   espressoActive?: boolean;
-  liquidLuckPlaysRemaining?: number;
+  /** The active drinks' pills, in order. */
+  buffChips?: readonly BuffChip[];
   /**
    * Under the prompt: one hint (e.g. the restroom disguise hint) or a cabinet's
    * action lines, already through `formatPrompt`; disabled lines are muted.
@@ -377,34 +379,18 @@ export class HudView {
     }
 
     if (this.buffsRowEl) {
-      const luckPlays = Math.max(
-        0,
-        Math.floor(options?.liquidLuckPlaysRemaining ?? 0),
-      );
-      const buffsSignature = `${espressoActive ? 1 : 0}|${luckPlays}`;
+      const chips = options?.buffChips ?? [];
+      const buffsSignature = chips.map((chip) => chip.text).join('|');
       if (buffsSignature !== this.lastBuffsSignature) {
         this.lastBuffsSignature = buffsSignature;
-        if (!espressoActive && luckPlays <= 0) {
-          this.buffsRowEl.replaceChildren();
-          this.buffsRowEl.className = 'hud-buffs-row is-hidden';
-        } else {
-          const doc = this.buffsRowEl.ownerDocument;
-          const pills: HTMLDivElement[] = [];
-          if (espressoActive) {
-            const espressoPill = doc.createElement('div');
-            espressoPill.className = 'hud-buff-pill hud-buff-pill--espresso';
-            espressoPill.textContent = '☕ ESPRESSO (+20% Sprint)';
-            pills.push(espressoPill);
-          }
-          if (luckPlays > 0) {
-            const luckPill = doc.createElement('div');
-            luckPill.className = 'hud-buff-pill hud-buff-pill--luck';
-            luckPill.textContent = `🍺 LIQUID LUCK (${luckPlays} plays +25%)`;
-            pills.push(luckPill);
-          }
-          this.buffsRowEl.replaceChildren(...pills);
-          this.buffsRowEl.className = 'hud-buffs-row';
-        }
+        const doc = this.buffsRowEl.ownerDocument;
+        this.buffsRowEl.replaceChildren(...chips.map(({ id, text }) => {
+          const pill = doc.createElement('div');
+          pill.className = `hud-buff-pill hud-buff-pill--${id}`;
+          pill.textContent = text;
+          return pill;
+        }));
+        this.buffsRowEl.className = chips.length > 0 ? 'hud-buffs-row' : 'hud-buffs-row is-hidden';
       }
     }
 

@@ -5,10 +5,10 @@ import type { PhysicsWorld } from './physics';
 /** The back (annex) face of the North wall, 0.5 m thick from its lobby face at z = -23. */
 export const NORTH_WALL_BACK_Z = -23.5;
 export const NORTH_ANNEX_HEIGHT = 3.2;
-const WALL_T = 0.34;
-const FRAME_T = 0.06;
+export const WALL_T = 0.34;
+export const FRAME_T = 0.06;
 /** Annex walls stop this far behind the lobby face, so the two never z-fight. */
-const LOBBY_FACE_INSET = 0.02;
+export const LOBBY_FACE_INSET = 0.02;
 
 /** A small room behind the North wall. `maxZ` is the wall's lobby face. */
 export interface NorthAnnexBounds {
@@ -27,6 +27,13 @@ export interface NorthAnnexLook {
   floor: number;
   wall: number;
   frame: number;
+}
+
+/** A doorway through an annex's west wall, into the next annex. */
+export interface SideDoorway {
+  zMin: number;
+  zMax: number;
+  height: number;
 }
 
 /** The clear opening inside an annex's door frame, where its door hangs. */
@@ -69,8 +76,9 @@ export function createSignTexture(text: string): THREE.CanvasTexture {
 /**
  * The shell shared by the rooms behind the North wall: floor collider
  * extension, walls, ceiling, one light, door frame and sign. The lobby side of
- * the North wall and its doorway gap are built with the room shell. Disposed
- * with the scene.
+ * the North wall and its doorway gap are built with the room shell. With
+ * `westDoor`, the west wall is split around a framed doorway for the caller to
+ * hang a door in. Disposed with the scene.
  */
 export function buildNorthAnnexShell(
   scene: THREE.Scene,
@@ -78,6 +86,7 @@ export function buildNorthAnnexShell(
   interactables: InteractableManager,
   bounds: NorthAnnexBounds,
   look: NorthAnnexLook,
+  westDoor?: SideDoorway,
 ): DoorOpening {
   const { minX, maxX, minZ, maxZ, doorXMin, doorXMax, doorHeight } = bounds;
   const width = maxX - minX;
@@ -114,15 +123,28 @@ export function buildNorthAnnexShell(
   scene.add(light);
 
   const wallMat = new THREE.MeshStandardMaterial({ color: look.wall, roughness: 0.85, metalness: 0.1 });
-  const solidWall = (x: number, z: number, w: number, d: number) => {
-    const wall = box(w, height, d, wallMat, x, height / 2, z);
-    scene.add(wall);
-    interactables.registerOccluder(wall);
-    physics.addStaticBox(x, height / 2, z, w / 2, height / 2, d / 2);
+  const frameMat = new THREE.MeshStandardMaterial({ color: look.frame, roughness: 0.5, metalness: 0.4 });
+  const solid = (material: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
+    const piece = box(w, h, d, material, x, y, z);
+    scene.add(piece);
+    interactables.registerOccluder(piece);
+    physics.addStaticBox(x, y, z, w / 2, h / 2, d / 2);
   };
+  const solidWall = (x: number, z: number, w: number, d: number) => solid(wallMat, w, height, d, x, height / 2, z);
   // West and East walls run into the North wall; the back wall closes the corners.
   const frontZ = maxZ - LOBBY_FACE_INSET;
-  for (const x of [minX - WALL_T / 2, maxX + WALL_T / 2]) solidWall(x, (minZ + frontZ) / 2, WALL_T, frontZ - minZ);
+  const westX = minX - WALL_T / 2;
+  if (westDoor) {
+    const { zMin, zMax, height: doorH } = westDoor;
+    const doorZ = (zMin + zMax) / 2;
+    for (const [from, to] of [[minZ, zMin], [zMax, frontZ]]) solidWall(westX, (from + to) / 2, WALL_T, to - from);
+    solid(wallMat, WALL_T, height - doorH, zMax - zMin, westX, (doorH + height) / 2, doorZ); // lintel
+    for (const jz of [zMin + FRAME_T / 2, zMax - FRAME_T / 2]) solid(frameMat, WALL_T, doorH, FRAME_T, westX, doorH / 2, jz);
+    solid(frameMat, WALL_T, FRAME_T, zMax - zMin, westX, doorH - FRAME_T / 2, doorZ);
+  } else {
+    solidWall(westX, (minZ + frontZ) / 2, WALL_T, frontZ - minZ);
+  }
+  solidWall(maxX + WALL_T / 2, (minZ + frontZ) / 2, WALL_T, frontZ - minZ);
   solidWall(centerX, minZ - WALL_T / 2, width + WALL_T * 2, WALL_T);
 
   // The room's face of the North wall around the doorway (its colliders are the North wall's).
@@ -139,15 +161,9 @@ export function buildNorthAnnexShell(
   lining(doorXMax - doorXMin, height - doorHeight, doorX, (doorHeight + height) / 2);
 
   // Door frame, and the sign over it on the lobby side.
-  const frameMat = new THREE.MeshStandardMaterial({ color: look.frame, roughness: 0.5, metalness: 0.4 });
   const frameZ = (maxZ + NORTH_WALL_BACK_Z) / 2;
   const frameHalfD = 0.26;
-  const frame = (w: number, h: number, x: number, y: number) => {
-    const piece = box(w, h, frameHalfD * 2, frameMat, x, y, frameZ);
-    scene.add(piece);
-    interactables.registerOccluder(piece);
-    physics.addStaticBox(x, y, frameZ, w / 2, h / 2, frameHalfD);
-  };
+  const frame = (w: number, h: number, x: number, y: number) => solid(frameMat, w, h, frameHalfD * 2, x, y, frameZ);
   for (const jx of [doorXMin + FRAME_T / 2, doorXMax - FRAME_T / 2]) frame(FRAME_T, doorHeight, jx, doorHeight / 2);
   frame(doorXMax - doorXMin, FRAME_T, doorX, doorHeight - FRAME_T / 2);
   const sign = new THREE.Mesh(

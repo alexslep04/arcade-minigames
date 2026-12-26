@@ -1,4 +1,5 @@
 import type { SoundManager } from '../audio/sfx';
+import { cashBeforeReveal } from '../sim/buffs';
 import { ROULETTE_CONFIG } from '../sim/config';
 import { getRouletteColor } from '../sim/roulette';
 import type {
@@ -171,12 +172,7 @@ export class RouletteView {
         : pendingTotalCents;
 
     // Avoid spoiling payout in the Cash readout while the wheel is still spinning
-    const displayedCashCents =
-      spinning &&
-      this.lastAnnouncedSpins !== null &&
-      spins > this.lastAnnouncedSpins
-        ? Math.max(0, cashCents - roulette.lastPayoutCents)
-        : cashCents;
+    const displayedCashCents = spinning ? cashBeforeReveal(player, ['roulette']) : cashCents;
 
     if (this.cashValueEl) {
       this.cashValueEl.textContent = formatCash(displayedCashCents);

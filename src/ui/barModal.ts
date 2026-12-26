@@ -1,9 +1,14 @@
 import { DRINKS } from '../sim/config';
+import { loungeLizardSecondsLeft } from '../sim/buffs';
 import type { DrinkId, GameState, PlayerId } from '../sim/types';
 
 const DRINK_ORDER: readonly DrinkId[] = [
   'espresso',
   'liquid_luck',
+  'double_shot',
+  'cold_brew',
+  'lounge_lizard',
+  'high_roller',
   'tap_water',
 ];
 
@@ -198,6 +203,16 @@ export class BarModal {
           const left = player.barBuffs.liquidLuckPlaysRemaining;
           refs.statusEl.textContent =
             left > 0 ? `${left} bonus plays left` : 'Used this shift';
+        } else if (drinkId === 'high_roller' && player) {
+          const left = player.barBuffs.highRollerBetsLeft;
+          refs.statusEl.textContent =
+            left > 0 ? `${left} bonus bets left` : 'Used this shift';
+        } else if (
+          drinkId === 'lounge_lizard' &&
+          player &&
+          loungeLizardSecondsLeft(player, state.timeRemainingSeconds) === null
+        ) {
+          refs.statusEl.textContent = 'Used this shift';
         } else {
           refs.statusEl.textContent = 'Active this shift';
         }
