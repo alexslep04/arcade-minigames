@@ -17,9 +17,12 @@ export const DOORWAY_EDGE_M = 0.3;
 /** The farthest he steps to get clear of a leaf resting against him. */
 const STEP_OFF_MAX_M = 0.6;
 /** From a corner no node can see, he looks this far, in steps this long, for a spot one can, and for nodes this near. */
-const WAY_OUT_MAX_M = 2;
-const WAY_OUT_STEP_M = 0.25;
-const WAY_OUT_NODE_M = 5;
+const WAY_OUT = { max: 2, step: 0.25, node: 5 };
+/**
+ * And if there is none, this far, in steps that find the narrow gaps: the only node with a
+ * clear line to him may be across the room.
+ */
+const LONG_WAY_OUT = { max: 5, step: 0.15, node: 16 };
 /** Every doorway but the stalls'. */
 const DOORWAYS = doorChokepoints();
 
@@ -51,7 +54,13 @@ export function joinDoorLine(from: XZ, nodes: readonly XZ[], clear: Walkable, op
 
 /** The shortest way, in steps of a small grid round him, to a spot `seesNode` finds a node from. */
 export function feelOut(from: XZ, graph: readonly XZ[], clear: Walkable, seesNode: Walkable): XZ[] {
-  const near = graph.filter(node => distance(from, node) <= WAY_OUT_NODE_M);
+  const way = feelAround(from, graph, clear, seesNode, WAY_OUT);
+  return way.length ? way : feelAround(from, graph, clear, seesNode, LONG_WAY_OUT);
+}
+
+function feelAround(from: XZ, graph: readonly XZ[], clear: Walkable, seesNode: Walkable,
+  { max, step, node: nodeRange }: typeof WAY_OUT): XZ[] {
+  const near = graph.filter(node => distance(from, node) <= nodeRange);
   if (!near.length) return [];
   interface Cell extends XZ { from: Cell | null }
   const cells: Cell[] = [{ x: from.x, z: from.z, from: null }];
@@ -63,9 +72,9 @@ export function feelOut(from: XZ, graph: readonly XZ[], clear: Walkable, seesNod
       return path;
     }
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const next = { x: cell.x + dx * WAY_OUT_STEP_M, z: cell.z + dz * WAY_OUT_STEP_M, from: cell };
-      const key = `${Math.round((next.x - from.x) / WAY_OUT_STEP_M)},${Math.round((next.z - from.z) / WAY_OUT_STEP_M)}`;
-      if (seen.has(key) || distance(from, next) > WAY_OUT_MAX_M) continue;
+      const next = { x: cell.x + dx * step, z: cell.z + dz * step, from: cell };
+      const key = `${Math.round((next.x - from.x) / step)},${Math.round((next.z - from.z) / step)}`;
+      if (seen.has(key) || distance(from, next) > max) continue;
       if (!clear(cell, next)) continue;
       seen.add(key);
       cells.push(next);

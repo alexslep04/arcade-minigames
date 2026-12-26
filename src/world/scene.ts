@@ -4059,6 +4059,12 @@ export class ArcadeWorld {
     return { insideStall: true, doorClosed, restroom, doorId };
   }
 
+  /** In a stall whose door has swung shut: no guard gets anybody there. */
+  isInShutStall(pos: { x: number; z: number }): boolean {
+    const { insideStall, doorClosed } = this.getPlayerStallState(pos);
+    return insideStall && doorClosed;
+  }
+
   getDoorOpenStates(): Readonly<Record<DoorInteractableId, boolean>> {
     return {
       restroom_door: this.doors.get('restroom_door')?.isOpen ?? false,

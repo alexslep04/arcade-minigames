@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createInitialState } from '../../src/sim/engine';
 import type { AssetRegistry } from '../../src/world/assets';
+import { DOOR_SPECS } from '../../src/world/doorRegistry';
 import { InteractableManager } from '../../src/world/interactables';
 import { SECURITY_DOOR_INSIDE } from '../../src/world/securityRoom';
 import {
@@ -11,11 +13,12 @@ import {
   SecurityGuardManager,
 } from '../../src/world/securityGuards';
 import { OFFICE_DESK, STOCKROOM_TICKET_CRATE } from '../../src/world/staffWingLayout';
-import { DT, guardArcade, parkOthers } from './guardArcade';
+import { DT, guardArcade, HIDDEN, parkOthers } from './guardArcade';
 
 type Point = { x: number; z: number };
 
 const EYE_M = 1.65;
+const state = createInitialState(() => 0.5);
 const at = ({ x, z }: Point, feet = 0) => new THREE.Vector3(x, feet + EYE_M, z);
 const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -143,6 +146,82 @@ describe('furniture is no safe place from guards (V4E)', () => {
       if (seconds > 8) bad.push(`${spot.x}, ${spot.z}: ${arcade.guard.mode} ${gap(arcade.guard, spot).toFixed(2)} m off`);
     }
     expect(bad).toEqual([]);
+  });
+
+  it('in a shut stall nobody is caught through the crack beside its door; with the door open they are', () => {
+    const { guard, guards, world, caught, interactables } = arcade;
+    const bad: string[] = [];
+    const safeOpen: string[] = [];
+    const stalls = DOOR_SPECS.filter((door) => door.access === 'stall');
+    expect(stalls).toHaveLength(14);
+    for (const { id, doorway } of stalls) {
+      // Out through the door, away from the toilet; the stall's own inside tells which way.
+      const out = [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }].find((dir) =>
+        world.getPlayerStallState({ x: doorway.x - dir.x * 0.9, z: doorway.z - dir.z * 0.9 }).doorId === id)!;
+      const spot = (along: number, side: number) =>
+        ({ x: doorway.x + out.x * along + out.z * side, z: doorway.z + out.z * along + out.x * side });
+      const run = (inside: Point, from: Point) => {
+        guards.clearPursuit();
+        caught.mockClear();
+        Object.assign(guard, { ...from, yaw: Math.atan2(inside.x - from.x, inside.z - from.z), mode: 'pursuing',
+          stand: { ...from, near: 10, far: 10 }, lastKnownPlayerPos: { ...inside }, path: [], pathGoal: { ...inside }, retry: 9, doorWait: 0 }); // no new plan: he stands
+        for (let i = 0; i < 4 && !caught.mock.calls.length; i++) guards.update(DT, at(inside), true);
+        return caught.mock.calls.length > 0;
+      };
+      // Two lines through the cracks, on either side, and two spots right in front.
+      const places = [-1, 1].flatMap((k): [Point, Point][] => [
+        [spot(-0.45, 0.24 * k), spot(0.9, 1.2 * k)],
+        [spot(-0.45, 0.35 * k), spot(0.5, 0.8 * k)],
+        [spot(-0.45, 0.24 * k), spot(0.8, 0)],
+      ]).filter(([, from]) => interactables.canWalk(from, { x: from.x + 0.001, z: from.z }));
+      world.closeStaffDoors();
+      expect(world.getPlayerStallState(spot(-0.45, 0)), id).toMatchObject({ insideStall: true, doorClosed: true });
+      const cracks = places.filter(([inside, from]) =>
+        interactables.hasLineOfSight(new THREE.Vector3(from.x, EYE_M, from.z), at(inside)));
+      expect(cracks.length, id).toBeGreaterThan(0);
+      for (const [inside, from] of places) {
+        if (run(inside, from)) bad.push(`${id}: ${JSON.stringify(inside)} from ${JSON.stringify(from)}`);
+      }
+      world.toggleDoor(id);
+      for (let i = 0; i < 2 / DT; i++) world.update(DT, state);
+      if (!run(spot(-0.45, 0), spot(1, 0))) safeOpen.push(id);
+      world.toggleDoor(id);
+      for (let i = 0; i < 2 / DT; i++) world.update(DT, state);
+    }
+    expect(safeOpen).toEqual([]);
+    expect(bad).toEqual([]);
+  });
+
+  it.each([['on patrol', false], ['called to an alarm', true]])('a guard where no node is in reach finds the way out, %s', (_, alarm) => {
+    const { guard, guards, interactables, nodes, step } = arcade;
+    const stuck: string[] = [];
+    for (const [x, z] of [[22.7, 16.3], [23.15, -7.95], [7.2, 4.95], [4.5, -6], [3.4, 15.15], [4.58, -5.9],
+      [-17.05, 20.6], [17.75, -5.3], [-30.6, -5.4], [28.5, 15.3], [28.2, 15.6]]) {
+      guards.clearPursuit();
+      Object.assign(guard, { x, z });
+      expect(nodes.some((node) => interactables.canWalk(guard, node)), `${x}, ${z}`).toBe(false);
+      if (alarm) guards.raiseAlarm({ x: -1, z: 0 });
+      let out = false;
+      for (let i = 0; i < 12 / DT && !out; i++) {
+        step(HIDDEN, true);
+        out = gap(guard, { x, z }) > 1.5 && nodes.some((node) => gap(node, guard) < 0.5);
+      }
+      if (!out) stuck.push(`${x}, ${z}: ${gap(guard, { x, z }).toFixed(2)} m off`);
+    }
+    expect(stuck).toEqual([]);
+  });
+
+  it('after closing in on a player he goes back the way he came', () => {
+    const { guard, guards, nodes, interactables, step } = arcade;
+    // A pocket among the casino's tables that no node sees.
+    expect(chase({ x: 20.6, z: 11.5 }, () => at({ x: 22.7, z: 15.8 }), 8)).toBeLessThan(5);
+    expect(nodes.some((node) => interactables.canWalk(guard, node))).toBe(false);
+    const came = guard.wayBack.map(({ x, z }) => ({ x, z }));
+    guards.clearPursuit();
+    step(HIDDEN, true);
+    const back = guard.path.map(({ x, z }) => ({ x, z }));
+    expect(back.length).toBeGreaterThan(1);
+    expect(back).toEqual(came.slice(0, back.length).reverse());
   });
 
   it('nobody is caught through a shut stall or room door, on the toilet, jumping or standing by it', () => {

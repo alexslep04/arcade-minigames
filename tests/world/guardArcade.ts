@@ -39,6 +39,7 @@ export async function guardArcade(start: { x: number; z: number }) {
     canOpen: isGuardOpenableDoor,
     isOpen: id => world.isDoorOpen(id),
     open: id => { opened.push(id); world.openDoorForGuard(id); },
+    inShutStall: point => world.isInShutStall(point),
   }, () => .37);
   guards.setSearchAreas(followAreas());
   parkOthers(guards);

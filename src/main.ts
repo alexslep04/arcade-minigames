@@ -2338,6 +2338,7 @@ async function bootstrap(): Promise<void> {
       isOpen: (id) => world?.isDoorOpen(id) ?? false,
       open: (id) => { world?.openDoorForGuard(id); },
       inDoorway: (point) => world?.isInDoorway(point) ?? false,
+      inShutStall: (point) => world?.isInShutStall(point) ?? false,
     },
   );
   guards.setSecurityDesk(SECURITY_DESK_SEAT);
