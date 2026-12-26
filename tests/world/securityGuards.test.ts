@@ -1812,6 +1812,19 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
     expect(guards.investigateAt({ x: 0, z: 0 }, 0)).toEqual([]);
   });
 
+  it('investigateAt sends the guards nearest in a straight line to a spot none can walk to', async () => {
+    const { guards, world } = await setupGraph([{ x: 0, z: 0, neighbors: [1] }, { x: 10, z: 0, neighbors: [0] }]);
+    const all = guards.getAgents() as unknown as { x: number; z: number; mode: string }[];
+    all.forEach((g, i) => Object.assign(g, { x: 12 - i * 3, z: 0, mode: 'patrolling' }));
+    vi.spyOn(world, 'canWalk').mockReturnValue(false);
+    expect(guards.pathDistance({ x: 1, z: 0 }, all[0])).toBe(Infinity);
+    // From x 1 they stand 11, 8, 5 and 2 m off.
+    expect(guards.investigateAt({ x: 1, z: 0 }, 2)).toEqual(['guard_3', 'guard_2']);
+    // Ties still go by id.
+    all.forEach((g) => Object.assign(g, { x: 4, mode: 'patrolling' }));
+    expect(guards.investigateAt({ x: 1, z: 0 }, 2)).toEqual(['guard_0', 'guard_1']);
+  });
+
   it('raiseAlarm sends every guard but the escort, the monitor and a shakedown', async () => {
     const line = Array.from({ length: 9 }, (_, i) => ({ x: i * 10, z: 0, neighbors: [i - 1, i + 1].filter(j => j >= 0 && j < 9) }));
     const { guards } = await setupGraph(line);

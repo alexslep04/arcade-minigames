@@ -54,8 +54,18 @@ export function joinDoorLine(from: XZ, nodes: readonly XZ[], clear: Walkable, op
 
 /** The shortest way, in steps of a small grid round him, to a spot `seesNode` finds a node from. */
 export function feelOut(from: XZ, graph: readonly XZ[], clear: Walkable, seesNode: Walkable): XZ[] {
-  const way = feelAround(from, graph, clear, seesNode, WAY_OUT);
-  return way.length ? way : feelAround(from, graph, clear, seesNode, LONG_WAY_OUT);
+  const way = feelOutNear(from, graph, clear, seesNode);
+  return way.length ? way : feelOutFar(from, graph, clear, seesNode);
+}
+
+/** `feelOut`'s quick first try, close by. */
+export function feelOutNear(from: XZ, graph: readonly XZ[], clear: Walkable, seesNode: Walkable): XZ[] {
+  return feelAround(from, graph, clear, seesNode, WAY_OUT);
+}
+
+/** Its long second one, which can take tens of milliseconds. */
+export function feelOutFar(from: XZ, graph: readonly XZ[], clear: Walkable, seesNode: Walkable): XZ[] {
+  return feelAround(from, graph, clear, seesNode, LONG_WAY_OUT);
 }
 
 function feelAround(from: XZ, graph: readonly XZ[], clear: Walkable, seesNode: Walkable,

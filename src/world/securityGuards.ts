@@ -13,7 +13,7 @@ import {
   type XZ,
 } from './crowd';
 import { areaAt, isInStaffArea, isLockedRoomNode, type SearchArea, type SearchPoint } from './doorRegistry';
-import { feelOut, joinDoorLine, spotOffLeaf } from './doorWalk';
+import { feelOutFar, feelOutNear, joinDoorLine, spotOffLeaf } from './doorWalk';
 import {
   AREA_POINT_LOOK_SECONDS,
   GUARD_AREA_SEARCH_SECONDS,
@@ -92,6 +92,9 @@ const WAY_ROUND_M = 0.5;
 /** From this many of the nodes nearest the player. */
 const WAY_ROUND_NODES = 4;
 
+/** After a plan that failed, or had to wait its turn, he plans again this much later. */
+const PLAN_RETRY_SECONDS = 0.3;
+
 /** Which doors guards may open, and how. Stall doors are never openable. */
 export interface GuardDoorControl {
   canOpen(id: DoorInteractableId): boolean;
@@ -161,6 +164,8 @@ interface Guard extends WaypointXZ {
   closedIn: { at: WaypointXZ; goal: WaypointXZ } | null;
   /** His last such approach, from its node on: the way back from where no node can see him. */
   wayBack: readonly WaypointXZ[];
+  /** His last long search for a way out: where from, what it found, and until when he goes by it. */
+  longSearch: { from: WaypointXZ; way: readonly WaypointXZ[]; until: number } | null;
   /**
    * Pursuing: where he stands as near as he can get, and for how many seconds he has seen the
    * player from there within GUARD_CORNER_RANGE_M and GUARD_STANDOFF_RANGE_M. Null if he doesn't.
@@ -198,6 +203,8 @@ export class SecurityGuardManager {
   private escortId: string | null = null;
   /** pathDistance's graph distances from its last `from`; dropped every update and reset. */
   private distanceCache: { x: number; z: number; dist: number[] } | null = null;
+  /** A guard has made a long search for his way out this frame: the others wait. */
+  private longSearchMade = false;
   /** Seconds the guards have been running, for their sight trails. */
   private clock = 0;
   private searchAreas: readonly SearchArea[] = [];
@@ -281,7 +288,7 @@ export class SecurityGuardManager {
         lastKnownPlayerPos: null, trail: [], told: null, areaSearch: null, lostSight: false,
         path: [], pathGoal: null, searchRemaining: 0, retry: 0,
         doorWait: 0, doorsOpened: new Map(), doorFirstOpen: null, doorsAvoided: new Map(),
-        closing: false, moving: false, closedIn: null, wayBack: [], stand: null, reachY: 1.65,
+        closing: false, moving: false, closedIn: null, wayBack: [], longSearch: null, stand: null, reachY: 1.65,
         steer: createSteerState(x, z) });
       this.phases[i] = 0;
       applyWalkPose(this.rigs[i], 0, 0, x, z);
@@ -564,14 +571,19 @@ export class SecurityGuardManager {
   }
 
   /**
-   * Sends the `count` free guards nearest to `spot` by walking distance (ties by id) to look
-   * for a player seen there, going `heading`. Returns their ids, nearest first.
+   * Sends the `count` free guards nearest to `spot` by walking distance to look for a player
+   * seen there, going `heading`; in a straight line for those who can't walk there (ties by id).
+   * Returns their ids, nearest first.
    */
   investigateAt(spot: WaypointXZ, count: number, heading: WaypointXZ | null = null): string[] {
     return this.guards.filter(isFree)
       // Measured from the spot, so all the guards share one search of the graph.
       .map(g => ({ g, walk: this.pathDistance(spot, g) }))
-      .sort((a, b) => a.walk === b.walk ? (a.g.id < b.g.id ? -1 : 1) : a.walk - b.walk)
+      .sort((a, b) => {
+        if (a.walk !== b.walk) return a.walk - b.walk;
+        const nearer = Number.isFinite(a.walk) ? 0 : distance(spot, a.g) - distance(spot, b.g);
+        return nearer || (a.g.id < b.g.id ? -1 : 1);
+      })
       .slice(0, count)
       .map(({ g }) => {
         this.investigate(g, spot, heading);
@@ -874,7 +886,24 @@ export class SecurityGuardManager {
     const via = points.find(p => !isAt(g, p) && this.canWalk(g, p, g) &&
       this.graph.some(node => this.canWalk(p, node, g)));
     if (via) return [via];
-    return feelOut(g, this.graph, (a, b) => this.world.canWalk(a, b), (a, b) => this.canWalk(a, b, g));
+    const clear = (a: WaypointXZ, b: WaypointXZ) => this.world.canWalk(a, b);
+    const seesNode = (a: WaypointXZ, b: WaypointXZ) => this.canWalk(a, b, g);
+    const near = feelOutNear(g, this.graph, clear, seesNode);
+    return near.length ? near : this.longWayOut(g, () => feelOutFar(g, this.graph, clear, seesNode));
+  }
+
+  /**
+   * The long search is a heavy one, so only one guard makes it in a frame: the others find
+   * nothing and plan again later. Where he stands still he goes by his last one for a while,
+   * so one who finds no way can't take every turn from the rest.
+   */
+  private longWayOut(g: Guard, search: () => WaypointXZ[]): WaypointXZ[] {
+    if (g.longSearch && this.clock < g.longSearch.until && isAt(g, g.longSearch.from)) return [...g.longSearch.way];
+    if (this.longSearchMade) return [];
+    this.longSearchMade = true;
+    const way = search();
+    g.longSearch = { from: { x: g.x, z: g.z }, way, until: this.clock + (this.guards.length + 1) * PLAN_RETRY_SECONDS };
+    return [...way];
   }
 
   /** Whether he can walk all the way there with the doors as they are, opening those he may. */
@@ -910,7 +939,7 @@ export class SecurityGuardManager {
         const last = path[path.length - 1];
         g.path = last && this.world.canWalk(last, goal) ? path : [];
         g.pathGoal = { x: goal.x, z: goal.z };
-        g.retry = g.path.length ? 0 : .3;
+        g.retry = g.path.length ? 0 : PLAN_RETRY_SECONDS;
       }
       direct = !g.path.length;
     }
@@ -923,7 +952,7 @@ export class SecurityGuardManager {
       if (moved || (!g.path.length && g.retry <= 0)) {
         g.path = this.route(g, goal);
         g.pathGoal = goal && { x: goal.x, z: goal.z };
-        g.retry = g.path.length ? 0 : .3;
+        g.retry = g.path.length ? 0 : PLAN_RETRY_SECONDS;
       }
     }
     const next = direct ? goal : g.path[0];
@@ -1033,6 +1062,7 @@ export class SecurityGuardManager {
   /** With `crowd` (this frame's) the guards steer round everyone and wait their turn at doorways. */
   update(dt: number, eye: THREE.Vector3, wanted: boolean, crowd?: CrowdContext): void {
     this.distanceCache = null;
+    this.longSearchMade = false;
     // Only the wanted -> clean transition drops pursuit; reports about a
     // not-yet-flagged outfit still get investigated.
     if (this.wasWanted && !wanted) this.clearPursuit();
