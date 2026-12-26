@@ -28,7 +28,12 @@ describe('describeJob', () => {
     expect(describeJob(job('repair', 7), names)).toBe('Repair Snake (cabinet 8) — $0.75');
     expect(describeJob(job('unjam_claw', 1), names)).toBe('Unjam Prize Claw 2 — $0.50');
     expect(describeJob(job('collect_glasses', 0, { progress: 2 }), names))
-      .toBe('Collect 3 glasses at Token Tap (2/3) — $0.50');
+      .toBe('Collect 3 glasses in the Token Tap and hand them to the bartender (2/3) — $0.50');
+  });
+
+  it('the job board names the bartender', () => {
+    expect(describeJob(job('collect_glasses', 0, { progress: 1 }), names))
+      .toBe('Collect 3 glasses in the Token Tap and hand them to the bartender (1/3) — $0.50');
   });
 
   it('names a spill by the injected area, with the real spot areas by default', () => {
@@ -55,7 +60,7 @@ describe('JobBoardModal', () => {
       '✓Repair Snake (cabinet 8) — $0.75',
       '✓Clean a spill near the restrooms — $0.50',
       '•Unjam Prize Claw 2 — $0.50',
-      '•Collect 3 glasses at Token Tap (2/3) — $0.50',
+      '•Collect 3 glasses in the Token Tap and hand them to the bartender (2/3) — $0.50',
     ]);
     expect(container.textContent).toContain('Finish all 4: +$1.00 & an Override Card');
   });

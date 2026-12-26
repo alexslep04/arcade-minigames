@@ -1,4 +1,4 @@
-import { CLAW_MACHINE_TICKET_COST, CLAW_PLUSHIE_REFUND } from './config';
+import { CLAW_MACHINE_TICKET_COST, CLAW_PLUSHIE_REFUND, MAX_CARRIED_DISGUISES } from './config';
 import type { Action, DisguiseId, GameState, PlayerState, Rng } from './types';
 
 /** Outfit colours for the player's character, shared by every disguise view. */
@@ -42,28 +42,29 @@ export const DISGUISES: Record<DisguiseId, { name: string; icon: string; palette
 
 type Wardrobe = PlayerState['wardrobe'];
 
-/** Why a new disguise cannot be had while one is already on you. */
-export const DISGUISE_CARRY_REFUSAL = "You're already carrying a disguise. Store it in your locker first.";
+/** Why a new disguise cannot be had while you carry all you can (`disguiseCarryRefusal`). */
+export const DISGUISE_CARRY_REFUSAL = "You're already carrying two disguises. Store one in your locker first.";
 /** Why a worn disguise cannot go in the locker. */
 export const UNIFORM_FIRST_REASON = 'Change into your uniform first';
 
 type Outfits = Pick<PlayerState, 'wardrobe' | 'locker'>;
 
 /**
- * The one disguise on the player, worn or not: owned, not the uniform and not
- * in the locker. Should state ever hold several, the worn one wins, else the
- * first in `unlocked` order.
+ * The disguises on the player, worn or not: owned, not the uniform and not in
+ * the locker, in `unlocked` order.
  */
-export function carriedDisguise({ wardrobe, locker }: Outfits): DisguiseId | null {
-  const onYou = (id: DisguiseId) => id !== 'default' && !locker.disguises.includes(id);
-  if (wardrobe.unlocked.includes(wardrobe.equipped) && onYou(wardrobe.equipped)) return wardrobe.equipped;
-  return wardrobe.unlocked.find(onYou) ?? null;
+export function carriedDisguises({ wardrobe, locker }: Outfits): DisguiseId[] {
+  return wardrobe.unlocked.filter((id) => id !== 'default' && !locker.disguises.includes(id));
 }
 
-/** What the player can change into: the uniform, plus the carried disguise. */
+/** Why the player cannot be given another disguise, or null when there is room for one. */
+export function disguiseCarryRefusal(player: Outfits): string | null {
+  return carriedDisguises(player).length >= MAX_CARRIED_DISGUISES ? DISGUISE_CARRY_REFUSAL : null;
+}
+
+/** What the player can change into: the uniform, plus the carried disguises. */
 export function wearableDisguises(player: Outfits): DisguiseId[] {
-  const carried = carriedDisguise(player);
-  return carried ? ['default', carried] : ['default'];
+  return ['default', ...carriedDisguises(player)];
 }
 
 export function createWardrobe(): Wardrobe {
@@ -89,7 +90,7 @@ export function applyWardrobe(state: GameState, action: WardrobeAction, rng: Rng
   switch (action.type) {
     case 'CLAW_PAY_TICKETS':
       if (wardrobe.clawPaid || tickets < CLAW_MACHINE_TICKET_COST || player.activeMachine) return state;
-      if (carriedDisguise(player) !== null) return state;
+      if (disguiseCarryRefusal(player) !== null) return state;
       tickets -= CLAW_MACHINE_TICKET_COST;
       wardrobe = { ...wardrobe, clawPaid: true };
       break;
@@ -106,8 +107,8 @@ export function applyWardrobe(state: GameState, action: WardrobeAction, rng: Rng
       } else {
         const prize = remaining[Math.floor(rng() * remaining.length)];
         wardrobe.unlocked = [...wardrobe.unlocked, prize];
-        // Paid with none carried, so this cannot happen in play; never two on you.
-        if (carriedDisguise(player) !== null) locker = { ...locker, disguises: [...locker.disguises, prize] };
+        // Paid with room for the prize, so this cannot happen in play; never over the limit.
+        if (disguiseCarryRefusal(player) !== null) locker = { ...locker, disguises: [...locker.disguises, prize] };
       }
       break;
     }

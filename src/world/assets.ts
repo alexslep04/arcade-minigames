@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, label } from './casinoFixture';
+import { STALL_EXTENSION_M, STALL_LOCAL } from './stallLayout';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { EUROPEAN_WHEEL_ORDER, getRouletteColor } from '../sim/roulette';
 import type { MachineId } from '../sim/types';
@@ -35,7 +36,6 @@ export type AssetId =
   | 'front_counter'
   | 'prize_terminal'
   | 'manager_npc'
-  | 'loan_shark_npc'
   | 'customer_npc'
   | 'bathroom_stall'
   | 'bar_counter'
@@ -2181,7 +2181,7 @@ function createPrizeTerminalScreenTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-function createPinstripeSuitTexture(): THREE.CanvasTexture {
+export function createPinstripeSuitTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
@@ -3132,10 +3132,12 @@ function buildManagerNpc(): THREE.Group {
   }
 
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.3), skinMat);
+  head.name = 'head';
   head.position.set(0, 1.52, 0);
   group.add(head);
 
-  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.32), hairMat);
+  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.34), hairMat);
+  hair.name = 'hair';
   hair.position.set(0, 1.66, -0.01);
   group.add(hair);
 
@@ -3151,173 +3153,6 @@ function buildManagerNpc(): THREE.Group {
   );
   mouth.position.set(0, 1.44, 0.155);
   group.add(mouth);
-
-  return group;
-}
-
-function buildLoanSharkNpc(): THREE.Group {
-  const group = new THREE.Group();
-
-  const suitTex = createPinstripeSuitTexture();
-  const suitMat = new THREE.MeshStandardMaterial({
-    map: suitTex,
-    roughness: 0.65,
-    metalness: 0.1,
-  });
-  const shirtMat = new THREE.MeshStandardMaterial({
-    color: 0xebe6dd,
-    roughness: 0.7,
-  });
-  const crimsonMat = new THREE.MeshStandardMaterial({
-    color: 0x9e1b2d,
-    roughness: 0.45,
-  });
-  const skinMat = new THREE.MeshStandardMaterial({
-    color: 0xe3b38d,
-    roughness: 0.65,
-  });
-  const fedoraMat = new THREE.MeshStandardMaterial({
-    color: 0x16161d,
-    roughness: 0.75,
-  });
-  const shadesMat = new THREE.MeshStandardMaterial({
-    color: 0x08080c,
-    roughness: 0.15,
-    metalness: 0.85,
-  });
-  const goldMat = new THREE.MeshStandardMaterial({
-    color: 0xd4af37,
-    roughness: 0.25,
-    metalness: 0.85,
-  });
-
-  // Dress shoes & pinstripe trousers
-  for (const x of [-0.13, 0.13]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.74, 0.19), suitMat);
-    leg.position.set(x, 0.37, 0);
-    group.add(leg);
-
-    const shoe = new THREE.Mesh(
-      new THREE.BoxGeometry(0.18, 0.09, 0.26),
-      fedoraMat,
-    );
-    shoe.position.set(x, 0.045, 0.03);
-    group.add(shoe);
-  }
-
-  // Broad pinstripe suit jacket
-  const torso = new THREE.Mesh(
-    new THREE.BoxGeometry(0.54, 0.64, 0.28),
-    suitMat,
-  );
-  torso.position.set(0, 1.05, 0);
-  group.add(torso);
-
-  // Shirt V-front + crimson tie + pocket square
-  const shirtV = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.26, 0.03),
-    shirtMat,
-  );
-  shirtV.position.set(0, 1.22, 0.14);
-  group.add(shirtV);
-
-  const tie = new THREE.Mesh(
-    new THREE.BoxGeometry(0.065, 0.34, 0.035),
-    crimsonMat,
-  );
-  tie.position.set(0, 1.12, 0.15);
-  group.add(tie);
-
-  const pocketSquare = new THREE.Mesh(
-    new THREE.BoxGeometry(0.07, 0.04, 0.02),
-    crimsonMat,
-  );
-  pocketSquare.position.set(0.15, 1.2, 0.145);
-  group.add(pocketSquare);
-
-  // Arms in relaxed boss stance + gold watch
-  for (const side of [-1, 1]) {
-    const arm = new THREE.Mesh(
-      new THREE.BoxGeometry(0.15, 0.56, 0.17),
-      suitMat,
-    );
-    arm.position.set(side * 0.35, 1.04, 0.04);
-    arm.rotation.x = side === 1 ? -0.35 : -0.15;
-    arm.rotation.z = side * -0.06;
-    group.add(arm);
-
-    const hand = new THREE.Mesh(
-      new THREE.BoxGeometry(0.12, 0.11, 0.12),
-      skinMat,
-    );
-    hand.position.set(side * 0.36, 0.74, side === 1 ? 0.14 : 0.08);
-    group.add(hand);
-  }
-
-  const watch = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.068, 0.068, 0.04, 10),
-    goldMat,
-  );
-  watch.position.set(-0.36, 0.8, 0.08);
-  group.add(watch);
-
-  // Head
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.3), skinMat);
-  head.position.set(0, 1.54, 0);
-  group.add(head);
-
-  // Dark sunglasses (two lenses + bridge)
-  const shadesLeft = new THREE.Mesh(
-    new THREE.BoxGeometry(0.11, 0.065, 0.035),
-    shadesMat,
-  );
-  shadesLeft.position.set(-0.075, 1.56, 0.16);
-  group.add(shadesLeft);
-
-  const shadesRight = shadesLeft.clone();
-  shadesRight.position.x = 0.075;
-  group.add(shadesRight);
-
-  const shadesBridge = new THREE.Mesh(
-    new THREE.BoxGeometry(0.05, 0.02, 0.03),
-    goldMat,
-  );
-  shadesBridge.position.set(0, 1.57, 0.16);
-  group.add(shadesBridge);
-
-  // Subtle smirk
-  const smirk = new THREE.Mesh(
-    new THREE.BoxGeometry(0.1, 0.02, 0.02),
-    fedoraMat,
-  );
-  smirk.position.set(0.01, 1.45, 0.155);
-  smirk.rotation.z = 0.12;
-  group.add(smirk);
-
-  // Classic wide-brim fedora with crimson hatband
-  const brim = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.28, 0.3, 0.035, 16),
-    fedoraMat,
-  );
-  brim.position.set(0, 1.69, 0.01);
-  brim.rotation.x = 0.08;
-  group.add(brim);
-
-  const crown = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.16, 0.19, 0.17, 14),
-    fedoraMat,
-  );
-  crown.position.set(0, 1.78, 0);
-  crown.rotation.x = 0.08;
-  group.add(crown);
-
-  const hatband = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.188, 0.193, 0.04, 14),
-    crimsonMat,
-  );
-  hatband.position.set(0, 1.72, 0.005);
-  hatband.rotation.x = 0.08;
-  group.add(hatband);
 
   return group;
 }
@@ -3454,6 +3289,7 @@ export function buildHumanoid(look: HumanoidLook): THREE.Group {
       new THREE.BoxGeometry(0.32, 0.11, 0.3),
       hatMat,
     );
+    capCrown.name = 'hat_crown';
     if (tintable) capCrown.userData.tintRole = 'hat';
     capCrown.position.set(0, 1.63, 0);
     group.add(capCrown);
@@ -3469,6 +3305,7 @@ export function buildHumanoid(look: HumanoidLook): THREE.Group {
     const cap = new THREE.Group();
     cap.name = 'security_cap';
     const crown = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.12, 0.31), hatMat);
+    crown.name = 'hat_crown';
     crown.position.set(0, 1.64, 0);
     const brim = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, 0.16), hatMat);
     brim.position.set(0, 1.59, 0.2);
@@ -3558,10 +3395,10 @@ function buildBathroomStall(): THREE.Group {
   // Side partition walls raised 0.25m off the floor
   for (const side of [-1, 1]) {
     const wall = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 1.8, 1.46),
+      new THREE.BoxGeometry(0.06, 1.8, STALL_LOCAL.frontZ - STALL_LOCAL.backZ),
       partitionMat,
     );
-    wall.position.set(side * 0.65, 1.15, 0);
+    wall.position.set(side * STALL_LOCAL.halfWidth, 1.15, (STALL_LOCAL.frontZ + STALL_LOCAL.backZ) / 2);
     group.add(wall);
 
     // Chrome support pilasters
@@ -3576,7 +3413,7 @@ function buildBathroomStall(): THREE.Group {
       new THREE.CylinderGeometry(0.025, 0.025, 0.28, 8),
       chromeMat,
     );
-    leg.position.set(side * 0.65, 0.14, -0.58);
+    leg.position.set(side * STALL_LOCAL.halfWidth, 0.14, -0.58 - STALL_EXTENSION_M);
     group.add(leg);
   }
 
@@ -3585,14 +3422,14 @@ function buildBathroomStall(): THREE.Group {
     new THREE.BoxGeometry(1.38, 0.06, 0.06),
     chromeMat,
   );
-  headrail.position.set(0, 2.05, 0.72);
+  headrail.position.set(0, 2.05, STALL_LOCAL.doorZ);
   group.add(headrail);
 
   // Interactive hinged stall door (starts closed; swings open on E)
   const doorPivot = new THREE.Group();
   doorPivot.name = 'stall_door_pivot';
   doorPivot.userData.stallDoorPivot = true;
-  doorPivot.position.set(-0.58, 1.15, 0.72);
+  doorPivot.position.set(-0.58, 1.15, STALL_LOCAL.doorZ);
   doorPivot.rotation.y = 0;
 
   const doorPanel = new THREE.Mesh(
@@ -3616,28 +3453,28 @@ function buildBathroomStall(): THREE.Group {
     new THREE.CylinderGeometry(0.16, 0.12, 0.4, 12),
     porcelainMat,
   );
-  toiletBase.position.set(0, 0.2, -0.34);
+  toiletBase.position.set(0, 0.2, -0.34 - STALL_EXTENSION_M);
   group.add(toiletBase);
 
   const toiletRim = new THREE.Mesh(
     new THREE.CylinderGeometry(0.2, 0.17, 0.08, 14),
     porcelainMat,
   );
-  toiletRim.position.set(0, 0.42, -0.3);
+  toiletRim.position.set(0, 0.42, -0.3 - STALL_EXTENSION_M);
   group.add(toiletRim);
 
   const toiletTank = new THREE.Mesh(
     new THREE.BoxGeometry(0.4, 0.44, 0.2),
     porcelainMat,
   );
-  toiletTank.position.set(0, 0.62, -0.55);
+  toiletTank.position.set(0, 0.62, -0.55 - STALL_EXTENSION_M);
   group.add(toiletTank);
 
   const flushHandle = new THREE.Mesh(
     new THREE.BoxGeometry(0.08, 0.025, 0.04),
     chromeMat,
   );
-  flushHandle.position.set(-0.22, 0.76, -0.45);
+  flushHandle.position.set(-0.22, 0.76, -0.45 - STALL_EXTENSION_M);
   group.add(flushHandle);
 
   return group;
@@ -3956,14 +3793,16 @@ function buildBartenderNpc(): THREE.Group {
     new THREE.BoxGeometry(0.32, 0.32, 0.3),
     skinMat,
   );
+  head.name = 'head';
   head.position.set(0, 1.48, 0);
   group.add(head);
 
   // Hair & handlebar mustache
   const hair = new THREE.Mesh(
-    new THREE.BoxGeometry(0.34, 0.11, 0.32),
+    new THREE.BoxGeometry(0.34, 0.11, 0.34),
     hairMat,
   );
+  hair.name = 'hair';
   hair.position.set(0, 1.66, -0.01);
   group.add(hair);
 
@@ -4697,8 +4536,6 @@ export class AssetRegistry {
         return buildClawMachine();
       case 'security_guard_npc':
         return buildSecurityGuard();
-      case 'loan_shark_npc':
-        return buildLoanSharkNpc();
       case 'customer_npc':
         return buildCustomerNpc();
       case 'bathroom_stall':

@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { TOTAL_ARCADE_CABINET_SLOTS } from '../../src/sim/config';
 import type { MachineId } from '../../src/sim/types';
 import { AssetRegistry } from '../../src/world/assets';
 import { InteractableManager, type MachineSlotInteractableId } from '../../src/world/interactables';
 import { ALL_STALL_DOOR_IDS, StallOccupancy, type StallDoorId } from '../../src/world/restroomTraffic';
+import { CASINO_COUCH_SEATS } from '../../src/world/casinoFurnishing';
 import { SeatOccupancy, createCasinoSeatSpot, type CasinoSeatSpot } from '../../src/world/casinoSeats';
 import {
   BAR_VISIT_CHANCE,
+  COUCH_POSE,
   CUSTOMER_NPC_COUNT,
   NpcManager,
   REPORTER_WALK_SPEED_MPS,
@@ -319,7 +322,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
         minZ: PRIZE_COUNTER_PLACEMENT.z - 0.36,
         maxZ: PRIZE_COUNTER_PLACEMENT.z + 0.36,
       },
-      // 6 Arcade Cabinet Islands + East Wall Bank (all 46 playable + 4 decorative OOO)
+      // 6 Arcade Cabinet Islands + East Wall Bank (all 48 playable + 4 decorative OOO)
       { name: 'island_1', minX: -9.05, maxX: -6.95, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_2', minX: 2.95, maxX: 5.05, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_3', minX: -8.8, maxX: -2.0, minZ: 4.45, maxZ: 6.55 },
@@ -345,6 +348,9 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       { name: 'bench_lobby_ne', minX: 6.98, maxX: 9.02, minZ: -22.14, maxZ: -21.46 },
       { name: 'cabinet_40', minX: -6.02, maxX: -4.98, minZ: 14.0, maxZ: 15.0 },
       { name: 'cabinet_41', minX: 3.98, maxX: 5.02, minZ: 14.0, maxZ: 15.0 },
+      { name: 'south_hall_spine', minX: -8.1, maxX: -2.9, minZ: 15.01, maxZ: 15.15 },
+      { name: 'cabinet_46', minX: -6.92, maxX: -5.88, minZ: 15.16, maxZ: 16.16 },
+      { name: 'cabinet_47', minX: -5.12, maxX: -4.08, minZ: 15.16, maxZ: 16.16 },
       { name: 'bench_west_wing', minX: -24.02, maxX: -21.98, minZ: 0.46, maxZ: 1.14 },
       // 6 Vending Machines
       { name: 'vending_nw_0', minX: -30.66, maxX: -29.74, minZ: -18.7, maxZ: -17.7 },
@@ -735,7 +741,7 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     for (const t of restroom.filter(n => n.stallId)) expect(t.neighbors).toHaveLength(1);
     const t2 = restroom.find(n => n.stallId === 'south_stall_door_2')!;
     expect(t2.x).toBeCloseTo(-11.0 + 9.5, 6);
-    expect(t2.z).toBeCloseTo(28.3, 6);
+    expect(t2.z).toBeCloseTo(28.9, 6);
     // The arcade graph is still 37 nodes with no zone tags.
     expect(base).toHaveLength(37);
     expect(base.some(n => 'zone' in n)).toBe(false);
@@ -1675,8 +1681,8 @@ describe('V3B2 bar visits and 30 customers (Task 9)', () => {
 
   it('30 customers still leave a free cabinet and stall', async () => {
     const world = createArcadeNavigationGraph();
-    // Stand-ins for the 46 cabinets: one spot each, spread over the arcade nodes.
-    const cabinets = Array.from({ length: 46 }, (_, i) => ({ slotId: `cabinet_${i}`, machineId: 'pong',
+    // Stand-ins for the 48 cabinets: one spot each, spread over the arcade nodes.
+    const cabinets = Array.from({ length: TOTAL_ARCADE_CABINET_SLOTS }, (_, i) => ({ slotId: `cabinet_${i}`, machineId: 'pong',
       position: new THREE.Vector3(world[i % world.length].x, 0, world[i % world.length].z), facingYaw: 0 }),
     ) as unknown as CabinetAnchor[];
     // Bar and lounge seats are left out on purpose: only customers sit there, and
@@ -1747,6 +1753,49 @@ describe('V3B2 bar visits and 30 customers (Task 9)', () => {
     expect(stool.rig.leftArm!.rotation.x).toBe(stoolArm);
     expect(stool.rig.leftArm!.rotation.x).toBeLessThan(-0.6);
     expect(manager.getCustomers().find(c => c.id === couch.state.id)!.distracted).toBe(true);
+    manager.dispose();
+  });
+
+  it('customers lounge on the casino couch', async () => {
+    const nodes = graph();
+    const spots = [...BAR, ...CASINO_COUCH_SEATS];
+    let next: number[] = [];
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), nodes, [], null,
+      () => next.shift() ?? 0.5);
+    type Entry = {
+      state: ReturnType<typeof createCustomerNpcState>;
+      mesh: THREE.Object3D;
+      rig: { leftLeg?: THREE.Object3D };
+    };
+    const entries = (manager as unknown as { entries: Entry[] }).entries;
+    for (const { state } of entries) Object.assign(state, { activity: 'lounging', stateTimer: 999 });
+    const { state, mesh, rig } = entries[0];
+    for (const [i, spot] of CASINO_COUCH_SEATS.entries()) {
+      const ctx = { occupancy: new SeatOccupancy(), spots };
+      Object.assign(state, { activity: 'lounging', stateTimer: 0, targetSeatId: null, path: [],
+        x: nodes[28].x, z: nodes[28].z });
+      next = [0, (BAR.length + i + 0.5) / spots.length]; // a bar visit, then this seat
+      manager.update(0.05, null, undefined, ctx);
+      expect(state.targetSeatId).toBe(spot.id);
+      expect([{ x: state.targetX, z: state.targetZ }, ...state.path].slice(-3).map(({ x, z }) => ({ x, z })))
+        .toEqual([spot.approach, spot.entry, { x: spot.x, z: spot.z }]);
+
+      let closest = { approach: Infinity, entry: Infinity };
+      for (let tick = 0; tick < 1000 && state.activity === 'roaming'; tick++) {
+        manager.update(0.05, null, undefined, ctx);
+        const to = (p: { x: number; z: number }) => Math.hypot(state.x - p.x, state.z - p.z);
+        closest = { approach: Math.min(closest.approach, to(spot.approach)), entry: Math.min(closest.entry, to(spot.entry)) };
+      }
+      expect(closest.approach, spot.id).toBeLessThan(0.3);
+      expect(closest.entry, spot.id).toBeLessThan(0.3);
+      // A seated customer's activity is 'gambling' in every spot; kind `couch` gives the lounging pose and a bar visit's stay.
+      expect(state.activity).toBe('gambling');
+      expect(ctx.occupancy.isOccupied(spot.id)).toBe(true);
+      expect(state.stateTimer).toBe(rollBarVisitSeconds(() => 0.5));
+      expect([state.x, state.z, state.yaw]).toEqual([spot.x, spot.z, spot.yaw]);
+      expect(mesh.position.y).toBeCloseTo(COUCH_POSE.y, 6);
+      expect(rig.leftLeg!.rotation.x).toBe(COUCH_POSE.leg);
+    }
     manager.dispose();
   });
 });

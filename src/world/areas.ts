@@ -4,8 +4,8 @@ import type { PocketArea } from '../sim/crime';
 export const CASINO_AREA = { minX: 17, maxX: 29.2, minZ: -17.2, maxZ: 17.2 };
 export const BAR_AREA = { minX: -31, maxX: -15, minZ: 2, maxZ: 23 };
 export const RESTROOM_AREAS = [
-  { minX: -37.5, maxX: -31, minZ: -16, maxZ: -5 },
-  { minX: -6.5, maxX: 4.5, minZ: 23, maxZ: 29.5 },
+  { minX: -38.1, maxX: -31, minZ: -16, maxZ: -5 },
+  { minX: -6.5, maxX: 4.5, minZ: 23, maxZ: 30.1 },
 ];
 
 export function pocketAreaAt(x: number, z: number): PocketArea {

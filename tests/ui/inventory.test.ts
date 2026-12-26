@@ -264,7 +264,7 @@ describe('InventoryModal', () => {
     const jobRows = container.findAll(el => el.classList.contains('inventory-job'));
     expect(jobRows).toHaveLength(4);
     expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Open', 'Done ✓', 'Open']);
-    expect(jobRows[3].textContent).toContain('Collect 3 glasses at Token Tap (2/3) — $0.50');
+    expect(jobRows[3].textContent).toContain('Collect 3 glasses in the Token Tap and hand them to the bartender (2/3) — $0.50');
     expect(container.textContent).toContain('Toolkit');
     expect(container.textContent).not.toContain('Override Cards');
     expect(container.textContent).not.toContain('Arcade Coins');
@@ -542,6 +542,13 @@ describe('restroomChangeHint', () => {
   });
   it('gives the change-key token in a restroom when another disguise is owned', () => {
     expect(restroomChangeHint(true, withOther())).toBe('Press [C] to change disguise');
+  });
+  it('the restroom hint shows with one or two carried', () => {
+    const player = basePlayer();
+    for (const carried of [['chef_hat'], ['chef_hat', 'trench_coat']] as const) {
+      const wardrobe = { ...player.wardrobe, unlocked: ['default' as const, ...carried] };
+      expect(restroomChangeHint(true, { ...player, wardrobe })).toBe('Press [C] to change disguise');
+    }
   });
   it('is null in a restroom when the only other disguise is in the locker', () => {
     const player = withOther();

@@ -4,7 +4,7 @@ import { isKeyValid } from '../sim/contraband';
 import type {
   DisguiseId, GameState, JobStatus, PlayerId, PlayerState, SecurityKey, ToolId, UpgradeId, Wallet,
 } from '../sim/types';
-import { carriedDisguise, DISGUISES, wearableDisguises } from '../sim/wardrobe';
+import { carriedDisguises, DISGUISES, wearableDisguises } from '../sim/wardrobe';
 import { buildJobBoardView } from './jobBoardModel';
 
 export interface InventoryView {
@@ -50,15 +50,15 @@ const TOOL_VALUES: Record<ToolId, string> = {
 };
 
 /**
- * In-restroom prompt for Change Disguise, shown only when the player carries a
- * disguise (otherwise there is nothing to change into).
+ * In-restroom prompt for Change Disguise, shown only when the player carries at
+ * least one disguise (otherwise there is nothing to change into).
  * `[C]` is a token: pass the result through `formatPrompt`.
  */
 export function restroomChangeHint(
   insideRestroom: boolean,
   player: Pick<PlayerState, 'wardrobe' | 'locker'>,
 ): string | null {
-  if (!insideRestroom || carriedDisguise(player) === null) return null;
+  if (!insideRestroom || carriedDisguises(player).length === 0) return null;
   return 'Press [C] to change disguise';
 }
 
@@ -118,7 +118,7 @@ export function buildInventoryView(
   const jobs = buildJobBoardView(state).jobs;
   const held = staff.heldTool;
   const tools = held ? [{ id: held, label: TOOL_LABELS[held], value: TOOL_VALUES[held] }] : [];
-  // The uniform and the carried disguise; the rest are in the locker.
+  // The uniform and the carried disguises; the rest are in the locker.
   const onYou = wearableDisguises(player);
   const wallets = pockets.wallets.map((wallet) => ({
     id: wallet.id,

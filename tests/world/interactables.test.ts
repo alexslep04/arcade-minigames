@@ -229,7 +229,7 @@ describe('one job item at a time (V3C)', () => {
       { id: 'tool_spot_mop', prompt: '[E] Take Mop — Finish collecting the glasses first', actionable: false });
     let full = holdingGlass();
     for (let i = 1; i < 3; i++) full = dispatch(full, { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
-    expect(spot('mop')(full)?.prompt).toBe('[E] Take Mop — Return the glasses first');
+    expect(spot('mop')(full)?.prompt).toBe('[E] Take Mop — Hand the glasses to the bartender first');
   });
 
   it('the spot of a tool in the locker says so and is not actionable', () => {
@@ -263,6 +263,23 @@ describe('one job item at a time (V3C)', () => {
     const otherSet = dispatch(shift([['collect_glasses', 1], ['collect_glasses', 0]]),
       { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
     expect(aim(otherSet)?.prompt).toBe('[E] Pick up glass (Job) — Finish collecting the glasses first');
+  });
+
+  it('the bartender offers the hand-over only with a full set', () => {
+    const mgr = new InteractableManager();
+    mgr.register('bartender', boxAtOrigin());
+    const aim = (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
+    const order = { id: 'bartender', prompt: '[E] Order Drinks — The Token Tap', actionable: true };
+    let state = shift([['collect_glasses', 0]]);
+    for (const progress of [0, 1, 2]) {
+      expect(state.jobs.list[0].progress).toBe(progress);
+      expect(aim(state)).toEqual(order);
+      state = dispatch(state, { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
+    }
+    expect(aim(state)).toEqual({ id: 'bartender', prompt: '[E] Hand Over Glasses (3/3)', actionable: true });
+    expect(aim({ ...state, phase: 'pre_shift' })).toEqual(
+      { id: 'bartender', prompt: 'The Token Tap — Opens when Shift starts', actionable: false });
+    expect(aim(dispatch(state, { type: 'JOB_COMPLETE', playerId: P, jobId: 'job_0' }))).toEqual(order);
   });
 });
 

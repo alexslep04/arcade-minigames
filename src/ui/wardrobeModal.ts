@@ -3,7 +3,7 @@ import { DISGUISES } from '../sim/wardrobe';
 
 interface Options {
   wardrobe: PlayerState['wardrobe'];
-  /** The outfits on offer: the uniform and the carried disguise (`wearableDisguises`). */
+  /** The outfits on offer: the uniform and the carried disguises (`wearableDisguises`). */
   wearable: DisguiseId[];
   /** False on the open restroom floor, where there is no door to close. */
   inStall: boolean;

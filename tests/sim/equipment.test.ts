@@ -140,11 +140,16 @@ describe('held item', () => {
     expect(handsFullReason(mop, playerId)).toBe('Put back the Mop first');
     const glass = pick(shift(), 'job_4');
     expect(heldItem(glass, playerId)).toEqual({ kind: 'glasses', jobId: 'job_4', count: 1 });
-    // The tray refuses a part set, so only a full one is sent there.
+    // The bartender takes only a full set, so only that is sent to him.
     expect(handsFullReason(glass, playerId)).toBe('Finish collecting the glasses first');
     const two = pick(glass, 'job_4');
     expect(handsFullReason(two, playerId)).toBe('Finish collecting the glasses first');
-    expect(handsFullReason(pick(two, 'job_4'), playerId)).toBe('Return the glasses first');
+  });
+
+  it('a full set of glasses blocks tools with the bartender text', () => {
+    const full = pick(pick(pick(shift(), 'job_4'), 'job_4'), 'job_4');
+    expect(handsFullReason(full, playerId)).toBe('Hand the glasses to the bartender first');
+    for (const tool of TOOL_IDS) expect(take(full, tool), tool).toBe(full);
   });
 
   it('glasses need empty hands and block tools and a second set', () => {
@@ -166,7 +171,7 @@ describe('held item', () => {
     for (const count of [1, 2, 3]) {
       let state = shift();
       for (let i = 0; i < count; i++) state = pick(state, 'job_4');
-      // Whatever is left can still be picked up, then the set goes on the tray.
+      // Whatever is left can still be picked up, then the set goes to the bartender.
       for (let i = count; i < 3; i++) state = pick(state, 'job_4');
       empty(complete(state, 'job_4'));
     }

@@ -12,7 +12,7 @@ import {
 } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { createFence, DISGUISE_PRICE_RANGES, fenceRefusal, fenceStock } from '../../src/sim/fence';
-import { carriedDisguise, DISGUISES } from '../../src/sim/wardrobe';
+import { carriedDisguises, DISGUISES } from '../../src/sim/wardrobe';
 import type { Action, DisguiseId, GameState, PlayerState, Wallet } from '../../src/sim/types';
 
 const playerId = LOCAL_PLAYER_ID;
@@ -234,18 +234,20 @@ describe('buying', () => {
     expect(me(again).staff.overrideCards).toBe(2);
   });
 
-  it('FENCE_BUY of a disguise refuses while one is carried; the card still sells', () => {
-    const carrying = withMe(shift(), { wardrobe: { ...me(shift()).wardrobe, unlocked: ['default', 'trench_coat'] } });
+  it('FENCE_BUY of a disguise refuses while two are carried; the card still sells', () => {
+    const carrying = withMe(shift(), {
+      wardrobe: { ...me(shift()).wardrobe, unlocked: ['default', 'trench_coat', 'neon_shades'] },
+    });
     expect(buyDisguise(carrying, 'chef_hat')).toBe(carrying);
     const worn = withMe(carrying, { wardrobe: { ...me(carrying).wardrobe, equipped: 'trench_coat' } });
     expect(buyDisguise(worn, 'chef_hat')).toBe(worn);
     expect(me(buyCard(carrying)).staff.overrideCards).toBe(1);
-    // In the locker it is not carried, so Dez sells.
+    // One in the locker is not carried, so Dez sells.
     const stored = withMe(carrying, { locker: { ...me(carrying).locker, disguises: ['trench_coat'] } });
     const bought = buyDisguise(stored, 'chef_hat');
-    expect(me(bought).wardrobe.unlocked).toEqual(['default', 'trench_coat', 'chef_hat']);
-    expect(carriedDisguise(me(bought))).toBe('chef_hat');
-    // One bought: the next disguise waits until it is stored.
+    expect(me(bought).wardrobe.unlocked).toEqual(['default', 'trench_coat', 'neon_shades', 'chef_hat']);
+    expect(carriedDisguises(me(bought))).toEqual(['neon_shades', 'chef_hat']);
+    // Two on you again: the next disguise waits until one is stored.
     expect(buyDisguise(bought, 'mascot_head')).toBe(bought);
   });
 

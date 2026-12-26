@@ -51,6 +51,13 @@ function createMetricRow(
   return tr;
 }
 
+export function ticketCarryRow(report: ShiftReport): { label: 'Tickets carried over:'; value: string } {
+  return {
+    label: 'Tickets carried over:',
+    value: `${report.ticketsCarriedOver.toLocaleString()} (half of your extra ${report.excessTickets.toLocaleString()})`,
+  };
+}
+
 /**
  * V3C2 §3.4: what Security confiscated at shift end, and the penalty to come.
  * A run that ends has no next shift, so it never gets the penalty line.
@@ -249,6 +256,7 @@ export class ShiftReportModal {
       );
     }
 
+    const ticketCarry = ticketCarryRow(report);
     tbody.append(
       createMetricRow(
         doc,
@@ -256,11 +264,7 @@ export class ShiftReportModal {
         `${report.quota.toLocaleString()} 🎟️ Tickets`,
         'report-value--positive',
       ),
-      createMetricRow(
-        doc,
-        'Excess Tickets Banked',
-        `${report.excessTicketsBanked.toLocaleString()} 🎟️ Tickets`,
-      ),
+      createMetricRow(doc, ticketCarry.label, ticketCarry.value),
       createMetricRow(
         doc,
         'Cash Carried Over',

@@ -30,7 +30,7 @@ import {
   SPAWN_POS,
 } from '../../src/world/scene';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { LOCAL_PLAYER_ID, TOTAL_ARCADE_CABINET_SLOTS } from '../../src/sim/config';
 import { createMock2dDocument } from './mock2d';
 
 const assets = { instantiate: async () => new THREE.Group() } as unknown as AssetRegistry;
@@ -1046,7 +1046,7 @@ describe('V3A guards: speed constants and door opening', () => {
             isOpen: (id: DoorInteractableId) => world.isDoorOpen(id),
             open: (id: DoorInteractableId) => world.openDoorForGuard(id),
           }, () => 0.5);
-        expect(anchors).toHaveLength(46);
+        expect(anchors).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
         const from = { x: nodes[0].x, z: nodes[0].z };
         for (const anchor of anchors) {
           expect(guards.pathDistance(from, anchor.position), anchor.slotId).toBeLessThan(Infinity);
@@ -1268,7 +1268,7 @@ describe('V3A guards: speed constants and door opening', () => {
         // Into the annex and up to stall 2; open it, step in and shut it.
         run(4, [{ x: -32.2, z: -10.5 }, { x: -33.4, z: -11.0 }]);
         world.toggleDoor('stall_door_2');
-        run(5, [{ x: -36.3, z: -11.0 }]);
+        run(5, [{ x: -36.9, z: -11.0 }]);
         world.toggleDoor('stall_door_2');
         expect(world.getPlayerStallState(player)).toMatchObject({ insideStall: true, doorClosed: false });
         const inStall = frames.length;

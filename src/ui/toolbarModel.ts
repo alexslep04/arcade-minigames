@@ -20,6 +20,13 @@ export function describeHeld(item: HeldItem): string {
   return item.kind === 'glasses' ? `Glasses ${item.count}/${GLASSES_PER_JOB}` : TOOL_LABELS[item.tool];
 }
 
+/** Where a held job item goes, for the HUD hint; null for tools and empty hands. */
+export function heldItemHint(item: HeldItem | null): string | null {
+  return item?.kind === 'glasses'
+    ? `Bring all ${GLASSES_PER_JOB} glasses to the bartender (${item.count}/${GLASSES_PER_JOB})`
+    : null;
+}
+
 /** Pure view model for the bottom toolbar (no DOM, no three). */
 export function buildToolbarView(
   state: GameState,

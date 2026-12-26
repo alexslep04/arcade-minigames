@@ -58,8 +58,10 @@ export function handsFullReason(state: GameState, playerId: PlayerId): string | 
   const item = heldItem(state, playerId);
   if (!item) return null;
   if (item.kind === 'glasses') {
-    // The tray takes only a full set.
-    return item.count < GLASSES_PER_JOB ? 'Finish collecting the glasses first' : 'Return the glasses first';
+    // The bartender takes only a full set.
+    return item.count < GLASSES_PER_JOB
+      ? 'Finish collecting the glasses first'
+      : 'Hand the glasses to the bartender first';
   }
   return `Put back the ${TOOL_LABELS[item.tool]} first`;
 }

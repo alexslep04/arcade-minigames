@@ -60,7 +60,7 @@ export const TOKEN_TAP_LOUNGE_SEATS: readonly CasinoSeatSpot[] = [
 
 export const BAR_STOOL_SEAT_IDS = ['bar_stool_0', 'bar_stool_1', 'bar_stool_2', 'bar_stool_3'] as const;
 
-/** Spec 4.8: every seat a bar visit can take, the 4 stools then the 4 lounge seats. */
+/** Spec 4.8: every Token Tap seat, the 4 stools then the 4 lounge seats. */
 export const BAR_SEAT_IDS: readonly string[] = [
   ...BAR_STOOL_SEAT_IDS,
   ...TOKEN_TAP_LOUNGE_SEATS.map((seat) => seat.id),
@@ -98,7 +98,7 @@ const standard = (color: number, roughness = 0.7, metalness = 0.05) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
 /** One static box per part, each fitted to the part's world bounds. */
-function addFittedColliders(physics: StaticBoxes, parts: readonly THREE.Object3D[]): void {
+export function addFittedColliders(physics: StaticBoxes, parts: readonly THREE.Object3D[]): void {
   const bounds = new THREE.Box3();
   const centre = new THREE.Vector3();
   const half = new THREE.Vector3();
@@ -115,7 +115,7 @@ function addFittedColliders(physics: StaticBoxes, parts: readonly THREE.Object3D
  * A couch (or armchair) facing local +Z, its back along local -Z. Returns the
  * group and its collider parts: the seat block, the back and both arms.
  */
-function buildSofa(
+export function buildSofa(
   width: number,
   depth: number,
   dims: { seatH: number; backH: number; backD: number; armW: number; armH: number },

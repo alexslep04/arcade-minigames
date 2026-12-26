@@ -46,7 +46,7 @@ function jobTask(job: ShiftJob, names: JobNames): string {
     case 'unjam_claw':
       return `Unjam Prize Claw ${job.target + 1}`;
     case 'collect_glasses':
-      return `Collect ${GLASSES_PER_JOB} glasses at Token Tap (${job.progress}/${GLASSES_PER_JOB})`;
+      return `Collect ${GLASSES_PER_JOB} glasses in the Token Tap and hand them to the bartender (${job.progress}/${GLASSES_PER_JOB})`;
   }
 }
 

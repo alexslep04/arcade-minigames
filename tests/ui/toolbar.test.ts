@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState } from '../../src/sim/types';
-import { buildToolbarView, describeHeld } from '../../src/ui/toolbarModel';
+import { buildToolbarView, describeHeld, heldItemHint } from '../../src/ui/toolbarModel';
 import { withTool } from '../sim/testHelpers';
 
 function shiftState(): GameState {
@@ -45,5 +45,15 @@ describe('buildToolbarView', () => {
     state.tickets = 1500;
     state.quota = 1500;
     expect(view(state)).toMatchObject({ tickets: '1,500 / 1,500', quotaMet: true });
+  });
+});
+
+describe('heldItemHint', () => {
+  it('heldItemHint reads the glasses count and nothing for tools', () => {
+    const glasses = (count: number) => heldItemHint({ kind: 'glasses', jobId: 'job_0', count });
+    expect(glasses(1)).toBe('Bring all 3 glasses to the bartender (1/3)');
+    expect(glasses(3)).toBe('Bring all 3 glasses to the bartender (3/3)');
+    expect(heldItemHint({ kind: 'tool', tool: 'mop' })).toBeNull();
+    expect(heldItemHint(null)).toBeNull();
   });
 });

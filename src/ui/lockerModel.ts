@@ -2,7 +2,7 @@
 import { heldItem, MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS } from '../sim/equipment';
 import { lockerBlockedReason, type LockerDirection } from '../sim/locker';
 import type { DisguiseId, GameState, LockerItem, PlayerId, PlayerState } from '../sim/types';
-import { carriedDisguise, DISGUISES } from '../sim/wardrobe';
+import { carriedDisguises, DISGUISES } from '../sim/wardrobe';
 import { cash, plushieRow, securityKeyLabel, walletLabel } from './inventoryModel';
 import { describeHeld } from './toolbarModel';
 
@@ -58,10 +58,9 @@ export function buildLockerView(state: GameState, playerId: PlayerId): LockerVie
     ({ item, label }: Row): LockerRow =>
       ({ item, label, blocked: lockerBlockedReason(state, playerId, direction, item) });
 
-  // Only the carried disguise can go in: the locker's own are listed on its side.
-  const carried = carriedDisguise(player);
+  // Only carried disguises can go in: the locker's own are listed on its side.
   const carrying = [
-    ...(carried ? [disguiseRow(carried)] : []),
+    ...carriedDisguises(player).map(disguiseRow),
     ...pocketRows(pockets, state.shift),
   ].map(row('store'));
   const held = heldItem(state, playerId);

@@ -11,6 +11,8 @@ import type {
 } from './types';
 
 export const SHIFT_DURATION_SECONDS = 720;
+/** Share of the tickets above quota that carries into the next shift. */
+export const TICKET_CARRYOVER_RATE = 0.5;
 export const COIN_BOX_START_CENTS = 200;
 export const COIN_BOX_NPC_SESSION_CENTS = 100;
 export const HOPPER_START_TICKETS = 120;
@@ -30,6 +32,7 @@ export const JOB_REWARD_CENTS: Record<JobType, number> = {
 export const ALL_JOBS_BONUS_CENTS = 100;
 export const ALL_JOBS_BONUS_OVERRIDE_CARDS = 1;
 export const SPILL_SPOT_COUNT = 8;
+/** Layouts of glasses spread over the Token Tap; a glasses job's target picks one. */
 export const GLASSES_SET_COUNT = 4;
 export const GLASSES_PER_JOB = 3;
 export const CLAW_MACHINE_COUNT = 3;
@@ -67,6 +70,8 @@ export const WALLET_RETURN_TICKETS = 100;
 export const WALLET_SALE_PRICE_CENTS = [600, 1200] as const;
 export const PLUSHIE_PRICE_CENTS = 200;
 export const FENCE_CARD_PRICE_CENTS = 1000;
+/** How many disguises can be on the player at once, worn or not. */
+export const MAX_CARRIED_DISGUISES = 2;
 export const FENCE_DISGUISE_STOCK_SIZE = 3;
 export const FENCE_REFUSAL = "Not now — you're hot.";
 /** Roaming customers `customer_0` … `customer_29`; each carries a purse per shift. */
@@ -232,7 +237,7 @@ export const ALL_MACHINE_IDS: readonly MachineId[] = [
 
 export const CABINETS_PER_MACHINE = 2;
 /** Extra cabinets, each a third copy of a distinct game drawn per run. */
-export const EXTRA_CABINET_SLOTS = 6;
+export const EXTRA_CABINET_SLOTS = 8;
 export const TOTAL_ARCADE_CABINET_SLOTS =
   ALL_MACHINE_IDS.length * CABINETS_PER_MACHINE + EXTRA_CABINET_SLOTS;
 

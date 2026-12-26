@@ -65,7 +65,7 @@ import {
   type PanelTarget,
 } from './sim/jobs';
 import { getRouletteColor } from './sim/roulette';
-import { carriedDisguise, DISGUISE_CARRY_REFUSAL, DISGUISES, wearableDisguises } from './sim/wardrobe';
+import { disguiseCarryRefusal, DISGUISES, wearableDisguises } from './sim/wardrobe';
 import { createCabinetStatusSelector } from './world/cabinetStatus';
 import { pocketAreaAt } from './world/areas';
 import type {
@@ -100,7 +100,7 @@ import {
   workTargetFor,
   type PromptLine,
 } from './cabinetActions';
-import { TOOL_LABELS } from './sim/equipment';
+import { heldItem, TOOL_LABELS } from './sim/equipment';
 import { carriesContraband, hasValidSecurityKey } from './sim/contraband';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
@@ -117,6 +117,7 @@ import {
 } from './ui/keybinds';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { ShiftReportModal } from './ui/shiftReport';
+import { heldItemHint } from './ui/toolbarModel';
 import { UpgradeShopModal } from './ui/upgradeShop';
 import { WardrobeModal } from './ui/wardrobeModal';
 import {
@@ -2174,8 +2175,11 @@ async function bootstrap(): Promise<void> {
     world.getCabinetAnchors(),
     world.getLoanSharkObject(),
   );
-  // Spec 4.8: the bar stools and lounge couch seats share the casino seat machinery.
-  npcCasino = { occupancy: seatOccupancy, spots: [...world.getCasinoSeatSpots(), ...world.getBarSeatSpots()] };
+  // Spec 4.8: the bar stools and every couch seat share the casino seat machinery.
+  npcCasino = {
+    occupancy: seatOccupancy,
+    spots: [...world.getCasinoSeatSpots(), ...world.getBarSeatSpots(), ...world.getCasinoCouchSeatSpots()],
+  };
   await syncDailyCabinetLayout();
   guards = await SecurityGuardManager.create(
     world.getScene(),
@@ -2525,7 +2529,7 @@ async function bootstrap(): Promise<void> {
     // A customer holds this casino seat: the player can never take it.
     if (seatOccupancy.takenIds().has(hitId)) return;
 
-    // Spills, glasses and the return tray (a spill's hold fills in the tick).
+    // Spills, glasses and handing a full set to the bartender (a spill's hold fills in the tick).
     if (jobActions.interact(hitId)) return;
 
     if (isClawMachineId(hitId)) {
@@ -2535,11 +2539,12 @@ async function bootstrap(): Promise<void> {
         openCabinetPanel(hitId);
         return;
       }
-      // One disguise on you at a time: refused before any tickets are taken.
+      // No room for another disguise: refused before any tickets are taken.
       const player = state.players[LOCAL_PLAYER_ID];
-      if (player && carriedDisguise(player) !== null) {
+      const carryRefusal = player ? disguiseCarryRefusal(player) : null;
+      if (carryRefusal !== null) {
         sound.playWrong();
-        hud.showToast(DISGUISE_CARRY_REFUSAL);
+        hud.showToast(carryRefusal);
         return;
       }
       if (state.tickets < CLAW_MACHINE_TICKET_COST) {
@@ -3114,6 +3119,8 @@ async function bootstrap(): Promise<void> {
     lastTime = now;
     // Restroom discoverability hint, set below while walking a shift.
     let restroomHint: string | null = null;
+    // Where the job item in hand goes; also set below while walking a shift.
+    let jobItemHint: string | null = null;
     // `[Hold E] <action>` while aimed at an armed panel action's target.
     let armedPrompt: string | null = null;
 
@@ -3306,6 +3313,7 @@ async function bootstrap(): Promise<void> {
         const changeHint = me ? restroomChangeHint(inRestroom, me) : null;
         // Outfit changes are locked during an escort, so no change hint.
         if (changeHint && !escort) restroomHint = formatPrompt(changeHint, keyBindings);
+        jobItemHint = heldItemHint(heldItem(state, LOCAL_PLAYER_ID));
         // No pickpocketing while escorted. Spec 3.5: the same customer can be lifted
         // until their purse runs dry; an emptied one stays aimed but is not actionable.
         // V3C2 §3.3: guards carry a key; the nearer of a guard and a customer is the target.
@@ -3426,7 +3434,7 @@ async function bootstrap(): Promise<void> {
         jobActions.holdProgress,
         scavengeActions.progress,
       ),
-      hint: cabinetLines.length > 0 ? cabinetLines : restroomHint,
+      hint: cabinetLines.length > 0 ? cabinetLines : (restroomHint ?? jobItemHint),
       objective: mode === 'walking' ? hudObjective(escortObjective, state, LOCAL_PLAYER_ID) : null,
       jobs: state.phase === 'shift'
         ? { done: jobsDoneCount(state), total: state.jobs.list.length }

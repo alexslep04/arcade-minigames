@@ -15,19 +15,28 @@ export const SPILL_SPOTS: readonly { x: number; z: number; area: SpillArea }[] =
   { x: -0.4, z: 17.4, area: 'snack' },
 ];
 
-/** Surface of the Token Tap booth tables, at z = 20.6. */
-const TABLE_Y = 0.835;
+/** What a glass stands on: the lounge coffee table, an end of the bar counter, or a booth table. */
+export type GlassPlace = 'table' | 'bar_end' | 'booth';
 
-const tableRow = (tableX: number, z: number) =>
-  [-0.4, 0, 0.4].map((dx) => ({ x: tableX + dx, y: TABLE_Y, z }));
+export interface GlassSpot {
+  x: number;
+  y: number;
+  z: number;
+  place: GlassPlace;
+}
 
-/** Indexed by a `collect_glasses` job's target. The west table holds two sets. */
-export const GLASSES_SETS: readonly (readonly { x: number; y: number; z: number }[])[] = [
-  tableRow(-27.0, 20.4),
-  tableRow(-22.5, 20.45),
-  tableRow(-18.0, 20.45),
-  tableRow(-27.0, 20.8),
+/** Top of each surface. */
+const GLASS_Y: Record<GlassPlace, number> = { table: 0.45, bar_end: 1.08, booth: 0.835 };
+
+const glassSpot = (place: GlassPlace, x: number, z: number): GlassSpot => ({ x, y: GLASS_Y[place], z, place });
+
+/**
+ * Indexed by a `collect_glasses` job's target: one layout of glasses spread over
+ * the Token Tap. Layouts share no spot, and Dez's booth table (x = -27) has none.
+ */
+export const GLASSES_SETS: readonly (readonly GlassSpot[])[] = [
+  [glassSpot('table', -27.05, 5.45), glassSpot('bar_end', -28.0, 14.35), glassSpot('booth', -22.8, 20.4)],
+  [glassSpot('table', -28.1, 5.75), glassSpot('bar_end', -28.0, 9.65), glassSpot('booth', -18.3, 20.4)],
+  [glassSpot('table', -27.05, 5.78), glassSpot('bar_end', -29.0, 14.35), glassSpot('booth', -17.7, 20.75)],
+  [glassSpot('table', -28.1, 5.45), glassSpot('bar_end', -29.0, 9.65), glassSpot('booth', -22.2, 20.75)],
 ];
-
-/** The return tray on the bar counter, clear of the taps and pint glasses. */
-export const GLASSES_RETURN = { x: -27.3, y: 1.08, z: 13.65 } as const;

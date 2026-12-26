@@ -115,7 +115,7 @@ import {
   pickDailyChallenge,
   rollNpcSessionScore,
 } from './records';
-import { buildShiftReport } from './report';
+import { buildShiftReport, carriedOverTickets } from './report';
 import {
   clearRouletteBets,
   createInitialRouletteState,
@@ -570,7 +570,7 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
     return {
       ...state,
       phase: 'report',
-      tickets: excessTickets,
+      tickets: carriedOverTickets(excessTickets),
       players: returnEveryonesItems(updatedPlayers),
       lastReport: report,
     };

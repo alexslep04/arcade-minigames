@@ -84,14 +84,17 @@ describe('Dez in the real arcade', () => {
     }
   });
 
-  it("leaves all six glasses on his table reachable, and takes no aim from the next table's glasses", () => {
+  it("has no glass on his table, and takes no aim from the next table's glasses", () => {
     const targets = new Map<string, THREE.Vector3>();
     for (const [id, object] of (arcade.interactables as unknown as { objects: Map<string, THREE.Object3D> }).objects) {
       const middle = new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());
       if (id !== 'fence' && Math.hypot(middle.x - FENCE_SEAT.x, middle.z - FENCE_SEAT.z) < 6) targets.set(id, middle);
     }
-    const glasses = [0, 3].flatMap((set) => [0, 1, 2].map((k) => `glass_${set}_${k}`));
-    expect([...targets.keys()]).toEqual(expect.arrayContaining([...glasses, 'glass_1_0']));
+    for (const spot of GLASSES_SETS.flat()) {
+      if (spot.place === 'booth') expect(Math.abs(spot.x - FENCE_SEAT.x)).toBeGreaterThan(0.8);
+    }
+    const glasses = ['glass_0_2', 'glass_3_2'];
+    expect([...targets.keys()]).toEqual(expect.arrayContaining(glasses));
 
     const hits = () => [...targets].map(([id, target]) => [id,
       stands.filter((eye) => eye.distanceTo(target) < REACH_M && aim(eye, target)?.id === id).length] as const);
