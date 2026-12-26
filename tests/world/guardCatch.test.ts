@@ -6,6 +6,8 @@ import { SECURITY_DOOR_INSIDE } from '../../src/world/securityRoom';
 import {
   GUARD_CORNER_RANGE_M,
   GUARD_CORNER_SECONDS,
+  GUARD_STANDOFF_RANGE_M,
+  GUARD_STANDOFF_SECONDS,
   SecurityGuardManager,
 } from '../../src/world/securityGuards';
 import { OFFICE_DESK, STOCKROOM_TICKET_CRATE } from '../../src/world/staffWingLayout';
@@ -95,6 +97,54 @@ describe('furniture is no safe place from guards (V4E)', () => {
     }
   });
 
+  it('a player he sees where no guard can get to is caught all the same', () => {
+    const lounge = { x: -23, z: 6 };
+    const bar = { x: -23, z: 12 };
+    const places: [string, Point, Point, number][] = [
+      ['behind Frank', { x: 26, z: 11.5 }, { x: 25.9, z: 16.3 }, 0],
+      ['behind the Token Tap bar', bar, { x: -30.4, z: 12.2 }, 0],
+      ['on the Token Tap bar', bar, { x: -29.2, z: 14.6 }, 1.1],
+      ['on a lounge seat', lounge, { x: -28, z: 5.6 }, 0.52],
+      ['behind the lounge seats', lounge, { x: -30.4, z: 5.6 }, 0],
+      ['behind the counter', { x: -11, z: -19.5 }, { x: -8.8, z: -13.7 }, 0],
+      ['casino pocket, North', { x: 20.95, z: -12.5 }, { x: 23, z: -16.4 }, 0],
+      ['casino pocket, middle', { x: 20.95, z: 0 }, { x: 23, z: -4.2 }, 0],
+    ];
+    const bad: string[] = [];
+    for (const [name, from, spot, feet] of places) {
+      arcade.guards.clearPursuit();
+      arcade.caught.mockClear();
+      const seconds = chase(from, () => at(spot, feet), 10);
+      if (seconds > 8) bad.push(`${name}: ${seconds} s, ${arcade.guard.mode} ${gap(arcade.guard, spot).toFixed(2)} m off`);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('finds the way round to a player behind Frank', () => {
+    const spot = { x: 25.9, z: 16.5 };
+    expect(chase({ x: 26, z: 11.5 }, () => at(spot), 6)).toBeLessThan(4);
+    expect(gap(arcade.guard, spot)).toBeLessThanOrEqual(1.3);
+  });
+
+  it('losing sight of a player on the way to them, he still goes all the way to where they were', () => {
+    const places: [Point, Point][] = [
+      [{ x: -11, z: 18 }, { x: -13.92, z: 16.61 }], // beside a pillar
+      [{ x: -1, z: 18 }, { x: 11.92, z: 14.56 }],
+      [{ x: 9.5, z: 0 }, { x: 11.98, z: -12.42 }], // not by a clear line from the West restroom, 44 m off
+      [{ x: 26, z: 11.5 }, { x: 17.58, z: 13.88 }], // behind a casino cabinet
+      [{ x: 20.95, z: 0 }, { x: 17.58, z: -3.51 }],
+      [{ x: -23, z: 12 }, { x: -28.45, z: 22.6 }], // against the South wall
+    ];
+    const bad: string[] = [];
+    for (const [from, spot] of places) {
+      arcade.guards.clearPursuit();
+      arcade.caught.mockClear();
+      const seconds = chase(from, () => at(spot), 10);
+      if (seconds > 8) bad.push(`${spot.x}, ${spot.z}: ${arcade.guard.mode} ${gap(arcade.guard, spot).toFixed(2)} m off`);
+    }
+    expect(bad).toEqual([]);
+  });
+
   it('nobody is caught through a shut stall or room door, on the toilet, jumping or standing by it', () => {
     const { guard, guards, world, caught } = arcade;
     // West stall 2: the toilet, its door from inside, and the middle; the guard out in front.
@@ -111,7 +161,7 @@ describe('furniture is no safe place from guards (V4E)', () => {
       guards.clearPursuit();
       for (let i = 0; i < 2 / DT; i++) {
         // Held in place, on the hunt and as sure as he gets: only the door or the wall is left.
-        Object.assign(guard, { ...stand, mode: 'pursuing', cornered: 10, yaw: Math.atan2(spot.x - stand.x, spot.z - stand.z),
+        Object.assign(guard, { ...stand, mode: 'pursuing', stand: { x: stand.x, z: stand.z, near: 10, far: 10 }, yaw: Math.atan2(spot.x - stand.x, spot.z - stand.z),
           lastKnownPlayerPos: { ...spot }, path: [], pathGoal: null, doorWait: 0 });
         guards.update(DT, at(spot, feet), true);
         expect(caught, name).not.toHaveBeenCalled();
@@ -160,10 +210,55 @@ describe('the corner rule (V4E)', () => {
     expect(gap(guard, behind)).toBeLessThan(2.5);
     expect(seconds).toBeGreaterThanOrEqual(1.5);
     expect(seconds).toBeLessThan(1.8);
-    // Farther off he never is.
-    const far = await counter(2.5);
-    expect(far.run(10, () => ({ x: 0, z: 3.1 }))).toBe(Infinity);
-    expect(far.guard.mode).toBe('pursuing');
+  });
+
+  it('takes 4 s of it from farther off, up to 6.5 m', async () => {
+    expect([GUARD_STANDOFF_RANGE_M, GUARD_STANDOFF_SECONDS]).toEqual([6.5, 4]);
+    // Past the counter, the guard at z 0.28.
+    const far = await counter(5.5);
+    const seconds = far.run(10, () => ({ x: 0, z: 6.6 }));
+    expect(gap(far.guard, { x: 0, z: 6.6 })).toBeGreaterThan(2.5);
+    expect(seconds).toBeGreaterThanOrEqual(4);
+    expect(seconds).toBeLessThan(4.5);
+    const farther = await counter(6);
+    expect(farther.run(12, () => ({ x: 0, z: 7.2 }))).toBe(Infinity);
+    expect(farther.guard.mode).toBe('pursuing');
+    // The time he stood farther off is not time within 2.5 m.
+    const nearer = await counter();
+    expect(nearer.run(3.5, (t) => ({ x: 0, z: t < 2.5 ? 3.4 : 2.58 }))).toBe(Infinity);
+    expect(nearer.run(1, () => behind)).toBeLessThan(0.6);
+  });
+
+  it('the long rule leaves a player on the move alone, but shuffling on the spot is no escape', async () => {
+    const mover = await counter(4);
+    const { guard } = mover;
+    expect(mover.run(20, (t) => ({ x: 1.5 + 1.5 * Math.sin(t * 2), z: 4.6 }))).toBe(Infinity);
+    expect(guard.mode).toBe('pursuing');
+    expect(gap(guard, { x: guard.x, z: 4.6 })).toBeGreaterThan(2.5);
+    const shuffler = await counter(4);
+    expect(shuffler.run(12, (t) => ({ x: 0.15 * Math.sin(t * 4), z: 4.6 }))).toBeLessThan(12);
+  });
+
+  it('the long clock stops while he waits at a door or plans round one', async () => {
+    for (const busy of [{ doorWait: 0.2 }, { doorsAvoided: new Map([['closet_door', 99]]) }]) {
+      const { run, guards, guard } = await counter(4);
+      expect(run(1, () => ({ x: 0, z: 4.6 }))).toBe(Infinity);
+      const before = guard.stand!.far;
+      Object.assign(guard, busy);
+      guards.update(DT, at({ x: 0, z: 4.6 }), true);
+      expect(guard.stand?.far ?? 0).toBeLessThanOrEqual(before);
+    }
+  });
+
+  it('the long rule needs sight: a wall between them, and he never has him', async () => {
+    const { world, guards, guard, run } = await counter(4);
+    expect(run(3, () => ({ x: 0, z: 4.6 }))).toBe(Infinity);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(40, 3, 0.1));
+    wall.position.set(0, 1.5, 1.5);
+    world.registerOccluder(wall);
+    expect(run(8, () => ({ x: 0, z: 4.6 }))).toBe(Infinity);
+    expect(guard.stand).toBeNull();
+    guards.clearPursuit();
   });
 
   it('starts over when he loses sight of the player, or has to move', async () => {
@@ -174,7 +269,7 @@ describe('the corner rule (V4E)', () => {
     wall.position.set(0, 1.5, 1.5);
     world.registerOccluder(wall);
     guards.update(DT, at(behind), true);
-    expect(guard.cornered).toBe(0);
+    expect(guard.stand).toBeNull();
     world.unregisterOccluder(wall);
     Object.assign(guard, { x: 0, z: 0, yaw: 0 });
     guards.update(DT, at(behind), true);
@@ -191,7 +286,7 @@ describe('the corner rule (V4E)', () => {
   it('needs a wanted player and a pursuer: a clean one stands there for ever', async () => {
     const { run, guard } = await counter();
     expect(run(6, () => behind, false)).toBe(Infinity);
-    expect(guard.cornered).toBe(0);
+    expect(guard.stand).toBeNull();
   });
 
   it('catches over furniture within 1.3 m at once, never without line of sight', async () => {
@@ -234,7 +329,7 @@ describe('the corner rule (V4E)', () => {
           to = gap(guard, corners[next]) >= gap(guard, corners[prev]) ? next : prev;
         }
         guards.update(DT, at(player), true);
-        longest = Math.max(longest, guard.cornered);
+        longest = Math.max(longest, guard.stand?.far ?? 0);
       }
       expect(longest, `${w} x ${d}`).toBeLessThan(0.5);
       if (caught.mock.calls.length) expect(gap(guard, player), `${w} x ${d}`).toBeLessThanOrEqual(1.3);

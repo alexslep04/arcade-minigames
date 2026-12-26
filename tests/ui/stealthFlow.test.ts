@@ -39,6 +39,7 @@ import {
   shakedownToast,
   TAIL_OBJECTIVE_TEXT,
   DOOR_ALARM_TOAST,
+  alarmNotice,
   INTRUDER_ALERT_TOAST,
   lockedDoorAlarm,
   lockedRoomTrespass,
@@ -709,6 +710,13 @@ describe('V4E locked room crimes', () => {
     expect(lockedRoomTrespass({ ...base, securitySees: () => false })).toBe(false);
     // The corridor and the stockroom are staff rooms, not locked ones.
     for (const p of [{ x: -22, z: -24.5 }, { x: -19.5, z: -27.5 }]) expect(lockedRoomAt(p)).toBeNull();
+  });
+
+  it('a new alarm is announced; one already on only calls the guards again', () => {
+    for (const toast of [DOOR_ALARM_TOAST, INTRUDER_ALERT_TOAST]) {
+      expect(alarmNotice(false, toast)).toBe(toast);
+      expect(alarmNotice(true, toast)).toBeNull();
+    }
   });
 
   it('the door alarm trips on a keyless step into any locked room', () => {

@@ -157,6 +157,7 @@ import {
   lockedRoomTrespass,
   INTRUDER_ALERT_TOAST,
   lockedDoorAlarm,
+  alarmNotice,
   DOOR_ALARM_TOAST,
   type PickpocketTarget,
   shakedownBannerText,
@@ -1325,10 +1326,13 @@ async function bootstrap(): Promise<void> {
 
   /** V4 E4: the outfit is marked wanted, the siren sounds and every guard who can comes running. */
   const raiseTrespassAlarm = (eye: Vector3, toast = INTRUDER_ALERT_TOAST): void => {
+    // Before the dispatch, which turns it on.
+    const notice = alarmNotice(alarmActive(), toast);
     applyAction({ type: 'TRESPASS_ALARM', playerId: LOCAL_PLAYER_ID });
     guards?.raiseAlarm(eye, world?.getPlayerHeading() ?? null);
+    if (!notice) return;
     sound.playAlarm();
-    hud.showToast(toast, 4000);
+    hud.showToast(notice, 4000);
   };
 
   /** The locked room the player stood in last frame; tracked every frame. */

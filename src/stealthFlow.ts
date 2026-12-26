@@ -193,6 +193,14 @@ export function lockedRoomTrespass(i: {
   return i.room !== null && !i.hasPass && !i.alarmActive && !i.escorted && i.securitySees();
 }
 
+/**
+ * The toast a raised alarm shows, with the siren. Null while one is already on (another keyless
+ * entry): then neither, though the guards are still called to the new spot.
+ */
+export function alarmNotice(alreadyOn: boolean, toast: string): string | null {
+  return alreadyOn ? null : toast;
+}
+
 export const DOOR_ALARM_TOAST = "Door alarm! You don't have a keycard.";
 
 /**
