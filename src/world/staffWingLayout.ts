@@ -1,5 +1,5 @@
 import type { Rect, SearchPoint } from './doorRegistry';
-import type { OuterDoorId } from './interactables';
+import type { OuterDoorId, WingPropId } from './interactables';
 import type { NorthAnnexBounds } from './northAnnex';
 
 /**
@@ -64,6 +64,43 @@ export interface WingSpot {
   y: number;
   stand: SearchPoint;
 }
+
+/** A spot the player does something at. */
+export type WingPropSpot = WingSpot & { id: WingPropId };
+
+/** The manager's desk, his chair behind it. The drawer is in its South face, towards the door. */
+export const OFFICE_DESK: WingSpot = {
+  id: 'office_desk', x: -25.0, z: -28.1, w: 1.6, d: 0.7, h: 0.76, y: 0,
+  stand: { x: -25.0, z: -27.0, yaw: Math.PI },
+};
+export const OFFICE_DESK_DRAWER: WingPropSpot = {
+  id: 'office_desk_drawer', x: -25.0, z: -27.77, w: 0.7, d: 0.04, h: 0.22, y: 0.48,
+  stand: { x: -25.0, z: -27.0, yaw: Math.PI },
+};
+export const OFFICE_CHAIR = { x: -25.0, z: -28.95 } as const;
+export const OFFICE_SAFE: WingPropSpot = {
+  id: 'office_safe', x: -22.15, z: -28.95, w: 0.6, d: 0.6, h: 0.9, y: 0,
+  stand: { x: -22.15, z: -27.8, yaw: Math.PI },
+};
+
+/** The stockroom: shelves along the back wall, the two crates before them, and the prize boxes by the West wall. */
+export const STOCKROOM_SHELVES: WingSpot = {
+  id: 'stockroom_shelves', x: -19.55, z: -29.05, w: 3.7, d: 0.5, h: 2.2, y: 0,
+  stand: { x: -19.55, z: -28.0, yaw: Math.PI },
+};
+export const STOCKROOM_TICKET_CRATE: WingPropSpot = {
+  id: 'stockroom_ticket_crate', x: -20.9, z: -28.45, w: 0.7, d: 0.6, h: 0.6, y: 0,
+  // 0.1 m closer than the disguise crate's: the boxes' corner leaves a body no room at z -27.6.
+  stand: { x: -20.9, z: -27.7, yaw: Math.PI },
+};
+export const STOCKROOM_DISGUISE_CRATE: WingPropSpot = {
+  id: 'stockroom_disguise_crate', x: -18.3, z: -28.45, w: 0.7, d: 0.6, h: 0.6, y: 0,
+  stand: { x: -18.3, z: -27.6, yaw: Math.PI },
+};
+export const STOCKROOM_BOXES: WingPropSpot = {
+  id: 'stockroom_boxes', x: -21.2, z: -26.9, w: 0.6, d: 0.8, h: 0.9, y: 0,
+  stand: { x: -20.5, z: -27.0, yaw: -Math.PI / 2 },
+};
 
 /** On the electrical room's back wall. V4E builds them; V4F gives them something to do. */
 export const ELECTRICAL_MAIN_PANEL: WingSpot = {

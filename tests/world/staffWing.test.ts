@@ -324,7 +324,8 @@ describe('the staff wing (V4E)', () => {
       const leaf = boxAt(id);
       const side = hinge === 'east' ? 1 : -1;
       const behind = { x: leaf.x + side * 0.6, z: -26.3 };
-      const round = [behind, { x: behind.x, z: -27.6 }, { x: centreX, z: -27.6 }];
+      // Cut the corner at the leaf's end: in the office the desk stands across a square one.
+      const round = [behind, { x: behind.x, z: -27.1 }, { x: behind.x - side * 0.7, z: -27.8 }, { x: centreX, z: -27.5 }];
       for (let i = 1; i < round.length; i++) {
         expect(walkGap(round[i - 1], round[i], [...solids(), leaf]), `${id} ${i}`).toBeGreaterThan(0.35);
       }

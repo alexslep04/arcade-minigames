@@ -201,10 +201,12 @@ import {
   isSlotInteractableId,
   isToolSpotId,
   isTrashBinId,
+  isWingPropId,
   toolSpotTool,
   parseDiceBetId,
   parseRouletteBetId,
   lockedDoorPrompt,
+  wingContext,
   type BlackjackSeatId,
   type InteractableHit,
   type InteractableId,
@@ -2691,6 +2693,9 @@ async function bootstrap(): Promise<void> {
     // A customer holds this casino seat: the player can never take it.
     if (seatOccupancy.takenIds().has(hitId)) return;
 
+    // V4E: nothing to do yet at the staff wing's props and the evidence locker.
+    if (isWingPropId(hitId)) return;
+
     // Job props and supplies, a full set of glasses for the bartender, and restocking a Fizz-O-Matic.
     if (jobActions.interact(hitId)) return;
 
@@ -3456,6 +3461,7 @@ async function bootstrap(): Promise<void> {
           outOfOrderStalls: new Set(outOfOrder),
           rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
           diceRolling: world.getDiceTable().isRolling(),
+          wing: wingContext(state, LOCAL_PLAYER_ID),
           securityDoorUnlocked: securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition()),
         },
         {

@@ -591,7 +591,7 @@ describe('security room (V3C2)', () => {
   it('has a desk and chair, 8 monitors on the east wall facing the desk, and one 6 m light; no cameras', () =>
     withArcade(({ scene, staticBoxes, interactables }) => {
       const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
-      for (const name of ['security_room_desk', 'security_room_chair']) {
+      for (const name of ['security_room_desk', 'security_room_chair', 'security_room_evidence_locker']) {
         const prop = scene.getObjectByName(name)!;
         expect(prop, name).toBeDefined();
         const c = centreOf(prop);
