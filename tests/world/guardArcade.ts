@@ -34,7 +34,8 @@ export async function guardArcade(start: { x: number; z: number }) {
   const state = createInitialState(() => .5);
   const opened: DoorInteractableId[] = [];
   const nodes = createGuardNavigationGraph();
-  const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, interactables, vi.fn(), undefined, {
+  const caught = vi.fn();
+  const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, interactables, caught, undefined, {
     canOpen: isGuardOpenableDoor,
     isOpen: id => world.isDoorOpen(id),
     open: id => { opened.push(id); world.openDoorForGuard(id); },
@@ -67,7 +68,7 @@ export async function guardArcade(start: { x: number; z: number }) {
     }
     return { looked, seconds };
   };
-  return { guards, guard, world, interactables, opened, step, search, nodes };
+  return { guards, guard, world, interactables, opened, caught, step, search, nodes };
 }
 
 /** Every door but the stalls', and the way in through it. */
