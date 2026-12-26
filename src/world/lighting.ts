@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { RESTROOM_AREAS } from './areas';
+import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z } from './northAnnex';
+import { RESTROOM_ANNEX_HEIGHT } from './stallLayout';
 
 /** What every PointLight becomes in an outage, in its own slot, so no light is added or removed. */
 export const EMERGENCY_LIGHT_COLOR = 0xff2a1f;
@@ -9,11 +12,14 @@ export const OUTAGE_NEON_SCALE = 0.2;
 
 export const EMERGENCY_PANEL_SIZE = { w: 0.6, h: 0.05, d: 0.25 } as const;
 export const EMERGENCY_PANEL_COLOR = 0xff3020;
-const PANEL_BELOW_CEILING_M = 0.03;
+const PANEL_BELOW_CEILING_M = 0.04;
+/** Room left between a panel and the fitting or beam beside it. */
+const PANEL_GAP_M = 0.005;
+const ARCADE_CEILING_Y = 5.0;
 /** Panels where no light of its own hangs: the staff wing's corridor and the manager's office. */
 export const EXTRA_EMERGENCY_PANELS = [
-  { x: -24.0, y: 3.17, z: -24.5 },
-  { x: -23.95, y: 3.17, z: -27.5 },
+  { x: -24.0, z: -24.5 },
+  { x: -23.95, z: -27.5 },
 ] as const;
 
 /** Marks a material that an outage never dims: something on backup power, or a sign that must stay readable. */
@@ -21,10 +27,37 @@ export function keepLit(material: THREE.Material): void {
   material.userData.keepLit = true;
 }
 
-/** The ceiling over a light hung at `lightY`. */
-export function emergencyCeilingY(lightY: number): number {
-  if (lightY > 3.8) return 5.0;
-  return lightY > 3.2 ? 3.8 : 3.2;
+/** The ceiling of the room at a point: a restroom annex, a room behind the north wall, or the arcade itself. */
+export function emergencyCeilingY({ x, z }: { x: number; z: number }): number {
+  if (z < NORTH_WALL_BACK_Z) return NORTH_ANNEX_HEIGHT;
+  const inRestroom = RESTROOM_AREAS.some((r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ);
+  return inRestroom ? RESTROOM_ANNEX_HEIGHT : ARCADE_CEILING_Y;
+}
+
+/**
+ * Moves a light's emergency panel along one axis, by the least that clears a ceiling
+ * fitting or beam `size` across at `centre`; a light in the middle goes to the lower side.
+ * All in the light's parent's coordinates.
+ */
+export function hangPanelClearOf(light: THREE.PointLight, axis: 'x' | 'z', centre: number, size: number): void {
+  const panelSize = axis === 'x' ? EMERGENCY_PANEL_SIZE.w : EMERGENCY_PANEL_SIZE.d;
+  const clear = (size + panelSize) / 2 + PANEL_GAP_M;
+  const offset = light.position[axis] - centre;
+  if (Math.abs(offset) >= clear) return;
+  light.userData.emergencyPanelShift = new THREE.Vector3().setComponent(
+    axis === 'x' ? 0 : 2, (offset > 0 ? clear : -clear) - offset);
+}
+
+/** Where a light's panel hangs, turned with its room. */
+function panelMatrix(light: THREE.PointLight): THREE.Matrix4 {
+  light.updateWorldMatrix(true, false);
+  const shift = light.userData.emergencyPanelShift as THREE.Vector3 | undefined;
+  const spot = (shift?.clone() ?? new THREE.Vector3()).applyMatrix4(light.matrixWorld);
+  return new THREE.Matrix4().extractRotation(light.matrixWorld).setPosition(underCeiling(spot));
+}
+
+function underCeiling({ x, z }: { x: number; z: number }): THREE.Vector3 {
+  return new THREE.Vector3(x, emergencyCeilingY({ x, z }) - PANEL_BELOW_CEILING_M, z);
 }
 
 interface LightRecord {
@@ -51,7 +84,7 @@ export class LightingController {
   private disposed = false;
 
   constructor(private readonly scene: THREE.Scene) {
-    const spots: THREE.Vector3[] = [];
+    const places: THREE.Matrix4[] = [];
     scene.traverse((obj) => {
       if (!(obj instanceof THREE.Light)) return;
       this.records.push({
@@ -60,20 +93,17 @@ export class LightingController {
         groundColor: obj instanceof THREE.HemisphereLight ? obj.groundColor.clone() : null,
         intensity: obj.intensity,
       });
-      if (!(obj instanceof THREE.PointLight)) return;
-      const spot = obj.getWorldPosition(new THREE.Vector3());
-      spots.push(spot.setY(emergencyCeilingY(spot.y) - PANEL_BELOW_CEILING_M));
+      if (obj instanceof THREE.PointLight) places.push(panelMatrix(obj));
     });
     this.lights = this.records.map(({ light }) => light);
-    for (const { x, y, z } of EXTRA_EMERGENCY_PANELS) spots.push(new THREE.Vector3(x, y, z));
+    for (const spot of EXTRA_EMERGENCY_PANELS) places.push(new THREE.Matrix4().setPosition(underCeiling(spot)));
 
     const { w, h, d } = EMERGENCY_PANEL_SIZE;
     const material = new THREE.MeshBasicMaterial({ color: EMERGENCY_PANEL_COLOR });
     keepLit(material);
-    this.panels = new THREE.InstancedMesh(new THREE.BoxGeometry(w, h, d), material, spots.length);
+    this.panels = new THREE.InstancedMesh(new THREE.BoxGeometry(w, h, d), material, places.length);
     this.panels.name = 'emergency_panels';
-    const matrix = new THREE.Matrix4();
-    spots.forEach((spot, i) => this.panels.setMatrixAt(i, matrix.setPosition(spot)));
+    places.forEach((place, i) => this.panels.setMatrixAt(i, place));
     this.panels.visible = false;
     scene.add(this.panels);
   }

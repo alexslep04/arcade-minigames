@@ -169,7 +169,7 @@ describe('the lighting controller (V4F)', () => {
     const lit = [
       'tv_screen', 'tv_portrait', /^security_monitor_\d+$/, /^security_monitor_\d+_rec$/, /^security_camera_\d+_lamp$/,
       'status_sign', 'status_wrench', 'vending_sold_out', 'toilet_out_of_order', 'soap_empty_tag',
-      'jukebox_out_of_order', 'glint', 'emergency_panels',
+      'jukebox_out_of_order', 'job_board_face', 'glint', 'emergency_panels',
     ];
     const kept = new Set<THREE.Object3D>();
     for (const name of lit) {
@@ -205,14 +205,15 @@ describe('the lighting controller (V4F)', () => {
       panels.getMatrixAt(i, matrix);
       return new THREE.Vector3().setFromMatrixPosition(matrix);
     });
-    const expected = [
-      ...points.map((light) => {
-        const at = light.getWorldPosition(new THREE.Vector3());
-        return at.setY(emergencyCeilingY(at.y) - 0.03);
-      }),
-      ...EXTRA_EMERGENCY_PANELS.map(({ x, y, z }) => new THREE.Vector3(x, y, z)),
-    ];
-    spots.forEach((spot, i) => expect(spot.distanceTo(expected[i])).toBeLessThan(1e-5));
+    // Each hangs by its light, moved aside only as far as what is in its way.
+    points.forEach((light, i) => {
+      const at = light.getWorldPosition(new THREE.Vector3());
+      expect(Math.hypot(spots[i].x - at.x, spots[i].z - at.z)).toBeLessThan(0.6);
+    });
+    EXTRA_EMERGENCY_PANELS.forEach(({ x, z }, i) => {
+      expect(spots[points.length + i].x).toBeCloseTo(x, 5);
+      expect(spots[points.length + i].z).toBeCloseTo(z, 5);
+    });
     for (const { id, bounds } of AREA_SPECS) {
       expect(spots.some(({ x, z }) => bounds.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
     }
@@ -221,8 +222,59 @@ describe('the lighting controller (V4F)', () => {
     expect(panels.visible).toBe(false);
   });
 
-  it('the ceiling over a light follows its height', () => {
-    expect([4.2, 3.81, 3.8, 3.45, 3.2, 2.9].map(emergencyCeilingY)).toEqual([5, 5, 3.8, 3.8, 3.2, 3.2]);
+  it('every panel hangs just under a real ceiling, clear of everything, and is seen whole from below', () => {
+    const { panels } = lighting;
+    scene.updateMatrixWorld(true);
+    const isShown = (obj: THREE.Object3D | null): boolean => !obj || (obj.visible && isShown(obj.parent));
+    const solid: THREE.Mesh[] = [];
+    scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj !== panels && isShown(obj) &&
+        [obj.material].flat().some((m) => m.visible && m.opacity > 0)) solid.push(obj);
+    });
+    const boxes = solid.map((mesh) => new THREE.Box3().setFromObject(mesh));
+    const up = new THREE.Vector3(0, 1, 0);
+    /** Above the cabinets, island tops and stalls: only what hangs from the ceiling can be in the way. */
+    const overhead = 2.4;
+    const stands = [1, 2, 3].flatMap((r) => Array.from({ length: 8 }, (_, k) =>
+      new THREE.Vector3(r * Math.cos(k * Math.PI / 4), 0, r * Math.sin(k * Math.PI / 4))));
+    for (let i = 0; i < panels.count; i++) {
+      const matrix = new THREE.Matrix4();
+      panels.getMatrixAt(i, matrix);
+      const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(matrix);
+      const { w, h, d } = EMERGENCY_PANEL_SIZE;
+      const panel = new THREE.Box3().setFromPoints([at(-w / 2, -h / 2, -d / 2), at(w / 2, h / 2, d / 2)]);
+      const name = `panel ${i} at ${panel.getCenter(new THREE.Vector3()).toArray().map((n) => n.toFixed(2))}`;
+      expect(boxes.flatMap((box, k) => (box.intersectsBox(panel) ? [solid[k].name || solid[k].uuid] : [])), name).toEqual([]);
+      const undersides: THREE.Vector3[] = [];
+      for (const fx of [-0.499, -0.25, 0, 0.25, 0.499]) {
+        for (const fz of [-0.499, 0, 0.499]) {
+          const above = new THREE.Raycaster(at(fx * w, h / 2, fz * d), up).intersectObjects(solid, false)[0];
+          expect(above?.distance, `${name}: the ceiling`).toBeLessThan(0.02);
+          const under = at(fx * w, -h / 2, fz * d);
+          undersides.push(under);
+          const ray = new THREE.Raycaster(under.clone().setY(overhead), up, 0, under.y - overhead);
+          expect(ray.intersectObjects(solid, false).map((hit) => hit.object.name || hit.object.uuid), `${name}: from below`)
+            .toEqual([]);
+        }
+      }
+      // Someone standing nearby sees all of it.
+      const seenWhole = stands.some((stand) => {
+        const eye = at(0, 0, 0).setY(1.65).add(stand);
+        return !boxes.some((box) => box.containsPoint(eye)) && undersides.every((under) => {
+          const way = under.clone().sub(eye);
+          const far = way.length() - 1e-3;
+          return new THREE.Raycaster(eye, way.normalize(), 0, far).intersectObjects(solid, false).length === 0;
+        });
+      });
+      expect(seenWhole, `${name}: from the floor`).toBe(true);
+    }
+  });
+
+  it('the ceiling follows the room', () => {
+    expect(emergencyCeilingY({ x: -9.5, z: -15 })).toBe(5);
+    expect(emergencyCeilingY({ x: 32.5, z: -2.2 })).toBe(3.8);
+    expect(emergencyCeilingY({ x: -1, z: 26.55 })).toBe(3.8);
+    expect(emergencyCeilingY({ x: -24, z: -24.5 })).toBe(3.2);
   });
 
   it('an outage recompiles nothing and traverses once per change', () => {

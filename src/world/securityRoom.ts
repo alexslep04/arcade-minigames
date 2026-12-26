@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
-import { keepLit } from './lighting';
+import { hangPanelClearOf, keepLit } from './lighting';
 import { addToolSpot, type ToolSpotItems } from './maintenanceCloset';
 import { box, createSignTexture } from './northAnnex';
 import type { PhysicsWorld } from './physics';
@@ -251,6 +251,7 @@ export function buildSecurityRoom(
     scene.add(box(1.2, 0.05, 0.3, new THREE.MeshBasicMaterial({ color: 0xe8f1ff }), centerX, ROOM_HEIGHT - 0.025, lightZ));
     const light = new THREE.PointLight(0xdfe8ff, 9, 6, 1.3);
     light.position.set(centerX, ROOM_HEIGHT - 0.6, lightZ);
+    hangPanelClearOf(light, 'z', lightZ, 0.3);
     scene.add(light);
   }
 

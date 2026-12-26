@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { InteractableManager } from './interactables';
+import { hangPanelClearOf } from './lighting';
 import type { PhysicsWorld } from './physics';
 
 /** The back (annex) face of the North wall, 0.5 m thick from its lobby face at z = -23. */
@@ -139,6 +140,7 @@ export function buildNorthAnnexShell(
       centerX, height - 0.025, lightZ));
     const light = new THREE.PointLight(0xfff1dc, 10, 7, 1.3);
     light.position.set(centerX, height - 0.3, lightZ);
+    hangPanelClearOf(light, 'z', lightZ, 0.3);
     scene.add(light);
   }
 

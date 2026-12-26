@@ -46,6 +46,9 @@ export const CASINO_ANNEX_ROOT = { x: -2.0, z: -12.5 } as const;
 /** The casino annex has three stalls: these ones of `STALL_ZS`. */
 export const CASINO_STALL_LAYOUT_KS = [1, 2, 3] as const;
 
+/** The ceiling height of the three customers' restrooms. */
+export const RESTROOM_ANNEX_HEIGHT = 3.8;
+
 /** The casino annex in world coordinates: its doorway is in the casino's east wall. */
 export const CASINO_RESTROOM_BOUNDS = {
   minX: 29.0, maxX: 36.1, minZ: -5.9, maxZ: 1.5, doorZMin: -2.9, doorZMax: -1.1,

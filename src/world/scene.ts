@@ -16,7 +16,7 @@ import { SPILL_SPOTS, TRASH_BINS, VENDING_MACHINES } from './jobSpots';
 import { ScavengeProps } from './scavengeProps';
 import { addFenceNpc } from './fenceNpc';
 import { addFrankCorner } from './loanShark';
-import { LightingController } from './lighting';
+import { LightingController, hangPanelClearOf } from './lighting';
 import {
   AssetRegistry,
   MACHINE_ASSET_ID,
@@ -143,6 +143,7 @@ import {
   CASINO_ANNEX_ROOT,
   CASINO_RESTROOM_BOUNDS,
   CASINO_STALL_LAYOUT_KS,
+  RESTROOM_ANNEX_HEIGHT,
   STALL_ANCHOR_X,
   STALL_LOCAL,
   STALL_ZS,
@@ -475,6 +476,15 @@ const CASINO_ANNEX: RestroomAnnexSpec = {
 
 /** The customers' restroom annexes, in `ALL_STALL_DOOR_IDS` order. */
 const RESTROOM_ANNEXES: readonly RestroomAnnexSpec[] = [WEST_ANNEX, SOUTH_ANNEX, CASINO_ANNEX];
+
+/** The casino's ring chandeliers, one at each z. */
+const CHANDELIERS = { x: 23, zs: [-12, -4, 4, 12], radius: 1.15, bulbRadius: 0.115 } as const;
+
+/** The ceiling beam along the west wing, above its islands. */
+const WEST_WING_TRUSS = { x: -23.0, z: -10.2, w: 0.24, d: 22.0 } as const;
+
+/** How deep each annex's glowing ceiling panels are. */
+const ANNEX_LIGHT_PANEL_DEPTH_M = 0.48;
 
 /** How far each annex's end walls stop short of the arcade side, so they never z-fight with its wall. */
 const ANNEX_END_WALL_INSET_M = 0.02;
@@ -1712,15 +1722,16 @@ export class ArcadeWorld {
 
     // Gold ring chandeliers with warm bulbs and velvet entry ropes.
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffdf94 });
-    for (const z of [-12, -4, 4, 12]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.055, 8, 40), goldMat);
+    const { x: ringX, radius: ringR, bulbRadius } = CHANDELIERS;
+    for (const z of CHANDELIERS.zs) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(ringR, 0.055, 8, 40), goldMat);
       ring.rotation.x = Math.PI / 2;
-      ring.position.set(23, 4, z);
+      ring.position.set(ringX, 4, z);
       scene.add(ring);
       for (let i = 0; i < 10; i++) {
         const angle = i * Math.PI / 5;
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), bulbMat);
-        bulb.position.set(23 + 1.15 * Math.cos(angle), 4, z + 1.15 * Math.sin(angle));
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(bulbRadius, 10, 8), bulbMat);
+        bulb.position.set(ringX + ringR * Math.cos(angle), 4, z + ringR * Math.sin(angle));
         scene.add(bulb);
         if (i % 2 === 0) {
           const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1), goldMat);
@@ -1808,7 +1819,7 @@ export class ArcadeWorld {
     const annexD = annexMaxZ - annexMinZ;
     const annexCenterX = (annexMinX + annexMaxX) / 2; // -34.55
     const annexCenterZ = (annexMinZ + annexMaxZ) / 2;
-    const annexHeight = 3.8;
+    const annexHeight = RESTROOM_ANNEX_HEIGHT;
     const doorZMin = RESTROOM_ANNEX_BOUNDS.doorZMin; // -11.4
     const doorZMax = RESTROOM_ANNEX_BOUNDS.doorZMax; // -9.6
     const doorCenterZ = (doorZMin + doorZMax) / 2; // -10.5
@@ -1841,7 +1852,7 @@ export class ArcadeWorld {
     const annexLightPanelMat = new THREE.MeshBasicMaterial({ color: 0xfff4e0 });
     for (const lz of spec.panels) {
       const panel = new THREE.Mesh(
-        new THREE.BoxGeometry(2.4, 0.06, 0.48),
+        new THREE.BoxGeometry(2.4, 0.06, ANNEX_LIGHT_PANEL_DEPTH_M),
         annexLightPanelMat,
       );
       panel.position.set(annexCenterX, annexHeight - 0.03, lz);
@@ -1851,6 +1862,7 @@ export class ArcadeWorld {
       const light = new THREE.PointLight(0xfff1dc, intensity, distance, 1.25);
       light.name = name;
       light.position.set(x, 3.45, z);
+      for (const lz of spec.panels) hangPanelClearOf(light, 'z', lz, ANNEX_LIGHT_PANEL_DEPTH_M);
       root.add(light);
     }
 
@@ -2381,10 +2393,12 @@ export class ArcadeWorld {
     // Zone 4: Reclaimed West Arcade Wing (each restroom annex builds its own lights)
     const westWingNorthLight = new THREE.PointLight(0x00e5ff, 18, 24, 1.25);
     westWingNorthLight.position.set(-23.0, 4.2, -16.0);
+    hangPanelClearOf(westWingNorthLight, 'x', WEST_WING_TRUSS.x, WEST_WING_TRUSS.w);
     scene.add(westWingNorthLight);
 
     const westWingSouthLight = new THREE.PointLight(0xff4da6, 18, 24, 1.25);
     westWingSouthLight.position.set(-23.0, 4.2, -5.0);
+    hangPanelClearOf(westWingSouthLight, 'x', WEST_WING_TRUSS.x, WEST_WING_TRUSS.w);
     scene.add(westWingSouthLight);
 
     // Zone 5: South-West Wing — The Token Tap Bar warm amber glow
@@ -2411,6 +2425,8 @@ export class ArcadeWorld {
 
     const loungeMidNorthLight = new THREE.PointLight(0xffd166, 16, 22, 1.25);
     loungeMidNorthLight.position.set(24.0, 4.2, -4.5);
+    // Its panel would hang right over a chandelier's ring.
+    hangPanelClearOf(loungeMidNorthLight, 'x', CHANDELIERS.x, 2 * (CHANDELIERS.radius + CHANDELIERS.bulbRadius));
     scene.add(loungeMidNorthLight);
 
     const loungeMidSouthLight = new THREE.PointLight(0xffaa44, 18, 24, 1.25);
@@ -2886,7 +2902,7 @@ export class ArcadeWorld {
     }> = [
       { x: -1.0, z: -9.2, w: 24.4, d: 0.24, glowMat: spineNeonCyan },
       { x: -1.0, z: 8.8, w: 24.4, d: 0.24, glowMat: spineNeonPink },
-      { x: -23.0, z: -10.2, w: 0.24, d: 22.0, glowMat: spineNeonCyan },
+      { ...WEST_WING_TRUSS, glowMat: spineNeonCyan },
     ];
     for (const tr of ceilingTrussSpecs) {
       const beam = new THREE.Mesh(
