@@ -77,7 +77,14 @@ export const OFFICE_DESK_DRAWER: WingPropSpot = {
   id: 'office_desk_drawer', x: -25.0, z: -27.77, w: 0.7, d: 0.04, h: 0.22, y: 0.48,
   stand: { x: -25.0, z: -27.0, yaw: Math.PI },
 };
-export const OFFICE_CHAIR = { x: -25.0, z: -28.95 } as const;
+/**
+ * With the cabinet it fills the strip behind the desk: nobody fits there, out of every guard's reach.
+ * `x`, `z` is its middle, 0.5 m square.
+ */
+export const OFFICE_CHAIR = { x: -25.35, z: -28.95 } as const;
+export const OFFICE_CABINET: Omit<WingSpot, 'stand'> = {
+  id: 'office_cabinet', x: -24.625, z: -29.0, w: 0.85, d: 0.6, h: 1.3, y: 0,
+};
 export const OFFICE_SAFE: WingPropSpot = {
   id: 'office_safe', x: -22.15, z: -28.95, w: 0.6, d: 0.6, h: 0.9, y: 0,
   stand: { x: -22.15, z: -27.8, yaw: Math.PI },

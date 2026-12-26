@@ -4,7 +4,7 @@ import type { AssetRegistry } from './assets';
 import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
 import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
-import { FRAME_T, LOBBY_FACE_INSET, NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, WALL_T, box } from './northAnnex';
+import { FRAME_T, LOBBY_FACE_INSET, NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, WALL_T, addCeilingCollider, box } from './northAnnex';
 import type { PhysicsWorld } from './physics';
 import { STALL_LOCAL } from './stallLayout';
 
@@ -73,6 +73,7 @@ export async function buildEmployeeRestroom(
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(centerX, height, centerZ);
   scene.add(ceiling);
+  addCeilingCollider(physics, EMPLOYEE_RESTROOM_BOUNDS);
   const lightZ = (minZ + NORTH_WALL_BACK_Z) / 2;
   scene.add(box(1.2, 0.05, 0.3, new THREE.MeshBasicMaterial({ color: 0xfff4e0 }), centerX, height - 0.025, lightZ));
   const light = new THREE.PointLight(0xfff1dc, 10, 7, 1.3);

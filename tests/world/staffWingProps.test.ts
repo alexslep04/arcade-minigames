@@ -21,6 +21,7 @@ import {
   ELECTRICAL_MAIN_PANEL,
   ELECTRICAL_ROOM_BOUNDS,
   MANAGER_OFFICE_BOUNDS,
+  OFFICE_CABINET,
   OFFICE_CHAIR,
   OFFICE_DESK,
   OFFICE_DESK_DRAWER,
@@ -40,8 +41,8 @@ type Point = { x: number; z: number };
 
 const PLAYER_RADIUS_M = 0.35;
 const EYE_M = 1.65;
-const SOLID_SPOTS: readonly WingSpot[] = [
-  OFFICE_DESK, OFFICE_SAFE, STOCKROOM_SHELVES, STOCKROOM_TICKET_CRATE, STOCKROOM_DISGUISE_CRATE, STOCKROOM_BOXES,
+const SOLID_SPOTS: readonly Omit<WingSpot, 'stand'>[] = [
+  OFFICE_DESK, OFFICE_CABINET, OFFICE_SAFE, STOCKROOM_SHELVES, STOCKROOM_TICKET_CRATE, STOCKROOM_DISGUISE_CRATE, STOCKROOM_BOXES,
   EVIDENCE_LOCKER,
 ];
 /** Guard node inside each room, its door, and the spots used from there. */
@@ -59,7 +60,7 @@ const shift = () => dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT
 /** [min x, max x, min y, max y, min z, max z], to a tenth of a millimetre. */
 const envelope = (x: number, y: number, z: number, hx: number, hy: number, hz: number) =>
   [x - hx, x + hx, y - hy, y + hy, z - hz, z + hz].map((v) => Math.round(v * 1e4) / 1e4);
-const spotEnvelope = ({ x, z, w, d, h, y }: WingSpot) => envelope(x, y + h / 2, z, w / 2, h / 2, d / 2);
+const spotEnvelope = ({ x, z, w, d, h, y }: Omit<WingSpot, 'stand'>) => envelope(x, y + h / 2, z, w / 2, h / 2, d / 2);
 const boxEnvelope = (b: StaticBox) => envelope(b.x, b.y, b.z, b.hx, b.hy, b.hz);
 const meshEnvelope = (object: THREE.Object3D) => {
   const box = new THREE.Box3().setFromObject(object);
@@ -115,6 +116,7 @@ describe('the staff wing props (V4E)', () => {
     // The value table's bounds: x, then height, then z.
     expect(SOLID_SPOTS.map((s) => [s.id, ...spotEnvelope(s)])).toEqual([
       ['office_desk', -25.8, -24.2, 0, 0.76, -28.45, -27.75],
+      ['office_cabinet', -25.05, -24.2, 0, 1.3, -29.3, -28.7],
       ['office_safe', -22.45, -21.85, 0, 0.9, -29.25, -28.65],
       ['stockroom_shelves', -21.4, -17.7, 0, 2.2, -29.3, -28.8],
       ['stockroom_ticket_crate', -21.25, -20.55, 0, 0.6, -28.75, -28.15],
@@ -140,13 +142,36 @@ describe('the staff wing props (V4E)', () => {
     while (parent && parent.name !== 'office_desk') parent = parent.parent;
     expect(parent).not.toBeNull();
     // The chair, behind the desk.
-    expect(OFFICE_CHAIR).toEqual({ x: -25.0, z: -28.95 });
+    expect(OFFICE_CHAIR).toEqual({ x: -25.35, z: -28.95 });
     const chair = arcade.scene.getObjectByName('office_chair')!;
     expect(boxes.map((b) => `${b}`)).toContain(`${meshEnvelope(chair)}`);
     const [minX, maxX, , , minZ, maxZ] = meshEnvelope(chair);
-    expect([(minX + maxX) / 2, (minZ + maxZ) / 2]).toEqual([expect.closeTo(-25.0, 3), expect.closeTo(-28.95, 3)]);
+    expect([(minX + maxX) / 2, (minZ + maxZ) / 2]).toEqual([expect.closeTo(-25.35, 3), expect.closeTo(-28.95, 3)]);
     expect([minZ > -29.3, maxZ < desk[4]]).toEqual([true, true]);
     expect(occludes(chair)).toBe(true);
+  });
+
+  it('no two parts of a prop show different materials in the same face', () => {
+    const extents = (mesh: THREE.Object3D) => {
+      const { min, max } = new THREE.Box3().setFromObject(mesh);
+      return [[min.x, max.x], [min.y, max.y], [min.z, max.z]];
+    };
+    const clashes: string[] = [];
+    for (const id of [...SOLID_SPOTS.map((s) => s.id), 'office_chair']) {
+      const parts: THREE.Mesh[] = [];
+      objectOf(id).traverse((o) => { if (o instanceof THREE.Mesh) parts.push(o); });
+      parts.forEach((a, i) => parts.slice(i + 1).forEach((b) => {
+        if (a.material === b.material) return;
+        const [ea, eb] = [extents(a), extents(b)];
+        for (const axis of [0, 1, 2]) {
+          const overlap = [0, 1, 2].every((k) => k === axis || Math.min(ea[k][1], eb[k][1]) - Math.max(ea[k][0], eb[k][0]) > 1e-3);
+          // The floor hides what faces down onto it.
+          const same = [0, 1].some((side) => Math.abs(ea[axis][side] - eb[axis][side]) < 2e-3 && !(axis === 1 && side === 0));
+          if (overlap && same) clashes.push(`${id}, axis ${axis}: ${a.position.toArray()} and ${b.position.toArray()}`);
+        }
+      }));
+    }
+    expect(clashes).toEqual([]);
   });
 
   it('every stand is clear (0.35 m), reachable from its room node, and faces its prop', async () => {
@@ -211,8 +236,6 @@ describe('the staff wing props (V4E)', () => {
               const p = at(i, k);
               if (p.x < bounds.minX || p.x > bounds.maxX || p.z < bounds.minZ || p.z > bounds.maxZ) continue;
               if (seen.has(`${i},${k}`) || !free(p)) continue;
-              // The corner West of the office chair: only a jump over the 0.76 m desk gets there, and back.
-              if (area === 'manager_office' && p.x < OFFICE_CHAIR.x && p.z < -28.45) continue;
               cut.push(`${p.x.toFixed(2)}, ${p.z.toFixed(2)}`);
             }
           }
@@ -316,8 +339,9 @@ describe('the staff wing props (V4E)', () => {
 
     // Shown with the key bound now, not the one it was written with.
     const rebound = rebind(DEFAULT_KEY_BINDINGS, 'interact', 'KeyQ');
-    for (const id of ids.filter((i) => i !== 'stockroom_boxes' && i !== 'evidence_locker')) {
-      const [prompt] = read(id, base) as [string, boolean];
+    const stocked = security({ evidence: { cashCents: 1250, tickets: 80, wallets } });
+    for (const id of ids.filter((i) => i !== 'stockroom_boxes')) {
+      const [prompt] = read(id, stocked) as [string, boolean];
       expect(formatPrompt(prompt, rebound), id).toBe(prompt.replace('[E]', '[Q]'));
       expect(formatPrompt(prompt, rebound), id).toContain('[Q]');
     }

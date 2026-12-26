@@ -425,14 +425,13 @@ describe('the staff wing (V4E)', () => {
       expect(walkGap(p.stand, p.stand, solids()), p.id).toBeGreaterThan(0.35);
       expect(arcade.interactables.canWalk({ x: -28.5, z: -27.5 }, p.stand), p.id).toBe(true);
       expect(p.stand.x).toBe(p.x);
-      // A solid mesh as big as its collider, that nothing can be done with yet.
+      // A solid mesh as big as its collider.
       const mesh = arcade.scene.getObjectByName(p.id)!;
       const box = new THREE.Box3().setFromObject(mesh);
       const collider = arcade.staticBoxes.find((s) => s.x === p.x && Math.abs(s.z - p.z) < 1e-9)!;
       expect(collider.y - collider.hy).toBeCloseTo(box.min.y, 6);
       expect(collider.y + collider.hy).toBeCloseTo(box.max.y, 6);
       expect([collider.hx * 2, collider.hz * 2]).toEqual([p.w, p.d]);
-      expect(arcade.registered(p.id)).toBeUndefined();
       return [p.id, p.x, p.w, p.h, p.d, +(p.z + p.d / 2).toFixed(6), p.y, +(p.y + p.h).toFixed(6), p.stand.x, p.stand.z, p.stand.yaw];
     });
     expect(rows).toEqual([
@@ -508,6 +507,39 @@ describe('a guard in the staff wing (V4E)', () => {
         }
         if (seconds > 7) bad.push(`node ${node} to ${x}, ${z}: ${seconds} s, at ${guard.x}, ${guard.z}`);
       }
+    }
+    expect(bad).toEqual([]);
+  }, LONG);
+
+  it('catches a player he sees anywhere on the floor of a room, behind the furniture too', async () => {
+    const { guards, guard, step, world, interactables, nodes } = await guardArcade({ x: -22.9, z: -27.5 });
+    const floor = world.getStaticFloor();
+    const rooms = [[67, PRIZE_STOCKROOM_BOUNDS], [68, MANAGER_OFFICE_BOUNDS], [69, ELECTRICAL_ROOM_BOUNDS]] as const;
+    const bad: string[] = [];
+    for (const [node, room] of rooms) {
+      let tried = 0;
+      for (let x = room.minX + 0.36; x < room.maxX - 0.35; x += 0.3) {
+        for (let z = room.minZ + 0.36; z < room.maxZ - 0.35; z += 0.3) {
+          if (floor.blockedDisc(x, z, 0.35) || !interactables.canWalk({ x, z }, { x, z: z + 1e-3 })) continue;
+          tried++;
+          guards.reset(1);
+          parkOthers(guards);
+          world.closeStaffDoors();
+          const from = nodes[node];
+          // He faces the player: this is about getting to him, not finding him.
+          Object.assign(guard, guards.getAgents()[0], { x: from.x, z: from.z, yaw: Math.atan2(x - from.x, z - from.z) });
+          (guards.getAgents() as unknown[])[0] = guard;
+          guards.alert({ x, z });
+          const player = new THREE.Vector3(x, 1.65, z);
+          let seconds = 0;
+          while (seconds < 5 && !(Math.hypot(guard.x - x, guard.z - z) <= 1.3 && interactables.canWalk(guard, player))) {
+            step(player, true);
+            seconds += DT;
+          }
+          if (seconds >= 5) bad.push(`node ${node}, ${x.toFixed(2)}, ${z.toFixed(2)}: at ${guard.x.toFixed(2)}, ${guard.z.toFixed(2)}`);
+        }
+      }
+      expect(tried, `${node}`).toBeGreaterThan(40);
     }
     expect(bad).toEqual([]);
   }, LONG);

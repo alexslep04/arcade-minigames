@@ -6,6 +6,7 @@ import type { PhysicsWorld } from './physics';
 import {
   ELECTRICAL_CAMERA_PANEL,
   ELECTRICAL_MAIN_PANEL,
+  OFFICE_CABINET,
   OFFICE_CHAIR,
   OFFICE_DESK,
   OFFICE_DESK_DRAWER,
@@ -196,6 +197,18 @@ export function buildStaffWing(
       box(0.5, 0.55, 0.08, darkMat, x, 0.825, z - 0.21),
     ]);
   }
+  // The filing cabinet beside it: three drawers.
+  {
+    const { x, z, w, d, h } = OFFICE_CABINET;
+    const front = z + d / 2;
+    prop(OFFICE_CABINET, [
+      box(w, h, d - 0.04, caseMat, x, h / 2, z - 0.02),
+      ...[0, 1, 2].flatMap((i) => {
+        const y = 0.23 + i * 0.42;
+        return [box(w - 0.08, 0.38, 0.02, coverMat, x, y, front - 0.03), box(0.2, 0.03, 0.02, darkMat, x, y + 0.08, front - 0.01)];
+      }),
+    ]);
+  }
   // The safe: its door, dial and handle on the front.
   {
     const { x, z, w, d, h } = OFFICE_SAFE;
@@ -216,8 +229,9 @@ export function buildStaffWing(
   {
     const { x, z, w, d, h } = STOCKROOM_SHELVES;
     const parts: THREE.Mesh[] = [];
-    for (const px of [-w / 2 + 0.03, 0, w / 2 - 0.03]) {
-      for (const pz of [-d / 2 + 0.03, d / 2 - 0.03]) parts.push(box(0.06, h, 0.06, caseMat, x + px, h / 2, z + pz));
+    // The posts stand 1 cm inside the boards' edges.
+    for (const px of [-w / 2 + 0.04, 0, w / 2 - 0.04]) {
+      for (const pz of [-d / 2 + 0.04, d / 2 - 0.04]) parts.push(box(0.06, h - 0.01, 0.06, caseMat, x + px, (h - 0.01) / 2, z + pz));
     }
     const boards = [0.12, 0.8, 1.48, h - 0.02];
     for (const y of boards) parts.push(box(w, 0.04, d, coverMat, x, y, z));

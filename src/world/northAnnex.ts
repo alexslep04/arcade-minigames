@@ -54,6 +54,21 @@ export function box(
   return mesh;
 }
 
+const CEILING_HALF_T = 0.25;
+
+/**
+ * Makes a North annex's ceiling solid, over its walls and up to the North wall: props are high
+ * enough to jump over the walls from. Its underside is where the ceiling's mesh is. It hides
+ * nothing (no occluder), and hangs too high to be an obstacle to the crowd.
+ */
+export function addCeilingCollider(
+  physics: Pick<PhysicsWorld, 'addStaticBox'>, { minX, maxX, minZ }: Pick<NorthAnnexBounds, 'minX' | 'maxX' | 'minZ'>,
+): void {
+  const backZ = minZ - WALL_T;
+  physics.addStaticBox((minX + maxX) / 2, NORTH_ANNEX_HEIGHT + CEILING_HALF_T, (backZ + NORTH_WALL_BACK_Z) / 2,
+    (maxX - minX) / 2 + WALL_T, CEILING_HALF_T, (NORTH_WALL_BACK_Z - backZ) / 2);
+}
+
 /** The gold-on-dark door sign texture of the staff rooms. */
 export function createSignTexture(text: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -117,6 +132,7 @@ export function buildNorthAnnexShell(
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(centerX, height, centerZ);
   scene.add(ceiling);
+  addCeilingCollider(physics, bounds);
   if (look.light !== false) {
     const lightZ = (minZ + NORTH_WALL_BACK_Z) / 2;
     scene.add(box(1.2, 0.05, 0.3, new THREE.MeshBasicMaterial({ color: 0xfff4e0 }),

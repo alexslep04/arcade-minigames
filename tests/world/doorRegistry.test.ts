@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { STAFF_AREAS } from '../../src/reporters';
+import { BODY_MAX_Y } from '../../src/world/crowd';
 import {
   AREA_SPECS,
   DOOR_SPECS,
@@ -61,7 +62,7 @@ async function withArcade(run: (arcade: Arcade) => void | Promise<void>): Promis
 /** Every solid a body can walk into, the doors' closed leaves left out. */
 function solids({ doors, staticBoxes }: Arcade): StaticBox[] {
   const leaves = new Set([...doors.values()].map((door) => door.collider.id - 1));
-  return staticBoxes.filter((s, i) => !leaves.has(i) && s.y + s.hy > 0.1);
+  return staticBoxes.filter((s, i) => !leaves.has(i) && s.y + s.hy > 0.1 && s.y - s.hy < BODY_MAX_Y);
 }
 
 /** Swings every non-stall door fully open or shut. */
