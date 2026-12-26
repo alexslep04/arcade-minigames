@@ -21,6 +21,7 @@ import {
   type XZ,
 } from '../../src/world/crowd';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
+import { AREA_POINT_LOOK_SECONDS, GUARD_LOOK_TURN_RATE } from '../../src/world/guardSearch';
 import { InteractableManager } from '../../src/world/interactables';
 import { CASINO_COUCH_SEATS } from '../../src/world/casinoFurnishing';
 import { SeatOccupancy, type CasinoSeatSpot } from '../../src/world/casinoSeats';
@@ -1279,8 +1280,10 @@ describe('searching guards in the crowd', () => {
     expect(guards.getBodies(true)[0].heading).toBeNull();
     const others = [body('c', 0, 6.4, { heading: { x: 0, z: -1 } })];
     for (let i = 0; i < frames(1); i++) {
+      const { yaw } = guard;
       expect(tick({ others }).waiting.size).toBe(0);
-      expect(guard.yaw).toBe(1);
+      // Looking round him the while.
+      expect(guard.yaw - yaw).toBeGreaterThan(GUARD_LOOK_TURN_RATE * DT - 1e-9);
     }
   });
 
@@ -1296,7 +1299,7 @@ describe('searching guards in the crowd', () => {
     }
     expect(guard.x).toBeLessThan(1.2);
     expect(guard.mode).toBe('patrolling');
-    expect(left).toBeCloseTo(4.5, 0);
+    expect(left + AREA_POINT_LOOK_SECONDS).toBeCloseTo(6, 0);
   });
 
   it('told to step aside at a point, he looks on and goes on in time', async () => {
@@ -1305,11 +1308,13 @@ describe('searching guards in the crowd', () => {
     tick({ order: true });
     expect(guard.steer.asideLeft).toBeGreaterThan(0);
     for (let i = 0; i < frames(1.2); i++) {
+      const { yaw } = guard;
       tick();
-      expect(guard).toMatchObject({ x: 0, z: 5, yaw: 1 });
+      expect(guard).toMatchObject({ x: 0, z: 5 });
+      expect(guard.yaw - yaw).toBeGreaterThan(GUARD_LOOK_TURN_RATE * DT - 1e-9);
     }
-    for (let i = 0; i < frames(1.6); i++) tick();
-    expect(guard).toMatchObject({ x: 3, z: 5, yaw: 2 });
+    for (let i = 0; i < frames(2.3); i++) tick();
+    expect(guard).toMatchObject({ x: 3, z: 5 });
   });
 
   it('a paused frame moves no search clock', async () => {

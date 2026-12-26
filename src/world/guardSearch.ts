@@ -16,10 +16,20 @@ export const LAST_KNOWN_LEAD_STEPS_M = [2, 1.5, 1, 0.5] as const;
 export const FOLLOW_DOOR_RADIUS_M = 2.5;
 /** Out on the floor he turns about on the spot for this long. */
 export const GUARD_SEARCH_SECONDS = 3;
-/** A room he searches for this long, from reaching his first point in it. */
+/** Looking round him he turns this fast (radians a second). */
+export const GUARD_LOOK_TURN_RATE = Math.PI * 2 / 3;
+/** Come to a point of a room, he first turns this fast to face its way: who he is after may be running on. */
+export const GUARD_FACE_TURN_RATE = Math.PI * 2;
+/** He stands this long at each point of a room: with a 110 degree view, long enough to see all round him. */
+export const AREA_POINT_LOOK_SECONDS = 2.2;
+/** A room he searches for this long, from reaching his first point in it, or longer if it has more than two. */
 export const GUARD_AREA_SEARCH_SECONDS = 6;
-/** He stands this long at each point of a room. */
-export const AREA_POINT_LOOK_SECONDS = 1.5;
+/** The walk from one point of a room to the next, at most. */
+const POINT_WALK_SECONDS = 0.95;
+
+/** How long he searches a room of `points` points: time for a look round from each. */
+export const areaSearchSeconds = (points: number): number =>
+  Math.max(GUARD_AREA_SEARCH_SECONDS, points * AREA_POINT_LOOK_SECONDS + (points - 1) * POINT_WALK_SECONDS);
 /** A camera that sees the wanted player calls this many guards... */
 export const CAMERA_REPORT_GUARDS = 2;
 /** ...and again this often while it still does. */
@@ -27,6 +37,8 @@ export const CAMERA_REPORT_INTERVAL_S = 2;
 
 /** A heading points at a doorway when it passes this near its middle: about half a door, less a body. */
 const DOOR_AIM_M = 0.6;
+/** Seen this near a doorway's middle and in no area, the player was in the doorway. */
+const IN_DOORWAY_M = 0.5;
 const EPS = 1e-9;
 
 /** Where the player was seen, and when (seconds on the guards' clock). */
@@ -56,7 +68,7 @@ export function projectLastKnown(seen: XZ, heading: XZ | null, canWalk: (a: XZ, 
   return { x: seen.x, z: seen.z };
 }
 
-const isInside = ({ x, z }: XZ, { bounds }: SearchArea) =>
+export const isInside = ({ x, z }: XZ, { bounds }: SearchArea) =>
   bounds.some((r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ);
 
 function goesThrough(seen: XZ, heading: XZ, area: SearchArea): boolean {
@@ -72,14 +84,24 @@ function goesThrough(seen: XZ, heading: XZ, area: SearchArea): boolean {
   });
 }
 
+/** How far outside the area the point is; 0 inside. */
+const outsideBy = ({ x, z }: XZ, { bounds }: SearchArea): number =>
+  Math.min(...bounds.map((r) => Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minZ - z, 0, z - r.maxZ))));
+
+/** In the area's doorway, which is in no area itself, and not on the way out. */
+const isInDoorway = (seen: XZ, heading: XZ, area: SearchArea) =>
+  area.doorways.some((door) => Math.hypot(door.x - seen.x, door.z - seen.z) <= IN_DOORWAY_M) &&
+  outsideBy(ahead(seen, heading, 1), area) <= outsideBy(seen, area) + EPS;
+
 /**
  * The area to search for a player last seen at `seen`: the one whose door they
- * were going through, else the one they were in, else null.
+ * were going through, else the one they were in, or in the doorway of, else null.
  */
 export function followThrough(seen: XZ, heading: XZ | null, areas: readonly SearchArea[]): SearchArea | null {
   // The door first: one follow area can open off another.
   const entered = heading && areas.find((area) => !isInside(seen, area) && goesThrough(seen, heading, area));
-  return entered || (areas.find((area) => isInside(seen, area)) ?? null);
+  return entered || (areas.find((area) => isInside(seen, area)) ??
+    (heading && areas.find((area) => isInDoorway(seen, heading, area))) ?? null);
 }
 
 /** Times the calls of a camera that sees the wanted player: at once, then every `intervalS`. */

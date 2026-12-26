@@ -23,6 +23,7 @@ import {
   SECURITY_ROOM_BOUNDS,
 } from '../../src/world/securityRoom';
 import { createSteerState } from '../../src/world/crowd';
+import { GUARD_FACE_TURN_RATE, GUARD_LOOK_TURN_RATE, areaSearchSeconds } from '../../src/world/guardSearch';
 import { followAreas, isInStaffArea } from '../../src/world/doorRegistry';
 import { lockedRoomAt } from '../../src/world/lockedRooms';
 import { COUCH_POSE, NpcManager } from '../../src/world/npcs';
@@ -1980,30 +1981,66 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
     return made;
   }
 
-  it('an area search stands 1.5 s at each point in turn, for 6 s in all', async () => {
+  it('an area search looks all round from each point in turn, turning smoothly', async () => {
     const { guards, guard } = await openArea();
-    const looks: { yaw: number; seconds: number }[] = [];
+    const looks: { at: number; turned: number; seconds: number }[] = [];
     let total = 0;
     for (let i = 0; i < 1000 && guard.mode === 'investigating'; i++) {
-      const { x, z } = guard;
+      const { x, z, yaw } = guard;
+      const at = guard.areaSearch!.at;
       guards.update(DT, HIDDEN, false);
       if (guard.mode !== 'investigating') break;
       if (total || guard.z === 10) total += DT;
-      if (guard.x !== x || guard.z !== z) continue;
+      if (guard.x !== x || guard.z !== z || guard.areaSearch!.at !== at) continue;
+      if (looks[looks.length - 1]?.at !== at) looks.push({ at, turned: 0, seconds: 0 });
       const look = looks[looks.length - 1];
-      if (look?.yaw === guard.yaw) look.seconds += DT;
-      else looks.push({ yaw: guard.yaw, seconds: DT });
+      // Briskly to the point's yaw, then slower round.
+      const rate = guard.areaSearch!.faced && look.seconds > .5 ? GUARD_LOOK_TURN_RATE : GUARD_FACE_TURN_RATE;
+      expect(Math.abs(guard.yaw - yaw)).toBeLessThan(rate * DT + 1e-9);
+      expect(Math.abs(guard.yaw - yaw)).toBeGreaterThan(GUARD_LOOK_TURN_RATE * DT - 1e-9);
+      look.turned += guard.yaw - yaw;
+      look.seconds += DT;
     }
-    expect(total).toBeCloseTo(6, 0);
-    expect(looks.map(l => l.yaw)).toEqual([1, 2, 3, 1]);
-    for (const { seconds } of looks.slice(0, 3)) expect(Math.abs(seconds - 1.5)).toBeLessThan(.1);
+    expect(looks.slice(0, 3).map(l => l.at)).toEqual([0, 1, 2]);
+    for (const { turned, seconds } of looks.slice(0, 3)) {
+      // Always the one way, and with his 110 degree view the whole round.
+      expect(Math.abs(turned) * 180 / Math.PI + 110).toBeGreaterThanOrEqual(360);
+      expect(Math.abs(seconds - 2.2)).toBeLessThan(.1);
+    }
+    expect(Math.abs(total - 8.5)).toBeLessThan(.2);
     expect(guard.mode).toBe('patrolling');
+  });
+
+  it('turns by way of the point\'s yaw first, and the player slips by behind his back', async () => {
+    const { guards, guard } = await openArea([{ x: 0, z: 10, yaw: Math.PI / 2 }]);
+    for (let i = 0; i < 1000 && !guard.areaSearch!.begun; i++) guards.update(DT, HIDDEN, false);
+    expect(guard.yaw).toBeGreaterThan(0); // he came along +Z and turns to +X
+    const before = guard.yaw;
+    // Always at his back, 4 m off: he is never noticed.
+    for (let i = 0; i < 60; i++) {
+      guards.update(DT, new THREE.Vector3(guard.x - Math.sin(guard.yaw) * 4, 1.65, guard.z - Math.cos(guard.yaw) * 4), true);
+    }
+    expect(guard.yaw).toBeGreaterThan(before + 3);
+    expect(guard.mode).toBe('investigating');
+  });
+
+  it.each([0, 1, 2, 3, 4, 5, 6, 7])('notices a player standing still %i eighths round from a point', async eighth => {
+    const { guards, guard } = await openArea([{ x: 0, z: 10, yaw: 1 }]);
+    for (let i = 0; i < 1000 && !guard.areaSearch!.begun; i++) guards.update(DT, HIDDEN, false);
+    const player = new THREE.Vector3(Math.sin(eighth * Math.PI / 4) * 5, 1.65, 10 + Math.cos(eighth * Math.PI / 4) * 5);
+    let seconds = 0;
+    while (guard.mode === 'investigating' && seconds < 6) {
+      guards.update(DT, player, true);
+      seconds += DT;
+    }
+    expect(guard.mode).toBe('pursuing');
+    expect(seconds).toBeLessThan(2.2);
   });
 
   it('a wanted player in sight ends an area search at once', async () => {
     const { guards, guard } = await openArea();
     for (let i = 0; i < 80; i++) guards.update(DT, HIDDEN, false);
-    expect(guard.searchRemaining).toBeLessThan(6);
+    expect(guard.areaSearch!.begun).toBe(true);
     guards.update(DT, new THREE.Vector3(guard.x + Math.sin(guard.yaw) * 5, 1.65, guard.z + Math.cos(guard.yaw) * 5), true);
     expect(guard.mode).toBe('pursuing');
     expect(guard.areaSearch).toBeNull();
@@ -2022,9 +2059,9 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
       step(HIDDEN, true);
       expect(guard.lastKnownPlayerPos).toMatchObject({ x: -32.2, z: -10.5 });
       const { looked, seconds } = search(westRestroom.points);
-      expect(looked.slice(0, 3).sort()).toEqual([0, 1, 2]);
+      expect(looked.slice(0, 4).sort()).toEqual([0, 1, 2, 3]);
       expect(looked[0]).toBe(0);
-      expect(Math.abs(seconds - 6)).toBeLessThanOrEqual(.2);
+      expect(Math.abs(seconds - 11.65)).toBeLessThanOrEqual(.2);
       expect(guard.mode).toBe('patrolling');
       expect(new Set(opened)).toEqual(new Set(['restroom_door']));
     }, LONG);
@@ -2040,7 +2077,10 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
       const { looked, seconds } = search(points);
       // Every point, the one behind the open leaf too.
       expect(new Set(looked).size).toBe(points.length);
-      expect(Math.abs(seconds - 6)).toBeLessThanOrEqual(.2);
+      // The restroom's door was shut on the player seen making for it, so he searches the room before it too.
+      const both = id === 'employee_restroom';
+      const expected = areaSearchSeconds(points.length) + (both ? areaSearchSeconds(3) + .5 : 0);
+      expect(Math.abs(seconds - expected)).toBeLessThanOrEqual(both ? .5 : .2);
       expect(opened).toContain(door);
       expect(opened.some(d => d.includes('stall'))).toBe(false);
       let out = false;
@@ -2072,7 +2112,7 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
       const { points } = followAreas().find(a => a.id === 'security_room')!;
       guards.investigateAt({ x: 12.2, z: -17.5 }, 1, { x: 1, z: 0 });
       const { looked, seconds } = search(points);
-      expect(looked).toEqual([0]);
+      expect(looked.slice(0, 2)).toEqual([0, 1]);
       expect(Math.abs(seconds - 6)).toBeLessThanOrEqual(.2);
       expect(opened).toContain('security_door');
       expect(guard.mode).toBe('patrolling');

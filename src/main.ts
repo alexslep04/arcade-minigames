@@ -1459,10 +1459,11 @@ async function bootstrap(): Promise<void> {
   };
 
   /**
-   * Any customer or worker within 8 m (3 m in an outage) whose facing cone and raycast LOS reach
-   * the eye, seated ones included; only machine players, stall users and
-   * reporters are excluded. Walls and closed doors already block LOS, so an open stall
-   * door can be seen through from outside the restroom.
+   * Any customer or worker within 8 m (3 m in an outage) whose facing cone
+   * and raycast LOS reach the eye, seated ones included; only machine players,
+   * stall users and reporters are excluded. Walls and closed doors already
+   * block LOS, so an open stall door can be seen through from outside the
+   * restroom.
    */
   const findBystanderWitness = (eye: Vector3): string | null => {
     if (!world || !bystanders) return null;

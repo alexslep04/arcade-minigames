@@ -333,8 +333,8 @@ describe('the casino restroom (V4E)', () => {
 
   it('guards search the casino restroom from the spine and never enter a stall', async () => {
     const points = areaSpec('casino_restroom').searchPoints;
-    const expected = [[30.2, -2.0], [31.4, 0.4], [31.4, -3.4]];
-    expect(points).toHaveLength(3);
+    const expected = [[30.2, -2.0], [31.4, 0.4], [31.4, -3.4], [31.4, -4.9]];
+    expect(points).toHaveLength(4);
     points.forEach((p, i) => {
       expect(near(p, { x: expected[i][0], z: expected[i][1] })).toBeLessThan(1e-6);
       expect(p.yaw).toBe(Math.PI / 2);
@@ -346,8 +346,8 @@ describe('the casino restroom (V4E)', () => {
     guards.investigateAt({ x: 28.4, z: -2 }, 1, { x: 1, z: 0 });
     expect(guard.mode).toBe('investigating');
     const { looked, seconds } = search(points);
-    expect(looked.slice(0, 3)).toEqual([0, 1, 2]);
-    expect(seconds).toBeLessThan(8);
+    expect(looked.slice(0, 4)).toEqual([0, 1, 2, 3]);
+    expect(seconds).toBeLessThan(12);
     expect([...new Set(opened)]).toEqual(['casino_restroom_door']);
     for (const id of CASINO_STALLS) {
       expect(isGuardOpenableDoor(id)).toBe(false);

@@ -171,17 +171,17 @@ describe('door registry (V4D)', () => {
   it('the search points match the value table', () => {
     const { PI } = Math;
     const table: Record<string, [number, number, number][]> = {
-      west_restroom: [[-32.2, -10.5, -PI / 2], [-33.4, -12.9, -PI / 2], [-33.4, -9.1, -PI / 2]],
-      south_restroom: [[-1.0, 24.2, 0], [-3.4, 25.4, 0], [0.4, 25.4, 0]],
-      casino_restroom: [[30.2, -2.0, PI / 2], [31.4, 0.4, PI / 2], [31.4, -3.4, PI / 2]],
+      west_restroom: [[-32.2, -10.5, -PI / 2], [-33.4, -12.9, -PI / 2], [-33.4, -9.1, -PI / 2], [-33.4, -6.4, -PI / 2]],
+      south_restroom: [[-1.0, 24.2, 0], [-3.4, 25.4, 0], [0.4, 25.4, 0], [3.1, 25.4, 0]],
+      casino_restroom: [[30.2, -2.0, PI / 2], [31.4, 0.4, PI / 2], [31.4, -3.4, PI / 2], [31.4, -4.9, PI / 2]],
       maintenance_room: [[-7.2, -24.6, PI], [-5.6, -25.3, PI / 2], [-8.0, -25.4, -PI / 2]],
-      employee_room: [[-12.65, -24.6, PI], [-11.4, -25.4, PI]],
-      security_room: [[14.4, -17.5, PI / 2]],
+      employee_room: [[-12.65, -24.6, PI], [-11.4, -25.4, PI], [-13.2, -25.5, 0]],
+      security_room: [[14.4, -17.5, PI / 2], [15.4, -16.9, -PI / 2]],
       employee_restroom: [[-14.97, -25.8, -PI / 2], [-15.0, -24.4, -1.95]],
       staff_wing: [[-19.5, -24.5, -PI / 2], [-22.9, -24.5, -PI / 2], [-28.5, -24.5, -PI / 2]],
-      prize_stockroom: [[-19.5, -27.5, PI]],
-      manager_office: [[-22.9, -27.5, PI]],
-      electrical_room: [[-28.5, -27.5, PI]],
+      prize_stockroom: [[-19.5, -27.5, PI], [-18.7, -27.6, 0]],
+      manager_office: [[-22.9, -27.5, PI], [-23.9, -27.4, 0]],
+      electrical_room: [[-28.5, -27.5, PI], [-27.5, -27.6, 0]],
     };
     for (const { id, searchPoints } of AREA_SPECS) {
       expect(searchPoints, id).toHaveLength(table[id].length);

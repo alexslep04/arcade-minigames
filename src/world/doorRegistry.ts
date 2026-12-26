@@ -49,7 +49,7 @@ export interface DoorSpec {
   autoCloseSeconds?: number;
 }
 
-/** Where a searching guard stands, and which way he looks: `yaw` is atan2(dx, dz). */
+/** Where a searching guard stands to look all round him, and which way he turns first: `yaw` is atan2(dx, dz). */
 export interface SearchPoint { x: number; z: number; yaw: number }
 
 export interface AreaSpec {
@@ -145,19 +145,21 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
   },
 ];
 
-/** In the hallway beside the stalls, facing their doors (-X). */
-const WEST_RESTROOM_POINTS: readonly SearchPoint[] = [
+/** In the hallway beside the stalls, by way of their doors (-X). */
+const HALLWAY_POINTS: readonly SearchPoint[] = [
   { x: -32.2, z: -10.5, yaw: -Math.PI / 2 },
   { x: -33.4, z: -12.9, yaw: -Math.PI / 2 },
   { x: -33.4, z: -9.1, yaw: -Math.PI / 2 },
 ];
+/** The last one looks down the side of the last stall, where the others can't see. */
+const WEST_RESTROOM_POINTS: readonly SearchPoint[] = [...HALLWAY_POINTS, { x: -33.4, z: -6.4, yaw: -Math.PI / 2 }];
 
 /** The same spots in the South annex, a quarter turn round: its stall doors face -Z, so he looks +Z. */
 const SOUTH_RESTROOM_POINTS: readonly SearchPoint[] = WEST_RESTROOM_POINTS.map(({ x, z }) =>
   ({ ...annexWorldPoint('south', { x, z }), yaw: 0 }));
 
 /** And in the casino annex, half a turn round: he looks +X. */
-const CASINO_RESTROOM_POINTS: readonly SearchPoint[] = WEST_RESTROOM_POINTS.map(({ x, z }) =>
+const CASINO_RESTROOM_POINTS: readonly SearchPoint[] = [...HALLWAY_POINTS, { x: -33.4, z: -7.6 }].map(({ x, z }) =>
   ({ ...annexWorldPoint('casino', { x, z }), yaw: Math.PI / 2 }));
 
 export const AREA_SPECS: readonly AreaSpec[] = [
@@ -192,13 +194,16 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     searchPoints: [
       { x: -12.65, z: -24.6, yaw: Math.PI },
       { x: -11.4, z: -25.4, yaw: Math.PI },
+      // Past the open leaf.
+      { x: -13.2, z: -25.5, yaw: 0 },
     ],
     waitPoint: lobbyWaitPoint(EMPLOYEE_ROOM_BOUNDS),
   },
   {
     id: 'security_room', kind: 'locked_room', bounds: [SECURITY_ROOM_BOUNDS],
     customers: false, workers: true, guardFollow: true,
-    searchPoints: [{ x: 14.4, z: -17.5, yaw: Math.PI / 2 }],
+    // Just inside, then where the open leaf hides nothing; so too in the staff wing's rooms.
+    searchPoints: [{ x: 14.4, z: -17.5, yaw: Math.PI / 2 }, { x: 15.4, z: -16.9, yaw: -Math.PI / 2 }],
     // The door is on the lobby's east wall; this is its guard nav front node.
     waitPoint: { ...SECURITY_DOOR_FRONT },
   },
@@ -226,19 +231,19 @@ export const AREA_SPECS: readonly AreaSpec[] = [
   {
     id: 'prize_stockroom', kind: 'staff_room', bounds: [PRIZE_STOCKROOM_BOUNDS],
     customers: false, workers: true, guardFollow: true,
-    searchPoints: [{ x: -19.5, z: -27.5, yaw: Math.PI }],
+    searchPoints: [{ x: -19.5, z: -27.5, yaw: Math.PI }, { x: -18.7, z: -27.6, yaw: 0 }],
     waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
   {
     id: 'manager_office', kind: 'locked_room', bounds: [MANAGER_OFFICE_BOUNDS],
     customers: false, workers: true, guardFollow: true,
-    searchPoints: [{ x: -22.9, z: -27.5, yaw: Math.PI }],
+    searchPoints: [{ x: -22.9, z: -27.5, yaw: Math.PI }, { x: -23.9, z: -27.4, yaw: 0 }],
     waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
   {
     id: 'electrical_room', kind: 'locked_room', bounds: [ELECTRICAL_ROOM_BOUNDS],
     customers: false, workers: true, guardFollow: true,
-    searchPoints: [{ x: -28.5, z: -27.5, yaw: Math.PI }],
+    searchPoints: [{ x: -28.5, z: -27.5, yaw: Math.PI }, { x: -27.5, z: -27.6, yaw: 0 }],
     waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
 ];

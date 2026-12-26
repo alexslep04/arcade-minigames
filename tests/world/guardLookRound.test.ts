@@ -1,0 +1,35 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { AreaId } from '../../src/world/doorRegistry';
+import { roomChase } from './roomChase';
+
+/** V4F: a guard in a room the player hides in looks all round it. The player stands still in the open. */
+const SPOTS = [
+  ['security_room', 'the locker front', 14, -21.7],
+  ['security_room', 'beside the door', 14, -16.2],
+  ['security_room', 'the north-east corner', 16, -22],
+  ['prize_stockroom', 'behind the open door', -18, -26.4],
+  ['prize_stockroom', 'the far end', -18.2, -28.6],
+  ['manager_office', 'behind the open door', -24.5, -26.4],
+  ['manager_office', 'the west side', -25, -27.6],
+  ['electrical_room', 'behind the open door', -27, -26.4],
+  ['electrical_room', 'the west side', -30, -27.4],
+  ['employee_room', 'behind the open door', -13.69, -24.27],
+] as const satisfies readonly (readonly [AreaId, string, number, number])[];
+const LONG = 60_000;
+
+describe.each([['lit', false], ['dark', true]] as const)('a player standing still in a room, %s', (_, dark) => {
+  let chase: Awaited<ReturnType<typeof roomChase>>;
+  beforeAll(async () => { chase = await roomChase(); }, LONG);
+  afterAll(() => chase.dispose());
+
+  it.each(SPOTS)('%s, %s: a guard sent by the alarm finds him', (room, _name, x, z) => {
+    expect(chase.alarmed(room, { x, z }, dark)).toBe('caught');
+    // He could stand there: nothing pushed him off.
+    expect(Math.hypot(chase.here().x - x, chase.here().z - z)).toBeLessThan(0.3);
+  }, LONG);
+
+  it.each(SPOTS)('%s, %s: a guard chasing him in finds him', (room, _name, x, z) => {
+    // Null: caught before he got there.
+    expect(chase.chasedIn(room, { x, z }, dark)).not.toBe('escaped');
+  }, LONG);
+});

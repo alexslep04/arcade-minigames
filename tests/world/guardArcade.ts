@@ -5,6 +5,7 @@ import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } fr
 import { AREA_SPECS, DOOR_SPECS, followAreas } from '../../src/world/doorRegistry';
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
+import { GUARD_FACE_TURN_RATE, GUARD_LOOK_TURN_RATE } from '../../src/world/guardSearch';
 import { SecurityGuardManager } from '../../src/world/securityGuards';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
@@ -58,14 +59,19 @@ export async function guardArcade(start: { x: number; z: number }) {
     const looked: number[] = [];
     let seconds = 0;
     for (let i = 0; i < 30 / DT && guard.mode === 'investigating'; i++) {
-      const { x, z } = guard;
+      const { x, z, yaw } = guard;
       step(HIDDEN, true, holders);
       const at = points.findIndex(p => Math.hypot(p.x - guard.x, p.z - guard.z) < 1e-6);
       if (at >= 0 || seconds) seconds += DT;
       expect(world.getPlayerStallState(guard).insideStall).toBe(false);
       if (at < 0 || x !== guard.x || z !== guard.z || guard.mode !== 'investigating') continue;
       if (looked[looked.length - 1] !== at) looked.push(at);
-      if (guard.lastKnownPlayerPos === points[at]) expect(guard.yaw).toBe(points[at].yaw);
+      // He stands there turning on the spot, never still and never in a jerk.
+      if (guard.lastKnownPlayerPos === points[at]) {
+        const turned = Math.abs(guard.yaw - yaw) / DT;
+        expect(turned).toBeGreaterThan(GUARD_LOOK_TURN_RATE - 1e-9);
+        expect(turned).toBeLessThan(GUARD_FACE_TURN_RATE + 1e-9);
+      }
     }
     return { looked, seconds };
   };
