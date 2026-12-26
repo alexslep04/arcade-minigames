@@ -273,14 +273,16 @@ describe('furniture is no safe place from guards (V4E)', () => {
     ];
     for (const [name, spot, feet, stand] of spots) {
       guards.clearPursuit();
+      // Held in place, on the hunt and as sure as he gets: only the door or the wall is left.
+      const hold = () => Object.assign(guard, { ...stand, mode: 'pursuing', stand: { x: stand.x, z: stand.z, near: 10, far: 10 }, yaw: Math.atan2(spot.x - stand.x, spot.z - stand.z),
+        lastKnownPlayerPos: { ...spot }, path: [], pathGoal: null, doorWait: 0 });
       for (let i = 0; i < 2 / DT; i++) {
-        // Held in place, on the hunt and as sure as he gets: only the door or the wall is left.
-        Object.assign(guard, { ...stand, mode: 'pursuing', stand: { x: stand.x, z: stand.z, near: 10, far: 10 }, yaw: Math.atan2(spot.x - stand.x, spot.z - stand.z),
-          lastKnownPlayerPos: { ...spot }, path: [], pathGoal: null, doorWait: 0 });
+        hold();
         guards.update(DT, at(spot, feet), true);
         expect(caught, name).not.toHaveBeenCalled();
       }
-      // His head shows over the door: only the rest of him is hidden.
+      // His head shows over the door: only the rest of him is hidden. (A guard who can't have him turns away.)
+      hold();
       if (name.endsWith('jumping')) expect(guards.hasLineOfSight(at(spot, feet)), name).toBe(true);
       world.closeStaffDoors();
     }

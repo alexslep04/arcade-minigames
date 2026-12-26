@@ -109,7 +109,7 @@ export interface GuardDoorControl {
   open(id: DoorInteractableId): void;
   /** A doorway or stall front the player may need: the tail never stands in one. */
   inDoorway?(point: WaypointXZ): boolean;
-  /** In a stall with its door shut, where nobody is caught, whatever shows through the cracks. */
+  /** In a stall with its door shut, where nobody is caught or gone after, whatever shows through the cracks. */
   inShutStall?(point: WaypointXZ): boolean;
 }
 
@@ -151,8 +151,11 @@ interface Guard extends WaypointXZ {
   /** Pursuing: a report since his last sighting moved `lastKnownPlayerPos`, with this heading. */
   told: { heading: XZ | null } | null;
   areaSearch: AreaSearch | null;
-  /** An area he has yet to search for a player seen at `seen`: he could reach none of it, its door on the move, say, or another came first. */
-  missedArea: { area: SearchArea; seen: WaypointXZ } | null;
+  /**
+   * An area he has yet to search for a player seen at `seen`: he could reach none of it, its door on the move, say, or another came first.
+   * `retry`: seconds until he tries it again. The clock is its own, as `move` keeps restarting the route's.
+   */
+  missedArea: { area: SearchArea; seen: WaypointXZ; retry: number } | null;
   /** Investigating: he was closing in on a player who stood where he can't walk to, and lost sight of them. */
   lostSight: boolean;
   path: WaypointXZ[];
@@ -652,11 +655,11 @@ export class SecurityGuardManager {
       // They were heading for a door out of the area they were in. Shut, it may never have let them through: he looks in there after.
       const from = this.searchAreas.find(a => a !== area && isInside(seen, a));
       if (from && area.doorways.every(door => !this.world.canWalk(door, area.points[0]))) {
-        g.missedArea = { area: from, seen: { x: seen.x, z: seen.z } };
+        g.missedArea = { area: from, seen: { x: seen.x, z: seen.z }, retry: 0 };
       }
       return;
     }
-    if (area) g.missedArea = { area, seen: { x: seen.x, z: seen.z } };
+    if (area) g.missedArea = { area, seen: { x: seen.x, z: seen.z }, retry: 0 };
     g.areaSearch = null;
     g.searchRemaining = GUARD_SEARCH_SECONDS;
     // Whether to go through a door into another area is followThrough's call alone.
@@ -1173,10 +1176,10 @@ export class SecurityGuardManager {
       if (isAt(g, areaSearch.points[areaSearch.at]) || this.nextPoint(g, areaSearch)) return;
       g.areaSearch = null;
       if (!areaSearch.begun) g.searchRemaining = GUARD_SEARCH_SECONDS;
-    } else if (g.missedArea && g.retry <= 0) {
+    } else if (g.missedArea && (g.missedArea.retry -= dt) <= 0) {
       // By now the door may stand still.
       if (this.searchMissedArea(g)) return;
-      g.retry = PLAN_RETRY_SECONDS;
+      g.missedArea.retry = PLAN_RETRY_SECONDS;
     }
     g.yaw += dt * GUARD_LOOK_TURN_RATE;
     g.searchRemaining -= dt;
@@ -1198,6 +1201,8 @@ export class SecurityGuardManager {
     this.clock += dt;
     this.catchHold = this.catchHold - dt > 1e-9 ? this.catchHold - dt : 0;
     this.stepVisits(dt);
+    // Nobody is after a player in a shut stall: whatever shows through a crack or over the door, they have lost him.
+    const hidden = this.doors?.inShutStall?.(eye) ?? false;
     for (const g of this.guards) {
       const i = g.slot;
       for (const [id, left] of g.doorsAvoided) {
@@ -1207,7 +1212,7 @@ export class SecurityGuardManager {
       const wasPursuing = g.mode === 'pursuing';
       if (g.mode === 'escorting') {
         g.lastKnownPlayerPos = { x: eye.x, z: eye.z };
-      } else if (!escorting && wanted && this.sees(g, eye, this.sightRange)) {
+      } else if (!escorting && wanted && !hidden && this.sees(g, eye, this.sightRange)) {
         if (g.mode !== 'pursuing') {
           g.path = [];
           g.retry = 0;

@@ -36,7 +36,9 @@ export async function guardArcade(start: { x: number; z: number }) {
   const opened: DoorInteractableId[] = [];
   const nodes = createGuardNavigationGraph();
   const caught = vi.fn();
-  const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, interactables, caught, undefined, {
+  /** Every time a guard starts after the player, with his shout. */
+  const shouts = vi.fn();
+  const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, interactables, caught, shouts, {
     canOpen: isGuardOpenableDoor,
     isOpen: id => world.isDoorOpen(id),
     open: id => { opened.push(id); world.openDoorForGuard(id); },
@@ -75,7 +77,7 @@ export async function guardArcade(start: { x: number; z: number }) {
     }
     return { looked, seconds };
   };
-  return { guards, guard, world, interactables, opened, caught, step, search, nodes,
+  return { guards, guard, world, interactables, opened, caught, shouts, step, search, nodes,
     anchors: populated.cabinetAnchors, staticBoxes, physics };
 }
 
