@@ -21,7 +21,7 @@ import {
   SECURITY_DOOR_INSIDE,
   SECURITY_ROOM_BOUNDS,
 } from '../../src/world/securityRoom';
-import { followAreas, isInStaffArea } from '../../src/world/doorRegistry';
+import { AREA_SPECS, DOOR_SPECS, followAreas, isInStaffArea } from '../../src/world/doorRegistry';
 import { COUCH_POSE, NpcManager } from '../../src/world/npcs';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
@@ -1999,85 +1999,162 @@ const at = points.findIndex(p => Math.hypot(p.x - guard.x, p.z - guard.z) < 1e-6
       expect(out).toBe(true);
     }, LONG);
 
-    /** Each follow door, the way in through it, and the nav nodes its edge joins. */
-    const FOLLOW_DOORS = [
+    /** Every door but the stalls', and the way in through it. */
+    const DOORS = [
       ['restroom_door', { x: -31, z: -10.5 }, { x: -1, z: 0 }],
       ['south_restroom_door', { x: -1, z: 23 }, { x: 0, z: 1 }],
       ['closet_door', { x: -7.2, z: -23.25 }, { x: 0, z: -1 }],
       ['employee_door', { x: -12.65, z: -23.25 }, { x: 0, z: -1 }],
       ['employee_restroom_door', { x: -14.37, z: -25.8 }, { x: -1, z: 0 }],
+      ['security_door', { x: 13, z: -17.5 }, { x: 1, z: 0 }],
     ] as const;
 
-    /**
-     * Trips through one door, shut at first, from `out` metres before it and `side` metres off
-     * its middle, with a report every `every` seconds of a player past it.
-     */
-    async function doorTrips(id: DoorInteractableId, door: { x: number; z: number }, dir: { x: number; z: number }) {
+    /** One guard alone, for speed, and one door that `shutDoor` swings home. */
+    async function oneDoor(id: DoorInteractableId) {
       const made = await arcade({ x: 500, z: 500 });
-      const { guards, guard, world, interactables, step, nodes } = made;
-      (guards.getAgents() as unknown[]).splice(1); // he alone, for speed
+      const { guards, guard, world } = made;
+      (guards.getAgents() as unknown[]).splice(1);
       const state = createInitialState(() => .5);
       const leaf = (world as unknown as { doors: Map<string, { pivot: THREE.Object3D }> }).doors.get(id)!.pivot;
       const shut = leaf.rotation.y;
-      const along = (p: { x: number; z: number }) => (p.x - door.x) * dir.x + (p.z - door.z) * dir.z;
-      const at = (out: number, side: number) => ({ x: door.x - dir.x * out - dir.z * side, z: door.z - dir.z * out + dir.x * side });
-      const trip = (out: number, side: number, goal: { x: number; z: number }, every = Infinity) => {
-        guards.clearPursuit();
-        Object.assign(guard, { x: 500, z: 500 });
-        // Nobody near: the door shuts, and its leaf is home after a few long frames.
+      const settle = (staff: { x: number; z: number }[]) => {
         for (let i = 0; i < 6; i++) {
-          world.updateOuterDoorTraffic([], { x: 0, z: 0 }, [], DT);
+          world.updateOuterDoorTraffic([], { x: 0, z: 0 }, staff, 1);
           world.update(1, state);
         }
+      };
+      /** The door shuts with nobody near, and the guard is put at `start` with nothing on his mind. */
+      const shutDoor = (start: { x: number; z: number }) => {
+        guards.reset(1);
+        (guards.getAgents() as unknown[]).splice(1);
+        const fresh = guards.getAgents()[0];
+        Object.assign(guard, fresh, { x: 500, z: 500 });
+        (guards.getAgents() as unknown[])[0] = guard;
+        settle([]);
         expect(world.isDoorOpen(id)).toBe(false);
         expect(leaf.rotation.y).toBeCloseTo(shut, 6);
-        const start = at(out, side);
+        Object.assign(guard, start);
+      };
+      return { ...made, state, leaf, settle, shutDoor };
+    }
+
+    /** Past the door on the way `dir`: the area's first search point, or the node before the door. */
+    function pastDoor(door: { x: number; z: number }, dir: { x: number; z: number }, inward: { x: number; z: number }) {
+      const area = AREA_SPECS.find(a => DOOR_SPECS.some(d => d.area === a.id && Math.hypot(d.doorway.x - door.x, d.doorway.z - door.z) < .01))!;
+      if (dir === inward) return area.searchPoints[0];
+      return createGuardNavigationGraph().filter(n => (n.x - door.x) * dir.x + (n.z - door.z) * dir.z > .5)
+        .sort((a, b) => Math.hypot(a.x - door.x, a.z - door.z) - Math.hypot(b.x - door.x, b.z - door.z))[0];
+    }
+
+    /** Seconds until the guard, sent from `start`, is at `goal`; the frames in `calls` report it again. */
+    async function doorTrips(id: DoorInteractableId, door: { x: number; z: number }, dir: { x: number; z: number }) {
+      const made = await oneDoor(id);
+      const { guards, guard, interactables, step, nodes, shutDoor } = made;
+      const trip = (start: { x: number; z: number }, goal: { x: number; z: number }, calls: (frame: number) => boolean) => {
+        shutDoor(start);
         if (!nodes.some(n => interactables.canWalk(start, n))) return null; // no room to stand
-        Object.assign(guard, { ...start, doorWait: 0, doorFirstOpen: null });
-        guard.doorsOpened.clear();
         const from = Math.hypot(start.x - door.x, start.z - door.z);
         let backed = from;
-        let next = 0;
-        for (let t = 0; t < 8; t += DT) {
-          if (t >= next) {
-            guards.investigateAt(goal, 1);
-            next += every;
-          }
+        for (let frame = 0; frame < 6 / DT; frame++) {
+          if (frame === 0 || calls(frame)) guards.investigateAt(goal, 1);
           step(HIDDEN, true);
-          if (along(guard) < 0) backed = Math.max(backed, Math.hypot(guard.x - door.x, guard.z - door.z));
-          if (Math.hypot(guard.x - goal.x, guard.z - goal.z) < .01) return { seconds: t + DT, from, backed };
+          const before = (guard.x - door.x) * dir.x + (guard.z - door.z) * dir.z < 0;
+          if (before) backed = Math.max(backed, Math.hypot(guard.x - door.x, guard.z - door.z));
+          if (Math.hypot(guard.x - goal.x, guard.z - goal.z) < .01) return { seconds: (frame + 1) * DT, from, backed };
         }
         return { seconds: Infinity, from, backed };
       };
       return { ...made, trip };
     }
 
-    it.each(FOLLOW_DOORS)('a guard at the shut %s goes straight through, in and out, however often he is called', async (id, door, inward) => {
-      const area = followAreas().find(a => a.doorways.some(d => Math.hypot(d.x - door.x, d.z - door.z) < .01))!;
-      const nodes = createGuardNavigationGraph();
-      const outside = nodes.filter(n => (n.x - door.x) * inward.x + (n.z - door.z) * inward.z < -.5)
-        .sort((a, b) => Math.hypot(a.x - door.x, a.z - door.z) - Math.hypot(b.x - door.x, b.z - door.z))[0];
-      for (const way of ['in', 'out'] as const) {
+    const OUTS = [.45, .8, 1.1, 1.47];
+    const SIDES = [0, .05, .15, .2, .25, .29, .45].flatMap(side => side ? [side, -side] : [0]);
+    const CALLS: [string, (frame: number) => boolean][] = [
+      ['once', () => false],
+      ['again at frame 5', f => f === 5],
+      ['every 1 s', f => f % 32 === 0],
+      ['every 0.5 s', f => f % 16 === 0],
+    ];
+
+    describe.each(DOORS)('at the shut %s', (id, door, inward) => {
+      it.each(['in', 'out'])('a guard goes straight through on the way %s, however he stands and is called', async way => {
         const dir = way === 'in' ? inward : { x: -inward.x, z: -inward.z };
-        const goal = way === 'in' ? area.points[0] : outside;
-        const { trip, guards } = await doorTrips(id, door, dir);
+        const goal = pastDoor(door, way === 'in' ? inward : dir, inward);
+        const { trip, guards, nodes } = await doorTrips(id, door, dir);
         if (way === 'out') guards.setSearchAreas([]); // the report is of a player outside
+        const bad: string[] = [];
         let trips = 0;
-        for (const out of [.6, .8, 1, 1.4]) {
-          for (const side of [0, .2, -.2, .45, -.45, .8, -.8]) {
-            for (const every of [Infinity, 1.5, 1, .5]) {
-              const result = trip(out, side, goal, every);
+        for (const out of OUTS) {
+          for (const side of SIDES) {
+            for (const [name, calls] of CALLS) {
+              const start = { x: door.x - dir.x * out - dir.z * side, z: door.z - dir.z * out + dir.x * side };
+              const result = trip(start, goal, calls);
               if (!result) continue;
               trips++;
-              const label = `${way} from ${out}, ${side} off, every ${every}`;
-              expect(result.backed, label).toBeLessThanOrEqual(result.from + .02);
-              expect(result.seconds, label).toBeLessThan(2);
+              // One frame's shuffle back onto the line, 0.1 m at most, is allowed.
+              if (result.backed > result.from + .12 || result.seconds >= 2) {
+                bad.push(`${out} out, ${side} off, ${name}: ${result.seconds} s, ${result.backed} m`);
+              }
             }
           }
         }
-        expect(trips, way).toBeGreaterThan(6); // little room before the employee stall
-      }
-    }, LONG);
+        // From the nodes nearby, called again on the way.
+        for (const start of nodes.filter(n => Math.hypot(n.x - door.x, n.z - door.z) < 5 &&
+          (n.x - door.x) * dir.x + (n.z - door.z) * dir.z < -.3)) {
+          for (let again = 1; again <= 21; again += 4) {
+            const result = trip(start, goal, f => f === again);
+            if (result && result.seconds >= 3) bad.push(`node ${start.x}, ${start.z}, again at frame ${again}: ${result.seconds} s`);
+          }
+        }
+        expect(bad).toEqual([]);
+        expect(trips).toBeGreaterThan(50);
+      }, LONG);
+
+      it.each(['patrolling', 'investigating'])('%s, a guard caught in the way of the open leaf steps clear by himself', async mode => {
+        const { guards, guard, world, interactables, nodes, leaf, state, settle, shutDoor, opened } = await oneDoor(id);
+        let caught = 0;
+        for (const along of [.35, .6, .9, 1]) {
+          for (const face of [-.22, -.1, .1, .22]) {
+            shutDoor({ x: 500, z: 500 });
+            world.openDoorForGuard(id);
+            settle([door]); // somebody in the doorway holds it
+            const box = new THREE.Box3().setFromObject(leaf);
+            const size = box.getSize(new THREE.Vector3());
+            const middle = box.getCenter(new THREE.Vector3());
+            const long = size.x > size.z ? 'x' as const : 'z' as const;
+            const thin = long === 'x' ? 'z' as const : 'x' as const;
+            // From the hinge outward.
+            const hinge = leaf.getWorldPosition(new THREE.Vector3())[long];
+            const spot = { x: 0, z: 0 };
+            spot[long] = hinge + Math.sign(middle[long] - hinge) * size[long] * along;
+            spot[thin] = middle[thin] + face;
+            // Only the leaf is in his way.
+            if (!nodes.some(n => interactables.canWalk(spot, n, d => d === id))) continue;
+            if (nodes.some(n => interactables.canWalk(spot, n))) continue;
+            Object.assign(guard, spot);
+            if (mode === 'investigating') guards.investigateAt(pastDoor(door, inward, inward), 1);
+            caught++;
+            let moved = 0;
+            let free = Infinity;
+            for (let frame = 0; frame < 8 / DT; frame++) {
+              const from = new THREE.Vector3(guard.x, .85, guard.z);
+              guards.update(DT, HIDDEN, true);
+              // Out from under it, never through it.
+              expect(interactables.hasLineOfSight(from, new THREE.Vector3(guard.x, .85, guard.z))).toBe(true);
+              world.updateOuterDoorTraffic([], { x: 0, z: 0 }, [guard], DT);
+              world.update(DT, state);
+              moved = Math.max(moved, Math.hypot(guard.x - spot.x, guard.z - spot.z));
+              if (free === Infinity && nodes.some(n => interactables.canWalk(guard, n))) free = frame * DT;
+            }
+            const label = `${along} along, ${face} off`;
+            expect(free, label).toBeLessThan(2.5);
+            expect(moved, label).toBeGreaterThan(1); // and he goes about his duty
+          }
+        }
+        expect(caught).toBeGreaterThan(0);
+        expect(opened.some(d => d.includes('stall'))).toBe(false);
+      }, LONG);
+    });
 
     it('does not follow into the security room', async () => {
       const { guards, guard, opened, step } = await arcade({ x: 6, z: -17.5 });
