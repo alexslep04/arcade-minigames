@@ -536,6 +536,14 @@ export interface ShiftReport {
   contraband: { skimmerTaken: boolean; clippersTaken: boolean; keysTaken: number; penaltyNextShift: boolean };
 }
 
+/** V4 F1/F2: what is off now, and which cuts this shift has used. */
+export interface PowerState {
+  outage: boolean;
+  powerCut: boolean;
+  camerasDown: boolean;
+  camerasCut: boolean;
+}
+
 export interface GameState {
   phase: Phase;
   shift: number;
@@ -570,6 +578,8 @@ export interface GameState {
     /** The loot shakedowns confiscated: never the guard's cut, never contraband. */
     evidence: { cashCents: number; tickets: number; wallets: Wallet[] };
   };
+  /** Reset every shift with no roll; an outage never outlives its shift. */
+  power: PowerState;
   dailyChallenge: DailyChallenge;
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
@@ -606,6 +616,11 @@ export type Action =
   | { type: 'EVIDENCE_TAKE'; playerId: PlayerId; witnessed?: boolean }
   /** Security saw the player in a locked room without a job pass. */
   | { type: 'TRESPASS_ALARM'; playerId: PlayerId }
+  /** The two cuts, once a shift each, with the wire clippers; `witnessed` marks the outfit wanted. */
+  | { type: 'POWER_CUT'; playerId: PlayerId; witnessed?: boolean }
+  | { type: 'CAMERA_CUT'; playerId: PlayerId; witnessed?: boolean }
+  | { type: 'POWER_RESTORED' }
+  | { type: 'CAMERAS_RESTORED' }
   | { type: 'SECURITY_SHAKEDOWN_BEGIN'; playerId: PlayerId }
   | {
       type: 'SECURITY_SHAKEDOWN_RESOLVE';

@@ -119,6 +119,12 @@ export const STOCKROOM_TICKETS = 150;
 export const WING_HOLD_SECONDS = 2;
 /** The hold breaks further than this from both the prop and the spot it is used from. */
 export const WING_HOLD_RANGE_M = 1.2;
+/** V4 F1/F2: the hold that cuts the power or the camera wires. */
+export const SABOTAGE_HOLD_SECONDS = 3;
+/** V4 F4: the hold that finishes the Restore Power job. */
+export const RESTORE_POWER_HOLD_SECONDS = 5;
+/** How long a maintenance worker takes to repair either cut. */
+export const OUTAGE_REPAIR_SECONDS = 30;
 export const DAILY_CHALLENGE_REWARD_TICKETS = 200;
 export const DAILY_CHALLENGE_TARGET_MULTIPLIER = 1.5;
 
