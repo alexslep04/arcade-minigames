@@ -1660,7 +1660,7 @@ async function bootstrap(): Promise<void> {
     rng: Math.random,
     playerPosition: () => world?.getPlayerPosition() ?? { x: Infinity, z: Infinity },
     openWiring: (build, resolve) => openStealth<boolean>('wiring', false, build, resolve),
-    pickGlass: (jobId, index) => world?.pickGlass(jobId, index) ?? false,
+    pickGlass: (set, index) => world?.pickGlass(set, index) ?? false,
   });
 
   const scavengeActions = new ScavengeActions({

@@ -639,7 +639,7 @@ export type Action =
   | { type: 'LOCKER_STORE'; playerId: PlayerId; item: LockerItem }
   | { type: 'LOCKER_TAKE'; playerId: PlayerId; item: LockerItem }
   | { type: 'JOB_COMPLETE'; playerId: PlayerId; jobId: string }
-  | { type: 'JOB_PICK_GLASS'; playerId: PlayerId; jobId: string }
+  | { type: 'JOB_PICK_GLASS'; playerId: PlayerId }
   | { type: 'JOB_TAKE_ITEM'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_DELIVER_ITEM'; playerId: PlayerId; jobId: string }
   | { type: 'SEARCH_SPOT'; playerId: PlayerId; spot: number }

@@ -221,6 +221,16 @@ export function glassesReadyJob(state: GameState): ShiftJob | null {
   ) ?? null;
 }
 
+/**
+ * The job the next glass counts toward: the open glasses job already in hand,
+ * else the first open one. Null with a full set in hand or no glasses job open.
+ */
+export function glassPickJob(state: GameState): ShiftJob | null {
+  const open = state.jobs.list.filter((j) => j.type === 'collect_glasses' && j.status === 'open');
+  const next = open.find((j) => j.progress > 0) ?? open[0];
+  return next && next.progress < GLASSES_PER_JOB ? next : null;
+}
+
 export function isJammedClaw(state: GameState, clawIndex: number): boolean {
   return openJob(state.jobs, 'unjam_claw', clawIndex) !== undefined;
 }
@@ -369,14 +379,14 @@ export function applyJob(state: GameState, action: JobAction): GameState {
   const player = state.players[playerId];
   if (state.phase !== 'shift' || !player || player.crime.shakedownActive) return state;
 
+  if (action.type === 'JOB_PICK_GLASS') {
+    const counted = glassPickJob(state);
+    if (!counted || glassBlockedReason(state, playerId) !== null) return state;
+    return setProgress(state, counted.id, counted.progress + 1);
+  }
+
   const job = state.jobs.list.find((j) => j.id === action.jobId);
   if (!job || job.status !== 'open') return state;
-
-  if (action.type === 'JOB_PICK_GLASS') {
-    if (job.type !== 'collect_glasses' || job.progress >= GLASSES_PER_JOB) return state;
-    if (glassBlockedReason(state, playerId, job.id) !== null) return state;
-    return setProgress(state, job.id, job.progress + 1);
-  }
 
   if (action.type === 'JOB_TAKE_ITEM') {
     if (!isItemJobType(job.type) || isJobItemInHand(job)) return state;

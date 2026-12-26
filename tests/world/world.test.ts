@@ -2531,22 +2531,22 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const jobProps = new JobProps(scene, interactables);
       Object.assign(world, { jobProps });
       const jobs = shiftJobs([['collect_glasses', 2]]);
-      expect(world.pickGlass(jobs.list[0].id, 1)).toBe(false);
+      expect(world.pickGlass(2, 1)).toBe(false);
       world.setJobProps(jobs);
 
-      expect(world.pickGlass(jobs.list[0].id, 1)).toBe(true);
-      expect(world.pickGlass(jobs.list[0].id, 1)).toBe(false);
+      expect(world.pickGlass(2, 1)).toBe(true);
+      expect(world.pickGlass(2, 1)).toBe(false);
       world.setJobProps(shiftJobs([['collect_glasses', 2, { progress: 1 }]]));
       expect(shown(scene)).toEqual(['glass_2_0', 'glass_2_2']);
       expect(registered(interactables)).toEqual(['glass_2_0', 'glass_2_2']);
-      expect(world.pickGlass(jobs.list[0].id, 1)).toBe(false);
+      expect(world.pickGlass(2, 1)).toBe(false);
 
       // A new shift with the same job list starts with all three back.
       world.setJobProps(shiftJobs([['collect_glasses', 2]]));
       expect(shown(scene)).toEqual(['glass_2_0', 'glass_2_1', 'glass_2_2']);
 
       // A different job list drops the picks even at the same progress.
-      expect(world.pickGlass(jobs.list[0].id, 2)).toBe(true);
+      expect(world.pickGlass(2, 2)).toBe(true);
       world.setJobProps(shiftJobs([['collect_glasses', 2, { progress: 1 }]]));
       world.setJobProps(shiftJobs([['collect_glasses', 1, { progress: 1 }]]));
       world.setJobProps(shiftJobs([['collect_glasses', 2, { progress: 1 }]]));
@@ -2567,7 +2567,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       world.setJobProps(jobs);
       const picked = shiftJobs([['collect_glasses', 2, { progress: 1 }]]);
       const withRestore = { ...picked, list: [...picked.list, restorePowerJob()] };
-      expect(world.pickGlass(jobs.list[0].id, 1)).toBe(true);
+      expect(world.pickGlass(2, 1)).toBe(true);
       for (const list of [withRestore, picked]) {
         world.setJobProps(list);
         expect(shown(scene)).toEqual(['glass_2_0', 'glass_2_2']);

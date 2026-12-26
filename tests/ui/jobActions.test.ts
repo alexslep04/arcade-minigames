@@ -53,15 +53,15 @@ function setup(specs: JobSpec[], tool: ToolId | null = null) {
       puzzle = build(() => {}) as WiringPuzzle;
       wiring = { finish: (solved) => resolve(solved, false), forfeit: () => resolve(false, true) };
     },
-    pickGlass: (jobId, index) => {
-      const key = `${jobId}:${index}`;
+    pickGlass: (set, index) => {
+      const key = `glass_${set}_${index}`;
       if (picked.has(key)) return false;
       picked.add(key);
       return true;
     },
   });
   return {
-    jobActions, toasts, actions, sound, player,
+    jobActions, toasts, actions, sound, player, picked,
     get state() { return state; },
     set state(next) { state = next; },
     get wiring() { return wiring; },
@@ -250,6 +250,23 @@ describe('JobActions', () => {
     const second = setup([['collect_glasses', 1], ['collect_glasses', 3, { progress: 3 }]]);
     expect(second.jobActions.interact('bartender')).toBe(true);
     expect([second.job(0).status, second.job(1).status]).toEqual(['open', 'done']);
+  });
+
+  it('any three glasses finish a job, and the other three the second', () => {
+    const t = setup([['collect_glasses', 1], ['collect_glasses', 3]]);
+    for (const id of ['glass_3_0', 'glass_1_0', 'glass_1_1']) t.jobActions.interact(id);
+    expect([t.job(0).progress, t.job(1).progress]).toEqual([3, 0]);
+    // A fourth stays on its table until the three are handed in.
+    t.jobActions.interact('glass_3_1');
+    expect([...t.picked]).toEqual(['glass_3_0', 'glass_1_0', 'glass_1_1']);
+    expect(t.actions).toHaveLength(3);
+    t.jobActions.interact('bartender');
+    expect([t.job(0).status, t.job(1).status]).toEqual(['done', 'open']);
+    // One of them is from the set of the job that is already done.
+    for (const id of ['glass_1_2', 'glass_3_1', 'glass_3_2']) t.jobActions.interact(id);
+    expect(t.job(1).progress).toBe(3);
+    t.jobActions.interact('bartender');
+    expect(t.job(1).status).toBe('done');
   });
 
   it('leaves a glass on its table while the hands are full', () => {

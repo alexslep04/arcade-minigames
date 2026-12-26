@@ -154,10 +154,10 @@ export function handsFullReason(state: GameState, playerId: PlayerId): string | 
     : JOB_ITEM_FIRST[item.kind];
 }
 
-/** Why a glass of job `jobId` cannot be picked up; more of the set in hand is fine. */
-export function glassBlockedReason(state: GameState, playerId: PlayerId, jobId: string): string | null {
+/** Why a glass cannot be picked up; any glass may join fewer than a full set in hand. */
+export function glassBlockedReason(state: GameState, playerId: PlayerId): string | null {
   const item = heldItem(state, playerId);
-  if (item?.kind === 'glasses' && item.jobId === jobId) return null;
+  if (item?.kind === 'glasses' && item.count < GLASSES_PER_JOB) return null;
   return handsFullReason(state, playerId);
 }
 

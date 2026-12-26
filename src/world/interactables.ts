@@ -953,11 +953,7 @@ export class InteractableManager {
     }
 
     if (isGlassId(id)) {
-      const set = parseGlassId(id)?.set;
-      const job = state.jobs.list.find(
-        (j) => j.type === 'collect_glasses' && j.target === set && j.status === 'open',
-      );
-      const reason = job ? glassBlockedReason(state, playerId, job.id) : null;
+      const reason = glassBlockedReason(state, playerId);
       return reason
         ? { id, prompt: `[E] Pick up glass (Job) — ${reason}`, actionable: false }
         : { id, prompt: '[E] Pick up glass (Job)', actionable: true };
