@@ -1,16 +1,19 @@
 import * as THREE from 'three';
 import type { InteractableManager } from './interactables';
 import { keepLit } from './lighting';
+import { ELECTRICAL_CAMERA_MOUNT } from './staffWingLayout';
+import { NORTH_ANNEX_HEIGHT } from './stallLayout';
 
 /**
- * V3C2 §3.2: ceiling-hung security cameras over the public areas. While a
- * guard sits at the security desk they are live: their red lamps flash and
- * each sees like a guard (its own cone and range, the guards' occluders).
- * Their feeds play on the security room's monitor wall.
+ * V3C2 §3.2: ceiling-hung security cameras over the public areas, and one in
+ * the electrical room (V4F). While a guard sits at the security desk they are
+ * live: their red lamps flash and each sees like a guard (its own cone and
+ * range, the guards' occluders). Their feeds play on the security room's
+ * monitor wall. A cut to their wires takes them all down.
  */
 export interface SecurityCameraSpec {
   id: string;
-  zone: 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'casino';
+  zone: 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'casino' | 'electrical';
   /** The lens. */
   x: number;
   y: number;
@@ -19,6 +22,8 @@ export interface SecurityCameraSpec {
   yaw: number;
   /** Negative looks down. */
   pitch: number;
+  /** The ceiling its drop rod reaches up to; 5 m by default. */
+  ceilingY?: number;
 }
 
 /**
@@ -26,7 +31,8 @@ export interface SecurityCameraSpec {
  * point on the floor of its zone. None looks into a restroom, the maintenance room, the
  * employee room, the security room or Dez's booth: a doorway to one is behind
  * the camera, beyond its range or walled off from it. Nor does any feed show
- * one, since a feed ends at the same range (both tested).
+ * one, since a feed ends at the same range (both tested). The last hangs in the
+ * electrical room, 0.4 m below that lower ceiling, and sees nothing outside it.
  */
 export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // North wall, east of the entrance doors, over the lobby towards the manager's booth.
@@ -44,6 +50,8 @@ export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // The casino's north-east corner and south-west corner, across the tables.
   { id: 'camera_casino_north', zone: 'casino', x: 28.6, y: 4.2, z: -16.6, yaw: -0.622, pitch: -0.255 },
   { id: 'camera_casino_south', zone: 'casino', x: 17.6, y: 4.2, z: 16.6, yaw: 2.598, pitch: -0.268 },
+  // By the door, its back to it, over both panels.
+  { id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
 ];
 
 export const CAMERA_VIEW_HALF_ANGLE_DEG = 45;
@@ -111,13 +119,14 @@ export function cameraSeesPoint(
   return world.hasLineOfSight(lensOf(cam), eye);
 }
 
-/** The eight cameras in the arcade, their lamps, and whether they are live. */
+/** Every camera in the arcade, their lamps, and whether they are live or down. */
 export class SecurityCameras {
   private readonly groups: THREE.Group[] = [];
   private readonly geometries: THREE.BufferGeometry[];
   private readonly materials: THREE.Material[];
   private readonly lampMaterial = new THREE.MeshBasicMaterial({ color: LAMP_DARK });
   private live = false;
+  private down = false;
   private lit = false;
   /** Where in the current flash the lamps are, 0–1; 0 is the start of a lit half. */
   private phase = 0;
@@ -156,24 +165,35 @@ export class SecurityCameras {
       // The drop rod from the housing's middle up to the ceiling.
       const top = housing.getWorldPosition(new THREE.Vector3());
       const rod = new THREE.Mesh(rodGeometry, darkMaterial);
-      rod.scale.y = CEILING_Y - top.y;
-      rod.position.set(top.x - cam.x, (CEILING_Y + top.y) / 2 - cam.y, top.z - cam.z);
+      const ceilingY = cam.ceilingY ?? CEILING_Y;
+      rod.scale.y = ceilingY - top.y;
+      rod.position.set(top.x - cam.x, (ceilingY + top.y) / 2 - cam.y, top.z - cam.z);
       group.add(rod);
       this.groups.push(group);
     });
   }
 
-  /** Live while a guard is at the monitors. Going live lights the lamps at once. */
+  /** Live while a guard is at the monitors. Going live lights the lamps at once, unless the cameras are down. */
   setLive(live: boolean): void {
     if (live === this.live) return;
     this.live = live;
-    this.phase = 0;
-    this.showLamp(live);
+    this.restartLamps();
+  }
+
+  /** V4 F2: with their wires cut they are blind and dark, whoever is at the monitors. */
+  setDown(down: boolean): void {
+    if (down === this.down) return;
+    this.down = down;
+    this.restartLamps();
+  }
+
+  isDown(): boolean {
+    return this.down;
   }
 
   /** Steps the flash: lit for the first half of each 1/1.5 s period while live. */
   update(dt: number): void {
-    if (!this.live) return;
+    if (!this.watching()) return;
     this.phase = (this.phase + dt * CAMERA_LAMP_FLASH_HZ) % 1;
     this.showLamp(this.phase < 0.5);
   }
@@ -182,9 +202,9 @@ export class SecurityCameras {
     return this.lit;
   }
 
-  /** Whether any live camera sees this eye. Never while not live. */
+  /** Whether any live camera sees this eye. Never while not live, or down. */
   sees(eye: THREE.Vector3): boolean {
-    return this.live && SECURITY_CAMERAS.some((cam) => cameraSeesPoint(cam, eye, this.interactables));
+    return this.watching() && SECURITY_CAMERAS.some((cam) => cameraSeesPoint(cam, eye, this.interactables));
   }
 
   dispose(): void {
@@ -192,6 +212,15 @@ export class SecurityCameras {
     this.groups.length = 0;
     for (const geometry of this.geometries) geometry.dispose();
     for (const material of this.materials) material.dispose();
+  }
+
+  private watching(): boolean {
+    return this.live && !this.down;
+  }
+
+  private restartLamps(): void {
+    this.phase = 0;
+    this.showLamp(this.watching());
   }
 
   private showLamp(lit: boolean): void {
@@ -203,10 +232,29 @@ export class SecurityCameras {
 
 type FeedRenderer = Pick<THREE.WebGLRenderer, 'render' | 'setRenderTarget' | 'getRenderTarget'>;
 
+/** What every monitor shows while the cameras are down: white on black. */
+function createNoSignalTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = MONITOR_FEED_WIDTH;
+  canvas.height = MONITOR_FEED_HEIGHT;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 36px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('NO SIGNAL', canvas.width / 2, canvas.height / 2, canvas.width - 24);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /**
  * Each camera's feed on its monitor screen (screen i shows camera i). Feeds
  * render one per frame in turn, and only while `active`. A small REC dot in
- * each screen's top-left corner shows the lamp.
+ * each screen's top-left corner shows the lamp. Without a signal every screen
+ * shows the same card instead, and nothing renders.
  */
 export class SecurityMonitors {
   private readonly feeds: { screen: THREE.Mesh; target: THREE.WebGLRenderTarget; camera: THREE.PerspectiveCamera }[] = [];
@@ -216,6 +264,9 @@ export class SecurityMonitors {
   private readonly dotGeometry = new THREE.CircleGeometry(0.014, 12);
   private readonly dotMaterial = new THREE.MeshBasicMaterial({ color: LAMP_DARK });
   private recLit = false;
+  private noSignal = false;
+  /** Drawn at the first cut, then kept for the next. */
+  private noSignalCard: THREE.CanvasTexture | null = null;
   private next = 0;
 
   constructor(private readonly screens: THREE.Mesh[], cameras: readonly SecurityCameraSpec[]) {
@@ -245,16 +296,25 @@ export class SecurityMonitors {
     }
   }
 
+  /** Swaps every screen to the NO SIGNAL card, or back to its feed. Cheap to call every frame. */
+  setNoSignal(on: boolean): void {
+    if (on === this.noSignal || this.feeds.length === 0) return;
+    this.noSignal = on;
+    if (on) this.showRec(false);
+    for (const { screen, target } of this.feeds) {
+      const material = screen.material as THREE.MeshBasicMaterial;
+      material.map = on ? (this.noSignalCard ??= createNoSignalTexture()) : target.texture;
+      material.needsUpdate = true;
+    }
+  }
+
   /**
    * One frame. `active` is the player in or at the room; `live` lights the
    * REC dots (ArcadeWorld passes the lamps' lit state, so they flash together).
    */
   update(renderer: FeedRenderer, scene: THREE.Scene, active: boolean, live: boolean): void {
-    if (live !== this.recLit) {
-      this.recLit = live;
-      this.dotMaterial.color.setHex(live ? LAMP_LIT : LAMP_DARK);
-    }
-    if (!active || this.feeds.length === 0) return;
+    this.showRec(live && !this.noSignal);
+    if (!active || this.noSignal || this.feeds.length === 0) return;
     const feed = this.feeds[this.next];
     this.next = (this.next + 1) % this.feeds.length;
 
@@ -283,5 +343,13 @@ export class SecurityMonitors {
     this.dots.length = 0;
     this.dotGeometry.dispose();
     this.dotMaterial.dispose();
+    this.noSignalCard?.dispose();
+    this.noSignalCard = null;
+  }
+
+  private showRec(lit: boolean): void {
+    if (lit === this.recLit) return;
+    this.recLit = lit;
+    this.dotMaterial.color.setHex(lit ? LAMP_LIT : LAMP_DARK);
   }
 }

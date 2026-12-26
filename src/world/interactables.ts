@@ -88,6 +88,9 @@ export type ScavengeSpotId = `scavenge_${number}`;
 export type WingPropId = 'office_safe' | 'office_desk_drawer' | 'stockroom_ticket_crate' | 'stockroom_disguise_crate' |
   'stockroom_boxes' | 'evidence_locker';
 
+/** The electrical room's two panels: the arcade's power, and the cameras' wires. */
+export type ElectricalPanelId = 'electrical_main_panel' | 'electrical_camera_panel';
+
 /** Doors into a side room: the restrooms, the staff rooms, and the staff wing with the three rooms off it. */
 export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'casino_restroom_door' | 'closet_door' |
   'employee_door' | 'employee_restroom_door' | 'security_door' |
@@ -159,6 +162,7 @@ export type InteractableId =
   | VendingId
   | 'jukebox'
   | WingPropId
+  | ElectricalPanelId
   | ToolSpotId;
 
 export interface InteractableHit {
@@ -267,6 +271,10 @@ const WING_PROP_IDS: Readonly<Record<WingPropId, true>> = {
 
 export function isWingPropId(id: string): id is WingPropId {
   return Object.prototype.hasOwnProperty.call(WING_PROP_IDS, id);
+}
+
+export function isElectricalPanelId(id: string): id is ElectricalPanelId {
+  return id === 'electrical_main_panel' || id === 'electrical_camera_panel';
 }
 
 export function wingContext(state: GameState, playerId: string): WingContext {
@@ -499,6 +507,33 @@ export function wingPropPrompt(
         ? can(`Hold [E] Take Evidence (${evidenceSummary(evidence)})`)
         : cannot('Evidence locker (empty)');
   }
+}
+
+/**
+ * V4 F1–F2: an electrical panel's prompt. Each cut is good for once a shift; in an outage
+ * the main panel is where the Restore Power job is done. The holds themselves check the same.
+ */
+export function electricalPanelPrompt(
+  state: GameState, playerId: string, id: ElectricalPanelId,
+): { prompt: string; actionable: boolean } {
+  const staff = state.phase === 'shift' ? state.players[playerId]?.staff : undefined;
+  if (!staff) return { prompt: '', actionable: false };
+  const { outage, powerCut, camerasDown, camerasCut } = state.power;
+  const [name, cut, cutPrompt] = id === 'electrical_main_panel'
+    ? ['Main Power Panel', powerCut, '[Hold E] Cut the Power'] as const
+    : ['Camera System Panel', camerasCut, '[Hold E] Cut the Camera Wires'] as const;
+  const cannot = (reason: string) => ({ prompt: `${name} — ${reason}`, actionable: false });
+  if (id === 'electrical_main_panel' && outage) {
+    const missing = missingRequirement(staff, 'restore');
+    return missing
+      ? { prompt: `Restore Power (Job) — ${missing}`, actionable: false }
+      : { prompt: '[Hold F] Restore Power (Job)', actionable: true };
+  }
+  if (id === 'electrical_camera_panel' && camerasDown) return cannot('NO SIGNAL');
+  if (cut) return cannot('Already cut this shift');
+  return staff.heldTool === 'wireClippers'
+    ? { prompt: cutPrompt, actionable: true }
+    : cannot(`Needs the ${TOOL_LABELS.wireClippers}`);
 }
 
 const PRIZE_BOX = JOB_ITEM_LABELS.prize_box;
@@ -847,6 +882,8 @@ export class InteractableManager {
     }
 
     if (id === 'stockroom_boxes') return { id, ...prizeBoxesPrompt(state, playerId) };
+
+    if (isElectricalPanelId(id)) return { id, ...electricalPanelPrompt(state, playerId, id) };
 
     if (isWingPropId(id)) {
       const wing = state.phase === 'shift' ? context?.wing : undefined;

@@ -611,6 +611,18 @@ export class SecurityGuardManager {
   }
 
   /**
+   * V4 F2: the cameras are dead, so the guard at the monitors gets up and searches at `spot`,
+   * alarm or not. His visit ends as any other he is called away from. Returns his id, or null
+   * when nobody is at the monitors.
+   */
+  sendMonitorTo(spot: WaypointXZ): string | null {
+    const monitor = this.guards.find(g => g.mode === 'monitoring');
+    if (!monitor) return null;
+    this.investigate(monitor, spot, null);
+    return monitor.id;
+  }
+
+  /**
    * He goes to look for a player last seen at `seen`, going `heading`: into the area they
    * were in or entering, to search it, else a little past the spot.
    */

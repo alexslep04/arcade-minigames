@@ -1049,10 +1049,10 @@ interface PopulateResult {
   vendingMachines: VendingMachines;
   jobBoardFace: JobBoardFace;
   toolSpots: ToolSpotItems;
-  /** The security room's 8 monitor screens, security_monitor_0..7. */
+  /** The security room's 9 monitor screens, security_monitor_0..8. */
   securityMonitors: THREE.Mesh[];
   staffWing: StaffWing;
-  /** V3C2 §3.2: the cameras over the public areas. */
+  /** V3C2 §3.2: the cameras over the public areas, and V4F's in the electrical room. */
   securityCameras: SecurityCameras;
 }
 
@@ -3541,7 +3541,13 @@ export class ArcadeWorld {
     this.securityCameras.setLive(live);
   }
 
-  /** Whether a live camera sees this eye, as a guard would. */
+  /** V4 F2: a cut to the cameras' wires blinds them and leaves every monitor on NO SIGNAL. Cheap to call every frame. */
+  setCamerasDown(down: boolean): void {
+    this.securityCameras.setDown(down);
+    this.securityFeeds.setNoSignal(down);
+  }
+
+  /** Whether a live camera sees this eye, as a guard would. Never while they are down. */
   securityCamerasSee(eye: THREE.Vector3): boolean {
     return this.securityCameras.sees(eye);
   }

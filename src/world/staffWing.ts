@@ -146,7 +146,9 @@ export function buildStaffWing(
     const { id, x, z, w, d, h, y } = spot;
     const front = z + d / 2;
     const midY = y + h / 2;
-    solid(w, h, d, caseMat, x, midY, z).name = id;
+    const panel = solid(w, h, d, caseMat, x, midY, z);
+    panel.name = id;
+    interactables.register(id, panel);
     box(w - 0.12, h - 0.12, 0.012, coverMat, x, midY, front + 0.006);
     box(detail === leverMat ? 0.08 : w - 0.3, detail === leverMat ? 0.3 : 0.05, 0.02, detail, x, midY + h / 4, front + 0.022);
   }
