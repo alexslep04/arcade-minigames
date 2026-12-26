@@ -79,6 +79,10 @@ export const DOORS = [
   ['employee_door', { x: -12.65, z: -23.25 }, { x: 0, z: -1 }],
   ['employee_restroom_door', { x: -14.37, z: -25.8 }, { x: -1, z: 0 }],
   ['security_door', { x: 13, z: -17.5 }, { x: 1, z: 0 }],
+  ['staff_wing_door', { x: -19.5, z: -23.25 }, { x: 0, z: -1 }],
+  ['stockroom_door', { x: -19.5, z: -25.6 }, { x: 0, z: -1 }],
+  ['office_door', { x: -22.9, z: -25.6 }, { x: 0, z: -1 }],
+  ['electrical_door', { x: -28.5, z: -25.6 }, { x: 0, z: -1 }],
 ] as const;
 
 /** One guard alone, for speed, and one door that `shutDoor` swings home. */

@@ -12,7 +12,7 @@ import {
   type SteerState,
   type XZ,
 } from './crowd';
-import { areaAt, isInStaffArea, type SearchArea, type SearchPoint } from './doorRegistry';
+import { areaAt, isInStaffArea, isLockedRoomNode, type SearchArea, type SearchPoint } from './doorRegistry';
 import { feelOut, joinDoorLine, spotOffLeaf } from './doorWalk';
 import {
   AREA_POINT_LOOK_SECONDS,
@@ -26,7 +26,6 @@ import {
 } from './guardSearch';
 import { GuardVisitSchedule } from './guardVisits';
 import type { DoorInteractableId, InteractableManager } from './interactables';
-import { SECURITY_DOOR_FRONT, isInSecurityRoom } from './securityRoom';
 import { COUCH_POSE, SHUFFLE_SPEED_MPS, type WaypointXZ } from './npcs';
 import { SPAWN_POS } from './scene';
 import { ESCORT_FOLLOW_DISTANCE_M } from '../stealthFlow';
@@ -138,15 +137,6 @@ interface Guard extends WaypointXZ {
 
 function distance(a: WaypointXZ, b: WaypointXZ) {
   return Math.hypot(a.x - b.x, a.z - b.z);
-}
-
-/**
- * Ruling R21: the security room's nodes (53–55: before its door, just inside,
- * the desk) are never a patrol destination. Only a desk visit, or a pursuit or
- * escort whose target is in there, takes a guard through that door.
- */
-function isSecurityRoomNode(node: WaypointXZ) {
-  return isInSecurityRoom(node) || distance(node, SECURITY_DOOR_FRONT) < 1e-6;
 }
 
 /** Pursuit and investigation: the modes that answer a sighting or a report. */
@@ -634,7 +624,7 @@ export class SecurityGuardManager {
       const reachable = byDistance(goal).filter(i => parent.has(i));
       end = this.preferClear(reachable, i => [this.graph[i], goal], g) ?? reachable[0];
     } else {
-      const options = [...parent.keys()].filter(i => i !== start && !isSecurityRoomNode(this.graph[i]));
+      const options = [...parent.keys()].filter(i => i !== start && !isLockedRoomNode(this.graph[i]));
       end = options[Math.min(options.length - 1, Math.floor(this.rng() * options.length))];
     }
     if (end === undefined) return [];

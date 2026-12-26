@@ -11,6 +11,16 @@ import {
   SECURITY_DOORWAY,
   SECURITY_ROOM_BOUNDS,
 } from './securityRoom';
+import {
+  ELECTRICAL_DOOR_ID,
+  ELECTRICAL_ROOM_BOUNDS,
+  MANAGER_OFFICE_BOUNDS,
+  PRIZE_STOCKROOM_BOUNDS,
+  STAFF_WING_BOUNDS,
+  STAFF_WING_CORRIDOR,
+  WING_CORRIDOR_WALL,
+  WING_ROOM_DOORS,
+} from './staffWingLayout';
 import { STALL_LOCAL, STALL_ZS, annexWorldPoint, casinoStallWorldPoint, stallWorldPoint } from './stallLayout';
 
 /**
@@ -23,7 +33,7 @@ import { STALL_LOCAL, STALL_ZS, annexWorldPoint, casinoStallWorldPoint, stallWor
 export type DoorAccess = 'public' | 'staff' | 'keycard' | 'stall';
 export type DoorUser = 'customer' | 'worker' | 'guard';
 export type AreaId = 'west_restroom' | 'south_restroom' | 'casino_restroom' | 'maintenance_room' | 'employee_room' |
-  'security_room' | 'employee_restroom';
+  'security_room' | 'employee_restroom' | 'staff_wing' | 'prize_stockroom' | 'manager_office' | 'electrical_room';
 export type AreaKind = 'restroom' | 'staff_room' | 'locked_room';
 
 export interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
@@ -74,6 +84,15 @@ const northDoorway = (room: NorthAnnexBounds): XZ =>
 /** The lobby in front of a North wall staff room's door. */
 const lobbyWaitPoint = (room: NorthAnnexBounds): XZ => ({ x: doorCentreX(room), z: room.maxZ + 1.8 });
 
+/** Middle of a room's doorway off the staff wing's corridor. */
+const wingDoorway = (id: DoorInteractableId): XZ => ({
+  x: WING_ROOM_DOORS.find((door) => door.id === id)!.centreX,
+  z: (WING_CORRIDOR_WALL.minZ + WING_CORRIDOR_WALL.maxZ) / 2,
+});
+
+/** The wing's locked rooms shut their doors this long after the doorway clears. */
+const WING_DOOR_CLOSE_SECONDS = 4;
+
 const stallDoors = (south: boolean): DoorSpec[] => STALL_ZS.map((_, k) => ({
   id: `${south ? 'south_' : ''}stall_door_${k}` as DoorInteractableId,
   access: 'stall',
@@ -91,7 +110,7 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
   },
   { id: 'employee_door', access: 'staff', doorway: northDoorway(EMPLOYEE_ROOM_BOUNDS), area: 'employee_room' },
   {
-    id: 'security_door', access: 'staff', doorway: { ...SECURITY_DOORWAY }, area: 'security_room',
+    id: 'security_door', access: 'keycard', doorway: { ...SECURITY_DOORWAY }, area: 'security_room',
     autoCloseSeconds: SECURITY_DOOR_CLOSE_SECONDS,
   },
   {
@@ -101,6 +120,16 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
       z: (EMPLOYEE_RESTROOM_DOOR.zMin + EMPLOYEE_RESTROOM_DOOR.zMax) / 2,
     },
     area: 'employee_restroom',
+  },
+  { id: 'staff_wing_door', access: 'staff', doorway: northDoorway(STAFF_WING_BOUNDS), area: 'staff_wing' },
+  { id: 'stockroom_door', access: 'staff', doorway: wingDoorway('stockroom_door'), area: 'prize_stockroom' },
+  {
+    id: 'office_door', access: 'keycard', doorway: wingDoorway('office_door'), area: 'manager_office',
+    autoCloseSeconds: WING_DOOR_CLOSE_SECONDS,
+  },
+  {
+    id: ELECTRICAL_DOOR_ID, access: 'keycard', doorway: wingDoorway(ELECTRICAL_DOOR_ID), area: 'electrical_room',
+    autoCloseSeconds: WING_DOOR_CLOSE_SECONDS,
   },
   ...stallDoors(false),
   ...stallDoors(true),
@@ -168,7 +197,7 @@ export const AREA_SPECS: readonly AreaSpec[] = [
   },
   {
     id: 'security_room', kind: 'locked_room', bounds: [SECURITY_ROOM_BOUNDS],
-    customers: false, workers: true, guardFollow: false,
+    customers: false, workers: true, guardFollow: true,
     searchPoints: [{ x: 14.4, z: -17.5, yaw: Math.PI / 2 }],
     // The door is on the lobby's east wall; this is its guard nav front node.
     waitPoint: { ...SECURITY_DOOR_FRONT },
@@ -182,6 +211,35 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     ],
     // Entered through the employee room, so the wait is before that room's door.
     waitPoint: lobbyWaitPoint(EMPLOYEE_ROOM_BOUNDS),
+  },
+  // The staff wing. Its rooms open off the corridor, so every wait is before the wing's own door.
+  {
+    id: 'staff_wing', kind: 'staff_room', bounds: [STAFF_WING_CORRIDOR],
+    customers: false, workers: true, guardFollow: true,
+    searchPoints: [
+      { x: -19.5, z: -24.5, yaw: -Math.PI / 2 },
+      { x: -22.9, z: -24.5, yaw: -Math.PI / 2 },
+      { x: -28.5, z: -24.5, yaw: -Math.PI / 2 },
+    ],
+    waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
+  },
+  {
+    id: 'prize_stockroom', kind: 'staff_room', bounds: [PRIZE_STOCKROOM_BOUNDS],
+    customers: false, workers: true, guardFollow: true,
+    searchPoints: [{ x: -19.5, z: -27.5, yaw: Math.PI }],
+    waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
+  },
+  {
+    id: 'manager_office', kind: 'locked_room', bounds: [MANAGER_OFFICE_BOUNDS],
+    customers: false, workers: true, guardFollow: true,
+    searchPoints: [{ x: -22.9, z: -27.5, yaw: Math.PI }],
+    waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
+  },
+  {
+    id: 'electrical_room', kind: 'locked_room', bounds: [ELECTRICAL_ROOM_BOUNDS],
+    customers: false, workers: true, guardFollow: true,
+    searchPoints: [{ x: -28.5, z: -27.5, yaw: Math.PI }],
+    waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
 ];
 
@@ -215,6 +273,20 @@ export function areaAt(p: XZ): AreaSpec | null {
 /** Inside a room customers never enter. */
 export function isInStaffArea(p: XZ): boolean {
   return areaAt(p)?.customers === false;
+}
+
+/**
+ * Nodes no patrol picks as its destination: inside a locked room, and the one before the
+ * security door (ruling R21). A desk visit, a pursuit, a search or an escort still goes there.
+ */
+export function isLockedRoomNode(p: XZ): boolean {
+  return areaAt(p)?.kind === 'locked_room' ||
+    Math.hypot(p.x - SECURITY_DOOR_FRONT.x, p.z - SECURITY_DOOR_FRONT.z) < 1e-6;
+}
+
+/** Whether the player at `p` may open the door, or hold it open: a keycard door takes a valid card, or being inside. */
+export function playerMayOpen(door: DoorSpec, hasKeycard: boolean, p: XZ): boolean {
+  return door.access !== 'keycard' || hasKeycard || areaAt(p)?.id === door.area;
 }
 
 /** The doorways people take in turn: every door but the stalls'. */

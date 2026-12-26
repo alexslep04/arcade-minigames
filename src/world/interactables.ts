@@ -78,9 +78,10 @@ export type ToiletId = `toilet_${number}`;
 /** A hiding spot, by its index in `SCAVENGE_SPOTS`. */
 export type ScavengeSpotId = `scavenge_${number}`;
 
-/** Doors into a side room: the restrooms, the three staff rooms, and the employee restroom off the employee room. */
+/** Doors into a side room: the restrooms, the staff rooms, and the staff wing with the three rooms off it. */
 export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'casino_restroom_door' | 'closet_door' |
-  'employee_door' | 'employee_restroom_door' | 'security_door';
+  'employee_door' | 'employee_restroom_door' | 'security_door' |
+  'staff_wing_door' | 'stockroom_door' | 'office_door' | 'electrical_door';
 
 export type DoorInteractableId =
   | OuterDoorId
@@ -287,10 +288,16 @@ const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   employee_door: 'Employee Room Door',
   employee_restroom_door: 'Bathroom Door',
   security_door: 'Security Door',
+  staff_wing_door: 'Staff Only',
+  stockroom_door: 'Stockroom',
+  office_door: "Manager's Office",
+  electrical_door: 'Electrical Room',
 };
 
-/** The closed security door without a valid keycard: its prompt, and the toast when E is pressed anyway. */
-export const SECURITY_DOOR_LOCKED_PROMPT = 'Security Door — Locked (needs a keycard)';
+/** A closed keycard door without a valid keycard: the toast when E is pressed. */
+export const lockedDoorPrompt = (id: OuterDoorId): string => `${OUTER_DOOR_LABELS[id]} — Locked (needs a keycard)`;
+/** The security door shows it as its prompt too. */
+export const SECURITY_DOOR_LOCKED_PROMPT = lockedDoorPrompt('security_door');
 
 export function isOuterDoorId(id: string): id is OuterDoorId {
   return Object.prototype.hasOwnProperty.call(OUTER_DOOR_LABELS, id);

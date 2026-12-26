@@ -65,7 +65,7 @@ import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
-import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, type DoorUser } from './doorRegistry';
+import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, playerMayOpen, type DoorUser } from './doorRegistry';
 import type { RestroomZone, WaypointNode } from './npcs';
 import {
   CASINO_MONTE_APPROACH_X,
@@ -120,6 +120,8 @@ import {
   buildTokenTapLounge,
   type TokenTapLounge,
 } from './tokenTapLounge';
+import { buildStaffWing, type StaffWing } from './staffWing';
+import { STAFF_WING_BOUNDS, WING_GUARD_EDGES, WING_GUARD_NODES } from './staffWingLayout';
 import type { LoungeSlide } from './loungeTvContent';
 import { buildVendingMachines, type VendingMachines } from './vendingMachines';
 import type { SeatAnchor } from './seatedTable';
@@ -272,7 +274,7 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
  * (West 37-42, South 43-48), re-indexed from the customer graph with their
  * zone tags, then the staff rooms: maintenance room (49-50), employee room (51-52),
  * security room (53-55) and employee restroom (56-57), then the casino restroom's front, entry and spine
- * (58-62). Stall interiors are left out, so guards never path into a stall.
+ * (58-62) and the staff wing (63-69). Stall interiors are left out, so guards never path into a stall.
  */
 export function createGuardNavigationGraph(): WaypointNode[] {
   const customer = createCustomerNavigationGraph();
@@ -322,6 +324,13 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   nodes[employeeRoomInside].neighbors.push(bathroomFront);
   nodes[bathroomFront].neighbors.push(bathroomInside);
   copyNodes(inCasinoAnnex);
+  // V4E staff wing (63-69), joined to the north-west aisle.
+  const wing = nodes.length;
+  nodes.push(...WING_GUARD_NODES.map(({ x, z }) => ({ x, z, neighbors: [] })));
+  for (const [a, b] of [[16, wing], ...WING_GUARD_EDGES.map(([i, j]) => [wing + i, wing + j])]) {
+    nodes[a].neighbors.push(b);
+    nodes[b].neighbors.push(a);
+  }
   return nodes;
 }
 
@@ -1025,6 +1034,7 @@ interface PopulateResult {
   toolSpots: ToolSpotItems;
   /** The security room's 8 monitor screens, security_monitor_0..7. */
   securityMonitors: THREE.Mesh[];
+  staffWing: StaffWing;
   /** V3C2 §3.2: the cameras over the public areas. */
   securityCameras: SecurityCameras;
 }
@@ -1059,6 +1069,7 @@ export class ArcadeWorld {
   private readonly diceTable: DiceTable3D;
   private readonly loanSharkObject: THREE.Object3D;
   private readonly casinoFurnishing: PopulateResult['casinoFurnishing'];
+  private readonly staffWing: StaffWing;
   private readonly doors: Map<DoorInteractableId, InteractiveDoorEntry>;
   private readonly tvManager: ArcadeTvManager;
   private readonly recordPlates: CabinetRecordPlates;
@@ -1159,6 +1170,7 @@ export class ArcadeWorld {
     this.toolSpots = populated.toolSpots;
     this.securityMonitors = populated.securityMonitors;
     this.securityCameras = populated.securityCameras;
+    this.staffWing = populated.staffWing;
     this.securityFeeds = new SecurityMonitors(populated.securityMonitors, SECURITY_CAMERAS);
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
@@ -1297,14 +1309,11 @@ export class ArcadeWorld {
       metalness: 0.1,
     });
 
-    // North wall x ∈ [-31, 17], split around the employee room and maintenance
-    // room doorways (a lintel above each) into their exterior annexes.
-    const northDoorways = [EMPLOYEE_ROOM_BOUNDS, MAINTENANCE_ROOM_BOUNDS]; // West to East
-    const northSegments = [
-      [-31, EMPLOYEE_ROOM_BOUNDS.doorXMin],
-      [EMPLOYEE_ROOM_BOUNDS.doorXMax, MAINTENANCE_ROOM_BOUNDS.doorXMin],
-      [MAINTENANCE_ROOM_BOUNDS.doorXMax, 17],
-    ];
+    // North wall x ∈ [-31, 17], split around the staff wing, employee room and
+    // maintenance room doorways (a lintel above each) into their exterior annexes.
+    const northDoorways = [STAFF_WING_BOUNDS, EMPLOYEE_ROOM_BOUNDS, MAINTENANCE_ROOM_BOUNDS]; // West to East
+    const northSegments = [-31, ...northDoorways.map(door => door.doorXMax)]
+      .map((left, i) => [left, northDoorways[i]?.doorXMin ?? 17]);
     const northPanel = (left: number, right: number, base: number) => {
       const panel = new THREE.Mesh(new THREE.PlaneGeometry(right - left, ROOM_HEIGHT - base), wallMat);
       panel.position.set((left + right) / 2, (base + ROOM_HEIGHT) / 2, -ROOM_DEPTH / 2);
@@ -2611,6 +2620,8 @@ export class ArcadeWorld {
     registerHingedDoor(doors, buildEmployeeRoom(scene, physics, interactables));
     const securityRoom = buildSecurityRoom(scene, physics, interactables, toolSpots);
     registerHingedDoor(doors, securityRoom.door);
+    const staffWing = buildStaffWing(scene, physics, interactables);
+    for (const door of staffWing.doors) registerHingedDoor(doors, door);
     const securityCameras = new SecurityCameras(scene, interactables);
 
     const managerNpc = await assets.instantiate('manager_npc');
@@ -2810,13 +2821,14 @@ export class ArcadeWorld {
     }
 
     // 11 Architectural Neon Pillars across Lobby, West Wing, Central Hall & South Lounge
-    // (V3C2: the lobby's east pillar made way for the security room door).
+    // (V3C2: the lobby's east pillar made way for the security room door;
+    // V4E: the north-west wing's east one stands aside from the staff wing's).
     const pillarPositions: Array<[number, number]> = [
       // Lobby (1)
       [-13.2, -17.5],
       // Reclaimed West Arcade Wing (4)
       [-26.2, -21.2],
-      [-19.8, -21.2],
+      [-21.5, -21.2],
       [-26.2, 0.8],
       [-19.8, 0.8],
       // Central Hall (4)
@@ -3400,6 +3412,7 @@ export class ArcadeWorld {
       diceTable,
       loanSharkObject,
       casinoFurnishing,
+      staffWing,
       doors,
       tvManager,
       recordPlates,
@@ -3924,6 +3937,12 @@ export class ArcadeWorld {
     return stallDoors.some(({ x, z }) => Math.hypot(point.x - x, point.z - z) <= STALL_DOOR_PLAYER_CLEAR_M);
   }
 
+  /** The staff wing's lights and, in the same order, the ceiling panels that glow with them. */
+  getStaffWingLights(): { lights: readonly THREE.PointLight[]; panels: readonly THREE.Mesh[] } {
+    const { lights, panels } = this.staffWing;
+    return { lights, panels };
+  }
+
   /** Logical door state (the leaf may still be swinging). */
   isDoorOpen(id: DoorInteractableId): boolean {
     return this.doors.get(id)?.isOpen ?? false;
@@ -3956,22 +3975,23 @@ export class ArcadeWorld {
    * stands within 1.2 m or in a staff door's swing. A door one of them opened
    * stays held until none is within 2.0 m, then closes once nobody is in the
    * swing, so the collider never comes back on an agent.
-   * A self-closing door (the security door) also drops whoever opened it once
+   * A self-closing door (a locked room's) also drops whoever opened it once
    * it has stood open `autoCloseSeconds` of `dt` with nobody in its doorway or
    * swing; anyone there restarts that clock.
-   * Ruling R21: the player near the security doorway holds it only while
-   * `securityDoorUnlocked` (a key valid this shift, or inside the room), so a
-   * keyless player cannot keep it open behind a guard; the player in its
-   * leaf's swing always holds it, so it never closes on anyone.
+   * Ruling R21: the player near a keycard doorway holds it only with a keycard
+   * valid this shift (`hasKeycard`) or from inside its room, so a keyless player
+   * cannot keep it open behind a guard; the player in its leaf's swing always
+   * holds it, so it never closes on anyone.
    */
   updateOuterDoorTraffic(
     agents: readonly { x: number; z: number }[],
     player: { x: number; z: number },
     staff: readonly { x: number; z: number }[] = [],
     dt = 0,
-    securityDoorUnlocked = false,
+    hasKeycard = false,
   ): void {
-    for (const { id, access, doorway, autoCloseSeconds } of DOOR_SPECS) {
+    for (const spec of DOOR_SPECS) {
+      const { id, access, doorway, autoCloseSeconds } = spec;
       if (access === 'stall') continue;
       const entry = this.doors.get(id);
       if (!entry) continue;
@@ -3980,9 +4000,9 @@ export class ArcadeWorld {
       entry.npcNear = mayOpen('customer', access) && agents.some(near);
       entry.guardInSwing = staff.some(p => isInOuterDoorSwing(entry, p));
       if (entry.guardOpened && !staff.some(near)) entry.guardOpened = false;
-      const playerInSwing = id === 'security_door' && !securityDoorUnlocked
-        ? entry.inSweep?.(player) ?? false
-        : isInOuterDoorSwing(entry, player);
+      const playerInSwing = playerMayOpen(spec, hasKeycard, player)
+        ? isInOuterDoorSwing(entry, player)
+        : entry.inSweep?.(player) ?? false;
       if (autoCloseSeconds !== undefined) {
         if (!entry.isOpen || playerInSwing || entry.guardInSwing) {
           entry.clearSeconds = 0;
@@ -4048,6 +4068,10 @@ export class ArcadeWorld {
       employee_restroom_door: this.doors.get('employee_restroom_door')?.isOpen ?? false,
       employee_stall_door: this.doors.get('employee_stall_door')?.isOpen ?? false,
       security_door: this.doors.get('security_door')?.isOpen ?? false,
+      staff_wing_door: this.doors.get('staff_wing_door')?.isOpen ?? false,
+      stockroom_door: this.doors.get('stockroom_door')?.isOpen ?? false,
+      office_door: this.doors.get('office_door')?.isOpen ?? false,
+      electrical_door: this.doors.get('electrical_door')?.isOpen ?? false,
       casino_restroom_door: this.doors.get('casino_restroom_door')?.isOpen ?? false,
       casino_stall_door_0: this.doors.get('casino_stall_door_0')?.isOpen ?? false,
       casino_stall_door_1: this.doors.get('casino_stall_door_1')?.isOpen ?? false,
@@ -4223,6 +4247,7 @@ export class ArcadeWorld {
     this.lounge.dispose();
     this.vendingMachines.dispose();
     this.casinoFurnishing.dispose();
+    this.staffWing.dispose();
     // Before the scene sweep: the feeds hand the screens back their own materials.
     this.securityFeeds.dispose();
     this.securityCameras.dispose();

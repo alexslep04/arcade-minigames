@@ -58,7 +58,7 @@ const sightline = ({ interactables }: Arcade, a: [number, number, number], c: [n
   interactables.hasLineOfSight(new THREE.Vector3(...a), new THREE.Vector3(...c));
 
 describe('employee restroom (V4B)', () => {
-  it('the annex fills x -16.8..-14.54 behind the North wall, leaving x -31..-17.14 free for V4E', () =>
+  it('the annex fills x -16.8..-14.54 behind the North wall, leaving x -31..-17.14 to the staff wing', () =>
     withArcade((arcade) => {
       const { scene, staticBoxes } = arcade;
       expect(b).toEqual({ minX: -16.8, maxX: -14.54, minZ: -27.0, maxZ: -23.0 });
@@ -78,10 +78,10 @@ describe('employee restroom (V4B)', () => {
           expect(floors.some(f => Math.abs(f.x - x) <= f.hx && Math.abs(f.z - z) <= f.hz), `floor ${x},${z}`).toBe(true);
         }
       }
-      // Nothing of it reaches the staff wing's ground.
+      // The staff wing's East wall ends 2 cm short of it, and nothing stands across the two.
       for (const s of staticBoxes) {
         if (s.z >= -23.5 || s.x < -31) continue;
-        expect(s.x, JSON.stringify(s)).toBeGreaterThan(-17.14);
+        if (s.x + s.hx <= -17.16 + 1e-6) continue; // the wing's own
         expect(s.x - s.hx, JSON.stringify(s)).toBeGreaterThanOrEqual(-17.14 - 1e-6);
       }
       const lights: THREE.PointLight[] = [];
@@ -264,7 +264,7 @@ describe('employee restroom (V4B)', () => {
   it('guards open the bathroom door but never the stall; customers never come in', () => withArcade((arcade) => {
     const { interactables, world } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(63);
+    expect(guard).toHaveLength(70);
     expect(guard[56]).toEqual({ x: -12.9, z: -25.8, neighbors: [52, 57] });
     expect(guard[57]).toEqual({ x: -14.97, z: -25.8, neighbors: [56] });
     expect(guard[52].neighbors).toContain(56);

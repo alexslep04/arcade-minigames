@@ -1243,7 +1243,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       const bounds = SOUTH_RESTROOM_ANNEX_BOUNDS;
       expect(bounds.minZ).toBe(23);
       expect((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)).toBeCloseTo(78.1, 4);
-      expect(doors.size).toBe(21); // 13 stalls, 3 restroom entrances, closet, employee room and security room, employee restroom and its stall
+      expect(doors.size).toBe(25); // 13 stalls, 3 restroom entrances, closet, employee room and security room, employee restroom and its stall, 4 in the staff wing
       const world = Object.assign(Object.create(ArcadeWorld.prototype), { doors, physics: physicsStub });
       for (const [id, entry] of doors) {
         expect(world.toggleDoor(id)).toBe(true);
@@ -2008,7 +2008,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('V3A guard nav: 63 nodes with restroom common areas, the V3B2 closet, the V3C employee room, the V3C2 security room, the V4B employee restroom and the V4E casino restroom, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
+  it('V3A guard nav: 70 nodes with restroom common areas, the V3B2 closet, the V3C employee room, the V3C2 security room, the V4B employee restroom, the V4E casino restroom and staff wing, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables } = await buildArcade();
@@ -2017,8 +2017,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const customer = createCustomerNavigationGraph();
       // 37 arcade + 12 restroom common-area nodes + the maintenance closet's 2 (V3B2)
       // + the employee room's 2 (V3C) + the security room's 3 (V3C2) + the employee restroom's 2 (V4B)
-      // + the casino restroom's 5 (V4E).
-      expect(guard).toHaveLength(63);
+      // + the casino restroom's 5 and the staff wing's 7 (V4E).
+      expect(guard).toHaveLength(70);
       expect(guard.some(n => 'stallId' in n)).toBe(false);
       for (let i = 0; i < 37; i++) {
         expect(guard[i].x).toBe(arcade[i].x);
@@ -2028,10 +2028,11 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       // Every customer common-area restroom node is a guard node with its zone tag.
       const common = customer.slice(37).filter(n => !n.stallId);
       expect(common).toHaveLength(17);
-      expect([...guard.slice(37, 49), ...guard.slice(58)].map(n => [n.x, n.z, n.zone])).toEqual(common.map(n => [n.x, n.z, n.zone]));
+      expect([...guard.slice(37, 49), ...guard.slice(58, 63)].map(n => [n.x, n.z, n.zone])).toEqual(common.map(n => [n.x, n.z, n.zone]));
       expect(guard.slice(49, 53).every(n => n.zone === undefined && n.z < -21)).toBe(true);
       expect(guard.slice(53, 56).every(n => n.zone === undefined && n.x > 11 && n.z < -17)).toBe(true);
       expect(guard.slice(56, 58).every(n => n.zone === undefined && n.x < -12 && n.z < -25)).toBe(true);
+      expect(guard.slice(63).every(n => n.zone === undefined && n.x < -19 && n.z < -21)).toBe(true);
       expect(guard.filter(n => n.zone === 'west_restroom')).toHaveLength(6);
       expect(guard.filter(n => n.zone === 'south_restroom')).toHaveLength(6);
       expect(guard.filter(n => n.zone === 'casino_restroom')).toHaveLength(5);

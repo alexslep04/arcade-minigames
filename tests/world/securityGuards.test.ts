@@ -1978,15 +1978,21 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
       expect(out).toBe(true);
     }, LONG);
 
-    it('does not follow into the security room', async () => {
-      const { guards, guard, opened, step } = await guardArcade({ x: 6, z: -17.5 });
+    it('V4E: follows into the security room, and comes out again', async () => {
+      const { guards, guard, opened, step, search, world } = await guardArcade({ x: 6, z: -17.5 });
+      const { points } = followAreas().find(a => a.id === 'security_room')!;
       guards.investigateAt({ x: 12.2, z: -17.5 }, 1, { x: 1, z: 0 });
-      for (let i = 0; i < 20 / DT && guard.mode === 'investigating'; i++) {
-        step(HIDDEN, true);
-        expect(isInSecurityRoom(guard)).toBe(false);
-      }
+      const { looked, seconds } = search(points);
+      expect(looked).toEqual([0]);
+      expect(Math.abs(seconds - 6)).toBeLessThanOrEqual(.2);
+      expect(opened).toContain('security_door');
       expect(guard.mode).toBe('patrolling');
-      expect(opened).not.toContain('security_door');
+      let shut = false;
+      for (let i = 0; i < 20 / DT && !shut; i++) {
+        step(HIDDEN, true);
+        shut = !isInSecurityRoom(guard) && !world.isDoorOpen('security_door');
+      }
+      expect(shut).toBe(true);
     }, LONG);
   });
 });

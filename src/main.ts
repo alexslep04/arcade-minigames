@@ -204,7 +204,7 @@ import {
   toolSpotTool,
   parseDiceBetId,
   parseRouletteBetId,
-  SECURITY_DOOR_LOCKED_PROMPT,
+  lockedDoorPrompt,
   type BlackjackSeatId,
   type InteractableHit,
   type InteractableId,
@@ -217,7 +217,7 @@ import { NpcManager, type NpcCasinoContext, type NpcRestroomContext } from './wo
 import { CAMERA_REPORT_GUARDS, CameraSightingClock, cameraReportDue } from './world/guardSearch';
 import type { People } from './world/people';
 import { createBystanders, type Bystanders } from './world/bystanders';
-import { doorSpec, followAreas, mayOpen } from './world/doorRegistry';
+import { doorSpec, followAreas, mayOpen, playerMayOpen } from './world/doorRegistry';
 import { workerJobOptions } from './world/workerBrain';
 import { WorkerManager } from './world/workers';
 import { SeatOccupancy } from './world/casinoSeats';
@@ -2780,12 +2780,13 @@ async function bootstrap(): Promise<void> {
       }
       // Held open until its toilet is unclogged.
       if (outOfOrderStalls(state).some((id) => id === hitId)) return;
-      // V3C2: the closed security door opens for a keycard valid this shift, or from inside;
+      // A closed keycard door opens for a keycard valid this shift, or from inside its room;
       // escorted or not. An open one can always be closed.
-      if (hitId === 'security_door' && world && !world.isDoorOpen(hitId) &&
-        !securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition())) {
+      const door = doorSpec(hitId);
+      if (door && isOuterDoorId(hitId) && world && !world.isDoorOpen(hitId) &&
+        !playerMayOpen(door, hasValidSecurityKey(state, LOCAL_PLAYER_ID), world.getPlayerPosition())) {
         sound.playLose();
-        hud.showToast(SECURITY_DOOR_LOCKED_PROMPT, 2500);
+        hud.showToast(lockedDoorPrompt(hitId), 2500);
         return;
       }
       sound.playUiClick();
@@ -3391,10 +3392,10 @@ async function bootstrap(): Promise<void> {
           npcManager.getAgents(),
           world.getPlayerPosition(),
           [...(guards?.getAgents() ?? []), ...(workers?.getAgents() ?? [])],
-          // The security door's self-close clock.
+          // The locked rooms' doors' self-close clock.
           liveDt,
-          // Ruling R21: a keyless player near its doorway does not hold the security door.
-          securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition()),
+          // Ruling R21: a keyless player near its doorway does not hold a keycard door.
+          hasValidSecurityKey(state, LOCAL_PLAYER_ID),
         );
         npcManager.setBlockedSlots(selectCabinetStatus(state).blockedSlots);
         npcManager.setLoungeLizard(effects.loungeLizard);

@@ -348,7 +348,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       { name: 'pillar_lobby_nw', minX: -13.52, maxX: -12.88, minZ: -17.82, maxZ: -17.18 },
       { name: 'pillar_lobby_ne', minX: 10.88, maxX: 11.52, minZ: -17.82, maxZ: -17.18 },
       { name: 'pillar_west_nw', minX: -26.52, maxX: -25.88, minZ: -21.52, maxZ: -20.88 },
-      { name: 'pillar_west_ne', minX: -20.12, maxX: -19.48, minZ: -21.52, maxZ: -20.88 },
+      { name: 'pillar_west_ne', minX: -21.82, maxX: -21.18, minZ: -21.52, maxZ: -20.88 },
       { name: 'pillar_west_sw', minX: -26.52, maxX: -25.88, minZ: 0.48, maxZ: 1.12 },
       { name: 'pillar_west_se', minX: -20.12, maxX: -19.48, minZ: 0.48, maxZ: 1.12 },
       { name: 'pillar_hall_nw', minX: -13.52, maxX: -12.88, minZ: -9.52, maxZ: -8.88 },
