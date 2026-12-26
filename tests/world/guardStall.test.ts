@@ -79,8 +79,6 @@ describe('a player in a stall (V4F)', () => {
   /** Before the stall's door, clear of its swing, where he sees in once it is open. */
   const watchFrom = (stall: (typeof STALLS)[number]): Point => {
     const spot = spotsOf(stall);
-    // The employees' restroom is too small for that.
-    if (stall.id === 'employee_stall_door') return spot(0.9, 0.6);
     return [0, 0.3, -0.3, 0.6, -0.6].map((side) => spot(1.6, side))
       .find((from) => arcade.nodes.some((n) => arcade.interactables.canWalk(from, n)))!;
   };

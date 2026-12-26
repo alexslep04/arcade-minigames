@@ -92,9 +92,9 @@ import { QuotaBoard } from './quotaBoard';
 import type { WorkerSite, WorkerSites } from './workerBrain';
 import { JOB_BOARD_SIZE, JobBoardFace } from './jobBoardFace';
 import {
-  EMPLOYEE_STALL,
   buildEmployeeRestroom,
   employeeStallLocal,
+  employeeStallPoint,
   isInEmployeeRestroom,
 } from './employeeRestroom';
 import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom } from './employeeRoom';
@@ -323,8 +323,8 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   nodes[inside].neighbors.push(desk);
   for (const lobby of [2, 4]) nodes[lobby].neighbors.push(front);
   // V4B employee restroom (56-57): in the employee room before its door, then just inside.
-  const bathroomFront = nodes.push({ x: -12.9, z: -25.8, neighbors: [employeeRoomInside] }) - 1;
-  const bathroomInside = nodes.push({ x: -14.97, z: -25.8, neighbors: [bathroomFront] }) - 1;
+  const bathroomFront = nodes.push({ x: -15.3, z: -27.9, neighbors: [employeeRoomInside] }) - 1;
+  const bathroomInside = nodes.push({ x: -15.3, z: -30.0, neighbors: [bathroomFront] }) - 1;
   nodes[employeeRoomInside].neighbors.push(bathroomFront);
   nodes[bathroomFront].neighbors.push(bathroomInside);
   copyNodes(inCasinoAnnex);
@@ -3990,7 +3990,7 @@ export class ArcadeWorld {
     }
     const stallDoors = [
       ...ALL_STALL_DOOR_IDS.map((id) => this.getStallDoorCenter(id)),
-      { x: EMPLOYEE_STALL.anchorX, z: EMPLOYEE_STALL.anchorZ + STALL_LOCAL.doorZ },
+      employeeStallPoint(STALL_LOCAL.doorZ),
     ];
     return stallDoors.some(({ x, z }) => Math.hypot(point.x - x, point.z - z) <= STALL_DOOR_PLAYER_CLEAR_M);
   }

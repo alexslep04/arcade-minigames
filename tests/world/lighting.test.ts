@@ -216,6 +216,24 @@ describe('the lighting controller (V4F)', () => {
     }
   });
 
+  it('the employee room and its restroom are lit evenly, corners too', () => {
+    const points = lighting.lights.filter((light): light is THREE.PointLight => light instanceof THREE.PointLight)
+      .map((light) => ({ light, at: light.getWorldPosition(new THREE.Vector3()) }));
+    /** What the PointLights bring to a spot of floor, as three.js works it out. */
+    const lit = (x: number, z: number) => points.reduce((sum, { light: { intensity, distance, decay }, at }) => {
+      const far = Math.hypot(at.x - x, at.y, at.z - z);
+      return sum + intensity * far ** -decay * Math.max(0, 1 - (far / distance) ** 4) ** 2 * at.y / far;
+    }, 0);
+    for (const { id, bounds: [r] } of AREA_SPECS.filter((area) => ['employee_room', 'employee_restroom'].includes(area.id))) {
+      const floor: number[] = [];
+      for (let x = r.minX + 0.1; x < r.maxX; x += 0.4) {
+        for (let z = r.minZ + 0.1; z < Math.min(r.maxZ, -23.5); z += 0.4) floor.push(lit(x, z));
+      }
+      expect(Math.min(...floor), id).toBeGreaterThan(1.4);
+      expect(Math.max(...floor) / Math.min(...floor), id).toBeLessThan(3);
+    }
+  });
+
   it('every panel hangs just under a real ceiling, clear of everything, and is seen whole from below', () => {
     const { panels } = lighting;
     scene.updateMatrixWorld(true);

@@ -90,7 +90,7 @@ describe('witness reporters (spec 4.4)', () => {
     }
     // V4B: a guard in the employee restroom is waited for at the employee room's door.
     expect(bathroom.waitPoint).toEqual(room.waitPoint);
-    expect(reporterDestination({ x: -20, z: -18 }, [{ x: -14.97, z: -25.8 }])).toEqual(room.waitPoint);
+    expect(reporterDestination({ x: -20, z: -18 }, [{ x: -15.3, z: -30.0 }])).toEqual(room.waitPoint);
     // V3C2: the security room, its wait point in the lobby before the east-wall door.
     expect(security.waitPoint).toEqual({ x: 11.4, z: -17.5 });
     expect(reporterDestination({ x: 0, z: -18 }, [{ x: 15.3, z: -20 }])).toEqual(security.waitPoint);
@@ -117,9 +117,9 @@ describe('witness reporters (spec 4.4)', () => {
     const [closet, room, security, bathroom] = STAFF_AREAS;
     const from = { x: -10, z: -18 };
     // Between the employee room and its restroom, in the thickness of the wall.
-    for (const x of [-14.5, -14.4, -14.25]) {
-      expect(reporterDestination(from, [{ x, z: -25.8 }])).toEqual(bathroom.waitPoint);
-      expect(reporterDestination(from, [{ x, z: -25.8 }, { x: 10, z: 5 }])).toEqual({ x: 10, z: 5 });
+    for (const z of [-28.9, -28.77, -28.65]) {
+      expect(reporterDestination(from, [{ x: -15.3, z }])).toEqual(bathroom.waitPoint);
+      expect(reporterDestination(from, [{ x: -15.3, z }, { x: 10, z: 5 }])).toEqual({ x: 10, z: 5 });
     }
     expect(reporterDestination(from, [{ x: 13, z: -17.5 }])).toEqual(security.waitPoint);
     expect(reporterDestination(from, [{ x: -7.2, z: -23.25 }])).toEqual(closet.waitPoint);

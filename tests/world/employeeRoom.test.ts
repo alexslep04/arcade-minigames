@@ -7,6 +7,7 @@ import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
 import { isDoorInteractableId, isOuterDoorId, type InteractableId } from '../../src/world/interactables';
 import { MAINTENANCE_ROOM_BOUNDS } from '../../src/world/maintenanceCloset';
 import { createCustomerNavigationGraph, createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
+import { STAFF_WING_BOUNDS } from '../../src/world/staffWingLayout';
 import { buildArcade, realPhysics } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -217,15 +218,17 @@ describe('closet and employee room doors (V3C)', () => {
 describe('employee room (V3C)', () => {
   const b = EMPLOYEE_ROOM_BOUNDS;
 
-  it('uses the agreed bounds, beside the closet and East of the wall kept free for V3D', () => {
-    expect(b).toEqual({ minX: -14.2, maxX: -9.68, minZ: -27, maxZ: -23, doorXMin: -13.4, doorXMax: -11.9, doorHeight: 2.6 });
+  it('uses the agreed bounds, between the staff wing and the closet', () => {
+    expect(b).toEqual({ minX: -16.8, maxX: -9.68, minZ: -28.6, maxZ: -23, doorXMin: -13.4, doorXMax: -11.9, doorHeight: 2.6 });
     expect(b.maxX).toBeLessThan(MAINTENANCE_ROOM_BOUNDS.minX);
+    // Two 0.34 m walls stand back to back, 2 cm apart.
+    expect(b.minX - 0.34).toBeGreaterThanOrEqual(STAFF_WING_BOUNDS.maxX + 0.34 + 0.02 - 1e-9);
   });
 
   it('the room has a floor collider at y = -0.05 and solid walls', () => withArcade(async ({ staticBoxes, doors }) => {
     const floors = staticBoxes.filter(f => Math.abs(f.y + f.hy + 0.05) < 1e-6);
     for (const x of [b.minX + 0.05, doorX(b), b.maxX - 0.05]) {
-      for (const z of [b.minZ + 0.05, -25, b.maxZ - 0.2]) {
+      for (const z of [b.minZ + 0.05, -26, b.maxZ - 0.2]) {
         expect(floors.some(f => Math.abs(f.x - x) <= f.hx && Math.abs(f.z - z) <= f.hz), `${x},${z}`).toBe(true);
       }
     }
@@ -269,8 +272,12 @@ describe('employee room (V3C)', () => {
       expect(centre.x).toBeGreaterThan(b.minX);
       expect(centre.x).toBeLessThan(b.maxX);
       const inside = createGuardNavigationGraph().find(n => n.z < -23 && n.x < b.maxX)!;
-      const eye = new THREE.Vector3(inside.x, 1.6, inside.z);
-      expect(eye.distanceTo(centre)).toBeLessThanOrEqual(3);
+      // Straight ahead of the doorway, seen from the lobby side of it with the door open.
+      expect(Math.abs(centre.x - doorX(b))).toBeLessThan(0.05);
+      const face = new THREE.Vector3(centre.x, 1.5, centre.z + 0.4);
+      expect(interactables.hasLineOfSight(new THREE.Vector3(doorX(b), 1.65, b.maxZ + 1), face)).toBe(doorState === 'open');
+      expect(inside.x).toBeCloseTo(doorX(b));
+      const eye = new THREE.Vector3(inside.x, 1.6, centre.z + 2.2);
       expect(interactables.update(aim(eye, centre), createInitialState(() => 0.5), P)).toEqual(
         { id: 'employee_locker', prompt: 'Your Locker — Opens when your shift starts', actionable: false });
       expect(interactables.update(aim(eye, centre), shift(), P))
@@ -324,7 +331,7 @@ describe('employee room (V3C)', () => {
       expect(surface(-9.5, 1.05), 'lower strip between the doorways').toBeGreaterThan(-22.96);
     }));
 
-  it('has six lockers with one marked, a bench, a table, a noticeboard and one 7 m light', () => withArcade(({ scene }) => {
+  it('has six lockers with one marked, a bench, a table, a noticeboard and one 9.5 m light', () => withArcade(({ scene }) => {
     const named = (name: string) => {
       const found: THREE.Object3D[] = [];
       scene.traverse(o => { if (o.name === name) found.push(o); });
@@ -340,8 +347,23 @@ describe('employee room (V3C)', () => {
     }
     const lights: THREE.PointLight[] = [];
     scene.traverse(o => {
-      if (o instanceof THREE.PointLight && o.position.z < b.maxZ && o.position.x < b.maxX && o.position.x > b.minX) lights.push(o);
+      if (o instanceof THREE.PointLight && o.position.z < b.maxZ && o.position.z > b.minZ && o.position.x < b.maxX && o.position.x > b.minX) lights.push(o);
     });
-    expect(lights.map(l => l.distance)).toEqual([7]);
+    expect(lights.map(l => l.distance)).toEqual([9.5]);
+    // Something along each wall: lockers behind, the bench West, the table and its board East.
+    const [bench] = named('employee_room_bench').map(centreOf);
+    const [table] = named('employee_room_table').map(centreOf);
+    const board = new THREE.Box3().setFromObject(named('employee_room_noticeboard')[0]);
+    expect(bench.x - b.minX).toBeLessThan(0.5);
+    expect(b.maxX - table.x).toBeLessThan(0.5);
+    expect(board.max.x).toBeCloseTo(b.maxX, 6);
+    expect(board.max.x - board.min.x).toBeLessThan(0.05);
+    expect(board.getCenter(new THREE.Vector3()).z).toBeCloseTo(table.z, 6);
+  }));
+
+  it('the middle is open: 5.8 m by 3.2 m of clear floor', () => withArcade(({ staticBoxes, doors }) => {
+    const own = staticBoxes[doors.get('employee_door').collider.id - 1];
+    expect(staticBoxes.filter(s => s !== own && s.y + s.hy > 0 && s.y - s.hy < 1.8 &&
+      s.x + s.hx > -16.35 && s.x - s.hx < -10.45 && s.z + s.hz > -28.0 && s.z - s.hz < -24.0)).toEqual([]);
   }));
 });

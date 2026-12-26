@@ -908,7 +908,7 @@ describe('V3A guards: speed constants and door opening', () => {
         for (const g of guards.getAgents()) {
           expect(g.mode).toBe('patrolling');
           if (g.z < -24) {
-            visited.add(g.x > -9.34 ? 'closet' : g.x > -14.2 ? 'employee room' : 'employee restroom');
+            visited.add(g.x > -9.34 ? 'closet' : g.z > -28.77 ? 'employee room' : 'employee restroom');
           }
         }
       }
@@ -2139,7 +2139,7 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
 
     it.each([
       ['maintenance_room', { x: -7.2, z: -19 }, { x: -7.2, z: -22 }, { x: 0, z: -1 }, 'closet_door'],
-      ['employee_restroom', { x: -12.65, z: -24.6 }, { x: -13.2, z: -25.8 }, { x: -1, z: 0 }, 'employee_restroom_door'],
+      ['employee_restroom', { x: -12.65, z: -24.6 }, { x: -15.3, z: -27.6 }, { x: 0, z: -1 }, 'employee_restroom_door'],
     ] as const)('follows into the %s and comes out again', async (id, start, seen, heading, door) => {
       const { guards, guard, opened, step, search } = await guardArcade(start);
       const { points } = followAreas().find(a => a.id === id)!;
@@ -2148,9 +2148,10 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
       const { looked, seconds } = search(points);
       // Every point, the one behind the open leaf too.
       expect(new Set(looked).size).toBe(points.length);
-      // The restroom's door was shut on the player seen making for it, so he searches the room before it too.
+      // The restroom's door was shut on the player seen making for it, so he searches the room before it too,
+      // some 1.5 s' walk away.
       const both = id === 'employee_restroom';
-      const expected = areaSearchSeconds(points.length) + (both ? areaSearchSeconds(3) + .5 : 0);
+      const expected = areaSearchSeconds(points.length) + (both ? areaSearchSeconds(3) + 1.5 : 0);
       expect(Math.abs(seconds - expected)).toBeLessThanOrEqual(both ? .5 : .2);
       expect(opened).toContain(door);
       expect(opened.some(d => d.includes('stall'))).toBe(false);

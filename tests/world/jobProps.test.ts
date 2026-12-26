@@ -344,8 +344,8 @@ describe('an out-of-order stall (V4B)', () => {
     const at = (x: number, z: number) => playerStallDoor(ArcadeWorld.prototype.getPlayerStallState.call(world, { x, z }));
     const south = stallWorldPoint(2, true, -0.25);
     expect(at(south.x, south.z)).toBe('south_stall_door_2');
-    expect(world.getPlayerStallState({ x: -16.08, z: -25.8 }).doorId).toBe('employee_stall_door');
-    expect(at(-16.08, -25.8)).toBeNull();
+    expect(world.getPlayerStallState({ x: -13.4, z: -31.88 }).doorId).toBe('employee_stall_door');
+    expect(at(-13.4, -31.88)).toBeNull();
     expect(at(0, 0)).toBeNull();
   });
 });

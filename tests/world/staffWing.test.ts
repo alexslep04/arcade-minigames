@@ -15,6 +15,7 @@ import {
   type Rect,
 } from '../../src/world/doorRegistry';
 import { EMPLOYEE_RESTROOM_BOUNDS } from '../../src/world/employeeRestroom';
+import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
 import { areaSearchSeconds } from '../../src/world/guardSearch';
 import { InteractableManager, isOuterDoorId, type DoorInteractableId } from '../../src/world/interactables';
 import {
@@ -96,10 +97,12 @@ describe('the staff wing (V4E)', () => {
     return { x: c.x, y: c.y, z: c.z, hx: h.x, hy: h.y, hz: h.z };
   };
 
-  it('the wing fits behind the North wall: west of the employee restroom, inside the floor', () => {
+  it('the wing fits behind the North wall: west of the employee room and its restroom, inside the floor', () => {
     const { minX, maxX, minZ, maxZ, doorXMin, doorXMax, doorHeight } = STAFF_WING_BOUNDS;
     expect([minX, maxX, minZ, maxZ, doorXMin, doorXMax, doorHeight]).toEqual([-30.66, -17.5, -29.3, -23, -20.25, -18.75, 2.6]);
-    expect(maxX + 0.34).toBeLessThanOrEqual(EMPLOYEE_RESTROOM_BOUNDS.minX - 0.34 + 0.02 + 1e-9);
+    for (const east of [EMPLOYEE_ROOM_BOUNDS, EMPLOYEE_RESTROOM_BOUNDS]) {
+      expect(maxX + 0.34).toBeLessThanOrEqual(east.minX - 0.34 + 0.02 + 1e-9);
+    }
     expect(minX - 0.34).toBeGreaterThanOrEqual(-31.0 - 1e-9);
     // The West annex starts well South of the wing.
     expect(RESTROOM_ANNEX_BOUNDS.minZ).toBeGreaterThan(maxZ);
