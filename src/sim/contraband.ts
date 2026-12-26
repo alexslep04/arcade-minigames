@@ -1,10 +1,12 @@
 /**
- * Security room keys, contraband and the next-shift penalty (spec 3.3, 3.4).
- * Contraband is the Skimmer or the Wire Clippers in hand and any key in pockets;
+ * Security Keycards, lifts on guards, contraband and the next-shift penalty.
+ * Contraband is the Skimmer or the Wire Clippers in hand and any keycard in pockets;
  * the locker is never contraband. Pure; plugs into `dispatch` like crime.ts.
  */
+import { GUARD_CASH_DOLLARS } from './config';
+import { between } from './scavenge';
 import { markWanted } from './wardrobe';
-import type { Action, GameState, PlayerId, PlayerState, SecurityKey, ShiftReport, ToolId } from './types';
+import type { Action, GameState, PlayerId, PlayerState, Rng, SecurityKey, ShiftReport, ToolId } from './types';
 
 export type Contraband = ShiftReport['contraband'];
 
@@ -23,12 +25,12 @@ export function createPenalty(): PlayerState['penalty'] {
   return { pendingNextShift: false, activeThisShift: false };
 }
 
-/** A key opens the door only in the shift it was lifted; after that it is expired. */
+/** A keycard opens the door only in the shift it was lifted; after that it is expired. */
 export function isKeyValid(key: SecurityKey, shift: number): boolean {
   return key.shift === shift;
 }
 
-/** Pockets only: a key in the locker opens nothing. */
+/** Pockets only: a keycard in the locker opens nothing. */
 export function hasValidSecurityKey(state: GameState, playerId: PlayerId): boolean {
   return state.players[playerId]?.pockets.securityKeys.some((key) => isKeyValid(key, state.shift)) ?? false;
 }
@@ -44,7 +46,8 @@ export function penaltyStartingCash(carriedCents: number, budgetCents: number, d
 
 /**
  * Shift end: a contraband tool in hand is confiscated and brings the penalty;
- * pocket keys are confiscated without one. The locker keeps its tool and keys.
+ * pocket keycards are confiscated without one. The locker keeps its tool and
+ * keycards, and radios are no contraband.
  */
 export function confiscateAtShiftEnd(player: PlayerState): { player: PlayerState; contraband: Contraband } {
   const { heldTool } = player.staff;
@@ -67,28 +70,37 @@ export function confiscateAtShiftEnd(player: PlayerState): { player: PlayerState
 }
 
 /**
- * `PICKPOCKET_GUARD`: one key per guard per shift. A failed or witnessed lift
- * marks the outfit wanted; on a failure the world starts the shakedown.
+ * `PICKPOCKET_GUARD` (V4 E3): one lift per guard per shift, a bust included.
+ * Only the cash zone draws. A bust or a witnessed lift marks the outfit wanted;
+ * on a bust the world starts the shakedown.
  */
 export function applyGuardPickpocket(
   state: GameState,
   action: Extract<Action, { type: 'PICKPOCKET_GUARD' }>,
+  rng: Rng,
 ): GameState {
-  const { playerId, guardId, success, witnessed } = action;
+  const { playerId, guardId, loot, witnessed } = action;
   const player = state.players[playerId];
   if (state.phase !== 'shift' || !player) return state;
   if (player.crime.shakedownActive || player.wardrobe.clawPaid || player.activeMachine) return state;
-  const { keysLifted } = state.security;
-  if (keysLifted.includes(guardId)) return state;
-  const { pockets, wardrobe } = player;
+  const { guardsLifted } = state.security;
+  if (guardsLifted.includes(guardId)) return state;
+  const { crime, pockets, wardrobe } = player;
+  const cashCents = loot === 'cash' ? 100 * between(rng, GUARD_CASH_DOLLARS) : 0;
   const next: PlayerState = {
     ...player,
-    wardrobe: witnessed || !success ? markWanted(wardrobe) : wardrobe,
-    pockets: success ? { ...pockets, securityKeys: [...pockets.securityKeys, { shift: state.shift }] } : pockets,
+    cashCents: player.cashCents + cashCents,
+    crime: { ...crime, stolenCashCents: crime.stolenCashCents + cashCents },
+    pockets: {
+      ...pockets,
+      radios: pockets.radios + (loot === 'radio' ? 1 : 0),
+      securityKeys: loot === 'keycard' ? [...pockets.securityKeys, { shift: state.shift }] : pockets.securityKeys,
+    },
+    wardrobe: witnessed || loot === 'bust' ? markWanted(wardrobe) : wardrobe,
   };
   return {
     ...state,
-    security: success ? { ...state.security, keysLifted: [...keysLifted, guardId] } : state.security,
+    security: { ...state.security, guardsLifted: [...guardsLifted, guardId] },
     players: { ...state.players, [playerId]: next },
   };
 }

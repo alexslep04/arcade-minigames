@@ -1,4 +1,4 @@
-import { PLUSHIE_PRICE_CENTS, UPGRADES } from '../sim/config';
+import { PLUSHIE_PRICE_CENTS, RADIO_PRICE_CENTS, UPGRADES } from '../sim/config';
 import { heldItem } from '../sim/equipment';
 import { isKeyValid } from '../sim/contraband';
 import type {
@@ -25,11 +25,12 @@ export interface InventoryView {
   disguisesInLocker: number;
   /** The one thing in the player's hands, if any: a tool, glasses or a job item. */
   tools: { id: ToolId | Exclude<HeldItem['kind'], 'tool'>; label: string; value: string }[];
-  /** Carried wallets, security room keys and plushies; what is in the locker is not listed. */
+  /** Carried wallets, Security Keycards, guard radios and plushies; what is in the locker is not listed. */
   pockets: {
     wallets: { id: string; label: string; canEmpty: boolean }[];
-    /** One label per carried key. */
+    /** One label per carried keycard. */
     keys: string[];
+    radios: number;
     /** Where, or before a shift when, a wallet can be used. */
     walletHint: string;
     plushies: number;
@@ -73,9 +74,14 @@ export function walletLabel(wallet: Wallet): string {
   return `Lost Wallet — ${cash(wallet.cashCents)} inside`;
 }
 
-/** A security room key opens the door only in the shift it was lifted. */
+/** A Security Keycard opens the door only in the shift it was lifted. */
 export function securityKeyLabel(key: SecurityKey, shift: number): string {
-  return `Security Room Key (${isKeyValid(key, shift) ? 'valid' : 'expired'})`;
+  return `Security Keycard (${isKeyValid(key, shift) ? 'valid' : 'expired'})`;
+}
+
+/** The Inventory's one row for all carried guard radios. */
+export function radioRow(count: number): { label: string; value: string } {
+  return { label: `Guard Radio ×${count}`, value: `Dez pays ${cash(RADIO_PRICE_CENTS)} each` };
 }
 
 /** The Inventory's one row for all carried plushies. */
@@ -144,12 +150,14 @@ export function buildInventoryView(
       wallets,
       walletHint: state.phase === 'shift' ? WALLET_RETURN_HINT : WALLET_WAIT_HINT,
       keys,
+      radios: pockets.radios,
       plushies: pockets.plushies,
     },
     empty:
       tools.length === 0 &&
       wallets.length === 0 &&
       keys.length === 0 &&
+      pockets.radios <= 0 &&
       pockets.plushies <= 0 &&
       !hasHotLoot &&
       staff.overrideCards <= 0 &&

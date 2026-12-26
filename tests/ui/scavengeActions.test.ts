@@ -141,6 +141,7 @@ describe('lost wallets', () => {
       wallets: cents.map((cashCents, n) => ({ id: `wallet_1_${n}`, cashCents })),
       plushies: 0,
       securityKeys: [],
+      radios: 0,
     };
     return t;
   };

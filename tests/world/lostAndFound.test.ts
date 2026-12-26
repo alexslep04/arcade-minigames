@@ -52,6 +52,7 @@ const withWallets = (state: GameState, count: number): GameState => {
     wallets: Array.from({ length: count }, (_, n) => ({ id: `wallet_1_${n}`, cashCents: 500 + n })),
     plushies: 0,
     securityKeys: [],
+    radios: 0,
   };
   return state;
 };

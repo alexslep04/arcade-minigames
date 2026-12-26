@@ -22,7 +22,7 @@ function stocked(): GameState {
     players: {
       [playerId]: {
         ...player,
-        pockets: { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 2, securityKeys: [] },
+        pockets: { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 2, securityKeys: [], radios: 0 },
         locker: { tool: null, wallets: [{ id: 'wallet_1_1', cashCents: 700 }], plushies: 0, disguises: [], securityKeys: [] },
       },
     },
@@ -105,12 +105,12 @@ describe('the locker in V3C2: keys, disguises and the Skimmer', () => {
     expect(worn.carrying).toEqual([
       { item: { kind: 'disguise', disguiseId: 'trench_coat' }, label: coat, blocked: UNIFORM_FIRST_REASON },
       { item: { kind: 'disguise', disguiseId: 'neon_shades' }, label: neon, blocked: null },
-      { item: { kind: 'key', shift: 2 }, label: 'Security Room Key (valid)', blocked: null },
-      { item: { kind: 'key', shift: 1 }, label: 'Security Room Key (expired)', blocked: null },
+      { item: { kind: 'key', shift: 2 }, label: 'Security Keycard (valid)', blocked: null },
+      { item: { kind: 'key', shift: 1 }, label: 'Security Keycard (expired)', blocked: null },
     ]);
     expect(worn.stored).toEqual([
       { item: { kind: 'disguise', disguiseId: 'chef_hat' }, label: chef, blocked: DISGUISE_CARRY_REFUSAL },
-      { item: { kind: 'key', shift: 1 }, label: 'Security Room Key (expired)', blocked: null },
+      { item: { kind: 'key', shift: 1 }, label: 'Security Keycard (expired)', blocked: null },
     ]);
 
     // In uniform the coat goes in; then the chef hat can come out.
@@ -118,15 +118,15 @@ describe('the locker in V3C2: keys, disguises and the Skimmer', () => {
     expect(buildLockerView(uniform, playerId).carrying[0].blocked).toBeNull();
     const stored = dispatch(uniform, { type: 'LOCKER_STORE', playerId, item: { kind: 'disguise', disguiseId: 'trench_coat' } });
     const after = buildLockerView(stored, playerId);
-    expect(after.carrying.map((r) => r.label)).toEqual([neon, 'Security Room Key (valid)', 'Security Room Key (expired)']);
+    expect(after.carrying.map((r) => r.label)).toEqual([neon, 'Security Keycard (valid)', 'Security Keycard (expired)']);
     expect(after.stored.map((r) => [r.label, r.blocked])).toEqual([
-      [chef, null], [coat, null], ['Security Room Key (expired)', null],
+      [chef, null], [coat, null], ['Security Keycard (expired)', null],
     ]);
 
     // A key row moves that key.
     const keyed = dispatch(uniform, { type: 'LOCKER_STORE', playerId, item: { kind: 'key', shift: 2 } });
     expect(buildLockerView(keyed, playerId).stored.map((r) => r.label))
-      .toEqual([chef, 'Security Room Key (expired)', 'Security Room Key (valid)']);
+      .toEqual([chef, 'Security Keycard (expired)', 'Security Keycard (valid)']);
   });
 
   it('the locker lists one carrying row per carried disguise', () => {
@@ -183,7 +183,7 @@ describe('the locker in V3C2: keys, disguises and the Skimmer', () => {
     expect(button(`Take ${chef}`).disabled).toBe(true);
     expect(container.textContent).toContain(UNIFORM_FIRST_REASON);
     expect(container.textContent).toContain(DISGUISE_CARRY_REFUSAL);
-    button('Store Security Room Key (valid)').click();
+    button('Store Security Keycard (valid)').click();
     expect(move).toHaveBeenCalledExactlyOnceWith('store', { kind: 'key', shift: 2 });
     expect(state.players[playerId].locker.securityKeys).toEqual([{ shift: 1 }, { shift: 2 }]);
   });

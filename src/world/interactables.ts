@@ -168,7 +168,7 @@ export interface InteractableContext {
    * Shown as Seat Taken and not actionable. Felt bet ids are never in it.
    */
   takenSeats?: ReadonlySet<string>;
-  /** V3C2: the player holds a security room key valid this shift, or stands inside the room. */
+  /** V3C2: the player holds a Security Keycard valid this shift, or stands inside the room. */
   securityDoorUnlocked?: boolean;
 }
 
@@ -287,8 +287,8 @@ const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   security_door: 'Security Door',
 };
 
-/** The closed security door without a valid key: its prompt, and the toast when E is pressed anyway. */
-export const SECURITY_DOOR_LOCKED_PROMPT = 'Security Door — Locked (needs a key)';
+/** The closed security door without a valid keycard: its prompt, and the toast when E is pressed anyway. */
+export const SECURITY_DOOR_LOCKED_PROMPT = 'Security Door — Locked (needs a keycard)';
 
 export function isOuterDoorId(id: string): id is OuterDoorId {
   return Object.prototype.hasOwnProperty.call(OUTER_DOOR_LABELS, id);

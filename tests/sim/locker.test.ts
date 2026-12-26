@@ -23,7 +23,7 @@ const TOOL: LockerItem = { kind: 'tool' };
 const PLUSHIE: LockerItem = { kind: 'plushie' };
 const wallet = (walletId: string): LockerItem => ({ kind: 'wallet', walletId });
 const WALLETS = [{ id: 'wallet_1_0', cashCents: 500 }, { id: 'wallet_1_1', cashCents: 700 }];
-const stocked = () => patch(shift(), { pockets: { wallets: [...WALLETS], plushies: 2, securityKeys: [] } });
+const stocked = () => patch(shift(), { pockets: { wallets: [...WALLETS], plushies: 2, securityKeys: [], radios: 0 } });
 /** One Mop stored, nothing in hand. */
 const mopStored = () => store(hold(shift(), 'mop'), TOOL);
 
@@ -37,11 +37,11 @@ describe('locker storage', () => {
     s = store(store(store(s, TOOL), wallet('wallet_1_0')), PLUSHIE);
     expect(me(s).staff.heldTool).toBeNull();
     expect(me(s).locker).toEqual({ tool: 'mop', wallets: [WALLETS[0]], plushies: 1, disguises: [], securityKeys: [] });
-    expect(me(s).pockets).toEqual({ wallets: [WALLETS[1]], plushies: 1, securityKeys: [] });
+    expect(me(s).pockets).toEqual({ wallets: [WALLETS[1]], plushies: 1, securityKeys: [], radios: 0 });
     s = take(take(take(s, TOOL), wallet('wallet_1_0')), PLUSHIE);
     expect(me(s).staff.heldTool).toBe('mop');
     expect(me(s).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [] });
-    expect(me(s).pockets).toEqual({ wallets: [WALLETS[1], WALLETS[0]], plushies: 2, securityKeys: [] });
+    expect(me(s).pockets).toEqual({ wallets: [WALLETS[1], WALLETS[0]], plushies: 2, securityKeys: [], radios: 0 });
   });
 
   it('returns the same state for anything that is not there', () => {

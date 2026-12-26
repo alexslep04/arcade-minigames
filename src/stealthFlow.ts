@@ -2,6 +2,7 @@ import {
   BOOST_PAYOUT_MULTIPLIER,
   BOOST_RUNS,
   CLAW_MACHINE_TICKET_COST,
+  RADIO_PRICE_CENTS,
   SODA_BUFF_SECONDS,
   SODAS,
 } from './sim/config';
@@ -11,7 +12,7 @@ import { purseEmpty, purseFor } from './sim/crime';
 import { isContrabandTool } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
 import type {
-  DisguiseId, GameState, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
+  DisguiseId, GameState, GuardLoot, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
 import type { MachineSlotInteractableId } from './world/interactables';
@@ -95,15 +96,15 @@ export class HoldToAct {
   }
 }
 
-/** Ruling R23: a guard whose key is already lifted this shift. */
-export const GUARD_NO_KEY_PROMPT = 'No key on him';
+/** Ruling R23, V4 E3: a guard already tried this shift, whatever the lift gave. */
+export const GUARD_LIFTED_PROMPT = 'You already tried him this shift';
 
 /**
  * Spec 3.5: an emptied customer stays the aimed target, but the prompt only
- * says so; a guard without his key says that instead (R23).
+ * says so; a guard already tried this shift says that instead (R23).
  */
 export function pickpocketPrompt(distracted: boolean, empty = false, kind: PickpocketTarget['kind'] = 'customer'): string {
-  if (empty) return kind === 'guard' ? GUARD_NO_KEY_PROMPT : 'Their pockets are empty';
+  if (empty) return kind === 'guard' ? GUARD_LIFTED_PROMPT : 'Their pockets are empty';
   return distracted ? '[Hold E] Pickpocket (Distracted — Easier)' : '[Hold E] Pickpocket';
 }
 
@@ -114,7 +115,7 @@ export function pickpocketOutcome(percent: number, witnessed: boolean) {
   return { busted, markWanted: exposed, alertGuards: exposed };
 }
 
-/** What the player aims at to pickpocket: a customer's purse or a guard's key. */
+/** What the player aims at to pickpocket: a customer's purse or a guard. */
 export interface PickpocketTarget {
   kind: 'customer' | 'guard';
   id: string;
@@ -124,11 +125,12 @@ export interface PickpocketTarget {
 }
 
 /**
- * Nothing to take: a customer once their purse is empty; a guard only once his
- * key is lifted this shift. The target finders skip these when they can (R23).
+ * Nothing to take: a customer once their purse is empty; a guard only once he
+ * was tried this shift, bust included. The target finders skip these when
+ * they can (R23).
  */
 export function pickpocketTargetEmpty(state: GameState, kind: PickpocketTarget['kind'], id: string): boolean {
-  if (kind === 'guard') return state.security.keysLifted.includes(id);
+  if (kind === 'guard') return state.security.guardsLifted.includes(id);
   const purse = purseFor(state, id);
   return !purse || purseEmpty(purse);
 }
@@ -152,24 +154,25 @@ export function choosePickpocketTarget(
   return guard!.distance < customer!.distance ? g : c;
 }
 
-export const GUARD_KEY_LIFTED_TOAST = 'Lifted a security room key.';
+/** Leads the shakedown toast when a bust on a guard started it. */
+export const GUARD_LIFT_BUSTED_TOAST = 'Busted lifting from a guard!';
 
 /**
- * A lift on a guard (V3C2 §3.3): the key zone takes his key; anything else and
- * he notices, so the shakedown starts at once. A witnessed success alerts
- * Security, as with customers (the sim marks the outfit wanted).
+ * A lift on a guard (V4 E3): the zone's loot, or a bust: he notices, so the
+ * shakedown starts at once. `cashCents` is what the cash zone paid. A witnessed
+ * success alerts Security, as with customers (the sim marks the outfit wanted).
  */
-export function guardLiftOutcome(prize: number, witnessed: boolean) {
-  const success = prize > 0;
-  const seen = success && witnessed;
-  return {
-    success,
-    shakedown: !success,
-    alertGuards: seen,
-    toast: !success ? null
-      : seen ? 'Lifted a security room key... but someone saw you! Security has your description.'
-        : GUARD_KEY_LIFTED_TOAST,
+export function guardLiftOutcome(
+  loot: GuardLoot, cashCents: number, witnessed: boolean,
+): { toast: string; wanted: boolean; shakedown: boolean } {
+  if (loot === 'bust') return { toast: GUARD_LIFT_BUSTED_TOAST, wanted: true, shakedown: true };
+  const lifted: Record<typeof loot, string> = {
+    keycard: 'Lifted a Security Keycard.',
+    radio: `Lifted a guard radio. Dez pays ${dollars(RADIO_PRICE_CENTS)} for it.`,
+    cash: `Lifted ${dollars(cashCents)} from the guard.`,
   };
+  const seen = witnessed ? ' ... but someone saw you! Security has your description.' : '';
+  return { toast: lifted[loot] + seen, wanted: witnessed, shakedown: false };
 }
 
 export const TRESPASS_TOAST = 'Security: "You can\'t be in here!"';
@@ -182,10 +185,10 @@ export function trespassSpotted(i: { inSecurityRoom: boolean; wanted: boolean; s
   return i.inSecurityRoom && !i.wanted && i.securitySees();
 }
 
-export const SECURITY_DOOR_ALARM_TOAST = "Security door alarm! You don't have a key.";
+export const SECURITY_DOOR_ALARM_TOAST = "Security door alarm! You don't have a keycard.";
 
 /**
- * Ruling R21: stepping into the security room without a key valid this shift
+ * Ruling R21: stepping into the security room without a keycard valid this shift
  * (through a door someone else holds open) trips the door alarm, once per
  * entry. Never during an escort.
  */
@@ -565,15 +568,12 @@ export function confiscationToast(
   if (wallets > 0) parts.push(`Security took ${wallets} lost ${wallets === 1 ? 'wallet' : 'wallets'}.`);
   if (tools.length > 0) parts.push(`Security took back your ${toolNames(tools)}.`);
   const { keys, penalty } = contraband;
-  if (keys > 0) parts.push(`Security took ${keys} security room key${keys === 1 ? '' : 's'}.`);
+  if (keys > 0) parts.push(`Security took ${keys} security keycard${keys === 1 ? '' : 's'}.`);
   if (penalty) parts.push('Next shift: half your starting cash, and a guard on your tail.');
   return parts.length ? parts.join(' ') : null;
 }
 
-/** Leads the shakedown toast when a failed lift on a guard started it. */
-export const GUARD_LIFT_BUSTED_TOAST = "Busted lifting a guard's key!";
-
-/** The whole shakedown toast: why it started (a failed guard lift), then what was taken. */
+/** The whole shakedown toast: why it started (a bust on a guard), then what was taken. */
 export function shakedownToast(guardLift: boolean, confiscated: string | null): string | null {
   if (!guardLift) return confiscated;
   return confiscated ? `${GUARD_LIFT_BUSTED_TOAST} ${confiscated}` : GUARD_LIFT_BUSTED_TOAST;

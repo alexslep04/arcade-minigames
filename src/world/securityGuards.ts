@@ -340,7 +340,7 @@ export class SecurityGuardManager {
   findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3,
     isEmpty: (id: string) => boolean = () => false): { id: string; distance: number } | null {
     const look = forward.clone().setY(0).normalize();
-    // Ruling R23: a guard `isEmpty` says has no key only wins when no guard in reach has one.
+    // Ruling R23: a guard `isEmpty` says was tried this shift only wins when no other guard is in reach.
     const best: Record<'full' | 'empty', { id: string; distance: number } | null> = { full: null, empty: null };
     for (const g of this.guards) {
       if (g.mode === 'pursuing' || g.mode === 'escorting') continue;

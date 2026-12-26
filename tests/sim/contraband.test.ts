@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getShiftSchedule, GUARD_KEY_ZONE_PERCENT, LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { getShiftSchedule, LOCAL_PLAYER_ID } from '../../src/sim/config';
 import {
   carriesContraband,
   CONTRABAND_TOOLS,
@@ -9,11 +9,10 @@ import {
   NO_CONTRABAND,
   penaltyStartingCash,
 } from '../../src/sim/contraband';
-import { guardKeyZones } from '../../src/sim/crime';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { TOOL_IDS, toolsOut } from '../../src/sim/equipment';
 import { advanceShiftLoan } from '../../src/sim/loanShark';
-import type { GameState, PlayerState, ToolId } from '../../src/sim/types';
+import type { GameState, GuardLoot, PlayerState, ToolId } from '../../src/sim/types';
 import { withTool } from './testHelpers';
 
 const playerId = LOCAL_PLAYER_ID;
@@ -22,8 +21,8 @@ const patch = (s: GameState, p: Partial<PlayerState>): GameState =>
   ({ ...s, players: { ...s.players, [playerId]: { ...me(s), ...p } } });
 const shift = (): GameState => ({ ...createInitialState(() => 0.5), phase: 'shift' });
 const hold = (s: GameState, tool: ToolId) => withTool(s, playerId, tool);
-const lift = (s: GameState, guardId = 'guard_0', success = true, witnessed?: boolean) =>
-  dispatch(s, { type: 'PICKPOCKET_GUARD', playerId, guardId, success, witnessed });
+const lift = (s: GameState, guardId = 'guard_0', loot: GuardLoot = 'keycard', witnessed?: boolean) =>
+  dispatch(s, { type: 'PICKPOCKET_GUARD', playerId, guardId, loot, witnessed });
 const caught = (s: GameState) =>
   dispatch(dispatch(s, { type: 'MARK_OUTFIT_WANTED', playerId }), { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId });
 const settle = (s: GameState) =>
@@ -41,10 +40,10 @@ const withKeys = (s: GameState, pocket: number[], locker: number[] = []): GameSt
 const storeTool = (s: GameState) => dispatch(s, { type: 'LOCKER_STORE', playerId, item: { kind: 'tool' } });
 const pending = (s: GameState) => me(s).penalty.pendingNextShift;
 
-describe('security room keys', () => {
+describe('Security Keycards', () => {
   it('a key is valid only in the shift it was lifted', () => {
     const start = createInitialState(() => 0.5);
-    expect(start.security).toEqual({ keysLifted: [] });
+    expect(start.security).toEqual({ guardsLifted: [] });
     expect(me(start).pockets.securityKeys).toEqual([]);
     expect(me(start).locker.securityKeys).toEqual([]);
     expect(me(start).penalty).toEqual({ pendingNextShift: false, activeThisShift: false });
@@ -69,32 +68,32 @@ describe('security room keys', () => {
     expect(hasValidSecurityKey(back, playerId)).toBe(false);
   });
 
-  it('each guard gives one key per shift, and again next shift', () => {
+  it('each guard gives one keycard per shift, and again next shift', () => {
     const one = lift(shift(), 'guard_0');
-    expect(one.security.keysLifted).toEqual(['guard_0']);
+    expect(one.security.guardsLifted).toEqual(['guard_0']);
     expect(lift(one, 'guard_0')).toBe(one);
-    expect(lift(one, 'guard_0', false)).toBe(one);
+    expect(lift(one, 'guard_0', 'bust')).toBe(one);
     const two = lift(one, 'guard_1');
-    expect(two.security.keysLifted).toEqual(['guard_0', 'guard_1']);
+    expect(two.security.guardsLifted).toEqual(['guard_0', 'guard_1']);
     expect(me(two).pockets.securityKeys).toEqual([{ shift: 1 }, { shift: 1 }]);
 
     const next = nextShift(clockOut(two));
-    expect(next.security).toEqual({ keysLifted: [] });
+    expect(next.security).toEqual({ guardsLifted: [] });
     const again = lift(startShift(next), 'guard_0');
-    expect(again.security.keysLifted).toEqual(['guard_0']);
+    expect(again.security.guardsLifted).toEqual(['guard_0']);
     expect(me(again).pockets.securityKeys).toEqual([{ shift: 2 }]);
-    expect(dispatch(again, { type: 'START_RUN' }, () => 0.5).security).toEqual({ keysLifted: [] });
+    expect(dispatch(again, { type: 'START_RUN' }, () => 0.5).security).toEqual({ guardsLifted: [] });
   });
 
-  it('a failed lift marks the outfit wanted and gives no key', () => {
+  it('a bust marks the outfit wanted, gives no keycard and spends the guard', () => {
     const state = shift();
-    const failed = lift(state, 'guard_0', false);
+    const failed = lift(state, 'guard_0', 'bust');
     expect(me(failed).wardrobe.wantedOutfitsThisShift).toEqual(['default']);
     expect(me(failed).pockets.securityKeys).toEqual([]);
-    expect(failed.security.keysLifted).toEqual([]);
+    expect(failed.security.guardsLifted).toEqual(['guard_0']);
 
     expect(me(lift(state)).wardrobe.wantedOutfitsThisShift).toEqual([]);
-    const seen = lift(state, 'guard_0', true, true);
+    const seen = lift(state, 'guard_0', 'keycard', true);
     expect(me(seen).wardrobe.wantedOutfitsThisShift).toEqual(['default']);
     expect(me(seen).pockets.securityKeys).toEqual([{ shift: 1 }]);
 
@@ -108,22 +107,10 @@ describe('security room keys', () => {
     ];
     for (const s of refused) {
       expect(lift(s)).toBe(s);
-      expect(lift(s, 'guard_0', false)).toBe(s);
+      expect(lift(s, 'guard_0', 'bust')).toBe(s);
     }
-    expect(dispatch(state, { type: 'PICKPOCKET_GUARD', playerId: 'nobody', guardId: 'guard_0', success: true }))
+    expect(dispatch(state, { type: 'PICKPOCKET_GUARD', playerId: 'nobody', guardId: 'guard_0', loot: 'keycard' }))
       .toBe(state);
-  });
-
-  it('guardKeyZones: one zone 3 % wide, no partial zone, wider with Sticky Fingers', () => {
-    expect(GUARD_KEY_ZONE_PERCENT).toBe(3);
-    for (const [level, width, speed] of [[0, 3, 140], [1, 3.75, 119], [2, 4.5, 98]]) {
-      const { zones, markerSpeed } = guardKeyZones(level);
-      expect(zones.map((z) => z.prize)).toEqual([0, 100, 0]);
-      expect(zones[0].end).toBeCloseTo(50 - width / 2);
-      expect(zones[1].end).toBeCloseTo(50 + width / 2);
-      expect(zones[2].end).toBe(100);
-      expect(markerSpeed).toBeCloseTo(speed);
-    }
   });
 });
 

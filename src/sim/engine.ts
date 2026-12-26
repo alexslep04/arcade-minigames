@@ -300,7 +300,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     scavenge,
     fence,
     purses,
-    security: { keysLifted: [] },
+    security: { guardsLifted: [] },
     dailyChallenge,
     upgrades: {
       ticket_printer: 0,
@@ -626,7 +626,7 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
       return applyWardrobe(state, action, rng);
 
     case 'PICKPOCKET_GUARD':
-      return applyGuardPickpocket(state, action);
+      return applyGuardPickpocket(state, action, rng);
 
     case 'PICKPOCKET_RESOLVE':
     case 'SECURITY_SHAKEDOWN_BEGIN':
@@ -1140,7 +1140,7 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
         scavenge,
         fence,
         purses,
-        security: { keysLifted: [] },
+        security: { guardsLifted: [] },
         dailyChallenge,
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),

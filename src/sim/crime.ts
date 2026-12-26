@@ -1,12 +1,12 @@
 import {
-  CUSTOMER_NPC_COUNT, GUARD_KEY_ZONE_PERCENT, MACHINE_SCORE_PROFILES, SHAKEDOWN_FAIL_CUT_RATE,
+  CUSTOMER_NPC_COUNT, GUARD_BAR_BUST_GAP_PERCENT, GUARD_BAR_ZONE_PERCENT, MACHINE_SCORE_PROFILES, SHAKEDOWN_FAIL_CUT_RATE,
   SHAKEDOWN_PASS_FEE_RATE, UPGRADES,
 } from './config';
 import { carriesContraband } from './contraband';
 import { returnAllTools } from './equipment';
 import { applyRecordScore, maxRunToMatch } from './records';
 import { markWanted } from './wardrobe';
-import type { Action, CustomerPurse, GameState, NpcPocket, PlayerState, PocketArea, Rng } from './types';
+import type { Action, CustomerPurse, GameState, GuardLoot, NpcPocket, PlayerState, PocketArea, Rng } from './types';
 
 export type { PocketArea } from './types';
 
@@ -75,15 +75,19 @@ export const PICKPOCKET_CENTER_PERCENT = 50;
 export const PICKPOCKET_BAND_PERCENT = 25;
 
 /** `end` is the zone's right edge in % of the track. */
-export interface PickpocketZone { end: number; prize: 0 | 25 | 50 | 100 }
+export interface PickpocketZone { end: number; prize: 0 | 25 | 50 }
 
-/** Track layout and marker speed (% of track per second) for one grab attempt. */
+/** The marker's speed (% of track per second); a guard's bar runs at the undistracted speed. */
+export function pickpocketMarkerSpeed(distracted: boolean, stickyFingersLevel: number): number {
+  return (distracted ? 90 : 140) * (UPGRADES.sticky_fingers.markerSpeedScaleByLevel[stickyFingersLevel] ?? 1);
+}
+
+/** Track layout and marker speed for one grab attempt on a customer. */
 export function pickpocketZones(
   distracted: boolean,
   stickyFingersLevel: number,
 ): { zones: PickpocketZone[]; markerSpeed: number } {
-  const { zoneScaleByLevel, markerSpeedScaleByLevel } = UPGRADES.sticky_fingers;
-  const scale = zoneScaleByLevel[stickyFingersLevel] ?? 1;
+  const scale = UPGRADES.sticky_fingers.zoneScaleByLevel[stickyFingersLevel] ?? 1;
   const center = (distracted ? 32 : 12) * scale;
   const band = 16 * scale;
   const left = 50 - center / 2;
@@ -96,22 +100,29 @@ export function pickpocketZones(
       { end: right + band, prize: PICKPOCKET_BAND_PERCENT },
       { end: 100, prize: 0 },
     ],
-    markerSpeed: (distracted ? 90 : 140) * (markerSpeedScaleByLevel[stickyFingersLevel] ?? 1),
+    markerSpeed: pickpocketMarkerSpeed(distracted, stickyFingersLevel),
   };
 }
 
-/** A guard's key: one small centred zone with no partial band (spec 3.3). */
-export function guardKeyZones(stickyFingersLevel: number): { zones: PickpocketZone[]; markerSpeed: number } {
-  const { zoneScaleByLevel, markerSpeedScaleByLevel } = UPGRADES.sticky_fingers;
-  const width = GUARD_KEY_ZONE_PERCENT * (zoneScaleByLevel[stickyFingersLevel] ?? 1);
-  return {
-    zones: [
-      { end: 50 - width / 2, prize: 0 },
-      { end: 50 + width / 2, prize: 100 },
-      { end: 100, prize: 0 },
-    ],
-    markerSpeed: 140 * (markerSpeedScaleByLevel[stickyFingersLevel] ?? 1),
-  };
+/** `end` is the zone's right edge in % of the track. */
+export interface GuardBarZone { end: number; loot: GuardLoot }
+
+/**
+ * V4 E3: a guard's one bar, `bust | radio | bust | keycard | bust | cash | bust`.
+ * Sticky Fingers widens the loot, the gaps stay, and the edge busts split the rest.
+ */
+export function guardBarZones(stickyLevel: number): GuardBarZone[] {
+  const scale = UPGRADES.sticky_fingers.zoneScaleByLevel[stickyLevel] ?? 1;
+  const radio = GUARD_BAR_ZONE_PERCENT.radio * scale;
+  const keycard = GUARD_BAR_ZONE_PERCENT.keycard * scale;
+  const cash = GUARD_BAR_ZONE_PERCENT.cash * scale;
+  const gap = GUARD_BAR_BUST_GAP_PERCENT;
+  const edge = (100 - radio - keycard - cash - 2 * gap) / 2;
+  const widths: [GuardLoot, number][] = [
+    ['bust', edge], ['radio', radio], ['bust', gap], ['keycard', keycard], ['bust', gap], ['cash', cash], ['bust', edge],
+  ];
+  let end = 0;
+  return widths.map(([loot, width]) => ({ end: end += width, loot }));
 }
 
 /** The corrupt guard's share of current cash, rounded down to a whole cent. */
@@ -178,7 +189,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
       cashCents: Math.max(0, player.cashCents - crime.stolenCashCents),
       // Contraband tools go back to their spots with the rest.
       staff: returnAllTools(player.staff),
-      // Carried wallets and keys are taken; plushies were won fairly.
+      // Carried wallets and keycards are taken; plushies were won fairly, and radios are no contraband.
       pockets: { ...player.pockets, wallets: [], securityKeys: [] },
       penalty: carriesContraband(player) ? { ...player.penalty, pendingNextShift: true } : player.penalty,
       wardrobe: { ...wardrobe, clawPaid: false },

@@ -1,6 +1,6 @@
 /**
  * The player's locker in the employee room: one tool plus any wallets,
- * plushies, disguises and security room keys, safe from a shakedown. Pure;
+ * plushies, disguises and Security Keycards, safe from a shakedown. Pure;
  * plugs into `dispatch` like crime.ts.
  */
 import { handsFullReason, TOOL_LABELS } from './equipment';

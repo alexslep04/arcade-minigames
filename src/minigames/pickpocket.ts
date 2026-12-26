@@ -1,16 +1,29 @@
 import type { SoundManager } from '../audio/sfx';
-import type { NpcPocket } from '../sim/types';
-import { guardKeyZones, pickpocketZones, type PickpocketZone } from '../sim/crime';
+import type { GuardLoot, NpcPocket } from '../sim/types';
+import { pickpocketMarkerSpeed, pickpocketZones, type GuardBarZone } from '../sim/crime';
 import type { MinigameController } from './types';
 
 /** Zones narrower than this (% of the track) cannot fit a label. */
 const MIN_LABEL_WIDTH_PERCENT = 12;
 /**
  * A press counts every zone the marker crossed in the last frame, up to this
- * long a frame: the guard's 3 % key zone is about 21 ms of travel, less than a
- * 30 fps frame, so sampling only where the frame ended would skip it.
+ * long a frame: the guard's 6 % keycard zone is about 43 ms of travel, less than
+ * one slow frame, so sampling only where the frame ended could skip it.
  */
 const PRESS_SWEEP_SECONDS = 1 / 20;
+
+/** What a press lands on: the % of a customer's pocket, or a guard bar's zone. */
+type LiftResult = number | GuardLoot;
+/** One zone of the track: `end` is its right edge in % of the track. */
+interface TrackZone { end: number; result: LiftResult; label: string; className: string }
+
+const LOOT_LABELS: Record<GuardLoot, string> = { bust: 'Busted', radio: 'Radio', keycard: 'Keycard', cash: 'Cash' };
+/** The guard bar's loot, left to right, as its legend lists it. */
+const LEGEND_LOOT: readonly GuardLoot[] = ['radio', 'keycard', 'cash'];
+/** Which zone a press across several takes; a customer's prizes rank by their size. */
+const LOOT_RANK: Record<GuardLoot, number> = { bust: 0, radio: 1, cash: 2, keycard: 3 };
+const rankOf = (result: LiftResult): number => (typeof result === 'number' ? result : LOOT_RANK[result]);
+const lootClass = (loot: GuardLoot): string => `pocket-zone--${loot}`;
 
 /** Where the marker is (0–100 %) at a point of its 200 % out-and-back travel. */
 function positionAt(travel: number): number {
@@ -34,30 +47,42 @@ function sweptSpan(from: number, to: number): [number, number] {
   return [lo, hi];
 }
 
-/** The best prize of any zone the span touches; a zero-width span is the zone it sits in. */
-function bestPrize(zones: readonly PickpocketZone[], [lo, hi]: [number, number]): number {
-  let best = 0;
+/** The best result of any zone the span touches; a zero-width span is the zone it sits in. */
+function bestResult(zones: readonly TrackZone[], [lo, hi]: [number, number]): LiftResult {
+  // Every track starts with a bust.
+  let best = zones[0].result;
   let start = 0;
-  for (const { end, prize } of zones) {
-    if (start <= hi && lo < end) best = Math.max(best, prize);
+  for (const { end, result } of zones) {
+    if (start <= hi && lo < end && rankOf(result) > rankOf(best)) best = result;
     start = end;
   }
   return best;
 }
 
 interface Options {
-  /** A customer's pocket, or a guard's security room key (V3C2 §3.3). */
-  target: { kind: 'customer'; pocket: NpcPocket; distracted: boolean } | { kind: 'guard' };
+  /** A customer's pocket, or a guard's one bar of loot (V4 E3). */
+  target: { kind: 'customer'; pocket: NpcPocket; distracted: boolean } | { kind: 'guard'; zones: GuardBarZone[] };
   stickyFingersLevel: number;
   /** Multiplies the marker's speed (Steady Cola); 1 by default. */
   markerSpeedScale?: number;
 }
 
 function titleOf(target: Options['target']): string {
-  if (target.kind === 'guard') return 'Security Room Key';
+  if (target.kind === 'guard') return 'Security Guard';
   const { pocket, distracted } = target;
   const loot = pocket.kind === 'cash' ? '$' + (pocket.amount / 100).toFixed(2) : pocket.amount + ' tickets';
   return loot + (distracted ? ' (Distracted)' : '');
+}
+
+function trackZones(target: Options['target'], stickyFingersLevel: number): TrackZone[] {
+  if (target.kind === 'guard') {
+    return target.zones.map(({ end, loot }) => (
+      { end, result: loot, label: LOOT_LABELS[loot], className: lootClass(loot) }
+    ));
+  }
+  return pickpocketZones(target.distracted, stickyFingersLevel).zones.map(({ end, prize }) => (
+    { end, result: prize, label: prize ? prize + '%' : 'Busted', className: '' }
+  ));
 }
 
 export class PickpocketMinigame implements MinigameController {
@@ -68,18 +93,19 @@ export class PickpocketMinigame implements MinigameController {
   /** What the marker covered in the last frame: a press resolves against it. */
   private swept: [number, number] = [0, 0];
   private zone = 0;
-  private readonly layout;
+  private readonly zones: TrackZone[];
+  private readonly markerSpeed: number;
 
   constructor(
     private readonly sound: SoundManager,
     private readonly options: Options,
-    private readonly finish: (percent: number | null) => void,
+    /** The customer's prize %, the guard's loot, or null on Esc. */
+    private readonly finish: (result: LiftResult | null) => void,
   ) {
     const { target, stickyFingersLevel, markerSpeedScale = 1 } = options;
-    const layout = target.kind === 'guard'
-      ? guardKeyZones(stickyFingersLevel)
-      : pickpocketZones(target.distracted, stickyFingersLevel);
-    this.layout = { ...layout, markerSpeed: layout.markerSpeed * markerSpeedScale };
+    this.zones = trackZones(target, stickyFingersLevel);
+    const distracted = target.kind === 'customer' && target.distracted;
+    this.markerSpeed = pickpocketMarkerSpeed(distracted, stickyFingersLevel) * markerSpeedScale;
   }
 
   mount(container: HTMLElement) {
@@ -94,11 +120,12 @@ export class PickpocketMinigame implements MinigameController {
     const track = doc.createElement('div');
     track.className = 'pocket-track';
     let start = 0;
-    for (const { end, prize } of this.layout.zones) {
+    for (const { end, label, className } of this.zones) {
       const zone = doc.createElement('span');
+      zone.className = className;
       const width = end - start;
       zone.style.width = width + '%';
-      if (width >= MIN_LABEL_WIDTH_PERCENT) zone.textContent = prize ? prize + '%' : 'Busted';
+      if (width >= MIN_LABEL_WIDTH_PERCENT) zone.textContent = label;
       track.append(zone);
       start = end;
     }
@@ -106,7 +133,9 @@ export class PickpocketMinigame implements MinigameController {
     track.append(this.marker);
     const hint = doc.createElement('span');
     hint.textContent = 'SPACE to grab / ESC to cancel';
-    panel.append(title, track, hint);
+    panel.append(title, track);
+    if (this.options.target.kind === 'guard') panel.append(this.legend(doc));
+    panel.append(hint);
     root.append(panel);
     container.append(root);
     this.travel = 0;
@@ -115,15 +144,33 @@ export class PickpocketMinigame implements MinigameController {
     doc.defaultView?.addEventListener('keydown', this.down);
   }
 
+  /** Names the loot zones by colour: most are too narrow to hold a label. */
+  private legend(doc: Document): HTMLElement {
+    const legend = doc.createElement('div');
+    legend.className = 'pocket-legend';
+    LEGEND_LOOT.forEach((loot, i) => {
+      if (i > 0) {
+        const dot = doc.createElement('span');
+        dot.textContent = ' · ';
+        legend.append(dot);
+      }
+      const name = doc.createElement('b');
+      name.className = lootClass(loot);
+      name.textContent = LOOT_LABELS[loot];
+      legend.append(name);
+    });
+    return legend;
+  }
+
   update(dt: number) {
     if (!this.marker) return;
-    const step = dt * this.layout.markerSpeed;
+    const step = dt * this.markerSpeed;
     const end = this.travel + step;
-    this.swept = sweptSpan(end - Math.min(step, PRESS_SWEEP_SECONDS * this.layout.markerSpeed), end);
+    this.swept = sweptSpan(end - Math.min(step, PRESS_SWEEP_SECONDS * this.markerSpeed), end);
     this.travel = end % 200;
     this.position = positionAt(this.travel);
     this.marker.style.left = this.position + '%';
-    const zone = this.layout.zones.findIndex(({ end }) => this.position < end);
+    const zone = this.zones.findIndex(({ end }) => this.position < end);
     if (zone >= 0 && zone !== this.zone) {
       this.zone = zone;
       this.sound.playLiftTick();
@@ -134,11 +181,11 @@ export class PickpocketMinigame implements MinigameController {
     if (!this.root || event.repeat || event.code !== 'Space') return;
     event.preventDefault();
     // Frame-rate independent: any zone the marker crossed since the last frame counts.
-    const prize = bestPrize(this.layout.zones, this.swept);
-    if (prize > 0) this.sound.playCoinInsert();
+    const result = bestResult(this.zones, this.swept);
+    if (rankOf(result) > 0) this.sound.playCoinInsert();
     else this.sound.playFumble();
     this.unmount();
-    this.finish(prize);
+    this.finish(result);
   };
 
   handleEscape() {

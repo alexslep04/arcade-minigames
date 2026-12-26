@@ -91,9 +91,15 @@ export const FENCE_DISGUISE_STOCK_SIZE = 3;
 export const FENCE_REFUSAL = "Not now — you're hot.";
 /** Roaming customers `customer_0` … `customer_29`; each carries a purse per shift. */
 export const CUSTOMER_NPC_COUNT = 30;
-/** Spec 3.3: a guard's key zone, a quarter of the customer centre zone (12 %), before Sticky Fingers. */
-export const GUARD_KEY_ZONE_PERCENT = 3;
-/** What Dez pays for a security room key, valid this shift or expired. */
+/** V4 E3: the guard bar's loot zones (% of the track), before Sticky Fingers. */
+export const GUARD_BAR_ZONE_PERCENT = { radio: 8, keycard: 6, cash: 8 } as const;
+/** The bust gap between two loot zones; Sticky Fingers never shrinks it. */
+export const GUARD_BAR_BUST_GAP_PERCENT = 6;
+/** Whole dollars lifted from a guard's cash zone. */
+export const GUARD_CASH_DOLLARS = [3, 12] as const;
+/** What Dez pays for a guard's radio. */
+export const RADIO_PRICE_CENTS = 800;
+/** What Dez pays for a Security Keycard, valid this shift or expired. */
 export const KEY_PRICE_VALID_CENTS = 200;
 export const KEY_PRICE_EXPIRED_CENTS = 100;
 export const CLAW_MACHINE_TICKET_COST = 150;

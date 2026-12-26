@@ -62,7 +62,7 @@ export function nearSecurityRoom(p: Point): boolean {
     Math.hypot(p.x - SECURITY_DOORWAY.x, p.z - SECURITY_DOORWAY.z) <= NEAR_DOORWAY_M;
 }
 
-/** The player opens the closed door with a key valid this shift, or from the inside. */
+/** The player opens the closed door with a keycard valid this shift, or from the inside. */
 export function securityDoorUnlocked(state: GameState, playerId: PlayerId, playerPos: Point): boolean {
   return hasValidSecurityKey(state, playerId) || isInSecurityRoom(playerPos);
 }

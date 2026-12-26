@@ -426,10 +426,13 @@ export interface Wallet {
   cashCents: number;
 }
 
-/** Spec 3.3: lifted from a guard; it opens the security door only in `shift`. */
+/** A Security Keycard, lifted from a guard: it opens the security door only in `shift`. */
 export interface SecurityKey {
   shift: number;
 }
+
+/** V4 E3: the guard bar's zones: what a lift on a guard takes, or a bust. */
+export type GuardLoot = 'bust' | 'radio' | 'keycard' | 'cash';
 
 export type LockerItem =
   | { kind: 'tool' }
@@ -441,7 +444,7 @@ export type LockerItem =
 export interface PlayerState {
   staff: StaffState;
   /** Small items, kept across shifts until a new run; they never fill your hands. */
-  pockets: { wallets: Wallet[]; plushies: number; securityKeys: SecurityKey[] };
+  pockets: { wallets: Wallet[]; plushies: number; securityKeys: SecurityKey[]; radios: number };
   /**
    * The employee room locker: kept like pockets, and a shakedown never touches it.
    * `disguises` is always a subset of `wardrobe.unlocked` (still "owned").
@@ -545,8 +548,8 @@ export interface GameState {
   };
   /** Index i belongs to `customer_${i}`; re-rolled every shift. */
   purses: CustomerPurse[];
-  /** Guard ids whose key was lifted this shift; reset every shift with no roll. */
-  security: { keysLifted: string[] };
+  /** Guard ids a lift was tried on this shift, busts included; reset every shift with no roll. */
+  security: { guardsLifted: string[] };
   dailyChallenge: DailyChallenge;
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
@@ -574,8 +577,8 @@ export type Action =
       percent: number;
       witnessed?: boolean;
     }
-  /** `success` is the minigame's result; the world starts the shakedown on a failure. */
-  | { type: 'PICKPOCKET_GUARD'; playerId: PlayerId; guardId: string; success: boolean; witnessed?: boolean }
+  /** `loot` is the zone the press landed on; the world starts the shakedown on a bust. */
+  | { type: 'PICKPOCKET_GUARD'; playerId: PlayerId; guardId: string; loot: GuardLoot; witnessed?: boolean }
   | { type: 'SECURITY_SHAKEDOWN_BEGIN'; playerId: PlayerId }
   | {
       type: 'SECURITY_SHAKEDOWN_RESOLVE';
@@ -603,7 +606,11 @@ export type Action =
   | {
       type: 'FENCE_SELL';
       playerId: PlayerId;
-      item: { kind: 'wallet'; walletId: string } | { kind: 'plushie' } | { kind: 'key'; shift: number };
+      item:
+        | { kind: 'wallet'; walletId: string }
+        | { kind: 'plushie' }
+        | { kind: 'key'; shift: number }
+        | { kind: 'radio' };
       guardSees: boolean;
     }
   | {
