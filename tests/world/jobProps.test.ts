@@ -114,7 +114,7 @@ describe('trash bin, soap dispenser and toilet props (V4B)', () => {
     const props = new JobProps(scene, interactables);
     new ScavengeProps(scene, interactables).sync({
       ...shift(),
-      scavenge: { spots: SCAVENGE_SPOTS.map((_, spot) => ({ spot, find: { kind: 'coins', cents: 50 }, found: false })) },
+      scavenge: { spots: SCAVENGE_SPOTS.map((_, spot) => ({ spot, find: { kind: 'cash', cents: 50 }, found: false })) },
     });
     const body = (i: number) =>
       scene.getObjectByName(`soap_dispenser_${i}`)!.getObjectByName('soap_bottle') as THREE.Mesh;
@@ -165,7 +165,7 @@ describe('trash bin, soap dispenser and toilet props (V4B)', () => {
     const props = new JobProps(scene, interactables);
     const state: GameState = {
       ...EVERY_TARGET,
-      scavenge: { spots: [10, 23].map((spot) => ({ spot, find: { kind: 'coins', cents: 50 }, found: false })) },
+      scavenge: { spots: [10, 23].map((spot) => ({ spot, find: { kind: 'cash', cents: 50 }, found: false })) },
     };
     new ScavengeProps(scene, interactables).sync(state);
     const solids = staticBoxes.filter((b) => b.y + b.hy > 0.1 && b.y - b.hy < 1.8);

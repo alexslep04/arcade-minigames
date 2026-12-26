@@ -501,7 +501,7 @@ describe('the casino restroom (V4E)', () => {
     props.sync({
       ...createInitialState(() => 0.5),
       phase: 'shift',
-      scavenge: { spots: [{ spot: 24, find: { kind: 'coins', cents: 50 }, found: false }] },
+      scavenge: { spots: [{ spot: 24, find: { kind: 'cash', cents: 50 }, found: false }] },
     });
     expect(registered('scavenge_24').getWorldPosition(new THREE.Vector3()).toArray()).toEqual([29.7, 0.92, -4.3]);
     props.dispose();

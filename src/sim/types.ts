@@ -418,7 +418,7 @@ export interface ShiftJobsState {
 export type ScavengeZone = 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'restroom' | 'casino';
 
 export type Find =
-  | { kind: 'coins' | 'bill'; cents: number }
+  | { kind: 'cash'; cents: number }
   | { kind: 'tickets'; tickets: number }
   | { kind: 'wallet'; walletId: string; cashCents: number };
 

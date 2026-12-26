@@ -78,11 +78,9 @@ export const SCAVENGE_SPOT_ZONES: readonly ScavengeZone[] = [
 export const ACTIVE_SPOTS_PER_SHIFT = 8;
 export const GLINT_RANGE_METERS = 6;
 export const SEARCH_HOLD_SECONDS = 1;
-export const FIND_WEIGHTS = { coins: 45, bill: 15, tickets: 35 } as const;
-export const COIN_FIND_CENTS = [25, 150] as const;
-/** Whole dollars only. */
-export const BILL_FIND_CENTS = [100, 500] as const;
-export const TICKET_FIND_RANGE = [10, 60] as const;
+export const FIND_WEIGHTS = { cash: 60, tickets: 35 } as const;
+export const CASH_FIND_CENTS = [50, 150] as const;
+export const TICKET_FIND_RANGE = [50, 300] as const;
 /** Every shift hides one wallet; this is the chance of a second. */
 export const SECOND_WALLET_CHANCE = 0.5;
 export const WALLET_CASH_CENTS = [400, 1000] as const;
