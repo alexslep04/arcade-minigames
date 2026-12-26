@@ -121,8 +121,11 @@ export const ELECTRICAL_CAMERA_PANEL: ElectricalPanelSpot = {
   id: 'electrical_camera_panel', x: -27.6, z: -29.175, w: 0.8, d: 0.25, h: 1.2, y: 0.9,
   stand: { x: -27.6, z: -28.2, yaw: Math.PI },
 };
-/** Where the electrical room's camera hangs: high enough to see both panel stands over the open door's leaf. */
-export const ELECTRICAL_CAMERA_MOUNT = { x: -26.65, y: 2.9, z: -26.05, yaw: -2.557, pitch: -0.471 } as const;
+/**
+ * Where the electrical room's camera hangs: on the partition, just past the tip of the open door's
+ * leaf, so that nobody at either panel is hidden behind it.
+ */
+export const ELECTRICAL_CAMERA_MOUNT = { x: -26.65, y: 2.9, z: -27.1, yaw: -2.2, pitch: -0.66 } as const;
 
 /** The wing's lights, a glowing ceiling panel over each. */
 export const WING_LIGHTS = [

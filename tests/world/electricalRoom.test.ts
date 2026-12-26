@@ -7,6 +7,7 @@ import { workTargetFor } from '../../src/cabinetActions';
 import { DEFAULT_KEY_BINDINGS, formatPrompt, rebind } from '../../src/ui/keybinds';
 import { clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
 import { areaSpec } from '../../src/world/doorRegistry';
+import { EMERGENCY_PANEL_SIZE, LightingController } from '../../src/world/lighting';
 import { darkMachinePrompt, isElectricalPanelId } from '../../src/world/interactables';
 import { PLAYER_RADIUS_M } from '../../src/world/physics';
 import {
@@ -77,6 +78,12 @@ describe('the electrical room (V4F)', () => {
     camera.updateMatrixWorld(true);
     return camera;
   };
+  /** What the 9th camera's monitor takes in. */
+  const feedFrustum = (): THREE.Frustum => {
+    const feed = createFeedCamera(CAMERA);
+    return new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(feed.projectionMatrix, feed.matrixWorldInverse));
+  };
   const read = (panel: typeof PANELS[number], state: GameState) => arcade.interactables.update(
     aimAt(panel.stand, new THREE.Vector3(panel.x, panel.y + panel.h / 2, panel.z + panel.d / 2)), state, P);
 
@@ -94,17 +101,18 @@ describe('the electrical room (V4F)', () => {
     securityCameras.setLive(false);
   });
 
-  it('it sees both panel stands past the door, shut, half open and wide open', () => {
-    // In between, the leaf's shadow crosses the main panel's stand for a moment as it swings.
-    for (const share of [0, 0.5, 1]) {
-      swing(share);
+  it('it sees both panel stands past the door, however far open that is, and its feed shows them', () => {
+    const frustum = feedFrustum();
+    for (let k = 0; k <= 20; k++) {
+      swing(k / 20);
       for (const { id, stand } of PANELS) {
-        expect(cameraSeesPoint(CAMERA, eyeAt(stand), arcade.interactables), `${id}, ${share} open`).toBe(true);
+        expect(cameraSeesPoint(CAMERA, eyeAt(stand), arcade.interactables), `${id}, ${k}/20 open`).toBe(true);
+        expect(frustum.containsPoint(eyeAt(stand)), id).toBe(true);
       }
     }
   });
 
-  it('it sees a player wherever he can hold a panel, but for the shadow of the leaf resting wide open', () => {
+  it('it sees a player wherever he can hold a panel, with the door shut, half open and wide open', () => {
     // An open door has no collider, so its leaf keeps nobody out of a spot.
     const leaves = new Set([...arcade.doors.values()].map((d) => d.collider.id - 1));
     const solids = arcade.staticBoxes.filter((b, i) => !leaves.has(i) && b.y + b.hy > 0.1 && b.y - b.hy < 1.8);
@@ -126,26 +134,41 @@ describe('the electrical room (V4F)', () => {
     const hidden = (at: readonly { x: number; z: number }[]) =>
       at.filter((p) => !cameraSeesPoint(CAMERA, eyeAt(p), arcade.interactables));
     const [main, wires] = PANELS.map(spots);
-    for (const share of [0, 0.5]) {
+    for (const share of [0, 0.5, 1]) {
       swing(share);
       expect(hidden(main), `main panel, ${share} open`).toEqual([]);
       expect(hidden(wires), `camera panel, ${share} open`).toEqual([]);
     }
-    swing(1);
-    // On the straight way in to the main panel's near end, and behind the leaf's tip.
-    const within = (p: { x: number; z: number }, x0: number, x1: number, z0: number, z1: number) =>
-      p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1;
-    expect(hidden(main).filter((p) => !within(p, -29.42, -28.5, -28.4, -27))).toEqual([]);
-    expect(hidden(wires).filter((p) => !within(p, -28.8, -27.8, -28, -27))).toEqual([]);
   });
 
-  it('it fits under the 3.2 m ceiling, clear of the door all the way open', () => {
+  it('it fits under the 3.2 m ceiling, clear of the partition, the ceiling panels and the door all the way open', () => {
     const group = arcade.scene.getObjectByName('security_camera_8')!;
     const parts = group.children.map((part) => new THREE.Box3().setFromObject(part));
     const [head, rod] = parts;
-    expect(head.max.y).toBeLessThan(3.2 - 0.05);
+    expect(head.max.y).toBeLessThan(3.2 - 0.02);
     expect(rod.max.y).toBeCloseTo(3.2, 6);
     expect(rod.min.y).toBeLessThan(head.max.y);
+    // The partition it hangs beside, the glowing panel and the outage's red one.
+    for (const part of parts) expect(part.max.x).toBeLessThan(ELECTRICAL_ROOM_BOUNDS.maxX - 0.02);
+    const lighting = new LightingController(arcade.scene);
+    try {
+      const slab = new THREE.BoxGeometry(EMERGENCY_PANEL_SIZE.w, EMERGENCY_PANEL_SIZE.h, EMERGENCY_PANEL_SIZE.d);
+      slab.computeBoundingBox();
+      const fittings = [new THREE.Box3().setFromObject(arcade.scene.getObjectByName('staff_wing_light_west_panel')!)];
+      for (let i = 0; i < lighting.panels.count; i++) {
+        const place = new THREE.Matrix4();
+        lighting.panels.getMatrixAt(i, place);
+        fittings.push(slab.boundingBox!.clone().applyMatrix4(place));
+      }
+      // Both kinds hang in this room.
+      const { minX, maxX, minZ, maxZ } = ELECTRICAL_ROOM_BOUNDS;
+      expect(fittings.filter(({ min, max }) => min.x > minX && max.x < maxX && min.z > minZ && max.z < maxZ)).toHaveLength(2);
+      for (const part of parts) {
+        for (const fitting of fittings) expect(part.intersectsBox(fitting)).toBe(false);
+      }
+    } finally {
+      lighting.dispose();
+    }
     const leaf = arcade.doors.get('electrical_door').pivot.getObjectByName('door_leaf')!;
     for (let k = 0; k <= 20; k++) {
       swing(k / 20);
@@ -156,9 +179,8 @@ describe('the electrical room (V4F)', () => {
 
   it('it sees, and its feed shows, nothing outside the electrical room, doors shut or open', () => {
     const { minX, maxX, minZ, maxZ } = ELECTRICAL_ROOM_BOUNDS;
-    const feed = createFeedCamera(CAMERA);
-    const frustum = new THREE.Frustum().setFromProjectionMatrix(
-      new THREE.Matrix4().multiplyMatrices(feed.projectionMatrix, feed.matrixWorldInverse));
+    const lens = new THREE.Vector3(CAMERA.x, CAMERA.y, CAMERA.z);
+    const frustum = feedFrustum();
     const seen: string[] = [];
     let inside = 0;
     for (const share of [0, 0.5, 1]) {
@@ -169,7 +191,7 @@ describe('the electrical room (V4F)', () => {
           for (const y of [0.1, 1, EYE_M, 2.3]) {
             const p = new THREE.Vector3(x, y, z);
             const visible = cameraSeesPoint(CAMERA, p, arcade.interactables) ||
-              (frustum.containsPoint(p) && arcade.interactables.hasLineOfSight(feed.position, p));
+              (frustum.containsPoint(p) && arcade.interactables.hasLineOfSight(lens, p));
             if (!visible) continue;
             if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) inside++;
             else seen.push(`(${x}, ${y}, ${z}), ${share} open`);

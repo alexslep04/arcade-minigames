@@ -50,7 +50,7 @@ export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // The casino's north-east corner and south-west corner, across the tables.
   { id: 'camera_casino_north', zone: 'casino', x: 28.6, y: 4.2, z: -16.6, yaw: -0.622, pitch: -0.255 },
   { id: 'camera_casino_south', zone: 'casino', x: 17.6, y: 4.2, z: 16.6, yaw: 2.598, pitch: -0.268 },
-  // By the door, its back to it, over both panels.
+  // On the East wall, past the open door's leaf, over both panels.
   { id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
 ];
 

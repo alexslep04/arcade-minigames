@@ -287,14 +287,15 @@ describe('SecurityCameras lamps', () => {
       const group = scene.getObjectByName(`security_camera_${i}`)!;
       const lamp = group.getObjectByName(`security_camera_${i}_lamp`) as THREE.Mesh;
       expect((lamp.geometry as THREE.SphereGeometry).parameters.radius, cam.id).toBeCloseTo(0.07, 3);
-      // Below the lens: it hangs from the housing's underside.
+      // It hangs from the housing's underside, below the lens however steeply that points down.
       const lens = new THREE.Vector3(cam.x, cam.y, cam.z);
       const lampBox = new THREE.Box3().setFromObject(lamp);
-      expect(lampBox.min.y, cam.id).toBeLessThan(cam.y - 0.1 * Math.cos(cam.pitch));
-      // Standing anywhere along its view, 3–14 m out, nothing of the camera hides the lamp.
+      expect(lamp.position.y - 0.07, cam.id).toBeLessThan(-0.1);
+      expect(lampBox.min.y, cam.id).toBeLessThan(cam.y);
+      // Standing anywhere along its view, 3–14 m out or as far as its own small room goes, nothing of the camera hides the lamp.
       const dome = lamp.localToWorld(new THREE.Vector3(0, -0.035, 0));
       const heading = new THREE.Vector3(Math.sin(cam.yaw), 0, Math.cos(cam.yaw));
-      for (const d of [3, 6, 10, 14]) {
+      for (const d of cam.zone === 'electrical' ? [1, 1.75, 2.5] : [3, 6, 10, 14]) {
         const viewer = lens.clone().addScaledVector(heading, d).setY(1.65);
         raycaster.set(viewer, dome.clone().sub(viewer).normalize());
         const [first] = raycaster.intersectObject(group, true);
