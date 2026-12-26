@@ -12,7 +12,7 @@ import {
   type SteerState,
   type XZ,
 } from './crowd';
-import { areaAt, isInStaffArea, type SearchArea, type SearchPoint } from './doorRegistry';
+import { areaAt, doorChokepoints, isInStaffArea, type SearchArea, type SearchPoint } from './doorRegistry';
 import {
   AREA_POINT_LOOK_SECONDS,
   GUARD_AREA_SEARCH_SECONDS,
@@ -51,6 +51,10 @@ export const GUARD_DOOR_AVOID_SECONDS = 5;
  * rather than at a far nav node whose edge happens to cross the doorway.
  */
 const GUARD_DOOR_LOOKAHEAD_M = 1.0;
+/** This near the nav edge through a doorway, a guard walks straight on instead of joining it first. */
+const GUARD_DOOR_LINE_M = 0.3;
+/** Every doorway but the stalls'. */
+const DOORWAYS = doorChokepoints();
 /** Guards on duty: four in shifts 1-4, five from shift 5. */
 export const guardCount = (shift: number): number => shift >= 5 ? 5 : 4;
 /**
@@ -139,6 +143,14 @@ function distance(a: WaypointXZ, b: WaypointXZ) {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
 
+/** The point of the leg from `a` to `b` nearest to `p`. */
+function nearestOnLeg(p: WaypointXZ, a: WaypointXZ, b: WaypointXZ): WaypointXZ {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+  return { x: a.x + dx * t, z: a.z + dz * t };
+}
+
 /**
  * Ruling R21: the security room's nodes (53–55: before its door, just inside,
  * the desk) are never a patrol destination. Only a desk visit, or a pursuit or
@@ -151,7 +163,7 @@ function isSecurityRoomNode(node: WaypointXZ) {
 /** Pursuit and investigation: the modes that answer a sighting or a report. */
 const isHunting = (g: Guard) => g.mode === 'pursuing' || g.mode === 'investigating';
 
-/** Modes `investigateAt` may call on. */
+/** Modes `investigateAt` may call on. The tail is free too while an alert or a lost pursuit has him investigating. */
 const isFree = (g: Guard) => g.mode === 'patrolling' || g.mode === 'investigating' || g.mode === 'visiting';
 
 /** He stands on the point, not just near it. */
@@ -617,7 +629,9 @@ export class SecurityGuardManager {
       ? heading : this.preferClear(byDistance(g), i => [g, this.graph[i]], g);
     if (start === undefined) return this.wayOut(g);
     if (goal && distance(g, this.graph[start]) > .001 &&
-        this.world.canWalk(this.graph[start], goal)) return [this.graph[start]];
+        this.world.canWalk(this.graph[start], goal)) {
+      return this.joinDoorLine(g, [this.graph[start], goal]) ?? [this.graph[start]];
+    }
     const parent = new Map<number, number>([[start, -1]]);
     for (const current of parent.keys()) {
       for (const next of this.graph[current].neighbors ?? []) {
@@ -636,12 +650,29 @@ export class SecurityGuardManager {
     if (end === undefined) return [];
     const path: number[] = [];
     for (let i = end; i !== -1; i = parent.get(i)!) path.unshift(i);
-    if (distance(g, this.graph[start]) < .001) path.shift();
     // Skip leading nodes when a later one is directly walkable from here.
-    for (let k = path.length - 1; k > 0; k--) {
-      if (this.world.canWalk(g, this.graph[path[k]])) return path.slice(k).map(i => this.graph[i]);
-    }
-    return path.map(i => this.graph[i]);
+    let first = path.length - 1;
+    while (first > 0 && !this.world.canWalk(g, this.graph[path[first]])) first--;
+    const nodes = path.slice(first).map(i => this.graph[i]);
+    const joined = this.joinDoorLine(g, nodes);
+    if (joined) return joined;
+    if (distance(g, nodes[0]) < .001) nodes.shift();
+    return nodes;
+  }
+
+  /**
+   * The route from the first doorway on, if he can walk straight to the edge through it: from
+   * the nearest point of that edge, not from the node at its near end, which may be behind him.
+   */
+  private joinDoorLine(g: Guard, nodes: readonly WaypointXZ[]): WaypointXZ[] | null {
+    const k = nodes.findIndex((a, i) => i + 1 < nodes.length &&
+      DOORWAYS.some(door => distance(door, nearestOnLeg(door, a, nodes[i + 1])) <= GUARD_DOOR_LINE_M));
+    if (k < 0) return null;
+    const b = nodes[k + 1];
+    const join = nearestOnLeg(g, nodes[k], b);
+    if (!this.world.canWalk(g, join)) return null;
+    const onLine = distance(g, join) <= GUARD_DOOR_LINE_M && this.canWalk(g, b, g);
+    return onLine ? nodes.slice(k + 1) : [join, ...nodes.slice(k + 1)];
   }
 
   /**
@@ -679,13 +710,16 @@ export class SecurityGuardManager {
     let direct = goal !== null && this.canWalk(g, goal, g);
     g.retry -= dt;
     if (goal && direct && !this.world.canWalk(g, goal)) {
-      // A shut door on the way: by the nodes on either side of it, if there are any.
-      if (!g.path.length || !g.pathGoal || distance(goal, g.pathGoal) > 1) g.path = this.route(g, goal);
-      const last = g.path[g.path.length - 1];
-      if (last && this.world.canWalk(last, goal)) {
+      // A shut door on the way: by the nodes on either side of it, if there are any. Else
+      // straight at it, and no new plan for a while.
+      if (g.path.length ? !g.pathGoal || distance(goal, g.pathGoal) > 1 : g.retry <= 0) {
+        const path = this.route(g, goal);
+        const last = path[path.length - 1];
+        g.path = last && this.world.canWalk(last, goal) ? path : [];
         g.pathGoal = { x: goal.x, z: goal.z };
-        direct = false;
+        g.retry = g.path.length ? 0 : .3;
       }
+      direct = !g.path.length;
     }
     if (direct) {
       g.path = [];
@@ -750,6 +784,9 @@ export class SecurityGuardManager {
     const probe = { x: g.x + (next.x - g.x) * reach, z: g.z + (next.z - g.z) * reach };
     const blocking = this.world.blockingDoors(g, probe).filter(id => this.passes(id, g));
     if (!blocking.length) {
+      // The leaf he opened is still swinging farther along: clear enough to walk on, but the
+      // door stays his until the whole leg is clear, or he would plan round it and turn back.
+      if (g.doorsOpened.size && this.world.blockingDoors(g, next).some(id => g.doorsOpened.has(id))) return false;
       g.doorWait = 0;
       g.doorsOpened.clear();
       g.doorFirstOpen = null;

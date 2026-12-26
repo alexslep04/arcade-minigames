@@ -1784,6 +1784,20 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
     expect(guards.investigateAt({ x: 0, z: 0 }, 0)).toEqual([]);
   });
 
+  it('the tail is free for investigateAt while a report has him investigating', async () => {
+    const { guards } = await setup();
+    guards.reset(1, { tail: true });
+    const tail = guards.getAgents().find(g => g.id === TAIL_GUARD_ID)!;
+    Object.assign(tail, { x: 0, z: -20 }); // away from the rest
+    expect(guards.investigateAt(tail, 9)).not.toContain(TAIL_GUARD_ID);
+    guards.alert({ x: 0, z: 5 });
+    expect(tail.mode).toBe('investigating');
+    expect(guards.investigateAt(tail, 1)).toEqual([TAIL_GUARD_ID]);
+    // Afterwards he follows the player again.
+    for (let i = 0; i < 200; i++) guards.update(.05, HIDDEN, false);
+    expect(tail.mode).toBe('tailing');
+  });
+
   it('a desk visit cut short by investigateAt frees the desk for the next visit', async () => {
     const { guards } = await setup();
     guards.setSecurityDesk({ x: 3, z: 25, yaw: 0 });
@@ -1798,6 +1812,46 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
     expect(guards.getAgents().some(g => g.mode === 'visiting' || g.mode === 'monitoring')).toBe(false);
     for (let t = 0; t < 40 && !guards.isMonitoring(); t += .1) guards.update(.1, eye(-50), false);
     expect(guards.isMonitoring()).toBe(true);
+  });
+
+  /** A wall-wide shut door at z = 3 that never opens, between the guard at the origin and whatever is past it. */
+  async function shutDoor(nodes: { x: number; z: number; neighbors: number[] }[]) {
+    const world = new InteractableManager();
+    const door = new THREE.Mesh(new THREE.BoxGeometry(40, 3, .1));
+    door.position.set(0, 1.5, 3);
+    world.register('restroom_door', door);
+    const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, world, vi.fn(), undefined,
+      { canOpen: isGuardOpenableDoor, isOpen: () => false, open: () => {} }, () => 0);
+    parkOthers(guards);
+    const guard = guards.getAgents()[0];
+    Object.assign(guard, { x: 0, z: 0 });
+    return { guards, guard, world, route: vi.spyOn(guards as unknown as { route: (g: unknown) => unknown }, 'route') };
+  }
+
+  it('at a shut door, a goal that keeps moving gets a new route', async () => {
+    const { guards, guard, world } = await shutDoor([
+      { x: 0, z: 0, neighbors: [1] }, { x: 0, z: 6, neighbors: [0, 2] }, { x: 8, z: 6, neighbors: [1] },
+    ]);
+    // Hides the goal's end from the node past the door, but not from him.
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(.1, 3, 2.4));
+    screen.position.set(4, 1.5, 8);
+    world.registerOccluder(screen);
+    guards.investigateAt({ x: 0, z: 8 }, 1);
+    for (let i = 0; i < 32; i++) {
+      guards.update(DT, HIDDEN, false);
+      guard.lastKnownPlayerPos!.x += .25;
+    }
+    expect(guard.path[guard.path.length - 1]).toMatchObject({ x: 8, z: 6 });
+  });
+
+  it('at a shut door with no node past it, he does not plan every frame', async () => {
+    const { guards, guard, route } = await shutDoor([{ x: 0, z: 0, neighbors: [1] }, { x: -4, z: 0, neighbors: [0] }]);
+    guards.investigateAt({ x: 0, z: 8 }, 1);
+    route.mockClear();
+    for (let i = 0; i < 32; i++) guards.update(DT, HIDDEN, false);
+    expect(guard.z).toBeGreaterThan(1.5); // straight at the door
+    const plans = route.mock.calls.filter(([g]) => g === guard).length;
+    expect(plans).toBeLessThanOrEqual(4);
   });
 
   /** An area of three points in the open, and a guard sent into it. */
@@ -1848,6 +1902,9 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
     async function arcade(start: { x: number; z: number }) {
       const mockDoc = createMock2dDocument();
       const { interactables, world } = await buildArcade();
+      // The mock canvases record every draw call, and nobody looks at the screens.
+      clearCabinetScreenUpdaters();
+      clearLiveScreenTextures();
       mockDoc.restore();
       const state = createInitialState(() => .5);
       const opened: DoorInteractableId[] = [];
@@ -1940,6 +1997,86 @@ const at = points.findIndex(p => Math.hypot(p.x - guard.x, p.z - guard.z) < 1e-6
         out = guard.z > -22;
       }
       expect(out).toBe(true);
+    }, LONG);
+
+    /** Each follow door, the way in through it, and the nav nodes its edge joins. */
+    const FOLLOW_DOORS = [
+      ['restroom_door', { x: -31, z: -10.5 }, { x: -1, z: 0 }],
+      ['south_restroom_door', { x: -1, z: 23 }, { x: 0, z: 1 }],
+      ['closet_door', { x: -7.2, z: -23.25 }, { x: 0, z: -1 }],
+      ['employee_door', { x: -12.65, z: -23.25 }, { x: 0, z: -1 }],
+      ['employee_restroom_door', { x: -14.37, z: -25.8 }, { x: -1, z: 0 }],
+    ] as const;
+
+    /**
+     * Trips through one door, shut at first, from `out` metres before it and `side` metres off
+     * its middle, with a report every `every` seconds of a player past it.
+     */
+    async function doorTrips(id: DoorInteractableId, door: { x: number; z: number }, dir: { x: number; z: number }) {
+      const made = await arcade({ x: 500, z: 500 });
+      const { guards, guard, world, interactables, step, nodes } = made;
+      (guards.getAgents() as unknown[]).splice(1); // he alone, for speed
+      const state = createInitialState(() => .5);
+      const leaf = (world as unknown as { doors: Map<string, { pivot: THREE.Object3D }> }).doors.get(id)!.pivot;
+      const shut = leaf.rotation.y;
+      const along = (p: { x: number; z: number }) => (p.x - door.x) * dir.x + (p.z - door.z) * dir.z;
+      const at = (out: number, side: number) => ({ x: door.x - dir.x * out - dir.z * side, z: door.z - dir.z * out + dir.x * side });
+      const trip = (out: number, side: number, goal: { x: number; z: number }, every = Infinity) => {
+        guards.clearPursuit();
+        Object.assign(guard, { x: 500, z: 500 });
+        // Nobody near: the door shuts, and its leaf is home after a few long frames.
+        for (let i = 0; i < 6; i++) {
+          world.updateOuterDoorTraffic([], { x: 0, z: 0 }, [], DT);
+          world.update(1, state);
+        }
+        expect(world.isDoorOpen(id)).toBe(false);
+        expect(leaf.rotation.y).toBeCloseTo(shut, 6);
+        const start = at(out, side);
+        if (!nodes.some(n => interactables.canWalk(start, n))) return null; // no room to stand
+        Object.assign(guard, { ...start, doorWait: 0, doorFirstOpen: null });
+        guard.doorsOpened.clear();
+        const from = Math.hypot(start.x - door.x, start.z - door.z);
+        let backed = from;
+        let next = 0;
+        for (let t = 0; t < 8; t += DT) {
+          if (t >= next) {
+            guards.investigateAt(goal, 1);
+            next += every;
+          }
+          step(HIDDEN, true);
+          if (along(guard) < 0) backed = Math.max(backed, Math.hypot(guard.x - door.x, guard.z - door.z));
+          if (Math.hypot(guard.x - goal.x, guard.z - goal.z) < .01) return { seconds: t + DT, from, backed };
+        }
+        return { seconds: Infinity, from, backed };
+      };
+      return { ...made, trip };
+    }
+
+    it.each(FOLLOW_DOORS)('a guard at the shut %s goes straight through, in and out, however often he is called', async (id, door, inward) => {
+      const area = followAreas().find(a => a.doorways.some(d => Math.hypot(d.x - door.x, d.z - door.z) < .01))!;
+      const nodes = createGuardNavigationGraph();
+      const outside = nodes.filter(n => (n.x - door.x) * inward.x + (n.z - door.z) * inward.z < -.5)
+        .sort((a, b) => Math.hypot(a.x - door.x, a.z - door.z) - Math.hypot(b.x - door.x, b.z - door.z))[0];
+      for (const way of ['in', 'out'] as const) {
+        const dir = way === 'in' ? inward : { x: -inward.x, z: -inward.z };
+        const goal = way === 'in' ? area.points[0] : outside;
+        const { trip, guards } = await doorTrips(id, door, dir);
+        if (way === 'out') guards.setSearchAreas([]); // the report is of a player outside
+        let trips = 0;
+        for (const out of [.6, .8, 1, 1.4]) {
+          for (const side of [0, .2, -.2, .45, -.45, .8, -.8]) {
+            for (const every of [Infinity, 1.5, 1, .5]) {
+              const result = trip(out, side, goal, every);
+              if (!result) continue;
+              trips++;
+              const label = `${way} from ${out}, ${side} off, every ${every}`;
+              expect(result.backed, label).toBeLessThanOrEqual(result.from + .02);
+              expect(result.seconds, label).toBeLessThan(2);
+            }
+          }
+        }
+        expect(trips, way).toBeGreaterThan(6); // little room before the employee stall
+      }
     }, LONG);
 
     it('does not follow into the security room', async () => {
