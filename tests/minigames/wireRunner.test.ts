@@ -1,21 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ArcadeFrame } from '../../src/minigames/arcadeFrame';
 import type { ArcadeMinigame } from '../../src/minigames/types';
 import {
   circuitYAt,
-  createWireLevel,
   createWireRunnerState,
   SPARK_RADIUS_PX,
+  SPARK_SCREEN_X,
   sparkSteerSpeed,
   stepWireRunner,
   WIRE_INTRO_SECONDS,
-  WIRE_LEVEL_LENGTH_PX,
   WIRE_MAX_STEP_PX,
   WIRE_PHYSICS_STEP_SECONDS,
   WIRE_POINT_SPACING_PX,
+  WIRE_SECTION_PX,
   WIRE_Y_RANGE,
-  wireHalfWidth,
+  wireHalfWidthAt,
   WireRunnerMinigame,
-  wireSpeed,
+  wireSpeedAt,
   type WireRunnerState,
 } from '../../src/minigames/wireRunner';
 import { WIRE_RUNNER_CONFIG } from '../../src/sim/config';
@@ -23,10 +24,9 @@ import { describeCabinetContract } from './cabinetContract';
 import { called, mockSound, mountEnv, type MountEnv } from './sfxHarness';
 
 const STEP = WIRE_PHYSICS_STEP_SECONDS;
-const LEVELS = Array.from({ length: WIRE_RUNNER_CONFIG.maxLevels }, (_, i) => i + 1);
 const SEEDS = Array.from({ length: 20 }, (_, i) => i + 1);
 
-/** Every level drawn with it is flat. */
+/** Every circuit drawn with it is flat. */
 const flat = () => 0.5;
 
 /** A mulberry32 generator. */
@@ -40,238 +40,266 @@ function seeded(seed: number): () => number {
   };
 }
 
-/** Past the intro of level 1, on a flat circuit. */
+/** Past the intro, on a flat circuit. */
 function running(): WireRunnerState {
   const state = createWireRunnerState(flat);
   state.intro = 0;
   return state;
 }
 
-/** Moves the spark to just before the end of its level, on the circuit's centre. */
-function nearLevelEnd(state: WireRunnerState): void {
-  state.intro = 0;
-  state.distance = WIRE_LEVEL_LENGTH_PX - 0.5;
-  state.sparkY = circuitYAt(state.level, state.distance);
+/** Moves a flat run to the start of section `n`, counted from 0. */
+function moveToSection(state: WireRunnerState, n: number): void {
+  state.firstPoint = (n * WIRE_SECTION_PX) / WIRE_POINT_SPACING_PX;
+  state.distance = n * WIRE_SECTION_PX;
 }
 
-describe('Wire Runner levels', () => {
-  it('WIRE_RUNNER_CONFIG is { 15, 10 }', () => {
-    expect(WIRE_RUNNER_CONFIG).toEqual({ ticketsPerLevel: 15, maxLevels: 10 });
+/** One fixed step with the spark put on the circuit's centre first. */
+function stepOnCentre(state: WireRunnerState, rng: () => number): void {
+  state.sparkY = circuitYAt(state, state.distance);
+  stepWireRunner(state, STEP, 0, rng);
+}
+
+describe('Wire Runner circuit', () => {
+  it('pays 5 tickets a second', () => {
+    expect(WIRE_RUNNER_CONFIG).toEqual({ ticketsPerSecond: 5 });
   });
 
-  it('each level is faster and narrower', () => {
-    expect(LEVELS.map(wireSpeed)).toEqual([150, 170, 190, 210, 230, 250, 270, 290, 310, 330]);
-    expect(LEVELS.map(wireHalfWidth)).toEqual([46, 43, 40, 37, 34, 31, 28, 25, 22, 22]);
-    expect(wireSpeed(11)).toBe(330);
-    expect(sparkSteerSpeed(1)).toBeCloseTo(195, 9);
-    expect(sparkSteerSpeed(10)).toBeCloseTo(357, 9);
+  it('speeds up and narrows without a jump', () => {
+    expect([0, 1, 9, 20].map((n) => wireSpeedAt(n * 1800))).toEqual([150, 170, 330, 330]);
+    expect([0, 1, 8, 9, 11, 60].map((n) => wireHalfWidthAt(n * 1800))).toEqual([46, 43, 22, 22, 21, 8]);
+    for (let s = 1; s < 60 * WIRE_SECTION_PX; s += 7) {
+      const faster = wireSpeedAt(s) - wireSpeedAt(s - 1);
+      const narrower = wireHalfWidthAt(s - 1) - wireHalfWidthAt(s);
+      expect(faster).toBeGreaterThanOrEqual(0);
+      expect(faster).toBeLessThan(0.02);
+      expect(narrower).toBeGreaterThanOrEqual(0);
+      expect(narrower).toBeLessThan(0.002);
+    }
   });
 
-  it('a level is 16 points with a flat lead-in, inside [90, 390], steps ≤ 90', () => {
+  it('steering outruns the steepest stretch at every speed', () => {
+    expect(sparkSteerSpeed(0)).toBeCloseTo(195, 9);
+    expect(sparkSteerSpeed(9 * WIRE_SECTION_PX)).toBeCloseTo(357, 9);
+    for (let s = 0; s < 60 * WIRE_SECTION_PX; s += 90) {
+      const steepest = (wireSpeedAt(s) * WIRE_MAX_STEP_PX) / WIRE_POINT_SPACING_PX;
+      expect(sparkSteerSpeed(s)).toBeGreaterThan(steepest);
+    }
+  });
+
+  it('each new point draws one value and moves at most 90 px, inside 90 to 390', () => {
     const [minY, maxY] = WIRE_Y_RANGE;
-    for (const seed of SEEDS) {
-      const { points } = createWireLevel(1, seeded(seed));
-      expect(points).toHaveLength(16);
-      expect((points.length - 1) * WIRE_POINT_SPACING_PX).toBe(WIRE_LEVEL_LENGTH_PX);
-      expect(points.slice(0, 2)).toEqual([240, 240]);
-      for (let i = 1; i < points.length; i++) {
-        expect(points[i]).toBeGreaterThanOrEqual(minY);
-        expect(points[i]).toBeLessThanOrEqual(maxY);
-        expect(Math.abs(points[i] - points[i - 1])).toBeLessThanOrEqual(WIRE_MAX_STEP_PX);
+    for (const seed of SEEDS.slice(0, 5)) {
+      const rng = vi.fn(seeded(seed));
+      const state = createWireRunnerState(rng);
+      expect(state.points.slice(0, 2)).toEqual([240, 240]);
+      state.intro = 0;
+      while (state.distance < 3 * WIRE_SECTION_PX) {
+        stepOnCentre(state, rng);
+        // All but the two points of the flat lead-in were drawn.
+        expect(rng).toHaveBeenCalledTimes(state.firstPoint + state.points.length - 2);
+        for (let i = 0; i < state.points.length; i++) {
+          expect(state.points[i]).toBeGreaterThanOrEqual(minY);
+          expect(state.points[i]).toBeLessThanOrEqual(maxY);
+          if (i > 0) expect(Math.abs(state.points[i] - state.points[i - 1])).toBeLessThanOrEqual(90);
+        }
       }
     }
   });
 
   it('the circuit is held at the edges of its range', () => {
-    expect(createWireLevel(1, () => 0).points.slice(1, 5)).toEqual([240, 150, 90, 90]);
-    expect(createWireLevel(1, () => 1).points.slice(1, 5)).toEqual([240, 330, 390, 390]);
+    expect(createWireRunnerState(() => 0).points.slice(0, 5)).toEqual([240, 240, 150, 90, 90]);
+    expect(createWireRunnerState(() => 1).points.slice(0, 5)).toEqual([240, 240, 330, 390, 390]);
   });
 
-  it('createWireLevel draws one value per point after the lead-in', () => {
-    const rng = vi.fn(flat);
-    expect(createWireLevel(4, rng)).toMatchObject({ level: 4, speed: 210, halfWidth: 37 });
-    expect(rng).toHaveBeenCalledTimes(14);
+  it('circuitYAt is linear between points, from whichever point is first, and flat past the ends', () => {
+    const points = [240, 240, 330, 300];
+    const at = [-50, 0, 120, 180, 240, 300, 360, 999];
+    expect(at.map((s) => circuitYAt({ points, firstPoint: 0 }, s)))
+      .toEqual([240, 240, 240, 285, 330, 315, 300, 300]);
+    expect(at.map((s) => circuitYAt({ points, firstPoint: 10 }, s + 1200)))
+      .toEqual([240, 240, 240, 285, 330, 315, 300, 300]);
   });
 
-  it('circuitYAt is linear between points and clamped to the ends', () => {
-    const level = { ...createWireLevel(1, flat), points: [240, 240, 330, 300] };
-    const ys = [-50, 0, 120, 180, 240, 300, 360, 999].map((s) => circuitYAt(level, s));
-    expect(ys).toEqual([240, 240, 240, 285, 330, 315, 300, 300]);
+  it('never runs out: a perfectly steered run passes 20 sections with no pause', () => {
+    const rng = seeded(1);
+    const state = createWireRunnerState(rng);
+    state.intro = 0;
+    while (state.distance < 20 * WIRE_SECTION_PX) {
+      const before = state.distance;
+      stepOnCentre(state, rng);
+      expect(state.gameOver).toBe(false);
+      expect(state.intro).toBe(0);
+      expect(state.distance - before).toBeGreaterThan(1.2);
+      // Points behind the board are dropped, and the whole board stays covered.
+      expect(state.points.length).toBeLessThan(20);
+      expect(state.firstPoint * WIRE_POINT_SPACING_PX)
+        .toBeLessThanOrEqual(Math.max(0, state.distance - SPARK_SCREEN_X));
+      expect((state.firstPoint + state.points.length - 1) * WIRE_POINT_SPACING_PX)
+        .toBeGreaterThan(state.distance - SPARK_SCREEN_X + 480);
+    }
   });
 });
 
 describe('Wire Runner rules', () => {
-  it('starts at level 1 with the spark on the lead-in', () => {
-    const rng = vi.fn(flat);
-    expect(createWireRunnerState(rng)).toMatchObject({
-      level: { level: 1 },
+  it('starts on the flat lead-in with nothing survived', () => {
+    expect(createWireRunnerState(flat)).toMatchObject({
+      firstPoint: 0,
       distance: 0,
       sparkY: 240,
       intro: WIRE_INTRO_SECONDS,
-      levelsCleared: 0,
+      survived: 0,
       baseTickets: 0,
       gameOver: false,
-      result: null,
     });
-    expect(rng).toHaveBeenCalledTimes(14);
   });
 
   it('the intro holds everything still for 1 s', () => {
     const state = createWireRunnerState(flat);
     for (let i = 0; i < 3; i++) stepWireRunner(state, 0.25, 1, flat);
     stepWireRunner(state, 0.24, 1, flat);
-    expect(state).toMatchObject({ distance: 0, sparkY: 240 });
+    expect(state).toMatchObject({ distance: 0, sparkY: 240, survived: 0 });
     expect(state.intro).toBeCloseTo(0.01, 9);
 
     // Only the time left after the intro is played.
     stepWireRunner(state, 0.11, 1, flat);
     expect(state.intro).toBe(0);
-    expect(state.distance).toBeCloseTo(15, 9);
-    expect(state.sparkY).toBeCloseTo(259.5, 9);
+    expect(state.survived).toBeCloseTo(0.1, 9);
+    expect(state.distance).toBeCloseTo(15, 1);
+    expect(state.sparkY).toBeCloseTo(259.5, 1);
   });
+
+  it('pays 5 tickets a second, and nothing for the intro', () => {
+    const state = createWireRunnerState(flat);
+    for (let i = 0; i < 60; i++) stepWireRunner(state, 1 / 60, 0, flat);
+    expect(state.baseTickets).toBe(0);
+    for (let i = 0; i < 101; i++) stepWireRunner(state, 0.1, 0, flat);
+    expect(state.survived).toBeCloseTo(10.1, 9);
+    expect(state.baseTickets).toBe(50);
+  });
+
+  it.each([30, 50, 59.94, 60, 75, 90, 100, 120, 144, 165, 240, 1000])(
+    '10 s survived pays exactly 50 in frames of 1/%d s, and a step less pays 49',
+    (fps) => {
+      for (const [seconds, tickets] of [[10, 50], [10 - STEP, 49]]) {
+        const state = createWireRunnerState(flat);
+        const frames = Math.floor((WIRE_INTRO_SECONDS + seconds) * fps);
+        let played = 0;
+        for (let i = 0; i < frames; i++) {
+          stepWireRunner(state, 1 / fps, 0, flat);
+          played += 1 / fps;
+        }
+        const rest = WIRE_INTRO_SECONDS + seconds - played;
+        if (rest > 0) stepWireRunner(state, rest, 0, flat);
+        expect(state.baseTickets).toBe(tickets);
+      }
+    },
+  );
 
   it('-1 steers up, 1 down, and 0 holds the spark still', () => {
     const state = running();
     stepWireRunner(state, 0.1, -1, flat);
-    expect(state.sparkY).toBeCloseTo(220.5, 9);
+    expect(state.sparkY).toBeCloseTo(220.5, 1);
+    const { sparkY } = state;
     stepWireRunner(state, 0.1, 0, flat);
-    expect(state.sparkY).toBeCloseTo(220.5, 9);
+    expect(state.sparkY).toBe(sparkY);
     stepWireRunner(state, 0.1, 1, flat);
-    expect(state.sparkY).toBeCloseTo(240, 9);
-    expect(state.distance).toBeCloseTo(45, 9);
+    expect(state.sparkY).toBeGreaterThan(239.9);
   });
 
-  it('the spark touches a wall once its edge passes it', () => {
-    const reach = wireHalfWidth(1) - SPARK_RADIUS_PX;
-    for (const side of [-1, 1]) {
-      const inside = running();
-      inside.sparkY = 240 + side * reach;
-      expect(stepWireRunner(inside, STEP, 0, flat).touched).toBe(false);
+  it('the spark touches a wall once its edge passes the half width at that point', () => {
+    for (const n of [0, 5, 20]) {
+      for (const side of [-1, 1]) {
+        const inside = running();
+        moveToSection(inside, n);
+        const reach = wireHalfWidthAt(inside.distance) - SPARK_RADIUS_PX;
+        inside.sparkY = 240 + side * (reach - 0.1);
+        expect(stepWireRunner(inside, STEP, 0, flat).touched).toBe(false);
 
-      const outside = running();
-      outside.sparkY = 240 + side * (reach + 0.5);
-      expect(stepWireRunner(outside, STEP, 0, flat)).toEqual({
-        touched: true,
-        cleared: false,
-        finished: 'touched',
-      });
+        const outside = running();
+        moveToSection(outside, n);
+        outside.sparkY = 240 + side * (reach + 0.1);
+        expect(stepWireRunner(outside, STEP, 0, flat)).toEqual({ touched: true });
+      }
     }
   });
 
-  it('touching a wall ends the run with no further tickets', () => {
+  it('a touch ends the run and keeps the tickets', () => {
     const state = running();
-    nearLevelEnd(state);
-    // The next level climbs a full step at every point.
-    const climb = () => 0;
-    expect(stepWireRunner(state, 0.1, 0, climb).cleared).toBe(true);
-    let step = stepWireRunner(state, 0.1, 0, climb);
-    for (let i = 0; i < 40 && !step.finished; i++) step = stepWireRunner(state, 0.1, 0, climb);
-
-    expect(step).toEqual({ touched: true, cleared: false, finished: 'touched' });
-    expect(state).toMatchObject({
-      gameOver: true,
-      result: 'touched',
-      levelsCleared: 1,
-      baseTickets: 15,
-    });
+    for (let i = 0; i < 25; i++) stepWireRunner(state, 0.1, 0, flat);
+    expect(state.baseTickets).toBe(12);
+    let touched = false;
+    for (let i = 0; i < 10 && !touched; i++) ({ touched } = stepWireRunner(state, 0.1, 1, flat));
+    expect(touched).toBe(true);
+    expect(state.gameOver).toBe(true);
+    expect(state.baseTickets).toBe(Math.floor(5 * state.survived));
+    expect(state.baseTickets).toBeGreaterThanOrEqual(12);
 
     const ended = structuredClone(state);
-    expect(stepWireRunner(state, 0.25, 1, climb)).toEqual({
-      touched: false,
-      cleared: false,
-      finished: null,
-    });
+    expect(stepWireRunner(state, 0.25, 1, flat)).toEqual({ touched: false });
     expect(state).toEqual(ended);
   });
 
-  it('a 0.25 s step still detects a touch inside it', () => {
+  it('a 0.25 s step still detects a touch inside it, and pays only up to the touch', () => {
     const state = running();
-    state.level = createWireLevel(10, flat);
-    state.level.points[2] = 330;
-    state.distance = 199;
+    // At full speed, where the circuit rises to one point and falls straight back.
+    moveToSection(state, 9);
+    state.points[2] = 330;
+    state.distance += 199;
     state.sparkY = 299.25;
+    const start = state.distance;
     // The circuit is back under the spark at the end of the step.
-    const endY = circuitYAt(state.level, state.distance + wireSpeed(10) * 0.25);
+    const endY = circuitYAt(state, start + wireSpeedAt(start) * 0.25);
     expect(Math.abs(endY - state.sparkY)).toBeLessThan(1);
 
-    expect(stepWireRunner(state, 0.25, 0, flat).finished).toBe('touched');
-    expect(state.distance).toBeLessThan(240);
+    expect(stepWireRunner(state, 0.25, 0, flat).touched).toBe(true);
+    expect(state.distance - start).toBeLessThan(41);
+    expect(state.survived).toBeLessThan(0.125);
   });
 
-  it('clearing a level pays 15 and starts the next on the circuit centre', () => {
-    const state = running();
-    nearLevelEnd(state);
-    state.sparkY = 260;
-    const rng = vi.fn(() => 0.75);
-    expect(stepWireRunner(state, STEP, 0, rng)).toEqual({
-      touched: false,
-      cleared: true,
-      finished: null,
-    });
-    expect(rng).toHaveBeenCalledTimes(14);
-    expect(state).toMatchObject({
-      level: { level: 2, speed: 170, halfWidth: 43 },
-      distance: 0,
-      sparkY: 240,
-      levelsCleared: 1,
-      baseTickets: 15,
-      gameOver: false,
-      result: null,
-    });
-    expect(state.level.points[2]).toBe(285);
-    expect(state.intro).toBeGreaterThan(0.99);
-  });
-
-  it('a level ends the moment the spark reaches its end; the rest of the step runs the next intro', () => {
-    // A tenth of a pixel to go, and half a pixel from touching the wall.
-    for (const dt of [STEP, 0.25]) {
-      const state = running();
-      state.distance = WIRE_LEVEL_LENGTH_PX - 0.1;
-      state.sparkY = 240 + wireHalfWidth(1) - SPARK_RADIUS_PX - 0.5;
-      // A whole sub-step would steer 1.6 px, into the wall.
-      expect(stepWireRunner(state, dt, 1, flat)).toEqual({
-        touched: false,
-        cleared: true,
-        finished: null,
-      });
-      expect(state).toMatchObject({ level: { level: 2 }, distance: 0, sparkY: 240 });
-      expect(state.intro).toBeCloseTo(WIRE_INTRO_SECONDS - (dt - 0.1 / wireSpeed(1)), 9);
-    }
-  });
-
-  it('a wall reached before the end of the level still ends the run', () => {
-    const state = running();
-    state.distance = WIRE_LEVEL_LENGTH_PX - 1;
-    state.sparkY = 240 + wireHalfWidth(1) - SPARK_RADIUS_PX - 0.5;
-    expect(stepWireRunner(state, STEP, 1, flat).finished).toBe('touched');
-  });
-
-  it('a spark a rounding error from the end, or already there, clears the level', () => {
-    for (const distance of [1800 - 2 ** -42, 1800 - 1e-9, 1800]) {
-      for (const level of LEVELS.slice(0, 9)) {
-        const state = running();
-        state.level = createWireLevel(level, flat);
-        state.distance = distance;
-        expect(stepWireRunner(state, 0.25, 0, flat).cleared).toBe(true);
-        expect(state).toMatchObject({ level: { level: level + 1 }, distance: 0, levelsCleared: 1 });
-        expect(state.intro).toBeCloseTo(WIRE_INTRO_SECONDS - 0.25, 9);
+  it('one long frame equals many short ones', () => {
+    const climb = () => 0;
+    for (const steer of [-1, 0, 1] as const) {
+      const long = { ...createWireRunnerState(climb), intro: 0 };
+      const short = structuredClone(long);
+      for (let frame = 0; frame < 16; frame++) {
+        const { touched } = stepWireRunner(long, 0.25, steer, climb);
+        let shortTouched = false;
+        for (let i = 0; i < 30; i++) {
+          shortTouched = stepWireRunner(short, 0.25 / 30, steer, climb).touched || shortTouched;
+        }
+        expect(shortTouched).toBe(touched);
+        expect(short).toEqual(long);
       }
+      expect(long.gameOver).toBe(true);
     }
   });
 
-  it('a steering bot clears all ten levels on twenty seeds', () => {
+  it('frame lengths that fit no step give the same run, to the last digit', () => {
+    for (const seed of SEEDS) {
+      const outcomes = [() => 0.25, () => 1 / 60, () => 1 / 144, seeded(seed + 100)].map((nextDt) => {
+        const rng = seeded(seed);
+        const state = createWireRunnerState(rng);
+        // Unsteered, it ends at the first real bend.
+        for (let i = 0; i < 50_000 && !state.gameOver; i++) {
+          stepWireRunner(state, Math.min(0.25, nextDt() + 1e-4), 0, rng);
+        }
+        expect(state.gameOver).toBe(true);
+        const { distance, survived, baseTickets, sparkY, points } = state;
+        return { distance, survived, baseTickets, sparkY, points };
+      });
+      for (const outcome of outcomes) expect(outcome).toEqual(outcomes[0]);
+    }
+  });
+
+  it('a steering bot beats a skilled run on twenty seeds', () => {
     for (const seed of SEEDS) {
       const rng = seeded(seed);
       const state = createWireRunnerState(rng);
-      while (!state.gameOver) {
-        const error = circuitYAt(state.level, state.distance + 10) - state.sparkY;
+      while (!state.gameOver && state.baseTickets <= 340) {
+        const error = circuitYAt(state, state.distance + 10) - state.sparkY;
         stepWireRunner(state, 1 / 60, error > 3 ? 1 : error < -3 ? -1 : 0, rng);
       }
-      expect(state, `seed ${seed}`).toMatchObject({
-        result: 'all_clear',
-        levelsCleared: 10,
-        baseTickets: 150,
-      });
+      expect(state.gameOver, `seed ${seed}`).toBe(false);
     }
   });
 });
@@ -303,12 +331,7 @@ function start() {
   return session;
 }
 
-function stageClear(game: ArcadeMinigame): void {
-  nearLevelEnd(runOf(game));
-  game.update(STEP);
-}
-
-/** Every level is flat here, so the spark has to be steered into the wall. */
+/** The circuit is flat here, so the spark has to be steered into the wall. */
 function steerIntoWall(game: ArcadeMinigame, env: MountEnv): void {
   env.press('w');
   for (let i = 0; i < 8; i++) game.update(0.25);
@@ -324,16 +347,16 @@ describe('Wire Runner cabinet', () => {
     state.intro = 0;
     env.press(up);
     game.update(0.1);
-    expect(state.sparkY).toBeCloseTo(220.5, 9);
+    expect(state.sparkY).toBeCloseTo(220.5, 1);
     env.press(down);
     game.update(0.1);
-    expect(state.sparkY).toBeCloseTo(220.5, 9);
+    expect(state.sparkY).toBeCloseTo(220.5, 1);
     env.press(up, 'keyup');
     game.update(0.1);
-    expect(state.sparkY).toBeCloseTo(240, 9);
+    expect(state.sparkY).toBeCloseTo(240, 1);
     env.press(down, 'keyup');
     game.update(0.1);
-    expect(state.sparkY).toBeCloseTo(240, 9);
+    expect(state.sparkY).toBeCloseTo(240, 1);
   });
 
   it.each([
@@ -351,7 +374,7 @@ describe('Wire Runner cabinet', () => {
     for (let i = 0; i < 4; i++) game.update(0.25);
     expect(state).toMatchObject({ intro: 0, sparkY: 240 });
     game.update(0.1);
-    expect(state.sparkY).toBeCloseTo(y, 9);
+    expect(state.sparkY).toBeCloseTo(y, 1);
   });
 
   it('a key let go, or a window left, before the start does not steer', () => {
@@ -375,43 +398,84 @@ describe('Wire Runner cabinet', () => {
     expect(state.sparkY).toBe(240);
   });
 
-  it('a level clear plays playCorrect; the touch plays playLose only; the tenth clear plays playWin only', () => {
-    const touched = start();
-    stageClear(touched.game);
-    // On through the next level's intro and into its play.
-    for (let i = 0; i < 6; i++) touched.game.update(0.25);
-    expect(touched.state.distance).toBeGreaterThan(0);
-    expect(called(touched.sound)).toEqual(['playCorrect']);
-    expect(touched.sound.playCorrect).toHaveBeenCalledTimes(1);
+  it('playCorrect marks every 10 s survived; the touch plays playLose only', () => {
+    const { env, sound, game, state } = start();
+    // To just short of 10 s after the intro.
+    for (let i = 0; i < 43; i++) game.update(0.25);
+    expect(called(sound)).toEqual([]);
+    game.update(0.25);
+    expect(state.survived).toBe(10);
+    expect(called(sound)).toEqual(['playCorrect']);
+    for (let i = 0; i < 39; i++) game.update(0.25);
+    expect(sound.playCorrect).toHaveBeenCalledTimes(1);
+    game.update(0.25);
+    expect(sound.playCorrect).toHaveBeenCalledTimes(2);
 
-    touched.sound.playCorrect.mockClear();
-    steerIntoWall(touched.game, touched.env);
-    expect(touched.state.result).toBe('touched');
-    expect(called(touched.sound)).toEqual(['playLose']);
-    expect(touched.sound.playLose).toHaveBeenCalledTimes(1);
+    sound.playCorrect.mockClear();
+    steerIntoWall(game, env);
+    expect(state.gameOver).toBe(true);
+    expect(called(sound)).toEqual(['playLose']);
+    expect(sound.playLose).toHaveBeenCalledTimes(1);
+  });
 
-    const won = start();
-    for (let i = 0; i < 9; i++) stageClear(won.game);
-    expect(won.sound.playCorrect).toHaveBeenCalledTimes(9);
-    won.sound.playCorrect.mockClear();
-    stageClear(won.game);
-    for (let i = 0; i < 10; i++) won.game.update(0.1);
-    expect(won.state).toMatchObject({ result: 'all_clear', baseTickets: 150 });
-    expect(called(won.sound)).toEqual(['playWin']);
-    expect(won.sound.playWin).toHaveBeenCalledTimes(1);
+  it('the header counts whole seconds, and the end banner gives the time and the tickets', () => {
+    const stat = vi.spyOn(ArcadeFrame.prototype, 'setPrimaryStat');
+    const tickets = vi.spyOn(ArcadeFrame.prototype, 'setTickets');
+    const banner = vi.spyOn(ArcadeFrame.prototype, 'drawGameOverBanner');
+    const { game, state } = start();
+    expect(stat).toHaveBeenLastCalledWith('0s');
+    for (let i = 0; i < 4 + 4 * 47; i++) game.update(0.25);
+    expect(stat).toHaveBeenLastCalledWith('47s');
+    expect(tickets).toHaveBeenLastCalledWith(235);
+    expect(banner).not.toHaveBeenCalled();
+
+    // Over the wall: the next step touches.
+    state.sparkY = 90;
+    game.update(STEP);
+    expect(banner).toHaveBeenLastCalledWith(
+      'SHORT CIRCUIT',
+      'SURVIVED: 47s  •  +235 BASE TICKETS\nSPACE / ENTER / ESC TO COLLECT',
+    );
+  });
+
+  it('each wall is drawn at the half width of its own point, and scrolls between steps', () => {
+    const { game, state } = start();
+    state.intro = 0;
+    moveToSection(state, 5);
+    const ctx = game.getDisplayCanvas()!.getContext('2d')!;
+    const lineTo = vi.fn();
+    ctx.lineTo = lineTo;
+    const drawnAt = (point: number) => {
+      const y = 240 - wireHalfWidthAt(point * WIRE_POINT_SPACING_PX);
+      return lineTo.mock.calls.filter((call) => Math.abs(call[1] - y) < 1e-6).map((call) => call[0]);
+    };
+
+    game.update(STEP);
+    const { distance } = state;
+    for (const point of [75, 76, 77]) {
+      const x = point * WIRE_POINT_SPACING_PX - distance + SPARK_SCREEN_X;
+      expect(drawnAt(point)).toEqual([expect.closeTo(x, 6)]);
+    }
+    const [before] = drawnAt(76);
+    lineTo.mockClear();
+    // Half a step: nothing is played yet, but the picture keeps moving.
+    game.update(STEP / 2);
+    expect(state.distance).toBe(distance);
+    expect(before - drawnAt(76)[0]).toBeCloseTo((wireSpeedAt(distance) * STEP) / 2, 6);
   });
 });
 
-/** A flat level 1 takes a 1 s intro and 12 s of play; this stops inside level 2's intro. */
-function clearLevelOne(game: ArcadeMinigame): number {
-  for (let i = 0; i < 54; i++) game.update(0.25);
-  return 15;
+/** On the flat circuit: the 1 s intro, then 12 s at 5 tickets a second. */
+function surviveTwelveSeconds(game: ArcadeMinigame): number {
+  for (let i = 0; i < 4 + 48; i++) game.update(0.25);
+  return 60;
 }
 
 describeCabinetContract('Wire Runner', WireRunnerMinigame, {
-  earn: clearLevelOne,
+  earn: surviveTwelveSeconds,
   finish(game, env) {
-    const earned = clearLevelOne(game);
+    const earned = surviveTwelveSeconds(game);
+    // The wall is less than 0.2 s away, too soon for another ticket.
     steerIntoWall(game, env);
     return earned;
   },

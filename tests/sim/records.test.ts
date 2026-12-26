@@ -56,7 +56,7 @@ describe('cabinet records', () => {
       ['hoop_shot', 959, 900, Infinity], // no fixed maximum
       ['brick_breaker', 287, 270, Infinity],
       ['neon_drift', 527, 495, 708],
-      ['wire_runner', 95, 90, 150],
+      ['wire_runner', 319, 300, Infinity],
     ] as const) {
       expect(rollNpcSessionScore(id, () => 0.999999), id).toBe(npcBest);
       expect(challengeTargetFor(id), id).toBe(target);

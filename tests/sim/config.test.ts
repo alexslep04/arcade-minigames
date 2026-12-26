@@ -13,7 +13,6 @@ import {
   MACHINE_SCORE_PROFILES,
   NEON_DRIFT_CONFIG,
   SKEE_ROLL_CONFIG,
-  WIRE_RUNNER_CONFIG,
   BRICK_BREAKER_CONFIG,
   SPACE_SHOOTER_CONFIG,
   WHACK_A_MOLE_CONFIG,
@@ -165,7 +164,7 @@ describe('sim config', () => {
     expect(MACHINE_SCORE_PROFILES.neon_drift).toEqual({ houseRecord: 330, skilledRun: 590, maxRun: 708 });
     expect(MACHINE_SCORE_PROFILES.hoop_shot).toEqual({ houseRecord: 600, skilledRun: 1200 });
     expect(MACHINE_SCORE_PROFILES.brick_breaker).toEqual({ houseRecord: 180, skilledRun: 360 });
-    expect(MACHINE_SCORE_PROFILES.wire_runner).toEqual({ houseRecord: 60, skilledRun: 120, maxRun: 150 });
+    expect(MACHINE_SCORE_PROFILES.wire_runner).toEqual({ houseRecord: 200, skilledRun: 340 });
     expect(MACHINE_SCORE_PROFILES.rhythm_beat).toEqual({ houseRecord: 60, skilledRun: 120, maxRun: 132 });
     const ownProfile = ['skee_roll', 'neon_drift', 'hoop_shot', 'brick_breaker', 'wire_runner', 'rhythm_beat'];
     for (const id of ALL_MACHINE_IDS) {
@@ -182,8 +181,6 @@ describe('sim config', () => {
     const { laps, ticketsPerRing, ticketsPerLap, ticketsPerCleanDrift } = NEON_DRIFT_CONFIG;
     expect(MACHINE_SCORE_PROFILES.neon_drift.maxRun)
       .toBe(laps * (ticketsPerLap + NEON_DRIFT_TRACK.length * (ticketsPerRing + ticketsPerCleanDrift)));
-    const { ticketsPerLevel, maxLevels } = WIRE_RUNNER_CONFIG;
-    expect(MACHINE_SCORE_PROFILES.wire_runner.maxRun).toBe(ticketsPerLevel * maxLevels);
   });
 
   it('defines Baccarat and High-Low Dice betting configs', () => {

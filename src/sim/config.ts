@@ -306,7 +306,8 @@ export interface MachineScoreProfile {
 }
 
 // Most games were tuned to ~60-140 base tickets per skilled run; retune per game after playtest.
-// Skee-Roll (90) and Neon Drift (108) cap a perfect run, so theirs sit lower.
+// The games listed by name pay more, or cap a perfect run: Skee-Roll, Neon Drift and Rhythm Beat
+// have a `maxRun`, and their skilled runs sit below it.
 export const MACHINE_SCORE_PROFILES: Record<MachineId, MachineScoreProfile> = {
   ...(Object.fromEntries(
     ALL_MACHINE_IDS.map((id) => [id, { houseRecord: 60, skilledRun: 120 }]),
@@ -315,7 +316,7 @@ export const MACHINE_SCORE_PROFILES: Record<MachineId, MachineScoreProfile> = {
   skee_roll: { houseRecord: 400, skilledRun: 700, maxRun: 900 },
   hoop_shot: { houseRecord: 600, skilledRun: 1200 },
   neon_drift: { houseRecord: 330, skilledRun: 590, maxRun: 708 },
-  wire_runner: { houseRecord: 60, skilledRun: 120, maxRun: 150 },
+  wire_runner: { houseRecord: 200, skilledRun: 340 },
   rhythm_beat: { houseRecord: 60, skilledRun: 120, maxRun: 132 },
 };
 
@@ -493,7 +494,7 @@ export const MACHINES: Record<MachineId, MachineConfig> = {
     name: 'Wire Runner',
     baseCostCents: 100,
     description:
-      "Steer a spark through a twisting circuit. One touch and it's over; 15 tickets per level cleared.",
+      "Steer a spark along an endless circuit that speeds up and narrows. 5 tickets a second; one touch and it's over.",
   },
 };
 
@@ -571,8 +572,7 @@ export const NEON_DRIFT_CONFIG = {
 } as const;
 
 export const WIRE_RUNNER_CONFIG = {
-  ticketsPerLevel: 15,
-  maxLevels: 10,
+  ticketsPerSecond: 5,
 } as const;
 
 export interface UpgradeConfig {
