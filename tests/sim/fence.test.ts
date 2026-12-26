@@ -55,7 +55,7 @@ function shift(): GameState {
         cardSold: false,
       },
     },
-    { cashCents: 10000, pockets: { wallets: WALLETS, plushies: 1, securityKeys: [] } },
+    { cashCents: 10000, pockets: { wallets: WALLETS, plushies: 1, securityKeys: [], radios: 0 } },
   );
 }
 
@@ -146,7 +146,7 @@ describe('selling', () => {
     const next = sellWallet(start, 'wallet_1_1');
     expect(me(next).cashCents).toBe(me(start).cashCents + 750);
     expect(me(next).crime.stolenCashCents).toBe(0);
-    expect(me(next).pockets).toEqual({ wallets: [WALLETS[0]], plushies: 1, securityKeys: [] });
+    expect(me(next).pockets).toEqual({ wallets: [WALLETS[0]], plushies: 1, securityKeys: [], radios: 0 });
     expect(sellWallet(next, 'wallet_1_1')).toBe(next);
   });
 
@@ -155,7 +155,7 @@ describe('selling', () => {
     const start = shift();
     const next = sellPlushie(start);
     expect(me(next).cashCents).toBe(me(start).cashCents + 200);
-    expect(me(next).pockets).toEqual({ wallets: WALLETS, plushies: 0, securityKeys: [] });
+    expect(me(next).pockets).toEqual({ wallets: WALLETS, plushies: 0, securityKeys: [], radios: 0 });
     expect(sellPlushie(next)).toBe(next);
   });
 });
@@ -317,7 +317,7 @@ describe('plushies', () => {
     const paid = dispatch(start, { type: 'CLAW_PAY_TICKETS', playerId });
     const won = dispatch(paid, { type: 'CLAW_WIN_PRIZE', playerId });
     expect(won.tickets).toBe(75);
-    expect(me(won).pockets).toEqual({ wallets: WALLETS, plushies: 2, securityKeys: [] });
+    expect(me(won).pockets).toEqual({ wallets: WALLETS, plushies: 2, securityKeys: [], radios: 0 });
     expect(me(paid).pockets.plushies).toBe(1);
   });
 });

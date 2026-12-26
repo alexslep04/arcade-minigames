@@ -462,7 +462,7 @@ describe('the Lost & Found bin and the Prize Counter (V3C2)', () => {
     return mgr.update(cameraAtOrigin(), state, P);
   };
   const withWallet = (state: GameState): GameState => {
-    state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0, securityKeys: [] };
+    state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0, securityKeys: [], radios: 0 };
     return state;
   };
 
@@ -505,7 +505,7 @@ describe('the security door (V3C2)', () => {
   });
 
   it('a closed door without the unlocked context reads locked and is not actionable', () => {
-    const locked = { id: 'security_door', prompt: 'Security Door — Locked (needs a key)', actionable: false };
+    const locked = { id: 'security_door', prompt: 'Security Door — Locked (needs a keycard)', actionable: false };
     expect(SECURITY_DOOR_LOCKED_PROMPT).toBe(locked.prompt);
     expect(aim(undefined)).toEqual(locked);
     expect(aim({ securityDoorUnlocked: false })).toEqual(locked);

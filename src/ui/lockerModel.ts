@@ -30,7 +30,7 @@ function disguiseRow(disguiseId: DisguiseId): Row {
   return { item: { kind: 'disguise', disguiseId }, label: `${icon} ${name}` };
 }
 
-/** Wallets, then keys (one row each), then the plushies. */
+/** Wallets, then keycards (one row each), then the plushies; radios are not lockable. */
 function pocketRows(
   { wallets, plushies, securityKeys }: Pick<PlayerState['pockets'], 'wallets' | 'plushies' | 'securityKeys'>,
   shift: number,

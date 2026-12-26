@@ -2557,6 +2557,13 @@ body {
 }
 .pocket-track span:nth-child(even) { background: #63e2ff; }
 .pocket-track span:nth-child(3) { background: #ffdd63; }
+/* A guard's bar (V4 E3): each loot zone has its colour, named in the legend. */
+.pocket-zone--bust { --loot: #ff8392; }
+.pocket-zone--radio { --loot: #63e2ff; }
+.pocket-zone--keycard { --loot: #ffdd63; }
+.pocket-zone--cash { --loot: #7df29a; }
+.pocket-track span[class^='pocket-zone--'] { background: var(--loot); }
+.pocket-legend b { color: var(--loot); }
 .pocket-track i {
   position: absolute;
   inset-block: -8px;

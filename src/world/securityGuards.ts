@@ -12,7 +12,7 @@ import {
   type SteerState,
   type XZ,
 } from './crowd';
-import { areaAt, isInStaffArea, type SearchArea, type SearchPoint } from './doorRegistry';
+import { areaAt, isInStaffArea, isLockedRoomNode, type SearchArea, type SearchPoint } from './doorRegistry';
 import { feelOut, joinDoorLine, spotOffLeaf } from './doorWalk';
 import {
   AREA_POINT_LOOK_SECONDS,
@@ -26,7 +26,6 @@ import {
 } from './guardSearch';
 import { GuardVisitSchedule } from './guardVisits';
 import type { DoorInteractableId, InteractableManager } from './interactables';
-import { SECURITY_DOOR_FRONT, isInSecurityRoom } from './securityRoom';
 import { COUCH_POSE, SHUFFLE_SPEED_MPS, type WaypointXZ } from './npcs';
 import { SPAWN_POS } from './scene';
 import { ESCORT_FOLLOW_DISTANCE_M } from '../stealthFlow';
@@ -140,15 +139,6 @@ function distance(a: WaypointXZ, b: WaypointXZ) {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
 
-/**
- * Ruling R21: the security room's nodes (53–55: before its door, just inside,
- * the desk) are never a patrol destination. Only a desk visit, or a pursuit or
- * escort whose target is in there, takes a guard through that door.
- */
-function isSecurityRoomNode(node: WaypointXZ) {
-  return isInSecurityRoom(node) || distance(node, SECURITY_DOOR_FRONT) < 1e-6;
-}
-
 /** Pursuit and investigation: the modes that answer a sighting or a report. */
 const isHunting = (g: Guard) => g.mode === 'pursuing' || g.mode === 'investigating';
 
@@ -224,24 +214,25 @@ export class SecurityGuardManager {
     // never on the node before a staff door.
     const onFloor = (node: WaypointXZ) => !isInStaffArea(node) && !node.zone &&
       !(node.neighbors ?? []).some(j => this.graph[j] && isInStaffArea(this.graph[j]));
+    // Shared out over these alone, so a new room never moves the guards' starts.
+    const spread = this.graph.filter(onFloor);
     this.meshes.forEach((mesh, i) => {
       const tail = i === tailSlot;
       mesh.visible = tail ? !!opts.tail : i < count;
       if (!mesh.visible) return;
-      const start = tail ? 0 : Math.floor(i * this.graph.length / count);
-      const candidates = [...this.graph.slice(start), ...this.graph.slice(0, start)];
-      const walkable = candidates.filter(node =>
+      const start = tail ? 0 : Math.floor(i * spread.length / count);
+      const candidates = [...spread.slice(start), ...spread.slice(0, start)];
+      const floor = candidates.filter(node =>
         node.neighbors?.some(j => this.canWalk(node, this.graph[j])));
-      const floor = walkable.filter(onFloor);
       const pick = tail
         // The floor node whose distance from the spawn is nearest the tail's stop distance.
         ? [...floor].sort((a, b) => Math.abs(distance(a, SPAWN_POS) - TAIL_STOP_M) -
           Math.abs(distance(b, SPAWN_POS) - TAIL_STOP_M))[0]
-        // From this guard's share of the graph, the first floor node with room to start.
+        // From this guard's share of the floor, the first node with room to start.
         : floor.find(node =>
           [SPAWN_POS, ...this.guards].every(other => distance(node, other) >= GUARD_START_SPACING_M))
           ?? this.roomiestStart(floor);
-      const { x, z } = pick ?? walkable[0] ?? candidates[0] ?? { x: 0, z: 0 };
+      const { x, z } = pick ?? floor[0] ?? candidates[0] ?? this.graph[0] ?? { x: 0, z: 0 };
       this.guards.push({ id: tail ? TAIL_GUARD_ID : 'guard_' + i, slot: i, x, z, yaw: 0,
         mode: tail ? 'tailing' : 'patrolling',
         lastKnownPlayerPos: null, trail: [], told: null, areaSearch: null,
@@ -340,7 +331,7 @@ export class SecurityGuardManager {
   findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3,
     isEmpty: (id: string) => boolean = () => false): { id: string; distance: number } | null {
     const look = forward.clone().setY(0).normalize();
-    // Ruling R23: a guard `isEmpty` says has no key only wins when no guard in reach has one.
+    // Ruling R23: a guard `isEmpty` says was tried this shift only wins when no other guard is in reach.
     const best: Record<'full' | 'empty', { id: string; distance: number } | null> = { full: null, empty: null };
     for (const g of this.guards) {
       if (g.mode === 'pursuing' || g.mode === 'escorting') continue;
@@ -633,7 +624,7 @@ export class SecurityGuardManager {
       const reachable = byDistance(goal).filter(i => parent.has(i));
       end = this.preferClear(reachable, i => [this.graph[i], goal], g) ?? reachable[0];
     } else {
-      const options = [...parent.keys()].filter(i => i !== start && !isSecurityRoomNode(this.graph[i]));
+      const options = [...parent.keys()].filter(i => i !== start && !isLockedRoomNode(this.graph[i]));
       end = options[Math.min(options.length - 1, Math.floor(this.rng() * options.length))];
     }
     if (end === undefined) return [];

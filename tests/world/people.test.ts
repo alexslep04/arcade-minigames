@@ -27,7 +27,7 @@ import { SeatOccupancy, type CasinoSeatSpot } from '../../src/world/casinoSeats'
 import { NpcManager, type NpcAgentState, type NpcRestroomContext } from '../../src/world/npcs';
 import { People } from '../../src/world/people';
 import { PLAYER_RADIUS_M, PhysicsWorld, type AgentBody, type StaticBoxRecord } from '../../src/world/physics';
-import { StallOccupancy } from '../../src/world/restroomTraffic';
+import { StallOccupancy, type StallDoorId } from '../../src/world/restroomTraffic';
 import {
   createCustomerNavigationGraph,
   createGuardNavigationGraph,
@@ -687,11 +687,13 @@ describe('people in the real arcade', () => {
     close();
   });
 
-  it('customers take the West restroom door in turn', async () => {
+  it.each([
+    ['West', { x: -31, z: -10.5 }, 1, nodes[26], nodes[37]],
+    ['casino', { x: 29.17, z: -2 }, -1, nodes[59], nodes[60]],
+  ] as const)('customers take the %s restroom door in turn', async (_name, door, out, front, entry) => {
     const { customers, tick, close } = await openArcade(1);
-    const door = { x: -31, z: -10.5 };
-    const [inside, outside] = [{ x: -33, z: -10.5 }, { x: -29, z: -10.5 }];
-    stage(customers, [[inside, nodes[26]], [outside, nodes[37]]]);
+    const [inside, outside] = [{ x: door.x - 2 * out, z: door.z }, { x: door.x + 2 * out, z: door.z }];
+    stage(customers, [[inside, front], [outside, entry]]);
     const through = [false, false];
     let waited = 0;
     for (let i = 0; i < frames(8); i++) {
@@ -704,6 +706,37 @@ describe('people in the real arcade', () => {
     expect(through).toEqual([true, true]);
     expect(waited).toBeGreaterThan(0);
     expect(waited).toBeLessThan(TURN_MAX_WAIT_S);
+    close();
+  });
+
+  it('V4E: a busy casino restroom holds nobody up: three visitors, and two more along the hallway', async () => {
+    const { world, customers, rng, tick, close } = await openArcade(1);
+    const [north, south] = [nodes[63], nodes[61]];
+    // Three with the need, and two who walk the hallway past the stall doors in opposite ways.
+    stage(customers, [[nodes[30], nodes[30]], [nodes[29], nodes[29]], [nodes[31], nodes[31]], [north, south], [south, north]]);
+    const agents = customers.getAgents() as NpcAgentState[];
+    const visitors = agents.slice(0, 3);
+    for (const npc of visitors) Object.assign(npc, { activity: 'lounging', stateTimer: 0 });
+    rng.mockReturnValue(0);
+    const used = new Set<string>();
+    let together = 0;
+    let passed = Infinity;
+    let left = Infinity;
+    for (let i = 0; i < frames(40) && left === Infinity; i++) {
+      tick();
+      // Those who walked the hallway stand there from then on.
+      for (const npc of agents.slice(3, 5)) if (npc.activity === 'lounging') npc.stateTimer = Infinity;
+      if (passed === Infinity && gap(agents[3], south) < 0.2 && gap(agents[4], north) < 0.2) passed = i * DT;
+      const inside = visitors.filter((npc) => npc.activity === 'using_stall');
+      for (const npc of inside) used.add(npc.targetStallId!);
+      together = Math.max(together, inside.length);
+      if (used.size === 3 && visitors.every((npc) => npc.activity !== 'using_stall' && npc.x < 28)) left = i * DT;
+    }
+    expect([...used].sort()).toEqual(['casino_stall_door_0', 'casino_stall_door_1', 'casino_stall_door_2']);
+    expect(together).toBeGreaterThanOrEqual(2);
+    expect(passed).toBeLessThan(6);
+    expect(left).toBeLessThan(35);
+    expect([...used].some((id) => world.isDoorLocked(id as StallDoorId))).toBe(false);
     close();
   });
 

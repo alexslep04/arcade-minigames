@@ -89,9 +89,16 @@ describe('followThrough', () => {
     expect(into(-30.2, -12.3, WEST)).toBeNull(); // at the wall beside it
   });
 
-  it('the locked rooms are not followed into', () => {
-    expect(into(12.2, -17.5, EAST)).toBeNull();
-    expect(into(14.4, -17.5, null)).toBeNull();
+  it('V4E: the locked rooms and the staff wing are followed into too', () => {
+    expect(into(12.2, -17.5, EAST)).toBe('security_room');
+    expect(into(14.4, -17.5, null)).toBe('security_room');
+    expect(into(-19.5, -22, NORTH)).toBe('staff_wing');
+    expect(into(-19.5, -24.5, NORTH)).toBe('prize_stockroom');
+    expect(into(-22.9, -24.5, NORTH)).toBe('manager_office');
+    expect(into(-28.5, -24.5, NORTH)).toBe('electrical_room');
+    expect(into(-28.5, -27.5, null)).toBe('electrical_room');
+    // Along the corridor, past their doors.
+    expect(into(-21.6, -24.5, WEST)).toBe('staff_wing');
   });
 });
 

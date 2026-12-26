@@ -223,7 +223,7 @@ describe('security room (V3C2)', () => {
     expect(securityDoorUnlocked(state, P, lobby)).toBe(false);
     expect(doorPrompt(arcade, LOBBY_EYE, state, false))
       .toEqual({ id: DOOR, prompt: SECURITY_DOOR_LOCKED_PROMPT, actionable: false });
-    expect(SECURITY_DOOR_LOCKED_PROMPT).toBe('Security Door — Locked (needs a key)');
+    expect(SECURITY_DOOR_LOCKED_PROMPT).toBe('Security Door — Locked (needs a keycard)');
     // Before the shift there is no key either.
     expect(securityDoorUnlocked(createInitialState(() => 0.5), P, lobby)).toBe(false);
 
@@ -517,7 +517,7 @@ describe('security room (V3C2)', () => {
   it('every nav edge stays walkable, with the door passable for guards', () => withArcade((arcade) => {
     const { interactables, doors } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(58);
+    expect(guard).toHaveLength(70);
     const [front, door, desk] = [guard[53], guard[54], guard[55]];
     expect([front.x, front.z]).toEqual([SECURITY_DOOR_FRONT.x, SECURITY_DOOR_FRONT.z]);
     expect(SECURITY_DOOR_FRONT).toEqual({ x: 11.4, z: -17.5 });
@@ -591,7 +591,7 @@ describe('security room (V3C2)', () => {
   it('has a desk and chair, 8 monitors on the east wall facing the desk, and one 6 m light; no cameras', () =>
     withArcade(({ scene, staticBoxes, interactables }) => {
       const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
-      for (const name of ['security_room_desk', 'security_room_chair']) {
+      for (const name of ['security_room_desk', 'security_room_chair', 'security_room_evidence_locker']) {
         const prop = scene.getObjectByName(name)!;
         expect(prop, name).toBeDefined();
         const c = centreOf(prop);

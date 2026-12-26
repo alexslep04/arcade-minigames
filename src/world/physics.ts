@@ -8,6 +8,9 @@ const PLAYER_CENTER_Y = PLAYER_HALF_HEIGHT + PLAYER_RADIUS_M;
 /** A rise or fall that got no farther than this hangs. */
 const HUNG_MAX_M = 1e-5;
 const HUNG_NUDGE_M = 1e-3;
+/** A rise that got less of its way than this, against a face pointing at least this far down, met a ceiling. */
+const CEILING_MAX_RISE_SHARE = 0.1;
+const CEILING_NORMAL_Y = -0.7;
 const AGENT_CENTER_Y = CROWD_BODY_HALF_HEIGHT_M + CROWD_BODY_RADIUS_M;
 
 let rapierInitPromise: Promise<void> | null = null;
@@ -36,6 +39,9 @@ export class PhysicsWorld {
   private readonly playerCollider: RAPIER.Collider;
   private readonly controller: RAPIER.KinematicCharacterController;
   private readonly staticBoxes: StaticBoxRecord[] = [];
+  /** The people's colliders, by handle: none of them is a ceiling. */
+  private readonly agentHandles = new Set<number>();
+  private ceilingHit = false;
 
   private constructor(world: RAPIER.World) {
     this.world = world;
@@ -105,6 +111,7 @@ export class PhysicsWorld {
       RAPIER.ColliderDesc.capsule(CROWD_BODY_HALF_HEIGHT_M, CROWD_BODY_RADIUS_M).setEnabled(false),
       body,
     );
+    this.agentHandles.add(collider.handle);
     return { body, collider };
   }
 
@@ -121,6 +128,7 @@ export class PhysicsWorld {
   }
 
   removeAgentBody(agent: AgentBody): void {
+    this.agentHandles.delete(agent.collider.handle);
     this.world.removeRigidBody(agent.body); // and its collider
   }
 
@@ -149,6 +157,8 @@ export class PhysicsWorld {
     if (moveY !== 0) this.freeHungPlayer(desiredDelta.x, moveY, desiredDelta.z);
 
     const corrected = this.controller.computedMovement();
+    // Asked after the retry: a hung rise it freed met no ceiling.
+    this.ceilingHit = moveY > 0 && corrected.y < moveY * CEILING_MAX_RISE_SHARE && this.touchesOverhead();
     const current = this.playerBody.translation();
 
     const nextX = current.x + corrected.x;
@@ -192,6 +202,20 @@ export class PhysicsWorld {
       });
       return;
     }
+  }
+
+  /** Whether something solid overhead, not a person, is touched by the move just computed. */
+  private touchesOverhead(): boolean {
+    for (let i = 0; i < this.controller.numComputedCollisions(); i++) {
+      const hit = this.controller.computedCollision(i);
+      if (hit?.collider && hit.normal1.y <= CEILING_NORMAL_Y && !this.agentHandles.has(hit.collider.handle)) return true;
+    }
+    return false;
+  }
+
+  /** Whether the last `movePlayer` was a rise that a ceiling stopped. */
+  hitCeiling(): boolean {
+    return this.ceilingHit;
   }
 
   isGrounded(): boolean {

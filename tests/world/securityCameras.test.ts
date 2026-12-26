@@ -131,6 +131,8 @@ describe('security cameras in the real arcade', () => {
     const rooms: [string, Rect][] = [
       ['west restroom', RESTROOM_AREAS[0]],
       ['south restroom', RESTROOM_AREAS[1]],
+      // Past the casino's 0.34 m wall: the grid's first row is on the wall's face, out in the casino.
+      ['casino restroom', { ...RESTROOM_AREAS[2], minX: 29.34 }],
       ['closet', MAINTENANCE_ROOM_BOUNDS],
       ['employee room', EMPLOYEE_ROOM_BOUNDS],
       ['employee restroom', EMPLOYEE_RESTROOM_BOUNDS],
@@ -157,6 +159,7 @@ describe('security cameras in the real arcade', () => {
     const areas: [string, Rect][] = [
       ['west restroom', RESTROOM_AREAS[0]],
       ['south restroom', RESTROOM_AREAS[1]],
+      ['casino restroom', RESTROOM_AREAS[2]],
       ['closet', MAINTENANCE_ROOM_BOUNDS],
       ['employee room', EMPLOYEE_ROOM_BOUNDS],
       ['employee restroom', EMPLOYEE_RESTROOM_BOUNDS],

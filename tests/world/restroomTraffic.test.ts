@@ -12,7 +12,7 @@ import {
 } from '../../src/world/restroomTraffic';
 
 describe('restroom traffic constants and rolls', () => {
-  it('pins the brief values and lists all 10 stall doors', () => {
+  it('pins the brief values and lists all 13 stall doors', () => {
     expect(RESTROOM_VISIT_CHANCE).toBe(0.12);
     expect(OUTER_DOOR_NPC_RADIUS_M).toBe(2.0);
     expect(OUTER_DOOR_PLAYER_CLEAR_M).toBe(1.2);
@@ -21,6 +21,7 @@ describe('restroom traffic constants and rolls', () => {
     expect(ALL_STALL_DOOR_IDS).toEqual([
       'stall_door_0', 'stall_door_1', 'stall_door_2', 'stall_door_3', 'stall_door_4',
       'south_stall_door_0', 'south_stall_door_1', 'south_stall_door_2', 'south_stall_door_3', 'south_stall_door_4',
+      'casino_stall_door_0', 'casino_stall_door_1', 'casino_stall_door_2',
     ]);
   });
 
@@ -94,7 +95,7 @@ describe('StallOccupancy', () => {
     expect(occ.reserve('stall_door_2', 'b')).toBe(false);
     expect(occ.freeStalls()).not.toContain('stall_door_1');
     expect(occ.freeStalls()).not.toContain('stall_door_2');
-    expect(occ.freeStalls()).toHaveLength(8);
+    expect(occ.freeStalls()).toHaveLength(11);
   });
 
   it('occupy fails for a non-holder and once the player enters the reserved stall', () => {
@@ -124,15 +125,15 @@ describe('StallOccupancy', () => {
     expect(occ.holderOf('stall_door_4')).toBeNull();
     expect(occ.holderOf('south_stall_door_3')).toBeNull();
     expect(occ.lockedIds().size).toBe(0);
-    expect(occ.freeStalls()).toHaveLength(10);
+    expect(occ.freeStalls()).toHaveLength(13);
   });
 
   it('pickFree uses the injected rng over free stalls and returns null when none are free', () => {
     const occ = new StallOccupancy();
     occ.setPlayerStall('stall_door_0');
     expect(occ.pickFree(() => 0)).toBe('stall_door_1');
-    expect(occ.pickFree(() => 0.999)).toBe('south_stall_door_4');
-    expect(occ.pickFree(() => 0.5)).toBe(occ.freeStalls()[4]);
+    expect(occ.pickFree(() => 0.999)).toBe('casino_stall_door_2');
+    expect(occ.pickFree(() => 0.5)).toBe(occ.freeStalls()[6]);
     ALL_STALL_DOOR_IDS.forEach((id, i) => occ.reserve(id, `npc${i}`));
     expect(occ.pickFree(() => 0)).toBeNull();
   });
@@ -154,7 +155,7 @@ describe('StallOccupancy', () => {
     expect(occ.lockedIds().size).toBe(0);
     expect(occ.reserve('stall_door_2', 'inside')).toBe(false);
     occ.setOutOfOrder([]);
-    expect(occ.freeStalls()).toHaveLength(10);
+    expect(occ.freeStalls()).toHaveLength(13);
     expect(occ.reserve('stall_door_0', 'a')).toBe(true);
   });
 });

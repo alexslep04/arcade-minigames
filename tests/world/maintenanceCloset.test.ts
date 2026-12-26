@@ -143,7 +143,7 @@ describe('maintenance room (V3B2, grown in V4B)', () => {
           s.y + s.hy >= b.doorHeight - 0.01 && Math.abs(s.z - -23.25) <= s.hz), `jamb at x=${jx}`).toBe(true);
       }
       // ...but the wall either side of it is still solid.
-      for (const x of [b.doorXMin - 0.3, b.doorXMax + 0.3, -20, 10]) {
+      for (const x of [b.doorXMin - 0.3, b.doorXMax + 0.3, -21, 10]) {
         expect(staticBoxes.some(s => s.y - s.hy < 1 && s.y + s.hy > 1 &&
           Math.abs(s.x - x) <= s.hx && Math.abs(s.z - -23.25) <= s.hz), `wall at x=${x}`).toBe(true);
       }

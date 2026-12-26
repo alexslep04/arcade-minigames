@@ -27,4 +27,5 @@ export const SCAVENGE_SPOTS: readonly { x: number; y: number; z: number; zone: S
   { x: 2.3, y: 0.92, z: 23.7, zone: 'restroom', where: 'by the sink' },
   { x: 28.2, y: 0.05, z: -4.7, zone: 'casino', where: 'beside the slots' },
   { x: 18.2, y: 0.05, z: -12.1, zone: 'casino', where: 'by the trash bin' },
+  { x: 29.7, y: 0.92, z: -4.3, zone: 'restroom', where: 'by the sink' },
 ];

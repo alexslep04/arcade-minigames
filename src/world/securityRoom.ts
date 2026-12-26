@@ -6,6 +6,7 @@ import type { InteractableManager } from './interactables';
 import { addToolSpot, type ToolSpotItems } from './maintenanceCloset';
 import { box, createSignTexture } from './northAnnex';
 import type { PhysicsWorld } from './physics';
+import type { WingPropSpot } from './staffWingLayout';
 
 /**
  * The security room (V3C2 §3.1): the 4 m gap between the lobby's east wall
@@ -39,6 +40,12 @@ export const SECURITY_DOORWAY = {
   z: (SECURITY_ROOM_BOUNDS.doorZMin + SECURITY_ROOM_BOUNDS.doorZMax) / 2,
 } as const;
 
+/** V4 E5: what guards confiscate this shift goes in here. Against the North wall, West of the desk. */
+export const EVIDENCE_LOCKER: WingPropSpot = {
+  id: 'evidence_locker', x: 14.0, z: -22.75, w: 0.9, d: 0.5, h: 1.9, y: 0,
+  stand: { x: 14.0, z: -21.7, yaw: Math.PI },
+};
+
 export const SECURITY_MONITOR_COUNT = 8;
 
 /** The player counts as near the room inside it or this close to the doorway centre. */
@@ -62,7 +69,7 @@ export function nearSecurityRoom(p: Point): boolean {
     Math.hypot(p.x - SECURITY_DOORWAY.x, p.z - SECURITY_DOORWAY.z) <= NEAR_DOORWAY_M;
 }
 
-/** The player opens the closed door with a key valid this shift, or from the inside. */
+/** The player opens the closed door with a keycard valid this shift, or from the inside. */
 export function securityDoorUnlocked(state: GameState, playerId: PlayerId, playerPos: Point): boolean {
   return hasValidSecurityKey(state, playerId) || isInSecurityRoom(playerPos);
 }
@@ -70,7 +77,7 @@ export function securityDoorUnlocked(state: GameState, playerId: PlayerId, playe
 /**
  * The room and what stands in it: the south wall, a door frame and the
  * `SECURITY` sign on the lobby side, a desk and chair, 8 monitors on the east
- * wall, the Skimmer shelf on the south wall and one light. The lobby wall
+ * wall, the Skimmer shelf on the south wall, the evidence locker and one light. The lobby wall
  * around the doorway is built with the arcade's partitions. Disposed with the scene.
  */
 export function buildSecurityRoom(
@@ -220,6 +227,26 @@ export function buildSecurityRoom(
     shelf.add(skimmer);
     addToolSpot(scene, interactables, toolSpots, 'skimmer', shelf, skimmer);
     physics.addStaticBox(x, h / 2, z, w / 2, h / 2, d / 2);
+  }
+
+  // The evidence locker: two steel doors with their handles together, under an EVIDENCE plate.
+  {
+    const { id, x, z, w, d, h } = EVIDENCE_LOCKER;
+    const front = z + d / 2;
+    const locker = new THREE.Group();
+    locker.add(box(w, h, d - 0.03, darkMat, x, h / 2, z - 0.015));
+    for (const side of [-1, 1]) {
+      locker.add(box(w / 2 - 0.03, h - 0.08, 0.015, steelMat, x + side * (w / 4 - 0.005), h / 2, front - 0.0225));
+      locker.add(box(0.03, 0.2, 0.015, darkMat, x + side * 0.05, h * 0.5, front - 0.0075));
+    }
+    const plate = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.6, 0.15),
+      new THREE.MeshBasicMaterial({ map: createSignTexture('EVIDENCE') }),
+    );
+    plate.position.set(x, h - 0.25, front - 0.01);
+    locker.add(plate);
+    addProp(id, locker, x, z, w, h, d);
+    interactables.register(id, locker);
   }
 
   // One cool ceiling light, its glow panel above the middle of the room.

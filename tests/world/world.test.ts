@@ -1156,7 +1156,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(PRIZE_COUNTER_PLACEMENT).toEqual({ x: -13.6, z: -13.8, rotY: Math.PI });
   });
 
-  it('populates 48 playable cabinet slots (cabinet_0..47), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 11+ pillars)', async () => {
+  it('populates 48 playable cabinet slots (cabinet_0..47), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 10 pillars)', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -1243,7 +1243,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       const bounds = SOUTH_RESTROOM_ANNEX_BOUNDS;
       expect(bounds.minZ).toBe(23);
       expect((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)).toBeCloseTo(78.1, 4);
-      expect(doors.size).toBe(17); // 10 stalls, 2 restroom entrances, closet, employee room and security room, employee restroom and its stall
+      expect(doors.size).toBe(25); // 13 stalls, 3 restroom entrances, closet, employee room and security room, employee restroom and its stall, 4 in the staff wing
       const world = Object.assign(Object.create(ArcadeWorld.prototype), { doors, physics: physicsStub });
       for (const [id, entry] of doors) {
         expect(world.toggleDoor(id)).toBe(true);
@@ -1333,8 +1333,8 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
         expect(doors.has(`stall_door_${s}`)).toBe(true);
       }
 
-      // 4. Rich environmental decor counts: 16+ potted trees, 11+ neon pillars (V3C2: the
-      // lobby's east pillar made way for the security room door)
+      // 4. Rich environmental decor counts: 16+ potted trees, 10 neon pillars (V3C2: the
+      // lobby's east pillar made way for the security room door; V4E: one for the staff wing's)
       const plantCalls = instantiateSpy.mock.calls.filter(
         (c) => c[0] === 'potted_plant',
       );
@@ -1342,7 +1342,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
         (c) => c[0] === 'neon_pillar',
       );
       expect(plantCalls.length).toBeGreaterThanOrEqual(16);
-      expect(pillarCalls.length).toBeGreaterThanOrEqual(11);
+      expect(pillarCalls).toHaveLength(10);
 
       quotaBoard.dispose();
     } finally {
@@ -2008,7 +2008,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('V3A guard nav: 58 nodes with restroom common areas, the V3B2 closet, the V3C employee room, the V3C2 security room and the V4B employee restroom, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
+  it('V3A guard nav: 70 nodes with restroom common areas, the V3B2 closet, the V3C employee room, the V3C2 security room, the V4B employee restroom, the V4E casino restroom and staff wing, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables } = await buildArcade();
@@ -2016,8 +2016,9 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const arcade = createArcadeNavigationGraph();
       const customer = createCustomerNavigationGraph();
       // 37 arcade + 12 restroom common-area nodes + the maintenance closet's 2 (V3B2)
-      // + the employee room's 2 (V3C) + the security room's 3 (V3C2) + the employee restroom's 2 (V4B).
-      expect(guard).toHaveLength(58);
+      // + the employee room's 2 (V3C) + the security room's 3 (V3C2) + the employee restroom's 2 (V4B)
+      // + the casino restroom's 5 and the staff wing's 7 (V4E).
+      expect(guard).toHaveLength(70);
       expect(guard.some(n => 'stallId' in n)).toBe(false);
       for (let i = 0; i < 37; i++) {
         expect(guard[i].x).toBe(arcade[i].x);
@@ -2026,13 +2027,15 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       }
       // Every customer common-area restroom node is a guard node with its zone tag.
       const common = customer.slice(37).filter(n => !n.stallId);
-      expect(common).toHaveLength(12);
-      expect(guard.slice(37, 49).map(n => [n.x, n.z, n.zone])).toEqual(common.map(n => [n.x, n.z, n.zone]));
+      expect(common).toHaveLength(17);
+      expect([...guard.slice(37, 49), ...guard.slice(58, 63)].map(n => [n.x, n.z, n.zone])).toEqual(common.map(n => [n.x, n.z, n.zone]));
       expect(guard.slice(49, 53).every(n => n.zone === undefined && n.z < -21)).toBe(true);
       expect(guard.slice(53, 56).every(n => n.zone === undefined && n.x > 11 && n.z < -17)).toBe(true);
-      expect(guard.slice(56).every(n => n.zone === undefined && n.x < -12 && n.z < -25)).toBe(true);
+      expect(guard.slice(56, 58).every(n => n.zone === undefined && n.x < -12 && n.z < -25)).toBe(true);
+      expect(guard.slice(63).every(n => n.zone === undefined && n.x < -19 && n.z < -21)).toBe(true);
       expect(guard.filter(n => n.zone === 'west_restroom')).toHaveLength(6);
       expect(guard.filter(n => n.zone === 'south_restroom')).toHaveLength(6);
+      expect(guard.filter(n => n.zone === 'casino_restroom')).toHaveLength(5);
       guard.forEach((n, i) => {
         for (const j of n.neighbors) {
           expect(j, `${i} -> ${j}`).toBeGreaterThanOrEqual(0);
@@ -2740,6 +2743,7 @@ describe('V2C-3B keybinds: ArcadeWorld movement reads the live binding map', () 
         },
         getPlayerPosition: () => new THREE.Vector3(),
         isGrounded: () => true,
+        hitCeiling: () => false,
       },
     }) as ArcadeWorld;
     const internals = world as unknown as { keys: Set<string>; updateMovement(dt: number): void };
@@ -3000,6 +3004,80 @@ describe('V4D the crowd\'s view of the arcade', () => {
       }
     }
     expect(highest).toBeLessThan(1.1); // a plain jump
+  });
+
+  /** Walks into a person, taps jump still pushing: the height reached, and how often the rise lost speed to more than gravity. */
+  async function jumpPushing(hz: number, degrees: number, aside: number, ceilings = true) {
+    const { physics, world, keys } = await walker();
+    try {
+      if (!ceilings) vi.spyOn(physics, 'hitCeiling').mockReturnValue(false);
+      const player = Object.assign(world, { yaw: THREE.MathUtils.degToRad(degrees) }) as unknown as
+        { verticalVelocity: number; updateMovement(dt: number): void };
+      const person = physics.addAgentBody();
+      const frame = () => {
+        physics.setAgentBody(person, aside, -1, true);
+        physics.stepAgents();
+        player.updateMovement(1 / hz);
+      };
+      keys.add('KeyW');
+      for (let i = 0; i < hz / 2; i++) frame();
+      keys.add('Space');
+      let top = 0;
+      let cuts = 0;
+      for (let i = 0; i < hz * 0.8; i++) {
+        const before = i === 0 ? 5.8 : player.verticalVelocity;
+        frame();
+        keys.delete('Space');
+        if (before > 16 / hz && Math.abs(player.verticalVelocity - (before - 16 / hz)) > 1e-6) cuts++;
+        top = Math.max(top, physics.getPlayerPosition().y);
+      }
+      return { top, cuts };
+    } finally {
+      physics.dispose();
+    }
+  }
+
+  it.each([60, 144, 240])('a jump while pushing into a person keeps its speed, at %i Hz', async (hz) => {
+    const bad: string[] = [];
+    for (const degrees of [-40, -20, -7, 0, 7, 20, 40]) {
+      for (const aside of [0, 0.1, 0.3]) {
+        const label = `${degrees} degrees, ${aside} m aside`;
+        const { top, cuts } = await jumpPushing(hz, degrees, aside);
+        if (cuts) bad.push(`${label}: cut, rose ${top.toFixed(2)}`);
+        else expect(top, label).toBe((await jumpPushing(hz, degrees, aside, false)).top);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('only something overhead is a ceiling: not a wall, a floor or a person', async () => {
+    const { physics } = await walker();
+    try {
+      const up = (x: number, y: number, z: number, dx = 0) => {
+        physics.setPlayerPosition(x, y, z);
+        physics.movePlayer(new THREE.Vector3(dx, 0.08, 0));
+        return physics.hitCeiling();
+      };
+      physics.addStaticBox(5, 2.2, 0, 1, 0.3, 1); // its underside at 1.9
+      physics.addStaticBox(-5, 1, 0, 0.5, 1, 1); // a wall face at x -4.5
+      expect(up(0, 0, 0)).toBe(false);
+      expect(up(5, 0.05, 0)).toBe(true);
+      expect(up(-4.1, 0, 0, -0.1)).toBe(false);
+      physics.movePlayer(new THREE.Vector3(0, -0.1, 0));
+      expect(physics.hitCeiling()).toBe(false);
+      // Even a person overhead.
+      const person = physics.addAgentBody();
+      person.collider.setTranslationWrtParent({ x: 0, y: 1.85, z: 0 });
+      physics.setAgentBody(person, 10, 0, true);
+      physics.stepAgents();
+      expect(up(10, 0, 0)).toBe(false);
+      expect(physics.getPlayerPosition().y).toBeLessThan(0.08);
+      // The last move counts, not an earlier one.
+      expect(up(5, 0.05, 0)).toBe(true);
+      expect(up(0, 0, 0)).toBe(false);
+    } finally {
+      physics.dispose();
+    }
   });
 
   it('createPeople puts the crowd into this world', async () => {

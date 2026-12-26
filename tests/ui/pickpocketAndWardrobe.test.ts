@@ -1,13 +1,13 @@
 import { expect, it, vi } from 'vitest';
 import { PickpocketMinigame } from '../../src/minigames/pickpocket';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
-import { PICKPOCKET_BAND_PERCENT, guardKeyZones, pickpocketZones } from '../../src/sim/crime';
+import { PICKPOCKET_BAND_PERCENT, guardBarZones, pickpocketMarkerSpeed, pickpocketZones } from '../../src/sim/crime';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { NpcPocket } from '../../src/sim/types';
 import {
   choosePickpocketTarget,
-  GUARD_KEY_LIFTED_TOAST,
-  GUARD_NO_KEY_PROMPT,
+  GUARD_LIFT_BUSTED_TOAST,
+  GUARD_LIFTED_PROMPT,
   guardLiftOutcome,
   pickpocketTargetEmpty,
   pickpocketPrompt,
@@ -119,7 +119,7 @@ it('slows the marker with Sticky Fingers', () => {
 
 it('Steady Cola slows the pickpocket marker by 15%', () => {
   const customer = { kind: 'customer' as const, pocket: options.pocket, distracted: false };
-  for (const target of [customer, { kind: 'guard' as const }]) {
+  for (const target of [customer, { kind: 'guard' as const, zones: guardBarZones(0) }]) {
     const markerAt = (markerSpeedScale?: number) => {
       const { host, container } = setup();
       const game = new PickpocketMinigame(mockSound(), { target, stickyFingersLevel: 0, markerSpeedScale }, vi.fn());
@@ -225,22 +225,27 @@ it('shows pursuit ahead of wanted status and clears on changing clothes', () => 
   expect(container.textContent).not.toMatch(/PURSUED|WANTED/);
 });
 
-it.each([0, 2])('a guard lift shows one tiny key zone at level %i and pays only in it', (stickyFingersLevel) => {
-  const { zones, markerSpeed } = guardKeyZones(stickyFingersLevel);
-  const width = zones[1].end - zones[0].end;
-  for (const [seconds, prize] of [[50 / markerSpeed, 100], [(50 - width) / markerSpeed, 0], [0.1, 0]] as const) {
+it.each([0, 2])('a guard lift pays the keycard only in its zone at level %i', (stickyFingersLevel) => {
+  const zones = guardBarZones(stickyFingersLevel);
+  const markerSpeed = pickpocketMarkerSpeed(false, stickyFingersLevel);
+  const width = zones[3].end - zones[2].end;
+  // The keycard's centre, the gap's far edge just before it, and the edge bust.
+  for (const [seconds, loot] of [[50 / markerSpeed, 'keycard'], [(zones[2].end - 0.1) / markerSpeed, 'bust'], [0.1, 'bust']] as const) {
     const { host, stop, container } = setup();
     const finish = vi.fn();
-    const game = new PickpocketMinigame(mockSound(), { target: { kind: 'guard' }, stickyFingersLevel }, finish);
+    const game = new PickpocketMinigame(mockSound(), { target: { kind: 'guard', zones }, stickyFingersLevel }, finish);
     game.mount(host);
-    expect(container.findOne(el => el.tagName === 'STRONG')?.textContent).toBe('Pickpocket / Security Room Key');
-    const spans = container.findOne(el => el.className === 'pocket-track')!.children.slice(0, 3);
-    [50 - width / 2, width, 50 - width / 2].forEach((w, i) => expect(parseFloat(spans[i].style.width!)).toBeCloseTo(w));
-    // Too narrow for a label: no partial zone, no 'Busted' text on the key zone.
-    expect(spans[1].textContent).toBe('');
-    game.update(seconds);
+    expect(container.findOne(el => el.tagName === 'STRONG')?.textContent).toBe('Pickpocket / Security Guard');
+    const spans = container.findOne(el => el.className === 'pocket-track')!.children.slice(0, 7);
+    expect(parseFloat(spans[3].style.width!)).toBeCloseTo(width);
+    expect(spans.reduce((sum, el) => sum + parseFloat(el.style.width!), 0)).toBeCloseTo(100);
+    // Too narrow for a label: no 'Busted' text on the keycard zone.
+    expect(spans[3].textContent).toBe('');
+    // A last small step, so the swept span stays inside the zone.
+    game.update(seconds - 0.001);
+    game.update(0.001);
     stop();
-    expect(finish).toHaveBeenCalledExactlyOnceWith(prize);
+    expect(finish).toHaveBeenCalledExactlyOnceWith(loot);
   }
 });
 
@@ -264,22 +269,23 @@ function pressAfterCrossing(target: ConstructorParameters<typeof PickpocketMinig
   return { finish, position };
 }
 
-it.each([60, 30])('a press lands on any zone the marker crossed this frame, at %i fps (frame-rate independent)', (fps) => {
-  // The guard's 3 % key zone at 140 %/s: about 21 ms of travel, under one 30 fps frame.
-  const guard = guardKeyZones(0);
-  const [keyStart, keyEnd] = [guard.zones[0].end, guard.zones[1].end];
+it.each([60, 30, 20])('a press lands on any zone the marker crossed this frame, at %i fps (frame-rate independent)', (fps) => {
+  // The guard's 6 % keycard zone at 140 %/s: about 43 ms of travel, under one 20 fps frame.
+  const target = { kind: 'guard' as const, zones: guardBarZones(0) };
+  const guardSpeed = pickpocketMarkerSpeed(false, 0);
+  const [keyStart, keyEnd] = [target.zones[2].end, target.zones[3].end];
   let skipped = false;
-  for (const offset of [0, 0.004, 0.01, 0.017, 0.025]) {
+  for (const offset of [0, 0.004, 0.01, 0.017, 0.025, 0.03]) {
     // Pressed on the frame whose sweep crossed the zone's centre.
-    const { finish, position } = pressAfterCrossing({ kind: 'guard' }, guard.markerSpeed, fps, offset, 50);
-    expect(finish, `offset ${offset}`).toHaveBeenCalledExactlyOnceWith(100);
+    const { finish, position } = pressAfterCrossing(target, guardSpeed, fps, offset, 50);
+    expect(finish, `offset ${offset}`).toHaveBeenCalledExactlyOnceWith('keycard');
     // Some of these frames never drew the marker inside the zone at all.
-    if (position >= keyEnd && position - guard.markerSpeed / fps < keyStart) skipped = true;
-    // A press clearly short of the zone, or clearly past it, takes nothing.
-    expect(pressAfterCrossing({ kind: 'guard' }, guard.markerSpeed, fps, offset, 40).finish).toHaveBeenCalledWith(0);
-    expect(pressAfterCrossing({ kind: 'guard' }, guard.markerSpeed, fps, offset, 60).finish).toHaveBeenCalledWith(0);
+    if (position >= keyEnd && position - guardSpeed / fps < keyStart) skipped = true;
+    // A press clearly short of every loot zone, or clearly past them, takes nothing.
+    expect(pressAfterCrossing(target, guardSpeed, fps, offset, 25).finish).toHaveBeenCalledWith('bust');
+    expect(pressAfterCrossing(target, guardSpeed, fps, offset, 75).finish).toHaveBeenCalledWith('bust');
   }
-  if (fps === 30) expect(skipped).toBe(true);
+  if (fps === 20) expect(skipped).toBe(true);
 
   // Customers alike: leaving the upper 25 % band (56–72 %) for Busted, a press that frame still lifts.
   const customer = pickpocketZones(false, 0);
@@ -294,7 +300,7 @@ it.each([60, 30])('a press lands on any zone the marker crossed this frame, at %
   }
 });
 
-it('the nearer of a guard and a customer is the target; a guard reads empty only once his key is lifted', () => {
+it('the nearer of a guard and a customer is the target; a guard reads empty only once he was tried this shift', () => {
   const state = createInitialState(() => 0.5);
   const customer = { id: 'customer_0', distracted: true, distance: 1.5 };
   const guard = { id: 'guard_1', distance: 1.2 };
@@ -308,12 +314,12 @@ it('the nearer of a guard and a customer is the target; a guard reads empty only
   const tail = choosePickpocketTarget(state, null, { id: 'guard_tail', distance: 1 });
   expect(tail?.empty).toBe(false);
   expect(pickpocketPrompt(tail!.distracted, tail!.empty)).toBe('[Hold E] Pickpocket');
-  const lifted = { ...state, security: { keysLifted: ['guard_1'] } };
+  const lifted = { ...state, security: { ...state.security, guardsLifted: ['guard_1'] } };
   const empty = choosePickpocketTarget(lifted, null, guard)!;
   expect(empty.empty).toBe(true);
-  // R23: a guard with no key says so, not the customer line.
-  expect(GUARD_NO_KEY_PROMPT).toBe('No key on him');
-  expect(pickpocketPrompt(empty.distracted, empty.empty, empty.kind)).toBe(GUARD_NO_KEY_PROMPT);
+  // R23: a guard already tried says so, not the customer line.
+  expect(GUARD_LIFTED_PROMPT).toBe('You already tried him this shift');
+  expect(pickpocketPrompt(empty.distracted, empty.empty, empty.kind)).toBe(GUARD_LIFTED_PROMPT);
   expect(pickpocketPrompt(false, true, 'customer')).toBe('Their pockets are empty');
   expect(pickpocketPrompt(false, false, 'guard')).toBe('[Hold E] Pickpocket');
   // A customer with an emptied purse still reads empty.
@@ -325,7 +331,7 @@ it('the nearer of a guard and a customer is the target; a guard reads empty only
     .toEqual({ kind: 'customer', id: 'customer_0', distracted: true, empty: false });
   expect(choosePickpocketTarget(drained, { ...customer, distance: 0.8 }, guard))
     .toEqual({ kind: 'guard', id: 'guard_1', distracted: false, empty: false });
-  const both = { ...drained, security: { keysLifted: ['guard_1'] } };
+  const both = { ...drained, security: { ...drained.security, guardsLifted: ['guard_1'] } };
   expect(choosePickpocketTarget(both, customer, guard)).toMatchObject({ kind: 'guard', empty: true });
   expect(choosePickpocketTarget(both, { ...customer, distance: 0.8 }, guard))
     .toMatchObject({ kind: 'customer', empty: true });
@@ -336,18 +342,17 @@ it('the nearer of a guard and a customer is the target; a guard reads empty only
   expect(pickpocketTargetEmpty(state, 'customer', 'customer_0')).toBe(false);
 });
 
-it('a failed lift on a guard starts a shakedown at once', () => {
-  expect(guardLiftOutcome(0, false)).toEqual({ success: false, shakedown: true, alertGuards: false, toast: null });
-  expect(guardLiftOutcome(100, false)).toEqual({ success: true, shakedown: false, alertGuards: false,
-    toast: GUARD_KEY_LIFTED_TOAST });
-  expect(GUARD_KEY_LIFTED_TOAST).toBe('Lifted a security room key.');
-  const seen = guardLiftOutcome(100, true);
-  expect(seen).toMatchObject({ success: true, shakedown: false, alertGuards: true });
+it('a bust on a guard starts a shakedown at once', () => {
+  expect(guardLiftOutcome('bust', 0, false)).toEqual({ shakedown: true, wanted: true, toast: GUARD_LIFT_BUSTED_TOAST });
+  expect(guardLiftOutcome('keycard', 0, false)).toEqual({ shakedown: false, wanted: false,
+    toast: 'Lifted a Security Keycard.' });
+  const seen = guardLiftOutcome('keycard', 0, true);
+  expect(seen).toMatchObject({ shakedown: false, wanted: true });
   expect(seen.toast).toContain('someone saw you');
-  // The sim side: the failed lift marks the outfit wanted, so the shakedown can begin at once.
+  // The sim side: the bust marks the outfit wanted, so the shakedown can begin at once.
   let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
-  state = dispatch(state, { type: 'PICKPOCKET_GUARD', playerId: LOCAL_PLAYER_ID, guardId: 'guard_0', success: false });
+  state = dispatch(state, { type: 'PICKPOCKET_GUARD', playerId: LOCAL_PLAYER_ID, guardId: 'guard_0', loot: 'bust' });
   state = dispatch(state, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
   expect(state.players[LOCAL_PLAYER_ID].crime.shakedownActive).toBe(true);
-  expect(state.security.keysLifted).toEqual([]);
+  expect(state.security.guardsLifted).toEqual(['guard_0']);
 });

@@ -54,7 +54,7 @@ import {
 } from './sim/config';
 import { describeDailyChallenge } from './sim/records';
 import { buffEffects, cashBeforeReveal } from './sim/buffs';
-import { isShakedownPass, pocketToLift, purseFor, type PocketArea } from './sim/crime';
+import { guardBarZones, isShakedownPass, pocketToLift, purseFor, type PocketArea } from './sim/crime';
 import {
   createInitialState,
   dispatch,
@@ -83,6 +83,7 @@ import type {
   DisguiseId,
   DrinkId,
   GameState,
+  GuardLoot,
   MachineId,
   Phase,
   RevealTable,
@@ -200,10 +201,12 @@ import {
   isSlotInteractableId,
   isToolSpotId,
   isTrashBinId,
+  isWingPropId,
   toolSpotTool,
   parseDiceBetId,
   parseRouletteBetId,
-  SECURITY_DOOR_LOCKED_PROMPT,
+  lockedDoorPrompt,
+  wingContext,
   type BlackjackSeatId,
   type InteractableHit,
   type InteractableId,
@@ -216,7 +219,7 @@ import { NpcManager, type NpcCasinoContext, type NpcRestroomContext } from './wo
 import { CAMERA_REPORT_GUARDS, CameraSightingClock, cameraReportDue } from './world/guardSearch';
 import type { People } from './world/people';
 import { createBystanders, type Bystanders } from './world/bystanders';
-import { doorSpec, followAreas, mayOpen } from './world/doorRegistry';
+import { doorSpec, followAreas, mayOpen, playerMayOpen } from './world/doorRegistry';
 import { workerJobOptions } from './world/workerBrain';
 import { WorkerManager } from './world/workers';
 import { SeatOccupancy } from './world/casinoSeats';
@@ -1228,7 +1231,7 @@ async function bootstrap(): Promise<void> {
     const pocket = purse && pocketToLift(purse, area);
     if (!pocket) return;
     sound.playUiClick();
-    openStealth<number | null>(
+    openStealth<number | GuardLoot | null>(
       'pickpocket',
       null,
       (finish) => new PickpocketMinigame(
@@ -1241,63 +1244,65 @@ async function bootstrap(): Promise<void> {
         finish,
       ),
       (percent, forced) => {
-        if (percent !== null && !forced) settlePickpocket(npcId, area, percent);
+        if (typeof percent === 'number' && !forced) settlePickpocket(npcId, area, percent);
       },
     );
   };
 
   /**
-   * V3C2 §3.3: a lift on a guard's security room key. The key zone takes it;
-   * anything else and he notices: the shakedown starts at once. A witnessed
-   * success follows the customers' witness rules.
+   * V4 E3: a lift on a guard takes the zone's loot; on a bust he notices, and
+   * the shakedown starts at once. A witnessed success follows the customers'
+   * witness rules.
    */
-  const settleGuardPickpocket = (guardId: string, prize: number): void => {
+  const settleGuardPickpocket = (guardId: string, loot: GuardLoot): void => {
     if (!world) return;
     const eye = world.getCamera().position.clone();
-    const witnessed = prize > 0 && (
+    const witnessed = loot !== 'bust' && (
       (bystanders?.hasWitness(eye, world.getInteractableManager()) ?? false) || securitySees(eye, 8));
-    const outcome = guardLiftOutcome(prize, witnessed);
     const before = state;
     applyAction({
       type: 'PICKPOCKET_GUARD',
       playerId: LOCAL_PLAYER_ID,
       guardId,
-      success: outcome.success,
+      loot,
       witnessed,
     });
     if (state === before) return;
+    const cashLifted = (state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0) - (before.players[LOCAL_PLAYER_ID]?.cashCents ?? 0);
+    const outcome = guardLiftOutcome(loot, cashLifted, witnessed);
     if (outcome.shakedown) {
       startShakedown(guardId, true);
       return;
     }
-    if (outcome.alertGuards) {
+    if (outcome.wanted) {
       alertGuards(eye);
       // The overlay's coin sound has just started; the sting follows it.
       sound.playLose(0.15);
     }
-    if (outcome.toast) hud.showToast(outcome.toast, outcome.alertGuards ? 4500 : 3000);
+    hud.showToast(outcome.toast, outcome.wanted ? 4500 : 3000);
   };
 
   const startGuardPickpocket = (guardId: string): void => {
     sound.playUiClick();
-    openStealth<number | null>(
+    openStealth<number | GuardLoot | null>(
       'pickpocket',
       null,
       (finish) => new PickpocketMinigame(
         sound,
         {
-          target: { kind: 'guard' },
+          target: { kind: 'guard', zones: guardBarZones(state.upgrades.sticky_fingers) },
           stickyFingersLevel: state.upgrades.sticky_fingers,
           markerSpeedScale: buffEffects(state, LOCAL_PLAYER_ID).pickpocketMarkerScale,
         },
         finish,
       ),
-      (prize, forced) => {
-        if (prize === null || forced) return;
-        // Back to walking first: a failed lift's shakedown starts from there, at once.
+      (loot, forced) => {
+        // Esc is null and spends nothing; a percent only comes from a customer's bar.
+        if (loot === null || typeof loot === 'number' || forced) return;
+        // Back to walking first: a bust's shakedown starts from there, at once.
         setMode('walking');
         if (!suppressNextPointerLock) world?.requestPointerLock();
-        settleGuardPickpocket(guardId, prize);
+        settleGuardPickpocket(guardId, loot);
       },
     );
   };
@@ -1836,7 +1841,7 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  /** `guardLift`: a failed lift on this guard started it, and the toast says so first. */
+  /** `guardLift`: a bust lifting from this guard started it, and the toast says so first. */
   const startShakedown = (guardId: string, guardLift = false): void => {
     // A catch closes an open cabinet panel or Dez's window first, settling nothing.
     if (GUARD_LIVE_MODES.has(mode) && stealth?.mode === mode) {
@@ -1853,7 +1858,7 @@ async function bootstrap(): Promise<void> {
     const ticketsBefore = state.tickets;
     const toolsBefore = player.staff.heldTool ? [player.staff.heldTool] : [];
     const walletsBefore = player.pockets.wallets.length;
-    // The shakedown takes the keys and any contraband tool, and a penalty comes with them.
+    // The shakedown takes the keycards and any contraband tool, and a penalty comes with them.
     const contraband = { keys: player.pockets.securityKeys.length, penalty: carriesContraband(player) };
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
@@ -2688,6 +2693,9 @@ async function bootstrap(): Promise<void> {
     // A customer holds this casino seat: the player can never take it.
     if (seatOccupancy.takenIds().has(hitId)) return;
 
+    // V4E: nothing to do yet at the staff wing's props and the evidence locker.
+    if (isWingPropId(hitId)) return;
+
     // Job props and supplies, a full set of glasses for the bartender, and restocking a Fizz-O-Matic.
     if (jobActions.interact(hitId)) return;
 
@@ -2777,12 +2785,13 @@ async function bootstrap(): Promise<void> {
       }
       // Held open until its toilet is unclogged.
       if (outOfOrderStalls(state).some((id) => id === hitId)) return;
-      // V3C2: the closed security door opens for a key valid this shift, or from inside;
+      // A closed keycard door opens for a keycard valid this shift, or from inside its room;
       // escorted or not. An open one can always be closed.
-      if (hitId === 'security_door' && world && !world.isDoorOpen(hitId) &&
-        !securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition())) {
+      const door = doorSpec(hitId);
+      if (door && isOuterDoorId(hitId) && world && !world.isDoorOpen(hitId) &&
+        !playerMayOpen(door, hasValidSecurityKey(state, LOCAL_PLAYER_ID), world.getPlayerPosition())) {
         sound.playLose();
-        hud.showToast(SECURITY_DOOR_LOCKED_PROMPT, 2500);
+        hud.showToast(lockedDoorPrompt(hitId), 2500);
         return;
       }
       sound.playUiClick();
@@ -3388,10 +3397,10 @@ async function bootstrap(): Promise<void> {
           npcManager.getAgents(),
           world.getPlayerPosition(),
           [...(guards?.getAgents() ?? []), ...(workers?.getAgents() ?? [])],
-          // The security door's self-close clock.
+          // The locked rooms' doors' self-close clock.
           liveDt,
-          // Ruling R21: a keyless player near its doorway does not hold the security door.
-          securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition()),
+          // Ruling R21: a keyless player near its doorway does not hold a keycard door.
+          hasValidSecurityKey(state, LOCAL_PLAYER_ID),
         );
         npcManager.setBlockedSlots(selectCabinetStatus(state).blockedSlots);
         npcManager.setLoungeLizard(effects.loungeLizard);
@@ -3452,6 +3461,7 @@ async function bootstrap(): Promise<void> {
           outOfOrderStalls: new Set(outOfOrder),
           rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
           diceRolling: world.getDiceTable().isRolling(),
+          wing: wingContext(state, LOCAL_PLAYER_ID),
           securityDoorUnlocked: securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition()),
         },
         {
@@ -3536,7 +3546,7 @@ async function bootstrap(): Promise<void> {
         jobItemHint = heldItemHint(heldItem(state, LOCAL_PLAYER_ID));
         // No pickpocketing while escorted. Spec 3.5: the same customer can be lifted
         // until their purse runs dry; an emptied one stays aimed but is not actionable.
-        // V3C2 §3.3: guards carry a key; the nearer of a guard and a customer is the target.
+        // V4 E3: a guard can be tried once a shift; the nearer of a guard and a customer is the target.
         // R23: one with something to take wins over a nearer empty one.
         if (me && !escort && !currentHit?.actionable) {
           const forward = world.getCamera().getWorldDirection(new Vector3());

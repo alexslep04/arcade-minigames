@@ -9,6 +9,7 @@ import {
   MACHINES,
   ROULETTE_CONFIG,
   VENDING_PRICE_CENTS,
+  STOCKROOM_TICKETS,
   WALLET_RETURN_TICKETS,
 } from '../sim/config';
 import {
@@ -29,6 +30,7 @@ import {
   missingRequirement,
   type ItemJobType,
 } from '../sim/equipment';
+import { stockroomRefusal } from '../sim/staffWing';
 import { isVendingSoldOut } from '../sim/vending';
 import { jammedClawPrompt } from '../stealthFlow';
 import { SOAP_DISPENSERS, TOILET_SPOTS, TRASH_BINS, type VendingId } from './jobSpots';
@@ -78,13 +80,19 @@ export type ToiletId = `toilet_${number}`;
 /** A hiding spot, by its index in `SCAVENGE_SPOTS`. */
 export type ScavengeSpotId = `scavenge_${number}`;
 
-/** Doors into a side room: the restrooms, the three staff rooms, and the employee restroom off the employee room. */
-export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'closet_door' | 'employee_door' |
-  'employee_restroom_door' | 'security_door';
+/** What the player can do something at in the staff wing, and the security room's evidence locker. */
+export type WingPropId = 'office_safe' | 'office_desk_drawer' | 'stockroom_ticket_crate' | 'stockroom_disguise_crate' |
+  'stockroom_boxes' | 'evidence_locker';
+
+/** Doors into a side room: the restrooms, the staff rooms, and the staff wing with the three rooms off it. */
+export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'casino_restroom_door' | 'closet_door' |
+  'employee_door' | 'employee_restroom_door' | 'security_door' |
+  'staff_wing_door' | 'stockroom_door' | 'office_door' | 'electrical_door';
 
 export type DoorInteractableId =
   | OuterDoorId
   | `south_stall_door_${0 | 1 | 2 | 3 | 4}`
+  | `casino_stall_door_${0 | 1 | 2}`
   | 'stall_door_0'
   | 'stall_door_1'
   | 'stall_door_2'
@@ -146,12 +154,23 @@ export type InteractableId =
   | 'garbage_disposal'
   | VendingId
   | 'jukebox'
+  | WingPropId
   | ToolSpotId;
 
 export interface InteractableHit {
   id: InteractableId;
   prompt: string;
   actionable: boolean;
+}
+
+/** What is left to take in the staff wing and the evidence locker. */
+export interface WingContext {
+  safeCracked: boolean;
+  drawerTaken: boolean;
+  stockroomTaken: boolean;
+  /** Why the disguise crate gives nothing, or null when it does. */
+  stockroomDisguiseRefusal: string | null;
+  evidence: { cashCents: number; tickets: number; wallets: number };
 }
 
 export interface InteractableContext {
@@ -168,8 +187,10 @@ export interface InteractableContext {
    * Shown as Seat Taken and not actionable. Felt bet ids are never in it.
    */
   takenSeats?: ReadonlySet<string>;
-  /** V3C2: the player holds a security room key valid this shift, or stands inside the room. */
+  /** V3C2: the player holds a Security Keycard valid this shift, or stands inside the room. */
   securityDoorUnlocked?: boolean;
+  /** V4E: without it the wing's props show nothing. */
+  wing?: WingContext;
 }
 
 export interface ParsedRouletteBetId {
@@ -231,6 +252,30 @@ export function isToiletId(id: string): id is ToiletId {
   return parseToiletId(id) !== null;
 }
 
+const WING_PROP_IDS: Readonly<Record<WingPropId, true>> = {
+  office_safe: true,
+  office_desk_drawer: true,
+  stockroom_ticket_crate: true,
+  stockroom_disguise_crate: true,
+  stockroom_boxes: true,
+  evidence_locker: true,
+};
+
+export function isWingPropId(id: string): id is WingPropId {
+  return Object.prototype.hasOwnProperty.call(WING_PROP_IDS, id);
+}
+
+export function wingContext(state: GameState, playerId: string): WingContext {
+  const { safeCracked, drawerTaken, stockroomTaken, evidence } = state.security;
+  return {
+    safeCracked,
+    drawerTaken,
+    stockroomTaken,
+    stockroomDisguiseRefusal: stockroomRefusal(state, playerId, 'disguise'),
+    evidence: { cashCents: evidence.cashCents, tickets: evidence.tickets, wallets: evidence.wallets.length },
+  };
+}
+
 const TOOL_SPOT_IDS: ReadonlySet<string> = new Set(TOOL_IDS.map((tool) => `tool_spot_${tool}`));
 
 export function isToolSpotId(id: string): id is ToolSpotId {
@@ -275,20 +320,27 @@ export function isOutOfOrderId(id: InteractableId): id is OutOfOrderId {
 export function isDoorInteractableId(
   id: InteractableId,
 ): id is DoorInteractableId {
-  return isOuterDoorId(id) || /^((south_)?stall_door_[0-4]|employee_stall_door)$/.test(id);
+  return isOuterDoorId(id) || /^((south_)?stall_door_[0-4]|casino_stall_door_[0-2]|employee_stall_door)$/.test(id);
 }
 
 const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   restroom_door: 'Restroom Door',
   south_restroom_door: 'Restroom Door',
+  casino_restroom_door: 'Restroom Door',
   closet_door: 'Maintenance Door',
   employee_door: 'Employee Room Door',
   employee_restroom_door: 'Bathroom Door',
   security_door: 'Security Door',
+  staff_wing_door: 'Staff Only',
+  stockroom_door: 'Stockroom',
+  office_door: "Manager's Office",
+  electrical_door: 'Electrical Room',
 };
 
-/** The closed security door without a valid key: its prompt, and the toast when E is pressed anyway. */
-export const SECURITY_DOOR_LOCKED_PROMPT = 'Security Door — Locked (needs a key)';
+/** A closed keycard door without a valid keycard: the toast when E is pressed. */
+export const lockedDoorPrompt = (id: OuterDoorId): string => `${OUTER_DOOR_LABELS[id]} — Locked (needs a keycard)`;
+/** The security door shows it as its prompt too. */
+export const SECURITY_DOOR_LOCKED_PROMPT = lockedDoorPrompt('security_door');
 
 export function isOuterDoorId(id: string): id is OuterDoorId {
   return Object.prototype.hasOwnProperty.call(OUTER_DOOR_LABELS, id);
@@ -413,6 +465,38 @@ const CENTER_NDC = new THREE.Vector2(0, 0);
 
 function formatDollars(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
+}
+
+const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+/** What is in the evidence locker, e.g. `$12.50, 80 tickets, 1 wallet`. */
+export function evidenceSummary({ cashCents, tickets, wallets }: WingContext['evidence']): string {
+  return `${formatDollars(cashCents)}, ${count(tickets, 'ticket')}, ${count(wallets, 'wallet')}`;
+}
+
+function wingPropPrompt(id: WingPropId, wing: WingContext): { prompt: string; actionable: boolean } {
+  const can = (prompt: string) => ({ prompt, actionable: true });
+  const cannot = (prompt: string) => ({ prompt, actionable: false });
+  const { evidence } = wing;
+  switch (id) {
+    case 'office_safe':
+      return wing.safeCracked ? cannot('Safe (empty)') : can('[E] Crack the Safe');
+    case 'office_desk_drawer':
+      return wing.drawerTaken ? cannot('Desk drawer (empty)') : can('Hold [E] Search the Desk Drawer');
+    case 'stockroom_ticket_crate':
+    case 'stockroom_disguise_crate':
+      if (wing.stockroomTaken) return cannot('Stockroom already raided this shift');
+      if (id === 'stockroom_ticket_crate') return can(`Hold [E] Take ${STOCKROOM_TICKETS} Tickets`);
+      return wing.stockroomDisguiseRefusal === null
+        ? can('Hold [E] Take an Outfit')
+        : cannot(wing.stockroomDisguiseRefusal);
+    case 'evidence_locker':
+      return evidence.cashCents > 0 || evidence.tickets > 0 || evidence.wallets > 0
+        ? can(`Hold [E] Take Evidence (${evidenceSummary(evidence)})`)
+        : cannot('Evidence locker (empty)');
+    case 'stockroom_boxes':
+      return cannot('');
+  }
 }
 
 function getSeatNumber(
@@ -719,6 +803,11 @@ export class InteractableManager {
     if ((supply || id === 'garbage_disposal' || isSpillId(id) || isGlassId(id) || isScavengeSpotId(id) ||
       isTrashBinId(id) || isSoapDispenserId(id) || isToiletId(id)) && state.phase !== 'shift') {
       return { id, prompt: '', actionable: false };
+    }
+
+    if (isWingPropId(id)) {
+      const wing = state.phase === 'shift' ? context?.wing : undefined;
+      return { id, ...(wing ? wingPropPrompt(id, wing) : { prompt: '', actionable: false }) };
     }
 
     if (supply) {

@@ -21,6 +21,7 @@ import {
   SECURITY_DOOR_INSIDE,
   SECURITY_ROOM_BOUNDS,
 } from '../../src/world/securityRoom';
+import { createSteerState } from '../../src/world/crowd';
 import { followAreas, isInStaffArea } from '../../src/world/doorRegistry';
 import { COUCH_POSE, NpcManager } from '../../src/world/npcs';
 import { QuotaBoard } from '../../src/world/quotaBoard';
@@ -57,12 +58,12 @@ it('V3C2: guards start out on the floor, never in a staff room or a restroom ann
   const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, new InteractableManager(),
     vi.fn(), undefined, undefined, () => 0);
   // Ruling R17: arcade floor nodes only, never the security door's front node 53.
-  // V4D: four guards share the 58 nodes in shifts 1-4, five from shift 5.
+  // V4D: four guards share the floor nodes in shifts 1-4, five from shift 5.
   const startNodes = () => guards.getAgents().map(g => nodes.findIndex(n => n.x === g.x && n.z === g.z));
   guards.reset(1);
-  expect(startNodes()).toEqual([1, 14, 29, 2]);
+  expect(startNodes()).toEqual([1, 9, 18, 27]);
   guards.reset(5);
-  expect(startNodes()).toEqual([1, 11, 23, 34, 2]);
+  expect(startNodes()).toEqual([1, 7, 14, 22, 29]);
   for (const shift of [1, 5]) {
     guards.reset(shift);
     expect(startNodes().every(i => i >= 0 && i <= 36), `shift ${shift}`).toBe(true);
@@ -75,6 +76,29 @@ it('V3C2: guards start out on the floor, never in a staff room or a restroom ann
     }
   }
   guards.dispose();
+});
+
+it('V4E: rooms added to the graph leave the guards\' starts alone', async () => {
+  const starts = async (nodes: ReturnType<typeof createGuardNavigationGraph>) => {
+    const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, new InteractableManager(),
+      vi.fn(), undefined, undefined, () => 0);
+    const at = [1, 5].map(shift => {
+      guards.reset(shift, { tail: true });
+      return guards.getAgents().map(({ id, x, z }) => ({ id, x, z }));
+    });
+    guards.dispose();
+    return at;
+  };
+  const graph = createGuardNavigationGraph();
+  // Without the casino restroom and the staff rooms, then with 20 more nodes in a restroom and in a staff room.
+  const fewer = graph.slice(0, 49).map(n => ({ ...n, neighbors: n.neighbors.filter(j => j < 49) }));
+  const more = [...graph, ...Array.from({ length: 20 }, (_, i) => (i % 2
+    ? { x: 31.4, z: -2 + i * .01, neighbors: [60], zone: 'casino_restroom' as const }
+    : { x: -7.2, z: -25 + i * .01, neighbors: [50] }))];
+  const usual = await starts(graph);
+  expect(usual.map(shift => shift.length)).toEqual([5, 6]);
+  expect(await starts(fewer)).toEqual(usual);
+  expect(await starts(more)).toEqual(usual);
 });
 
 it('R21: a patrol never picks a security room node (53–55) as its destination', async () => {
@@ -1651,10 +1675,18 @@ it('V4D: a guard is seen, sees and is robbed where his body stands, and walks hi
 it('V4D: without a crowd guards move exactly as before', async () => {
   let s = 11;
   const scene = new THREE.Scene();
-  const guards = await SecurityGuardManager.create(scene, assets, createGuardNavigationGraph(), new InteractableManager(),
+  // On the 58 nodes it was recorded with: later rooms' nodes come after them.
+  const nodes = createGuardNavigationGraph().slice(0, 58)
+    .map(n => ({ ...n, neighbors: n.neighbors.filter(j => j < 58) }));
+  const guards = await SecurityGuardManager.create(scene, assets, nodes, new InteractableManager(),
     vi.fn(), undefined, undefined, () => (s = (s * 16807) % 2147483647) / 2147483647);
   guards.setSecurityDesk(SECURITY_DESK_SEAT);
   guards.reset(1);
+  // And from where the guards started then.
+  guards.getAgents().forEach((g, i) => {
+    const { x, z } = nodes[[1, 14, 29, 2][i]];
+    Object.assign(g, { x, z, steer: createSteerState(x, z) });
+  });
   // A report at 15 s, and a wanted player for a second at 30 s.
   for (let i = 0; i < 1200; i++) {
     if (i === 300) guards.alert({ x: -11, z: 0 });
@@ -1946,15 +1978,21 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
       expect(out).toBe(true);
     }, LONG);
 
-    it('does not follow into the security room', async () => {
-      const { guards, guard, opened, step } = await guardArcade({ x: 6, z: -17.5 });
+    it('V4E: follows into the security room, and comes out again', async () => {
+      const { guards, guard, opened, step, search, world } = await guardArcade({ x: 6, z: -17.5 });
+      const { points } = followAreas().find(a => a.id === 'security_room')!;
       guards.investigateAt({ x: 12.2, z: -17.5 }, 1, { x: 1, z: 0 });
-      for (let i = 0; i < 20 / DT && guard.mode === 'investigating'; i++) {
-        step(HIDDEN, true);
-        expect(isInSecurityRoom(guard)).toBe(false);
-      }
+      const { looked, seconds } = search(points);
+      expect(looked).toEqual([0]);
+      expect(Math.abs(seconds - 6)).toBeLessThanOrEqual(.2);
+      expect(opened).toContain('security_door');
       expect(guard.mode).toBe('patrolling');
-      expect(opened).not.toContain('security_door');
+      let shut = false;
+      for (let i = 0; i < 20 / DT && !shut; i++) {
+        step(HIDDEN, true);
+        shut = !isInSecurityRoom(guard) && !world.isDoorOpen('security_door');
+      }
+      expect(shut).toBe(true);
     }, LONG);
   });
 });

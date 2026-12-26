@@ -9,6 +9,7 @@ import {
   KEY_PRICE_EXPIRED_CENTS,
   KEY_PRICE_VALID_CENTS,
   PLUSHIE_PRICE_CENTS,
+  RADIO_PRICE_CENTS,
   WALLET_SALE_PRICE_CENTS,
 } from './config';
 import { isKeyValid } from './contraband';
@@ -71,14 +72,19 @@ function sell(
   item: Extract<FenceAction, { type: 'FENCE_SELL' }>['item'],
 ): GameState {
   const { pockets } = player;
-  const { wallets, plushies, securityKeys } = pockets;
+  const { wallets, plushies, securityKeys, radios } = pockets;
   if (item.kind === 'plushie') {
     if (plushies <= 0) return state;
     const next = { ...player, pockets: { ...pockets, plushies: plushies - 1 } };
     return awardCash(withPlayer(state, next), player.id, PLUSHIE_PRICE_CENTS);
   }
+  if (item.kind === 'radio') {
+    if (radios <= 0) return state;
+    const next = { ...player, pockets: { ...pockets, radios: radios - 1 } };
+    return awardCash(withPlayer(state, next), player.id, RADIO_PRICE_CENTS);
+  }
   if (item.kind === 'key') {
-    // Pocket keys only; valid or expired, it is clean cash.
+    // Pocket keycards only; valid or expired, it is clean cash.
     const index = securityKeys.findIndex((key) => key.shift === item.shift);
     if (index < 0) return state;
     const price = isKeyValid(securityKeys[index], state.shift) ? KEY_PRICE_VALID_CENTS : KEY_PRICE_EXPIRED_CENTS;

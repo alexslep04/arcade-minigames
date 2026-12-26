@@ -1,0 +1,167 @@
+import * as THREE from 'three';
+import { afterAll, beforeAll, expect, it, describe } from 'vitest';
+import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
+import { BODY_MAX_Y } from '../../src/world/crowd';
+import { AREA_SPECS, type AreaId } from '../../src/world/doorRegistry';
+import { NORTH_ANNEX_HEIGHT } from '../../src/world/northAnnex';
+import type { PhysicsWorld } from '../../src/world/physics';
+import { ArcadeWorld } from '../../src/world/scene';
+import { STOCKROOM_BOXES } from '../../src/world/staffWingLayout';
+import { buildArcade, realPhysics } from './buildArcade';
+import { createMock2dDocument } from './mock2d';
+
+/** The top of a standing player's capsule over their feet. */
+const PLAYER_HEIGHT_M = 1.8;
+const DT = 1 / 60;
+const NORTH_ANNEXES: readonly AreaId[] = ['maintenance_room', 'employee_room', 'employee_restroom', 'staff_wing',
+  'prize_stockroom', 'manager_office', 'electrical_room'];
+
+/** The player's real movement against the arcade's real colliders, every door shut. */
+describe('nobody jumps out of the map (V4E)', () => {
+  let arcade: Awaited<ReturnType<typeof buildArcade>>;
+  let physics: PhysicsWorld;
+  const keys = new Set<string>();
+  let player: { yaw: number; grounded: boolean; verticalVelocity: number; stamina: { value: number; exhausted: boolean };
+    camera: THREE.Camera; updateMovement(dt: number): void };
+
+  beforeAll(async () => {
+    const mock = createMock2dDocument();
+    try {
+      arcade = await buildArcade();
+    } finally {
+      mock.restore();
+    }
+    ({ physics } = await realPhysics(arcade.staticBoxes));
+    player = Object.assign(Object.create(ArcadeWorld.prototype), {
+      physics, keys, keyBindings: DEFAULT_KEY_BINDINGS, yaw: 0, pitch: 0, camera: new THREE.PerspectiveCamera(),
+      grounded: true, verticalVelocity: 0, stamina: { value: 1, exhausted: false }, desiredDelta: new THREE.Vector3(),
+    });
+  });
+  afterAll(() => physics.dispose());
+
+  const put = ({ x, y, z }: { x: number; y: number; z: number }) => {
+    physics.setPlayerPosition(x, y, z);
+    Object.assign(player, { grounded: true, verticalVelocity: 0 });
+  };
+  const step = (yaw: number, ...held: string[]) => {
+    player.yaw = yaw;
+    player.stamina.value = 1;
+    keys.clear();
+    for (const key of held) keys.add(key);
+    player.updateMovement(DT);
+    return physics.getPlayerPosition();
+  };
+  const room = (id: AreaId) => AREA_SPECS.find((area) => area.id === id)!;
+  const within = (id: AreaId, { x, z }: { x: number; z: number }) =>
+    room(id).bounds.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ);
+  const onBoxes = { x: STOCKROOM_BOXES.x, y: STOCKROOM_BOXES.h, z: STOCKROOM_BOXES.z };
+
+  it('not from the stockroom boxes over the shelves, W and Space held', () => {
+    for (const x of [-21.2, -21.05, -20.95]) {
+      for (const yaw of [-0.3, -0.15, 0, 0.1]) {
+        for (const run of [[], ['ShiftLeft']]) {
+          put({ ...onBoxes, x });
+          for (let i = 0; i < 240; i++) {
+            const p = step(yaw, 'KeyW', 'Space', ...run);
+            expect(within('prize_stockroom', p) && p.y + PLAYER_HEIGHT_M <= NORTH_ANNEX_HEIGHT,
+              `${x}, yaw ${yaw}, ${run}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}`).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  /** Jumps about at random for `runs` runs, each from a spot stood on before, high ones first: where he got out, or null. */
+  const wayOut = (id: AreaId, runs: number): string | null => {
+    let seed = 4242;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const [{ x, z }] = room(id).searchPoints;
+    const spots = [{ x, y: 0, z, tried: 0 }];
+    const known = new Set<string>();
+    for (let run = 0; run < runs; run++) {
+      let from = spots[0];
+      let best = -1;
+      for (let i = 0; i < 12; i++) {
+        const spot = spots[Math.floor(random() * spots.length)];
+        const worth = random() * (spot.y + 0.3) / (1 + spot.tried);
+        if (worth > best) [from, best] = [spot, worth];
+      }
+      from.tried++;
+      put(from);
+      for (let leg = 0; leg < 3; leg++) {
+        const yaw = random() < 0.5 ? Math.floor(random() * 4) * Math.PI / 2 : random() * 7;
+        const held = ['Space', ...(random() < 0.9 ? ['KeyW'] : []), ...(random() < 0.4 ? ['ShiftLeft'] : [])];
+        for (let i = 10 + Math.floor(random() * 40); i > 0; i--) {
+          const p = step(yaw, ...held);
+          if (!within(id, p)) return `run ${run}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}`;
+          const key = `${Math.round(p.x / 0.4)},${Math.round(p.y / 0.15)},${Math.round(p.z / 0.4)}`;
+          if (!player.grounded || known.has(key)) continue;
+          known.add(key);
+          spots.push({ x: p.x, y: p.y, z: p.z, tried: 0 });
+        }
+      }
+    }
+    expect(spots.length, id).toBeGreaterThan(20);
+    return null;
+  };
+
+  it.each(AREA_SPECS.map((area) => area.id))('not by jumping about at random: %s', (id) => {
+    // Before the ceilings, every room with something to climb was left within 150 runs.
+    expect(wayOut(id, NORTH_ANNEXES.includes(id) ? 160 : 60)).toBeNull();
+  });
+
+  it('nobody is stuck on or behind the manager\'s desk: from anywhere over it he gets back to the floor', () => {
+    const b = room('manager_office').bounds[0];
+    for (let x = b.minX + 0.36; x < -24; x += 0.2) {
+      for (let z = b.minZ + 0.36; z < -27.6; z += 0.15) {
+        put({ x, y: 1.35, z });
+        player.grounded = false;
+        for (let i = 0; i < 60; i++) step(0);
+        // South over the desk, jumping.
+        let p = physics.getPlayerPosition();
+        for (let i = 0; i < 120 && !(p.y < 0.01 && p.z > -27.75); i++) p = step(Math.PI, 'KeyW', 'Space');
+        expect(p.z, `${x.toFixed(2)}, ${z.toFixed(2)}`).toBeGreaterThan(-27.75);
+        expect(within('manager_office', p)).toBe(true);
+      }
+    }
+  });
+
+  it('a ceiling is over every North annex, out of the crowd\'s and the cameras\' way', () => {
+    for (const id of NORTH_ANNEXES) {
+      for (const r of room(id).bounds) {
+        for (const x of [r.minX, r.maxX]) {
+          for (const z of [r.minZ, Math.min(r.maxZ, -23.5)]) {
+            const over = arcade.staticBoxes.filter((b) => b.y - b.hy >= NORTH_ANNEX_HEIGHT - 1e-6 && b.y - b.hy < NORTH_ANNEX_HEIGHT + 1e-6 &&
+              Math.abs(x - b.x) <= b.hx + 1e-6 && Math.abs(z - b.z) <= b.hz + 1e-6);
+            expect(over.length, `${id} ${x}, ${z}`).toBeGreaterThan(0);
+            for (const b of over) expect(b.y - b.hy).toBeGreaterThan(BODY_MAX_Y);
+          }
+        }
+      }
+    }
+    // Nothing new for the rays: straight up from the floor there is no occluder at the ceiling.
+    const from = new THREE.Vector3(-19.5, 1.6, -26.8);
+    expect(arcade.interactables.hasLineOfSight(from, new THREE.Vector3(-19.5, 4.5, -26.8))).toBe(true);
+  });
+
+  it('a head bumped on the ceiling comes straight down again', () => {
+    for (const held of [['Space'], ['Space', 'KeyD']]) {
+      put(onBoxes);
+      let top = 0;
+      let stuck = 0;
+      let down = false;
+      let last = onBoxes.y;
+      for (let i = 0; i < 60 && !down; i++) {
+        const { y } = step(0, ...(i === 0 ? held : held.slice(1)));
+        top = Math.max(top, y);
+        if (i > 0 && Math.abs(y - last) < 1e-3) stuck++;
+        down = y < top - 0.05;
+        last = y;
+      }
+      expect(top).toBeGreaterThan(NORTH_ANNEX_HEIGHT - PLAYER_HEIGHT_M - 0.12);
+      expect(top).toBeLessThanOrEqual(NORTH_ANNEX_HEIGHT - PLAYER_HEIGHT_M);
+      expect(down).toBe(true);
+      expect(stuck, `${held}`).toBeLessThanOrEqual(2);
+    }
+  });
+});

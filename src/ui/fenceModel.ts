@@ -1,6 +1,7 @@
 /** Pure view model for Dez's sell and buy window (no DOM, no three). */
 import {
   FENCE_CARD_PRICE_CENTS, KEY_PRICE_EXPIRED_CENTS, KEY_PRICE_VALID_CENTS, PLUSHIE_PRICE_CENTS,
+  RADIO_PRICE_CENTS,
 } from '../sim/config';
 import { isKeyValid } from '../sim/contraband';
 import { fenceRefusal, fenceStock } from '../sim/fence';
@@ -60,7 +61,7 @@ export function buildFenceView(state: GameState, playerId: PlayerId, guardSees: 
     wallet.id, walletLabel(wallet), state.fence.walletPriceCents,
     { type: 'FENCE_SELL', item: { kind: 'wallet', walletId: wallet.id } },
   ));
-  // One row per pocket key; the locker's are not for sale. Any sale renames every
+  // One row per pocket keycard; the locker's are not for sale. Any sale renames every
   // key row, so the window treats the clicked row as gone whichever of two equal
   // keys the sim took, and a double click cannot take the row that slides up.
   const keys = pockets.securityKeys;
@@ -69,6 +70,9 @@ export function buildFenceView(state: GameState, playerId: PlayerId, guardSees: 
     isKeyValid(key, state.shift) ? KEY_PRICE_VALID_CENTS : KEY_PRICE_EXPIRED_CENTS,
     { type: 'FENCE_SELL', item: { kind: 'key', shift: key.shift } },
   )));
+  if (pockets.radios > 0) {
+    sell.push(deal('radio', 'Guard Radio', RADIO_PRICE_CENTS, { type: 'FENCE_SELL', item: { kind: 'radio' } }));
+  }
   if (pockets.plushies > 0) {
     sell.push(deal('plushie', plushieRow(pockets.plushies).label, PLUSHIE_PRICE_CENTS,
       { type: 'FENCE_SELL', item: { kind: 'plushie' } }));

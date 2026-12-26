@@ -405,6 +405,7 @@ describe('Pockets (V3C)', () => {
       wallets: cents.map((cashCents, n) => ({ id: `wallet_1_${n}`, cashCents })),
       plushies,
       securityKeys: [],
+      radios: 0,
     };
     return state;
   };
@@ -481,14 +482,14 @@ describe('Pockets (V3C)', () => {
     state.shift = 2;
     state.players[LOCAL_PLAYER_ID].pockets.securityKeys = [{ shift: 2 }, { shift: 1 }];
     state.players[LOCAL_PLAYER_ID].locker.securityKeys = [{ shift: 1 }];
-    expect(view(state).pockets.keys).toEqual(['Security Room Key (valid)', 'Security Room Key (expired)']);
+    expect(view(state).pockets.keys).toEqual(['Security Keycard (valid)', 'Security Keycard (expired)']);
     expect(view(state).empty).toBe(false);
     const { container, headings } = mount(state);
     expect(headings()).toContain('Pockets');
     const pockets = container.findAll(el => el.classList.contains('inventory-section'))
       .find(el => el.children[0].textContent === 'Pockets')!;
     expect(pockets.findAll(el => el.classList.contains('inventory-row')).map(el => el.textContent))
-      .toEqual(['Security Room Key (valid)', 'Security Room Key (expired)']);
+      .toEqual(['Security Keycard (valid)', 'Security Keycard (expired)']);
     // A key is only listed: nothing to press.
     expect(pockets.findAll(el => el.tagName === 'BUTTON')).toEqual([]);
     // Keys in the locker only: nothing in the pockets.

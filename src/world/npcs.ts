@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CUSTOMER_NPC_COUNT } from '../sim/config';
 import type { MachineId } from '../sim/types';
+import { isInCasino } from './areas';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import {
@@ -19,6 +20,7 @@ import {
 import type { InteractableManager, MachineSlotInteractableId } from './interactables';
 import type { CabinetAnchor } from './scene';
 import { ReportMarkers } from './reportMarker';
+import type { AnnexId } from './stallLayout';
 import {
   RESTROOM_VISIT_CHANCE,
   STALL_DOOR_NPC_CLOSE_M,
@@ -40,7 +42,7 @@ import {
  */
 export type NpcActivity = 'roaming' | 'playing_machine' | 'lounging' | 'using_stall' | 'gambling' | 'reporting';
 
-export type RestroomZone = 'west_restroom' | 'south_restroom';
+export type RestroomZone = `${AnnexId}_restroom`;
 
 export type OccupiedCabinetId = MachineSlotInteractableId | MachineId;
 
@@ -381,14 +383,14 @@ function pickFreeWaypoint(
   return true;
 }
 
-/** Reserves a free stall, opens its door and routes to the stall interior node. */
+/** Reserves a free stall (the casino's own first, there), opens its door and routes to the stall interior node. */
 function tryStartStallVisit(
   npc: NpcAgentState,
   waypoints: readonly WaypointXZ[],
   restroom: NpcRestroomContext,
   rng: () => number,
 ): boolean {
-  const id = restroom.occupancy.pickFree(rng);
+  const id = restroom.occupancy.pickFree(rng, isInCasino(npc) ? 'casino' : undefined);
   if (!id) return false;
   const goal = waypoints.findIndex((wp) => wp.stallId === id);
   if (goal < 0 || !restroom.occupancy.reserve(id, npc.id)) return false;

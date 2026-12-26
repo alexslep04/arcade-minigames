@@ -504,10 +504,10 @@ describe('ShiftReportModal', () => {
     expect(container.textContent).not.toContain('Security confiscated');
 
     modal.showReport({ ...report, contraband: { skimmerTaken: true, clippersTaken: false, keysTaken: 2, penaltyNextShift: true } });
-    expect(lines()).toEqual([SKIMMER, 'Security confiscated 2 security room keys.', NEXT]);
+    expect(lines()).toEqual([SKIMMER, 'Security confiscated 2 security keycards.', NEXT]);
 
     modal.showReport({ ...report, contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 1, penaltyNextShift: false } });
-    expect(lines()).toEqual(['Security confiscated 1 security room key.']);
+    expect(lines()).toEqual(['Security confiscated 1 security keycard.']);
 
     // Caught earlier in the shift with nothing left to take: only the penalty.
     modal.showReport({ ...report, contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: true } });
@@ -539,7 +539,7 @@ describe('ShiftReportModal', () => {
 
     modal.showFired(fired, LOCAL_PLAYER_ID);
     expect(container.textContent).toContain('Security confiscated the Skimmer you were holding.');
-    expect(container.textContent).toContain('Security confiscated 1 security room key.');
+    expect(container.textContent).toContain('Security confiscated 1 security keycard.');
     expect(container.textContent).not.toContain('Next shift');
   });
 
