@@ -12,7 +12,7 @@ import {
 import type { GameState, MachineId, ShiftJobsState, StaffState, ToolId } from '../sim/types';
 import type { JobBoardView } from '../ui/jobBoardModel';
 import { JobProps } from './jobProps';
-import { TRASH_BINS } from './jobSpots';
+import { SPILL_SPOTS, TRASH_BINS, VENDING_MACHINES } from './jobSpots';
 import { ScavengeProps } from './scavengeProps';
 import { addFenceNpc } from './fenceNpc';
 import { addFrankCorner } from './loanShark';
@@ -40,7 +40,6 @@ import {
   type InteractableHit,
   type MachineSlotInteractableId,
   type OutOfOrderId,
-  type OuterDoorId,
   type RouletteSeatId,
   type SlotInteractableId,
 } from './interactables';
@@ -64,6 +63,8 @@ import {
 import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
+import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
+import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, type DoorUser } from './doorRegistry';
 import type { WaypointNode } from './npcs';
 import {
   CASINO_MONTE_APPROACH_X,
@@ -72,6 +73,7 @@ import {
   createCasinoSeatSpot,
   type CasinoSeatSpot,
 } from './casinoSeats';
+import { People } from './people';
 import { PhysicsWorld } from './physics';
 import {
   ALL_STALL_DOOR_IDS,
@@ -82,6 +84,7 @@ import {
   type StallDoorId,
 } from './restroomTraffic';
 import { QuotaBoard } from './quotaBoard';
+import type { WorkerSite, WorkerSites } from './workerBrain';
 import { JOB_BOARD_SIZE, JobBoardFace } from './jobBoardFace';
 import {
   EMPLOYEE_STALL,
@@ -89,21 +92,21 @@ import {
   employeeStallLocal,
   isInEmployeeRestroom,
 } from './employeeRestroom';
-import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom } from './employeeRoom';
+import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom } from './employeeRoom';
 import { LOST_AND_FOUND_BIN, buildLostAndFound } from './lostAndFound';
 import type { HingedDoor } from './hingedDoor';
 import {
+  MAINTENANCE_DISPOSAL,
+  MAINTENANCE_FRIDGE,
+  MAINTENANCE_REST_SPOTS,
   MAINTENANCE_ROOM_BOUNDS,
   ToolSpotItems,
   buildMaintenanceRoom,
 } from './maintenanceCloset';
-import { NORTH_WALL_BACK_Z, WALL_T, type NorthAnnexBounds } from './northAnnex';
 import {
   SECURITY_DESK_SEAT,
-  SECURITY_DOOR_CLOSE_SECONDS,
   SECURITY_DOOR_FRONT,
   SECURITY_DOOR_INSIDE,
-  SECURITY_DOORWAY,
   SECURITY_ROOM_BOUNDS,
   buildSecurityRoom,
   nearSecurityRoom,
@@ -200,8 +203,9 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
     /* 29 */ { x: 26, z: -12.5, neighbors: [28, 30] },
     /* 30 */ { x: 26, z: 0.0, neighbors: [24, 29, 31] },
     /* 31 */ { x: 26, z: 6.6, neighbors: [30, 32, 34] },
-    /* 32 */ { x: 20.95, z: 6.6, neighbors: [24, 31, 33] },
-    /* 33 */ { x: 20.95, z: 11.5, neighbors: [32, 34] },
+    // Both west of the aisle line, so a body has room to steer beside the roulette table.
+    /* 32 */ { x: 20.6, z: 6.6, neighbors: [24, 31, 33] },
+    /* 33 */ { x: 20.6, z: 11.5, neighbors: [32, 34] },
     /* 34 */ { x: 26, z: 11.5, neighbors: [31, 33] },
 
     // Island 1 East-side aisle (ensures cabinet_4..7 anchors at x = -6.27 route East of Island 1)
@@ -297,9 +301,51 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   return nodes;
 }
 
+/**
+ * Waypoints of the workers alone, each joined to one guard node: a guard node
+ * here would shift where guards start.
+ */
+const WORKER_WAYPOINTS: readonly { x: number; z: number; guardNode: number }[] = [
+  // Round the end of the open maintenance door's leaf, which stands between node 50 and the disposal.
+  { x: -6.6, z: -25.45, guardNode: 50 },
+  // Behind the east hall pillar, beside the trash bin no guard node reaches.
+  { x: 11.4, z: -12.5, guardNode: 5 },
+];
+
+/**
+ * The worker graph: the guard graph without the rooms workers never enter,
+ * plus their own waypoints (last), so every spot they work at can be reached
+ * with the doors on the way open or closed.
+ */
+export function createWorkerNavigationGraph(): WaypointNode[] {
+  const guard = createGuardNavigationGraph();
+  const remap = new Map<number, number>();
+  guard.forEach((node, i) => {
+    if (areaAt(node)?.workers !== false) remap.set(i, remap.size);
+  });
+  const nodes: WaypointNode[] = guard.filter((_, i) => remap.has(i)).map(node => ({
+    ...node,
+    neighbors: node.neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!),
+  }));
+  for (const { x, z, guardNode } of WORKER_WAYPOINTS) {
+    const from = remap.get(guardNode)!;
+    nodes[from].neighbors.push(nodes.length);
+    nodes.push({ x, z, neighbors: [from] });
+  }
+  return nodes;
+}
+
+/** A worker empties a bin from this far off, on the first of these sides with room for him: +Z, -Z, +X, -X. */
+const BIN_STAND_M = 0.75;
+const BIN_SIDES = [[0, 1], [0, -1], [1, 0], [-1, 0]] as const;
+
+/** Where a worker stands at `spot` to use what is at `thing`. */
+const facing = (spot: XZ, thing: XZ): WorkerSite =>
+  ({ x: spot.x, z: spot.z, yaw: Math.atan2(thing.x - spot.x, thing.z - spot.z) });
+
 /** Guards may open any door except a stall door. */
 export function isGuardOpenableDoor(id: DoorInteractableId): boolean {
-  return !id.includes('stall_door');
+  return mayOpen('guard', doorSpec(id)?.access ?? 'stall');
 }
 
 export interface MachineSlotTransform {
@@ -369,28 +415,6 @@ function fromAnnexLayout(x: number, z: number, south: boolean): { x: number; z: 
   const rootZ = SOUTH_RESTROOM_ANNEX_BOUNDS.minZ + RESTROOM_ANNEX_BOUNDS.maxX;
   return { x: z + rootX, z: rootZ - x };
 }
-
-/** Middle of a doorway through the 0.5 m North wall. */
-const northDoorway = (room: NorthAnnexBounds) =>
-  ({ x: (room.doorXMin + room.doorXMax) / 2, z: (room.maxZ + NORTH_WALL_BACK_Z) / 2 });
-
-/**
- * Doorway centres of the outer doors. Customers never open the staff-only ones.
- * A self-closing door shuts `autoCloseSeconds` after its doorway clears.
- */
-const OUTER_DOORWAYS: Readonly<Record<OuterDoorId,
-  { x: number; z: number; staffOnly: boolean; autoCloseSeconds?: number }>> = {
-  restroom_door: { x: -31.0, z: -10.5, staffOnly: false },
-  south_restroom_door: { x: -1.0, z: 23.0, staffOnly: false },
-  closet_door: { ...northDoorway(MAINTENANCE_ROOM_BOUNDS), staffOnly: true },
-  employee_door: { ...northDoorway(EMPLOYEE_ROOM_BOUNDS), staffOnly: true },
-  employee_restroom_door: {
-    x: EMPLOYEE_ROOM_BOUNDS.minX - WALL_T / 2,
-    z: (EMPLOYEE_RESTROOM_DOOR.zMin + EMPLOYEE_RESTROOM_DOOR.zMax) / 2,
-    staffOnly: true,
-  },
-  security_door: { ...SECURITY_DOORWAY, staffOnly: true, autoCloseSeconds: SECURITY_DOOR_CLOSE_SECONDS },
-};
 
 export interface PlayerStallState {
   insideStall: boolean;
@@ -503,6 +527,9 @@ export const ROOM_HEIGHT = 5.0;
 const EYE_HEIGHT = 1.65;
 const MOVE_SPEED = 4.8;
 const SPRINT_SPEED = 7.6;
+/** A shorter step is the controller settling against a wall, not a move. */
+const PLAYER_MOVE_MIN_M = 1e-3;
+const PLAYER_HEADING_SECONDS = 0.5;
 const JUMP_VELOCITY = 5.8;
 const GRAVITY = -16.0;
 const MAX_PITCH_RAD = THREE.MathUtils.degToRad(80);
@@ -750,9 +777,9 @@ interface InteractiveDoorEntry {
   playerOpen: boolean;
   /** Last traffic update saw a customer within OUTER_DOOR_NPC_RADIUS_M (outer doors only). */
   npcNear: boolean;
-  /** A security guard stands in the swing (holds an open door; standing there never opens it). */
+  /** A guard or worker stands in the swing (holds an open door; standing there never opens it). */
   guardInSwing: boolean;
-  /** Outer doors: a guard opened it and is still within OUTER_DOOR_NPC_RADIUS_M. */
+  /** Outer doors: a guard or worker opened it and one is still within OUTER_DOOR_NPC_RADIUS_M. */
   guardOpened: boolean;
   /** Stall doors: occupied by an NPC; toggles are ignored. */
   locked: boolean;
@@ -765,10 +792,10 @@ interface InteractiveDoorEntry {
   clearSeconds: number;
 }
 
-/** The player or a guard here keeps an open outer door from closing. */
+/** The player, a guard or a worker here keeps an open outer door from closing. */
 function isInOuterDoorSwing(entry: InteractiveDoorEntry, point: { x: number; z: number }): boolean {
-  const center = OUTER_DOORWAYS[entry.id as OuterDoorId];
-  return Math.hypot(point.x - center.x, point.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M ||
+  const center = doorSpec(entry.id)?.doorway;
+  return (!!center && Math.hypot(point.x - center.x, point.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M) ||
     (entry.inSweep?.(point) ?? false);
 }
 
@@ -977,6 +1004,15 @@ export class ArcadeWorld {
   private readonly keys = new Set<string>();
   private keyBindings: KeyBindings = DEFAULT_KEY_BINDINGS;
   private readonly desiredDelta = new THREE.Vector3();
+  /** The last step's, or null when the player didn't ask to walk. */
+  private moveSample: PlayerMoveSample | null = null;
+  /** The way of the last real move, and the seconds since. */
+  private playerHeading: XZ | null = null;
+  private playerHeadingAge = 0;
+
+  private staticFloor: StaticObstacleGrid | null = null;
+  private chokepoints: readonly Chokepoint[] | null = null;
+  private workerBinStands: readonly WorkerSite[] | null = null;
 
   private verticalVelocity = 0;
   private grounded = true;
@@ -2493,6 +2529,7 @@ export class ArcadeWorld {
     managerNpc.position.set(managerX, 0, managerZ);
     managerNpc.rotation.y = Math.PI;
     scene.add(managerNpc);
+    physics.addStaticBox(managerX, 0.9, managerZ, 0.3, 0.9, 0.3);
     interactables.register('manager', managerNpc);
 
     // The Lost & Found bin beside the booth, and the Prize Counter / Team Upgrade
@@ -3489,8 +3526,27 @@ export class ArcadeWorld {
     return this.physics.getPlayerPosition();
   }
 
+  /**
+   * How the player's last step went, for telling whether someone is in their way.
+   * Null when they asked for no horizontal move, or an overlay had the controls.
+   */
+  getPlayerMoveSample(): PlayerMoveSample | null {
+    return this.moveSample;
+  }
+
+  /** The way the player last really moved (a unit vector), or null after 0.5 s without a move. */
+  getPlayerHeading(): XZ | null {
+    return this.playerHeading;
+  }
+
+  private forgetPlayerMove(): void {
+    this.moveSample = null;
+    this.playerHeading = null;
+  }
+
   setPlayerPose(position: THREE.Vector3, yaw: number, pitch = 0): void {
     this.physics.setPlayerPosition(position.x, position.y, position.z);
+    this.forgetPlayerMove();
     this.verticalVelocity = 0;
     this.grounded = true;
     this.yaw = yaw;
@@ -3578,6 +3634,67 @@ export class ArcadeWorld {
     return createGuardNavigationGraph();
   }
 
+  /** Worker graph: the guard graph without the rooms workers never enter, plus their own waypoints. */
+  getWorkerNavigationGraph(): WaypointNode[] {
+    return createWorkerNavigationGraph();
+  }
+
+  /** Where the maintenance workers work and rest. */
+  getWorkerSites(): WorkerSites {
+    const cabinets: WorkerSite[] = [];
+    for (const { slotId, position, facingYaw } of this.cabinetAnchors) {
+      cabinets[Number(slotId.slice('cabinet_'.length))] = { x: position.x, z: position.z, yaw: facingYaw };
+    }
+    return {
+      cabinets,
+      bins: this.workerBinStands ??= this.findWorkerBinStands(),
+      vending: VENDING_MACHINES.map((machine) => facing(machine.stand, machine)),
+      spills: SPILL_SPOTS.map(({ x, z }) => ({ x, z, yaw: 0 })),
+      fridge: facing(MAINTENANCE_FRIDGE.stand, MAINTENANCE_FRIDGE),
+      disposal: facing(MAINTENANCE_DISPOSAL.stand, MAINTENANCE_DISPOSAL),
+      restSeats: MAINTENANCE_REST_SPOTS.map(({ x, z, yaw, approach }) => ({ seat: { x, z, yaw }, approach: { ...approach } })),
+    };
+  }
+
+  /** Beside each bin, a spot with room for a body that a worker can walk to. Throws if a bin has none. */
+  private findWorkerBinStands(): WorkerSite[] {
+    const floor = this.getStaticFloor();
+    const graph = createWorkerNavigationGraph();
+    const opens = (id: DoorInteractableId) => mayOpen('worker', doorSpec(id)?.access ?? 'stall');
+    return TRASH_BINS.map((bin, i) => {
+      const stand = BIN_SIDES.map(([dx, dz]) => ({ x: bin.x + dx * BIN_STAND_M, z: bin.z + dz * BIN_STAND_M }))
+        .find((p) => !floor.blockedDisc(p.x, p.z, CROWD_BODY_RADIUS_M) &&
+          graph.some((node) => this.interactables.canWalk(node, p, opens)));
+      if (!stand) throw new Error(`No room for a worker at trash bin ${i}`);
+      return facing(stand, bin);
+    });
+  }
+
+  /** Everything solid at body height but the doors, for steering. Built once: the arcade's solids never move. */
+  getStaticFloor(): StaticObstacleGrid {
+    if (!this.staticFloor) {
+      const leaves = new Set([...this.doors.values()].map((door) => door.collider));
+      this.staticFloor = new StaticObstacleGrid(this.physics.getStaticBoxes().filter((b) => !leaves.has(b.collider)));
+    }
+    return this.staticFloor;
+  }
+
+  /** Where people pass one at a time: the doorways, and the narrow gaps on customer and guard routes. */
+  getChokepoints(): readonly Chokepoint[] {
+    if (!this.chokepoints) {
+      const edges = [createCustomerNavigationGraph(), createGuardNavigationGraph()].flatMap((nodes) =>
+        nodes.flatMap((node, i) => node.neighbors.filter((j) => j > i).map((j) => [node, nodes[j]] as const)));
+      const doorways = DOOR_SPECS.map((door) => door.doorway);
+      this.chokepoints = [...doorChokepoints(), ...findOnePersonGaps(edges, this.getStaticFloor(), doorways)];
+    }
+    return this.chokepoints;
+  }
+
+  /** The crowd of this world. Dispose of it before the world. */
+  createPeople(): People {
+    return new People(this.physics, this.getStaticFloor(), this.getChokepoints());
+  }
+
   getBlackjackTableObject(index = 0): THREE.Object3D {
     return index === 1 ? this.secondBlackjackTable : this.blackjackTable;
   }
@@ -3641,12 +3758,21 @@ export class ArcadeWorld {
 
   /**
    * A guard opens an outer door with the normal swing and collider toggle. It
-   * stays held while a guard is within OUTER_DOOR_NPC_RADIUS_M of the doorway;
-   * updateOuterDoorTraffic closes it after. Stall doors never open for guards.
+   * stays held while a guard or worker is within OUTER_DOOR_NPC_RADIUS_M of the
+   * doorway; updateOuterDoorTraffic closes it after. Stall doors never open for guards.
    */
   openDoorForGuard(id: DoorInteractableId): boolean {
+    return this.openDoorForStaff('guard', id);
+  }
+
+  /** The same for a maintenance worker, through the doors workers may open. */
+  openDoorForWorker(id: DoorInteractableId): boolean {
+    return this.openDoorForStaff('worker', id);
+  }
+
+  private openDoorForStaff(user: DoorUser, id: DoorInteractableId): boolean {
     const entry = this.doors.get(id);
-    if (!entry || !entry.outer || !isGuardOpenableDoor(id)) return false;
+    if (!entry || !entry.outer || !mayOpen(user, doorSpec(id)?.access ?? 'stall')) return false;
     entry.guardOpened = true;
     if (!entry.isOpen) {
       entry.isOpen = true;
@@ -3656,18 +3782,18 @@ export class ArcadeWorld {
   }
 
   /**
-   * A new shift or a restart shuts the maintenance room, employee room, employee restroom and security room,
-   * whoever was holding them. The player is back at spawn, so no swing needs to
-   * be waited out.
+   * A new shift or a restart shuts every staff door, whoever was holding it.
+   * The player is back at spawn, so no swing needs to be waited out.
    */
   closeStaffDoors(): void {
-    for (const [id, doorway] of Object.entries(OUTER_DOORWAYS)) {
-      const entry = this.doors.get(id as OuterDoorId);
-      if (!entry || !doorway.staffOnly) continue;
+    for (const { id, access } of DOOR_SPECS) {
+      const entry = this.doors.get(id);
+      if (!entry || access === 'public' || access === 'stall') continue;
+      // `isOpen` and the collider always change together, so only an open door's is off.
+      if (entry.isOpen) this.physics.setColliderEnabled(entry.collider, true);
       entry.isOpen = entry.playerOpen = entry.guardOpened = entry.guardInSwing = false;
       entry.clearSeconds = 0;
       entry.currentAngle = entry.pivot.rotation.y = entry.closedAngle;
-      this.physics.setColliderEnabled(entry.collider, true);
     }
   }
 
@@ -3741,10 +3867,10 @@ export class ArcadeWorld {
   /**
    * Traffic for the outer doors: a customer within 2.0 m of a restroom doorway
    * centre holds its door open (staff doors ignore customers), and an open door
-   * never closes while the player or a security guard stands within 1.2 m or in
-   * a staff door's swing. A guard-opened door stays held until no guard is
-   * within 2.0 m, then closes once nobody is in the swing, so the collider
-   * never comes back on an agent.
+   * never closes while the player or one of the `staff` (guards and workers)
+   * stands within 1.2 m or in a staff door's swing. A door one of them opened
+   * stays held until none is within 2.0 m, then closes once nobody is in the
+   * swing, so the collider never comes back on an agent.
    * A self-closing door (the security door) also drops whoever opened it once
    * it has stood open `autoCloseSeconds` of `dt` with nobody in its doorway or
    * swing; anyone there restarts that clock.
@@ -3756,27 +3882,28 @@ export class ArcadeWorld {
   updateOuterDoorTraffic(
     agents: readonly { x: number; z: number }[],
     player: { x: number; z: number },
-    guards: readonly { x: number; z: number }[] = [],
+    staff: readonly { x: number; z: number }[] = [],
     dt = 0,
     securityDoorUnlocked = false,
   ): void {
-    for (const [id, doorway] of Object.entries(OUTER_DOORWAYS)) {
-      const entry = this.doors.get(id as OuterDoorId);
+    for (const { id, access, doorway, autoCloseSeconds } of DOOR_SPECS) {
+      if (access === 'stall') continue;
+      const entry = this.doors.get(id);
       if (!entry) continue;
       const near = (p: { x: number; z: number }) =>
         Math.hypot(p.x - doorway.x, p.z - doorway.z) <= OUTER_DOOR_NPC_RADIUS_M;
-      entry.npcNear = !doorway.staffOnly && agents.some(near);
-      entry.guardInSwing = guards.some(g => isInOuterDoorSwing(entry, g));
-      if (entry.guardOpened && !guards.some(near)) entry.guardOpened = false;
+      entry.npcNear = mayOpen('customer', access) && agents.some(near);
+      entry.guardInSwing = staff.some(p => isInOuterDoorSwing(entry, p));
+      if (entry.guardOpened && !staff.some(near)) entry.guardOpened = false;
       const playerInSwing = id === 'security_door' && !securityDoorUnlocked
         ? entry.inSweep?.(player) ?? false
         : isInOuterDoorSwing(entry, player);
-      if (doorway.autoCloseSeconds !== undefined) {
+      if (autoCloseSeconds !== undefined) {
         if (!entry.isOpen || playerInSwing || entry.guardInSwing) {
           entry.clearSeconds = 0;
         } else {
           entry.clearSeconds += dt;
-          if (entry.clearSeconds >= doorway.autoCloseSeconds - 1e-9) {
+          if (entry.clearSeconds >= autoCloseSeconds - 1e-9) {
             entry.playerOpen = entry.guardOpened = false;
             entry.clearSeconds = 0;
           }
@@ -3898,6 +4025,7 @@ export class ArcadeWorld {
 
   resetPlayerPosition(): void {
     this.physics.setPlayerPosition(SPAWN_POS.x, SPAWN_POS.y, SPAWN_POS.z);
+    this.forgetPlayerMove();
     this.verticalVelocity = 0;
     this.grounded = true;
     this.stamina.value = 1;
@@ -3922,7 +4050,10 @@ export class ArcadeWorld {
   ): InteractableHit | null {
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
 
+    this.moveSample = null;
     if (!options?.paused) {
+      this.playerHeadingAge += clampedDt;
+      if (this.playerHeadingAge >= PLAYER_HEADING_SECONDS - 1e-9) this.playerHeading = null;
       if (this.inputEnabled && !this.cameraOverride) {
         this.updateMovement(clampedDt, options?.espressoActive, options?.stamina);
       } else {
@@ -4082,7 +4213,17 @@ export class ArcadeWorld {
     const dy = this.verticalVelocity * dt;
 
     this.desiredDelta.set(dx, dy, dz);
+    const previous = this.physics.getPlayerPosition();
     const nextPos = this.physics.movePlayer(this.desiredDelta);
+    if (isHorizontalMoving) {
+      const moved = { x: nextPos.x - previous.x, z: nextPos.z - previous.z };
+      this.moveSample = { desired: { x: dx, z: dz }, moved };
+      const distance = Math.hypot(moved.x, moved.z);
+      if (distance >= PLAYER_MOVE_MIN_M) {
+        this.playerHeading = { x: moved.x / distance, z: moved.z / distance };
+        this.playerHeadingAge = 0;
+      }
+    }
 
     if (nextPos.y <= 0.001 && this.verticalVelocity <= 0) {
       this.verticalVelocity = 0;

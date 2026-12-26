@@ -459,7 +459,7 @@ describe('security room (V3C2)', () => {
     expect(world.isDoorOpen(DOOR)).toBe(false);
 
     // Reporters wait in the lobby in front of the door, outside the room.
-    const area = STAFF_AREAS.find(a => a.bounds === SECURITY_ROOM_BOUNDS)!;
+    const area = STAFF_AREAS.find(a => a.bounds.includes(SECURITY_ROOM_BOUNDS))!;
     expect(area.waitPoint).toEqual(SECURITY_DOOR_FRONT);
     expect(reporterDestination({ x: 0, z: -18 }, [SECURITY_DESK_SEAT])).toEqual(SECURITY_DOOR_FRONT);
     expect(reporterDestination({ x: 0, z: -18 }, [SECURITY_DOOR_INSIDE])).toEqual(SECURITY_DOOR_FRONT);

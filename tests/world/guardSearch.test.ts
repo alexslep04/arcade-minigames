@@ -1,0 +1,136 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { XZ } from '../../src/world/crowd';
+import { followAreas } from '../../src/world/doorRegistry';
+import {
+  AREA_POINT_LOOK_SECONDS,
+  CAMERA_REPORT_GUARDS,
+  CAMERA_REPORT_INTERVAL_S,
+  CameraSightingClock,
+  FOLLOW_DOOR_RADIUS_M,
+  GUARD_AREA_SEARCH_SECONDS,
+  GUARD_SEARCH_SECONDS,
+  HEADING_MIN_MOVE_M,
+  LAST_KNOWN_LEAD_STEPS_M,
+  SIGHT_TRAIL_SECONDS,
+  cameraReportDue,
+  followThrough,
+  headingFromTrail,
+  projectLastKnown,
+} from '../../src/world/guardSearch';
+
+const EAST = { x: 1, z: 0 };
+const WEST = { x: -1, z: 0 };
+const SOUTH = { x: 0, z: 1 };
+const NORTH = { x: 0, z: -1 };
+
+it('the search values match the plan', () => {
+  expect([SIGHT_TRAIL_SECONDS, HEADING_MIN_MOVE_M, FOLLOW_DOOR_RADIUS_M]).toEqual([0.5, 0.2, 2.5]);
+  expect(LAST_KNOWN_LEAD_STEPS_M).toEqual([2, 1.5, 1, 0.5]);
+  expect([GUARD_SEARCH_SECONDS, GUARD_AREA_SEARCH_SECONDS, AREA_POINT_LOOK_SECONDS]).toEqual([3, 6, 1.5]);
+  expect([CAMERA_REPORT_GUARDS, CAMERA_REPORT_INTERVAL_S]).toEqual([2, 2]);
+});
+
+it('headingFromTrail: null when still or under 0.2 m, else the unit direction over 0.5 s', () => {
+  const at = (x: number, z: number, t: number) => ({ x, z, t });
+  expect(headingFromTrail([])).toBeNull();
+  expect(headingFromTrail([at(5, 5, 0)])).toBeNull();
+  expect(headingFromTrail([at(5, 5, 0), at(5, 5, 0.5)])).toBeNull();
+  expect(headingFromTrail([at(0, 0, 0), at(0.19, 0, 0.5)])).toBeNull();
+  const h = headingFromTrail([at(0, 0, 0), at(1, 9, 0.2), at(3, 4, 0.5)])!;
+  expect(h.x).toBeCloseTo(0.6, 9);
+  expect(h.z).toBeCloseTo(0.8, 9);
+  // Only the last 0.5 s count: before that he ran the other way.
+  const turned = headingFromTrail([at(50, 0, 0), at(0, 0, 1), at(0, 1, 1.5)])!;
+  expect(turned.x).toBeCloseTo(0, 9);
+  expect(turned.z).toBeCloseTo(1, 9);
+});
+
+it('projectLastKnown leads 2 m, shortening to stay walkable', () => {
+  const seen = { x: 0, z: 0 };
+  /** A guard's body is 0.3 m wide each way. */
+  const wallAt = (x: number) => (_: XZ, to: XZ) => to.x + 0.3 <= x;
+  expect(projectLastKnown(seen, EAST, () => true)).toEqual({ x: 2, z: 0 });
+  expect(projectLastKnown(seen, EAST, wallAt(1.6))).toEqual({ x: 1, z: 0 });
+  expect(projectLastKnown(seen, EAST, wallAt(0.4))).toEqual(seen);
+  const walk = vi.fn(() => true);
+  expect(projectLastKnown(seen, null, walk)).toEqual(seen);
+  expect(walk).not.toHaveBeenCalled();
+});
+
+describe('followThrough', () => {
+  const areas = followAreas();
+  const into = (x: number, z: number, heading: XZ | null) => followThrough({ x, z }, heading, areas)?.id ?? null;
+
+  it('followThrough: inside an area, or stepping through its door', () => {
+    expect(into(-30.2, -10.5, WEST)).toBe('west_restroom');
+    expect(into(-32.5, -12, WEST)).toBe('west_restroom');
+    expect(into(-32.5, -12, null)).toBe('west_restroom');
+    expect(into(-1, 22, SOUTH)).toBe('south_restroom');
+    expect(into(-7.2, -22, NORTH)).toBe('maintenance_room');
+    expect(into(-12.65, -22, NORTH)).toBe('employee_room');
+    // In the doorway, past its middle, but not yet in the room.
+    expect(into(-7.2, -23.4, NORTH)).toBe('maintenance_room');
+    // Off the middle of the doorway, but still through it.
+    expect(into(-30.2, -10.0, WEST)).toBe('west_restroom');
+  });
+
+  it('a door out of one area into the next wins over the area he was seen in', () => {
+    expect(into(-13.2, -25.8, WEST)).toBe('employee_restroom');
+    expect(into(-13.2, -25.8, EAST)).toBe('employee_room');
+    expect(into(-13.2, -25.8, null)).toBe('employee_room');
+  });
+
+  it('walking past a door is not going through it', () => {
+    expect(into(-30.2, -10.5, SOUTH)).toBeNull();
+    expect(into(-30.2, -12, SOUTH)).toBeNull();
+    expect(into(-30.2, -10.5, EAST)).toBeNull();
+    expect(into(-30.2, -10.5, null)).toBeNull();
+    expect(into(-28, -10.5, WEST)).toBeNull(); // 3 m from the doorway
+    expect(into(-30.2, -12.3, WEST)).toBeNull(); // at the wall beside it
+  });
+
+  it('the locked rooms are not followed into', () => {
+    expect(into(12.2, -17.5, EAST)).toBeNull();
+    expect(into(14.4, -17.5, null)).toBeNull();
+  });
+});
+
+describe('camera reports', () => {
+  it('the camera clock fires at once, then every 2 s, and re-arms when unseen', () => {
+    const clock = new CameraSightingClock();
+    const fired: number[] = [];
+    for (let i = 0; i <= 46; i++) if (clock.step(0.1, i !== 45)) fired.push(i / 10);
+    expect(fired).toEqual([0, 2, 4, 4.6]);
+    clock.reset();
+    expect(clock.step(0.1, true)).toBe(true);
+  });
+
+  it('a frame of no time leaves the clock alone', () => {
+    const clock = new CameraSightingClock();
+    clock.step(0.1, true);
+    for (let i = 0; i < 100; i++) expect(clock.step(0, true)).toBe(false);
+    for (let i = 0; i < 19; i++) expect(clock.step(0.1, true)).toBe(false);
+    expect(clock.step(0.1, true)).toBe(true);
+  });
+
+  it('a live camera seeing a wanted player sends two guards; an unwanted player sends none', () => {
+    const spot = { x: 3, z: 4 };
+    const investigateAt = vi.fn();
+    const camerasSee = vi.fn(() => true);
+    const run = (seconds: number, wanted: boolean, escorted = false) => {
+      const clock = new CameraSightingClock();
+      for (let i = 0; i < Math.round(seconds / 0.1); i++) {
+        if (cameraReportDue(clock, 0.1, { wanted, escorted, camerasSee })) investigateAt(spot, CAMERA_REPORT_GUARDS);
+      }
+    };
+    run(5, false);
+    run(5, true, true); // a guard already has the player
+    expect(investigateAt).not.toHaveBeenCalled();
+    expect(camerasSee).not.toHaveBeenCalled(); // nor is the sight check run for nothing
+    run(5, true);
+    expect(investigateAt.mock.calls).toEqual([[spot, 2], [spot, 2], [spot, 2]]);
+    camerasSee.mockReturnValue(false);
+    run(5, true);
+    expect(investigateAt).toHaveBeenCalledTimes(3);
+  });
+});

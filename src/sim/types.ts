@@ -585,6 +585,8 @@ export type Action =
       forfeited?: boolean;
     }
   | { type: 'NPC_MACHINE_SESSION'; slotIndex: number }
+  /** A maintenance worker fixed the random breakdown at this slot. */
+  | { type: 'WORKER_REPAIR_CABINET'; slotIndex: number }
   | { type: 'CABINET_TAMPER'; playerId: PlayerId; slotIndex: number; tamper: TamperAction }
   | { type: 'TAKE_TOOL'; playerId: PlayerId; tool: ToolId }
   | { type: 'RETURN_TOOL'; playerId: PlayerId; tool: ToolId }

@@ -1,6 +1,7 @@
 import {
   addNpcSessionCoins,
   applyTamper,
+  applyWorkerRepair,
   boostedTickets,
   consumeBoostRun,
   createCabinetEconomy,
@@ -634,6 +635,9 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
 
     case 'CABINET_TAMPER':
       return applyTamper(state, action);
+
+    case 'WORKER_REPAIR_CABINET':
+      return applyWorkerRepair(state, action.slotIndex);
 
     case 'TAKE_TOOL':
     case 'RETURN_TOOL':

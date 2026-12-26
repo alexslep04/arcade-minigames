@@ -278,6 +278,7 @@ export const MACHINE_SCORE_PROFILES: Record<MachineId, MachineScoreProfile> = {
   skee_roll: { houseRecord: 40, skilledRun: 70, maxRun: 90 },
   neon_drift: { houseRecord: 50, skilledRun: 90, maxRun: 108 },
   wire_runner: { houseRecord: 60, skilledRun: 120, maxRun: 150 },
+  rhythm_beat: { houseRecord: 60, skilledRun: 120, maxRun: 132 },
 };
 
 export interface MachineConfig {

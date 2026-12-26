@@ -11,6 +11,7 @@ import {
   SHIFT_DURATION_SECONDS,
 } from './config';
 import { missingRequirement } from './equipment';
+import { jobProtectedSlots } from './jobs';
 import type { Action, CabinetEconomyState, GameState, PlayerState, Rng } from './types';
 
 /** Seconds until the next breakdown, uniform over the configured interval. */
@@ -160,4 +161,17 @@ export function stepBreakdowns(
     };
   }
   return cabinets;
+}
+
+/** Broken slots that are not a repair job's target, ascending: the ones a worker may fix. */
+export function randomBreakdowns(state: GameState): number[] {
+  const jobSlots = jobProtectedSlots(state);
+  return state.cabinets.broken.flatMap((broken, slot) => (broken && !jobSlots.has(slot) ? [slot] : []));
+}
+
+/** A worker fixes one random breakdown, unpaid. Returns `state` itself when there is none at the slot. */
+export function applyWorkerRepair(state: GameState, slotIndex: number): GameState {
+  if (state.phase !== 'shift' || !randomBreakdowns(state).includes(slotIndex)) return state;
+  const { cabinets } = state;
+  return { ...state, cabinets: { ...cabinets, broken: replaceAt(cabinets.broken, slotIndex, false) } };
 }

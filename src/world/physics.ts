@@ -1,9 +1,14 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { CROWD_BODY_HALF_HEIGHT_M, CROWD_BODY_RADIUS_M, type StaticBoxLike } from './crowd';
 
-const PLAYER_RADIUS = 0.35;
+export const PLAYER_RADIUS_M = 0.35;
 const PLAYER_HALF_HEIGHT = 0.55;
-const PLAYER_CENTER_Y = PLAYER_HALF_HEIGHT + PLAYER_RADIUS;
+const PLAYER_CENTER_Y = PLAYER_HALF_HEIGHT + PLAYER_RADIUS_M;
+/** A rise or fall that got no farther than this hangs. */
+const HUNG_MAX_M = 1e-5;
+const HUNG_NUDGE_M = 1e-3;
+const AGENT_CENTER_Y = CROWD_BODY_HALF_HEIGHT_M + CROWD_BODY_RADIUS_M;
 
 let rapierInitPromise: Promise<void> | null = null;
 
@@ -14,11 +19,23 @@ function ensureRapierInitialized(): Promise<void> {
   return rapierInitPromise;
 }
 
+/** A static box and the collider made from it. */
+export interface StaticBoxRecord extends StaticBoxLike {
+  collider: RAPIER.Collider;
+}
+
+/** The capsule of one customer, guard or worker. */
+export interface AgentBody {
+  readonly body: RAPIER.RigidBody;
+  readonly collider: RAPIER.Collider;
+}
+
 export class PhysicsWorld {
   private readonly world: RAPIER.World;
   private readonly playerBody: RAPIER.RigidBody;
   private readonly playerCollider: RAPIER.Collider;
   private readonly controller: RAPIER.KinematicCharacterController;
+  private readonly staticBoxes: StaticBoxRecord[] = [];
 
   private constructor(world: RAPIER.World) {
     this.world = world;
@@ -38,7 +55,7 @@ export class PhysicsWorld {
 
     const colliderDesc = RAPIER.ColliderDesc.capsule(
       PLAYER_HALF_HEIGHT,
-      PLAYER_RADIUS,
+      PLAYER_RADIUS_M,
     );
     this.playerCollider = this.world.createCollider(
       colliderDesc,
@@ -69,7 +86,47 @@ export class PhysicsWorld {
       cy,
       cz,
     );
-    return this.world.createCollider(colliderDesc);
+    const collider = this.world.createCollider(colliderDesc);
+    this.staticBoxes.push({ x: cx, y: cy, z: cz, hx, hy, hz, collider });
+    return collider;
+  }
+
+  /** Every static box so far, door leaves and the floor included. */
+  getStaticBoxes(): readonly StaticBoxRecord[] {
+    return this.staticBoxes;
+  }
+
+  /** A person's capsule, off until `setAgentBody` places it. */
+  addAgentBody(): AgentBody {
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, AGENT_CENTER_Y, 0),
+    );
+    const collider = this.world.createCollider(
+      RAPIER.ColliderDesc.capsule(CROWD_BODY_HALF_HEIGHT_M, CROWD_BODY_RADIUS_M).setEnabled(false),
+      body,
+    );
+    return { body, collider };
+  }
+
+  /**
+   * Takes effect at the next `stepAgents`. Only a solid capsule stops the player. It is
+   * placed there, not driven: the controller carries the player along with a capsule that
+   * has a velocity, which a jump across the room would make enormous.
+   */
+  setAgentBody(agent: AgentBody, x: number, z: number, solid: boolean): void {
+    const position = { x, y: AGENT_CENTER_Y, z };
+    agent.body.setTranslation(position, true);
+    agent.body.setNextKinematicTranslation(position);
+    agent.collider.setEnabled(solid);
+  }
+
+  removeAgentBody(agent: AgentBody): void {
+    this.world.removeRigidBody(agent.body); // and its collider
+  }
+
+  /** Moves the capsules now, so the next `movePlayer` meets them where they are this frame. */
+  stepAgents(): void {
+    this.world.step();
   }
 
   setColliderEnabled(collider: RAPIER.Collider, enabled: boolean): void {
@@ -89,6 +146,7 @@ export class PhysicsWorld {
       y: moveY,
       z: desiredDelta.z,
     });
+    if (moveY !== 0) this.freeHungPlayer(desiredDelta.x, moveY, desiredDelta.z);
 
     const corrected = this.controller.computedMovement();
     const current = this.playerBody.translation();
@@ -113,6 +171,27 @@ export class PhysicsWorld {
       updated.y - PLAYER_CENTER_Y,
       updated.z,
     );
+  }
+
+  /**
+   * Straight along the side of something round, a rise or fall can come out as no move at
+   * all, frame after frame: the player would hang in the air beside a person. Asks again
+   * from a hair farther out.
+   */
+  private freeHungPlayer(x: number, y: number, z: number): void {
+    const moved = this.controller.computedMovement();
+    if (Math.abs(moved.y) > HUNG_MAX_M || this.controller.computedGrounded()) return;
+    for (let i = 0; i < this.controller.numComputedCollisions(); i++) {
+      const normal = this.controller.computedCollision(i)?.normal1;
+      const side = normal ? Math.hypot(normal.x, normal.z) : 0;
+      if (!normal || side < 0.5) continue;
+      this.controller.computeColliderMovement(this.playerCollider, {
+        x: x + (normal.x / side) * HUNG_NUDGE_M,
+        y,
+        z: z + (normal.z / side) * HUNG_NUDGE_M,
+      });
+      return;
+    }
   }
 
   isGrounded(): boolean {

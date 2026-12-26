@@ -16,6 +16,7 @@ import {
   boostedTickets,
   createCabinetEconomy,
   hopperPullAllowance,
+  randomBreakdowns,
   stepBreakdowns,
 } from '../../src/sim/cabinets';
 import { REQUIRED_TOOL } from '../../src/sim/equipment';
@@ -23,7 +24,7 @@ import { createInitialState, dispatch } from '../../src/sim/engine';
 import { generateScavenge } from '../../src/sim/scavenge';
 import { createFence } from '../../src/sim/fence';
 import { createPurses } from '../../src/sim/crime';
-import type { GameState, PlayerState, TamperAction } from '../../src/sim/types';
+import type { GameState, PlayerState, ShiftJob, TamperAction } from '../../src/sim/types';
 
 const playerId = LOCAL_PLAYER_ID;
 const NONE: ReadonlySet<number> = new Set<number>();
@@ -417,5 +418,72 @@ describe('breakdowns', () => {
   it('does not tick outside a shift', () => {
     const idle = shift({ phase: 'pre_shift' });
     expect(dispatch(idle, { type: 'TICK_TIMER', deltaSeconds: 500 }, () => 0)).toBe(idle);
+  });
+});
+
+describe('a worker repairs a random breakdown', () => {
+  const repair = (slotIndex: number) => ({ type: 'WORKER_REPAIR_CABINET', slotIndex }) as const;
+  const repairJob = (target: number, status: ShiftJob['status'] = 'open'): ShiftJob => ({
+    id: `repair_${target}`, type: 'repair', target, status, progress: 0,
+  });
+
+  /** `slots` are broken; `jobs` is the whole job list. */
+  function broken(slots: number[], jobs: ShiftJob[] = [], overrides: Partial<GameState> = {}): GameState {
+    const base = shift(overrides);
+    return {
+      ...base,
+      jobs: { ...base.jobs, list: jobs },
+      cabinets: { ...base.cabinets, broken: base.cabinets.broken.map((_, i) => slots.includes(i)) },
+    };
+  }
+
+  it('a worker clears a random breakdown', () => {
+    const state = broken([7, 9], [repairJob(9)]);
+    const next = dispatch(state, repair(7));
+    // Only slot 7 changes: no cash, no tickets, no job progress.
+    expect(next).toEqual({
+      ...state,
+      cabinets: { ...state.cabinets, broken: withSlot(state.cabinets.broken, 7, false) },
+    });
+    expect(state.cabinets.broken[7]).toBe(true);
+  });
+
+  it('never touches a repair job target or a working cabinet', () => {
+    const state = broken([7, 9], [repairJob(9)]);
+    for (const slot of [9, 8, -1, TOTAL_ARCADE_CABINET_SLOTS, 1.5, NaN]) {
+      expect(dispatch(state, repair(slot)), `slot ${slot}`).toBe(state);
+    }
+  });
+
+  it('refused outside a shift', () => {
+    for (const phase of ['pre_shift', 'report', 'fired'] as const) {
+      const state = broken([7], [], { phase });
+      expect(dispatch(state, repair(7)), phase).toBe(state);
+    }
+  });
+
+  it('draws no rng', () => {
+    const next = dispatch(broken([7]), repair(7), () => {
+      throw new Error('drew from the rng');
+    });
+    expect(next.cabinets.broken[7]).toBe(false);
+  });
+
+  it('randomBreakdowns lists broken slots that are not repair targets', () => {
+    expect(randomBreakdowns(broken([]))).toEqual([]);
+    expect(randomBreakdowns(broken([30, 2, 9, 12], [repairJob(9), repairJob(4)]))).toEqual([2, 12, 30]);
+    // Another job's target is no cabinet slot.
+    const bin: ShiftJob = { ...repairJob(2), id: 'bin', type: 'take_trash' };
+    expect(randomBreakdowns(broken([2], [bin]))).toEqual([2]);
+  });
+
+  it('a repaired slot can break again later and frees room under the cap', () => {
+    const state = broken([0, 1, 2]);
+    const due = state.cabinets.nextBreakdownAtSeconds;
+    expect(randomBreakdowns(state)).toHaveLength(MAX_BROKEN_CABINETS);
+    expect(stepBreakdowns(state, due, NONE, () => 0).broken).toEqual(state.cabinets.broken);
+    const repaired = dispatch(state, repair(1));
+    expect(randomBreakdowns(repaired)).toEqual([0, 2]);
+    expect(stepBreakdowns(repaired, due, NONE, () => 0).broken).toEqual(state.cabinets.broken);
   });
 });

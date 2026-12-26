@@ -164,8 +164,9 @@ describe('sim config', () => {
     expect(MACHINE_SCORE_PROFILES.skee_roll).toEqual({ houseRecord: 40, skilledRun: 70, maxRun: 90 });
     expect(MACHINE_SCORE_PROFILES.neon_drift).toEqual({ houseRecord: 50, skilledRun: 90, maxRun: 108 });
     expect(MACHINE_SCORE_PROFILES.wire_runner).toEqual({ houseRecord: 60, skilledRun: 120, maxRun: 150 });
+    expect(MACHINE_SCORE_PROFILES.rhythm_beat).toEqual({ houseRecord: 60, skilledRun: 120, maxRun: 132 });
     for (const id of ALL_MACHINE_IDS) {
-      if (id === 'skee_roll' || id === 'neon_drift' || id === 'wire_runner') continue;
+      if (id === 'skee_roll' || id === 'neon_drift' || id === 'wire_runner' || id === 'rhythm_beat') continue;
       expect(MACHINE_SCORE_PROFILES[id], id).toEqual({ houseRecord: 60, skilledRun: 120 });
     }
   });

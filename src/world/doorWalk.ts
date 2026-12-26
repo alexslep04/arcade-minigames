@@ -1,0 +1,102 @@
+import * as THREE from 'three';
+import type { XZ } from './crowd';
+import { doorChokepoints } from './doorRegistry';
+import type { InteractableManager } from './interactables';
+
+/** How staff on foot meet a door, and get out from behind an open leaf. Guards and workers share it. */
+
+export type Walkable = (from: XZ, to: XZ) => boolean;
+
+/**
+ * This near the nav edge through a doorway, he walks straight on instead of joining it
+ * first. Any farther off, he could meet the leaf he opens where it comes to rest.
+ */
+export const DOOR_LINE_M = 0.1;
+/** A nav edge this near a doorway's middle runs through it. */
+export const DOORWAY_EDGE_M = 0.3;
+/** The farthest he steps to get clear of a leaf resting against him. */
+const STEP_OFF_MAX_M = 0.6;
+/** From a corner no node can see, he looks this far, in steps this long, for a spot one can, and for nodes this near. */
+const WAY_OUT_MAX_M = 2;
+const WAY_OUT_STEP_M = 0.25;
+const WAY_OUT_NODE_M = 5;
+/** Every doorway but the stalls'. */
+const DOORWAYS = doorChokepoints();
+
+const distance = (a: XZ, b: XZ): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** The point of the leg from `a` to `b` nearest to `p`. */
+export function nearestOnLeg(p: XZ, a: XZ, b: XZ): XZ {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+  return { x: a.x + dx * t, z: a.z + dz * t };
+}
+
+/**
+ * The route from the first doorway on, if he can walk straight to the edge through it: from
+ * the nearest point of that edge, not from the node at its near end, which may be behind him.
+ * `clear` takes the doors as they are; `opening` passes those he may open.
+ */
+export function joinDoorLine(from: XZ, nodes: readonly XZ[], clear: Walkable, opening: Walkable): XZ[] | null {
+  const k = nodes.findIndex((a, i) => i + 1 < nodes.length &&
+    DOORWAYS.some(door => distance(door, nearestOnLeg(door, a, nodes[i + 1])) <= DOORWAY_EDGE_M));
+  if (k < 0) return null;
+  const b = nodes[k + 1];
+  const join = nearestOnLeg(from, nodes[k], b);
+  if (!clear(from, join)) return null;
+  const onLine = distance(from, join) <= DOOR_LINE_M && opening(from, b);
+  return onLine ? nodes.slice(k + 1) : [join, ...nodes.slice(k + 1)];
+}
+
+/** The shortest way, in steps of a small grid round him, to a spot `seesNode` finds a node from. */
+export function feelOut(from: XZ, graph: readonly XZ[], clear: Walkable, seesNode: Walkable): XZ[] {
+  const near = graph.filter(node => distance(from, node) <= WAY_OUT_NODE_M);
+  if (!near.length) return [];
+  interface Cell extends XZ { from: Cell | null }
+  const cells: Cell[] = [{ x: from.x, z: from.z, from: null }];
+  const seen = new Set(['0,0']);
+  for (const cell of cells) {
+    if (cell.from && near.some(node => seesNode(cell, node))) {
+      const path: XZ[] = [];
+      for (let c: Cell = cell; c.from; c = c.from) path.unshift({ x: c.x, z: c.z });
+      return path;
+    }
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const next = { x: cell.x + dx * WAY_OUT_STEP_M, z: cell.z + dz * WAY_OUT_STEP_M, from: cell };
+      const key = `${Math.round((next.x - from.x) / WAY_OUT_STEP_M)},${Math.round((next.z - from.z) / WAY_OUT_STEP_M)}`;
+      if (seen.has(key) || distance(from, next) > WAY_OUT_MAX_M) continue;
+      if (!clear(cell, next)) continue;
+      seen.add(key);
+      cells.push(next);
+    }
+  }
+  return [];
+}
+
+/** The leaves against a body standing at `p`: the check needs a step, however small. */
+export function leavesAgainst(world: InteractableManager, p: XZ) {
+  return world.blockingDoors(p, { x: p.x, z: p.z + 1e-3 });
+}
+
+/**
+ * An open leaf that came to rest against him blocks every way he could walk, and his being
+ * there holds the door open: the nearest spot clear of it. Null with no leaf against him, or
+ * no such spot.
+ */
+export function spotOffLeaf(world: InteractableManager, at: XZ): XZ | null {
+  const leaves = leavesAgainst(world, at);
+  if (!leaves.length) return null;
+  const from = new THREE.Vector3(at.x, .85, at.z);
+  // Away from the leaf, never through it or anything else.
+  const clear = (p: XZ) => !leavesAgainst(world, p).length &&
+    world.hasLineOfSight(from, new THREE.Vector3(p.x, .85, p.z)) &&
+    world.canWalk(at, p, id => leaves.includes(id));
+  for (let reach = .05; reach <= STEP_OFF_MAX_M; reach += .05) {
+    for (let turn = 0; turn < 2 * Math.PI - .01; turn += Math.PI / 8) {
+      const p = { x: at.x + Math.sin(turn) * reach, z: at.z + Math.cos(turn) * reach };
+      if (clear(p)) return p;
+    }
+  }
+  return null;
+}
