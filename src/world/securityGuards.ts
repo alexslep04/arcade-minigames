@@ -99,6 +99,8 @@ interface Guard extends WaypointXZ {
   doorsAvoided: Map<DoorInteractableId, number>;
   /** The tail only: closing in after the player got too far ahead. */
   closing: boolean;
+  /** He covered ground on his route in the last frame. */
+  moving: boolean;
   /** How far the crowd has moved the body off its route. x and z are the route's. */
   steer: SteerState;
 }
@@ -203,7 +205,7 @@ export class SecurityGuardManager {
       this.guards.push({ id: tail ? TAIL_GUARD_ID : 'guard_' + i, slot: i, x, z, yaw: 0,
         mode: tail ? 'tailing' : 'patrolling',
         lastKnownPlayerPos: null, path: [], pathGoal: null, searchRemaining: 0, retry: 0,
-        doorWait: 0, doorsOpened: new Map(), doorFirstOpen: null, doorsAvoided: new Map(), closing: false,
+        doorWait: 0, doorsOpened: new Map(), doorFirstOpen: null, doorsAvoided: new Map(), closing: false, moving: false,
         steer: createSteerState(x, z) });
       this.phases[i] = 0;
       applyWalkPose(this.rigs[i], 0, 0, x, z);
@@ -240,6 +242,7 @@ export class SecurityGuardManager {
       heading: live ? this.headingOf(g) : null,
       fixed: g.mode === 'monitoring',
       pursuing: live && g.mode === 'pursuing',
+      ...(live && g.mode === 'escorting' ? { escorting: true } : {}),
     }));
   }
 
@@ -259,7 +262,8 @@ export class SecurityGuardManager {
     const next = g.path[0] ?? (g.pathGoal ? null : goal);
     if (!next) return null;
     const d = distance(g, next);
-    if (d < 1e-4 || (g.mode === 'escorting' && !g.path.length && d <= ESCORT_FOLLOW_DISTANCE_M + 1e-6)) return null;
+    // An escort keeping pace is at the follow distance every frame, but he isn't standing.
+    if (d < 1e-4 || (g.mode === 'escorting' && !g.moving && !g.path.length && d <= ESCORT_FOLLOW_DISTANCE_M + 1e-6)) return null;
     return next;
   }
 
@@ -348,7 +352,9 @@ export class SecurityGuardManager {
     this.escortId = guardId;
     for (const g of this.guards) {
       this.resumePatrol(g);
-      if (g === escort) g.mode = 'escorting';
+      if (g !== escort) continue;
+      g.mode = 'escorting';
+      g.steer.asideLeft = 0; // no more standing aside
     }
   }
 
@@ -628,13 +634,22 @@ export class SecurityGuardManager {
         this.investigate(g);
       }
       const from = displaced(g.steer, g.x, g.z);
-      // Nothing holds a pursuer: not a turn, the player or an order to step aside.
-      const held = crowd !== undefined && g.mode !== 'monitoring' && g.mode !== 'pursuing' &&
+      const { x: fromX, z: fromZ } = g;
+      // Before the hold, which looks at where he is heading.
+      if (g.mode === 'tailing') this.aimTail(g, eye);
+      // Nothing holds a pursuer or an escort: not a turn, the player or an order to step
+      // aside. A player on the move is soon too far from a held escort, and fails for it.
+      const held = crowd !== undefined &&
+        g.mode !== 'monitoring' && g.mode !== 'pursuing' && g.mode !== 'escorting' &&
         crowdHold(g.steer, this.steerInput(g), crowd, dt);
       if (!held) {
         if (g.mode === 'tailing') this.tail(g, dt, eye);
         else if (g.mode !== 'monitoring') this.move(g, dt);
+      } else if (g.mode === 'tailing') {
+        const { x, z } = this.walkTarget(g) ?? eye;
+        g.yaw = Math.atan2(x - g.x, z - g.z);
       }
+      g.moving = Math.hypot(g.x - fromX, g.z - fromZ) > 1e-6;
       if (g.mode === 'visiting' && this.desk && distance(g, this.desk) < 1e-3) this.sit(g, this.desk);
       if (g.mode === 'monitoring') {
         this.applySeatedPose(i, g);
@@ -729,6 +744,16 @@ export class SecurityGuardManager {
    * A closed stall is never a door he opens, so he waits outside it.
    */
   private tail(g: Guard, dt: number, eye: THREE.Vector3): void {
+    if (g.closing) {
+      this.move(g, dt);
+      return;
+    }
+    if (this.doors?.inDoorway?.(g)) this.backAway(g, dt, eye);
+    g.yaw = Math.atan2(eye.x - g.x, eye.z - g.z);
+  }
+
+  /** Whether the tail closes in or stands, and where the player is now. */
+  private aimTail(g: Guard, eye: THREE.Vector3): void {
     const [near, far] = TAIL_DISTANCE_M;
     const gap = distance(g, eye);
     const inDoorway = this.doors?.inDoorway?.(g) ?? false;
@@ -736,7 +761,6 @@ export class SecurityGuardManager {
     else if (g.closing && (gap < near || (gap <= TAIL_STOP_M && !inDoorway))) g.closing = false;
     if (g.closing) {
       g.lastKnownPlayerPos = { x: eye.x, z: eye.z };
-      this.move(g, dt);
       return;
     }
     g.lastKnownPlayerPos = null;
@@ -745,8 +769,6 @@ export class SecurityGuardManager {
     g.doorWait = 0;
     g.doorsOpened.clear();
     g.doorFirstOpen = null;
-    if (inDoorway) this.backAway(g, dt, eye);
-    g.yaw = Math.atan2(eye.x - g.x, eye.z - g.z);
   }
 
   /** One walking step away from the player: straight back, else turned up to 90° off. */

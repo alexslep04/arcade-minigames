@@ -96,6 +96,8 @@ export interface CrowdBody {
   heading: XZ | null;
   fixed: boolean;
   pursuing: boolean;
+  /** Walking a caught player: takes every turn first, as a pursuer does. */
+  escorting?: boolean;
 }
 
 export interface Chokepoint {
@@ -501,7 +503,8 @@ interface TurnEntry {
   inside: boolean;
   /** Seconds on the way out. At TURN_FORGET_S the entry goes. */
   leaving: number;
-  pursuing: boolean;
+  /** A pursuer or an escort: never waits, and goes before the rest. */
+  urgent: boolean;
   /** Seconds told to wait here. At TURN_MAX_WAIT_S it may pass until it is forgotten. */
   waited: number;
 }
@@ -543,7 +546,7 @@ export class TurnTaking {
       }
       turn.holder = holder ? holder.id : null;
       for (const e of turn.entries.values()) {
-        if (e === holder || !e.here || e.pursuing || this.inside.has(e.id)) continue;
+        if (e === holder || !e.here || e.urgent || this.inside.has(e.id)) continue;
         if (e.waited >= TURN_MAX_WAIT_S - EPS) continue;
         this.waiting.add(e.id);
         e.waited += dt;
@@ -575,23 +578,24 @@ export class TurnTaking {
     const here = inside || (headingIn && d2 <= CHOKE_APPROACH_M * CHOKE_APPROACH_M);
     if (inside) this.inside.add(b.id);
     if (!here && turn.entries.size === 0) return;
+    const urgent = b.pursuing || b.escorting === true;
     let e = turn.entries.get(b.id);
     if (!e) {
       if (!here) return;
-      e = { id: b.id, since: this.frame, seen: 0, here, inside, leaving: 0, pursuing: b.pursuing, waited: 0 };
+      e = { id: b.id, since: this.frame, seen: 0, here, inside, leaving: 0, urgent, waited: 0 };
       turn.entries.set(b.id, e);
     }
     e.seen = this.frame;
     e.here = here;
     e.inside = inside;
     e.leaving = here || (headingIn && d2 <= TURN_KEEP_M * TURN_KEEP_M) ? 0 : e.leaving + dt;
-    e.pursuing = b.pursuing;
+    e.urgent = urgent;
   }
 }
 
-/** Who gets the turn: a pursuer, then the present holder, then the first inside by id, then the earliest approacher. */
+/** Who gets the turn: a pursuer or an escort, then the present holder, then the first inside by id, then the earliest approacher. */
 function goesBefore(a: TurnEntry, b: TurnEntry, holder: string | null): boolean {
-  if (a.pursuing !== b.pursuing) return a.pursuing;
+  if (a.urgent !== b.urgent) return a.urgent;
   if (a.id === holder || b.id === holder) return a.id === holder;
   if (a.inside !== b.inside) return a.inside;
   if (!a.inside && a.since !== b.since) return a.since < b.since;
