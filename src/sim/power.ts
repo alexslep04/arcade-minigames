@@ -2,8 +2,9 @@
  * V4 F1–F3: the arcade's power and its cameras, the two cuts that end them, and
  * the machines that refuse a play in the dark. Pure; draws no rng.
  */
+import { RESTORE_POWER_JOB_ID, restorePowerJob } from './jobs';
 import { markWanted } from './wardrobe';
-import type { Action, GameState, PowerState } from './types';
+import type { Action, GameState, PowerState, ShiftJob } from './types';
 
 /** A shift's start: lit, cameras up, both cuts unused; rolls nothing. */
 export function createPowerState(): PowerState {
@@ -39,16 +40,27 @@ export function applyPower(state: GameState, action: PowerAction): GameState {
   if (state.phase !== 'shift') return state;
   switch (action.type) {
     case 'POWER_RESTORED':
-      return power.outage ? { ...state, power: { ...power, outage: false } } : state;
+      return power.outage ? withoutRestoreJob({ ...state, power: { ...power, outage: false } }) : state;
     case 'CAMERAS_RESTORED':
       return power.camerasDown ? { ...state, power: { ...power, camerasDown: false } } : state;
-    case 'POWER_CUT':
+    case 'POWER_CUT': {
       if (power.powerCut) return state;
-      return cutWires(state, action, { ...power, outage: true, powerCut: true });
+      const cut = cutWires(state, action, { ...power, outage: true, powerCut: true });
+      return cut === state ? state : withJobList(cut, [...cut.jobs.list, restorePowerJob()]);
+    }
     case 'CAMERA_CUT':
       if (power.camerasCut) return state;
       return cutWires(state, action, { ...power, camerasDown: true, camerasCut: true });
   }
+}
+
+function withJobList(state: GameState, list: ShiftJob[]): GameState {
+  return { ...state, jobs: { ...state.jobs, list } };
+}
+
+/** Somebody else got there first: the open job goes, unpaid. */
+function withoutRestoreJob(state: GameState): GameState {
+  return withJobList(state, state.jobs.list.filter((j) => j.id !== RESTORE_POWER_JOB_ID || j.status !== 'open'));
 }
 
 /** What both cuts need and cost: the clippers in hand, and the outfit if somebody saw it. */

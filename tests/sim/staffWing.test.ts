@@ -113,6 +113,10 @@ describe('locked rooms', () => {
     expect(canEnterLockedRoom(stored, playerId, 'security_room')).toBe(false);
   });
 
+  it('only the Restore Power job comes with a pass', () => {
+    expect(JOB_PASSES).toEqual({ restore_power: 'electrical_room' });
+  });
+
   it('a job pass opens only its room', () => {
     // Neither of these jobs has a pass of its own.
     expect([JOB_PASSES.clean_spill, JOB_PASSES.repair]).toEqual([undefined, undefined]);

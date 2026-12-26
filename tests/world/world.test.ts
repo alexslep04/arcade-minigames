@@ -7,6 +7,7 @@ import {
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { restorePowerJob } from '../../src/sim/jobs';
 import type { GameState, MachineId, ShiftJob, ShiftJobsState } from '../../src/sim/types';
 import {
   AssetRegistry,
@@ -2550,6 +2551,27 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       world.setJobProps(shiftJobs([['collect_glasses', 1, { progress: 1 }]]));
       world.setJobProps(shiftJobs([['collect_glasses', 2, { progress: 1 }]]));
       expect(shown(scene)).toEqual(['glass_2_1', 'glass_2_2']);
+      jobProps.dispose();
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
+  it('keeps the picked glass when a worker takes the Restore Power job off the list', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { interactables, world, scene } = await buildArcade();
+      const jobProps = new JobProps(scene, interactables);
+      Object.assign(world, { jobProps });
+      const jobs = shiftJobs([['collect_glasses', 2]]);
+      world.setJobProps(jobs);
+      const picked = shiftJobs([['collect_glasses', 2, { progress: 1 }]]);
+      const withRestore = { ...picked, list: [...picked.list, restorePowerJob()] };
+      expect(world.pickGlass(jobs.list[0].id, 1)).toBe(true);
+      for (const list of [withRestore, picked]) {
+        world.setJobProps(list);
+        expect(shown(scene)).toEqual(['glass_2_0', 'glass_2_2']);
+      }
       jobProps.dispose();
     } finally {
       mockDoc.restore();

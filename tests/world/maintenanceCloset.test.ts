@@ -463,7 +463,7 @@ describe('wall job board (V3B2)', () => {
 describe('JobBoardFace', () => {
   const view = (statuses: JobBoardView['jobs'][number]['status'][]): JobBoardView => ({
     jobs: statuses.map((status, i) => ({ label: `Job ${i} — 30 Tickets`, status })),
-    bonusAwarded: false,
+    extra: null, bonusAwarded: false,
   });
 
   it('JobBoardFace.update with an unchanged view does not redraw', () => {

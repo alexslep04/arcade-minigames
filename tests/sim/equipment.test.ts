@@ -82,6 +82,7 @@ describe('equipment constants', () => {
     expect(REQUIRED_TOOL).toEqual({
       repair: 'toolkit', unjam: 'toolkit', boost: 'toolkit', wipe: 'toolkit',
       pull: 'cabinetKey', skim: 'skimmer', mop: 'mop', jukebox: 'jukeboxKey', plunge: 'plunger',
+      restore: 'repairKit',
     });
   });
 

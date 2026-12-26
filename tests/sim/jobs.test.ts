@@ -112,7 +112,7 @@ describe('V3B job constants', () => {
     expect(JOB_REWARD_CENTS).toEqual({
       repair: 75, clean_spill: 50, unjam_claw: 50, collect_glasses: 50,
       take_trash: 50, repair_jukebox: 75, restock_vending: 50, refill_soap: 50, unclog_toilet: 50,
-      restock_stockroom: 50,
+      restock_stockroom: 50, restore_power: 50,
     });
   });
 
@@ -175,7 +175,7 @@ describe('generateShiftJobs', () => {
     const limits: Record<JobType, number> = {
       repair: 42, clean_spill: 9, unjam_claw: 3, collect_glasses: 4,
       take_trash: 6, repair_jukebox: 1, restock_vending: 6, refill_soap: 6, unclog_toilet: 10,
-      restock_stockroom: 1,
+      restock_stockroom: 1, restore_power: 1,
     };
     const seen = new Set<JobType>();
     for (let seed = 1; seed <= 200; seed++) {

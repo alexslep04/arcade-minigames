@@ -390,7 +390,8 @@ export type JobType =
   | 'restock_vending'
   | 'refill_soap'
   | 'unclog_toilet'
-  | 'restock_stockroom';
+  | 'restock_stockroom'
+  | 'restore_power';
 
 export type JobStatus = 'open' | 'done';
 

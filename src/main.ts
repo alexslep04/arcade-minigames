@@ -63,6 +63,7 @@ import {
   isNextArcadePlayFree,
 } from './sim/engine';
 import {
+  countedJobs,
   isJammedClaw,
   isLegitimateAction,
   jobsDoneCount,
@@ -3786,7 +3787,7 @@ async function bootstrap(): Promise<void> {
       hint: cabinetLines.length > 0 ? cabinetLines : (jobItemHint ?? restroomHint),
       objective: mode === 'walking' ? hudObjective(escortObjective, state, LOCAL_PLAYER_ID) : null,
       jobs: state.phase === 'shift'
-        ? { done: jobsDoneCount(state), total: state.jobs.list.length }
+        ? { done: jobsDoneCount(state), total: countedJobs(state.jobs).length }
         : null,
     });
 

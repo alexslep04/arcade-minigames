@@ -67,7 +67,8 @@ const JOB_ITEM_FIRST: Record<JobItemKind, string> = {
 
 export const MISSING_EQUIPMENT_FINE_CENTS = 100;
 
-export type GatedAction = 'repair' | 'unjam' | 'skim' | 'pull' | 'boost' | 'wipe' | 'mop' | 'jukebox' | 'plunge';
+export type GatedAction =
+  | 'repair' | 'unjam' | 'skim' | 'pull' | 'boost' | 'wipe' | 'mop' | 'jukebox' | 'plunge' | 'restore';
 
 export const REQUIRED_TOOL: Record<GatedAction, ToolId> = {
   repair: 'toolkit',
@@ -79,6 +80,7 @@ export const REQUIRED_TOOL: Record<GatedAction, ToolId> = {
   mop: 'mop',
   jukebox: 'jukeboxKey',
   plunge: 'plunger',
+  restore: 'repairKit',
 };
 
 /** The first thing the player lacks for `action`, or null when nothing is missing. */

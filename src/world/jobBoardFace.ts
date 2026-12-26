@@ -27,6 +27,7 @@ export type JobBoardDraw = (
 const TAG_COLORS: Record<JobBoardFaceTag, string> = {
   OPEN: '#ffd166',
   DONE: '#00ff88',
+  EXTRA: '#ff5c5c',
 };
 
 const jobFont = (px: number): string => `bold ${px}px sans-serif`;
@@ -127,7 +128,7 @@ export class JobBoardFace {
     this.object.name = 'job_board';
     this.object.add(frame, face);
 
-    this.update({ jobs: [], bonusAwarded: false });
+    this.update({ jobs: [], extra: null, bonusAwarded: false });
   }
 
   update(view: JobBoardView): void {

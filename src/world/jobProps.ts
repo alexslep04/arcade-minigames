@@ -1,5 +1,6 @@
 /** Spill decals, Token Tap glasses, and the marks on bins, soap dispensers and toilets. All collider-free. */
 import * as THREE from 'three';
+import { countedJobs } from '../sim/jobs';
 import type { JobType, ShiftJobsState } from '../sim/types';
 import type { InteractableId, InteractableManager } from './interactables';
 import {
@@ -283,9 +284,12 @@ export class JobProps {
     });
   }
 
-  /** A new job list, or a count below the picks (a new shift), starts over. */
+  /**
+   * A new job list, or a count below the picks (a new shift), starts over. The
+   * extra job comes and goes mid-shift, so it is no sign of a new list.
+   */
   private forgetStalePicks(jobs: ShiftJobsState): void {
-    const listKey = jobs.list.map((j) => `${j.id}:${j.type}:${j.target}`).join();
+    const listKey = countedJobs(jobs).map((j) => `${j.id}:${j.type}:${j.target}`).join();
     if (listKey !== this.listKey) {
       this.listKey = listKey;
       this.picked.clear();

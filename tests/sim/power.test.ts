@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { restorePowerJob } from '../../src/sim/jobs';
 import { createPowerState, DARK_ACTIONS, isPowerOut, refusedInTheDark } from '../../src/sim/power';
 import type { Action, GameState, PlayerState, PowerState } from '../../src/sim/types';
 import { withTool } from './testHelpers';
@@ -45,7 +46,11 @@ describe('V4F power: the two cuts', () => {
 
     expect(isPowerOut(ready)).toBe(false);
     const cut = act(ready, POWER_CUT);
-    expect(cut).toEqual({ ...ready, power: { ...LIT, outage: true, powerCut: true } });
+    expect(cut).toEqual({
+      ...ready,
+      power: { ...LIT, outage: true, powerCut: true },
+      jobs: { ...ready.jobs, list: [...ready.jobs.list, restorePowerJob()] },
+    });
     expect(isPowerOut(cut)).toBe(true);
     expect(act(cut, POWER_CUT)).toBe(cut);
 
@@ -112,7 +117,7 @@ describe('V4F power: the dark', () => {
       expect(act(lit, action), action.type).not.toBe(lit);
       expect(refusedInTheDark(lit, action), action.type).toBe(false);
       expect(refusedInTheDark(out, action), action.type).toBe(true);
-      expect(act(out, action), action.type).toBe(out);
+      expect(dispatch(out, action, () => { throw new Error('rng called'); }), action.type).toBe(out);
       expect(act(back, action), action.type).not.toBe(back);
     }
   });
@@ -143,6 +148,9 @@ describe('V4F power: the dark', () => {
     expect(recorded.tickets).toBeGreaterThan(playing.tickets);
     expect(me(act(playing, { type: 'CANCEL_MACHINE_ENTRY', playerId })).cashCents).toBe(10_000);
     expect(me(act(cut(act(shift(), claw)), { type: 'CLAW_CANCEL', playerId })).wardrobe.clawPaid).toBe(false);
+    const claimed = act(cut(act(shift(), claw)), { type: 'CLAW_WIN_PRIZE', playerId });
+    expect(me(claimed).wardrobe.clawPaid).toBe(false);
+    expect(me(claimed).wardrobe.unlocked).toHaveLength(me(shift()).wardrobe.unlocked.length + 1);
     const ticket = act(cut(act(shift(), buy)), { type: 'SCRATCH_REVEAL', playerId, panelIndex: 0 });
     expect(me(ticket).scratchOff.revealed[0]).toBe(true);
   });

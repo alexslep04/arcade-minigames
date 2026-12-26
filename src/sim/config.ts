@@ -35,6 +35,7 @@ export const JOB_REWARD_CENTS: Record<JobType, number> = {
   refill_soap: 50,
   unclog_toilet: 50,
   restock_stockroom: 50,
+  restore_power: 50,
 };
 export const ALL_JOBS_BONUS_CENTS = 100;
 export const ALL_JOBS_BONUS_OVERRIDE_CARDS = 1;
