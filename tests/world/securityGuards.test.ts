@@ -1500,6 +1500,42 @@ describe('V3C2 desk visits, guard keys and the tail (Task 11)', () => {
     expect(visitorsOf(guards)).toHaveLength(1);
   });
 
+  it('closing the desk sends whoever is on his way to it, or at it, back to patrol, and reopening sends one guard', async () => {
+    const nodes = createGuardNavigationGraph();
+    const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, new InteractableManager(),
+      vi.fn(), undefined, undefined, () => 0);
+    guards.reset(1);
+    const far = eye(1000, 1000);
+    for (const mode of ['visiting', 'monitoring'] as const) {
+      guards.setSecurityDesk(SECURITY_DESK_SEAT);
+      const visitor = () => guards.getAgents().find(g => g.mode === mode);
+      for (let t = 0; t < 120 && !visitor(); t += .25) guards.update(.25, far, false);
+      const sent = visitor()!;
+      expect(sent.mode).toBe(mode);
+      guards.setSecurityDesk(null);
+      expect(sent).toMatchObject({ mode: 'patrolling', path: [], lastKnownPlayerPos: null });
+      const from = { x: sent.x, z: sent.z };
+      for (let t = 0; t < 60; t += .25) {
+        guards.update(.25, far, false);
+        expect(visitorsOf(guards)).toHaveLength(0);
+      }
+      expect(Math.hypot(sent.x - from.x, sent.z - from.z)).toBeGreaterThan(1);
+    }
+    // Reopened: a whole gap first, then one guard and no other.
+    guards.setSecurityDesk(SECURITY_DESK_SEAT);
+    for (let t = 0; t < 19.5; t += .25) {
+      guards.update(.25, far, false);
+      expect(visitorsOf(guards)).toHaveLength(0);
+    }
+    let seated = false;
+    for (let t = 0; t < 70; t += .25) {
+      guards.update(.25, far, false);
+      expect(visitorsOf(guards).length).toBeLessThanOrEqual(1);
+      seated ||= guards.isMonitoring();
+    }
+    expect(seated).toBe(true);
+  });
+
   it('a monitoring guard ignores alerts but pursues a wanted player he sees', async () => {
     const onPursuit = vi.fn();
     const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, graph, new InteractableManager(),
@@ -1887,6 +1923,28 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
     expect(guards.raiseAlarm({ x: 40, z: 0 })).toBe(5);
     expect(all.map(g => g.mode))
       .toEqual(['investigating', 'escorting', 'investigating', 'investigating', 'investigating', 'investigating']);
+  });
+
+  it('V4F: a cut leaves the chase, the escort and the monitors alone; a guard answering an alarm looks where it was made', async () => {
+    const { guards } = await setup();
+    const spot = { x: -28.5, z: -27.5 };
+    const others = guards.getAgents();
+    const [chaser, escort, monitor, alarmed] = others;
+    parkOthers(guards);
+    guards.setSightRange(16);
+    Object.assign(chaser, { mode: 'pursuing' });
+    Object.assign(escort, { mode: 'escorting' });
+    Object.assign(monitor, { mode: 'monitoring' });
+    Object.assign(alarmed, { mode: 'investigating' });
+    // The power: the one at the monitors stays there too.
+    guards.setSightRange(6);
+    expect(guards.investigateAt(spot, 1)).toEqual([alarmed.id]);
+    expect(others.map((g) => g.mode)).toEqual(['pursuing', 'escorting', 'monitoring', 'investigating']);
+    expect(alarmed.lastKnownPlayerPos).toMatchObject(spot);
+    // The cameras: he alone goes.
+    expect(guards.sendMonitorTo(spot)).toBe(monitor.id);
+    expect(others.map((g) => g.mode)).toEqual(['pursuing', 'escorting', 'investigating', 'investigating']);
+    expect(monitor.lastKnownPlayerPos).toMatchObject(spot);
   });
 
   it('V4E: a guard answering the alarm pursues on sight', async () => {

@@ -271,6 +271,29 @@ describe('the lighting controller (V4F)', () => {
     expect(emergencyCeilingY({ x: -24, z: -24.5 })).toBe(3.2);
   });
 
+  it('warming up compiles the hidden panels for the screen and for the feeds, and changes nothing else', () => {
+    let target: unknown = null;
+    const compiled: { target: unknown; object: THREE.Object3D; scene: unknown; visible: boolean }[] = [];
+    const renderer = {
+      getRenderTarget: () => target as THREE.WebGLRenderTarget | null,
+      setRenderTarget: (next: unknown) => { target = next; },
+      compile: (object: THREE.Object3D, _camera: THREE.Camera, targetScene?: THREE.Scene | null) => {
+        compiled.push({ target, object, scene: targetScene, visible: object.visible });
+        return new Set<THREE.Material>();
+      },
+    };
+    const before = { lights: lightValues(lighting.lights), looks: materialsOf(scene).map(look) };
+    lighting.warmUp(renderer, new THREE.PerspectiveCamera());
+    expect(compiled).toHaveLength(2);
+    // The screen's last, so that it is the current one.
+    expect(compiled.map((c) => c.target instanceof THREE.WebGLRenderTarget)).toEqual([true, false]);
+    for (const c of compiled) expect(c).toMatchObject({ object: lighting.panels, visible: false });
+    expect(compiled.every((c) => c.scene === scene)).toBe(true);
+    expect(target).toBeNull();
+    expect(lighting.panels.visible).toBe(false);
+    expect({ lights: lightValues(lighting.lights), looks: materialsOf(scene).map(look) }).toEqual(before);
+  });
+
   it('an outage recompiles nothing and traverses once per change', () => {
     const versions = () => materialsOf(scene).map((material) => material.version);
     const before = versions();

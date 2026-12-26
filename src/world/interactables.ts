@@ -975,7 +975,7 @@ export class InteractableManager {
 
     if (id === 'jukebox') {
       if (state.phase !== 'shift' || openJobTargets(state, 'repair_jukebox').length === 0) {
-        return { id, prompt: 'Jukebox — Now Playing', actionable: false };
+        return { id, prompt: `Jukebox — ${isPowerOut(state) ? 'Power out' : 'Now Playing'}`, actionable: false };
       }
       const staff = state.players[playerId]?.staff;
       const missing = staff ? missingRequirement(staff, 'jukebox') : 'Needs the Jukebox Key';

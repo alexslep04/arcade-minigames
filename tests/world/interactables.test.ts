@@ -384,6 +384,14 @@ describe('the Fizz-O-Matics and the jukebox (V4B)', () => {
 });
 
 describe('prompts in the dark (V4F)', () => {
+  it('the jukebox reads Power out, unless it waits for its repair', () => {
+    const id = 'jukebox';
+    const reads = (state: GameState) => aim(id, state)!.prompt;
+    expect(aim(id, inTheDark(shift([])))).toEqual({ id, prompt: 'Jukebox — Power out', actionable: false });
+    expect(reads(inTheDark(shift([['repair_jukebox', 0]], 'jukeboxKey')))).toBe('[Hold F] Repair Jukebox (Job)');
+    expect(reads(shift([]))).toBe('Jukebox — Now Playing');
+  });
+
   const inTheDark = (state: GameState): GameState => ({ ...state, power: { ...state.power, outage: true, powerCut: true } });
   const aim = (id: InteractableId, state: GameState, context?: InteractableContext) => {
     const mgr = new InteractableManager();

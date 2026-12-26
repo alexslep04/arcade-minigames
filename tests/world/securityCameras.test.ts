@@ -291,7 +291,7 @@ describe('SecurityCameras lamps', () => {
       const lens = new THREE.Vector3(cam.x, cam.y, cam.z);
       const lampBox = new THREE.Box3().setFromObject(lamp);
       expect(lamp.position.y - 0.07, cam.id).toBeLessThan(-0.1);
-      expect(lampBox.min.y, cam.id).toBeLessThan(cam.y);
+      expect(lampBox.min.y, cam.id).toBeLessThan(cam.zone === 'electrical' ? cam.y : cam.y - 0.1);
       // Standing anywhere along its view, 3–14 m out or as far as its own small room goes, nothing of the camera hides the lamp.
       const dome = lamp.localToWorld(new THREE.Vector3(0, -0.035, 0));
       const heading = new THREE.Vector3(Math.sin(cam.yaw), 0, Math.cos(cam.yaw));

@@ -5,12 +5,12 @@ import { isInCasino } from './areas';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import {
-  PLAYER_CLEARANCE_M,
   PLAYER_WAIT_GIVE_UP_S,
   createSteerState,
   crowdHold,
   displaced,
   stepSteer,
+  walksIntoPlayer,
   type CrowdBody,
   type CrowdContext,
   type SteerInput,
@@ -572,11 +572,7 @@ function clearWayRound(crowd: CrowdContext, a: XZ, b: XZ): boolean {
   const dz = b.z - a.z;
   const length = Math.hypot(dx, dz);
   const { player, floor } = crowd;
-  if (player && length > 0) {
-    const t = Math.min(1, ((player.x - a.x) * dx + (player.z - a.z) * dz) / (length * length));
-    // Walking away from the player is fine however close they are.
-    if (t > 0 && Math.hypot(a.x + dx * t - player.x, a.z + dz * t - player.z) <= PLAYER_CLEARANCE_M) return false;
-  }
+  if (player && walksIntoPlayer(player, a, b)) return false;
   const steps = Math.max(1, Math.ceil(length / DETOUR_SAMPLE_M));
   for (let i = 0; i <= steps; i++) {
     if (floor.blockedDisc(a.x + (dx * i) / steps, a.z + (dz * i) / steps, DETOUR_CLEAR_RADIUS_M)) return false;

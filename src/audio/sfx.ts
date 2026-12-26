@@ -305,6 +305,20 @@ export class SoundManager {
     ]);
   }
 
+  /** The arcade's power goes. */
+  playPowerDown(): void {
+    this.playLimited('powerDown', [
+      { type: 'sawtooth', startFreq: 220, endFreq: 36, duration: 0.8, gain: 0.2 },
+    ]);
+  }
+
+  /** And it returns; `playPowerUp` is the games'. */
+  playPowerBack(): void {
+    this.playLimited('powerBack', [
+      { type: 'triangle', startFreq: 110, endFreq: 440, duration: 0.5, gain: 0.2 },
+    ]);
+  }
+
   playStep(): void {
     this.playLimited('step', [
       { type: 'sine', startFreq: 260, endFreq: 420, duration: 0.05, gain: 0.14 },

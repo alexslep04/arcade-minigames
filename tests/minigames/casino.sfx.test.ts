@@ -216,7 +216,7 @@ describe('lounge table ticks', () => {
     const run = () => {
       for (let i = 0; i < 400; i++) lounge.update(1 / 60);
     };
-    return { sound, lounge, press, run };
+    return { sound, lounge, press, run, player: () => state.players[LOCAL_PLAYER_ID] };
   }
 
   it('the money wheel ticks as segments pass, then settles', () => {
@@ -234,6 +234,24 @@ describe('lounge table ticks', () => {
     press('Drop');
     run();
     expect(sound.playPegTick.mock.calls.length).toBeGreaterThan(3);
+  });
+
+  it('a power cut mid-spin or with a ticket half scratched settles the money once (V4F)', () => {
+    const { sound, lounge, press, player } = open();
+    const shown = () => lounge.hudState().players[LOCAL_PLAYER_ID].cashCents;
+    lounge.open('money_wheel', 0);
+    press('Spin');
+    const paid = player().cashCents;
+    expect(paid).not.toBe(5000);
+    expect(shown()).toBe(5000); // the wheel still hides it
+    clear(sound);
+    lounge.unmount();
+    expect([player().cashCents, shown(), called(sound).length]).toEqual([paid, paid, 0]);
+    for (let i = 0; i < 400; i++) lounge.update(1 / 60);
+    expect([player().cashCents, shown(), called(sound).length]).toEqual([paid, paid, 0]);
+    lounge.open('money_wheel', 0);
+    expect([player().cashCents, shown()]).toEqual([paid, paid]);
+    lounge.unmount();
   });
 
   it('leaving mid-drop is silent', () => {

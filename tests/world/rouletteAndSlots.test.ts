@@ -533,6 +533,29 @@ it('the slots cabinet and the HUD hide the High Roller bonus until the reels sto
   view.unmount();
 });
 
+it('a power cut mid-spin: the money is settled, and the closed view plays, sounds and pays nothing more (V4F)', () => {
+  const { container } = createMockDom();
+  const sound = createMockSound();
+  const view = new SlotsView(sound);
+  let state = highRollerShift();
+  const onDispatch = vi.fn((action: Action) => { state = dispatch(state, action, () => 0.5); });
+  view.mount(container, onDispatch, vi.fn());
+  view.render(state, LOCAL_PLAYER_ID);
+  onDispatch({ type: 'SLOTS_SPIN', playerId: LOCAL_PLAYER_ID, amountCents: 100 });
+  view.render(state, LOCAL_PLAYER_ID);
+  expect(view.isSpinning()).toBe(true);
+  vi.mocked(sound.playWin).mockClear();
+  view.unmount(); // what the cut does, even mid-spin
+  view.update(5);
+  expect(view.isSpinning()).toBe(false);
+  expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(1220);
+  expect(sound.playWin).not.toHaveBeenCalled();
+  // Space takes no coin any more.
+  (view as unknown as { triggerSpin(): void }).triggerSpin();
+  expect(sound.playCoinInsert).not.toHaveBeenCalled();
+  expect(onDispatch).toHaveBeenCalledTimes(1);
+});
+
 describe('SlotsView', () => {
   it('manages getDisplayCanvas lifecycle, enforces Cash-only text, animates staggered reels, and blocks Esc mid-spin', () => {
     const sound = createMockSound();

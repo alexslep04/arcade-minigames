@@ -9,6 +9,8 @@ import {
 
 /** What E on a machine without power says. */
 export const POWER_OUT_TOAST = "The power's out.";
+export const POWER_BACK_TOAST = 'The lights are back on.';
+export const CAMERAS_BACK_TOAST = 'The security cameras are back online.';
 
 /** How far customers and workers, and guards, see a crime. The cameras run on backup power and keep their own range. */
 export function witnessRanges(outage: boolean): { bystanderM: number; guardM: number } {

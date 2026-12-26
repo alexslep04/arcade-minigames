@@ -371,8 +371,13 @@ export class SecurityGuardManager {
     };
   }
 
-  /** Where guards sit in the security room; null (the default) means no visits. */
+  /**
+   * Where guards sit in the security room; null (the default) means no visits. Whoever is at the
+   * old one or on his way there goes back to patrol.
+   */
   setSecurityDesk(desk: SecurityDesk | null): void {
+    for (const g of this.guards) if (g.mode === 'visiting' || g.mode === 'monitoring') this.resumePatrol(g);
+    this.visitorId = null;
     this.desk = desk && { x: desk.x, z: desk.z, yaw: desk.yaw };
     this.visits.reset();
   }

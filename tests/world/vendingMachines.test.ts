@@ -177,5 +177,7 @@ describe('when the jukebox plays (V4B)', () => {
     for (const mode of ['walking', 'bar', 'slots'] as const) expect(jukeboxTuneVolume(mode, false, 7)).toBe(0.5);
     for (const mode of ['pause', 'title', 'report'] as const) expect(jukeboxTuneVolume(mode, false, 1)).toBe(0);
     expect(jukeboxTuneVolume('walking', true, 1)).toBe(0);
+    expect(jukeboxTuneVolume('walking', false, 1, true)).toBe(0); // the power is out
+    expect(jukeboxTuneVolume('walking', false, 1, false)).toBe(1);
   });
 });

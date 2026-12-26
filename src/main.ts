@@ -179,6 +179,7 @@ import {
   type EscortWalk,
   type StealthOverlay,
 } from './stealthFlow';
+import { OutageResponse } from './outageResponse';
 import { POWER_OUT_TOAST, guardSightRange, pickpocketWitnessed, pocketZoneScale, witnessRanges } from './outageRules';
 import {
   REPORT_WITNESS_TOAST,
@@ -438,9 +439,33 @@ export function workersLive(phase: Phase, mode: AppMode): boolean {
   return phase === 'shift' && mode !== 'pause' && mode !== 'title';
 }
 
-/** How loud the jukebox plays: by distance, and silent when broken, paused, on the title or on the report. */
-export function jukeboxTuneVolume(mode: AppMode, broken: boolean, distanceM: number): number {
-  const silent = broken || mode === 'pause' || mode === 'title' || mode === 'report';
+/**
+ * The power has gone: a play that runs on it ends as at time-up, and the player is on their feet
+ * again. True if one did. Nothing else closes: the live tables, plinko, the bar, a lift, a window,
+ * the safe.
+ */
+export function endPlayInTheDark(mode: AppMode, end: {
+  arcadePlay(): void;
+  claw(): void;
+  slots(): void;
+  lounge(): void;
+  walk(): void;
+}): boolean {
+  switch (mode) {
+    case 'minigame': end.arcadePlay(); break;
+    case 'claw_machine': end.claw(); break;
+    case 'slots': end.slots(); break;
+    case 'money_wheel':
+    case 'scratch_off': end.lounge(); break;
+    default: return false;
+  }
+  end.walk();
+  return true;
+}
+
+/** How loud the jukebox plays: by distance, and silent when broken, without power, paused, on the title or on the report. */
+export function jukeboxTuneVolume(mode: AppMode, broken: boolean, distanceM: number, powerOut = false): number {
+  const silent = broken || powerOut || mode === 'pause' || mode === 'title' || mode === 'report';
   return silent ? 0 : jukeboxVolume(distanceM);
 }
 
@@ -835,6 +860,7 @@ async function bootstrap(): Promise<void> {
   let guards: SecurityGuardManager | null = null;
   let people: People | null = null;
   let workers: WorkerManager | null = null;
+  let outage: OutageResponse | null = null;
   /** The customers and the workers, as witnesses and reporters. */
   let bystanders: Bystanders | null = null;
   const cameraClock = new CameraSightingClock();
@@ -1464,10 +1490,11 @@ async function bootstrap(): Promise<void> {
     guards?.investigateAt(eye, CAMERA_REPORT_GUARDS, world?.getPlayerHeading() ?? null);
   };
 
-  /** The tail follows a penalised player for the whole shift (V3C2 §3.4). */
+  /** The tail follows a penalised player for the whole shift (V3C2 §3.4). The power and the cameras are back on. */
   const resetGuards = (): void => {
     guards?.reset(state.shift, { tail: state.players[LOCAL_PLAYER_ID]?.penalty.activeThisShift ?? false });
     cameraClock.reset();
+    outage?.reset();
   };
 
   /**
@@ -2094,6 +2121,7 @@ async function bootstrap(): Promise<void> {
     sound.stopAlarm();
     forfeitStealth();
     forfeitEscort();
+    outage?.reset();
     pickpocketHold.cancel();
     clearPanelInput();
     pendingReports = dropReports(pendingReports, cancelReporter);
@@ -2185,6 +2213,17 @@ async function bootstrap(): Promise<void> {
       }
       suppressNextPointerLock = false;
     }
+  };
+
+  /** The open cabinet play ends now with the score it has; a game still on its start screen costs nothing. */
+  const endArcadePlayAsTimeUp = (): void => {
+    if (!activeMinigame || !activeMachineId) return;
+    const machineId = activeMachineId;
+    // Read before the unmount.
+    const started = activeMinigame.hasStarted();
+    const forced = activeMinigame.forceEnd();
+    unmountActiveMinigame();
+    applyArcadeExit(arcadeTimeUpAction(LOCAL_PLAYER_ID, machineId, forced, started));
   };
 
   const handleNextShift = (): void => {
@@ -2476,7 +2515,31 @@ async function bootstrap(): Promise<void> {
       inShutStall: (point) => world?.isInShutStall(point) ?? false,
     },
   );
-  guards.setSecurityDesk(SECURITY_DESK_SEAT);
+  outage = new OutageResponse({
+    world,
+    guards: () => guards,
+    workers: () => workers,
+    desk: SECURITY_DESK_SEAT,
+    dispatch: applyAction,
+    sound,
+    toast: (message) => hud.showToast(message, 3500),
+    powerOut: () => {
+      endPlayInTheDark(mode, {
+        arcadePlay: endArcadePlayAsTimeUp,
+        claw: forfeitStealth,
+        slots: unmountActiveSlots,
+        lounge: () => {
+          teardownLounge();
+          standUpFromTable();
+        },
+        walk: () => {
+          setMode('walking');
+          world?.requestPointerLock();
+        },
+      });
+    },
+    powerBack: () => {},
+  });
   guards.setSearchAreas(followAreas());
   resetGuards();
   workers = await WorkerManager.create(
@@ -3487,14 +3550,7 @@ async function bootstrap(): Promise<void> {
         // still runs; then the claw cancels before the shift settles.
         forfeitEscort("Shift's over! ");
         forfeitStealth();
-        if (activeMinigame && activeMachineId) {
-          const finishedMachineId = activeMachineId;
-          // Read before the unmount: a game still on its start screen costs nothing.
-          const started = activeMinigame.hasStarted();
-          const forced = activeMinigame.forceEnd();
-          unmountActiveMinigame();
-          applyArcadeExit(arcadeTimeUpAction(LOCAL_PLAYER_ID, finishedMachineId, forced, started));
-        }
+        endArcadePlayAsTimeUp();
 
         teardownLounge();
         rouletteTable3d?.cancelSpinAnimation();
@@ -3633,7 +3689,7 @@ async function bootstrap(): Promise<void> {
 
       const eye = world.getCamera().position;
       sound.updateJukebox(jukeboxTuneVolume(
-        mode, jukeboxBroken, Math.hypot(eye.x - JUKEBOX_SPOT.x, eye.z - JUKEBOX_SPOT.z),
+        mode, jukeboxBroken, Math.hypot(eye.x - JUKEBOX_SPOT.x, eye.z - JUKEBOX_SPOT.z), isPowerOut(state),
       ));
 
       // A catch opens the shakedown and leaves walking mode, closing the overlay first.
@@ -3724,6 +3780,8 @@ async function bootstrap(): Promise<void> {
       jobActions.updateItemHold(holdDt, eKeyHeld, jobHitId);
       jobActions.updateWorkHold(holdDt, workKeyHeld, jobHitId);
       staffWingActions.update(holdDt, world.getPlayerPosition(), eKeyHeld && jobHitId === staffWingActions.active);
+      // After everything this frame that may cut or restore something, so the next guards.update already sees by the new range.
+      outage?.step(state);
       rouletteTable3d?.setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
@@ -3737,7 +3795,8 @@ async function bootstrap(): Promise<void> {
         loungeSlides = buildLoungeSlides(state);
         loungeSlidesFor = { records: state.cabinetRecords, assignment: state.machineSlotAssignment };
       }
-      world.updateLoungeTv(tvDt, loungeSlides);
+      // Without power it stays on its slide.
+      world.updateLoungeTv(isPowerOut(state) ? 0 : tvDt, loungeSlides);
       world.setTvFeed(tvFeed(state, LOCAL_PLAYER_ID, {
         pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
         escorted: escort !== null,

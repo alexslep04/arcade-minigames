@@ -128,6 +128,21 @@ export class LightingController {
     }
   }
 
+  /**
+   * Builds the panels' shaders while they are still hidden, so the first outage has none to wait
+   * for: one for the screen and one for the security monitors' feeds. Draws nothing. Call it once
+   * the renderer is set up.
+   */
+  warmUp(renderer: Pick<THREE.WebGLRenderer, 'compile' | 'getRenderTarget' | 'setRenderTarget'>, camera: THREE.Camera): void {
+    const screen = renderer.getRenderTarget();
+    const feed = new THREE.WebGLRenderTarget(1, 1);
+    renderer.setRenderTarget(feed);
+    renderer.compile(this.panels, camera, this.scene);
+    renderer.setRenderTarget(screen);
+    renderer.compile(this.panels, camera, this.scene);
+    feed.dispose();
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;

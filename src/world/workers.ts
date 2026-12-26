@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BYSTANDER_WITNESS_M } from '../sim/config';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
-import { displaced, type CrowdBody, type CrowdContext, type XZ } from './crowd';
+import { PLAYER_CLEARANCE_M, displaced, walksIntoPlayer, type CrowdBody, type CrowdContext, type XZ } from './crowd';
 import { DOOR_SPECS, doorSpec } from './doorRegistry';
 import { DOOR_LINE_M, DOORWAY_EDGE_M, feelOut, joinDoorLine, leavesAgainst, nearestOnLeg, spotOffLeaf } from './doorWalk';
 import type { DoorInteractableId, InteractableManager } from './interactables';
@@ -32,6 +32,8 @@ const DOOR_LOOKAHEAD_M = 1.0;
 const DOOR_SWING_SECONDS = 0.7;
 /** A leg this near a doorway's middle meets its shut leaf; any farther off, the leaf it meets is still swinging home. */
 const SHUT_LEAF_REACH_M = 1.1;
+/** The ring of points a way round the player goes by, and how far off the next node from it may be. */
+const WAY_ROUND = { points: 12, radius: PLAYER_CLEARANCE_M + 0.05, node: 8 };
 const EPS = 1e-6;
 
 const distance = (a: XZ, b: XZ): number => Math.hypot(a.x - b.x, a.z - b.z);
@@ -44,6 +46,8 @@ class WorkerDoorNav implements WorkerNav {
   private readonly nodes: ReadonlySet<XZ>;
   /** Seconds each open door has stood open. */
   private readonly openFor = new Map<DoorInteractableId, number>();
+  /** The player, while a way round them is planned. */
+  private avoid: XZ | null = null;
 
   constructor(
     private readonly graph: readonly WaypointXZ[],
@@ -60,7 +64,17 @@ class WorkerDoorNav implements WorkerNav {
     }
   }
 
-  route(from: XZ, to: XZ): XZ[] | null {
+  route(from: XZ, to: XZ, player?: XZ): XZ[] | null {
+    if (!player) return this.findRoute(from, to);
+    this.avoid = player;
+    try {
+      return this.findRoute(from, to);
+    } finally {
+      this.avoid = null;
+    }
+  }
+
+  private findRoute(from: XZ, to: XZ): XZ[] | null {
     const lead: XZ[] = [];
     let start = from;
     if (leavesAgainst(this.world, from).some((id) => this.opens(id) || !this.passes(id))) {
@@ -109,8 +123,23 @@ class WorkerDoorNav implements WorkerNav {
   }
 
   private plan(from: XZ, to: XZ): XZ[] | null {
-    return planRoute(this.graph, from, to, (a, b) =>
+    const graph = this.avoid ? [...this.graph, ...this.ringRound(this.avoid)] : this.graph;
+    return planRoute(graph, from, to, (a, b) =>
       this.nodes.has(a) && this.nodes.has(b) ? this.canWalkOpening(a, b) : this.canWalk(a, b));
+  }
+
+  /** Points round the player, each joined to the next and to the nodes near by. */
+  private ringRound(player: XZ): WaypointXZ[] {
+    const { points, radius, node: nodeRange } = WAY_ROUND;
+    const near = this.graph.flatMap((node, i) => (distance(node, player) <= nodeRange ? [i] : []));
+    return Array.from({ length: points }, (_, i) => {
+      const angle = (2 * Math.PI * i) / points;
+      const [before, after] = [(i + points - 1) % points, (i + 1) % points];
+      return {
+        x: player.x + Math.sin(angle) * radius, z: player.z + Math.cos(angle) * radius,
+        neighbors: [this.graph.length + before, this.graph.length + after, ...near],
+      };
+    });
   }
 
   /** A shut door he may open. */
@@ -135,12 +164,17 @@ class WorkerDoorNav implements WorkerNav {
   }
 
   /** With the doors as they are. */
-  private readonly canWalk = (from: XZ, to: XZ): boolean =>
+  private readonly canWalk = (from: XZ, to: XZ): boolean => !this.blocked(from, to) &&
     this.world.canWalk(from, to, (id) => this.opens(id) && !this.meetsShut(id, from, to));
 
   /** Opening the doors he may. */
-  private readonly canWalkOpening = (from: XZ, to: XZ): boolean =>
+  private readonly canWalkOpening = (from: XZ, to: XZ): boolean => !this.blocked(from, to) &&
     this.world.canWalk(from, to, (id) => this.passes(id));
+
+  /** By the player he is to go round. */
+  private blocked(from: XZ, to: XZ): boolean {
+    return this.avoid !== null && walksIntoPlayer(this.avoid, from, to);
+  }
 
   /** Whether he walks along the nav edge through the doorway, to its end. */
   private onDoorLine(id: DoorInteractableId, from: XZ, to: XZ): boolean {

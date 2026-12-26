@@ -1277,7 +1277,7 @@ export class ArcadeWorld {
       new TvPortraitRenderer(renderer),
     );
 
-    return new ArcadeWorld(
+    const world = new ArcadeWorld(
       container,
       renderer,
       scene,
@@ -1288,6 +1288,8 @@ export class ArcadeWorld {
       quotaBoard,
       populated,
     );
+    world.lighting.warmUp(renderer, camera);
+    return world;
   }
 
   private static buildRoomShell(
