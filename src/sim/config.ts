@@ -34,13 +34,16 @@ export const JOB_REWARD_CENTS: Record<JobType, number> = {
   restock_vending: 50,
   refill_soap: 50,
   unclog_toilet: 50,
+  restock_stockroom: 50,
 };
 export const ALL_JOBS_BONUS_CENTS = 100;
 export const ALL_JOBS_BONUS_OVERRIDE_CARDS = 1;
-export const SPILL_SPOT_COUNT = 8;
+export const SPILL_SPOT_COUNT = 9;
 /** Layouts of glasses spread over the Token Tap; a glasses job's target picks one. */
 export const GLASSES_SET_COUNT = 4;
 export const GLASSES_PER_JOB = 3;
+/** Prize boxes a restock job carries from the stockroom to the Prize Counter, one at a time. */
+export const STOCKROOM_BOXES_PER_JOB = 2;
 export const CLAW_MACHINE_COUNT = 3;
 export const TRASH_BIN_COUNT = 6;
 export const JUKEBOX_COUNT = 1;
@@ -114,7 +117,7 @@ export const SAFE_PAYOUT_DOLLARS = [15, 40] as const;
 export const STOCKROOM_TICKETS = 150;
 /** The hold on the desk drawer, the stockroom crates and the evidence locker. */
 export const WING_HOLD_SECONDS = 2;
-/** The hold breaks further than this from where it is done. */
+/** The hold breaks further than this from both the prop and the spot it is used from. */
 export const WING_HOLD_RANGE_M = 1.2;
 export const DAILY_CHALLENGE_REWARD_TICKETS = 200;
 export const DAILY_CHALLENGE_TARGET_MULTIPLIER = 1.5;

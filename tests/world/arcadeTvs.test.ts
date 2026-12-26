@@ -58,7 +58,7 @@ function mountAll(manager: ArcadeTvManager) {
 function normalFeed(elapsedSeconds = 0) {
   const state = createInitialState(() => 0.5);
   state.phase = 'shift';
-  return tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds });
+  return tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, alarm: false, elapsedSeconds });
 }
 
 function wantedFeed(id: 'trench_coat' | 'chef_hat') {

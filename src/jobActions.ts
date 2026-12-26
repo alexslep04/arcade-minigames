@@ -1,7 +1,7 @@
 /**
  * The player's side of the arcade jobs: the work key (F), the repair puzzle,
  * unjam completions, the mop, jukebox, plunger and trash bag holds, and fetching
- * and handing in glasses, crates and soap refills.
+ * and handing in glasses, crates, soap refills and prize boxes.
  * None of it is witness-checked: doing the assigned job is an alibi.
  */
 import { workTargetFor, type WorkTarget } from './cabinetActions';
@@ -10,6 +10,7 @@ import {
   JOB_REWARD_CENTS,
   JUKEBOX_REPAIR_HOLD_SECONDS,
   LOCAL_PLAYER_ID,
+  STOCKROOM_BOXES_PER_JOB,
   TRASH_PULL_HOLD_SECONDS,
   UNCLOG_HOLD_SECONDS,
 } from './sim/config';
@@ -17,8 +18,10 @@ import {
   glassBlockedReason,
   handsFullReason,
   heldItem,
+  isJobItemInHand,
   JOB_ITEM_KIND,
   missingRequirement,
+  prizeBoxesDelivered,
   type ItemJobType,
 } from './sim/equipment';
 import { glassesReadyJob, isLegitimateAction, type PanelTarget } from './sim/jobs';
@@ -48,6 +51,7 @@ const JOB_TYPE = { repair: 'repair', unjam: 'unjam_claw' } as const;
 const SUPPLIES: Readonly<Record<string, { job: ItemJobType; toast: string }>> = {
   maintenance_fridge: { job: 'restock_vending', toast: 'Took a drinks crate.' },
   soap_shelf: { job: 'refill_soap', toast: 'Took a soap refill.' },
+  stockroom_boxes: { job: 'restock_stockroom', toast: 'Took a prize box.' },
 };
 
 export interface JobActionDeps {
@@ -132,15 +136,16 @@ export class JobActions {
   /**
    * `E` on a job prop or supply (nothing happens on one that takes a hold), on
    * the bartender with a full set of glasses, or on a SOLD OUT Fizz-O-Matic with
-   * a crate. False leaves the press to the caller.
+   * a crate or the Prize Counter with a prize box. False leaves the press to the caller.
    */
   interact(hitId: string): boolean {
     if (hitId === 'bartender') return this.handOverGlasses();
     const machine = parseVendingId(hitId);
     if (machine !== null) return this.deliver('restock_vending', machine);
+    if (hitId === 'prize_counter') return this.deliver('restock_stockroom', 0);
     const supply = SUPPLIES[hitId];
     if (supply) {
-      const job = this.openJob((j) => j.type === supply.job && j.progress === 0);
+      const job = this.openJob((j) => j.type === supply.job && !isJobItemInHand(j));
       if (job) this.takeItem(job, supply.toast);
       return true;
     }
@@ -222,8 +227,19 @@ export class JobActions {
     if (heldItem(this.deps.getState(), LOCAL_PLAYER_ID)?.kind !== JOB_ITEM_KIND[type]) return false;
     const job = this.openJob((j) => j.type === type && j.target === target);
     if (!job) return false;
-    this.finishJob(job, 'JOB_DELIVER_ITEM');
+    if (type === 'restock_stockroom' && prizeBoxesDelivered(job.progress) + 1 < STOCKROOM_BOXES_PER_JOB) {
+      this.deliverPrizeBox(job);
+    } else {
+      this.finishJob(job, 'JOB_DELIVER_ITEM');
+    }
     return true;
+  }
+
+  /** A box that leaves more to fetch: counted, not paid. */
+  private deliverPrizeBox(job: ShiftJob): void {
+    if (!this.apply({ type: 'JOB_DELIVER_ITEM', playerId: LOCAL_PLAYER_ID, jobId: job.id })) return;
+    this.deps.sound.playUiClick();
+    this.deps.toast(`Prize box delivered (${prizeBoxesDelivered(job.progress) + 1}/${STOCKROOM_BOXES_PER_JOB}).`, 2500);
   }
 
   private dumpTrash(): void {

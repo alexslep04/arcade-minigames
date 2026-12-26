@@ -3,9 +3,12 @@ import {
   GLASSES_PER_JOB,
   JOB_REWARD_CENTS,
   MACHINES,
+  STOCKROOM_BOXES_PER_JOB,
 } from '../sim/config';
+import { prizeBoxesDelivered } from '../sim/equipment';
 import type { GameState, JobStatus, ShiftJob } from '../sim/types';
 import { SOAP_DISPENSERS, SPILL_SPOTS, TOILET_SPOTS, TRASH_BINS, VENDING_MACHINES, type SpillArea } from '../world/jobSpots';
+import { CASINO_RESTROOM_BOUNDS } from '../world/stallLayout';
 
 /** Shown once when the last of the four jobs is done. */
 export const ALL_JOBS_BONUS_QUIP =
@@ -28,7 +31,12 @@ const SPILL_AREA_LABELS: Record<SpillArea, string> = {
   restrooms: 'near the restrooms',
   snack: 'in the snack alcove',
 };
-const spillArea = (i: number): string => SPILL_AREA_LABELS[SPILL_SPOTS[i].area];
+/** The casino's restroom is across the building from the other two. */
+const CASINO_RESTROOM_SPILL_LABEL = 'by the casino restroom';
+const spillArea = (i: number): string => {
+  const { x, area } = SPILL_SPOTS[i];
+  return area === 'restrooms' && x > CASINO_RESTROOM_BOUNDS.minX ? CASINO_RESTROOM_SPILL_LABEL : SPILL_AREA_LABELS[area];
+};
 
 const VENDING_AREA_LABELS = { west: 'West Wing', snack: 'snack lounge' } as const;
 const RESTROOM_LABELS = { west: 'West restroom', south: 'South restroom' } as const;
@@ -66,6 +74,8 @@ function jobTask(job: ShiftJob, names: JobNames): string {
       const { restroom, stall } = TOILET_SPOTS[job.target];
       return `Unclog the OUT OF ORDER toilet (${RESTROOM_LABELS[restroom]}, stall ${stall + 1}) with the plunger`;
     }
+    case 'restock_stockroom':
+      return `Restock the Prize Counter: carry ${STOCKROOM_BOXES_PER_JOB} boxes from the prize stockroom (${prizeBoxesDelivered(job.progress)}/${STOCKROOM_BOXES_PER_JOB})`;
   }
 }
 

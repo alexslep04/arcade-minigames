@@ -352,6 +352,37 @@ describe('the V4B jobs', () => {
     expect(item === null || item.kind === 'tool').toBe(true);
   });
 
+  it('restocks the Prize Counter a box at a time, and is paid once', () => {
+    const t = setup([['restock_stockroom', 0], ['clean_spill', 0]]);
+    const before = cash(t);
+    const hint = () => heldItemHint(heldItem(t.state, LOCAL_PLAYER_ID));
+    // Without a box the counter leaves the press to its own action.
+    expect(t.jobActions.interact('prize_counter')).toBe(false);
+    expect(t.jobActions.interact('stockroom_boxes')).toBe(true);
+    expect(hint()).toBe('Take the prize box to the Prize Counter (0/2)');
+    // A second press on the boxes takes nothing more.
+    expect(t.jobActions.interact('stockroom_boxes')).toBe(true);
+    expect(t.job(0).progress).toBe(1);
+
+    expect(t.jobActions.interact('prize_counter')).toBe(true);
+    expect(hint()).toBeNull();
+    expect(t.job(0)).toMatchObject({ status: 'open', progress: 2 });
+    expect([cash(t), t.sound.playCoinInsert.mock.calls.length]).toEqual([before, 0]);
+    expect(t.jobActions.interact('prize_counter')).toBe(false);
+
+    t.jobActions.interact('stockroom_boxes');
+    expect(hint()).toBe('Take the prize box to the Prize Counter (1/2)');
+    expect(t.jobActions.interact('prize_counter')).toBe(true);
+    expect(t.job(0).status).toBe('done');
+    expect([cash(t), t.sound.playCoinInsert.mock.calls.length]).toEqual([before + 50, 1]);
+    expect(t.toasts).toEqual([
+      'Took a prize box.', 'Prize box delivered (1/2).', 'Took a prize box.', 'Prize Counter restocked! +$0.50.']);
+    // Nothing left to do at either end.
+    expect(t.jobActions.interact('stockroom_boxes')).toBe(true);
+    expect(t.jobActions.interact('prize_counter')).toBe(false);
+    expect(t.actions).toHaveLength(4);
+  });
+
   it('a bag is pulled by holding E 1 s on the marked bin, and only there', () => {
     const t = setup([['take_trash', 2]]);
     for (const other of ['trash_bin_1', 'scavenge_2', 'spill_2', null]) {

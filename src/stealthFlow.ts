@@ -11,6 +11,7 @@ import { maxRunToMatch } from './sim/records';
 import { purseEmpty, purseFor } from './sim/crime';
 import { isContrabandTool } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
+import type { LockedRoomId } from './sim/staffWing';
 import type {
   DisguiseId, GameState, GuardLoot, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
@@ -97,7 +98,7 @@ export class HoldToAct {
 }
 
 /** Ruling R23, V4 E3: a guard already tried this shift, whatever the lift gave. */
-export const GUARD_LIFTED_PROMPT = 'You already tried him this shift';
+export const GUARD_LIFTED_PROMPT = 'You already tried this guard this shift';
 
 /**
  * Spec 3.5: an emptied customer stays the aimed target, but the prompt only
@@ -154,6 +155,9 @@ export function choosePickpocketTarget(
   return guard!.distance < customer!.distance ? g : c;
 }
 
+/** Ends the line for a theft someone saw, in place of its full stop. */
+export const SEEN_SUFFIX = '... but someone saw you! Security has your description.';
+
 /** Leads the shakedown toast when a bust on a guard started it. */
 export const GUARD_LIFT_BUSTED_TOAST = 'Busted lifting from a guard!';
 
@@ -167,33 +171,54 @@ export function guardLiftOutcome(
 ): { toast: string; wanted: boolean; shakedown: boolean } {
   if (loot === 'bust') return { toast: GUARD_LIFT_BUSTED_TOAST, wanted: true, shakedown: true };
   const lifted: Record<typeof loot, string> = {
-    keycard: 'Lifted a Security Keycard.',
-    radio: `Lifted a guard radio. Dez pays ${dollars(RADIO_PRICE_CENTS)} for it.`,
-    cash: `Lifted ${dollars(cashCents)} from the guard.`,
+    keycard: 'Lifted a Security Keycard',
+    radio: 'Lifted a guard radio',
+    cash: `Lifted ${dollars(cashCents)} from the guard`,
   };
-  const seen = witnessed ? ' ... but someone saw you! Security has your description.' : '';
-  return { toast: lifted[loot] + seen, wanted: witnessed, shakedown: false };
+  const price = loot === 'radio' ? ` Dez pays ${dollars(RADIO_PRICE_CENTS)} for it.` : '';
+  const toast = lifted[loot] + (witnessed ? SEEN_SUFFIX : `.${price}`);
+  return { toast, wanted: witnessed, shakedown: false };
 }
 
-export const TRESPASS_TOAST = 'Security: "You can\'t be in here!"';
+export const INTRUDER_ALERT_TOAST = 'INTRUDER ALERT! Every guard is on the way.';
 
 /**
- * V3C2 §3.1: Security seeing an unwanted player in the security room is a
- * crime. The sight check runs only for an unwanted player in the room.
+ * V4 E4: Security seeing the player in a locked room sounds the alarm, unless an open job lets
+ * him in there: a keycard opens the door, but it is no reason to be inside. Wanted or not, and
+ * once while the alarm is on. The sight check, the dearest, comes last.
  */
-export function trespassSpotted(i: { inSecurityRoom: boolean; wanted: boolean; securitySees: () => boolean }): boolean {
-  return i.inSecurityRoom && !i.wanted && i.securitySees();
+export function lockedRoomTrespass(i: {
+  room: LockedRoomId | null;
+  hasPass: boolean;
+  alarmActive: boolean;
+  escorted: boolean;
+  securitySees: () => boolean;
+}): boolean {
+  return i.room !== null && !i.hasPass && !i.alarmActive && !i.escorted && i.securitySees();
 }
 
-export const SECURITY_DOOR_ALARM_TOAST = "Security door alarm! You don't have a keycard.";
+/**
+ * The toast a raised alarm shows, with the siren. Null while one is already on (another keyless
+ * entry): then neither, though the guards are still called to the new spot.
+ */
+export function alarmNotice(alreadyOn: boolean, toast: string): string | null {
+  return alreadyOn ? null : toast;
+}
+
+export const DOOR_ALARM_TOAST = "Door alarm! You don't have a keycard.";
 
 /**
- * Ruling R21: stepping into the security room without a keycard valid this shift
- * (through a door someone else holds open) trips the door alarm, once per
- * entry. Never during an escort.
+ * Ruling R21: stepping into a locked room he may not enter (through a door someone else holds
+ * open) trips the same alarm, once per entry. Never during an escort, and never for one already
+ * inside when he loses his keycard, nor on his way out.
  */
-export function securityDoorAlarm(i: { wasInside: boolean; inside: boolean; validKey: boolean; escorted: boolean }): boolean {
-  return !i.wasInside && i.inside && !i.validKey && !i.escorted;
+export function lockedDoorAlarm(i: {
+  wasRoom: LockedRoomId | null;
+  room: LockedRoomId | null;
+  canEnter: boolean;
+  escorted: boolean;
+}): boolean {
+  return i.room !== null && i.room !== i.wasRoom && !i.canEnter && !i.escorted;
 }
 
 /**
@@ -225,6 +250,40 @@ export function escortStatus(i: { playerToGuardM: number; elapsedS: number }): '
   return 'walking';
 }
 
+/**
+ * The escort is with the player once he has been this near them with a clear way to them: the
+ * distance he follows at, and as much again as a guard may be off when a bust on him starts it.
+ */
+const ESCORT_MET_DISTANCE_M = ESCORT_FOLLOW_DISTANCE_M + 0.5;
+
+/** An escort on its way to the cabinet. */
+export interface EscortWalk {
+  elapsedS: number;
+  /**
+   * The guard has been with the player. Until then nobody walked away from him: he may catch
+   * from 6.5 m off, and has to get round the furniture between them first.
+   */
+  met: boolean;
+}
+
+/** `clear`: the guard could walk straight to the player. */
+const isWith = (playerToGuardM: number, clear: boolean): boolean =>
+  clear && playerToGuardM <= ESCORT_MET_DISTANCE_M;
+
+/** An ordinary catch, at arm's length on open floor, has the guard with the player from the start. */
+export function startEscortWalk(playerToGuardM: number, clear: boolean): EscortWalk {
+  return { elapsedS: 0, met: isWith(playerToGuardM, clear) };
+}
+
+/** One frame of an escort. A flight only counts once the guard has been with the player; the clock always runs. */
+export function stepEscortWalk(
+  walk: EscortWalk, dt: number, playerToGuardM: number, clear: boolean,
+): ReturnType<typeof escortStatus> {
+  walk.elapsedS += dt;
+  walk.met ||= isWith(playerToGuardM, clear);
+  return escortStatus({ playerToGuardM: walk.met ? playerToGuardM : 0, elapsedS: walk.elapsedS });
+}
+
 /** The slot index of a `cabinet_N` id. */
 export function slotNumber(id: MachineSlotInteractableId): number {
   return Number(id.slice('cabinet_'.length));
@@ -244,6 +303,25 @@ export function pickEscortCabinet(
     }
   }
   return best?.slotId ?? null;
+}
+
+type Spot = { x: number; z: number };
+
+/**
+ * The cabinet a caught player has to play: the nearest by the guards' `walkingDistance` from
+ * `player`. A player caught on furniture or in a pocket no guard can walk to reaches none:
+ * then the nearest from `guard`, where the escort sets out.
+ */
+export function escortCabinetFor(
+  walkingDistance: (from: Spot, to: Spot) => number,
+  player: Spot,
+  guard: Spot | null,
+  anchors: readonly { slotId: MachineSlotInteractableId; position: Spot }[],
+  blocked?: ReadonlySet<MachineSlotInteractableId>,
+): MachineSlotInteractableId | null {
+  const nearest = (from: Spot) => pickEscortCabinet(anchors.map(({ slotId, position }) =>
+    ({ slotId, distance: walkingDistance(from, position) })), blocked);
+  return nearest(player) ?? (guard && nearest(guard));
 }
 
 export function escortObjectiveText(gameName: string): string {
@@ -283,11 +361,20 @@ export function escortBearingRad(
   return bearing;
 }
 
-/** Spec 3.3 banner, shown for the whole shakedown game. `maxRun` as in `escortCabinetPrompt`. */
-export function shakedownBannerText(machineName: string, record: number, maxRun?: number): string {
+/**
+ * Spec 3.3 banner, shown for the whole shakedown game. `maxRun` as in `escortCabinetPrompt`.
+ * `alarm`: the trespass alarm is active, so a fail takes all the cash (V4 E4), not half.
+ */
+export function shakedownBannerText(machineName: string, record: number, maxRun?: number, alarm = false): string {
   const toMatch = maxRunToMatch(record, maxRun);
   const goal = toMatch === null ? `Beat today's best of ${record}` : `Match today's best of ${toMatch}`;
-  return `SECURITY SHAKEDOWN: ${goal} on ${machineName} — or lose half your wallet.`;
+  return `SECURITY SHAKEDOWN: ${goal} on ${machineName} — or lose ${alarm ? 'all your cash' : 'half your wallet'}.`;
+}
+
+/** What the guard says once the shakedown is settled. `alarm` as before the resolve, which ends it. */
+export function shakedownResultLine(passed: boolean, alarm: boolean): string {
+  if (passed) return 'Guard: "Nice score, kid. Processing fee."';
+  return alarm ? 'Guard: "Weak. All your cash, thanks."' : 'Guard: "Weak. Half your wallet, thanks."';
 }
 
 /** A real miss vs backing out (Esc / Forfeit button); both keep the paid tickets. */
@@ -456,6 +543,8 @@ export function jobCompletionToast(job: ShiftJob, cents: number): string {
       return `Soap refilled! +${dollars(cents)}.`;
     case 'unclog_toilet':
       return `Toilet unclogged! +${dollars(cents)}.`;
+    case 'restock_stockroom':
+      return `Prize Counter restocked! +${dollars(cents)}.`;
   }
 }
 

@@ -51,10 +51,19 @@ describe('describeJob', () => {
     for (const [type, target, line] of lines) expect(describeJob(job(type, target), names)).toBe(line);
   });
 
+  it('the restock line counts boxes delivered, not boxes taken', () => {
+    const counts = [0, 1, 2, 3, 4].map((progress) => describeJob(job('restock_stockroom', 0, { progress }), names));
+    expect(counts).toEqual(['0/2', '0/2', '1/2', '1/2', '2/2'].map((n) =>
+      `Restock the Prize Counter: carry 2 boxes from the prize stockroom (${n}) — $0.50`));
+  });
+
   it('names a spill by the injected area, with the real spot areas by default', () => {
     expect(describeJob(job('clean_spill', 0), names)).toBe('Clean a spill near the bar — $0.50');
     expect(describeJob(job('clean_spill', 3), names)).toBe('Clean a spill near the restrooms — $0.50');
     expect(describeJob(job('clean_spill', 6), names)).toBe('Clean a spill in the snack alcove — $0.50');
+    // Of the three restrooms' spills only the casino's is told apart: it is across the building.
+    for (const spot of [4, 5]) expect(describeJob(job('clean_spill', spot), names)).toContain('near the restrooms');
+    expect(describeJob(job('clean_spill', 8), names)).toBe('Clean a spill by the casino restroom — $0.50');
     expect(describeJob(job('clean_spill', 5), { ...names, spillArea: (i) => `at spot ${i}` }))
       .toBe('Clean a spill at spot 5 — $0.50');
   });

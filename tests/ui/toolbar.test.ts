@@ -67,5 +67,10 @@ describe('heldItemHint', () => {
       expect(describeHeld({ kind, jobId: 'job_0' })).toBe(name);
       expect(heldItemHint({ kind, jobId: 'job_0' })).toBe(hint);
     }
+    for (const delivered of [0, 1]) {
+      const box = { kind: 'prize_box', jobId: 'job_0', delivered } as const;
+      expect(describeHeld(box)).toBe('Prize Box');
+      expect(heldItemHint(box)).toBe(`Take the prize box to the Prize Counter (${delivered}/2)`);
+    }
   });
 });

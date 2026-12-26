@@ -26,7 +26,7 @@ export function parkOthers(guards: SecurityGuardManager) {
 /** One guard at `start`, the real doors and the follow areas. The others are far away. */
 export async function guardArcade(start: { x: number; z: number }) {
   const mockDoc = createMock2dDocument();
-  const { interactables, world } = await buildArcade();
+  const { interactables, world, populated, staticBoxes, physics } = await buildArcade();
   // The mock canvases record every draw call, and nobody looks at the screens.
   clearCabinetScreenUpdaters();
   clearLiveScreenTextures();
@@ -34,10 +34,12 @@ export async function guardArcade(start: { x: number; z: number }) {
   const state = createInitialState(() => .5);
   const opened: DoorInteractableId[] = [];
   const nodes = createGuardNavigationGraph();
-  const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, interactables, vi.fn(), undefined, {
+  const caught = vi.fn();
+  const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, interactables, caught, undefined, {
     canOpen: isGuardOpenableDoor,
     isOpen: id => world.isDoorOpen(id),
     open: id => { opened.push(id); world.openDoorForGuard(id); },
+    inShutStall: point => world.isInShutStall(point),
   }, () => .37);
   guards.setSearchAreas(followAreas());
   parkOthers(guards);
@@ -67,7 +69,8 @@ export async function guardArcade(start: { x: number; z: number }) {
     }
     return { looked, seconds };
   };
-  return { guards, guard, world, interactables, opened, step, search, nodes };
+  return { guards, guard, world, interactables, opened, caught, step, search, nodes,
+    anchors: populated.cabinetAnchors, staticBoxes, physics };
 }
 
 /** Every door but the stalls', and the way in through it. */

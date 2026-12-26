@@ -7,7 +7,7 @@ import type { GameState, JobType, ToolId } from '../../src/sim/types';
 import {
   INTERACT_RANGE_OVERRIDES,
   InteractableManager,
-  SECURITY_DOOR_LOCKED_PROMPT,
+  KEYCARD_DOOR_LOCKED_PROMPT,
   isOuterDoorId,
   isSoapDispenserId,
   isToiletId,
@@ -429,6 +429,7 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
   it('every held item has an actionable hand-in somewhere', () => {
     const handIns: Array<[JobType, InteractableId]> = [
       ['take_trash', 'garbage_disposal'], ['restock_vending', 'vending_3'], ['refill_soap', 'soap_dispenser_3'],
+      ['restock_stockroom', 'prize_counter'],
     ];
     const ids = handIns.map(([, id]) => id);
     for (const [type, handIn] of handIns) {
@@ -436,10 +437,34 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
       expect(heldItem(carrying, P)).not.toBeNull();
       const open = ids.filter((id) => {
         const hit = aim(id, carrying);
-        return hit?.actionable && hit.prompt.startsWith('[E]') && hit.prompt.endsWith('(Job)');
+        return hit?.actionable && hit.prompt.startsWith('[E]') && hit.prompt.includes('(Job)');
       });
       expect(open, type).toEqual([handIn]);
     }
+  });
+
+  it('the prize boxes and the Prize Counter count the boxes of a restock job', () => {
+    const TAKE = '[E] Take Prize Box (Job)';
+    const DELIVER = '[E] Deliver Prize Box (Job)';
+    const CLOSED = 'Prize Counter — Upgrades open before your shift';
+    const read = (state: GameState) => (['stockroom_boxes', 'prize_counter'] as const)
+      .map((id) => { const hit = aim(id, state)!; return [hit.prompt, hit.actionable]; });
+    const give = (state: GameState) => dispatch(state, { type: 'JOB_DELIVER_ITEM', playerId: P, jobId: 'job_0' });
+
+    let state = shift([['restock_stockroom', 0], ['repair', 2]]);
+    for (const n of ['0/2', '1/2']) {
+      expect(read(state)).toEqual([[`${TAKE} (${n})`, true], [CLOSED, false]]);
+      state = take(state);
+      expect(read(state)).toEqual([
+        [`${TAKE} (${n}) — Deliver the prize box first`, false], [`${DELIVER} (${n})`, true]]);
+      state = give(state);
+    }
+    // Done, not assigned, or before the shift: the boxes are silent and the counter as it was.
+    for (const none of [state, shift([['repair', 2]])]) expect(read(none)).toEqual([['', false], [CLOSED, false]]);
+    expect(read({ ...shift([['restock_stockroom', 0]]), phase: 'pre_shift' }))
+      .toEqual([['', false], ['[E] Prize Counter — Team Upgrades', true]]);
+    expect(read(shift([['restock_stockroom', 0]], 'mop')))
+      .toEqual([[`${TAKE} (0/2) — Put back the Mop first`, false], [CLOSED, false]]);
   });
 
   it('an out-of-order stall door says so, open or shut, and is not actionable', () => {
@@ -491,35 +516,45 @@ describe('the Lost & Found bin and the Prize Counter (V3C2)', () => {
   });
 });
 
-describe('the security door (V3C2)', () => {
-  const aim = (context: Parameters<InteractableManager['update']>[3]) => {
+describe('the keycard doors (V3C2, V4E)', () => {
+  const LABELS = { security_door: 'Security Door', office_door: "Manager's Office", electrical_door: 'Electrical Room' } as const;
+  const DOORS = Object.keys(LABELS) as (keyof typeof LABELS)[];
+  const aim = (id: InteractableId, context: Parameters<InteractableManager['update']>[3]) => {
     const mgr = new InteractableManager();
-    mgr.register('security_door', boxAtOrigin());
+    mgr.register(id, boxAtOrigin());
     return mgr.update(cameraAtOrigin(), shift([]), P, context);
   };
 
-  it('is a staff outer door labelled Security Door', () => {
-    expect(isOuterDoorId('security_door')).toBe(true);
-    expect(aim({ securityDoorUnlocked: true }))
-      .toEqual({ id: 'security_door', prompt: '[E] Open Security Door', actionable: true });
-  });
-
-  it('a closed door without the unlocked context reads locked and is not actionable', () => {
-    const locked = { id: 'security_door', prompt: 'Security Door — Locked (needs a keycard)', actionable: false };
-    expect(SECURITY_DOOR_LOCKED_PROMPT).toBe(locked.prompt);
-    expect(aim(undefined)).toEqual(locked);
-    expect(aim({ securityDoorUnlocked: false })).toEqual(locked);
-    expect(aim({ doorOpenStates: { security_door: false }, securityDoorUnlocked: false })).toEqual(locked);
-  });
-
-  it('an open door always offers Close, key or not; other doors ignore the key', () => {
-    for (const securityDoorUnlocked of [false, true]) {
-      expect(aim({ doorOpenStates: { security_door: true }, securityDoorUnlocked }))
-        .toEqual({ id: 'security_door', prompt: '[E] Close Security Door', actionable: true });
+  it('are staff outer doors with their own labels', () => {
+    for (const id of DOORS) {
+      expect(isOuterDoorId(id)).toBe(true);
+      expect(aim(id, { unlockedKeycardDoors: new Set([id]) }))
+        .toEqual({ id, prompt: `[E] Open ${LABELS[id]}`, actionable: true });
     }
-    const mgr = new InteractableManager();
-    mgr.register('closet_door', boxAtOrigin());
-    expect(mgr.update(cameraAtOrigin(), shift([]), P, { securityDoorUnlocked: false }))
+  });
+
+  it('a closed one he may not open reads locked and is not actionable', () => {
+    expect(KEYCARD_DOOR_LOCKED_PROMPT).toBe('Staff only — keycard required');
+    for (const id of DOORS) {
+      const locked = { id, prompt: KEYCARD_DOOR_LOCKED_PROMPT, actionable: false };
+      expect(aim(id, undefined)).toEqual(locked);
+      expect(aim(id, { unlockedKeycardDoors: new Set() })).toEqual(locked);
+      // The others' being open to him changes nothing.
+      expect(aim(id, { doorOpenStates: { [id]: false }, unlockedKeycardDoors: new Set(DOORS.filter(d => d !== id)) }))
+        .toEqual(locked);
+    }
+  });
+
+  it('an open door always offers Close, keycard or not; other doors ignore the keycard', () => {
+    for (const id of DOORS) {
+      for (const unlockedKeycardDoors of [new Set<typeof id>(), new Set([id])]) {
+        expect(aim(id, { doorOpenStates: { [id]: true }, unlockedKeycardDoors }))
+          .toEqual({ id, prompt: `[E] Close ${LABELS[id]}`, actionable: true });
+      }
+    }
+    expect(aim('closet_door', { unlockedKeycardDoors: new Set() }))
       .toEqual({ id: 'closet_door', prompt: '[E] Open Maintenance Door', actionable: true });
+    expect(aim('stockroom_door', undefined))
+      .toEqual({ id: 'stockroom_door', prompt: '[E] Open Stockroom', actionable: true });
   });
 });

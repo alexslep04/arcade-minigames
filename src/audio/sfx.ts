@@ -43,6 +43,14 @@ export const CLAW_MOTOR_GAIN = 0.0175;
 /** Fade at each end of the hum, so it does not click. */
 const CLAW_MOTOR_RAMP_S = 0.025;
 
+/** The trespass alarm's siren: two notes in turn for this long. */
+export const ALARM_SECONDS = 1.2;
+const ALARM_TONES_HZ = [880, 620] as const;
+const ALARM_NOTE_S = 0.2;
+const ALARM_GAIN = 0.12;
+/** Fade at each end of the siren, and when it is cut short, so it does not click. */
+const ALARM_RAMP_S = 0.025;
+
 /** Peak gain of a jukebox note at full volume. */
 export const JUKEBOX_MAX_GAIN = 0.03;
 export const JUKEBOX_AUDIBLE_RANGE_M = 12;
@@ -74,6 +82,8 @@ export class SoundManager {
   private motor: ClawMotorVoice | null = null;
   /** The last hum told to stop, which is silent at `silentAt` on the audio clock. */
   private fadingMotor: (ClawMotorVoice & { silentAt: number }) | null = null;
+  /** The last siren, which is silent at `silentAt` on the audio clock. */
+  private alarm: { osc: OscillatorNode; gain: GainNode; silentAt: number } | null = null;
   /** Jukebox notes that are sounding or still to come. */
   private jukeboxNotes: JukeboxNote[] = [];
   /** When the next jukebox note is due on the audio clock, and its place in the tune. */
@@ -343,6 +353,47 @@ export class SoundManager {
     this.playLimited('noteMiss', [
       { type: 'sawtooth', startFreq: 140, endFreq: 70, duration: 0.2, gain: 0.18 },
     ]);
+  }
+
+  /** The two-tone siren of the trespass alarm. A new one cuts the last one short. */
+  playAlarm(): void {
+    const audio = this.claim('alarm');
+    if (!audio) return;
+    const { ctx, master } = audio;
+    if (ctx.state === 'suspended') {
+      void Promise.resolve(ctx.resume()).catch(() => {});
+    }
+    this.stopAlarm();
+    const now = ctx.currentTime;
+    const silentAt = now + ALARM_SECONDS;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    for (let i = 0; i < Math.round(ALARM_SECONDS / ALARM_NOTE_S); i++) {
+      osc.frequency.setValueAtTime(ALARM_TONES_HZ[i % 2], now + i * ALARM_NOTE_S);
+    }
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(ALARM_GAIN, now + ALARM_RAMP_S);
+    gain.gain.setValueAtTime(ALARM_GAIN, silentAt - ALARM_RAMP_S);
+    gain.gain.linearRampToValueAtTime(0.0001, silentAt);
+    osc.connect(gain);
+    gain.connect(master);
+    osc.onended = () => gain.disconnect();
+    osc.start(now);
+    osc.stop(silentAt);
+    this.alarm = { osc, gain, silentAt };
+  }
+
+  /** Cuts the siren short, if it is still sounding. */
+  stopAlarm(): void {
+    const { ctx, alarm } = this;
+    this.alarm = null;
+    if (!ctx || !alarm || alarm.silentAt <= ctx.currentTime + ALARM_RAMP_S) return;
+    const now = ctx.currentTime;
+    alarm.gain.gain.cancelScheduledValues(now);
+    alarm.gain.gain.setValueAtTime(alarm.gain.gain.value, now);
+    alarm.gain.gain.linearRampToValueAtTime(0.0001, now + ALARM_RAMP_S);
+    alarm.osc.stop(now + ALARM_RAMP_S);
   }
 
   /** Starts the looping claw motor hum; it runs until playClawMotorStop(). */

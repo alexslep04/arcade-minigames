@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { hasValidSecurityKey } from '../sim/contraband';
-import type { GameState, PlayerId } from '../sim/types';
 import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { addToolSpot, type ToolSpotItems } from './maintenanceCloset';
@@ -67,11 +65,6 @@ export function isInSecurityRoom({ x, z }: Point): boolean {
 export function nearSecurityRoom(p: Point): boolean {
   return isInSecurityRoom(p) ||
     Math.hypot(p.x - SECURITY_DOORWAY.x, p.z - SECURITY_DOORWAY.z) <= NEAR_DOORWAY_M;
-}
-
-/** The player opens the closed door with a keycard valid this shift, or from the inside. */
-export function securityDoorUnlocked(state: GameState, playerId: PlayerId, playerPos: Point): boolean {
-  return hasValidSecurityKey(state, playerId) || isInSecurityRoom(playerPos);
 }
 
 /**

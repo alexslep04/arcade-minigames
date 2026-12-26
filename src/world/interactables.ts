@@ -9,6 +9,7 @@ import {
   MACHINES,
   ROULETTE_CONFIG,
   VENDING_PRICE_CENTS,
+  STOCKROOM_BOXES_PER_JOB,
   STOCKROOM_TICKETS,
   WALLET_RETURN_TICKETS,
 } from '../sim/config';
@@ -28,12 +29,14 @@ import {
   handsFullReason,
   heldItem,
   missingRequirement,
+  prizeBoxesDelivered,
   type ItemJobType,
 } from '../sim/equipment';
 import { stockroomRefusal } from '../sim/staffWing';
 import { isVendingSoldOut } from '../sim/vending';
 import { jammedClawPrompt } from '../stealthFlow';
 import { SOAP_DISPENSERS, TOILET_SPOTS, TRASH_BINS, type VendingId } from './jobSpots';
+import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import { parseVendingId } from './vendingMachines';
 import type {
   DiceBetTarget,
@@ -187,8 +190,8 @@ export interface InteractableContext {
    * Shown as Seat Taken and not actionable. Felt bet ids are never in it.
    */
   takenSeats?: ReadonlySet<string>;
-  /** V3C2: the player holds a Security Keycard valid this shift, or stands inside the room. */
-  securityDoorUnlocked?: boolean;
+  /** V3C2, V4E: the keycard doors that open to the player; any other reads locked while it is shut. */
+  unlockedKeycardDoors?: ReadonlySet<KeycardDoorId>;
   /** V4E: without it the wing's props show nothing. */
   wing?: WingContext;
 }
@@ -337,10 +340,8 @@ const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   electrical_door: 'Electrical Room',
 };
 
-/** A closed keycard door without a valid keycard: the toast when E is pressed. */
-export const lockedDoorPrompt = (id: OuterDoorId): string => `${OUTER_DOOR_LABELS[id]} — Locked (needs a keycard)`;
-/** The security door shows it as its prompt too. */
-export const SECURITY_DOOR_LOCKED_PROMPT = lockedDoorPrompt('security_door');
+/** A shut keycard door the player may not open: its prompt, and the toast when E is pressed. */
+export const KEYCARD_DOOR_LOCKED_PROMPT = 'Staff only — keycard required';
 
 export function isOuterDoorId(id: string): id is OuterDoorId {
   return Object.prototype.hasOwnProperty.call(OUTER_DOOR_LABELS, id);
@@ -474,7 +475,9 @@ export function evidenceSummary({ cashCents, tickets, wallets }: WingContext['ev
   return `${formatDollars(cashCents)}, ${count(tickets, 'ticket')}, ${count(wallets, 'wallet')}`;
 }
 
-function wingPropPrompt(id: WingPropId, wing: WingContext): { prompt: string; actionable: boolean } {
+export function wingPropPrompt(
+  id: Exclude<WingPropId, 'stockroom_boxes'>, wing: WingContext,
+): { prompt: string; actionable: boolean } {
   const can = (prompt: string) => ({ prompt, actionable: true });
   const cannot = (prompt: string) => ({ prompt, actionable: false });
   const { evidence } = wing;
@@ -494,9 +497,21 @@ function wingPropPrompt(id: WingPropId, wing: WingContext): { prompt: string; ac
       return evidence.cashCents > 0 || evidence.tickets > 0 || evidence.wallets > 0
         ? can(`Hold [E] Take Evidence (${evidenceSummary(evidence)})`)
         : cannot('Evidence locker (empty)');
-    case 'stockroom_boxes':
-      return cannot('');
   }
+}
+
+const PRIZE_BOX = JOB_ITEM_LABELS.prize_box;
+const prizeBoxCount = (delivered: number): string => `${delivered}/${STOCKROOM_BOXES_PER_JOB}`;
+
+/** The stockroom's prize boxes: silent without an open restock job. */
+function prizeBoxesPrompt(state: GameState, playerId: string): { prompt: string; actionable: boolean } {
+  const job = state.phase === 'shift'
+    ? state.jobs.list.find((j) => j.type === 'restock_stockroom' && j.status === 'open')
+    : undefined;
+  if (!job) return { prompt: '', actionable: false };
+  const prompt = `[E] Take ${PRIZE_BOX} (Job) (${prizeBoxCount(prizeBoxesDelivered(job.progress))})`;
+  const reason = handsFullReason(state, playerId);
+  return reason ? { prompt: `${prompt} — ${reason}`, actionable: false } : { prompt, actionable: true };
 }
 
 function getSeatNumber(
@@ -776,8 +791,8 @@ export class InteractableManager {
         return { id, prompt: 'Stall Door — Out of Order', actionable: false };
       }
       const isOpen = context?.doorOpenStates?.[id] ?? false;
-      if (id === 'security_door' && !isOpen && !context?.securityDoorUnlocked) {
-        return { id, prompt: SECURITY_DOOR_LOCKED_PROMPT, actionable: false };
+      if (isKeycardDoorId(id) && !isOpen && !context?.unlockedKeycardDoors?.has(id)) {
+        return { id, prompt: KEYCARD_DOOR_LOCKED_PROMPT, actionable: false };
       }
       const doorLabel = isOuterDoorId(id) ? OUTER_DOOR_LABELS[id] : 'Stall Door';
       return {
@@ -804,6 +819,8 @@ export class InteractableManager {
       isTrashBinId(id) || isSoapDispenserId(id) || isToiletId(id)) && state.phase !== 'shift') {
       return { id, prompt: '', actionable: false };
     }
+
+    if (id === 'stockroom_boxes') return { id, ...prizeBoxesPrompt(state, playerId) };
 
     if (isWingPropId(id)) {
       const wing = state.phase === 'shift' ? context?.wing : undefined;
@@ -1258,6 +1275,10 @@ export class InteractableManager {
     }
 
     if (id === 'prize_counter') {
+      const held = heldItem(state, playerId);
+      if (held?.kind === 'prize_box') {
+        return { id, prompt: `[E] Deliver ${PRIZE_BOX} (Job) (${prizeBoxCount(held.delivered)})`, actionable: true };
+      }
       return { id, prompt: 'Prize Counter — Upgrades open before your shift', actionable: false };
     }
 

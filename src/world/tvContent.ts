@@ -26,7 +26,7 @@ export const ARCADE_TV_SCREEN_COUNT = 12;
 export interface TvCard {
   kind:
     | 'shift' | 'jackpot' | 'specials' | 'news' | 'upgrades' | 'challenge' | 'records'
-    | 'lost_found' | 'help_wanted' | 'tech_difficulties' | 'wanted';
+    | 'lost_found' | 'help_wanted' | 'tech_difficulties' | 'wanted' | 'intruder';
   title: string;
   lines: string[];
   accent: string;
@@ -225,8 +225,14 @@ export function wantedPosterCard(disguiseId: DisguiseId, escorted = false): TvCa
   };
 }
 
+/** V4 E4: on every TV while the trespass alarm is active. */
+export function intruderAlertCard(): TvCard {
+  return { kind: 'intruder', title: 'INTRUDER ALERT', lines: ['All guards respond'], accent: '#ff2a2a' };
+}
+
 /**
- * Every TV's card for this frame. While the worn outfit is wanted, guards are
+ * Every TV's card for this frame. The intruder alert comes first, while the
+ * alarm is active. While the worn outfit is wanted, guards are
  * pursuing or the player is being escorted, all TVs show the poster of the
  * known look (falling back to the worn outfit), with a BEING ESCORTED subline
  * during an escort; otherwise, and always outside the shift phase, each TV
@@ -235,10 +241,14 @@ export function wantedPosterCard(disguiseId: DisguiseId, escorted = false): TvCa
 export function tvFeed(
   state: GameState,
   playerId: PlayerId,
-  ctx: { pursued: boolean; escorted: boolean; elapsedSeconds: number },
+  ctx: { pursued: boolean; escorted: boolean; alarm: boolean; elapsedSeconds: number },
   tvCount = ARCADE_TV_SCREEN_COUNT,
 ): TvFeed {
-  // The poster is a shift-only alert; the report screen goes back to normal cards.
+  // Both alerts are for the shift only; the report screen goes back to normal cards.
+  if (state.phase === 'shift' && ctx.alarm) {
+    const alert = intruderAlertCard();
+    return { cards: Array.from({ length: tvCount }, () => alert), portrait: null };
+  }
   const wardrobe = state.phase === 'shift' ? state.players[playerId]?.wardrobe : undefined;
   if (wardrobe) {
     const outfitWanted = wardrobe.wantedOutfitsThisShift.includes(wardrobe.equipped);

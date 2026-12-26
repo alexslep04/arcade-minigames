@@ -2628,7 +2628,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         ...GLASSES_SETS.map((_, i): [ShiftJob['type'], number] => ['collect_glasses', i]),
       ]));
       scene.updateMatrixWorld(true);
-      expect(shown(scene)).toHaveLength(20);
+      expect(shown(scene)).toHaveLength(21);
 
       const arcade = createArcadeNavigationGraph();
       arcade.forEach((node, i) => {
