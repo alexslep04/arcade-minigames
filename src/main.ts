@@ -101,7 +101,7 @@ import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
 import { ScavengeActions } from './scavengeActions';
-import { isWingHoldId, StaffWingActions, WING_HOLD_STANDS } from './staffWingActions';
+import { isWingHoldId, StaffWingActions } from './staffWingActions';
 import { FenceOverlay } from './fenceActions';
 import {
   PANEL_NO_ACCESS_TOAST,
@@ -2800,7 +2800,7 @@ async function bootstrap(): Promise<void> {
     }
     // The drawer, the crates and the evidence locker take a hold (see tick).
     if (isWingHoldId(hitId)) {
-      staffWingActions.start(hitId, WING_HOLD_STANDS[hitId]);
+      staffWingActions.start(hitId);
       return;
     }
     // V4E: nothing to do at the prize boxes yet.

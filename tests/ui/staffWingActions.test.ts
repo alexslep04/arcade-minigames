@@ -3,8 +3,9 @@ import { LOCAL_PLAYER_ID as P, STOCKROOM_TICKETS, WING_HOLD_RANGE_M, WING_HOLD_S
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { Action, GameState, PlayerState } from '../../src/sim/types';
 import { DISGUISE_CARRY_REFUSAL, DISGUISES } from '../../src/sim/wardrobe';
-import { isWingHoldId, StaffWingActions, WING_HOLD_STANDS, type WingHoldId } from '../../src/staffWingActions';
+import { isWingHoldId, StaffWingActions, WING_HOLD_SPOTS, type WingHoldId } from '../../src/staffWingActions';
 import { SEEN_SUFFIX } from '../../src/stealthFlow';
+import type { XZ } from '../../src/world/crowd';
 import { EVIDENCE_LOCKER } from '../../src/world/securityRoom';
 import { OFFICE_DESK_DRAWER, STOCKROOM_DISGUISE_CRATE, STOCKROOM_TICKET_CRATE } from '../../src/world/staffWingLayout';
 
@@ -43,24 +44,25 @@ function setup(seen = false) {
     patch(change: Partial<PlayerState>) {
       state = { ...state, players: { ...state.players, [P]: { ...state.players[P], ...change } } };
     },
-    press: (id: WingHoldId) => wing.start(id, WING_HOLD_STANDS[id]),
-    /** Runs `seconds` of 60 Hz frames, `off` metres East of the prop's stand. */
-    hold(id: WingHoldId, seconds: number, { held = true, off = 0 } = {}) {
-      const stand = WING_HOLD_STANDS[id];
-      for (let i = Math.round(seconds * 60); i > 0; i--) wing.update(1 / 60, { x: stand.x + off, z: stand.z }, held);
+    press: (id: WingHoldId) => wing.start(id),
+    /** Runs `seconds` of 60 Hz frames at `at`, or `off` metres straight back from the prop's stand. */
+    hold(id: WingHoldId, seconds: number, { held = true, off = 0, at }: { held?: boolean; off?: number; at?: XZ } = {}) {
+      const { stand } = WING_HOLD_SPOTS[id];
+      const player = at ?? { x: stand.x, z: stand.z + off };
+      for (let i = Math.round(seconds * 60); i > 0; i--) wing.update(1 / 60, player, held);
     },
   };
 }
 
 describe('StaffWingActions', () => {
-  it('holds only at the four props, each from its own stand', () => {
+  it('holds only at the four props, each where the layout has it', () => {
     expect(IDS.every(isWingHoldId)).toBe(true);
     expect(['office_safe', 'stockroom_boxes', 'cabinet_0', 'toString'].some(isWingHoldId)).toBe(false);
-    expect(WING_HOLD_STANDS).toEqual({
-      office_desk_drawer: OFFICE_DESK_DRAWER.stand,
-      stockroom_ticket_crate: STOCKROOM_TICKET_CRATE.stand,
-      stockroom_disguise_crate: STOCKROOM_DISGUISE_CRATE.stand,
-      evidence_locker: EVIDENCE_LOCKER.stand,
+    expect(WING_HOLD_SPOTS).toEqual({
+      office_desk_drawer: OFFICE_DESK_DRAWER,
+      stockroom_ticket_crate: STOCKROOM_TICKET_CRATE,
+      stockroom_disguise_crate: STOCKROOM_DISGUISE_CRATE,
+      evidence_locker: EVIDENCE_LOCKER,
     });
   });
 
@@ -122,6 +124,64 @@ describe('StaffWingActions', () => {
       t.hold(id, 0.2);
       expect(t.actions, name).toHaveLength(1);
     }
+  });
+
+  it('right against the prop is in reach, however far from its stand', () => {
+    const spots: [WingHoldId, XZ][] = [
+      ['evidence_locker', { x: 14.88, z: -22.6 }],
+      ['stockroom_disguise_crate', { x: -19.2, z: -28.4 }],
+      ['stockroom_ticket_crate', { x: -19.9, z: -28.4 }],
+      ['office_desk_drawer', { x: -23.8, z: -27.7 }],
+    ];
+    for (const [id, at] of spots) {
+      // Started there, and drifted there from the stand.
+      for (const first of [at, undefined]) {
+        const t = setup();
+        t.press(id);
+        t.hold(id, WING_HOLD_SECONDS / 2, { at: first });
+        t.hold(id, WING_HOLD_SECONDS / 2 + 0.05, { at });
+        expect(t.actions, id).toHaveLength(1);
+        expect(t.toasts, id).toEqual([expect.stringMatching(/^Took /)]);
+      }
+      // 1.2 m from the prop's East side is the limit, level with its middle and off its corner.
+      const { x, z, w, d, stand } = WING_HOLD_SPOTS[id];
+      const [east, back] = [x + w / 2, z - d / 2];
+      const far = Math.SQRT1_2 * WING_HOLD_RANGE_M;
+      for (const past of [-0.01, 0.01]) {
+        for (const edge of [{ x: east + WING_HOLD_RANGE_M + past, z }, { x: east + far + past, z: back - far - past }]) {
+          expect(Math.hypot(edge.x - stand.x, edge.z - stand.z), id).toBeGreaterThan(WING_HOLD_RANGE_M);
+          const t = setup();
+          t.press(id);
+          t.hold(id, 0.5, { at: edge });
+          expect(t.toasts, id).toEqual(past > 0 ? ['Step closer.'] : []);
+          expect(t.wing.active, id).toBe(past > 0 ? null : id);
+        }
+      }
+    }
+  });
+
+  it('the evidence toast counts what came back, one or none of it included', () => {
+    const t = setup();
+    t.state = { ...t.state, security: { ...t.state.security, evidence: { cashCents: 1250, tickets: 1, wallets: [] } } };
+    t.press('evidence_locker');
+    t.hold('evidence_locker', 2.1);
+    expect(t.toasts).toEqual(['Took back the evidence: $12.50, 1 ticket, 0 wallets.']);
+  });
+
+  it('a new outfit that cannot be named still reads properly', () => {
+    let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
+    const toasts: string[] = [];
+    const wing = new StaffWingActions({
+      getState: () => state,
+      dispatch: () => { state = { ...state }; },
+      witnessed: () => false,
+      alertGuards: vi.fn(),
+      toast: (message) => toasts.push(message),
+      sound: { playCoinInsert: vi.fn(), playWrong: vi.fn() },
+    });
+    wing.start('stockroom_disguise_crate');
+    wing.update(WING_HOLD_SECONDS, STOCKROOM_DISGUISE_CRATE.stand, true);
+    expect(toasts).toEqual(['Took a new outfit.']);
   });
 
   it('a press from out of reach says so and holds nothing', () => {

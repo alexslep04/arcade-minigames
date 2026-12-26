@@ -114,7 +114,7 @@ export const SAFE_PAYOUT_DOLLARS = [15, 40] as const;
 export const STOCKROOM_TICKETS = 150;
 /** The hold on the desk drawer, the stockroom crates and the evidence locker. */
 export const WING_HOLD_SECONDS = 2;
-/** The hold breaks further than this from where it is done. */
+/** The hold breaks further than this from both the prop and the spot it is used from. */
 export const WING_HOLD_RANGE_M = 1.2;
 export const DAILY_CHALLENGE_REWARD_TICKETS = 200;
 export const DAILY_CHALLENGE_TARGET_MULTIPLIER = 1.5;

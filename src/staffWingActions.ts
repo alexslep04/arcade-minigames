@@ -10,20 +10,35 @@ import { HoldToAct, SEEN_SUFFIX } from './stealthFlow';
 import type { XZ } from './world/crowd';
 import { evidenceSummary, wingContext, wingPropPrompt, type WingPropId } from './world/interactables';
 import { EVIDENCE_LOCKER } from './world/securityRoom';
-import { OFFICE_DESK_DRAWER, STOCKROOM_DISGUISE_CRATE, STOCKROOM_TICKET_CRATE } from './world/staffWingLayout';
+import {
+  OFFICE_DESK_DRAWER,
+  STOCKROOM_DISGUISE_CRATE,
+  STOCKROOM_TICKET_CRATE,
+  type WingPropSpot,
+} from './world/staffWingLayout';
 
 export type WingHoldId = Exclude<WingPropId, 'office_safe' | 'stockroom_boxes'>;
 
-/** Where each hold is done from. */
-export const WING_HOLD_STANDS: Readonly<Record<WingHoldId, XZ>> = {
-  office_desk_drawer: OFFICE_DESK_DRAWER.stand,
-  stockroom_ticket_crate: STOCKROOM_TICKET_CRATE.stand,
-  stockroom_disguise_crate: STOCKROOM_DISGUISE_CRATE.stand,
-  evidence_locker: EVIDENCE_LOCKER.stand,
+/** Where each hold's prop is, and where it is meant to be used from. */
+export const WING_HOLD_SPOTS: Readonly<Record<WingHoldId, WingPropSpot>> = {
+  office_desk_drawer: OFFICE_DESK_DRAWER,
+  stockroom_ticket_crate: STOCKROOM_TICKET_CRATE,
+  stockroom_disguise_crate: STOCKROOM_DISGUISE_CRATE,
+  evidence_locker: EVIDENCE_LOCKER,
 };
 
 export function isWingHoldId(id: string): id is WingHoldId {
-  return Object.prototype.hasOwnProperty.call(WING_HOLD_STANDS, id);
+  return Object.prototype.hasOwnProperty.call(WING_HOLD_SPOTS, id);
+}
+
+/** Near the spot's stand, or near any side of the prop itself. */
+function inReach({ x, z, w, d, stand }: WingPropSpot, player: XZ): boolean {
+  const toStand = Math.hypot(player.x - stand.x, player.z - stand.z);
+  const toProp = Math.hypot(
+    Math.max(0, Math.abs(player.x - x) - w / 2),
+    Math.max(0, Math.abs(player.z - z) - d / 2),
+  );
+  return Math.min(toStand, toProp) <= WING_HOLD_RANGE_M;
 }
 
 const TOO_FAR_TOAST = 'Step closer.';
@@ -47,7 +62,7 @@ function takenText(id: WingHoldId, before: GameState, after: GameState): string 
     case 'stockroom_ticket_crate': return `Took ${tickets} tickets from the stockroom`;
     case 'stockroom_disguise_crate': {
       const outfit = now.wardrobe.unlocked.find((d) => !was.wardrobe.unlocked.includes(d));
-      return `Took a new outfit: ${outfit ? DISGUISES[outfit].name : ''}`;
+      return outfit ? `Took a new outfit: ${DISGUISES[outfit].name}` : 'Took a new outfit';
     }
     case 'evidence_locker': return `Took back the evidence: ${evidenceSummary({
       cashCents: now.cashCents - was.cashCents,
@@ -69,7 +84,7 @@ export interface StaffWingActionDeps {
 }
 
 export class StaffWingActions {
-  private hold: { id: WingHoldId; stand: XZ; timer: HoldToAct } | null = null;
+  private hold: { id: WingHoldId; timer: HoldToAct } | null = null;
 
   constructor(private readonly deps: StaffWingActionDeps) {}
 
@@ -86,11 +101,11 @@ export class StaffWingActions {
   }
 
   /** A press of Interact on the prop: starts its hold, or says why there is nothing to take. */
-  start(id: WingHoldId, stand: XZ): void {
+  start(id: WingHoldId): void {
     this.cancel();
     if (!this.free()) return;
     const { prompt, actionable } = wingPropPrompt(id, wingContext(this.deps.getState(), LOCAL_PLAYER_ID));
-    if (actionable) this.hold = { id, stand, timer: new HoldToAct(WING_HOLD_SECONDS) };
+    if (actionable) this.hold = { id, timer: new HoldToAct(WING_HOLD_SECONDS) };
     else this.refuse(prompt);
   }
 
@@ -100,8 +115,8 @@ export class StaffWingActions {
    */
   update(dt: number, player: XZ, holding: boolean): void {
     if (!this.hold) return;
-    const { id, stand, timer } = this.hold;
-    const near = Math.hypot(player.x - stand.x, player.z - stand.z) <= WING_HOLD_RANGE_M;
+    const { id, timer } = this.hold;
+    const near = inReach(WING_HOLD_SPOTS[id], player);
     if (!holding || !near || !this.free()) {
       // The prompt shows from farther off than the hold reaches.
       if (holding && !near && timer.progress === 0 && this.free()) this.refuse(TOO_FAR_TOAST);
