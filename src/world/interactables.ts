@@ -473,7 +473,7 @@ export function evidenceSummary({ cashCents, tickets, wallets }: WingContext['ev
   return `${formatDollars(cashCents)}, ${count(tickets, 'ticket')}, ${count(wallets, 'wallet')}`;
 }
 
-function wingPropPrompt(id: WingPropId, wing: WingContext): { prompt: string; actionable: boolean } {
+export function wingPropPrompt(id: WingPropId, wing: WingContext): { prompt: string; actionable: boolean } {
   const can = (prompt: string) => ({ prompt, actionable: true });
   const cannot = (prompt: string) => ({ prompt, actionable: false });
   const { evidence } = wing;

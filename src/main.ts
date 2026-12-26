@@ -101,6 +101,7 @@ import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
 import { ScavengeActions } from './scavengeActions';
+import { isWingHoldId, StaffWingActions, WING_HOLD_STANDS } from './staffWingActions';
 import { FenceOverlay } from './fenceActions';
 import {
   PANEL_NO_ACCESS_TOAST,
@@ -206,7 +207,6 @@ import {
   isSlotInteractableId,
   isToolSpotId,
   isTrashBinId,
-  isWingPropId,
   toolSpotTool,
   parseDiceBetId,
   parseRouletteBetId,
@@ -899,12 +899,13 @@ async function bootstrap(): Promise<void> {
   } | null = null;
   const holdKeyDown = (key: HoldKey): boolean =>
     key === 'interact' ? eKeyHeld : key === 'work' ? workKeyHeld : skimKeyHeld;
-  /** Drops a pending tap/hold press, any armed panel/F/G action and a job or search hold. */
+  /** Drops a pending tap/hold press, any armed panel/F/G action and a job, search or staff wing hold. */
   const clearPanelInput = (): void => {
     panelPress.cancel();
     armedAction = null;
     jobActions.cancel();
     scavengeActions.cancel();
+    staffWingActions.cancel();
   };
   let lastGuardShoutAt = -Infinity;
   /** The manager's last clock-out warning, about equipment still out or the run ending (null: not armed). */
@@ -932,8 +933,11 @@ async function bootstrap(): Promise<void> {
 
   const setMode = (nextMode: AppMode): void => {
     mode = nextMode;
-    // An overlay or a seat cuts a job hold off: it needs a new press afterwards.
-    if (mode !== 'walking') jobActions.cancel();
+    // An overlay or a seat cuts a job or staff wing hold off: it needs a new press afterwards.
+    if (mode !== 'walking') {
+      jobActions.cancel();
+      staffWingActions.cancel();
+    }
     world?.setInputEnabled(mode === 'walking');
   };
 
@@ -1606,6 +1610,25 @@ async function bootstrap(): Promise<void> {
     );
   };
 
+  /** V4 E5: who sees the player steal in the staff wing or the security room, and what comes of it. */
+  const theftWitness = {
+    witnessed: (): boolean => {
+      const eye = world?.getCamera().position.clone();
+      return !!eye && (securitySees(eye) || findBystanderWitness(eye) !== null);
+    },
+    alertGuards: (): void => {
+      if (world) alertGuards(world.getCamera().position.clone());
+    },
+  };
+
+  const staffWingActions = new StaffWingActions({
+    getState: () => state,
+    dispatch: applyAction,
+    toast: (message, durationMs) => hud.showToast(message, durationMs),
+    sound,
+    ...theftWitness,
+  });
+
   const safeDial = new SafeDial(minigameContainer, sound, () => keyBindings);
 
   /** V4 E5: the manager's safe (world-live: a guard can walk in on it). */
@@ -1631,13 +1654,7 @@ async function bootstrap(): Promise<void> {
           applyAction,
           toast: (message, durationMs) => hud.showToast(message, durationMs),
           sound,
-          witnessed: () => {
-            const eye = world?.getCamera().position.clone();
-            return !!eye && (securitySees(eye) || findBystanderWitness(eye) !== null);
-          },
-          alertGuards: () => {
-            if (world) alertGuards(world.getCamera().position.clone());
-          },
+          ...theftWitness,
         });
       },
     );
@@ -2781,8 +2798,13 @@ async function bootstrap(): Promise<void> {
       openSafe();
       return;
     }
-    // V4E: nothing to do yet at the staff wing's other props and the evidence locker.
-    if (isWingPropId(hitId)) return;
+    // The drawer, the crates and the evidence locker take a hold (see tick).
+    if (isWingHoldId(hitId)) {
+      staffWingActions.start(hitId, WING_HOLD_STANDS[hitId]);
+      return;
+    }
+    // V4E: nothing to do at the prize boxes yet.
+    if (hitId === 'stockroom_boxes') return;
 
     // Job props and supplies, a full set of glasses for the bartender, and restocking a Fizz-O-Matic.
     if (jobActions.interact(hitId)) return;
@@ -3659,6 +3681,7 @@ async function bootstrap(): Promise<void> {
       const jobHitId = mode === 'walking' && !escort ? (currentHit?.id ?? null) : null;
       jobActions.updateItemHold(holdDt, eKeyHeld, jobHitId);
       jobActions.updateWorkHold(holdDt, workKeyHeld, jobHitId);
+      staffWingActions.update(holdDt, world.getPlayerPosition(), eKeyHeld && jobHitId === staffWingActions.active);
       rouletteTable3d?.setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
@@ -3745,6 +3768,7 @@ async function bootstrap(): Promise<void> {
         armedAction?.hold.progress ?? 0,
         jobActions.holdProgress,
         scavengeActions.progress,
+        staffWingActions.progress,
       ),
       hint: cabinetLines.length > 0 ? cabinetLines : (jobItemHint ?? restroomHint),
       objective: mode === 'walking' ? hudObjective(escortObjective, state, LOCAL_PLAYER_ID) : null,
