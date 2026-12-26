@@ -3,6 +3,7 @@ import { DinoRunnerMinigame } from '../../src/minigames/dinoRunner';
 import { MemoryMatrixMinigame } from '../../src/minigames/memoryMatrix';
 import { ReactionRushMinigame } from '../../src/minigames/reactionRush';
 import { RhythmBeatMinigame } from '../../src/minigames/rhythmBeat';
+import { MACHINE_SCORE_PROFILES } from '../../src/sim/config';
 import { TargetGalleryMinigame } from '../../src/minigames/targetGallery';
 import type { MinigameController, MinigameResult } from '../../src/minigames/types';
 import { mockSound } from './sfxHarness';
@@ -351,6 +352,35 @@ describe('ReactionRushMinigame gameplay behavior', () => {
 });
 
 describe('RhythmBeatMinigame gameplay behavior', () => {
+  it('a perfect run pays its maxRun', () => {
+    const onFinish = vi.fn();
+    const game = new RhythmBeatMinigame(mockSound(), onFinish);
+    const env = createMockMountEnvironment();
+    game.mount(env.container);
+    env.dispatchKey(' ', 'keydown');
+
+    // Every note dead on its beat, then the rest of the 45 s chart.
+    const { notes } = game as unknown as { notes: { lane: number; hitTime: number }[] };
+    let time = 0;
+    const advanceTo = (target: number): void => {
+      for (; target - time > 1e-6; time += Math.min(0.1, target - time)) {
+        game.update(Math.min(0.1, target - time));
+      }
+    };
+    for (const { lane, hitTime } of notes) {
+      advanceTo(hitTime);
+      env.dispatchKey('dfjk'[lane], 'keydown');
+    }
+    advanceTo(45.1);
+    env.dispatchKey('Enter', 'keydown');
+
+    expect(onFinish).toHaveBeenCalledWith({
+      baseTickets: MACHINE_SCORE_PROFILES.rhythm_beat.maxRun,
+      completedNaturally: true,
+    });
+    game.unmount();
+  });
+
   it('awards +4 tickets for hitting the first lane-0 note on beat and ends on an empty lane tap', () => {
     const onFinish = vi.fn();
     const game = new RhythmBeatMinigame(mockSound(), onFinish);

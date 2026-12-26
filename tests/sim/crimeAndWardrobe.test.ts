@@ -221,8 +221,11 @@ it.each<[MachineId, number, number, boolean]>([
   ['skee_roll', 90, 90, true],
   ['neon_drift', 108, 108, true],
   ['wire_runner', 150, 150, true],
+  ['rhythm_beat', 132, 132, true],
   ['skee_roll', 90, 89, false],
   ['skee_roll', 89, 89, false],
+  ['rhythm_beat', 132, 131, false],
+  ['rhythm_beat', 131, 131, false],
   ['hoop_shot', 90, 90, false],
   ['snake', 150, 150, false],
 ])('a shakedown on %s with the record at %i and a run of %i passes: %s', (machineId, record, run, passed) => {
@@ -236,6 +239,17 @@ it.each<[MachineId, number, number, boolean]>([
   const cash = caught.players.local.cashCents;
   expect(done.players.local.cashCents).toBe(cash - Math.floor(cash * (passed ? 0.1 : 0.5)));
   expect(done.cabinetRecords).toEqual(cabinetRecords);
+});
+
+it('a perfect Rhythm Beat run beats a record one short of it', () => {
+  const start = shift();
+  const slotIndex = start.machineSlotAssignment.indexOf('rhythm_beat');
+  const cabinetRecords = start.cabinetRecords.map((r, i) => (i === slotIndex ? 131 : r));
+  const caught = dispatch(dispatch({ ...start, cabinetRecords }, mark), catchPlayer);
+  const done = dispatch(caught, { ...resolve, slotIndex, baseTickets: 132 });
+  const cash = caught.players.local.cashCents;
+  expect(done.players.local.cashCents).toBe(cash - Math.floor(cash * 0.1));
+  expect(done.cabinetRecords[slotIndex]).toBe(132);
 });
 
 it('a claw win or a Dez purchase is carried', () => {
