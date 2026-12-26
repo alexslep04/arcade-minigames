@@ -10,6 +10,7 @@ import {
 import { carriesContraband } from '../../src/sim/contraband';
 import { guardBarZones, pickpocketMarkerSpeed } from '../../src/sim/crime';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { createSecurityState } from '../../src/sim/staffWing';
 import type { GameState, GuardLoot, PlayerState } from '../../src/sim/types';
 import { confiscationToast, GUARD_LIFT_BUSTED_TOAST, guardLiftOutcome } from '../../src/stealthFlow';
 import { buildFenceView } from '../../src/ui/fenceModel';
@@ -238,16 +239,16 @@ describe('PICKPOCKET_GUARD', () => {
   it('radios survive NEXT_SHIFT; guardsLifted resets', () => {
     const start = shift();
     expect(me(start).pockets.radios).toBe(0);
-    expect(start.security).toEqual({ guardsLifted: [] });
+    expect(start.security).toEqual(createSecurityState());
     const loaded = lift(lift(start, 'radio', 'guard_0'), 'radio', 'guard_1');
     expect(me(loaded).pockets.radios).toBe(2);
     const next = nextShift(loaded);
     expect(next.shift).toBe(2);
     expect(me(next).pockets.radios).toBe(2);
-    expect(next.security).toEqual({ guardsLifted: [] });
+    expect(next.security).toEqual(createSecurityState());
     const run = dispatch(next, { type: 'START_RUN' }, () => 0.5);
     expect(me(run).pockets.radios).toBe(0);
-    expect(run.security).toEqual({ guardsLifted: [] });
+    expect(run.security).toEqual(createSecurityState());
   });
 });
 

@@ -467,6 +467,8 @@ export interface PlayerState {
     stolenTickets: number;
     arrestsThisShift: number;
     shakedownActive: boolean;
+    /** The outfit the trespass alarm is for; it is active only while that outfit is worn. */
+    alarmOutfit: DisguiseId | null;
   };
   id: PlayerId;
   cashCents: number;
@@ -548,8 +550,16 @@ export interface GameState {
   };
   /** Index i belongs to `customer_${i}`; re-rolled every shift. */
   purses: CustomerPurse[];
-  /** Guard ids a lift was tried on this shift, busts included; reset every shift with no roll. */
-  security: { guardsLifted: string[] };
+  /** This shift's thefts from security and the staff wing; reset every shift with no roll. */
+  security: {
+    /** Guard ids a lift was tried on this shift, busts included. */
+    guardsLifted: string[];
+    safeCracked: boolean;
+    drawerTaken: boolean;
+    stockroomTaken: boolean;
+    /** The loot shakedowns confiscated: never the guard's cut, never contraband. */
+    evidence: { cashCents: number; tickets: number; wallets: Wallet[] };
+  };
   dailyChallenge: DailyChallenge;
   upgrades: UpgradeLevels;
   teamArcadePlaysThisRun: number;
@@ -579,6 +589,13 @@ export type Action =
     }
   /** `loot` is the zone the press landed on; the world starts the shakedown on a bust. */
   | { type: 'PICKPOCKET_GUARD'; playerId: PlayerId; guardId: string; loot: GuardLoot; witnessed?: boolean }
+  /** `witnessed` on a staff wing theft marks the outfit wanted. */
+  | { type: 'SAFE_CRACK'; playerId: PlayerId; witnessed?: boolean }
+  | { type: 'DESK_DRAWER_TAKE'; playerId: PlayerId; witnessed?: boolean }
+  | { type: 'STOCKROOM_TAKE'; playerId: PlayerId; choice: 'tickets' | 'disguise'; witnessed?: boolean }
+  | { type: 'EVIDENCE_TAKE'; playerId: PlayerId; witnessed?: boolean }
+  /** Security saw the player in a locked room without a job pass. */
+  | { type: 'TRESPASS_ALARM'; playerId: PlayerId }
   | { type: 'SECURITY_SHAKEDOWN_BEGIN'; playerId: PlayerId }
   | {
       type: 'SECURITY_SHAKEDOWN_RESOLVE';

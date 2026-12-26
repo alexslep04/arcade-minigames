@@ -129,6 +129,7 @@ import {
 import { applyLocker, createLocker } from './locker';
 import { applyScavenge, createPockets, generateScavenge } from './scavenge';
 import { spinSlots } from './slots';
+import { applyStaffWing, createSecurityState, isAlarmActive } from './staffWing';
 import type {
   Action,
   BlackjackHandState,
@@ -300,7 +301,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     scavenge,
     fence,
     purses,
-    security: { guardsLifted: [] },
+    security: createSecurityState(),
     dailyChallenge,
     upgrades: {
       ticket_printer: 0,
@@ -522,8 +523,8 @@ function returnEveryonesItems(players: GameState['players']): GameState['players
 }
 
 /**
- * Settles an open shakedown, then confiscates contraband. Returns each player
- * and what was taken from `playerId`.
+ * Settles an open shakedown, ends the trespass alarm, then confiscates
+ * contraband. Returns each player and what was taken from `playerId`.
  */
 function settleEveryone(
   players: GameState['players'],
@@ -533,7 +534,9 @@ function settleEveryone(
   let contraband: Contraband = { ...NO_CONTRABAND };
   for (const [id, player] of Object.entries(players)) {
     const result = confiscateAtShiftEnd(
-      player.crime.shakedownActive ? resolveShakedown(player, false) : player,
+      player.crime.shakedownActive
+        ? resolveShakedown(player, false, isAlarmActive(player))
+        : { ...player, crime: { ...player.crime, alarmOutfit: null } },
     );
     settled[id] = result.player;
     if (id === playerId) contraband = result.contraband;
@@ -632,6 +635,13 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
     case 'SECURITY_SHAKEDOWN_BEGIN':
     case 'SECURITY_SHAKEDOWN_RESOLVE':
       return applyCrime(state, action);
+
+    case 'SAFE_CRACK':
+    case 'DESK_DRAWER_TAKE':
+    case 'STOCKROOM_TAKE':
+    case 'EVIDENCE_TAKE':
+    case 'TRESPASS_ALARM':
+      return applyStaffWing(state, action, rng);
 
     case 'CABINET_TAMPER':
       return applyTamper(state, action);
@@ -1140,7 +1150,7 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
         scavenge,
         fence,
         purses,
-        security: { guardsLifted: [] },
+        security: createSecurityState(),
         dailyChallenge,
         teamArcadePlaysThisShift: 0,
         teamMachinePlaysThisShift: createEmptyMachineRecord(),

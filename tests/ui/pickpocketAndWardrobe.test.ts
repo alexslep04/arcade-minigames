@@ -314,7 +314,7 @@ it('the nearer of a guard and a customer is the target; a guard reads empty only
   const tail = choosePickpocketTarget(state, null, { id: 'guard_tail', distance: 1 });
   expect(tail?.empty).toBe(false);
   expect(pickpocketPrompt(tail!.distracted, tail!.empty)).toBe('[Hold E] Pickpocket');
-  const lifted = { ...state, security: { guardsLifted: ['guard_1'] } };
+  const lifted = { ...state, security: { ...state.security, guardsLifted: ['guard_1'] } };
   const empty = choosePickpocketTarget(lifted, null, guard)!;
   expect(empty.empty).toBe(true);
   // R23: a guard already tried says so, not the customer line.
@@ -331,7 +331,7 @@ it('the nearer of a guard and a customer is the target; a guard reads empty only
     .toEqual({ kind: 'customer', id: 'customer_0', distracted: true, empty: false });
   expect(choosePickpocketTarget(drained, { ...customer, distance: 0.8 }, guard))
     .toEqual({ kind: 'guard', id: 'guard_1', distracted: false, empty: false });
-  const both = { ...drained, security: { guardsLifted: ['guard_1'] } };
+  const both = { ...drained, security: { ...drained.security, guardsLifted: ['guard_1'] } };
   expect(choosePickpocketTarget(both, customer, guard)).toMatchObject({ kind: 'guard', empty: true });
   expect(choosePickpocketTarget(both, { ...customer, distance: 0.8 }, guard))
     .toMatchObject({ kind: 'customer', empty: true });

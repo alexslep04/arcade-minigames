@@ -12,6 +12,7 @@ import {
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { TOOL_IDS, toolsOut } from '../../src/sim/equipment';
 import { advanceShiftLoan } from '../../src/sim/loanShark';
+import { createSecurityState } from '../../src/sim/staffWing';
 import type { GameState, GuardLoot, PlayerState, ToolId } from '../../src/sim/types';
 import { withTool } from './testHelpers';
 
@@ -43,7 +44,7 @@ const pending = (s: GameState) => me(s).penalty.pendingNextShift;
 describe('Security Keycards', () => {
   it('a key is valid only in the shift it was lifted', () => {
     const start = createInitialState(() => 0.5);
-    expect(start.security).toEqual({ guardsLifted: [] });
+    expect(start.security).toEqual(createSecurityState());
     expect(me(start).pockets.securityKeys).toEqual([]);
     expect(me(start).locker.securityKeys).toEqual([]);
     expect(me(start).penalty).toEqual({ pendingNextShift: false, activeThisShift: false });
@@ -78,11 +79,11 @@ describe('Security Keycards', () => {
     expect(me(two).pockets.securityKeys).toEqual([{ shift: 1 }, { shift: 1 }]);
 
     const next = nextShift(clockOut(two));
-    expect(next.security).toEqual({ guardsLifted: [] });
+    expect(next.security).toEqual(createSecurityState());
     const again = lift(startShift(next), 'guard_0');
     expect(again.security.guardsLifted).toEqual(['guard_0']);
     expect(me(again).pockets.securityKeys).toEqual([{ shift: 2 }]);
-    expect(dispatch(again, { type: 'START_RUN' }, () => 0.5).security).toEqual({ guardsLifted: [] });
+    expect(dispatch(again, { type: 'START_RUN' }, () => 0.5).security).toEqual(createSecurityState());
   });
 
   it('a bust marks the outfit wanted, gives no keycard and spends the guard', () => {

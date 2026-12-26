@@ -106,6 +106,15 @@ export const CLAW_MACHINE_TICKET_COST = 150;
 export const CLAW_PLUSHIE_REFUND = 75;
 export const SHAKEDOWN_PASS_FEE_RATE = 0.10;
 export const SHAKEDOWN_FAIL_CUT_RATE = 0.50;
+/** V4 E5: what a failed shakedown takes while the trespass alarm is on. */
+export const SHAKEDOWN_ALARM_CUT_RATE = 1;
+/** Whole dollars in the manager's safe, once a shift. */
+export const SAFE_PAYOUT_DOLLARS = [15, 40] as const;
+export const STOCKROOM_TICKETS = 150;
+/** The hold on the desk drawer, the stockroom crates and the evidence locker. */
+export const WING_HOLD_SECONDS = 2;
+/** The hold breaks further than this from where it is done. */
+export const WING_HOLD_RANGE_M = 1.2;
 export const DAILY_CHALLENGE_REWARD_TICKETS = 200;
 export const DAILY_CHALLENGE_TARGET_MULTIPLIER = 1.5;
 

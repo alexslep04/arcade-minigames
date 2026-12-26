@@ -1,10 +1,11 @@
 import {
-  CUSTOMER_NPC_COUNT, GUARD_BAR_BUST_GAP_PERCENT, GUARD_BAR_ZONE_PERCENT, MACHINE_SCORE_PROFILES, SHAKEDOWN_FAIL_CUT_RATE,
-  SHAKEDOWN_PASS_FEE_RATE, UPGRADES,
+  CUSTOMER_NPC_COUNT, GUARD_BAR_BUST_GAP_PERCENT, GUARD_BAR_ZONE_PERCENT, MACHINE_SCORE_PROFILES,
+  SHAKEDOWN_ALARM_CUT_RATE, SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE, UPGRADES,
 } from './config';
 import { carriesContraband } from './contraband';
 import { returnAllTools } from './equipment';
 import { applyRecordScore, maxRunToMatch } from './records';
+import { isAlarmActive } from './staffWing';
 import { markWanted } from './wardrobe';
 import type { Action, CustomerPurse, GameState, GuardLoot, NpcPocket, PlayerState, PocketArea, Rng } from './types';
 
@@ -16,6 +17,7 @@ export function createCrimeState(): PlayerState['crime'] {
     stolenTickets: 0,
     arrestsThisShift: 0,
     shakedownActive: false,
+    alarmOutfit: null,
   };
 }
 
@@ -125,9 +127,13 @@ export function guardBarZones(stickyLevel: number): GuardBarZone[] {
   return widths.map(([loot, width]) => ({ end: end += width, loot }));
 }
 
-/** The corrupt guard's share of current cash, rounded down to a whole cent. */
-export function shakedownCutCents(cashCents: number, passed: boolean): number {
-  return Math.floor(cashCents * (passed ? SHAKEDOWN_PASS_FEE_RATE : SHAKEDOWN_FAIL_CUT_RATE));
+/**
+ * The corrupt guard's share of current cash, rounded down to a whole cent.
+ * A failure under the trespass alarm costs all of it; a pass, the usual fee.
+ */
+export function shakedownCutCents(cashCents: number, passed: boolean, alarm: boolean): number {
+  const failRate = alarm ? SHAKEDOWN_ALARM_CUT_RATE : SHAKEDOWN_FAIL_CUT_RATE;
+  return Math.floor(cashCents * (passed ? SHAKEDOWN_PASS_FEE_RATE : failRate));
 }
 
 /**
@@ -149,12 +155,13 @@ export function isShakedownPass(
   return toMatch === null ? score > record : score >= toMatch;
 }
 
-export function resolveShakedown(player: PlayerState, passed: boolean): PlayerState {
+/** `alarm`: the trespass alarm was on (`isAlarmActive`). Any resolve ends it. */
+export function resolveShakedown(player: PlayerState, passed: boolean, alarm: boolean): PlayerState {
   const { wardrobe } = player;
   return {
     ...player,
-    cashCents: player.cashCents - shakedownCutCents(player.cashCents, passed),
-    crime: { ...player.crime, shakedownActive: false },
+    cashCents: player.cashCents - shakedownCutCents(player.cashCents, passed, alarm),
+    crime: { ...player.crime, shakedownActive: false, alarmOutfit: null },
     wardrobe: {
       ...wardrobe,
       wantedOutfitsThisShift: wardrobe.wantedOutfitsThisShift.filter(id => id !== wardrobe.equipped),
@@ -170,7 +177,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
   const player = state.players[action.playerId];
   if (state.phase !== 'shift' || !player) return state;
   const { crime, wardrobe } = player;
-  let { tickets, cabinetRecords, purses } = state;
+  let { tickets, cabinetRecords, purses, security } = state;
   let next: PlayerState;
   if (action.type === 'SECURITY_SHAKEDOWN_RESOLVE') {
     if (!crime.shakedownActive) return state;
@@ -178,18 +185,31 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
     const maxRun = MACHINE_SCORE_PROFILES[state.machineSlotAssignment[slotIndex]]?.maxRun;
     const passed = isShakedownPass(cabinetRecords, slotIndex, baseTickets, action.forfeited, maxRun);
     if (passed) cabinetRecords = applyRecordScore(cabinetRecords, slotIndex, baseTickets);
-    next = resolveShakedown(player, passed);
+    next = resolveShakedown(player, passed, isAlarmActive(player));
   } else if (crime.shakedownActive) {
     return state;
   } else if (action.type === 'SECURITY_SHAKEDOWN_BEGIN') {
     if (!wardrobe.wantedOutfitsThisShift.includes(wardrobe.equipped)) return state;
-    tickets = Math.max(0, tickets - crime.stolenTickets);
+    // Loot already spent is gone: only what is still in hand can be taken.
+    const takenCents = Math.min(player.cashCents, crime.stolenCashCents);
+    const takenTickets = Math.min(tickets, crime.stolenTickets);
+    const { evidence } = security;
+    security = {
+      ...security,
+      evidence: {
+        cashCents: evidence.cashCents + takenCents,
+        tickets: evidence.tickets + takenTickets,
+        wallets: [...evidence.wallets, ...player.pockets.wallets],
+      },
+    };
+    tickets -= takenTickets;
     next = {
       ...player,
-      cashCents: Math.max(0, player.cashCents - crime.stolenCashCents),
+      cashCents: player.cashCents - takenCents,
       // Contraband tools go back to their spots with the rest.
       staff: returnAllTools(player.staff),
-      // Carried wallets and keycards are taken; plushies were won fairly, and radios are no contraband.
+      // Carried wallets go to the evidence locker and keycards are taken; plushies were won
+      // fairly, and radios are no contraband.
       pockets: { ...player.pockets, wallets: [], securityKeys: [] },
       penalty: carriesContraband(player) ? { ...player.penalty, pendingNextShift: true } : player.penalty,
       wardrobe: { ...wardrobe, clawPaid: false },
@@ -228,5 +248,8 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
       },
     };
   }
-  return { ...state, tickets, cabinetRecords, purses, players: { ...state.players, [action.playerId]: next } };
+  return {
+    ...state, tickets, cabinetRecords, purses, security,
+    players: { ...state.players, [action.playerId]: next },
+  };
 }
