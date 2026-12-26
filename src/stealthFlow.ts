@@ -98,7 +98,7 @@ export class HoldToAct {
 }
 
 /** Ruling R23, V4 E3: a guard already tried this shift, whatever the lift gave. */
-export const GUARD_LIFTED_PROMPT = 'You already tried him this shift';
+export const GUARD_LIFTED_PROMPT = 'You already tried this guard this shift';
 
 /**
  * Spec 3.5: an emptied customer stays the aimed target, but the prompt only
@@ -155,6 +155,9 @@ export function choosePickpocketTarget(
   return guard!.distance < customer!.distance ? g : c;
 }
 
+/** Ends the line for a theft someone saw, in place of its full stop. */
+export const SEEN_SUFFIX = '... but someone saw you! Security has your description.';
+
 /** Leads the shakedown toast when a bust on a guard started it. */
 export const GUARD_LIFT_BUSTED_TOAST = 'Busted lifting from a guard!';
 
@@ -168,12 +171,13 @@ export function guardLiftOutcome(
 ): { toast: string; wanted: boolean; shakedown: boolean } {
   if (loot === 'bust') return { toast: GUARD_LIFT_BUSTED_TOAST, wanted: true, shakedown: true };
   const lifted: Record<typeof loot, string> = {
-    keycard: 'Lifted a Security Keycard.',
-    radio: `Lifted a guard radio. Dez pays ${dollars(RADIO_PRICE_CENTS)} for it.`,
-    cash: `Lifted ${dollars(cashCents)} from the guard.`,
+    keycard: 'Lifted a Security Keycard',
+    radio: 'Lifted a guard radio',
+    cash: `Lifted ${dollars(cashCents)} from the guard`,
   };
-  const seen = witnessed ? ' ... but someone saw you! Security has your description.' : '';
-  return { toast: lifted[loot] + seen, wanted: witnessed, shakedown: false };
+  const price = loot === 'radio' ? ` Dez pays ${dollars(RADIO_PRICE_CENTS)} for it.` : '';
+  const toast = lifted[loot] + (witnessed ? SEEN_SUFFIX : `.${price}`);
+  return { toast, wanted: witnessed, shakedown: false };
 }
 
 export const INTRUDER_ALERT_TOAST = 'INTRUDER ALERT! Every guard is on the way.';

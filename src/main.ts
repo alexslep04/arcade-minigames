@@ -155,6 +155,7 @@ import {
   choosePickpocketTarget,
   pickpocketTargetEmpty,
   guardLiftOutcome,
+  SEEN_SUFFIX,
   lockedRoomTrespass,
   INTRUDER_ALERT_TOAST,
   lockedDoorAlarm,
@@ -406,7 +407,7 @@ export function settleSafe(result: SafeDialEnd, deps: {
   deps.sound.playWin();
   if (witnessed) {
     deps.alertGuards();
-    deps.toast(`${cracked}... but someone saw you! Security has your description.`, 4500);
+    deps.toast(`${cracked}${SEEN_SUFFIX}`, 4500);
   } else {
     deps.toast(`${cracked}.`, 3500);
   }
@@ -1254,7 +1255,7 @@ async function bootstrap(): Promise<void> {
     if (witnessed) {
       // The overlay's coin sound has just started; the sting follows it.
       sound.playLose(0.15);
-      hud.showToast(`Lifted ${loot}... but someone saw you! Security has your description.`, 4500);
+      hud.showToast(`Lifted ${loot}${SEEN_SUFFIX}`, 4500);
     } else {
       hud.showToast(`Lifted ${loot} without a trace.`, 3000);
     }

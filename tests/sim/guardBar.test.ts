@@ -12,7 +12,7 @@ import { guardBarZones, pickpocketMarkerSpeed } from '../../src/sim/crime';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { createSecurityState } from '../../src/sim/staffWing';
 import type { GameState, GuardLoot, PlayerState } from '../../src/sim/types';
-import { confiscationToast, GUARD_LIFT_BUSTED_TOAST, guardLiftOutcome } from '../../src/stealthFlow';
+import { confiscationToast, GUARD_LIFT_BUSTED_TOAST, guardLiftOutcome, SEEN_SUFFIX } from '../../src/stealthFlow';
 import { buildFenceView } from '../../src/ui/fenceModel';
 import { buildInventoryView, securityKeyLabel } from '../../src/ui/inventoryModel';
 import { InventoryModal } from '../../src/ui/inventoryModal';
@@ -264,14 +264,15 @@ describe('Security Keycard and radio copy', () => {
     expect(atShiftEnd(1)).toEqual(['Security confiscated 1 security keycard.']);
     expect(atShiftEnd(2)).toEqual(['Security confiscated 2 security keycards.']);
 
-    const SEEN = ' ... but someone saw you! Security has your description.';
-    for (const [loot, cents, toast] of [
-      ['keycard', 0, 'Lifted a Security Keycard.'],
-      ['radio', 0, 'Lifted a guard radio. Dez pays $8.00 for it.'],
-      ['cash', 700, 'Lifted $7.00 from the guard.'],
+    const SEEN = '... but someone saw you! Security has your description.';
+    expect(SEEN_SUFFIX).toBe(SEEN);
+    for (const [loot, cents, toast, seenToast] of [
+      ['keycard', 0, 'Lifted a Security Keycard.', `Lifted a Security Keycard${SEEN}`],
+      ['radio', 0, 'Lifted a guard radio. Dez pays $8.00 for it.', `Lifted a guard radio${SEEN}`],
+      ['cash', 700, 'Lifted $7.00 from the guard.', `Lifted $7.00 from the guard${SEEN}`],
     ] as const) {
       expect(guardLiftOutcome(loot, cents, false)).toEqual({ toast, wanted: false, shakedown: false });
-      expect(guardLiftOutcome(loot, cents, true)).toEqual({ toast: toast + SEEN, wanted: true, shakedown: false });
+      expect(guardLiftOutcome(loot, cents, true)).toEqual({ toast: seenToast, wanted: true, shakedown: false });
     }
     expect(GUARD_LIFT_BUSTED_TOAST).toBe('Busted lifting from a guard!');
     for (const witnessed of [false, true]) {

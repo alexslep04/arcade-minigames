@@ -318,7 +318,7 @@ it('the nearer of a guard and a customer is the target; a guard reads empty only
   const empty = choosePickpocketTarget(lifted, null, guard)!;
   expect(empty.empty).toBe(true);
   // R23: a guard already tried says so, not the customer line.
-  expect(GUARD_LIFTED_PROMPT).toBe('You already tried him this shift');
+  expect(GUARD_LIFTED_PROMPT).toBe('You already tried this guard this shift');
   expect(pickpocketPrompt(empty.distracted, empty.empty, empty.kind)).toBe(GUARD_LIFTED_PROMPT);
   expect(pickpocketPrompt(false, true, 'customer')).toBe('Their pockets are empty');
   expect(pickpocketPrompt(false, false, 'guard')).toBe('[Hold E] Pickpocket');
