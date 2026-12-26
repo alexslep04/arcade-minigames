@@ -2505,7 +2505,7 @@ body {
 .job-bonus { margin: 0; color: #ffdd63; }
 
 /* Cabinet panel: world-live, so a light scrim and a compact list off-centre */
-.cabinet-panel-overlay, .fence-overlay { background: #0508192e; place-items: center end; padding-right: 6vw; }
+.cabinet-panel-overlay, .fence-overlay, .safe-dial-overlay { background: #0508192e; place-items: center end; padding-right: 6vw; }
 .cabinet-panel { width: min(92vw, 360px); text-align: left; }
 .cabinet-panel > strong { font-size: 16px; text-align: center; }
 .stealth-panel .panel-entry { justify-content: flex-start; padding: 9px 12px; }
@@ -2528,6 +2528,59 @@ body {
 .stealth-panel .fence-tab[aria-selected='true'] { border-color: #56f4df; background: #56f4df33; font-weight: 700; }
 /* Repair wiring puzzle */
 .wiring-canvas { width: 100%; height: auto; border-radius: 12px; cursor: pointer; }
+/* Safe dial: world-live too. Everything on the ring is a full-height strip or disc turned about its centre. */
+.safe-dial-panel { width: min(92vw, 330px); justify-items: center; overflow: hidden; }
+.safe-timer { width: 100%; height: 8px; overflow: hidden; border-radius: 999px; background: #ffffff22; }
+.safe-time-left { height: 100%; background: #56f4df; transform-origin: left; }
+.safe-dial {
+  position: relative;
+  width: min(100%, 260px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(#0b1026 58%, #2a3355 59%);
+  box-shadow: 0 0 0 3px #7f8bb3;
+}
+.safe-dial.is-locked { box-shadow: 0 0 0 3px #ff5470; opacity: 0.6; }
+.safe-window {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from calc(var(--window) / -2), #ffdd63 var(--window), transparent 0);
+  mask: radial-gradient(closest-side, transparent 82%, black 83%);
+}
+.safe-tick { position: absolute; inset: 0 calc(50% - 10px); color: #dae2ff; font: 700 11px/1 system-ui; padding-top: 14px; }
+.safe-tick::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: calc(50% - 0.5px);
+  width: 1px;
+  height: 6px;
+  background: #dae2ff99;
+}
+.safe-tick--ten::before { height: 10px; background: white; }
+.safe-pointer { position: absolute; inset: 0 calc(50% - 2px); will-change: transform; }
+.safe-pointer::before {
+  content: '';
+  display: block;
+  height: 40%;
+  border-radius: 4px;
+  background: #ff5470;
+  box-shadow: 0 0 8px #ff5470;
+}
+.safe-target {
+  position: absolute;
+  inset: 36%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #192442;
+  color: #ffdd63;
+  font: 700 32px/1 system-ui;
+}
+.safe-lamps { display: flex; gap: 14px; }
+.safe-lamp { width: 16px; height: 16px; border: 1px solid #ffffff66; border-radius: 50%; background: #2a3355; }
+.safe-lamp.is-lit { background: #7df29a; box-shadow: 0 0 10px #7df29a; }
 .hud-jobs {
   width: fit-content;
   padding: 4px 11px;

@@ -497,7 +497,7 @@ describe('workers in the arcade (V4D)', () => {
       walking: true, minigame: true, blackjack: true, roulette: true, baccarat: true, high_low_dice: true, slots: true,
       money_wheel: true, casino_war: true, plinko: true, three_card_monte: true, scratch_off: true,
       shop: true, bar: true, loan_shark: true, claw_machine: true, pickpocket: true, wardrobe: true, shakedown: true,
-      inventory: true, locker: true, job_board: true, cabinet_panel: true, fence: true, wiring: true, report: true,
+      inventory: true, locker: true, job_board: true, cabinet_panel: true, fence: true, wiring: true, safe: true, report: true,
     };
     for (const mode of Object.keys(live) as Mode[]) {
       expect(workersLive('shift', mode), mode).toBe(live[mode]);

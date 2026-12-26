@@ -128,6 +128,7 @@ import {
 } from './ui/keybinds';
 import { buffChips } from './ui/buffChips';
 import { PauseMenuModal } from './ui/pauseMenu';
+import { SafeDial, type SafeDialEnd } from './ui/safeDial';
 import { ShiftReportModal } from './ui/shiftReport';
 import { heldItemHint } from './ui/toolbarModel';
 import { UpgradeShopModal } from './ui/upgradeShop';
@@ -272,10 +273,11 @@ type StealthMode =
   | 'job_board'
   | 'cabinet_panel'
   | 'fence'
+  | 'safe'
   | 'wiring';
 
 /** Modes the guards keep moving in: a catch closes the overlay ones first. */
-const GUARD_LIVE_MODES: ReadonlySet<AppMode> = new Set<AppMode>(['walking', 'cabinet_panel', 'fence']);
+export const GUARD_LIVE_MODES: ReadonlySet<AppMode> = new Set<AppMode>(['walking', 'cabinet_panel', 'fence', 'safe']);
 
 /** Modes in which the player is sitting at, or standing at, a casino seat spot. */
 const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
@@ -377,6 +379,37 @@ export function buySoda(machine: number, deps: {
   }
   deps.sound.playCoinInsert();
   deps.toast(sodaSaleToast(bought.soda), 3500);
+}
+
+/** V4 E5: what a finished safe dial does. Only an opened safe pays; a cancel is silent. */
+export function settleSafe(result: SafeDialEnd, deps: {
+  getState(): GameState;
+  applyAction(action: Action): GameState;
+  toast(message: string, durationMs?: number): void;
+  sound: Pick<SoundManager, 'playWin' | 'playLose'>;
+  /** Security or a bystander sees the player now. */
+  witnessed(): boolean;
+  alertGuards(): void;
+}): void {
+  if (result === 'cancel') return;
+  if (result === 'timeout') {
+    deps.sound.playLose();
+    deps.toast('The safe stayed shut.', 3000);
+    return;
+  }
+  const before = deps.getState();
+  const witnessed = deps.witnessed();
+  const after = deps.applyAction({ type: 'SAFE_CRACK', playerId: LOCAL_PLAYER_ID, witnessed });
+  if (after === before) return;
+  const paid = after.players[LOCAL_PLAYER_ID].cashCents - before.players[LOCAL_PLAYER_ID].cashCents;
+  const cracked = `Safe cracked! +${dollars(paid)} (stolen)`;
+  deps.sound.playWin();
+  if (witnessed) {
+    deps.alertGuards();
+    deps.toast(`${cracked}... but someone saw you! Security has your description.`, 4500);
+  } else {
+    deps.toast(`${cracked}.`, 3500);
+  }
 }
 
 /**
@@ -1340,7 +1373,7 @@ async function bootstrap(): Promise<void> {
 
   /**
    * V4 E4: stepping into a locked room he may not enter (ruling R21), or being seen in one
-   * without a job pass, sounds the alarm. `live`: guards run this frame (a shift, walking).
+   * without a job pass, sounds the alarm. `live`: guards run this frame (a shift, in a live mode).
    */
   const checkLockedRooms = (live: boolean): void => {
     if (!world) return;
@@ -1364,7 +1397,7 @@ async function bootstrap(): Promise<void> {
   };
 
   /**
-   * Guards run only while walking a shift, at the cabinet panel or in Dez's window;
+   * Guards run only while walking a shift, at the cabinet panel, in Dez's window or at the safe;
    * other overlays and modals pause them.
    */
   const guardsLive = (): boolean => !!guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift';
@@ -1569,6 +1602,43 @@ async function bootstrap(): Promise<void> {
         sound,
       }, () => finish(null)),
       () => {},
+    );
+  };
+
+  const safeDial = new SafeDial(minigameContainer, sound, () => keyBindings);
+
+  /** V4 E5: the manager's safe (world-live: a guard can walk in on it). */
+  const openSafe = (): void => {
+    if (mode !== 'walking' || state.phase !== 'shift' || escort || state.security.safeCracked) return;
+    sound.playUiClick();
+    openStealth<SafeDialEnd>(
+      'safe',
+      'cancel',
+      (finish) => ({
+        mount: () => safeDial.open(Math.random, finish),
+        update: (dt) => safeDial.update(dt),
+        handleEscape: () => safeDial.handleEscape(),
+        unmount: () => safeDial.close(),
+      }),
+      (result, forced) => {
+        if (forced) return;
+        // The key may still be down from the last press: it must not start a hold.
+        pickpocketHold.cancel();
+        clearPanelInput();
+        settleSafe(result, {
+          getState: () => state,
+          applyAction,
+          toast: (message, durationMs) => hud.showToast(message, durationMs),
+          sound,
+          witnessed: () => {
+            const eye = world?.getCamera().position.clone();
+            return !!eye && (securitySees(eye) || findBystanderWitness(eye) !== null);
+          },
+          alertGuards: () => {
+            if (world) alertGuards(world.getCamera().position.clone());
+          },
+        });
+      },
     );
   };
 
@@ -1847,7 +1917,7 @@ async function bootstrap(): Promise<void> {
 
   /** `guardLift`: a bust lifting from this guard started it, and the toast says so first. */
   const startShakedown = (guardId: string, guardLift = false): void => {
-    // A catch closes an open cabinet panel or Dez's window first, settling nothing.
+    // A catch closes an open cabinet panel, Dez's window or the safe dial first, settling nothing.
     if (GUARD_LIVE_MODES.has(mode) && stealth?.mode === mode) {
       forfeitStealth();
       setMode('walking');
@@ -2630,6 +2700,11 @@ async function bootstrap(): Promise<void> {
       if (panelMenu.handleKey(event.code)) event.preventDefault();
       return;
     }
+    // The safe dial owns the interact key; the others wait until it is closed.
+    if (mode === 'safe') {
+      if (safeDial.handleKey(event.code)) event.preventDefault();
+      return;
+    }
 
     if (matchesAction(keyBindings, 'inventory', event.code)) {
       // No outfit changes while Security walks you to the machine.
@@ -2701,7 +2776,11 @@ async function bootstrap(): Promise<void> {
     // A customer holds this casino seat: the player can never take it.
     if (seatOccupancy.takenIds().has(hitId)) return;
 
-    // V4E: nothing to do yet at the staff wing's props and the evidence locker.
+    if (hitId === 'office_safe') {
+      openSafe();
+      return;
+    }
+    // V4E: nothing to do yet at the staff wing's other props and the evidence locker.
     if (isWingPropId(hitId)) return;
 
     // Job props and supplies, a full set of glasses for the bartender, and restocking a Fizz-O-Matic.
