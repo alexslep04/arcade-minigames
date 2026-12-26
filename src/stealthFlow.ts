@@ -380,6 +380,9 @@ export function shakedownResultLine(passed: boolean, alarm: boolean): string {
   return alarm ? 'Guard: "Weak. All your cash, thanks."' : 'Guard: "Weak. Half your wallet, thanks."';
 }
 
+/** V5A A6: follows the result line when the guard who caught you becomes your follower. */
+export const FOLLOWED_TOAST = 'The guard is sticking with you until the shift ends.';
+
 /** A real miss vs backing out (Esc / Forfeit button); both keep the paid tickets. */
 export function clawNoPrizeMessage(forfeited: boolean): string {
   return forfeited

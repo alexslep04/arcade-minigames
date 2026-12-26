@@ -63,13 +63,13 @@ export const guardCount = (shift: number): number => shift >= 5 ? 5 : 4;
  */
 const GUARD_START_SPACING_M = 8;
 /**
- * The tail keeps this far behind a penalised player (V3C2 §3.4): beyond the
+ * The tail keeps this far behind the player (V3C2 §3.4): beyond the
  * far end he closes in, under the near end he stands.
  */
 export const TAIL_DISTANCE_M = [3, 6] as const;
 /** Closing in, the tail stops this close (outside any doorway). */
 const TAIL_STOP_M = 4.5;
-/** The tail's id; he is the extra guard of a penalty shift. */
+/** The id of a penalty shift's extra guard, its tail from the start. */
 export const TAIL_GUARD_ID = 'guard_tail';
 /** A guard sent to the desk who has not sat down by then gives up and patrols. */
 const VISIT_WALK_LIMIT_SECONDS = 60;
@@ -141,7 +141,8 @@ interface Guard extends WaypointXZ {
   /**
    * `escorting`: walking a caught player to a shakedown cabinet (spec 3.7).
    * `visiting`: walking to the security room desk; `monitoring`: seated at it.
-   * `tailing`: the penalty shift's extra guard, following the player.
+   * `tailing`: following the player until the shift ends, as a penalty shift's extra guard or
+   * the one who caught them (`followPlayer`).
    */
   mode: 'patrolling' | 'pursuing' | 'investigating' | 'escorting' | 'visiting' | 'monitoring' | 'tailing';
   /** Where he is going after the player; in an area search, the point he is at or walking to. */
@@ -216,6 +217,8 @@ export class SecurityGuardManager {
   private catchHold = 0;
   /** The guard escorting a caught player, if any. */
   private escortId: string | null = null;
+  /** The one guard whose duty is to follow the player instead of patrolling, if any. */
+  private tailId: string | null = null;
   /** The escort holds the player where he is, and doesn't lead them off yet. */
   private escortHolds = false;
   /** pathDistance's graph distances from its last `from`; dropped every update and reset. */
@@ -272,6 +275,7 @@ export class SecurityGuardManager {
     this.releaseCatches();
     this.escortId = null;
     this.escortHolds = false;
+    this.tailId = opts.tail ? TAIL_GUARD_ID : null;
     this.distanceCache = null;
     this.visits.reset();
     this.visitorId = null;
@@ -489,6 +493,19 @@ export class SecurityGuardManager {
     }
   }
 
+  /**
+   * V5A A6: the guard who caught the player follows them from now until `reset`, as a penalty
+   * shift's tail does; one still escorting them, from the escort's end. A desk visit of his is over.
+   * False, changing nothing, when somebody follows them already or there is no such guard.
+   */
+  followPlayer(guardId: string): boolean {
+    const g = this.guards.find(guard => guard.id === guardId);
+    if (!g || this.tailId !== null) return false;
+    this.tailId = guardId;
+    if (g.mode !== 'escorting') this.resumePatrol(g);
+    return true;
+  }
+
   getEscortGuard(): Readonly<Guard> | null {
     return this.escortId === null ? null : this.guards.find(g => g.id === this.escortId) ?? null;
   }
@@ -524,7 +541,7 @@ export class SecurityGuardManager {
 
   /** Back to the guard's own duty: patrol, or following the player for the tail. */
   private resumePatrol(g: Guard): void {
-    g.mode = g.id === TAIL_GUARD_ID ? 'tailing' : 'patrolling';
+    g.mode = g.id === this.tailId ? 'tailing' : 'patrolling';
     g.closing = false;
     g.lastKnownPlayerPos = null;
     g.areaSearch = null;

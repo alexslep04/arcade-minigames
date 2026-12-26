@@ -47,6 +47,7 @@ import {
   lockedDoorAlarm,
   lockedRoomTrespass,
   shakedownResultLine,
+  FOLLOWED_TOAST,
 } from '../../src/stealthFlow';
 import { LOCAL_PLAYER_ID, MACHINE_SCORE_PROFILES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
@@ -713,6 +714,10 @@ describe('shakedownResultLine', () => {
     for (const alarm of [false, true]) {
       expect(shakedownResultLine(true, alarm)).toBe('Guard: "Nice score, kid. Processing fee."');
     }
+  });
+
+  it('V5A: the result goes on to say that the guard follows', () => {
+    expect(FOLLOWED_TOAST).toBe('The guard is sticking with you until the shift ends.');
   });
 
   it('says what the sim takes, with the alarm read before the resolve ends it', () => {

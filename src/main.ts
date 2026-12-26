@@ -167,6 +167,7 @@ import {
   type PickpocketTarget,
   shakedownBannerText,
   shakedownResultLine,
+  FOLLOWED_TOAST,
   stallChangeOutcome,
   startEscortWalk,
   stepEscortWalk,
@@ -1957,10 +1958,12 @@ async function bootstrap(): Promise<void> {
   };
 
   /**
-   * Dispatches the shakedown resolve (while the shift runs) and, unless
-   * `toast` is false, reports the cut. `lead` prefixes the guard's line.
+   * Dispatches the shakedown resolve (while the shift runs), has the guard who caught the
+   * player follow them from here on, passed or not (unless the shift or run is ending), and,
+   * unless `toast` is false, reports the cut. `lead` prefixes the guard's line. Call it before `guards.endEscort()`.
    */
   const settleShakedown = (
+    guardId: string,
     slotIndex: number,
     baseTickets: number,
     forfeited: boolean,
@@ -1980,26 +1983,28 @@ async function bootstrap(): Promise<void> {
       baseTickets,
       forfeited,
     });
+    const followed = !forfeitingEscort && (guards?.followPlayer(guardId) ?? false);
     if (!toast) return;
     const cashAfter = state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
     const cut = `(−$${((cashBefore - cashAfter) / 100).toFixed(2)})`;
     if (passed) sound.playWin();
     else sound.playLose();
-    hud.showToast(`${lead}${shakedownResultLine(passed, alarm)} ${cut}`, 5000);
+    hud.showToast(`${lead}${shakedownResultLine(passed, alarm)} ${cut}${followed ? ` ${FOLLOWED_TOAST}` : ''}`, 5000);
   };
 
   /**
    * Ends the escort exactly once: settles the shakedown, then returns every
-   * guard to patrol and frees a held player. A forced end (timer, shift end, restart) is silent;
+   * guard to his duty and frees a held player. A forced end (timer, shift end, restart) is silent;
    * `lead` explains a flight or timeout.
    */
   const resolveEscort = (result: MinigameResult, forced: boolean, lead?: string): void => {
     if (!escort) return;
-    const { phase } = escort;
+    const { guardId, phase } = escort;
     const slotIndex = escort.phase === 'held' ? -1 : escort.slotIndex;
     escort = null;
     world?.setMovementHeld(false);
     settleShakedown(
+      guardId,
       slotIndex,
       result.baseTickets,
       forced || !result.completedNaturally,
@@ -2012,6 +2017,8 @@ async function bootstrap(): Promise<void> {
     if (phase !== 'playing') guards?.holdCatches();
   };
 
+  /** The bell or a restart is ending the escort (`forfeitEscort` is running), so nobody is left to follow. */
+  let forfeitingEscort = false;
   /** Lead for a forced end of a playing escort, set only inside forfeitEscort. */
   let escortForfeitLead: string | undefined;
 
@@ -2022,12 +2029,14 @@ async function bootstrap(): Promise<void> {
   const forfeitEscort = (lead?: string): void => {
     if (!escort) return;
     escortForfeitLead = lead;
+    forfeitingEscort = true;
     try {
       // A playing escort settles through its overlay, exactly once.
       if (escort.phase === 'playing' && stealth?.mode === 'shakedown') stealth.forfeit();
       resolveEscort({ baseTickets: 0, completedNaturally: false }, true, lead);
     } finally {
       escortForfeitLead = undefined;
+      forfeitingEscort = false;
     }
   };
 
@@ -2103,7 +2112,7 @@ async function bootstrap(): Promise<void> {
     const anchor = anchors.find((a) => a.slotId === slotId);
     if (!slotId || !anchor) {
       // Nowhere to play: an immediate fail, never a stuck escort.
-      settleShakedown(-1, 0, true, true);
+      settleShakedown(guardId, -1, 0, true, true);
       guards.endEscort();
       guards.clearPursuit();
       guards.holdCatches();

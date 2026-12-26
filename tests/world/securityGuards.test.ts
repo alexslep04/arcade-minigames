@@ -1712,6 +1712,178 @@ describe('V3C2 desk visits, guard keys and the tail (Task 11)', () => {
   });
 });
 
+describe('V5A the guard who caught the player follows them', () => {
+  /** A straight 40 m aisle, the guards parked far off but for guard_1 at z 0. */
+  async function caughtBy1(opts: { tail?: boolean } = {}) {
+    const { guards, caught } = await setupGraph([
+      { x: 0, z: 0, neighbors: [1] },
+      { x: 0, z: 40, neighbors: [0] },
+    ]);
+    guards.reset(1, opts);
+    guards.getAgents().forEach((g, i) => Object.assign(g, { x: 1000 + i * 10, z: -1000 }));
+    const follower = guards.getAgents().find(g => g.id === 'guard_1')!;
+    Object.assign(follower, { x: 0, z: 0, yaw: 0 });
+    return { guards, caught, follower };
+  }
+  const modes = (guards: SecurityGuardManager) =>
+    Object.fromEntries(guards.getAgents().map(g => [g.id, g.mode]));
+  const tailing = (guards: SecurityGuardManager) =>
+    guards.getAgents().filter(g => g.mode === 'tailing').map(g => g.id);
+
+  it('he tails them after the escort, and the others patrol', async () => {
+    const { guards } = await caughtBy1();
+    guards.beginEscort('guard_1');
+    expect(guards.followPlayer('guard_1')).toBe(true);
+    expect(guards.getEscortGuard()?.id).toBe('guard_1'); // the escort is still his until it ends
+    expect(modes(guards)).toMatchObject({ guard_1: 'escorting' });
+    guards.endEscort();
+    expect(modes(guards)).toEqual({
+      guard_0: 'patrolling', guard_1: 'tailing', guard_2: 'patrolling', guard_3: 'patrolling',
+    });
+  });
+
+  it('a catch settled with no escort is followed too', async () => {
+    const { guards, caught, follower } = await caughtBy1();
+    for (let i = 0; i < 40 && !caught.mock.calls.length; i++) guards.update(.1, eye(3), true);
+    expect(caught).toHaveBeenCalledExactlyOnceWith('guard_1');
+    // As main.ts settles it: nowhere to play.
+    expect(guards.followPlayer('guard_1')).toBe(true);
+    guards.endEscort();
+    guards.clearPursuit();
+    guards.holdCatches();
+    expect(follower.mode).toBe('tailing');
+    expect(tailing(guards)).toEqual(['guard_1']);
+  });
+
+  it('keeps to the tail distance from wherever the escort ended', async () => {
+    const { guards, follower } = await caughtBy1();
+    guards.beginEscort('guard_1');
+    let z = 5;
+    for (let i = 0; i < 40; i++) guards.update(.05, eye(z), false);
+    expect(Math.abs(follower.z - z)).toBeCloseTo(ESCORT_FOLLOW_DISTANCE_M, 6);
+    guards.followPlayer('guard_1');
+    guards.endEscort();
+    // He stands while they are near, then never lets them more than 6 m ahead.
+    const { z: stood } = follower;
+    guards.update(.05, eye(z), false);
+    expect(follower.z).toBe(stood);
+    for (let i = 0; i < 100; i++) {
+      z += 4.8 * .05;
+      guards.update(.05, eye(z), false);
+      expect(z - follower.z).toBeLessThanOrEqual(6 + 1e-9);
+    }
+    for (let i = 0; i < 40; i++) guards.update(.05, eye(z), false);
+    expect(z - follower.z).toBeGreaterThanOrEqual(TAIL_DISTANCE_M[0]);
+    expect(z - follower.z).toBeLessThanOrEqual(TAIL_DISTANCE_M[1]);
+  });
+
+  it('there is only ever one follower, the first', async () => {
+    const { guards } = await caughtBy1();
+    expect(guards.followPlayer('guard_9')).toBe(false); // nobody by that name, so the place is still free
+    expect(guards.followPlayer('guard_1')).toBe(true);
+    // A second catch, by another guard and then by the follower himself.
+    for (const id of ['guard_2', 'guard_1']) {
+      guards.beginEscort(id);
+      expect(guards.followPlayer(id)).toBe(false);
+      guards.endEscort();
+      expect(tailing(guards)).toEqual(['guard_1']);
+    }
+  });
+
+  it('on a penalty shift the tail stays the only follower', async () => {
+    const { guards } = await caughtBy1({ tail: true });
+    for (const id of ['guard_1', TAIL_GUARD_ID]) {
+      guards.beginEscort(id);
+      expect(guards.followPlayer(id)).toBe(false);
+      guards.endEscort();
+      expect(tailing(guards)).toEqual([TAIL_GUARD_ID]);
+    }
+  });
+
+  it('after chasing the player he goes back to following', async () => {
+    const { guards, follower } = await caughtBy1();
+    guards.followPlayer('guard_1');
+    guards.update(.05, eye(10), true);
+    expect(follower.mode).toBe('pursuing');
+    guards.clearPursuit();
+    expect(follower.mode).toBe('tailing');
+    // Nor does losing them, or a report that comes to nothing, end it.
+    guards.alert({ x: 0, z: 5 });
+    expect(follower.mode).toBe('investigating');
+    for (let i = 0; i < 200; i++) guards.update(.05, HIDDEN, false);
+    expect(follower.mode).toBe('tailing');
+  });
+
+  it('beside a player whose outfit was cleared he starts no catch, until they are wanted again', async () => {
+    const { guards, caught, follower } = await caughtBy1();
+    for (let i = 0; i < 40 && !caught.mock.calls.length; i++) guards.update(.1, eye(3), true);
+    guards.beginEscort('guard_1');
+    guards.followPlayer('guard_1');
+    guards.endEscort();
+    guards.clearPursuit();
+    const near = eye(follower.z + 1); // in his sight and his reach, with no hold on catches
+    expect(guards.catchesHeld()).toBe(false);
+    for (let i = 0; i < 100; i++) {
+      guards.update(.05, near, false);
+      expect(follower.mode).toBe('tailing');
+    }
+    expect(caught).toHaveBeenCalledTimes(1);
+    guards.update(.05, near, true);
+    expect(caught.mock.calls).toEqual([['guard_1'], ['guard_1']]);
+  });
+
+  it('the follower is never sent to the monitors, nor to a camera sighting', async () => {
+    const { guards, follower } = await caughtBy1();
+    guards.setSecurityDesk({ x: 0, z: 20, yaw: 0 });
+    guards.followPlayer('guard_1');
+    // The others stand farther from the desk, so he would be the one sent.
+    guards.getAgents().filter(g => g !== follower).forEach(g => Object.assign(g, { x: 0, z: 39 }));
+    const visitors = new Set<string>();
+    for (let t = 0; t < 240; t += .25) {
+      guards.update(.25, eye(16), false);
+      for (const g of guards.getAgents()) if (g.mode === 'visiting' || g.mode === 'monitoring') visitors.add(g.id);
+      expect(follower.mode).toBe('tailing');
+    }
+    expect(visitors.size).toBeGreaterThan(0);
+    expect(visitors.has('guard_1')).toBe(false);
+    expect(guards.investigateAt(follower, 9)).not.toContain('guard_1');
+  });
+
+  it.each([['on his way to the desk', 'visiting'], ['at the monitors', 'monitoring']] as const)(
+    'caught by a guard %s with nowhere to play, he leaves it to follow, and the desk is free again',
+    async (_where, mode) => {
+      const { guards } = await caughtBy1();
+      guards.setSecurityDesk({ x: 0, z: 20, yaw: 0 });
+      guards.getAgents().forEach((g, i) => Object.assign(g, { x: 0, z: i }));
+      const visitor = () => guards.getAgents().find(g => g.mode === mode);
+      for (let t = 0; t < 120 && !visitor(); t += .1) guards.update(.1, eye(-50), false);
+      const { id } = visitor()!;
+      expect(guards.followPlayer(id)).toBe(true);
+      guards.endEscort();
+      guards.clearPursuit();
+      expect(tailing(guards)).toEqual([id]);
+      expect(guards.isMonitoring()).toBe(false);
+      const next = () => guards.getAgents().find(g => g.mode === 'visiting');
+      for (let t = 0; t < 120 && !next(); t += .1) guards.update(.1, eye(-50), false);
+      expect(next()).toBeDefined();
+      expect(tailing(guards)).toEqual([id]);
+    });
+
+  it('a new shift frees him, and the next catch brings a follower again', async () => {
+    const { guards } = await caughtBy1();
+    guards.followPlayer('guard_1');
+    guards.reset(4);
+    expect(guards.getAgents().every(g => g.mode === 'patrolling')).toBe(true);
+    guards.beginEscort('guard_1');
+    guards.endEscort();
+    expect(tailing(guards)).toEqual([]);
+    expect(guards.followPlayer('guard_2')).toBe(true);
+    // A penalty shift's tail takes over from him.
+    guards.reset(5, { tail: true });
+    expect(tailing(guards)).toEqual([TAIL_GUARD_ID]);
+  });
+});
+
 it('V4D: getBodies tells the crowd where each guard walks, and when he stands', async () => {
   const { guards, guard } = await setup();
   parkOthers(guards);
