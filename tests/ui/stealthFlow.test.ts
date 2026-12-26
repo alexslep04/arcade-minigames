@@ -207,6 +207,8 @@ describe('escort rules', () => {
   it('copy helpers', () => {
     expect(escortObjectiveText('Snake')).toBe('Walk to Snake — Security is watching');
     expect(escortCabinetPrompt(74)).toBe("[E] Play for Security — Beat Today's Best 74");
+    expect(escortCabinetPrompt(89, 90)).toBe("[E] Play for Security — Beat Today's Best 89");
+    expect(escortCabinetPrompt(90, 90)).toBe("[E] Play for Security — Match Today's Best 90");
     expect(escortBlockedToast()).toBe('Security is watching — get to the machine.');
   });
 
@@ -228,6 +230,15 @@ describe('shakedownBannerText', () => {
   it('states the record to beat, the game and the stake', () => {
     expect(shakedownBannerText('Snake', 74)).toBe(
       "SECURITY SHAKEDOWN: Beat today's best of 74 on Snake — or lose half your wallet.",
+    );
+  });
+
+  it('asks for a match once the record is the most the game can pay', () => {
+    expect(shakedownBannerText('Skee-Roll', 90, 90)).toBe(
+      "SECURITY SHAKEDOWN: Match today's best of 90 on Skee-Roll — or lose half your wallet.",
+    );
+    expect(shakedownBannerText('Skee-Roll', 89, 90)).toBe(
+      "SECURITY SHAKEDOWN: Beat today's best of 89 on Skee-Roll — or lose half your wallet.",
     );
   });
 });

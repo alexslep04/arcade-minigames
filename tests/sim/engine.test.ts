@@ -21,9 +21,12 @@ import {
   ALL_MACHINE_IDS,
   LOCAL_PLAYER_ID,
   SHIFT_DURATION_SECONDS,
-  EXTRA_CABINET_SLOTS,
+  LIQUID_LUCK_TICKET_MULTIPLIER,
+  LUCKY_LIME_TICKET_MULTIPLIER,
+  MACHINE_SCORE_PROFILES,
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../../src/sim/config';
+import { challengeTargetFor, createCabinetRecords } from '../../src/sim/records';
 import type { Action, EventId, GameState, MachineId, SodaId } from '../../src/sim/types';
 
 function withState(overrides: Partial<GameState>): GameState {
@@ -55,11 +58,16 @@ function makeAllMachinesPlayed(count = 1): Record<MachineId, number> {
     pinball_blitz: count,
     air_hockey: count,
     centipede_zap: count,
+    skee_roll: count,
+    hoop_shot: count,
+    neon_drift: count,
+    wire_runner: count,
   };
 }
 
-/** 48 slots: every game twice, plus one extra copy of eight distinct games. Returns those eight. */
-function expectSlotAssignment(assignment: readonly MachineId[]): MachineId[] {
+/** 48 slots: every game exactly twice. */
+function expectSlotAssignment(assignment: readonly MachineId[]): void {
+  expect(TOTAL_ARCADE_CABINET_SLOTS).toBe(48);
   expect(assignment).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
   const counts = new Map<MachineId, number>();
   for (const id of assignment) {
@@ -67,12 +75,8 @@ function expectSlotAssignment(assignment: readonly MachineId[]): MachineId[] {
   }
   expect(counts.size).toBe(ALL_MACHINE_IDS.length);
   for (const id of ALL_MACHINE_IDS) {
-    expect(counts.get(id)).toBeGreaterThanOrEqual(2);
-    expect(counts.get(id)).toBeLessThanOrEqual(3);
+    expect(counts.get(id), id).toBe(2);
   }
-  const extras = ALL_MACHINE_IDS.filter((id) => counts.get(id) === 3);
-  expect(extras).toHaveLength(EXTRA_CABINET_SLOTS);
-  return extras;
 }
 
 describe('sim rounding helpers', () => {
@@ -233,7 +237,7 @@ describe('sim stacked events', () => {
 });
 
 describe('sim engine initial state & START_RUN', () => {
-  it('creates Shift 1 pre_shift state with empty stacked events, roulette/slots/baccarat/dice state, and 20-machine / 48-slot counters', () => {
+  it('creates Shift 1 pre_shift state with empty stacked events, roulette/slots/baccarat/dice state, and 24-machine / 48-slot counters', () => {
     const state = createInitialState();
     expect(state.phase).toBe('pre_shift');
     expect(state.shift).toBe(1);
@@ -244,7 +248,7 @@ describe('sim engine initial state & START_RUN', () => {
     expect(state.activeEvents).toEqual([]);
     expect(state.lastEvents).toEqual([]);
     expect(state.jackpotMachineId).toBeNull();
-    expect(ALL_MACHINE_IDS).toHaveLength(20);
+    expect(ALL_MACHINE_IDS).toHaveLength(24);
     expect(Object.keys(state.teamMachinePlaysThisShift)).toEqual([...ALL_MACHINE_IDS]);
     expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
     expect(state.players[LOCAL_PLAYER_ID].activeMachine).toBeNull();
@@ -274,23 +278,34 @@ describe('sim engine initial state & START_RUN', () => {
     expect(state.lastReport).toBeNull();
   });
 
-  it('createShuffledMachineSlotAssignment / shuffleMachineSlots returns a deterministic 48-slot permutation with 2 of every MachineId plus 8 distinct extras', () => {
+  it('createShuffledMachineSlotAssignment / shuffleMachineSlots returns a deterministic 48-slot permutation with 2 of every MachineId', () => {
     const first = createShuffledMachineSlotAssignment(() => 0);
     const second = shuffleMachineSlots(() => 0);
     expect(first).toEqual(second);
     expectSlotAssignment(first);
-    expect(first).not.toEqual([...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS.slice(0, EXTRA_CABINET_SLOTS)]);
+    expect(first).not.toEqual([...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS]);
   });
 
-  it('draws the extra games from the injected rng: seeds differ in extras, the same seed reproduces', () => {
+  // The count every later seeded roll depends on: 8 discarded draws, then 47 shuffle swaps.
+  it('the slot assignment draws exactly 55 values', () => {
+    for (const value of [0, 0.5, 0.999999]) {
+      let draws = 0;
+      createShuffledMachineSlotAssignment(() => {
+        draws += 1;
+        return value;
+      });
+      expect(draws).toBe(55);
+    }
+  });
+
+  it('the same seed reproduces the assignment and different seeds differ', () => {
     const seeded = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-    expect(createShuffledMachineSlotAssignment(seeded(7))).toEqual(
-      createShuffledMachineSlotAssignment(seeded(7)),
-    );
-    const low = expectSlotAssignment(createShuffledMachineSlotAssignment(() => 0));
-    const high = expectSlotAssignment(createShuffledMachineSlotAssignment(() => 0.999999));
-    expect(low).toEqual(ALL_MACHINE_IDS.slice(0, EXTRA_CABINET_SLOTS));
-    expect(high).toEqual(ALL_MACHINE_IDS.slice(-EXTRA_CABINET_SLOTS));
+    const first = createShuffledMachineSlotAssignment(seeded(7));
+    const other = createShuffledMachineSlotAssignment(seeded(8));
+    expect(createShuffledMachineSlotAssignment(seeded(7))).toEqual(first);
+    expect(other).not.toEqual(first);
+    expectSlotAssignment(first);
+    expectSlotAssignment(other);
   });
 
   it('START_RUN resets to a fresh initial state with 48 shuffled cabinet slots', () => {
@@ -1363,6 +1378,7 @@ describe('cabinet records and daily challenge', () => {
       ...base,
       phase: 'shift',
       machineSlotAssignment,
+      cabinetRecords: createCabinetRecords(machineSlotAssignment),
       dailyChallenge: { machineId: 'snake', targetScore: 90, awarded: false },
       ...overrides,
     };
@@ -1386,9 +1402,13 @@ describe('cabinet records and daily challenge', () => {
     ['START_RUN', () => dispatch(recordShift(), { type: 'START_RUN' }, seeded(4))],
   ])('%s gives 48 house records and a fresh challenge', (_name, make) => {
     const state = make();
-    expect(state.cabinetRecords).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(60));
+    expect(state.cabinetRecords).toHaveLength(48);
+    expect(state.cabinetRecords).toEqual(createCabinetRecords(state.machineSlotAssignment));
     expect(ALL_MACHINE_IDS).toContain(state.dailyChallenge.machineId);
-    expect(state.dailyChallenge).toMatchObject({ targetScore: 90, awarded: false });
+    expect(state.dailyChallenge).toMatchObject({
+      targetScore: challengeTargetFor(state.dailyChallenge.machineId),
+      awarded: false,
+    });
   });
 
   it('NEXT_SHIFT resets records and never repeats the challenge game', () => {
@@ -1403,7 +1423,7 @@ describe('cabinet records and daily challenge', () => {
       );
       expect(state.dailyChallenge.machineId).not.toBe(previous);
       expect(state.dailyChallenge.awarded).toBe(false);
-      expect(state.cabinetRecords).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(60));
+      expect(state.cabinetRecords).toEqual(createCabinetRecords(state.machineSlotAssignment));
     }
   });
 
@@ -1418,12 +1438,47 @@ describe('cabinet records and daily challenge', () => {
   });
 
   it('leaves the record alone on a forfeit or a slot holding another game', () => {
-    expect(play(recordShift(), 74, { forfeited: true }).cabinetRecords).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(60));
     const base = recordShift();
+    const houseRecords = createCabinetRecords(base.machineSlotAssignment);
+    expect(play(base, 74, { forfeited: true }).cabinetRecords).toEqual(houseRecords);
     const other = base.machineSlotAssignment.findIndex((id) => id !== 'snake');
     for (const slotIndex of [other, -1, TOTAL_ARCADE_CABINET_SLOTS, 3.5]) {
-      expect(play(base, 74, { slotIndex }).cabinetRecords).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(60));
+      expect(play(base, 74, { slotIndex }).cabinetRecords).toEqual(houseRecords);
     }
+  });
+
+  it.each([
+    ['Liquid Luck', false, LIQUID_LUCK_TICKET_MULTIPLIER],
+    ['Lucky Lime', true, LUCKY_LIME_TICKET_MULTIPLIER],
+  ])("a new game's result is paid through RECORD_ARCADE_RESULT with every multiplier: %s", (_name, lime, multiplier) => {
+    const base = recordShift({ activeEvents: ['ticket_flood'] });
+    const player = base.players[playerId];
+    const state: GameState = {
+      ...base,
+      upgrades: { ...base.upgrades, ticket_printer: 1 },
+      players: {
+        [playerId]: {
+          ...player,
+          barBuffs: {
+            ...player.barBuffs,
+            liquidLuckPlaysRemaining: lime ? 0 : 1,
+            vending: lime ? { soda: 'lucky_lime', endsAtSeconds: 0 } : null,
+          },
+        },
+      },
+    };
+    const slotIndex = state.machineSlotAssignment.indexOf('skee_roll');
+    const plain = calculateTicketPayout(state, 40, false, 'skee_roll', 0);
+    expect(plain).toBeGreaterThan(40);
+
+    const next = play(state, 40, { machineId: 'skee_roll', slotIndex });
+    expect(next.tickets).toBe(Math.round(plain * multiplier));
+    expect(next.tickets).toBeGreaterThan(plain);
+    expect(next.players[playerId].barBuffs).toMatchObject({ liquidLuckPlaysRemaining: 0, vending: null });
+    // The raw 40 only ties the house record; one more ticket sets it, unmultiplied.
+    expect(MACHINE_SCORE_PROFILES.skee_roll.houseRecord).toBe(40);
+    expect(next.cabinetRecords[slotIndex]).toBe(40);
+    expect(play(state, 41, { machineId: 'skee_roll', slotIndex }).cabinetRecords[slotIndex]).toBe(41);
   });
 
   it('pays the challenge once', () => {

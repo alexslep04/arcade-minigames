@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ALL_MACHINE_IDS,
   LOCAL_PLAYER_ID,
-  EXTRA_CABINET_SLOTS,
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
@@ -744,7 +743,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       liveScreenTargets.set('slots_0', slotProp);
 
       const initial: MachineId[] = [
-        ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS.slice(0, EXTRA_CABINET_SLOTS),
+        ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS,
       ];
       expect(initial).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
 
@@ -826,7 +825,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       expect(noopApplied).toBe(false);
       expect(liveScreenTargets.get('cabinet_0')).toBe(firstObjBefore);
 
-      // Bind a live screen texture to cabinet_0 only (not cabinet_20 even though both are 'snake')
+      // Bind a live screen texture to cabinet_0 only (not cabinet_24 even though both are 'snake')
       worldStub.setLiveCabinetScreen('cabinet_0', createMockCanvas());
       let liveTex: THREE.CanvasTexture | null = null;
       let attractTex: THREE.Texture | null = null;
@@ -1076,7 +1075,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(ROOM_DEPTH).toBe(46);
     expect(ROOM_HEIGHT).toBe(5.0);
     expect(ROOM_WIDTH * ROOM_DEPTH).toBeGreaterThanOrEqual(2700);
-    expect(ALL_MACHINE_IDS).toHaveLength(20);
+    expect(ALL_MACHINE_IDS).toHaveLength(24);
 
     const baccaratTable = new BaccaratTable3D([23.0, 0, -7.5], 0);
     const diceTable = new DiceTable3D([23.0, 0, 12.0], Math.PI);
@@ -1775,6 +1774,21 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       mockDoc.restore();
     }
   });
+  it('the default layout puts every one of the 24 games on exactly two cabinets', async () => {
+    const mockDoc = createMock2dDocument();
+    try {
+      const { interactables, cabinetAnchors } = await buildArcade();
+      const bySlot = Array.from({ length: 48 }, (_, slot) => interactables.getSlotMachineId(`cabinet_${slot}`));
+      expect(cabinetAnchors.map((anchor) => anchor.machineId)).toEqual(bySlot);
+      expect(ALL_MACHINE_IDS).toHaveLength(24);
+      for (const id of ALL_MACHINE_IDS) {
+        expect(bySlot.filter((machineId) => machineId === id), id).toHaveLength(2);
+      }
+    } finally {
+      mockDoc.restore();
+    }
+  });
+
   it('customer restroom nav: every edge passes canWalk with all restroom doors open; closed stall and outer doors block S_k -> T_k and the entry', async () => {
     const mockDoc = createMock2dDocument();
     try {

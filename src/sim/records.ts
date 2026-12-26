@@ -42,6 +42,11 @@ export function applyRecordScore(
   return next;
 }
 
+/** The score that passes a shakedown by a tie: `maxRun`, once the record leaves nothing to beat. */
+export function maxRunToMatch(record: number, maxRun: number | undefined): number | null {
+  return maxRun !== undefined && record >= maxRun ? maxRun : null;
+}
+
 export function describeDailyChallenge(c: DailyChallenge): string {
   return `Daily Challenge: score ${c.targetScore}+ on ${MACHINES[c.machineId].name} for +${DAILY_CHALLENGE_REWARD_TICKETS} tickets.`;
 }

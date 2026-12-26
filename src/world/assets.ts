@@ -28,6 +28,10 @@ export type AssetId =
   | 'cabinet_pinball_blitz'
   | 'cabinet_air_hockey'
   | 'cabinet_centipede_zap'
+  | 'cabinet_skee_roll'
+  | 'cabinet_hoop_shot'
+  | 'cabinet_neon_drift'
+  | 'cabinet_wire_runner'
   | 'out_of_order_cabinet'
   | 'blackjack_table'
   | 'roulette_table'
@@ -68,6 +72,10 @@ export const MACHINE_ASSET_ID: Record<MachineId, AssetId> = {
   pinball_blitz: 'cabinet_pinball_blitz',
   air_hockey: 'cabinet_air_hockey',
   centipede_zap: 'cabinet_centipede_zap',
+  skee_roll: 'cabinet_skee_roll',
+  hoop_shot: 'cabinet_hoop_shot',
+  neon_drift: 'cabinet_neon_drift',
+  wire_runner: 'cabinet_wire_runner',
 };
 
 type ScreenUpdater = (dt: number) => void;
@@ -1794,6 +1802,327 @@ function createCentipedeZapScreenTexture(): {
       ctx.fillStyle = '#d9f99d';
       ctx.font = 'bold 12px monospace';
       ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createSkeeRollScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = getScreenContext(canvas);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#1f1408';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#f59e0b';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('SKEE-ROLL', canvas.width / 2, 20);
+
+    // Lane
+    ctx.fillStyle = '#4a2a10';
+    ctx.fillRect(98, 108, 60, 62);
+
+    // Rings, widest first, and the two pockets
+    const rings = [
+      { radius: 40, color: '#7c2d12' },
+      { radius: 29, color: '#c2410c' },
+      { radius: 19, color: '#f59e0b' },
+      { radius: 9, color: '#fde047' },
+    ];
+    for (const ring of rings) {
+      ctx.beginPath();
+      ctx.arc(128, 72, ring.radius, 0, Math.PI * 2);
+      ctx.fillStyle = ring.color;
+      ctx.fill();
+    }
+    ctx.fillStyle = '#22d3ee';
+    for (const x of [80, 176]) {
+      ctx.beginPath();
+      ctx.arc(x, 42, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Ball rolling up the lane into the centre ring, then resting a moment
+    const progress = Math.min(1, (elapsed % 1.8) / 1.2);
+    ctx.beginPath();
+    ctx.arc(128, 162 - 90 * progress, 8 - 3 * progress, 0, Math.PI * 2);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fill();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#a5f3fc';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createHoopShotScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = getScreenContext(canvas);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#2a1306';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#fb923c';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('HOOP SHOT', canvas.width / 2, 20);
+
+    // Floor and backboard
+    ctx.fillStyle = '#7c3f17';
+    ctx.fillRect(0, 160, canvas.width, 4);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(218, 56, 5, 46);
+
+    // Ball arcing from the left into the hoop, then dropping through the net
+    const cycle = elapsed % 1.8;
+    const progress = Math.min(1, cycle / 1.1);
+    const drop = Math.max(0, cycle - 1.1) * 100;
+    if (drop < 60) {
+      ctx.beginPath();
+      ctx.arc(
+        36 + 160 * progress,
+        140 - 50 * progress - 200 * progress * (1 - progress) + drop,
+        8,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fillStyle = '#fb923c';
+      ctx.fill();
+    }
+
+    // Net and rim, in front of the ball
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const across of [-1, -0.5, 0, 0.5, 1]) {
+      ctx.moveTo(196 + 16 * across, 90);
+      ctx.lineTo(196 + 9 * across, 114);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(180, 88, 38, 4);
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#fed7aa';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createNeonDriftScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = getScreenContext(canvas);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  // The game's circuit, squeezed to fit between the title and the coin line
+  const circuit = [
+    [58, 46], [198, 46], [213, 82], [158, 103], [213, 129], [198, 154], [58, 154], [43, 100],
+  ] as const;
+  const lapSeconds = 5;
+  const legs = circuit.map(([x, y], i) => {
+    const [nextX, nextY] = circuit[(i + 1) % circuit.length];
+    return { x, y, dx: nextX - x, dy: nextY - y, length: Math.hypot(nextX - x, nextY - y) };
+  });
+  const lapLength = legs.reduce((sum, leg) => sum + leg.length, 0);
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#1a0b24';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#e879f9';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('NEON DRIFT', canvas.width / 2, 20);
+
+    // Glowing kerb, then the road over it
+    ctx.lineJoin = 'round';
+    for (const [width, color] of [[26, '#22d3ee'], [22, '#3b1d4f']] as const) {
+      ctx.beginPath();
+      circuit.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+
+    // Car looping the track
+    let along = ((elapsed % lapSeconds) / lapSeconds) * lapLength;
+    let legIndex = 0;
+    while (legIndex < legs.length - 1 && along > legs[legIndex].length) {
+      along -= legs[legIndex].length;
+      legIndex += 1;
+    }
+    const leg = legs[legIndex];
+    ctx.save();
+    ctx.translate(leg.x + (leg.dx * along) / leg.length, leg.y + (leg.dy * along) / leg.length);
+    ctx.rotate(Math.atan2(leg.dy, leg.dx));
+    ctx.fillStyle = '#e879f9';
+    ctx.fillRect(-8, -4, 16, 8);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(1, -3, 4, 6);
+    ctx.restore();
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#a5f3fc';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 8);
+    }
+    texture.needsUpdate = true;
+  };
+
+  draw();
+  const updater: ScreenUpdater = (dt: number) => {
+    elapsed += dt;
+    renderAccum += dt;
+    if (renderAccum >= 1 / 20) {
+      renderAccum = 0;
+      draw();
+    }
+  };
+  return { texture, updater };
+}
+
+function createWireRunnerScreenTexture(): {
+  texture: THREE.CanvasTexture;
+  updater: ScreenUpdater;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = getScreenContext(canvas);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  // A zig-zag that repeats, so the scroll never ends
+  const zigZag = [76, 124, 92, 136, 72, 112] as const;
+  const spacing = 48;
+  const halfWidth = 18;
+  const sparkX = 72;
+  const scrollSpeed = 60;
+  const circuitY = (along: number): number => {
+    const index = Math.floor(along / spacing);
+    const from = zigZag[index % zigZag.length];
+    const to = zigZag[(index + 1) % zigZag.length];
+    return from + (to - from) * (along / spacing - index);
+  };
+
+  let elapsed = 0;
+  let renderAccum = 0;
+
+  const draw = (): void => {
+    ctx.fillStyle = '#061a22';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#22d3ee';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('WIRE RUNNER', canvas.width / 2, 24);
+
+    // Both walls, glowing: a wide faint stroke under a thin bright one
+    const scroll = elapsed * scrollSpeed;
+    const firstPoint = Math.floor(scroll / spacing);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let side = -1; side <= 1; side += 2) {
+      for (let i = firstPoint; (i - 1) * spacing - scroll < canvas.width; i++) {
+        const x = i * spacing - scroll;
+        const y = zigZag[i % zigZag.length] + side * halfWidth;
+        if (i === firstPoint) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+    }
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.25)';
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#22d3ee';
+    ctx.stroke();
+
+    // Spark threading the circuit, with the trail it leaves
+    ctx.fillStyle = '#facc15';
+    for (let i = 0; i < 4; i++) {
+      const back = i * 9;
+      ctx.globalAlpha = 1 - i * 0.25;
+      ctx.beginPath();
+      ctx.arc(sparkX - back, circuitY(scroll + sparkX - back), 5 - i, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    if (Math.floor(elapsed * 2) % 2 === 0) {
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('INSERT COIN', canvas.width / 2, canvas.height - 12);
     }
     texture.needsUpdate = true;
   };
@@ -4482,6 +4811,66 @@ export class AssetRegistry {
           marqueeTitle: 'CENTIPEDE ZAP',
           marqueeBg: '#12240c',
           marqueeFg: '#a3e635',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_skee_roll': {
+        const { texture, updater } = createSkeeRollScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xf59e0b,
+          accentSecondary: 0x22d3ee,
+          bodyColor: 0x1f1408,
+          marqueeTitle: 'SKEE-ROLL',
+          marqueeBg: '#2b1a06',
+          marqueeFg: '#fbbf24',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_hoop_shot': {
+        const { texture, updater } = createHoopShotScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xfb923c,
+          accentSecondary: 0xf8fafc,
+          bodyColor: 0x2a1306,
+          marqueeTitle: 'HOOP SHOT',
+          marqueeBg: '#3b1a07',
+          marqueeFg: '#fdba74',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_neon_drift': {
+        const { texture, updater } = createNeonDriftScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0xe879f9,
+          accentSecondary: 0x22d3ee,
+          bodyColor: 0x1a0b24,
+          marqueeTitle: 'NEON DRIFT',
+          marqueeBg: '#2e1065',
+          marqueeFg: '#f0abfc',
+          screenTexture: texture,
+          isLiveScreen: true,
+        });
+        registerCabinetScreenUpdater(cabinet, updater);
+        return cabinet;
+      }
+      case 'cabinet_wire_runner': {
+        const { texture, updater } = createWireRunnerScreenTexture();
+        const cabinet = buildArcadeCabinet({
+          accentPrimary: 0x22d3ee,
+          accentSecondary: 0xfacc15,
+          bodyColor: 0x061a22,
+          marqueeTitle: 'WIRE RUNNER',
+          marqueeBg: '#083344',
+          marqueeFg: '#a5f3fc',
           screenTexture: texture,
           isLiveScreen: true,
         });

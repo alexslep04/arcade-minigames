@@ -8,7 +8,6 @@ import {
   ALL_MACHINE_IDS,
   GLINT_RANGE_METERS,
   LOCAL_PLAYER_ID,
-  TOTAL_ARCADE_CABINET_SLOTS,
 } from '../sim/config';
 import type { GameState, MachineId, ShiftJobsState, StaffState, ToolId } from '../sim/types';
 import type { JobBoardView } from '../ui/jobBoardModel';
@@ -2515,7 +2514,7 @@ export class ArcadeWorld {
 
     // ========================================================================
     // 2. Dense 48-Cabinet Arcade Floor (Central Hall + Reclaimed West Wing)
-    //    48 Playable Cabinet Slots (cabinet_0..47) + 4 Decorative Out-of-Order
+    //    48 Playable Cabinet Slots (cabinet_0..47), two of each game + 4 Decorative Out-of-Order
     // ========================================================================
     const slotTransforms: MachineSlotTransform[] = [
       // Island 1 (Central Hall NW, spine x = -8.0, z ∈ [-9.6, -2.4]): 8 slots
@@ -2577,11 +2576,7 @@ export class ArcadeWorld {
       { x: -4.6, z: 15.66, rotY: 0 },
     ];
 
-    const defaultMachines: MachineId[] = [
-      ...ALL_MACHINE_IDS,
-      ...ALL_MACHINE_IDS,
-      ...ALL_MACHINE_IDS,
-    ].slice(0, TOTAL_ARCADE_CABINET_SLOTS);
+    const defaultMachines: MachineId[] = [...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS];
 
     const machineSlots: MachineSlotTransform[] = slotTransforms.map(
       ({ x, z, rotY }) => ({ x, z, rotY }),

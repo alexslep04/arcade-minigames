@@ -29,6 +29,10 @@ function emptyMachines(
     pinball_blitz: 0,
     air_hockey: 0,
     centipede_zap: 0,
+    skee_roll: 0,
+    hoop_shot: 0,
+    neon_drift: 0,
+    wire_runner: 0,
     ...overrides,
   };
 }
@@ -115,6 +119,24 @@ describe('selectEmployeeTitle deterministic priority', () => {
       ticketsEarned: 500,
     });
     expect(selectEmployeeTitle(centipedeStats, 500, 500, 300)).toBe('Bug Zapper');
+  });
+
+  it('the new games have specialist titles with remarks', () => {
+    for (const [id, title, remark] of [
+      ['skee_roll', 'Lane Legend', 'Facilities found nine balls in the 100 pocket and one in the ceiling tiles.'],
+      ['hoop_shot', 'Free Throw Ace', "Your free-throw form is now the break room's only motivational poster."],
+      ['neon_drift', 'Drift King', 'Legal asks that you stop calling the mop cart "your ride".'],
+      ['wire_runner', 'Steady Hand', 'Maintenance would like those hands on the wiring closet. Unpaid, naturally.'],
+    ] as const) {
+      const state = createInitialState(() => 0.5);
+      state.players[LOCAL_PLAYER_ID].shiftStats = makeStats({
+        machineTickets: emptyMachines({ [id]: 400, snake: 100 }),
+        ticketsEarned: 500,
+      });
+      const report = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0);
+      expect(report.title, id).toBe(title);
+      expect(report.remark, id).toContain(remark);
+    }
   });
 
   it('6. selects Overachiever when ticketsEarned >= quota * 1.5', () => {

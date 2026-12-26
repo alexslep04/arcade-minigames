@@ -187,6 +187,28 @@ describe('arcadeExitAction', () => {
     });
   });
 
+  it.each(['skee_roll', 'hoop_shot', 'neon_drift', 'wire_runner'] as const)(
+    '%s leaves through arcadeExitAction like every game', (machineId) => {
+      const forfeit = { baseTickets: 0, completedNaturally: false };
+      const finished = { baseTickets: 42, completedNaturally: true };
+      expect(arcadeExitAction(P, machineId, forfeit, false)).toEqual({ type: 'CANCEL_MACHINE_ENTRY', playerId: P });
+
+      const before = shift();
+      const paid = dispatch(before, { type: 'PAY_MACHINE_ENTRY', playerId: P, machineId });
+      expect(paid.players[P].activeMachine?.machineId).toBe(machineId);
+      expect(dispatch(paid, arcadeExitAction(P, machineId, forfeit, false))).toEqual(before);
+
+      expect(arcadeExitAction(P, machineId, forfeit, true)).toEqual({
+        type: 'RECORD_ARCADE_RESULT', playerId: P, machineId, baseTickets: 0, forfeited: true,
+      });
+      const paidOut = arcadeExitAction(P, machineId, finished, true);
+      expect(paidOut).toEqual({
+        type: 'RECORD_ARCADE_RESULT', playerId: P, machineId, baseTickets: 42, forfeited: false,
+      });
+      expect(dispatch(paid, paidOut).players[P].shiftStats.machineTickets[machineId]).toBeGreaterThan(0);
+    },
+  );
+
   it('a pre-start exit leaves the run as it was before the coin went in', () => {
     const before = shift();
     const paid = dispatch(before, { type: 'PAY_MACHINE_ENTRY', playerId: P, machineId: 'snake' });

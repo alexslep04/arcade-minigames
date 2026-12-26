@@ -6,6 +6,7 @@ import {
   SODAS,
 } from './sim/config';
 import { JOB_ACTION_LABELS, type PanelTarget } from './sim/jobs';
+import { maxRunToMatch } from './sim/records';
 import { purseEmpty, purseFor } from './sim/crime';
 import { isContrabandTool } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
@@ -246,8 +247,12 @@ export function escortObjectiveText(gameName: string): string {
   return `Walk to ${gameName} — Security is watching`;
 }
 
-export function escortCabinetPrompt(record: number): string {
-  return `[E] Play for Security — Beat Today's Best ${record}`;
+/** `maxRun`: the most the cabinet's game can pay; a record there asks for a match. */
+export function escortCabinetPrompt(record: number, maxRun?: number): string {
+  const toMatch = maxRunToMatch(record, maxRun);
+  return toMatch === null
+    ? `[E] Play for Security — Beat Today's Best ${record}`
+    : `[E] Play for Security — Match Today's Best ${toMatch}`;
 }
 
 export function escortBlockedToast(): string {
@@ -275,9 +280,11 @@ export function escortBearingRad(
   return bearing;
 }
 
-/** Spec 3.3 banner, shown for the whole shakedown game. */
-export function shakedownBannerText(machineName: string, record: number): string {
-  return `SECURITY SHAKEDOWN: Beat today's best of ${record} on ${machineName} — or lose half your wallet.`;
+/** Spec 3.3 banner, shown for the whole shakedown game. `maxRun` as in `escortCabinetPrompt`. */
+export function shakedownBannerText(machineName: string, record: number, maxRun?: number): string {
+  const toMatch = maxRunToMatch(record, maxRun);
+  const goal = toMatch === null ? `Beat today's best of ${record}` : `Match today's best of ${toMatch}`;
+  return `SECURITY SHAKEDOWN: ${goal} on ${machineName} — or lose half your wallet.`;
 }
 
 /** A real miss vs backing out (Esc / Forfeit button); both keep the paid tickets. */

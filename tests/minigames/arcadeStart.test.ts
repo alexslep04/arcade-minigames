@@ -7,20 +7,24 @@ import { CentipedeZapMinigame } from '../../src/minigames/centipedeZap';
 import { CrossyLaneMinigame } from '../../src/minigames/crossyLane';
 import { DinoRunnerMinigame } from '../../src/minigames/dinoRunner';
 import { FlappyNeonMinigame } from '../../src/minigames/flappyNeon';
+import { HoopShotMinigame } from '../../src/minigames/hoopShot';
 import { LaserDodgeMinigame } from '../../src/minigames/laserDodge';
 import { MemoryMatrixMinigame } from '../../src/minigames/memoryMatrix';
 import { MissileCommandMinigame } from '../../src/minigames/missileCommand';
+import { NeonDriftMinigame } from '../../src/minigames/neonDrift';
 import { PacMazeMinigame } from '../../src/minigames/pacMaze';
 import { PinballBlitzMinigame } from '../../src/minigames/pinballBlitz';
 import { PongBlitzMinigame } from '../../src/minigames/pongBlitz';
 import { ReactionRushMinigame } from '../../src/minigames/reactionRush';
 import { RhythmBeatMinigame } from '../../src/minigames/rhythmBeat';
+import { SkeeRollMinigame } from '../../src/minigames/skeeRoll';
 import { SnakeMinigame } from '../../src/minigames/snake';
 import { SpaceShooterMinigame } from '../../src/minigames/spaceShooter';
 import { StackAttackMinigame } from '../../src/minigames/stackAttack';
 import { TargetGalleryMinigame } from '../../src/minigames/targetGallery';
 import type { ArcadeMinigame, MinigameResult } from '../../src/minigames/types';
 import { WhackAMoleMinigame } from '../../src/minigames/whackAMole';
+import { WireRunnerMinigame } from '../../src/minigames/wireRunner';
 import { ALL_MACHINE_IDS } from '../../src/sim/config';
 import type { MachineId } from '../../src/sim/types';
 import { mockSound, mountEnv } from './sfxHarness';
@@ -49,6 +53,10 @@ const GAMES: Record<MachineId, Ctor> = {
   pinball_blitz: PinballBlitzMinigame,
   air_hockey: AirHockeyMinigame,
   centipede_zap: CentipedeZapMinigame,
+  skee_roll: SkeeRollMinigame,
+  hoop_shot: HoopShotMinigame,
+  neon_drift: NeonDriftMinigame,
+  wire_runner: WireRunnerMinigame,
 };
 
 const mounted: ArcadeMinigame[] = [];

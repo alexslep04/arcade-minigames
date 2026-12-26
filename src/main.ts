@@ -18,9 +18,11 @@ import { CrossyLaneMinigame } from './minigames/crossyLane';
 import { DiceView } from './minigames/diceView';
 import { DinoRunnerMinigame } from './minigames/dinoRunner';
 import { FlappyNeonMinigame } from './minigames/flappyNeon';
+import { HoopShotMinigame } from './minigames/hoopShot';
 import { LaserDodgeMinigame } from './minigames/laserDodge';
 import { MemoryMatrixMinigame } from './minigames/memoryMatrix';
 import { MissileCommandMinigame } from './minigames/missileCommand';
+import { NeonDriftMinigame } from './minigames/neonDrift';
 import { PacMazeMinigame } from './minigames/pacMaze';
 import { PickpocketMinigame } from './minigames/pickpocket';
 import { PinballBlitzMinigame } from './minigames/pinballBlitz';
@@ -28,6 +30,7 @@ import { PongBlitzMinigame } from './minigames/pongBlitz';
 import { ReactionRushMinigame } from './minigames/reactionRush';
 import { RhythmBeatMinigame } from './minigames/rhythmBeat';
 import { RouletteView } from './minigames/rouletteView';
+import { SkeeRollMinigame } from './minigames/skeeRoll';
 import { SlotsView } from './minigames/slotsView';
 import { SnakeMinigame } from './minigames/snake';
 import { SpaceShooterMinigame } from './minigames/spaceShooter';
@@ -35,6 +38,7 @@ import { StackAttackMinigame } from './minigames/stackAttack';
 import { TargetGalleryMinigame } from './minigames/targetGallery';
 import type { ArcadeMinigame, MinigameResult } from './minigames/types';
 import { WhackAMoleMinigame } from './minigames/whackAMole';
+import { WireRunnerMinigame } from './minigames/wireRunner';
 import {
   CLAW_MACHINE_TICKET_COST,
   CLAW_PLUSHIE_REFUND,
@@ -42,6 +46,7 @@ import {
   DRINKS,
   EVENTS,
   LOCAL_PLAYER_ID,
+  MACHINE_SCORE_PROFILES,
   MACHINES,
   MANAGER_QUIPS,
   HIGH_LOW_DICE_CONFIG,
@@ -305,6 +310,10 @@ const MINIGAME_FACTORIES: Record<MachineId, MinigameFactory> = {
   pinball_blitz: (sound, onComplete) => new PinballBlitzMinigame(sound, onComplete),
   air_hockey: (sound, onComplete) => new AirHockeyMinigame(sound, onComplete),
   centipede_zap: (sound, onComplete) => new CentipedeZapMinigame(sound, onComplete),
+  skee_roll: (sound, onComplete) => new SkeeRollMinigame(sound, onComplete),
+  hoop_shot: (sound, onComplete) => new HoopShotMinigame(sound, onComplete),
+  neon_drift: (sound, onComplete) => new NeonDriftMinigame(sound, onComplete),
+  wire_runner: (sound, onComplete) => new WireRunnerMinigame(sound, onComplete),
 };
 
 function createMinigame(
@@ -1711,7 +1720,8 @@ async function bootstrap(): Promise<void> {
   ): void => {
     if (state.phase !== 'shift') return;
     const cashBefore = state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
-    const passed = isShakedownPass(state.cabinetRecords, slotIndex, baseTickets, forfeited);
+    const maxRun = MACHINE_SCORE_PROFILES[state.machineSlotAssignment[slotIndex]]?.maxRun;
+    const passed = isShakedownPass(state.cabinetRecords, slotIndex, baseTickets, forfeited, maxRun);
     applyAction({
       type: 'SECURITY_SHAKEDOWN_RESOLVE',
       playerId: LOCAL_PLAYER_ID,
@@ -1848,7 +1858,11 @@ async function bootstrap(): Promise<void> {
         const banner = document.createElement('div');
         banner.className = 'shakedown-banner';
         banner.setAttribute('role', 'status');
-        banner.textContent = shakedownBannerText(MACHINES[machineId].name, state.cabinetRecords[slotIndex]);
+        banner.textContent = shakedownBannerText(
+          MACHINES[machineId].name,
+          state.cabinetRecords[slotIndex],
+          MACHINE_SCORE_PROFILES[machineId].maxRun,
+        );
         return {
           mount: (container) => {
             game.mount(container);
@@ -3472,7 +3486,7 @@ async function bootstrap(): Promise<void> {
       world.render();
     }
 
-    // While escorted, the escort cabinet shows the record to beat and every
+    // While escorted, the escort cabinet shows the record to beat or match and every
     // other target except the outer doors is muted.
     const escortHit = !!escort && currentHit?.id === escort.slotId;
     const escortBlocked = !!escort && !!currentHit && !escortHit &&
@@ -3481,7 +3495,12 @@ async function bootstrap(): Promise<void> {
       mode === 'walking'
         ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted, pickpocketTarget.empty, pickpocketTarget.kind) : null) ??
           armedPrompt ??
-          (escort && escortHit ? escortCabinetPrompt(state.cabinetRecords[escort.slotIndex] ?? 0) : null) ??
+          (escort && escortHit
+            ? escortCabinetPrompt(
+              state.cabinetRecords[escort.slotIndex] ?? 0,
+              MACHINE_SCORE_PROFILES[escort.machineId].maxRun,
+            )
+            : null) ??
           currentHit?.prompt ??
           (world && !world.isPointerLocked() ? 'Click to look around' : null)
         : null;

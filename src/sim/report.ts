@@ -38,6 +38,10 @@ function createEmptyMachineCounts(): Record<MachineId, number> {
     pinball_blitz: 0,
     air_hockey: 0,
     centipede_zap: 0,
+    skee_roll: 0,
+    hoop_shot: 0,
+    neon_drift: 0,
+    wire_runner: 0,
   };
 }
 
@@ -80,6 +84,10 @@ const MACHINE_SPECIALIST_TITLES: Record<MachineId, string> = {
   pinball_blitz: 'Pinball Wizard',
   air_hockey: 'Rink Shark',
   centipede_zap: 'Bug Zapper',
+  skee_roll: 'Lane Legend',
+  hoop_shot: 'Free Throw Ace',
+  neon_drift: 'Drift King',
+  wire_runner: 'Steady Hand',
 };
 
 const TITLE_REMARKS: Record<string, string> = {
@@ -127,6 +135,14 @@ const TITLE_REMARKS: Record<string, string> = {
     'Your ruthless air hockey defense has been forwarded to corporate legal for inspiration.',
   'Bug Zapper':
     'Facilities appreciates your dedication to pest control on the neon floor.',
+  'Lane Legend':
+    'Facilities found nine balls in the 100 pocket and one in the ceiling tiles.',
+  'Free Throw Ace':
+    "Your free-throw form is now the break room's only motivational poster.",
+  'Drift King':
+    'Legal asks that you stop calling the mop cart "your ride".',
+  'Steady Hand':
+    'Maintenance would like those hands on the wiring closet. Unpaid, naturally.',
   Overachiever:
     'Exceeding quota sets an unrealistic standard for your coworkers. Keep it up.',
   'Bare Minimum':

@@ -7,6 +7,7 @@ import {
   disposeOutOfOrderTexture,
   setCabinetScreenOutOfOrder,
   updateCabinetScreens,
+  type AssetId,
 } from '../../src/world/assets';
 import { createMock2dContext } from './mock2d';
 
@@ -163,5 +164,45 @@ describe('out-of-order cabinet screens', () => {
 
     const next = decorativeScreenMap(await assets.instantiate('out_of_order_cabinet'));
     expect(next).not.toBe(card);
+  });
+});
+
+const V4C_CABINETS: AssetId[] = (['skee_roll', 'hoop_shot', 'neon_drift', 'wire_runner'] as const)
+  .map((id) => MACHINE_ASSET_ID[id]);
+
+describe('V4C attract screens', () => {
+  it.each(V4C_CABINETS)('%s has a live attract screen that redraws at most 20 times a second', async (id) => {
+    const canvases = stubCanvases();
+    const cabinet = await new AssetRegistry().instantiate(id);
+    const screen = screenOf(cabinet);
+    expect(screen).not.toBeNull();
+
+    const attract = screen.material.map!;
+    const before = draws(canvases);
+    const version = attract.version;
+    for (let i = 0; i < 30; i++) updateCabinetScreens(1 / 60);
+
+    const redraws = attract.version - version;
+    expect(redraws).toBeGreaterThanOrEqual(1);
+    expect(redraws).toBeLessThanOrEqual(10);
+
+    const after = draws(canvases);
+    const redrawn = canvases.filter((_canvas, i) => after[i] > before[i]);
+    expect(redrawn).toHaveLength(1);
+    expect(redrawn[0].options).toEqual({ willReadFrequently: true });
+  });
+
+  it.each(V4C_CABINETS)('%s shows the shared OUT OF ORDER card and stops redrawing when broken', async (id) => {
+    const canvases = stubCanvases();
+    const assets = new AssetRegistry();
+    const cabinet = await assets.instantiate(id);
+    const sharedCard = decorativeScreenMap(await assets.instantiate('out_of_order_cabinet'));
+
+    setCabinetScreenOutOfOrder(cabinet, true);
+    expect(screenOf(cabinet).material.map).toBe(sharedCard);
+
+    const before = draws(canvases);
+    for (let i = 0; i < 60; i++) updateCabinetScreens(1 / 30);
+    expect(draws(canvases)).toEqual(before);
   });
 });

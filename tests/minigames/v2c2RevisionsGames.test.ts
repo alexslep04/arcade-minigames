@@ -513,13 +513,13 @@ describe('V2C-2 Revisions gameplay determinism checks', () => {
   });
 });
 
-describe('MACHINE_ASSET_ID 20-cabinet 1:1 mapping', () => {
-  it('maps all 20 MachineIds to 20 unique cabinet AssetIds', () => {
+describe('MACHINE_ASSET_ID 24-cabinet 1:1 mapping', () => {
+  it('maps all 24 MachineIds to 24 unique cabinet AssetIds', () => {
     const entries = Object.entries(MACHINE_ASSET_ID);
-    expect(entries).toHaveLength(20);
+    expect(entries).toHaveLength(24);
 
     const uniqueAssetIds = new Set(entries.map(([, assetId]) => assetId));
-    expect(uniqueAssetIds.size).toBe(20);
+    expect(uniqueAssetIds.size).toBe(24);
 
     for (const [, assetId] of entries) {
       expect(assetId).toMatch(/cabinet/);
@@ -528,5 +528,9 @@ describe('MACHINE_ASSET_ID 20-cabinet 1:1 mapping', () => {
     expect(MACHINE_ASSET_ID.pinball_blitz).toBe('cabinet_pinball_blitz');
     expect(MACHINE_ASSET_ID.air_hockey).toBe('cabinet_air_hockey');
     expect(MACHINE_ASSET_ID.centipede_zap).toBe('cabinet_centipede_zap');
+    expect(MACHINE_ASSET_ID.skee_roll).toBe('cabinet_skee_roll');
+    expect(MACHINE_ASSET_ID.hoop_shot).toBe('cabinet_hoop_shot');
+    expect(MACHINE_ASSET_ID.neon_drift).toBe('cabinet_neon_drift');
+    expect(MACHINE_ASSET_ID.wire_runner).toBe('cabinet_wire_runner');
   });
 });

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { MAX_CARRIED_DISGUISES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { isShakedownPass, pickpocketZones } from '../../src/sim/crime';
-import type { DisguiseId, GameState } from '../../src/sim/types';
+import type { DisguiseId, GameState, MachineId } from '../../src/sim/types';
 import {
   carriedDisguises, DISGUISE_CARRY_REFUSAL, disguiseCarryRefusal, DISGUISES, UNIFORM_FIRST_REASON, wearableDisguises,
 } from '../../src/sim/wardrobe';
@@ -200,6 +200,42 @@ it('isShakedownPass: only a finite, unforfeited strict beat on a valid slot pass
   expect(isShakedownPass(records, -1, 999, false)).toBe(false);
   expect(isShakedownPass(records, 0, Infinity, false)).toBe(false);
   expect(isShakedownPass(records, 0, NaN, false)).toBe(false);
+});
+
+it('isShakedownPass: matching the maximum passes only once the record stands there', () => {
+  for (const record of [90, 95]) {
+    expect(isShakedownPass([record], 0, 90, false, 90)).toBe(true);
+    expect(isShakedownPass([record], 0, 90.9, false, 90)).toBe(true);
+    expect(isShakedownPass([record], 0, 89.9, false, 90)).toBe(false);
+    expect(isShakedownPass([record], 0, 90, true, 90)).toBe(false);
+    expect(isShakedownPass([record], 0, Infinity, false, 90)).toBe(false);
+  }
+  expect(isShakedownPass([89], 0, 89, false, 90)).toBe(false);
+  expect(isShakedownPass([89], 0, 90, false, 90)).toBe(true);
+  expect(isShakedownPass([90], 1, 90, false, 90)).toBe(false);
+  // No maximum: a tie never passes.
+  expect(isShakedownPass([90], 0, 90, false)).toBe(false);
+});
+
+it.each<[MachineId, number, number, boolean]>([
+  ['skee_roll', 90, 90, true],
+  ['neon_drift', 108, 108, true],
+  ['wire_runner', 150, 150, true],
+  ['skee_roll', 90, 89, false],
+  ['skee_roll', 89, 89, false],
+  ['hoop_shot', 90, 90, false],
+  ['snake', 150, 150, false],
+])('a shakedown on %s with the record at %i and a run of %i passes: %s', (machineId, record, run, passed) => {
+  const start = shift();
+  const slotIndex = start.machineSlotAssignment.indexOf(machineId);
+  const cabinetRecords = start.cabinetRecords.map((r, i) => (i === slotIndex ? record : r));
+  const caught = dispatch(dispatch({ ...start, cabinetRecords }, mark), catchPlayer);
+  expect(caught.players.local.crime.shakedownActive).toBe(true);
+  const done = dispatch(caught, { ...resolve, slotIndex, baseTickets: run });
+  expect(done.players.local.crime.shakedownActive).toBe(false);
+  const cash = caught.players.local.cashCents;
+  expect(done.players.local.cashCents).toBe(cash - Math.floor(cash * (passed ? 0.1 : 0.5)));
+  expect(done.cabinetRecords).toEqual(cabinetRecords);
 });
 
 it('a claw win or a Dez purchase is carried', () => {
