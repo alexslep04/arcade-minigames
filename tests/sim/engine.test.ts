@@ -1468,17 +1468,17 @@ describe('cabinet records and daily challenge', () => {
       },
     };
     const slotIndex = state.machineSlotAssignment.indexOf('skee_roll');
-    const plain = calculateTicketPayout(state, 40, false, 'skee_roll', 0);
-    expect(plain).toBeGreaterThan(40);
+    const plain = calculateTicketPayout(state, 400, false, 'skee_roll', 0);
+    expect(plain).toBeGreaterThan(400);
 
-    const next = play(state, 40, { machineId: 'skee_roll', slotIndex });
+    const next = play(state, 400, { machineId: 'skee_roll', slotIndex });
     expect(next.tickets).toBe(Math.round(plain * multiplier));
     expect(next.tickets).toBeGreaterThan(plain);
     expect(next.players[playerId].barBuffs).toMatchObject({ liquidLuckPlaysRemaining: 0, vending: null });
-    // The raw 40 only ties the house record; one more ticket sets it, unmultiplied.
-    expect(MACHINE_SCORE_PROFILES.skee_roll.houseRecord).toBe(40);
-    expect(next.cabinetRecords[slotIndex]).toBe(40);
-    expect(play(state, 41, { machineId: 'skee_roll', slotIndex }).cabinetRecords[slotIndex]).toBe(41);
+    // The raw 400 only ties the house record; one more ticket sets it, unmultiplied.
+    expect(MACHINE_SCORE_PROFILES.skee_roll.houseRecord).toBe(400);
+    expect(next.cabinetRecords[slotIndex]).toBe(400);
+    expect(play(state, 401, { machineId: 'skee_roll', slotIndex }).cabinetRecords[slotIndex]).toBe(401);
   });
 
   it('pays the challenge once', () => {

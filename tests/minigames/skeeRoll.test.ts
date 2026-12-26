@@ -5,12 +5,12 @@ import {
   scoreSkeeRoll,
   skeeLanding,
   skeePower,
-  skeeTickets,
   SkeeRollMinigame,
   stepSkeeRoll,
   type SkeePoints,
   type SkeeRollState,
 } from '../../src/minigames/skeeRoll';
+import { ArcadeFrame } from '../../src/minigames/arcadeFrame';
 import type { ArcadeMinigame } from '../../src/minigames/types';
 import { SKEE_ROLL_CONFIG } from '../../src/sim/config';
 import { describeCabinetContract } from './cabinetContract';
@@ -18,6 +18,8 @@ import { called, mockSound, mountEnv, type MountEnv } from './sfxHarness';
 
 /** Meter time whose power (0.56) reaches the centre of the target. */
 const CENTRE_METER_SECONDS = 0.336;
+/** Meter time whose power (0.904) reaches the pockets. */
+const POCKET_METER_SECONDS = 0.5425;
 
 describe('Skee-Roll rules', () => {
   it.each([
@@ -96,7 +98,7 @@ describe('Skee-Roll rules', () => {
     expect(state.score).toBe(50);
   });
 
-  it('nine balls, then the game ends with score ÷ 10 tickets', () => {
+  it('nine balls, then the game ends', () => {
     const state = createSkeeRollState();
     const finished: boolean[] = [];
     for (let ball = 0; ball < 9; ball++) {
@@ -106,15 +108,14 @@ describe('Skee-Roll rules', () => {
     }
     expect(finished).toEqual([...Array(8).fill(false), true]);
     expect(state).toMatchObject({ score: 450, ballsLeft: 0, gameOver: true });
-    expect(skeeTickets(state.score)).toBe(45);
 
     expect(releaseSkeeBall(state)).toBe(false);
     expect(stepSkeeRoll(state, 1, 1)).toEqual({ landed: null, finished: false });
     expect(state.score).toBe(450);
   });
 
-  it('SKEE_ROLL_CONFIG is { balls: 9, ticketDivisor: 10, pocketScore: 100 }', () => {
-    expect(SKEE_ROLL_CONFIG).toEqual({ balls: 9, ticketDivisor: 10, pocketScore: 100 });
+  it('SKEE_ROLL_CONFIG is { balls: 9, pocketScore: 100 }', () => {
+    expect(SKEE_ROLL_CONFIG).toEqual({ balls: 9, pocketScore: 100 });
   });
 });
 
@@ -132,6 +133,7 @@ const rollCentre = (game: ArcadeMinigame, env: MountEnv) => roll(game, env, CENT
 const mounted: ArcadeMinigame[] = [];
 afterEach(() => {
   for (const game of mounted.splice(0)) game.unmount();
+  vi.restoreAllMocks();
 });
 
 function start() {
@@ -210,7 +212,7 @@ describe('Skee-Roll cabinet', () => {
     roll(game, env, meterSeconds);
     expect(called(sound)).toEqual([method]);
     expect(sound[method]).toHaveBeenCalledTimes(1);
-    expect(game.forceEnd().baseTickets).toBe(points / 10);
+    expect(game.forceEnd().baseTickets).toBe(points);
   });
 
   it('a release plays nothing, and Space during a roll is ignored', () => {
@@ -239,6 +241,28 @@ describe('Skee-Roll cabinet', () => {
     expect(sound.playWin).toHaveBeenCalledTimes(1);
   });
 
+  it('Skee-Roll pays its score', () => {
+    const { env, onComplete, game } = start();
+    const setTickets = vi.spyOn(ArcadeFrame.prototype, 'setTickets');
+    const aimFor = (key: string) => {
+      env.press(key);
+      for (let i = 0; i < 2; i++) game.update(0.4375 / 2);
+      env.press(key, 'keyup');
+    };
+    // Three balls in the left pocket, five in the middle, one in the 20 ring.
+    aimFor('a');
+    roll(game, env, POCKET_METER_SECONDS - 0.4375);
+    for (let ball = 0; ball < 2; ball++) roll(game, env, POCKET_METER_SECONDS);
+    aimFor('d');
+    // The meter ran while aiming, so this ball takes the falling side of the wave.
+    roll(game, env, 1.2 - CENTRE_METER_SECONDS - 0.4375);
+    for (let ball = 0; ball < 4; ball++) rollCentre(game, env);
+    roll(game, env, 0.216);
+    expect(setTickets).toHaveBeenLastCalledWith(570);
+    env.press('Enter');
+    expect(onComplete).toHaveBeenCalledWith({ baseTickets: 570, completedNaturally: true });
+  });
+
   it('a long frame counts as 0.25 s', () => {
     const { env, sound, game } = start();
     env.press(' ');
@@ -255,17 +279,17 @@ describe('Skee-Roll cabinet', () => {
     rollCentre(game, env);
     // Straight up the middle: the held key no longer steers.
     expect(called(sound)).toEqual(['playPoint']);
-    expect(game.forceEnd().baseTickets).toBe(5);
+    expect(game.forceEnd().baseTickets).toBe(50);
   });
 });
 
 describeCabinetContract('Skee-Roll', SkeeRollMinigame, {
   earn(game, env) {
     rollCentre(game, env);
-    return 5;
+    return 50;
   },
   finish(game, env) {
     for (let ball = 0; ball < 9; ball++) rollCentre(game, env);
-    return 45;
+    return 450;
   },
 });

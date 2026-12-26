@@ -160,23 +160,28 @@ describe('sim config', () => {
     expect(BRICK_BREAKER_CONFIG.lives).toBe(1);
   });
 
-  it("the new games' score profiles", () => {
-    expect(MACHINE_SCORE_PROFILES.skee_roll).toEqual({ houseRecord: 40, skilledRun: 70, maxRun: 90 });
-    expect(MACHINE_SCORE_PROFILES.neon_drift).toEqual({ houseRecord: 50, skilledRun: 90, maxRun: 108 });
+  it('the score profiles that differ from the usual one', () => {
+    expect(MACHINE_SCORE_PROFILES.skee_roll).toEqual({ houseRecord: 400, skilledRun: 700, maxRun: 900 });
+    expect(MACHINE_SCORE_PROFILES.neon_drift).toEqual({ houseRecord: 330, skilledRun: 590, maxRun: 708 });
+    expect(MACHINE_SCORE_PROFILES.hoop_shot).toEqual({ houseRecord: 600, skilledRun: 1200 });
+    expect(MACHINE_SCORE_PROFILES.brick_breaker).toEqual({ houseRecord: 180, skilledRun: 360 });
     expect(MACHINE_SCORE_PROFILES.wire_runner).toEqual({ houseRecord: 60, skilledRun: 120, maxRun: 150 });
     expect(MACHINE_SCORE_PROFILES.rhythm_beat).toEqual({ houseRecord: 60, skilledRun: 120, maxRun: 132 });
+    const ownProfile = ['skee_roll', 'neon_drift', 'hoop_shot', 'brick_breaker', 'wire_runner', 'rhythm_beat'];
     for (const id of ALL_MACHINE_IDS) {
-      if (id === 'skee_roll' || id === 'neon_drift' || id === 'wire_runner' || id === 'rhythm_beat') continue;
+      if (ownProfile.includes(id)) continue;
       expect(MACHINE_SCORE_PROFILES[id], id).toEqual({ houseRecord: 60, skilledRun: 120 });
     }
   });
 
-  it('maxRun is what a perfect run pays', () => {
-    const { balls, pocketScore, ticketDivisor } = SKEE_ROLL_CONFIG;
-    expect(MACHINE_SCORE_PROFILES.skee_roll.maxRun).toBe((balls * pocketScore) / ticketDivisor);
-    const { laps, ticketsPerLap, ticketsPerCleanDrift } = NEON_DRIFT_CONFIG;
+  it('a perfect run is the most each capped game can pay', () => {
+    expect(MACHINE_SCORE_PROFILES.skee_roll.maxRun).toBe(9 * 100);
+    expect(MACHINE_SCORE_PROFILES.neon_drift.maxRun).toBe(3 * (8 * 15 + 100 + 8 * 2));
+    const { balls, pocketScore } = SKEE_ROLL_CONFIG;
+    expect(MACHINE_SCORE_PROFILES.skee_roll.maxRun).toBe(balls * pocketScore);
+    const { laps, ticketsPerRing, ticketsPerLap, ticketsPerCleanDrift } = NEON_DRIFT_CONFIG;
     expect(MACHINE_SCORE_PROFILES.neon_drift.maxRun)
-      .toBe(laps * (ticketsPerLap + NEON_DRIFT_TRACK.length * ticketsPerCleanDrift));
+      .toBe(laps * (ticketsPerLap + NEON_DRIFT_TRACK.length * (ticketsPerRing + ticketsPerCleanDrift)));
     const { ticketsPerLevel, maxLevels } = WIRE_RUNNER_CONFIG;
     expect(MACHINE_SCORE_PROFILES.wire_runner.maxRun).toBe(ticketsPerLevel * maxLevels);
   });

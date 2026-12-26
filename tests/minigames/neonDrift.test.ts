@@ -86,10 +86,11 @@ function driftOverLine(state: NeonDriftState) {
 }
 
 describe('Neon Drift rules', () => {
-  it('NEON_DRIFT_CONFIG is { 3, 20, 2, 60, 1.5 }', () => {
+  it('NEON_DRIFT_CONFIG is { 3, 15, 100, 2, 60, 1.5 }', () => {
     expect(NEON_DRIFT_CONFIG).toEqual({
       laps: 3,
-      ticketsPerLap: 20,
+      ticketsPerRing: 15,
+      ticketsPerLap: 100,
       ticketsPerCleanDrift: 2,
       timeLimitSeconds: 60,
       crashStallSeconds: 1.5,
@@ -178,13 +179,41 @@ describe('Neon Drift rules', () => {
     expect(turn(DRIFT).slip).toBeGreaterThan(2 * turn(GAS).slip);
   });
 
-  it('passing every checkpoint in order counts a lap and pays 20', () => {
+  it('each of the 8 rings pays 15, and the finish line adds 100', () => {
+    const state = createNeonDriftState();
+    const paid: number[] = [];
+    const rings: boolean[] = [];
+    visit(state, LAP, () => {
+      const before = state.baseTickets;
+      rings.push(stepNeonDrift(state, STEP, IDLE).ringPassed);
+      paid.push(state.baseTickets - before);
+      // Staying in the ring pays nothing more.
+      expect(stepNeonDrift(state, STEP, IDLE).ringPassed).toBe(false);
+    });
+    expect(rings).toEqual(Array(8).fill(true));
+    expect(paid).toEqual([...Array(7).fill(15), 115]);
+    expect(state.baseTickets).toBe(8 * 15 + 100);
+
+    // Every lap pays its rings again.
+    visit(state, LAP, () => stepNeonDrift(state, STEP, IDLE));
+    expect(state.baseTickets).toBe(2 * (8 * 15 + 100));
+  });
+
+  it('a ring out of order pays nothing', () => {
+    const state = createNeonDriftState();
+    visit(state, [2, 3, 0], () => {
+      expect(stepNeonDrift(state, STEP, IDLE).ringPassed).toBe(false);
+    });
+    expect(state).toMatchObject({ baseTickets: 0, nextCheckpoint: 1 });
+  });
+
+  it('passing every checkpoint in order counts a lap', () => {
     const state = createNeonDriftState();
     state.paidCorners = [2, 5];
     const laps: boolean[] = [];
     visit(state, LAP, () => laps.push(stepNeonDrift(state, STEP, IDLE).lapCompleted));
     expect(laps).toEqual([...Array(7).fill(false), true]);
-    expect(state).toMatchObject({ laps: 1, baseTickets: 20, nextCheckpoint: 1, paidCorners: [] });
+    expect(state).toMatchObject({ laps: 1, baseTickets: 220, nextCheckpoint: 1, paidCorners: [] });
   });
 
   it('driving backward over the line counts no lap', () => {
@@ -268,32 +297,34 @@ describe('Neon Drift rules', () => {
   it('a clean drift through a corner pays 2, once per corner per lap', () => {
     const state = createNeonDriftState();
     expect(driftFor(state, 0.45).cleanDrift).toBe(true);
-    expect(state).toMatchObject({ baseTickets: 2, cleanDrifts: 1, paidCorners: [1], drift: null });
+    // The drift also passes the ring at W1.
+    expect(state).toMatchObject({ baseTickets: 17, cleanDrifts: 1, paidCorners: [1], drift: null });
     expect(driftFor(state, 0.45).cleanDrift).toBe(false);
-    expect(state.baseTickets).toBe(2);
+    expect(state.baseTickets).toBe(17);
 
     // The next lap pays the corner again.
     visit(state, LAP, () => stepNeonDrift(state, STEP, IDLE));
+    expect(state).toMatchObject({ laps: 1, baseTickets: 222 });
     expect(driftFor(state, 0.45).cleanDrift).toBe(true);
-    expect(state).toMatchObject({ baseTickets: 24, cleanDrifts: 2 });
+    expect(state).toMatchObject({ baseTickets: 239, cleanDrifts: 2 });
   });
 
   it('a drift held over the line is paid in the lap it ends, then counts again', () => {
     const state = createNeonDriftState();
     placeBeforeLine(state, 0);
     expect(driftOverLine(state).cleanDrift).toBe(true);
-    expect(state).toMatchObject({ laps: 1, baseTickets: 22, cleanDrifts: 1, paidCorners: [] });
+    expect(state).toMatchObject({ laps: 1, baseTickets: 117, cleanDrifts: 1, paidCorners: [] });
 
     // Still held: a new drift, near the line and no longer at W7.
     stepNeonDrift(state, STEP, DRIFT);
     expect(state.drift).toEqual({ held: STEP, corners: [0] });
     expect(stepNeonDrift(state, STEP, GAS).cleanDrift).toBe(false);
-    expect(state).toMatchObject({ baseTickets: 22, paidCorners: [] });
+    expect(state).toMatchObject({ baseTickets: 117, paidCorners: [] });
 
     // So lap 2 can pay W7 again.
     placeBeforeLine(state, 0);
     expect(driftOverLine(state).cleanDrift).toBe(true);
-    expect(state).toMatchObject({ laps: 2, baseTickets: 44, cleanDrifts: 2, paidCorners: [] });
+    expect(state).toMatchObject({ laps: 2, baseTickets: 234, cleanDrifts: 2, paidCorners: [] });
   });
 
   it('a corner paid before the line is not paid again at the line', () => {
@@ -301,7 +332,7 @@ describe('Neon Drift rules', () => {
     placeBeforeLine(state, 0);
     state.paidCorners = [7, 0];
     expect(driftOverLine(state).cleanDrift).toBe(false);
-    expect(state).toMatchObject({ laps: 1, baseTickets: 20, cleanDrifts: 0 });
+    expect(state).toMatchObject({ laps: 1, baseTickets: 115, cleanDrifts: 0 });
   });
 
   it('a drift under 0.4 s at the line is dropped, and its time does not carry over', () => {
@@ -312,7 +343,7 @@ describe('Neon Drift rules', () => {
     for (let i = 0; i < 24; i++) stepNeonDrift(state, STEP, DRIFT);
     expect(state.drift!.held).toBeCloseTo(0.2, 6);
     expect(stepNeonDrift(state, STEP, GAS).cleanDrift).toBe(false);
-    expect(state).toMatchObject({ laps: 1, baseTickets: 20, cleanDrifts: 0 });
+    expect(state).toMatchObject({ laps: 1, baseTickets: 115, cleanDrifts: 0 });
   });
 
   it('a drift that touches no corner, or is too slow, pays nothing', () => {
@@ -324,7 +355,9 @@ describe('Neon Drift rules', () => {
     for (let i = 0; i < 60; i++) stepNeonDrift(slow, STEP, { ...IDLE, drift: true });
     expect(slow.drift).toBeNull();
     expect(stepNeonDrift(slow, STEP, IDLE).cleanDrift).toBe(false);
-    expect([straight.baseTickets, slow.baseTickets]).toEqual([0, 0]);
+    expect([straight.cleanDrifts, slow.cleanDrifts]).toEqual([0, 0]);
+    // The slow car only earned the W1 ring it rolled into.
+    expect([straight.baseTickets, slow.baseTickets]).toEqual([0, 15]);
   });
 
   it('a drift shorter than 0.4 s, or one ending in a crash, pays nothing', () => {
@@ -344,7 +377,9 @@ describe('Neon Drift rules', () => {
       }
     }
     expect(crashes).toBe(1);
-    expect([short.baseTickets, crashed.baseTickets]).toEqual([0, 0]);
+    expect([short.cleanDrifts, crashed.cleanDrifts]).toEqual([0, 0]);
+    // Both reached the W1 ring, and that is all they earned.
+    expect([short.baseTickets, crashed.baseTickets]).toEqual([15, 15]);
   });
 
   it('three laps win; the clock running out ends the race keeping what was earned', () => {
@@ -355,10 +390,10 @@ describe('Neon Drift rules', () => {
       visit(won, LAP, () => results.push(stepNeonDrift(won, STEP, IDLE).finished));
     }
     expect(results).toEqual([...Array(23).fill(null), 'won']);
-    expect(won).toMatchObject({ laps: 3, cleanDrifts: 1, baseTickets: 62, gameOver: true, result: 'won' });
+    expect(won).toMatchObject({ laps: 3, cleanDrifts: 1, baseTickets: 662, gameOver: true, result: 'won' });
     const ended = structuredClone(won);
     expect(stepNeonDrift(won, 1, GAS)).toEqual({
-      crashed: false, lapCompleted: false, cleanDrift: false, finished: null,
+      crashed: false, ringPassed: false, lapCompleted: false, cleanDrift: false, finished: null,
     });
     expect(won).toEqual(ended);
 
@@ -373,7 +408,7 @@ describe('Neon Drift rules', () => {
       expect(finished).toBe(late.gameOver ? 'timeout' : null);
     }
     expect(elapsed).toBeCloseTo(60, 6);
-    expect(late).toMatchObject({ laps: 1, baseTickets: 20, timeRemaining: 0, result: 'timeout' });
+    expect(late).toMatchObject({ laps: 1, baseTickets: 220, timeRemaining: 0, result: 'timeout' });
   });
 
   it('a drift still held when the race ends is paid', () => {
@@ -382,7 +417,8 @@ describe('Neon Drift rules', () => {
     place(state, 0, 0.7, CAR_MAX_SPEED_PX_S);
     stepNeonDrift(state, 0.25, DRIFT);
     expect(stepNeonDrift(state, 0.25, DRIFT)).toMatchObject({ cleanDrift: true, finished: 'timeout' });
-    expect(state.baseTickets).toBe(2);
+    // The W1 ring, then the drift.
+    expect(state.baseTickets).toBe(15 + 2);
   });
 });
 
@@ -552,10 +588,20 @@ describe('Neon Drift cabinet', () => {
     for (let i = 0; i < 200 && state.laps === 0; i++) driveFrames(game, 1);
 
     expect(called(sound).sort()).toEqual(['playCorrect', 'playPoint']);
-    expect((game as unknown as { popup: { text: string } }).popup.text).toBe('+22');
-    expect(setTickets).toHaveBeenLastCalledWith(22);
+    expect((game as unknown as { popup: { text: string } }).popup.text).toBe('+117');
+    expect(setTickets).toHaveBeenLastCalledWith(117);
     expect(setPrimaryStat).toHaveBeenLastCalledWith('2/3');
     expect(setHint.mock.lastCall![0]).toMatch(/CLEAN DRIFTS 1$/);
+  });
+
+  it('each ring shows +15, and the finish line shows its ring and lap as one number', () => {
+    const { game, state } = start();
+    const texts: string[] = [];
+    visit(state, LAP, () => {
+      game.update(STEP);
+      texts.push((game as unknown as { popup: { text: string } }).popup.text);
+    });
+    expect(texts).toEqual([...Array(7).fill('+15'), '+115']);
   });
 
   it.each([
@@ -623,10 +669,10 @@ describe('Neon Drift cabinet', () => {
 describeCabinetContract('Neon Drift', NeonDriftMinigame, {
   earn(game) {
     stageLap(game);
-    return 20;
+    return 220;
   },
   finish(game) {
     for (let lap = 0; lap < 3; lap++) stageLap(game);
-    return 60;
+    return 660;
   },
 });

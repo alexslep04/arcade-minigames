@@ -40,6 +40,8 @@ export interface NeonDriftState {
 
 export interface NeonDriftStepResult {
   crashed: boolean;
+  /** The next checkpoint was reached, the finish line included. */
+  ringPassed: boolean;
   lapCompleted: boolean;
   cleanDrift: boolean;
   finished: 'won' | 'timeout' | null;
@@ -86,6 +88,9 @@ const BOARD_SIZE = 480;
 const ACCENT = '#e879f9';
 const CYAN = '#22d3ee';
 const WHITE = '#f8fafc';
+const RING_COLOR = '#fde047';
+/** How big the next ring is drawn: about twice the car. `CHECKPOINT_RADIUS_PX` is what counts. */
+const RING_DRAW_RADIUS_PX = 18;
 const BACKGROUND = '#0d0514';
 
 interface Segment {
@@ -195,6 +200,7 @@ export function stepNeonDrift(
 ): NeonDriftStepResult {
   const step: NeonDriftStepResult = {
     crashed: false,
+    ringPassed: false,
     lapCompleted: false,
     cleanDrift: false,
     finished: null,
@@ -331,6 +337,8 @@ function passCheckpoint(state: NeonDriftState, step: NeonDriftStepResult): void 
   const reached = state.nextCheckpoint;
   if (distanceBetween(state.car, NEON_DRIFT_TRACK[reached]) > CHECKPOINT_RADIUS_PX) return;
   state.nextCheckpoint = (reached + 1) % NEON_DRIFT_TRACK.length;
+  state.baseTickets += NEON_DRIFT_CONFIG.ticketsPerRing;
+  step.ringPassed = true;
   if (reached !== 0) return;
 
   state.laps += 1;
@@ -536,13 +544,13 @@ export class NeonDriftMinigame implements ArcadeMinigame {
   }
 
   private stepPlay(dt: number): void {
+    const ticketsBefore = this.state.baseTickets;
     const step = stepNeonDrift(this.state, dt, this.readInput());
 
-    const { ticketsPerLap, ticketsPerCleanDrift } = NEON_DRIFT_CONFIG;
-    const earned =
-      (step.lapCompleted ? ticketsPerLap : 0) + (step.cleanDrift ? ticketsPerCleanDrift : 0);
+    // One popup for the whole frame: ring, lap and clean drift together.
+    const earned = this.state.baseTickets - ticketsBefore;
     if (step.crashed) this.showPopup('CRASH!', '#f87171');
-    else if (earned > 0) this.showPopup(`+${earned}`, step.lapCompleted ? '#fde047' : '#a5f3fc');
+    else if (earned > 0) this.showPopup(`+${earned}`, step.ringPassed ? RING_COLOR : '#a5f3fc');
 
     if (step.finished) {
       // The end sound replaces every other sound of the frame.
@@ -601,11 +609,12 @@ export class NeonDriftMinigame implements ArcadeMinigame {
       ctx.fillRect(0, y, BOARD_SIZE, 1);
     }
 
-    const { laps, timeLimitSeconds, ticketsPerLap, ticketsPerCleanDrift } = NEON_DRIFT_CONFIG;
+    const { laps, timeLimitSeconds, ticketsPerRing, ticketsPerLap, ticketsPerCleanDrift } =
+      NEON_DRIFT_CONFIG;
     if (!this.started) {
       frame.drawStartBanner(
         'PRESS SPACE TO START',
-        `${laps} LAPS IN ${timeLimitSeconds} SECONDS  •  +${ticketsPerLap} PER LAP\n+${ticketsPerCleanDrift} PER CLEAN DRIFT  •  CRASHES COST TIME`,
+        `${laps} LAPS IN ${timeLimitSeconds} SECONDS  •  CRASHES COST TIME\n+${ticketsPerRing} A RING  •  +${ticketsPerLap} A LAP  •  +${ticketsPerCleanDrift} A CLEAN DRIFT`,
       );
     } else if (this.state.gameOver) {
       frame.drawGameOverBanner(
@@ -618,9 +627,9 @@ export class NeonDriftMinigame implements ArcadeMinigame {
   private drawNextCheckpoint(ctx: CanvasRenderingContext2D): void {
     const { x, y } = NEON_DRIFT_TRACK[this.state.nextCheckpoint];
     ctx.beginPath();
-    ctx.arc(x, y, 10, 0, Math.PI * 2);
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 2;
+    ctx.arc(x, y, RING_DRAW_RADIUS_PX, 0, Math.PI * 2);
+    ctx.strokeStyle = RING_COLOR;
+    ctx.lineWidth = 3;
     ctx.stroke();
   }
 
