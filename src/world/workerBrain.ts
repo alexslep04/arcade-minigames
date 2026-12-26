@@ -342,10 +342,13 @@ export class WorkerBrain {
     if (w?.mode === 'reporting') this.goToRest(w);
   }
 
-  /** True once he has walked the whole way and waits there. */
+  /**
+   * True once he has walked the whole way and waits there, and while he waits to look again
+   * for a way there is none of: either way he can be sent somewhere else.
+   */
   reportWalkDone(id: string): boolean {
     const w = this.byId(id);
-    return w?.mode === 'reporting' && w.planned && !w.path.length;
+    return w?.mode === 'reporting' && (w.planned ? !w.path.length : w.retry > EPS);
   }
 
   /** He looks that way for a moment, then goes on with what he was doing. */

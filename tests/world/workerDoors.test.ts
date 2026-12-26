@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { XZ } from '../../src/world/crowd';
 import { AREA_SPECS } from '../../src/world/doorRegistry';
+import { leavesAgainst } from '../../src/world/doorWalk';
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { DT, NO_JOBS, gap, standAt, workerArcade } from './workerArcade';
 
@@ -45,7 +46,11 @@ async function oneWorker(id: DoorInteractableId) {
       }
       const at = { x: w.x, z: w.z };
       step(NO_JOBS, holders);
-      if (!interactables.canWalk(at, w, (door) => !settled(door))) {
+      // A leaf still swinging may brush him, and he may step off one resting against him, on his own side of it.
+      const against = leavesAgainst(interactables, at);
+      const eye = (p: XZ) => new THREE.Vector3(p.x, 0.85, p.z);
+      if (!interactables.canWalk(at, w, (door) => !settled(door) || against.includes(door)) ||
+          (against.some(settled) && !interactables.hasLineOfSight(eye(at), eye(w)))) {
         return { seconds: Infinity, from, backed, why: `walked into something at ${w.x}, ${w.z}` };
       }
       backed = Math.max(backed, back(w));
@@ -203,4 +208,45 @@ it('a door that shuts on his way is met along its line again', async () => {
   expect(shut).toBe(true);
   expect(offLine).toBeLessThanOrEqual(0.1 + 1e-6);
   expect(at).toBeLessThan(8);
+}, LONG);
+
+it.each([
+  ['closet_door', { x: -7.2, z: -22.6 }, [
+    [{ x: -7.2, z: -24.6 }, { x: -5.15, z: -24.0 }], [{ x: -5.15, z: -24.0 }, { x: -7.2, z: -24.6 }],
+    [{ x: -8.2, z: -25.2 }, { x: -5.15, z: -24.0 }], [{ x: -5.15, z: -24.0 }, { x: -8.2, z: -26.2 }],
+    [{ x: -4.9, z: -26.6 }, { x: -7.2, z: -21.2 }], [{ x: -5.15, z: -24.0 }, { x: -7.2, z: -21.2 }],
+  ]],
+  ['restroom_door', { x: -30.4, z: -10.5 }, [
+    [{ x: -32.2, z: -10.5 }, { x: -33.4, z: -13.9 }], [{ x: -32.2, z: -10.5 }, { x: -33.2, z: -8.1 }],
+    [{ x: -33.4, z: -13.9 }, { x: -33.2, z: -8.1 }], [{ x: -33.2, z: -8.1 }, { x: -33.4, z: -13.9 }],
+    [{ x: -33.4, z: -13.9 }, { x: -28, z: -10.5 }],
+  ]],
+] as const)('somebody else opens the %s: no worker walks through its leaf', async (id, opener, walks) => {
+  const { standAlone, workers, world, doorsStep, leafOf } = await oneWorker(id);
+  const bad: string[] = [];
+  /** The leaf as it now stands, between two points on the floor? */
+  const cuts = (a: XZ, b: XZ) => {
+    const ray = new THREE.Raycaster(new THREE.Vector3(a.x, 0.85, a.z),
+      new THREE.Vector3(b.x - a.x, 0, b.z - a.z).normalize(), 0, gap(a, b));
+    leafOf(id).pivot.updateWorldMatrix(true, true);
+    return gap(a, b) > 1e-6 && ray.intersectObject(leafOf(id).pivot, true).length > 0;
+  };
+  for (const [from, to] of walks) {
+    for (let opens = 0; opens < 100; opens += 3) {
+      const w = standAlone(from);
+      workers.startReport(w.id, to);
+      let arrived = false;
+      for (let frame = 0; frame < 12 / DT && !arrived; frame++) {
+        if (frame === opens) world.openDoorForWorker(id);
+        const at = { x: w.x, z: w.z };
+        workers.update(DT, NO_JOBS);
+        // The leaf may sweep over him; he never steps through it.
+        if (cuts(at, w)) bad.push(`${from.x},${from.z} -> ${to.x},${to.z}, opened at ${opens}: through at ${w.x}, ${w.z}`);
+        doorsStep(frame >= opens ? [w, opener] : [w]);
+        arrived = gap(w, to) < 0.01;
+      }
+      if (!arrived) bad.push(`${from.x},${from.z} -> ${to.x},${to.z}, opened at ${opens}: stands at ${w.x}, ${w.z}`);
+    }
+  }
+  expect(bad).toEqual([]);
 }, LONG);

@@ -13,7 +13,7 @@ export type Walkable = (from: XZ, to: XZ) => boolean;
  */
 export const DOOR_LINE_M = 0.1;
 /** A nav edge this near a doorway's middle runs through it. */
-const DOORWAY_EDGE_M = 0.3;
+export const DOORWAY_EDGE_M = 0.3;
 /** The farthest he steps to get clear of a leaf resting against him. */
 const STEP_OFF_MAX_M = 0.6;
 /** From a corner no node can see, he looks this far, in steps this long, for a spot one can, and for nodes this near. */

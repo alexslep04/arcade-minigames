@@ -18,6 +18,7 @@ import {
 } from './crowd';
 import type { InteractableManager, MachineSlotInteractableId } from './interactables';
 import type { CabinetAnchor } from './scene';
+import { ReportMarkers } from './reportMarker';
 import {
   RESTROOM_VISIT_CHANCE,
   STALL_DOOR_NPC_CLOSE_M,
@@ -126,8 +127,6 @@ export function rollBarVisitSeconds(rng: () => number): number {
 const WALK_SPEED_MPS = 1.6;
 /** Spec 4.4: a reporter heads for Security at a brisk walk. */
 export const REPORTER_WALK_SPEED_MPS = 2.4;
-/** Height of a reporter's "!" marker above the floor (customer hats top out near 1.8 m). */
-const REPORT_MARKER_HEIGHT_M = 2.25;
 const ARRIVAL_RADIUS_M = 0.15;
 /** Spec 4.8: still seated poses (no card flick): mesh lift, hip and shoulder pitch. */
 export const COUCH_POSE = { y: -0.22, leg: -1.25, arm: -0.25 } as const;
@@ -998,8 +997,6 @@ interface NpcEntry {
   steer: SteerState;
   /** Held by the crowd and not shuffling aside either: drawn standing. */
   standing: boolean;
-  /** The reporter "!" marker, built on this NPC's first report and reused. */
-  marker?: THREE.Sprite;
 }
 
 /** Seconds a reporter stands by the guard after its report lands. */
@@ -1028,7 +1025,7 @@ export class NpcManager {
   private seatKindsFor: readonly CasinoSeatSpot[] | null = null;
   private readonly seatKinds = new Map<string, CasinoSeatSpot['kind']>();
   /** Shared by every reporter's "!" sprite; built on the first report, freed in dispose. */
-  private markerMaterial: THREE.SpriteMaterial | null = null;
+  private readonly markers = new ReportMarkers();
 
   private constructor(
     scene: THREE.Scene,
@@ -1353,7 +1350,7 @@ export class NpcManager {
     npc.x = x;
     npc.z = z;
     if (spot) stepOutOfSpot(npc, spot);
-    this.showReportMarker(entry, true);
+    this.markers.show(entry.mesh, true);
     this.applyVisualAnimation(entry);
     return true;
   }
@@ -1387,51 +1384,8 @@ export class NpcManager {
     npc.path = [];
     npc.targetX = npc.x;
     npc.targetZ = npc.z;
-    this.showReportMarker(entry, false);
+    this.markers.show(entry.mesh, false);
     this.applyVisualAnimation(entry);
-  }
-
-  private showReportMarker(entry: NpcEntry, visible: boolean): void {
-    if (!visible) {
-      if (entry.marker) entry.marker.visible = false;
-      return;
-    }
-    if (!entry.marker) {
-      const marker = new THREE.Sprite(this.reportMarkerMaterial());
-      marker.name = 'report_marker';
-      marker.position.set(0, REPORT_MARKER_HEIGHT_M, 0);
-      marker.scale.set(0.45, 0.45, 1);
-      entry.mesh.add(marker);
-      entry.marker = marker;
-    }
-    entry.marker.visible = true;
-  }
-
-  /** A yellow "!" disc, drawn once. */
-  private reportMarkerMaterial(): THREE.SpriteMaterial {
-    if (this.markerMaterial) return this.markerMaterial;
-    const canvas = document.createElement('canvas');
-    canvas.width = 64;
-    canvas.height = 64;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.beginPath();
-      ctx.arc(32, 32, 28, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffd23f';
-      ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#1b1b1b';
-      ctx.stroke();
-      ctx.fillStyle = '#1b1b1b';
-      ctx.font = 'bold 44px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('!', 32, 34);
-    }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    this.markerMaterial = new THREE.SpriteMaterial({ map: texture, transparent: true });
-    return this.markerMaterial;
   }
 
   /**
@@ -1542,10 +1496,7 @@ export class NpcManager {
 
     this.entries.length = 0;
     this.loanSharkObject = null;
-    // Sprites are not meshes: the shared "!" texture and material go here.
-    this.markerMaterial?.map?.dispose();
-    this.markerMaterial?.dispose();
-    this.markerMaterial = null;
+    this.markers.dispose();
   }
 
   /** The kind of the casino spot `id` in the last casino context, or null. */

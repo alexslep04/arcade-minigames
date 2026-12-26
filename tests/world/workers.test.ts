@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { rerouteReporters } from '../../src/reporters';
+import { queueReport, rerouteReporters, stepReports } from '../../src/reporters';
 import { dispatch } from '../../src/sim/engine';
 import type { GameState } from '../../src/sim/types';
 import { AssetRegistry, buildMaintenanceWorker } from '../../src/world/assets';
@@ -233,7 +233,8 @@ describe('workers in the arcade (V4D)', () => {
     expect([...kinds].sort()).toEqual(['empty_bin', 'fix_cabinet', 'mop_spill', 'restock_vending']);
     expect(opened.length).toBeGreaterThan(5);
     expect(opened.filter((id) => !['closet_door', 'restroom_door', 'south_restroom_door'].includes(id))).toEqual([]);
-    expect(longest).toBeLessThan(0.5);
+    // As long as a leaf somebody else opened takes to swing.
+    expect(longest).toBeLessThan(0.8);
     workers.dispose();
   }, LONG);
 
@@ -318,6 +319,73 @@ describe('workers in the arcade (V4D)', () => {
     step();
     const busy = workers.getAgents().find((a) => a.priority)!;
     expect(bystanders.startReport(busy.id, guard)).toBe(false);
+    workers.dispose();
+  }, LONG);
+
+  it('a reporting worker shows the same marker as a customer, until the report ends', async () => {
+    const { workers, sites, scene, step } = await workerArcade();
+    const marker = (i: number) => figures(scene)[i].getObjectByName('report_marker') as THREE.Sprite | undefined;
+    const [a, b] = workers.getAgents();
+    expect([marker(0), marker(1)]).toEqual([undefined, undefined]);
+    const report = () => expect(workers.startReport(a.id, { x: -7.2, z: -21.2 })).toBe(true);
+    report();
+    const sprite = marker(0)!;
+    expect(sprite.visible).toBe(true);
+    expect(sprite.position.y).toBeGreaterThan(1.9);
+    expect(marker(1)).toBeUndefined();
+    step();
+    expect(sprite.visible).toBe(true);
+    workers.endReport(a.id);
+    expect(sprite.visible).toBe(false);
+    report();
+    expect(marker(0)).toBe(sprite);
+    expect(sprite.visible).toBe(true);
+    workers.cancelReport(a.id);
+    expect(sprite.visible).toBe(false);
+    // The bell and the next shift.
+    report();
+    workers.reset(1, sites);
+    expect(sprite.visible).toBe(false);
+    step();
+    expect(sprite.visible).toBe(false);
+    // One texture and material for everybody, freed once.
+    report();
+    workers.startReport(b.id, { x: -7.2, z: -21.2 });
+    expect(marker(1)!.material).toBe(sprite.material);
+    const freed = [vi.fn(), vi.fn()];
+    sprite.material.addEventListener('dispose', freed[0]);
+    sprite.material.map!.addEventListener('dispose', freed[1]);
+    workers.dispose();
+    workers.dispose();
+    for (const f of freed) expect(f).toHaveBeenCalledTimes(1);
+  }, LONG);
+
+  it('a reporter with no way to the guard is sent on as soon as the guard can be reached', async () => {
+    const { workers, step } = await workerArcade();
+    const by = createBystanders({} as NpcManager, workers);
+    const w = workers.getAgents()[0];
+    standAt(w, { x: -7.2, z: -21.2 });
+    // In the employee restroom's doorway, where no worker goes.
+    const guard = { x: -14.4, z: -25.8 };
+    by.startReport(w.id, guard);
+    let reports = queueReport([], w.id, 'default', guard);
+    const tick = (at: XZ) => {
+      const { pending, landed } = stepReports(reports, DT, (id) => gap(by.getAgent(id)!, at));
+      reports = pending;
+      if (!landed.length) rerouteReporters(pending, by, [at]);
+      step();
+      return landed.length > 0;
+    };
+    for (let i = 0; i < 3 / DT; i++) expect(tick(guard)).toBe(false);
+    // Outside the room's door meanwhile, not frozen where he was.
+    expect(gap(w, { x: -12.65, z: -21.2 })).toBeLessThan(2.5);
+    const away = { x: 6, z: -17.5 };
+    let landed = Infinity;
+    for (let i = 0; i < 20 / DT && landed === Infinity; i++) {
+      if (tick(away)) landed = i * DT;
+      if (landed < Infinity) expect(gap(w, away)).toBeLessThanOrEqual(1.5 + 0.06);
+    }
+    expect(landed).toBeLessThan(15);
     workers.dispose();
   }, LONG);
 

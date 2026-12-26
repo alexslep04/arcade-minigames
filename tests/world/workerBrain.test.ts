@@ -701,8 +701,11 @@ describe('never stuck', () => {
     run(brain, 5, NOTHING, nav);
     expect(nav.plans).toBeGreaterThan(1);
     expect(nav.plans).toBeLessThanOrEqual(7);
-    expect(brain.reportWalkDone(w.id)).toBe(false);
+    // He may be sent elsewhere while he waits.
+    expect(brain.reportWalkDone(w.id)).toBe(true);
     sealed = false;
+    run(brain, 1, NOTHING, nav);
+    expect(brain.reportWalkDone(w.id)).toBe(false);
     until(brain, NOTHING, () => brain.reportWalkDone(w.id), nav);
   });
 
@@ -896,5 +899,19 @@ describe('an open leaf in the way (Task 10)', () => {
     expect(brain.startReport(w.id, { x: 4, z: 0 })).toBe(true);
     expect(brain.reportWalkDone(w.id)).toBe(true);
     expect(nav.plans).toBe(1);
+  });
+
+  it('a reporter with no way there can be sent elsewhere, and still plans once a second', () => {
+    const brain = brainOf(1);
+    const [w] = brain.getAgents();
+    const nav = openNav({ route: (_from, to) => (to.x === 6 ? null : [{ x: to.x, z: to.z }]) });
+    brain.startReport(w.id, { x: 6, z: 0 });
+    expect(brain.reportWalkDone(w.id)).toBe(false);
+    run(brain, 5, NOTHING, nav);
+    expect(nav.plans).toBeLessThanOrEqual(6);
+    expect(brain.reportWalkDone(w.id)).toBe(true);
+    brain.startReport(w.id, { x: 0, z: 6 });
+    const { seconds } = until(brain, NOTHING, () => gap(w, { x: 0, z: 6 }) < 1e-6, nav);
+    expect(seconds).toBeLessThan(ROUTE_RETRY_SECONDS + 6 / 1.6 + 2 * FRAME);
   });
 });

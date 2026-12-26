@@ -103,6 +103,21 @@ describe('witness reporters (spec 4.4)', () => {
     }
   });
 
+  it('a guard in the doorway of a staff room counts as inside it', () => {
+    const [closet, room, security, bathroom] = STAFF_AREAS;
+    const from = { x: -10, z: -18 };
+    // Between the employee room and its restroom, in the thickness of the wall.
+    for (const x of [-14.5, -14.4, -14.25]) {
+      expect(reporterDestination(from, [{ x, z: -25.8 }])).toEqual(bathroom.waitPoint);
+      expect(reporterDestination(from, [{ x, z: -25.8 }, { x: 10, z: 5 }])).toEqual({ x: 10, z: 5 });
+    }
+    expect(reporterDestination(from, [{ x: 13, z: -17.5 }])).toEqual(security.waitPoint);
+    expect(reporterDestination(from, [{ x: -7.2, z: -23.25 }])).toEqual(closet.waitPoint);
+    expect(reporterDestination(from, [{ x: -12.65, z: -23.25 }])).toEqual(room.waitPoint);
+    // A restroom's customers walk in.
+    expect(reporterDestination(from, [{ x: -31, z: -10.5 }])).toEqual({ x: -31, z: -10.5 });
+  });
+
   it('lands when within 1.5 m of a guard', () => {
     const reports = queueReport([], 'customer_1', 'default', at);
     const far = stepReports(reports, 0.1, () => 1.51);

@@ -22,13 +22,13 @@ interface Leaf { pivot: THREE.Object3D; isOpen: boolean; closedAngle: number; op
 
 /** The real arcade with its doors live and a shift's workers on their seats, as main.ts runs them. */
 export async function workerArcade({ shift = 1, seed = 7 } = {}) {
-  const mock = createMock2dDocument();
+  // Left in place: a reporter's marker is drawn on the first report.
+  createMock2dDocument();
   const built = await buildArcade();
   const { world, interactables, populated, doors } = built;
   // The mock canvases record every draw call, and nobody looks at the screens.
   clearCabinetScreenUpdaters();
   clearLiveScreenTextures();
-  mock.restore();
   Object.assign(world, { cabinetAnchors: populated.cabinetAnchors });
   const opened: DoorInteractableId[] = [];
   const graph = createWorkerNavigationGraph();

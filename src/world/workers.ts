@@ -3,10 +3,11 @@ import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import { displaced, type CrowdBody, type CrowdContext, type XZ } from './crowd';
 import { DOOR_SPECS, doorSpec } from './doorRegistry';
-import { DOOR_LINE_M, feelOut, joinDoorLine, leavesAgainst, nearestOnLeg, spotOffLeaf } from './doorWalk';
+import { DOOR_LINE_M, DOORWAY_EDGE_M, feelOut, joinDoorLine, leavesAgainst, nearestOnLeg, spotOffLeaf } from './doorWalk';
 import type { DoorInteractableId, InteractableManager } from './interactables';
 import { planRoute } from './navPlan';
 import { COUCH_POSE, SHUFFLE_SPEED_MPS, witnesses, type WaypointXZ } from './npcs';
+import { ReportMarkers } from './reportMarker';
 import type { GuardDoorControl } from './securityGuards';
 import {
   WORKER_WALK_SPEED_MPS,
@@ -80,14 +81,25 @@ class WorkerDoorNav implements WorkerNav {
   doorAhead(from: XZ, to: XZ): boolean {
     const reach = Math.min(1, DOOR_LOOKAHEAD_M / distance(from, to));
     const probe = { x: from.x + (to.x - from.x) * reach, z: from.z + (to.z - from.z) * reach };
-    const shut = this.world.blockingDoors(from, probe).filter((id) => this.opens(id));
-    for (const id of shut) this.doors.open(id);
-    return shut.length > 0;
+    let wait = false;
+    for (const id of this.world.blockingDoors(from, probe)) {
+      const shut = this.opens(id);
+      if (this.onDoorLine(id, from, to)) {
+        // The leaf he opens here swings clear of his line, so he walks on at once.
+        if (!shut) continue;
+        this.doors.open(id);
+      } else if (shut ? leavesAgainst(this.world, from).includes(id) : !this.swinging(id)) {
+        continue; // he is stepping off it, or it stands open: `clear` has judged it
+      }
+      // Off the line a leaf on the move, somebody else's or one falling shut, may cross his way.
+      wait = true;
+    }
+    return wait;
   }
 
   clear(from: XZ, to: XZ): boolean {
     const inTheWay = this.world.blockingDoors(from, to).filter((id) =>
-      !this.passes(id) || (this.opens(id) && this.meetsShut(id, from, to) && !this.onDoorLine(from, to)));
+      !this.passes(id) || (this.opens(id) && this.meetsShut(id, from, to) && !this.onDoorLine(id, from, to)));
     if (!inTheWay.length) return true;
     // He is stepping off a leaf that rests against him.
     const against = leavesAgainst(this.world, from);
@@ -105,9 +117,14 @@ class WorkerDoorNav implements WorkerNav {
     return this.doors.canOpen(id) && !this.doors.isOpen(id);
   }
 
-  /** A door he may open, unless its leaf has come to rest open. */
+  /** A door that opened just now, whoever did it. */
+  private swinging(id: DoorInteractableId): boolean {
+    return this.doors.isOpen(id) && (this.openFor.get(id) ?? Infinity) < DOOR_SWING_SECONDS;
+  }
+
+  /** For planning: a door he may open, unless its leaf has come to rest open. `doorAhead` waits for one still swinging. */
   private passes(id: DoorInteractableId): boolean {
-    return this.doors.canOpen(id) && (!this.doors.isOpen(id) || (this.openFor.get(id) ?? Infinity) < DOOR_SWING_SECONDS);
+    return this.doors.canOpen(id) && (!this.doors.isOpen(id) || this.swinging(id));
   }
 
   /** Whether the leg goes to the doorway, not just past a leaf on its way home. */
@@ -124,9 +141,11 @@ class WorkerDoorNav implements WorkerNav {
   private readonly canWalkOpening = (from: XZ, to: XZ): boolean =>
     this.world.canWalk(from, to, (id) => this.passes(id));
 
-  /** Whether he walks along a nav edge to its end. */
-  private onDoorLine(from: XZ, to: XZ): boolean {
-    return this.graph.some((node) => distance(node, to) <= EPS && (node.neighbors ?? []).some((i) =>
+  /** Whether he walks along the nav edge through the doorway, to its end. */
+  private onDoorLine(id: DoorInteractableId, from: XZ, to: XZ): boolean {
+    const doorway = doorSpec(id)?.doorway;
+    return !!doorway && this.graph.some((node) => distance(node, to) <= EPS && (node.neighbors ?? []).some((i) =>
+      distance(doorway, nearestOnLeg(doorway, this.graph[i], node)) <= DOORWAY_EDGE_M &&
       distance(from, nearestOnLeg(from, this.graph[i], node)) <= DOOR_LINE_M + EPS));
   }
 }
@@ -181,6 +200,7 @@ interface Figure {
 export class WorkerManager {
   private readonly brain: WorkerBrain;
   private readonly nav: WorkerDoorNav;
+  private readonly markers = new ReportMarkers();
 
   private constructor(
     private readonly figures: Figure[],
@@ -228,6 +248,7 @@ export class WorkerManager {
       this.place(figure, w);
       this.pose(figure, w, 0);
     });
+    this.markReporters();
   }
 
   /** With `crowd` (this frame's) the workers steer round everyone and wait their turn at doorways. */
@@ -236,6 +257,7 @@ export class WorkerManager {
     this.nav.tick(dt);
     const events = this.brain.step(dt, options, this.nav, crowd);
     this.brain.getAgents().forEach((w, i) => this.pose(this.figures[i], w, dt));
+    this.markReporters();
     return events;
   }
 
@@ -268,15 +290,19 @@ export class WorkerManager {
   }
 
   startReport(id: string, target: XZ): boolean {
-    return this.brain.startReport(id, target);
+    const started = this.brain.startReport(id, target);
+    this.markReporters();
+    return started;
   }
 
   endReport(id: string): void {
     this.brain.endReport(id);
+    this.markReporters();
   }
 
   cancelReport(id: string): void {
     this.brain.cancelReport(id);
+    this.markReporters();
   }
 
   reportWalkDone(id: string): boolean {
@@ -294,6 +320,12 @@ export class WorkerManager {
 
   priorityRepairStatus(id: string): 'queued' | 'walking' | 'working' | null {
     return this.brain.priorityRepairStatus(id);
+  }
+
+  /** The customers' "!" over each worker on his way to report. */
+  private markReporters(): void {
+    const agents = this.brain.getAgents();
+    this.figures.forEach(({ rig }, i) => this.markers.show(rig.root, agents[i]?.mode === 'reporting'));
   }
 
   private place(figure: Figure, w: Readonly<WorkerAgent>): void {
@@ -346,6 +378,7 @@ export class WorkerManager {
       });
     }
     for (const resource of resources) resource.dispose();
+    this.markers.dispose();
     this.figures.length = 0;
     this.brain.reset(0, NO_SITES);
   }
