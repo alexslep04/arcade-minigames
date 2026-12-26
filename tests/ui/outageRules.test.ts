@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { guardSightRange, pickpocketWitnessed, pocketZoneScale, witnessRanges } from '../../src/outageRules';
+import { JobPassGrace, guardSightRange, pickpocketWitnessed, pocketZoneScale, witnessRanges } from '../../src/outageRules';
 
 describe('outage rules (V4F)', () => {
   it('witnessRanges: 8 and 16 with the power on, 3 and 6 in an outage', () => {
@@ -29,5 +29,26 @@ describe('outage rules (V4F)', () => {
 
   it('pocketZoneScale: 2 in an outage, else 1', () => {
     expect([pocketZoneScale(false), pocketZoneScale(true)]).toEqual([1, 2]);
+  });
+
+  it('a pass lost inside its room lasts until the player leaves it; it never starts outside', () => {
+    const room = 'electrical_room';
+    const grace = new JobPassGrace();
+    expect(grace.step(room, false)).toBe(false);
+    expect(grace.step(room, true)).toBe(true);
+    for (let i = 0; i < 3; i++) expect(grace.step(room, false)).toBe(true);
+    expect(grace.step(null, false)).toBe(false);
+    expect(grace.step(room, false)).toBe(false);
+    // Held in the corridor only: nothing to stay in there on.
+    grace.step(null, false);
+    expect(grace.step(room, false)).toBe(false);
+    // It is that room's pass.
+    grace.step(room, true);
+    expect(grace.step('manager_office', false)).toBe(false);
+    expect(grace.step(room, false)).toBe(false);
+    // A new run.
+    grace.step(room, true);
+    grace.reset();
+    expect(grace.step(room, false)).toBe(false);
   });
 });

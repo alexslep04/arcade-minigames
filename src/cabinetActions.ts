@@ -22,7 +22,8 @@ export type WorkTarget =
   | { kind: 'unjam'; claw: number; jobId: string }
   | { kind: 'mop'; spill: number; jobId: string }
   | { kind: 'jukebox'; jobId: string }
-  | { kind: 'plunge'; toilet: number; jobId: string };
+  | { kind: 'plunge'; toilet: number; jobId: string }
+  | { kind: 'restore_power'; jobId: string };
 
 export const PANEL_NO_ACCESS_TOAST =
   'You need the Cabinet Key, Toolkit, Skimmer or an Override Card.';
@@ -75,6 +76,10 @@ export function workTargetFor(state: GameState, hitId: string | null): WorkTarge
   if (hitId === 'jukebox') {
     const jobId = openJobId(state, 'repair_jukebox', 0);
     return jobId ? { kind: 'jukebox', jobId } : null;
+  }
+  if (hitId === 'electrical_main_panel') {
+    const jobId = openJobId(state, 'restore_power', 0);
+    return jobId ? { kind: 'restore_power', jobId } : null;
   }
   const toilet = parseToiletId(hitId);
   if (toilet !== null) {

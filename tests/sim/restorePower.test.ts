@@ -149,6 +149,21 @@ describe('the Restore Power job', () => {
     expect(cash(last)).toBe(cash(three) + 50 + ALL_JOBS_BONUS_CENTS);
   });
 
+  it("a worker's repair, before or after the fourth job, neither pays nor holds back the bonus", () => {
+    const cut = dark();
+    const fourth = (s: GameState) => act(holding(s, 'mop'), { type: 'JOB_COMPLETE', playerId, jobId: 'job_3' });
+    const cards = me(cut).staff.overrideCards;
+    const before = act(mop(cut, 3), { type: 'POWER_RESTORED' });
+    expect([before.jobs.bonusAwarded, cash(before)]).toEqual([false, cash(cut) + 150]);
+    const four = mop(cut, 4);
+    for (const [name, all] of [['before', fourth(before)], ['after', act(four, { type: 'POWER_RESTORED' })]] as const) {
+      expect(all.jobs.bonusAwarded, name).toBe(true);
+      expect(cash(all), name).toBe(cash(cut) + 200 + ALL_JOBS_BONUS_CENTS);
+      expect(me(all).staff.overrideCards, name).toBe(cards + 1);
+      expect(all.jobs.list, name).toHaveLength(4);
+    }
+  });
+
   it('the job is an electrical room pass while open, and only for that room', () => {
     const passes = (s: GameState) => LOCKED_ROOMS.filter((room) => hasJobPass(s, playerId, room));
     const open = (s: GameState) => LOCKED_ROOMS.filter((room) => canEnterLockedRoom(s, playerId, room));

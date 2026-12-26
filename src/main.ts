@@ -102,6 +102,7 @@ import { ALL_JOBS_BONUS_QUIP, buildJobBoardView } from './ui/jobBoardModel';
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
+import { SabotageActions } from './sabotageActions';
 import { ScavengeActions } from './scavengeActions';
 import { isWingHoldId, StaffWingActions } from './staffWingActions';
 import { FenceOverlay } from './fenceActions';
@@ -180,7 +181,7 @@ import {
   type StealthOverlay,
 } from './stealthFlow';
 import { OutageResponse } from './outageResponse';
-import { POWER_OUT_TOAST, guardSightRange, pickpocketWitnessed, pocketZoneScale, witnessRanges } from './outageRules';
+import { JobPassGrace, POWER_OUT_TOAST, guardSightRange, pickpocketWitnessed, pocketZoneScale, witnessRanges } from './outageRules';
 import {
   REPORT_WITNESS_TOAST,
   clearReports,
@@ -211,6 +212,7 @@ import {
   isRouletteSeatId,
   isScavengeSpotId,
   darkMachinePrompt,
+  isElectricalPanelId,
   isSlotInteractableId,
   isToolSpotId,
   isTrashBinId,
@@ -942,13 +944,14 @@ async function bootstrap(): Promise<void> {
   } | null = null;
   const holdKeyDown = (key: HoldKey): boolean =>
     key === 'interact' ? eKeyHeld : key === 'work' ? workKeyHeld : skimKeyHeld;
-  /** Drops a pending tap/hold press, any armed panel/F/G action and a job, search or staff wing hold. */
+  /** Drops a pending tap/hold press, any armed panel/F/G action and a job, search, staff wing or sabotage hold. */
   const clearPanelInput = (): void => {
     panelPress.cancel();
     armedAction = null;
     jobActions.cancel();
     scavengeActions.cancel();
     staffWingActions.cancel();
+    sabotageActions.cancel();
   };
   let lastGuardShoutAt = -Infinity;
   /** The manager's last clock-out warning, about equipment still out or the run ending (null: not armed). */
@@ -976,10 +979,11 @@ async function bootstrap(): Promise<void> {
 
   const setMode = (nextMode: AppMode): void => {
     mode = nextMode;
-    // An overlay or a seat cuts a job or staff wing hold off: it needs a new press afterwards.
+    // An overlay or a seat cuts a job, staff wing or sabotage hold off: it needs a new press afterwards.
     if (mode !== 'walking') {
       jobActions.cancel();
       staffWingActions.cancel();
+      sabotageActions.cancel();
     }
     world?.setInputEnabled(mode === 'walking');
   };
@@ -1428,25 +1432,31 @@ async function bootstrap(): Promise<void> {
 
   /** The locked room the player stood in last frame; tracked every frame. */
   let wasLockedRoom: LockedRoomId | null = null;
+  const passGrace = new JobPassGrace();
 
   /**
    * V4 E4: stepping into a locked room he may not enter (ruling R21), or being seen in one
-   * without a job pass, sounds the alarm. `live`: guards run this frame (a shift, in a live mode).
+   * without a job pass, sounds the alarm. A pass that ends in there lasts until he is out.
+   * `live`: guards run this frame (a shift, in a live mode).
    */
   const checkLockedRooms = (live: boolean): void => {
-    // Just out of a shakedown without a game: whoever steps in now is dealt with once that is over.
-    if (!world || guards?.catchesHeld()) return;
+    if (!world) return;
     const room = lockedRoomAt(world.getPlayerPosition());
+    // Every frame, so that it knows of any way out.
+    const hasPass = passGrace.step(room, room !== null && hasJobPass(state, LOCAL_PLAYER_ID, room));
+    // Just out of a shakedown without a game: whoever steps in now is dealt with once that is over.
+    if (guards?.catchesHeld()) return;
     const wasRoom = wasLockedRoom;
     wasLockedRoom = room;
     if (!live || !room) return;
     const eye = world.getCamera().position.clone();
     const escorted = escort !== null;
-    if (lockedDoorAlarm({ wasRoom, room, canEnter: canEnterLockedRoom(state, LOCAL_PLAYER_ID, room), escorted })) {
+    const canEnter = hasPass || canEnterLockedRoom(state, LOCAL_PLAYER_ID, room);
+    if (lockedDoorAlarm({ wasRoom, room, canEnter, escorted })) {
       raiseTrespassAlarm(eye, DOOR_ALARM_TOAST);
     } else if (lockedRoomTrespass({
       room,
-      hasPass: hasJobPass(state, LOCAL_PLAYER_ID, room),
+      hasPass,
       alarmActive: alarmActive(),
       escorted,
       securitySees: () => securitySees(eye),
@@ -1494,6 +1504,7 @@ async function bootstrap(): Promise<void> {
   const resetGuards = (): void => {
     guards?.reset(state.shift, { tail: state.players[LOCAL_PLAYER_ID]?.penalty.activeThisShift ?? false });
     cameraClock.reset();
+    passGrace.reset();
     outage?.reset();
   };
 
@@ -1634,6 +1645,7 @@ async function bootstrap(): Promise<void> {
     toast: (message, durationMs) => hud.showToast(message, durationMs),
     sound,
     rng: Math.random,
+    playerPosition: () => world?.getPlayerPosition() ?? { x: Infinity, z: Infinity },
     openWiring: (build, resolve) => openStealth<boolean>('wiring', false, build, resolve),
     pickGlass: (jobId, index) => world?.pickGlass(jobId, index) ?? false,
   });
@@ -1667,7 +1679,7 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  /** V4 E5: who sees the player steal in the staff wing or the security room, and what comes of it. */
+  /** V4 E5, F1–F2: who sees the player steal or cut wires behind the staff doors, and what comes of it. */
   const theftWitness = {
     witnessed: (): boolean => {
       const eye = world?.getCamera().position.clone();
@@ -1684,6 +1696,18 @@ async function bootstrap(): Promise<void> {
     toast: (message, durationMs) => hud.showToast(message, durationMs),
     sound,
     ...theftWitness,
+  });
+
+  const sabotageActions = new SabotageActions({
+    getState: () => state,
+    dispatch: applyAction,
+    toast: (message, durationMs) => hud.showToast(formatPrompt(message, keyBindings), durationMs),
+    sound,
+    witnessed: theftWitness.witnessed,
+    onSeen: () => {
+      theftWitness.alertGuards();
+      sound.playLose(0.15);
+    },
   });
 
   const safeDial = new SafeDial(minigameContainer, sound, () => keyBindings);
@@ -1819,7 +1843,7 @@ async function bootstrap(): Promise<void> {
   const startWork = (hitId: InteractableId): void => {
     const target = workTargetFor(state, hitId);
     if (!target) return;
-    // Repair happens here; mop, jukebox and plunge fill in the tick while F stays down.
+    // Repair happens here; mop, jukebox, plunge and the power panel fill in the tick while F stays down.
     if (!jobActions.work(target) || target.kind !== 'unjam') return;
     armKeyHold(hitId, { kind: 'claw', claw: target.claw }, 'unjam', 'work');
   };
@@ -2915,6 +2939,11 @@ async function bootstrap(): Promise<void> {
       staffWingActions.start(hitId);
       return;
     }
+    // So do the cuts; restoring the power is the work key's (see `startWork`).
+    if (isElectricalPanelId(hitId)) {
+      sabotageActions.start(hitId);
+      return;
+    }
 
     // Job props and supplies, a full set of glasses for the bartender, and restocking a Fizz-O-Matic
     // or the Prize Counter.
@@ -3780,6 +3809,7 @@ async function bootstrap(): Promise<void> {
       jobActions.updateItemHold(holdDt, eKeyHeld, jobHitId);
       jobActions.updateWorkHold(holdDt, workKeyHeld, jobHitId);
       staffWingActions.update(holdDt, world.getPlayerPosition(), eKeyHeld && jobHitId === staffWingActions.active);
+      sabotageActions.update(holdDt, world.getPlayerPosition(), eKeyHeld && jobHitId === sabotageActions.active);
       // After everything this frame that may cut or restore something, so the next guards.update already sees by the new range.
       outage?.step(state);
       rouletteTable3d?.setHighlightedBetId(
@@ -3871,6 +3901,7 @@ async function bootstrap(): Promise<void> {
         jobActions.holdProgress,
         scavengeActions.progress,
         staffWingActions.progress,
+        sabotageActions.progress,
       ),
       hint: cabinetLines.length > 0 ? cabinetLines : (jobItemHint ?? restroomHint),
       objective: mode === 'walking' ? hudObjective(escortObjective, state, LOCAL_PLAYER_ID) : null,

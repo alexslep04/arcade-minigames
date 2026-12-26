@@ -3,10 +3,10 @@
  * Interact on the desk drawer, a stockroom crate or the evidence locker to take
  * what is there. Being seen as it is taken is what counts, not while the hold fills.
  */
-import { LOCAL_PLAYER_ID, WING_HOLD_RANGE_M, WING_HOLD_SECONDS } from './sim/config';
+import { LOCAL_PLAYER_ID, WING_HOLD_SECONDS } from './sim/config';
 import type { Action, GameState } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
-import { HoldToAct, SEEN_SUFFIX } from './stealthFlow';
+import { HoldToAct, SEEN_SUFFIX, TOO_FAR_TOAST } from './stealthFlow';
 import type { XZ } from './world/crowd';
 import { evidenceSummary, wingContext, wingPropPrompt, type WingPropId } from './world/interactables';
 import { EVIDENCE_LOCKER } from './world/securityRoom';
@@ -14,6 +14,7 @@ import {
   OFFICE_DESK_DRAWER,
   STOCKROOM_DISGUISE_CRATE,
   STOCKROOM_TICKET_CRATE,
+  inHoldReach,
   type WingPropSpot,
 } from './world/staffWingLayout';
 
@@ -30,18 +31,6 @@ export const WING_HOLD_SPOTS: Readonly<Record<WingHoldId, WingPropSpot>> = {
 export function isWingHoldId(id: string): id is WingHoldId {
   return Object.prototype.hasOwnProperty.call(WING_HOLD_SPOTS, id);
 }
-
-/** Near the spot's stand, or near any side of the prop itself. */
-function inReach({ x, z, w, d, stand }: WingPropSpot, player: XZ): boolean {
-  const toStand = Math.hypot(player.x - stand.x, player.z - stand.z);
-  const toProp = Math.hypot(
-    Math.max(0, Math.abs(player.x - x) - w / 2),
-    Math.max(0, Math.abs(player.z - z) - d / 2),
-  );
-  return Math.min(toStand, toProp) <= WING_HOLD_RANGE_M;
-}
-
-const TOO_FAR_TOAST = 'Step closer.';
 
 function takeAction(id: WingHoldId, witnessed: boolean): Action {
   const by = { playerId: LOCAL_PLAYER_ID, witnessed };
@@ -116,7 +105,7 @@ export class StaffWingActions {
   update(dt: number, player: XZ, holding: boolean): void {
     if (!this.hold) return;
     const { id, timer } = this.hold;
-    const near = inReach(WING_HOLD_SPOTS[id], player);
+    const near = inHoldReach(WING_HOLD_SPOTS[id], player);
     if (!holding || !near || !this.free()) {
       // The prompt shows from farther off than the hold reaches.
       if (holding && !near && timer.progress === 0 && this.free()) this.refuse(TOO_FAR_TOAST);

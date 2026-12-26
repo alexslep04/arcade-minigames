@@ -1,7 +1,7 @@
 /**
  * The player's side of the arcade jobs: the work key (F), the repair puzzle,
- * unjam completions, the mop, jukebox, plunger and trash bag holds, and fetching
- * and handing in glasses, crates, soap refills and prize boxes.
+ * unjam completions, the mop, jukebox, plunger, power panel and trash bag holds,
+ * and fetching and handing in glasses, crates, soap refills and prize boxes.
  * None of it is witness-checked: doing the assigned job is an alibi.
  */
 import { workTargetFor, type WorkTarget } from './cabinetActions';
@@ -10,6 +10,7 @@ import {
   JOB_REWARD_CENTS,
   JUKEBOX_REPAIR_HOLD_SECONDS,
   LOCAL_PLAYER_ID,
+  RESTORE_POWER_HOLD_SECONDS,
   STOCKROOM_BOXES_PER_JOB,
   TRASH_PULL_HOLD_SECONDS,
   UNCLOG_HOLD_SECONDS,
@@ -22,6 +23,7 @@ import {
   JOB_ITEM_KIND,
   missingRequirement,
   prizeBoxesDelivered,
+  type GatedAction,
   type ItemJobType,
 } from './sim/equipment';
 import { glassesReadyJob, isLegitimateAction, type PanelTarget } from './sim/jobs';
@@ -31,9 +33,11 @@ import {
   jobCompletionToast,
   REPAIR_ABANDONED_TOAST,
   SPILL_HOLD_SECONDS,
+  TOO_FAR_TOAST,
   type StealthOverlay,
 } from './stealthFlow';
 import { WiringPuzzle } from './ui/wiringPuzzle';
+import type { XZ } from './world/crowd';
 import {
   isGlassId,
   isSpillId,
@@ -43,7 +47,11 @@ import {
   parseSoapDispenserId,
   parseTrashBinId,
 } from './world/interactables';
+import { ELECTRICAL_MAIN_PANEL, inHoldReach } from './world/staffWingLayout';
 import { parseVendingId } from './world/vendingMachines';
+
+/** What each work target needs in hand. */
+const gateOf = ({ kind }: WorkTarget): GatedAction => (kind === 'restore_power' ? 'restore' : kind);
 
 const JOB_TYPE = { repair: 'repair', unjam: 'unjam_claw' } as const;
 
@@ -61,6 +69,7 @@ export interface JobActionDeps {
   sound: { playCoinInsert(): void; playUiClick(): void; playLose(): void };
   /** Shuffles the repair puzzle's terminals. */
   rng: Rng;
+  playerPosition(): XZ;
   /** Opens the repair puzzle as a stealth session, so shift end and restart forfeit it. */
   openWiring(
     build: (finish: (solved: boolean) => void) => StealthOverlay,
@@ -76,6 +85,7 @@ export class JobActions {
     mop: new HoldToAct(SPILL_HOLD_SECONDS),
     jukebox: new HoldToAct(JUKEBOX_REPAIR_HOLD_SECONDS),
     plunge: new HoldToAct(UNCLOG_HOLD_SECONDS),
+    restore_power: new HoldToAct(RESTORE_POWER_HOLD_SECONDS),
   };
   private readonly trashHold = new HoldToAct(TRASH_PULL_HOLD_SECONDS);
 
@@ -106,14 +116,14 @@ export class JobActions {
   }
 
   /**
-   * `F` on a job target. A missing tool is toasted and nothing happens; a
-   * repair opens the puzzle. The rest are holds: true means one may fill while
-   * `F` stays down.
+   * `F` on a job target. A missing tool, or the power panel out of reach, is
+   * toasted and nothing happens; a repair opens the puzzle. The rest are holds:
+   * true means one may fill while `F` stays down.
    */
   work(target: WorkTarget): boolean {
     const staff = this.deps.getState().players[LOCAL_PLAYER_ID]?.staff;
     if (this.deps.getState().phase !== 'shift' || !staff) return false;
-    const missing = missingRequirement(staff, target.kind);
+    const missing = missingRequirement(staff, gateOf(target)) ?? (this.inReach(target) ? null : TOO_FAR_TOAST);
     if (missing) {
       this.deps.sound.playLose();
       this.deps.toast(missing, 2500);
@@ -178,19 +188,28 @@ export class JobActions {
 
   /**
    * Call every frame with the work key's state: mopping a spill, repairing the
-   * jukebox and unclogging a toilet each fill while it is held, with their tool.
+   * jukebox, unclogging a toilet and restoring the power each fill while it is
+   * held, with their tool. Once one is done the key must be let go before another.
    */
   updateWorkHold(dt: number, held: boolean, hitId: string | null): void {
     const state = this.deps.getState();
     const staff = state.players[LOCAL_PLAYER_ID]?.staff;
     const aimed = state.phase === 'shift' ? workTargetFor(state, hitId) : null;
-    const target = aimed && staff && missingRequirement(staff, aimed.kind) === null ? aimed : null;
-    for (const kind of ['mop', 'jukebox', 'plunge'] as const) {
+    const target = aimed && staff && missingRequirement(staff, gateOf(aimed)) === null ? aimed : null;
+    // Out of its reach the hold breaks, and needs a new press.
+    if (target && !this.inReach(target)) this.workHolds.restore_power.cancel();
+    for (const kind of ['mop', 'jukebox', 'plunge', 'restore_power'] as const) {
       const jobId = target?.kind === kind ? target.jobId : null;
       if (!this.workHolds[kind].update(dt, held, jobId)) continue;
+      for (const hold of Object.values(this.workHolds)) hold.cancel();
       const job = this.openJob((j) => j.id === jobId);
       if (job) this.finishJob(job);
     }
+  }
+
+  /** The power panel's hold keeps the staff wing's reach; the rest go by what is aimed at alone. */
+  private inReach({ kind }: WorkTarget): boolean {
+    return kind !== 'restore_power' || inHoldReach(ELECTRICAL_MAIN_PANEL, this.deps.playerPosition());
   }
 
   /**

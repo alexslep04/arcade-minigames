@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
-import { createInitialState } from '../../src/sim/engine';
+import { createInitialState, dispatch } from '../../src/sim/engine';
 import { TOOL_IDS } from '../../src/sim/equipment';
 import type { GameState, ShiftJob } from '../../src/sim/types';
 import { DISGUISES } from '../../src/sim/wardrobe';
@@ -313,6 +313,26 @@ describe('InventoryModal', () => {
     expect(container.textContent).toContain('Toolkit');
     expect(container.textContent).not.toContain('Override Cards');
     expect(container.textContent).not.toContain('Arcade Coins');
+  });
+
+  it('lists the Restore Power job below the four, EXTRA while open and done after', () => {
+    const cut = dispatch(
+      withTool({ ...createInitialState(() => 0.5), phase: 'shift' }, LOCAL_PLAYER_ID, 'wireClippers'),
+      { type: 'POWER_CUT', playerId: LOCAL_PLAYER_ID });
+    const rows = (state: GameState) => {
+      const { container } = createContainer();
+      new InventoryModal().mount(container as unknown as HTMLElement,
+        buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
+      return container.findAll(el => el.classList.contains('inventory-job')).map(r => r.children.map(c => c.textContent));
+    };
+    const label = 'Restore Power: take the Repair Kit to the main power panel in the electrical room (pass included) — $0.50';
+    expect(rows(cut)).toHaveLength(5);
+    expect(rows(cut)[4]).toEqual([label, 'EXTRA']);
+    const done = { ...cut, jobs: { ...cut.jobs, list: cut.jobs.list.map((j) =>
+      (j.type === 'restore_power' ? { ...j, status: 'done' as const } : j)) } };
+    expect(rows(done)[4]).toEqual([label, 'Done ✓']);
+    // A worker did it: it is gone.
+    expect(rows(dispatch(cut, { type: 'POWER_RESTORED' }))).toHaveLength(4);
   });
 
   it('renders Outfit, Disguises, Tools, Items and Jobs sections in order using the stealth overlay classes', () => {

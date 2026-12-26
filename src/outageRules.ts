@@ -6,9 +6,15 @@ import {
   OUTAGE_GUARD_SIGHT_M,
   OUTAGE_POCKET_ZONE_SCALE,
 } from './sim/config';
+import type { LockedRoomId } from './sim/staffWing';
+import { SEEN_SUFFIX } from './stealthFlow';
 
 /** What E on a machine without power says. */
 export const POWER_OUT_TOAST = "The power's out.";
+export const POWER_CUT_TOAST = 'Lights out! You cut the power.';
+export const POWER_CUT_SEEN_TOAST = `Lights out${SEEN_SUFFIX}`;
+export const CAMERA_CUT_TOAST = 'Camera wires cut. Every monitor shows NO SIGNAL.';
+export const CAMERA_CUT_SEEN_TOAST = `Camera wires cut${SEEN_SUFFIX}`;
 export const POWER_BACK_TOAST = 'The lights are back on.';
 export const CAMERAS_BACK_TOAST = 'The security cameras are back online.';
 
@@ -36,4 +42,24 @@ export function pickpocketWitnessed({ outage, bystanders, security }: {
 /** How much wider the prize zones of a lift are that starts now. */
 export function pocketZoneScale(outage: boolean): number {
   return outage ? OUTAGE_POCKET_ZONE_SCALE : 1;
+}
+
+/**
+ * A job pass that ends while the player is in its room, because the job is done or somebody else
+ * did it, still lets them walk out. Coming back in takes a new one.
+ */
+export class JobPassGrace {
+  /** The room a pass was last held in, until the player leaves it. */
+  private room: LockedRoomId | null = null;
+
+  /** Once a frame, whatever is going on. `room`: where the player is; `hasPass`: for that room, now. */
+  step(room: LockedRoomId | null, hasPass: boolean): boolean {
+    if (hasPass) this.room = room;
+    else if (room !== this.room) this.room = null;
+    return hasPass || this.room !== null;
+  }
+
+  reset(): void {
+    this.room = null;
+  }
 }

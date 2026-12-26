@@ -315,11 +315,12 @@ describe('the electrical room (V4F)', () => {
     expect(formatPrompt(main(holding(dark, 'repairKit'))[0] as string, rebound)).toBe('[Hold T] Restore Power (Job)');
   });
 
-  it('a press on a panel is no work target and no dark machine yet: the holds are not in', () => {
+  it('the work key restores the power at the main panel only, and no panel is a dark machine', () => {
     const dark = act(holding(shift(), 'wireClippers'), 'POWER_CUT');
     for (const { id } of PANELS) {
       if (!isElectricalPanelId(id)) throw new Error(id);
-      expect(workTargetFor(dark, id)).toBeNull();
+      expect(workTargetFor(dark, id)?.kind).toBe(id === 'electrical_main_panel' ? 'restore_power' : undefined);
+      expect(workTargetFor(act(dark, 'POWER_RESTORED'), id)).toBeNull();
       expect(darkMachinePrompt(dark, P, id)).toBeNull();
     }
   });

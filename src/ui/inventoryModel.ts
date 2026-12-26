@@ -6,12 +6,14 @@ import type {
 } from '../sim/types';
 import { carriedDisguises, DISGUISES, wearableDisguises } from '../sim/wardrobe';
 import { activeBuffs } from './buffChips';
-import { buildJobBoardView } from './jobBoardModel';
+import { buildJobBoardView, type JobBoardView } from './jobBoardModel';
 import { describeHeld, heldItemHint } from './toolbarModel';
 
 export interface InventoryView {
   items: { label: string; value: string }[];
   jobs: { label: string; status: JobStatus }[];
+  /** The job a power cut posts, listed below the shift's own. */
+  extraJob: JobBoardView['extra'];
   outfit: { id: DisguiseId; icon: string; name: string; wanted: boolean; pursued: boolean };
   disguises: {
     id: DisguiseId;
@@ -131,7 +133,7 @@ export function buildInventoryView(
   const isWanted = (id: DisguiseId) => wardrobe.wantedOutfitsThisShift.includes(id);
   const worn = DISGUISES[wardrobe.equipped];
   const canChange = ctx.insideRestroom && state.phase === 'shift';
-  const jobs = buildJobBoardView(state).jobs;
+  const { jobs, extra: extraJob } = buildJobBoardView(state);
   const held = heldItem(state, playerId);
   const tools = held ? [heldRow(held)] : [];
   // The uniform and the carried disguises; the rest are in the locker.
@@ -145,6 +147,7 @@ export function buildInventoryView(
   return {
     items,
     jobs,
+    extraJob,
     tools,
     pockets: {
       wallets,

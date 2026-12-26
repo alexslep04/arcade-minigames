@@ -122,12 +122,18 @@ export class InventoryModal {
     }
     labelled('Items', view.items);
 
-    if (view.jobs.length > 0) {
-      const jobs = section('Jobs');
-      for (const { label, status } of view.jobs) {
+    const { jobs, extraJob } = view;
+    const jobRows = jobs.map(({ label, status }) => ({ label, tag: JOB_STATUS_LABELS[status] }));
+    if (extraJob) {
+      const { label, status } = extraJob;
+      jobRows.push({ label, tag: status === 'open' ? 'EXTRA' : JOB_STATUS_LABELS[status] });
+    }
+    if (jobRows.length > 0) {
+      const box = section('Jobs');
+      for (const { label, tag } of jobRows) {
         const row = el('div', 'inventory-row inventory-job');
-        row.append(el('span', undefined, label), el('b', undefined, JOB_STATUS_LABELS[status]));
-        jobs.append(row);
+        row.append(el('span', undefined, label), el('b', undefined, tag));
+        box.append(row);
       }
     }
 

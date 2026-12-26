@@ -158,6 +158,9 @@ export function choosePickpocketTarget(
 /** Ends the line for a theft someone saw, in place of its full stop. */
 export const SEEN_SUFFIX = '... but someone saw you! Security has your description.';
 
+/** A key held on a prop from farther off than the hold reaches. */
+export const TOO_FAR_TOAST = 'Step closer.';
+
 /** Leads the shakedown toast when a bust on a guard started it. */
 export const GUARD_LIFT_BUSTED_TOAST = 'Busted lifting from a guard!';
 

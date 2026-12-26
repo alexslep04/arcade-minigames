@@ -175,6 +175,33 @@ describe('the player in the way of a priority repair (V4F)', () => {
     });
     expect(seconds).toBeGreaterThan(WORK_S + 2 * PLAYER_WAIT_GIVE_UP_S);
   }, LONG);
+
+  it('a player who runs into him all the way and while he works: his body stops them, and the repair ends', async () => {
+    for (const [name, id, panel] of PANELS) {
+      const t = await electrical();
+      t.workers.getAgents().forEach((w, i) => standAt(w, { x: CORRIDOR.x + i * 2, z: CORRIDOR.z }));
+      Object.assign(t.player, { x: CORRIDOR.x - 2, z: CORRIDOR.z });
+      t.step();
+      t.cut[name]();
+      let stopped = 0;
+      const seconds = t.until(() => t.done.length > 0, 75, () => {
+        const w = t.repairer(id);
+        if (!w) return;
+        // Straight at him at a walk, as far as the capsules let him.
+        const at = workerBody(w);
+        const far = gap(at, t.player);
+        const step = 4.8 * DT / Math.max(far, 0.01);
+        const from = { ...t.player };
+        const to = t.physics.movePlayer(new THREE.Vector3((at.x - from.x) * step, 0, (at.z - from.z) * step));
+        Object.assign(t.player, { x: to.x, z: to.z });
+        if (gap(from, to) < 0.02 && t.people.isSolid(w.id)) stopped += DT;
+        if (w.mode === 'working') expect(gap(w, panel), name).toBeLessThanOrEqual(REPAIR_REACH_M + 1e-6);
+      });
+      expect(stopped, name).toBeGreaterThan(5);
+      expect(seconds, name).toBeGreaterThan(WORK_S);
+      expect(t.done, name).toEqual([name]);
+    }
+  }, LONG);
 });
 
 describe('both repairs with a guard searching the room (V4F)', () => {

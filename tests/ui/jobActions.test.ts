@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { JobActions } from '../../src/jobActions';
 import { buffEffects } from '../../src/sim/buffs';
-import { LOCAL_PLAYER_ID, PANEL_HOLD_SECONDS, SEARCH_HOLD_SECONDS } from '../../src/sim/config';
+import { LOCAL_PLAYER_ID, PANEL_HOLD_SECONDS, SEARCH_HOLD_SECONDS, WING_HOLD_RANGE_M } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { heldItem } from '../../src/sim/equipment';
 import type { Action, GameState, JobType, ShiftJob, ToolId } from '../../src/sim/types';
@@ -10,6 +10,7 @@ import { HoldToAct } from '../../src/stealthFlow';
 import { heldItemHint } from '../../src/ui/toolbarModel';
 import type { WiringPuzzle } from '../../src/ui/wiringPuzzle';
 import { GLASSES_SETS } from '../../src/world/jobSpots';
+import { ELECTRICAL_MAIN_PANEL } from '../../src/world/staffWingLayout';
 import { withTool } from '../sim/testHelpers';
 
 type JobSpec = [JobType, number, Partial<ShiftJob>?];
@@ -35,6 +36,7 @@ function setup(specs: JobSpec[], tool: ToolId | null = null) {
   const sound = { playCoinInsert: vi.fn(), playUiClick: vi.fn(), playLose: vi.fn() };
   const picked = new Set<string>();
   let puzzle: WiringPuzzle | null = null;
+  const player = { x: ELECTRICAL_MAIN_PANEL.stand.x, z: ELECTRICAL_MAIN_PANEL.stand.z };
   let wiring: { finish: (solved: boolean) => void; forfeit: () => void } | null = null;
   const jobActions = new JobActions({
     getState: () => state,
@@ -46,6 +48,7 @@ function setup(specs: JobSpec[], tool: ToolId | null = null) {
     toast: (message) => toasts.push(message),
     sound,
     rng: () => 0,
+    playerPosition: () => player,
     openWiring: (build, resolve) => {
       puzzle = build(() => {}) as WiringPuzzle;
       wiring = { finish: (solved) => resolve(solved, false), forfeit: () => resolve(false, true) };
@@ -58,7 +61,7 @@ function setup(specs: JobSpec[], tool: ToolId | null = null) {
     },
   });
   return {
-    jobActions, toasts, actions, sound,
+    jobActions, toasts, actions, sound, player,
     get state() { return state; },
     set state(next) { state = next; },
     get wiring() { return wiring; },
@@ -619,5 +622,138 @@ describe('the V4B jobs', () => {
     expect(hint()).toBe('Bring the refill to the empty soap dispenser');
     t.jobActions.interact('soap_dispenser_2');
     expect(hint()).toBeNull();
+  });
+});
+
+describe('Restore Power (V4F)', () => {
+  const PANEL = 'electrical_main_panel';
+  const act = (state: GameState, action: Action) => dispatch(state, action);
+  /** The power cut with a spill still to mop, and the Repair Kit (or `tool`) in hand. */
+  function dark(tool: ToolId = 'repairKit') {
+    const t = setup([['clean_spill', 0]], 'wireClippers');
+    t.state = act(t.state, { type: 'POWER_CUT', playerId: LOCAL_PLAYER_ID });
+    t.hold(tool);
+    return t;
+  }
+  const cash = (t: ReturnType<typeof setup>) => t.state.players[LOCAL_PLAYER_ID].cashCents;
+  const frames = (t: ReturnType<typeof setup>, seconds: number, hitId: string | null = PANEL, held = true) => {
+    for (let i = Math.round(seconds * 60); i > 0; i--) t.jobActions.updateWorkHold(1 / 60, held, hitId);
+  };
+  const press = (t: ReturnType<typeof setup>) => t.jobActions.work(workTargetFor(t.state, PANEL)!);
+
+  it('hold F 5 s with the Repair Kit at the main panel restores the power and pays 50¢, once', () => {
+    const t = dark();
+    const before = cash(t);
+    expect(workTargetFor(t.state, PANEL)).toEqual({ kind: 'restore_power', jobId: 'restore_power' });
+    expect(press(t)).toBe(true);
+    frames(t, 2.5);
+    expect(t.jobActions.holdProgress).toBeCloseTo(0.5, 5);
+    frames(t, 2.4);
+    expect([t.state.power.outage, t.actions]).toEqual([true, []]);
+    frames(t, 8);
+    expect(t.actions).toEqual([{ type: 'JOB_COMPLETE', playerId: LOCAL_PLAYER_ID, jobId: 'restore_power' }]);
+    expect(t.state.power.outage).toBe(false);
+    expect(cash(t)).toBe(before + 50);
+    expect(t.toasts).toEqual(['Power restored! +$0.50.']);
+    expect(workTargetFor(t.state, PANEL)).toBeNull();
+  });
+
+  it('the panel has no other work, and F does nothing there with the power on', () => {
+    const t = setup([['clean_spill', 0], ['repair_jukebox', 0], ['unclog_toilet', 0]], 'wireClippers');
+    expect(workTargetFor(t.state, PANEL)).toBeNull();
+    expect(workTargetFor(dark().state, 'electrical_camera_panel')).toBeNull();
+    for (const tool of ['mop', 'jukeboxKey', 'plunger', 'repairKit'] as const) {
+      t.hold(tool);
+      frames(t, 6);
+    }
+    expect(t.actions).toEqual([]);
+    // In the dark either: not with their tools.
+    for (const tool of ['mop', 'plunger'] as const) {
+      const d = dark(tool);
+      frames(d, 6);
+      expect(d.actions).toEqual([]);
+    }
+  });
+
+  it('without the kit: playLose and "Needs the Repair Kit"', () => {
+    for (const tool of ['wireClippers', 'toolkit'] as const) {
+      const t = dark(tool);
+      expect(press(t)).toBe(false);
+      expect(t.toasts).toEqual(['Needs the Repair Kit']);
+      expect(t.sound.playLose).toHaveBeenCalledTimes(1);
+      frames(t, 6);
+      expect(t.actions).toEqual([]);
+    }
+  });
+
+  it('out of reach a press says "Step closer."; beside the panel is in reach; walking off needs a new press', () => {
+    const { x, z, w, stand } = ELECTRICAL_MAIN_PANEL;
+    const side = x + w / 2 + WING_HOLD_RANGE_M;
+    const t = dark();
+    Object.assign(t.player, { x: side + 0.01, z });
+    expect(press(t)).toBe(false);
+    expect(t.toasts).toEqual(['Step closer.']);
+    frames(t, 1);
+    // Walking up with the key still down starts nothing.
+    Object.assign(t.player, stand);
+    frames(t, 6);
+    expect(t.actions).toEqual([]);
+
+    frames(t, 1 / 60, PANEL, false);
+    Object.assign(t.player, { x: side - 0.01, z });
+    expect(press(t)).toBe(true);
+    frames(t, 4.9);
+    Object.assign(t.player, { x: side + 0.01, z });
+    frames(t, 1 / 60);
+    expect(t.jobActions.holdProgress).toBe(0);
+    Object.assign(t.player, stand);
+    frames(t, 6);
+    expect(t.actions).toEqual([]);
+    frames(t, 1 / 60, PANEL, false);
+    frames(t, 5.1);
+    expect(t.actions).toHaveLength(1);
+  });
+
+  it('a worker who finishes first ends the hold: no JOB_COMPLETE, no pay', () => {
+    const t = dark();
+    const before = cash(t);
+    press(t);
+    frames(t, 3);
+    t.state = act(t.state, { type: 'POWER_RESTORED' });
+    frames(t, 1 / 60);
+    expect(t.jobActions.holdProgress).toBe(0);
+    frames(t, 8);
+    expect([t.actions, t.toasts, cash(t)]).toEqual([[], [], before]);
+  });
+
+  it('F still down after the restore starts no other job', () => {
+    const t = dark();
+    frames(t, 5.1);
+    expect(t.actions).toHaveLength(1);
+    t.hold('mop');
+    frames(t, 6, 'spill_0');
+    expect(t.actions).toHaveLength(1);
+    frames(t, 1 / 60, 'spill_0', false);
+    frames(t, 6, 'spill_0');
+    expect(t.job(0).status).toBe('done');
+  });
+
+  it('cancel(), the bell, a restart and a shakedown end the hold', () => {
+    const ends: Record<string, (t: ReturnType<typeof setup>) => void> = {
+      cancel: (t) => t.jobActions.cancel(),
+      bell: (t) => { t.state = act(t.state, { type: 'TICK_TIMER', deltaSeconds: 1e6 }); },
+      restart: (t) => { t.state = act(t.state, { type: 'START_RUN' }); },
+      catch: (t) => {
+        t.state = act(t.state, { type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
+        t.state = act(t.state, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
+      },
+    };
+    for (const [name, end] of Object.entries(ends)) {
+      const t = dark();
+      frames(t, 5 - 1 / 60);
+      end(t);
+      frames(t, 3);
+      expect([t.actions, t.toasts], name).toEqual([[], []]);
+    }
   });
 });
