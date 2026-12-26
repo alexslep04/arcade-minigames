@@ -2743,6 +2743,7 @@ describe('V2C-3B keybinds: ArcadeWorld movement reads the live binding map', () 
         },
         getPlayerPosition: () => new THREE.Vector3(),
         isGrounded: () => true,
+        hitCeiling: () => false,
       },
     }) as ArcadeWorld;
     const internals = world as unknown as { keys: Set<string>; updateMovement(dt: number): void };
@@ -3003,6 +3004,80 @@ describe('V4D the crowd\'s view of the arcade', () => {
       }
     }
     expect(highest).toBeLessThan(1.1); // a plain jump
+  });
+
+  /** Walks into a person, taps jump still pushing: the height reached, and how often the rise lost speed to more than gravity. */
+  async function jumpPushing(hz: number, degrees: number, aside: number, ceilings = true) {
+    const { physics, world, keys } = await walker();
+    try {
+      if (!ceilings) vi.spyOn(physics, 'hitCeiling').mockReturnValue(false);
+      const player = Object.assign(world, { yaw: THREE.MathUtils.degToRad(degrees) }) as unknown as
+        { verticalVelocity: number; updateMovement(dt: number): void };
+      const person = physics.addAgentBody();
+      const frame = () => {
+        physics.setAgentBody(person, aside, -1, true);
+        physics.stepAgents();
+        player.updateMovement(1 / hz);
+      };
+      keys.add('KeyW');
+      for (let i = 0; i < hz / 2; i++) frame();
+      keys.add('Space');
+      let top = 0;
+      let cuts = 0;
+      for (let i = 0; i < hz * 0.8; i++) {
+        const before = i === 0 ? 5.8 : player.verticalVelocity;
+        frame();
+        keys.delete('Space');
+        if (before > 16 / hz && Math.abs(player.verticalVelocity - (before - 16 / hz)) > 1e-6) cuts++;
+        top = Math.max(top, physics.getPlayerPosition().y);
+      }
+      return { top, cuts };
+    } finally {
+      physics.dispose();
+    }
+  }
+
+  it.each([60, 144, 240])('a jump while pushing into a person keeps its speed, at %i Hz', async (hz) => {
+    const bad: string[] = [];
+    for (const degrees of [-40, -20, -7, 0, 7, 20, 40]) {
+      for (const aside of [0, 0.1, 0.3]) {
+        const label = `${degrees} degrees, ${aside} m aside`;
+        const { top, cuts } = await jumpPushing(hz, degrees, aside);
+        if (cuts) bad.push(`${label}: cut, rose ${top.toFixed(2)}`);
+        else expect(top, label).toBe((await jumpPushing(hz, degrees, aside, false)).top);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('only something overhead is a ceiling: not a wall, a floor or a person', async () => {
+    const { physics } = await walker();
+    try {
+      const up = (x: number, y: number, z: number, dx = 0) => {
+        physics.setPlayerPosition(x, y, z);
+        physics.movePlayer(new THREE.Vector3(dx, 0.08, 0));
+        return physics.hitCeiling();
+      };
+      physics.addStaticBox(5, 2.2, 0, 1, 0.3, 1); // its underside at 1.9
+      physics.addStaticBox(-5, 1, 0, 0.5, 1, 1); // a wall face at x -4.5
+      expect(up(0, 0, 0)).toBe(false);
+      expect(up(5, 0.05, 0)).toBe(true);
+      expect(up(-4.1, 0, 0, -0.1)).toBe(false);
+      physics.movePlayer(new THREE.Vector3(0, -0.1, 0));
+      expect(physics.hitCeiling()).toBe(false);
+      // Even a person overhead.
+      const person = physics.addAgentBody();
+      person.collider.setTranslationWrtParent({ x: 0, y: 1.85, z: 0 });
+      physics.setAgentBody(person, 10, 0, true);
+      physics.stepAgents();
+      expect(up(10, 0, 0)).toBe(false);
+      expect(physics.getPlayerPosition().y).toBeLessThan(0.08);
+      // The last move counts, not an earlier one.
+      expect(up(5, 0.05, 0)).toBe(true);
+      expect(up(0, 0, 0)).toBe(false);
+    } finally {
+      physics.dispose();
+    }
   });
 
   it('createPeople puts the crowd into this world', async () => {

@@ -4339,7 +4339,7 @@ export class ArcadeWorld {
     }
 
     // A head against a ceiling: the jump is over, or it would hang there until gravity caught up.
-    if (dy > 0 && nextPos.y - previous.y < dy * 0.1) this.verticalVelocity = 0;
+    if (this.physics.hitCeiling()) this.verticalVelocity = 0;
 
     if (nextPos.y <= 0.001 && this.verticalVelocity <= 0) {
       this.verticalVelocity = 0;
