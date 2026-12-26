@@ -1,0 +1,357 @@
+import * as THREE from 'three';
+import type { AssetRegistry } from './assets';
+import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
+import { displaced, type CrowdBody, type CrowdContext, type XZ } from './crowd';
+import { DOOR_SPECS, doorSpec } from './doorRegistry';
+import { DOOR_LINE_M, feelOut, joinDoorLine, leavesAgainst, nearestOnLeg, spotOffLeaf } from './doorWalk';
+import type { DoorInteractableId, InteractableManager } from './interactables';
+import { planRoute } from './navPlan';
+import { COUCH_POSE, SHUFFLE_SPEED_MPS, witnesses, type WaypointXZ } from './npcs';
+import type { GuardDoorControl } from './securityGuards';
+import {
+  WORKER_WALK_SPEED_MPS,
+  WorkerBrain,
+  workerBody,
+  workerCount,
+  type PriorityRepair,
+  type WorkerAgent,
+  type WorkerEvent,
+  type WorkerJobOptions,
+  type WorkerNav,
+  type WorkerProp,
+  type WorkerSites,
+} from './workerBrain';
+
+/** The maintenance workers in the arcade: their meshes, props, doors and eyes. `WorkerBrain` decides what they do. */
+
+/** How far ahead a walking worker looks for a shut door. */
+const DOOR_LOOKAHEAD_M = 1.0;
+/** An opened leaf is at rest by then. Until it is, he doesn't plan round it. */
+const DOOR_SWING_SECONDS = 0.7;
+/** A leg this near a doorway's middle meets its shut leaf; any farther off, the leaf it meets is still swinging home. */
+const SHUT_LEAF_REACH_M = 1.1;
+const EPS = 1e-6;
+
+const distance = (a: XZ, b: XZ): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+/**
+ * Walks over the worker graph, and the doors on the way. A shut door is met along the nav edge
+ * through it, and an open leaf is a wall: opened from an angle, it can come to rest against him.
+ */
+class WorkerDoorNav implements WorkerNav {
+  private readonly nodes: ReadonlySet<XZ>;
+  /** Seconds each open door has stood open. */
+  private readonly openFor = new Map<DoorInteractableId, number>();
+
+  constructor(
+    private readonly graph: readonly WaypointXZ[],
+    private readonly world: InteractableManager,
+    private readonly doors: GuardDoorControl,
+  ) {
+    this.nodes = new Set(graph);
+  }
+
+  /** Before each step of the brain. */
+  tick(dt: number): void {
+    for (const { id, access } of DOOR_SPECS) {
+      if (access !== 'stall') this.openFor.set(id, this.doors.isOpen(id) ? (this.openFor.get(id) ?? Infinity) + dt : 0);
+    }
+  }
+
+  route(from: XZ, to: XZ): XZ[] | null {
+    const lead: XZ[] = [];
+    let start = from;
+    if (leavesAgainst(this.world, from).some((id) => this.opens(id) || !this.passes(id))) {
+      const spot = spotOffLeaf(this.world, from);
+      if (spot) lead.push(start = spot);
+    }
+    let rest = this.plan(start, to);
+    if (!rest && !this.graph.some((node) => this.canWalk(start, node))) {
+      // A corner no node sees, like the one behind the maintenance room's open door.
+      const way = feelOut(start, this.graph, this.canWalk, this.canWalk);
+      if (!way.length) return null;
+      lead.push(...way);
+      start = way[way.length - 1];
+      rest = this.plan(start, to);
+    }
+    return rest && [...lead, ...(joinDoorLine(start, rest, this.canWalk, this.canWalkOpening) ?? rest)];
+  }
+
+  doorAhead(from: XZ, to: XZ): boolean {
+    const reach = Math.min(1, DOOR_LOOKAHEAD_M / distance(from, to));
+    const probe = { x: from.x + (to.x - from.x) * reach, z: from.z + (to.z - from.z) * reach };
+    const shut = this.world.blockingDoors(from, probe).filter((id) => this.opens(id));
+    for (const id of shut) this.doors.open(id);
+    return shut.length > 0;
+  }
+
+  clear(from: XZ, to: XZ): boolean {
+    const inTheWay = this.world.blockingDoors(from, to).filter((id) =>
+      !this.passes(id) || (this.opens(id) && this.meetsShut(id, from, to) && !this.onDoorLine(from, to)));
+    if (!inTheWay.length) return true;
+    // He is stepping off a leaf that rests against him.
+    const against = leavesAgainst(this.world, from);
+    return inTheWay.every((id) => against.includes(id)) &&
+      this.world.hasLineOfSight(new THREE.Vector3(from.x, .85, from.z), new THREE.Vector3(to.x, .85, to.z));
+  }
+
+  private plan(from: XZ, to: XZ): XZ[] | null {
+    return planRoute(this.graph, from, to, (a, b) =>
+      this.nodes.has(a) && this.nodes.has(b) ? this.canWalkOpening(a, b) : this.canWalk(a, b));
+  }
+
+  /** A shut door he may open. */
+  private opens(id: DoorInteractableId): boolean {
+    return this.doors.canOpen(id) && !this.doors.isOpen(id);
+  }
+
+  /** A door he may open, unless its leaf has come to rest open. */
+  private passes(id: DoorInteractableId): boolean {
+    return this.doors.canOpen(id) && (!this.doors.isOpen(id) || (this.openFor.get(id) ?? Infinity) < DOOR_SWING_SECONDS);
+  }
+
+  /** Whether the leg goes to the doorway, not just past a leaf on its way home. */
+  private meetsShut(id: DoorInteractableId, from: XZ, to: XZ): boolean {
+    const doorway = doorSpec(id)?.doorway;
+    return !!doorway && distance(doorway, nearestOnLeg(doorway, from, to)) <= SHUT_LEAF_REACH_M;
+  }
+
+  /** With the doors as they are. */
+  private readonly canWalk = (from: XZ, to: XZ): boolean =>
+    this.world.canWalk(from, to, (id) => this.opens(id) && !this.meetsShut(id, from, to));
+
+  /** Opening the doors he may. */
+  private readonly canWalkOpening = (from: XZ, to: XZ): boolean =>
+    this.world.canWalk(from, to, (id) => this.passes(id));
+
+  /** Whether he walks along a nav edge to its end. */
+  private onDoorLine(from: XZ, to: XZ): boolean {
+    return this.graph.some((node) => distance(node, to) <= EPS && (node.neighbors ?? []).some((i) =>
+      distance(from, nearestOnLeg(from, this.graph[i], node)) <= DOOR_LINE_M + EPS));
+  }
+}
+
+/** The end of the forearm, from the shoulder. */
+const HAND_Y = -0.5;
+const WORK_ARM = -0.6;
+
+/** One of each prop, hanging from the right hand. Workers get clones, which share geometry and materials. */
+function buildWorkerProps(): Record<WorkerProp, THREE.Object3D> {
+  const mesh = (geometry: THREE.BufferGeometry, color: number, roughness: number) =>
+    new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness }));
+
+  const toolkit = mesh(new THREE.BoxGeometry(0.3, 0.12, 0.15), 0xc62828, 0.5);
+  toolkit.position.set(0.02, HAND_Y - 0.07, 0);
+  toolkit.rotation.y = Math.PI / 2;
+
+  const bag = mesh(new THREE.SphereGeometry(0.2, 12, 10), 0x111114, 0.6);
+  bag.position.set(0.13, HAND_Y - 0.18, 0);
+
+  const crate = mesh(new THREE.BoxGeometry(0.4, 0.25, 0.3), 0x2e6da4, 0.7);
+  crate.position.set(0.14, HAND_Y - 0.12, 0.05);
+  crate.rotation.y = Math.PI / 2;
+
+  // The hand grips the 1.2 m stick at its origin; the head hangs just off the floor.
+  const mop = new THREE.Group();
+  const stick = mesh(new THREE.CylinderGeometry(0.014, 0.014, 1.2, 8), 0xb08a55, 0.7);
+  stick.position.y = -0.06;
+  const head = mesh(new THREE.BoxGeometry(0.28, 0.05, 0.12), 0xdfe3e6, 0.95);
+  head.position.y = -0.655;
+  mop.add(stick, head);
+
+  const props = { toolkit, trash_bag: bag, crate, mop };
+  for (const [name, prop] of Object.entries(props)) prop.name = `worker_${name}`;
+  return props;
+}
+
+/** The mop at work: upright, its head on the floor in front of him. Else it hangs from the hand. */
+const MOP_WORK_Y = -0.61;
+
+interface Figure {
+  rig: CharacterRig;
+  props: Record<WorkerProp, THREE.Object3D>;
+  phase: number;
+  /** Where the body stood after the last pose, and the route under it. */
+  x: number;
+  z: number;
+  routeX: number;
+  routeZ: number;
+}
+
+export class WorkerManager {
+  private readonly brain: WorkerBrain;
+  private readonly nav: WorkerDoorNav;
+
+  private constructor(
+    private readonly figures: Figure[],
+    graph: readonly WaypointXZ[],
+    world: InteractableManager,
+    doors: GuardDoorControl,
+    rng: () => number,
+  ) {
+    this.brain = new WorkerBrain(rng);
+    this.nav = new WorkerDoorNav(graph, world, doors);
+  }
+
+  /** Nobody is on duty before the first `reset`. */
+  static async create(
+    scene: THREE.Scene, assets: AssetRegistry, graph: readonly WaypointXZ[], world: InteractableManager,
+    doors: GuardDoorControl, rng: () => number = () => Math.random(),
+  ): Promise<WorkerManager> {
+    const meshes = await Promise.all(Array.from({ length: workerCount(Infinity) },
+      () => assets.instantiate('maintenance_worker_npc')));
+    const templates = buildWorkerProps();
+    const figures = meshes.map((mesh): Figure => {
+      mesh.visible = false;
+      const rig = findRig(mesh);
+      const hold = (prop: WorkerProp) => {
+        const held = templates[prop].clone();
+        held.visible = false;
+        (rig.rightArm ?? mesh).add(held);
+        return held;
+      };
+      const props = { toolkit: hold('toolkit'), trash_bag: hold('trash_bag'), crate: hold('crate'), mop: hold('mop') };
+      return { rig, props, phase: 0, x: 0, z: 0, routeX: 0, routeZ: 0 };
+    });
+    scene.add(...meshes);
+    return new WorkerManager(figures, graph, world, doors, rng);
+  }
+
+  /** A shift's workers on their seats: two, or three from shift 5. Whatever they were doing is dropped. */
+  reset(shift: number, sites: WorkerSites): void {
+    this.brain.reset(workerCount(shift), sites);
+    this.figures.forEach((figure, i) => {
+      const w = this.brain.getAgents()[i];
+      figure.rig.root.visible = w !== undefined;
+      figure.phase = 0;
+      if (!w) return;
+      this.place(figure, w);
+      this.pose(figure, w, 0);
+    });
+  }
+
+  /** With `crowd` (this frame's) the workers steer round everyone and wait their turn at doorways. */
+  update(dt: number, options: WorkerJobOptions, crowd?: CrowdContext): WorkerEvent[] {
+    if (dt <= 0) return [];
+    this.nav.tick(dt);
+    const events = this.brain.step(dt, options, this.nav, crowd);
+    this.brain.getAgents().forEach((w, i) => this.pose(this.figures[i], w, dt));
+    return events;
+  }
+
+  /** The workers on their routes. Their bodies may stand up to a step beside them: see `getBodies`. */
+  getAgents(): readonly Readonly<WorkerAgent>[] {
+    return this.brain.getAgents();
+  }
+
+  getAgent(id: string): Readonly<WorkerAgent> | null {
+    return this.brain.getAgents().find((w) => w.id === id) ?? null;
+  }
+
+  /** Every worker as the crowd sees him. While they are not `live` (paused) each just stands there and takes no turn. */
+  getBodies(live = true): CrowdBody[] {
+    return this.brain.getAgents().map((w) => (live ? workerBody(w) : { ...workerBody(w), heading: null }));
+  }
+
+  /** Returns the id of the first worker who can see `eye`, or null. A reporter already has a report in flight. */
+  findWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string): string | null {
+    return this.brain.getAgents().find((w) => w.id !== excludeId && w.mode !== 'reporting' &&
+      witnesses(displaced(w.steer, w.x, w.z), w.yaw, eye, world))?.id ?? null;
+  }
+
+  hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string): boolean {
+    return this.findWitness(eye, world, excludeId) !== null;
+  }
+
+  turnToward(id: string, eye: XZ): void {
+    this.brain.turnToward(id, eye);
+  }
+
+  startReport(id: string, target: XZ): boolean {
+    return this.brain.startReport(id, target);
+  }
+
+  endReport(id: string): void {
+    this.brain.endReport(id);
+  }
+
+  cancelReport(id: string): void {
+    this.brain.cancelReport(id);
+  }
+
+  reportWalkDone(id: string): boolean {
+    return this.brain.reportWalkDone(id);
+  }
+
+  /** The nearest free worker goes to `repair.spot` before anything else; `onDone` runs when he has finished there. */
+  requestPriorityRepair(repair: PriorityRepair): void {
+    this.brain.requestPriorityRepair(repair);
+  }
+
+  cancelPriorityRepair(id: string): void {
+    this.brain.cancelPriorityRepair(id);
+  }
+
+  priorityRepairStatus(id: string): 'queued' | 'walking' | 'working' | null {
+    return this.brain.priorityRepairStatus(id);
+  }
+
+  private place(figure: Figure, w: Readonly<WorkerAgent>): void {
+    figure.x = w.x + w.steer.ox;
+    figure.z = w.z + w.steer.oz;
+    figure.routeX = w.x;
+    figure.routeZ = w.z;
+  }
+
+  /** Seated, at work, or on his feet, striding by the distance his body covered in `dt`. */
+  private pose(figure: Figure, w: Readonly<WorkerAgent>, dt: number): void {
+    const { rig, props } = figure;
+    const covered = dt > 0 ? Math.hypot(w.x + w.steer.ox - figure.x, w.z + w.steer.oz - figure.z) / dt : 0;
+    const walked = Math.abs(w.x - figure.routeX) + Math.abs(w.z - figure.routeZ) > EPS;
+    this.place(figure, w);
+    const working = w.mode === 'working';
+    if (w.seated || working) {
+      rig.root.position.set(figure.x, w.seated ? COUCH_POSE.y : 0, figure.z);
+      const leg = w.seated ? COUCH_POSE.leg : 0;
+      const arm = w.seated ? COUCH_POSE.arm : WORK_ARM;
+      if (rig.leftLeg) rig.leftLeg.rotation.x = leg;
+      if (rig.rightLeg) rig.rightLeg.rotation.x = leg;
+      if (rig.leftArm) rig.leftArm.rotation.x = arm;
+      if (rig.rightArm) rig.rightArm.rotation.x = arm;
+    } else {
+      // A shuffle of the crowd's is no stride, and getting up from the bench is no sprint.
+      const speed = walked || covered >= SHUFFLE_SPEED_MPS ? Math.min(covered, WORKER_WALK_SPEED_MPS) : 0;
+      figure.phase += dt * walkPhaseRate(speed);
+      applyWalkPose(rig, figure.phase, speed, figure.x, figure.z);
+    }
+    rig.root.rotation.y = w.yaw;
+    const held = w.seated ? null : w.prop;
+    props.toolkit.visible = held === 'toolkit';
+    props.trash_bag.visible = held === 'trash_bag';
+    props.crate.visible = held === 'crate';
+    props.mop.visible = held === 'mop';
+    props.mop.position.y = working ? MOP_WORK_Y : HAND_Y;
+    props.mop.rotation.x = working ? -WORK_ARM : 0;
+  }
+
+  dispose(): void {
+    // The props, and each body's mirrored parts, share theirs: once each.
+    const resources = new Set<THREE.BufferGeometry | THREE.Material>();
+    for (const { rig: { root } } of this.figures) {
+      root.removeFromParent();
+      root.traverse((child) => {
+        if (!(child instanceof THREE.Mesh)) return;
+        resources.add(child.geometry);
+        for (const material of Array.isArray(child.material) ? child.material : [child.material]) resources.add(material);
+      });
+    }
+    for (const resource of resources) resource.dispose();
+    this.figures.length = 0;
+    this.brain.reset(0, NO_SITES);
+  }
+}
+
+const NO_SITES: WorkerSites = {
+  cabinets: [], bins: [], vending: [], spills: [], restSeats: [],
+  fridge: { x: 0, z: 0, yaw: 0 }, disposal: { x: 0, z: 0, yaw: 0 },
+};

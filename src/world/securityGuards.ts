@@ -12,7 +12,8 @@ import {
   type SteerState,
   type XZ,
 } from './crowd';
-import { areaAt, doorChokepoints, isInStaffArea, type SearchArea, type SearchPoint } from './doorRegistry';
+import { areaAt, isInStaffArea, type SearchArea, type SearchPoint } from './doorRegistry';
+import { feelOut, joinDoorLine, spotOffLeaf } from './doorWalk';
 import {
   AREA_POINT_LOOK_SECONDS,
   GUARD_AREA_SEARCH_SECONDS,
@@ -51,21 +52,6 @@ export const GUARD_DOOR_AVOID_SECONDS = 5;
  * rather than at a far nav node whose edge happens to cross the doorway.
  */
 const GUARD_DOOR_LOOKAHEAD_M = 1.0;
-/**
- * This near the nav edge through a doorway, a guard walks straight on instead of joining it
- * first. Any farther off, he could meet the leaf he opens where it comes to rest.
- */
-const GUARD_DOOR_LINE_M = 0.1;
-/** A nav edge this near a doorway's middle runs through it. */
-const DOORWAY_EDGE_M = 0.3;
-/** The farthest a guard steps to get clear of a leaf resting against him. */
-const STEP_OFF_MAX_M = 0.6;
-/** From a corner no node can see, he looks this far, in steps this long, for a spot one can, and for nodes this near. */
-const WAY_OUT_MAX_M = 2;
-const WAY_OUT_STEP_M = 0.25;
-const WAY_OUT_NODE_M = 5;
-/** Every doorway but the stalls'. */
-const DOORWAYS = doorChokepoints();
 /** Guards on duty: four in shifts 1-4, five from shift 5. */
 export const guardCount = (shift: number): number => shift >= 5 ? 5 : 4;
 /**
@@ -152,14 +138,6 @@ interface Guard extends WaypointXZ {
 
 function distance(a: WaypointXZ, b: WaypointXZ) {
   return Math.hypot(a.x - b.x, a.z - b.z);
-}
-
-/** The point of the leg from `a` to `b` nearest to `p`. */
-function nearestOnLeg(p: WaypointXZ, a: WaypointXZ, b: WaypointXZ): WaypointXZ {
-  const dx = b.x - a.x;
-  const dz = b.z - a.z;
-  const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
-  return { x: a.x + dx * t, z: a.z + dz * t };
 }
 
 /**
@@ -671,19 +649,9 @@ export class SecurityGuardManager {
     return nodes;
   }
 
-  /**
-   * The route from the first doorway on, if he can walk straight to the edge through it: from
-   * the nearest point of that edge, not from the node at its near end, which may be behind him.
-   */
+  /** The route from the first doorway on, if he can walk straight to the edge through it. */
   private joinDoorLine(g: Guard, nodes: readonly WaypointXZ[]): WaypointXZ[] | null {
-    const k = nodes.findIndex((a, i) => i + 1 < nodes.length &&
-      DOORWAYS.some(door => distance(door, nearestOnLeg(door, a, nodes[i + 1])) <= DOORWAY_EDGE_M));
-    if (k < 0) return null;
-    const b = nodes[k + 1];
-    const join = nearestOnLeg(g, nodes[k], b);
-    if (!this.world.canWalk(g, join)) return null;
-    const onLine = distance(g, join) <= GUARD_DOOR_LINE_M && this.canWalk(g, b, g);
-    return onLine ? nodes.slice(k + 1) : [join, ...nodes.slice(k + 1)];
+    return joinDoorLine(g, nodes, (a, b) => this.world.canWalk(a, b), (a, b) => this.canWalk(a, b, g));
   }
 
   /**
@@ -705,32 +673,7 @@ export class SecurityGuardManager {
     const via = points.find(p => !isAt(g, p) && this.canWalk(g, p, g) &&
       this.graph.some(node => this.canWalk(p, node, g)));
     if (via) return [via];
-    return this.feelOut(g);
-  }
-
-  /** The shortest way, in steps of a small grid round him, to a spot a node can see. */
-  private feelOut(g: Guard): WaypointXZ[] {
-    const near = this.graph.filter(node => distance(g, node) <= WAY_OUT_NODE_M);
-    if (!near.length) return [];
-    interface Cell extends WaypointXZ { from: Cell | null }
-    const cells: Cell[] = [{ x: g.x, z: g.z, from: null }];
-    const seen = new Set(['0,0']);
-    for (const cell of cells) {
-      if (cell.from && near.some(node => this.canWalk(cell, node, g))) {
-        const path: WaypointXZ[] = [];
-        for (let c: Cell = cell; c.from; c = c.from) path.unshift({ x: c.x, z: c.z });
-        return path;
-      }
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const next = { x: cell.x + dx * WAY_OUT_STEP_M, z: cell.z + dz * WAY_OUT_STEP_M, from: cell };
-        const key = `${Math.round((next.x - g.x) / WAY_OUT_STEP_M)},${Math.round((next.z - g.z) / WAY_OUT_STEP_M)}`;
-        if (seen.has(key) || distance(g, next) > WAY_OUT_MAX_M) continue;
-        if (!this.world.canWalk(cell, next)) continue;
-        seen.add(key);
-        cells.push(next);
-      }
-    }
-    return [];
+    return feelOut(g, this.graph, (a, b) => this.world.canWalk(a, b), (a, b) => this.canWalk(a, b, g));
   }
 
   /** Whether he can walk all the way there with the doors as they are, opening those he may. */
@@ -740,27 +683,9 @@ export class SecurityGuardManager {
     return path.length > 0 && this.canWalk(path[path.length - 1], goal, g);
   }
 
-  /**
-   * An open leaf that came to rest against him blocks every way he could walk, and his being
-   * there holds the door open: he steps to the nearest spot clear of it. He plans on from there.
-   */
+  /** He steps clear of an open leaf resting against him, and plans on from there. */
   private stepOffLeaf(g: Guard, dt: number): boolean {
-    /** The leaves against a body standing at `p`: the check needs a step, however small. */
-    const against = (p: WaypointXZ) => this.world.blockingDoors(p, { x: p.x, z: p.z + 1e-3 });
-    const leaves = against(g);
-    if (!leaves.length) return false;
-    const from = new THREE.Vector3(g.x, .85, g.z);
-    // Away from the leaf, never through it or anything else.
-    const clear = (p: WaypointXZ) => !against(p).length &&
-      this.world.hasLineOfSight(from, new THREE.Vector3(p.x, .85, p.z)) &&
-      this.world.canWalk(g, p, id => leaves.includes(id));
-    let spot: WaypointXZ | null = null;
-    for (let reach = .05; !spot && reach <= STEP_OFF_MAX_M; reach += .05) {
-      for (let turn = 0; !spot && turn < 2 * Math.PI - .01; turn += Math.PI / 8) {
-        const p = { x: g.x + Math.sin(turn) * reach, z: g.z + Math.cos(turn) * reach };
-        if (clear(p)) spot = p;
-      }
-    }
+    const spot = spotOffLeaf(this.world, g);
     if (!spot) return false;
     const step = Math.min(1, GUARD_PATROL_SPEED_MPS * dt / distance(g, spot));
     g.yaw = Math.atan2(spot.x - g.x, spot.z - g.z);

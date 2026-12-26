@@ -12,7 +12,7 @@ import {
 import type { GameState, MachineId, ShiftJobsState, StaffState, ToolId } from '../sim/types';
 import type { JobBoardView } from '../ui/jobBoardModel';
 import { JobProps } from './jobProps';
-import { TRASH_BINS } from './jobSpots';
+import { SPILL_SPOTS, TRASH_BINS, VENDING_MACHINES } from './jobSpots';
 import { ScavengeProps } from './scavengeProps';
 import { addFenceNpc } from './fenceNpc';
 import { addFrankCorner } from './loanShark';
@@ -63,7 +63,7 @@ import {
 import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
-import { StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
+import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
 import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, type DoorUser } from './doorRegistry';
 import type { WaypointNode } from './npcs';
 import {
@@ -84,6 +84,7 @@ import {
   type StallDoorId,
 } from './restroomTraffic';
 import { QuotaBoard } from './quotaBoard';
+import type { WorkerSite, WorkerSites } from './workerBrain';
 import { JOB_BOARD_SIZE, JobBoardFace } from './jobBoardFace';
 import {
   EMPLOYEE_STALL,
@@ -95,6 +96,9 @@ import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom } from './employeeRoom';
 import { LOST_AND_FOUND_BIN, buildLostAndFound } from './lostAndFound';
 import type { HingedDoor } from './hingedDoor';
 import {
+  MAINTENANCE_DISPOSAL,
+  MAINTENANCE_FRIDGE,
+  MAINTENANCE_REST_SPOTS,
   MAINTENANCE_ROOM_BOUNDS,
   ToolSpotItems,
   buildMaintenanceRoom,
@@ -330,6 +334,14 @@ export function createWorkerNavigationGraph(): WaypointNode[] {
   }
   return nodes;
 }
+
+/** A worker empties a bin from this far off, on the first of these sides with room for him: +Z, -Z, +X, -X. */
+const BIN_STAND_M = 0.75;
+const BIN_SIDES = [[0, 1], [0, -1], [1, 0], [-1, 0]] as const;
+
+/** Where a worker stands at `spot` to use what is at `thing`. */
+const facing = (spot: XZ, thing: XZ): WorkerSite =>
+  ({ x: spot.x, z: spot.z, yaw: Math.atan2(thing.x - spot.x, thing.z - spot.z) });
 
 /** Guards may open any door except a stall door. */
 export function isGuardOpenableDoor(id: DoorInteractableId): boolean {
@@ -1000,6 +1012,7 @@ export class ArcadeWorld {
 
   private staticFloor: StaticObstacleGrid | null = null;
   private chokepoints: readonly Chokepoint[] | null = null;
+  private workerBinStands: readonly WorkerSite[] | null = null;
 
   private verticalVelocity = 0;
   private grounded = true;
@@ -3624,6 +3637,37 @@ export class ArcadeWorld {
   /** Worker graph: the guard graph without the rooms workers never enter, plus their own waypoints. */
   getWorkerNavigationGraph(): WaypointNode[] {
     return createWorkerNavigationGraph();
+  }
+
+  /** Where the maintenance workers work and rest. */
+  getWorkerSites(): WorkerSites {
+    const cabinets: WorkerSite[] = [];
+    for (const { slotId, position, facingYaw } of this.cabinetAnchors) {
+      cabinets[Number(slotId.slice('cabinet_'.length))] = { x: position.x, z: position.z, yaw: facingYaw };
+    }
+    return {
+      cabinets,
+      bins: this.workerBinStands ??= this.findWorkerBinStands(),
+      vending: VENDING_MACHINES.map((machine) => facing(machine.stand, machine)),
+      spills: SPILL_SPOTS.map(({ x, z }) => ({ x, z, yaw: 0 })),
+      fridge: facing(MAINTENANCE_FRIDGE.stand, MAINTENANCE_FRIDGE),
+      disposal: facing(MAINTENANCE_DISPOSAL.stand, MAINTENANCE_DISPOSAL),
+      restSeats: MAINTENANCE_REST_SPOTS.map(({ x, z, yaw, approach }) => ({ seat: { x, z, yaw }, approach: { ...approach } })),
+    };
+  }
+
+  /** Beside each bin, a spot with room for a body that a worker can walk to. Throws if a bin has none. */
+  private findWorkerBinStands(): WorkerSite[] {
+    const floor = this.getStaticFloor();
+    const graph = createWorkerNavigationGraph();
+    const opens = (id: DoorInteractableId) => mayOpen('worker', doorSpec(id)?.access ?? 'stall');
+    return TRASH_BINS.map((bin, i) => {
+      const stand = BIN_SIDES.map(([dx, dz]) => ({ x: bin.x + dx * BIN_STAND_M, z: bin.z + dz * BIN_STAND_M }))
+        .find((p) => !floor.blockedDisc(p.x, p.z, CROWD_BODY_RADIUS_M) &&
+          graph.some((node) => this.interactables.canWalk(node, p, opens)));
+      if (!stand) throw new Error(`No room for a worker at trash bin ${i}`);
+      return facing(stand, bin);
+    });
   }
 
   /** Everything solid at body height but the doors, for steering. Built once: the arcade's solids never move. */

@@ -8,6 +8,7 @@ import type { MachineId } from '../sim/types';
 export type AssetId =
   | 'claw_machine'
   | 'security_guard_npc'
+  | 'maintenance_worker_npc'
   | 'snake_cabinet'
   | 'brick_breaker_cabinet'
   | 'space_shooter_cabinet'
@@ -3697,6 +3698,19 @@ function buildSecurityGuard(): THREE.Group {
   });
 }
 
+/** Orange coveralls, a navy cap and a pale patch on the chest. */
+export function buildMaintenanceWorker(): THREE.Group {
+  const group = buildHumanoid({ shirt: 0xd9661a, pants: 0xd9661a, hat: 0x1f3a5f, headwear: 'cap' });
+  const patch = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.1, 0.015),
+    new THREE.MeshStandardMaterial({ color: 0xe6e6e6, roughness: 0.7 }),
+  );
+  patch.name = 'worker_chest_patch';
+  patch.position.set(0.1, 1.12, 0.125);
+  group.add(patch);
+  return group;
+}
+
 function buildBathroomStall(): THREE.Group {
   const group = new THREE.Group();
 
@@ -4925,6 +4939,8 @@ export class AssetRegistry {
         return buildClawMachine();
       case 'security_guard_npc':
         return buildSecurityGuard();
+      case 'maintenance_worker_npc':
+        return buildMaintenanceWorker();
       case 'customer_npc':
         return buildCustomerNpc();
       case 'bathroom_stall':

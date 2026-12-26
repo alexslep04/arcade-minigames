@@ -148,6 +148,8 @@ export interface WorkerNav {
   route(from: XZ, to: XZ): XZ[] | null;
   /** True while a shut door the worker may open is in the next metre. The nav opens it; the worker waits. */
   doorAhead(from: XZ, to: XZ): boolean;
+  /** False once a door leaf stands in the way of the leg he walks, or he would meet a door askew: he plans again. */
+  clear?(from: XZ, to: XZ): boolean;
 }
 
 export type WorkerMode = 'resting' | 'walking' | 'working' | 'reporting' | 'watching';
@@ -306,11 +308,12 @@ export class WorkerBrain {
 
   /**
    * He drops his odd job and walks to `target`. Called again, it sends the reporter there
-   * from where he is. False on a priority repair.
+   * from where he is; if that is where he was going, he carries on. False on a priority repair.
    */
   startReport(id: string, target: XZ): boolean {
     const w = this.byId(id);
     if (!w || w.priority) return false;
+    if (w.mode === 'reporting' && distance(w.goal, target) <= EPS) return true;
     // Until the next step plans the new way he keeps the old one, and so his turn at a
     // doorway. After a failed plan he still waits before the next.
     const { path, retry } = w.mode === 'reporting' ? w : { path: [], retry: 0 };
@@ -512,6 +515,11 @@ export class WorkerBrain {
   }
 
   private walk(w: Worker, dt: number, nav: WorkerNav, crowd: CrowdContext | undefined): void {
+    const leg = w.path.find((p) => distance(w, p) > EPS);
+    if (w.planned && leg && nav.clear?.(w, leg) === false) {
+      w.planned = false;
+      w.path = [];
+    }
     if (!w.planned) {
       w.retry -= dt;
       if (w.retry > EPS) return;

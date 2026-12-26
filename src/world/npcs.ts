@@ -140,7 +140,17 @@ const DETOUR_SAMPLE_M = 0.1;
 export const SHUFFLE_SPEED_MPS = 0.3;
 const WITNESS_CONE_COS = Math.cos(55 * Math.PI / 180);
 
-const RETRO_PALETTE: ReadonlyArray<{ shirt: number; hat: number }> = [
+/** Whether someone standing at `at`, facing `yaw`, sees `eye`: within 8 m, in a 110 degree forward cone, nothing between. */
+export function witnesses(at: XZ, yaw: number, eye: THREE.Vector3, world: InteractableManager): boolean {
+  const origin = new THREE.Vector3(at.x, 1.65, at.z);
+  const dx = eye.x - at.x;
+  const dz = eye.z - at.z;
+  const facing = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+  return origin.distanceTo(eye) <= 8 && facing >= Math.hypot(dx, dz) * WITNESS_CONE_COS
+    && world.hasLineOfSight(origin, eye);
+}
+
+export const RETRO_PALETTE: ReadonlyArray<{ shirt: number; hat: number }> = [
   { shirt: 0x00bbf9, hat: 0xfee440 },
   { shirt: 0xff006e, hat: 0x00f5d4 },
   { shirt: 0x8338ec, hat: 0xffbe0b },
@@ -1266,14 +1276,8 @@ export class NpcManager {
       if (state.id === excludeId || state.activity === 'playing_machine' ||
           state.activity === 'using_stall' || state.activity === 'reporting' ||
           (filter && !filter(state))) return false;
-      const { x, z } = displaced(steer, state.x, state.z);
-      const origin = new THREE.Vector3(x, 1.65, z);
       // Same 110 degree forward cone as the guards: customers facing away miss it.
-      const dx = eye.x - x;
-      const dz = eye.z - z;
-      const facing = dx * Math.sin(state.yaw) + dz * Math.cos(state.yaw);
-      return origin.distanceTo(eye) <= 8 && facing >= Math.hypot(dx, dz) * WITNESS_CONE_COS
-        && world.hasLineOfSight(origin, eye);
+      return witnesses(displaced(steer, state.x, state.z), state.yaw, eye, world);
     });
     return witness?.state.id ?? null;
   }

@@ -67,6 +67,7 @@ function openNav(over: Partial<WorkerNav> = {}) {
       return over.route ? over.route(from, to) : [{ x: to.x, z: to.z }];
     },
     doorAhead: over.doorAhead ?? (() => false),
+    ...(over.clear ? { clear: over.clear } : {}),
   };
   return nav;
 }
@@ -840,4 +841,60 @@ it('imports no three and no rapier', () => {
   expect(workerBrainSource).not.toMatch(/from ['"](three|@dimforge)/);
   const runtime = [...workerBrainSource.matchAll(/^import (?!type)[^;]*from '([^']+)'/gm)].map((m) => m[1]).sort();
   expect(runtime).toEqual(['../sim/cabinets', '../sim/config', '../sim/jobs', './crowd', './jobSpots', './navPlan']);
+});
+
+describe('an open leaf in the way (Task 10)', () => {
+  it('he plans again from where he stands, once, and waits for no door', () => {
+    const brain = brainOf(1);
+    const [w] = brain.getAgents();
+    let shutOff = false;
+    const nav = openNav({
+      route: (from, to) => (shutOff ? [{ x: from.x, z: from.z + 2 }, { x: to.x, z: to.z }] : [{ x: to.x, z: to.z }]),
+      // The straight line east is shut off; stepping aside first is not.
+      clear: (_from, to) => !shutOff || to.x !== 9,
+    });
+    brain.startReport(w.id, { x: 9, z: 0 });
+    run(brain, 1, NOTHING, nav);
+    expect(nav.plans).toBe(1);
+    const { x } = w;
+    expect(x).toBeGreaterThan(1);
+    shutOff = true;
+    run(brain, 0.5, NOTHING, nav);
+    expect(nav.plans).toBe(2);
+    expect(w.x).toBe(x);
+    expect(w.z).toBeCloseTo(0.8, 6);
+    shutOff = false;
+    run(brain, 10, NOTHING, nav);
+    expect(nav.plans).toBe(2);
+    expect(gap(w, { x: 9, z: 0 })).toBeLessThan(1e-6);
+  });
+
+  it('with no way round he gives up the job, and does not plan every frame', () => {
+    const brain = brainOf(1);
+    const [w] = brain.getAgents();
+    let shutOff = false;
+    const nav = openNav({
+      route: (_from, to) => (shutOff ? null : [{ x: to.x, z: to.z }]), clear: () => !shutOff,
+    });
+    until(brain, only({ brokenSlots: [3] }), () => w.x > 2, nav);
+    shutOff = true;
+    nav.plans = 0;
+    run(brain, 5, only({ brokenSlots: [3] }), nav);
+    expect(w).toMatchObject({ mode: 'resting', job: null, seated: false });
+    expect(nav.plans).toBeLessThanOrEqual(2);
+  });
+
+  it('a reporter sent where he already is, or is going, just carries on', () => {
+    const brain = brainOf(1);
+    const [w] = brain.getAgents();
+    const nav = openNav();
+    brain.startReport(w.id, { x: 4, z: 0 });
+    run(brain, 1, NOTHING, nav);
+    expect(brain.startReport(w.id, { x: 4, z: 0 })).toBe(true);
+    run(brain, 2, NOTHING, nav);
+    expect(brain.reportWalkDone(w.id)).toBe(true);
+    expect(brain.startReport(w.id, { x: 4, z: 0 })).toBe(true);
+    expect(brain.reportWalkDone(w.id)).toBe(true);
+    expect(nav.plans).toBe(1);
+  });
 });

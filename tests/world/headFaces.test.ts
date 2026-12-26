@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DisguiseId } from '../../src/sim/types';
 import { DISGUISES } from '../../src/sim/wardrobe';
 import { buildPortraitFigure } from '../../src/world/arcadeTvs';
-import { AssetRegistry } from '../../src/world/assets';
+import { AssetRegistry, buildMaintenanceWorker } from '../../src/world/assets';
 import { buildFenceNpc } from '../../src/world/fenceNpc';
 import { buildFrank } from '../../src/world/loanShark';
 import { createMock2dDocument } from './mock2d';
@@ -21,6 +21,7 @@ const BUILDERS: [name: string, build: () => THREE.Object3D | Promise<THREE.Objec
   ['bartender_npc', () => assets.instantiate('bartender_npc')],
   ['customer_npc', () => assets.instantiate('customer_npc')],
   ['security_guard_npc', () => assets.instantiate('security_guard_npc')],
+  ['maintenance worker', buildMaintenanceWorker],
   ['fence_npc', buildFenceNpc],
   ['frank', buildFrank],
   ...(Object.keys(DISGUISES) as DisguiseId[]).map((id): [string, () => THREE.Object3D] =>

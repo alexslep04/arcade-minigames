@@ -213,9 +213,12 @@ import {
 } from './world/interactables';
 import type { CrowdBody, CrowdContext } from './world/crowd';
 import { NpcManager, type NpcCasinoContext, type NpcRestroomContext } from './world/npcs';
-import { followAreas } from './world/doorRegistry';
 import { CAMERA_REPORT_GUARDS, CameraSightingClock, cameraReportDue } from './world/guardSearch';
 import type { People } from './world/people';
+import { createBystanders, type Bystanders } from './world/bystanders';
+import { doorSpec, followAreas, mayOpen } from './world/doorRegistry';
+import { workerJobOptions } from './world/workerBrain';
+import { WorkerManager } from './world/workers';
 import { SeatOccupancy } from './world/casinoSeats';
 import { JUKEBOX_SPOT } from './world/jobSpots';
 import { parseVendingId } from './world/vendingMachines';
@@ -765,6 +768,9 @@ async function bootstrap(): Promise<void> {
   const selectCabinetStatus = createCabinetStatusSelector();
   let guards: SecurityGuardManager | null = null;
   let people: People | null = null;
+  let workers: WorkerManager | null = null;
+  /** The customers and the workers, as witnesses and reporters. */
+  let bystanders: Bystanders | null = null;
   const cameraClock = new CameraSightingClock();
   /** The people who never stop the player, refilled each frame. */
   const nonSolid = new Set<string>();
@@ -1173,7 +1179,7 @@ async function bootstrap(): Promise<void> {
     if (!world) return;
     const eye = world.getCamera().position.clone();
     const witnessed =
-      (npcManager?.hasWitness(eye, world.getInteractableManager(), npcId) ?? false) ||
+      (bystanders?.hasWitness(eye, world.getInteractableManager(), npcId) ?? false) ||
       securitySees(eye, 8);
     const before = state;
     const cashBefore = before.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
@@ -1190,7 +1196,7 @@ async function bootstrap(): Promise<void> {
     if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
     if (outcome.alertGuards) alertGuards(eye);
     if (outcome.busted) {
-      npcManager?.turnToward(npcId, eye);
+      bystanders?.turnToward(npcId, eye);
       hud.showToast('BUSTED! "HEY! THIEF!" Your outfit is now Wanted by Security.', 4500);
       return;
     }
@@ -1241,7 +1247,7 @@ async function bootstrap(): Promise<void> {
     if (!world) return;
     const eye = world.getCamera().position.clone();
     const witnessed = prize > 0 && (
-      (npcManager?.hasWitness(eye, world.getInteractableManager()) ?? false) || securitySees(eye, 8));
+      (bystanders?.hasWitness(eye, world.getInteractableManager()) ?? false) || securitySees(eye, 8));
     const outcome = guardLiftOutcome(prize, witnessed);
     const before = state;
     applyAction({
@@ -1346,14 +1352,22 @@ async function bootstrap(): Promise<void> {
    */
   const guardsLive = (): boolean => !!guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift';
 
-  /** Everyone's body: customers, then guards. */
-  const crowdBodies = (): CrowdBody[] =>
-    [...(npcManager?.getBodies() ?? []), ...(guards?.getBodies(guardsLive()) ?? [])];
+  /** Everyone's body: customers, then guards, then workers, who run and pause with the guards. */
+  const crowdBodies = (): CrowdBody[] => {
+    const live = guardsLive();
+    return [...(npcManager?.getBodies() ?? []), ...(guards?.getBodies(live) ?? []), ...(workers?.getBodies(live) ?? [])];
+  };
 
-  /** The bell, a restart and a new shift: nobody keeps a turn, a step aside or a block. */
+  /** This shift's workers sit down to rest: no job, repair or report of theirs lands afterwards. */
+  const resetWorkers = (): void => {
+    if (world) workers?.reset(state.shift, world.getWorkerSites());
+  };
+
+  /** The bell, a restart and a new shift: nobody keeps a turn, a step aside or a block, and no worker a job. */
   const resetCrowd = (): void => {
     people?.reset();
     npcManager?.resetSteering();
+    resetWorkers();
   };
 
   /** Somebody saw the player do it, at `at`: the guards come, and look on the way they were going. */
@@ -1371,14 +1385,14 @@ async function bootstrap(): Promise<void> {
   };
 
   /**
-   * Any customer within 8 m whose facing cone and raycast LOS reach the eye,
-   * seated gamblers included; only machine players and stall users are
-   * excluded. Walls and closed doors already block LOS, so an open stall
+   * Any customer or worker within 8 m whose facing cone and raycast LOS reach
+   * the eye, seated ones included; only machine players, stall users and
+   * reporters are excluded. Walls and closed doors already block LOS, so an open stall
    * door can be seen through from outside the restroom.
    */
-  const findCustomerWitness = (eye: Vector3): string | null => {
-    if (!world || !npcManager) return null;
-    return npcManager.findWitness(eye, world.getInteractableManager());
+  const findBystanderWitness = (eye: Vector3): string | null => {
+    if (!world || !bystanders) return null;
+    return bystanders.findWitness(eye, world.getInteractableManager());
   };
 
   const settleWardrobe = (disguiseId: DisguiseId): void => {
@@ -1386,7 +1400,7 @@ async function bootstrap(): Promise<void> {
     // Re-check the restroom at selection time.
     if (!world.getPlayerRestroom(world.getPlayerPosition())) return;
     const eye = world.getCamera().position.clone();
-    const witnessId = findCustomerWitness(eye);
+    const witnessId = findBystanderWitness(eye);
     const outcome = stallChangeOutcome({
       guardSees: securitySees(eye),
       customerWitness: witnessId !== null,
@@ -1395,7 +1409,7 @@ async function bootstrap(): Promise<void> {
     if (state.players[LOCAL_PLAYER_ID]?.wardrobe.equipped !== disguiseId) return;
     if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
     if (outcome.alertGuards) alertGuards(eye);
-    if (witnessId) npcManager?.turnToward(witnessId, eye);
+    if (witnessId) bystanders?.turnToward(witnessId, eye);
     const name = `${DISGUISES[disguiseId].icon} ${DISGUISES[disguiseId].name}`;
     if (outcome.seenBy === 'security') {
       sound.playLose();
@@ -1419,7 +1433,7 @@ async function bootstrap(): Promise<void> {
     if (!world.getPlayerRestroom(pos) || !player) return;
     const stall = world.getPlayerStallState(pos);
     const eye = world.getCamera().position.clone();
-    const witnessed = securitySees(eye) || findCustomerWitness(eye) !== null;
+    const witnessed = securitySees(eye) || findBystanderWitness(eye) !== null;
     sound.playUiClick();
     openStealth<DisguiseId | null>(
       'wardrobe',
@@ -1661,7 +1675,7 @@ async function bootstrap(): Promise<void> {
 
   /** A reporter's distance to its nearest guard, for stepReports. */
   const reporterGuardDistance = (npcId: string): number | null => {
-    const npc = npcManager?.getAgent(npcId);
+    const npc = bystanders?.getAgent(npcId);
     const guard = npc ? nearestGuardXZ(npc.x, npc.z) : null;
     return npc && guard ? Math.hypot(guard.x - npc.x, guard.z - npc.z) : null;
   };
@@ -1673,10 +1687,10 @@ async function bootstrap(): Promise<void> {
    */
   const startReporter = (npcId: string, eye: Vector3): boolean => {
     const outfit = state.players[LOCAL_PLAYER_ID]?.wardrobe.equipped;
-    const npc = npcManager?.getAgent(npcId);
-    if (!outfit || !npc || !npcManager) return false;
+    const npc = bystanders?.getAgent(npcId);
+    if (!outfit || !npc || !bystanders) return false;
     const destination = reporterDestination(npc, guards?.getAgents() ?? []) ?? { x: npc.x, z: npc.z };
-    if (!npcManager.startReport(npcId, destination)) return false;
+    if (!bystanders.startReport(npcId, destination)) return false;
     pendingReports = queueReport(pendingReports, npcId, outfit, { x: eye.x, z: eye.z });
     return true;
   };
@@ -1688,13 +1702,13 @@ async function bootstrap(): Promise<void> {
     for (const report of landed) {
       applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID, outfit: report.outfit });
       guards?.alert(report.at);
-      npcManager?.endReport(report.npcId);
+      bystanders?.endReport(report.npcId);
     }
-    if (npcManager) rerouteReporters(pending, npcManager, guards?.getAgents() ?? []);
+    if (bystanders) rerouteReporters(pending, bystanders, guards?.getAgents() ?? []);
   };
 
   /** Shift end, run restart or a catch: reports in flight never land. */
-  const cancelReporter = (npcId: string): void => npcManager?.cancelReport(npcId);
+  const cancelReporter = (npcId: string): void => bystanders?.cancelReport(npcId);
 
   /** A finished tamper hold: the one-rule witness check runs only if the sim took the action. */
   const settleTamper = (tamper: TamperAction, slot: number): void => {
@@ -1708,16 +1722,16 @@ async function bootstrap(): Promise<void> {
       sound.playLose();
       return;
     }
-    const witnessId = findCustomerWitness(eye);
+    const witnessId = findBystanderWitness(eye);
     const guardSees = securitySees(eye);
-    // A customer alone walks off to report. A guard's line of sight is
+    // A customer or worker alone walks off to report. A guard's line of sight is
     // immediate, as is a witness that cannot set off (the instant rule).
     const reported = witnessId !== null && tamperReported(legitimate, guardSees, true) &&
       startReporter(witnessId, eye);
     const outcome = tamperOutcome(legitimate, guardSees || (witnessId !== null && !reported));
     if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
     if (outcome.alertGuards) alertGuards(eye);
-    if (outcome.markWanted && witnessId) npcManager?.turnToward(witnessId, eye);
+    if (outcome.markWanted && witnessId) bystanders?.turnToward(witnessId, eye);
     const warning = outcome.toast ?? (reported ? REPORT_WITNESS_TOAST : null);
     if (warning) {
       sound.playLose();
@@ -2308,10 +2322,26 @@ async function bootstrap(): Promise<void> {
   guards.setSecurityDesk(SECURITY_DESK_SEAT);
   guards.setSearchAreas(followAreas());
   resetGuards();
+  workers = await WorkerManager.create(
+    world.getScene(),
+    world.assetRegistry,
+    world.getWorkerNavigationGraph(),
+    world.getInteractableManager(),
+    {
+      canOpen: (id) => mayOpen('worker', doorSpec(id)?.access ?? 'stall'),
+      isOpen: (id) => world?.isDoorOpen(id) ?? false,
+      open: (id) => { world?.openDoorForWorker(id); },
+      inDoorway: (point) => world?.isInDoorway(point) ?? false,
+    },
+  );
+  resetWorkers();
+  bystanders = createBystanders(npcManager, workers);
   people = world.createPeople();
   window.addEventListener('pagehide', () => {
     people?.dispose();
     people = null;
+    workers?.dispose();
+    workers = null;
     guards?.dispose();
     guards = null;
   });
@@ -3348,7 +3378,7 @@ async function bootstrap(): Promise<void> {
         world.updateOuterDoorTraffic(
           npcManager.getAgents(),
           world.getPlayerPosition(),
-          guards?.getAgents() ?? [],
+          [...(guards?.getAgents() ?? []), ...(workers?.getAgents() ?? [])],
           // The security door's self-close clock.
           liveDt,
           // Ruling R21: a keyless player near its doorway does not hold the security door.
@@ -3440,6 +3470,12 @@ async function bootstrap(): Promise<void> {
           camerasSee: () => world!.securityCamerasSee(eye),
         })) reportCameraSighting(eye);
         guards.update(dt, eye, isOutfitWanted(), crowd);
+      }
+      if (workers && live) {
+        for (const e of workers.update(dt, workerJobOptions(state), crowd)) {
+          // At once: the next step picks its jobs from the state.
+          if (e.kind === 'repaired_cabinet') applyAction({ type: 'WORKER_REPAIR_CABINET', slotIndex: e.slot });
+        }
       }
       // The alarm first: it marks the outfit wanted, so a trespass sighting adds nothing.
       checkSecurityDoorAlarm(live);
