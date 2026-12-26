@@ -414,7 +414,7 @@ describe('the staff wing (V4E)', () => {
       ['electrical_camera_panel', -27.6, 0.8, 1.2, 0.25, -29.05, 0.9, 2.1, -27.6, -28.2, Math.PI],
     ]);
     const m = ELECTRICAL_CAMERA_MOUNT;
-    expect(m).toEqual({ x: -26.65, y: 2.8, z: -26.05, yaw: -2.557, pitch: -0.471 });
+    expect(m).toEqual({ x: -26.65, y: 2.9, z: -26.05, yaw: -2.557, pitch: -0.471 });
     expect(m.x > b.minX && m.x < b.maxX && m.z > b.minZ && m.z < b.maxZ && m.y < 3.2).toBe(true);
     expect(inSweep(m)).toBe(false);
   });

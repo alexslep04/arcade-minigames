@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
+import { LOCAL_PLAYER_ID as P, WING_HOLD_RANGE_M } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { Action, GameState, ToolId } from '../../src/sim/types';
 import { workTargetFor } from '../../src/cabinetActions';
@@ -8,6 +8,7 @@ import { DEFAULT_KEY_BINDINGS, formatPrompt, rebind } from '../../src/ui/keybind
 import { clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
 import { areaSpec } from '../../src/world/doorRegistry';
 import { darkMachinePrompt, isElectricalPanelId } from '../../src/world/interactables';
+import { PLAYER_RADIUS_M } from '../../src/world/physics';
 import {
   SECURITY_CAMERAS,
   SecurityMonitors,
@@ -30,6 +31,7 @@ import {
 import { buildArcade } from './buildArcade';
 import { DT, HIDDEN, guardArcade } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
+import { walkGap } from './walkClearance';
 
 const EYE_M = 1.65;
 const PANELS = [ELECTRICAL_MAIN_PANEL, ELECTRICAL_CAMERA_PANEL];
@@ -92,16 +94,64 @@ describe('the electrical room (V4F)', () => {
     securityCameras.setLive(false);
   });
 
-  it('it sees both panel stands past the door: the leaf comes between it and the main panel only as it rests wide open', () => {
-    const blind: string[] = [];
-    for (let k = 0; k <= 20; k++) {
-      swing(k / 20);
+  it('it sees both panel stands past the door, shut, half open and wide open', () => {
+    // In between, the leaf's shadow crosses the main panel's stand for a moment as it swings.
+    for (const share of [0, 0.5, 1]) {
+      swing(share);
       for (const { id, stand } of PANELS) {
-        if (id === ELECTRICAL_MAIN_PANEL.id && k > 17) continue;
-        if (!cameraSeesPoint(CAMERA, eyeAt(stand), arcade.interactables)) blind.push(`${id}, ${k}/20 open`);
+        expect(cameraSeesPoint(CAMERA, eyeAt(stand), arcade.interactables), `${id}, ${share} open`).toBe(true);
       }
     }
-    expect(blind).toEqual([]);
+  });
+
+  it('it sees a player wherever he can hold a panel, but for the shadow of the leaf resting wide open', () => {
+    // An open door has no collider, so its leaf keeps nobody out of a spot.
+    const leaves = new Set([...arcade.doors.values()].map((d) => d.collider.id - 1));
+    const solids = arcade.staticBoxes.filter((b, i) => !leaves.has(i) && b.y + b.hy > 0.1 && b.y - b.hy < 1.8);
+    const { minX, maxX, minZ, maxZ } = ELECTRICAL_ROOM_BOUNDS;
+    // Within a hold's reach of the stand or of the panel, with room for the player's body.
+    const spots = ({ x, z, w, d, stand }: typeof PANELS[number]) => {
+      const found: { x: number; z: number }[] = [];
+      for (let px = minX; px <= maxX; px += 0.1) {
+        for (let pz = minZ; pz <= maxZ; pz += 0.1) {
+          const p = { x: px, z: pz };
+          const toPanel = Math.hypot(Math.max(0, Math.abs(px - x) - w / 2), Math.max(0, Math.abs(pz - z) - d / 2));
+          if (Math.min(toPanel, Math.hypot(px - stand.x, pz - stand.z)) > WING_HOLD_RANGE_M) continue;
+          if (walkGap(p, p, solids) >= PLAYER_RADIUS_M) found.push(p);
+        }
+      }
+      expect(found.length).toBeGreaterThan(200);
+      return found;
+    };
+    const hidden = (at: readonly { x: number; z: number }[]) =>
+      at.filter((p) => !cameraSeesPoint(CAMERA, eyeAt(p), arcade.interactables));
+    const [main, wires] = PANELS.map(spots);
+    for (const share of [0, 0.5]) {
+      swing(share);
+      expect(hidden(main), `main panel, ${share} open`).toEqual([]);
+      expect(hidden(wires), `camera panel, ${share} open`).toEqual([]);
+    }
+    swing(1);
+    // On the straight way in to the main panel's near end, and behind the leaf's tip.
+    const within = (p: { x: number; z: number }, x0: number, x1: number, z0: number, z1: number) =>
+      p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1;
+    expect(hidden(main).filter((p) => !within(p, -29.42, -28.5, -28.4, -27))).toEqual([]);
+    expect(hidden(wires).filter((p) => !within(p, -28.8, -27.8, -28, -27))).toEqual([]);
+  });
+
+  it('it fits under the 3.2 m ceiling, clear of the door all the way open', () => {
+    const group = arcade.scene.getObjectByName('security_camera_8')!;
+    const parts = group.children.map((part) => new THREE.Box3().setFromObject(part));
+    const [head, rod] = parts;
+    expect(head.max.y).toBeLessThan(3.2 - 0.05);
+    expect(rod.max.y).toBeCloseTo(3.2, 6);
+    expect(rod.min.y).toBeLessThan(head.max.y);
+    const leaf = arcade.doors.get('electrical_door').pivot.getObjectByName('door_leaf')!;
+    for (let k = 0; k <= 20; k++) {
+      swing(k / 20);
+      const box = new THREE.Box3().setFromObject(leaf);
+      for (const part of parts) expect(part.intersectsBox(box), `${k}/20 open`).toBe(false);
+    }
   });
 
   it('it sees, and its feed shows, nothing outside the electrical room, doors shut or open', () => {

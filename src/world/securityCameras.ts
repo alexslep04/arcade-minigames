@@ -32,7 +32,7 @@ export interface SecurityCameraSpec {
  * employee room, the security room or Dez's booth: a doorway to one is behind
  * the camera, beyond its range or walled off from it. Nor does any feed show
  * one, since a feed ends at the same range (both tested). The last hangs in the
- * electrical room, 0.4 m below that lower ceiling, and sees nothing outside it.
+ * electrical room, 0.3 m below that lower ceiling, and sees nothing outside it.
  */
 export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // North wall, east of the entrance doors, over the lobby towards the manager's booth.
