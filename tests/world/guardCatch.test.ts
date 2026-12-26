@@ -8,6 +8,7 @@ import { SECURITY_DOOR_INSIDE } from '../../src/world/securityRoom';
 import {
   GUARD_CORNER_RANGE_M,
   GUARD_CORNER_SECONDS,
+  GUARD_SIGHT_RANGE_M,
   GUARD_STANDOFF_RANGE_M,
   GUARD_STANDOFF_SECONDS,
   SecurityGuardManager,
@@ -119,6 +120,40 @@ describe('furniture is no safe place from guards (V4E)', () => {
       arcade.caught.mockClear();
       const seconds = chase(from, () => at(spot, feet), 10);
       if (seconds > 8) bad.push(`${name}: ${seconds} s, ${arcade.guard.mode} ${gap(arcade.guard, spot).toFixed(2)} m off`);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('in the dark, a player seen from within 6 m is caught wherever they stand', () => {
+    const places: [string, Point, Point, number][] = [
+      ['behind Frank', { x: 26, z: 11.5 }, { x: 25.9, z: 16.3 }, 0],
+      ['behind the Token Tap bar', { x: -26, z: 12 }, { x: -30.4, z: 12.2 }, 0],
+      ['on the Token Tap bar', { x: -25, z: 12 }, { x: -29.2, z: 14.6 }, 1.1],
+      ['on a lounge seat', { x: -23, z: 6 }, { x: -28, z: 5.6 }, 0.52],
+      ['behind the lounge seats', { x: -25, z: 6 }, { x: -30.4, z: 5.6 }, 0],
+      ['casino pocket, North', { x: 20.95, z: -12.5 }, { x: 23, z: -16.4 }, 0],
+      ['casino pocket, middle', { x: 20.95, z: 0 }, { x: 23, z: -4.2 }, 0],
+      ['on the office desk', { x: -22.9, z: -27.5 }, { x: OFFICE_DESK.x, z: OFFICE_DESK.z }, OFFICE_DESK.h],
+      // No node within 6 m sees these: he has to go in from one farther off.
+      ['behind the counter', { x: -8, z: -19.5 }, { x: -7.9, z: -14.3 }, 0],
+      ['behind the counter, West end', { x: -10.5, z: -19.4 }, { x: -9.3, z: -13.6 }, 0],
+      ['beside a West cabinet', { x: -17.5, z: -4.5 }, { x: -22.6, z: -4.5 }, 0],
+    ];
+    const { guards, guard, caught, interactables } = arcade;
+    const bad: string[] = [];
+    guards.setSightRange(6);
+    try {
+      for (const [name, from, spot, feet] of places) {
+        guards.clearPursuit();
+        caught.mockClear();
+        expect(at(from).distanceTo(at(spot, feet)), name).toBeLessThanOrEqual(6);
+        expect(interactables.hasLineOfSight(at(from), at(spot, feet)), name).toBe(true);
+        const seconds = chase(from, () => at(spot, feet), 14);
+        if (seconds > 12) bad.push(`${name}: ${seconds} s, ${guard.mode} ${gap(guard, spot).toFixed(2)} m off`);
+        else if (gap(guard, spot) > 6) bad.push(`${name}: caught from ${gap(guard, spot).toFixed(2)} m`);
+      }
+    } finally {
+      guards.setSightRange(GUARD_SIGHT_RANGE_M);
     }
     expect(bad).toEqual([]);
   });
@@ -306,6 +341,16 @@ describe('the corner rule (V4E)', () => {
     const nearer = await counter();
     expect(nearer.run(3.5, (t) => ({ x: 0, z: t < 2.5 ? 3.4 : 2.58 }))).toBe(Infinity);
     expect(nearer.run(1, () => behind)).toBeLessThan(0.6);
+  });
+
+  it('in the dark the long rule reaches only as far as he sees: 6 m', async () => {
+    for (const [z, sight, isCaught] of [[6.6, 16, true], [6.6, 6, false], [6.2, 6, true]] as const) {
+      const { run, guards, guard } = await counter(5.5);
+      // He stands as near as he can get, at z 0.28.
+      Object.assign(guard, { z: 0.28 });
+      guards.setSightRange(sight);
+      expect(run(8, () => ({ x: 0, z })) < 5, `${z} m, sight ${sight} m`).toBe(isCaught);
+    }
   });
 
   it('the long rule leaves a player on the move alone, but shuffling on the spot is no escape', async () => {

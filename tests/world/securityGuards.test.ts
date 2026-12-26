@@ -8,6 +8,7 @@ import {
   GUARD_DOOR_PAUSE_SECONDS,
   GUARD_DOOR_WAIT_CAP_SECONDS,
   GUARD_PATROL_SPEED_MPS,
+  GUARD_SIGHT_RANGE_M,
   SecurityGuardManager,
   TAIL_DISTANCE_M,
   TAIL_GUARD_ID,
@@ -184,6 +185,42 @@ it('checks cone, range, swinging doors and replacement cabinets', async () => {
   expect(guards.hasLineOfSight(eye(4), 4)).toBe(false);
   world.unregister('cabinet_0');
   expect(guards.hasLineOfSight(eye(4), 4)).toBe(true);
+});
+
+it('in the dark a guard spots a wanted player at 5 m but not at 8 m, and catches only within sight', async () => {
+  const { guards, guard, caught } = await setup();
+  const facing = () => Object.assign(guard, { x: 0, z: 0, yaw: 0 });
+  guards.setSightRange(6);
+  facing();
+  expect(guards.hasLineOfSight(eye(6))).toBe(true);
+  expect(guards.hasLineOfSight(eye(6.01))).toBe(false);
+  expect(guards.hasLineOfSight(eye(5), 4), 'a shorter asked range').toBe(false);
+  guards.update(.01, eye(8), true);
+  expect(guard.mode).toBe('patrolling');
+  facing();
+  guards.update(.01, eye(5), true);
+  expect(guard.mode).toBe('pursuing');
+  expect(caught).not.toHaveBeenCalled();
+  // Off into the dark: he goes to where he last saw them.
+  guards.update(.01, eye(8), true);
+  expect(guard.mode).toBe('investigating');
+  // A new shift keeps the range; the lights bring it back.
+  guards.reset(2);
+  Object.assign(guards.getAgents()[0], { x: 0, z: 0, yaw: 0 });
+  expect(guards.hasLineOfSight(eye(8))).toBe(false);
+  guards.setSightRange(GUARD_SIGHT_RANGE_M);
+  expect(guards.hasLineOfSight(eye(16))).toBe(true);
+  // However near, never farther than he sees.
+  guards.reset(1);
+  const [near] = guards.getAgents();
+  guards.setSightRange(1);
+  Object.assign(near, { x: 0, z: 0, yaw: 0 });
+  guards.update(.001, eye(1.2), true);
+  expect(caught).not.toHaveBeenCalled();
+  guards.setSightRange(6);
+  Object.assign(near, { x: 0, z: 0, yaw: 0 });
+  guards.update(.001, eye(1.2), true);
+  expect(caught).toHaveBeenCalledOnce();
 });
 
 it('detours around low counters even with eye contact', async () => {

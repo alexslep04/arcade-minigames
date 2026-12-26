@@ -6,8 +6,9 @@ import type { WorkerManager } from './workers';
 
 /** Everyone who may see the player do wrong and walk off to report it: the customers and the workers. */
 export interface Bystanders {
-  findWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string): string | null;
-  hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string): boolean;
+  /** `rangeM`: how far they see; BYSTANDER_WITNESS_M if not given. */
+  findWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string, rangeM?: number): string | null;
+  hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string, rangeM?: number): boolean;
   turnToward(id: string, eye: THREE.Vector3): void;
   /** Where they are; a worker, where his body stands. */
   getAgent(id: string): Readonly<XZ> | null;
@@ -20,8 +21,11 @@ export interface Bystanders {
 /** Asks the customers first, then the workers. A call about one person goes to whoever has them, by id. */
 export function createBystanders(customers: NpcManager, workers: WorkerManager | null): Bystanders {
   const ownerOf = (id: string) => (id.startsWith('worker_') ? workers : customers);
-  const findWitness: Bystanders['findWitness'] = (eye, world, excludeId) =>
-    customers.findWitness(eye, world, excludeId) ?? workers?.findWitness(eye, world, excludeId) ?? null;
+  const findWitness: Bystanders['findWitness'] = (eye, world, excludeId, rangeM) =>
+    (rangeM === undefined
+      ? customers.findWitness(eye, world, excludeId)
+      : customers.findWitness(eye, world, excludeId, undefined, rangeM)) ??
+    workers?.findWitness(eye, world, excludeId, rangeM) ?? null;
   return {
     findWitness,
     hasWitness: (...asked) => findWitness(...asked) !== null,

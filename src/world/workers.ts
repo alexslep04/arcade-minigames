@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BYSTANDER_WITNESS_M } from '../sim/config';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import { displaced, type CrowdBody, type CrowdContext, type XZ } from './crowd';
@@ -275,14 +276,16 @@ export class WorkerManager {
     return this.brain.getAgents().map((w) => (live ? workerBody(w) : { ...workerBody(w), heading: null }));
   }
 
-  /** Returns the id of the first worker who can see `eye`, or null. A reporter already has a report in flight. */
-  findWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string): string | null {
+  /** Returns the id of the first worker who can see `eye` within `rangeM`, or null. A reporter already has a report in flight. */
+  findWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
+    rangeM = BYSTANDER_WITNESS_M): string | null {
     return this.brain.getAgents().find((w) => w.id !== excludeId && w.mode !== 'reporting' &&
-      witnesses(displaced(w.steer, w.x, w.z), w.yaw, eye, world))?.id ?? null;
+      witnesses(displaced(w.steer, w.x, w.z), w.yaw, eye, world, rangeM))?.id ?? null;
   }
 
-  hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string): boolean {
-    return this.findWitness(eye, world, excludeId) !== null;
+  hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
+    rangeM = BYSTANDER_WITNESS_M): boolean {
+    return this.findWitness(eye, world, excludeId, rangeM) !== null;
   }
 
   turnToward(id: string, eye: XZ): void {

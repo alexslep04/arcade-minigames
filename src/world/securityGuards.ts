@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GUARD_SIGHT_M } from '../sim/config';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import {
@@ -71,8 +72,10 @@ export const TAIL_GUARD_ID = 'guard_tail';
 const VISIT_WALK_LIMIT_SECONDS = 60;
 /** A pursuer catches a player he sees this near. */
 const CATCH_RANGE_M = 1.3;
-/** How far off a guard sees a wanted player. */
-const SIGHT_RANGE_M = 16;
+/** How far off a guard sees, until `setSightRange` says otherwise. */
+export const GUARD_SIGHT_RANGE_M = GUARD_SIGHT_M;
+/** After a player he makes for a node with a clear way to them, or a clear view, but none farther from them than this. */
+const CLEAR_NODE_RANGE_M = 16;
 /** Standing as near as he can get, he catches one he has seen this near for this long. */
 export const GUARD_CORNER_RANGE_M = 2.5;
 export const GUARD_CORNER_SECONDS = 1.5;
@@ -207,6 +210,7 @@ export class SecurityGuardManager {
   private longSearchMade = false;
   /** Seconds the guards have been running, for their sight trails. */
   private clock = 0;
+  private sightRange = GUARD_SIGHT_RANGE_M;
   private searchAreas: readonly SearchArea[] = [];
   private readonly rigs: CharacterRig[];
   private readonly phases: number[];
@@ -246,7 +250,7 @@ export class SecurityGuardManager {
 
   /**
    * A new shift's guards: four, or five from shift 5, plus the tail when
-   * `opts.tail` is set (a penalty shift). Nobody is at the desk.
+   * `opts.tail` is set (a penalty shift). Nobody is at the desk. The sight range stays as set.
    */
   reset(shift: number, opts: { tail?: boolean } = {}): void {
     this.caught = false;
@@ -367,6 +371,11 @@ export class SecurityGuardManager {
   /** The areas guards follow a wanted player into; none by default. */
   setSearchAreas(areas: readonly SearchArea[]): void {
     this.searchAreas = areas;
+  }
+
+  /** How far every guard sees: shorter in an outage. For spotting, following and catching a player alike. */
+  setSightRange(m: number): void {
+    this.sightRange = m;
   }
 
   /** A guard sits at the security room desk now. */
@@ -701,7 +710,7 @@ export class SecurityGuardManager {
     const inRange = gap <= CATCH_RANGE_M ||
       (gap <= GUARD_CORNER_RANGE_M && near >= GUARD_CORNER_SECONDS - 1e-9) ||
       (gap <= GUARD_STANDOFF_RANGE_M && far >= GUARD_STANDOFF_SECONDS - 1e-9);
-    if (!inRange || !this.sees(g, eye, SIGHT_RANGE_M)) return false;
+    if (!inRange || !this.sees(g, eye, this.sightRange)) return false;
     return (gap <= CATCH_RANGE_M && this.world.canWalk(g, eye)) || this.inReach(g, eye);
   }
 
@@ -713,7 +722,7 @@ export class SecurityGuardManager {
   private stepStand(g: Guard, eye: THREE.Vector3, held: boolean, dt: number): boolean {
     const gap = distance(g, eye);
     const hasEyesOn = g.mode === 'pursuing' && gap <= GUARD_STANDOFF_RANGE_M &&
-      this.sees(g, eye, SIGHT_RANGE_M) && this.inReach(g, eye);
+      this.sees(g, eye, this.sightRange) && this.inReach(g, eye);
     if (!hasEyesOn || (g.stand && distance(g, g.stand) > STAND_SHIFT_M)) g.stand = null;
     if (!hasEyesOn || held || g.moving || g.path.length > 0 || g.doorWait > 0 || g.doorsAvoided.size > 0) return false;
     g.stand ??= { x: g.x, z: g.z, near: 0, far: 0 };
@@ -730,7 +739,7 @@ export class SecurityGuardManager {
     return !this.doors?.inShutStall?.(eye) && this.overlooks(displaced(g.steer, g.x, g.z), eye, reachY(eye));
   }
 
-  hasLineOfSight(eye: THREE.Vector3, range = SIGHT_RANGE_M): boolean {
+  hasLineOfSight(eye: THREE.Vector3, range = this.sightRange): boolean {
     return this.guards.some(g => this.sees(g, eye, range));
   }
 
@@ -768,7 +777,7 @@ export class SecurityGuardManager {
       // On the player's heels, or on his way to where he last saw one he can't walk to. No
       // detour across the building then, for a clear line from its far end.
       const chasing = g.mode === 'pursuing' || (g.mode === 'investigating' && g.lostSight && !g.areaSearch);
-      end = this.preferClear(chasing ? reachable.filter(i => distance(this.graph[i], goal) <= SIGHT_RANGE_M) : reachable,
+      end = this.preferClear(chasing ? reachable.filter(i => distance(this.graph[i], goal) <= CLEAR_NODE_RANGE_M) : reachable,
         i => [this.graph[i], goal], g);
       if (end === undefined) {
         end = reachable[0];
@@ -781,13 +790,10 @@ export class SecurityGuardManager {
         } else if (chasing && end !== undefined) {
           closer = this.closeIn(this.graph[end], goal);
           if (!this.overlooks(closer[closer.length - 1] ?? this.graph[end], goal, g.reachY)) {
-            const overlooking = reachable.find(i => distance(this.graph[i], goal) <= SIGHT_RANGE_M &&
-              this.overlooks(this.graph[i], goal, g.reachY));
-            if (overlooking !== undefined) {
-              end = overlooking;
-              closer = this.closeIn(this.graph[end], goal);
-              // Too close under a stall or a cabinet he'd lose sight of a player on top.
-              while (closer.length && !this.overlooks(closer[closer.length - 1], goal, g.reachY)) closer.pop();
+            const view = this.closeInWithView(reachable, goal, g.reachY);
+            if (view) {
+              end = view.node;
+              closer = view.closer;
             }
           }
         }
@@ -857,6 +863,23 @@ export class SecurityGuardManager {
       at = next;
     }
     return path;
+  }
+
+  /**
+   * The nearest node that overlooks the player, and the way in from it to where he still sees them.
+   * In the dark that takes going in to within sight, so one that ends short of it won't do.
+   */
+  private closeInWithView(reachable: readonly number[], goal: WaypointXZ, y: number): { node: number; closer: WaypointXZ[] } | null {
+    for (const node of reachable) {
+      const from = this.graph[node];
+      if (distance(from, goal) > CLEAR_NODE_RANGE_M) return null;
+      if (!this.overlooks(from, goal, y)) continue;
+      const closer = this.closeIn(from, goal);
+      // Too close under a stall or a cabinet he'd lose sight of a player on top.
+      while (closer.length && !this.overlooks(closer[closer.length - 1], goal, y)) closer.pop();
+      if (distance(closer[closer.length - 1] ?? from, goal) <= this.sightRange) return { node, closer };
+    }
+    return null;
   }
 
   /** The route from the first doorway on, if he can walk straight to the edge through it. */
@@ -1082,7 +1105,7 @@ export class SecurityGuardManager {
       }
       if (g.mode === 'escorting') {
         g.lastKnownPlayerPos = { x: eye.x, z: eye.z };
-      } else if (!escorting && wanted && this.sees(g, eye, SIGHT_RANGE_M)) {
+      } else if (!escorting && wanted && this.sees(g, eye, this.sightRange)) {
         if (g.mode !== 'pursuing') {
           g.path = [];
           g.retry = 0;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CUSTOMER_NPC_COUNT } from '../sim/config';
+import { BYSTANDER_WITNESS_M, CUSTOMER_NPC_COUNT } from '../sim/config';
 import type { MachineId } from '../sim/types';
 import { isInCasino } from './areas';
 import type { AssetRegistry } from './assets';
@@ -141,13 +141,15 @@ const DETOUR_SAMPLE_M = 0.1;
 export const SHUFFLE_SPEED_MPS = 0.3;
 const WITNESS_CONE_COS = Math.cos(55 * Math.PI / 180);
 
-/** Whether someone standing at `at`, facing `yaw`, sees `eye`: within 8 m, in a 110 degree forward cone, nothing between. */
-export function witnesses(at: XZ, yaw: number, eye: THREE.Vector3, world: InteractableManager): boolean {
+/** Whether someone standing at `at`, facing `yaw`, sees `eye`: within `rangeM`, in a 110 degree forward cone, nothing between. */
+export function witnesses(
+  at: XZ, yaw: number, eye: THREE.Vector3, world: InteractableManager, rangeM = BYSTANDER_WITNESS_M,
+): boolean {
   const origin = new THREE.Vector3(at.x, 1.65, at.z);
   const dx = eye.x - at.x;
   const dz = eye.z - at.z;
   const facing = dx * Math.sin(yaw) + dz * Math.cos(yaw);
-  return origin.distanceTo(eye) <= 8 && facing >= Math.hypot(dx, dz) * WITNESS_CONE_COS
+  return origin.distanceTo(eye) <= rangeM && facing >= Math.hypot(dx, dz) * WITNESS_CONE_COS
     && world.hasLineOfSight(origin, eye);
 }
 
@@ -1265,9 +1267,9 @@ export class NpcManager {
     return (best.full ?? best.empty)?.customer ?? null;
   }
 
-  /** Returns the id of the first customer who can see `eye`, or null. */
+  /** Returns the id of the first customer who can see `eye` within `rangeM`, or null. */
   findWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
-    filter?: (npc: NpcAgentState) => boolean): string | null {
+    filter?: (npc: NpcAgentState) => boolean, rangeM = BYSTANDER_WITNESS_M): string | null {
     const witness = this.entries.find(({ state, steer }) => {
       // Customers inside a stall never witness, whatever their facing. Seated
       // gamblers do, through their seat's facing cone (spec 3.8). A reporter
@@ -1276,14 +1278,14 @@ export class NpcManager {
           state.activity === 'using_stall' || state.activity === 'reporting' ||
           (filter && !filter(state))) return false;
       // Same 110 degree forward cone as the guards: customers facing away miss it.
-      return witnesses(displaced(steer, state.x, state.z), state.yaw, eye, world);
+      return witnesses(displaced(steer, state.x, state.z), state.yaw, eye, world, rangeM);
     });
     return witness?.state.id ?? null;
   }
 
   hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
-    filter?: (npc: NpcAgentState) => boolean): boolean {
-    return this.findWitness(eye, world, excludeId, filter) !== null;
+    filter?: (npc: NpcAgentState) => boolean, rangeM = BYSTANDER_WITNESS_M): boolean {
+    return this.findWitness(eye, world, excludeId, filter, rangeM) !== null;
   }
 
   turnToward(id: string, eye: THREE.Vector3): void {

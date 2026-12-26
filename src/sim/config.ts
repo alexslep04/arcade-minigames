@@ -126,6 +126,16 @@ export const SABOTAGE_HOLD_SECONDS = 3;
 export const RESTORE_POWER_HOLD_SECONDS = 5;
 /** How long a maintenance worker takes to repair either cut. */
 export const OUTAGE_REPAIR_SECONDS = 30;
+/** How far a customer or a worker sees a crime: with the power on, and in an outage (V4 F3). */
+export const BYSTANDER_WITNESS_M = 8;
+export const OUTAGE_BYSTANDER_WITNESS_M = 3;
+/** How far a guard sees: with the power on, and in an outage. */
+export const GUARD_SIGHT_M = 16;
+export const OUTAGE_GUARD_SIGHT_M = 6;
+/** An outage widens a lift's prize zones this much. */
+export const OUTAGE_POCKET_ZONE_SCALE = 2;
+/** The most of the track a customer lift's prize zones may take: what Sticky Fingers II reaches on a distracted customer. */
+export const POCKET_MAX_SUCCESS_SPAN_PERCENT = 96;
 export const DAILY_CHALLENGE_REWARD_TICKETS = 200;
 export const DAILY_CHALLENGE_TARGET_MULTIPLIER = 1.5;
 

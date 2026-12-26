@@ -72,6 +72,7 @@ import {
   type PanelActionKind,
   type PanelTarget,
 } from './sim/jobs';
+import { isPowerOut } from './sim/power';
 import { getRouletteColor } from './sim/roulette';
 import { canEnterLockedRoom, hasJobPass, isAlarmActive, type LockedRoomId } from './sim/staffWing';
 import { soldOutMachines } from './sim/vending';
@@ -178,6 +179,7 @@ import {
   type EscortWalk,
   type StealthOverlay,
 } from './stealthFlow';
+import { guardSightRange, pickpocketWitnessed, pocketZoneScale, witnessRanges } from './outageRules';
 import {
   REPORT_WITNESS_TOAST,
   clearReports,
@@ -1231,12 +1233,21 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  /** Whether a lift is seen: by a customer or worker other than its target, or by Security close by. */
+  const liftWitnessed = (eye: Vector3, targetId?: string): boolean => {
+    const outage = isPowerOut(state);
+    return pickpocketWitnessed({
+      outage,
+      bystanders: () => !!world && !!bystanders &&
+        bystanders.hasWitness(eye, world.getInteractableManager(), targetId, witnessRanges(outage).bystanderM),
+      security: () => securitySees(eye, 8),
+    });
+  };
+
   const settlePickpocket = (npcId: string, area: PocketArea, percent: number): void => {
     if (!world) return;
     const eye = world.getCamera().position.clone();
-    const witnessed =
-      (bystanders?.hasWitness(eye, world.getInteractableManager(), npcId) ?? false) ||
-      securitySees(eye, 8);
+    const witnessed = liftWitnessed(eye, npcId);
     const before = state;
     const cashBefore = before.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
     applyAction({
@@ -1285,6 +1296,7 @@ async function bootstrap(): Promise<void> {
           target: { kind: 'customer', pocket, distracted },
           stickyFingersLevel: state.upgrades.sticky_fingers,
           markerSpeedScale: buffEffects(state, LOCAL_PLAYER_ID).pickpocketMarkerScale,
+          zoneScale: pocketZoneScale(isPowerOut(state)),
         },
         finish,
       ),
@@ -1302,8 +1314,7 @@ async function bootstrap(): Promise<void> {
   const settleGuardPickpocket = (guardId: string, loot: GuardLoot): void => {
     if (!world) return;
     const eye = world.getCamera().position.clone();
-    const witnessed = loot !== 'bust' && (
-      (bystanders?.hasWitness(eye, world.getInteractableManager()) ?? false) || securitySees(eye, 8));
+    const witnessed = loot !== 'bust' && liftWitnessed(eye);
     const before = state;
     applyAction({
       type: 'PICKPOCKET_GUARD',
@@ -1335,7 +1346,7 @@ async function bootstrap(): Promise<void> {
       (finish) => new PickpocketMinigame(
         sound,
         {
-          target: { kind: 'guard', zones: guardBarZones(state.upgrades.sticky_fingers) },
+          target: { kind: 'guard', zones: guardBarZones(state.upgrades.sticky_fingers, pocketZoneScale(isPowerOut(state))) },
           stickyFingersLevel: state.upgrades.sticky_fingers,
           markerSpeedScale: buffEffects(state, LOCAL_PLAYER_ID).pickpocketMarkerScale,
         },
@@ -1353,11 +1364,12 @@ async function bootstrap(): Promise<void> {
   };
 
   /**
-   * The one sight check for every crime: a guard (within `range`, if given)
-   * or a live security camera (its own range) sees the eye. V3C2 §3.2.
+   * The one sight check for every crime: a guard (within `range`, if given, and
+   * no farther than they see in an outage) or a live security camera (its own
+   * range) sees the eye. V3C2 §3.2, V4 F3.
    */
   const securitySees = (eye: Vector3, range?: number): boolean =>
-    (guards?.hasLineOfSight(eye, range) ?? false) || (world?.securityCamerasSee(eye) ?? false);
+    (guards?.hasLineOfSight(eye, guardSightRange(isPowerOut(state), range)) ?? false) || (world?.securityCamerasSee(eye) ?? false);
 
   /** The local player's trespass alarm is on. */
   const alarmActive = (): boolean => {
@@ -1447,14 +1459,15 @@ async function bootstrap(): Promise<void> {
   };
 
   /**
-   * Any customer or worker within 8 m whose facing cone and raycast LOS reach
+   * Any customer or worker within 8 m (3 m in an outage) whose facing cone and raycast LOS reach
    * the eye, seated ones included; only machine players, stall users and
    * reporters are excluded. Walls and closed doors already block LOS, so an open stall
    * door can be seen through from outside the restroom.
    */
   const findBystanderWitness = (eye: Vector3): string | null => {
     if (!world || !bystanders) return null;
-    return bystanders.findWitness(eye, world.getInteractableManager());
+    const { bystanderM } = witnessRanges(isPowerOut(state));
+    return bystanders.findWitness(eye, world.getInteractableManager(), undefined, bystanderM);
   };
 
   const settleWardrobe = (disguiseId: DisguiseId): void => {
