@@ -224,24 +224,25 @@ export class SecurityGuardManager {
     // never on the node before a staff door.
     const onFloor = (node: WaypointXZ) => !isInStaffArea(node) && !node.zone &&
       !(node.neighbors ?? []).some(j => this.graph[j] && isInStaffArea(this.graph[j]));
+    // Shared out over these alone, so a new room never moves the guards' starts.
+    const spread = this.graph.filter(onFloor);
     this.meshes.forEach((mesh, i) => {
       const tail = i === tailSlot;
       mesh.visible = tail ? !!opts.tail : i < count;
       if (!mesh.visible) return;
-      const start = tail ? 0 : Math.floor(i * this.graph.length / count);
-      const candidates = [...this.graph.slice(start), ...this.graph.slice(0, start)];
-      const walkable = candidates.filter(node =>
+      const start = tail ? 0 : Math.floor(i * spread.length / count);
+      const candidates = [...spread.slice(start), ...spread.slice(0, start)];
+      const floor = candidates.filter(node =>
         node.neighbors?.some(j => this.canWalk(node, this.graph[j])));
-      const floor = walkable.filter(onFloor);
       const pick = tail
         // The floor node whose distance from the spawn is nearest the tail's stop distance.
         ? [...floor].sort((a, b) => Math.abs(distance(a, SPAWN_POS) - TAIL_STOP_M) -
           Math.abs(distance(b, SPAWN_POS) - TAIL_STOP_M))[0]
-        // From this guard's share of the graph, the first floor node with room to start.
+        // From this guard's share of the floor, the first node with room to start.
         : floor.find(node =>
           [SPAWN_POS, ...this.guards].every(other => distance(node, other) >= GUARD_START_SPACING_M))
           ?? this.roomiestStart(floor);
-      const { x, z } = pick ?? walkable[0] ?? candidates[0] ?? { x: 0, z: 0 };
+      const { x, z } = pick ?? floor[0] ?? candidates[0] ?? this.graph[0] ?? { x: 0, z: 0 };
       this.guards.push({ id: tail ? TAIL_GUARD_ID : 'guard_' + i, slot: i, x, z, yaw: 0,
         mode: tail ? 'tailing' : 'patrolling',
         lastKnownPlayerPos: null, trail: [], told: null, areaSearch: null,

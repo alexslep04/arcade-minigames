@@ -204,6 +204,26 @@ describe('the casino restroom (V4E)', () => {
     }
   });
 
+  it('no annex end wall shows its end in the plane of the arcade wall it meets', () => {
+    // Each annex's two end walls: a point inside, and the arcade wall's face with the way into the annex.
+    const walls: [string, THREE.Vector3, 'x' | 'z', number, 1 | -1][] = [
+      ['west north', new THREE.Vector3(-34.5, 1, -16.17), 'x', -31, -1],
+      ['west south', new THREE.Vector3(-34.5, 1, -4.83), 'x', -31, -1],
+      ['south west', new THREE.Vector3(-6.67, 1, 26.5), 'z', 23, 1],
+      ['south east', new THREE.Vector3(4.67, 1, 26.5), 'z', 23, 1],
+      ['casino north', new THREE.Vector3(32.5, 1, -6.07), 'x', 29, 1],
+      ['casino south', new THREE.Vector3(32.5, 1, 1.67), 'x', 29, 1],
+    ];
+    const boxes: THREE.Box3[] = [];
+    arcade.scene.traverse((o) => { if (o instanceof THREE.Mesh) boxes.push(new THREE.Box3().setFromObject(o)); });
+    for (const [name, inside, axis, face, inward] of walls) {
+      const [wall, ...others] = boxes.filter((b) => b.containsPoint(inside));
+      expect(others, name).toEqual([]);
+      const end = inward > 0 ? wall.min[axis] : wall.max[axis];
+      expect((end - face) * inward, name).toBeCloseTo(0.02, 6);
+    }
+  });
+
   it('the doorway is clear: wall, trim and lintel split, TV, sconces and slots untouched', async () => {
     const { scene, staticBoxes, doors } = arcade;
     const leaf = doors.get('casino_restroom_door').collider.id - 1;

@@ -415,8 +415,6 @@ interface RestroomAnnexSpec {
   /** The sinks along the vanity, evenly spaced. */
   sinks: readonly number[];
   signWidth: number;
-  /** How far the end walls' faces stop short of the arcade side, so they never z-fight with its wall. */
-  endWallInset: number;
   /** Ceiling light panels. */
   panels: readonly number[];
   lights: readonly { name: string; x: number; z: number; intensity: number; distance: number }[];
@@ -428,7 +426,6 @@ const FIVE_STALL_ANNEX = {
   stallKs: [0, 1, 2, 3, 4],
   sinks: [-8.2, -7.2, -6.2],
   signWidth: 2.1,
-  endWallInset: 0,
   panels: [-13.2, -7.8],
 } as const;
 
@@ -461,13 +458,15 @@ const CASINO_ANNEX: RestroomAnnexSpec = {
   sinks: [-8.2, -7.2],
   // Between the casino's wall TV and a sconce.
   signWidth: 1.6,
-  endWallInset: 0.02,
   panels: [-10.3],
   lights: [{ name: 'casino_restroom_light', x: -34.5, z: -10.3, intensity: 14, distance: 10 }],
 };
 
 /** The customers' restroom annexes, in `ALL_STALL_DOOR_IDS` order. */
 const RESTROOM_ANNEXES: readonly RestroomAnnexSpec[] = [WEST_ANNEX, SOUTH_ANNEX, CASINO_ANNEX];
+
+/** How far each annex's end walls stop short of the arcade side, so they never z-fight with its wall. */
+const ANNEX_END_WALL_INSET_M = 0.02;
 
 /** Turns of the West layout about +Y. */
 const ANNEX_YAW: Readonly<Record<AnnexId, number>> = { west: 0, south: Math.PI / 2, casino: Math.PI };
@@ -1853,12 +1852,12 @@ export class ArcadeWorld {
       metalness: 0.3,
     });
 
-    // Annex North wall: z = -16.0, x ∈ [-38.44, -31.00] (flush with x = -31.0 and NW exterior corner)
+    // Annex North wall: z = -16.0, x ∈ [-38.44, -31.02] (its collider runs on to x = -31.0)
     const bathNorthWall = new THREE.Mesh(
-      new THREE.BoxGeometry(annexW + 0.34 - spec.endWallInset, annexHeight, 0.34),
+      new THREE.BoxGeometry(annexW + 0.34 - ANNEX_END_WALL_INSET_M, annexHeight, 0.34),
       bathWallMat,
     );
-    bathNorthWall.position.set(annexCenterX - 0.17 - spec.endWallInset / 2, annexHeight / 2, annexMinZ - 0.17);
+    bathNorthWall.position.set(annexCenterX - 0.17 - ANNEX_END_WALL_INSET_M / 2, annexHeight / 2, annexMinZ - 0.17);
     root.add(bathNorthWall);
     interactables.registerOccluder(bathNorthWall);
     addBox(
@@ -1870,12 +1869,12 @@ export class ArcadeWorld {
       0.17,
     );
 
-    // Annex South wall: z = -5.0, x ∈ [-38.44, -31.00] (flush with x = -31.0 and SW exterior corner)
+    // Annex South wall: z = -5.0, x ∈ [-38.44, -31.02] (its collider runs on to x = -31.0)
     const bathSouthWall = new THREE.Mesh(
-      new THREE.BoxGeometry(annexW + 0.34 - spec.endWallInset, annexHeight, 0.34),
+      new THREE.BoxGeometry(annexW + 0.34 - ANNEX_END_WALL_INSET_M, annexHeight, 0.34),
       bathWallMat,
     );
-    bathSouthWall.position.set(annexCenterX - 0.17 - spec.endWallInset / 2, annexHeight / 2, annexMaxZ + 0.17);
+    bathSouthWall.position.set(annexCenterX - 0.17 - ANNEX_END_WALL_INSET_M / 2, annexHeight / 2, annexMaxZ + 0.17);
     root.add(bathSouthWall);
     interactables.registerOccluder(bathSouthWall);
     addBox(
