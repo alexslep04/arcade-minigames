@@ -274,4 +274,33 @@ describe('what the player is in the middle of when the power goes (V4F)', () => 
     expect(settled).toEqual(['CLAW_CANCEL']);
     expect(state.players[P].wardrobe).toEqual(rich.players[P].wardrobe);
   });
+
+  it('a half-scratched ticket waits through the dark: scratched after, or credited at the bell, once', () => {
+    const scratch = (state: GameState, panelIndex: 0 | 1 | 2) =>
+      act(state, { type: 'SCRATCH_REVEAL', playerId: P, panelIndex });
+    const cash = (state: GameState) => state.players[P].cashCents;
+    const bought = act(shift(), { type: 'SCRATCH_BUY', playerId: P, tierId: 'tax_refund' });
+    expect(bought.players[P].scratchOff.phase).toBe('scratching');
+    // Whatever was drawn, a ticket worth `payoutCents`.
+    const half = (payoutCents: number): GameState => {
+      const player = bought.players[P];
+      const ticket = { ...player.scratchOff, payoutCents };
+      const state = { ...bought, players: { ...bought.players, [P]: { ...player, scratchOff: ticket } } };
+      return cut(scratch(state, 0), 'POWER_CUT');
+    };
+    expect(half(400).power.outage).toBe(true);
+    expect(cash(half(400))).toBe(cash(bought));
+
+    const after = scratch(scratch(half(400), 1), 2);
+    expect(cash(after)).toBe(cash(bought) + 400);
+    expect(cash(scratch(after, 2))).toBe(cash(bought) + 400);
+
+    const bell = (state: GameState) => act(state, { type: 'TICK_TIMER', deltaSeconds: 1e6 });
+    for (const state of [half(400), after]) {
+      const over = bell(state);
+      expect(over.phase).not.toBe('shift');
+      expect(cash(over) - cash(bell(half(0)))).toBe(400);
+      expect(cash(bell(over))).toBe(cash(over));
+    }
+  });
 });

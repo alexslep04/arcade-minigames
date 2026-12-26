@@ -236,7 +236,7 @@ describe('lounge table ticks', () => {
     expect(sound.playPegTick.mock.calls.length).toBeGreaterThan(3);
   });
 
-  it('a power cut mid-spin or with a ticket half scratched settles the money once (V4F)', () => {
+  it('a power cut mid-spin settles the money wheel once (V4F)', () => {
     const { sound, lounge, press, player } = open();
     const shown = () => lounge.hudState().players[LOCAL_PLAYER_ID].cashCents;
     lounge.open('money_wheel', 0);
