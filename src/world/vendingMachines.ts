@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AssetRegistry } from './assets';
 import type { InteractableManager } from './interactables';
 import { VENDING_MACHINES, type VendingId } from './jobSpots';
+import { keepLit } from './lighting';
 import type { PhysicsWorld } from './physics';
 
 /** The machine a `vending_${i}` id names, or null for any other id. */
@@ -47,6 +48,7 @@ export class VendingMachines {
   private disposed = false;
 
   constructor(machines: readonly THREE.Object3D[]) {
+    keepLit(this.material);
     this.cards = machines.map((machine) => {
       const card = new THREE.Mesh(this.geometry, this.material);
       card.name = 'vending_sold_out';

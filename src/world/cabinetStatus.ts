@@ -3,6 +3,7 @@ import { CLAW_MACHINE_COUNT } from '../sim/config';
 import { isJammedClaw } from '../sim/jobs';
 import type { GameState } from '../sim/types';
 import type { MachineSlotInteractableId } from './interactables';
+import { keepLit } from './lighting';
 
 /** `userData` key marking objects whose GPU resources this class disposes. */
 export const CABINET_STATUS_FLAG = 'isCabinetStatus';
@@ -137,6 +138,7 @@ export class CabinetStatusOverlays {
   } | null = null;
 
   constructor(slotCount: number, layout: StatusLayout = CABINET_STATUS_LAYOUT) {
+    keepLit(this.wrenchMaterial);
     const { signText } = layout;
     if (signText === null) {
       this.signParts = null;
@@ -147,6 +149,7 @@ export class CabinetStatusOverlays {
         geometry: new THREE.PlaneGeometry(layout.signWidth, layout.signHeight),
         material: new THREE.MeshBasicMaterial({ map: texture }),
       };
+      keepLit(this.signParts.material);
     }
     const signParts = this.signParts;
     this.sparkleGeometry.setAttribute(

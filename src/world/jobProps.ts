@@ -12,6 +12,7 @@ import {
   type SpillArea,
 } from './jobSpots';
 import { STALL_LOCAL } from './stallLayout';
+import { keepLit } from './lighting';
 
 /** Height of the floor overlay drawn in each spill area (bar boards, restroom tiles). */
 const FLOOR_OVERLAY_Y: Record<SpillArea, number> = { bar: 0.007, restrooms: 0.008, snack: 0 };
@@ -165,6 +166,7 @@ export class JobProps {
     private readonly scene: THREE.Scene,
     private readonly interactables: InteractableManager,
   ) {
+    for (const sign of [this.tagMaterial, this.plateMaterial]) keepLit(sign);
     this.spills = SPILL_SPOTS.map(({ x, z, area }, n) => {
       const decal = new THREE.Mesh(this.spillGeometry, this.spillMaterial);
       decal.rotation.x = -Math.PI / 2;

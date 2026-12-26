@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { InteractableManager } from './interactables';
+import { keepLit } from './lighting';
 
 /**
  * V3C2 §3.2: ceiling-hung security cameras over the public areas. While a
@@ -122,6 +123,7 @@ export class SecurityCameras {
   private phase = 0;
 
   constructor(private readonly scene: THREE.Scene, private readonly interactables: InteractableManager) {
+    keepLit(this.lampMaterial);
     const housingGeometry = new THREE.BoxGeometry(0.16, 0.14, 0.3);
     const lensGeometry = new THREE.CylinderGeometry(0.05, 0.05, 0.06, 16);
     // The lower half of a sphere: its open top sits flush on the housing's underside.
@@ -217,6 +219,7 @@ export class SecurityMonitors {
   private next = 0;
 
   constructor(private readonly screens: THREE.Mesh[], cameras: readonly SecurityCameraSpec[]) {
+    keepLit(this.dotMaterial);
     const count = Math.min(screens.length, cameras.length);
     for (let i = 0; i < count; i++) {
       const screen = screens[i];

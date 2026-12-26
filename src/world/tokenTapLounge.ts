@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CasinoSeatSpot } from './casinoSeats';
 import type { InteractableManager } from './interactables';
 import { JUKEBOX_SPOT } from './jobSpots';
+import { keepLit } from './lighting';
 import { LoungeTv } from './loungeTv';
 import type { PhysicsWorld } from './physics';
 
@@ -368,8 +369,9 @@ export function buildTokenTapLounge(
 
   // Jukebox against the North wall, facing the room.
   const jukeboxGlow = JUKEBOX_GLOW_COLORS.map((color) => new THREE.MeshBasicMaterial({ color }));
-  const jukeboxPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.3),
-    new THREE.MeshBasicMaterial({ map: createOutOfOrderPlateTexture() }));
+  const jukeboxPlateMat = new THREE.MeshBasicMaterial({ map: createOutOfOrderPlateTexture() });
+  keepLit(jukeboxPlateMat);
+  const jukeboxPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.3), jukeboxPlateMat);
   {
     const jukebox = new THREE.Group();
     const w = 0.95;

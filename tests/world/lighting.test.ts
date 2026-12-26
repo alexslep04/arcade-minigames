@@ -1,0 +1,347 @@
+import * as THREE from 'three';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { TvPortraitRenderer } from '../../src/world/arcadeTvs';
+import { AssetRegistry } from '../../src/world/assets';
+import { AREA_SPECS } from '../../src/world/doorRegistry';
+import {
+  EMERGENCY_LIGHT_COLOR,
+  EMERGENCY_LIGHT_SCALE,
+  EMERGENCY_PANEL_SIZE,
+  EXTRA_EMERGENCY_PANELS,
+  LightingController,
+  OUTAGE_HEMISPHERE,
+  OUTAGE_NEON_SCALE,
+  emergencyCeilingY,
+  keepLit,
+} from '../../src/world/lighting';
+import { QuotaBoard } from '../../src/world/quotaBoard';
+import { ArcadeWorld } from '../../src/world/scene';
+import { buildArcade } from './buildArcade';
+import { createMock2dDocument } from './mock2d';
+
+type Material = THREE.MeshBasicMaterial & THREE.MeshStandardMaterial;
+
+/** A real ArcadeWorld, lights and all, over stub physics and renderer. */
+async function buildWorld() {
+  const listeners = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  vi.stubGlobal('window', { ...listeners, innerWidth: 800, innerHeight: 600 });
+  Object.assign(document, listeners);
+  const { scene, physics, interactables, populated } = await buildArcade();
+  Object.assign(physics, { setPlayerPosition: vi.fn(), dispose: vi.fn() });
+  const worldClass = ArcadeWorld as unknown as {
+    buildLighting(scene: THREE.Scene): void;
+    new (...args: unknown[]): ArcadeWorld;
+  };
+  worldClass.buildLighting(scene);
+  const renderer = { dispose: vi.fn(), domElement: { parentElement: null } };
+  const world = new worldClass({}, renderer, scene, new THREE.PerspectiveCamera(), physics,
+    new AssetRegistry(), interactables, new QuotaBoard(), populated);
+  return { world, scene };
+}
+
+const materialsOf = (root: THREE.Object3D): Material[] => {
+  const found = new Set<Material>();
+  root.traverse((obj) => {
+    const { material } = obj as unknown as { material?: Material | Material[] };
+    if (material) for (const each of [material].flat()) found.add(each);
+  });
+  return [...found];
+};
+const lightsOf = (root: THREE.Object3D): THREE.Light[] => {
+  const found: THREE.Light[] = [];
+  root.traverse((obj) => { if (obj instanceof THREE.Light) found.push(obj); });
+  return found;
+};
+const lightValues = (lights: readonly THREE.Light[]) => lights.map((light) => ({
+  color: light.color.toArray(),
+  ground: light instanceof THREE.HemisphereLight ? light.groundColor.toArray() : null,
+  intensity: light.intensity,
+}));
+const isBasic = (material: THREE.Material): boolean => material instanceof THREE.MeshBasicMaterial;
+const look = (material: Material) => ({ color: material.color?.toArray(), glow: material.emissiveIntensity });
+
+describe('the lighting controller (V4F)', () => {
+  let mock: ReturnType<typeof createMock2dDocument>;
+  let world: ArcadeWorld;
+  let scene: THREE.Scene;
+  let lighting: LightingController;
+
+  beforeAll(async () => {
+    mock = createMock2dDocument();
+    ({ world, scene } = await buildWorld());
+    lighting = world.getLighting();
+  });
+  afterAll(() => {
+    mock.restore();
+    vi.unstubAllGlobals();
+  });
+
+  const meshes = (name: string | RegExp): THREE.Mesh[] => {
+    const found: THREE.Mesh[] = [];
+    scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && (typeof name === 'string' ? obj.name === name : name.test(obj.name))) found.push(obj);
+    });
+    expect(found.length, String(name)).toBeGreaterThan(0);
+    return found;
+  };
+  const inTheDark = (check: () => void): void => {
+    world.setPowerOut(true);
+    try {
+      check();
+    } finally {
+      world.setPowerOut(false);
+    }
+  };
+
+  it("registers every light in the built arcade, the staff wing's included, and no TV portrait light", () => {
+    expect([...lighting.lights]).toEqual(lightsOf(scene));
+    expect(lighting.lights.filter((light) => light instanceof THREE.HemisphereLight)).toHaveLength(1);
+    const wing = world.getStaffWingLights().lights;
+    expect(wing.length).toBeGreaterThan(0);
+    for (const light of wing) expect(lighting.lights).toContain(light);
+    // The portrait renderer keeps its lights in a scene of its own.
+    const portrait = new TvPortraitRenderer({} as unknown as THREE.WebGLRenderer);
+    const portraitLights = lightsOf(portrait.scene);
+    expect(portraitLights).toHaveLength(2);
+    for (const light of portraitLights) expect(lighting.lights).not.toContain(light);
+    portrait.dispose();
+  });
+
+  it('power out: every PointLight turns emergency red at 12%, the hemisphere dim red; power on restores exactly', () => {
+    const before = lightValues(lighting.lights);
+    const materials = materialsOf(scene);
+    const looks = materials.map(look);
+    const places = lighting.lights.map((light) => [...light.position, (light as THREE.PointLight).distance]);
+    for (let cycle = 0; cycle < 5; cycle++) {
+      world.setPowerOut(true);
+      expect(lighting.isPowerOut()).toBe(true);
+      lighting.lights.forEach((light, i) => {
+        if (light instanceof THREE.HemisphereLight) {
+          expect(light.color.getHex()).toBe(OUTAGE_HEMISPHERE.sky);
+          expect(light.groundColor.getHex()).toBe(OUTAGE_HEMISPHERE.ground);
+          expect(light.intensity).toBe(OUTAGE_HEMISPHERE.intensity);
+        } else {
+          expect(light).toBeInstanceOf(THREE.PointLight);
+          expect(light.color.getHex()).toBe(EMERGENCY_LIGHT_COLOR);
+          expect(light.intensity).toBe(before[i].intensity * EMERGENCY_LIGHT_SCALE);
+        }
+      });
+      expect(lighting.lights.map((light) => [...light.position, (light as THREE.PointLight).distance])).toEqual(places);
+      world.setPowerOut(false);
+      expect(lighting.isPowerOut()).toBe(false);
+      expect(lightValues(lighting.lights)).toEqual(before);
+      expect(materials.map(look)).toEqual(looks);
+    }
+  });
+
+  it('neon and emissive dim to 20%, each material once; keepLit materials do not', () => {
+    const materials = materialsOf(scene);
+    const before = new Map(materials.map((material) => [material, look(material)]));
+    inTheDark(() => {
+      for (const material of materials) {
+        const { color, glow } = before.get(material)!;
+        const scale = material.userData.keepLit ? 1 : OUTAGE_NEON_SCALE;
+        if (isBasic(material)) {
+          expect(material.color.toArray()).toEqual(color!.map((c) => c * scale));
+        } else if (glow !== undefined) {
+          expect(material.emissiveIntensity).toBe(glow * scale);
+        }
+      }
+      const isDim = (material: Material): boolean => material.emissiveIntensity === undefined
+        ? !new THREE.Color().fromArray(before.get(material)!.color!).equals(material.color)
+        : material.emissiveIntensity !== before.get(material)!.glow;
+      // The neon along the South Hall's spine, and a cabinet's accent trim.
+      const spineNeon = materials.filter((m) => isBasic(m) &&
+        new THREE.Color().fromArray(before.get(m)!.color!).getHex() === 0x00e5ff);
+      expect(spineNeon.length).toBeGreaterThan(0);
+      expect(spineNeon.every(isDim)).toBe(true);
+      const accents = materialsOf(meshes('status_wrench')[0].parent!).filter((m) => m.emissive && m.emissive.getHex() !== 0);
+      expect(accents.length).toBeGreaterThan(0);
+      expect(accents.every(isDim)).toBe(true);
+      // The wing's ceiling panels share one material: dimmed once, not twice.
+      const panels = world.getStaffWingLights().panels.map((panel) => panel.material as Material);
+      expect(new Set(panels).size).toBe(1);
+      expect(panels[0].emissiveIntensity).toBe(before.get(panels[0])!.glow! * OUTAGE_NEON_SCALE);
+    });
+  });
+
+  it('only what must stay readable or on backup power is kept lit', () => {
+    const lit = [
+      'tv_screen', 'tv_portrait', /^security_monitor_\d+$/, /^security_monitor_\d+_rec$/, /^security_camera_\d+_lamp$/,
+      'status_sign', 'status_wrench', 'vending_sold_out', 'toilet_out_of_order', 'soap_empty_tag',
+      'jukebox_out_of_order', 'glint', 'emergency_panels',
+    ];
+    const kept = new Set<THREE.Object3D>();
+    for (const name of lit) {
+      for (const mesh of meshes(name)) {
+        expect((mesh.material as Material).userData.keepLit, mesh.name).toBe(true);
+        kept.add(mesh);
+      }
+    }
+    // The 48 arcade cabinets' screens; a slot machine's goes dark with the machine.
+    const screens = [...new Set(meshes('status_wrench').map((wrench) => wrench.parent!))].flatMap((cabinet) =>
+      cabinet.children.filter((child) => child.userData.isLiveScreen) as THREE.Mesh[]);
+    expect(screens).toHaveLength(48);
+    for (const screen of screens) expect((screen.material as Material).userData.keepLit).toBe(true);
+    // Nothing else shares a kept-lit material, but the decorative cabinets' screens.
+    const strays: THREE.Mesh[] = [];
+    scene.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || kept.has(obj) || screens.includes(obj)) return;
+      if ([obj.material].flat().some((material) => material.userData.keepLit)) strays.push(obj);
+    });
+    for (const stray of strays) {
+      expect((stray.geometry as THREE.PlaneGeometry).parameters).toMatchObject({ width: 0.72, height: 0.54 });
+    }
+  });
+
+  it('emergency panels: one over each PointLight plus the corridor and the office, visible only in an outage', () => {
+    const { panels } = lighting;
+    const points = lighting.lights.filter((light) => light instanceof THREE.PointLight);
+    expect(panels.count).toBe(points.length + 2);
+    expect((panels.geometry as THREE.BoxGeometry).parameters).toMatchObject(
+      { width: EMERGENCY_PANEL_SIZE.w, height: EMERGENCY_PANEL_SIZE.h, depth: EMERGENCY_PANEL_SIZE.d });
+    const spots = Array.from({ length: panels.count }, (_, i) => {
+      const matrix = new THREE.Matrix4();
+      panels.getMatrixAt(i, matrix);
+      return new THREE.Vector3().setFromMatrixPosition(matrix);
+    });
+    const expected = [
+      ...points.map((light) => {
+        const at = light.getWorldPosition(new THREE.Vector3());
+        return at.setY(emergencyCeilingY(at.y) - 0.03);
+      }),
+      ...EXTRA_EMERGENCY_PANELS.map(({ x, y, z }) => new THREE.Vector3(x, y, z)),
+    ];
+    spots.forEach((spot, i) => expect(spot.distanceTo(expected[i])).toBeLessThan(1e-5));
+    for (const { id, bounds } of AREA_SPECS) {
+      expect(spots.some(({ x, z }) => bounds.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
+    }
+    expect(panels.visible).toBe(false);
+    inTheDark(() => expect(panels.visible).toBe(true));
+    expect(panels.visible).toBe(false);
+  });
+
+  it('the ceiling over a light follows its height', () => {
+    expect([4.2, 3.81, 3.8, 3.45, 3.2, 2.9].map(emergencyCeilingY)).toEqual([5, 5, 3.8, 3.8, 3.2, 3.2]);
+  });
+
+  it('an outage recompiles nothing and traverses once per change', () => {
+    const versions = () => materialsOf(scene).map((material) => material.version);
+    const before = versions();
+    const lightCount = lightsOf(scene).length;
+    const traverse = vi.spyOn(scene, 'traverse');
+    world.setPowerOut(true);
+    expect(traverse).toHaveBeenCalledTimes(1);
+    traverse.mockClear();
+    world.setPowerOut(true);
+    expect(traverse).not.toHaveBeenCalled();
+    traverse.mockRestore();
+    expect(versions()).toEqual(before);
+    expect(lightsOf(scene)).toHaveLength(lightCount);
+    world.setPowerOut(false);
+    expect(versions()).toEqual(before);
+    expect(lightsOf(scene)).toHaveLength(lightCount);
+  });
+
+  it('the live camera lamps and REC dots flash at full strength in the dark', () => {
+    const lamp = meshes(/^security_camera_0_lamp$/)[0].material as Material;
+    world.setSecurityCamerasLive(true);
+    const lit = lamp.color.getHex();
+    world.setSecurityCamerasLive(false);
+    inTheDark(() => {
+      world.setSecurityCamerasLive(true);
+      expect(lamp.color.getHex()).toBe(lit);
+      world.setSecurityCamerasLive(false);
+    });
+  });
+
+  it('a jukebox that breaks or is mended in the dark has the right lights once the power is back', () => {
+    const jukebox = scene.getObjectByName('lounge_jukebox')!;
+    const glow = () => materialsOf(jukebox).filter(isBasic).map((m) => m.color.getHex());
+    const working = glow();
+    world.setJukeboxBroken(true);
+    const broken = glow();
+    expect(broken).not.toEqual(working);
+    inTheDark(() => world.setJukeboxBroken(false));
+    expect(glow()).toEqual(working);
+    inTheDark(() => world.setJukeboxBroken(true));
+    expect(glow()).toEqual(broken);
+    world.setJukeboxBroken(false);
+    expect(glow()).toEqual(working);
+  });
+
+  it('is disposed with the world, even in the dark', async () => {
+    const other = await buildWorld();
+    const own = other.world.getLighting();
+    const freed = vi.fn();
+    own.panels.geometry.addEventListener('dispose', freed);
+    (own.panels.material as THREE.Material).addEventListener('dispose', freed);
+    other.world.setPowerOut(true);
+    other.world.dispose();
+    expect(freed).toHaveBeenCalledTimes(2);
+    expect(() => other.world.setPowerOut(false)).not.toThrow();
+  });
+});
+
+describe('the lighting controller on a small scene', () => {
+  const neonScene = (...materials: (THREE.Material | THREE.Material[])[]) => {
+    const scene = new THREE.Scene();
+    for (const material of materials) scene.add(new THREE.Mesh(new THREE.BufferGeometry(), material));
+    return { scene, lighting: new LightingController(scene) };
+  };
+
+  it('a material changed while dark keeps its new value when the power returns', () => {
+    const neon = new THREE.MeshBasicMaterial({ color: 0xff2a9d });
+    const other = new THREE.MeshBasicMaterial({ color: 0xff2a9d });
+    const glow = new THREE.MeshStandardMaterial({ emissive: 0xffffff, emissiveIntensity: 1.4 });
+    const { lighting } = neonScene(neon, other, glow);
+    lighting.setPowerOut(true);
+    neon.color.setHex(0x00ff00);
+    glow.emissiveIntensity = 0.7;
+    lighting.setPowerOut(false);
+    expect(neon.color.getHex()).toBe(0x00ff00);
+    expect(glow.emissiveIntensity).toBe(0.7);
+    expect(other.color.getHex()).toBe(0xff2a9d);
+  });
+
+  it('a shared or listed material dims once, and a kept one stays lit wherever it is used', () => {
+    const shared = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const kept = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    keepLit(kept);
+    const { lighting } = neonScene(shared, [shared, kept, shared], kept);
+    lighting.setPowerOut(true);
+    expect(shared.color.r).toBe(OUTAGE_NEON_SCALE);
+    expect(kept.color.r).toBe(1);
+    lighting.setPowerOut(false);
+    expect(shared.color.r).toBe(1);
+  });
+
+  it('what joins in the dark keeps its brightness, and what leaves is restored without error', () => {
+    const leaving = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const { scene, lighting } = neonScene(leaving);
+    lighting.setPowerOut(true);
+    scene.children.find((child) => child instanceof THREE.Mesh && child.material === leaving)!.removeFromParent();
+    leaving.dispose();
+    const joining = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    scene.add(new THREE.Mesh(new THREE.BufferGeometry(), joining));
+    lighting.setPowerOut(false);
+    expect(leaving.color.r).toBe(1);
+    expect(joining.color.r).toBe(1);
+    lighting.setPowerOut(true);
+    expect(joining.color.r).toBe(OUTAGE_NEON_SCALE);
+  });
+
+  it('dispose frees the panel geometry and material once', () => {
+    const { scene, lighting } = neonScene();
+    const { panels } = lighting;
+    const geometry = vi.fn();
+    const material = vi.fn();
+    panels.geometry.addEventListener('dispose', geometry);
+    (panels.material as THREE.Material).addEventListener('dispose', material);
+    lighting.dispose();
+    lighting.dispose();
+    expect(geometry).toHaveBeenCalledTimes(1);
+    expect(material).toHaveBeenCalledTimes(1);
+    expect(scene.children).not.toContain(panels);
+  });
+});

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, label } from './casinoFixture';
+import { keepLit } from './lighting';
 import { STALL_EXTENSION_M, STALL_LOCAL } from './stallLayout';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { EUROPEAN_WHEEL_ORDER, getRouletteColor } from '../sim/roulette';
@@ -2629,6 +2630,7 @@ function buildArcadeCabinet(options: {
 
   // Screen bezel & animated/live display (positioned cleanly in front of upper front face z=0.30)
   const screenMat = new THREE.MeshBasicMaterial({ map: options.screenTexture });
+  keepLit(screenMat);
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.54), screenMat);
   screen.position.set(0, 1.34, 0.365);
   screen.rotation.x = -0.18;

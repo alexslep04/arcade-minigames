@@ -16,6 +16,7 @@ import { SPILL_SPOTS, TRASH_BINS, VENDING_MACHINES } from './jobSpots';
 import { ScavengeProps } from './scavengeProps';
 import { addFenceNpc } from './fenceNpc';
 import { addFrankCorner } from './loanShark';
+import { LightingController } from './lighting';
 import {
   AssetRegistry,
   MACHINE_ASSET_ID,
@@ -1090,6 +1091,7 @@ export class ArcadeWorld {
   private readonly securityCameras: SecurityCameras;
   /** The camera feeds on the monitor screens. */
   private readonly securityFeeds: SecurityMonitors;
+  private readonly lighting: LightingController;
 
   private yaw = 0;
   private pitch = 0;
@@ -1215,6 +1217,8 @@ export class ArcadeWorld {
     window.addEventListener('resize', this.onResizeBound);
 
     this.resetPlayerPosition();
+    // Last: it registers every light in the scene.
+    this.lighting = new LightingController(scene);
   }
 
   static async create(container: HTMLElement): Promise<ArcadeWorld> {
@@ -3515,6 +3519,15 @@ export class ArcadeWorld {
     return this.securityCameras.sees(eye);
   }
 
+  /** A power outage: the lights go to the red emergency glow, and back. Cheap to call every frame. */
+  setPowerOut(out: boolean): void {
+    this.lighting.setPowerOut(out);
+  }
+
+  getLighting(): LightingController {
+    return this.lighting;
+  }
+
   /** Shows each tool on its home spot unless carried or stored; cheap to call every frame. */
   setToolSpots(staff: StaffState, stored: ToolId | null): void {
     this.toolSpots.sync(staff, stored);
@@ -4257,6 +4270,7 @@ export class ArcadeWorld {
     // Before the scene sweep: the feeds hand the screens back their own materials.
     this.securityFeeds.dispose();
     this.securityCameras.dispose();
+    this.lighting.dispose();
 
     disposeObjectTree(this.scene);
     disposeOutOfOrderTexture();

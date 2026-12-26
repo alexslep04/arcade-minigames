@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
+import { keepLit } from './lighting';
 import { addToolSpot, type ToolSpotItems } from './maintenanceCloset';
 import { box, createSignTexture } from './northAnnex';
 import type { PhysicsWorld } from './physics';
@@ -184,7 +185,9 @@ export function buildSecurityRoom(
       const bezel = new THREE.Mesh(bezelGeometry, darkMat);
       bezel.position.set(faceX - 0.045, y, z);
       wall.add(bezel);
-      const screen = new THREE.Mesh(screenGeometry, new THREE.MeshBasicMaterial({ color: 0x0b1a24 }));
+      const screenMat = new THREE.MeshBasicMaterial({ color: 0x0b1a24 });
+      keepLit(screenMat);
+      const screen = new THREE.Mesh(screenGeometry, screenMat);
       screen.name = `security_monitor_${i}`;
       screen.rotation.y = -Math.PI / 2;
       screen.position.set(faceX - 0.062, y, z);

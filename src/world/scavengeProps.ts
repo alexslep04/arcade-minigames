@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLINT_RANGE_METERS } from '../sim/config';
 import type { GameState } from '../sim/types';
 import type { InteractableManager, ScavengeSpotId } from './interactables';
+import { keepLit } from './lighting';
 import { SCAVENGE_SPOTS } from './scavengeSpots';
 
 /** The aimable volume is a ball about 0.35 m wide. */
@@ -78,6 +79,7 @@ export class ScavengeProps {
     private readonly scene: THREE.Scene,
     private readonly interactables: Pick<InteractableManager, 'register' | 'unregister'>,
   ) {
+    keepLit(this.glintMaterial);
     this.spots = SCAVENGE_SPOTS.map(({ x, y, z }, n) => {
       const id: ScavengeSpotId = `scavenge_${n}`;
       const group = new THREE.Group();
