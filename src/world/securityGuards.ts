@@ -213,6 +213,8 @@ export class SecurityGuardManager {
   private catchHold = 0;
   /** The guard escorting a caught player, if any. */
   private escortId: string | null = null;
+  /** The escort holds the player where he is, and doesn't lead them off yet. */
+  private escortHolds = false;
   /** pathDistance's graph distances from its last `from`; dropped every update and reset. */
   private distanceCache: { x: number; z: number; dist: number[] } | null = null;
   /** A guard has made a long search for his way out this frame: the others wait. */
@@ -266,6 +268,7 @@ export class SecurityGuardManager {
     this.wasWanted = false;
     this.releaseCatches();
     this.escortId = null;
+    this.escortHolds = false;
     this.distanceCache = null;
     this.visits.reset();
     this.visitorId = null;
@@ -456,10 +459,14 @@ export class SecurityGuardManager {
   /**
    * The catching guard escorts the player; every other guard goes back to
    * patrol (the tail to tailing). An escort cuts a desk visit short.
+   * With `hold` he only keeps the player there, until he is told to escort them without it;
+   * nobody else is sent anywhere then.
    */
-  beginEscort(guardId: string): void {
+  beginEscort(guardId: string, { hold = false }: { hold?: boolean } = {}): void {
     const escort = this.guards.find(g => g.id === guardId);
     if (!escort) return;
+    this.escortHolds = hold;
+    if (this.escortId === guardId) return;
     this.escortId = guardId;
     for (const g of this.guards) {
       this.resumePatrol(g);
@@ -472,6 +479,7 @@ export class SecurityGuardManager {
   /** Everyone but a desk visitor patrols again (the tail tails) and a later catch can fire. */
   endEscort(): void {
     this.escortId = null;
+    this.escortHolds = false;
     this.caught = false;
     for (const g of this.guards) {
       if (g.mode !== 'visiting' && g.mode !== 'monitoring') this.resumePatrol(g);
@@ -1237,6 +1245,7 @@ export class SecurityGuardManager {
         crowdHold(g.steer, this.steerInput(g), crowd, dt);
       if (!held) {
         if (g.mode === 'tailing') this.tail(g, dt, eye);
+        else if (g.mode === 'escorting' && this.escortHolds && !this.world.canWalk(g, eye)) this.standFacing(g, eye);
         else if (g.mode !== 'monitoring') this.move(g, dt);
       } else if (g.mode === 'tailing') {
         const { x, z } = this.walkTarget(g) ?? eye;
@@ -1348,6 +1357,18 @@ export class SecurityGuardManager {
     }
     if (this.doors?.inDoorway?.(g)) this.backAway(g, dt, eye);
     g.yaw = Math.atan2(eye.x - g.x, eye.z - g.z);
+  }
+
+  /**
+   * Holding a player he can't walk straight to, up on furniture or behind it: he came as near as
+   * he could to catch them, so he stays there. Going nowhere, he takes no turn at a doorway.
+   */
+  private standFacing(g: Guard, eye: THREE.Vector3): void {
+    const at = displaced(g.steer, g.x, g.z);
+    g.yaw = Math.atan2(eye.x - at.x, eye.z - at.z);
+    g.lastKnownPlayerPos = null;
+    g.path = [];
+    g.pathGoal = null;
   }
 
   /** Whether the tail closes in or stands, and where the player is now. */

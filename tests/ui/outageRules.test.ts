@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { JobPassGrace, guardSightRange, pickpocketWitnessed, pocketZoneScale, witnessRanges } from '../../src/outageRules';
+import {
+  HELD_IN_THE_DARK_OBJECTIVE,
+  HELD_IN_THE_DARK_TOAST,
+  JobPassGrace,
+  escortStartPhase,
+  guardSightRange,
+  pickpocketWitnessed,
+  pocketZoneScale,
+  witnessRanges,
+} from '../../src/outageRules';
 
 describe('outage rules (V4F)', () => {
   it('witnessRanges: 8 and 16 with the power on, 3 and 6 in an outage', () => {
@@ -29,6 +38,15 @@ describe('outage rules (V4F)', () => {
 
   it('pocketZoneScale: 2 in an outage, else 1', () => {
     expect([pocketZoneScale(false), pocketZoneScale(true)]).toEqual([1, 2]);
+  });
+
+  it('escortStartPhase: held in an outage, walking otherwise', () => {
+    expect([escortStartPhase(true), escortStartPhase(false)]).toEqual(['held', 'walking']);
+  });
+
+  it('the held objective reads "Held by Security until the power comes back"', () => {
+    expect(HELD_IN_THE_DARK_OBJECTIVE).toBe('Held by Security until the power comes back');
+    expect(HELD_IN_THE_DARK_TOAST).toBe('Guard: "Nobody moves till the lights come back on."');
   });
 
   it('a pass lost inside its room lasts until the player leaves it; it never starts outside', () => {

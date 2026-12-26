@@ -17,6 +17,13 @@ export const CAMERA_CUT_TOAST = 'Camera wires cut. Every monitor shows NO SIGNAL
 export const CAMERA_CUT_SEEN_TOAST = `Camera wires cut${SEEN_SUFFIX}`;
 export const POWER_BACK_TOAST = 'The lights are back on.';
 export const CAMERAS_BACK_TOAST = 'The security cameras are back online.';
+export const HELD_IN_THE_DARK_TOAST = 'Guard: "Nobody moves till the lights come back on."';
+export const HELD_IN_THE_DARK_OBJECTIVE = 'Held by Security until the power comes back';
+
+/** With no cabinet to play in the dark, a caught player is held on the spot until the power is back. */
+export function escortStartPhase(outage: boolean): 'held' | 'walking' {
+  return outage ? 'held' : 'walking';
+}
 
 /** How far customers and workers, and guards, see a crime. The cameras run on backup power and keep their own range. */
 export function witnessRanges(outage: boolean): { bystanderM: number; guardM: number } {

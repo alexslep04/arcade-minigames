@@ -1115,6 +1115,9 @@ export class ArcadeWorld {
   private mouseSensitivity = 0.0011;
   private inputEnabled = false;
   private cameraOverride = false;
+  private movementHeld = false;
+  /** Held, he has come down on what is under him. */
+  private heldLanded = false;
   private readonly keys = new Set<string>();
   private keyBindings: KeyBindings = DEFAULT_KEY_BINDINGS;
   private readonly desiredDelta = new THREE.Vector3();
@@ -3724,6 +3727,12 @@ export class ArcadeWorld {
     }
   }
 
+  /** Held, the player neither walks nor jumps, but still falls and looks round. */
+  setMovementHeld(held: boolean): void {
+    this.movementHeld = held;
+    this.heldLanded = false;
+  }
+
   getMachineSlots(): MachineSlotTransform[] {
     return this.machineSlots.map((slot) => ({ ...slot }));
   }
@@ -4332,14 +4341,16 @@ export class ArcadeWorld {
     let forwardInput = 0;
     let rightInput = 0;
 
-    if (this.isActionHeld('moveForward')) forwardInput += 1;
-    if (this.isActionHeld('moveBack')) forwardInput -= 1;
-    if (this.isActionHeld('moveRight')) rightInput += 1;
-    if (this.isActionHeld('moveLeft')) rightInput -= 1;
+    if (!this.movementHeld) {
+      if (this.isActionHeld('moveForward')) forwardInput += 1;
+      if (this.isActionHeld('moveBack')) forwardInput -= 1;
+      if (this.isActionHeld('moveRight')) rightInput += 1;
+      if (this.isActionHeld('moveLeft')) rightInput -= 1;
 
-    if (this.isActionHeld('jump') && this.grounded) {
-      this.verticalVelocity = JUMP_VELOCITY;
-      this.grounded = false;
+      if (this.isActionHeld('jump') && this.grounded) {
+        this.verticalVelocity = JUMP_VELOCITY;
+        this.grounded = false;
+      }
     }
 
     const isHorizontalMoving = forwardInput !== 0 || rightInput !== 0;
@@ -4356,6 +4367,8 @@ export class ArcadeWorld {
     if (!isHorizontalMoving && this.grounded && this.verticalVelocity === 0) {
       return;
     }
+    // On furniture the fall below never stops pressing down, harder and harder.
+    if (this.movementHeld && this.heldLanded) return;
 
     let dx = 0;
     let dz = 0;
@@ -4405,6 +4418,8 @@ export class ArcadeWorld {
     } else {
       this.grounded = this.physics.isGrounded() && this.verticalVelocity <= 0;
     }
+    // Grounded comes a few centimetres early.
+    this.heldLanded = this.grounded && previous.y - nextPos.y < 1e-4;
 
     this.camera.position.set(nextPos.x, nextPos.y + EYE_HEIGHT, nextPos.z);
   }

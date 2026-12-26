@@ -69,7 +69,7 @@ import { DiceTable3D } from '../../src/world/diceTable3d';
 import { CROWD_BODY_RADIUS_M, GAP_DOOR_SKIP_M, type CrowdBody } from '../../src/world/crowd';
 import { DOOR_SPECS, doorChokepoints } from '../../src/world/doorRegistry';
 import { SECURITY_DESK_SEAT } from '../../src/world/securityRoom';
-import { buildArcade as buildSharedArcade } from './buildArcade';
+import { buildArcade as buildSharedArcade, buildWorld } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
 function createCameraLookingAtOrigin(): THREE.PerspectiveCamera {
@@ -2968,6 +2968,84 @@ describe('V4D the crowd\'s view of the arcade', () => {
       expect(world.getPlayerMoveSample()).toBeNull();
     } finally {
       physics.dispose();
+    }
+  });
+
+  it('setMovementHeld stops walking and jumping; releasing restores both', async () => {
+    const { physics, world, keys, step } = await walker();
+    try {
+      const run = () => { for (let i = 0; i < 30; i++) step(1 / 60); };
+      const from = physics.getPlayerPosition();
+      const moved = () => physics.getPlayerPosition().distanceTo(from);
+      for (const key of ['KeyW', 'KeyD', 'Space', 'ShiftLeft']) keys.add(key);
+      world.setMovementHeld(true);
+      run();
+      expect(moved()).toBeLessThan(0.01);
+      expect(world.getPlayerMoveSample()).toBeNull();
+
+      world.setMovementHeld(false);
+      step(1 / 60);
+      expect(physics.getPlayerPosition().y).toBeGreaterThan(0);
+      run();
+      expect(moved()).toBeGreaterThan(1);
+    } finally {
+      physics.dispose();
+    }
+  });
+
+  it('setMovementHeld leaves looking round alone: the mouse still turns him', async () => {
+    const mock = createMock2dDocument();
+    try {
+      const { world } = await buildWorld();
+      const [, turn] = vi.mocked(document.addEventListener).mock.calls.find(([type]) => type === 'mousemove')!;
+      vi.spyOn(world, 'isPointerLocked').mockReturnValue(true);
+      world.setInputEnabled(true);
+      world.setMovementHeld(true);
+      const { x, y } = world.getCamera().rotation;
+      (turn as (e: object) => void)({ movementX: -500, movementY: -100 });
+      expect(world.getCamera().rotation.y).toBeGreaterThan(y + 0.3);
+      expect(world.getCamera().rotation.x).toBeGreaterThan(x + 0.05);
+    } finally {
+      mock.restore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('held in mid-air he comes straight down, and stays where he lands for a minute', async () => {
+    // On the floor, on a 0.6 m box, and at its very edge.
+    for (const [x, top] of [[3, 0], [0, 0.6], [0.45, 0.6], [0.6, 0.6], [0.75, 0.6]]) {
+      const label = `x ${x}`;
+      const { physics, world, keys, step } = await walker();
+      try {
+        physics.addStaticBox(0, 0.25, 0, 0.5, 0.3, 0.5); // its top at 0.55
+        physics.setPlayerPosition(x, top, 0);
+        keys.add('Space');
+        step(1 / 60);
+        keys.add('KeyD');
+        for (let i = 0; i < 6; i++) step(1 / 60);
+        const caught = physics.getPlayerPosition();
+        expect(caught.y, label).toBeGreaterThan(top + 0.2);
+        world.setMovementHeld(true);
+        for (let i = 0; i < 90; i++) step(1 / 60);
+        const landed = physics.getPlayerPosition();
+        // On the box or on the floor, not in the air.
+        expect(Math.min(Math.abs(landed.y), Math.abs(landed.y - 0.6)), `${label}: ${landed.y}`).toBeLessThan(0.03);
+        expect(Math.hypot(landed.x - caught.x, landed.z - caught.z), label).toBeLessThan(0.5);
+        for (let i = 0; i < 3600; i++) step(1 / 60);
+        expect(physics.getPlayerPosition().distanceTo(landed), label).toBeLessThan(0.001);
+        // Then he walks off, without a jolt.
+        world.setMovementHeld(false);
+        for (let i = 0; i < 60; i++) {
+          const before = physics.getPlayerPosition();
+          step(1 / 60);
+          expect(physics.getPlayerPosition().distanceTo(before), label).toBeLessThan(0.2);
+          keys.delete('Space');
+        }
+        expect(physics.getPlayerPosition().y, label).toBeLessThan(0.02);
+        expect(physics.getPlayerPosition().x - landed.x, label).toBeGreaterThan(1);
+      } finally {
+        physics.dispose();
+      }
     }
   });
 

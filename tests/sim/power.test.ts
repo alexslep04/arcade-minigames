@@ -216,3 +216,50 @@ describe('V4F power: the end of an outage', () => {
     }
   });
 });
+
+describe('V4F power: a shakedown begun in the dark', () => {
+  const caughtInTheDark = () => {
+    const state = act(dark(), { type: 'MARK_OUTFIT_WANTED', playerId });
+    return act({ ...state, tickets: state.quota }, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId });
+  };
+
+  it('settles as a failed one at the bell, and the next shift starts lit', () => {
+    const held = caughtInTheDark();
+    expect(me(held).crime.shakedownActive).toBe(true);
+    expect(isPowerOut(held)).toBe(true);
+    // As forfeitEscort sends it for a held player.
+    const resolve: Action = {
+      type: 'SECURITY_SHAKEDOWN_RESOLVE', playerId, slotIndex: -1, baseTickets: 0, forfeited: true,
+    };
+    const settled = act(held, resolve);
+    expect(me(settled).crime.shakedownActive).toBe(false);
+    expect(me(settled).cashCents).toBe(me(held).cashCents - Math.floor(me(held).cashCents / 2));
+    // Only once.
+    expect(act(settled, resolve)).toBe(settled);
+
+    const report = act(settled, { type: 'TICK_TIMER', deltaSeconds: settled.timeRemainingSeconds });
+    expect(report.phase).toBe('report');
+    const next = act(report, { type: 'NEXT_SHIFT' });
+    expect(next.power).toEqual(LIT);
+    expect(me(next).crime.shakedownActive).toBe(false);
+  });
+
+  it('under the trespass alarm it still takes all the cash', () => {
+    const state = act(dark(), { type: 'TRESPASS_ALARM', playerId });
+    const held = act(state, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId });
+    expect(me(held).cashCents).toBeGreaterThan(0);
+    for (const now of [held, act(held, POWER_RESTORED)]) {
+      const settled = act(now, {
+        type: 'SECURITY_SHAKEDOWN_RESOLVE', playerId, slotIndex: -1, baseTickets: 0, forfeited: true,
+      });
+      expect(me(settled).cashCents).toBe(0);
+      expect(me(settled).crime.alarmOutfit).toBeNull();
+    }
+  });
+
+  it('a restart releases the hold', () => {
+    const run = act(caughtInTheDark(), { type: 'START_RUN' });
+    expect(me(run).crime.shakedownActive).toBe(false);
+    expect(run.power).toEqual(LIT);
+  });
+});

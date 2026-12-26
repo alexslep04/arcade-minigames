@@ -181,7 +181,17 @@ import {
   type StealthOverlay,
 } from './stealthFlow';
 import { OutageResponse } from './outageResponse';
-import { JobPassGrace, POWER_OUT_TOAST, guardSightRange, pickpocketWitnessed, pocketZoneScale, witnessRanges } from './outageRules';
+import {
+  HELD_IN_THE_DARK_OBJECTIVE,
+  HELD_IN_THE_DARK_TOAST,
+  JobPassGrace,
+  POWER_OUT_TOAST,
+  escortStartPhase,
+  guardSightRange,
+  pickpocketWitnessed,
+  pocketZoneScale,
+  witnessRanges,
+} from './outageRules';
 import {
   REPORT_WITNESS_TOAST,
   clearReports,
@@ -905,10 +915,10 @@ async function bootstrap(): Promise<void> {
   } | null = null;
   const pickpocketHold = new HoldToAct();
   /**
-   * Spec 3.7: a caught player walking (then playing) the escort cabinet. It
-   * resolves exactly once through `resolveEscort`.
+   * Spec 3.7: a caught player walking (then playing) the escort cabinet. V4 F4: caught in an
+   * outage, held on the spot first. It resolves exactly once through `resolveEscort`.
    */
-  let escort: {
+  let escort: { guardId: string; phase: 'held' } | {
     guardId: string;
     slotId: MachineSlotInteractableId;
     slotIndex: number;
@@ -918,6 +928,9 @@ async function bootstrap(): Promise<void> {
     walk: EscortWalk;
     phase: 'walking' | 'playing';
   } | null = null;
+  /** The cabinet the caught player has to play; null while held, when there is none yet. */
+  const escortSlotId = (): MachineSlotInteractableId | null =>
+    (escort && escort.phase !== 'held' ? escort.slotId : null);
   /** `empty`: a spent purse or a lifted key, so the prompt says so and no hold starts. */
   let pickpocketTarget: PickpocketTarget | null = null;
   /** Spec 4.4: tamper witnesses walking to Security. */
@@ -1977,13 +1990,15 @@ async function bootstrap(): Promise<void> {
 
   /**
    * Ends the escort exactly once: settles the shakedown, then returns every
-   * guard to patrol. A forced end (timer, shift end, restart) is silent;
+   * guard to patrol and frees a held player. A forced end (timer, shift end, restart) is silent;
    * `lead` explains a flight or timeout.
    */
   const resolveEscort = (result: MinigameResult, forced: boolean, lead?: string): void => {
     if (!escort) return;
-    const { slotIndex, phase } = escort;
+    const { phase } = escort;
+    const slotIndex = escort.phase === 'held' ? -1 : escort.slotIndex;
     escort = null;
+    world?.setMovementHeld(false);
     settleShakedown(
       slotIndex,
       result.baseTickets,
@@ -1994,14 +2009,14 @@ async function bootstrap(): Promise<void> {
     guards?.endEscort();
     guards?.clearPursuit();
     // No game was played for it: a catch or an alarm must not follow on its heels.
-    if (phase === 'walking') guards?.holdCatches();
+    if (phase !== 'playing') guards?.holdCatches();
   };
 
   /** Lead for a forced end of a playing escort, set only inside forfeitEscort. */
   let escortForfeitLead: string | undefined;
 
   /**
-   * Ends a walking or playing escort as a fail: timer expiry (toasted with
+   * Ends a held, walking or playing escort as a fail: timer expiry (toasted with
    * `lead`, spec 3.7), shift end and restart (silent).
    */
   const forfeitEscort = (lead?: string): void => {
@@ -2061,7 +2076,21 @@ async function bootstrap(): Promise<void> {
       guardLift,
       confiscationToast(returnedCash, returnedTickets, toolsBefore, walletsBefore, contraband),
     );
-    if (confiscated) hud.showToast(confiscated, 5000);
+    const phase = escortStartPhase(isPowerOut(state));
+    const said = [confiscated, phase === 'held' ? HELD_IN_THE_DARK_TOAST : null].filter((line) => line !== null);
+    if (said.length > 0) hud.showToast(said.join(' '), 5000);
+    if (phase === 'held') {
+      guards.beginEscort(guardId, { hold: true });
+      world.setMovementHeld(true);
+      escort = { guardId, phase };
+      return;
+    }
+    beginEscortWalk(guardId);
+  };
+
+  /** Picks the cabinet for a caught player, who walks there with the guard. In an outage none works, so it waits for the power. */
+  const beginEscortWalk = (guardId: string): void => {
+    if (!world || !guards) return;
     const playerPos = world.getPlayerPosition();
     const anchors = world.getCabinetAnchors();
     const slotId = escortCabinetFor(
@@ -2075,6 +2104,7 @@ async function bootstrap(): Promise<void> {
     if (!slotId || !anchor) {
       // Nowhere to play: an immediate fail, never a stuck escort.
       settleShakedown(-1, 0, true, true);
+      guards.endEscort();
       guards.clearPursuit();
       guards.holdCatches();
       return;
@@ -2091,6 +2121,15 @@ async function bootstrap(): Promise<void> {
       walk: startEscortWalk(guardGap.meters, guardGap.clear),
       phase: 'walking',
     };
+  };
+
+  /** The power is back: a player held in the dark is led off to a cabinet. */
+  const releaseHeldEscort = (): void => {
+    if (escort?.phase !== 'held') return;
+    const { guardId } = escort;
+    escort = null;
+    world?.setMovementHeld(false);
+    beginEscortWalk(guardId);
   };
 
   /** E on the escort cabinet: a free run on the record, settled by resolveEscort. */
@@ -2271,6 +2310,7 @@ async function bootstrap(): Promise<void> {
       world?.getBaccaratTable().syncHand(playerNext.baccarat);
     }
     shiftReportModal.hide();
+    world?.setMovementHeld(false);
     world?.resetPlayerPosition();
     setMode('walking');
     world?.requestPointerLock();
@@ -2337,6 +2377,7 @@ async function bootstrap(): Promise<void> {
     if (playerRestart) {
       world?.getBaccaratTable().syncHand(playerRestart.baccarat);
     }
+    world?.setMovementHeld(false);
     world?.resetPlayerPosition();
     setMode('walking');
     world?.requestPointerLock();
@@ -2562,7 +2603,8 @@ async function bootstrap(): Promise<void> {
         },
       });
     },
-    powerBack: () => {},
+    // The state has the power on by now, so the cabinets work again.
+    powerBack: releaseHeldEscort,
   });
   guards.setSearchAreas(followAreas());
   resetGuards();
@@ -2909,6 +2951,11 @@ async function bootstrap(): Promise<void> {
     // A press on a marked trash bin fills its own hold there.
     if (isTrashBinId(hitId) && !escort) return;
 
+    if (escort?.phase === 'held') {
+      sound.playLose();
+      hud.showToast(HELD_IN_THE_DARK_TOAST, 2500);
+      return;
+    }
     if (escort) {
       // Only the escort cabinet and the outer doors (restrooms, maintenance room, employee room) respond.
       if (hitId === escort.slotId) {
@@ -3575,7 +3622,7 @@ async function bootstrap(): Promise<void> {
     if (state.phase === 'shift' && mode !== 'pause' && mode !== 'title') {
       // Critical timer-expiry ordering: finalize active arcade/casino state before TICK_TIMER hits 0
       if (state.timeRemainingSeconds - dt <= 0) {
-        // The escort (walking or playing) fails with its toast while the shift
+        // The escort (held, walking or playing) fails with its toast while the shift
         // still runs; then the claw cancels before the shift settles.
         forfeitEscort("Shift's over! ");
         forfeitStealth();
@@ -3649,7 +3696,7 @@ async function bootstrap(): Promise<void> {
         const finishedSlots = npcManager.update(
           dt,
           // The escort cabinet stays clear for the caught player.
-          activeCabinetSlotId ?? activeMachineId ?? escort?.slotId ?? null,
+          activeCabinetSlotId ?? activeMachineId ?? escortSlotId() ?? null,
           npcRestroom,
           npcCasino ?? undefined,
           crowd,
@@ -3748,7 +3795,8 @@ async function bootstrap(): Promise<void> {
 
       // Escort walk: Pause and overlays freeze the clock; fleeing or the
       // clock running out fails the shakedown.
-      escortObjective = null;
+      // Held, he has neither: only the power or the bell ends that.
+      escortObjective = escort?.phase === 'held' ? { text: HELD_IN_THE_DARK_OBJECTIVE, bearingRad: null } : null;
       if (escort && escort.phase === 'walking' && mode === 'walking' && state.phase === 'shift') {
         const playerPos = world.getPlayerPosition();
         const { meters, clear } = escortGap(playerPos);
@@ -3838,18 +3886,19 @@ async function bootstrap(): Promise<void> {
     }
 
     // While escorted, the escort cabinet shows the record to beat or match and every
-    // other target except the outer doors is muted.
-    const escortHit = !!escort && currentHit?.id === escort.slotId;
+    // other target except the outer doors is muted. Held, the doors are too.
+    const escortCabinet = escort && escort.phase !== 'held' && currentHit?.id === escort.slotId ? escort : null;
+    const escortHit = escortCabinet !== null;
     const escortBlocked = !!escort && !!currentHit && !escortHit &&
-      !isOuterDoorId(currentHit.id);
+      (escort.phase === 'held' || !isOuterDoorId(currentHit.id));
     const rawPrompt =
       mode === 'walking'
         ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted, pickpocketTarget.empty, pickpocketTarget.kind) : null) ??
           armedPrompt ??
-          (escort && escortHit
+          (escortCabinet
             ? escortCabinetPrompt(
-              state.cabinetRecords[escort.slotIndex] ?? 0,
-              MACHINE_SCORE_PROFILES[escort.machineId].maxRun,
+              state.cabinetRecords[escortCabinet.slotIndex] ?? 0,
+              MACHINE_SCORE_PROFILES[escortCabinet.machineId].maxRun,
             )
             : null) ??
           currentHit?.prompt ??

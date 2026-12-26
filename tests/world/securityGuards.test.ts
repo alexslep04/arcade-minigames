@@ -974,6 +974,19 @@ describe('V3A guards: speed constants and door opening', () => {
       expect(guards.isPursuing()).toBe(false);
     });
 
+    it('holding, then leading off: only the second one follows him anywhere, and nobody else is called off', async () => {
+      const { guards } = await setup();
+      const [escortGuard, other] = guards.getAgents();
+      guards.beginEscort(escortGuard.id, { hold: true });
+      Object.assign(other, { mode: 'visiting' });
+      guards.beginEscort(escortGuard.id);
+      expect(escortGuard.mode).toBe('escorting');
+      expect(other.mode).toBe('visiting');
+      const from = escortGuard.z;
+      for (let i = 0; i < 20; i++) guards.update(.1, eye(from + 8), true);
+      expect(escortGuard.z).toBeGreaterThan(from + 5);
+    });
+
     it('keeps within 6 m of a player walking away at 4.8 m/s for 3 s', async () => {
       const { guards, caught, escortGuard } = await escortSetup();
       let z = 1.5;
