@@ -199,7 +199,8 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
     /* 29 */ { x: 26, z: -12.5, neighbors: [28, 30] },
     /* 30 */ { x: 26, z: 0.0, neighbors: [24, 29, 31] },
     /* 31 */ { x: 26, z: 6.6, neighbors: [30, 32, 34] },
-    /* 32 */ { x: 20.95, z: 6.6, neighbors: [24, 31, 33] },
+    // West of the aisle line, so a body has room to steer beside the roulette table.
+    /* 32 */ { x: 20.6, z: 6.6, neighbors: [24, 31, 33] },
     /* 33 */ { x: 20.95, z: 11.5, neighbors: [32, 34] },
     /* 34 */ { x: 26, z: 11.5, neighbors: [31, 33] },
 

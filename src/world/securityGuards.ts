@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
+import type { CrowdBody, XZ } from './crowd';
 import { isInStaffArea } from './doorRegistry';
 import { GuardVisitSchedule } from './guardVisits';
 import type { DoorInteractableId, InteractableManager } from './interactables';
@@ -194,6 +195,31 @@ export class SecurityGuardManager {
   }
 
   getAgents(): readonly Readonly<Guard>[] { return this.guards; }
+
+  /** Every guard as the crowd sees it. */
+  getBodies(): CrowdBody[] {
+    return this.guards.map((g) => ({
+      id: g.id,
+      kind: 'guard',
+      x: g.x,
+      z: g.z,
+      heading: this.headingOf(g),
+      fixed: g.mode === 'monitoring',
+      pursuing: g.mode === 'pursuing',
+    }));
+  }
+
+  /** The way the guard is walking, also while he waits at a door; null when he stands. */
+  private headingOf(g: Guard): XZ | null {
+    if (g.mode === 'monitoring') return null;
+    const goal = g.mode === 'visiting' ? this.desk : g.lastKnownPlayerPos;
+    // `pathGoal` without a path: he has come as near to the goal as he can.
+    const next = g.path[0] ?? (g.pathGoal ? null : goal);
+    if (!next) return null;
+    const d = distance(g, next);
+    if (d < 1e-4 || (g.mode === 'escorting' && !g.path.length && d <= ESCORT_FOLLOW_DISTANCE_M + 1e-6)) return null;
+    return { x: (next.x - g.x) / d, z: (next.z - g.z) / d };
+  }
 
   /** Where guards sit in the security room; null (the default) means no visits. */
   setSecurityDesk(desk: SecurityDesk | null): void {

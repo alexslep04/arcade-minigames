@@ -3,6 +3,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { TOTAL_ARCADE_CABINET_SLOTS } from '../../src/sim/config';
 import type { MachineId } from '../../src/sim/types';
 import { AssetRegistry } from '../../src/world/assets';
+import {
+  CrowdGrid,
+  PLAYER_CLEARANCE_M,
+  PLAYER_WAIT_GIVE_UP_S,
+  StaticObstacleGrid,
+  createSteerState,
+  type CrowdContext,
+  type SteerState,
+  type XZ,
+} from '../../src/world/crowd';
 import { InteractableManager, type MachineSlotInteractableId } from '../../src/world/interactables';
 import { ALL_STALL_DOOR_IDS, StallOccupancy, type StallDoorId } from '../../src/world/restroomTraffic';
 import { CASINO_COUCH_SEATS } from '../../src/world/casinoFurnishing';
@@ -15,9 +25,11 @@ import {
   REPORTER_WALK_SPEED_MPS,
   createCustomerNpcState,
   findWaypointIndexPath,
+  giveUpDestination,
   rollBarVisitSeconds,
   stepNpcAgent,
   type MachineSpot,
+  type NpcAgentState,
   type WaypointXZ,
 } from '../../src/world/npcs';
 import {
@@ -1841,6 +1853,222 @@ describe('V3B2 bar visits and 30 customers (Task 9)', () => {
       expect(mesh.position.y).toBeCloseTo(COUCH_POSE.y, 6);
       expect(rig.leftLeg!.rotation.x).toBe(COUCH_POSE.leg);
     }
+    manager.dispose();
+  });
+});
+
+describe('V4D customers in the crowd', () => {
+  const graph = () => createCustomerNavigationGraph();
+  const seeded = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  type Entry = { state: NpcAgentState; steer: SteerState; mesh: THREE.Object3D };
+
+  async function setup(seed = 7) {
+    const manager = await NpcManager.create(new THREE.Scene(), new AssetRegistry(), graph(), [], null, seeded(seed));
+    return { manager, entries: (manager as unknown as { entries: Entry[] }).entries };
+  }
+
+  /** Everyone but the first `keep` stands idle, far away. */
+  function park(entries: readonly Entry[], keep: number): void {
+    entries.slice(keep).forEach(({ state }, i) => {
+      Object.assign(state, { activity: 'lounging', stateTimer: Infinity, x: 1000 + i * 5, z: 1000, path: [] });
+    });
+  }
+
+  /** This frame's crowd on open floor, without doorways. */
+  function crowdOf(manager: NpcManager, player: XZ | null, floor = new StaticObstacleGrid([])): CrowdContext {
+    const grid = new CrowdGrid();
+    grid.rebuild(manager.getBodies());
+    return { grid, floor, player, chokepoints: [], waiting: new Set(), stepAside: new Map(), ghosts: new Set() };
+  }
+
+  const goalOf = (npc: NpcAgentState) => npc.path[npc.path.length - 1] ?? { x: npc.targetX, z: npc.targetZ };
+
+  it('without a crowd every customer steps exactly as before', async () => {
+    const { manager, entries } = await setup();
+    const plain = entries.map(({ state }) => structuredClone(state));
+    const [managerRng, plainRng] = [vi.fn(seeded(3)), vi.fn(seeded(3))];
+    (manager as unknown as { rng: () => number }).rng = managerRng;
+    for (let i = 0; i < 600; i++) {
+      manager.update(0.05, null);
+      for (const npc of plain) stepNpcAgent(npc, 0.05, graph(), [], null, new Set(), plainRng);
+    }
+    expect(manager.getAgents()).toEqual(plain);
+    expect(managerRng.mock.calls.length).toBe(plainRng.mock.calls.length);
+    entries.forEach(({ state, mesh }) => {
+      expect([mesh.position.x, mesh.position.z]).toEqual([state.x, state.z]);
+    });
+    manager.dispose();
+  });
+
+  it('hold pauses a walking customer but not its timers', () => {
+    for (const activity of ['roaming', 'reporting'] as const) {
+      const npc = createCustomerNpcState('a', 0, 0);
+      Object.assign(npc, { activity, targetX: 4 });
+      stepNpcAgent(npc, 0.5, SAMPLE_WAYPOINTS, [], null, undefined, () => 0.5, undefined, undefined, true);
+      expect([npc.x, npc.z, npc.animPhase, npc.activity]).toEqual([0, 0, 0.5, activity]);
+      stepNpcAgent(npc, 0.5, SAMPLE_WAYPOINTS, [], null, undefined, () => 0.5);
+      expect(npc.x).toBeGreaterThan(0.7);
+    }
+    const lounger = createCustomerNpcState('b', 0, 0);
+    Object.assign(lounger, { activity: 'lounging', stateTimer: 0.4 });
+    stepNpcAgent(lounger, 0.5, SAMPLE_WAYPOINTS, [], null, undefined, () => 0.5, undefined, undefined, true);
+    expect(lounger.activity).toBe('roaming');
+  });
+
+  it('customers held by the player find another way', async () => {
+    const { manager, entries } = await setup();
+    park(entries, 1);
+    const [{ state, mesh }] = entries;
+    const nodes = graph();
+    // From node 5 down the hall to node 12, by way of node 9; the player stands in between.
+    Object.assign(state, { activity: 'roaming', x: nodes[5].x, z: nodes[5].z, targetX: nodes[9].x, targetZ: nodes[9].z,
+      path: [{ x: nodes[12].x, z: nodes[12].z }] });
+    const player = { x: nodes[5].x, z: -5 };
+    let heldFor = 0;
+    let gaveUpAfter: number | null = null;
+    let closest = Infinity;
+    for (let i = 0; i < 400; i++) {
+      const before = { x: state.x, z: state.z, next: state.targetZ };
+      manager.update(0.05, null, undefined, undefined, crowdOf(manager, player));
+      const [body] = manager.getBodies();
+      closest = Math.min(closest, Math.hypot(body.x - player.x, body.z - player.z));
+      if (gaveUpAfter !== null) continue;
+      if (state.x === before.x && state.z === before.z) heldFor += 0.05;
+      if (heldFor > 1 && heldFor < 1.04) expect(mesh.getObjectByName('left_leg')!.rotation.x).toBe(0); // stands
+      if (state.targetZ !== before.next) gaveUpAfter = heldFor;
+    }
+    expect(gaveUpAfter).toBeGreaterThan(PLAYER_WAIT_GIVE_UP_S - 0.1);
+    expect(gaveUpAfter).toBeLessThan(PLAYER_WAIT_GIVE_UP_S + 0.1);
+    expect(closest).toBeGreaterThan(0.65);
+    // It really got away, rather than waiting there again.
+    expect(Math.hypot(state.x - player.x, state.z - player.z)).toBeGreaterThan(3);
+    manager.dispose();
+  });
+
+  it('a customer with no way round the player keeps its route, and tries again only 3 s later', async () => {
+    const { manager, entries } = await setup();
+    park(entries, 1);
+    const [{ state, steer }] = entries;
+    const nodes = graph();
+    const inside = nodes.find((n) => n.stallId === 'stall_door_2')!;
+    const outside = nodes[inside.neighbors[0]];
+    Object.assign(state, { activity: 'roaming', x: inside.x, z: inside.z, targetX: outside.x, targetZ: outside.z,
+      path: [{ x: nodes[26].x, z: nodes[26].z }] });
+    const player = { x: inside.x + 0.65, z: inside.z };
+    // The stall's walls, so that its doorway is the only way out.
+    const floor = new StaticObstacleGrid([-1, 1].map((side) =>
+      ({ x: inside.x, y: 1, z: inside.z + side * 0.8, hx: 1.5, hy: 1, hz: 0.05 }))
+      .concat({ x: inside.x - 0.6, y: 1, z: inside.z, hx: 0.05, hy: 1, hz: 0.8 }));
+    const rng = vi.fn(() => 0.5);
+    (manager as unknown as { rng: () => number }).rng = rng;
+    let mostWait = 0;
+    for (let i = 0; i < 200; i++) {
+      manager.update(0.05, null, undefined, undefined, crowdOf(manager, player, floor));
+      mostWait = Math.max(mostWait, steer.playerWait);
+    }
+    expect(state.targetX).toBe(outside.x);
+    expect(state.x).toBeLessThan(inside.x + 0.1);
+    expect(mostWait).toBeLessThan(PLAYER_WAIT_GIVE_UP_S);
+    expect(rng).not.toHaveBeenCalled();
+    // The player steps out of the way: off it goes.
+    for (let i = 0; i < 40; i++) manager.update(0.05, null, undefined, undefined, crowdOf(manager, null, floor));
+    expect(state.x).toBeGreaterThan(inside.x + 2);
+    manager.dispose();
+  });
+
+  it('giving up frees the stall, seat and machine; a reporter goes on reporting', () => {
+    const nodes = graph();
+    const stalls = new StallOccupancy();
+    const seats = new SeatOccupancy();
+    const npc = createCustomerNpcState('a', nodes[26].x, nodes[26].z);
+    stalls.reserve('stall_door_1', 'a');
+    seats.reserve('slots_3', 'a');
+    Object.assign(npc, { targetStallId: 'stall_door_1', targetSeatId: 'slots_3', targetSlotId: 'cabinet_1',
+      targetMachineId: 'snake', activity: 'reporting' });
+    giveUpDestination(npc, nodes, { occupancy: stalls } as unknown as Parameters<typeof giveUpDestination>[2],
+      { occupancy: seats, spots: [] }, seeded(5));
+    expect(stalls.holderOf('stall_door_1')).toBeNull();
+    expect(seats.holderOf('slots_3')).toBeNull();
+    expect(npc).toMatchObject({ targetStallId: null, targetSeatId: null, targetSlotId: null, targetMachineId: null,
+      activity: 'reporting' });
+    const goal = nodes.find((n) => n.x === goalOf(npc).x && n.z === goalOf(npc).z)!;
+    expect(goal.zone).toBeUndefined();
+  });
+
+  it('a seated, machine-playing or stall customer is solid where it sits', async () => {
+    const { manager, entries } = await setup();
+    park(entries, 4);
+    const fixed = ['gambling', 'playing_machine', 'using_stall'] as const;
+    fixed.forEach((activity, i) => {
+      Object.assign(entries[i].state, { activity, stateTimer: 100, x: i * 0.4, z: 0 });
+      // An offset left from the walk there.
+      entries[i].steer = { ...createSteerState(0, 0), ox: 0.3, oz: -0.2 };
+    });
+    // Someone idle right beside them.
+    Object.assign(entries[3].state, { activity: 'lounging', stateTimer: 100, x: 0.4, z: 0.2 });
+    for (let i = 0; i < 20; i++) {
+      manager.update(0.05, null, undefined, undefined, crowdOf(manager, { x: 0.2, z: -0.3 }));
+      fixed.forEach((_, k) => {
+        expect(manager.getBodies()[k]).toMatchObject({ x: k * 0.4, z: 0, fixed: true, heading: null, kind: 'customer' });
+        expect([entries[k].steer.ox, entries[k].steer.oz]).toEqual([0, 0]);
+      });
+    }
+    expect(manager.getBodies()[3].fixed).toBe(false);
+    manager.dispose();
+  });
+
+  it('taking a machine drops the offset of the walk there', async () => {
+    const { manager, entries } = await setup();
+    park(entries, 1);
+    manager.setCabinetAnchors([{ slotId: 'cabinet_0', machineId: 'snake', position: new THREE.Vector3(2, 0, 0),
+      facingYaw: 0 }] as unknown as CabinetAnchor[]);
+    const [entry] = entries;
+    Object.assign(entry.state, { activity: 'roaming', x: 1.8, z: 0, targetX: 2, targetZ: 0, path: [],
+      targetSlotId: 'cabinet_0', targetMachineId: 'snake' });
+    entry.steer = { ...createSteerState(1.8, 0), oz: 0.4 };
+    manager.update(0.05, null, undefined, undefined, crowdOf(manager, null));
+    expect(entry.state.activity).toBe('playing_machine');
+    expect(manager.getBodies()[0]).toMatchObject({ x: 2, z: 0, fixed: true });
+    manager.dispose();
+  });
+
+  it('a held customer keeps its heading, and a standing one has none', async () => {
+    const { manager, entries } = await setup();
+    park(entries, 2);
+    Object.assign(entries[0].state, { activity: 'roaming', x: 0, z: 0, targetX: 5, targetZ: 0, path: [] });
+    Object.assign(entries[1].state, { activity: 'lounging', stateTimer: 100, x: 20, z: 0, targetX: 9, targetZ: 9 });
+    const ctx = crowdOf(manager, null);
+    manager.update(0.05, null, undefined, undefined, { ...ctx, waiting: new Set([entries[0].state.id]) });
+    const [held, standing] = manager.getBodies();
+    expect(entries[0].state.x).toBe(0);
+    expect(held.heading).toEqual({ x: 1, z: 0 });
+    expect(standing.heading).toBeNull();
+    manager.dispose();
+  });
+
+  it('the mesh, pickpocket position and witness origin follow the displaced position', async () => {
+    const { manager, entries } = await setup();
+    park(entries, 1);
+    const [entry] = entries;
+    Object.assign(entry.state, { activity: 'lounging', stateTimer: 100, x: 0, z: 0, yaw: 0 });
+    entry.steer = { ...createSteerState(0, 0), ox: 0.5, aside: { x: 0.5, z: 0 }, asideLeft: 10 };
+    manager.update(0.05, null, undefined, undefined, crowdOf(manager, null));
+    expect(manager.getAgents()[0]).toMatchObject({ x: 0, z: 0 });
+    expect(manager.getBodies()[0].x).toBeCloseTo(0.5, 6);
+    expect(entry.mesh.position.x).toBeCloseTo(0.5, 6);
+    expect(manager.getCustomers()[0].position.x).toBeCloseTo(0.5, 6);
+    const world = new InteractableManager();
+    // 8 m of sight, from the body: the first point is just within it, the second just out of it.
+    expect(manager.findWitness(new THREE.Vector3(4.5 - 0.05, 1.65, 6.9), world)).toBe(entry.state.id);
+    expect(manager.findWitness(new THREE.Vector3(-3.5 + 0.05, 1.65, 7), world)).toBeNull();
+    // 1.9 m behind the body, but over 2 m from the route point.
+    expect(manager.findPickpocketTarget(new THREE.Vector3(1.4, 1.65, -1.6), new THREE.Vector3(-0.4, 0, 1), world)?.id)
+      .toBe(entry.state.id);
+
+    manager.resetSteering();
+    expect(manager.getBodies()[0]).toMatchObject({ x: 0, z: 0 });
+    expect(entry.mesh.position.x).toBe(0);
+    expect(PLAYER_CLEARANCE_M).toBeGreaterThan(0.65);
     manager.dispose();
   });
 });

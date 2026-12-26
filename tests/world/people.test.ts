@@ -4,7 +4,14 @@ import {
   CROWD_BODY_RADIUS_M,
   GHOST_AFTER_S,
   GHOST_MIN_SECONDS,
+  BODY_MAX_Y,
+  BODY_MIN_Y,
+  CHOKE_RADIUS_M,
   GHOST_RELEASE_M,
+  MAX_STEER_OFFSET_M,
+  PLAYER_WAIT_GIVE_UP_S,
+  STEP_ASIDE_HOLD_S,
+  STEP_ASIDE_M,
   STEP_ASIDE_AFTER_S,
   StaticObstacleGrid,
   TURN_MAX_WAIT_S,
@@ -13,8 +20,16 @@ import {
   type PlayerMoveSample,
   type XZ,
 } from '../../src/world/crowd';
+import { AssetRegistry } from '../../src/world/assets';
+import { CASINO_COUCH_SEATS } from '../../src/world/casinoFurnishing';
+import { SeatOccupancy, type CasinoSeatSpot } from '../../src/world/casinoSeats';
+import { NpcManager, type NpcAgentState, type NpcRestroomContext } from '../../src/world/npcs';
 import { People } from '../../src/world/people';
-import { PLAYER_RADIUS_M, PhysicsWorld, type AgentBody } from '../../src/world/physics';
+import { PLAYER_RADIUS_M, PhysicsWorld, type AgentBody, type StaticBoxRecord } from '../../src/world/physics';
+import { StallOccupancy } from '../../src/world/restroomTraffic';
+import { createCustomerNavigationGraph, type ArcadeWorld, type CabinetAnchor } from '../../src/world/scene';
+import { buildArcade, realPhysics } from './buildArcade';
+import { createMock2dDocument } from './mock2d';
 
 const DT = 0.05;
 const NOBODY: ReadonlySet<string> = new Set();
@@ -497,4 +512,218 @@ describe('the player against real capsules', () => {
       expect(people.isSolid('a')).toBe(true);
     }
   });
+});
+
+describe('customers in the real arcade', () => {
+  const nodes = createCustomerNavigationGraph();
+  const seeded = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const gap = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
+
+  /** The arcade with its colliders and doors live, 30 customers, and the frame as main.ts runs it. */
+  async function openArcade(seed: number) {
+    const mockDoc = createMock2dDocument();
+    const { world, staticBoxes, populated } = await buildArcade();
+    const { physics, setDoorCollider } = await realPhysics(staticBoxes);
+    worlds.push(physics);
+    const built = (world as unknown as { physics: { getStaticBoxes(): unknown } }).physics;
+    Object.assign(world, {
+      physics: {
+        getStaticBoxes: built.getStaticBoxes,
+        setColliderEnabled: (collider: { id: number }, on: boolean) => setDoorCollider({ collider }, on),
+        getPlayerPosition: () => physics.getPlayerPosition(),
+        addAgentBody: () => physics.addAgentBody(),
+        setAgentBody: (...args: Parameters<PhysicsWorld['setAgentBody']>) => physics.setAgentBody(...args),
+        removeAgentBody: (agent: AgentBody) => physics.removeAgentBody(agent),
+        stepAgents: () => physics.stepAgents(),
+      },
+    });
+    const { cabinetAnchors, casinoSeatSpots, barSeatSpots } = populated as unknown as {
+      cabinetAnchors: CabinetAnchor[]; casinoSeatSpots: CasinoSeatSpot[]; barSeatSpots: CasinoSeatSpot[];
+    };
+    const rng = vi.fn(seeded(seed));
+    const customers = await NpcManager.create(
+      new THREE.Scene(), new AssetRegistry(), nodes, cabinetAnchors, null, rng);
+    mockDoc.restore();
+    const restroom: NpcRestroomContext = {
+      occupancy: new StallOccupancy(),
+      canCloseStall: () => true,
+      setStallDoor: (id, open, locked) => world.setStallDoorState(id, open, locked),
+      isStallDoorOpen: (id) => world.isDoorOpen(id),
+      stallDoorCenter: (id) => world.getStallDoorCenter(id),
+    };
+    const casino = { occupancy: new SeatOccupancy(), spots: [...casinoSeatSpots, ...barSeatSpots, ...CASINO_COUCH_SEATS] };
+    const people = world.createPeople();
+    physics.setPlayerPosition(0, 0, -21); // out of the way
+    /** One frame; the player then tries to walk by `step`. */
+    let move: PlayerMoveSample | null = null;
+    const tick = (step: XZ | null = null) => {
+      const at = physics.getPlayerPosition();
+      world.updateOuterDoorTraffic(customers.getAgents(), at, [], DT);
+      const ctx = people.beginFrame(DT, customers.getBodies(), at, move);
+      customers.update(DT, null, restroom, casino, ctx);
+      const bodies = customers.getBodies();
+      people.syncBodies(bodies, at, NOBODY);
+      move = null;
+      if (step) {
+        const to = physics.movePlayer(new THREE.Vector3(step.x, 0, step.z));
+        move = { desired: step, moved: { x: to.x - at.x, z: to.z - at.z } };
+      }
+      return { ctx, bodies };
+    };
+    return {
+      world, physics, people, customers, casino, rng, tick,
+      close: () => {
+        people.dispose();
+        customers.dispose();
+      },
+    };
+  }
+
+  /** What `getStaticFloor` is made of. */
+  function solidBoxes(world: ArcadeWorld): StaticBoxRecord[] {
+    const { physics, doors } = world as unknown as {
+      physics: { getStaticBoxes(): StaticBoxRecord[] }; doors: Map<string, { collider: unknown }>;
+    };
+    const leaves = new Set([...doors.values()].map((door) => door.collider));
+    return physics.getStaticBoxes().filter((b) =>
+      !leaves.has(b.collider) && b.y + b.hy > BODY_MIN_Y && b.y - b.hy < BODY_MAX_Y);
+  }
+
+  /** Two customers walking the given legs; the rest stand idle outside the arcade. */
+  function stage(customers: NpcManager, legs: readonly (readonly [XZ, XZ])[]): void {
+    (customers.getAgents() as NpcAgentState[]).forEach((npc, i) => {
+      const leg = legs[i];
+      Object.assign(npc, { path: [], targetSlotId: null, targetMachineId: null, targetStallId: null, targetSeatId: null });
+      Object.assign(npc, leg
+        ? { activity: 'roaming', x: leg[0].x, z: leg[0].z, targetX: leg[1].x, targetZ: leg[1].z }
+        : { activity: 'lounging', stateTimer: Infinity, x: 100 + i * 5, z: 100 });
+    });
+    customers.resetSteering();
+  }
+
+  it('customers walking opposite ways down the hall keep apart', async () => {
+    const { customers, tick, close } = await openArcade(1);
+    stage(customers, [[nodes[14], nodes[15]], [nodes[15], nodes[14]]]);
+    let closest = Infinity;
+    let passed = false;
+    for (let i = 0; i < frames(5); i++) {
+      const [a, b] = tick().bodies;
+      closest = Math.min(closest, gap(a, b));
+      if (passed || a.x < b.x) continue;
+      passed = true;
+      // Each on its own right: +Z going +X, -Z going -X.
+      expect(a.z - nodes[14].z).toBeGreaterThanOrEqual(0.25);
+      expect(b.z - nodes[14].z).toBeLessThanOrEqual(-0.25);
+    }
+    expect(passed).toBe(true);
+    expect(closest).toBeGreaterThanOrEqual(0.6);
+    close();
+  });
+
+  it('customers take the West restroom door in turn', async () => {
+    const { customers, tick, close } = await openArcade(1);
+    const door = { x: -31, z: -10.5 };
+    const [inside, outside] = [{ x: -33, z: -10.5 }, { x: -29, z: -10.5 }];
+    stage(customers, [[inside, nodes[26]], [outside, nodes[37]]]);
+    const through = [false, false];
+    let waited = 0;
+    for (let i = 0; i < frames(8); i++) {
+      const { ctx, bodies } = tick();
+      const near = bodies.slice(0, 2).map((b) => gap(b, door) <= CHOKE_RADIUS_M);
+      expect(near[0] && near[1], `${i * DT} s`).toBe(false);
+      near.forEach((n, k) => { through[k] ||= n; });
+      if (ctx.waiting.size > 0) waited += DT;
+    }
+    expect(through).toEqual([true, true]);
+    expect(waited).toBeGreaterThan(0);
+    expect(waited).toBeLessThan(TURN_MAX_WAIT_S);
+    close();
+  });
+
+  /**
+   * As long as a walker may be held in one place: a turn at a doorway, the player in the way, and a
+   * step aside for the player, one after the other.
+   */
+  const LONGEST_HOLD_S = TURN_MAX_WAIT_S + PLAYER_WAIT_GIVE_UP_S + STEP_ASIDE_HOLD_S;
+
+  it.each([1, 7, 42])('four busy minutes with 30 customers: nobody gets stuck, seed %i', async (seed) => {
+    const { world, physics, customers, casino, rng, tick, close } = await openArcade(seed);
+    const floor = world.getStaticFloor();
+    const solids = solidBoxes(world);
+    // Where the walks cross; he stands at each for 25 s, then walks straight on to the next.
+    const stops = [nodes[3], nodes[5], nodes[9], nodes[10], nodes[23], nodes[10], nodes[9], nodes[8]];
+    physics.setPlayerPosition(stops[0].x, 0, stops[0].z);
+    let stop = 0;
+    let stood = 0;
+    let walking = 0;
+    let longestWalk = 0;
+    const since = new Map<string, { x: number; z: number; seconds: number }>();
+    const longest = { seconds: 0, id: '', x: 0, z: 0 };
+    const seen = new Set<string>();
+    const plans = () => customers.getAgents().map((npc) => {
+      const goal = npc.path[npc.path.length - 1] ?? { x: npc.targetX, z: npc.targetZ };
+      return `${npc.activity} ${npc.targetX} ${npc.targetZ} ${goal.x} ${goal.z}`;
+    }).join();
+    let plan = plans();
+    for (let i = 0; i < frames(240); i++) {
+      const at = physics.getPlayerPosition();
+      const left = gap(at, stops[stop]);
+      let step: XZ | null = null;
+      if (left > 0.3) {
+        walking += DT;
+        longestWalk = Math.max(longestWalk, walking);
+        step = { x: ((stops[stop].x - at.x) / left) * 4.8 * DT, z: ((stops[stop].z - at.z) / left) * 4.8 * DT };
+      } else {
+        walking = 0;
+        stood += DT;
+        if (stood >= 25 && stop < stops.length - 1) {
+          stood = 0;
+          stop++;
+        }
+      }
+      const draws = rng.mock.calls.length;
+      const { bodies } = tick(step);
+      const agents = customers.getAgents();
+      const before = plan;
+      plan = plans();
+      // Holding and steering draw nothing: only a new plan does.
+      if (plan === before) expect(rng.mock.calls.length).toBe(draws);
+
+      bodies.forEach((b, k) => {
+        const npc = agents[k];
+        const label = `${b.id} (${npc.activity}) at ${b.x.toFixed(2)}, ${b.z.toFixed(2)}, ${(i * DT).toFixed(2)} s`;
+        seen.add(npc.activity);
+        const offset = gap(b, npc);
+        if (!(offset <= (b.fixed ? 0 : Math.max(MAX_STEER_OFFSET_M, STEP_ASIDE_M) + 1e-6))) {
+          expect.fail(`${label}: ${offset} m off its route`);
+        }
+        // Clear of every wall and prop, except on the last step into a seat, which is one.
+        const bySeat = casino.spots.some((spot) => gap(spot, b) < 1);
+        // The grid is coarse: it only tells who is worth measuring.
+        if (!b.fixed && !bySeat && floor.blockedDisc(b.x, b.z, 0.2)) {
+          const clear = Math.min(...solids.map((s) =>
+            Math.hypot(Math.max(0, Math.abs(b.x - s.x) - s.hx), Math.max(0, Math.abs(b.z - s.z) - s.hz))));
+          if (clear < 0.15) expect.fail(`${label}: ${clear} m from something solid`);
+        }
+
+        const last = since.get(b.id);
+        if (!last || !b.heading || gap(last, b) > 0.5) {
+          since.set(b.id, { x: b.x, z: b.z, seconds: 0 });
+        } else if ((last.seconds += DT) > longest.seconds) {
+          Object.assign(longest, { seconds: last.seconds, id: b.id, x: b.x, z: b.z });
+        }
+      });
+      for (const claim of ['targetSlotId', 'targetStallId', 'targetSeatId'] as const) {
+        const held = agents.map((npc) => npc[claim]).filter((id) => id !== null);
+        if (new Set(held).size !== held.length) expect.fail(`two customers share a ${claim} at ${i * DT} s`);
+      }
+    }
+    expect(longest.seconds, `${longest.id} at ${longest.x}, ${longest.z}`).toBeLessThan(LONGEST_HOLD_S);
+    expect(longest.seconds).toBeGreaterThan(1); // the player was in somebody's way
+    // The walks between stops take up to 2.3 s; anybody in the player's way is out of it by 3 s.
+    expect(stop).toBe(stops.length - 1);
+    expect(longestWalk).toBeLessThan(2.3 + GHOST_AFTER_S + 1);
+    expect([...seen].sort()).toEqual(['gambling', 'lounging', 'playing_machine', 'roaming', 'using_stall']);
+    close();
+  }, 120_000);
 });

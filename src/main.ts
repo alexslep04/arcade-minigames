@@ -211,7 +211,9 @@ import {
   type RouletteSeatId,
   type SlotInteractableId,
 } from './world/interactables';
+import type { CrowdBody } from './world/crowd';
 import { NpcManager, type NpcCasinoContext, type NpcRestroomContext } from './world/npcs';
+import type { People } from './world/people';
 import { SeatOccupancy } from './world/casinoSeats';
 import { JUKEBOX_SPOT } from './world/jobSpots';
 import { parseVendingId } from './world/vendingMachines';
@@ -760,6 +762,9 @@ async function bootstrap(): Promise<void> {
   let npcManager: NpcManager | null = null;
   const selectCabinetStatus = createCabinetStatusSelector();
   let guards: SecurityGuardManager | null = null;
+  let people: People | null = null;
+  /** The people who never stop the player, refilled each frame. */
+  const nonSolid = new Set<string>();
   // Customer stall use: which stalls NPCs have reserved or locked, and the player's stall.
   const stallOccupancy = new StallOccupancy();
   // Spec 3.8: Lucky Lounge seats customers gamble in, and the one the player is using.
@@ -1332,6 +1337,15 @@ async function bootstrap(): Promise<void> {
     hud.showToast(SECURITY_DOOR_ALARM_TOAST, 4000);
   };
 
+  /** Everyone's body: customers, then guards. */
+  const crowdBodies = (): CrowdBody[] => [...(npcManager?.getBodies() ?? []), ...(guards?.getBodies() ?? [])];
+
+  /** The bell, a restart and a new shift: nobody keeps a turn, a step aside or a block. */
+  const resetCrowd = (): void => {
+    people?.reset();
+    npcManager?.resetSteering();
+  };
+
   /** The tail follows a penalised player for the whole shift (V3C2 §3.4). */
   const resetGuards = (): void => {
     guards?.reset(state.shift, { tail: state.players[LOCAL_PLAYER_ID]?.penalty.activeThisShift ?? false });
@@ -1899,6 +1913,7 @@ async function bootstrap(): Promise<void> {
     clockOutWarnedAt = null;
     pickpocketTarget = null;
     guards?.clearPursuit();
+    resetCrowd();
     unmountActiveMinigame();
     teardownLounge();
     rouletteTable3d?.cancelSpinAnimation();
@@ -1990,6 +2005,7 @@ async function bootstrap(): Promise<void> {
     // Before the guards reset, so their start nodes never depend on a door left open.
     world?.closeStaffDoors();
     resetGuards();
+    resetCrowd();
     void syncDailyCabinetLayout();
     blackjackTable3d?.syncState(
       state,
@@ -2056,6 +2072,7 @@ async function bootstrap(): Promise<void> {
     applyAction({ type: 'START_RUN' });
     world?.closeStaffDoors();
     resetGuards();
+    resetCrowd();
     void syncDailyCabinetLayout();
     blackjackTable3d?.syncState(
       state,
@@ -2271,7 +2288,10 @@ async function bootstrap(): Promise<void> {
   );
   guards.setSecurityDesk(SECURITY_DESK_SEAT);
   resetGuards();
+  people = world.createPeople();
   window.addEventListener('pagehide', () => {
+    people?.dispose();
+    people = null;
     guards?.dispose();
     guards = null;
   });
@@ -2776,6 +2796,7 @@ async function bootstrap(): Promise<void> {
       if (state.phase === 'pre_shift') {
         applyAction({ type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
         resetGuards();
+        resetCrowd();
         sound.playShiftBell();
         hud.showToast(
           `${nextManagerQuip('clockIn')} ${describeDailyChallenge(state.dailyChallenge)}`,
@@ -3294,6 +3315,10 @@ async function bootstrap(): Promise<void> {
       blackjackTable3d?.update(dt);
       rouletteTable3d?.update(dt);
       if (npcManager) {
+        // The crowd's clocks stop with Pause and the title, like the shift clock.
+        const liveDt = mode === 'pause' || mode === 'title' ? 0 : dt;
+        const playerPos = world.getPlayerPosition();
+        const playerXZ = { x: playerPos.x, z: playerPos.z };
         // Belt and braces: whatever closed the seat, the player only holds it while seated.
         if (playerSeatId !== null && !PLAYER_SEAT_MODES.has(mode)) setPlayerSeat(null);
         stallOccupancy.setPlayerStall(playerStallDoor(world.getPlayerStallState(world.getPlayerPosition())));
@@ -3302,20 +3327,26 @@ async function bootstrap(): Promise<void> {
           npcManager.getAgents(),
           world.getPlayerPosition(),
           guards?.getAgents() ?? [],
-          // The security door's self-close clock stops with Pause, like the shift clock.
-          mode === 'pause' || mode === 'title' ? 0 : dt,
+          // The security door's self-close clock.
+          liveDt,
           // Ruling R21: a keyless player near its doorway does not hold the security door.
           securityDoorUnlocked(state, LOCAL_PLAYER_ID, world.getPlayerPosition()),
         );
         npcManager.setBlockedSlots(selectCabinetStatus(state).blockedSlots);
         npcManager.setLoungeLizard(effects.loungeLizard);
+        const crowd = people?.beginFrame(liveDt, crowdBodies(), playerXZ, world.getPlayerMoveSample());
         const finishedSlots = npcManager.update(
           dt,
           // The escort cabinet stays clear for the caught player.
           activeCabinetSlotId ?? activeMachineId ?? escort?.slotId ?? null,
           npcRestroom,
           npcCasino ?? undefined,
+          crowd,
         );
+        nonSolid.clear();
+        const escortGuard = guards?.getEscortGuard();
+        if (escortGuard) nonSolid.add(escortGuard.id);
+        people?.syncBodies(crowdBodies(), playerXZ, nonSolid);
         if (state.phase === 'shift') {
           for (const slotId of finishedSlots) {
             applyAction({

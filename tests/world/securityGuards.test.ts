@@ -1587,3 +1587,29 @@ describe('V3C2 desk visits, guard keys and the tail (Task 11)', () => {
     expect({ x: tail.x, z: tail.z }).toEqual(at);
   });
 });
+
+it('V4D: getBodies tells the crowd where each guard walks, and when he stands', async () => {
+  const { guards, guard } = await setup();
+  parkOthers(guards);
+  guards.update(.1, eye(1), false);
+  expect(guard.path[0]).toMatchObject({ x: 3, z: 0 });
+  const body = () => guards.getBodies()[0];
+  expect(guards.getBodies()).toHaveLength(guards.getAgents().length);
+  expect(body()).toEqual({
+    id: guard.id, kind: 'guard', x: guard.x, z: guard.z, heading: { x: 1, z: 0 }, fixed: false, pursuing: false,
+  });
+  // After a wanted player he can see.
+  Object.assign(guard, { x: 0, z: 0, yaw: 0 });
+  guards.update(.1, eye(10), true);
+  expect(body()).toMatchObject({ heading: { x: 0, z: 1 }, pursuing: true });
+  // An escort stands once he is at the player's side, and walks on after them.
+  guards.beginEscort(guard.id);
+  for (let i = 0; i < 40; i++) guards.update(.1, eye(10), true);
+  expect(body()).toMatchObject({ heading: null, pursuing: false });
+  guards.update(.01, eye(14), true);
+  expect(body().heading!.z).toBeCloseTo(1, 6);
+  // Seated at the monitors.
+  Object.assign(guard, { mode: 'monitoring' });
+  expect(body()).toMatchObject({ heading: null, fixed: true });
+  guards.dispose();
+});
