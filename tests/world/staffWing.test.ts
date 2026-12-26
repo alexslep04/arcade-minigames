@@ -13,6 +13,7 @@ import {
   isLockedRoomNode,
   mayOpen,
   playerMayOpen,
+  type Rect,
 } from '../../src/world/doorRegistry';
 import { EMPLOYEE_RESTROOM_BOUNDS } from '../../src/world/employeeRestroom';
 import { InteractableManager, isOuterDoorId, type DoorInteractableId } from '../../src/world/interactables';
@@ -36,10 +37,11 @@ import {
   PRIZE_STOCKROOM_BOUNDS,
   STAFF_WING_BOUNDS,
   STAFF_WING_CORRIDOR,
+  WING_CORRIDOR_END_X,
   WING_ROOM_DOORS,
 } from '../../src/world/staffWingLayout';
 import { buildArcade, type StaticBox } from './buildArcade';
-import { DT, HIDDEN, guardArcade } from './guardArcade';
+import { DT, HIDDEN, guardArcade, parkOthers } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
 import { walkGap } from './walkClearance';
 
@@ -165,6 +167,43 @@ describe('the staff wing (V4E)', () => {
       if (i > 0) expect(interactables.canWalk({ x: WING_ROOM_DOORS[i - 1].centreX, z: -27.5 }, to, all), id).toBe(false);
     });
     for (const id of WING_ROOM_DOORS.map((d) => d.id)) expect(arcade.scene.getObjectByName(`${id}_sign`), id).toBeDefined();
+  });
+
+  /** Where a body can walk to from `start` among `boxes`, on a 0.1 m grid: the first spot outside `room`, or null. */
+  const wayOutOf = (room: Rect, start: Point, boxes: readonly StaticBox[]): Point | null => {
+    const solid = boxes.filter((b) => b.y - b.hy < 1 && b.y + b.hy > 1);
+    const free = (p: Point) => solid.every((b) =>
+      Math.hypot(Math.max(0, Math.abs(p.x - b.x) - b.hx), Math.max(0, Math.abs(p.z - b.z) - b.hz)) >= CROWD_BODY_RADIUS_M);
+    const cells: [number, number][] = [[0, 0]];
+    const seen = new Set(['0,0']);
+    for (const [i, k] of cells) {
+      for (const [di, dk] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const key = `${i + di},${k + dk}`;
+        const p = { x: start.x + (i + di) * 0.1, z: start.z + (k + dk) * 0.1 };
+        if (seen.has(key) || !free(p)) continue;
+        if (p.x < room.minX || p.x > room.maxX || p.z < room.minZ || p.z > room.maxZ) return p;
+        seen.add(key);
+        cells.push([i + di, k + dk]);
+      }
+    }
+    expect(cells.length).toBeGreaterThan(100);
+    return null;
+  };
+
+  it('the colliders close the corridor and each room off while the doors are shut', () => {
+    // The corridor's clear floor: from the North wall's back to the partition, up to its end wall.
+    const corridor = { ...STAFF_WING_CORRIDOR, maxX: WING_CORRIDOR_END_X, maxZ: -23.5 };
+    const starts: [string, Rect, Point][] = [
+      ['corridor', corridor, { x: -22.9, z: -24.5 }],
+      ['electrical room', ROOMS[0], { x: -28.5, z: -27.5 }],
+      ['office', ROOMS[1], { x: -22.9, z: -27.5 }],
+      ['stockroom', ROOMS[2], { x: -19.5, z: -27.5 }],
+    ];
+    for (const [name, room, start] of starts) {
+      expect(wayOutOf(room, start, arcade.staticBoxes), name).toBeNull();
+      // The doors' own colliders are all that shuts them in.
+      expect(wayOutOf(room, start, solids()), `${name}, doors gone`).not.toBeNull();
+    }
   });
 
   it('every wing door is registered with the table access, the keycard doors auto-close in 4 s', () => {
@@ -446,6 +485,32 @@ describe('the staff wing (V4E)', () => {
 
 describe('a guard in the staff wing (V4E)', () => {
   const LONG = 60_000;
+
+  it('from the west aisle he catches a player standing behind the west pillar', async () => {
+    const { guards, guard, nodes, step, world } = await guardArcade({ x: -27.5, z: -19.5 });
+    const bad: string[] = [];
+    for (const node of [25, 26, 27]) {
+      for (const [x, z] of [[-26.4, -22.2], [-26, -22], [-25.7, -22.1]]) {
+        guards.reset(1);
+        parkOthers(guards);
+        // The arcade's steps drive `guard`: he stays the manager's own.
+        const fresh = guards.getAgents()[0];
+        Object.assign(guard, fresh, { x: nodes[node].x, z: nodes[node].z, yaw: Math.atan2(x - nodes[node].x, z - nodes[node].z) });
+        (guards.getAgents() as unknown[])[0] = guard;
+        world.closeStaffDoors();
+        guards.alert({ x, z });
+        const player = new THREE.Vector3(x, 1.65, z);
+        let seconds = 0;
+        while (seconds < 20 && Math.hypot(guard.x - x, guard.z - z) > 1.3) {
+          step(player, true);
+          seconds += DT;
+        }
+        if (seconds > 7) bad.push(`node ${node} to ${x}, ${z}: ${seconds} s, at ${guard.x}, ${guard.z}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  }, LONG);
+
   it('searches each room and comes out again, doors shut or one held open', async () => {
     const { guards, guard, opened, step, search, world } = await guardArcade({ x: -19.5, z: -21.2 });
     const rooms = [

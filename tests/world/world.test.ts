@@ -1156,7 +1156,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(PRIZE_COUNTER_PLACEMENT).toEqual({ x: -13.6, z: -13.8, rotY: Math.PI });
   });
 
-  it('populates 48 playable cabinet slots (cabinet_0..47), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 11+ pillars)', async () => {
+  it('populates 48 playable cabinet slots (cabinet_0..47), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 10 pillars)', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -1333,8 +1333,8 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
         expect(doors.has(`stall_door_${s}`)).toBe(true);
       }
 
-      // 4. Rich environmental decor counts: 16+ potted trees, 11+ neon pillars (V3C2: the
-      // lobby's east pillar made way for the security room door)
+      // 4. Rich environmental decor counts: 16+ potted trees, 10 neon pillars (V3C2: the
+      // lobby's east pillar made way for the security room door; V4E: one for the staff wing's)
       const plantCalls = instantiateSpy.mock.calls.filter(
         (c) => c[0] === 'potted_plant',
       );
@@ -1342,7 +1342,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
         (c) => c[0] === 'neon_pillar',
       );
       expect(plantCalls.length).toBeGreaterThanOrEqual(16);
-      expect(pillarCalls.length).toBeGreaterThanOrEqual(11);
+      expect(pillarCalls).toHaveLength(10);
 
       quotaBoard.dispose();
     } finally {

@@ -2820,15 +2820,14 @@ export class ArcadeWorld {
       interactables.register(`out_of_order_${oooIdx}` as OutOfOrderId, cab);
     }
 
-    // 11 Architectural Neon Pillars across Lobby, West Wing, Central Hall & South Lounge
+    // 10 Architectural Neon Pillars across Lobby, West Wing, Central Hall & South Lounge
     // (V3C2: the lobby's east pillar made way for the security room door;
-    // V4E: the north-west wing's east one stands aside from the staff wing's).
+    // V4E: the west wing's north-east one for the staff wing's).
     const pillarPositions: Array<[number, number]> = [
       // Lobby (1)
       [-13.2, -17.5],
-      // Reclaimed West Arcade Wing (4)
+      // Reclaimed West Arcade Wing (3)
       [-26.2, -21.2],
-      [-21.5, -21.2],
       [-26.2, 0.8],
       [-19.8, 0.8],
       // Central Hall (4)
