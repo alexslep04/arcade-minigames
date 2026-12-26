@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ALARM_SECONDS,
   CLAW_MOTOR_GAIN,
   JUKEBOX_AUDIBLE_RANGE_M,
   JUKEBOX_FULL_VOLUME_RANGE_M,
@@ -444,6 +445,69 @@ describe('SoundManager game sound set', () => {
       sfx.playClawMotorStart();
       sfx.playClawMotorStop();
     }).not.toThrow();
+  });
+});
+
+describe('the alarm siren', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('playAlarm schedules a two-tone siren', () => {
+    const { oscillators, gains } = stubAudio();
+    const sfx = new SoundManager();
+    sfx.playAlarm();
+    expect(ALARM_SECONDS).toBe(1.2);
+    expect(oscillators).toHaveLength(1);
+    const [siren] = oscillators;
+    const steps = siren.frequency.setValueAtTime.mock.calls as [number, number][];
+    // Two notes in turn, from now to the end.
+    expect(new Set(steps.map(([hz]) => hz)).size).toBe(2);
+    steps.forEach(([hz], i) => { if (i > 0) expect(hz).not.toBe(steps[i - 1][0]); });
+    expect(steps.length).toBeGreaterThanOrEqual(4);
+    expect(steps[0][1]).toBe(1);
+    expect(steps[steps.length - 1][1]).toBeLessThan(2.2);
+    expect(siren.start).toHaveBeenCalledExactlyOnceWith(1);
+    expect(siren.stop.mock.calls[0][0]).toBeCloseTo(2.2);
+    // It ends silent, and its nodes go with it.
+    const gain = gains[1];
+    const [level, at] = gain.gain.linearRampToValueAtTime.mock.calls.at(-1)!;
+    expect(level).toBeLessThan(0.001);
+    expect(at).toBeCloseTo(2.2);
+    (siren as unknown as { onended(): void }).onended();
+    expect(gain.disconnect).toHaveBeenCalled();
+  });
+
+  it('a second alarm cuts the first short, and stopAlarm silences it early', () => {
+    const { clock, oscillators } = stubAudio();
+    const sfx = new SoundManager();
+    sfx.playAlarm();
+    clock.currentTime = 1.5;
+    sfx.playAlarm();
+    expect(oscillators).toHaveLength(2);
+    expect(oscillators[0].stop.mock.calls.at(-1)![0]).toBeLessThan(1.6);
+    clock.currentTime = 1.8;
+    sfx.stopAlarm();
+    expect(oscillators[1].stop.mock.calls.at(-1)![0]).toBeLessThan(1.9);
+    // Stopping again, or when it has run out, does nothing.
+    const stops = oscillators[1].stop.mock.calls.length;
+    sfx.stopAlarm();
+    expect(oscillators[1].stop).toHaveBeenCalledTimes(stops);
+    sfx.playAlarm();
+    clock.currentTime = 5;
+    sfx.stopAlarm();
+    expect(oscillators[2].stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('is silent when muted and safe without Web Audio', () => {
+    const { oscillators } = stubAudio();
+    const muted = new SoundManager();
+    muted.setVolume(0);
+    muted.playAlarm();
+    expect(oscillators).toHaveLength(0);
+    vi.unstubAllGlobals();
+    const sfx = new SoundManager();
+    expect(() => { sfx.playAlarm(); sfx.stopAlarm(); }).not.toThrow();
   });
 });
 

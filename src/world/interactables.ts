@@ -34,6 +34,7 @@ import { stockroomRefusal } from '../sim/staffWing';
 import { isVendingSoldOut } from '../sim/vending';
 import { jammedClawPrompt } from '../stealthFlow';
 import { SOAP_DISPENSERS, TOILET_SPOTS, TRASH_BINS, type VendingId } from './jobSpots';
+import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import { parseVendingId } from './vendingMachines';
 import type {
   DiceBetTarget,
@@ -187,8 +188,8 @@ export interface InteractableContext {
    * Shown as Seat Taken and not actionable. Felt bet ids are never in it.
    */
   takenSeats?: ReadonlySet<string>;
-  /** V3C2: the player holds a Security Keycard valid this shift, or stands inside the room. */
-  securityDoorUnlocked?: boolean;
+  /** V3C2, V4E: the keycard doors that open to the player; any other reads locked while it is shut. */
+  unlockedKeycardDoors?: ReadonlySet<KeycardDoorId>;
   /** V4E: without it the wing's props show nothing. */
   wing?: WingContext;
 }
@@ -337,10 +338,8 @@ const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   electrical_door: 'Electrical Room',
 };
 
-/** A closed keycard door without a valid keycard: the toast when E is pressed. */
-export const lockedDoorPrompt = (id: OuterDoorId): string => `${OUTER_DOOR_LABELS[id]} — Locked (needs a keycard)`;
-/** The security door shows it as its prompt too. */
-export const SECURITY_DOOR_LOCKED_PROMPT = lockedDoorPrompt('security_door');
+/** A shut keycard door the player may not open: its prompt, and the toast when E is pressed. */
+export const KEYCARD_DOOR_LOCKED_PROMPT = 'Staff only — keycard required';
 
 export function isOuterDoorId(id: string): id is OuterDoorId {
   return Object.prototype.hasOwnProperty.call(OUTER_DOOR_LABELS, id);
@@ -776,8 +775,8 @@ export class InteractableManager {
         return { id, prompt: 'Stall Door — Out of Order', actionable: false };
       }
       const isOpen = context?.doorOpenStates?.[id] ?? false;
-      if (id === 'security_door' && !isOpen && !context?.securityDoorUnlocked) {
-        return { id, prompt: SECURITY_DOOR_LOCKED_PROMPT, actionable: false };
+      if (isKeycardDoorId(id) && !isOpen && !context?.unlockedKeycardDoors?.has(id)) {
+        return { id, prompt: KEYCARD_DOOR_LOCKED_PROMPT, actionable: false };
       }
       const doorLabel = isOuterDoorId(id) ? OUTER_DOOR_LABELS[id] : 'Stall Door';
       return {

@@ -476,12 +476,22 @@ export class SecurityGuardManager {
     return dist;
   }
 
-  /** Someone saw the player at `position`, going `heading`: every guard who can comes to look. */
-  alert(position: WaypointXZ, heading: WaypointXZ | null = null): void {
+  /**
+   * V4 E4: the intruder alarm. Every guard but the escort and the one at the monitors runs to
+   * `at`, looks on the way the player was going, and pursues on sight. Returns how many go.
+   */
+  raiseAlarm(at: WaypointXZ, heading: WaypointXZ | null = null): number {
+    return this.alert(at, heading);
+  }
+
+  /** Someone saw the player at `position`, going `heading`: every guard who can comes to look. Returns how many. */
+  alert(position: WaypointXZ, heading: WaypointXZ | null = null): number {
+    let going = 0;
     for (const g of this.guards) {
       // The escort stays on the player it is walking; the guard at the desk
       // stays at the monitors (he still pursues a wanted player he sees).
       if (g.mode === 'escorting' || g.mode === 'monitoring') continue;
+      going++;
       if (g.mode === 'pursuing') {
         // For when he loses the player, unless he sees them again first.
         g.lastKnownPlayerPos = { x: position.x, z: position.z };
@@ -490,6 +500,7 @@ export class SecurityGuardManager {
         this.investigate(g, position, heading);
       }
     }
+    return going;
   }
 
   /**

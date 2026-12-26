@@ -8,6 +8,7 @@ import {
   ARCADE_TV_SCREEN_COUNT,
   TV_CARD_SECONDS,
   buildTvCards,
+  intruderAlertCard,
   knownAppearance,
   selectTvCard,
   tvCardKey,
@@ -241,7 +242,7 @@ describe('tvContent help wanted and technical difficulties cards', () => {
     const state = withBroken(withJobs(midShift(), 'open'), 2);
     const all = [...KINDS, 'help_wanted', 'tech_difficulties'];
     expect(buildTvCards(state, LOCAL_PLAYER_ID).map(c => c.kind)).toEqual(all);
-    const feed = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 0 });
+    const feed = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, alarm: false, elapsedSeconds: 0 });
     expect(feed.cards.map(c => c.kind)).toEqual(Array.from({ length: 12 }, (_, i) => all[i % all.length]));
   });
 
@@ -310,14 +311,14 @@ describe('tvContent wanted poster', () => {
   it('tvFeed shows the poster on every TV while wanted and normal cards once it clears', () => {
     const state = midShift();
     const wardrobe = wardrobeOf(state);
-    const clean = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 0 });
+    const clean = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, alarm: false, elapsedSeconds: 0 });
     expect(clean.portrait).toBeNull();
     expect(clean.cards).toHaveLength(12);
     expect(clean.cards.map(c => c.kind)).toEqual(ROTATION_12);
 
     wardrobe.equipped = 'tourist_shirt';
     wardrobe.wantedOutfitsThisShift = ['tourist_shirt'];
-    const wanted = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 40 });
+    const wanted = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, alarm: false, elapsedSeconds: 40 });
     expect(wanted.portrait).toBe('tourist_shirt');
     expect(wanted.cards).toHaveLength(12);
     for (const card of wanted.cards) expect(card).toEqual(wantedPosterCard('tourist_shirt'));
@@ -325,17 +326,17 @@ describe('tvContent wanted poster', () => {
     // Pursued in a clean outfit with no wanted entries: the poster shows what you wear.
     wardrobe.equipped = 'mascot_head';
     wardrobe.wantedOutfitsThisShift = [];
-    const pursued = tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, escorted: false, elapsedSeconds: 0 }, 3);
+    const pursued = tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, escorted: false, alarm: false, elapsedSeconds: 0 }, 3);
     expect(pursued.portrait).toBe('mascot_head');
     expect(pursued.cards.map(c => c.kind)).toEqual(['wanted', 'wanted', 'wanted']);
 
     // Changed clean after being spotted and no longer pursued: the TVs go back to normal.
     wardrobe.wantedOutfitsThisShift = ['tourist_shirt'];
-    const cleared = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 0 });
+    const cleared = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, alarm: false, elapsedSeconds: 0 });
     expect(cleared.portrait).toBeNull();
     expect(cleared.cards.some(c => c.kind === 'wanted')).toBe(false);
     // ...but a pursuit in the clean outfit shows the last known look.
-    expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, escorted: false, elapsedSeconds: 0 }).portrait).toBe('tourist_shirt');
+    expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, escorted: false, alarm: false, elapsedSeconds: 0 }).portrait).toBe('tourist_shirt');
   });
 
   it('tvFeed never shows the WANTED poster outside a shift (report screen)', () => {
@@ -343,9 +344,9 @@ describe('tvContent wanted poster', () => {
     const wardrobe = wardrobeOf(state);
     wardrobe.equipped = 'tourist_shirt';
     wardrobe.wantedOutfitsThisShift = ['tourist_shirt'];
-    expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 0 }).portrait).toBe('tourist_shirt');
+    expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, alarm: false, elapsedSeconds: 0 }).portrait).toBe('tourist_shirt');
     state.phase = 'report';
-    const report = tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, escorted: false, elapsedSeconds: 0 });
+    const report = tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, escorted: false, alarm: false, elapsedSeconds: 0 });
     expect(report.portrait).toBeNull();
     expect(report.cards.some(c => c.kind === 'wanted')).toBe(false);
   });
@@ -360,7 +361,7 @@ describe('tvContent wanted poster', () => {
     const wardrobe = wardrobeOf(state);
     wardrobe.equipped = 'neon_shades';
     // Escorted in a clean outfit: the poster still shows, with the escorted subline.
-    const escorted = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: true, elapsedSeconds: 16 });
+    const escorted = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: true, alarm: false, elapsedSeconds: 16 });
     expect(escorted.cards).toHaveLength(12);
     expect(escorted.portrait).toBe('neon_shades');
     for (const card of escorted.cards) expect(card).toEqual(wantedPosterCard('neon_shades', true));
@@ -368,16 +369,39 @@ describe('tvContent wanted poster', () => {
     // Wanted and escorted: the known look, escorted subline.
     wardrobe.wantedOutfitsThisShift = ['trench_coat'];
     wardrobe.equipped = 'trench_coat';
-    const both = tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, escorted: true, elapsedSeconds: 0 });
+    const both = tvFeed(state, LOCAL_PLAYER_ID, { pursued: true, escorted: true, alarm: false, elapsedSeconds: 0 });
     for (const card of both.cards) expect(card.lines[1]).toBe('BEING ESCORTED');
     expect(both.portrait).toBe('trench_coat');
   });
 
+  it('the TVs show INTRUDER ALERT while the alarm is active, ahead of WANTED', () => {
+    expect(intruderAlertCard()).toEqual({
+      kind: 'intruder', title: 'INTRUDER ALERT', lines: ['All guards respond'], accent: '#ff2a2a',
+    });
+    const state = midShift();
+    const wardrobe = wardrobeOf(state);
+    wardrobe.equipped = 'tourist_shirt';
+    wardrobe.wantedOutfitsThisShift = ['tourist_shirt'];
+    for (const more of [{}, { pursued: true }, { escorted: true }]) {
+      const feed = tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, alarm: true, elapsedSeconds: 40, ...more });
+      expect(feed.cards).toHaveLength(12);
+      for (const card of feed.cards) expect(card).toEqual(intruderAlertCard());
+      expect(feed.portrait).toBeNull();
+    }
+    // The alarm over, still wanted: back to the poster.
+    expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, alarm: false, elapsedSeconds: 40 }).portrait)
+      .toBe('tourist_shirt');
+    // Never on the report screen.
+    state.phase = 'report';
+    expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, alarm: true, elapsedSeconds: 0 })
+      .cards.some(c => c.kind === 'intruder')).toBe(false);
+  });
+
   it('defaults to the 12 arcade TV screens (V3C2: the lobby east pair is gone)', () => {
     expect(ARCADE_TV_SCREEN_COUNT).toBe(12);
-    const feed = tvFeed(midShift(), LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 0 });
+    const feed = tvFeed(midShift(), LOCAL_PLAYER_ID, { pursued: false, escorted: false, alarm: false, elapsedSeconds: 0 });
     expect(feed.cards).toHaveLength(12);
-    expect(tvFeed(midShift(), LOCAL_PLAYER_ID, { pursued: false, escorted: false, elapsedSeconds: 0 }, 5).cards)
+    expect(tvFeed(midShift(), LOCAL_PLAYER_ID, { pursued: false, escorted: false, alarm: false, elapsedSeconds: 0 }, 5).cards)
       .toHaveLength(5);
   });
 });

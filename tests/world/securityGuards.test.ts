@@ -13,7 +13,7 @@ import {
   TAIL_GUARD_ID,
   guardCount,
 } from '../../src/world/securityGuards';
-import { ESCORT_FOLLOW_DISTANCE_M, trespassSpotted } from '../../src/stealthFlow';
+import { ESCORT_FOLLOW_DISTANCE_M, lockedRoomTrespass } from '../../src/stealthFlow';
 import {
   isInSecurityRoom,
   SECURITY_DESK_SEAT,
@@ -23,6 +23,7 @@ import {
 } from '../../src/world/securityRoom';
 import { createSteerState } from '../../src/world/crowd';
 import { followAreas, isInStaffArea } from '../../src/world/doorRegistry';
+import { lockedRoomAt } from '../../src/world/lockedRooms';
 import { COUCH_POSE, NpcManager } from '../../src/world/npcs';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
@@ -33,6 +34,7 @@ import {
   SPAWN_POS,
 } from '../../src/world/scene';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { isAlarmActive } from '../../src/sim/staffWing';
 import { LOCAL_PLAYER_ID, TOTAL_ARCADE_CABINET_SLOTS } from '../../src/sim/config';
 import { DT, HIDDEN, guardArcade, parkOthers } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
@@ -1116,7 +1118,7 @@ describe('V3A guards: speed constants and door opening', () => {
         t += dt;
         opener = '';
         guards.update(dt, new THREE.Vector3(player.x, 1.65, player.z), wanted);
-        world.updateOuterDoorTraffic([], player, guards.getAgents(), dt, unlocked);
+        world.updateOuterDoorTraffic([], player, guards.getAgents(), dt, new Set(unlocked ? ['security_door'] as const : []));
         world.update(dt, state);
       };
       /** Lets door leaves finish their swing, guards frozen and the clock stopped. */
@@ -1542,22 +1544,22 @@ describe('V3C2 desk visits, guard keys and the tail (Task 11)', () => {
     expect(find(id => id === second.id)?.id).toBe(first.id);
   });
 
-  it('a trespasser seen by a guard is marked wanted', async () => {
+  it('a trespasser seen by a guard sounds the alarm, once, and is wanted', async () => {
     const { guards, guard } = await setup();
     parkOthers(guards);
     Object.assign(guard, { ...SECURITY_DOOR_INSIDE, yaw: Math.PI / 2 }); // just inside, facing the monitors
     const inside = eye(-18.5, 16);
     expect(isInSecurityRoom(inside)).toBe(true);
-    const spotted = (at: THREE.Vector3, wanted = false) => trespassSpotted({
-      inSecurityRoom: isInSecurityRoom(at), wanted, securitySees: () => guards.hasLineOfSight(at),
+    const spotted = (at: THREE.Vector3, alarmActive = false) => lockedRoomTrespass({
+      room: lockedRoomAt(at), hasPass: false, alarmActive, escorted: false, securitySees: () => guards.hasLineOfSight(at),
     });
     expect(spotted(inside)).toBe(true);
     let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
-    state = dispatch(state, { type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
+    state = dispatch(state, { type: 'TRESPASS_ALARM', playerId: LOCAL_PLAYER_ID });
     const { wardrobe } = state.players[LOCAL_PLAYER_ID];
     expect(wardrobe.wantedOutfitsThisShift).toContain(wardrobe.equipped);
-    // Once wanted, nothing new; unseen or outside the room, no crime.
-    expect(spotted(inside, true)).toBe(false);
+    // With the alarm on, nothing new; unseen or outside the room, no crime.
+    expect(spotted(inside, isAlarmActive(state.players[LOCAL_PLAYER_ID]))).toBe(false);
     expect(spotted(eye(-18.5, 12))).toBe(false); // in the lobby, in plain sight
     Object.assign(guard, { yaw: -Math.PI / 2 });
     expect(spotted(inside)).toBe(false);
@@ -1808,6 +1810,43 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
     expect(guards.investigateAt({ x: 0, z: 0 }, 1)).toEqual(['guard_0']);
     expect(guards.investigateAt({ x: 0, z: 0 }, 5)).toEqual(['guard_0', 'guard_1']);
     expect(guards.investigateAt({ x: 0, z: 0 }, 0)).toEqual([]);
+  });
+
+  it('raiseAlarm sends every guard but the escort, the monitor and a shakedown', async () => {
+    const line = Array.from({ length: 9 }, (_, i) => ({ x: i * 10, z: 0, neighbors: [i - 1, i + 1].filter(j => j >= 0 && j < 9) }));
+    const { guards } = await setupGraph(line);
+    guards.reset(5, { tail: true });
+    const all = guards.getAgents() as unknown as { id: string; mode: string; x: number; z: number; lastKnownPlayerPos: unknown }[];
+    const place = (modes: string[]) => all.forEach((g, i) => Object.assign(g,
+      { x: (i + 1) * 5, z: 0, mode: modes[i], lastKnownPlayerPos: null, path: [], pathGoal: null }));
+    place(['pursuing', 'patrolling', 'monitoring', 'visiting', 'investigating', 'tailing']);
+    // The pursuer is told too, and counts; the guard at the monitors stays.
+    expect(guards.raiseAlarm({ x: 40, z: 0 }, { x: 1, z: 0 })).toBe(5);
+    expect(all.map(g => g.mode))
+      .toEqual(['pursuing', 'investigating', 'monitoring', 'investigating', 'investigating', 'investigating']);
+    expect(all[0].lastKnownPlayerPos).toEqual({ x: 40, z: 0 });
+    for (const i of [1, 3, 4, 5]) expect(all[i].lastKnownPlayerPos).toEqual({ x: 42, z: 0 });
+    // They run there.
+    const { x } = all[1];
+    guards.update(.1, HIDDEN, true);
+    expect(all[1].x - x).toBeCloseTo(GUARD_CHASE_SPEED_MPS * .1);
+    // The guard walking a caught player to a cabinet stays with him.
+    place(['patrolling', 'patrolling', 'patrolling', 'patrolling', 'patrolling', 'tailing']);
+    guards.beginEscort('guard_1');
+    expect(guards.raiseAlarm({ x: 40, z: 0 })).toBe(5);
+    expect(all.map(g => g.mode))
+      .toEqual(['investigating', 'escorting', 'investigating', 'investigating', 'investigating', 'investigating']);
+  });
+
+  it('V4E: a guard answering the alarm pursues on sight', async () => {
+    const { guards, guard } = await setupGraph(openGraph);
+    parkOthers(guards);
+    Object.assign(guard, { x: 0, z: 0, yaw: Math.PI });
+    guards.raiseAlarm({ x: 0, z: 20 });
+    guards.update(.05, eye(20), true);
+    expect(guard.mode).toBe('investigating'); // still facing away
+    for (let i = 0; i < 40 && guard.mode !== 'pursuing'; i++) guards.update(.05, eye(20), true);
+    expect(guard.mode).toBe('pursuing');
   });
 
   it('the tail is free for investigateAt while a report has him investigating', async () => {

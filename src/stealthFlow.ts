@@ -11,6 +11,7 @@ import { maxRunToMatch } from './sim/records';
 import { purseEmpty, purseFor } from './sim/crime';
 import { isContrabandTool } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
+import type { LockedRoomId } from './sim/staffWing';
 import type {
   DisguiseId, GameState, GuardLoot, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
@@ -175,25 +176,37 @@ export function guardLiftOutcome(
   return { toast: lifted[loot] + seen, wanted: witnessed, shakedown: false };
 }
 
-export const TRESPASS_TOAST = 'Security: "You can\'t be in here!"';
+export const INTRUDER_ALERT_TOAST = 'INTRUDER ALERT! Every guard is on the way.';
 
 /**
- * V3C2 §3.1: Security seeing an unwanted player in the security room is a
- * crime. The sight check runs only for an unwanted player in the room.
+ * V4 E4: Security seeing the player in a locked room sounds the alarm, unless an open job lets
+ * him in there: a keycard opens the door, but it is no reason to be inside. Wanted or not, and
+ * once while the alarm is on. The sight check, the dearest, comes last.
  */
-export function trespassSpotted(i: { inSecurityRoom: boolean; wanted: boolean; securitySees: () => boolean }): boolean {
-  return i.inSecurityRoom && !i.wanted && i.securitySees();
+export function lockedRoomTrespass(i: {
+  room: LockedRoomId | null;
+  hasPass: boolean;
+  alarmActive: boolean;
+  escorted: boolean;
+  securitySees: () => boolean;
+}): boolean {
+  return i.room !== null && !i.hasPass && !i.alarmActive && !i.escorted && i.securitySees();
 }
 
-export const SECURITY_DOOR_ALARM_TOAST = "Security door alarm! You don't have a keycard.";
+export const DOOR_ALARM_TOAST = "Door alarm! You don't have a keycard.";
 
 /**
- * Ruling R21: stepping into the security room without a keycard valid this shift
- * (through a door someone else holds open) trips the door alarm, once per
- * entry. Never during an escort.
+ * Ruling R21: stepping into a locked room he may not enter (through a door someone else holds
+ * open) trips the same alarm, once per entry. Never during an escort, and never for one already
+ * inside when he loses his keycard, nor on his way out.
  */
-export function securityDoorAlarm(i: { wasInside: boolean; inside: boolean; validKey: boolean; escorted: boolean }): boolean {
-  return !i.wasInside && i.inside && !i.validKey && !i.escorted;
+export function lockedDoorAlarm(i: {
+  wasRoom: LockedRoomId | null;
+  room: LockedRoomId | null;
+  canEnter: boolean;
+  escorted: boolean;
+}): boolean {
+  return i.room !== null && i.room !== i.wasRoom && !i.canEnter && !i.escorted;
 }
 
 /**
@@ -283,11 +296,20 @@ export function escortBearingRad(
   return bearing;
 }
 
-/** Spec 3.3 banner, shown for the whole shakedown game. `maxRun` as in `escortCabinetPrompt`. */
-export function shakedownBannerText(machineName: string, record: number, maxRun?: number): string {
+/**
+ * Spec 3.3 banner, shown for the whole shakedown game. `maxRun` as in `escortCabinetPrompt`.
+ * `alarm`: the trespass alarm is active, so a fail takes all the cash (V4 E4), not half.
+ */
+export function shakedownBannerText(machineName: string, record: number, maxRun?: number, alarm = false): string {
   const toMatch = maxRunToMatch(record, maxRun);
   const goal = toMatch === null ? `Beat today's best of ${record}` : `Match today's best of ${toMatch}`;
-  return `SECURITY SHAKEDOWN: ${goal} on ${machineName} — or lose half your wallet.`;
+  return `SECURITY SHAKEDOWN: ${goal} on ${machineName} — or lose ${alarm ? 'all your cash' : 'half your wallet'}.`;
+}
+
+/** What the guard says once the shakedown is settled. `alarm` as before the resolve, which ends it. */
+export function shakedownResultLine(passed: boolean, alarm: boolean): string {
+  if (passed) return 'Guard: "Nice score, kid. Processing fee."';
+  return alarm ? 'Guard: "Weak. All your cash, thanks."' : 'Guard: "Weak. Half your wallet, thanks."';
 }
 
 /** A real miss vs backing out (Esc / Forfeit button); both keep the paid tickets. */

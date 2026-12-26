@@ -7,10 +7,11 @@ import type { GameState, ToolId } from '../../src/sim/types';
 import { clearCabinetScreenUpdaters, clearLiveScreenTextures, type AssetRegistry } from '../../src/world/assets';
 import { tvMountScreens } from '../../src/world/arcadeTvs';
 import {
-  SECURITY_DOOR_LOCKED_PROMPT,
+  KEYCARD_DOOR_LOCKED_PROMPT,
   isOuterDoorId,
   type DoorInteractableId,
 } from '../../src/world/interactables';
+import { keycardDoorUnlocked, type KeycardDoorId } from '../../src/world/lockedRooms';
 import { MAINTENANCE_ROOM_BOUNDS } from '../../src/world/maintenanceCloset';
 import {
   ARCADE_TV_MOUNTS,
@@ -27,7 +28,6 @@ import {
   SECURITY_ROOM_BOUNDS,
   isInSecurityRoom,
   nearSecurityRoom,
-  securityDoorUnlocked,
 } from '../../src/world/securityRoom';
 import { ARCADE_TV_SCREEN_COUNT, buildTvCards, tvFeed } from '../../src/world/tvContent';
 import { withTool } from '../sim/testHelpers';
@@ -92,11 +92,14 @@ function withLockerTool(state: GameState, tool: ToolId | null): GameState {
   return { ...state, players: { ...state.players, [P]: { ...player, locker: { ...player.locker, tool } } } };
 }
 
+/** The keycard doors open to the player: this one, or none. */
+const opens = (unlocked: boolean): ReadonlySet<KeycardDoorId> => new Set(unlocked ? [DOOR] : []);
+
 /** What the player sees aiming at the door from `eye`. */
 function doorPrompt(arcade: Arcade, eye: THREE.Vector3, state: GameState, unlocked: boolean) {
   const { world, interactables, registered } = arcade;
   return interactables.update(aim(eye, centreOf(registered(DOOR)!)), state, P,
-    { doorOpenStates: world.getDoorOpenStates(), securityDoorUnlocked: unlocked });
+    { doorOpenStates: world.getDoorOpenStates(), unlockedKeycardDoors: opens(unlocked) });
 }
 
 const LOBBY_EYE = new THREE.Vector3(11.6, 1.65, DOORWAY.z);
@@ -170,7 +173,7 @@ describe('security room (V3C2)', () => {
       expect(cards.map(c => c.kind)).toEqual(expect.arrayContaining(['help_wanted', 'tech_difficulties']));
       expect(cards.map(c => c.title)).toContain('PRIZE COUNTER: TEAM UPGRADES');
       for (let t = 0; t < 120; t += 8) {
-        const feed = tvFeed(state, P, { pursued: false, escorted: false, elapsedSeconds: t });
+        const feed = tvFeed(state, P, { pursued: false, escorted: false, alarm: false, elapsedSeconds: t });
         expect(feed.cards).toHaveLength(12);
         const shown = new Set(feed.cards.map(c => `${c.kind}|${c.title}`));
         for (const card of cards) expect(shown.has(`${card.kind}|${card.title}`), `${card.title} at ${t}s`).toBe(true);
@@ -220,22 +223,22 @@ describe('security room (V3C2)', () => {
     expect(isGuardOpenableDoor(DOOR)).toBe(true);
     const lobby = { x: LOBBY_EYE.x, z: LOBBY_EYE.z };
     const state = shift();
-    expect(securityDoorUnlocked(state, P, lobby)).toBe(false);
+    expect(keycardDoorUnlocked(state, P, DOOR, lobby)).toBe(false);
     expect(doorPrompt(arcade, LOBBY_EYE, state, false))
-      .toEqual({ id: DOOR, prompt: SECURITY_DOOR_LOCKED_PROMPT, actionable: false });
-    expect(SECURITY_DOOR_LOCKED_PROMPT).toBe('Security Door — Locked (needs a keycard)');
+      .toEqual({ id: DOOR, prompt: KEYCARD_DOOR_LOCKED_PROMPT, actionable: false });
+    expect(KEYCARD_DOOR_LOCKED_PROMPT).toBe('Staff only — keycard required');
     // Before the shift there is no key either.
-    expect(securityDoorUnlocked(createInitialState(() => 0.5), P, lobby)).toBe(false);
+    expect(keycardDoorUnlocked(createInitialState(() => 0.5), P, DOOR, lobby)).toBe(false);
 
     const keyed = withKeys(state, [state.shift]);
-    expect(securityDoorUnlocked(keyed, P, lobby)).toBe(true);
+    expect(keycardDoorUnlocked(keyed, P, DOOR, lobby)).toBe(true);
     expect(doorPrompt(arcade, LOBBY_EYE, keyed, true))
       .toEqual({ id: DOOR, prompt: '[E] Open Security Door', actionable: true });
     // A key in the locker opens nothing.
     const player = state.players[P];
     const stored: GameState = { ...state, players: { ...state.players,
       [P]: { ...player, locker: { ...player.locker, securityKeys: [{ shift: state.shift }] } } } };
-    expect(securityDoorUnlocked(stored, P, lobby)).toBe(false);
+    expect(keycardDoorUnlocked(stored, P, DOOR, lobby)).toBe(false);
 
     // An open door can always be closed, key or not.
     arcade.world.toggleDoor(DOOR);
@@ -247,10 +250,10 @@ describe('security room (V3C2)', () => {
   it('an expired key does not open it', () => withArcade((arcade) => {
     const state = shift();
     const expired = withKeys(state, [state.shift - 1, state.shift + 1]);
-    expect(securityDoorUnlocked(expired, P, LOBBY_EYE)).toBe(false);
-    expect(doorPrompt(arcade, LOBBY_EYE, expired, securityDoorUnlocked(expired, P, LOBBY_EYE)))
-      .toEqual({ id: DOOR, prompt: SECURITY_DOOR_LOCKED_PROMPT, actionable: false });
-    expect(securityDoorUnlocked(withKeys(state, [state.shift - 1, state.shift]), P, LOBBY_EYE)).toBe(true);
+    expect(keycardDoorUnlocked(expired, P, DOOR, LOBBY_EYE)).toBe(false);
+    expect(doorPrompt(arcade, LOBBY_EYE, expired, keycardDoorUnlocked(expired, P, DOOR, LOBBY_EYE)))
+      .toEqual({ id: DOOR, prompt: KEYCARD_DOOR_LOCKED_PROMPT, actionable: false });
+    expect(keycardDoorUnlocked(withKeys(state, [state.shift - 1, state.shift]), P, DOOR, LOBBY_EYE)).toBe(true);
   }));
 
   it('opens from the inside without a key', () => withArcade((arcade) => {
@@ -260,10 +263,10 @@ describe('security room (V3C2)', () => {
       for (const p of [SECURITY_DOOR_INSIDE, SECURITY_DESK_SEAT, { x: b.minX + 0.3, z: DOORWAY.z },
         { x: b.maxX - 0.3, z: b.minZ + 0.3 }, { x: 15, z: b.maxZ - 0.3 }]) {
         expect(isInSecurityRoom(p), `${p.x},${p.z}`).toBe(true);
-        expect(securityDoorUnlocked(s, P, p), `${p.x},${p.z}`).toBe(true);
+        expect(keycardDoorUnlocked(s, P, DOOR, p), `${p.x},${p.z}`).toBe(true);
       }
     }
-    expect(doorPrompt(arcade, ROOM_EYE, state, securityDoorUnlocked(state, P, ROOM_EYE)))
+    expect(doorPrompt(arcade, ROOM_EYE, state, keycardDoorUnlocked(state, P, DOOR, ROOM_EYE)))
       .toEqual({ id: DOOR, prompt: '[E] Open Security Door', actionable: true });
     // Just outside, in the doorway or the lobby, it stays locked.
     for (const p of [{ x: 12.9, z: DOORWAY.z }, SECURITY_DOOR_FRONT, { x: 15, z: -14.5 }, { x: 15, z: -23.2 }]) {
@@ -280,7 +283,7 @@ describe('security room (V3C2)', () => {
     const { world, doors, physics } = arcade;
     const door = doors.get(DOOR);
     const step = (seconds: number, player = FAR, guards: { x: number; z: number }[] = [], unlocked = false) => {
-      for (let t = 0; t < seconds - 1e-9; t += 0.25) world.updateOuterDoorTraffic([], player, guards, 0.25, unlocked);
+      for (let t = 0; t < seconds - 1e-9; t += 0.25) world.updateOuterDoorTraffic([], player, guards, 0.25, opens(unlocked));
     };
     expect(world.toggleDoor(DOOR)).toBe(true);
     step(3.75);
@@ -384,17 +387,17 @@ describe('security room (V3C2)', () => {
       world.openDoorForGuard(DOOR);
       let clearedAt = -1;
       for (let t = 0; walk(guard, route); t += dt) {
-        world.updateOuterDoorTraffic([], wait, [guard], dt, unlocked);
+        world.updateOuterDoorTraffic([], wait, [guard], dt, opens(unlocked));
         const guardNear = Math.hypot(guard.x - DOORWAY.x, guard.z - DOORWAY.z) <= 2 || door.inSweep(guard);
         if (!guardNear && clearedAt < 0) clearedAt = t;
         // Keyless: shut the moment the guard is clear of the doorway and the swing.
         if (!unlocked && !guardNear) expect(world.isDoorOpen(DOOR), `t=${t.toFixed(2)}`).toBe(false);
       }
       expect(clearedAt, 'the guard got clear before the desk').toBeGreaterThan(0);
-      world.updateOuterDoorTraffic([], wait, [guard], dt, unlocked);
+      world.updateOuterDoorTraffic([], wait, [guard], dt, opens(unlocked));
       // With a key the player still holds it, until 4 s after he steps away.
       expect(world.isDoorOpen(DOOR)).toBe(unlocked);
-      for (let t = 0; t < 4 + dt; t += dt) world.updateOuterDoorTraffic([], FAR, [guard], dt, unlocked);
+      for (let t = 0; t < 4 + dt; t += dt) world.updateOuterDoorTraffic([], FAR, [guard], dt, opens(unlocked));
       expect(world.isDoorOpen(DOOR)).toBe(false);
     }
   }));

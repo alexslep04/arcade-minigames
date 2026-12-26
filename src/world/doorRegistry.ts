@@ -284,11 +284,6 @@ export function isLockedRoomNode(p: XZ): boolean {
     Math.hypot(p.x - SECURITY_DOOR_FRONT.x, p.z - SECURITY_DOOR_FRONT.z) < 1e-6;
 }
 
-/** Whether the player at `p` may open the door, or hold it open: a keycard door takes a valid card, or being inside. */
-export function playerMayOpen(door: DoorSpec, hasKeycard: boolean, p: XZ): boolean {
-  return door.access !== 'keycard' || hasKeycard || areaAt(p)?.id === door.area;
-}
-
 /** The doorways people take in turn: every door but the stalls'. */
 export function doorChokepoints(): Chokepoint[] {
   return DOOR_SPECS.filter((door) => door.access !== 'stall').map(({ id, doorway }) => ({ id, ...doorway }));

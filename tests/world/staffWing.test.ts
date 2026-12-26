@@ -12,7 +12,6 @@ import {
   isInStaffArea,
   isLockedRoomNode,
   mayOpen,
-  playerMayOpen,
   type Rect,
 } from '../../src/world/doorRegistry';
 import { EMPLOYEE_RESTROOM_BOUNDS } from '../../src/world/employeeRestroom';
@@ -235,31 +234,6 @@ describe('the staff wing (V4E)', () => {
       world.closeStaffDoors();
       expect(world.isDoorOpen(id), id).toBe(false);
     }
-  });
-
-  it('a keycard door takes a valid card or being inside, to open it or to hold it', () => {
-    const { world, doors } = arcade;
-    for (const id of ['office_door', 'electrical_door', 'security_door'] as const) {
-      const door = doorSpec(id)!;
-      const [inside] = areaSpec(door.area!).searchPoints;
-      expect(playerMayOpen(door, false, door.doorway), id).toBe(false);
-      expect(playerMayOpen(door, true, door.doorway), id).toBe(true);
-      expect(playerMayOpen(door, false, inside), id).toBe(true);
-      // Being in another locked room opens nothing.
-      const other = areaSpec(id === 'office_door' ? 'electrical_room' : 'manager_office').searchPoints[0];
-      expect(playerMayOpen(door, false, other), id).toBe(false);
-      // R21, at the doorway outside the leaf's sweep: only the card holds it.
-      const wait = id === 'security_door' ? { x: 12, z: -17.5 } : { x: door.doorway.x, z: -24.7 };
-      expect(doors.get(id).inSweep(wait), id).toBe(false);
-      for (const card of [false, true]) {
-        world.toggleDoor(id);
-        for (let t = 0; t < 5; t++) world.updateOuterDoorTraffic([], wait, [], 1, card);
-        expect(world.isDoorOpen(id), `${id}, card ${card}`).toBe(card);
-        world.closeStaffDoors();
-      }
-    }
-    expect(playerMayOpen(doorSpec('staff_wing_door')!, false, FAR)).toBe(true);
-    expect(playerMayOpen(doorSpec('stockroom_door')!, false, FAR)).toBe(true);
   });
 
   it('guard nodes 63–69 are where the table says and every edge is walkable', () => {

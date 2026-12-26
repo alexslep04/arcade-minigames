@@ -38,14 +38,18 @@ import {
   hudObjective,
   shakedownToast,
   TAIL_OBJECTIVE_TEXT,
-  SECURITY_DOOR_ALARM_TOAST,
-  securityDoorAlarm,
-  trespassSpotted,
+  DOOR_ALARM_TOAST,
+  INTRUDER_ALERT_TOAST,
+  lockedDoorAlarm,
+  lockedRoomTrespass,
+  shakedownResultLine,
 } from '../../src/stealthFlow';
 import { LOCAL_PLAYER_ID, MACHINE_SCORE_PROFILES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, JobType, ShiftJob, TamperAction } from '../../src/sim/types';
+import { LOCKED_ROOMS, isAlarmActive, type LockedRoomId } from '../../src/sim/staffWing';
 import { DEFAULT_KEY_BINDINGS, formatPrompt } from '../../src/ui/keybinds';
+import { lockedRoomAt } from '../../src/world/lockedRooms';
 import { withTool } from '../sim/testHelpers';
 
 describe('createStealthSession', () => {
@@ -239,6 +243,16 @@ describe('shakedownBannerText', () => {
     );
     expect(shakedownBannerText('Skee-Roll', 89, 90)).toBe(
       "SECURITY SHAKEDOWN: Beat today's best of 89 on Skee-Roll — or lose half your wallet.",
+    );
+  });
+
+  it('under an active alarm the stake is all the cash', () => {
+    expect(shakedownBannerText('Snake', 74, undefined, false)).toMatch(/ — or lose half your wallet\.$/);
+    expect(shakedownBannerText('Snake', 74, undefined, true)).toBe(
+      "SECURITY SHAKEDOWN: Beat today's best of 74 on Snake — or lose all your cash.",
+    );
+    expect(shakedownBannerText('Skee-Roll', 90, 90, true)).toBe(
+      "SECURITY SHAKEDOWN: Match today's best of 90 on Skee-Roll — or lose all your cash.",
     );
   });
 });
@@ -652,28 +666,63 @@ describe('V3C2 contraband copy', () => {
   });
 });
 
-describe('V3C2 security room crimes', () => {
-  it('trespass runs the sight check only for an unwanted player in the room', () => {
-    const sees = vi.fn(() => true);
-    expect(trespassSpotted({ inSecurityRoom: false, wanted: false, securitySees: sees })).toBe(false);
-    expect(trespassSpotted({ inSecurityRoom: true, wanted: true, securitySees: sees })).toBe(false);
-    expect(sees).not.toHaveBeenCalled();
-    expect(trespassSpotted({ inSecurityRoom: true, wanted: false, securitySees: sees })).toBe(true);
-    expect(sees).toHaveBeenCalledTimes(1);
-    expect(trespassSpotted({ inSecurityRoom: true, wanted: false, securitySees: () => false })).toBe(false);
+describe('shakedownResultLine', () => {
+  it('a fail takes half, or everything under an alarm; a pass is the same fee either way', () => {
+    expect(shakedownResultLine(false, false)).toBe('Guard: "Weak. Half your wallet, thanks."');
+    expect(shakedownResultLine(false, true)).toBe('Guard: "Weak. All your cash, thanks."');
+    for (const alarm of [false, true]) {
+      expect(shakedownResultLine(true, alarm)).toBe('Guard: "Nice score, kid. Processing fee."');
+    }
   });
 
-  it('the door alarm trips once, on a keyless step into the room, never during an escort', () => {
-    const base = { wasInside: false, inside: true, validKey: false, escorted: false };
-    expect(SECURITY_DOOR_ALARM_TOAST).toBe("Security door alarm! You don't have a keycard.");
-    expect(securityDoorAlarm(base)).toBe(true);
-    // With a key valid this shift, no alarm.
-    expect(securityDoorAlarm({ ...base, validKey: true })).toBe(false);
-    // Already inside: once per entry, not every frame.
-    expect(securityDoorAlarm({ ...base, wasInside: true })).toBe(false);
-    // Outside, or stepping out, is no entry.
-    expect(securityDoorAlarm({ ...base, inside: false })).toBe(false);
-    expect(securityDoorAlarm({ ...base, wasInside: true, inside: false })).toBe(false);
-    expect(securityDoorAlarm({ ...base, escorted: true })).toBe(false);
+  it('says what the sim takes, with the alarm read before the resolve ends it', () => {
+    for (const alarm of [false, true]) {
+      let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
+      state = dispatch(state, alarm
+        ? { type: 'TRESPASS_ALARM', playerId: LOCAL_PLAYER_ID } : { type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
+      state = dispatch(state, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
+      const before = state.players[LOCAL_PLAYER_ID];
+      expect(isAlarmActive(before)).toBe(alarm);
+      const { cashCents, ...after } = dispatch(state, {
+        type: 'SECURITY_SHAKEDOWN_RESOLVE', playerId: LOCAL_PLAYER_ID, slotIndex: 0, baseTickets: 0, forfeited: true,
+      }).players[LOCAL_PLAYER_ID];
+      expect(isAlarmActive(after)).toBe(false);
+      expect(cashCents === 0).toBe(alarm);
+      expect(shakedownResultLine(false, isAlarmActive(before)).includes('All')).toBe(cashCents === 0);
+    }
+  });
+});
+
+describe('V4E locked room crimes', () => {
+  it('trespass: only in a locked room, without a pass, unescorted, once per alarm', () => {
+    expect(INTRUDER_ALERT_TOAST).toBe('INTRUDER ALERT! Every guard is on the way.');
+    const sees = vi.fn(() => true);
+    // A keycard gets him in, but it is no pass: seen in there, he is an intruder. Wanted or not.
+    const base = { room: 'manager_office' as LockedRoomId | null, hasPass: false, alarmActive: false, escorted: false, securitySees: sees };
+    for (const no of [{ room: null }, { hasPass: true }, { alarmActive: true }, { escorted: true }]) {
+      expect(lockedRoomTrespass({ ...base, ...no }), JSON.stringify(no)).toBe(false);
+    }
+    // The sight check costs the most and comes last.
+    expect(sees).not.toHaveBeenCalled();
+    for (const room of LOCKED_ROOMS) expect(lockedRoomTrespass({ ...base, room }), room).toBe(true);
+    expect(sees).toHaveBeenCalledTimes(LOCKED_ROOMS.length);
+    expect(lockedRoomTrespass({ ...base, securitySees: () => false })).toBe(false);
+    // The corridor and the stockroom are staff rooms, not locked ones.
+    for (const p of [{ x: -22, z: -24.5 }, { x: -19.5, z: -27.5 }]) expect(lockedRoomAt(p)).toBeNull();
+  });
+
+  it('the door alarm trips on a keyless step into any locked room', () => {
+    expect(DOOR_ALARM_TOAST).toBe("Door alarm! You don't have a keycard.");
+    for (const room of LOCKED_ROOMS) {
+      const base = { wasRoom: null, room, canEnter: false, escorted: false };
+      expect(lockedDoorAlarm(base), room).toBe(true);
+      // A keycard, a job pass or an escort lets him in.
+      expect(lockedDoorAlarm({ ...base, canEnter: true })).toBe(false);
+      expect(lockedDoorAlarm({ ...base, escorted: true })).toBe(false);
+      // Once per entry, however long he stays, and even if he loses the card in there.
+      expect(lockedDoorAlarm({ ...base, wasRoom: room })).toBe(false);
+      expect(lockedDoorAlarm({ ...base, wasRoom: room, room: null })).toBe(false);
+      expect(lockedDoorAlarm({ ...base, room: null })).toBe(false);
+    }
   });
 });

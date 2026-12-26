@@ -65,7 +65,8 @@ import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
-import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, playerMayOpen, type DoorUser } from './doorRegistry';
+import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, type DoorUser } from './doorRegistry';
+import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import type { RestroomZone, WaypointNode } from './npcs';
 import {
   CASINO_MONTE_APPROACH_X,
@@ -3977,17 +3978,17 @@ export class ArcadeWorld {
    * A self-closing door (a locked room's) also drops whoever opened it once
    * it has stood open `autoCloseSeconds` of `dt` with nobody in its doorway or
    * swing; anyone there restarts that clock.
-   * Ruling R21: the player near a keycard doorway holds it only with a keycard
-   * valid this shift (`hasKeycard`) or from inside its room, so a keyless player
-   * cannot keep it open behind a guard; the player in its leaf's swing always
-   * holds it, so it never closes on anyone.
+   * Ruling R21: the player near a keycard doorway holds it only if he may open
+   * it (it is in `playerDoors`), so a keyless player cannot keep it open behind
+   * a guard; the player in its leaf's swing always holds it, so it never closes
+   * on anyone.
    */
   updateOuterDoorTraffic(
     agents: readonly { x: number; z: number }[],
     player: { x: number; z: number },
     staff: readonly { x: number; z: number }[] = [],
     dt = 0,
-    hasKeycard = false,
+    playerDoors: ReadonlySet<KeycardDoorId> = new Set(),
   ): void {
     for (const spec of DOOR_SPECS) {
       const { id, access, doorway, autoCloseSeconds } = spec;
@@ -3999,7 +4000,7 @@ export class ArcadeWorld {
       entry.npcNear = mayOpen('customer', access) && agents.some(near);
       entry.guardInSwing = staff.some(p => isInOuterDoorSwing(entry, p));
       if (entry.guardOpened && !staff.some(near)) entry.guardOpened = false;
-      const playerInSwing = playerMayOpen(spec, hasKeycard, player)
+      const playerInSwing = !isKeycardDoorId(id) || playerDoors.has(id)
         ? isInOuterDoorSwing(entry, player)
         : entry.inSweep?.(player) ?? false;
       if (autoCloseSeconds !== undefined) {
