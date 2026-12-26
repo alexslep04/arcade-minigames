@@ -85,7 +85,7 @@ export interface TokenTapLounge {
   readonly props: readonly THREE.Object3D[];
   readonly tv: LoungeTv;
   /** Darkens the jukebox's lights and shows its OUT OF ORDER plate; cheap to call every frame. */
-  setJukeboxBroken(broken: boolean): void;
+  setJukeboxBroken(broken: boolean, powerOut?: boolean): void;
   /** Detaches the lounge, unregisters its occluders and frees every geometry, material and texture. */
   dispose(): void;
 }
@@ -416,16 +416,18 @@ export function buildTokenTapLounge(
     addProp('lounge_dartboard', dartboard);
   }
 
-  let jukeboxBroken = false;
+  let jukeboxLit = true;
   let disposed = false;
   return {
     props,
     tv,
-    setJukeboxBroken(broken) {
-      if (broken === jukeboxBroken) return;
-      jukeboxBroken = broken;
+    setJukeboxBroken(broken, powerOut = false) {
       jukeboxPlate.visible = broken;
-      jukeboxGlow.forEach((light, i) => light.color.setHex(broken ? JUKEBOX_DARK_COLOR : JUKEBOX_GLOW_COLORS[i]));
+      // An outage dims a lit one with the rest of the neon; one mended in the dark waits for the power.
+      const lit = !broken && (jukeboxLit || !powerOut);
+      if (lit === jukeboxLit) return;
+      jukeboxLit = lit;
+      jukeboxGlow.forEach((light, i) => light.color.setHex(lit ? JUKEBOX_GLOW_COLORS[i] : JUKEBOX_DARK_COLOR));
     },
     dispose() {
       if (disposed) return;

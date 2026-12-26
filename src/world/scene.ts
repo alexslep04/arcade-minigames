@@ -49,6 +49,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { CabinetRecordPlates, RECORD_PLATE_FLAG } from './cabinetRecordPlates';
 import {
   CABINET_STATUS_FLAG,
+  CLAW_OUTAGE_LAYOUT,
   CLAW_STATUS_LAYOUT,
   CabinetStatusOverlays,
   type CabinetStatusView,
@@ -944,7 +945,10 @@ function registerStallDoor(
   });
 }
 
-const NO_BOOSTED_CLAWS: readonly boolean[] = [];
+/** `setClawStatus` flags: stable arrays, so an unchanged frame costs nothing. */
+const NO_CLAWS: readonly boolean[] = [];
+const EVERY_CLAW: readonly boolean[] = CLAW_MACHINE_PLACEMENTS.map(() => true);
+const NO_JOB_TARGETS: ReadonlySet<number> = new Set();
 
 interface PlacedCabinet {
   slotId: MachineSlotInteractableId;
@@ -1037,6 +1041,7 @@ interface PopulateResult {
   recordPlates: CabinetRecordPlates;
   cabinetStatus: CabinetStatusOverlays;
   clawStatus: CabinetStatusOverlays;
+  clawOutage: CabinetStatusOverlays;
   casinoSeatSpots: CasinoSeatSpot[];
   /** Spec 4.8: the 4 bar stools then the 4 lounge couch seats. */
   barSeatSpots: CasinoSeatSpot[];
@@ -1086,9 +1091,11 @@ export class ArcadeWorld {
   private readonly tvManager: ArcadeTvManager;
   private readonly recordPlates: CabinetRecordPlates;
   private readonly cabinetStatus: CabinetStatusOverlays;
-  /** Each slot's broken flag as last shown on its cabinet screen. */
-  private brokenScreens: readonly boolean[] = [];
+  /** Each slot's out-of-order flag as last shown on its cabinet screen. */
+  private outOfOrderScreens: readonly boolean[] = [];
   private readonly clawStatus: CabinetStatusOverlays;
+  /** The claws' OUT OF ORDER signs, shown in a power outage. */
+  private readonly clawOutage: CabinetStatusOverlays;
   private readonly jobProps: JobProps;
   private readonly scavengeProps: ScavengeProps;
   private readonly casinoSeatSpots: CasinoSeatSpot[];
@@ -1173,6 +1180,7 @@ export class ArcadeWorld {
     this.recordPlates = populated.recordPlates;
     this.cabinetStatus = populated.cabinetStatus;
     this.clawStatus = populated.clawStatus;
+    this.clawOutage = populated.clawOutage;
     this.jobProps = new JobProps(scene, interactables);
     this.scavengeProps = new ScavengeProps(scene, interactables);
     this.casinoSeatSpots = populated.casinoSeatSpots;
@@ -3365,6 +3373,7 @@ export class ArcadeWorld {
     // 4B. Three Prize Claw cabinets (Lobby, West Wing, South Lounge)
     // ========================================================================
     const clawStatus = new CabinetStatusOverlays(CLAW_MACHINE_PLACEMENTS.length, CLAW_STATUS_LAYOUT);
+    const clawOutage = new CabinetStatusOverlays(CLAW_MACHINE_PLACEMENTS.length, CLAW_OUTAGE_LAYOUT);
     for (const [index, { id, x, z, rotY }] of CLAW_MACHINE_PLACEMENTS.entries()) {
       const claw = await assets.instantiate('claw_machine');
       claw.position.set(x, 0, z);
@@ -3375,6 +3384,7 @@ export class ArcadeWorld {
       // Registered interactables already block guard sight and walking.
       interactables.register(id, claw);
       clawStatus.attach(index, claw);
+      clawOutage.attach(index, claw);
     }
 
     // ========================================================================
@@ -3438,6 +3448,7 @@ export class ArcadeWorld {
       recordPlates,
       cabinetStatus,
       clawStatus,
+      clawOutage,
       casinoSeatSpots,
       barSeatSpots,
       lounge,
@@ -3483,15 +3494,15 @@ export class ArcadeWorld {
   /** Out-of-order screens, job wrenches and boost sparkle; cheap to call every frame. */
   setCabinetStatus(view: CabinetStatusView): void {
     this.cabinetStatus.update(view);
-    const { broken } = view;
-    if (broken === this.brokenScreens) return;
+    const { outOfOrder } = view;
+    if (outOfOrder === this.outOfOrderScreens) return;
     this.placedCabinets.forEach((cab, slot) => {
-      const isBroken = broken[slot] === true;
-      if (isBroken !== (this.brokenScreens[slot] === true)) {
-        setCabinetScreenOutOfOrder(cab.object, isBroken);
+      const isOut = outOfOrder[slot] === true;
+      if (isOut !== (this.outOfOrderScreens[slot] === true)) {
+        setCabinetScreenOutOfOrder(cab.object, isOut);
       }
     });
-    this.brokenScreens = broken;
+    this.outOfOrderScreens = outOfOrder;
   }
 
   /** Spills, glasses and marked bins, dispensers and toilets for the open jobs; cheap to call every frame. */
@@ -3504,9 +3515,9 @@ export class ArcadeWorld {
     this.vendingMachines.setSoldOut(soldOut);
   }
 
-  /** The jukebox's broken look; cheap to call every frame. */
-  setJukeboxBroken(broken: boolean): void {
-    this.lounge.setJukeboxBroken(broken);
+  /** The jukebox's broken look; mended in an outage, it lights up when the power returns. Cheap to call every frame. */
+  setJukeboxBroken(broken: boolean, powerOut = false): void {
+    this.lounge.setJukeboxBroken(broken, powerOut);
   }
 
   /** Shows the searchable hiding spots and animates the glints near the camera; call every frame. */
@@ -3554,9 +3565,10 @@ export class ArcadeWorld {
     return this.jobProps.pickGlass(jobId, index);
   }
 
-  /** JAMMED signs and job wrenches on the claw machines, by claw index. */
-  setClawStatus(jammed: readonly boolean[], jobTargets: ReadonlySet<number>): void {
-    this.clawStatus.update({ broken: jammed, jobTargets, boosted: NO_BOOSTED_CLAWS });
+  /** JAMMED signs (OUT OF ORDER ones on every claw in an outage) and job wrenches, by claw index. */
+  setClawStatus(jammed: readonly boolean[], jobTargets: ReadonlySet<number>, powerOut = false): void {
+    this.clawStatus.update({ outOfOrder: powerOut ? NO_CLAWS : jammed, jobTargets, boosted: NO_CLAWS });
+    this.clawOutage.update({ outOfOrder: powerOut ? EVERY_CLAW : NO_CLAWS, jobTargets: NO_JOB_TARGETS, boosted: NO_CLAWS });
   }
 
   getSlotMachineId(slotId: MachineSlotInteractableId): MachineId | null {
@@ -3638,8 +3650,8 @@ export class ArcadeWorld {
       this.liveScreenTargets.set(slotId, cab);
       this.placedCabinets.push({ slotId, machineId, object: cab });
       this.cabinetAnchors.push(createCabinetAnchor(slotId, machineId, slot));
-      // The new cabinet starts on its attract screen; a broken slot keeps the card.
-      if (this.brokenScreens[i] === true) setCabinetScreenOutOfOrder(cab, true);
+      // The new cabinet starts on its attract screen; an out-of-order slot keeps the card.
+      if (this.outOfOrderScreens[i] === true) setCabinetScreenOutOfOrder(cab, true);
     }
 
     return true;
@@ -4276,6 +4288,7 @@ export class ArcadeWorld {
     this.recordPlates.dispose();
     this.cabinetStatus.dispose();
     this.clawStatus.dispose();
+    this.clawOutage.dispose();
     this.jobProps.dispose();
     this.scavengeProps.dispose();
     this.jobBoardFace.dispose();

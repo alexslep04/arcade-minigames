@@ -1020,7 +1020,7 @@ export class NpcManager {
   private loanSharkPhase = 0;
   private loungeLizard = false;
   private readonly rng: () => number;
-  /** Cabinets no customer may walk to or play (broken). */
+  /** Cabinets no customer may walk to or play (broken, or without power). */
   private blockedSlots: ReadonlySet<string> = new Set();
   /** Last restroom context passed to update, so turnToward can drop a reservation. */
   private restroom: NpcRestroomContext | undefined;

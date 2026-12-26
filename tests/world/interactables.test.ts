@@ -8,6 +8,8 @@ import {
   INTERACT_RANGE_OVERRIDES,
   InteractableManager,
   KEYCARD_DOOR_LOCKED_PROMPT,
+  darkMachinePrompt,
+  isMachineSlotId,
   isOuterDoorId,
   isSoapDispenserId,
   isToiletId,
@@ -378,6 +380,71 @@ describe('the Fizz-O-Matics and the jukebox (V4B)', () => {
     const ready = shift([['repair_jukebox', 0]], 'jukeboxKey');
     expect(aim(id, ready)).toEqual({ id, prompt: '[Hold F] Repair Jukebox (Job)', actionable: true });
     expect(aim(id, dispatch(ready, { type: 'JOB_COMPLETE', playerId: P, jobId: 'job_0' }))).toEqual(playing);
+  });
+});
+
+describe('prompts in the dark (V4F)', () => {
+  const inTheDark = (state: GameState): GameState => ({ ...state, power: { ...state.power, outage: true, powerCut: true } });
+  const aim = (id: InteractableId, state: GameState, context?: InteractableContext) => {
+    const mgr = new InteractableManager();
+    if (isMachineSlotId(id)) mgr.registerMachineSlot(id, 'snake', boxAtOrigin());
+    else mgr.register(id, boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), state, P, context);
+  };
+  /** Nothing can be afforded, so any price check would show. */
+  const broke = (state: GameState): GameState =>
+    ({ ...state, tickets: 0, players: { ...state.players, [P]: { ...state.players[P], cashCents: 0 } } });
+
+  it('every cabinet reads as a broken one, whoever was on it', () => {
+    const suffix = aim('cabinet_2', shift([]))!.prompt.slice('OUT OF ORDER'.length);
+    for (const id of ['cabinet_2', 'cabinet_3'] as const) {
+      const prompt = `OUT OF ORDER${suffix}`;
+      expect(aim(id, inTheDark(broke(shift([]))))).toEqual({ id, prompt, actionable: false });
+      expect(aim(id, inTheDark(broke(shift([], 'toolkit')))), id).toEqual({ id, prompt, actionable: true });
+      expect(aim(id, inTheDark(shift([])), { occupiedMachines: new Set([id]) })!.prompt).toBe(prompt);
+    }
+    expect(aim('cabinet_3', shift([]))!.prompt).toContain('[E] Play');
+  });
+
+  it('claws, slots, the kiosk, the wheel and the Fizz-O-Matics are out, and say no price', () => {
+    for (const [id, prompt] of [
+      ['claw_machine_1', 'Prize Claw — OUT OF ORDER'],
+      ['slots_3', 'Slots (Lucky Lounge) — Power out'],
+      ['scratch_kiosk', 'Lucky Scratch-Off — Power out'],
+      ['money_wheel', 'Big Money Wheel — Power out'],
+      ['vending_1', 'Fizz-O-Matic — Power out'],
+    ] as const) {
+      const lit = shift([]);
+      for (const state of [lit, broke(lit)]) {
+        expect(aim(id, inTheDark(state)), id).toEqual({ id, prompt, actionable: false });
+        expect(darkMachinePrompt(state, P, id), id).toBeNull();
+      }
+      expect(aim(id, lit)!.prompt).not.toBe(prompt);
+      // A customer standing at it changes nothing.
+      expect(aim(id, inTheDark(lit), { takenSeats: new Set([id]) })!.prompt, id).toBe(prompt);
+      // Outside a shift the power is never out.
+      expect(aim(id, { ...inTheDark(lit), phase: 'pre_shift' }), id).toEqual(aim(id, { ...lit, phase: 'pre_shift' }));
+    }
+  });
+
+  it('the jobs go on: a jammed claw, and a SOLD OUT machine for a crate', () => {
+    const jammed = shift([['unjam_claw', 1]], 'toolkit');
+    expect(aim('claw_machine_1', jammed)!.actionable).toBe(true);
+    expect(aim('claw_machine_1', inTheDark(jammed))).toEqual(aim('claw_machine_1', jammed));
+
+    const soldOut = shift([['restock_vending', 1]]);
+    expect(aim('vending_1', inTheDark(soldOut))!.prompt).toBe('Fizz-O-Matic — Power out');
+    const crate = dispatch(inTheDark(soldOut), { type: 'JOB_TAKE_ITEM', playerId: P, jobId: 'job_0' });
+    expect(aim('vending_1', crate)).toEqual({ id: 'vending_1', prompt: '[E] Restock Fizz-O-Matic (Job)', actionable: true });
+    // Only the machine that needs it.
+    expect(aim('vending_0', crate)!.prompt).toBe('Fizz-O-Matic — Power out');
+  });
+
+  it('the dealers, plinko and the bar stay open', () => {
+    for (const id of ['blackjack_seat_0', 'roulette_seat_1', 'plinko_0', 'casino_war_seat_0', 'bartender'] as const) {
+      const state = shift([]);
+      expect(aim(id, inTheDark(state)), id).toEqual(aim(id, state));
+    }
   });
 });
 

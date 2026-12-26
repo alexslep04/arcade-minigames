@@ -15,6 +15,11 @@ export function isPowerOut(state: GameState): boolean {
   return state.phase === 'shift' && state.power.outage;
 }
 
+/** A cabinet nobody can play: broken, or without power. Its panel still opens. */
+export function isCabinetOutOfOrder(state: GameState, slot: number): boolean {
+  return isPowerOut(state) || (state.cabinets.broken[slot] ?? false);
+}
+
 /** What needs mains power. The live-dealer tables, the bar and plinko do not. */
 export const DARK_ACTIONS: ReadonlySet<Action['type']> = new Set<Action['type']>([
   'PAY_MACHINE_ENTRY',

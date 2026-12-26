@@ -32,6 +32,7 @@ import {
   prizeBoxesDelivered,
   type ItemJobType,
 } from '../sim/equipment';
+import { isCabinetOutOfOrder, isPowerOut } from '../sim/power';
 import { stockroomRefusal } from '../sim/staffWing';
 import { isVendingSoldOut } from '../sim/vending';
 import { jammedClawPrompt } from '../stealthFlow';
@@ -514,6 +515,29 @@ function prizeBoxesPrompt(state: GameState, playerId: string): { prompt: string;
   return reason ? { prompt: `${prompt} — ${reason}`, actionable: false } : { prompt, actionable: true };
 }
 
+/** Whether the player holds a crate this SOLD OUT Fizz-O-Matic can take. */
+function takesCrate(state: GameState, playerId: string, machine: number): boolean {
+  return isVendingSoldOut(state, machine) && heldItem(state, playerId)?.kind === JOB_ITEM_KIND.restock_vending;
+}
+
+/**
+ * The prompt of a machine that does nothing for want of power, or null while it
+ * works. A job on it goes on in the dark: a jammed claw, or a crate for a Fizz-O-Matic.
+ * Cabinets are not here: a dark one acts as a broken one.
+ */
+export function darkMachinePrompt(state: GameState, playerId: string, id: InteractableId): string | null {
+  if (!isPowerOut(state)) return null;
+  if (isClawMachineId(id)) {
+    return isJammedClaw(state, Number(id.slice('claw_machine_'.length))) ? null : 'Prize Claw — OUT OF ORDER';
+  }
+  const vending = parseVendingId(id);
+  if (vending !== null) return takesCrate(state, playerId, vending) ? null : 'Fizz-O-Matic — Power out';
+  if (isSlotInteractableId(id)) return 'Slots (Lucky Lounge) — Power out';
+  if (id === 'money_wheel') return 'Big Money Wheel — Power out';
+  if (id === 'scratch_kiosk') return 'Lucky Scratch-Off — Power out';
+  return null;
+}
+
 function getSeatNumber(
   id: CasinoWarSeatId | MonteSeatId | BlackjackSeatId | RouletteSeatId | BaccaratSeatId | DiceSeatId,
 ): number {
@@ -772,6 +796,8 @@ export class InteractableManager {
     playerId: string,
     context?: InteractableContext,
   ): InteractableHit {
+    const dark = darkMachinePrompt(state, playerId, id);
+    if (dark !== null) return { id, prompt: dark, actionable: false };
     if (context?.takenSeats?.has(id)) {
       return { id, prompt: 'Seat Taken', actionable: false };
     }
@@ -900,7 +926,7 @@ export class InteractableManager {
         return { id, prompt: 'Fizz-O-Matic — Opens when your shift starts', actionable: false };
       }
       if (isVendingSoldOut(state, machine)) {
-        return heldItem(state, playerId)?.kind === JOB_ITEM_KIND.restock_vending
+        return takesCrate(state, playerId, machine)
           ? { id, prompt: '[E] Restock Fizz-O-Matic (Job)', actionable: true }
           : { id, prompt: 'Fizz-O-Matic — SOLD OUT', actionable: false };
       }
@@ -1034,17 +1060,17 @@ export class InteractableManager {
       const recordSuffix = slot !== null
         ? cabinetPromptSuffix(state.cabinetRecords[slot], state.dailyChallenge, resolvedMachineId)
         : '';
-      const broken = slot !== null && (state.cabinets.broken[slot] ?? false);
-      if (!broken && context?.occupiedMachines?.has(id)) {
+      const outOfOrder = slot !== null && isCabinetOutOfOrder(state, slot);
+      if (!outOfOrder && context?.occupiedMachines?.has(id)) {
         return {
           id,
           prompt: `${label} — Machine in Use${recordSuffix}`,
           actionable: false,
         };
       }
-      // V3B2: the pill is the play (a broken cabinet opens its panel on a tap);
+      // V3B2: the pill is the play (an out-of-order cabinet opens its panel on a tap);
       // the panel, job and skim lines under a cabinet's pill are `cabinetPromptLines`.
-      if (broken) {
+      if (outOfOrder) {
         const staff = state.players[playerId]?.staff;
         return { id, prompt: `OUT OF ORDER${recordSuffix}`, actionable: !!staff && canOpenPanel(staff) };
       }

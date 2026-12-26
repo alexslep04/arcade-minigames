@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { RESTROOM_AREAS } from './areas';
-import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z } from './northAnnex';
-import { RESTROOM_ANNEX_HEIGHT } from './stallLayout';
+import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, RESTROOM_ANNEX_HEIGHT } from './stallLayout';
 
 /** What every PointLight becomes in an outage, in its own slot, so no light is added or removed. */
 export const EMERGENCY_LIGHT_COLOR = 0xff2a1f;

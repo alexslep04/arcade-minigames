@@ -1,9 +1,14 @@
 /**
  * Restroom stall numbers shared by the model, colliders, nav nodes and rules,
- * and the frames of the customers' annexes. Pure data, no imports. Room
+ * the frames of the customers' annexes, and the size of the rooms behind the
+ * North wall. Pure data, no imports. Room
  * coordinates are in the West annex layout frame; `annexWorldPoint` maps them
  * into the other annexes.
  */
+
+/** The back (annex) face of the North wall, 0.5 m thick from its lobby face at z = -23. */
+export const NORTH_WALL_BACK_Z = -23.5;
+export const NORTH_ANNEX_HEIGHT = 3.2;
 
 type XZ = { x: number; z: number };
 

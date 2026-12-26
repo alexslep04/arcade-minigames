@@ -65,6 +65,13 @@ describe('cabinetPromptLines', () => {
     ]);
   });
 
+  it('in the dark every cabinet opens its panel on a tap, as a broken one does', () => {
+    const s = shift([], 'toolkit');
+    const dark: GameState = { ...s, power: { ...s.power, outage: true } };
+    expect(cabinetPromptLines(s, P, 3)).toEqual([{ text: '[Hold E] Open Panel', enabled: true }]);
+    expect(cabinetPromptLines(dark, P, 3)).toEqual([{ text: '[E] Open Panel', enabled: true }]);
+  });
+
   it('repair job + key, no toolkit', () => {
     const s = shift([['repair', 2]], 'cabinetKey');
     expect(cabinetPromptLines(s, P, 2)).toContainEqual(

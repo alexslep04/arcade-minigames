@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CLAW_MACHINE_COUNT } from '../sim/config';
 import { isJammedClaw } from '../sim/jobs';
+import { isPowerOut } from '../sim/power';
 import type { GameState } from '../sim/types';
 import type { MachineSlotInteractableId } from './interactables';
 import { keepLit } from './lighting';
@@ -9,7 +10,8 @@ import { keepLit } from './lighting';
 export const CABINET_STATUS_FLAG = 'isCabinetStatus';
 
 export interface CabinetStatusView {
-  broken: readonly boolean[];
+  /** Broken, or without power. */
+  outOfOrder: readonly boolean[];
   jobTargets: ReadonlySet<number>;
   boosted: readonly boolean[];
 }
@@ -27,7 +29,7 @@ export interface StatusLayout {
 }
 
 export const CABINET_STATUS_LAYOUT: StatusLayout = {
-  // A broken cabinet's screen shows the OUT OF ORDER card instead.
+  // An out-of-order cabinet's screen shows the OUT OF ORDER card instead.
   signText: null,
   signWidth: 0,
   signHeight: 0,
@@ -45,6 +47,13 @@ export const CLAW_STATUS_LAYOUT: StatusLayout = {
   signZ: 0.615,
   wrenchY: 2.58,
   wrenchZ: 0.3,
+};
+
+/** The claws in a power outage: this sign takes the place of JAMMED. */
+export const CLAW_OUTAGE_LAYOUT: StatusLayout = {
+  ...CLAW_STATUS_LAYOUT,
+  signText: 'OUT OF ORDER',
+  signWidth: 1.1,
 };
 
 const SIGN_PX_PER_M = 400;
@@ -132,7 +141,7 @@ export class CabinetStatusOverlays {
   private readonly slots: SlotMarkers[];
   /** Inputs of the last update; sim arrays are replaced, never mutated. */
   private seen: {
-    broken: readonly boolean[];
+    outOfOrder: readonly boolean[];
     boosted: readonly boolean[];
     targets: string;
   } | null = null;
@@ -196,15 +205,15 @@ export class CabinetStatusOverlays {
     this.seen = null;
   }
 
-  update({ broken, jobTargets, boosted }: CabinetStatusView): void {
+  update({ outOfOrder, jobTargets, boosted }: CabinetStatusView): void {
     const targets = [...jobTargets].sort((a, b) => a - b).join();
     const seen = this.seen;
-    if (seen && seen.broken === broken && seen.boosted === boosted && seen.targets === targets) {
+    if (seen && seen.outOfOrder === outOfOrder && seen.boosted === boosted && seen.targets === targets) {
       return;
     }
-    this.seen = { broken, boosted, targets };
+    this.seen = { outOfOrder, boosted, targets };
     this.slots.forEach(({ sign, wrench, sparkle }, slot) => {
-      if (sign) sign.visible = broken[slot] === true;
+      if (sign) sign.visible = outOfOrder[slot] === true;
       wrench.visible = jobTargets.has(slot);
       sparkle.visible = boosted[slot] === true;
     });
@@ -231,34 +240,44 @@ export interface CabinetStatus {
   cabinets: CabinetStatusView;
   jammedClaws: readonly boolean[];
   clawJobTargets: ReadonlySet<number>;
-  /** Broken slots: nobody may play them or be sent to them. */
+  /** The power is out, so no claw works. */
+  clawsOut: boolean;
+  /** Out-of-order slots: nobody may play them or be sent to them. */
   blockedSlots: ReadonlySet<MachineSlotInteractableId>;
 }
 
 /**
  * Derives what the world shows from the sim state. The same object comes back
- * until `cabinets` or `jobs` is replaced, so consumers can compare by identity.
+ * until `cabinets` or `jobs` is replaced or the power goes or returns, so consumers can compare by identity.
  */
 export function createCabinetStatusSelector(): (state: GameState) => CabinetStatus {
   let cabinets: GameState['cabinets'] | null = null;
   let jobs: GameState['jobs'] | null = null;
+  let clawsOut = false;
+  /** Every cabinet in an outage: one array, so a breakdown in the dark changes nothing on show. */
+  let allOut: readonly boolean[] = [];
   let status: CabinetStatus;
   return (state) => {
-    if (state.cabinets === cabinets && state.jobs === jobs) return status;
+    const outage = isPowerOut(state);
+    if (state.cabinets === cabinets && state.jobs === jobs && outage === clawsOut) return status;
     ({ cabinets, jobs } = state);
+    clawsOut = outage;
+    if (outage && allOut.length !== cabinets.broken.length) allOut = cabinets.broken.map(() => true);
+    const outOfOrder = outage ? allOut : cabinets.broken;
     const open = jobs.list.filter((j) => j.status === 'open');
     const jammedClaws = Array.from(
       { length: CLAW_MACHINE_COUNT }, (_, claw) => isJammedClaw(state, claw));
     status = {
       cabinets: {
-        broken: cabinets.broken,
+        outOfOrder,
         boosted: cabinets.boostRunsLeft.map((runs) => runs > 0),
         jobTargets: new Set(open.filter((j) => j.type === 'repair').map((j) => j.target)),
       },
       jammedClaws,
       clawJobTargets: new Set(open.filter((j) => j.type === 'unjam_claw').map((j) => j.target)),
-      blockedSlots: new Set(cabinets.broken.flatMap(
-        (broken, slot) => (broken ? [`cabinet_${slot}` as const] : []))),
+      clawsOut,
+      blockedSlots: new Set(outOfOrder.flatMap(
+        (out, slot) => (out ? [`cabinet_${slot}` as const] : []))),
     };
     return status;
   };

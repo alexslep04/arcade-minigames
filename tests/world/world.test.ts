@@ -818,7 +818,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         assignmentEpoch: 0,
         recordPlates,
         cabinetStatus,
-        brokenScreens: [],
+        outOfOrderScreens: [],
       }) as ArcadeWorld;
 
       expect(worldStub.getSlotMachineId('cabinet_0')).toBe(initial[0]);
@@ -942,7 +942,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
         assignmentEpoch: 0,
         recordPlates: new CabinetRecordPlates(initial.length),
         cabinetStatus,
-        brokenScreens: [],
+        outOfOrderScreens: [],
       }) as ArcadeWorld;
 
       const screenOf = (slot: number) => {
@@ -954,7 +954,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       };
       const showsCard = (slot: number) =>
         screenOf(slot).material.map !== screenOf(slot).userData.attractTexture;
-      const view = (broken: boolean[]) => ({ broken, jobTargets: new Set<number>(), boosted: [false, false, false] });
+      const view = (outOfOrder: boolean[]) => ({ outOfOrder, jobTargets: new Set<number>(), boosted: [false, false, false] });
 
       world.setCabinetStatus(view([false, true, false]));
       expect([0, 1, 2].map(showsCard)).toEqual([false, true, false]);

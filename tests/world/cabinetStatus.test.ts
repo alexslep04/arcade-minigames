@@ -14,7 +14,7 @@ import { createMock2dDocument, type Mock2dContext } from './mock2d';
 const NONE = [false, false, false];
 
 function view(partial: Partial<CabinetStatusView> = {}): CabinetStatusView {
-  return { broken: NONE, jobTargets: new Set(), boosted: NONE, ...partial };
+  return { outOfOrder: NONE, jobTargets: new Set(), boosted: NONE, ...partial };
 }
 
 const part = (cabinet: THREE.Object3D, name: string) =>
@@ -44,7 +44,7 @@ describe('CabinetStatusOverlays', () => {
       expect(visible(name)).toEqual(NONE);
     }
     overlays.update(view({
-      broken: [true, false, false],
+      outOfOrder: [true, false, false],
       jobTargets: new Set([1]),
       boosted: [false, false, true],
     }));
@@ -54,7 +54,7 @@ describe('CabinetStatusOverlays', () => {
 
   it('cabinets get no floating sign; claws keep JAMMED', () => {
     expect(CABINET_STATUS_LAYOUT.signText).toBeNull();
-    overlays.update(view({ broken: [true, true, true] }));
+    overlays.update(view({ outOfOrder: [true, true, true] }));
     for (const cabinet of cabinets) {
       expect(cabinet.getObjectByName('status_sign')).toBeUndefined();
       expect(cabinet.getObjectByName('status_wrench')).toBeDefined();
@@ -64,14 +64,14 @@ describe('CabinetStatusOverlays', () => {
     const claws = new CabinetStatusOverlays(2, CLAW_STATUS_LAYOUT);
     const clawGroups = [new THREE.Group(), new THREE.Group()];
     clawGroups.forEach((claw, i) => claws.attach(i, claw));
-    claws.update(view({ broken: [true, false] }));
+    claws.update(view({ outOfOrder: [true, false] }));
     expect(clawGroups.map((claw) => part(claw, 'status_sign').visible)).toEqual([true, false]);
     claws.dispose();
   });
 
   it('touches nothing on an identical repeat, even with a fresh job-target set', () => {
-    const broken = [true, false, false];
-    overlays.update({ broken, jobTargets: new Set([1]), boosted: NONE });
+    const outOfOrder = [true, false, false];
+    overlays.update({ outOfOrder, jobTargets: new Set([1]), boosted: NONE });
     let writes = 0;
     for (const cabinet of cabinets) {
       for (const child of cabinet.children) {
@@ -82,9 +82,9 @@ describe('CabinetStatusOverlays', () => {
         });
       }
     }
-    overlays.update({ broken, jobTargets: new Set([1]), boosted: NONE });
+    overlays.update({ outOfOrder, jobTargets: new Set([1]), boosted: NONE });
     expect(writes).toBe(0);
-    overlays.update({ broken, jobTargets: new Set([2]), boosted: NONE });
+    overlays.update({ outOfOrder, jobTargets: new Set([2]), boosted: NONE });
     expect(visible('status_wrench')).toEqual([false, false, true]);
   });
 
@@ -105,7 +105,7 @@ describe('CabinetStatusOverlays', () => {
     const maps = clawGroups.map((c) => part(c, 'status_sign').material.map!);
     expect(new Set(maps).size).toBe(1);
     const ctx = (maps[0].image as HTMLCanvasElement).getContext('2d') as unknown as Mock2dContext;
-    claws.update(view({ broken: [true, true, true] }));
+    claws.update(view({ outOfOrder: [true, true, true] }));
     expect(ctx.fillText).toHaveBeenCalledTimes(1);
     expect(ctx.fillText.mock.calls[0][0]).toBe('JAMMED');
     claws.dispose();
@@ -186,5 +186,34 @@ describe('createCabinetStatusSelector', () => {
     const first = select(state);
     expect(select({ ...state, tickets: 5 })).toBe(first);
     expect(select({ ...state, jobs: { ...state.jobs } })).not.toBe(first);
+  });
+
+  it('an outage puts every machine out of order, and the power gives back what was not broken', () => {
+    const select = createCabinetStatusSelector();
+    const state: GameState = { ...stateWith([job('a', 'repair', 3), job('c', 'unjam_claw', 2)]), phase: 'shift' };
+    const lit = select(state);
+    expect(lit.cabinets.outOfOrder).toBe(state.cabinets.broken);
+    expect(lit.clawsOut).toBe(false);
+
+    const cut: GameState = { ...state, power: { ...state.power, outage: true, powerCut: true } };
+    const dark = select(cut);
+    expect(dark).not.toBe(lit);
+    expect(select(cut)).toBe(dark);
+    expect(dark.clawsOut).toBe(true);
+    expect(dark.cabinets.outOfOrder).toEqual(state.cabinets.broken.map(() => true));
+    expect(dark.blockedSlots.size).toBe(48);
+    // The jobs go on: their wrenches and the jam are as they were.
+    expect(dark.cabinets.jobTargets).toEqual(new Set([3]));
+    expect(dark.jammedClaws).toEqual(lit.jammedClaws);
+    expect(dark.clawJobTargets).toEqual(new Set([2]));
+
+    // One mended and another broken in the dark: both show only once the power is back.
+    const broken = state.cabinets.broken.map((_, i) => i === 7);
+    const changed: GameState = { ...cut, cabinets: { ...cut.cabinets, broken } };
+    expect(select(changed).cabinets.outOfOrder).toBe(dark.cabinets.outOfOrder);
+    const back = select({ ...changed, power: { ...changed.power, outage: false } });
+    expect(back.cabinets.outOfOrder).toBe(broken);
+    expect([...back.blockedSlots]).toEqual(['cabinet_7']);
+    expect(back.clawsOut).toBe(false);
   });
 });

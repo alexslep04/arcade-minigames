@@ -7,6 +7,7 @@
 import type { MinigameResult } from './minigames/types';
 import { canOpenPanel, missingRequirement } from './sim/equipment';
 import { JOB_ACTION_LABELS } from './sim/jobs';
+import { isCabinetOutOfOrder } from './sim/power';
 import type { Action, GameState, JobType, MachineId, PlayerId, StaffState } from './sim/types';
 import { panelTargetFor } from './stealthFlow';
 import { parseToiletId } from './world/interactables';
@@ -36,17 +37,17 @@ function line(text: string, reason: string | null): PromptLine {
 }
 
 /**
- * The lines under a cabinet's play pill, in order: the panel (a tap opens a
- * broken cabinet's, a hold any other's), the F job, then the Hold G skim
+ * The lines under a cabinet's play pill, in order: the panel (a tap opens an
+ * out-of-order cabinet's, a hold any other's), the F job, then the Hold G skim
  * while the coin box holds cash and the player holds the Skimmer. Unavailable
  * lines carry their reason.
  */
 export function cabinetPromptLines(state: GameState, playerId: PlayerId, slot: number): PromptLine[] {
   const staff = state.players[playerId]?.staff;
   if (!staff) return [];
-  const broken = state.cabinets.broken[slot] ?? false;
+  const outOfOrder = isCabinetOutOfOrder(state, slot);
   const lines = [
-    line(`${broken ? '[E]' : '[Hold E]'} Open Panel`, canOpenPanel(staff) ? null : 'Needs the Cabinet Key, Toolkit or Skimmer'),
+    line(`${outOfOrder ? '[E]' : '[Hold E]'} Open Panel`, canOpenPanel(staff) ? null : 'Needs the Cabinet Key, Toolkit or Skimmer'),
   ];
   const job = workTargetFor(state, `cabinet_${slot}`);
   if (job?.kind === 'repair') {

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TvPortraitRenderer } from '../../src/world/arcadeTvs';
-import { AssetRegistry } from '../../src/world/assets';
 import { AREA_SPECS } from '../../src/world/doorRegistry';
+import type { InteractableManager } from '../../src/world/interactables';
 import {
   EMERGENCY_LIGHT_COLOR,
   EMERGENCY_LIGHT_SCALE,
@@ -14,30 +14,11 @@ import {
   emergencyCeilingY,
   keepLit,
 } from '../../src/world/lighting';
-import { QuotaBoard } from '../../src/world/quotaBoard';
-import { ArcadeWorld } from '../../src/world/scene';
-import { buildArcade } from './buildArcade';
+import type { ArcadeWorld } from '../../src/world/scene';
+import { buildWorld } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
 type Material = THREE.MeshBasicMaterial & THREE.MeshStandardMaterial;
-
-/** A real ArcadeWorld, lights and all, over stub physics and renderer. */
-async function buildWorld() {
-  const listeners = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
-  vi.stubGlobal('window', { ...listeners, innerWidth: 800, innerHeight: 600 });
-  Object.assign(document, listeners);
-  const { scene, physics, interactables, populated } = await buildArcade();
-  Object.assign(physics, { setPlayerPosition: vi.fn(), dispose: vi.fn() });
-  const worldClass = ArcadeWorld as unknown as {
-    buildLighting(scene: THREE.Scene): void;
-    new (...args: unknown[]): ArcadeWorld;
-  };
-  worldClass.buildLighting(scene);
-  const renderer = { dispose: vi.fn(), domElement: { parentElement: null } };
-  const world = new worldClass({}, renderer, scene, new THREE.PerspectiveCamera(), physics,
-    new AssetRegistry(), interactables, new QuotaBoard(), populated);
-  return { world, scene };
-}
 
 const materialsOf = (root: THREE.Object3D): Material[] => {
   const found = new Set<Material>();
@@ -65,10 +46,11 @@ describe('the lighting controller (V4F)', () => {
   let world: ArcadeWorld;
   let scene: THREE.Scene;
   let lighting: LightingController;
+  let interactables: InteractableManager;
 
   beforeAll(async () => {
     mock = createMock2dDocument();
-    ({ world, scene } = await buildWorld());
+    ({ world, scene, interactables } = await buildWorld());
     lighting = world.getLighting();
   });
   afterAll(() => {
@@ -220,6 +202,18 @@ describe('the lighting controller (V4F)', () => {
     expect(panels.visible).toBe(false);
     inTheDark(() => expect(panels.visible).toBe(true));
     expect(panels.visible).toBe(false);
+    // Nothing aims at them, and they block no sight, step or aim.
+    const { occluders, objects } = interactables as unknown as {
+      occluders: Set<THREE.Object3D>; objects: Map<string, THREE.Object3D>;
+    };
+    for (const registered of [...occluders, ...objects.values()]) {
+      let found = false;
+      registered.traverse((obj) => { found ||= obj === panels; });
+      expect(found, registered.name).toBe(false);
+    }
+    for (let obj: THREE.Object3D | null = panels; obj; obj = obj.parent) {
+      expect(obj.userData.interactableId).toBeUndefined();
+    }
   });
 
   it('every panel hangs just under a real ceiling, clear of everything, and is seen whole from below', () => {
@@ -320,6 +314,34 @@ describe('the lighting controller (V4F)', () => {
     expect(glow()).toEqual(broken);
     world.setJukeboxBroken(false);
     expect(glow()).toEqual(working);
+  });
+
+  it('a jukebox mended in the dark stays dark until the power is back, whichever of the two is set first', () => {
+    const jukebox = scene.getObjectByName('lounge_jukebox')!;
+    const lights = () => materialsOf(jukebox).filter((m) => isBasic(m) && !m.userData.keepLit).map((m) => m.color.getHex());
+    const plate = meshes('jukebox_out_of_order')[0];
+    const working = lights();
+    for (const lightsFirst of [true, false]) {
+      world.setJukeboxBroken(true, false);
+      world.setPowerOut(true);
+      world.setJukeboxBroken(true, true);
+      const broken = lights();
+      for (let i = 0; i < 3; i++) world.setJukeboxBroken(false, true);
+      expect(plate.visible).toBe(false);
+      expect(lights()).toEqual(broken);
+      if (lightsFirst) world.setPowerOut(false);
+      world.setJukeboxBroken(false, false);
+      world.setPowerOut(false);
+      expect(lights()).toEqual(working);
+    }
+    // One that worked when the power went only dims, like the rest of the neon.
+    world.setPowerOut(true);
+    const dimmed = lights();
+    world.setJukeboxBroken(false, true);
+    expect(lights()).toEqual(dimmed);
+    world.setPowerOut(false);
+    world.setJukeboxBroken(false, false);
+    expect(lights()).toEqual(working);
   });
 
   it('is disposed with the world, even in the dark', async () => {

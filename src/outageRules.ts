@@ -7,6 +7,9 @@ import {
   OUTAGE_POCKET_ZONE_SCALE,
 } from './sim/config';
 
+/** What E on a machine without power says. */
+export const POWER_OUT_TOAST = "The power's out.";
+
 /** How far customers and workers, and guards, see a crime. The cameras run on backup power and keep their own range. */
 export function witnessRanges(outage: boolean): { bystanderM: number; guardM: number } {
   return outage

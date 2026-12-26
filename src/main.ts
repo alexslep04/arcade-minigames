@@ -72,7 +72,7 @@ import {
   type PanelActionKind,
   type PanelTarget,
 } from './sim/jobs';
-import { isPowerOut } from './sim/power';
+import { isCabinetOutOfOrder, isPowerOut } from './sim/power';
 import { getRouletteColor } from './sim/roulette';
 import { canEnterLockedRoom, hasJobPass, isAlarmActive, type LockedRoomId } from './sim/staffWing';
 import { soldOutMachines } from './sim/vending';
@@ -179,7 +179,7 @@ import {
   type EscortWalk,
   type StealthOverlay,
 } from './stealthFlow';
-import { guardSightRange, pickpocketWitnessed, pocketZoneScale, witnessRanges } from './outageRules';
+import { POWER_OUT_TOAST, guardSightRange, pickpocketWitnessed, pocketZoneScale, witnessRanges } from './outageRules';
 import {
   REPORT_WITNESS_TOAST,
   clearReports,
@@ -209,6 +209,7 @@ import {
   isRouletteBetId,
   isRouletteSeatId,
   isScavengeSpotId,
+  darkMachinePrompt,
   isSlotInteractableId,
   isToolSpotId,
   isTrashBinId,
@@ -385,6 +386,17 @@ export function buySoda(machine: number, deps: {
   }
   deps.sound.playCoinInsert();
   deps.toast(sodaSaleToast(bought.soda), 3500);
+}
+
+/** E on a machine without power: the buzzer and why, and true. False where it works. */
+export function refuseInTheDark(state: GameState, hitId: InteractableId, deps: {
+  toast(message: string, durationMs?: number): void;
+  sound: Pick<SoundManager, 'playWrong'>;
+}): boolean {
+  if (darkMachinePrompt(state, LOCAL_PLAYER_ID, hitId) === null) return false;
+  deps.sound.playWrong();
+  deps.toast(POWER_OUT_TOAST, 2500);
+  return true;
 }
 
 /** V4 E5: what a finished safe dial does. Only an opened safe pays; a cancel is silent. */
@@ -2572,8 +2584,8 @@ async function bootstrap(): Promise<void> {
       ? hitId
       : null;
 
-    // A broken cabinet (even one that broke during the press) opens its panel on a tap.
-    if (slotId !== null && state.cabinets.broken[slotNumber(slotId)]) {
+    // An out-of-order cabinet (even one that went out during the press) opens its panel on a tap.
+    if (slotId !== null && isCabinetOutOfOrder(state, slotNumber(slotId))) {
       openCabinetPanel(slotId);
       return;
     }
@@ -2826,6 +2838,8 @@ async function bootstrap(): Promise<void> {
     // E on an armed panel action's target fills its hold (see tick).
     if (armedAction?.key === 'interact' && armedAction.hitId === hitId) return;
 
+    if (refuseInTheDark(state, hitId, { toast: (message, durationMs) => hud.showToast(message, durationMs), sound })) return;
+
     // A customer holds this casino seat: the player can never take it.
     if (seatOccupancy.takenIds().has(hitId)) return;
 
@@ -3066,8 +3080,8 @@ async function bootstrap(): Promise<void> {
     if (isMachineSlotId(hitId) || isMachineInteractableId(hitId)) {
       if (state.phase !== 'shift') return;
       if (isMachineSlotId(hitId)) {
-        // A broken cabinet cannot be played: a tap opens its panel.
-        if (state.cabinets.broken[slotNumber(hitId)]) {
+        // An out-of-order cabinet cannot be played: a tap opens its panel.
+        if (isCabinetOutOfOrder(state, slotNumber(hitId))) {
           openCabinetPanel(hitId);
           return;
         }
@@ -3576,7 +3590,7 @@ async function bootstrap(): Promise<void> {
       );
       const status = selectCabinetStatus(state);
       world.setCabinetStatus(status.cabinets);
-      world.setClawStatus(status.jammedClaws, status.clawJobTargets);
+      world.setClawStatus(status.jammedClaws, status.clawJobTargets, status.clawsOut);
       world.setJobProps(state.jobs);
       // After the customers moved, so a door one just closed behind them never swings.
       world.setOutOfOrderStalls(outOfOrder);
@@ -3584,7 +3598,7 @@ async function bootstrap(): Promise<void> {
       const inShift = state.phase === 'shift';
       const jukeboxBroken = inShift && openJobTargets(state, 'repair_jukebox').length > 0;
       world.setVendingSoldOut(inShift ? soldOutMachines(state) : NONE_SOLD_OUT);
-      world.setJukeboxBroken(jukeboxBroken);
+      world.setJukeboxBroken(jukeboxBroken, isPowerOut(state));
       world.updateScavengeSpots(dt, state, effects.glintRangeMeters);
       const localPlayer = state.players[LOCAL_PLAYER_ID];
       if (localPlayer) world.setToolSpots(localPlayer.staff, localPlayer.locker.tool);
@@ -3728,6 +3742,7 @@ async function bootstrap(): Promise<void> {
         pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
         escorted: escort !== null,
         alarm: alarmActive(),
+        outage: isPowerOut(state),
         elapsedSeconds: tvElapsed,
       }));
       world.render();

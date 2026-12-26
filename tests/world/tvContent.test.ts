@@ -10,6 +10,7 @@ import {
   buildTvCards,
   intruderAlertCard,
   knownAppearance,
+  powerOutageCard,
   selectTvCard,
   tvCardKey,
   tvFeed,
@@ -395,6 +396,31 @@ describe('tvContent wanted poster', () => {
     state.phase = 'report';
     expect(tvFeed(state, LOCAL_PLAYER_ID, { pursued: false, escorted: false, alarm: true, elapsedSeconds: 0 })
       .cards.some(c => c.kind === 'intruder')).toBe(false);
+  });
+
+  it('the TVs show TECHNICAL DIFFICULTIES in an outage; INTRUDER ALERT wins; the wanted poster waits', () => {
+    expect(powerOutageCard()).toEqual({
+      kind: 'tech_difficulties', title: 'TECHNICAL DIFFICULTIES', lines: ['POWER OUTAGE', 'PLEASE STAND BY'], accent: '#ff5c5c',
+    });
+    const state = midShift();
+    const calm = { pursued: false, escorted: false, alarm: false, elapsedSeconds: 40 };
+    const cardsOf = (more: object) => tvFeed(state, LOCAL_PLAYER_ID, { ...calm, ...more });
+    const allShow = (feed: ReturnType<typeof tvFeed>, card: TvCard) => {
+      expect(feed.cards).toHaveLength(12);
+      for (const each of feed.cards) expect(each).toEqual(card);
+      expect(feed.portrait).toBeNull();
+    };
+    allShow(cardsOf({ outage: true }), powerOutageCard());
+    allShow(cardsOf({ outage: true, alarm: true }), intruderAlertCard());
+
+    const wardrobe = wardrobeOf(state);
+    wardrobe.equipped = 'tourist_shirt';
+    wardrobe.wantedOutfitsThisShift = ['tourist_shirt'];
+    allShow(cardsOf({ outage: true, pursued: true }), powerOutageCard());
+    expect(cardsOf({ outage: false }).portrait).toBe('tourist_shirt');
+
+    state.phase = 'report';
+    expect(cardsOf({ outage: true }).cards.map(tvCardKey)).not.toContain(tvCardKey(powerOutageCard()));
   });
 
   it('defaults to the 12 arcade TV screens (V3C2: the lobby east pair is gone)', () => {

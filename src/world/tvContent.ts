@@ -230,9 +230,19 @@ export function intruderAlertCard(): TvCard {
   return { kind: 'intruder', title: 'INTRUDER ALERT', lines: ['All guards respond'], accent: '#ff2a2a' };
 }
 
+/** V4 F3: on every TV in a power outage; the TVs run on backup power. */
+export function powerOutageCard(): TvCard {
+  return {
+    kind: 'tech_difficulties',
+    title: 'TECHNICAL DIFFICULTIES',
+    lines: ['POWER OUTAGE', 'PLEASE STAND BY'],
+    accent: '#ff5c5c',
+  };
+}
+
 /**
  * Every TV's card for this frame. The intruder alert comes first, while the
- * alarm is active. While the worn outfit is wanted, guards are
+ * alarm is active, then the power outage card. While the worn outfit is wanted, guards are
  * pursuing or the player is being escorted, all TVs show the poster of the
  * known look (falling back to the worn outfit), with a BEING ESCORTED subline
  * during an escort; otherwise, and always outside the shift phase, each TV
@@ -241,12 +251,12 @@ export function intruderAlertCard(): TvCard {
 export function tvFeed(
   state: GameState,
   playerId: PlayerId,
-  ctx: { pursued: boolean; escorted: boolean; alarm: boolean; elapsedSeconds: number },
+  ctx: { pursued: boolean; escorted: boolean; alarm: boolean; outage?: boolean; elapsedSeconds: number },
   tvCount = ARCADE_TV_SCREEN_COUNT,
 ): TvFeed {
-  // Both alerts are for the shift only; the report screen goes back to normal cards.
-  if (state.phase === 'shift' && ctx.alarm) {
-    const alert = intruderAlertCard();
+  // The alerts are for the shift only; the report screen goes back to normal cards.
+  if (state.phase === 'shift' && (ctx.alarm || ctx.outage)) {
+    const alert = ctx.alarm ? intruderAlertCard() : powerOutageCard();
     return { cards: Array.from({ length: tvCount }, () => alert), portrait: null };
   }
   const wardrobe = state.phase === 'shift' ? state.players[playerId]?.wardrobe : undefined;

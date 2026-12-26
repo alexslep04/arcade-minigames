@@ -200,8 +200,9 @@ export function setCabinetScreenOutOfOrder(
   if (activeLiveScreens.has(screenMesh)) return;
   const resting = restingScreenTexture(screenMesh);
   if (mat.map !== resting) {
+    // The shader only changes with whether there is a picture: an outage swaps all 48 at once.
+    if (!mat.map !== !resting) mat.needsUpdate = true;
     mat.map = resting;
-    mat.needsUpdate = true;
   }
 }
 
