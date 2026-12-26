@@ -111,7 +111,7 @@ describe('SabotageActions (V4F)', () => {
       t.run(id, 3.1);
     }
     // E is not the key that restores the power, whatever is in hand.
-    refused(t, MAIN, 'Restore Power (Job) — Needs the Repair Kit');
+    refused(t, MAIN, 'Restore Power (Job) — Needs the Electrical Kit');
     refused(t, WIRES, 'Camera System Panel — NO SIGNAL');
     t.hold('repairKit');
     refused(t, MAIN, '[Hold F] Restore Power (Job)');

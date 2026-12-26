@@ -30,7 +30,9 @@ import {
   isJobItemInHand,
   JOB_ITEM_KIND,
   missingRequirement,
+  OVERRIDE_CARD_LABEL,
   prizeBoxesDelivered,
+  REQUIRED_TOOL,
   type GatedAction,
 } from './equipment';
 import type {
@@ -44,6 +46,7 @@ import type {
   ShiftJob,
   ShiftJobsState,
   TamperAction,
+  ToolId,
 } from './types';
 
 // Defined with the held-item rules, which need them too.
@@ -132,6 +135,12 @@ const COMPLETION_REQUIREMENTS: Partial<Record<JobType, GatedAction>> = {
   unclog_toilet: 'plunge',
   restore_power: 'restore',
 };
+
+/** The tool a job of this type is finished with, or null when it needs none. */
+export function jobTool(type: JobType): ToolId | null {
+  const action = COMPLETION_REQUIREMENTS[type];
+  return action ? REQUIRED_TOOL[action] : null;
+}
 
 function pickFrom<T>(pool: readonly T[], rng: Rng): T {
   return pool[Math.max(0, Math.min(pool.length - 1, Math.floor(rng() * pool.length)))];
@@ -275,9 +284,9 @@ export function panelEntries(
       missing('skim') ?? (box > 0 ? null : 'Coin box is empty')),
     entry('pull', `Pull tickets (${allowance})`,
       missing('pull') ?? (allowance > 0 ? null : 'Hopper limit reached')),
-    entry('boost', 'Boost payout (Override Card)',
+    entry('boost', `Boost payout (${OVERRIDE_CARD_LABEL})`,
       missing('boost') ?? (cabinets.boostRunsLeft[slot] > 0 ? 'Already boosted' : null)),
-    entry('wipe', 'Wipe record (Override Card)',
+    entry('wipe', `Wipe record (${OVERRIDE_CARD_LABEL})`,
       missing('wipe') ?? (state.cabinetRecords[slot] <= MACHINE_SCORE_PROFILES[machineId].houseRecord
         ? 'Already at the house record'
         : null)),

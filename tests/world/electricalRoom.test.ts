@@ -292,8 +292,8 @@ describe('the electrical room (V4F)', () => {
 
     // The power is out: the panel offers the job, whatever else is in hand. The cameras are on backup power.
     const dark = act(clippers, 'POWER_CUT');
-    expect(main(dark)).toEqual(['Restore Power (Job) — Needs the Repair Kit', false]);
-    expect(main(holding(dark, null))).toEqual(['Restore Power (Job) — Needs the Repair Kit', false]);
+    expect(main(dark)).toEqual(['Restore Power (Job) — Needs the Electrical Kit', false]);
+    expect(main(holding(dark, null))).toEqual(['Restore Power (Job) — Needs the Electrical Kit', false]);
     expect(main(holding(dark, 'repairKit'))).toEqual(['[Hold F] Restore Power (Job)', true]);
     expect(wires(dark)).toEqual(['[Hold E] Cut the Camera Wires', true]);
     // A worker, or the player, brought it back: not again this shift.

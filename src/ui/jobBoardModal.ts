@@ -1,4 +1,5 @@
 import { ALL_JOBS_BONUS_CENTS, ALL_JOBS_BONUS_OVERRIDE_CARDS } from '../sim/config';
+import { OVERRIDE_CARD_LABEL } from '../sim/equipment';
 import type { JobStatus } from '../sim/types';
 import type { JobBoardView } from './jobBoardModel';
 
@@ -34,7 +35,7 @@ export class JobBoardModal {
     }
     panel.append(el('p', 'job-bonus',
       `Finish all ${view.jobs.length}: +$${(ALL_JOBS_BONUS_CENTS / 100).toFixed(2)} & ` +
-      `${ALL_JOBS_BONUS_OVERRIDE_CARDS === 1 ? 'an Override Card' : `${ALL_JOBS_BONUS_OVERRIDE_CARDS} Override Cards`}` +
+      `${ALL_JOBS_BONUS_OVERRIDE_CARDS === 1 ? `a ${OVERRIDE_CARD_LABEL}` : `${ALL_JOBS_BONUS_OVERRIDE_CARDS} ${OVERRIDE_CARD_LABEL}s`}` +
       `${view.bonusAwarded ? ' ✓' : ''}`));
 
     this.cancel = () => {

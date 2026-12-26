@@ -265,6 +265,15 @@ describe('the fence window', () => {
     expect(t.sound.playWrong).not.toHaveBeenCalled();
   });
 
+  it('buying a card toasts its name', () => {
+    const t = open();
+    t.button('Buy').click();
+    t.deals()[2].click();
+    expect(t.me().staff.overrideCards).toBe(1);
+    expect(t.toast.mock.calls.map(([text]) => text))
+      .toEqual(["Technician Override Card bought. It's in your Pockets."]);
+  });
+
   it('keeps room for the most rows shown, so Close never moves up under a double click', () => {
     const t = open(shift({ cashCents: 5000 }));
     const room = () => (t.container.findOne((el) => el.attributes.role === 'tabpanel')!

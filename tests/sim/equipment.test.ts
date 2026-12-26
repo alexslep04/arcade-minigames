@@ -14,6 +14,7 @@ import {
   returnAllTools,
   TOOL_IDS,
   TOOL_LABELS,
+  TOOL_PURPOSE,
   toolsOut,
 } from '../../src/sim/equipment';
 import { panelEntries } from '../../src/sim/jobs';
@@ -73,9 +74,22 @@ describe('equipment constants', () => {
     ]);
     expect(TOOL_LABELS).toEqual({
       cabinetKey: 'Cabinet Key', toolkit: 'Toolkit', mop: 'Mop', skimmer: 'Skimmer',
-      jukeboxKey: 'Jukebox Key', plunger: 'Plunger', wireClippers: 'Wire Clippers', repairKit: 'Repair Kit',
+      jukeboxKey: 'Jukebox Key', plunger: 'Plunger', wireClippers: 'Wire Clippers', repairKit: 'Electrical Kit',
     });
     expect(MISSING_EQUIPMENT_FINE_CENTS).toBe(100);
+  });
+
+  it('says what each tool is for', () => {
+    expect(TOOL_PURPOSE).toEqual({
+      cabinetKey: 'opens panels and pulls hoppers',
+      toolkit: 'repairs cabinets, unjams claws, boosts and wipes',
+      mop: 'cleans spills',
+      skimmer: 'empties coin boxes into your pocket',
+      jukeboxKey: 'opens the jukebox for repairs',
+      plunger: 'unclogs toilets',
+      wireClippers: 'cuts wires',
+      repairKit: 'restores the power after a cut',
+    });
   });
 
   it('needs exactly one tool per action', () => {
@@ -220,7 +234,7 @@ describe('requirements', () => {
     expect(missingRequirement(holding(null), 'pull')).toBe('Needs the Cabinet Key');
     expect(missingRequirement(holding(null), 'mop')).toBe('Needs the Mop');
     expect(missingRequirement(holding(null), 'boost')).toBe('Needs the Toolkit');
-    expect(missingRequirement(holding('toolkit'), 'wipe')).toBe('Needs an Override Card');
+    expect(missingRequirement(holding('toolkit'), 'wipe')).toBe('Needs a Technician Override Card');
     expect(missingRequirement(holding('toolkit', 1), 'boost')).toBeNull();
   });
 

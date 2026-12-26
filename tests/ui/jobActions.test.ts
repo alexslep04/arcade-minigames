@@ -628,7 +628,7 @@ describe('the V4B jobs', () => {
 describe('Restore Power (V4F)', () => {
   const PANEL = 'electrical_main_panel';
   const act = (state: GameState, action: Action) => dispatch(state, action);
-  /** The power cut with a spill still to mop, and the Repair Kit (or `tool`) in hand. */
+  /** The power cut with a spill still to mop, and the Electrical Kit (or `tool`) in hand. */
   function dark(tool: ToolId = 'repairKit') {
     const t = setup([['clean_spill', 0]], 'wireClippers');
     t.state = act(t.state, { type: 'POWER_CUT', playerId: LOCAL_PLAYER_ID });
@@ -641,7 +641,7 @@ describe('Restore Power (V4F)', () => {
   };
   const press = (t: ReturnType<typeof setup>) => t.jobActions.work(workTargetFor(t.state, PANEL)!);
 
-  it('hold F 5 s with the Repair Kit at the main panel restores the power and pays 50¢, once', () => {
+  it('hold F 5 s with the Electrical Kit at the main panel restores the power and pays 50¢, once', () => {
     const t = dark();
     const before = cash(t);
     expect(workTargetFor(t.state, PANEL)).toEqual({ kind: 'restore_power', jobId: 'restore_power' });
@@ -675,11 +675,11 @@ describe('Restore Power (V4F)', () => {
     }
   });
 
-  it('without the kit: playLose and "Needs the Repair Kit"', () => {
+  it('without the kit: playLose and "Needs the Electrical Kit"', () => {
     for (const tool of ['wireClippers', 'toolkit'] as const) {
       const t = dark(tool);
       expect(press(t)).toBe(false);
-      expect(t.toasts).toEqual(['Needs the Repair Kit']);
+      expect(t.toasts).toEqual(['Needs the Electrical Kit']);
       expect(t.sound.playLose).toHaveBeenCalledTimes(1);
       frames(t, 6);
       expect(t.actions).toEqual([]);

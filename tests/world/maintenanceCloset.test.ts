@@ -243,7 +243,7 @@ describe('maintenance room (V3B2, grown in V4B)', () => {
     expect(walkGap(booth, booth, bodyBoxes(staticBoxes))).toBeGreaterThan(0.2);
   }));
 
-  it('the rack holds the toolkit, plunger, clippers and repair kit under their labels, with the mop bucket beside it', () =>
+  it('the rack holds the toolkit, plunger, clippers and electrical kit under their labels, with the mop bucket beside it', () =>
     withArcade((arcade) => {
       const { registered, scene, staticBoxes } = arcade;
       const b = MAINTENANCE_ROOM_BOUNDS;

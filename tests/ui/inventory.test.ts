@@ -4,6 +4,7 @@ import { createInitialState, dispatch } from '../../src/sim/engine';
 import { TOOL_IDS } from '../../src/sim/equipment';
 import type { GameState, ShiftJob } from '../../src/sim/types';
 import { DISGUISES } from '../../src/sim/wardrobe';
+import { buildFenceView } from '../../src/ui/fenceModel';
 import { HudView } from '../../src/ui/hud';
 import { buildInventoryView, restroomChangeHint } from '../../src/ui/inventoryModel';
 import { InventoryModal } from '../../src/ui/inventoryModal';
@@ -84,11 +85,13 @@ describe('buildInventoryView', () => {
     expect(rows(state).at(-1)).toBe('Lucky Lime Your next arcade play pays +10% tickets');
   });
 
-  it('Override Cards row only when > 0', () => {
+  it('the card count goes to Pockets, never to an items row', () => {
     const state = shiftState();
-    expect(rows(state).join('|')).not.toContain('Override Cards');
+    const cards = () => buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).pockets.overrideCards;
+    expect(cards()).toBe(0);
     state.players[LOCAL_PLAYER_ID].staff.overrideCards = 1;
-    expect(rows(state)).toContain('Override Cards ×1 For boost or wipe');
+    expect(cards()).toBe(1);
+    expect(rows(state).join('|')).not.toContain('Override');
   });
 
   it('Toolkit/Cabinet Key no longer appear in items', () => {
@@ -104,13 +107,13 @@ describe('buildInventoryView', () => {
     expect(tools(none)).toEqual([]);
     expect(TOOL_IDS.map((tool) => tools(withTool(none, LOCAL_PLAYER_ID, tool)))).toEqual([
       [{ id: 'cabinetKey', label: 'Cabinet Key', value: 'Opens panels and pulls hoppers — return to the key board' }],
-      [{ id: 'toolkit', label: 'Toolkit', value: 'Repairs and unjams — return to the maintenance room' }],
+      [{ id: 'toolkit', label: 'Toolkit', value: 'Repairs cabinets, unjams claws, boosts and wipes — return to the maintenance room' }],
       [{ id: 'mop', label: 'Mop', value: 'Cleans spills — return to the maintenance room' }],
       [{ id: 'skimmer', label: 'Skimmer', value: "Empties coin boxes into your pocket — contraband if you're caught" }],
       [{ id: 'jukeboxKey', label: 'Jukebox Key', value: 'Opens the jukebox for repairs — return to the key board' }],
       [{ id: 'plunger', label: 'Plunger', value: 'Unclogs toilets — return to the maintenance room' }],
       [{ id: 'wireClippers', label: 'Wire Clippers', value: "Cuts wires — contraband if you're caught" }],
-      [{ id: 'repairKit', label: 'Repair Kit', value: 'Heavy-duty electrical repairs — return to the maintenance room' }],
+      [{ id: 'repairKit', label: 'Electrical Kit', value: 'Restores the power after a cut — return to the maintenance room' }],
     ]);
   });
 
@@ -178,13 +181,11 @@ describe('buildInventoryView', () => {
     expect(empty(lootTickets)).toBe(false);
   });
 
-  it('shows the Override Card count only when non-zero, and never any coins', () => {
+  it('never lists any coins, with or without cards', () => {
     const state = shiftState();
-    expect(rows(state).join('|')).not.toContain('Override Cards');
+    expect(rows(state).join('|')).not.toContain('Coins');
     state.players[LOCAL_PLAYER_ID].staff.overrideCards = 2;
-    const items = rows(state);
-    expect(items).toContain('Override Cards ×2 For boost or wipe');
-    expect(items.join('|')).not.toContain('Coins');
+    expect(rows(state).join('|')).not.toContain('Coins');
   });
 
   it('lists the 4 shift jobs with their statuses', () => {
@@ -192,7 +193,7 @@ describe('buildInventoryView', () => {
     state.jobs.list = JOBS.map((job) => ({ ...job }));
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
     expect(view.jobs.map((j) => j.status)).toEqual(['done', 'open', 'done', 'open']);
-    expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — $0.50');
+    expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — $0.50 · Needs: Toolkit');
     expect(view.jobs[0].label).toContain('(cabinet 8)');
   });
 
@@ -311,7 +312,7 @@ describe('InventoryModal', () => {
     expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Open', 'Done ✓', 'Open']);
     expect(jobRows[3].textContent).toContain('Collect 3 glasses in the Token Tap and hand them to the bartender (2/3) — $0.50');
     expect(container.textContent).toContain('Toolkit');
-    expect(container.textContent).not.toContain('Override Cards');
+    expect(container.textContent).not.toContain('Override Card');
     expect(container.textContent).not.toContain('Arcade Coins');
   });
 
@@ -325,7 +326,7 @@ describe('InventoryModal', () => {
         buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
       return container.findAll(el => el.classList.contains('inventory-job')).map(r => r.children.map(c => c.textContent));
     };
-    const label = 'Restore Power: take the Repair Kit to the main power panel in the electrical room (pass included) — $0.50';
+    const label = 'Restore Power: use the main power panel in the electrical room (pass included) — $0.50 · Needs: Electrical Kit';
     expect(rows(cut)).toHaveLength(5);
     expect(rows(cut)[4]).toEqual([label, 'EXTRA']);
     const done = { ...cut, jobs: { ...cut.jobs, list: cut.jobs.list.map((j) =>
@@ -524,6 +525,48 @@ describe('Pockets (V3C)', () => {
     expect(container.ownerDocument.activeElement).toBe(buttons.at(-1));
     modal.handleEscape();
     expect(finish).toHaveBeenCalledExactlyOnceWith(null);
+  });
+});
+
+describe('the Technician Override Card (V5A)', () => {
+  /** A started shift in which Dez has sold one card for the player's $10. */
+  function boughtFromDez(cardsBefore = 0): GameState {
+    const start = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
+    const me = start.players[LOCAL_PLAYER_ID];
+    me.cashCents = 1000;
+    me.staff.overrideCards = cardsBefore;
+    const deal = buildFenceView(start, LOCAL_PLAYER_ID, false).buy.find((d) => d.key === 'card')!;
+    return dispatch(start, { ...deal.action, playerId: LOCAL_PLAYER_ID, guardSees: false });
+  }
+  function open(state: GameState) {
+    const { container } = createContainer();
+    new InventoryModal().mount(container as unknown as HTMLElement,
+      buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
+    return container;
+  }
+  const section = (container: ReturnType<typeof open>, heading: string): string =>
+    container.findAll(el => el.classList.contains('inventory-section'))
+      .find(el => el.children[0].textContent === heading)?.textContent ?? '';
+
+  it('a card bought from Dez shows in Pockets under the name he sold it by', () => {
+    const container = open(boughtFromDez());
+    expect(section(container, 'Pockets')).toContain('Technician Override Card ×1');
+    expect(section(container, 'Pockets')).toContain('Boosts a game or wipes its record; use with the Toolkit');
+    expect(section(container, 'Items')).not.toContain('Override');
+    expect(container.textContent).not.toContain('Your pockets are empty.');
+  });
+
+  it('a second card makes one row of ×2', () => {
+    const container = open(boughtFromDez(1));
+    const cards = container.findAll(el => el.classList.contains('inventory-row'))
+      .filter(el => el.textContent.includes('Override Card'));
+    expect(cards.map(el => el.children[0].textContent)).toEqual(['Technician Override Card ×2']);
+  });
+
+  it('has no row, and no Pockets of its own, without a card', () => {
+    const state = createInitialState(() => 0.5);
+    expect(buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE).pockets.overrideCards).toBe(0);
+    expect(section(open(state), 'Pockets')).toBe('');
   });
 });
 

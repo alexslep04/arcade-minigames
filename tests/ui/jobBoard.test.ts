@@ -31,7 +31,7 @@ function outageBoard(status: ShiftJob['status'] = 'open'): GameState {
 }
 
 const RESTORE_LINE =
-  'Restore Power: take the Repair Kit to the main power panel in the electrical room (pass included) — $0.50';
+  'Restore Power: use the main power panel in the electrical room (pass included) — $0.50 · Needs: Electrical Kit';
 
 describe('buildJobBoardView', () => {
   it('the board lists it apart, as EXTRA, after the four', () => {
@@ -51,8 +51,8 @@ describe('describeJob', () => {
   const names = jobNames(boardState());
 
   it('job wording uses dollars: every job type with its pay', () => {
-    expect(describeJob(job('repair', 7), names)).toBe('Repair Snake (cabinet 8) — $0.75');
-    expect(describeJob(job('unjam_claw', 1), names)).toBe('Unjam Prize Claw 2 — $0.50');
+    expect(describeJob(job('repair', 7), names)).toBe('Repair Snake (cabinet 8) — $0.75 · Needs: Toolkit');
+    expect(describeJob(job('unjam_claw', 1), names)).toBe('Unjam Prize Claw 2 — $0.50 · Needs: Toolkit');
     expect(describeJob(job('collect_glasses', 0, { progress: 2 }), names))
       .toBe('Collect 3 glasses in the Token Tap and hand them to the bartender (2/3) — $0.50');
   });
@@ -66,13 +66,13 @@ describe('describeJob', () => {
     const lines: [ShiftJob['type'], number, string][] = [
       ['take_trash', 0, 'Take the trash from the marked bin (lobby) to the garbage disposal — $0.50'],
       ['take_trash', 1, 'Take the trash from the marked bin (West Wing) to the garbage disposal — $0.50'],
-      ['repair_jukebox', 0, 'Repair the Token Tap jukebox with the Jukebox Key — $0.75'],
+      ['repair_jukebox', 0, 'Repair the Token Tap jukebox — $0.75 · Needs: Jukebox Key'],
       ['restock_vending', 0, 'Bring a crate from the maintenance fridge to the SOLD OUT Fizz-O-Matic (West Wing) — $0.50'],
       ['restock_vending', 4, 'Bring a crate from the maintenance fridge to the SOLD OUT Fizz-O-Matic (snack lounge) — $0.50'],
       ['refill_soap', 2, 'Bring a soap refill from the maintenance shelf to the empty dispenser (West restroom) — $0.50'],
       ['refill_soap', 3, 'Bring a soap refill from the maintenance shelf to the empty dispenser (South restroom) — $0.50'],
-      ['unclog_toilet', 0, 'Unclog the OUT OF ORDER toilet (West restroom, stall 1) with the plunger — $0.50'],
-      ['unclog_toilet', 7, 'Unclog the OUT OF ORDER toilet (South restroom, stall 3) with the plunger — $0.50'],
+      ['unclog_toilet', 0, 'Unclog the OUT OF ORDER toilet (West restroom, stall 1) — $0.50 · Needs: Plunger'],
+      ['unclog_toilet', 7, 'Unclog the OUT OF ORDER toilet (South restroom, stall 3) — $0.50 · Needs: Plunger'],
     ];
     for (const [type, target, line] of lines) expect(describeJob(job(type, target), names)).toBe(line);
   });
@@ -84,14 +84,14 @@ describe('describeJob', () => {
   });
 
   it('names a spill by the injected area, with the real spot areas by default', () => {
-    expect(describeJob(job('clean_spill', 0), names)).toBe('Clean a spill near the bar — $0.50');
-    expect(describeJob(job('clean_spill', 3), names)).toBe('Clean a spill near the restrooms — $0.50');
-    expect(describeJob(job('clean_spill', 6), names)).toBe('Clean a spill in the snack alcove — $0.50');
+    expect(describeJob(job('clean_spill', 0), names)).toBe('Clean a spill near the bar — $0.50 · Needs: Mop');
+    expect(describeJob(job('clean_spill', 3), names)).toBe('Clean a spill near the restrooms — $0.50 · Needs: Mop');
+    expect(describeJob(job('clean_spill', 6), names)).toBe('Clean a spill in the snack alcove — $0.50 · Needs: Mop');
     // Of the three restrooms' spills only the casino's is told apart: it is across the building.
     for (const spot of [4, 5]) expect(describeJob(job('clean_spill', spot), names)).toContain('near the restrooms');
-    expect(describeJob(job('clean_spill', 8), names)).toBe('Clean a spill by the casino restroom — $0.50');
+    expect(describeJob(job('clean_spill', 8), names)).toBe('Clean a spill by the casino restroom — $0.50 · Needs: Mop');
     expect(describeJob(job('clean_spill', 5), { ...names, spillArea: (i) => `at spot ${i}` }))
-      .toBe('Clean a spill at spot 5 — $0.50');
+      .toBe('Clean a spill at spot 5 — $0.50 · Needs: Mop');
   });
 });
 
@@ -107,12 +107,12 @@ describe('JobBoardModal', () => {
   it('lists the 4 jobs with done and open marks and the bonus line', () => {
     const { container } = mountBoard();
     expect(container.findAll((el) => el.classList.contains('job-row')).map((el) => el.textContent)).toEqual([
-      '✓Repair Snake (cabinet 8) — $0.75',
-      '✓Clean a spill near the restrooms — $0.50',
-      '•Unjam Prize Claw 2 — $0.50',
+      '✓Repair Snake (cabinet 8) — $0.75 · Needs: Toolkit',
+      '✓Clean a spill near the restrooms — $0.50 · Needs: Mop',
+      '•Unjam Prize Claw 2 — $0.50 · Needs: Toolkit',
       '•Collect 3 glasses in the Token Tap and hand them to the bartender (2/3) — $0.50',
     ]);
-    expect(container.textContent).toContain('Finish all 4: +$1.00 & an Override Card');
+    expect(container.textContent).toContain('Finish all 4: +$1.00 & a Technician Override Card');
   });
 
   it('lists the extra job under the four, which stay four', () => {

@@ -35,6 +35,7 @@ import {
   jobProtectedSlots,
   jobsDoneCount,
   jobTargetCount,
+  jobTool,
   jobTypeCap,
   openJobCount,
   openJobTargets,
@@ -59,6 +60,15 @@ const STANDARD: ShiftJob[] = [
   job(2, 'unjam_claw', 1),
   job(3, 'collect_glasses', 2),
 ];
+
+describe('jobTool', () => {
+  it('each job names the tool it needs', () => {
+    expect(JOB_TYPES.map(jobTool)).toEqual([
+      'toolkit', 'mop', 'toolkit', null, null, 'jukeboxKey', null, null, 'plunger', null,
+    ]);
+    expect(jobTool('restore_power')).toBe('repairKit');
+  });
+});
 
 /** A shift in progress with a fixed job list; repair targets start broken. */
 function shift(list: ShiftJob[] = STANDARD, overrides: Partial<GameState> = {}): GameState {
@@ -531,7 +541,7 @@ describe('panelEntries', () => {
     expect(entries.map((e) => e.legitimate)).toEqual([false, false, false, false]);
     expect(entries.map((e) => e.label)).toEqual([
       'Skim coin box ($2.00)', 'Pull tickets (48)',
-      'Boost payout (Override Card)', 'Wipe record (Override Card)',
+      'Boost payout (Technician Override Card)', 'Wipe record (Technician Override Card)',
     ]);
   });
 
@@ -539,7 +549,7 @@ describe('panelEntries', () => {
     const [, , boost, wipe] = cabinet(holding(shift(), 'toolkit'), 7);
     for (const entry of [boost, wipe]) {
       expect(entry.enabled).toBe(false);
-      expect(entry.reason).toBe('Needs an Override Card');
+      expect(entry.reason).toBe('Needs a Technician Override Card');
     }
   });
 
@@ -564,8 +574,8 @@ describe('panelEntries', () => {
         .toMatchObject({ enabled: false, reason });
     }
     const noCards = cabinet(withStaff(holding(state, 'toolkit'), { overrideCards: 0 }), 8);
-    expect(noCards[2].reason).toBe('Needs an Override Card');
-    expect(noCards[3].reason).toBe('Needs an Override Card');
+    expect(noCards[2].reason).toBe('Needs a Technician Override Card');
+    expect(noCards[3].reason).toBe('Needs a Technician Override Card');
     const raised: GameState = {
       ...state, cabinetRecords: state.cabinetRecords.map((v, i) => (i === 8 ? 95 : v)),
     };

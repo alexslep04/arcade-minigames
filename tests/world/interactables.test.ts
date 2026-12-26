@@ -200,10 +200,11 @@ describe('InteractableManager per-id reach (V3B2)', () => {
 });
 
 describe('tool spot prompts (V3B2)', () => {
-  it('toolSpotPrompt reads Take or Return with the tool label', () => {
-    expect(toolSpotPrompt('toolkit', false)).toBe('[E] Take Toolkit');
+  it('taking a tool says what it is for; returning it does not', () => {
+    expect(toolSpotPrompt('repairKit', false)).toBe('[E] Take Electrical Kit — restores the power after a cut');
+    expect(toolSpotPrompt('toolkit', false)).toBe('[E] Take Toolkit — repairs cabinets, unjams claws, boosts and wipes');
     expect(toolSpotPrompt('toolkit', true)).toBe('[E] Return Toolkit');
-    expect(toolSpotPrompt('cabinetKey', false)).toBe('[E] Take Cabinet Key');
+    expect(toolSpotPrompt('cabinetKey', false)).toBe('[E] Take Cabinet Key — opens panels and pulls hoppers');
     expect(toolSpotPrompt('skimmer', true)).toBe('[E] Return Skimmer');
   });
 
@@ -217,7 +218,7 @@ describe('tool spot prompts (V3B2)', () => {
     const mgr = new InteractableManager();
     mgr.register('tool_spot_mop', boxAtOrigin());
     const aim = (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
-    expect(aim(shift([]))).toEqual({ id: 'tool_spot_mop', prompt: '[E] Take Mop', actionable: true });
+    expect(aim(shift([]))).toEqual({ id: 'tool_spot_mop', prompt: '[E] Take Mop — cleans spills', actionable: true });
     expect(aim(shift([], 'mop'))).toEqual({ id: 'tool_spot_mop', prompt: '[E] Return Mop', actionable: true });
     expect(aim(createInitialState(() => 0.5))?.actionable).toBe(false);
   });
@@ -245,7 +246,7 @@ describe('one job item at a time (V3C)', () => {
   it('the spot of a tool in the locker says so and is not actionable', () => {
     const stored = dispatch(shift([], 'mop'), { type: 'LOCKER_STORE', playerId: P, item: { kind: 'tool' } });
     expect(spot('mop')(stored)).toEqual({ id: 'tool_spot_mop', prompt: 'In your locker', actionable: false });
-    expect(spot('toolkit')(stored)?.prompt).toBe('[E] Take Toolkit');
+    expect(spot('toolkit')(stored)?.prompt).toBe('[E] Take Toolkit — repairs cabinets, unjams claws, boosts and wipes');
   });
 
   it('a held Cabinet Key goes back with no coin rule', () => {

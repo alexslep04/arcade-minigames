@@ -1,5 +1,5 @@
 import type { DisguiseId, JobStatus } from '../sim/types';
-import { plushieRow, radioRow, type InventoryView } from './inventoryModel';
+import { overrideCardRow, plushieRow, radioRow, type InventoryView } from './inventoryModel';
 
 /** What the player picked before the Inventory closed. */
 export type InventoryChoice = { kind: 'equip'; id: DisguiseId } | { kind: 'empty'; walletId: string };
@@ -86,8 +86,8 @@ export class InventoryModal {
     };
     labelled('Tools', view.tools);
 
-    const { wallets, walletHint, keys, radios, plushies } = view.pockets;
-    if (wallets.length > 0 || keys.length > 0 || radios > 0 || plushies > 0) {
+    const { wallets, walletHint, keys, overrideCards, radios, plushies } = view.pockets;
+    if (wallets.length > 0 || keys.length > 0 || overrideCards > 0 || radios > 0 || plushies > 0) {
       const box = section('Pockets');
       for (const wallet of wallets) {
         const row = el('div', 'inventory-row');
@@ -111,6 +111,7 @@ export class InventoryModal {
         box.append(row);
       }
       const counted = [
+        ...(overrideCards > 0 ? [overrideCardRow(overrideCards)] : []),
         ...(radios > 0 ? [radioRow(radios)] : []),
         ...(plushies > 0 ? [plushieRow(plushies)] : []),
       ];

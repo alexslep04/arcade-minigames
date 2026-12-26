@@ -80,11 +80,11 @@ describe('the Restore Power job', () => {
     expect(cut.jobs).toBe(base.jobs);
   });
 
-  it('restoring needs the Repair Kit and turns the power on at once, paying 50¢', () => {
+  it('restoring needs the Electrical Kit and turns the power on at once, paying 50¢', () => {
     const cut = dark();
     for (const tool of [null, ...TOOL_IDS.filter((id) => id !== 'repairKit')]) {
       const state = holding(cut, tool);
-      expect(missingRequirement(me(state).staff, 'restore')).toBe('Needs the Repair Kit');
+      expect(missingRequirement(me(state).staff, 'restore')).toBe('Needs the Electrical Kit');
       expect(act(state, { type: 'JOB_COMPLETE', ...RESTORE }), `${tool}`).toBe(state);
     }
     const ready = holding(cut, 'repairKit');
