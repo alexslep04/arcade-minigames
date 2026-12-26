@@ -1,7 +1,7 @@
 # Pay to Work — V5 Design: Buy the Arcade
 
 **Date:** 2026-12-26
-**Status:** Draft, awaiting the user's approval
+**Status:** Approved (2026-12-26), with the user's two answers included
 **Depends on:** V4A–V4F and the bigger break room (all on main, `ddb1d0a`)
 **Series:** V5A → V5B → V5C → V5D
 
@@ -128,7 +128,7 @@ Money should feel earned, and a run should build toward something. The player st
   - everything in the locker stays whole
 - Piggy Bank still raises the share of carried cash you keep.
 - **Tickets in the locker don't count toward quota** *(my call)*. You must be carrying the quota when the shift ends. This makes the locker a decision and not only a chore.
-- **Tickets left in the locker overnight can only buy upgrades** *(my proposal; open question 1)*. Tickets stored this shift can be taken back out until it ends. Otherwise a few good games could be banked to pass several later quotas in the first minute.
+- **Saved tickets can pay any later quota** (user's choice). Take them out during that shift and carry them. They stay in the locker until you do, however many shifts pass.
 - **Between shifts**, upgrades and deed payments can use what you carry and what is in the locker. Carried is spent first *(my call: the locker can only be reached during a shift)*.
 - **Hot loot:** stored loot is safe if you're caught, like everything else in the locker. Storing cash or tickets moves the stolen part first, so a later catch doesn't take honest money in its place *(my call)*.
 - **Buttons:** store and take in small steps, everything at once, and **Store extra tickets**, which keeps exactly the quota on you.
@@ -223,7 +223,7 @@ Money should feel earned, and a run should build toward something. The player st
 
 **Known balance risk:** the new payouts are large next to the early quotas. One good Skee-Roll game (700) beats the first quota (500), and each deed payment returns to it. The quotas stay as they are for now, because the user leads balance changes.
 
-**Three-Card Monte** *(my proposal; open question 2)*. It pays 2.5 times the bet, up to $5, with no limit on rounds, and a sharp eye can follow the cup. With the locker protecting winnings, that alone could buy the arcade in about four shifts. After three wins in a shift, the dealer stops taking your bets until the next one. This is part of V5B.
+**Three-Card Monte** keeps its unlimited rounds and its current bets (user's choice: it is already hard to win).
 
 ---
 
