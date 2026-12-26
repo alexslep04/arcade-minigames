@@ -21,7 +21,7 @@ import {
   SECURITY_DOOR_INSIDE,
   SECURITY_ROOM_BOUNDS,
 } from '../../src/world/securityRoom';
-import { isInStaffArea } from '../../src/world/doorRegistry';
+import { followAreas, isInStaffArea } from '../../src/world/doorRegistry';
 import { COUCH_POSE, NpcManager } from '../../src/world/npcs';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import {
@@ -33,6 +33,7 @@ import {
 } from '../../src/world/scene';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { LOCAL_PLAYER_ID, TOTAL_ARCADE_CABINET_SLOTS } from '../../src/sim/config';
+import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
 const assets = { instantiate: async () => new THREE.Group() } as unknown as AssetRegistry;
@@ -1678,4 +1679,278 @@ it('V4D: without a crowd guards move exactly as before', async () => {
     expect(g.z).toBeCloseTo(end[i][2], 5);
   });
   guards.dispose();
+});
+
+describe('V4D guards follow up on the last known position (Task 7)', () => {
+  const HIDDEN = eye(1000, 1000);
+  const DT = 1 / 32;
+  const openGraph = [{ x: 0, z: 0, neighbors: [1] }, { x: 0, z: 40, neighbors: [0] }];
+
+  it('a guard who loses a running player goes 2 m past where he last saw him', async () => {
+    const { guards, guard } = await setupGraph(openGraph);
+    parkOthers(guards);
+    let z = 10;
+    for (let i = 0; i < 10; i++) guards.update(.05, eye(z += 3 * .05), true);
+    expect(guard.mode).toBe('pursuing');
+    const goal = z + 2;
+    let spun = 0;
+    let arrived = false;
+    for (let i = 0; i < 400 && guard.mode !== 'patrolling'; i++) {
+      guards.update(.05, HIDDEN, true);
+      if (Math.abs(guard.z - goal) < 1e-6 && guard.mode === 'investigating') {
+        if (arrived) spun += .05;
+        arrived = true;
+      }
+      expect(guard.z).toBeLessThan(goal + 1e-6);
+    }
+    expect(arrived).toBe(true);
+    expect(spun).toBeCloseTo(3, 0);
+    expect(guard.mode).toBe('patrolling');
+  });
+
+  it('a crowd that has moved his body aside does not bend the heading he remembers', async () => {
+    const { guards, guard } = await setupGraph(openGraph);
+    parkOthers(guards);
+    for (let i = 0; i < 10; i++) {
+      Object.assign(guard.steer, { ox: i % 2 ? .6 : -.6 });
+      guards.update(.05, eye(10 + i * .15), true);
+    }
+    guards.update(.05, HIDDEN, true);
+    expect(guard.lastKnownPlayerPos!.x).toBeCloseTo(0, 6);
+    expect(guard.lastKnownPlayerPos!.z).toBeCloseTo(13.35, 6);
+  });
+
+  it('alert with a heading uses the same goal rule', async () => {
+    const { guards, guard, world } = await setup();
+    guards.alert({ x: 5, z: 5 }, { x: 1, z: 0 });
+    for (const g of guards.getAgents()) {
+      expect(g.mode).toBe('investigating');
+      expect(g.lastKnownPlayerPos).toEqual({ x: 7, z: 5 });
+    }
+    guards.alert({ x: 5, z: 5 });
+    expect(guard.lastKnownPlayerPos).toEqual({ x: 5, z: 5 });
+    // A wall 1.6 m on shortens the lead.
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(.1, 4, 20));
+    wall.position.set(6.6, 2, 5);
+    world.registerOccluder(wall);
+    guards.alert({ x: 5, z: 5 }, { x: 1, z: 0 });
+    expect(guard.lastKnownPlayerPos).toEqual({ x: 6, z: 5 });
+    // Into an area: its first point.
+    guards.setSearchAreas([{ id: 'west_restroom', bounds: [{ minX: 4, maxX: 6, minZ: 4, maxZ: 6 }], doorways: [],
+      points: [{ x: 4.5, z: 5, yaw: 1 }] }]);
+    guards.alert({ x: 5, z: 5 }, { x: 1, z: 0 });
+    expect(guard.lastKnownPlayerPos).toMatchObject({ x: 4.5, z: 5 });
+  });
+
+  it('a pursuer told of a spot leads from it once, and forgets it when he sees the player again', async () => {
+    const { guards, guard } = await setupGraph(openGraph);
+    parkOthers(guards);
+    guards.update(.05, eye(10), true);
+    guards.alert({ x: 0, z: 12 }, { x: 0, z: 1 });
+    expect(guard.mode).toBe('pursuing');
+    guards.update(.05, HIDDEN, true);
+    expect(guard.lastKnownPlayerPos).toEqual({ x: 0, z: 14 });
+    // Standing still in sight for longer than the trail.
+    for (let i = 0; i < 12; i++) guards.update(.05, eye(14), true);
+    guards.alert({ x: 0, z: 12 }, { x: 0, z: 1 });
+    guards.update(.05, eye(14), true);
+    guards.update(.05, HIDDEN, true);
+    expect(guard.lastKnownPlayerPos).toEqual({ x: 0, z: 14 });
+  });
+
+  it('investigateAt sends the two nearest free guards and skips the pursuer, the escort, the monitor and the tail', async () => {
+    const line = Array.from({ length: 9 }, (_, i) => ({ x: i * 10, z: 0, neighbors: [i - 1, i + 1].filter(j => j >= 0 && j < 9) }));
+    const { guards } = await setupGraph(line);
+    guards.reset(5, { tail: true });
+    const all = guards.getAgents() as unknown as { id: string; mode: string; x: number; z: number }[];
+    const place = (modes: string[]) => all.forEach((g, i) => Object.assign(g,
+      { x: (i + 1) * 5, z: 0, mode: modes[i], lastKnownPlayerPos: null, path: [], pathGoal: null }));
+    place(['pursuing', 'escorting', 'monitoring', 'patrolling', 'patrolling', 'tailing']);
+    // The tail stands nearest of all.
+    Object.assign(all[5], { x: 1 });
+    expect(guards.investigateAt({ x: 0, z: 0 }, 2)).toEqual(['guard_3', 'guard_4']);
+    expect(all.map(g => g.mode))
+      .toEqual(['pursuing', 'escorting', 'monitoring', 'investigating', 'investigating', 'tailing']);
+    // One already looking into something, or on his way to the desk, is free.
+    place(['patrolling', 'visiting', 'investigating', 'patrolling', 'patrolling', 'tailing']);
+    expect(guards.investigateAt({ x: 11, z: 0 }, 2, { x: 1, z: 0 })).toEqual(['guard_1', 'guard_2']);
+    expect(guards.getAgents()[1].lastKnownPlayerPos).toEqual({ x: 13, z: 0 });
+    // Ties go by id; fewer free guards than asked for is fine.
+    place(['patrolling', 'patrolling', 'pursuing', 'pursuing', 'pursuing', 'tailing']);
+    Object.assign(all[0], { x: 5 });
+    Object.assign(all[1], { x: -5 });
+    expect(guards.investigateAt({ x: 0, z: 0 }, 1)).toEqual(['guard_0']);
+    expect(guards.investigateAt({ x: 0, z: 0 }, 5)).toEqual(['guard_0', 'guard_1']);
+    expect(guards.investigateAt({ x: 0, z: 0 }, 0)).toEqual([]);
+  });
+
+  it('a desk visit cut short by investigateAt frees the desk for the next visit', async () => {
+    const { guards } = await setup();
+    guards.setSecurityDesk({ x: 3, z: 25, yaw: 0 });
+    let visitor;
+    for (let t = 0; t < 60 && !visitor; t += .1) {
+      guards.update(.1, eye(-50), false);
+      visitor = guards.getAgents().find(g => g.mode === 'visiting');
+    }
+    expect(guards.investigateAt(visitor!, 1)).toEqual([visitor!.id]);
+    expect(visitor!.mode).toBe('investigating');
+    for (let t = 0; t < 15; t += .1) guards.update(.1, eye(-50), false);
+    expect(guards.getAgents().some(g => g.mode === 'visiting' || g.mode === 'monitoring')).toBe(false);
+    for (let t = 0; t < 40 && !guards.isMonitoring(); t += .1) guards.update(.1, eye(-50), false);
+    expect(guards.isMonitoring()).toBe(true);
+  });
+
+  /** An area of three points in the open, and a guard sent into it. */
+  async function openArea(points = [
+    { x: 0, z: 10, yaw: 1 }, { x: 2, z: 10, yaw: 2 }, { x: 4, z: 10, yaw: 3 },
+  ]) {
+    const made = await setupGraph(openGraph);
+    parkOthers(made.guards);
+    made.guards.setSearchAreas([{ id: 'west_restroom', bounds: [{ minX: -1, maxX: 5, minZ: 9, maxZ: 12 }], doorways: [], points }]);
+    made.guards.investigateAt({ x: 1, z: 11 }, 1);
+    return made;
+  }
+
+  it('an area search stands 1.5 s at each point in turn, for 6 s in all', async () => {
+    const { guards, guard } = await openArea();
+    const looks: { yaw: number; seconds: number }[] = [];
+    let total = 0;
+    for (let i = 0; i < 1000 && guard.mode === 'investigating'; i++) {
+      const { x, z } = guard;
+      guards.update(DT, HIDDEN, false);
+      if (guard.mode !== 'investigating') break;
+      if (total || guard.z === 10) total += DT;
+      if (guard.x !== x || guard.z !== z) continue;
+      const look = looks[looks.length - 1];
+      if (look?.yaw === guard.yaw) look.seconds += DT;
+      else looks.push({ yaw: guard.yaw, seconds: DT });
+    }
+    expect(total).toBeCloseTo(6, 0);
+    expect(looks.map(l => l.yaw)).toEqual([1, 2, 3, 1]);
+    for (const { seconds } of looks.slice(0, 3)) expect(Math.abs(seconds - 1.5)).toBeLessThan(.1);
+    expect(guard.mode).toBe('patrolling');
+  });
+
+  it('a wanted player in sight ends an area search at once', async () => {
+    const { guards, guard } = await openArea();
+    for (let i = 0; i < 80; i++) guards.update(DT, HIDDEN, false);
+    expect(guard.searchRemaining).toBeLessThan(6);
+    guards.update(DT, new THREE.Vector3(guard.x + Math.sin(guard.yaw) * 5, 1.65, guard.z + Math.cos(guard.yaw) * 5), true);
+    expect(guard.mode).toBe('pursuing');
+    expect(guard.areaSearch).toBeNull();
+  });
+
+  describe('in the real arcade', () => {
+    const LONG = 120_000;
+    const westRestroom = followAreas().find(a => a.id === 'west_restroom')!;
+
+    /** One guard at `start`, the real doors and the follow areas. The others are far away. */
+    async function arcade(start: { x: number; z: number }) {
+      const mockDoc = createMock2dDocument();
+      const { interactables, world } = await buildArcade();
+      mockDoc.restore();
+      const state = createInitialState(() => .5);
+      const opened: DoorInteractableId[] = [];
+      const nodes = createGuardNavigationGraph();
+      const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes, interactables, vi.fn(), undefined, {
+        canOpen: isGuardOpenableDoor,
+        isOpen: id => world.isDoorOpen(id),
+        open: id => { opened.push(id); world.openDoorForGuard(id); },
+      }, () => .37);
+      guards.setSearchAreas(followAreas());
+      parkOthers(guards);
+      const guard = guards.getAgents()[0];
+      Object.assign(guard, start);
+      const step = (player: THREE.Vector3, wanted: boolean, holders: { x: number; z: number }[] = []) => {
+        const from = { x: guard.x, z: guard.z };
+        guards.update(DT, player, wanted);
+        // Whatever he does, he walks where a body fits.
+        expect(interactables.canWalk(from, guard), `${guard.x}, ${guard.z}`).toBe(true);
+        world.updateOuterDoorTraffic([], { x: 0, z: 0 }, [...guards.getAgents(), ...holders], DT);
+        world.update(DT, state);
+      };
+      /** Searches until he patrols again: what he looked at, and for how long from the first point on. */
+      const search = (points: readonly { x: number; z: number; yaw: number }[], holders: { x: number; z: number }[] = []) => {
+        const looked: number[] = [];
+        let seconds = 0;
+        for (let i = 0; i < 30 / DT && guard.mode === 'investigating'; i++) {
+          const { x, z } = guard;
+          step(HIDDEN, true, holders);
+const at = points.findIndex(p => Math.hypot(p.x - guard.x, p.z - guard.z) < 1e-6);
+          if (at >= 0 || seconds) seconds += DT;
+          expect(world.getPlayerStallState(guard).insideStall).toBe(false);
+          if (at < 0 || x !== guard.x || z !== guard.z || guard.mode !== 'investigating') continue;
+          if (looked[looked.length - 1] !== at) looked.push(at);
+          if (guard.lastKnownPlayerPos === points[at]) expect(guard.yaw).toBe(points[at].yaw);
+        }
+        return { looked, seconds };
+      };
+      return { guards, guard, world, interactables, opened, step, search, nodes };
+    }
+
+    it('follows into the restroom, never into a stall', async () => {
+      const { guard, opened, step, search } = await arcade({ x: -25, z: -10.5 });
+      Object.assign(guard, { yaw: -Math.PI / 2 });
+      // Seen running -X up to the door, then hidden in a closed stall.
+      for (let i = 0; i < 16; i++) step(new THREE.Vector3(-30.4 + (15 - i) * .1, 1.65, -10.5), true);
+      expect(guard.mode).toBe('pursuing');
+      step(HIDDEN, true);
+      expect(guard.lastKnownPlayerPos).toMatchObject({ x: -32.2, z: -10.5 });
+      const { looked, seconds } = search(westRestroom.points);
+      expect(looked.slice(0, 3).sort()).toEqual([0, 1, 2]);
+      expect(looked[0]).toBe(0);
+      expect(Math.abs(seconds - 6)).toBeLessThanOrEqual(.2);
+      expect(guard.mode).toBe('patrolling');
+      expect(new Set(opened)).toEqual(new Set(['restroom_door']));
+    }, LONG);
+
+    it.each([
+      ['maintenance_room', { x: -7.2, z: -19 }, { x: -7.2, z: -22 }, { x: 0, z: -1 }, 'closet_door'],
+      ['employee_restroom', { x: -12.65, z: -24.6 }, { x: -13.2, z: -25.8 }, { x: -1, z: 0 }, 'employee_restroom_door'],
+    ] as const)('follows into the %s and comes out again', async (id, start, seen, heading, door) => {
+      const { guards, guard, opened, step, search } = await arcade(start);
+      const { points } = followAreas().find(a => a.id === id)!;
+      expect(guards.investigateAt(seen, 1, heading)).toEqual([guard.id]);
+      expect(guard.lastKnownPlayerPos).toMatchObject({ x: points[0].x, z: points[0].z });
+      const { looked, seconds } = search(points);
+      // Every point, the one behind the open leaf too.
+      expect(new Set(looked).size).toBe(points.length);
+      expect(Math.abs(seconds - 6)).toBeLessThanOrEqual(.2);
+      expect(opened).toContain(door);
+      expect(opened.some(d => d.includes('stall'))).toBe(false);
+      let out = false;
+      for (let i = 0; i < 20 / DT && !out; i++) {
+        step(HIDDEN, true);
+        out = guard.z > -22;
+      }
+      expect(out).toBe(true);
+    }, LONG);
+
+    it('with the maintenance door held open he sees the far corner round the leaf, and gets back out', async () => {
+      const { guards, guard, step, search } = await arcade({ x: -7.2, z: -19 });
+      const holders = [{ x: -7.2, z: -22.6 }];
+      const { points } = followAreas().find(a => a.id === 'maintenance_room')!;
+      guards.investigateAt({ x: -7.2, z: -24.5 }, 1);
+      expect(search(points, holders).looked).toEqual([0, 2, 1, 2]);
+      // Left in the corner no nav node can see, he still finds his way.
+      Object.assign(guard, { x: points[1].x, z: points[1].z });
+      let out = false;
+      for (let i = 0; i < 20 / DT && !out; i++) {
+        step(HIDDEN, true, holders);
+        out = guard.z > -22;
+      }
+      expect(out).toBe(true);
+    }, LONG);
+
+    it('does not follow into the security room', async () => {
+      const { guards, guard, opened, step } = await arcade({ x: 6, z: -17.5 });
+      guards.investigateAt({ x: 12.2, z: -17.5 }, 1, { x: 1, z: 0 });
+      for (let i = 0; i < 20 / DT && guard.mode === 'investigating'; i++) {
+        step(HIDDEN, true);
+        expect(isInSecurityRoom(guard)).toBe(false);
+      }
+      expect(guard.mode).toBe('patrolling');
+      expect(opened).not.toContain('security_door');
+    }, LONG);
+  });
 });

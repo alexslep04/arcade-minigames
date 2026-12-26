@@ -213,6 +213,8 @@ import {
 } from './world/interactables';
 import type { CrowdBody, CrowdContext } from './world/crowd';
 import { NpcManager, type NpcCasinoContext, type NpcRestroomContext } from './world/npcs';
+import { followAreas } from './world/doorRegistry';
+import { CAMERA_REPORT_GUARDS, CameraSightingClock, cameraReportDue } from './world/guardSearch';
 import type { People } from './world/people';
 import { SeatOccupancy } from './world/casinoSeats';
 import { JUKEBOX_SPOT } from './world/jobSpots';
@@ -763,6 +765,7 @@ async function bootstrap(): Promise<void> {
   const selectCabinetStatus = createCabinetStatusSelector();
   let guards: SecurityGuardManager | null = null;
   let people: People | null = null;
+  const cameraClock = new CameraSightingClock();
   /** The people who never stop the player, refilled each frame. */
   const nonSolid = new Set<string>();
   // Customer stall use: which stalls NPCs have reserved or locked, and the player's stall.
@@ -1185,7 +1188,7 @@ async function bootstrap(): Promise<void> {
     if (state === before) return;
     const outcome = pickpocketOutcome(percent, witnessed);
     if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
-    if (outcome.alertGuards) guards?.alert(eye);
+    if (outcome.alertGuards) alertGuards(eye);
     if (outcome.busted) {
       npcManager?.turnToward(npcId, eye);
       hud.showToast('BUSTED! "HEY! THIEF!" Your outfit is now Wanted by Security.', 4500);
@@ -1254,7 +1257,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
     if (outcome.alertGuards) {
-      guards?.alert(eye);
+      alertGuards(eye);
       // The overlay's coin sound has just started; the sting follows it.
       sound.playLose(0.15);
     }
@@ -1306,7 +1309,7 @@ async function bootstrap(): Promise<void> {
       securitySees: () => securitySees(eye),
     })) return;
     applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
-    guards?.alert(eye);
+    alertGuards(eye);
     sound.playLose();
     hud.showToast(TRESPASS_TOAST, 4000);
   };
@@ -1332,7 +1335,7 @@ async function bootstrap(): Promise<void> {
     if (!alarm || !live) return;
     const eye = world.getCamera().position.clone();
     applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
-    guards?.alert(eye);
+    alertGuards(eye);
     sound.playLose();
     hud.showToast(SECURITY_DOOR_ALARM_TOAST, 4000);
   };
@@ -1353,9 +1356,18 @@ async function bootstrap(): Promise<void> {
     npcManager?.resetSteering();
   };
 
+  /** Somebody saw the player do it, at `at`: the guards come, and look on the way they were going. */
+  const alertGuards = (at: Vector3): void => guards?.alert(at, world?.getPlayerHeading() ?? null);
+
+  /** A live camera sees the wanted player: the two nearest free guards go to look. */
+  const reportCameraSighting = (eye: Vector3): void => {
+    guards?.investigateAt(eye, CAMERA_REPORT_GUARDS, world?.getPlayerHeading() ?? null);
+  };
+
   /** The tail follows a penalised player for the whole shift (V3C2 §3.4). */
   const resetGuards = (): void => {
     guards?.reset(state.shift, { tail: state.players[LOCAL_PLAYER_ID]?.penalty.activeThisShift ?? false });
+    cameraClock.reset();
   };
 
   /**
@@ -1382,7 +1394,7 @@ async function bootstrap(): Promise<void> {
     applyAction({ type: 'EQUIP_DISGUISE', playerId: LOCAL_PLAYER_ID, disguiseId });
     if (state.players[LOCAL_PLAYER_ID]?.wardrobe.equipped !== disguiseId) return;
     if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
-    if (outcome.alertGuards) guards?.alert(eye);
+    if (outcome.alertGuards) alertGuards(eye);
     if (witnessId) npcManager?.turnToward(witnessId, eye);
     const name = `${DISGUISES[disguiseId].icon} ${DISGUISES[disguiseId].name}`;
     if (outcome.seenBy === 'security') {
@@ -1504,7 +1516,7 @@ async function bootstrap(): Promise<void> {
     sound,
     securitySees: () => !!world && securitySees(world.getCamera().position),
     alertGuards: () => {
-      if (world) guards?.alert(world.getCamera().position);
+      if (world) alertGuards(world.getCamera().position);
     },
   });
 
@@ -1704,7 +1716,7 @@ async function bootstrap(): Promise<void> {
       startReporter(witnessId, eye);
     const outcome = tamperOutcome(legitimate, guardSees || (witnessId !== null && !reported));
     if (outcome.markWanted) applyAction({ type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
-    if (outcome.alertGuards) guards?.alert(eye);
+    if (outcome.alertGuards) alertGuards(eye);
     if (outcome.markWanted && witnessId) npcManager?.turnToward(witnessId, eye);
     const warning = outcome.toast ?? (reported ? REPORT_WITNESS_TOAST : null);
     if (warning) {
@@ -2294,6 +2306,7 @@ async function bootstrap(): Promise<void> {
     },
   );
   guards.setSecurityDesk(SECURITY_DESK_SEAT);
+  guards.setSearchAreas(followAreas());
   resetGuards();
   people = world.createPeople();
   window.addEventListener('pagehide', () => {
@@ -3421,6 +3434,11 @@ async function bootstrap(): Promise<void> {
       // A catch opens the shakedown and leaves walking mode, closing the overlay first.
       const live = guardsLive();
       if (guards && live) {
+        if (cameraReportDue(cameraClock, dt, {
+          wanted: isOutfitWanted(),
+          escorted: escort !== null,
+          camerasSee: () => world!.securityCamerasSee(eye),
+        })) reportCameraSighting(eye);
         guards.update(dt, eye, isOutfitWanted(), crowd);
       }
       // The alarm first: it marks the outfit wanted, so a trespass sighting adds nothing.

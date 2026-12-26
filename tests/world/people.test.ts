@@ -1211,3 +1211,77 @@ describe('guards in the crowd', () => {
     expect(people.isSolid(guard.id)).toBe(true);
   });
 });
+
+describe('searching guards in the crowd', () => {
+  const POINTS = [{ x: 0, z: 5, yaw: 1 }, { x: 3, z: 5, yaw: 2 }];
+  const AWAY = { x: 1000, y: 1.65, z: 1000 } as THREE.Vector3;
+
+  /** A guard sent into a room of two points, the first of them in its own doorway. */
+  async function searcher(chokepoints: readonly Chokepoint[] = [{ id: 'door', x: 0, z: 5 }]) {
+    const guards = await SecurityGuardManager.create(new THREE.Scene(), new AssetRegistry(),
+      [{ x: 0, z: 0, neighbors: [1] }, { x: 0, z: 10, neighbors: [0] }], new InteractableManager(), vi.fn(),
+      undefined, undefined, () => 0);
+    guards.getAgents().slice(1).forEach((g, i) => Object.assign(g, { x: 200 + i * 10, z: 200 }));
+    guards.setSearchAreas([{ id: 'west_restroom', bounds: [{ minX: -1, maxX: 4, minZ: 4, maxZ: 6 }], doorways: [], points: POINTS }]);
+    guards.investigateAt(POINTS[0], 1);
+    const { physics } = stubPhysics();
+    const people = new People(physics, openFloor(), chokepoints);
+    const [guard] = guards.getAgents();
+    const tick = ({ player = { x: -50, z: -50 }, others = [], order = false }:
+      { player?: XZ; others?: CrowdBody[]; order?: boolean } = {}) => {
+      const frame = people.beginFrame(DT, [...others, ...guards.getBodies(true)], player, null);
+      const ctx = order ? { ...frame, stepAside: new Map([[guard.id, { x: 0, z: 1 }]]) } : frame;
+      guards.update(DT, AWAY, false, ctx);
+      return ctx;
+    };
+    return { guards, guard, tick };
+  }
+
+  it('standing at a point in a doorway, he keeps nobody waiting for a turn', async () => {
+    const { guards, guard, tick } = await searcher();
+    for (let i = 0; i < 100 && guard.searchRemaining === 6; i++) tick();
+    expect(guard).toMatchObject({ x: 0, z: 5 });
+    expect(guards.getBodies(true)[0].heading).toBeNull();
+    const others = [body('c', 0, 6.4, { heading: { x: 0, z: -1 } })];
+    for (let i = 0; i < frames(1); i++) {
+      expect(tick({ others }).waiting.size).toBe(0);
+      expect(guard.yaw).toBe(1);
+    }
+  });
+
+  it('held on the way to the next point, he still leaves after 6 s, and no look counts there', async () => {
+    const { guard, tick } = await searcher([]);
+    for (let i = 0; i < 100 && guard.lastKnownPlayerPos !== POINTS[1]; i++) tick();
+    // Somebody stands in his way for good.
+    let left = 0;
+    for (let i = 0; i < frames(10) && guard.mode === 'investigating'; i++) {
+      tick({ player: { x: 1.2, z: 5 } });
+      left += DT;
+      if (guard.mode === 'investigating') expect(guard.areaSearch!.look).toBe(0);
+    }
+    expect(guard.x).toBeLessThan(1.2);
+    expect(guard.mode).toBe('patrolling');
+    expect(left).toBeCloseTo(4.5, 0);
+  });
+
+  it('told to step aside at a point, he looks on and goes on in time', async () => {
+    const { guard, tick } = await searcher([]);
+    for (let i = 0; i < 100 && guard.searchRemaining === 6; i++) tick();
+    tick({ order: true });
+    expect(guard.steer.asideLeft).toBeGreaterThan(0);
+    for (let i = 0; i < frames(1.2); i++) {
+      tick();
+      expect(guard).toMatchObject({ x: 0, z: 5, yaw: 1 });
+    }
+    for (let i = 0; i < frames(1.6); i++) tick();
+    expect(guard).toMatchObject({ x: 3, z: 5, yaw: 2 });
+  });
+
+  it('a paused frame moves no search clock', async () => {
+    const { guards, guard, tick } = await searcher([]);
+    for (let i = 0; i < 100 && guard.searchRemaining === 6; i++) tick();
+    const { searchRemaining } = guard;
+    for (let i = 0; i < 100; i++) guards.update(0, AWAY, false);
+    expect(guard.searchRemaining).toBe(searchRemaining);
+  });
+});

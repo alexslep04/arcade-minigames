@@ -12,7 +12,17 @@ import {
   type SteerState,
   type XZ,
 } from './crowd';
-import { isInStaffArea } from './doorRegistry';
+import { areaAt, isInStaffArea, type SearchArea, type SearchPoint } from './doorRegistry';
+import {
+  AREA_POINT_LOOK_SECONDS,
+  GUARD_AREA_SEARCH_SECONDS,
+  GUARD_SEARCH_SECONDS,
+  SIGHT_TRAIL_SECONDS,
+  followThrough,
+  headingFromTrail,
+  projectLastKnown,
+  type Sighting,
+} from './guardSearch';
 import { GuardVisitSchedule } from './guardVisits';
 import type { DoorInteractableId, InteractableManager } from './interactables';
 import { SECURITY_DOOR_FRONT, isInSecurityRoom } from './securityRoom';
@@ -73,6 +83,19 @@ export interface GuardDoorControl {
 /** Where a guard sits at the security room desk, facing the monitors. */
 export interface SecurityDesk { x: number; z: number; yaw: number }
 
+/** A guard's round of an area's search points. */
+interface AreaSearch {
+  points: readonly SearchPoint[];
+  /** The point he is walking to or standing at. */
+  at: number;
+  /** The points he has looked from this round. */
+  done: Set<number>;
+  /** Seconds he has stood at this one. */
+  look: number;
+  /** He has reached a point, so the search's own clock runs. */
+  begun: boolean;
+}
+
 interface Guard extends WaypointXZ {
   id: string;
   /** This guard's mesh, rig and walk phase. */
@@ -84,9 +107,16 @@ interface Guard extends WaypointXZ {
    * `tailing`: the penalty shift's extra guard, following the player.
    */
   mode: 'patrolling' | 'pursuing' | 'investigating' | 'escorting' | 'visiting' | 'monitoring' | 'tailing';
+  /** Where he is going after the player; in an area search, the point he is at or walking to. */
   lastKnownPlayerPos: WaypointXZ | null;
+  /** Where he himself saw the wanted player over the last 0.5 s. */
+  trail: Sighting[];
+  /** Pursuing: a report since his last sighting moved `lastKnownPlayerPos`, with this heading. */
+  told: { heading: XZ | null } | null;
+  areaSearch: AreaSearch | null;
   path: WaypointXZ[];
   pathGoal: WaypointXZ | null;
+  /** Seconds of search left once he is there. */
   searchRemaining: number;
   retry: number;
   /** Seconds spent standing at a door in the way. */
@@ -121,6 +151,12 @@ function isSecurityRoomNode(node: WaypointXZ) {
 /** Pursuit and investigation: the modes that answer a sighting or a report. */
 const isHunting = (g: Guard) => g.mode === 'pursuing' || g.mode === 'investigating';
 
+/** Modes `investigateAt` may call on. */
+const isFree = (g: Guard) => g.mode === 'patrolling' || g.mode === 'investigating' || g.mode === 'visiting';
+
+/** He stands on the point, not just near it. */
+const isAt = (g: Guard, point: WaypointXZ) => distance(g, point) < 1e-3;
+
 export class SecurityGuardManager {
   private guards: Guard[] = [];
   private caught = false;
@@ -129,6 +165,9 @@ export class SecurityGuardManager {
   private escortId: string | null = null;
   /** pathDistance's graph distances from its last `from`; dropped every update and reset. */
   private distanceCache: { x: number; z: number; dist: number[] } | null = null;
+  /** Seconds the guards have been running, for their sight trails. */
+  private clock = 0;
+  private searchAreas: readonly SearchArea[] = [];
   private readonly rigs: CharacterRig[];
   private readonly phases: number[];
   private desk: SecurityDesk | null = null;
@@ -204,7 +243,8 @@ export class SecurityGuardManager {
       const { x, z } = pick ?? walkable[0] ?? candidates[0] ?? { x: 0, z: 0 };
       this.guards.push({ id: tail ? TAIL_GUARD_ID : 'guard_' + i, slot: i, x, z, yaw: 0,
         mode: tail ? 'tailing' : 'patrolling',
-        lastKnownPlayerPos: null, path: [], pathGoal: null, searchRemaining: 0, retry: 0,
+        lastKnownPlayerPos: null, trail: [], told: null, areaSearch: null,
+        path: [], pathGoal: null, searchRemaining: 0, retry: 0,
         doorWait: 0, doorsOpened: new Map(), doorFirstOpen: null, doorsAvoided: new Map(), closing: false, moving: false,
         steer: createSteerState(x, z) });
       this.phases[i] = 0;
@@ -279,6 +319,11 @@ export class SecurityGuardManager {
   setSecurityDesk(desk: SecurityDesk | null): void {
     this.desk = desk && { x: desk.x, z: desk.z, yaw: desk.yaw };
     this.visits.reset();
+  }
+
+  /** The areas guards follow a wanted player into; none by default. */
+  setSearchAreas(areas: readonly SearchArea[]): void {
+    this.searchAreas = areas;
   }
 
   /** A guard sits at the security room desk now. */
@@ -376,6 +421,7 @@ export class SecurityGuardManager {
     g.mode = g.id === TAIL_GUARD_ID ? 'tailing' : 'patrolling';
     g.closing = false;
     g.lastKnownPlayerPos = null;
+    g.areaSearch = null;
     g.path = [];
     g.pathGoal = null;
     g.searchRemaining = 0;
@@ -423,22 +469,126 @@ export class SecurityGuardManager {
     return dist;
   }
 
-  alert(position: WaypointXZ): void {
+  /** Someone saw the player at `position`, going `heading`: every guard who can comes to look. */
+  alert(position: WaypointXZ, heading: WaypointXZ | null = null): void {
     for (const g of this.guards) {
       // The escort stays on the player it is walking; the guard at the desk
       // stays at the monitors (he still pursues a wanted player he sees).
       if (g.mode === 'escorting' || g.mode === 'monitoring') continue;
-      g.lastKnownPlayerPos = { x: position.x, z: position.z };
-      if (g.mode !== 'pursuing') this.investigate(g);
+      if (g.mode === 'pursuing') {
+        // For when he loses the player, unless he sees them again first.
+        g.lastKnownPlayerPos = { x: position.x, z: position.z };
+        g.told = { heading };
+      } else {
+        this.investigate(g, position, heading);
+      }
     }
   }
 
-  private investigate(g: Guard): void {
+  /**
+   * Sends the `count` free guards nearest to `spot` by walking distance (ties by id) to look
+   * for a player seen there, going `heading`. Returns their ids, nearest first.
+   */
+  investigateAt(spot: WaypointXZ, count: number, heading: WaypointXZ | null = null): string[] {
+    return this.guards.filter(isFree)
+      // Measured from the spot, so all the guards share one search of the graph.
+      .map(g => ({ g, walk: this.pathDistance(spot, g) }))
+      .sort((a, b) => a.walk === b.walk ? (a.g.id < b.g.id ? -1 : 1) : a.walk - b.walk)
+      .slice(0, count)
+      .map(({ g }) => {
+        this.investigate(g, spot, heading);
+        return g.id;
+      });
+  }
+
+  /**
+   * He goes to look for a player last seen at `seen`, going `heading`: into the area they
+   * were in or entering, to search it, else a little past the spot.
+   */
+  private investigate(g: Guard, seen: WaypointXZ, heading: XZ | null): void {
     g.mode = 'investigating';
+    g.path = [];
+    g.told = null;
+    g.pathGoal = null;
+    g.retry = 0;
+    const area = followThrough(seen, heading, this.searchAreas);
+    if (area && this.beginAreaSearch(g, area)) return;
+    g.areaSearch = null;
+    g.searchRemaining = GUARD_SEARCH_SECONDS;
+    // Whether to go through a door into another area is followThrough's call alone.
+    const from = areaAt(seen);
+    g.lastKnownPlayerPos = projectLastKnown(seen, heading, (a, b) => {
+      const to = areaAt(b);
+      return (to === null || to === from) && this.canWalk(a, b, g);
+    });
+  }
+
+  /** Sends him to the area's first point, or the nearest he can reach. False if he can reach none. */
+  private beginAreaSearch(g: Guard, { points }: SearchArea): boolean {
+    let at = points.length && this.canReach(g, points[0]) ? 0 : -1;
+    if (at < 0) {
+      let nearest = Infinity;
+      points.forEach((point, i) => {
+        if (i === 0 || !this.canReach(g, point)) return;
+        const walk = this.pathDistance(g, point);
+        if (at >= 0 && walk >= nearest) return;
+        at = i;
+        nearest = walk;
+      });
+    }
+    if (at < 0) return false;
+    g.areaSearch = { points, at, done: new Set(), look: 0, begun: false };
+    g.searchRemaining = GUARD_AREA_SEARCH_SECONDS;
+    g.lastKnownPlayerPos = points[at];
+    return true;
+  }
+
+  /**
+   * On to the next point he can reach with the doors as they are: one he hasn't looked from
+   * this round, else a new round. False if there is no other.
+   */
+  private nextPoint(g: Guard, search: AreaSearch): boolean {
+    const { points, at, done } = search;
+    const others = points.map((_, k) => (at + k) % points.length).slice(1);
+    let next = others.find(i => !done.has(i) && this.canReach(g, points[i]));
+    if (next === undefined) {
+      next = others.find(i => done.has(i) && this.canReach(g, points[i]));
+      if (next === undefined) return false;
+      done.clear();
+      done.add(at);
+    }
+    search.at = next;
+    search.look = 0;
+    g.lastKnownPlayerPos = points[next];
     g.path = [];
     g.pathGoal = null;
     g.retry = 0;
-    g.searchRemaining = 3;
+    return true;
+  }
+
+  /**
+   * An area search's clocks. They run whether or not the crowd holds him, so nobody can keep
+   * him in there. He counts as looking only while he stands at the point.
+   */
+  private stepAreaSearch(g: Guard, search: AreaSearch, dt: number): void {
+    const point = search.points[search.at];
+    const there = isAt(g, point);
+    if (there) {
+      search.begun = true;
+      g.yaw = point.yaw;
+    }
+    if (!search.begun) return;
+    g.searchRemaining -= dt;
+    if (g.searchRemaining <= 1e-6) {
+      this.resumePatrol(g);
+      return;
+    }
+    if (!there) return;
+    search.look += dt;
+    if (search.look < AREA_POINT_LOOK_SECONDS - 1e-9) return;
+    search.done.add(search.at);
+    // Nowhere else to go: he looks on from here.
+    if (!this.nextPoint(g, search)) search.look = 0;
   }
 
   /** He sees from where his body stands. */
@@ -464,10 +614,10 @@ export class SecurityGuardManager {
     // from it rather than from the nearest node, usually the one just left.
     const heading = g.path.length ? this.graph.indexOf(g.path[0]) : -1;
     const start = heading >= 0 && this.canWalk(g, this.graph[heading], g)
-      ? heading : byDistance(g).find(i => this.canWalk(g, this.graph[i], g));
-    if (start === undefined) return [];
+      ? heading : this.preferClear(byDistance(g), i => [g, this.graph[i]], g);
+    if (start === undefined) return this.wayOut(g);
     if (goal && distance(g, this.graph[start]) > .001 &&
-        this.canWalk(this.graph[start], goal, g)) return [this.graph[start]];
+        this.world.canWalk(this.graph[start], goal)) return [this.graph[start]];
     const parent = new Map<number, number>([[start, -1]]);
     for (const current of parent.keys()) {
       for (const next of this.graph[current].neighbors ?? []) {
@@ -478,7 +628,7 @@ export class SecurityGuardManager {
     let end: number | undefined;
     if (goal) {
       const reachable = byDistance(goal).filter(i => parent.has(i));
-      end = reachable.find(i => this.canWalk(this.graph[i], goal, g)) ?? reachable[0];
+      end = this.preferClear(reachable, i => [this.graph[i], goal], g) ?? reachable[0];
     } else {
       const options = [...parent.keys()].filter(i => i !== start && !isSecurityRoomNode(this.graph[i]));
       end = options[Math.min(options.length - 1, Math.floor(this.rng() * options.length))];
@@ -489,17 +639,54 @@ export class SecurityGuardManager {
     if (distance(g, this.graph[start]) < .001) path.shift();
     // Skip leading nodes when a later one is directly walkable from here.
     for (let k = path.length - 1; k > 0; k--) {
-      if (this.canWalk(g, this.graph[path[k]], g)) return path.slice(k).map(i => this.graph[i]);
+      if (this.world.canWalk(g, this.graph[path[k]])) return path.slice(k).map(i => this.graph[i]);
     }
     return path.map(i => this.graph[i]);
+  }
+
+  /**
+   * The first node whose leg no door is in the way of, else the first whose leg needs one
+   * opened. Shut doors are for the graph's own edges, which meet them squarely: a guard who
+   * opens one from an angle can end up where its leaf comes to rest, and never get off it.
+   */
+  private preferClear(nodes: number[], leg: (i: number) => [WaypointXZ, WaypointXZ], g: Guard): number | undefined {
+    return nodes.find(i => this.world.canWalk(...leg(i))) ?? nodes.find(i => this.canWalk(...leg(i), g));
+  }
+
+  /**
+   * From a corner of a search area that no node can see, like the one behind the maintenance
+   * room's open door: a search point he can walk to that sees one.
+   */
+  private wayOut(g: Guard): WaypointXZ[] {
+    const area = areaAt(g);
+    const points = this.searchAreas.find(({ id }) => id === area?.id)?.points ?? [];
+    const via = points.find(p => !isAt(g, p) && this.canWalk(g, p, g) &&
+      this.graph.some(node => this.canWalk(p, node, g)));
+    return via ? [via] : [];
+  }
+
+  /** Whether he can walk all the way there with the doors as they are, opening those he may. */
+  private canReach(g: Guard, goal: WaypointXZ): boolean {
+    if (this.canWalk(g, goal, g)) return true;
+    const path = this.route(g, goal);
+    return path.length > 0 && this.canWalk(path[path.length - 1], goal, g);
   }
 
   // Re-plan at once when a route is used up or its goal moves; only a failed
   // plan waits before retrying.
   private move(g: Guard, dt: number): void {
     const goal = g.mode === 'visiting' ? this.desk : g.lastKnownPlayerPos;
-    const direct = goal && this.canWalk(g, goal, g);
+    let direct = goal !== null && this.canWalk(g, goal, g);
     g.retry -= dt;
+    if (goal && direct && !this.world.canWalk(g, goal)) {
+      // A shut door on the way: by the nodes on either side of it, if there are any.
+      if (!g.path.length || !g.pathGoal || distance(goal, g.pathGoal) > 1) g.path = this.route(g, goal);
+      const last = g.path[g.path.length - 1];
+      if (last && this.world.canWalk(last, goal)) {
+        g.pathGoal = { x: goal.x, z: goal.z };
+        direct = false;
+      }
+    }
     if (direct) {
       g.path = [];
       g.pathGoal = null;
@@ -595,7 +782,16 @@ export class SecurityGuardManager {
     return true;
   }
 
+  /** Standing at his goal, or as near as he can get. */
   private search(g: Guard, dt: number): void {
+    const { areaSearch } = g;
+    if (areaSearch) {
+      // At a point, stepAreaSearch has the clock. Short of it, the way has been shut: he
+      // leaves that point out, or looks around right here if there is no other.
+      if (isAt(g, areaSearch.points[areaSearch.at]) || this.nextPoint(g, areaSearch)) return;
+      g.areaSearch = null;
+      if (!areaSearch.begun) g.searchRemaining = GUARD_SEARCH_SECONDS;
+    }
     g.yaw += dt * Math.PI * 2 / 3;
     g.searchRemaining -= dt;
     if (g.searchRemaining <= 1e-6) this.resumePatrol(g);
@@ -612,6 +808,7 @@ export class SecurityGuardManager {
     // during an escort guards keep moving, but nobody pursues or catches.
     const escorting = this.escortId !== null;
     if ((this.caught && !escorting) || dt <= 0) return;
+    this.clock += dt;
     this.stepVisits(dt);
     for (const g of this.guards) {
       const i = g.slot;
@@ -626,12 +823,16 @@ export class SecurityGuardManager {
           g.path = [];
           g.retry = 0;
           g.mode = 'pursuing';
+          g.areaSearch = null;
           g.steer.asideLeft = 0; // no more standing aside
           this.onPursuit?.(g.id);
         }
         g.lastKnownPlayerPos = { x: eye.x, z: eye.z };
+        g.told = null;
+        g.trail.push({ x: eye.x, z: eye.z, t: this.clock });
+        while (this.clock - g.trail[0].t > SIGHT_TRAIL_SECONDS + 1e-9) g.trail.shift();
       } else if (g.mode === 'pursuing') {
-        this.investigate(g);
+        this.investigate(g, g.lastKnownPlayerPos ?? g, g.told ? g.told.heading : headingFromTrail(g.trail));
       }
       const from = displaced(g.steer, g.x, g.z);
       const { x: fromX, z: fromZ } = g;
@@ -649,6 +850,7 @@ export class SecurityGuardManager {
         const { x, z } = this.walkTarget(g) ?? eye;
         g.yaw = Math.atan2(x - g.x, z - g.z);
       }
+      if (g.areaSearch) this.stepAreaSearch(g, g.areaSearch, dt);
       g.moving = Math.hypot(g.x - fromX, g.z - fromZ) > 1e-6;
       if (g.mode === 'visiting' && this.desk && distance(g, this.desk) < 1e-3) this.sit(g, this.desk);
       if (g.mode === 'monitoring') {
