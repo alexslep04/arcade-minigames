@@ -368,13 +368,15 @@ export interface StaffState {
 }
 
 /** An item carried from one spot to another to finish a job. */
-export type JobItemKind = 'trash' | 'crate' | 'soap';
+export type JobItemKind = 'trash' | 'crate' | 'soap' | 'prize_box';
 
 /** The one job item in the player's hands: a tool, collected glasses or a carried item. */
 export type HeldItem =
   | { kind: 'tool'; tool: ToolId }
   | { kind: 'glasses'; jobId: string; count: number }
-  | { kind: JobItemKind; jobId: string };
+  /** `delivered`: how many boxes of the job are already at the Prize Counter. */
+  | { kind: 'prize_box'; jobId: string; delivered: number }
+  | { kind: Exclude<JobItemKind, 'prize_box'>; jobId: string };
 
 export type TamperAction = 'skim' | 'pull' | 'boost' | 'wipe';
 
@@ -387,7 +389,8 @@ export type JobType =
   | 'repair_jukebox'
   | 'restock_vending'
   | 'refill_soap'
-  | 'unclog_toilet';
+  | 'unclog_toilet'
+  | 'restock_stockroom';
 
 export type JobStatus = 'open' | 'done';
 
@@ -397,7 +400,11 @@ export interface ShiftJob {
   /** Cabinet slot (repair), or an index into the job type's own spots. */
   target: number;
   status: JobStatus;
-  /** Glasses picked so far, or 1 while an item job's item is in hand; 0 for other job types. */
+  /**
+   * Glasses picked so far, or 1 while an item job's item is in hand; 0 for other
+   * job types. `restock_stockroom` counts every take and every delivery, so it is
+   * odd while a box is in hand.
+   */
   progress: number;
 }
 

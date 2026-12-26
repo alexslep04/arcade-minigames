@@ -170,7 +170,7 @@ describe('held item', () => {
   });
 
   it('job items block tools and tools block job items, with the next step named', () => {
-    expect(JOB_ITEM_LABELS).toEqual({ trash: 'Trash Bag', crate: 'Drinks Crate', soap: 'Soap Refill' });
+    expect(JOB_ITEM_LABELS).toEqual({ trash: 'Trash Bag', crate: 'Drinks Crate', soap: 'Soap Refill', prize_box: 'Prize Box' });
     const base = shift();
     const state = { ...base, jobs: { ...base.jobs, list: [job(0, 'restock_vending', 1), job(1, 'collect_glasses', 0)] } };
     const takeItem = (s: GameState) => dispatch(s, { type: 'JOB_TAKE_ITEM', playerId, jobId: 'job_0' });

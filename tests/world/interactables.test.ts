@@ -429,6 +429,7 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
   it('every held item has an actionable hand-in somewhere', () => {
     const handIns: Array<[JobType, InteractableId]> = [
       ['take_trash', 'garbage_disposal'], ['restock_vending', 'vending_3'], ['refill_soap', 'soap_dispenser_3'],
+      ['restock_stockroom', 'prize_counter'],
     ];
     const ids = handIns.map(([, id]) => id);
     for (const [type, handIn] of handIns) {
@@ -436,10 +437,34 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
       expect(heldItem(carrying, P)).not.toBeNull();
       const open = ids.filter((id) => {
         const hit = aim(id, carrying);
-        return hit?.actionable && hit.prompt.startsWith('[E]') && hit.prompt.endsWith('(Job)');
+        return hit?.actionable && hit.prompt.startsWith('[E]') && hit.prompt.includes('(Job)');
       });
       expect(open, type).toEqual([handIn]);
     }
+  });
+
+  it('the prize boxes and the Prize Counter count the boxes of a restock job', () => {
+    const TAKE = '[E] Take Prize Box (Job)';
+    const DELIVER = '[E] Deliver Prize Box (Job)';
+    const CLOSED = 'Prize Counter — Upgrades open before your shift';
+    const read = (state: GameState) => (['stockroom_boxes', 'prize_counter'] as const)
+      .map((id) => { const hit = aim(id, state)!; return [hit.prompt, hit.actionable]; });
+    const give = (state: GameState) => dispatch(state, { type: 'JOB_DELIVER_ITEM', playerId: P, jobId: 'job_0' });
+
+    let state = shift([['restock_stockroom', 0], ['repair', 2]]);
+    for (const n of ['0/2', '1/2']) {
+      expect(read(state)).toEqual([[`${TAKE} (${n})`, true], [CLOSED, false]]);
+      state = take(state);
+      expect(read(state)).toEqual([
+        [`${TAKE} (${n}) — Deliver the prize box first`, false], [`${DELIVER} (${n})`, true]]);
+      state = give(state);
+    }
+    // Done, not assigned, or before the shift: the boxes are silent and the counter as it was.
+    for (const none of [state, shift([['repair', 2]])]) expect(read(none)).toEqual([['', false], [CLOSED, false]]);
+    expect(read({ ...shift([['restock_stockroom', 0]]), phase: 'pre_shift' }))
+      .toEqual([['', false], ['[E] Prize Counter — Team Upgrades', true]]);
+    expect(read(shift([['restock_stockroom', 0]], 'mop')))
+      .toEqual([[`${TAKE} (0/2) — Put back the Mop first`, false], [CLOSED, false]]);
   });
 
   it('an out-of-order stall door says so, open or shut, and is not actionable', () => {

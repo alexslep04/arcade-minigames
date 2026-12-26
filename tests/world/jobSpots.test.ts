@@ -70,9 +70,10 @@ describe('job spot candidate lists', () => {
     ]);
   });
 
-  it('spreads spills 3 bar, 3 restroom hallway, 2 snack alcove', () => {
+  it('spreads spills 3 bar, 3 restroom hallway, 2 snack alcove, 1 casino restroom', () => {
     expect(SPILL_SPOTS.map((s) => s.area)).toEqual(
-      ['bar', 'bar', 'bar', 'restrooms', 'restrooms', 'restrooms', 'snack', 'snack']);
+      ['bar', 'bar', 'bar', 'restrooms', 'restrooms', 'restrooms', 'snack', 'snack', 'restrooms']);
+    expect(SPILL_SPOTS[8]).toEqual({ x: 31.2, z: -0.5, area: 'restrooms' });
     for (const { x, z, area } of SPILL_SPOTS) {
       if (area !== 'snack') continue;
       expect(x).toBeGreaterThanOrEqual(-15);

@@ -136,7 +136,7 @@ describe('workers in the arcade (V4D)', () => {
       ['disposal', sites.disposal, true],
       ...sites.restSeats.map((s, i): [string, XZ, boolean] => [`rest ${i}`, s.approach, true]),
     ];
-    expect(all).toHaveLength(48 + 6 + 6 + 8 + 2 + 3);
+    expect(all).toHaveLength(48 + 6 + 6 + 9 + 2 + 3);
     const node50 = createGuardNavigationGraph()[50];
     for (const open of [false, true]) {
       setDoors(open);
@@ -234,7 +234,7 @@ describe('workers in the arcade (V4D)', () => {
     }
     expect([...kinds].sort()).toEqual(['empty_bin', 'fix_cabinet', 'mop_spill', 'restock_vending']);
     expect(opened.length).toBeGreaterThan(5);
-    expect(opened.filter((id) => !['closet_door', 'restroom_door', 'south_restroom_door'].includes(id))).toEqual([]);
+    expect(opened.filter((id) => !['closet_door', 'restroom_door', 'south_restroom_door', 'casino_restroom_door'].includes(id))).toEqual([]);
     // As long as a leaf somebody else opened takes to swing.
     expect(longest).toBeLessThan(0.8);
     workers.dispose();

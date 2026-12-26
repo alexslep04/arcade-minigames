@@ -9,6 +9,7 @@ import {
   MACHINES,
   ROULETTE_CONFIG,
   VENDING_PRICE_CENTS,
+  STOCKROOM_BOXES_PER_JOB,
   STOCKROOM_TICKETS,
   WALLET_RETURN_TICKETS,
 } from '../sim/config';
@@ -28,6 +29,7 @@ import {
   handsFullReason,
   heldItem,
   missingRequirement,
+  prizeBoxesDelivered,
   type ItemJobType,
 } from '../sim/equipment';
 import { stockroomRefusal } from '../sim/staffWing';
@@ -473,7 +475,9 @@ export function evidenceSummary({ cashCents, tickets, wallets }: WingContext['ev
   return `${formatDollars(cashCents)}, ${count(tickets, 'ticket')}, ${count(wallets, 'wallet')}`;
 }
 
-export function wingPropPrompt(id: WingPropId, wing: WingContext): { prompt: string; actionable: boolean } {
+export function wingPropPrompt(
+  id: Exclude<WingPropId, 'stockroom_boxes'>, wing: WingContext,
+): { prompt: string; actionable: boolean } {
   const can = (prompt: string) => ({ prompt, actionable: true });
   const cannot = (prompt: string) => ({ prompt, actionable: false });
   const { evidence } = wing;
@@ -493,9 +497,21 @@ export function wingPropPrompt(id: WingPropId, wing: WingContext): { prompt: str
       return evidence.cashCents > 0 || evidence.tickets > 0 || evidence.wallets > 0
         ? can(`Hold [E] Take Evidence (${evidenceSummary(evidence)})`)
         : cannot('Evidence locker (empty)');
-    case 'stockroom_boxes':
-      return cannot('');
   }
+}
+
+const PRIZE_BOX = JOB_ITEM_LABELS.prize_box;
+const prizeBoxCount = (delivered: number): string => `${delivered}/${STOCKROOM_BOXES_PER_JOB}`;
+
+/** The stockroom's prize boxes: silent without an open restock job. */
+function prizeBoxesPrompt(state: GameState, playerId: string): { prompt: string; actionable: boolean } {
+  const job = state.phase === 'shift'
+    ? state.jobs.list.find((j) => j.type === 'restock_stockroom' && j.status === 'open')
+    : undefined;
+  if (!job) return { prompt: '', actionable: false };
+  const prompt = `[E] Take ${PRIZE_BOX} (Job) (${prizeBoxCount(prizeBoxesDelivered(job.progress))})`;
+  const reason = handsFullReason(state, playerId);
+  return reason ? { prompt: `${prompt} — ${reason}`, actionable: false } : { prompt, actionable: true };
 }
 
 function getSeatNumber(
@@ -803,6 +819,8 @@ export class InteractableManager {
       isTrashBinId(id) || isSoapDispenserId(id) || isToiletId(id)) && state.phase !== 'shift') {
       return { id, prompt: '', actionable: false };
     }
+
+    if (id === 'stockroom_boxes') return { id, ...prizeBoxesPrompt(state, playerId) };
 
     if (isWingPropId(id)) {
       const wing = state.phase === 'shift' ? context?.wing : undefined;
@@ -1257,6 +1275,10 @@ export class InteractableManager {
     }
 
     if (id === 'prize_counter') {
+      const held = heldItem(state, playerId);
+      if (held?.kind === 'prize_box') {
+        return { id, prompt: `[E] Deliver ${PRIZE_BOX} (Job) (${prizeBoxCount(held.delivered)})`, actionable: true };
+      }
       return { id, prompt: 'Prize Counter — Upgrades open before your shift', actionable: false };
     }
 

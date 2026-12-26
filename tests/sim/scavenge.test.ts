@@ -265,12 +265,12 @@ describe('seeded runs', () => {
       ...untouched,
       records: createCabinetRecords(first.machineSlotAssignment),
       jobs: {
-        list: [job(0, 'repair', 45), job(1, 'collect_glasses', 2), job(2, 'clean_spill', 6), job(3, 'restock_vending', 1)],
+        list: [job(0, 'clean_spill', 8), job(1, 'collect_glasses', 2), job(2, 'clean_spill', 6), job(3, 'refill_soap', 1)],
         bonusAwarded: false,
         previousRepairSlots: [],
       },
       slots: 'dino_runner pong_blitz missile_command whack_a_mole space_shooter laser_dodge pinball_blitz neon_drift stack_attack neon_drift memory_matrix air_hockey brick_breaker pac_maze hoop_shot skee_roll crossy_lane snake target_gallery hoop_shot pac_maze target_gallery dino_runner reaction_rush stack_attack flappy_neon space_shooter snake rhythm_beat rhythm_beat pong_blitz skee_roll asteroids asteroids crossy_lane air_hockey flappy_neon reaction_rush whack_a_mole wire_runner pinball_blitz missile_command wire_runner centipede_zap memory_matrix brick_breaker laser_dodge centipede_zap',
-      broken: [45],
+      broken: [],
       nextBreakdownAtSeconds: 554.4286411022767,
       dailyChallenge: { machineId: 'asteroids', targetScore: 90, awarded: false },
     });
@@ -281,9 +281,9 @@ describe('seeded runs', () => {
       ...untouched,
       records: createCabinetRecords(second.machineSlotAssignment),
       jobs: {
-        list: [job(0, 'restock_vending', 0), job(1, 'unclog_toilet', 8), job(2, 'unclog_toilet', 1), job(3, 'repair_jukebox', 0)],
+        list: [job(0, 'refill_soap', 0), job(1, 'restock_stockroom', 0), job(2, 'unclog_toilet', 1), job(3, 'restock_vending', 1)],
         bonusAwarded: false,
-        previousRepairSlots: [45],
+        previousRepairSlots: [],
       },
       slots: 'wire_runner skee_roll brick_breaker reaction_rush whack_a_mole space_shooter rhythm_beat memory_matrix neon_drift centipede_zap centipede_zap brick_breaker neon_drift laser_dodge target_gallery stack_attack memory_matrix whack_a_mole snake pac_maze snake skee_roll missile_command dino_runner hoop_shot target_gallery crossy_lane missile_command pac_maze crossy_lane hoop_shot stack_attack pong_blitz air_hockey flappy_neon space_shooter reaction_rush pinball_blitz dino_runner flappy_neon pong_blitz asteroids air_hockey pinball_blitz wire_runner laser_dodge rhythm_beat asteroids',
       broken: [],

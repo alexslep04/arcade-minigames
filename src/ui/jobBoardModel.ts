@@ -3,7 +3,9 @@ import {
   GLASSES_PER_JOB,
   JOB_REWARD_CENTS,
   MACHINES,
+  STOCKROOM_BOXES_PER_JOB,
 } from '../sim/config';
+import { prizeBoxesDelivered } from '../sim/equipment';
 import type { GameState, JobStatus, ShiftJob } from '../sim/types';
 import { SOAP_DISPENSERS, SPILL_SPOTS, TOILET_SPOTS, TRASH_BINS, VENDING_MACHINES, type SpillArea } from '../world/jobSpots';
 
@@ -66,6 +68,8 @@ function jobTask(job: ShiftJob, names: JobNames): string {
       const { restroom, stall } = TOILET_SPOTS[job.target];
       return `Unclog the OUT OF ORDER toilet (${RESTROOM_LABELS[restroom]}, stall ${stall + 1}) with the plunger`;
     }
+    case 'restock_stockroom':
+      return `Restock the Prize Counter: carry ${STOCKROOM_BOXES_PER_JOB} boxes from the prize stockroom (${prizeBoxesDelivered(job.progress)}/${STOCKROOM_BOXES_PER_JOB})`;
   }
 }
 

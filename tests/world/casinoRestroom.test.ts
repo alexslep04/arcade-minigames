@@ -9,6 +9,7 @@ import { areaAt, areaSpec, doorChokepoints, followAreas } from '../../src/world/
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { createCustomerNpcState, stepNpcAgent, type NpcRestroomContext } from '../../src/world/npcs';
 import { ALL_STALL_DOOR_IDS, StallOccupancy, annexOf, type StallDoorId } from '../../src/world/restroomTraffic';
+import { SPILL_SPOTS } from '../../src/world/jobSpots';
 import { SCAVENGE_SPOTS } from '../../src/world/scavengeSpots';
 import { ScavengeProps } from '../../src/world/scavengeProps';
 import {
@@ -504,6 +505,30 @@ describe('the casino restroom (V4E)', () => {
     });
     expect(registered('scavenge_24').getWorldPosition(new THREE.Vector3()).toArray()).toEqual([29.7, 0.92, -4.3]);
     props.dispose();
+  });
+
+  it('the casino spill lies on open floor, clear of the fixtures and of every door as it swings', () => {
+    const spot = SPILL_SPOTS[8];
+    const { minX, maxX, minZ, maxZ } = CASINO_RESTROOM_BOUNDS;
+    expect(spot.x > minX && spot.x < maxX && spot.z > minZ && spot.z < maxZ).toBe(true);
+    expect(areaAt(spot)?.id).toBe('casino_restroom');
+    const puddle = 0.42;
+    expect(walkGap(spot, spot, solids())).toBeGreaterThan(puddle);
+    for (const id of ['casino_restroom_door', ...CASINO_STALLS] as const) {
+      const { pivot, openAngle, closedAngle } = arcade.doors.get(id);
+      const hinge = pivot.getWorldPosition(new THREE.Vector3());
+      // As far as the leaf's far edge ever reaches from its hinge.
+      swing(false, [id]);
+      const { min, max } = new THREE.Box3().setFromObject(pivot);
+      const reach = Math.max(...[min.x, max.x].flatMap((x) => [min.z, max.z].map((z) => near(hinge, { x, z }))));
+      expect(openAngle, id).not.toBe(closedAngle);
+      expect(near(hinge, spot) - reach, id).toBeGreaterThan(puddle);
+    }
+    // The way in is past the open leaf to the spine, then along it.
+    swing(true, ['casino_restroom_door']);
+    const way = [{ x: 27.6, z: -2 }, { x: 30.2, z: -2 }, { x: 31.4, z: -1.5 }, spot];
+    way.slice(1).forEach((to, i) => expect(arcade.interactables.canWalk(way[i], to), `leg ${i}`).toBe(true));
+    swing(false, ['casino_restroom_door']);
   });
 
   it('the casino restroom door swings into the annex and holds for whoever is in it', () => {

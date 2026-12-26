@@ -1,4 +1,4 @@
-import { GLASSES_PER_JOB } from '../sim/config';
+import { GLASSES_PER_JOB, STOCKROOM_BOXES_PER_JOB } from '../sim/config';
 import { heldItem, JOB_ITEM_LABELS, TOOL_LABELS } from '../sim/equipment';
 import type { GameState, HeldItem, JobItemKind, PlayerId } from '../sim/types';
 
@@ -15,7 +15,7 @@ function formatCash(cents: number): string {
   return cents < 0 ? `-$${abs}` : `$${abs}`;
 }
 
-const JOB_ITEM_HINTS: Record<JobItemKind, string> = {
+const JOB_ITEM_HINTS: Record<Exclude<JobItemKind, 'prize_box'>, string> = {
   trash: 'Take the trash bag to the garbage disposal in the maintenance room',
   crate: 'Bring the crate to the SOLD OUT Fizz-O-Matic',
   soap: 'Bring the refill to the empty soap dispenser',
@@ -30,8 +30,11 @@ export function describeHeld(item: HeldItem): string {
 /** Where a held job item goes, for the HUD hint; null for tools and empty hands. */
 export function heldItemHint(item: HeldItem | null): string | null {
   if (!item || item.kind === 'tool') return null;
-  return item.kind === 'glasses'
-    ? `Bring all ${GLASSES_PER_JOB} glasses to the bartender (${item.count}/${GLASSES_PER_JOB})`
+  if (item.kind === 'glasses') {
+    return `Bring all ${GLASSES_PER_JOB} glasses to the bartender (${item.count}/${GLASSES_PER_JOB})`;
+  }
+  return item.kind === 'prize_box'
+    ? `Take the prize box to the Prize Counter (${item.delivered}/${STOCKROOM_BOXES_PER_JOB})`
     : JOB_ITEM_HINTS[item.kind];
 }
 

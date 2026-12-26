@@ -17,6 +17,7 @@ import {
   PANEL_HOLD_SECONDS,
   SOAP_DISPENSER_COUNT,
   SPILL_SPOT_COUNT,
+  STOCKROOM_BOXES_PER_JOB,
   TOILET_COUNT,
   TRASH_BIN_COUNT,
   VENDING_MACHINE_COUNT,
@@ -26,8 +27,10 @@ import {
   handsFullReason,
   heldItem,
   isItemJobType,
+  isJobItemInHand,
   JOB_ITEM_KIND,
   missingRequirement,
+  prizeBoxesDelivered,
   type GatedAction,
 } from './equipment';
 import type {
@@ -68,6 +71,7 @@ export const JOB_ACTION_LABELS = {
 export const JOB_TYPES: readonly JobType[] = [
   'repair', 'clean_spill', 'unjam_claw', 'collect_glasses',
   'take_trash', 'repair_jukebox', 'restock_vending', 'refill_soap', 'unclog_toilet',
+  'restock_stockroom',
 ];
 
 /** Targets of every type but repair, whose targets are the cabinet slots. */
@@ -80,6 +84,8 @@ const JOB_TARGET_COUNTS: Record<Exclude<JobType, 'repair'>, number> = {
   restock_vending: VENDING_MACHINE_COUNT,
   refill_soap: SOAP_DISPENSER_COUNT,
   unclog_toilet: TOILET_COUNT,
+  // The one Prize Counter.
+  restock_stockroom: 1,
 };
 
 export function jobTargetCount(type: JobType, slotCount: number): number {
@@ -342,15 +348,20 @@ export function applyJob(state: GameState, action: JobAction): GameState {
   }
 
   if (action.type === 'JOB_TAKE_ITEM') {
-    if (!isItemJobType(job.type) || job.progress !== 0) return state;
+    if (!isItemJobType(job.type) || isJobItemInHand(job)) return state;
     if (handsFullReason(state, playerId) !== null) return state;
-    return setProgress(state, job.id, 1);
+    return setProgress(state, job.id, job.progress + 1);
   }
 
   if (action.type === 'JOB_DELIVER_ITEM') {
     if (!isItemJobType(job.type)) return state;
     const item = heldItem(state, playerId);
     if (item?.kind !== JOB_ITEM_KIND[job.type]) return state;
+    if (job.type === 'restock_stockroom') {
+      const progress = job.progress + 1;
+      const counted = setProgress(state, job.id, progress);
+      return prizeBoxesDelivered(progress) < STOCKROOM_BOXES_PER_JOB ? counted : finishJob(counted, playerId, job);
+    }
     // Any item of the kind will do; the job it was taken for then needs a new one.
     const handedOver = item.jobId === job.id ? state : setProgress(state, item.jobId, 0);
     return finishJob(handedOver, playerId, job);

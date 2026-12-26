@@ -13,6 +13,7 @@ import type {
   JobType,
   PlayerId,
   PlayerState,
+  ShiftJob,
   StaffState,
   ToolId,
 } from './types';
@@ -36,12 +37,13 @@ export const TOOL_LABELS: Record<ToolId, string> = {
 };
 
 /** The jobs done by carrying an item somewhere. */
-export type ItemJobType = 'take_trash' | 'restock_vending' | 'refill_soap';
+export type ItemJobType = 'take_trash' | 'restock_vending' | 'refill_soap' | 'restock_stockroom';
 
 export const JOB_ITEM_KIND: Record<ItemJobType, JobItemKind> = {
   take_trash: 'trash',
   restock_vending: 'crate',
   refill_soap: 'soap',
+  restock_stockroom: 'prize_box',
 };
 
 export function isItemJobType(type: JobType): type is ItemJobType {
@@ -52,6 +54,7 @@ export const JOB_ITEM_LABELS: Record<JobItemKind, string> = {
   trash: 'Trash Bag',
   crate: 'Drinks Crate',
   soap: 'Soap Refill',
+  prize_box: 'Prize Box',
 };
 
 /** How to get each job item out of your hands. */
@@ -59,6 +62,7 @@ const JOB_ITEM_FIRST: Record<JobItemKind, string> = {
   trash: 'Dump the trash bag first',
   crate: 'Deliver the drinks crate first',
   soap: 'Refill the soap dispenser first',
+  prize_box: 'Deliver the prize box first',
 };
 
 export const MISSING_EQUIPMENT_FINE_CENTS = 100;
@@ -91,6 +95,16 @@ export function canOpenPanel(staff: StaffState): boolean {
   return (staff.heldTool !== null && PANEL_TOOLS.includes(staff.heldTool)) || staff.overrideCards > 0;
 }
 
+/** Whether an open item job's item is in hand; a restock job has none between its boxes. */
+export function isJobItemInHand({ type, progress }: ShiftJob): boolean {
+  return type === 'restock_stockroom' ? progress % 2 === 1 : progress >= 1;
+}
+
+/** How many of a restock job's boxes have reached the Prize Counter. */
+export function prizeBoxesDelivered(progress: number): number {
+  return Math.floor(progress / 2);
+}
+
 export function heldItem(state: GameState, playerId: PlayerId): HeldItem | null {
   const staff = state.players[playerId]?.staff;
   if (!staff) return null;
@@ -98,8 +112,12 @@ export function heldItem(state: GameState, playerId: PlayerId): HeldItem | null 
   const started = state.jobs.list.filter((j) => j.status === 'open' && j.progress > 0);
   const glasses = started.find((j) => j.type === 'collect_glasses');
   if (glasses) return { kind: 'glasses', jobId: glasses.id, count: glasses.progress };
-  for (const { type, id } of started) {
-    if (isItemJobType(type)) return { kind: JOB_ITEM_KIND[type], jobId: id };
+  for (const job of started) {
+    if (!isItemJobType(job.type) || !isJobItemInHand(job)) continue;
+    const kind = JOB_ITEM_KIND[job.type];
+    return kind === 'prize_box'
+      ? { kind, jobId: job.id, delivered: prizeBoxesDelivered(job.progress) }
+      : { kind, jobId: job.id };
   }
   return null;
 }

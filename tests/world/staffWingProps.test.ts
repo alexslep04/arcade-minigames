@@ -327,7 +327,7 @@ describe('the staff wing props (V4E)', () => {
     expect(read('evidence_locker', security({ evidence: { cashCents: 0, tickets: 1, wallets: [] } })))
       .toEqual(['Hold [E] Take Evidence ($0.00, 1 ticket, 0 wallets)', true]);
 
-    // Nothing for the boxes yet, and nothing for any of them outside a shift or without the wing's state.
+    // Nothing for the boxes without a restock job, and nothing for any of them outside a shift or without the wing's state.
     const ids: WingPropId[] = ['office_safe', 'office_desk_drawer', 'stockroom_ticket_crate', 'stockroom_disguise_crate',
       'stockroom_boxes', 'evidence_locker'];
     expect(read('stockroom_boxes', base)).toEqual(['', false]);

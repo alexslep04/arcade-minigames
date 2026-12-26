@@ -2803,10 +2803,9 @@ async function bootstrap(): Promise<void> {
       staffWingActions.start(hitId);
       return;
     }
-    // V4E: nothing to do at the prize boxes yet.
-    if (hitId === 'stockroom_boxes') return;
 
-    // Job props and supplies, a full set of glasses for the bartender, and restocking a Fizz-O-Matic.
+    // Job props and supplies, a full set of glasses for the bartender, and restocking a Fizz-O-Matic
+    // or the Prize Counter.
     if (jobActions.interact(hitId)) return;
 
     const vendingMachine = parseVendingId(hitId);

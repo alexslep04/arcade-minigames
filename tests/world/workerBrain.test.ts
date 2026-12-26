@@ -145,7 +145,7 @@ describe('worker jobs', () => {
       },
     };
     expect(workerJobOptions(state)).toEqual({
-      brokenSlots: [12], bins: [0, 1, 3, 4, 5], vending: [0, 1, 2, 3, 5], spills: [0, 1, 2, 3, 4, 5, 7],
+      brokenSlots: [12], bins: [0, 1, 3, 4, 5], vending: [0, 1, 2, 3, 5], spills: [0, 1, 2, 3, 4, 5, 7, 8],
     });
     const { bins, vending, spills } = workerJobOptions({ ...state, jobs: { ...state.jobs, list: [] } });
     expect([bins.length, vending.length, spills.length])

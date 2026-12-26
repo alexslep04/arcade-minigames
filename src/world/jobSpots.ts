@@ -9,12 +9,13 @@ export const SPILL_SPOTS: readonly { x: number; z: number; area: SpillArea }[] =
   { x: -23.0, z: 7.2, area: 'bar' },
   { x: -23.8, z: 12.0, area: 'bar' },
   { x: -18.8, z: 13.0, area: 'bar' },
-  // Restroom hallways, outside every stall: two West, one South.
+  // Restroom hallways, outside every stall: two West, one South; the casino's is last.
   { x: -33.4, z: -13.9, area: 'restrooms' },
   { x: -33.2, z: -8.1, area: 'restrooms' },
   { x: -3.0, z: 25.4, area: 'restrooms' },
   { x: -10.2, z: 18.6, area: 'snack' },
   { x: -0.4, z: 17.4, area: 'snack' },
+  { x: 31.2, z: -0.5, area: 'restrooms' },
 ];
 
 /** What a glass stands on: the lounge coffee table, an end of the bar counter, or a booth table. */
