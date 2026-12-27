@@ -40,6 +40,7 @@ import type {
   Action,
   GameState,
   JobStatus,
+  JobTarget,
   JobType,
   PlayerId,
   PlayerState,
@@ -92,7 +93,7 @@ export function isExtraJob(job: ShiftJob): boolean {
   return EXTRA_JOB_TYPES.includes(job.type);
 }
 
-/** The shift's own jobs: what every count, the report and the all-jobs bonus go by. */
+/** The current board's own jobs: what every count, the report and the all-jobs bonus go by. */
 export function countedJobs(jobs: ShiftJobsState): ShiftJob[] {
   return jobs.list.filter((j) => !isExtraJob(j));
 }
@@ -117,7 +118,7 @@ export function jobTargetCount(type: JobType, slotCount: number): number {
   return type === 'repair' ? slotCount : JOB_TARGET_COUNTS[type];
 }
 
-/** The most jobs of one type a shift can have: each needs its own target. */
+/** The most jobs of one type a board can have: each needs its own target. */
 export function jobTypeCap(type: JobType, slotCount: number): number {
   return Math.min(MAX_JOBS_PER_TYPE, jobTargetCount(type, slotCount));
 }
@@ -147,40 +148,51 @@ function pickFrom<T>(pool: readonly T[], rng: Rng): T {
   return pool[Math.max(0, Math.min(pool.length - 1, Math.floor(rng() * pool.length)))];
 }
 
+const jobId = (board: number, index: number): string => `job_${board * JOBS_PER_SHIFT + index}`;
+
 /**
  * Draws all types first, then all targets (one draw each, so two per job). A
  * type or target that is used up leaves the pool, which is the same
  * distribution as re-drawing it but always terminates. Repair targets are
- * drawn first, keeping every seeded roll in its place.
+ * drawn first, keeping every seeded roll in its place. `taken` lists the
+ * targets these jobs may not use.
  */
 export function generateShiftJobs(
   rng: Rng,
   slotCount: number,
   previousRepairSlots: readonly number[],
+  taken: readonly JobTarget[] = [],
 ): ShiftJob[] {
+  const free = new Map(JOB_TYPES.map((type) => {
+    const used = new Set(taken.filter((t) => t.type === type).map((t) => t.target));
+    if (type === 'repair') previousRepairSlots.forEach((slot) => used.add(slot));
+    return [type, Array.from({ length: jobTargetCount(type, slotCount) }, (_, t) => t).filter((t) => !used.has(t))];
+  }));
   const types: JobType[] = [];
   for (let i = 0; i < JOBS_PER_SHIFT; i++) {
-    const pool = JOB_TYPES.filter(
-      (type) => types.filter((t) => t === type).length < jobTypeCap(type, slotCount),
-    );
+    const pool = JOB_TYPES.filter((type) =>
+      types.filter((t) => t === type).length < Math.min(jobTypeCap(type, slotCount), free.get(type)!.length));
     types.push(pickFrom(pool, rng));
   }
 
   const targets: number[] = [];
   const assign = (index: number) => {
     const type = types[index];
-    const taken = new Set(targets.filter((_, other) => types[other] === type));
-    if (type === 'repair') previousRepairSlots.forEach((slot) => taken.add(slot));
-    const pool = Array.from({ length: jobTargetCount(type, slotCount) }, (_, t) => t)
-      .filter((t) => !taken.has(t));
-    targets[index] = pickFrom(pool, rng);
+    const drawn = new Set(targets.filter((_, other) => types[other] === type));
+    targets[index] = pickFrom(free.get(type)!.filter((t) => !drawn.has(t)), rng);
   };
   types.forEach((type, i) => { if (type === 'repair') assign(i); });
   types.forEach((type, i) => { if (type !== 'repair') assign(i); });
 
   return types.map((type, i) => ({
-    id: `job_${i}`, type, target: targets[i], status: 'open', progress: 0,
+    id: jobId(0, i), type, target: targets[i], status: 'open', progress: 0,
   }));
+}
+
+/** Puts every repair job's cabinet out of order. */
+function breakRepairTargets(cabinets: GameState['cabinets'], list: readonly ShiftJob[]): GameState['cabinets'] {
+  const repairs = new Set(repairSlots(list));
+  return { ...cabinets, broken: cabinets.broken.map((b, slot) => b || repairs.has(slot)) };
 }
 
 /** Fresh jobs for a shift, with every repair target already broken. */
@@ -190,10 +202,9 @@ export function createShiftJobs(
   previousRepairSlots: number[],
 ): { jobs: ShiftJobsState; cabinets: GameState['cabinets'] } {
   const list = generateShiftJobs(rng, cabinets.broken.length, previousRepairSlots);
-  const repairs = new Set(repairSlots(list));
   return {
     jobs: { list, bonusAwarded: false, previousRepairSlots },
-    cabinets: { ...cabinets, broken: cabinets.broken.map((b, slot) => b || repairs.has(slot)) },
+    cabinets: breakRepairTargets(cabinets, list),
   };
 }
 
@@ -201,7 +212,7 @@ export function repairSlots(list: readonly ShiftJob[]): number[] {
   return list.filter((j) => j.type === 'repair').map((j) => j.target);
 }
 
-/** Targets of every assigned repair job: these never break down at random. */
+/** Targets of the current board's repair jobs: these never break down at random. */
 export function jobProtectedSlots(state: GameState): Set<number> {
   return new Set(repairSlots(state.jobs.list));
 }
@@ -250,8 +261,29 @@ export function openJobCount(state: GameState): number {
   return countedJobs(state.jobs).filter((j) => j.status === 'open').length;
 }
 
+/** Which board of the shift is up: 0 for the first. */
+export function boardNumber(jobs: ShiftJobsState): number {
+  return jobs.board ?? 0;
+}
+
+/** On the current board. */
 export function jobsDoneCount(state: GameState): number {
   return countedJobs(state.jobs).filter((j) => j.status === 'done').length;
+}
+
+/** On every board of the shift. */
+export function jobsDoneThisShift(state: GameState): number {
+  return (state.jobs.doneOnEarlierBoards ?? 0) + jobsDoneCount(state);
+}
+
+/** Every counted job is done: the bonus is due, and then a new board. */
+export function isBoardFinished(state: GameState): boolean {
+  return countedJobs(state.jobs).every((j) => j.status === 'done');
+}
+
+/** Override Cards that come with finishing this board: only the shift's first has any. */
+export function boardBonusCards(board: number): number {
+  return board === 0 ? ALL_JOBS_BONUS_OVERRIDE_CARDS : 0;
 }
 
 function entry(
@@ -350,7 +382,7 @@ export function awardCash(state: GameState, playerId: PlayerId, cents: number): 
 
 function awardBonusIfComplete(state: GameState, playerId: PlayerId): GameState {
   const { jobs } = state;
-  if (jobs.bonusAwarded || !countedJobs(jobs).every((j) => j.status === 'done')) return state;
+  if (jobs.bonusAwarded || !isBoardFinished(state)) return state;
   const paid = awardCash(state, playerId, ALL_JOBS_BONUS_CENTS);
   const player = paid.players[playerId];
   return withPlayer(
@@ -359,7 +391,7 @@ function awardBonusIfComplete(state: GameState, playerId: PlayerId): GameState {
       ...player,
       staff: {
         ...player.staff,
-        overrideCards: player.staff.overrideCards + ALL_JOBS_BONUS_OVERRIDE_CARDS,
+        overrideCards: player.staff.overrideCards + boardBonusCards(boardNumber(jobs)),
       },
     },
   );
@@ -376,15 +408,44 @@ function finishJob(state: GameState, playerId: PlayerId, job: ShiftJob): GameSta
   return awardBonusIfComplete(awardCash(done, playerId, jobRewardCents(state, job.type)), playerId);
 }
 
+/**
+ * Replaces a finished board with four new jobs. None reuses a target of the old
+ * board or one in use, and no repair takes a cabinet already out of order (a
+ * worker may be on it). An open extra job stays.
+ */
+function refreshBoard(state: GameState, busyTargets: readonly JobTarget[], rng: Rng): GameState {
+  if (!isBoardFinished(state)) return state;
+  const { jobs, cabinets } = state;
+  const finished = countedJobs(jobs);
+  const outOfOrder = cabinets.broken.flatMap((broken, slot): JobTarget[] => (broken ? [{ type: 'repair', target: slot }] : []));
+  const taken = [...finished, ...busyTargets, ...outOfOrder];
+  const board = boardNumber(jobs) + 1;
+  const list = generateShiftJobs(rng, cabinets.broken.length, [], taken)
+    .map((job, i) => ({ ...job, id: jobId(board, i) }));
+  return {
+    ...state,
+    jobs: {
+      list: [...list, ...jobs.list.filter((j) => isExtraJob(j) && j.status === 'open')],
+      bonusAwarded: false,
+      previousRepairSlots: repairSlots(finished),
+      board,
+      doneOnEarlierBoards: jobsDoneThisShift(state),
+    },
+    cabinets: breakRepairTargets(cabinets, list),
+  };
+}
+
 type JobAction = Extract<Action, {
-  type: 'JOB_COMPLETE' | 'JOB_PICK_GLASS' | 'JOB_TAKE_ITEM' | 'JOB_DELIVER_ITEM';
+  type: 'JOB_COMPLETE' | 'JOB_PICK_GLASS' | 'JOB_TAKE_ITEM' | 'JOB_DELIVER_ITEM' | 'JOBS_REFRESH';
 }>;
 
 /** Returns `state` itself when the action is not possible. */
-export function applyJob(state: GameState, action: JobAction): GameState {
+export function applyJob(state: GameState, action: JobAction, rng: Rng): GameState {
   const { playerId } = action;
   const player = state.players[playerId];
   if (state.phase !== 'shift' || !player || player.crime.shakedownActive) return state;
+
+  if (action.type === 'JOBS_REFRESH') return refreshBoard(state, action.busyTargets, rng);
 
   if (action.type === 'JOB_PICK_GLASS') {
     const counted = glassPickJob(state);

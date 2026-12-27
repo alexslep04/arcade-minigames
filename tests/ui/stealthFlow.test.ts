@@ -585,6 +585,17 @@ describe('clockOutConfirm (below quota, where clocking out ends the run)', () =>
     expect(clockOutConfirm([], true, fined.warnedAt, 3000).warning).toBe(ENDS_RUN);
   });
 
+  it('says when the locker holds the missing tickets, and confirms the same way', () => {
+    const hint = '200 more are in your locker. Carry them to make quota.';
+    const first = clockOutConfirm([], true, null, 1000, null, hint);
+    expect(first).toEqual({
+      warning: `Clocking out below quota ends your run. ${hint} Jobs and hidden finds still pay cash. ` +
+        'Press [E] again to clock out.',
+      warnedAt: { reason: 'endsRun', ms: 1000 },
+    });
+    expect(clockOutConfirm([], true, first.warnedAt, 2000, null, hint)).toEqual({ warning: null, warnedAt: null });
+  });
+
   it('quota met between the presses with nothing out clocks out as usual', () => {
     const { warnedAt } = clockOutConfirm([], true, null, 1000);
     expect(clockOutConfirm([], false, warnedAt, 2000)).toEqual({ warning: null, warnedAt: null });
@@ -624,6 +635,17 @@ describe('confiscationToast', () => {
       'Security took back your Mop.',
     );
     expect(confiscationToast(0, 0, [], 0)).toBeNull();
+  });
+
+  it('names counterfeits, even when nothing else was taken', () => {
+    const fakes = (count: number) => confiscationToast(0, 0, [], 0, { keys: 0, penalty: false }, count);
+    expect(fakes(0)).toBeNull();
+    expect(fakes(1)).toBe('Security took 1 counterfeit ticket.');
+    expect(fakes(1500)).toBe(`Security took ${(1500).toLocaleString()} counterfeit tickets.`);
+    // The penalty still comes last.
+    expect(confiscationToast(0, 0, [], 0, { keys: 1, penalty: true }, 500)).toBe(
+      'Security took 1 security keycard. Security took 500 counterfeit tickets. Next shift: a guard on your tail.',
+    );
   });
 
   it('confiscationToast names returned tools', () => {

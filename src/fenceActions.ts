@@ -2,7 +2,7 @@
  * Dealing with Dez: the open window, each deal struck in it, and the refusal
  * that follows the guards while it is open.
  */
-import { LOCAL_PLAYER_ID } from './sim/config';
+import { COUNTERFEIT_LABEL, LOCAL_PLAYER_ID } from './sim/config';
 import { OVERRIDE_CARD_LABEL } from './sim/equipment';
 import type { Action, GameState } from './sim/types';
 import type { StealthOverlay } from './stealthFlow';
@@ -16,6 +16,15 @@ export interface FenceDeps {
   guardSees(): boolean;
   toast(message: string, durationMs?: number): void;
   sound: { playCoinInsert(): void; playCorrect(): void; playWrong(): void };
+}
+
+function boughtToast(item: Extract<FenceDealAction, { type: 'FENCE_BUY' }>['item']): string {
+  switch (item.kind) {
+    case 'disguise': return 'Dez: "Looks good on you." Change into it in any restroom.';
+    case 'card': return `${OVERRIDE_CARD_LABEL} bought. It's in your Pockets.`;
+    case 'counterfeits':
+      return `${item.count.toLocaleString()} ${COUNTERFEIT_LABEL} bought. They're in your Pockets.`;
+  }
 }
 
 export class FenceOverlay implements StealthOverlay {
@@ -67,11 +76,7 @@ export class FenceOverlay implements StealthOverlay {
       deps.sound.playCoinInsert();
     } else {
       deps.sound.playCorrect();
-      if (action.item.kind === 'disguise') {
-        deps.toast('Dez: "Looks good on you." Change into it in any restroom.', 4500);
-      } else {
-        deps.toast(`${OVERRIDE_CARD_LABEL} bought. It's in your Pockets.`, 4500);
-      }
+      deps.toast(boughtToast(action.item), 4500);
     }
     this.update();
   }

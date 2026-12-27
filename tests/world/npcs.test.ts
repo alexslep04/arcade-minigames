@@ -657,6 +657,16 @@ describe('NpcManager', () => {
     expect(manager.getOccupiedMachines().has('cabinet_0')).toBe(true);
     expect(manager.getOccupiedMachines().has('cabinet_1')).toBe(true);
 
+    // Claimed ones are those, and any a customer is on the way to; one heading elsewhere claims none.
+    for (const agent of agents.slice(2)) (agent as typeof firstAgent).targetSlotId = null;
+    const walker = agents[2] as typeof firstAgent;
+    walker.activity = 'roaming';
+    walker.targetSlotId = 'cabinet_7';
+    expect([...manager.getClaimedMachines()].sort()).toEqual(['cabinet_0', 'cabinet_1', 'cabinet_7']);
+    expect(manager.getOccupiedMachines().has('cabinet_7')).toBe(false);
+    walker.targetSlotId = null;
+    expect([...manager.getClaimedMachines()].sort()).toEqual(['cabinet_0', 'cabinet_1']);
+
     manager.update(0.016, 'cabinet_0');
     expect(firstAgent.activity).toBe('roaming');
     expect(firstAgent.distracted).toBe(false);

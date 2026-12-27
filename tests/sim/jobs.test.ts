@@ -25,8 +25,11 @@ import {
 import { createCabinetEconomy } from '../../src/sim/cabinets';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import {
+  boardNumber,
+  countedJobs,
   generateShiftJobs,
   glassPickJob,
+  isBoardFinished,
   isItemJobType,
   isJammedClaw,
   JOB_ACTION_LABELS,
@@ -35,12 +38,14 @@ import {
   isLegitimateAction,
   jobProtectedSlots,
   jobsDoneCount,
+  jobsDoneThisShift,
   jobTargetCount,
   jobTool,
   jobTypeCap,
   openJobCount,
   openJobTargets,
   panelEntries,
+  restorePowerJob,
   type PanelActionKind,
 } from '../../src/sim/jobs';
 import { handsFullReason, heldItem, missingRequirement } from '../../src/sim/equipment';
@@ -105,7 +110,7 @@ describe('V3B job constants', () => {
   it('uses the spec values verbatim', () => {
     expect(JOBS_PER_SHIFT).toBe(4);
     expect(MAX_JOBS_PER_TYPE).toBe(2);
-    expect(ALL_JOBS_BONUS_CENTS).toBe(100);
+    expect(ALL_JOBS_BONUS_CENTS).toBe(500);
     expect(ALL_JOBS_BONUS_OVERRIDE_CARDS).toBe(1);
     expect([SPILL_SPOT_COUNT, GLASSES_SET_COUNT, GLASSES_PER_JOB, CLAW_MACHINE_COUNT])
       .toEqual([9, 4, 3, 3]);
@@ -121,9 +126,9 @@ describe('V3B job constants', () => {
       'restock_stockroom',
     ]);
     expect(JOB_REWARD_CENTS).toEqual({
-      repair: 75, clean_spill: 50, unjam_claw: 50, collect_glasses: 50,
-      take_trash: 50, repair_jukebox: 75, restock_vending: 50, refill_soap: 50, unclog_toilet: 50,
-      restock_stockroom: 50, restore_power: 50,
+      repair: 400, clean_spill: 300, unjam_claw: 300, collect_glasses: 300,
+      take_trash: 300, repair_jukebox: 400, restock_vending: 300, refill_soap: 300, unclog_toilet: 300,
+      restock_stockroom: 300, restore_power: 300,
     });
   });
 
@@ -272,7 +277,7 @@ describe('job actions', () => {
     const state = shift(STANDARD, { tickets: 10, totalTicketsEarned: 5 });
     expect(state.cabinets.broken[3]).toBe(true);
     const done = complete(holding(state, 'toolkit'), 'job_0');
-    expect(me(done).cashCents).toBe(me(state).cashCents + 75);
+    expect(me(done).cashCents).toBe(me(state).cashCents + 400);
     expect(done.tickets).toBe(10);
     expect(done.cabinets.broken[3]).toBe(false);
     expect(done.jobs.list[0].status).toBe('done');
@@ -281,9 +286,9 @@ describe('job actions', () => {
 
   it('pays spill and claw jobs', () => {
     const state = shift([job(0, 'clean_spill', 5), job(1, 'unjam_claw', 1), job(2, 'repair', 3)]);
-    expect(me(complete(holding(state, 'mop'), 'job_0')).cashCents).toBe(me(state).cashCents + 50);
+    expect(me(complete(holding(state, 'mop'), 'job_0')).cashCents).toBe(me(state).cashCents + 300);
     const unjammed = complete(holding(state, 'toolkit'), 'job_1');
-    expect(me(unjammed).cashCents).toBe(me(state).cashCents + 50);
+    expect(me(unjammed).cashCents).toBe(me(state).cashCents + 300);
     expect(isJammedClaw(unjammed, 1)).toBe(false);
   });
 
@@ -303,17 +308,17 @@ describe('job actions', () => {
     expect(pick(caught)).toBe(caught);
   });
 
-  it('pays 75¢ for a repair or the jukebox and 50¢ for every other job, and no tickets', () => {
+  it('pays $4 for a repair or the jukebox and $3 for every other job, and no tickets', () => {
     const cases: [ShiftJob, ToolId | null, number][] = [
-      [job(0, 'repair', 3), 'toolkit', 75],
-      [job(0, 'unjam_claw', 1), 'toolkit', 50],
-      [job(0, 'clean_spill', 0), 'mop', 50],
-      [job(0, 'collect_glasses', 2), null, 50],
-      [job(0, 'take_trash', 5), null, 50],
-      [job(0, 'repair_jukebox', 0), 'jukeboxKey', 75],
-      [job(0, 'restock_vending', 4), null, 50],
-      [job(0, 'refill_soap', 1), null, 50],
-      [job(0, 'unclog_toilet', 9), 'plunger', 50],
+      [job(0, 'repair', 3), 'toolkit', 400],
+      [job(0, 'unjam_claw', 1), 'toolkit', 300],
+      [job(0, 'clean_spill', 0), 'mop', 300],
+      [job(0, 'collect_glasses', 2), null, 300],
+      [job(0, 'take_trash', 5), null, 300],
+      [job(0, 'repair_jukebox', 0), 'jukeboxKey', 400],
+      [job(0, 'restock_vending', 4), null, 300],
+      [job(0, 'refill_soap', 1), null, 300],
+      [job(0, 'unclog_toilet', 9), 'plunger', 300],
     ];
     for (const [first, tool, cents] of cases) {
       // A second open job keeps the all-jobs bonus out of it.
@@ -334,7 +339,7 @@ describe('job actions', () => {
   it('job pay is not stolen loot', () => {
     const state = holding(shift(), 'toolkit');
     const done = complete(state, 'job_0');
-    expect(me(done).cashCents).toBe(me(state).cashCents + 75);
+    expect(me(done).cashCents).toBe(me(state).cashCents + 400);
     expect(me(done).crime).toEqual(me(state).crime);
   });
 
@@ -347,7 +352,7 @@ describe('job actions', () => {
     expect(state.jobs.list[3].progress).toBe(3);
     expect(pick(state)).toBe(state);
     const done = complete(state, 'job_3');
-    expect(me(done).cashCents).toBe(me(state).cashCents + 50);
+    expect(me(done).cashCents).toBe(me(state).cashCents + 300);
     expect(done.jobs.list[3].status).toBe('done');
   });
 });
@@ -384,7 +389,7 @@ describe('any three glasses', () => {
     const both = complete(pickThree(first), 'job_1');
     expect(progress(both)).toEqual([3, 3]);
     expect(both.jobs.list.map((j) => j.status)).toEqual(['done', 'done', 'open']);
-    expect(me(both).cashCents).toBe(me(start).cashCents + 100);
+    expect(me(both).cashCents).toBe(me(start).cashCents + 600);
     expect(glassPickJob(both)).toBeNull();
     expect(pick(both)).toBe(both);
   });
@@ -451,13 +456,13 @@ describe('job items', () => {
     const done = deliver(takeItem(state, 'job_0'), 'job_1');
     expect(done.jobs.list[0]).toMatchObject({ status: 'open', progress: 0 });
     expect(done.jobs.list[1].status).toBe('done');
-    expect(me(done).cashCents).toBe(me(state).cashCents + 50);
+    expect(me(done).cashCents).toBe(me(state).cashCents + 300);
     expect(heldItem(done, playerId)).toBeNull();
     expect(openJobTargets(done, 'restock_vending')).toEqual([1]);
     // The first machine takes a new crate, and that is the last job.
     const both = deliver(takeItem(done, 'job_0'), 'job_0');
     expect(both.jobs.bonusAwarded).toBe(true);
-    expect(me(both).cashCents).toBe(me(done).cashCents + 50 + ALL_JOBS_BONUS_CENTS);
+    expect(me(both).cashCents).toBe(me(done).cashCents + 300 + ALL_JOBS_BONUS_CENTS);
   });
 
   it('the jukebox needs the Jukebox Key and the toilet the plunger', () => {
@@ -469,8 +474,8 @@ describe('job items', () => {
       const wrong = holding(state, 'toolkit');
       expect(complete(wrong, id), id).toBe(wrong);
     }
-    expect(me(complete(holding(state, 'jukeboxKey'), 'job_0')).cashCents).toBe(me(state).cashCents + 75);
-    expect(me(complete(holding(state, 'plunger'), 'job_1')).cashCents).toBe(me(state).cashCents + 50);
+    expect(me(complete(holding(state, 'jukeboxKey'), 'job_0')).cashCents).toBe(me(state).cashCents + 400);
+    expect(me(complete(holding(state, 'plunger'), 'job_1')).cashCents).toBe(me(state).cashCents + 300);
   });
 
   it('a carried item costs nothing at shift end', () => {
@@ -501,10 +506,10 @@ describe('all-jobs bonus', () => {
     job(2, 'unjam_claw', 1, 'done'), job(3, 'clean_spill', 0),
   ]);
 
-  it('finishing all four pays $1.00 and an Override Card once', () => {
+  it('finishing all four pays $5.00 and an Override Card once', () => {
     const state = holding(nearly(), 'mop');
     const done = complete(state, 'job_3');
-    expect(me(done).cashCents).toBe(me(state).cashCents + 50 + 100);
+    expect(me(done).cashCents).toBe(me(state).cashCents + 300 + 500);
     expect(done.tickets).toBe(state.tickets);
     expect(done.totalTicketsEarned).toBe(state.totalTicketsEarned);
     expect(me(done).shiftStats.ticketsEarned).toBe(0);
@@ -516,7 +521,7 @@ describe('all-jobs bonus', () => {
   it('is not paid again when already awarded', () => {
     const state = holding(nearly(), 'mop');
     const done = complete({ ...state, jobs: { ...state.jobs, bonusAwarded: true } }, 'job_3');
-    expect(me(done).cashCents).toBe(me(state).cashCents + 50);
+    expect(me(done).cashCents).toBe(me(state).cashCents + 300);
     expect(me(done).staff.overrideCards).toBe(0);
   });
 
@@ -659,5 +664,167 @@ describe('breakdowns and job targets', () => {
     const next = dispatch(due, { type: 'TICK_TIMER', deltaSeconds: 120 }, () => 0);
     expect(next.timeRemainingSeconds).toBe(SHIFT_DURATION_SECONDS - 120);
     expect(next.cabinets.broken.indexOf(true)).toBe(2);
+  });
+});
+
+describe('the endless board (V5B)', () => {
+  const SLOTS = TOTAL_ARCADE_CABINET_SLOTS;
+  type Targets = readonly Pick<ShiftJob, 'type' | 'target'>[];
+  const refresh = (s: GameState, busyTargets: Targets = [], rng: () => number = seeded(7)) =>
+    dispatch(s, { type: 'JOBS_REFRESH', playerId, busyTargets }, rng);
+  const busy = (type: JobType, targets: readonly number[]): Targets => targets.map((target) => ({ type, target }));
+  const DONE = STANDARD.map((j): ShiftJob => ({ ...j, status: 'done' }));
+  const finished = (list: ShiftJob[] = DONE): GameState => {
+    const state = shift(list);
+    return { ...state, jobs: { ...state.jobs, bonusAwarded: true } };
+  };
+  /** A finished board off the generator, so every job type gets its turn. */
+  const finishedSeed = (seed: number): GameState =>
+    finished(generateShiftJobs(seeded(seed * 7919), SLOTS, []).map((j) => ({ ...j, status: 'done' })));
+  const SEEDS = 2000;
+
+  it('pays $4 for repairs and the jukebox, $3 for the rest, and $5 a board', () => {
+    for (const type of [...JOB_TYPES, 'restore_power'] as const) {
+      expect(JOB_REWARD_CENTS[type], type).toBe(type === 'repair' || type === 'repair_jukebox' ? 400 : 300);
+    }
+    expect(ALL_JOBS_BONUS_CENTS).toBe(500);
+  });
+
+  it('a finished board is replaced by four new open jobs with new ids', () => {
+    const state = finished();
+    expect(isBoardFinished(state)).toBe(true);
+    const next = refresh(state);
+    expect(countedJobs(next.jobs).map((j) => j.id)).toEqual(['job_4', 'job_5', 'job_6', 'job_7']);
+    expect(next.jobs.list.every((j) => j.status === 'open' && j.progress === 0)).toBe(true);
+    expect(next.jobs).toMatchObject({
+      board: 1, doneOnEarlierBoards: 4, bonusAwarded: false, previousRepairSlots: [3],
+    });
+    expect(isBoardFinished(next)).toBe(false);
+    const third = refresh({
+      ...next, jobs: { ...next.jobs, list: next.jobs.list.map((j) => ({ ...j, status: 'done' })) },
+    });
+    expect(third.jobs.list.map((j) => j.id)).toEqual(['job_8', 'job_9', 'job_10', 'job_11']);
+    expect(third.jobs).toMatchObject({ board: 2, doneOnEarlierBoards: 8 });
+  });
+
+  it('breaks the new repair targets, and only those', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const next = refresh(finishedSeed(seed), [], seeded(seed));
+      const broken = next.cabinets.broken.flatMap((b, slot) => (b ? [slot] : []));
+      expect(broken).toEqual(openJobTargets(next, 'repair').sort((a, b) => a - b));
+    }
+  });
+
+  it('never reuses a target from the board just finished', () => {
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const state = finishedSeed(seed);
+      const old = new Set(state.jobs.list.map((j) => `${j.type}:${j.target}`));
+      const list = refresh(state, [], seeded(seed)).jobs.list;
+      const fresh = list.map((j) => `${j.type}:${j.target}`);
+      expect(fresh.filter((key) => old.has(key)), `seed ${seed}`).toEqual([]);
+      expect(new Set(fresh).size).toBe(JOBS_PER_SHIFT);
+      for (const { type, target } of list) expect(target).toBeLessThan(jobTargetCount(type, SLOTS));
+    }
+  });
+
+  it('never breaks a busy cabinet', () => {
+    let repairs = 0;
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const slots = openJobTargets(refresh(finishedSeed(seed), busy('repair', [0, 1, 2]), seeded(seed)), 'repair');
+      expect(slots.filter((slot) => slot <= 2), `seed ${seed}`).toEqual([]);
+      repairs += slots.length;
+    }
+    expect(repairs).toBeGreaterThan(500);
+  });
+
+  it.each([['unclog_toilet', 6], ['unjam_claw', 1]] as const)(
+    'never posts %s on the one in use, and still posts the others', (type, target) => {
+      const drawn = new Set<number>();
+      for (let seed = 1; seed <= SEEDS; seed++) {
+        const targets = openJobTargets(refresh(finishedSeed(seed), busy(type, [target]), seeded(seed)), type);
+        expect(targets, `seed ${seed}`).not.toContain(target);
+        targets.forEach((t) => drawn.add(t));
+      }
+      expect(drawn.size).toBe(jobTargetCount(type, SLOTS) - 1);
+    });
+
+  it('a cabinet already out of order stays a worker\'s: no repair job takes it', () => {
+    const free = [5, 40];
+    let repairs = 0;
+    for (let seed = 1; seed <= 500; seed++) {
+      const state = finished();
+      const broken = state.cabinets.broken.map((_, slot) => !free.includes(slot));
+      const next = refresh({ ...state, cabinets: { ...state.cabinets, broken } }, [], seeded(seed));
+      for (const slot of openJobTargets(next, 'repair')) expect(free).toContain(slot);
+      repairs += openJobTargets(next, 'repair').length;
+    }
+    expect(repairs).toBeGreaterThan(100);
+  });
+
+  it('always finds four jobs, even with every cabinet busy', () => {
+    const everySlot = Array.from({ length: SLOTS }, (_, slot) => slot);
+    for (let seed = 1; seed <= 500; seed++) {
+      const { jobs } = refresh(finishedSeed(seed), busy('repair', everySlot), seeded(seed));
+      expect(jobs.list).toHaveLength(JOBS_PER_SHIFT);
+      expect(jobs.list.some((j) => j.type === 'repair')).toBe(false);
+      expect(jobs.list.every((j) => Number.isInteger(j.target))).toBe(true);
+    }
+  });
+
+  it('the card comes with the first board only, the cash with every board', () => {
+    for (const [board, cards] of [[0, 1], [1, 0], [5, 0]] as const) {
+      const last = holding(shift([...DONE.slice(0, 3), job(3, 'clean_spill', 0)]), 'mop');
+      const state = { ...last, jobs: { ...last.jobs, board } };
+      const done = complete(state, 'job_3');
+      expect(me(done).cashCents - me(state).cashCents, `board ${board}`).toBe(300 + 500);
+      expect(me(done).staff.overrideCards, `board ${board}`).toBe(cards);
+      expect(done.jobs.bonusAwarded).toBe(true);
+    }
+  });
+
+  it('is refused while a job is open, in a shakedown and outside the shift', () => {
+    const noDraw = () => { throw new Error('drew'); };
+    const open = shift([...DONE.slice(0, 3), job(3, 'clean_spill', 0)]);
+    expect(refresh(open, [], noDraw)).toBe(open);
+    const state = finished();
+    const caught = dispatch(dispatch(state, { type: 'MARK_OUTFIT_WANTED', playerId }),
+      { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId });
+    expect(me(caught).crime.shakedownActive).toBe(true);
+    expect(refresh(caught, [], noDraw)).toBe(caught);
+    for (const phase of ['pre_shift', 'report', 'fired'] as const) {
+      const other: GameState = { ...state, phase };
+      expect(refresh(other, [], noDraw), phase).toBe(other);
+    }
+  });
+
+  it('an open Restore Power job survives a refresh, and a done one goes', () => {
+    const extra = restorePowerJob();
+    const next = refresh(finished([...DONE, extra]));
+    expect(next.jobs.list).toHaveLength(5);
+    expect(next.jobs.list[4]).toEqual(extra);
+    expect(next.jobs.doneOnEarlierBoards).toBe(4);
+    const after = refresh(finished([...DONE, { ...extra, status: 'done' }]));
+    expect(after.jobs.list).toHaveLength(4);
+    expect(after.jobs.doneOnEarlierBoards).toBe(4);
+  });
+
+  it('counts the jobs of every board, and the tracker only the current one', () => {
+    const next = refresh(finished());
+    expect([jobsDoneCount(next), jobsDoneThisShift(next)]).toEqual([0, 4]);
+    const one = { ...next, jobs: { ...next.jobs, list: next.jobs.list.map((j, i) => (i ? j : { ...j, status: 'done' as const })) } };
+    expect([jobsDoneCount(one), jobsDoneThisShift(one)]).toEqual([1, 5]);
+  });
+
+  it('the next shift starts at board 0 and avoids the last board\'s repairs', () => {
+    const state = finished();
+    const last = {
+      ...state,
+      phase: 'report' as const,
+      jobs: { ...state.jobs, board: 2, doneOnEarlierBoards: 8, list: [job(8, 'repair', 5), job(9, 'repair', 6)] },
+    };
+    const next = dispatch(last, { type: 'NEXT_SHIFT' }, seeded(3));
+    expect(next.jobs.previousRepairSlots).toEqual([5, 6]);
+    expect([boardNumber(next.jobs), jobsDoneThisShift(next)]).toEqual([0, 0]);
+    expect(next.jobs.list.map((j) => j.id)).toEqual(['job_0', 'job_1', 'job_2', 'job_3']);
   });
 });

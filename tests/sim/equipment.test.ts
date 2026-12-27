@@ -344,6 +344,13 @@ describe('shift end and catches', () => {
     expect(me(again).nextShiftDeductionCents).toBe(0);
   });
 
+  it('storing the cash does not dodge the fine', () => {
+    const state = passing(1000);
+    const stored = dispatch(state, { type: 'LOCKER_STORE', playerId, item: { kind: 'cash', cents: 1000 } });
+    const next = nextShift(clockOut(stored));
+    expect([me(next).cashCents, me(next).locker.cashCents]).toEqual([0, 900]);
+  });
+
   it('every tool except the Skimmer and the clippers is fined $1.00 at shift end', () => {
     for (const tool of TOOL_IDS) {
       const contraband = tool === 'skimmer' || tool === 'wireClippers';
@@ -375,7 +382,8 @@ describe('shift end and catches', () => {
     const inDebt = withPlayer(ended, {
       loan: { ...me(ended).loan, debtCents: 1_000_000, overdueShifts: 9 },
     });
-    const { remainingCashCents } = advanceShiftLoan(me(inDebt).loan, me(inDebt).cashCents);
+    const { garnishedCents } = advanceShiftLoan(me(inDebt).loan, me(inDebt).cashCents);
+    const remainingCashCents = me(inDebt).cashCents - garnishedCents;
     expect(remainingCashCents).toBe(250);
     const next = nextShift(withPlayer(inDebt, { nextShiftDeductionCents: remainingCashCents + 100 }));
     expect(me(next).cashCents).toBe(0);

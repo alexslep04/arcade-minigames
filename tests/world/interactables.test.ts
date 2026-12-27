@@ -130,6 +130,20 @@ describe('the manager (V3C2: no coin bag)', () => {
     }
   });
 
+  it('below quota, the manager says when the locker holds enough to reach it', () => {
+    const state = { ...shift([]), quota: 500, tickets: 300 };
+    const { locker } = state.players[P];
+    locker.tickets = 199;
+    expect(aimAt('manager', state)?.prompt).toBe('[E] Clock Out — Ends Your Run');
+    locker.tickets = 950;
+    expect(aimAt('manager', state)).toEqual({
+      id: 'manager',
+      prompt: '[E] Clock Out — Ends Your Run · 200 more are in your locker. Carry them to make quota.',
+      actionable: true,
+    });
+    expect(aimAt('manager', { ...state, tickets: 500 })?.prompt).toBe('[E] Clock Out Early — Quota Met!');
+  });
+
   it('at $0 a cabinet refuses with its usual reason', () => {
     const mgr = new InteractableManager();
     mgr.registerMachineSlot('cabinet_3', 'snake', boxAtOrigin());
@@ -593,7 +607,7 @@ describe('the Lost & Found bin and the Prize Counter (V3C2)', () => {
     return mgr.update(cameraAtOrigin(), state, P);
   };
   const withWallet = (state: GameState): GameState => {
-    state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0, securityKeys: [], radios: 0 };
+    state.players[P].pockets = { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 0, securityKeys: [], radios: 0, counterfeits: 0 };
     return state;
   };
 

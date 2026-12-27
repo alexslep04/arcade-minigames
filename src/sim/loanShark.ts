@@ -1,5 +1,6 @@
 import { LOAN_SHARK_CONFIG } from './config';
-import type { GameState, LoanSharkState, PlayerId } from './types';
+import { ownedCashCents, spendCash } from './savings';
+import type { GameState, LoanSharkState, PlayerId, PlayerState } from './types';
 
 function roundHalfDollar(cents: number): number {
   return Math.round(cents / 50) * 50;
@@ -123,20 +124,18 @@ export function repayLoanShark(
  * Advances a player's Loan Shark balance across a shift transition.
  * - First shift after borrowing (nextOverdue === 1): 2x due date, no extra compounding yet.
  * - Subsequent overdue shifts (nextOverdue >= 2): +50% interest rounded to nearest $0.50,
- *   and Frank takes up to half (floored to $0.50) of the cash the player carried over.
+ *   and Frank takes up to half (floored to $0.50) of the cash the player owns, locker included.
  */
 export function advanceShiftLoan(
   loan: LoanSharkState,
-  carriedCashCents: number,
+  ownedCents: number,
 ): {
   nextLoan: LoanSharkState;
-  remainingCashCents: number;
   garnishedCents: number;
 } {
   if (loan.debtCents <= 0) {
     return {
       nextLoan: createInitialLoanState(),
-      remainingCashCents: carriedCashCents,
       garnishedCents: 0,
     };
   }
@@ -152,13 +151,12 @@ export function advanceShiftLoan(
   let garnished = 0;
   if (nextOverdue >= LOAN_SHARK_CONFIG.garnishAfterOverdueShifts) {
     const maxGarnish = floorHalfDollar(
-      carriedCashCents * LOAN_SHARK_CONFIG.garnishCashRate,
+      ownedCents * LOAN_SHARK_CONFIG.garnishCashRate,
     );
-    garnished = Math.min(maxGarnish, debtWithInterest, carriedCashCents);
+    garnished = Math.min(maxGarnish, debtWithInterest, ownedCents);
   }
 
   const debtAfter = debtWithInterest - garnished;
-  const remainingCashCents = carriedCashCents - garnished;
 
   return {
     nextLoan: {
@@ -167,7 +165,14 @@ export function advanceShiftLoan(
       borrowedThisShift: false,
       lastGarnishedCents: garnished,
     },
-    remainingCashCents,
     garnishedCents: garnished,
   };
+}
+
+/** `advanceShiftLoan` for a player: Frank empties the pockets before he opens the locker. */
+export function collectLoan(player: PlayerState): PlayerState {
+  const { nextLoan, garnishedCents } = advanceShiftLoan(player.loan, ownedCashCents(player));
+  // Never null: he takes at most half of what is owned.
+  const paid = spendCash(player, garnishedCents) ?? player;
+  return { ...paid, loan: nextLoan };
 }

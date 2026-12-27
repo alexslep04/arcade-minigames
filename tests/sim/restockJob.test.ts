@@ -49,7 +49,7 @@ describe('Restock the Prize Counter (V4E)', () => {
     expect(restocks).toBeGreaterThan(0);
   });
 
-  it('two boxes one at a time finish the job and pay 50¢', () => {
+  it('two boxes one at a time finish the job and pay $3', () => {
     expect(STOCKROOM_BOXES_PER_JOB).toBe(2);
     const state = shift(RESTOCK);
     expect(heldItem(state, playerId)).toBeNull();
@@ -77,7 +77,7 @@ describe('Restock the Prize Counter (V4E)', () => {
     const done = deliver(second);
     expect(done.jobs.list[0]).toMatchObject({ status: 'done', progress: 4 });
     expect(heldItem(done, playerId)).toBeNull();
-    expect(cash(done)).toBe(cash(state) + 50);
+    expect(cash(done)).toBe(cash(state) + 300);
     expect(take(done)).toBe(done);
     expect(deliver(done)).toBe(done);
   });

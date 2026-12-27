@@ -58,6 +58,17 @@ export function ticketCarryRow(report: ShiftReport): { label: 'Tickets carried o
   };
 }
 
+/** What the locker holds, in one line, or null when it holds no cash, tickets or counterfeits. */
+function lockerSavingsText(report: ShiftReport): string | null {
+  const { lockerCashCents, lockerTickets, lockerCounterfeits } = report;
+  const count = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
+  const parts: string[] = [];
+  if (lockerCashCents > 0) parts.push(formatCash(lockerCashCents));
+  if (lockerTickets > 0) parts.push(count(lockerTickets, 'ticket'));
+  if (lockerCounterfeits > 0) parts.push(count(lockerCounterfeits, 'counterfeit'));
+  return parts.length ? parts.join(' · ') : null;
+}
+
 /**
  * V3C2 §3.4: what Security confiscated at shift end, and the penalty to come.
  * A run that ends has no next shift, so it never gets the penalty line.
@@ -258,6 +269,16 @@ export class ShiftReportModal {
     }
 
     const ticketCarry = ticketCarryRow(report);
+    const savingsRows: HTMLTableRowElement[] = [];
+    if (report.counterfeitsCarriedOver > 0) {
+      savingsRows.push(createMetricRow(
+        doc,
+        'Counterfeits Carried Over',
+        `${report.counterfeitsCarriedOver.toLocaleString()} (half of those you carried)`,
+      ));
+    }
+    const lockerSavings = lockerSavingsText(report);
+    if (lockerSavings) savingsRows.push(createMetricRow(doc, 'In Your Locker', lockerSavings));
     tbody.append(
       createMetricRow(
         doc,
@@ -271,6 +292,7 @@ export class ShiftReportModal {
         'Cash Carried Over',
         formatCash(report.cashCarriedOverCents),
       ),
+      ...savingsRows,
       createMetricRow(
         doc,
         'Time Remaining',
@@ -281,7 +303,7 @@ export class ShiftReportModal {
         'Tickets Earned',
         `${report.ticketsEarned.toLocaleString()} 🎟️ Tickets`,
       ),
-      createMetricRow(doc, 'Arcade Jobs', `Jobs ${report.jobsCompleted}/${report.jobsTotal}`),
+      createMetricRow(doc, 'Arcade Jobs', `${report.jobsCompleted} done`),
       machineSectionRow,
       ...machineRows,
       ...casinoRows,

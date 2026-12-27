@@ -40,6 +40,17 @@ describe('buildToolbarView', () => {
     expect(view(shiftState(), 0).cash).toBe('$0.00');
   });
 
+  it('shows fakes apart from the tickets, only when some are carried', () => {
+    const state = shiftState();
+    const { pockets, locker } = state.players[LOCAL_PLAYER_ID];
+    locker.counterfeits = 400;
+    expect(view(state).fakes).toBeUndefined();
+    pockets.counterfeits = 500;
+    expect(view(state)).toMatchObject({ tickets: '340 / 500', quotaMet: false, fakes: '500' });
+    pockets.counterfeits = 1500;
+    expect(view(state).fakes).toBe((1500).toLocaleString());
+  });
+
   it('marks the quota as met', () => {
     const state = shiftState();
     state.tickets = 1500;

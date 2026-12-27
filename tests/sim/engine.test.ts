@@ -343,6 +343,22 @@ describe('BUY_UPGRADE', () => {
     expect(start.upgrades.ticket_printer).toBe(0);
   });
 
+  it('an upgrade is paid from carried tickets first, then the locker', () => {
+    const base = withState({ tickets: 200 });
+    const player = base.players[LOCAL_PLAYER_ID];
+    const saved = (tickets: number) => ({
+      ...base, players: { [LOCAL_PLAYER_ID]: { ...player, locker: { ...player.locker, tickets } } },
+    });
+    const buy = (s: GameState) =>
+      dispatch(s, { type: 'BUY_UPGRADE', playerId: LOCAL_PLAYER_ID, upgradeId: 'ticket_printer' });
+    const bought = buy(saved(900));
+    expect(bought.upgrades.ticket_printer).toBe(1);
+    expect(bought.tickets).toBe(0);
+    expect(bought.players[LOCAL_PLAYER_ID].locker.tickets).toBe(600); // 200 + 900 - 500
+    const short = saved(299);
+    expect(buy(short)).toBe(short);
+  });
+
   it('rejects upgrade purchase when insufficient tickets, at max level, or outside pre_shift', () => {
     const lowTickets = withState({ tickets: 450 }); // ticket_printer lv1 is now 500
     expect(
@@ -373,6 +389,100 @@ describe('BUY_UPGRADE', () => {
         upgradeId: 'ticket_printer',
       }),
     ).toBe(inShift);
+  });
+});
+
+describe('BUY_UPGRADE with counterfeits', () => {
+  interface Piles { tickets?: number; fakes?: number }
+  /** Before a shift, with these piles; Ticket Printer level 1 costs 500. */
+  const owning = (carried: Piles, stored: Piles = {}): GameState => {
+    const base = withState({ tickets: carried.tickets ?? 0 });
+    const player = base.players[LOCAL_PLAYER_ID];
+    return {
+      ...base,
+      players: {
+        [LOCAL_PLAYER_ID]: {
+          ...player,
+          pockets: { ...player.pockets, counterfeits: carried.fakes ?? 0 },
+          locker: { ...player.locker, tickets: stored.tickets ?? 0, counterfeits: stored.fakes ?? 0 },
+        },
+      },
+    };
+  };
+  const buy = (s: GameState, counterfeits: number | undefined, rng: () => number = () => 0.99) =>
+    dispatch(s, { type: 'BUY_UPGRADE', playerId: LOCAL_PLAYER_ID, upgradeId: 'ticket_printer', counterfeits }, rng);
+  const piles = (s: GameState) => {
+    const { pockets, locker } = s.players[LOCAL_PLAYER_ID];
+    return [s.tickets, locker.tickets, pockets.counterfeits, locker.counterfeits];
+  };
+  const penalty = (s: GameState) => s.players[LOCAL_PLAYER_ID].penalty;
+
+  const with500Stored = (s: GameState): GameState => {
+    const player = s.players[LOCAL_PLAYER_ID];
+    return { ...s, players: { [LOCAL_PLAYER_ID]: { ...player, locker: { ...player.locker, counterfeits: 500 } } } };
+  };
+
+  it('draws nothing at half or less, and once above it', () => {
+    const s = owning({ tickets: 500, fakes: 500 });
+    const draws = (fakes: number | undefined) => {
+      let count = 0;
+      const next = buy(s, fakes, () => { count += 1; return 0.99; });
+      expect(next.upgrades.ticket_printer).toBe(1);
+      return count;
+    };
+    expect([undefined, 0, 1, 250, 251, 500].map(draws)).toEqual([0, 0, 0, 0, 1, 1]);
+  });
+
+  it('is caught only when the draw is below the risk', () => {
+    const s = owning({ fakes: 500 });
+    expect(buy(s, 500, () => 0.7499).upgrades.ticket_printer).toBe(0);
+    expect(buy(s, 500, () => 0.75).upgrades.ticket_printer).toBe(1);
+  });
+
+  it('pays from all four piles in order', () => {
+    const s = owning({ tickets: 100, fakes: 50 }, { tickets: 300, fakes: 400 });
+    // 200 fakes (50 + 150), 300 real (100 + 200).
+    const bought = buy(s, 200);
+    expect(bought.upgrades.ticket_printer).toBe(1);
+    expect(piles(bought)).toEqual([0, 100, 0, 250]);
+    expect(penalty(bought)).toEqual(penalty(s));
+    expect(piles(s)).toEqual([100, 300, 50, 400]);
+  });
+
+  it('caught: fakes gone, real tickets kept, level unchanged, guard this coming shift', () => {
+    const s = owning({ tickets: 100, fakes: 50 }, { tickets: 300, fakes: 400 });
+    const caught = buy(s, 300, () => 0);
+    expect(piles(caught)).toEqual([100, 300, 0, 150]);
+    expect(caught.upgrades).toEqual(s.upgrades);
+    expect(penalty(caught)).toEqual({ pendingNextShift: false, activeThisShift: true });
+    // A second catch takes its own fakes and changes nothing about the guard.
+    const again = buy(with500Stored(caught), 400, () => 0);
+    expect(piles(again)).toEqual([100, 300, 0, 100]);
+    expect(penalty(again)).toEqual(penalty(caught));
+  });
+
+  it('caught, then START_SHIFT: the tail guard is there, and gone the shift after', () => {
+    let s = buy(owning({ tickets: 2000, fakes: 500 }), 500, () => 0);
+    s = dispatch(s, { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
+    expect([s.phase, penalty(s).activeThisShift]).toEqual(['shift', true]);
+    s = dispatch(s, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+    s = dispatch(s, { type: 'NEXT_SHIFT' }, () => 0.5);
+    s = dispatch(s, { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
+    expect(s.shift).toBe(2);
+    expect(penalty(s)).toEqual({ pendingNextShift: false, activeThisShift: false });
+  });
+
+  it('refuses a count that is not whole, over the price or over what is owned, and a real part that falls short', () => {
+    const never = () => { throw new Error('a refusal draws nothing'); };
+    const rich = owning({ tickets: 5000, fakes: 400 }, { fakes: 600 });
+    for (const bad of [-1, 0.5, 300.5, NaN, Infinity, 501]) expect(buy(rich, bad, never)).toBe(rich);
+    const few = owning({ tickets: 5000, fakes: 100 }, { fakes: 200 });
+    expect(buy(few, 301, never)).toBe(few);
+    const short = owning({ tickets: 50, fakes: 500 }, { tickets: 49 });
+    expect(buy(short, 400, never)).toBe(short);
+    expect(buy(short, undefined, never)).toBe(short);
+    const working: GameState = { ...rich, phase: 'shift' };
+    expect(buy(working, 500, never)).toBe(working);
   });
 });
 
@@ -929,6 +1039,21 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     }
     const early: GameState = { ...holding(0), phase: 'pre_shift' };
     expect(dispatch(early, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID })).toBe(early);
+  });
+
+  it('the full Piggy Bank keeps every carried cent; below it the cash is rounded down to $0.50', () => {
+    const base = createInitialState();
+    for (const [piggy_bank, kept] of [[0, 400], [1, 600], [2, 830]]) {
+      const ended = dispatch(withState({
+        phase: 'shift',
+        tickets: 500,
+        quota: 500,
+        upgrades: { ...base.upgrades, piggy_bank },
+        players: { [LOCAL_PLAYER_ID]: { ...base.players[LOCAL_PLAYER_ID], cashCents: 830 } },
+      }), { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+      expect(ended.players[LOCAL_PLAYER_ID].cashCents, `level ${piggy_bank}`).toBe(kept);
+      expect(ended.lastReport?.cashCarriedOverCents, `level ${piggy_bank}`).toBe(kept);
+    }
   });
 
   it('CLOCK_OUT carries half the excess tickets and Piggy Bank cash as before', () => {

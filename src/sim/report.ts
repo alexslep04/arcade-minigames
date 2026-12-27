@@ -6,7 +6,7 @@ import {
   TICKET_CARRYOVER_RATE,
 } from './config';
 import { type Contraband, NO_CONTRABAND } from './contraband';
-import { countedJobs, jobsDoneCount } from './jobs';
+import { jobsDoneThisShift } from './jobs';
 import type {
   GameState,
   MachineId,
@@ -203,6 +203,11 @@ export function carriedOverTickets(excessTickets: number): number {
   return Math.floor(Math.max(0, excessTickets) * TICKET_CARRYOVER_RATE);
 }
 
+/** Fakes are kept at the same rate as real tickets. */
+export function carriedOverCounterfeits(carried: number): number {
+  return Math.floor(carried * TICKET_CARRYOVER_RATE);
+}
+
 export function buildShiftReport(
   state: GameState,
   playerId: PlayerId,
@@ -213,7 +218,10 @@ export function buildShiftReport(
   unreturnedTools: ToolId[] = [],
   contraband: Readonly<Contraband> = NO_CONTRABAND,
 ): ShiftReport {
-  const stats = state.players[playerId]?.shiftStats ?? createEmptyShiftStats();
+  const player = state.players[playerId];
+  const stats = player?.shiftStats ?? createEmptyShiftStats();
+  // A run that ends keeps nothing, locker included.
+  const kept = passed ? player : undefined;
   const title = selectEmployeeTitle(
     stats,
     state.quota,
@@ -232,6 +240,10 @@ export function buildShiftReport(
     excessTickets,
     ticketsCarriedOver: carriedOverTickets(excessTickets),
     cashCarriedOverCents,
+    counterfeitsCarriedOver: carriedOverCounterfeits(kept?.pockets.counterfeits ?? 0),
+    lockerCashCents: kept?.locker.cashCents ?? 0,
+    lockerTickets: kept?.locker.tickets ?? 0,
+    lockerCounterfeits: kept?.locker.counterfeits ?? 0,
     timeRemainingSeconds: state.timeRemainingSeconds,
     ticketsEarned: stats.ticketsEarned,
     machinePlays: { ...stats.machinePlays },
@@ -245,8 +257,7 @@ export function buildShiftReport(
     title,
     remark,
     hrNote: buildHrNote(state.shift, passed),
-    jobsCompleted: jobsDoneCount(state),
-    jobsTotal: countedJobs(state.jobs).length,
+    jobsCompleted: jobsDoneThisShift(state),
     equipmentFineCents,
     unreturnedTools,
     contraband: { ...contraband },

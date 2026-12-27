@@ -14,6 +14,7 @@ export class LoanSharkModal {
   private debtValueEl: HTMLSpanElement | null = null;
   private statusBadgeEl: HTMLSpanElement | null = null;
   private borrowHintEl: HTMLParagraphElement | null = null;
+  private lockerHintEl: HTMLParagraphElement | null = null;
   private borrowButtons: HTMLButtonElement[] = [];
   private repaySectionEl: HTMLDivElement | null = null;
   private repayFiveBtn: HTMLButtonElement | null = null;
@@ -90,7 +91,10 @@ export class LoanSharkModal {
     const termsEl = doc.createElement('p');
     termsEl.className = 'loan-modal-terms';
     termsEl.textContent =
-      'Repay 2x by next shift. Unpaid debt compounds +50% per shift; 2+ shifts overdue: Frank takes half your cash each shift.';
+      'Repay 2x by next shift. Unpaid debt compounds +50% per shift; 2+ shifts overdue: Frank takes half your cash each shift, locker included.';
+
+    const lockerHintEl = doc.createElement('p');
+    lockerHintEl.className = 'loan-modal-borrow-hint loan-modal-locker-hint is-hidden';
 
     const statusRow = doc.createElement('div');
     statusRow.className = 'loan-modal-status-row';
@@ -188,6 +192,7 @@ export class LoanSharkModal {
     panel.append(
       header,
       termsEl,
+      lockerHintEl,
       statusRow,
       borrowSection,
       repaySectionEl,
@@ -201,6 +206,7 @@ export class LoanSharkModal {
     this.debtValueEl = debtValueEl;
     this.statusBadgeEl = statusBadgeEl;
     this.borrowHintEl = borrowHintEl;
+    this.lockerHintEl = lockerHintEl;
     this.repaySectionEl = repaySectionEl;
     this.repayFiveBtn = repayFiveBtn;
     this.repayFullBtn = repayFullBtn;
@@ -233,6 +239,15 @@ export class LoanSharkModal {
       this.debtValueEl.textContent = `Current Debt: ${formatCash(debtCents)}`;
     }
 
+    // The locker is out of reach before a shift.
+    if (this.lockerHintEl) {
+      const storedCents = state.phase === 'pre_shift' ? (player?.locker.cashCents ?? 0) : 0;
+      this.lockerHintEl.textContent = storedCents > 0
+        ? `The ${formatCash(storedCents)} in your locker can't be used here.`
+        : '';
+      this.lockerHintEl.classList.toggle('is-hidden', storedCents === 0);
+    }
+
     // Status badge
     if (this.statusBadgeEl) {
       this.statusBadgeEl.classList.remove(
@@ -252,7 +267,7 @@ export class LoanSharkModal {
           this.statusBadgeEl.textContent = 'DUE NOW';
           this.statusBadgeEl.classList.add('loan-modal-status-badge--due');
         } else {
-          this.statusBadgeEl.textContent = 'OVERDUE — FRANK TAKES HALF YOUR CASH';
+          this.statusBadgeEl.textContent = 'OVERDUE — FRANK TAKES HALF YOUR CASH, LOCKER INCLUDED';
           this.statusBadgeEl.classList.add('loan-modal-status-badge--overdue');
         }
       }
@@ -325,6 +340,7 @@ export class LoanSharkModal {
     this.debtValueEl = null;
     this.statusBadgeEl = null;
     this.borrowHintEl = null;
+    this.lockerHintEl = null;
     this.borrowButtons = [];
     this.repaySectionEl = null;
     this.repayFiveBtn = null;

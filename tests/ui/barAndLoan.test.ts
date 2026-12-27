@@ -349,7 +349,7 @@ describe('LoanSharkModal', () => {
     expect(container.textContent).toContain('Cash: $3.00');
     expect(container.textContent).toContain('Current Debt: $0.00');
     expect(container.textContent).toContain(
-      'Repay 2x by next shift. Unpaid debt compounds +50% per shift; 2+ shifts overdue: Frank takes half your cash each shift.',
+      'Repay 2x by next shift. Unpaid debt compounds +50% per shift; 2+ shifts overdue: Frank takes half your cash each shift, locker included.',
     );
 
     const borrowButtons = container.findAll((el) =>
@@ -404,6 +404,22 @@ describe('LoanSharkModal', () => {
       el.classList.contains('loan-modal-borrow-btn'),
     );
     expect(borrowButtons.every((b) => b.disabled)).toBe(true);
+  });
+
+  it('before a shift, says locker cash cannot be used here, only when there is some', () => {
+    const { container } = createContainer();
+    const modal = new LoanSharkModal();
+    modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn(), vi.fn());
+    const hint = () => container.findOne((el) => el.classList.contains('loan-modal-locker-hint'))!;
+    const state = createInitialState();
+    modal.open(state, LOCAL_PLAYER_ID);
+    expect([hint().textContent, hint().classList.contains('is-hidden')]).toEqual(['', true]);
+    state.players[LOCAL_PLAYER_ID].locker.cashCents = 2050;
+    modal.update(state, LOCAL_PLAYER_ID);
+    expect(hint().textContent).toBe("The $20.50 in your locker can't be used here.");
+    expect(hint().classList.contains('is-hidden')).toBe(false);
+    modal.update({ ...state, phase: 'shift' }, LOCAL_PLAYER_ID);
+    expect(hint().classList.contains('is-hidden')).toBe(true);
   });
 
   it('displays overdue debt status badges, disables borrow, and handles partial/full/all-cash repayments', () => {
@@ -490,7 +506,7 @@ describe('LoanSharkModal', () => {
     state.players[LOCAL_PLAYER_ID].loan.overdueShifts = 2;
     modal.update(state, LOCAL_PLAYER_ID);
 
-    expect(statusBadge?.textContent).toBe('OVERDUE — FRANK TAKES HALF YOUR CASH');
+    expect(statusBadge?.textContent).toBe('OVERDUE — FRANK TAKES HALF YOUR CASH, LOCKER INCLUDED');
     expect(payFiveBtn.disabled).toBe(true);
     expect(payFullBtn.textContent).toBe('Pay Full Debt ($5.00)');
     expect(payFullBtn.disabled).toBe(false);

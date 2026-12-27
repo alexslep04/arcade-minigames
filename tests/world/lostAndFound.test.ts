@@ -53,6 +53,7 @@ const withWallets = (state: GameState, count: number): GameState => {
     plushies: 0,
     securityKeys: [],
     radios: 0,
+    counterfeits: 0,
   };
   return state;
 };

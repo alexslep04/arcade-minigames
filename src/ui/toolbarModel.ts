@@ -6,6 +6,8 @@ export interface ToolbarView {
   cash: string;
   tickets: string;
   quotaMet: boolean;
+  /** Carried counterfeits, apart from the tickets as they never count toward quota; absent when none are carried. */
+  fakes?: string;
   /** What is in the player's hands, or null when they are empty. */
   held: string | null;
 }
@@ -45,10 +47,12 @@ export function buildToolbarView(
   cashOverrideCents?: number,
 ): ToolbarView {
   const item = heldItem(state, playerId);
+  const fakes = state.players[playerId]?.pockets.counterfeits ?? 0;
   return {
     cash: formatCash(cashOverrideCents ?? state.players[playerId]?.cashCents ?? 0),
     tickets: `${state.tickets.toLocaleString()} / ${state.quota.toLocaleString()}`,
     quotaMet: state.tickets >= state.quota,
+    ...(fakes > 0 ? { fakes: fakes.toLocaleString() } : {}),
     held: item && describeHeld(item),
   };
 }

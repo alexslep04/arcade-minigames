@@ -94,7 +94,7 @@ export interface HudUpdateOptions {
    * arrow: 0 is dead ahead, positive is clockwise; null hides the arrow.
    */
   objective?: { text: string; bearingRad: number | null } | null;
-  /** Shift job tracker ("Jobs N/4"); null or omitted hides it. */
+  /** Current job board tracker ("Jobs N/4"); null or omitted hides it. */
   jobs?: { done: number; total: number } | null;
 }
 
@@ -107,6 +107,9 @@ export class HudView {
   private cashValueEl: HTMLSpanElement | null = null;
   private ticketsSegmentEl: HTMLDivElement | null = null;
   private ticketsValueEl: HTMLSpanElement | null = null;
+  /** Puts the fakes on the toolbar, or takes them off it, so without any it is no wider. */
+  private showFakes: ((shown: boolean) => void) | null = null;
+  private fakesValueEl: HTMLSpanElement | null = null;
   private heldValueEl: HTMLSpanElement | null = null;
   private shiftBadgeEl: HTMLSpanElement | null = null;
   private phaseBadgeEl: HTMLSpanElement | null = null;
@@ -170,6 +173,14 @@ export class HudView {
     const cash = segment('cash', 'CASH');
     const tickets = segment('tickets', '🎟️ TICKETS');
     const held = segment('held', 'HOLDING');
+    const fakes = segment('fakes', 'Fakes');
+    let fakesShown = true;
+    this.showFakes = (shown) => {
+      if (shown === fakesShown) return;
+      fakesShown = shown;
+      toolbar.replaceChildren(cash.el, tickets.el, ...(shown ? [fakes.el] : []), held.el);
+    };
+    this.showFakes(false);
 
     // Top-center: Shift #, Phase / Clock, Active Event
     const topCenter = doc.createElement('div');
@@ -236,7 +247,7 @@ export class HudView {
       eventsRow,
     );
 
-    // Top-right: Transient toast area
+    // Top-right: Transient toast area, its own layer so a notice can rise above an open window
     const toastContainer = doc.createElement('div');
     toastContainer.className = 'hud-toast-container';
 
@@ -251,8 +262,8 @@ export class HudView {
     const hint = doc.createElement('div');
     hint.className = 'hud-hint is-hidden';
 
-    root.append(topLeft, topCenter, toastContainer, crosshair, prompt, hint, toolbar);
-    container.appendChild(root);
+    root.append(topLeft, topCenter, crosshair, prompt, hint, toolbar);
+    container.append(root, toastContainer);
 
     this.root = root;
     this.toolbarEl = toolbar;
@@ -260,6 +271,7 @@ export class HudView {
     this.cashValueEl = cash.value;
     this.ticketsSegmentEl = tickets.el;
     this.ticketsValueEl = tickets.value;
+    this.fakesValueEl = fakes.value;
     this.heldValueEl = held.value;
     this.shiftBadgeEl = shiftBadge;
     this.phaseBadgeEl = phaseBadge;
@@ -501,12 +513,13 @@ export class HudView {
     }
   }
 
-  showToast(message: string, durationMs = 4000): void {
+  /** `overWindows` keeps the toast in sight above an open window, not behind it. */
+  showToast(message: string, durationMs = 4000, { overWindows = false } = {}): void {
     if (!this.toastContainerEl) return;
 
     const doc = this.toastContainerEl.ownerDocument;
     const toast = doc.createElement('div');
-    toast.className = 'hud-toast';
+    toast.className = overWindows ? 'hud-toast hud-toast--over-windows' : 'hud-toast';
     toast.textContent = message;
     this.toastContainerEl.appendChild(toast);
 
@@ -527,6 +540,13 @@ export class HudView {
     this.toastTimers.add(removeTimer);
   }
 
+  /** Removes the toasts shown with `overWindows`; the others stay. */
+  clearWindowNotices(): void {
+    for (const toast of [...(this.toastContainerEl?.children ?? [])]) {
+      if (toast.classList.contains('hud-toast--over-windows')) toast.remove();
+    }
+  }
+
   clearToasts(): void {
     for (const timerId of this.toastTimers) {
       window.clearTimeout(timerId);
@@ -540,7 +560,7 @@ export class HudView {
   private updateToolbar(state: GameState, playerId: PlayerId, options?: HudUpdateOptions): void {
     const view = buildToolbarView(state, playerId, options?.cashOverrideCents);
     const casino = options?.toolbarPosition === 'top-left';
-    const signature = `${casino}|${view.cash}|${view.tickets}|${view.quotaMet}|${view.held}`;
+    const signature = `${casino}|${view.cash}|${view.tickets}|${view.quotaMet}|${view.fakes}|${view.held}`;
     if (signature === this.lastToolbarSignature) return;
     this.lastToolbarSignature = signature;
     this.toolbarEl?.classList.toggle('hud-toolbar--casino', casino);
@@ -550,12 +570,15 @@ export class HudView {
     };
     write(this.cashValueEl, view.cash);
     write(this.ticketsValueEl, view.tickets);
+    this.showFakes?.(view.fakes !== undefined);
+    write(this.fakesValueEl, view.fakes ?? '');
     write(this.heldValueEl, view.held ?? 'Nothing');
   }
 
   setVisible(visible: boolean): void {
     if (!this.root) return;
     this.root.classList.toggle('is-hidden', !visible);
+    this.toastContainerEl?.classList.toggle('is-hidden', !visible);
   }
 
   unmount(): void {
@@ -571,6 +594,8 @@ export class HudView {
     this.cashValueEl = null;
     this.ticketsSegmentEl = null;
     this.ticketsValueEl = null;
+    this.showFakes = null;
+    this.fakesValueEl = null;
     this.heldValueEl = null;
     this.toolbarEl = null;
     this.shiftBadgeEl = null;
@@ -584,6 +609,7 @@ export class HudView {
     this.lastJobsSignature = null;
     this.eventsRowEl = null;
     this.lastEventsSignature = null;
+    this.toastContainerEl?.remove();
     this.toastContainerEl = null;
     this.crosshairEl = null;
     this.promptEl = null;

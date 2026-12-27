@@ -44,6 +44,25 @@ describe('buildInventoryView', () => {
     expect(items.slice(2)).toEqual([]);
   });
 
+  it('lists stored cash, tickets and counterfeits under the carried ones, only when there are any', () => {
+    const state = shiftState();
+    const { locker } = state.players[LOCAL_PLAYER_ID];
+    const stored = () => rows(state).filter((r) => r.startsWith('In Your Locker'));
+    expect(stored()).toEqual([]);
+    locker.cashCents = 400;
+    expect(stored()).toEqual(['In Your Locker $4.00']);
+    locker.tickets = 1250;
+    expect(rows(state)[2]).toBe(`In Your Locker $4.00 + ${(1250).toLocaleString()} Tickets`);
+    locker.cashCents = 0;
+    locker.tickets = 1;
+    expect(stored()).toEqual(['In Your Locker 1 Ticket']);
+    locker.counterfeits = 1500;
+    expect(stored()).toEqual([`In Your Locker 1 Ticket + ${(1500).toLocaleString()} Counterfeit Tickets`]);
+    locker.tickets = 0;
+    locker.counterfeits = 1;
+    expect(stored()).toEqual(['In Your Locker 1 Counterfeit Ticket']);
+  });
+
   it('adds hot loot, loan debt, buffs and owned upgrades in order', () => {
     const state = shiftState();
     const player = state.players[LOCAL_PLAYER_ID];
@@ -193,7 +212,7 @@ describe('buildInventoryView', () => {
     state.jobs.list = JOBS.map((job) => ({ ...job }));
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
     expect(view.jobs.map((j) => j.status)).toEqual(['done', 'open', 'done', 'open']);
-    expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — $0.50 · Needs: Toolkit');
+    expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — $3.00 · Needs: Toolkit');
     expect(view.jobs[0].label).toContain('(cabinet 8)');
   });
 
@@ -278,6 +297,26 @@ describe('buildInventoryView', () => {
   });
 });
 
+describe('HUD toasts over an open window', () => {
+  it('sit outside the HUD layer, marked, and hide with the HUD', () => {
+    vi.stubGlobal('window', { setTimeout: vi.fn(() => 1), clearTimeout: vi.fn() });
+    const { container } = createContainer();
+    const hud = new HudView();
+    hud.mount(container as unknown as HTMLElement);
+    const layer = container.children.find((el) => el.classList.contains('hud-toast-container'))!;
+    hud.showToast('plain');
+    hud.showToast('notice', 8000, { overWindows: true });
+    expect(layer.children.map((t) => t.classList.contains('hud-toast--over-windows'))).toEqual([false, true]);
+    hud.clearWindowNotices();
+    expect(layer.children.map((t) => t.textContent)).toEqual(['plain']);
+    hud.setVisible(false);
+    expect(layer.classList.contains('is-hidden')).toBe(true);
+    hud.unmount();
+    expect(container.children).toHaveLength(0);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('InventoryModal', () => {
   const restore: (() => void)[] = [];
   afterEach(() => { restore.splice(0).forEach(fn => fn()); });
@@ -310,7 +349,7 @@ describe('InventoryModal', () => {
     const jobRows = container.findAll(el => el.classList.contains('inventory-job'));
     expect(jobRows).toHaveLength(4);
     expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Open', 'Done ✓', 'Open']);
-    expect(jobRows[3].textContent).toContain('Collect 3 glasses in the Token Tap and hand them to the bartender (2/3) — $0.50');
+    expect(jobRows[3].textContent).toContain('Collect 3 glasses in the Token Tap and hand them to the bartender (2/3) — $3.00');
     expect(container.textContent).toContain('Toolkit');
     expect(container.textContent).not.toContain('Override Card');
     expect(container.textContent).not.toContain('Arcade Coins');
@@ -326,7 +365,7 @@ describe('InventoryModal', () => {
         buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
       return container.findAll(el => el.classList.contains('inventory-job')).map(r => r.children.map(c => c.textContent));
     };
-    const label = 'Restore Power: use the main power panel in the electrical room (pass included) — $0.50 · Needs: Electrical Kit';
+    const label = 'Restore Power: use the main power panel in the electrical room (pass included) — $3.00 · Needs: Electrical Kit';
     expect(rows(cut)).toHaveLength(5);
     expect(rows(cut)[4]).toEqual([label, 'EXTRA']);
     const done = { ...cut, jobs: { ...cut.jobs, list: cut.jobs.list.map((j) =>
@@ -427,6 +466,7 @@ describe('Pockets (V3C)', () => {
       plushies,
       securityKeys: [],
       radios: 0,
+      counterfeits: 0,
     };
     return state;
   };
@@ -481,6 +521,20 @@ describe('Pockets (V3C)', () => {
     expect(container.textContent).toContain('Claw Plushie ×2');
     expect(container.textContent).toContain('Dez pays $2.00 each');
     expect(buttons.filter(b => b.textContent === 'Return' || b.textContent === 'Empty')).toHaveLength(0);
+  });
+
+  it('lists carried counterfeits with what they are for, and not those in the locker among the pockets', () => {
+    const state = bare();
+    const { pockets, locker } = state.players[LOCAL_PLAYER_ID];
+    locker.counterfeits = 400;
+    expect(view(state).empty).toBe(true);
+    expect(mount(state).headings()).not.toContain('Pockets');
+    pockets.counterfeits = 1500;
+    expect(view(state).empty).toBe(false);
+    const { container, headings } = mount(state);
+    expect(headings()).toContain('Pockets');
+    expect(container.textContent).toContain(`Counterfeit Tickets ×${(1500).toLocaleString()}`);
+    expect(container.textContent).toContain('Buy upgrades with them. They never count toward quota.');
   });
 
   it('a wallet or plushie means the inventory is not empty', () => {

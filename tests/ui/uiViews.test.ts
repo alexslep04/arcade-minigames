@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID, UPGRADES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { NO_CONTRABAND } from '../../src/sim/contraband';
 import { buildShiftReport } from '../../src/sim/report';
@@ -264,7 +264,7 @@ describe('UpgradeShopModal', () => {
     state.upgrades.ticket_printer = 2; // next cost = 2,600
     state.upgrades.deep_pockets = 5; // maxed
 
-    shop.open(state);
+    shop.open(state, LOCAL_PLAYER_ID);
 
     const balance = container.findOne((el) =>
       el.classList.contains('shop-balance'),
@@ -302,6 +302,32 @@ describe('UpgradeShopModal', () => {
     expect(deepPocketsBtn?.textContent).toBe('MAXED');
     expect(deepPocketsBtn?.disabled).toBe(true);
   });
+
+  it('shows carried and stored tickets, and lets both together buy', () => {
+    const { container } = createContainer();
+    const shop = new UpgradeShopModal();
+    shop.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+    const base = createInitialState();
+    const me = base.players[LOCAL_PLAYER_ID];
+    const cost = UPGRADES.ticket_printer.costs[0];
+    const owning = (carried: number, stored: number): GameState => ({
+      ...base,
+      tickets: carried,
+      players: { [LOCAL_PLAYER_ID]: { ...me, locker: { ...me.locker, tickets: stored } } },
+    });
+    const balance = () => container.findOne((el) => el.classList.contains('shop-balance'))!.children[1].textContent;
+    const buy = () => container.findOne((el) => el.classList.contains('shop-buy-btn'))!;
+
+    shop.open(owning(300, 950), LOCAL_PLAYER_ID);
+    expect(balance()).toBe(`Tickets: ${(1250).toLocaleString()} (300 on you, 950 in your locker)`);
+    shop.update(owning(300, 0), LOCAL_PLAYER_ID);
+    expect(balance()).toBe('Tickets: 300');
+
+    shop.update(owning(1, cost - 1), LOCAL_PLAYER_ID);
+    expect(buy().disabled).toBe(false);
+    shop.update(owning(1, cost - 2), LOCAL_PLAYER_ID);
+    expect(buy().disabled).toBe(true);
+  });
 });
 
 it.each([
@@ -314,7 +340,7 @@ it.each([
   shop.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
   const state = createInitialState();
   state.upgrades.deep_pockets = level;
-  shop.open(state);
+  shop.open(state, LOCAL_PLAYER_ID);
   const card = container.findAll((el) => el.classList.contains('shop-card'))[1];
   expect(card.textContent).toContain('Overtime Pay');
   expect(card.textContent).toContain('+20% job pay per level.');
@@ -330,7 +356,7 @@ it.each([
   shop.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
   const state = createInitialState();
   state.upgrades.sticky_fingers = level;
-  shop.open(state);
+  shop.open(state, LOCAL_PLAYER_ID);
   const cards = container.findAll((el) => el.classList.contains('shop-card'));
   expect(cards[6].findOne(el => el.classList.contains('shop-card-effect'))?.textContent).toBe(summary);
 });
@@ -369,8 +395,8 @@ describe('ShiftReportModal', () => {
       freePlaysTriggered: 1,
       refundsTriggered: 2,
       jobsCompleted: 0,
-      jobsTotal: 4,
       equipmentFineCents: 0, unreturnedTools: [],
+      lockerCashCents: 0, lockerTickets: 0, lockerCounterfeits: 0, counterfeitsCarriedOver: 0,
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Paddle Prodigy',
       remark: 'Test remark.',
@@ -440,8 +466,8 @@ describe('ShiftReportModal', () => {
       freePlaysTriggered: 0,
       refundsTriggered: 0,
       jobsCompleted: 0,
-      jobsTotal: 4,
       equipmentFineCents: 0, unreturnedTools: [],
+      lockerCashCents: 0, lockerTickets: 0, lockerCounterfeits: 0, counterfeitsCarriedOver: 0,
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Adequate Cog',
       remark: 'Test remark.',
@@ -473,23 +499,46 @@ describe('ShiftReportModal', () => {
       .toBe(`${(1500).toLocaleString()} (half of your extra ${(3001).toLocaleString()})`);
   });
 
+  it('the report lists the locker savings and the kept counterfeits, only when there are any', () => {
+    const { container } = createContainer();
+    const modal = new ShiftReportModal();
+    modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+    const report = buildShiftReport(createInitialState(() => 0.5), LOCAL_PLAYER_ID, true, 0, 0);
+    const value = (label: string) => container.findAll((el) => el.tagName === 'TR')
+      .find((tr) => tr.children[0]?.textContent === label)?.children[1].textContent;
+
+    modal.showReport(report);
+    expect(value('In Your Locker')).toBeUndefined();
+    expect(value('Counterfeits Carried Over')).toBeUndefined();
+
+    modal.showReport({
+      ...report, lockerCashCents: 2050, lockerTickets: 1900, lockerCounterfeits: 400, counterfeitsCarriedOver: 150,
+    });
+    expect(value('In Your Locker'))
+      .toBe(`$20.50 · ${(1900).toLocaleString()} tickets · 400 counterfeits`);
+    expect(value('Counterfeits Carried Over')).toBe('150 (half of those you carried)');
+
+    modal.showReport({ ...report, lockerTickets: 1 });
+    expect(value('In Your Locker')).toBe('1 ticket');
+  });
+
   it('the shift report has no coin line', () => {
     const { container } = createContainer();
     const modal = new ShiftReportModal();
     modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
-    const state = createInitialState(() => 0.5);
     const report: ShiftReport = {
       shift: 1, quota: 500, quotaMet: true, ticketsBeforeDeduction: 500, excessTickets: 0, ticketsCarriedOver: 0,
       cashCarriedOverCents: 0, timeRemainingSeconds: 0, ticketsEarned: 0,
       machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', hrNote: 'N',
-      jobsCompleted: 3, jobsTotal: state.jobs.list.length,
+      jobsCompleted: 3,
       equipmentFineCents: 0, unreturnedTools: [],
+      lockerCashCents: 0, lockerTickets: 0, lockerCounterfeits: 0, counterfeitsCarriedOver: 0,
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
     modal.showReport(report);
-    expect(container.textContent).toContain('Jobs 3/4');
+    expect(container.textContent).toContain('Arcade Jobs3 done');
     expect(container.textContent).not.toContain('coins');
     expect(container.textContent).not.toContain('not returned');
     // A stale report that still carries the old coin field shows no coin line.
@@ -510,7 +559,8 @@ describe('ShiftReportModal', () => {
       machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', hrNote: 'N',
-      jobsCompleted: 0, jobsTotal: 4, equipmentFineCents: 0, unreturnedTools: [],
+      jobsCompleted: 0, equipmentFineCents: 0, unreturnedTools: [],
+      lockerCashCents: 0, lockerTickets: 0, lockerCounterfeits: 0, counterfeitsCarriedOver: 0,
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
     const SKIMMER = 'Security confiscated the Skimmer you were holding.';
@@ -775,6 +825,19 @@ describe('HudView toolbar', () => {
       expect(container.findAll((el) => el.textContent === value)).toHaveLength(1);
     }
     expect(byClass('hud-top-left').textContent).not.toMatch(/CASH|TICKETS/);
+    hud.unmount();
+  });
+
+  it('adds fakes beside the tickets while some are carried, and takes them away again', () => {
+    const { hud, state, byClass } = mounted();
+    const { pockets } = state.players[LOCAL_PLAYER_ID];
+    const segments = () => byClass('hud-toolbar').children.map((segment) => segment.textContent);
+    pockets.counterfeits = 500;
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    expect(segments()).toEqual(['CASH$12.50', '🎟️ TICKETS340 / 500', 'Fakes500', 'HOLDINGNothing']);
+    pockets.counterfeits = 0;
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    expect(segments()).toEqual(['CASH$12.50', '🎟️ TICKETS340 / 500', 'HOLDINGNothing']);
     hud.unmount();
   });
 

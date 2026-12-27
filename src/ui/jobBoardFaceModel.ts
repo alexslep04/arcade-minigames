@@ -14,7 +14,7 @@ const STATUS_TAGS: Record<JobStatus, JobBoardFaceTag> = {
   done: 'DONE',
 };
 
-/** One line per shift job, in board order, then the extra one: its description and a status tag. */
+/** One line per job on the current board, in order, then the extra one: its description and a status tag. */
 export function jobBoardFaceLines(view: JobBoardView): JobBoardFaceLine[] {
   const lines = view.jobs.map(({ label, status }): JobBoardFaceLine => ({ text: label, tag: STATUS_TAGS[status] }));
   const { extra } = view;

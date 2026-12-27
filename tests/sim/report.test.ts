@@ -249,7 +249,6 @@ describe('buildShiftReport', () => {
     state.jobs.list[0].status = 'done';
     const report = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0, 100, ['mop']);
     expect(report.jobsCompleted).toBe(1);
-    expect(report.jobsTotal).toBe(4);
     expect(report.equipmentFineCents).toBe(100);
     expect(report.unreturnedTools).toEqual(['mop']);
     expect(report).not.toHaveProperty('jobCashForfeitedCents');
@@ -257,14 +256,37 @@ describe('buildShiftReport', () => {
     expect([bare.equipmentFineCents, bare.unreturnedTools]).toEqual([0, []]);
   });
 
-  it('counts four jobs, whatever the Restore Power job does', () => {
+  it('reports what the locker holds and the carried counterfeits kept, and nothing on a run that ends', () => {
+    const state = createInitialState(() => 0.5);
+    const me = state.players[LOCAL_PLAYER_ID];
+    state.players[LOCAL_PLAYER_ID] = {
+      ...me,
+      pockets: { ...me.pockets, counterfeits: 301 },
+      locker: { ...me.locker, cashCents: 2000, tickets: 900, counterfeits: 400 },
+    };
+    expect(buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0)).toMatchObject({
+      lockerCashCents: 2000, lockerTickets: 900, lockerCounterfeits: 400, counterfeitsCarriedOver: 150,
+    });
+    expect(buildShiftReport(state, LOCAL_PLAYER_ID, false, 0, 0)).toMatchObject({
+      lockerCashCents: 0, lockerTickets: 0, lockerCounterfeits: 0, counterfeitsCarriedOver: 0,
+    });
+  });
+
+  it('counts only the board jobs, whatever the Restore Power job does', () => {
     const state = createInitialState(() => 0.5);
     state.jobs.list[0].status = 'done';
     for (const status of ['open', 'done'] as const) {
       const extra = { ...state, jobs: { ...state.jobs, list: [...state.jobs.list, { ...restorePowerJob(), status }] } };
-      const { jobsCompleted, jobsTotal } = buildShiftReport(extra, LOCAL_PLAYER_ID, true, 0, 0);
-      expect([jobsCompleted, jobsTotal], status).toEqual([1, 4]);
+      const { jobsCompleted } = buildShiftReport(extra, LOCAL_PLAYER_ID, true, 0, 0);
+      expect(jobsCompleted, status).toBe(1);
     }
+  });
+
+  it('the report counts jobs from every board', () => {
+    const state = createInitialState(() => 0.5);
+    state.jobs = { ...state.jobs, board: 2, doneOnEarlierBoards: 8 };
+    state.jobs.list[0].status = 'done';
+    expect(buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0).jobsCompleted).toBe(9);
   });
 
   it('the report names what was taken and the penalty to come', () => {

@@ -1470,6 +1470,12 @@ export class NpcManager {
     return occupied;
   }
 
+  /** The cabinets customers are playing or walking to. */
+  getClaimedMachines(): ReadonlySet<MachineSlotInteractableId> {
+    return new Set(this.entries.flatMap(({ state }) =>
+      (state.targetSlotId !== null && this.isAtOrBoundForMachine(state) ? [state.targetSlotId] : [])));
+  }
+
   dispose(): void {
     const disposedGeos = new Set<THREE.BufferGeometry>();
     const disposedMats = new Set<THREE.Material>();

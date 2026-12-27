@@ -1,4 +1,4 @@
-import { PLUSHIE_PRICE_CENTS, RADIO_PRICE_CENTS, UPGRADES } from '../sim/config';
+import { COUNTERFEIT_LABEL, PLUSHIE_PRICE_CENTS, RADIO_PRICE_CENTS, UPGRADES } from '../sim/config';
 import { heldItem, OVERRIDE_CARD_LABEL, TOOL_PURPOSE } from '../sim/equipment';
 import { isKeyValid } from '../sim/contraband';
 import type {
@@ -12,7 +12,7 @@ import { describeHeld, heldItemHint } from './toolbarModel';
 export interface InventoryView {
   items: { label: string; value: string }[];
   jobs: { label: string; status: JobStatus }[];
-  /** The job a power cut posts, listed below the shift's own. */
+  /** The job a power cut posts, listed below the current board's. */
   extraJob: JobBoardView['extra'];
   outfit: { id: DisguiseId; icon: string; name: string; wanted: boolean; pursued: boolean };
   disguises: {
@@ -27,7 +27,7 @@ export interface InventoryView {
   disguisesInLocker: number;
   /** The one thing in the player's hands, if any: a tool, glasses or a job item. */
   tools: { id: ToolId | Exclude<HeldItem['kind'], 'tool'>; label: string; value: string }[];
-  /** Carried wallets, Override Cards, Security Keycards, guard radios and plushies; what is in the locker is not listed. */
+  /** Carried wallets, Override Cards, Security Keycards, guard radios, plushies and counterfeits; what is in the locker is not listed. */
   pockets: {
     wallets: { id: string; label: string; canEmpty: boolean }[];
     /** One label per carried keycard. */
@@ -37,6 +37,7 @@ export interface InventoryView {
     /** Where, or before a shift when, a wallet can be used. */
     walletHint: string;
     plushies: number;
+    counterfeits: number;
   };
   /** Nothing beyond the basics: empty hands, no pocket items, hot loot, cards, job cash or carried disguise (jobs aren't carried). */
   empty: boolean;
@@ -106,6 +107,14 @@ export function plushieRow(count: number): { label: string; value: string } {
   return { label: `Claw Plushie ×${count}`, value: `Dez pays ${cash(PLUSHIE_PRICE_CENTS)} each` };
 }
 
+/** The Inventory's one row for all carried counterfeits. */
+export function counterfeitRow(count: number): { label: string; value: string } {
+  return {
+    label: `${COUNTERFEIT_LABEL} ×${count.toLocaleString()}`,
+    value: 'Buy upgrades with them. They never count toward quota.',
+  };
+}
+
 export const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 /** What is in the player's hands, with what it is for or where it goes. */
@@ -127,6 +136,16 @@ export function buildInventoryView(
     { label: 'Cash', value: cash(player.cashCents) },
     { label: 'Tickets', value: `${state.tickets.toLocaleString()} / Quota ${state.quota.toLocaleString()}` },
   ];
+  const stored = [
+    ...(player.locker.cashCents > 0 ? [cash(player.locker.cashCents)] : []),
+    ...(player.locker.tickets > 0
+      ? [`${player.locker.tickets.toLocaleString()} ${player.locker.tickets === 1 ? 'Ticket' : 'Tickets'}`]
+      : []),
+    ...(player.locker.counterfeits > 0
+      ? [`${player.locker.counterfeits.toLocaleString()} Counterfeit ${player.locker.counterfeits === 1 ? 'Ticket' : 'Tickets'}`]
+      : []),
+  ];
+  if (stored.length > 0) items.push({ label: 'In Your Locker', value: stored.join(' + ') });
   const hasHotLoot = crime.stolenCashCents + crime.stolenTickets > 0;
   if (hasHotLoot) {
     items.push({
@@ -167,6 +186,7 @@ export function buildInventoryView(
       overrideCards: staff.overrideCards,
       radios: pockets.radios,
       plushies: pockets.plushies,
+      counterfeits: pockets.counterfeits,
     },
     empty:
       tools.length === 0 &&
@@ -174,6 +194,7 @@ export function buildInventoryView(
       keys.length === 0 &&
       pockets.radios <= 0 &&
       pockets.plushies <= 0 &&
+      pockets.counterfeits <= 0 &&
       !hasHotLoot &&
       staff.overrideCards <= 0 &&
       onYou.every((id) => id === 'default'),

@@ -62,6 +62,7 @@ import {
   isNextArcadePlayFree,
 } from './sim/engine';
 import {
+  boardNumber,
   countedJobs,
   isJammedClaw,
   isLegitimateAction,
@@ -73,6 +74,7 @@ import {
 } from './sim/jobs';
 import { isCabinetOutOfOrder, isPowerOut } from './sim/power';
 import { getRouletteColor } from './sim/roulette';
+import { lockerQuotaHint } from './sim/savings';
 import { canEnterLockedRoom, hasJobPass, isAlarmActive, type LockedRoomId } from './sim/staffWing';
 import { soldOutMachines } from './sim/vending';
 import { disguiseCarryRefusal, DISGUISES, wearableDisguises } from './sim/wardrobe';
@@ -97,10 +99,12 @@ import { HudView } from './ui/hud';
 import { InventoryModal, type InventoryChoice } from './ui/inventoryModal';
 import { LockerModal } from './ui/lockerModal';
 import { buildLockerView } from './ui/lockerModel';
-import { ALL_JOBS_BONUS_QUIP, buildJobBoardView, jobBoardChanged, type JobBoardSource } from './ui/jobBoardModel';
+import { allJobsBonusToast, buildJobBoardView, jobBoardChanged, NEW_JOBS_TOAST, type JobBoardSource } from './ui/jobBoardModel';
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
+import { savingsNotice } from './savingsNotice';
+import { boardRefreshDue, busyJobTargets, JobBoardRefreshClock } from './jobBoardRefresh';
 import { SabotageActions } from './sabotageActions';
 import { ScavengeActions } from './scavengeActions';
 import { isWingHoldId, StaffWingActions } from './staffWingActions';
@@ -134,6 +138,7 @@ import { PauseMenuModal } from './ui/pauseMenu';
 import { SafeDial, type SafeDialEnd } from './ui/safeDial';
 import { ShiftReportModal } from './ui/shiftReport';
 import { heldItemHint } from './ui/toolbarModel';
+import { upgradeOutcome, upgradeOutcomeSound } from './ui/upgradePaymentModel';
 import { UpgradeShopModal } from './ui/upgradeShop';
 import { WardrobeModal } from './ui/wardrobeModal';
 import {
@@ -213,6 +218,7 @@ import {
   isBaccaratSeatId,
   isBlackjackSeatId,
   isClawMachineId,
+  type ClawMachineId,
   isDiceBetId,
   isDiceSeatId,
   isDoorInteractableId,
@@ -860,6 +866,11 @@ async function bootstrap(): Promise<void> {
   let activeMinigame: ArcadeMinigame | null = null;
   let activeMachineId: MachineId | null = null;
   let activeCabinetSlotId: MachineSlotInteractableId | null = null;
+  /** The claw being played. */
+  let activeClawId: ClawMachineId | null = null;
+  /** The cabinet or claw whose panel is open. */
+  let openPanelId: string | null = null;
+  const jobBoardClock = new JobBoardRefreshClock();
   let activeSlotId: SlotInteractableId | null = null;
   let activeBlackjackSeatIndex = 1;
   let sensitivityMultiplier = 1.0;
@@ -1004,8 +1015,8 @@ async function bootstrap(): Promise<void> {
   const applyAction = (action: Action): GameState => {
     const hadJobsBonus = state.jobs.bonusAwarded;
     state = dispatch(state, action);
-    // Here so every job completion path announces the all-jobs bonus, once.
-    if (!hadJobsBonus && state.jobs.bonusAwarded) hud.showToast(ALL_JOBS_BONUS_QUIP, 5000);
+    // Here so every job completion path announces the all-jobs bonus, once a board.
+    if (!hadJobsBonus && state.jobs.bonusAwarded) hud.showToast(allJobsBonusToast(boardNumber(state.jobs)), 5000);
     return state;
   };
 
@@ -1513,7 +1524,7 @@ async function bootstrap(): Promise<void> {
     guards?.investigateAt(eye, CAMERA_REPORT_GUARDS, world?.getPlayerHeading() ?? null);
   };
 
-  /** The tail follows a penalised player for the whole shift (V3C2 §3.4). The power and the cameras are back on. */
+  /** The tail follows a penalised player for the whole shift (V3C2 §3.4), fakes spotted at the shop included. The power and the cameras are back on. */
   const resetGuards = (): void => {
     guards?.reset(state.shift, { tail: state.players[LOCAL_PLAYER_ID]?.penalty.activeThisShift ?? false });
     cameraClock.reset();
@@ -1754,7 +1765,7 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  /** Job Board: shows the shift's jobs. */
+  /** Job Board: shows the jobs on the current board. */
   const openJobBoard = (): void => {
     if (mode !== 'walking' || (state.phase !== 'pre_shift' && state.phase !== 'shift')) return;
     const view = buildJobBoardView(state);
@@ -1769,6 +1780,24 @@ async function bootstrap(): Promise<void> {
       }),
       () => {},
     );
+  };
+
+  /** Replaces a finished job board once it has been up a moment; an escort or a shakedown puts it off. */
+  const stepJobBoard = (dt: number): void => {
+    if (!boardRefreshDue(jobBoardClock, dt, state, LOCAL_PLAYER_ID, escort !== null)) return;
+    const before = state;
+    // A repair puzzle needs no entry: its job is still open, so the board is not finished.
+    const busyTargets = busyJobTargets({
+      customerCabinets: npcManager?.getClaimedMachines() ?? new Set(),
+      playedCabinet: activeCabinetSlotId,
+      openPanel: openPanelId,
+      heldPanel: armedAction?.hitId ?? null,
+      escortCabinet: escortSlotId(),
+      playedClaw: activeClawId,
+      playerStall: world ? playerStallDoor(world.getPlayerStallState(world.getPlayerPosition())) : null,
+    });
+    applyAction({ type: 'JOBS_REFRESH', playerId: LOCAL_PLAYER_ID, busyTargets });
+    if (state !== before) hud.showToast(NEW_JOBS_TOAST, 4000);
   };
 
   /** A customer is playing this cabinet: no panel, and an armed action disarms. */
@@ -1818,6 +1847,7 @@ async function bootstrap(): Promise<void> {
       : `${machineId ? MACHINES[machineId].name : 'Cabinet'} (cabinet ${target.slot + 1})`;
     clearPanelInput();
     sound.playUiClick();
+    openPanelId = hitId;
     openStealth<PanelActionKind | null>(
       'cabinet_panel',
       null,
@@ -1827,6 +1857,7 @@ async function bootstrap(): Promise<void> {
         unmount: () => panelMenu.unmount(),
       }),
       (kind, forced) => {
+        openPanelId = null;
         const entry = kind && !forced ? livePanelEntry(hitId, target, kind, true) : undefined;
         // The puzzle is the repair action itself, so it gets no armed hold.
         if (entry?.kind === 'repair' && target.kind === 'cabinet') {
@@ -2066,6 +2097,7 @@ async function bootstrap(): Promise<void> {
     const ticketsBefore = state.tickets;
     const toolsBefore = player.staff.heldTool ? [player.staff.heldTool] : [];
     const walletsBefore = player.pockets.wallets.length;
+    const counterfeitsBefore = player.pockets.counterfeits;
     // The shakedown takes the keycards and any contraband tool, and a penalty comes with them.
     const contraband = { keys: player.pockets.securityKeys.length, penalty: carriesContraband(player) };
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
@@ -2082,7 +2114,7 @@ async function bootstrap(): Promise<void> {
     sound.playLose();
     const confiscated = shakedownToast(
       guardLift,
-      confiscationToast(returnedCash, returnedTickets, toolsBefore, walletsBefore, contraband),
+      confiscationToast(returnedCash, returnedTickets, toolsBefore, walletsBefore, contraband, counterfeitsBefore),
     );
     const phase = escortStartPhase(isPowerOut(state));
     const said = [confiscated, phase === 'held' ? HELD_IN_THE_DARK_TOAST : null].filter((line) => line !== null);
@@ -2189,6 +2221,9 @@ async function bootstrap(): Promise<void> {
   };
 
   const handleShiftEnded = (): void => {
+    // "The shift ends soon" has no place over the report.
+    hud.clearWindowNotices();
+    jobBoardClock.reset();
     sound.stopAlarm();
     forfeitStealth();
     forfeitEscort();
@@ -2330,6 +2365,7 @@ async function bootstrap(): Promise<void> {
 
   const handleRestartRun = (): void => {
     sound.playUiClick();
+    jobBoardClock.reset();
     sound.stopAlarm();
     forfeitStealth();
     // Before START_RUN: the guard and escort always clear (the dispatch only runs mid-shift).
@@ -2406,21 +2442,20 @@ async function bootstrap(): Promise<void> {
 
   upgradeShop.mount(
     app,
-    (upgradeId: UpgradeId) => {
-      const prevLevel = state.upgrades[upgradeId];
+    (upgradeId: UpgradeId, counterfeits: number) => {
+      const before = state;
       applyAction({
         type: 'BUY_UPGRADE',
         playerId: LOCAL_PLAYER_ID,
         upgradeId,
+        counterfeits,
       });
-      if (state.upgrades[upgradeId] > prevLevel) {
-        sound.playTicketPayout();
-        upgradeShop.update(state);
-      } else {
-        sound.playLose();
-      }
+      const outcome = upgradeOutcome(before, state, upgradeId);
+      sound[upgradeOutcomeSound(outcome)]();
+      upgradeShop.showOutcome(state, LOCAL_PLAYER_ID, upgradeId, outcome);
     },
     closeShop,
+    () => sound.playUiClick(),
   );
 
   barModal.mount(
@@ -2865,7 +2900,8 @@ async function bootstrap(): Promise<void> {
       }
       if (mode === 'shop') {
         event.preventDefault();
-        closeShop(false);
+        if (upgradeShop.leavePayment()) sound.playUiClick();
+        else closeShop(false);
         return;
       }
       if (mode === 'bar') {
@@ -3042,6 +3078,7 @@ async function bootstrap(): Promise<void> {
       // Esc and the Forfeit button report from outside it.
       let inUpdate = false;
       let forfeited = false;
+      activeClawId = hitId;
       openStealth<boolean>(
         'claw_machine',
         false,
@@ -3064,7 +3101,10 @@ async function bootstrap(): Promise<void> {
             unmount: () => game.unmount(),
           };
         },
-        (grabbed, forced) => settleClaw(grabbed, forced, forfeited),
+        (grabbed, forced) => {
+          activeClawId = null;
+          settleClaw(grabbed, forced, forfeited);
+        },
       );
       return;
     }
@@ -3178,6 +3218,7 @@ async function bootstrap(): Promise<void> {
           clockOutWarnedAt,
           performance.now(),
           isContrabandTool(heldTool) ? heldTool : null,
+          lockerQuotaHint(state, LOCAL_PLAYER_ID),
         );
         // A press too soon after the warning leaves it as it was, toast included.
         if (confirm.warning && confirm.warnedAt === clockOutWarnedAt) return;
@@ -3207,7 +3248,7 @@ async function bootstrap(): Promise<void> {
         sound.playUiClick();
         setMode('shop');
         world?.exitPointerLock();
-        upgradeShop.open(state);
+        upgradeShop.open(state, LOCAL_PLAYER_ID);
       } else if (action === 'return_wallet') {
         scavengeActions.returnWallet();
       }
@@ -3644,7 +3685,10 @@ async function bootstrap(): Promise<void> {
       }
 
       const prevPhase = state.phase;
+      const secondsBefore = state.timeRemainingSeconds;
       const next = applyAction({ type: 'TICK_TIMER', deltaSeconds: dt });
+      const notice = savingsNotice(secondsBefore, next, LOCAL_PLAYER_ID);
+      if (notice) hud.showToast(notice, 8000, { overWindows: true });
 
       if (
         prevPhase === 'shift' &&
@@ -3652,6 +3696,7 @@ async function bootstrap(): Promise<void> {
       ) {
         handleShiftEnded();
       }
+      if (state.phase === 'shift') stepJobBoard(dt);
     }
 
     const player = state.players[LOCAL_PLAYER_ID];
@@ -3734,7 +3779,10 @@ async function bootstrap(): Promise<void> {
       if (localPlayer) world.setToolSpots(localPlayer.staff, localPlayer.locker.tool);
       if (jobBoardChanged(boardShown, state)) {
         boardShown = state;
-        world.setJobBoardView(buildJobBoardView(state));
+        const view = buildJobBoardView(state);
+        world.setJobBoardView(view);
+        // An open window follows the wall.
+        jobBoardModal.update(view);
       }
 
       currentHit = world.update(

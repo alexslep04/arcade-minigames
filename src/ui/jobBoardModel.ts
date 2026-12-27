@@ -1,18 +1,35 @@
 /** Job wording and view models (no DOM, no three). */
 import {
+  ALL_JOBS_BONUS_CENTS,
   GLASSES_PER_JOB,
   MACHINES,
   STOCKROOM_BOXES_PER_JOB,
 } from '../sim/config';
-import { prizeBoxesDelivered, TOOL_LABELS } from '../sim/equipment';
-import { countedJobs, isExtraJob, jobRewardCents, jobTool } from '../sim/jobs';
+import { OVERRIDE_CARD_LABEL, prizeBoxesDelivered, TOOL_LABELS } from '../sim/equipment';
+import { boardBonusCards, boardNumber, countedJobs, isBoardFinished, isExtraJob, jobRewardCents, jobTool } from '../sim/jobs';
 import type { GameState, JobStatus, ShiftJob } from '../sim/types';
 import { SOAP_DISPENSERS, SPILL_SPOTS, TOILET_SPOTS, TRASH_BINS, VENDING_MACHINES, type SpillArea } from '../world/jobSpots';
 import { CASINO_RESTROOM_BOUNDS } from '../world/stallLayout';
 
-/** Shown once when the last of the four jobs is done. */
-export const ALL_JOBS_BONUS_QUIP =
-  'Manager: "All four done? Here\'s a little something — don\'t tell corporate."';
+const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
+
+/** What finishing this board pays: the card comes with the shift's first only. */
+function boardBonusLabel(board: number): string {
+  const cards = boardBonusCards(board);
+  const cash = `+${dollars(ALL_JOBS_BONUS_CENTS)}`;
+  if (cards === 0) return cash;
+  return `${cash} & ${cards === 1 ? `a ${OVERRIDE_CARD_LABEL}` : `${cards} ${OVERRIDE_CARD_LABEL}s`}`;
+}
+
+/** Shown when the last of a board's four jobs is done. */
+export function allJobsBonusToast(board: number): string {
+  return `Manager: "All four done? Here's a little something — don't tell corporate." ${boardBonusLabel(board)}`;
+}
+
+/** Shown when a finished board is replaced. */
+export const NEW_JOBS_TOAST = 'Four new jobs are on the board.';
+/** On a finished board until then. */
+export const NEW_JOBS_COMING = 'New jobs coming…';
 
 export interface JobNames {
   /** "Snake (cabinet 8)" for cabinet slot 7: numbers are shown 1-based. */
@@ -27,11 +44,15 @@ interface JobBoardRow {
 }
 
 export interface JobBoardView {
-  /** The shift's own jobs, which the bonus is for. */
+  /** The board's own jobs, which the bonus is for. */
   jobs: JobBoardRow[];
   /** The job a power cut posts, listed apart from the four. */
   extra: JobBoardRow | null;
   bonusAwarded: boolean;
+  /** What the bonus is, e.g. "+$5.00". */
+  bonusLabel: string;
+  /** Every job is done and the shift goes on, so a new board is due. */
+  newJobsComing: boolean;
 }
 
 const SPILL_AREA_LABELS: Record<SpillArea, string> = {
@@ -89,8 +110,6 @@ function jobTask(job: ShiftJob, names: JobNames): string {
   }
 }
 
-const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
-
 export function describeJob(job: ShiftJob, names: JobNames, payCents: number): string {
   const tool = jobTool(job.type);
   const needs = tool ? ` · Needs: ${TOOL_LABELS[tool]}` : '';
@@ -98,14 +117,15 @@ export function describeJob(job: ShiftJob, names: JobNames, payCents: number): s
 }
 
 /** The parts of the state the board's text comes from. */
-export type JobBoardSource = Pick<GameState, 'jobs' | 'machineSlotAssignment' | 'upgrades'>;
+export type JobBoardSource = Pick<GameState, 'jobs' | 'machineSlotAssignment' | 'upgrades' | 'phase'>;
 
 /** Whether the board drawn from `shown` (null: none yet) may read differently for `state`. */
 export function jobBoardChanged(shown: JobBoardSource | null, state: JobBoardSource): boolean {
   return shown === null
     || shown.jobs !== state.jobs
     || shown.machineSlotAssignment !== state.machineSlotAssignment
-    || shown.upgrades !== state.upgrades;
+    || shown.upgrades !== state.upgrades
+    || shown.phase !== state.phase;
 }
 
 export function buildJobBoardView(state: GameState): JobBoardView {
@@ -119,5 +139,7 @@ export function buildJobBoardView(state: GameState): JobBoardView {
     jobs: countedJobs(state.jobs).map(row),
     extra: extra ? row(extra) : null,
     bonusAwarded: state.jobs.bonusAwarded,
+    bonusLabel: boardBonusLabel(boardNumber(state.jobs)),
+    newJobsComing: state.phase === 'shift' && isBoardFinished(state),
   };
 }

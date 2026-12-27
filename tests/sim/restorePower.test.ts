@@ -80,7 +80,7 @@ describe('the Restore Power job', () => {
     expect(cut.jobs).toBe(base.jobs);
   });
 
-  it('restoring needs the Electrical Kit and turns the power on at once, paying 50¢', () => {
+  it('restoring needs the Electrical Kit and turns the power on at once, paying $3', () => {
     const cut = dark();
     for (const tool of [null, ...TOOL_IDS.filter((id) => id !== 'repairKit')]) {
       const state = holding(cut, tool);
@@ -92,8 +92,8 @@ describe('the Restore Power job', () => {
     const done = act(ready, { type: 'JOB_COMPLETE', ...RESTORE });
     expect(restoreJob(done)?.status).toBe('done');
     expect(done.power).toEqual({ ...cut.power, outage: false });
-    expect(JOB_REWARD_CENTS.restore_power).toBe(50);
-    expect(cash(done)).toBe(cash(cut) + 50);
+    expect(JOB_REWARD_CENTS.restore_power).toBe(300);
+    expect(cash(done)).toBe(cash(cut) + 300);
     // Once only, and the worker who comes after changes nothing.
     expect(act(done, { type: 'JOB_COMPLETE', ...RESTORE })).toBe(done);
     expect(act(done, { type: 'POWER_RESTORED' })).toBe(done);
@@ -121,7 +121,7 @@ describe('the Restore Power job', () => {
     expect(me(seen).wardrobe.wantedOutfitsThisShift).toEqual(['default']);
     const done = restore(seen);
     expect(done.power.outage).toBe(false);
-    expect(cash(done)).toBe(cash(seen) + 50);
+    expect(cash(done)).toBe(cash(seen) + 300);
   });
 
   it('the Restore Power job never counts toward the four or the bonus', () => {
@@ -132,21 +132,21 @@ describe('the Restore Power job', () => {
     // Four done with the restore still open: the bonus pays then, and only then.
     const four = mop(cut, 4);
     expect(four.jobs.bonusAwarded).toBe(true);
-    expect(cash(four)).toBe(cash(cut) + 200 + ALL_JOBS_BONUS_CENTS);
+    expect(cash(four)).toBe(cash(cut) + 1200 + ALL_JOBS_BONUS_CENTS);
     expect([openJobCount(four), jobsDoneCount(four)]).toEqual([0, 4]);
     const all = restore(four);
-    expect(cash(all)).toBe(cash(four) + 50);
+    expect(cash(all)).toBe(cash(four) + 300);
     expect(me(all).staff.overrideCards).toBe(me(four).staff.overrideCards);
     expect(jobsDoneCount(all)).toBe(4);
 
     // Three done and the restore: no bonus until the fourth.
     const three = restore(mop(cut, 3));
     expect(three.jobs.bonusAwarded).toBe(false);
-    expect(cash(three)).toBe(cash(cut) + 200);
+    expect(cash(three)).toBe(cash(cut) + 1200);
     expect([openJobCount(three), jobsDoneCount(three)]).toEqual([1, 3]);
     const last = act(holding(three, 'mop'), { type: 'JOB_COMPLETE', playerId, jobId: 'job_3' });
     expect(last.jobs.bonusAwarded).toBe(true);
-    expect(cash(last)).toBe(cash(three) + 50 + ALL_JOBS_BONUS_CENTS);
+    expect(cash(last)).toBe(cash(three) + 300 + ALL_JOBS_BONUS_CENTS);
   });
 
   it("a worker's repair, before or after the fourth job, neither pays nor holds back the bonus", () => {
@@ -154,11 +154,11 @@ describe('the Restore Power job', () => {
     const fourth = (s: GameState) => act(holding(s, 'mop'), { type: 'JOB_COMPLETE', playerId, jobId: 'job_3' });
     const cards = me(cut).staff.overrideCards;
     const before = act(mop(cut, 3), { type: 'POWER_RESTORED' });
-    expect([before.jobs.bonusAwarded, cash(before)]).toEqual([false, cash(cut) + 150]);
+    expect([before.jobs.bonusAwarded, cash(before)]).toEqual([false, cash(cut) + 900]);
     const four = mop(cut, 4);
     for (const [name, all] of [['before', fourth(before)], ['after', act(four, { type: 'POWER_RESTORED' })]] as const) {
       expect(all.jobs.bonusAwarded, name).toBe(true);
-      expect(cash(all), name).toBe(cash(cut) + 200 + ALL_JOBS_BONUS_CENTS);
+      expect(cash(all), name).toBe(cash(cut) + 1200 + ALL_JOBS_BONUS_CENTS);
       expect(me(all).staff.overrideCards, name).toBe(cards + 1);
       expect(all.jobs.list, name).toHaveLength(4);
     }

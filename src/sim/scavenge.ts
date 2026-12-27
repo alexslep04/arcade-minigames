@@ -16,7 +16,7 @@ import { awardCash, awardTickets } from './jobs';
 import type { Action, Find, GameState, PlayerState, Rng, ScavengeZone } from './types';
 
 export function createPockets(): PlayerState['pockets'] {
-  return { wallets: [], plushies: 0, securityKeys: [], radios: 0 };
+  return { wallets: [], plushies: 0, securityKeys: [], radios: 0, counterfeits: 0 };
 }
 
 /** A whole number from `min` to `max`, both included. */

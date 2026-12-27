@@ -395,6 +395,12 @@ export type JobType =
 
 export type JobStatus = 'open' | 'done';
 
+/** What a job of this type is done on; see `ShiftJob.target`. */
+export interface JobTarget {
+  type: JobType;
+  target: number;
+}
+
 export interface ShiftJob {
   id: string;
   type: JobType;
@@ -410,9 +416,16 @@ export interface ShiftJob {
 }
 
 export interface ShiftJobsState {
+  /** The current board's four, then the extra job if there is one. */
   list: ShiftJob[];
+  /** For the current board. */
   bonusAwarded: boolean;
+  /** The repair targets of the board before this one, last shift's included. */
   previousRepairSlots: number[];
+  /** Which board of the shift this is. Absent on the first, which is board 0: read it with `boardNumber`. */
+  board?: number;
+  /** Counted jobs only. Absent on the first board, meaning none. */
+  doneOnEarlierBoards?: number;
 }
 
 export type ScavengeZone = 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'restroom' | 'casino';
@@ -450,15 +463,28 @@ export type LockerItem =
   | { kind: 'wallet'; walletId: string }
   | { kind: 'plushie' }
   | { kind: 'disguise'; disguiseId: DisguiseId }
-  | { kind: 'key'; shift: number };
+  | { kind: 'key'; shift: number }
+  | { kind: 'cash'; cents: number }
+  | { kind: 'tickets'; count: number }
+  | { kind: 'counterfeits'; count: number };
 
 export interface PlayerState {
   staff: StaffState;
-  /** Small items, kept across shifts until a new run; they never fill your hands. */
-  pockets: { wallets: Wallet[]; plushies: number; securityKeys: SecurityKey[]; radios: number };
+  /**
+   * Small items, kept across shifts until a new run; they never fill your hands.
+   * Only half the counterfeits (fake tickets) carried are kept at shift end.
+   */
+  pockets: {
+    wallets: Wallet[];
+    plushies: number;
+    securityKeys: SecurityKey[];
+    radios: number;
+    counterfeits: number;
+  };
   /**
    * The employee room locker: kept like pockets, and a shakedown never touches it.
    * `disguises` is always a subset of `wardrobe.unlocked` (still "owned").
+   * Its cash, tickets and counterfeits stay whole at shift end; its tickets never count toward quota.
    */
   locker: {
     tool: ToolId | null;
@@ -466,6 +492,9 @@ export interface PlayerState {
     plushies: number;
     disguises: DisguiseId[];
     securityKeys: SecurityKey[];
+    cashCents: number;
+    tickets: number;
+    counterfeits: number;
   };
   wardrobe: {
     unlocked: DisguiseId[];
@@ -483,9 +512,12 @@ export interface PlayerState {
   };
   id: PlayerId;
   cashCents: number;
-  /** Taken from the carried cash next shift for tools still out at shift end. */
+  /** Taken next shift, after Frank, from the carried cash and then the locker's, for tools still out at shift end. */
   nextShiftDeductionCents: number;
-  /** Spec 3.4: one shift with a tail guard; never stacks. */
+  /**
+   * Spec 3.4: one shift with a tail guard; never stacks. NEXT_SHIFT turns `pendingNextShift` into
+   * `activeThisShift`; fakes spotted between shifts set `activeThisShift` for the shift about to start.
+   */
   penalty: { pendingNextShift: boolean; activeThisShift: boolean };
   blackjack: BlackjackHandState;
   roulette: RouletteState;
@@ -515,6 +547,12 @@ export interface ShiftReport {
   /** The part of `excessTickets` that starts the next shift. */
   ticketsCarriedOver: number;
   cashCarriedOverCents: number;
+  /** The part of the carried counterfeits that starts the next shift; the locker's are not in it. */
+  counterfeitsCarriedOver: number;
+  /** What the locker keeps whole; all 0 when the run ended. */
+  lockerCashCents: number;
+  lockerTickets: number;
+  lockerCounterfeits: number;
   timeRemainingSeconds: number;
   ticketsEarned: number;
   machinePlays: Record<MachineId, number>;
@@ -528,9 +566,9 @@ export interface ShiftReport {
   title: string;
   remark: string;
   hrNote: string;
+  /** On every board of the shift. */
   jobsCompleted: number;
-  jobsTotal: number;
-  /** Charged against the carried cash next shift for tools still out when a passed shift ended. */
+  /** Charged next shift, to the carried cash and then the locker's, for tools still out when a passed shift ended. */
   equipmentFineCents: number;
   unreturnedTools: ToolId[];
   /** What security confiscated at shift end, and whether next shift is a penalty shift. */
@@ -565,6 +603,8 @@ export interface GameState {
     walletPriceCents: number;
     stock: { disguiseId: DisguiseId; priceCents: number }[];
     cardSold: boolean;
+    /** Fake tickets sold this shift, up to COUNTERFEITS_PER_SHIFT. */
+    counterfeitsSold: number;
   };
   /** Index i belongs to `customer_${i}`; re-rolled every shift. */
   purses: CustomerPurse[];
@@ -641,6 +681,8 @@ export type Action =
   | { type: 'JOB_PICK_GLASS'; playerId: PlayerId }
   | { type: 'JOB_TAKE_ITEM'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_DELIVER_ITEM'; playerId: PlayerId; jobId: string }
+  /** Four new jobs for a finished board. `busyTargets`: what is in use, and so must not break now. */
+  | { type: 'JOBS_REFRESH'; playerId: PlayerId; busyTargets: readonly JobTarget[] }
   | { type: 'SEARCH_SPOT'; playerId: PlayerId; spot: number }
   | { type: 'RETURN_WALLET'; playerId: PlayerId; walletId: string }
   | { type: 'EMPTY_WALLET'; playerId: PlayerId; walletId: string }
@@ -658,11 +700,16 @@ export type Action =
   | {
       type: 'FENCE_BUY';
       playerId: PlayerId;
-      item: { kind: 'disguise'; disguiseId: DisguiseId } | { kind: 'card' };
+      item:
+        | { kind: 'disguise'; disguiseId: DisguiseId }
+        | { kind: 'card' }
+        /** Only a count from COUNTERFEIT_BATCHES is sold. */
+        | { kind: 'counterfeits'; count: number };
       guardSees: boolean;
     }
   | { type: 'START_RUN' }
-  | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId }
+  /** `counterfeits`: how many of the price's tickets are fake, 0 when missing. Over half risks being caught. */
+  | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId; counterfeits?: number }
   | { type: 'START_SHIFT'; playerId: PlayerId }
   | { type: 'PAY_MACHINE_ENTRY'; playerId: PlayerId; machineId: MachineId; slotIndex?: number }
   /** Leaving a cabinet game before its start: undoes PAY_MACHINE_ENTRY exactly. */

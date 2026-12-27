@@ -1,11 +1,11 @@
 /** Pure view model for Dez's sell and buy window (no DOM, no three). */
 import {
-  FENCE_CARD_PRICE_CENTS, KEY_PRICE_EXPIRED_CENTS, KEY_PRICE_VALID_CENTS, PLUSHIE_PRICE_CENTS,
-  RADIO_PRICE_CENTS,
+  COUNTERFEIT_BATCHES, COUNTERFEIT_LABEL, FENCE_CARD_PRICE_CENTS, KEY_PRICE_EXPIRED_CENTS,
+  KEY_PRICE_VALID_CENTS, PLUSHIE_PRICE_CENTS, RADIO_PRICE_CENTS,
 } from '../sim/config';
 import { isKeyValid } from '../sim/contraband';
 import { OVERRIDE_CARD_LABEL } from '../sim/equipment';
-import { fenceRefusal, fenceStock } from '../sim/fence';
+import { counterfeitRefusal, fenceRefusal, fenceStock } from '../sim/fence';
 import type { Action, DisguiseId, GameState, PlayerId } from '../sim/types';
 import { disguiseCarryRefusal, DISGUISES } from '../sim/wardrobe';
 import { plushieRow, radioRow, securityKeyLabel, walletLabel } from './inventoryModel';
@@ -90,6 +90,14 @@ export function buildFenceView(state: GameState, playerId: PlayerId, guardSees: 
   buy.push(deal('card', OVERRIDE_CARD_LABEL, FENCE_CARD_PRICE_CENTS,
     { type: 'FENCE_BUY', item: { kind: 'card' } },
     state.fence.cardSold ? 'Sold out' : affordable(FENCE_CARD_PRICE_CENTS)));
+  // Any batch sold renames both rows, as with the keys: a double click buys one batch, not two.
+  for (const { count, priceCents } of COUNTERFEIT_BATCHES) {
+    buy.push(deal(
+      `fakes_${count}_after_${state.fence.counterfeitsSold}`, `${count.toLocaleString()} ${COUNTERFEIT_LABEL}`, priceCents,
+      { type: 'FENCE_BUY', item: { kind: 'counterfeits', count } },
+      counterfeitRefusal(state.fence, count) ?? affordable(priceCents),
+    ));
+  }
 
   const ownsAll = (Object.keys(DISGUISES) as DisguiseId[]).every((id) => wardrobe.unlocked.includes(id));
   let buyNote: string | null = null;

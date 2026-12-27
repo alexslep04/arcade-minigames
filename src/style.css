@@ -413,15 +413,21 @@ body {
 }
 
 .hud-toast-container {
-  position: absolute;
+  position: fixed;
   top: 16px;
   right: 16px;
+  z-index: 100;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
   max-width: 340px;
 }
+
+/* Over every window the shift clock runs behind, and under Pause. */
+.hud-toast-container:has(.hud-toast--over-windows) { z-index: 350; }
 
 .hud-toast {
   padding: 10px 14px;
@@ -622,9 +628,15 @@ body {
    ========================================================================== */
 
 .shop-panel {
+  display: flex;
+  flex-direction: column;
   max-width: 820px;
   padding: 24px;
   border-color: rgba(34, 211, 238, 0.35);
+}
+
+.shop-panel:focus {
+  outline: none;
 }
 
 .shop-header {
@@ -661,6 +673,97 @@ body {
   background: rgba(251, 191, 36, 0.14);
   border: 1px solid rgba(251, 191, 36, 0.45);
   color: var(--ptw-neon-amber);
+}
+
+.shop-balances {
+  display: grid;
+  gap: 6px;
+}
+
+.shop-fakes {
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  font-family: var(--ptw-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: #fca5a5;
+}
+
+.shop-notice {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(74, 222, 128, 0.1);
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ptw-neon-green);
+}
+
+/* Kept in the page while empty, so a screen reader hears the first message too. */
+.shop-notice:empty {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.shop-notice--bad {
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+
+/* Only the upgrades scroll: the balances, the notice and Close stay in view. */
+.shop-body {
+  flex: 1 1 auto;
+  min-height: 160px;
+  overflow-y: auto;
+}
+
+.shop-payment {
+  display: grid;
+  gap: 12px;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 4px;
+}
+
+.shop-payment-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ptw-text);
+}
+
+.shop-payment-slider {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--ptw-neon-cyan);
+  cursor: pointer;
+}
+
+.shop-payment-amounts,
+.shop-payment-risk {
+  margin: 0;
+  font-family: var(--ptw-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ptw-text);
+}
+
+.shop-payment-risk {
+  color: var(--ptw-neon-green);
+}
+
+.shop-payment-risk--real {
+  color: #fca5a5;
+}
+
+.shop-payment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 .shop-grid {
@@ -2480,11 +2583,19 @@ body {
 
 /* Your locker: carried beside stored, wide enough for a wallet and its button on one line */
 .locker-panel { width: min(94vw, 660px); }
+/* Each savings row: its name, then what is on you beside what is stored, over the columns below. */
+.locker-savings { gap: 10px; }
+.locker-savings-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 4px 10px; }
+.locker-savings-row > b { grid-column: 1 / -1; }
+.locker-side { display: grid; align-content: start; gap: 4px; }
+.locker-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.stealth-panel .locker-step { padding: 4px 10px; }
 .locker-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
 .locker-columns > .inventory-section { align-content: start; }
 
 /* Job Board and shift job tracker */
 .job-board-panel { width: min(94vw, 560px); }
+.job-board-list { display: grid; gap: 10px; }
 .job-row { display: flex; gap: 10px; text-align: left; }
 .job-row--done { opacity: 0.65; }
 .job-bonus { margin: 0; color: #ffdd63; }

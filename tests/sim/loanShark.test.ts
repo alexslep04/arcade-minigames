@@ -173,11 +173,10 @@ describe('Loan Shark sim (100% Cash-only)', () => {
   });
 
   it('advanceShiftLoan applies no extra interest or garnishment on first shift after borrowing, then +50% interest and garnishment of half the carried cash at overdueShifts >= 2', () => {
-    // Zero debt -> clean reset, all the cash kept
+    // Zero debt -> clean reset, nothing collected
     const clean = advanceShiftLoan(createInitialLoanState(), 1000);
     expect(clean).toEqual({
       nextLoan: createInitialLoanState(),
-      remainingCashCents: 1000,
       garnishedCents: 0,
     });
 
@@ -190,7 +189,6 @@ describe('Loan Shark sim (100% Cash-only)', () => {
     };
     const shift2 = advanceShiftLoan(shift1Loan, 1000);
     expect(shift2.garnishedCents).toBe(0);
-    expect(shift2.remainingCashCents).toBe(1000);
     expect(shift2.nextLoan).toEqual({
       debtCents: 1000,
       overdueShifts: 1,
@@ -203,7 +201,6 @@ describe('Loan Shark sim (100% Cash-only)', () => {
     // Max garnish: floorToHalfDollar(1100 * 0.5) = 550
     const shift3 = advanceShiftLoan(shift2.nextLoan, 1100);
     expect(shift3.garnishedCents).toBe(550);
-    expect(shift3.remainingCashCents).toBe(550);
     expect(shift3.nextLoan).toEqual({
       debtCents: 950,
       overdueShifts: 2,
@@ -221,13 +218,47 @@ describe('Loan Shark sim (100% Cash-only)', () => {
     // Compounds to 300, maxGarnish = 500 -> garnished = 300, debtAfter = 0, overdueShifts = 0
     const clearedByGarnish = advanceShiftLoan(smallOverdue, 1000);
     expect(clearedByGarnish.garnishedCents).toBe(300);
-    expect(clearedByGarnish.remainingCashCents).toBe(700);
     expect(clearedByGarnish.nextLoan).toEqual({
       debtCents: 0,
       overdueShifts: 0,
       borrowedThisShift: false,
       lastGarnishedCents: 300,
     });
+  });
+
+  it('Frank takes half of everything owned, pockets first', () => {
+    /** The shift after a report with this cash, $20 owed and one shift overdue. */
+    const collect = (cashCents: number, stored: number, fine = 0, debtCents = 2000) => {
+      const base = createInitialState(() => 0.5);
+      const player = base.players[LOCAL_PLAYER_ID];
+      const report: GameState = {
+        ...base,
+        phase: 'report',
+        players: {
+          [LOCAL_PLAYER_ID]: {
+            ...player,
+            cashCents,
+            nextShiftDeductionCents: fine,
+            locker: { ...player.locker, cashCents: stored },
+            loan: { debtCents, overdueShifts: 1, borrowedThisShift: false, lastGarnishedCents: 0 },
+          },
+        },
+      };
+      const next = dispatch(report, { type: 'NEXT_SHIFT' }, () => 0.5).players[LOCAL_PLAYER_ID];
+      return [next.cashCents, next.locker.cashCents, next.loan.lastGarnishedCents, next.loan.debtCents];
+    };
+    // Half of $14 is in the pockets.
+    expect(collect(1000, 400)).toEqual([300, 400, 700, 2300]);
+    // Half of $24: the $4 carried, then $8 from the locker.
+    expect(collect(400, 2000)).toEqual([0, 1200, 1200, 1800]);
+    // An empty pocket hides nothing, and he never takes more than the debt ($3 with interest).
+    expect(collect(0, 2000)).toEqual([0, 1000, 1000, 2000]);
+    expect(collect(100, 2000, 0, 200)).toEqual([0, 1800, 300, 0]);
+    // The tool fine follows Frank the same way: pockets, then the locker, down to $0 in total.
+    expect(collect(1000, 400, 100)).toEqual([200, 400, 700, 2300]);
+    expect(collect(400, 2000, 100)).toEqual([0, 1100, 1200, 1800]);
+    expect(collect(1000, 400, 500)).toEqual([0, 200, 700, 2300]);
+    expect(collect(1000, 400, 5000)).toEqual([0, 0, 700, 2300]);
   });
 
   it('wires LOAN_BORROW and LOAN_REPAY through engine dispatch', () => {

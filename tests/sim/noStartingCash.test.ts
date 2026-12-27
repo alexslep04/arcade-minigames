@@ -67,16 +67,16 @@ describe('a run starts with no cash', () => {
     expect(spin(broke)).toBe(broke);
 
     const paid = dispatch(withTool(broke, playerId, 'mop'), { type: 'JOB_COMPLETE', playerId, jobId: 'job_0' });
-    expect(me(paid).cashCents).toBe(50);
+    expect(me(paid).cashCents).toBe(300);
     expect(me(spin(paid)).shiftStats.slotsSpins).toBe(1);
   });
 });
 
 describe('Overtime Pay', () => {
   it.each([
-    [0, 50, 75],
-    [1, 60, 90],
-    [5, 100, 150],
+    [0, 300, 400],
+    [1, 360, 480],
+    [5, 600, 800],
   ])('at level %i jobs pay %i¢ and %i¢, and the board, inventory, toast and cash agree', (level, spill, repair) => {
     const base = shift(['clean_spill', 'repair', 'unjam_claw'], level);
     for (const [index, type, tool, cents] of [[0, 'clean_spill', 'mop', spill], [1, 'repair', 'toolkit', repair]] as const) {
@@ -135,7 +135,7 @@ describe("Frank's collections", () => {
     expect(me(next).cashCents).toBe(650);
     expect(me(next).loan).toMatchObject({ debtCents: 900, overdueShifts: 2, lastGarnishedCents: 600 });
     expect(collectionsToast(me(next).loan))
-      .toBe("Frank's Collections: -$6.00 garnished from your cash! (Remaining debt: $9.00)");
+      .toBe("Frank's Collections: -$6.00 garnished from your cash, locker included! (Remaining debt: $9.00)");
   });
 
   it('comes before the missing-tool deduction, and never takes more than the debt', () => {

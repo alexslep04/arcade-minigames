@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CLAW_MACHINE_TICKET_COST,
   CLAW_PLUSHIE_REFUND,
+  COUNTERFEIT_BATCHES,
+  COUNTERFEITS_PER_SHIFT,
   CUSTOMER_NPC_COUNT,
   FENCE_CARD_PRICE_CENTS,
   FENCE_DISGUISE_STOCK_SIZE,
@@ -11,7 +14,7 @@ import {
   WALLET_SALE_PRICE_CENTS,
 } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { createFence, DISGUISE_PRICE_RANGES, fenceRefusal, fenceStock } from '../../src/sim/fence';
+import { counterfeitRefusal, createFence, DISGUISE_PRICE_RANGES, fenceRefusal, fenceStock } from '../../src/sim/fence';
 import { carriedDisguises, DISGUISES } from '../../src/sim/wardrobe';
 import type { Action, DisguiseId, GameState, PlayerState, Wallet } from '../../src/sim/types';
 
@@ -52,10 +55,10 @@ function shift(): GameState {
           { disguiseId: 'chef_hat', priceCents: 850 },
           { disguiseId: 'mascot_head', priceCents: 1950 },
         ],
-        cardSold: false,
+        cardSold: false, counterfeitsSold: 0,
       },
     },
-    { cashCents: 10000, pockets: { wallets: WALLETS, plushies: 1, securityKeys: [], radios: 0 } },
+    { cashCents: 10000, pockets: { wallets: WALLETS, plushies: 1, securityKeys: [], radios: 0, counterfeits: 0 } },
   );
 }
 
@@ -146,7 +149,7 @@ describe('selling', () => {
     const next = sellWallet(start, 'wallet_1_1');
     expect(me(next).cashCents).toBe(me(start).cashCents + 750);
     expect(me(next).crime.stolenCashCents).toBe(0);
-    expect(me(next).pockets).toEqual({ wallets: [WALLETS[0]], plushies: 1, securityKeys: [], radios: 0 });
+    expect(me(next).pockets).toEqual({ wallets: [WALLETS[0]], plushies: 1, securityKeys: [], radios: 0, counterfeits: 0 });
     expect(sellWallet(next, 'wallet_1_1')).toBe(next);
   });
 
@@ -155,7 +158,7 @@ describe('selling', () => {
     const start = shift();
     const next = sellPlushie(start);
     expect(me(next).cashCents).toBe(me(start).cashCents + 200);
-    expect(me(next).pockets).toEqual({ wallets: WALLETS, plushies: 0, securityKeys: [], radios: 0 });
+    expect(me(next).pockets).toEqual({ wallets: WALLETS, plushies: 0, securityKeys: [], radios: 0, counterfeits: 0 });
     expect(sellPlushie(next)).toBe(next);
   });
 });
@@ -266,6 +269,7 @@ describe('refusal', () => {
     { type: 'FENCE_SELL', playerId, item: { kind: 'plushie' }, guardSees: false },
     { type: 'FENCE_BUY', playerId, item: { kind: 'disguise', disguiseId: 'chef_hat' }, guardSees: false },
     { type: 'FENCE_BUY', playerId, item: { kind: 'card' }, guardSees: false },
+    { type: 'FENCE_BUY', playerId, item: { kind: 'counterfeits', count: 500 }, guardSees: false },
   ];
   const wanted = (outfit: DisguiseId) => withMe(shift(), {
     wardrobe: { ...me(shift()).wardrobe, wantedOutfitsThisShift: [outfit] },
@@ -317,7 +321,77 @@ describe('plushies', () => {
     const paid = dispatch(start, { type: 'CLAW_PAY_TICKETS', playerId });
     const won = dispatch(paid, { type: 'CLAW_WIN_PRIZE', playerId });
     expect(won.tickets).toBe(75);
-    expect(me(won).pockets).toEqual({ wallets: WALLETS, plushies: 2, securityKeys: [], radios: 0 });
+    expect(me(won).pockets).toEqual({ wallets: WALLETS, plushies: 2, securityKeys: [], radios: 0, counterfeits: 0 });
     expect(me(paid).pockets.plushies).toBe(1);
+  });
+});
+
+describe('counterfeit tickets', () => {
+  const buyFakes = (state: GameState, count: number) =>
+    dispatch(state, { type: 'FENCE_BUY', playerId, item: { kind: 'counterfeits', count }, guardSees: false });
+
+  it('sells 500 for $5 and 1,000 for $10 into the pockets, and touches nothing else', () => {
+    expect(COUNTERFEIT_BATCHES).toEqual([{ count: 500, priceCents: 500 }, { count: 1000, priceCents: 1000 }]);
+    const start = shift();
+    for (const { count, priceCents } of COUNTERFEIT_BATCHES) {
+      expect(buyFakes(start, count)).toEqual({
+        ...withMe(start, {
+          cashCents: 10000 - priceCents,
+          pockets: { ...me(start).pockets, counterfeits: count },
+          shiftStats: { ...me(start).shiftStats, cashSpentCents: priceCents },
+        }),
+        fence: { ...start.fence, counterfeitsSold: count },
+      });
+    }
+  });
+
+  it('sells only whole batches, for cash in hand', () => {
+    const start = shift();
+    for (const count of [0, 1, 250, 499, 1500, 2000, -500, NaN]) expect(buyFakes(start, count)).toBe(start);
+    const poor = withMe(start, { cashCents: 499, locker: { ...me(start).locker, cashCents: 5000 } });
+    expect(buyFakes(poor, 500)).toBe(poor);
+    expect(me(buyFakes(withMe(start, { cashCents: 500 }), 500)).cashCents).toBe(0);
+  });
+
+  it('stops at 2,000 a shift, says what is left, and starts again next shift', () => {
+    expect(COUNTERFEITS_PER_SHIFT).toBe(2000);
+    let state = buyFakes(buyFakes(shift(), 1000), 500);
+    expect(counterfeitRefusal(state.fence, 1000)).toBe('Only 500 left today');
+    expect(counterfeitRefusal(state.fence, 500)).toBeNull();
+    expect(buyFakes(state, 1000)).toBe(state);
+    // Storing them does not make room for more.
+    state = dispatch(state, { type: 'LOCKER_STORE', playerId, item: { kind: 'counterfeits', count: 1500 } });
+    expect(buyFakes(state, 1000)).toBe(state);
+    state = buyFakes(state, 500);
+    expect(state.fence.counterfeitsSold).toBe(2000);
+    for (const { count } of COUNTERFEIT_BATCHES) {
+      expect(counterfeitRefusal(state.fence, count)).toBe('Sold out');
+      expect(buyFakes(state, count)).toBe(state);
+    }
+
+    const after = dispatch({ ...state, phase: 'report' }, { type: 'NEXT_SHIFT' }, seeded(5));
+    expect(after.fence.counterfeitsSold).toBe(0);
+    expect(buyFakes({ ...after, phase: 'shift' }, 1000).fence.counterfeitsSold).toBe(1000);
+  });
+
+  it('sells them to a player whose hands are full of disguises', () => {
+    const start = shift();
+    const carrying = withMe(start, {
+      wardrobe: { ...me(start).wardrobe, unlocked: ['default', 'trench_coat', 'neon_shades'] },
+    });
+    expect(me(buyFakes(carrying, 500)).pockets.counterfeits).toBe(500);
+  });
+
+  it('never stand in for tickets at the Prize Claw or the quota', () => {
+    const atClaw = buyFakes({ ...shift(), tickets: CLAW_MACHINE_TICKET_COST - 1 }, 1000);
+    expect([atClaw.tickets, me(atClaw).pockets.counterfeits]).toEqual([CLAW_MACHINE_TICKET_COST - 1, 1000]);
+    expect(dispatch(atClaw, { type: 'CLAW_PAY_TICKETS', playerId })).toBe(atClaw);
+
+    const start = shift();
+    const short = buyFakes({ ...start, tickets: start.quota - 1 }, 1000);
+    expect([short.tickets, me(short).pockets.counterfeits]).toEqual([start.quota - 1, 1000]);
+    expect(me(short).shiftStats.ticketsEarned).toBe(me(start).shiftStats.ticketsEarned);
+    expect(dispatch(short, { type: 'CLOCK_OUT', playerId }).phase).toBe('fired');
+    expect(dispatch({ ...short, tickets: short.quota }, { type: 'CLOCK_OUT', playerId }).phase).toBe('report');
   });
 });

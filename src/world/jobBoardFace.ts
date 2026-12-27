@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { JobBoardView } from '../ui/jobBoardModel';
+import { NEW_JOBS_COMING, type JobBoardView } from '../ui/jobBoardModel';
 import { keepLit } from './lighting';
 import {
   JOB_BOARD_PAD,
@@ -84,12 +84,12 @@ const drawJobBoard: JobBoardDraw = (ctx, lines, view, { width: w, height: h }) =
     ctx.textAlign = 'center';
     ctx.fillStyle = '#00ff88';
     ctx.font = 'bold 40px sans-serif';
-    ctx.fillText('ALL JOBS DONE — BONUS PAID', w / 2, h - 50);
+    ctx.fillText(`ALL JOBS DONE — ${view.newJobsComing ? NEW_JOBS_COMING : 'BONUS PAID'}`, w / 2, h - 50);
   }
 };
 
 /**
- * The wall job board: a framed canvas face listing every shift job with its
+ * The wall job board: a framed canvas face listing the current board's jobs, each with its
  * status. Redraws only when the lines or the bonus change.
  */
 export class JobBoardFace {
@@ -130,12 +130,12 @@ export class JobBoardFace {
     this.object.name = 'job_board';
     this.object.add(frame, face);
 
-    this.update({ jobs: [], extra: null, bonusAwarded: false });
+    this.update({ jobs: [], extra: null, bonusAwarded: false, bonusLabel: '', newJobsComing: false });
   }
 
   update(view: JobBoardView): void {
     const lines = jobBoardFaceLines(view);
-    const key = JSON.stringify([lines, view.bonusAwarded]);
+    const key = JSON.stringify([lines, view.bonusAwarded, view.newJobsComing]);
     if (key === this.lastKey) return;
     this.lastKey = key;
     this.draw(this.ctx, lines, view, { width: this.canvas.width, height: this.canvas.height });

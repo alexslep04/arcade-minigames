@@ -1,7 +1,7 @@
 /**
  * The player's locker in the employee room: one tool plus any wallets,
- * plushies, disguises and Security Keycards, safe from a shakedown. Pure;
- * plugs into `dispatch` like crime.ts.
+ * plushies, disguises, Security Keycards, cash, tickets and counterfeits, safe
+ * from a shakedown. Pure; plugs into `dispatch` like crime.ts.
  */
 import { handsFullReason, TOOL_LABELS } from './equipment';
 import { carriedDisguises, disguiseCarryRefusal, UNIFORM_FIRST_REASON } from './wardrobe';
@@ -10,7 +10,9 @@ import type { Action, DisguiseId, GameState, LockerItem, PlayerId, PlayerState }
 export type LockerDirection = 'store' | 'take';
 
 export function createLocker(): PlayerState['locker'] {
-  return { tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [] };
+  return {
+    tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [], cashCents: 0, tickets: 0, counterfeits: 0,
+  };
 }
 
 /** Why a disguise that is not carried cannot be stored. */
@@ -41,6 +43,66 @@ export function lockerBlockedReason(
   return stored ? `Your locker already holds the ${TOOL_LABELS[stored]}` : null;
 }
 
+type SavingsItem = Extract<LockerItem, { kind: 'cash' | 'tickets' | 'counterfeits' }>;
+
+function isSavings(item: LockerItem): item is SavingsItem {
+  return item.kind === 'cash' || item.kind === 'tickets' || item.kind === 'counterfeits';
+}
+
+/**
+ * Moves part of a pile, or null when the amount is not a positive whole number
+ * or is more than there is. Stolen cash and tickets go in first, and what comes
+ * out is clean: stored loot is safe. Loot already spent is no longer hot, so it
+ * never makes clean money from the locker look stolen.
+ */
+function moveSavings(
+  state: GameState,
+  player: PlayerState,
+  direction: LockerDirection,
+  item: SavingsItem,
+): GameState | null {
+  const { crime, locker, pockets } = player;
+  const storing = direction === 'store';
+  const amount = item.kind === 'cash' ? item.cents : item.count;
+  const [carried, stored] = {
+    cash: [player.cashCents, locker.cashCents],
+    tickets: [state.tickets, locker.tickets],
+    counterfeits: [pockets.counterfeits, locker.counterfeits],
+  }[item.kind];
+  if (!Number.isInteger(amount) || amount <= 0 || amount > (storing ? carried : stored)) return null;
+  const onYou = storing ? carried - amount : carried + amount;
+  const inLocker = storing ? stored + amount : stored - amount;
+  const stillHot = (stolen: number) => {
+    const hot = Math.min(stolen, carried);
+    return storing ? Math.max(0, hot - amount) : hot;
+  };
+
+  let { tickets } = state;
+  let next: PlayerState;
+  if (item.kind === 'cash') {
+    next = {
+      ...player,
+      cashCents: onYou,
+      crime: { ...crime, stolenCashCents: stillHot(crime.stolenCashCents) },
+      locker: { ...locker, cashCents: inLocker },
+    };
+  } else if (item.kind === 'tickets') {
+    tickets = onYou;
+    next = {
+      ...player,
+      crime: { ...crime, stolenTickets: stillHot(crime.stolenTickets) },
+      locker: { ...locker, tickets: inLocker },
+    };
+  } else {
+    next = {
+      ...player,
+      pockets: { ...pockets, counterfeits: onYou },
+      locker: { ...locker, counterfeits: inLocker },
+    };
+  }
+  return { ...state, tickets, players: { ...state.players, [player.id]: next } };
+}
+
 type Pockets = Pick<PlayerState['pockets'], 'wallets' | 'plushies'>;
 type Keys = PlayerState['pockets']['securityKeys'];
 
@@ -69,7 +131,11 @@ function movePocketItem(
   };
 }
 
-function move(player: PlayerState, direction: LockerDirection, item: LockerItem): PlayerState | null {
+function move(
+  player: PlayerState,
+  direction: LockerDirection,
+  item: Exclude<LockerItem, SavingsItem>,
+): PlayerState | null {
   const { staff, pockets, locker } = player;
   const storing = direction === 'store';
   if (item.kind === 'disguise') {
@@ -122,6 +188,7 @@ export function applyLocker(
   const player = state.players[playerId];
   if (state.phase !== 'shift' || !player || player.crime.shakedownActive) return state;
   const direction = action.type === 'LOCKER_STORE' ? 'store' : 'take';
+  if (isSavings(item)) return moveSavings(state, player, direction, item) ?? state;
   if (lockerBlockedReason(state, playerId, direction, item) !== null) return state;
   const next = move(player, direction, item);
   return next ? { ...state, players: { ...state.players, [playerId]: next } } : state;
