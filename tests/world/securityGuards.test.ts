@@ -2158,7 +2158,7 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
 
   it('V4F: a cut leaves the chase, the escort and the monitors alone; a guard answering an alarm looks where it was made', async () => {
     const { guards } = await setup();
-    const spot = { x: -28.5, z: -27.5 };
+    const spot = { x: -28.5, z: -28.5 };
     const others = guards.getAgents();
     const [chaser, escort, monitor, alarmed] = others;
     parkOthers(guards);

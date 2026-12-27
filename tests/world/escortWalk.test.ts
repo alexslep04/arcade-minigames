@@ -40,8 +40,8 @@ const EYE_M = 1.65;
 const AT_CABINET_M = 1;
 const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
-const OFFICE = { x: -22.9, z: -27.5 };
-const STOCKROOM = { x: -19.5, z: -27.5 };
+const OFFICE = { x: -22.9, z: -28.5 };
+const STOCKROOM = { x: -19.5, z: -28.5 };
 const LOUNGE = { x: -23, z: 6 };
 const BAR = { x: -23, z: 12 };
 
@@ -55,7 +55,7 @@ interface Place {
   out: Point[];
 }
 const PLACES: Record<string, Place> = {
-  'on the office desk': { from: OFFICE, spot: OFFICE_DESK, feet: OFFICE_DESK.h, out: [{ x: -24, z: -27 }] },
+  'on the office desk': { from: OFFICE, spot: OFFICE_DESK, feet: OFFICE_DESK.h, out: [{ x: -24, z: -28 }] },
   'on the ticket crate': { from: STOCKROOM, spot: STOCKROOM_TICKET_CRATE, feet: 0.6, out: [STOCKROOM] },
   'on the disguise crate': { from: STOCKROOM, spot: STOCKROOM_DISGUISE_CRATE, feet: 0.6, out: [STOCKROOM] },
   'on the security desk': { from: SECURITY_DOOR_INSIDE, spot: { x: 16.1, z: -20 }, feet: 0.76, out: [{ x: 16.1, z: -19.2 }, { x: 14.8, z: -19.2 }] },

@@ -18,7 +18,9 @@ import {
   PRIZE_STOCKROOM_BOUNDS,
   STAFF_WING_BOUNDS,
   STAFF_WING_CORRIDOR,
+  WING_CORRIDOR_MID_Z,
   WING_CORRIDOR_WALL,
+  WING_ROOMS_MID_Z,
   WING_ROOM_DOORS,
 } from './staffWingLayout';
 import { STALL_LOCAL, STALL_ZS, annexWorldPoint, casinoStallWorldPoint, stallWorldPoint } from './stallLayout';
@@ -223,28 +225,28 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     id: 'staff_wing', kind: 'staff_room', bounds: [STAFF_WING_CORRIDOR],
     customers: false, workers: true, guardFollow: true,
     searchPoints: [
-      { x: -19.5, z: -24.5, yaw: -Math.PI / 2 },
-      { x: -22.9, z: -24.5, yaw: -Math.PI / 2 },
-      { x: -28.5, z: -24.5, yaw: -Math.PI / 2 },
+      { x: -19.5, z: WING_CORRIDOR_MID_Z, yaw: -Math.PI / 2 },
+      { x: -22.9, z: WING_CORRIDOR_MID_Z, yaw: -Math.PI / 2 },
+      { x: -28.5, z: WING_CORRIDOR_MID_Z, yaw: -Math.PI / 2 },
     ],
     waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
   {
     id: 'prize_stockroom', kind: 'staff_room', bounds: [PRIZE_STOCKROOM_BOUNDS],
     customers: false, workers: true, guardFollow: true,
-    searchPoints: [{ x: -19.5, z: -27.5, yaw: Math.PI }, { x: -18.7, z: -27.6, yaw: 0 }],
+    searchPoints: [{ x: -19.5, z: WING_ROOMS_MID_Z, yaw: Math.PI }, { x: -18.7, z: WING_ROOMS_MID_Z - 0.1, yaw: 0 }],
     waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
   {
     id: 'manager_office', kind: 'locked_room', bounds: [MANAGER_OFFICE_BOUNDS],
     customers: false, workers: true, guardFollow: true,
-    searchPoints: [{ x: -22.9, z: -27.5, yaw: Math.PI }, { x: -23.9, z: -27.4, yaw: 0 }],
+    searchPoints: [{ x: -22.9, z: WING_ROOMS_MID_Z, yaw: Math.PI }, { x: -23.9, z: WING_ROOMS_MID_Z + 0.1, yaw: 0 }],
     waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
   {
     id: 'electrical_room', kind: 'locked_room', bounds: [ELECTRICAL_ROOM_BOUNDS],
     customers: false, workers: true, guardFollow: true,
-    searchPoints: [{ x: -28.5, z: -27.5, yaw: Math.PI }, { x: -27.5, z: -27.6, yaw: 0 }],
+    searchPoints: [{ x: -28.5, z: WING_ROOMS_MID_Z, yaw: Math.PI }, { x: -27.5, z: WING_ROOMS_MID_Z - 0.1, yaw: 0 }],
     waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
 ];

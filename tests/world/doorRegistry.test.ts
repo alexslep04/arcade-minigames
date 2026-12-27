@@ -109,9 +109,9 @@ describe('door registry (V4D)', () => {
       ['security_door', 'keycard', 13, -17.5, 'security_room'],
       ['employee_restroom_door', 'staff', -15.3, -28.77, 'employee_restroom'],
       ['staff_wing_door', 'staff', -19.5, -23.25, 'staff_wing'],
-      ['stockroom_door', 'staff', -19.5, -25.6, 'prize_stockroom'],
-      ['office_door', 'keycard', -22.9, -25.6, 'manager_office'],
-      ['electrical_door', 'keycard', -28.5, -25.6, 'electrical_room'],
+      ['stockroom_door', 'staff', -19.5, -26.6, 'prize_stockroom'],
+      ['office_door', 'keycard', -22.9, -26.6, 'manager_office'],
+      ['electrical_door', 'keycard', -28.5, -26.6, 'electrical_room'],
       ...[-14.8, -12.9, -11.0, -9.1, -7.2].flatMap((z, k): [string, DoorAccess, number, number, null][] => [
         [`stall_door_${k}`, 'stall', -35.93, z, null],
         [`south_stall_door_${k}`, 'stall', z + 9.5, 27.93, null],
@@ -178,10 +178,10 @@ describe('door registry (V4D)', () => {
       employee_room: [[-12.65, -24.6, PI], [-11.4, -26.0, PI], [-14.6, -25.9, -0.8]],
       security_room: [[14.4, -17.5, PI / 2], [15.4, -16.9, -PI / 2]],
       employee_restroom: [[-15.3, -30.0, 3 * PI / 4], [-16.0, -31.4, 0]],
-      staff_wing: [[-19.5, -24.5, -PI / 2], [-22.9, -24.5, -PI / 2], [-28.5, -24.5, -PI / 2]],
-      prize_stockroom: [[-19.5, -27.5, PI], [-18.7, -27.6, 0]],
-      manager_office: [[-22.9, -27.5, PI], [-23.9, -27.4, 0]],
-      electrical_room: [[-28.5, -27.5, PI], [-27.5, -27.6, 0]],
+      staff_wing: [[-19.5, -25, -PI / 2], [-22.9, -25, -PI / 2], [-28.5, -25, -PI / 2]],
+      prize_stockroom: [[-19.5, -28.5, PI], [-18.7, -28.6, 0]],
+      manager_office: [[-22.9, -28.5, PI], [-23.9, -28.4, 0]],
+      electrical_room: [[-28.5, -28.5, PI], [-27.5, -28.6, 0]],
     };
     for (const { id, searchPoints } of AREA_SPECS) {
       expect(searchPoints, id).toHaveLength(table[id].length);

@@ -330,7 +330,7 @@ describe('sendMonitorTo in the real arcade (V4F)', () => {
   it('stands the monitoring guard up and sends him to search the electrical room, alarm or not', async () => {
     const { guards, guard, opened, step, search } = await guardArcade({ x: 11.4, z: -17.5 });
     const { id, searchPoints } = { id: guard.id, searchPoints: areaSpec('electrical_room').searchPoints };
-    const spot = { x: -28.5, z: -27.5 };
+    const spot = { x: -28.5, z: -28.5 };
     const until = (done: () => boolean, seconds: number) => {
       for (let t = 0; t < seconds && !done(); t += DT) step(HIDDEN, false);
       expect(done()).toBe(true);
@@ -344,7 +344,7 @@ describe('sendMonitorTo in the real arcade (V4F)', () => {
     until(() => guards.isMonitoring(), 60);
 
     // An alarm leaves him at the desk; the cut sends him.
-    guards.raiseAlarm({ x: -22.9, z: -27.5 });
+    guards.raiseAlarm({ x: -22.9, z: -28.5 });
     expect(guard.mode).toBe('monitoring');
     opened.length = 0;
     expect(guards.sendMonitorTo(spot)).toBe(id);
@@ -374,9 +374,9 @@ describe('sendMonitorTo in the real arcade (V4F)', () => {
     const { guards, guard, step } = await guardArcade({ x: 11.4, z: -17.5 });
     guards.setSecurityDesk(SECURITY_DESK_SEAT);
     for (let t = 0; t < 90 && !guards.isMonitoring(); t += DT) step(HIDDEN, false);
-    guards.sendMonitorTo({ x: -28.5, z: -27.5 });
+    guards.sendMonitorTo({ x: -28.5, z: -28.5 });
     step(HIDDEN, false);
-    guards.raiseAlarm({ x: -22.9, z: -27.5 });
+    guards.raiseAlarm({ x: -22.9, z: -28.5 });
     expect(guard.lastKnownPlayerPos).toEqual(areaSpec('manager_office').searchPoints[0]);
 
     // Only a guard at the monitors goes: a pursuer keeps after the player.
@@ -384,7 +384,7 @@ describe('sendMonitorTo in the real arcade (V4F)', () => {
     expect(guards.isMonitoring()).toBe(true);
     step(new THREE.Vector3(16.6, EYE_M, -19.3), true);
     expect(guard.mode).toBe('pursuing');
-    expect(guards.sendMonitorTo({ x: -28.5, z: -27.5 })).toBeNull();
+    expect(guards.sendMonitorTo({ x: -28.5, z: -28.5 })).toBeNull();
     expect(guard.mode).toBe('pursuing');
   }, LONG);
 });

@@ -34,10 +34,10 @@ const WALK_MPS = 4.8;
 const MAIN = 'electrical_main_panel';
 const SPOT = { [MAIN]: ELECTRICAL_MAIN_PANEL, electrical_camera_panel: ELECTRICAL_CAMERA_PANEL };
 /** In the corridor before the room's door, past its frame, and just inside. */
-const CORRIDOR = { x: -28.5, z: -24.6 };
-const DOORWAY = { x: -28.6, z: -25.6 };
+const CORRIDOR = { x: -28.5, z: -25.6 };
+const DOORWAY = { x: -28.6, z: -26.6 };
 const FAR_OFF = { x: 0, z: 10 };
-const INSIDE = { x: -29.0, z: -27.0 };
+const INSIDE = { x: -29.0, z: -28.0 };
 
 const cleanup: (() => void)[] = [];
 beforeEach(() => {
@@ -352,7 +352,7 @@ describe('Lights Out (V4F)', () => {
     const t = await lightsOut();
     clearTheWing(t);
     // On their feet down the corridor, so that the walk is short.
-    t.workers.getAgents().forEach((w, i) => standAt(w, { x: -23.5 + i * 2, z: -24.5 }));
+    t.workers.getAgents().forEach((w, i) => standAt(w, { x: -23.5 + i * 2, z: -25 }));
     cutAt(t, MAIN);
     t.watch(true);
     t.hold('repairKit');
@@ -425,16 +425,16 @@ describe('Lights Out (V4F)', () => {
           t.setKeycard(false);
           t.apply({ type: 'POWER_RESTORED' });
           t.watch(true);
-          t.walkTo({ x: -29.4, z: -27.2 });
+          t.walkTo({ x: -29.4, z: -28.2 });
           expect(t.pressDoor(), label).toBe(true);
           t.run(wait);
-          t.walkTo({ x: -28.6 + side, z: -26.6 }, speed);
+          t.walkTo({ x: -28.6 + side, z: -27.6 }, speed);
           // It may have shut in his face: from inside it always opens.
           if (!t.world.isDoorOpen(DOOR)) expect(t.pressDoor(), label).toBe(true);
           // On the threshold, half out and out: he stops, and the door does what it likes.
-          for (const z of [-25.9, -25.6, -25.2]) {
+          for (const z of [-26.9, -26.6, -26.2]) {
             t.walkTo({ x: -28.6 + side, z }, speed);
-            t.run(z === -25.6 ? 5 : 1);
+            t.run(z === -26.6 ? 5 : 1);
           }
           t.walkTo(CORRIDOR, speed);
           t.run(5);

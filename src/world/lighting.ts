@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RESTROOM_AREAS } from './areas';
+import { WING_CORRIDOR_MID_Z, WING_ROOMS_MID_Z } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, RESTROOM_ANNEX_HEIGHT } from './stallLayout';
 
 /** What every PointLight becomes in an outage, in its own slot, so no light is added or removed. */
@@ -17,8 +18,8 @@ const PANEL_GAP_M = 0.005;
 const ARCADE_CEILING_Y = 5.0;
 /** Panels where no light of its own hangs: the staff wing's corridor and the manager's office. */
 export const EXTRA_EMERGENCY_PANELS = [
-  { x: -24.0, z: -24.5 },
-  { x: -23.95, z: -27.5 },
+  { x: -24.0, z: WING_CORRIDOR_MID_Z },
+  { x: -23.95, z: WING_ROOMS_MID_Z },
 ] as const;
 
 /** Marks a material that an outage never dims: something on backup power, or a sign that must stay readable. */

@@ -129,14 +129,14 @@ describe('nobody jumps out of the map (V4E)', () => {
   it('nobody is stuck on or behind the manager\'s desk: from anywhere over it he gets back to the floor', () => {
     const b = room('manager_office').bounds[0];
     for (let x = b.minX + 0.36; x < -24; x += 0.2) {
-      for (let z = b.minZ + 0.36; z < -27.6; z += 0.15) {
+      for (let z = b.minZ + 0.36; z < -28.6; z += 0.15) {
         put({ x, y: 1.35, z });
         player.grounded = false;
         for (let i = 0; i < 60; i++) step(0);
         // South over the desk, jumping.
         let p = physics.getPlayerPosition();
-        for (let i = 0; i < 120 && !(p.y < 0.01 && p.z > -27.75); i++) p = step(Math.PI, 'KeyW', 'Space');
-        expect(p.z, `${x.toFixed(2)}, ${z.toFixed(2)}`).toBeGreaterThan(-27.75);
+        for (let i = 0; i < 120 && !(p.y < 0.01 && p.z > -28.75); i++) p = step(Math.PI, 'KeyW', 'Space');
+        expect(p.z, `${x.toFixed(2)}, ${z.toFixed(2)}`).toBeGreaterThan(-28.75);
         expect(within('manager_office', p)).toBe(true);
       }
     }
@@ -156,8 +156,8 @@ describe('nobody jumps out of the map (V4E)', () => {
       }
     }
     // Nothing new for the rays: straight up from the floor there is no occluder at the ceiling.
-    const from = new THREE.Vector3(-19.5, 1.6, -26.8);
-    expect(arcade.interactables.hasLineOfSight(from, new THREE.Vector3(-19.5, 4.5, -26.8))).toBe(true);
+    const from = new THREE.Vector3(-19.5, 1.6, -27.8);
+    expect(arcade.interactables.hasLineOfSight(from, new THREE.Vector3(-19.5, 4.5, -27.8))).toBe(true);
   });
 
   it('a head bumped on the ceiling comes straight down again', () => {

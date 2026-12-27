@@ -32,8 +32,8 @@ const BOUNDS: Record<LockedRoomId, { minX: number; maxX: number; minZ: number; m
 /** Outside each door, in its doorway's hold zone but clear of the leaf's sweep. */
 const WAIT: Record<KeycardDoorId, Point> = {
   security_door: { x: 12, z: -17.5 },
-  office_door: { x: -22.9, z: -24.7 },
-  electrical_door: { x: -28.5, z: -24.7 },
+  office_door: { x: -22.9, z: -25.7 },
+  electrical_door: { x: -28.5, z: -25.7 },
 };
 
 const shift = (): GameState => dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
@@ -186,7 +186,7 @@ describe('keycard doors (V4E)', () => {
         const door = doors.get(id);
         const { doorway } = doorSpec(id)!;
         // Just inside, where the leaf swings.
-        const swept = id === 'security_door' ? { x: 13.9, z: doorway.z } : { x: doorway.x, z: -26.4 };
+        const swept = id === 'security_door' ? { x: 13.9, z: doorway.z } : { x: doorway.x, z: -27.4 };
         expect(door.inSweep(swept), id).toBe(true);
         const none: ReadonlySet<KeycardDoorId> = new Set();
         for (const who of ['player', 'guard'] as const) {

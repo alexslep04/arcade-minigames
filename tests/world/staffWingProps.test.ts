@@ -115,13 +115,13 @@ describe('the staff wing props (V4E)', () => {
   it('every prop has a collider matching its mesh and an occluder', async () => {
     // The value table's bounds: x, then height, then z.
     expect(SOLID_SPOTS.map((s) => [s.id, ...spotEnvelope(s)])).toEqual([
-      ['office_desk', -25.8, -24.2, 0, 0.76, -28.45, -27.75],
-      ['office_cabinet', -25.05, -24.2, 0, 1.3, -29.3, -28.7],
-      ['office_safe', -22.45, -21.85, 0, 0.9, -29.25, -28.65],
-      ['stockroom_shelves', -21.4, -17.7, 0, 2.2, -29.3, -28.8],
-      ['stockroom_ticket_crate', -21.25, -20.55, 0, 0.6, -28.75, -28.15],
-      ['stockroom_disguise_crate', -18.65, -17.95, 0, 0.6, -28.75, -28.15],
-      ['stockroom_boxes', -21.5, -20.9, 0, 0.9, -27.3, -26.5],
+      ['office_desk', -25.8, -24.2, 0, 0.76, -29.45, -28.75],
+      ['office_cabinet', -25.05, -24.2, 0, 1.3, -30.3, -29.7],
+      ['office_safe', -22.45, -21.85, 0, 0.9, -30.25, -29.65],
+      ['stockroom_shelves', -21.4, -17.7, 0, 2.2, -30.3, -29.8],
+      ['stockroom_ticket_crate', -21.25, -20.55, 0, 0.6, -29.75, -29.15],
+      ['stockroom_disguise_crate', -18.65, -17.95, 0, 0.6, -29.75, -29.15],
+      ['stockroom_boxes', -21.5, -20.9, 0, 0.9, -28.3, -27.5],
       ['evidence_locker', 13.55, 14.45, 0, 1.9, -23, -22.5],
     ]);
     const boxes = arcade.staticBoxes.map(boxEnvelope);
@@ -142,12 +142,12 @@ describe('the staff wing props (V4E)', () => {
     while (parent && parent.name !== 'office_desk') parent = parent.parent;
     expect(parent).not.toBeNull();
     // The chair, behind the desk.
-    expect(OFFICE_CHAIR).toEqual({ x: -25.35, z: -28.95 });
+    expect(OFFICE_CHAIR).toEqual({ x: -25.35, z: -29.95 });
     const chair = arcade.scene.getObjectByName('office_chair')!;
     expect(boxes.map((b) => `${b}`)).toContain(`${meshEnvelope(chair)}`);
     const [minX, maxX, , , minZ, maxZ] = meshEnvelope(chair);
-    expect([(minX + maxX) / 2, (minZ + maxZ) / 2]).toEqual([expect.closeTo(-25.35, 3), expect.closeTo(-28.95, 3)]);
-    expect([minZ > -29.3, maxZ < desk[4]]).toEqual([true, true]);
+    expect([(minX + maxX) / 2, (minZ + maxZ) / 2]).toEqual([expect.closeTo(-25.35, 3), expect.closeTo(-29.95, 3)]);
+    expect([minZ > -30.3, maxZ < desk[4]]).toEqual([true, true]);
     expect(occludes(chair)).toBe(true);
   });
 

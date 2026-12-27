@@ -52,8 +52,8 @@ describe('furniture is no safe place from guards (V4E)', () => {
   };
 
   it('a player standing on the office desk, a stockroom crate or the security desk is caught', () => {
-    const office = { x: -22.9, z: -27.5 };
-    const stockroom = { x: -19.5, z: -27.5 };
+    const office = { x: -22.9, z: -28.5 };
+    const stockroom = { x: -19.5, z: -28.5 };
     const cases: [string, Point, Point, number][] = [];
     for (const dx of [-0.75, -0.4, 0, 0.4, 0.75]) {
       for (const dz of [-0.3, 0, 0.3]) {
@@ -133,7 +133,7 @@ describe('furniture is no safe place from guards (V4E)', () => {
       ['behind the lounge seats', { x: -25, z: 6 }, { x: -30.4, z: 5.6 }, 0],
       ['casino pocket, North', { x: 20.95, z: -12.5 }, { x: 23, z: -16.4 }, 0],
       ['casino pocket, middle', { x: 20.95, z: 0 }, { x: 23, z: -4.2 }, 0],
-      ['on the office desk', { x: -22.9, z: -27.5 }, { x: OFFICE_DESK.x, z: OFFICE_DESK.z }, OFFICE_DESK.h],
+      ['on the office desk', { x: -22.9, z: -28.5 }, { x: OFFICE_DESK.x, z: OFFICE_DESK.z }, OFFICE_DESK.h],
       // No node within 6 m sees these: he has to go in from one farther off.
       ['behind the counter', { x: -8, z: -19.5 }, { x: -7.9, z: -14.3 }, 0],
       ['behind the counter, West end', { x: -10.5, z: -19.4 }, { x: -9.3, z: -13.6 }, 0],
@@ -268,7 +268,7 @@ describe('furniture is no safe place from guards (V4E)', () => {
       ['on the toilet, jumping', { x: -37.6, z: -11 }, 1.9, outside],
       ['by the stall door', { x: -36.3, z: -11 }, 0, outside],
       ['by the stall door, jumping', { x: -36.3, z: -11 }, 1, outside],
-      ['behind the office door', { x: -22.9, z: -26.1 }, 0, { x: -22.9, z: -25.1 }],
+      ['behind the office door', { x: -22.9, z: -27.1 }, 0, { x: -22.9, z: -26.1 }],
       ['behind the North wall', { x: -21.5, z: -23.6 }, 0, { x: -21.5, z: -22.6 }],
     ];
     for (const [name, spot, feet, stand] of spots) {
