@@ -690,7 +690,7 @@ describe('people in the real arcade', () => {
 
   it.each([
     ['West', { x: -31, z: -10.5 }, 1, nodes[26], nodes[37]],
-    ['casino', { x: 29.17, z: -2 }, -1, nodes[59], nodes[60]],
+    ['casino', { x: 29.17, z: -12 }, -1, nodes[59], nodes[60]],
   ] as const)('customers take the %s restroom door in turn', async (_name, door, out, front, entry) => {
     const { customers, tick, close } = await openArcade(1);
     const [inside, outside] = [{ x: door.x - 2 * out, z: door.z }, { x: door.x + 2 * out, z: door.z }];

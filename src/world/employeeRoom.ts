@@ -8,8 +8,9 @@ import { addFittedColliders, buildSofa } from './tokenTapLounge';
 /**
  * The employee room, which the player knows as the Break Room: an exterior
  * annex behind the North wall, just West of the maintenance room (their side
- * walls stand back to back) and just East of the staff wing. The employee restroom is behind it, off its back wall. `maxZ` is
- * the lobby face of the North wall.
+ * walls stand back to back) and just East of the staff wing. The employee
+ * restroom is behind it, off its back wall. `maxZ` is the lobby face of the
+ * North wall.
  */
 export const EMPLOYEE_ROOM_BOUNDS = {
   minX: -16.8,

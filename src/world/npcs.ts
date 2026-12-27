@@ -17,6 +17,7 @@ import {
   type SteerState,
   type XZ,
 } from './crowd';
+import { areaAt } from './doorRegistry';
 import type { InteractableManager, MachineSlotInteractableId } from './interactables';
 import type { CabinetAnchor } from './scene';
 import { ReportMarkers } from './reportMarker';
@@ -191,14 +192,22 @@ function hasNavigationEdges(waypoints: readonly WaypointXZ[]): boolean {
   );
 }
 
+/**
+ * The nearest waypoint on the point's own side of the restroom walls: a restroom's for a point in
+ * it, an open floor one for any other. The slots' stands are nearer to the casino restroom's stalls,
+ * behind the wall, than to the aisle's nodes.
+ */
 function findNearestWaypointIndex(
   x: number,
   z: number,
   waypoints: readonly WaypointXZ[],
 ): number {
+  const area = areaAt({ x, z });
+  const zone = area?.customers ? area.id : undefined;
   let bestIdx = 0;
   let bestDistSq = Infinity;
   for (let i = 0; i < waypoints.length; i++) {
+    if (waypoints[i].zone !== zone) continue;
     const dx = waypoints[i].x - x;
     const dz = waypoints[i].z - z;
     const distSq = dx * dx + dz * dz;

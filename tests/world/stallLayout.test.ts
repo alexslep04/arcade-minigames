@@ -40,7 +40,7 @@ const isSouth = (id: StallDoorId) => id.startsWith('south_');
 /** World point of a West-frame point; the South annex is a quarter turn of the West one, the casino one a half. */
 const at = (id: StallDoorId, westX: number, dz = 0) => {
   const i = Number(id.slice(-1));
-  if (annexOf(id) === 'casino') return { x: -2 - westX, z: -12.5 - (STALL_ZS[CASINO_STALL_LAYOUT_KS[i]] + dz) };
+  if (annexOf(id) === 'casino') return { x: -2 - westX, z: -22.5 - (STALL_ZS[CASINO_STALL_LAYOUT_KS[i]] + dz) };
   const z = STALL_ZS[i] + dz;
   return isSouth(id) ? { x: z + 9.5, z: -8 - westX } : { x: westX, z };
 };

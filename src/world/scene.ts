@@ -238,7 +238,8 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
  * createGuardNavigationGraph(), which drops the stall interiors.
  * Per annex (West layout frame): entry E, a spine S_k beside the stall
  * doors (E links to S2 and S3) and one stall interior T_k per stall, linked
- * only to S_k. The casino annex starts with a node square before its door.
+ * only to S_k. The casino annex starts with a node square before its door,
+ * joined to both lounge aisles.
  * Coordinates clear the vanity, partitions and toilets.
  */
 export function createCustomerNavigationGraph(): WaypointNode[] {
@@ -247,8 +248,8 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
     nodes[a].neighbors.push(b);
     nodes[b].neighbors.push(a);
   };
-  for (const [spec, base, frontX] of [
-    [WEST_ANNEX, 26, null], [SOUTH_ANNEX, 15, null], [CASINO_ANNEX, 30, -29.6],
+  for (const [spec, bases, frontX] of [
+    [WEST_ANNEX, [26], null], [SOUTH_ANNEX, [15], null], [CASINO_ANNEX, [28, 29], -29.6],
   ] as const) {
     const { annex, stallKs, stallDoorId } = spec;
     const zone = zoneOf(annex);
@@ -257,14 +258,11 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
       nodes.push({ x: p.x, z: p.z, neighbors: [], zone, ...(stallId ? { stallId } : {}) });
       return nodes.length - 1;
     };
-    let outside: number = base;
-    if (frontX !== null) {
-      const front = add(frontX, -10.5);
-      link(base, front);
-      outside = front;
-    }
+    // Square before the door, if the arcade's own nodes are not.
+    const front = frontX === null ? null : add(frontX, -10.5);
     const entry = add(-32.2, -10.5);
-    link(outside, entry);
+    for (const base of bases) link(base, front ?? entry);
+    if (front !== null) link(front, entry);
     const spine = stallKs.map((k) => add(-33.4, STALL_ZS[k]));
     for (let i = 1; i < spine.length; i++) link(spine[i - 1], spine[i]);
     for (const k of [2, 3]) link(entry, spine[stallKs.indexOf(k)]);
@@ -469,7 +467,7 @@ const CASINO_ANNEX: RestroomAnnexSpec = {
   doorId: 'casino_restroom_door',
   stallDoorId: (i) => `casino_stall_door_${i}` as StallDoorId,
   sinks: [-8.2, -7.2],
-  // Between the casino's wall TV and a sconce.
+  // Between the casino's first slot machine and a suit sign.
   signWidth: 1.6,
   panels: [-10.3],
   lights: [{ name: 'casino_restroom_light', x: -34.5, z: -10.3, intensity: 14, distance: 10 }],
@@ -1316,7 +1314,7 @@ export class ArcadeWorld {
     // Continuous floor under the West and South annexes, top at -0.05 for the controller skin.
     physics.addStaticBox(-3.5, -0.3, 3.25, 35.5, 0.25, 27.25);
     // The casino annex's own, level with it.
-    physics.addStaticBox(32.72, -0.3, -2.2, 3.72, 0.25, 4.04);
+    physics.addStaticBox(32.72, -0.3, -12.2, 3.72, 0.25, 4.04);
 
     // Ceiling
     const ceiling = new THREE.Mesh(

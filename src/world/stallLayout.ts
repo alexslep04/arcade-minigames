@@ -46,7 +46,7 @@ export const STALL_LOCAL = {
 export const SOUTH_ANNEX_ROOT = { x: 9.5, z: -8 } as const;
 
 /** World origin of the casino annex root, half a turn of the West layout frame. */
-export const CASINO_ANNEX_ROOT = { x: -2.0, z: -12.5 } as const;
+export const CASINO_ANNEX_ROOT = { x: -2.0, z: -22.5 } as const;
 
 /** The casino annex has three stalls: these ones of `STALL_ZS`. */
 export const CASINO_STALL_LAYOUT_KS = [1, 2, 3] as const;
@@ -54,9 +54,9 @@ export const CASINO_STALL_LAYOUT_KS = [1, 2, 3] as const;
 /** The ceiling height of the three customers' restrooms. */
 export const RESTROOM_ANNEX_HEIGHT = 3.8;
 
-/** The casino annex in world coordinates: its doorway is in the casino's east wall. */
+/** The casino annex in world coordinates: its doorway is in the casino's east wall, beside the Blackjack tables. */
 export const CASINO_RESTROOM_BOUNDS = {
-  minX: 29.0, maxX: 36.1, minZ: -5.9, maxZ: 1.5, doorZMin: -2.9, doorZMax: -1.1,
+  minX: 29.0, maxX: 36.1, minZ: -15.9, maxZ: -8.5, doorZMin: -12.9, doorZMax: -11.1,
 } as const;
 
 /** The customers' restroom annexes, all built from the one West layout. */

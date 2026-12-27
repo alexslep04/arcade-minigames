@@ -365,15 +365,17 @@ describe('employee room (V3C)', () => {
     expect(board.getCenter(new THREE.Vector3()).z).toBeCloseTo(table.z, 6);
   }));
 
-  it('the middle is open: 5.8 m by 3.2 m of clear floor, but for the front of the couch', () => withArcade(({ staticBoxes, doors }) => {
+  it('the middle is open: 5.8 m by 3.2 m of clear floor, but for the front of the couch', () => withArcade(({ scene, staticBoxes, doors }) => {
     const own = staticBoxes[doors.get('employee_door').collider.id - 1];
     const inside = staticBoxes.filter(s => s !== own && s.y + s.hy > 0 && s.y - s.hy < 1.8 &&
       s.x + s.hx > -16.35 && s.x - s.hx < -10.45 && s.z + s.hz > -28.0 && s.z - s.hz < -24.0);
-    // V5C: the couch, in the corner between the doorway and the East wall.
-    for (const s of inside) {
-      expect(s.x - s.hx).toBeGreaterThan(-11.5);
-      expect(s.z - s.hz).toBeGreaterThan(-24.4);
-    }
+    // V5C: only the couch's own parts, in the corner between the doorway and the East wall.
+    const couch = new THREE.Box3().setFromObject(scene.getObjectByName('employee_room_couch')!).expandByScalar(1e-6);
+    const other = inside.filter(s => !couch.containsBox(new THREE.Box3(
+      new THREE.Vector3(s.x - s.hx, s.y - s.hy, s.z - s.hz), new THREE.Vector3(s.x + s.hx, s.y + s.hy, s.z + s.hz))));
+    expect(other).toEqual([]);
+    expect(couch.min.x).toBeGreaterThan(-11.5);
+    expect(couch.min.z).toBeGreaterThan(-24.4);
   }));
 });
 

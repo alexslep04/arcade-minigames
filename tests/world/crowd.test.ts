@@ -122,7 +122,7 @@ describe('crowd grids', () => {
       ...createGuardNavigationGraph().map(({ x, z }, i) => ({ at: `guard node ${i}`, x, z })),
       ...createWorkerNavigationGraph().map(({ x, z }, i) => ({ at: `worker node ${i}`, x, z })),
       // V4E's casino restroom: a point outside the grid counts as blocked.
-      { at: 'the casino restroom', x: 36.1, z: 0 },
+      { at: 'the casino restroom', x: 36.1, z: -10 },
     ];
     const M = CROWD_BODY_RADIUS_M;
     expect(points.filter(({ x, z }) => !(x - M >= minX && x + M <= maxX && z - M >= minZ && z + M <= maxZ))).toEqual([]);

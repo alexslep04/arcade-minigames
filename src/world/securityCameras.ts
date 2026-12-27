@@ -33,7 +33,7 @@ export const HALL_CAMERA_ID = 'camera_staff_hall';
  * Hung 0.8 m below the 5 m ceiling, 0.3–0.4 m off a wall, each aimed at a
  * point on the floor of its zone. None looks into a restroom, the maintenance room, the
  * employee room, the security room or Dez's booth: a doorway to one is behind
- * the camera, beyond its range or walled off from it. Nor does any feed show
+ * the camera, beside its view, beyond its range or walled off from it. Nor does any feed show
  * one, since a feed ends at the same range (both tested). The last two hang 0.3 m
  * below the staff wing's lower ceiling: the electrical room's sees nothing outside
  * it, the hallway's only the hallway and what its rooms' open doors show.
@@ -51,8 +51,9 @@ export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   { id: 'camera_snack_lounge', zone: 'snack', x: 12.6, y: 4.2, z: 16.5, yaw: -1.318, pitch: -0.276 },
   // The Token Tap's north wall, over the tables to the bar (Dez's booth is out of range).
   { id: 'camera_token_tap', zone: 'bar', x: -17, y: 4.2, z: 2.6, yaw: -0.758, pitch: -0.322 },
-  // The casino's north-east corner and south-west corner, across the tables.
-  { id: 'camera_casino_north', zone: 'casino', x: 28.6, y: 4.2, z: -16.6, yaw: -0.622, pitch: -0.255 },
+  // The casino's north-east corner and south-west corner, across the tables. The first
+  // looks along the East wall, so the restroom doorway in that wall is beside its view.
+  { id: 'camera_casino_north', zone: 'casino', x: 28.6, y: 4.2, z: -16.6, yaw: -0.8, pitch: -0.255 },
   { id: 'camera_casino_south', zone: 'casino', x: 17.6, y: 4.2, z: 16.6, yaw: 2.598, pitch: -0.268 },
   // On the East wall, past the open door's leaf, over both panels.
   { id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },

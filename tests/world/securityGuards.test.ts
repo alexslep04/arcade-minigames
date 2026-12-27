@@ -97,7 +97,7 @@ it('V4E: rooms added to the graph leave the guards\' starts alone', async () => 
   // Without the casino restroom and the staff rooms, then with 20 more nodes in a restroom and in a staff room.
   const fewer = graph.slice(0, 49).map(n => ({ ...n, neighbors: n.neighbors.filter(j => j < 49) }));
   const more = [...graph, ...Array.from({ length: 20 }, (_, i) => (i % 2
-    ? { x: 31.4, z: -2 + i * .01, neighbors: [60], zone: 'casino_restroom' as const }
+    ? { x: 31.4, z: -12 + i * .01, neighbors: [60], zone: 'casino_restroom' as const }
     : { x: -7.2, z: -25 + i * .01, neighbors: [50] }))];
   const usual = await starts(graph);
   expect(usual.map(shift => shift.length)).toEqual([5, 6]);

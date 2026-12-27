@@ -244,7 +244,7 @@ describe('furniture is no safe place from guards (V4E)', () => {
   it.each([['on patrol', false], ['called to an alarm', true]])('a guard where no node is in reach finds the way out, %s', (_, alarm) => {
     const { guard, guards, interactables, nodes, step } = arcade;
     const stuck: string[] = [];
-    for (const [x, z] of [[22.7, 16.3], [23.15, -7.95], [7.2, 4.95], [4.5, -6], [3.4, 15.15], [4.58, -5.9],
+    for (const [x, z] of [[22.7, 16.3], [22.1, -7.95], [7.2, 4.95], [4.5, -6], [3.4, 15.15], [4.58, -5.9],
       [-17.05, 20.6], [17.75, -5.3], [-30.6, -5.4], [28.5, 15.3], [28.2, 15.6]]) {
       guards.clearPursuit();
       Object.assign(guard, { x, z });

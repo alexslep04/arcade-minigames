@@ -114,7 +114,7 @@ const stallDoors = (south: boolean): DoorSpec[] => STALL_ZS.map((_, k) => ({
 export const DOOR_SPECS: readonly DoorSpec[] = [
   { id: 'restroom_door', access: 'public', doorway: { x: -31.0, z: -10.5 }, area: 'west_restroom' },
   { id: 'south_restroom_door', access: 'public', doorway: { x: -1.0, z: 23.0 }, area: 'south_restroom' },
-  { id: 'casino_restroom_door', access: 'public', doorway: { x: 29.17, z: -2.0 }, area: 'casino_restroom' },
+  { id: 'casino_restroom_door', access: 'public', doorway: { x: 29.17, z: -12.0 }, area: 'casino_restroom' },
   {
     id: MAINTENANCE_DOOR_ID, access: 'staff',
     doorway: northDoorway(MAINTENANCE_ROOM_BOUNDS), area: 'maintenance_room',

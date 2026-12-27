@@ -51,7 +51,7 @@ import { createMock2dDocument } from './mock2d';
 const STALL_ZS = [-14.8, -12.9, -11.0, -9.1, -7.2];
 const STALL_DOOR_CENTERS = Object.fromEntries(ALL_STALL_DOOR_IDS.map((id) => {
   const k = Number(id.slice(-1));
-  if (id.startsWith('casino_')) return [id, { x: 33.93, z: [0.4, -1.5, -3.4][k] }];
+  if (id.startsWith('casino_')) return [id, { x: 33.93, z: [-9.6, -11.5, -13.4][k] }];
   return [id, id.startsWith('south_')
     ? { x: STALL_ZS[k] + 9.5, z: 35.93 - 8 }
     : { x: -35.93, z: STALL_ZS[k] }];
@@ -729,7 +729,7 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     return done();
   }
 
-  it('createCustomerNavigationGraph adds 30 tagged restroom nodes, symmetric, leaving the base 37 untouched except three links', () => {
+  it('createCustomerNavigationGraph adds 30 tagged restroom nodes, symmetric, leaving the base 37 untouched except four links', () => {
     const nodes = graph();
     const base = createArcadeNavigationGraph();
     expect(nodes).toHaveLength(67);
@@ -744,7 +744,7 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
       expect(nodes[i].zone).toBeUndefined();
       const extra = nodes[i].neighbors.filter(j => !base[i].neighbors.includes(j));
       expect(nodes[i].neighbors.slice(0, base[i].neighbors.length)).toEqual(base[i].neighbors);
-      if (i === 26 || i === 15 || i === 30) expect(extra).toHaveLength(1);
+      if (i === 26 || i === 15 || i === 28 || i === 29) expect(extra).toHaveLength(1);
       else expect(extra, `node ${i}`).toHaveLength(0);
     }
     const restroom = nodes.slice(37);

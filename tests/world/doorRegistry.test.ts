@@ -103,7 +103,7 @@ describe('door registry (V4D)', () => {
     const rows: [string, DoorAccess, number, number, string | null][] = [
       ['restroom_door', 'public', -31.0, -10.5, 'west_restroom'],
       ['south_restroom_door', 'public', -1.0, 23.0, 'south_restroom'],
-      ['casino_restroom_door', 'public', 29.17, -2.0, 'casino_restroom'],
+      ['casino_restroom_door', 'public', 29.17, -12.0, 'casino_restroom'],
       ['closet_door', 'staff', -7.2, -23.25, 'maintenance_room'],
       ['employee_door', 'staff', -12.65, -23.25, 'employee_room'],
       ['security_door', 'keycard', 13, -17.5, 'security_room'],
@@ -116,7 +116,7 @@ describe('door registry (V4D)', () => {
         [`stall_door_${k}`, 'stall', -35.93, z, null],
         [`south_stall_door_${k}`, 'stall', z + 9.5, 27.93, null],
       ]),
-      ...[0.4, -1.5, -3.4].map((z, i): [string, DoorAccess, number, number, null] =>
+      ...[-9.6, -11.5, -13.4].map((z, i): [string, DoorAccess, number, number, null] =>
         [`casino_stall_door_${i}`, 'stall', 33.93, z, null]),
       ['employee_stall_door', 'stall', -14.37, -31.88, null],
     ];
@@ -173,7 +173,7 @@ describe('door registry (V4D)', () => {
     const table: Record<string, [number, number, number][]> = {
       west_restroom: [[-32.2, -10.5, -PI / 2], [-33.4, -12.9, -PI / 2], [-33.4, -9.1, -PI / 2], [-33.4, -6.4, -PI / 2]],
       south_restroom: [[-1.0, 24.2, 0], [-3.4, 25.4, 0], [0.4, 25.4, 0], [3.1, 25.4, 0]],
-      casino_restroom: [[30.2, -2.0, PI / 2], [31.4, 0.4, PI / 2], [31.4, -3.4, PI / 2], [31.4, -4.9, PI / 2]],
+      casino_restroom: [[30.2, -12.0, PI / 2], [31.4, -9.6, PI / 2], [31.4, -13.4, PI / 2], [31.4, -14.9, PI / 2]],
       maintenance_room: [[-7.2, -24.6, PI], [-5.6, -25.3, PI / 2], [-8.0, -25.4, -PI / 2]],
       employee_room: [[-12.65, -24.6, PI], [-11.4, -26.0, PI], [-14.6, -25.9, -0.8]],
       security_room: [[14.4, -17.5, PI / 2], [15.4, -16.9, -PI / 2]],
