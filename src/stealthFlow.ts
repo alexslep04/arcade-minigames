@@ -578,6 +578,9 @@ export function sodaSaleToast(soda: SodaId): string {
 /** How long a clock-out warning stays armed for the confirming second press. */
 export const CLOCK_OUT_CONFIRM_MS = 5000;
 
+/** A press sooner than this after a warning confirms nothing: it may be a stray repeat. */
+export const CLOCK_OUT_CONFIRM_MIN_MS = 750;
+
 /** An armed clock-out warning: what it was about, and when it was given. */
 export interface ClockOutWarnedAt {
   reason: 'equipment' | 'contraband' | 'endsRun';
@@ -623,7 +626,7 @@ export function contrabandClockOutWarning(tool: ToolId): string {
  * alone below quota): a press within the window of the last warning goes on to
  * the next reason, or clocks out after the last. `warnedAt` is the armed warning
  * (null: none); `warning` is the toast to show instead of clocking out (null:
- * clock out).
+ * clock out). A press too soon after a warning returns that same `warnedAt`.
  */
 export function clockOutConfirm(
   equipment: readonly ToolId[],
@@ -638,9 +641,11 @@ export function clockOutConfirm(
   ];
   const live = warnedAt !== null && nowMs - warnedAt.ms <= CLOCK_OUT_CONFIRM_MS;
   // A warning about a reason not in the list (-1) confirms nothing: start again from the first.
-  const reason = reasons[live ? reasons.indexOf(warnedAt.reason) + 1 : 0];
+  const warnedIndex = live ? reasons.indexOf(warnedAt.reason) : -1;
+  const tooSoon = live && warnedIndex >= 0 && nowMs - warnedAt.ms < CLOCK_OUT_CONFIRM_MIN_MS;
+  const reason = reasons[tooSoon ? warnedIndex : warnedIndex + 1];
   if (reason === undefined) return { warning: null, warnedAt: null };
-  const armed: ClockOutWarnedAt = { reason, ms: nowMs };
+  const armed: ClockOutWarnedAt = tooSoon ? warnedAt : { reason, ms: nowMs };
   if (reason === 'endsRun') {
     return {
       warning: 'Clocking out below quota ends your run. Jobs and hidden finds still pay cash. ' +

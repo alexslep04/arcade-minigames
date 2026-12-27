@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { JOB_REWARD_CENTS } from '../../src/sim/config';
-import { createInitialState } from '../../src/sim/engine';
+import { JOB_REWARD_CENTS, LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { createInitialState, dispatch } from '../../src/sim/engine';
 import { restorePowerJob } from '../../src/sim/jobs';
 import type { GameState, ShiftJob } from '../../src/sim/types';
 import { jobBoardFaceLines } from '../../src/ui/jobBoardFaceModel';
 import { JobBoardModal } from '../../src/ui/jobBoardModal';
-import { buildJobBoardView, describeJob as describeJobPaying, jobNames, type JobNames } from '../../src/ui/jobBoardModel';
+import { buildJobBoardView, describeJob as describeJobPaying, jobBoardChanged, jobNames, type JobNames } from '../../src/ui/jobBoardModel';
 import { createContainer } from './mockDom';
 
 const job = (type: ShiftJob['type'], target: number, extra: Partial<ShiftJob> = {}): ShiftJob =>
@@ -48,6 +48,25 @@ describe('buildJobBoardView', () => {
     expect(lines).toHaveLength(5);
     expect(lines[4]).toEqual({ text: RESTORE_LINE, tag: 'EXTRA' });
     expect(jobBoardFaceLines(buildJobBoardView(outageBoard('done')))[4]).toEqual({ text: RESTORE_LINE, tag: 'DONE' });
+  });
+});
+
+describe('jobBoardChanged', () => {
+  it('buying Overtime Pay redraws the board with the new pay', () => {
+    const shown: GameState = { ...boardState(), tickets: 1000 };
+    const bought = dispatch(shown, { type: 'BUY_UPGRADE', playerId: LOCAL_PLAYER_ID, upgradeId: 'deep_pockets' });
+    expect(bought.upgrades.deep_pockets).toBe(1);
+    expect(jobBoardChanged(shown, bought)).toBe(true);
+    expect(buildJobBoardView(bought).jobs[0].label).toContain('$0.90');
+  });
+
+  it('is true for a first draw, new jobs or a new cabinet layout, and false for anything else', () => {
+    const state = boardState();
+    expect(jobBoardChanged(null, state)).toBe(true);
+    expect(jobBoardChanged(state, { ...state, jobs: { ...state.jobs } })).toBe(true);
+    expect(jobBoardChanged(state, { ...state, machineSlotAssignment: [...state.machineSlotAssignment] })).toBe(true);
+    const later: GameState = { ...state, tickets: 5, timeRemainingSeconds: 1 };
+    expect(jobBoardChanged(state, later)).toBe(false);
   });
 });
 

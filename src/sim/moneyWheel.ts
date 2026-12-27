@@ -9,7 +9,6 @@ import type {
 
 export { MONEY_WHEEL_BETS, MONEY_WHEEL_SEGMENTS, MONEY_WHEEL_TIERS };
 
-
 export function createInitialMoneyWheelState(): MoneyWheelState {
   return {
     phase: 'betting',

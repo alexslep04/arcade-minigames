@@ -97,7 +97,7 @@ import { HudView } from './ui/hud';
 import { InventoryModal, type InventoryChoice } from './ui/inventoryModal';
 import { LockerModal } from './ui/lockerModal';
 import { buildLockerView } from './ui/lockerModel';
-import { ALL_JOBS_BONUS_QUIP, buildJobBoardView } from './ui/jobBoardModel';
+import { ALL_JOBS_BONUS_QUIP, buildJobBoardView, jobBoardChanged, type JobBoardSource } from './ui/jobBoardModel';
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
@@ -856,8 +856,7 @@ async function bootstrap(): Promise<void> {
   let mode: AppMode = 'title';
   let currentHit: InteractableHit | null = null;
   /** What the wall job board last drew from: its view is rebuilt only when these change. */
-  let boardJobs: GameState['jobs'] | null = null;
-  let boardAssignment: GameState['machineSlotAssignment'] | null = null;
+  let boardShown: JobBoardSource | null = null;
   let activeMinigame: ArcadeMinigame | null = null;
   let activeMachineId: MachineId | null = null;
   let activeCabinetSlotId: MachineSlotInteractableId | null = null;
@@ -3180,6 +3179,8 @@ async function bootstrap(): Promise<void> {
           performance.now(),
           isContrabandTool(heldTool) ? heldTool : null,
         );
+        // A press too soon after the warning leaves it as it was, toast included.
+        if (confirm.warning && confirm.warnedAt === clockOutWarnedAt) return;
         clockOutWarnedAt = confirm.warnedAt;
         if (confirm.warning) {
           sound.playUiClick();
@@ -3731,9 +3732,8 @@ async function bootstrap(): Promise<void> {
       world.updateScavengeSpots(dt, state, effects.glintRangeMeters);
       const localPlayer = state.players[LOCAL_PLAYER_ID];
       if (localPlayer) world.setToolSpots(localPlayer.staff, localPlayer.locker.tool);
-      if (state.jobs !== boardJobs || state.machineSlotAssignment !== boardAssignment) {
-        boardJobs = state.jobs;
-        boardAssignment = state.machineSlotAssignment;
+      if (jobBoardChanged(boardShown, state)) {
+        boardShown = state;
         world.setJobBoardView(buildJobBoardView(state));
       }
 

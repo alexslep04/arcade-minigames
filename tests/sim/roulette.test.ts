@@ -11,6 +11,7 @@ import {
   clearRouletteBets,
 } from '../../src/sim/roulette';
 import type { GameState, RouletteBet } from '../../src/sim/types';
+import { withCash } from './testHelpers';
 
 function createShiftState(overrides?: {
   cashCents?: number;
@@ -272,7 +273,7 @@ describe('placeRouletteBet, clearRouletteBets & spinRoulette', () => {
 
   it('rejects invalid bets (phase, activeMachine, blackjack turn, invalid amount, invalid straightNumber)', () => {
     // pre_shift
-    const preShift = createInitialState();
+    const preShift = withCash(createInitialState(), 1000);
     expect(placeRouletteBet(preShift, LOCAL_PLAYER_ID, 'red', 100)).toBe(preShift);
 
     const shift = createShiftState({ cashCents: 500 });

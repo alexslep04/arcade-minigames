@@ -25,6 +25,7 @@ import {
   PANEL_OPEN_HOLD_SECONDS,
   liveArmedEntry,
   TapOrHold,
+  CLOCK_OUT_CONFIRM_MIN_MS,
   CLOCK_OUT_CONFIRM_MS,
   clockOutConfirm,
   CLIPPERS_CLOCK_OUT_WARNING,
@@ -552,6 +553,25 @@ describe('clockOutConfirm (below quota, where clocking out ends the run)', () =>
     expect(clockOutConfirm([], true, warnedAt, 1000 + CLOCK_OUT_CONFIRM_MS))
       .toEqual({ warning: null, warnedAt: null });
     expect(clockOutConfirm([], true, warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS).warning).toBe(ENDS_RUN);
+  });
+
+  it('a press under 0.75 s after the warning confirms nothing and does not extend its window', () => {
+    expect(CLOCK_OUT_CONFIRM_MIN_MS).toBe(750);
+    const { warnedAt } = clockOutConfirm([], true, null, 1000);
+    const early = clockOutConfirm([], true, warnedAt, 1749);
+    expect(early.warning).toBe(ENDS_RUN);
+    // The very same warning, so the caller knows not to show it again.
+    expect(early.warnedAt).toBe(warnedAt);
+    for (const ms of [1750, 1751, 1000 + CLOCK_OUT_CONFIRM_MS]) {
+      expect(clockOutConfirm([], true, early.warnedAt, ms), String(ms)).toEqual({ warning: null, warnedAt: null });
+    }
+    expect(clockOutConfirm([], true, early.warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS).warning).toBe(ENDS_RUN);
+  });
+
+  it('a too-quick press does not skip on to the next reason either', () => {
+    const mop = clockOutConfirm(['mop'], false, null, 1000, 'skimmer');
+    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1749, 'skimmer')).toEqual(mop);
+    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1750, 'skimmer').warnedAt?.reason).toBe('contraband');
   });
 
   it('a warning armed for one reason does not confirm the other', () => {

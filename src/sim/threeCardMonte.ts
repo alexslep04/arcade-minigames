@@ -24,7 +24,6 @@ export {
   MONTE_SWAP_START_SECONDS,
 };
 
-
 const SWAP_PAIRS: readonly [MonteCup, MonteCup][] = [
   [0, 1],
   [0, 2],
