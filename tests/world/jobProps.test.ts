@@ -386,6 +386,30 @@ describe('glasses of two open jobs (V5A)', () => {
   });
 });
 
+describe('a new job board (V5B)', () => {
+  it('its props appear and every one of the old board\'s is gone, even at a glass set just used', () => {
+    const { interactables, props } = standalone();
+    const shown = () => [...(interactables as unknown as Registry).objects.keys()].sort();
+    const board = (specs: Array<[JobType, number]>, first: number) => {
+      const { jobs } = shift(specs);
+      return { ...jobs, list: jobs.list.map((j, i) => ({ ...j, id: `job_${first + i}` })) };
+    };
+    const old = board([['collect_glasses', 1], ['clean_spill', 2], ['take_trash', 3], ['refill_soap', 4]], 0);
+    props.sync(old);
+    expect(shown()).toEqual(['glass_1_0', 'glass_1_1', 'glass_1_2', 'soap_dispenser_4', 'spill_2', 'trash_bin_3']);
+    for (const index of [0, 1, 2]) expect(props.pickGlass(1, index)).toBe(true);
+    props.sync({ ...old, list: old.list.map((j) => ({ ...j, status: 'done', progress: j.type === 'collect_glasses' ? 3 : 0 })) });
+    expect(shown()).toEqual([]);
+
+    props.sync(board([['collect_glasses', 0], ['clean_spill', 5], ['unclog_toilet', 6], ['take_trash', 0]], 4));
+    expect(shown()).toEqual(['glass_0_0', 'glass_0_1', 'glass_0_2', 'spill_5', 'toilet_6', 'trash_bin_0']);
+    // Two boards on, a set may come round again: its glasses are back.
+    props.sync(board([['collect_glasses', 1]], 8));
+    expect(shown()).toEqual(['glass_1_0', 'glass_1_1', 'glass_1_2']);
+    props.dispose();
+  });
+});
+
 describe('an out-of-order stall (V4B)', () => {
   const ID = 'stall_door_1';
 

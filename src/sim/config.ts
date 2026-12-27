@@ -25,20 +25,24 @@ export const MAX_BROKEN_CABINETS = 3;
 export const JOBS_PER_SHIFT = 4;
 export const MAX_JOBS_PER_TYPE = 2;
 export const JOB_REWARD_CENTS: Record<JobType, number> = {
-  repair: 75,
-  clean_spill: 50,
-  unjam_claw: 50,
-  collect_glasses: 50,
-  take_trash: 50,
-  repair_jukebox: 75,
-  restock_vending: 50,
-  refill_soap: 50,
-  unclog_toilet: 50,
-  restock_stockroom: 50,
-  restore_power: 50,
+  repair: 400,
+  clean_spill: 300,
+  unjam_claw: 300,
+  collect_glasses: 300,
+  take_trash: 300,
+  repair_jukebox: 400,
+  restock_vending: 300,
+  refill_soap: 300,
+  unclog_toilet: 300,
+  restock_stockroom: 300,
+  restore_power: 300,
 };
-export const ALL_JOBS_BONUS_CENTS = 100;
+/** For every finished board. */
+export const ALL_JOBS_BONUS_CENTS = 500;
+/** With the shift's first finished board only. */
 export const ALL_JOBS_BONUS_OVERRIDE_CARDS = 1;
+/** Shift time a finished board stays up before four new jobs replace it. */
+export const JOB_BOARD_REFRESH_SECONDS = 2.5;
 export const SPILL_SPOT_COUNT = 9;
 /** Layouts of glasses spread over the Token Tap; a glasses job's target picks one. */
 export const GLASSES_SET_COUNT = 4;

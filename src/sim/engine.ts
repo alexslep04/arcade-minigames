@@ -607,7 +607,8 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
     case 'JOB_PICK_GLASS':
     case 'JOB_TAKE_ITEM':
     case 'JOB_DELIVER_ITEM':
-      return applyJob(state, action);
+    case 'JOBS_REFRESH':
+      return applyJob(state, action, rng);
 
     case 'SEARCH_SPOT':
     case 'RETURN_WALLET':

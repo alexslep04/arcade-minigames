@@ -410,9 +410,16 @@ export interface ShiftJob {
 }
 
 export interface ShiftJobsState {
+  /** The current board's four, then the extra job if there is one. */
   list: ShiftJob[];
+  /** For the current board. */
   bonusAwarded: boolean;
+  /** The repair targets of the board before this one, last shift's included. */
   previousRepairSlots: number[];
+  /** Which board of the shift this is. Absent on the first, which is board 0: read it with `boardNumber`. */
+  board?: number;
+  /** Counted jobs only. Absent on the first board, meaning none. */
+  doneOnEarlierBoards?: number;
 }
 
 export type ScavengeZone = 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'restroom' | 'casino';
@@ -528,8 +535,8 @@ export interface ShiftReport {
   title: string;
   remark: string;
   hrNote: string;
+  /** On every board of the shift. */
   jobsCompleted: number;
-  jobsTotal: number;
   /** Charged against the carried cash next shift for tools still out when a passed shift ended. */
   equipmentFineCents: number;
   unreturnedTools: ToolId[];
@@ -641,6 +648,8 @@ export type Action =
   | { type: 'JOB_PICK_GLASS'; playerId: PlayerId }
   | { type: 'JOB_TAKE_ITEM'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_DELIVER_ITEM'; playerId: PlayerId; jobId: string }
+  /** Four new jobs for a finished board. `busySlots`: cabinets in use, which must not break now. */
+  | { type: 'JOBS_REFRESH'; playerId: PlayerId; busySlots: readonly number[] }
   | { type: 'SEARCH_SPOT'; playerId: PlayerId; spot: number }
   | { type: 'RETURN_WALLET'; playerId: PlayerId; walletId: string }
   | { type: 'EMPTY_WALLET'; playerId: PlayerId; walletId: string }

@@ -369,7 +369,6 @@ describe('ShiftReportModal', () => {
       freePlaysTriggered: 1,
       refundsTriggered: 2,
       jobsCompleted: 0,
-      jobsTotal: 4,
       equipmentFineCents: 0, unreturnedTools: [],
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Paddle Prodigy',
@@ -440,7 +439,6 @@ describe('ShiftReportModal', () => {
       freePlaysTriggered: 0,
       refundsTriggered: 0,
       jobsCompleted: 0,
-      jobsTotal: 4,
       equipmentFineCents: 0, unreturnedTools: [],
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Adequate Cog',
@@ -477,19 +475,18 @@ describe('ShiftReportModal', () => {
     const { container } = createContainer();
     const modal = new ShiftReportModal();
     modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
-    const state = createInitialState(() => 0.5);
     const report: ShiftReport = {
       shift: 1, quota: 500, quotaMet: true, ticketsBeforeDeduction: 500, excessTickets: 0, ticketsCarriedOver: 0,
       cashCarriedOverCents: 0, timeRemainingSeconds: 0, ticketsEarned: 0,
       machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', hrNote: 'N',
-      jobsCompleted: 3, jobsTotal: state.jobs.list.length,
+      jobsCompleted: 3,
       equipmentFineCents: 0, unreturnedTools: [],
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
     modal.showReport(report);
-    expect(container.textContent).toContain('Jobs 3/4');
+    expect(container.textContent).toContain('Arcade Jobs:3 done');
     expect(container.textContent).not.toContain('coins');
     expect(container.textContent).not.toContain('not returned');
     // A stale report that still carries the old coin field shows no coin line.
@@ -510,7 +507,7 @@ describe('ShiftReportModal', () => {
       machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', hrNote: 'N',
-      jobsCompleted: 0, jobsTotal: 4, equipmentFineCents: 0, unreturnedTools: [],
+      jobsCompleted: 0, equipmentFineCents: 0, unreturnedTools: [],
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
     const SKIMMER = 'Security confiscated the Skimmer you were holding.';

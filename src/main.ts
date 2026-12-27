@@ -62,7 +62,9 @@ import {
   isNextArcadePlayFree,
 } from './sim/engine';
 import {
+  boardNumber,
   countedJobs,
+  isBoardFinished,
   isJammedClaw,
   isLegitimateAction,
   jobsDoneCount,
@@ -97,10 +99,11 @@ import { HudView } from './ui/hud';
 import { InventoryModal, type InventoryChoice } from './ui/inventoryModal';
 import { LockerModal } from './ui/lockerModal';
 import { buildLockerView } from './ui/lockerModel';
-import { ALL_JOBS_BONUS_QUIP, buildJobBoardView, jobBoardChanged, type JobBoardSource } from './ui/jobBoardModel';
+import { allJobsBonusToast, buildJobBoardView, jobBoardChanged, NEW_JOBS_TOAST, type JobBoardSource } from './ui/jobBoardModel';
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
+import { JobBoardRefreshClock } from './jobBoardRefresh';
 import { SabotageActions } from './sabotageActions';
 import { ScavengeActions } from './scavengeActions';
 import { isWingHoldId, StaffWingActions } from './staffWingActions';
@@ -860,6 +863,9 @@ async function bootstrap(): Promise<void> {
   let activeMinigame: ArcadeMinigame | null = null;
   let activeMachineId: MachineId | null = null;
   let activeCabinetSlotId: MachineSlotInteractableId | null = null;
+  /** The cabinet whose panel is open. */
+  let openPanelId: string | null = null;
+  const jobBoardClock = new JobBoardRefreshClock();
   let activeSlotId: SlotInteractableId | null = null;
   let activeBlackjackSeatIndex = 1;
   let sensitivityMultiplier = 1.0;
@@ -1004,8 +1010,8 @@ async function bootstrap(): Promise<void> {
   const applyAction = (action: Action): GameState => {
     const hadJobsBonus = state.jobs.bonusAwarded;
     state = dispatch(state, action);
-    // Here so every job completion path announces the all-jobs bonus, once.
-    if (!hadJobsBonus && state.jobs.bonusAwarded) hud.showToast(ALL_JOBS_BONUS_QUIP, 5000);
+    // Here so every job completion path announces the all-jobs bonus, once a board.
+    if (!hadJobsBonus && state.jobs.bonusAwarded) hud.showToast(allJobsBonusToast(boardNumber(state.jobs)), 5000);
     return state;
   };
 
@@ -1771,6 +1777,23 @@ async function bootstrap(): Promise<void> {
     );
   };
 
+  /** Cabinets in use, which a new job must not break: a customer's, playing or on the way, and the player's. */
+  const busyJobSlots = (): number[] => {
+    // A repair puzzle needs no entry: its job is still open, so the board is not finished.
+    const mine = [activeCabinetSlotId, openPanelId, armedAction?.hitId ?? null, escortSlotId()];
+    const ids = new Set([...(npcManager?.getClaimedMachines() ?? []), ...mine]);
+    return [...ids].flatMap((id) => (id !== null && isMachineSlotId(id) ? [slotNumber(id)] : []));
+  };
+
+  /** Replaces a finished job board once it has been up a moment; an escort or a shakedown puts it off. */
+  const stepJobBoard = (dt: number): void => {
+    const held = escort !== null || (state.players[LOCAL_PLAYER_ID]?.crime.shakedownActive ?? false);
+    if (!jobBoardClock.step(dt, { finished: isBoardFinished(state), held })) return;
+    const before = state;
+    applyAction({ type: 'JOBS_REFRESH', playerId: LOCAL_PLAYER_ID, busySlots: busyJobSlots() });
+    if (state !== before) hud.showToast(NEW_JOBS_TOAST, 4000);
+  };
+
   /** A customer is playing this cabinet: no panel, and an armed action disarms. */
   const isBusyCabinet = (hitId: string): boolean => npcManager?.getOccupiedMachines().has(hitId) ?? false;
 
@@ -1818,6 +1841,7 @@ async function bootstrap(): Promise<void> {
       : `${machineId ? MACHINES[machineId].name : 'Cabinet'} (cabinet ${target.slot + 1})`;
     clearPanelInput();
     sound.playUiClick();
+    openPanelId = hitId;
     openStealth<PanelActionKind | null>(
       'cabinet_panel',
       null,
@@ -1827,6 +1851,7 @@ async function bootstrap(): Promise<void> {
         unmount: () => panelMenu.unmount(),
       }),
       (kind, forced) => {
+        openPanelId = null;
         const entry = kind && !forced ? livePanelEntry(hitId, target, kind, true) : undefined;
         // The puzzle is the repair action itself, so it gets no armed hold.
         if (entry?.kind === 'repair' && target.kind === 'cabinet') {
@@ -2189,6 +2214,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const handleShiftEnded = (): void => {
+    jobBoardClock.reset();
     sound.stopAlarm();
     forfeitStealth();
     forfeitEscort();
@@ -2330,6 +2356,7 @@ async function bootstrap(): Promise<void> {
 
   const handleRestartRun = (): void => {
     sound.playUiClick();
+    jobBoardClock.reset();
     sound.stopAlarm();
     forfeitStealth();
     // Before START_RUN: the guard and escort always clear (the dispatch only runs mid-shift).
@@ -3652,6 +3679,7 @@ async function bootstrap(): Promise<void> {
       ) {
         handleShiftEnded();
       }
+      if (state.phase === 'shift') stepJobBoard(dt);
     }
 
     const player = state.players[LOCAL_PLAYER_ID];
@@ -3734,7 +3762,10 @@ async function bootstrap(): Promise<void> {
       if (localPlayer) world.setToolSpots(localPlayer.staff, localPlayer.locker.tool);
       if (jobBoardChanged(boardShown, state)) {
         boardShown = state;
-        world.setJobBoardView(buildJobBoardView(state));
+        const view = buildJobBoardView(state);
+        world.setJobBoardView(view);
+        // An open window follows the wall.
+        jobBoardModal.update(view);
       }
 
       currentHit = world.update(

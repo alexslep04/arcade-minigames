@@ -281,7 +281,7 @@ export class ShiftReportModal {
         'Tickets Earned',
         `${report.ticketsEarned.toLocaleString()} 🎟️ Tickets`,
       ),
-      createMetricRow(doc, 'Arcade Jobs', `Jobs ${report.jobsCompleted}/${report.jobsTotal}`),
+      createMetricRow(doc, 'Arcade Jobs:', `${report.jobsCompleted} done`),
       machineSectionRow,
       ...machineRows,
       ...casinoRows,

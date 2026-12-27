@@ -249,7 +249,6 @@ describe('buildShiftReport', () => {
     state.jobs.list[0].status = 'done';
     const report = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0, 100, ['mop']);
     expect(report.jobsCompleted).toBe(1);
-    expect(report.jobsTotal).toBe(4);
     expect(report.equipmentFineCents).toBe(100);
     expect(report.unreturnedTools).toEqual(['mop']);
     expect(report).not.toHaveProperty('jobCashForfeitedCents');
@@ -257,14 +256,21 @@ describe('buildShiftReport', () => {
     expect([bare.equipmentFineCents, bare.unreturnedTools]).toEqual([0, []]);
   });
 
-  it('counts four jobs, whatever the Restore Power job does', () => {
+  it('counts only the board jobs, whatever the Restore Power job does', () => {
     const state = createInitialState(() => 0.5);
     state.jobs.list[0].status = 'done';
     for (const status of ['open', 'done'] as const) {
       const extra = { ...state, jobs: { ...state.jobs, list: [...state.jobs.list, { ...restorePowerJob(), status }] } };
-      const { jobsCompleted, jobsTotal } = buildShiftReport(extra, LOCAL_PLAYER_ID, true, 0, 0);
-      expect([jobsCompleted, jobsTotal], status).toEqual([1, 4]);
+      const { jobsCompleted } = buildShiftReport(extra, LOCAL_PLAYER_ID, true, 0, 0);
+      expect(jobsCompleted, status).toBe(1);
     }
+  });
+
+  it('the report counts jobs from every board', () => {
+    const state = createInitialState(() => 0.5);
+    state.jobs = { ...state.jobs, board: 2, doneOnEarlierBoards: 8 };
+    state.jobs.list[0].status = 'done';
+    expect(buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0).jobsCompleted).toBe(9);
   });
 
   it('the report names what was taken and the penalty to come', () => {

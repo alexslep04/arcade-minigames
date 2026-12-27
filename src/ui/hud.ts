@@ -94,7 +94,7 @@ export interface HudUpdateOptions {
    * arrow: 0 is dead ahead, positive is clockwise; null hides the arrow.
    */
   objective?: { text: string; bearingRad: number | null } | null;
-  /** Shift job tracker ("Jobs N/4"); null or omitted hides it. */
+  /** Current job board tracker ("Jobs N/4"); null or omitted hides it. */
   jobs?: { done: number; total: number } | null;
 }
 

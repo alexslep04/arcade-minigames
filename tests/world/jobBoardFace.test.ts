@@ -149,6 +149,8 @@ describe('the wall board as drawn', () => {
           jobs: Array.from({ length: JOBS_PER_SHIFT }, () => ({ label: text, status })),
           extra: extraStatus && { label: text, status: extraStatus },
           bonusAwarded,
+          bonusLabel: '',
+          newJobsComing: bonusAwarded,
         });
         const [, rule, ...tags] = rects;
         const header = texts.filter((t) => t.text === 'JOB BOARD');
@@ -174,8 +176,8 @@ describe('the wall board as drawn', () => {
 
   it('shrinks only the job that needs it', () => {
     const long = POSTED.reduce((a, b) => (b.text.length > a.text.length ? b : a)).text;
-    const short = 'Unjam Prize Claw 2 — $0.50';
-    draw({ jobs: [{ label: short, status: 'open' }, { label: long, status: 'open' }], extra: null, bonusAwarded: false });
+    const short = 'Unjam Prize Claw 2 — $3.00';
+    draw({ jobs: [{ label: short, status: 'open' }, { label: long, status: 'open' }], extra: null, bonusAwarded: false, bonusLabel: '', newJobsComing: false });
     const jobText = texts.filter((t) => t.left === 48);
     expect(jobText[0]).toMatchObject({ text: short, px: 42 });
     expect(jobText.slice(1)).toHaveLength(3);

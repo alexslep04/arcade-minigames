@@ -193,7 +193,7 @@ describe('buildInventoryView', () => {
     state.jobs.list = JOBS.map((job) => ({ ...job }));
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE);
     expect(view.jobs.map((j) => j.status)).toEqual(['done', 'open', 'done', 'open']);
-    expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — $0.50 · Needs: Toolkit');
+    expect(view.jobs[2].label).toBe('Unjam Prize Claw 2 — $3.00 · Needs: Toolkit');
     expect(view.jobs[0].label).toContain('(cabinet 8)');
   });
 
@@ -310,7 +310,7 @@ describe('InventoryModal', () => {
     const jobRows = container.findAll(el => el.classList.contains('inventory-job'));
     expect(jobRows).toHaveLength(4);
     expect(jobRows.map(r => r.children[1].textContent)).toEqual(['Done ✓', 'Open', 'Done ✓', 'Open']);
-    expect(jobRows[3].textContent).toContain('Collect 3 glasses in the Token Tap and hand them to the bartender (2/3) — $0.50');
+    expect(jobRows[3].textContent).toContain('Collect 3 glasses in the Token Tap and hand them to the bartender (2/3) — $3.00');
     expect(container.textContent).toContain('Toolkit');
     expect(container.textContent).not.toContain('Override Card');
     expect(container.textContent).not.toContain('Arcade Coins');
@@ -326,7 +326,7 @@ describe('InventoryModal', () => {
         buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
       return container.findAll(el => el.classList.contains('inventory-job')).map(r => r.children.map(c => c.textContent));
     };
-    const label = 'Restore Power: use the main power panel in the electrical room (pass included) — $0.50 · Needs: Electrical Kit';
+    const label = 'Restore Power: use the main power panel in the electrical room (pass included) — $3.00 · Needs: Electrical Kit';
     expect(rows(cut)).toHaveLength(5);
     expect(rows(cut)[4]).toEqual([label, 'EXTRA']);
     const done = { ...cut, jobs: { ...cut.jobs, list: cut.jobs.list.map((j) =>

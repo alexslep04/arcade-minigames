@@ -79,7 +79,7 @@ function setup(specs: JobSpec[], tool: ToolId | null = null) {
 const ABANDONED = "Repair abandoned — the job's still yours.";
 
 describe('JobActions', () => {
-  it('a solved puzzle repairs the cabinet and pays 75¢', () => {
+  it('a solved puzzle repairs the cabinet and pays $4', () => {
     const t = setup([['repair', 2], ['clean_spill', 0]]);
     const tickets = t.state.tickets;
     const cash = t.state.players[LOCAL_PLAYER_ID].cashCents;
@@ -88,9 +88,9 @@ describe('JobActions', () => {
     t.wiring!.finish(true);
     expect(t.job(0).status).toBe('done');
     expect(t.state.cabinets.broken[2]).toBe(false);
-    expect(t.state.players[LOCAL_PLAYER_ID].cashCents).toBe(cash + 75);
+    expect(t.state.players[LOCAL_PLAYER_ID].cashCents).toBe(cash + 400);
     expect(t.state.tickets).toBe(tickets);
-    expect(t.toasts).toEqual(['Repaired! +$0.75.']);
+    expect(t.toasts).toEqual(['Repaired! +$4.00.']);
     expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(1);
   });
 
@@ -116,7 +116,7 @@ describe('JobActions', () => {
     const t = setup([['repair', 4], ['unjam_claw', 1]], 'toolkit');
     t.jobActions.complete('unjam', { kind: 'claw', claw: 1 });
     expect(t.job(1).status).toBe('done');
-    expect(t.toasts).toEqual(['Unjammed! +$0.50.']);
+    expect(t.toasts).toEqual(['Unjammed! +$3.00.']);
     expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(1);
   });
 
@@ -140,7 +140,7 @@ describe('JobActions', () => {
     expect(t.job(0).status).toBe('open');
     t.jobActions.updateWorkHold(1.5, true, 'spill_4');
     expect(t.job(0).status).toBe('done');
-    expect(t.toasts).toEqual(['Spill cleaned! +$0.50.']);
+    expect(t.toasts).toEqual(['Spill cleaned! +$3.00.']);
     expect(t.jobActions.holdProgress).toBe(0);
   });
 
@@ -217,7 +217,7 @@ describe('JobActions', () => {
     expect(t.sound.playUiClick).toHaveBeenCalledTimes(3);
     t.jobActions.interact('bartender');
     expect(t.job(0).status).toBe('done');
-    expect(t.toasts).toEqual(['Glasses returned! +$0.50.']);
+    expect(t.toasts).toEqual(['Glasses returned! +$3.00.']);
   });
 
   it('E on the bartender hands over a full set, and orders drinks otherwise', () => {
@@ -225,9 +225,9 @@ describe('JobActions', () => {
     const cash = t.state.players[LOCAL_PLAYER_ID].cashCents;
     expect(t.jobActions.interact('bartender')).toBe(true);
     expect(t.job(0).status).toBe('done');
-    expect(t.state.players[LOCAL_PLAYER_ID].cashCents).toBe(cash + 50);
+    expect(t.state.players[LOCAL_PLAYER_ID].cashCents).toBe(cash + 300);
     expect(t.sound.playCoinInsert).toHaveBeenCalledTimes(1);
-    expect(t.toasts).toEqual(['Glasses returned! +$0.50.']);
+    expect(t.toasts).toEqual(['Glasses returned! +$3.00.']);
     expect(t.jobActions.interact('bartender')).toBe(false);
     expect(t.actions).toHaveLength(1);
 
@@ -318,7 +318,7 @@ describe('the V4B jobs', () => {
 
   it.each<{ type: JobType; target: number; cents: number; toast: string; play: (t: Rig) => void }>([
     {
-      type: 'take_trash', target: 3, cents: 50, toast: 'Trash taken out! +$0.50.',
+      type: 'take_trash', target: 3, cents: 300, toast: 'Trash taken out! +$3.00.',
       play: (t) => {
         expect(t.jobActions.interact('trash_bin_3')).toBe(true);
         pullBag(t, 3);
@@ -326,7 +326,7 @@ describe('the V4B jobs', () => {
       },
     },
     {
-      type: 'repair_jukebox', target: 0, cents: 75, toast: 'Jukebox fixed! +$0.75.',
+      type: 'repair_jukebox', target: 0, cents: 400, toast: 'Jukebox fixed! +$4.00.',
       play: (t) => {
         t.hold('jukeboxKey');
         expect(press(t, 'jukebox')).toBe(true);
@@ -336,21 +336,21 @@ describe('the V4B jobs', () => {
       },
     },
     {
-      type: 'restock_vending', target: 4, cents: 50, toast: 'Fizz-O-Matic restocked! +$0.50.',
+      type: 'restock_vending', target: 4, cents: 300, toast: 'Fizz-O-Matic restocked! +$3.00.',
       play: (t) => {
         expect(t.jobActions.interact('maintenance_fridge')).toBe(true);
         expect(t.jobActions.interact('vending_4')).toBe(true);
       },
     },
     {
-      type: 'refill_soap', target: 5, cents: 50, toast: 'Soap refilled! +$0.50.',
+      type: 'refill_soap', target: 5, cents: 300, toast: 'Soap refilled! +$3.00.',
       play: (t) => {
         expect(t.jobActions.interact('soap_shelf')).toBe(true);
         expect(t.jobActions.interact('soap_dispenser_5')).toBe(true);
       },
     },
     {
-      type: 'unclog_toilet', target: 7, cents: 50, toast: 'Toilet unclogged! +$0.50.',
+      type: 'unclog_toilet', target: 7, cents: 300, toast: 'Toilet unclogged! +$3.00.',
       play: (t) => {
         t.hold('plunger');
         expect(press(t, 'toilet_7')).toBe(true);
@@ -394,9 +394,9 @@ describe('the V4B jobs', () => {
     expect(hint()).toBe('Take the prize box to the Prize Counter (1/2)');
     expect(t.jobActions.interact('prize_counter')).toBe(true);
     expect(t.job(0).status).toBe('done');
-    expect([cash(t), t.sound.playCoinInsert.mock.calls.length]).toEqual([before + 50, 1]);
+    expect([cash(t), t.sound.playCoinInsert.mock.calls.length]).toEqual([before + 300, 1]);
     expect(t.toasts).toEqual([
-      'Took a prize box.', 'Prize box delivered (1/2).', 'Took a prize box.', 'Prize Counter restocked! +$0.50.']);
+      'Took a prize box.', 'Prize box delivered (1/2).', 'Took a prize box.', 'Prize Counter restocked! +$3.00.']);
     // Nothing left to do at either end.
     expect(t.jobActions.interact('stockroom_boxes')).toBe(true);
     expect(t.jobActions.interact('prize_counter')).toBe(false);
@@ -658,7 +658,7 @@ describe('Restore Power (V4F)', () => {
   };
   const press = (t: ReturnType<typeof setup>) => t.jobActions.work(workTargetFor(t.state, PANEL)!);
 
-  it('hold F 5 s with the Electrical Kit at the main panel restores the power and pays 50¢, once', () => {
+  it('hold F 5 s with the Electrical Kit at the main panel restores the power and pays $3, once', () => {
     const t = dark();
     const before = cash(t);
     expect(workTargetFor(t.state, PANEL)).toEqual({ kind: 'restore_power', jobId: 'restore_power' });
@@ -670,8 +670,8 @@ describe('Restore Power (V4F)', () => {
     frames(t, 8);
     expect(t.actions).toEqual([{ type: 'JOB_COMPLETE', playerId: LOCAL_PLAYER_ID, jobId: 'restore_power' }]);
     expect(t.state.power.outage).toBe(false);
-    expect(cash(t)).toBe(before + 50);
-    expect(t.toasts).toEqual(['Power restored! +$0.50.']);
+    expect(cash(t)).toBe(before + 300);
+    expect(t.toasts).toEqual(['Power restored! +$3.00.']);
     expect(workTargetFor(t.state, PANEL)).toBeNull();
   });
 

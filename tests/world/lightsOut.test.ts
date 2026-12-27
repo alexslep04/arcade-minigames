@@ -286,8 +286,8 @@ describe('Lights Out (V4F)', () => {
 
     // Lit as before, paid once, and the worker called off.
     expect(t.actions).toEqual(['POWER_CUT', 'JOB_COMPLETE']);
-    expect(t.toasts).toEqual(['Lights out! You cut the power.', 'Power restored! +$0.50.']);
-    expect(t.me().cashCents).toBe(cash + 50);
+    expect(t.toasts).toEqual(['Lights out! You cut the power.', 'Power restored! +$3.00.']);
+    expect(t.me().cashCents).toBe(cash + 300);
     expect(t.world.getLighting().isPowerOut()).toBe(false);
     expect(lights.map(({ intensity, color }) => [intensity, color.getHex()])).toEqual(lit);
     expect(t.workers.priorityRepairStatus(POWER_REPAIR_ID)).toBeNull();
