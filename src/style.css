@@ -1203,6 +1203,274 @@ body {
 }
 
 /* ==========================================================================
+   Endings: the arcade bought, or its deed stolen
+   ========================================================================== */
+
+.ending-panel {
+  max-width: 560px;
+  padding: 20px 24px;
+  text-align: center;
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.ending-panel--stolen {
+  border-color: rgba(34, 211, 238, 0.5);
+}
+
+.ending-panel:focus {
+  outline: none;
+}
+
+.ending-title {
+  margin: 16px 0 8px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--ptw-neon-amber);
+}
+
+.ending-panel--stolen .ending-title {
+  color: var(--ptw-neon-cyan);
+}
+
+.ending-line {
+  margin: 0 0 4px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.ending-totals {
+  margin: 14px 0 0;
+  font-size: 14px;
+}
+
+.ending-total {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 4px;
+  border-top: 1px solid var(--ptw-border);
+}
+
+.ending-total-label {
+  color: var(--ptw-text-muted);
+}
+
+.ending-total-value {
+  margin: 0;
+  font-family: var(--ptw-mono);
+  font-weight: 700;
+}
+
+.ending-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+/* The drawings: still, on a scene 320 px wide whose ground starts 146 px down. */
+.ending-art {
+  position: relative;
+  height: 170px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: linear-gradient(#3b2a5c 0, #b4567a 146px, #2b3148 146px);
+}
+
+.ending-art--stolen {
+  background: linear-gradient(#0a0e22 0, #1a2147 146px, #171c2e 146px);
+}
+
+.ending-scene {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 320px;
+  height: 170px;
+  margin-left: -160px;
+}
+
+.ending-scene > span {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.ending-front {
+  top: 30px;
+  left: 20px;
+  width: 150px;
+  height: 116px;
+  border-top: 5px solid var(--ptw-neon-magenta);
+  background: #26304f;
+}
+
+.ending-sign {
+  top: 44px;
+  left: 38px;
+  width: 114px;
+  height: 28px;
+  border: 2px solid var(--ptw-neon-cyan);
+  border-radius: 6px;
+  background: #0b0c12;
+  color: var(--ptw-neon-cyan);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 24px;
+  letter-spacing: 0.12em;
+  text-shadow: 0 0 8px var(--ptw-neon-cyan);
+}
+
+.ending-door {
+  top: 86px;
+  left: 70px;
+  width: 50px;
+  height: 60px;
+  border: 2px solid #94a3b8;
+  border-bottom: none;
+  background: linear-gradient(90deg, #5b7fa6 0 48%, #94a3b8 48% 52%, #5b7fa6 52%);
+}
+
+.ending-door--open {
+  background: #ffe9a8;
+  box-shadow: 0 0 18px rgba(255, 233, 168, 0.7);
+}
+
+.ending-light {
+  top: 146px;
+  left: 40px;
+  width: 150px;
+  height: 24px;
+  background: rgba(255, 233, 168, 0.4);
+  clip-path: polygon(20% 0, 53% 0, 100% 100%, 0 100%);
+}
+
+.ending-deed,
+.ending-paper {
+  background:
+    linear-gradient(#a89f88 0 0) 50% 42px / 76% 2px no-repeat,
+    linear-gradient(#a89f88 0 0) 50% 54px / 76% 2px no-repeat,
+    linear-gradient(#a89f88 0 0) 50% 66px / 76% 2px no-repeat,
+    #f7f0da;
+  color: #3b2f1c;
+}
+
+.ending-deed {
+  top: 18px;
+  left: 194px;
+  width: 106px;
+  height: 138px;
+  padding-top: 10px;
+  border: 3px double #a4864a;
+  font-family: Georgia, serif;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+.ending-signature {
+  top: 110px;
+  left: 202px;
+  width: 62px;
+  height: 22px;
+  border-bottom: 1px solid #3b2f1c;
+  color: #1e3a8a;
+  font-family: 'Segoe Script', 'Brush Script MT', cursive;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.ending-seal {
+  top: 118px;
+  left: 267px;
+  width: 26px;
+  height: 26px;
+  border: 4px double #fecaca;
+  border-radius: 50%;
+  background: #b91c1c;
+}
+
+.ending-moon {
+  top: 14px;
+  left: 272px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #f1f5f9;
+  box-shadow: 0 0 16px rgba(241, 245, 249, 0.5);
+}
+
+/* Whoever took the deed, running right: every limb turns about its top end. */
+.ending-head,
+.ending-body,
+.ending-leg,
+.ending-arm {
+  background: #e2e8f0;
+}
+
+.ending-head {
+  top: 60px;
+  left: 234px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+}
+
+.ending-body {
+  top: 80px;
+  left: 226px;
+  width: 19px;
+  height: 38px;
+  border-radius: 8px;
+  transform: skewX(-12deg);
+}
+
+.ending-leg,
+.ending-arm {
+  width: 8px;
+  border-radius: 4px;
+  transform-origin: 50% 0;
+}
+
+.ending-leg {
+  top: 112px;
+  left: 230px;
+  height: 38px;
+  transform: rotate(-32deg);
+}
+
+.ending-leg--back {
+  transform: rotate(40deg);
+}
+
+.ending-arm {
+  top: 85px;
+  left: 236px;
+  height: 30px;
+  background: #b6c2d4;
+  transform: rotate(-72deg);
+}
+
+.ending-paper {
+  top: 76px;
+  left: 260px;
+  width: 28px;
+  height: 36px;
+  background-position: 50% 9px, 50% 16px, 50% 23px, 0 0;
+  transform: rotate(8deg);
+}
+
+.ending-speed {
+  top: 78px;
+  left: 184px;
+  width: 30px;
+  height: 44px;
+  background: repeating-linear-gradient(rgba(226, 232, 240, 0.55) 0 2px, transparent 2px 14px);
+}
+
+/* ==========================================================================
    Pause Menu
    ========================================================================== */
 

@@ -136,6 +136,8 @@ import {
   type KeyBindings,
 } from './ui/keybinds';
 import { buffChips } from './ui/buffChips';
+import { buildEndingView, type EndingKind } from './ui/endingModel';
+import { EndingScreen } from './ui/endingScreen';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { SafeDial, type SafeDialEnd } from './ui/safeDial';
 import { ShiftReportModal } from './ui/shiftReport';
@@ -288,6 +290,8 @@ type AppMode =
   | 'loan_shark'
   | StealthMode
   | 'report'
+  /** An ending screen: only its two buttons leave it, never Esc or a key. */
+  | 'ending'
   | 'pause';
 
 type StealthMode =
@@ -744,6 +748,7 @@ async function bootstrap(): Promise<void> {
   const barModal = new BarModal();
   const loanSharkModal = new LoanSharkModal();
   const shiftReportModal = new ShiftReportModal();
+  const endingScreen = new EndingScreen(app);
   const pauseMenu = new PauseMenuModal();
   const wardrobeModal = new WardrobeModal();
   const inventoryModal = new InventoryModal();
@@ -2408,6 +2413,14 @@ async function bootstrap(): Promise<void> {
     world?.requestPointerLock();
   };
 
+  /** The run is won. The caller has closed what was open, and `onKeepPlaying` picks the next mode. */
+  const openEnding = (how: EndingKind, onKeepPlaying: () => void): void => {
+    setMode('ending');
+    world?.exitPointerLock();
+    sound.playWin();
+    endingScreen.show(buildEndingView(state, how), { onKeepPlaying, onNewRun: handleRestartRun });
+  };
+
   const { overlay: titleOverlay, startButton, controls: titleControls } = createTitleOverlay(
     document,
     controlsSummary(keyBindings),
@@ -2446,7 +2459,18 @@ async function bootstrap(): Promise<void> {
       applyAction({ type: 'DEED_PAY', playerId: LOCAL_PLAYER_ID });
       if (state === before) return;
       sound.playCoinInsert();
-      upgradeShop.showDeedPaid(state, LOCAL_PLAYER_ID);
+      const { owner } = state.deed;
+      if (owner === null) {
+        upgradeShop.showDeedPaid(state, LOCAL_PLAYER_ID);
+        return;
+      }
+      upgradeShop.close();
+      openEnding(owner, () => {
+        sound.playUiClick();
+        setMode('shop');
+        upgradeShop.open(state, LOCAL_PLAYER_ID);
+        upgradeShop.showDeedPaid(state, LOCAL_PLAYER_ID);
+      });
     },
   );
 

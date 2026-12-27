@@ -5,6 +5,7 @@
  */
 import { SAFE_PAYOUT_DOLLARS, STOCKROOM_TICKETS } from './config';
 import { hasValidSecurityKey } from './contraband';
+import { countCashEarned } from './runTotals';
 import { between, draw } from './scavenge';
 import { disguiseCarryRefusal, DISGUISES, markWanted } from './wardrobe';
 import type { Action, DisguiseId, GameState, JobType, PlayerId, PlayerState, Rng } from './types';
@@ -109,11 +110,11 @@ export function applyStaffWing(state: GameState, action: StaffWingAction, rng: R
   const { security } = state;
   const player = action.witnessed ? { ...current, wardrobe: markWanted(current.wardrobe) } : current;
   switch (action.type) {
-    case 'SAFE_CRACK':
+    case 'SAFE_CRACK': {
       if (security.safeCracked) return state;
-      return withLoot(
-        withSecurity(state, { safeCracked: true }), player, 100 * between(rng, SAFE_PAYOUT_DOLLARS), 0,
-      );
+      const cents = 100 * between(rng, SAFE_PAYOUT_DOLLARS);
+      return countCashEarned(withLoot(withSecurity(state, { safeCracked: true }), player, cents, 0), cents);
+    }
     case 'DESK_DRAWER_TAKE': {
       if (security.drawerTaken) return state;
       const staff = { ...player.staff, overrideCards: player.staff.overrideCards + 1 };
@@ -131,6 +132,7 @@ export function applyStaffWing(state: GameState, action: StaffWingAction, rng: R
       if (cashCents <= 0 && tickets <= 0 && wallets.length === 0) return state;
       const pockets = { ...player.pockets, wallets: [...player.pockets.wallets, ...wallets] };
       const emptied = withSecurity(state, { evidence: createSecurityState().evidence });
+      // Not counted as earned: this cash was when the player first got it.
       return withLoot(emptied, { ...player, pockets }, cashCents, tickets);
     }
   }

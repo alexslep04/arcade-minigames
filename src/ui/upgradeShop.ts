@@ -383,7 +383,7 @@ export class UpgradeShopModal {
   private showDeed(view: DeedView): void {
     const refs = this.deedRefs;
     if (!refs) return;
-    refs.paid.textContent = view.paid;
+    refs.paid.textContent = view.paid ?? '';
     refs.cash.textContent = view.cash;
     view.rows.forEach(({ perk, status }, i) => {
       const row = refs.rows[i];
@@ -417,6 +417,8 @@ export class UpgradeShopModal {
       this.noticeEl.textContent = deedPaidText(state);
       this.noticeEl.classList.remove('shop-notice--bad');
     }
+    // The payment that wins comes back from the ending screen, whose button had the focus.
+    if (state.deed.owner !== null) this.panelEl?.focus({ preventScroll: true });
   }
 
   /** The step that asks how many of the tickets are fake. Built once and kept, so a drag and the focus survive. */

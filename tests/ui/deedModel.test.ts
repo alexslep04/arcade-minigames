@@ -97,9 +97,18 @@ describe('buildDeedView', () => {
     expect(view(onBreak({ payments: 3 })).won).toBeNull();
   });
 
+  it('shows no part paid once the deed is stolen, as if money were owed', () => {
+    expect(view(onBreak({ payments: 3, owner: 'stolen' })).paid).toBeNull();
+    expect(view(onBreak({ payments: 4, owner: 'bought' })).paid).toBe('$1,000 of $1,000 paid');
+  });
+
   it('says what a payment brought', () => {
     expect(deedPaidText(pay(onBreak({}, DEED_PAYMENT_CENTS))))
       .toBe('Payment 1 of 4 made. Your first 3 games each shift are free.');
+    expect(deedPaidText(pay(onBreak({ payments: 2 }, DEED_PAYMENT_CENTS))))
+      .toBe('Payment 3 of 4 made. The first catch each shift brings no following guard, and the heist opens.');
+    expect(deedPaidText(pay(onBreak({ payments: 3 }, DEED_PAYMENT_CENTS))))
+      .toBe('Payment 4 of 4 made. The arcade is yours.');
   });
 });
 

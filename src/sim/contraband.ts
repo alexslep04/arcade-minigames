@@ -4,6 +4,7 @@
  * the locker is never contraband. Pure; plugs into `dispatch` like crime.ts.
  */
 import { GUARD_CASH_DOLLARS } from './config';
+import { countCashEarned } from './runTotals';
 import { between } from './scavenge';
 import { markWanted } from './wardrobe';
 import type { Action, GameState, PlayerId, PlayerState, Rng, SecurityKey, ShiftReport, ToolId } from './types';
@@ -93,9 +94,9 @@ export function applyGuardPickpocket(
     },
     wardrobe: witnessed || loot === 'bust' ? markWanted(wardrobe) : wardrobe,
   };
-  return {
+  return countCashEarned({
     ...state,
     security: { ...state.security, guardsLifted: [...guardsLifted, guardId] },
     players: { ...state.players, [playerId]: next },
-  };
+  }, cashCents);
 }

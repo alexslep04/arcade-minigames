@@ -38,6 +38,7 @@ import {
   REQUIRED_TOOL,
   type GatedAction,
 } from './equipment';
+import { countCashEarned } from './runTotals';
 import type {
   Action,
   GameState,
@@ -377,10 +378,10 @@ export function jobRewardCents(state: GameState, type: JobType): number {
   return Math.round(JOB_REWARD_CENTS[type] * (1 + bonus));
 }
 
-/** Clean cash for honest work: not loot, and not a ticket counter. */
+/** Clean cash for honest work, counted as earned: not loot, and not a ticket counter. */
 export function awardCash(state: GameState, playerId: PlayerId, cents: number): GameState {
   const player = state.players[playerId];
-  return withPlayer(state, { ...player, cashCents: player.cashCents + cents });
+  return countCashEarned(withPlayer(state, { ...player, cashCents: player.cashCents + cents }), cents);
 }
 
 function awardBonusIfComplete(state: GameState, playerId: PlayerId): GameState {
@@ -407,7 +408,12 @@ function setProgress(state: GameState, jobId: string, progress: number): GameSta
 
 /** Marks the job done and pays it, with the all-jobs bonus when it was the last counted one. */
 function finishJob(state: GameState, playerId: PlayerId, job: ShiftJob): GameState {
-  const done = { ...state, jobs: setStatus(state.jobs, (j) => j.id === job.id, 'done') };
+  const { runTotals } = state;
+  const done: GameState = {
+    ...state,
+    jobs: setStatus(state.jobs, (j) => j.id === job.id, 'done'),
+    runTotals: isExtraJob(job) ? runTotals : { ...runTotals, jobsDone: runTotals.jobsDone + 1 },
+  };
   return awardBonusIfComplete(awardCash(done, playerId, jobRewardCents(state, job.type)), playerId);
 }
 

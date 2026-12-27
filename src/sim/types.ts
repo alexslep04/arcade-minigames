@@ -640,6 +640,13 @@ export interface GameState {
   lastReport: ShiftReport | null;
   totalTicketsEarned: number;
   totalCashGambledCents: number;
+  /** For the ending screens; see runTotals.ts. */
+  runTotals: {
+    cashEarnedCents: number;
+    /** Board jobs, as on the shift report: restoring the power is not one. */
+    jobsDone: number;
+    timesCaught: number;
+  };
 }
 
 export type Action =

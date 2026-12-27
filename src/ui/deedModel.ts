@@ -7,8 +7,8 @@ import { balanceText } from './upgradePaymentModel';
 
 export interface DeedView {
   rows: { payment: number; perk: string; status: 'paid' | 'next' | 'later' }[];
-  /** "$250 of $1,000 paid". */
-  paid: string;
+  /** "$250 of $1,000 paid"; null once the deed is stolen, when nothing is owed. */
+  paid: string | null;
   /** The cash owned, split once some of it is in the locker. */
   cash: string;
   /** Null once the arcade is won. */
@@ -32,18 +32,26 @@ const WON_TEXT: Record<NonNullable<DeedState['owner']>, string> = {
   stolen: 'You stole the deed. Every perk is on.',
 };
 
+/** What payment `i + 1` brings. The third opens the heist too, while nobody owns the arcade. */
+function perkText({ deed }: GameState, i: number): string {
+  const perk = DEED_PERKS[i];
+  return perk === 'first_catch' && deed.owner === null
+    ? `${DEED_PERK_TEXT[perk]}, and the heist opens`
+    : DEED_PERK_TEXT[perk];
+}
+
 export function buildDeedView(state: GameState, playerId: PlayerId): DeedView {
   const { payments, paidThisBreak, owner } = state.deed;
   const player = state.players[playerId];
   return {
-    rows: DEED_PERKS.map((perk, i) => ({
+    rows: DEED_PERKS.map((_, i) => ({
       payment: i + 1,
-      perk: perk === 'first_catch' && owner === null
-        ? `${DEED_PERK_TEXT[perk]}, and the heist opens`
-        : DEED_PERK_TEXT[perk],
+      perk: perkText(state, i),
       status: i < payments ? 'paid' : i === payments && owner === null ? 'next' : 'later',
     })),
-    paid: `${dollars(payments * DEED_PAYMENT_CENTS)} of ${dollars(DEED_PAYMENTS * DEED_PAYMENT_CENTS)} paid`,
+    paid: owner === 'stolen'
+      ? null
+      : `${dollars(payments * DEED_PAYMENT_CENTS)} of ${dollars(DEED_PAYMENTS * DEED_PAYMENT_CENTS)} paid`,
     cash: balanceText('Cash', ownedCashCents(player), player.cashCents, cash),
     button: owner !== null ? null : {
       label: `Pay ${dollars(DEED_PAYMENT_CENTS)}`,
@@ -60,7 +68,7 @@ export function buildDeedView(state: GameState, playerId: PlayerId): DeedView {
 /** What the shop says about a payment; `state` is the one after. */
 export function deedPaidText(state: GameState): string {
   const { payments } = state.deed;
-  return `Payment ${payments} of ${DEED_PAYMENTS} made. ${DEED_PERK_TEXT[DEED_PERKS[payments - 1]]}.`;
+  return `Payment ${payments} of ${DEED_PAYMENTS} made. ${perkText(state, payments - 1)}.`;
 }
 
 /**

@@ -117,6 +117,7 @@ import {
   spinRoulette,
 } from './roulette';
 import { applyLocker, createLocker } from './locker';
+import { countCasinoWinnings, createRunTotals } from './runTotals';
 import { applyPower, createPowerState, refusedInTheDark } from './power';
 import {
   cashCarryoverRate, counterfeitRisk, extraTickets, ownedCashCents, spendCash, spendCounterfeits, spendTickets,
@@ -315,6 +316,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     lastReport: null,
     totalTicketsEarned: 0,
     totalCashGambledCents: 0,
+    runTotals: createRunTotals(),
   };
 }
 
@@ -505,7 +507,9 @@ function settleEveryone(
   return { players: settled, contraband };
 }
 
-function evaluateShift(state: GameState, playerId: PlayerId): GameState {
+/** Every way a shift ends comes through here once, with its open bets settled. */
+function evaluateShift(ended: GameState, playerId: PlayerId): GameState {
+  const state = countCasinoWinnings(ended);
   const passed = state.tickets >= state.quota;
   const { players, contraband } = settleEveryone(state.players, playerId);
   const power = { ...state.power, outage: false, camerasDown: false };

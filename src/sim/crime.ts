@@ -6,6 +6,7 @@ import {
 import { carriesContraband } from './contraband';
 import { returnAllTools } from './equipment';
 import { applyRecordScore, maxRunToMatch } from './records';
+import { countCashEarned } from './runTotals';
 import { isAlarmActive } from './staffWing';
 import { markWanted } from './wardrobe';
 import type { Action, CustomerPurse, GameState, GuardLoot, NpcPocket, PlayerState, PocketArea, Rng } from './types';
@@ -184,7 +185,8 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
   const player = state.players[action.playerId];
   if (state.phase !== 'shift' || !player) return state;
   const { crime, wardrobe } = player;
-  let { tickets, cabinetRecords, purses, security } = state;
+  let { tickets, cabinetRecords, purses, security, runTotals } = state;
+  let liftedCents = 0;
   let next: PlayerState;
   if (action.type === 'SECURITY_SHAKEDOWN_RESOLVE') {
     if (!crime.shakedownActive) return state;
@@ -210,6 +212,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
       },
     };
     tickets -= takenTickets;
+    runTotals = { ...runTotals, timesCaught: runTotals.timesCaught + 1 };
     next = {
       ...player,
       cashCents: player.cashCents - takenCents,
@@ -240,6 +243,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
     const cashLoot = kind === 'cash' ? loot : 0;
     const ticketLoot = kind === 'tickets' ? loot : 0;
     tickets += ticketLoot;
+    liftedCents = cashLoot;
     const index = state.purses.indexOf(purse);
     purses = state.purses.map((p, i) => i !== index ? p : {
       ...p, cashLeft: p.cashLeft - cashLoot, ticketsLeft: p.ticketsLeft - ticketLoot,
@@ -255,8 +259,8 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
       },
     };
   }
-  return {
-    ...state, tickets, cabinetRecords, purses, security,
+  return countCashEarned({
+    ...state, tickets, cabinetRecords, purses, security, runTotals,
     players: { ...state.players, [action.playerId]: next },
-  };
+  }, liftedCents);
 }

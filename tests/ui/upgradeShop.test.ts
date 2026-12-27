@@ -369,6 +369,7 @@ describe('UpgradeShopModal, buying the arcade', () => {
     const base = withDeed(3, 250);
     const s = openDeed({ ...base, deed: { ...base.deed, owner: 'stolen' } });
     expect(s.text('shop-deed-won')).toBe('You stole the deed. Every perk is on.');
+    expect(s.text('shop-deed-paid')).toBe('');
     expect(s.shown('shop-deed-actions')).toBe(false);
   });
 });

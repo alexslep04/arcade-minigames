@@ -12,6 +12,7 @@ import {
 } from './config';
 import { missingRequirement } from './equipment';
 import { jobProtectedSlots } from './jobs';
+import { countCashEarned } from './runTotals';
 import type { Action, CabinetEconomyState, GameState, PlayerState, Rng } from './types';
 
 /** Seconds until the next breakdown, uniform over the configured interval. */
@@ -77,11 +78,13 @@ export function applyTamper(state: GameState, action: TamperCabinetAction): Game
   const { cabinets } = state;
   let { tickets, cabinetRecords } = state;
   let nextCabinets = cabinets;
+  let skimmedCents = 0;
   let nextPlayer: PlayerState;
 
   if (tamper === 'skim') {
     const cents = cabinets.coinBoxCents[slotIndex];
     if (cents <= 0) return state;
+    skimmedCents = cents;
     nextCabinets = { ...cabinets, coinBoxCents: replaceAt(cabinets.coinBoxCents, slotIndex, 0) };
     nextPlayer = {
       ...player,
@@ -122,13 +125,13 @@ export function applyTamper(state: GameState, action: TamperCabinetAction): Game
     nextPlayer = { ...player, staff: { ...staff, overrideCards: staff.overrideCards - 1 } };
   }
 
-  return {
+  return countCashEarned({
     ...state,
     tickets,
     cabinetRecords,
     cabinets: nextCabinets,
     players: { ...state.players, [playerId]: nextPlayer },
-  };
+  }, skimmedCents);
 }
 
 /**
