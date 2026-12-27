@@ -38,9 +38,11 @@ const LOCKERS_MIN_X = -14.2;
 const YOUR_LOCKER_INDEX = 3;
 
 /** Against the front wall between the doorway and the East wall, facing the TV across the room. */
-const COUCH = { x: -10.59, width: 1.7, depth: 0.85, seatH: 0.45, backH: 0.85, backD: 0.2, armW: 0.14, armH: 0.6 } as const;
+export const EMPLOYEE_COUCH = { x: -10.59, z: NORTH_WALL_BACK_Z - 0.425, width: 1.7, depth: 0.85, seatH: 0.45, backH: 0.85, backD: 0.2, armW: 0.14, armH: 0.6 } as const;
+/** Along the West wall, past the open door's leaf. */
+export const EMPLOYEE_BENCH = { x: EMPLOYEE_ROOM_BOUNDS.minX + 0.2, z: -26.0, w: 0.4, d: 1.4, seatH: 0.48 } as const;
 /** On the back wall East of the lockers, its bottom edge over anyone's step beneath it. */
-const TV = { x: COUCH.x, y: 2.15, width: 1.5, height: 1.5 * 9 / 16, bezel: 0.05, depth: 0.06 } as const;
+const TV = { x: EMPLOYEE_COUCH.x, y: 2.15, width: 1.5, height: 1.5 * 9 / 16, bezel: 0.05, depth: 0.06 } as const;
 
 function createNameplateTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -70,7 +72,7 @@ export function buildEmployeeRoom(
   physics: Pick<PhysicsWorld, 'addStaticBox'>,
   interactables: InteractableManager,
 ): HingedDoor {
-  const { minX, maxX, minZ } = EMPLOYEE_ROOM_BOUNDS;
+  const { maxX, minZ } = EMPLOYEE_ROOM_BOUNDS;
   const opening = buildNorthAnnexShell(scene, physics, interactables, EMPLOYEE_ROOM_BOUNDS,
     { sign: 'BREAK ROOM', floor: 0x5a4f45, wall: 0x4a5a66, frame: 0x8a6d1f, light: LIGHT },
     EMPLOYEE_RESTROOM_DOOR);
@@ -120,14 +122,12 @@ export function buildEmployeeRoom(
     addProp('locker', locker, x, lockerZ, LOCKER_W, LOCKER_H, LOCKER_D);
   }
 
-  // Bench along the West wall, past the open door's leaf.
   {
-    const x = minX + 0.2;
-    const z = -26.0;
+    const { x, z, w, d, seatH } = EMPLOYEE_BENCH;
     const bench = new THREE.Group();
-    bench.add(box(0.4, 0.06, 1.4, woodMat, x, 0.45, z));
+    bench.add(box(w, 0.06, d, woodMat, x, seatH - 0.03, z));
     for (const dz of [-0.55, 0.55]) bench.add(box(0.34, 0.42, 0.06, steelMat, x, 0.21, z + dz));
-    addProp('bench', bench, x, z, 0.4, 0.48, 1.4);
+    addProp('bench', bench, x, z, w, seatH, d);
   }
 
   // Table against the East wall, with a mug, the noticeboard above it.
@@ -165,11 +165,11 @@ export function buildEmployeeRoom(
 
   // Couch in the corner East of the doorway, its back to the front wall.
   {
-    const { group, parts } = buildSofa(COUCH.width, COUCH.depth, COUCH,
+    const { group, parts } = buildSofa(EMPLOYEE_COUCH.width, EMPLOYEE_COUCH.depth, EMPLOYEE_COUCH,
       new THREE.MeshStandardMaterial({ color: 0x7a4a2b, roughness: 0.85 }),
       new THREE.MeshStandardMaterial({ color: 0x96603a, roughness: 0.9 }), 2);
     group.name = 'employee_room_couch';
-    group.position.set(COUCH.x, 0, NORTH_WALL_BACK_Z - COUCH.depth / 2);
+    group.position.set(EMPLOYEE_COUCH.x, 0, EMPLOYEE_COUCH.z);
     group.rotation.y = Math.PI;
     scene.add(group);
     interactables.registerOccluder(group);

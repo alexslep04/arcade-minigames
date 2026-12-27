@@ -20,14 +20,14 @@ const NORTH_WALL_Z = 2.17;
 const EAST_WALL_X = -15.18;
 
 const TABLE = { x: -27.6, z: 5.6, w: 1.3, d: 0.6, h: 0.45 } as const;
-const COUCH = { length: 2.3, depth: 0.9, seatH: 0.5, backH: 0.95, backD: 0.22, armW: 0.16, armH: 0.64 } as const;
+export const LOUNGE_COUCH = { length: 2.3, depth: 0.9, seatH: 0.5, backH: 0.95, backD: 0.22, armW: 0.16, armH: 0.64 } as const;
 /** Couch centres: fronts at z 4.65 and 6.55, 0.65 m clear of the table. */
 const NORTH_COUCH_Z = 4.2;
 const SOUTH_COUCH_Z = 7.0;
 const SEAT_XS = [-28.15, -27.05] as const;
 /** Where a customer sits: 5 cm in front of the couch centre, toward the table. */
 const SEAT_INSET = 0.05;
-const ARMCHAIR = { x: -25.0, z: TABLE.z, size: 0.66, seatH: 0.48, backH: 0.9, backD: 0.16, armW: 0.12, armH: 0.62 } as const;
+export const LOUNGE_ARMCHAIR = { x: -25.0, z: TABLE.z, size: 0.66, seatH: 0.48, backH: 0.9, backD: 0.16, armW: 0.12, armH: 0.62 } as const;
 /**
  * Customers reach the couches through the gaps between couch and table,
  * entering from this x, East of the armchair, on the line from the nearest
@@ -36,8 +36,8 @@ const ARMCHAIR = { x: -25.0, z: TABLE.z, size: 0.66, seatH: 0.48, backH: 0.9, ba
 const LOUNGE_APPROACH_X = -24.0;
 const TV = { z: TABLE.z, y: 2.0 } as const;
 
-const northGapZ = (NORTH_COUCH_Z + COUCH.depth / 2 + TABLE.z - TABLE.d / 2) / 2;
-const southGapZ = (SOUTH_COUCH_Z - COUCH.depth / 2 + TABLE.z + TABLE.d / 2) / 2;
+const northGapZ = (NORTH_COUCH_Z + LOUNGE_COUCH.depth / 2 + TABLE.z - TABLE.d / 2) / 2;
+const southGapZ = (SOUTH_COUCH_Z - LOUNGE_COUCH.depth / 2 + TABLE.z + TABLE.d / 2) / 2;
 
 function couchSeat(id: string, x: number, couchZ: number, gapZ: number): CasinoSeatSpot {
   const towardTable = Math.sign(gapZ - couchZ);
@@ -58,6 +58,33 @@ export const TOKEN_TAP_LOUNGE_SEATS: readonly CasinoSeatSpot[] = [
   ...SEAT_XS.map((x, i) => couchSeat(`lounge_seat_${i}`, x, NORTH_COUCH_Z, northGapZ)),
   ...SEAT_XS.map((x, i) => couchSeat(`lounge_seat_${i + 2}`, x, SOUTH_COUCH_Z, southGapZ)),
 ];
+
+/**
+ * The Token Tap bar: one seamless U-shaped counter open to the West back-bar
+ * wall (front run at x ∈ [-27.76, -27.04] plus north/south returns reaching
+ * back to x = -30.8). Top surfaces overhang the patron faces by `topOverhang`.
+ */
+export const TOKEN_TAP_BAR_LAYOUT = {
+  counterX: -27.4,
+  counterHalfX: 0.36,
+  counterZ: 12.0,
+  counterHalfZ: 2.6,
+  frontMinZ: 10.12,
+  frontMaxZ: 13.88,
+  returnMinX: -30.8,
+  returnDepth: 0.72,
+  northReturnZ: [9.40, 10.12] as const,
+  southReturnZ: [13.88, 14.60] as const,
+  topOverhang: 0.08,
+  topY: 1.0,
+  topThickness: 0.08,
+  bartenderX: -28.25,
+  bartenderHalfX: 0.35,
+  bartenderZ: 12.0,
+  stoolX: -26.3,
+  stoolHalfExtent: 0.24,
+  stoolZPositions: [9.8, 11.0, 13.0, 14.2] as const,
+} as const;
 
 export const BAR_STOOL_SEAT_IDS = ['bar_stool_0', 'bar_stool_1', 'bar_stool_2', 'bar_stool_3'] as const;
 
@@ -249,7 +276,7 @@ export function buildTokenTapLounge(
     ['lounge_couch_north', NORTH_COUCH_Z, 0],
     ['lounge_couch_south', SOUTH_COUCH_Z, Math.PI],
   ] as const) {
-    const { group, parts } = buildSofa(COUCH.length, COUCH.depth, COUCH, fabric, cushion, 2);
+    const { group, parts } = buildSofa(LOUNGE_COUCH.length, LOUNGE_COUCH.depth, LOUNGE_COUCH, fabric, cushion, 2);
     group.position.set(TABLE.x, 0, z);
     group.rotation.y = yaw;
     addProp(name, group);
@@ -276,9 +303,9 @@ export function buildTokenTapLounge(
 
   // Armchair at the open East end, facing the TV (West).
   {
-    const { group, parts } = buildSofa(ARMCHAIR.size, ARMCHAIR.size, ARMCHAIR, standard(0x2f4f6f, 0.85),
+    const { group, parts } = buildSofa(LOUNGE_ARMCHAIR.size, LOUNGE_ARMCHAIR.size, LOUNGE_ARMCHAIR, standard(0x2f4f6f, 0.85),
       standard(0x3f6a8f, 0.9), 1);
-    group.position.set(ARMCHAIR.x, 0, ARMCHAIR.z);
+    group.position.set(LOUNGE_ARMCHAIR.x, 0, LOUNGE_ARMCHAIR.z);
     group.rotation.y = -Math.PI / 2;
     addProp('lounge_armchair', group);
     addFittedColliders(physics, parts);

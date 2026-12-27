@@ -60,7 +60,7 @@ export const MAINTENANCE_TOOL_RACK = {
 export const MAINTENANCE_MOP_BUCKET = { x: -5.55, z: -26.95 } as const;
 
 /** The bench along the West wall. */
-const REST_BENCH = { x: -8.8, z: -25.7, w: 0.4, d: 1.8, seatH: 0.45 } as const;
+export const REST_BENCH = { x: -8.8, z: -25.7, w: 0.4, d: 1.8, seatH: 0.45 } as const;
 
 /** Seats on the bench, facing the room, each with the floor point in front of it. */
 export const MAINTENANCE_REST_SPOTS: readonly {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { cabinetPromptSuffix } from './recordDisplay';
+import type { PlayerSeat, PlayerSeatId } from './playerSeats';
 import {
   ALL_MACHINE_IDS,
   CLAW_MACHINE_TICKET_COST,
@@ -168,6 +169,7 @@ export type InteractableId =
   | 'vault_keypad'
   | 'vault_dials'
   | 'front_entrance'
+  | PlayerSeatId
   | ToolSpotId;
 
 export interface InteractableHit {
@@ -200,6 +202,8 @@ export interface InteractableContext {
    * Shown as Seat Taken and not actionable. Felt bet ids are never in it.
    */
   takenSeats?: ReadonlySet<string>;
+  /** V6: whether somebody is in a seat the player could take, or on the way to it. */
+  isPlayerSeatTaken?: (id: PlayerSeatId) => boolean;
   /** V3C2, V4E: the keycard doors that open to the player; any other reads locked while it is shut. */
   unlockedKeycardDoors?: ReadonlySet<KeycardDoorId>;
   /** V5D: the player is in the vault, whose door always opens from there. */
@@ -617,6 +621,23 @@ function findInteractableId(
   return null;
 }
 
+/** The seats on the furniture an object belongs to. */
+function findSeats(object: THREE.Object3D): readonly PlayerSeat[] | null {
+  for (let current: THREE.Object3D | null = object; current; current = current.parent) {
+    const seats = current.userData.playerSeats as readonly PlayerSeat[] | undefined;
+    if (seats) return seats;
+  }
+  return null;
+}
+
+/** V6: the prompt of the seat nearest where the player aims. */
+function seatHit(seats: readonly PlayerSeat[], at: THREE.Vector3, context?: InteractableContext): InteractableHit {
+  const off = ({ x, z }: PlayerSeat) => Math.hypot(x - at.x, z - at.z);
+  const { id } = seats.reduce((best, seat) => (off(seat) < off(best) ? seat : best));
+  const taken = context?.isPlayerSeatTaken?.(id) ?? false;
+  return { id, prompt: taken ? 'Taken' : '[E] Sit', actionable: !taken };
+}
+
 export class InteractableManager {
   private readonly raycaster = new THREE.Raycaster();
   private readonly objects = new Map<InteractableId, THREE.Object3D>();
@@ -625,6 +646,8 @@ export class InteractableManager {
     MachineId
   >();
   private readonly occluders = new Set<THREE.Object3D>();
+  /** Seats that are no occluders. */
+  private readonly looseSeats = new Set<THREE.Object3D>();
   private readonly staticBounds = new WeakMap<THREE.Object3D, THREE.Box3>();
   private readonly doorTransforms = new WeakMap<THREE.Object3D, THREE.Matrix4>();
   /** Registered door pivots, and each pivot's subtree, for passDoor skips. */
@@ -780,6 +803,15 @@ export class InteractableManager {
     this.occluders.add(object);
   }
 
+  /**
+   * V6: furniture the player can sit on. A solid piece hides what is behind it, as it
+   * did. Anything else, a stool or a chair, comes after whatever is behind it with a prompt.
+   */
+  registerSeats(object: THREE.Object3D, seats: readonly PlayerSeat[]): void {
+    object.userData.playerSeats = seats;
+    if (!this.occluders.has(object)) this.looseSeats.add(object);
+  }
+
   unregisterOccluder(object: THREE.Object3D): void {
     this.occluders.delete(object);
   }
@@ -800,8 +832,8 @@ export class InteractableManager {
     }
 
     const rayObjects: THREE.Object3D[] =
-      this.occluders.size > 0
-        ? [...targets, ...this.occluders]
+      this.occluders.size + this.looseSeats.size > 0
+        ? [...targets, ...this.occluders, ...this.looseSeats]
         : targets;
 
     this.raycaster.setFromCamera(CENTER_NDC, camera);
@@ -810,15 +842,28 @@ export class InteractableManager {
     // Nearest first. A wall or solid occluder blocks everything behind it; a
     // target beyond its own reach is ignored, so one further on with a longer
     // reach (the wall job board) can still win.
+    let seat: InteractableHit | null = null;
     for (const hit of hits) {
       const id = findInteractableId(hit.object);
-      if (!id) return null;
+      if (!id) {
+        const seats = findSeats(hit.object);
+        if (seats && !seat && hit.distance <= INTERACT_RANGE_METERS) seat = seatHit(seats, hit.point, context);
+        if (seats && this.isLooseSeat(hit.object)) continue;
+        return seat;
+      }
       if (hit.distance > (INTERACT_RANGE_OVERRIDES[id] ?? INTERACT_RANGE_METERS)) continue;
       // Just a wall, but to somebody with the deed in hand.
-      if (id === 'front_entrance' && !(state.phase === 'shift' && carriesDeed(state))) return null;
+      if (id === 'front_entrance' && !(state.phase === 'shift' && carriesDeed(state))) return seat;
       return this.buildHit(id, state, playerId, context);
     }
-    return null;
+    return seat;
+  }
+
+  private isLooseSeat(object: THREE.Object3D): boolean {
+    for (let current: THREE.Object3D | null = object; current; current = current.parent) {
+      if (this.looseSeats.has(current)) return true;
+    }
+    return false;
   }
 
   /** The pay-and-play half of a cabinet prompt, without the record suffix. */

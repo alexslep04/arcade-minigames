@@ -411,7 +411,7 @@ describe('the Break Room (V5C)', () => {
     expect(found).toEqual([]);
   });
 
-  it('a solid two-seat couch faces the TV on the back wall, and neither is anything to use', () =>
+  it('a solid two-seat couch faces the TV on the back wall, and the couch is only for sitting on', () =>
     withArcade(({ scene, interactables, staticBoxes }) => {
       const couch = boxOf(scene, 'employee_room_couch');
       const tv = boxOf(scene, 'employee_room_tv');
@@ -446,7 +446,8 @@ describe('the Break Room (V5C)', () => {
       for (const name of ['employee_room_couch', 'employee_room_tv']) {
         scene.getObjectByName(name)!.traverse(o => expect(o.userData.interactableId, name).toBeUndefined());
       }
-      expect(interactables.update(aim(new THREE.Vector3(couchAt.x, 1.65, -25.2), couchAt), shift(), P)).toBeNull();
+      expect(interactables.update(aim(new THREE.Vector3(couchAt.x, 1.65, -25.2), couchAt), shift(), P))
+        .toEqual({ id: expect.stringMatching(/^break_room_couch_seat_[01]$/), prompt: '[E] Sit', actionable: true });
     }));
 
   it('the player and a guard walk to the locker, the bench, the table, the couch, the TV and the bathroom door', () =>
