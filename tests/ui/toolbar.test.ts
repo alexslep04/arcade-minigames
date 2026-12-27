@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState } from '../../src/sim/types';
-import { buildToolbarView, describeHeld, heldItemHint } from '../../src/ui/toolbarModel';
+import { buildToolbarView, describeHeld, heldItemHint, hudHint } from '../../src/ui/toolbarModel';
 import { withTool } from '../sim/testHelpers';
 
 function shiftState(): GameState {
@@ -73,6 +73,17 @@ describe('heldItemHint', () => {
     const state: GameState = { ...base, heist: { ...base.heist, deed: 'hands' } };
     expect(view(state).held).toBe('The Deed');
     expect(heldItemHint({ kind: 'deed' })).toBe('Carry the deed out of the front entrance');
+  });
+
+  it('the HUD leaves the deed to its objective, and the restroom hint does not take the place', () => {
+    const change = 'Press [C] to change disguise';
+    expect(hudHint({ kind: 'deed' }, null)).toBeNull();
+    expect(hudHint({ kind: 'deed' }, change)).toBeNull();
+    // Everything else is as before: a job item's hint first, then the restroom's.
+    expect(hudHint({ kind: 'soap', jobId: 'job_0' }, change)).toBe('Bring the refill to the empty soap dispenser');
+    expect(hudHint({ kind: 'tool', tool: 'mop' }, change)).toBe(change);
+    expect(hudHint(null, change)).toBe(change);
+    expect(hudHint(null, null)).toBeNull();
   });
 
   it('names each job item and where it goes', () => {

@@ -394,7 +394,10 @@ export class UpgradeShopModal {
     });
     refs.won.textContent = view.won ?? '';
     refs.won.classList.toggle('is-hidden', view.won === null);
-    refs.bossLines.forEach((line, i) => { line.textContent = view.boss?.[i] ?? ''; });
+    refs.bossLines.forEach((line, i) => {
+      line.textContent = view.boss?.[i] ?? '';
+      line.classList.toggle('is-hidden', line.textContent === '');
+    });
     refs.boss.classList.toggle('is-hidden', view.boss === null);
 
     const { button } = view;

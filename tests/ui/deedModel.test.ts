@@ -77,12 +77,15 @@ describe('buildDeedView', () => {
     expect(view(pay(greedy)).button!.quota).toBe('Your next quota is 600.');
   });
 
-  it('the boss stalls from the third payment until the run is won', () => {
+  it('the boss stalls in the break of the third payment; the two ways to finish stay until the run is won', () => {
     expect(view(onBreak({ payments: 2 })).boss).toBeNull();
     const third = pay(onBreak({ payments: 2 }, DEED_PAYMENT_CENTS));
     expect(view(third).boss).toEqual(STALL);
     const later = withCash(nextBreak(nextBreak(third)), DEED_PAYMENT_CENTS);
-    expect(view(later).boss).toEqual(STALL);
+    expect(view(later).button!.refusal).toBeNull();
+    // He can be paid now, so he no longer says to ask later.
+    expect(view(later).boss).toEqual([STALL[1]]);
+    expect(view(nextBreak(third)).boss).toEqual([STALL[1]]);
     expect(view(pay(later)).boss).toBeNull();
     expect(view(onBreak({ payments: 3, owner: 'stolen' })).boss).toBeNull();
   });

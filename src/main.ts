@@ -143,7 +143,7 @@ import { PauseMenuModal } from './ui/pauseMenu';
 import { SafeDial, type SafeDialEnd } from './ui/safeDial';
 import { VaultKeypad, type VaultKeypadEnd } from './ui/vaultKeypad';
 import { ShiftReportModal } from './ui/shiftReport';
-import { heldItemHint } from './ui/toolbarModel';
+import { hudHint } from './ui/toolbarModel';
 import { upgradeOutcome, upgradeOutcomeSound } from './ui/upgradePaymentModel';
 import { UpgradeShopModal } from './ui/upgradeShop';
 import { WardrobeModal } from './ui/wardrobeModal';
@@ -3804,10 +3804,8 @@ async function bootstrap(): Promise<void> {
   const tick = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
-    // Restroom discoverability hint, set below while walking a shift.
-    let restroomHint: string | null = null;
-    // Where the job item in hand goes, shown over the restroom hint; also set below while walking a shift.
-    let jobItemHint: string | null = null;
+    // Where the job item in hand goes, or the restroom's change hint; set below while walking a shift.
+    let walkingHint: string | null = null;
     // `[Hold E] <action>` while aimed at an armed panel action's target.
     let armedPrompt: string | null = null;
 
@@ -4035,8 +4033,8 @@ async function bootstrap(): Promise<void> {
         const me = state.players[LOCAL_PLAYER_ID];
         const changeHint = me ? restroomChangeHint(inRestroom, me) : null;
         // Outfit changes are locked during an escort, so no change hint.
-        if (changeHint && !escort) restroomHint = formatPrompt(changeHint, keyBindings);
-        jobItemHint = heldItemHint(heldItem(state, LOCAL_PLAYER_ID));
+        const restroomHint = changeHint && !escort ? formatPrompt(changeHint, keyBindings) : null;
+        walkingHint = hudHint(heldItem(state, LOCAL_PLAYER_ID), restroomHint);
         // No pickpocketing while escorted. Spec 3.5: the same customer can be lifted
         // until their purse runs dry; an emptied one stays aimed but is not actionable.
         // V4 E3: a guard can be tried once a shift; the nearer of a guard and a customer is the target.
@@ -4164,7 +4162,7 @@ async function bootstrap(): Promise<void> {
         staffWingActions.progress,
         sabotageActions.progress,
       ),
-      hint: cabinetLines.length > 0 ? cabinetLines : (jobItemHint ?? restroomHint),
+      hint: cabinetLines.length > 0 ? cabinetLines : walkingHint,
       objective: mode === 'walking' ? hudObjective(escortObjective, state, guards?.hasTail() ?? false, carriesDeed(state)) : null,
       jobs: state.phase === 'shift'
         ? { done: jobsDoneCount(state), total: countedJobs(state.jobs).length }

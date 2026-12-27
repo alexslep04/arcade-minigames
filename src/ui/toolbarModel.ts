@@ -30,7 +30,7 @@ export function describeHeld(item: HeldItem): string {
   return item.kind === 'tool' ? TOOL_LABELS[item.tool] : JOB_ITEM_LABELS[item.kind];
 }
 
-/** Where the deed or a held job item goes, for the HUD hint; null for tools and empty hands. */
+/** Where the deed or a held job item goes; null for tools and empty hands. */
 export function heldItemHint(item: HeldItem | null): string | null {
   if (!item || item.kind === 'tool') return null;
   if (item.kind === 'deed') return 'Carry the deed out of the front entrance';
@@ -40,6 +40,14 @@ export function heldItemHint(item: HeldItem | null): string | null {
   return item.kind === 'prize_box'
     ? `Take the prize box to the Prize Counter (${item.delivered}/${STOCKROOM_BOXES_PER_JOB})`
     : JOB_ITEM_HINTS[item.kind];
+}
+
+/**
+ * The HUD hint: where a held job item goes, else the restroom's. None with the deed in hand: the
+ * objective line already says where it goes, and no change of outfit helps then.
+ */
+export function hudHint(item: HeldItem | null, restroomHint: string | null): string | null {
+  return item?.kind === 'deed' ? null : heldItemHint(item) ?? restroomHint;
 }
 
 /** Pure view model for the bottom toolbar (no DOM, no three). */

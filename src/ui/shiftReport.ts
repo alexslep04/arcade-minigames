@@ -98,6 +98,24 @@ const DEFAULT_FIRED_REMARK =
 const STRUGGLING_ARCADE_FIRED_MEMO =
   'You failed to inflate the ticket numbers for our "Everyone Wins Tons of Tickets" promo. Management cannot fool the landlord or local press with a floor this dead—clear out your locker.';
 
+/** The words of the notice that ends a run. An owner has no boss to fire him, so his arcade closes instead. */
+const FIRED_NOTICE = {
+  label: 'Notice of Immediate Termination',
+  heading: 'NOTICE OF IMMEDIATE TERMINATION',
+  stamp: 'TERMINATED',
+  memoTitle: 'MANAGEMENT TERMINATION MEMO',
+  memo: STRUGGLING_ARCADE_FIRED_MEMO,
+};
+const OWNER_CLOSING_NOTICE: typeof FIRED_NOTICE = {
+  label: 'Notice of Immediate Closure',
+  heading: 'NOTICE OF IMMEDIATE CLOSURE',
+  stamp: 'CLOSED',
+  memoTitle: 'CLOSING MEMO',
+  memo:
+    'The arcade missed its quota, so it is closing. There is no boss left to blame. ' +
+    'Please switch off the neon on your way out.',
+};
+
 export class ShiftReportModal {
   private overlay: HTMLDivElement | null = null;
   private panel: HTMLDivElement | null = null;
@@ -356,7 +374,8 @@ export class ShiftReportModal {
     const doc = this.panel.ownerDocument;
     this.panel.textContent = '';
     this.panel.className = 'ptw-modal-panel report-panel report-panel--fired';
-    this.panel.setAttribute('aria-label', 'Notice of Immediate Termination');
+    const notice = state.deed.owner === null ? FIRED_NOTICE : OWNER_CLOSING_NOTICE;
+    this.panel.setAttribute('aria-label', notice.label);
 
     const shiftsSurvived = Math.max(0, state.shift - 1);
     const playerShiftTickets =
@@ -369,12 +388,12 @@ export class ShiftReportModal {
     memoTag.textContent = 'PAY TO WORK CORP. · COMPLIANCE & TERMINATIONS';
     const stamp = doc.createElement('span');
     stamp.className = 'report-stamp report-stamp--fired';
-    stamp.textContent = 'TERMINATED';
+    stamp.textContent = notice.stamp;
     memoBar.append(memoTag, stamp);
 
     const heading = doc.createElement('h2');
     heading.className = 'report-heading report-heading--fired';
-    heading.textContent = 'NOTICE OF IMMEDIATE TERMINATION';
+    heading.textContent = notice.heading;
 
     const remark = doc.createElement('p');
     remark.className = 'report-remark report-remark--fired';
@@ -384,10 +403,10 @@ export class ShiftReportModal {
     firedCallout.className = 'report-hr-callout report-hr-callout--fired';
     const firedCalloutTitle = doc.createElement('div');
     firedCalloutTitle.className = 'report-hr-callout-title';
-    firedCalloutTitle.textContent = 'MANAGEMENT TERMINATION MEMO';
+    firedCalloutTitle.textContent = notice.memoTitle;
     const firedCalloutBody = doc.createElement('p');
     firedCalloutBody.className = 'report-hr-callout-body';
-    firedCalloutBody.textContent = STRUGGLING_ARCADE_FIRED_MEMO;
+    firedCalloutBody.textContent = notice.memo;
     firedCallout.append(firedCalloutTitle, firedCalloutBody);
 
     const table = doc.createElement('table');

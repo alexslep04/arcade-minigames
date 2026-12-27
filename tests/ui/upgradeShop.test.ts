@@ -349,6 +349,18 @@ describe('UpgradeShopModal, buying the arcade', () => {
     ]);
   });
 
+  it('from the next break on shows only the two ways to finish, with no empty line', () => {
+    const s = openDeed(withDeed(3, 250));
+    expect(off(s)).toBe('false');
+    const lines = () => s.byClass('shop-deed-boss').children
+      .filter((line) => !line.classList.contains('is-hidden')).map((line) => line.textContent);
+    expect(lines()).toEqual(['Two ways to finish: pay the last $250, or steal the deed from the casino vault.']);
+    // A new run's third payment brings his quote back.
+    const base = withDeed(3, 0);
+    s.shop.update({ ...base, deed: { ...base.deed, paidThisBreak: true } }, LOCAL_PLAYER_ID);
+    expect(lines()).toHaveLength(2);
+  });
+
   it('the fourth payment says the arcade was bought and takes the button away, focus and all', () => {
     const s = openDeed(withDeed(3, 250));
     s.pay.focus();

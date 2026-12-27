@@ -13,7 +13,7 @@ export interface DeedView {
   cash: string;
   /** Null once the arcade is won. */
   button: { label: string; quota: string; refusal: string | null } | null;
-  /** The boss stalling, line by line, from the third payment until the run is won. */
+  /** From the third payment until the run is won: the two ways to finish, after the boss's quote in that payment's break. */
   boss: readonly string[] | null;
   /** How the arcade was won, or null. */
   won: string | null;
@@ -22,10 +22,9 @@ export interface DeedView {
 /** "$1,000", for the deed's round sums. */
 const dollars = (cents: number) => `$${(cents / 100).toLocaleString()}`;
 
-const BOSS_STALLS: readonly string[] = [
-  'The Boss: "The last papers? My lawyer is on vacation. Ask me again after the next shift."',
-  `Two ways to finish: pay the last ${dollars(DEED_PAYMENT_CENTS)}, or steal the deed from the casino vault.`,
-];
+const BOSS_QUOTE = 'The Boss: "The last papers? My lawyer is on vacation. Ask me again after the next shift."';
+const WAYS_TO_FINISH =
+  `Two ways to finish: pay the last ${dollars(DEED_PAYMENT_CENTS)}, or steal the deed from the casino vault.`;
 
 const WON_TEXT: Record<NonNullable<DeedState['owner']>, string> = {
   bought: 'You bought the arcade. Every perk is on.',
@@ -60,7 +59,7 @@ export function buildDeedView(state: GameState, playerId: PlayerId): DeedView {
         : `Your next quota goes back to ${shiftQuota(1, state.activeEvents).toLocaleString()}.`,
       refusal: deedPaymentRefusal(state, playerId),
     },
-    boss: isHeistOpen(state) ? BOSS_STALLS : null,
+    boss: !isHeistOpen(state) ? null : paidThisBreak ? [BOSS_QUOTE, WAYS_TO_FINISH] : [WAYS_TO_FINISH],
     won: owner === null ? null : WON_TEXT[owner],
   };
 }
@@ -78,5 +77,5 @@ export function deedPaidText(state: GameState): string {
  */
 export function bossStallToast(state: GameState): string | null {
   const heistJustOpened = state.phase === 'shift' && state.deed.paidThisBreak && isHeistOpen(state);
-  return heistJustOpened ? BOSS_STALLS.join(' ') : null;
+  return heistJustOpened ? `${BOSS_QUOTE} ${WAYS_TO_FINISH}` : null;
 }
