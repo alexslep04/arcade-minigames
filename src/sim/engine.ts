@@ -495,7 +495,10 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
     for (const [id, settled] of Object.entries(players)) {
       const out = toolsOut(settled);
       if (id === playerId) unreturnedTools = out;
-      const carriedCash = floorToHalfDollar(settled.cashCents * carryoverRate);
+      // The full Piggy Bank keeps every cent.
+      const carriedCash = carryoverRate >= 1
+        ? settled.cashCents
+        : floorToHalfDollar(settled.cashCents * carryoverRate);
       updatedPlayers[id] = {
         ...settled,
         wardrobe: { ...settled.wardrobe, clawPaid: false },

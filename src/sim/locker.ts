@@ -52,7 +52,8 @@ function isSavings(item: LockerItem): item is SavingsItem {
 /**
  * Moves part of a pile, or null when the amount is not a positive whole number
  * or is more than there is. Stolen cash and tickets go in first, and what comes
- * out is clean: stored loot is safe.
+ * out is clean: stored loot is safe. Loot already spent is no longer hot, so it
+ * never makes clean money from the locker look stolen.
  */
 function moveSavings(
   state: GameState,
@@ -71,7 +72,10 @@ function moveSavings(
   if (!Number.isInteger(amount) || amount <= 0 || amount > (storing ? carried : stored)) return null;
   const onYou = storing ? carried - amount : carried + amount;
   const inLocker = storing ? stored + amount : stored - amount;
-  const stillHot = (stolen: number) => (storing ? Math.max(0, stolen - amount) : stolen);
+  const stillHot = (stolen: number) => {
+    const hot = Math.min(stolen, carried);
+    return storing ? Math.max(0, hot - amount) : hot;
+  };
 
   let { tickets } = state;
   let next: PlayerState;

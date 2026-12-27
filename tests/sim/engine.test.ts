@@ -947,6 +947,21 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(dispatch(early, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID })).toBe(early);
   });
 
+  it('the full Piggy Bank keeps every carried cent; below it the cash is rounded down to $0.50', () => {
+    const base = createInitialState();
+    for (const [piggy_bank, kept] of [[0, 400], [1, 600], [2, 830]]) {
+      const ended = dispatch(withState({
+        phase: 'shift',
+        tickets: 500,
+        quota: 500,
+        upgrades: { ...base.upgrades, piggy_bank },
+        players: { [LOCAL_PLAYER_ID]: { ...base.players[LOCAL_PLAYER_ID], cashCents: 830 } },
+      }), { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+      expect(ended.players[LOCAL_PLAYER_ID].cashCents, `level ${piggy_bank}`).toBe(kept);
+      expect(ended.lastReport?.cashCarriedOverCents, `level ${piggy_bank}`).toBe(kept);
+    }
+  });
+
   it('CLOCK_OUT carries half the excess tickets and Piggy Bank cash as before', () => {
     const base = createInitialState();
     const lv0State = withState({

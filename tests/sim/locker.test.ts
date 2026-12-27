@@ -213,6 +213,40 @@ describe('locker savings', () => {
     expect(after.security.evidence).toMatchObject({ cashCents: 0, tickets: 0 });
   });
 
+  describe('loot already spent leaves nothing hot in the honest money', () => {
+    /** All of the carried cash and tickets is stolen; the locker holds $10 and 700 tickets of honest savings. */
+    const allHot = (cashCents: number, count: number): GameState => {
+      const s = rich(cashCents, count);
+      return {
+        ...patch(s, { cashCents, locker: { ...me(s).locker, cashCents: 1000, tickets: 700 } }),
+        tickets: count,
+      };
+    };
+    /** A $2.50 drink, and one 150-ticket go at the Prize Claw. */
+    const spendSome = (s: GameState) => dispatch(
+      dispatch(s, { type: 'BAR_BUY_DRINK', playerId, drinkId: 'double_shot' }), { type: 'CLAW_PAY_TICKETS', playerId },
+    );
+
+    it('spend part, store the rest, take honest savings out, get caught: nothing is taken', () => {
+      let s = spendSome(allHot(1000, 700));
+      expect([me(s).cashCents, s.tickets]).toEqual([750, 550]);
+      s = store(store(s, cash(750)), tickets(550));
+      s = caught(take(take(s, cash(1000)), tickets(700)));
+      expect(me(s).crime.shakedownActive).toBe(true);
+      expect([me(s).cashCents, s.tickets]).toEqual([1000, 700]);
+      expect(me(s).locker).toMatchObject({ cashCents: 750, tickets: 550 });
+    });
+
+    it('spend it all, take honest savings out, get caught: nothing is taken', () => {
+      let s = spendSome(allHot(250, 150));
+      expect([me(s).cashCents, s.tickets]).toEqual([0, 0]);
+      s = caught(take(take(s, cash(1000)), tickets(700)));
+      expect(me(s).crime.shakedownActive).toBe(true);
+      expect([me(s).cashCents, s.tickets]).toEqual([1000, 700]);
+      expect(s.security.evidence).toMatchObject({ cashCents: 0, tickets: 0 });
+    });
+  });
+
   it('storing less than was stolen leaves the rest hot, and what comes back out is clean', () => {
     const s = store(store(rich(400, 100), cash(300)), tickets(40));
     expect(me(s).crime).toMatchObject({ stolenCashCents: 100, stolenTickets: 60 });

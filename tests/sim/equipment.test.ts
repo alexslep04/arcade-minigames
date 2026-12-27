@@ -375,7 +375,8 @@ describe('shift end and catches', () => {
     const inDebt = withPlayer(ended, {
       loan: { ...me(ended).loan, debtCents: 1_000_000, overdueShifts: 9 },
     });
-    const { remainingCashCents } = advanceShiftLoan(me(inDebt).loan, me(inDebt).cashCents);
+    const { garnishedCents } = advanceShiftLoan(me(inDebt).loan, me(inDebt).cashCents);
+    const remainingCashCents = me(inDebt).cashCents - garnishedCents;
     expect(remainingCashCents).toBe(250);
     const next = nextShift(withPlayer(inDebt, { nextShiftDeductionCents: remainingCashCents + 100 }));
     expect(me(next).cashCents).toBe(0);

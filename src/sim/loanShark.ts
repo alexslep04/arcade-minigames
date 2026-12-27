@@ -131,13 +131,11 @@ export function advanceShiftLoan(
   ownedCents: number,
 ): {
   nextLoan: LoanSharkState;
-  remainingCashCents: number;
   garnishedCents: number;
 } {
   if (loan.debtCents <= 0) {
     return {
       nextLoan: createInitialLoanState(),
-      remainingCashCents: ownedCents,
       garnishedCents: 0,
     };
   }
@@ -159,7 +157,6 @@ export function advanceShiftLoan(
   }
 
   const debtAfter = debtWithInterest - garnished;
-  const remainingCashCents = ownedCents - garnished;
 
   return {
     nextLoan: {
@@ -168,7 +165,6 @@ export function advanceShiftLoan(
       borrowedThisShift: false,
       lastGarnishedCents: garnished,
     },
-    remainingCashCents,
     garnishedCents: garnished,
   };
 }
