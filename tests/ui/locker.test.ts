@@ -258,7 +258,10 @@ describe('the savings rows', () => {
     ]);
     expect(tickets.note).toBe('Keeps the 500 you need for quota on you.');
     const later = row({ ...holding({ tickets: 700 }), quota: 1250 }, 'tickets');
-    expect(later.note).toBe(`Keeps the ${(1250).toLocaleString()} you need for quota on you.`);
+    expect(later.note).toBe("You're not over quota yet.");
+    expect(row({ ...holding({ tickets: 1300 }), quota: 1250 }, 'tickets').note)
+      .toBe(`Keeps the ${(1250).toLocaleString()} you need for quota on you.`);
+    expect(row(holding({ tickets: 500 }), 'tickets').note).toBe("You're not over quota yet.");
     expect(later.store[3]).toEqual({ label: 'Store extra tickets', item: null });
   });
 
@@ -398,6 +401,7 @@ describe('LockerModal', () => {
     expect(move).toHaveBeenCalledExactlyOnceWith('store', { kind: 'tickets', count: 200 });
     expect([state().tickets, state().players[playerId].locker.tickets]).toEqual([500, 200]);
     expect(step('Store extra tickets').disabled).toBe(true);
+    expect(container.textContent).toContain("You're not over quota yet.");
   });
 
   it('stores and takes cash, tickets and counterfeits, with what is too much disabled', () => {

@@ -156,6 +156,65 @@ describe('UpgradeShopModal, paying with counterfeits', () => {
     expect(s.onBuy).toHaveBeenCalledTimes(3);
   });
 
+  describe('the second click of a double click', () => {
+    type Shop = ReturnType<typeof openShop>;
+    type El = Shop['buy'];
+    const fire = (el: El, type: string, detail: number) => {
+      const event = { target: el, detail, preventDefault: vi.fn() };
+      for (const cb of el.listeners[type] ?? []) cb(event);
+      return event.preventDefault;
+    };
+    const overlay = (s: Shop) => s.byClass('ptw-modal-overlay');
+    const afterBuy = () => {
+      const s = openShop(owning({ tickets: 5000, fakes: 1000 }));
+      s.buy.click();
+      return s;
+    };
+    const afterPay = () => {
+      const s = afterBuy();
+      s.button('Pay').click();
+      s.shop.showOutcome(owning({ tickets: 5000 }), LOCAL_PLAYER_ID, 'ticket_printer', 'caught');
+      return s;
+    };
+
+    it.each([['Buy', afterBuy], ['Pay', afterPay]])('after %s closes nothing', (_name, press) => {
+      const s = press();
+      fire(s.button('Close (Esc)'), 'click', 2);
+      fire(overlay(s), 'pointerdown', 0);
+      fire(overlay(s), 'click', 2);
+      expect(s.onClose).not.toHaveBeenCalled();
+      // A click of its own still does.
+      fire(s.button('Close (Esc)'), 'click', 1);
+      fire(overlay(s), 'click', 1);
+      expect(s.onClose).toHaveBeenCalledTimes(2);
+    });
+
+    it('after Buy presses neither Pay nor Back', () => {
+      const s = afterBuy();
+      fire(s.button('Pay'), 'click', 2);
+      fire(s.button('Back'), 'click', 2);
+      expect(s.onBuy).not.toHaveBeenCalled();
+      expect(s.paying()).toBe(true);
+    });
+
+    it('after Pay buys nothing, on any card', () => {
+      const s = afterPay();
+      const cards = s.container.findAll((el) => el.classList.contains('shop-buy-btn'));
+      for (const buy of cards) fire(buy, 'click', 2);
+      expect(s.onBuy).toHaveBeenCalledTimes(1);
+      expect(s.paying()).toBe(false);
+    });
+
+    it('after Buy leaves the slider where it started', () => {
+      const s = afterBuy();
+      expect(fire(s.slider, 'mousedown', 2)).toHaveBeenCalled();
+      expect(s.slider.value).toBe('250');
+      // The slider's own presses, double ones included, work.
+      expect(fire(s.slider, 'mousedown', 1)).not.toHaveBeenCalled();
+      expect(fire(s.slider, 'mousedown', 2)).not.toHaveBeenCalled();
+    });
+  });
+
   it('a drag that ends on the backdrop does not close the shop; a click there does', () => {
     const s = openShop(owning({ tickets: 500, fakes: 500 }));
     s.buy.click();

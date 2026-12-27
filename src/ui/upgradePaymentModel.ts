@@ -60,6 +60,13 @@ export function upgradeOutcome(before: GameState, after: GameState, upgradeId: U
   return after.upgrades[upgradeId] > before.upgrades[upgradeId] ? 'bought' : 'caught';
 }
 
+const OUTCOME_SOUNDS = { bought: 'playTicketPayout', caught: 'playLose', refused: 'playMiss' } as const;
+
+/** The sound to play for it. */
+export function upgradeOutcomeSound(outcome: UpgradeOutcome): (typeof OUTCOME_SOUNDS)[UpgradeOutcome] {
+  return OUTCOME_SOUNDS[outcome];
+}
+
 /** What the shop says about it; `state` is the one after. */
 export function upgradeOutcomeText(state: GameState, upgradeId: UpgradeId, outcome: UpgradeOutcome): string {
   switch (outcome) {

@@ -512,7 +512,7 @@ export interface PlayerState {
   };
   id: PlayerId;
   cashCents: number;
-  /** Taken from the carried cash next shift for tools still out at shift end. */
+  /** Taken next shift, after Frank, from the carried cash and then the locker's, for tools still out at shift end. */
   nextShiftDeductionCents: number;
   /**
    * Spec 3.4: one shift with a tail guard; never stacks. NEXT_SHIFT turns `pendingNextShift` into
@@ -568,7 +568,7 @@ export interface ShiftReport {
   hrNote: string;
   /** On every board of the shift. */
   jobsCompleted: number;
-  /** Charged against the carried cash next shift for tools still out when a passed shift ended. */
+  /** Charged next shift, to the carried cash and then the locker's, for tools still out when a passed shift ended. */
   equipmentFineCents: number;
   unreturnedTools: ToolId[];
   /** What security confiscated at shift end, and whether next shift is a penalty shift. */

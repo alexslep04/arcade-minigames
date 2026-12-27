@@ -64,7 +64,6 @@ import {
 import {
   boardNumber,
   countedJobs,
-  isBoardFinished,
   isJammedClaw,
   isLegitimateAction,
   jobsDoneCount,
@@ -105,7 +104,7 @@ import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
 import { savingsNotice } from './savingsNotice';
-import { busyJobTargets, JobBoardRefreshClock } from './jobBoardRefresh';
+import { boardRefreshDue, busyJobTargets, JobBoardRefreshClock } from './jobBoardRefresh';
 import { SabotageActions } from './sabotageActions';
 import { ScavengeActions } from './scavengeActions';
 import { isWingHoldId, StaffWingActions } from './staffWingActions';
@@ -139,7 +138,7 @@ import { PauseMenuModal } from './ui/pauseMenu';
 import { SafeDial, type SafeDialEnd } from './ui/safeDial';
 import { ShiftReportModal } from './ui/shiftReport';
 import { heldItemHint } from './ui/toolbarModel';
-import { upgradeOutcome } from './ui/upgradePaymentModel';
+import { upgradeOutcome, upgradeOutcomeSound } from './ui/upgradePaymentModel';
 import { UpgradeShopModal } from './ui/upgradeShop';
 import { WardrobeModal } from './ui/wardrobeModal';
 import {
@@ -1785,8 +1784,7 @@ async function bootstrap(): Promise<void> {
 
   /** Replaces a finished job board once it has been up a moment; an escort or a shakedown puts it off. */
   const stepJobBoard = (dt: number): void => {
-    const held = escort !== null || (state.players[LOCAL_PLAYER_ID]?.crime.shakedownActive ?? false);
-    if (!jobBoardClock.step(dt, { finished: isBoardFinished(state), held })) return;
+    if (!boardRefreshDue(jobBoardClock, dt, state, LOCAL_PLAYER_ID, escort !== null)) return;
     const before = state;
     // A repair puzzle needs no entry: its job is still open, so the board is not finished.
     const busyTargets = busyJobTargets({
@@ -2453,9 +2451,7 @@ async function bootstrap(): Promise<void> {
         counterfeits,
       });
       const outcome = upgradeOutcome(before, state, upgradeId);
-      if (outcome === 'bought') sound.playTicketPayout();
-      else if (outcome === 'caught') sound.playLose();
-      else sound.playMiss();
+      sound[upgradeOutcomeSound(outcome)]();
       upgradeShop.showOutcome(state, LOCAL_PLAYER_ID, upgradeId, outcome);
     },
     closeShop,

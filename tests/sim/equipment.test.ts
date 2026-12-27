@@ -344,6 +344,13 @@ describe('shift end and catches', () => {
     expect(me(again).nextShiftDeductionCents).toBe(0);
   });
 
+  it('storing the cash does not dodge the fine', () => {
+    const state = passing(1000);
+    const stored = dispatch(state, { type: 'LOCKER_STORE', playerId, item: { kind: 'cash', cents: 1000 } });
+    const next = nextShift(clockOut(stored));
+    expect([me(next).cashCents, me(next).locker.cashCents]).toEqual([0, 900]);
+  });
+
   it('every tool except the Skimmer and the clippers is fined $1.00 at shift end', () => {
     for (const tool of TOOL_IDS) {
       const contraband = tool === 'skimmer' || tool === 'wireClippers';

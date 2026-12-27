@@ -254,9 +254,11 @@ describe('Loan Shark sim (100% Cash-only)', () => {
     // An empty pocket hides nothing, and he never takes more than the debt ($3 with interest).
     expect(collect(0, 2000)).toEqual([0, 1000, 1000, 2000]);
     expect(collect(100, 2000, 0, 200)).toEqual([0, 1800, 300, 0]);
-    // The tool fine follows Frank and never reaches the locker.
+    // The tool fine follows Frank the same way: pockets, then the locker, down to $0 in total.
     expect(collect(1000, 400, 100)).toEqual([200, 400, 700, 2300]);
-    expect(collect(400, 2000, 100)).toEqual([0, 1200, 1200, 1800]);
+    expect(collect(400, 2000, 100)).toEqual([0, 1100, 1200, 1800]);
+    expect(collect(1000, 400, 500)).toEqual([0, 200, 700, 2300]);
+    expect(collect(1000, 400, 5000)).toEqual([0, 0, 700, 2300]);
   });
 
   it('wires LOAN_BORROW and LOAN_REPAY through engine dispatch', () => {

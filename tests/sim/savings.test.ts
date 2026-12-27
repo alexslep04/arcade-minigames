@@ -156,14 +156,23 @@ describe('what the end of the shift would cut', () => {
   it('names carried cash, extra tickets and counterfeits, and only those', () => {
     const all = savingsReminder(holding({ cash: 850, tickets: 1700, fakes: 301 }), playerId);
     expect(all).toContain(`$8.50, ${(1200).toLocaleString()} extra tickets and 301 counterfeit tickets`);
-    expect(savingsReminder(holding({ cash: 100 }), playerId)).toContain('$1.00');
+    expect(all).toContain("Your locker keeps it safe from the shift's cut.");
+    expect(savingsReminder(holding({ cash: 100, tickets: 500 }), playerId)).toContain('$1.00');
     expect(savingsReminder(holding({ tickets: 501 }), playerId)).toContain('1 extra ticket.');
     expect(savingsReminder(holding({ tickets: 500 }, { cash: 100, tickets: 5, fakes: 5 }), playerId)).toBeNull();
     expect(savingsReminder(holding({ cash: 100 }), 'nobody')).toBeNull();
   });
 
+  it('below quota, says the run ends and takes the locker with it, whatever is carried', () => {
+    const warning = 'Below quota: if the shift ends now you lose everything, your locker included.';
+    expect(savingsReminder(holding({}), playerId)).toBe(warning);
+    expect(savingsReminder(holding({ cash: 850, tickets: 499, fakes: 20 }, { cash: 900 }), playerId)).toBe(warning);
+    expect(savingsReminder(holding({ tickets: 300 }, { tickets: 950 }), playerId))
+      .toBe(`${warning} 200 more are in your locker. Carry them to make quota.`);
+  });
+
   it('leaves cash out once the Piggy Bank keeps all of it', () => {
-    const base = holding({ cash: 800 });
+    const base = holding({ cash: 800, tickets: 500 });
     const withPiggy = (piggy_bank: number) => ({ ...base, upgrades: { ...base.upgrades, piggy_bank } });
     expect(savingsReminder(withPiggy(1), playerId)).toContain('$8.00');
     expect(savingsReminder(withPiggy(UPGRADES.piggy_bank.maxLevel), playerId)).toBeNull();

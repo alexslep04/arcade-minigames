@@ -691,7 +691,7 @@ export function confiscationToast(
 /** What Frank took as the shift began, or null when he took nothing. */
 export function collectionsToast({ lastGarnishedCents, debtCents }: LoanSharkState): string | null {
   if (lastGarnishedCents <= 0) return null;
-  return `Frank's Collections: -${dollars(lastGarnishedCents)} garnished from your cash! ` +
+  return `Frank's Collections: -${dollars(lastGarnishedCents)} garnished from your cash, locker included! ` +
     `(Remaining debt: ${dollars(debtCents)})`;
 }
 

@@ -135,7 +135,7 @@ describe("Frank's collections", () => {
     expect(me(next).cashCents).toBe(650);
     expect(me(next).loan).toMatchObject({ debtCents: 900, overdueShifts: 2, lastGarnishedCents: 600 });
     expect(collectionsToast(me(next).loan))
-      .toBe("Frank's Collections: -$6.00 garnished from your cash! (Remaining debt: $9.00)");
+      .toBe("Frank's Collections: -$6.00 garnished from your cash, locker included! (Remaining debt: $9.00)");
   });
 
   it('comes before the missing-tool deduction, and never takes more than the debt', () => {

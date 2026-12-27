@@ -137,8 +137,8 @@ export class UpgradeShopModal {
   private shown: { state: GameState; playerId: PlayerId } | null = null;
   /** The open payment step, if any. */
   private paying: { upgradeId: UpgradeId; fakes: number } | null = null;
-  /** The button that took the last press that counted. */
-  private lastPressed: HTMLButtonElement | null = null;
+  /** The button or slider that took the last press that counted. */
+  private lastPressed: HTMLElement | null = null;
   private cardRefs = new Map<UpgradeId, UpgradeCardRefs>();
   private openState = false;
   private onBuy: ((id: UpgradeId, counterfeits: number) => void) | null = null;
@@ -168,7 +168,8 @@ export class UpgradeShopModal {
       pressedInside = event.target !== overlay;
     });
     overlay.addEventListener('click', (event) => {
-      if (event.target === overlay && !pressedInside && this.openState) {
+      // Nor is the second click of a double click, left there as the window shrank to the payment step.
+      if (event.target === overlay && !pressedInside && !(event.detail > 1) && this.openState) {
         this.onClose?.();
       }
     });
@@ -286,9 +287,7 @@ export class UpgradeShopModal {
     closeBtn.type = 'button';
     closeBtn.className = 'ptw-btn ptw-btn--secondary';
     closeBtn.textContent = 'Close (Esc)';
-    closeBtn.addEventListener('click', () => {
-      this.onClose?.();
-    });
+    this.onPress(closeBtn, () => this.onClose?.());
 
     footer.appendChild(closeBtn);
 
@@ -329,6 +328,10 @@ export class UpgradeShopModal {
     slider.type = 'range';
     slider.className = 'shop-payment-slider';
     slider.step = '1';
+    slider.addEventListener('mousedown', (event) => {
+      // Refused, the press neither moves the slider nor takes the focus.
+      if (!this.takesPress(slider, event)) event.preventDefault();
+    });
     slider.addEventListener('input', () => this.showPayment(Number(slider.value)));
 
     const amounts = doc.createElement('p');
@@ -363,14 +366,18 @@ export class UpgradeShopModal {
   }
 
   /**
-   * The later clicks of a double click count only on the button that took the first:
-   * the step opens and closes under the pointer, and must not pay or buy unasked.
+   * The later presses of a double click count only on the control that took the first: the payment
+   * step opens and closes under the pointer, and nothing there may be pressed unasked.
    */
+  private takesPress(control: HTMLElement, event: MouseEvent): boolean {
+    if (event.detail > 1 && this.lastPressed !== control) return false;
+    this.lastPressed = control;
+    return true;
+  }
+
   private onPress(button: HTMLButtonElement, act: () => void): void {
     button.addEventListener('click', (event) => {
-      if (event.detail > 1 && this.lastPressed !== button) return;
-      this.lastPressed = button;
-      act();
+      if (this.takesPress(button, event)) act();
     });
   }
 

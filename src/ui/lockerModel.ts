@@ -35,7 +35,7 @@ export interface LockerSavingsRow {
   /** Left to right; a move that is more than there is stays visible and disabled. */
   store: LockerStep[];
   take: LockerStep[];
-  /** What the last store button keeps back, or null when there is nothing to explain. */
+  /** What the last store button keeps back, or why it is disabled; null when there is nothing to explain. */
   note: string | null;
 }
 
@@ -119,7 +119,9 @@ function savingsRows(state: GameState, { cashCents, pockets, locker }: PlayerSta
         { label: 'Store extra tickets', item: extra > 0 ? { kind: 'tickets', count: extra } : null },
       ],
       take: ticketSteps(locker.tickets),
-      note: `Keeps the ${count(state.quota)} you need for quota on you.`,
+      note: extra > 0
+        ? `Keeps the ${count(state.quota)} you need for quota on you.`
+        : "You're not over quota yet.",
     },
   ];
   if (pockets.counterfeits > 0 || locker.counterfeits > 0) {

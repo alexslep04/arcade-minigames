@@ -117,7 +117,9 @@ import {
 } from './roulette';
 import { applyLocker, createLocker } from './locker';
 import { applyPower, createPowerState, refusedInTheDark } from './power';
-import { cashCarryoverRate, counterfeitRisk, extraTickets, spendCounterfeits, spendTickets } from './savings';
+import {
+  cashCarryoverRate, counterfeitRisk, extraTickets, ownedCashCents, spendCash, spendCounterfeits, spendTickets,
+} from './savings';
 import { applyScavenge, createPockets, generateScavenge } from './scavenge';
 import { spinSlots } from './slots';
 import { applyStaffWing, createSecurityState, isAlarmActive } from './staffWing';
@@ -1030,13 +1032,14 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
 
       const updatedPlayers: Record<PlayerId, PlayerState> = {};
       for (const [id, player] of Object.entries(state.players)) {
-        // Frank first, then the tool fine from what is still carried.
+        // No shift adds cash. Frank first, then the tool fine: each from the pockets, then the locker.
         const collected = collectLoan(player);
+        const fineCents = Math.min(player.nextShiftDeductionCents, ownedCashCents(collected));
+        // Never null: the fine is at most what is owned.
+        const fined = spendCash(collected, fineCents) ?? collected;
         const { pendingNextShift } = player.penalty;
         updatedPlayers[id] = {
-          ...collected,
-          // No shift adds cash: what was carried over, less collections and unreturned tools.
-          cashCents: Math.max(0, collected.cashCents - player.nextShiftDeductionCents),
+          ...fined,
           nextShiftDeductionCents: 0,
           penalty: { pendingNextShift: false, activeThisShift: pendingNextShift },
           crime: createCrimeState(),

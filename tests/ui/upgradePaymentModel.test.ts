@@ -3,8 +3,8 @@ import { LOCAL_PLAYER_ID, UPGRADES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, UpgradeId } from '../../src/sim/types';
 import {
-  buildUpgradePayment, COUNTERFEITS_CAUGHT_TEXT, startingUpgradePayment, upgradeOutcome, upgradeOutcomeText,
-  upgradeRiskText,
+  buildUpgradePayment, COUNTERFEITS_CAUGHT_TEXT, startingUpgradePayment, upgradeOutcome, upgradeOutcomeSound,
+  upgradeOutcomeText, upgradeRiskText,
 } from '../../src/ui/upgradePaymentModel';
 
 const playerId = LOCAL_PLAYER_ID;
@@ -83,15 +83,15 @@ describe('buildUpgradePayment', () => {
   });
 });
 
-it('tells bought, caught and refused apart, each with its own words', () => {
+it('tells bought, caught and refused apart, each with its own sound and words', () => {
   const s = owning(0, 600);
   const buy = (counterfeits: number, draw: number) => {
     const after = dispatch(s, { type: 'BUY_UPGRADE', playerId, upgradeId: 'sticky_fingers', counterfeits }, () => draw);
     const outcome = upgradeOutcome(s, after, 'sticky_fingers');
-    return [outcome, upgradeOutcomeText(after, 'sticky_fingers', outcome)];
+    return [outcome, upgradeOutcomeSound(outcome), upgradeOutcomeText(after, 'sticky_fingers', outcome)];
   };
-  expect(buy(600, 0.99)).toEqual(['bought', 'Sticky Fingers is now level 1.']);
-  expect(buy(600, 0)).toEqual(['caught', COUNTERFEITS_CAUGHT_TEXT]);
-  expect(buy(0, 0)).toEqual(['refused', "You can't pay for that upgrade. Nothing was spent."]);
+  expect(buy(600, 0.99)).toEqual(['bought', 'playTicketPayout', 'Sticky Fingers is now level 1.']);
+  expect(buy(600, 0)).toEqual(['caught', 'playLose', COUNTERFEITS_CAUGHT_TEXT]);
+  expect(buy(0, 0)).toEqual(['refused', 'playMiss', "You can't pay for that upgrade. Nothing was spent."]);
   expect(COUNTERFEITS_CAUGHT_TEXT).toBe('The clerk spotted the fakes and kept them. A guard will follow you all shift.');
 });

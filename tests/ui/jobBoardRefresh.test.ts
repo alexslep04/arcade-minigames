@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { busyJobTargets, JobBoardRefreshClock, type BusySources } from '../../src/jobBoardRefresh';
-import { JOB_BOARD_REFRESH_SECONDS } from '../../src/sim/config';
+import { boardRefreshDue, busyJobTargets, JobBoardRefreshClock, type BusySources } from '../../src/jobBoardRefresh';
+import { JOB_BOARD_REFRESH_SECONDS, LOCAL_PLAYER_ID as P } from '../../src/sim/config';
+import { createInitialState } from '../../src/sim/engine';
+import type { GameState } from '../../src/sim/types';
 import { TOILET_SPOTS } from '../../src/world/jobSpots';
 import { ALL_STALL_DOOR_IDS } from '../../src/world/restroomTraffic';
 
@@ -63,5 +65,37 @@ describe('JobBoardRefreshClock', () => {
     clock.step(2.4, FINISHED);
     clock.reset();
     expect(clock.step(2.4, FINISHED)).toBe(false);
+  });
+});
+
+describe('boardRefreshDue', () => {
+  const board = (finished: boolean, shakedownActive = false): GameState => {
+    const base = createInitialState(() => 0.5);
+    const me = base.players[P];
+    return {
+      ...base,
+      phase: 'shift',
+      jobs: { ...base.jobs, list: base.jobs.list.map((job) => ({ ...job, status: finished ? 'done' as const : 'open' as const })) },
+      players: { [P]: { ...me, crime: { ...me.crime, shakedownActive } } },
+    };
+  };
+  const due = (clock: JobBoardRefreshClock, dt: number, state: GameState, escorted = false) =>
+    boardRefreshDue(clock, dt, state, P, escorted);
+
+  it('asks for a new board once a finished one has been up long enough', () => {
+    const clock = new JobBoardRefreshClock();
+    expect(due(clock, 60, board(false))).toBe(false);
+    expect(due(clock, JOB_BOARD_REFRESH_SECONDS - 0.1, board(true))).toBe(false);
+    expect(due(clock, 0.1, board(true))).toBe(true);
+    // The new board starts the wait over.
+    expect(due(clock, 0.1, board(false))).toBe(false);
+    expect(due(clock, 0.1, board(true))).toBe(false);
+  });
+
+  it('an escort or a shakedown holds it until it is over', () => {
+    const clock = new JobBoardRefreshClock();
+    expect(due(clock, 60, board(true), true)).toBe(false);
+    expect(due(clock, 60, board(true, true))).toBe(false);
+    expect(due(clock, 0.01, board(true))).toBe(true);
   });
 });

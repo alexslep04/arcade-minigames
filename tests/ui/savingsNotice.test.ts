@@ -6,8 +6,10 @@ import { savingsReminder } from '../../src/sim/savings';
 import type { GameState } from '../../src/sim/types';
 import { withCash } from '../sim/testHelpers';
 
+/** A shift with the quota met. */
 function shift(cashCents: number, timeRemainingSeconds: number): GameState {
-  return { ...withCash(createInitialState(() => 0.5), cashCents), phase: 'shift', timeRemainingSeconds };
+  const state = withCash(createInitialState(() => 0.5), cashCents);
+  return { ...state, phase: 'shift', tickets: state.quota, timeRemainingSeconds };
 }
 
 /** Runs the shift clock in frames of `dt`, as the game loop does, and collects every notice. */
@@ -44,6 +46,11 @@ describe('savingsNotice', () => {
     expect(run(richer(state), 0.25, 100).notices).toEqual([]);
   });
 
+  it('below quota it comes even with nothing carried', () => {
+    const { notices } = run({ ...shift(0, 90.1), tickets: 0 }, 0.25, 100);
+    expect(notices).toEqual(['Below quota: if the shift ends now you lose everything, your locker included.']);
+  });
+
   it('says nothing when the same frame ends the shift', () => {
     const { state, notices } = run(shift(850, 95), 100, 1);
     expect(state.phase).not.toBe('shift');
@@ -53,7 +60,7 @@ describe('savingsNotice', () => {
   it('comes again in a new shift', () => {
     const { state } = run(start, 1, 10);
     const restarted = dispatch(state, { type: 'START_RUN' });
-    const again = { ...withCash(restarted, 850), phase: 'shift' as const };
+    const again = { ...withCash(restarted, 850), phase: 'shift' as const, tickets: restarted.quota };
     expect(run(again, 1, again.timeRemainingSeconds - 60).notices).toEqual([text]);
   });
 });

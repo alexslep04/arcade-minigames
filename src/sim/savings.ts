@@ -82,10 +82,17 @@ export function cashCarryoverRate(state: GameState): number {
   return UPGRADES.piggy_bank.carryoverRatesByLevel[state.upgrades.piggy_bank] ?? 0.5;
 }
 
-/** What the 90-second notice says, or null when nothing carried would be cut. */
+/**
+ * What the 90-second notice says. Below quota the end of the shift ends the run, locker and all;
+ * otherwise it names what carried would be cut, or is null when nothing would.
+ */
 export function savingsReminder(state: GameState, playerId: PlayerId): string | null {
   const player = state.players[playerId];
   if (!player) return null;
+  if (state.tickets < state.quota) {
+    const hint = lockerQuotaHint(state, playerId);
+    return `Below quota: if the shift ends now you lose everything, your locker included.${hint ? ` ${hint}` : ''}`;
+  }
   const tickets = extraTickets(state);
   const { counterfeits } = player.pockets;
   const cut: string[] = [];
@@ -97,5 +104,7 @@ export function savingsReminder(state: GameState, playerId: PlayerId): string | 
   if (cut.length === 0) return null;
   const last = cut.pop()!;
   const carried = cut.length ? `${cut.join(', ')} and ${last}` : last;
-  return `The shift ends soon, and you keep only part of what you carry: ${carried}. Your locker keeps it all.`;
+  // Not "keeps it all": Frank and tool fines can still reach the locker as the next shift begins.
+  return `The shift ends soon, and you keep only part of what you carry: ${carried}. ` +
+    "Your locker keeps it safe from the shift's cut.";
 }

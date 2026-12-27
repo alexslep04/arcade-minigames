@@ -1,5 +1,6 @@
 import { JOB_BOARD_REFRESH_SECONDS } from './sim/config';
-import type { JobTarget } from './sim/types';
+import { isBoardFinished } from './sim/jobs';
+import type { GameState, JobTarget, PlayerId } from './sim/types';
 import { panelTargetFor } from './stealthFlow';
 import type { ClawMachineId, MachineSlotInteractableId } from './world/interactables';
 import { ALL_STALL_DOOR_IDS, type StallDoorId } from './world/restroomTraffic';
@@ -55,4 +56,12 @@ export class JobBoardRefreshClock {
   reset(): void {
     this.elapsed = 0;
   }
+}
+
+/** Steps the clock one shift frame; true when the board should be replaced now. */
+export function boardRefreshDue(
+  clock: JobBoardRefreshClock, dt: number, state: GameState, playerId: PlayerId, escorted: boolean,
+): boolean {
+  const held = escorted || (state.players[playerId]?.crime.shakedownActive ?? false);
+  return clock.step(dt, { finished: isBoardFinished(state), held });
 }
