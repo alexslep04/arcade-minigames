@@ -669,8 +669,10 @@ describe('breakdowns and job targets', () => {
 
 describe('the endless board (V5B)', () => {
   const SLOTS = TOTAL_ARCADE_CABINET_SLOTS;
-  const refresh = (s: GameState, busySlots: readonly number[] = [], rng: () => number = seeded(7)) =>
-    dispatch(s, { type: 'JOBS_REFRESH', playerId, busySlots }, rng);
+  type Targets = readonly Pick<ShiftJob, 'type' | 'target'>[];
+  const refresh = (s: GameState, busyTargets: Targets = [], rng: () => number = seeded(7)) =>
+    dispatch(s, { type: 'JOBS_REFRESH', playerId, busyTargets }, rng);
+  const busy = (type: JobType, targets: readonly number[]): Targets => targets.map((target) => ({ type, target }));
   const DONE = STANDARD.map((j): ShiftJob => ({ ...j, status: 'done' }));
   const finished = (list: ShiftJob[] = DONE): GameState => {
     const state = shift(list);
@@ -728,12 +730,23 @@ describe('the endless board (V5B)', () => {
   it('never breaks a busy cabinet', () => {
     let repairs = 0;
     for (let seed = 1; seed <= SEEDS; seed++) {
-      const slots = openJobTargets(refresh(finishedSeed(seed), [0, 1, 2], seeded(seed)), 'repair');
+      const slots = openJobTargets(refresh(finishedSeed(seed), busy('repair', [0, 1, 2]), seeded(seed)), 'repair');
       expect(slots.filter((slot) => slot <= 2), `seed ${seed}`).toEqual([]);
       repairs += slots.length;
     }
     expect(repairs).toBeGreaterThan(500);
   });
+
+  it.each([['unclog_toilet', 6], ['unjam_claw', 1]] as const)(
+    'never posts %s on the one in use, and still posts the others', (type, target) => {
+      const drawn = new Set<number>();
+      for (let seed = 1; seed <= SEEDS; seed++) {
+        const targets = openJobTargets(refresh(finishedSeed(seed), busy(type, [target]), seeded(seed)), type);
+        expect(targets, `seed ${seed}`).not.toContain(target);
+        targets.forEach((t) => drawn.add(t));
+      }
+      expect(drawn.size).toBe(jobTargetCount(type, SLOTS) - 1);
+    });
 
   it('a cabinet already out of order stays a worker\'s: no repair job takes it', () => {
     const free = [5, 40];
@@ -751,7 +764,7 @@ describe('the endless board (V5B)', () => {
   it('always finds four jobs, even with every cabinet busy', () => {
     const everySlot = Array.from({ length: SLOTS }, (_, slot) => slot);
     for (let seed = 1; seed <= 500; seed++) {
-      const { jobs } = refresh(finishedSeed(seed), everySlot, seeded(seed));
+      const { jobs } = refresh(finishedSeed(seed), busy('repair', everySlot), seeded(seed));
       expect(jobs.list).toHaveLength(JOBS_PER_SHIFT);
       expect(jobs.list.some((j) => j.type === 'repair')).toBe(false);
       expect(jobs.list.every((j) => Number.isInteger(j.target))).toBe(true);

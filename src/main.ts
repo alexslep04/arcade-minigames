@@ -103,7 +103,7 @@ import { allJobsBonusToast, buildJobBoardView, jobBoardChanged, NEW_JOBS_TOAST, 
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
-import { JobBoardRefreshClock } from './jobBoardRefresh';
+import { busyJobTargets, JobBoardRefreshClock } from './jobBoardRefresh';
 import { SabotageActions } from './sabotageActions';
 import { ScavengeActions } from './scavengeActions';
 import { isWingHoldId, StaffWingActions } from './staffWingActions';
@@ -216,6 +216,7 @@ import {
   isBaccaratSeatId,
   isBlackjackSeatId,
   isClawMachineId,
+  type ClawMachineId,
   isDiceBetId,
   isDiceSeatId,
   isDoorInteractableId,
@@ -863,7 +864,9 @@ async function bootstrap(): Promise<void> {
   let activeMinigame: ArcadeMinigame | null = null;
   let activeMachineId: MachineId | null = null;
   let activeCabinetSlotId: MachineSlotInteractableId | null = null;
-  /** The cabinet whose panel is open. */
+  /** The claw being played. */
+  let activeClawId: ClawMachineId | null = null;
+  /** The cabinet or claw whose panel is open. */
   let openPanelId: string | null = null;
   const jobBoardClock = new JobBoardRefreshClock();
   let activeSlotId: SlotInteractableId | null = null;
@@ -1760,7 +1763,7 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  /** Job Board: shows the shift's jobs. */
+  /** Job Board: shows the jobs on the current board. */
   const openJobBoard = (): void => {
     if (mode !== 'walking' || (state.phase !== 'pre_shift' && state.phase !== 'shift')) return;
     const view = buildJobBoardView(state);
@@ -1777,20 +1780,22 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  /** Cabinets in use, which a new job must not break: a customer's, playing or on the way, and the player's. */
-  const busyJobSlots = (): number[] => {
-    // A repair puzzle needs no entry: its job is still open, so the board is not finished.
-    const mine = [activeCabinetSlotId, openPanelId, armedAction?.hitId ?? null, escortSlotId()];
-    const ids = new Set([...(npcManager?.getClaimedMachines() ?? []), ...mine]);
-    return [...ids].flatMap((id) => (id !== null && isMachineSlotId(id) ? [slotNumber(id)] : []));
-  };
-
   /** Replaces a finished job board once it has been up a moment; an escort or a shakedown puts it off. */
   const stepJobBoard = (dt: number): void => {
     const held = escort !== null || (state.players[LOCAL_PLAYER_ID]?.crime.shakedownActive ?? false);
     if (!jobBoardClock.step(dt, { finished: isBoardFinished(state), held })) return;
     const before = state;
-    applyAction({ type: 'JOBS_REFRESH', playerId: LOCAL_PLAYER_ID, busySlots: busyJobSlots() });
+    // A repair puzzle needs no entry: its job is still open, so the board is not finished.
+    const busyTargets = busyJobTargets({
+      customerCabinets: npcManager?.getClaimedMachines() ?? new Set(),
+      playedCabinet: activeCabinetSlotId,
+      openPanel: openPanelId,
+      heldPanel: armedAction?.hitId ?? null,
+      escortCabinet: escortSlotId(),
+      playedClaw: activeClawId,
+      playerStall: world ? playerStallDoor(world.getPlayerStallState(world.getPlayerPosition())) : null,
+    });
+    applyAction({ type: 'JOBS_REFRESH', playerId: LOCAL_PLAYER_ID, busyTargets });
     if (state !== before) hud.showToast(NEW_JOBS_TOAST, 4000);
   };
 
@@ -3069,6 +3074,7 @@ async function bootstrap(): Promise<void> {
       // Esc and the Forfeit button report from outside it.
       let inUpdate = false;
       let forfeited = false;
+      activeClawId = hitId;
       openStealth<boolean>(
         'claw_machine',
         false,
@@ -3091,7 +3097,10 @@ async function bootstrap(): Promise<void> {
             unmount: () => game.unmount(),
           };
         },
-        (grabbed, forced) => settleClaw(grabbed, forced, forfeited),
+        (grabbed, forced) => {
+          activeClawId = null;
+          settleClaw(grabbed, forced, forfeited);
+        },
       );
       return;
     }

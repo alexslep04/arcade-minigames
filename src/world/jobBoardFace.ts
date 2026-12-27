@@ -89,7 +89,7 @@ const drawJobBoard: JobBoardDraw = (ctx, lines, view, { width: w, height: h }) =
 };
 
 /**
- * The wall job board: a framed canvas face listing every shift job with its
+ * The wall job board: a framed canvas face listing the current board's jobs, each with its
  * status. Redraws only when the lines or the bonus change.
  */
 export class JobBoardFace {

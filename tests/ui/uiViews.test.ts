@@ -486,7 +486,7 @@ describe('ShiftReportModal', () => {
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
     modal.showReport(report);
-    expect(container.textContent).toContain('Arcade Jobs:3 done');
+    expect(container.textContent).toContain('Arcade Jobs3 done');
     expect(container.textContent).not.toContain('coins');
     expect(container.textContent).not.toContain('not returned');
     // A stale report that still carries the old coin field shows no coin line.

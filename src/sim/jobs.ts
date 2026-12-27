@@ -40,6 +40,7 @@ import type {
   Action,
   GameState,
   JobStatus,
+  JobTarget,
   JobType,
   PlayerId,
   PlayerState,
@@ -160,7 +161,7 @@ export function generateShiftJobs(
   rng: Rng,
   slotCount: number,
   previousRepairSlots: readonly number[],
-  taken: readonly Pick<ShiftJob, 'type' | 'target'>[] = [],
+  taken: readonly JobTarget[] = [],
 ): ShiftJob[] {
   const free = new Map(JOB_TYPES.map((type) => {
     const used = new Set(taken.filter((t) => t.type === type).map((t) => t.target));
@@ -409,18 +410,15 @@ function finishJob(state: GameState, playerId: PlayerId, job: ShiftJob): GameSta
 
 /**
  * Replaces a finished board with four new jobs. None reuses a target of the old
- * board, and no repair takes a cabinet in use or one already out of order (a
+ * board or one in use, and no repair takes a cabinet already out of order (a
  * worker may be on it). An open extra job stays.
  */
-function refreshBoard(state: GameState, busySlots: readonly number[], rng: Rng): GameState {
+function refreshBoard(state: GameState, busyTargets: readonly JobTarget[], rng: Rng): GameState {
   if (!isBoardFinished(state)) return state;
   const { jobs, cabinets } = state;
   const finished = countedJobs(jobs);
-  const outOfOrder = cabinets.broken.flatMap((broken, slot) => (broken ? [slot] : []));
-  const taken = [
-    ...finished,
-    ...[...busySlots, ...outOfOrder].map((target) => ({ type: 'repair' as const, target })),
-  ];
+  const outOfOrder = cabinets.broken.flatMap((broken, slot): JobTarget[] => (broken ? [{ type: 'repair', target: slot }] : []));
+  const taken = [...finished, ...busyTargets, ...outOfOrder];
   const board = boardNumber(jobs) + 1;
   const list = generateShiftJobs(rng, cabinets.broken.length, [], taken)
     .map((job, i) => ({ ...job, id: jobId(board, i) }));
@@ -447,7 +445,7 @@ export function applyJob(state: GameState, action: JobAction, rng: Rng): GameSta
   const player = state.players[playerId];
   if (state.phase !== 'shift' || !player || player.crime.shakedownActive) return state;
 
-  if (action.type === 'JOBS_REFRESH') return refreshBoard(state, action.busySlots, rng);
+  if (action.type === 'JOBS_REFRESH') return refreshBoard(state, action.busyTargets, rng);
 
   if (action.type === 'JOB_PICK_GLASS') {
     const counted = glassPickJob(state);

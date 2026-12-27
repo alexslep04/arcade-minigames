@@ -395,6 +395,12 @@ export type JobType =
 
 export type JobStatus = 'open' | 'done';
 
+/** What a job of this type is done on; see `ShiftJob.target`. */
+export interface JobTarget {
+  type: JobType;
+  target: number;
+}
+
 export interface ShiftJob {
   id: string;
   type: JobType;
@@ -648,8 +654,8 @@ export type Action =
   | { type: 'JOB_PICK_GLASS'; playerId: PlayerId }
   | { type: 'JOB_TAKE_ITEM'; playerId: PlayerId; jobId: string }
   | { type: 'JOB_DELIVER_ITEM'; playerId: PlayerId; jobId: string }
-  /** Four new jobs for a finished board. `busySlots`: cabinets in use, which must not break now. */
-  | { type: 'JOBS_REFRESH'; playerId: PlayerId; busySlots: readonly number[] }
+  /** Four new jobs for a finished board. `busyTargets`: what is in use, and so must not break now. */
+  | { type: 'JOBS_REFRESH'; playerId: PlayerId; busyTargets: readonly JobTarget[] }
   | { type: 'SEARCH_SPOT'; playerId: PlayerId; spot: number }
   | { type: 'RETURN_WALLET'; playerId: PlayerId; walletId: string }
   | { type: 'EMPTY_WALLET'; playerId: PlayerId; walletId: string }

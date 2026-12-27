@@ -12,7 +12,7 @@ import { describeHeld, heldItemHint } from './toolbarModel';
 export interface InventoryView {
   items: { label: string; value: string }[];
   jobs: { label: string; status: JobStatus }[];
-  /** The job a power cut posts, listed below the shift's own. */
+  /** The job a power cut posts, listed below the current board's. */
   extraJob: JobBoardView['extra'];
   outfit: { id: DisguiseId; icon: string; name: string; wanted: boolean; pursued: boolean };
   disguises: {

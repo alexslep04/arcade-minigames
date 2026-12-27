@@ -181,7 +181,7 @@ describe('JobBoardModal', () => {
     expect(container.textContent).toContain('Card ✓');
     expect(container.textContent).toContain('New jobs coming…');
 
-    const next = dispatch(state, { type: 'JOBS_REFRESH', playerId: LOCAL_PLAYER_ID, busySlots: [] }, () => 0.5);
+    const next = dispatch(state, { type: 'JOBS_REFRESH', playerId: LOCAL_PLAYER_ID, busyTargets: [] }, () => 0.5);
     const view = buildJobBoardView(next);
     modal.update(view);
     expect(labels()).toEqual(view.jobs.map(({ label }) => `•${label}`));
