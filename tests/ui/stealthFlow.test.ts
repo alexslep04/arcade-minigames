@@ -28,6 +28,7 @@ import {
   CLOCK_OUT_CONFIRM_MIN_MS,
   CLOCK_OUT_CONFIRM_MS,
   clockOutConfirm,
+  type ClockOutWarnedAt,
   CLIPPERS_CLOCK_OUT_WARNING,
   contrabandClockOutWarning,
   SKIMMER_CLOCK_OUT_WARNING,
@@ -53,7 +54,7 @@ import {
 } from '../../src/stealthFlow';
 import { LOCAL_PLAYER_ID, MACHINE_SCORE_PROFILES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import type { GameState, JobType, ShiftJob, TamperAction } from '../../src/sim/types';
+import type { GameState, JobType, ShiftJob, TamperAction, ToolId } from '../../src/sim/types';
 import { LOCKED_ROOMS, isAlarmActive, type LockedRoomId } from '../../src/sim/staffWing';
 import { DEFAULT_KEY_BINDINGS, formatPrompt } from '../../src/ui/keybinds';
 import { lockedRoomAt } from '../../src/world/lockedRooms';
@@ -599,6 +600,48 @@ describe('clockOutConfirm (below quota, where clocking out ends the run)', () =>
   it('quota met between the presses with nothing out clocks out as usual', () => {
     const { warnedAt } = clockOutConfirm([], true, null, 1000);
     expect(clockOutConfirm([], false, warnedAt, 2000)).toEqual({ warning: null, warnedAt: null });
+  });
+});
+
+describe('clockOutConfirm (with the deed in hand)', () => {
+  const GIVES_BACK = 'Clocking out gives the deed back. Carry it out of the front entrance instead. ' +
+    'Press [E] on the manager again to clock out anyway.';
+  /** One press on the manager. */
+  const press = (o: { deed: boolean; endsRun?: boolean; tools?: ToolId[]; warnedAt?: ClockOutWarnedAt | null; ms: number }) =>
+    clockOutConfirm(o.tools ?? [], o.endsRun ?? false, o.warnedAt ?? null, o.ms, null, null, o.deed);
+
+  it('above quota: warns first, and a second press clocks out', () => {
+    const first = press({ deed: true, ms: 1000 });
+    expect([first.warning, first.warnedAt?.reason]).toEqual([GIVES_BACK, 'deed']);
+    expect(formatPrompt(first.warning!, { ...DEFAULT_KEY_BINDINGS, interact: 'KeyQ' })).toContain('Press [Q] on the manager again');
+    // Too quick confirms nothing, too late warns again.
+    expect(press({ deed: true, warnedAt: first.warnedAt, ms: 1749 }).warnedAt).toBe(first.warnedAt);
+    expect(press({ deed: true, warnedAt: first.warnedAt, ms: 1001 + CLOCK_OUT_CONFIRM_MS }).warning).toBe(GIVES_BACK);
+    expect(press({ deed: true, warnedAt: first.warnedAt, ms: 2000 })).toEqual({ warning: null, warnedAt: null });
+  });
+
+  it('below quota, or with a tool still out: that warning follows, and only then does a press clock out', () => {
+    for (const [rest, text] of [[{ endsRun: true }, 'ends your run'], [{ tools: ['mop'] as ToolId[] }, 'Return the Mop']] as const) {
+      const first = press({ deed: true, ...rest, ms: 1000 });
+      expect(first.warning).toBe(GIVES_BACK);
+      const second = press({ deed: true, ...rest, warnedAt: first.warnedAt, ms: 2000 });
+      expect(second.warning).toContain(text);
+      expect(press({ deed: true, ...rest, warnedAt: second.warnedAt, ms: 2100 }).warnedAt).toBe(second.warnedAt);
+      expect(press({ deed: true, ...rest, warnedAt: second.warnedAt, ms: 3000 })).toEqual({ warning: null, warnedAt: null });
+    }
+  });
+
+  it('the deed taken or lost between two presses: no old warning confirms a new reason', () => {
+    for (const rest of [{ endsRun: true }, { tools: ['mop'] as ToolId[] }]) {
+      // Taken after the other warning: the deed's comes now, and the other again after it.
+      const other = press({ deed: false, ...rest, ms: 1000 });
+      const deed = press({ deed: true, ...rest, warnedAt: other.warnedAt, ms: 2000 });
+      expect(deed.warning).toBe(GIVES_BACK);
+      expect(press({ deed: true, ...rest, warnedAt: deed.warnedAt, ms: 3000 }).warning).toBe(other.warning);
+      // Lost after its own warning: the other has yet to be given.
+      const lost = press({ deed: false, ...rest, warnedAt: deed.warnedAt, ms: 3000 });
+      expect(lost.warning).toBe(other.warning);
+    }
   });
 });
 

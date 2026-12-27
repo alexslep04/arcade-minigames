@@ -122,7 +122,7 @@ import {
 import { DEED_IN_HANDS_REFUSAL, heldItem, TOOL_LABELS } from './sim/equipment';
 import { carriesDeed, isVaultCode, vaultDialsRefusal, vaultKeypadRefusal } from './sim/heist';
 import { isContrabandTool } from './sim/contraband';
-import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
+import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint, withLongRunHint } from './ui/inventoryModel';
 import { bossStallToast } from './ui/deedModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
@@ -468,6 +468,9 @@ export function settleSafe(result: SafeDialEnd, deps: {
   } else {
     deps.toast(`${cracked}.`, 3500);
   }
+  // As in the Inventory: of no use once a catch has sealed the vault.
+  const { code, sealed } = after.heist;
+  if (code !== null && !sealed) deps.toast(withLongRunHint(`You found the vault code: ${code}.`, after.players[LOCAL_PLAYER_ID]), 10000);
 }
 
 /** V5D: what a finished keypad does: the right code opens the vault's door, leaving it is silent. */
@@ -3379,6 +3382,7 @@ async function bootstrap(): Promise<void> {
           performance.now(),
           isContrabandTool(heldTool) ? heldTool : null,
           lockerQuotaHint(state, LOCAL_PLAYER_ID),
+          carriesDeed(state),
         );
         // A press too soon after the warning leaves it as it was, toast included.
         if (confirm.warning && confirm.warnedAt === clockOutWarnedAt) return;

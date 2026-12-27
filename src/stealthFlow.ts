@@ -592,8 +592,10 @@ export const CLOCK_OUT_CONFIRM_MIN_MS = 750;
 
 /** An armed clock-out warning: what it was about, and when it was given. */
 export interface ClockOutWarnedAt {
-  reason: 'equipment' | 'contraband' | 'endsRun';
+  reason: 'deed' | 'equipment' | 'contraband' | 'endsRun';
   ms: number;
+  /** The deed's warning was given before this one. */
+  afterDeed?: true;
 }
 
 /** `A`, `A and B`, `A, B and C`. */
@@ -623,6 +625,11 @@ export const CLIPPERS_CLOCK_OUT_WARNING =
   'Clocking out with the Wire Clippers gets them confiscated: next shift a guard tails you. ' +
   'Press [E] on the manager again to clock out anyway.';
 
+/** V5D: a shift that ends with the deed in hand gives it back. */
+export const DEED_CLOCK_OUT_WARNING =
+  'Clocking out gives the deed back. Carry it out of the front entrance instead. ' +
+  'Press [E] on the manager again to clock out anyway.';
+
 /** The clock-out warning for the contraband tool in hand. */
 export function contrabandClockOutWarning(tool: ToolId): string {
   return tool === 'wireClippers' ? CLIPPERS_CLOCK_OUT_WARNING : SKIMMER_CLOCK_OUT_WARNING;
@@ -637,6 +644,8 @@ export function contrabandClockOutWarning(tool: ToolId): string {
  * (null: none); `warning` is the toast to show instead of clocking out (null:
  * clock out). A press too soon after a warning returns that same `warnedAt`.
  * `quotaHint` is `lockerQuotaHint`'s text, part of the warning about the run.
+ * With `deedInHand` its loss comes before every other reason, and one warned about earlier
+ * comes again after it.
  */
 export function clockOutConfirm(
   equipment: readonly ToolId[],
@@ -645,18 +654,25 @@ export function clockOutConfirm(
   nowMs: number,
   heldContraband: ToolId | null = null,
   quotaHint: string | null = null,
+  deedInHand = false,
 ): { warning: string | null; warnedAt: ClockOutWarnedAt | null } {
-  const reasons: ClockOutWarnedAt['reason'][] = endsRun ? ['endsRun'] : [
-    ...(equipment.length > 0 ? ['equipment' as const] : []),
-    ...(isContrabandTool(heldContraband) ? ['contraband' as const] : []),
+  const reasons: ClockOutWarnedAt['reason'][] = [
+    ...(deedInHand ? ['deed' as const] : []),
+    ...(endsRun ? ['endsRun' as const] : []),
+    ...(!endsRun && equipment.length > 0 ? ['equipment' as const] : []),
+    ...(!endsRun && isContrabandTool(heldContraband) ? ['contraband' as const] : []),
   ];
-  const live = warnedAt !== null && nowMs - warnedAt.ms <= CLOCK_OUT_CONFIRM_MS;
+  // A warning from before he had the deed doesn't stand for the deed's.
+  const live = warnedAt !== null && nowMs - warnedAt.ms <= CLOCK_OUT_CONFIRM_MS &&
+    (!deedInHand || warnedAt.reason === 'deed' || warnedAt.afterDeed === true);
   // A warning about a reason not in the list (-1) confirms nothing: start again from the first.
   const warnedIndex = live ? reasons.indexOf(warnedAt.reason) : -1;
   const tooSoon = live && warnedIndex >= 0 && nowMs - warnedAt.ms < CLOCK_OUT_CONFIRM_MIN_MS;
   const reason = reasons[tooSoon ? warnedIndex : warnedIndex + 1];
   if (reason === undefined) return { warning: null, warnedAt: null };
-  const armed: ClockOutWarnedAt = tooSoon ? warnedAt : { reason, ms: nowMs };
+  const armed: ClockOutWarnedAt = tooSoon ? warnedAt
+    : { reason, ms: nowMs, ...(deedInHand && reason !== 'deed' && { afterDeed: true as const }) };
+  if (reason === 'deed') return { warning: DEED_CLOCK_OUT_WARNING, warnedAt: armed };
   if (reason === 'endsRun') {
     return {
       warning: `Clocking out below quota ends your run. ${quotaHint ? `${quotaHint} ` : ''}` +

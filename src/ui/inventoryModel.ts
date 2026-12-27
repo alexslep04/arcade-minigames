@@ -51,6 +51,14 @@ export const INVENTORY_EQUIP_HINT = 'Change in a restroom';
 export const WALLET_RETURN_HINT = 'Return it at the Lost & Found';
 export const WALLET_WAIT_HINT = 'Once your shift starts';
 
+/** V5D: beside the vault's code. Not shown to somebody with an espresso in him. */
+export const LONG_RUN_HINT = "It's a long run to the front doors. An espresso helps.";
+
+/** `text` about the vault's code, with the hint after it if it helps this player. */
+export function withLongRunHint(text: string, player: PlayerState): string {
+  return player.barBuffs.espressoActive ? text : `${text} ${LONG_RUN_HINT}`;
+}
+
 /** Where each tool goes back to, or what carrying it risks. */
 const TOOL_NOTES: Record<ToolId, string> = {
   cabinetKey: 'return to the key board',
@@ -156,7 +164,9 @@ export function buildInventoryView(
     });
   }
   const { code, sealed } = state.heist;
-  if (code !== null && !sealed) items.push({ label: `Vault code: ${code}`, value: 'Works this shift only.' });
+  if (code !== null && !sealed) {
+    items.push({ label: `Vault code: ${code}`, value: withLongRunHint('Works this shift only.', player) });
+  }
   if (loan.debtCents > 0) items.push({ label: 'Loan Debt', value: cash(loan.debtCents) });
   for (const { name, status } of activeBuffs(state, playerId)) items.push({ label: name, value: status });
   for (const id of Object.keys(UPGRADES) as UpgradeId[]) {

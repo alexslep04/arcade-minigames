@@ -66,10 +66,16 @@ describe('buildInventoryView', () => {
   it("shows the vault's code while it works, and the deed among what is held", () => {
     const base: GameState = { ...createInitialState(() => 0.5), phase: 'shift' };
     const withHeist = (heist: Partial<GameState['heist']>): GameState => ({ ...base, heist: { ...base.heist, ...heist } });
-    const code = 'Vault code: 4821 Works this shift only.';
+    const works = 'Vault code: 4821 Works this shift only.';
+    const code = `${works} It's a long run to the front doors. An espresso helps.`;
     expect(rows(base).join('|')).not.toContain('Vault code');
     expect(rows(withHeist({ code: '4821' }))).toContain(code);
-    expect(rows(withHeist({ code: '4821', sealed: true }))).not.toContain(code);
+    expect(rows(withHeist({ code: '4821', sealed: true })).join('|')).not.toContain('Vault code');
+    // With an espresso already in him the player needs no telling.
+    const drunk = withHeist({ code: '4821' });
+    const me = drunk.players[LOCAL_PLAYER_ID];
+    drunk.players = { ...drunk.players, [LOCAL_PLAYER_ID]: { ...me, barBuffs: { ...me.barBuffs, espressoActive: true } } };
+    expect(rows(drunk)).toContain(works);
 
     const view = buildInventoryView(withHeist({ deed: 'hands' }), LOCAL_PLAYER_ID, OUTSIDE);
     expect(view.tools).toEqual([{ id: 'deed', label: 'The Deed', value: 'Carry the deed out of the front entrance' }]);
