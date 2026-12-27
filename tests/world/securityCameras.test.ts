@@ -12,6 +12,7 @@ import {
   CAMERA_LAMP_FLASH_HZ,
   CAMERA_RANGE_M,
   CAMERA_VIEW_HALF_ANGLE_DEG,
+  HALL_CAMERA_ID,
   MONITOR_FEED_HEIGHT,
   MONITOR_FEED_WIDTH,
   SECURITY_CAMERAS,
@@ -23,13 +24,21 @@ import {
   type SecurityCameraSpec,
 } from '../../src/world/securityCameras';
 import { SECURITY_DOORWAY, SECURITY_ROOM_BOUNDS } from '../../src/world/securityRoom';
-import { ELECTRICAL_ROOM_BOUNDS, MANAGER_OFFICE_BOUNDS, PRIZE_STOCKROOM_BOUNDS } from '../../src/world/staffWingLayout';
+import {
+  ELECTRICAL_ROOM_BOUNDS,
+  MANAGER_OFFICE_BOUNDS,
+  PRIZE_STOCKROOM_BOUNDS,
+  STAFF_WING_BOUNDS,
+  STAFF_WING_CORRIDOR,
+  WING_ROOM_DOORS,
+  WING_ROOM_DOORWAY,
+} from '../../src/world/staffWingLayout';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument, type Mock2dContext } from './mock2d';
 
 type Rect = { minX: number; maxX: number; minZ: number; maxZ: number };
 
-/** The areas the cameras cover (scene.ts zone comments; the casino is CASINO_AREA): public ones, and the electrical room. */
+/** The areas the cameras cover (scene.ts zone comments; the casino is CASINO_AREA): public ones, the electrical room and the staff hallway. */
 const ZONES: Record<SecurityCameraSpec['zone'], Rect> = {
   lobby: { minX: -15, maxX: 13, minZ: -23, maxZ: -13 },
   hall: { minX: -15, maxX: 13, minZ: -13, maxZ: 15 },
@@ -38,10 +47,18 @@ const ZONES: Record<SecurityCameraSpec['zone'], Rect> = {
   bar: { minX: -31, maxX: -15, minZ: 2, maxZ: 23 },
   casino: CASINO_AREA,
   electrical: ELECTRICAL_ROOM_BOUNDS,
+  staff_hall: STAFF_WING_CORRIDOR,
 };
 
-/** The one private room a camera may see: its own (V4F). */
+/** The one private room with its own camera (V4F). */
 const ELECTRICAL_ROOM = 'electrical room';
+/** The rooms the hallway camera sees into through their open doors (V5C). The stockroom's is too far along. */
+const SEEN_FROM_HALL = [ELECTRICAL_ROOM, "manager's office"];
+/** The cameras that may see into a private room, its doors open or shut. */
+const mayLookInto = (room: string, open: boolean): string[] => [
+  ...(room === ELECTRICAL_ROOM ? ['camera_electrical'] : []),
+  ...(open && SEEN_FROM_HALL.includes(room) ? [HALL_CAMERA_ID] : []),
+];
 
 /** Eye heights a player's head can be at: low, standing, and at the top of a jump. */
 const EYES_Y = [1.0, 1.65, 2.3];
@@ -75,11 +92,11 @@ describe('security cameras in the real arcade', () => {
     }
   };
 
-  /** Each camera but `exempt` that sees one of these points, with the first such point. */
-  const seen = (points: readonly THREE.Vector3[], exempt?: string) => {
+  /** Each camera but the `exempt` that sees one of these points, with the first such point. */
+  const seen = (points: readonly THREE.Vector3[], exempt: readonly string[] = []) => {
     const found: string[] = [];
     for (const cam of SECURITY_CAMERAS) {
-      if (cam.id === exempt) continue;
+      if (exempt.includes(cam.id)) continue;
       const point = points.find((p) => cameraSeesPoint(cam, p, arcade.interactables));
       if (point) found.push(`${cam.id} sees (${point.toArray().map((v) => v.toFixed(2)).join(', ')})`);
     }
@@ -99,30 +116,32 @@ describe('security cameras in the real arcade', () => {
     mock.restore();
   });
 
-  it('has 9 cameras in the agreed zones', () => {
+  it('has 10 cameras in the agreed zones', () => {
     expect([CAMERA_VIEW_HALF_ANGLE_DEG, CAMERA_RANGE_M, CAMERA_LAMP_FLASH_HZ]).toEqual([45, 14, 1.5]);
-    expect(SECURITY_CAMERAS).toHaveLength(9);
-    expect(new Set(SECURITY_CAMERAS.map((c) => c.id)).size).toBe(9);
+    expect(SECURITY_CAMERAS).toHaveLength(10);
+    expect(new Set(SECURITY_CAMERAS.map((c) => c.id)).size).toBe(10);
     expect(SECURITY_CAMERAS[8].zone).toBe('electrical');
+    expect(SECURITY_CAMERAS[9]).toMatchObject({ id: HALL_CAMERA_ID, zone: 'staff_hall', z: -25, yaw: Math.PI / 2, y: 2.9 });
     const count = (zone: SecurityCameraSpec['zone']) => SECURITY_CAMERAS.filter((c) => c.zone === zone).length;
     expect({
       lobby: count('lobby'), hall: count('hall'), west: count('west'),
       snack: count('snack'), bar: count('bar'), casino: count('casino'), electrical: count('electrical'),
-    }).toEqual({ lobby: 1, hall: 2, west: 1, snack: 1, bar: 1, casino: 2, electrical: 1 });
+      staff_hall: count('staff_hall'),
+    }).toEqual({ lobby: 1, hall: 2, west: 1, snack: 1, bar: 1, casino: 2, electrical: 1, staff_hall: 1 });
 
     SECURITY_CAMERAS.forEach((cam, i) => {
       expect(inRect(ZONES[cam.zone], cam), cam.id).toBe(true);
       // Up by the ceiling, 5 m or its room's own, looking down into the room.
-      const electrical = cam.zone === 'electrical';
-      expect(cam.ceilingY, cam.id).toBe(electrical ? 3.2 : undefined);
-      expect(cam.y, cam.id).toBeGreaterThan(electrical ? 2.5 : 3.5);
-      expect(cam.y, cam.id).toBeLessThan(electrical ? 3.0 : 4.8);
+      const low = cam.zone === 'electrical' || cam.zone === 'staff_hall';
+      expect(cam.ceilingY, cam.id).toBe(low ? 3.2 : undefined);
+      expect(cam.y, cam.id).toBeGreaterThan(low ? 2.5 : 3.5);
+      expect(cam.y, cam.id).toBeLessThan(low ? 3.0 : 4.8);
       expect(cam.pitch, cam.id).toBeLessThan(0);
       // Each is built, with its lamp, and stays out of reach: no collider, nothing in the walkway.
       const group = arcade.scene.getObjectByName(`security_camera_${i}`);
       expect(group, cam.id).toBeDefined();
       expect(group!.getObjectByName(`security_camera_${i}_lamp`), cam.id).toBeDefined();
-      expect(new THREE.Box3().setFromObject(group!).min.y, cam.id).toBeGreaterThan(electrical ? 2.4 : 3.5);
+      expect(new THREE.Box3().setFromObject(group!).min.y, cam.id).toBeGreaterThan(low ? 2.4 : 3.5);
 
       // It watches its own zone: a fair share of the zone's standing eyes is in view.
       const eyes = grid(ZONES[cam.zone], 0.5, [1.65]);
@@ -154,10 +173,10 @@ describe('security cameras in the real arcade', () => {
       setDoors(open);
       for (const [name, rect] of rooms) {
         const points = grid(rect, 0.25);
-        const own = name === ELECTRICAL_ROOM;
-        expect(seen(points, own ? 'camera_electrical' : undefined), `${name}, doors ${open ? 'open' : 'shut'}`).toEqual([]);
+        const allowed = mayLookInto(name, open);
+        expect(seen(points, allowed), `${name}, doors ${open ? 'open' : 'shut'}`).toEqual([]);
         // The live cameras together, as main.ts asks them.
-        expect(points.some((p) => cameras.sees(p)), name).toBe(own);
+        expect(points.some((p) => cameras.sees(p)), name).toBe(allowed.length > 0);
       }
     }
     setDoors(false);
@@ -199,7 +218,7 @@ describe('security cameras in the real arcade', () => {
         const points = grid({ minX: rect.minX + INSET_M, maxX: rect.maxX - INSET_M,
           minZ: rect.minZ + INSET_M, maxZ: rect.maxZ - INSET_M }, 0.25, ys);
         for (const { cam, camera, frustum } of feeds) {
-          if (name === ELECTRICAL_ROOM && cam.id === 'camera_electrical') continue;
+          if (mayLookInto(name, open).includes(cam.id)) continue;
           const point = points.find((p) => frustum.containsPoint(p) &&
             arcade.interactables.hasLineOfSight(camera.position, p));
           if (point) {
@@ -211,6 +230,101 @@ describe('security cameras in the real arcade', () => {
     }
     setDoors(false);
     expect(shown).toEqual([]);
+  });
+
+  describe('the staff hallway camera (V5C)', () => {
+    const HALL_CAMERA = SECURITY_CAMERAS[9];
+    const { minX, maxX, minZ, maxZ } = STAFF_WING_CORRIDOR;
+
+    it('sees the player before every hallway door, end to end', () => {
+      const hidden: string[] = [];
+      const check = (x: number, z: number, y: number) => {
+        if (!cameraSeesPoint(HALL_CAMERA, new THREE.Vector3(x, y, z), arcade.interactables)) hidden.push(`(${x.toFixed(2)}, ${y}, ${z.toFixed(2)})`);
+      };
+      for (const open of [false, true]) {
+        setDoors(open);
+        for (const y of EYES_Y) {
+          // Across each room door's opening, less a body, from the hallway's South wall to the threshold.
+          const half = WING_ROOM_DOORWAY.width / 2 - 0.06 - 0.3;
+          for (const { centreX } of WING_ROOM_DOORS) {
+            for (const dx of [-half, 0, half]) for (const z of [-23.8, -24.5, -25.2, -26, -26.3, minZ]) check(centreX + dx, z, y);
+          }
+          // Down the hallway from the first of them to its East end: only the wing's own open leaf stands in the way.
+          for (let x = -28.9; x <= (open ? -19.8 : -18.9); x += 0.5) for (const z of [-23.8, -25, -26.2]) check(x, z, y);
+        }
+      }
+      setDoors(false);
+      expect(hidden).toEqual([]);
+    });
+
+    it('sees nothing in the lobby, the Break Room or a restroom, with every door open', () => {
+      const rects: Rect[] = [
+        { ...ZONES.west, maxZ: -9, minZ: maxZ + 0.01 }, ZONES.lobby, EMPLOYEE_ROOM_BOUNDS, EMPLOYEE_RESTROOM_BOUNDS, ...RESTROOM_AREAS,
+      ];
+      const camera = createFeedCamera(HALL_CAMERA);
+      const frustum = new THREE.Frustum().setFromProjectionMatrix(
+        new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      const visible: string[] = [];
+      for (const share of [0, 0.5, 1]) {
+        for (const { pivot, openAngle, closedAngle } of arcade.doors.values()) {
+          pivot.rotation.y = closedAngle + (openAngle - closedAngle) * share;
+          pivot.updateMatrixWorld(true);
+        }
+        for (const rect of rects) {
+          for (const p of grid(rect, 0.25, [0.1, 1.0, 1.65, 2.4])) {
+            if (cameraSeesPoint(HALL_CAMERA, p, arcade.interactables) ||
+              (frustum.containsPoint(p) && arcade.interactables.hasLineOfSight(camera.position, p))) visible.push(p.toArray().join(', '));
+          }
+        }
+      }
+      setDoors(false);
+      expect(visible).toEqual([]);
+    });
+
+    it('is silent with the cameras cut or nobody at the monitors', () => {
+      const atDoor = new THREE.Vector3(-22.9, 1.65, -26.4);
+      expect(cameras.sees(atDoor, HALL_CAMERA_ID)).toBe(true);
+      // Its own eye only: another camera's view is not its.
+      const spec = SECURITY_CAMERAS[0];
+      const lobby = cameraForward(spec).multiplyScalar(6).add(new THREE.Vector3(spec.x, spec.y, spec.z));
+      expect(cameras.sees(lobby)).toBe(true);
+      expect(cameras.sees(lobby, HALL_CAMERA_ID)).toBe(false);
+      cameras.setDown(true);
+      expect(cameras.sees(atDoor, HALL_CAMERA_ID)).toBe(false);
+      cameras.setDown(false);
+      cameras.setLive(false);
+      expect(cameras.sees(atDoor, HALL_CAMERA_ID)).toBe(false);
+      cameras.setLive(true);
+      expect(cameras.sees(atDoor, HALL_CAMERA_ID)).toBe(true);
+    });
+
+    it('hangs clear of the walls, the signs, the ceiling panels and every door however far open', () => {
+      const group = arcade.scene.getObjectByName('security_camera_9')!;
+      const parts = group.children.map((part) => new THREE.Box3().setFromObject(part));
+      const [head, rod] = parts;
+      expect(rod.max.y).toBeCloseTo(3.2, 6);
+      expect(rod.min.y).toBeLessThan(head.max.y);
+      expect(head.max.y).toBeLessThan(3.2 - 0.02);
+      expect(head.min.x).toBeGreaterThan(minX + 0.01);
+      expect(head.max.x).toBeLessThan(maxX);
+      // In the middle of the hallway, over everybody's head.
+      expect(head.min.z).toBeGreaterThan(minZ + 1);
+      expect(head.max.z).toBeLessThan(-23.5 - 1);
+      expect(head.min.y).toBeGreaterThan(2.7);
+      expect(STAFF_WING_BOUNDS.minX).toBe(minX);
+      const others = ['staff_wing_light_west_panel', 'electrical_door_sign'].map((name) =>
+        new THREE.Box3().setFromObject(arcade.scene.getObjectByName(name)!));
+      for (const part of parts) for (const other of others) expect(part.intersectsBox(other)).toBe(false);
+      for (const { id } of WING_ROOM_DOORS) {
+        const { pivot, openAngle, closedAngle } = arcade.doors.get(id);
+        for (let k = 0; k <= 10; k++) {
+          pivot.rotation.y = closedAngle + (openAngle - closedAngle) * k / 10;
+          pivot.updateMatrixWorld(true);
+          expect(head.intersectsBox(new THREE.Box3().setFromObject(pivot)), `${id} ${k}/10`).toBe(false);
+        }
+      }
+      setDoors(false);
+    });
   });
 
   it('no camera sees the spot in front of Dez', () => {
@@ -291,11 +405,11 @@ describe('SecurityCameras lamps', () => {
       const lens = new THREE.Vector3(cam.x, cam.y, cam.z);
       const lampBox = new THREE.Box3().setFromObject(lamp);
       expect(lamp.position.y - 0.07, cam.id).toBeLessThan(-0.1);
-      expect(lampBox.min.y, cam.id).toBeLessThan(cam.zone === 'electrical' ? cam.y : cam.y - 0.1);
+      expect(lampBox.min.y, cam.id).toBeLessThan(cam.ceilingY ? cam.y : cam.y - 0.1);
       // Standing anywhere along its view, 3–14 m out or as far as its own small room goes, nothing of the camera hides the lamp.
       const dome = lamp.localToWorld(new THREE.Vector3(0, -0.035, 0));
       const heading = new THREE.Vector3(Math.sin(cam.yaw), 0, Math.cos(cam.yaw));
-      for (const d of cam.zone === 'electrical' ? [1, 1.75, 2.5] : [3, 6, 10, 14]) {
+      for (const d of cam.zone === 'electrical' ? [1, 1.75, 2.5] : cam.zone === 'staff_hall' ? [1, 3, 6, 10] : [3, 6, 10, 14]) {
         const viewer = lens.clone().addScaledVector(heading, d).setY(1.65);
         raycaster.set(viewer, dome.clone().sub(viewer).normalize());
         const [first] = raycaster.intersectObject(group, true);
@@ -318,7 +432,7 @@ describe('SecurityCameras lamps', () => {
     const lamps = SECURITY_CAMERAS.map((_, i) => scene.getObjectByName(`security_camera_${i}_lamp`) as THREE.Mesh);
     expect(lamps.every(Boolean)).toBe(true);
     const material = lamps[0].material as THREE.MeshBasicMaterial;
-    // One shared material: the nine flash together.
+    // One shared material: they all flash together.
     expect(lamps.every((lamp) => lamp.material === material)).toBe(true);
     const dark = material.color.getHex();
     expect(cameras.isLampLit()).toBe(false);
@@ -410,7 +524,7 @@ describe('SecurityCameras down (V4F)', () => {
   });
 });
 
-/** The nine monitor screens as buildSecurityRoom makes them: planes with their own basic material. */
+/** A monitor screen for each camera, as buildSecurityRoom makes them: planes with their own basic material. */
 function makeScreens(): THREE.Mesh[] {
   const geometry = new THREE.PlaneGeometry(0.72, 0.42);
   return SECURITY_CAMERAS.map((_, i) => {
@@ -448,19 +562,19 @@ describe('SecurityMonitors', () => {
     expect(fake.renderer.setRenderTarget).not.toHaveBeenCalled();
 
     // Active: one feed a frame, each camera in turn, twice round.
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 2 * SECURITY_CAMERAS.length; i++) {
       monitors.update(fake.renderer, scene, true, false);
       expect(fake.renders).toHaveLength(i + 1);
       // The previous target is back after every feed.
       expect(fake.current()).toBe(fake.previous);
     }
     const targets = fake.renders.map((r) => r.target as THREE.WebGLRenderTarget);
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < SECURITY_CAMERAS.length; i++) {
       const target = targets[i];
       expect(target).toBeInstanceOf(THREE.WebGLRenderTarget);
       expect([target.width, target.height]).toEqual([MONITOR_FEED_WIDTH, MONITOR_FEED_HEIGHT]);
       expect([MONITOR_FEED_WIDTH, MONITOR_FEED_HEIGHT]).toEqual([256, 144]);
-      expect(targets[i + 9]).toBe(target);
+      expect(targets[i + SECURITY_CAMERAS.length]).toBe(target);
       // Screen i shows camera i's feed.
       expect((screens[i].material as THREE.MeshBasicMaterial).map).toBe(target.texture);
       // Seen from camera i: fov 60, 16:9, at the camera, looking where it points.
@@ -473,7 +587,7 @@ describe('SecurityMonitors', () => {
       const dir = camera.getWorldDirection(new THREE.Vector3());
       expect(dir.distanceTo(cameraForward(spec))).toBeLessThan(1e-6);
     }
-    expect(new Set(targets).size).toBe(9);
+    expect(new Set(targets).size).toBe(SECURITY_CAMERAS.length);
     // No feedback: every monitor screen is hidden while a feed renders, and shown again after.
     for (const r of fake.renders) expect(r.screensShown.every((shown) => !shown)).toBe(true);
     expect(screens.every((s) => s.visible)).toBe(true);
@@ -534,9 +648,9 @@ describe('SecurityMonitors', () => {
     const originalMaterials = screens.map((s) => s.material as THREE.MeshBasicMaterial);
     const monitors = new SecurityMonitors(screens, SECURITY_CAMERAS);
     const fake = fakeRenderer(screens);
-    for (let i = 0; i < 9; i++) monitors.update(fake.renderer, scene, true, true);
+    for (let i = 0; i < SECURITY_CAMERAS.length; i++) monitors.update(fake.renderer, scene, true, true);
     const targets = [...new Set(fake.renders.map((r) => r.target as THREE.WebGLRenderTarget))];
-    expect(targets).toHaveLength(9);
+    expect(targets).toHaveLength(SECURITY_CAMERAS.length);
 
     const disposed = new Set<unknown>();
     const watch = (thing: { dispose(): void }) => {

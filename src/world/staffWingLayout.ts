@@ -147,6 +147,13 @@ export const ELECTRICAL_CAMERA_PANEL: ElectricalPanelSpot = {
  */
 export const ELECTRICAL_CAMERA_MOUNT = { x: -26.65, y: 2.9, z: fromBack(2.2), yaw: -2.2, pitch: -0.66 } as const;
 
+/**
+ * Where the hallway's camera hangs (V5C): as near its West end as the housing behind the lens fits,
+ * in the middle, looking East. The pitch keeps even a jumping player by the first door in its cone.
+ */
+export const HALL_CAMERA_MOUNT =
+  { x: STAFF_WING_BOUNDS.minX + 0.38, y: 2.9, z: WING_CORRIDOR_MID_Z, yaw: Math.PI / 2, pitch: -0.43 } as const;
+
 /** Just inside the rooms, near enough to their wall to reach over it to the corridor's far side. */
 const LIGHTS_Z = WING_CORRIDOR_WALL.minZ - 0.7;
 /** The wing's lights, a glowing ceiling panel over each. */

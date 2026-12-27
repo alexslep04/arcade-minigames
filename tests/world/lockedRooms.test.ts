@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { JOB_PASSES, LOCKED_ROOMS, type LockedRoomId } from '../../src/sim/staffWing';
@@ -8,7 +8,10 @@ import { lockedDoorAlarm } from '../../src/stealthFlow';
 import { DOOR_SPECS, areaSpec, doorSpec } from '../../src/world/doorRegistry';
 import { KEYCARD_DOOR_LOCKED_PROMPT } from '../../src/world/interactables';
 import {
+  HALL_WATCHED_ROOMS,
+  HallCameraWatch,
   KEYCARD_DOORS,
+  hallCameraTrespass,
   isKeycardDoorId,
   keycardDoorUnlocked,
   lockedRoomAt,
@@ -51,6 +54,84 @@ const spotsIn = (room: LockedRoomId): Point[] => {
     { x: b.minX + 0.3, z: b.maxZ - 0.3 }, { x: b.maxX - 0.3, z: b.maxZ - 0.3 },
   ];
 };
+
+describe('the hallway camera and the rooms it watches (V5C)', () => {
+  const entry = {
+    wasRoom: null, room: 'manager_office' as LockedRoomId | null,
+    seenAtDoor: true, hasPass: false, escorted: false, alarmActive: false,
+  };
+  /** Walks these points, one a frame, as main.ts does; the frames the alarm sounds on. */
+  const walk = (path: readonly Point[], sees: () => boolean) => {
+    const watch = new HallCameraWatch();
+    let wasRoom: LockedRoomId | null = null;
+    const alarms: number[] = [];
+    path.forEach((p, i) => {
+      watch.step(p, sees);
+      const room = lockedRoomAt(p);
+      const seenAtDoor = room !== null && watch.takeSeen();
+      if (hallCameraTrespass({ ...entry, wasRoom, room, seenAtDoor })) alarms.push(i);
+      wasRoom = room;
+    });
+    return alarms;
+  };
+  const HALL = { x: -22.9, z: -26.4 };
+  const DOORWAY = { x: -22.9, z: -26.6 };
+  const OFFICE = { x: -22.9, z: -26.8 };
+
+  it('sounds when a keycard holder is seen going in', () => {
+    expect(HALL_WATCHED_ROOMS).toEqual(['manager_office', 'electrical_room']);
+    // The keycard is no part of the question.
+    for (const room of HALL_WATCHED_ROOMS) expect(hallCameraTrespass({ ...entry, room }), room).toBe(true);
+    // On the frame he is inside, by way of the doorway or straight past it; then no more.
+    expect(walk([HALL, DOORWAY, DOORWAY, OFFICE, OFFICE], () => true)).toEqual([3]);
+    expect(walk([HALL, OFFICE, OFFICE], () => true)).toEqual([1]);
+  });
+
+  it('is silent with a job pass, in an escort, unseen, or for the stockroom', () => {
+    for (const no of [{ hasPass: true }, { escorted: true }, { seenAtDoor: false }, { alarmActive: true },
+      { room: null }, { room: 'security_room' as const }, { wasRoom: 'manager_office' as const }]) {
+      expect(hallCameraTrespass({ ...entry, ...no }), JSON.stringify(no)).toBe(false);
+    }
+    expect(walk([HALL, DOORWAY, OFFICE], () => false)).toEqual([]);
+    expect(walk([{ x: -19.5, z: -26.4 }, { x: -19.5, z: -26.6 }, { x: -19.5, z: -27 }], () => true)).toEqual([]);
+    // Along the hallway and into a doorway, and out again.
+    expect(walk([{ x: -19.5, z: -25 }, HALL, DOORWAY, HALL, { x: -28.5, z: -25 }], () => true)).toEqual([]);
+  });
+
+  it('goes by the last frame on the hallway floor, and only for the entry that follows it', () => {
+    // Seen farther back, but not at the end; and the other way round.
+    for (const [looks, alarms] of [[[true, false], []], [[false, true], [2]]] as const) {
+      const sees = vi.fn(() => false);
+      for (const look of looks) sees.mockReturnValueOnce(look);
+      expect(walk([HALL, HALL, OFFICE], sees)).toEqual(alarms);
+    }
+    // In, back as far as the doorway, and in again: he was never back in the hallway.
+    expect(walk([HALL, OFFICE, DOORWAY, OFFICE], () => true)).toEqual([1]);
+    // Seen, then moved far away (a new shift).
+    const watch = new HallCameraWatch();
+    watch.step(HALL, () => true);
+    watch.step(FAR, () => true);
+    expect(watch.takeSeen()).toBe(false);
+  });
+
+  it('looks once a frame, and only in the hallway within 2 m of a watched door', () => {
+    const sees = vi.fn(() => true);
+    const looks = (p: Point) => {
+      sees.mockClear();
+      new HallCameraWatch().step(p, sees);
+      return sees.mock.calls.length;
+    };
+    for (const x of [-22.9, -28.5]) {
+      expect(looks({ x, z: -25 })).toBe(1);
+      expect(looks({ x: x + 1.9, z: -26.4 })).toBe(1);
+      expect(looks({ x: x + 2.1, z: -26.4 })).toBe(0);
+      expect(looks({ x, z: -24.5 })).toBe(0);
+      expect(looks({ x, z: -26.6 })).toBe(0);
+      expect(looks({ x, z: -27.5 })).toBe(0);
+    }
+    for (const p of [{ x: -19.5, z: -26.2 }, FAR]) expect(looks(p)).toBe(0);
+  });
+});
 
 describe('keycard doors (V4E)', () => {
   const passes = { ...JOB_PASSES };

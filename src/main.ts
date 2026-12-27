@@ -269,7 +269,15 @@ import { tvFeed } from './world/tvContent';
 import { buildLoungeSlides, type LoungeSlide } from './world/loungeTvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
-import { isKeycardDoorId, keycardDoorUnlocked, lockedRoomAt, unlockedKeycardDoors } from './world/lockedRooms';
+import {
+  HallCameraWatch,
+  hallCameraTrespass,
+  isKeycardDoorId,
+  keycardDoorUnlocked,
+  lockedRoomAt,
+  unlockedKeycardDoors,
+} from './world/lockedRooms';
+import { HALL_CAMERA_ID } from './world/securityCameras';
 import { SECURITY_DESK_SEAT } from './world/securityRoom';
 
 type LoungeMode = 'money_wheel' | 'casino_war' | 'plinko' | 'three_card_monte' | 'scratch_off';
@@ -1457,34 +1465,36 @@ async function bootstrap(): Promise<void> {
   /** The locked room the player stood in last frame; tracked every frame. */
   let wasLockedRoom: LockedRoomId | null = null;
   const passGrace = new JobPassGrace();
+  const hallWatch = new HallCameraWatch();
 
   /**
    * V4 E4: stepping into a locked room he may not enter (ruling R21), or being seen in one
-   * without a job pass, sounds the alarm. A pass that ends in there lasts until he is out.
+   * without a job pass, sounds the alarm; so does the hallway camera seeing him go in.
+   * A pass that ends in there lasts until he is out.
    * `live`: guards run this frame (a shift, in a live mode).
    */
   const checkLockedRooms = (live: boolean): void => {
     if (!world) return;
-    const room = lockedRoomAt(world.getPlayerPosition());
-    // Every frame, so that it knows of any way out.
+    const at = world.getPlayerPosition();
+    const room = lockedRoomAt(at);
+    // Both every frame, so that they know of any way out or in.
     const hasPass = passGrace.step(room, room !== null && hasJobPass(state, LOCAL_PLAYER_ID, room));
+    hallWatch.step(at, () => world!.securityCamerasSee(world!.getCamera().position, HALL_CAMERA_ID));
     // Just out of a shakedown without a game: whoever steps in now is dealt with once that is over.
     if (guards?.catchesHeld()) return;
     const wasRoom = wasLockedRoom;
     wasLockedRoom = room;
+    const seenAtDoor = room !== null && hallWatch.takeSeen();
     if (!live || !room) return;
     const eye = world.getCamera().position.clone();
     const escorted = escort !== null;
     const canEnter = hasPass || canEnterLockedRoom(state, LOCAL_PLAYER_ID, room);
     if (lockedDoorAlarm({ wasRoom, room, canEnter, escorted })) {
       raiseTrespassAlarm(eye, DOOR_ALARM_TOAST);
-    } else if (lockedRoomTrespass({
-      room,
-      hasPass,
-      alarmActive: alarmActive(),
-      escorted,
-      securitySees: () => securitySees(eye),
-    })) {
+    } else if (
+      hallCameraTrespass({ wasRoom, room, seenAtDoor, hasPass, escorted, alarmActive: alarmActive() }) ||
+      lockedRoomTrespass({ room, hasPass, alarmActive: alarmActive(), escorted, securitySees: () => securitySees(eye) })
+    ) {
       raiseTrespassAlarm(eye);
     }
   };

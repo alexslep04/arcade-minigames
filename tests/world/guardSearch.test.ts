@@ -121,6 +121,22 @@ describe('followThrough', () => {
     // Along the corridor, past their doors.
     expect(into(-21.6, -25, WEST)).toBe('staff_wing');
   });
+
+  it('V5C: across the wider hallway a run straight at a room door is followed in, and only there', () => {
+    // Just through the wing's door, 2.7 m short of the stockroom's.
+    expect(into(-19.5, -23.9, NORTH)).toBe('prize_stockroom');
+    expect(into(-22.9, -23.8, NORTH)).toBe('manager_office');
+    expect(into(-28.5, -23.8, NORTH)).toBe('electrical_room');
+    // Along the hallway, or back out, he is not sent into a room.
+    for (const heading of [WEST, EAST, null]) expect(into(-19.5, -23.9, heading)).toBe('staff_wing');
+    expect(into(-19.5, -26, WEST)).toBe('staff_wing');
+    // Every other door keeps its 2.5 m.
+    const wide = areas.filter((area) => area.followRadiusM !== undefined);
+    expect(wide.map((area) => area.id).sort()).toEqual(['electrical_room', 'manager_office', 'prize_stockroom']);
+    expect(wide.map((area) => area.followRadiusM)).toEqual([3.5, 3.5, 3.5]);
+    expect(into(-28.6, -10.5, WEST)).toBe('west_restroom');
+    expect(into(-28.4, -10.5, WEST)).toBeNull();
+  });
 });
 
 describe('camera reports', () => {

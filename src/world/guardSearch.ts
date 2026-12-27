@@ -12,7 +12,7 @@ export const SIGHT_TRAIL_SECONDS = 0.5;
 export const HEADING_MIN_MOVE_M = 0.2;
 /** How far past the last sighting he goes: the first of these he can walk. */
 export const LAST_KNOWN_LEAD_STEPS_M = [2, 1.5, 1, 0.5] as const;
-/** Last seen this near a doorway and heading for it, the player went through. */
+/** Last seen this near a doorway and heading for it, the player went through. An area may have its own. */
 export const FOLLOW_DOOR_RADIUS_M = 2.5;
 /** Out on the floor he turns about on the spot for this long. */
 export const GUARD_SEARCH_SECONDS = 3;
@@ -76,7 +76,7 @@ function goesThrough(seen: XZ, heading: XZ, area: SearchArea): boolean {
     const dx = door.x - seen.x;
     const dz = door.z - seen.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > FOLLOW_DOOR_RADIUS_M) return false;
+    if (dist > (area.followRadiusM ?? FOLLOW_DOOR_RADIUS_M)) return false;
     // How near the heading passes to the doorway's middle; behind him, he is only getting farther.
     const forward = dx * heading.x + dz * heading.z;
     const miss = forward > 0 ? Math.abs(dx * heading.z - dz * heading.x) : dist;

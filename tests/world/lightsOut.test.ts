@@ -15,7 +15,14 @@ import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } fr
 import type { XZ } from '../../src/world/crowd';
 import { followAreas } from '../../src/world/doorRegistry';
 import type { InteractableHit } from '../../src/world/interactables';
-import { keycardDoorUnlocked, lockedRoomAt, unlockedKeycardDoors } from '../../src/world/lockedRooms';
+import {
+  HallCameraWatch,
+  hallCameraTrespass,
+  keycardDoorUnlocked,
+  lockedRoomAt,
+  unlockedKeycardDoors,
+} from '../../src/world/lockedRooms';
+import { HALL_CAMERA_ID } from '../../src/world/securityCameras';
 import { People } from '../../src/world/people';
 import type { PhysicsWorld } from '../../src/world/physics';
 import { createGuardNavigationGraph, createWorkerNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
@@ -116,17 +123,22 @@ async function lightsOut() {
     powerOut: vi.fn(), powerBack: vi.fn(),
   });
   const grace = new JobPassGrace();
+  const hallWatch = new HallCameraWatch();
   let wasRoom: LockedRoomId | null = null;
   /** As main.ts's own. */
   const checkLockedRooms = () => {
     const room = lockedRoomAt(player());
     const hasPass = grace.step(room, room !== null && hasJobPass(state, P, room));
+    hallWatch.step(player(), () => world.securityCamerasSee(eye(), HALL_CAMERA_ID));
     const was = wasRoom;
     wasRoom = room;
     if (!room) return;
+    const seenAtDoor = hallWatch.takeSeen();
     const canEnter = hasPass || canEnterLockedRoom(state, P, room);
     if (lockedDoorAlarm({ wasRoom: was, room, canEnter, escorted: false })) alarms.push(DOOR_ALARM_TOAST);
-    else if (lockedRoomTrespass({ room, hasPass, alarmActive: alarms.length > 0, escorted: false,
+    else if (hallCameraTrespass({ wasRoom: was, room, seenAtDoor, hasPass, escorted: false, alarmActive: alarms.length > 0 })) {
+      alarms.push(INTRUDER_ALERT_TOAST);
+    } else if (lockedRoomTrespass({ room, hasPass, alarmActive: alarms.length > 0, escorted: false,
       securitySees: () => guards.hasLineOfSight(eye()) || world.securityCamerasSee(eye()) })) alarms.push(INTRUDER_ALERT_TOAST);
   };
 
@@ -409,6 +421,46 @@ describe('Lights Out (V4F)', () => {
       t.walkTo(ELECTRICAL_MAIN_PANEL.stand);
       expect(t.alarms, name).toEqual([keycard ? INTRUDER_ALERT_TOAST : DOOR_ALARM_TOAST]);
     }
+  }, LONG);
+
+  it('V5C: the hallway camera catches a walk through either watched door, once, keycard or not', async () => {
+    const t = await lightsOut();
+    const doors = [['electrical_door', -28.5], ['office_door', -22.9]] as const;
+    for (const [door, x] of doors) {
+      for (const [keycard, watched, alarms] of [
+        [true, true, [INTRUDER_ALERT_TOAST]],
+        [true, false, []],
+        [false, true, [DOOR_ALARM_TOAST]],
+      ] as const) {
+        // Straight in, and hugging either side of the frame.
+        for (const side of [-0.3, 0, 0.3]) {
+          const label = `${door}, ${keycard ? 'a keycard' : 'no keycard'}, ${watched ? '' : 'not '}watched, ${side} m`;
+          t.restart();
+          (t.guards.getAgents() as unknown[]).splice(0);
+          t.setKeycard(keycard);
+          t.watch(watched);
+          t.place({ x: x + side, z: -24.8 });
+          t.world.toggleDoor(door);
+          t.run(1);
+          t.walkTo({ x: x + side, z: -26.45 });
+          expect(t.alarms, `${label}, before the door`).toEqual([]);
+          // On the first frame inside.
+          for (let z = -26.5; lockedRoomAt(t.player()) === null; z -= 0.04) t.walkTo({ x: x + side, z });
+          expect(t.player().z, label).toBeGreaterThan(-26.8);
+          expect(t.alarms, label).toEqual(alarms);
+          t.run(0.5);
+          expect(t.alarms, label).toHaveLength(alarms.length);
+        }
+      }
+    }
+    // The stockroom is nobody's business.
+    t.restart();
+    t.watch(true);
+    t.place({ x: -19.5, z: -24.8 });
+    t.world.toggleDoor('stockroom_door');
+    t.run(1);
+    t.walkTo({ x: -19.5, z: -27.6 });
+    expect(t.alarms).toEqual([]);
   }, LONG);
 
   it('leaving through the door while it closes sets nothing off, however slow and wherever he stops', async () => {

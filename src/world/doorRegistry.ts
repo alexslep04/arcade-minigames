@@ -64,6 +64,8 @@ export interface AreaSpec {
   workers: boolean;
   /** Whether a guard follows a wanted player in and searches it. */
   guardFollow: boolean;
+  /** He follows through its door someone last seen this near it, if not the usual 2.5 m. */
+  followRadiusM?: number;
   searchPoints: readonly SearchPoint[];
   /** Outside the door, where a customer reporting to a guard inside waits. Required when `customers` is false. */
   waitPoint: XZ | null;
@@ -75,6 +77,7 @@ export interface SearchArea {
   bounds: readonly Rect[];
   doorways: readonly XZ[];
   points: readonly SearchPoint[];
+  followRadiusM?: number;
 }
 
 const doorCentreX = (room: NorthAnnexBounds) => (room.doorXMin + room.doorXMax) / 2;
@@ -94,6 +97,8 @@ const wingDoorway = (id: DoorInteractableId): XZ => ({
 
 /** The wing's locked rooms shut their doors this long after the doorway clears. */
 const WING_DOOR_CLOSE_SECONDS = 4;
+/** The staff hallway is 3 m deep: seen running in from the lobby, the player is followed to the room ahead. */
+const WING_FOLLOW_RADIUS_M = 3.5;
 
 const stallDoors = (south: boolean): DoorSpec[] => STALL_ZS.map((_, k) => ({
   id: `${south ? 'south_' : ''}stall_door_${k}` as DoorInteractableId,
@@ -233,19 +238,19 @@ export const AREA_SPECS: readonly AreaSpec[] = [
   },
   {
     id: 'prize_stockroom', kind: 'staff_room', bounds: [PRIZE_STOCKROOM_BOUNDS],
-    customers: false, workers: true, guardFollow: true,
+    customers: false, workers: true, guardFollow: true, followRadiusM: WING_FOLLOW_RADIUS_M,
     searchPoints: [{ x: -19.5, z: WING_ROOMS_MID_Z, yaw: Math.PI }, { x: -18.7, z: WING_ROOMS_MID_Z - 0.1, yaw: 0 }],
     waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
   {
     id: 'manager_office', kind: 'locked_room', bounds: [MANAGER_OFFICE_BOUNDS],
-    customers: false, workers: true, guardFollow: true,
+    customers: false, workers: true, guardFollow: true, followRadiusM: WING_FOLLOW_RADIUS_M,
     searchPoints: [{ x: -22.9, z: WING_ROOMS_MID_Z, yaw: Math.PI }, { x: -23.9, z: WING_ROOMS_MID_Z + 0.1, yaw: 0 }],
     waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
   {
     id: 'electrical_room', kind: 'locked_room', bounds: [ELECTRICAL_ROOM_BOUNDS],
-    customers: false, workers: true, guardFollow: true,
+    customers: false, workers: true, guardFollow: true, followRadiusM: WING_FOLLOW_RADIUS_M,
     searchPoints: [{ x: -28.5, z: WING_ROOMS_MID_Z, yaw: Math.PI }, { x: -27.5, z: WING_ROOMS_MID_Z - 0.1, yaw: 0 }],
     waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
@@ -299,10 +304,11 @@ export function doorChokepoints(): Chokepoint[] {
 
 /** The areas a guard follows a wanted player into. */
 export function followAreas(): SearchArea[] {
-  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, searchPoints }) => ({
+  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, searchPoints, followRadiusM }) => ({
     id,
     bounds,
     doorways: DOOR_SPECS.filter((door) => door.area === id).map((door) => door.doorway),
     points: searchPoints,
+    followRadiusM,
   }));
 }
