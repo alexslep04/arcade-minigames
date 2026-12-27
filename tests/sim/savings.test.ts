@@ -3,7 +3,7 @@ import { LOCAL_PLAYER_ID, UPGRADES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { createLocker } from '../../src/sim/locker';
 import {
-  extraTickets, ownedCashCents, ownedCounterfeits, ownedTickets, savingsReminder,
+  extraTickets, lockerQuotaHint, ownedCashCents, ownedCounterfeits, ownedTickets, savingsReminder,
   spendCash, spendCounterfeits, spendTickets,
 } from '../../src/sim/savings';
 import type { GameState, PlayerState } from '../../src/sim/types';
@@ -133,6 +133,17 @@ describe('what the end of the shift would cut', () => {
     expect(extraTickets(holding({ tickets: 700 }, { tickets: 900 }))).toBe(200);
     expect(extraTickets(holding({ tickets: 500 }))).toBe(0);
     expect(extraTickets(holding({ tickets: 100 }))).toBe(0);
+  });
+
+  it('says how many more tickets the locker has for the quota, only when they reach it', () => {
+    const hint = (carried: number, stored: number) =>
+      lockerQuotaHint(holding({ tickets: carried }, { tickets: stored }), playerId);
+    expect(hint(300, 950)).toBe('200 more are in your locker. Carry them to make quota.');
+    expect(hint(300, 200)).toBe('200 more are in your locker. Carry them to make quota.');
+    expect(hint(499, 1)).toBe('1 more is in your locker. Carry it to make quota.');
+    expect(hint(300, 199)).toBeNull();
+    expect(hint(500, 950)).toBeNull();
+    expect(lockerQuotaHint(holding({}), 'nobody')).toBeNull();
   });
 
   it('names carried cash, extra tickets and counterfeits, and only those', () => {

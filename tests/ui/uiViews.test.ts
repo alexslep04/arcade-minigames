@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID, UPGRADES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { NO_CONTRABAND } from '../../src/sim/contraband';
 import { buildShiftReport } from '../../src/sim/report';
@@ -264,7 +264,7 @@ describe('UpgradeShopModal', () => {
     state.upgrades.ticket_printer = 2; // next cost = 2,600
     state.upgrades.deep_pockets = 5; // maxed
 
-    shop.open(state);
+    shop.open(state, LOCAL_PLAYER_ID);
 
     const balance = container.findOne((el) =>
       el.classList.contains('shop-balance'),
@@ -302,6 +302,32 @@ describe('UpgradeShopModal', () => {
     expect(deepPocketsBtn?.textContent).toBe('MAXED');
     expect(deepPocketsBtn?.disabled).toBe(true);
   });
+
+  it('shows carried and stored tickets, and lets both together buy', () => {
+    const { container } = createContainer();
+    const shop = new UpgradeShopModal();
+    shop.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+    const base = createInitialState();
+    const me = base.players[LOCAL_PLAYER_ID];
+    const cost = UPGRADES.ticket_printer.costs[0];
+    const owning = (carried: number, stored: number): GameState => ({
+      ...base,
+      tickets: carried,
+      players: { [LOCAL_PLAYER_ID]: { ...me, locker: { ...me.locker, tickets: stored } } },
+    });
+    const balance = () => container.findOne((el) => el.classList.contains('shop-balance'))!.children[1].textContent;
+    const buy = () => container.findOne((el) => el.classList.contains('shop-buy-btn'))!;
+
+    shop.open(owning(300, 950), LOCAL_PLAYER_ID);
+    expect(balance()).toBe(`Tickets: ${(1250).toLocaleString()} (300 on you, 950 in your locker)`);
+    shop.update(owning(300, 0), LOCAL_PLAYER_ID);
+    expect(balance()).toBe('Tickets: 300');
+
+    shop.update(owning(1, cost - 1), LOCAL_PLAYER_ID);
+    expect(buy().disabled).toBe(false);
+    shop.update(owning(1, cost - 2), LOCAL_PLAYER_ID);
+    expect(buy().disabled).toBe(true);
+  });
 });
 
 it.each([
@@ -314,7 +340,7 @@ it.each([
   shop.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
   const state = createInitialState();
   state.upgrades.deep_pockets = level;
-  shop.open(state);
+  shop.open(state, LOCAL_PLAYER_ID);
   const card = container.findAll((el) => el.classList.contains('shop-card'))[1];
   expect(card.textContent).toContain('Overtime Pay');
   expect(card.textContent).toContain('+20% job pay per level.');
@@ -330,7 +356,7 @@ it.each([
   shop.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
   const state = createInitialState();
   state.upgrades.sticky_fingers = level;
-  shop.open(state);
+  shop.open(state, LOCAL_PLAYER_ID);
   const cards = container.findAll((el) => el.classList.contains('shop-card'));
   expect(cards[6].findOne(el => el.classList.contains('shop-card-effect'))?.textContent).toBe(summary);
 });

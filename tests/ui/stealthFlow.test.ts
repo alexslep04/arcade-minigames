@@ -585,6 +585,17 @@ describe('clockOutConfirm (below quota, where clocking out ends the run)', () =>
     expect(clockOutConfirm([], true, fined.warnedAt, 3000).warning).toBe(ENDS_RUN);
   });
 
+  it('says when the locker holds the missing tickets, and confirms the same way', () => {
+    const hint = '200 more are in your locker. Carry them to make quota.';
+    const first = clockOutConfirm([], true, null, 1000, null, hint);
+    expect(first).toEqual({
+      warning: `Clocking out below quota ends your run. ${hint} Jobs and hidden finds still pay cash. ` +
+        'Press [E] again to clock out.',
+      warnedAt: { reason: 'endsRun', ms: 1000 },
+    });
+    expect(clockOutConfirm([], true, first.warnedAt, 2000, null, hint)).toEqual({ warning: null, warnedAt: null });
+  });
+
   it('quota met between the presses with nothing out clocks out as usual', () => {
     const { warnedAt } = clockOutConfirm([], true, null, 1000);
     expect(clockOutConfirm([], false, warnedAt, 2000)).toEqual({ warning: null, warnedAt: null });

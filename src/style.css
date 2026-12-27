@@ -413,15 +413,21 @@ body {
 }
 
 .hud-toast-container {
-  position: absolute;
+  position: fixed;
   top: 16px;
   right: 16px;
+  z-index: 100;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
   max-width: 340px;
 }
+
+/* Over every window the shift clock runs behind, and under Pause. */
+.hud-toast-container:has(.hud-toast--over-windows) { z-index: 350; }
 
 .hud-toast {
   padding: 10px 14px;
@@ -2480,6 +2486,13 @@ body {
 
 /* Your locker: carried beside stored, wide enough for a wallet and its button on one line */
 .locker-panel { width: min(94vw, 660px); }
+/* Each savings row: its name, then what is on you beside what is stored, over the columns below. */
+.locker-savings { gap: 10px; }
+.locker-savings-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 4px 10px; }
+.locker-savings-row > b { grid-column: 1 / -1; }
+.locker-side { display: grid; align-content: start; gap: 4px; }
+.locker-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.stealth-panel .locker-step { padding: 4px 10px; }
 .locker-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
 .locker-columns > .inventory-section { align-content: start; }
 

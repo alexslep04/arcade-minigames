@@ -44,6 +44,20 @@ describe('buildInventoryView', () => {
     expect(items.slice(2)).toEqual([]);
   });
 
+  it('lists stored cash and tickets under the carried ones, only when there are any', () => {
+    const state = shiftState();
+    const { locker } = state.players[LOCAL_PLAYER_ID];
+    const stored = () => rows(state).filter((r) => r.startsWith('In Your Locker'));
+    expect(stored()).toEqual([]);
+    locker.cashCents = 400;
+    expect(stored()).toEqual(['In Your Locker $4.00']);
+    locker.tickets = 1250;
+    expect(rows(state)[2]).toBe(`In Your Locker $4.00 + ${(1250).toLocaleString()} Tickets`);
+    locker.cashCents = 0;
+    locker.tickets = 1;
+    expect(stored()).toEqual(['In Your Locker 1 Ticket']);
+  });
+
   it('adds hot loot, loan debt, buffs and owned upgrades in order', () => {
     const state = shiftState();
     const player = state.players[LOCAL_PLAYER_ID];
@@ -275,6 +289,24 @@ describe('buildInventoryView', () => {
     state.players[LOCAL_PLAYER_ID].wardrobe.unlocked.push('chef_hat');
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE);
     expect(view.disguises.every(d => !d.canEquip)).toBe(true);
+  });
+});
+
+describe('HUD toasts over an open window', () => {
+  it('sit outside the HUD layer, marked, and hide with the HUD', () => {
+    vi.stubGlobal('window', { setTimeout: vi.fn(() => 1), clearTimeout: vi.fn() });
+    const { container } = createContainer();
+    const hud = new HudView();
+    hud.mount(container as unknown as HTMLElement);
+    const layer = container.children.find((el) => el.classList.contains('hud-toast-container'))!;
+    hud.showToast('plain');
+    hud.showToast('notice', 8000, { overWindows: true });
+    expect(layer.children.map((t) => t.classList.contains('hud-toast--over-windows'))).toEqual([false, true]);
+    hud.setVisible(false);
+    expect(layer.classList.contains('is-hidden')).toBe(true);
+    hud.unmount();
+    expect(container.children).toHaveLength(0);
+    vi.unstubAllGlobals();
   });
 });
 

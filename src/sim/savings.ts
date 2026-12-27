@@ -55,6 +55,15 @@ export function extraTickets(state: GameState): number {
   return Math.max(0, state.tickets - state.quota);
 }
 
+/** Below quota with enough in the locker to reach it: how many to carry. Null otherwise. */
+export function lockerQuotaHint(state: GameState, playerId: PlayerId): string | null {
+  const missing = state.quota - state.tickets;
+  if (missing <= 0 || (state.players[playerId]?.locker.tickets ?? 0) < missing) return null;
+  return missing === 1
+    ? '1 more is in your locker. Carry it to make quota.'
+    : `${missing.toLocaleString()} more are in your locker. Carry them to make quota.`;
+}
+
 /** The share of carried cash the Piggy Bank lets a player keep at shift end. */
 export function cashCarryoverRate(state: GameState): number {
   return UPGRADES.piggy_bank.carryoverRatesByLevel[state.upgrades.piggy_bank] ?? 0.5;

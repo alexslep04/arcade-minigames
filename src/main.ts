@@ -75,6 +75,7 @@ import {
 } from './sim/jobs';
 import { isCabinetOutOfOrder, isPowerOut } from './sim/power';
 import { getRouletteColor } from './sim/roulette';
+import { lockerQuotaHint } from './sim/savings';
 import { canEnterLockedRoom, hasJobPass, isAlarmActive, type LockedRoomId } from './sim/staffWing';
 import { soldOutMachines } from './sim/vending';
 import { disguiseCarryRefusal, DISGUISES, wearableDisguises } from './sim/wardrobe';
@@ -103,6 +104,7 @@ import { allJobsBonusToast, buildJobBoardView, jobBoardChanged, NEW_JOBS_TOAST, 
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
+import { savingsNotice } from './savingsNotice';
 import { busyJobTargets, JobBoardRefreshClock } from './jobBoardRefresh';
 import { SabotageActions } from './sabotageActions';
 import { ScavengeActions } from './scavengeActions';
@@ -2447,7 +2449,7 @@ async function bootstrap(): Promise<void> {
       });
       if (state.upgrades[upgradeId] > prevLevel) {
         sound.playTicketPayout();
-        upgradeShop.update(state);
+        upgradeShop.update(state, LOCAL_PLAYER_ID);
       } else {
         sound.playLose();
       }
@@ -3214,6 +3216,7 @@ async function bootstrap(): Promise<void> {
           clockOutWarnedAt,
           performance.now(),
           isContrabandTool(heldTool) ? heldTool : null,
+          lockerQuotaHint(state, LOCAL_PLAYER_ID),
         );
         // A press too soon after the warning leaves it as it was, toast included.
         if (confirm.warning && confirm.warnedAt === clockOutWarnedAt) return;
@@ -3243,7 +3246,7 @@ async function bootstrap(): Promise<void> {
         sound.playUiClick();
         setMode('shop');
         world?.exitPointerLock();
-        upgradeShop.open(state);
+        upgradeShop.open(state, LOCAL_PLAYER_ID);
       } else if (action === 'return_wallet') {
         scavengeActions.returnWallet();
       }
@@ -3680,7 +3683,10 @@ async function bootstrap(): Promise<void> {
       }
 
       const prevPhase = state.phase;
+      const secondsBefore = state.timeRemainingSeconds;
       const next = applyAction({ type: 'TICK_TIMER', deltaSeconds: dt });
+      const notice = savingsNotice(secondsBefore, next, LOCAL_PLAYER_ID);
+      if (notice) hud.showToast(notice, 8000, { overWindows: true });
 
       if (
         prevPhase === 'shift' &&

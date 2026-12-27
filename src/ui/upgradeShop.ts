@@ -1,5 +1,6 @@
 import { UPGRADES } from '../sim/config';
-import type { GameState, UpgradeId } from '../sim/types';
+import { ownedTickets } from '../sim/savings';
+import type { GameState, PlayerId, UpgradeId } from '../sim/types';
 
 const UPGRADE_ORDER: readonly UpgradeId[] = [
   'ticket_printer',
@@ -10,6 +11,16 @@ const UPGRADE_ORDER: readonly UpgradeId[] = [
   'double_trouble',
   'sticky_fingers',
 ];
+
+/** What the player owns, split once some of it is in the locker. */
+function balanceText(state: GameState, playerId: PlayerId): string {
+  const owned = ownedTickets(state, playerId);
+  const stored = owned - state.tickets;
+  const total = `Tickets: ${owned.toLocaleString()}`;
+  return stored > 0
+    ? `${total} (${state.tickets.toLocaleString()} on you, ${stored.toLocaleString()} in your locker)`
+    : total;
+}
 
 function formatOrdinal(n: number): string {
   const mod100 = n % 100;
@@ -243,20 +254,21 @@ export class UpgradeShopModal {
     this.openState = false;
   }
 
-  open(state: GameState): void {
+  open(state: GameState, playerId: PlayerId): void {
     if (!this.overlay) return;
     this.openState = true;
-    this.update(state);
+    this.update(state, playerId);
     this.overlay.classList.remove('is-hidden');
   }
 
-  update(state: GameState): void {
+  update(state: GameState, playerId: PlayerId): void {
     if (!this.overlay) return;
 
     if (this.balanceValueEl) {
-      this.balanceValueEl.textContent = `Tickets: ${state.tickets.toLocaleString()}`;
+      this.balanceValueEl.textContent = balanceText(state, playerId);
     }
 
+    const owned = ownedTickets(state, playerId);
     for (const upgradeId of UPGRADE_ORDER) {
       const refs = this.cardRefs.get(upgradeId);
       if (!refs) continue;
@@ -281,7 +293,7 @@ export class UpgradeShopModal {
       } else {
         const nextCost = cfg.costs[level];
         refs.buyButton.textContent = `Buy — ${nextCost.toLocaleString()} 🎟️`;
-        refs.buyButton.disabled = state.tickets < nextCost;
+        refs.buyButton.disabled = owned < nextCost;
       }
     }
   }

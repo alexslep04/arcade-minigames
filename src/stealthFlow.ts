@@ -627,6 +627,7 @@ export function contrabandClockOutWarning(tool: ToolId): string {
  * the next reason, or clocks out after the last. `warnedAt` is the armed warning
  * (null: none); `warning` is the toast to show instead of clocking out (null:
  * clock out). A press too soon after a warning returns that same `warnedAt`.
+ * `quotaHint` is `lockerQuotaHint`'s text, part of the warning about the run.
  */
 export function clockOutConfirm(
   equipment: readonly ToolId[],
@@ -634,6 +635,7 @@ export function clockOutConfirm(
   warnedAt: ClockOutWarnedAt | null,
   nowMs: number,
   heldContraband: ToolId | null = null,
+  quotaHint: string | null = null,
 ): { warning: string | null; warnedAt: ClockOutWarnedAt | null } {
   const reasons: ClockOutWarnedAt['reason'][] = endsRun ? ['endsRun'] : [
     ...(equipment.length > 0 ? ['equipment' as const] : []),
@@ -648,8 +650,8 @@ export function clockOutConfirm(
   const armed: ClockOutWarnedAt = tooSoon ? warnedAt : { reason, ms: nowMs };
   if (reason === 'endsRun') {
     return {
-      warning: 'Clocking out below quota ends your run. Jobs and hidden finds still pay cash. ' +
-        'Press [E] again to clock out.',
+      warning: `Clocking out below quota ends your run. ${quotaHint ? `${quotaHint} ` : ''}` +
+        'Jobs and hidden finds still pay cash. Press [E] again to clock out.',
       warnedAt: armed,
     };
   }

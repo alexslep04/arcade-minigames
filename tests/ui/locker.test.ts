@@ -66,7 +66,7 @@ describe('buildLockerView', () => {
   });
 
   it('is empty with nothing carried and nothing stored', () => {
-    expect(buildLockerView(empty(), playerId)).toEqual({ carrying: [], stored: [], storedToolNote: null, empty: true });
+    expect(buildLockerView(empty(), playerId)).toMatchObject({ carrying: [], stored: [], storedToolNote: null, empty: true });
   });
 
   it('says that a stored tool still counts as not returned', () => {
@@ -189,6 +189,96 @@ describe('the locker in V3C2: keys, disguises and the Skimmer', () => {
   });
 });
 
+interface Piles { cash?: number; tickets?: number; fakes?: number }
+
+/** A first shift (quota 500) with nothing but these piles carried and stored. */
+function holding(carried: Piles, stored: Piles = {}): GameState {
+  const base = empty();
+  const me = base.players[playerId];
+  return {
+    ...base,
+    quota: 500,
+    tickets: carried.tickets ?? 0,
+    players: {
+      [playerId]: {
+        ...me,
+        cashCents: carried.cash ?? 0,
+        pockets: { ...me.pockets, counterfeits: carried.fakes ?? 0 },
+        locker: {
+          ...me.locker, cashCents: stored.cash ?? 0, tickets: stored.tickets ?? 0, counterfeits: stored.fakes ?? 0,
+        },
+      },
+    },
+  };
+}
+
+describe('the savings rows', () => {
+  const row = (state: GameState, kind: 'cash' | 'tickets' | 'counterfeits') =>
+    buildLockerView(state, playerId).savings.find((r) => r.kind === kind)!;
+
+  it('always lists cash and tickets, and counterfeits when either side has any', () => {
+    const kinds = (state: GameState) => buildLockerView(state, playerId).savings.map((r) => r.kind);
+    expect(kinds(holding({}))).toEqual(['cash', 'tickets']);
+    expect(kinds(holding({ fakes: 1 }))).toEqual(['cash', 'tickets', 'counterfeits']);
+    expect(kinds(holding({}, { fakes: 1 }))).toEqual(['cash', 'tickets', 'counterfeits']);
+  });
+
+  it('offers $1, $5 and all of the cash each way, disabling more than there is', () => {
+    expect(row(holding({ cash: 350 }, { cash: 1050 }), 'cash')).toEqual({
+      kind: 'cash',
+      label: 'Cash',
+      carried: '$3.50',
+      stored: '$10.50',
+      store: [
+        { label: '$1', item: { kind: 'cash', cents: 100 } },
+        { label: '$5', item: null },
+        { label: 'All', item: { kind: 'cash', cents: 350 } },
+      ],
+      take: [
+        { label: '$1', item: { kind: 'cash', cents: 100 } },
+        { label: '$5', item: { kind: 'cash', cents: 500 } },
+        { label: 'All', item: { kind: 'cash', cents: 1050 } },
+      ],
+      note: null,
+    });
+    expect(row(holding({}), 'cash').store.map((b) => b.item)).toEqual([null, null, null]);
+  });
+
+  it('offers 50, 250, all and the extra tickets, naming the real quota', () => {
+    const tickets = row(holding({ tickets: 700 }, { tickets: 50 }), 'tickets');
+    expect([tickets.carried, tickets.stored]).toEqual(['700', '50']);
+    expect(tickets.store).toEqual([
+      { label: '50', item: { kind: 'tickets', count: 50 } },
+      { label: '250', item: { kind: 'tickets', count: 250 } },
+      { label: 'All', item: { kind: 'tickets', count: 700 } },
+      { label: 'Store extra tickets', item: { kind: 'tickets', count: 200 } },
+    ]);
+    expect(tickets.take.map((b) => b.item)).toEqual([
+      { kind: 'tickets', count: 50 }, null, { kind: 'tickets', count: 50 },
+    ]);
+    expect(tickets.note).toBe('Keeps the 500 you need for quota on you.');
+    const later = row({ ...holding({ tickets: 700 }), quota: 1250 }, 'tickets');
+    expect(later.note).toBe(`Keeps the ${(1250).toLocaleString()} you need for quota on you.`);
+    expect(later.store[3]).toEqual({ label: 'Store extra tickets', item: null });
+  });
+
+  it('offers 100, 500 and all of the counterfeits', () => {
+    const fakes = row(holding({ fakes: 600 }), 'counterfeits');
+    expect(fakes.store.map((b) => b.label)).toEqual(['100', '500', 'All']);
+    expect(fakes.store.map((b) => b.item)).toEqual(
+      [100, 500, 600].map((count) => ({ kind: 'counterfeits', count })));
+    expect(fakes.take.map((b) => b.item)).toEqual([null, null, null]);
+  });
+
+  it('is not empty while savings are carried or stored', () => {
+    expect(buildLockerView(holding({}), playerId).empty).toBe(true);
+    for (const piles of [{ cash: 50 }, { tickets: 1 }, { fakes: 1 }]) {
+      expect(buildLockerView(holding({}, piles), playerId).empty).toBe(false);
+      expect(buildLockerView(holding(piles), playerId).empty).toBe(false);
+    }
+  });
+});
+
 describe('LockerModal', () => {
   const restore: (() => void)[] = [];
   afterEach(() => { restore.splice(0).forEach((fn) => fn()); });
@@ -211,16 +301,19 @@ describe('LockerModal', () => {
     const close = vi.fn();
     const modal = new LockerModal();
     modal.mount(container as unknown as HTMLElement, buildLockerView(state, playerId), move, close);
-    const buttons = () => container.findAll((el) => el.tagName === 'BUTTON');
+    // The savings buttons are always there: these are the item columns' and Close.
+    const savings = () => container.findAll((el) => el.classList.contains('locker-step'));
+    const buttons = () => container.findAll((el) => el.tagName === 'BUTTON' && !el.classList.contains('locker-step'));
+    const step = (label: string) => savings().find((b) => b.attributes['aria-label'] === label)!;
     const column = (heading: string) => container.findOne((el) =>
       el.classList.contains('inventory-section') && el.children[0].textContent === heading)!;
-    return { container, doc, modal, move, close, buttons, column, state: () => state };
+    return { container, doc, modal, move, close, buttons, savings, step, column, state: () => state };
   }
 
   it('lists Carrying and In Your Locker, stays open after a move, and closes once on Esc', () => {
     const { container, modal, move, close, buttons, column } = mount();
     expect(container.findAll((el) => el.tagName === 'H3').map((el) => el.textContent))
-      .toEqual(['Carrying', 'In Your Locker']);
+      .toEqual(['Cash and Tickets', 'Carrying', 'In Your Locker']);
     expect(column('In Your Locker').textContent).not.toContain('Mop');
     const panel = container.findOne((el) => el.classList.contains('stealth-panel'));
 
@@ -298,6 +391,65 @@ describe('LockerModal', () => {
     expect(buttons().map((b) => b.textContent)).toEqual(['Close (Esc)']);
   });
 
+  it('Store extra tickets keeps the quota on you', () => {
+    const { container, step, move, state } = mount(holding({ tickets: 700 }));
+    expect(container.textContent).toContain('Keeps the 500 you need for quota on you.');
+    step('Store extra tickets').click();
+    expect(move).toHaveBeenCalledExactlyOnceWith('store', { kind: 'tickets', count: 200 });
+    expect([state().tickets, state().players[playerId].locker.tickets]).toEqual([500, 200]);
+    expect(step('Store extra tickets').disabled).toBe(true);
+  });
+
+  it('stores and takes cash, tickets and counterfeits, with what is too much disabled', () => {
+    const { step, move, state } = mount(holding({ cash: 350, fakes: 600 }, { tickets: 260 }));
+    expect(step('Store $5 — Cash').disabled).toBe(true);
+    step('Store $5 — Cash').click();
+    expect(move).not.toHaveBeenCalled();
+    step('Store $1 — Cash').click();
+    step('Take 250 — Tickets').click();
+    step('Store All — Counterfeit Tickets').click();
+    const { cashCents, pockets, locker } = state().players[playerId];
+    expect([cashCents, locker.cashCents]).toEqual([250, 100]);
+    expect([state().tickets, locker.tickets]).toEqual([250, 10]);
+    expect([pockets.counterfeits, locker.counterfeits]).toEqual([0, 600]);
+  });
+
+  it('puts the savings above the columns and never calls a locker with savings empty', () => {
+    const { container, column } = mount(holding({}, { cash: 400 }));
+    expect(container.findAll((el) => el.tagName === 'H3').map((el) => el.textContent))
+      .toEqual(['Cash and Tickets', 'Carrying', 'In Your Locker']);
+    expect(container.textContent).not.toContain('your locker is empty');
+    expect(column('In Your Locker').textContent).toBe('In Your LockerNothing else');
+    expect(column('Carrying').textContent).toBe('CarryingNothing');
+  });
+
+  it('keeps focus on the pressed step, then on the nearest one in its row that works', () => {
+    const { doc, step } = mount(holding({ cash: 250, tickets: 700 }));
+    const press = (label: string) => { step(label).focus(); step(label).click(); };
+    const focused = () => (doc.activeElement as unknown as { attributes: Record<string, string> }).attributes['aria-label'];
+    press('Store $1 — Cash');
+    expect(focused()).toBe('Store $1 — Cash');
+    press('Store $1 — Cash');
+    // 50 cents left: only All still stores.
+    expect(focused()).toBe('Store All — Cash');
+    press('Store All — Cash');
+    expect(focused()).toBe('Take $1 — Cash');
+    press('Take All — Cash');
+    expect(focused()).toBe('Store All — Cash');
+    press('Store extra tickets');
+    expect(focused()).toBe('Store All — Tickets');
+  });
+
+  it('keeps focus on an item there is more than one of', () => {
+    const start = stocked();
+    const { doc, buttons, step } = mount({ ...start, tickets: 60 });
+    step('Store 50 — Tickets').click();
+    const plushie = () => buttons().find((b) => b.attributes['aria-label']?.startsWith('Store Claw Plushie'))!;
+    plushie().focus();
+    plushie().click();
+    expect(doc.activeElement).toBe(plushie());
+  });
+
   it('a forced close moves nothing', () => {
     const { container } = createContainer();
     const modal = new LockerModal();
@@ -306,7 +458,7 @@ describe('LockerModal', () => {
     const state = stocked();
     modal.mount(container as unknown as HTMLElement, buildLockerView(state, playerId), move,
       () => session.finish(null));
-    const button = container.findAll((el) => el.tagName === 'BUTTON')[0];
+    const button = container.findAll((el) => el.tagName === 'BUTTON' && !el.disabled)[0];
     session.forfeit();
     button.click();
     expect(container.children).toHaveLength(0);

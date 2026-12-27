@@ -127,6 +127,13 @@ export function buildInventoryView(
     { label: 'Cash', value: cash(player.cashCents) },
     { label: 'Tickets', value: `${state.tickets.toLocaleString()} / Quota ${state.quota.toLocaleString()}` },
   ];
+  const stored = [
+    ...(player.locker.cashCents > 0 ? [cash(player.locker.cashCents)] : []),
+    ...(player.locker.tickets > 0
+      ? [`${player.locker.tickets.toLocaleString()} ${player.locker.tickets === 1 ? 'Ticket' : 'Tickets'}`]
+      : []),
+  ];
+  if (stored.length > 0) items.push({ label: 'In Your Locker', value: stored.join(' + ') });
   const hasHotLoot = crime.stolenCashCents + crime.stolenTickets > 0;
   if (hasHotLoot) {
     items.push({

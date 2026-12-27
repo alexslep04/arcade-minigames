@@ -236,7 +236,7 @@ export class HudView {
       eventsRow,
     );
 
-    // Top-right: Transient toast area
+    // Top-right: Transient toast area, its own layer so a notice can rise above an open window
     const toastContainer = doc.createElement('div');
     toastContainer.className = 'hud-toast-container';
 
@@ -251,8 +251,8 @@ export class HudView {
     const hint = doc.createElement('div');
     hint.className = 'hud-hint is-hidden';
 
-    root.append(topLeft, topCenter, toastContainer, crosshair, prompt, hint, toolbar);
-    container.appendChild(root);
+    root.append(topLeft, topCenter, crosshair, prompt, hint, toolbar);
+    container.append(root, toastContainer);
 
     this.root = root;
     this.toolbarEl = toolbar;
@@ -501,12 +501,13 @@ export class HudView {
     }
   }
 
-  showToast(message: string, durationMs = 4000): void {
+  /** `overWindows` keeps the toast in sight above an open window, not behind it. */
+  showToast(message: string, durationMs = 4000, { overWindows = false } = {}): void {
     if (!this.toastContainerEl) return;
 
     const doc = this.toastContainerEl.ownerDocument;
     const toast = doc.createElement('div');
-    toast.className = 'hud-toast';
+    toast.className = overWindows ? 'hud-toast hud-toast--over-windows' : 'hud-toast';
     toast.textContent = message;
     this.toastContainerEl.appendChild(toast);
 
@@ -556,6 +557,7 @@ export class HudView {
   setVisible(visible: boolean): void {
     if (!this.root) return;
     this.root.classList.toggle('is-hidden', !visible);
+    this.toastContainerEl?.classList.toggle('is-hidden', !visible);
   }
 
   unmount(): void {
@@ -584,6 +586,7 @@ export class HudView {
     this.lastJobsSignature = null;
     this.eventsRowEl = null;
     this.lastEventsSignature = null;
+    this.toastContainerEl?.remove();
     this.toastContainerEl = null;
     this.crosshairEl = null;
     this.promptEl = null;

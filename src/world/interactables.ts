@@ -33,6 +33,7 @@ import {
   type ItemJobType,
 } from '../sim/equipment';
 import { isCabinetOutOfOrder, isPowerOut } from '../sim/power';
+import { lockerQuotaHint } from '../sim/savings';
 import { stockroomRefusal } from '../sim/staffWing';
 import { isVendingSoldOut } from '../sim/vending';
 import { jammedClawPrompt } from '../stealthFlow';
@@ -1351,9 +1352,10 @@ export class InteractableManager {
         actionable: true,
       };
     }
+    const quotaHint = lockerQuotaHint(state, playerId);
     return {
       id,
-      prompt: '[E] Clock Out — Ends Your Run',
+      prompt: `[E] Clock Out — Ends Your Run${quotaHint ? ` · ${quotaHint}` : ''}`,
       actionable: true,
     };
   }
