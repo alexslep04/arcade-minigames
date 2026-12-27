@@ -129,9 +129,9 @@ describe('StaffWingActions', () => {
   it('right against the prop is in reach, however far from its stand', () => {
     const spots: [WingHoldId, XZ][] = [
       ['evidence_locker', { x: 14.88, z: -22.6 }],
-      ['stockroom_disguise_crate', { x: -19.2, z: -28.4 }],
-      ['stockroom_ticket_crate', { x: -19.9, z: -28.4 }],
-      ['office_desk_drawer', { x: -23.8, z: -27.7 }],
+      ['stockroom_disguise_crate', { x: -19.2, z: -29.4 }],
+      ['stockroom_ticket_crate', { x: -19.9, z: -29.4 }],
+      ['office_desk_drawer', { x: -23.8, z: -28.7 }],
     ];
     for (const [id, at] of spots) {
       // Started there, and drifted there from the stand.

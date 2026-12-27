@@ -18,7 +18,7 @@ import { DT, NO_JOBS, gap, standAt, workerArcade } from './workerArcade';
 const LONG = 90_000;
 const OUTSIDE = { x: 0, z: -21 };
 /** In the corridor, so that a walk takes a few seconds and not half a minute. */
-const CORRIDOR = { x: -23.5, z: -24.5 };
+const CORRIDOR = { x: -23.5, z: -25 };
 const WORK_S = 30;
 
 const physicsWorlds: PhysicsWorld[] = [];
@@ -121,7 +121,7 @@ describe('the player in the way of a priority repair (V4F)', () => {
 
   it('a player in the corridor: he waits 3 s, then goes round them and works at the stand itself', async () => {
     const t = await electrical();
-    for (const z of [-24.5, -24.2, -24.8]) {
+    for (const z of [-25, -24.7, -25.3]) {
       t.workers.getAgents().forEach((w, i) => standAt(w, { x: CORRIDOR.x + i * 2, z: CORRIDOR.z }));
       Object.assign(t.player, { x: -26, z });
       t.done.length = 0;
@@ -149,7 +149,7 @@ describe('the player in the way of a priority repair (V4F)', () => {
       for (const [dx, dz] of [[0, 0], [0.2, 0.2], [-0.25, -0.2]]) {
         const label = `${name} ${dx}, ${dz}`;
         t.workers.getAgents().forEach((w, i) => standAt(w, { x: CORRIDOR.x + i * 2, z: CORRIDOR.z }));
-        Object.assign(t.player, { x: -28.5 + dx, z: -25.6 + dz });
+        Object.assign(t.player, { x: -28.5 + dx, z: -26.6 + dz });
         t.done.length = 0;
         t.cut[name]();
         const walk = t.until(() => t.repairer(id)?.mode === 'working', 25, () => {
@@ -241,7 +241,7 @@ describe('both repairs with a guard searching the room (V4F)', () => {
   it('nobody free: the repairs wait, and are done once a worker is', async () => {
     const t = await electrical();
     t.workers.getAgents().forEach((w, i) => standAt(w, { x: CORRIDOR.x + i * 2, z: CORRIDOR.z }));
-    for (const { id } of t.workers.getAgents()) t.workers.startReport(id, { x: -19.5, z: -24.5 });
+    for (const { id } of t.workers.getAgents()) t.workers.startReport(id, { x: -19.5, z: -25 });
     t.cut.power();
     t.cut.cameras();
     for (let i = 0; i < 5 / DT; i++) t.step();
@@ -258,7 +258,7 @@ describe('a player held in the dark, his guard by him (V4F)', () => {
   const spots = DOOR_SPECS.filter(({ id }) => ['employee_door', 'staff_wing_door', ELECTRICAL_DOOR_ID].includes(id))
     .map(({ id, doorway }): [string, { x: number; z: number }] => [id, doorway]);
   const { stand } = ELECTRICAL_MAIN_PANEL;
-  spots.push(['the stand', stand], ['beside the stand', { x: stand.x + 0.5, z: stand.z }], ['the corridor', { x: -21.5, z: -24.5 }]);
+  spots.push(['the stand', stand], ['beside the stand', { x: stand.x + 0.5, z: stand.z }], ['the corridor', { x: -21.5, z: -25 }]);
 
   it('from their seats, wherever the two stand: the repair ends within a minute, and with it the hold', async () => {
     const t = await electrical({ guard: true });

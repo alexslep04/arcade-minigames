@@ -20,7 +20,6 @@ import {
   EVIDENCE_LOCKER,
   SECURITY_DESK_SEAT,
   SECURITY_DOOR_INSIDE,
-  SECURITY_MONITOR_COUNT,
 } from '../../src/world/securityRoom';
 import {
   ELECTRICAL_CAMERA_MOUNT,
@@ -203,12 +202,11 @@ describe('the electrical room (V4F)', () => {
     expect(inside).toBeGreaterThan(100);
   }, LONG);
 
-  it('a 9th monitor above the grid shows the electrical feed, on a backing 1.15 to 2.75 m up', () => {
-    expect(SECURITY_MONITOR_COUNT).toBe(9);
+  it('the 9th monitor, in the row above the grid, shows the electrical feed, on a backing 1.15 to 2.75 m up', () => {
     const screens = SECURITY_CAMERAS.map((_, i) => arcade.scene.getObjectByName(`security_monitor_${i}`) as THREE.Mesh);
-    expect(arcade.scene.getObjectByName('security_monitor_9')).toBeUndefined();
+    expect(arcade.scene.getObjectByName(`security_monitor_${SECURITY_CAMERAS.length}`)).toBeUndefined();
     const at = screens[8].getWorldPosition(new THREE.Vector3());
-    expect([at.x, at.y, at.z].map((v) => +v.toFixed(6))).toEqual([16.758, 2.45, -20]);
+    expect([at.x, at.y, at.z].map((v) => +v.toFixed(6))).toEqual([16.758, 2.45, -20.39]);
     const boxOf = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
     for (let i = 0; i < 8; i++) expect(boxOf(screens[i]).intersectsBox(boxOf(screens[8])), `${i}`).toBe(false);
 
@@ -229,8 +227,8 @@ describe('the electrical room (V4F)', () => {
       render: (_: THREE.Object3D, camera: THREE.Camera) => { shown.push([target.current, camera]); },
     };
     const monitors = new SecurityMonitors(screens, SECURITY_CAMERAS);
-    for (let i = 0; i < 9; i++) monitors.update(renderer as never, arcade.scene, true, true);
-    expect(shown).toHaveLength(9);
+    for (let i = 0; i < SECURITY_CAMERAS.length; i++) monitors.update(renderer as never, arcade.scene, true, true);
+    expect(shown).toHaveLength(SECURITY_CAMERAS.length);
     expect((screens[8].material as THREE.MeshBasicMaterial).map).toBe(shown[8][0]!.texture);
     const { x, y, z } = ELECTRICAL_CAMERA_MOUNT;
     expect(shown[8][1].position.toArray()).toEqual([x, y, z]);
@@ -330,7 +328,7 @@ describe('sendMonitorTo in the real arcade (V4F)', () => {
   it('stands the monitoring guard up and sends him to search the electrical room, alarm or not', async () => {
     const { guards, guard, opened, step, search } = await guardArcade({ x: 11.4, z: -17.5 });
     const { id, searchPoints } = { id: guard.id, searchPoints: areaSpec('electrical_room').searchPoints };
-    const spot = { x: -28.5, z: -27.5 };
+    const spot = { x: -28.5, z: -28.5 };
     const until = (done: () => boolean, seconds: number) => {
       for (let t = 0; t < seconds && !done(); t += DT) step(HIDDEN, false);
       expect(done()).toBe(true);
@@ -344,7 +342,7 @@ describe('sendMonitorTo in the real arcade (V4F)', () => {
     until(() => guards.isMonitoring(), 60);
 
     // An alarm leaves him at the desk; the cut sends him.
-    guards.raiseAlarm({ x: -22.9, z: -27.5 });
+    guards.raiseAlarm({ x: -22.9, z: -28.5 });
     expect(guard.mode).toBe('monitoring');
     opened.length = 0;
     expect(guards.sendMonitorTo(spot)).toBe(id);
@@ -374,9 +372,9 @@ describe('sendMonitorTo in the real arcade (V4F)', () => {
     const { guards, guard, step } = await guardArcade({ x: 11.4, z: -17.5 });
     guards.setSecurityDesk(SECURITY_DESK_SEAT);
     for (let t = 0; t < 90 && !guards.isMonitoring(); t += DT) step(HIDDEN, false);
-    guards.sendMonitorTo({ x: -28.5, z: -27.5 });
+    guards.sendMonitorTo({ x: -28.5, z: -28.5 });
     step(HIDDEN, false);
-    guards.raiseAlarm({ x: -22.9, z: -27.5 });
+    guards.raiseAlarm({ x: -22.9, z: -28.5 });
     expect(guard.lastKnownPlayerPos).toEqual(areaSpec('manager_office').searchPoints[0]);
 
     // Only a guard at the monitors goes: a pursuer keeps after the player.
@@ -384,7 +382,7 @@ describe('sendMonitorTo in the real arcade (V4F)', () => {
     expect(guards.isMonitoring()).toBe(true);
     step(new THREE.Vector3(16.6, EYE_M, -19.3), true);
     expect(guard.mode).toBe('pursuing');
-    expect(guards.sendMonitorTo({ x: -28.5, z: -27.5 })).toBeNull();
+    expect(guards.sendMonitorTo({ x: -28.5, z: -28.5 })).toBeNull();
     expect(guard.mode).toBe('pursuing');
   }, LONG);
 });

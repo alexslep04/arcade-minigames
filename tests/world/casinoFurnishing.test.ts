@@ -121,7 +121,7 @@ describe('casino furnishing', () => {
 
   it('signs hang on the east and north walls, flush, one per suit', () => {
     expect(CASINO_SUIT_SIGNS).toEqual([
-      { suit: '♠', x: 28.97, y: 3.3, z: -13.0, rotY: -Math.PI / 2 },
+      { suit: '♠', x: 28.97, y: 3.3, z: -14.7, rotY: -Math.PI / 2 },
       { suit: '♥', x: 28.97, y: 3.3, z: 10.5, rotY: -Math.PI / 2 },
       { suit: '♦', x: 20.0, y: 3.3, z: -16.97, rotY: 0 },
       { suit: '♣', x: 25.5, y: 3.3, z: -16.97, rotY: 0 },

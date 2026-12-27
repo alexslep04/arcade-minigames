@@ -15,7 +15,7 @@ export const SPILL_SPOTS: readonly { x: number; z: number; area: SpillArea }[] =
   { x: -3.0, z: 25.4, area: 'restrooms' },
   { x: -10.2, z: 18.6, area: 'snack' },
   { x: -0.4, z: 17.4, area: 'snack' },
-  { x: 31.2, z: -0.5, area: 'restrooms' },
+  { x: 31.2, z: -10.5, area: 'restrooms' },
 ];
 
 /** What a glass stands on: the lounge coffee table, an end of the bar counter, or a booth table. */

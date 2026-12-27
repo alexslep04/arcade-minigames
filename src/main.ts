@@ -75,7 +75,7 @@ import {
 import { isCabinetOutOfOrder, isPowerOut } from './sim/power';
 import { getRouletteColor } from './sim/roulette';
 import { lockerQuotaHint } from './sim/savings';
-import { canEnterLockedRoom, hasJobPass, isAlarmActive, type LockedRoomId } from './sim/staffWing';
+import { isAlarmActive } from './sim/staffWing';
 import { soldOutMachines } from './sim/vending';
 import { disguiseCarryRefusal, DISGUISES, wearableDisguises } from './sim/wardrobe';
 import { createCabinetStatusSelector } from './world/cabinetStatus';
@@ -164,11 +164,7 @@ import {
   pickpocketTargetEmpty,
   guardLiftOutcome,
   SEEN_SUFFIX,
-  lockedRoomTrespass,
-  INTRUDER_ALERT_TOAST,
-  lockedDoorAlarm,
   alarmNotice,
-  DOOR_ALARM_TOAST,
   type PickpocketTarget,
   shakedownBannerText,
   shakedownResultLine,
@@ -191,7 +187,6 @@ import { OutageResponse } from './outageResponse';
 import {
   HELD_IN_THE_DARK_OBJECTIVE,
   HELD_IN_THE_DARK_TOAST,
-  JobPassGrace,
   POWER_OUT_TOAST,
   escortStartPhase,
   guardSightRange,
@@ -269,7 +264,9 @@ import { tvFeed } from './world/tvContent';
 import { buildLoungeSlides, type LoungeSlide } from './world/loungeTvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
-import { isKeycardDoorId, keycardDoorUnlocked, lockedRoomAt, unlockedKeycardDoors } from './world/lockedRooms';
+import { isKeycardDoorId, keycardDoorUnlocked, unlockedKeycardDoors } from './world/lockedRooms';
+import { LOCKED_ROOM_ALARM_TOASTS, LockedRoomWatch } from './lockedRoomWatch';
+import { HALL_CAMERA_ID } from './world/securityCameras';
 import { SECURITY_DESK_SEAT } from './world/securityRoom';
 
 type LoungeMode = 'money_wheel' | 'casino_war' | 'plinko' | 'three_card_monte' | 'scratch_off';
@@ -1444,7 +1441,7 @@ async function bootstrap(): Promise<void> {
   };
 
   /** V4 E4: the outfit is marked wanted, the siren sounds and every guard who can comes running. */
-  const raiseTrespassAlarm = (eye: Vector3, toast = INTRUDER_ALERT_TOAST): void => {
+  const raiseTrespassAlarm = (eye: Vector3, toast: string): void => {
     // Before the dispatch, which turns it on.
     const notice = alarmNotice(alarmActive(), toast);
     applyAction({ type: 'TRESPASS_ALARM', playerId: LOCAL_PLAYER_ID });
@@ -1454,39 +1451,25 @@ async function bootstrap(): Promise<void> {
     hud.showToast(notice, 4000);
   };
 
-  /** The locked room the player stood in last frame; tracked every frame. */
-  let wasLockedRoom: LockedRoomId | null = null;
-  const passGrace = new JobPassGrace();
+  const lockedRoomWatch = new LockedRoomWatch();
 
-  /**
-   * V4 E4: stepping into a locked room he may not enter (ruling R21), or being seen in one
-   * without a job pass, sounds the alarm. A pass that ends in there lasts until he is out.
-   * `live`: guards run this frame (a shift, in a live mode).
-   */
+  /** Every frame. `live`: guards run this frame (a shift, in a live mode). */
   const checkLockedRooms = (live: boolean): void => {
     if (!world) return;
-    const room = lockedRoomAt(world.getPlayerPosition());
-    // Every frame, so that it knows of any way out.
-    const hasPass = passGrace.step(room, room !== null && hasJobPass(state, LOCAL_PLAYER_ID, room));
-    // Just out of a shakedown without a game: whoever steps in now is dealt with once that is over.
-    if (guards?.catchesHeld()) return;
-    const wasRoom = wasLockedRoom;
-    wasLockedRoom = room;
-    if (!live || !room) return;
-    const eye = world.getCamera().position.clone();
-    const escorted = escort !== null;
-    const canEnter = hasPass || canEnterLockedRoom(state, LOCAL_PLAYER_ID, room);
-    if (lockedDoorAlarm({ wasRoom, room, canEnter, escorted })) {
-      raiseTrespassAlarm(eye, DOOR_ALARM_TOAST);
-    } else if (lockedRoomTrespass({
-      room,
-      hasPass,
+    const eye = world.getCamera().position;
+    const alarm = lockedRoomWatch.step({
+      state,
+      playerId: LOCAL_PLAYER_ID,
+      player: world.getPlayerPosition(),
+      live,
+      catchesHeld: guards?.catchesHeld() ?? false,
+      escorted: escort !== null,
       alarmActive: alarmActive(),
-      escorted,
+      camerasLive: world.areSecurityCamerasWatching(),
+      hallCameraSees: () => world!.securityCamerasSee(eye, HALL_CAMERA_ID),
       securitySees: () => securitySees(eye),
-    })) {
-      raiseTrespassAlarm(eye);
-    }
+    });
+    if (alarm) raiseTrespassAlarm(eye.clone(), LOCKED_ROOM_ALARM_TOASTS[alarm]);
   };
 
   /**
@@ -1528,7 +1511,7 @@ async function bootstrap(): Promise<void> {
   const resetGuards = (): void => {
     guards?.reset(state.shift, { tail: state.players[LOCAL_PLAYER_ID]?.penalty.activeThisShift ?? false });
     cameraClock.reset();
-    passGrace.reset();
+    lockedRoomWatch.reset();
     outage?.reset();
   };
 

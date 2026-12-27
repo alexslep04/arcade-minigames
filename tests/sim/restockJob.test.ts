@@ -129,7 +129,7 @@ describe('Restock the Prize Counter (V4E)', () => {
 
   it('the casino spill spot can host a clean_spill job', () => {
     expect(SPILL_SPOT_COUNT).toBe(9);
-    expect(SPILL_SPOTS[8]).toEqual({ x: 31.2, z: -0.5, area: 'restrooms' });
+    expect(SPILL_SPOTS[8]).toEqual({ x: 31.2, z: -10.5, area: 'restrooms' });
     const drawn = new Set<number>();
     for (let seed = 1; seed <= 500; seed++) {
       for (const j of generateShiftJobs(seeded(seed * 7919), SLOTS, [])) {

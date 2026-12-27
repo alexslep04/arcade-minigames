@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { RESTROOM_AREAS } from './areas';
+import { WING_CORRIDOR_MID_Z, WING_ROOMS_MID_Z } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, RESTROOM_ANNEX_HEIGHT } from './stallLayout';
+import { VAULT_LOBBY_BOUNDS } from './vaultLayout';
 
 /** What every PointLight becomes in an outage, in its own slot, so no light is added or removed. */
 export const EMERGENCY_LIGHT_COLOR = 0xff2a1f;
@@ -17,8 +19,8 @@ const PANEL_GAP_M = 0.005;
 const ARCADE_CEILING_Y = 5.0;
 /** Panels where no light of its own hangs: the staff wing's corridor and the manager's office. */
 export const EXTRA_EMERGENCY_PANELS = [
-  { x: -24.0, z: -24.5 },
-  { x: -23.95, z: -27.5 },
+  { x: -24.0, z: WING_CORRIDOR_MID_Z },
+  { x: -23.95, z: WING_ROOMS_MID_Z },
 ] as const;
 
 /** Marks a material that an outage never dims: something on backup power, or a sign that must stay readable. */
@@ -26,11 +28,12 @@ export function keepLit(material: THREE.Material): void {
   material.userData.keepLit = true;
 }
 
-/** The ceiling of the room at a point: a restroom annex, a room behind the north wall, or the arcade itself. */
+/** The ceiling of the room at a point: a restroom annex, a room behind the north wall, the vault's lobby, or the arcade itself. */
 export function emergencyCeilingY({ x, z }: { x: number; z: number }): number {
-  if (z < NORTH_WALL_BACK_Z) return NORTH_ANNEX_HEIGHT;
-  const inRestroom = RESTROOM_AREAS.some((r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ);
-  return inRestroom ? RESTROOM_ANNEX_HEIGHT : ARCADE_CEILING_Y;
+  const inside = (r: { minX: number; maxX: number; minZ: number; maxZ: number }) =>
+    x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
+  if (z < NORTH_WALL_BACK_Z || inside(VAULT_LOBBY_BOUNDS)) return NORTH_ANNEX_HEIGHT;
+  return RESTROOM_AREAS.some(inside) ? RESTROOM_ANNEX_HEIGHT : ARCADE_CEILING_Y;
 }
 
 /**

@@ -3,6 +3,7 @@ import type { XZ } from './crowd';
 import type { Rect, SearchPoint } from './doorRegistry';
 import type { ElectricalPanelId, OuterDoorId, WingPropId } from './interactables';
 import type { NorthAnnexBounds } from './northAnnex';
+import { NORTH_WALL_BACK_Z } from './stallLayout';
 
 /**
  * Where everything in the staff wing is (V4E, pure data): a corridor behind the
@@ -14,7 +15,7 @@ import type { NorthAnnexBounds } from './northAnnex';
 export const STAFF_WING_BOUNDS = {
   minX: -30.66,
   maxX: -17.5,
-  minZ: -29.3,
+  minZ: -30.3,
   maxZ: -23.0,
   doorXMin: -20.25,
   doorXMax: -18.75,
@@ -22,7 +23,7 @@ export const STAFF_WING_BOUNDS = {
 } as const satisfies NorthAnnexBounds;
 
 /** The wall between the corridor and the rooms, and the two between the rooms. */
-export const WING_CORRIDOR_WALL = { minZ: -25.7, maxZ: -25.5 } as const;
+export const WING_CORRIDOR_WALL = { minZ: -26.7, maxZ: -26.5 } as const;
 export const WING_ROOM_WALLS = [{ minX: -26.3, maxX: -26.1 }, { minX: -21.8, maxX: -21.6 }] as const;
 
 /** The corridor is walled off here, just past its door: a leaf standing open there would trap whoever was behind it. */
@@ -37,6 +38,13 @@ const room = (minX: number, maxX: number): Rect =>
 export const ELECTRICAL_ROOM_BOUNDS: Rect = room(STAFF_WING_BOUNDS.minX, WING_ROOM_WALLS[0].minX);
 export const MANAGER_OFFICE_BOUNDS: Rect = room(WING_ROOM_WALLS[0].maxX, WING_ROOM_WALLS[1].minX);
 export const PRIZE_STOCKROOM_BOUNDS: Rect = room(WING_ROOM_WALLS[1].maxX, STAFF_WING_BOUNDS.maxX);
+
+/** The middle of the corridor's 3 m of clear floor, and the middle of the rooms' floor. */
+export const WING_CORRIDOR_MID_Z = (NORTH_WALL_BACK_Z + WING_CORRIDOR_WALL.maxZ) / 2;
+export const WING_ROOMS_MID_Z = (STAFF_WING_BOUNDS.minZ + WING_CORRIDOR_WALL.minZ) / 2;
+
+/** The z that far in front of the rooms' back wall, to the millimetre. */
+const fromBack = (metres: number): number => Math.round((STAFF_WING_BOUNDS.minZ + metres) * 1000) / 1000;
 
 /** A room's door off the corridor. */
 export interface WingDoor {
@@ -53,7 +61,7 @@ export const WING_ROOM_DOORS: readonly WingDoor[] = [
   { id: 'stockroom_door', centreX: -19.5, hinge: 'east', sign: 'STOCKROOM' },
 ];
 /** The room doorways' width with the frame, their height, and the frames' room-side face. */
-export const WING_ROOM_DOORWAY = { width: 1.5, height: 2.4, roomZ: -25.72 } as const;
+export const WING_ROOM_DOORWAY = { width: 1.5, height: 2.4, roomZ: WING_CORRIDOR_WALL.minZ - 0.02 } as const;
 
 /** A thing at (x, z), `w` along X by `d` along Z, from `y` up to `y + h`, and where someone stands to use it. */
 export interface WingSpot {
@@ -85,75 +93,84 @@ export type ElectricalPanelSpot = WingSpot & { id: ElectricalPanelId };
 
 /** The manager's desk, his chair behind it. The drawer is in its South face, towards the door. */
 export const OFFICE_DESK: WingSpot = {
-  id: 'office_desk', x: -25.0, z: -28.1, w: 1.6, d: 0.7, h: 0.76, y: 0,
-  stand: { x: -25.0, z: -27.0, yaw: Math.PI },
+  id: 'office_desk', x: -25.0, z: fromBack(1.2), w: 1.6, d: 0.7, h: 0.76, y: 0,
+  stand: { x: -25.0, z: fromBack(2.3), yaw: Math.PI },
 };
 export const OFFICE_DESK_DRAWER: WingPropSpot = {
-  id: 'office_desk_drawer', x: -25.0, z: -27.77, w: 0.7, d: 0.04, h: 0.22, y: 0.48,
-  stand: { x: -25.0, z: -27.0, yaw: Math.PI },
+  id: 'office_desk_drawer', x: -25.0, z: fromBack(1.53), w: 0.7, d: 0.04, h: 0.22, y: 0.48,
+  stand: { x: -25.0, z: fromBack(2.3), yaw: Math.PI },
 };
 /**
  * With the cabinet it fills the strip behind the desk: nobody fits there, out of every guard's reach.
  * `x`, `z` is its middle, 0.5 m square.
  */
-export const OFFICE_CHAIR = { x: -25.35, z: -28.95 } as const;
+export const OFFICE_CHAIR = { x: -25.35, z: fromBack(0.35) } as const;
 export const OFFICE_CABINET: Omit<WingSpot, 'stand'> = {
-  id: 'office_cabinet', x: -24.625, z: -29.0, w: 0.85, d: 0.6, h: 1.3, y: 0,
+  id: 'office_cabinet', x: -24.625, z: fromBack(0.3), w: 0.85, d: 0.6, h: 1.3, y: 0,
 };
 export const OFFICE_SAFE: WingPropSpot = {
-  id: 'office_safe', x: -22.15, z: -28.95, w: 0.6, d: 0.6, h: 0.9, y: 0,
-  stand: { x: -22.15, z: -27.8, yaw: Math.PI },
+  id: 'office_safe', x: -22.15, z: fromBack(0.35), w: 0.6, d: 0.6, h: 0.9, y: 0,
+  stand: { x: -22.15, z: fromBack(1.5), yaw: Math.PI },
 };
 
 /** The stockroom: shelves along the back wall, the two crates before them, and the prize boxes by the West wall. */
 export const STOCKROOM_SHELVES: WingSpot = {
-  id: 'stockroom_shelves', x: -19.55, z: -29.05, w: 3.7, d: 0.5, h: 2.2, y: 0,
-  stand: { x: -19.55, z: -28.0, yaw: Math.PI },
+  id: 'stockroom_shelves', x: -19.55, z: fromBack(0.25), w: 3.7, d: 0.5, h: 2.2, y: 0,
+  stand: { x: -19.55, z: fromBack(1.3), yaw: Math.PI },
 };
 export const STOCKROOM_TICKET_CRATE: WingPropSpot = {
-  id: 'stockroom_ticket_crate', x: -20.9, z: -28.45, w: 0.7, d: 0.6, h: 0.6, y: 0,
-  // 0.1 m closer than the disguise crate's: the boxes' corner leaves a body no room at z -27.6.
-  stand: { x: -20.9, z: -27.7, yaw: Math.PI },
+  id: 'stockroom_ticket_crate', x: -20.9, z: fromBack(0.85), w: 0.7, d: 0.6, h: 0.6, y: 0,
+  // 0.1 m closer than the disguise crate's: the boxes' corner leaves a body no room there.
+  stand: { x: -20.9, z: fromBack(1.6), yaw: Math.PI },
 };
 export const STOCKROOM_DISGUISE_CRATE: WingPropSpot = {
-  id: 'stockroom_disguise_crate', x: -18.3, z: -28.45, w: 0.7, d: 0.6, h: 0.6, y: 0,
-  stand: { x: -18.3, z: -27.6, yaw: Math.PI },
+  id: 'stockroom_disguise_crate', x: -18.3, z: fromBack(0.85), w: 0.7, d: 0.6, h: 0.6, y: 0,
+  stand: { x: -18.3, z: fromBack(1.7), yaw: Math.PI },
 };
 export const STOCKROOM_BOXES: WingPropSpot = {
-  id: 'stockroom_boxes', x: -21.2, z: -26.9, w: 0.6, d: 0.8, h: 0.9, y: 0,
-  stand: { x: -20.5, z: -27.0, yaw: -Math.PI / 2 },
+  id: 'stockroom_boxes', x: -21.2, z: fromBack(2.4), w: 0.6, d: 0.8, h: 0.9, y: 0,
+  stand: { x: -20.5, z: fromBack(2.3), yaw: -Math.PI / 2 },
 };
 
 /** On the electrical room's back wall. */
 export const ELECTRICAL_MAIN_PANEL: ElectricalPanelSpot = {
-  id: 'electrical_main_panel', x: -29.6, z: -29.15, w: 1.0, d: 0.3, h: 1.6, y: 0.6,
-  stand: { x: -29.6, z: -28.2, yaw: Math.PI },
+  id: 'electrical_main_panel', x: -29.6, z: fromBack(0.15), w: 1.0, d: 0.3, h: 1.6, y: 0.6,
+  stand: { x: -29.6, z: fromBack(1.1), yaw: Math.PI },
 };
 export const ELECTRICAL_CAMERA_PANEL: ElectricalPanelSpot = {
-  id: 'electrical_camera_panel', x: -27.6, z: -29.175, w: 0.8, d: 0.25, h: 1.2, y: 0.9,
-  stand: { x: -27.6, z: -28.2, yaw: Math.PI },
+  id: 'electrical_camera_panel', x: -27.6, z: fromBack(0.125), w: 0.8, d: 0.25, h: 1.2, y: 0.9,
+  stand: { x: -27.6, z: fromBack(1.1), yaw: Math.PI },
 };
 /**
  * Where the electrical room's camera hangs: on the partition, just past the tip of the open door's
  * leaf, so that nobody at either panel is hidden behind it.
  */
-export const ELECTRICAL_CAMERA_MOUNT = { x: -26.65, y: 2.9, z: -27.1, yaw: -2.2, pitch: -0.66 } as const;
+export const ELECTRICAL_CAMERA_MOUNT = { x: -26.65, y: 2.9, z: fromBack(2.2), yaw: -2.2, pitch: -0.66 } as const;
 
+/**
+ * Where the hallway's camera hangs (V5C): as near its West end as the housing behind the lens fits,
+ * in the middle, looking East. The pitch keeps even a jumping player by the first door in its cone.
+ */
+export const HALL_CAMERA_MOUNT =
+  { x: STAFF_WING_BOUNDS.minX + 0.38, y: 2.9, z: WING_CORRIDOR_MID_Z, yaw: Math.PI / 2, pitch: -0.43 } as const;
+
+/** Just inside the rooms, near enough to their wall to reach over it to the corridor's far side. */
+const LIGHTS_Z = WING_CORRIDOR_WALL.minZ - 0.7;
 /** The wing's lights, a glowing ceiling panel over each. */
 export const WING_LIGHTS = [
-  { name: 'staff_wing_light_east', x: -21.0, y: 2.9, z: -26.4, distance: 8 },
-  { name: 'staff_wing_light_west', x: -28.4, y: 2.9, z: -26.9, distance: 7 },
+  { name: 'staff_wing_light_east', x: -21.0, y: 2.9, z: LIGHTS_Z, distance: 8 },
+  { name: 'staff_wing_light_west', x: -28.4, y: 2.9, z: LIGHTS_Z, distance: 7 },
 ] as const;
 
 /** Guard nav nodes 63-69: before the wing's door, three along the corridor, then one in each room. */
 export const WING_GUARD_NODES: readonly { x: number; z: number }[] = [
   { x: -19.5, z: -21.2 },
-  { x: -19.5, z: -24.5 },
-  { x: -22.9, z: -24.5 },
-  { x: -28.5, z: -24.5 },
-  { x: -19.5, z: -27.5 },
-  { x: -22.9, z: -27.5 },
-  { x: -28.5, z: -27.5 },
+  { x: -19.5, z: WING_CORRIDOR_MID_Z },
+  { x: -22.9, z: WING_CORRIDOR_MID_Z },
+  { x: -28.5, z: WING_CORRIDOR_MID_Z },
+  { x: -19.5, z: WING_ROOMS_MID_Z },
+  { x: -22.9, z: WING_ROOMS_MID_Z },
+  { x: -28.5, z: WING_ROOMS_MID_Z },
 ];
 /** Links between them, by index. The first also joins the arcade's north-west aisle node. */
 export const WING_GUARD_EDGES: readonly (readonly [number, number])[] = [[0, 1], [1, 2], [2, 3], [1, 4], [2, 5], [3, 6]];

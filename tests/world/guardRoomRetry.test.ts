@@ -13,7 +13,7 @@ describe('a player seen where no guard can walk, while the door of the room swin
   let arcade: Awaited<ReturnType<typeof guardArcade>>;
   beforeAll(async () => { arcade = await guardArcade({ x: 0, z: 0 }); });
   const state = createInitialState(() => 0.5);
-  const OUTSIDE = { x: -22.9, z: -24.5 };
+  const OUTSIDE = { x: -22.9, z: -25.0 };
   const settle = (seconds: number) => {
     for (let i = 0; i < seconds / DT; i++) arcade.world.update(DT, state);
   };

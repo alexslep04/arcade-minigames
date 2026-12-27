@@ -1,14 +1,18 @@
 import * as THREE from 'three';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { JOB_PASSES, LOCKED_ROOMS, type LockedRoomId } from '../../src/sim/staffWing';
 import type { GameState } from '../../src/sim/types';
+import { LockedRoomWatch, type LockedRoomFrame } from '../../src/lockedRoomWatch';
 import { lockedDoorAlarm } from '../../src/stealthFlow';
 import { DOOR_SPECS, areaSpec, doorSpec } from '../../src/world/doorRegistry';
 import { KEYCARD_DOOR_LOCKED_PROMPT } from '../../src/world/interactables';
 import {
+  HALL_WATCHED_ROOMS,
+  HallCameraWatch,
   KEYCARD_DOORS,
+  hallCameraTrespass,
   isKeycardDoorId,
   keycardDoorUnlocked,
   lockedRoomAt,
@@ -32,8 +36,8 @@ const BOUNDS: Record<LockedRoomId, { minX: number; maxX: number; minZ: number; m
 /** Outside each door, in its doorway's hold zone but clear of the leaf's sweep. */
 const WAIT: Record<KeycardDoorId, Point> = {
   security_door: { x: 12, z: -17.5 },
-  office_door: { x: -22.9, z: -24.7 },
-  electrical_door: { x: -28.5, z: -24.7 },
+  office_door: { x: -22.9, z: -25.7 },
+  electrical_door: { x: -28.5, z: -25.7 },
 };
 
 const shift = (): GameState => dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
@@ -51,6 +55,109 @@ const spotsIn = (room: LockedRoomId): Point[] => {
     { x: b.minX + 0.3, z: b.maxZ - 0.3 }, { x: b.maxX - 0.3, z: b.maxZ - 0.3 },
   ];
 };
+
+describe('the hallway camera and the rooms it watches (V5C)', () => {
+  const entry = {
+    wasRoom: null, room: 'manager_office' as LockedRoomId | null,
+    seenAtDoor: true, hasPass: false, escorted: false, alarmActive: false,
+  };
+  const keyed = () => withKeys(shift(), [1]);
+  /** Walks these points, one a frame, with a keycard unless told; the alarm of each frame. */
+  const alarmsOn = (path: readonly Point[], frame: (i: number) => Partial<LockedRoomFrame> = () => ({}), state = keyed()) => {
+    const watch = new LockedRoomWatch();
+    return path.map((player, i) => watch.step({
+      state, playerId: P, player, live: true, catchesHeld: false, escorted: false, alarmActive: false,
+      camerasLive: true, hallCameraSees: () => true, securitySees: () => false, ...frame(i),
+    }));
+  };
+  /** The frames the alarm sounds on. */
+  const walk = (path: readonly Point[], hallCameraSees: () => boolean) =>
+    alarmsOn(path, () => ({ hallCameraSees })).flatMap((alarm, i) => (alarm ? [i] : []));
+  const HALL = { x: -22.9, z: -26.4 };
+  const DOORWAY = { x: -22.9, z: -26.6 };
+  const OFFICE = { x: -22.9, z: -26.8 };
+
+  it('sounds when a keycard holder is seen going in', () => {
+    expect(HALL_WATCHED_ROOMS).toEqual(['manager_office', 'electrical_room']);
+    // The keycard is no part of the question.
+    for (const room of HALL_WATCHED_ROOMS) expect(hallCameraTrespass({ ...entry, room }), room).toBe(true);
+    // On the frame he is inside, by way of the doorway or straight past it; then no more.
+    expect(walk([HALL, DOORWAY, DOORWAY, OFFICE, OFFICE], () => true)).toEqual([3]);
+    expect(walk([HALL, OFFICE, OFFICE], () => true)).toEqual([1]);
+  });
+
+  it('is silent with a job pass, in an escort, unseen, or for the stockroom', () => {
+    for (const no of [{ hasPass: true }, { escorted: true }, { seenAtDoor: false }, { alarmActive: true },
+      { room: null }, { room: 'security_room' as const }, { wasRoom: 'manager_office' as const }]) {
+      expect(hallCameraTrespass({ ...entry, ...no }), JSON.stringify(no)).toBe(false);
+    }
+    expect(walk([HALL, DOORWAY, OFFICE], () => false)).toEqual([]);
+    expect(walk([{ x: -19.5, z: -26.4 }, { x: -19.5, z: -26.6 }, { x: -19.5, z: -27 }], () => true)).toEqual([]);
+    // Along the hallway and into a doorway, and out again.
+    expect(walk([{ x: -19.5, z: -25 }, HALL, DOORWAY, HALL, { x: -28.5, z: -25 }], () => true)).toEqual([]);
+  });
+
+  it('goes by the last frame on the hallway floor, and only for the entry that follows it', () => {
+    // Seen farther back, but not at the end; and the other way round.
+    for (const [looks, alarms] of [[[true, false], []], [[false, true], [2]]] as const) {
+      const sees = vi.fn(() => false);
+      for (const look of looks) sees.mockReturnValueOnce(look);
+      expect(walk([HALL, HALL, OFFICE], sees)).toEqual(alarms);
+    }
+    // In, back as far as the doorway, and in again: he was never back in the hallway.
+    expect(walk([HALL, OFFICE, DOORWAY, OFFICE], () => true)).toEqual([1]);
+    // Seen, then moved far away (a new shift).
+    const watch = new HallCameraWatch();
+    watch.step(HALL, true, () => true);
+    watch.step(FAR, true, () => true);
+    expect(watch.takeSeen()).toBe(false);
+  });
+
+  it('with the cameras down or nobody at the monitors, waiting in the doorway forgets what it saw', () => {
+    const path = [HALL, DOORWAY, DOORWAY, DOORWAY, OFFICE];
+    expect(alarmsOn(path)).toEqual([null, null, null, null, 'intruder']);
+    // Down for one frame of the wait, or on the frame he goes in.
+    for (const down of [2, 4]) expect(alarmsOn(path, (i) => ({ camerasLive: i !== down })), `${down}`).toEqual(path.map(() => null));
+    const sees = vi.fn(() => true);
+    new HallCameraWatch().step(HALL, false, sees);
+    expect(sees).not.toHaveBeenCalled();
+  });
+
+  it('an entry while a shakedown holds the catches is dealt with once that is over', () => {
+    const path = [HALL, DOORWAY, OFFICE, OFFICE, OFFICE, OFFICE];
+    const held = (i: number) => ({ catchesHeld: i >= 1 && i <= 3 });
+    expect(alarmsOn(path, held)).toEqual([null, null, null, null, 'intruder', null]);
+    expect(alarmsOn(path, held, shift())).toEqual([null, null, null, null, 'door', null]);
+    expect(alarmsOn(path, (i) => ({ ...held(i), hallCameraSees: () => false }))).toEqual(path.map(() => null));
+  });
+
+  it('an escort through a watched door sounds nothing, nor once it ends in there; guards still see him then', () => {
+    const path = [HALL, DOORWAY, OFFICE, OFFICE, OFFICE];
+    for (const state of [keyed(), shift()]) {
+      expect(alarmsOn(path, () => ({ escorted: true, securitySees: () => true }), state)).toEqual(path.map(() => null));
+      expect(alarmsOn(path, (i) => ({ escorted: i < 3 }), state)).toEqual(path.map(() => null));
+      expect(alarmsOn(path, (i) => ({ escorted: i < 3, securitySees: () => true }), state)[3]).toBe('intruder');
+    }
+  });
+
+  it('looks once a frame, and only in the hallway within 2 m of a watched door', () => {
+    const sees = vi.fn(() => true);
+    const looks = (p: Point) => {
+      sees.mockClear();
+      new HallCameraWatch().step(p, true, sees);
+      return sees.mock.calls.length;
+    };
+    for (const x of [-22.9, -28.5]) {
+      expect(looks({ x, z: -25 })).toBe(1);
+      expect(looks({ x: x + 1.9, z: -26.4 })).toBe(1);
+      expect(looks({ x: x + 2.1, z: -26.4 })).toBe(0);
+      expect(looks({ x, z: -24.5 })).toBe(0);
+      expect(looks({ x, z: -26.6 })).toBe(0);
+      expect(looks({ x, z: -27.5 })).toBe(0);
+    }
+    for (const p of [{ x: -19.5, z: -26.2 }, FAR]) expect(looks(p)).toBe(0);
+  });
+});
 
 describe('keycard doors (V4E)', () => {
   const passes = { ...JOB_PASSES };
@@ -186,7 +293,7 @@ describe('keycard doors (V4E)', () => {
         const door = doors.get(id);
         const { doorway } = doorSpec(id)!;
         // Just inside, where the leaf swings.
-        const swept = id === 'security_door' ? { x: 13.9, z: doorway.z } : { x: doorway.x, z: -26.4 };
+        const swept = id === 'security_door' ? { x: 13.9, z: doorway.z } : { x: doorway.x, z: -27.4 };
         expect(door.inSweep(swept), id).toBe(true);
         const none: ReadonlySet<KeycardDoorId> = new Set();
         for (const who of ['player', 'guard'] as const) {

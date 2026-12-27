@@ -284,9 +284,9 @@ describe('the lighting controller (V4F)', () => {
 
   it('the ceiling follows the room', () => {
     expect(emergencyCeilingY({ x: -9.5, z: -15 })).toBe(5);
-    expect(emergencyCeilingY({ x: 32.5, z: -2.2 })).toBe(3.8);
+    expect(emergencyCeilingY({ x: 32.5, z: -12.2 })).toBe(3.8);
     expect(emergencyCeilingY({ x: -1, z: 26.55 })).toBe(3.8);
-    expect(emergencyCeilingY({ x: -24, z: -24.5 })).toBe(3.2);
+    expect(emergencyCeilingY({ x: -24, z: -25.0 })).toBe(3.2);
   });
 
   it('warming up compiles the hidden panels for the screen and for the feeds, and changes nothing else', () => {

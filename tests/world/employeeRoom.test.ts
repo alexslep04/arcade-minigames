@@ -1,19 +1,23 @@
+/// <reference types="vite/client" />
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { STAFF_AREAS } from '../../src/reporters';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { followAreas } from '../../src/world/doorRegistry';
 import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
 import { isDoorInteractableId, isOuterDoorId, type InteractableId } from '../../src/world/interactables';
+import { OUTAGE_NEON_SCALE } from '../../src/world/lighting';
+import { LOUNGE_SLIDE_SECONDS, type LoungeSlide } from '../../src/world/loungeTvContent';
 import { MAINTENANCE_ROOM_BOUNDS } from '../../src/world/maintenanceCloset';
 import { createCustomerNavigationGraph, createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
 import { STAFF_WING_BOUNDS } from '../../src/world/staffWingLayout';
-import { buildArcade, realPhysics } from './buildArcade';
-import { createMock2dDocument } from './mock2d';
+import { buildArcade, buildWorld, realPhysics } from './buildArcade';
+import { createMock2dDocument, type Mock2dContext } from './mock2d';
 
 const ROOMS = [
   { id: 'closet_door', label: 'Maintenance Door', b: MAINTENANCE_ROOM_BOUNDS },
-  { id: 'employee_door', label: 'Employee Room Door', b: EMPLOYEE_ROOM_BOUNDS },
+  { id: 'employee_door', label: 'Break Room Door', b: EMPLOYEE_ROOM_BOUNDS },
 ] as const;
 const doorX = (b: { doorXMin: number; doorXMax: number }) => (b.doorXMin + b.doorXMax) / 2;
 const FAR = { x: 0, z: 0 };
@@ -361,9 +365,173 @@ describe('employee room (V3C)', () => {
     expect(board.getCenter(new THREE.Vector3()).z).toBeCloseTo(table.z, 6);
   }));
 
-  it('the middle is open: 5.8 m by 3.2 m of clear floor', () => withArcade(({ staticBoxes, doors }) => {
+  it('the middle is open: 5.8 m by 3.2 m of clear floor, but for the front of the couch', () => withArcade(({ scene, staticBoxes, doors }) => {
     const own = staticBoxes[doors.get('employee_door').collider.id - 1];
-    expect(staticBoxes.filter(s => s !== own && s.y + s.hy > 0 && s.y - s.hy < 1.8 &&
-      s.x + s.hx > -16.35 && s.x - s.hx < -10.45 && s.z + s.hz > -28.0 && s.z - s.hz < -24.0)).toEqual([]);
+    const inside = staticBoxes.filter(s => s !== own && s.y + s.hy > 0 && s.y - s.hy < 1.8 &&
+      s.x + s.hx > -16.35 && s.x - s.hx < -10.45 && s.z + s.hz > -28.0 && s.z - s.hz < -24.0);
+    // V5C: only the couch's own parts, in the corner between the doorway and the East wall.
+    const couch = new THREE.Box3().setFromObject(scene.getObjectByName('employee_room_couch')!).expandByScalar(1e-6);
+    const other = inside.filter(s => !couch.containsBox(new THREE.Box3(
+      new THREE.Vector3(s.x - s.hx, s.y - s.hy, s.z - s.hz), new THREE.Vector3(s.x + s.hx, s.y + s.hy, s.z + s.hz))));
+    expect(other).toEqual([]);
+    expect(couch.min.x).toBeGreaterThan(-11.5);
+    expect(couch.min.z).toBeGreaterThan(-24.4);
   }));
+});
+
+describe('the Break Room (V5C)', () => {
+  const b = EMPLOYEE_ROOM_BOUNDS;
+  const boxOf = (scene: THREE.Scene, name: string) => {
+    const object = scene.getObjectByName(name);
+    expect(object, name).toBeDefined();
+    return new THREE.Box3().setFromObject(object!);
+  };
+
+  it('the sign over its door reads BREAK ROOM', () => withArcade(({ scene }) => {
+    const signs: string[] = [];
+    scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || Math.hypot(o.position.x - doorX(b), o.position.y - 3, o.position.z - b.maxZ) > 0.1) return;
+      const canvas = (o.material as THREE.MeshBasicMaterial).map?.image as { getContext(id: '2d'): Mock2dContext } | undefined;
+      for (const [text] of canvas?.getContext('2d').fillText.mock.calls ?? []) signs.push(text);
+    });
+    expect(signs).toEqual(['BREAK ROOM']);
+  }));
+
+  it('no text in the game says employee room, employees or staff room', () => {
+    const banned = /\bemployees?['\u2019]? room\b|\bemployees\b|\bstaff room\b/i;
+    const files = Object.entries(import.meta.glob<string>(['../../src/**/*.ts', '../../index.html'],
+      { query: '?raw', import: 'default', eager: true }));
+    expect(files.length).toBeGreaterThan(100);
+    const found = files.flatMap(([file, code]) => code
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('\n')
+      .map((line) => line.replace(/(^|[^:])\/\/.*/, '$1'))
+      .filter((line) => banned.test(line))
+      .map((line) => `${file}: ${line.trim()}`));
+    expect(found).toEqual([]);
+  });
+
+  it('a solid two-seat couch faces the TV on the back wall, and neither is anything to use', () =>
+    withArcade(({ scene, interactables, staticBoxes }) => {
+      const couch = boxOf(scene, 'employee_room_couch');
+      const tv = boxOf(scene, 'employee_room_tv');
+      const [couchAt, tvAt] = [couch, tv].map((box) => box.getCenter(new THREE.Vector3()));
+      const width = couch.max.x - couch.min.x;
+      expect(width).toBeGreaterThan(1.4);
+      expect(width).toBeLessThan(2);
+      // In the room, its back to the front wall with no way in behind it or beside it.
+      expect(couch.max.z).toBeCloseTo(-23.5, 6);
+      expect(couch.min.x).toBeGreaterThan(b.doorXMax);
+      expect(couch.max.x).toBeLessThanOrEqual(b.maxX);
+      expect(b.maxX - couch.max.x).toBeLessThan(0.3);
+      // The TV: on the back wall straight across from it, clear of the lockers and over every head-high step.
+      expect(tvAt.x).toBeCloseTo(couchAt.x, 6);
+      expect(tv.min.z - b.minZ).toBeGreaterThanOrEqual(0);
+      expect(tv.min.z - b.minZ).toBeLessThan(0.02);
+      expect(tv.max.z - tv.min.z).toBeLessThan(0.1);
+      expect(tv.min.x).toBeGreaterThan(-11.5);
+      expect(tv.max.x).toBeLessThan(b.maxX);
+      expect(tv.min.y).toBeGreaterThan(1.6);
+      expect(tv.max.y).toBeLessThan(3.1);
+      const screen = scene.getObjectByName('employee_room_tv_screen')!;
+      expect(screen.getWorldDirection(new THREE.Vector3()).z).toBeCloseTo(1);
+      const seated = new THREE.Vector3(couchAt.x, 1.2, couchAt.z);
+      const picture = screen.getWorldPosition(new THREE.Vector3());
+      expect(interactables.hasLineOfSight(seated, picture)).toBe(true);
+      // Something stops a body all along the couch's front.
+      for (let x = couch.min.x + 0.05; x < couch.max.x; x += 0.1) {
+        expect(staticBoxes.some(s => Math.abs(s.x - x) <= s.hx && s.z - s.hz <= couch.min.z + 0.05 && s.z + s.hz > couch.min.z &&
+          s.y - s.hy <= 0.01 && s.y + s.hy > 0.35), `${x}`).toBe(true);
+      }
+      for (const name of ['employee_room_couch', 'employee_room_tv']) {
+        scene.getObjectByName(name)!.traverse(o => expect(o.userData.interactableId, name).toBeUndefined());
+      }
+      expect(interactables.update(aim(new THREE.Vector3(couchAt.x, 1.65, -25.2), couchAt), shift(), P)).toBeNull();
+    }));
+
+  it('the player and a guard walk to the locker, the bench, the table, the couch, the TV and the bathroom door', () =>
+    withArcade(async ({ staticBoxes, interactables, doors }) => {
+      const inside = { x: doorX(b), z: -24.6 };
+      const stops = {
+        locker: { x: doorX(b), z: -27.7 }, 'bathroom door': { x: -15.3, z: -27.9 }, bench: { x: -16.0, z: -26.0 },
+        table: { x: -10.8, z: -26.0 }, couch: { x: -10.6, z: -24.75 }, 'the corner by the couch': { x: -10.05, z: -24.9 },
+        'under the TV': { x: -10.6, z: -28.2 },
+      };
+      const { physics, setDoorCollider } = await realPhysics(staticBoxes);
+      try {
+        setDoorCollider(doors.get('employee_door'), false);
+        const walk = (from: { x: number; z: number }, to: { x: number; z: number }) => {
+          physics.setPlayerPosition(from.x, 0, from.z);
+          for (let i = 0; i < 200; i++) {
+            const p = physics.getPlayerPosition();
+            const left = Math.hypot(to.x - p.x, to.z - p.z);
+            if (left < 0.01) return 0;
+            const k = Math.min(0.05, left) / left;
+            physics.movePlayer(new THREE.Vector3((to.x - p.x) * k, 0, (to.z - p.z) * k));
+          }
+          const p = physics.getPlayerPosition();
+          return Math.hypot(to.x - p.x, to.z - p.z);
+        };
+        for (const [name, at] of Object.entries(stops)) {
+          expect(walk(inside, at), `to the ${name}`).toBeLessThan(0.05);
+          expect(walk(at, inside), `back from the ${name}`).toBeLessThan(0.05);
+          expect(interactables.canWalk(inside, at), `a guard to the ${name}`).toBe(true);
+        }
+        for (const point of followAreas().find(({ id }) => id === 'employee_room')!.points) {
+          expect(interactables.canWalk(inside, point, isGuardOpenableDoor), `${point.x}, ${point.z}`).toBe(true);
+        }
+      } finally {
+        physics.dispose();
+      }
+    }));
+
+  it('from his search points a guard sees a player anywhere on the floor or up on the couch', () => withArcade((arcade) => {
+    const { interactables, world, scene, staticBoxes } = arcade;
+    world.toggleDoor('employee_door');
+    settle(arcade);
+    const { points } = followAreas().find(({ id }) => id === 'employee_room')!;
+    const couch = boxOf(scene, 'employee_room_couch');
+    const seen = (x: number, y: number, z: number) => points.some((p) =>
+      interactables.hasLineOfSight(new THREE.Vector3(p.x, 1.65, p.z), new THREE.Vector3(x, y, z)));
+    const unseen: string[] = [];
+    for (let x = b.minX + 0.35; x < b.maxX - 0.3; x += 0.3) {
+      for (let z = b.minZ + 0.35; z < -23.8; z += 0.3) {
+        const inSolid = staticBoxes.some(s => s.y + s.hy > 0.1 && s.y - s.hy < 1.8 &&
+          Math.abs(s.x - x) < s.hx + 0.3 && Math.abs(s.z - z) < s.hz + 0.3);
+        if (!inSolid && !seen(x, 1.65, z)) unseen.push(`${x.toFixed(2)}, ${z.toFixed(2)}`);
+      }
+    }
+    for (let x = couch.min.x; x <= couch.max.x + 0.01; x += 0.2) {
+      for (const [z, feet] of [[-24.1, 0.45], [-23.85, 0.85]]) if (!seen(x, feet + 1.65, z)) unseen.push(`on the couch ${x.toFixed(2)}, ${z}`);
+    }
+    expect(unseen).toEqual([]);
+  }));
+
+  it("the TV shows the lounge TV's own picture, and goes dark with it in a power cut", async () => {
+    const mock = createMock2dDocument();
+    try {
+      const { world, scene } = await buildWorld();
+      const [lounge, breakRoom] = ['lounge_tv_screen', 'employee_room_tv_screen']
+        .map((name) => scene.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>);
+      // One material and one canvas for both: drawn once a slide.
+      expect(breakRoom.material).toBe(lounge.material);
+      const map = breakRoom.material.map!;
+      const slides: LoungeSlide[] = [{ kind: 'league' }, { kind: 'ad' }];
+      world.updateLoungeTv(0.1, slides);
+      const { version } = map;
+      for (let i = 0; i < 20; i++) world.updateLoungeTv(0.1, slides);
+      expect(map.version).toBe(version);
+      world.updateLoungeTv(LOUNGE_SLIDE_SECONDS, slides);
+      expect(map.version).toBe(version + 1);
+
+      const lit = breakRoom.material.color.clone();
+      world.setPowerOut(true);
+      expect(breakRoom.material.color.r).toBeCloseTo(lit.r * OUTAGE_NEON_SCALE, 6);
+      world.setPowerOut(false);
+      expect(breakRoom.material.color.equals(lit)).toBe(true);
+    } finally {
+      mock.restore();
+      vi.unstubAllGlobals();
+    }
+  });
 });

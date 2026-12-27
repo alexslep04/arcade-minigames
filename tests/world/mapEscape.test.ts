@@ -7,6 +7,7 @@ import { NORTH_ANNEX_HEIGHT } from '../../src/world/northAnnex';
 import type { PhysicsWorld } from '../../src/world/physics';
 import { ArcadeWorld } from '../../src/world/scene';
 import { STOCKROOM_BOXES } from '../../src/world/staffWingLayout';
+import { VAULT_LOBBY_BOUNDS, VAULT_LOBBY_DOOR_HEIGHT } from '../../src/world/vaultLayout';
 import { buildArcade, realPhysics } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -32,6 +33,10 @@ describe('nobody jumps out of the map (V4E)', () => {
       mock.restore();
     }
     ({ physics } = await realPhysics(arcade.staticBoxes));
+    // The vault's lobby has no door to shut: its open doorway is closed off here, in the wall's own thickness.
+    const { minX, doorZMin, doorZMax } = VAULT_LOBBY_BOUNDS;
+    physics.addStaticBox(minX + 0.17, VAULT_LOBBY_DOOR_HEIGHT / 2, (doorZMin + doorZMax) / 2,
+      0.17, VAULT_LOBBY_DOOR_HEIGHT / 2, (doorZMax - doorZMin) / 2);
     player = Object.assign(Object.create(ArcadeWorld.prototype), {
       physics, keys, keyBindings: DEFAULT_KEY_BINDINGS, yaw: 0, pitch: 0, camera: new THREE.PerspectiveCamera(),
       grounded: true, verticalVelocity: 0, stamina: { value: 1, exhausted: false }, desiredDelta: new THREE.Vector3(),
@@ -113,6 +118,7 @@ describe('nobody jumps out of the map (V4E)', () => {
   it.each([
     ['employee_room', 'before the first locker', -13.975, 0, -27.7], ['employee_room', 'before the last locker', -11.725, 0, -27.7],
     ['employee_room', 'on the bench', -16.6, 0.48, -26.0], ['employee_room', 'on the table', -10.03, 0.75, -26.0],
+    ['employee_room', 'on the couch', -10.59, 0.45, -24.1], ['employee_room', 'on the back of the couch', -10.59, 0.85, -23.85],
     ['employee_restroom', 'on the sink', -12.425, 0.86, -30.05], ['employee_restroom', 'on the toilet', -12.65, 0.9, -31.88],
     ['employee_restroom', 'beside the stall', -13.4, 0, -30.75],
   ] as const)('%s: not from %s, whichever way he jumps', (id, _from, x, y, z) => {
@@ -129,14 +135,14 @@ describe('nobody jumps out of the map (V4E)', () => {
   it('nobody is stuck on or behind the manager\'s desk: from anywhere over it he gets back to the floor', () => {
     const b = room('manager_office').bounds[0];
     for (let x = b.minX + 0.36; x < -24; x += 0.2) {
-      for (let z = b.minZ + 0.36; z < -27.6; z += 0.15) {
+      for (let z = b.minZ + 0.36; z < -28.6; z += 0.15) {
         put({ x, y: 1.35, z });
         player.grounded = false;
         for (let i = 0; i < 60; i++) step(0);
         // South over the desk, jumping.
         let p = physics.getPlayerPosition();
-        for (let i = 0; i < 120 && !(p.y < 0.01 && p.z > -27.75); i++) p = step(Math.PI, 'KeyW', 'Space');
-        expect(p.z, `${x.toFixed(2)}, ${z.toFixed(2)}`).toBeGreaterThan(-27.75);
+        for (let i = 0; i < 120 && !(p.y < 0.01 && p.z > -28.75); i++) p = step(Math.PI, 'KeyW', 'Space');
+        expect(p.z, `${x.toFixed(2)}, ${z.toFixed(2)}`).toBeGreaterThan(-28.75);
         expect(within('manager_office', p)).toBe(true);
       }
     }
@@ -156,8 +162,8 @@ describe('nobody jumps out of the map (V4E)', () => {
       }
     }
     // Nothing new for the rays: straight up from the floor there is no occluder at the ceiling.
-    const from = new THREE.Vector3(-19.5, 1.6, -26.8);
-    expect(arcade.interactables.hasLineOfSight(from, new THREE.Vector3(-19.5, 4.5, -26.8))).toBe(true);
+    const from = new THREE.Vector3(-19.5, 1.6, -27.8);
+    expect(arcade.interactables.hasLineOfSight(from, new THREE.Vector3(-19.5, 4.5, -27.8))).toBe(true);
   });
 
   it('a head bumped on the ceiling comes straight down again', () => {

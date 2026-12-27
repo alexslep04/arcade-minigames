@@ -2,20 +2,26 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { workTargetFor } from '../../src/cabinetActions';
 import { JobActions } from '../../src/jobActions';
-import { JobPassGrace, witnessRanges } from '../../src/outageRules';
+import { witnessRanges } from '../../src/outageRules';
 import { OutageResponse, POWER_REPAIR_ID } from '../../src/outageResponse';
 import { SabotageActions, type SabotageId } from '../../src/sabotageActions';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { isPowerOut } from '../../src/sim/power';
-import { canEnterLockedRoom, hasJobPass, type LockedRoomId } from '../../src/sim/staffWing';
+import { canEnterLockedRoom, hasJobPass } from '../../src/sim/staffWing';
 import type { Action, GameState, ToolId } from '../../src/sim/types';
-import { DOOR_ALARM_TOAST, INTRUDER_ALERT_TOAST, lockedDoorAlarm, lockedRoomTrespass } from '../../src/stealthFlow';
+import { LOCKED_ROOM_ALARM_TOASTS, LockedRoomWatch } from '../../src/lockedRoomWatch';
+import { DOOR_ALARM_TOAST, INTRUDER_ALERT_TOAST } from '../../src/stealthFlow';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
 import type { XZ } from '../../src/world/crowd';
 import { followAreas } from '../../src/world/doorRegistry';
 import type { InteractableHit } from '../../src/world/interactables';
-import { keycardDoorUnlocked, lockedRoomAt, unlockedKeycardDoors } from '../../src/world/lockedRooms';
+import {
+  keycardDoorUnlocked,
+  lockedRoomAt,
+  unlockedKeycardDoors,
+} from '../../src/world/lockedRooms';
+import { HALL_CAMERA_ID } from '../../src/world/securityCameras';
 import { People } from '../../src/world/people';
 import type { PhysicsWorld } from '../../src/world/physics';
 import { createGuardNavigationGraph, createWorkerNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
@@ -34,10 +40,10 @@ const WALK_MPS = 4.8;
 const MAIN = 'electrical_main_panel';
 const SPOT = { [MAIN]: ELECTRICAL_MAIN_PANEL, electrical_camera_panel: ELECTRICAL_CAMERA_PANEL };
 /** In the corridor before the room's door, past its frame, and just inside. */
-const CORRIDOR = { x: -28.5, z: -24.6 };
-const DOORWAY = { x: -28.6, z: -25.6 };
+const CORRIDOR = { x: -28.5, z: -25.6 };
+const DOORWAY = { x: -28.6, z: -26.6 };
 const FAR_OFF = { x: 0, z: 10 };
-const INSIDE = { x: -29.0, z: -27.0 };
+const INSIDE = { x: -29.0, z: -28.0 };
 
 const cleanup: (() => void)[] = [];
 beforeEach(() => {
@@ -115,19 +121,15 @@ async function lightsOut() {
     world, guards: () => guards, workers: () => workers, desk: SECURITY_DESK_SEAT, dispatch: apply, sound, toast,
     powerOut: vi.fn(), powerBack: vi.fn(),
   });
-  const grace = new JobPassGrace();
-  let wasRoom: LockedRoomId | null = null;
-  /** As main.ts's own. */
+  const lockedRoomWatch = new LockedRoomWatch();
   const checkLockedRooms = () => {
-    const room = lockedRoomAt(player());
-    const hasPass = grace.step(room, room !== null && hasJobPass(state, P, room));
-    const was = wasRoom;
-    wasRoom = room;
-    if (!room) return;
-    const canEnter = hasPass || canEnterLockedRoom(state, P, room);
-    if (lockedDoorAlarm({ wasRoom: was, room, canEnter, escorted: false })) alarms.push(DOOR_ALARM_TOAST);
-    else if (lockedRoomTrespass({ room, hasPass, alarmActive: alarms.length > 0, escorted: false,
-      securitySees: () => guards.hasLineOfSight(eye()) || world.securityCamerasSee(eye()) })) alarms.push(INTRUDER_ALERT_TOAST);
+    const alarm = lockedRoomWatch.step({
+      state, playerId: P, player: player(), live: true, catchesHeld: false, escorted: false, alarmActive: alarms.length > 0,
+      camerasLive: world.areSecurityCamerasWatching(),
+      hallCameraSees: () => world.securityCamerasSee(eye(), HALL_CAMERA_ID),
+      securitySees: () => guards.hasLineOfSight(eye()) || world.securityCamerasSee(eye()),
+    });
+    if (alarm) alarms.push(LOCKED_ROOM_ALARM_TOASTS[alarm]);
   };
 
   let hit: InteractableHit | null = null;
@@ -199,7 +201,7 @@ async function lightsOut() {
       guards.reset(state.shift);
       (guards.getAgents() as unknown[]).splice(1);
       Object.assign(guards.getAgents()[0], FAR_OFF);
-      grace.reset();
+      lockedRoomWatch.reset();
       outage.reset();
       workers.reset(state.shift, world.getWorkerSites());
       alarms.length = 0;
@@ -352,7 +354,7 @@ describe('Lights Out (V4F)', () => {
     const t = await lightsOut();
     clearTheWing(t);
     // On their feet down the corridor, so that the walk is short.
-    t.workers.getAgents().forEach((w, i) => standAt(w, { x: -23.5 + i * 2, z: -24.5 }));
+    t.workers.getAgents().forEach((w, i) => standAt(w, { x: -23.5 + i * 2, z: -25 }));
     cutAt(t, MAIN);
     t.watch(true);
     t.hold('repairKit');
@@ -411,6 +413,46 @@ describe('Lights Out (V4F)', () => {
     }
   }, LONG);
 
+  it('V5C: the hallway camera catches a walk through either watched door, once, keycard or not', async () => {
+    const t = await lightsOut();
+    const doors = [['electrical_door', -28.5], ['office_door', -22.9]] as const;
+    for (const [door, x] of doors) {
+      for (const [keycard, watched, alarms] of [
+        [true, true, [INTRUDER_ALERT_TOAST]],
+        [true, false, []],
+        [false, true, [DOOR_ALARM_TOAST]],
+      ] as const) {
+        // Straight in, and hugging either side of the frame.
+        for (const side of [-0.3, 0, 0.3]) {
+          const label = `${door}, ${keycard ? 'a keycard' : 'no keycard'}, ${watched ? '' : 'not '}watched, ${side} m`;
+          t.restart();
+          (t.guards.getAgents() as unknown[]).splice(0);
+          t.setKeycard(keycard);
+          t.watch(watched);
+          t.place({ x: x + side, z: -24.8 });
+          t.world.toggleDoor(door);
+          t.run(1);
+          t.walkTo({ x: x + side, z: -26.45 });
+          expect(t.alarms, `${label}, before the door`).toEqual([]);
+          // On the first frame inside.
+          for (let z = -26.5; lockedRoomAt(t.player()) === null; z -= 0.04) t.walkTo({ x: x + side, z });
+          expect(t.player().z, label).toBeGreaterThan(-26.8);
+          expect(t.alarms, label).toEqual(alarms);
+          t.run(0.5);
+          expect(t.alarms, label).toHaveLength(alarms.length);
+        }
+      }
+    }
+    // The stockroom is nobody's business.
+    t.restart();
+    t.watch(true);
+    t.place({ x: -19.5, z: -24.8 });
+    t.world.toggleDoor('stockroom_door');
+    t.run(1);
+    t.walkTo({ x: -19.5, z: -27.6 });
+    expect(t.alarms).toEqual([]);
+  }, LONG);
+
   it('leaving through the door while it closes sets nothing off, however slow and wherever he stops', async () => {
     const t = await lightsOut();
     for (const speed of [4.8, 0.8]) {
@@ -425,16 +467,16 @@ describe('Lights Out (V4F)', () => {
           t.setKeycard(false);
           t.apply({ type: 'POWER_RESTORED' });
           t.watch(true);
-          t.walkTo({ x: -29.4, z: -27.2 });
+          t.walkTo({ x: -29.4, z: -28.2 });
           expect(t.pressDoor(), label).toBe(true);
           t.run(wait);
-          t.walkTo({ x: -28.6 + side, z: -26.6 }, speed);
+          t.walkTo({ x: -28.6 + side, z: -27.6 }, speed);
           // It may have shut in his face: from inside it always opens.
           if (!t.world.isDoorOpen(DOOR)) expect(t.pressDoor(), label).toBe(true);
           // On the threshold, half out and out: he stops, and the door does what it likes.
-          for (const z of [-25.9, -25.6, -25.2]) {
+          for (const z of [-26.9, -26.6, -26.2]) {
             t.walkTo({ x: -28.6 + side, z }, speed);
-            t.run(z === -25.6 ? 5 : 1);
+            t.run(z === -26.6 ? 5 : 1);
           }
           t.walkTo(CORRIDOR, speed);
           t.run(5);

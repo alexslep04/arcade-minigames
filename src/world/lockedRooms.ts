@@ -1,7 +1,8 @@
 import { canEnterLockedRoom, type LockedRoomId } from '../sim/staffWing';
 import type { GameState, PlayerId } from '../sim/types';
 import type { XZ } from './crowd';
-import { areaAt } from './doorRegistry';
+import { areaAt, doorSpec } from './doorRegistry';
+import { STAFF_WING_CORRIDOR } from './staffWingLayout';
 
 /** The locked rooms' doors, and which of them open to the player (V4 E2). Pure: no three.js, no physics. */
 
@@ -37,4 +38,61 @@ export function keycardDoorUnlocked(state: GameState, playerId: PlayerId, door: 
 
 export function unlockedKeycardDoors(state: GameState, playerId: PlayerId, pos: XZ): Set<KeycardDoorId> {
   return new Set(DOOR_IDS.filter((door) => keycardDoorUnlocked(state, playerId, door, pos)));
+}
+
+/** V5C: the rooms off the staff hallway that nobody may be seen going into. */
+export const HALL_WATCHED_ROOMS = ['manager_office', 'electrical_room'] as const satisfies readonly LockedRoomId[];
+
+const isHallWatched = (room: LockedRoomId | null): boolean => HALL_WATCHED_ROOMS.some((watched) => watched === room);
+
+/** The hallway camera looks for the player this near a watched door's middle. */
+const HALL_WATCH_RANGE_M = 2;
+const WATCHED_DOORWAYS: readonly XZ[] =
+  DOOR_IDS.filter((id) => isHallWatched(KEYCARD_DOORS[id])).map((id) => doorSpec(id)!.doorway);
+
+const inHallway = ({ x, z }: XZ): boolean =>
+  x >= STAFF_WING_CORRIDOR.minX && x <= STAFF_WING_CORRIDOR.maxX && z >= STAFF_WING_CORRIDOR.minZ && z <= STAFF_WING_CORRIDOR.maxZ;
+
+/**
+ * Whether the hallway camera saw the player in his last frame on the hallway's floor by a watched
+ * door. In the doorway itself the frame hides him, so what it saw before that stands.
+ */
+export class HallCameraWatch {
+  private seen = false;
+
+  /**
+   * Once a frame. `sees`, the camera's sight check, runs only in the hallway near a watched door.
+   * With the cameras not `live` it has seen nobody, however long he waits in the doorway.
+   */
+  step(player: XZ, live: boolean, sees: () => boolean): void {
+    if (!live) {
+      this.seen = false;
+      return;
+    }
+    const near = WATCHED_DOORWAYS.some((door) => Math.hypot(player.x - door.x, player.z - door.z) <= HALL_WATCH_RANGE_M);
+    if (inHallway(player)) this.seen = near && sees();
+    else if (!near && lockedRoomAt(player) === null) this.seen = false;
+  }
+
+  /** Whether it saw him at the door, once: the next entry takes a new look. */
+  takeSeen(): boolean {
+    const { seen } = this;
+    this.seen = false;
+    return seen;
+  }
+}
+
+/**
+ * V5C: going from the hallway into a watched room before its camera sounds the alarm on that
+ * frame, keycard or not. An open job for the room or an escort lets him in.
+ */
+export function hallCameraTrespass(i: {
+  wasRoom: LockedRoomId | null;
+  room: LockedRoomId | null;
+  seenAtDoor: boolean;
+  hasPass: boolean;
+  escorted: boolean;
+  alarmActive: boolean;
+}): boolean {
+  return i.wasRoom === null && isHallWatched(i.room) && i.seenAtDoor && !i.hasPass && !i.escorted && !i.alarmActive;
 }

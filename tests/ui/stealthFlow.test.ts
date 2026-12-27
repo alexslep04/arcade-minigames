@@ -800,7 +800,7 @@ describe('V4E locked room crimes', () => {
     expect(sees).toHaveBeenCalledTimes(LOCKED_ROOMS.length);
     expect(lockedRoomTrespass({ ...base, securitySees: () => false })).toBe(false);
     // The corridor and the stockroom are staff rooms, not locked ones.
-    for (const p of [{ x: -22, z: -24.5 }, { x: -19.5, z: -27.5 }]) expect(lockedRoomAt(p)).toBeNull();
+    for (const p of [{ x: -22, z: -25 }, { x: -19.5, z: -28.5 }]) expect(lockedRoomAt(p)).toBeNull();
   });
 
   it('a new alarm is announced; one already on only calls the guards again', () => {

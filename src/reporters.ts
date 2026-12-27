@@ -1,5 +1,5 @@
 import type { DisguiseId } from './sim/types';
-import { AREA_SPECS, DOOR_SPECS, type AreaSpec, type Rect } from './world/doorRegistry';
+import { AREA_SPECS, areaDoorways, type AreaSpec, type Rect } from './world/doorRegistry';
 
 type Point = { x: number; z: number };
 
@@ -14,10 +14,10 @@ interface StaffArea {
 
 export const staffAreas = (specs: readonly AreaSpec[]): StaffArea[] => specs
   .filter((area) => !area.customers)
-  .map(({ id, bounds, waitPoint }) => ({
-    bounds,
-    doorways: DOOR_SPECS.filter((door) => door.area === id).map(({ doorway }) => doorway),
-    waitPoint: waitPoint!,
+  .map((area) => ({
+    bounds: area.bounds,
+    doorways: areaDoorways(area),
+    waitPoint: area.waitPoint!,
   }));
 
 export const STAFF_AREAS: readonly StaffArea[] = staffAreas(AREA_SPECS);

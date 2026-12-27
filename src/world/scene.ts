@@ -97,7 +97,7 @@ import {
   employeeStallPoint,
   isInEmployeeRestroom,
 } from './employeeRestroom';
-import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom } from './employeeRoom';
+import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom, hangEmployeeRoomTv } from './employeeRoom';
 import { LOST_AND_FOUND_BIN, buildLostAndFound } from './lostAndFound';
 import type { HingedDoor } from './hingedDoor';
 import {
@@ -126,6 +126,8 @@ import {
 import { buildStaffWing, type StaffWing } from './staffWing';
 import { STAFF_WING_BOUNDS, WING_GUARD_EDGES, WING_GUARD_NODES } from './staffWingLayout';
 import type { LoungeSlide } from './loungeTvContent';
+import { buildVaultLobby } from './vault';
+import { VAULT_LOBBY_BOUNDS, VAULT_LOBBY_DOOR_HEIGHT } from './vaultLayout';
 import { buildVendingMachines, type VendingMachines } from './vendingMachines';
 import type { SeatAnchor } from './seatedTable';
 import {
@@ -238,7 +240,8 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
  * createGuardNavigationGraph(), which drops the stall interiors.
  * Per annex (West layout frame): entry E, a spine S_k beside the stall
  * doors (E links to S2 and S3) and one stall interior T_k per stall, linked
- * only to S_k. The casino annex starts with a node square before its door.
+ * only to S_k. The casino annex starts with a node square before its door,
+ * joined to both lounge aisles.
  * Coordinates clear the vanity, partitions and toilets.
  */
 export function createCustomerNavigationGraph(): WaypointNode[] {
@@ -247,8 +250,8 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
     nodes[a].neighbors.push(b);
     nodes[b].neighbors.push(a);
   };
-  for (const [spec, base, frontX] of [
-    [WEST_ANNEX, 26, null], [SOUTH_ANNEX, 15, null], [CASINO_ANNEX, 30, -29.6],
+  for (const [spec, bases, frontX] of [
+    [WEST_ANNEX, [26], null], [SOUTH_ANNEX, [15], null], [CASINO_ANNEX, [28, 29], -29.6],
   ] as const) {
     const { annex, stallKs, stallDoorId } = spec;
     const zone = zoneOf(annex);
@@ -257,14 +260,11 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
       nodes.push({ x: p.x, z: p.z, neighbors: [], zone, ...(stallId ? { stallId } : {}) });
       return nodes.length - 1;
     };
-    let outside: number = base;
-    if (frontX !== null) {
-      const front = add(frontX, -10.5);
-      link(base, front);
-      outside = front;
-    }
+    // Square before the door, if the arcade's own nodes are not.
+    const front = frontX === null ? null : add(frontX, -10.5);
     const entry = add(-32.2, -10.5);
-    link(outside, entry);
+    for (const base of bases) link(base, front ?? entry);
+    if (front !== null) link(front, entry);
     const spine = stallKs.map((k) => add(-33.4, STALL_ZS[k]));
     for (let i = 1; i < spine.length; i++) link(spine[i - 1], spine[i]);
     for (const k of [2, 3]) link(entry, spine[stallKs.indexOf(k)]);
@@ -469,7 +469,7 @@ const CASINO_ANNEX: RestroomAnnexSpec = {
   doorId: 'casino_restroom_door',
   stallDoorId: (i) => `casino_stall_door_${i}` as StallDoorId,
   sinks: [-8.2, -7.2],
-  // Between the casino's wall TV and a sconce.
+  // Between the casino's first slot machine and a suit sign.
   signWidth: 1.6,
   panels: [-10.3],
   lights: [{ name: 'casino_restroom_light', x: -34.5, z: -10.3, intensity: 14, distance: 10 }],
@@ -1049,10 +1049,10 @@ interface PopulateResult {
   vendingMachines: VendingMachines;
   jobBoardFace: JobBoardFace;
   toolSpots: ToolSpotItems;
-  /** The security room's 9 monitor screens, security_monitor_0..8. */
+  /** The security room's monitor screens, one per camera: security_monitor_0 and up. */
   securityMonitors: THREE.Mesh[];
   staffWing: StaffWing;
-  /** V3C2 §3.2: the cameras over the public areas, and V4F's in the electrical room. */
+  /** V3C2 §3.2: the cameras over the public areas, V4F's in the electrical room and V5C's in the staff hallway. */
   securityCameras: SecurityCameras;
 }
 
@@ -1313,10 +1313,10 @@ export class ArcadeWorld {
     floor.rotation.x = -Math.PI / 2;
     scene.add(floor);
 
-    // Continuous floor under the West and South annexes, top at -0.05 for the controller skin.
+    // Continuous floor under the West and South annexes and the vault's lobby, top at -0.05 for the controller skin.
     physics.addStaticBox(-3.5, -0.3, 3.25, 35.5, 0.25, 27.25);
     // The casino annex's own, level with it.
-    physics.addStaticBox(32.72, -0.3, -2.2, 3.72, 0.25, 4.04);
+    physics.addStaticBox(32.72, -0.3, -12.2, 3.72, 0.25, 4.04);
 
     // Ceiling
     const ceiling = new THREE.Mesh(
@@ -1366,12 +1366,15 @@ export class ArcadeWorld {
     }
     perimeter((doorXMin + doorXMax) / 2, 23.17, doorXMax - doorXMin, 0.34, 2.6);
     for (const z of [-17.17, 17.17]) perimeter(23, z, 12, 0.34);
-    // The casino's east wall, split around its restroom doorway with a lintel over it.
-    const { doorZMin: casinoDoorZMin, doorZMax: casinoDoorZMax } = CASINO_RESTROOM_BOUNDS;
-    for (const [from, to] of [[-17.34, casinoDoorZMin], [casinoDoorZMax, 17.34]]) {
-      perimeter(29.17, (from + to) / 2, 0.34, to - from);
+    // The casino's east wall, split around the doorways of its restroom and the vault's lobby
+    // (North to South), with a lintel over each.
+    const casinoDoorways = [{ ...CASINO_RESTROOM_BOUNDS, height: 2.6 }, { ...VAULT_LOBBY_BOUNDS, height: VAULT_LOBBY_DOOR_HEIGHT }];
+    const casinoEastSegments = (end: number) => [-end, ...casinoDoorways.map((door) => door.doorZMax)]
+      .map((from, i) => [from, casinoDoorways[i]?.doorZMin ?? end]);
+    for (const [from, to] of casinoEastSegments(17.34)) perimeter(29.17, (from + to) / 2, 0.34, to - from);
+    for (const { doorZMin, doorZMax, height } of casinoDoorways) {
+      perimeter(29.17, (doorZMin + doorZMax) / 2, 0.34, doorZMax - doorZMin, height);
     }
-    perimeter(29.17, (casinoDoorZMin + casinoDoorZMax) / 2, 0.34, casinoDoorZMax - casinoDoorZMin, 2.6);
 
     // West exterior wall at x = -31 split ONLY around the single Restroom doorway cutout
     // (z ∈ [-11.4, -9.6], height 2.6m, lintel y ∈ [2.6, 5.0]) leading to the exterior annex.
@@ -1456,7 +1459,7 @@ export class ArcadeWorld {
     addWallTrim(-ROOM_WIDTH / 2 + 0.03, westNorthCenterZ, westNorthLen, Math.PI / 2, cyanTrimMat, magentaTrimMat);
     addWallTrim(-ROOM_WIDTH / 2 + 0.03, westSouthCenterZ, westSouthLen, Math.PI / 2, cyanTrimMat, magentaTrimMat);
     addWallTrim(28.97, 0, 34, -Math.PI / 2, goldTrimMat, null);
-    for (const [from, to] of [[-17, casinoDoorZMin], [casinoDoorZMax, 17]]) {
+    for (const [from, to] of casinoEastSegments(17)) {
       addWallTrim(28.97, (from + to) / 2, to - from, -Math.PI / 2, null, goldTrimMat);
     }
     for (const z of [-16.97, 16.97]) addWallTrim(23, z, 12, 0, goldTrimMat, goldTrimMat);
@@ -1812,6 +1815,7 @@ export class ArcadeWorld {
     // ------------------------------------------------------------------------
     // The customers' restroom annexes
     for (const spec of RESTROOM_ANNEXES) ArcadeWorld.buildAnnex(scene, physics, interactables, doors, spec);
+    buildVaultLobby(scene, physics, interactables);
     ArcadeWorld.buildBar(scene, physics, interactables, arcadeExteriorMat, goldMat);
   }
 
@@ -3154,6 +3158,7 @@ export class ArcadeWorld {
 
     // Spec 4.8/4.10: the lounge North of the counter; bar visits take a stool or a couch seat.
     const lounge = buildTokenTapLounge(scene, physics, interactables);
+    hangEmployeeRoomTv(scene, lounge.tv.screenMaterial);
     const barSeatSpots = [
       ...barStoolSeatSpots(TOKEN_TAP_BAR_LAYOUT.stoolX, TOKEN_TAP_BAR_LAYOUT.stoolZPositions),
       ...TOKEN_TAP_LOUNGE_SEATS.map((spot) => ({ ...spot, approach: { ...spot.approach }, entry: { ...spot.entry } })),
@@ -3546,15 +3551,20 @@ export class ArcadeWorld {
     this.securityCameras.setLive(live);
   }
 
+  /** Whether the cameras see: somebody is at the monitors and they are not cut. */
+  areSecurityCamerasWatching(): boolean {
+    return this.securityCameras.isWatching();
+  }
+
   /** V4 F2: a cut to the cameras' wires blinds them and leaves every monitor on NO SIGNAL. Cheap to call every frame. */
   setCamerasDown(down: boolean): void {
     this.securityCameras.setDown(down);
     this.securityFeeds.setNoSignal(down);
   }
 
-  /** Whether a live camera sees this eye, as a guard would. Never while they are down. */
-  securityCamerasSee(eye: THREE.Vector3): boolean {
-    return this.securityCameras.sees(eye);
+  /** Whether a live camera (only the one named, if any) sees this eye, as a guard would. Never while they are down. */
+  securityCamerasSee(eye: THREE.Vector3, only?: string): boolean {
+    return this.securityCameras.sees(eye, only);
   }
 
   /** A power outage: the lights go to the red emergency glow, and back. Cheap to call every frame. */

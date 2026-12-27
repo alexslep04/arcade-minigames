@@ -14,13 +14,13 @@ const WALK_MPS = 1.6;
 const DOORS = [
   ['restroom_door', { x: -31, z: -10.5 }, { x: -1, z: 0 }],
   ['south_restroom_door', { x: -1, z: 23 }, { x: 0, z: 1 }],
-  ['casino_restroom_door', { x: 29.17, z: -2 }, { x: 1, z: 0 }],
+  ['casino_restroom_door', { x: 29.17, z: -12 }, { x: 1, z: 0 }],
   ['closet_door', { x: -7.2, z: -23.25 }, { x: 0, z: -1 }],
   ['security_door', { x: 13, z: -17.5 }, { x: 1, z: 0 }],
   ['staff_wing_door', { x: -19.5, z: -23.25 }, { x: 0, z: -1 }],
-  ['stockroom_door', { x: -19.5, z: -25.6 }, { x: 0, z: -1 }],
-  ['office_door', { x: -22.9, z: -25.6 }, { x: 0, z: -1 }],
-  ['electrical_door', { x: -28.5, z: -25.6 }, { x: 0, z: -1 }],
+  ['stockroom_door', { x: -19.5, z: -26.6 }, { x: 0, z: -1 }],
+  ['office_door', { x: -22.9, z: -26.6 }, { x: 0, z: -1 }],
+  ['electrical_door', { x: -28.5, z: -26.6 }, { x: 0, z: -1 }],
 ] as const;
 
 const OUTS = [0.45, 0.8, 1.1, 1.47];

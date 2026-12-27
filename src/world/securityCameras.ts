@@ -1,19 +1,19 @@
 import * as THREE from 'three';
 import type { InteractableManager } from './interactables';
 import { keepLit } from './lighting';
-import { ELECTRICAL_CAMERA_MOUNT } from './staffWingLayout';
+import { ELECTRICAL_CAMERA_MOUNT, HALL_CAMERA_MOUNT } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT } from './stallLayout';
 
 /**
- * V3C2 §3.2: ceiling-hung security cameras over the public areas, and one in
- * the electrical room (V4F). While a guard sits at the security desk they are
- * live: their red lamps flash and each sees like a guard (its own cone and
- * range, the guards' occluders). Their feeds play on the security room's
- * monitor wall. A cut to their wires takes them all down.
+ * V3C2 §3.2: ceiling-hung security cameras over the public areas, one in the
+ * electrical room (V4F) and one in the staff hallway (V5C). While a guard sits
+ * at the security desk they are live: their red lamps flash and each sees like
+ * a guard (its own cone and range, the guards' occluders). Their feeds play on
+ * the security room's monitor wall. A cut to their wires takes them all down.
  */
 export interface SecurityCameraSpec {
   id: string;
-  zone: 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'casino' | 'electrical';
+  zone: 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'casino' | 'electrical' | 'staff_hall';
   /** The lens. */
   x: number;
   y: number;
@@ -26,13 +26,17 @@ export interface SecurityCameraSpec {
   ceilingY?: number;
 }
 
+/** The staff hallway's camera (V5C). */
+export const HALL_CAMERA_ID = 'camera_staff_hall';
+
 /**
  * Hung 0.8 m below the 5 m ceiling, 0.3–0.4 m off a wall, each aimed at a
  * point on the floor of its zone. None looks into a restroom, the maintenance room, the
  * employee room, the security room or Dez's booth: a doorway to one is behind
- * the camera, beyond its range or walled off from it. Nor does any feed show
- * one, since a feed ends at the same range (both tested). The last hangs in the
- * electrical room, 0.3 m below that lower ceiling, and sees nothing outside it.
+ * the camera, beside its view, beyond its range or walled off from it. Nor does any feed show
+ * one, since a feed ends at the same range (both tested). The last two hang 0.3 m
+ * below the staff wing's lower ceiling: the electrical room's sees nothing outside
+ * it, the hallway's only the hallway and what its rooms' open doors show.
  */
 export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // North wall, east of the entrance doors, over the lobby towards the manager's booth.
@@ -47,11 +51,14 @@ export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   { id: 'camera_snack_lounge', zone: 'snack', x: 12.6, y: 4.2, z: 16.5, yaw: -1.318, pitch: -0.276 },
   // The Token Tap's north wall, over the tables to the bar (Dez's booth is out of range).
   { id: 'camera_token_tap', zone: 'bar', x: -17, y: 4.2, z: 2.6, yaw: -0.758, pitch: -0.322 },
-  // The casino's north-east corner and south-west corner, across the tables.
-  { id: 'camera_casino_north', zone: 'casino', x: 28.6, y: 4.2, z: -16.6, yaw: -0.622, pitch: -0.255 },
+  // The casino's north-east corner and south-west corner, across the tables. The first
+  // looks along the East wall, so the restroom doorway in that wall is beside its view.
+  { id: 'camera_casino_north', zone: 'casino', x: 28.6, y: 4.2, z: -16.6, yaw: -0.8, pitch: -0.255 },
   { id: 'camera_casino_south', zone: 'casino', x: 17.6, y: 4.2, z: 16.6, yaw: 2.598, pitch: -0.268 },
   // On the East wall, past the open door's leaf, over both panels.
   { id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
+  // At the staff hallway's West end, along the middle of it.
+  { id: HALL_CAMERA_ID, zone: 'staff_hall', ...HALL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
 ];
 
 export const CAMERA_VIEW_HALF_ANGLE_DEG = 45;
@@ -193,7 +200,7 @@ export class SecurityCameras {
 
   /** Steps the flash: lit for the first half of each 1/1.5 s period while live. */
   update(dt: number): void {
-    if (!this.watching()) return;
+    if (!this.isWatching()) return;
     this.phase = (this.phase + dt * CAMERA_LAMP_FLASH_HZ) % 1;
     this.showLamp(this.phase < 0.5);
   }
@@ -202,9 +209,10 @@ export class SecurityCameras {
     return this.lit;
   }
 
-  /** Whether any live camera sees this eye. Never while not live, or down. */
-  sees(eye: THREE.Vector3): boolean {
-    return this.watching() && SECURITY_CAMERAS.some((cam) => cameraSeesPoint(cam, eye, this.interactables));
+  /** Whether any live camera, or only the one named, sees this eye. Never while not live, or down. */
+  sees(eye: THREE.Vector3, only?: string): boolean {
+    return this.isWatching() && SECURITY_CAMERAS.some((cam) =>
+      (only === undefined || cam.id === only) && cameraSeesPoint(cam, eye, this.interactables));
   }
 
   dispose(): void {
@@ -214,13 +222,14 @@ export class SecurityCameras {
     for (const material of this.materials) material.dispose();
   }
 
-  private watching(): boolean {
+  /** Somebody watches the monitors and the wires are whole. */
+  isWatching(): boolean {
     return this.live && !this.down;
   }
 
   private restartLamps(): void {
     this.phase = 0;
-    this.showLamp(this.watching());
+    this.showLamp(this.isWatching());
   }
 
   private showLamp(lit: boolean): void {

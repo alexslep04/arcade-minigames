@@ -78,9 +78,9 @@ describe('OutageResponse (V4F)', () => {
       ['setPowerOut', true], ['setSightRange', 6], ['investigateAt', ELECTRICAL_SEARCH_SPOT, 1],
       ['requestPriorityRepair', POWER_REPAIR_ID], ['playPowerDown'], ['powerOut'],
     ]);
-    expect(ELECTRICAL_SEARCH_SPOT).toEqual({ x: -28.5, z: -27.5 });
+    expect(ELECTRICAL_SEARCH_SPOT).toEqual({ x: -28.5, z: -28.5 });
     expect(t.repairs.get(POWER_REPAIR_ID)).toMatchObject({
-      id: 'power', spot: { x: -29.6, z: -28.2, yaw: Math.PI }, at: { x: -29.6, z: -29.15 }, seconds: 30,
+      id: 'power', spot: { x: -29.6, z: -29.2, yaw: Math.PI }, at: { x: -29.6, z: -30.15 }, seconds: 30,
     });
     t.clear();
     t.step();
@@ -133,7 +133,7 @@ describe('OutageResponse (V4F)', () => {
       ['requestPriorityRepair', CAMERA_REPAIR_ID],
     ]);
     expect(t.repairs.get(CAMERA_REPAIR_ID)).toMatchObject({
-      id: 'cameras', spot: { x: -27.6, z: -28.2, yaw: Math.PI }, at: { x: -27.6, z: -29.175 }, seconds: 30,
+      id: 'cameras', spot: { x: -27.6, z: -29.2, yaw: Math.PI }, at: { x: -27.6, z: -30.175 }, seconds: 30,
     });
     t.repairs.get(CAMERA_REPAIR_ID)!.onDone();
     t.clear();

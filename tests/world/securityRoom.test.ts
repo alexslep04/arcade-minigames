@@ -19,14 +19,17 @@ import {
   createGuardNavigationGraph,
   isGuardOpenableDoor,
 } from '../../src/world/scene';
+import { SECURITY_CAMERAS } from '../../src/world/securityCameras';
 import { SecurityGuardManager } from '../../src/world/securityGuards';
 import {
+  MONITOR_WALL,
   SECURITY_DESK_SEAT,
   SECURITY_DOOR_CLOSE_SECONDS,
   SECURITY_DOOR_FRONT,
   SECURITY_DOOR_INSIDE,
   SECURITY_ROOM_BOUNDS,
   isInSecurityRoom,
+  monitorSpots,
   nearSecurityRoom,
 } from '../../src/world/securityRoom';
 import { ARCADE_TV_SCREEN_COUNT, buildTvCards, tvFeed } from '../../src/world/tvContent';
@@ -591,7 +594,33 @@ describe('security room (V3C2)', () => {
     expect(world.isDoorOpen(DOOR)).toBe(true);
   }));
 
-  it('has a desk and chair, 9 monitors on the east wall facing the desk, and one 6 m light; no cameras', () =>
+  it('the wall has one screen for each camera and none overlaps', () => {
+    // As many as there are cameras today, and every number up to a full wall.
+    const { screenW, screenH, frame, backing, slots } = MONITOR_WALL;
+    expect(slots).toBe(12);
+    expect(SECURITY_CAMERAS.length).toBeLessThanOrEqual(slots);
+    for (let count = 1; count <= slots; count++) {
+      const spots = monitorSpots(count);
+      expect(spots).toHaveLength(count);
+      spots.forEach((a, i) => {
+        // The bezel round it is on the backing.
+        expect(Math.abs(a.z - SECURITY_DESK_SEAT.z) + screenW / 2 + frame, `${count}: ${i}`).toBeLessThanOrEqual(backing.d / 2 + 1e-9);
+        expect(Math.abs(a.y - backing.y) + screenH / 2 + frame, `${count}: ${i}`).toBeLessThanOrEqual(backing.h / 2 + 1e-9);
+        for (const b of spots.slice(i + 1)) {
+          expect(Math.abs(a.z - b.z) >= screenW + 2 * frame - 1e-9 || Math.abs(a.y - b.y) >= screenH + 2 * frame - 1e-9,
+            `${count}: ${i}`).toBe(true);
+        }
+      });
+      // The middle of every row is before the guard's seat.
+      for (const y of new Set(spots.map((s) => s.y))) {
+        const row = spots.filter((s) => s.y === y);
+        expect(row.reduce((sum, s) => sum + s.z, 0) / row.length).toBeCloseTo(SECURITY_DESK_SEAT.z, 9);
+      }
+    }
+    expect(() => monitorSpots(slots + 1)).toThrow();
+  });
+
+  it('has a desk and chair, a monitor for each camera on the east wall facing the desk, and one 6 m light; no cameras', () =>
     withArcade(({ scene, staticBoxes, interactables }) => {
       const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
       for (const name of ['security_room_desk', 'security_room_chair', 'security_room_evidence_locker']) {
@@ -606,7 +635,7 @@ describe('security room (V3C2)', () => {
       // The guard sits in the chair: it is solid for the player but no nav occluder.
       const chair = centreOf(scene.getObjectByName('security_room_chair')!);
       expect(Math.hypot(chair.x - SECURITY_DESK_SEAT.x, chair.z - SECURITY_DESK_SEAT.z)).toBeLessThan(0.3);
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < SECURITY_CAMERAS.length; i++) {
         const screen = scene.getObjectByName(`security_monitor_${i}`) as THREE.Mesh;
         expect(screen, `monitor ${i}`).toBeInstanceOf(THREE.Mesh);
         const p = screen.getWorldPosition(new THREE.Vector3());
@@ -618,7 +647,7 @@ describe('security room (V3C2)', () => {
         const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion()));
         expect(normal.x).toBeCloseTo(-1);
       }
-      expect(scene.getObjectByName('security_monitor_9')).toBeUndefined();
+      expect(scene.getObjectByName(`security_monitor_${SECURITY_CAMERAS.length}`)).toBeUndefined();
       const lights: THREE.PointLight[] = [];
       scene.traverse(o => { if (o instanceof THREE.PointLight && inside(o.position)) lights.push(o); });
       expect(lights.map(l => l.distance)).toEqual([6]);

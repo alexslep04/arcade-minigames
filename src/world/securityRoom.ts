@@ -5,6 +5,7 @@ import { hangPanelClearOf, keepLit } from './lighting';
 import { addToolSpot, type ToolSpotItems } from './maintenanceCloset';
 import { box, createSignTexture } from './northAnnex';
 import type { PhysicsWorld } from './physics';
+import { SECURITY_CAMERAS } from './securityCameras';
 import type { WingPropSpot } from './staffWingLayout';
 
 /**
@@ -45,7 +46,30 @@ export const EVIDENCE_LOCKER: WingPropSpot = {
   stand: { x: 14.0, z: -21.7, yaw: Math.PI },
 };
 
-export const SECURITY_MONITOR_COUNT = 9;
+/**
+ * The monitor wall, facing the desk: a screen for each camera in rows of 4, the two rows at the
+ * desk's height first, then the one above them. `frame` is the bezel's edge round a screen.
+ */
+const MONITOR_COLS = 4;
+const MONITOR_ROWS_Y = [1.95, 1.45, 2.45] as const;
+const MONITOR_PITCH = 0.78;
+export const MONITOR_WALL = {
+  screenW: 0.72,
+  screenH: 0.42,
+  frame: 0.02,
+  backing: { y: 1.95, h: 1.6, d: MONITOR_COLS * MONITOR_PITCH + 0.1 },
+  slots: MONITOR_COLS * MONITOR_ROWS_Y.length,
+} as const;
+
+/** Where each of `count` screens goes on the wall: every row centred on the desk, full or not. */
+export function monitorSpots(count: number): { y: number; z: number }[] {
+  if (count > MONITOR_WALL.slots) throw new Error(`The monitor wall has no room for ${count} screens`);
+  return Array.from({ length: count }, (_, i) => {
+    const row = Math.floor(i / MONITOR_COLS);
+    const inRow = Math.min(MONITOR_COLS, count - row * MONITOR_COLS);
+    return { y: MONITOR_ROWS_Y[row], z: SECURITY_DESK_SEAT.z + (i % MONITOR_COLS - (inRow - 1) / 2) * MONITOR_PITCH };
+  });
+}
 
 /** The player counts as near the room inside it or this close to the doorway centre. */
 const NEAR_DOORWAY_M = 2.5;
@@ -70,7 +94,7 @@ export function nearSecurityRoom(p: Point): boolean {
 
 /**
  * The room and what stands in it: the south wall, a door frame and the
- * `SECURITY` sign on the lobby side, a desk and chair, 9 monitors on the east
+ * `SECURITY` sign on the lobby side, a desk and chair, the monitors on the east
  * wall, the Skimmer shelf on the south wall, the evidence locker and one light. The lobby wall
  * around the doorway is built with the arcade's partitions. Disposed with the scene.
  */
@@ -166,25 +190,16 @@ export function buildSecurityRoom(
     physics.addStaticBox(x, 0.55, z, 0.25, 0.55, 0.25);
   }
 
-  // The monitor wall: 2 rows of 4 screens on the east wall, facing the desk, and the 9th centred above them.
+  // The monitor wall on the east wall, facing the desk.
   const monitorScreens: THREE.Mesh[] = [];
   {
     const faceX = maxX;
-    const cols = 4;
-    const pitch = 0.78;
-    const screenW = 0.72;
-    const screenH = 0.42;
-    const rows = [1.95, 1.45];
-    const topY = 2.45;
-    const backing = { y: 1.95, h: 1.6, d: cols * pitch + 0.1 };
+    const { screenW, screenH, frame: edge, backing } = MONITOR_WALL;
     const wall = new THREE.Group();
     wall.add(box(0.03, backing.h, backing.d, darkMat, faceX - 0.015, backing.y, SECURITY_DESK_SEAT.z));
-    const bezelGeometry = new THREE.BoxGeometry(0.03, screenH + 0.04, screenW + 0.04);
+    const bezelGeometry = new THREE.BoxGeometry(0.03, screenH + 2 * edge, screenW + 2 * edge);
     const screenGeometry = new THREE.PlaneGeometry(screenW, screenH);
-    for (let i = 0; i < SECURITY_MONITOR_COUNT; i++) {
-      const inGrid = i < rows.length * cols;
-      const y = inGrid ? rows[Math.floor(i / cols)] : topY;
-      const z = SECURITY_DESK_SEAT.z + (inGrid ? (i % cols - (cols - 1) / 2) * pitch : 0);
+    monitorSpots(SECURITY_CAMERAS.length).forEach(({ y, z }, i) => {
       const bezel = new THREE.Mesh(bezelGeometry, darkMat);
       bezel.position.set(faceX - 0.045, y, z);
       wall.add(bezel);
@@ -196,7 +211,7 @@ export function buildSecurityRoom(
       screen.position.set(faceX - 0.062, y, z);
       wall.add(screen);
       monitorScreens.push(screen);
-    }
+    });
     wall.name = 'security_room_monitor_wall';
     scene.add(wall);
     interactables.registerOccluder(wall);

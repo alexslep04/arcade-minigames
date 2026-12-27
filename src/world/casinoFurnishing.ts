@@ -28,7 +28,7 @@ export const CASINO_COUCH_SEATS: readonly CasinoSeatSpot[] = [
 
 /** Flush on the East wall (facing West) and the North wall (facing South). */
 export const CASINO_SUIT_SIGNS: readonly { suit: '♠' | '♥' | '♦' | '♣'; x: number; y: number; z: number; rotY: number }[] = [
-  { suit: '♠', x: 28.97, y: 3.3, z: -13.0, rotY: -Math.PI / 2 },
+  { suit: '♠', x: 28.97, y: 3.3, z: -14.7, rotY: -Math.PI / 2 },
   { suit: '♥', x: 28.97, y: 3.3, z: 10.5, rotY: -Math.PI / 2 },
   { suit: '♦', x: 20.0, y: 3.3, z: -16.97, rotY: 0 },
   { suit: '♣', x: 25.5, y: 3.3, z: -16.97, rotY: 0 },

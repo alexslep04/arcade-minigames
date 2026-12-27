@@ -23,9 +23,11 @@ const formatPrice = (cents: number) => (cents === 0 ? 'FREE' : `$${(cents / 100)
  * its back at local z = 0. `update` advances a slide every
  * LOUNGE_SLIDE_SECONDS and redraws the canvas only when the slide index or
  * the shown slide's content changes. `dispose` frees every GPU resource.
+ * Another TV can show the same picture with `screenMaterial`, at no redraw of its own.
  */
 export class LoungeTv {
   readonly object = new THREE.Group();
+  readonly screenMaterial: THREE.MeshBasicMaterial;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly texture: THREE.CanvasTexture;
   private elapsed = 0;
@@ -49,10 +51,8 @@ export class LoungeTv {
     );
     bezel.name = 'lounge_tv_bezel';
     bezel.position.z = DEPTH / 2;
-    const screen = new THREE.Mesh(
-      new THREE.PlaneGeometry(width, height),
-      new THREE.MeshBasicMaterial({ map: this.texture }),
-    );
+    this.screenMaterial = new THREE.MeshBasicMaterial({ map: this.texture });
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(width, height), this.screenMaterial);
     screen.name = 'lounge_tv_screen';
     screen.position.z = DEPTH + 0.001;
     const led = new THREE.Mesh(
