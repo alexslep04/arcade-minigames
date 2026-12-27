@@ -117,7 +117,7 @@ import {
 } from './roulette';
 import { applyLocker, createLocker } from './locker';
 import { applyPower, createPowerState, refusedInTheDark } from './power';
-import { cashCarryoverRate, extraTickets, spendTickets } from './savings';
+import { cashCarryoverRate, counterfeitRisk, extraTickets, spendCounterfeits, spendTickets } from './savings';
 import { applyScavenge, createPockets, generateScavenge } from './scavenge';
 import { spinSlots } from './slots';
 import { applyStaffWing, createSecurityState, isAlarmActive } from './staffWing';
@@ -630,7 +630,8 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
       if (state.phase !== 'pre_shift') {
         return state;
       }
-      if (!state.players[action.playerId]) {
+      const player = state.players[action.playerId];
+      if (!player) {
         return state;
       }
       const config = UPGRADES[action.upgradeId];
@@ -639,9 +640,28 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
         return state;
       }
       const cost = config.costs[currentLevel];
-      const paid = spendTickets(state, action.playerId, cost);
+      const fakes = action.counterfeits ?? 0;
+      const withoutFakes = spendCounterfeits(player, fakes);
+      if (!withoutFakes) {
+        return state;
+      }
+      const offered: GameState = {
+        ...state,
+        players: { ...state.players, [action.playerId]: withoutFakes },
+      };
+      // Null too when more fakes are offered than the price.
+      const paid = spendTickets(offered, action.playerId, cost - fakes);
       if (!paid) {
         return state;
+      }
+      const risk = counterfeitRisk(cost, fakes);
+      if (risk > 0 && rng() < risk) {
+        // Caught: only the fakes are gone, and a guard follows for the whole shift about to start.
+        const penalty = { ...withoutFakes.penalty, activeThisShift: true };
+        return {
+          ...offered,
+          players: { ...offered.players, [action.playerId]: { ...withoutFakes, penalty } },
+        };
       }
       return {
         ...paid,

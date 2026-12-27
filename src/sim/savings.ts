@@ -55,6 +55,14 @@ export function spendCounterfeits(player: PlayerState, count: number): PlayerSta
   };
 }
 
+/** The risk of paying a whole price with counterfeits. */
+export const COUNTERFEIT_MAX_RISK = 0.75;
+
+/** The chance the clerk spots them: none up to half the cost, then climbing evenly to the most at all of it. */
+export function counterfeitRisk(cost: number, fakes: number): number {
+  return fakes * 2 <= cost ? 0 : ((fakes / cost - 0.5) / 0.5) * COUNTERFEIT_MAX_RISK;
+}
+
 /** Carried tickets above the quota: what "Store extra tickets" moves. */
 export function extraTickets(state: GameState): number {
   return Math.max(0, state.tickets - state.quota);

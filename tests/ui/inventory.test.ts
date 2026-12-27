@@ -44,7 +44,7 @@ describe('buildInventoryView', () => {
     expect(items.slice(2)).toEqual([]);
   });
 
-  it('lists stored cash and tickets under the carried ones, only when there are any', () => {
+  it('lists stored cash, tickets and counterfeits under the carried ones, only when there are any', () => {
     const state = shiftState();
     const { locker } = state.players[LOCAL_PLAYER_ID];
     const stored = () => rows(state).filter((r) => r.startsWith('In Your Locker'));
@@ -56,6 +56,11 @@ describe('buildInventoryView', () => {
     locker.cashCents = 0;
     locker.tickets = 1;
     expect(stored()).toEqual(['In Your Locker 1 Ticket']);
+    locker.counterfeits = 1500;
+    expect(stored()).toEqual([`In Your Locker 1 Ticket + ${(1500).toLocaleString()} Counterfeit Tickets`]);
+    locker.tickets = 0;
+    locker.counterfeits = 1;
+    expect(stored()).toEqual(['In Your Locker 1 Counterfeit Ticket']);
   });
 
   it('adds hot loot, loan debt, buffs and owned upgrades in order', () => {
@@ -518,7 +523,7 @@ describe('Pockets (V3C)', () => {
     expect(buttons.filter(b => b.textContent === 'Return' || b.textContent === 'Empty')).toHaveLength(0);
   });
 
-  it('lists carried counterfeits with what they are for, and not those in the locker', () => {
+  it('lists carried counterfeits with what they are for, and not those in the locker among the pockets', () => {
     const state = bare();
     const { pockets, locker } = state.players[LOCAL_PLAYER_ID];
     locker.counterfeits = 400;

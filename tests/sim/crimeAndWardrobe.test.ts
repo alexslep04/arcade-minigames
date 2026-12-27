@@ -409,3 +409,24 @@ it('a catch takes every carried fake, keeps none as evidence and brings no penal
   // Real tickets and cash that were not stolen stay.
   expect([caught.tickets, caught.players.local.cashCents]).toEqual([start.tickets, local.cashCents]);
 });
+
+it('a catch with fakes, a keycard, a wallet and stolen tickets keeps only the last two as evidence', () => {
+  const start = shift();
+  const { local } = start.players;
+  const wallet = { id: 'w1', cashCents: 1200 };
+  const carrying: GameState = {
+    ...start,
+    players: {
+      local: {
+        ...local,
+        crime: { ...local.crime, stolenTickets: 75 },
+        pockets: { ...local.pockets, wallets: [wallet], securityKeys: [{ shift: start.shift }], counterfeits: 1500 },
+      },
+    },
+  };
+  const caught = dispatch(dispatch(carrying, mark), catchPlayer);
+  expect(caught.security.evidence).toEqual({ cashCents: 0, tickets: 75, wallets: [wallet] });
+  expect(caught.tickets).toBe(start.tickets - 75);
+  expect(caught.players.local.pockets).toMatchObject({ wallets: [], securityKeys: [], counterfeits: 0 });
+  expect(caught.players.local.penalty).toEqual({ pendingNextShift: true, activeThisShift: false });
+});

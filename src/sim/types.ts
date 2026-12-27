@@ -514,7 +514,10 @@ export interface PlayerState {
   cashCents: number;
   /** Taken from the carried cash next shift for tools still out at shift end. */
   nextShiftDeductionCents: number;
-  /** Spec 3.4: one shift with a tail guard; never stacks. */
+  /**
+   * Spec 3.4: one shift with a tail guard; never stacks. NEXT_SHIFT turns `pendingNextShift` into
+   * `activeThisShift`; fakes spotted between shifts set `activeThisShift` for the shift about to start.
+   */
   penalty: { pendingNextShift: boolean; activeThisShift: boolean };
   blackjack: BlackjackHandState;
   roulette: RouletteState;
@@ -705,7 +708,8 @@ export type Action =
       guardSees: boolean;
     }
   | { type: 'START_RUN' }
-  | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId }
+  /** `counterfeits`: how many of the price's tickets are fake, 0 when missing. Over half risks being caught. */
+  | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId; counterfeits?: number }
   | { type: 'START_SHIFT'; playerId: PlayerId }
   | { type: 'PAY_MACHINE_ENTRY'; playerId: PlayerId; machineId: MachineId; slotIndex?: number }
   /** Leaving a cabinet game before its start: undoes PAY_MACHINE_ENTRY exactly. */

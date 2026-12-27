@@ -3,7 +3,7 @@ import { LOCAL_PLAYER_ID, UPGRADES } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { createLocker } from '../../src/sim/locker';
 import {
-  extraTickets, lockerQuotaHint, ownedCashCents, ownedCounterfeits, ownedTickets, savingsReminder,
+  counterfeitRisk, extraTickets, lockerQuotaHint, ownedCashCents, ownedCounterfeits, ownedTickets, savingsReminder,
   spendCash, spendCounterfeits, spendTickets,
 } from '../../src/sim/savings';
 import type { GameState, PlayerState } from '../../src/sim/types';
@@ -64,6 +64,13 @@ describe('paying from what is owned', () => {
     expect(spendCounterfeits(me(s), 56)).toBeNull();
     for (const bad of [-1, 0.5, NaN, Infinity]) expect(spendCash(me(s), bad)).toBeNull();
     expect(spendCash(me(s), 0)).toEqual(me(s));
+  });
+});
+
+describe('the risk of paying with counterfeits', () => {
+  it('is safe to half, then climbs evenly to 75%', () => {
+    expect([0, 500, 750, 1000].map((n) => counterfeitRisk(1000, n))).toEqual([0, 0, 0.375, 0.75]);
+    expect(counterfeitRisk(1000, 501)).toBeGreaterThan(0);
   });
 });
 

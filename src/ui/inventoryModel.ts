@@ -141,6 +141,9 @@ export function buildInventoryView(
     ...(player.locker.tickets > 0
       ? [`${player.locker.tickets.toLocaleString()} ${player.locker.tickets === 1 ? 'Ticket' : 'Tickets'}`]
       : []),
+    ...(player.locker.counterfeits > 0
+      ? [`${player.locker.counterfeits.toLocaleString()} Counterfeit ${player.locker.counterfeits === 1 ? 'Ticket' : 'Tickets'}`]
+      : []),
   ];
   if (stored.length > 0) items.push({ label: 'In Your Locker', value: stored.join(' + ') });
   const hasHotLoot = crime.stolenCashCents + crime.stolenTickets > 0;

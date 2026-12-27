@@ -139,6 +139,7 @@ import { PauseMenuModal } from './ui/pauseMenu';
 import { SafeDial, type SafeDialEnd } from './ui/safeDial';
 import { ShiftReportModal } from './ui/shiftReport';
 import { heldItemHint } from './ui/toolbarModel';
+import { upgradeOutcome } from './ui/upgradePaymentModel';
 import { UpgradeShopModal } from './ui/upgradeShop';
 import { WardrobeModal } from './ui/wardrobeModal';
 import {
@@ -1524,7 +1525,7 @@ async function bootstrap(): Promise<void> {
     guards?.investigateAt(eye, CAMERA_REPORT_GUARDS, world?.getPlayerHeading() ?? null);
   };
 
-  /** The tail follows a penalised player for the whole shift (V3C2 §3.4). The power and the cameras are back on. */
+  /** The tail follows a penalised player for the whole shift (V3C2 §3.4), fakes spotted at the shop included. The power and the cameras are back on. */
   const resetGuards = (): void => {
     guards?.reset(state.shift, { tail: state.players[LOCAL_PLAYER_ID]?.penalty.activeThisShift ?? false });
     cameraClock.reset();
@@ -2443,21 +2444,22 @@ async function bootstrap(): Promise<void> {
 
   upgradeShop.mount(
     app,
-    (upgradeId: UpgradeId) => {
-      const prevLevel = state.upgrades[upgradeId];
+    (upgradeId: UpgradeId, counterfeits: number) => {
+      const before = state;
       applyAction({
         type: 'BUY_UPGRADE',
         playerId: LOCAL_PLAYER_ID,
         upgradeId,
+        counterfeits,
       });
-      if (state.upgrades[upgradeId] > prevLevel) {
-        sound.playTicketPayout();
-        upgradeShop.update(state, LOCAL_PLAYER_ID);
-      } else {
-        sound.playLose();
-      }
+      const outcome = upgradeOutcome(before, state, upgradeId);
+      if (outcome === 'bought') sound.playTicketPayout();
+      else if (outcome === 'caught') sound.playLose();
+      else sound.playMiss();
+      upgradeShop.showOutcome(state, LOCAL_PLAYER_ID, upgradeId, outcome);
     },
     closeShop,
+    () => sound.playUiClick(),
   );
 
   barModal.mount(
@@ -2902,7 +2904,8 @@ async function bootstrap(): Promise<void> {
       }
       if (mode === 'shop') {
         event.preventDefault();
-        closeShop(false);
+        if (upgradeShop.leavePayment()) sound.playUiClick();
+        else closeShop(false);
         return;
       }
       if (mode === 'bar') {

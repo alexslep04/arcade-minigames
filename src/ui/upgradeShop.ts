@@ -1,6 +1,10 @@
 import { UPGRADES } from '../sim/config';
-import { ownedTickets } from '../sim/savings';
+import { ownedCounterfeits, ownedTickets } from '../sim/savings';
 import type { GameState, PlayerId, UpgradeId } from '../sim/types';
+import {
+  buildUpgradePayment, startingUpgradePayment, type UpgradeOutcome, upgradeOutcomeText, type UpgradePayment,
+  upgradeRiskText,
+} from './upgradePaymentModel';
 
 const UPGRADE_ORDER: readonly UpgradeId[] = [
   'ticket_printer',
@@ -13,12 +17,11 @@ const UPGRADE_ORDER: readonly UpgradeId[] = [
 ];
 
 /** What the player owns, split once some of it is in the locker. */
-function balanceText(state: GameState, playerId: PlayerId): string {
-  const owned = ownedTickets(state, playerId);
-  const stored = owned - state.tickets;
-  const total = `Tickets: ${owned.toLocaleString()}`;
+function balanceText(name: string, owned: number, carried: number): string {
+  const stored = owned - carried;
+  const total = `${name}: ${owned.toLocaleString()}`;
   return stored > 0
-    ? `${total} (${state.tickets.toLocaleString()} on you, ${stored.toLocaleString()} in your locker)`
+    ? `${total} (${carried.toLocaleString()} on you, ${stored.toLocaleString()} in your locker)`
     : total;
 }
 
@@ -113,30 +116,59 @@ interface UpgradeCardRefs {
   card: HTMLDivElement;
 }
 
+interface PaymentRefs {
+  root: HTMLDivElement;
+  title: HTMLHeadingElement;
+  slider: HTMLInputElement;
+  amounts: HTMLParagraphElement;
+  risk: HTMLParagraphElement;
+}
+
 export class UpgradeShopModal {
   private overlay: HTMLDivElement | null = null;
   private balanceValueEl: HTMLSpanElement | null = null;
+  private fakesEl: HTMLDivElement | null = null;
+  private noticeEl: HTMLParagraphElement | null = null;
+  private gridEl: HTMLDivElement | null = null;
+  private footerEl: HTMLDivElement | null = null;
+  private panelEl: HTMLDivElement | null = null;
+  private paymentRefs: PaymentRefs | null = null;
+  /** What was last shown; the payment step pays from it. */
+  private shown: { state: GameState; playerId: PlayerId } | null = null;
+  /** The open payment step, if any. */
+  private paying: { upgradeId: UpgradeId; fakes: number } | null = null;
+  /** The button that took the last press that counted. */
+  private lastPressed: HTMLButtonElement | null = null;
   private cardRefs = new Map<UpgradeId, UpgradeCardRefs>();
   private openState = false;
-  private onBuy: ((id: UpgradeId) => void) | null = null;
+  private onBuy: ((id: UpgradeId, counterfeits: number) => void) | null = null;
   private onClose: (() => void) | null = null;
+  private onStep: (() => void) | null = null;
 
+  /** `onBuy` answers with `showOutcome`; `onStep` hears the payment step open and close at a button. */
   mount(
     container: HTMLElement,
-    onBuy: (id: UpgradeId) => void,
+    onBuy: (id: UpgradeId, counterfeits: number) => void,
     onClose: () => void,
+    onStep: () => void = () => {},
   ): void {
     this.unmount();
 
     this.onBuy = onBuy;
     this.onClose = onClose;
+    this.onStep = onStep;
 
     const doc = container.ownerDocument;
 
     const overlay = doc.createElement('div');
     overlay.className = 'ptw-modal-overlay is-hidden';
+    // A slider drag let go over the backdrop is no click on the backdrop.
+    let pressedInside = false;
+    overlay.addEventListener('pointerdown', (event) => {
+      pressedInside = event.target !== overlay;
+    });
     overlay.addEventListener('click', (event) => {
-      if (event.target === overlay && this.openState) {
+      if (event.target === overlay && !pressedInside && this.openState) {
         this.onClose?.();
       }
     });
@@ -144,8 +176,13 @@ export class UpgradeShopModal {
     const panel = doc.createElement('div');
     panel.className = 'ptw-modal-panel shop-panel';
     panel.setAttribute('role', 'dialog');
+    panel.tabIndex = -1;
     panel.setAttribute('aria-modal', 'true');
     panel.setAttribute('aria-label', 'Prize Counter Team Upgrades');
+    // A held key presses once: its repeats would press whatever has the focus next.
+    panel.addEventListener('keydown', (event) => {
+      if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+    });
 
     // Header
     const header = doc.createElement('div');
@@ -170,9 +207,20 @@ export class UpgradeShopModal {
     balanceValue.textContent = 'Tickets: 0';
     balanceBadge.append(balanceIcon, balanceValue);
 
-    header.append(titleWrap, balanceBadge);
+    const fakesBadge = doc.createElement('div');
+    fakesBadge.className = 'shop-fakes is-hidden';
 
-    // Grid of 6 upgrades
+    const balances = doc.createElement('div');
+    balances.className = 'shop-balances';
+    balances.append(balanceBadge, fakesBadge);
+    header.append(titleWrap, balances);
+
+    // What the last purchase came to; above the part that scrolls, so it is always in view.
+    const notice = doc.createElement('p');
+    notice.className = 'shop-notice';
+    notice.setAttribute('role', 'status');
+
+    // Grid of upgrades
     const grid = doc.createElement('div');
     grid.className = 'shop-grid';
 
@@ -216,9 +264,7 @@ export class UpgradeShopModal {
       buyButton.type = 'button';
       buyButton.className = 'ptw-btn ptw-btn--primary shop-buy-btn';
       buyButton.textContent = `Buy — ${cfg.costs[0].toLocaleString()} 🎟️`;
-      buyButton.addEventListener('click', () => {
-        this.onBuy?.(upgradeId);
-      });
+      this.onPress(buyButton, () => this.pressBuy(upgradeId));
 
       card.append(cardTop, pipsRow, desc, effectSummary, buyButton);
       grid.appendChild(card);
@@ -245,13 +291,161 @@ export class UpgradeShopModal {
     });
 
     footer.appendChild(closeBtn);
-    panel.append(header, grid, footer);
+
+    const payment = this.createPaymentStep(doc);
+    const body = doc.createElement('div');
+    body.className = 'shop-body';
+    body.append(grid, payment.root);
+    panel.append(header, notice, body, footer);
     overlay.appendChild(panel);
     container.appendChild(overlay);
 
     this.overlay = overlay;
     this.balanceValueEl = balanceValue;
+    this.fakesEl = fakesBadge;
+    this.noticeEl = notice;
+    this.gridEl = grid;
+    this.footerEl = footer;
+    this.panelEl = panel;
+    this.paymentRefs = payment;
     this.openState = false;
+  }
+
+  /** The step that asks how many of the tickets are fake. Built once and kept, so a drag and the focus survive. */
+  private createPaymentStep(doc: Document): PaymentRefs {
+    const root = doc.createElement('div');
+    root.className = 'shop-payment is-hidden';
+
+    const title = doc.createElement('h3');
+    title.className = 'shop-card-name';
+
+    const label = doc.createElement('label');
+    label.className = 'shop-payment-label';
+    label.htmlFor = 'ptw-shop-fakes';
+    label.textContent = 'Counterfeit tickets to use';
+
+    const slider = doc.createElement('input');
+    slider.id = 'ptw-shop-fakes';
+    slider.type = 'range';
+    slider.className = 'shop-payment-slider';
+    slider.step = '1';
+    slider.addEventListener('input', () => this.showPayment(Number(slider.value)));
+
+    const amounts = doc.createElement('p');
+    amounts.className = 'shop-payment-amounts';
+    const risk = doc.createElement('p');
+    risk.className = 'shop-payment-risk';
+    const hint = doc.createElement('p');
+    hint.className = 'shop-card-desc';
+    hint.textContent =
+      'If you are caught, you lose the fakes, keep your real tickets, and a guard follows you all shift.';
+
+    const actions = doc.createElement('div');
+    actions.className = 'shop-payment-actions';
+    const back = doc.createElement('button');
+    back.type = 'button';
+    back.className = 'ptw-btn ptw-btn--secondary';
+    back.textContent = 'Back';
+    this.onPress(back, () => {
+      if (this.leavePayment()) this.onStep?.();
+    });
+    const pay = doc.createElement('button');
+    pay.type = 'button';
+    pay.className = 'ptw-btn ptw-btn--primary';
+    pay.textContent = 'Pay';
+    this.onPress(pay, () => {
+      if (this.paying) this.onBuy?.(this.paying.upgradeId, this.paying.fakes);
+    });
+    actions.append(back, pay);
+
+    root.append(title, label, slider, amounts, risk, hint, actions);
+    return { root, title, slider, amounts, risk };
+  }
+
+  /**
+   * The later clicks of a double click count only on the button that took the first:
+   * the step opens and closes under the pointer, and must not pay or buy unasked.
+   */
+  private onPress(button: HTMLButtonElement, act: () => void): void {
+    button.addEventListener('click', (event) => {
+      if (event.detail > 1 && this.lastPressed !== button) return;
+      this.lastPressed = button;
+      act();
+    });
+  }
+
+  /** Buys at once, or asks how many of the tickets are fake when there are any. */
+  private pressBuy(upgradeId: UpgradeId): void {
+    if (!this.shown) return;
+    const { state, playerId } = this.shown;
+    if (ownedCounterfeits(state.players[playerId]) === 0) {
+      this.onBuy?.(upgradeId, 0);
+      return;
+    }
+    const refs = this.paymentRefs;
+    const start = startingUpgradePayment(state, playerId, upgradeId);
+    if (!refs || !start.affordable) return;
+    this.paying = { upgradeId, fakes: start.fakes };
+    if (this.noticeEl) this.noticeEl.textContent = '';
+    refs.title.textContent =
+      `${UPGRADES[upgradeId].name}, level ${state.upgrades[upgradeId] + 1} — ${start.cost.toLocaleString()} 🎟️`;
+    // The limits first: a slider clamps its value to them.
+    refs.slider.min = String(start.minFakes);
+    refs.slider.max = String(start.maxFakes);
+    refs.slider.value = String(start.fakes);
+    this.describePayment(start);
+    this.showStep(true);
+    refs.slider.focus();
+    this.onStep?.();
+  }
+
+  private showPayment(fakes: number): void {
+    if (!this.paying || !this.shown) return;
+    const { state, playerId } = this.shown;
+    const payment = buildUpgradePayment(state, playerId, this.paying.upgradeId, fakes);
+    this.paying.fakes = payment.fakes;
+    this.describePayment(payment);
+  }
+
+  private describePayment(payment: UpgradePayment): void {
+    const refs = this.paymentRefs;
+    if (!refs) return;
+    const amounts = `${payment.fakes.toLocaleString()} counterfeit + ${payment.real.toLocaleString()} real`;
+    const risk = upgradeRiskText(payment);
+    refs.amounts.textContent = amounts;
+    refs.risk.textContent = risk;
+    refs.risk.classList.toggle('shop-payment-risk--real', payment.riskPercent > 0);
+    refs.slider.setAttribute('aria-valuetext', `${amounts}. ${risk}`);
+  }
+
+  /** The payment step takes the place of the upgrades and Close. */
+  private showStep(paying: boolean): void {
+    this.paymentRefs?.root.classList.toggle('is-hidden', !paying);
+    this.gridEl?.classList.toggle('is-hidden', paying);
+    this.footerEl?.classList.toggle('is-hidden', paying);
+  }
+
+  /** Back to the upgrades. False when no payment step was open. */
+  leavePayment(): boolean {
+    if (!this.paying) return false;
+    const { upgradeId } = this.paying;
+    this.paying = null;
+    this.showStep(false);
+    this.cardRefs.get(upgradeId)?.buyButton.focus();
+    return true;
+  }
+
+  /** After a purchase: back to the upgrades, with what came of it. `state` is the one after. */
+  showOutcome(state: GameState, playerId: PlayerId, upgradeId: UpgradeId, outcome: UpgradeOutcome): void {
+    this.update(state, playerId);
+    if (this.leavePayment()) {
+      // Not on Buy, which pays at once when no fakes are left, nor on Close, which would hide the message.
+      this.panelEl?.focus({ preventScroll: true });
+    }
+    if (this.noticeEl) {
+      this.noticeEl.textContent = upgradeOutcomeText(state, upgradeId, outcome);
+      this.noticeEl.classList.toggle('shop-notice--bad', outcome !== 'bought');
+    }
   }
 
   open(state: GameState, playerId: PlayerId): void {
@@ -264,11 +458,17 @@ export class UpgradeShopModal {
   update(state: GameState, playerId: PlayerId): void {
     if (!this.overlay) return;
 
+    this.shown = { state, playerId };
     if (this.balanceValueEl) {
-      this.balanceValueEl.textContent = balanceText(state, playerId);
+      this.balanceValueEl.textContent = balanceText('Tickets', ownedTickets(state, playerId), state.tickets);
+    }
+    if (this.fakesEl) {
+      const player = state.players[playerId];
+      const fakes = ownedCounterfeits(player);
+      this.fakesEl.textContent = balanceText('Counterfeits', fakes, player.pockets.counterfeits);
+      this.fakesEl.classList.toggle('is-hidden', fakes === 0);
     }
 
-    const owned = ownedTickets(state, playerId);
     for (const upgradeId of UPGRADE_ORDER) {
       const refs = this.cardRefs.get(upgradeId);
       if (!refs) continue;
@@ -293,13 +493,17 @@ export class UpgradeShopModal {
       } else {
         const nextCost = cfg.costs[level];
         refs.buyButton.textContent = `Buy — ${nextCost.toLocaleString()} 🎟️`;
-        refs.buyButton.disabled = owned < nextCost;
+        refs.buyButton.disabled = !buildUpgradePayment(state, playerId, upgradeId, 0).affordable;
       }
     }
   }
 
   close(): void {
     this.openState = false;
+    this.paying = null;
+    this.lastPressed = null;
+    this.showStep(false);
+    if (this.noticeEl) this.noticeEl.textContent = '';
     if (this.overlay) {
       this.overlay.classList.add('is-hidden');
     }
@@ -315,9 +519,19 @@ export class UpgradeShopModal {
     }
     this.overlay = null;
     this.balanceValueEl = null;
+    this.fakesEl = null;
+    this.noticeEl = null;
+    this.gridEl = null;
+    this.footerEl = null;
+    this.panelEl = null;
+    this.paymentRefs = null;
+    this.shown = null;
+    this.paying = null;
+    this.lastPressed = null;
     this.cardRefs.clear();
     this.openState = false;
     this.onBuy = null;
     this.onClose = null;
+    this.onStep = null;
   }
 }
