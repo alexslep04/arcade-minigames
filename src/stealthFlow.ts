@@ -1,3 +1,4 @@
+import { hasPerk } from './sim/arcadeDeed';
 import {
   BOOST_PAYOUT_MULTIPLIER,
   BOOST_RUNS,
@@ -14,7 +15,7 @@ import { isContrabandTool } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
 import type { LockedRoomId } from './sim/staffWing';
 import type {
-  DisguiseId, GameState, GuardLoot, LoanSharkState, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
+  DisguiseId, GameState, GuardLoot, LoanSharkState, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
 import type { MachineSlotInteractableId } from './world/interactables';
@@ -210,6 +211,8 @@ export function alarmNotice(alreadyOn: boolean, toast: string): string | null {
 }
 
 export const DOOR_ALARM_TOAST = "Door alarm! You don't have a keycard.";
+/** The same in the vault, slipped into without its code. */
+export const VAULT_ALARM_TOAST = "Vault alarm! You're not allowed in there.";
 
 /**
  * Ruling R21: stepping into a locked room he may not enter (through a door someone else holds
@@ -386,9 +389,14 @@ const FOLLOWED_TOAST = 'The guard is sticking with you until the shift ends.';
 /**
  * V5A A6: whether the guard who caught the player follows them once the shakedown is settled,
  * passed or not. `ending`: the bell or a restart settled it. At the bell the phase is still 'shift'.
+ * V5D D3: with the deed's perk nobody follows after the shift's first catch. A penalty shift's guard is
+ * there from its start and stays.
  */
-export function shakedownLeavesFollower(state: Pick<GameState, 'phase'>, ending: boolean): boolean {
-  return state.phase === 'shift' && !ending;
+export function shakedownLeavesFollower(state: GameState, playerId: PlayerId, ending: boolean): boolean {
+  if (state.phase !== 'shift' || ending) return false;
+  // The catch being settled is already counted.
+  const firstCatch = (state.players[playerId]?.crime.arrestsThisShift ?? 0) <= 1;
+  return !(firstCatch && hasPerk(state, 'first_catch'));
 }
 
 /** The toast for a settled shakedown: its result, then that the guard follows, if he does. */
@@ -584,8 +592,10 @@ export const CLOCK_OUT_CONFIRM_MIN_MS = 750;
 
 /** An armed clock-out warning: what it was about, and when it was given. */
 export interface ClockOutWarnedAt {
-  reason: 'equipment' | 'contraband' | 'endsRun';
+  reason: 'deed' | 'equipment' | 'contraband' | 'endsRun';
   ms: number;
+  /** The deed's warning was given before this one. */
+  afterDeed?: true;
 }
 
 /** `A`, `A and B`, `A, B and C`. */
@@ -615,6 +625,11 @@ export const CLIPPERS_CLOCK_OUT_WARNING =
   'Clocking out with the Wire Clippers gets them confiscated: next shift a guard tails you. ' +
   'Press [E] on the manager again to clock out anyway.';
 
+/** V5D: a shift that ends with the deed in hand gives it back. */
+export const DEED_CLOCK_OUT_WARNING =
+  'Clocking out gives the deed back. Carry it out of the front entrance instead. ' +
+  'Press [E] on the manager again to clock out anyway.';
+
 /** The clock-out warning for the contraband tool in hand. */
 export function contrabandClockOutWarning(tool: ToolId): string {
   return tool === 'wireClippers' ? CLIPPERS_CLOCK_OUT_WARNING : SKIMMER_CLOCK_OUT_WARNING;
@@ -629,6 +644,8 @@ export function contrabandClockOutWarning(tool: ToolId): string {
  * (null: none); `warning` is the toast to show instead of clocking out (null:
  * clock out). A press too soon after a warning returns that same `warnedAt`.
  * `quotaHint` is `lockerQuotaHint`'s text, part of the warning about the run.
+ * With `deedInHand` its loss comes before every other reason, and one warned about earlier
+ * comes again after it.
  */
 export function clockOutConfirm(
   equipment: readonly ToolId[],
@@ -637,18 +654,25 @@ export function clockOutConfirm(
   nowMs: number,
   heldContraband: ToolId | null = null,
   quotaHint: string | null = null,
+  deedInHand = false,
 ): { warning: string | null; warnedAt: ClockOutWarnedAt | null } {
-  const reasons: ClockOutWarnedAt['reason'][] = endsRun ? ['endsRun'] : [
-    ...(equipment.length > 0 ? ['equipment' as const] : []),
-    ...(isContrabandTool(heldContraband) ? ['contraband' as const] : []),
+  const reasons: ClockOutWarnedAt['reason'][] = [
+    ...(deedInHand ? ['deed' as const] : []),
+    ...(endsRun ? ['endsRun' as const] : []),
+    ...(!endsRun && equipment.length > 0 ? ['equipment' as const] : []),
+    ...(!endsRun && isContrabandTool(heldContraband) ? ['contraband' as const] : []),
   ];
-  const live = warnedAt !== null && nowMs - warnedAt.ms <= CLOCK_OUT_CONFIRM_MS;
+  // A warning from before he had the deed doesn't stand for the deed's.
+  const live = warnedAt !== null && nowMs - warnedAt.ms <= CLOCK_OUT_CONFIRM_MS &&
+    (!deedInHand || warnedAt.reason === 'deed' || warnedAt.afterDeed === true);
   // A warning about a reason not in the list (-1) confirms nothing: start again from the first.
   const warnedIndex = live ? reasons.indexOf(warnedAt.reason) : -1;
   const tooSoon = live && warnedIndex >= 0 && nowMs - warnedAt.ms < CLOCK_OUT_CONFIRM_MIN_MS;
   const reason = reasons[tooSoon ? warnedIndex : warnedIndex + 1];
   if (reason === undefined) return { warning: null, warnedAt: null };
-  const armed: ClockOutWarnedAt = tooSoon ? warnedAt : { reason, ms: nowMs };
+  const armed: ClockOutWarnedAt = tooSoon ? warnedAt
+    : { reason, ms: nowMs, ...(deedInHand && reason !== 'deed' && { afterDeed: true as const }) };
+  if (reason === 'deed') return { warning: DEED_CLOCK_OUT_WARNING, warnedAt: armed };
   if (reason === 'endsRun') {
     return {
       warning: `Clocking out below quota ends your run. ${quotaHint ? `${quotaHint} ` : ''}` +
@@ -704,19 +728,24 @@ export function shakedownToast(guardLift: boolean, confiscated: string | null): 
 /** The HUD objective line while a guard follows the player: all of a penalty shift (V3C2 §3.4), or after a catch (V5A A6). */
 export const TAIL_OBJECTIVE_TEXT = 'A guard is tailing you this shift';
 
+/** The same while the player carries the arcade's deed (V5D D5). */
+export const DEED_OBJECTIVE_TEXT = 'Carry the deed out of the front entrance';
+
 export interface HudObjective {
   text: string;
   bearingRad: number | null;
 }
 
-/** The HUD objective line: an escort's wins, else, in a shift, the tail line while a guard follows (`tailed`). */
+/** The HUD objective line: an escort's wins, else, in a shift, the deed's while it is carried, then the tail line while a guard follows (`tailed`). */
 export function hudObjective(
   escortObjective: HudObjective | null,
   state: Pick<GameState, 'phase'>,
   tailed: boolean,
+  deedInHand = false,
 ): HudObjective | null {
   if (escortObjective) return escortObjective;
-  return state.phase === 'shift' && tailed ? { text: TAIL_OBJECTIVE_TEXT, bearingRad: null } : null;
+  if (state.phase !== 'shift' || !(tailed || deedInHand)) return null;
+  return { text: deedInHand ? DEED_OBJECTIVE_TEXT : TAIL_OBJECTIVE_TEXT, bearingRad: null };
 }
 
 function dollars(cents: number): string {

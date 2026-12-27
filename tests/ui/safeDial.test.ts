@@ -11,12 +11,15 @@ import {
   SAFE_MISS_LOCK_SECONDS,
   SAFE_TIME_LIMIT_SECONDS,
   SAFE_WINDOW_NUMBERS,
+  VAULT_DIALS,
   createSafeDial,
   pressSafeDial,
+  restartSafeDial,
   safeDialResult,
   stepSafeDial,
   type SafeDialState,
 } from '../../src/ui/safeDialModel';
+import { withCash } from '../sim/testHelpers';
 import { createContainer } from './mockDom';
 
 const SPEED = 100 / SAFE_DIAL_TURN_SECONDS;
@@ -63,9 +66,9 @@ function mountDial(bindings: KeyBindings = DEFAULT_KEY_BINDINGS) {
 }
 
 /** A shift, and the dial opened over it the way main.ts's openStealth does. */
-function playSafe(witnessed = false) {
+function playSafe(witnessed = false, prepare: (s: GameState) => GameState = (s) => s) {
   const t = mountDial();
-  let state: GameState = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
+  let state: GameState = prepare(dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P }));
   const actions: Action[] = [];
   const toast = vi.fn();
   const sound = { playWin: vi.fn(), playLose: vi.fn() };
@@ -372,6 +375,34 @@ describe('the safe in play', () => {
     expect(t.alertGuards).toHaveBeenCalledTimes(1);
   });
 
+  it('while the heist is open it also gives the vault code, and says what will help', () => {
+    const heist = (s: GameState): GameState => ({ ...s, deed: { ...s.deed, payments: 3 } });
+    for (const witnessed of [false, true]) {
+      const t = playSafe(witnessed, heist);
+      t.open();
+      t.crack();
+      const { code } = t.state.heist;
+      expect(code).toMatch(/^\d{4}$/);
+      expect(t.toast).toHaveBeenCalledTimes(2);
+      expect(t.toast.mock.calls[0][0]).toMatch(/^Safe cracked!/);
+      const [text, ms] = t.toast.mock.calls[1];
+      expect(text).toBe(`You found the vault code: ${code}. It's a long run to the front doors. An espresso helps.`);
+      // Sixteen words or so, and a code to remember.
+      expect(ms).toBeGreaterThanOrEqual(8000);
+    }
+    // One bought at the bar this shift lasts to its end: no hint then, but still the code.
+    const t = playSafe(false, (s) => dispatch(withCash(heist(s), 200), { type: 'BAR_BUY_DRINK', playerId: P, drinkId: 'espresso' }));
+    expect(t.state.players[P].barBuffs.espressoActive).toBe(true);
+    t.open();
+    t.crack();
+    expect(t.toast.mock.calls[1][0]).toBe(`You found the vault code: ${t.state.heist.code}.`);
+    // Of no use once a catch has sealed the vault, so nothing is said.
+    const sealed = playSafe(false, (s) => ({ ...heist(s), heist: { ...s.heist, sealed: true } }));
+    sealed.open();
+    sealed.crack();
+    expect(sealed.toast).toHaveBeenCalledTimes(1);
+  });
+
   it('Esc cancels without Pause and pays nothing; the safe stays crackable', () => {
     const t = playSafe(true);
     t.open();
@@ -422,5 +453,52 @@ describe('the safe in play', () => {
       expect(t.toast).not.toHaveBeenCalled();
       expect(t.alertGuards).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("the vault's three dials, as numbers", () => {
+  it('each is harder than the last, in the time the manager\'s gives', () => {
+    expect(VAULT_DIALS).toEqual([
+      { turnSeconds: 3, windowNumbers: 8, timeLimitSeconds: 15 },
+      { turnSeconds: 2.5, windowNumbers: 7, timeLimitSeconds: 15 },
+      { turnSeconds: 2.1, windowNumbers: 6, timeLimitSeconds: 15 },
+    ]);
+  });
+
+  it.each(VAULT_DIALS)('turns, hits and times out by its own numbers: $turnSeconds s, $windowNumbers wide', (difficulty) => {
+    const at = (change: Partial<SafeDialState>) => dialAt({ difficulty, ...change });
+    expect(stepSafeDial(at({}), difficulty.turnSeconds / 4).pointer).toBeCloseTo(25, 6);
+    const half = difficulty.windowNumbers / 2;
+    for (const [off, hit] of [[-half - 0.1, false], [-half, true], [half, true], [half + 0.1, false]] as const) {
+      const pointer = 50 + off;
+      expect(pressSafeDial(at({ pointer }), pointer).hit, `${off}`).toBe(hit);
+    }
+    expect(safeDialResult(at({ elapsed: difficulty.timeLimitSeconds - 0.01 }))).toBeNull();
+    expect(safeDialResult(at({ elapsed: difficulty.timeLimitSeconds }))).toBe('timeout');
+    // It keeps its difficulty from hit to hit.
+    expect(pressSafeDial(at({ pointer: 50 }), 50).state.difficulty).toBe(difficulty);
+  });
+
+  it("the same draws as the manager's, whose dial knows nothing of difficulties", () => {
+    const [, hard] = VAULT_DIALS;
+    const plain = createSafeDial(draws(0.1, 0.5, 0.9));
+    expect(createSafeDial(draws(0.1, 0.5, 0.9), hard)).toEqual({ ...plain, difficulty: hard });
+    expect(Object.keys(plain)).toEqual(['targets', 'index', 'pointer', 'direction', 'lockUntil', 'elapsed']);
+  });
+
+  it('started again it is at its first number, with new ones and all its time', () => {
+    const [, , last] = VAULT_DIALS;
+    const late = dialAt({ index: 2, pointer: 77, direction: -1, elapsed: 14, difficulty: last });
+    expect(restartSafeDial(draws(0.1, 10 / 60, 10 / 60), late)).toEqual({
+      targets: [10, 40, 70], index: 0, pointer: 0, direction: 1, lockUntil: SAFE_MISS_LOCK_SECONDS, elapsed: 0, difficulty: last,
+    });
+  });
+
+  it("the manager's window is as it was: its title, and no line for a series", () => {
+    const { container, open, find } = mountDial();
+    open();
+    expect(container.findOne((el) => el.tagName === 'STRONG')!.textContent).toBe('Crack the safe');
+    expect(find('safe-dial-panel').attributes['aria-label']).toBe('Crack the safe');
+    expect(find('safe-status')).toBeUndefined();
   });
 });

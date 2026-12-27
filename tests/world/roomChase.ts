@@ -14,6 +14,7 @@ import { DOORS, DT, guardArcade, parkOthers } from './guardArcade';
 const OUTER_DOOR: Partial<Record<AreaId, string>> = {
   employee_restroom: 'employee_door',
   prize_stockroom: 'staff_wing_door', manager_office: 'staff_wing_door', electrical_room: 'staff_wing_door',
+  vault: 'vault_lobby_door',
 };
 const gap = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -102,9 +103,10 @@ export async function roomChase() {
      * stands there. Null if the guard got him on the way.
      */
     chasedIn(room: AreaId, spot: XZ, dark: boolean): HuntEnd | null {
-      const ways = wayIn(room);
+      // The vault's lobby is too short for a guard on his heels: that chase starts out in the casino.
+      const ways = room === 'vault' ? wayIn(room).slice(0, 1) : wayIn(room);
       const door = ways[ways.length - 1];
-      const stops = [door(-1.2), door(1.1), spot];
+      const stops = [door(-1.2), door(1.1), ...(room === 'vault' ? [wayIn(room)[1](1.1)] : []), spot];
       // Off the corridor the guard comes along it; elsewhere, from straight behind.
       const nested = ways.length > 1;
       const start = door(nested ? -1 : -1.5);

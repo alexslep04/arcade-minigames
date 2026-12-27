@@ -287,6 +287,22 @@ describe('one job item at a time (V3C)', () => {
     expect(pulled.players[P].staff).toEqual(shift([], 'cabinetKey').players[P].staff);
   });
 
+  it('with the deed in hand every game and item says why not', () => {
+    const base = shift([['collect_glasses', 0], ['take_trash', 0]]);
+    const state: GameState = { ...base, tickets: 5000, heist: { ...base.heist, deed: 'hands' } };
+    const mgrFor = (id: InteractableId) => {
+      const mgr = new InteractableManager();
+      if (id === 'cabinet_0') mgr.registerMachineSlot(id, state.machineSlotAssignment[0], boxAtOrigin());
+      else mgr.register(id, boxAtOrigin());
+      return mgr.update(cameraAtOrigin(), state, P);
+    };
+    for (const id of ['cabinet_0', 'claw_machine_0', 'glass_0_0', 'trash_bin_0', 'tool_spot_mop'] as InteractableId[]) {
+      const hit = mgrFor(id);
+      expect(hit?.actionable, id).toBe(false);
+      expect(hit?.prompt, id).toContain('Carry the deed out first');
+    }
+  });
+
   it('a glass with full hands says why', () => {
     const mgr = new InteractableManager();
     mgr.register('glass_0_0', boxAtOrigin());

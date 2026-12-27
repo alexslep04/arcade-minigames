@@ -73,7 +73,9 @@ describe('ScavengeProps in the real arcade', () => {
   /** Per target near a spot: the standing points where aiming at its middle hit it before any spot existed. */
   const baseline: { id: InteractableId; target: THREE.Vector3; eyes: THREE.Vector3[] }[] = [];
   const camera = new THREE.PerspectiveCamera();
-  const state = withSpots(ALL);
+  const spots = withSpots(ALL);
+  // The front entrance is a target only to somebody with the deed in hand.
+  const state: GameState = { ...spots, heist: { ...spots.heist, deed: 'hands' } };
 
   const aimedId = (eye: THREE.Vector3, target: THREE.Vector3) => {
     camera.position.copy(eye);

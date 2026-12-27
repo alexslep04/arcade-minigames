@@ -24,7 +24,17 @@ import {
   WING_ROOM_DOORS,
 } from './staffWingLayout';
 import { STALL_LOCAL, STALL_ZS, annexWorldPoint, casinoStallWorldPoint, stallWorldPoint } from './stallLayout';
-import { VAULT_LOBBY_BOUNDS, VAULT_LOBBY_DOORWAY, VAULT_LOBBY_FRONT, VAULT_LOBBY_SEARCH_POINT } from './vaultLayout';
+import {
+  VAULT_DOOR,
+  VAULT_DOORWAY_BOUNDS,
+  VAULT_DOOR_CLOSE_SECONDS,
+  VAULT_LOBBY_BOUNDS,
+  VAULT_LOBBY_DOORWAY,
+  VAULT_LOBBY_FRONT,
+  VAULT_LOBBY_SEARCH_POINTS,
+  VAULT_ROOM_BOUNDS,
+  VAULT_SEARCH_POINT,
+} from './vaultLayout';
 
 /**
  * Every door and every room behind one: who may open which door, who goes into
@@ -33,11 +43,12 @@ import { VAULT_LOBBY_BOUNDS, VAULT_LOBBY_DOORWAY, VAULT_LOBBY_FRONT, VAULT_LOBBY
  * (an import cycle).
  */
 
-export type DoorAccess = 'public' | 'staff' | 'keycard' | 'stall';
+/** `code`: the vault's. Guards open it; for the player its keypad does. */
+export type DoorAccess = 'public' | 'staff' | 'keycard' | 'stall' | 'code';
 export type DoorUser = 'customer' | 'worker' | 'guard';
 export type AreaId = 'west_restroom' | 'south_restroom' | 'casino_restroom' | 'maintenance_room' | 'employee_room' |
   'security_room' | 'employee_restroom' | 'staff_wing' | 'prize_stockroom' | 'manager_office' | 'electrical_room' |
-  'vault_lobby';
+  'vault_lobby' | 'vault';
 export type AreaKind = 'restroom' | 'staff_room' | 'locked_room';
 
 export interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
@@ -53,6 +64,8 @@ export interface DoorSpec {
   from?: AreaId;
   /** A self-closing door shuts this long after its doorway clears. */
   autoCloseSeconds?: number;
+  /** It also shuts once the player has come in through it. */
+  shutsBehindPlayer?: boolean;
 }
 
 /** Where a searching guard stands to look all round him, and which way he turns first: `yaw` is atan2(dx, dz). */
@@ -62,8 +75,6 @@ export interface AreaSpec {
   id: AreaId;
   kind: AreaKind;
   bounds: readonly Rect[];
-  /** The middles of its doorways that have no door. Those with one are in `DOOR_SPECS`. */
-  openings?: readonly XZ[];
   /** Whether customers go in. */
   customers: boolean;
   /** Whether maintenance workers go in. */
@@ -103,8 +114,8 @@ const wingDoorway = (id: DoorInteractableId): XZ => ({
   z: (WING_CORRIDOR_WALL.minZ + WING_CORRIDOR_WALL.maxZ) / 2,
 });
 
-/** The wing's locked rooms shut their doors this long after the doorway clears. */
-const WING_DOOR_CLOSE_SECONDS = 4;
+/** The wing's locked rooms and the vault's lobby shut their doors this long after the doorway clears. */
+const LOCKED_DOOR_CLOSE_SECONDS = 4;
 /** The staff hallway is 3 m deep: seen running in from the lobby, the player is followed to the room ahead. */
 const WING_FOLLOW_RADIUS_M = 3.5;
 
@@ -140,11 +151,19 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
   { id: 'stockroom_door', access: 'staff', doorway: wingDoorway('stockroom_door'), area: 'prize_stockroom', from: 'staff_wing' },
   {
     id: 'office_door', access: 'keycard', doorway: wingDoorway('office_door'), area: 'manager_office', from: 'staff_wing',
-    autoCloseSeconds: WING_DOOR_CLOSE_SECONDS,
+    autoCloseSeconds: LOCKED_DOOR_CLOSE_SECONDS,
   },
   {
     id: ELECTRICAL_DOOR_ID, access: 'keycard', doorway: wingDoorway(ELECTRICAL_DOOR_ID), area: 'electrical_room', from: 'staff_wing',
-    autoCloseSeconds: WING_DOOR_CLOSE_SECONDS,
+    autoCloseSeconds: LOCKED_DOOR_CLOSE_SECONDS,
+  },
+  {
+    id: 'vault_lobby_door', access: 'keycard', doorway: { ...VAULT_LOBBY_DOORWAY }, area: 'vault_lobby',
+    autoCloseSeconds: LOCKED_DOOR_CLOSE_SECONDS,
+  },
+  {
+    id: 'vault_door', access: 'code', doorway: { x: VAULT_DOOR.x, z: VAULT_DOOR.z }, area: 'vault', from: 'vault_lobby',
+    autoCloseSeconds: VAULT_DOOR_CLOSE_SECONDS, shutsBehindPlayer: true,
   },
   ...stallDoors(false),
   ...stallDoors(true),
@@ -263,10 +282,16 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
   {
-    // V5C: open to the casino, so the player may be there. Only customers and workers stay out.
-    id: 'vault_lobby', kind: 'staff_room', bounds: [VAULT_LOBBY_BOUNDS], openings: [VAULT_LOBBY_DOORWAY],
+    id: 'vault_lobby', kind: 'locked_room', bounds: [VAULT_LOBBY_BOUNDS, VAULT_DOORWAY_BOUNDS],
     customers: false, workers: false, guardFollow: true,
-    searchPoints: [VAULT_LOBBY_SEARCH_POINT],
+    searchPoints: VAULT_LOBBY_SEARCH_POINTS,
+    waitPoint: { ...VAULT_LOBBY_FRONT },
+  },
+  {
+    id: 'vault', kind: 'locked_room', bounds: [VAULT_ROOM_BOUNDS],
+    customers: false, workers: false, guardFollow: true,
+    searchPoints: [VAULT_SEARCH_POINT],
+    // Entered through the lobby, so the wait is before that one's door.
     waitPoint: { ...VAULT_LOBBY_FRONT },
   },
 ];
@@ -274,7 +299,7 @@ export const AREA_SPECS: readonly AreaSpec[] = [
 const OPENS: Readonly<Record<DoorUser, readonly DoorAccess[]>> = {
   customer: ['public', 'stall'],
   worker: ['public', 'staff', 'keycard'],
-  guard: ['public', 'staff', 'keycard'],
+  guard: ['public', 'staff', 'keycard', 'code'],
 };
 
 export function mayOpen(user: DoorUser, access: DoorAccess): boolean {
@@ -291,9 +316,9 @@ export function areaSpec(id: AreaId): AreaSpec {
   return AREA_SPECS.find((area) => area.id === id)!;
 }
 
-/** The middles of an area's doorways, with a door or without. */
-export function areaDoorways({ id, openings = [] }: Pick<AreaSpec, 'id' | 'openings'>): XZ[] {
-  return [...DOOR_SPECS.filter((door) => door.area === id).map((door) => door.doorway), ...openings];
+/** The middles of an area's doorways. */
+export function areaDoorways({ id }: Pick<AreaSpec, 'id'>): XZ[] {
+  return DOOR_SPECS.filter((door) => door.area === id).map((door) => door.doorway);
 }
 
 const inRect = ({ x, z }: XZ, r: Rect) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
@@ -309,12 +334,12 @@ export function isInStaffArea(p: XZ): boolean {
 }
 
 /**
- * Nodes no patrol picks as its destination: inside a locked room, and the one before the
- * security door (ruling R21). A desk visit, a pursuit, a search or an escort still goes there.
+ * Nodes no patrol picks as its destination: inside a locked room, and the one before the security
+ * door (ruling R21) or the vault lobby's. A desk visit, a pursuit, a search or an escort still goes there.
  */
 export function isLockedRoomNode(p: XZ): boolean {
   return areaAt(p)?.kind === 'locked_room' ||
-    Math.hypot(p.x - SECURITY_DOOR_FRONT.x, p.z - SECURITY_DOOR_FRONT.z) < 1e-6;
+    [SECURITY_DOOR_FRONT, VAULT_LOBBY_FRONT].some((front) => Math.hypot(p.x - front.x, p.z - front.z) < 1e-6);
 }
 
 /** The doorways people take in turn: every door but the stalls'. */
@@ -324,10 +349,10 @@ export function doorChokepoints(): Chokepoint[] {
 
 /** The areas a guard follows a wanted player into. */
 export function followAreas(): SearchArea[] {
-  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, openings, searchPoints, followRadiusM }) => ({
+  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, searchPoints, followRadiusM }) => ({
     id,
     bounds,
-    doorways: areaDoorways({ id, openings }),
+    doorways: areaDoorways({ id }),
     points: searchPoints,
     from: DOOR_SPECS.find((door) => door.area === id)?.from,
     followRadiusM,

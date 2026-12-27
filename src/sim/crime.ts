@@ -3,9 +3,11 @@ import {
   POCKET_MAX_SUCCESS_SPAN_PERCENT,
   SHAKEDOWN_ALARM_CUT_RATE, SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE, UPGRADES,
 } from './config';
-import { carriesContraband } from './contraband';
+import { carriesContraband, isContrabandTool } from './contraband';
 import { returnAllTools } from './equipment';
+import { isHeistCatch, sealVault } from './heist';
 import { applyRecordScore, maxRunToMatch } from './records';
+import { countCashEarned } from './runTotals';
 import { isAlarmActive } from './staffWing';
 import { markWanted } from './wardrobe';
 import type { Action, CustomerPurse, GameState, GuardLoot, NpcPocket, PlayerState, PocketArea, Rng } from './types';
@@ -176,6 +178,14 @@ export function resolveShakedown(player: PlayerState, passed: boolean, alarm: bo
   };
 }
 
+/**
+ * Whether a catch now brings the guard who follows next shift: for contraband carried, but in the
+ * heist (`isHeistCatch`) not for keycards, so that it can be tried again.
+ */
+export function catchBringsPenalty(state: GameState, player: PlayerState, inVault = false): boolean {
+  return isHeistCatch(state, inVault) ? isContrabandTool(player.staff.heldTool) : carriesContraband(player);
+}
+
 type CrimeAction = Extract<Action, {
   type: 'PICKPOCKET_RESOLVE' | 'SECURITY_SHAKEDOWN_BEGIN' | 'SECURITY_SHAKEDOWN_RESOLVE';
 }>;
@@ -184,7 +194,8 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
   const player = state.players[action.playerId];
   if (state.phase !== 'shift' || !player) return state;
   const { crime, wardrobe } = player;
-  let { tickets, cabinetRecords, purses, security } = state;
+  let { tickets, cabinetRecords, purses, security, runTotals, heist } = state;
+  let liftedCents = 0;
   let next: PlayerState;
   if (action.type === 'SECURITY_SHAKEDOWN_RESOLVE') {
     if (!crime.shakedownActive) return state;
@@ -210,6 +221,8 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
       },
     };
     tickets -= takenTickets;
+    if (isHeistCatch(state, action.inVault)) heist = sealVault(heist);
+    runTotals = { ...runTotals, timesCaught: runTotals.timesCaught + 1 };
     next = {
       ...player,
       cashCents: player.cashCents - takenCents,
@@ -218,7 +231,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
       // Carried wallets go to the evidence locker; keycards and counterfeits are taken for
       // good. Plushies were won fairly, and radios are no contraband.
       pockets: { ...player.pockets, wallets: [], securityKeys: [], counterfeits: 0 },
-      penalty: carriesContraband(player) ? { ...player.penalty, pendingNextShift: true } : player.penalty,
+      penalty: catchBringsPenalty(state, player, action.inVault) ? { ...player.penalty, pendingNextShift: true } : player.penalty,
       wardrobe: { ...wardrobe, clawPaid: false },
       crime: {
         ...crime,
@@ -240,6 +253,7 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
     const cashLoot = kind === 'cash' ? loot : 0;
     const ticketLoot = kind === 'tickets' ? loot : 0;
     tickets += ticketLoot;
+    liftedCents = cashLoot;
     const index = state.purses.indexOf(purse);
     purses = state.purses.map((p, i) => i !== index ? p : {
       ...p, cashLeft: p.cashLeft - cashLoot, ticketsLeft: p.ticketsLeft - ticketLoot,
@@ -255,8 +269,8 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
       },
     };
   }
-  return {
-    ...state, tickets, cabinetRecords, purses, security,
+  return countCashEarned({
+    ...state, tickets, cabinetRecords, purses, security, runTotals, heist,
     players: { ...state.players, [action.playerId]: next },
-  };
+  }, liftedCents);
 }

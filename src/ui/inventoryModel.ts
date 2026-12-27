@@ -1,6 +1,8 @@
 import { COUNTERFEIT_LABEL, PLUSHIE_PRICE_CENTS, RADIO_PRICE_CENTS, UPGRADES } from '../sim/config';
+import { DEED_PERK_TEXT, DEED_PERKS, hasPerk } from '../sim/arcadeDeed';
 import { heldItem, OVERRIDE_CARD_LABEL, TOOL_PURPOSE } from '../sim/equipment';
 import { isKeyValid } from '../sim/contraband';
+import { carriesDeed } from '../sim/heist';
 import type {
   DisguiseId, GameState, HeldItem, JobStatus, PlayerId, PlayerState, SecurityKey, ToolId, UpgradeId, Wallet,
 } from '../sim/types';
@@ -25,7 +27,7 @@ export interface InventoryView {
   }[];
   /** Owned disguises in the locker; the modal shows `${n} more in your locker` when n > 0. */
   disguisesInLocker: number;
-  /** The one thing in the player's hands, if any: a tool, glasses or a job item. */
+  /** The one thing in the player's hands, if any: a tool, glasses, a job item or the deed. */
   tools: { id: ToolId | Exclude<HeldItem['kind'], 'tool'>; label: string; value: string }[];
   /** Carried wallets, Override Cards, Security Keycards, guard radios, plushies and counterfeits; what is in the locker is not listed. */
   pockets: {
@@ -48,6 +50,14 @@ export interface InventoryView {
 export const INVENTORY_EQUIP_HINT = 'Change in a restroom';
 export const WALLET_RETURN_HINT = 'Return it at the Lost & Found';
 export const WALLET_WAIT_HINT = 'Once your shift starts';
+
+/** V5D: beside the vault's code. Not shown to somebody with an espresso in him. */
+export const LONG_RUN_HINT = "It's a long run to the front doors. An espresso helps.";
+
+/** `text` about the vault's code, with the hint after it if it helps this player. */
+export function withLongRunHint(text: string, player: PlayerState): string {
+  return player.barBuffs.espressoActive ? text : `${text} ${LONG_RUN_HINT}`;
+}
 
 /** Where each tool goes back to, or what carrying it risks. */
 const TOOL_NOTES: Record<ToolId, string> = {
@@ -153,14 +163,22 @@ export function buildInventoryView(
       value: `${cash(crime.stolenCashCents)} + ${crime.stolenTickets} Tickets — returned if caught`,
     });
   }
+  const { code, sealed } = state.heist;
+  if (code !== null && !sealed) {
+    items.push({ label: `Vault code: ${code}`, value: withLongRunHint('Works this shift only.', player) });
+  }
   if (loan.debtCents > 0) items.push({ label: 'Loan Debt', value: cash(loan.debtCents) });
   for (const { name, status } of activeBuffs(state, playerId)) items.push({ label: name, value: status });
   for (const id of Object.keys(UPGRADES) as UpgradeId[]) {
     const level = state.upgrades[id];
     if (level > 0) items.push({ label: UPGRADES[id].name, value: `Lv ${level}/${UPGRADES[id].maxLevel}` });
   }
+  for (const perk of DEED_PERKS) {
+    if (hasPerk(state, perk)) items.push({ label: 'Deed Perk', value: DEED_PERK_TEXT[perk] });
+  }
 
-  const isWanted = (id: DisguiseId) => wardrobe.wantedOutfitsThisShift.includes(id);
+  // With the deed in hand whatever they put on is wanted at once.
+  const isWanted = (id: DisguiseId) => carriesDeed(state) || wardrobe.wantedOutfitsThisShift.includes(id);
   const worn = DISGUISES[wardrobe.equipped];
   const canChange = ctx.insideRestroom && state.phase === 'shift';
   const { jobs, extra: extraJob } = buildJobBoardView(state);

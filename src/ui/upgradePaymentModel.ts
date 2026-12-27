@@ -20,6 +20,15 @@ export type UpgradeOutcome = 'bought' | 'caught' | 'refused';
 export const COUNTERFEITS_CAUGHT_TEXT =
   'The clerk spotted the fakes and kept them. A guard will follow you all shift.';
 
+/** What the player owns, split once some of it is in the locker. */
+export function balanceText(
+  name: string, owned: number, carried: number, format: (amount: number) => string = (n) => n.toLocaleString(),
+): string {
+  const stored = owned - carried;
+  const total = `${name}: ${format(owned)}`;
+  return stored > 0 ? `${total} (${format(carried)} on you, ${format(stored)} in your locker)` : total;
+}
+
 /** `fakes` is moved to the nearest count that can be paid. A maxed upgrade is never affordable. */
 export function buildUpgradePayment(
   state: GameState, playerId: PlayerId, upgradeId: UpgradeId, fakes: number,

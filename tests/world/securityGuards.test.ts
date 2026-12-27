@@ -14,7 +14,7 @@ import {
   TAIL_GUARD_ID,
   guardCount,
 } from '../../src/world/securityGuards';
-import { ESCORT_FOLLOW_DISTANCE_M, lockedRoomTrespass } from '../../src/stealthFlow';
+import { ESCORT_FOLLOW_DISTANCE_M, lockedRoomTrespass, shakedownLeavesFollower } from '../../src/stealthFlow';
 import {
   isInSecurityRoom,
   SECURITY_DESK_SEAT,
@@ -38,6 +38,7 @@ import {
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { isAlarmActive } from '../../src/sim/staffWing';
 import { LOCAL_PLAYER_ID, TOTAL_ARCADE_CABINET_SLOTS } from '../../src/sim/config';
+import type { GameState } from '../../src/sim/types';
 import { DT, HIDDEN, guardArcade, parkOthers } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -1840,6 +1841,29 @@ describe('V5A the guard who caught the player follows them', () => {
     }
   });
 
+  it("V5D: the first catch perk leaves a penalty shift's tail in place", async () => {
+    const base = createInitialState(() => 0.5);
+    const me = base.players[LOCAL_PLAYER_ID];
+    // The shift's first catch, settled.
+    const settled: GameState = {
+      ...base,
+      phase: 'shift',
+      deed: { ...base.deed, payments: 3 },
+      players: { [LOCAL_PLAYER_ID]: { ...me, crime: { ...me.crime, arrestsThisShift: 1 } } },
+    };
+    for (const id of ['guard_1', TAIL_GUARD_ID]) {
+      const { guards } = await caughtBy1({ tail: true });
+      guards.beginEscort(id);
+      // As main.ts settles it.
+      const followed = shakedownLeavesFollower(settled, LOCAL_PLAYER_ID, false) && guards.followPlayer(id);
+      expect(followed).toBe(false);
+      guards.endEscort();
+      guards.clearPursuit();
+      expect(guards.hasTail()).toBe(true);
+      expect(tailing(guards)).toEqual([TAIL_GUARD_ID]);
+    }
+  });
+
   it('after chasing the player he goes back to following', async () => {
     const { guards, follower } = await caughtBy1();
     guards.followPlayer('guard_1');
@@ -2128,6 +2152,49 @@ describe('V4D guards follow up on the last known position (Task 7)', () => {
     // Ties still go by id.
     all.forEach((g) => Object.assign(g, { x: 4, mode: 'patrolling' }));
     expect(guards.investigateAt({ x: 1, z: 0 }, 2)).toEqual(['guard_0', 'guard_1']);
+  });
+
+  it('hearNoise sends the one nearest free guard in earshot by walking distance, and marks nobody', async () => {
+    const line = Array.from({ length: 9 }, (_, i) => ({ x: i * 10, z: 0, neighbors: [i - 1, i + 1].filter(j => j >= 0 && j < 9) }));
+    const { guards, world } = await setupGraph(line);
+    guards.reset(5, { tail: true });
+    const all = guards.getAgents() as unknown as { id: string; mode: string; x: number; z: number; lastKnownPlayerPos: unknown }[];
+    const place = (modes: string[], xs: number[]) => all.forEach((g, i) => Object.assign(g,
+      { x: xs[i], z: 0, mode: modes[i], lastKnownPlayerPos: null, path: [], pathGoal: null }));
+    const noise = () => guards.hearNoise({ x: 0, z: 0 }, 20);
+    // One who chases, escorts, watches the monitors or tails the player hears nothing, however near.
+    place(['pursuing', 'escorting', 'monitoring', 'patrolling', 'patrolling', 'tailing'], [2, 3, 4, 15, 12, 1]);
+    expect(noise()).toBe('guard_4');
+    expect(all.map(g => g.mode)).toEqual(['pursuing', 'escorting', 'monitoring', 'patrolling', 'investigating', 'tailing']);
+    expect(all[4].lastKnownPlayerPos).toEqual({ x: 0, z: 0 });
+    // As far as 20 m, and no farther.
+    place(Array(6).fill('patrolling'), [20.1, 21, 22, 23, 24, 25]);
+    expect(noise()).toBeNull();
+    expect(all.every(g => g.mode === 'patrolling' && g.lastKnownPlayerPos === null)).toBe(true);
+    Object.assign(all[3], { x: 20 });
+    expect(noise()).toBe('guard_3');
+    // Near in a straight line is not near enough.
+    place(Array(6).fill('patrolling'), [2, 3, 4, 5, 6, 7]);
+    const walk = vi.spyOn(world, 'canWalk').mockReturnValue(false);
+    expect(noise()).toBeNull();
+    walk.mockRestore();
+  });
+
+  it('told again and again where the player is, every guard goes on, and the tail still tails afterwards', async () => {
+    const { guards } = await setupGraph(openGraph);
+    guards.reset(1, { tail: true });
+    const all = guards.getAgents();
+    for (let call = 0; call < 3; call++) {
+      guards.raiseAlarm(call % 2 ? { x: 0, z: 2 } : { x: 0, z: 12 });
+      expect(all.every(g => g.mode === 'investigating')).toBe(true);
+      for (let t = 0; t < 10; t += .05) {
+        const before = all.map(({ x, z }) => ({ x, z }));
+        guards.update(.05, HIDDEN, true);
+        all.forEach((g, i) => expect(Math.hypot(g.x - before[i].x, g.z - before[i].z)).toBeLessThan(.31));
+      }
+    }
+    for (let t = 0; t < 20; t += .05) guards.update(.05, HIDDEN, true);
+    expect(all.map(g => g.mode).sort()).toEqual([...Array(4).fill('patrolling'), 'tailing']);
   });
 
   it('raiseAlarm sends every guard but the escort, the monitor and a shakedown', async () => {

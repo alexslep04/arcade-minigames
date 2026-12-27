@@ -13,6 +13,7 @@ import {
   WALLET_RETURN_TICKETS,
 } from './config';
 import { awardCash, awardTickets } from './jobs';
+import { countCashEarned } from './runTotals';
 import type { Action, Find, GameState, PlayerState, Rng, ScavengeZone } from './types';
 
 export function createPockets(): PlayerState['pockets'] {
@@ -96,9 +97,9 @@ export function applyScavenge(state: GameState, action: ScavengeAction): GameSta
     return awardTickets(withPlayer(state, next), player.id, WALLET_RETURN_TICKETS);
   }
   // Quick but dirty: the cash is loot, so a shakedown takes it back.
-  return withPlayer(state, {
+  return countCashEarned(withPlayer(state, {
     ...next,
     cashCents: next.cashCents + wallet.cashCents,
     crime: { ...next.crime, stolenCashCents: next.crime.stolenCashCents + wallet.cashCents },
-  });
+  }), wallet.cashCents);
 }

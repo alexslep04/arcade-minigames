@@ -1,9 +1,10 @@
-import { UPGRADES } from '../sim/config';
+import { DEED_PAYMENTS, UPGRADES } from '../sim/config';
 import { ownedCounterfeits, ownedTickets } from '../sim/savings';
 import type { GameState, PlayerId, UpgradeId } from '../sim/types';
+import { buildDeedView, deedPaidText, type DeedView } from './deedModel';
 import {
-  buildUpgradePayment, startingUpgradePayment, type UpgradeOutcome, upgradeOutcomeText, type UpgradePayment,
-  upgradeRiskText,
+  balanceText, buildUpgradePayment, startingUpgradePayment, type UpgradeOutcome, upgradeOutcomeText,
+  type UpgradePayment, upgradeRiskText,
 } from './upgradePaymentModel';
 
 const UPGRADE_ORDER: readonly UpgradeId[] = [
@@ -15,15 +16,6 @@ const UPGRADE_ORDER: readonly UpgradeId[] = [
   'double_trouble',
   'sticky_fingers',
 ];
-
-/** What the player owns, split once some of it is in the locker. */
-function balanceText(name: string, owned: number, carried: number): string {
-  const stored = owned - carried;
-  const total = `${name}: ${owned.toLocaleString()}`;
-  return stored > 0
-    ? `${total} (${carried.toLocaleString()} on you, ${stored.toLocaleString()} in your locker)`
-    : total;
-}
 
 function formatOrdinal(n: number): string {
   const mod100 = n % 100;
@@ -124,6 +116,26 @@ interface PaymentRefs {
   risk: HTMLParagraphElement;
 }
 
+interface DeedRefs {
+  root: HTMLElement;
+  paid: HTMLSpanElement;
+  rows: { root: HTMLLIElement; status: HTMLSpanElement; perk: HTMLParagraphElement }[];
+  actions: HTMLDivElement;
+  payButton: HTMLButtonElement;
+  quota: HTMLSpanElement;
+  refusal: HTMLSpanElement;
+  cash: HTMLParagraphElement;
+  boss: HTMLDivElement;
+  bossLines: HTMLParagraphElement[];
+  won: HTMLParagraphElement;
+}
+
+const DEED_STATUS_LABELS: Record<DeedView['rows'][number]['status'], string> = {
+  paid: 'Paid',
+  next: 'Next',
+  later: 'Later',
+};
+
 export class UpgradeShopModal {
   private overlay: HTMLDivElement | null = null;
   private balanceValueEl: HTMLSpanElement | null = null;
@@ -133,6 +145,7 @@ export class UpgradeShopModal {
   private footerEl: HTMLDivElement | null = null;
   private panelEl: HTMLDivElement | null = null;
   private paymentRefs: PaymentRefs | null = null;
+  private deedRefs: DeedRefs | null = null;
   /** What was last shown; the payment step pays from it. */
   private shown: { state: GameState; playerId: PlayerId } | null = null;
   /** The open payment step, if any. */
@@ -144,19 +157,25 @@ export class UpgradeShopModal {
   private onBuy: ((id: UpgradeId, counterfeits: number) => void) | null = null;
   private onClose: (() => void) | null = null;
   private onStep: (() => void) | null = null;
+  private onPayDeed: (() => void) | null = null;
 
-  /** `onBuy` answers with `showOutcome`; `onStep` hears the payment step open and close at a button. */
+  /**
+   * `onBuy` answers with `showOutcome`, `onPayDeed` with `showDeedPaid`; `onStep` hears the payment
+   * step open and close at a button.
+   */
   mount(
     container: HTMLElement,
     onBuy: (id: UpgradeId, counterfeits: number) => void,
     onClose: () => void,
     onStep: () => void = () => {},
+    onPayDeed: () => void = () => {},
   ): void {
     this.unmount();
 
     this.onBuy = onBuy;
     this.onClose = onClose;
     this.onStep = onStep;
+    this.onPayDeed = onPayDeed;
 
     const doc = container.ownerDocument;
 
@@ -291,10 +310,11 @@ export class UpgradeShopModal {
 
     footer.appendChild(closeBtn);
 
+    const deed = this.createDeedSection(doc);
     const payment = this.createPaymentStep(doc);
     const body = doc.createElement('div');
     body.className = 'shop-body';
-    body.append(grid, payment.root);
+    body.append(deed.root, grid, payment.root);
     panel.append(header, notice, body, footer);
     overlay.appendChild(panel);
     container.appendChild(overlay);
@@ -307,7 +327,101 @@ export class UpgradeShopModal {
     this.footerEl = footer;
     this.panelEl = panel;
     this.paymentRefs = payment;
+    this.deedRefs = deed;
     this.openState = false;
+  }
+
+  /** Buying the arcade in four payments. Built once and kept, so the focus and the scroll position survive paying. */
+  private createDeedSection(doc: Document): DeedRefs {
+    const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = '') => {
+      const node = doc.createElement(tag);
+      node.className = className;
+      node.textContent = text;
+      return node;
+    };
+    const root = el('section', 'shop-deed');
+    root.setAttribute('aria-label', 'Buy the Arcade');
+
+    const top = el('div', 'shop-card-top');
+    const paid = el('span', 'shop-deed-paid');
+    top.append(el('h3', 'shop-deed-title', 'Buy the Arcade'), paid);
+
+    const list = el('ol', 'shop-deed-rows');
+    const rows = Array.from({ length: DEED_PAYMENTS }, (_, i) => {
+      const row = el('li', 'shop-deed-row');
+      const status = el('span', 'shop-deed-status');
+      const perk = el('p', 'shop-deed-perk');
+      row.append(el('span', 'shop-deed-payment', `Payment ${i + 1}`), status, perk);
+      list.append(row);
+      return { root: row, status, perk };
+    });
+
+    const actions = el('div', 'shop-deed-actions');
+    const payButton = el('button', 'ptw-btn ptw-btn--primary shop-deed-pay');
+    payButton.type = 'button';
+    payButton.setAttribute('aria-describedby', 'ptw-deed-quota ptw-deed-refusal');
+    this.onPress(payButton, () => {
+      const { shown } = this;
+      if (shown && buildDeedView(shown.state, shown.playerId).button?.refusal === null) this.onPayDeed?.();
+    });
+    const quota = el('span', 'shop-deed-quota');
+    quota.id = 'ptw-deed-quota';
+    const refusal = el('span', 'shop-deed-refusal');
+    refusal.id = 'ptw-deed-refusal';
+    actions.append(payButton, quota, refusal);
+
+    const cash = el('p', 'shop-deed-cash');
+    const boss = el('div', 'shop-deed-boss is-hidden');
+    const bossLines = [el('p', 'shop-deed-boss-line'), el('p', 'shop-deed-boss-line')];
+    boss.append(...bossLines);
+    const won = el('p', 'shop-deed-won is-hidden');
+
+    root.append(top, list, won, boss, actions, cash);
+    return { root, paid, rows, actions, payButton, quota, refusal, cash, boss, bossLines, won };
+  }
+
+  private showDeed(view: DeedView): void {
+    const refs = this.deedRefs;
+    if (!refs) return;
+    refs.paid.textContent = view.paid ?? '';
+    refs.cash.textContent = view.cash;
+    view.rows.forEach(({ perk, status }, i) => {
+      const row = refs.rows[i];
+      row.perk.textContent = perk;
+      row.status.textContent = view.won ? 'On' : DEED_STATUS_LABELS[status];
+      row.root.classList.toggle('shop-deed-row--on', view.won !== null || status === 'paid');
+      row.root.classList.toggle('shop-deed-row--next', status === 'next');
+    });
+    refs.won.textContent = view.won ?? '';
+    refs.won.classList.toggle('is-hidden', view.won === null);
+    refs.bossLines.forEach((line, i) => {
+      line.textContent = view.boss?.[i] ?? '';
+      line.classList.toggle('is-hidden', line.textContent === '');
+    });
+    refs.boss.classList.toggle('is-hidden', view.boss === null);
+
+    const { button } = view;
+    if (button) {
+      refs.payButton.textContent = button.label;
+      // Not `disabled`, which would drop the focus right after paying.
+      refs.payButton.setAttribute('aria-disabled', String(button.refusal !== null));
+      refs.quota.textContent = button.quota;
+      refs.refusal.textContent = button.refusal ?? '';
+    } else if (refs.payButton.ownerDocument.activeElement === refs.payButton) {
+      this.panelEl?.focus({ preventScroll: true });
+    }
+    refs.actions.classList.toggle('is-hidden', button === null);
+  }
+
+  /** After a deed payment, with what it brought. `state` is the one after. */
+  showDeedPaid(state: GameState, playerId: PlayerId): void {
+    this.update(state, playerId);
+    if (this.noticeEl) {
+      this.noticeEl.textContent = deedPaidText(state);
+      this.noticeEl.classList.remove('shop-notice--bad');
+    }
+    // The payment that wins comes back from the ending screen, whose button had the focus.
+    if (state.deed.owner !== null) this.panelEl?.focus({ preventScroll: true });
   }
 
   /** The step that asks how many of the tickets are fake. Built once and kept, so a drag and the focus survive. */
@@ -425,9 +539,10 @@ export class UpgradeShopModal {
     refs.slider.setAttribute('aria-valuetext', `${amounts}. ${risk}`);
   }
 
-  /** The payment step takes the place of the upgrades and Close. */
+  /** The payment step takes the place of the deed, the upgrades and Close. */
   private showStep(paying: boolean): void {
     this.paymentRefs?.root.classList.toggle('is-hidden', !paying);
+    this.deedRefs?.root.classList.toggle('is-hidden', paying);
     this.gridEl?.classList.toggle('is-hidden', paying);
     this.footerEl?.classList.toggle('is-hidden', paying);
   }
@@ -466,6 +581,7 @@ export class UpgradeShopModal {
     if (!this.overlay) return;
 
     this.shown = { state, playerId };
+    this.showDeed(buildDeedView(state, playerId));
     if (this.balanceValueEl) {
       this.balanceValueEl.textContent = balanceText('Tickets', ownedTickets(state, playerId), state.tickets);
     }
@@ -532,6 +648,7 @@ export class UpgradeShopModal {
     this.footerEl = null;
     this.panelEl = null;
     this.paymentRefs = null;
+    this.deedRefs = null;
     this.shown = null;
     this.paying = null;
     this.lastPressed = null;
@@ -540,5 +657,6 @@ export class UpgradeShopModal {
     this.onBuy = null;
     this.onClose = null;
     this.onStep = null;
+    this.onPayDeed = null;
   }
 }

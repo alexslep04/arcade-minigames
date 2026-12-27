@@ -63,10 +63,11 @@ import {
   placeBlackjackBet,
   standBlackjack,
 } from './blackjack';
+import { createDeedState, hasPerk, payDeed, shiftQuota } from './arcadeDeed';
 import {
   ALL_MACHINE_IDS,
   DAILY_CHALLENGE_REWARD_TICKETS,
-  getShiftSchedule,
+  DEED_FREE_GAMES,
   LIQUID_LUCK_TICKET_MULTIPLIER,
   LOCAL_PLAYER_ID,
   LUCKY_LIME_TICKET_MULTIPLIER,
@@ -80,6 +81,7 @@ import {
   MISSING_EQUIPMENT_FINE_CENTS,
   returnAllTools,
 } from './equipment';
+import { carriesDeed, createHeistState, openVaultDial, returnDeed } from './heist';
 import { applyFence, createFence } from './fence';
 import { getCombinedEventModifiers, rollShiftEvents } from './events';
 import {
@@ -116,6 +118,7 @@ import {
   spinRoulette,
 } from './roulette';
 import { applyLocker, createLocker } from './locker';
+import { countCasinoWinnings, createRunTotals } from './runTotals';
 import { applyPower, createPowerState, refusedInTheDark } from './power';
 import {
   cashCarryoverRate, counterfeitRisk, extraTickets, ownedCashCents, spendCash, spendCounterfeits, spendTickets,
@@ -264,7 +267,7 @@ function createPlayerState(
 }
 
 export function createInitialState(rng: () => number = Math.random): GameState {
-  const schedule = getShiftSchedule(1);
+  const deed = createDeedState();
   const machineSlotAssignment = createShuffledMachineSlotAssignment(rng);
   const cabinetRecords = createCabinetRecords(machineSlotAssignment);
   const dailyChallenge = pickDailyChallenge(null, rng);
@@ -281,7 +284,9 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     shift: 1,
     timeRemainingSeconds: SHIFT_DURATION_SECONDS,
     tickets: 0,
-    quota: schedule.quota,
+    quota: shiftQuota(deed.quotaStep, []),
+    deed,
+    heist: createHeistState(),
     activeEvents: [],
     lastEvents: [],
     jackpotMachineId: null,
@@ -313,18 +318,29 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     lastReport: null,
     totalTicketsEarned: 0,
     totalCashGambledCents: 0,
+    runTotals: createRunTotals(),
   };
 }
 
-export function isNextArcadePlayFree(
+export type FreePlaySource = 'loyalty_card' | 'free_samples' | 'deed';
+
+/** How the prompt and the toast name each. */
+export const FREE_PLAY_LABELS: Record<FreePlaySource, string> = {
+  loyalty_card: 'Loyalty Card',
+  free_samples: 'Free Samples',
+  deed: 'Deed Perk',
+};
+
+/** What makes the next arcade game free, or null when it costs cash. */
+export function freePlaySource(
   state: GameState,
   machineId?: MachineId,
-): boolean {
+): FreePlaySource | null {
   const level = state.upgrades.loyalty_card;
   if (level > 0) {
     const everyNth = UPGRADES.loyalty_card.everyNthPlayByLevel[level] ?? 0;
     if (everyNth > 0 && (state.teamArcadePlaysThisRun + 1) % everyNth === 0) {
-      return true;
+      return 'loyalty_card';
     }
   }
   if (
@@ -332,9 +348,19 @@ export function isNextArcadePlayFree(
     state.activeEvents.includes('free_samples') &&
     (state.teamMachinePlaysThisShift[machineId] ?? 0) === 0
   ) {
-    return true;
+    return 'free_samples';
   }
-  return false;
+  if (hasPerk(state, 'free_games') && state.teamArcadePlaysThisShift < DEED_FREE_GAMES) {
+    return 'deed';
+  }
+  return null;
+}
+
+export function isNextArcadePlayFree(
+  state: GameState,
+  machineId?: MachineId,
+): boolean {
+  return freePlaySource(state, machineId) !== null;
 }
 
 export function getEffectiveMachineCostCents(
@@ -483,14 +509,20 @@ function settleEveryone(
   return { players: settled, contraband };
 }
 
-function evaluateShift(state: GameState, playerId: PlayerId): GameState {
-  const passed = state.tickets >= state.quota;
+/**
+ * Every way a shift ends comes through here once, with its open bets settled. With `quotaWaived`
+ * it is a pass and no quota is taken.
+ */
+function evaluateShift(ended: GameState, playerId: PlayerId, quotaWaived = false): GameState {
+  const counted = countCasinoWinnings(ended);
+  const state: GameState = { ...counted, heist: returnDeed(counted.heist) };
+  const passed = quotaWaived || state.tickets >= state.quota;
   const { players, contraband } = settleEveryone(state.players, playerId);
   const power = { ...state.power, outage: false, camerasDown: false };
 
   if (passed) {
     let unreturnedTools: ToolId[] = [];
-    const excessTickets = extraTickets(state);
+    const excessTickets = quotaWaived ? state.tickets : extraTickets(state);
     const carryoverRate = cashCarryoverRate(state);
 
     const updatedPlayers: Record<PlayerId, PlayerState> = {};
@@ -529,7 +561,7 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
       power,
       tickets: carriedOverTickets(excessTickets),
       players: returnEveryonesItems(updatedPlayers),
-      lastReport: report,
+      lastReport: quotaWaived ? { ...report, quotaWaived } : report,
     };
   }
 
@@ -553,6 +585,25 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
     players: returnEveryonesItems(updatedPlayers),
     lastReport: report,
   };
+}
+
+/** Ends the shift at once at the player's own choice, by clocking out or with the deed. */
+function leaveShift(state: GameState, playerId: PlayerId, quotaWaived = false): GameState {
+  const players: Record<PlayerId, PlayerState> = {};
+  for (const [id, player] of Object.entries(state.players)) players[id] = settleUnresolvedCasinoWagers(player);
+  return evaluateShift({ ...state, players }, playerId, quotaWaived);
+}
+
+/** `HEIST_ESCAPE`: the arcade is the player's, and the next shift is on the quota's first step. */
+function escapeWithDeed(state: GameState, playerId: PlayerId): GameState {
+  const player = state.players[playerId];
+  if (state.phase !== 'shift' || !player || player.crime.shakedownActive || !carriesDeed(state)) return state;
+  return leaveShift({
+    ...state,
+    heist: { ...state.heist, deed: 'gone' },
+    // NEXT_SHIFT adds one.
+    deed: { ...state.deed, owner: 'stolen', quotaStep: 0 },
+  }, playerId, true);
 }
 
 export function dispatch(
@@ -674,6 +725,15 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
       };
     }
 
+    case 'DEED_PAY':
+      return payDeed(state, action.playerId);
+
+    case 'HEIST_DIAL_OPEN':
+      return openVaultDial(state, action);
+
+    case 'HEIST_ESCAPE':
+      return escapeWithDeed(state, action.playerId);
+
     case 'START_SHIFT': {
       if (state.phase !== 'pre_shift') {
         return state;
@@ -695,6 +755,7 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
       const player = state.players[action.playerId];
       if (
         !player ||
+        carriesDeed(state) ||
         player.activeMachine !== null ||
         player.blackjack.phase === 'player_turn' ||
         player.roulette.pendingBets.length > 0 ||
@@ -930,15 +991,10 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
       if (state.phase !== 'shift') {
         return state;
       }
-      const player = state.players[action.playerId];
-      if (!player) {
+      if (!state.players[action.playerId]) {
         return state;
       }
-      const clockOutPlayers: Record<PlayerId, PlayerState> = {};
-      for (const [id, p] of Object.entries(state.players)) {
-        clockOutPlayers[id] = settleUnresolvedCasinoWagers(p);
-      }
-      return evaluateShift({ ...state, players: clockOutPlayers }, action.playerId);
+      return leaveShift(state, action.playerId);
     }
 
     case 'TICK_TIMER': {
@@ -1009,15 +1065,10 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
         return state;
       }
       const nextShift = state.shift + 1;
-      const schedule = getShiftSchedule(nextShift);
+      const quotaStep = state.deed.quotaStep + 1;
       const previousEvents =
         state.activeEvents.length > 0 ? state.activeEvents : state.lastEvents;
       const nextEvents = rollShiftEvents(nextShift, previousEvents, rng);
-      const { quotaMultiplier } = getCombinedEventModifiers(nextEvents);
-      const effectiveQuota =
-        quotaMultiplier === 1
-          ? schedule.quota
-          : Math.round((schedule.quota * quotaMultiplier) / 50) * 50;
       const jackpotMachineId = nextEvents.includes('jackpot_night')
         ? ALL_MACHINE_IDS[
             Math.max(
@@ -1096,7 +1147,9 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
         phase: 'pre_shift',
         shift: nextShift,
         timeRemainingSeconds: SHIFT_DURATION_SECONDS,
-        quota: effectiveQuota,
+        quota: shiftQuota(quotaStep, nextEvents),
+        deed: { ...state.deed, paidThisBreak: false, quotaStep },
+        heist: createHeistState(),
         activeEvents: nextEvents,
         lastEvents: [...previousEvents],
         jackpotMachineId,

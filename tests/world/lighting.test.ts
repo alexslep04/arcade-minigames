@@ -152,6 +152,8 @@ describe('the lighting controller (V4F)', () => {
       'tv_screen', 'tv_portrait', /^security_monitor_\d+$/, /^security_monitor_\d+_rec$/, /^security_camera_\d+_lamp$/,
       'status_sign', 'status_wrench', 'vending_sold_out', 'toilet_out_of_order', 'soap_empty_tag',
       'jukebox_out_of_order', 'job_board_face', 'glint', 'emergency_panels',
+      // The keypad has its own battery (V5D).
+      'vault_keypad_screen',
     ];
     const kept = new Set<THREE.Object3D>();
     for (const name of lit) {

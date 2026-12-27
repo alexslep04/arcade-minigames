@@ -97,7 +97,7 @@ describe('locked rooms', () => {
   });
 
   it('a keycard valid this shift opens every locked room; an expired one opens none', () => {
-    expect(LOCKED_ROOMS).toEqual(['security_room', 'manager_office', 'electrical_room']);
+    expect(LOCKED_ROOMS).toEqual(['security_room', 'manager_office', 'electrical_room', 'vault_lobby']);
     const start = { ...shift(), shift: 2 };
     for (const room of LOCKED_ROOMS) {
       expect(canEnterLockedRoom(start, playerId, room), room).toBe(false);

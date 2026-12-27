@@ -430,3 +430,16 @@ it('a catch with fakes, a keycard, a wallet and stolen tickets keeps only the la
   expect(caught.players.local.pockets).toMatchObject({ wallets: [], securityKeys: [], counterfeits: 0 });
   expect(caught.players.local.penalty).toEqual({ pendingNextShift: true, activeThisShift: false });
 });
+
+it('with the deed in hand the claw takes no tickets and a change of outfit loses nobody', () => {
+  const base = shift();
+  const deed: GameState = {
+    ...base,
+    heist: { ...base.heist, deed: 'hands' },
+    players: { local: { ...base.players.local, wardrobe: { ...base.players.local.wardrobe, unlocked: ['default', 'trench_coat'] } } },
+  };
+  expect(dispatch(deed, pay)).toBe(deed);
+  const { wardrobe, crime } = dispatch(deed, equip).players.local;
+  expect(wardrobe).toMatchObject({ equipped: 'trench_coat', wantedOutfitsThisShift: ['trench_coat'] });
+  expect(crime.alarmOutfit).toBe('trench_coat');
+});

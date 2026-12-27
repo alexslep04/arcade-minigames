@@ -3,17 +3,18 @@ import type { InteractableManager } from './interactables';
 import { keepLit } from './lighting';
 import { ELECTRICAL_CAMERA_MOUNT, HALL_CAMERA_MOUNT } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT } from './stallLayout';
+import { VAULT_LOBBY_CAMERA_MOUNT } from './vaultLayout';
 
 /**
  * V3C2 §3.2: ceiling-hung security cameras over the public areas, one in the
- * electrical room (V4F) and one in the staff hallway (V5C). While a guard sits
+ * electrical room (V4F), one in the staff hallway (V5C) and one in the vault's lobby (V5D). While a guard sits
  * at the security desk they are live: their red lamps flash and each sees like
  * a guard (its own cone and range, the guards' occluders). Their feeds play on
  * the security room's monitor wall. A cut to their wires takes them all down.
  */
 export interface SecurityCameraSpec {
   id: string;
-  zone: 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'casino' | 'electrical' | 'staff_hall';
+  zone: 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'casino' | 'electrical' | 'staff_hall' | 'vault';
   /** The lens. */
   x: number;
   y: number;
@@ -34,9 +35,9 @@ export const HALL_CAMERA_ID = 'camera_staff_hall';
  * point on the floor of its zone. None looks into a restroom, the maintenance room, the
  * employee room, the security room or Dez's booth: a doorway to one is behind
  * the camera, beside its view, beyond its range or walled off from it. Nor does any feed show
- * one, since a feed ends at the same range (both tested). The last two hang 0.3 m
- * below the staff wing's lower ceiling: the electrical room's sees nothing outside
- * it, the hallway's only the hallway and what its rooms' open doors show.
+ * one, since a feed ends at the same range (both tested). The last three hang 0.3 m
+ * below their lower ceilings: the electrical room's sees nothing outside it, the hallway's
+ * only the hallway and what its rooms' open doors show, and the vault lobby's never the vault.
  */
 export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // North wall, east of the entrance doors, over the lobby towards the manager's booth.
@@ -59,6 +60,8 @@ export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   { id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
   // At the staff hallway's West end, along the middle of it.
   { id: HALL_CAMERA_ID, zone: 'staff_hall', ...HALL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
+  // Beside the vault's door, looking back over the lobby: that door is behind its shoulder.
+  { id: 'camera_vault_lobby', zone: 'vault', ...VAULT_LOBBY_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
 ];
 
 export const CAMERA_VIEW_HALF_ANGLE_DEG = 45;

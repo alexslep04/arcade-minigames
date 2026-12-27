@@ -302,7 +302,7 @@ describe('the staff wing (V4E)', () => {
   it('guard nodes 63–69 are where the table says and every edge is walkable', () => {
     const { interactables } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(70);
+    expect(guard).toHaveLength(73);
     expect(guard[16]).toMatchObject({ x: -17.5, z: -19.5 });
     expect(guard[16].neighbors).toContain(63);
     const walls = solids();
@@ -342,10 +342,11 @@ describe('the staff wing (V4E)', () => {
     }
     // The new doors are the only new chokepoints: no false one-person gap in the wing.
     const chokes = arcade.world.getChokepoints();
-    expect(chokes).toHaveLength(12);
+    expect(chokes).toHaveLength(14);
     expect(chokes.slice(7, 11).map((c) => c.id)).toEqual(WING_DOORS);
-    expect(chokes[11].id).toBe('gap_0');
-    expect(chokes[11].x).toBeCloseTo(15.26, 1);
+    expect(chokes.slice(11, 13).map((c) => c.id)).toEqual(['vault_lobby_door', 'vault_door']);
+    expect(chokes[13].id).toBe('gap_0');
+    expect(chokes[13].x).toBeCloseTo(15.26, 1);
   });
 
   it('nobody fits behind the open wing door, and every room has a way round its own', () => {
@@ -498,9 +499,9 @@ describe('the staff wing (V4E)', () => {
     }
   });
 
-  it('patrols skip the security room, office and electrical room, and visit the corridor and stockroom', async () => {
+  it('patrols skip the security room, office, electrical room and vault, and visit the corridor and stockroom', async () => {
     const nodes = createGuardNavigationGraph();
-    const skipped = [53, 54, 55, 68, 69];
+    const skipped = [53, 54, 55, 68, 69, 70, 71, 72];
     expect(nodes.flatMap((n, i) => (isLockedRoomNode(n) ? [i] : []))).toEqual(skipped);
     const assets = { instantiate: async () => new THREE.Group() } as unknown as AssetRegistry;
     const picked = new Set<number>();

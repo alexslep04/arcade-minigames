@@ -549,6 +549,25 @@ describe('ShiftReportModal', () => {
     expect(container.textContent).toContain("Mop not returned: \u2212$1.00 from your cash next shift");
   });
 
+  it('the report says when the quota was waived', () => {
+    const { container } = createContainer();
+    const modal = new ShiftReportModal();
+    modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+    const start = createInitialState(() => 0.5);
+    const deed: GameState = { ...start, phase: 'shift', tickets: 300, heist: { ...start.heist, deed: 'hands' } };
+    const { lastReport } = dispatch(deed, { type: 'HEIST_ESCAPE', playerId: LOCAL_PLAYER_ID });
+    modal.showReport(lastReport!);
+    expect(container.textContent).toContain('Quota waived');
+    expect(container.textContent).toContain('QUOTA WAIVED');
+    expect(container.textContent).not.toMatch(/quota met/i);
+    expect(container.textContent).toContain('150 (half of your 300)');
+
+    const { lastReport: usual } = dispatch({ ...deed, tickets: 700 }, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+    modal.showReport(usual!);
+    expect(container.textContent).toContain('QUOTA MET');
+    expect(container.textContent).not.toMatch(/waived/i);
+  });
+
   it('the report shows each contraband line', () => {
     const { container } = createContainer();
     const modal = new ShiftReportModal();
@@ -634,6 +653,43 @@ describe('ShiftReportModal', () => {
     expect(container.textContent).toContain('950 / 1,100');
     expect(container.textContent).toContain('3,450');
     expect(container.textContent).toContain('$18.50');
+  });
+
+  it('tells an owner who missed the quota that the arcade closes, not that a boss fired him', () => {
+    const { container } = createContainer();
+    const modal = new ShiftReportModal();
+    const onNewRun = vi.fn();
+    modal.mount(container as unknown as HTMLElement, vi.fn(), onNewRun);
+    const base = createInitialState(() => 0.5);
+    const me = base.players[LOCAL_PLAYER_ID];
+    const text = (name: string) => container.findOne((el) => el.classList.contains(name))!.textContent;
+    const panel = () => container.findOne((el) => el.classList.contains('report-panel'))!;
+
+    for (const owner of ['bought', 'stolen'] as const) {
+      const fired = dispatch({
+        ...base,
+        phase: 'shift',
+        deed: { ...base.deed, owner },
+        players: { [LOCAL_PLAYER_ID]: { ...me, cashCents: 0 } },
+      }, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+      expect(fired.phase).toBe('fired');
+      modal.showFired(fired, LOCAL_PLAYER_ID);
+      expect(text('report-hr-callout-title')).toBe('CLOSING MEMO');
+      expect(text('report-hr-callout-body')).toBe(
+        'The arcade missed its quota, so it is closing. There is no boss left to blame. ' +
+        'Please switch off the neon on your way out.',
+      );
+      expect([text('report-heading'), text('report-stamp')]).toEqual(['NOTICE OF IMMEDIATE CLOSURE', 'CLOSED']);
+      expect(panel().attributes['aria-label']).toBe('Notice of Immediate Closure');
+      expect(container.textContent).not.toMatch(/management|landlord|immediate termination/i);
+      const buttons = container.findAll((el) => el.tagName === 'BUTTON');
+      expect(buttons.map((el) => el.textContent)).toEqual(['Start New Run']);
+    }
+
+    // The next run on the same screen, with nobody owning it, is a firing again.
+    modal.showFired(base, LOCAL_PLAYER_ID);
+    expect([text('report-hr-callout-title'), text('report-heading'), text('report-stamp')])
+      .toEqual(['MANAGEMENT TERMINATION MEMO', 'NOTICE OF IMMEDIATE TERMINATION', 'TERMINATED']);
   });
 });
 

@@ -8,6 +8,7 @@ import {
   isKeyValid,
   NO_CONTRABAND,
 } from '../../src/sim/contraband';
+import { catchBringsPenalty } from '../../src/sim/crime';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { TOOL_IDS, toolsOut } from '../../src/sim/equipment';
 import { createSecurityState } from '../../src/sim/staffWing';
@@ -121,6 +122,21 @@ describe('contraband', () => {
     expect(carriesContraband(me(hold(state, 'skimmer')))).toBe(true);
     expect(carriesContraband(me(withKeys(state, [0])))).toBe(true);
     expect(carriesContraband(me(withKeys(storeTool(hold(state, 'skimmer')), [], [1])))).toBe(false);
+  });
+
+  it('brings the penalty at a catch, but in the heist a keycard does not', () => {
+    const keyed = withKeys(shift(), [1]);
+    const armed = hold(keyed, 'skimmer');
+    const withTheDeed: GameState = { ...keyed, heist: { ...keyed.heist, deed: 'hands' } };
+    expect(catchBringsPenalty(keyed, me(keyed))).toBe(true);
+    // In the vault only while the heist is open (R11).
+    const open: GameState = { ...keyed, deed: { ...keyed.deed, payments: 3 } };
+    expect(catchBringsPenalty(keyed, me(keyed), true)).toBe(true);
+    expect(catchBringsPenalty(open, me(open), true)).toBe(false);
+    expect(catchBringsPenalty(withTheDeed, me(withTheDeed))).toBe(false);
+    expect(catchBringsPenalty(armed, me(armed), true)).toBe(true);
+    expect(catchBringsPenalty({ ...armed, deed: open.deed }, me(armed), true)).toBe(true);
+    expect(catchBringsPenalty(shift(), me(shift()))).toBe(false);
   });
 
   it('a shakedown takes the Skimmer and every pocket key, and sets the penalty', () => {

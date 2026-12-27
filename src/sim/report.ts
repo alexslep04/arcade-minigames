@@ -187,7 +187,7 @@ export function selectEmployeeTitle(
   return 'Adequate Cog';
 }
 
-function buildHrNote(shift: number, passed: boolean): string {
+function buildHrNote({ shift, deed }: GameState, passed: boolean): string {
   if (!passed) {
     return 'Productivity review cancelled due to immediate termination. Please vacate the lobby.';
   }
@@ -195,7 +195,7 @@ function buildHrNote(shift: number, passed: boolean): string {
     HR_PRODUCTIVITY_REMARKS[
       Math.max(0, shift - 1) % HR_PRODUCTIVITY_REMARKS.length
     ];
-  const { quota } = getShiftSchedule(shift + 1);
+  const { quota } = getShiftSchedule(deed.quotaStep + 1);
   return `${remark} Next shift base quota: ${quota.toLocaleString()} tickets.`;
 }
 
@@ -256,7 +256,7 @@ export function buildShiftReport(
     refundsTriggered: stats.refundsTriggered,
     title,
     remark,
-    hrNote: buildHrNote(state.shift, passed),
+    hrNote: buildHrNote(state, passed),
     jobsCompleted: jobsDoneThisShift(state),
     equipmentFineCents,
     unreturnedTools,

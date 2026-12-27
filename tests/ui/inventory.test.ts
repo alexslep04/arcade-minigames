@@ -63,6 +63,25 @@ describe('buildInventoryView', () => {
     expect(stored()).toEqual(['In Your Locker 1 Counterfeit Ticket']);
   });
 
+  it("shows the vault's code while it works, and the deed among what is held", () => {
+    const base: GameState = { ...createInitialState(() => 0.5), phase: 'shift' };
+    const withHeist = (heist: Partial<GameState['heist']>): GameState => ({ ...base, heist: { ...base.heist, ...heist } });
+    const works = 'Vault code: 4821 Works this shift only.';
+    const code = `${works} It's a long run to the front doors. An espresso helps.`;
+    expect(rows(base).join('|')).not.toContain('Vault code');
+    expect(rows(withHeist({ code: '4821' }))).toContain(code);
+    expect(rows(withHeist({ code: '4821', sealed: true })).join('|')).not.toContain('Vault code');
+    // With an espresso already in him the player needs no telling.
+    const drunk = withHeist({ code: '4821' });
+    const me = drunk.players[LOCAL_PLAYER_ID];
+    drunk.players = { ...drunk.players, [LOCAL_PLAYER_ID]: { ...me, barBuffs: { ...me.barBuffs, espressoActive: true } } };
+    expect(rows(drunk)).toContain(works);
+
+    const view = buildInventoryView(withHeist({ deed: 'hands' }), LOCAL_PLAYER_ID, OUTSIDE);
+    expect(view.tools).toEqual([{ id: 'deed', label: 'The Deed', value: 'Carry the deed out of the front entrance' }]);
+    expect(view.empty).toBe(false);
+  });
+
   it('adds hot loot, loan debt, buffs and owned upgrades in order', () => {
     const state = shiftState();
     const player = state.players[LOCAL_PLAYER_ID];
@@ -80,6 +99,26 @@ describe('buildInventoryView', () => {
       'Liquid Luck 3 plays',
       'Sticky Fingers Lv 2/2',
     ]);
+  });
+
+  it("lists the deed's perks that are on, after the upgrades", () => {
+    const state = shiftState();
+    state.upgrades.sticky_fingers = 2;
+    const perks = (deed: Partial<GameState['deed']>) => {
+      Object.assign(state.deed, deed);
+      const items = rows(state);
+      expect(items[2]).toBe('Sticky Fingers Lv 2/2');
+      return items.slice(3);
+    };
+    expect(perks({})).toEqual([]);
+    expect(perks({ payments: 1 })).toEqual(['Deed Perk Your first 3 games each shift are free']);
+    const three = [
+      'Deed Perk Your first 3 games each shift are free',
+      'Deed Perk +25% job pay',
+      'Deed Perk The first catch each shift brings no following guard',
+    ];
+    expect(perks({ payments: 3 })).toEqual(three);
+    expect(perks({ owner: 'stolen' })).toEqual([...three, 'Deed Perk The arcade is yours']);
   });
 
   it('lists every active soda and drink, and drops one that has run out', () => {
@@ -244,6 +283,16 @@ describe('buildInventoryView', () => {
     const chef = view.disguises.find(d => d.id === 'chef_hat')!;
     expect(chef).toMatchObject({ equipped: false, wanted: true, canEquip: true });
     expect(view.disguises.find(d => d.id === 'default')).toMatchObject({ equipped: true, canEquip: false });
+  });
+
+  it('with the deed in hand no outfit is tagged clean: any put on is wanted at once', () => {
+    const state = shiftState();
+    state.players[LOCAL_PLAYER_ID].wardrobe.unlocked.push('chef_hat');
+    const wanted = () => buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE).disguises.map(d => d.wanted);
+    expect(wanted()).toEqual([false, false]);
+    state.heist = { ...state.heist, dialsOpen: 3, deed: 'hands' };
+    expect(wanted()).toEqual([true, true]);
+    expect(buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE).outfit.wanted).toBe(true);
   });
 
   it('the inventory lists uniform and carried, then "2 more in your locker"', () => {

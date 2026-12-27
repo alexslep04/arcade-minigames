@@ -117,7 +117,7 @@ export function describeJob(job: ShiftJob, names: JobNames, payCents: number): s
 }
 
 /** The parts of the state the board's text comes from. */
-export type JobBoardSource = Pick<GameState, 'jobs' | 'machineSlotAssignment' | 'upgrades' | 'phase'>;
+export type JobBoardSource = Pick<GameState, 'jobs' | 'machineSlotAssignment' | 'upgrades' | 'deed' | 'phase'>;
 
 /** Whether the board drawn from `shown` (null: none yet) may read differently for `state`. */
 export function jobBoardChanged(shown: JobBoardSource | null, state: JobBoardSource): boolean {
@@ -125,6 +125,7 @@ export function jobBoardChanged(shown: JobBoardSource | null, state: JobBoardSou
     || shown.jobs !== state.jobs
     || shown.machineSlotAssignment !== state.machineSlotAssignment
     || shown.upgrades !== state.upgrades
+    || shown.deed !== state.deed
     || shown.phase !== state.phase;
 }
 

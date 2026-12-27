@@ -9,13 +9,15 @@ interface Options {
   inStall: boolean;
   doorOpen: boolean;
   witnessed: boolean;
+  /** The deed is in hand: whatever they put on is wanted at once. */
+  hunted?: boolean;
 }
 
 export class WardrobeModal {
   private root?: HTMLElement;
   private cancel?: () => void;
 
-  mount(container: HTMLElement, { wardrobe, wearable, inStall, doorOpen, witnessed }: Options,
+  mount(container: HTMLElement, { wardrobe, wearable, inStall, doorOpen, witnessed, hunted = false }: Options,
     finish: (id: DisguiseId | null) => void) {
     this.unmount();
     const doc = container.ownerDocument;
@@ -28,11 +30,12 @@ export class WardrobeModal {
     const title = doc.createElement('strong');
     title.textContent = 'Wardrobe';
     const notice = doc.createElement('span');
-    notice.textContent = witnessed ? 'Witness spotted! Security can identify your new outfit.'
+    notice.textContent = hunted ? 'Security is after the deed: no outfit is clean while you carry it.'
+      : witnessed ? 'Witness spotted! Security can identify your new outfit.'
       : !inStall ? 'Out in the open! Use a closed stall for privacy.'
       : doorOpen ? 'Door open! Close it before changing for privacy.'
       : 'Private stall / Choose a clean outfit to lose security.';
-    if (!inStall || doorOpen || witnessed) notice.className = 'wardrobe-warning';
+    if (hunted || !inStall || doorOpen || witnessed) notice.className = 'wardrobe-warning';
     panel.append(title, notice);
     const choose = (id: DisguiseId | null) => {
       if (this.root !== root) return;
@@ -46,7 +49,7 @@ export class WardrobeModal {
       button.disabled = wardrobe.equipped === id;
       button.textContent = icon + ' ' + name + (button.disabled ? ' (Wearing)' : '');
       const badge = doc.createElement('b');
-      const wanted = wardrobe.wantedOutfitsThisShift.includes(id);
+      const wanted = hunted || wardrobe.wantedOutfitsThisShift.includes(id);
       badge.textContent = wanted ? 'WANTED' : 'Clean';
       if (wanted) badge.className = 'wardrobe-warning';
       button.append(badge);

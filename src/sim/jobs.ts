@@ -2,11 +2,13 @@
  * Arcade jobs: generation, progress and rewards, the suspicion rule and the
  * cabinet panel's menu entries. Pure; plugs into `dispatch` like crime.ts.
  */
+import { hasPerk } from './arcadeDeed';
 import { hopperPullAllowance } from './cabinets';
 import {
   ALL_JOBS_BONUS_CENTS,
   ALL_JOBS_BONUS_OVERRIDE_CARDS,
   CLAW_MACHINE_COUNT,
+  DEED_JOB_PAY_BONUS,
   GLASSES_PER_JOB,
   GLASSES_SET_COUNT,
   JOB_REWARD_CENTS,
@@ -36,6 +38,7 @@ import {
   REQUIRED_TOOL,
   type GatedAction,
 } from './equipment';
+import { countCashEarned } from './runTotals';
 import type {
   Action,
   GameState,
@@ -368,16 +371,17 @@ function withPlayer(state: GameState, player: PlayerState): GameState {
   return { ...state, players: { ...state.players, [player.id]: player } };
 }
 
-/** What finishing a job of this type pays, Overtime Pay included. */
+/** What finishing a job of this type pays, Overtime Pay and the deed's perk included. */
 export function jobRewardCents(state: GameState, type: JobType): number {
-  const bonus = state.upgrades.deep_pockets * UPGRADES.deep_pockets.jobPayBonusPerLevel;
+  const overtime = state.upgrades.deep_pockets * UPGRADES.deep_pockets.jobPayBonusPerLevel;
+  const bonus = overtime + (hasPerk(state, 'job_pay') ? DEED_JOB_PAY_BONUS : 0);
   return Math.round(JOB_REWARD_CENTS[type] * (1 + bonus));
 }
 
-/** Clean cash for honest work: not loot, and not a ticket counter. */
+/** Clean cash for honest work, counted as earned: not loot, and not a ticket counter. */
 export function awardCash(state: GameState, playerId: PlayerId, cents: number): GameState {
   const player = state.players[playerId];
-  return withPlayer(state, { ...player, cashCents: player.cashCents + cents });
+  return countCashEarned(withPlayer(state, { ...player, cashCents: player.cashCents + cents }), cents);
 }
 
 function awardBonusIfComplete(state: GameState, playerId: PlayerId): GameState {
@@ -404,7 +408,12 @@ function setProgress(state: GameState, jobId: string, progress: number): GameSta
 
 /** Marks the job done and pays it, with the all-jobs bonus when it was the last counted one. */
 function finishJob(state: GameState, playerId: PlayerId, job: ShiftJob): GameState {
-  const done = { ...state, jobs: setStatus(state.jobs, (j) => j.id === job.id, 'done') };
+  const { runTotals } = state;
+  const done: GameState = {
+    ...state,
+    jobs: setStatus(state.jobs, (j) => j.id === job.id, 'done'),
+    runTotals: isExtraJob(job) ? runTotals : { ...runTotals, jobsDone: runTotals.jobsDone + 1 },
+  };
   return awardBonusIfComplete(awardCash(done, playerId, jobRewardCents(state, job.type)), playerId);
 }
 

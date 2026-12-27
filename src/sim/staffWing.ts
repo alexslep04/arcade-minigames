@@ -5,13 +5,17 @@
  */
 import { SAFE_PAYOUT_DOLLARS, STOCKROOM_TICKETS } from './config';
 import { hasValidSecurityKey } from './contraband';
+import { isHeistOpen } from './arcadeDeed';
+import { rollVaultCode, vaultKeypadRefusal } from './heist';
+import { countCashEarned } from './runTotals';
 import { between, draw } from './scavenge';
 import { disguiseCarryRefusal, DISGUISES, markWanted } from './wardrobe';
 import type { Action, DisguiseId, GameState, JobType, PlayerId, PlayerState, Rng } from './types';
 
-export type LockedRoomId = 'security_room' | 'manager_office' | 'electrical_room';
+export type LockedRoomId = 'security_room' | 'manager_office' | 'electrical_room' | 'vault_lobby' | 'vault';
 
-export const LOCKED_ROOMS: readonly LockedRoomId[] = ['security_room', 'manager_office', 'electrical_room'];
+/** The locked rooms whose door takes a keycard. The vault's takes its code. */
+export const LOCKED_ROOMS: readonly LockedRoomId[] = ['security_room', 'manager_office', 'electrical_room', 'vault_lobby'];
 
 /** The locked room an open job of each type lets you into without a keycard. */
 export const JOB_PASSES: Partial<Record<JobType, LockedRoomId>> = { restore_power: 'electrical_room' };
@@ -21,11 +25,13 @@ export function hasJobPass(state: GameState, playerId: PlayerId, room: LockedRoo
     && state.jobs.list.some((job) => job.status === 'open' && JOB_PASSES[job.type] === room);
 }
 
+/** With a keycard valid this shift or a job pass; the vault instead goes by its code. */
 export function canEnterLockedRoom(state: GameState, playerId: PlayerId, room: LockedRoomId): boolean {
+  if (room === 'vault') return state.heist.code !== null && vaultKeypadRefusal(state, playerId) === null;
   return hasValidSecurityKey(state, playerId) || hasJobPass(state, playerId, room);
 }
 
-/** The alarm is for the outfit seen, as wanted is: changing out of it ends the hunt. */
+/** The alarm is for the outfit seen, as wanted is: changing out of it ends the hunt, unless the deed is in hand (heist.ts). */
 export function isAlarmActive({ crime, wardrobe }: Pick<PlayerState, 'crime' | 'wardrobe'>): boolean {
   return crime.alarmOutfit !== null && crime.alarmOutfit === wardrobe.equipped;
 }
@@ -109,11 +115,14 @@ export function applyStaffWing(state: GameState, action: StaffWingAction, rng: R
   const { security } = state;
   const player = action.witnessed ? { ...current, wardrobe: markWanted(current.wardrobe) } : current;
   switch (action.type) {
-    case 'SAFE_CRACK':
+    case 'SAFE_CRACK': {
       if (security.safeCracked) return state;
-      return withLoot(
-        withSecurity(state, { safeCracked: true }), player, 100 * between(rng, SAFE_PAYOUT_DOLLARS), 0,
-      );
+      const cents = 100 * between(rng, SAFE_PAYOUT_DOLLARS);
+      const cracked = withSecurity(state, { safeCracked: true });
+      // The vault's code lies with the cash, and is drawn after it.
+      const opened = isHeistOpen(state) ? { ...cracked, heist: { ...state.heist, code: rollVaultCode(rng) } } : cracked;
+      return countCashEarned(withLoot(opened, player, cents, 0), cents);
+    }
     case 'DESK_DRAWER_TAKE': {
       if (security.drawerTaken) return state;
       const staff = { ...player.staff, overrideCards: player.staff.overrideCards + 1 };
@@ -131,6 +140,7 @@ export function applyStaffWing(state: GameState, action: StaffWingAction, rng: R
       if (cashCents <= 0 && tickets <= 0 && wallets.length === 0) return state;
       const pockets = { ...player.pockets, wallets: [...player.pockets.wallets, ...wallets] };
       const emptied = withSecurity(state, { evidence: createSecurityState().evidence });
+      // Not counted as earned: this cash was when the player first got it.
       return withLoot(emptied, { ...player, pockets }, cashCents, tickets);
     }
   }
