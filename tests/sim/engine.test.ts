@@ -343,6 +343,22 @@ describe('BUY_UPGRADE', () => {
     expect(start.upgrades.ticket_printer).toBe(0);
   });
 
+  it('an upgrade is paid from carried tickets first, then the locker', () => {
+    const base = withState({ tickets: 200 });
+    const player = base.players[LOCAL_PLAYER_ID];
+    const saved = (tickets: number) => ({
+      ...base, players: { [LOCAL_PLAYER_ID]: { ...player, locker: { ...player.locker, tickets } } },
+    });
+    const buy = (s: GameState) =>
+      dispatch(s, { type: 'BUY_UPGRADE', playerId: LOCAL_PLAYER_ID, upgradeId: 'ticket_printer' });
+    const bought = buy(saved(900));
+    expect(bought.upgrades.ticket_printer).toBe(1);
+    expect(bought.tickets).toBe(0);
+    expect(bought.players[LOCAL_PLAYER_ID].locker.tickets).toBe(600); // 200 + 900 - 500
+    const short = saved(299);
+    expect(buy(short)).toBe(short);
+  });
+
   it('rejects upgrade purchase when insufficient tickets, at max level, or outside pre_shift', () => {
     const lowTickets = withState({ tickets: 450 }); // ticket_printer lv1 is now 500
     expect(

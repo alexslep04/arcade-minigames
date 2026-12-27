@@ -230,6 +230,39 @@ describe('Loan Shark sim (100% Cash-only)', () => {
     });
   });
 
+  it('Frank takes half of everything owned, pockets first', () => {
+    /** The shift after a report with this cash, $20 owed and one shift overdue. */
+    const collect = (cashCents: number, stored: number, fine = 0, debtCents = 2000) => {
+      const base = createInitialState(() => 0.5);
+      const player = base.players[LOCAL_PLAYER_ID];
+      const report: GameState = {
+        ...base,
+        phase: 'report',
+        players: {
+          [LOCAL_PLAYER_ID]: {
+            ...player,
+            cashCents,
+            nextShiftDeductionCents: fine,
+            locker: { ...player.locker, cashCents: stored },
+            loan: { debtCents, overdueShifts: 1, borrowedThisShift: false, lastGarnishedCents: 0 },
+          },
+        },
+      };
+      const next = dispatch(report, { type: 'NEXT_SHIFT' }, () => 0.5).players[LOCAL_PLAYER_ID];
+      return [next.cashCents, next.locker.cashCents, next.loan.lastGarnishedCents, next.loan.debtCents];
+    };
+    // Half of $14 is in the pockets.
+    expect(collect(1000, 400)).toEqual([300, 400, 700, 2300]);
+    // Half of $24: the $4 carried, then $8 from the locker.
+    expect(collect(400, 2000)).toEqual([0, 1200, 1200, 1800]);
+    // An empty pocket hides nothing, and he never takes more than the debt ($3 with interest).
+    expect(collect(0, 2000)).toEqual([0, 1000, 1000, 2000]);
+    expect(collect(100, 2000, 0, 200)).toEqual([0, 1800, 300, 0]);
+    // The tool fine follows Frank and never reaches the locker.
+    expect(collect(1000, 400, 100)).toEqual([200, 400, 700, 2300]);
+    expect(collect(400, 2000, 100)).toEqual([0, 1200, 1200, 1800]);
+  });
+
   it('wires LOAN_BORROW and LOAN_REPAY through engine dispatch', () => {
     let state = shiftState();
     state = dispatch(state, {

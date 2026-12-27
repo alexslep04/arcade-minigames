@@ -97,8 +97,8 @@ import {
   repairSlots,
 } from './jobs';
 import {
-  advanceShiftLoan,
   borrowFromLoanShark,
+  collectLoan,
   createInitialLoanState,
   repayLoanShark,
 } from './loanShark';
@@ -108,7 +108,7 @@ import {
   pickDailyChallenge,
   rollNpcSessionScore,
 } from './records';
-import { buildShiftReport, carriedOverTickets } from './report';
+import { buildShiftReport, carriedOverCounterfeits, carriedOverTickets } from './report';
 import {
   clearRouletteBets,
   createInitialRouletteState,
@@ -117,6 +117,7 @@ import {
 } from './roulette';
 import { applyLocker, createLocker } from './locker';
 import { applyPower, createPowerState, refusedInTheDark } from './power';
+import { cashCarryoverRate, extraTickets, spendTickets } from './savings';
 import { applyScavenge, createPockets, generateScavenge } from './scavenge';
 import { spinSlots } from './slots';
 import { applyStaffWing, createSecurityState, isAlarmActive } from './staffWing';
@@ -487,9 +488,8 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
 
   if (passed) {
     let unreturnedTools: ToolId[] = [];
-    const excessTickets = state.tickets - state.quota;
-    const carryoverRate =
-      UPGRADES.piggy_bank.carryoverRatesByLevel[state.upgrades.piggy_bank] ?? 0.5;
+    const excessTickets = extraTickets(state);
+    const carryoverRate = cashCarryoverRate(state);
 
     const updatedPlayers: Record<PlayerId, PlayerState> = {};
     for (const [id, settled] of Object.entries(players)) {
@@ -500,6 +500,7 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
         ...settled,
         wardrobe: { ...settled.wardrobe, clawPaid: false },
         cashCents: carriedCash,
+        pockets: { ...settled.pockets, counterfeits: carriedOverCounterfeits(settled.pockets.counterfeits) },
         nextShiftDeductionCents: out.length * MISSING_EQUIPMENT_FINE_CENTS,
         activeMachine: null,
       };
@@ -532,8 +533,8 @@ function evaluateShift(state: GameState, playerId: PlayerId): GameState {
     updatedPlayers[id] = {
       ...player,
       wardrobe: createWardrobe(),
-      // The outfits are gone, so the locker holds none of them.
-      locker: { ...player.locker, disguises: [] },
+      // The outfits and savings are gone, so the locker holds none of them.
+      locker: { ...player.locker, disguises: [], cashCents: 0, tickets: 0, counterfeits: 0 },
       activeMachine: null,
     };
   }
@@ -635,12 +636,12 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
         return state;
       }
       const cost = config.costs[currentLevel];
-      if (state.tickets < cost) {
+      const paid = spendTickets(state, action.playerId, cost);
+      if (!paid) {
         return state;
       }
       return {
-        ...state,
-        tickets: state.tickets - cost,
+        ...paid,
         upgrades: {
           ...state.upgrades,
           [action.upgradeId]: currentLevel + 1,
@@ -1006,12 +1007,13 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
 
       const updatedPlayers: Record<PlayerId, PlayerState> = {};
       for (const [id, player] of Object.entries(state.players)) {
-        const { nextLoan, remainingCashCents } = advanceShiftLoan(player.loan, player.cashCents);
+        // Frank first, then the tool fine from what is still carried.
+        const collected = collectLoan(player);
         const { pendingNextShift } = player.penalty;
         updatedPlayers[id] = {
-          ...player,
+          ...collected,
           // No shift adds cash: what was carried over, less collections and unreturned tools.
-          cashCents: Math.max(0, remainingCashCents - player.nextShiftDeductionCents),
+          cashCents: Math.max(0, collected.cashCents - player.nextShiftDeductionCents),
           nextShiftDeductionCents: 0,
           penalty: { pendingNextShift: false, activeThisShift: pendingNextShift },
           crime: createCrimeState(),
@@ -1046,7 +1048,6 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
           scratchOff: createInitialScratchOffState(),
           lastSlotsResult: null,
           activeMachine: null,
-          loan: nextLoan,
           barBuffs: createInitialBarBuffs(),
           shiftStats: createEmptyShiftStats(),
         };

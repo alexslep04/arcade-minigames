@@ -370,6 +370,7 @@ describe('ShiftReportModal', () => {
       refundsTriggered: 2,
       jobsCompleted: 0,
       equipmentFineCents: 0, unreturnedTools: [],
+      lockerCashCents: 0, lockerTickets: 0, lockerCounterfeits: 0, counterfeitsCarriedOver: 0,
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Paddle Prodigy',
       remark: 'Test remark.',
@@ -440,6 +441,7 @@ describe('ShiftReportModal', () => {
       refundsTriggered: 0,
       jobsCompleted: 0,
       equipmentFineCents: 0, unreturnedTools: [],
+      lockerCashCents: 0, lockerTickets: 0, lockerCounterfeits: 0, counterfeitsCarriedOver: 0,
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Adequate Cog',
       remark: 'Test remark.',
@@ -471,6 +473,29 @@ describe('ShiftReportModal', () => {
       .toBe(`${(1500).toLocaleString()} (half of your extra ${(3001).toLocaleString()})`);
   });
 
+  it('the report lists the locker savings and the kept counterfeits, only when there are any', () => {
+    const { container } = createContainer();
+    const modal = new ShiftReportModal();
+    modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+    const report = buildShiftReport(createInitialState(() => 0.5), LOCAL_PLAYER_ID, true, 0, 0);
+    const value = (label: string) => container.findAll((el) => el.tagName === 'TR')
+      .find((tr) => tr.children[0]?.textContent === label)?.children[1].textContent;
+
+    modal.showReport(report);
+    expect(value('In Your Locker')).toBeUndefined();
+    expect(value('Counterfeits Carried Over')).toBeUndefined();
+
+    modal.showReport({
+      ...report, lockerCashCents: 2050, lockerTickets: 1900, lockerCounterfeits: 400, counterfeitsCarriedOver: 150,
+    });
+    expect(value('In Your Locker'))
+      .toBe(`$20.50 · ${(1900).toLocaleString()} tickets · 400 counterfeits`);
+    expect(value('Counterfeits Carried Over')).toBe('150 (half of those you carried)');
+
+    modal.showReport({ ...report, lockerTickets: 1 });
+    expect(value('In Your Locker')).toBe('1 ticket');
+  });
+
   it('the shift report has no coin line', () => {
     const { container } = createContainer();
     const modal = new ShiftReportModal();
@@ -483,6 +508,7 @@ describe('ShiftReportModal', () => {
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', hrNote: 'N',
       jobsCompleted: 3,
       equipmentFineCents: 0, unreturnedTools: [],
+      lockerCashCents: 0, lockerTickets: 0, lockerCounterfeits: 0, counterfeitsCarriedOver: 0,
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
     modal.showReport(report);
@@ -508,6 +534,7 @@ describe('ShiftReportModal', () => {
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
       freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', hrNote: 'N',
       jobsCompleted: 0, equipmentFineCents: 0, unreturnedTools: [],
+      lockerCashCents: 0, lockerTickets: 0, lockerCounterfeits: 0, counterfeitsCarriedOver: 0,
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
     const SKIMMER = 'Security confiscated the Skimmer you were holding.';

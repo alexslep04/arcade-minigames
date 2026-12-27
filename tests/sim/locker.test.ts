@@ -23,25 +23,25 @@ const TOOL: LockerItem = { kind: 'tool' };
 const PLUSHIE: LockerItem = { kind: 'plushie' };
 const wallet = (walletId: string): LockerItem => ({ kind: 'wallet', walletId });
 const WALLETS = [{ id: 'wallet_1_0', cashCents: 500 }, { id: 'wallet_1_1', cashCents: 700 }];
-const stocked = () => patch(shift(), { pockets: { wallets: [...WALLETS], plushies: 2, securityKeys: [], radios: 0 } });
+const stocked = () => patch(shift(), { pockets: { wallets: [...WALLETS], plushies: 2, securityKeys: [], radios: 0, counterfeits: 0 } });
 /** One Mop stored, nothing in hand. */
 const mopStored = () => store(hold(shift(), 'mop'), TOOL);
 
 describe('locker storage', () => {
   it('starts empty', () => {
-    expect(me(shift()).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [] });
+    expect(me(shift()).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [], cashCents: 0, tickets: 0, counterfeits: 0 });
   });
 
   it('stores and takes a tool, a wallet and a plushie', () => {
     let s = hold(stocked(), 'mop');
     s = store(store(store(s, TOOL), wallet('wallet_1_0')), PLUSHIE);
     expect(me(s).staff.heldTool).toBeNull();
-    expect(me(s).locker).toEqual({ tool: 'mop', wallets: [WALLETS[0]], plushies: 1, disguises: [], securityKeys: [] });
-    expect(me(s).pockets).toEqual({ wallets: [WALLETS[1]], plushies: 1, securityKeys: [], radios: 0 });
+    expect(me(s).locker).toEqual({ tool: 'mop', wallets: [WALLETS[0]], plushies: 1, disguises: [], securityKeys: [], cashCents: 0, tickets: 0, counterfeits: 0 });
+    expect(me(s).pockets).toEqual({ wallets: [WALLETS[1]], plushies: 1, securityKeys: [], radios: 0, counterfeits: 0 });
     s = take(take(take(s, TOOL), wallet('wallet_1_0')), PLUSHIE);
     expect(me(s).staff.heldTool).toBe('mop');
-    expect(me(s).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [] });
-    expect(me(s).pockets).toEqual({ wallets: [WALLETS[1], WALLETS[0]], plushies: 2, securityKeys: [], radios: 0 });
+    expect(me(s).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [], cashCents: 0, tickets: 0, counterfeits: 0 });
+    expect(me(s).pockets).toEqual({ wallets: [WALLETS[1], WALLETS[0]], plushies: 2, securityKeys: [], radios: 0, counterfeits: 0 });
   });
 
   it('returns the same state for anything that is not there', () => {
@@ -130,8 +130,8 @@ describe('locker storage', () => {
     let s = store(store(stocked(), wallet('wallet_1_0')), PLUSHIE);
     s = dispatch({ ...s, tickets: s.quota }, { type: 'CLOCK_OUT', playerId });
     s = dispatch(s, { type: 'NEXT_SHIFT' });
-    expect(me(s).locker).toEqual({ tool: null, wallets: [WALLETS[0]], plushies: 1, disguises: [], securityKeys: [] });
-    expect(me(dispatch(s, { type: 'START_RUN' })).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [] });
+    expect(me(s).locker).toEqual({ tool: null, wallets: [WALLETS[0]], plushies: 1, disguises: [], securityKeys: [], cashCents: 0, tickets: 0, counterfeits: 0 });
+    expect(me(dispatch(s, { type: 'START_RUN' })).locker).toEqual({ tool: null, wallets: [], plushies: 0, disguises: [], securityKeys: [], cashCents: 0, tickets: 0, counterfeits: 0 });
   });
 
   it('works only during a shift, and never during a shakedown', () => {
@@ -142,6 +142,84 @@ describe('locker storage', () => {
       expect(store(s, PLUSHIE)).toBe(s);
       expect(take(s, wallet('wallet_1_0'))).toBe(s);
     }
+  });
+});
+
+describe('locker savings', () => {
+  const cash = (cents: number): LockerItem => ({ kind: 'cash', cents });
+  const tickets = (count: number): LockerItem => ({ kind: 'tickets', count });
+  const fakes = (count: number): LockerItem => ({ kind: 'counterfeits', count });
+  /** $10, 700 tickets and 300 fakes carried; `stolen` of the cash and tickets is hot. */
+  const rich = (stolenCashCents = 0, stolenTickets = 0): GameState => {
+    const s = { ...shift(), tickets: 700 };
+    return patch(s, {
+      cashCents: 1000,
+      pockets: { ...me(s).pockets, counterfeits: 300 },
+      crime: { ...me(s).crime, stolenCashCents, stolenTickets },
+    });
+  };
+  const caught = (s: GameState) => dispatch(
+    dispatch(s, { type: 'MARK_OUTFIT_WANTED', playerId }), { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId },
+  );
+
+  it('storing and taking moves the exact amount and nothing else', () => {
+    const start = rich();
+    const stored = store(store(store(start, cash(601)), tickets(250)), fakes(299));
+    expect(stored).toEqual({
+      ...patch(start, {
+        cashCents: 399,
+        pockets: { ...me(start).pockets, counterfeits: 1 },
+        locker: { ...me(start).locker, cashCents: 601, tickets: 250, counterfeits: 299 },
+      }),
+      tickets: 450,
+    });
+    expect(take(take(take(stored, cash(601)), tickets(250)), fakes(299))).toEqual(start);
+    // Everything at once, and part of it back.
+    const all = store(start, cash(1000));
+    expect([me(all).cashCents, me(all).locker.cashCents]).toEqual([0, 1000]);
+    expect(me(take(all, cash(1)))).toMatchObject({ cashCents: 1, locker: { cashCents: 999 } });
+  });
+
+  it('refuses 0, fractions, negatives and more than there is', () => {
+    const start = rich();
+    const stored = store(store(store(start, cash(500)), tickets(350)), fakes(150));
+    for (const n of [0, -1, 0.5, 1.5, NaN, Infinity, 1001]) {
+      for (const item of [cash(n), tickets(n), fakes(n)]) {
+        expect(store(start, item), `${item.kind} ${n}`).toBe(start);
+        expect(take(stored, item), `${item.kind} ${n}`).toBe(stored);
+      }
+    }
+    expect(store(start, tickets(701))).toBe(start);
+    expect(take(stored, fakes(151))).toBe(stored);
+  });
+
+  it('moves savings only during a shift, and never during a shakedown', () => {
+    const base = store(rich(), cash(500));
+    const shakedown = patch(base, { crime: { ...me(base).crime, shakedownActive: true } });
+    for (const s of [shakedown, ...(['pre_shift', 'report', 'fired'] as const).map((phase) => ({ ...base, phase }))]) {
+      for (const item of [cash(100), tickets(100), fakes(100)]) expect(store(s, item)).toBe(s);
+      expect(take(s, cash(100))).toBe(s);
+    }
+  });
+
+  it('stores the stolen part first, so a later catch leaves honest money alone', () => {
+    const s = store(store(rich(400, 100), cash(600)), tickets(150));
+    expect(me(s).crime).toMatchObject({ stolenCashCents: 0, stolenTickets: 0 });
+    const after = caught(s);
+    expect(me(after).crime.shakedownActive).toBe(true);
+    expect(me(after).cashCents).toBe(400);
+    expect(after.tickets).toBe(550);
+    expect(me(after).locker).toMatchObject({ cashCents: 600, tickets: 150 });
+    expect(after.security.evidence).toMatchObject({ cashCents: 0, tickets: 0 });
+  });
+
+  it('storing less than was stolen leaves the rest hot, and what comes back out is clean', () => {
+    const s = store(store(rich(400, 100), cash(300)), tickets(40));
+    expect(me(s).crime).toMatchObject({ stolenCashCents: 100, stolenTickets: 60 });
+    const back = take(take(s, cash(300)), tickets(40));
+    expect(me(back).crime).toMatchObject({ stolenCashCents: 100, stolenTickets: 60 });
+    const after = caught(back);
+    expect([me(after).cashCents, after.tickets]).toEqual([900, 640]);
   });
 });
 

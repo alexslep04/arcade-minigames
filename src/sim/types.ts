@@ -463,15 +463,28 @@ export type LockerItem =
   | { kind: 'wallet'; walletId: string }
   | { kind: 'plushie' }
   | { kind: 'disguise'; disguiseId: DisguiseId }
-  | { kind: 'key'; shift: number };
+  | { kind: 'key'; shift: number }
+  | { kind: 'cash'; cents: number }
+  | { kind: 'tickets'; count: number }
+  | { kind: 'counterfeits'; count: number };
 
 export interface PlayerState {
   staff: StaffState;
-  /** Small items, kept across shifts until a new run; they never fill your hands. */
-  pockets: { wallets: Wallet[]; plushies: number; securityKeys: SecurityKey[]; radios: number };
+  /**
+   * Small items, kept across shifts until a new run; they never fill your hands.
+   * Only half the counterfeits (fake tickets) carried are kept at shift end.
+   */
+  pockets: {
+    wallets: Wallet[];
+    plushies: number;
+    securityKeys: SecurityKey[];
+    radios: number;
+    counterfeits: number;
+  };
   /**
    * The employee room locker: kept like pockets, and a shakedown never touches it.
    * `disguises` is always a subset of `wardrobe.unlocked` (still "owned").
+   * Its cash, tickets and counterfeits stay whole at shift end; its tickets never count toward quota.
    */
   locker: {
     tool: ToolId | null;
@@ -479,6 +492,9 @@ export interface PlayerState {
     plushies: number;
     disguises: DisguiseId[];
     securityKeys: SecurityKey[];
+    cashCents: number;
+    tickets: number;
+    counterfeits: number;
   };
   wardrobe: {
     unlocked: DisguiseId[];
@@ -528,6 +544,12 @@ export interface ShiftReport {
   /** The part of `excessTickets` that starts the next shift. */
   ticketsCarriedOver: number;
   cashCarriedOverCents: number;
+  /** The part of the carried counterfeits that starts the next shift; the locker's are not in it. */
+  counterfeitsCarriedOver: number;
+  /** What the locker keeps whole; all 0 when the run ended. */
+  lockerCashCents: number;
+  lockerTickets: number;
+  lockerCounterfeits: number;
   timeRemainingSeconds: number;
   ticketsEarned: number;
   machinePlays: Record<MachineId, number>;

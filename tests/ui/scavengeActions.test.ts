@@ -142,6 +142,7 @@ describe('lost wallets', () => {
       plushies: 0,
       securityKeys: [],
       radios: 0,
+      counterfeits: 0,
     };
     return t;
   };

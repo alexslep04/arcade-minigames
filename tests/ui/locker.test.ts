@@ -22,8 +22,8 @@ function stocked(): GameState {
     players: {
       [playerId]: {
         ...player,
-        pockets: { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 2, securityKeys: [], radios: 0 },
-        locker: { tool: null, wallets: [{ id: 'wallet_1_1', cashCents: 700 }], plushies: 0, disguises: [], securityKeys: [] },
+        pockets: { wallets: [{ id: 'wallet_1_0', cashCents: 500 }], plushies: 2, securityKeys: [], radios: 0, counterfeits: 0 },
+        locker: { tool: null, wallets: [{ id: 'wallet_1_1', cashCents: 700 }], plushies: 0, disguises: [], securityKeys: [], cashCents: 0, tickets: 0, counterfeits: 0 },
       },
     },
   }, playerId, 'mop');

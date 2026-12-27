@@ -256,6 +256,22 @@ describe('buildShiftReport', () => {
     expect([bare.equipmentFineCents, bare.unreturnedTools]).toEqual([0, []]);
   });
 
+  it('reports what the locker holds and the carried counterfeits kept, and nothing on a run that ends', () => {
+    const state = createInitialState(() => 0.5);
+    const me = state.players[LOCAL_PLAYER_ID];
+    state.players[LOCAL_PLAYER_ID] = {
+      ...me,
+      pockets: { ...me.pockets, counterfeits: 301 },
+      locker: { ...me.locker, cashCents: 2000, tickets: 900, counterfeits: 400 },
+    };
+    expect(buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0)).toMatchObject({
+      lockerCashCents: 2000, lockerTickets: 900, lockerCounterfeits: 400, counterfeitsCarriedOver: 150,
+    });
+    expect(buildShiftReport(state, LOCAL_PLAYER_ID, false, 0, 0)).toMatchObject({
+      lockerCashCents: 0, lockerTickets: 0, lockerCounterfeits: 0, counterfeitsCarriedOver: 0,
+    });
+  });
+
   it('counts only the board jobs, whatever the Restore Power job does', () => {
     const state = createInitialState(() => 0.5);
     state.jobs.list[0].status = 'done';

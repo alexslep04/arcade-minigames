@@ -427,6 +427,7 @@ describe('Pockets (V3C)', () => {
       plushies,
       securityKeys: [],
       radios: 0,
+      counterfeits: 0,
     };
     return state;
   };
