@@ -113,6 +113,7 @@ describe('nobody jumps out of the map (V4E)', () => {
   it.each([
     ['employee_room', 'before the first locker', -13.975, 0, -27.7], ['employee_room', 'before the last locker', -11.725, 0, -27.7],
     ['employee_room', 'on the bench', -16.6, 0.48, -26.0], ['employee_room', 'on the table', -10.03, 0.75, -26.0],
+    ['employee_room', 'on the couch', -10.59, 0.45, -24.1], ['employee_room', 'on the back of the couch', -10.59, 0.85, -23.85],
     ['employee_restroom', 'on the sink', -12.425, 0.86, -30.05], ['employee_restroom', 'on the toilet', -12.65, 0.9, -31.88],
     ['employee_restroom', 'beside the stall', -13.4, 0, -30.75],
   ] as const)('%s: not from %s, whichever way he jumps', (id, _from, x, y, z) => {

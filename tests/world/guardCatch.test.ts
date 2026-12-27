@@ -78,6 +78,20 @@ describe('furniture is no safe place from guards (V4E)', () => {
     expect(bad).toEqual([]);
   });
 
+  it('a player on the Break Room couch, its arms or its back is caught (V5C)', () => {
+    const bad: string[] = [];
+    for (const from of [{ x: -12.65, z: -24.6 }, { x: -14.6, z: -25.9 }]) {
+      for (const [x, feet] of [[-11.37, 0.6], [-11, 0.45], [-10.59, 0.45], [-10.2, 0.45], [-9.98, 0.6], [-11.4, 0.85], [-10.59, 0.85], [-9.98, 0.85]]) {
+        const spot = { x, z: feet > 0.8 ? -23.85 : -24.1 };
+        arcade.guards.clearPursuit();
+        arcade.caught.mockClear();
+        const seconds = chase(from, () => at(spot, feet), 6);
+        if (seconds > 4) bad.push(`${x}, ${feet} up: ${seconds} s, guard ${gap(arcade.guard, spot).toFixed(2)} m off`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
   it("a player in the security room's north-east corner, behind the desk, is caught", () => {
     const bad: string[] = [];
     for (let x = 15.8; x <= 16.31; x += 0.25) {

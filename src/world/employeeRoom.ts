@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
-import { box, buildNorthAnnexShell, createSignTexture, type BackDoorway } from './northAnnex';
+import { NORTH_WALL_BACK_Z, box, buildNorthAnnexShell, createSignTexture, type BackDoorway } from './northAnnex';
 import type { PhysicsWorld } from './physics';
+import { addFittedColliders, buildSofa } from './tokenTapLounge';
 
 /**
- * The employee room: an exterior annex behind the North wall, just West of the
- * maintenance room (their side walls stand back to back) and just East of the
- * staff wing. The employee restroom is behind it, off its back wall. `maxZ` is
+ * The employee room, which the player knows as the Break Room: an exterior
+ * annex behind the North wall, just West of the maintenance room (their side
+ * walls stand back to back) and just East of the staff wing. The employee restroom is behind it, off its back wall. `maxZ` is
  * the lobby face of the North wall.
  */
 export const EMPLOYEE_ROOM_BOUNDS = {
@@ -35,6 +36,11 @@ const LOCKERS_MIN_X = -14.2;
 /** The player's locker, straight ahead of the doorway. */
 const YOUR_LOCKER_INDEX = 3;
 
+/** Against the front wall between the doorway and the East wall, facing the TV across the room. */
+const COUCH = { x: -10.59, width: 1.7, depth: 0.85, seatH: 0.45, backH: 0.85, backD: 0.2, armW: 0.14, armH: 0.6 } as const;
+/** On the back wall East of the lockers, its bottom edge over anyone's step beneath it. */
+const TV = { x: COUCH.x, y: 2.15, width: 1.5, height: 1.5 * 9 / 16, bezel: 0.05, depth: 0.06 } as const;
+
 function createNameplateTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -54,9 +60,9 @@ function createNameplateTexture(): THREE.CanvasTexture {
 
 /**
  * The employee room annex, its door, and what stands in it: six lockers on the
- * back wall (one marked YOU), a bench along the West wall, and a table under a
- * noticeboard at the East wall. Disposed with the scene. Returns the door for
- * the world's door registry.
+ * back wall (one marked YOU), a bench along the West wall, a table under a
+ * noticeboard at the East wall, and a couch at the front wall. Disposed with the
+ * scene. Returns the door for the world's door registry.
  */
 export function buildEmployeeRoom(
   scene: THREE.Scene,
@@ -65,7 +71,7 @@ export function buildEmployeeRoom(
 ): HingedDoor {
   const { minX, maxX, minZ } = EMPLOYEE_ROOM_BOUNDS;
   const opening = buildNorthAnnexShell(scene, physics, interactables, EMPLOYEE_ROOM_BOUNDS,
-    { sign: 'EMPLOYEES', floor: 0x5a4f45, wall: 0x4a5a66, frame: 0x8a6d1f, light: LIGHT },
+    { sign: 'BREAK ROOM', floor: 0x5a4f45, wall: 0x4a5a66, frame: 0x8a6d1f, light: LIGHT },
     EMPLOYEE_RESTROOM_DOOR);
   {
     const sign = new THREE.Mesh(
@@ -156,7 +162,38 @@ export function buildEmployeeRoom(
     scene.add(board);
   }
 
+  // Couch in the corner East of the doorway, its back to the front wall.
+  {
+    const { group, parts } = buildSofa(COUCH.width, COUCH.depth, COUCH,
+      new THREE.MeshStandardMaterial({ color: 0x7a4a2b, roughness: 0.85 }),
+      new THREE.MeshStandardMaterial({ color: 0x96603a, roughness: 0.9 }), 2);
+    group.name = 'employee_room_couch';
+    group.position.set(COUCH.x, 0, NORTH_WALL_BACK_Z - COUCH.depth / 2);
+    group.rotation.y = Math.PI;
+    scene.add(group);
+    interactables.registerOccluder(group);
+    addFittedColliders(physics, parts);
+  }
+
   // Hung on the West jamb: the leaf opens clear of the lockers, the bench and the way to the restroom.
   return buildHingedDoor(scene, physics, interactables,
     { id: 'employee_door', ...opening, hinge: 'west', color: 0x2f5d73 });
+}
+
+/**
+ * The TV facing the couch. It shares the lounge TV's `picture`, so it draws nothing of its own and goes
+ * dark with that one in an outage. Disposed with the scene.
+ */
+export function hangEmployeeRoomTv(scene: THREE.Scene, picture: THREE.Material): void {
+  const { x, y, width, height, bezel, depth } = TV;
+  const tv = new THREE.Group();
+  tv.name = 'employee_room_tv';
+  tv.position.set(x, y, EMPLOYEE_ROOM_BOUNDS.minZ + 0.005);
+  tv.add(box(width + 2 * bezel, height + 2 * bezel, depth,
+    new THREE.MeshStandardMaterial({ color: 0x08090c, roughness: 0.25, metalness: 0.4 }), 0, 0, depth / 2));
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(width, height), picture);
+  screen.name = 'employee_room_tv_screen';
+  screen.position.z = depth + 0.002;
+  tv.add(screen);
+  scene.add(tv);
 }

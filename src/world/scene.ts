@@ -97,7 +97,7 @@ import {
   employeeStallPoint,
   isInEmployeeRestroom,
 } from './employeeRestroom';
-import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom } from './employeeRoom';
+import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom, hangEmployeeRoomTv } from './employeeRoom';
 import { LOST_AND_FOUND_BIN, buildLostAndFound } from './lostAndFound';
 import type { HingedDoor } from './hingedDoor';
 import {
@@ -3154,6 +3154,7 @@ export class ArcadeWorld {
 
     // Spec 4.8/4.10: the lounge North of the counter; bar visits take a stool or a couch seat.
     const lounge = buildTokenTapLounge(scene, physics, interactables);
+    hangEmployeeRoomTv(scene, lounge.tv.screenMaterial);
     const barSeatSpots = [
       ...barStoolSeatSpots(TOKEN_TAP_BAR_LAYOUT.stoolX, TOKEN_TAP_BAR_LAYOUT.stoolZPositions),
       ...TOKEN_TAP_LOUNGE_SEATS.map((spot) => ({ ...spot, approach: { ...spot.approach }, entry: { ...spot.entry } })),

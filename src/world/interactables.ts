@@ -346,7 +346,7 @@ const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   south_restroom_door: 'Restroom Door',
   casino_restroom_door: 'Restroom Door',
   closet_door: 'Maintenance Door',
-  employee_door: 'Employee Room Door',
+  employee_door: 'Break Room Door',
   employee_restroom_door: 'Bathroom Door',
   security_door: 'Security Door',
   staff_wing_door: 'Staff Only',

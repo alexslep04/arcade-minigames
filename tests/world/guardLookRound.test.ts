@@ -17,7 +17,7 @@ const SPOTS = [
   ['employee_room', 'the front west corner', -16.4, -23.9],
   ['employee_room', 'past the bench', -16.4, -28.1],
   ['employee_room', 'the back east corner', -10.1, -28.1],
-  ['employee_room', 'the front east corner', -10.1, -23.9],
+  ['employee_room', 'the corner by the couch', -10.1, -24.9],
   ['employee_restroom', 'behind the open door', -16.35, -29.4],
   ['employee_restroom', 'the back west corner', -16.4, -32.2],
   ['employee_restroom', 'between the sink and the door wall', -12.6, -29.35],
