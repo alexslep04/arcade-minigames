@@ -133,6 +133,7 @@ Money should feel earned, and a run should build toward something. The player st
 - **Hot loot:** stored loot is safe if you're caught, like everything else in the locker. Storing cash or tickets moves the stolen part first, so a later catch doesn't take honest money in its place *(my call)*.
 - **Buttons:** store and take in small steps, everything at once, and **Store extra tickets**, which keeps exactly the quota on you.
 - With 90 seconds left, a notice reminds you if you're carrying cash or extra tickets *(my call)*.
+- A fine for an unreturned tool is taken like Frank's cut: pockets first, then the locker *(my call: otherwise storing all your cash cancels it)*.
 - Being fired ends the run, locker included.
 
 **B5 Counterfeit tickets.**

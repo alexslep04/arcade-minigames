@@ -119,7 +119,7 @@ export function savingsReminder(state: GameState, playerId: PlayerId): string | 
 - At shift end the quota comes from carried tickets and half the rest is kept. Carried cash is kept at the Piggy Bank rate. Half the carried counterfeits are kept, rounded down. The locker isn't touched.
 - Locker tickets never help pass a shift. Taken out and carried, they count like any others.
 - `BUY_UPGRADE` pays with `spendTickets`.
-- Frank's garnish takes up to half of `ownedCashCents`, from pockets first and then the locker. Tool fines still come from carried cash only *(plan call: the locker stays whole at shift end)*.
+- Frank's garnish takes up to half of `ownedCashCents`, from pockets first and then the locker. Tool fines are taken after him, the same way *(changed in the final review: storing all cash would cancel every fine)*.
 - `savingsReminder` counts carried cash only when the Piggy Bank rate is below 1, tickets only above the quota, and any carried counterfeits.
 
 - [ ] **Step 1: Write the failing tests.**
