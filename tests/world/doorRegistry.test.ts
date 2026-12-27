@@ -6,6 +6,7 @@ import {
   AREA_SPECS,
   DOOR_SPECS,
   areaAt,
+  areaDoorways,
   areaSpec,
   doorChokepoints,
   doorSpec,
@@ -36,6 +37,7 @@ import {
   createWorkerNavigationGraph,
   isGuardOpenableDoor,
 } from '../../src/world/scene';
+import { VAULT_LOBBY_BOUNDS } from '../../src/world/vaultLayout';
 import { buildArcade, type StaticBox } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 import { walkGap } from './walkClearance';
@@ -154,6 +156,7 @@ describe('door registry (V4D)', () => {
       ['prize_stockroom', 'staff_room', false, true, true],
       ['manager_office', 'locked_room', false, true, true],
       ['electrical_room', 'locked_room', false, true, true],
+      ['vault_lobby', 'staff_room', false, false, true],
     ]);
     for (const area of AREA_SPECS) {
       expect(areaSpec(area.id)).toBe(area);
@@ -182,6 +185,7 @@ describe('door registry (V4D)', () => {
       prize_stockroom: [[-19.5, -28.5, PI], [-18.7, -28.6, 0]],
       manager_office: [[-22.9, -28.5, PI], [-23.9, -28.4, 0]],
       electrical_room: [[-28.5, -28.5, PI], [-27.5, -28.6, 0]],
+      vault_lobby: [[30.4, -2.5, 0]],
     };
     for (const { id, searchPoints } of AREA_SPECS) {
       expect(searchPoints, id).toHaveLength(table[id].length);
@@ -195,17 +199,18 @@ describe('door registry (V4D)', () => {
     const { interactables } = arcade;
     const walls = solids(arcade);
     const guard = createGuardNavigationGraph();
-    for (const { id, searchPoints } of AREA_SPECS) {
+    for (const area of AREA_SPECS) {
+      const { id, searchPoints } = area;
       searchPoints.forEach((p, i) => {
         expect(walkGap(p, p, walls), `${id} ${i}`).toBeGreaterThanOrEqual(0.35);
         if (i > 0) expect(interactables.canWalk(searchPoints[i - 1], p, isGuardOpenableDoor), `${id} ${i}`).toBe(true);
       });
-      // From the nearest guard node outside the area, through its own door.
-      const { doorway } = DOOR_SPECS.find((d) => d.area === id)!;
+      // From the nearest guard node outside the area, through its own door. The vault's lobby has none to open.
+      const [doorway] = areaDoorways(area);
       const from = (n: Point) => Math.hypot(n.x - doorway.x, n.z - doorway.z);
       const outside = guard.filter((n) => areaAt(n)?.id !== id).reduce((best, n) => (from(n) < from(best) ? n : best));
       expect(interactables.canWalk(outside, searchPoints[0], isGuardOpenableDoor), id).toBe(true);
-      expect(interactables.canWalk(outside, searchPoints[0]), id).toBe(false);
+      expect(interactables.canWalk(outside, searchPoints[0]), id).toBe(id === 'vault_lobby');
     }
   }));
 
@@ -227,10 +232,12 @@ describe('door registry (V4D)', () => {
       .toEqual([
         'west_restroom', 'south_restroom', 'casino_restroom', 'maintenance_room', 'employee_room',
         'security_room', 'employee_restroom', 'staff_wing', 'prize_stockroom', 'manager_office', 'electrical_room',
+        'vault_lobby',
       ]);
     for (const { id, bounds, doorways, points } of areas) {
-      const door = DOOR_SPECS.find((d) => d.area === id)!;
-      expect(doorways, id).toEqual([door.doorway]);
+      // The vault's lobby is entered through an opening with no door.
+      const doorway = id === 'vault_lobby' ? { x: 29.17, z: -2 } : DOOR_SPECS.find((d) => d.area === id)!.doorway;
+      expect(doorways, id).toEqual([doorway]);
       expect(bounds).toBe(areaSpec(id).bounds);
       expect(points).toBe(areaSpec(id).searchPoints);
     }
@@ -250,6 +257,7 @@ describe('door registry (V4D)', () => {
       [PRIZE_STOCKROOM_BOUNDS, -19.5, -21.2],
       [MANAGER_OFFICE_BOUNDS, -19.5, -21.2],
       [ELECTRICAL_ROOM_BOUNDS, -19.5, -21.2],
+      [VAULT_LOBBY_BOUNDS, 27.6, -2.0],
     ] as const;
     expect(STAFF_AREAS).toHaveLength(rows.length);
     rows.forEach(([bounds, x, z], i) => {

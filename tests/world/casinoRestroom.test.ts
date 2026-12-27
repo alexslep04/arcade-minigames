@@ -248,7 +248,7 @@ describe('the casino restroom (V4E)', () => {
     const opening = new THREE.Box3(new THREE.Vector3(28.9, 0.1, -12.8), new THREE.Vector3(29.4, 2.5, -11.2));
     expect(visible.filter((b) => b.intersectsBox(opening))).toEqual([]);
 
-    // The sign clears the sconce and the TV either side of it.
+    // The sign hangs between the first slot machine and the spade sign, clear of everything on the wall.
     const sign = scene.getObjectByName('casino_restroom_sign')!;
     const signBox = new THREE.Box3().setFromObject(sign);
     expect(signBox.max.z - signBox.min.z).toBeCloseTo(1.6, 6);
@@ -707,23 +707,33 @@ describe('the casino restroom (V4E)', () => {
     swing(false, ['casino_restroom_door']);
   });
 
-  it('V5C: the old doorway is solid wall with nothing behind it', () => {
+  it('V5C: the old doorway opens on the vault\'s lobby, with nothing of the old room behind it', () => {
     const { scene, staticBoxes } = arcade;
-    for (let z = -3.5; z <= 0; z += 0.1) {
-      for (const y of [0.05, 1.3, 2.55, 2.65, 4.9]) {
-        expect(staticBoxes.filter((b) => covers(b, 29.17, y, z)), `${y}, ${z}`).toHaveLength(1);
+    for (let i = 0; i <= 35; i++) {
+      const z = -3.5 + i / 10;
+      // Off the very edges of the opening and of its frame.
+      if ([-2.9, -1.1].some((edge) => Math.abs(z - edge) < 0.07)) continue;
+      const open = z > -2.9 && z < -1.1;
+      for (const y of [0.05, 1.3, 2.5, 2.65, 4.9]) {
+        expect(staticBoxes.filter((b) => covers(b, 29.17, y, z)), `${y}, ${z}`).toHaveLength(open && y < 2.6 ? 0 : 1);
       }
     }
+    // The lobby with its walls: smaller than the old room every way.
+    const lobby = { maxX: 32.0, minZ: -4.74, maxZ: 0.74 };
+    const E = 1e-6;
+    const isLobby = (maxX: number, minZ: number, maxZ: number) =>
+      maxX <= lobby.maxX + E && minZ >= lobby.minZ - E && maxZ <= lobby.maxZ + E;
     // No collider, mesh or light of the old room, all of which stood East of the wall. The arcade's own floor runs under it.
-    expect(staticBoxes.filter((b) => b.x + b.hx > 29.35 && b.z + b.hz > -8.15 && b.hx < 30)).toEqual([]);
+    expect(staticBoxes.filter((b) => b.x + b.hx > 29.35 && b.z + b.hz > -8.15 && b.hx < 30 &&
+      !isLobby(b.x + b.hx, b.z - b.hz, b.z + b.hz))).toEqual([]);
     scene.updateMatrixWorld(true);
     const left: string[] = [];
     scene.traverse((o) => {
       if (o instanceof THREE.Light && o.getWorldPosition(new THREE.Vector3()).x > 29 &&
-        o.getWorldPosition(new THREE.Vector3()).z > -8.5) left.push(o.name);
+        o.getWorldPosition(new THREE.Vector3()).z > -8.5 && o.name !== 'vault_lobby_light') left.push(o.name);
       if (!(o instanceof THREE.Mesh)) return;
       const box = new THREE.Box3().setFromObject(o);
-      if (box.max.x > 29.35 && box.max.z > -8.1 && box.min.x > 17) left.push(`${o.name} ${JSON.stringify(box)}`);
+      if (box.max.x > 29.35 && box.max.z > -8.1 && box.min.x > 17 && !isLobby(box.max.x, box.min.z, box.max.z)) left.push(`${o.name} ${JSON.stringify(box)}`);
     });
     expect(left).toEqual([]);
   });

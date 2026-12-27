@@ -164,6 +164,7 @@ export type InteractableId =
   | 'jukebox'
   | WingPropId
   | ElectricalPanelId
+  | 'vault_door'
   | ToolSpotId;
 
 export interface InteractableHit {
@@ -868,6 +869,8 @@ export class InteractableManager {
         actionable: true,
       };
     }
+
+    if (id === 'vault_door') return { id, prompt: 'Locked', actionable: false };
 
     // Readable before the shift starts as well as during it.
     if (id === 'job_board') {

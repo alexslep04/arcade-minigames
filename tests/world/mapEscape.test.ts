@@ -7,6 +7,7 @@ import { NORTH_ANNEX_HEIGHT } from '../../src/world/northAnnex';
 import type { PhysicsWorld } from '../../src/world/physics';
 import { ArcadeWorld } from '../../src/world/scene';
 import { STOCKROOM_BOXES } from '../../src/world/staffWingLayout';
+import { VAULT_LOBBY_BOUNDS, VAULT_LOBBY_DOOR_HEIGHT } from '../../src/world/vaultLayout';
 import { buildArcade, realPhysics } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -32,6 +33,10 @@ describe('nobody jumps out of the map (V4E)', () => {
       mock.restore();
     }
     ({ physics } = await realPhysics(arcade.staticBoxes));
+    // The vault's lobby has no door to shut: its open doorway is closed off here, in the wall's own thickness.
+    const { minX, doorZMin, doorZMax } = VAULT_LOBBY_BOUNDS;
+    physics.addStaticBox(minX + 0.17, VAULT_LOBBY_DOOR_HEIGHT / 2, (doorZMin + doorZMax) / 2,
+      0.17, VAULT_LOBBY_DOOR_HEIGHT / 2, (doorZMax - doorZMin) / 2);
     player = Object.assign(Object.create(ArcadeWorld.prototype), {
       physics, keys, keyBindings: DEFAULT_KEY_BINDINGS, yaw: 0, pitch: 0, camera: new THREE.PerspectiveCamera(),
       grounded: true, verticalVelocity: 0, stamina: { value: 1, exhausted: false }, desiredDelta: new THREE.Vector3(),

@@ -126,6 +126,8 @@ import {
 import { buildStaffWing, type StaffWing } from './staffWing';
 import { STAFF_WING_BOUNDS, WING_GUARD_EDGES, WING_GUARD_NODES } from './staffWingLayout';
 import type { LoungeSlide } from './loungeTvContent';
+import { buildVaultLobby } from './vault';
+import { VAULT_LOBBY_BOUNDS, VAULT_LOBBY_DOOR_HEIGHT } from './vaultLayout';
 import { buildVendingMachines, type VendingMachines } from './vendingMachines';
 import type { SeatAnchor } from './seatedTable';
 import {
@@ -1311,7 +1313,7 @@ export class ArcadeWorld {
     floor.rotation.x = -Math.PI / 2;
     scene.add(floor);
 
-    // Continuous floor under the West and South annexes, top at -0.05 for the controller skin.
+    // Continuous floor under the West and South annexes and the vault's lobby, top at -0.05 for the controller skin.
     physics.addStaticBox(-3.5, -0.3, 3.25, 35.5, 0.25, 27.25);
     // The casino annex's own, level with it.
     physics.addStaticBox(32.72, -0.3, -12.2, 3.72, 0.25, 4.04);
@@ -1364,12 +1366,15 @@ export class ArcadeWorld {
     }
     perimeter((doorXMin + doorXMax) / 2, 23.17, doorXMax - doorXMin, 0.34, 2.6);
     for (const z of [-17.17, 17.17]) perimeter(23, z, 12, 0.34);
-    // The casino's east wall, split around its restroom doorway with a lintel over it.
-    const { doorZMin: casinoDoorZMin, doorZMax: casinoDoorZMax } = CASINO_RESTROOM_BOUNDS;
-    for (const [from, to] of [[-17.34, casinoDoorZMin], [casinoDoorZMax, 17.34]]) {
-      perimeter(29.17, (from + to) / 2, 0.34, to - from);
+    // The casino's east wall, split around the doorways of its restroom and the vault's lobby
+    // (North to South), with a lintel over each.
+    const casinoDoorways = [{ ...CASINO_RESTROOM_BOUNDS, height: 2.6 }, { ...VAULT_LOBBY_BOUNDS, height: VAULT_LOBBY_DOOR_HEIGHT }];
+    const casinoEastSegments = (end: number) => [-end, ...casinoDoorways.map((door) => door.doorZMax)]
+      .map((from, i) => [from, casinoDoorways[i]?.doorZMin ?? end]);
+    for (const [from, to] of casinoEastSegments(17.34)) perimeter(29.17, (from + to) / 2, 0.34, to - from);
+    for (const { doorZMin, doorZMax, height } of casinoDoorways) {
+      perimeter(29.17, (doorZMin + doorZMax) / 2, 0.34, doorZMax - doorZMin, height);
     }
-    perimeter(29.17, (casinoDoorZMin + casinoDoorZMax) / 2, 0.34, casinoDoorZMax - casinoDoorZMin, 2.6);
 
     // West exterior wall at x = -31 split ONLY around the single Restroom doorway cutout
     // (z ∈ [-11.4, -9.6], height 2.6m, lintel y ∈ [2.6, 5.0]) leading to the exterior annex.
@@ -1454,7 +1459,7 @@ export class ArcadeWorld {
     addWallTrim(-ROOM_WIDTH / 2 + 0.03, westNorthCenterZ, westNorthLen, Math.PI / 2, cyanTrimMat, magentaTrimMat);
     addWallTrim(-ROOM_WIDTH / 2 + 0.03, westSouthCenterZ, westSouthLen, Math.PI / 2, cyanTrimMat, magentaTrimMat);
     addWallTrim(28.97, 0, 34, -Math.PI / 2, goldTrimMat, null);
-    for (const [from, to] of [[-17, casinoDoorZMin], [casinoDoorZMax, 17]]) {
+    for (const [from, to] of casinoEastSegments(17)) {
       addWallTrim(28.97, (from + to) / 2, to - from, -Math.PI / 2, null, goldTrimMat);
     }
     for (const z of [-16.97, 16.97]) addWallTrim(23, z, 12, 0, goldTrimMat, goldTrimMat);
@@ -1810,6 +1815,7 @@ export class ArcadeWorld {
     // ------------------------------------------------------------------------
     // The customers' restroom annexes
     for (const spec of RESTROOM_ANNEXES) ArcadeWorld.buildAnnex(scene, physics, interactables, doors, spec);
+    buildVaultLobby(scene, physics, interactables);
     ArcadeWorld.buildBar(scene, physics, interactables, arcadeExteriorMat, goldMat);
   }
 

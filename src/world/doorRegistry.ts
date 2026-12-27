@@ -24,6 +24,7 @@ import {
   WING_ROOM_DOORS,
 } from './staffWingLayout';
 import { STALL_LOCAL, STALL_ZS, annexWorldPoint, casinoStallWorldPoint, stallWorldPoint } from './stallLayout';
+import { VAULT_LOBBY_BOUNDS, VAULT_LOBBY_DOORWAY, VAULT_LOBBY_FRONT, VAULT_LOBBY_SEARCH_POINT } from './vaultLayout';
 
 /**
  * Every door and every room behind one: who may open which door, who goes into
@@ -35,7 +36,8 @@ import { STALL_LOCAL, STALL_ZS, annexWorldPoint, casinoStallWorldPoint, stallWor
 export type DoorAccess = 'public' | 'staff' | 'keycard' | 'stall';
 export type DoorUser = 'customer' | 'worker' | 'guard';
 export type AreaId = 'west_restroom' | 'south_restroom' | 'casino_restroom' | 'maintenance_room' | 'employee_room' |
-  'security_room' | 'employee_restroom' | 'staff_wing' | 'prize_stockroom' | 'manager_office' | 'electrical_room';
+  'security_room' | 'employee_restroom' | 'staff_wing' | 'prize_stockroom' | 'manager_office' | 'electrical_room' |
+  'vault_lobby';
 export type AreaKind = 'restroom' | 'staff_room' | 'locked_room';
 
 export interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
@@ -60,6 +62,8 @@ export interface AreaSpec {
   id: AreaId;
   kind: AreaKind;
   bounds: readonly Rect[];
+  /** The middles of its doorways that have no door. Those with one are in `DOOR_SPECS`. */
+  openings?: readonly XZ[];
   /** Whether customers go in. */
   customers: boolean;
   /** Whether maintenance workers go in. */
@@ -69,7 +73,7 @@ export interface AreaSpec {
   /** He follows through its door someone last seen this near it, if not the usual 2.5 m. */
   followRadiusM?: number;
   searchPoints: readonly SearchPoint[];
-  /** Outside the door, where a customer reporting to a guard inside waits. Required when `customers` is false. */
+  /** Outside the doorway, where a customer reporting to a guard inside waits. Required when `customers` is false. */
   waitPoint: XZ | null;
 }
 
@@ -258,6 +262,13 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     searchPoints: [{ x: -28.5, z: WING_ROOMS_MID_Z, yaw: Math.PI }, { x: -27.5, z: WING_ROOMS_MID_Z - 0.1, yaw: 0 }],
     waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
+  {
+    // V5C: open to the casino, so the player may be there. Only customers and workers stay out.
+    id: 'vault_lobby', kind: 'staff_room', bounds: [VAULT_LOBBY_BOUNDS], openings: [VAULT_LOBBY_DOORWAY],
+    customers: false, workers: false, guardFollow: true,
+    searchPoints: [VAULT_LOBBY_SEARCH_POINT],
+    waitPoint: { ...VAULT_LOBBY_FRONT },
+  },
 ];
 
 const OPENS: Readonly<Record<DoorUser, readonly DoorAccess[]>> = {
@@ -278,6 +289,11 @@ export function doorSpec(id: string): DoorSpec | null {
 
 export function areaSpec(id: AreaId): AreaSpec {
   return AREA_SPECS.find((area) => area.id === id)!;
+}
+
+/** The middles of an area's doorways, with a door or without. */
+export function areaDoorways({ id, openings = [] }: Pick<AreaSpec, 'id' | 'openings'>): XZ[] {
+  return [...DOOR_SPECS.filter((door) => door.area === id).map((door) => door.doorway), ...openings];
 }
 
 const inRect = ({ x, z }: XZ, r: Rect) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
@@ -308,10 +324,10 @@ export function doorChokepoints(): Chokepoint[] {
 
 /** The areas a guard follows a wanted player into. */
 export function followAreas(): SearchArea[] {
-  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, searchPoints, followRadiusM }) => ({
+  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, openings, searchPoints, followRadiusM }) => ({
     id,
     bounds,
-    doorways: DOOR_SPECS.filter((door) => door.area === id).map((door) => door.doorway),
+    doorways: areaDoorways({ id, openings }),
     points: searchPoints,
     from: DOOR_SPECS.find((door) => door.area === id)?.from,
     followRadiusM,
