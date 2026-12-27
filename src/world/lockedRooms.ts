@@ -9,11 +9,11 @@ import { STAFF_WING_CORRIDOR } from './staffWingLayout';
 export type KeycardDoorId = 'security_door' | 'office_door' | 'electrical_door';
 
 /** Each keycard door and the locked room behind it. */
-export const KEYCARD_DOORS: Readonly<Record<KeycardDoorId, LockedRoomId>> = {
+export const KEYCARD_DOORS = {
   security_door: 'security_room',
   office_door: 'manager_office',
   electrical_door: 'electrical_room',
-};
+} as const satisfies Record<KeycardDoorId, LockedRoomId>;
 
 const DOOR_IDS = Object.keys(KEYCARD_DOORS) as KeycardDoorId[];
 

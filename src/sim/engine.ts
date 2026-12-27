@@ -81,6 +81,7 @@ import {
   MISSING_EQUIPMENT_FINE_CENTS,
   returnAllTools,
 } from './equipment';
+import { carriesDeed, createHeistState, openVaultDial, returnDeed } from './heist';
 import { applyFence, createFence } from './fence';
 import { getCombinedEventModifiers, rollShiftEvents } from './events';
 import {
@@ -285,6 +286,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     tickets: 0,
     quota: shiftQuota(deed.quotaStep, []),
     deed,
+    heist: createHeistState(),
     activeEvents: [],
     lastEvents: [],
     jackpotMachineId: null,
@@ -507,16 +509,20 @@ function settleEveryone(
   return { players: settled, contraband };
 }
 
-/** Every way a shift ends comes through here once, with its open bets settled. */
-function evaluateShift(ended: GameState, playerId: PlayerId): GameState {
-  const state = countCasinoWinnings(ended);
-  const passed = state.tickets >= state.quota;
+/**
+ * Every way a shift ends comes through here once, with its open bets settled. With `quotaWaived`
+ * it is a pass and no quota is taken.
+ */
+function evaluateShift(ended: GameState, playerId: PlayerId, quotaWaived = false): GameState {
+  const counted = countCasinoWinnings(ended);
+  const state: GameState = { ...counted, heist: returnDeed(counted.heist) };
+  const passed = quotaWaived || state.tickets >= state.quota;
   const { players, contraband } = settleEveryone(state.players, playerId);
   const power = { ...state.power, outage: false, camerasDown: false };
 
   if (passed) {
     let unreturnedTools: ToolId[] = [];
-    const excessTickets = extraTickets(state);
+    const excessTickets = quotaWaived ? state.tickets : extraTickets(state);
     const carryoverRate = cashCarryoverRate(state);
 
     const updatedPlayers: Record<PlayerId, PlayerState> = {};
@@ -555,7 +561,7 @@ function evaluateShift(ended: GameState, playerId: PlayerId): GameState {
       power,
       tickets: carriedOverTickets(excessTickets),
       players: returnEveryonesItems(updatedPlayers),
-      lastReport: report,
+      lastReport: quotaWaived ? { ...report, quotaWaived } : report,
     };
   }
 
@@ -579,6 +585,25 @@ function evaluateShift(ended: GameState, playerId: PlayerId): GameState {
     players: returnEveryonesItems(updatedPlayers),
     lastReport: report,
   };
+}
+
+/** Ends the shift at once at the player's own choice, by clocking out or with the deed. */
+function leaveShift(state: GameState, playerId: PlayerId, quotaWaived = false): GameState {
+  const players: Record<PlayerId, PlayerState> = {};
+  for (const [id, player] of Object.entries(state.players)) players[id] = settleUnresolvedCasinoWagers(player);
+  return evaluateShift({ ...state, players }, playerId, quotaWaived);
+}
+
+/** `HEIST_ESCAPE`: the arcade is the player's, and the next shift is on the quota's first step. */
+function escapeWithDeed(state: GameState, playerId: PlayerId): GameState {
+  const player = state.players[playerId];
+  if (state.phase !== 'shift' || !player || player.crime.shakedownActive || !carriesDeed(state)) return state;
+  return leaveShift({
+    ...state,
+    heist: { ...state.heist, deed: 'gone' },
+    // NEXT_SHIFT adds one.
+    deed: { ...state.deed, owner: 'stolen', quotaStep: 0 },
+  }, playerId, true);
 }
 
 export function dispatch(
@@ -703,6 +728,12 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
     case 'DEED_PAY':
       return payDeed(state, action.playerId);
 
+    case 'HEIST_DIAL_OPEN':
+      return openVaultDial(state, action);
+
+    case 'HEIST_ESCAPE':
+      return escapeWithDeed(state, action.playerId);
+
     case 'START_SHIFT': {
       if (state.phase !== 'pre_shift') {
         return state;
@@ -724,6 +755,7 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
       const player = state.players[action.playerId];
       if (
         !player ||
+        carriesDeed(state) ||
         player.activeMachine !== null ||
         player.blackjack.phase === 'player_turn' ||
         player.roulette.pendingBets.length > 0 ||
@@ -959,15 +991,10 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
       if (state.phase !== 'shift') {
         return state;
       }
-      const player = state.players[action.playerId];
-      if (!player) {
+      if (!state.players[action.playerId]) {
         return state;
       }
-      const clockOutPlayers: Record<PlayerId, PlayerState> = {};
-      for (const [id, p] of Object.entries(state.players)) {
-        clockOutPlayers[id] = settleUnresolvedCasinoWagers(p);
-      }
-      return evaluateShift({ ...state, players: clockOutPlayers }, action.playerId);
+      return leaveShift(state, action.playerId);
     }
 
     case 'TICK_TIMER': {
@@ -1122,6 +1149,7 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
         timeRemainingSeconds: SHIFT_DURATION_SECONDS,
         quota: shiftQuota(quotaStep, nextEvents),
         deed: { ...state.deed, paidThisBreak: false, quotaStep },
+        heist: createHeistState(),
         activeEvents: nextEvents,
         lastEvents: [...previousEvents],
         jackpotMachineId,

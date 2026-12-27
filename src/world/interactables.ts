@@ -21,6 +21,7 @@ import {
   TOOL_IDS,
   TOOL_LABELS,
   TOOL_PURPOSE,
+  DEED_IN_HANDS_REFUSAL,
   canOpenPanel,
   glassBlockedReason,
   handsFullReason,
@@ -29,6 +30,7 @@ import {
   prizeBoxesDelivered,
   type ItemJobType,
 } from '../sim/equipment';
+import { carriesDeed } from '../sim/heist';
 import { isCabinetOutOfOrder, isPowerOut } from '../sim/power';
 import { lockerQuotaHint } from '../sim/savings';
 import { stockroomRefusal } from '../sim/staffWing';
@@ -811,6 +813,7 @@ export class InteractableManager {
     state: GameState,
     playerId: string,
   ): { prompt: string; actionable: boolean } {
+    if (carriesDeed(state)) return { prompt: `Play ${label} — ${DEED_IN_HANDS_REFUSAL}`, actionable: false };
     const isJackpot =
       state.activeEvents.includes('jackpot_night') &&
       state.jackpotMachineId === machineId;
@@ -1078,8 +1081,9 @@ export class InteractableManager {
         const missing = staff ? missingRequirement(staff, 'unjam') : null;
         return { id, prompt: jammedClawPrompt(missing), actionable: missing === null };
       }
-      const actionable = state.tickets >= CLAW_MACHINE_TICKET_COST;
       const label = `Play Prize Claw (${CLAW_MACHINE_TICKET_COST} Tickets)`;
+      if (carriesDeed(state)) return { id, prompt: `${label} — ${DEED_IN_HANDS_REFUSAL}`, actionable: false };
+      const actionable = state.tickets >= CLAW_MACHINE_TICKET_COST;
       return { id, actionable, prompt: actionable ? `[E] ${label}` : `${label} — Not enough tickets` };
     }
     const resolvedMachineId: MachineId | undefined = isMachineSlotId(id)

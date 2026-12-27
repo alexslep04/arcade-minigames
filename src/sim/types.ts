@@ -370,13 +370,15 @@ export interface StaffState {
 /** An item carried from one spot to another to finish a job. */
 export type JobItemKind = 'trash' | 'crate' | 'soap' | 'prize_box';
 
-/** The one job item in the player's hands: a tool, collected glasses or a carried item. */
+/** The one thing in the player's hands: a tool, collected glasses, a carried job item or the deed. */
 export type HeldItem =
   | { kind: 'tool'; tool: ToolId }
   | { kind: 'glasses'; jobId: string; count: number }
   /** `delivered`: how many boxes of the job are already at the Prize Counter. */
   | { kind: 'prize_box'; jobId: string; delivered: number }
-  | { kind: Exclude<JobItemKind, 'prize_box'>; jobId: string };
+  | { kind: Exclude<JobItemKind, 'prize_box'>; jobId: string }
+  /** V5D D5: the stolen deed; only a catch or the shift's end takes it from you. */
+  | { kind: 'deed' };
 
 export type TamperAction = 'skim' | 'pull' | 'boost' | 'wipe';
 
@@ -541,8 +543,10 @@ export interface ShiftReport {
   shift: number;
   quota: number;
   quotaMet: boolean;
+  /** Set when the player walked out with the deed: the shift passed and no quota was taken. */
+  quotaWaived?: true;
   ticketsBeforeDeduction: number;
-  /** Tickets above quota at clock-out. */
+  /** Tickets above quota at clock-out; every carried ticket when the quota was waived. */
   excessTickets: number;
   /** The part of `excessTickets` that starts the next shift. */
   ticketsCarriedOver: number;
@@ -593,6 +597,18 @@ export interface DeedState {
   owner: 'bought' | 'stolen' | null;
 }
 
+/** V5D D5: the vault this shift; a new one every shift, with no draw. */
+export interface HeistState {
+  /** Four digits, known once the manager's safe is open. This shift only. */
+  code: string | null;
+  /** How many of the three dials are open. */
+  dialsOpen: 0 | 1 | 2 | 3;
+  /** `gone`: walked out with this shift. */
+  deed: 'vault' | 'hands' | 'gone';
+  /** Shut for the rest of the shift after a catch. */
+  sealed: boolean;
+}
+
 export interface GameState {
   phase: Phase;
   shift: number;
@@ -600,6 +616,7 @@ export interface GameState {
   tickets: number;
   quota: number;
   deed: DeedState;
+  heist: HeistState;
   activeEvents: EventId[];
   lastEvents: EventId[];
   jackpotMachineId: MachineId | null;
@@ -679,7 +696,8 @@ export type Action =
   | { type: 'CAMERA_CUT'; playerId: PlayerId; witnessed?: boolean }
   | { type: 'POWER_RESTORED' }
   | { type: 'CAMERAS_RESTORED' }
-  | { type: 'SECURITY_SHAKEDOWN_BEGIN'; playerId: PlayerId }
+  /** `inVault`: caught in the vault or its lobby, which seals it. */
+  | { type: 'SECURITY_SHAKEDOWN_BEGIN'; playerId: PlayerId; inVault?: boolean }
   | {
       type: 'SECURITY_SHAKEDOWN_RESOLVE';
       playerId: PlayerId;
@@ -730,6 +748,10 @@ export type Action =
   | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId; counterfeits?: number }
   /** One of the four payments for the arcade, before a shift; see `deedPaymentRefusal`. */
   | { type: 'DEED_PAY'; playerId: PlayerId }
+  /** The vault's dials, in order; the third puts the deed in empty hands. */
+  | { type: 'HEIST_DIAL_OPEN'; playerId: PlayerId; dial: 0 | 1 | 2 }
+  /** Out of the front entrance with the deed: ends the shift as a pass, with no quota taken. */
+  | { type: 'HEIST_ESCAPE'; playerId: PlayerId }
   | { type: 'START_SHIFT'; playerId: PlayerId }
   | { type: 'PAY_MACHINE_ENTRY'; playerId: PlayerId; machineId: MachineId; slotIndex?: number }
   /** Leaving a cabinet game before its start: undoes PAY_MACHINE_ENTRY exactly. */

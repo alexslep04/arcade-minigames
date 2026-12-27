@@ -54,7 +54,7 @@ import {
 } from './sim/config';
 import { describeDailyChallenge } from './sim/records';
 import { buffEffects, cashBeforeReveal } from './sim/buffs';
-import { guardBarZones, isShakedownPass, pocketToLift, purseFor, type PocketArea } from './sim/crime';
+import { catchBringsPenalty, guardBarZones, isShakedownPass, pocketToLift, purseFor, type PocketArea } from './sim/crime';
 import {
   createInitialState,
   dispatch,
@@ -119,8 +119,9 @@ import {
   workTargetFor,
   type PromptLine,
 } from './cabinetActions';
-import { heldItem, TOOL_LABELS } from './sim/equipment';
-import { carriesContraband, isContrabandTool } from './sim/contraband';
+import { DEED_IN_HANDS_REFUSAL, heldItem, TOOL_LABELS } from './sim/equipment';
+import { carriesDeed } from './sim/heist';
+import { isContrabandTool } from './sim/contraband';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { bossStallToast } from './ui/deedModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
@@ -2089,7 +2090,7 @@ async function bootstrap(): Promise<void> {
     const walletsBefore = player.pockets.wallets.length;
     const counterfeitsBefore = player.pockets.counterfeits;
     // The shakedown takes the keycards and any contraband tool, and a penalty comes with them.
-    const contraband = { keys: player.pockets.securityKeys.length, penalty: carriesContraband(player) };
+    const contraband = { keys: player.pockets.securityKeys.length, penalty: catchBringsPenalty(state, player) };
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
     const caught = state.players[LOCAL_PLAYER_ID];
     if (!caught?.crime.shakedownActive) {
@@ -2754,6 +2755,14 @@ async function bootstrap(): Promise<void> {
     wasPointerLocked = isLocked;
   });
 
+  /** Says why no game can be played with the deed in hand; false without it. */
+  const refuseForDeed = (): boolean => {
+    if (!carriesDeed(state)) return false;
+    sound.playWrong();
+    hud.showToast(DEED_IN_HANDS_REFUSAL);
+    return true;
+  };
+
   /** Pays for and opens an arcade cabinet (a tap on a slot, or E on a legacy machine). */
   const playCabinet = (hitId: InteractableId): void => {
     if (!isMachineSlotId(hitId) && !isMachineInteractableId(hitId)) return;
@@ -2779,6 +2788,7 @@ async function bootstrap(): Promise<void> {
       hud.showToast(`${MACHINES[machineId].name} — Machine in Use!`, 2500);
       return;
     }
+    if (refuseForDeed()) return;
 
     const player = state.players[LOCAL_PLAYER_ID];
     const free = freePlaySource(state, machineId);
@@ -3065,6 +3075,7 @@ async function bootstrap(): Promise<void> {
         openCabinetPanel(hitId);
         return;
       }
+      if (refuseForDeed()) return;
       // No room for another disguise: refused before any tickets are taken.
       const player = state.players[LOCAL_PLAYER_ID];
       const carryRefusal = player ? disguiseCarryRefusal(player) : null;

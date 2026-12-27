@@ -26,7 +26,7 @@ const ENDINGS: Record<EndingKind, Pick<EndingView, 'title' | 'lines'>> = {
 };
 
 const dollarsAndCents = (cents: number): string =>
-  `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  `$${(cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** `state` is the one after the win. */
 export function buildEndingView(state: GameState, how: EndingKind): EndingView {

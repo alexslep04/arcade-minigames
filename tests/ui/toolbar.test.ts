@@ -68,6 +68,13 @@ describe('heldItemHint', () => {
     expect(heldItemHint(null)).toBeNull();
   });
 
+  it('names the deed and where to take it', () => {
+    const base = shiftState();
+    const state: GameState = { ...base, heist: { ...base.heist, deed: 'hands' } };
+    expect(view(state).held).toBe('The Deed');
+    expect(heldItemHint({ kind: 'deed' })).toBe('Carry the deed out of the front entrance');
+  });
+
   it('names each job item and where it goes', () => {
     const items = [
       ['trash', 'Trash Bag', 'Take the trash bag to the garbage disposal in the maintenance room'],

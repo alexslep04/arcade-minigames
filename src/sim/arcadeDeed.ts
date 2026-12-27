@@ -22,6 +22,9 @@ export const DEED_PERK_TEXT: Record<DeedPerk, string> = {
   owner: 'The arcade is yours',
 };
 
+/** Why neither the last payment nor the vault is open to somebody who owns the arcade. */
+export const ALREADY_YOURS_REFUSAL = 'The arcade is already yours';
+
 export function createDeedState(): DeedState {
   return { payments: 0, paidThisBreak: false, quotaStep: 1, owner: null };
 }
@@ -50,7 +53,7 @@ export function shiftQuota(quotaStep: number, events: readonly EventId[]): numbe
  */
 export function deedPaymentRefusal(state: GameState, playerId: PlayerId): string | null {
   const player = state.players[playerId];
-  if (state.deed.owner !== null) return 'The arcade is already yours';
+  if (state.deed.owner !== null) return ALREADY_YOURS_REFUSAL;
   if (state.phase !== 'pre_shift' || !player) return 'Only between shifts';
   if (state.deed.paidThisBreak) return 'One payment between shifts';
   return ownedCashCents(player) < DEED_PAYMENT_CENTS ? 'Not enough cash' : null;

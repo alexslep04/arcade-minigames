@@ -1,5 +1,5 @@
 import { GLASSES_PER_JOB, STOCKROOM_BOXES_PER_JOB } from '../sim/config';
-import { heldItem, JOB_ITEM_LABELS, TOOL_LABELS } from '../sim/equipment';
+import { DEED_LABEL, heldItem, JOB_ITEM_LABELS, TOOL_LABELS } from '../sim/equipment';
 import type { GameState, HeldItem, JobItemKind, PlayerId } from '../sim/types';
 
 export interface ToolbarView {
@@ -23,15 +23,17 @@ const JOB_ITEM_HINTS: Record<Exclude<JobItemKind, 'prize_box'>, string> = {
   soap: 'Bring the refill to the empty soap dispenser',
 };
 
-/** What is in the player's hands: a tool or carried item by name, or a set of glasses. */
+/** What is in the player's hands: a tool, the deed or a carried item by name, or a set of glasses. */
 export function describeHeld(item: HeldItem): string {
   if (item.kind === 'glasses') return `Glasses ${item.count}/${GLASSES_PER_JOB}`;
+  if (item.kind === 'deed') return DEED_LABEL;
   return item.kind === 'tool' ? TOOL_LABELS[item.tool] : JOB_ITEM_LABELS[item.kind];
 }
 
-/** Where a held job item goes, for the HUD hint; null for tools and empty hands. */
+/** Where the deed or a held job item goes, for the HUD hint; null for tools and empty hands. */
 export function heldItemHint(item: HeldItem | null): string | null {
   if (!item || item.kind === 'tool') return null;
+  if (item.kind === 'deed') return 'Carry the deed out of the front entrance';
   if (item.kind === 'glasses') {
     return `Bring all ${GLASSES_PER_JOB} glasses to the bartender (${item.count}/${GLASSES_PER_JOB})`;
   }

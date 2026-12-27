@@ -401,6 +401,19 @@ describe('shift end and catches', () => {
     expect(held(ended)).toBeNull();
   });
 
+  it('the deed fills the hands, and nothing puts it down', () => {
+    const base = shift();
+    const state: GameState = { ...base, heist: { ...base.heist, deed: 'hands' } };
+    expect(heldItem(state, playerId)).toEqual({ kind: 'deed' });
+    expect(heldItem(state, 'nobody')).toBeNull();
+    expect(handsFullReason(state, playerId)).toBe('Carry the deed out first');
+    expect(glassBlockedReason(state, playerId)).toBe('Carry the deed out first');
+    for (const tool of TOOL_IDS) {
+      expect(take(state, tool), tool).toBe(state);
+      expect(giveBack(state, tool), tool).toBe(state);
+    }
+  });
+
   it('shakedown begin takes back the held tool', () => {
     const wanted = dispatch(hold(shift(), 'skimmer'), { type: 'MARK_OUTFIT_WANTED', playerId });
     const caught = dispatch(wanted, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId });

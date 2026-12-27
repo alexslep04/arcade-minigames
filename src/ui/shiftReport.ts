@@ -54,7 +54,7 @@ function createMetricRow(
 export function ticketCarryRow(report: ShiftReport): { label: 'Tickets carried over:'; value: string } {
   return {
     label: 'Tickets carried over:',
-    value: `${report.ticketsCarriedOver.toLocaleString()} (half of your extra ${report.excessTickets.toLocaleString()})`,
+    value: `${report.ticketsCarriedOver.toLocaleString()} (half of your ${report.quotaWaived ? '' : 'extra '}${report.excessTickets.toLocaleString()})`,
   };
 }
 
@@ -149,7 +149,7 @@ export class ShiftReportModal {
     memoTag.textContent = 'PAY TO WORK CORP. · HUMAN RESOURCES';
     const stamp = doc.createElement('span');
     stamp.className = 'report-stamp report-stamp--pass';
-    stamp.textContent = 'QUOTA MET';
+    stamp.textContent = report.quotaWaived ? 'QUOTA WAIVED' : 'QUOTA MET';
     memoBar.append(memoTag, stamp);
 
     const heading = doc.createElement('h2');
@@ -282,8 +282,8 @@ export class ShiftReportModal {
     tbody.append(
       createMetricRow(
         doc,
-        'Quota Met',
-        `${report.quota.toLocaleString()} 🎟️ Tickets`,
+        report.quotaWaived ? 'Quota waived' : 'Quota Met',
+        report.quotaWaived ? 'You walked out with the deed' : `${report.quota.toLocaleString()} 🎟️ Tickets`,
         'report-value--positive',
       ),
       createMetricRow(doc, ticketCarry.label, ticketCarry.value),

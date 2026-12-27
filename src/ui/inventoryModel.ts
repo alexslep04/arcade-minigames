@@ -26,7 +26,7 @@ export interface InventoryView {
   }[];
   /** Owned disguises in the locker; the modal shows `${n} more in your locker` when n > 0. */
   disguisesInLocker: number;
-  /** The one thing in the player's hands, if any: a tool, glasses or a job item. */
+  /** The one thing in the player's hands, if any: a tool, glasses, a job item or the deed. */
   tools: { id: ToolId | Exclude<HeldItem['kind'], 'tool'>; label: string; value: string }[];
   /** Carried wallets, Override Cards, Security Keycards, guard radios, plushies and counterfeits; what is in the locker is not listed. */
   pockets: {
@@ -154,6 +154,8 @@ export function buildInventoryView(
       value: `${cash(crime.stolenCashCents)} + ${crime.stolenTickets} Tickets — returned if caught`,
     });
   }
+  const { code, sealed } = state.heist;
+  if (code !== null && !sealed) items.push({ label: `Vault code: ${code}`, value: 'Works this shift only.' });
   if (loan.debtCents > 0) items.push({ label: 'Loan Debt', value: cash(loan.debtCents) });
   for (const { name, status } of activeBuffs(state, playerId)) items.push({ label: name, value: status });
   for (const id of Object.keys(UPGRADES) as UpgradeId[]) {

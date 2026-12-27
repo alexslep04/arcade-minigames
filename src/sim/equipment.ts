@@ -5,6 +5,7 @@
  */
 import { GLASSES_PER_JOB } from './config';
 import { isContrabandTool } from './contraband';
+import { carriesDeed } from './heist';
 import type {
   Action,
   GameState,
@@ -80,6 +81,11 @@ const JOB_ITEM_FIRST: Record<JobItemKind, string> = {
   prize_box: 'Deliver the prize box first',
 };
 
+export const DEED_LABEL = 'The Deed';
+
+/** Why nothing else can be done with your hands while the deed is in them; nothing puts it down. */
+export const DEED_IN_HANDS_REFUSAL = 'Carry the deed out first';
+
 export const MISSING_EQUIPMENT_FINE_CENTS = 100;
 
 export type GatedAction =
@@ -125,6 +131,7 @@ export function prizeBoxesDelivered(progress: number): number {
 export function heldItem(state: GameState, playerId: PlayerId): HeldItem | null {
   const staff = state.players[playerId]?.staff;
   if (!staff) return null;
+  if (carriesDeed(state)) return { kind: 'deed' };
   if (staff.heldTool) return { kind: 'tool', tool: staff.heldTool };
   const started = state.jobs.list.filter((j) => j.status === 'open' && j.progress > 0);
   const glasses = started.find((j) => j.type === 'collect_glasses');
@@ -143,6 +150,7 @@ export function heldItem(state: GameState, playerId: PlayerId): HeldItem | null 
 export function handsFullReason(state: GameState, playerId: PlayerId): string | null {
   const item = heldItem(state, playerId);
   if (!item) return null;
+  if (item.kind === 'deed') return DEED_IN_HANDS_REFUSAL;
   if (item.kind === 'glasses') {
     // The bartender takes only a full set.
     return item.count < GLASSES_PER_JOB

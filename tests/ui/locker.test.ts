@@ -32,6 +32,12 @@ function stocked(): GameState {
 const empty = (): GameState => ({ ...createInitialState(() => 0.5), phase: 'shift' });
 
 describe('buildLockerView', () => {
+  it('shows the deed in hand, which cannot be stored', () => {
+    const state = empty();
+    const view = buildLockerView({ ...state, heist: { ...state.heist, deed: 'hands' } }, playerId);
+    expect(view.carrying[0]).toEqual({ item: null, label: 'The Deed', blocked: 'Carry the deed out first' });
+  });
+
   it('lists what is carried beside what is stored', () => {
     const view = buildLockerView(stocked(), playerId);
     expect(view.carrying.map((r) => r.label)).toEqual(

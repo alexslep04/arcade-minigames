@@ -21,6 +21,7 @@ import {
 } from '../../src/world/lockedRooms';
 import { SECURITY_ROOM_BOUNDS } from '../../src/world/securityRoom';
 import { ELECTRICAL_ROOM_BOUNDS, MANAGER_OFFICE_BOUNDS, PRIZE_STOCKROOM_BOUNDS, STAFF_WING_CORRIDOR } from '../../src/world/staffWingLayout';
+import { VAULT_LOBBY_BOUNDS, VAULT_ROOM_BOUNDS } from '../../src/world/vaultLayout';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -32,6 +33,8 @@ const BOUNDS: Record<LockedRoomId, { minX: number; maxX: number; minZ: number; m
   security_room: SECURITY_ROOM_BOUNDS,
   manager_office: MANAGER_OFFICE_BOUNDS,
   electrical_room: ELECTRICAL_ROOM_BOUNDS,
+  vault_lobby: VAULT_LOBBY_BOUNDS,
+  vault: VAULT_ROOM_BOUNDS,
 };
 /** Outside each door, in its doorway's hold zone but clear of the leaf's sweep. */
 const WAIT: Record<KeycardDoorId, Point> = {

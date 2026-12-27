@@ -549,6 +549,25 @@ describe('ShiftReportModal', () => {
     expect(container.textContent).toContain("Mop not returned: \u2212$1.00 from your cash next shift");
   });
 
+  it('the report says when the quota was waived', () => {
+    const { container } = createContainer();
+    const modal = new ShiftReportModal();
+    modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+    const start = createInitialState(() => 0.5);
+    const deed: GameState = { ...start, phase: 'shift', tickets: 300, heist: { ...start.heist, deed: 'hands' } };
+    const { lastReport } = dispatch(deed, { type: 'HEIST_ESCAPE', playerId: LOCAL_PLAYER_ID });
+    modal.showReport(lastReport!);
+    expect(container.textContent).toContain('Quota waived');
+    expect(container.textContent).toContain('QUOTA WAIVED');
+    expect(container.textContent).not.toMatch(/quota met/i);
+    expect(container.textContent).toContain('150 (half of your 300)');
+
+    const { lastReport: usual } = dispatch({ ...deed, tickets: 700 }, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+    modal.showReport(usual!);
+    expect(container.textContent).toContain('QUOTA MET');
+    expect(container.textContent).not.toMatch(/waived/i);
+  });
+
   it('the report shows each contraband line', () => {
     const { container } = createContainer();
     const modal = new ShiftReportModal();

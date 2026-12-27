@@ -1,4 +1,5 @@
 import { CLAW_MACHINE_TICKET_COST, CLAW_PLUSHIE_REFUND, MAX_CARRIED_DISGUISES } from './config';
+import { carriesDeed, huntOutfitWorn } from './heist';
 import type { Action, DisguiseId, GameState, PlayerState, Rng } from './types';
 
 /** Outfit colours for the player's character, shared by every disguise view. */
@@ -85,11 +86,12 @@ type WardrobeAction = Extract<Action, {
 export function applyWardrobe(state: GameState, action: WardrobeAction, rng: Rng): GameState {
   const player = state.players[action.playerId];
   if (state.phase !== 'shift' || !player || player.crime.shakedownActive) return state;
-  let { wardrobe, pockets, locker } = player;
+  let { wardrobe, pockets, locker, crime } = player;
   let { tickets } = state;
   switch (action.type) {
     case 'CLAW_PAY_TICKETS':
       if (wardrobe.clawPaid || tickets < CLAW_MACHINE_TICKET_COST || player.activeMachine) return state;
+      if (carriesDeed(state)) return state;
       if (disguiseCarryRefusal(player) !== null) return state;
       tickets -= CLAW_MACHINE_TICKET_COST;
       wardrobe = { ...wardrobe, clawPaid: true };
@@ -115,10 +117,12 @@ export function applyWardrobe(state: GameState, action: WardrobeAction, rng: Rng
     case 'EQUIP_DISGUISE':
       if (!wearableDisguises(player).includes(action.disguiseId)) return state;
       wardrobe = { ...wardrobe, equipped: action.disguiseId };
+      // No outfit is clean with the deed in hand: the alarm goes over to this one.
+      if (carriesDeed(state)) ({ wardrobe, crime } = huntOutfitWorn({ ...player, wardrobe }));
       break;
     case 'MARK_OUTFIT_WANTED':
       wardrobe = markWanted(wardrobe, action.outfit);
       break;
   }
-  return { ...state, tickets, players: { ...state.players, [action.playerId]: { ...player, wardrobe, pockets, locker } } };
+  return { ...state, tickets, players: { ...state.players, [action.playerId]: { ...player, wardrobe, pockets, locker, crime } } };
 }
