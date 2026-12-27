@@ -2978,11 +2978,20 @@ body {
 .fence-panel .inventory-row { min-height: 38px; }
 /* Room for the most rows shown so far: 38px each, 6px gaps, 20px padding and 2px border. */
 .fence-rows { align-content: start; min-height: calc(var(--fence-rows, 0) * 44px + 16px); }
+/* Bought tips can fill the window: they scroll by themselves, so the tabs and Close stay in view. */
+.fence-rows.is-tips {
+  --fence-tips-room: max(130px, 80dvh - 270px);
+  min-height: min(calc(var(--fence-rows, 0) * 44px + 16px), var(--fence-tips-room));
+  max-height: var(--fence-tips-room);
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+.fence-tip { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid #ffffff1f; line-height: 1.4; }
 .fence-panel p { margin: 0; }
 .fence-line { text-align: center; font-style: italic; }
 .fence-line.is-refusal { color: #ff94a5; font-style: normal; font-weight: 700; }
 .fence-cash { text-align: center; color: #ffdd63; }
-.fence-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fence-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .stealth-panel .fence-tab { justify-content: center; padding: 8px 12px; }
 .stealth-panel .fence-tab[aria-selected='true'] { border-color: #56f4df; background: #56f4df33; font-weight: 700; }
 /* Repair wiring puzzle */

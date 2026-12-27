@@ -470,6 +470,10 @@ export type LockerItem =
   | { kind: 'tickets'; count: number }
   | { kind: 'counterfeits'; count: number };
 
+/** V6: what Dez can tell; see tips.ts. */
+export type TipId = 'skimmer' | 'wire_clippers' | 'cabinet_key' | 'toolkit' | 'outfits' | 'pockets'
+  | 'keycards' | 'locker' | 'counterfeits' | 'heist_lobby' | 'heist_code' | 'heist_getaway';
+
 export interface PlayerState {
   staff: StaffState;
   /**
@@ -513,6 +517,8 @@ export interface PlayerState {
     alarmOutfit: DisguiseId | null;
   };
   id: PlayerId;
+  /** Dez's tips bought this run, first bought first. Absent before the first one. */
+  tips?: readonly TipId[];
   cashCents: number;
   /** Taken next shift, after Frank, from the carried cash and then the locker's, for tools still out at shift end. */
   nextShiftDeductionCents: number;
@@ -633,6 +639,8 @@ export interface GameState {
     cardSold: boolean;
     /** Fake tickets sold this shift, up to COUNTERFEITS_PER_SHIFT. */
     counterfeitsSold: number;
+    /** Tips sold this shift, up to TIPS_PER_SHIFT. Absent before the first one. */
+    tipsSold?: number;
   };
   /** Index i belongs to `customer_${i}`; re-rolled every shift. */
   purses: CustomerPurse[];
@@ -740,7 +748,8 @@ export type Action =
         | { kind: 'disguise'; disguiseId: DisguiseId }
         | { kind: 'card' }
         /** Only a count from COUNTERFEIT_BATCHES is sold. */
-        | { kind: 'counterfeits'; count: number };
+        | { kind: 'counterfeits'; count: number }
+        | { kind: 'tip'; tipId: TipId };
       guardSees: boolean;
     }
   | { type: 'START_RUN' }

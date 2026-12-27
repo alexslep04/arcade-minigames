@@ -4,6 +4,7 @@ import { FenceOverlay } from '../../src/fenceActions';
 import { FENCE_REFUSAL, LOCAL_PLAYER_ID, PLUSHIE_PRICE_CENTS } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { TOOL_IDS } from '../../src/sim/equipment';
+import { TIPS, type TipId } from '../../src/sim/tips';
 import { DISGUISE_CARRY_REFUSAL, DISGUISES } from '../../src/sim/wardrobe';
 import type { DisguiseId, GameState, PlayerState } from '../../src/sim/types';
 import { createStealthSession } from '../../src/stealthFlow';
@@ -48,6 +49,9 @@ function shift(patch: Partial<PlayerState> = {}): GameState {
     ...patch,
   });
 }
+
+const knowing = (state: GameState, tips: TipId[]) => withMe(state, { tips });
+const tip = (id: TipId) => TIPS.find((t) => t.id === id)!;
 
 const view = (state: GameState, guardSees = false) => buildFenceView(state, playerId, guardSees);
 
@@ -195,6 +199,51 @@ describe('buildFenceView', () => {
     expect(view(stored).sell).toEqual([]);
     // A guard watching refuses the keys too.
     expect(view(keyed, true).sell.every((d) => !d.enabled && d.reason === FENCE_REFUSAL)).toBe(true);
+  });
+
+  it('Tips lists the offers by title and price, then what was bought with its text, the latest first', () => {
+    const start = shift();
+    const fresh = view(start);
+    expect(fresh.tips.map((d) => [d.key, d.label, d.priceCents, d.enabled])).toEqual([
+      ['tip_skimmer', tip('skimmer').title, 200, true], ['tip_wire_clippers', tip('wire_clippers').title, 300, true],
+    ]);
+    expect(fresh.tips[0].action).toEqual({ type: 'FENCE_BUY', item: { kind: 'tip', tipId: 'skimmer' } });
+    expect([fresh.boughtTips, fresh.tipsNote]).toEqual([[], null]);
+    // No text to read before it is paid for.
+    expect(JSON.stringify(fresh)).not.toContain(tip('skimmer').text);
+
+    const { tips, boughtTips } = view(knowing(start, ['cabinet_key', 'skimmer']));
+    expect(tips.map((d) => d.key)).toEqual(['tip_wire_clippers', 'tip_toolkit']);
+    expect(boughtTips).toEqual([tip('skimmer'), tip('cabinet_key')].map(({ id, title, text }) => ({ id, title, text })));
+  });
+
+  it('says when no more tips are for sale today, and when none are left', () => {
+    const start = shift();
+    const sold = (state: GameState, tipsSold: number) => ({ ...state, fence: { ...state.fence, tipsSold } });
+    const all = TIPS.map(({ id }) => id);
+    expect(view(sold(knowing(start, ['skimmer']), 1)).tipsNote).toBeNull();
+    const two = view(sold(knowing(start, ['skimmer', 'wire_clippers']), 2));
+    expect([two.tips, two.tipsNote]).toEqual([[], "That's enough talk for today."]);
+    for (const tipsSold of [0, 2]) {
+      expect(view(sold(knowing(start, all), tipsSold)).tipsNote).toBe('You know everything I know.');
+    }
+    // Nobody who owns the arcade is missing the heist's.
+    const owner = knowing({ ...start, deed: { ...start.deed, owner: 'bought' } }, all.slice(0, 9));
+    expect([view(owner).tips, view(owner).tipsNote]).toEqual([[], 'You know everything I know.']);
+  });
+
+  it('gives a reason on a tip that is off, and agrees with the sim', () => {
+    for (const [state, guardSees, reasons] of [
+      [shift({ cashCents: 200 }), false, [null, 'Not enough cash']],
+      [shift(), true, [FENCE_REFUSAL, FENCE_REFUSAL]],
+      [shift(), false, [null, null]],
+    ] as const) {
+      const { tips } = view(state, guardSees);
+      expect(tips.map((d) => d.reason)).toEqual(reasons);
+      for (const deal of tips) {
+        expect(dispatch(state, { ...deal.action, playerId, guardSees }) !== state, deal.key).toBe(deal.enabled);
+      }
+    }
   });
 
   it('greets with one of four lines by shift number', () => {
@@ -564,6 +613,78 @@ describe('the fence window', () => {
     t.world.guardSees = true;
     t.overlay.update();
     expect(t.doc.activeElement).toBe(t.button('Sell'));
+  });
+
+  it('buying a tip shows its text at once, above those bought before, and takes no more after two', () => {
+    const t = open();
+    t.button('Tips').click();
+    expect(t.button('Tips').attributes['aria-selected']).toBe('true');
+    expect(t.deals().map((b) => b.textContent)).toEqual(['Buy $2.00', 'Buy $3.00']);
+    expect(t.deals()[0].attributes['aria-label']).toBe(`Buy ${tip('skimmer').title} for $2.00`);
+    expect(t.container.textContent).not.toContain(tip('skimmer').text);
+    t.deals()[0].click();
+    expect(t.me().cashCents).toBe(1000);
+    expect(t.container.textContent).toContain(tip('skimmer').text);
+    expect(t.toast.mock.calls.map(([text]) => text)).toEqual([`${tip('skimmer').title}: read it again in Dez's Tips.`]);
+    expect(t.sound.playCorrect).toHaveBeenCalledOnce();
+    expect(t.deals().map((b) => b.textContent)).toEqual(['Buy $3.00']);
+    t.deals()[0].click();
+    expect(t.deals()).toHaveLength(0);
+    const text = t.container.textContent;
+    expect(text).toContain("That's enough talk for today.");
+    expect(text.indexOf(tip('wire_clippers').text)).toBeLessThan(text.indexOf(tip('skimmer').text));
+    // The other tabs say none of it.
+    t.button('Buy').click();
+    expect(t.container.textContent).not.toContain(tip('skimmer').text);
+    expect(t.container.textContent).not.toContain('enough talk');
+  });
+
+  it('a double click on a tip buys one; a third click, or a new one, buys the next', () => {
+    for (const next of [3, 1]) {
+      const t = open();
+      t.button('Tips').click();
+      t.press(0, 1);
+      t.press(0, 2);
+      expect([t.me().tips, t.me().cashCents]).toEqual([['skimmer'], 1000]);
+      t.press(0, next);
+      expect(t.me().tips).toEqual(['skimmer', 'wire_clippers']);
+    }
+  });
+
+  it('a double click under a guard who shows for a moment still buys one tip', () => {
+    const t = open();
+    t.button('Tips').click();
+    t.press(0, 1);
+    t.guard(true);
+    t.guard(false);
+    t.press(0, 2);
+    expect(t.me().tips).toEqual(['skimmer']);
+  });
+
+  it('a second Enter after buying a tip lands on the tab, not on the next tip', () => {
+    const t = open();
+    t.button('Tips').click();
+    t.deals()[0].focus();
+    t.deals()[0].click();
+    expect(t.doc.activeElement).toBe(t.button('Tips'));
+  });
+
+  it('a refusal turns the offers off and leaves what was bought to read', () => {
+    const t = open(knowing(shift(), ['skimmer']));
+    t.button('Tips').click();
+    t.guard(true);
+    expect(t.container.textContent).toContain(FENCE_REFUSAL);
+    expect(t.deals().map((b) => b.disabled)).toEqual([true, true]);
+    expect(t.container.textContent).toContain(tip('skimmer').text);
+  });
+
+  it('a click in the same frame a guard appears buys no tip', () => {
+    const t = open();
+    t.button('Tips').click();
+    t.world.guardSees = true;
+    t.deals()[0].click();
+    expect([t.me().tips, t.me().cashCents]).toEqual([undefined, 1200]);
+    expect(t.sound.playWrong).toHaveBeenCalledOnce();
   });
 
   it('a forced close settles no deal', () => {

@@ -4,6 +4,7 @@
  */
 import { COUNTERFEIT_LABEL, LOCAL_PLAYER_ID } from './sim/config';
 import { OVERRIDE_CARD_LABEL } from './sim/equipment';
+import { TIPS } from './sim/tips';
 import type { Action, GameState } from './sim/types';
 import type { StealthOverlay } from './stealthFlow';
 import { FenceModal } from './ui/fenceModal';
@@ -24,6 +25,8 @@ function boughtToast(item: Extract<FenceDealAction, { type: 'FENCE_BUY' }>['item
     case 'card': return `${OVERRIDE_CARD_LABEL} bought. It's in your Pockets.`;
     case 'counterfeits':
       return `${item.count.toLocaleString()} ${COUNTERFEIT_LABEL} bought. They're in your Pockets.`;
+    case 'tip':
+      return `${TIPS.find(({ id }) => id === item.tipId)?.title}: read it again in Dez's Tips.`;
   }
 }
 
