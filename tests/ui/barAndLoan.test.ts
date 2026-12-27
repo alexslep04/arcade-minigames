@@ -349,7 +349,7 @@ describe('LoanSharkModal', () => {
     expect(container.textContent).toContain('Cash: $3.00');
     expect(container.textContent).toContain('Current Debt: $0.00');
     expect(container.textContent).toContain(
-      'Repay 2x by next shift. Unpaid debt compounds +50% per shift; 2+ shifts overdue garnishes 50% of morning budget.',
+      'Repay 2x by next shift. Unpaid debt compounds +50% per shift; 2+ shifts overdue: Frank takes half your cash each shift.',
     );
 
     const borrowButtons = container.findAll((el) =>
@@ -490,7 +490,7 @@ describe('LoanSharkModal', () => {
     state.players[LOCAL_PLAYER_ID].loan.overdueShifts = 2;
     modal.update(state, LOCAL_PLAYER_ID);
 
-    expect(statusBadge?.textContent).toBe('OVERDUE — 50% BUDGET GARNISHED');
+    expect(statusBadge?.textContent).toBe('OVERDUE — FRANK TAKES HALF YOUR CASH');
     expect(payFiveBtn.disabled).toBe(true);
     expect(payFullBtn.textContent).toBe('Pay Full Debt ($5.00)');
     expect(payFullBtn.disabled).toBe(false);

@@ -46,13 +46,13 @@ function formatNextLevelSummary(upgradeId: UpgradeId, level: number): string {
         : `Current: +${curr}% → Next (Lv ${level + 1}): +${next}% tickets`;
     }
     case 'deep_pockets': {
-      const per = UPGRADES.deep_pockets.bonusCentsPerLevel;
-      const curr = ((level * per) / 100).toFixed(2);
-      if (isMaxed) return `Current: +$${curr} daily budget (Maxed)`;
-      const next = (((level + 1) * per) / 100).toFixed(2);
+      const per = UPGRADES.deep_pockets.jobPayBonusPerLevel;
+      const curr = Math.round(level * per * 100);
+      if (isMaxed) return `Current: +${curr}% job pay (Maxed)`;
+      const next = Math.round((level + 1) * per * 100);
       return level === 0
-        ? `Next (Lv 1): +$${next} daily budget`
-        : `Current: +$${curr} → Next (Lv ${level + 1}): +$${next} budget`;
+        ? `Next (Lv 1): +${next}% job pay`
+        : `Current: +${curr}% → Next (Lv ${level + 1}): +${next}% job pay`;
     }
     case 'loyalty_card': {
       const arr = UPGRADES.loyalty_card.everyNthPlayByLevel;

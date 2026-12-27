@@ -90,7 +90,7 @@ export class LoanSharkModal {
     const termsEl = doc.createElement('p');
     termsEl.className = 'loan-modal-terms';
     termsEl.textContent =
-      'Repay 2x by next shift. Unpaid debt compounds +50% per shift; 2+ shifts overdue garnishes 50% of morning budget.';
+      'Repay 2x by next shift. Unpaid debt compounds +50% per shift; 2+ shifts overdue: Frank takes half your cash each shift.';
 
     const statusRow = doc.createElement('div');
     statusRow.className = 'loan-modal-status-row';
@@ -252,7 +252,7 @@ export class LoanSharkModal {
           this.statusBadgeEl.textContent = 'DUE NOW';
           this.statusBadgeEl.classList.add('loan-modal-status-badge--due');
         } else {
-          this.statusBadgeEl.textContent = 'OVERDUE — 50% BUDGET GARNISHED';
+          this.statusBadgeEl.textContent = 'OVERDUE — FRANK TAKES HALF YOUR CASH';
           this.statusBadgeEl.classList.add('loan-modal-status-badge--overdue');
         }
       }

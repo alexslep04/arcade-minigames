@@ -25,13 +25,14 @@ import { generateScavenge } from '../../src/sim/scavenge';
 import { createFence } from '../../src/sim/fence';
 import { createPurses } from '../../src/sim/crime';
 import type { GameState, PlayerState, ShiftJob, TamperAction } from '../../src/sim/types';
+import { withCash } from './testHelpers';
 
 const playerId = LOCAL_PLAYER_ID;
 const NONE: ReadonlySet<number> = new Set<number>();
 
 /** A shift in progress with the daily challenge already claimed. */
 function shift(overrides: Partial<GameState> = {}): GameState {
-  const base = createInitialState(() => 0.5);
+  const base = withCash(createInitialState(() => 0.5), 1000);
   const state: GameState = {
     ...base,
     phase: 'shift',

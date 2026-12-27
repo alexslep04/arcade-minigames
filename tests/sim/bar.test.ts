@@ -6,9 +6,10 @@ import {
   LOCAL_PLAYER_ID,
 } from '../../src/sim/config';
 import type { DrinkId, GameState } from '../../src/sim/types';
+import { withCash } from './testHelpers';
 
 function shiftState(overrides: Partial<GameState> = {}): GameState {
-  const base = createInitialState();
+  const base = withCash(createInitialState(), 1000);
   return { ...base, phase: 'shift', ...overrides };
 }
 
@@ -109,7 +110,7 @@ describe('Bar sim (100% Cash-only)', () => {
   });
 
   it('rejects drink purchase when insufficient cash, outside shift, or during an active session', () => {
-    const preShift = createInitialState();
+    const preShift = withCash(createInitialState(), 1000);
     expect(buyBarDrink(preShift, LOCAL_PLAYER_ID, 'espresso')).toBe(preShift);
 
     const lowCash = shiftState();

@@ -22,7 +22,7 @@ import {
   type InteractableContext,
   type InteractableId,
 } from '../../src/world/interactables';
-import { withTool } from '../sim/testHelpers';
+import { withCash, withTool } from '../sim/testHelpers';
 
 function cameraAtOrigin(): THREE.PerspectiveCamera {
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
@@ -40,7 +40,7 @@ function boxAtOrigin(): THREE.Mesh {
 
 /** A shift with only these jobs and cabinet 2 broken. */
 function shift(specs: Array<[JobType, number]>, tool: ToolId | null = null): GameState {
-  let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
+  let state = dispatch(withCash(createInitialState(() => 0.5), 1000), { type: 'START_SHIFT', playerId: P });
   state = withTool(state, P, tool);
   return {
     ...state,
@@ -118,14 +118,24 @@ describe('the manager (V3C2: no coin bag)', () => {
     for (const prompt of prompts) expect(prompt).not.toContain('Hand In Coins');
   });
 
-  it('with no funds and no quota, the manager says that clocking out ends the run', () => {
-    const broke = shift([]);
-    broke.tickets = 0;
-    broke.players[P].cashCents = 0;
-    expect(aimAt('manager', broke))
-      .toEqual({ id: 'manager', prompt: '[E] Clock Out — Ends Your Run', actionable: true });
-    broke.tickets = broke.quota;
-    expect(aimAt('manager', broke)?.prompt).toBe('[E] Clock Out Early — Quota Met!');
+  it('below quota, the manager says that clocking out ends the run, whatever cash is left', () => {
+    const state = shift([]);
+    for (const cashCents of [0, 5000]) {
+      state.tickets = state.quota - 1;
+      state.players[P].cashCents = cashCents;
+      expect(aimAt('manager', state), String(cashCents))
+        .toEqual({ id: 'manager', prompt: '[E] Clock Out — Ends Your Run', actionable: true });
+      state.tickets = state.quota;
+      expect(aimAt('manager', state)?.prompt).toBe('[E] Clock Out Early — Quota Met!');
+    }
+  });
+
+  it('at $0 a cabinet refuses with its usual reason', () => {
+    const mgr = new InteractableManager();
+    mgr.registerMachineSlot('cabinet_3', 'snake', boxAtOrigin());
+    const aim = mgr.update(cameraAtOrigin(), withCash(shift([]), 0), P);
+    expect(aim?.prompt).toMatch(/\$1\.00 \(Not enough cash\)/);
+    expect(aim?.actionable).toBe(false);
   });
 
   it('the job board opens the board', () => {
@@ -364,8 +374,6 @@ describe('the Fizz-O-Matics and the jukebox (V4B)', () => {
     mgr.register(id, boxAtOrigin());
     return mgr.update(cameraAtOrigin(), state, P);
   };
-  const withCash = (state: GameState, cashCents: number): GameState =>
-    ({ ...state, players: { ...state.players, [P]: { ...state.players[P], cashCents } } });
   const preShift = (state: GameState): GameState => ({ ...state, phase: 'pre_shift' });
 
   it('vending prompts by phase, stock, cash and a carried crate', () => {

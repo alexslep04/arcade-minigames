@@ -39,11 +39,6 @@ export function carriesContraband(player: PlayerState): boolean {
   return isContrabandTool(player.staff.heldTool) || player.pockets.securityKeys.length > 0;
 }
 
-/** Halved after the garnish, then the usual deductions, never below $0. */
-export function penaltyStartingCash(carriedCents: number, budgetCents: number, deductionCents: number): number {
-  return Math.max(0, Math.floor((carriedCents + budgetCents) / 2) - deductionCents);
-}
-
 /**
  * Shift end: a contraband tool in hand is confiscated and brings the penalty;
  * pocket keycards are confiscated without one. The locker keeps its tool and

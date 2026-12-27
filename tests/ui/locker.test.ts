@@ -74,7 +74,7 @@ describe('buildLockerView', () => {
     expect(buildLockerView(s, playerId).storedToolNote).toBeNull();
     const stored = dispatch(s, { type: 'LOCKER_STORE', playerId, item: { kind: 'tool' } });
     expect(buildLockerView(stored, playerId).storedToolNote)
-      .toBe("A stored tool still counts as not returned: $1.00 from your next shift's starting cash.");
+      .toBe('A stored tool still counts as not returned: $1.00 from your cash next shift.');
   });
 });
 
@@ -156,7 +156,7 @@ describe('the locker in V3C2: keys, disguises and the Skimmer', () => {
     expect(buildLockerView(stored, playerId).storedToolNote).toBe('A stored Skimmer stays here across shifts.');
     const mop = dispatch(withTool(empty(), playerId, 'mop'), { type: 'LOCKER_STORE', playerId, item: { kind: 'tool' } });
     expect(buildLockerView(mop, playerId).storedToolNote)
-      .toBe("A stored tool still counts as not returned: $1.00 from your next shift's starting cash.");
+      .toBe('A stored tool still counts as not returned: $1.00 from your cash next shift.');
   });
 
   it('the locker notes stored clippers stay across shifts', () => {

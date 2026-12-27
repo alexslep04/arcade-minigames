@@ -68,7 +68,7 @@ export function contrabandReportLines(contraband: ShiftReport['contraband'], run
   if (skimmerTaken) lines.push('Security confiscated the Skimmer you were holding.');
   if (clippersTaken) lines.push('Security confiscated the Wire Clippers you were holding.');
   if (keysTaken > 0) lines.push(`Security confiscated ${keysTaken} security keycard${keysTaken === 1 ? '' : 's'}.`);
-  if (penaltyNextShift && runContinues) lines.push('Next shift: your starting cash is halved and a guard tails you.');
+  if (penaltyNextShift && runContinues) lines.push('Next shift: a guard tails you.');
   return lines;
 }
 
@@ -159,15 +159,15 @@ export class ShiftReportModal {
     remark.className = 'report-remark';
     remark.textContent = `"${report.remark}"`;
 
-    const meritCallout = doc.createElement('div');
-    meritCallout.className = 'report-merit-callout';
-    const meritTitle = doc.createElement('div');
-    meritTitle.className = 'report-merit-callout-title';
-    meritTitle.textContent = 'HR MERIT RAISE & PRODUCTIVITY NOTICE';
-    const meritBody = doc.createElement('p');
-    meritBody.className = 'report-merit-callout-body';
-    meritBody.textContent = report.meritRaiseNote;
-    meritCallout.append(meritTitle, meritBody);
+    const hrCallout = doc.createElement('div');
+    hrCallout.className = 'report-hr-callout';
+    const hrTitle = doc.createElement('div');
+    hrTitle.className = 'report-hr-callout-title';
+    hrTitle.textContent = 'HR PRODUCTIVITY NOTICE';
+    const hrBody = doc.createElement('p');
+    hrBody.className = 'report-hr-callout-body';
+    hrBody.textContent = report.hrNote;
+    hrCallout.append(hrTitle, hrBody);
 
     const table = doc.createElement('table');
     table.className = 'report-table';
@@ -309,7 +309,7 @@ export class ShiftReportModal {
       const fineLine = doc.createElement('p');
       fineLine.className = 'report-remark';
       fineLine.textContent =
-        `${TOOL_LABELS[tool]} not returned: \u2212${formatCash(MISSING_EQUIPMENT_FINE_CENTS)} from your next shift's starting cash`;
+        `${TOOL_LABELS[tool]} not returned: \u2212${formatCash(MISSING_EQUIPMENT_FINE_CENTS)} from your cash next shift`;
       jobsRemarks.push(fineLine);
     }
     jobsRemarks.push(...contrabandRemarks(doc, report.contraband, report.quotaMet));
@@ -320,7 +320,7 @@ export class ShiftReportModal {
       badgeRow,
       remark,
       ...jobsRemarks,
-      meritCallout,
+      hrCallout,
       table,
       actions,
     );
@@ -359,12 +359,12 @@ export class ShiftReportModal {
     remark.textContent = `"${hrRemark}"`;
 
     const firedCallout = doc.createElement('div');
-    firedCallout.className = 'report-merit-callout report-merit-callout--fired';
+    firedCallout.className = 'report-hr-callout report-hr-callout--fired';
     const firedCalloutTitle = doc.createElement('div');
-    firedCalloutTitle.className = 'report-merit-callout-title';
+    firedCalloutTitle.className = 'report-hr-callout-title';
     firedCalloutTitle.textContent = 'MANAGEMENT TERMINATION MEMO';
     const firedCalloutBody = doc.createElement('p');
-    firedCalloutBody.className = 'report-merit-callout-body';
+    firedCalloutBody.className = 'report-hr-callout-body';
     firedCalloutBody.textContent = STRUGGLING_ARCADE_FIRED_MEMO;
     firedCallout.append(firedCalloutTitle, firedCalloutBody);
 

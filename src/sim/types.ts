@@ -483,9 +483,9 @@ export interface PlayerState {
   };
   id: PlayerId;
   cashCents: number;
-  /** Taken from next shift's starting cash for tools still out at shift end. */
+  /** Taken from the carried cash next shift for tools still out at shift end. */
   nextShiftDeductionCents: number;
-  /** Spec 3.4: one shift of halved starting cash and a tail guard; never stacks. */
+  /** Spec 3.4: one shift with a tail guard; never stacks. */
   penalty: { pendingNextShift: boolean; activeThisShift: boolean };
   blackjack: BlackjackHandState;
   roulette: RouletteState;
@@ -527,10 +527,10 @@ export interface ShiftReport {
   refundsTriggered: number;
   title: string;
   remark: string;
-  meritRaiseNote: string;
+  hrNote: string;
   jobsCompleted: number;
   jobsTotal: number;
-  /** Charged against next shift's starting cash for tools still out when a passed shift ended. */
+  /** Charged against the carried cash next shift for tools still out when a passed shift ended. */
   equipmentFineCents: number;
   unreturnedTools: ToolId[];
   /** What security confiscated at shift end, and whether next shift is a penalty shift. */
@@ -551,7 +551,6 @@ export interface GameState {
   timeRemainingSeconds: number;
   tickets: number;
   quota: number;
-  baseBudgetCents: number;
   activeEvents: EventId[];
   lastEvents: EventId[];
   jackpotMachineId: MachineId | null;

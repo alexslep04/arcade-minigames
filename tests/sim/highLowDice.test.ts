@@ -9,7 +9,7 @@ import {
   rollDiceBets,
 } from '../../src/sim/highLowDice';
 import { HIGH_LOW_DICE_CONFIG, LOCAL_PLAYER_ID } from '../../src/sim/config';
-import { createInitialState, dispatch, isBankrupt } from '../../src/sim/engine';
+import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { DiceBetTarget, GameState } from '../../src/sim/types';
 
 function rngForDice(d1: number, d2: number): () => number {
@@ -434,13 +434,7 @@ describe('walk-up dice bets (placeDiceBet / clearDiceBets / rollDiceBets)', () =
     ).toBe(s);
   });
 
-  it('pending dice bets block out-of-funds and PAY_MACHINE_ENTRY', () => {
-    // $0.50 left: one chip leaves the player at $0 with a live wager.
-    const broke = makeShiftState(50);
-    expect(isBankrupt(placeDiceBet(broke, LOCAL_PLAYER_ID, 'under_7', 50), LOCAL_PLAYER_ID)).toBe(false);
-    const noBets = { ...broke, players: { ...broke.players, [LOCAL_PLAYER_ID]: { ...broke.players[LOCAL_PLAYER_ID], cashCents: 0 } } };
-    expect(isBankrupt(noBets, LOCAL_PLAYER_ID)).toBe(true);
-
+  it('pending dice bets block PAY_MACHINE_ENTRY', () => {
     const s = placeDiceBet(makeShiftState(5000), LOCAL_PLAYER_ID, 'under_7', 50);
     expect(
       dispatch(s, { type: 'PAY_MACHINE_ENTRY', playerId: LOCAL_PLAYER_ID, machineId: 'snake' }),

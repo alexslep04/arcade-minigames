@@ -15,7 +15,6 @@ import {
 } from '../sim/config';
 import {
   getEffectiveMachineCostCents,
-  isBankrupt,
   isNextArcadePlayFree,
 } from '../sim/engine';
 import { glassesReadyJob, isJammedClaw, openJobTargets } from '../sim/jobs';
@@ -1352,17 +1351,10 @@ export class InteractableManager {
         actionable: true,
       };
     }
-    if (isBankrupt(state, playerId)) {
-      return {
-        id,
-        prompt: '[E] Clock Out — Ends Your Run',
-        actionable: true,
-      };
-    }
     return {
       id,
-      prompt: 'Manager: "Hit your quota first!"',
-      actionable: false,
+      prompt: '[E] Clock Out — Ends Your Run',
+      actionable: true,
     };
   }
 }

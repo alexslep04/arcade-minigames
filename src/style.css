@@ -412,21 +412,6 @@ body {
   opacity: 0.92;
 }
 
-.hud-bankrupt-banner {
-  padding: 8px 16px;
-  border-radius: 8px;
-  background: rgba(153, 27, 27, 0.92);
-  border: 1px solid rgba(248, 113, 113, 0.85);
-  color: #fef2f2;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: center;
-  /* Two even lines, clear of the toasts on the right at 1280px. */
-  max-width: 540px;
-  text-wrap: balance;
-  box-shadow: 0 0 18px rgba(248, 113, 113, 0.35);
-}
-
 .hud-toast-container {
   position: absolute;
   top: 16px;
@@ -890,7 +875,7 @@ body {
   color: #7f1d1d;
 }
 
-.report-merit-callout {
+.report-hr-callout {
   margin: 0 0 16px;
   padding: 11px 14px;
   border-radius: 6px;
@@ -900,14 +885,14 @@ body {
   color: #451a03;
 }
 
-.report-merit-callout--fired {
+.report-hr-callout--fired {
   border-color: #dc2626;
   border-left-color: #991b1b;
   background: rgba(220, 38, 38, 0.1);
   color: #7f1d1d;
 }
 
-.report-merit-callout-title {
+.report-hr-callout-title {
   margin: 0 0 4px;
   font-family: var(--ptw-mono);
   font-size: 11px;
@@ -916,7 +901,7 @@ body {
   text-transform: uppercase;
 }
 
-.report-merit-callout-body {
+.report-hr-callout-body {
   margin: 0;
   font-size: 13px;
   font-weight: 600;

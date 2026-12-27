@@ -1,9 +1,7 @@
 import type { PromptLine } from '../cabinetActions';
 import { DISGUISES } from '../sim/wardrobe';
 import { EVENTS, MACHINES, SHIFT_DURATION_SECONDS } from '../sim/config';
-import { isBankrupt } from '../sim/engine';
 import type { EventId, GameState, MachineId, PlayerId } from '../sim/types';
-import { OUT_OF_FUNDS_BANNER } from '../stealthFlow';
 import type { StaminaState } from '../world/stamina';
 import type { BuffChip } from './buffChips';
 import { buildToolbarView } from './toolbarModel';
@@ -121,7 +119,6 @@ export class HudView {
   private lastJobsSignature: string | null = null;
   private eventsRowEl: HTMLDivElement | null = null;
   private lastEventsSignature: string | null = null;
-  private bankruptBannerEl: HTMLDivElement | null = null;
   private toastContainerEl: HTMLDivElement | null = null;
   private crosshairEl: HTMLDivElement | null = null;
   private promptEl: HTMLDivElement | null = null;
@@ -221,10 +218,6 @@ export class HudView {
     const eventsRow = doc.createElement('div');
     eventsRow.className = 'hud-events-row is-hidden';
 
-    const bankruptBanner = doc.createElement('div');
-    bankruptBanner.className = 'hud-bankrupt-banner is-hidden';
-    bankruptBanner.textContent = OUT_OF_FUNDS_BANNER;
-
     const objective = doc.createElement('div');
     objective.className = 'hud-objective is-hidden';
     objective.setAttribute('role', 'status');
@@ -241,7 +234,6 @@ export class HudView {
       staminaWrap,
       buffsRow,
       eventsRow,
-      bankruptBanner,
     );
 
     // Top-right: Transient toast area
@@ -280,7 +272,6 @@ export class HudView {
     this.lastJobsSignature = null;
     this.eventsRowEl = eventsRow;
     this.lastEventsSignature = null;
-    this.bankruptBannerEl = bankruptBanner;
     this.toastContainerEl = toastContainer;
     this.crosshairEl = crosshair;
     this.promptEl = prompt;
@@ -432,12 +423,6 @@ export class HudView {
           this.eventsRowEl.className = 'hud-events-row';
         }
       }
-    }
-
-    if (this.bankruptBannerEl) {
-      const showBankrupt =
-        state.phase === 'shift' && isBankrupt(state, playerId);
-      this.bankruptBannerEl.classList.toggle('is-hidden', !showBankrupt);
     }
 
     if (this.crosshairEl) {
@@ -599,7 +584,6 @@ export class HudView {
     this.lastJobsSignature = null;
     this.eventsRowEl = null;
     this.lastEventsSignature = null;
-    this.bankruptBannerEl = null;
     this.toastContainerEl = null;
     this.crosshairEl = null;
     this.promptEl = null;

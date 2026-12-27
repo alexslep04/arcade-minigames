@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getShiftSchedule, LOCAL_PLAYER_ID } from '../../src/sim/config';
+import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import {
   carriesContraband,
   CONTRABAND_TOOLS,
@@ -7,11 +7,9 @@ import {
   isContrabandTool,
   isKeyValid,
   NO_CONTRABAND,
-  penaltyStartingCash,
 } from '../../src/sim/contraband';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { TOOL_IDS, toolsOut } from '../../src/sim/equipment';
-import { advanceShiftLoan } from '../../src/sim/loanShark';
 import { createSecurityState } from '../../src/sim/staffWing';
 import type { GameState, GuardLoot, PlayerState, ToolId } from '../../src/sim/types';
 import { withTool } from './testHelpers';
@@ -29,7 +27,7 @@ const caught = (s: GameState) =>
 const settle = (s: GameState) =>
   dispatch(s, { type: 'SECURITY_SHAKEDOWN_RESOLVE', playerId, slotIndex: 0, baseTickets: 0, forfeited: true });
 const clockOut = (s: GameState) => dispatch({ ...s, tickets: s.quota }, { type: 'CLOCK_OUT', playerId });
-/** Below quota the clock is the only way out, and it ends the run. */
+/** The clock runs out below quota, which ends the run. */
 const fired = (s: GameState) => dispatch({ ...s, tickets: 0 }, { type: 'TICK_TIMER', deltaSeconds: 100000 });
 const nextShift = (s: GameState) => dispatch(s, { type: 'NEXT_SHIFT' }, () => 0.5);
 const startShift = (s: GameState) => dispatch(s, { type: 'START_SHIFT', playerId });
@@ -268,24 +266,17 @@ describe('the next-shift penalty', () => {
     });
   };
 
-  it('the penalty halves starting cash after the garnish, then deducts, never below $0', () => {
-    expect(penaltyStartingCash(1500, 2000, 0)).toBe(1750);
-    expect(penaltyStartingCash(1500, 2000, 100)).toBe(1650);
-    expect(penaltyStartingCash(1, 2, 0)).toBe(1);
-    expect(penaltyStartingCash(100, 0, 500)).toBe(0);
-
-    // The engine: what a clean NEXT_SHIFT adds is the budget.
-    const budget = me(nextShift(ended(1500, false))).cashCents - 1500;
-    expect(me(nextShift(ended(1500, true))).cashCents).toBe(Math.floor((1500 + budget) / 2));
-    expect(me(nextShift(ended(1500, true, 100))).cashCents).toBe(Math.floor((1500 + budget) / 2) - 100);
+  it('a penalty shift keeps the full carried cash, less only the usual deductions, never below $0', () => {
+    expect(me(nextShift(ended(1500, true))).cashCents).toBe(1500);
+    expect(me(nextShift(ended(1500, true))).penalty).toEqual({ pendingNextShift: false, activeThisShift: true });
+    expect(me(nextShift(ended(1500, true, 100))).cashCents).toBe(1400);
     expect(me(nextShift(ended(0, true, 1_000_000))).cashCents).toBe(0);
 
-    // The garnish comes off the budget before the halving.
+    // Frank still takes his half of the carried cash, exactly as in a clean shift.
     const loan = { ...me(ended(0, true)).loan, debtCents: 1_000_000, overdueShifts: 9 };
-    const { remainingBudgetCents } = advanceShiftLoan(loan, budget);
-    expect(remainingBudgetCents).toBeLessThan(budget);
-    const garnished = patch(ended(1500, true, 100), { loan });
-    expect(me(nextShift(garnished)).cashCents).toBe(Math.floor((1500 + remainingBudgetCents) / 2) - 100);
+    for (const penalised of [true, false]) {
+      expect(me(nextShift(patch(ended(1500, penalised, 100), { loan }))).cashCents, String(penalised)).toBe(650);
+    }
   });
 
   it('penalties do not stack and last one shift', () => {
@@ -296,24 +287,22 @@ describe('the next-shift penalty', () => {
     const done = clockOut(patch(s, { cashCents: 3000 }));
     expect(done.lastReport?.contraband).toEqual({ skimmerTaken: true, clippersTaken: false, keysTaken: 0, penaltyNextShift: true });
     const carried = me(done).cashCents;
-    const clean = patch(done, { penalty: { pendingNextShift: false, activeThisShift: false } });
-    const budget = me(nextShift(clean)).cashCents - carried;
 
     const penalised = nextShift(done);
-    expect(me(penalised).cashCents).toBe(Math.floor((carried + budget) / 2));
+    expect(me(penalised).cashCents).toBe(carried);
     expect(me(penalised).penalty).toEqual({ pendingNextShift: false, activeThisShift: true });
 
-    // Caught again during the penalty shift: one more penalty shift, still halved once.
+    // Caught again during the penalty shift: one more penalty shift.
     const again = clockOut(patch(caught(hold(startShift(penalised), 'skimmer')), { cashCents: 0 }));
     expect(me(again).penalty).toEqual({ pendingNextShift: true, activeThisShift: true });
     const third = nextShift(again);
     expect(me(third).penalty).toEqual({ pendingNextShift: false, activeThisShift: true });
 
-    // A clean shift after it: no penalty, full cash.
+    // A clean shift after it: no penalty.
     const free = clockOut(patch(startShift(third), { cashCents: 0 }));
     expect(free.lastReport?.contraband.penaltyNextShift).toBe(false);
     const fourth = nextShift(free);
     expect(me(fourth).penalty).toEqual({ pendingNextShift: false, activeThisShift: false });
-    expect(me(fourth).cashCents).toBe(me(free).cashCents + getShiftSchedule(4).baseBudgetCents);
+    expect(me(fourth).cashCents).toBe(me(free).cashCents);
   });
 });

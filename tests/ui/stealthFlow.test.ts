@@ -25,6 +25,7 @@ import {
   PANEL_OPEN_HOLD_SECONDS,
   liveArmedEntry,
   TapOrHold,
+  CLOCK_OUT_CONFIRM_MIN_MS,
   CLOCK_OUT_CONFIRM_MS,
   clockOutConfirm,
   CLIPPERS_CLOCK_OUT_WARNING,
@@ -56,7 +57,7 @@ import type { GameState, JobType, ShiftJob, TamperAction } from '../../src/sim/t
 import { LOCKED_ROOMS, isAlarmActive, type LockedRoomId } from '../../src/sim/staffWing';
 import { DEFAULT_KEY_BINDINGS, formatPrompt } from '../../src/ui/keybinds';
 import { lockedRoomAt } from '../../src/world/lockedRooms';
-import { withTool } from '../sim/testHelpers';
+import { withCash, withTool } from '../sim/testHelpers';
 
 describe('createStealthSession', () => {
   it('resolves a finished play exactly once and ignores later forfeits and callbacks', () => {
@@ -509,11 +510,11 @@ describe('jobCompletionToast', () => {
 describe('clockOutConfirm (carrying staff equipment)', () => {
   it('clockOutConfirm names carried equipment', () => {
     expect(clockOutConfirm(['cabinetKey', 'toolkit'], false, null, 0).warning)
-      .toBe("Return the Cabinet Key and Toolkit first, or lose $1.00 each from your next shift's starting cash. Press [E] on the manager again to clock out anyway.");
+      .toBe("Return the Cabinet Key and Toolkit first, or lose $1.00 each from your cash next shift. Press [E] on the manager again to clock out anyway.");
     expect(clockOutConfirm(['mop'], false, null, 0).warning)
-      .toBe("Return the Mop first, or lose $1.00 from your next shift's starting cash. Press [E] on the manager again to clock out anyway.");
+      .toBe("Return the Mop first, or lose $1.00 from your cash next shift. Press [E] on the manager again to clock out anyway.");
     expect(clockOutConfirm(['cabinetKey', 'toolkit', 'mop'], false, null, 0).warning)
-      .toBe("Return the Cabinet Key, Toolkit and Mop first, or lose $1.00 each from your next shift's starting cash. Press [E] on the manager again to clock out anyway.");
+      .toBe("Return the Cabinet Key, Toolkit and Mop first, or lose $1.00 each from your cash next shift. Press [E] on the manager again to clock out anyway.");
   });
 
   it('warns on the first press and arms the confirmation', () => {
@@ -552,6 +553,25 @@ describe('clockOutConfirm (below quota, where clocking out ends the run)', () =>
     expect(clockOutConfirm([], true, warnedAt, 1000 + CLOCK_OUT_CONFIRM_MS))
       .toEqual({ warning: null, warnedAt: null });
     expect(clockOutConfirm([], true, warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS).warning).toBe(ENDS_RUN);
+  });
+
+  it('a press under 0.75 s after the warning confirms nothing and does not extend its window', () => {
+    expect(CLOCK_OUT_CONFIRM_MIN_MS).toBe(750);
+    const { warnedAt } = clockOutConfirm([], true, null, 1000);
+    const early = clockOutConfirm([], true, warnedAt, 1749);
+    expect(early.warning).toBe(ENDS_RUN);
+    // The very same warning, so the caller knows not to show it again.
+    expect(early.warnedAt).toBe(warnedAt);
+    for (const ms of [1750, 1751, 1000 + CLOCK_OUT_CONFIRM_MS]) {
+      expect(clockOutConfirm([], true, early.warnedAt, ms), String(ms)).toEqual({ warning: null, warnedAt: null });
+    }
+    expect(clockOutConfirm([], true, early.warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS).warning).toBe(ENDS_RUN);
+  });
+
+  it('a too-quick press does not skip on to the next reason either', () => {
+    const mop = clockOutConfirm(['mop'], false, null, 1000, 'skimmer');
+    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1749, 'skimmer')).toEqual(mop);
+    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1750, 'skimmer').warnedAt?.reason).toBe('contraband');
   });
 
   it('a warning armed for one reason does not confirm the other', () => {
@@ -616,17 +636,17 @@ describe('V3C2 contraband copy', () => {
   it('the shakedown toast names keys and the penalty', () => {
     const keys = (keys: number, penalty: boolean) => confiscationToast(0, 0, [], 0, { keys, penalty });
     expect(keys(1, true)).toBe(
-      'Security took 1 security keycard. Next shift: half your starting cash, and a guard on your tail.',
+      'Security took 1 security keycard. Next shift: a guard on your tail.',
     );
     expect(keys(2, true)).toBe(
-      'Security took 2 security keycards. Next shift: half your starting cash, and a guard on your tail.',
+      'Security took 2 security keycards. Next shift: a guard on your tail.',
     );
     expect(keys(0, false)).toBeNull();
     // The Skimmer alone: named with the tools, then the penalty.
     expect(confiscationToast(200, 48, ['skimmer'], 1, { keys: 1, penalty: true })).toBe(
       'Security confiscated your stolen loot: $2.00 and 48 Tickets returned. Security took 1 lost wallet. ' +
       'Security took back your Skimmer. Security took 1 security keycard. ' +
-      'Next shift: half your starting cash, and a guard on your tail.',
+      'Next shift: a guard on your tail.',
     );
     // The default keeps the V3C toast as it was.
     expect(confiscationToast(0, 0, ['mop'])).toBe('Security took back your Mop.');
@@ -654,8 +674,8 @@ describe('V3C2 contraband copy', () => {
   });
 
   it('the clock-out warns once about the Skimmer, and a second press goes through', () => {
-    const SKIMMER = 'Clocking out with the Skimmer gets it confiscated: next shift your starting cash is halved ' +
-      'and a guard tails you. Press [E] on the manager again to clock out anyway.';
+    const SKIMMER = 'Clocking out with the Skimmer gets it confiscated: next shift a guard tails you. ' +
+      'Press [E] on the manager again to clock out anyway.';
     const first = clockOutConfirm([], false, null, 1000, 'skimmer');
     expect(first).toEqual({ warning: SKIMMER, warnedAt: { reason: 'contraband', ms: 1000 } });
     expect(formatPrompt(first.warning!, { ...DEFAULT_KEY_BINDINGS, interact: 'KeyQ' }))
@@ -672,8 +692,8 @@ describe('V3C2 contraband copy', () => {
 
   it('the clock-out warns once about held clippers, then goes through', () => {
     expect(CLIPPERS_CLOCK_OUT_WARNING).toBe(
-      'Clocking out with the Wire Clippers gets them confiscated: next shift your starting cash is halved ' +
-      'and a guard tails you. Press [E] on the manager again to clock out anyway.');
+      'Clocking out with the Wire Clippers gets them confiscated: next shift a guard tails you. ' +
+      'Press [E] on the manager again to clock out anyway.');
     expect(contrabandClockOutWarning('wireClippers')).toBe(CLIPPERS_CLOCK_OUT_WARNING);
     expect(contrabandClockOutWarning('skimmer')).toBe(SKIMMER_CLOCK_OUT_WARNING);
     const first = clockOutConfirm([], false, null, 0, 'wireClippers');
@@ -727,7 +747,7 @@ describe('shakedownResultLine', () => {
 
   it('says what the sim takes, with the alarm read before the resolve ends it', () => {
     for (const alarm of [false, true]) {
-      let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
+      let state = dispatch(withCash(createInitialState(() => 0.5), 1000), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
       state = dispatch(state, alarm
         ? { type: 'TRESPASS_ALARM', playerId: LOCAL_PLAYER_ID } : { type: 'MARK_OUTFIT_WANTED', playerId: LOCAL_PLAYER_ID });
       state = dispatch(state, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });

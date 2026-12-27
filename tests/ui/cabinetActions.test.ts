@@ -11,13 +11,13 @@ import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, JobType, ToolId } from '../../src/sim/types';
 import { TapOrHold } from '../../src/stealthFlow';
-import { withTool } from '../sim/testHelpers';
+import { withCash, withTool } from '../sim/testHelpers';
 
 type JobSpec = [JobType, number];
 
 /** A shift with only these jobs, every coin box empty and cabinet 2 broken. */
 function shift(specs: JobSpec[] = [], tool: ToolId | null = null): GameState {
-  let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
+  let state = dispatch(withCash(createInitialState(() => 0.5), 1000), { type: 'START_SHIFT', playerId: P });
   state = withTool(state, P, tool);
   return {
     ...state,

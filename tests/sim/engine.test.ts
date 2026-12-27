@@ -7,7 +7,6 @@ import {
   getEffectiveMachineCostCents,
   isNextArcadePlayFree,
   calculateTicketPayout,
-  isBankrupt,
   createShuffledMachineSlotAssignment,
   shuffleMachineSlots,
 } from '../../src/sim/engine';
@@ -28,9 +27,11 @@ import {
 } from '../../src/sim/config';
 import { challengeTargetFor, createCabinetRecords } from '../../src/sim/records';
 import type { Action, EventId, GameState, MachineId, SodaId } from '../../src/sim/types';
+import { withCash } from './testHelpers';
 
+/** A new run with $10.00, so arcade plays can be paid for. */
 function withState(overrides: Partial<GameState>): GameState {
-  const base = createInitialState(() => 0.5);
+  const base = withCash(createInitialState(() => 0.5), 1000);
   // Challenge already claimed, so payout assertions never depend on the random daily game.
   const dailyChallenge = { ...base.dailyChallenge, awarded: true };
   return { ...base, dailyChallenge, ...overrides };
@@ -244,13 +245,13 @@ describe('sim engine initial state & START_RUN', () => {
     expect(state.timeRemainingSeconds).toBe(SHIFT_DURATION_SECONDS);
     expect(state.tickets).toBe(0);
     expect(state.quota).toBe(500);
-    expect(state.baseBudgetCents).toBe(1000);
+    expect(state).not.toHaveProperty('baseBudgetCents');
     expect(state.activeEvents).toEqual([]);
     expect(state.lastEvents).toEqual([]);
     expect(state.jackpotMachineId).toBeNull();
     expect(ALL_MACHINE_IDS).toHaveLength(24);
     expect(Object.keys(state.teamMachinePlaysThisShift)).toEqual([...ALL_MACHINE_IDS]);
-    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
+    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(0);
     expect(state.players[LOCAL_PLAYER_ID].activeMachine).toBeNull();
     expect(state.players[LOCAL_PLAYER_ID].roulette.pendingBets).toEqual([]);
     expect(state.players[LOCAL_PLAYER_ID].baccarat.phase).toBe('betting');
@@ -322,7 +323,8 @@ describe('sim engine initial state & START_RUN', () => {
     expect(reset.tickets).toBe(0);
     expect(reset.activeEvents).toEqual([]);
     expect(reset.teamArcadePlaysThisRun).toBe(0);
-    expect(reset.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
+    expect(dirty.players[LOCAL_PLAYER_ID].cashCents).toBe(1000);
+    expect(reset.players[LOCAL_PLAYER_ID].cashCents).toBe(0);
     expectSlotAssignment(reset.machineSlotAssignment);
   });
 });
@@ -912,107 +914,21 @@ describe('CANCEL_MACHINE_ENTRY', () => {
   });
 });
 
-describe('isBankrupt', () => {
-  it('accounts for 50c Roulette/Slots min bet, free_samples, Loyalty Card, and active games', () => {
-    const base = createInitialState();
-    const zeroCashPlayer = {
-      ...base.players[LOCAL_PLAYER_ID],
-      cashCents: 0,
-    };
-    const fiftyCentsPlayer = {
-      ...base.players[LOCAL_PLAYER_ID],
-      cashCents: 50,
-    };
-
-    // With 50 cents, player can still bet 50c at Roulette or Slots -> NOT bankrupt!
-    const fiftyNormal = withState({
-      phase: 'shift',
-      tickets: 100,
-      quota: 500,
-      activeEvents: [],
-      players: { [LOCAL_PLAYER_ID]: fiftyCentsPlayer },
-    });
-    expect(isBankrupt(fiftyNormal, LOCAL_PLAYER_ID)).toBe(false);
-
-    // With 0 cents and no free plays -> bankrupt!
-    const zeroNormal = withState({
-      phase: 'shift',
-      tickets: 100,
-      quota: 500,
-      activeEvents: [],
-      players: { [LOCAL_PLAYER_ID]: zeroCashPlayer },
-    });
-    expect(isBankrupt(zeroNormal, LOCAL_PLAYER_ID)).toBe(true);
-
-    // With 0 cents under free_samples and at least one unplayed machine -> NOT bankrupt!
-    const freeSamplesUnplayed = {
-      ...zeroNormal,
-      activeEvents: ['free_samples'] as EventId[],
-      teamMachinePlaysThisShift: {
-        ...makeAllMachinesPlayed(1),
-        pong_blitz: 0, // 1 machine still free
-      },
-    };
-    expect(isBankrupt(freeSamplesUnplayed, LOCAL_PLAYER_ID)).toBe(false);
-
-    // Once all 7 machines have been played under free_samples with 0 cents -> bankrupt!
-    const freeSamplesAllPlayed = {
-      ...zeroNormal,
-      activeEvents: ['free_samples'] as EventId[],
-      teamMachinePlaysThisShift: makeAllMachinesPlayed(1),
-    };
-    expect(isBankrupt(freeSamplesAllPlayed, LOCAL_PLAYER_ID)).toBe(true);
-
-    // Loyalty Card free play prevents bankruptcy even at 0 cents
-    const freeNext = {
-      ...zeroNormal,
-      upgrades: { ...zeroNormal.upgrades, loyalty_card: 1 },
-      teamArcadePlaysThisRun: 4,
-    };
-    expect(isBankrupt(freeNext, LOCAL_PLAYER_ID)).toBe(false);
-
-    // Quota met prevents bankruptcy
-    const quotaMet = { ...zeroNormal, tickets: 500 };
-    expect(isBankrupt(quotaMet, LOCAL_PLAYER_ID)).toBe(false);
-
-    // Active machine or active blackjack hand prevents bankruptcy
-    const activeMachine = {
-      ...zeroNormal,
-      players: {
-        [LOCAL_PLAYER_ID]: {
-          ...zeroCashPlayer,
-          activeMachine: {
-            machineId: 'snake' as const,
-            paidCents: 100,
-            wasFree: false,
-            isDoubleTrouble: false,
-          },
-        },
-      },
-    };
-    expect(isBankrupt(activeMachine, LOCAL_PLAYER_ID)).toBe(false);
-
-    const activeBlackjack = {
-      ...zeroNormal,
-      players: {
-        [LOCAL_PLAYER_ID]: {
-          ...zeroCashPlayer,
-          blackjack: {
-            ...zeroCashPlayer.blackjack,
-            phase: 'player_turn' as const,
-          },
-        },
-      },
-    };
-    expect(isBankrupt(activeBlackjack, LOCAL_PLAYER_ID)).toBe(false);
-  });
-});
-
 describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
-  it('CLOCK_OUT rejects when tickets < quota and not bankrupt', () => {
-    const state = withState({ phase: 'shift', tickets: 200, quota: 500 });
-    const next = dispatch(state, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
-    expect(next).toBe(state);
+  it('CLOCK_OUT below quota ends the run whatever cash is left, and is refused outside a shift', () => {
+    const base = createInitialState();
+    const holding = (cashCents: number) => withState({
+      phase: 'shift',
+      tickets: 200,
+      quota: 500,
+      players: { [LOCAL_PLAYER_ID]: { ...base.players[LOCAL_PLAYER_ID], cashCents } },
+    });
+    for (const cashCents of [0, 50, 5000]) {
+      const next = dispatch(holding(cashCents), { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+      expect(next.phase, String(cashCents)).toBe('fired');
+    }
+    const early: GameState = { ...holding(0), phase: 'pre_shift' };
+    expect(dispatch(early, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID })).toBe(early);
   });
 
   it('CLOCK_OUT carries half the excess tickets and Piggy Bank cash as before', () => {
@@ -1081,9 +997,9 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(fired.lastReport?.ticketsCarriedOver).toBe(0);
   });
 
-  it('CLOCK_OUT when bankrupt and under quota fires player with lastReport.quotaMet = false', () => {
+  it('CLOCK_OUT under quota fires player with lastReport.quotaMet = false', () => {
     const base = createInitialState();
-    const bankruptState = withState({
+    const belowQuota = withState({
       phase: 'shift',
       tickets: 200,
       quota: 500,
@@ -1091,7 +1007,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
         [LOCAL_PLAYER_ID]: { ...base.players[LOCAL_PLAYER_ID], cashCents: 0 },
       },
     });
-    const fired = dispatch(bankruptState, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+    const fired = dispatch(belowQuota, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
     expect(fired.phase).toBe('fired');
     expect(fired.lastReport?.quotaMet).toBe(false);
     expect(fired.lastReport?.ticketsBeforeDeduction).toBe(200);
@@ -1114,7 +1030,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(state.lastReport?.quotaMet).toBe(false);
   });
 
-  it('NEXT_SHIFT advances shift, adds budget + Deep Pockets, rolls events, scales corporate_greed quota, and picks jackpotMachineId', () => {
+  it('NEXT_SHIFT advances shift, adds no cash (Overtime Pay included), rolls events, scales corporate_greed quota, and picks jackpotMachineId', () => {
     const base = createInitialState();
     const reportState = withState({
       phase: 'report',
@@ -1124,7 +1040,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
       teamArcadePlaysThisShift: 5,
       teamArcadePlaysThisRun: 5,
       teamMachinePlaysThisShift: makeAllMachinesPlayed(1),
-      upgrades: { ...base.upgrades, deep_pockets: 2 }, // +$4.00 (400 cents)
+      upgrades: { ...base.upgrades, deep_pockets: 2 },
       players: {
         [LOCAL_PLAYER_ID]: {
           ...base.players[LOCAL_PLAYER_ID],
@@ -1146,9 +1062,8 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     expect(shift2.phase).toBe('pre_shift');
     expect(shift2.shift).toBe(2);
     expect(shift2.quota).toBe(750);
-    expect(shift2.baseBudgetCents).toBe(1000);
-    // 250 carried + 1000 base + 400 Deep Pockets = 1650
-    expect(shift2.players[LOCAL_PLAYER_ID].cashCents).toBe(1650);
+    // The 250 carried, and nothing more.
+    expect(shift2.players[LOCAL_PLAYER_ID].cashCents).toBe(250);
     expect(shift2.activeEvents).toEqual(['happy_hour']);
     expect(shift2.jackpotMachineId).toBeNull();
     expect(shift2.timeRemainingSeconds).toBe(SHIFT_DURATION_SECONDS);
@@ -1277,7 +1192,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
     });
   });
 
-  it('NEXT_SHIFT advances Loan Shark debt/garnishment onto daily budget and resets barBuffs', () => {
+  it('NEXT_SHIFT advances Loan Shark debt and collections from carried cash and resets barBuffs', () => {
     const base = createInitialState(() => 0.5);
     const reportState = withState({
       phase: 'report',
@@ -1285,7 +1200,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
       players: {
         [LOCAL_PLAYER_ID]: {
           ...base.players[LOCAL_PLAYER_ID],
-          cashCents: 200, // carried over
+          cashCents: 1100, // carried over
           loan: {
             debtCents: 1000,
             overdueShifts: 1,
@@ -1307,11 +1222,10 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
       },
     });
 
-    // Shift 3 dailyBudgetCents = 1100; overdueShifts 1 -> 2:
-    // debt 1000 * 1.5 = 1500; garnish = floorToHalfDollar(1100 * 0.5) = 550
-    // remainingBudgetCents = 550; cashCents = 200 + 550 = 750; debtAfter = 950
+    // overdueShifts 1 -> 2: debt 1000 * 1.5 = 1500; garnish = floorToHalfDollar(1100 * 0.5) = 550
+    // cashCents = 1100 - 550 = 550; debtAfter = 950
     const shift3 = dispatch(reportState, { type: 'NEXT_SHIFT' }, () => 0);
-    expect(shift3.players[LOCAL_PLAYER_ID].cashCents).toBe(750);
+    expect(shift3.players[LOCAL_PLAYER_ID].cashCents).toBe(550);
     expect(shift3.players[LOCAL_PLAYER_ID].loan).toEqual({
       debtCents: 950,
       overdueShifts: 2,
@@ -1332,7 +1246,7 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
   });
 
   it('ignores non-finite deltaSeconds in TICK_TIMER and non-finite baseTickets in RECORD_ARCADE_RESULT', () => {
-    let state = dispatch(createInitialState(), {
+    let state = dispatch(withCash(createInitialState(), 1000), {
       type: 'START_SHIFT',
       playerId: LOCAL_PLAYER_ID,
     });
@@ -1371,7 +1285,7 @@ describe('cabinet records and daily challenge', () => {
 
   /** A shift where slot 3 holds snake and the challenge is on snake unless overridden. */
   function recordShift(overrides: Partial<GameState> = {}): GameState {
-    const base = createInitialState(seeded(9));
+    const base = withCash(createInitialState(seeded(9)), 1000);
     const machineSlotAssignment = [...base.machineSlotAssignment];
     machineSlotAssignment[3] = 'snake';
     return {

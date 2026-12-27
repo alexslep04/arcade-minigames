@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
-import { createInitialState, dispatch, isBankrupt } from '../../src/sim/engine';
+import { createInitialState, dispatch } from '../../src/sim/engine';
 import {
   createInitialRouletteState,
   evaluateRouletteBetPayout,
@@ -11,6 +11,7 @@ import {
   clearRouletteBets,
 } from '../../src/sim/roulette';
 import type { GameState, RouletteBet } from '../../src/sim/types';
+import { withCash } from './testHelpers';
 
 function createShiftState(overrides?: {
   cashCents?: number;
@@ -272,7 +273,7 @@ describe('placeRouletteBet, clearRouletteBets & spinRoulette', () => {
 
   it('rejects invalid bets (phase, activeMachine, blackjack turn, invalid amount, invalid straightNumber)', () => {
     // pre_shift
-    const preShift = createInitialState();
+    const preShift = withCash(createInitialState(), 1000);
     expect(placeRouletteBet(preShift, LOCAL_PLAYER_ID, 'red', 100)).toBe(preShift);
 
     const shift = createShiftState({ cashCents: 500 });
@@ -346,18 +347,6 @@ describe('Roulette engine integration guards & Review Focus #1', () => {
       machineId: 'snake',
     });
     expect(entered.players[LOCAL_PLAYER_ID].activeMachine?.machineId).toBe('snake');
-  });
-
-  it('isBankrupt returns false when unspun Roulette bets exist even if cashCents is 0', () => {
-    let state = createShiftState({ cashCents: 200, tickets: 0 });
-    state = dispatch(state, {
-      type: 'ROULETTE_PLACE_BET',
-      playerId: LOCAL_PLAYER_ID,
-      betType: 'red',
-      amountCents: 200,
-    });
-    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(0);
-    expect(isBankrupt(state, LOCAL_PLAYER_ID)).toBe(false);
   });
 
   it('Review Focus #1: TICK_TIMER hitting 0 refunds unspun Roulette bets BEFORE quota/carryover evaluation', () => {

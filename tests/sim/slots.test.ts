@@ -7,6 +7,7 @@ import {
   spinSlots,
 } from '../../src/sim/slots';
 import type { GameState, SlotSymbol } from '../../src/sim/types';
+import { withCash } from './testHelpers';
 
 function createShiftState(overrides?: {
   cashCents?: number;
@@ -205,7 +206,7 @@ describe('spinSlots & SLOTS_SPIN', () => {
   });
 
   it('rejects spins outside shift or while activeMachine, blackjack turn, or roulette bets are active', () => {
-    const preShift = createInitialState();
+    const preShift = withCash(createInitialState(), 1000);
     expect(spinSlots(preShift, LOCAL_PLAYER_ID, 50)).toBe(preShift);
 
     const shift = createShiftState({ cashCents: 500 });

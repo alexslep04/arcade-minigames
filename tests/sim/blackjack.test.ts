@@ -12,6 +12,7 @@ import {
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { Card, GameState, Rank, Suit } from '../../src/sim/types';
+import { withCash } from './testHelpers';
 
 function card(rank: Rank, suit: Suit = 'spades'): Card {
   return { suit, rank };
@@ -22,7 +23,7 @@ function createShiftState(overrides?: {
   tickets?: number;
   shoe?: Card[];
 }): GameState {
-  let state = createInitialState();
+  let state = withCash(createInitialState(), 1000);
   state = dispatch(state, { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
   const player = state.players[LOCAL_PLAYER_ID];
   // Pad rigged shoe to >= 100 cards so dealing 2+ hands never drops below RESHUFFLE_CARD_COUNT (78)
@@ -469,7 +470,7 @@ describe('Cancel active hand & TICK_TIMER expiry refund', () => {
 
 describe('Guards and invalid actions', () => {
   it('rejects bets outside shift, below min, non-50 increments, or exceeding cash', () => {
-    const preShift = createInitialState();
+    const preShift = withCash(createInitialState(), 1000);
     expect(
       placeBlackjackBet(preShift, LOCAL_PLAYER_ID, 100),
     ).toBe(preShift);

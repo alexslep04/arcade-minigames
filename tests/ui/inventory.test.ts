@@ -570,20 +570,16 @@ describe('the Technician Override Card (V5A)', () => {
   });
 });
 
-describe('HUD out-of-funds banner', () => {
-  it('says what still pays, only while out of funds in a shift', () => {
+describe('HUD at $0', () => {
+  it('never says the player is out of funds', () => {
     const { container } = createContainer();
     const hud = new HudView();
     hud.mount(container as unknown as HTMLElement);
     const state = shiftState();
-    const banner = container.findOne(el => el.classList.contains('hud-bankrupt-banner'))!;
+    expect(state.players[LOCAL_PLAYER_ID].cashCents).toBe(0);
     hud.update(state, LOCAL_PLAYER_ID, null, false);
-    expect(banner.classList.contains('is-hidden')).toBe(true);
-    state.players[LOCAL_PLAYER_ID].cashCents = 0;
-    hud.update(state, LOCAL_PLAYER_ID, null, false);
-    expect(banner.classList.contains('is-hidden')).toBe(false);
-    expect(banner.textContent).toBe(
-      'OUT OF FUNDS — Jobs, hidden finds and Dez still pay cash. Clocking out now ends your run.');
+    expect(container.textContent).not.toMatch(/out of funds/i);
+    expect(container.findOne(el => el.classList.contains('hud-bankrupt-banner'))).toBeFalsy();
   });
 });
 
