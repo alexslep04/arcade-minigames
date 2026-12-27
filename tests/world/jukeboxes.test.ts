@@ -300,10 +300,16 @@ describe('where the jukeboxes stand (V6)', () => {
 
     const room = AREA_SPECS.find(({ id }) => id === 'employee_room')!;
     const { minX, maxX, minZ } = EMPLOYEE_ROOM_BOUNDS;
-    const found = () => eyes.filter((e) => e.x > minX && e.x < maxX && e.z > minZ && e.z < -23.4).map((eye) =>
+    // As far behind the jukebox as a body fits, which the samples miss.
+    const behind = new THREE.Vector3(-10.55, 1.6, -28.2);
+    const solids = arcade.staticBoxes.filter((b) => b.y - b.hy < 1.8 && b.y + b.hy > 0.1);
+    expect(walkGap(behind, behind, solids)).toBeGreaterThan(CROWD_BODY_RADIUS_M);
+    const inRoom = [...eyes.filter((e) => e.x > minX && e.x < maxX && e.z > minZ && e.z < -23.4), behind];
+    const found = () => inRoom.map((eye) =>
       room.searchPoints.some((p) => arcade.interactables.hasLineOfSight(new THREE.Vector3(p.x, 1.6, p.z), eye)));
     expect(found()).toEqual(without(found));
-    expect(found().length).toBeGreaterThan(20);
+    expect(found().at(-1)).toBe(true);
+    expect(found().length).toBeGreaterThan(21);
   });
 });
 
@@ -340,28 +346,48 @@ describe('how loud the jukeboxes are (V6)', () => {
 
   it('full at each, and nothing far from all', () => {
     for (const spot of JUKEBOX_SPOTS) expect(jukeboxesVolumeAt(spot, WORKING), spot.id).toBe(1);
-    expect(jukeboxesVolumeAt({ x: 12, z: 10 }, WORKING)).toBe(0);
+    expect(jukeboxesVolumeAt({ x: 7, z: 4.5 }, WORKING)).toBe(0);
+  });
+
+  it.each([
+    ['lobby', -15, 13, -23, -13], ['arcade hall', -15, 13, -13, 15], ['West wing', -31, -15, -23, 2],
+    ['South lounge', -15, 13, 15, 23], ['Token Tap', -31, -15, 2, 23], ['corridor', 13, 17, -3, 3],
+    ['casino', 17, 29, -17, 17],
+  ] as const)('the music reaches the %s: at most a twentieth of its floor is silent', (_name, minX, maxX, minZ, maxZ) => {
+    let silent = 0;
+    let all = 0;
+    for (let x = minX + 0.25; x < maxX; x += 0.5) {
+      for (let z = minZ + 0.25; z < maxZ; z += 0.5) {
+        all++;
+        if (jukeboxesVolumeAt({ x, z }, WORKING) === 0) silent++;
+      }
+    }
+    expect(silent / all).toBeLessThanOrEqual(0.05);
   });
 
   it('between two it follows the nearer, without a jump on the way', () => {
     const [from, to] = [at('jukebox_arcade'), at('jukebox_break_room')];
     const between = (t: number) => ({ x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t });
     const apart = Math.hypot(to.x - from.x, to.z - from.z);
-    expect(jukeboxesVolumeAt(between(0.5), WORKING)).toBeCloseTo((12 - apart / 2) / 10, 9);
-    expect(jukeboxesVolumeAt(between(4 / apart), WORKING)).toBeCloseTo(0.8, 9);
-    expect(jukeboxesVolumeAt(between(1 - 4 / apart), WORKING)).toBeCloseTo(0.8, 9);
+    expect(jukeboxesVolumeAt(between(0.5), WORKING)).toBeCloseTo((20 - apart / 2) / 18, 9);
+    expect(jukeboxesVolumeAt(between(5.6 / apart), WORKING)).toBeCloseTo(0.8, 9);
+    expect(jukeboxesVolumeAt(between(1 - 5.6 / apart), WORKING)).toBeCloseTo(0.8, 9);
     let last = 1;
     for (let t = 0; t <= 1; t += 0.001) {
       const volume = jukeboxesVolumeAt(between(t), WORKING);
-      expect(Math.abs(volume - last)).toBeLessThan(0.002);
-      expect(volume).toBeGreaterThan(0.4);
+      expect(Math.abs(volume - last)).toBeLessThan(0.0011);
+      expect(volume).toBeGreaterThan(0.68);
       last = volume;
     }
   });
 
   it('a broken one is left out, and the others play on', () => {
     const broken = new Set<JukeboxId>(['jukebox']);
-    expect(jukeboxesVolumeAt(at('jukebox'), broken)).toBe(0);
+    // At the broken one only the West wing's is heard, by its own distance.
+    const [tokenTap, westWing] = [at('jukebox'), at('jukebox_west_wing')];
+    const apart = Math.hypot(tokenTap.x - westWing.x, tokenTap.z - westWing.z);
+    expect(jukeboxesVolumeAt(tokenTap, broken)).toBeCloseTo((20 - apart) / 18, 9);
+    expect(jukeboxesVolumeAt(tokenTap, new Set<JukeboxId>(['jukebox', 'jukebox_west_wing']))).toBe(0);
     for (const spot of NEW_SPOTS) expect(jukeboxesVolumeAt(spot, broken), spot.id).toBe(1);
   });
 });

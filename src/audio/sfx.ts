@@ -67,7 +67,7 @@ const ALARM_RAMP_S = 0.025;
 
 /** Gain of the whole jukebox tune at full volume. */
 export const JUKEBOX_MAX_GAIN = 0.03;
-export const JUKEBOX_AUDIBLE_RANGE_M = 12;
+export const JUKEBOX_AUDIBLE_RANGE_M = 20;
 export const JUKEBOX_FULL_VOLUME_RANGE_M = 2;
 const JUKEBOX_LOOKAHEAD_S = 0.4;
 /** How long the tune takes to reach a new loudness, or silence. */
@@ -78,7 +78,7 @@ const JUKEBOX_FADE_END_S = 0.05;
 const JUKEBOX_LOWPASS_HZ = 1200;
 const LONGEST_TUNE_NOTE_S = Math.max(...TUNE_NOTES.map((note) => note.lengthS));
 
-/** The jukebox's volume in [0, 1] at `distanceM`: full close by, fading to nothing across the lounge. */
+/** The jukebox's volume in [0, 1] at `distanceM`: full close by, fading so slowly that six are heard nearly all around the building. */
 export function jukeboxVolume(distanceM: number): number {
   const volume = (JUKEBOX_AUDIBLE_RANGE_M - distanceM) / (JUKEBOX_AUDIBLE_RANGE_M - JUKEBOX_FULL_VOLUME_RANGE_M);
   return Math.min(1, Math.max(0, volume));

@@ -573,9 +573,9 @@ describe('the jukebox tune', () => {
     vi.unstubAllGlobals();
   });
 
-  it('jukeboxVolume is 1 within 2 m and falls to 0 at 12 m', () => {
-    expect([JUKEBOX_FULL_VOLUME_RANGE_M, JUKEBOX_AUDIBLE_RANGE_M]).toEqual([2, 12]);
-    expect([0, 2, 7, 12, 20].map(jukeboxVolume)).toEqual([1, 1, 0.5, 0, 0]);
+  it('jukeboxVolume is 1 within 2 m and falls to 0 at 20 m', () => {
+    expect([JUKEBOX_FULL_VOLUME_RANGE_M, JUKEBOX_AUDIBLE_RANGE_M]).toEqual([2, 20]);
+    expect([0, 2, 11, 20, 30].map(jukeboxVolume)).toEqual([1, 1, 0.5, 0, 0]);
   });
 
   /** An unlocked manager, with each jukebox note's oscillator, gain, start and latest stop. */

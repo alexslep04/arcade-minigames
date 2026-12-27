@@ -179,9 +179,12 @@ describe('when the jukebox plays (V4B)', () => {
     /** So far from the Token Tap's, with the others farther. */
     const away = (distanceM: number) => ({ x: JUKEBOX_SPOT.x, z: JUKEBOX_SPOT.z + distanceM });
     const none = new Set<JukeboxId>();
-    for (const mode of ['walking', 'bar', 'slots'] as const) expect(jukeboxTuneVolume(mode, away(7), none)).toBe(0.5);
+    for (const mode of ['walking', 'bar', 'slots'] as const) expect(jukeboxTuneVolume(mode, away(11), none)).toBe(0.5);
     for (const mode of ['pause', 'title', 'report'] as const) expect(jukeboxTuneVolume(mode, away(1), none)).toBe(0);
-    expect(jukeboxTuneVolume('walking', away(1), new Set<JukeboxId>(['jukebox']))).toBe(0);
+    // Right before it, and out of the West wing one's hearing.
+    const alone = { x: JUKEBOX_SPOT.x + 0.9, z: JUKEBOX_SPOT.z + 1.75 };
+    expect(jukeboxTuneVolume('walking', alone, none)).toBe(1);
+    expect(jukeboxTuneVolume('walking', alone, new Set<JukeboxId>(['jukebox']))).toBe(0);
     expect(jukeboxTuneVolume('walking', away(1), none, true)).toBe(0); // the power is out
     expect(jukeboxTuneVolume('walking', away(1), none, false)).toBe(1);
   });
@@ -192,7 +195,8 @@ describe('when the jukebox plays (V4B)', () => {
       for (const mode of ['walking', 'bar', 'slots'] as const) expect(jukeboxTuneVolume(mode, spot, new Set()), spot.id).toBe(1);
       for (const mode of ['pause', 'title', 'report', 'ending'] as const) expect(jukeboxTuneVolume(mode, spot, new Set()), spot.id).toBe(0);
       expect(jukeboxTuneVolume('walking', spot, new Set(), true), spot.id).toBe(0);
-      expect(jukeboxTuneVolume('walking', spot, broken), spot.id).toBe(spot.id === 'jukebox' ? 0 : 1);
+      // At the broken one only the West wing's is heard, faintly from 18.1 m.
+      expect(jukeboxTuneVolume('walking', spot, broken), spot.id).toBeCloseTo(spot.id === 'jukebox' ? 0.104 : 1, 3);
     }
   });
 });
