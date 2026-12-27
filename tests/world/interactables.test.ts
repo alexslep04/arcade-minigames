@@ -200,10 +200,11 @@ describe('InteractableManager per-id reach (V3B2)', () => {
 });
 
 describe('tool spot prompts (V3B2)', () => {
-  it('toolSpotPrompt reads Take or Return with the tool label', () => {
-    expect(toolSpotPrompt('toolkit', false)).toBe('[E] Take Toolkit');
+  it('taking a tool says what it is for; returning it does not', () => {
+    expect(toolSpotPrompt('repairKit', false)).toBe('[E] Take Electrical Kit — restores the power after a cut');
+    expect(toolSpotPrompt('toolkit', false)).toBe('[E] Take Toolkit — repairs cabinets, unjams claws, boosts and wipes');
     expect(toolSpotPrompt('toolkit', true)).toBe('[E] Return Toolkit');
-    expect(toolSpotPrompt('cabinetKey', false)).toBe('[E] Take Cabinet Key');
+    expect(toolSpotPrompt('cabinetKey', false)).toBe('[E] Take Cabinet Key — opens panels and pulls hoppers');
     expect(toolSpotPrompt('skimmer', true)).toBe('[E] Return Skimmer');
   });
 
@@ -217,7 +218,7 @@ describe('tool spot prompts (V3B2)', () => {
     const mgr = new InteractableManager();
     mgr.register('tool_spot_mop', boxAtOrigin());
     const aim = (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
-    expect(aim(shift([]))).toEqual({ id: 'tool_spot_mop', prompt: '[E] Take Mop', actionable: true });
+    expect(aim(shift([]))).toEqual({ id: 'tool_spot_mop', prompt: '[E] Take Mop — cleans spills', actionable: true });
     expect(aim(shift([], 'mop'))).toEqual({ id: 'tool_spot_mop', prompt: '[E] Return Mop', actionable: true });
     expect(aim(createInitialState(() => 0.5))?.actionable).toBe(false);
   });
@@ -230,7 +231,7 @@ describe('one job item at a time (V3C)', () => {
     return (state: GameState) => mgr.update(cameraAtOrigin(), state, P);
   };
   const holdingGlass = (): GameState =>
-    dispatch(shift([['collect_glasses', 0]]), { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
+    dispatch(shift([['collect_glasses', 0]]), { type: 'JOB_PICK_GLASS', playerId: P });
 
   it('a full-hands tool spot says why and is not actionable', () => {
     expect(spot('toolkit')(shift([], 'mop'))).toEqual(
@@ -238,14 +239,14 @@ describe('one job item at a time (V3C)', () => {
     expect(spot('mop')(holdingGlass())).toEqual(
       { id: 'tool_spot_mop', prompt: '[E] Take Mop — Finish collecting the glasses first', actionable: false });
     let full = holdingGlass();
-    for (let i = 1; i < 3; i++) full = dispatch(full, { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
+    for (let i = 1; i < 3; i++) full = dispatch(full, { type: 'JOB_PICK_GLASS', playerId: P });
     expect(spot('mop')(full)?.prompt).toBe('[E] Take Mop — Hand the glasses to the bartender first');
   });
 
   it('the spot of a tool in the locker says so and is not actionable', () => {
     const stored = dispatch(shift([], 'mop'), { type: 'LOCKER_STORE', playerId: P, item: { kind: 'tool' } });
     expect(spot('mop')(stored)).toEqual({ id: 'tool_spot_mop', prompt: 'In your locker', actionable: false });
-    expect(spot('toolkit')(stored)?.prompt).toBe('[E] Take Toolkit');
+    expect(spot('toolkit')(stored)?.prompt).toBe('[E] Take Toolkit — repairs cabinets, unjams claws, boosts and wipes');
   });
 
   it('a held Cabinet Key goes back with no coin rule', () => {
@@ -270,9 +271,31 @@ describe('one job item at a time (V3C)', () => {
       { id: 'glass_0_0', prompt: '[E] Pick up glass (Job) — Put back the Mop first', actionable: false });
     expect(aim(holdingGlass())).toEqual(
       { id: 'glass_0_0', prompt: '[E] Pick up glass (Job)', actionable: true });
-    const otherSet = dispatch(shift([['collect_glasses', 1], ['collect_glasses', 0]]),
-      { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
-    expect(aim(otherSet)?.prompt).toBe('[E] Pick up glass (Job) — Finish collecting the glasses first');
+  });
+
+  describe('with two glasses jobs open', () => {
+    const otherSetGlass = 'glass_3_1';
+    const aim = (picks: number) => {
+      const mgr = new InteractableManager();
+      mgr.register(otherSetGlass, boxAtOrigin());
+      let state = shift([['collect_glasses', 1], ['collect_glasses', 3]]);
+      for (let i = 0; i < picks; i++) state = dispatch(state, { type: 'JOB_PICK_GLASS', playerId: P });
+      return mgr.update(cameraAtOrigin(), state, P);
+    };
+
+    it('a glass from the other set can be picked up with one in hand', () => {
+      for (const picks of [1, 2]) {
+        expect(aim(picks)).toEqual({ id: otherSetGlass, prompt: '[E] Pick up glass (Job)', actionable: true });
+      }
+    });
+
+    it('a fourth glass is refused: hand in the three first', () => {
+      expect(aim(3)).toEqual({
+        id: otherSetGlass,
+        prompt: '[E] Pick up glass (Job) — Hand the glasses to the bartender first',
+        actionable: false,
+      });
+    });
   });
 
   it('the bartender offers the hand-over only with a full set', () => {
@@ -284,7 +307,7 @@ describe('one job item at a time (V3C)', () => {
     for (const progress of [0, 1, 2]) {
       expect(state.jobs.list[0].progress).toBe(progress);
       expect(aim(state)).toEqual(order);
-      state = dispatch(state, { type: 'JOB_PICK_GLASS', playerId: P, jobId: 'job_0' });
+      state = dispatch(state, { type: 'JOB_PICK_GLASS', playerId: P });
     }
     expect(aim(state)).toEqual({ id: 'bartender', prompt: '[E] Hand Over Glasses (3/3)', actionable: true });
     expect(aim({ ...state, phase: 'pre_shift' })).toEqual(

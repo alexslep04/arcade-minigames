@@ -69,7 +69,7 @@ describe('StaffWingActions', () => {
   it('a 2 s hold completes once and dispatches the take', () => {
     const disguise = DISGUISES.trench_coat.name;
     const cases = [
-      ['office_desk_drawer', { type: 'DESK_DRAWER_TAKE' }, 'Took an Override Card.'],
+      ['office_desk_drawer', { type: 'DESK_DRAWER_TAKE' }, 'Took a Technician Override Card.'],
       ['stockroom_ticket_crate', { type: 'STOCKROOM_TAKE', choice: 'tickets' }, 'Took 150 tickets from the stockroom.'],
       ['stockroom_disguise_crate', { type: 'STOCKROOM_TAKE', choice: 'disguise' }, `Took a new outfit: ${disguise}.`],
       ['evidence_locker', { type: 'EVIDENCE_TAKE' }, 'Took back the evidence: $12.50, 80 tickets, 2 wallets.'],
@@ -195,7 +195,7 @@ describe('StaffWingActions', () => {
 
   it('witnessed is sampled at completion', () => {
     const texts: Record<WingHoldId, string> = {
-      office_desk_drawer: 'Took an Override Card',
+      office_desk_drawer: 'Took a Technician Override Card',
       stockroom_ticket_crate: 'Took 150 tickets from the stockroom',
       stockroom_disguise_crate: `Took a new outfit: ${DISGUISES.trench_coat.name}`,
       evidence_locker: 'Took back the evidence: $12.50, 80 tickets, 2 wallets',
@@ -223,7 +223,7 @@ describe('StaffWingActions', () => {
     t.hold('office_desk_drawer', 1);
     t.witnessed.mockReturnValue(false);
     t.hold('office_desk_drawer', 1.1);
-    expect(t.toasts).toEqual(['Took an Override Card.']);
+    expect(t.toasts).toEqual(['Took a Technician Override Card.']);
     expect(t.alertGuards).not.toHaveBeenCalled();
   });
 

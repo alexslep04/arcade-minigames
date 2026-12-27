@@ -5,7 +5,7 @@
  * Pure: every line is token text (`[E]`, `[Hold G]`) for `formatPrompt`.
  */
 import type { MinigameResult } from './minigames/types';
-import { canOpenPanel, missingRequirement } from './sim/equipment';
+import { canOpenPanel, missingRequirement, OVERRIDE_CARD_LABEL } from './sim/equipment';
 import { JOB_ACTION_LABELS } from './sim/jobs';
 import { isCabinetOutOfOrder } from './sim/power';
 import type { Action, GameState, JobType, MachineId, PlayerId, StaffState } from './sim/types';
@@ -26,7 +26,7 @@ export type WorkTarget =
   | { kind: 'restore_power'; jobId: string };
 
 export const PANEL_NO_ACCESS_TOAST =
-  'You need the Cabinet Key, Toolkit, Skimmer or an Override Card.';
+  `You need the Cabinet Key, Toolkit, Skimmer or a ${OVERRIDE_CARD_LABEL}.`;
 
 /** What completing a Hold E on a cabinet does: open its panel, or refuse (and never play). */
 export function panelHoldOutcome(staff: StaffState): 'open' | 'no-access' {

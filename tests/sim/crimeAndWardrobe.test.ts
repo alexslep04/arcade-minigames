@@ -218,15 +218,15 @@ it('isShakedownPass: matching the maximum passes only once the record stands the
 });
 
 it.each<[MachineId, number, number, boolean]>([
-  ['skee_roll', 90, 90, true],
-  ['neon_drift', 108, 108, true],
-  ['wire_runner', 150, 150, true],
+  ['skee_roll', 900, 900, true],
+  ['neon_drift', 708, 708, true],
   ['rhythm_beat', 132, 132, true],
-  ['skee_roll', 90, 89, false],
-  ['skee_roll', 89, 89, false],
+  ['skee_roll', 900, 899, false],
+  ['skee_roll', 899, 899, false],
   ['rhythm_beat', 132, 131, false],
   ['rhythm_beat', 131, 131, false],
-  ['hoop_shot', 90, 90, false],
+  ['hoop_shot', 600, 600, false],
+  ['wire_runner', 200, 200, false],
   ['snake', 150, 150, false],
 ])('a shakedown on %s with the record at %i and a run of %i passes: %s', (machineId, record, run, passed) => {
   const start = shift();

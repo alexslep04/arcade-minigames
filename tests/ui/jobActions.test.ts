@@ -53,15 +53,15 @@ function setup(specs: JobSpec[], tool: ToolId | null = null) {
       puzzle = build(() => {}) as WiringPuzzle;
       wiring = { finish: (solved) => resolve(solved, false), forfeit: () => resolve(false, true) };
     },
-    pickGlass: (jobId, index) => {
-      const key = `${jobId}:${index}`;
+    pickGlass: (set, index) => {
+      const key = `glass_${set}_${index}`;
       if (picked.has(key)) return false;
       picked.add(key);
       return true;
     },
   });
   return {
-    jobActions, toasts, actions, sound, player,
+    jobActions, toasts, actions, sound, player, picked,
     get state() { return state; },
     set state(next) { state = next; },
     get wiring() { return wiring; },
@@ -250,6 +250,23 @@ describe('JobActions', () => {
     const second = setup([['collect_glasses', 1], ['collect_glasses', 3, { progress: 3 }]]);
     expect(second.jobActions.interact('bartender')).toBe(true);
     expect([second.job(0).status, second.job(1).status]).toEqual(['open', 'done']);
+  });
+
+  it('any three glasses finish a job, and the other three the second', () => {
+    const t = setup([['collect_glasses', 1], ['collect_glasses', 3]]);
+    for (const id of ['glass_3_0', 'glass_1_0', 'glass_1_1']) t.jobActions.interact(id);
+    expect([t.job(0).progress, t.job(1).progress]).toEqual([3, 0]);
+    // A fourth stays on its table until the three are handed in.
+    t.jobActions.interact('glass_3_1');
+    expect([...t.picked]).toEqual(['glass_3_0', 'glass_1_0', 'glass_1_1']);
+    expect(t.actions).toHaveLength(3);
+    t.jobActions.interact('bartender');
+    expect([t.job(0).status, t.job(1).status]).toEqual(['done', 'open']);
+    // One of them is from the set of the job that is already done.
+    for (const id of ['glass_1_2', 'glass_3_1', 'glass_3_2']) t.jobActions.interact(id);
+    expect(t.job(1).progress).toBe(3);
+    t.jobActions.interact('bartender');
+    expect(t.job(1).status).toBe('done');
   });
 
   it('leaves a glass on its table while the hands are full', () => {
@@ -628,7 +645,7 @@ describe('the V4B jobs', () => {
 describe('Restore Power (V4F)', () => {
   const PANEL = 'electrical_main_panel';
   const act = (state: GameState, action: Action) => dispatch(state, action);
-  /** The power cut with a spill still to mop, and the Repair Kit (or `tool`) in hand. */
+  /** The power cut with a spill still to mop, and the Electrical Kit (or `tool`) in hand. */
   function dark(tool: ToolId = 'repairKit') {
     const t = setup([['clean_spill', 0]], 'wireClippers');
     t.state = act(t.state, { type: 'POWER_CUT', playerId: LOCAL_PLAYER_ID });
@@ -641,7 +658,7 @@ describe('Restore Power (V4F)', () => {
   };
   const press = (t: ReturnType<typeof setup>) => t.jobActions.work(workTargetFor(t.state, PANEL)!);
 
-  it('hold F 5 s with the Repair Kit at the main panel restores the power and pays 50¢, once', () => {
+  it('hold F 5 s with the Electrical Kit at the main panel restores the power and pays 50¢, once', () => {
     const t = dark();
     const before = cash(t);
     expect(workTargetFor(t.state, PANEL)).toEqual({ kind: 'restore_power', jobId: 'restore_power' });
@@ -675,11 +692,11 @@ describe('Restore Power (V4F)', () => {
     }
   });
 
-  it('without the kit: playLose and "Needs the Repair Kit"', () => {
+  it('without the kit: playLose and "Needs the Electrical Kit"', () => {
     for (const tool of ['wireClippers', 'toolkit'] as const) {
       const t = dark(tool);
       expect(press(t)).toBe(false);
-      expect(t.toasts).toEqual(['Needs the Repair Kit']);
+      expect(t.toasts).toEqual(['Needs the Electrical Kit']);
       expect(t.sound.playLose).toHaveBeenCalledTimes(1);
       frames(t, 6);
       expect(t.actions).toEqual([]);

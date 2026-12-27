@@ -1,7 +1,7 @@
 /** Spill decals, Token Tap glasses, and the marks on bins, soap dispensers and toilets. All collider-free. */
 import * as THREE from 'three';
 import { countedJobs } from '../sim/jobs';
-import type { JobType, ShiftJobsState } from '../sim/types';
+import type { JobType, ShiftJob, ShiftJobsState } from '../sim/types';
 import type { InteractableId, InteractableManager } from './interactables';
 import {
   GLASSES_SETS,
@@ -157,9 +157,8 @@ export class JobProps {
   private readonly dispensers: { stand: THREE.Group; bottle: THREE.Mesh; tag: Prop }[];
   private readonly toilets: Prop[];
   private seen: string | null = null;
-  /** The sim only counts glasses, so which ones are gone is remembered here, by job id. */
-  private readonly picked = new Map<string, Set<number>>();
-  private list: ShiftJobsState['list'] = [];
+  /** The sim only counts glasses, so which ones are gone is remembered here. */
+  private readonly picked = new Set<Prop>();
   private listKey = '';
 
   constructor(
@@ -241,20 +240,20 @@ export class JobProps {
     return hit;
   }
 
-  /** Takes glass `index` of an open glasses job off its table; false if it is not there. */
-  pickGlass(jobId: string, index: number): boolean {
-    const job = this.list.find((j) => j.id === jobId && j.type === 'collect_glasses' && j.status === 'open');
-    const picked = this.picked.get(jobId) ?? new Set<number>();
-    if (!job || picked.has(index) || !this.glasses[job.target]?.[index]?.object.visible) return false;
-    this.picked.set(jobId, picked.add(index));
+  /** Takes glass `index` of a set off its table; false if it is not there. */
+  pickGlass(set: number, index: number): boolean {
+    const glass = this.glasses[set]?.[index];
+    if (!glass?.object.visible || this.picked.has(glass)) return false;
+    this.picked.add(glass);
     this.seen = null;
     return true;
   }
 
   /** Shows the props of the open jobs; cheap to call every frame. */
   sync(jobs: ShiftJobsState): void {
-    this.list = jobs.list;
-    this.forgetStalePicks(jobs);
+    const glassesJobs = jobs.list.filter((j) => j.type === 'collect_glasses');
+    const collected = glassesJobs.reduce((sum, j) => sum + j.progress, 0);
+    this.forgetStalePicks(jobs, collected);
     const open = jobs.list.filter((j) => j.status === 'open');
     const signature = open.map((j) => `${j.type}:${j.target}:${j.progress}`).join();
     if (signature === this.seen) return;
@@ -270,27 +269,25 @@ export class JobProps {
       this.setShown(tag, empty);
     });
     this.toilets.forEach((prop, n) => this.setShown(prop, isOpen('unclog_toilet', n)));
-    this.glasses.forEach((set, s) => {
-      const job = open.find((j) => j.type === 'collect_glasses' && j.target === s);
-      const picked = job && this.picked.get(job.id);
-      // Progress with no pick behind it hides the rest in list order.
-      let unaccounted = (job?.progress ?? 0) - (picked?.size ?? 0);
-      set.forEach((prop, k) => {
-        let shown = job !== undefined && !picked?.has(k);
-        if (shown && unaccounted > 0) {
-          shown = false;
-          unaccounted--;
-        }
-        this.setShown(prop, shown);
-      });
-    });
+    this.syncGlasses(glassesJobs, collected);
+  }
+
+  /** Any glass counts toward any glasses job, so every job's set stays out until the last one is done. */
+  private syncGlasses(jobs: readonly ShiftJob[], collected: number): void {
+    const wanted = jobs.some((j) => j.status === 'open');
+    const left = wanted
+      ? jobs.flatMap((j) => this.glasses[j.target] ?? []).filter((prop) => !this.picked.has(prop))
+      : [];
+    // Progress with no pick behind it hides the rest in list order.
+    const out = new Set(left.slice(collected - this.picked.size));
+    for (const prop of this.glasses.flat()) this.setShown(prop, out.has(prop));
   }
 
   /**
    * A new job list, or a count below the picks (a new shift), starts over. The
    * extra job comes and goes mid-shift, so it is no sign of a new list.
    */
-  private forgetStalePicks(jobs: ShiftJobsState): void {
+  private forgetStalePicks(jobs: ShiftJobsState, collected: number): void {
     const listKey = countedJobs(jobs).map((j) => `${j.id}:${j.type}:${j.target}`).join();
     if (listKey !== this.listKey) {
       this.listKey = listKey;
@@ -298,11 +295,9 @@ export class JobProps {
       this.seen = null;
       return;
     }
-    for (const job of jobs.list) {
-      if ((this.picked.get(job.id)?.size ?? 0) <= job.progress) continue;
-      this.picked.delete(job.id);
-      this.seen = null;
-    }
+    if (this.picked.size <= collected) return;
+    this.picked.clear();
+    this.seen = null;
   }
 
   dispose(): void {

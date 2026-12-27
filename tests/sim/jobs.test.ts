@@ -26,6 +26,7 @@ import { createCabinetEconomy } from '../../src/sim/cabinets';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import {
   generateShiftJobs,
+  glassPickJob,
   isItemJobType,
   isJammedClaw,
   JOB_ACTION_LABELS,
@@ -35,6 +36,7 @@ import {
   jobProtectedSlots,
   jobsDoneCount,
   jobTargetCount,
+  jobTool,
   jobTypeCap,
   openJobCount,
   openJobTargets,
@@ -59,6 +61,15 @@ const STANDARD: ShiftJob[] = [
   job(2, 'unjam_claw', 1),
   job(3, 'collect_glasses', 2),
 ];
+
+describe('jobTool', () => {
+  it('each job names the tool it needs', () => {
+    expect(JOB_TYPES.map(jobTool)).toEqual([
+      'toolkit', 'mop', 'toolkit', null, null, 'jukeboxKey', null, null, 'plunger', null,
+    ]);
+    expect(jobTool('restore_power')).toBe('repairKit');
+  });
+});
 
 /** A shift in progress with a fixed job list; repair targets start broken. */
 function shift(list: ShiftJob[] = STANDARD, overrides: Partial<GameState> = {}): GameState {
@@ -85,7 +96,7 @@ function withStaff(state: GameState, patch: Partial<PlayerState['staff']>): Game
 }
 
 const complete = (s: GameState, jobId: string) => dispatch(s, { type: 'JOB_COMPLETE', playerId, jobId });
-const pick = (s: GameState, jobId: string) => dispatch(s, { type: 'JOB_PICK_GLASS', playerId, jobId });
+const pick = (s: GameState) => dispatch(s, { type: 'JOB_PICK_GLASS', playerId });
 const takeItem = (s: GameState, jobId: string) => dispatch(s, { type: 'JOB_TAKE_ITEM', playerId, jobId });
 const deliver = (s: GameState, jobId: string) => dispatch(s, { type: 'JOB_DELIVER_ITEM', playerId, jobId });
 const expire = (s: GameState) => dispatch(s, { type: 'TICK_TIMER', deltaSeconds: 9999 });
@@ -289,7 +300,7 @@ describe('job actions', () => {
       players: { [playerId]: { ...me(state), crime: { ...me(state).crime, shakedownActive: true } } },
     };
     expect(complete(caught, 'job_0')).toBe(caught);
-    expect(pick(caught, 'job_3')).toBe(caught);
+    expect(pick(caught)).toBe(caught);
   });
 
   it('pays 75¢ for a repair or the jukebox and 50¢ for every other job, and no tickets', () => {
@@ -308,7 +319,7 @@ describe('job actions', () => {
       // A second open job keeps the all-jobs bonus out of it.
       let state = shift([first, job(1, 'repair', 5)]);
       if (tool) state = holding(state, tool);
-      for (let i = 0; first.type === 'collect_glasses' && i < GLASSES_PER_JOB; i++) state = pick(state, 'job_0');
+      for (let i = 0; first.type === 'collect_glasses' && i < GLASSES_PER_JOB; i++) state = pick(state);
       const done = isItemJobType(first.type)
         ? deliver(takeItem(state, 'job_0'), 'job_0')
         : complete(state, 'job_0');
@@ -329,16 +340,61 @@ describe('job actions', () => {
 
   it('needs all three glasses before the job completes', () => {
     let state = shift();
-    state = pick(pick(state, 'job_3'), 'job_3');
+    state = pick(pick(state));
     expect(state.jobs.list[3].progress).toBe(2);
     expect(complete(state, 'job_3')).toBe(state);
-    state = pick(state, 'job_3');
+    state = pick(state);
     expect(state.jobs.list[3].progress).toBe(3);
-    expect(pick(state, 'job_3')).toBe(state);
-    expect(pick(state, 'job_0')).toBe(state);
+    expect(pick(state)).toBe(state);
     const done = complete(state, 'job_3');
     expect(me(done).cashCents).toBe(me(state).cashCents + 50);
     expect(done.jobs.list[3].status).toBe('done');
+  });
+});
+
+describe('any three glasses', () => {
+  const progress = (s: GameState) => s.jobs.list.filter((j) => j.type === 'collect_glasses').map((j) => j.progress);
+  const twoGlassesJobs = () => shift([job(0, 'collect_glasses', 1), job(1, 'collect_glasses', 3), job(2, 'repair', 3)]);
+  const pickThree = (s: GameState) => pick(pick(pick(s)));
+
+  it('picks count toward the job in hand, whichever set they came from', () => {
+    let state = twoGlassesJobs();
+    expect(glassPickJob(state)?.id).toBe('job_0');
+    state = pick(state);
+    expect(progress(state)).toEqual([1, 0]);
+    expect(glassPickJob(state)?.id).toBe('job_0');
+    state = pick(pick(state));
+    expect(progress(state)).toEqual([3, 0]);
+    expect(glassPickJob(state)).toBeNull();
+    expect(pick(state)).toBe(state); // a full set in hand
+  });
+
+  it('the job in hand comes before an earlier open one', () => {
+    const base = twoGlassesJobs();
+    const list = base.jobs.list.map((j) => (j.id === 'job_1' ? { ...j, progress: 1 } : j));
+    const state = { ...base, jobs: { ...base.jobs, list } };
+    expect(glassPickJob(state)?.id).toBe('job_1');
+    expect(progress(pick(state))).toEqual([0, 2]);
+  });
+
+  it('two jobs finish with six glasses in any order', () => {
+    const start = twoGlassesJobs();
+    const first = complete(pickThree(start), 'job_0');
+    expect(glassPickJob(first)?.id).toBe('job_1');
+    const both = complete(pickThree(first), 'job_1');
+    expect(progress(both)).toEqual([3, 3]);
+    expect(both.jobs.list.map((j) => j.status)).toEqual(['done', 'done', 'open']);
+    expect(me(both).cashCents).toBe(me(start).cashCents + 100);
+    expect(glassPickJob(both)).toBeNull();
+    expect(pick(both)).toBe(both);
+  });
+
+  it('is refused with no glasses job, or outside a shift', () => {
+    const none = shift([job(0, 'repair', 3)]);
+    expect(glassPickJob(none)).toBeNull();
+    expect(pick(none)).toBe(none);
+    const idle: GameState = { ...twoGlassesJobs(), phase: 'pre_shift' };
+    expect(pick(idle)).toBe(idle);
   });
 });
 
@@ -531,7 +587,7 @@ describe('panelEntries', () => {
     expect(entries.map((e) => e.legitimate)).toEqual([false, false, false, false]);
     expect(entries.map((e) => e.label)).toEqual([
       'Skim coin box ($2.00)', 'Pull tickets (48)',
-      'Boost payout (Override Card)', 'Wipe record (Override Card)',
+      'Boost payout (Technician Override Card)', 'Wipe record (Technician Override Card)',
     ]);
   });
 
@@ -539,7 +595,7 @@ describe('panelEntries', () => {
     const [, , boost, wipe] = cabinet(holding(shift(), 'toolkit'), 7);
     for (const entry of [boost, wipe]) {
       expect(entry.enabled).toBe(false);
-      expect(entry.reason).toBe('Needs an Override Card');
+      expect(entry.reason).toBe('Needs a Technician Override Card');
     }
   });
 
@@ -564,8 +620,8 @@ describe('panelEntries', () => {
         .toMatchObject({ enabled: false, reason });
     }
     const noCards = cabinet(withStaff(holding(state, 'toolkit'), { overrideCards: 0 }), 8);
-    expect(noCards[2].reason).toBe('Needs an Override Card');
-    expect(noCards[3].reason).toBe('Needs an Override Card');
+    expect(noCards[2].reason).toBe('Needs a Technician Override Card');
+    expect(noCards[3].reason).toBe('Needs a Technician Override Card');
     const raised: GameState = {
       ...state, cabinetRecords: state.cabinetRecords.map((v, i) => (i === 8 ? 95 : v)),
     };

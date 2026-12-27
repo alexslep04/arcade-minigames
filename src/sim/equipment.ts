@@ -33,8 +33,23 @@ export const TOOL_LABELS: Record<ToolId, string> = {
   jukeboxKey: 'Jukebox Key',
   plunger: 'Plunger',
   wireClippers: 'Wire Clippers',
-  repairKit: 'Repair Kit',
+  repairKit: 'Electrical Kit',
 };
+
+/** What each tool is for, to follow its name: "Mop — cleans spills". */
+export const TOOL_PURPOSE: Record<ToolId, string> = {
+  cabinetKey: 'opens panels and pulls hoppers',
+  toolkit: 'repairs cabinets, unjams claws, boosts and wipes',
+  mop: 'cleans spills',
+  skimmer: 'empties coin boxes into your pocket',
+  jukeboxKey: 'opens the jukebox for repairs',
+  plunger: 'unclogs toilets',
+  wireClippers: 'cuts wires',
+  repairKit: 'restores the power after a cut',
+};
+
+/** The card's one name, wherever the player meets it. */
+export const OVERRIDE_CARD_LABEL = 'Technician Override Card';
 
 /** The jobs done by carrying an item somewhere. */
 export type ItemJobType = 'take_trash' | 'restock_vending' | 'refill_soap' | 'restock_stockroom';
@@ -88,7 +103,7 @@ export function missingRequirement(staff: StaffState, action: GatedAction): stri
   const tool = REQUIRED_TOOL[action];
   if (staff.heldTool !== tool) return `Needs the ${TOOL_LABELS[tool]}`;
   if ((action === 'boost' || action === 'wipe') && staff.overrideCards <= 0) {
-    return 'Needs an Override Card';
+    return `Needs a ${OVERRIDE_CARD_LABEL}`;
   }
   return null;
 }
@@ -139,10 +154,10 @@ export function handsFullReason(state: GameState, playerId: PlayerId): string | 
     : JOB_ITEM_FIRST[item.kind];
 }
 
-/** Why a glass of job `jobId` cannot be picked up; more of the set in hand is fine. */
-export function glassBlockedReason(state: GameState, playerId: PlayerId, jobId: string): string | null {
+/** Why a glass cannot be picked up; any glass may join fewer than a full set in hand. */
+export function glassBlockedReason(state: GameState, playerId: PlayerId): string | null {
   const item = heldItem(state, playerId);
-  if (item?.kind === 'glasses' && item.jobId === jobId) return null;
+  if (item?.kind === 'glasses' && item.count < GLASSES_PER_JOB) return null;
   return handsFullReason(state, playerId);
 }
 

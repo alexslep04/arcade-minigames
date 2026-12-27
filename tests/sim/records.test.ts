@@ -19,8 +19,8 @@ describe('cabinet records', () => {
     const records = createCabinetRecords(assignment);
     expect(records).toEqual(assignment.map((id) => MACHINE_SCORE_PROFILES[id].houseRecord));
     expect(records[assignment.indexOf('snake')]).toBe(60);
-    expect(records[assignment.indexOf('skee_roll')]).toBe(40);
-    expect(records[assignment.indexOf('neon_drift')]).toBe(50);
+    expect(records[assignment.indexOf('skee_roll')]).toBe(400);
+    expect(records[assignment.indexOf('neon_drift')]).toBe(330);
   });
 
   it('rolls NPC session scores between 24 and 95', () => {
@@ -50,12 +50,13 @@ describe('cabinet records', () => {
     }
   });
 
-  it("NPC scores and challenge targets stay under each new game's best run", () => {
+  it("NPC scores and challenge targets stay under each game's best run", () => {
     for (const [id, npcBest, target, bestRun] of [
-      ['skee_roll', 63, 60, 90],
-      ['hoop_shot', 95, 90, Infinity], // no fixed maximum
-      ['neon_drift', 79, 75, 108],
-      ['wire_runner', 95, 90, 150],
+      ['skee_roll', 639, 600, 900],
+      ['hoop_shot', 959, 900, Infinity], // no fixed maximum
+      ['brick_breaker', 287, 270, Infinity],
+      ['neon_drift', 527, 495, 708],
+      ['wire_runner', 319, 300, Infinity],
     ] as const) {
       expect(rollNpcSessionScore(id, () => 0.999999), id).toBe(npcBest);
       expect(challengeTargetFor(id), id).toBe(target);

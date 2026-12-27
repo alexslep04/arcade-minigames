@@ -6,7 +6,6 @@
  */
 import { workTargetFor, type WorkTarget } from './cabinetActions';
 import {
-  GLASSES_PER_JOB,
   JOB_REWARD_CENTS,
   JUKEBOX_REPAIR_HOLD_SECONDS,
   LOCAL_PLAYER_ID,
@@ -26,7 +25,7 @@ import {
   type GatedAction,
   type ItemJobType,
 } from './sim/equipment';
-import { glassesReadyJob, isLegitimateAction, type PanelTarget } from './sim/jobs';
+import { glassesReadyJob, glassPickJob, isLegitimateAction, type PanelTarget } from './sim/jobs';
 import type { Action, GameState, Rng, ShiftJob } from './sim/types';
 import {
   HoldToAct,
@@ -76,7 +75,7 @@ export interface JobActionDeps {
     resolve: (solved: boolean, forced: boolean) => void,
   ): void;
   /** Takes that glass off its table; false when it is not there to take. */
-  pickGlass(jobId: string, index: number): boolean;
+  pickGlass(set: number, index: number): boolean;
 }
 
 export class JobActions {
@@ -173,13 +172,12 @@ export class JobActions {
     if (!isGlassId(hitId)) return false;
     const glass = parseGlassId(hitId);
     if (glass) {
-      const job = this.openJob(
-        (j) => j.type === 'collect_glasses' && j.target === glass.set && j.progress < GLASSES_PER_JOB,
-      );
+      const state = this.deps.getState();
       // Checked before the prop leaves its table: the sim would refuse, but the glass would be gone.
-      const free = job && glassBlockedReason(this.deps.getState(), LOCAL_PLAYER_ID, job.id) === null;
-      if (job && free && this.deps.pickGlass(job.id, glass.index)) {
-        this.deps.applyAction({ type: 'JOB_PICK_GLASS', playerId: LOCAL_PLAYER_ID, jobId: job.id });
+      const wanted = state.phase === 'shift' && glassPickJob(state) !== null
+        && glassBlockedReason(state, LOCAL_PLAYER_ID) === null;
+      if (wanted && this.deps.pickGlass(glass.set, glass.index)) {
+        this.deps.applyAction({ type: 'JOB_PICK_GLASS', playerId: LOCAL_PLAYER_ID });
         this.deps.sound.playUiClick();
       }
     }

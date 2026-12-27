@@ -4,6 +4,7 @@ import { createInitialState, dispatch } from '../../src/sim/engine';
 import { advanceShiftLoan } from '../../src/sim/loanShark';
 import {
   canOpenPanel,
+  glassBlockedReason,
   handsFullReason,
   heldItem,
   JOB_ITEM_LABELS,
@@ -14,6 +15,7 @@ import {
   returnAllTools,
   TOOL_IDS,
   TOOL_LABELS,
+  TOOL_PURPOSE,
   toolsOut,
 } from '../../src/sim/equipment';
 import { panelEntries } from '../../src/sim/jobs';
@@ -59,7 +61,7 @@ const giveBack = (s: GameState, tool: ToolId) => dispatch(s, { type: 'RETURN_TOO
 const clockOut = (s: GameState) => dispatch(s, { type: 'CLOCK_OUT', playerId });
 const held = (s: GameState) => me(s).staff.heldTool;
 const hold = (s: GameState, tool: ToolId | null) => withTool(s, playerId, tool);
-const pick = (s: GameState, jobId: string) => dispatch(s, { type: 'JOB_PICK_GLASS', playerId, jobId });
+const pick = (s: GameState) => dispatch(s, { type: 'JOB_PICK_GLASS', playerId });
 const complete = (s: GameState, jobId: string) => dispatch(s, { type: 'JOB_COMPLETE', playerId, jobId });
 const tamper = (s: GameState, kind: 'skim' | 'pull' | 'boost' | 'wipe') =>
   dispatch(s, { type: 'CABINET_TAMPER', playerId, slotIndex: 0, tamper: kind });
@@ -73,9 +75,22 @@ describe('equipment constants', () => {
     ]);
     expect(TOOL_LABELS).toEqual({
       cabinetKey: 'Cabinet Key', toolkit: 'Toolkit', mop: 'Mop', skimmer: 'Skimmer',
-      jukeboxKey: 'Jukebox Key', plunger: 'Plunger', wireClippers: 'Wire Clippers', repairKit: 'Repair Kit',
+      jukeboxKey: 'Jukebox Key', plunger: 'Plunger', wireClippers: 'Wire Clippers', repairKit: 'Electrical Kit',
     });
     expect(MISSING_EQUIPMENT_FINE_CENTS).toBe(100);
+  });
+
+  it('says what each tool is for', () => {
+    expect(TOOL_PURPOSE).toEqual({
+      cabinetKey: 'opens panels and pulls hoppers',
+      toolkit: 'repairs cabinets, unjams claws, boosts and wipes',
+      mop: 'cleans spills',
+      skimmer: 'empties coin boxes into your pocket',
+      jukeboxKey: 'opens the jukebox for repairs',
+      plunger: 'unclogs toilets',
+      wireClippers: 'cuts wires',
+      repairKit: 'restores the power after a cut',
+    });
   });
 
   it('needs exactly one tool per action', () => {
@@ -156,16 +171,16 @@ describe('held item', () => {
     const mop = hold(shift(), 'mop');
     expect(heldItem(mop, playerId)).toEqual({ kind: 'tool', tool: 'mop' });
     expect(handsFullReason(mop, playerId)).toBe('Put back the Mop first');
-    const glass = pick(shift(), 'job_4');
+    const glass = pick(shift());
     expect(heldItem(glass, playerId)).toEqual({ kind: 'glasses', jobId: 'job_4', count: 1 });
     // The bartender takes only a full set, so only that is sent to him.
     expect(handsFullReason(glass, playerId)).toBe('Finish collecting the glasses first');
-    const two = pick(glass, 'job_4');
+    const two = pick(glass);
     expect(handsFullReason(two, playerId)).toBe('Finish collecting the glasses first');
   });
 
   it('a full set of glasses blocks tools with the bartender text', () => {
-    const full = pick(pick(pick(shift(), 'job_4'), 'job_4'), 'job_4');
+    const full = pick(pick(pick(shift())));
     expect(handsFullReason(full, playerId)).toBe('Hand the glasses to the bartender first');
     for (const tool of TOOL_IDS) expect(take(full, tool), tool).toBe(full);
   });
@@ -178,24 +193,36 @@ describe('held item', () => {
     const crate = takeItem(state);
     expect(handsFullReason(crate, playerId)).toBe('Deliver the drinks crate first');
     for (const tool of TOOL_IDS) expect(take(crate, tool), tool).toBe(crate);
-    expect(pick(crate, 'job_1')).toBe(crate);
+    expect(pick(crate)).toBe(crate);
     const mop = hold(state, 'mop');
     expect(takeItem(mop)).toBe(mop);
-    const glass = pick(state, 'job_1');
+    const glass = pick(state);
     expect(takeItem(glass)).toBe(glass);
   });
 
   it('glasses need empty hands and block tools and a second set', () => {
     const mop = hold(shift(), 'mop');
-    expect(pick(mop, 'job_4')).toBe(mop);
-    const one = pick(shift(), 'job_4');
+    expect(pick(mop)).toBe(mop);
+    const one = pick(shift());
     for (const tool of TOOL_IDS) expect(take(one, tool), tool).toBe(one);
-    expect(pick(one, 'job_5')).toBe(one);
-    const three = pick(pick(one, 'job_4'), 'job_4');
+    const three = pick(pick(one));
+    expect(pick(three)).toBe(three);
     expect(heldItem(three, playerId)).toEqual({ kind: 'glasses', jobId: 'job_4', count: 3 });
     const returned = complete(three, 'job_4');
     expect(heldItem(returned, playerId)).toBeNull();
-    expect(pick(returned, 'job_5')).not.toBe(returned);
+    expect(pick(returned)).not.toBe(returned);
+  });
+
+  it('only a full set or something else in hand blocks another glass', () => {
+    const blocked = (s: GameState) => glassBlockedReason(s, playerId);
+    let state = shift();
+    for (let count = 0; count < 3; count++) {
+      expect(blocked(state), `${count}`).toBeNull();
+      state = pick(state);
+    }
+    expect(blocked(state)).toBe('Hand the glasses to the bartender first');
+    expect(blocked(complete(state, 'job_4'))).toBeNull();
+    expect(blocked(hold(shift(), 'mop'))).toBe('Put back the Mop first');
   });
 
   it('every held item can be put down', () => {
@@ -203,9 +230,9 @@ describe('held item', () => {
     for (const tool of TOOL_IDS) empty(giveBack(hold(shift(), tool), tool));
     for (const count of [1, 2, 3]) {
       let state = shift();
-      for (let i = 0; i < count; i++) state = pick(state, 'job_4');
+      for (let i = 0; i < count; i++) state = pick(state);
       // Whatever is left can still be picked up, then the set goes to the bartender.
-      for (let i = count; i < 3; i++) state = pick(state, 'job_4');
+      for (let i = count; i < 3; i++) state = pick(state);
       empty(complete(state, 'job_4'));
     }
   });
@@ -220,7 +247,7 @@ describe('requirements', () => {
     expect(missingRequirement(holding(null), 'pull')).toBe('Needs the Cabinet Key');
     expect(missingRequirement(holding(null), 'mop')).toBe('Needs the Mop');
     expect(missingRequirement(holding(null), 'boost')).toBe('Needs the Toolkit');
-    expect(missingRequirement(holding('toolkit'), 'wipe')).toBe('Needs an Override Card');
+    expect(missingRequirement(holding('toolkit'), 'wipe')).toBe('Needs a Technician Override Card');
     expect(missingRequirement(holding('toolkit', 1), 'boost')).toBeNull();
   });
 

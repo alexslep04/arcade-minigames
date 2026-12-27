@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ACTIVE_SPOTS_PER_SHIFT,
-  BILL_FIND_CENTS,
-  COIN_FIND_CENTS,
+  CASH_FIND_CENTS,
   FIND_WEIGHTS,
   LOCAL_PLAYER_ID,
   SCAVENGE_SPOT_ZONES,
@@ -82,26 +81,54 @@ describe('generateScavenge', () => {
     expect(Math.abs(two - 0.5)).toBeLessThan(0.07);
   });
 
-  it('keeps every find inside its range, with whole-dollar bills', () => {
+  it('keeps every find inside its range', () => {
     const inside = (value: number, [min, max]: readonly [number, number]) => {
       expect(Number.isInteger(value)).toBe(true);
       expect(value).toBeGreaterThanOrEqual(min);
       expect(value).toBeLessThanOrEqual(max);
     };
     for (const find of ALL_FINDS) {
-      if (find.kind === 'coins') inside(find.cents, COIN_FIND_CENTS);
-      else if (find.kind === 'bill') {
-        inside(find.cents, BILL_FIND_CENTS);
-        expect(find.cents % 100).toBe(0);
-      } else if (find.kind === 'tickets') inside(find.tickets, TICKET_FIND_RANGE);
-      else if (find.kind === 'wallet') inside(find.cashCents, WALLET_CASH_CENTS);
+      if (find.kind === 'cash') inside(find.cents, CASH_FIND_CENTS);
+      else if (find.kind === 'tickets') inside(find.tickets, TICKET_FIND_RANGE);
+      else inside(find.cashCents, WALLET_CASH_CENTS);
     }
-    expect([COIN_FIND_CENTS, BILL_FIND_CENTS, TICKET_FIND_RANGE, WALLET_CASH_CENTS])
-      .toEqual([[25, 150], [100, 500], [10, 60], [400, 1000]]);
+    expect([CASH_FIND_CENTS, TICKET_FIND_RANGE, WALLET_CASH_CENTS])
+      .toEqual([[50, 150], [50, 300], [400, 1000]]);
   });
 
-  it('rolls ordinary finds at 45:15:35', () => {
-    expect(FIND_WEIGHTS).toEqual({ coins: 45, bill: 15, tickets: 35 });
+  it('ordinary finds are $0.50 to $1.50 or 50 to 300 tickets', () => {
+    const finds = Array.from({ length: 2000 }, (_, seed) => generateScavenge(seeded(seed), 1))
+      .flatMap((s) => s.spots.map((spot) => spot.find))
+      .filter((f) => f.kind !== 'wallet');
+    const cash = finds.flatMap((f) => (f.kind === 'cash' ? [f.cents] : []));
+    const tickets = finds.flatMap((f) => (f.kind === 'tickets' ? [f.tickets] : []));
+    expect(cash.length + tickets.length).toBe(finds.length);
+    for (const [values, min, max] of [[cash, 50, 150], [tickets, 50, 300]] as const) {
+      expect(values.every(Number.isInteger)).toBe(true);
+      const slack = (max - min) * 0.05;
+      const lowest = Math.min(...values);
+      const highest = Math.max(...values);
+      expect(lowest).toBeGreaterThanOrEqual(min);
+      expect(lowest).toBeLessThanOrEqual(min + slack);
+      expect(highest).toBeLessThanOrEqual(max);
+      expect(highest).toBeGreaterThanOrEqual(max - slack);
+    }
+  });
+
+  it('still draws two values per ordinary find', () => {
+    for (let seed = 0; seed < 200; seed++) {
+      const rng = seeded(seed);
+      let draws = 0;
+      const { spots } = generateScavenge(() => (draws++, rng()), 1);
+      const wallets = spots.filter((s) => s.find.kind === 'wallet').length;
+      // One per active spot, one per wallet's place and one for the second-wallet chance, then the finds.
+      const placing = ACTIVE_SPOTS_PER_SHIFT + wallets + 1;
+      expect(draws).toBe(placing + wallets + 2 * (spots.length - wallets));
+    }
+  });
+
+  it('rolls ordinary finds at 60:35', () => {
+    expect(FIND_WEIGHTS).toEqual({ cash: 60, tickets: 35 });
     const ordinary = ALL_FINDS.filter((f) => f.kind !== 'wallet');
     for (const [kind, weight] of Object.entries(FIND_WEIGHTS)) {
       const share = ordinary.filter((f) => f.kind === kind).length / ordinary.length;
@@ -122,10 +149,10 @@ describe('generateScavenge', () => {
 });
 
 describe('searching', () => {
-  it('coins and bills add clean cash', () => {
-    const start = shiftWith([{ kind: 'coins', cents: 85 }, { kind: 'bill', cents: 300 }]);
+  it('cash finds add clean cash', () => {
+    const start = shiftWith([{ kind: 'cash', cents: 85 }, { kind: 'cash', cents: 150 }]);
     const next = search(search(start, 0), 1);
-    expect(me(next).cashCents).toBe(me(start).cashCents + 385);
+    expect(me(next).cashCents).toBe(me(start).cashCents + 235);
     expect(me(next).crime.stolenCashCents).toBe(0);
     expect(next.tickets).toBe(start.tickets);
   });
@@ -148,7 +175,7 @@ describe('searching', () => {
   });
 
   it('a spot pays once, and an inactive spot pays nothing', () => {
-    const next = search(shiftWith([{ kind: 'coins', cents: 85 }]), 0);
+    const next = search(shiftWith([{ kind: 'cash', cents: 85 }]), 0);
     expect(next.scavenge.spots[0].found).toBe(true);
     expect(search(next, 0)).toBe(next);
     expect(search(next, 5)).toBe(next);
@@ -176,7 +203,7 @@ describe('wallets', () => {
   });
 
   it('all three actions do nothing outside a shift, during a shakedown, or with an unknown id', () => {
-    const start = shiftWith([{ kind: 'coins', cents: 85 }], WALLETS);
+    const start = shiftWith([{ kind: 'cash', cents: 85 }], WALLETS);
     const actions: Action[] = [
       { type: 'SEARCH_SPOT', playerId, spot: 0 },
       { type: 'RETURN_WALLET', playerId, walletId: 'wallet_1_0' },
@@ -203,7 +230,7 @@ describe('wallets', () => {
   });
 
   it('a shakedown takes wallets and emptied cash but leaves plushies and found cash', () => {
-    const start = shiftWith([{ kind: 'bill', cents: 300 }], WALLETS);
+    const start = shiftWith([{ kind: 'cash', cents: 150 }], WALLETS);
     const stocked = withMe(start, {
       pockets: { wallets: WALLETS, plushies: 2, securityKeys: [], radios: 0 },
       wardrobe: { ...me(start).wardrobe, wantedOutfitsThisShift: [me(start).wardrobe.equipped] },
@@ -211,7 +238,7 @@ describe('wallets', () => {
     const emptied = dispatch(search(stocked, 0), { type: 'EMPTY_WALLET', playerId, walletId: 'wallet_1_1' });
     const next = dispatch(emptied, { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId });
     expect(me(next).pockets).toEqual({ wallets: [], plushies: 2, securityKeys: [], radios: 0 });
-    expect(me(next).cashCents).toBe(me(start).cashCents + 300);
+    expect(me(next).cashCents).toBe(me(start).cashCents + 150);
   });
 
   it('pockets persist through NEXT_SHIFT and reset on START_RUN', () => {

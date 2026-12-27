@@ -35,11 +35,11 @@ describe('createBrickGrid', () => {
     expect(row3).toHaveLength(10);
     expect(row4).toHaveLength(10);
 
-    expect(row0.every((b) => b.tickets === 4)).toBe(true);
-    expect(row1.every((b) => b.tickets === 4)).toBe(true);
-    expect(row2.every((b) => b.tickets === 3)).toBe(true);
-    expect(row3.every((b) => b.tickets === 3)).toBe(true);
-    expect(row4.every((b) => b.tickets === 2)).toBe(true);
+    expect(row0.every((b) => b.tickets === 12)).toBe(true);
+    expect(row1.every((b) => b.tickets === 12)).toBe(true);
+    expect(row2.every((b) => b.tickets === 9)).toBe(true);
+    expect(row3.every((b) => b.tickets === 9)).toBe(true);
+    expect(row4.every((b) => b.tickets === 6)).toBe(true);
   });
 });
 
@@ -100,7 +100,7 @@ describe('stepBrickBreaker', () => {
     expect(state.ballVy).toBeGreaterThan(0);
   });
 
-  it('awards +50 bonus, increments boardsCleared, spawns fresh 50-brick grid, increases ballSpeed, and resets ball on final brick', () => {
+  it('awards +150 bonus, increments boardsCleared, spawns fresh 50-brick grid, increases ballSpeed, and resets ball on final brick', () => {
     const state = createBrickBreakerState();
     const initialSpeed = state.ballSpeed;
     for (let i = 0; i < state.bricks.length - 1; i++) {
@@ -125,6 +125,19 @@ describe('stepBrickBreaker', () => {
     expect(state.ballSpeed).toBeGreaterThan(initialSpeed);
     expect(state.launched).toBe(false);
     expect(state.ballX).toBe(state.paddleX);
+  });
+
+  it('a cleared board pays 630', () => {
+    const state = createBrickBreakerState();
+    for (const brick of [...state.bricks]) {
+      state.launched = true;
+      state.ballX = brick.x + brick.width / 2;
+      state.ballY = brick.y + brick.height / 2;
+      state.ballVx = 0;
+      state.ballVy = -state.ballSpeed;
+      stepBrickBreaker(state, 0.001, 0);
+    }
+    expect(state).toMatchObject({ boardsCleared: 1, baseTickets: 630 });
   });
 
   it('triggers gameOver immediately when the single life is lost below height', () => {

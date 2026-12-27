@@ -155,7 +155,7 @@ describe('workTargetFor', () => {
 });
 
 describe('panelHoldOutcome', () => {
-  it('opens with the Cabinet Key, Toolkit, Skimmer or an Override Card', () => {
+  it('opens with the Cabinet Key, Toolkit, Skimmer or a Technician Override Card', () => {
     for (const tool of ['cabinetKey', 'toolkit', 'skimmer'] as const) {
       expect(panelHoldOutcome(shift([], tool).players[P].staff), tool).toBe('open');
     }
@@ -173,7 +173,7 @@ describe('panelHoldOutcome', () => {
     // ...and without the key or a card the panel stays shut and the player is told where the key is.
     expect(panelHoldOutcome(staff)).toBe('no-access');
     expect(PANEL_NO_ACCESS_TOAST).toBe(
-      'You need the Cabinet Key, Toolkit, Skimmer or an Override Card.',
+      'You need the Cabinet Key, Toolkit, Skimmer or a Technician Override Card.',
     );
   });
 });

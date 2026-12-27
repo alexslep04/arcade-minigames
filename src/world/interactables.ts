@@ -24,6 +24,7 @@ import {
   JOB_ITEM_LABELS,
   TOOL_IDS,
   TOOL_LABELS,
+  TOOL_PURPOSE,
   canOpenPanel,
   glassBlockedReason,
   handsFullReason,
@@ -298,9 +299,14 @@ export function toolSpotTool(id: ToolSpotId): ToolId {
   return id.slice('tool_spot_'.length) as ToolId;
 }
 
-/** Token text for a tool's home spot, e.g. `[E] Take Toolkit` / `[E] Return Toolkit`. */
-export function toolSpotPrompt(tool: ToolId, carried: boolean): string {
-  return `[E] ${carried ? 'Return' : 'Take'} ${TOOL_LABELS[tool]}`;
+/**
+ * Token text for a tool's home spot: `[E] Return Mop`, or `[E] Take Mop — cleans spills`,
+ * with why it cannot be taken in place of what it is for.
+ */
+export function toolSpotPrompt(tool: ToolId, carried: boolean, refusal: string | null = null): string {
+  return carried
+    ? `[E] Return ${TOOL_LABELS[tool]}`
+    : `[E] Take ${TOOL_LABELS[tool]} — ${refusal ?? TOOL_PURPOSE[tool]}`;
 }
 
 /** Where a job's item is taken from: the maintenance room's fridge and soap shelf. */
@@ -947,11 +953,7 @@ export class InteractableManager {
     }
 
     if (isGlassId(id)) {
-      const set = parseGlassId(id)?.set;
-      const job = state.jobs.list.find(
-        (j) => j.type === 'collect_glasses' && j.target === set && j.status === 'open',
-      );
-      const reason = job ? glassBlockedReason(state, playerId, job.id) : null;
+      const reason = glassBlockedReason(state, playerId);
       return reason
         ? { id, prompt: `[E] Pick up glass (Job) — ${reason}`, actionable: false }
         : { id, prompt: '[E] Pick up glass (Job)', actionable: true };
@@ -1069,10 +1071,7 @@ export class InteractableManager {
       }
       const carried = state.players[playerId]?.staff.heldTool === tool;
       const reason = carried ? null : handsFullReason(state, playerId);
-      const prompt = toolSpotPrompt(tool, carried);
-      return reason
-        ? { id, prompt: `${prompt} — ${reason}`, actionable: false }
-        : { id, prompt, actionable: true };
+      return { id, prompt: toolSpotPrompt(tool, carried, reason), actionable: reason === null };
     }
 
     if (isClawMachineId(id)) {

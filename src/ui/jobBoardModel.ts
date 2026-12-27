@@ -5,8 +5,8 @@ import {
   MACHINES,
   STOCKROOM_BOXES_PER_JOB,
 } from '../sim/config';
-import { prizeBoxesDelivered } from '../sim/equipment';
-import { countedJobs, isExtraJob } from '../sim/jobs';
+import { prizeBoxesDelivered, TOOL_LABELS } from '../sim/equipment';
+import { countedJobs, isExtraJob, jobTool } from '../sim/jobs';
 import type { GameState, JobStatus, ShiftJob } from '../sim/types';
 import { SOAP_DISPENSERS, SPILL_SPOTS, TOILET_SPOTS, TRASH_BINS, VENDING_MACHINES, type SpillArea } from '../world/jobSpots';
 import { CASINO_RESTROOM_BOUNDS } from '../world/stallLayout';
@@ -70,7 +70,7 @@ function jobTask(job: ShiftJob, names: JobNames): string {
     case 'take_trash':
       return `Take the trash from the marked bin (${TRASH_BINS[job.target].area}) to the garbage disposal`;
     case 'repair_jukebox':
-      return 'Repair the Token Tap jukebox with the Jukebox Key';
+      return 'Repair the Token Tap jukebox';
     case 'restock_vending': {
       const { area } = VENDING_MACHINES[job.target];
       return `Bring a crate from the maintenance fridge to the SOLD OUT Fizz-O-Matic (${VENDING_AREA_LABELS[area]})`;
@@ -81,19 +81,21 @@ function jobTask(job: ShiftJob, names: JobNames): string {
     }
     case 'unclog_toilet': {
       const { restroom, stall } = TOILET_SPOTS[job.target];
-      return `Unclog the OUT OF ORDER toilet (${RESTROOM_LABELS[restroom]}, stall ${stall + 1}) with the plunger`;
+      return `Unclog the OUT OF ORDER toilet (${RESTROOM_LABELS[restroom]}, stall ${stall + 1})`;
     }
     case 'restock_stockroom':
       return `Restock the Prize Counter: carry ${STOCKROOM_BOXES_PER_JOB} boxes from the prize stockroom (${prizeBoxesDelivered(job.progress)}/${STOCKROOM_BOXES_PER_JOB})`;
     case 'restore_power':
-      return 'Restore Power: take the Repair Kit to the main power panel in the electrical room (pass included)';
+      return 'Restore Power: use the main power panel in the electrical room (pass included)';
   }
 }
 
 const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
 export function describeJob(job: ShiftJob, names: JobNames): string {
-  return `${jobTask(job, names)} — ${dollars(JOB_REWARD_CENTS[job.type])}`;
+  const tool = jobTool(job.type);
+  const needs = tool ? ` · Needs: ${TOOL_LABELS[tool]}` : '';
+  return `${jobTask(job, names)} — ${dollars(JOB_REWARD_CENTS[job.type])}${needs}`;
 }
 
 export function buildJobBoardView(state: GameState): JobBoardView {

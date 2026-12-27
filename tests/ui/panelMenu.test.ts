@@ -11,8 +11,8 @@ const ENTRIES: PanelEntry[] = [
   entry('repair', 'Repair (Job)'),
   entry('skim', 'Skim coin box ($2.00)'),
   entry('pull', 'Pull tickets (48)'),
-  entry('boost', 'Boost payout (Override Card)', 'Needs an Override Card'),
-  entry('wipe', 'Wipe record (Override Card)', 'Needs an Override Card'),
+  entry('boost', 'Boost payout (Technician Override Card)', 'Needs a Technician Override Card'),
+  entry('wipe', 'Wipe record (Technician Override Card)', 'Needs a Technician Override Card'),
 ];
 
 function mountMenu(entries = ENTRIES) {
@@ -32,8 +32,8 @@ describe('PanelMenu', () => {
       '1Repair (Job)',
       '2Skim coin box ($2.00)',
       '3Pull tickets (48)',
-      '4Boost payout (Override Card)Needs an Override Card',
-      '5Wipe record (Override Card)Needs an Override Card',
+      '4Boost payout (Technician Override Card)Needs a Technician Override Card',
+      '5Wipe record (Technician Override Card)Needs a Technician Override Card',
     ]);
     expect(rows().map((el) => el.disabled)).toEqual([false, false, false, true, true]);
   });
@@ -58,7 +58,7 @@ describe('PanelMenu', () => {
     const { menu, finish, rows } = mountMenu();
     const boost = rows()[3];
     expect(boost.findOne((el) => el.classList.contains('panel-reason'))?.textContent)
-      .toBe('Needs an Override Card');
+      .toBe('Needs a Technician Override Card');
     expect(menu.handleKey('Digit4')).toBe(true);
     boost.click();
     expect(menu.handleKey('Digit6')).toBe(true);
@@ -134,7 +134,7 @@ describe('PanelMenu', () => {
   });
 
   it('with nothing enabled, the interact key does nothing', () => {
-    const { menu, finish } = mountMenu([entry('boost', 'Boost payout (Override Card)', 'Needs an Override Card')]);
+    const { menu, finish } = mountMenu([entry('boost', 'Boost payout (Technician Override Card)', 'Needs a Technician Override Card')]);
     expect(menu.handleKey('KeyE')).toBe(true);
     expect(finish).not.toHaveBeenCalled();
   });

@@ -4,6 +4,7 @@ import {
   RADIO_PRICE_CENTS,
 } from '../sim/config';
 import { isKeyValid } from '../sim/contraband';
+import { OVERRIDE_CARD_LABEL } from '../sim/equipment';
 import { fenceRefusal, fenceStock } from '../sim/fence';
 import type { Action, DisguiseId, GameState, PlayerId } from '../sim/types';
 import { disguiseCarryRefusal, DISGUISES } from '../sim/wardrobe';
@@ -86,7 +87,7 @@ export function buildFenceView(state: GameState, playerId: PlayerId, guardSees: 
     { type: 'FENCE_BUY', item: { kind: 'disguise', disguiseId } },
     carryRefusal ?? affordable(priceCents),
   ));
-  buy.push(deal('card', 'Technician Override Card', FENCE_CARD_PRICE_CENTS,
+  buy.push(deal('card', OVERRIDE_CARD_LABEL, FENCE_CARD_PRICE_CENTS,
     { type: 'FENCE_BUY', item: { kind: 'card' } },
     state.fence.cardSold ? 'Sold out' : affordable(FENCE_CARD_PRICE_CENTS)));
 

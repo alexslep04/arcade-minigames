@@ -175,16 +175,8 @@ describe('tvContent challenge and records cards', () => {
     expect(lines).toHaveLength(3);
     const names = lines.map(l => l.split(' — ')[0]);
     expect(new Set(names).size).toBe(3);
-    // The highest house record is shared by most games, so the three lowest slots with distinct ones win.
-    const seen: string[] = [];
-    const best = Math.max(...state.cabinetRecords);
-    for (const [slot, id] of state.machineSlotAssignment.entries()) {
-      if (state.cabinetRecords[slot] !== best) continue;
-      const name = MACHINES[id].name;
-      if (!seen.includes(name)) seen.push(name);
-      if (seen.length === 3) break;
-    }
-    expect(names).toEqual(seen);
+    // The three highest house records each belong to one game.
+    expect(lines).toEqual(['Hoop Shot — 600', 'Skee-Roll — 400', 'Neon Drift — 330']);
   });
 });
 

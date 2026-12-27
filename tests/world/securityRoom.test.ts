@@ -510,7 +510,7 @@ describe('security room (V3C2)', () => {
       expect(ROOM_EYE.distanceTo(centre)).toBeLessThanOrEqual(3);
       expect(interactables.update(aim(ROOM_EYE, centre), shift(), P)?.id).toBe('tool_spot_skimmer');
       const prompt = (state: GameState) => interactables.update(aim(stand, centre), state, P);
-      expect(prompt(shift())).toEqual({ id: 'tool_spot_skimmer', prompt: '[E] Take Skimmer', actionable: true });
+      expect(prompt(shift())).toEqual({ id: 'tool_spot_skimmer', prompt: '[E] Take Skimmer — empties coin boxes into your pocket', actionable: true });
       expect(prompt(withTool(shift(), P, 'skimmer')))
         .toEqual({ id: 'tool_spot_skimmer', prompt: '[E] Return Skimmer', actionable: true });
       expect(prompt(withLockerTool(shift(), 'skimmer')))

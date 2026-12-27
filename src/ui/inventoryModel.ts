@@ -1,5 +1,5 @@
 import { PLUSHIE_PRICE_CENTS, RADIO_PRICE_CENTS, UPGRADES } from '../sim/config';
-import { heldItem } from '../sim/equipment';
+import { heldItem, OVERRIDE_CARD_LABEL, TOOL_PURPOSE } from '../sim/equipment';
 import { isKeyValid } from '../sim/contraband';
 import type {
   DisguiseId, GameState, HeldItem, JobStatus, PlayerId, PlayerState, SecurityKey, ToolId, UpgradeId, Wallet,
@@ -27,11 +27,12 @@ export interface InventoryView {
   disguisesInLocker: number;
   /** The one thing in the player's hands, if any: a tool, glasses or a job item. */
   tools: { id: ToolId | Exclude<HeldItem['kind'], 'tool'>; label: string; value: string }[];
-  /** Carried wallets, Security Keycards, guard radios and plushies; what is in the locker is not listed. */
+  /** Carried wallets, Override Cards, Security Keycards, guard radios and plushies; what is in the locker is not listed. */
   pockets: {
     wallets: { id: string; label: string; canEmpty: boolean }[];
     /** One label per carried keycard. */
     keys: string[];
+    overrideCards: number;
     radios: number;
     /** Where, or before a shift when, a wallet can be used. */
     walletHint: string;
@@ -47,16 +48,22 @@ export const INVENTORY_EQUIP_HINT = 'Change in a restroom';
 export const WALLET_RETURN_HINT = 'Return it at the Lost & Found';
 export const WALLET_WAIT_HINT = 'Once your shift starts';
 
-const TOOL_VALUES: Record<ToolId, string> = {
-  cabinetKey: 'Opens panels and pulls hoppers — return to the key board',
-  toolkit: 'Repairs and unjams — return to the maintenance room',
-  mop: 'Cleans spills — return to the maintenance room',
-  skimmer: "Empties coin boxes into your pocket — contraband if you're caught",
-  jukeboxKey: 'Opens the jukebox for repairs — return to the key board',
-  plunger: 'Unclogs toilets — return to the maintenance room',
-  wireClippers: "Cuts wires — contraband if you're caught",
-  repairKit: 'Heavy-duty electrical repairs — return to the maintenance room',
+/** Where each tool goes back to, or what carrying it risks. */
+const TOOL_NOTES: Record<ToolId, string> = {
+  cabinetKey: 'return to the key board',
+  toolkit: 'return to the maintenance room',
+  mop: 'return to the maintenance room',
+  skimmer: "contraband if you're caught",
+  jukeboxKey: 'return to the key board',
+  plunger: 'return to the maintenance room',
+  wireClippers: "contraband if you're caught",
+  repairKit: 'return to the maintenance room',
 };
+
+function toolValue(tool: ToolId): string {
+  const purpose = TOOL_PURPOSE[tool];
+  return `${purpose[0].toUpperCase()}${purpose.slice(1)} — ${TOOL_NOTES[tool]}`;
+}
 
 /**
  * In-restroom prompt for Change Disguise, shown only when the player carries at
@@ -81,6 +88,14 @@ export function securityKeyLabel(key: SecurityKey, shift: number): string {
   return `Security Keycard (${isKeyValid(key, shift) ? 'valid' : 'expired'})`;
 }
 
+/** The Inventory's one row for all carried Override Cards. */
+export function overrideCardRow(count: number): { label: string; value: string } {
+  return {
+    label: `${OVERRIDE_CARD_LABEL} ×${count}`,
+    value: 'Boosts a game or wipes its record; use with the Toolkit',
+  };
+}
+
 /** The Inventory's one row for all carried guard radios. */
 export function radioRow(count: number): { label: string; value: string } {
   return { label: `Guard Radio ×${count}`, value: `Dez pays ${cash(RADIO_PRICE_CENTS)} each` };
@@ -96,7 +111,7 @@ export const cash = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 /** What is in the player's hands, with what it is for or where it goes. */
 function heldRow(item: HeldItem): InventoryView['tools'][number] {
   return item.kind === 'tool'
-    ? { id: item.tool, label: describeHeld(item), value: TOOL_VALUES[item.tool] }
+    ? { id: item.tool, label: describeHeld(item), value: toolValue(item.tool) }
     : { id: item.kind, label: describeHeld(item), value: heldItemHint(item) ?? '' };
 }
 
@@ -126,10 +141,6 @@ export function buildInventoryView(
     if (level > 0) items.push({ label: UPGRADES[id].name, value: `Lv ${level}/${UPGRADES[id].maxLevel}` });
   }
 
-  if (staff.overrideCards > 0) {
-    items.push({ label: `Override Cards ×${staff.overrideCards}`, value: 'For boost or wipe' });
-  }
-
   const isWanted = (id: DisguiseId) => wardrobe.wantedOutfitsThisShift.includes(id);
   const worn = DISGUISES[wardrobe.equipped];
   const canChange = ctx.insideRestroom && state.phase === 'shift';
@@ -153,6 +164,7 @@ export function buildInventoryView(
       wallets,
       walletHint: state.phase === 'shift' ? WALLET_RETURN_HINT : WALLET_WAIT_HINT,
       keys,
+      overrideCards: staff.overrideCards,
       radios: pockets.radios,
       plushies: pockets.plushies,
     },

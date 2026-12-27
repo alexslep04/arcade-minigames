@@ -32,7 +32,7 @@ const shift = (): GameState =>
 function withSpots(spots: readonly number[]): GameState {
   return {
     ...shift(),
-    scavenge: { spots: spots.map((spot) => ({ spot, find: { kind: 'coins', cents: 50 }, found: false })) },
+    scavenge: { spots: spots.map((spot) => ({ spot, find: { kind: 'cash', cents: 50 }, found: false })) },
   };
 }
 const ALL = SCAVENGE_SPOTS.map((_, i) => i);

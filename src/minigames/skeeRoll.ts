@@ -9,6 +9,7 @@ export type SkeePoints = 0 | 10 | 20 | 30 | 50 | 100;
 
 export interface SkeeRollState {
   ballsLeft: number;
+  /** Also the tickets earned: every point pays one. */
   score: number;
   aimX: number;
   meterTime: number;
@@ -120,10 +121,6 @@ export function stepSkeeRoll(
   return { landed, finished: state.gameOver };
 }
 
-export function skeeTickets(score: number): number {
-  return Math.floor(score / SKEE_ROLL_CONFIG.ticketDivisor);
-}
-
 /**
  * Self-contained 2D Canvas CRT overlay controller for the Skee-Roll cabinet.
  */
@@ -202,7 +199,7 @@ export class SkeeRollMinigame implements ArcadeMinigame {
       canvasHeight: BOARD_SIZE,
       primaryStatLabel: 'BALL',
       initialPrimaryStatValue: `1/${SKEE_ROLL_CONFIG.balls}`,
-      footerText: `SPACE TO START & ROLL  •  A/D OR ARROWS TO AIM  •  SCORE ÷ ${SKEE_ROLL_CONFIG.ticketDivisor} = TICKETS  •  ESC TO FORFEIT`,
+      footerText: `SPACE TO START & ROLL  •  A/D OR ARROWS TO AIM  •  1 TICKET PER POINT  •  ESC TO FORFEIT`,
       onActionClick: () => {
         this.handleEscape();
       },
@@ -248,7 +245,7 @@ export class SkeeRollMinigame implements ArcadeMinigame {
 
   forceEnd(): MinigameResult {
     this.finished = true;
-    return { baseTickets: skeeTickets(this.state.score), completedNaturally: true };
+    return { baseTickets: this.state.score, completedNaturally: true };
   }
 
   unmount(): void {
@@ -306,7 +303,7 @@ export class SkeeRollMinigame implements ArcadeMinigame {
 
   private completeNaturally(): void {
     this.finishWithResult({
-      baseTickets: skeeTickets(this.state.score),
+      baseTickets: this.state.score,
       completedNaturally: true,
     });
   }
@@ -322,7 +319,7 @@ export class SkeeRollMinigame implements ArcadeMinigame {
     const { balls } = SKEE_ROLL_CONFIG;
     const { ballsLeft, score, lastPoints } = this.state;
     this.frame.setPrimaryStat(`${Math.min(balls, balls - ballsLeft + 1)}/${balls}`);
-    this.frame.setTickets(skeeTickets(score));
+    this.frame.setTickets(score);
     this.frame.setHint(`SCORE: ${score}${lastPoints === null ? '' : `  •  LAST BALL: ${lastPoints}`}`);
   }
 
@@ -359,13 +356,13 @@ export class SkeeRollMinigame implements ArcadeMinigame {
     if (!this.started) {
       frame.drawStartBanner(
         'PRESS SPACE TO START',
-        `AIM WITH A/D, SPACE STOPS THE POWER METER\n${SKEE_ROLL_CONFIG.balls} BALLS  •  RINGS 10–100  •  SCORE ÷ ${SKEE_ROLL_CONFIG.ticketDivisor} = TICKETS`,
+        `AIM WITH A/D, SPACE STOPS THE POWER METER\n${SKEE_ROLL_CONFIG.balls} BALLS  •  RINGS 10–100  •  1 TICKET PER POINT`,
       );
     } else if (this.state.gameOver) {
       const { score } = this.state;
       frame.drawGameOverBanner(
         'ALL BALLS ROLLED',
-        `SCORE: ${score}  •  +${skeeTickets(score)} BASE TICKETS\nSPACE / ENTER / ESC TO COLLECT`,
+        `SCORE: ${score}  •  +${score} BASE TICKETS\nSPACE / ENTER / ESC TO COLLECT`,
       );
     }
   }

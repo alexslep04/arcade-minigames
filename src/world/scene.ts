@@ -3571,9 +3571,9 @@ export class ArcadeWorld {
     this.toolSpots.sync(staff, stored);
   }
 
-  /** Picks up that glass of a glasses job; false if it is already gone. */
-  pickGlass(jobId: string, index: number): boolean {
-    return this.jobProps.pickGlass(jobId, index);
+  /** Picks up that glass of a set; false if it is not out. */
+  pickGlass(set: number, index: number): boolean {
+    return this.jobProps.pickGlass(set, index);
   }
 
   /** JAMMED signs (OUT OF ORDER ones on every claw in an outage) and job wrenches, by claw index. */

@@ -4,6 +4,7 @@
  * what is there. Being seen as it is taken is what counts, not while the hold fills.
  */
 import { LOCAL_PLAYER_ID, WING_HOLD_SECONDS } from './sim/config';
+import { OVERRIDE_CARD_LABEL } from './sim/equipment';
 import type { Action, GameState } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
 import { HoldToAct, SEEN_SUFFIX, TOO_FAR_TOAST } from './stealthFlow';
@@ -47,7 +48,7 @@ function takenText(id: WingHoldId, before: GameState, after: GameState): string 
   const [was, now] = [before.players[LOCAL_PLAYER_ID], after.players[LOCAL_PLAYER_ID]];
   const tickets = after.tickets - before.tickets;
   switch (id) {
-    case 'office_desk_drawer': return 'Took an Override Card';
+    case 'office_desk_drawer': return `Took a ${OVERRIDE_CARD_LABEL}`;
     case 'stockroom_ticket_crate': return `Took ${tickets} tickets from the stockroom`;
     case 'stockroom_disguise_crate': {
       const outfit = now.wardrobe.unlocked.find((d) => !was.wardrobe.unlocked.includes(d));

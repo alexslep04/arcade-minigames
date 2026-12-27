@@ -39,12 +39,12 @@ function missBasket(state: HoopShotState) {
 }
 
 describe('Hoop Shot rules', () => {
-  it('HOOP_SHOT_CONFIG is { 45, 3, 5, 5, 10 }', () => {
+  it('HOOP_SHOT_CONFIG is { 45, 30, 5, 50, 10 }', () => {
     expect(HOOP_SHOT_CONFIG).toEqual({
       durationSeconds: 45,
-      ticketsPerBasket: 3,
+      ticketsPerBasket: 30,
       streakLength: 5,
-      streakBonus: 5,
+      streakBonus: 50,
       slideAfterBaskets: 10,
     });
   });
@@ -68,20 +68,24 @@ describe('Hoop Shot rules', () => {
     }
   });
 
-  it('pays 3 a basket and +5 on every fifth in a row', () => {
+  it('a basket pays 30 and the fifth in a row 80', () => {
     const state = createHoopShotState();
-    const bonuses = Array.from({ length: 5 }, () => scoreBasket(state).bonus);
-    expect(bonuses).toEqual([0, 0, 0, 0, 5]);
-    expect(state.baseTickets).toBe(20);
+    const paid = Array.from({ length: 5 }, () => {
+      const before = state.baseTickets;
+      const { bonus } = scoreBasket(state);
+      return [state.baseTickets - before, bonus];
+    });
+    expect(paid).toEqual([[30, 0], [30, 0], [30, 0], [30, 0], [80, 50]]);
+    expect(state.baseTickets).toBe(200);
     for (let i = 0; i < 5; i++) scoreBasket(state);
-    expect(state.baseTickets).toBe(40);
+    expect(state.baseTickets).toBe(400);
 
     const broken = createHoopShotState();
     for (let i = 0; i < 4; i++) scoreBasket(broken);
     missBasket(broken);
-    expect(broken.baseTickets).toBe(12);
+    expect(broken.baseTickets).toBe(120);
     for (let i = 0; i < 5; i++) scoreBasket(broken);
-    expect(broken.baseTickets).toBe(32);
+    expect(broken.baseTickets).toBe(320);
   });
 
   it('a miss resets the streak', () => {
@@ -90,7 +94,7 @@ describe('Hoop Shot rules', () => {
     scoreBasket(state);
     expect(state.streak).toBe(2);
     expect(missBasket(state).bonus).toBe(0);
-    expect(state).toMatchObject({ streak: 0, baskets: 2, baseTickets: 6 });
+    expect(state).toMatchObject({ streak: 0, baskets: 2, baseTickets: 60 });
   });
 
   it.each([
@@ -178,7 +182,7 @@ describe('Hoop Shot rules', () => {
     expect(shootHoop(state)).toBe(false);
 
     expect(stepHoopShot(state, 0.31)).toMatchObject({ result: 'basket', finished: true });
-    expect(state).toMatchObject({ gameOver: true, baseTickets: 3, ball: null });
+    expect(state).toMatchObject({ gameOver: true, baseTickets: 30, ball: null });
 
     expect(shootHoop(state)).toBe(false);
     const ended = structuredClone(state);
@@ -264,8 +268,8 @@ describe('Hoop Shot cabinet', () => {
   });
 
   it.each([
-    ['basket', 'playPoint', 0, HOME_METER_SECONDS, 3],
-    ['fifth in a row', 'playBullseye', 4, HOME_METER_SECONDS, 20],
+    ['basket', 'playPoint', 0, HOME_METER_SECONDS, 30],
+    ['fifth in a row', 'playBullseye', 4, HOME_METER_SECONDS, 200],
     ['miss', 'playMiss', 0, 0, 0],
   ])('a %s plays %s', (_shot, method, basketsBefore, meterSeconds, tickets) => {
     const { env, sound, game, clearSounds } = start();
@@ -335,18 +339,18 @@ describe('Hoop Shot cabinet', () => {
     tap(env);
     wait(game, 1);
     expect(called(sound).sort()).toEqual(['playPoint', 'playWin']);
-    expect(game.forceEnd()).toEqual({ baseTickets: 3, completedNaturally: true });
+    expect(game.forceEnd()).toEqual({ baseTickets: 30, completedNaturally: true });
   });
 });
 
 describeCabinetContract('Hoop Shot', HoopShotMinigame, {
   earn(game, env) {
     shootBasket(game, env);
-    return 3;
+    return 30;
   },
   finish(game, env) {
     shootBasket(game, env);
     wait(game, 45);
-    return 3;
+    return 30;
   },
 });

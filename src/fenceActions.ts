@@ -3,6 +3,7 @@
  * that follows the guards while it is open.
  */
 import { LOCAL_PLAYER_ID } from './sim/config';
+import { OVERRIDE_CARD_LABEL } from './sim/equipment';
 import type { Action, GameState } from './sim/types';
 import type { StealthOverlay } from './stealthFlow';
 import { FenceModal } from './ui/fenceModal';
@@ -68,6 +69,8 @@ export class FenceOverlay implements StealthOverlay {
       deps.sound.playCorrect();
       if (action.item.kind === 'disguise') {
         deps.toast('Dez: "Looks good on you." Change into it in any restroom.', 4500);
+      } else {
+        deps.toast(`${OVERRIDE_CARD_LABEL} bought. It's in your Pockets.`, 4500);
       }
     }
     this.update();

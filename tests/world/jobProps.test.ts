@@ -114,7 +114,7 @@ describe('trash bin, soap dispenser and toilet props (V4B)', () => {
     const props = new JobProps(scene, interactables);
     new ScavengeProps(scene, interactables).sync({
       ...shift(),
-      scavenge: { spots: SCAVENGE_SPOTS.map((_, spot) => ({ spot, find: { kind: 'coins', cents: 50 }, found: false })) },
+      scavenge: { spots: SCAVENGE_SPOTS.map((_, spot) => ({ spot, find: { kind: 'cash', cents: 50 }, found: false })) },
     });
     const body = (i: number) =>
       scene.getObjectByName(`soap_dispenser_${i}`)!.getObjectByName('soap_bottle') as THREE.Mesh;
@@ -165,7 +165,7 @@ describe('trash bin, soap dispenser and toilet props (V4B)', () => {
     const props = new JobProps(scene, interactables);
     const state: GameState = {
       ...EVERY_TARGET,
-      scavenge: { spots: [10, 23].map((spot) => ({ spot, find: { kind: 'coins', cents: 50 }, found: false })) },
+      scavenge: { spots: [10, 23].map((spot) => ({ spot, find: { kind: 'cash', cents: 50 }, found: false })) },
     };
     new ScavengeProps(scene, interactables).sync(state);
     const solids = staticBoxes.filter((b) => b.y + b.hy > 0.1 && b.y - b.hy < 1.8);
@@ -292,6 +292,97 @@ describe('trash bin, soap dispenser and toilet props (V4B)', () => {
     arcade.scene.updateMatrixWorld(true);
     expect(registeredTargets(arcade.interactables)).toHaveLength(22);
     expectNavEdgesWalkable(arcade);
+  });
+});
+
+describe('glasses of two open jobs (V5A)', () => {
+  const SET_1 = ['glass_1_0', 'glass_1_1', 'glass_1_2'];
+  const SET_3 = ['glass_3_0', 'glass_3_1', 'glass_3_2'];
+
+  /** Two glasses jobs, driven through the sim as the game does. */
+  function glasses(specs: Array<[JobType, number]> = [['collect_glasses', 1], ['collect_glasses', 3], ['repair', 0]]) {
+    const { scene, interactables, props } = standalone();
+    let state = shift(specs);
+    props.sync(state.jobs);
+    const act = (next: GameState) => {
+      expect(next).not.toBe(state);
+      state = next;
+      props.sync(state.jobs);
+    };
+    return {
+      props,
+      get jobs() { return state.jobs; },
+      pick(set: number, index: number) {
+        expect(props.pickGlass(set, index)).toBe(true);
+        act(dispatch(state, { type: 'JOB_PICK_GLASS', playerId: P }));
+      },
+      /** Counts a glass in the sim alone. */
+      count: () => act(dispatch(state, { type: 'JOB_PICK_GLASS', playerId: P })),
+      finish: (jobId: string) => act(dispatch(state, { type: 'JOB_COMPLETE', playerId: P, jobId })),
+      visible() {
+        const names = scene.children.filter((o) => o.name.startsWith('glass_') && o.visible).map((o) => o.name).sort();
+        const ids = [...(interactables as unknown as Registry).objects.keys()].filter((id) => id.startsWith('glass_'));
+        expect(ids.sort()).toEqual(names);
+        return names;
+      },
+    };
+  }
+
+  it('mixed sets: the three left on the tables finish the second job', () => {
+    const t = glasses();
+    expect(t.visible()).toEqual([...SET_1, ...SET_3]);
+    t.pick(1, 0);
+    t.pick(1, 1);
+    t.pick(3, 0);
+    expect(t.visible()).toEqual(['glass_1_2', 'glass_3_1', 'glass_3_2']);
+    t.finish('job_0');
+    expect(t.visible()).toEqual(['glass_1_2', 'glass_3_1', 'glass_3_2']);
+    expect(t.props.pickGlass(1, 0)).toBe(false);
+    t.pick(3, 2);
+    t.pick(1, 2);
+    t.pick(3, 1);
+    expect(t.visible()).toEqual([]);
+    t.finish('job_1');
+    expect(t.jobs.list.map((j) => j.status)).toEqual(['done', 'done', 'open']);
+  });
+
+  it('a done job keeps its whole set out when every pick came from the other', () => {
+    const t = glasses();
+    for (const index of [0, 1, 2]) t.pick(3, index);
+    t.finish('job_0');
+    expect(t.visible()).toEqual(SET_1);
+  });
+
+  it('every glass hides once the last glasses job is done', () => {
+    const t = glasses();
+    for (const index of [0, 1, 2]) t.pick(1, index);
+    t.finish('job_0');
+    for (const index of [0, 1, 2]) t.pick(3, index);
+    t.finish('job_1');
+    expect(t.visible()).toEqual([]);
+    // Even one that no pick accounts for.
+    const { list } = t.jobs;
+    t.props.sync({ ...t.jobs, list: list.map((j) => ({ ...j, progress: 0 })) });
+    expect(t.visible()).toEqual([]);
+  });
+
+  it('progress with no pick behind it hides glasses in job list order', () => {
+    const t = glasses([['collect_glasses', 3], ['collect_glasses', 1], ['repair', 0]]);
+    t.pick(3, 1);
+    t.count();
+    t.count();
+    expect(t.visible()).toEqual(SET_1);
+    t.finish('job_0');
+    t.count();
+    expect(t.visible()).toEqual(['glass_1_1', 'glass_1_2']);
+  });
+
+  it('a new shift with the same jobs puts every glass back', () => {
+    const t = glasses();
+    t.pick(1, 2);
+    t.pick(3, 0);
+    t.props.sync({ ...t.jobs, list: t.jobs.list.map((j) => ({ ...j, progress: 0 })) });
+    expect(t.visible()).toEqual([...SET_1, ...SET_3]);
   });
 });
 

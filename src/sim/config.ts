@@ -78,11 +78,9 @@ export const SCAVENGE_SPOT_ZONES: readonly ScavengeZone[] = [
 export const ACTIVE_SPOTS_PER_SHIFT = 8;
 export const GLINT_RANGE_METERS = 6;
 export const SEARCH_HOLD_SECONDS = 1;
-export const FIND_WEIGHTS = { coins: 45, bill: 15, tickets: 35 } as const;
-export const COIN_FIND_CENTS = [25, 150] as const;
-/** Whole dollars only. */
-export const BILL_FIND_CENTS = [100, 500] as const;
-export const TICKET_FIND_RANGE = [10, 60] as const;
+export const FIND_WEIGHTS = { cash: 60, tickets: 35 } as const;
+export const CASH_FIND_CENTS = [50, 150] as const;
+export const TICKET_FIND_RANGE = [50, 300] as const;
 /** Every shift hides one wallet; this is the chance of a second. */
 export const SECOND_WALLET_CHANCE = 0.5;
 export const WALLET_CASH_CENTS = [400, 1000] as const;
@@ -306,14 +304,17 @@ export interface MachineScoreProfile {
 }
 
 // Most games were tuned to ~60-140 base tickets per skilled run; retune per game after playtest.
-// Skee-Roll (90) and Neon Drift (108) cap a perfect run, so theirs sit lower.
+// The games listed by name pay more, or cap a perfect run: Skee-Roll, Neon Drift and Rhythm Beat
+// have a `maxRun`, and their skilled runs sit below it.
 export const MACHINE_SCORE_PROFILES: Record<MachineId, MachineScoreProfile> = {
   ...(Object.fromEntries(
     ALL_MACHINE_IDS.map((id) => [id, { houseRecord: 60, skilledRun: 120 }]),
   ) as Record<MachineId, MachineScoreProfile>),
-  skee_roll: { houseRecord: 40, skilledRun: 70, maxRun: 90 },
-  neon_drift: { houseRecord: 50, skilledRun: 90, maxRun: 108 },
-  wire_runner: { houseRecord: 60, skilledRun: 120, maxRun: 150 },
+  brick_breaker: { houseRecord: 180, skilledRun: 360 },
+  skee_roll: { houseRecord: 400, skilledRun: 700, maxRun: 900 },
+  hoop_shot: { houseRecord: 600, skilledRun: 1200 },
+  neon_drift: { houseRecord: 330, skilledRun: 590, maxRun: 708 },
+  wire_runner: { houseRecord: 200, skilledRun: 340 },
   rhythm_beat: { houseRecord: 60, skilledRun: 120, maxRun: 132 },
 };
 
@@ -337,7 +338,7 @@ export const MACHINES: Record<MachineId, MachineConfig> = {
     name: 'Brick Breaker',
     baseCostCents: 100,
     description:
-      'Break 5x10 colored brick rows with 1 life. Clear the board for a +50 ticket bonus.',
+      'Break 5x10 colored brick rows with 1 life. Clear the board for a +150 ticket bonus.',
   },
   space_shooter: {
     id: 'space_shooter',
@@ -470,28 +471,28 @@ export const MACHINES: Record<MachineId, MachineConfig> = {
     name: 'Skee-Roll',
     baseCostCents: 100,
     description:
-      'Time the power meter and aim nine balls up the ramp. Rings score 10–100; tickets are your score ÷ 10.',
+      'Time the power meter and aim nine balls up the ramp. Rings score 10–100, and every point is a ticket.',
   },
   hoop_shot: {
     id: 'hoop_shot',
     name: 'Hoop Shot',
     baseCostCents: 100,
     description:
-      '45 seconds of free throws on a power meter. 3 tickets a basket, +5 for every 5 in a row; the hoop slides after 10.',
+      '45 seconds of free throws on a power meter. 30 tickets a basket, +50 for every 5 in a row; the hoop slides after 10.',
   },
   neon_drift: {
     id: 'neon_drift',
     name: 'Neon Drift',
     baseCostCents: 100,
     description:
-      'Top-down neon racer. Three laps against the clock: 20 tickets a lap, +2 per clean drift. Crashes cost time.',
+      'Top-down neon racer. Three laps against the clock: 15 tickets a ring, 100 a lap, +2 per clean drift. Crashes cost time.',
   },
   wire_runner: {
     id: 'wire_runner',
     name: 'Wire Runner',
     baseCostCents: 100,
     description:
-      "Steer a spark through a twisting circuit. One touch and it's over; 15 tickets per level cleared.",
+      "Steer a spark along an endless circuit that speeds up and narrows. 5 tickets a second; one touch and it's over.",
   },
 };
 
@@ -514,8 +515,8 @@ export const BRICK_BREAKER_CONFIG = {
   cols: 10,
   lives: 1,
   /** Ticket value per brick from top row (index 0) to bottom row (index 4). */
-  rowTickets: [4, 4, 3, 3, 2] as readonly number[],
-  boardClearBonus: 50,
+  rowTickets: [12, 12, 9, 9, 6] as readonly number[],
+  boardClearBonus: 150,
 } as const;
 
 export const SPACE_SHOOTER_CONFIG = {
@@ -548,29 +549,28 @@ export const PONG_BLITZ_CONFIG = {
 
 export const SKEE_ROLL_CONFIG = {
   balls: 9,
-  ticketDivisor: 10,
   pocketScore: 100,
 } as const;
 
 export const HOOP_SHOT_CONFIG = {
   durationSeconds: 45,
-  ticketsPerBasket: 3,
+  ticketsPerBasket: 30,
   streakLength: 5,
-  streakBonus: 5,
+  streakBonus: 50,
   slideAfterBaskets: 10,
 } as const;
 
 export const NEON_DRIFT_CONFIG = {
   laps: 3,
-  ticketsPerLap: 20,
+  ticketsPerRing: 15,
+  ticketsPerLap: 100,
   ticketsPerCleanDrift: 2,
   timeLimitSeconds: 60,
   crashStallSeconds: 1.5,
 } as const;
 
 export const WIRE_RUNNER_CONFIG = {
-  ticketsPerLevel: 15,
-  maxLevels: 10,
+  ticketsPerSecond: 5,
 } as const;
 
 export interface UpgradeConfig {

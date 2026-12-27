@@ -4,8 +4,7 @@
  */
 import {
   ACTIVE_SPOTS_PER_SHIFT,
-  BILL_FIND_CENTS,
-  COIN_FIND_CENTS,
+  CASH_FIND_CENTS,
   FIND_WEIGHTS,
   SCAVENGE_SPOT_ZONES,
   SECOND_WALLET_CHANCE,
@@ -31,13 +30,8 @@ export function draw<T>(pool: T[], rng: Rng): T {
 }
 
 function rollOrdinaryFind(rng: Rng): Find {
-  const { coins, bill, tickets } = FIND_WEIGHTS;
-  const roll = rng() * (coins + bill + tickets);
-  if (roll < coins) return { kind: 'coins', cents: between(rng, COIN_FIND_CENTS) };
-  if (roll < coins + bill) {
-    const [min, max] = BILL_FIND_CENTS;
-    return { kind: 'bill', cents: 100 * between(rng, [min / 100, max / 100]) };
-  }
+  const { cash, tickets } = FIND_WEIGHTS;
+  if (rng() * (cash + tickets) < cash) return { kind: 'cash', cents: between(rng, CASH_FIND_CENTS) };
   return { kind: 'tickets', tickets: between(rng, TICKET_FIND_RANGE) };
 }
 
@@ -83,7 +77,7 @@ function search(state: GameState, player: PlayerState, spot: number): GameState 
   const next = { ...state, scavenge: { spots } };
   const { find } = hit;
   if (find.kind === 'tickets') return awardTickets(next, player.id, find.tickets);
-  if (find.kind !== 'wallet') return awardCash(next, player.id, find.cents);
+  if (find.kind === 'cash') return awardCash(next, player.id, find.cents);
   const wallets = [...player.pockets.wallets, { id: find.walletId, cashCents: find.cashCents }];
   return withPlayer(next, { ...player, pockets: { ...player.pockets, wallets } });
 }

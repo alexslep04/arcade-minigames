@@ -5,9 +5,9 @@ import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { Action, Find, GameState } from '../../src/sim/types';
 import { SCAVENGE_SPOTS } from '../../src/world/scavengeSpots';
 
-const COINS: Find = { kind: 'coins', cents: 85 };
+const CASH: Find = { kind: 'cash', cents: 85 };
 
-function setup(finds: Record<number, Find> = { 0: COINS, 1: COINS }, seen = false) {
+function setup(finds: Record<number, Find> = { 0: CASH, 1: CASH }, seen = false) {
   const withFinds = (from: GameState): GameState => ({
     ...from,
     scavenge: { spots: Object.entries(finds).map(([spot, find]) => ({ spot: Number(spot), find, found: false })) },
@@ -42,9 +42,9 @@ function setup(finds: Record<number, Find> = { 0: COINS, 1: COINS }, seen = fals
 
 describe('findToast', () => {
   it('findToast wording', () => {
-    expect(findToast({ kind: 'coins', cents: 85 }, 'under the bench')).toBe('Found 85¢ under the bench.');
-    expect(findToast({ kind: 'coins', cents: 125 }, 'by the sink')).toBe('Found $1.25 by the sink.');
-    expect(findToast({ kind: 'bill', cents: 300 }, 'by the sink')).toBe('Found $3.00 by the sink.');
+    expect(findToast({ kind: 'cash', cents: 85 }, 'under the bench')).toBe('Found 85¢ under the bench.');
+    expect(findToast({ kind: 'cash', cents: 125 }, 'by the sink')).toBe('Found $1.25 by the sink.');
+    expect(findToast({ kind: 'cash', cents: 150 }, 'by the sink')).toBe('Found $1.50 by the sink.');
     expect(findToast({ kind: 'tickets', tickets: 40 }, 'by the sink')).toBe('Found 40 tickets by the sink.');
     expect(findToast({ kind: 'wallet', walletId: 'wallet_1_0', cashCents: 500 }, 'by the sink'))
       .toBe('Found a lost wallet by the sink. Return it at the Lost & Found, sell it to Dez, or empty it.');

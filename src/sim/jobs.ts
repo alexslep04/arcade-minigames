@@ -30,7 +30,9 @@ import {
   isJobItemInHand,
   JOB_ITEM_KIND,
   missingRequirement,
+  OVERRIDE_CARD_LABEL,
   prizeBoxesDelivered,
+  REQUIRED_TOOL,
   type GatedAction,
 } from './equipment';
 import type {
@@ -44,6 +46,7 @@ import type {
   ShiftJob,
   ShiftJobsState,
   TamperAction,
+  ToolId,
 } from './types';
 
 // Defined with the held-item rules, which need them too.
@@ -133,6 +136,12 @@ const COMPLETION_REQUIREMENTS: Partial<Record<JobType, GatedAction>> = {
   restore_power: 'restore',
 };
 
+/** The tool a job of this type is finished with, or null when it needs none. */
+export function jobTool(type: JobType): ToolId | null {
+  const action = COMPLETION_REQUIREMENTS[type];
+  return action ? REQUIRED_TOOL[action] : null;
+}
+
 function pickFrom<T>(pool: readonly T[], rng: Rng): T {
   return pool[Math.max(0, Math.min(pool.length - 1, Math.floor(rng() * pool.length)))];
 }
@@ -212,6 +221,16 @@ export function glassesReadyJob(state: GameState): ShiftJob | null {
   ) ?? null;
 }
 
+/**
+ * The job the next glass counts toward: the open glasses job already in hand,
+ * else the first open one. Null with a full set in hand or no glasses job open.
+ */
+export function glassPickJob(state: GameState): ShiftJob | null {
+  const open = state.jobs.list.filter((j) => j.type === 'collect_glasses' && j.status === 'open');
+  const next = open.find((j) => j.progress > 0) ?? open[0];
+  return next && next.progress < GLASSES_PER_JOB ? next : null;
+}
+
 export function isJammedClaw(state: GameState, clawIndex: number): boolean {
   return openJob(state.jobs, 'unjam_claw', clawIndex) !== undefined;
 }
@@ -275,9 +294,9 @@ export function panelEntries(
       missing('skim') ?? (box > 0 ? null : 'Coin box is empty')),
     entry('pull', `Pull tickets (${allowance})`,
       missing('pull') ?? (allowance > 0 ? null : 'Hopper limit reached')),
-    entry('boost', 'Boost payout (Override Card)',
+    entry('boost', `Boost payout (${OVERRIDE_CARD_LABEL})`,
       missing('boost') ?? (cabinets.boostRunsLeft[slot] > 0 ? 'Already boosted' : null)),
-    entry('wipe', 'Wipe record (Override Card)',
+    entry('wipe', `Wipe record (${OVERRIDE_CARD_LABEL})`,
       missing('wipe') ?? (state.cabinetRecords[slot] <= MACHINE_SCORE_PROFILES[machineId].houseRecord
         ? 'Already at the house record'
         : null)),
@@ -360,14 +379,14 @@ export function applyJob(state: GameState, action: JobAction): GameState {
   const player = state.players[playerId];
   if (state.phase !== 'shift' || !player || player.crime.shakedownActive) return state;
 
+  if (action.type === 'JOB_PICK_GLASS') {
+    const counted = glassPickJob(state);
+    if (!counted || glassBlockedReason(state, playerId) !== null) return state;
+    return setProgress(state, counted.id, counted.progress + 1);
+  }
+
   const job = state.jobs.list.find((j) => j.id === action.jobId);
   if (!job || job.status !== 'open') return state;
-
-  if (action.type === 'JOB_PICK_GLASS') {
-    if (job.type !== 'collect_glasses' || job.progress >= GLASSES_PER_JOB) return state;
-    if (glassBlockedReason(state, playerId, job.id) !== null) return state;
-    return setProgress(state, job.id, job.progress + 1);
-  }
 
   if (action.type === 'JOB_TAKE_ITEM') {
     if (!isItemJobType(job.type) || isJobItemInHand(job)) return state;
