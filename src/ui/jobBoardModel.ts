@@ -1,12 +1,11 @@
 /** Job wording and view models (no DOM, no three). */
 import {
   GLASSES_PER_JOB,
-  JOB_REWARD_CENTS,
   MACHINES,
   STOCKROOM_BOXES_PER_JOB,
 } from '../sim/config';
 import { prizeBoxesDelivered, TOOL_LABELS } from '../sim/equipment';
-import { countedJobs, isExtraJob, jobTool } from '../sim/jobs';
+import { countedJobs, isExtraJob, jobRewardCents, jobTool } from '../sim/jobs';
 import type { GameState, JobStatus, ShiftJob } from '../sim/types';
 import { SOAP_DISPENSERS, SPILL_SPOTS, TOILET_SPOTS, TRASH_BINS, VENDING_MACHINES, type SpillArea } from '../world/jobSpots';
 import { CASINO_RESTROOM_BOUNDS } from '../world/stallLayout';
@@ -92,15 +91,18 @@ function jobTask(job: ShiftJob, names: JobNames): string {
 
 const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
-export function describeJob(job: ShiftJob, names: JobNames): string {
+export function describeJob(job: ShiftJob, names: JobNames, payCents: number): string {
   const tool = jobTool(job.type);
   const needs = tool ? ` · Needs: ${TOOL_LABELS[tool]}` : '';
-  return `${jobTask(job, names)} — ${dollars(JOB_REWARD_CENTS[job.type])}${needs}`;
+  return `${jobTask(job, names)} — ${dollars(payCents)}${needs}`;
 }
 
 export function buildJobBoardView(state: GameState): JobBoardView {
   const names = jobNames(state);
-  const row = (job: ShiftJob): JobBoardRow => ({ label: describeJob(job, names), status: job.status });
+  const row = (job: ShiftJob): JobBoardRow => ({
+    label: describeJob(job, names, jobRewardCents(state, job.type)),
+    status: job.status,
+  });
   const extra = state.jobs.list.find(isExtraJob);
   return {
     jobs: countedJobs(state.jobs).map(row),

@@ -6,11 +6,12 @@ import type { DisguiseId, GameState, MachineId } from '../../src/sim/types';
 import {
   carriedDisguises, DISGUISE_CARRY_REFUSAL, disguiseCarryRefusal, DISGUISES, UNIFORM_FIRST_REASON, wearableDisguises,
 } from '../../src/sim/wardrobe';
+import { withCash } from './testHelpers';
 
 const playerId = 'local';
 /** customer_0 carries $4.00 (casino lifts take cash); customer_1 carries 100 tickets (arcade lifts). */
 const shift = (tickets = 2000): GameState => {
-  const base = createInitialState(() => 0.5);
+  const base = withCash(createInitialState(() => 0.5), 1000);
   const purses = [
     { cash: 400, tickets: 80, cashLeft: 400, ticketsLeft: 80, coin: 'cash' as const },
     { cash: 200, tickets: 100, cashLeft: 200, ticketsLeft: 100, coin: 'tickets' as const },

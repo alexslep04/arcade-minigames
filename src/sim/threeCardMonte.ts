@@ -24,7 +24,6 @@ export {
   MONTE_SWAP_START_SECONDS,
 };
 
-export const MONTE_MIN_BET_CENTS = Math.min(...MONTE_BETS);
 
 const SWAP_PAIRS: readonly [MonteCup, MonteCup][] = [
   [0, 1],

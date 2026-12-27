@@ -3,7 +3,6 @@ import type { GameState, PlayerId, PlinkoDirection, PlinkoState, Rng } from './t
 
 export { PLINKO_BETS, PLINKO_BUCKETS, PLINKO_COLUMNS, PLINKO_ROWS };
 
-export const PLINKO_MIN_BET_CENTS = Math.min(...PLINKO_BETS);
 
 function roundHalfDollar(cents: number): number {
   return Math.round(cents / 50) * 50;

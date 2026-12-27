@@ -8,9 +8,10 @@ import {
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { LOCAL_PLAYER_ID, LOAN_SHARK_CONFIG } from '../../src/sim/config';
 import type { GameState } from '../../src/sim/types';
+import { withCash } from './testHelpers';
 
 function shiftState(overrides: Partial<GameState> = {}): GameState {
-  const base = createInitialState();
+  const base = withCash(createInitialState(), 1000);
   return { ...base, phase: 'shift', ...overrides };
 }
 
@@ -171,12 +172,12 @@ describe('Loan Shark sim (100% Cash-only)', () => {
     expect(repayLoanShark(zeroCash, LOCAL_PLAYER_ID, 500)).toBe(zeroCash);
   });
 
-  it('advanceShiftLoan applies no extra interest or garnishment on first shift after borrowing, then +50% interest and 50% budget garnishment at overdueShifts >= 2', () => {
-    // Zero debt -> clean reset, full morning budget
+  it('advanceShiftLoan applies no extra interest or garnishment on first shift after borrowing, then +50% interest and garnishment of half the carried cash at overdueShifts >= 2', () => {
+    // Zero debt -> clean reset, all the cash kept
     const clean = advanceShiftLoan(createInitialLoanState(), 1000);
     expect(clean).toEqual({
       nextLoan: createInitialLoanState(),
-      remainingBudgetCents: 1000,
+      remainingCashCents: 1000,
       garnishedCents: 0,
     });
 
@@ -189,7 +190,7 @@ describe('Loan Shark sim (100% Cash-only)', () => {
     };
     const shift2 = advanceShiftLoan(shift1Loan, 1000);
     expect(shift2.garnishedCents).toBe(0);
-    expect(shift2.remainingBudgetCents).toBe(1000);
+    expect(shift2.remainingCashCents).toBe(1000);
     expect(shift2.nextLoan).toEqual({
       debtCents: 1000,
       overdueShifts: 1,
@@ -197,12 +198,12 @@ describe('Loan Shark sim (100% Cash-only)', () => {
       lastGarnishedCents: 0,
     });
 
-    // Unpaid through Shift 2 -> advancing to Shift 3 (overdueShifts 1 -> 2, morningBudget $11.00 = 1100)
+    // Unpaid through Shift 2 -> advancing to Shift 3 (overdueShifts 1 -> 2, carrying $11.00 = 1100)
     // Debt compounds +50%: 1000 * 1.5 = 1500
     // Max garnish: floorToHalfDollar(1100 * 0.5) = 550
     const shift3 = advanceShiftLoan(shift2.nextLoan, 1100);
     expect(shift3.garnishedCents).toBe(550);
-    expect(shift3.remainingBudgetCents).toBe(550);
+    expect(shift3.remainingCashCents).toBe(550);
     expect(shift3.nextLoan).toEqual({
       debtCents: 950,
       overdueShifts: 2,
@@ -220,7 +221,7 @@ describe('Loan Shark sim (100% Cash-only)', () => {
     // Compounds to 300, maxGarnish = 500 -> garnished = 300, debtAfter = 0, overdueShifts = 0
     const clearedByGarnish = advanceShiftLoan(smallOverdue, 1000);
     expect(clearedByGarnish.garnishedCents).toBe(300);
-    expect(clearedByGarnish.remainingBudgetCents).toBe(700);
+    expect(clearedByGarnish.remainingCashCents).toBe(700);
     expect(clearedByGarnish.nextLoan).toEqual({
       debtCents: 0,
       overdueShifts: 0,

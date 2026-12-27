@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buySoda, jukeboxTuneVolume } from '../../src/main';
 import { LOCAL_PLAYER_ID as P, SODAS } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { withCash } from '../sim/testHelpers';
 import { SODA_IDS } from '../../src/sim/vending';
 import type { Action, GameState } from '../../src/sim/types';
 import { sodaSaleToast } from '../../src/stealthFlow';
@@ -40,7 +41,7 @@ async function buildStandalone() {
 }
 
 const shift = (): GameState => {
-  const state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
+  const state = dispatch(withCash(createInitialState(() => 0.5), 1000), { type: 'START_SHIFT', playerId: P });
   return { ...state, jobs: { ...state.jobs, list: [] } };
 };
 

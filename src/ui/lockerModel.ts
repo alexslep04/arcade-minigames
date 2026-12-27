@@ -49,7 +49,7 @@ function storedToolNote(tool: PlayerState['locker']['tool']): string | null {
   if (!tool) return null;
   if (tool === 'skimmer') return 'A stored Skimmer stays here across shifts.';
   if (tool === 'wireClippers') return 'Stored Wire Clippers stay here across shifts.';
-  return `A stored tool still counts as not returned: ${cash(MISSING_EQUIPMENT_FINE_CENTS)} from your next shift's starting cash.`;
+  return `A stored tool still counts as not returned: ${cash(MISSING_EQUIPMENT_FINE_CENTS)} from your cash next shift.`;
 }
 
 export function buildLockerView(state: GameState, playerId: PlayerId): LockerView {

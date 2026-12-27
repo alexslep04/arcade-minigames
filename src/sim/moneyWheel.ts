@@ -9,7 +9,6 @@ import type {
 
 export { MONEY_WHEEL_BETS, MONEY_WHEEL_SEGMENTS, MONEY_WHEEL_TIERS };
 
-export const MONEY_WHEEL_MIN_BET_CENTS = Math.min(...MONEY_WHEEL_BETS);
 
 export function createInitialMoneyWheelState(): MoneyWheelState {
   return {

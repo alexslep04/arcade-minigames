@@ -123,20 +123,20 @@ export function repayLoanShark(
  * Advances a player's Loan Shark balance across a shift transition.
  * - First shift after borrowing (nextOverdue === 1): 2x due date, no extra compounding yet.
  * - Subsequent overdue shifts (nextOverdue >= 2): +50% interest rounded to nearest $0.50,
- *   plus automatic garnishment of up to 50% (floored to $0.50) of the morning budget.
+ *   and Frank takes up to half (floored to $0.50) of the cash the player carried over.
  */
 export function advanceShiftLoan(
   loan: LoanSharkState,
-  morningBudgetCents: number,
+  carriedCashCents: number,
 ): {
   nextLoan: LoanSharkState;
-  remainingBudgetCents: number;
+  remainingCashCents: number;
   garnishedCents: number;
 } {
   if (loan.debtCents <= 0) {
     return {
       nextLoan: createInitialLoanState(),
-      remainingBudgetCents: morningBudgetCents,
+      remainingCashCents: carriedCashCents,
       garnishedCents: 0,
     };
   }
@@ -152,13 +152,13 @@ export function advanceShiftLoan(
   let garnished = 0;
   if (nextOverdue >= LOAN_SHARK_CONFIG.garnishAfterOverdueShifts) {
     const maxGarnish = floorHalfDollar(
-      morningBudgetCents * LOAN_SHARK_CONFIG.garnishBudgetRate,
+      carriedCashCents * LOAN_SHARK_CONFIG.garnishCashRate,
     );
-    garnished = Math.min(maxGarnish, debtWithInterest, morningBudgetCents);
+    garnished = Math.min(maxGarnish, debtWithInterest, carriedCashCents);
   }
 
   const debtAfter = debtWithInterest - garnished;
-  const remainingBudgetCents = morningBudgetCents - garnished;
+  const remainingCashCents = carriedCashCents - garnished;
 
   return {
     nextLoan: {
@@ -167,7 +167,7 @@ export function advanceShiftLoan(
       borrowedThisShift: false,
       lastGarnishedCents: garnished,
     },
-    remainingBudgetCents,
+    remainingCashCents,
     garnishedCents: garnished,
   };
 }

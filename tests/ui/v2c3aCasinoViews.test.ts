@@ -1,5 +1,5 @@
 import { createLounge, loungeEntryWarning, walkUpDiceToast } from '../../src/main';
-import { createInitialState, dispatch, isBankrupt } from '../../src/sim/engine';
+import { createInitialState, dispatch } from '../../src/sim/engine';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { MoneyWheel3D } from '../../src/world/moneyWheel3d';
 import { MonteTable3D } from '../../src/world/monteTable3d';
@@ -95,7 +95,7 @@ it('reveals only scratched symbols', () => {
   expect(onReveal).toHaveBeenCalledWith(1);
 });
 
-it('resumes a paid pick and conceals bankruptcy until the physical reveal', () => {
+it('resumes a paid pick and conceals the result until the physical reveal', () => {
   const root = new NodeStub();
   const id = LOCAL_PLAYER_ID;
   let state = createInitialState();
@@ -128,8 +128,8 @@ it('resumes a paid pick and conceals bankruptcy until the physical reveal', () =
   expect(state.players[id].cashCents).toBe(0);
   const win = state.players[id].threeCardMonte.winningCup;
   root.button(win === 0 ? 'Right' : 'Left').onclick();
-  expect(isBankrupt(state, id)).toBe(true);
-  expect(isBankrupt(lounge.hudState(), id)).toBe(false);
+  expect(state.players[id].threeCardMonte.phase).toBe('resolved');
+  expect(lounge.hudState().players[id].threeCardMonte.phase).toBe('picking');
   lounge.update(1);
   expect(lounge.hudState()).toBe(state);
   expect(root.labels).toContain('Miss');

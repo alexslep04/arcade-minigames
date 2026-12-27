@@ -59,7 +59,6 @@ import {
   createInitialState,
   dispatch,
   getEffectiveMachineCostCents,
-  isBankrupt,
   isNextArcadePlayFree,
 } from './sim/engine';
 import {
@@ -146,6 +145,7 @@ import {
   escortBlockedToast,
   clockOutConfirm,
   finedEquipment,
+  collectionsToast,
   confiscationToast,
   hudObjective,
   shakedownToast,
@@ -563,7 +563,7 @@ export function createLounge(
         monte.resetCups();
         break;
     }
-    // Keep cash AND bankruptcy status independent of the hidden result.
+    // Keep the shown cash independent of the hidden result.
     if (animating()) maskedPlayer = before.players[playerId];
     render();
   }
@@ -981,7 +981,6 @@ async function bootstrap(): Promise<void> {
 
   const quipCounters: Record<keyof typeof MANAGER_QUIPS, number> = {
     clockIn: 0,
-    quotaNotMet: 0,
     clockOutPass: 0,
   };
 
@@ -2325,12 +2324,8 @@ async function bootstrap(): Promise<void> {
     setMode('walking');
     world?.requestPointerLock();
     const loanAfter = state.players[LOCAL_PLAYER_ID]?.loan;
-    if (loanAfter && loanAfter.lastGarnishedCents > 0) {
-      hud.showToast(
-        `Frank's Collections: -$${(loanAfter.lastGarnishedCents / 100).toFixed(2)} garnished from your morning budget! (Remaining debt: $${(loanAfter.debtCents / 100).toFixed(2)})`,
-        6000,
-      );
-    }
+    const collections = loanAfter ? collectionsToast(loanAfter) : null;
+    if (collections) hud.showToast(collections, 6000);
     showActiveEventAnnouncement();
   };
 
@@ -3176,38 +3171,30 @@ async function bootstrap(): Promise<void> {
           5500,
         );
       } else if (state.phase === 'shift') {
-        if (
-          state.tickets >= state.quota ||
-          isBankrupt(state, LOCAL_PLAYER_ID)
-        ) {
-          const player = state.players[LOCAL_PLAYER_ID];
-          const heldTool = player?.staff.heldTool ?? null;
-          const confirm = clockOutConfirm(
-            finedEquipment(state.tickets, state.quota, player),
-            state.tickets < state.quota,
-            clockOutWarnedAt,
-            performance.now(),
-            isContrabandTool(heldTool) ? heldTool : null,
-          );
-          clockOutWarnedAt = confirm.warnedAt;
-          if (confirm.warning) {
-            sound.playUiClick();
-            hud.showToast(formatPrompt(confirm.warning, keyBindings), 5000);
-            return;
-          }
-          const next = applyAction({
-            type: 'CLOCK_OUT',
-            playerId: LOCAL_PLAYER_ID,
-          });
-          if (next.phase === 'report') {
-            hud.showToast(nextManagerQuip('clockOutPass'), 5000);
-            handleShiftEnded();
-          } else if (next.phase === 'fired') {
-            handleShiftEnded();
-          }
-        } else {
+        const player = state.players[LOCAL_PLAYER_ID];
+        const heldTool = player?.staff.heldTool ?? null;
+        const confirm = clockOutConfirm(
+          finedEquipment(state.tickets, state.quota, player),
+          state.tickets < state.quota,
+          clockOutWarnedAt,
+          performance.now(),
+          isContrabandTool(heldTool) ? heldTool : null,
+        );
+        clockOutWarnedAt = confirm.warnedAt;
+        if (confirm.warning) {
           sound.playUiClick();
-          hud.showToast(nextManagerQuip('quotaNotMet'), 4500);
+          hud.showToast(formatPrompt(confirm.warning, keyBindings), 5000);
+          return;
+        }
+        const next = applyAction({
+          type: 'CLOCK_OUT',
+          playerId: LOCAL_PLAYER_ID,
+        });
+        if (next.phase === 'report') {
+          hud.showToast(nextManagerQuip('clockOutPass'), 5000);
+          handleShiftEnded();
+        } else if (next.phase === 'fired') {
+          handleShiftEnded();
         }
       }
       return;

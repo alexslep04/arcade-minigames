@@ -305,6 +305,23 @@ describe('UpgradeShopModal', () => {
 });
 
 it.each([
+  [0, 'Next (Lv 1): +20% job pay'],
+  [1, 'Current: +20% → Next (Lv 2): +40% job pay'],
+  [5, 'Current: +100% job pay (Maxed)'],
+])('summarises Overtime Pay at level %i', (level, summary) => {
+  const { container } = createContainer();
+  const shop = new UpgradeShopModal();
+  shop.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
+  const state = createInitialState();
+  state.upgrades.deep_pockets = level;
+  shop.open(state);
+  const card = container.findAll((el) => el.classList.contains('shop-card'))[1];
+  expect(card.textContent).toContain('Overtime Pay');
+  expect(card.textContent).toContain('+20% job pay per level.');
+  expect(card.findOne(el => el.classList.contains('shop-card-effect'))?.textContent).toBe(summary);
+});
+
+it.each([
   [1, 'Grab zones +25%, marker −15% → Grab zones +50%, marker −30%'],
   [2, 'Grab zones +50%, marker −30% (Maxed)'],
 ])('summarises Sticky Fingers at level %i', (level, summary) => {
@@ -319,7 +336,7 @@ it.each([
 });
 
 describe('ShiftReportModal', () => {
-  it('renders 7-machine dynamic breakdown, casino P&L breakdown, and prominent merit raise callout', () => {
+  it('renders 7-machine dynamic breakdown, casino P&L breakdown, and prominent HR callout', () => {
     const { container } = createContainer();
     const modal = new ShiftReportModal();
     modal.mount(container as unknown as HTMLElement, vi.fn(), vi.fn());
@@ -357,16 +374,18 @@ describe('ShiftReportModal', () => {
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Paddle Prodigy',
       remark: 'Test remark.',
-      meritRaiseNote:
-        'Congratulations on your Competency-Based Merit Raise! (+$1.00 daily budget)',
+      hrNote:
+        'Congratulations on your Mandatory Productivity Adjustment! Next shift base quota: 1,700 tickets.',
     };
 
     modal.showReport(report);
 
     const callout = container.findOne((el) =>
-      el.classList.contains('report-merit-callout'),
+      el.classList.contains('report-hr-callout'),
     );
-    expect(callout?.textContent).toContain(report.meritRaiseNote);
+    expect(callout?.textContent).toContain(report.hrNote);
+    expect(callout?.textContent).toContain('HR PRODUCTIVITY NOTICE');
+    expect(callout?.textContent).not.toMatch(/raise|budget/i);
 
     const machineRows = container.findAll((el) =>
       el.classList.contains('report-machine-row'),
@@ -426,7 +445,7 @@ describe('ShiftReportModal', () => {
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
       title: 'Adequate Cog',
       remark: 'Test remark.',
-      meritRaiseNote: 'Merit note.',
+      hrNote: 'HR note.',
     };
 
     modal.showReport(report);
@@ -464,7 +483,7 @@ describe('ShiftReportModal', () => {
       cashCarriedOverCents: 0, timeRemainingSeconds: 0, ticketsEarned: 0,
       machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
-      freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', meritRaiseNote: 'M',
+      freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', hrNote: 'N',
       jobsCompleted: 3, jobsTotal: state.jobs.list.length,
       equipmentFineCents: 0, unreturnedTools: [],
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
@@ -478,7 +497,7 @@ describe('ShiftReportModal', () => {
     expect(container.textContent).not.toContain('coins');
 
     modal.showReport({ ...report, equipmentFineCents: 100, unreturnedTools: ['mop'] });
-    expect(container.textContent).toContain("Mop not returned: \u2212$1.00 from your next shift's starting cash");
+    expect(container.textContent).toContain("Mop not returned: \u2212$1.00 from your cash next shift");
   });
 
   it('the report shows each contraband line', () => {
@@ -490,12 +509,12 @@ describe('ShiftReportModal', () => {
       cashCarriedOverCents: 0, timeRemainingSeconds: 0, ticketsEarned: 0,
       machinePlays: emptyMachineCounts(), machineTickets: emptyMachineCounts(),
       casinoNetCents: 0, blackjackNetCents: 0, rouletteNetCents: 0, slotsNetCents: 0,
-      freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', meritRaiseNote: 'M',
+      freePlaysTriggered: 0, refundsTriggered: 0, title: 'T', remark: 'R', hrNote: 'N',
       jobsCompleted: 0, jobsTotal: 4, equipmentFineCents: 0, unreturnedTools: [],
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
     const SKIMMER = 'Security confiscated the Skimmer you were holding.';
-    const NEXT = 'Next shift: your starting cash is halved and a guard tails you.';
+    const NEXT = 'Next shift: a guard tails you.';
     const lines = () => container.findAll((el) => el.classList.contains('report-contraband'))
       .map((el) => el.textContent);
 
@@ -518,7 +537,7 @@ describe('ShiftReportModal', () => {
     const taken = { ...NO_CONTRABAND, clippersTaken: true, penaltyNextShift: true };
     const CLIPPERS = 'Security confiscated the Wire Clippers you were holding.';
     expect(contrabandReportLines(taken, true))
-      .toEqual([CLIPPERS, 'Next shift: your starting cash is halved and a guard tails you.']);
+      .toEqual([CLIPPERS, 'Next shift: a guard tails you.']);
     expect(contrabandReportLines(taken, false)).toEqual([CLIPPERS]);
   });
 

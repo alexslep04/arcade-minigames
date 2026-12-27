@@ -1,14 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
+import { JOB_REWARD_CENTS } from '../../src/sim/config';
 import { createInitialState } from '../../src/sim/engine';
 import { restorePowerJob } from '../../src/sim/jobs';
 import type { GameState, ShiftJob } from '../../src/sim/types';
 import { jobBoardFaceLines } from '../../src/ui/jobBoardFaceModel';
 import { JobBoardModal } from '../../src/ui/jobBoardModal';
-import { buildJobBoardView, describeJob, jobNames } from '../../src/ui/jobBoardModel';
+import { buildJobBoardView, describeJob as describeJobPaying, jobNames, type JobNames } from '../../src/ui/jobBoardModel';
 import { createContainer } from './mockDom';
 
 const job = (type: ShiftJob['type'], target: number, extra: Partial<ShiftJob> = {}): ShiftJob =>
   ({ id: 'job_0', type, target, status: 'open', progress: 0, ...extra });
+
+/** A job's line at its base pay. */
+const describeJob = (j: ShiftJob, names: JobNames) => describeJobPaying(j, names, JOB_REWARD_CENTS[j.type]);
 
 function boardState(): GameState {
   const state = createInitialState(() => 0.5);

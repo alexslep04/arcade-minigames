@@ -14,7 +14,6 @@ import {
   createPenalty,
   isContrabandTool,
   NO_CONTRABAND,
-  penaltyStartingCash,
 } from './contraband';
 import { applyCrime, createCrimeState, createPurses, resolveShakedown } from './crime';
 import { applyWardrobe, createWardrobe } from './wardrobe';
@@ -27,7 +26,6 @@ import { buyBarDrink, createInitialBarBuffs } from './bar';
 import { applyHighRoller, CASINO_SETTLING_ACTIONS, luckyLimePending } from './buffs';
 import { applyVending } from './vending';
 import {
-  CASINO_WAR_MIN_BET_CENTS,
   clearCasinoWarTable,
   createInitialCasinoWarState,
   goToWarCasinoWar,
@@ -37,14 +35,12 @@ import {
 } from './casinoWar';
 import {
   createInitialMoneyWheelState,
-  MONEY_WHEEL_MIN_BET_CENTS,
   resetMoneyWheel,
   spinMoneyWheel,
 } from './moneyWheel';
 import {
   createInitialPlinkoState,
   dropPlinko,
-  PLINKO_MIN_BET_CENTS,
   resetPlinko,
 } from './plinko';
 import {
@@ -52,12 +48,10 @@ import {
   createInitialScratchOffState,
   resetScratchOff,
   revealScratchPanel,
-  SCRATCH_TIERS,
   settleScratchTicket,
 } from './scratchOff';
 import {
   createInitialThreeCardMonteState,
-  MONTE_MIN_BET_CENTS,
   pickThreeCardMonte,
   resetThreeCardMonte,
   startThreeCardMonte,
@@ -71,18 +65,13 @@ import {
 } from './blackjack';
 import {
   ALL_MACHINE_IDS,
-  BACCARAT_CONFIG,
   DAILY_CHALLENGE_REWARD_TICKETS,
   getShiftSchedule,
-  HIGH_LOW_DICE_CONFIG,
   LIQUID_LUCK_TICKET_MULTIPLIER,
   LOCAL_PLAYER_ID,
   LUCKY_LIME_TICKET_MULTIPLIER,
   MACHINES,
-  MIN_BLACKJACK_BET_CENTS,
-  ROULETTE_CONFIG,
   SHIFT_DURATION_SECONDS,
-  SLOTS_CONFIG,
   UPGRADES,
 } from './config';
 import {
@@ -239,12 +228,11 @@ function createInitialBlackjackState(): BlackjackHandState {
 
 function createPlayerState(
   id: PlayerId,
-  cashCents: number,
   rng: () => number = Math.random,
 ): PlayerState {
   return {
     id,
-    cashCents,
+    cashCents: 0,
     nextShiftDeductionCents: 0,
     penalty: createPenalty(),
     staff: {
@@ -277,7 +265,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
   const machineSlotAssignment = createShuffledMachineSlotAssignment(rng);
   const cabinetRecords = createCabinetRecords(machineSlotAssignment);
   const dailyChallenge = pickDailyChallenge(null, rng);
-  const player = createPlayerState(LOCAL_PLAYER_ID, schedule.baseBudgetCents, rng);
+  const player = createPlayerState(LOCAL_PLAYER_ID, rng);
   // Drawn after every other roll so seeded runs keep their values.
   const { jobs, cabinets } = createShiftJobs(
     rng, createCabinetEconomy(machineSlotAssignment.length, rng), [],
@@ -291,7 +279,6 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     timeRemainingSeconds: SHIFT_DURATION_SECONDS,
     tickets: 0,
     quota: schedule.quota,
-    baseBudgetCents: schedule.baseBudgetCents,
     activeEvents: [],
     lastEvents: [],
     jackpotMachineId: null,
@@ -396,59 +383,6 @@ export function calculateTicketPayout(
   return Math.round(
     baseTickets * printerMultiplier * ticketMultiplier * doubleMultiplier,
   );
-}
-
-export function isBankrupt(state: GameState, playerId: PlayerId): boolean {
-  const player = state.players[playerId];
-  if (!player) {
-    return false;
-  }
-  if (state.tickets >= state.quota) {
-    return false;
-  }
-  if (player.activeMachine !== null) {
-    return false;
-  }
-  if (player.blackjack.phase === 'player_turn') {
-    return false;
-  }
-  if (
-    player.roulette.pendingBets.length > 0 ||
-    player.highLowDice.pendingBets.length > 0
-  ) {
-    return false;
-  }
-  // An unresolved cash wager (War tie, Monte pick, unscratched ticket) is still live.
-  if (
-    player.casinoWar.phase === 'tie' ||
-    player.threeCardMonte.phase === 'picking' ||
-    player.scratchOff.phase === 'scratching'
-  ) {
-    return false;
-  }
-  if (isNextArcadePlayFree(state)) {
-    return false;
-  }
-
-  let cheapestCost = Math.min(
-    MIN_BLACKJACK_BET_CENTS,
-    ROULETTE_CONFIG.minBetCents,
-    ...SLOTS_CONFIG.betPresetsCents,
-    BACCARAT_CONFIG.minBetCents,
-    HIGH_LOW_DICE_CONFIG.minBetCents,
-    MONEY_WHEEL_MIN_BET_CENTS,
-    CASINO_WAR_MIN_BET_CENTS,
-    PLINKO_MIN_BET_CENTS,
-    MONTE_MIN_BET_CENTS,
-    ...SCRATCH_TIERS.map((t) => t.costCents),
-  );
-  for (const machineId of ALL_MACHINE_IDS) {
-    const cost = getEffectiveMachineCostCents(state, machineId);
-    if (cost < cheapestCost) {
-      cheapestCost = cost;
-    }
-  }
-  return player.cashCents < cheapestCost;
 }
 
 /**
@@ -973,11 +907,6 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
       if (!player) {
         return state;
       }
-      const canClockOut =
-        state.tickets >= state.quota || isBankrupt(state, action.playerId);
-      if (!canClockOut) {
-        return state;
-      }
       const clockOutPlayers: Record<PlayerId, PlayerState> = {};
       for (const [id, p] of Object.entries(state.players)) {
         clockOutPlayers[id] = settleUnresolvedCasinoWagers(p);
@@ -1054,9 +983,6 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
       }
       const nextShift = state.shift + 1;
       const schedule = getShiftSchedule(nextShift);
-      const deepPocketsBonusCents =
-        state.upgrades.deep_pockets * UPGRADES.deep_pockets.bonusCentsPerLevel;
-      const dailyBudgetCents = schedule.baseBudgetCents + deepPocketsBonusCents;
       const previousEvents =
         state.activeEvents.length > 0 ? state.activeEvents : state.lastEvents;
       const nextEvents = rollShiftEvents(nextShift, previousEvents, rng);
@@ -1079,20 +1005,12 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
 
       const updatedPlayers: Record<PlayerId, PlayerState> = {};
       for (const [id, player] of Object.entries(state.players)) {
-        const { nextLoan, remainingBudgetCents } = advanceShiftLoan(
-          player.loan,
-          dailyBudgetCents,
-        );
+        const { nextLoan, remainingCashCents } = advanceShiftLoan(player.loan, player.cashCents);
         const { pendingNextShift } = player.penalty;
         updatedPlayers[id] = {
           ...player,
-          // A penalty halves the start once, however many reasons (spec 3.4).
-          cashCents: pendingNextShift
-            ? penaltyStartingCash(player.cashCents, remainingBudgetCents, player.nextShiftDeductionCents)
-            : Math.max(
-                0,
-                player.cashCents + remainingBudgetCents - player.nextShiftDeductionCents,
-              ),
+          // No shift adds cash: what was carried over, less collections and unreturned tools.
+          cashCents: Math.max(0, remainingCashCents - player.nextShiftDeductionCents),
           nextShiftDeductionCents: 0,
           penalty: { pendingNextShift: false, activeThisShift: pendingNextShift },
           crime: createCrimeState(),
@@ -1151,7 +1069,6 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
         shift: nextShift,
         timeRemainingSeconds: SHIFT_DURATION_SECONDS,
         quota: effectiveQuota,
-        baseBudgetCents: schedule.baseBudgetCents,
         activeEvents: nextEvents,
         lastEvents: [...previousEvents],
         jackpotMachineId,

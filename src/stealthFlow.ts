@@ -13,7 +13,7 @@ import { isContrabandTool } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
 import type { LockedRoomId } from './sim/staffWing';
 import type {
-  DisguiseId, GameState, GuardLoot, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
+  DisguiseId, GameState, GuardLoot, LoanSharkState, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
 import type { MachineSlotInteractableId } from './world/interactables';
@@ -575,10 +575,6 @@ export function sodaSaleToast(soda: SodaId): string {
   return `Fizz-O-Matic: ${name}! ${effect}${lasts}.`;
 }
 
-/** The HUD banner while out of funds below quota. */
-export const OUT_OF_FUNDS_BANNER =
-  'OUT OF FUNDS — Jobs, hidden finds and Dez still pay cash. Clocking out now ends your run.';
-
 /** How long a clock-out warning stays armed for the confirming second press. */
 export const CLOCK_OUT_CONFIRM_MS = 5000;
 
@@ -607,13 +603,13 @@ export function finedEquipment(tickets: number, quota: number, player: PlayerSta
 
 /** V3C2 §3.4: the Skimmer in hand at shift end is confiscated and brings the penalty. */
 export const SKIMMER_CLOCK_OUT_WARNING =
-  'Clocking out with the Skimmer gets it confiscated: next shift your starting cash is halved ' +
-  'and a guard tails you. Press [E] on the manager again to clock out anyway.';
+  'Clocking out with the Skimmer gets it confiscated: next shift a guard tails you. ' +
+  'Press [E] on the manager again to clock out anyway.';
 
 /** The same for the Wire Clippers. */
 export const CLIPPERS_CLOCK_OUT_WARNING =
-  'Clocking out with the Wire Clippers gets them confiscated: next shift your starting cash is halved ' +
-  'and a guard tails you. Press [E] on the manager again to clock out anyway.';
+  'Clocking out with the Wire Clippers gets them confiscated: next shift a guard tails you. ' +
+  'Press [E] on the manager again to clock out anyway.';
 
 /** The clock-out warning for the contraband tool in hand. */
 export function contrabandClockOutWarning(tool: ToolId): string {
@@ -658,7 +654,7 @@ export function clockOutConfirm(
   const each = equipment.length > 1 ? ' each' : '';
   const warning =
     `Return the ${toolNames(equipment)} first, or lose ${dollars(MISSING_EQUIPMENT_FINE_CENTS)}${each} ` +
-    "from your next shift's starting cash. Press [E] on the manager again to clock out anyway.";
+    'from your cash next shift. Press [E] on the manager again to clock out anyway.';
   return { warning, warnedAt: armed };
 }
 
@@ -678,8 +674,15 @@ export function confiscationToast(
   if (tools.length > 0) parts.push(`Security took back your ${toolNames(tools)}.`);
   const { keys, penalty } = contraband;
   if (keys > 0) parts.push(`Security took ${keys} security keycard${keys === 1 ? '' : 's'}.`);
-  if (penalty) parts.push('Next shift: half your starting cash, and a guard on your tail.');
+  if (penalty) parts.push('Next shift: a guard on your tail.');
   return parts.length ? parts.join(' ') : null;
+}
+
+/** What Frank took as the shift began, or null when he took nothing. */
+export function collectionsToast({ lastGarnishedCents, debtCents }: LoanSharkState): string | null {
+  if (lastGarnishedCents <= 0) return null;
+  return `Frank's Collections: -${dollars(lastGarnishedCents)} garnished from your cash! ` +
+    `(Remaining debt: ${dollars(debtCents)})`;
 }
 
 /** The whole shakedown toast: why it started (a bust on a guard), then what was taken. */

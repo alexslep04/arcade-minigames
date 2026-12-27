@@ -323,13 +323,7 @@ describe('shift end and catches', () => {
     return withPlayer({ ...state, tickets: state.quota }, { cashCents });
   };
   const nextShift = (s: GameState) => dispatch(s, { type: 'NEXT_SHIFT' }, () => 0.5);
-  /** What NEXT_SHIFT adds to carried cash, taken from a shift that ended with empty hands. */
-  const budget = () => {
-    const clean = clockOut(withPlayer({ ...shift(), tickets: shift().quota }, { cashCents: 1000 }));
-    return me(nextShift(clean)).cashCents - me(clean).cashCents;
-  };
-
-  it("deducts from next shift's starting cash", () => {
+  it("deducts from the carried cash next shift", () => {
     const ended = clockOut(passing(1000));
     expect(ended.phase).toBe('report');
     expect(ended.lastReport?.equipmentFineCents).toBe(100);
@@ -341,7 +335,7 @@ describe('shift end and catches', () => {
     expect(held(ended)).toBeNull();
 
     const next = nextShift(ended);
-    expect(me(next).cashCents).toBe(500 + budget() - 100);
+    expect(me(next).cashCents).toBe(500 - 100);
     expect(me(next).nextShiftDeductionCents).toBe(0);
 
     const started = dispatch(next, { type: 'START_SHIFT', playerId });
@@ -376,20 +370,20 @@ describe('shift end and catches', () => {
     expect(held(ended)).toBeNull();
   });
 
-  it('never takes cash below zero, even with a garnished budget', () => {
-    const ended = clockOut(passing(0));
+  it("never takes cash below zero, even after Frank's collections", () => {
+    const ended = clockOut(passing(1000));
     const inDebt = withPlayer(ended, {
       loan: { ...me(ended).loan, debtCents: 1_000_000, overdueShifts: 9 },
     });
-    const { remainingBudgetCents } = advanceShiftLoan(me(inDebt).loan, budget());
-    const next = nextShift(withPlayer(inDebt, { nextShiftDeductionCents: remainingBudgetCents + 100 }));
+    const { remainingCashCents } = advanceShiftLoan(me(inDebt).loan, me(inDebt).cashCents);
+    expect(remainingCashCents).toBe(250);
+    const next = nextShift(withPlayer(inDebt, { nextShiftDeductionCents: remainingCashCents + 100 }));
     expect(me(next).cashCents).toBe(0);
     expect(me(next).nextShiftDeductionCents).toBe(0);
   });
 
   it('a run-ending shift charges nothing', () => {
     const state = withPlayer(hold(shift(), 'mop'), { cashCents: 1000 });
-    // CLOCK_OUT is refused under quota, so only the clock can end a run.
     const ended = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 9999 });
     expect(ended.phase).toBe('fired');
     expect(ended.lastReport?.equipmentFineCents).toBe(0);

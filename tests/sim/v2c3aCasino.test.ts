@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
-import { createInitialState, dispatch, isBankrupt } from '../../src/sim/engine';
+import { createInitialState, dispatch } from '../../src/sim/engine';
 import {
   createInitialMoneyWheelState,
   MONEY_WHEEL_BETS,
@@ -785,10 +785,10 @@ describe('Engine integration for all 5 V2C-3A casino games', () => {
     expect(fp.scratchOff).toEqual(createInitialScratchOffState());
   });
 
-  it('prevents bankruptcy while an active Monte/Scratch/War wager is unresolved and refunds on timer expiry', () => {
+  it('takes the last cash for a Monte or Scratch wager and refunds Monte on timer expiry', () => {
     const start = makeShiftState(100, 0, 500);
 
-    // Monte picking with $0 remaining cash is NOT bankrupt
+    // Monte picking with $0 remaining cash
     const monteActive = dispatch(
       start,
       {
@@ -799,9 +799,8 @@ describe('Engine integration for all 5 V2C-3A casino games', () => {
       () => 0.2,
     );
     expect(monteActive.players[LOCAL_PLAYER_ID].cashCents).toBe(0);
-    expect(isBankrupt(monteActive, LOCAL_PLAYER_ID)).toBe(false);
 
-    // Scratch-off scratching with $0 remaining cash is NOT bankrupt
+    // Scratch-off scratching with $0 remaining cash
     const scratchActive = dispatch(
       start,
       {
@@ -812,7 +811,6 @@ describe('Engine integration for all 5 V2C-3A casino games', () => {
       () => 0.5,
     );
     expect(scratchActive.players[LOCAL_PLAYER_ID].cashCents).toBe(0);
-    expect(isBankrupt(scratchActive, LOCAL_PLAYER_ID)).toBe(false);
 
     // Timer expiring during active Monte refunds the wager before evaluating shift
     const withQuotaMet: GameState = { ...monteActive, tickets: 500 };
@@ -895,7 +893,7 @@ describe('V2C-3A canonical tables, edge cases & guards', () => {
     ]);
   });
 
-  it('Casino War: bet blocked during tie; surrender/war outside tie are no-ops; tie with $0 left is not bankrupt', () => {
+  it('Casino War: bet blocked during tie; surrender/war outside tie are no-ops, even with $0 left', () => {
     const base = makeShiftState(100, 0, 500);
     const start: GameState = {
       ...base,
@@ -931,7 +929,6 @@ describe('V2C-3A canonical tables, edge cases & guards', () => {
     });
     expect(tied.players[LOCAL_PLAYER_ID].casinoWar.phase).toBe('tie');
     expect(tied.players[LOCAL_PLAYER_ID].cashCents).toBe(0);
-    expect(isBankrupt(tied, LOCAL_PLAYER_ID)).toBe(false);
     expect(
       dispatch(tied, {
         type: 'CASINO_WAR_BET',

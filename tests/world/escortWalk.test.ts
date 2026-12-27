@@ -25,7 +25,7 @@ import { FORFEIT_HOLD_SECONDS } from '../../src/world/securityGuards';
 import { SECURITY_DESK_SEAT, SECURITY_DOOR_INSIDE } from '../../src/world/securityRoom';
 import { OFFICE_DESK, STOCKROOM_DISGUISE_CRATE, STOCKROOM_TICKET_CRATE } from '../../src/world/staffWingLayout';
 import { WorkerManager } from '../../src/world/workers';
-import { withTool } from '../sim/testHelpers';
+import { withCash, withTool } from '../sim/testHelpers';
 import { realPhysics } from './buildArcade';
 import { DT, guardArcade, parkOthers } from './guardArcade';
 import { NO_JOBS, parkMiller, workerOpens } from './workerArcade';
@@ -146,7 +146,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
     Object.assign(guard, guards.getAgents()[0]);
     (guards.getAgents() as unknown[])[0] = guard;
     world.closeStaffDoors();
-    state = createInitialState(() => 0.5);
+    state = withCash(createInitialState(() => 0.5), 1000);
     act({ type: 'START_SHIFT', playerId: ME });
     [escort, end, catches, alarms, clock, blocked, held] = [null, null, [], 0, 0, new Set(), null];
     player.setMovementHeld(false);

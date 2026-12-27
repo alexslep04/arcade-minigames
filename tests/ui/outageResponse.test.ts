@@ -14,10 +14,10 @@ import type { Action, GameState } from '../../src/sim/types';
 import { SECURITY_DESK_SEAT } from '../../src/world/securityRoom';
 import { WorkerBrain, type PriorityRepair, type WorkerSites } from '../../src/world/workerBrain';
 import { createStealthSession } from '../../src/stealthFlow';
-import { withTool } from '../sim/testHelpers';
+import { withCash, withTool } from '../sim/testHelpers';
 
 const act = (state: GameState, action: Action) => dispatch(state, action, () => 0.5);
-const shift = () => act(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
+const shift = () => act(withCash(createInitialState(() => 0.5), 1000), { type: 'START_SHIFT', playerId: P });
 const cut = (state: GameState, type: 'POWER_CUT' | 'CAMERA_CUT') =>
   act(withTool(state, P, 'wireClippers'), { type, playerId: P });
 

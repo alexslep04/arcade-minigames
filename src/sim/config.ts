@@ -220,27 +220,26 @@ export const SCRATCH_PAYOUT_TABLE: readonly { multiplier: number; weight: number
 ];
 
 export interface ShiftScheduleEntry {
-  baseBudgetCents: number;
   quota: number;
 }
 
 const SHIFT_SCHEDULE_TABLE: readonly ShiftScheduleEntry[] = [
-  { baseBudgetCents: 1000, quota: 500 },
-  { baseBudgetCents: 1000, quota: 750 },
-  { baseBudgetCents: 1100, quota: 1150 },
-  { baseBudgetCents: 1100, quota: 1700 },
-  { baseBudgetCents: 1200, quota: 2450 },
-  { baseBudgetCents: 1200, quota: 3500 },
-  { baseBudgetCents: 1300, quota: 5000 },
-  { baseBudgetCents: 1300, quota: 7000 },
-  { baseBudgetCents: 1400, quota: 9800 },
-  { baseBudgetCents: 1500, quota: 13500 },
+  { quota: 500 },
+  { quota: 750 },
+  { quota: 1150 },
+  { quota: 1700 },
+  { quota: 2450 },
+  { quota: 3500 },
+  { quota: 5000 },
+  { quota: 7000 },
+  { quota: 9800 },
+  { quota: 13500 },
 ];
 
 /**
- * Returns the baseline daily budget (in cents) and ticket quota for a 1-indexed shift.
- * Shifts 1-10 follow the fixed V2C steeper table; shifts 11+ add $1.00 every
- * even shift (12, 14, ...) and scale quota by 1.38x rounded to the nearest 50.
+ * Returns the ticket quota for a 1-indexed shift.
+ * Shifts 1-10 follow the fixed V2C steeper table; shifts 11+ scale it by
+ * 1.38x, rounded to the nearest 50.
  */
 export function getShiftSchedule(shift: number): ShiftScheduleEntry {
   const normalizedShift = Math.max(1, Math.floor(shift));
@@ -248,17 +247,13 @@ export function getShiftSchedule(shift: number): ShiftScheduleEntry {
     return { ...SHIFT_SCHEDULE_TABLE[normalizedShift - 1] };
   }
 
-  let { baseBudgetCents, quota } =
-    SHIFT_SCHEDULE_TABLE[SHIFT_SCHEDULE_TABLE.length - 1];
+  let { quota } = SHIFT_SCHEDULE_TABLE[SHIFT_SCHEDULE_TABLE.length - 1];
 
   for (let s = SHIFT_SCHEDULE_TABLE.length + 1; s <= normalizedShift; s++) {
-    if (s % 2 === 0) {
-      baseBudgetCents += 100;
-    }
     quota = Math.round((quota * 1.38) / 50) * 50;
   }
 
-  return { baseBudgetCents, quota };
+  return { quota };
 }
 
 export const ALL_MACHINE_IDS: readonly MachineId[] = [
@@ -586,9 +581,9 @@ export interface TicketPrinterConfig extends UpgradeConfig {
   bonusPerLevel: number;
 }
 
-export interface DeepPocketsConfig extends UpgradeConfig {
+export interface OvertimePayConfig extends UpgradeConfig {
   id: 'deep_pockets';
-  bonusCentsPerLevel: number;
+  jobPayBonusPerLevel: number;
 }
 
 export interface LoyaltyCardConfig extends UpgradeConfig {
@@ -620,7 +615,7 @@ export interface StickyFingersConfig extends UpgradeConfig {
 export type AnyUpgradeConfig =
   | StickyFingersConfig
   | TicketPrinterConfig
-  | DeepPocketsConfig
+  | OvertimePayConfig
   | LoyaltyCardConfig
   | PiggyBankConfig
   | SpareChangeConfig
@@ -629,7 +624,7 @@ export type AnyUpgradeConfig =
 export const UPGRADES: {
   sticky_fingers: StickyFingersConfig;
   ticket_printer: TicketPrinterConfig;
-  deep_pockets: DeepPocketsConfig;
+  deep_pockets: OvertimePayConfig;
   loyalty_card: LoyaltyCardConfig;
   piggy_bank: PiggyBankConfig;
   spare_change: SpareChangeConfig;
@@ -654,11 +649,11 @@ export const UPGRADES: {
   },
   deep_pockets: {
     id: 'deep_pockets',
-    name: 'Deep Pockets',
+    name: 'Overtime Pay',
     maxLevel: 5,
     costs: [450, 1100, 2400, 5000, 10000],
-    bonusCentsPerLevel: 200,
-    description: '+$2.00 daily operating budget per level.',
+    jobPayBonusPerLevel: 0.2,
+    description: '+20% job pay per level.',
   },
   loyalty_card: {
     id: 'loyalty_card',
@@ -803,7 +798,7 @@ export const LOAN_SHARK_CONFIG = {
   initialDebtMultiplier: 2,
   overdueInterestRate: 0.5,
   garnishAfterOverdueShifts: 2,
-  garnishBudgetRate: 0.5,
+  garnishCashRate: 0.5,
 } as const;
 
 export interface EventConfig {
@@ -903,27 +898,21 @@ export const EVENT_CONFLICTS: readonly [EventId, EventId][] = [
 export const MANAGER_QUIPS = {
   clockIn: [
     'Get out there and inflate those ticket numbers—our landlord thinks this place is booming!',
-    'Remember: marketing promised "everyone wins tons of tickets." Make it look true on your tiny budget.',
+    'Remember: marketing promised "everyone wins tons of tickets." Make it look true on your own dime.',
     'Clock in and start feeding coins. If the floor looks dead, we are both updating our resumes.',
-    'Here is your daily "operating budget." Turn it into a mountain of tickets before five o\'clock.',
-  ],
-  quotaNotMet: [
-    'Hit your quota first! Do you have any idea how much these neon tubes cost per hour?',
-    'Not enough tickets yet. Our social media ad needs bigger numbers—get back on the floor!',
-    'No early clock-outs until that quota board turns green. The investors are watching.',
-    'You call that hype? Go pump those machines until the ticket counter begs for mercy.',
+    'Nobody hands you money here. Work a job off the board, then turn it into a mountain of tickets before five o\'clock.',
   ],
   clockOutPass: [
-    'Quota met! Marketing is printing the fake testimonials now—expect a generous "merit raise" tomorrow.',
+    'Quota met! Marketing is printing the fake testimonials now—expect a generous "thank you" and a bigger target tomorrow.',
     'Impressive ticket inflation! I\'ll reward your competence with a slightly larger quota next shift.',
     'Solid hustle. The landlord bought our story for another day—clock out and check your HR review.',
-    'Great work faking foot traffic! Enjoy your microscopic budget bump and steeper target tomorrow.',
+    'Great work faking foot traffic! Enjoy your microscopic pat on the back and steeper target tomorrow.',
   ],
 } as const;
 
-export const HR_MERIT_RAISE_REMARKS: readonly string[] = [
-  'Congratulations on your Competency-Based Merit Raise! To celebrate, HR has enacted a Mandatory Productivity Adjustment to your ticket quota.',
-  'Your heroic ticket inflation kept the neon signs powered another day. Please accept a nominal operating-budget adjustment alongside a steeper target.',
+export const HR_PRODUCTIVITY_REMARKS: readonly string[] = [
+  'Congratulations on your Competency-Based Commendation! To celebrate, HR has enacted a Mandatory Productivity Adjustment to your ticket quota.',
+  'Your heroic ticket inflation kept the neon signs powered another day. Please accept a nominal round of applause alongside a steeper target.',
   'Marketing reports record-breaking "organic" hype! In recognition, management is rewarding your efficiency with significantly harder expectations.',
-  'Exceptional compliance! Your budget has been reviewed for generosity while your quota has been aggressively right-sized for shareholder morale.',
+  'Exceptional compliance! Your performance has been reviewed for generosity while your quota has been aggressively right-sized for shareholder morale.',
 ];

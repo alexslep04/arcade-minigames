@@ -1,7 +1,7 @@
 import {
   ALL_MACHINE_IDS,
   getShiftSchedule,
-  HR_MERIT_RAISE_REMARKS,
+  HR_PRODUCTIVITY_REMARKS,
   SHIFT_DURATION_SECONDS,
   TICKET_CARRYOVER_RATE,
 } from './config';
@@ -94,7 +94,7 @@ const TITLE_REMARKS: Record<string, string> = {
   'High Roller':
     'HR notes your suspiciously profitable lunch breaks at the Lucky Lounge.',
   'Problem Gambler':
-    'Please review Section 4B of the handbook regarding company operating funds.',
+    'Please review Section 4B of the handbook regarding paychecks and felt tables.',
   'Snake Charmer':
     'Your dedication to pixelated reptiles has been noted in your permanent file.',
   'Wall Breaker':
@@ -110,7 +110,7 @@ const TITLE_REMARKS: Record<string, string> = {
   'Paddle Prodigy':
     'Endless high-speed rallies are the exact hustle this sinking arcade needs.',
   'Asteroid Ace':
-    'You pulverized more space rocks than our facilities budget can legally insure.',
+    'You pulverized more space rocks than our facilities team can legally insure.',
   'Neon Flier':
     'Your relentless flapping inspired management to cut elevator maintenance.',
   'Maze Muncher':
@@ -130,7 +130,7 @@ const TITLE_REMARKS: Record<string, string> = {
   'Beat Master':
     'You hit every synthwave beat while staying strictly within unpaid overtime limits.',
   'Pinball Wizard':
-    'Management loves how you keep the silver ball alive without tilting the quarterly budget.',
+    'Management loves how you keep the silver ball alive without tilting the quarterly numbers.',
   'Rink Shark':
     'Your ruthless air hockey defense has been forwarded to corporate legal for inspiration.',
   'Bug Zapper':
@@ -187,23 +187,16 @@ export function selectEmployeeTitle(
   return 'Adequate Cog';
 }
 
-function buildMeritRaiseNote(shift: number, passed: boolean): string {
+function buildHrNote(shift: number, passed: boolean): string {
   if (!passed) {
-    return 'Merit raise revoked due to immediate termination. Please vacate the lobby.';
+    return 'Productivity review cancelled due to immediate termination. Please vacate the lobby.';
   }
-  const currentSchedule = getShiftSchedule(shift);
-  const nextSchedule = getShiftSchedule(shift + 1);
-  const budgetDeltaCents =
-    nextSchedule.baseBudgetCents - currentSchedule.baseBudgetCents;
   const remark =
-    HR_MERIT_RAISE_REMARKS[
-      Math.max(0, shift - 1) % HR_MERIT_RAISE_REMARKS.length
+    HR_PRODUCTIVITY_REMARKS[
+      Math.max(0, shift - 1) % HR_PRODUCTIVITY_REMARKS.length
     ];
-  const raisePart =
-    budgetDeltaCents > 0
-      ? `+$${(budgetDeltaCents / 100).toFixed(2)} daily budget "merit raise"`
-      : '$0.00 daily budget adjustment';
-  return `${remark} (${raisePart} · Next shift base quota: ${nextSchedule.quota.toLocaleString()} tickets.)`;
+  const { quota } = getShiftSchedule(shift + 1);
+  return `${remark} Next shift base quota: ${quota.toLocaleString()} tickets.`;
 }
 
 export function carriedOverTickets(excessTickets: number): number {
@@ -251,7 +244,7 @@ export function buildShiftReport(
     refundsTriggered: stats.refundsTriggered,
     title,
     remark,
-    meritRaiseNote: buildMeritRaiseNote(state.shift, passed),
+    hrNote: buildHrNote(state.shift, passed),
     jobsCompleted: jobsDoneCount(state),
     jobsTotal: countedJobs(state.jobs).length,
     equipmentFineCents,

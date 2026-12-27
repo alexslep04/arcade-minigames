@@ -7,6 +7,7 @@ import {
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { withCash } from '../sim/testHelpers';
 import { restorePowerJob } from '../../src/sim/jobs';
 import type { GameState, MachineId, ShiftJob, ShiftJobsState } from '../../src/sim/types';
 import {
@@ -194,7 +195,7 @@ describe('Live cabinet screen texture binding (GPU safety)', () => {
 describe('InteractableManager (V2A expanded interactables)', () => {
   it('supports all 7 arcade machines, Free Samples, Loyalty Card, and insufficient cash', () => {
     const camera = createCameraLookingAtOrigin();
-    let state: GameState = createInitialState();
+    let state: GameState = withCash(createInitialState(), 1000);
     state = dispatch(state, { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
 
     for (const machineId of ALL_MACHINE_IDS) {
@@ -402,7 +403,7 @@ describe('InteractableManager (V2A expanded interactables)', () => {
 
   it('blocks interactions through walls/occluders, shows Out of Order ahead of machines behind them, and reports Machine in Use & Doors', () => {
     const camera = createCameraLookingAtOrigin(); // at (0, 0, 1.5) looking toward -Z
-    const shiftState = dispatch(createInitialState(), {
+    const shiftState = dispatch(withCash(createInitialState(), 1000), {
       type: 'START_SHIFT',
       playerId: LOCAL_PLAYER_ID,
     });
@@ -535,7 +536,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
 
   it('InteractableManager.unregister removes the object and clears userData.interactableId', () => {
     const camera = createCameraLookingAtOrigin();
-    const shiftState = dispatch(createInitialState(), {
+    const shiftState = dispatch(withCash(createInitialState(), 1000), {
       type: 'START_SHIFT',
       playerId: LOCAL_PLAYER_ID,
     });
@@ -2365,7 +2366,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables, world } = await buildArcade();
-      const state = { ...createInitialState(), phase: 'shift' as const };
+      const state = { ...withCash(createInitialState(), 1000), phase: 'shift' as const };
       const seat = (interactables as unknown as { objects: Map<string, THREE.Object3D> }).objects
         .get('blackjack_seat_1')!;
       const p = seat.getWorldPosition(new THREE.Vector3());

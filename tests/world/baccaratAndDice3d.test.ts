@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { withCash } from '../sim/testHelpers';
 import type { BaccaratState, GameState } from '../../src/sim/types';
 import {
   AssetRegistry,
@@ -497,7 +498,7 @@ describe('DiceTable3D (Review Focus #2: animation-to-result integrity)', () => {
 describe('InteractableManager (Baccarat, High-Low Dice, stall_door_2, new cabinets)', () => {
   it('resolves prompts for baccarat_seat_0, dice_seat_0, stall_door_2, asteroids, and rhythm_beat', () => {
     const camera = createCameraLookingAtOrigin();
-    const preShiftState: GameState = createInitialState();
+    const preShiftState: GameState = withCash(createInitialState(), 1000);
     const shiftState: GameState = dispatch(preShiftState, {
       type: 'START_SHIFT',
       playerId: LOCAL_PLAYER_ID,
@@ -567,7 +568,7 @@ describe('InteractableManager (Baccarat, High-Low Dice, stall_door_2, new cabine
 
   it('isolates per-slot duplicate cabinet occupancy (cabinet_0 vs cabinet_1) and cleans up slot mapping on unregister', () => {
     // Seeded: a random repair job would break a cabinet under test.
-    const preShiftState: GameState = createInitialState(() => 0.5);
+    const preShiftState: GameState = withCash(createInitialState(() => 0.5), 1000);
     const shiftState: GameState = dispatch(preShiftState, {
       type: 'START_SHIFT',
       playerId: LOCAL_PLAYER_ID,

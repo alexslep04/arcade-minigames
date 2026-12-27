@@ -6,7 +6,6 @@
  */
 import { workTargetFor, type WorkTarget } from './cabinetActions';
 import {
-  JOB_REWARD_CENTS,
   JUKEBOX_REPAIR_HOLD_SECONDS,
   LOCAL_PLAYER_ID,
   RESTORE_POWER_HOLD_SECONDS,
@@ -25,7 +24,7 @@ import {
   type GatedAction,
   type ItemJobType,
 } from './sim/equipment';
-import { glassesReadyJob, glassPickJob, isLegitimateAction, type PanelTarget } from './sim/jobs';
+import { glassesReadyJob, glassPickJob, isLegitimateAction, jobRewardCents, type PanelTarget } from './sim/jobs';
 import type { Action, GameState, Rng, ShiftJob } from './sim/types';
 import {
   HoldToAct,
@@ -291,6 +290,6 @@ export class JobActions {
   private finishJob(job: ShiftJob, type: 'JOB_COMPLETE' | 'JOB_DELIVER_ITEM' = 'JOB_COMPLETE'): void {
     if (!this.apply({ type, playerId: LOCAL_PLAYER_ID, jobId: job.id })) return;
     this.deps.sound.playCoinInsert();
-    this.deps.toast(jobCompletionToast(job, JOB_REWARD_CENTS[job.type]), 3500);
+    this.deps.toast(jobCompletionToast(job, jobRewardCents(this.deps.getState(), job.type)), 3500);
   }
 }
