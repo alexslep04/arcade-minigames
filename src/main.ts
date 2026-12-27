@@ -2221,6 +2221,8 @@ async function bootstrap(): Promise<void> {
   };
 
   const handleShiftEnded = (): void => {
+    // "The shift ends soon" has no place over the report.
+    hud.clearWindowNotices();
     jobBoardClock.reset();
     sound.stopAlarm();
     forfeitStealth();

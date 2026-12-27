@@ -423,21 +423,67 @@ describe('LockerModal', () => {
     expect(column('Carrying').textContent).toBe('CarryingNothing');
   });
 
-  it('keeps focus on the pressed step, then on the nearest one in its row that works', () => {
-    const { doc, step } = mount(holding({ cash: 250, tickets: 700 }));
+  /** Enter on the focused button, as a browser does it: keydown bubbles, and clicks unless prevented. */
+  function pressEnter(doc: ReturnType<typeof mount>['doc'], repeat = false, key = 'Enter'): void {
+    const target = doc.activeElement as unknown as ReturnType<typeof createContainer>['container'];
+    let prevented = false;
+    const event = { key, repeat, target, preventDefault: () => { prevented = true; } };
+    for (let el: typeof target | null = target; el; el = el.parentElement) {
+      for (const listener of el.listeners.keydown ?? []) listener(event);
+    }
+    if (!prevented) target.click();
+  }
+
+  it('keeps focus on a pressed step that still works, else moves it to Close', () => {
+    const { doc, step, buttons } = mount(holding({ cash: 250 }, { tickets: 60 }));
     const press = (label: string) => { step(label).focus(); step(label).click(); };
-    const focused = () => (doc.activeElement as unknown as { attributes: Record<string, string> }).attributes['aria-label'];
     press('Store $1 — Cash');
-    expect(focused()).toBe('Store $1 — Cash');
+    expect(doc.activeElement).toBe(step('Store $1 — Cash'));
     press('Store $1 — Cash');
-    // 50 cents left: only All still stores.
-    expect(focused()).toBe('Store All — Cash');
-    press('Store All — Cash');
-    expect(focused()).toBe('Take $1 — Cash');
-    press('Take All — Cash');
-    expect(focused()).toBe('Store All — Cash');
-    press('Store extra tickets');
-    expect(focused()).toBe('Store All — Tickets');
+    // 50 cents left: All still stores, but the focus never goes to another savings button.
+    expect(step('Store All — Cash').disabled).toBe(false);
+    expect(doc.activeElement).toBe(buttons().at(-1));
+    press('Take 50 — Tickets');
+    expect(doc.activeElement).toBe(buttons().at(-1));
+  });
+
+  it('a second Enter after Store extra tickets closes, with the quota still carried', () => {
+    const { doc, step, move, close, state } = mount(holding({ tickets: 700 }));
+    step('Store extra tickets').focus();
+    pressEnter(doc);
+    pressEnter(doc);
+    expect(move).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    expect([state().tickets, state().players[playerId].locker.tickets]).toEqual([500, 200]);
+  });
+
+  it('a second Enter after storing all the cash takes nothing back', () => {
+    const { doc, step, move, close, state } = mount(holding({ cash: 850 }));
+    step('Store All — Cash').focus();
+    pressEnter(doc);
+    pressEnter(doc);
+    expect(move).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    expect(state().players[playerId].locker.cashCents).toBe(850);
+  });
+
+  it.each(['Enter', ' '])('a held key (%j) moves once and does not close the window', (key) => {
+    for (const label of ['Store 50 — Tickets', 'Store extra tickets', 'Store Claw Plushie ×2']) {
+      const { container, doc, move, close } = mount({ ...stocked(), quota: 500, tickets: 700 });
+      container.findOne((el) => el.attributes['aria-label'] === label)!.focus();
+      pressEnter(doc, false, key);
+      for (let i = 0; i < 5; i++) pressEnter(doc, true, key);
+      expect(move, label).toHaveBeenCalledOnce();
+      expect(close, label).not.toHaveBeenCalled();
+    }
+  });
+
+  it('the last item moved never sends the focus to a savings button', () => {
+    const { doc, buttons } = mount({ ...withTool(empty(), playerId, 'mop'), tickets: 700 });
+    buttons()[0].focus();
+    buttons()[0].click();
+    expect(doc.activeElement).toBe(buttons()[0]);
+    expect(buttons()[0].textContent).toBe('Take');
   });
 
   it('keeps focus on an item there is more than one of', () => {

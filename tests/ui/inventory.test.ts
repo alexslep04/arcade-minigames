@@ -302,6 +302,8 @@ describe('HUD toasts over an open window', () => {
     hud.showToast('plain');
     hud.showToast('notice', 8000, { overWindows: true });
     expect(layer.children.map((t) => t.classList.contains('hud-toast--over-windows'))).toEqual([false, true]);
+    hud.clearWindowNotices();
+    expect(layer.children.map((t) => t.textContent)).toEqual(['plain']);
     hud.setVisible(false);
     expect(layer.classList.contains('is-hidden')).toBe(true);
     hud.unmount();

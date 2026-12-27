@@ -528,6 +528,13 @@ export class HudView {
     this.toastTimers.add(removeTimer);
   }
 
+  /** Removes the toasts shown with `overWindows`; the others stay. */
+  clearWindowNotices(): void {
+    for (const toast of [...(this.toastContainerEl?.children ?? [])]) {
+      if (toast.classList.contains('hud-toast--over-windows')) toast.remove();
+    }
+  }
+
   clearToasts(): void {
     for (const timerId of this.toastTimers) {
       window.clearTimeout(timerId);

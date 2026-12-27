@@ -2,21 +2,24 @@ import type { LockerDirection } from '../sim/locker';
 import type { LockerItem } from '../sim/types';
 import type { LockerRow, LockerSavingsRow, LockerStep, LockerView } from './lockerModel';
 
-/** A button on screen: `key` names it across redraws, `group` is the savings row or column it sits in. */
+/** A button on screen: `key` names it across redraws, `group` is the part of the window it sits in. */
 interface KeyedButton {
   key: string;
-  group: string;
+  group: 'savings' | LockerDirection | 'close';
   button: HTMLButtonElement;
 }
 
 /**
- * The button to focus after a redraw: the one that was pressed if it still works, else the nearest that
- * does, in its own row or column first. A button that is gone counts from the place it had.
+ * The button to focus after a redraw: the pressed one if it still works. Otherwise a savings button gives
+ * way to Close, so a second press never moves money the first one left; an item gives way to the nearest
+ * item that works, in its own column first, counting from the place it had.
  */
 function nextFocus(before: KeyedButton[], after: KeyedButton[], focused: KeyedButton): HTMLButtonElement | undefined {
   const same = after.findIndex(({ key }) => key === focused.key);
+  if (same >= 0 && !after[same].button.disabled) return after[same].button;
+  if (focused.group === 'savings') return after.find(({ group }) => group === 'close')?.button;
   const place = same >= 0 ? same : before.indexOf(focused);
-  const working = after.filter(({ button }) => !button.disabled);
+  const working = after.filter(({ button, group }) => !button.disabled && group !== 'savings');
   const nearby = working.filter(({ group }) => group === focused.group);
   const distance = (entry: KeyedButton) => Math.abs(after.indexOf(entry) - place);
   return (nearby.length > 0 ? nearby : working).sort((a, b) => distance(a) - distance(b))[0]?.button;
@@ -46,6 +49,10 @@ export class LockerModal {
     const panel = el('section', 'stealth-panel inventory-panel locker-panel');
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Your Locker');
+    // A held key presses once: its repeats would press whatever the redraw has focused, Close included.
+    panel.addEventListener('keydown', (event) => {
+      if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+    });
     this.cancel = () => {
       if (this.root !== root) return;
       this.unmount();
@@ -63,7 +70,7 @@ export class LockerModal {
       const drawn: KeyedButton[] = [];
       /** A button that makes one move; null leaves it disabled. */
       const moveButton = (
-        text: string, name: string, className: string, key: string, group: string,
+        text: string, name: string, className: string, key: string, group: KeyedButton['group'],
         direction: LockerDirection, item: LockerItem | null,
       ) => {
         const button = el('button', className, text);
@@ -87,7 +94,7 @@ export class LockerModal {
         for (const { label, item } of list) {
           const name = label.startsWith(verb) ? label : `${verb} ${label} — ${row.label}`;
           strip.append(moveButton(
-            label, name, 'inventory-equip locker-step', `${direction} ${row.kind} ${label}`, row.kind, direction, item,
+            label, name, 'inventory-equip locker-step', `${direction} ${row.kind} ${label}`, 'savings', direction, item,
           ));
         }
         side.append(strip);
