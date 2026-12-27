@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RESTROOM_AREAS } from './areas';
 import { WING_CORRIDOR_MID_Z, WING_ROOMS_MID_Z } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, RESTROOM_ANNEX_HEIGHT } from './stallLayout';
-import { VAULT_LOBBY_BOUNDS } from './vaultLayout';
+import { VAULT_LOBBY_BOUNDS, VAULT_ROOM_BOUNDS } from './vaultLayout';
 
 /** What every PointLight becomes in an outage, in its own slot, so no light is added or removed. */
 export const EMERGENCY_LIGHT_COLOR = 0xff2a1f;
@@ -28,11 +28,11 @@ export function keepLit(material: THREE.Material): void {
   material.userData.keepLit = true;
 }
 
-/** The ceiling of the room at a point: a restroom annex, a room behind the north wall, the vault's lobby, or the arcade itself. */
+/** The ceiling of the room at a point: a restroom annex, a room behind the north wall, the vault or its lobby, or the arcade itself. */
 export function emergencyCeilingY({ x, z }: { x: number; z: number }): number {
   const inside = (r: { minX: number; maxX: number; minZ: number; maxZ: number }) =>
     x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
-  if (z < NORTH_WALL_BACK_Z || inside(VAULT_LOBBY_BOUNDS)) return NORTH_ANNEX_HEIGHT;
+  if (z < NORTH_WALL_BACK_Z || inside(VAULT_LOBBY_BOUNDS) || inside(VAULT_ROOM_BOUNDS)) return NORTH_ANNEX_HEIGHT;
   return RESTROOM_AREAS.some(inside) ? RESTROOM_ANNEX_HEIGHT : ARCADE_CEILING_Y;
 }
 

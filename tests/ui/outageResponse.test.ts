@@ -247,7 +247,7 @@ describe('what the player is in the middle of when the power goes (V4F)', () => 
     for (const mode of [
       'walking', 'pause', 'title', 'report', 'blackjack', 'roulette', 'baccarat', 'high_low_dice', 'casino_war',
       'three_card_monte', 'plinko', 'bar', 'loan_shark', 'shop', 'pickpocket', 'wardrobe', 'inventory', 'locker', 'job_board',
-      'cabinet_panel', 'fence', 'safe', 'wiring', 'shakedown',
+      'cabinet_panel', 'fence', 'safe', 'vault_keypad', 'wiring', 'shakedown',
     ] as const) {
       const { end, called } = ends();
       expect(endPlayInTheDark(mode, end), mode).toBe(false);

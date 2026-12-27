@@ -4,11 +4,12 @@ import { deedPaymentRefusal, hasPerk, isHeistOpen } from '../../src/sim/arcadeDe
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { getCombinedEventModifiers } from '../../src/sim/events';
 import { handsFullReason, heldItem, TOOL_IDS } from '../../src/sim/equipment';
-import { carriesDeed, createHeistState, isVaultCode, vaultKeypadRefusal } from '../../src/sim/heist';
+import { carriesDeed, createHeistState, isVaultCode, vaultDialsRefusal, vaultKeypadRefusal } from '../../src/sim/heist';
 import { canEnterLockedRoom, hasJobPass, isAlarmActive } from '../../src/sim/staffWing';
 import type {
   Action, DeedState, DisguiseId, GameState, HeistState, JobType, PlayerState, ShiftJob, ToolId,
 } from '../../src/sim/types';
+import { catchBringsPenalty } from '../../src/sim/crime';
 import { DISGUISES, wearableDisguises } from '../../src/sim/wardrobe';
 import { withCash, withTool } from './testHelpers';
 
@@ -171,6 +172,22 @@ describe('the dials', () => {
     }
   });
 
+  it('say why they refuse', () => {
+    const refusal = (s: GameState) => vaultDialsRefusal(s, playerId);
+    // Whoever slipped in behind a guard needs no code.
+    expect(open().heist.code).toBeNull();
+    expect([refusal(open()), refusal(dial(open(), 0)), refusal(twoDials())]).toEqual([null, null, null]);
+    expect(refusal(shift())).toBe('Locked');
+    expect(refusal(withHeist(open(), { sealed: true }))).toBe('Sealed until next shift');
+    expect(refusal(withDeed(open(), { owner: 'stolen' }))).toBe('The arcade is already yours');
+    expect(refusal(carrying())).toBe('Already open');
+    // Full hands matter at the third only.
+    const mop = withTool(open(), playerId, 'mop');
+    expect([refusal(mop), refusal(dial(mop, 0))]).toEqual([null, null]);
+    expect(refusal(twoDials(mop))).toBe('Put back the Mop first');
+    expect(vaultDialsRefusal(open(), 'nobody')).toBe('Locked');
+  });
+
   it('do nothing outside a shift, in a shakedown, or with the vault shut', () => {
     const { machineSlotAssignment: [machineId] } = open();
     const cases: Record<string, GameState> = {
@@ -278,6 +295,19 @@ describe('a catch', () => {
     // One already due stays due.
     const due = patch(keyed, { penalty: { pendingNextShift: true, activeThisShift: false } });
     expect(pending(begin(due, true))).toBe(true);
+  });
+
+  it('there is an ordinary one while the heist is not open (R11)', () => {
+    for (const start of [shift(), withDeed(open(), { payments: 2 }), withDeed(open(), { owner: 'stolen' }),
+      withDeed(open(), { payments: 4, owner: 'bought' })]) {
+      const keyed = mark(withKey(start));
+      const caught = begin(keyed, true);
+      expect(caught.heist).toBe(keyed.heist);
+      expect(me(caught).penalty.pendingNextShift).toBe(true);
+      expect(catchBringsPenalty(keyed, me(keyed), true)).toBe(true);
+    }
+    const keyed = withKey(open());
+    expect([catchBringsPenalty(keyed, me(keyed), true), catchBringsPenalty(keyed, me(keyed))]).toEqual([false, true]);
   });
 
   it('anywhere else without the deed is an ordinary one', () => {

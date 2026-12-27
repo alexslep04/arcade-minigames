@@ -50,6 +50,16 @@ export function huntOutfitWorn(player: PlayerState): PlayerState {
   };
 }
 
+/** Why the deed's safe takes no try at its next dial, or null when it does. A code isn't asked for: he is in there. */
+export function vaultDialsRefusal(state: GameState, playerId: PlayerId): string | null {
+  const refusal = vaultKeypadRefusal(state, playerId);
+  if (refusal !== null) return refusal;
+  const { dialsOpen } = state.heist;
+  if (dialsOpen === 3) return 'Already open';
+  // Behind the third is the deed, which takes both hands.
+  return dialsOpen === 2 ? handsFullReason(state, playerId) : null;
+}
+
 /** `HEIST_DIAL_OPEN`: the dials open in order. Returns `state` itself when this one can't. */
 export function openVaultDial(
   state: GameState,
@@ -57,13 +67,12 @@ export function openVaultDial(
 ): GameState {
   const { heist } = state;
   const player = state.players[playerId];
-  if (vaultKeypadRefusal(state, playerId) !== null || player.crime.shakedownActive || dial !== heist.dialsOpen) {
+  if (vaultDialsRefusal(state, playerId) !== null || player.crime.shakedownActive || dial !== heist.dialsOpen) {
     return state;
   }
   if (dial === 0) return { ...state, heist: { ...heist, dialsOpen: 1 } };
   if (dial === 1) return { ...state, heist: { ...heist, dialsOpen: 2 } };
-  // Behind the third is the deed, which takes both hands.
-  if (handsFullReason(state, playerId) !== null || player.activeMachine || player.wardrobe.clawPaid) return state;
+  if (player.activeMachine || player.wardrobe.clawPaid) return state;
   return {
     ...state,
     heist: { ...heist, dialsOpen: 3, deed: 'hands' },
@@ -76,9 +85,12 @@ export function returnDeed(heist: HeistState): HeistState {
   return heist.deed === 'hands' ? { ...heist, deed: 'vault', dialsOpen: 0 } : heist;
 }
 
-/** Whether a catch is one of the heist's: in the vault or its lobby (`inVault`), or with the deed. */
+/**
+ * Whether a catch is one of the heist's: with the deed, or in the vault or its lobby (`inVault`)
+ * while the heist is open. Before that and after it, they are locked rooms like any other (R11).
+ */
 export function isHeistCatch(state: GameState, inVault = false): boolean {
-  return inVault || carriesDeed(state);
+  return (inVault && isHeistOpen(state)) || carriesDeed(state);
 }
 
 /** After such a catch the deed is back and the vault stays shut for the rest of the shift. */

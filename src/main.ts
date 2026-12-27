@@ -120,7 +120,7 @@ import {
   type PromptLine,
 } from './cabinetActions';
 import { DEED_IN_HANDS_REFUSAL, heldItem, TOOL_LABELS } from './sim/equipment';
-import { carriesDeed } from './sim/heist';
+import { carriesDeed, isVaultCode, vaultKeypadRefusal } from './sim/heist';
 import { isContrabandTool } from './sim/contraband';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { bossStallToast } from './ui/deedModel';
@@ -141,6 +141,7 @@ import { buildEndingView, type EndingKind } from './ui/endingModel';
 import { EndingScreen } from './ui/endingScreen';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { SafeDial, type SafeDialEnd } from './ui/safeDial';
+import { VaultKeypad, type VaultKeypadEnd } from './ui/vaultKeypad';
 import { ShiftReportModal } from './ui/shiftReport';
 import { heldItemHint } from './ui/toolbarModel';
 import { upgradeOutcome, upgradeOutcomeSound } from './ui/upgradePaymentModel';
@@ -238,6 +239,7 @@ import {
   parseDiceBetId,
   parseRouletteBetId,
   KEYCARD_DOOR_LOCKED_PROMPT,
+  vaultDoorLockedPrompt,
   wingContext,
   type BlackjackSeatId,
   type InteractableHit,
@@ -269,7 +271,7 @@ import { tvFeed } from './world/tvContent';
 import { buildLoungeSlides, type LoungeSlide } from './world/loungeTvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
-import { isKeycardDoorId, keycardDoorUnlocked, unlockedKeycardDoors } from './world/lockedRooms';
+import { isInVault, isKeycardDoorId, keycardDoorUnlocked, lockedRoomAt, unlockedKeycardDoors } from './world/lockedRooms';
 import { LOCKED_ROOM_ALARM_TOASTS, LockedRoomWatch } from './lockedRoomWatch';
 import { HALL_CAMERA_ID } from './world/securityCameras';
 import { SECURITY_DESK_SEAT } from './world/securityRoom';
@@ -306,10 +308,11 @@ type StealthMode =
   | 'cabinet_panel'
   | 'fence'
   | 'safe'
+  | 'vault_keypad'
   | 'wiring';
 
 /** Modes the guards keep moving in: a catch closes the overlay ones first. */
-export const GUARD_LIVE_MODES: ReadonlySet<AppMode> = new Set<AppMode>(['walking', 'cabinet_panel', 'fence', 'safe']);
+export const GUARD_LIVE_MODES: ReadonlySet<AppMode> = new Set<AppMode>(['walking', 'cabinet_panel', 'fence', 'safe', 'vault_keypad']);
 
 /** Modes in which the player is sitting at, or standing at, a casino seat spot. */
 const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
@@ -453,6 +456,16 @@ export function settleSafe(result: SafeDialEnd, deps: {
   } else {
     deps.toast(`${cracked}.`, 3500);
   }
+}
+
+/** V5D: what a finished keypad does: the right code opens the vault's door, leaving it is silent. */
+export function settleVaultKeypad(result: VaultKeypadEnd, deps: {
+  world: Pick<ArcadeWorld, 'openVaultDoor'>;
+  toast(message: string, durationMs?: number): void;
+}): void {
+  if (result === 'cancel') return;
+  deps.world.openVaultDoor();
+  deps.toast('The vault door swings open.', 2500);
 }
 
 /**
@@ -1481,7 +1494,7 @@ async function bootstrap(): Promise<void> {
   };
 
   /**
-   * Guards run only while walking a shift, at the cabinet panel, in Dez's window or at the safe;
+   * Guards run only while walking a shift, at the cabinet panel, in Dez's window, at the safe or the vault's keypad;
    * other overlays and modals pause them.
    */
   const guardsLive = (): boolean => !!guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift';
@@ -1752,6 +1765,34 @@ async function bootstrap(): Promise<void> {
           sound,
           ...theftWitness,
         });
+      },
+    );
+  };
+
+  const vaultKeypad = new VaultKeypad(minigameContainer, sound);
+
+  /** V5D: the vault's keypad (world-live, as the manager's safe is). */
+  const openVaultKeypad = (): void => {
+    if (mode !== 'walking' || escort || !world) return;
+    const refusal = vaultKeypadRefusal(state, LOCAL_PLAYER_ID);
+    if (refusal !== null) {
+      sound.playWrong();
+      hud.showToast(refusal, 2500);
+      return;
+    }
+    const arcade = world;
+    sound.playUiClick();
+    openStealth<VaultKeypadEnd>(
+      'vault_keypad',
+      'cancel',
+      (finish) => ({
+        mount: () => vaultKeypad.open((digits) => isVaultCode(state, digits), finish),
+        handleEscape: () => vaultKeypad.handleEscape(),
+        unmount: () => vaultKeypad.close(),
+      }),
+      (result, forced) => {
+        if (forced) return;
+        settleVaultKeypad(result, { world: arcade, toast: (message, durationMs) => hud.showToast(message, durationMs) });
       },
     );
   };
@@ -2073,7 +2114,7 @@ async function bootstrap(): Promise<void> {
 
   /** `guardLift`: a bust lifting from this guard started it, and the toast says so first. */
   const startShakedown = (guardId: string, guardLift = false): void => {
-    // A catch closes an open cabinet panel, Dez's window or the safe dial first, settling nothing.
+    // A catch closes an open cabinet panel, Dez's window, the safe dial or the vault's keypad first, settling nothing.
     if (GUARD_LIVE_MODES.has(mode) && stealth?.mode === mode) {
       forfeitStealth();
       setMode('walking');
@@ -2089,9 +2130,11 @@ async function bootstrap(): Promise<void> {
     const toolsBefore = player.staff.heldTool ? [player.staff.heldTool] : [];
     const walletsBefore = player.pockets.wallets.length;
     const counterfeitsBefore = player.pockets.counterfeits;
-    // The shakedown takes the keycards and any contraband tool, and a penalty comes with them.
-    const contraband = { keys: player.pockets.securityKeys.length, penalty: catchBringsPenalty(state, player) };
-    applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
+    // The shakedown takes the keycards and any contraband tool, and a penalty comes with them. One
+    // for the vault, caught where he stands now, brings none for the keycards while the heist is open.
+    const inVault = isInVault(world.getPlayerPosition());
+    const contraband = { keys: player.pockets.securityKeys.length, penalty: catchBringsPenalty(state, player, inVault) };
+    applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID, inVault });
     const caught = state.players[LOCAL_PLAYER_ID];
     if (!caught?.crime.shakedownActive) {
       guards.clearPursuit();
@@ -2960,6 +3003,11 @@ async function bootstrap(): Promise<void> {
       if (safeDial.handleKey(event.code)) event.preventDefault();
       return;
     }
+    // The vault's keypad owns the digits.
+    if (mode === 'vault_keypad') {
+      if (vaultKeypad.handleKey(event.code)) event.preventDefault();
+      return;
+    }
 
     if (matchesAction(keyBindings, 'inventory', event.code)) {
       // No outfit changes while Security walks you to the machine.
@@ -3042,6 +3090,12 @@ async function bootstrap(): Promise<void> {
       openSafe();
       return;
     }
+    if (hitId === 'vault_keypad') {
+      openVaultKeypad();
+      return;
+    }
+    // Their game comes with V5D's next task; until then only the prompt is there.
+    if (hitId === 'vault_dials') return;
     // The drawer, the crates and the evidence locker take a hold (see tick).
     if (isWingHoldId(hitId)) {
       staffWingActions.start(hitId);
@@ -3153,6 +3207,12 @@ async function bootstrap(): Promise<void> {
         !keycardDoorUnlocked(state, LOCAL_PLAYER_ID, hitId, world.getPlayerPosition())) {
         sound.playWrong();
         hud.showToast(KEYCARD_DOOR_LOCKED_PROMPT, 2500);
+        return;
+      }
+      // The vault's opens to its keypad, and from inside always.
+      if (hitId === 'vault_door' && world && !world.isDoorOpen(hitId) && lockedRoomAt(world.getPlayerPosition()) !== 'vault') {
+        sound.playWrong();
+        hud.showToast(vaultDoorLockedPrompt(state, LOCAL_PLAYER_ID), 2500);
         return;
       }
       sound.playUiClick();
@@ -3820,6 +3880,7 @@ async function bootstrap(): Promise<void> {
           diceRolling: world.getDiceTable().isRolling(),
           wing: wingContext(state, LOCAL_PLAYER_ID),
           unlockedKeycardDoors: unlockedKeycardDoors(state, LOCAL_PLAYER_ID, world.getPlayerPosition()),
+          inVaultRoom: lockedRoomAt(world.getPlayerPosition()) === 'vault',
         },
         {
           espressoActive,

@@ -211,6 +211,8 @@ export function alarmNotice(alreadyOn: boolean, toast: string): string | null {
 }
 
 export const DOOR_ALARM_TOAST = "Door alarm! You don't have a keycard.";
+/** The same in the vault, slipped into behind a guard. */
+export const VAULT_ALARM_TOAST = 'Vault alarm! You never entered the code.';
 
 /**
  * Ruling R21: stepping into a locked room he may not enter (through a door someone else holds

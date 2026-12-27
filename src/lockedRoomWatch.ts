@@ -1,15 +1,19 @@
 import { canEnterLockedRoom, hasJobPass, type LockedRoomId } from './sim/staffWing';
 import type { GameState, PlayerId } from './sim/types';
 import { JobPassGrace } from './outageRules';
-import { DOOR_ALARM_TOAST, INTRUDER_ALERT_TOAST, lockedDoorAlarm, lockedRoomTrespass } from './stealthFlow';
+import { DOOR_ALARM_TOAST, INTRUDER_ALERT_TOAST, VAULT_ALARM_TOAST, lockedDoorAlarm, lockedRoomTrespass } from './stealthFlow';
 import type { XZ } from './world/crowd';
 import { HallCameraWatch, hallCameraTrespass, lockedRoomAt } from './world/lockedRooms';
 
-/** 'door': he may not go in there. 'intruder': he was seen going in, or inside, without a job pass. */
-export type LockedRoomAlarm = 'door' | 'intruder';
+/**
+ * 'door': he may not go in there; 'vault' the same, for want of its code. 'intruder': he was seen
+ * going in, or inside, without a job pass.
+ */
+export type LockedRoomAlarm = 'door' | 'vault' | 'intruder';
 
 export const LOCKED_ROOM_ALARM_TOASTS: Readonly<Record<LockedRoomAlarm, string>> = {
   door: DOOR_ALARM_TOAST,
+  vault: VAULT_ALARM_TOAST,
   intruder: INTRUDER_ALERT_TOAST,
 };
 
@@ -53,8 +57,10 @@ export class LockedRoomWatch {
     const seenAtDoor = room !== null && this.hallWatch.takeSeen();
     if (!f.live || !room) return null;
     const { escorted, alarmActive, securitySees } = f;
-    const canEnter = hasPass || canEnterLockedRoom(f.state, f.playerId, room);
-    if (lockedDoorAlarm({ wasRoom, room, canEnter, escorted })) return 'door';
+    // Back into the lobby from the vault he is on his way out.
+    const leaving = wasRoom === 'vault' && room === 'vault_lobby';
+    const canEnter = hasPass || leaving || canEnterLockedRoom(f.state, f.playerId, room);
+    if (lockedDoorAlarm({ wasRoom, room, canEnter, escorted })) return room === 'vault' ? 'vault' : 'door';
     return hallCameraTrespass({ wasRoom, room, seenAtDoor, hasPass, escorted, alarmActive }) ||
       lockedRoomTrespass({ room, hasPass, alarmActive, escorted, securitySees }) ? 'intruder' : null;
   }

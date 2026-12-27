@@ -2964,7 +2964,7 @@ body {
 .job-bonus { margin: 0; color: #ffdd63; }
 
 /* Cabinet panel: world-live, so a light scrim and a compact list off-centre */
-.cabinet-panel-overlay, .fence-overlay, .safe-dial-overlay { background: #0508192e; place-items: center end; padding-right: 6vw; }
+.cabinet-panel-overlay, .fence-overlay, .safe-dial-overlay, .vault-keypad-overlay { background: #0508192e; place-items: center end; padding-right: 6vw; }
 .cabinet-panel { width: min(92vw, 360px); text-align: left; }
 .cabinet-panel > strong { font-size: 16px; text-align: center; }
 .stealth-panel .panel-entry { justify-content: flex-start; padding: 9px 12px; }
@@ -3041,6 +3041,11 @@ body {
 .safe-lamps { display: flex; gap: 14px; }
 .safe-lamp { width: 16px; height: 16px; border: 1px solid #ffffff66; border-radius: 50%; background: #2a3355; }
 .safe-lamp.is-lit { background: #7df29a; box-shadow: 0 0 10px #7df29a; }
+/* The vault's keypad: world-live as well. */
+.vault-keypad-panel { width: min(92vw, 280px); }
+.vault-keypad-digits { padding: 8px; border-radius: 8px; background: #0b1026; color: #56f4df; font: 700 30px/1 ui-monospace, monospace; letter-spacing: 0.35em; text-indent: 0.35em; }
+.vault-keypad-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stealth-panel .vault-keypad-keys button { justify-content: center; font-size: 18px; }
 .hud-jobs {
   width: fit-content;
   padding: 4px 11px;

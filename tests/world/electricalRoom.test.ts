@@ -206,7 +206,7 @@ describe('the electrical room (V4F)', () => {
     const screens = SECURITY_CAMERAS.map((_, i) => arcade.scene.getObjectByName(`security_monitor_${i}`) as THREE.Mesh);
     expect(arcade.scene.getObjectByName(`security_monitor_${SECURITY_CAMERAS.length}`)).toBeUndefined();
     const at = screens[8].getWorldPosition(new THREE.Vector3());
-    expect([at.x, at.y, at.z].map((v) => +v.toFixed(6))).toEqual([16.758, 2.45, -20.39]);
+    expect([at.x, at.y, at.z].map((v) => +v.toFixed(6))).toEqual([16.758, 2.45, -20.78]);
     const boxOf = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
     for (let i = 0; i < 8; i++) expect(boxOf(screens[i]).intersectsBox(boxOf(screens[8])), `${i}`).toBe(false);
 

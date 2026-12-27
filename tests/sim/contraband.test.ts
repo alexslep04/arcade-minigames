@@ -129,9 +129,13 @@ describe('contraband', () => {
     const armed = hold(keyed, 'skimmer');
     const withTheDeed: GameState = { ...keyed, heist: { ...keyed.heist, deed: 'hands' } };
     expect(catchBringsPenalty(keyed, me(keyed))).toBe(true);
-    expect(catchBringsPenalty(keyed, me(keyed), true)).toBe(false);
+    // In the vault only while the heist is open (R11).
+    const open: GameState = { ...keyed, deed: { ...keyed.deed, payments: 3 } };
+    expect(catchBringsPenalty(keyed, me(keyed), true)).toBe(true);
+    expect(catchBringsPenalty(open, me(open), true)).toBe(false);
     expect(catchBringsPenalty(withTheDeed, me(withTheDeed))).toBe(false);
     expect(catchBringsPenalty(armed, me(armed), true)).toBe(true);
+    expect(catchBringsPenalty({ ...armed, deed: open.deed }, me(armed), true)).toBe(true);
     expect(catchBringsPenalty(shift(), me(shift()))).toBe(false);
   });
 

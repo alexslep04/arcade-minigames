@@ -14,8 +14,8 @@ import type { Action, DisguiseId, GameState, JobType, PlayerId, PlayerState, Rng
 
 export type LockedRoomId = 'security_room' | 'manager_office' | 'electrical_room' | 'vault_lobby' | 'vault';
 
-/** The locked rooms with a door of their own to a keycard. The vault and its lobby have none yet. */
-export const LOCKED_ROOMS: readonly LockedRoomId[] = ['security_room', 'manager_office', 'electrical_room'];
+/** The locked rooms whose door takes a keycard. The vault's takes its code. */
+export const LOCKED_ROOMS: readonly LockedRoomId[] = ['security_room', 'manager_office', 'electrical_room', 'vault_lobby'];
 
 /** The locked room an open job of each type lets you into without a keycard. */
 export const JOB_PASSES: Partial<Record<JobType, LockedRoomId>> = { restore_power: 'electrical_room' };

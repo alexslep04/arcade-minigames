@@ -4,7 +4,7 @@ import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { JOB_PASSES, LOCKED_ROOMS, type LockedRoomId } from '../../src/sim/staffWing';
 import type { GameState } from '../../src/sim/types';
-import { LockedRoomWatch, type LockedRoomFrame } from '../../src/lockedRoomWatch';
+import { LOCKED_ROOM_ALARM_TOASTS, LockedRoomWatch, type LockedRoomFrame } from '../../src/lockedRoomWatch';
 import { lockedDoorAlarm } from '../../src/stealthFlow';
 import { DOOR_SPECS, areaSpec, doorSpec } from '../../src/world/doorRegistry';
 import { KEYCARD_DOOR_LOCKED_PROMPT } from '../../src/world/interactables';
@@ -41,6 +41,14 @@ const WAIT: Record<KeycardDoorId, Point> = {
   security_door: { x: 12, z: -17.5 },
   office_door: { x: -22.9, z: -25.7 },
   electrical_door: { x: -28.5, z: -25.7 },
+  vault_lobby_door: { x: 28.4, z: -2 },
+};
+/** Just inside each door, where its leaf swings. */
+const SWEPT: Record<KeycardDoorId, Point> = {
+  security_door: { x: 13.9, z: -17.5 },
+  office_door: { x: -22.9, z: -27.4 },
+  electrical_door: { x: -28.5, z: -27.4 },
+  vault_lobby_door: { x: 30.1, z: -2 },
 };
 
 const shift = (): GameState => dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
@@ -143,6 +151,29 @@ describe('the hallway camera and the rooms it watches (V5C)', () => {
     }
   });
 
+  it('the vault: seen in its lobby he is an intruder, and coming back out of it he goes in nowhere (V5D)', () => {
+    const CASINO = { x: 27.6, z: -2 };
+    const LOBBY = { x: 30.4, z: -2 };
+    const BETWEEN = { x: 31.9, z: -2 };
+    const VAULT = { x: 34, z: -2 };
+    const walkIn = [CASINO, LOBBY, BETWEEN, VAULT, VAULT, BETWEEN, LOBBY, CASINO];
+    const quiet = walkIn.map(() => null);
+    const heist = (state: GameState, code: string | null): GameState =>
+      ({ ...state, deed: { ...state.deed, payments: 3 }, heist: { ...state.heist, code } });
+    // Unseen, with a keycard and the code: nothing, in or out.
+    expect(alarmsOn(walkIn, () => ({}), heist(keyed(), '0417'))).toEqual(quiet);
+    // With no keycard, the door alarm once, at the lobby. Out of the vault again he set nothing off.
+    expect(alarmsOn(walkIn, () => ({}), heist(shift(), '0417'))).toEqual([null, 'door', ...quiet.slice(2)]);
+    // Behind a guard, without the code: the vault's own, which says nothing of keycards.
+    expect(alarmsOn(walkIn, () => ({}), heist(keyed(), null))).toEqual([null, null, null, 'vault', ...quiet.slice(4)]);
+    expect(LOCKED_ROOM_ALARM_TOASTS.vault).not.toMatch(/keycard/);
+    // The camera or a guard sees him in the lobby: a keycard is no pass. In the escort out, nothing.
+    const seen = (i: number) => ({ securitySees: () => walkIn[i] === LOBBY });
+    expect(alarmsOn(walkIn.slice(0, 3), seen, heist(keyed(), '0417'))).toEqual([null, 'intruder', null]);
+    expect(alarmsOn(walkIn, (i) => ({ ...seen(i), escorted: true }), shift())).toEqual(quiet);
+    expect(alarmsOn(walkIn, (i) => ({ ...seen(i), alarmActive: true }), keyed()).filter((a) => a === 'intruder')).toEqual([]);
+  });
+
   it('looks once a frame, and only in the hallway within 2 m of a watched door', () => {
     const sees = vi.fn(() => true);
     const looks = (p: Point) => {
@@ -169,7 +200,7 @@ describe('keycard doors (V4E)', () => {
     Object.assign(JOB_PASSES, passes);
   });
 
-  it('are the three of the registry, each on its own locked room', () => {
+  it('are the four of the registry, each on its own locked room', () => {
     const registry = DOOR_SPECS.filter((door) => door.access === 'keycard').map((door) => [door.id, door.area]);
     expect(Object.entries(KEYCARD_DOORS).sort()).toEqual(registry.sort());
     expect(Object.values(KEYCARD_DOORS).sort()).toEqual([...LOCKED_ROOMS].sort());
@@ -177,7 +208,7 @@ describe('keycard doors (V4E)', () => {
   });
 
   it('lockedRoomAt names the locked room, and nothing in the corridor, the stockroom or the lobby', () => {
-    for (const room of LOCKED_ROOMS) for (const p of spotsIn(room)) expect(lockedRoomAt(p), room).toBe(room);
+    for (const room of [...LOCKED_ROOMS, 'vault'] as const) for (const p of spotsIn(room)) expect(lockedRoomAt(p), room).toBe(room);
     for (const b of [STAFF_WING_CORRIDOR, PRIZE_STOCKROOM_BOUNDS]) {
       expect(lockedRoomAt({ x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 })).toBeNull();
     }
@@ -208,9 +239,14 @@ describe('keycard doors (V4E)', () => {
     expect(lockedDoorAlarm({ ...out, wasRoom: null, room: 'manager_office' })).toBe(true);
   });
 
-  it('outside, a valid keycard opens all three; a pass opens only its room; neither shows the locked prompt', () => {
+  it('outside, a valid keycard opens all four; a pass opens only its room; neither shows the locked prompt', () => {
     const state = shift();
-    const outside = [...Object.values(WAIT), ...DOORS.map((id) => doorSpec(id)!.doorway), FAR];
+    const doorways = DOORS.map((id) => doorSpec(id)!.doorway);
+    // The vault lobby's bounds take in its doorway, so whoever stands in that one is inside. The others' don't.
+    const lobbyDoorway = doorSpec('vault_lobby_door')!.doorway;
+    expect(doorways.filter((p) => lockedRoomAt(p) !== null)).toEqual([lobbyDoorway]);
+    expect([...unlockedKeycardDoors(state, P, lobbyDoorway)]).toEqual(['vault_lobby_door']);
+    const outside = [...Object.values(WAIT), ...doorways.filter((p) => p !== lobbyDoorway), FAR];
     for (const p of outside) {
       expect([...unlockedKeycardDoors(state, P, p)]).toEqual([]);
       expect([...unlockedKeycardDoors(withKeys(state, [state.shift - 1, state.shift + 1]), P, p)]).toEqual([]);
@@ -294,9 +330,7 @@ describe('keycard doors (V4E)', () => {
       const { world, doors } = arcade;
       for (const id of DOORS) {
         const door = doors.get(id);
-        const { doorway } = doorSpec(id)!;
-        // Just inside, where the leaf swings.
-        const swept = id === 'security_door' ? { x: 13.9, z: doorway.z } : { x: doorway.x, z: -27.4 };
+        const swept = SWEPT[id];
         expect(door.inSweep(swept), id).toBe(true);
         const none: ReadonlySet<KeycardDoorId> = new Set();
         for (const who of ['player', 'guard'] as const) {

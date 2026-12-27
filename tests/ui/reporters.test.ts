@@ -78,9 +78,10 @@ describe('witness reporters (spec 4.4)', () => {
   });
 
   it('a reporter does not walk into any staff room: it follows a guard outside, else waits in the lobby by the nearest one', () => {
-    expect(STAFF_AREAS).toHaveLength(9);
-    // V5C: the vault's lobby comes last. It is off the casino (see vault.test.ts).
+    expect(STAFF_AREAS).toHaveLength(10);
+    // The vault's lobby and the vault come last. They are off the casino (see vault.test.ts).
     expect(STAFF_AREAS[8].bounds).toBe(areaSpec('vault_lobby').bounds);
+    expect(STAFF_AREAS[9].bounds).toBe(areaSpec('vault').bounds);
     const [closet, room, security, bathroom, ...wing] = STAFF_AREAS.slice(0, 8);
     // V4E: the staff wing and its rooms, all waited for at the wing's own door.
     expect(wing.map((area) => area.bounds)).toEqual(

@@ -297,7 +297,7 @@ describe('the casino restroom (V4E)', () => {
       expect([...node.neighbors].sort((a, b) => a - b), `customer ${59 + i}`).toEqual(neighbors);
       expect([node.zone, node.stallId]).toEqual(['casino_restroom', stallId]);
     });
-    expect(guard).toHaveLength(70);
+    expect(guard).toHaveLength(73);
     expect(guard.slice(49, 58).map(({ x, z }) => [x, z])).toEqual([
       [-7.2, -21.2], [-7.2, -24.6], [-12.65, -21.2], [-12.65, -24.6],
       [11.4, -17.5], [14.4, -17.5], [15.3, -20], [-15.3, -27.9], [-15.3, -30.0],
@@ -718,22 +718,22 @@ describe('the casino restroom (V4E)', () => {
         expect(staticBoxes.filter((b) => covers(b, 29.17, y, z)), `${y}, ${z}`).toHaveLength(open && y < 2.6 ? 0 : 1);
       }
     }
-    // The lobby with its walls: smaller than the old room every way.
-    const lobby = { maxX: 32.0, minZ: -4.74, maxZ: 0.74 };
+    // The lobby with its walls, and the vault behind it (V5D) with its own.
+    const rooms = [{ minX: -Infinity, maxX: 32.0, minZ: -4.74, maxZ: 0.74 }, { minX: 31.7, maxX: 36.44, minZ: -6.24, maxZ: 1.84 }];
     const E = 1e-6;
-    const isLobby = (maxX: number, minZ: number, maxZ: number) =>
-      maxX <= lobby.maxX + E && minZ >= lobby.minZ - E && maxZ <= lobby.maxZ + E;
+    const isTheirs = (minX: number, maxX: number, minZ: number, maxZ: number) => rooms.some((room) =>
+      minX >= room.minX - E && maxX <= room.maxX + E && minZ >= room.minZ - E && maxZ <= room.maxZ + E);
     // No collider, mesh or light of the old room, all of which stood East of the wall. The arcade's own floor runs under it.
     expect(staticBoxes.filter((b) => b.x + b.hx > 29.35 && b.z + b.hz > -8.15 && b.hx < 30 &&
-      !isLobby(b.x + b.hx, b.z - b.hz, b.z + b.hz))).toEqual([]);
+      !isTheirs(b.x - b.hx, b.x + b.hx, b.z - b.hz, b.z + b.hz))).toEqual([]);
     scene.updateMatrixWorld(true);
     const left: string[] = [];
     scene.traverse((o) => {
       if (o instanceof THREE.Light && o.getWorldPosition(new THREE.Vector3()).x > 29 &&
-        o.getWorldPosition(new THREE.Vector3()).z > -8.5 && o.name !== 'vault_lobby_light') left.push(o.name);
+        o.getWorldPosition(new THREE.Vector3()).z > -8.5 && !['vault_lobby_light', 'vault_light'].includes(o.name)) left.push(o.name);
       if (!(o instanceof THREE.Mesh)) return;
       const box = new THREE.Box3().setFromObject(o);
-      if (box.max.x > 29.35 && box.max.z > -8.1 && box.min.x > 17 && !isLobby(box.max.x, box.min.z, box.max.z)) left.push(`${o.name} ${JSON.stringify(box)}`);
+      if (box.max.x > 29.35 && box.max.z > -8.1 && box.min.x > 17 && !isTheirs(box.min.x, box.max.x, box.min.z, box.max.z)) left.push(`${o.name} ${JSON.stringify(box)}`);
     });
     expect(left).toEqual([]);
   });

@@ -30,7 +30,7 @@ import {
   prizeBoxesDelivered,
   type ItemJobType,
 } from '../sim/equipment';
-import { carriesDeed } from '../sim/heist';
+import { carriesDeed, vaultDialsRefusal, vaultKeypadRefusal } from '../sim/heist';
 import { isCabinetOutOfOrder, isPowerOut } from '../sim/power';
 import { lockerQuotaHint } from '../sim/savings';
 import { stockroomRefusal } from '../sim/staffWing';
@@ -91,10 +91,11 @@ export type WingPropId = 'office_safe' | 'office_desk_drawer' | 'stockroom_ticke
 /** The electrical room's two panels: the arcade's power, and the cameras' wires. */
 export type ElectricalPanelId = 'electrical_main_panel' | 'electrical_camera_panel';
 
-/** Doors into a side room: the restrooms, the staff rooms, and the staff wing with the three rooms off it. */
+/** Doors into a side room: the restrooms, the staff rooms, and the staff wing with the three rooms off it, and the vault. */
 export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'casino_restroom_door' | 'closet_door' |
   'employee_door' | 'employee_restroom_door' | 'security_door' |
-  'staff_wing_door' | 'stockroom_door' | 'office_door' | 'electrical_door';
+  'staff_wing_door' | 'stockroom_door' | 'office_door' | 'electrical_door' |
+  'vault_lobby_door' | 'vault_door';
 
 export type DoorInteractableId =
   | OuterDoorId
@@ -163,7 +164,8 @@ export type InteractableId =
   | 'jukebox'
   | WingPropId
   | ElectricalPanelId
-  | 'vault_door'
+  | 'vault_keypad'
+  | 'vault_dials'
   | ToolSpotId;
 
 export interface InteractableHit {
@@ -198,6 +200,8 @@ export interface InteractableContext {
   takenSeats?: ReadonlySet<string>;
   /** V3C2, V4E: the keycard doors that open to the player; any other reads locked while it is shut. */
   unlockedKeycardDoors?: ReadonlySet<KeycardDoorId>;
+  /** V5D: the player is in the vault, whose door always opens from there. */
+  inVaultRoom?: boolean;
   /** V4E: without it the wing's props show nothing. */
   wing?: WingContext;
 }
@@ -353,10 +357,17 @@ const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   stockroom_door: 'Stockroom',
   office_door: "Manager's Office",
   electrical_door: 'Electrical Room',
+  vault_lobby_door: 'Vault Lobby',
+  vault_door: 'Vault Door',
 };
 
 /** A shut keycard door the player may not open: its prompt, and the toast when E is pressed. */
 export const KEYCARD_DOOR_LOCKED_PROMPT = 'Staff only — keycard required';
+
+/** The shut vault door seen from the lobby: its prompt, and the toast when E is pressed. */
+export function vaultDoorLockedPrompt(state: GameState, playerId: string): string {
+  return vaultKeypadRefusal(state, playerId) ?? 'Locked — use the keypad';
+}
 
 export function isOuterDoorId(id: string): id is OuterDoorId {
   return Object.prototype.hasOwnProperty.call(OUTER_DOOR_LABELS, id);
@@ -860,6 +871,9 @@ export class InteractableManager {
       if (isKeycardDoorId(id) && !isOpen && !context?.unlockedKeycardDoors?.has(id)) {
         return { id, prompt: KEYCARD_DOOR_LOCKED_PROMPT, actionable: false };
       }
+      if (id === 'vault_door' && !isOpen && !context?.inVaultRoom) {
+        return { id, prompt: vaultDoorLockedPrompt(state, playerId), actionable: false };
+      }
       const doorLabel = isOuterDoorId(id) ? OUTER_DOOR_LABELS[id] : 'Stall Door';
       return {
         id,
@@ -868,7 +882,18 @@ export class InteractableManager {
       };
     }
 
-    if (id === 'vault_door') return { id, prompt: 'Locked', actionable: false };
+    // It has its own battery, so an outage changes nothing.
+    if (id === 'vault_keypad') {
+      const refusal = vaultKeypadRefusal(state, playerId);
+      return { id, prompt: refusal ?? '[E] Enter the code', actionable: refusal === null };
+    }
+
+    if (id === 'vault_dials') {
+      const refusal = vaultDialsRefusal(state, playerId);
+      return refusal === null
+        ? { id, prompt: `[E] Crack dial ${state.heist.dialsOpen + 1} of 3`, actionable: true }
+        : { id, prompt: `Deed Safe — ${refusal}`, actionable: false };
+    }
 
     // Readable before the shift starts as well as during it.
     if (id === 'job_board') {

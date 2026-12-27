@@ -6,16 +6,19 @@ import { STAFF_WING_CORRIDOR } from './staffWingLayout';
 
 /** The locked rooms' doors, and which of them open to the player (V4 E2). Pure: no three.js, no physics. */
 
-export type KeycardDoorId = 'security_door' | 'office_door' | 'electrical_door';
+export type KeycardDoorId = 'security_door' | 'office_door' | 'electrical_door' | 'vault_lobby_door';
 
 /** Each keycard door and the locked room behind it. */
 export const KEYCARD_DOORS = {
   security_door: 'security_room',
   office_door: 'manager_office',
   electrical_door: 'electrical_room',
+  vault_lobby_door: 'vault_lobby',
 } as const satisfies Record<KeycardDoorId, LockedRoomId>;
 
 const DOOR_IDS = Object.keys(KEYCARD_DOORS) as KeycardDoorId[];
+/** The vault's own door takes a code. */
+const LOCKED_ROOM_IDS: readonly LockedRoomId[] = [...Object.values(KEYCARD_DOORS), 'vault'];
 
 export function isKeycardDoorId(id: string): id is KeycardDoorId {
   return Object.prototype.hasOwnProperty.call(KEYCARD_DOORS, id);
@@ -24,7 +27,13 @@ export function isKeycardDoorId(id: string): id is KeycardDoorId {
 /** The locked room the point is in, or null. */
 export function lockedRoomAt(p: XZ): LockedRoomId | null {
   const id = areaAt(p)?.id;
-  return Object.values(KEYCARD_DOORS).find((room) => room === id) ?? null;
+  return LOCKED_ROOM_IDS.find((room) => room === id) ?? null;
+}
+
+/** In the vault or its lobby, the doorway between them included: where a catch is the heist's. */
+export function isInVault(p: XZ): boolean {
+  const room = lockedRoomAt(p);
+  return room === 'vault' || room === 'vault_lobby';
 }
 
 /**

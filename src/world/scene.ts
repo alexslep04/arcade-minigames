@@ -126,8 +126,14 @@ import {
 import { buildStaffWing, type StaffWing } from './staffWing';
 import { STAFF_WING_BOUNDS, WING_GUARD_EDGES, WING_GUARD_NODES } from './staffWingLayout';
 import type { LoungeSlide } from './loungeTvContent';
-import { buildVaultLobby } from './vault';
-import { VAULT_LOBBY_BOUNDS, VAULT_LOBBY_DOOR_HEIGHT } from './vaultLayout';
+import { buildVault } from './vault';
+import {
+  VAULT_LOBBY_BOUNDS,
+  VAULT_LOBBY_DOOR_HEIGHT,
+  VAULT_LOBBY_FRONT,
+  VAULT_LOBBY_SEARCH_POINTS,
+  VAULT_SEARCH_POINT,
+} from './vaultLayout';
 import { buildVendingMachines, type VendingMachines } from './vendingMachines';
 import type { SeatAnchor } from './seatedTable';
 import {
@@ -278,7 +284,7 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
  * (West 37-42, South 43-48), re-indexed from the customer graph with their
  * zone tags, then the staff rooms: maintenance room (49-50), employee room (51-52),
  * security room (53-55) and employee restroom (56-57), then the casino restroom's front, entry and spine
- * (58-62) and the staff wing (63-69). Stall interiors are left out, so guards never path into a stall.
+ * (58-62), the staff wing (63-69) and the vault (70-72). Stall interiors are left out, so guards never path into a stall.
  */
 export function createGuardNavigationGraph(): WaypointNode[] {
   const customer = createCustomerNavigationGraph();
@@ -335,6 +341,13 @@ export function createGuardNavigationGraph(): WaypointNode[] {
     nodes[a].neighbors.push(b);
     nodes[b].neighbors.push(a);
   }
+  // V5D the vault (70-72), off the casino's east aisle (30): before its lobby's door, in the lobby
+  // and in the vault. The first keeps the aisle's node out of the staff areas, where no guard starts.
+  let last = 30;
+  for (const { x, z } of [VAULT_LOBBY_FRONT, VAULT_LOBBY_SEARCH_POINTS[0], VAULT_SEARCH_POINT]) {
+    nodes[last].neighbors.push(nodes.length);
+    last = nodes.push({ x, z, neighbors: [last] }) - 1;
+  }
   return nodes;
 }
 
@@ -350,7 +363,7 @@ const WORKER_WAYPOINTS: readonly { x: number; z: number; guardNode: number }[] =
 ];
 
 /**
- * The worker graph: the guard graph without the rooms workers never enter,
+ * The worker graph: the guard graph without the rooms workers never enter and the way to the vault,
  * plus their own waypoints (last), so every spot they work at can be reached
  * with the doors on the way open or closed.
  */
@@ -358,7 +371,8 @@ export function createWorkerNavigationGraph(): WaypointNode[] {
   const guard = createGuardNavigationGraph();
   const remap = new Map<number, number>();
   guard.forEach((node, i) => {
-    if (areaAt(node)?.workers !== false) remap.set(i, remap.size);
+    const toVault = node.x === VAULT_LOBBY_FRONT.x && node.z === VAULT_LOBBY_FRONT.z;
+    if (areaAt(node)?.workers !== false && !toVault) remap.set(i, remap.size);
   });
   const nodes: WaypointNode[] = guard.filter((_, i) => remap.has(i)).map(node => ({
     ...node,
@@ -895,6 +909,8 @@ interface InteractiveDoorEntry {
   inSweep?: HingedDoor['inSweep'];
   /** Self-closing doors: seconds open with nobody in the doorway or the swing. */
   clearSeconds: number;
+  /** A door that shuts behind the player: he has been outside its area since it opened. */
+  playerWasOut: boolean;
 }
 
 /** The player, a guard or a worker here keeps an open outer door from closing. */
@@ -917,6 +933,7 @@ function registerHingedDoor(doors: Map<DoorInteractableId, InteractiveDoorEntry>
     outOfOrder: false,
     outer: true,
     clearSeconds: 0,
+    playerWasOut: false,
   });
 }
 
@@ -942,6 +959,7 @@ function registerStallDoor(
     outOfOrder: false,
     outer: false,
     clearSeconds: 0,
+    playerWasOut: false,
   });
 }
 
@@ -1815,7 +1833,7 @@ export class ArcadeWorld {
     // ------------------------------------------------------------------------
     // The customers' restroom annexes
     for (const spec of RESTROOM_ANNEXES) ArcadeWorld.buildAnnex(scene, physics, interactables, doors, spec);
-    buildVaultLobby(scene, physics, interactables);
+    for (const door of buildVault(scene, physics, interactables)) registerHingedDoor(doors, door);
     ArcadeWorld.buildBar(scene, physics, interactables, arcadeExteriorMat, goldMat);
   }
 
@@ -2068,6 +2086,7 @@ export class ArcadeWorld {
       outOfOrder: false,
       outer: true,
       clearSeconds: 0,
+      playerWasOut: false,
     });
 
     // Flush "RESTROOM" sign on interior face of West exterior wall (x = -31.0)
@@ -3926,6 +3945,11 @@ export class ArcadeWorld {
     return entry.isOpen;
   }
 
+  /** The keypad took the code. It never shuts a door that already stands open. */
+  openVaultDoor(): void {
+    if (!this.isDoorOpen('vault_door')) this.toggleDoor('vault_door');
+  }
+
   /**
    * A guard opens an outer door with the normal swing and collider toggle. It
    * stays held while a guard or worker is within OUTER_DOOR_NPC_RADIUS_M of the
@@ -3963,6 +3987,7 @@ export class ArcadeWorld {
       if (entry.isOpen) this.physics.setColliderEnabled(entry.collider, true);
       entry.isOpen = entry.playerOpen = entry.guardOpened = entry.guardInSwing = false;
       entry.clearSeconds = 0;
+      entry.playerWasOut = false;
       entry.currentAngle = entry.pivot.rotation.y = entry.closedAngle;
     }
   }
@@ -4049,7 +4074,8 @@ export class ArcadeWorld {
    * Ruling R21: the player near a keycard doorway holds it only if he may open
    * it (it is in `playerDoors`), so a keyless player cannot keep it open behind
    * a guard; the player in its leaf's swing always holds it, so it never closes
-   * on anyone.
+   * on anyone. The vault's door he holds only from in its way, and once he is
+   * inside and clear of it, it shuts behind him at once.
    */
   updateOuterDoorTraffic(
     agents: readonly { x: number; z: number }[],
@@ -4059,7 +4085,7 @@ export class ArcadeWorld {
     playerDoors: ReadonlySet<KeycardDoorId> = new Set(),
   ): void {
     for (const spec of DOOR_SPECS) {
-      const { id, access, doorway, autoCloseSeconds } = spec;
+      const { id, access, doorway, area, autoCloseSeconds, shutsBehindPlayer } = spec;
       if (access === 'stall') continue;
       const entry = this.doors.get(id);
       if (!entry) continue;
@@ -4068,7 +4094,7 @@ export class ArcadeWorld {
       entry.npcNear = mayOpen('customer', access) && agents.some(near);
       entry.guardInSwing = staff.some(p => isInOuterDoorSwing(entry, p));
       if (entry.guardOpened && !staff.some(near)) entry.guardOpened = false;
-      const playerInSwing = !isKeycardDoorId(id) || playerDoors.has(id)
+      const playerInSwing = access !== 'code' && (!isKeycardDoorId(id) || playerDoors.has(id))
         ? isInOuterDoorSwing(entry, player)
         : entry.inSweep?.(player) ?? false;
       if (autoCloseSeconds !== undefined) {
@@ -4076,7 +4102,8 @@ export class ArcadeWorld {
           entry.clearSeconds = 0;
         } else {
           entry.clearSeconds += dt;
-          if (entry.clearSeconds >= autoCloseSeconds - 1e-9) {
+          const playerCameIn = shutsBehindPlayer === true && entry.playerWasOut && areaAt(player)?.id === area;
+          if (playerCameIn || entry.clearSeconds >= autoCloseSeconds - 1e-9) {
             entry.playerOpen = entry.guardOpened = false;
             entry.clearSeconds = 0;
           }
@@ -4091,6 +4118,7 @@ export class ArcadeWorld {
         currentlyOpen: entry.isOpen,
       });
       if (!open) entry.clearSeconds = 0;
+      entry.playerWasOut = open && (entry.playerWasOut || areaAt(player)?.id !== area);
       if (open === entry.isOpen) continue;
       entry.isOpen = open;
       this.physics.setColliderEnabled(entry.collider, !entry.isOpen);
@@ -4146,6 +4174,8 @@ export class ArcadeWorld {
       stockroom_door: this.doors.get('stockroom_door')?.isOpen ?? false,
       office_door: this.doors.get('office_door')?.isOpen ?? false,
       electrical_door: this.doors.get('electrical_door')?.isOpen ?? false,
+      vault_lobby_door: this.doors.get('vault_lobby_door')?.isOpen ?? false,
+      vault_door: this.doors.get('vault_door')?.isOpen ?? false,
       casino_restroom_door: this.doors.get('casino_restroom_door')?.isOpen ?? false,
       casino_stall_door_0: this.doors.get('casino_stall_door_0')?.isOpen ?? false,
       casino_stall_door_1: this.doors.get('casino_stall_door_1')?.isOpen ?? false,
