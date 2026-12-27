@@ -2,15 +2,17 @@ import * as THREE from 'three';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../../src/sim/engine';
 import { GUARD_LIVE_MODES, jukeboxTuneVolume, workersLive } from '../../src/main';
+import { escortAllows } from '../../src/stealthFlow';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 import { SeatOccupancy } from '../../src/world/casinoSeats';
-import type { PhysicsWorld } from '../../src/world/physics';
-import { MAINTENANCE_SEAT_IDS, PLAYER_SEATS, playerSeat, type PlayerSeat } from '../../src/world/playerSeats';
+import { PLAYER_RADIUS_M, type PhysicsWorld } from '../../src/world/physics';
+import { MAINTENANCE_SEAT_IDS, PLAYER_SEATS, SEAT_FURNITURE, playerSeat, type PlayerSeat } from '../../src/world/playerSeats';
 import { ArcadeWorld, createGuardNavigationGraph } from '../../src/world/scene';
 import { GUARD_SIGHT_RANGE_M } from '../../src/world/securityGuards';
-import { SIT_GLIDE_SECONDS, SeatGlide, SeatingController, standsUpOn } from '../../src/world/seating';
+import { SIT_GLIDE_SECONDS, SeatGlide, SeatingController, seatedKey } from '../../src/world/seating';
 import { TOKEN_TAP_LOUNGE_SEATS } from '../../src/world/tokenTapLounge';
 import { realPhysics } from './buildArcade';
+import { floorWalk } from './floorWalk';
 import { DT, guardArcade, parkOthers } from './guardArcade';
 
 type XZ = { x: number; z: number };
@@ -18,7 +20,8 @@ const gap = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** The controller over a world that only remembers where he is. */
 function controller() {
-  let at = { x: 3, y: 0, z: 4 };
+  // Beside the North couch, its first standing place the nearer.
+  let at = { x: -26.3, y: 0, z: 5.2 };
   const blocked: XZ[] = [];
   const bodies: XZ[] = [];
   const guards: (XZ & { mode: string })[] = [];
@@ -51,6 +54,56 @@ describe('sitting down and standing up (V6 B)', () => {
     expect(seating.seat).toBeNull();
     seating.standUp();
     expect(world.standPlayer).toHaveBeenCalledTimes(1);
+  });
+
+  it('gets up at the free place nearest to where he sat down from', () => {
+    const { seating, world, blocked, bodies, at } = controller();
+    const booth = playerSeat('south_booth_0_seat_0')!;
+    for (const near of booth.stand) {
+      world.standPlayer({ x: near.x, y: 0, z: near.z - 0.1 });
+      expect(seating.sit(booth.id)).toBe(true);
+      seating.standUp();
+      expect(at()).toMatchObject(near);
+    }
+    // Between two, the order of the data settles it; and a place further than he can step is none.
+    const bench = playerSeat('waiting_bench_0_seat_0')!;
+    world.standPlayer({ x: 8, y: 0, z: bench.stand[0].z });
+    seating.sit(bench.id);
+    seating.standUp();
+    expect(at()).toMatchObject(bench.stand[0]);
+    const from = { x: booth.stand[1].x, y: 0, z: booth.stand[1].z - 0.1 };
+    world.standPlayer(from);
+    seating.sit(booth.id);
+    blocked.push(booth.stand[1]);
+    bodies.push(booth.stand[2]);
+    seating.standUp();
+    expect(at()).toEqual(from);
+  });
+
+  it('sits only from within 2.5 m of a place to get up at', () => {
+    const { seating, world } = controller();
+    const [first] = seat.stand;
+    for (const [dx, state] of [[2.45, 'free'], [2.55, null]] as const) {
+      world.standPlayer({ x: first.x - dx, y: 0, z: first.z });
+      expect(seating.state(seat.id)).toBe(state);
+      expect(seating.sit(seat.id)).toBe(state === 'free');
+      seating.standUp();
+    }
+    expect(seating.state('jukebox')).toBeNull();
+  });
+
+  it('never sits from behind a seat, but from beside it or, on a stool, from its own side', () => {
+    const { seating, world } = controller();
+    const from = (id: string, dx: number, dz: number) => {
+      const { x, z } = playerSeat(id)!;
+      world.standPlayer({ x: x + dx, y: 0, z: z + dz });
+      return seating.state(id);
+    };
+    expect([from('waiting_bench_0_seat_0', 0, 0.8), from('waiting_bench_0_seat_0', -1.1, 0), from('waiting_bench_0_seat_0', 0, -0.8)])
+      .toEqual(['free', 'free', null]);
+    expect([from('waiting_bench_1_seat_0', 0, -0.8), from('waiting_bench_1_seat_0', 0, 0.8)]).toEqual(['free', null]);
+    expect([from('lounge_armchair_seat', -0.9, 0), from('lounge_armchair_seat', 0.8, 0)]).toEqual(['free', null]);
+    expect(from('bar_stool_1', 0.8, 0)).toBe('free');
   });
 
   it('takes the next place when the first is built over or has somebody in it, else the one he came from', () => {
@@ -88,18 +141,30 @@ describe('sitting down and standing up (V6 B)', () => {
     }
   });
 
-  it('interact or a walking key gets him up, by his own bindings', () => {
-    for (const code of ['KeyE', 'KeyW', 'KeyA', 'KeyS', 'KeyD']) expect(standsUpOn(DEFAULT_KEY_BINDINGS, code), code).toBe(true);
-    for (const code of ['Space', 'ShiftLeft', 'KeyF', 'KeyG', 'KeyC']) expect(standsUpOn(DEFAULT_KEY_BINDINGS, code), code).toBe(false);
-    const rebound = { ...DEFAULT_KEY_BINDINGS, interact: 'KeyQ', moveForward: 'ArrowUp' };
-    expect(standsUpOn(rebound, 'KeyQ') && standsUpOn(rebound, 'ArrowUp')).toBe(true);
-    expect(standsUpOn(rebound, 'KeyE') || standsUpOn(rebound, 'KeyW')).toBe(false);
+  it('interact or a walking key gets him up, and the inventory key does before its window, by his own bindings', () => {
+    for (const code of ['KeyE', 'KeyW', 'KeyA', 'KeyS', 'KeyD']) expect(seatedKey(DEFAULT_KEY_BINDINGS, code), code).toBe('stand');
+    expect(seatedKey(DEFAULT_KEY_BINDINGS, DEFAULT_KEY_BINDINGS.inventory)).toBe('window');
+    for (const code of ['Space', 'ShiftLeft', 'KeyF', 'KeyG', 'KeyC']) expect(seatedKey(DEFAULT_KEY_BINDINGS, code), code).toBeNull();
+    const rebound = { ...DEFAULT_KEY_BINDINGS, interact: 'KeyQ', moveForward: 'ArrowUp', inventory: 'KeyB' };
+    expect(['KeyQ', 'ArrowUp', 'KeyB', 'KeyE', 'KeyW', 'KeyI'].map((code) => seatedKey(rebound, code)))
+      .toEqual(['stand', 'stand', 'window', null, null, null]);
+  });
+
+  it('on an escort no seat answers, only the cabinet and the outer doors, and held not even those', () => {
+    const escort = { phase: 'walking', slotId: 'cabinet_3' } as const;
+    for (const { id } of PLAYER_SEATS) {
+      expect(escortAllows(escort, id), id).toBe(false);
+      expect(escortAllows({ phase: 'held' }, id), id).toBe(false);
+    }
+    expect(escortAllows(escort, 'cabinet_3') && escortAllows(escort, 'restroom_door')).toBe(true);
+    expect(escortAllows(escort, 'cabinet_4')).toBe(false);
+    expect(escortAllows({ phase: 'held' }, 'cabinet_3') || escortAllows({ phase: 'held' }, 'restroom_door')).toBe(false);
   });
 
   it('a customer keeps the seat he has or heads for, and never picks the player’s', () => {
     const { seating, occupancy } = controller();
     occupancy.reserve('lounge_seat_1', 'npc_1');
-    expect(seating.isTaken('lounge_seat_1')).toBe(true);
+    expect(seating.state('lounge_seat_1')).toBe('taken');
     expect(seating.sit('lounge_seat_1')).toBe(false);
     occupancy.occupy('lounge_seat_1', 'npc_1');
     expect(seating.sit('lounge_seat_1')).toBe(false);
@@ -111,12 +176,13 @@ describe('sitting down and standing up (V6 B)', () => {
   });
 
   it('the security chair is a guard’s from when he sets off for it', () => {
-    const { seating, guards } = controller();
+    const { seating, guards, world } = controller();
     const chair = playerSeat('security_chair_seat')!;
+    world.standPlayer({ ...chair.stand[0], y: 0 });
     guards.push({ x: 0, z: 0, mode: 'patrolling' });
-    expect(seating.isTaken(chair.id)).toBe(false);
+    expect(seating.state(chair.id)).toBe('free');
     guards[0].mode = 'visiting';
-    expect(seating.isTaken(chair.id)).toBe(true);
+    expect(seating.state(chair.id)).toBe('taken');
     guards[0].mode = 'patrolling';
     seating.sit(chair.id);
     expect(seating.wanted()).toBe(false);
@@ -131,9 +197,10 @@ describe('sitting down and standing up (V6 B)', () => {
   });
 
   it('a bench seat is a worker’s who has set off for it, and the others stay free', () => {
-    const { seating, workers } = controller();
+    const { seating, workers, world } = controller();
+    world.standPlayer({ x: -7.4, y: 0, z: -25.7 });
     workers.push({ x: 0, z: 0, seat: 1 }, { x: 0, z: 0, seat: null });
-    expect(MAINTENANCE_SEAT_IDS.map((id) => seating.isTaken(id))).toEqual([false, true, false]);
+    expect(MAINTENANCE_SEAT_IDS.map((id) => seating.state(id))).toEqual(['free', 'taken', 'free']);
     workers[0].seat = null;
     const { x, z } = playerSeat(MAINTENANCE_SEAT_IDS[0])!;
     seating.sit(MAINTENANCE_SEAT_IDS[0]);
@@ -227,7 +294,6 @@ describe('in the real arcade', () => {
         const spot = seat.stand[way];
         for (let i = 0; i < 5; i++) frame();
         const p = player.getPlayerPosition();
-        // Two people standing close together may leave only the place he came from, which is this one.
         expect(gap(p, spot), `${seat.id}, way ${way}`).toBeLessThan(0.02);
         expect(p.y, seat.id).toBeLessThan(0.05);
         expect(camera.position.y).toBeCloseTo(p.y + 1.65, 6);
@@ -260,19 +326,20 @@ describe('in the real arcade', () => {
 
   it('sat down from on top of something with nowhere else to go, he drops back to the floor', () => {
     const seat = playerSeat('waiting_bench_0_seat_0')!;
-    player.setPlayerPose(new THREE.Vector3(8, 0.9, -19.5), 0);
+    player.setPlayerPose(new THREE.Vector3(8, 0.9, -20), 0);
     bodies.push(...seat.stand);
     seating.sit(seat.id);
     frame();
     seating.standUp();
     for (let i = 0; i < 2 / DT; i++) frame();
     expect(player.getPlayerPosition().y).toBeLessThan(0.05);
-    expect(gap(player.getPlayerPosition(), { x: 8, z: -19.5 })).toBeLessThan(0.02);
+    expect(gap(player.getPlayerPosition(), { x: 8, z: -20 })).toBeLessThan(0.02);
   });
 
   it('a new shift or a table finds him on his feet, whatever closed the seat', () => {
     const seat = playerSeat('lounge_armchair_seat')!;
-    seating.sit(seat.id);
+    player.setPlayerPose(new THREE.Vector3(seat.stand[0].x, 0, seat.stand[0].z), 0);
+    expect(seating.sit(seat.id)).toBe(true);
     frame();
     player.resetPlayerPosition();
     const spawn = player.getPlayerPosition().clone();
@@ -281,9 +348,122 @@ describe('in the real arcade', () => {
     expect(camera.position.y).toBeCloseTo(1.65, 1);
   });
 
-  it('a guard sees him in every seat and catches him there, from across the room', () => {
+  /** The guard fresh at `start`, looking at `at`. */
+  const sendGuard = (start: XZ, at: XZ) => {
+    const { guards, guard, world, caught } = arcade;
+    guards.reset(1);
+    parkOthers(guards);
+    Object.assign(guard, guards.getAgents()[0]);
+    (guards.getAgents() as unknown[])[0] = guard;
+    world.closeStaffDoors();
+    caught.mockClear();
+    Object.assign(guard, { x: start.x, z: start.z, yaw: Math.atan2(at.x - start.x, at.z - start.z) });
+  };
+
+  /**
+   * The most a sit and stand may save him on foot: a guard's own reach. A shorter
+   * shortcut leaves a guard on his heels still able to take him from where he sat down.
+   */
+  const SHORTCUT_M = 1.3;
+
+  it('sitting down and getting up is no way across furniture, from any place a seat can be had', () => {
+    const floor = player.getStaticFloor();
+    const walk = floorWalk(floor);
+    const reachable = walk.reachableFrom(createGuardNavigationGraph());
+    const view = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
+    const bad: string[] = [];
+    const never: string[] = [];
+    for (const seat of PLAYER_SEATS) {
+      const onFoot = seat.stand.map((place) => walk.metresFrom(place, 6));
+      /** Aimed at his lap or at the back of the seat, it is the seat he is offered. */
+      const offered = (at: XZ) => [-0.75, -0.4].some((up) => {
+        view.position.set(at.x, 1.65, at.z);
+        view.lookAt(seat.x, seat.eyeY + up, seat.z);
+        view.updateMatrixWorld(true);
+        return arcade.interactables.update(view, state)?.id === seat.id;
+      });
+      let had = false;
+      for (let dx = -3.3; dx <= 3.3; dx += 0.15) {
+        for (let dz = -3.3; dz <= 3.3; dz += 0.15) {
+          const at = { x: seat.x + dx, z: seat.z + dz };
+          if (floor.blockedDisc(at.x, at.z, PLAYER_RADIUS_M) || !reachable(at)) continue;
+          for (const inWay of [null, ...seat.stand]) {
+            bodies.length = 0;
+            if (inWay) bodies.push(inWay);
+            player.setPlayerPose(new THREE.Vector3(at.x, 0, at.z), 0);
+            if (!seating.sit(seat.id)) break;
+            had ||= offered(at);
+            seating.standUp();
+            const to = player.getPlayerPosition();
+            const straight = gap(at, to);
+            if (straight < 1e-4) continue;
+            const place = seat.stand.findIndex((p) => gap(p, to) < 1e-4);
+            const metres = onFoot[place](at);
+            if ((straight > 2.5 + 1e-4 || metres - straight > SHORTCUT_M) && offered(at)) {
+              bad.push(`${seat.id} from ${at.x.toFixed(2)}, ${at.z.toFixed(2)} to ${to.x.toFixed(2)}, ${to.z.toFixed(2)}: ${straight.toFixed(1)} m, ${metres.toFixed(1)} on foot`);
+            }
+          }
+        }
+      }
+      if (!had) never.push(seat.id);
+    }
+    expect(never).toEqual([]);
+    expect(bad).toEqual([]);
+  }, 120_000);
+
+  it.each(['south_booth_0', 'south_booth_1', 'bar_booth_1', 'bar_booth_2', 'lounge_couch_north', 'lounge_couch_south', 'casino_couch'])(
+    'a chasing guard catches him however he hops between the seats of the %s', (name) => {
+      const { guard, caught, step } = arcade;
+      const { seats } = SEAT_FURNITURE.find((f) => f.name === name)!;
+      const places = seats[0].stand;
+      for (const start of places) {
+        const nodes = createGuardNavigationGraph().sort((a, b) => gap(a, start) - gap(b, start));
+        const node = nodes.find((n) => gap(n, start) > 2 && arcade.interactables.hasLineOfSight(
+          new THREE.Vector3(n.x, 1.65, n.z), new THREE.Vector3(start.x, 1.65, start.z)))!;
+        player.setPlayerPose(new THREE.Vector3(start.x, 0, start.z), 0);
+        sendGuard(node, start);
+        let seconds = 0;
+        let hops = 0;
+        const eye = (height: number) => {
+          const { x, z } = player.getPlayerPosition();
+          return new THREE.Vector3(x, height, z);
+        };
+        while (!caught.mock.calls.length && seconds < 25) {
+          const here = player.getPlayerPosition().clone();
+          let best: { seat: PlayerSeat; away: number } | null = null;
+          if (gap(guard, here) < 2.6) {
+            // The seat that would put him furthest from the guard, if any is better than staying.
+            bodies.length = 0;
+            bodies.push(guard);
+            for (const seat of seats) {
+              player.setPlayerPose(here, 0);
+              if (!seating.sit(seat.id)) continue;
+              seating.standUp();
+              const away = gap(player.getPlayerPosition(), guard);
+              if (away > (best?.away ?? gap(here, guard) + 0.05)) best = { seat, away };
+            }
+            player.setPlayerPose(here, 0);
+          }
+          if (best) {
+            hops++;
+            seating.sit(best.seat.id);
+            step(eye(best.seat.eyeY), true);
+            seconds += DT;
+            if (caught.mock.calls.length) break;
+            seating.standUp();
+          }
+          step(eye(1.65), true);
+          seconds += DT;
+        }
+        seating.standUp();
+        expect(caught, `from ${start.x}, ${start.z}, after ${hops} hops`).toHaveBeenCalled();
+      }
+    }, 60_000);
+
+  it('a guard sees him in every seat and catches him there, from two or three sides', () => {
     const nodes = createGuardNavigationGraph();
-    const { guards, guard, world, interactables, caught, step } = arcade;
+    const { interactables, caught, step } = arcade;
+    let sides = 0;
     const hidden: string[] = [];
     for (const seat of PLAYER_SEATS) {
       const eye = new THREE.Vector3(seat.x, seat.eyeY, seat.z);
@@ -291,21 +471,24 @@ describe('in the real arcade', () => {
         interactables.hasLineOfSight(new THREE.Vector3(n.x, 1.65, n.z), eye))
         .sort((a, b) => gap(a, seat) - gap(b, seat));
       if (starts.length === 0) { hidden.push(seat.id); continue; }
-      guards.reset(1);
-      parkOthers(guards);
-      Object.assign(guard, guards.getAgents()[0]);
-      (guards.getAgents() as unknown[])[0] = guard;
-      world.closeStaffDoors();
-      caught.mockClear();
-      const start = starts[0];
-      Object.assign(guard, { x: start.x, z: start.z, yaw: Math.atan2(seat.x - start.x, seat.z - start.z) });
-      let seconds = 0;
-      while (!caught.mock.calls.length && seconds < 8) {
-        step(eye, true);
-        seconds += DT;
+      // The nearest, then up to two more at least 40 degrees round from the others.
+      const bearing = (n: XZ) => Math.atan2(n.x - seat.x, n.z - seat.z);
+      const picked: XZ[] = [];
+      for (const n of starts) {
+        if (picked.length < 3 && picked.every((p) => Math.cos(bearing(p) - bearing(n)) < Math.cos(40 * Math.PI / 180))) picked.push(n);
       }
-      expect(caught, `${seat.id} from ${start.x}, ${start.z}`).toHaveBeenCalled();
+      sides += picked.length;
+      for (const start of picked) {
+        sendGuard(start, seat);
+        let seconds = 0;
+        while (!caught.mock.calls.length && seconds < 10) {
+          step(eye, true);
+          seconds += DT;
+        }
+        expect(caught, `${seat.id} from ${start.x}, ${start.z}`).toHaveBeenCalled();
+      }
     }
     expect(hidden).toEqual([]);
+    expect(sides).toBeGreaterThan(PLAYER_SEATS.length);
   }, 120_000);
 });

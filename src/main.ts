@@ -153,6 +153,7 @@ import {
   clawPrizeToast,
   createStealthSession,
   escortBearingRad,
+  escortAllows,
   escortBlockedToast,
   clockOutConfirm,
   finedEquipment,
@@ -233,7 +234,6 @@ import {
   isDiceBetId,
   isDiceSeatId,
   isDoorInteractableId,
-  isOuterDoorId,
   isMachineInteractableId,
   isMachineSlotId,
   isOutOfOrderId,
@@ -287,7 +287,7 @@ import { LOCKED_ROOM_ALARM_TOASTS, LockedRoomWatch } from './lockedRoomWatch';
 import { HALL_CAMERA_ID } from './world/securityCameras';
 import { SECURITY_DESK_SEAT } from './world/securityRoom';
 import { playerSeat } from './world/playerSeats';
-import { SEAT_WANTED_TOAST, STAND_UP_PROMPT, SeatingController, standsUpOn } from './world/seating';
+import { SEAT_WANTED_TOAST, STAND_UP_PROMPT, SeatingController, seatedKey } from './world/seating';
 
 type LoungeMode = 'money_wheel' | 'casino_war' | 'plinko' | 'three_card_monte' | 'scratch_off';
 
@@ -3108,12 +3108,20 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    const seated = mode === 'sitting' ? seatedKey(keyBindings, event.code) : null;
+    if (seated) setMode('walking');
+    if (seated === 'stand') {
+      event.preventDefault();
+      // The same press holds nothing he then looks at.
+      eKeyHeld = false;
+      return;
+    }
+
     if (matchesAction(keyBindings, 'inventory', event.code)) {
       // No outfit changes while Security walks you to the machine.
       if (escort) return;
-      if (onHisOwn()) {
+      if (mode === 'walking') {
         event.preventDefault();
-        setMode('walking');
         openInventory();
         return;
       }
@@ -3133,16 +3141,6 @@ async function bootstrap(): Promise<void> {
         setMode('walking');
         openWardrobe();
       } else hud.showToast(INVENTORY_EQUIP_HINT, 2500);
-      return;
-    }
-
-    if (mode === 'sitting') {
-      if (standsUpOn(keyBindings, event.code)) {
-        event.preventDefault();
-        setMode('walking');
-        // The same press holds nothing he then looks at.
-        eKeyHeld = false;
-      }
       return;
     }
 
@@ -3183,7 +3181,7 @@ async function bootstrap(): Promise<void> {
         startEscortGame();
         return;
       }
-      if (!isOuterDoorId(hitId)) {
+      if (!escortAllows(escort, hitId)) {
         sound.playLose();
         hud.showToast(escortBlockedToast(), 2500);
         return;
@@ -4002,7 +4000,7 @@ async function bootstrap(): Promise<void> {
         {
           occupiedMachines: npcManager?.getOccupiedMachines(),
           takenSeats: seatOccupancy.takenIds(),
-          isPlayerSeatTaken: (id) => seating.isTaken(id),
+          playerSeatState: (id) => seating.state(id),
           outOfOrderStalls: new Set(outOfOrder),
           rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
           diceRolling: world.getDiceTable().isRolling(),
@@ -4155,8 +4153,7 @@ async function bootstrap(): Promise<void> {
     // other target except the outer doors is muted. Held, the doors are too.
     const escortCabinet = escort && escort.phase !== 'held' && currentHit?.id === escort.slotId ? escort : null;
     const escortHit = escortCabinet !== null;
-    const escortBlocked = !!escort && !!currentHit && !escortHit &&
-      (escort.phase === 'held' || !isOuterDoorId(currentHit.id));
+    const escortBlocked = !!escort && !!currentHit && !escortAllows(escort, currentHit.id);
     const rawPrompt =
       mode === 'walking'
         ? (pickpocketTarget ? pickpocketPrompt(pickpocketTarget.distracted, pickpocketTarget.empty, pickpocketTarget.kind) : null) ??

@@ -10,15 +10,16 @@ import {
 import { MAINTENANCE_REST_SPOTS } from '../../src/world/maintenanceCloset';
 import { SECURITY_DESK_SEAT } from '../../src/world/securityRoom';
 import { createGuardNavigationGraph } from '../../src/world/scene';
-import { OFFICE_CHAIR } from '../../src/world/staffWingLayout';
+import { OFFICE_CHAIR, OFFICE_DESK, OFFICE_DESK_DRAWER, OFFICE_SAFE } from '../../src/world/staffWingLayout';
 import { CASINO_COUCH_SEATS } from '../../src/world/casinoFurnishing';
 import { TOKEN_TAP_BAR_LAYOUT, TOKEN_TAP_LOUNGE_SEATS, barStoolSeatSpots } from '../../src/world/tokenTapLounge';
 import { DOOR_SPECS } from '../../src/world/doorRegistry';
 import { buildArcade, realPhysics } from './buildArcade';
+import { floorWalk } from './floorWalk';
 import { createMock2dDocument } from './mock2d';
 
-/** Seats that aren't his: Frank's armchair, Dez's booth, the manager's shut-in chair and the casino tables' stools. */
-const NOT_OFFERED = /^(frank_armchair|bar_booth_0|office_chair|(casino_war|monte|blackjack|baccarat|roulette|dice)_.*|restroom_.*)$/;
+/** Seats that aren't his: Frank's armchair, Dez's booth and the casino tables' stools. */
+const NOT_OFFERED = /^(frank_armchair|bar_booth_0|(casino_war|monte|blackjack|baccarat|roulette|dice)_.*|restroom_.*)$/;
 const NO_BACKREST = /^(bar_stool_\d|employee_room_bench|maintenance_room_bench)$/;
 
 type Arcade = Awaited<ReturnType<typeof buildArcade>>;
@@ -47,12 +48,12 @@ describe('the seats the player can take (V6 B)', () => {
       stools: count(/^bar_stool_\d$/), lounge: count(/^lounge_seat_\d$/), armchair: count(/^lounge_armchair_seat$/),
       booths: count(/^bar_booth_/), casino: count(/^casino_couch_seat_\d$/), waiting: count(/^waiting_bench_/),
       south: count(/^south_booth_/), breakCouch: count(/^break_room_couch_/), breakBench: count(/^break_room_bench_/),
-      maintenance: count(/^maintenance_bench_/), security: count(/^security_chair_seat$/),
+      maintenance: count(/^maintenance_bench_/), security: count(/^security_chair_seat$/), office: count(/^office_chair_seat$/),
     }).toEqual({
       stools: 4, lounge: 4, armchair: 1, booths: 4, casino: 3, waiting: 4, south: 6,
-      breakCouch: 2, breakBench: 2, maintenance: 3, security: 1,
+      breakCouch: 2, breakBench: 2, maintenance: 3, security: 1, office: 1,
     });
-    expect(PLAYER_SEATS.length).toBe(34);
+    expect(PLAYER_SEATS.length).toBe(35);
   });
 
   it('customers and staff sit in the very same places', () => {
@@ -112,20 +113,7 @@ describe('the seats the player can take (V6 B)', () => {
   it('gives every seat at least two places to stand up, on free floor a guard can walk to', async () => {
     const { doors, world, staticBoxes, physics: stub } = arcade;
     const { physics } = await realPhysics(staticBoxes);
-    // Every cell a body can reach from where guards walk, the doors aside.
-    const STEP = 0.1;
-    const cell = (v: number) => Math.round(v / STEP);
-    const reached = new Set<string>();
-    const queue = nodes.map(({ x, z }) => [cell(x), cell(z)]);
-    while (queue.length > 0) {
-      const [cx, cz] = queue.pop()!;
-      const key = `${cx},${cz}`;
-      if (reached.has(key) || floor.blockedDisc(cx * STEP, cz * STEP, PLAYER_RADIUS_M)) continue;
-      reached.add(key);
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) queue.push([cx + dx, cz + dz]);
-    }
-    const walkable = (p: { x: number; z: number }) =>
-      [0, -1, 1].some((dx) => [0, -1, 1].some((dz) => reached.has(`${cell(p.x) + dx},${cell(p.z) + dz}`)));
+    const walkable = floorWalk(floor).reachableFrom(nodes);
     for (const seat of PLAYER_SEATS) {
       expect(seat.stand.length, seat.id).toBeGreaterThanOrEqual(2);
       for (const spot of seat.stand) {
@@ -180,14 +168,10 @@ describe('the seats the player can take (V6 B)', () => {
     expect(sofas).toBe(7);
   });
 
-  it("the manager's chair has no floor to stand on: every point beside it is furniture or wall", () => {
-    let free = 0;
-    for (let dx = -0.8; dx <= 0.8; dx += 0.05) {
-      for (let dz = -0.8; dz <= 0.8; dz += 0.05) {
-        if (!floor.blockedDisc(OFFICE_CHAIR.x + dx, OFFICE_CHAIR.z + dz, PLAYER_RADIUS_M)) free++;
-      }
-    }
-    expect(free).toBe(0);
+  it("out of the manager's chair he comes round to the door side of the desk", () => {
+    const seat = playerSeat('office_chair_seat')!;
+    expect(seat).toMatchObject({ ...OFFICE_CHAIR, yaw: 0 });
+    for (const { z } of seat.stand) expect(z).toBeGreaterThan(OFFICE_DESK.z + OFFICE_DESK.d / 2 + PLAYER_RADIUS_M);
   });
 });
 
@@ -212,7 +196,7 @@ describe('the prompt at a seat', () => {
   it('reads Taken with somebody in it or on the way, a customer’s own seat too', () => {
     for (const id of ['lounge_seat_0', 'lounge_armchair_seat']) {
       const seat = playerSeat(id)!;
-      const context = { takenSeats: new Set([id]), isPlayerSeatTaken: (s: string) => s === id };
+      const context = { takenSeats: new Set([id]), playerSeatState: (s: string) => (s === id ? 'taken' as const : 'free' as const) };
       expect(aim(seat.stand[0], cushion(seat), context)).toEqual({ id, prompt: 'Taken', actionable: false });
     }
   });
@@ -232,6 +216,42 @@ describe('the prompt at a seat', () => {
     camera.lookAt(seat.x, 0.5, seat.z);
     camera.updateMatrixWorld(true);
     expect(arcade.interactables.update(camera, { ...state, phase: 'report' })).toBeNull();
+  });
+
+  it('says nothing of a seat he is too far round to take', () => {
+    for (const id of ['lounge_armchair_seat', 'bar_stool_0']) {
+      const seat = playerSeat(id)!;
+      expect(aim(seat.stand[0], cushion(seat), { playerSeatState: () => null })).toBeNull();
+    }
+  });
+
+  it("the manager's chair takes nothing from the drawer, the safe or the cabinet", () => {
+    const chair = arcade.scene.getObjectByName('office_chair')!;
+    const { stand, id } = playerSeat('office_chair_seat')!;
+    const middle = ({ x, y, z, h }: { x: number; y: number; z: number; h: number }) => ({ x, y: y + h / 2, z });
+    let offered = 0;
+    const seen = new Set<string>();
+    // All over the back of the room, with the chair for sitting on and without.
+    for (const from of [OFFICE_DESK_DRAWER.stand, OFFICE_SAFE.stand, ...stand]) {
+      for (let x = -26.4; x < -21.6; x += 0.2) {
+        for (let y = 0.05; y < 1.6; y += 0.15) {
+          for (const z of [-30.25, -29.1, -28.7]) {
+            const now = aim(from, { x, y, z });
+            const seats = chair.userData.playerSeats;
+            delete chair.userData.playerSeats;
+            const before = aim(from, { x, y, z });
+            chair.userData.playerSeats = seats;
+            if (now?.id === id) offered++;
+            else if (now) seen.add(now.id);
+            expect(now?.id === id ? null : now).toEqual(before);
+          }
+        }
+      }
+    }
+    expect(offered).toBeGreaterThan(0);
+    expect([...seen]).toEqual(expect.arrayContaining([OFFICE_DESK_DRAWER.id, OFFICE_SAFE.id]));
+    expect(aim(OFFICE_DESK_DRAWER.stand, middle(OFFICE_DESK_DRAWER))?.id).toBe(OFFICE_DESK_DRAWER.id);
+    expect(aim(OFFICE_SAFE.stand, middle(OFFICE_SAFE))?.id).toBe(OFFICE_SAFE.id);
   });
 
   it('gives way to what stands behind a stool, as before', () => {

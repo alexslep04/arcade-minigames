@@ -1,13 +1,17 @@
 import { matchesAction, type KeyBindings } from '../ui/keybinds';
 import type { SeatOccupancy } from './casinoSeats';
 import { PLAYER_RADIUS_M } from './physics';
-import { MAINTENANCE_SEAT_IDS, playerSeat, type PlayerSeat } from './playerSeats';
+import { MAINTENANCE_SEAT_IDS, playerSeat, type PlayerSeat, type SeatState } from './playerSeats';
 
 /** V6 §B: the player's own sitting down and getting up, and who else may want his seat. */
 
 export const SIT_GLIDE_SECONDS = 0.35;
 export const STAND_UP_PROMPT = '[E] Stand Up';
 export const SEAT_WANTED_TOAST = "That seat's taken.";
+/** A place to get up at is his only this near where he sat down from: a seat is no way across furniture. */
+const STAND_REACH_M = 2.5;
+/** How far back beside a seat still counts as beside it. */
+const BESIDE_SEAT_M = 0.3;
 /** Nobody closer than this to where he stands up: their body and his. */
 const STAND_CLEAR_M = 0.7;
 /** How near the seat its guard or worker is when he gets up for them. */
@@ -46,11 +50,25 @@ export class SeatGlide {
   }
 }
 
-/** Interact or a walking key gets him up. Pass fresh presses only: a key held from before he sat only repeats. */
-export function standsUpOn(bindings: KeyBindings, code: string): boolean {
+/**
+ * What a key does to him in a seat: interact or a walking key gets him up, and the inventory's
+ * opens its `window` once he is up. Pass fresh presses only: a key held from before he sat only repeats.
+ */
+export function seatedKey(bindings: KeyBindings, code: string): 'stand' | 'window' | null {
+  if (matchesAction(bindings, 'inventory', code)) return 'window';
   return (['interact', 'moveForward', 'moveBack', 'moveLeft', 'moveRight'] as const)
-    .some((action) => matchesAction(bindings, action, code));
+    .some((action) => matchesAction(bindings, action, code)) ? 'stand' : null;
 }
+
+const apart = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** He is behind the seat, further than beside it or any place to get up at: nobody climbs in over the back. */
+function isBehind(seat: PlayerSeat, at: XZ): boolean {
+  const ahead = (p: XZ) => (p.x - seat.x) * Math.sin(seat.yaw) + (p.z - seat.z) * Math.cos(seat.yaw);
+  return ahead(at) < Math.min(0, ...seat.stand.map(ahead)) - BESIDE_SEAT_M;
+}
+
+const inStep = (from: XZ) => (place: XZ) => apart(place, from) <= STAND_REACH_M;
 
 export interface SeatingDeps {
   world(): {
@@ -76,17 +94,21 @@ export class SeatingController {
     return this.sat?.seat ?? null;
   }
 
-  /** Somebody is in the seat or on the way to it. */
-  isTaken(id: string): boolean {
+  /** Taken: somebody is in it or on the way to it. Null: no seat, or none he can get to from where he stands. */
+  state(id: string): SeatState | null {
     const seat = playerSeat(id);
-    return this.deps.occupancy.holderOf(id) !== null || (seat !== null && this.owners(seat).length > 0);
+    const world = this.deps.world();
+    if (!seat || !world) return null;
+    const at = world.getPlayerPosition();
+    if (isBehind(seat, at) || !seat.stand.some(inStep(at))) return null;
+    return this.deps.occupancy.holderOf(id) !== null || this.owners(seat).length > 0 ? 'taken' : 'free';
   }
 
-  /** False when it is no seat, or taken. */
+  /** False when it is taken, or no seat of his from here. */
   sit(id: string): boolean {
     const seat = playerSeat(id);
     const world = this.deps.world();
-    if (!seat || !world || this.sat || this.isTaken(id)) return false;
+    if (!seat || !world || this.sat || this.state(id) !== 'free') return false;
     const { x, y, z } = world.getPlayerPosition();
     this.sat = { seat, from: { x, y, z } };
     this.deps.occupancy.setPlayerSeat(id);
@@ -94,7 +116,7 @@ export class SeatingController {
     return true;
   }
 
-  /** Up at the first free place by the seat, or back where he sat down from. */
+  /** Up at the free place nearest to where he sat down from, or back there. */
   standUp(): void {
     const world = this.deps.world();
     if (!this.sat || !world) return;
@@ -103,8 +125,10 @@ export class SeatingController {
     this.deps.occupancy.setPlayerSeat(null);
     const floor = world.getStaticFloor();
     const bodies = this.deps.bodies();
-    const spot = seat.stand.find(({ x, z }) => !floor.blockedDisc(x, z, PLAYER_RADIUS_M) &&
-      bodies.every((b) => Math.hypot(b.x - x, b.z - z) >= STAND_CLEAR_M));
+    const free = seat.stand.filter(inStep(from)).filter((place) => !floor.blockedDisc(place.x, place.z, PLAYER_RADIUS_M) &&
+      bodies.every((b) => apart(b, place) >= STAND_CLEAR_M));
+    // Between two as near, the first: the sort keeps their order.
+    const [spot] = free.sort((a, b) => Math.round((apart(a, from) - apart(b, from)) * 1e6));
     world.standPlayer(spot ? { x: spot.x, y: 0, z: spot.z } : from);
   }
 
@@ -116,7 +140,7 @@ export class SeatingController {
   /** The guard or worker whose seat he is in has come for it. */
   wanted(): boolean {
     const seat = this.seat;
-    return seat !== null && this.owners(seat).some((o) => Math.hypot(o.x - seat.x, o.z - seat.z) < GIVE_WAY_M);
+    return seat !== null && this.owners(seat).some((o) => apart(o, seat) < GIVE_WAY_M);
   }
 
   /** The staff in this seat of theirs, or on the way to it. */

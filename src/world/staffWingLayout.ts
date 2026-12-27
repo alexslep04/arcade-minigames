@@ -101,7 +101,8 @@ export const OFFICE_DESK_DRAWER: WingPropSpot = {
   stand: { x: -25.0, z: fromBack(2.3), yaw: Math.PI },
 };
 /**
- * With the cabinet it fills the strip behind the desk: nobody fits there, out of every guard's reach.
+ * With the cabinet it fills the strip behind the desk, so that nobody stands there. Whoever sits in it
+ * (playerSeats.ts) gets up on the door side.
  * `x`, `z` is its middle, 0.5 m square.
  */
 export const OFFICE_CHAIR = { x: -25.35, z: fromBack(0.35) } as const;

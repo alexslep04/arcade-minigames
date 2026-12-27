@@ -18,7 +18,7 @@ import type {
   DisguiseId, GameState, GuardLoot, LoanSharkState, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
-import type { MachineSlotInteractableId } from './world/interactables';
+import { isOuterDoorId, type InteractableId, type MachineSlotInteractableId } from './world/interactables';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
 export const PICKPOCKET_HOLD_SECONDS = 0.4;
@@ -341,6 +341,13 @@ export function escortCabinetPrompt(record: number, maxRun?: number): string {
   return toMatch === null
     ? `[E] Play for Security — Beat Today's Best ${record}`
     : `[E] Play for Security — Match Today's Best ${toMatch}`;
+}
+
+/** On the way only the escort's cabinet and the outer doors answer; held in the dark, nothing does. */
+export function escortAllows(
+  escort: { phase: 'held' } | { phase: 'walking' | 'playing'; slotId: MachineSlotInteractableId }, id: InteractableId,
+): boolean {
+  return escort.phase !== 'held' && (id === escort.slotId || isOuterDoorId(id));
 }
 
 export function escortBlockedToast(): string {

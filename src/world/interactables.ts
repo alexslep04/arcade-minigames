@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { cabinetPromptSuffix } from './recordDisplay';
-import type { PlayerSeat, PlayerSeatId } from './playerSeats';
+import type { PlayerSeat, PlayerSeatId, SeatState } from './playerSeats';
 import {
   ALL_MACHINE_IDS,
   CLAW_MACHINE_TICKET_COST,
@@ -202,8 +202,8 @@ export interface InteractableContext {
    * Shown as Seat Taken and not actionable. Felt bet ids are never in it.
    */
   takenSeats?: ReadonlySet<string>;
-  /** V6: whether somebody is in a seat the player could take, or on the way to it. */
-  isPlayerSeatTaken?: (id: PlayerSeatId) => boolean;
+  /** V6: whether the player can take a seat from where he stands. Null shows nothing. */
+  playerSeatState?: (id: PlayerSeatId) => SeatState | null;
   /** V3C2, V4E: the keycard doors that open to the player; any other reads locked while it is shut. */
   unlockedKeycardDoors?: ReadonlySet<KeycardDoorId>;
   /** V5D: the player is in the vault, whose door always opens from there. */
@@ -631,11 +631,12 @@ function findSeats(object: THREE.Object3D): readonly PlayerSeat[] | null {
 }
 
 /** V6: the prompt of the seat nearest where the player aims. */
-function seatHit(seats: readonly PlayerSeat[], at: THREE.Vector3, context?: InteractableContext): InteractableHit {
+function seatHit(seats: readonly PlayerSeat[], at: THREE.Vector3, context?: InteractableContext): InteractableHit | null {
   const off = ({ x, z }: PlayerSeat) => Math.hypot(x - at.x, z - at.z);
   const { id } = seats.reduce((best, seat) => (off(seat) < off(best) ? seat : best));
-  const taken = context?.isPlayerSeatTaken?.(id) ?? false;
-  return { id, prompt: taken ? 'Taken' : '[E] Sit', actionable: !taken };
+  const state = context?.playerSeatState ? context.playerSeatState(id) : 'free';
+  if (state === null) return null;
+  return state === 'free' ? { id, prompt: '[E] Sit', actionable: true } : { id, prompt: 'Taken', actionable: false };
 }
 
 export class InteractableManager {

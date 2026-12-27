@@ -3,13 +3,12 @@ import type { CasinoSeatSpot } from './casinoSeats';
 import { EMPLOYEE_BENCH, EMPLOYEE_COUCH } from './employeeRoom';
 import { MAINTENANCE_REST_SPOTS, REST_BENCH } from './maintenanceCloset';
 import { SECURITY_DESK_SEAT } from './securityRoom';
+import { OFFICE_CHAIR, OFFICE_DESK } from './staffWingLayout';
 import { LOUNGE_ARMCHAIR, LOUNGE_COUCH, TOKEN_TAP_BAR_LAYOUT, TOKEN_TAP_LOUNGE_SEATS, barStoolSeatSpots } from './tokenTapLounge';
 
 /**
  * V6 §B: every seat the player can sit in, on the furniture that carries it.
- * Left out: the manager's chair, which its desk, its cabinet and the walls shut
- * in with no floor to stand on, Frank's armchair, Dez's booth, and the casino
- * tables' own stools.
+ * Left out: Frank's armchair, Dez's booth, and the casino tables' own stools.
  */
 
 export type PlayerSeatId =
@@ -23,7 +22,10 @@ export type PlayerSeatId =
   | `break_room_couch_seat_${number}`
   | `break_room_bench_seat_${number}`
   | `maintenance_bench_seat_${number}`
-  | 'security_chair_seat';
+  | 'security_chair_seat'
+  | 'office_chair_seat';
+
+export type SeatState = 'free' | 'taken';
 
 type Point = { readonly x: number; readonly z: number };
 
@@ -36,7 +38,7 @@ export interface PlayerSeat {
   readonly yaw: number;
   /** The seat's height and `SEATED_EYE_ABOVE_SEAT_M`. */
   readonly eyeY: number;
-  /** Where he may stand up, best first. */
+  /** Where he may stand up. */
   readonly stand: readonly Point[];
   /** Whose seat it is first. */
   readonly staff?: 'guard' | 'worker';
@@ -99,7 +101,6 @@ const SOUTH_BOOTH_H = 0.46;
 const southBooths: SeatFurniture[] = SOUTH_BOOTHS.map(({ x, z }, i) => ({
   name: `south_booth_${i}`,
   seats: [-0.85, 0, 0.85].map((dx, n) => {
-    // Out at his own end of the seat, the table being in front of him.
     const sides = [-1.8, 1.8].map((side) => ({ x: x + side, z: z + 0.5 }));
     if (dx > 0) sides.reverse();
     return {
@@ -170,6 +171,17 @@ const securityChair: SeatFurniture = {
   }],
 };
 
+const OFFICE_CHAIR_H = 0.55;
+/** Desk, cabinet and walls leave no floor beside it, so he comes and goes over the desk, from its door side. */
+const officeChair: SeatFurniture = {
+  name: 'office_chair',
+  seats: [{
+    id: 'office_chair_seat',
+    ...OFFICE_CHAIR, yaw: 0, eyeY: eye(OFFICE_CHAIR_H),
+    stand: [OFFICE_DESK.stand, { x: OFFICE_DESK.stand.x + 1, z: OFFICE_DESK.stand.z }].map(({ x, z }) => ({ x, z })),
+  }],
+};
+
 export const SEAT_FURNITURE: readonly SeatFurniture[] = [
   ...stools,
   { name: 'lounge_couch_north', seats: [loungeSeat(0), loungeSeat(1)] },
@@ -185,9 +197,10 @@ export const SEAT_FURNITURE: readonly SeatFurniture[] = [
   {
     name: 'casino_couch',
     seats: [
-      casinoSeat(0, [CASINO_COUCH_SEATS[0].entry, CASINO_COUCH_SEATS[1].entry]),
-      casinoSeat(1, [CASINO_COUCH_SEATS[1].entry, CASINO_COUCH_SEATS[0].entry]),
-      casinoSeat(2, [{ x: 18.75, z: -13.9 }, { x: 18.75, z: -13.1 }]),
+      // Before both arms of the couch: whoever sits down from the table's far side gets up there again.
+      casinoSeat(0, [CASINO_COUCH_SEATS[0].entry, CASINO_COUCH_SEATS[1].entry, { x: 19.65, z: -13.85 }, { x: 20.4, z: -13.85 }]),
+      casinoSeat(1, [CASINO_COUCH_SEATS[1].entry, CASINO_COUCH_SEATS[0].entry, { x: 19.65, z: -13.85 }, { x: 18.75, z: -13.75 }]),
+      casinoSeat(2, [{ x: 18.75, z: -13.9 }, { x: 18.75, z: -13.1 }, CASINO_COUCH_SEATS[1].entry, CASINO_COUCH_SEATS[0].entry]),
     ],
   },
   ...waitingBenches,
@@ -197,6 +210,7 @@ export const SEAT_FURNITURE: readonly SeatFurniture[] = [
   breakRoomBench,
   maintenanceBench,
   securityChair,
+  officeChair,
 ];
 
 export const PLAYER_SEATS: readonly PlayerSeat[] = SEAT_FURNITURE.flatMap(({ seats }) => seats);
