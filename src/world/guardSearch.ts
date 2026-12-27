@@ -96,11 +96,14 @@ const isInDoorway = (seen: XZ, heading: XZ, area: SearchArea) =>
 /**
  * The area to search for a player last seen at `seen`: the one whose door they
  * were going through, else the one they were in, or in the doorway of, else null.
+ * A door counts only from the side it opens from: the next room's is behind a wall.
  */
 export function followThrough(seen: XZ, heading: XZ | null, areas: readonly SearchArea[]): SearchArea | null {
   // The door first: one follow area can open off another.
-  const entered = heading && areas.find((area) => !isInside(seen, area) && goesThrough(seen, heading, area));
-  return entered || (areas.find((area) => isInside(seen, area)) ??
+  const inside = areas.find((area) => isInside(seen, area));
+  const entered = heading &&
+    areas.find((area) => area !== inside && area.from === inside?.id && goesThrough(seen, heading, area));
+  return entered || (inside ??
     (heading && areas.find((area) => isInDoorway(seen, heading, area))) ?? null);
 }
 

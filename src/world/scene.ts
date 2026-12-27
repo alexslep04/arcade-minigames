@@ -3546,6 +3546,11 @@ export class ArcadeWorld {
     this.securityCameras.setLive(live);
   }
 
+  /** Whether the cameras see: somebody is at the monitors and they are not cut. */
+  areSecurityCamerasWatching(): boolean {
+    return this.securityCameras.isWatching();
+  }
+
   /** V4 F2: a cut to the cameras' wires blinds them and leaves every monitor on NO SIGNAL. Cheap to call every frame. */
   setCamerasDown(down: boolean): void {
     this.securityCameras.setDown(down);

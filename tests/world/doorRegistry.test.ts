@@ -209,6 +209,18 @@ describe('door registry (V4D)', () => {
     }
   }));
 
+  it('each door opens from the area on its other side, or from the open floor', () => {
+    for (const { id, area, from, doorway } of DOOR_SPECS) {
+      if (area === null) continue;
+      // A step out of the doorway, straight away from the area's nearest point.
+      const r = areaSpec(area).bounds[0];
+      const steps = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) => ({ x: doorway.x + x * 0.8, z: doorway.z + z * 0.8 }));
+      const outside = (p: Point) => Math.hypot(Math.max(r.minX - p.x, 0, p.x - r.maxX), Math.max(r.minZ - p.z, 0, p.z - r.maxZ));
+      const step = steps.reduce((best, p) => (outside(p) > outside(best) ? p : best));
+      expect(areaAt(step)?.id, id).toBe(from);
+    }
+  });
+
   it('followAreas: the follow areas with their doorways and points', () => {
     const areas = followAreas();
     expect(areas.map((a) => a.id))
@@ -222,6 +234,10 @@ describe('door registry (V4D)', () => {
       expect(bounds).toBe(areaSpec(id).bounds);
       expect(points).toBe(areaSpec(id).searchPoints);
     }
+    expect(areas.filter((a) => a.from).map((a) => [a.id, a.from])).toEqual([
+      ['employee_restroom', 'employee_room'], ['prize_stockroom', 'staff_wing'], ['manager_office', 'staff_wing'],
+      ['electrical_room', 'staff_wing'],
+    ]);
   });
 
   it('STAFF_AREAS keeps its order and wait points', () => {

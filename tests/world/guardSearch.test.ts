@@ -139,6 +139,37 @@ describe('followThrough', () => {
   });
 });
 
+describe('followThrough: a door is followed only from the side it opens from', () => {
+  const areas = followAreas();
+  const into = (x: number, z: number, heading: XZ | null) => followThrough({ x, z }, heading, areas)?.id ?? null;
+  const yaw = (degrees: number): XZ => ({ x: Math.sin(degrees * Math.PI / 180), z: Math.cos(degrees * Math.PI / 180) });
+
+  it('not through a wall from the next room, near or far', () => {
+    expect(into(-22.3, -27.1, EAST)).toBe('manager_office');
+    expect(into(-25.3, -27.1, WEST)).toBe('manager_office');
+    expect(into(-20.1, -27.1, WEST)).toBe('prize_stockroom');
+    expect(into(-16.45, -28.25, yaw(290))).toBe('employee_room');
+    // Within every door's own 2.5 m too, where the walls between leave room for it.
+    expect(into(-21.9, -27.1, EAST)).toBe('manager_office');
+    expect(into(-26.05, -27.0, WEST)).toBe('manager_office');
+    expect(into(-20.6, -27.1, WEST)).toBe('prize_stockroom');
+  });
+
+  it('the Break Room reaches no wing room at 2.5 m, and its bathroom still opens from it', () => {
+    // Its West wall is 2.7 m from the stockroom door: only the wider radius reached through.
+    expect(-16.8 - -19.5).toBeGreaterThan(FOLLOW_DOOR_RADIUS_M);
+    expect(into(-15.3, -27.6, NORTH)).toBe('employee_restroom');
+  });
+
+  it('standing in a wing room doorway, not on the way out, he was going in', () => {
+    for (const [x, id] of [[-19.5, 'prize_stockroom'], [-22.9, 'manager_office'], [-28.5, 'electrical_room']] as const) {
+      expect(into(x, -26.6, NORTH)).toBe(id);
+      expect(into(x + 0.3, -26.65, NORTH)).toBe(id);
+      expect(into(x, -26.6, SOUTH)).toBeNull();
+    }
+  });
+});
+
 describe('camera reports', () => {
   it('the camera clock fires at once, then every 2 s, and re-arms when unseen', () => {
     const clock = new CameraSightingClock();

@@ -199,7 +199,7 @@ export class SecurityCameras {
 
   /** Steps the flash: lit for the first half of each 1/1.5 s period while live. */
   update(dt: number): void {
-    if (!this.watching()) return;
+    if (!this.isWatching()) return;
     this.phase = (this.phase + dt * CAMERA_LAMP_FLASH_HZ) % 1;
     this.showLamp(this.phase < 0.5);
   }
@@ -210,7 +210,7 @@ export class SecurityCameras {
 
   /** Whether any live camera, or only the one named, sees this eye. Never while not live, or down. */
   sees(eye: THREE.Vector3, only?: string): boolean {
-    return this.watching() && SECURITY_CAMERAS.some((cam) =>
+    return this.isWatching() && SECURITY_CAMERAS.some((cam) =>
       (only === undefined || cam.id === only) && cameraSeesPoint(cam, eye, this.interactables));
   }
 
@@ -221,13 +221,14 @@ export class SecurityCameras {
     for (const material of this.materials) material.dispose();
   }
 
-  private watching(): boolean {
+  /** Somebody watches the monitors and the wires are whole. */
+  isWatching(): boolean {
     return this.live && !this.down;
   }
 
   private restartLamps(): void {
     this.phase = 0;
-    this.showLamp(this.watching());
+    this.showLamp(this.isWatching());
   }
 
   private showLamp(lit: boolean): void {

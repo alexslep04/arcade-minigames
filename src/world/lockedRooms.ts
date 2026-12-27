@@ -60,8 +60,15 @@ const inHallway = ({ x, z }: XZ): boolean =>
 export class HallCameraWatch {
   private seen = false;
 
-  /** Once a frame. `sees`, the camera's sight check, runs only in the hallway near a watched door. */
-  step(player: XZ, sees: () => boolean): void {
+  /**
+   * Once a frame. `sees`, the camera's sight check, runs only in the hallway near a watched door.
+   * With the cameras not `live` it has seen nobody, however long he waits in the doorway.
+   */
+  step(player: XZ, live: boolean, sees: () => boolean): void {
+    if (!live) {
+      this.seen = false;
+      return;
+    }
     const near = WATCHED_DOORWAYS.some((door) => Math.hypot(player.x - door.x, player.z - door.z) <= HALL_WATCH_RANGE_M);
     if (inHallway(player)) this.seen = near && sees();
     else if (!near && lockedRoomAt(player) === null) this.seen = false;

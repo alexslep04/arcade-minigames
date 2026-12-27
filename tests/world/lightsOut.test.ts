@@ -2,22 +2,21 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { workTargetFor } from '../../src/cabinetActions';
 import { JobActions } from '../../src/jobActions';
-import { JobPassGrace, witnessRanges } from '../../src/outageRules';
+import { witnessRanges } from '../../src/outageRules';
 import { OutageResponse, POWER_REPAIR_ID } from '../../src/outageResponse';
 import { SabotageActions, type SabotageId } from '../../src/sabotageActions';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { isPowerOut } from '../../src/sim/power';
-import { canEnterLockedRoom, hasJobPass, type LockedRoomId } from '../../src/sim/staffWing';
+import { canEnterLockedRoom, hasJobPass } from '../../src/sim/staffWing';
 import type { Action, GameState, ToolId } from '../../src/sim/types';
-import { DOOR_ALARM_TOAST, INTRUDER_ALERT_TOAST, lockedDoorAlarm, lockedRoomTrespass } from '../../src/stealthFlow';
+import { LOCKED_ROOM_ALARM_TOASTS, LockedRoomWatch } from '../../src/lockedRoomWatch';
+import { DOOR_ALARM_TOAST, INTRUDER_ALERT_TOAST } from '../../src/stealthFlow';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
 import type { XZ } from '../../src/world/crowd';
 import { followAreas } from '../../src/world/doorRegistry';
 import type { InteractableHit } from '../../src/world/interactables';
 import {
-  HallCameraWatch,
-  hallCameraTrespass,
   keycardDoorUnlocked,
   lockedRoomAt,
   unlockedKeycardDoors,
@@ -122,24 +121,15 @@ async function lightsOut() {
     world, guards: () => guards, workers: () => workers, desk: SECURITY_DESK_SEAT, dispatch: apply, sound, toast,
     powerOut: vi.fn(), powerBack: vi.fn(),
   });
-  const grace = new JobPassGrace();
-  const hallWatch = new HallCameraWatch();
-  let wasRoom: LockedRoomId | null = null;
-  /** As main.ts's own. */
+  const lockedRoomWatch = new LockedRoomWatch();
   const checkLockedRooms = () => {
-    const room = lockedRoomAt(player());
-    const hasPass = grace.step(room, room !== null && hasJobPass(state, P, room));
-    hallWatch.step(player(), () => world.securityCamerasSee(eye(), HALL_CAMERA_ID));
-    const was = wasRoom;
-    wasRoom = room;
-    if (!room) return;
-    const seenAtDoor = hallWatch.takeSeen();
-    const canEnter = hasPass || canEnterLockedRoom(state, P, room);
-    if (lockedDoorAlarm({ wasRoom: was, room, canEnter, escorted: false })) alarms.push(DOOR_ALARM_TOAST);
-    else if (hallCameraTrespass({ wasRoom: was, room, seenAtDoor, hasPass, escorted: false, alarmActive: alarms.length > 0 })) {
-      alarms.push(INTRUDER_ALERT_TOAST);
-    } else if (lockedRoomTrespass({ room, hasPass, alarmActive: alarms.length > 0, escorted: false,
-      securitySees: () => guards.hasLineOfSight(eye()) || world.securityCamerasSee(eye()) })) alarms.push(INTRUDER_ALERT_TOAST);
+    const alarm = lockedRoomWatch.step({
+      state, playerId: P, player: player(), live: true, catchesHeld: false, escorted: false, alarmActive: alarms.length > 0,
+      camerasLive: world.areSecurityCamerasWatching(),
+      hallCameraSees: () => world.securityCamerasSee(eye(), HALL_CAMERA_ID),
+      securitySees: () => guards.hasLineOfSight(eye()) || world.securityCamerasSee(eye()),
+    });
+    if (alarm) alarms.push(LOCKED_ROOM_ALARM_TOASTS[alarm]);
   };
 
   let hit: InteractableHit | null = null;
@@ -211,7 +201,7 @@ async function lightsOut() {
       guards.reset(state.shift);
       (guards.getAgents() as unknown[]).splice(1);
       Object.assign(guards.getAgents()[0], FAR_OFF);
-      grace.reset();
+      lockedRoomWatch.reset();
       outage.reset();
       workers.reset(state.shift, world.getWorkerSites());
       alarms.length = 0;

@@ -47,6 +47,8 @@ export interface DoorSpec {
   doorway: XZ;
   /** The area behind the door; null for a stall. */
   area: AreaId | null;
+  /** The area it opens from, if not the open floor. */
+  from?: AreaId;
   /** A self-closing door shuts this long after its doorway clears. */
   autoCloseSeconds?: number;
 }
@@ -77,6 +79,8 @@ export interface SearchArea {
   bounds: readonly Rect[];
   doorways: readonly XZ[];
   points: readonly SearchPoint[];
+  /** The area its door opens from; undefined for the open floor. */
+  from?: AreaId;
   followRadiusM?: number;
 }
 
@@ -126,16 +130,16 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
       x: (EMPLOYEE_RESTROOM_DOOR.xMin + EMPLOYEE_RESTROOM_DOOR.xMax) / 2,
       z: EMPLOYEE_ROOM_BOUNDS.minZ - WALL_T / 2,
     },
-    area: 'employee_restroom',
+    area: 'employee_restroom', from: 'employee_room',
   },
   { id: 'staff_wing_door', access: 'staff', doorway: northDoorway(STAFF_WING_BOUNDS), area: 'staff_wing' },
-  { id: 'stockroom_door', access: 'staff', doorway: wingDoorway('stockroom_door'), area: 'prize_stockroom' },
+  { id: 'stockroom_door', access: 'staff', doorway: wingDoorway('stockroom_door'), area: 'prize_stockroom', from: 'staff_wing' },
   {
-    id: 'office_door', access: 'keycard', doorway: wingDoorway('office_door'), area: 'manager_office',
+    id: 'office_door', access: 'keycard', doorway: wingDoorway('office_door'), area: 'manager_office', from: 'staff_wing',
     autoCloseSeconds: WING_DOOR_CLOSE_SECONDS,
   },
   {
-    id: ELECTRICAL_DOOR_ID, access: 'keycard', doorway: wingDoorway(ELECTRICAL_DOOR_ID), area: 'electrical_room',
+    id: ELECTRICAL_DOOR_ID, access: 'keycard', doorway: wingDoorway(ELECTRICAL_DOOR_ID), area: 'electrical_room', from: 'staff_wing',
     autoCloseSeconds: WING_DOOR_CLOSE_SECONDS,
   },
   ...stallDoors(false),
@@ -309,6 +313,7 @@ export function followAreas(): SearchArea[] {
     bounds,
     doorways: DOOR_SPECS.filter((door) => door.area === id).map((door) => door.doorway),
     points: searchPoints,
+    from: DOOR_SPECS.find((door) => door.area === id)?.from,
     followRadiusM,
   }));
 }
