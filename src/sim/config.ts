@@ -248,20 +248,29 @@ const SHIFT_SCHEDULE_TABLE: readonly ShiftScheduleEntry[] = [
   { quota: 13500 },
 ];
 
+/** V5D D1: the arcade costs this much, this many times. */
+export const DEED_PAYMENT_CENTS = 25_000;
+export const DEED_PAYMENTS = 4;
+/** The first payment's perk: arcade games each shift that cost nothing. */
+export const DEED_FREE_GAMES = 3;
+/** The second payment's perk, added to Overtime Pay's percentage. */
+export const DEED_JOB_PAY_BONUS = 0.25;
+
 /**
- * Returns the ticket quota for a 1-indexed shift.
- * Shifts 1-10 follow the fixed V2C steeper table; shifts 11+ scale it by
+ * Returns the ticket quota for a 1-indexed step of the schedule. A run climbs one
+ * step a shift; a deed payment sends it back to step 1 (`GameState.deed.quotaStep`).
+ * Steps 1-10 follow the fixed V2C steeper table; steps 11+ scale it by
  * 1.38x, rounded to the nearest 50.
  */
-export function getShiftSchedule(shift: number): ShiftScheduleEntry {
-  const normalizedShift = Math.max(1, Math.floor(shift));
-  if (normalizedShift <= SHIFT_SCHEDULE_TABLE.length) {
-    return { ...SHIFT_SCHEDULE_TABLE[normalizedShift - 1] };
+export function getShiftSchedule(step: number): ShiftScheduleEntry {
+  const normalizedStep = Math.max(1, Math.floor(step));
+  if (normalizedStep <= SHIFT_SCHEDULE_TABLE.length) {
+    return { ...SHIFT_SCHEDULE_TABLE[normalizedStep - 1] };
   }
 
   let { quota } = SHIFT_SCHEDULE_TABLE[SHIFT_SCHEDULE_TABLE.length - 1];
 
-  for (let s = SHIFT_SCHEDULE_TABLE.length + 1; s <= normalizedShift; s++) {
+  for (let s = SHIFT_SCHEDULE_TABLE.length + 1; s <= normalizedStep; s++) {
     quota = Math.round((quota * 1.38) / 50) * 50;
   }
 

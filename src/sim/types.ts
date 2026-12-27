@@ -583,12 +583,23 @@ export interface PowerState {
   camerasCut: boolean;
 }
 
+/** V5D D1: how far the player is in buying the arcade. */
+export interface DeedState {
+  payments: 0 | 1 | 2 | 3 | 4;
+  /** At most one payment between two shifts. */
+  paidThisBreak: boolean;
+  /** Which step of the quota schedule this shift is on; 1 is the first. */
+  quotaStep: number;
+  owner: 'bought' | 'stolen' | null;
+}
+
 export interface GameState {
   phase: Phase;
   shift: number;
   timeRemainingSeconds: number;
   tickets: number;
   quota: number;
+  deed: DeedState;
   activeEvents: EventId[];
   lastEvents: EventId[];
   jackpotMachineId: MachineId | null;
@@ -710,6 +721,8 @@ export type Action =
   | { type: 'START_RUN' }
   /** `counterfeits`: how many of the price's tickets are fake, 0 when missing. Over half risks being caught. */
   | { type: 'BUY_UPGRADE'; playerId: PlayerId; upgradeId: UpgradeId; counterfeits?: number }
+  /** One of the four payments for the arcade, before a shift; see `deedPaymentRefusal`. */
+  | { type: 'DEED_PAY'; playerId: PlayerId }
   | { type: 'START_SHIFT'; playerId: PlayerId }
   | { type: 'PAY_MACHINE_ENTRY'; playerId: PlayerId; machineId: MachineId; slotIndex?: number }
   /** Leaving a cabinet game before its start: undoes PAY_MACHINE_ENTRY exactly. */

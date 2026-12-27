@@ -229,6 +229,14 @@ describe('InteractableManager (V2A expanded interactables)', () => {
     expect(loyaltyHit?.prompt).toContain('FREE (Loyalty Card)');
     expect(loyaltyHit?.actionable).toBe(true);
 
+    // The deed's three free games, then the price again
+    const deedState: GameState = { ...state, deed: { ...state.deed, payments: 1 }, teamArcadePlaysThisShift: 2 };
+    const deedHit = mgrFree.update(camera, deedState, LOCAL_PLAYER_ID);
+    expect(deedHit?.prompt).toContain('FREE (Deed Perk)');
+    expect(deedHit?.actionable).toBe(true);
+    const paidHit = mgrFree.update(camera, { ...deedState, teamArcadePlaysThisShift: 3 }, LOCAL_PLAYER_ID);
+    expect(paidHit?.prompt).toContain('$1.00');
+
     // Not enough cash
     const brokeState: GameState = {
       ...state,

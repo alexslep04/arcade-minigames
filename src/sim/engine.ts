@@ -63,10 +63,11 @@ import {
   placeBlackjackBet,
   standBlackjack,
 } from './blackjack';
+import { createDeedState, hasPerk, payDeed, shiftQuota } from './arcadeDeed';
 import {
   ALL_MACHINE_IDS,
   DAILY_CHALLENGE_REWARD_TICKETS,
-  getShiftSchedule,
+  DEED_FREE_GAMES,
   LIQUID_LUCK_TICKET_MULTIPLIER,
   LOCAL_PLAYER_ID,
   LUCKY_LIME_TICKET_MULTIPLIER,
@@ -264,7 +265,7 @@ function createPlayerState(
 }
 
 export function createInitialState(rng: () => number = Math.random): GameState {
-  const schedule = getShiftSchedule(1);
+  const deed = createDeedState();
   const machineSlotAssignment = createShuffledMachineSlotAssignment(rng);
   const cabinetRecords = createCabinetRecords(machineSlotAssignment);
   const dailyChallenge = pickDailyChallenge(null, rng);
@@ -281,7 +282,8 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     shift: 1,
     timeRemainingSeconds: SHIFT_DURATION_SECONDS,
     tickets: 0,
-    quota: schedule.quota,
+    quota: shiftQuota(deed.quotaStep, []),
+    deed,
     activeEvents: [],
     lastEvents: [],
     jackpotMachineId: null,
@@ -316,15 +318,25 @@ export function createInitialState(rng: () => number = Math.random): GameState {
   };
 }
 
-export function isNextArcadePlayFree(
+export type FreePlaySource = 'loyalty_card' | 'free_samples' | 'deed';
+
+/** How the prompt and the toast name each. */
+export const FREE_PLAY_LABELS: Record<FreePlaySource, string> = {
+  loyalty_card: 'Loyalty Card',
+  free_samples: 'Free Samples',
+  deed: 'Deed Perk',
+};
+
+/** What makes the next arcade game free, or null when it costs cash. */
+export function freePlaySource(
   state: GameState,
   machineId?: MachineId,
-): boolean {
+): FreePlaySource | null {
   const level = state.upgrades.loyalty_card;
   if (level > 0) {
     const everyNth = UPGRADES.loyalty_card.everyNthPlayByLevel[level] ?? 0;
     if (everyNth > 0 && (state.teamArcadePlaysThisRun + 1) % everyNth === 0) {
-      return true;
+      return 'loyalty_card';
     }
   }
   if (
@@ -332,9 +344,19 @@ export function isNextArcadePlayFree(
     state.activeEvents.includes('free_samples') &&
     (state.teamMachinePlaysThisShift[machineId] ?? 0) === 0
   ) {
-    return true;
+    return 'free_samples';
   }
-  return false;
+  if (hasPerk(state, 'free_games') && state.teamArcadePlaysThisShift < DEED_FREE_GAMES) {
+    return 'deed';
+  }
+  return null;
+}
+
+export function isNextArcadePlayFree(
+  state: GameState,
+  machineId?: MachineId,
+): boolean {
+  return freePlaySource(state, machineId) !== null;
 }
 
 export function getEffectiveMachineCostCents(
@@ -674,6 +696,9 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
       };
     }
 
+    case 'DEED_PAY':
+      return payDeed(state, action.playerId);
+
     case 'START_SHIFT': {
       if (state.phase !== 'pre_shift') {
         return state;
@@ -1009,15 +1034,10 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
         return state;
       }
       const nextShift = state.shift + 1;
-      const schedule = getShiftSchedule(nextShift);
+      const quotaStep = state.deed.quotaStep + 1;
       const previousEvents =
         state.activeEvents.length > 0 ? state.activeEvents : state.lastEvents;
       const nextEvents = rollShiftEvents(nextShift, previousEvents, rng);
-      const { quotaMultiplier } = getCombinedEventModifiers(nextEvents);
-      const effectiveQuota =
-        quotaMultiplier === 1
-          ? schedule.quota
-          : Math.round((schedule.quota * quotaMultiplier) / 50) * 50;
       const jackpotMachineId = nextEvents.includes('jackpot_night')
         ? ALL_MACHINE_IDS[
             Math.max(
@@ -1096,7 +1116,8 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
         phase: 'pre_shift',
         shift: nextShift,
         timeRemainingSeconds: SHIFT_DURATION_SECONDS,
-        quota: effectiveQuota,
+        quota: shiftQuota(quotaStep, nextEvents),
+        deed: { ...state.deed, paidThisBreak: false, quotaStep },
         activeEvents: nextEvents,
         lastEvents: [...previousEvents],
         jackpotMachineId,

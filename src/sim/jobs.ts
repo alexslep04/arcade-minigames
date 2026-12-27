@@ -2,11 +2,13 @@
  * Arcade jobs: generation, progress and rewards, the suspicion rule and the
  * cabinet panel's menu entries. Pure; plugs into `dispatch` like crime.ts.
  */
+import { hasPerk } from './arcadeDeed';
 import { hopperPullAllowance } from './cabinets';
 import {
   ALL_JOBS_BONUS_CENTS,
   ALL_JOBS_BONUS_OVERRIDE_CARDS,
   CLAW_MACHINE_COUNT,
+  DEED_JOB_PAY_BONUS,
   GLASSES_PER_JOB,
   GLASSES_SET_COUNT,
   JOB_REWARD_CENTS,
@@ -368,9 +370,10 @@ function withPlayer(state: GameState, player: PlayerState): GameState {
   return { ...state, players: { ...state.players, [player.id]: player } };
 }
 
-/** What finishing a job of this type pays, Overtime Pay included. */
+/** What finishing a job of this type pays, Overtime Pay and the deed's perk included. */
 export function jobRewardCents(state: GameState, type: JobType): number {
-  const bonus = state.upgrades.deep_pockets * UPGRADES.deep_pockets.jobPayBonusPerLevel;
+  const overtime = state.upgrades.deep_pockets * UPGRADES.deep_pockets.jobPayBonusPerLevel;
+  const bonus = overtime + (hasPerk(state, 'job_pay') ? DEED_JOB_PAY_BONUS : 0);
   return Math.round(JOB_REWARD_CENTS[type] * (1 + bonus));
 }
 

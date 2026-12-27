@@ -752,11 +752,12 @@ describe('shakedownResultLine', () => {
   });
 
   it('V5A: a shakedown settled during the shift leaves a follower, but not one the bell or a restart ends', () => {
-    expect(shakedownLeavesFollower({ phase: 'shift' }, false)).toBe(true);
+    const settled = (phase: GameState['phase']): GameState => ({ ...createInitialState(() => 0.5), phase });
+    expect(shakedownLeavesFollower(settled('shift'), LOCAL_PLAYER_ID, false)).toBe(true);
     // The clock runs out with the phase still on the shift.
-    expect(shakedownLeavesFollower({ phase: 'shift' }, true)).toBe(false);
+    expect(shakedownLeavesFollower(settled('shift'), LOCAL_PLAYER_ID, true)).toBe(false);
     for (const phase of ['pre_shift', 'report', 'fired'] as const) {
-      expect(shakedownLeavesFollower({ phase }, false), phase).toBe(false);
+      expect(shakedownLeavesFollower(settled(phase), LOCAL_PLAYER_ID, false), phase).toBe(false);
     }
   });
 

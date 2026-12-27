@@ -58,8 +58,9 @@ import { guardBarZones, isShakedownPass, pocketToLift, purseFor, type PocketArea
 import {
   createInitialState,
   dispatch,
+  FREE_PLAY_LABELS,
+  freePlaySource,
   getEffectiveMachineCostCents,
-  isNextArcadePlayFree,
 } from './sim/engine';
 import {
   boardNumber,
@@ -1996,7 +1997,7 @@ async function bootstrap(): Promise<void> {
       baseTickets,
       forfeited,
     });
-    const followed = shakedownLeavesFollower(state, forfeitingEscort) && (guards?.followPlayer(guardId) ?? false);
+    const followed = shakedownLeavesFollower(state, LOCAL_PLAYER_ID, forfeitingEscort) && (guards?.followPlayer(guardId) ?? false);
     if (!toast) return;
     const cashAfter = state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0;
     const cut = `(−$${((cashBefore - cashAfter) / 100).toFixed(2)})`;
@@ -2748,11 +2749,10 @@ async function bootstrap(): Promise<void> {
     }
 
     const player = state.players[LOCAL_PLAYER_ID];
-    const wasLoyaltyFree = isNextArcadePlayFree(state);
-    const wasFree = isNextArcadePlayFree(state, machineId);
+    const free = freePlaySource(state, machineId);
     const costCents = getEffectiveMachineCostCents(state, machineId);
 
-    if (!wasFree && (!player || player.cashCents < costCents)) {
+    if (!free && (!player || player.cashCents < costCents)) {
       sound.playLose();
       hud.showToast('Not enough cash!');
       return;
@@ -2772,11 +2772,7 @@ async function bootstrap(): Promise<void> {
     }
 
     sound.playCoinInsert();
-    if (wasLoyaltyFree) {
-      hud.showToast('Loyalty Card: FREE PLAY!');
-    } else if (wasFree) {
-      hud.showToast('Free Samples: FREE PLAY!');
-    }
+    if (free) hud.showToast(`${FREE_PLAY_LABELS[free]}: FREE PLAY!`);
 
     setMode('minigame');
     world?.exitPointerLock();

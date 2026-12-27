@@ -1,3 +1,4 @@
+import { hasPerk } from './sim/arcadeDeed';
 import {
   BOOST_PAYOUT_MULTIPLIER,
   BOOST_RUNS,
@@ -14,7 +15,7 @@ import { isContrabandTool } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
 import type { LockedRoomId } from './sim/staffWing';
 import type {
-  DisguiseId, GameState, GuardLoot, LoanSharkState, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
+  DisguiseId, GameState, GuardLoot, LoanSharkState, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
 import type { MachineSlotInteractableId } from './world/interactables';
@@ -386,9 +387,14 @@ const FOLLOWED_TOAST = 'The guard is sticking with you until the shift ends.';
 /**
  * V5A A6: whether the guard who caught the player follows them once the shakedown is settled,
  * passed or not. `ending`: the bell or a restart settled it. At the bell the phase is still 'shift'.
+ * V5D D3: with the deed's perk nobody follows after the shift's first catch. A penalty shift's guard is
+ * there from its start and stays.
  */
-export function shakedownLeavesFollower(state: Pick<GameState, 'phase'>, ending: boolean): boolean {
-  return state.phase === 'shift' && !ending;
+export function shakedownLeavesFollower(state: GameState, playerId: PlayerId, ending: boolean): boolean {
+  if (state.phase !== 'shift' || ending) return false;
+  // The catch being settled is already counted.
+  const firstCatch = (state.players[playerId]?.crime.arrestsThisShift ?? 0) <= 1;
+  return !(firstCatch && hasPerk(state, 'first_catch'));
 }
 
 /** The toast for a settled shakedown: its result, then that the guard follows, if he does. */

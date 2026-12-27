@@ -234,7 +234,8 @@ describe('buildShiftReport', () => {
 
   it('the HR note names the next quota and never a raise or a budget', () => {
     for (const [shift, quota] of [[1, 750], [2, 1150], [3, 1700], [4, 2450]]) {
-      const state = { ...createInitialState(), shift };
+      const base = createInitialState();
+      const state = { ...base, shift, deed: { ...base.deed, quotaStep: shift } };
       const { hrNote } = buildShiftReport(state, LOCAL_PLAYER_ID, true, 0, 0);
       expect(hrNote, String(shift)).toMatch(new RegExp(`Next shift base quota: ${quota.toLocaleString()} tickets\\.$`));
       expect(hrNote).not.toMatch(/raise|budget/i);

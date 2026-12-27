@@ -13,10 +13,7 @@ import {
   STOCKROOM_TICKETS,
   WALLET_RETURN_TICKETS,
 } from '../sim/config';
-import {
-  getEffectiveMachineCostCents,
-  isNextArcadePlayFree,
-} from '../sim/engine';
+import { FREE_PLAY_LABELS, freePlaySource, getEffectiveMachineCostCents } from '../sim/engine';
 import { glassesReadyJob, isJammedClaw, openJobTargets } from '../sim/jobs';
 import {
   JOB_ITEM_KIND,
@@ -818,11 +815,9 @@ export class InteractableManager {
       state.activeEvents.includes('jackpot_night') &&
       state.jackpotMachineId === machineId;
     const jackpotSuffix = isJackpot ? ' ★ 2.5x' : '';
-    if (isNextArcadePlayFree(state)) {
-      return { prompt: `[E] Play ${label} — FREE (Loyalty Card)${jackpotSuffix}`, actionable: true };
-    }
-    if (isNextArcadePlayFree(state, machineId)) {
-      return { prompt: `[E] Play ${label} — FREE (Free Samples)${jackpotSuffix}`, actionable: true };
+    const free = freePlaySource(state, machineId);
+    if (free) {
+      return { prompt: `[E] Play ${label} — FREE (${FREE_PLAY_LABELS[free]})${jackpotSuffix}`, actionable: true };
     }
     const costCents = getEffectiveMachineCostCents(state, machineId);
     const cashCents = state.players[playerId]?.cashCents ?? 0;
