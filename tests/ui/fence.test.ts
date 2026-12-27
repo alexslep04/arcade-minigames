@@ -34,7 +34,7 @@ function shift(patch: Partial<PlayerState> = {}): GameState {
         { disguiseId: 'chef_hat', priceCents: 850 },
         { disguiseId: 'mascot_head', priceCents: 1950 },
       ],
-      cardSold: false,
+      cardSold: false, counterfeitsSold: 0,
     },
   }, {
     cashCents: 1200,
@@ -52,7 +52,7 @@ function shift(patch: Partial<PlayerState> = {}): GameState {
 const view = (state: GameState, guardSees = false) => buildFenceView(state, playerId, guardSees);
 
 describe('buildFenceView', () => {
-  it('Sell lists each wallet and one plushie row; Buy lists stock and the card', () => {
+  it('Sell lists each wallet and one plushie row; Buy lists stock, the card and two batches of fakes', () => {
     const { cashCents, refusal, sell, buy, sellNote, buyNote } = view(shift());
     expect(cashCents).toBe(1200);
     expect(refusal).toBeNull();
@@ -62,14 +62,20 @@ describe('buildFenceView', () => {
       ['plushie', plushieRow(2).label, PLUSHIE_PRICE_CENTS, true],
     ]);
     expect(sell[1].action).toEqual({ type: 'FENCE_SELL', item: { kind: 'wallet', walletId: 'wallet_1_1' } });
-    expect(buy.map((d) => [d.key, d.priceCents])).toEqual([['chef_hat', 850], ['mascot_head', 1950], ['card', 1000]]);
+    expect(buy.map((d) => [d.key, d.priceCents])).toEqual([
+      ['chef_hat', 850], ['mascot_head', 1950], ['card', 1000], ['fakes_500_after_0', 500], ['fakes_1000_after_0', 1000],
+    ]);
     expect(buy[0].label).toContain(DISGUISES.chef_hat.name);
     expect(buy[2].label).toBe('Technician Override Card');
+    expect(buy.slice(3).map((d) => d.label))
+      .toEqual(['500 Counterfeit Tickets', `${(1000).toLocaleString()} Counterfeit Tickets`]);
+    expect(buy[3].action).toEqual({ type: 'FENCE_BUY', item: { kind: 'counterfeits', count: 500 } });
     expect([sellNote, buyNote]).toEqual([null, null]);
   });
 
   it('leaves out a disguise won from the claw this shift', () => {
-    expect(view(owning(shift(), ['default', 'chef_hat'])).buy.map((d) => d.key)).toEqual(['mascot_head', 'card']);
+    expect(view(owning(shift(), ['default', 'chef_hat'])).buy.map((d) => d.key))
+      .toEqual(['mascot_head', 'card', 'fakes_500_after_0', 'fakes_1000_after_0']);
   });
 
   it('Dez lists no tool to sell, the clippers included', () => {
@@ -85,8 +91,21 @@ describe('buildFenceView', () => {
     const start = shift();
     const { buy } = view({ ...start, fence: { ...start.fence, cardSold: true } });
     expect(buy.map((d) => [d.enabled, d.reason])).toEqual([
-      [true, null], [false, 'Not enough cash'], [false, 'Sold out'],
+      [true, null], [false, 'Not enough cash'], [false, 'Sold out'], [true, null], [true, null],
     ]);
+  });
+
+  it('says how many fakes are left today, before any word about cash', () => {
+    const reasons = (counterfeitsSold: number, cashCents = 5000) => {
+      const start = shift({ cashCents });
+      return view({ ...start, fence: { ...start.fence, counterfeitsSold } }).buy.slice(3).map((d) => d.reason);
+    };
+    expect(reasons(0)).toEqual([null, null]);
+    expect(reasons(1000)).toEqual([null, null]);
+    expect(reasons(1500)).toEqual([null, 'Only 500 left today']);
+    expect(reasons(2000)).toEqual(['Sold out', 'Sold out']);
+    expect(reasons(0, 999)).toEqual([null, 'Not enough cash']);
+    expect(reasons(2000, 0)).toEqual(['Sold out', 'Sold out']);
   });
 
   it('agrees with the sim: enabled deals go through and disabled ones do not', () => {
@@ -119,7 +138,7 @@ describe('buildFenceView', () => {
     expect(view(owning(bare, Object.keys(DISGUISES) as DisguiseId[])).buyNote)
       .toBe('You own every outfit I can get.');
     const cleanedOut = view(owning(bare, ['default', 'chef_hat', 'mascot_head']));
-    expect(cleanedOut.buy.map((d) => d.key)).toEqual(['card']);
+    expect(cleanedOut.buy.map((d) => d.key)).toEqual(['card', 'fakes_500_after_0', 'fakes_1000_after_0']);
     expect(cleanedOut.buyNote).toBe("That's every outfit I've got today.");
   });
 
@@ -132,6 +151,8 @@ describe('buildFenceView', () => {
       ['chef_hat', false, DISGUISE_CARRY_REFUSAL],
       ['mascot_head', false, DISGUISE_CARRY_REFUSAL],
       ['card', true, null],
+      ['fakes_500_after_0', true, null],
+      ['fakes_1000_after_0', true, null],
     ]);
     for (const deal of buy) {
       const after = dispatch(carrying, { ...deal.action, playerId, guardSees: false });
@@ -141,7 +162,7 @@ describe('buildFenceView', () => {
     expect(view(carrying, true).buy[0].reason).toBe(FENCE_REFUSAL);
     // Stored in the locker, one no longer counts.
     const stored = withMe(carrying, { locker: { ...carrying.players[playerId].locker, disguises: ['trench_coat'] } });
-    expect(view(stored).buy.map((d) => d.enabled)).toEqual([true, false, true]);
+    expect(view(stored).buy.map((d) => d.enabled)).toEqual([true, false, true, true, true]);
   });
 
   it('Dez lists each carried key at its price; locker keys are not offered', () => {
@@ -254,13 +275,13 @@ describe('the fence window', () => {
     t.button('Buy').click();
     expect(t.button('Buy').attributes['aria-selected']).toBe('true');
     expect(t.button('Sell').attributes['aria-selected']).toBe('false');
-    expect(t.deals().map((b) => b.textContent)).toEqual(['Buy $8.50', 'Buy $19.50', 'Buy $10.00']);
+    expect(t.deals().map((b) => b.textContent)).toEqual(['Buy $8.50', 'Buy $19.50', 'Buy $10.00', 'Buy $5.00', 'Buy $10.00']);
     t.deals()[0].click();
     expect(t.me().wardrobe.unlocked).toContain('chef_hat');
     expect(t.sound.playCorrect).toHaveBeenCalledOnce();
     expect(t.toast.mock.calls.map(([text]) => text))
       .toEqual(['Dez: "Looks good on you." Change into it in any restroom.']);
-    expect(t.deals().map((b) => b.textContent)).toEqual(['Buy $19.50', 'Buy $10.00']);
+    expect(t.deals().map((b) => b.textContent)).toEqual(['Buy $19.50', 'Buy $10.00', 'Buy $5.00', 'Buy $10.00']);
     expect(t.container.findOne((el) => el.classList.contains('stealth-panel'))).toBe(panel);
     expect(t.settled).not.toHaveBeenCalled();
     expect(t.sound.playWrong).not.toHaveBeenCalled();
@@ -273,6 +294,41 @@ describe('the fence window', () => {
     expect(t.me().staff.overrideCards).toBe(1);
     expect(t.toast.mock.calls.map(([text]) => text))
       .toEqual(["Technician Override Card bought. It's in your Pockets."]);
+  });
+
+  it('buying fakes toasts how many, and not a card', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    t.button('Buy').click();
+    t.deals()[3].click();
+    t.deals()[4].click();
+    expect(t.me().pockets.counterfeits).toBe(1500);
+    expect(t.me().staff.overrideCards).toBe(0);
+    expect(t.toast.mock.calls.map(([text]) => text)).toEqual([
+      "500 Counterfeit Tickets bought. They're in your Pockets.",
+      `${(1000).toLocaleString()} Counterfeit Tickets bought. They're in your Pockets.`,
+    ]);
+    expect(t.sound.playCorrect).toHaveBeenCalledTimes(2);
+    expect(t.container.textContent).toContain('Only 500 left today');
+  });
+
+  it('a double click buys one batch of fakes; a third click, or a new one, buys another', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    t.button('Buy').click();
+    t.press(3, 1);
+    t.press(3, 2);
+    expect([t.me().pockets.counterfeits, t.me().cashCents]).toEqual([500, 4500]);
+    t.press(3, 3);
+    expect(t.me().pockets.counterfeits).toBe(1000);
+    t.press(3, 1);
+    expect(t.me().pockets.counterfeits).toBe(1500);
+  });
+
+  it('a second Enter after buying fakes lands on the tab, not on another batch', () => {
+    const t = open(shift({ cashCents: 5000 }));
+    t.button('Buy').click();
+    t.deals()[3].focus();
+    t.deals()[3].click();
+    expect(t.doc.activeElement).toBe(t.button('Buy'));
   });
 
   it('keeps room for the most rows shown, so Close never moves up under a double click', () => {
@@ -288,9 +344,9 @@ describe('the fence window', () => {
     t.overlay.update();
     expect([t.deals().length, room()]).toEqual([5, '5']);
     t.button('Buy').click();
-    expect([t.deals().length, room()]).toEqual([3, '5']);
+    expect([t.deals().length, room()]).toEqual([5, '5']);
     t.deals()[0].click();
-    expect([t.deals().length, room()]).toEqual([2, '5']);
+    expect([t.deals().length, room()]).toEqual([4, '5']);
     // Close itself is never held back.
     t.button('Close').click();
     expect(t.settled.mock.calls).toEqual([[false]]);
@@ -308,7 +364,8 @@ describe('the fence window', () => {
     t.button('Buy').click();
     expect(t.container.textContent).toContain('You own every outfit I can get.');
     expect(t.container.textContent).not.toContain('Nothing I want');
-    expect(t.deals()).toHaveLength(1);
+    // The card and the two batches of fakes.
+    expect(t.deals()).toHaveLength(3);
   });
 
   it('Esc closes once', () => {
@@ -407,7 +464,7 @@ describe('the fence window', () => {
     t.button('Buy').click();
     t.deals()[0].click();
     expect(t.me().wardrobe.unlocked).toEqual(['default', 'trench_coat', 'chef_hat']);
-    expect(t.deals().map((b) => b.disabled)).toEqual([true, false]);
+    expect(t.deals().map((b) => b.disabled)).toEqual([true, false, false, false]);
     expect(t.container.textContent).toContain(DISGUISE_CARRY_REFUSAL);
     t.deals()[0].click();
     expect(t.me().wardrobe.unlocked).toEqual(['default', 'trench_coat', 'chef_hat']);
@@ -416,7 +473,7 @@ describe('the fence window', () => {
       type: 'LOCKER_STORE', playerId, item: { kind: 'disguise', disguiseId: 'chef_hat' },
     });
     t.overlay.update();
-    expect(t.deals().map((b) => b.disabled)).toEqual([false, false]);
+    expect(t.deals().map((b) => b.disabled)).toEqual([false, false, false, false]);
     expect(t.container.textContent).not.toContain(DISGUISE_CARRY_REFUSAL);
     t.deals()[0].click();
     expect(t.me().wardrobe.unlocked).toEqual(['default', 'trench_coat', 'chef_hat', 'mascot_head']);

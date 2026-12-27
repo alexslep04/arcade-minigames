@@ -3,6 +3,8 @@
  * into `dispatch` like crime.ts.
  */
 import {
+  COUNTERFEIT_BATCHES,
+  COUNTERFEITS_PER_SHIFT,
   FENCE_CARD_PRICE_CENTS,
   FENCE_DISGUISE_STOCK_SIZE,
   FENCE_REFUSAL,
@@ -45,7 +47,7 @@ export function createFence(rng: Rng, unlocked: readonly DisguiseId[]): GameStat
     const priceCents = min + PRICE_STEP_CENTS * between(rng, [0, (max - min) / PRICE_STEP_CENTS]);
     return { disguiseId, priceCents };
   });
-  return { walletPriceCents, stock, cardSold: false };
+  return { walletPriceCents, stock, cardSold: false, counterfeitsSold: 0 };
 }
 
 /** This shift's disguises, less any the player has got hold of since. */
@@ -58,6 +60,13 @@ export function fenceStock(state: GameState, playerId: PlayerId): GameState['fen
 export function fenceRefusal(player: PlayerState, guardSees: boolean): string | null {
   const { equipped, wantedOutfitsThisShift } = player.wardrobe;
   return guardSees || wantedOutfitsThisShift.includes(equipped) ? FENCE_REFUSAL : null;
+}
+
+/** Why Dez can't sell a batch of `count` fakes today, or null if he can. */
+export function counterfeitRefusal(fence: GameState['fence'], count: number): string | null {
+  const left = COUNTERFEITS_PER_SHIFT - fence.counterfeitsSold;
+  if (left <= 0) return 'Sold out';
+  return count > left ? `Only ${left.toLocaleString()} left today` : null;
 }
 
 type FenceAction = Extract<Action, { type: 'FENCE_SELL' | 'FENCE_BUY' }>;
@@ -119,6 +128,17 @@ function buy(
     if (!paid) return state;
     const staff = { ...paid.staff, overrideCards: paid.staff.overrideCards + 1 };
     return withPlayer({ ...state, fence: { ...state.fence, cardSold: true } }, { ...paid, staff });
+  }
+  if (item.kind === 'counterfeits') {
+    const batch = COUNTERFEIT_BATCHES.find(({ count }) => count === item.count);
+    if (!batch || counterfeitRefusal(state.fence, batch.count) !== null) return state;
+    const paid = charge(player, batch.priceCents);
+    if (!paid) return state;
+    const { pockets } = paid;
+    return withPlayer(
+      { ...state, fence: { ...state.fence, counterfeitsSold: state.fence.counterfeitsSold + batch.count } },
+      { ...paid, pockets: { ...pockets, counterfeits: pockets.counterfeits + batch.count } },
+    );
   }
   // Hands full of disguises: one goes in the locker first.
   if (disguiseCarryRefusal(player) !== null) return state;

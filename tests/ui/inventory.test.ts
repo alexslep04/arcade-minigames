@@ -518,6 +518,20 @@ describe('Pockets (V3C)', () => {
     expect(buttons.filter(b => b.textContent === 'Return' || b.textContent === 'Empty')).toHaveLength(0);
   });
 
+  it('lists carried counterfeits with what they are for, and not those in the locker', () => {
+    const state = bare();
+    const { pockets, locker } = state.players[LOCAL_PLAYER_ID];
+    locker.counterfeits = 400;
+    expect(view(state).empty).toBe(true);
+    expect(mount(state).headings()).not.toContain('Pockets');
+    pockets.counterfeits = 1500;
+    expect(view(state).empty).toBe(false);
+    const { container, headings } = mount(state);
+    expect(headings()).toContain('Pockets');
+    expect(container.textContent).toContain(`Counterfeit Tickets ×${(1500).toLocaleString()}`);
+    expect(container.textContent).toContain('Buy upgrades with them. They never count toward quota.');
+  });
+
   it('a wallet or plushie means the inventory is not empty', () => {
     expect(view(bare()).empty).toBe(true);
     expect(view(carrying(bare(), 0, 500)).empty).toBe(false);

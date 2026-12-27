@@ -828,6 +828,19 @@ describe('HudView toolbar', () => {
     hud.unmount();
   });
 
+  it('adds fakes beside the tickets while some are carried, and takes them away again', () => {
+    const { hud, state, byClass } = mounted();
+    const { pockets } = state.players[LOCAL_PLAYER_ID];
+    const segments = () => byClass('hud-toolbar').children.map((segment) => segment.textContent);
+    pockets.counterfeits = 500;
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    expect(segments()).toEqual(['CASH$12.50', '🎟️ TICKETS340 / 500', 'Fakes500', 'HOLDINGNothing']);
+    pockets.counterfeits = 0;
+    hud.update(state, LOCAL_PLAYER_ID, null);
+    expect(segments()).toEqual(['CASH$12.50', '🎟️ TICKETS340 / 500', 'HOLDINGNothing']);
+    hud.unmount();
+  });
+
   it('highlights the tickets segment once the quota is met', () => {
     const { hud, state, byClass } = mounted();
     hud.update(state, LOCAL_PLAYER_ID, null);

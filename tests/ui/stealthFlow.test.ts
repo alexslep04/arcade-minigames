@@ -637,6 +637,17 @@ describe('confiscationToast', () => {
     expect(confiscationToast(0, 0, [], 0)).toBeNull();
   });
 
+  it('names counterfeits, even when nothing else was taken', () => {
+    const fakes = (count: number) => confiscationToast(0, 0, [], 0, { keys: 0, penalty: false }, count);
+    expect(fakes(0)).toBeNull();
+    expect(fakes(1)).toBe('Security took 1 counterfeit ticket.');
+    expect(fakes(1500)).toBe(`Security took ${(1500).toLocaleString()} counterfeit tickets.`);
+    // The penalty still comes last.
+    expect(confiscationToast(0, 0, [], 0, { keys: 1, penalty: true }, 500)).toBe(
+      'Security took 1 security keycard. Security took 500 counterfeit tickets. Next shift: a guard on your tail.',
+    );
+  });
+
   it('confiscationToast names returned tools', () => {
     const tools = 'Security took back your Cabinet Key and Skimmer.';
     expect(confiscationToast(0, 0, ['cabinetKey', 'skimmer'])).toBe(tools);

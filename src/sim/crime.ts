@@ -215,9 +215,9 @@ export function applyCrime(state: GameState, action: CrimeAction): GameState {
       cashCents: player.cashCents - takenCents,
       // Contraband tools go back to their spots with the rest.
       staff: returnAllTools(player.staff),
-      // Carried wallets go to the evidence locker and keycards are taken; plushies were won
-      // fairly, and radios are no contraband.
-      pockets: { ...player.pockets, wallets: [], securityKeys: [] },
+      // Carried wallets go to the evidence locker; keycards and counterfeits are taken for
+      // good. Plushies were won fairly, and radios are no contraband.
+      pockets: { ...player.pockets, wallets: [], securityKeys: [], counterfeits: 0 },
       penalty: carriesContraband(player) ? { ...player.penalty, pendingNextShift: true } : player.penalty,
       wardrobe: { ...wardrobe, clawPaid: false },
       crime: {

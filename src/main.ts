@@ -2098,6 +2098,7 @@ async function bootstrap(): Promise<void> {
     const ticketsBefore = state.tickets;
     const toolsBefore = player.staff.heldTool ? [player.staff.heldTool] : [];
     const walletsBefore = player.pockets.wallets.length;
+    const counterfeitsBefore = player.pockets.counterfeits;
     // The shakedown takes the keycards and any contraband tool, and a penalty comes with them.
     const contraband = { keys: player.pockets.securityKeys.length, penalty: carriesContraband(player) };
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID });
@@ -2114,7 +2115,7 @@ async function bootstrap(): Promise<void> {
     sound.playLose();
     const confiscated = shakedownToast(
       guardLift,
-      confiscationToast(returnedCash, returnedTickets, toolsBefore, walletsBefore, contraband),
+      confiscationToast(returnedCash, returnedTickets, toolsBefore, walletsBefore, contraband, counterfeitsBefore),
     );
     const phase = escortStartPhase(isPowerOut(state));
     const said = [confiscated, phase === 'held' ? HELD_IN_THE_DARK_TOAST : null].filter((line) => line !== null);

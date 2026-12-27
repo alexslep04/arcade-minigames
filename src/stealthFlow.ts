@@ -9,6 +9,7 @@ import {
 import { JOB_ACTION_LABELS, type PanelTarget } from './sim/jobs';
 import { maxRunToMatch } from './sim/records';
 import { purseEmpty, purseFor } from './sim/crime';
+import { counterfeitCount } from './sim/savings';
 import { isContrabandTool } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
 import type { LockedRoomId } from './sim/staffWing';
@@ -672,6 +673,7 @@ export function confiscationToast(
   tools: readonly ToolId[],
   wallets = 0,
   contraband: { keys: number; penalty: boolean } = { keys: 0, penalty: false },
+  counterfeits = 0,
 ): string | null {
   const parts: string[] = [];
   if (lootCents > 0 || tickets > 0) {
@@ -681,6 +683,7 @@ export function confiscationToast(
   if (tools.length > 0) parts.push(`Security took back your ${toolNames(tools)}.`);
   const { keys, penalty } = contraband;
   if (keys > 0) parts.push(`Security took ${keys} security keycard${keys === 1 ? '' : 's'}.`);
+  if (counterfeits > 0) parts.push(`Security took ${counterfeitCount(counterfeits)}.`);
   if (penalty) parts.push('Next shift: a guard on your tail.');
   return parts.length ? parts.join(' ') : null;
 }

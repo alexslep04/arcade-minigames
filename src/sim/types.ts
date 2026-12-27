@@ -600,6 +600,8 @@ export interface GameState {
     walletPriceCents: number;
     stock: { disguiseId: DisguiseId; priceCents: number }[];
     cardSold: boolean;
+    /** Fake tickets sold this shift, up to COUNTERFEITS_PER_SHIFT. */
+    counterfeitsSold: number;
   };
   /** Index i belongs to `customer_${i}`; re-rolled every shift. */
   purses: CustomerPurse[];
@@ -695,7 +697,11 @@ export type Action =
   | {
       type: 'FENCE_BUY';
       playerId: PlayerId;
-      item: { kind: 'disguise'; disguiseId: DisguiseId } | { kind: 'card' };
+      item:
+        | { kind: 'disguise'; disguiseId: DisguiseId }
+        | { kind: 'card' }
+        /** Only a count from COUNTERFEIT_BATCHES is sold. */
+        | { kind: 'counterfeits'; count: number };
       guardSees: boolean;
     }
   | { type: 'START_RUN' }

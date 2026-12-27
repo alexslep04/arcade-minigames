@@ -1,4 +1,5 @@
 /** Pure view model for the locker window (no DOM, no three). */
+import { COUNTERFEIT_LABEL } from '../sim/config';
 import { heldItem, MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS } from '../sim/equipment';
 import { lockerBlockedReason, type LockerDirection } from '../sim/locker';
 import { extraTickets } from '../sim/savings';
@@ -126,7 +127,7 @@ function savingsRows(state: GameState, { cashCents, pockets, locker }: PlayerSta
       steps(LOCKER_COUNTERFEIT_STEPS, held, count, (n) => ({ kind: 'counterfeits', count: n }));
     rows.push({
       kind: 'counterfeits',
-      label: 'Counterfeit Tickets',
+      label: COUNTERFEIT_LABEL,
       carried: count(pockets.counterfeits),
       stored: count(locker.counterfeits),
       store: fakeSteps(pockets.counterfeits),

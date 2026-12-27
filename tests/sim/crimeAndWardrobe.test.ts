@@ -266,7 +266,7 @@ it('a claw win or a Dez purchase is carried', () => {
 
   const atDez: GameState = {
     ...start,
-    fence: { walletPriceCents: 750, stock: [{ disguiseId: 'chef_hat', priceCents: 850 }], cardSold: false },
+    fence: { walletPriceCents: 750, stock: [{ disguiseId: 'chef_hat', priceCents: 850 }], cardSold: false, counterfeitsSold: 0 },
     players: { local: { ...start.players.local, cashCents: 5000 } },
   };
   const bought = dispatch(atDez, {
@@ -285,6 +285,7 @@ const carryingTwo = (): GameState => {
       walletPriceCents: 750,
       stock: [{ disguiseId: 'chef_hat', priceCents: 850 }, { disguiseId: 'mascot_head', priceCents: 1950 }],
       cardSold: false,
+      counterfeitsSold: 0,
     },
     players: { local: { ...won.players.local, cashCents: 5000 } },
   }, { type: 'FENCE_BUY', playerId, item: { kind: 'disguise', disguiseId: 'chef_hat' }, guardSees: false });
@@ -384,4 +385,27 @@ it('customer zones double in an outage, the success span capped at 96', () => {
   }
   // The widest lit bar is not cut down.
   expect(pickpocketZones(true, 2).zones.map((z) => z.end)).toEqual([2, 26, 74, 98, 100]);
+});
+
+it('a catch takes every carried fake, keeps none as evidence and brings no penalty for them', () => {
+  const start = shift();
+  const { local } = start.players;
+  const carrying: GameState = {
+    ...start,
+    players: {
+      local: {
+        ...local,
+        pockets: { ...local.pockets, plushies: 1, counterfeits: 1500 },
+        locker: { ...local.locker, counterfeits: 400 },
+      },
+    },
+  };
+  const caught = dispatch(dispatch(carrying, mark), catchPlayer);
+  expect(caught.players.local.crime.shakedownActive).toBe(true);
+  expect(caught.players.local.pockets).toMatchObject({ plushies: 1, counterfeits: 0 });
+  expect(caught.players.local.locker.counterfeits).toBe(400);
+  expect(caught.security.evidence).toEqual(start.security.evidence);
+  expect(caught.players.local.penalty).toEqual(local.penalty);
+  // Real tickets and cash that were not stolen stay.
+  expect([caught.tickets, caught.players.local.cashCents]).toEqual([start.tickets, local.cashCents]);
 });

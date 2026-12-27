@@ -363,7 +363,7 @@ describe('locker disguises', () => {
     const s: GameState = {
       ...patch(base, { cashCents: 5000 }),
       tickets: 2000,
-      fence: { walletPriceCents: 750, stock: [{ disguiseId: 'mascot_head', priceCents: 1950 }], cardSold: false },
+      fence: { walletPriceCents: 750, stock: [{ disguiseId: 'mascot_head', priceCents: 1950 }], cardSold: false, counterfeitsSold: 0 },
     };
     for (const state of [s, equip(s, 'chef_hat')]) {
       expect(dispatch(state, { type: 'CLAW_PAY_TICKETS', playerId })).toBe(state);

@@ -107,6 +107,9 @@ export class HudView {
   private cashValueEl: HTMLSpanElement | null = null;
   private ticketsSegmentEl: HTMLDivElement | null = null;
   private ticketsValueEl: HTMLSpanElement | null = null;
+  /** Puts the fakes on the toolbar, or takes them off it, so without any it is no wider. */
+  private showFakes: ((shown: boolean) => void) | null = null;
+  private fakesValueEl: HTMLSpanElement | null = null;
   private heldValueEl: HTMLSpanElement | null = null;
   private shiftBadgeEl: HTMLSpanElement | null = null;
   private phaseBadgeEl: HTMLSpanElement | null = null;
@@ -170,6 +173,14 @@ export class HudView {
     const cash = segment('cash', 'CASH');
     const tickets = segment('tickets', '🎟️ TICKETS');
     const held = segment('held', 'HOLDING');
+    const fakes = segment('fakes', 'Fakes');
+    let fakesShown = true;
+    this.showFakes = (shown) => {
+      if (shown === fakesShown) return;
+      fakesShown = shown;
+      toolbar.replaceChildren(cash.el, tickets.el, ...(shown ? [fakes.el] : []), held.el);
+    };
+    this.showFakes(false);
 
     // Top-center: Shift #, Phase / Clock, Active Event
     const topCenter = doc.createElement('div');
@@ -260,6 +271,7 @@ export class HudView {
     this.cashValueEl = cash.value;
     this.ticketsSegmentEl = tickets.el;
     this.ticketsValueEl = tickets.value;
+    this.fakesValueEl = fakes.value;
     this.heldValueEl = held.value;
     this.shiftBadgeEl = shiftBadge;
     this.phaseBadgeEl = phaseBadge;
@@ -548,7 +560,7 @@ export class HudView {
   private updateToolbar(state: GameState, playerId: PlayerId, options?: HudUpdateOptions): void {
     const view = buildToolbarView(state, playerId, options?.cashOverrideCents);
     const casino = options?.toolbarPosition === 'top-left';
-    const signature = `${casino}|${view.cash}|${view.tickets}|${view.quotaMet}|${view.held}`;
+    const signature = `${casino}|${view.cash}|${view.tickets}|${view.quotaMet}|${view.fakes}|${view.held}`;
     if (signature === this.lastToolbarSignature) return;
     this.lastToolbarSignature = signature;
     this.toolbarEl?.classList.toggle('hud-toolbar--casino', casino);
@@ -558,6 +570,8 @@ export class HudView {
     };
     write(this.cashValueEl, view.cash);
     write(this.ticketsValueEl, view.tickets);
+    this.showFakes?.(view.fakes !== undefined);
+    write(this.fakesValueEl, view.fakes ?? '');
     write(this.heldValueEl, view.held ?? 'Nothing');
   }
 
@@ -580,6 +594,8 @@ export class HudView {
     this.cashValueEl = null;
     this.ticketsSegmentEl = null;
     this.ticketsValueEl = null;
+    this.showFakes = null;
+    this.fakesValueEl = null;
     this.heldValueEl = null;
     this.toolbarEl = null;
     this.shiftBadgeEl = null;

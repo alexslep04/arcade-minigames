@@ -18,6 +18,11 @@ export function ownedCounterfeits(player: PlayerState): number {
   return player.pockets.counterfeits + player.locker.counterfeits;
 }
 
+/** "500 counterfeit tickets", for a sentence. */
+export function counterfeitCount(count: number): string {
+  return `${count.toLocaleString()} counterfeit ticket${count === 1 ? '' : 's'}`;
+}
+
 /** What is left of both piles, or null when they fall short or `amount` is not a whole number from 0 up. */
 function spend(carried: number, stored: number, amount: number): { carried: number; stored: number } | null {
   if (!Number.isInteger(amount) || amount < 0 || amount > carried + stored) return null;
@@ -79,7 +84,7 @@ export function savingsReminder(state: GameState, playerId: PlayerId): string | 
   if (player.cashCents > 0 && cashCarryoverRate(state) < 1) cut.push(`$${(player.cashCents / 100).toFixed(2)}`);
   if (tickets > 0) cut.push(`${tickets.toLocaleString()} extra ticket${tickets === 1 ? '' : 's'}`);
   if (counterfeits > 0) {
-    cut.push(`${counterfeits.toLocaleString()} counterfeit ticket${counterfeits === 1 ? '' : 's'}`);
+    cut.push(counterfeitCount(counterfeits));
   }
   if (cut.length === 0) return null;
   const last = cut.pop()!;

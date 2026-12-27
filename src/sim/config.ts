@@ -92,6 +92,14 @@ export const WALLET_RETURN_TICKETS = 100;
 export const WALLET_SALE_PRICE_CENTS = [600, 1200] as const;
 export const PLUSHIE_PRICE_CENTS = 200;
 export const FENCE_CARD_PRICE_CENTS = 1000;
+/** Fake tickets: they buy upgrades and never count toward quota. */
+export const COUNTERFEIT_LABEL = 'Counterfeit Tickets';
+/** The only amounts Dez sells them in. */
+export const COUNTERFEIT_BATCHES: readonly { count: number; priceCents: number }[] = [
+  { count: 500, priceCents: 500 },
+  { count: 1000, priceCents: 1000 },
+];
+export const COUNTERFEITS_PER_SHIFT = 2000;
 /** How many disguises can be on the player at once, worn or not. */
 export const MAX_CARRIED_DISGUISES = 2;
 export const FENCE_DISGUISE_STOCK_SIZE = 3;
