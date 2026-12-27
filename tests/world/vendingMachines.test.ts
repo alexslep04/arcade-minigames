@@ -9,7 +9,8 @@ import type { Action, GameState } from '../../src/sim/types';
 import { sodaSaleToast } from '../../src/stealthFlow';
 import type { AssetRegistry } from '../../src/world/assets';
 import { InteractableManager } from '../../src/world/interactables';
-import { VENDING_MACHINES } from '../../src/world/jobSpots';
+import { JUKEBOX_SPOT, VENDING_MACHINES } from '../../src/world/jobSpots';
+import { JUKEBOX_SPOTS, type JukeboxId } from '../../src/world/jukeboxes';
 import { ArcadeWorld, disposeObjectTree } from '../../src/world/scene';
 import { buildVendingMachines, isVendingId, parseVendingId } from '../../src/world/vendingMachines';
 import { buildArcade, type StaticBox } from './buildArcade';
@@ -175,10 +176,23 @@ describe('the Fizz-O-Matics (V4B)', () => {
 
 describe('when the jukebox plays (V4B)', () => {
   it('is silent when broken, paused, on the title and on the shift report', () => {
-    for (const mode of ['walking', 'bar', 'slots'] as const) expect(jukeboxTuneVolume(mode, false, 7)).toBe(0.5);
-    for (const mode of ['pause', 'title', 'report'] as const) expect(jukeboxTuneVolume(mode, false, 1)).toBe(0);
-    expect(jukeboxTuneVolume('walking', true, 1)).toBe(0);
-    expect(jukeboxTuneVolume('walking', false, 1, true)).toBe(0); // the power is out
-    expect(jukeboxTuneVolume('walking', false, 1, false)).toBe(1);
+    /** So far from the Token Tap's, with the others farther. */
+    const away = (distanceM: number) => ({ x: JUKEBOX_SPOT.x, z: JUKEBOX_SPOT.z + distanceM });
+    const none = new Set<JukeboxId>();
+    for (const mode of ['walking', 'bar', 'slots'] as const) expect(jukeboxTuneVolume(mode, away(7), none)).toBe(0.5);
+    for (const mode of ['pause', 'title', 'report'] as const) expect(jukeboxTuneVolume(mode, away(1), none)).toBe(0);
+    expect(jukeboxTuneVolume('walking', away(1), new Set<JukeboxId>(['jukebox']))).toBe(0);
+    expect(jukeboxTuneVolume('walking', away(1), none, true)).toBe(0); // the power is out
+    expect(jukeboxTuneVolume('walking', away(1), none, false)).toBe(1);
+  });
+
+  it('every jukebox follows the same rules, and only the Token Tap\'s goes quiet when it breaks (V6)', () => {
+    const broken = new Set<JukeboxId>(['jukebox']);
+    for (const spot of JUKEBOX_SPOTS) {
+      for (const mode of ['walking', 'bar', 'slots'] as const) expect(jukeboxTuneVolume(mode, spot, new Set()), spot.id).toBe(1);
+      for (const mode of ['pause', 'title', 'report', 'ending'] as const) expect(jukeboxTuneVolume(mode, spot, new Set()), spot.id).toBe(0);
+      expect(jukeboxTuneVolume('walking', spot, new Set(), true), spot.id).toBe(0);
+      expect(jukeboxTuneVolume('walking', spot, broken), spot.id).toBe(spot.id === 'jukebox' ? 0 : 1);
+    }
   });
 });

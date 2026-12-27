@@ -85,6 +85,19 @@ export function jukeboxVolume(distanceM: number): number {
 }
 
 /**
+ * Fades the tune out as `page` is hidden: no frame runs there to end its long
+ * notes. The next frame after it shows again brings the tune back by the clock.
+ * Lasts as long as the page, as the game's sound does.
+ */
+export function silenceJukeboxWhenHidden(
+  sound: Pick<SoundManager, 'updateJukebox'>, page: Pick<Document, 'hidden' | 'addEventListener'>,
+): void {
+  page.addEventListener('visibilitychange', () => {
+    if (page.hidden) sound.updateJukebox(0);
+  });
+}
+
+/**
  * Procedural Web Audio API sound effects manager with lazy context creation,
  * master volume control, and zero external audio asset dependencies.
  */

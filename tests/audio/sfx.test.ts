@@ -8,6 +8,7 @@ import {
   SFX_MIN_INTERVAL_MS,
   SoundManager,
   jukeboxVolume,
+  silenceJukeboxWhenHidden,
 } from '../../src/audio/sfx';
 import { TUNE_LENGTH_S, notesBetween } from '../../src/audio/jukeboxTune';
 
@@ -760,17 +761,48 @@ describe('the jukebox tune', () => {
       n.gain.gain.value = 1; // Even so, the cut must not read a level the note never played.
     }
     sfx.updateJukebox(0);
-    for (const { gain, osc } of due) {
+    for (const { gain, osc, hz } of due) {
+      const { level: own } = notesBetween(3.75, 3.76).find((n) => n.hz === hz)!;
       const levels = [
         ...gain.gain.setValueAtTime.mock.calls,
         ...gain.gain.linearRampToValueAtTime.mock.calls,
         ...gain.gain.exponentialRampToValueAtTime.mock.calls,
       ].map(([level]) => level);
-      expect(Math.max(...levels) * JUKEBOX_MAX_GAIN).toBeLessThanOrEqual(0.03);
+      for (const level of levels) expect(level).toBeLessThanOrEqual(own);
       expect(osc.stop.mock.calls.at(-1)![0]).toBeLessThan(3.75);
       expect(gain.disconnect).toHaveBeenCalled();
     }
     expect(audio.gains[1].gain.setValueAtTime.mock.calls.every(([level]) => level <= 0.03)).toBe(true);
+  });
+
+  it('a hidden tab fades out and ends every note at once, and a shown one is back at the clock\'s place', () => {
+    const { audio, sfx, notes, play, output } = startJukebox();
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    silenceJukeboxWhenHidden(sfx, page as unknown as Document);
+    const turn = (hidden: boolean) => {
+      page.hidden = hidden;
+      page.dispatchEvent(new Event('visibilitychange'));
+    };
+    audio.clock.currentTime = 0;
+    sfx.updateJukebox(1);
+    play(20);
+    expect(notes().some((n) => n.until > 20.5)).toBe(true);
+    turn(true); // From here no frame runs.
+    expect(output().levelAt(20)).toBeCloseTo(0.03, 9);
+    expect(output().levelAt(20.3)).toBe(0);
+    for (const n of notes()) expect(n.until).toBeLessThanOrEqual(20.3 + 1e-9);
+    const count = notes().length;
+
+    audio.clock.currentTime = 200;
+    turn(false);
+    expect(notes()).toHaveLength(count); // The next frame decides, not the listener.
+    sfx.updateJukebox(1);
+    play(215);
+    const back = notes().slice(count);
+    expect(Math.min(...back.map((n) => n.at))).toBe(200);
+    const due = notesBetween(200.01, 215).map((n) => [n.startsAtS, n.hz]);
+    expect(back.filter((n) => n.at > 200 && n.at < 215).map((n) => [n.at, n.hz])).toEqual(due);
+    expect(output().levelAt(215)).toBeCloseTo(0.03, 9);
   });
 
   it('a stalled minute schedules no late notes, and a muted game schedules none', () => {

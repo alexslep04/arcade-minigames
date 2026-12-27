@@ -6,7 +6,7 @@ import { PlinkoView } from './minigames/plinkoView';
 import { MonteView } from './minigames/monteView';
 import { ScratchOffView } from './minigames/scratchOffView';
 
-import { SoundManager, jukeboxVolume } from './audio/sfx';
+import { SoundManager, silenceJukeboxWhenHidden } from './audio/sfx';
 import { AirHockeyMinigame } from './minigames/airHockey';
 import { AsteroidsMinigame } from './minigames/asteroids';
 import { BaccaratView } from './minigames/baccaratView';
@@ -267,7 +267,7 @@ import { doorSpec, followAreas, mayOpen } from './world/doorRegistry';
 import { workerJobOptions } from './world/workerBrain';
 import { WorkerManager } from './world/workers';
 import { SeatOccupancy } from './world/casinoSeats';
-import { JUKEBOX_SPOT } from './world/jobSpots';
+import { jukeboxesVolumeAt, type JukeboxId } from './world/jukeboxes';
 import { parseVendingId } from './world/vendingMachines';
 import {
   ALL_STALL_DOOR_IDS,
@@ -515,10 +515,12 @@ export function endPlayInTheDark(mode: AppMode, end: {
   return true;
 }
 
-/** How loud the jukebox plays: by distance, and silent when broken, without power, paused, on the title, on the report or on an ending. */
-export function jukeboxTuneVolume(mode: AppMode, broken: boolean, distanceM: number, powerOut = false): number {
-  const silent = broken || powerOut || mode === 'pause' || mode === 'title' || mode === 'report' || mode === 'ending';
-  return silent ? 0 : jukeboxVolume(distanceM);
+/** How loud the jukeboxes play at a point: by the nearest working one, and silent without power, paused, on the title, on the report or on an ending. */
+export function jukeboxTuneVolume(
+  mode: AppMode, at: { x: number; z: number }, broken: ReadonlySet<JukeboxId>, powerOut = false,
+): number {
+  const silent = powerOut || mode === 'pause' || mode === 'title' || mode === 'report' || mode === 'ending';
+  return silent ? 0 : jukeboxesVolumeAt(at, broken);
 }
 
 /** The stalls whose toilet a running shift's open job is to unclog. */
@@ -535,6 +537,9 @@ export function playerStallDoor(stall: PlayerStallState): StallDoorId | null {
 
 /** Every Fizz-O-Matic in stock, as shown outside a shift. */
 const NONE_SOLD_OUT: readonly boolean[] = [];
+/** The jukeboxes silent for being broken: none, or the only one that breaks. */
+const NO_JUKEBOX: ReadonlySet<JukeboxId> = new Set();
+const TOKEN_TAP_JUKEBOX: ReadonlySet<JukeboxId> = new Set(['jukebox']);
 
 const dollars = (cents: number) => `$${(Math.abs(cents) / 100).toFixed(2)}`;
 
@@ -772,6 +777,7 @@ async function bootstrap(): Promise<void> {
   app.append(worldContainer, minigameContainer);
 
   const sound = new SoundManager();
+  silenceJukeboxWhenHidden(sound, document);
   const hud = new HudView();
   const upgradeShop = new UpgradeShopModal();
   const barModal = new BarModal();
@@ -3974,7 +3980,7 @@ async function bootstrap(): Promise<void> {
 
       const eye = world.getCamera().position;
       sound.updateJukebox(jukeboxTuneVolume(
-        mode, jukeboxBroken, Math.hypot(eye.x - JUKEBOX_SPOT.x, eye.z - JUKEBOX_SPOT.z), isPowerOut(state),
+        mode, eye, jukeboxBroken ? TOKEN_TAP_JUKEBOX : NO_JUKEBOX, isPowerOut(state),
       ));
 
       // A catch opens the shakedown and leaves walking mode, closing the overlay first.

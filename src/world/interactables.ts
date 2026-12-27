@@ -37,6 +37,7 @@ import { stockroomRefusal } from '../sim/staffWing';
 import { isVendingSoldOut } from '../sim/vending';
 import { jammedClawPrompt } from '../stealthFlow';
 import { SOAP_DISPENSERS, TOILET_SPOTS, TRASH_BINS, type VendingId } from './jobSpots';
+import { isJukeboxId, type JukeboxId } from './jukeboxes';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import { parseVendingId } from './vendingMachines';
 import type {
@@ -161,7 +162,7 @@ export type InteractableId =
   | 'soap_shelf'
   | 'garbage_disposal'
   | VendingId
-  | 'jukebox'
+  | JukeboxId
   | WingPropId
   | ElectricalPanelId
   | 'vault_keypad'
@@ -1006,8 +1007,9 @@ export class InteractableManager {
         : { id, prompt: `${price} (Not enough cash)`, actionable: false };
     }
 
-    if (id === 'jukebox') {
-      if (state.phase !== 'shift' || openJobTargets(state, 'repair_jukebox').length === 0) {
+    if (isJukeboxId(id)) {
+      // Only the Token Tap's breaks.
+      if (id !== 'jukebox' || state.phase !== 'shift' || openJobTargets(state, 'repair_jukebox').length === 0) {
         return { id, prompt: `Jukebox — ${isPowerOut(state) ? 'Power out' : 'Now Playing'}`, actionable: false };
       }
       const staff = state.players[playerId]?.staff;

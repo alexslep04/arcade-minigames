@@ -98,6 +98,7 @@ import {
   isInEmployeeRestroom,
 } from './employeeRestroom';
 import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom, hangEmployeeRoomTv } from './employeeRoom';
+import { buildJukeboxes, type Jukeboxes } from './jukeboxes';
 import { LOST_AND_FOUND_BIN, buildLostAndFound } from './lostAndFound';
 import type { HingedDoor } from './hingedDoor';
 import {
@@ -1064,6 +1065,7 @@ interface PopulateResult {
   /** Spec 4.8: the 4 bar stools then the 4 lounge couch seats. */
   barSeatSpots: CasinoSeatSpot[];
   lounge: TokenTapLounge;
+  jukeboxes: Jukeboxes;
   vendingMachines: VendingMachines;
   jobBoardFace: JobBoardFace;
   toolSpots: ToolSpotItems;
@@ -1119,6 +1121,7 @@ export class ArcadeWorld {
   private readonly casinoSeatSpots: CasinoSeatSpot[];
   private readonly barSeatSpots: CasinoSeatSpot[];
   private readonly lounge: TokenTapLounge;
+  private readonly jukeboxes: Jukeboxes;
   private readonly vendingMachines: VendingMachines;
   private readonly jobBoardFace: JobBoardFace;
   private readonly toolSpots: ToolSpotItems;
@@ -1207,6 +1210,7 @@ export class ArcadeWorld {
     this.casinoSeatSpots = populated.casinoSeatSpots;
     this.barSeatSpots = populated.barSeatSpots;
     this.lounge = populated.lounge;
+    this.jukeboxes = populated.jukeboxes;
     this.vendingMachines = populated.vendingMachines;
     this.jobBoardFace = populated.jobBoardFace;
     this.toolSpots = populated.toolSpots;
@@ -3182,6 +3186,7 @@ export class ArcadeWorld {
     // Spec 4.8/4.10: the lounge North of the counter; bar visits take a stool or a couch seat.
     const lounge = buildTokenTapLounge(scene, physics, interactables);
     hangEmployeeRoomTv(scene, lounge.tv.screenMaterial);
+    const jukeboxes = buildJukeboxes(scene, physics, interactables);
     const barSeatSpots = [
       ...barStoolSeatSpots(TOKEN_TAP_BAR_LAYOUT.stoolX, TOKEN_TAP_BAR_LAYOUT.stoolZPositions),
       ...TOKEN_TAP_LOUNGE_SEATS.map((spot) => ({ ...spot, approach: { ...spot.approach }, entry: { ...spot.entry } })),
@@ -3485,6 +3490,7 @@ export class ArcadeWorld {
       casinoSeatSpots,
       barSeatSpots,
       lounge,
+      jukeboxes,
       vendingMachines,
       jobBoardFace,
       toolSpots,
@@ -3548,9 +3554,9 @@ export class ArcadeWorld {
     this.vendingMachines.setSoldOut(soldOut);
   }
 
-  /** The jukebox's broken look; mended in an outage, it lights up when the power returns. Cheap to call every frame. */
+  /** The Token Tap jukebox's broken look; mended in an outage, it lights up when the power returns. Cheap to call every frame. */
   setJukeboxBroken(broken: boolean, powerOut = false): void {
-    this.lounge.setJukeboxBroken(broken, powerOut);
+    this.jukeboxes.setTokenTapBroken(broken, powerOut);
   }
 
   /** Shows the searchable hiding spots and animates the glints near the camera; call every frame. */
@@ -4354,6 +4360,7 @@ export class ArcadeWorld {
     this.scavengeProps.dispose();
     this.jobBoardFace.dispose();
     this.lounge.dispose();
+    this.jukeboxes.dispose();
     this.vendingMachines.dispose();
     this.casinoFurnishing.dispose();
     this.staffWing.dispose();

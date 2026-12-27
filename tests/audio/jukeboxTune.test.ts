@@ -53,6 +53,24 @@ describe('the jukebox score', () => {
     expect(Math.min(...melody.map((n) => n.hz))).toBeGreaterThan(Math.max(...pads.map((n) => n.hz)));
   });
 
+  it('chords change without a gap, a rub or a click', () => {
+    const { pad, bass } = TUNE_VOICES;
+    // Each release fades, and lasts through the next chord's attack but hardly longer.
+    for (const { attackS, releaseS } of [pad, bass]) {
+      expect(releaseS).toBeGreaterThan(attackS);
+      expect(releaseS - attackS).toBeLessThanOrEqual(0.2);
+    }
+    expect([pad.releaseS, bass.releaseS]).toEqual([0.9, 0.3]);
+    // The three-note chord's loudness, in full notes.
+    const padAt = (atS: number) => notesBetween(atS - TUNE_LENGTH_S, atS).filter((n) => n.voice === 'pad')
+      .map((n) => Math.max(0, Math.min(1, (atS - n.startsAtS) / pad.attackS, (n.startsAtS + n.lengthS - atS) / pad.releaseS)))
+      .reduce((sum, part) => sum + part, 0);
+    for (let atS = TUNE_LENGTH_S; atS < 2 * TUNE_LENGTH_S; atS += 0.05) {
+      expect(padAt(atS), `${atS}`).toBeGreaterThan(2.9);
+      expect(padAt(atS), `${atS}`).toBeLessThan(3.4);
+    }
+  });
+
   it("notesBetween covers the loop's seam with nothing missing or doubled", () => {
     const key = (n: { startsAtS: number; hz: number }) => `${n.startsAtS}:${n.hz}`;
     const whole = notesBetween(0, 3 * TUNE_LENGTH_S);

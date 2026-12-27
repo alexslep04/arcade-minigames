@@ -14,6 +14,7 @@ import {
 } from '../../src/heistFlow';
 import { LOCKED_ROOM_ALARM_TOASTS } from '../../src/lockedRoomWatch';
 import { GUARD_LIVE_MODES, jukeboxTuneVolume } from '../../src/main';
+import { JUKEBOX_SPOT } from '../../src/world/jobSpots';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { carriesDeed, vaultDialsRefusal } from '../../src/sim/heist';
@@ -339,7 +340,8 @@ describe('walking out with the deed', () => {
   });
 
   it('the jukebox is silent on an ending', () => {
-    expect(jukeboxTuneVolume('ending', false, 1)).toBe(0);
-    expect(jukeboxTuneVolume('walking', false, 1)).toBe(1);
+    const near = { x: JUKEBOX_SPOT.x, z: JUKEBOX_SPOT.z + 1 };
+    expect(jukeboxTuneVolume('ending', near, new Set())).toBe(0);
+    expect(jukeboxTuneVolume('walking', near, new Set())).toBe(1);
   });
 });

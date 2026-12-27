@@ -22,10 +22,11 @@ interface VoiceShape {
   sustain: number;
 }
 
+/** Pad and bass releases just outlast the next chord's attack: no gap, and little rub between the two chords. */
 export const TUNE_VOICES: Readonly<Record<TuneNote['voice'], VoiceShape>> = {
-  pad: { wave: 'triangle', level: 0.15, attackS: 0.8, releaseS: 1.5, sustain: 1 },
+  pad: { wave: 'triangle', level: 0.15, attackS: 0.8, releaseS: 0.9, sustain: 1 },
   melody: { wave: 'sine', level: 0.27, attackS: 0.08, releaseS: 0.6, sustain: 0.35 },
-  bass: { wave: 'triangle', level: 0.19, attackS: 0.15, releaseS: 0.6, sustain: 0.5 },
+  bass: { wave: 'triangle', level: 0.19, attackS: 0.15, releaseS: 0.3, sustain: 0.5 },
 };
 
 /** Semitones above C of the F major scale, the only notes the tune can use. */
