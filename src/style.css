@@ -583,11 +583,12 @@ body {
     opacity 0.15s ease;
 }
 
-.ptw-btn:active:not(:disabled) {
+.ptw-btn:active:not(:disabled, [aria-disabled='true']) {
   transform: translateY(1px);
 }
 
-.ptw-btn:disabled {
+.ptw-btn:disabled,
+.ptw-btn[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.45;
 }
@@ -598,7 +599,7 @@ body {
   border-color: rgba(34, 211, 238, 0.5);
 }
 
-.ptw-btn--primary:hover:not(:disabled) {
+.ptw-btn--primary:hover:not(:disabled, [aria-disabled='true']) {
   background: linear-gradient(135deg, #22d3ee, #3b82f6);
 }
 
@@ -715,11 +716,105 @@ body {
   color: #fca5a5;
 }
 
-/* Only the upgrades scroll: the balances, the notice and Close stay in view. */
+/* Only the deed and the upgrades scroll: the balances, the notice and Close stay in view. */
 .shop-body {
   flex: 1 1 auto;
   min-height: 160px;
   overflow-y: auto;
+}
+
+/* Buying the arcade: one row of four payments on a desktop, stacking on a narrow window. */
+.shop-deed {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 15px;
+  border-radius: 10px;
+  background: var(--ptw-surface-raised);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.shop-deed p {
+  margin: 0;
+}
+
+.shop-deed-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ptw-neon-amber);
+}
+
+.shop-deed-paid,
+.shop-deed-cash {
+  font-family: var(--ptw-mono);
+  font-weight: 700;
+}
+
+.shop-deed-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shop-deed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: space-between;
+  gap: 4px 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ptw-border);
+}
+
+.shop-deed-row--next {
+  border-color: rgba(251, 191, 36, 0.6);
+}
+
+.shop-deed-row--on {
+  border-color: rgba(74, 222, 128, 0.45);
+}
+
+.shop-deed-payment,
+.shop-deed-status {
+  font-weight: 700;
+}
+
+.shop-deed-row--next .shop-deed-status {
+  color: var(--ptw-neon-amber);
+}
+
+.shop-deed-row--on .shop-deed-status {
+  color: var(--ptw-neon-green);
+}
+
+.shop-deed-perk {
+  flex-basis: 100%;
+  color: var(--ptw-text-muted);
+}
+
+.shop-deed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.shop-deed-refusal {
+  font-weight: 700;
+  color: #fca5a5;
+}
+
+.shop-deed-won {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ptw-neon-green);
 }
 
 .shop-payment {

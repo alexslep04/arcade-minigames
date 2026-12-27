@@ -14,7 +14,7 @@ import {
   TAIL_GUARD_ID,
   guardCount,
 } from '../../src/world/securityGuards';
-import { ESCORT_FOLLOW_DISTANCE_M, lockedRoomTrespass } from '../../src/stealthFlow';
+import { ESCORT_FOLLOW_DISTANCE_M, lockedRoomTrespass, shakedownLeavesFollower } from '../../src/stealthFlow';
 import {
   isInSecurityRoom,
   SECURITY_DESK_SEAT,
@@ -38,6 +38,7 @@ import {
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { isAlarmActive } from '../../src/sim/staffWing';
 import { LOCAL_PLAYER_ID, TOTAL_ARCADE_CABINET_SLOTS } from '../../src/sim/config';
+import type { GameState } from '../../src/sim/types';
 import { DT, HIDDEN, guardArcade, parkOthers } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -1836,6 +1837,29 @@ describe('V5A the guard who caught the player follows them', () => {
       guards.beginEscort(id);
       expect(guards.followPlayer(id)).toBe(false);
       guards.endEscort();
+      expect(tailing(guards)).toEqual([TAIL_GUARD_ID]);
+    }
+  });
+
+  it("V5D: the first catch perk leaves a penalty shift's tail in place", async () => {
+    const base = createInitialState(() => 0.5);
+    const me = base.players[LOCAL_PLAYER_ID];
+    // The shift's first catch, settled.
+    const settled: GameState = {
+      ...base,
+      phase: 'shift',
+      deed: { ...base.deed, payments: 3 },
+      players: { [LOCAL_PLAYER_ID]: { ...me, crime: { ...me.crime, arrestsThisShift: 1 } } },
+    };
+    for (const id of ['guard_1', TAIL_GUARD_ID]) {
+      const { guards } = await caughtBy1({ tail: true });
+      guards.beginEscort(id);
+      // As main.ts settles it.
+      const followed = shakedownLeavesFollower(settled, LOCAL_PLAYER_ID, false) && guards.followPlayer(id);
+      expect(followed).toBe(false);
+      guards.endEscort();
+      guards.clearPursuit();
+      expect(guards.hasTail()).toBe(true);
       expect(tailing(guards)).toEqual([TAIL_GUARD_ID]);
     }
   });

@@ -1,4 +1,5 @@
 import { COUNTERFEIT_LABEL, PLUSHIE_PRICE_CENTS, RADIO_PRICE_CENTS, UPGRADES } from '../sim/config';
+import { DEED_PERK_TEXT, DEED_PERKS, hasPerk } from '../sim/arcadeDeed';
 import { heldItem, OVERRIDE_CARD_LABEL, TOOL_PURPOSE } from '../sim/equipment';
 import { isKeyValid } from '../sim/contraband';
 import type {
@@ -158,6 +159,9 @@ export function buildInventoryView(
   for (const id of Object.keys(UPGRADES) as UpgradeId[]) {
     const level = state.upgrades[id];
     if (level > 0) items.push({ label: UPGRADES[id].name, value: `Lv ${level}/${UPGRADES[id].maxLevel}` });
+  }
+  for (const perk of DEED_PERKS) {
+    if (hasPerk(state, perk)) items.push({ label: 'Deed Perk', value: DEED_PERK_TEXT[perk] });
   }
 
   const isWanted = (id: DisguiseId) => wardrobe.wantedOutfitsThisShift.includes(id);

@@ -2,15 +2,25 @@
  * V5D D1–D3: buying the arcade in four payments. Each one sends the quota back
  * to its first step and unlocks a perk. Pure; draws no rng.
  */
-import { DEED_PAYMENT_CENTS, DEED_PAYMENTS, getShiftSchedule } from './config';
+import {
+  DEED_FREE_GAMES, DEED_JOB_PAY_BONUS, DEED_PAYMENT_CENTS, DEED_PAYMENTS, getShiftSchedule,
+} from './config';
 import { getCombinedEventModifiers } from './events';
 import { ownedCashCents, spendCash } from './savings';
 import type { DeedState, EventId, GameState, PlayerId } from './types';
 
 export type DeedPerk = 'free_games' | 'job_pay' | 'first_catch' | 'owner';
 
-/** Which payment brings each perk. */
-const PERK_PAYMENT: Record<DeedPerk, number> = { free_games: 1, job_pay: 2, first_catch: 3, owner: DEED_PAYMENTS };
+/** Each payment's perk, first payment first. */
+export const DEED_PERKS: readonly DeedPerk[] = ['free_games', 'job_pay', 'first_catch', 'owner'];
+
+/** What each perk does, for the upgrades screen and the Inventory. */
+export const DEED_PERK_TEXT: Record<DeedPerk, string> = {
+  free_games: `Your first ${DEED_FREE_GAMES} games each shift are free`,
+  job_pay: `+${Math.round(DEED_JOB_PAY_BONUS * 100)}% job pay`,
+  first_catch: 'The first catch each shift brings no following guard',
+  owner: 'The arcade is yours',
+};
 
 export function createDeedState(): DeedState {
   return { payments: 0, paidThisBreak: false, quotaStep: 1, owner: null };
@@ -19,12 +29,12 @@ export function createDeedState(): DeedState {
 /** Owning the arcade, bought or stolen, brings every perk. */
 export function hasPerk(state: GameState, perk: DeedPerk): boolean {
   const { owner, payments } = state.deed;
-  return owner !== null || payments >= PERK_PAYMENT[perk];
+  return owner !== null || payments > DEED_PERKS.indexOf(perk);
 }
 
-/** Three payments or more, and no owner. */
+/** The payment that brings the first catch perk opens the heist too, until somebody owns the arcade. */
 export function isHeistOpen(state: GameState): boolean {
-  return state.deed.owner === null && state.deed.payments >= 3;
+  return state.deed.owner === null && hasPerk(state, 'first_catch');
 }
 
 /** A shift's quota: its step of the schedule with its events' multiplier, to the nearest 50. */
@@ -34,7 +44,10 @@ export function shiftQuota(quotaStep: number, events: readonly EventId[]): numbe
   return quotaMultiplier === 1 ? quota : Math.round((quota * quotaMultiplier) / 50) * 50;
 }
 
-/** Why no payment can be made now, or null. */
+/**
+ * Why no payment can be made now, or null. The break before the first shift needs no refusal of its own:
+ * a run starts with no cash, carried or stored, and none can be earned before that shift.
+ */
 export function deedPaymentRefusal(state: GameState, playerId: PlayerId): string | null {
   const player = state.players[playerId];
   if (state.deed.owner !== null) return 'The arcade is already yours';

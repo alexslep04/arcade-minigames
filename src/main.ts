@@ -122,6 +122,7 @@ import {
 import { heldItem, TOOL_LABELS } from './sim/equipment';
 import { carriesContraband, isContrabandTool } from './sim/contraband';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
+import { bossStallToast } from './ui/deedModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
   DEFAULT_KEY_BINDINGS,
@@ -2440,6 +2441,13 @@ async function bootstrap(): Promise<void> {
     },
     closeShop,
     () => sound.playUiClick(),
+    () => {
+      const before = state;
+      applyAction({ type: 'DEED_PAY', playerId: LOCAL_PLAYER_ID });
+      if (state === before) return;
+      sound.playCoinInsert();
+      upgradeShop.showDeedPaid(state, LOCAL_PLAYER_ID);
+    },
   );
 
   barModal.mount(
@@ -3188,6 +3196,8 @@ async function bootstrap(): Promise<void> {
           `${nextManagerQuip('clockIn')} ${describeDailyChallenge(state.dailyChallenge)}`,
           5500,
         );
+        const stall = bossStallToast(state);
+        if (stall) hud.showToast(stall, 10000);
       } else if (state.phase === 'shift') {
         const player = state.players[LOCAL_PLAYER_ID];
         const heldTool = player?.staff.heldTool ?? null;

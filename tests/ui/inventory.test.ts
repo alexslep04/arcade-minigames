@@ -82,6 +82,26 @@ describe('buildInventoryView', () => {
     ]);
   });
 
+  it("lists the deed's perks that are on, after the upgrades", () => {
+    const state = shiftState();
+    state.upgrades.sticky_fingers = 2;
+    const perks = (deed: Partial<GameState['deed']>) => {
+      Object.assign(state.deed, deed);
+      const items = rows(state);
+      expect(items[2]).toBe('Sticky Fingers Lv 2/2');
+      return items.slice(3);
+    };
+    expect(perks({})).toEqual([]);
+    expect(perks({ payments: 1 })).toEqual(['Deed Perk Your first 3 games each shift are free']);
+    const three = [
+      'Deed Perk Your first 3 games each shift are free',
+      'Deed Perk +25% job pay',
+      'Deed Perk The first catch each shift brings no following guard',
+    ];
+    expect(perks({ payments: 3 })).toEqual(three);
+    expect(perks({ owner: 'stolen' })).toEqual([...three, 'Deed Perk The arcade is yours']);
+  });
+
   it('lists every active soda and drink, and drops one that has run out', () => {
     const state = shiftState();
     state.timeRemainingSeconds = 300;

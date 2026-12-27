@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
-import { createInitialState } from '../../src/sim/engine';
+import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState } from '../../src/sim/types';
 import { COUNTERFEITS_CAUGHT_TEXT } from '../../src/ui/upgradePaymentModel';
 import { UpgradeShopModal } from '../../src/ui/upgradeShop';
@@ -225,5 +225,150 @@ describe('UpgradeShopModal, paying with counterfeits', () => {
     for (const cb of overlay.listeners.pointerdown) cb({ target: overlay });
     overlay.click();
     expect(s.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('UpgradeShopModal, buying the arcade', () => {
+  /** A break with `payments` made, $`dollars` carried, and these tickets and fakes. */
+  const withDeed = (payments: 0 | 1 | 2 | 3, dollars: number, piles: Piles = {}): GameState => {
+    const base = owning(piles);
+    const me = base.players[LOCAL_PLAYER_ID];
+    return {
+      ...base,
+      shift: 3,
+      quota: 1150,
+      deed: { ...base.deed, payments, quotaStep: 3 },
+      players: { [LOCAL_PLAYER_ID]: { ...me, cashCents: dollars * 100 } },
+    };
+  };
+
+  /** The shop, wired to the rules as main.ts wires it. */
+  function openDeed(initial: GameState) {
+    const { doc, container } = createContainer();
+    const shop = new UpgradeShopModal();
+    let state = initial;
+    const onBuy = vi.fn();
+    const onPayDeed = vi.fn(() => {
+      const before = state;
+      state = dispatch(state, { type: 'DEED_PAY', playerId: LOCAL_PLAYER_ID });
+      if (state !== before) shop.showDeedPaid(state, LOCAL_PLAYER_ID);
+    });
+    shop.mount(container as unknown as HTMLElement, onBuy, vi.fn(), vi.fn(), onPayDeed);
+    shop.open(state, LOCAL_PLAYER_ID);
+    const byClass = (name: string) => container.findOne((el) => el.classList.contains(name))!;
+    const shown = (name: string) => !byClass(name).classList.contains('is-hidden');
+    return {
+      doc, container, shop, onBuy, onPayDeed, byClass, shown,
+      pay: byClass('shop-deed-pay'),
+      text: (name: string) => (shown(name) ? byClass(name).textContent : null),
+      state: () => state,
+    };
+  }
+  type Deed = ReturnType<typeof openDeed>;
+  const press = (el: Deed['pay'], detail: number) => {
+    for (const cb of el.listeners.click) cb({ target: el, detail });
+  };
+  const off = (s: Deed) => s.pay.attributes['aria-disabled'];
+
+  it('stands above the upgrades with its title, the four payments and what is paid', () => {
+    const s = openDeed(withDeed(1, 250));
+    const body = s.byClass('shop-body');
+    expect(body.children.indexOf(s.byClass('shop-deed'))).toBeLessThan(body.children.indexOf(s.byClass('shop-grid')));
+    expect(s.byClass('shop-deed-title').textContent).toBe('Buy the Arcade');
+    expect(s.text('shop-deed-paid')).toBe('$250 of $1,000 paid');
+    const rows = s.container.findAll((el) => el.classList.contains('shop-deed-row'));
+    expect(rows.map((row) => row.children.map((el) => el.textContent))).toEqual([
+      ['Payment 1', 'Paid', 'Your first 3 games each shift are free'],
+      ['Payment 2', 'Next', '+25% job pay'],
+      ['Payment 3', 'Later', 'The first catch each shift brings no following guard, and the heist opens'],
+      ['Payment 4', 'Later', 'The arcade is yours'],
+    ]);
+    expect(s.pay.textContent).toBe('Pay $250');
+    expect(s.text('shop-deed-quota')).toBe('Your next quota goes back to 500.');
+    expect([off(s), s.text('shop-deed-refusal')]).toEqual(['false', '']);
+  });
+
+  it('short of cash it says so and a press does nothing', () => {
+    const s = openDeed(withDeed(0, 249));
+    expect([off(s), s.text('shop-deed-refusal')]).toEqual(['true', 'Not enough cash']);
+    press(s.pay, 1);
+    expect(s.onPayDeed).not.toHaveBeenCalled();
+  });
+
+  it('pays once a break however often it is pressed, and shows the cash, quota and reason after', () => {
+    const s = openDeed(withDeed(0, 1000));
+    s.pay.focus();
+    const before = s.container.findAll(() => true);
+    for (const detail of [1, 2, 3, 1, 0]) press(s.pay, detail);
+    expect(s.onPayDeed).toHaveBeenCalledTimes(1);
+    expect(s.state().players[LOCAL_PLAYER_ID].cashCents).toBe(75_000);
+    expect(s.text('shop-deed-cash')).toBe('Cash: $750.00');
+    expect(s.text('shop-deed-paid')).toBe('$250 of $1,000 paid');
+    expect(s.text('shop-deed-quota')).toBe('Your next quota is 500.');
+    expect([off(s), s.text('shop-deed-refusal')]).toEqual(['true', 'One payment between shifts']);
+    expect(s.byClass('shop-notice').textContent).toBe('Payment 1 of 4 made. Your first 3 games each shift are free.');
+    // Nothing was rebuilt and the focus stayed, on a button that can still hold it.
+    const after = s.container.findAll(() => true);
+    expect(after.length).toBe(before.length);
+    expect(after.every((el, i) => el === before[i])).toBe(true);
+    expect([s.doc.activeElement === s.pay, s.pay.disabled]).toEqual([true, false]);
+  });
+
+  it('the second half of a double click on Pay buys no upgrade, nor does one on Buy pay', () => {
+    const s = openDeed(withDeed(0, 1000, { tickets: 5000 }));
+    press(s.pay, 1);
+    press(s.byClass('shop-buy-btn'), 2);
+    expect(s.onBuy).not.toHaveBeenCalled();
+    const other = openDeed(withDeed(0, 1000, { tickets: 5000 }));
+    press(other.byClass('shop-buy-btn'), 1);
+    press(other.pay, 2);
+    expect(other.onPayDeed).not.toHaveBeenCalled();
+  });
+
+  it('leaves the screen while counterfeits are being offered, and comes back after', () => {
+    const s = openDeed(withDeed(2, 1000, { tickets: 500, fakes: 500 }));
+    s.byClass('shop-buy-btn').click();
+    expect([s.shown('shop-payment'), s.shown('shop-deed'), s.shown('shop-grid')]).toEqual([true, false, false]);
+    s.shop.update(s.state(), LOCAL_PLAYER_ID);
+    expect(s.shown('shop-deed')).toBe(false);
+    expect(s.shop.leavePayment()).toBe(true);
+    expect([s.shown('shop-payment'), s.shown('shop-deed'), s.shown('shop-grid')]).toEqual([false, true, true]);
+    s.byClass('shop-buy-btn').click();
+    s.shop.close();
+    s.shop.open(s.state(), LOCAL_PLAYER_ID);
+    expect(s.shown('shop-deed')).toBe(true);
+  });
+
+  it('shows the boss stalling after the third payment', () => {
+    const s = openDeed(withDeed(2, 250));
+    expect(s.text('shop-deed-boss')).toBeNull();
+    press(s.pay, 1);
+    expect(s.byClass('shop-deed-boss').children.map((line) => line.textContent)).toEqual([
+      'The Boss: "The last papers? My lawyer is on vacation. Ask me again after the next shift."',
+      'Two ways to finish: pay the last $250, or steal the deed from the casino vault.',
+    ]);
+  });
+
+  it('the fourth payment says the arcade was bought and takes the button away, focus and all', () => {
+    const s = openDeed(withDeed(3, 250));
+    s.pay.focus();
+    press(s.pay, 1);
+    expect(s.text('shop-deed-won')).toBe('You bought the arcade. Every perk is on.');
+    expect([s.shown('shop-deed-actions'), s.shown('shop-deed-boss')]).toEqual([false, false]);
+    expect(s.doc.activeElement).toBe(s.byClass('shop-panel'));
+    expect(s.byClass('shop-panel').focusOptions).toEqual({ preventScroll: true });
+    const tags = s.container.findAll((el) => el.classList.contains('shop-deed-status')).map((el) => el.textContent);
+    expect(tags).toEqual(['On', 'On', 'On', 'On']);
+
+    // A new run on the same screen sells it again.
+    s.shop.update(withDeed(0, 250), LOCAL_PLAYER_ID);
+    expect([s.text('shop-deed-won'), s.shown('shop-deed-actions'), off(s)]).toEqual([null, true, 'false']);
+  });
+
+  it('says so when it was stolen', () => {
+    const base = withDeed(3, 250);
+    const s = openDeed({ ...base, deed: { ...base.deed, owner: 'stolen' } });
+    expect(s.text('shop-deed-won')).toBe('You stole the deed. Every perk is on.');
+    expect(s.shown('shop-deed-actions')).toBe(false);
   });
 });
