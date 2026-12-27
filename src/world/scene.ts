@@ -1546,19 +1546,23 @@ export class ArcadeWorld {
       roughness: 0.18,
       metalness: 0.55,
     });
+    const entrance = new THREE.Group();
+    entrance.name = 'front_entrance';
+    scene.add(entrance);
+    interactables.register('front_entrance', entrance);
     const entranceFrame = new THREE.Mesh(
       new THREE.BoxGeometry(4.6, 3.2, 0.14),
       arcadeExteriorMat,
     );
     entranceFrame.position.set(-1.0, 1.6, -22.92);
-    scene.add(entranceFrame);
+    entrance.add(entranceFrame);
     for (const dx of [-1.05, 1.05]) {
       const doorLeaf = new THREE.Mesh(
         new THREE.BoxGeometry(1.95, 2.9, 0.08),
         doorGlassMat,
       );
       doorLeaf.position.set(-1.0 + dx, 1.48, -22.86);
-      scene.add(doorLeaf);
+      entrance.add(doorLeaf);
     }
     const exitSignTex = createZoneSignTexture(
       '★ PIXEL PALACE MEGA-ARCADE ★',

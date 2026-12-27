@@ -120,7 +120,7 @@ import {
   type PromptLine,
 } from './cabinetActions';
 import { DEED_IN_HANDS_REFUSAL, heldItem, TOOL_LABELS } from './sim/equipment';
-import { carriesDeed, isVaultCode, vaultKeypadRefusal } from './sim/heist';
+import { carriesDeed, isVaultCode, vaultDialsRefusal, vaultKeypadRefusal } from './sim/heist';
 import { isContrabandTool } from './sim/contraband';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint } from './ui/inventoryModel';
 import { bossStallToast } from './ui/deedModel';
@@ -137,7 +137,7 @@ import {
   type KeyBindings,
 } from './ui/keybinds';
 import { buffChips } from './ui/buffChips';
-import { buildEndingView, type EndingKind } from './ui/endingModel';
+import type { EndingKind } from './ui/endingModel';
 import { EndingScreen } from './ui/endingScreen';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { SafeDial, type SafeDialEnd } from './ui/safeDial';
@@ -189,6 +189,16 @@ import {
   type EscortWalk,
   type StealthOverlay,
 } from './stealthFlow';
+import {
+  DeedAlert,
+  VAULT_NOISE_RANGE_M,
+  deedBackToast,
+  heistCatchLine,
+  settleVaultDials,
+  showEnding,
+  vaultDialSeries,
+  walkOutWithDeed,
+} from './heistFlow';
 import { OutageResponse } from './outageResponse';
 import {
   HELD_IN_THE_DARK_OBJECTIVE,
@@ -272,6 +282,7 @@ import { buildLoungeSlides, type LoungeSlide } from './world/loungeTvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
 import { isInVault, isKeycardDoorId, keycardDoorUnlocked, lockedRoomAt, unlockedKeycardDoors } from './world/lockedRooms';
+import { VAULT_SEARCH_POINT } from './world/vaultLayout';
 import { LOCKED_ROOM_ALARM_TOASTS, LockedRoomWatch } from './lockedRoomWatch';
 import { HALL_CAMERA_ID } from './world/securityCameras';
 import { SECURITY_DESK_SEAT } from './world/securityRoom';
@@ -307,6 +318,7 @@ type StealthMode =
   | 'job_board'
   | 'cabinet_panel'
   | 'fence'
+  /** The manager's safe, or the vault's dials. */
   | 'safe'
   | 'vault_keypad'
   | 'wiring';
@@ -500,9 +512,9 @@ export function endPlayInTheDark(mode: AppMode, end: {
   return true;
 }
 
-/** How loud the jukebox plays: by distance, and silent when broken, without power, paused, on the title or on the report. */
+/** How loud the jukebox plays: by distance, and silent when broken, without power, paused, on the title, on the report or on an ending. */
 export function jukeboxTuneVolume(mode: AppMode, broken: boolean, distanceM: number, powerOut = false): number {
-  const silent = broken || powerOut || mode === 'pause' || mode === 'title' || mode === 'report';
+  const silent = broken || powerOut || mode === 'pause' || mode === 'title' || mode === 'report' || mode === 'ending';
   return silent ? 0 : jukeboxVolume(distanceM);
 }
 
@@ -1494,7 +1506,7 @@ async function bootstrap(): Promise<void> {
   };
 
   /**
-   * Guards run only while walking a shift, at the cabinet panel, in Dez's window, at the safe or the vault's keypad;
+   * Guards run only while walking a shift, at the cabinet panel, in Dez's window, at a safe's dial or the vault's keypad;
    * other overlays and modals pause them.
    */
   const guardsLive = (): boolean => !!guards && GUARD_LIVE_MODES.has(mode) && state.phase === 'shift';
@@ -1521,6 +1533,12 @@ async function bootstrap(): Promise<void> {
   /** Somebody saw the player do it, at `at`: the guards come, and look on the way they were going. */
   const alertGuards = (at: Vector3): void => {
     guards?.alert(at, world?.getPlayerHeading() ?? null);
+  };
+
+  const deedAlert = new DeedAlert();
+  /** V5D D5: every guard learns where the player with the deed is. */
+  const tellGuardsOfDeed = (): void => {
+    if (world) guards?.raiseAlarm(world.getCamera().position, world.getPlayerHeading() ?? null);
   };
 
   /** A live camera sees the wanted player: the two nearest free guards go to look. */
@@ -1601,6 +1619,7 @@ async function bootstrap(): Promise<void> {
             inStall: stall.insideStall,
             doorOpen: !stall.insideStall || !stall.doorClosed,
             witnessed,
+            hunted: carriesDeed(state),
           },
           finish,
         ),
@@ -1765,6 +1784,44 @@ async function bootstrap(): Promise<void> {
           sound,
           ...theftWitness,
         });
+      },
+    );
+  };
+
+  /** V5D D5: the deed's safe in the vault, dial after dial (world-live, as the manager's safe is). */
+  const openVaultDials = (): void => {
+    if (mode !== 'walking' || escort) return;
+    const refusal = vaultDialsRefusal(state, LOCAL_PLAYER_ID);
+    if (refusal !== null) {
+      sound.playWrong();
+      hud.showToast(refusal, 2500);
+      return;
+    }
+    sound.playUiClick();
+    const heistDeps = {
+      getState: () => state,
+      applyAction,
+      toast: (message: string, durationMs?: number) => hud.showToast(message, durationMs),
+    };
+    const series = vaultDialSeries({
+      ...heistDeps,
+      makeNoise: () => { guards?.hearNoise(VAULT_SEARCH_POINT, VAULT_NOISE_RANGE_M); },
+    });
+    openStealth<SafeDialEnd>(
+      'safe',
+      'cancel',
+      (finish) => ({
+        mount: () => safeDial.open(Math.random, finish, series),
+        update: (dt) => safeDial.update(dt),
+        handleEscape: () => safeDial.handleEscape(),
+        unmount: () => safeDial.close(),
+      }),
+      (result, forced) => {
+        if (forced) return;
+        // The key may still be down from the last press: it must not start a hold.
+        pickpocketHold.cancel();
+        clearPanelInput();
+        settleVaultDials(result, { ...heistDeps, sound, alertGuards: tellGuardsOfDeed });
       },
     );
   };
@@ -2114,7 +2171,7 @@ async function bootstrap(): Promise<void> {
 
   /** `guardLift`: a bust lifting from this guard started it, and the toast says so first. */
   const startShakedown = (guardId: string, guardLift = false): void => {
-    // A catch closes an open cabinet panel, Dez's window, the safe dial or the vault's keypad first, settling nothing.
+    // A catch closes an open cabinet panel, Dez's window, a safe's dial or the vault's keypad first, settling nothing.
     if (GUARD_LIVE_MODES.has(mode) && stealth?.mode === mode) {
       forfeitStealth();
       setMode('walking');
@@ -2134,6 +2191,7 @@ async function bootstrap(): Promise<void> {
     // for the vault, caught where he stands now, brings none for the keycards while the heist is open.
     const inVault = isInVault(world.getPlayerPosition());
     const contraband = { keys: player.pockets.securityKeys.length, penalty: catchBringsPenalty(state, player, inVault) };
+    const heistLine = heistCatchLine(state, inVault);
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID, inVault });
     const caught = state.players[LOCAL_PLAYER_ID];
     if (!caught?.crime.shakedownActive) {
@@ -2151,8 +2209,8 @@ async function bootstrap(): Promise<void> {
       confiscationToast(returnedCash, returnedTickets, toolsBefore, walletsBefore, contraband, counterfeitsBefore),
     );
     const phase = escortStartPhase(isPowerOut(state));
-    const said = [confiscated, phase === 'held' ? HELD_IN_THE_DARK_TOAST : null].filter((line) => line !== null);
-    if (said.length > 0) hud.showToast(said.join(' '), 5000);
+    const said = [confiscated, heistLine, phase === 'held' ? HELD_IN_THE_DARK_TOAST : null].filter((line) => line !== null);
+    if (said.length > 0) hud.showToast(said.join(' '), heistLine ? 7000 : 5000);
     if (phase === 'held') {
       guards.beginEscort(guardId, { hold: true });
       world.setMovementHeld(true);
@@ -2254,7 +2312,8 @@ async function bootstrap(): Promise<void> {
     hud.showToast('Security: "HEY! STOP RIGHT THERE!"', 3000);
   };
 
-  const handleShiftEnded = (): void => {
+  /** The shift is over: everything of it stops and closes, the siren and the pursuit included. */
+  const closeShift = (): void => {
     // "The shift ends soon" has no place over the report.
     hud.clearWindowNotices();
     jobBoardClock.reset();
@@ -2306,6 +2365,9 @@ async function bootstrap(): Promise<void> {
     }
 
     sound.playShiftBell();
+  };
+
+  const showShiftReport = (): void => {
     setMode('report');
     world?.exitPointerLock();
 
@@ -2316,6 +2378,14 @@ async function bootstrap(): Promise<void> {
       sound.playLose();
       shiftReportModal.showFired(state, LOCAL_PLAYER_ID);
     }
+  };
+
+  /** `before`: the state the shift ended in. */
+  const handleShiftEnded = (before: GameState): void => {
+    closeShift();
+    showShiftReport();
+    const deedBack = deedBackToast(before);
+    if (deedBack) hud.showToast(deedBack, 6000, { overWindows: true });
   };
 
   const handleMinigameComplete = (
@@ -2458,12 +2528,13 @@ async function bootstrap(): Promise<void> {
   };
 
   /** The run is won. The caller has closed what was open, and `onKeepPlaying` picks the next mode. */
-  const openEnding = (how: EndingKind, onKeepPlaying: () => void): void => {
-    setMode('ending');
-    world?.exitPointerLock();
-    sound.playWin();
-    endingScreen.show(buildEndingView(state, how), { onKeepPlaying, onNewRun: handleRestartRun });
-  };
+  const openEnding = (how: EndingKind, onKeepPlaying: () => void): void => showEnding(how, state, onKeepPlaying, {
+    screen: endingScreen,
+    enterEndingMode: () => setMode('ending'),
+    releasePointer: () => world?.exitPointerLock(),
+    sound,
+    onNewRun: handleRestartRun,
+  });
 
   const { overlay: titleOverlay, startButton, controls: titleControls } = createTitleOverlay(
     document,
@@ -2510,7 +2581,6 @@ async function bootstrap(): Promise<void> {
       }
       upgradeShop.close();
       openEnding(owner, () => {
-        sound.playUiClick();
         setMode('shop');
         upgradeShop.open(state, LOCAL_PLAYER_ID);
         upgradeShop.showDeedPaid(state, LOCAL_PLAYER_ID);
@@ -3094,8 +3164,14 @@ async function bootstrap(): Promise<void> {
       openVaultKeypad();
       return;
     }
-    // Their game comes with V5D's next task; until then only the prompt is there.
-    if (hitId === 'vault_dials') return;
+    if (hitId === 'vault_dials') {
+      openVaultDials();
+      return;
+    }
+    if (hitId === 'front_entrance') {
+      walkOutWithDeed({ getState: () => state, applyAction, closeShift, openEnding, showReport: showShiftReport });
+      return;
+    }
     // The drawer, the crates and the evidence locker take a hold (see tick).
     if (isWingHoldId(hitId)) {
       staffWingActions.start(hitId);
@@ -3312,15 +3388,16 @@ async function bootstrap(): Promise<void> {
           hud.showToast(formatPrompt(confirm.warning, keyBindings), 5000);
           return;
         }
+        const before = state;
         const next = applyAction({
           type: 'CLOCK_OUT',
           playerId: LOCAL_PLAYER_ID,
         });
         if (next.phase === 'report') {
           hud.showToast(nextManagerQuip('clockOutPass'), 5000);
-          handleShiftEnded();
+          handleShiftEnded(before);
         } else if (next.phase === 'fired') {
-          handleShiftEnded();
+          handleShiftEnded(before);
         }
       }
       return;
@@ -3768,17 +3845,17 @@ async function bootstrap(): Promise<void> {
         }
       }
 
-      const prevPhase = state.phase;
+      const beforeTick = state;
       const secondsBefore = state.timeRemainingSeconds;
       const next = applyAction({ type: 'TICK_TIMER', deltaSeconds: dt });
       const notice = savingsNotice(secondsBefore, next, LOCAL_PLAYER_ID);
       if (notice) hud.showToast(notice, 8000, { overWindows: true });
 
       if (
-        prevPhase === 'shift' &&
+        beforeTick.phase === 'shift' &&
         (next.phase === 'report' || next.phase === 'fired')
       ) {
-        handleShiftEnded();
+        handleShiftEnded(beforeTick);
       }
       if (state.phase === 'shift') stepJobBoard(dt);
     }
@@ -3908,6 +3985,7 @@ async function bootstrap(): Promise<void> {
         })) reportCameraSighting(eye);
         guards.update(dt, eye, isOutfitWanted(), crowd);
       }
+      if (deedAlert.step(live ? dt : 0, carriesDeed(state))) tellGuardsOfDeed();
       if (workers && workersLive(state.phase, mode)) {
         for (const e of workers.update(dt, workerJobOptions(state), crowd)) {
           // At once: the next step picks its jobs from the state.
@@ -4083,7 +4161,7 @@ async function bootstrap(): Promise<void> {
         sabotageActions.progress,
       ),
       hint: cabinetLines.length > 0 ? cabinetLines : (jobItemHint ?? restroomHint),
-      objective: mode === 'walking' ? hudObjective(escortObjective, state, guards?.hasTail() ?? false) : null,
+      objective: mode === 'walking' ? hudObjective(escortObjective, state, guards?.hasTail() ?? false, carriesDeed(state)) : null,
       jobs: state.phase === 'shift'
         ? { done: jobsDoneCount(state), total: countedJobs(state.jobs).length }
         : null,

@@ -211,8 +211,8 @@ export function alarmNotice(alreadyOn: boolean, toast: string): string | null {
 }
 
 export const DOOR_ALARM_TOAST = "Door alarm! You don't have a keycard.";
-/** The same in the vault, slipped into behind a guard. */
-export const VAULT_ALARM_TOAST = 'Vault alarm! You never entered the code.';
+/** The same in the vault, slipped into without its code. */
+export const VAULT_ALARM_TOAST = "Vault alarm! You're not allowed in there.";
 
 /**
  * Ruling R21: stepping into a locked room he may not enter (through a door someone else holds
@@ -712,19 +712,24 @@ export function shakedownToast(guardLift: boolean, confiscated: string | null): 
 /** The HUD objective line while a guard follows the player: all of a penalty shift (V3C2 §3.4), or after a catch (V5A A6). */
 export const TAIL_OBJECTIVE_TEXT = 'A guard is tailing you this shift';
 
+/** The same while the player carries the arcade's deed (V5D D5). */
+export const DEED_OBJECTIVE_TEXT = 'Carry the deed out of the front entrance';
+
 export interface HudObjective {
   text: string;
   bearingRad: number | null;
 }
 
-/** The HUD objective line: an escort's wins, else, in a shift, the tail line while a guard follows (`tailed`). */
+/** The HUD objective line: an escort's wins, else, in a shift, the deed's while it is carried, then the tail line while a guard follows (`tailed`). */
 export function hudObjective(
   escortObjective: HudObjective | null,
   state: Pick<GameState, 'phase'>,
   tailed: boolean,
+  deedInHand = false,
 ): HudObjective | null {
   if (escortObjective) return escortObjective;
-  return state.phase === 'shift' && tailed ? { text: TAIL_OBJECTIVE_TEXT, bearingRad: null } : null;
+  if (state.phase !== 'shift' || !(tailed || deedInHand)) return null;
+  return { text: deedInHand ? DEED_OBJECTIVE_TEXT : TAIL_OBJECTIVE_TEXT, bearingRad: null };
 }
 
 function dollars(cents: number): string {

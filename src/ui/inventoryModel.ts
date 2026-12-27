@@ -2,6 +2,7 @@ import { COUNTERFEIT_LABEL, PLUSHIE_PRICE_CENTS, RADIO_PRICE_CENTS, UPGRADES } f
 import { DEED_PERK_TEXT, DEED_PERKS, hasPerk } from '../sim/arcadeDeed';
 import { heldItem, OVERRIDE_CARD_LABEL, TOOL_PURPOSE } from '../sim/equipment';
 import { isKeyValid } from '../sim/contraband';
+import { carriesDeed } from '../sim/heist';
 import type {
   DisguiseId, GameState, HeldItem, JobStatus, PlayerId, PlayerState, SecurityKey, ToolId, UpgradeId, Wallet,
 } from '../sim/types';
@@ -166,7 +167,8 @@ export function buildInventoryView(
     if (hasPerk(state, perk)) items.push({ label: 'Deed Perk', value: DEED_PERK_TEXT[perk] });
   }
 
-  const isWanted = (id: DisguiseId) => wardrobe.wantedOutfitsThisShift.includes(id);
+  // With the deed in hand whatever they put on is wanted at once.
+  const isWanted = (id: DisguiseId) => carriesDeed(state) || wardrobe.wantedOutfitsThisShift.includes(id);
   const worn = DISGUISES[wardrobe.equipped];
   const canChange = ctx.insideRestroom && state.phase === 'shift';
   const { jobs, extra: extraJob } = buildJobBoardView(state);

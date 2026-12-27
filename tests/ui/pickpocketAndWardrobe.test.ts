@@ -191,6 +191,20 @@ it('shows unlocked outfits, status, privacy warnings and ignores stale choices',
   expect(finish.mock.calls).toEqual([['chef_hat'], [null]]);
 });
 
+it('with the deed in hand the wardrobe calls no outfit clean', () => {
+  const { host, container } = setup();
+  const { wardrobe } = createInitialState().players[LOCAL_PLAYER_ID];
+  wardrobe.unlocked.push('chef_hat');
+  for (const [inStall, witnessed] of [[true, false], [true, true], [false, false]]) {
+    const modal = new WardrobeModal();
+    modal.mount(host, { wardrobe, wearable: ['default', 'chef_hat'], inStall, doorOpen: false, witnessed, hunted: true }, vi.fn());
+    expect(container.textContent).toContain('no outfit is clean while you carry it');
+    expect(container.textContent).not.toContain('Clean');
+    expect(container.findAll(el => el.tagName === 'B').map(el => el.textContent)).toEqual(['WANTED', 'WANTED']);
+    modal.unmount();
+  }
+});
+
 it('the wardrobe offers the uniform and both carried disguises', () => {
   const { host, container } = setup();
   const finish = vi.fn();

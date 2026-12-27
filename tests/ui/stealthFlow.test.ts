@@ -695,6 +695,13 @@ describe('V3C2 contraband copy', () => {
     }
   });
 
+  it('with the deed in hand the objective is the way out, tail or not, and only during the shift', () => {
+    const wayOut = { text: 'Carry the deed out of the front entrance', bearingRad: null };
+    expect(hudObjective(null, { phase: 'shift' }, false, true)).toEqual(wayOut);
+    expect(hudObjective(null, { phase: 'shift' }, true, true)).toEqual(wayOut);
+    expect(hudObjective(null, { phase: 'report' }, true, true)).toBeNull();
+  });
+
   it('the clock-out warns once about the Skimmer, and a second press goes through', () => {
     const SKIMMER = 'Clocking out with the Skimmer gets it confiscated: next shift a guard tails you. ' +
       'Press [E] on the manager again to clock out anyway.';

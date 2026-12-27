@@ -166,6 +166,7 @@ export type InteractableId =
   | ElectricalPanelId
   | 'vault_keypad'
   | 'vault_dials'
+  | 'front_entrance'
   | ToolSpotId;
 
 export interface InteractableHit {
@@ -812,6 +813,8 @@ export class InteractableManager {
       const id = findInteractableId(hit.object);
       if (!id) return null;
       if (hit.distance > (INTERACT_RANGE_OVERRIDES[id] ?? INTERACT_RANGE_METERS)) continue;
+      // Just a wall, but to somebody with the deed in hand.
+      if (id === 'front_entrance' && !(state.phase === 'shift' && carriesDeed(state))) return null;
       return this.buildHit(id, state, playerId, context);
     }
     return null;
@@ -894,6 +897,8 @@ export class InteractableManager {
         ? { id, prompt: `[E] Crack dial ${state.heist.dialsOpen + 1} of 3`, actionable: true }
         : { id, prompt: `Deed Safe — ${refusal}`, actionable: false };
     }
+
+    if (id === 'front_entrance') return { id, prompt: '[E] Walk out with the deed', actionable: true };
 
     // Readable before the shift starts as well as during it.
     if (id === 'job_board') {

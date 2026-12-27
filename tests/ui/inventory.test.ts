@@ -279,6 +279,16 @@ describe('buildInventoryView', () => {
     expect(view.disguises.find(d => d.id === 'default')).toMatchObject({ equipped: true, canEquip: false });
   });
 
+  it('with the deed in hand no outfit is tagged clean: any put on is wanted at once', () => {
+    const state = shiftState();
+    state.players[LOCAL_PLAYER_ID].wardrobe.unlocked.push('chef_hat');
+    const wanted = () => buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE).disguises.map(d => d.wanted);
+    expect(wanted()).toEqual([false, false]);
+    state.heist = { ...state.heist, dialsOpen: 3, deed: 'hands' };
+    expect(wanted()).toEqual([true, true]);
+    expect(buildInventoryView(state, LOCAL_PLAYER_ID, INSIDE).outfit.wanted).toBe(true);
+  });
+
   it('the inventory lists uniform and carried, then "2 more in your locker"', () => {
     const state = shiftState();
     const me = state.players[LOCAL_PLAYER_ID];

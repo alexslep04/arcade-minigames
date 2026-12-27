@@ -203,7 +203,7 @@ const reachY = (eye: THREE.Vector3) => Math.min(eye.y, Math.max(1.65, eye.y - EY
 /** Pursuit and investigation: the modes that answer a sighting or a report. */
 const isHunting = (g: Guard) => g.mode === 'pursuing' || g.mode === 'investigating';
 
-/** Modes `investigateAt` may call on. The tail is free too while an alert or a lost pursuit has him investigating. */
+/** Modes `investigateAt` and `hearNoise` may call on. The tail is free too while an alert or a lost pursuit has him investigating. */
 const isFree = (g: Guard) => g.mode === 'patrolling' || g.mode === 'investigating' || g.mode === 'visiting';
 
 /** He stands on the point, not just near it. */
@@ -646,6 +646,22 @@ export class SecurityGuardManager {
         this.investigate(g, spot, heading);
         return g.id;
       });
+  }
+
+  /**
+   * V5D D5: a noise at `spot`. The nearest free guard within `rangeM` by walking distance, through
+   * doors guards may open, goes to look round there. Returns his id, or null when nobody hears it.
+   */
+  hearNoise(spot: WaypointXZ, rangeM: number): string | null {
+    let nearest: { g: Guard; walk: number } | null = null;
+    for (const g of this.guards) {
+      if (!isFree(g)) continue;
+      const walk = this.pathDistance(spot, g);
+      if (walk <= rangeM && (!nearest || walk < nearest.walk)) nearest = { g, walk };
+    }
+    if (!nearest) return null;
+    this.investigate(nearest.g, spot, null);
+    return nearest.g.id;
   }
 
   /**

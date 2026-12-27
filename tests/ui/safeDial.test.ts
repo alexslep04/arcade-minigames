@@ -11,8 +11,10 @@ import {
   SAFE_MISS_LOCK_SECONDS,
   SAFE_TIME_LIMIT_SECONDS,
   SAFE_WINDOW_NUMBERS,
+  VAULT_DIALS,
   createSafeDial,
   pressSafeDial,
+  restartSafeDial,
   safeDialResult,
   stepSafeDial,
   type SafeDialState,
@@ -422,5 +424,52 @@ describe('the safe in play', () => {
       expect(t.toast).not.toHaveBeenCalled();
       expect(t.alertGuards).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("the vault's three dials, as numbers", () => {
+  it('each is harder than the last, in the time the manager\'s gives', () => {
+    expect(VAULT_DIALS).toEqual([
+      { turnSeconds: 3, windowNumbers: 8, timeLimitSeconds: 15 },
+      { turnSeconds: 2.5, windowNumbers: 7, timeLimitSeconds: 15 },
+      { turnSeconds: 2.1, windowNumbers: 6, timeLimitSeconds: 15 },
+    ]);
+  });
+
+  it.each(VAULT_DIALS)('turns, hits and times out by its own numbers: $turnSeconds s, $windowNumbers wide', (difficulty) => {
+    const at = (change: Partial<SafeDialState>) => dialAt({ difficulty, ...change });
+    expect(stepSafeDial(at({}), difficulty.turnSeconds / 4).pointer).toBeCloseTo(25, 6);
+    const half = difficulty.windowNumbers / 2;
+    for (const [off, hit] of [[-half - 0.1, false], [-half, true], [half, true], [half + 0.1, false]] as const) {
+      const pointer = 50 + off;
+      expect(pressSafeDial(at({ pointer }), pointer).hit, `${off}`).toBe(hit);
+    }
+    expect(safeDialResult(at({ elapsed: difficulty.timeLimitSeconds - 0.01 }))).toBeNull();
+    expect(safeDialResult(at({ elapsed: difficulty.timeLimitSeconds }))).toBe('timeout');
+    // It keeps its difficulty from hit to hit.
+    expect(pressSafeDial(at({ pointer: 50 }), 50).state.difficulty).toBe(difficulty);
+  });
+
+  it("the same draws as the manager's, whose dial knows nothing of difficulties", () => {
+    const [, hard] = VAULT_DIALS;
+    const plain = createSafeDial(draws(0.1, 0.5, 0.9));
+    expect(createSafeDial(draws(0.1, 0.5, 0.9), hard)).toEqual({ ...plain, difficulty: hard });
+    expect(Object.keys(plain)).toEqual(['targets', 'index', 'pointer', 'direction', 'lockUntil', 'elapsed']);
+  });
+
+  it('started again it is at its first number, with new ones and all its time', () => {
+    const [, , last] = VAULT_DIALS;
+    const late = dialAt({ index: 2, pointer: 77, direction: -1, elapsed: 14, difficulty: last });
+    expect(restartSafeDial(draws(0.1, 10 / 60, 10 / 60), late)).toEqual({
+      targets: [10, 40, 70], index: 0, pointer: 0, direction: 1, lockUntil: SAFE_MISS_LOCK_SECONDS, elapsed: 0, difficulty: last,
+    });
+  });
+
+  it("the manager's window is as it was: its title, and no line for a series", () => {
+    const { container, open, find } = mountDial();
+    open();
+    expect(container.findOne((el) => el.tagName === 'STRONG')!.textContent).toBe('Crack the safe');
+    expect(find('safe-dial-panel').attributes['aria-label']).toBe('Crack the safe');
+    expect(find('safe-status')).toBeUndefined();
   });
 });
