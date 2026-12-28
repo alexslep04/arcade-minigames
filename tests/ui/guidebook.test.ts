@@ -6,6 +6,9 @@ import {
 import mainSource from '../../src/main.ts?raw';
 import * as config from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { CONTRABAND_TOOLS } from '../../src/sim/contraband';
+import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_IDS, TOOL_LABELS } from '../../src/sim/equipment';
+import { EXTRA_JOB_TYPES, JOB_TYPES, jobTool } from '../../src/sim/jobs';
 import { TIPS, type TipId } from '../../src/sim/tips';
 import type { GameState } from '../../src/sim/types';
 import { createStealthSession, escortAllows } from '../../src/stealthFlow';
@@ -153,6 +156,41 @@ describe('the pages of the guidebook (V6)', () => {
     expect(text(BUYING)).toMatch(/quota back/);
   });
 
+  it('page 3 names every tool that no job needs, and says what they are for', () => {
+    const needed = new Set([...JOB_TYPES, ...EXTRA_JOB_TYPES].map(jobTool));
+    const unneeded = TOOL_IDS.filter((tool) => !needed.has(tool));
+    expect(unneeded).toContain('cabinetKey');
+    const warning = book()[JOBS].lines.find((line) => line.startsWith('No job needs'))!;
+    for (const tool of TOOL_IDS) expect(warning.includes(TOOL_LABELS[tool]), tool).toBe(unneeded.includes(tool));
+    expect(warning).toContain('for stealing');
+    // The guard follows only for contraband; the others left out are fined.
+    const guard = book()[JOBS].lines.find((line) => line.includes('guard'))!;
+    for (const tool of TOOL_IDS) expect(guard.includes(TOOL_LABELS[tool]), tool).toBe(CONTRABAND_TOOLS.includes(tool));
+    expect(text(JOBS)).toContain(`$${MISSING_EQUIPMENT_FINE_CENTS / 100} each`);
+  });
+
+  it("send nobody to a game's panel without saying that all but a repair there is stealing", () => {
+    for (const state of Object.values(STATES)) {
+      for (const { title, lines } of book(state)) {
+        const page = lines.join(' ');
+        if (/panel|1 to 6/i.test(page)) expect(page, title).toMatch(/all but a repair is stealing/i);
+      }
+    }
+    expect(text(CONTROLS)).not.toMatch(/panel|1 to 6/i);
+  });
+
+  it('page 1 points to the pages that tell how to do a job, before a shift and on it', () => {
+    expect([TITLES[CONTROLS], TITLES[JOBS]]).toEqual([book()[1].title, book()[2].title]);
+    for (const state of [fresh(), onShift()]) expect(text(FIRST_SHIFT, state)).toMatch(/jobs.*pages 2 and 3/);
+  });
+
+  it('page 2 shuts the stall door before the change, page 6 says what the locker keeps and what still leaves it', () => {
+    expect(text(CONTROLS)).toMatch(/\[C\].*shut the door first.*nobody sees/);
+    expect(text(LOCKER)).toMatch(/keeps your cash, tickets and outfits/);
+    expect(text(LOCKER)).toMatch(/[Ff]ines.*cash/);
+    expect(text(LOCKER)).not.toContain('all you store');
+  });
+
   it('page 3 says that Dez sells tips, page 8 names the four payments and only hints at the other way', () => {
     expect(text(JOBS)).toMatch(/Dez.*Token Tap.*tips/);
     for (const n of [1, 2, 3, 4]) expect(text(BUYING)).toContain(`Payment ${n}:`);
@@ -261,6 +299,21 @@ describe('the guidebook window (V6)', () => {
     w.button('Next').click();
     w.button('Next').click();
     expect(w.doc.activeElement).toBe(w.button('Close'));
+  });
+
+  it('announces the title and the number with the lines of a turned page, and leaves the focus alone', () => {
+    const w = open();
+    const live = () => w.container.findAll((e) => e.attributes['aria-live'] === 'polite');
+    const [region] = live();
+    expect(live()).toHaveLength(1);
+    // Atomic: the whole page is read, not only the parts that changed.
+    expect(region.attributes['aria-atomic']).toBe('true');
+    expect(region.findAll((e) => e.tagName === 'BUTTON')).toEqual([]);
+    w.button('Next').focus();
+    w.modal.handleKey('ArrowRight');
+    expect(live()).toEqual([region]);
+    for (const part of ['Title 2', 'Page 2 of 4', 'Line 2']) expect(region.textContent, part).toContain(part);
+    expect(w.doc.activeElement).toBe(w.button('Next'));
   });
 
   it('a held Enter or Space presses a button once', () => {

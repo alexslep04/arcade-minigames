@@ -2957,12 +2957,14 @@ body {
 .locker-columns > .inventory-section { align-content: start; }
 
 /* Guidebook: room for a full page, so that the buttons stay put as pages turn */
-.guidebook-panel { width: min(94vw, 600px); grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.guidebook-panel { width: min(94vw, 600px); }
+.guidebook-sheet { display: grid; gap: 8px; }
+.guidebook-number { color: #bbc4dc; font-size: 12px; }
 .guidebook-lines {
   display: grid;
   align-content: start;
   gap: 8px;
-  height: min(370px, 90dvh - 220px);
+  height: min(370px, 90dvh - 230px);
   overflow-y: auto;
   padding: 14px 18px;
   border-radius: 10px;

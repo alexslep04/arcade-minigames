@@ -46,12 +46,16 @@ export class GuidebookModal {
 
     const title = el('strong');
     const lines = el('div', 'guidebook-lines');
-    lines.setAttribute('aria-live', 'polite');
     const number = el('span', 'guidebook-number');
+    // Read out whole as a page turns, while the focus stays on the buttons.
+    const sheet = el('div', 'guidebook-sheet');
+    sheet.setAttribute('aria-live', 'polite');
+    sheet.setAttribute('aria-atomic', 'true');
+    sheet.append(title, number, lines);
     const previous = button('Previous', () => this.turn?.(-1));
     const next = button('Next', () => this.turn?.(1));
     const nav = el('div', 'guidebook-nav');
-    nav.append(previous, number, next);
+    nav.append(previous, next);
 
     const show = () => {
       const { title: heading, lines: texts } = pages[this.page];
@@ -77,7 +81,7 @@ export class GuidebookModal {
 
     this.page = clamp(this.page);
     show();
-    panel.append(title, lines, nav, closeButton);
+    panel.append(sheet, nav, closeButton);
     root.append(panel);
     container.append(root);
     closeButton.focus?.({ preventScroll: true });
