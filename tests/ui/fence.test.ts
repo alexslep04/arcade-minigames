@@ -694,6 +694,9 @@ describe('the fence window', () => {
     expect(region.textContent).toBe(`${title}. ${text}`);
     // The same element, or a screen reader hears nothing.
     expect(heard()).toBe(region);
+    // The focus is on the open tab now: a second Enter must not cut the reading off.
+    t.button('Tips').click();
+    expect(region.textContent).toBe(`${title}. ${text}`);
     t.button('Buy').click();
     expect(region.textContent).toBe('');
   });

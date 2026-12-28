@@ -62,9 +62,9 @@ export class FenceModal {
       button.type = 'button';
       button.setAttribute('role', 'tab');
       button.addEventListener('click', () => {
+        if (tab !== id) heard.textContent = '';
         tab = id;
         rowGoneAt = null;
-        heard.textContent = '';
         render();
         rows.scrollTop = 0;
       });
