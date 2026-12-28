@@ -124,6 +124,8 @@ import { carriesDeed, isVaultCode, vaultDialsRefusal, vaultKeypadRefusal } from 
 import { isContrabandTool } from './sim/contraband';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint, withLongRunHint } from './ui/inventoryModel';
 import { bossStallToast } from './ui/deedModel';
+import { GuidebookModal } from './ui/guidebookModal';
+import { buildGuidebook, guidebookToast } from './ui/guidebookModel';
 import { LoanSharkModal } from './ui/loanSharkModal';
 import {
   DEFAULT_KEY_BINDINGS,
@@ -320,6 +322,7 @@ type StealthMode =
   | 'inventory'
   | 'locker'
   | 'job_board'
+  | 'guidebook'
   | 'cabinet_panel'
   | 'fence'
   /** The manager's safe, or the vault's dials. */
@@ -329,6 +332,14 @@ type StealthMode =
 
 /** Modes the guards keep moving in: a catch closes the overlay ones first. */
 export const GUARD_LIVE_MODES: ReadonlySet<AppMode> = new Set<AppMode>(['walking', 'sitting', 'cabinet_panel', 'fence', 'safe', 'vault_keypad']);
+
+/**
+ * Whether time stands still: the shift clock, the board, the guards, the workers and every timed effect.
+ * Customers walk on, though their clocks stop. The music has its own rule: it plays on for a reader.
+ */
+export function isTimeStopped(mode: AppMode): boolean {
+  return mode === 'pause' || mode === 'title' || mode === 'guidebook';
+}
 
 /** Modes in which the player is sitting at, or standing at, a casino seat spot. */
 const PLAYER_SEAT_MODES: ReadonlySet<AppMode> = new Set<AppMode>([
@@ -489,10 +500,10 @@ export function settleVaultKeypad(result: VaultKeypadEnd, deps: {
 
 /**
  * Whether the maintenance workers go about their work: all through a shift, whatever the
- * player is doing, unless the game is paused or on the title.
+ * player is doing, unless time stands still.
  */
 export function workersLive(phase: Phase, mode: AppMode): boolean {
-  return phase === 'shift' && mode !== 'pause' && mode !== 'title';
+  return phase === 'shift' && !isTimeStopped(mode);
 }
 
 /**
@@ -519,12 +530,24 @@ export function endPlayInTheDark(mode: AppMode, end: {
   return true;
 }
 
+/** Modes without music. The guidebook is not one, though time stands still in it. */
+const SILENT_MODES: ReadonlySet<AppMode> = new Set<AppMode>(['pause', 'title', 'report', 'ending']);
+
 /** How loud the jukeboxes play at a point: by the nearest working one, and silent without power, paused, on the title, on the report or on an ending. */
 export function jukeboxTuneVolume(
   mode: AppMode, at: { x: number; z: number }, broken: ReadonlySet<JukeboxId>, powerOut = false,
 ): number {
-  const silent = powerOut || mode === 'pause' || mode === 'title' || mode === 'report' || mode === 'ending';
-  return silent ? 0 : jukeboxesVolumeAt(at, broken);
+  return powerOut || SILENT_MODES.has(mode) ? 0 : jukeboxesVolumeAt(at, broken);
+}
+
+/** What is said as a shift starts, with the state after START_SHIFT, each in a toast of its own. */
+export function announceShiftStart(
+  state: GameState, quip: string, toast: (message: string, durationMs: number) => void,
+): void {
+  toast(`${quip} ${describeDailyChallenge(state.dailyChallenge)}`, 5500);
+  for (const message of [bossStallToast(state), guidebookToast(state)]) {
+    if (message) toast(message, 10000);
+  }
 }
 
 /** The stalls whose toilet a running shift's open job is to unclog. */
@@ -793,6 +816,7 @@ async function bootstrap(): Promise<void> {
   const inventoryModal = new InventoryModal();
   const lockerModal = new LockerModal();
   const jobBoardModal = new JobBoardModal();
+  const guidebookModal = new GuidebookModal((code) => matchesAction(keyBindings, 'interact', code));
   const blackjackView = new BlackjackView(sound);
   const rouletteView = new RouletteView(sound);
   const slotsView = new SlotsView(sound);
@@ -1897,6 +1921,24 @@ async function bootstrap(): Promise<void> {
     );
   };
 
+  /** The Break Room's guidebook: time stands still while it is read. */
+  const openGuidebook = (): void => {
+    if (mode !== 'walking' || escort || (state.phase !== 'pre_shift' && state.phase !== 'shift')) return;
+    const pages = buildGuidebook(state, LOCAL_PLAYER_ID, keyBindings);
+    sound.playUiClick();
+    openStealth<null>(
+      'guidebook',
+      null,
+      (finish) => ({
+        mount: (container) =>
+          guidebookModal.mount(container, pages, keyLabel(keyBindings.interact), () => finish(null)),
+        handleEscape: () => guidebookModal.handleEscape(),
+        unmount: () => guidebookModal.unmount(),
+      }),
+      () => {},
+    );
+  };
+
   /** Replaces a finished job board once it has been up a moment; an escort or a shakedown puts it off. */
   const stepJobBoard = (dt: number): void => {
     if (!boardRefreshDue(jobBoardClock, dt, state, LOCAL_PLAYER_ID, escort !== null)) return;
@@ -2501,6 +2543,7 @@ async function bootstrap(): Promise<void> {
     jobBoardClock.reset();
     sound.stopAlarm();
     forfeitStealth();
+    guidebookModal.startOver();
     // Before START_RUN: the guard and escort always clear (the dispatch only runs mid-shift).
     forfeitEscort();
     pickpocketHold.cancel();
@@ -3108,6 +3151,14 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    // The guidebook owns the left and right arrows and the interact key.
+    if (mode === 'guidebook') {
+      if (guidebookModal.handleKey(event.code)) event.preventDefault();
+      // The press that shuts it holds nothing he then looks at.
+      eKeyHeld = false;
+      return;
+    }
+
     const seated = mode === 'sitting' ? seatedKey(keyBindings, event.code) : null;
     if (seated) setMode('walking');
     if (seated === 'stand') {
@@ -3348,6 +3399,13 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (hitId === 'guidebook') {
+      // Else an interact key of Enter would press the button that opening it focuses.
+      event.preventDefault();
+      openGuidebook();
+      return;
+    }
+
     if (hitId === 'employee_locker') {
       openLocker();
       return;
@@ -3410,12 +3468,7 @@ async function bootstrap(): Promise<void> {
         resetGuards();
         resetCrowd();
         sound.playShiftBell();
-        hud.showToast(
-          `${nextManagerQuip('clockIn')} ${describeDailyChallenge(state.dailyChallenge)}`,
-          5500,
-        );
-        const stall = bossStallToast(state);
-        if (stall) hud.showToast(stall, 10000);
+        announceShiftStart(state, nextManagerQuip('clockIn'), (message, durationMs) => hud.showToast(message, durationMs));
       } else if (state.phase === 'shift') {
         const player = state.players[LOCAL_PLAYER_ID];
         const heldTool = player?.staff.heldTool ?? null;
@@ -3865,7 +3918,7 @@ async function bootstrap(): Promise<void> {
       stealth.overlay.update?.(dt);
     }
 
-    if (state.phase === 'shift' && mode !== 'pause' && mode !== 'title') {
+    if (state.phase === 'shift' && !isTimeStopped(mode)) {
       // Critical timer-expiry ordering: finalize active arcade/casino state before TICK_TIMER hits 0
       if (state.timeRemainingSeconds - dt <= 0) {
         // The escort (held, walking or playing) fails with its toast while the shift
@@ -3924,7 +3977,7 @@ async function bootstrap(): Promise<void> {
       let crowd: CrowdContext | undefined;
       if (npcManager) {
         // The crowd's clocks stop with Pause and the title, like the shift clock.
-        const liveDt = mode === 'pause' || mode === 'title' ? 0 : dt;
+        const liveDt = isTimeStopped(mode) ? 0 : dt;
         const playerPos = world.getPlayerPosition();
         const playerXZ = { x: playerPos.x, z: playerPos.z };
         // Belt and braces: whatever closed the seat, the player only holds it while seated.
@@ -4010,7 +4063,7 @@ async function bootstrap(): Promise<void> {
         },
         {
           espressoActive,
-          paused: mode === 'pause' || mode === 'title',
+          paused: isTimeStopped(mode),
           stamina: {
             speedMultiplier: effects.sprintSpeedMultiplier,
             regenMultiplier: effects.staminaRegenMultiplier,
@@ -4050,7 +4103,7 @@ async function bootstrap(): Promise<void> {
       // here, after the guards moved, so a click before the next frame already asks them.
       world.setSecurityCamerasLive(state.phase === 'shift' && (guards?.isMonitoring() ?? false));
       // Reports age on the shift clock (which Pause stops), like the timer above.
-      if (pendingReports.length > 0 && state.phase === 'shift' && mode !== 'pause' && mode !== 'title') {
+      if (pendingReports.length > 0 && state.phase === 'shift' && !isTimeStopped(mode)) {
         stepPendingReports(dt);
       }
 
@@ -4130,7 +4183,7 @@ async function bootstrap(): Promise<void> {
       world.getDiceTable().setHighlightedBetId(
         mode === 'walking' ? (currentHit?.id ?? null) : null,
       );
-      const tvDt = mode !== 'pause' && mode !== 'title' ? dt : 0;
+      const tvDt = isTimeStopped(mode) ? 0 : dt;
       tvElapsed += tvDt;
       if (loungeSlidesFor?.records !== state.cabinetRecords ||
         loungeSlidesFor.assignment !== state.machineSlotAssignment) {

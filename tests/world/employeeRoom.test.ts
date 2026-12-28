@@ -536,3 +536,70 @@ describe('the Break Room (V5C)', () => {
     }
   });
 });
+
+describe('the guidebook on the Break Room table (V6)', () => {
+  const boxOf = (object: THREE.Object3D) => new THREE.Box3().setFromObject(object);
+
+  it('lies open on the table, two pages, clear of its edges and of the mug', () => withArcade(({ scene, registered }) => {
+    const book = registered('guidebook')!;
+    const table = scene.getObjectByName('employee_room_table')!;
+    const at = boxOf(book);
+    const top = boxOf(table.children[0]);
+    expect(at.min.y).toBeCloseTo(top.max.y, 3);
+    expect(at.max.y - at.min.y).toBeLessThan(0.06);
+    expect(at.min.x).toBeGreaterThan(top.min.x);
+    expect(at.max.x).toBeLessThan(top.max.x);
+    expect(at.min.z).toBeGreaterThan(top.min.z);
+    expect(at.max.z).toBeLessThan(top.max.z);
+    // Longer than deep, across the reader who stands West of it.
+    expect(at.max.z - at.min.z).toBeGreaterThan(at.max.x - at.min.x);
+    const pages = book.children.filter(({ name }) => name === 'guidebook_page').map(boxOf);
+    expect(pages).toHaveLength(2);
+    const mug = boxOf(table.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.CylinderGeometry)!);
+    expect(mug.min.z - at.max.z).toBeGreaterThan(0.05);
+    // It has its own shine, but none of a hiding spot's, and adds no light.
+    book.traverse((o) => {
+      expect(o).not.toBeInstanceOf(THREE.Light);
+      expect(o.name).not.toBe('glint');
+    });
+  }));
+
+  it('prompts from everywhere at the table, before a shift and during one, and wins over the table under it', () => withArcade((arcade) => {
+    const { interactables, registered } = arcade;
+    const book = centreOf(registered('guidebook')!);
+    const read = { id: 'guidebook', prompt: '[E] Read the Guidebook', actionable: true };
+    for (const [x, z] of [[-10.75, -26], [-10.75, -25.3], [-10.75, -26.7], [-11.6, -26], [-12.4, -25], [-10.4, -24.85]]) {
+      const camera = aim(new THREE.Vector3(x, 1.65, z), book);
+      for (const state of [createInitialState(() => 0.5), shift()]) {
+        expect(interactables.update(camera, state, P), `${x}, ${z}`).toEqual(read);
+      }
+    }
+    // Beside it, only the table is there.
+    const edge = aim(new THREE.Vector3(-10.75, 1.65, -26), new THREE.Vector3(-10.1, 0.75, -26.5));
+    expect(interactables.update(edge, shift(), P)).toBeNull();
+    // Not through the wall from the maintenance room.
+    expect(interactables.update(aim(new THREE.Vector3(-8.6, 1.65, -26), book), shift(), P)?.id).not.toBe('guidebook');
+  }));
+
+  it('hides nobody and blocks no walk: it is no occluder', () => withArcade(({ interactables, registered }) => {
+    const { x, y, z } = centreOf(registered('guidebook')!);
+    expect(interactables.hasLineOfSight(new THREE.Vector3(x, y, z - 0.3), new THREE.Vector3(x, y, z + 0.3))).toBe(true);
+  }));
+
+  it('goes with the world', async () => {
+    const mock = createMock2dDocument();
+    try {
+      const { world, registered } = await buildWorld();
+      const disposed: string[] = [];
+      const meshes: THREE.Mesh[] = [];
+      registered('guidebook')!.traverse((o) => { if (o instanceof THREE.Mesh) meshes.push(o); });
+      expect(meshes.length).toBeGreaterThan(2);
+      for (const mesh of meshes) mesh.geometry.addEventListener('dispose', () => disposed.push(mesh.uuid));
+      world.dispose();
+      expect(new Set(disposed)).toEqual(new Set(meshes.map(({ uuid }) => uuid)));
+    } finally {
+      mock.restore();
+      vi.unstubAllGlobals();
+    }
+  });
+});

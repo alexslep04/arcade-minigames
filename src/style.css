@@ -2956,6 +2956,26 @@ body {
 .locker-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
 .locker-columns > .inventory-section { align-content: start; }
 
+/* Guidebook: room for a full page, so that the buttons stay put as pages turn */
+.guidebook-panel { width: min(94vw, 600px); grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.guidebook-lines {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  height: min(370px, 90dvh - 220px);
+  overflow-y: auto;
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: #fffaf0;
+  color: #2b2433;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: left;
+}
+.guidebook-lines p { margin: 0; }
+.guidebook-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.stealth-panel .guidebook-nav button { min-width: 100px; justify-content: center; }
+
 /* Job Board and shift job tracker */
 .job-board-panel { width: min(94vw, 560px); }
 .job-board-list { display: grid; gap: 10px; }

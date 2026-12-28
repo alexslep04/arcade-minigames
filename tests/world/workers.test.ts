@@ -494,11 +494,11 @@ describe('workers in the arcade (V4D)', () => {
     workers.dispose();
   }, LONG);
 
-  it('workers run in every mode of a shift but Pause and the title', () => {
+  it('workers run in every mode of a shift but Pause, the title and the guidebook', () => {
     type Mode = Parameters<typeof workersLive>[1];
     // Every mode main.ts has: one it gains or loses fails to compile here.
     const live: Record<Mode, boolean> = {
-      title: false, pause: false,
+      title: false, pause: false, guidebook: false,
       walking: true, sitting: true, minigame: true, blackjack: true, roulette: true, baccarat: true, high_low_dice: true, slots: true,
       money_wheel: true, casino_war: true, plinko: true, three_card_monte: true, scratch_off: true,
       shop: true, bar: true, loan_shark: true, claw_machine: true, pickpocket: true, wardrobe: true, shakedown: true,

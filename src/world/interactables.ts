@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OUTER_DOOR_LABELS, isOuterDoorId, type OuterDoorId } from './outerDoors';
 import { cabinetPromptSuffix } from './recordDisplay';
 import type { PlayerSeat, PlayerSeatId, SeatState } from './playerSeats';
 import {
@@ -93,12 +94,6 @@ export type WingPropId = 'office_safe' | 'office_desk_drawer' | 'stockroom_ticke
 /** The electrical room's two panels: the arcade's power, and the cameras' wires. */
 export type ElectricalPanelId = 'electrical_main_panel' | 'electrical_camera_panel';
 
-/** Doors into a side room: the restrooms, the staff rooms, and the staff wing with the three rooms off it, and the vault. */
-export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'casino_restroom_door' | 'closet_door' |
-  'employee_door' | 'employee_restroom_door' | 'security_door' |
-  'staff_wing_door' | 'stockroom_door' | 'office_door' | 'electrical_door' |
-  'vault_lobby_door' | 'vault_door';
-
 export type DoorInteractableId =
   | OuterDoorId
   | `south_stall_door_${0 | 1 | 2 | 3 | 4}`
@@ -116,6 +111,8 @@ export type RouletteDirectId =
   | 'roulette_wheel_spin'
   | 'roulette_clear_bets'
   | RouletteBetInteractableId;
+
+export { isOuterDoorId, type OuterDoorId } from './outerDoors';
 
 export type DiceBetInteractableId =
   | 'dice_bet_under_7'
@@ -159,6 +156,7 @@ export type InteractableId =
   | SoapDispenserId
   | ToiletId
   | 'employee_locker'
+  | 'guidebook'
   | 'maintenance_fridge'
   | 'soap_shelf'
   | 'garbage_disposal'
@@ -351,32 +349,12 @@ export function isDoorInteractableId(
   return isOuterDoorId(id) || /^((south_)?stall_door_[0-4]|casino_stall_door_[0-2]|employee_stall_door)$/.test(id);
 }
 
-const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
-  restroom_door: 'Restroom Door',
-  south_restroom_door: 'Restroom Door',
-  casino_restroom_door: 'Restroom Door',
-  closet_door: 'Maintenance Door',
-  employee_door: 'Break Room Door',
-  employee_restroom_door: 'Bathroom Door',
-  security_door: 'Security Door',
-  staff_wing_door: 'Staff Only',
-  stockroom_door: 'Stockroom',
-  office_door: "Manager's Office",
-  electrical_door: 'Electrical Room',
-  vault_lobby_door: 'Vault Lobby',
-  vault_door: 'Vault Door',
-};
-
 /** A shut keycard door the player may not open: its prompt, and the toast when E is pressed. */
 export const KEYCARD_DOOR_LOCKED_PROMPT = 'Staff only — keycard required';
 
 /** The shut vault door seen from the lobby: its prompt, and the toast when E is pressed. */
 export function vaultDoorLockedPrompt(state: GameState, playerId: string): string {
   return vaultKeypadRefusal(state, playerId) ?? 'Locked — use the keypad';
-}
-
-export function isOuterDoorId(id: string): id is OuterDoorId {
-  return Object.prototype.hasOwnProperty.call(OUTER_DOOR_LABELS, id);
 }
 
 export function isBlackjackSeatId(id: InteractableId): id is BlackjackSeatId {
@@ -951,6 +929,7 @@ export class InteractableManager {
     if (id === 'job_board') {
       return { id, prompt: '[E] Job Board', actionable: true };
     }
+    if (id === 'guidebook') return { id, prompt: '[E] Read the Guidebook', actionable: true };
 
     if (id === 'employee_locker') {
       return state.phase === 'shift'

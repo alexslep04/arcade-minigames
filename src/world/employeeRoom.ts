@@ -62,9 +62,38 @@ function createNameplateTexture(): THREE.CanvasTexture {
 }
 
 /**
+ * The guidebook, open at two pages, its underside at the origin and its foot toward a reader to the West.
+ * It lies on the solid table like the mug, so it is no occluder and has no collider. The gold ribbon
+ * shines a little on its own: hiding spots glint with a sparkle, which this never has.
+ */
+function buildGuidebookProp(): THREE.Group {
+  const book = new THREE.Group();
+  book.name = 'employee_room_guidebook';
+  const coverMat = new THREE.MeshStandardMaterial({ color: 0x1f6f78, roughness: 0.6 });
+  const pageMat = new THREE.MeshStandardMaterial({ color: 0xfffaf0, roughness: 0.9 });
+  const inkMat = new THREE.MeshStandardMaterial({ color: 0x4a4f63, roughness: 0.9 });
+  const ribbonMat = new THREE.MeshStandardMaterial({
+    color: 0xffc83d, roughness: 0.35, metalness: 0.5, emissive: 0xffa600, emissiveIntensity: 0.35,
+  });
+  book.add(box(0.32, 0.01, 0.46, coverMat, 0, 0.005, 0));
+  for (const side of [-1, 1]) {
+    const page = box(0.29, 0.02, 0.21, pageMat, 0, 0.02, side * 0.109);
+    page.name = 'guidebook_page';
+    book.add(page);
+    // A heading, then lines of text down the page, toward the reader.
+    book.add(box(0.016, 0.002, 0.11, coverMat, 0.11, 0.031, side * 0.109));
+    for (let i = 0; i < 6; i++) {
+      book.add(box(0.006, 0.002, i === 5 ? 0.09 : 0.16, inkMat, 0.075 - i * 0.032, 0.031, side * 0.109));
+    }
+  }
+  book.add(box(0.31, 0.003, 0.012, ribbonMat, -0.003, 0.032, 0));
+  return book;
+}
+
+/**
  * The employee room annex, its door, and what stands in it: six lockers on the
- * back wall (one marked YOU), a bench along the West wall, a table under a
- * noticeboard at the East wall, and a couch at the front wall. Disposed with the
+ * back wall (one marked YOU), a bench along the West wall, a table with the
+ * guidebook under a noticeboard at the East wall, and a couch at the front wall. Disposed with the
  * scene. Returns the door for the world's door registry.
  */
 export function buildEmployeeRoom(
@@ -144,6 +173,11 @@ export function buildEmployeeRoom(
     mug.position.set(x - 0.08, 0.8, tableZ + 0.32);
     table.add(mug);
     addProp('table', table, x, tableZ, 0.7, 0.75, 1.2);
+
+    const book = buildGuidebookProp();
+    book.position.set(x - 0.07, 0.75, tableZ - 0.1);
+    scene.add(book);
+    interactables.register('guidebook', book);
   }
   {
     const board = new THREE.Group();

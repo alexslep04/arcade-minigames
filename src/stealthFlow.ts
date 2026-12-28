@@ -18,7 +18,8 @@ import type {
   DisguiseId, GameState, GuardLoot, LoanSharkState, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
-import { isOuterDoorId, type InteractableId, type MachineSlotInteractableId } from './world/interactables';
+import type { InteractableId, MachineSlotInteractableId } from './world/interactables';
+import { isOuterDoorId } from './world/outerDoors';
 
 /** Spec 3.2: hold `E` this long behind a customer to start a pickpocket. */
 export const PICKPOCKET_HOLD_SECONDS = 0.4;
