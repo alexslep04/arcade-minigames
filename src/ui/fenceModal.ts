@@ -1,10 +1,13 @@
 import type { FenceDeal, FenceDealAction, FenceView } from './fenceModel';
 import { cash } from './inventoryModel';
 
-type Tab = 'sell' | 'buy';
-const TAB_LABELS: Record<Tab, string> = { sell: 'Sell', buy: 'Buy' };
+const TABS = ['sell', 'buy', 'tips'] as const;
+type Tab = (typeof TABS)[number];
+const TAB_LABELS: Record<Tab, string> = { sell: 'Sell', buy: 'Buy', tips: 'Tips' };
+/** What a tab's deal buttons do. */
+const DEAL_VERBS: Record<Tab, string> = { sell: 'Sell', buy: 'Buy', tips: 'Buy' };
 
-/** Safe-DOM window for Dez: a Sell and a Buy tab, refreshed in place. */
+/** Safe-DOM window for Dez: a Sell, a Buy and a Tips tab, refreshed in place. */
 export class FenceModal {
   private root?: HTMLElement;
   private cancel?: () => void;
@@ -41,11 +44,14 @@ export class FenceModal {
     /** Mouse presses on the rows so far, and that count when the last deal took its row away. */
     let presses = 0;
     let rowGoneAt: number | null = null;
-    /** The most deals shown at once since the window opened, on either tab. */
+    /** The most deals shown at once since the window opened, on any tab. */
     let mostRows = 0;
     // Everything but the rows outlives a refresh, so its focus does too.
     const line = el('p', 'fence-line');
     line.setAttribute('role', 'status');
+    // Read out, not seen: a text just bought. It must be in place before it is filled.
+    const heard = el('div', 'fence-heard');
+    heard.setAttribute('role', 'status');
     const money = el('span', 'fence-cash');
     const rows = el('div', 'inventory-section fence-rows');
     rows.setAttribute('role', 'tabpanel');
@@ -56,16 +62,18 @@ export class FenceModal {
       button.type = 'button';
       button.setAttribute('role', 'tab');
       button.addEventListener('click', () => {
+        if (tab !== id) heard.textContent = '';
         tab = id;
         rowGoneAt = null;
         render();
+        rows.scrollTop = 0;
       });
       return button;
     };
-    const tabs: Record<Tab, HTMLButtonElement> = { sell: tabButton('sell'), buy: tabButton('buy') };
+    const tabs: Record<Tab, HTMLButtonElement> = { sell: tabButton('sell'), buy: tabButton('buy'), tips: tabButton('tips') };
     const tabList = el('div', 'fence-tabs');
     tabList.setAttribute('role', 'tablist');
-    tabList.append(tabs.sell, tabs.buy);
+    tabList.append(...TABS.map((id) => tabs[id]));
     const closeButton = el('button', undefined, 'Close (Esc)');
     closeButton.type = 'button';
     closeButton.addEventListener('click', this.cancel);
@@ -73,10 +81,10 @@ export class FenceModal {
     const dealRow = (deal: FenceDeal) => {
       const row = el('div', 'inventory-row');
       const price = cash(deal.priceCents);
-      const button = el('button', 'inventory-equip', `${TAB_LABELS[tab]} ${price}`);
+      const button = el('button', 'inventory-equip', `${DEAL_VERBS[tab]} ${price}`);
       button.type = 'button';
       button.disabled = !deal.enabled;
-      button.setAttribute('aria-label', `${TAB_LABELS[tab]} ${deal.label} for ${price}`);
+      button.setAttribute('aria-label', `${DEAL_VERBS[tab]} ${deal.label} for ${price}`);
       button.addEventListener('click', (event) => {
         if (this.root !== root || buttons.get(deal.key) !== button) return;
         // The second half of a double click must not take the deal that slid into the
@@ -95,17 +103,27 @@ export class FenceModal {
       row.append(label, button);
       return row;
     };
+    /** A tip already paid for: only to read. With no button, its deal counts as gone after the buying click. */
+    const tipRow = ({ title, text }: FenceView['boughtTips'][number]) => {
+      const row = el('div', 'fence-tip');
+      row.append(el('b', undefined, title), el('p', undefined, text));
+      return row;
+    };
     const render = () => {
       const focused = [...buttons].find(([, button]) => button === doc.activeElement)?.[0];
       line.textContent = current.refusal ?? current.line;
       line.classList.toggle('is-refusal', current.refusal !== null);
       money.textContent = `Your cash: ${cash(current.cashCents)}`;
-      for (const id of ['sell', 'buy'] as const) tabs[id].setAttribute('aria-selected', String(id === tab));
+      for (const id of TABS) tabs[id].setAttribute('aria-selected', String(id === tab));
       buttons = new Map();
-      const note = tab === 'sell' ? current.sellNote : current.buyNote;
+      const note = { sell: current.sellNote, buy: current.buyNote, tips: current.tipsNote }[tab];
+      rows.classList.toggle('is-tips', tab === 'tips');
+      // The bought tips have no button to take focus, so the list does, to scroll by keyboard.
+      rows.tabIndex = tab === 'tips' ? 0 : -1;
       rows.replaceChildren(
         ...(note ? [el('p', 'inventory-hint', note)] : []),
         ...current[tab].map(dealRow),
+        ...(tab === 'tips' ? current.boughtTips.map(tipRow) : []),
       );
       // Room once taken is kept: Close must not slide up under the second half of a double click.
       mostRows = Math.max(mostRows, current[tab].length);
@@ -117,12 +135,14 @@ export class FenceModal {
       (same && !same.disabled ? same : tabs[tab]).focus();
     };
     this.show = (next) => {
+      const [latest] = next.boughtTips;
+      if (latest && latest.id !== current.boughtTips[0]?.id) heard.textContent = `${latest.title}. ${latest.text}`;
       current = next;
       render();
     };
 
     render();
-    panel.append(el('strong', undefined, 'Dez'), line, money, tabList, rows, closeButton);
+    panel.append(el('strong', undefined, 'Dez'), line, money, tabList, rows, heard, closeButton);
     root.append(panel);
     container.append(root);
     closeButton.focus({ preventScroll: true });

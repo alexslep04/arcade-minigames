@@ -2956,6 +2956,28 @@ body {
 .locker-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
 .locker-columns > .inventory-section { align-content: start; }
 
+/* Guidebook: room for a full page, so that the buttons stay put as pages turn */
+.guidebook-panel { width: min(94vw, 600px); }
+.guidebook-sheet { display: grid; gap: 8px; }
+.guidebook-number { color: #bbc4dc; font-size: 12px; }
+.guidebook-lines {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  height: min(370px, 90dvh - 230px);
+  overflow-y: auto;
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: #fffaf0;
+  color: #2b2433;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: left;
+}
+.guidebook-lines p { margin: 0; }
+.guidebook-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.stealth-panel .guidebook-nav button { min-width: 100px; justify-content: center; }
+
 /* Job Board and shift job tracker */
 .job-board-panel { width: min(94vw, 560px); }
 .job-board-list { display: grid; gap: 10px; }
@@ -2978,11 +3000,26 @@ body {
 .fence-panel .inventory-row { min-height: 38px; }
 /* Room for the most rows shown so far: 38px each, 6px gaps, 20px padding and 2px border. */
 .fence-rows { align-content: start; min-height: calc(var(--fence-rows, 0) * 44px + 16px); }
+/* Bought tips can fill the window: they scroll by themselves, so the tabs and Close stay in view. */
+.fence-rows.is-tips {
+  --fence-tips-room: max(130px, 80dvh - 270px);
+  min-height: min(calc(var(--fence-rows, 0) * 44px + 16px), var(--fence-tips-room));
+  max-height: var(--fence-tips-room);
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+.fence-rows.is-tips:focus-visible { outline: none; border-color: #56f4df; background: #56f4df20; }
+/* Room for a title on two lines and its reason, so that neither moves the next offer. */
+.fence-rows.is-tips .inventory-row { flex-wrap: nowrap; min-height: 56px; }
+.fence-rows.is-tips .panel-label { flex: 1; min-width: 0; }
+.fence-rows.is-tips .inventory-equip { flex: none; white-space: nowrap; }
+.fence-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.fence-tip { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid #ffffff1f; line-height: 1.4; }
 .fence-panel p { margin: 0; }
 .fence-line { text-align: center; font-style: italic; }
 .fence-line.is-refusal { color: #ff94a5; font-style: normal; font-weight: 700; }
 .fence-cash { text-align: center; color: #ffdd63; }
-.fence-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fence-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .stealth-panel .fence-tab { justify-content: center; padding: 8px 12px; }
 .stealth-panel .fence-tab[aria-selected='true'] { border-color: #56f4df; background: #56f4df33; font-weight: 700; }
 /* Repair wiring puzzle */

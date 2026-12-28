@@ -1,0 +1,27 @@
+/** The doors into a side room. On its own, so the interactables and the stealth flow can both ask without importing each other. */
+
+/** Doors into a side room: the restrooms, the staff rooms, and the staff wing with the three rooms off it, and the vault. */
+export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'casino_restroom_door' | 'closet_door' |
+  'employee_door' | 'employee_restroom_door' | 'security_door' |
+  'staff_wing_door' | 'stockroom_door' | 'office_door' | 'electrical_door' |
+  'vault_lobby_door' | 'vault_door';
+
+export const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
+  restroom_door: 'Restroom Door',
+  south_restroom_door: 'Restroom Door',
+  casino_restroom_door: 'Restroom Door',
+  closet_door: 'Maintenance Door',
+  employee_door: 'Break Room Door',
+  employee_restroom_door: 'Bathroom Door',
+  security_door: 'Security Door',
+  staff_wing_door: 'Staff Only',
+  stockroom_door: 'Stockroom',
+  office_door: "Manager's Office",
+  electrical_door: 'Electrical Room',
+  vault_lobby_door: 'Vault Lobby',
+  vault_door: 'Vault Door',
+};
+
+export function isOuterDoorId(id: string): id is OuterDoorId {
+  return Object.prototype.hasOwnProperty.call(OUTER_DOOR_LABELS, id);
+}

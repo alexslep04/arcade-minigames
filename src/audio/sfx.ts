@@ -1,3 +1,5 @@
+import { TUNE_NOTES, TUNE_VOICES, notesBetween, type TuneNote } from './jukeboxTune';
+
 interface ToneSpec {
   type: OscillatorType;
   startFreq: number;
@@ -29,8 +31,20 @@ interface ClawMotorVoice {
 interface JukeboxNote {
   osc: OscillatorNode;
   gain: GainNode;
+  /** The score's start, which tells the note from every other of its pitch. */
+  scoreAt: number;
+  hz: number;
   startsAt: number;
   endsAt: number;
+}
+
+/** What every jukebox note plays through, and the loudness glide it is on. */
+interface JukeboxOutput {
+  filter: BiquadFilterNode;
+  gain: GainNode;
+  from: number;
+  to: number;
+  glideAt: number;
 }
 
 const DEFAULT_VOLUME = 0.5;
@@ -51,22 +65,36 @@ const ALARM_GAIN = 0.12;
 /** Fade at each end of the siren, and when it is cut short, so it does not click. */
 const ALARM_RAMP_S = 0.025;
 
-/** Peak gain of a jukebox note at full volume. */
+/** Gain of the whole jukebox tune at full volume. */
 export const JUKEBOX_MAX_GAIN = 0.03;
-export const JUKEBOX_AUDIBLE_RANGE_M = 12;
+export const JUKEBOX_AUDIBLE_RANGE_M = 20;
 export const JUKEBOX_FULL_VOLUME_RANGE_M = 2;
-const JUKEBOX_NOTE_S = 0.25;
 const JUKEBOX_LOOKAHEAD_S = 0.4;
-const JUKEBOX_ATTACK_S = 0.02;
-/** Fade of a note cut short, so it does not click. */
-const JUKEBOX_CUT_S = 0.025;
-/** One bar of C, then one of A minor seventh: C4 E4 G4 C5, A4 G4 E4 G4. */
-const JUKEBOX_TUNE_HZ = [261.63, 329.63, 392, 523.25, 440, 392, 329.63, 392] as const;
+/** How long the tune takes to reach a new loudness, or silence. */
+const JUKEBOX_GLIDE_S = 0.3;
+/** Too close to the end of a fade to call its notes back in time. */
+const JUKEBOX_FADE_END_S = 0.05;
+/** Takes the edge off the waves. */
+const JUKEBOX_LOWPASS_HZ = 1200;
+const LONGEST_TUNE_NOTE_S = Math.max(...TUNE_NOTES.map((note) => note.lengthS));
 
-/** The jukebox's volume in [0, 1] at `distanceM`: full close by, fading to nothing across the lounge. */
+/** The jukebox's volume in [0, 1] at `distanceM`: full close by, fading so slowly that six are heard nearly all around the building. */
 export function jukeboxVolume(distanceM: number): number {
   const volume = (JUKEBOX_AUDIBLE_RANGE_M - distanceM) / (JUKEBOX_AUDIBLE_RANGE_M - JUKEBOX_FULL_VOLUME_RANGE_M);
   return Math.min(1, Math.max(0, volume));
+}
+
+/**
+ * Fades the tune out as `page` is hidden: no frame runs there to end its long
+ * notes. The next frame after it shows again brings the tune back by the clock.
+ * Lasts as long as the page, as the game's sound does.
+ */
+export function silenceJukeboxWhenHidden(
+  sound: Pick<SoundManager, 'updateJukebox'>, page: Pick<Document, 'hidden' | 'addEventListener'>,
+): void {
+  page.addEventListener('visibilitychange', () => {
+    if (page.hidden) sound.updateJukebox(0);
+  });
 }
 
 /**
@@ -86,9 +114,9 @@ export class SoundManager {
   private alarm: { osc: OscillatorNode; gain: GainNode; silentAt: number } | null = null;
   /** Jukebox notes that are sounding or still to come. */
   private jukeboxNotes: JukeboxNote[] = [];
-  /** When the next jukebox note is due on the audio clock, and its place in the tune. */
-  private jukeboxNextAt = 0;
-  private jukeboxStep = 0;
+  private jukeboxOutput: JukeboxOutput | null = null;
+  /** When the last fade to silence is over on the audio clock; null while the tune plays. */
+  private jukeboxSilentAt: number | null = null;
 
   /**
    * Lazily initializes the AudioContext and resumes it if suspended.
@@ -508,8 +536,9 @@ export class SoundManager {
   }
 
   /**
-   * Keeps the jukebox playing at `volume01`; call every frame. Notes are
-   * scheduled a little ahead of the audio clock, and 0 silences those too.
+   * Keeps the jukeboxes' tune playing at `volume01`; call every frame. Notes are
+   * scheduled a little ahead of the audio clock, which alone sets the tune's
+   * place, and 0 silences those too.
    */
   updateJukebox(volume01: number): void {
     if (!this.ctx || !this.masterGain) return;
@@ -519,53 +548,95 @@ export class SoundManager {
       return;
     }
     this.jukeboxNotes = this.jukeboxNotes.filter((note) => note.endsAt > now);
-    // After a silence or a stalled frame loop, pick up now instead of catching up.
-    this.jukeboxNextAt = Math.max(this.jukeboxNextAt, now);
-    const peak = JUKEBOX_MAX_GAIN * Math.min(1, volume01);
-    while (this.jukeboxNextAt < now + JUKEBOX_LOOKAHEAD_S) {
-      this.scheduleJukeboxNote(this.ctx, this.masterGain, peak);
+    if (this.jukeboxSilentAt !== null) {
+      const left = this.jukeboxSilentAt - now;
+      if (left > 0 && left < JUKEBOX_FADE_END_S) return;
+      // Heard again mid-fade: its notes play on. After it, they are gone.
+      if (left > 0) for (const { osc, endsAt } of this.jukeboxNotes) osc.stop(endsAt);
+      else this.jukeboxNotes = [];
+      this.jukeboxSilentAt = null;
+    }
+    this.jukeboxOutput ??= this.createJukeboxOutput(this.ctx, this.masterGain);
+    this.glideJukebox(this.jukeboxOutput, JUKEBOX_MAX_GAIN * Math.min(1, volume01), now);
+    // Looks back as far as a note can last, for those under way after a silence or a stalled frame loop.
+    for (const note of notesBetween(now - LONGEST_TUNE_NOTE_S, now + JUKEBOX_LOOKAHEAD_S)) {
+      const playing = this.jukeboxNotes.some(({ scoreAt, hz }) => scoreAt === note.startsAtS && hz === note.hz);
+      if (!playing) this.scheduleJukeboxNote(this.ctx, this.jukeboxOutput, note, now);
     }
   }
 
-  private scheduleJukeboxNote(ctx: AudioContext, master: GainNode, peak: number): void {
-    const startsAt = this.jukeboxNextAt;
-    const endsAt = startsAt + JUKEBOX_NOTE_S;
+  private createJukeboxOutput(ctx: AudioContext, master: GainNode): JukeboxOutput {
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = JUKEBOX_LOWPASS_HZ;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    filter.connect(gain);
+    gain.connect(master);
+    return { filter, gain, from: 0, to: 0, glideAt: 0 };
+  }
+
+  /** Moves the tune's loudness to `to` from wherever the last glide has got to. */
+  private glideJukebox(output: JukeboxOutput, to: number, now: number): void {
+    if (output.to === to) return;
+    const part = Math.min(1, (now - output.glideAt) / JUKEBOX_GLIDE_S);
+    output.from += (output.to - output.from) * part;
+    output.to = to;
+    output.glideAt = now;
+    const { gain } = output.gain;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(output.from, now);
+    gain.linearRampToValueAtTime(to, now + JUKEBOX_GLIDE_S);
+  }
+
+  /** A chord note already under way joins late and softly; a melody note is let go. */
+  private scheduleJukeboxNote(
+    ctx: AudioContext, output: JukeboxOutput, note: TuneNote & { startsAtS: number }, now: number,
+  ): void {
+    const { wave, attackS, releaseS, sustain } = TUNE_VOICES[note.voice];
+    const late = note.startsAtS < now;
+    const startsAt = late ? now : note.startsAtS;
+    const peakAt = startsAt + attackS;
+    const endsAt = note.startsAtS + note.lengthS;
+    const releaseAt = endsAt - releaseS;
+    if (late && (note.voice === 'melody' || peakAt >= releaseAt)) return;
+    const faded = (peakAt - note.startsAtS - attackS) / (releaseAt - note.startsAtS - attackS);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(JUKEBOX_TUNE_HZ[this.jukeboxStep], startsAt);
+    osc.type = wave;
+    osc.frequency.setValueAtTime(note.hz, startsAt);
     gain.gain.value = 0; // A new gain is at 1 until its first event.
     gain.gain.setValueAtTime(0, startsAt);
-    gain.gain.linearRampToValueAtTime(peak, startsAt + JUKEBOX_ATTACK_S);
-    gain.gain.exponentialRampToValueAtTime(peak * 0.01, endsAt);
+    gain.gain.linearRampToValueAtTime(note.level * (1 - (1 - sustain) * faded), peakAt);
+    gain.gain.linearRampToValueAtTime(note.level * sustain, releaseAt);
+    gain.gain.linearRampToValueAtTime(0, endsAt);
     osc.connect(gain);
-    gain.connect(master);
-    osc.onended = () => gain.disconnect();
+    gain.connect(output.filter);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
     osc.start(startsAt);
     osc.stop(endsAt);
-    this.jukeboxNotes.push({ osc, gain, startsAt, endsAt });
-    this.jukeboxNextAt = endsAt;
-    this.jukeboxStep = (this.jukeboxStep + 1) % JUKEBOX_TUNE_HZ.length;
+    this.jukeboxNotes.push({ osc, gain, scoreAt: note.startsAtS, hz: note.hz, startsAt, endsAt });
   }
 
-  /** Fades the sounding note and drops the ones still to come. */
+  /** Fades the tune out, ends its sounding notes there and drops the ones still to come. */
   private silenceJukebox(now: number): void {
-    for (const { osc, gain, startsAt, endsAt } of this.jukeboxNotes) {
-      if (endsAt <= now) continue;
+    if (!this.jukeboxOutput || this.jukeboxSilentAt !== null) return;
+    const silentAt = now + JUKEBOX_GLIDE_S;
+    this.glideJukebox(this.jukeboxOutput, 0, now);
+    this.jukeboxSilentAt = silentAt;
+    this.jukeboxNotes = this.jukeboxNotes.filter(({ osc, gain, startsAt, endsAt }) => {
+      if (endsAt <= now) return false;
       if (startsAt > now) {
-        // Unheard so far: a fade would only let it start.
         osc.stop(now);
         gain.disconnect();
-        continue;
+        return false;
       }
-      const silentAt = now + JUKEBOX_CUT_S;
-      gain.gain.cancelScheduledValues(now);
-      gain.gain.setValueAtTime(gain.gain.value, now);
-      gain.gain.linearRampToValueAtTime(0, silentAt);
-      osc.stop(silentAt);
-    }
-    this.jukeboxNotes = [];
-    this.jukeboxNextAt = 0;
+      osc.stop(Math.min(endsAt, silentAt));
+      return true;
+    });
   }
 
   private ensureContext(): { ctx: AudioContext; master: GainNode } | null {

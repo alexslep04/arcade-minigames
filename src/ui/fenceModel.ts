@@ -6,6 +6,7 @@ import {
 import { isKeyValid } from '../sim/contraband';
 import { OVERRIDE_CARD_LABEL } from '../sim/equipment';
 import { counterfeitRefusal, fenceRefusal, fenceStock } from '../sim/fence';
+import { tipOffers, tipsBoughtOrder, unknownTips, type Tip } from '../sim/tips';
 import type { Action, DisguiseId, GameState, PlayerId } from '../sim/types';
 import { disguiseCarryRefusal, DISGUISES } from '../sim/wardrobe';
 import { plushieRow, radioRow, securityKeyLabel, walletLabel } from './inventoryModel';
@@ -33,9 +34,15 @@ export interface FenceView {
   line: string;
   sell: FenceDeal[];
   buy: FenceDeal[];
+  /** The tips for sale, by title. */
+  tips: FenceDeal[];
+  /** The tips bought this run, to read again: the latest first, next to where it was bought. */
+  boughtTips: Pick<Tip, 'id' | 'title' | 'text'>[];
   /** What Dez says when he wants nothing you carry, or has no disguise left for you. */
   sellNote: string | null;
   buyNote: string | null;
+  /** Why there is no tip for sale, or null while there is one. */
+  tipsNote: string | null;
 }
 
 /** One per shift, in turn. */
@@ -99,6 +106,13 @@ export function buildFenceView(state: GameState, playerId: PlayerId, guardSees: 
     ));
   }
 
+  const tips = tipOffers(state, playerId).map(({ id, title, priceCents }) => deal(
+    `tip_${id}`, title, priceCents, { type: 'FENCE_BUY', item: { kind: 'tip', tipId: id } }, affordable(priceCents),
+  ));
+  let tipsNote: string | null = null;
+  if (unknownTips(state, playerId).length === 0) tipsNote = 'You know everything I know.';
+  else if (tips.length === 0) tipsNote = "That's enough talk for today.";
+
   const ownsAll = (Object.keys(DISGUISES) as DisguiseId[]).every((id) => wardrobe.unlocked.includes(id));
   let buyNote: string | null = null;
   if (ownsAll) buyNote = 'You own every outfit I can get.';
@@ -109,7 +123,10 @@ export function buildFenceView(state: GameState, playerId: PlayerId, guardSees: 
     line: GREETINGS[(state.shift - 1) % GREETINGS.length],
     sell,
     buy,
+    tips,
+    boughtTips: tipsBoughtOrder(state, playerId).map(({ id, title, text }) => ({ id, title, text })).reverse(),
     sellNote: sell.length === 0 ? 'Nothing I want. Come back with something.' : null,
     buyNote,
+    tipsNote,
   };
 }

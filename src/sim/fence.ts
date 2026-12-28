@@ -17,6 +17,7 @@ import {
 import { isKeyValid } from './contraband';
 import { awardCash } from './jobs';
 import { between, draw } from './scavenge';
+import { giveTip, tipOffers } from './tips';
 import { disguiseCarryRefusal, DISGUISES } from './wardrobe';
 import type { Action, DisguiseId, GameState, PlayerId, PlayerState, Rng } from './types';
 
@@ -139,6 +140,11 @@ function buy(
       { ...state, fence: { ...state.fence, counterfeitsSold: state.fence.counterfeitsSold + batch.count } },
       { ...paid, pockets: { ...pockets, counterfeits: pockets.counterfeits + batch.count } },
     );
+  }
+  if (item.kind === 'tip') {
+    const tip = tipOffers(state, player.id).find(({ id }) => id === item.tipId);
+    const paid = tip && charge(player, tip.priceCents);
+    return tip && paid ? giveTip(state, paid, tip.id) : state;
   }
   // Hands full of disguises: one goes in the locker first.
   if (disguiseCarryRefusal(player) !== null) return state;

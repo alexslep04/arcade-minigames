@@ -98,6 +98,7 @@ import {
   isInEmployeeRestroom,
 } from './employeeRestroom';
 import { EMPLOYEE_ROOM_BOUNDS, buildEmployeeRoom, hangEmployeeRoomTv } from './employeeRoom';
+import { buildJukeboxes, type Jukeboxes } from './jukeboxes';
 import { LOST_AND_FOUND_BIN, buildLostAndFound } from './lostAndFound';
 import type { HingedDoor } from './hingedDoor';
 import {
@@ -118,6 +119,7 @@ import {
 } from './securityRoom';
 import { SECURITY_CAMERAS, SecurityCameras, SecurityMonitors } from './securityCameras';
 import {
+  TOKEN_TAP_BAR_LAYOUT,
   TOKEN_TAP_LOUNGE_SEATS,
   barStoolSeatSpots,
   buildTokenTapLounge,
@@ -136,6 +138,8 @@ import {
 } from './vaultLayout';
 import { buildVendingMachines, type VendingMachines } from './vendingMachines';
 import type { SeatAnchor } from './seatedTable';
+import { BAR_BOOTHS, SEAT_FURNITURE, SOUTH_BOOTHS, WAITING_BENCHES, type PlayerSeat } from './playerSeats';
+import { SeatGlide } from './seating';
 import {
   DEFAULT_KEY_BINDINGS,
   normalizeCode,
@@ -161,7 +165,7 @@ import {
   type AnnexId,
 } from './stallLayout';
 
-export { STALL_ZS };
+export { STALL_ZS, TOKEN_TAP_BAR_LAYOUT };
 
 /**
  * Builds the symmetric, collision-free navigable waypoint graph covering the
@@ -612,33 +616,6 @@ export const SOUTH_HALL_SPINE = { x: -5.5, z: 15.08, w: 5.2, d: 0.14 } as const;
 /** The Prize Counter kiosk in the lobby's West corner, back to the divider, facing the lobby. */
 export const PRIZE_COUNTER_PLACEMENT = { x: -13.6, z: -13.8, rotY: Math.PI } as const;
 
-/**
- * The Token Tap bar: one seamless U-shaped counter open to the West back-bar
- * wall (front run at x ∈ [-27.76, -27.04] plus north/south returns reaching
- * back to x = -30.8). Top surfaces overhang the patron faces by `topOverhang`.
- */
-export const TOKEN_TAP_BAR_LAYOUT = {
-  counterX: -27.4,
-  counterHalfX: 0.36,
-  counterZ: 12.0,
-  counterHalfZ: 2.6,
-  frontMinZ: 10.12,
-  frontMaxZ: 13.88,
-  returnMinX: -30.8,
-  returnDepth: 0.72,
-  northReturnZ: [9.40, 10.12] as const,
-  southReturnZ: [13.88, 14.60] as const,
-  topOverhang: 0.08,
-  topY: 1.0,
-  topThickness: 0.08,
-  bartenderX: -28.25,
-  bartenderHalfX: 0.35,
-  bartenderZ: 12.0,
-  stoolX: -26.3,
-  stoolHalfExtent: 0.24,
-  stoolZPositions: [9.8, 11.0, 13.0, 14.2] as const,
-} as const;
-
 export const ROOM_WIDTH = 62;
 export const ROOM_DEPTH = 46;
 export const ROOM_HEIGHT = 5.0;
@@ -1064,6 +1041,7 @@ interface PopulateResult {
   /** Spec 4.8: the 4 bar stools then the 4 lounge couch seats. */
   barSeatSpots: CasinoSeatSpot[];
   lounge: TokenTapLounge;
+  jukeboxes: Jukeboxes;
   vendingMachines: VendingMachines;
   jobBoardFace: JobBoardFace;
   toolSpots: ToolSpotItems;
@@ -1119,6 +1097,7 @@ export class ArcadeWorld {
   private readonly casinoSeatSpots: CasinoSeatSpot[];
   private readonly barSeatSpots: CasinoSeatSpot[];
   private readonly lounge: TokenTapLounge;
+  private readonly jukeboxes: Jukeboxes;
   private readonly vendingMachines: VendingMachines;
   private readonly jobBoardFace: JobBoardFace;
   private readonly toolSpots: ToolSpotItems;
@@ -1134,6 +1113,8 @@ export class ArcadeWorld {
   private inputEnabled = false;
   private cameraOverride = false;
   private movementHeld = false;
+  /** V6: his view's way down to the seat he is in, there until he gets up. Null on his feet. */
+  private sitting: SeatGlide | null = null;
   /** Held, he has come down on what is under him. */
   private heldLanded = false;
   private readonly keys = new Set<string>();
@@ -1207,6 +1188,7 @@ export class ArcadeWorld {
     this.casinoSeatSpots = populated.casinoSeatSpots;
     this.barSeatSpots = populated.barSeatSpots;
     this.lounge = populated.lounge;
+    this.jukeboxes = populated.jukeboxes;
     this.vendingMachines = populated.vendingMachines;
     this.jobBoardFace = populated.jobBoardFace;
     this.toolSpots = populated.toolSpots;
@@ -2964,14 +2946,11 @@ export class ArcadeWorld {
     const vendingMachines = await buildVendingMachines(scene, physics, interactables, assets);
 
     // 2 Waiting Benches (North Grand Lobby East & West Wing)
-    const benchPlacements: Array<{ x: number; z: number; rotY: number }> = [
-      { x: 8.0, z: -21.8, rotY: 0 },
-      { x: -23.0, z: 0.8, rotY: Math.PI },
-    ];
-    for (const bp of benchPlacements) {
+    for (const [i, bp] of WAITING_BENCHES.entries()) {
       const bench = await assets.instantiate('arcade_bench');
+      bench.name = `waiting_bench_${i}`;
       bench.position.set(bp.x, 0, bp.z);
-      bench.rotation.y = bp.rotY;
+      bench.rotation.y = bp.yaw;
       scene.add(bench);
       interactables.registerOccluder(bench);
       physics.addStaticBox(bp.x, 0.42, bp.z, 1.02, 0.42, 0.34);
@@ -2996,8 +2975,9 @@ export class ArcadeWorld {
       roughness: 0.35,
       metalness: 0.25,
     });
-    for (const bx of [-9.5, 7.5]) {
+    for (const [i, { x: bx, z: bz }] of SOUTH_BOOTHS.entries()) {
       const booth = new THREE.Group();
+      booth.name = `south_booth_${i}`;
       const seat = new THREE.Mesh(
         new THREE.BoxGeometry(2.6, 0.46, 0.78),
         boothCushionMat,
@@ -3019,10 +2999,10 @@ export class ArcadeWorld {
       );
       tableLeg.position.set(0, 0.37, -0.35);
       booth.add(seat, back, tableTop, tableLeg);
-      booth.position.set(bx, 0, 21.4);
+      booth.position.set(bx, 0, bz);
       scene.add(booth);
       interactables.registerOccluder(booth);
-      physics.addStaticBox(bx, 0.58, 21.4, 1.32, 0.58, 0.95);
+      physics.addStaticBox(bx, 0.58, bz, 1.32, 0.58, 0.95);
     }
 
     // 4 Trophy / Prize Display Cases (South-East Lounge wall + East Lobby wall)
@@ -3165,8 +3145,9 @@ export class ArcadeWorld {
     interactables.register('bartender', bartenderNpc);
 
     // 4 Bar Stools in front of the counter (1.52m center walk-up gap >= 1.2m)
-    for (const sz of TOKEN_TAP_BAR_LAYOUT.stoolZPositions) {
+    for (const [i, sz] of TOKEN_TAP_BAR_LAYOUT.stoolZPositions.entries()) {
       const stool = await assets.instantiate('bar_stool');
+      stool.name = `bar_stool_${i}`;
       stool.position.set(TOKEN_TAP_BAR_LAYOUT.stoolX, 0, sz);
       scene.add(stool);
       physics.addStaticBox(
@@ -3182,6 +3163,7 @@ export class ArcadeWorld {
     // Spec 4.8/4.10: the lounge North of the counter; bar visits take a stool or a couch seat.
     const lounge = buildTokenTapLounge(scene, physics, interactables);
     hangEmployeeRoomTv(scene, lounge.tv.screenMaterial);
+    const jukeboxes = buildJukeboxes(scene, physics, interactables);
     const barSeatSpots = [
       ...barStoolSeatSpots(TOKEN_TAP_BAR_LAYOUT.stoolX, TOKEN_TAP_BAR_LAYOUT.stoolZPositions),
       ...TOKEN_TAP_LOUNGE_SEATS.map((spot) => ({ ...spot, approach: { ...spot.approach }, entry: { ...spot.entry } })),
@@ -3203,8 +3185,9 @@ export class ArcadeWorld {
       roughness: 0.65,
       metalness: 0.08,
     });
-    for (const tx of [-27.0, -22.5, -18.0]) {
+    for (const [i, { x: tx, z: tz }] of BAR_BOOTHS.entries()) {
       const boothTable = new THREE.Group();
+      boothTable.name = `bar_booth_${i}`;
       const ped = new THREE.Mesh(
         new THREE.CylinderGeometry(0.08, 0.24, 0.78, 12),
         barTablePedestalMat,
@@ -3226,10 +3209,10 @@ export class ArcadeWorld {
       );
       benchBack.position.set(0, 0.525, 1.12);
       boothTable.add(ped, top, benchSeat, benchBack);
-      boothTable.position.set(tx, 0, 20.6);
+      boothTable.position.set(tx, 0, tz);
       scene.add(boothTable);
       interactables.registerOccluder(boothTable);
-      physics.addStaticBox(tx, 0.52, 20.85, 0.85, 0.52, 0.82);
+      physics.addStaticBox(tx, 0.52, tz + 0.25, 0.85, 0.52, 0.82);
     }
     addFenceNpc(scene, physics, interactables);
 
@@ -3460,6 +3443,9 @@ export class ArcadeWorld {
       casinoSeatSpots.push(createCasinoSeatSpot(`plinko_${index}`, 'stand', CASINO_PLINKO_STAND_X, z, -Math.PI / 2));
     }
 
+    // V6: the seats the player can take, on the furniture built above.
+    for (const { name, seats } of SEAT_FURNITURE) interactables.registerSeats(scene.getObjectByName(name)!, seats);
+
     return {
       liveScreenTargets,
       machineSlots,
@@ -3485,6 +3471,7 @@ export class ArcadeWorld {
       casinoSeatSpots,
       barSeatSpots,
       lounge,
+      jukeboxes,
       vendingMachines,
       jobBoardFace,
       toolSpots,
@@ -3548,9 +3535,9 @@ export class ArcadeWorld {
     this.vendingMachines.setSoldOut(soldOut);
   }
 
-  /** The jukebox's broken look; mended in an outage, it lights up when the power returns. Cheap to call every frame. */
+  /** The Token Tap jukebox's broken look; mended in an outage, it lights up when the power returns. Cheap to call every frame. */
   setJukeboxBroken(broken: boolean, powerOut = false): void {
-    this.lounge.setJukeboxBroken(broken, powerOut);
+    this.jukeboxes.setTokenTapBroken(broken, powerOut);
   }
 
   /** Shows the searchable hiding spots and animates the glints near the camera; call every frame. */
@@ -3732,6 +3719,7 @@ export class ArcadeWorld {
   }
 
   setPlayerPose(position: THREE.Vector3, yaw: number, pitch = 0): void {
+    this.sitting = null;
     this.physics.setPlayerPosition(position.x, position.y, position.z);
     this.forgetPlayerMove();
     this.verticalVelocity = 0;
@@ -3747,6 +3735,32 @@ export class ArcadeWorld {
       );
       this.applyCameraOrientation();
     }
+  }
+
+  /** V6: into a seat, his view gliding down to it and round to the way it faces. He can still look about. */
+  sitPlayer(seat: PlayerSeat): void {
+    const { x, y, z } = this.camera.position;
+    const turn = THREE.MathUtils.euclideanModulo(seat.yaw + Math.PI - this.yaw + Math.PI, 2 * Math.PI) - Math.PI;
+    this.sitting = new SeatGlide({ x, y, z }, { x: seat.x, y: seat.eyeY, z: seat.z }, { yaw: turn, pitch: -this.pitch });
+    this.physics.setPlayerPosition(seat.x, 0, seat.z);
+    this.forgetPlayerMove();
+    this.verticalVelocity = 0;
+    this.grounded = true;
+  }
+
+  /** V6: out of his seat and on his feet at `at`, looking the way he looked. Off the floor, he falls to it. */
+  standPlayer(at: { x: number; y: number; z: number }): void {
+    this.setPlayerPose(new THREE.Vector3(at.x, at.y, at.z), this.yaw, this.pitch);
+    this.grounded = at.y <= 0.001;
+  }
+
+  private stepGlide(dt: number): void {
+    const step = this.sitting?.step(dt);
+    if (!step) return;
+    this.camera.position.set(step.x, step.y, step.z);
+    this.yaw += step.yaw;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + step.pitch, -MAX_PITCH_RAD, MAX_PITCH_RAD);
+    this.applyCameraOrientation();
   }
 
   setCameraOverride(active: boolean): void {
@@ -4245,6 +4259,7 @@ export class ArcadeWorld {
   }
 
   resetPlayerPosition(): void {
+    this.sitting = null;
     this.physics.setPlayerPosition(SPAWN_POS.x, SPAWN_POS.y, SPAWN_POS.z);
     this.forgetPlayerMove();
     this.verticalVelocity = 0;
@@ -4275,7 +4290,8 @@ export class ArcadeWorld {
     if (!options?.paused) {
       this.playerHeadingAge += clampedDt;
       if (this.playerHeadingAge >= PLAYER_HEADING_SECONDS - 1e-9) this.playerHeading = null;
-      if (this.inputEnabled && !this.cameraOverride) {
+      if (this.sitting) this.stepGlide(clampedDt);
+      if (this.inputEnabled && !this.cameraOverride && !this.sitting) {
         this.updateMovement(clampedDt, options?.espressoActive, options?.stamina);
       } else {
         stepSprintStamina(
@@ -4308,7 +4324,7 @@ export class ArcadeWorld {
     updateLiveScreenTextures();
     this.quotaBoard.update(state);
 
-    if (this.cameraOverride) {
+    if (this.cameraOverride || this.sitting) {
       return null;
     }
 
@@ -4354,6 +4370,7 @@ export class ArcadeWorld {
     this.scavengeProps.dispose();
     this.jobBoardFace.dispose();
     this.lounge.dispose();
+    this.jukeboxes.dispose();
     this.vendingMachines.dispose();
     this.casinoFurnishing.dispose();
     this.staffWing.dispose();

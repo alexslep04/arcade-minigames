@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { OUTER_DOOR_LABELS, isOuterDoorId, type OuterDoorId } from './outerDoors';
 import { cabinetPromptSuffix } from './recordDisplay';
+import type { PlayerSeat, PlayerSeatId, SeatState } from './playerSeats';
 import {
   ALL_MACHINE_IDS,
   CLAW_MACHINE_TICKET_COST,
@@ -37,6 +39,7 @@ import { stockroomRefusal } from '../sim/staffWing';
 import { isVendingSoldOut } from '../sim/vending';
 import { jammedClawPrompt } from '../stealthFlow';
 import { SOAP_DISPENSERS, TOILET_SPOTS, TRASH_BINS, type VendingId } from './jobSpots';
+import { isJukeboxId, type JukeboxId } from './jukeboxes';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import { parseVendingId } from './vendingMachines';
 import type {
@@ -91,12 +94,6 @@ export type WingPropId = 'office_safe' | 'office_desk_drawer' | 'stockroom_ticke
 /** The electrical room's two panels: the arcade's power, and the cameras' wires. */
 export type ElectricalPanelId = 'electrical_main_panel' | 'electrical_camera_panel';
 
-/** Doors into a side room: the restrooms, the staff rooms, and the staff wing with the three rooms off it, and the vault. */
-export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'casino_restroom_door' | 'closet_door' |
-  'employee_door' | 'employee_restroom_door' | 'security_door' |
-  'staff_wing_door' | 'stockroom_door' | 'office_door' | 'electrical_door' |
-  'vault_lobby_door' | 'vault_door';
-
 export type DoorInteractableId =
   | OuterDoorId
   | `south_stall_door_${0 | 1 | 2 | 3 | 4}`
@@ -114,6 +111,8 @@ export type RouletteDirectId =
   | 'roulette_wheel_spin'
   | 'roulette_clear_bets'
   | RouletteBetInteractableId;
+
+export { isOuterDoorId, type OuterDoorId } from './outerDoors';
 
 export type DiceBetInteractableId =
   | 'dice_bet_under_7'
@@ -157,16 +156,18 @@ export type InteractableId =
   | SoapDispenserId
   | ToiletId
   | 'employee_locker'
+  | 'guidebook'
   | 'maintenance_fridge'
   | 'soap_shelf'
   | 'garbage_disposal'
   | VendingId
-  | 'jukebox'
+  | JukeboxId
   | WingPropId
   | ElectricalPanelId
   | 'vault_keypad'
   | 'vault_dials'
   | 'front_entrance'
+  | PlayerSeatId
   | ToolSpotId;
 
 export interface InteractableHit {
@@ -199,6 +200,8 @@ export interface InteractableContext {
    * Shown as Seat Taken and not actionable. Felt bet ids are never in it.
    */
   takenSeats?: ReadonlySet<string>;
+  /** V6: whether the player can take a seat from where he stands. Null shows nothing. */
+  playerSeatState?: (id: PlayerSeatId) => SeatState | null;
   /** V3C2, V4E: the keycard doors that open to the player; any other reads locked while it is shut. */
   unlockedKeycardDoors?: ReadonlySet<KeycardDoorId>;
   /** V5D: the player is in the vault, whose door always opens from there. */
@@ -346,32 +349,12 @@ export function isDoorInteractableId(
   return isOuterDoorId(id) || /^((south_)?stall_door_[0-4]|casino_stall_door_[0-2]|employee_stall_door)$/.test(id);
 }
 
-const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
-  restroom_door: 'Restroom Door',
-  south_restroom_door: 'Restroom Door',
-  casino_restroom_door: 'Restroom Door',
-  closet_door: 'Maintenance Door',
-  employee_door: 'Break Room Door',
-  employee_restroom_door: 'Bathroom Door',
-  security_door: 'Security Door',
-  staff_wing_door: 'Staff Only',
-  stockroom_door: 'Stockroom',
-  office_door: "Manager's Office",
-  electrical_door: 'Electrical Room',
-  vault_lobby_door: 'Vault Lobby',
-  vault_door: 'Vault Door',
-};
-
 /** A shut keycard door the player may not open: its prompt, and the toast when E is pressed. */
 export const KEYCARD_DOOR_LOCKED_PROMPT = 'Staff only — keycard required';
 
 /** The shut vault door seen from the lobby: its prompt, and the toast when E is pressed. */
 export function vaultDoorLockedPrompt(state: GameState, playerId: string): string {
   return vaultKeypadRefusal(state, playerId) ?? 'Locked — use the keypad';
-}
-
-export function isOuterDoorId(id: string): id is OuterDoorId {
-  return Object.prototype.hasOwnProperty.call(OUTER_DOOR_LABELS, id);
 }
 
 export function isBlackjackSeatId(id: InteractableId): id is BlackjackSeatId {
@@ -616,6 +599,24 @@ function findInteractableId(
   return null;
 }
 
+/** The seats on the furniture an object belongs to. */
+function findSeats(object: THREE.Object3D): readonly PlayerSeat[] | null {
+  for (let current: THREE.Object3D | null = object; current; current = current.parent) {
+    const seats = current.userData.playerSeats as readonly PlayerSeat[] | undefined;
+    if (seats) return seats;
+  }
+  return null;
+}
+
+/** V6: the prompt of the seat nearest where the player aims. */
+function seatHit(seats: readonly PlayerSeat[], at: THREE.Vector3, context?: InteractableContext): InteractableHit | null {
+  const off = ({ x, z }: PlayerSeat) => Math.hypot(x - at.x, z - at.z);
+  const { id } = seats.reduce((best, seat) => (off(seat) < off(best) ? seat : best));
+  const state = context?.playerSeatState ? context.playerSeatState(id) : 'free';
+  if (state === null) return null;
+  return state === 'free' ? { id, prompt: '[E] Sit', actionable: true } : { id, prompt: 'Taken', actionable: false };
+}
+
 export class InteractableManager {
   private readonly raycaster = new THREE.Raycaster();
   private readonly objects = new Map<InteractableId, THREE.Object3D>();
@@ -624,6 +625,8 @@ export class InteractableManager {
     MachineId
   >();
   private readonly occluders = new Set<THREE.Object3D>();
+  /** Seats that are no occluders. */
+  private readonly looseSeats = new Set<THREE.Object3D>();
   private readonly staticBounds = new WeakMap<THREE.Object3D, THREE.Box3>();
   private readonly doorTransforms = new WeakMap<THREE.Object3D, THREE.Matrix4>();
   /** Registered door pivots, and each pivot's subtree, for passDoor skips. */
@@ -779,6 +782,15 @@ export class InteractableManager {
     this.occluders.add(object);
   }
 
+  /**
+   * V6: furniture the player can sit on. A solid piece hides what is behind it, as it
+   * did. Anything else, a stool or a chair, comes after whatever is behind it with a prompt.
+   */
+  registerSeats(object: THREE.Object3D, seats: readonly PlayerSeat[]): void {
+    object.userData.playerSeats = seats;
+    if (!this.occluders.has(object)) this.looseSeats.add(object);
+  }
+
   unregisterOccluder(object: THREE.Object3D): void {
     this.occluders.delete(object);
   }
@@ -799,8 +811,8 @@ export class InteractableManager {
     }
 
     const rayObjects: THREE.Object3D[] =
-      this.occluders.size > 0
-        ? [...targets, ...this.occluders]
+      this.occluders.size + this.looseSeats.size > 0
+        ? [...targets, ...this.occluders, ...this.looseSeats]
         : targets;
 
     this.raycaster.setFromCamera(CENTER_NDC, camera);
@@ -809,15 +821,28 @@ export class InteractableManager {
     // Nearest first. A wall or solid occluder blocks everything behind it; a
     // target beyond its own reach is ignored, so one further on with a longer
     // reach (the wall job board) can still win.
+    let seat: InteractableHit | null = null;
     for (const hit of hits) {
       const id = findInteractableId(hit.object);
-      if (!id) return null;
+      if (!id) {
+        const seats = findSeats(hit.object);
+        if (seats && !seat && hit.distance <= INTERACT_RANGE_METERS) seat = seatHit(seats, hit.point, context);
+        if (seats && this.isLooseSeat(hit.object)) continue;
+        return seat;
+      }
       if (hit.distance > (INTERACT_RANGE_OVERRIDES[id] ?? INTERACT_RANGE_METERS)) continue;
       // Just a wall, but to somebody with the deed in hand.
-      if (id === 'front_entrance' && !(state.phase === 'shift' && carriesDeed(state))) return null;
+      if (id === 'front_entrance' && !(state.phase === 'shift' && carriesDeed(state))) return seat;
       return this.buildHit(id, state, playerId, context);
     }
-    return null;
+    return seat;
+  }
+
+  private isLooseSeat(object: THREE.Object3D): boolean {
+    for (let current: THREE.Object3D | null = object; current; current = current.parent) {
+      if (this.looseSeats.has(current)) return true;
+    }
+    return false;
   }
 
   /** The pay-and-play half of a cabinet prompt, without the record suffix. */
@@ -904,6 +929,7 @@ export class InteractableManager {
     if (id === 'job_board') {
       return { id, prompt: '[E] Job Board', actionable: true };
     }
+    if (id === 'guidebook') return { id, prompt: '[E] Read the Guidebook', actionable: true };
 
     if (id === 'employee_locker') {
       return state.phase === 'shift'
@@ -1006,8 +1032,9 @@ export class InteractableManager {
         : { id, prompt: `${price} (Not enough cash)`, actionable: false };
     }
 
-    if (id === 'jukebox') {
-      if (state.phase !== 'shift' || openJobTargets(state, 'repair_jukebox').length === 0) {
+    if (isJukeboxId(id)) {
+      // Only the Token Tap's breaks.
+      if (id !== 'jukebox' || state.phase !== 'shift' || openJobTargets(state, 'repair_jukebox').length === 0) {
         return { id, prompt: `Jukebox — ${isPowerOut(state) ? 'Power out' : 'Now Playing'}`, actionable: false };
       }
       const staff = state.players[playerId]?.staff;

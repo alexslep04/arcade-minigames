@@ -22,6 +22,7 @@ import {
   type InteractableContext,
   type InteractableId,
 } from '../../src/world/interactables';
+import { JUKEBOX_SPOTS, type JukeboxId } from '../../src/world/jukeboxes';
 import { withCash, withTool } from '../sim/testHelpers';
 
 function cameraAtOrigin(): THREE.PerspectiveCamera {
@@ -399,7 +400,7 @@ describe('the maintenance room supplies (V4B)', () => {
 });
 
 describe('the Fizz-O-Matics and the jukebox (V4B)', () => {
-  const aim = (id: 'vending_1' | 'jukebox', state: GameState) => {
+  const aim = (id: 'vending_1' | JukeboxId, state: GameState) => {
     const mgr = new InteractableManager();
     mgr.register(id, boxAtOrigin());
     return mgr.update(cameraAtOrigin(), state, P);
@@ -442,6 +443,16 @@ describe('the Fizz-O-Matics and the jukebox (V4B)', () => {
     expect(aim(id, ready)).toEqual({ id, prompt: '[Hold F] Repair Jukebox (Job)', actionable: true });
     expect(aim(id, dispatch(ready, { type: 'JOB_COMPLETE', playerId: P, jobId: 'job_0' }))).toEqual(playing);
   });
+
+  it('the other jukeboxes play on while the Token Tap\'s is broken, and offer no key (V6)', () => {
+    expect(JUKEBOX_SPOTS).toHaveLength(6);
+    for (const { id } of JUKEBOX_SPOTS.slice(1)) {
+      const playing = { id, prompt: 'Jukebox — Now Playing', actionable: false };
+      for (const state of [shift([]), shift([['repair_jukebox', 0]]), shift([['repair_jukebox', 0]], 'jukeboxKey'), preShift(shift([]))]) {
+        expect(aim(id, state)).toEqual(playing);
+      }
+    }
+  });
 });
 
 describe('prompts in the dark (V4F)', () => {
@@ -451,6 +462,10 @@ describe('prompts in the dark (V4F)', () => {
     expect(aim(id, inTheDark(shift([])))).toEqual({ id, prompt: 'Jukebox — Power out', actionable: false });
     expect(reads(inTheDark(shift([['repair_jukebox', 0]], 'jukeboxKey')))).toBe('[Hold F] Repair Jukebox (Job)');
     expect(reads(shift([]))).toBe('Jukebox — Now Playing');
+    // The others have no job, so the dark is all they can say (V6).
+    for (const { id: other } of JUKEBOX_SPOTS.slice(1)) {
+      expect(aim(other, inTheDark(shift([['repair_jukebox', 0]], 'jukeboxKey')))).toEqual({ id: other, prompt: 'Jukebox — Power out', actionable: false });
+    }
   });
 
   const inTheDark = (state: GameState): GameState => ({ ...state, power: { ...state.power, outage: true, powerCut: true } });
