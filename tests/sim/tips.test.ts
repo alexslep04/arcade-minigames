@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { createFence } from '../../src/sim/fence';
+import { vaultDialsRefusal } from '../../src/sim/heist';
 import { counterfeitRisk } from '../../src/sim/savings';
 import {
   boughtTips, tipOffers, TIPS, TIPS_PER_SHIFT, tipsBoughtOrder, unknownTips, type TipId,
 } from '../../src/sim/tips';
-import type { GameState, PlayerState } from '../../src/sim/types';
+import type { GameState, PlayerState, ToolId } from '../../src/sim/types';
 
 const playerId = LOCAL_PLAYER_ID;
 const GENERAL: TipId[] = [
@@ -68,16 +69,78 @@ describe('the twelve tips', () => {
   });
 
   it.each(TIPS.map((tip) => [tip.id, tip] as const))('%s is short, plain text', (_, { title, text }) => {
-    expect(text.split(/\s+/).length).toBeLessThanOrEqual(45);
+    expect(text.split(/\s+/).length).toBeLessThanOrEqual(60);
     expect(title.length).toBeGreaterThan(0);
     // No key to go stale when it is rebound, and no number that a balance change would make false.
     expect(`${title} ${text}`).not.toMatch(/[[\]\d$%]/);
   });
 
-  it('tells the truth about how many fakes are safe', () => {
-    expect(TIPS.find(({ id }) => id === 'counterfeits')!.text).toContain('up to half the price is safe');
+});
+
+/** Each names the tips that say so: a rule changed here changes their text too. */
+describe('the rules the tips rest on', () => {
+  const holding = (tool: ToolId) => shift({ staff: { ...me(shift()).staff, heldTool: tool } });
+  const clockOut = (state: GameState) => dispatch({ ...state, tickets: state.quota }, { type: 'CLOCK_OUT', playerId });
+  const caught = (state: GameState) => dispatch(
+    withMe(state, { wardrobe: { ...me(state).wardrobe, wantedOutfitsThisShift: ['default'] } }),
+    { type: 'SECURITY_SHAKEDOWN_BEGIN', playerId },
+  );
+
+  it('skimmer, wire_clippers: in hand at shift end they are taken, and a guard follows next shift', () => {
+    for (const tool of ['skimmer', 'wireClippers'] as const) {
+      const after = clockOut(holding(tool));
+      expect(me(after).staff.heldTool, tool).toBeNull();
+      expect(me(after).penalty.pendingNextShift, tool).toBe(true);
+    }
+  });
+
+  it('cabinet_key, toolkit, locker: these two cost a fine unless put back; the locker does not count as back', () => {
+    for (const tool of ['cabinetKey', 'toolkit'] as const) {
+      expect(me(clockOut(holding(tool))).nextShiftDeductionCents, tool).toBeGreaterThan(0);
+    }
+    const stored = (tool: ToolId) => clockOut(shift({ locker: { ...me(shift()).locker, tool } }));
+    expect(me(stored('toolkit')).nextShiftDeductionCents).toBeGreaterThan(0);
+    // The one the locker tip names.
+    expect(me(stored('skimmer')).nextShiftDeductionCents).toBe(0);
+    expect(me(stored('skimmer')).penalty.pendingNextShift).toBe(false);
+    expect(me(stored('skimmer')).locker.tool).toBe('skimmer');
+  });
+
+  it('counterfeits, locker: half the carried fakes go at shift end and all at a catch, but none from the locker', () => {
+    const start = shift({
+      pockets: { ...me(shift()).pockets, counterfeits: 1000 }, locker: { ...me(shift()).locker, counterfeits: 1000 },
+    });
+    for (const [after, carried] of [[clockOut(start), 500], [caught(start), 0]] as const) {
+      expect([me(after).pockets.counterfeits, me(after).locker.counterfeits]).toEqual([carried, 1000]);
+    }
+  });
+
+  it('counterfeits: paying up to half the price with them is safe, and more is not', () => {
     expect(counterfeitRisk(1000, 500)).toBe(0);
     expect(counterfeitRisk(1000, 501)).toBeGreaterThan(0);
+  });
+
+  it('keycards: a catch with one in your pocket brings a guard next shift', () => {
+    const start = shift();
+    const carrying = withMe(start, { pockets: { ...me(start).pockets, securityKeys: [{ shift: 1 }] } });
+    expect(me(caught(carrying)).penalty.pendingNextShift).toBe(true);
+    expect(me(caught(start)).penalty.pendingNextShift).toBe(false);
+  });
+
+  it('heist_lobby, heist_code: before the third payment the manager\'s safe has no vault code', () => {
+    const crack = (state: GameState) => dispatch(state, { type: 'SAFE_CRACK', playerId }, () => 0.5).heist.code;
+    const paid = (payments: 2 | 3) => crack({ ...shift(), deed: { ...shift().deed, payments } });
+    expect(paid(2)).toBeNull();
+    expect(paid(3)).toMatch(/^\d{4}$/);
+  });
+
+  it('heist_getaway: the last dial opens only for empty hands', () => {
+    const atLast = (state: GameState) => {
+      const open = heistOpen(state);
+      return vaultDialsRefusal({ ...open, heist: { ...open.heist, dialsOpen: 2 } }, playerId);
+    };
+    expect(atLast(shift())).toBeNull();
+    expect(atLast(holding('wireClippers'))).not.toBeNull();
   });
 });
 

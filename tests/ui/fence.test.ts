@@ -669,6 +669,35 @@ describe('the fence window', () => {
     expect(t.doc.activeElement).toBe(t.button('Tips'));
   });
 
+  it('the list takes the keyboard on the Tips tab only, where it may have no button to take it', () => {
+    const t = open(knowing(shift(), TIPS.map(({ id }) => id)));
+    const rows = t.container.findOne((el) => el.attributes.role === 'tabpanel')! as unknown as { tabIndex: number };
+    expect(rows.tabIndex).toBe(-1);
+    t.button('Tips').click();
+    expect(t.deals()).toHaveLength(0);
+    expect(rows.tabIndex).toBe(0);
+    t.button('Buy').click();
+    expect(rows.tabIndex).toBe(-1);
+  });
+
+  it('reads a tip out once it is bought, and nothing on opening, a refusal or another tab', () => {
+    const t = open(knowing(shift(), ['skimmer']));
+    const heard = () => t.container.findOne((el) => el.classList.contains('fence-heard'))!;
+    const region = heard();
+    expect(region.attributes.role).toBe('status');
+    t.button('Tips').click();
+    t.guard(true);
+    t.guard(false);
+    expect(region.textContent).toBe('');
+    t.deals()[0].click();
+    const { title, text } = tip('wire_clippers');
+    expect(region.textContent).toBe(`${title}. ${text}`);
+    // The same element, or a screen reader hears nothing.
+    expect(heard()).toBe(region);
+    t.button('Buy').click();
+    expect(region.textContent).toBe('');
+  });
+
   it('a refusal turns the offers off and leaves what was bought to read', () => {
     const t = open(knowing(shift(), ['skimmer']));
     t.button('Tips').click();

@@ -16,75 +16,78 @@ export interface Tip {
 export const TIPS: readonly Tip[] = [
   {
     id: 'skimmer', title: 'Using the Skimmer', priceCents: 200, heist: false,
-    text: "It empties a game's coin box into your pocket. More players, more coins. It's on a shelf in the " +
-      "security room. The door needs a guard's keycard. Skim when nobody's looking. Never end the shift holding " +
-      'it, or a guard follows you next shift.',
+    text: "It empties a game's coin box into your pocket. It's on a shelf in the security room. A guard's keycard " +
+      'opens it. Seen in there, the alarm rings, keycard or not, and a guard often sits inside. Go when the ' +
+      "cameras' lamps are dark. Skim unseen. Never end the shift holding it, or a guard follows you next shift.",
   },
   {
     id: 'wire_clippers', title: 'Using the Wire Clippers', priceCents: 300, heist: false,
-    text: 'They hang in the maintenance room. Cut panels in the electrical room, behind a keycard door. One kills ' +
-      'the lights: people see less, but cameras still work. The other kills the cameras. Workers soon fix both. ' +
-      'Leave fast: a guard may come to look.',
+    text: 'They hang in the maintenance room. Use them in the electrical room, behind a keycard door. One panel ' +
+      'kills the lights, not the cameras; the other kills the cameras. A camera watches both, so cut while its ' +
+      "lamp is dark, then leave fast. Workers soon fix it. Holding them at shift end? They're taken, and a " +
+      'guard follows next shift.',
   },
   {
-    id: 'cabinet_key', title: 'The Cabinet Key and the Override Card', priceCents: 200, heist: false,
-    text: "The key hangs in the maintenance room. It opens any game's panel, so you can pull tickets out. They count " +
-      "for quota. The Override Card is for the Toolkit's tricks. I sell one a shift; there's another in the " +
-      "manager's desk. Don't get seen.",
+    id: 'cabinet_key', title: 'Cabinet Key and Override Card', priceCents: 200, heist: false,
+    text: "The key hangs in the maintenance room. It opens any game's panel, so you can pull tickets out for your " +
+      'quota. Do it where no person or camera sees you. Put the key back before the shift ends, or pay for it. ' +
+      "The Toolkit's tricks take an Override Card: I sell one a shift.",
   },
   {
     id: 'toolkit', title: "The Toolkit's other uses", priceCents: 200, heist: false,
     text: "It's in the maintenance room. Repairs are honest work. With an Override Card it does more: boost a game, " +
-      "and its next few paid plays pay extra tickets. Or wipe its record: easier to beat if you're caught. " +
-      "Don't get seen.",
+      "and its next few paid plays pay extra tickets. Or wipe its record: easier to beat if you're caught. Do " +
+      'both where no person or camera sees you. Put it back before the shift ends, or pay for it.',
   },
   {
     id: 'outfits', title: 'Changing outfits', priceCents: 300, heist: false,
-    text: 'Guards look for your clothes, not your face. Wanted? Change in any restroom: shut the stall door and let ' +
-      'nobody see you. The old outfit stays wanted. Get new ones from me, the claw or the stockroom. Seen changing? ' +
-      "The new one's wanted too.",
+    text: 'Guards look for your clothes, not your face. Wanted? Lose the guards, then change in any restroom: shut ' +
+      "the stall door and let nobody see you. Seen changing, the new one's wanted too. The old one stays " +
+      'wanted. Get new ones from me or the claw, or take one from the stockroom unseen.',
   },
   {
     id: 'pockets', title: 'Picking pockets', priceCents: 300, heist: false,
-    text: 'Come up from behind. People busy with a game are easiest. Take tickets on the arcade floor and cash in the ' +
-      'casino. Stop the marker near the middle. Miss, or let anyone see you, and your outfit is wanted. ' +
-      "It's easier in the dark.",
+    text: 'Come up from behind. People busy with a game are easiest. Take tickets on the arcade floor and cash in ' +
+      'the casino. Stop the marker near the middle. Miss, or let a person or camera see you, and your outfit is ' +
+      "wanted. It's easier in the dark, but cameras still work.",
   },
   {
     id: 'keycards', title: "Keycards and the manager's safe", priceCents: 400, heist: false,
-    text: "Only guards carry them. Pick a guard's pocket: one try per guard each shift, and a miss means you're caught " +
-      "at once. A card opens every keycard door, but only this shift. The manager's office has a safe with cash. " +
-      'Seen inside? The alarm rings.',
+    text: "Guards carry them. Pick a guard's pocket from behind: one try each a shift, and a miss gets you caught. " +
+      "A card opens every keycard door, but only this shift. The manager's safe has cash, but seen in his " +
+      "office, the alarm rings. Go when the cameras' lamps are dark. Caught with a card, a guard follows you " +
+      'next shift.',
   },
   {
     id: 'locker', title: 'Your locker', priceCents: 200, heist: false,
-    text: "It's in the Break Room. Guards never take what's inside. Stolen cash and tickets come out clean. Cash you " +
-      "carry can get cut when the shift ends; in the locker it doesn't. But tickets in there don't count for quota, " +
-      'so carry enough.',
+    text: "It's in the Break Room. Guards never take what's inside. Stolen cash and tickets come out clean. Cash " +
+      "you carry can get cut when the shift ends; in the locker it isn't. Keep fakes and the Skimmer there too. " +
+      "Tickets in there don't count for quota, so carry enough: miss it and you lose the locker as well.",
   },
   {
     id: 'counterfeits', title: 'Counterfeit tickets', priceCents: 300, heist: false,
-    text: 'I sell them. They pay for upgrades at the Prize Counter, between shifts. Mix them with real tickets: up to ' +
-      'half the price is safe. Use more, and the clerk may keep them and send a guard after you. They never count ' +
-      'for quota.',
+    text: 'I sell them. They pay for upgrades at the Prize Counter, between shifts. Put them in your locker: half ' +
+      "of those you carry are lost at shift end, all if you're caught. Paying up to half the price with them is " +
+      'safe. Use more, and the clerk may keep them and send a guard after you. No use for quota.',
   },
   {
     id: 'heist_lobby', title: 'The heist: the lobby', priceCents: 500, heist: true,
-    text: "The deed to this place is in the casino's vault. The lobby before it needs a keycard lifted this shift. A " +
-      'camera watches inside. If camera lamps flash red, stay out, or cut the camera wires first. Caught there? The ' +
-      'vault shuts till next shift.',
+    text: "The heist opens after your third payment on this arcade. The deed is in the casino's vault. The lobby " +
+      "before it needs a keycard lifted this shift, and a camera watches it. Camera lamps flash red? Somebody's " +
+      "watching: wait. When they're dark, go in, or cut the camera wires to be sure. Caught there, the vault " +
+      'shuts till next shift.',
   },
   {
     id: 'heist_code', title: 'The heist: the code', priceCents: 500, heist: true,
-    text: "The vault's code is in the manager's safe. Use a keycard for his office, off the staff hallway. Stop the " +
-      'dial on all three numbers before time runs out. A camera watches that hallway too. The code is good for one ' +
-      'shift only.',
+    text: "Once the heist is on, the vault's code is in the manager's safe. His office needs a keycard. A camera " +
+      'watches the staff hallway: go when its lamp is dark, and let nobody see you inside. Stop the dial on ' +
+      "three numbers in time. Type the code into the keypad at the vault's door. It's good for one shift.",
   },
   {
-    id: 'heist_getaway', title: 'The heist: the dials and the way out', priceCents: 500, heist: true,
-    text: 'The safe has three dials, each faster. A mistake makes noise, and a guard may come. Open the last with empty ' +
-      'hands. Then the alarm rings, and no outfit hides you. Drink an espresso before you start, then run for the ' +
-      "front entrance. Don't stop.",
+    id: 'heist_getaway', title: 'The heist: the way out', priceCents: 500, heist: true,
+    text: 'The safe in the vault has three dials, each faster. Go in with empty hands and an espresso in you. A ' +
+      'mistake makes noise, and a guard may come. When the last dial opens, the alarm rings, every guard comes, ' +
+      'and no outfit hides you. Run out through the front entrance: caught or out of time, the deed goes back.',
   },
 ];
 

@@ -49,6 +49,9 @@ export class FenceModal {
     // Everything but the rows outlives a refresh, so its focus does too.
     const line = el('p', 'fence-line');
     line.setAttribute('role', 'status');
+    // Read out, not seen: a text just bought. It must be in place before it is filled.
+    const heard = el('div', 'fence-heard');
+    heard.setAttribute('role', 'status');
     const money = el('span', 'fence-cash');
     const rows = el('div', 'inventory-section fence-rows');
     rows.setAttribute('role', 'tabpanel');
@@ -61,6 +64,7 @@ export class FenceModal {
       button.addEventListener('click', () => {
         tab = id;
         rowGoneAt = null;
+        heard.textContent = '';
         render();
         rows.scrollTop = 0;
       });
@@ -114,6 +118,8 @@ export class FenceModal {
       buttons = new Map();
       const note = { sell: current.sellNote, buy: current.buyNote, tips: current.tipsNote }[tab];
       rows.classList.toggle('is-tips', tab === 'tips');
+      // The bought tips have no button to take focus, so the list does, to scroll by keyboard.
+      rows.tabIndex = tab === 'tips' ? 0 : -1;
       rows.replaceChildren(
         ...(note ? [el('p', 'inventory-hint', note)] : []),
         ...current[tab].map(dealRow),
@@ -129,12 +135,14 @@ export class FenceModal {
       (same && !same.disabled ? same : tabs[tab]).focus();
     };
     this.show = (next) => {
+      const [latest] = next.boughtTips;
+      if (latest && latest.id !== current.boughtTips[0]?.id) heard.textContent = `${latest.title}. ${latest.text}`;
       current = next;
       render();
     };
 
     render();
-    panel.append(el('strong', undefined, 'Dez'), line, money, tabList, rows, closeButton);
+    panel.append(el('strong', undefined, 'Dez'), line, money, tabList, rows, heard, closeButton);
     root.append(panel);
     container.append(root);
     closeButton.focus({ preventScroll: true });

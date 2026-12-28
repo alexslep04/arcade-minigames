@@ -2986,6 +2986,12 @@ body {
   box-sizing: border-box;
   overflow-y: auto;
 }
+.fence-rows.is-tips:focus-visible { outline: none; border-color: #56f4df; background: #56f4df20; }
+/* Room for a title on two lines and its reason, so that neither moves the next offer. */
+.fence-rows.is-tips .inventory-row { flex-wrap: nowrap; min-height: 56px; }
+.fence-rows.is-tips .panel-label { flex: 1; min-width: 0; }
+.fence-rows.is-tips .inventory-equip { flex: none; white-space: nowrap; }
+.fence-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .fence-tip { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid #ffffff1f; line-height: 1.4; }
 .fence-panel p { margin: 0; }
 .fence-line { text-align: center; font-style: italic; }

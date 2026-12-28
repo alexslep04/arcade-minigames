@@ -27,6 +27,7 @@ import {
   ELECTRICAL_MAIN_PANEL,
   ELECTRICAL_ROOM_BOUNDS,
   STAFF_WING_BOUNDS,
+  WING_CORRIDOR_MID_Z,
 } from '../../src/world/staffWingLayout';
 import { buildArcade } from './buildArcade';
 import { DT, HIDDEN, guardArcade } from './guardArcade';
@@ -98,6 +99,17 @@ describe('the electrical room (V4F)', () => {
     securityCameras.setLive(true);
     expect(securityCameras.sees(atPanel)).toBe(true);
     securityCameras.setLive(false);
+  });
+
+  it('tips wire_clippers, heist_lobby, heist_code: live cameras see both panels and the hallway there, dark ones nothing', () => {
+    const { securityCameras } = arcade.populated;
+    const hallway = { x: ELECTRICAL_CAMERA_PANEL.stand.x, z: WING_CORRIDOR_MID_Z };
+    for (const [i, spot] of [...PANELS.map(({ stand }) => stand), hallway].entries()) {
+      expect(securityCameras.sees(eyeAt(spot)), `dark, spot ${i}`).toBe(false);
+      securityCameras.setLive(true);
+      expect(securityCameras.sees(eyeAt(spot)), `live, spot ${i}`).toBe(true);
+      securityCameras.setLive(false);
+    }
   });
 
   it('it sees both panel stands past the door, however far open that is, and its feed shows them', () => {
