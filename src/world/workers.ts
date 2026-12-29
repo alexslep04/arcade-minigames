@@ -249,7 +249,7 @@ export class WorkerManager {
 
   /** Nobody is on duty before the first `reset`. */
   static async create(
-    scene: THREE.Scene, assets: AssetRegistry, graph: readonly WaypointXZ[], world: InteractableManager,
+    scene: THREE.Object3D, assets: AssetRegistry, graph: readonly WaypointXZ[], world: InteractableManager,
     doors: GuardDoorControl, rng: () => number = () => Math.random(),
   ): Promise<WorkerManager> {
     const meshes = await Promise.all(Array.from({ length: workerCount(Infinity) },

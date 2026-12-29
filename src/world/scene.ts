@@ -17,6 +17,7 @@ import { ScavengeProps } from './scavengeProps';
 import { addFenceNpc } from './fenceNpc';
 import { addFrankCorner } from './loanShark';
 import { LightingController, hangPanelClearOf } from './lighting';
+import { FloorView, floorGroup, floorsInView, groupByFloor, viewpoint } from './floorView';
 import {
   AssetRegistry,
   MACHINE_ASSET_ID,
@@ -1110,6 +1111,7 @@ export class ArcadeWorld {
   /** The camera feeds on the monitor screens. */
   private readonly securityFeeds: SecurityMonitors;
   private readonly lighting: LightingController;
+  private readonly floorView: FloorView;
 
   private yaw = 0;
   private pitch = 0;
@@ -1159,6 +1161,7 @@ export class ArcadeWorld {
     this.container = container;
     this.renderer = renderer;
     this.scene = scene;
+    const floors = groupByFloor(scene);
     this.camera = camera;
     this.physics = physics;
     this.assetRegistry = assetRegistry;
@@ -1188,8 +1191,8 @@ export class ArcadeWorld {
     this.cabinetStatus = populated.cabinetStatus;
     this.clawStatus = populated.clawStatus;
     this.clawOutage = populated.clawOutage;
-    this.jobProps = new JobProps(scene, interactables);
-    this.scavengeProps = new ScavengeProps(scene, interactables);
+    this.jobProps = new JobProps(floors[0], interactables);
+    this.scavengeProps = new ScavengeProps(floors[0], interactables);
     this.casinoSeatSpots = populated.casinoSeatSpots;
     this.barSeatSpots = populated.barSeatSpots;
     this.lounge = populated.lounge;
@@ -1243,8 +1246,9 @@ export class ArcadeWorld {
     window.addEventListener('resize', this.onResizeBound);
 
     this.resetPlayerPosition();
-    // Last: it registers every light in the scene.
+    // Last: it takes every light out of its room.
     this.lighting = new LightingController(scene);
+    this.floorView = new FloorView(floors, this.lighting.pool);
   }
 
   static async create(container: HTMLElement): Promise<ArcadeWorld> {
@@ -3664,7 +3668,7 @@ export class ArcadeWorld {
       removeCabinetScreenUpdater(old.object);
       this.interactables.unregister(old.slotId);
       this.liveScreenTargets.delete(old.slotId);
-      this.scene.remove(old.object);
+      old.object.removeFromParent();
       disposeObjectTree(old.object);
     }
 
@@ -3679,7 +3683,7 @@ export class ArcadeWorld {
 
       cab.position.set(slot.x, 0, slot.z);
       cab.rotation.y = slot.rotY;
-      this.scene.add(cab);
+      floorGroup(this.scene, 0).add(cab);
       this.recordPlates.attach(i, cab);
       this.cabinetStatus.attach(i, cab);
 
@@ -3696,6 +3700,11 @@ export class ArcadeWorld {
 
   getScene(): THREE.Scene {
     return this.scene;
+  }
+
+  /** V7: where whoever or whatever is on that floor goes, in world coordinates, so that it is drawn only with the floor. */
+  getFloorGroup(floor: FloorId): THREE.Group {
+    return floorGroup(this.scene, floor);
   }
 
   getCamera(): THREE.PerspectiveCamera {
@@ -4346,9 +4355,11 @@ export class ArcadeWorld {
   }
 
   render(): void {
+    const player = this.physics.getPlayerPosition();
+    this.floorView.show(floorsInView(player), viewpoint(player));
     // At most one camera feed a frame, and only with the player in or at the security room.
     this.securityFeeds.update(this.renderer, this.scene,
-      nearSecurityRoom(placeOfFeet(this.physics.getPlayerPosition())), this.securityCameras.isLampLit());
+      nearSecurityRoom(placeOfFeet(player)), this.securityCameras.isLampLit(), this.floorView);
     this.renderer.render(this.scene, this.camera);
   }
 

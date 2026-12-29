@@ -2780,7 +2780,7 @@ async function bootstrap(): Promise<void> {
   world.getDiceTable().registerDirectInteractables(world.getInteractableManager());
   // Customers get every restroom node; guards get the common areas, never stall interiors.
   npcManager = await NpcManager.create(
-    world.getScene(),
+    world.getFloorGroup(0),
     world.assetRegistry,
     world.getCustomerNavigationGraph(),
     world.getCabinetAnchors(),
@@ -2793,7 +2793,7 @@ async function bootstrap(): Promise<void> {
   };
   await syncDailyCabinetLayout();
   guards = await SecurityGuardManager.create(
-    world.getScene(),
+    world.getFloorGroup(0),
     world.assetRegistry,
     world.getGuardNavigationGraph(),
     world.getInteractableManager(),
@@ -2836,7 +2836,7 @@ async function bootstrap(): Promise<void> {
   guards.setSearchAreas(followAreas());
   resetGuards();
   workers = await WorkerManager.create(
-    world.getScene(),
+    world.getFloorGroup(0),
     world.assetRegistry,
     world.getWorkerNavigationGraph(),
     world.getInteractableManager(),
