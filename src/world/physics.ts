@@ -1,8 +1,8 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { CROWD_BODY_HALF_HEIGHT_M, CROWD_BODY_RADIUS_M, type StaticBoxLike } from './crowd';
-import { SLAB_BOTTOM_Y, STAIRS, STEEPEST_FLIGHT, type StairSpec } from './floors';
-import { addMiddleSlab } from './middleSlab';
+import { SLAB_BOTTOM_Y, STAIRS, STEEPEST_FLIGHT, type FloorRect, type StairSpec } from './floors';
+import { SLAB_TOP_Y, addMiddleSlab } from './middleSlab';
 
 export const PLAYER_RADIUS_M = 0.35;
 const PLAYER_HALF_HEIGHT = 0.55;
@@ -19,6 +19,10 @@ const ON_GROUND_M = 0.001;
 const WALK_M = 0.005;
 /** The most the ground may be over his feet beside what the steepest flight rises there: more is a wall. */
 const GROUND_SLACK_M = 0.05;
+/** His body for the slab beside a stair: his capsule and nearly all of the controller's skin of 0.05 m. */
+const SLAB_CLEARANCE_M = PLAYER_RADIUS_M + 0.04;
+/** This close to a slab's edge the ground is what leads up to it. */
+const SLAB_EDGE_M = 1e-3;
 const AGENT_CENTER_Y = CROWD_BODY_HALF_HEIGHT_M + CROWD_BODY_RADIUS_M;
 
 let rapierInitPromise: Promise<void> | null = null;
@@ -50,8 +54,8 @@ export class PhysicsWorld {
   /** The people's colliders, by handle: none of them is a ceiling. */
   private readonly agentHandles = new Set<number>();
   private ceilingHit = false;
-  /** The middle floor's slab, by handle. */
-  private readonly slabHandles = new Set<number>();
+  /** The pieces of the middle floor's slab, seen from above, by their colliders' handles. */
+  private readonly slabs = new Map<number, FloorRect>();
   private ground: (x: number, z: number, y: number) => number = () => 0;
 
   private constructor(world: RAPIER.World, stairs: readonly StairSpec[]) {
@@ -103,6 +107,8 @@ export class PhysicsWorld {
     hx: number,
     hy: number,
     hz: number,
+    /** A piece of the middle floor's slab: see `addMiddleSlab`. */
+    slab = false,
   ): RAPIER.Collider {
     const colliderDesc = RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(
       cx,
@@ -110,7 +116,7 @@ export class PhysicsWorld {
       cz,
     );
     const collider = this.world.createCollider(colliderDesc);
-    if (cy + hy <= 0 && cy + hy > SLAB_BOTTOM_Y) this.slabHandles.add(collider.handle);
+    if (slab) this.slabs.set(collider.handle, { minX: cx - hx, maxX: cx + hx, minZ: cz - hz, maxZ: cz + hz });
     this.staticBoxes.push({ x: cx, y: cy, z: cz, hx, hy, hz, collider });
     return collider;
   }
@@ -175,11 +181,20 @@ export class PhysicsWorld {
     // Asked after the retry: a hung rise it freed met no ceiling.
     this.ceilingHit = moveY > 0 && corrected.y < moveY * CEILING_MAX_RISE_SHARE && this.touchesOverhead();
 
-    const { x, z, ground } = this.stepOverGround(current, here, corrected);
     const walking = moveY === 0 && current.y <= here + (PLAYER_CENTER_Y + WALK_M);
-    const fall = current.y - PLAYER_CENTER_Y - ground;
-    let y = Math.max(ground + PLAYER_CENTER_Y, current.y + (moveY === 0 ? 0 : corrected.y));
-    if (walking && fall <= STEEPEST_FLIGHT * Math.hypot(x - current.x, z - current.z) + WALK_M) y = ground + PLAYER_CENTER_Y;
+    const heightAt = (x: number, z: number, ground: number): number => {
+      const fall = current.y - PLAYER_CENTER_Y - ground;
+      if (walking && fall <= STEEPEST_FLIGHT * Math.hypot(x - current.x, z - current.z) + WALK_M) return ground + PLAYER_CENTER_Y;
+      return Math.max(ground + PLAYER_CENTER_Y, current.y + (moveY === 0 ? 0 : corrected.y));
+    };
+    let { x, z, ground } = this.stepOverGround(current, here, corrected);
+    let y = heightAt(x, z, ground);
+    const clear = this.clearOfSlab(current, x, z, y);
+    if (clear) {
+      ({ x, z } = clear);
+      ground = this.groundAt(x, z);
+      y = heightAt(x, z, ground);
+    }
 
     this.playerBody.setNextKinematicTranslation({ x, y, z });
     this.world.step();
@@ -211,14 +226,58 @@ export class PhysicsWorld {
   }
 
   /**
-   * On a flight near its head the slab beside it is no obstacle: the ground carries him over its
-   * edge. With his feet on the middle floor or farther down it is solid, a floor and a ceiling.
+   * Where he goes instead of (x, z) if his body would be in the middle floor's slab beside a stair
+   * there; null if it wouldn't. He keeps to his side of its edge, and slides along it. Only at the
+   * head, where the flight leads up to the edge, may he be over it.
+   */
+  private clearOfSlab(from: { x: number; y: number; z: number }, x: number, z: number, y: number): { x: number; z: number } | null {
+    // On his way up through its top counts too: he is no higher than where he comes from.
+    const feet = Math.min(from.y, y) - PLAYER_CENTER_Y;
+    if (feet >= -ON_GROUND_M || feet <= SLAB_BOTTOM_Y - 2 * PLAYER_CENTER_Y) return null;
+    // How far his capsule, a line with a radius, is over or under the slab, and so how near its edge may be.
+    const gap = Math.max(0, feet + PLAYER_RADIUS_M - SLAB_TOP_Y, SLAB_BOTTOM_Y - (feet + PLAYER_RADIUS_M + 2 * PLAYER_HALF_HEIGHT));
+    if (gap >= SLAB_CLEARANCE_M) return null;
+    const pieces = [...this.slabs.values()];
+    const over = (p: { x: number; z: number }) => pieces.some((r) => p.x > r.minX && p.x < r.maxX && p.z > r.minZ && p.z < r.maxZ);
+    // From on top of it or from under it, it is solid to him.
+    if (over(from)) return null;
+    const near = Math.sqrt(SLAB_CLEARANCE_M ** 2 - gap ** 2);
+    const at = { x, z };
+    // Out of one piece he may be in the next, at an inner corner of the opening.
+    for (let pass = 0; pass < 2; pass++) {
+      for (const slab of pieces) this.keepBeside(slab, from, at, near);
+    }
+    if (at.x === x && at.z === z) return null;
+    return over(at) ? { x: from.x, z: from.z } : at;
+  }
+
+  /** Moves `at` back to `near` from the slab's edge on the side `from` is on, if it is nearer. */
+  private keepBeside(slab: FloorRect, from: { x: number; z: number }, at: { x: number; z: number }, near: number): void {
+    const edge = {
+      x: Math.min(Math.max(at.x, slab.minX), slab.maxX),
+      z: Math.min(Math.max(at.z, slab.minZ), slab.maxZ),
+    };
+    if (Math.hypot(at.x - edge.x, at.z - edge.z) >= near && (at.x !== edge.x || at.z !== edge.z)) return;
+    // The side he is on is the one he is farthest out on.
+    const [axis, line, out] = ([
+      ['x', slab.minX, -1, slab.minX - from.x], ['x', slab.maxX, 1, from.x - slab.maxX],
+      ['z', slab.minZ, -1, slab.minZ - from.z], ['z', slab.maxZ, 1, from.z - slab.maxZ],
+    ] as const).reduce((best, side) => (side[3] > best[3] ? side : best));
+    edge[axis] = line + out * SLAB_EDGE_M;
+    if (this.groundAt(edge.x, edge.z) >= SLAB_TOP_Y) return; // the head
+    at[axis] = line + out * near;
+  }
+
+  /**
+   * On a flight near its head the slab is no obstacle to the controller, which would catch on its
+   * edge: the ground carries him over it, and `clearOfSlab` keeps him out of it elsewhere. With his
+   * feet on the middle floor or farther down it is solid, a floor and a ceiling.
    */
   private computeMovement(x: number, y: number, z: number): void {
     const feet = this.playerBody.translation().y - PLAYER_CENTER_Y;
     const inSlab = feet < -ON_GROUND_M && feet + STEEPEST_FLIGHT * Math.hypot(x, z) > SLAB_BOTTOM_Y;
     this.controller.computeColliderMovement(this.playerCollider, { x, y, z }, undefined, undefined,
-      inSlab ? (other) => !this.slabHandles.has(other.handle) : undefined);
+      inSlab ? (other) => !this.slabs.has(other.handle) : undefined);
   }
 
   /**

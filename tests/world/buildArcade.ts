@@ -11,10 +11,14 @@ import type { SecurityCameras } from '../../src/world/securityCameras';
 
 export type StaticBox = { x: number; y: number; z: number; hx: number; hy: number; hz: number };
 
+/** The recorded boxes that are the middle floor's slab. */
+const slabBoxes = new WeakSet<StaticBox>();
+
 /** Real physics from the recorded colliders; `setDoorCollider` switches a door's one by its build entry. */
 export async function realPhysics(staticBoxes: readonly StaticBox[]) {
   const physics = await PhysicsWorld.create();
-  const colliders = staticBoxes.map(({ x, y, z, hx, hy, hz }) => physics.addStaticBox(x, y, z, hx, hy, hz));
+  const colliders = staticBoxes.map((box) =>
+    physics.addStaticBox(box.x, box.y, box.z, box.hx, box.hy, box.hz, slabBoxes.has(box)));
   return {
     physics,
     /** The stub numbers colliders from 1 in build order. */
@@ -29,8 +33,9 @@ export async function buildArcade() {
   const staticBoxes: StaticBox[] = [];
   const colliders: { id: number }[] = [];
   const physicsStub = {
-    addStaticBox: vi.fn((x: number, y: number, z: number, hx: number, hy: number, hz: number) => {
+    addStaticBox: vi.fn((x: number, y: number, z: number, hx: number, hy: number, hz: number, slab = false) => {
       staticBoxes.push({ x, y, z, hx, hy, hz });
+      if (slab) slabBoxes.add(staticBoxes[staticBoxes.length - 1]);
       const collider = { id: staticBoxes.length };
       colliders.push(collider);
       return collider;
