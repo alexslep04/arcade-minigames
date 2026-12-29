@@ -1,6 +1,6 @@
 import type { XZ } from './crowd';
 import type { SearchArea } from './doorRegistry';
-import { distanceOnFloor, inRect, placeOf, sameFloor, shifted } from './floors';
+import { distanceOnFloor, inRect, nearness, placeOf, sameFloor, shifted } from './floors';
 
 /**
  * Where a guard looks for a wanted player he has lost, and how often a camera
@@ -80,7 +80,8 @@ function goesThrough(seen: XZ, heading: XZ, area: SearchArea): boolean {
     // How near the heading passes to the doorway's middle; behind him, he is only getting farther.
     const forward = dx * heading.x + dz * heading.z;
     const miss = forward > 0 ? Math.abs(dx * heading.z - dz * heading.x) : dist;
-    return miss <= DOOR_AIM_M && isInside(ahead(seen, heading, dist + 1), area);
+    // A step past the door he may already be beyond a wall beside it, coming at a slant: half a step then.
+    return miss <= DOOR_AIM_M && [1, 0.5].some((past) => isInside(ahead(seen, heading, dist + past), area));
   });
 }
 
@@ -105,6 +106,16 @@ export function followThrough(seen: XZ, heading: XZ | null, areas: readonly Sear
     areas.find((area) => area !== inside && area.from === inside?.id && goesThrough(seen, heading, area));
   return entered || (inside ??
     (heading && areas.find((area) => isInDoorway(seen, heading, area))) ?? null);
+}
+
+/**
+ * The area with its points in turn from the way in nearest to where the player was seen, so that a
+ * guard after them doesn't go round to another door for the first one. The same with one way in.
+ */
+export function fromWayIn(area: SearchArea, seen: XZ): SearchArea {
+  if (area.doorways.length < 2) return area;
+  const door = area.doorways.reduce((best, d) => (nearness(d, seen) < nearness(best, seen) ? d : best));
+  return { ...area, points: [...area.points].sort((a, b) => nearness(door, a) - nearness(door, b)) };
 }
 
 /** Times the calls of a camera that sees the wanted player: at once, then every `intervalS`. */

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 import type { XZ } from '../../src/world/crowd';
 import { DOOR_SPECS, type AreaId } from '../../src/world/doorRegistry';
-import { placeOfFeet } from '../../src/world/floors';
+import { floorOf, groundY, placeOf, placeOfFeet } from '../../src/world/floors';
 import type { PhysicsWorld } from '../../src/world/physics';
 import { ArcadeWorld } from '../../src/world/scene';
 import { GUARD_SIGHT_RANGE_M } from '../../src/world/securityGuards';
@@ -14,7 +14,7 @@ import { DOORS, DT, guardArcade, parkOthers } from './guardArcade';
 /** In front of a room: before its door, or for a room off another one, before that one's. */
 const OUTER_DOOR: Partial<Record<AreaId, string>> = {
   employee_restroom: 'employee_door',
-  prize_stockroom: 'staff_wing_door', manager_office: 'staff_wing_door', electrical_room: 'staff_wing_door',
+  prize_stockroom: 'staff_wing_door', manager_office: 'staff_wing_door',
   vault: 'vault_lobby_door',
 };
 const gap = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -24,7 +24,8 @@ function wayIn(room: AreaId) {
   const own = DOOR_SPECS.find((door) => door.area === room)!.id;
   return [OUTER_DOOR[room], own].filter((id) => id !== undefined)
     .map((id) => DOORS.find(([door]) => door === id)!)
-    .map(([, at, dir]) => (inward: number): XZ => ({ x: at.x + dir.x * inward, z: at.z + dir.z * inward }));
+    .map(([, at, dir]): [XZ, XZ] => [at, dir])
+    .map(([at, dir]) => (inward: number): XZ => ({ x: at.x + dir.x * inward, z: at.z + dir.z * inward, floor: floorOf(at) }));
 }
 
 type HuntEnd = 'caught' | 'escaped';
@@ -61,8 +62,8 @@ export async function roomChase() {
     player.stamina.value = 1;
     player.updateMovement(DT);
   };
-  const put = ({ x, z }: XZ) => {
-    physics.setPlayerPosition(x, 0, z);
+  const put = (at: XZ) => {
+    physics.setPlayerPosition(at.x, groundY(at), at.z);
     Object.assign(player, { grounded: false, verticalVelocity: 0 });
     for (let i = 0; i < 10; i++) move(null);
   };
@@ -75,7 +76,7 @@ export async function roomChase() {
     guards.setSightRange(dark ? 6 : GUARD_SIGHT_RANGE_M);
     world.closeStaffDoors();
     caught.mockClear();
-    Object.assign(guard, { ...from, yaw: Math.atan2(facing.x - from.x, facing.z - from.z) });
+    Object.assign(guard, { ...placeOf(from), yaw: Math.atan2(facing.x - from.x, facing.z - from.z) });
   };
   /** The player stands still until he is caught, or the guard has given up on him. */
   const hunt = (dark: boolean): HuntEnd => {
@@ -95,7 +96,8 @@ export async function roomChase() {
     alarmed(room: AreaId, spot: XZ, dark: boolean): HuntEnd {
       const [outer] = wayIn(room);
       put(spot);
-      begin(dark, outer(-4), outer(0));
+      // The passage before the electrical room is 3 m wide.
+      begin(dark, outer(room === 'electrical_room' ? -2.4 : -4), outer(0));
       guards.raiseAlarm(placeOfFeet(here()));
       return hunt(dark);
     },
@@ -109,9 +111,9 @@ export async function roomChase() {
       const door = ways[ways.length - 1];
       const stops = [door(-1.2), door(1.1), ...(room === 'vault' ? [wayIn(room)[1](1.1)] : []), spot];
       // Off the corridor the guard comes along it; elsewhere, from straight behind.
-      const nested = ways.length > 1;
+      const nested = ways.length > 1 || room === 'electrical_room';
       const start = door(nested ? -1 : -1.5);
-      const guardFrom = nested ? { x: start.x + (room === 'prize_stockroom' ? -2.5 : 2.5), z: start.z } : door(-4.5);
+      const guardFrom = nested ? { x: start.x + (room === 'prize_stockroom' ? -2.5 : 2.5), z: start.z, floor: start.floor } : door(-4.5);
       put(start);
       begin(dark, guardFrom, start);
       let stuck = 0;

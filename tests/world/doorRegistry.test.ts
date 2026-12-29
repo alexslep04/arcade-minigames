@@ -17,9 +17,15 @@ import {
 } from '../../src/world/doorRegistry';
 import { EMPLOYEE_RESTROOM_BOUNDS } from '../../src/world/employeeRestroom';
 import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
-import { CORRIDOR_SEARCH_POINTS, STORAGE_SEARCH_POINTS } from '../../src/world/basementLayout';
+import {
+  CORRIDOR_SEARCH_POINTS,
+  ELECTRICAL_ROOM_BOUNDS,
+  STORAGE_SEARCH_POINTS,
+  WEST_PASSAGE_SEARCH_POINTS,
+  WEST_STAIRS_SEARCH_POINTS,
+} from '../../src/world/basementLayout';
 import { planRoute } from '../../src/world/navPlan';
-import { FLOOR_Y, SOUTH_STAIRS, distanceOnFloor, floorOf, placeOfFeet, sameFloor, type XZ } from '../../src/world/floors';
+import { SOUTH_STAIRS, distanceOnFloor, floorOf, groundY, placeOfFeet, sameFloor, type XZ } from '../../src/world/floors';
 import { isOuterDoorId, type DoorInteractableId } from '../../src/world/interactables';
 import { SPILL_SPOTS, TRASH_BINS, VENDING_MACHINES } from '../../src/world/jobSpots';
 import {
@@ -29,12 +35,7 @@ import {
   MAINTENANCE_ROOM_BOUNDS,
 } from '../../src/world/maintenanceCloset';
 import { SECURITY_ROOM_BOUNDS } from '../../src/world/securityRoom';
-import {
-  ELECTRICAL_ROOM_BOUNDS,
-  MANAGER_OFFICE_BOUNDS,
-  PRIZE_STOCKROOM_BOUNDS,
-  STAFF_WING_CORRIDOR,
-} from '../../src/world/staffWingLayout';
+import { MANAGER_OFFICE_BOUNDS, PRIZE_STOCKROOM_BOUNDS, STAFF_WING_CORRIDOR } from '../../src/world/staffWingLayout';
 import {
   createGuardNavigationGraph,
   createWorkerNavigationGraph,
@@ -53,6 +54,7 @@ const NON_STALL = [
   'restroom_door', 'south_restroom_door', 'casino_restroom_door', 'closet_door', 'employee_door', 'security_door',
   'employee_restroom_door', 'staff_wing_door', 'stockroom_door', 'office_door', 'electrical_door',
   'vault_lobby_door', 'vault_door', 'south_stairs_door',
+  'staff_wing_west_door', 'west_stairs_door', 'electrical_storage_door',
 ];
 const workerOpens = (id: DoorInteractableId) => mayOpen('worker', doorSpec(id)?.access ?? 'stall');
 
@@ -119,10 +121,13 @@ describe('door registry (V4D)', () => {
       ['staff_wing_door', 'staff', -19.5, -23.25, 'staff_wing'],
       ['stockroom_door', 'staff', -19.5, -26.6, 'prize_stockroom'],
       ['office_door', 'keycard', -22.9, -26.6, 'manager_office'],
-      ['electrical_door', 'keycard', -28.5, -26.6, 'electrical_room'],
+      ['electrical_door', 'keycard', 2.46, 21.95, 'electrical_room'],
       ['vault_lobby_door', 'keycard', 29.17, -2.0, 'vault_lobby'],
       ['vault_door', 'code', 31.9, -2.0, 'vault'],
       ['south_stairs_door', 'staff', 9.95, 23.17, 'service_corridor'],
+      ['staff_wing_west_door', 'staff', -28, -23.25, 'staff_wing'],
+      ['west_stairs_door', 'staff', -29.86, -26.6, 'west_stairs'],
+      ['electrical_storage_door', 'keycard', 0.15, 20.95, 'electrical_room'],
       ...[-14.8, -12.9, -11.0, -9.1, -7.2].flatMap((z, k): [string, DoorAccess, number, number, null][] => [
         [`stall_door_${k}`, 'stall', -35.93, z, null],
         [`south_stall_door_${k}`, 'stall', z + 9.5, 27.93, null],
@@ -132,11 +137,12 @@ describe('door registry (V4D)', () => {
       ['employee_stall_door', 'stall', -14.37, -31.88, null],
     ];
     expect(rows).toHaveLength(DOOR_SPECS.length);
-    expect(ids.slice(0, 14)).toEqual(NON_STALL);
+    expect(ids.slice(0, 17)).toEqual(NON_STALL);
     for (const [id, access, x, z, area] of rows) {
       const spec = doorSpec(id)!;
       expect([spec.access, spec.area], id).toEqual([access, area]);
       expect(Math.hypot(spec.doorway.x - x, spec.doorway.z - z), id).toBeLessThan(0.05);
+      expect(floorOf(spec.doorway), id).toBe(id.startsWith('electrical') ? -1 : 0);
       expect(spec.autoCloseSeconds, id).toBe(access === 'keycard' ? 4 : access === 'code' ? 6 : undefined);
       // The doors that swing with traffic are exactly the non-stall ones.
       expect(isOuterDoorId(id), id).toBe(access !== 'stall');
@@ -169,6 +175,8 @@ describe('door registry (V4D)', () => {
       ['vault', 'locked_room', false, false, true],
       ['storage_hall', 'staff_room', false, true, true],
       ['service_corridor', 'staff_room', false, true, true],
+      ['west_stairs', 'staff_room', false, true, true],
+      ['west_passage', 'staff_room', false, true, true],
     ]);
     for (const area of AREA_SPECS) {
       expect(areaSpec(area.id)).toBe(area);
@@ -193,14 +201,16 @@ describe('door registry (V4D)', () => {
       employee_room: [[-12.65, -24.6, PI], [-11.4, -26.0, PI], [-14.6, -25.9, -0.8]],
       security_room: [[14.4, -17.5, PI / 2], [15.4, -16.9, -PI / 2]],
       employee_restroom: [[-15.3, -30.0, 3 * PI / 4], [-16.0, -31.4, 0]],
-      staff_wing: [[-19.5, -25, -PI / 2], [-22.9, -25, -PI / 2], [-28.5, -25, -PI / 2]],
+      staff_wing: [[-19.5, -25, -PI / 2], [-22.9, -25, -PI / 2], [-28, -25.4, -PI / 2]],
       prize_stockroom: [[-19.5, -28.5, PI], [-18.7, -28.6, 0]],
       manager_office: [[-22.9, -28.5, PI], [-23.9, -28.4, 0]],
-      electrical_room: [[-28.5, -28.5, PI], [-27.5, -28.6, 0]],
+      electrical_room: [[2.46, 20, PI], [3.46, 19.9, 0]],
       vault_lobby: [[31.3, -2.0, 0], [31.42, -3.4, -PI / 2]],
       vault: [[33.4, -2.0, PI / 2]],
       storage_hall: STORAGE_SEARCH_POINTS.map((p) => [p.x, p.z, p.yaw]),
       service_corridor: CORRIDOR_SEARCH_POINTS.map((p) => [p.x, p.z, p.yaw]),
+      west_stairs: WEST_STAIRS_SEARCH_POINTS.map((p) => [p.x, p.z, p.yaw]),
+      west_passage: WEST_PASSAGE_SEARCH_POINTS.map((p) => [p.x, p.z, p.yaw]),
     };
     for (const { id, searchPoints } of AREA_SPECS) {
       expect(searchPoints, id).toHaveLength(table[id].length);
@@ -212,20 +222,22 @@ describe('door registry (V4D)', () => {
 
   it('every area\'s search points are clear and reachable in turn', () => withArcade((arcade) => {
     const { interactables } = arcade;
-    const walls = solids(arcade);
-    const wallsBelow = arcade.staticBoxes.filter((s) => s.y + s.hy > FLOOR_Y[-1] + 0.1 && s.y - s.hy < FLOOR_Y[-1] + BODY_MAX_Y);
+    /** The walls at body height where he stands: down there, or on a landing. */
+    const wallsAt = (p: XZ) => arcade.staticBoxes.filter((s, i) => !leaves.has(i) &&
+      s.y + s.hy > groundY(p) + 0.1 && s.y - s.hy < groundY(p) + BODY_MAX_Y);
+    const leaves = new Set([...arcade.doors.values()].map((door) => door.collider.id - 1));
     const guard = createGuardNavigationGraph();
     for (const area of AREA_SPECS) {
       const { id, searchPoints } = area;
       searchPoints.forEach((p, i) => {
-        expect(walkGap(p, p, floorOf(p) === 0 ? walls : wallsBelow), `${id} ${i}`).toBeGreaterThanOrEqual(0.35);
+        expect(walkGap(p, p, wallsAt(p)), `${id} ${i}`).toBeGreaterThanOrEqual(0.35);
         if (i > 0) expect(interactables.canWalk(searchPoints[i - 1], p, isGuardOpenableDoor), `${id} ${i}`).toBe(true);
       });
       // From the nearest guard node outside the area, through its own door.
       const [doorway] = [...areaDoorways(area), ...(area.openings ?? [])];
       const from = (n: XZ) => distanceOnFloor(n, doorway);
       const outside = guard.filter((n) => areaAt(n)?.id !== id).reduce((best, n) => (from(n) < from(best) ? n : best));
-      if (id === 'service_corridor') { // down the stairs and round the landing
+      if (id === 'service_corridor' || id === 'west_stairs') { // down the stairs and round the landing
         const way = (passDoor?: typeof isGuardOpenableDoor) =>
           planRoute(guard, outside, searchPoints[0], (a, b) => interactables.canWalk(a, b, passDoor));
         expect(way(isGuardOpenableDoor)).not.toBeNull();
@@ -233,7 +245,7 @@ describe('door registry (V4D)', () => {
         continue;
       }
       expect(interactables.canWalk(outside, searchPoints[0], isGuardOpenableDoor), id).toBe(true);
-      // Only the storage hall has no door in its way in.
+      // Only the storage hall and the passage to the West stairs have no door in their way in.
       expect(interactables.canWalk(outside, searchPoints[0]), id).toBe(area.openings !== undefined);
     }
   }));
@@ -243,7 +255,7 @@ describe('door registry (V4D)', () => {
       if (area === null) continue;
       // A step out of the doorway, straight away from the area's nearest point.
       const rects = areaSpec(area).bounds.filter((r) => sameFloor(r, doorway));
-      const steps = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) => ({ x: doorway.x + x * 0.8, z: doorway.z + z * 0.8 }));
+      const steps = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) => ({ x: doorway.x + x * 0.8, z: doorway.z + z * 0.8, floor: doorway.floor }));
       const outside = (p: Point) => Math.min(...rects.map((r) =>
         Math.hypot(Math.max(r.minX - p.x, 0, p.x - r.maxX), Math.max(r.minZ - p.z, 0, p.z - r.maxZ))));
       const step = steps.reduce((best, p) => (outside(p) > outside(best) ? p : best));
@@ -257,17 +269,19 @@ describe('door registry (V4D)', () => {
       .toEqual([
         'west_restroom', 'south_restroom', 'casino_restroom', 'maintenance_room', 'employee_room',
         'security_room', 'employee_restroom', 'staff_wing', 'prize_stockroom', 'manager_office', 'electrical_room',
-        'vault_lobby', 'vault', 'storage_hall', 'service_corridor',
+        'vault_lobby', 'vault', 'storage_hall', 'service_corridor', 'west_stairs', 'west_passage',
       ]);
     for (const { id, bounds, doorways, points } of areas) {
-      const door = DOOR_SPECS.find((d) => d.area === id);
-      expect(doorways, id).toEqual(door ? [door.doorway] : areaSpec(id).openings);
+      const doors = DOOR_SPECS.filter((d) => d.area === id);
+      expect(doors.length, id).toBe(id === 'staff_wing' || id === 'electrical_room' ? 2 : areaSpec(id).openings ? 0 : 1);
+      expect(doorways, id).toEqual(doors.length ? doors.map((d) => d.doorway) : areaSpec(id).openings);
       expect(bounds).toBe(areaSpec(id).bounds);
       expect(points).toBe(areaSpec(id).searchPoints);
     }
     expect(areas.filter((a) => a.from).map((a) => [a.id, a.from])).toEqual([
       ['employee_restroom', 'employee_room'], ['prize_stockroom', 'staff_wing'], ['manager_office', 'staff_wing'],
-      ['electrical_room', 'staff_wing'], ['vault', 'vault_lobby'], ['storage_hall', 'service_corridor'],
+      ['electrical_room', 'service_corridor'], ['vault', 'vault_lobby'], ['storage_hall', 'service_corridor'],
+      ['west_stairs', 'staff_wing'], ['west_passage', 'service_corridor'],
     ]);
   });
 
@@ -280,12 +294,13 @@ describe('door registry (V4D)', () => {
       [STAFF_WING_CORRIDOR, -19.5, -21.2],
       [PRIZE_STOCKROOM_BOUNDS, -19.5, -21.2],
       [MANAGER_OFFICE_BOUNDS, -19.5, -21.2],
-      [ELECTRICAL_ROOM_BOUNDS, -19.5, -21.2],
+      [ELECTRICAL_ROOM_BOUNDS, SOUTH_STAIRS.top.x, SOUTH_STAIRS.top.z],
       [VAULT_LOBBY_BOUNDS, 27.6, -2.0],
       [VAULT_ROOM_BOUNDS, 27.6, -2.0],
     ] as const;
-    // The basement's two (V7) are waited for before the door of the South stairs.
-    expect(STAFF_AREAS.slice(rows.length).map((area) => area.waitPoint)).toEqual([SOUTH_STAIRS.top, SOUTH_STAIRS.top]);
+    // The basement's (V7) are waited for before the door of the South stairs, the West stairs before the wing's.
+    expect(STAFF_AREAS.slice(rows.length).map((area) => area.waitPoint)).toEqual(
+      [SOUTH_STAIRS.top, SOUTH_STAIRS.top, { x: -19.5, z: -21.2 }, { x: -19.5, z: -21.2 }]);
     rows.forEach(([bounds, x, z], i) => {
       // The lobby's second one is the vault's doorway, so that nobody between the two is in neither.
       const doorway = bounds === VAULT_LOBBY_BOUNDS ? [{ minX: 31.8, maxX: 32.0, minZ: -2.8, maxZ: -1.2 }] : [];
@@ -295,7 +310,7 @@ describe('door registry (V4D)', () => {
     });
   });
 
-  it('doorChokepoints lists the fourteen non-stall doors', () => {
+  it('doorChokepoints lists the seventeen non-stall doors', () => {
     expect(doorChokepoints()).toEqual(NON_STALL.map((id) => ({ id, ...doorSpec(id)!.doorway })));
   });
 });
@@ -415,6 +430,6 @@ describe('door traffic through the registry (V4D)', () => {
     for (const id of NON_STALL.slice(3)) {
       expect(physics.setColliderEnabled).toHaveBeenCalledWith(doors.get(id).collider, true);
     }
-    expect(physics.setColliderEnabled).toHaveBeenCalledTimes(11);
+    expect(physics.setColliderEnabled).toHaveBeenCalledTimes(14);
   }));
 });

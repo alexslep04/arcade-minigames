@@ -201,12 +201,14 @@ describe('the lighting controller (V4F)', () => {
     });
     // The basement's lamps have their own (V7).
     const matrix = new THREE.Matrix4();
-    const below = Array.from({ length: lighting.allPanels[1].count }, (_, i) => {
-      lighting.allPanels[1].getMatrixAt(i, matrix);
+    const spotsOf = (hung: THREE.InstancedMesh) => Array.from({ length: hung.count }, (_, i) => {
+      hung.getMatrixAt(i, matrix);
       return new THREE.Vector3().setFromMatrixPosition(matrix);
     });
+    const [below, onStairs] = [spotsOf(lighting.allPanels[1]), spotsOf(lighting.allPanels[2])];
     for (const { id, bounds } of AREA_SPECS) {
-      const over = bounds[0].floor === -1 ? below : spots;
+      // As have the stairs', which belong to neither floor.
+      const over = id === 'west_stairs' ? onStairs : bounds[0].floor === -1 ? below : spots;
       expect(over.some(({ x, z }) => bounds.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
     }
     expect(panels.visible).toBe(false);

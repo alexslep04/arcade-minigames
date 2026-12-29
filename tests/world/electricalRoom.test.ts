@@ -22,13 +22,13 @@ import {
   SECURITY_DOOR_INSIDE,
 } from '../../src/world/securityRoom';
 import {
+  BASEMENT_LIGHTS,
   ELECTRICAL_CAMERA_MOUNT,
   ELECTRICAL_CAMERA_PANEL,
   ELECTRICAL_MAIN_PANEL,
   ELECTRICAL_ROOM_BOUNDS,
-  STAFF_WING_BOUNDS,
-  WING_CORRIDOR_MID_Z,
-} from '../../src/world/staffWingLayout';
+} from '../../src/world/basementLayout';
+import { FLOOR_Y, distanceOnFloor, groundY, type XZ } from '../../src/world/floors';
 import { buildArcade } from './buildArcade';
 import { DT, HIDDEN, guardArcade } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
@@ -39,7 +39,11 @@ const PANELS = [ELECTRICAL_MAIN_PANEL, ELECTRICAL_CAMERA_PANEL];
 const CAMERA = SECURITY_CAMERAS[8];
 const LONG = 60_000;
 
-const eyeAt = ({ x, z }: { x: number; z: number }, y = EYE_M) => new THREE.Vector3(x, y, z);
+/** The basement's floor and its ceiling (V7). */
+const FLOOR = FLOOR_Y[-1];
+const CEILING = FLOOR + 3.2;
+const below = (x: number, z: number): XZ => ({ x, z, floor: -1 });
+const eyeAt = (p: XZ, y = EYE_M) => new THREE.Vector3(p.x, groundY(p) + y, p.z);
 const shift = () => dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
 
 function holding(state: GameState, heldTool: ToolId | null): GameState {
@@ -71,7 +75,7 @@ describe('the electrical room (V4F)', () => {
       pivot.updateMatrixWorld(true);
     }
   };
-  const aimAt = (from: { x: number; z: number }, target: THREE.Vector3): THREE.PerspectiveCamera => {
+  const aimAt = (from: XZ, target: THREE.Vector3): THREE.PerspectiveCamera => {
     const camera = new THREE.PerspectiveCamera();
     camera.position.copy(eyeAt(from));
     camera.lookAt(target);
@@ -88,9 +92,9 @@ describe('the electrical room (V4F)', () => {
     aimAt(panel.stand, new THREE.Vector3(panel.x, panel.y + panel.h / 2, panel.z + panel.d / 2)), state, P);
 
   it('the 9th camera hangs at the electrical mount, its rod up to the 3.2 m ceiling, live like the others', () => {
-    expect(CAMERA).toEqual({ id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: 3.2 });
+    expect(CAMERA).toEqual({ id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: CEILING });
     const top = (i: number) => new THREE.Box3().setFromObject(arcade.scene.getObjectByName(`security_camera_${i}`)!).max.y;
-    expect(top(8)).toBeCloseTo(3.2, 6);
+    expect(top(8)).toBeCloseTo(CEILING, 6);
     for (let i = 0; i < 8; i++) expect(top(i), `camera ${i}`).toBeCloseTo(5, 6);
 
     const { securityCameras } = arcade.populated;
@@ -101,9 +105,9 @@ describe('the electrical room (V4F)', () => {
     securityCameras.setLive(false);
   });
 
-  it('tips wire_clippers, heist_lobby, heist_code: live cameras see both panels and the hallway there, dark ones nothing', () => {
+  it('tips wire_clippers, heist_lobby, heist_code: live cameras see both panels and the staff hallway, dark ones nothing', () => {
     const { securityCameras } = arcade.populated;
-    const hallway = { x: ELECTRICAL_CAMERA_PANEL.stand.x, z: WING_CORRIDOR_MID_Z };
+    const hallway = { x: -27.6, z: -25 };
     for (const [i, spot] of [...PANELS.map(({ stand }) => stand), hallway].entries()) {
       expect(securityCameras.sees(eyeAt(spot)), `dark, spot ${i}`).toBe(false);
       securityCameras.setLive(true);
@@ -126,14 +130,14 @@ describe('the electrical room (V4F)', () => {
   it('it sees a player wherever he can hold a panel, with the door shut, half open and wide open', () => {
     // An open door has no collider, so its leaf keeps nobody out of a spot.
     const leaves = new Set([...arcade.doors.values()].map((d) => d.collider.id - 1));
-    const solids = arcade.staticBoxes.filter((b, i) => !leaves.has(i) && b.y + b.hy > 0.1 && b.y - b.hy < 1.8);
+    const solids = arcade.staticBoxes.filter((b, i) => !leaves.has(i) && b.y + b.hy > FLOOR + 0.1 && b.y - b.hy < FLOOR + 1.8);
     const { minX, maxX, minZ, maxZ } = ELECTRICAL_ROOM_BOUNDS;
     // Within a hold's reach of the stand or of the panel, with room for the player's body.
     const spots = ({ x, z, w, d, stand }: typeof PANELS[number]) => {
-      const found: { x: number; z: number }[] = [];
+      const found: XZ[] = [];
       for (let px = minX; px <= maxX; px += 0.1) {
         for (let pz = minZ; pz <= maxZ; pz += 0.1) {
-          const p = { x: px, z: pz };
+          const p = below(px, pz);
           const toPanel = Math.hypot(Math.max(0, Math.abs(px - x) - w / 2), Math.max(0, Math.abs(pz - z) - d / 2));
           if (Math.min(toPanel, Math.hypot(px - stand.x, pz - stand.z)) > WING_HOLD_RANGE_M) continue;
           if (walkGap(p, p, solids) >= PLAYER_RADIUS_M) found.push(p);
@@ -142,7 +146,7 @@ describe('the electrical room (V4F)', () => {
       expect(found.length).toBeGreaterThan(200);
       return found;
     };
-    const hidden = (at: readonly { x: number; z: number }[]) =>
+    const hidden = (at: readonly XZ[]) =>
       at.filter((p) => !cameraSeesPoint(CAMERA, eyeAt(p), arcade.interactables));
     const [main, wires] = PANELS.map(spots);
     for (const share of [0, 0.5, 1]) {
@@ -156,19 +160,22 @@ describe('the electrical room (V4F)', () => {
     const group = arcade.scene.getObjectByName('security_camera_8')!;
     const parts = group.children.map((part) => new THREE.Box3().setFromObject(part));
     const [head, rod] = parts;
-    expect(head.max.y).toBeLessThan(3.2 - 0.02);
-    expect(rod.max.y).toBeCloseTo(3.2, 6);
+    expect(head.max.y).toBeLessThan(CEILING - 0.02);
+    expect(rod.max.y).toBeCloseTo(CEILING, 6);
     expect(rod.min.y).toBeLessThan(head.max.y);
-    // The partition it hangs beside, the glowing panel and the outage's red one.
-    for (const part of parts) expect(part.max.x).toBeLessThan(ELECTRICAL_ROOM_BOUNDS.maxX - 0.02);
+    // The wall it hangs beside, the glowing panel and the outage's red one.
+    for (const part of parts) expect(part.min.x).toBeGreaterThan(ELECTRICAL_ROOM_BOUNDS.minX + 0.02);
     const lighting = new LightingController(arcade.scene);
     try {
       const slab = new THREE.BoxGeometry(EMERGENCY_PANEL_SIZE.w, EMERGENCY_PANEL_SIZE.h, EMERGENCY_PANEL_SIZE.d);
       slab.computeBoundingBox();
-      const fittings = [new THREE.Box3().setFromObject(arcade.scene.getObjectByName('staff_wing_light_west_panel')!)];
-      for (let i = 0; i < lighting.panels.count; i++) {
+      const lamp = BASEMENT_LIGHTS.find(({ name }) => name === 'electrical_light_0')!;
+      const fittings = [new THREE.Box3().setFromCenterAndSize(
+        new THREE.Vector3(lamp.x, CEILING - 0.03, lamp.z), new THREE.Vector3(0.9, 0.06, 0.2))];
+      const [, panels] = lighting.allPanels;
+      for (let i = 0; i < panels.count; i++) {
         const place = new THREE.Matrix4();
-        lighting.panels.getMatrixAt(i, place);
+        panels.getMatrixAt(i, place);
         fittings.push(slab.boundingBox!.clone().applyMatrix4(place));
       }
       // Both kinds hang in this room.
@@ -180,11 +187,13 @@ describe('the electrical room (V4F)', () => {
     } finally {
       lighting.dispose();
     }
-    const leaf = arcade.doors.get('electrical_door').pivot.getObjectByName('door_leaf')!;
-    for (let k = 0; k <= 20; k++) {
-      swing(k / 20);
-      const box = new THREE.Box3().setFromObject(leaf);
-      for (const part of parts) expect(part.intersectsBox(box), `${k}/20 open`).toBe(false);
+    for (const id of ['electrical_door', 'electrical_storage_door']) {
+      const leaf = arcade.doors.get(id).pivot.getObjectByName('door_leaf')!;
+      for (let k = 0; k <= 20; k++) {
+        swing(k / 20);
+        const box = new THREE.Box3().setFromObject(leaf);
+        for (const part of parts) expect(part.intersectsBox(box), `${id}, ${k}/20 open`).toBe(false);
+      }
     }
   });
 
@@ -196,16 +205,16 @@ describe('the electrical room (V4F)', () => {
     let inside = 0;
     for (const share of [0, 0.5, 1]) {
       swing(share);
-      // The whole wing and the aisle before it, a wall's thickness and more beyond the room.
-      for (let x = STAFF_WING_BOUNDS.minX - 1; x <= STAFF_WING_BOUNDS.maxX + 1; x += 0.25) {
-        for (let z = STAFF_WING_BOUNDS.minZ - 1; z <= STAFF_WING_BOUNDS.maxZ + 6; z += 0.25) {
+      // The corridor, the passage and the storage hall's side round it, a wall's thickness and more beyond the room.
+      for (let x = minX - 7; x <= maxX + 6; x += 0.25) {
+        for (let z = minZ - 5; z <= maxZ + 8; z += 0.25) {
           for (const y of [0.1, 1, EYE_M, 2.3]) {
-            const p = new THREE.Vector3(x, y, z);
+            const p = new THREE.Vector3(x, FLOOR + y, z);
             const visible = cameraSeesPoint(CAMERA, p, arcade.interactables) ||
               (frustum.containsPoint(p) && arcade.interactables.hasLineOfSight(lens, p));
             if (!visible) continue;
             if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) inside++;
-            else seen.push(`(${x}, ${y}, ${z}), ${share} open`);
+            else seen.push(`(${x}, ${y} up, ${z}), ${share} open`);
           }
         }
       }
@@ -340,7 +349,7 @@ describe('sendMonitorTo in the real arcade (V4F)', () => {
   it('stands the monitoring guard up and sends him to search the electrical room, alarm or not', async () => {
     const { guards, guard, opened, step, search } = await guardArcade({ x: 11.4, z: -17.5 });
     const { id, searchPoints } = { id: guard.id, searchPoints: areaSpec('electrical_room').searchPoints };
-    const spot = { x: -28.5, z: -28.5 };
+    const spot = below(2.46, 20);
     const until = (done: () => boolean, seconds: number) => {
       for (let t = 0; t < seconds && !done(); t += DT) step(HIDDEN, false);
       expect(done()).toBe(true);
@@ -366,8 +375,9 @@ describe('sendMonitorTo in the real arcade (V4F)', () => {
 
     // As the caller will: the desk closes with the cameras and opens again once they are back.
     guards.setSecurityDesk(null);
-    until(() => Math.hypot(guard.x - searchPoints[0].x, guard.z - searchPoints[0].z) < 1e-6, 40);
-    expect([...new Set(opened)]).toEqual(['security_door', 'staff_wing_door', 'electrical_door']);
+    until(() => distanceOnFloor(guard, searchPoints[0]) < 1e-6, 40);
+    // Down the South stairs, the nearer ones from his desk (V7).
+    expect([...new Set(opened)]).toEqual(['security_door', 'south_stairs_door', 'electrical_door']);
     expect(search(searchPoints).looked).toEqual(expect.arrayContaining([0, 1]));
     expect(guard.mode).toBe('patrolling');
 
@@ -384,7 +394,7 @@ describe('sendMonitorTo in the real arcade (V4F)', () => {
     const { guards, guard, step } = await guardArcade({ x: 11.4, z: -17.5 });
     guards.setSecurityDesk(SECURITY_DESK_SEAT);
     for (let t = 0; t < 90 && !guards.isMonitoring(); t += DT) step(HIDDEN, false);
-    guards.sendMonitorTo({ x: -28.5, z: -28.5 });
+    guards.sendMonitorTo(below(2.46, 20));
     step(HIDDEN, false);
     guards.raiseAlarm({ x: -22.9, z: -28.5 });
     expect(guard.lastKnownPlayerPos).toEqual(areaSpec('manager_office').searchPoints[0]);
@@ -394,7 +404,7 @@ describe('sendMonitorTo in the real arcade (V4F)', () => {
     expect(guards.isMonitoring()).toBe(true);
     step(new THREE.Vector3(16.6, EYE_M, -19.3), true);
     expect(guard.mode).toBe('pursuing');
-    expect(guards.sendMonitorTo({ x: -28.5, z: -28.5 })).toBeNull();
+    expect(guards.sendMonitorTo(below(2.46, 20))).toBeNull();
     expect(guard.mode).toBe('pursuing');
   }, LONG);
 });

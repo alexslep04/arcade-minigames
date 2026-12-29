@@ -34,7 +34,7 @@ import {
 } from '../../src/world/doorRegistry';
 import { feelOutNear, joinDoorLine } from '../../src/world/doorWalk';
 import { isInEmployeeRestroom } from '../../src/world/employeeRestroom';
-import { EYE_HEIGHT_M, FLOOR_Y, type FloorId } from '../../src/world/floors';
+import { EYE_HEIGHT_M, FLOOR_Y, floorOf, type FloorId } from '../../src/world/floors';
 import { followThrough, isInside, projectLastKnown } from '../../src/world/guardSearch';
 import { InteractableManager } from '../../src/world/interactables';
 import { JUKEBOX_SPOTS, jukeboxesVolumeAt } from '../../src/world/jukeboxes';
@@ -49,7 +49,8 @@ import { SeatingController } from '../../src/world/seating';
 import { SECURITY_CAMERAS, cameraForward, cameraSeesPoint } from '../../src/world/securityCameras';
 import { SecurityGuardManager } from '../../src/world/securityGuards';
 import { SECURITY_DOORWAY, isInSecurityRoom, nearSecurityRoom } from '../../src/world/securityRoom';
-import { ELECTRICAL_MAIN_PANEL, WING_CORRIDOR_MID_Z, WING_ROOMS_MID_Z, inHoldReach } from '../../src/world/staffWingLayout';
+import { ELECTRICAL_MAIN_PANEL } from '../../src/world/basementLayout';
+import { OFFICE_SAFE, WING_CORRIDOR_MID_Z, WING_ROOMS_MID_Z, inHoldReach } from '../../src/world/staffWingLayout';
 import { VAULT_LOBBY_FRONT, VAULT_SEARCH_POINT } from '../../src/world/vaultLayout';
 import { WorkerBrain, workerBody, type WorkerAgent, type WorkerNav, type WorkerSites } from '../../src/world/workerBrain';
 import { WorkerDoorNav } from '../../src/world/workers';
@@ -282,7 +283,7 @@ describe('sight, catches and noise between floors', () => {
 
   it('a camera sees nobody below it', () => {
     const world = new InteractableManager();
-    for (const cam of SECURITY_CAMERAS) {
+    for (const cam of SECURITY_CAMERAS.filter((c) => floorOf(c) === 0)) {
       // On along its view, down through the floor to the height of an eye below.
       const ahead = cameraForward(cam);
       const down = eyeAt(0, 0, -1).y;
@@ -384,8 +385,8 @@ describe('rooms, doors and routes on two floors', () => {
       const middle = { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 };
       const [there, across] = floor === 0 ? [middle, below(middle)] : [below(middle), middle];
       expect(areaAt(there)?.id, spec.id).toBe(spec.id);
-      // Only the South restroom has a room right under it, the service corridor.
-      const other = spec.id === 'south_restroom' ? 'service_corridor' : undefined;
+      // Only the South restroom has a room right under it, the service corridor. A stair counts to both floors.
+      const other = spec.id === 'south_restroom' ? 'service_corridor' : spec.id === 'west_stairs' ? spec.id : undefined;
       expect(areaAt(across)?.id, spec.id).toBe(other);
       expect(isInStaffArea(across), spec.id).toBe(other !== undefined);
     }
@@ -536,10 +537,13 @@ describe('things in reach on two floors', () => {
   });
 
   it('a key held on a prop does not reach it from below', () => {
-    const { stand } = ELECTRICAL_MAIN_PANEL;
-    expect(inHoldReach(ELECTRICAL_MAIN_PANEL, stand)).toBe(true);
-    expect(inHoldReach(ELECTRICAL_MAIN_PANEL, below(stand))).toBe(false);
-    const downstairs = { ...ELECTRICAL_MAIN_PANEL, floor: -1 as const };
+    const { stand } = OFFICE_SAFE;
+    expect(inHoldReach(OFFICE_SAFE, stand)).toBe(true);
+    expect(inHoldReach(OFFICE_SAFE, below(stand))).toBe(false);
+    // The electrical room's are downstairs (V7).
+    expect(inHoldReach(ELECTRICAL_MAIN_PANEL, ELECTRICAL_MAIN_PANEL.stand)).toBe(true);
+    expect(inHoldReach(ELECTRICAL_MAIN_PANEL, { ...ELECTRICAL_MAIN_PANEL.stand, floor: 0 })).toBe(false);
+    const downstairs = { ...OFFICE_SAFE, floor: -1 as const };
     expect(inHoldReach(downstairs, below(stand))).toBe(true);
     expect(inHoldReach(downstairs, stand)).toBe(false);
   });

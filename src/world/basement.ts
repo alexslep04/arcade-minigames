@@ -4,10 +4,13 @@ import {
   BASEMENT_LIGHTS,
   BASEMENT_OPEN,
   BASEMENT_SIGNS,
+  ELECTRICAL_DOORS,
+  ELECTRICAL_DOORWAYS,
   SERVICE_CORRIDOR,
   SOUTH_STAIRS_PASSAGE,
   STORAGE_DOORWAYS,
   STORAGE_DOORWAY_HEIGHT_M,
+  WEST_STAIRS_PASSAGE,
   basementGround,
 } from './basementLayout';
 import { BoxBatch, unseenBox } from './boxBatch';
@@ -48,6 +51,7 @@ export function buildBasement(
   const wells = STAIRS.flatMap(({ well }) => (well ? [well.block] : []));
   for (const piece of basementGround(wells)) solid(piece, GROUND_Y, SLAB_BOTTOM_Y, ground);
   for (const doorway of STORAGE_DOORWAYS) solid(doorway, GROUND_Y + STORAGE_DOORWAY_HEIGHT_M, SLAB_BOTTOM_Y, ground);
+  ELECTRICAL_DOORWAYS.forEach((doorway, i) => solid(doorway, GROUND_Y + ELECTRICAL_DOORS[i].height, SLAB_BOTTOM_Y, ground));
 
   // No two pieces lie over each other, or they would flicker. A stairwell has its own.
   const places: FloorRect[] = [];
@@ -112,7 +116,7 @@ function addStripes(stripes: BoxBatch): void {
   }
 }
 
-/** Two pipes under the ceiling along each side of the loop, on its outer wall. */
+/** Two pipes under the ceiling along each side of the loop, on its outer wall, the West ones on to the stairs there. */
 function addPipes(pipes: BoxBatch): void {
   const y = BASEMENT_CEILING_Y - PIPE.below;
   const [north, east, south, west] = SERVICE_CORRIDOR;
@@ -122,20 +126,20 @@ function addPipes(pipes: BoxBatch): void {
         .rotateZ(Math.PI / 2).translate((r.minX + r.maxX) / 2, y, z));
     }
     const x = west.minX + off;
-    pipes.addGeometry(new THREE.CylinderGeometry(PIPE.radius, PIPE.radius, west.maxZ - west.minZ, 8)
-      .rotateX(Math.PI / 2).translate(x, y - 2 * PIPE.radius, (west.minZ + west.maxZ) / 2));
+    pipes.addGeometry(new THREE.CylinderGeometry(PIPE.radius, PIPE.radius, west.maxZ - WEST_STAIRS_PASSAGE.minZ, 8)
+      .rotateX(Math.PI / 2).translate(x, y - 2 * PIPE.radius, (WEST_STAIRS_PASSAGE.minZ + west.maxZ) / 2));
     // The passage to the stairs opens in the East side's outer wall: over it they run on, under the ceiling.
     pipes.addGeometry(new THREE.CylinderGeometry(PIPE.radius, PIPE.radius, east.maxZ - east.minZ, 8)
       .rotateX(Math.PI / 2).translate(east.maxX - off, y - 2 * PIPE.radius, (east.minZ + east.maxZ) / 2));
   }
 }
 
-/** The corridor's straight runs without its corners, and the passage. */
+/** The corridor's straight runs without its corners, and the passages to the two stairs. */
 function innerRuns(): FloorRect[] {
   const [north, east, south, west] = SERVICE_CORRIDOR;
   return [
     { ...north, minX: west.maxX, maxX: east.minX }, { ...south, minX: west.maxX, maxX: east.minX },
     { ...west, minZ: north.maxZ, maxZ: south.minZ }, { ...east, minZ: north.maxZ, maxZ: SOUTH_STAIRS_PASSAGE.minZ },
-    SOUTH_STAIRS_PASSAGE,
+    SOUTH_STAIRS_PASSAGE, WEST_STAIRS_PASSAGE,
   ];
 }

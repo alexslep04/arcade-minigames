@@ -96,8 +96,36 @@ export const SOUTH_STAIRS: StairSpec & { well: StairWell } = {
   },
 };
 
+/**
+ * West stairs: out of the staff hallway's West end, down to the North where the electrical room was,
+ * round on a landing, and back South to the basement, under the hallway.
+ */
+export const WEST_STAIRS: StairSpec & { well: StairWell } = {
+  id: 'west_stairs',
+  flights: [
+    { minX: -30.66, maxX: -28.66, minZ: -31.5, maxZ: -28.5, axis: 'z', from: -2, to: 0 },
+    { minX: -30.66, maxX: -26.46, minZ: -33.3, maxZ: -31.5, axis: 'x', from: -2, to: -2 },
+    { minX: -28.46, maxX: -26.46, minZ: -31.5, maxZ: -28.5, axis: 'z', from: -2, to: -4 },
+  ],
+  // In the hallway before its door.
+  top: { x: -29.86, z: -25.4 },
+  bottom: { x: -27.46, z: -25.2, floor: -1 },
+  via: [{ x: -29.66, z: -32.4 }, { x: -27.46, z: -32.4 }],
+  well: {
+    // Its West and North walls are the staff wing's own there, and its East one the manager's office's.
+    block: { minX: -31, maxX: -26.1, minZ: -33.64, maxZ: -26.7 },
+    head: { minX: -30.66, maxX: -28.66, minZ: -28.5, maxZ: -26.7 },
+    foot: { minX: -28.46, maxX: -26.46, minZ: -28.5, maxZ: -26.7, floor: -1 },
+    doors: [{
+      // Its leaf too rests along the well's West wall.
+      id: 'west_stairs_door', wall: 'north', min: -30.61, max: -29.11, height: 2.4,
+      outside: -26.5, inside: -26.7, hinge: 'west', sign: 'STAIRS',
+    }],
+  },
+};
+
 /** No two of their flights share a point seen from above, and none lies over or under a room. */
-export const STAIRS: readonly StairSpec[] = [SOUTH_STAIRS];
+export const STAIRS: readonly StairSpec[] = [SOUTH_STAIRS, WEST_STAIRS];
 
 /** So near the edge of a flight a point is still on it, or a point worked out to be on the edge could miss it for a rounding error. */
 const EDGE_M = 1e-6;

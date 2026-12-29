@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { floorOf, stairAt } from '../../src/world/floors';
 import type { XZ } from '../../src/world/crowd';
 import { doorSpec, mayOpen } from '../../src/world/doorRegistry';
 import type { DoorInteractableId } from '../../src/world/interactables';
@@ -101,7 +102,12 @@ it('routes between a worker\'s places in the real arcade stay walkable and cheap
     const graph = createWorkerNavigationGraph();
     const opens = (id: DoorInteractableId) => mayOpen('worker', doorSpec(id)?.access ?? 'stall');
     let checks = 0;
-    const canWalk = (a: XZ, b: XZ) => { checks++; return interactables.canWalk(a, b, opens); };
+    // As his own planner has it, no leg between two places upstairs goes by the basement (V7), and none is looked at.
+    const canWalk = (a: XZ, b: XZ) => {
+      if ([a, b].some((p) => floorOf(p) === -1 || stairAt(p))) return false;
+      checks++;
+      return interactables.canWalk(a, b, opens);
+    };
     const places: XZ[] = [
       MAINTENANCE_REST_SPOTS[0].approach, MAINTENANCE_FRIDGE.stand, MAINTENANCE_DISPOSAL.stand,
       ...SPILL_SPOTS, ...VENDING_MACHINES.map((m) => m.stand),
@@ -127,8 +133,9 @@ it('routes between a worker\'s places in the real arcade stay walkable and cheap
       }
     }
     // The longest are between the West and the casino restrooms, at either end of the arcade. The casino's
-    // only entrance is at z 0, so the way to its restroom doubles back North (V5C) and more nodes look promising.
-    expect(most).toBeLessThanOrEqual(145);
+    // only entrance is at z 0, so the way to its restroom doubles back North (V5C) and more nodes look promising;
+    // and since V7 the staff hallway leads through to the West wing, which is one more way to look at.
+    expect(most).toBeLessThanOrEqual(160);
     expect(total / plans).toBeLessThanOrEqual(40);
 
     // Shut in the maintenance room by a door he can't pass: nodes see every place, he can't reach them.

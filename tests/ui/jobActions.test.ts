@@ -9,8 +9,9 @@ import { workTargetFor } from '../../src/cabinetActions';
 import { HoldToAct } from '../../src/stealthFlow';
 import { heldItemHint } from '../../src/ui/toolbarModel';
 import type { WiringPuzzle } from '../../src/ui/wiringPuzzle';
+import type { XZ } from '../../src/world/floors';
 import { GLASSES_SETS } from '../../src/world/jobSpots';
-import { ELECTRICAL_MAIN_PANEL } from '../../src/world/staffWingLayout';
+import { ELECTRICAL_MAIN_PANEL } from '../../src/world/basementLayout';
 import { withTool } from '../sim/testHelpers';
 
 type JobSpec = [JobType, number, Partial<ShiftJob>?];
@@ -36,7 +37,7 @@ function setup(specs: JobSpec[], tool: ToolId | null = null) {
   const sound = { playCoinInsert: vi.fn(), playUiClick: vi.fn(), playLose: vi.fn() };
   const picked = new Set<string>();
   let puzzle: WiringPuzzle | null = null;
-  const player = { x: ELECTRICAL_MAIN_PANEL.stand.x, z: ELECTRICAL_MAIN_PANEL.stand.z };
+  const player: XZ = { ...ELECTRICAL_MAIN_PANEL.stand };
   let wiring: { finish: (solved: boolean) => void; forfeit: () => void } | null = null;
   const jobActions = new JobActions({
     getState: () => state,

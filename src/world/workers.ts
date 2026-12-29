@@ -5,7 +5,7 @@ import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './char
 import { PLAYER_CLEARANCE_M, bodyAt, walksIntoPlayer, type CrowdBody, type CrowdContext, type XZ } from './crowd';
 import { DOOR_SPECS, doorSpec } from './doorRegistry';
 import { DOOR_LINE_M, DOORWAY_EDGE_M, feelOut, joinDoorLine, leavesAgainst, nearestOnLeg, spotOffLeaf } from './doorWalk';
-import { distanceOnFloor, flatDistance, groundY, shifted } from './floors';
+import { STAIRS, distanceOnFloor, flatDistance, floorOf, groundY, inRect, shifted, stairAt } from './floors';
 import { moveToFloor } from './floorView';
 import type { DoorInteractableId, InteractableManager } from './interactables';
 import { planRoute } from './navPlan';
@@ -37,6 +37,10 @@ const SHUT_LEAF_REACH_M = 1.1;
 /** The ring of points a way round the player goes by, and how far off the next node from it may be. */
 const WAY_ROUND = { points: 12, radius: PLAYER_CLEARANCE_M + 0.05, node: 8 };
 const EPS = 1e-6;
+
+/** In the basement or on the way down to it, from the inside of the stairs' doors on. */
+const isBelow = (p: XZ): boolean =>
+  floorOf(p) === -1 || stairAt(p) !== null || STAIRS.some(({ well }) => well !== undefined && inRect(p, well.head));
 
 /**
  * Walks over the worker graph, and the doors on the way. A shut door is met along the nav edge
@@ -124,8 +128,10 @@ export class WorkerDoorNav implements WorkerNav {
 
   private plan(from: XZ, to: XZ): XZ[] | null {
     const graph = this.avoid ? [...this.graph, ...this.ringRound(this.avoid)] : this.graph;
-    return planRoute(graph, from, to, (a, b) =>
-      this.nodes.has(a) && this.nodes.has(b) ? this.canWalkOpening(a, b) : this.canWalk(a, b));
+    // He goes down for something to do there, never to come up by the other stairs.
+    const upstairs = !isBelow(from) && !isBelow(to);
+    return planRoute(graph, from, to, (a, b) => !(upstairs && (isBelow(a) || isBelow(b))) &&
+      (this.nodes.has(a) && this.nodes.has(b) ? this.canWalkOpening(a, b) : this.canWalk(a, b)));
   }
 
   /** Points round the player, each joined to the next and to the nodes near by. */

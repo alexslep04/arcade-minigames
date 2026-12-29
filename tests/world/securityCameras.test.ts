@@ -5,6 +5,7 @@ import { CASINO_AREA, RESTROOM_AREAS } from '../../src/world/areas';
 import { EMPLOYEE_RESTROOM_BOUNDS } from '../../src/world/employeeRestroom';
 import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
 import { FENCE_SEAT } from '../../src/world/fenceNpc';
+import { FLOOR_Y, floorOf, type FloorId } from '../../src/world/floors';
 import { FloorView, floorGroup } from '../../src/world/floorView';
 import { InteractableManager } from '../../src/world/interactables';
 import { MAINTENANCE_ROOM_BOUNDS } from '../../src/world/maintenanceCloset';
@@ -25,12 +26,13 @@ import {
   type SecurityCameraSpec,
 } from '../../src/world/securityCameras';
 import { SECURITY_DOORWAY, SECURITY_ROOM_BOUNDS } from '../../src/world/securityRoom';
+import { ELECTRICAL_ROOM_BOUNDS } from '../../src/world/basementLayout';
 import {
-  ELECTRICAL_ROOM_BOUNDS,
   MANAGER_OFFICE_BOUNDS,
   PRIZE_STOCKROOM_BOUNDS,
   STAFF_WING_BOUNDS,
   STAFF_WING_CORRIDOR,
+  WING_CORRIDOR_END_X,
   WING_ROOM_DOORS,
   WING_ROOM_DOORWAY,
 } from '../../src/world/staffWingLayout';
@@ -38,7 +40,8 @@ import { VAULT_LOBBY_BOUNDS, VAULT_LOBBY_DOORWAY, VAULT_ROOM_BOUNDS } from '../.
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument, type Mock2dContext } from './mock2d';
 
-type Rect = { minX: number; maxX: number; minZ: number; maxZ: number };
+type Rect = { minX: number; maxX: number; minZ: number; maxZ: number; floor?: FloorId };
+const groundOf = (r: Rect) => FLOOR_Y[floorOf(r)];
 
 /** The areas the cameras cover (scene.ts zone comments; the casino is CASINO_AREA): public ones, the electrical room, the staff hallway and the vault's lobby. */
 const ZONES: Record<SecurityCameraSpec['zone'], Rect> = {
@@ -57,22 +60,17 @@ const LOW_ZONES: readonly SecurityCameraSpec['zone'][] = ['electrical', 'staff_h
 
 /** The one private room with its own camera (V4F). */
 const ELECTRICAL_ROOM = 'electrical room';
-/** The rooms the hallway camera sees into through their open doors (V5C). The stockroom's is too far along. */
-const SEEN_FROM_HALL = [ELECTRICAL_ROOM, "manager's office"];
-/** The cameras that may see into a private room, its doors open or shut. */
-const mayLookInto = (room: string, open: boolean): string[] => [
-  ...(room === ELECTRICAL_ROOM ? ['camera_electrical'] : []),
-  ...(open && SEEN_FROM_HALL.includes(room) ? [HALL_CAMERA_ID] : []),
-];
+/** The cameras that may see into a private room: its own. The hallway's sees into no room off it since it hangs in the corner (V7). */
+const mayLookInto = (room: string): string[] => (room === ELECTRICAL_ROOM ? ['camera_electrical'] : []);
 
-/** Eye heights a player's head can be at: low, standing, and at the top of a jump. */
+/** Eye heights over the room's floor a player's head can be at: low, standing, and at the top of a jump. */
 const EYES_Y = [1.0, 1.65, 2.3];
 
 function grid(r: Rect, step: number, ys: readonly number[] = EYES_Y): THREE.Vector3[] {
   const points: THREE.Vector3[] = [];
   for (let x = r.minX; x <= r.maxX + 1e-9; x += step) {
     for (let z = r.minZ; z <= r.maxZ + 1e-9; z += step) {
-      for (const y of ys) points.push(new THREE.Vector3(x, y, z));
+      for (const y of ys) points.push(new THREE.Vector3(x, groundOf(r) + y, z));
     }
   }
   return points;
@@ -127,7 +125,7 @@ describe('security cameras in the real arcade', () => {
     expect(new Set(SECURITY_CAMERAS.map((c) => c.id)).size).toBe(11);
     expect(SECURITY_CAMERAS[10]).toMatchObject({ id: 'camera_vault_lobby', zone: 'vault' });
     expect(SECURITY_CAMERAS[8].zone).toBe('electrical');
-    expect(SECURITY_CAMERAS[9]).toMatchObject({ id: HALL_CAMERA_ID, zone: 'staff_hall', z: -25, yaw: Math.PI / 2, y: 2.9 });
+    expect(SECURITY_CAMERAS[9]).toMatchObject({ id: HALL_CAMERA_ID, zone: 'staff_hall', yaw: -0.92, y: 2.9 });
     const count = (zone: SecurityCameraSpec['zone']) => SECURITY_CAMERAS.filter((c) => c.zone === zone).length;
     expect({
       lobby: count('lobby'), hall: count('hall'), west: count('west'),
@@ -139,15 +137,17 @@ describe('security cameras in the real arcade', () => {
       expect(inRect(ZONES[cam.zone], cam), cam.id).toBe(true);
       // Up by the ceiling, 5 m or its room's own, looking down into the room.
       const low = LOW_ZONES.includes(cam.zone);
-      expect(cam.ceilingY, cam.id).toBe(low ? 3.2 : undefined);
-      expect(cam.y, cam.id).toBeGreaterThan(low ? 2.5 : 3.5);
-      expect(cam.y, cam.id).toBeLessThan(low ? 3.0 : 4.8);
+      const ground = groundOf(ZONES[cam.zone]);
+      expect(floorOf(cam), cam.id).toBe(floorOf(ZONES[cam.zone]));
+      expect(cam.ceilingY, cam.id).toBe(low ? ground + 3.2 : undefined);
+      expect(cam.y - ground, cam.id).toBeGreaterThan(low ? 2.5 : 3.5);
+      expect(cam.y - ground, cam.id).toBeLessThan(low ? 3.0 : 4.8);
       expect(cam.pitch, cam.id).toBeLessThan(0);
       // Each is built, with its lamp, and stays out of reach: no collider, nothing in the walkway.
       const group = arcade.scene.getObjectByName(`security_camera_${i}`);
       expect(group, cam.id).toBeDefined();
       expect(group!.getObjectByName(`security_camera_${i}_lamp`), cam.id).toBeDefined();
-      expect(new THREE.Box3().setFromObject(group!).min.y, cam.id).toBeGreaterThan(low ? 2.4 : 3.5);
+      expect(new THREE.Box3().setFromObject(group!).min.y - ground, cam.id).toBeGreaterThan(low ? 2.4 : 3.5);
 
       // It watches its own zone: a fair share of the zone's standing eyes is in view.
       const eyes = grid(ZONES[cam.zone], 0.5, [1.65]);
@@ -180,7 +180,7 @@ describe('security cameras in the real arcade', () => {
       setDoors(open);
       for (const [name, rect] of rooms) {
         const points = grid(rect, 0.25);
-        const allowed = mayLookInto(name, open);
+        const allowed = mayLookInto(name);
         expect(seen(points, allowed), `${name}, doors ${open ? 'open' : 'shut'}`).toEqual([]);
         // The live cameras together, as main.ts asks them.
         expect(points.some((p) => cameras.sees(p)), name).toBe(allowed.length > 0);
@@ -224,9 +224,9 @@ describe('security cameras in the real arcade', () => {
         // The room itself: 0.6 m in from each bound, past the 0.5 m North wall and the
         // 0.34 m annex walls, so a wall's outer face or a door's recess is not the room.
         const points = grid({ minX: rect.minX + INSET_M, maxX: rect.maxX - INSET_M,
-          minZ: rect.minZ + INSET_M, maxZ: rect.maxZ - INSET_M }, 0.25, ys);
+          minZ: rect.minZ + INSET_M, maxZ: rect.maxZ - INSET_M, floor: rect.floor }, 0.25, ys);
         for (const { cam, camera, frustum } of feeds) {
-          if (mayLookInto(name, open).includes(cam.id)) continue;
+          if (mayLookInto(name).includes(cam.id)) continue;
           const point = points.find((p) => frustum.containsPoint(p) &&
             arcade.interactables.hasLineOfSight(camera.position, p));
           if (point) {
@@ -254,11 +254,22 @@ describe('security cameras in the real arcade', () => {
         for (const y of EYES_Y) {
           // Across each room door's opening, less a body, from the hallway's South wall to the threshold.
           const half = WING_ROOM_DOORWAY.width / 2 - 0.06 - 0.3;
-          for (const { centreX } of WING_ROOM_DOORS) {
-            for (const dx of [-half, 0, half]) for (const z of [-23.8, -24.5, -25.2, -26, -26.3, minZ]) check(centreX + dx, z, y);
+          /** The last half metre of the East door, right by the camera, is beside its view. */
+          const across = (x: number) => (x === -19.5 ? -half / 2 : half);
+          // The office's, the one of the stairs (V7), and the stockroom's as far as the camera right over it can look down.
+          const stairsX = -29.86;
+          for (const [centreX, zs] of [
+            [-22.9, [-23.8, -24.5, -25.2, -26, -26.3, minZ]],
+            // The West door's leaf, all the way open, stands before the nearer half of it.
+            [stairsX, [...(open ? [] : [-23.8, -24.5]), -25.2, -26, -26.3]],
+            [-19.5, [-23.8, -24.5, -25.2]],
+          ] as const) {
+            for (const dx of [-half, 0, across(centreX)]) for (const z of zs) check(centreX + dx, z, y);
           }
-          // Down the hallway from the first of them to its East end: only the wing's own open leaf stands in the way.
-          for (let x = -28.9; x <= (open ? -19.8 : -18.9); x += 0.5) for (const z of [-23.8, -25, -26.2]) check(x, z, y);
+          // Inside both doors to the arcade, from the threshold on (V7).
+          for (const x of [-28, -19.5]) for (const dx of [-half, 0, across(x)]) for (const z of [-23.8, -24.5, -25]) check(x + dx, z, y);
+          // Down the hallway from its West end to its East door: only the West door's own open leaf stands in the way.
+          for (let x = open ? -28.4 : -30.3; x <= -20.6; x += 0.5) for (const z of [-23.8, -25, -26.2]) check(x, z, y);
         }
       }
       setDoors(false);
@@ -266,9 +277,8 @@ describe('security cameras in the real arcade', () => {
     });
 
     it('sees nothing in the lobby, the Break Room or a restroom, with every door open', () => {
-      const rects: Rect[] = [
-        { ...ZONES.west, maxZ: -9, minZ: maxZ + 0.01 }, ZONES.lobby, EMPLOYEE_ROOM_BOUNDS, EMPLOYEE_RESTROOM_BOUNDS, ...RESTROOM_AREAS,
-      ];
+      const open: Rect[] = [{ ...ZONES.west, maxZ: -9, minZ: maxZ + 0.01 }, ZONES.lobby];
+      const rects: Rect[] = [...open, EMPLOYEE_ROOM_BOUNDS, EMPLOYEE_RESTROOM_BOUNDS, ...RESTROOM_AREAS];
       const camera = createFeedCamera(HALL_CAMERA);
       const frustum = new THREE.Frustum().setFromProjectionMatrix(
         new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -280,8 +290,10 @@ describe('security cameras in the real arcade', () => {
         }
         for (const rect of rects) {
           for (const p of grid(rect, 0.25, [0.1, 1.0, 1.65, 2.4])) {
+            // Its picture has both doors to the arcade in it (V7), so what shows through them open is the arcade's floor.
+            const throughDoor = share > 0 && open.includes(rect);
             if (cameraSeesPoint(HALL_CAMERA, p, arcade.interactables) ||
-              (frustum.containsPoint(p) && arcade.interactables.hasLineOfSight(camera.position, p))) visible.push(p.toArray().join(', '));
+              (!throughDoor && frustum.containsPoint(p) && arcade.interactables.hasLineOfSight(camera.position, p))) visible.push(p.toArray().join(', '));
           }
         }
       }
@@ -314,16 +326,18 @@ describe('security cameras in the real arcade', () => {
       expect(rod.min.y).toBeLessThan(head.max.y);
       expect(head.max.y).toBeLessThan(3.2 - 0.02);
       expect(head.min.x).toBeGreaterThan(minX + 0.01);
-      expect(head.max.x).toBeLessThan(maxX);
-      // In the middle of the hallway, over everybody's head.
-      expect(head.min.z).toBeGreaterThan(minZ + 1);
+      expect(head.max.x).toBeLessThan(WING_CORRIDOR_END_X - 0.01);
+      expect(WING_CORRIDOR_END_X).toBeLessThan(maxX);
+      // In the corner by the East door (V7), over everybody's head.
+      expect(head.min.z).toBeGreaterThan(minZ + 0.01);
       expect(head.max.z).toBeLessThan(-23.5 - 1);
       expect(head.min.y).toBeGreaterThan(2.7);
       expect(STAFF_WING_BOUNDS.minX).toBe(minX);
-      const others = ['staff_wing_light_west_panel', 'electrical_door_sign'].map((name) =>
+      const others = ['staff_wing_light_west_panel', 'staff_wing_light_east_panel', 'west_stairs_door_sign', 'office_door_sign', 'stockroom_door_sign'].map((name) =>
         new THREE.Box3().setFromObject(arcade.scene.getObjectByName(name)!));
       for (const part of parts) for (const other of others) expect(part.intersectsBox(other)).toBe(false);
-      for (const { id } of WING_ROOM_DOORS) {
+      const doors = [...WING_ROOM_DOORS.map(({ id }) => id), 'staff_wing_door', 'staff_wing_west_door', 'west_stairs_door'];
+      for (const id of doors) {
         const { pivot, openAngle, closedAngle } = arcade.doors.get(id);
         for (let k = 0; k <= 10; k++) {
           pivot.rotation.y = closedAngle + (openAngle - closedAngle) * k / 10;
@@ -500,7 +514,7 @@ describe('SecurityCameras lamps', () => {
       const dome = lamp.localToWorld(new THREE.Vector3(0, -0.035, 0));
       const heading = new THREE.Vector3(Math.sin(cam.yaw), 0, Math.cos(cam.yaw));
       for (const d of cam.zone === 'electrical' ? [1, 1.75, 2.5] : cam.zone === 'staff_hall' ? [1, 3, 6, 10] : cam.zone === 'vault' ? [0.75, 1.5, 2.5] : [3, 6, 10, 14]) {
-        const viewer = lens.clone().addScaledVector(heading, d).setY(1.65);
+        const viewer = lens.clone().addScaledVector(heading, d).setY(groundOf(ZONES[cam.zone]) + 1.65);
         raycaster.set(viewer, dome.clone().sub(viewer).normalize());
         const [first] = raycaster.intersectObject(group, true);
         expect(first?.object, `${cam.id} from ${d} m`).toBe(lamp);

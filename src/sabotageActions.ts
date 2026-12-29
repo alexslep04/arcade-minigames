@@ -12,14 +12,10 @@ import { LOCAL_PLAYER_ID, SABOTAGE_HOLD_SECONDS } from './sim/config';
 import { isPowerOut } from './sim/power';
 import type { Action, GameState } from './sim/types';
 import { HoldToAct, TOO_FAR_TOAST } from './stealthFlow';
+import { ELECTRICAL_CAMERA_PANEL, ELECTRICAL_MAIN_PANEL } from './world/basementLayout';
 import type { XZ } from './world/crowd';
 import { electricalPanelPrompt, type ElectricalPanelId } from './world/interactables';
-import {
-  ELECTRICAL_CAMERA_PANEL,
-  ELECTRICAL_MAIN_PANEL,
-  inHoldReach,
-  type ElectricalPanelSpot,
-} from './world/staffWingLayout';
+import { inHoldReach, type ElectricalPanelSpot } from './world/staffWingLayout';
 
 export type SabotageId = ElectricalPanelId;
 

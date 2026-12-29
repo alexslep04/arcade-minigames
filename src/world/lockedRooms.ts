@@ -7,7 +7,7 @@ import { STAFF_WING_CORRIDOR } from './staffWingLayout';
 
 /** The locked rooms' doors, and which of them open to the player (V4 E2). Pure: no three.js, no physics. */
 
-export type KeycardDoorId = 'security_door' | 'office_door' | 'electrical_door' | 'vault_lobby_door';
+export type KeycardDoorId = 'security_door' | 'office_door' | 'electrical_door' | 'vault_lobby_door' | 'electrical_storage_door';
 
 /** Each keycard door and the locked room behind it. */
 export const KEYCARD_DOORS = {
@@ -15,11 +15,12 @@ export const KEYCARD_DOORS = {
   office_door: 'manager_office',
   electrical_door: 'electrical_room',
   vault_lobby_door: 'vault_lobby',
+  electrical_storage_door: 'electrical_room',
 } as const satisfies Record<KeycardDoorId, LockedRoomId>;
 
 const DOOR_IDS = Object.keys(KEYCARD_DOORS) as KeycardDoorId[];
 /** The vault's own door takes a code. */
-const LOCKED_ROOM_IDS: readonly LockedRoomId[] = [...Object.values(KEYCARD_DOORS), 'vault'];
+const LOCKED_ROOM_IDS: readonly LockedRoomId[] = [...new Set<LockedRoomId>(Object.values(KEYCARD_DOORS)), 'vault'];
 
 export function isKeycardDoorId(id: string): id is KeycardDoorId {
   return Object.prototype.hasOwnProperty.call(KEYCARD_DOORS, id);
@@ -50,8 +51,8 @@ export function unlockedKeycardDoors(state: GameState, playerId: PlayerId, pos: 
   return new Set(DOOR_IDS.filter((door) => keycardDoorUnlocked(state, playerId, door, pos)));
 }
 
-/** V5C: the rooms off the staff hallway that nobody may be seen going into. */
-export const HALL_WATCHED_ROOMS = ['manager_office', 'electrical_room'] as const satisfies readonly LockedRoomId[];
+/** V5C: the rooms off the staff hallway that nobody may be seen going into. The electrical room has moved downstairs (V7), and its own camera watches it. */
+export const HALL_WATCHED_ROOMS = ['manager_office'] as const satisfies readonly LockedRoomId[];
 
 const isHallWatched = (room: LockedRoomId | null): boolean => HALL_WATCHED_ROOMS.some((watched) => watched === room);
 

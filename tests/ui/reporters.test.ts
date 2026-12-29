@@ -13,6 +13,7 @@ import {
   tamperReported,
   type PendingReport,
 } from '../../src/reporters';
+import { SOUTH_STAIRS } from '../../src/world/floors';
 import { areaSpec } from '../../src/world/doorRegistry';
 
 const at = { x: 3, z: -4 };
@@ -78,21 +79,24 @@ describe('witness reporters (spec 4.4)', () => {
   });
 
   it('a reporter does not walk into any staff room: it follows a guard outside, else waits in the lobby by the nearest one', () => {
-    expect(STAFF_AREAS).toHaveLength(12);
-    // Then the vault's lobby, the vault and the basement's two (V7). They are off the casino (see vault.test.ts).
+    expect(STAFF_AREAS).toHaveLength(14);
+    // Then the vault's lobby, the vault, the basement's two and the West stairs with their passage (V7). They are off the casino (see vault.test.ts).
     expect(STAFF_AREAS[8].bounds).toBe(areaSpec('vault_lobby').bounds);
     expect(STAFF_AREAS[9].bounds).toBe(areaSpec('vault').bounds);
     expect(STAFF_AREAS[10].bounds).toBe(areaSpec('storage_hall').bounds);
     expect(STAFF_AREAS[11].bounds).toBe(areaSpec('service_corridor').bounds);
+    expect(STAFF_AREAS[12].bounds).toBe(areaSpec('west_stairs').bounds);
+    expect(STAFF_AREAS[13].bounds).toBe(areaSpec('west_passage').bounds);
     const [closet, room, security, bathroom, ...wing] = STAFF_AREAS.slice(0, 8);
-    // V4E: the staff wing and its rooms, all waited for at the wing's own door.
+    // V4E: the staff wing and its rooms, all waited for at the wing's own door. The electrical room is downstairs since V7.
     expect(wing.map((area) => area.bounds)).toEqual(
       (['staff_wing', 'prize_stockroom', 'manager_office', 'electrical_room'] as const).map((id) => areaSpec(id).bounds));
-    for (const guard of [{ x: -25, z: -24.5 }, { x: -19.5, z: -28 }, { x: -22.9, z: -26.6 }, { x: -28.5, z: -29 }]) {
+    for (const guard of [{ x: -25, z: -24.5 }, { x: -19.5, z: -28 }, { x: -22.9, z: -26.6 }, { x: -29.7, z: -30 }]) {
       const wait = reporterDestination({ x: -20, z: -18 }, [guard])!;
       expect(wait.x).toBeCloseTo(-19.5);
       expect(wait.z).toBeCloseTo(-21.2);
     }
+    expect(reporterDestination({ x: -20, z: -18 }, [{ x: 2.46, z: 20, floor: -1 }])).toEqual(SOUTH_STAIRS.top);
     // V4B: a guard in the employee restroom is waited for at the employee room's door.
     expect(bathroom.waitPoint).toEqual(room.waitPoint);
     expect(reporterDestination({ x: -20, z: -18 }, [{ x: -15.3, z: -30.0 }])).toEqual(room.waitPoint);

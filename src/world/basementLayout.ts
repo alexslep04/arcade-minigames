@@ -1,4 +1,5 @@
-import { FLOOR_Y, cutOut, type FloorRect, type XZ } from './floors';
+import { FLOOR_Y, WEST_STAIRS, cutOut, type FloorRect, type StairDoor, type XZ } from './floors';
+import type { ElectricalPanelSpot } from './staffWingLayout';
 
 /**
  * Where everything in the basement is (V7, pure data, world coordinates). What is not one of the
@@ -33,9 +34,53 @@ export const SERVICE_CORRIDOR: readonly FloorRect[] = [
 /** From the loop's East side to the foot of the South stairs. */
 export const SOUTH_STAIRS_PASSAGE = below(0, 8.95, 22.1, 25.1);
 
+/** As wide as the loop's West side, from its North end on to the foot of the West stairs. */
+export const WEST_STAIRS_PASSAGE = below(-28.6, -25.6, WEST_STAIRS.well.block.maxZ, 2.1);
+
+/** The electrical room, in the corner between the loop's East side and the passage to the South stairs. */
+export const ELECTRICAL_ROOM_BOUNDS = below(0.3, 4.66, 18.2, 21.8);
+export const ELECTRICAL_DOOR_ID = 'electrical_door';
+export const ELECTRICAL_STORAGE_DOOR_ID = 'electrical_storage_door';
+/** Its two doors: to the passage, and to the corridor across from the storage hall. Both leaves swing into the room. */
+export const ELECTRICAL_DOORS: readonly StairDoor[] = [
+  {
+    id: ELECTRICAL_DOOR_ID, wall: 'north', floor: -1, min: 1.71, max: 3.21, height: 2.4,
+    outside: SOUTH_STAIRS_PASSAGE.minZ, inside: ELECTRICAL_ROOM_BOUNDS.maxZ, hinge: 'east', sign: 'ELECTRICAL',
+  },
+  {
+    // Its leaf comes to rest along the room's South wall, short of the other door.
+    id: ELECTRICAL_STORAGE_DOOR_ID, wall: 'east', floor: -1, min: 20.2, max: 21.7, height: 2.4,
+    outside: 0, inside: ELECTRICAL_ROOM_BOUNDS.minX, hinge: 'south', sign: 'ELECTRICAL',
+  },
+];
+export const ELECTRICAL_DOORWAYS: readonly FloorRect[] = ELECTRICAL_DOORS.map(({ wall, min, max, outside, inside }) => {
+  const [near, far] = [Math.min(outside, inside), Math.max(outside, inside)];
+  return wall === 'east' ? below(near, far, min, max) : below(min, max, near, far);
+});
+
+/** The z that far in front of the room's back wall, to the millimetre. */
+const fromBack = (metres: number): number => Math.round((ELECTRICAL_ROOM_BOUNDS.minZ + metres) * 1000) / 1000;
+/** On the electrical room's back wall, the North one. `y` is a height in the world, like every spot's. */
+export const ELECTRICAL_MAIN_PANEL: ElectricalPanelSpot = {
+  id: 'electrical_main_panel', x: 1.36, z: fromBack(0.15), floor: -1, w: 1.0, d: 0.3, h: 1.6, y: FLOOR_Y[-1] + 0.6,
+  stand: { x: 1.36, z: fromBack(1.1), floor: -1, yaw: Math.PI },
+};
+export const ELECTRICAL_CAMERA_PANEL: ElectricalPanelSpot = {
+  id: 'electrical_camera_panel', x: 3.36, z: fromBack(0.125), floor: -1, w: 0.8, d: 0.25, h: 1.2, y: FLOOR_Y[-1] + 0.9,
+  stand: { x: 3.36, z: fromBack(1.1), floor: -1, yaw: Math.PI },
+};
+/**
+ * Where the electrical room's camera hangs: on the West wall by the door there, high enough for its
+ * leaf to pass under. Looking down at the panels it sees over the other leaf, and out of neither door.
+ */
+export const ELECTRICAL_CAMERA_MOUNT =
+  { x: 0.65, y: BASEMENT_CEILING_Y - 0.38, z: fromBack(2.1), yaw: 2.28, pitch: -0.77, floor: -1 } as const;
+
 /** Every place somebody can stand in the West side, the stairwells aside. */
-export const BASEMENT_OPEN: readonly FloorRect[] =
-  [...SERVICE_CORRIDOR, SOUTH_STAIRS_PASSAGE, STORAGE_OPEN, ...STORAGE_DOORWAYS];
+export const BASEMENT_OPEN: readonly FloorRect[] = [
+  ...SERVICE_CORRIDOR, SOUTH_STAIRS_PASSAGE, STORAGE_OPEN, ...STORAGE_DOORWAYS,
+  WEST_STAIRS_PASSAGE, ELECTRICAL_ROOM_BOUNDS, ...ELECTRICAL_DOORWAYS,
+];
 
 /** What is left of the West side when the open places and `wells` are dug out of it. */
 export function basementGround(wells: readonly FloorRect[]): FloorRect[] {
@@ -64,9 +109,18 @@ export const BASEMENT_NODES: readonly XZ[] = [
   /* 9  */ at(EAST_X, 11.8),
   /* 10 */ at(EAST_X, STORAGE_MID.z),
   /* 11 */ STORAGE_MID,
+  // The electrical room: before its door to the passage, inside, and on both sides of its other one.
+  /* 12 */ at(2.46, PASSAGE_Z),
+  /* 13 */ at(2.46, 20),
+  /* 14 */ at(1.1, 20.95),
+  /* 15 */ at(EAST_X, 20.95),
+  // On from the loop towards the West stairs.
+  /* 16 */ at(WEST_X, -5),
+  /* 17 */ at(WEST_X, -15),
 ];
 export const BASEMENT_EDGES: readonly (readonly [number, number])[] = [
   [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9], [9, 10], [10, 0], [10, 11], [2, 11],
+  [0, 12], [12, 13], [13, 14], [14, 15], [15, 10], [15, 0], [6, 16], [16, 17],
 ];
 
 /** Where a guard looks round: first where the passage from the stairs meets the loop, then its far corners. */
@@ -81,6 +135,21 @@ export const STORAGE_SEARCH_POINTS: readonly (XZ & { yaw: number })[] = [
   { x: -10.8, z: 23.9, floor: -1, yaw: Math.PI / 2 },
 ];
 
+/** Just inside, and then where neither open leaf hides anything. */
+export const ELECTRICAL_SEARCH_POINTS: readonly (XZ & { yaw: number })[] = [
+  { ...BASEMENT_NODES[13], yaw: Math.PI },
+  { x: 3.46, z: 19.9, floor: -1, yaw: 0 },
+];
+/** From the foot of the West stairs to where their passage meets the loop. */
+export const WEST_PASSAGE_SEARCH_POINTS: readonly (XZ & { yaw: number })[] = [
+  { ...BASEMENT_NODES[17], yaw: 0 },
+  { x: WEST_X, z: -24.8, floor: -1, yaw: 0 },
+  { x: WEST_X, z: 0.8, floor: -1, yaw: 0 },
+];
+/** On the landing of the West stairs, where both flights are in view, up and down. */
+export const WEST_STAIRS_SEARCH_POINTS: readonly (XZ & { yaw: number })[] =
+  WEST_STAIRS.via.map(({ x, z }) => ({ x, z, yaw: 0 }));
+
 export interface BasementLight { name: string; x: number; z: number }
 const lamps = (name: string, spots: readonly (readonly [number, number])[]): BasementLight[] =>
   spots.map(([x, z], i) => ({ name: `${name}_light_${i}`, x, z }));
@@ -92,6 +161,8 @@ export const BASEMENT_LIGHTS: readonly BasementLight[] = [
   ...lamps('corridor_west', [[WEST_X, NORTH_Z], [WEST_X, 11.5], [WEST_X, 19.3]]),
   ...lamps('corridor_south', [[WEST_X, SOUTH_Z], [-18.5, SOUTH_Z], [-10, SOUTH_Z]]),
   ...lamps('storage', [[STORAGE_MID.x, STORAGE_MID.z]]),
+  ...lamps('electrical', [[2.46, 19.7]]),
+  ...lamps('west_passage', [[WEST_X, -5], [WEST_X, -13.5], [WEST_X, -22]]),
 ];
 
 /** A sign on a wall, or hanging where `hung`; it faces the way of `yaw`, atan2(dx, dz). */
@@ -104,8 +175,9 @@ export const BASEMENT_SIGNS: readonly BasementSign[] = [
   // At each corner of the loop, straight ahead of whoever comes the shorter way round to the stairs or the longer.
   { text: 'STAIRS →', x: 0 - OFF_WALL, z: NORTH_Z, yaw: WEST },
   { text: '← STAIRS', x: 0 - OFF_WALL, z: SOUTH_Z, yaw: WEST },
-  { text: 'STAIRS →', x: WEST_X, z: 2.1 + OFF_WALL, yaw: SOUTH },
+  { text: 'STAIRS UP', x: WEST_X, z: 2, yaw: SOUTH, hung: true },
   { text: '← STAIRS', x: WEST_X, z: 28.7 - OFF_WALL, yaw: NORTH },
+  { text: 'STAIRS UP', x: -27.46, z: -26.5, yaw: SOUTH, hung: true },
   { text: 'STORAGE', x: -3 + OFF_WALL, z: 18, yaw: EAST },
   { text: 'STORAGE', x: -6, z: 25.7 + OFF_WALL, yaw: SOUTH },
 ];

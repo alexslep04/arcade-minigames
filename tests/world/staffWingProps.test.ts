@@ -16,10 +16,8 @@ import {
 } from '../../src/world/interactables';
 import { createGuardNavigationGraph } from '../../src/world/scene';
 import { EVIDENCE_LOCKER, SECURITY_ROOM_BOUNDS } from '../../src/world/securityRoom';
+import { ELECTRICAL_CAMERA_PANEL, ELECTRICAL_MAIN_PANEL, ELECTRICAL_ROOM_BOUNDS } from '../../src/world/basementLayout';
 import {
-  ELECTRICAL_CAMERA_PANEL,
-  ELECTRICAL_MAIN_PANEL,
-  ELECTRICAL_ROOM_BOUNDS,
   MANAGER_OFFICE_BOUNDS,
   OFFICE_CABINET,
   OFFICE_CHAIR,

@@ -104,16 +104,7 @@ export function buildStairs(
   group.add(walls.build(wallMat), steps.build(stepMat), edges.build(edgeMat), rails.build(railMat));
 
   declareStairLights(root, spec, lights);
-  return { doors: well.doors.map((door) => buildStairDoor(door, floorGroup(root, door.floor ?? 0), physics, interactables, solidFrame)) };
-
-  /** The door's frame stands in its floor's wall, so it is drawn with that. */
-  function solidFrame(piece: THREE.Mesh, parent: THREE.Object3D): void {
-    parent.add(piece);
-    interactables.registerOccluder(piece);
-    const { width, height, depth } = (piece.geometry as THREE.BoxGeometry).parameters;
-    const { x, y, z } = piece.position;
-    physics.addStaticBox(x, y, z, width / 2, height / 2, depth / 2);
-  }
+  return { doors: well.doors.map((door) => buildFramedDoor(door, floorGroup(root, door.floor ?? 0), physics, interactables)) };
 }
 
 /** Steps of even height whose treads lie on the slope people walk on, at their middles. */
@@ -151,11 +142,21 @@ function handrail(flight: Flight, side: -1 | 1): THREE.BufferGeometry {
 
 const DOOR_LOOK = { frame: 0x8a6d1f, leaf: 0x3d5a4c } as const;
 
-/** The door, its frame through the wall and its sign on the floor's side. The wall round it is the room's own. */
-function buildStairDoor(
+/**
+ * The door of a stairwell, or of a room in the basement: its leaf, its frame through the wall and its
+ * sign on the floor's side, all in `root`, its floor's group. The wall round it is the room's own.
+ */
+export function buildFramedDoor(
   door: StairDoor, root: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
-  solidFrame: (piece: THREE.Mesh, parent: THREE.Object3D) => void,
+  leafColor: number = DOOR_LOOK.leaf,
 ): HingedDoor {
+  const solidFrame = (piece: THREE.Mesh): void => {
+    root.add(piece);
+    interactables.registerOccluder(piece);
+    const { width, height: high, depth: deep } = (piece.geometry as THREE.BoxGeometry).parameters;
+    const { x, y, z } = piece.position;
+    physics.addStaticBox(x, y, z, width / 2, high / 2, deep / 2);
+  };
   const { id, wall, min, max, height, outside, inside, hinge, sign, floor = 0 } = door;
   if (!isOuterDoorId(id)) throw new Error(`No such door: ${id}`);
   const ground = FLOOR_Y[floor];
@@ -169,20 +170,21 @@ function buildStairDoor(
     const y = ground + (bottom + high) / 2;
     solidFrame(wall === 'east'
       ? box(depth, high - bottom, to - from, material, across, y, along)
-      : box(to - from, high - bottom, depth, material, along, y, across), root);
+      : box(to - from, high - bottom, depth, material, along, y, across));
   };
   piece(min, min + FRAME_T, 0, height);
   piece(max - FRAME_T, max, 0, height);
   piece(min, max, height - FRAME_T, height);
 
   const board = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), new THREE.MeshBasicMaterial({ map: createSignTexture(sign) }));
+  board.name = `${id}_sign`;
   const face = outside - intoStairs * (FRAME_OUT_M + 0.01);
   board.position.set(wall === 'east' ? face : (min + max) / 2, ground + height + 0.3, wall === 'east' ? (min + max) / 2 : face);
   board.rotation.y = { north: 0, south: Math.PI, east: -Math.PI / 2 }[wall];
   root.add(board);
 
   const clear = [min + FRAME_T, max - FRAME_T] as const;
-  const look = { id, height: height - FRAME_T, color: DOOR_LOOK.leaf, floor };
+  const look = { id, height: height - FRAME_T, color: leafColor, floor };
   const hung: HingedDoorSpec = wall === 'east'
     ? { ...look, wall, zMin: clear[0], zMax: clear[1], roomX: roomSide, hinge: hinge === 'south' ? 'south' : 'north' }
     : { ...look, wall, xMin: clear[0], xMax: clear[1], roomZ: roomSide, hinge: hinge === 'east' ? 'east' : 'west' };

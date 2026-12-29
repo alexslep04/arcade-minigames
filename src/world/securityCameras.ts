@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { floorGroup, type FloorView } from './floorView';
-import { floorOf, floorsMeet, placeOfEye, type FloorId } from './floors';
+import { floorOf, floorsMeet, inRect, placeOfEye, type FloorId, type FloorRect } from './floors';
 import type { InteractableManager } from './interactables';
 import { keepLit } from './lighting';
-import { ELECTRICAL_CAMERA_MOUNT, HALL_CAMERA_MOUNT } from './staffWingLayout';
+import { BASEMENT_CEILING_Y, ELECTRICAL_CAMERA_MOUNT } from './basementLayout';
+import { HALL_CAMERA_MOUNT, STAFF_WING_CORRIDOR } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT } from './stallLayout';
 import { VAULT_LOBBY_CAMERA_MOUNT } from './vaultLayout';
 
 /**
  * V3C2 §3.2: ceiling-hung security cameras over the public areas, one in the
- * electrical room (V4F), one in the staff hallway (V5C) and one in the vault's lobby (V5D). While a guard sits
- * at the security desk they are live: their red lamps flash and each sees like
+ * electrical room (V4F, in the basement since V7), one in the staff hallway (V5C) and one in
+ * the vault's lobby (V5D). While a guard sits at the security desk they are live: their red lamps flash and each sees like
  * a guard (its own cone and range, the guards' occluders). Their feeds play on
  * the security room's monitor wall. A cut to their wires takes them all down.
  */
@@ -29,6 +30,8 @@ export interface SecurityCameraSpec {
   ceilingY?: number;
   /** The floor it hangs on, watches and shows; the middle one by default. */
   floor?: FloorId;
+  /** It sees people only in here, though its picture shows more through a door that stands open. */
+  within?: FloorRect;
 }
 
 /** The staff hallway's camera (V5C). */
@@ -41,7 +44,7 @@ export const HALL_CAMERA_ID = 'camera_staff_hall';
  * the camera, beside its view, beyond its range or walled off from it. Nor does any feed show
  * one, since a feed ends at the same range (both tested). The last three hang 0.3 m
  * below their lower ceilings: the electrical room's sees nothing outside it, the hallway's
- * only the hallway and what its rooms' open doors show, and the vault lobby's never the vault.
+ * only who is in the hallway, and the vault lobby's never the vault.
  */
 export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // North wall, east of the entrance doors, over the lobby towards the manager's booth.
@@ -60,10 +63,10 @@ export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // looks along the East wall, so the restroom doorway in that wall is beside its view.
   { id: 'camera_casino_north', zone: 'casino', x: 28.6, y: 4.2, z: -16.6, yaw: -0.8, pitch: -0.255 },
   { id: 'camera_casino_south', zone: 'casino', x: 17.6, y: 4.2, z: 16.6, yaw: 2.598, pitch: -0.268 },
-  // On the East wall, past the open door's leaf, over both panels.
-  { id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
-  // At the staff hallway's West end, along the middle of it.
-  { id: HALL_CAMERA_ID, zone: 'staff_hall', ...HALL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
+  // Downstairs, on the electrical room's West wall over the door there, looking down at both panels.
+  { id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: BASEMENT_CEILING_Y },
+  // In the staff hallway's North-East corner, over both its doors to the arcade, the office's and the one of the stairs.
+  { id: HALL_CAMERA_ID, zone: 'staff_hall', ...HALL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT, within: STAFF_WING_CORRIDOR },
   // Beside the vault's door, looking back over the lobby: that door is behind its shoulder.
   { id: 'camera_vault_lobby', zone: 'vault', ...VAULT_LOBBY_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
 ];
@@ -116,13 +119,14 @@ function lensOf(cam: SecurityCameraSpec): THREE.Vector3 {
   return lens;
 }
 
-/** On its floor, within range, inside the 45° cone round where it looks, and nothing a guard can't see through in between. */
+/** On its floor and where it watches, within range, inside the 45° cone round where it looks, and nothing a guard can't see through in between. */
 export function cameraSeesPoint(
   cam: SecurityCameraSpec,
   eye: THREE.Vector3,
   world: Pick<InteractableManager, 'hasLineOfSight'>,
 ): boolean {
-  if (!floorsMeet(cam, placeOfEye(eye))) return false;
+  const at = placeOfEye(eye);
+  if (!floorsMeet(cam, at) || (cam.within && !inRect(at, cam.within))) return false;
   const dx = eye.x - cam.x;
   const dy = eye.y - cam.y;
   const dz = eye.z - cam.z;

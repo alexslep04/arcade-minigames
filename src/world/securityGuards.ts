@@ -41,6 +41,7 @@ import {
   SIGHT_TRAIL_SECONDS,
   areaSearchSeconds,
   followThrough,
+  fromWayIn,
   headingFromTrail,
   isInside,
   projectLastKnown,
@@ -155,6 +156,8 @@ interface AreaSearch {
 interface Guard extends WaypointXZ {
   id: string;
   floor?: FloorId;
+  /** The floor his patrol is on. */
+  home: FloorId;
   /** This guard's mesh, rig and walk phase. */
   slot: number;
   yaw: number;
@@ -330,7 +333,7 @@ export class SecurityGuardManager {
           [spawn, ...this.guards].every(other => flatDistance(node, other) >= GUARD_START_SPACING_M))
           ?? this.roomiestStart(floor);
       const { x, z } = pick ?? floor[0] ?? candidates[0] ?? this.graph[0] ?? { x: 0, z: 0 };
-      this.guards.push({ id: tail ? TAIL_GUARD_ID : 'guard_' + i, slot: i, x, z, floor: 0, yaw: 0,
+      this.guards.push({ id: tail ? TAIL_GUARD_ID : 'guard_' + i, slot: i, x, z, floor: 0, home: 0, yaw: 0,
         mode: tail ? 'tailing' : 'patrolling',
         lastKnownPlayerPos: null, trail: [], told: null, areaSearch: null, missedArea: null, lostSight: false,
         path: [], pathGoal: null, searchRemaining: 0, retry: 0,
@@ -656,10 +659,12 @@ export class SecurityGuardManager {
   /**
    * Sends the `count` free guards nearest to `spot` by walking distance to look for a player
    * seen there, going `heading`; in a straight line for those who can't walk there (ties by id).
-   * Returns their ids, nearest first.
+   * Only those `among` lets through are asked. Returns their ids, nearest first.
    */
-  investigateAt(spot: WaypointXZ, count: number, heading: WaypointXZ | null = null): string[] {
-    return this.guards.filter(isFree)
+  investigateAt(
+    spot: WaypointXZ, count: number, heading: WaypointXZ | null = null, among: (guard: Readonly<Guard>) => boolean = () => true,
+  ): string[] {
+    return this.guards.filter(g => isFree(g) && among(g))
       // Measured from the spot, so all the guards share one search of the graph.
       .map(g => ({ g, walk: this.pathDistance(spot, g) }))
       .sort((a, b) => {
@@ -718,7 +723,7 @@ export class SecurityGuardManager {
     g.retry = 0;
     const area = followThrough(seen, heading, this.searchAreas);
     g.missedArea = null;
-    if (area && this.beginAreaSearch(g, area, seen)) {
+    if (area && this.beginAreaSearch(g, fromWayIn(area, seen), seen)) {
       // They were heading for a door out of the area they were in. Shut, it may never have let them through: he looks in there after.
       const from = this.searchAreas.find(a => a !== area && isInside(seen, a));
       if (from && area.doorways.every(door => !this.world.canWalk(door, area.points[0]))) {
@@ -898,10 +903,12 @@ export class SecurityGuardManager {
         this.world.canWalk(this.graph[start], goal)) {
       return this.joinDoorLine(g, [this.graph[start], goal]) ?? [this.graph[start]];
     }
+    // On patrol upstairs he takes no short cut through the basement, from one stair to the other.
+    const upstairs = !goal && !isOffMiddleFloor(this.graph[start]);
     const parent = new Map<number, number>([[start, -1]]);
     for (const current of parent.keys()) {
       for (const next of this.graph[current].neighbors ?? []) {
-        if (next < 0 || next >= this.graph.length || parent.has(next)) continue;
+        if (next < 0 || next >= this.graph.length || parent.has(next) || (upstairs && isOffMiddleFloor(this.graph[next]))) continue;
         if (this.canWalk(this.graph[current], this.graph[next], g)) parent.set(next, current);
       }
     }
@@ -1231,7 +1238,7 @@ export class SecurityGuardManager {
   /** On to the area he has yet to search. False if there is none, or he can't reach it. */
   private searchMissedArea(g: Guard): boolean {
     const missed = g.missedArea;
-    if (!missed || !this.beginAreaSearch(g, missed.area, missed.seen)) return false;
+    if (!missed || !this.beginAreaSearch(g, fromWayIn(missed.area, missed.seen), missed.seen)) return false;
     g.missedArea = null;
     g.path = [];
     g.pathGoal = null;

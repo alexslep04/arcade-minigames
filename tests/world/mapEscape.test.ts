@@ -15,7 +15,9 @@ import { createMock2dDocument } from './mock2d';
 const PLAYER_HEIGHT_M = 1.8;
 const DT = 1 / 60;
 const NORTH_ANNEXES: readonly AreaId[] = ['maintenance_room', 'employee_room', 'employee_restroom', 'staff_wing',
-  'prize_stockroom', 'manager_office', 'electrical_room'];
+  'prize_stockroom', 'manager_office'];
+/** One place to anybody on foot: no door is between these (V7). */
+const BELOW: readonly AreaId[] = ['storage_hall', 'service_corridor', 'west_passage', 'west_stairs'];
 
 /** The player's real movement against the arcade's real colliders, every door shut. */
 describe('nobody jumps out of the map (V4E)', () => {
@@ -79,8 +81,7 @@ describe('nobody jumps out of the map (V4E)', () => {
     const [start] = room(id).searchPoints;
     const ground = FLOOR_Y[floorOf(start)];
     // With no door between two rooms, he is still inside in the other one.
-    const inside = AREA_SPECS.filter((area) => area.id === id || (area.openings && [area.id, area.from].includes(id)) ||
-      (room(id).openings && area.id === room(id).from));
+    const inside = AREA_SPECS.filter((area) => area.id === id || (BELOW.includes(id) && BELOW.includes(area.id)));
     const spots = [{ x: start.x, y: ground, z: start.z, tried: 0 }];
     const known = new Set<string>();
     for (let run = 0; run < runs; run++) {
@@ -112,7 +113,7 @@ describe('nobody jumps out of the map (V4E)', () => {
 
   it.each(AREA_SPECS.map((area) => area.id))('not by jumping about at random: %s', (id) => {
     // Before the ceilings, every room with something to climb was left within 150 runs.
-    expect(wayOut(id, NORTH_ANNEXES.includes(id) || id === 'vault' ? 160 : 60)).toBeNull();
+    expect(wayOut(id, NORTH_ANNEXES.includes(id) || id === 'vault' || id === 'electrical_room' ? 160 : 60)).toBeNull();
   });
 
   it.each([
