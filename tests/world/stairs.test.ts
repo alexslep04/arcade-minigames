@@ -350,6 +350,39 @@ describe('who goes where on a stair', () => {
     expect(got?.heading.z).toBeCloseTo(want.heading.z);
   });
 
+  /** The door's sides turned to the wall it is in: `off` metres before its middle, on the floor's side. */
+  const doorways = STAIRS.flatMap((stair) => (stair.well?.doors ?? []).map((door) => {
+    const inwards = Math.sign(door.inside - door.outside);
+    const at = (off: number, aside = 0): XZ => {
+      const [along, across] = [(door.min + door.max) / 2 + aside, (door.outside + door.inside) / 2 - inwards * off];
+      return { ...(door.wall === 'east' ? { x: across, z: along } : { x: along, z: across }), floor: floorOf(door) };
+    };
+    const way = (sign: number): XZ => (door.wall === 'east' ? { x: sign * inwards, z: 0 } : { x: 0, z: sign * inwards });
+    return { name: door.id, stair, at, way, ends: floorOf(door) === 0 ? [stair.bottom, stair.top] : [stair.top, stair.bottom] };
+  }));
+
+  it.each(doorways)('$name: who goes in by it is on the way to the other end, who comes out to this one', ({ stair, at, way, ends: [far, near] }) => {
+    const [IN, OUT] = [way(1), way(-1)];
+    for (const off of [2.4, 1, 0.3, 0]) expect(stairEndAhead(at(off), IN)?.end, `${off} m`).toBe(far);
+    expect(stairEndAhead(at(0), OUT)?.end).toBe(near);
+    // Farther off, past it, out on the floor or along the wall he isn't.
+    expect(stairEndAhead(at(2.6), IN)).toBeNull();
+    expect(stairEndAhead(at(1, 1), IN)).toBeNull();
+    expect(stairEndAhead(at(1), OUT)).toBeNull();
+    expect(stairEndAhead(at(0), { x: OUT.z, z: OUT.x })).toBeNull();
+    // On another floor there is no such door.
+    const elsewhere = { ...at(1), floor: floorOf(at(1)) === 0 ? -1 : 0 } as XZ;
+    expect(stairEndAhead(elsewhere, IN, [stair])).toBeNull();
+  });
+
+  it('the same in an East wall, and at the foot of a stair', () => {
+    const well = { ...SOUTH_STAIRS.well, doors: [{ ...SOUTH_STAIRS.well.doors[0], wall: 'east' as const, floor: -1 as const, min: 10, max: 11.5, outside: 0, inside: 0.34 }] };
+    const stair: StairSpec = { ...SOUTH_STAIRS, well };
+    expect(stairEndAhead({ x: -1, z: 10.75, floor: -1 }, { x: 1, z: 0 }, [stair])?.end).toBe(top);
+    expect(stairEndAhead({ x: 0.2, z: 10.75, floor: -1 }, { x: -1, z: 0 }, [stair])?.end).toBe(bottom);
+    expect(stairEndAhead({ x: -1, z: 10.75, floor: -1 }, { x: 0, z: 1 }, [stair])).toBeNull();
+  });
+
   it('the first stop on the way to another floor is the stairs, and on them the next corner', () => {
     const cabinet = { x: -10, z: 0 };
     expect(firstStop({ x: -20, z: 27, floor: -1 }, cabinet)).toEqual(bottom);

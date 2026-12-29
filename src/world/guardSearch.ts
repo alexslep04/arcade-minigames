@@ -1,6 +1,6 @@
 import type { XZ } from './crowd';
 import type { SearchArea, SearchPoint } from './doorRegistry';
-import { distanceOnFloor, flatDistance, inRect, placeOf, sameFloor, shifted } from './floors';
+import { DOOR_AIM_M, FOLLOW_DOOR_RADIUS_M, distanceOnFloor, flatDistance, inRect, placeOf, sameFloor, shifted } from './floors';
 
 /**
  * Where a guard looks for a wanted player he has lost, and how often a camera
@@ -13,8 +13,8 @@ export const SIGHT_TRAIL_SECONDS = 0.5;
 export const HEADING_MIN_MOVE_M = 0.2;
 /** How far past the last sighting he goes: the first of these he can walk. */
 export const LAST_KNOWN_LEAD_STEPS_M = [2, 1.5, 1, 0.5] as const;
-/** Last seen this near a doorway and heading for it, the player went through. An area may have its own. */
-export const FOLLOW_DOOR_RADIUS_M = 2.5;
+/** An area may have its own. */
+export { FOLLOW_DOOR_RADIUS_M };
 /** Out on the floor he turns about on the spot for this long. */
 export const GUARD_SEARCH_SECONDS = 3;
 /** Looking round him he turns this fast (radians a second). */
@@ -37,21 +37,26 @@ const SAME_POINT_M = 1;
 /**
  * The search of an area too big to be seen from a point or two: from `spot`, where the player was
  * heading when last seen at `seen`, or from the point nearest to it if `spot` is null; then always
- * on to the nearest one left, those back the way the player came last. `walk` is in metres on foot.
+ * on to the nearest one left, those back the way the player came last. Without `stop` he only goes
+ * past the spot, and the round starts at the first point after it. `walk` is in metres on foot; from
+ * where nobody can walk to any point it is the straight distance that counts.
  */
 export function pointsFromSighting(
-  points: readonly SearchPoint[], seen: XZ, spot: SearchPoint | null, walk: (from: XZ, to: XZ) => number,
+  points: readonly SearchPoint[], seen: XZ, spot: SearchPoint | null, walk: (from: XZ, to: XZ) => number, stop = true,
 ): SearchPoint[] {
+  const cutOff = (from: XZ) => !points.some((p) => Number.isFinite(walk(from, p)));
   const start = spot ?? seen;
   const lead = spot ? flatDistance(seen, spot) : 0;
   /** Going from `seen` to `spot` took him farther from it. */
-  const behind = new Set(lead > EPS ? points.filter((p) => walk(spot!, p) - walk(seen, p) > lead / 2) : []);
-  const left = points.filter((p) => !spot || distanceOnFloor(p, spot) >= SAME_POINT_M);
-  const order: SearchPoint[] = spot ? [spot] : [];
+  const metres = spot && (cutOff(spot) || cutOff(seen)) ? distanceOnFloor : walk;
+  const behind = new Set(lead > EPS ? points.filter((p) => metres(spot!, p) - metres(seen, p) > lead / 2) : []);
+  const left = points.filter((p) => !spot || !stop || distanceOnFloor(p, spot) >= SAME_POINT_M);
+  const order: SearchPoint[] = spot && stop ? [spot] : [];
   while (left.length > 0) {
     const from = order[order.length - 1] ?? start;
     const ahead = left.filter((p) => !behind.has(p));
-    const next = (ahead.length > 0 ? ahead : left).reduce((best, p) => (walk(from, p) < walk(from, best) ? p : best));
+    const far = cutOff(from) ? distanceOnFloor : walk;
+    const next = (ahead.length > 0 ? ahead : left).reduce((best, p) => (far(from, p) < far(from, best) ? p : best));
     order.push(next);
     left.splice(left.indexOf(next), 1);
   }
@@ -63,8 +68,6 @@ export const CAMERA_REPORT_GUARDS = 2;
 /** ...and again this often while it still does. */
 export const CAMERA_REPORT_INTERVAL_S = 2;
 
-/** A heading points at a doorway when it passes this near its middle: about half a door, less a body. */
-const DOOR_AIM_M = 0.6;
 /** Seen this near a doorway's middle and in no area, the player was in the doorway. */
 const IN_DOORWAY_M = 0.5;
 const EPS = 1e-9;

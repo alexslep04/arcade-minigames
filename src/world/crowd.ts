@@ -804,7 +804,7 @@ export function findOnePersonGaps(
   };
   for (const [a, b] of edges) {
     const len = flatDistance(a, b);
-    if (len < EPS || !sameFloor(a, b)) continue; // a stair is made wide enough
+    if (len < EPS || !sameFloor(a, b)) continue; // a leg between two floors, which only a stair has
     const hx = (b.x - a.x) / len;
     const hz = (b.z - a.z) / len;
     const steps = Math.ceil(len / GAP_SAMPLE_M);

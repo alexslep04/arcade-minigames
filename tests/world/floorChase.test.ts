@@ -206,6 +206,15 @@ describe('chases down and up the South stairs (V7)', () => {
     expect(order(below(-1.5, 12), below(-1.5, 10)).slice(0, 2)).toEqual([NE, NW]);
     expect(order(below(-10, 27.2), null)[0]).toBe(SE);
     for (const spot of [null, below(-12, 27.2)]) expect(new Set(order(below(-10, 27.2), spot))).toEqual(new Set(area.points));
+    // Off the stairs he goes past the spot, to the passage's mouth, and leaves the landing for last.
+    const spot = { ...below(5.95, 23.6), yaw: 0 };
+    const offStair = (a: XZ, b: XZ) => (a !== bottom && a !== spot ? walk(a, b) : b === landing ? 7.4 + bottom.x - a.x : a.x + 1.5 + round(mouth, b));
+    const past = pointsFromSighting(area.points, bottom, spot, offStair, false);
+    expect([past[0], past[5]]).toEqual([mouth, landing]);
+    // Seen where nobody can stand he goes by the straight distance, not by the order of the list.
+    const cutOff = (a: XZ, b: XZ) => (area.points.some((p) => p === a) ? walk(a, b) : Infinity);
+    expect(pointsFromSighting(area.points, below(-26, 26.5), null, cutOff).slice(0, 2)).toEqual([SW, NW]);
+    expect(pointsFromSighting(area.points, below(-26, 26.5), { ...below(-26, 24.5), yaw: 0 }, cutOff).slice(1, 3)).toEqual([NW, NE]);
     // Of the areas upstairs none is searched so.
     expect(followAreas().filter((a) => a.fromSighting).map(({ id }) => id)).toEqual(['service_corridor']);
   });
