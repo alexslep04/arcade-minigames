@@ -1015,7 +1015,7 @@ const REPORT_LINGER_SECONDS = 3;
  * Manages the CUSTOMER_NPC_COUNT roaming/playing/gambling Customer NPCs and subtle idle animation for the Loan Shark.
  */
 export class NpcManager {
-  private readonly scene: THREE.Scene;
+  private readonly scene: THREE.Object3D;
   private readonly waypoints: WaypointXZ[];
   private readonly machineSpots: MachineSpot[];
   private readonly entries: NpcEntry[];
@@ -1037,7 +1037,7 @@ export class NpcManager {
   private readonly markers = new ReportMarkers();
 
   private constructor(
-    scene: THREE.Scene,
+    scene: THREE.Object3D,
     waypoints: WaypointXZ[],
     machineSpots: MachineSpot[],
     entries: NpcEntry[],
@@ -1057,7 +1057,7 @@ export class NpcManager {
   }
 
   static async create(
-    scene: THREE.Scene,
+    scene: THREE.Object3D,
     assets: AssetRegistry,
     waypoints: readonly (THREE.Vector3 | WaypointNode)[],
     cabinetAnchors: readonly CabinetAnchor[],

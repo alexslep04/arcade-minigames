@@ -162,7 +162,7 @@ export class JobProps {
   private listKey = '';
 
   constructor(
-    private readonly scene: THREE.Scene,
+    private readonly scene: THREE.Object3D,
     private readonly interactables: InteractableManager,
   ) {
     for (const sign of [this.tagMaterial, this.plateMaterial]) keepLit(sign);

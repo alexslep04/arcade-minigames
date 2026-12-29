@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { floorGroup, type FloorView } from './floorView';
+import { floorAtY, floorOf, type FloorId } from './floors';
 import type { InteractableManager } from './interactables';
 import { keepLit } from './lighting';
 import { ELECTRICAL_CAMERA_MOUNT, HALL_CAMERA_MOUNT } from './staffWingLayout';
@@ -25,6 +27,8 @@ export interface SecurityCameraSpec {
   pitch: number;
   /** The ceiling its drop rod reaches up to; 5 m by default. */
   ceilingY?: number;
+  /** The floor it hangs on, watches and shows; the middle one by default. */
+  floor?: FloorId;
 }
 
 /** The staff hallway's camera (V5C). */
@@ -72,6 +76,8 @@ export const MONITOR_FEED_WIDTH = 256;
 export const MONITOR_FEED_HEIGHT = 144;
 
 const CEILING_Y = 5;
+/** The player's eye over his feet. */
+const EYE_HEIGHT_M = 1.65;
 const COS_HALF_ANGLE = Math.cos(THREE.MathUtils.degToRad(CAMERA_VIEW_HALF_ANGLE_DEG));
 const LAMP_DARK = 0x3a0a0a;
 /**
@@ -112,12 +118,13 @@ function lensOf(cam: SecurityCameraSpec): THREE.Vector3 {
   return lens;
 }
 
-/** Within range, inside the 45° cone round where it looks, and nothing a guard can't see through in between. */
+/** On its floor, within range, inside the 45° cone round where it looks, and nothing a guard can't see through in between. */
 export function cameraSeesPoint(
   cam: SecurityCameraSpec,
   eye: THREE.Vector3,
   world: Pick<InteractableManager, 'hasLineOfSight'>,
 ): boolean {
+  if (floorAtY(eye.y - EYE_HEIGHT_M) !== floorOf(cam)) return false;
   const dx = eye.x - cam.x;
   const dy = eye.y - cam.y;
   const dz = eye.z - cam.z;
@@ -141,7 +148,7 @@ export class SecurityCameras {
   /** Where in the current flash the lamps are, 0–1; 0 is the start of a lit half. */
   private phase = 0;
 
-  constructor(private readonly scene: THREE.Scene, private readonly interactables: InteractableManager) {
+  constructor(scene: THREE.Scene, private readonly interactables: InteractableManager) {
     keepLit(this.lampMaterial);
     const housingGeometry = new THREE.BoxGeometry(0.16, 0.14, 0.3);
     const lensGeometry = new THREE.CylinderGeometry(0.05, 0.05, 0.06, 16);
@@ -157,7 +164,7 @@ export class SecurityCameras {
       const group = new THREE.Group();
       group.name = `security_camera_${i}`;
       group.position.set(cam.x, cam.y, cam.z);
-      scene.add(group);
+      floorGroup(scene, floorOf(cam)).add(group);
       // The head points its local +Z along the view; everything sits behind the lens.
       const head = new THREE.Group();
       group.add(head);
@@ -219,7 +226,7 @@ export class SecurityCameras {
   }
 
   dispose(): void {
-    for (const group of this.groups) this.scene.remove(group);
+    for (const group of this.groups) group.removeFromParent();
     this.groups.length = 0;
     for (const geometry of this.geometries) geometry.dispose();
     for (const material of this.materials) material.dispose();
@@ -269,7 +276,9 @@ function createNoSignalTexture(): THREE.CanvasTexture {
  * shows the same card instead, and nothing renders.
  */
 export class SecurityMonitors {
-  private readonly feeds: { screen: THREE.Mesh; target: THREE.WebGLRenderTarget; camera: THREE.PerspectiveCamera }[] = [];
+  private readonly feeds: {
+    screen: THREE.Mesh; target: THREE.WebGLRenderTarget; camera: THREE.PerspectiveCamera; floor: FloorId;
+  }[] = [];
   /** Each screen's material as the room built it, to put back on dispose. */
   private readonly restore: { material: THREE.MeshBasicMaterial; color: number; map: THREE.Texture | null }[] = [];
   private readonly dots: THREE.Mesh[] = [];
@@ -304,7 +313,7 @@ export class SecurityMonitors {
       dot.position.set(box.min.x + 0.04, box.max.y - 0.04, 0.002);
       screen.add(dot);
       this.dots.push(dot);
-      this.feeds.push({ screen, target, camera });
+      this.feeds.push({ screen, target, camera, floor: floorOf(cam) });
     }
   }
 
@@ -323,8 +332,9 @@ export class SecurityMonitors {
   /**
    * One frame. `active` is the player in or at the room; `live` lights the
    * REC dots (ArcadeWorld passes the lamps' lit state, so they flash together).
+   * With `view`, a feed shows its own floor, with that floor's lights, wherever the player is.
    */
-  update(renderer: FeedRenderer, scene: THREE.Scene, active: boolean, live: boolean): void {
+  update(renderer: FeedRenderer, scene: THREE.Scene, active: boolean, live: boolean, view?: Pick<FloorView, 'around'>): void {
     this.showRec(live && !this.noSignal);
     if (!active || this.noSignal || this.feeds.length === 0) return;
     const feed = this.feeds[this.next];
@@ -335,7 +345,9 @@ export class SecurityMonitors {
     for (const screen of this.screens) screen.visible = false;
     try {
       renderer.setRenderTarget(feed.target);
-      renderer.render(scene, feed.camera);
+      const draw = () => renderer.render(scene, feed.camera);
+      if (view) view.around(feed.floor, draw);
+      else draw();
     } finally {
       renderer.setRenderTarget(previous);
       this.screens.forEach((screen, i) => { screen.visible = shown[i]; });

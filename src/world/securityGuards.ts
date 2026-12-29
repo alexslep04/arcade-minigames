@@ -252,7 +252,7 @@ export class SecurityGuardManager {
     this.visits = new GuardVisitSchedule(rng);
   }
 
-  static async create(scene: THREE.Scene, assets: AssetRegistry,
+  static async create(scene: THREE.Object3D, assets: AssetRegistry,
     graph: readonly WaypointXZ[], world: InteractableManager,
     onCatchPlayer: (id: string) => void, onPursuit?: (id: string) => void,
     doors?: GuardDoorControl, rng: () => number = () => Math.random()) {

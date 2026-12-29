@@ -5,6 +5,7 @@ import { CASINO_AREA, RESTROOM_AREAS } from '../../src/world/areas';
 import { EMPLOYEE_RESTROOM_BOUNDS } from '../../src/world/employeeRestroom';
 import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
 import { FENCE_SEAT } from '../../src/world/fenceNpc';
+import { FloorView, floorGroup } from '../../src/world/floorView';
 import { InteractableManager } from '../../src/world/interactables';
 import { MAINTENANCE_ROOM_BOUNDS } from '../../src/world/maintenanceCloset';
 import { ArcadeWorld } from '../../src/world/scene';
@@ -872,6 +873,7 @@ describe('ArcadeWorld security feeds and cameras', () => {
       physics: { getPlayerPosition: () => position },
       securityCameras: new SecurityCameras(scene, interactables),
       securityFeeds: new SecurityMonitors(screens, SECURITY_CAMERAS),
+      floorView: new FloorView({ 0: floorGroup(scene, 0), [-1]: floorGroup(scene, -1) }),
     }) as ArcadeWorld;
     const feedRenders = () => fake.renders.filter((r) => r.target !== null).length;
     return { w, fake, position, feedRenders };
