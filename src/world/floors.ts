@@ -43,7 +43,11 @@ export interface StairSpec {
 /** No two of their flights share a point seen from above, and none lies over or under a room. */
 export const STAIRS: readonly StairSpec[] = [];
 
-const covers = (f: Flight, { x, z }: XZ): boolean => x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ;
+/** So near the edge of a flight a point is still on it, or a point worked out to be on the edge could miss it for a rounding error. */
+const EDGE_M = 1e-6;
+
+const covers = (f: Flight, { x, z }: XZ): boolean =>
+  x >= f.minX - EDGE_M && x <= f.maxX + EDGE_M && z >= f.minZ - EDGE_M && z <= f.maxZ + EDGE_M;
 
 /** The stair the point is on, landings included, whichever floor it counts as. */
 export function stairAt(p: XZ, stairs: readonly StairSpec[] = STAIRS): StairSpec | null {
@@ -62,7 +66,7 @@ export function groundY(p: XZ, stairs: readonly StairSpec[] = STAIRS): number {
   if (!flight) return FLOOR_Y[floorOf(p)];
   const { from, to } = flight;
   const [at, min, max] = flight.axis === 'x' ? [p.x, flight.minX, flight.maxX] : [p.z, flight.minZ, flight.maxZ];
-  return from + ((to - from) * (at - min)) / (max - min);
+  return from + ((to - from) * (Math.min(max, Math.max(min, at)) - min)) / (max - min);
 }
 
 /** The floor of somebody whose feet are at this height. */
@@ -87,17 +91,15 @@ const STEP_Y = 0.2;
  * Whether two people, or a person and a thing, can see, reach or get in the way of each other at
  * all. Every such rule comes through here, `distanceOnFloor` included.
  *
- * On a stair the floor somebody counts as says nothing: he is between the two. He meets everybody
- * on the same stair, and off it whoever a flight could lead to from where he is: near its top end
- * those upstairs, near its foot those downstairs, but nobody standing beside its deep end above
- * his head. Off the stairs only people of one floor meet.
+ * On a stair the floor somebody counts as says nothing: he is between the two. He meets whoever a
+ * flight could lead to from where he is, on the stair or off it: all along his own flight, round
+ * the landing, upstairs near its top end and downstairs near its foot. He meets nobody far over
+ * his head or under his feet, be it beside the stair's deep end or on the flight that turns back
+ * beside his. Off the stairs only people of one floor meet.
  */
 export function floorsMeet(a: XZ, b: XZ, stairs: readonly StairSpec[] = STAIRS): boolean {
-  const stair = stairAt(a, stairs);
-  const other = stairAt(b, stairs);
-  if (!stair && !other) return sameFloor(a, b);
-  return stair === other ||
-    Math.abs(groundY(a, stairs) - groundY(b, stairs)) <= flatDistance(a, b) * STEEPEST_FLIGHT + STEP_Y;
+  if (!stairAt(a, stairs) && !stairAt(b, stairs)) return sameFloor(a, b);
+  return Math.abs(groundY(a, stairs) - groundY(b, stairs)) <= flatDistance(a, b) * STEEPEST_FLIGHT + STEP_Y;
 }
 
 /** Metres seen from above, whatever the floors: the length of a leg, or the least any walk can be. */

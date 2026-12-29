@@ -35,6 +35,18 @@ const STAIR: StairSpec = {
   bottom: { x: 1, z: 9, floor: -1 },
   via: [{ x: 1, z: 4 }],
 };
+/** Down to the South, round on a landing, and down to the North beside it. */
+const U_TURN: StairSpec = {
+  id: 'u_turn',
+  flights: [
+    { minX: 0, maxX: 1.4, minZ: 0, maxZ: 4, axis: 'z', from: 0, to: -2 },
+    { minX: 0, maxX: 3, minZ: 4, maxZ: 5.5, axis: 'x', from: -2, to: -2 },
+    { minX: 1.6, maxX: 3, minZ: 0, maxZ: 4, axis: 'z', from: -4, to: -2 },
+  ],
+  top: { x: 0.7, z: -1 },
+  bottom: { x: 2.3, z: -1, floor: -1 },
+  via: [{ x: 0.7, z: 4.7 }, { x: 2.3, z: 4.7 }],
+};
 const GRAPH = [
   { x: 1, z: -12, neighbors: [1] },
   { ...STAIR.top, neighbors: [0, 2] },
@@ -65,11 +77,23 @@ describe('who meets whom about a stair', () => {
     expect(floorsMeet(onLine(1), { x: 2.5, z: 1, floor: -1 })).toBe(false);
   });
 
-  it('on one stair everybody meets, and off it only a floor does', () => {
+  it('all the way down a straight flight people meet, and off it only a floor does', () => {
     expect(distanceOnFloor(onLine(3.9), onLine(4.1))).toBeCloseTo(0.2);
     expect(distanceOnFloor(onLine(0), onLine(8))).toBe(8);
     expect(floorsMeet({ x: 30, z: 0 }, { x: 30, z: 0, floor: -1 })).toBe(false);
     expect(floorsMeet(onLine(-0.5), onLine(8.5))).toBe(false);
+  });
+
+  it('on two flights side by side they meet about the landing and not at the far ends', () => {
+    const at = (x: number, z: number): XZ => ({ x, z });
+    const meet = (a: XZ, b: XZ) => [floorsMeet(a, b, [U_TURN]), floorsMeet(b, a, [U_TURN])];
+    // 0.25 m down the one, and 3.75 m down the other beside it.
+    expect(meet(at(0.7, 0.5), at(2.3, 0.5))).toEqual([false, false]);
+    expect(distanceOnFloor(at(0.7, 0.5), at(2.3, 0.5), [U_TURN])).toBe(Infinity);
+    expect(meet(at(0.7, 2), at(2.3, 2))).toEqual([false, false]);
+    expect(meet(at(0.7, 3.5), at(2.3, 3.5))).toEqual([true, true]);
+    expect(meet(at(0.7, 4.7), at(2.3, 3))).toEqual([true, true]);
+    expect(meet(at(0.7, 0.5), at(0.7, 4.7))).toEqual([true, true]);
   });
 
   it('without the stair the same people do not meet', () => {
@@ -284,5 +308,61 @@ describe('others at the stairs', () => {
     // A guard upstairs who is nearer comes first; one off its foot is out of reach.
     expect(reporterDestination({ x: 5, z: -4 }, [onLine(5), { x: 5, z: -6 }], none)).toEqual({ x: 5, z: -6 });
     expect(reporterDestination({ x: 5, z: -4 }, [onLine(9)], none)).toBeNull();
+  });
+});
+
+describe.each(['down', 'up'] as const)('a guard after the player, %s two flights side by side', (way) => {
+  /** The player's way, and the graph it follows. */
+  const WAY: XZ[] = [{ x: 0.7, z: -6 }, U_TURN.top, ...U_TURN.via, U_TURN.bottom, { x: 2.3, z: -8, floor: -1 }];
+  const setUp = async () => {
+    stairs.splice(0, stairs.length, U_TURN);
+    const world = new InteractableManager();
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.1, 8, 4));
+    wall.position.set(1.5, -1, 2);
+    wall.updateMatrixWorld(true);
+    world.registerOccluder(wall);
+    const caught = vi.fn();
+    const graph = WAY.map((p, i) => ({ ...p, neighbors: [i - 1, i + 1].filter((n) => n >= 0 && n < WAY.length) }));
+    const guards = await SecurityGuardManager.create(
+      new THREE.Scene(), assets, graph, world, caught, undefined, undefined, () => 0);
+    const [guard, ...others] = guards.getAgents();
+    others.forEach((g) => Object.assign(g, { x: 200, z: 200 }));
+    const points = way === 'down' ? WAY : [...WAY].reverse();
+    const [first, second] = points;
+    const yaw = Math.atan2(second.x - first.x, second.z - first.z);
+    Object.assign(guard, { x: first.x, z: first.z, floor: floorOf(first), yaw });
+    const player = { ...shifted(first, 0, 1.5 * Math.sign(second.z - first.z)), floor: floorOf(first) };
+    const left = points.slice(1);
+    /** One frame of the player's walk, and then the guard's. */
+    const step = (speed: number) => {
+      if (left.length) {
+        const share = Math.min(1, (speed * DT) / Math.max(1e-9, Math.hypot(left[0].x - player.x, left[0].z - player.z)));
+        walkTowards(player, left[0], share);
+        if (share === 1) left.shift();
+      }
+      guards.update(DT, eyeOf(player), true);
+    };
+    return { guards, guard, caught, player, left, step };
+  };
+
+  it('catches him on the way or past it', async () => {
+    const { caught, step } = await setUp();
+    for (let t = 0; t < 12 && !caught.mock.calls.length; t += DT) step(5.5);
+    expect(caught).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays with him as his escort, and it is no flight', async () => {
+    for (const speed of [2, 3, 4.8]) {
+      const { guards, guard, player, left, step } = await setUp();
+      guards.beginEscort(guard.id);
+      let widest = 0;
+      for (let t = 0; t < 12; t += DT) {
+        step(speed);
+        widest = Math.max(widest, distanceOnFloor(guard, player));
+      }
+      expect(left).toEqual([]);
+      expect(widest, `${speed}`).toBeLessThan(ESCORT_FLEE_DISTANCE_M);
+      expect(distanceOnFloor(guard, player)).toBeLessThanOrEqual(ESCORT_FOLLOW_DISTANCE_M + 1e-6);
+    }
   });
 });

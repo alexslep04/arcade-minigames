@@ -11,6 +11,7 @@ import {
   floorOf,
   floorUnderfoot,
   floorsMeet,
+  groundPath,
   groundY,
   inRect,
   nearness,
@@ -48,10 +49,12 @@ function walkFaults({ id, flights, top, via, bottom }: StairSpec, stairs: readon
   const points = [top, ...via, bottom];
   return [
     ...points.slice(1).filter((p, i) => !floorsMeet(points[i], p, stairs)).map((p) => `${id}: no way to ${p.x}, ${p.z}`),
+    ...points.slice(1).flatMap((p, i) => [[points[i], p], [p, points[i]]]).filter(([a, b]) => !groundPath(a, b, stairs))
+      .map(([a, b]) => `${id}: no walk from ${a.x}, ${a.z} to ${b.x}, ${b.z}`),
     ...points.filter((p) => floorUnderfoot(p, stairs) !== floorOf(p)).map((p) => `${id}: wrong floor at ${p.x}, ${p.z}`),
     ...(floorOf(top) === 0 && floorOf(bottom) === -1 ? [] : [`${id}: its ends`]),
     ...flights.filter(({ axis, minX, maxX, minZ, maxZ, from, to }) =>
-      Math.abs(to - from) > STEEPEST_FLIGHT * (axis === 'x' ? maxX - minX : maxZ - minZ)).map(() => `${id}: too steep`),
+      Math.abs(to - from) > STEEPEST_FLIGHT * (axis === 'x' ? maxX - minX : maxZ - minZ) + 1e-9).map(() => `${id}: too steep`),
   ];
 }
 
@@ -146,9 +149,54 @@ describe('floors', () => {
     expect(STAIRS.flatMap((stair) => walkFaults(stair, STAIRS))).toEqual([]);
     expect(walkFaults(STAIR, STAIR_LIST)).toEqual([]);
     const straight = { ...STAIR, via: [] };
-    expect(walkFaults(straight, [straight])).toHaveLength(1);
+    expect(walkFaults(straight, [straight])).toContain('made_up: no way to 7, -5');
     const steep = { ...STAIR, flights: [{ ...STAIR.flights[0], from: -5 }] };
     expect(walkFaults(steep, [steep])).toContain('made_up: too steep');
+  });
+
+  it('no stair is one-way for a rounding error at the edge of a flight', () => {
+    // 6.13 comes out a hair farther on when the way up is measured from the foot.
+    const line = (minZ: number, maxZ: number, via: number): StairSpec => {
+      const stair: StairSpec = {
+        id: `${minZ} to ${maxZ}`, flights: [{ minX: 0, maxX: 2, minZ, maxZ, axis: 'z', from: 0, to: -4 }],
+        top: { x: 1, z: minZ - 1 }, bottom: { x: 1, z: maxZ + 1, floor: -1 }, via: [],
+      };
+      const landing = { x: 1, z: via };
+      return { ...stair, via: [{ ...landing, floor: floorUnderfoot(landing, [stair]) }] };
+    };
+    const known = line(-0.1, 6.13, 3.02);
+    for (const top of [known.top, { x: 1, z: -0.7 }, { x: 1, z: -1.5 }]) {
+      expect(walkFaults({ ...known, top }, [known])).toEqual([]);
+    }
+    const faults: string[] = [];
+    for (let i = 0; i < 3000; i++) {
+      const minZ = ((i * 37) % 2000 - 1000) / 100;
+      const maxZ = minZ + (400 + (i * 53) % 400) / 100;
+      const stair = line(minZ, maxZ, Math.round((minZ + maxZ) * 50) / 100);
+      faults.push(...walkFaults(stair, [stair]));
+    }
+    expect(faults).toEqual([]);
+  });
+
+  it('the tolerance at an edge is no step, off the stair or between two of its flights', () => {
+    for (const d of [-2e-6, -5e-7, 0, 5e-7, 2e-6]) {
+      expect(groundY({ x: 1, z: d }, STAIR_LIST), `top ${d}`).toBeCloseTo(0, 5);
+      expect(groundY({ x: 1, z: d }, STAIR_LIST)).toBeLessThanOrEqual(0);
+      expect(groundY({ x: 1, z: -4 + d }, STAIR_LIST), `landing ${d}`).toBeCloseTo(-2, 5);
+      expect(groundY({ x: 2 + d, z: -5 }, STAIR_LIST), `second flight ${d}`).toBeCloseTo(-2, 5);
+      expect(groundY({ x: 6 + d, z: -5, floor: -1 }, STAIR_LIST), `foot ${d}`).toBeCloseTo(-4, 5);
+      expect(groundY({ x: 6 + d, z: -5, floor: -1 }, STAIR_LIST)).toBeGreaterThanOrEqual(-4);
+    }
+    expect(stairAt({ x: 1, z: 0.001 }, STAIR_LIST)).toBeNull();
+  });
+
+  it('two people on the landing at half height meet, whichever floor each counts as', () => {
+    const player = placeOfFeet({ x: 0.5, y: -2.0000000238, z: -5 });
+    const node: Place = { x: 1.5, z: -5 };
+    expect([floorOf(player), floorOf(node)]).toEqual([-1, 0]);
+    expect(distanceOnFloor(player, node, STAIR_LIST)).toBe(1);
+    expect(groundPath(player, node, STAIR_LIST)).not.toBeNull();
+    expect(groundPath(node, player, STAIR_LIST)).not.toBeNull();
   });
 
   it('a jump in the basement is still in the basement', () => {
