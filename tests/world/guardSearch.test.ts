@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { XZ } from '../../src/world/crowd';
 import { followAreas } from '../../src/world/doorRegistry';
-import type { FloorId } from '../../src/world/floors';
+import { WEST_STAIRS, stairEndAhead, type FloorId } from '../../src/world/floors';
 import {
   AREA_POINT_LOOK_SECONDS,
   CAMERA_REPORT_GUARDS,
@@ -73,6 +73,12 @@ it('projectLastKnown leads 2 m, shortening to stay walkable', () => {
 
 describe('followThrough', () => {
   const areas = followAreas();
+  /** Going North at the West stairs' door he is taken to be at their foot, in this area. */
+  const downTo = (x: number, z: number) => {
+    const off = stairEndAhead({ x, z }, NORTH)!;
+    expect(off.end).toBe(WEST_STAIRS.bottom);
+    return followThrough(off.end, off.heading, areas)?.id;
+  };
   const into = (x: number, z: number, heading: XZ | null, floor?: FloorId) => followThrough({ x, z, floor }, heading, areas)?.id ?? null;
 
   it('followThrough: inside an area, or stepping through its door', () => {
@@ -117,7 +123,7 @@ describe('followThrough', () => {
     expect(into(-19.5, -22, NORTH)).toBe('staff_wing');
     expect(into(-19.5, -25, NORTH)).toBe('prize_stockroom');
     expect(into(-22.9, -25, NORTH)).toBe('manager_office');
-    expect(into(-29.86, -25, NORTH)).toBe('west_stairs');
+    expect(downTo(-29.86, -25)).toBe('service_corridor');
     // Downstairs since V7, by either door.
     expect(into(2.46, 23.6, NORTH, -1)).toBe('electrical_room');
     expect(into(-1.5, 20.95, EAST, -1)).toBe('electrical_room');
@@ -131,14 +137,14 @@ describe('followThrough', () => {
     // Just through the wing's door, 2.7 m short of the stockroom's.
     expect(into(-19.5, -23.9, NORTH)).toBe('prize_stockroom');
     expect(into(-22.9, -23.8, NORTH)).toBe('manager_office');
-    expect(into(-29.86, -23.8, NORTH)).toBe('west_stairs');
+    expect(downTo(-29.86, -23.8)).toBe('service_corridor');
     // Along the hallway, or back out, he is not sent into a room.
     for (const heading of [WEST, EAST, null]) expect(into(-19.5, -23.9, heading)).toBe('staff_wing');
     expect(into(-19.5, -26, WEST)).toBe('staff_wing');
     // Every other door keeps its 2.5 m.
     const wide = areas.filter((area) => area.followRadiusM !== undefined);
-    expect(wide.map((area) => area.id).sort()).toEqual(['manager_office', 'prize_stockroom', 'west_stairs']);
-    expect(wide.map((area) => area.followRadiusM)).toEqual([3.5, 3.5, 3.5]);
+    expect(wide.map((area) => area.id).sort()).toEqual(['manager_office', 'prize_stockroom']);
+    expect(wide.map((area) => area.followRadiusM)).toEqual([3.5, 3.5]);
     expect(into(-28.6, -10.5, WEST)).toBe('west_restroom');
     expect(into(-28.4, -10.5, WEST)).toBeNull();
   });
@@ -167,7 +173,7 @@ describe('followThrough: a door is followed only from the side it opens from', (
   });
 
   it('standing in a wing room doorway, not on the way out, he was going in', () => {
-    for (const [x, id] of [[-19.5, 'prize_stockroom'], [-22.9, 'manager_office'], [-29.86, 'west_stairs']] as const) {
+    for (const [x, id] of [[-19.5, 'prize_stockroom'], [-22.9, 'manager_office']] as const) {
       expect(into(x, -26.6, NORTH)).toBe(id);
       expect(into(x + 0.3, -26.65, NORTH)).toBe(id);
       expect(into(x, -26.6, SOUTH)).toBeNull();

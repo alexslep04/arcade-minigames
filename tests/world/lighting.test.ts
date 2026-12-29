@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TvPortraitRenderer } from '../../src/world/arcadeTvs';
 import { AREA_SPECS } from '../../src/world/doorRegistry';
 import { floorGroup } from '../../src/world/floorView';
+import { STAIRS } from '../../src/world/floors';
 import type { InteractableManager } from '../../src/world/interactables';
 import {
   EMERGENCY_LIGHT_COLOR,
@@ -207,9 +208,12 @@ describe('the lighting controller (V4F)', () => {
     });
     const [below, onStairs] = [spotsOf(lighting.allPanels[1]), spotsOf(lighting.allPanels[2])];
     for (const { id, bounds } of AREA_SPECS) {
-      // As have the stairs', which belong to neither floor.
-      const over = id === 'west_stairs' ? onStairs : bounds[0].floor === -1 ? below : spots;
+      const over = bounds[0].floor === -1 ? below : spots;
       expect(over.some(({ x, z }) => bounds.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
+    }
+    // As have the stairs', which belong to neither floor.
+    for (const { id, flights } of STAIRS) {
+      expect(onStairs.some(({ x, z }) => flights.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
     }
     expect(panels.visible).toBe(false);
     inTheDark(() => expect(panels.visible).toBe(true));

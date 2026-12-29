@@ -194,8 +194,8 @@ export function describeShutDoors(ids: readonly (typeof DOORS)[number][0][]): vo
       const { trip, guards, nodes } = await doorTrips(id, door, dir);
       if (way === 'out') guards.setSearchAreas([]); // the report is of a player outside
       const backOff = .02;
-      // The way through the South stairs' door goes on down them and along a passage, 23 m of it.
-      const more = id === 'south_stairs_door' ? 3 : 0;
+      // The way through the South stairs' door goes on down them and along a passage, 23 m of it; by the West one's over the landing, 2.2 m.
+      const more = id === 'south_stairs_door' ? 3 : id === 'west_stairs_door' && way === 'in' ? 0.5 : 0;
       const bad: string[] = [];
       let trips = 0;
       for (const out of OUTS) {

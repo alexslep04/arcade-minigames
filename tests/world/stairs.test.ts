@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CROWD_BODY_RADIUS_M } from '../../src/world/crowd';
 import { AssetRegistry } from '../../src/world/assets';
 import { LIGHT_POOL_SIZE } from '../../src/world/lighting';
 import { BASEMENT_LIGHTS } from '../../src/world/basementLayout';
 import { followAreas } from '../../src/world/doorRegistry';
 import { floorGroup, moveToFloor, stairsGroup } from '../../src/world/floorView';
-import { SOUTH_STAIRS, firstStop, floorAtY, groundY, placeOf, stairAt, stairEndAhead, type FloorId, type StairSpec, type XZ } from '../../src/world/floors';
+import { SOUTH_STAIRS, STAIRS, firstStop, floorAtY, floorOf, floorUnderfoot, groundY, placeOf, stairAt, stairEndAhead, type FloorId, type StairSpec, type XZ } from '../../src/world/floors';
 import { InteractableManager } from '../../src/world/interactables';
 import { People } from '../../src/world/people';
 import type { ArcadeWorld } from '../../src/world/scene';
@@ -54,6 +55,25 @@ describe('the South stairs in the built arcade', () => {
       }
     }
     expect(faults).toEqual([]);
+  });
+
+  it("nothing of a stair is an obstacle to the crowd along its walking line", () => {
+    for (const stair of STAIRS) {
+      const line = [stair.top, ...stair.via, stair.bottom];
+      const blocked: string[] = [];
+      line.slice(1).forEach((to, i) => {
+        const from = line[i];
+        for (let k = 0; k <= 100; k++) {
+          const p = { x: from.x + (to.x - from.x) * k / 100, z: from.z + (to.z - from.z) * k / 100 };
+          const at = { ...p, floor: floorUnderfoot({ ...p, floor: i + 1 === stair.via.length + 1 ? stair.bottom.floor : stair.top.floor }) };
+          if (world.getStaticFloor(floorOf(at)).blockedDisc(at.x, at.z, CROWD_BODY_RADIUS_M)) blocked.push(`${at.x.toFixed(2)}, ${at.z.toFixed(2)}, ${floorOf(at)}`);
+        }
+      });
+      expect(blocked, stair.id).toEqual([]);
+    }
+    // Their walls are still walls: the one between the two flights, and those round the landing.
+    for (const at of [{ x: 9.05, z: 26 }, { x: 9, z: 30 }, { x: 11.3, z: 29 }]) expect(world.getStaticFloor().blockedDisc(at.x, at.z, 0.05)).toBe(true);
+    expect(world.getStaticFloor(-1).blockedDisc(9.05, 26, 0.05)).toBe(true);
   });
 
   it('is walled in all round to over the head of whoever jumps, but for its door and its foot', () => {
@@ -312,6 +332,7 @@ describe('who goes where on a stair', () => {
     ['down the first flight', { x: 10, z: 26 }, { x: 0, z: 1 }, DOWN],
     ['up it', { x: 10, z: 26 }, { x: 0, z: -1 }, UPWARDS],
     ['over the landing', { x: 9, z: 29 }, { x: -1, z: 0 }, DOWN],
+    ['just round the corner to it', { x: 9.1, z: 29 }, { x: -0.29, z: 0.957 }, DOWN],
     ['back over it', { x: 9, z: 29 }, { x: 1, z: 0 }, UPWARDS],
     ['down the second', { x: 8, z: 26 }, { x: 0, z: -1 }, DOWN],
     ['up the second', { x: 8, z: 26 }, { x: 0, z: 1 }, UPWARDS],
@@ -328,6 +349,39 @@ describe('who goes where on a stair', () => {
     expect(got?.end).toEqual(want.end);
     expect(got?.heading.x).toBeCloseTo(want.heading.x);
     expect(got?.heading.z).toBeCloseTo(want.heading.z);
+  });
+
+  /** The door's sides turned to the wall it is in: `off` metres before its middle, on the floor's side. */
+  const doorways = STAIRS.flatMap((stair) => (stair.well?.doors ?? []).map((door) => {
+    const inwards = Math.sign(door.inside - door.outside);
+    const at = (off: number, aside = 0): XZ => {
+      const [along, across] = [(door.min + door.max) / 2 + aside, (door.outside + door.inside) / 2 - inwards * off];
+      return { ...(door.wall === 'east' ? { x: across, z: along } : { x: along, z: across }), floor: floorOf(door) };
+    };
+    const way = (sign: number): XZ => (door.wall === 'east' ? { x: sign * inwards, z: 0 } : { x: 0, z: sign * inwards });
+    return { name: door.id, stair, at, way, reach: door.followM ?? 2.5, ends: floorOf(door) === 0 ? [stair.bottom, stair.top] : [stair.top, stair.bottom] };
+  }));
+
+  it.each(doorways)('$name: who goes in by it is on the way to the other end, who comes out to this one', ({ stair, at, way, reach, ends: [far, near] }) => {
+    const [IN, OUT] = [way(1), way(-1)];
+    for (const off of [reach - 0.1, 1, 0.3, 0]) expect(stairEndAhead(at(off), IN)?.end, `${off} m`).toBe(far);
+    expect(stairEndAhead(at(0), OUT)?.end).toBe(near);
+    // Farther off, past it, out on the floor or along the wall he isn't.
+    expect(stairEndAhead(at(reach + 0.1), IN)).toBeNull();
+    expect(stairEndAhead(at(1, 1), IN)).toBeNull();
+    expect(stairEndAhead(at(1), OUT)).toBeNull();
+    expect(stairEndAhead(at(0), { x: OUT.z, z: OUT.x })).toBeNull();
+    // On another floor there is no such door.
+    const elsewhere = { ...at(1), floor: floorOf(at(1)) === 0 ? -1 : 0 } as XZ;
+    expect(stairEndAhead(elsewhere, IN, [stair])).toBeNull();
+  });
+
+  it('the same in an East wall, and at the foot of a stair', () => {
+    const well = { ...SOUTH_STAIRS.well, doors: [{ ...SOUTH_STAIRS.well.doors[0], wall: 'east' as const, floor: -1 as const, min: 10, max: 11.5, outside: 0, inside: 0.34 }] };
+    const stair: StairSpec = { ...SOUTH_STAIRS, well };
+    expect(stairEndAhead({ x: -1, z: 10.75, floor: -1 }, { x: 1, z: 0 }, [stair])?.end).toBe(top);
+    expect(stairEndAhead({ x: 0.2, z: 10.75, floor: -1 }, { x: -1, z: 0 }, [stair])?.end).toBe(bottom);
+    expect(stairEndAhead({ x: -1, z: 10.75, floor: -1 }, { x: 0, z: 1 }, [stair])).toBeNull();
   });
 
   it('the first stop on the way to another floor is the stairs, and on them the next corner', () => {

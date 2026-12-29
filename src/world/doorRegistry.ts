@@ -9,9 +9,8 @@ import {
   STORAGE_DOORWAYS,
   STORAGE_OPEN,
   STORAGE_SEARCH_POINTS,
-  WEST_PASSAGE_SEARCH_POINTS,
+  WEST_PASSAGE_SEARCH_POINT,
   WEST_STAIRS_PASSAGE,
-  WEST_STAIRS_SEARCH_POINTS,
 } from './basementLayout';
 import type { Chokepoint, XZ } from './crowd';
 import { EMPLOYEE_RESTROOM_BOUNDS, employeeStallPoint } from './employeeRestroom';
@@ -62,7 +61,7 @@ export type DoorAccess = 'public' | 'staff' | 'keycard' | 'stall' | 'code';
 export type DoorUser = 'customer' | 'worker' | 'guard';
 export type AreaId = 'west_restroom' | 'south_restroom' | 'casino_restroom' | 'maintenance_room' | 'employee_room' |
   'security_room' | 'employee_restroom' | 'staff_wing' | 'prize_stockroom' | 'manager_office' | 'electrical_room' |
-  'vault_lobby' | 'vault' | 'storage_hall' | 'service_corridor' | 'west_stairs' | 'west_passage';
+  'vault_lobby' | 'vault' | 'storage_hall' | 'service_corridor';
 export type AreaKind = 'restroom' | 'staff_room' | 'locked_room';
 
 export type Rect = FloorRect;
@@ -100,6 +99,8 @@ export interface AreaSpec {
   guardFollow: boolean;
   /** He follows through its door someone last seen this near it, if not the usual 2.5 m. */
   followRadiusM?: number;
+  /** Too big for a round that always starts at the first point: he starts where they were last seen. */
+  searchFromSighting?: true;
   searchPoints: readonly SearchPoint[];
   /** Outside the doorway, where a customer reporting to a guard inside waits. Required when `customers` is false. */
   waitPoint: XZ | null;
@@ -114,6 +115,8 @@ export interface SearchArea {
   /** The area its door opens from; undefined for the open floor. */
   from?: AreaId;
   followRadiusM?: number;
+  /** See `searchFromSighting`. */
+  fromSighting?: true;
 }
 
 const doorCentreX = (room: Pick<NorthAnnexBounds, 'doorXMin' | 'doorXMax'>) => (room.doorXMin + room.doorXMax) / 2;
@@ -198,12 +201,12 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
   },
   // The stairs behind it lead only to the basement, so to people they are a part of that.
   { id: 'south_stairs_door', access: 'staff', doorway: stairDoorway(SOUTH_STAIRS.well.doors[0]), area: 'service_corridor' },
-  // V7: the staff wing's second door, the West stairs' and the electrical room's second one.
+  // V7: the staff wing's second door, the West stairs', a part of the basement like the South ones, and the electrical room's second one.
   {
     id: 'staff_wing_west_door', access: 'staff', doorway: northDoorway({ ...STAFF_WING_WEST_DOOR, maxZ: STAFF_WING_BOUNDS.maxZ }),
     area: 'staff_wing',
   },
-  { id: 'west_stairs_door', access: 'staff', doorway: stairDoorway(WEST_STAIRS.well.doors[0]), area: 'west_stairs', from: 'staff_wing' },
+  { id: 'west_stairs_door', access: 'staff', doorway: stairDoorway(WEST_STAIRS.well.doors[0]), area: 'service_corridor', from: 'staff_wing' },
   electricalDoor(ELECTRICAL_DOORS[1]),
   ...stallDoors(false),
   ...stallDoors(true),
@@ -346,26 +349,15 @@ export const AREA_SPECS: readonly AreaSpec[] = [
   },
   {
     id: 'service_corridor', kind: 'staff_room',
-    bounds: [...SERVICE_CORRIDOR, SOUTH_STAIRS_PASSAGE, ...stairwellBounds(SOUTH_STAIRS)],
+    bounds: [...SERVICE_CORRIDOR, SOUTH_STAIRS_PASSAGE, WEST_STAIRS_PASSAGE, ...STAIRS.flatMap(stairwellBounds)],
     customers: false, workers: true, guardFollow: true,
-    // Upstairs he goes down through the door at once: nobody hides on the stairs.
-    searchPoints: CORRIDOR_SEARCH_POINTS,
+    // Those after the loop's are on the landings, for whoever stands on the stairs or behind their door, and in the passage to the West ones.
+    searchPoints: [
+      ...CORRIDOR_SEARCH_POINTS, { ...placeOf(SOUTH_STAIRS.via[0]), yaw: Math.PI },
+      WEST_PASSAGE_SEARCH_POINT, { ...placeOf(WEST_STAIRS.via[1]), yaw: 0 },
+    ],
+    searchFromSighting: true,
     waitPoint: placeOf(SOUTH_STAIRS.top),
-  },
-  // The West stairs, entered from the staff wing, and the passage from their foot to the service corridor.
-  {
-    id: 'west_stairs', kind: 'staff_room', bounds: stairwellBounds(WEST_STAIRS),
-    customers: false, workers: true, guardFollow: true, followRadiusM: WING_FOLLOW_RADIUS_M,
-    searchPoints: WEST_STAIRS_SEARCH_POINTS,
-    waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
-  },
-  {
-    id: 'west_passage', kind: 'staff_room', bounds: [WEST_STAIRS_PASSAGE],
-    openings: [{ x: middleOf(WEST_STAIRS_PASSAGE).x, z: WEST_STAIRS_PASSAGE.maxZ, floor: -1 }, { ...WEST_STAIRS.bottom, z: WEST_STAIRS_PASSAGE.minZ }],
-    from: 'service_corridor',
-    customers: false, workers: true, guardFollow: true,
-    searchPoints: WEST_PASSAGE_SEARCH_POINTS,
-    waitPoint: lobbyWaitPoint(STAFF_WING_BOUNDS),
   },
 ];
 
@@ -428,12 +420,13 @@ export function doorChokepoints(): Chokepoint[] {
 
 /** The areas a guard follows a wanted player into. */
 export function followAreas(): SearchArea[] {
-  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, searchPoints, followRadiusM, openings = [], from }) => ({
+  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, searchPoints, followRadiusM, openings = [], from, searchFromSighting }) => ({
     id,
     bounds,
     doorways: [...areaDoorways({ id }), ...openings],
     points: searchPoints,
     from: from ?? DOOR_SPECS.find((door) => door.area === id)?.from,
     followRadiusM,
+    ...(searchFromSighting ? { fromSighting: true } : {}),
   }));
 }

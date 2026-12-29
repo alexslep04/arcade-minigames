@@ -17,7 +17,7 @@ const DT = 1 / 60;
 const NORTH_ANNEXES: readonly AreaId[] = ['maintenance_room', 'employee_room', 'employee_restroom', 'staff_wing',
   'prize_stockroom', 'manager_office'];
 /** One place to anybody on foot: no door is between these (V7). */
-const BELOW: readonly AreaId[] = ['storage_hall', 'service_corridor', 'west_passage', 'west_stairs'];
+const BELOW: readonly AreaId[] = ['storage_hall', 'service_corridor'];
 
 /** The player's real movement against the arcade's real colliders, every door shut. */
 describe('nobody jumps out of the map (V4E)', () => {

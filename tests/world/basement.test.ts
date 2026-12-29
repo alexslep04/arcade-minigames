@@ -15,11 +15,12 @@ import {
   SERVICE_CORRIDOR,
   STORAGE_HALL_BOUNDS,
   STORAGE_OPEN,
-  WEST_PASSAGE_SEARCH_POINTS,
+  WEST_PASSAGE_SEARCH_POINT,
 } from '../../src/world/basementLayout';
-import { AREA_SPECS, areaAt, areaSpec, isInStaffArea, isOffMiddleFloor } from '../../src/world/doorRegistry';
+import { AREA_SPECS, areaAt, areaSpec, doorSpec, isInStaffArea, isOffMiddleFloor, mayOpen } from '../../src/world/doorRegistry';
 import { floorGroup } from '../../src/world/floorView';
-import { SOUTH_STAIRS, STAIRS, distanceOnFloor, floorOf, inRect, stairAt, type XZ } from '../../src/world/floors';
+import { SOUTH_STAIRS, STAIRS, distanceOnFloor, floorOf, groundY, inRect, stairAt, type XZ } from '../../src/world/floors';
+import type { DoorInteractableId } from '../../src/world/interactables';
 import { planRoute } from '../../src/world/navPlan';
 import {
   ArcadeWorld,
@@ -66,7 +67,7 @@ describe('the basement (V7)', () => {
     const guard = createGuardNavigationGraph();
     const { interactables } = arcade;
     const rooms = AREA_SPECS.filter(({ bounds }) => bounds.some(({ floor }) => floor === -1));
-    expect(rooms.map(({ id }) => id)).toEqual(['electrical_room', 'storage_hall', 'service_corridor', 'west_stairs', 'west_passage']);
+    expect(rooms.map(({ id }) => id)).toEqual(['electrical_room', 'storage_hall', 'service_corridor']);
     for (const { id, searchPoints } of rooms) {
       for (const point of searchPoints) {
         body.put({ x: -1, z: 18.5 });
@@ -74,7 +75,7 @@ describe('the basement (V7)', () => {
         const route = planRoute(guard, start, point, (a, b) => interactables.canWalk(a, b, isGuardOpenableDoor))!;
         expect(route, id).not.toBeNull();
         expect(body.walk(route, 1 / 60), `${id} ${point.x}, ${point.z}`).toBeNull();
-        expect(body.physics.getPlayerPosition().y, id).toBeCloseTo(id === 'west_stairs' ? -2 : -4, 2);
+        expect(body.physics.getPlayerPosition().y, id).toBeCloseTo(groundY(point), 2);
       }
     }
     body.physics.dispose();
@@ -142,13 +143,16 @@ describe('the basement (V7)', () => {
   it('no customer route goes below', () => {
     const { interactables } = arcade;
     const customer = createCustomerNavigationGraph();
+    const theirs = (id: DoorInteractableId) => mayOpen('customer', doorSpec(id)!.access);
     expect(customer.every((n) => floorOf(n) === 0 && !stairAt(n) && distanceOnFloor(n, top) > 1)).toBe(true);
     for (const spec of ['storage_hall', 'service_corridor'].map((id) => areaSpec(id as 'storage_hall'))) {
       expect([spec.kind, spec.customers, spec.workers, spec.guardFollow]).toEqual(['staff_room', false, true, true]);
       expect(spec.waitPoint).toEqual(top);
       for (const point of spec.searchPoints) {
         expect(isInStaffArea(point)).toBe(true);
-        expect(planRoute(customer, { x: 0, z: 0 }, point, (a, b) => interactables.canWalk(a, b, () => true))).toBeNull();
+        expect(planRoute(customer, { x: 0, z: 0 }, point, (a, b) => interactables.canWalk(a, b, theirs))).toBeNull();
+        // The basement's own floor not even with every door open; only the landing is in view of the lounge then.
+        if (!stairAt(point)) expect(planRoute(customer, { x: 0, z: 0 }, point, (a, b) => interactables.canWalk(a, b, () => true))).toBeNull();
       }
     }
     // Nor is the wait point of the few who report to a guard down there anywhere but in the open lounge.
@@ -182,7 +186,7 @@ describe('the basement (V7)', () => {
       expect(arcade.interactables.canWalk(BASEMENT_NODES[a], BASEMENT_NODES[b], isGuardOpenableDoor), `${a} - ${b}`).toBe(true);
     }
     // From each corner of the loop, and from the passage, a sign that says STAIRS is in view and faces him.
-    for (const p of [...CORRIDOR_SEARCH_POINTS, ...WEST_PASSAGE_SEARCH_POINTS, below(4, 23.6)]) {
+    for (const p of [...CORRIDOR_SEARCH_POINTS, WEST_PASSAGE_SEARCH_POINT, below(4, 23.6)]) {
       const eye = new THREE.Vector3(p.x, -4 + 1.65, p.z);
       const seen = BASEMENT_SIGNS.filter((s) => {
         const [dx, dz] = [p.x - s.x, p.z - s.z];

@@ -67,6 +67,8 @@ export interface StairDoor {
   inside: number;
   hinge: 'north' | 'south' | 'east' | 'west';
   sign: string;
+  /** Heading for it this near somebody is taken to go through, if not at the usual 2.5 m. */
+  followM?: number;
 }
 
 /**
@@ -119,7 +121,7 @@ export const WEST_STAIRS: StairSpec & { well: StairWell } = {
     doors: [{
       // Its leaf too rests along the well's West wall.
       id: 'west_stairs_door', wall: 'north', min: -30.61, max: -29.11, height: 2.4,
-      outside: -26.5, inside: -26.7, hinge: 'west', sign: 'STAIRS',
+      outside: -26.5, inside: -26.7, hinge: 'west', sign: 'STAIRS', followM: 3.5, // as every door across the 3 m hallway
     }],
   },
 };
@@ -163,20 +165,61 @@ const least = <T>(items: readonly T[], by: (item: T) => number): T =>
 
 /** Going less than this much along a stair's line, somebody is going to neither end of it. */
 const ALONG_STAIR = 0.3;
+/** So near a leg of its line somebody may have come from it just now, or be turning into it. */
+const ROUND_CORNER_M = 1;
+/** Last seen this near a doorway and heading for it, the player went through. */
+export const FOLLOW_DOOR_RADIUS_M = 2.5;
+/** A heading points at a doorway when it passes this near its middle: about half a door, less a body. */
+export const DOOR_AIM_M = 0.6;
+
+/** Whether somebody before a stair's door or in its doorway goes in by it (1), out (-1) or neither (0). */
+function throughStairDoor(p: XZ, heading: XZ, { wall, floor, min, max, outside, inside, followM = FOLLOW_DOOR_RADIUS_M }: StairDoor): number {
+  if (!sameFloor(p, { floor })) return 0;
+  const inwards = Math.sign(inside - outside);
+  const [along, across, sideways, on] = wall === 'east' ? [p.z, p.x, heading.z, heading.x * inwards] : [p.x, p.z, heading.x, heading.z * inwards];
+  const depth = (across - outside) * inwards;
+  const wallM = Math.abs(inside - outside);
+  if (depth > wallM) return 0;
+  if (depth >= 0) return along >= min && along <= max && Math.abs(on) >= ALONG_STAIR ? Math.sign(on) : 0;
+  const [aside, left] = [(min + max) / 2 - along, wallM / 2 - depth];
+  return on > 0 && Math.hypot(aside, left) <= followM && Math.abs(aside * on - left * sideways) <= DOOR_AIM_M ? 1 : 0;
+}
+
+/** Which way somebody at one of the stair's doors is going by it: down (1), up (-1) or neither (0). */
+function wayByDoors(p: XZ, heading: XZ, { well }: StairSpec): number {
+  for (const door of well?.doors ?? []) {
+    const inwards = throughStairDoor(p, heading, door);
+    if (inwards) return floorOf(door) === 0 ? inwards : -inwards;
+  }
+  return 0;
+}
 
 /**
- * The end of the stair somebody on it, or between it and its doors, is heading for, and the way he
- * gets off there (a unit vector). Null anywhere else, or if he is going across. Round a landing it is the line he
+ * The end of the stair somebody on it, between it and its doors, or going through one of them, is
+ * heading for, and the way he gets off there (a unit vector). Null anywhere else, or if he is going across. Round a landing it is the line he
  * follows that counts, as he goes neither up nor down there.
  */
 export function stairEndAhead(p: XZ, heading: XZ, stairs: readonly StairSpec[] = STAIRS): { end: XZ; heading: XZ } | null {
   const stair = stairAt(p, stairs) ?? stairs.find(({ well }) => well && (inRect(p, well.head) || inRect(p, well.foot)));
-  if (!stair) return null;
+  if (!stair) {
+    for (const by of stairs) {
+      const way = wayByDoors(p, heading, by);
+      if (way) return stairEnd(by, way);
+    }
+    return null;
+  }
   const legs = legsOf(walkDown(stair), p);
   const along = ({ way }: (typeof legs)[number]) => heading.x * way.x + heading.z * way.z;
-  // Beside a corner two legs are as near: the one he goes along.
-  const down = along(least(legs, (leg) => leg.beside - Math.abs(along(leg))));
-  if (Math.abs(down) < ALONG_STAIR) return null;
+  // Beside a corner two legs are as near: the one he goes along. Just round it, his heading may still be the last leg's.
+  const [on] = [...legs].sort((a, b) => a.beside - b.beside);
+  const near = legs.filter((leg) => (leg === on || leg.beside < ROUND_CORNER_M) && Math.abs(along(leg)) >= ALONG_STAIR);
+  if (near.length === 0) return null;
+  return stairEnd(stair, along(least(near, (leg) => leg.beside - Math.abs(along(leg)))));
+}
+
+/** The foot of the stair for a way down (over 0), else its top, with the way off it there. */
+function stairEnd(stair: StairSpec, down: number): { end: XZ; heading: XZ } {
+  const legs = legsOf(walkDown(stair), stair.top);
   if (down > 0) return { end: stair.bottom, heading: legs[legs.length - 1].way };
   const { x, z } = legs[0].way;
   return { end: stair.top, heading: { x: -x, z: -z } };

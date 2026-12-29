@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CORRIDOR_SEARCH_POINTS } from '../../src/world/basementLayout';
 import type { CrowdBody, XZ } from '../../src/world/crowd';
-import { areaAt } from '../../src/world/doorRegistry';
+import { areaAt, followAreas } from '../../src/world/doorRegistry';
 import { EYE_HEIGHT_M, SOUTH_STAIRS, firstStop, flatDistance, floorOf, groundY, placeOf, stairAt, walkTowards, type Place } from '../../src/world/floors';
+import { pointsFromSighting } from '../../src/world/guardSearch';
 import { People } from '../../src/world/people';
 import { ESCORT_TIME_LIMIT_S, escortBearingRad } from '../../src/stealthFlow';
 import { WAY_DOWN, walker } from './basementWalk';
@@ -115,6 +116,111 @@ describe('chases down and up the South stairs (V7)', () => {
     expect(cases).toBeGreaterThanOrEqual(3);
   }, 60_000);
 
+  it.each<[string, XZ, XZ, readonly XZ[]]>([
+    ['down', { x: 9.95, z: 23.9 }, { x: 9.95, z: 25.6 }, [via[0], via[1], bottom, below(4, 23.6)]],
+    ['up', below(7.95, 23.6), below(7.95, 25.6), [via[1], via[0], top]],
+  ])('and one who then stands still on them is found: %s', async (_, at, from, points) => {
+    let lost = 0;
+    for (const metres of [1, 3.2, 5, 6.5, 7.8]) {
+      const { guard, step, caught } = await start(at);
+      const player = runner(from, points, metres / 0.5);
+      for (let i = 0; i < 16; i++) {
+        player.step(1 / 32);
+        step(eyeOf(player.at), true, [player.at]);
+      }
+      let t = 0;
+      for (; t < 15 && !caught.mock.calls.length; t += DT) {
+        if (guard.mode === 'investigating') lost++;
+        step(eyeOf(player.at), true);
+      }
+      expect(t, `standing ${metres} m on`).toBeLessThan(15);
+    }
+    expect(lost).toBeGreaterThan(0);
+  }, 60_000);
+
+  /** After one report of a player who stands still at `at`: seconds until he is caught. */
+  const found = async (from: XZ, at: XZ, seconds: number, every = Infinity) => {
+    const { guards, step, caught } = await start(from);
+    for (let t = 0, next = 0; t < seconds; t += DT) {
+      if (t >= next) {
+        guards.raiseAlarm(placeOf(at));
+        next += every;
+      }
+      step(eyeOf(at), true);
+      if (caught.mock.calls.length) return t;
+    }
+    return Infinity;
+  };
+  const FAR_SIDE = below(-27.1, 20);
+
+  it.each<[string, XZ]>([
+    ['the upper flight', { x: 9.95, z: 26.6 }], ['a corner of its foot', { x: 10.8, z: 27.9 }],
+    ['the landing', { x: 9, z: 29 }], ['its East corner', { x: 10.8, z: 29.5 }], ['its West corner', { x: 7.3, z: 29.5 }],
+    ['the lower flight', below(8.3, 26.4)], ['before the first step', { x: 10.3, z: 24.6 }], ['behind the door', { x: 10.75, z: 23.75 }],
+  ])('nobody is safe standing still on the stairs from a guard below: %s', async (_, at) => {
+    expect(await found(below(-1.5, 23.6), at, 20)).toBeLessThan(20);
+    // With the deed the alarm tells of him every 10 s.
+    expect(await found(FAR_SIDE, at, 30, 10)).toBeLessThan(30);
+    // And from upstairs.
+    expect(await found({ x: 0, z: 18 }, at, 20)).toBeLessThan(20);
+  }, 60_000);
+
+  it.each<[string, XZ]>([
+    ['North', below(-20, 3.6)], ['East', below(-1.5, 11)], ['South', below(-15, 27.2)], ['West', below(-27.1, 12)],
+  ])('one report leads a guard to a player in the %s leg of the corridor', async (_, at) => {
+    for (const from of [top, below(-1.5, 23.6), below(5, 23.6)]) expect(await found(from, at, 25), `from ${from.x}, ${from.z}`).toBeLessThan(25);
+  }, 60_000);
+
+  it.each<[string, XZ, XZ, readonly XZ[], number]>([
+    ['down the East leg and round the corner', below(-1.5, 4), below(-1.5, 9), [below(-1.5, 27.2), below(-19, 27.2)], SPRINT],
+    ['out of the storage hall and West', below(-8, 17.5), below(-8, 21.5), [below(-8, 27), below(-20, 27.2)], 6.5],
+  ])('a guard goes on the way the player went: %s', async (_, at, from, points, mps) => {
+    const arcade = await start(at);
+    const { guard, step, caught } = arcade;
+    const player = runner(from, points, mps);
+    const lost: XZ[] = [];
+    let t = 0;
+    for (; t < 25 && !caught.mock.calls.length; t += DT) {
+      player.step(DT);
+      step(eyeOf(player.at), true);
+      if (guard.mode === 'investigating') lost.push(placeOf(guard));
+    }
+    expect(lost.length).toBeGreaterThan(0);
+    expect(t).toBeLessThan(25);
+    // Never back round the other way: he only ever gets farther along it.
+    expect(lost.every((p, i) => i === 0 || p.z > lost[i - 1].z - 0.5)).toBe(true);
+    expect(Math.min(...lost.map((p) => p.z))).toBeGreaterThan(8);
+  }, 60_000);
+
+  it('a search round the corridor starts where he went, leaves the way he came for last, and has time to walk it all', () => {
+    const corridor = followAreas().find(({ id }) => id === 'service_corridor')!;
+    // The loop and the South landing; the passage and the landing in the West have a walk of their own.
+    const area = { ...corridor, points: corridor.points.slice(0, 6) };
+    const [mouth, NE, NW, SW, SE, landing] = area.points;
+    // Metres round the loop from the passage's mouth, clockwise by the South; the landing hangs off the mouth.
+    const LOOP_M = 2 * (25.6 + 23.6);
+    const along = (p: XZ): number => (p.x === -1.5 ? (p.z >= 23.6 ? p.z - 23.6 : LOOP_M - 23.6 + p.z) : p.z === 27.2 ? 3.6 + -1.5 - p.x : p.z === 3.6 ? 52.8 + p.x + 27.1 : 29.2 + 27.2 - p.z);
+    const round = (a: XZ, b: XZ) => { const d = Math.abs(along(a) - along(b)); return Math.min(d, LOOP_M - d); };
+    const walk = (a: XZ, b: XZ): number => a === landing ? (b === landing ? 0 : 17 + round(mouth, b)) : b === landing ? 17 + round(a, mouth) : round(a, b);
+    const order = (seen: XZ, spot: XZ | null) => pointsFromSighting(area.points, seen, spot && { ...spot, yaw: 0 }, walk).slice(spot ? 1 : 0);
+    expect(order(below(-10, 27.2), below(-12, 27.2)).slice(0, 2)).toEqual([SW, NW]);
+    expect(order(below(-10, 27.2), below(-8, 27.2)).slice(0, 2)).toEqual([SE, mouth]);
+    expect(order(below(-1.5, 12), below(-1.5, 10)).slice(0, 2)).toEqual([NE, NW]);
+    expect(order(below(-10, 27.2), null)[0]).toBe(SE);
+    for (const spot of [null, below(-12, 27.2)]) expect(new Set(order(below(-10, 27.2), spot))).toEqual(new Set(area.points));
+    // Off the stairs he goes past the spot, to the passage's mouth, and leaves the landing for last.
+    const spot = { ...below(5.95, 23.6), yaw: 0 };
+    const offStair = (a: XZ, b: XZ) => (a !== bottom && a !== spot ? walk(a, b) : b === landing ? 7.4 + bottom.x - a.x : a.x + 1.5 + round(mouth, b));
+    const past = pointsFromSighting(area.points, bottom, spot, offStair, false);
+    expect([past[0], past[5]]).toEqual([mouth, landing]);
+    // Seen where nobody can stand he goes by the straight distance, not by the order of the list.
+    const cutOff = (a: XZ, b: XZ) => (area.points.some((p) => p === a) ? walk(a, b) : Infinity);
+    expect(pointsFromSighting(area.points, below(-26, 26.5), null, cutOff).slice(0, 2)).toEqual([SW, NW]);
+    expect(pointsFromSighting(area.points, below(-26, 26.5), { ...below(-26, 24.5), yaw: 0 }, cutOff).slice(1, 3)).toEqual([NW, NE]);
+    // Of the areas upstairs none is searched so.
+    expect(followAreas().filter((a) => a.fromSighting).map(({ id }) => id)).toEqual(['service_corridor']);
+  });
+
   it('the player turning back on the landing is still followed', async () => {
     // Down to the landing with the guard after him, a feint towards the basement, and up past him again is no way out;
     // nor is a turn on the lower flight with the guard coming up from below.
@@ -167,6 +273,20 @@ describe('chases down and up the South stairs (V7)', () => {
       const done = { down: Infinity, up: Infinity, player: Infinity };
       const goals = [...way];
       let before = body.physics.getPlayerPosition();
+      /** Each one's body a frame ago, and his longest time on the stairs without getting on. */
+      const last = new Map<string, XZ>();
+      const still = new Map<string, { from: XZ; t: number }>();
+      let longest = 0;
+      const watch = (id: string, p: XZ, t: number, step: number) => {
+        const was = last.get(id);
+        last.set(id, p);
+        if (was) expect(flatDistance(was, p), `${id} at ${p.x}, ${p.z}`).toBeLessThan(step);
+        if (!stairAt(p)) return void still.delete(id);
+        expect(world.getStaticFloor(floorOf(p)).blockedDisc(p.x, p.z, 0.2), `${id} in a wall at ${p.x}, ${p.z}`).toBe(false);
+        const mark = still.get(id);
+        if (!mark || flatDistance(mark.from, p) > 0.3) still.set(id, { from: p, t });
+        else longest = Math.max(longest, t - mark.t);
+      };
       for (let t = 0; t < 20 && Math.max(...Object.values(done)) === Infinity; t += DT) {
         const feet = body.physics.getPlayerPosition();
         const at = { x: feet.x, z: feet.z, floor: (feet.y < -2.05 ? -1 : 0) as 0 | -1 };
@@ -179,6 +299,9 @@ describe('chases down and up the South stairs (V7)', () => {
         world.updateOuterDoorTraffic([], at, guards.getAgents(), DT);
         world.update(DT, { players: {} } as never);
         people.syncBodies(lastBodies(), at, new Set());
+        // A guard's step at a run, and the little he is steered aside in a frame.
+        for (const b of lastBodies()) if (t > 0) watch(b.id, placeOf(b), t, 6 * DT + 0.1);
+        if (goals.length) watch('player', at, t, WALK * DT + 0.05);
         if (goal) {
           body.step(goal, DT);
           if (flatDistance(body.physics.getPlayerPosition() as unknown as XZ, goal) < 0.4) goals.shift();
@@ -189,6 +312,7 @@ describe('chases down and up the South stairs (V7)', () => {
       expect(done.player, JSON.stringify(done)).toBeLessThan(20);
       expect(done.down, JSON.stringify(done)).toBeLessThan(20);
       expect(done.up, JSON.stringify(done)).toBeLessThan(20);
+      expect(longest).toBeLessThan(1);
     }
     people.dispose();
     body.physics.dispose();

@@ -1,4 +1,7 @@
-import { FLOOR_Y, distanceOnFloor, flatDistance, floorOf, floorsMeet, sameFloor, shifted, stairAt, type FloorId, type Place, type XZ } from './floors';
+import {
+  FLOOR_Y, STAIRS, distanceOnFloor, flatDistance, floorOf, floorsMeet, groundY, sameFloor, shifted, stairAt,
+  type FloorId, type Place, type StairSpec, type XZ,
+} from './floors';
 
 /**
  * Crowd steering (pure: no three, no rapier, and nothing but the floors at run time). Managers keep
@@ -184,7 +187,7 @@ export interface StaticBoxLike {
   hz: number;
 }
 
-/** The static colliders at body height over one floor's ground, as a bitmap of that floor. */
+/** The static colliders at body height over one floor's ground, a stair's steps included, as a bitmap of that floor. */
 export class StaticObstacleGrid {
   private readonly cols: number;
   private readonly rows: number;
@@ -195,20 +198,40 @@ export class StaticObstacleGrid {
     floor: FloorId = 0,
     private readonly bounds: typeof STATIC_GRID_BOUNDS = STATIC_GRID_BOUNDS,
     private readonly cellM: number = STATIC_CELL_M,
+    stairs: readonly StairSpec[] = STAIRS,
   ) {
     this.cols = Math.ceil((bounds.maxX - bounds.minX) / cellM - EPS);
     this.rows = Math.ceil((bounds.maxZ - bounds.minZ) / cellM - EPS);
     this.cells = new Uint8Array(this.cols * this.rows);
-    const ground = FLOOR_Y[floor];
+    const inBand = (b: StaticBoxLike, ground: number) => b.y + b.hy > ground + BODY_MIN_Y && b.y - b.hy < ground + BODY_MAX_Y;
+    /** The ground in the cells whose middle is on a stair, where the floor's own height says nothing. */
+    const steps = new Map<number, number>();
+    for (const f of stairs.flatMap(({ flights }) => flights)) {
+      for (let r = this.firstCell(f.minZ - bounds.minZ); r <= this.lastCell(f.maxZ - bounds.minZ); r++) {
+        for (let c = this.firstCell(f.minX - bounds.minX); c <= this.lastCell(f.maxX - bounds.minX); c++) {
+          const at = { x: bounds.minX + (c + 0.5) * cellM, z: bounds.minZ + (r + 0.5) * cellM };
+          if (r >= 0 && r < this.rows && c >= 0 && c < this.cols && stairAt(at, stairs)) steps.set(r * this.cols + c, groundY(at, stairs));
+        }
+      }
+    }
     for (const b of boxes) {
-      if (b.y + b.hy <= ground + BODY_MIN_Y || b.y - b.hy >= ground + BODY_MAX_Y) continue;
+      const solid = inBand(b, FLOOR_Y[floor]);
+      if (!solid && steps.size === 0) continue;
       // Every cell the box touches, so a thin wall never slips between cells.
       const c0 = Math.max(0, this.firstCell(b.x - b.hx - bounds.minX));
       const c1 = Math.min(this.cols - 1, this.lastCell(b.x + b.hx - bounds.minX));
       const r0 = Math.max(0, this.firstCell(b.z - b.hz - bounds.minZ));
       const r1 = Math.min(this.rows - 1, this.lastCell(b.z + b.hz - bounds.minZ));
       if (c1 < c0) continue;
-      for (let r = r0; r <= r1; r++) this.cells.fill(1, r * this.cols + c0, r * this.cols + c1 + 1);
+      if (solid) {
+        for (let r = r0; r <= r1; r++) {
+          for (let i = r * this.cols + c0; i <= r * this.cols + c1; i++) if (!steps.has(i)) this.cells[i] = 1;
+        }
+      }
+      for (const [i, ground] of steps) {
+        const [r, c] = [Math.floor(i / this.cols), i % this.cols];
+        if (r >= r0 && r <= r1 && c >= c0 && c <= c1 && inBand(b, ground)) this.cells[i] = 1;
+      }
     }
   }
 
@@ -781,7 +804,7 @@ export function findOnePersonGaps(
   };
   for (const [a, b] of edges) {
     const len = flatDistance(a, b);
-    if (len < EPS || !sameFloor(a, b) || stairAt(a) || stairAt(b)) continue; // a stair is made wide enough
+    if (len < EPS || !sameFloor(a, b)) continue; // a leg between two floors, which only a stair has
     const hx = (b.x - a.x) / len;
     const hz = (b.z - a.z) / len;
     const steps = Math.ceil(len / GAP_SAMPLE_M);

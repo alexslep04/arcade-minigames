@@ -296,7 +296,7 @@ describe('the staff wing (V4E)', () => {
       ['stockroom_door', 'staff', -19.5, -26.6, 'prize_stockroom', undefined],
       ['office_door', 'keycard', -22.9, -26.6, 'manager_office', 4],
       ['staff_wing_west_door', 'staff', -28, -23.25, 'staff_wing', undefined],
-      ['west_stairs_door', 'staff', -29.86, -26.6, 'west_stairs', undefined],
+      ['west_stairs_door', 'staff', -29.86, -26.6, 'service_corridor', undefined],
       ['electrical_door', 'keycard', 2.46, 21.95, 'electrical_room', 4],
       ['electrical_storage_door', 'keycard', 0.15, 20.95, 'electrical_room', 4],
     ]);

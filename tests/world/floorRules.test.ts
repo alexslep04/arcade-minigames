@@ -385,8 +385,8 @@ describe('rooms, doors and routes on two floors', () => {
       const middle = { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 };
       const [there, across] = floor === 0 ? [middle, below(middle)] : [below(middle), middle];
       expect(areaAt(there)?.id, spec.id).toBe(spec.id);
-      // Only the South restroom has a room right under it, the service corridor. A stair counts to both floors.
-      const other = spec.id === 'south_restroom' ? 'service_corridor' : spec.id === 'west_stairs' ? spec.id : undefined;
+      // Only the South restroom has a room right under it, the service corridor.
+      const other = spec.id === 'south_restroom' ? 'service_corridor' : undefined;
       expect(areaAt(across)?.id, spec.id).toBe(other);
       expect(isInStaffArea(across), spec.id).toBe(other !== undefined);
     }

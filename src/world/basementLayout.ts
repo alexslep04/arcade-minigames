@@ -123,12 +123,13 @@ export const BASEMENT_EDGES: readonly (readonly [number, number])[] = [
   [0, 12], [12, 13], [13, 14], [14, 15], [15, 10], [15, 0], [6, 16], [16, 17],
 ];
 
-/** Where a guard looks round: first where the passage from the stairs meets the loop, then its far corners. */
+/** Where a guard looks round: where the passage from the stairs meets the loop, and its corners. */
 export const CORRIDOR_SEARCH_POINTS: readonly (XZ & { yaw: number })[] = [
   { ...BASEMENT_NODES[0], yaw: Math.PI },
   { ...BASEMENT_NODES[8], yaw: -Math.PI / 2 },
   { ...BASEMENT_NODES[6], yaw: 0 },
   { ...BASEMENT_NODES[4], yaw: Math.PI / 2 },
+  { ...BASEMENT_NODES[1], yaw: -Math.PI / 2 },
 ];
 export const STORAGE_SEARCH_POINTS: readonly (XZ & { yaw: number })[] = [
   { ...STORAGE_MID, yaw: -Math.PI / 2 },
@@ -140,15 +141,8 @@ export const ELECTRICAL_SEARCH_POINTS: readonly (XZ & { yaw: number })[] = [
   { ...BASEMENT_NODES[13], yaw: Math.PI },
   { x: 3.46, z: 19.9, floor: -1, yaw: 0 },
 ];
-/** From the foot of the West stairs to where their passage meets the loop. */
-export const WEST_PASSAGE_SEARCH_POINTS: readonly (XZ & { yaw: number })[] = [
-  { ...BASEMENT_NODES[17], yaw: 0 },
-  { x: WEST_X, z: -24.8, floor: -1, yaw: 0 },
-  { x: WEST_X, z: 0.8, floor: -1, yaw: 0 },
-];
-/** On the landing of the West stairs, where both flights are in view, up and down. */
-export const WEST_STAIRS_SEARCH_POINTS: readonly (XZ & { yaw: number })[] =
-  WEST_STAIRS.via.map(({ x, z }) => ({ x, z, yaw: 0 }));
+/** In the passage from the West stairs to the loop. */
+export const WEST_PASSAGE_SEARCH_POINT: XZ & { yaw: number } = { ...BASEMENT_NODES[17], yaw: Math.PI };
 
 export interface BasementLight { name: string; x: number; z: number }
 const lamps = (name: string, spots: readonly (readonly [number, number])[]): BasementLight[] =>

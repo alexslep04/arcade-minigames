@@ -1,6 +1,6 @@
 import type { XZ } from './crowd';
-import type { SearchArea } from './doorRegistry';
-import { distanceOnFloor, inRect, nearness, placeOf, sameFloor, shifted } from './floors';
+import type { SearchArea, SearchPoint } from './doorRegistry';
+import { DOOR_AIM_M, FOLLOW_DOOR_RADIUS_M, distanceOnFloor, flatDistance, inRect, nearness, placeOf, sameFloor, shifted } from './floors';
 
 /**
  * Where a guard looks for a wanted player he has lost, and how often a camera
@@ -13,8 +13,8 @@ export const SIGHT_TRAIL_SECONDS = 0.5;
 export const HEADING_MIN_MOVE_M = 0.2;
 /** How far past the last sighting he goes: the first of these he can walk. */
 export const LAST_KNOWN_LEAD_STEPS_M = [2, 1.5, 1, 0.5] as const;
-/** Last seen this near a doorway and heading for it, the player went through. An area may have its own. */
-export const FOLLOW_DOOR_RADIUS_M = 2.5;
+/** An area may have its own. */
+export { FOLLOW_DOOR_RADIUS_M };
 /** Out on the floor he turns about on the spot for this long. */
 export const GUARD_SEARCH_SECONDS = 3;
 /** Looking round him he turns this fast (radians a second). */
@@ -31,13 +31,43 @@ const POINT_WALK_SECONDS = 0.95;
 /** How long he searches a room of `points` points: time for a look round from each. */
 export const areaSearchSeconds = (points: number): number =>
   Math.max(GUARD_AREA_SEARCH_SECONDS, points * AREA_POINT_LOOK_SECONDS + (points - 1) * POINT_WALK_SECONDS);
+
+/** Points nearer than this to the first one show him nothing more. */
+const SAME_POINT_M = 1;
+/**
+ * The search of an area too big to be seen from a point or two: from `spot`, where the player was
+ * heading when last seen at `seen`, or from the point nearest to it if `spot` is null; then always
+ * on to the nearest one left, those back the way the player came last. Without `stop` he only goes
+ * past the spot, and the round starts at the first point after it. `walk` is in metres on foot; from
+ * where nobody can walk to any point it is the straight distance that counts.
+ */
+export function pointsFromSighting(
+  points: readonly SearchPoint[], seen: XZ, spot: SearchPoint | null, walk: (from: XZ, to: XZ) => number, stop = true,
+): SearchPoint[] {
+  const cutOff = (from: XZ) => !points.some((p) => Number.isFinite(walk(from, p)));
+  const start = spot ?? seen;
+  const lead = spot ? flatDistance(seen, spot) : 0;
+  /** Going from `seen` to `spot` took him farther from it. */
+  const metres = spot && (cutOff(spot) || cutOff(seen)) ? distanceOnFloor : walk;
+  const behind = new Set(lead > EPS ? points.filter((p) => metres(spot!, p) - metres(seen, p) > lead / 2) : []);
+  const left = points.filter((p) => !spot || !stop || distanceOnFloor(p, spot) >= SAME_POINT_M);
+  const order: SearchPoint[] = spot && stop ? [spot] : [];
+  while (left.length > 0) {
+    const from = order[order.length - 1] ?? start;
+    const ahead = left.filter((p) => !behind.has(p));
+    const far = cutOff(from) ? distanceOnFloor : walk;
+    const next = (ahead.length > 0 ? ahead : left).reduce((best, p) => (far(from, p) < far(from, best) ? p : best));
+    order.push(next);
+    left.splice(left.indexOf(next), 1);
+  }
+  return order;
+}
+
 /** A camera that sees the wanted player calls this many guards... */
 export const CAMERA_REPORT_GUARDS = 2;
 /** ...and again this often while it still does. */
 export const CAMERA_REPORT_INTERVAL_S = 2;
 
-/** A heading points at a doorway when it passes this near its middle: about half a door, less a body. */
-const DOOR_AIM_M = 0.6;
 /** Seen this near a doorway's middle and in no area, the player was in the doorway. */
 const IN_DOORWAY_M = 0.5;
 const EPS = 1e-9;
@@ -110,10 +140,11 @@ export function followThrough(seen: XZ, heading: XZ | null, areas: readonly Sear
 
 /**
  * The area with its points in turn from the way in nearest to where the player was seen, so that a
- * guard after them doesn't go round to another door for the first one. The same with one way in.
+ * guard after them doesn't go round to another door for the first one. The same with one way in, or
+ * if its search starts from the sighting anyway.
  */
 export function fromWayIn(area: SearchArea, seen: XZ): SearchArea {
-  if (area.doorways.length < 2) return area;
+  if (area.fromSighting || area.doorways.length < 2) return area;
   const door = area.doorways.reduce((best, d) => (nearness(d, seen) < nearness(best, seen) ? d : best));
   return { ...area, points: [...area.points].sort((a, b) => nearness(door, a) - nearness(door, b)) };
 }
