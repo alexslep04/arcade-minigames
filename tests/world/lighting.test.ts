@@ -150,7 +150,7 @@ describe('the lighting controller (V4F)', () => {
   it('only what must stay readable or on backup power is kept lit', () => {
     const lit = [
       'tv_screen', 'tv_portrait', /^security_monitor_\d+$/, /^security_monitor_\d+_rec$/, /^security_camera_\d+_lamp$/,
-      'status_sign', 'status_wrench', 'vending_sold_out', 'toilet_out_of_order', 'soap_empty_tag',
+      'status_sign', 'status_wrench', /^ticket_roll_mark_\d+$/, 'vending_sold_out', 'toilet_out_of_order', 'soap_empty_tag',
       'jukebox_out_of_order', 'job_board_face', 'glint', 'emergency_panels',
       // The keypad has its own battery (V5D).
       'vault_keypad_screen',

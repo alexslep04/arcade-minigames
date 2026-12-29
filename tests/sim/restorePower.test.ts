@@ -65,7 +65,7 @@ describe('the Restore Power job', () => {
     expect(RESTORE_POWER_JOB_ID).toBe('restore_power');
     expect(EXTRA_JOB_TYPES).toEqual(['restore_power']);
     expect(jobTargetCount('restore_power', SLOTS)).toBe(1);
-    expect(JOB_TYPES).toHaveLength(10);
+    expect(JOB_TYPES).toHaveLength(12);
     expect(JOB_TYPES).not.toContain('restore_power');
     for (let seed = 1; seed <= 2000; seed++) {
       const jobs = generateShiftJobs(seeded(seed * 7919), SLOTS, []);

@@ -79,8 +79,11 @@ export const JOB_ACTION_LABELS = {
 export const JOB_TYPES: readonly JobType[] = [
   'repair', 'clean_spill', 'unjam_claw', 'collect_glasses',
   'take_trash', 'repair_jukebox', 'restock_vending', 'refill_soap', 'unclog_toilet',
-  'restock_stockroom',
+  'restock_stockroom', 'restock_bar', 'load_ticket_rolls',
 ];
+
+/** The pool's newest types; see `pickType`. */
+const STORAGE_JOB_TYPES: readonly JobType[] = ['restock_bar', 'load_ticket_rolls'];
 
 /** Jobs posted mid-shift on top of the four: never drawn, and never counted with them. */
 export const EXTRA_JOB_TYPES: readonly JobType[] = ['restore_power'];
@@ -101,8 +104,15 @@ export function countedJobs(jobs: ShiftJobsState): ShiftJob[] {
   return jobs.list.filter((j) => !isExtraJob(j));
 }
 
-/** Targets of every type but repair, whose targets are the cabinet slots. */
-const JOB_TARGET_COUNTS: Record<Exclude<JobType, 'repair'>, number> = {
+/** The types whose targets are the cabinet slots. Two of them never share a cabinet. */
+type CabinetJobType = 'repair' | 'load_ticket_rolls';
+
+function isCabinetJobType(type: JobType): type is CabinetJobType {
+  return type === 'repair' || type === 'load_ticket_rolls';
+}
+
+/** Targets of every other type. */
+const JOB_TARGET_COUNTS: Record<Exclude<JobType, CabinetJobType>, number> = {
   clean_spill: SPILL_SPOT_COUNT,
   unjam_claw: CLAW_MACHINE_COUNT,
   collect_glasses: GLASSES_SET_COUNT,
@@ -115,10 +125,12 @@ const JOB_TARGET_COUNTS: Record<Exclude<JobType, 'repair'>, number> = {
   restock_stockroom: 1,
   // The one main power panel.
   restore_power: 1,
+  // The Token Tap's bar.
+  restock_bar: 1,
 };
 
 export function jobTargetCount(type: JobType, slotCount: number): number {
-  return type === 'repair' ? slotCount : JOB_TARGET_COUNTS[type];
+  return isCabinetJobType(type) ? slotCount : JOB_TARGET_COUNTS[type];
 }
 
 /** The most jobs of one type a board can have: each needs its own target. */
@@ -151,6 +163,23 @@ function pickFrom<T>(pool: readonly T[], rng: Rng): T {
   return pool[Math.max(0, Math.min(pool.length - 1, Math.floor(rng() * pool.length)))];
 }
 
+/**
+ * One draw, every type in `pool` equally likely. The storage jobs take the same
+ * slice off the end of each older type's share, so a draw outside those slices
+ * still gives the type it gave before they joined.
+ */
+function pickType(pool: readonly JobType[], rng: Rng): JobType {
+  const newer = pool.filter((type) => STORAGE_JOB_TYPES.includes(type));
+  const older = pool.filter((type) => !STORAGE_JOB_TYPES.includes(type));
+  if (newer.length === 0 || older.length === 0) return pickFrom(pool, rng);
+  const at = rng() * older.length;
+  const index = Math.max(0, Math.min(older.length - 1, Math.floor(at)));
+  const olderShare = older.length / pool.length;
+  const within = at - index;
+  if (within < olderShare) return older[index];
+  return pickFrom(newer, () => (within - olderShare) / (1 - olderShare));
+}
+
 const jobId = (board: number, index: number): string => `job_${board * JOBS_PER_SHIFT + index}`;
 
 /**
@@ -158,7 +187,7 @@ const jobId = (board: number, index: number): string => `job_${board * JOBS_PER_
  * type or target that is used up leaves the pool, which is the same
  * distribution as re-drawing it but always terminates. Repair targets are
  * drawn first, keeping every seeded roll in its place. `taken` lists the
- * targets these jobs may not use.
+ * targets these jobs may not use; a cabinet kept from repairs is kept from ticket rolls too.
  */
 export function generateShiftJobs(
   rng: Rng,
@@ -167,21 +196,28 @@ export function generateShiftJobs(
   taken: readonly JobTarget[] = [],
 ): ShiftJob[] {
   const free = new Map(JOB_TYPES.map((type) => {
-    const used = new Set(taken.filter((t) => t.type === type).map((t) => t.target));
+    const used = new Set(taken
+      .filter((t) => t.type === type || (type === 'load_ticket_rolls' && t.type === 'repair'))
+      .map((t) => t.target));
     if (type === 'repair') previousRepairSlots.forEach((slot) => used.add(slot));
     return [type, Array.from({ length: jobTargetCount(type, slotCount) }, (_, t) => t).filter((t) => !used.has(t))];
   }));
   const types: JobType[] = [];
+  /** With ticket rolls on the board, each of its cabinet jobs must find a cabinet of its own. */
+  const cabinetLeft = (type: JobType): boolean =>
+    !isCabinetJobType(type) || ![...types, type].includes('load_ticket_rolls') ||
+    types.filter(isCabinetJobType).length < free.get('load_ticket_rolls')!.length;
   for (let i = 0; i < JOBS_PER_SHIFT; i++) {
-    const pool = JOB_TYPES.filter((type) =>
+    const pool = JOB_TYPES.filter((type) => cabinetLeft(type) &&
       types.filter((t) => t === type).length < Math.min(jobTypeCap(type, slotCount), free.get(type)!.length));
-    types.push(pickFrom(pool, rng));
+    types.push(pickType(pool, rng));
   }
 
   const targets: number[] = [];
   const assign = (index: number) => {
     const type = types[index];
-    const drawn = new Set(targets.filter((_, other) => types[other] === type));
+    const drawn = new Set(targets.filter((_, other) => types[other] === type ||
+      (type === 'load_ticket_rolls' && types[other] === 'repair')));
     targets[index] = pickFrom(free.get(type)!.filter((t) => !drawn.has(t)), rng);
   };
   types.forEach((type, i) => { if (type === 'repair') assign(i); });
@@ -215,9 +251,12 @@ export function repairSlots(list: readonly ShiftJob[]): number[] {
   return list.filter((j) => j.type === 'repair').map((j) => j.target);
 }
 
-/** Targets of the current board's repair jobs: these never break down at random. */
+/**
+ * Cabinets that never break down at random: the current board's repair targets,
+ * and those still waiting for a ticket roll, so that job too can always be finished.
+ */
 export function jobProtectedSlots(state: GameState): Set<number> {
-  return new Set(repairSlots(state.jobs.list));
+  return new Set([...repairSlots(state.jobs.list), ...openJobTargets(state, 'load_ticket_rolls')]);
 }
 
 function openJob(jobs: ShiftJobsState, type: JobType, target: number): ShiftJob | undefined {
@@ -244,6 +283,13 @@ export function glassPickJob(state: GameState): ShiftJob | null {
   const open = state.jobs.list.filter((j) => j.type === 'collect_glasses' && j.status === 'open');
   const next = open.find((j) => j.progress > 0) ?? open[0];
   return next && next.progress < GLASSES_PER_JOB ? next : null;
+}
+
+/** Whether the player holds a ticket roll this cabinet waits for. Power or none, but not while it is broken. */
+export function canLoadTicketRoll(state: GameState, playerId: PlayerId, slot: number): boolean {
+  return heldItem(state, playerId)?.kind === JOB_ITEM_KIND.load_ticket_rolls
+    && openJob(state.jobs, 'load_ticket_rolls', slot) !== undefined
+    && !state.cabinets.broken[slot];
 }
 
 export function isJammedClaw(state: GameState, clawIndex: number): boolean {
@@ -480,6 +526,7 @@ export function applyJob(state: GameState, action: JobAction, rng: Rng): GameSta
       const counted = setProgress(state, job.id, progress);
       return prizeBoxesDelivered(progress) < STOCKROOM_BOXES_PER_JOB ? counted : finishJob(counted, playerId, job);
     }
+    if (job.type === 'load_ticket_rolls' && !canLoadTicketRoll(state, playerId, job.target)) return state;
     // Any item of the kind will do; the job it was taken for then needs a new one.
     const handedOver = item.jobId === job.id ? state : setProgress(state, item.jobId, 0);
     return finishJob(handedOver, playerId, job);

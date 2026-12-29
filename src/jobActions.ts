@@ -1,7 +1,7 @@
 /**
  * The player's side of the arcade jobs: the work key (F), the repair puzzle,
  * unjam completions, the mop, jukebox, plunger, power panel and trash bag holds,
- * and fetching and handing in glasses, crates, soap refills and prize boxes.
+ * and fetching and handing in glasses, crates, soap refills, prize boxes and ticket rolls.
  * None of it is witness-checked: doing the assigned job is an alibi.
  */
 import { workTargetFor, type WorkTarget } from './cabinetActions';
@@ -24,7 +24,7 @@ import {
   type GatedAction,
   type ItemJobType,
 } from './sim/equipment';
-import { glassesReadyJob, glassPickJob, isLegitimateAction, jobRewardCents, type PanelTarget } from './sim/jobs';
+import { canLoadTicketRoll, glassesReadyJob, glassPickJob, isLegitimateAction, jobRewardCents, type PanelTarget } from './sim/jobs';
 import type { Action, GameState, Rng, ShiftJob } from './sim/types';
 import {
   HoldToAct,
@@ -38,6 +38,7 @@ import { WiringPuzzle } from './ui/wiringPuzzle';
 import type { XZ } from './world/crowd';
 import {
   isGlassId,
+  isMachineSlotId,
   isSpillId,
   isToiletId,
   isTrashBinId,
@@ -58,6 +59,8 @@ const SUPPLIES: Readonly<Record<string, { job: ItemJobType; toast: string }>> = 
   maintenance_fridge: { job: 'restock_vending', toast: 'Took a drinks crate.' },
   soap_shelf: { job: 'refill_soap', toast: 'Took a soap refill.' },
   stockroom_boxes: { job: 'restock_stockroom', toast: 'Took a prize box.' },
+  bottle_shelf: { job: 'restock_bar', toast: 'Took a bottle crate.' },
+  ticket_roll_shelf: { job: 'load_ticket_rolls', toast: 'Took a ticket roll.' },
 };
 
 export interface JobActionDeps {
@@ -143,11 +146,14 @@ export class JobActions {
 
   /**
    * `E` on a job prop or supply (nothing happens on one that takes a hold), on
-   * the bartender with a full set of glasses, or on a SOLD OUT Fizz-O-Matic with
-   * a crate or the Prize Counter with a prize box. False leaves the press to the caller.
+   * the bartender with a full set of glasses or a bottle crate, on a SOLD OUT
+   * Fizz-O-Matic with a crate, the Prize Counter with a prize box or a marked
+   * cabinet with a ticket roll. False leaves the press to the caller, as does a
+   * cabinet a customer is playing (`busy`), which the caller refuses.
    */
-  interact(hitId: string): boolean {
-    if (hitId === 'bartender') return this.handOverGlasses();
+  interact(hitId: string, busy = false): boolean {
+    if (hitId === 'bartender') return this.handOverGlasses() || this.deliver('restock_bar', 0);
+    if (isMachineSlotId(hitId)) return !busy && this.loadTicketRoll(Number(hitId.slice('cabinet_'.length)));
     const machine = parseVendingId(hitId);
     if (machine !== null) return this.deliver('restock_vending', machine);
     if (hitId === 'prize_counter') return this.deliver('restock_stockroom', 0);
@@ -251,6 +257,10 @@ export class JobActions {
       this.finishJob(job, 'JOB_DELIVER_ITEM');
     }
     return true;
+  }
+
+  private loadTicketRoll(slot: number): boolean {
+    return canLoadTicketRoll(this.deps.getState(), LOCAL_PLAYER_ID, slot) && this.deliver('load_ticket_rolls', slot);
   }
 
   /** A box that leaves more to fetch: counted, not paid. */

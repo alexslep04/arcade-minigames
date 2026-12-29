@@ -124,6 +124,13 @@ describe('describeJob', () => {
     for (const [type, target, line] of lines) expect(describeJob(job(type, target), names)).toBe(line);
   });
 
+  it('the storage jobs say where to fetch and where to take it (V7)', () => {
+    expect(describeJob(job('restock_bar', 0), names))
+      .toBe('Restock the Bar: take a bottle crate from storage, in the basement, to the bartender — $3.00');
+    expect(describeJob(job('load_ticket_rolls', 7), names))
+      .toBe('Load Ticket Rolls: take a roll from storage, in the basement, to Snake (cabinet 8) — $3.00');
+  });
+
   it('the restock line counts boxes delivered, not boxes taken', () => {
     const counts = [0, 1, 2, 3, 4].map((progress) => describeJob(job('restock_stockroom', 0, { progress }), names));
     expect(counts).toEqual(['0/2', '0/2', '1/2', '1/2', '2/2'].map((n) =>

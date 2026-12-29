@@ -118,6 +118,18 @@ describe('cabinetPromptLines', () => {
     expect(cabinetPromptLines(s, P, 3)).toEqual([{ text: '[Hold E] Open Panel', enabled: true }]);
   });
 
+  it('a cabinet that waits for a ticket roll says where one is, and clears its lines for the roll (V7)', () => {
+    const state = shift([['load_ticket_rolls', 3]]);
+    expect(cabinetPromptLines(state, P, 3)).toEqual([
+      NO_PANEL, { text: 'Load Ticket Roll (Job) — Get one from storage, in the basement', enabled: false }]);
+    expect(cabinetPromptLines(state, P, 4)).toEqual([NO_PANEL]);
+    // `E` loads the roll, so no line may offer it the panel.
+    const carrying = dispatch(state, { type: 'JOB_TAKE_ITEM', playerId: P, jobId: 'job_0' });
+    expect(cabinetPromptLines(carrying, P, 3)).toEqual([]);
+    expect(cabinetPromptLines(carrying, P, 4)).toEqual([NO_PANEL]);
+    expect(workTargetFor(carrying, 'cabinet_3')).toBeNull();
+  });
+
   it('is empty for an unknown player', () => {
     expect(cabinetPromptLines(shift(), 'nobody', 3)).toEqual([]);
   });

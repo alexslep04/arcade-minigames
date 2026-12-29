@@ -16,7 +16,7 @@ import {
   WALLET_RETURN_TICKETS,
 } from '../sim/config';
 import { FREE_PLAY_LABELS, freePlaySource, getEffectiveMachineCostCents } from '../sim/engine';
-import { glassesReadyJob, isJammedClaw, openJobTargets } from '../sim/jobs';
+import { canLoadTicketRoll, glassesReadyJob, isJammedClaw, openJobTargets } from '../sim/jobs';
 import {
   JOB_ITEM_KIND,
   JOB_ITEM_LABELS,
@@ -159,6 +159,8 @@ export type InteractableId =
   | 'guidebook'
   | 'maintenance_fridge'
   | 'soap_shelf'
+  | 'bottle_shelf'
+  | 'ticket_roll_shelf'
   | 'garbage_disposal'
   | VendingId
   | JukeboxId
@@ -317,7 +319,7 @@ export function toolSpotPrompt(tool: ToolId, carried: boolean, refusal: string |
     : `[E] Take ${TOOL_LABELS[tool]} — ${refusal ?? TOOL_PURPOSE[tool]}`;
 }
 
-/** Where a job's item is taken from: the maintenance room's fridge and soap shelf. */
+/** Where a job's item is taken from: the maintenance room's fridge and soap shelf, and storage's two shelves. */
 const JOB_SUPPLIES: Partial<Record<InteractableId, {
   job: ItemJobType; label: string; item: string; noneNeeded: string;
 }>> = {
@@ -326,6 +328,12 @@ const JOB_SUPPLIES: Partial<Record<InteractableId, {
   },
   soap_shelf: {
     job: 'refill_soap', label: 'Soap Shelf', item: 'refill', noneNeeded: 'No dispenser needs a refill',
+  },
+  bottle_shelf: {
+    job: 'restock_bar', label: 'Bottle Shelf', item: 'crate', noneNeeded: 'The bar needs no bottles',
+  },
+  ticket_roll_shelf: {
+    job: 'load_ticket_rolls', label: 'Ticket Roll Shelf', item: 'roll', noneNeeded: 'No cabinet needs a roll',
   },
 };
 
@@ -1094,7 +1102,9 @@ export class InteractableManager {
         id,
         prompt: glassesReadyJob(state)
           ? `[E] Hand Over Glasses (${GLASSES_PER_JOB}/${GLASSES_PER_JOB})`
-          : '[E] Order Drinks — The Token Tap',
+          : heldItem(state, playerId)?.kind === JOB_ITEM_KIND.restock_bar
+            ? `[E] Hand Over ${JOB_ITEM_LABELS.bottle_crate} (Job)`
+            : '[E] Order Drinks — The Token Tap',
         actionable: true,
       };
     }
@@ -1162,6 +1172,9 @@ export class InteractableManager {
           prompt: `${label} — Machine in Use${recordSuffix}`,
           actionable: false,
         };
+      }
+      if (slot !== null && !context?.occupiedMachines?.has(id) && canLoadTicketRoll(state, playerId, slot)) {
+        return { id, prompt: `[E] Load ${JOB_ITEM_LABELS.ticket_roll} (Job)`, actionable: true };
       }
       // V3B2: the pill is the play (an out-of-order cabinet opens its panel on a tap);
       // the panel, job and skim lines under a cabinet's pill are `cabinetPromptLines`.

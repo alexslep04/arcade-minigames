@@ -91,6 +91,8 @@ describe('heldItemHint', () => {
       ['trash', 'Trash Bag', 'Take the trash bag to the garbage disposal in the maintenance room'],
       ['crate', 'Drinks Crate', 'Bring the crate to the SOLD OUT Fizz-O-Matic'],
       ['soap', 'Soap Refill', 'Bring the refill to the empty soap dispenser'],
+      ['bottle_crate', 'Bottle Crate', 'Bring the bottle crate to the bartender in the Token Tap'],
+      ['ticket_roll', 'Ticket Roll', 'Load the ticket roll at the marked cabinet'],
     ] as const;
     for (const [kind, name, hint] of items) {
       expect(describeHeld({ kind, jobId: 'job_0' })).toBe(name);
