@@ -86,3 +86,38 @@ export function groundY(p: XZ, stairs: readonly StairSpec[] = STAIRS): number {
 export function eyeLevelAt(p: XZ): number {
   return groundY(p) + EYE_HEIGHT_M;
 }
+
+/** A floor this little over his feet is still under him, or he would drop through it for a rounding error. */
+const UNDERFOOT_M = 0.05;
+
+/**
+ * The ground under somebody who is at the height `y` there: a stair's, or else the highest floor's
+ * that isn't over him. Unlike a place's floor, which changes halfway down a stair, this never lifts
+ * anybody from the basement to the floor above it. The player walks, falls and lands by it.
+ */
+export function groundBelow(x: number, z: number, y: number, stairs: readonly StairSpec[] = STAIRS): number {
+  return groundY({ x, z, floor: y < FLOOR_Y[0] - UNDERFOOT_M ? -1 : 0 }, stairs);
+}
+
+/** The underside of the middle floor's slab. The basement's ceilings hang under it. */
+export const SLAB_BOTTOM_Y = -0.55;
+
+/** A slab seen from above, without the flights that go through it: the pieces that are left, whole where there is no stair. */
+export function cutForStairs(slab: FloorRect, stairs: readonly StairSpec[] = STAIRS): FloorRect[] {
+  let pieces: FloorRect[] = [slab];
+  for (const hole of stairs.flatMap(({ flights }) => flights)) pieces = pieces.flatMap((piece) => cut(piece, hole));
+  return pieces;
+}
+
+/** What is left of `r` round the hole: strips West and East of it, and between them North and South of it. */
+function cut(r: FloorRect, hole: FloorRect): FloorRect[] {
+  const minX = Math.max(r.minX, hole.minX);
+  const maxX = Math.min(r.maxX, hole.maxX);
+  const minZ = Math.max(r.minZ, hole.minZ);
+  const maxZ = Math.min(r.maxZ, hole.maxZ);
+  if (minX >= maxX || minZ >= maxZ) return [r];
+  return [
+    { ...r, maxX: minX }, { ...r, minX: maxX },
+    { minX, maxX, minZ: r.minZ, maxZ: minZ }, { minX, maxX, minZ: maxZ, maxZ: r.maxZ },
+  ].filter((piece) => piece.maxX - piece.minX > 1e-6 && piece.maxZ - piece.minZ > 1e-6);
+}

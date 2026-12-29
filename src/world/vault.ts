@@ -3,6 +3,7 @@ import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { hangPanelClearOf, keepLit } from './lighting';
 import { FRAME_T, LOBBY_FACE_INSET, NORTH_ANNEX_HEIGHT, WALL_T, box, createSignTexture } from './northAnnex';
+import { addMiddleSlab } from './middleSlab';
 import type { PhysicsWorld } from './physics';
 import {
   VAULT_DEED_SAFE,
@@ -190,10 +191,9 @@ function buildVaultRoom(scene: THREE.Scene, physics: Physics, interactables: Int
   const wallMat = wallMaterial();
 
   // The arcade's floor collider ends at the vault's front wall. Tops level at y = -0.05.
-  const slab = (y: number, hy: number) => physics.addStaticBox((minX + maxX + WALL_T) / 2, y, (minZ + maxZ) / 2,
-    (maxX + WALL_T - minX) / 2, hy, (maxZ - minZ) / 2 + WALL_T);
-  slab(-0.3, 0.25);
-  slab(height + CEILING_T / 2, CEILING_T / 2);
+  const [roomX, roomZ, hx, hz] = [(minX + maxX + WALL_T) / 2, (minZ + maxZ) / 2, (maxX + WALL_T - minX) / 2, (maxZ - minZ) / 2 + WALL_T];
+  addMiddleSlab(physics, roomX, roomZ, hx, hz);
+  physics.addStaticBox(roomX, height + CEILING_T / 2, roomZ, hx, CEILING_T / 2, hz);
   // The floor from the lobby's edge on, under the door.
   plane(new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.7, metalness: 0.3 }), [frontX, maxX], 0.004, [minZ, maxZ], -1);
   plane(ceilingMaterial(), [minX, maxX], height, [minZ, maxZ], 1);

@@ -8,6 +8,7 @@ import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { hangPanelClearOf } from './lighting';
 import { FRAME_T, NORTH_ANNEX_HEIGHT, WALL_T, addCeilingCollider, box } from './northAnnex';
+import { addMiddleSlab } from './middleSlab';
 import type { PhysicsWorld } from './physics';
 import { STALL_LOCAL } from './stallLayout';
 
@@ -64,8 +65,7 @@ export async function buildEmployeeRestroom(
   const centerZ = (minZ + maxZ) / 2;
 
   // Floor collider under the room and its three walls, top at y = -0.05, up to the employee room's.
-  physics.addStaticBox(centerX, -0.3, (minZ - WALL_T + maxZ) / 2,
-    (maxX - minX) / 2 + WALL_T, 0.25, (maxZ - minZ + WALL_T) / 2);
+  addMiddleSlab(physics, centerX, (minZ - WALL_T + maxZ) / 2, (maxX - minX) / 2 + WALL_T, (maxZ - minZ + WALL_T) / 2);
 
   // The tiles run on through the doorway to the employee room's floor.
   const floorMaxZ = EMPLOYEE_ROOM_BOUNDS.minZ;

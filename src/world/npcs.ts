@@ -15,6 +15,7 @@ import {
   type CrowdContext,
   type SteerInput,
   type SteerState,
+  obstaclesAt,
   type XZ,
 } from './crowd';
 import { areaAt } from './doorRegistry';
@@ -588,7 +589,8 @@ function clearWayRound(crowd: CrowdContext, a: XZ, b: XZ): boolean {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const length = Math.hypot(dx, dz);
-  const { player, floor } = crowd;
+  const { player } = crowd;
+  const floor = obstaclesAt(crowd, a);
   if (!sameFloor(a, b) || (player && walksIntoPlayer(player, a, b))) return false;
   const steps = Math.max(1, Math.ceil(length / DETOUR_SAMPLE_M));
   for (let i = 0; i <= steps; i++) {
@@ -1115,7 +1117,7 @@ export class NpcManager {
 
       const mesh = await assets.instantiate('customer_npc');
       cloneAndTintCustomerMesh(mesh, i);
-      mesh.position.set(state.x, 0, state.z);
+      mesh.position.set(state.x, groundY(state), state.z);
       mesh.rotation.y = state.yaw;
       scene.add(mesh);
 
@@ -1542,13 +1544,15 @@ export class NpcManager {
   private applyVisualAnimation(entry: NpcEntry): void {
     const { state, mesh } = entry;
     const { leftLeg, rightLeg, leftArm, rightArm } = entry.rig;
-    const { x, z } = bodyAt(entry.steer, state);
+    const at = bodyAt(entry.steer, state);
+    const { x, z } = at;
+    const ground = groundY(at);
     mesh.rotation.y = state.yaw;
 
     if (!entry.standing && (state.activity === 'roaming' || (state.activity === 'reporting' && !routeWalked(state)))) {
       const speed = state.activity === 'reporting' ? REPORTER_WALK_SPEED_MPS : WALK_SPEED_MPS;
       // animPhase advances 1/s, so a roamer's phase is animPhase * 7 (unchanged look).
-      applyWalkPose(entry.rig, state.animPhase * walkPhaseRate(speed), speed, x, z);
+      applyWalkPose(entry.rig, state.animPhase * walkPhaseRate(speed), speed, x, z, ground);
       return;
     }
 
@@ -1557,7 +1561,7 @@ export class NpcManager {
       // Couch: hips on the low cushion, knees bent toward the floor, hands in the lap.
       // Stool: hips up on the 0.77 m cushion, feet toward the footrest, forearms on the counter.
       const pose = seatKind === 'couch' ? COUCH_POSE : STOOL_POSE;
-      mesh.position.set(x, pose.y, z);
+      mesh.position.set(x, ground + pose.y, z);
       if (leftLeg) leftLeg.rotation.x = pose.leg;
       if (rightLeg) rightLeg.rotation.x = pose.leg;
       if (leftArm) leftArm.rotation.x = pose.arm;
@@ -1566,7 +1570,7 @@ export class NpcManager {
     }
     if (seatKind === 'seat') {
       // Seated at a table: thighs forward, hips dropped onto the stool, cards in hand.
-      mesh.position.set(x, -0.22, z);
+      mesh.position.set(x, ground - 0.22, z);
       if (leftLeg) leftLeg.rotation.x = -Math.PI / 2;
       if (rightLeg) rightLeg.rotation.x = -Math.PI / 2;
       const flick = Math.sin(state.animPhase * 3) * 0.08;
@@ -1577,7 +1581,7 @@ export class NpcManager {
 
     if (state.activity === 'playing_machine' || state.activity === 'gambling') {
       const playBob = Math.abs(Math.sin(state.animPhase * 4)) * 0.015;
-      mesh.position.set(x, playBob, z);
+      mesh.position.set(x, ground + playBob, z);
       if (leftLeg) leftLeg.rotation.x = 0;
       if (rightLeg) rightLeg.rotation.x = 0;
       const tap = Math.sin(state.animPhase * 11) * 0.12;
@@ -1588,7 +1592,7 @@ export class NpcManager {
 
     // 'lounging' / 'using_stall' (hidden behind the locked stall door) / a reporter waiting / held by the crowd
     const idleShift = Math.sin(state.animPhase * 2) * 0.008 + 0.008;
-    mesh.position.set(x, idleShift, z);
+    mesh.position.set(x, ground + idleShift, z);
     if (leftLeg) leftLeg.rotation.x = 0;
     if (rightLeg) rightLeg.rotation.x = 0;
     if (leftArm) leftArm.rotation.x = 0;

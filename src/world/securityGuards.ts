@@ -335,7 +335,7 @@ export class SecurityGuardManager {
         closing: false, moving: false, closedIn: null, wayBack: [], longSearch: null, stand: null, reachY: EYE_HEIGHT_M,
         steer: createSteerState(x, z) });
       this.phases[i] = 0;
-      applyWalkPose(this.rigs[i], 0, 0, x, z);
+      applyWalkPose(this.rigs[i], 0, 0, x, z, groundY(this.guards[this.guards.length - 1]));
       mesh.rotation.y = 0;
     });
   }
@@ -1333,11 +1333,12 @@ export class SecurityGuardManager {
         if (crowd) stepSteer(g.steer, this.steerInput(g), crowd, dt);
         // Animate from the distance actually covered: sprinting guards stride
         // faster and wider, a guard spinning in place stands neutral.
-        const { x, z } = bodyAt(g.steer, g);
+        const at = bodyAt(g.steer, g);
+        const { x, z } = at;
         const covered = Math.hypot(x - from.x, z - from.z) / dt;
         const speed = held && covered < SHUFFLE_SPEED_MPS ? 0 : covered;
         this.phases[i] += dt * walkPhaseRate(speed);
-        applyWalkPose(this.rigs[i], this.phases[i], speed, x, z);
+        applyWalkPose(this.rigs[i], this.phases[i], speed, x, z, groundY(at));
       }
       this.meshes[i].rotation.y = g.yaw;
       const standing = !escorting && this.stepStand(g, player, held, dt);
@@ -1412,7 +1413,7 @@ export class SecurityGuardManager {
 
   private applySeatedPose(slot: number, g: Guard): void {
     const rig = this.rigs[slot];
-    rig.root.position.set(g.x, COUCH_POSE.y, g.z);
+    rig.root.position.set(g.x, groundY(g) + COUCH_POSE.y, g.z);
     for (const leg of [rig.leftLeg, rig.rightLeg]) if (leg) leg.rotation.x = COUCH_POSE.leg;
     for (const arm of [rig.leftArm, rig.rightArm]) if (arm) arm.rotation.x = COUCH_POSE.arm;
   }
