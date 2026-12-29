@@ -17,6 +17,7 @@ import {
 } from '../../src/world/doorRegistry';
 import { EMPLOYEE_RESTROOM_BOUNDS } from '../../src/world/employeeRestroom';
 import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
+import { placeOfFeet } from '../../src/world/floors';
 import { isOuterDoorId, type DoorInteractableId } from '../../src/world/interactables';
 import { SPILL_SPOTS, TRASH_BINS, VENDING_MACHINES } from '../../src/world/jobSpots';
 import {
@@ -325,7 +326,7 @@ describe('worker graph (V4D)', () => {
       ...MAINTENANCE_REST_SPOTS.map((s, i): [string, Point] => [`rest ${i}`, s.approach]),
       ...SPILL_SPOTS.map((s, i): [string, Point] => [`spill ${i}`, s]),
       ...VENDING_MACHINES.map((m, i): [string, Point] => [`vending ${i}`, m.stand]),
-      ...populated.cabinetAnchors.map((c): [string, Point] => [c.slotId, c.position]),
+      ...populated.cabinetAnchors.map((c): [string, Point] => [c.slotId, placeOfFeet(c.position)]),
     ];
     for (const open of [false, true]) {
       swingDoors(arcade, open);

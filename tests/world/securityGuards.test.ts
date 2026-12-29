@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
+import { placeOfEye, placeOfFeet } from '../../src/world/floors';
 import { InteractableManager, type DoorInteractableId } from '../../src/world/interactables';
 import {
   GUARD_CHASE_SPEED_MPS,
@@ -276,7 +277,7 @@ it('investigates reports without seeing or catching through a closed wall', asyn
   const wall = new THREE.Mesh(new THREE.BoxGeometry(20, 4, .1));
   wall.position.set(0, 1, .5);
   world.registerOccluder(wall);
-  guards.alert(eye(1));
+  guards.alert(placeOfEye(eye(1)));
   guards.update(.1, eye(1), true);
   expect(guard.mode).toBe('investigating');
   expect(guards.isPursuing()).toBe(false);
@@ -320,7 +321,7 @@ it('heads for the closest reachable node when the last sighting is sealed off', 
     wall.position.set(x, 2, z);
     world.registerOccluder(wall);
   }
-  guards.alert(eye(40, 3));
+  guards.alert(placeOfEye(eye(40, 3)));
   for (let i = 0; i < 20; i++) guards.update(.1, eye(40, 3), true);
   expect(guard.mode).toBe('investigating');
   expect(guard.searchRemaining).toBe(3);
@@ -364,7 +365,7 @@ it('keeps moving when a short route is used up', async () => {
 
 it('keeps investigating a report while the outfit is not wanted', async () => {
   const { guards, guard } = await setup();
-  guards.alert(eye(3.4));
+  guards.alert(placeOfEye(eye(3.4)));
   guards.update(.1, eye(3.4), false);
   expect(guard.mode).toBe('investigating');
   expect(guard.z).toBeGreaterThan(0);
@@ -1129,10 +1130,10 @@ describe('V3A guards: speed constants and door opening', () => {
         expect(anchors).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
         const from = { x: nodes[0].x, z: nodes[0].z };
         for (const anchor of anchors) {
-          expect(guards.pathDistance(from, anchor.position), anchor.slotId).toBeLessThan(Infinity);
+          expect(guards.pathDistance(from, placeOfFeet(anchor.position)), anchor.slotId).toBeLessThan(Infinity);
         }
         const hall = anchors[0].position;
-        expect(guards.pathDistance(from, hall)).toBeGreaterThanOrEqual(Math.hypot(hall.x - from.x, hall.z - from.z) - 1e-6);
+        expect(guards.pathDistance(from, placeOfFeet(hall))).toBeGreaterThanOrEqual(Math.hypot(hall.x - from.x, hall.z - from.z) - 1e-6);
         const t2 = createCustomerNavigationGraph().find(n => n.stallId === 'stall_door_2')!;
         expect(guards.pathDistance(from, { x: t2.x, z: t2.z })).toBe(Infinity);
       } finally {
@@ -1675,9 +1676,9 @@ describe('V3C2 desk visits, guard keys and the tail (Task 11)', () => {
     parkOthers(guards);
     Object.assign(guard, { ...SECURITY_DOOR_INSIDE, yaw: Math.PI / 2 }); // just inside, facing the monitors
     const inside = eye(-18.5, 16);
-    expect(isInSecurityRoom(inside)).toBe(true);
+    expect(isInSecurityRoom(placeOfFeet(inside))).toBe(true);
     const spotted = (at: THREE.Vector3, alarmActive = false) => lockedRoomTrespass({
-      room: lockedRoomAt(at), hasPass: false, alarmActive, escorted: false, securitySees: () => guards.hasLineOfSight(at),
+      room: lockedRoomAt(placeOfFeet(at)), hasPass: false, alarmActive, escorted: false, securitySees: () => guards.hasLineOfSight(at),
     });
     expect(spotted(inside)).toBe(true);
     let state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
@@ -1707,7 +1708,7 @@ describe('V3C2 desk visits, guard keys and the tail (Task 11)', () => {
     const dt = 1 / 20;
     for (let t = 0; t < 30; t += dt) {
       const player = t < 10 ? eye(8 - t, 0) : eye(Math.sin(t) * 1.2, Math.cos(t) * 1.2);
-      if (Math.abs(t - 12) < dt / 2) guards.alert(player);
+      if (Math.abs(t - 12) < dt / 2) guards.alert(placeOfFeet(player));
       guards.update(dt, player, false);
       expect(tail.mode).not.toBe('pursuing');
     }

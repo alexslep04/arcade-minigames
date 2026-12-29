@@ -5,9 +5,12 @@ import {
   EYE_HEIGHT_M,
   FLOOR_Y,
   STAIRS,
+  STEEPEST_FLIGHT,
   distanceOnFloor,
   floorAtY,
   floorOf,
+  floorUnderfoot,
+  floorsMeet,
   groundY,
   inRect,
   nearness,
@@ -18,8 +21,10 @@ import {
   shifted,
   stairAt,
   type FloorRect,
+  type Place,
   type StairSpec,
 } from '../../src/world/floors';
+import floorsSource from '../../src/world/floors.ts?raw';
 
 /** Down to the North, over a landing, and on down to the East. */
 const STAIR: StairSpec = {
@@ -37,6 +42,18 @@ const STAIR_LIST = [STAIR];
 
 const overlap = (a: FloorRect, b: FloorRect) =>
   a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
+
+/** What stops a walk down it from point to point: the walkers' rules need each to meet the next. */
+function walkFaults({ id, flights, top, via, bottom }: StairSpec, stairs: readonly StairSpec[]): string[] {
+  const points = [top, ...via, bottom];
+  return [
+    ...points.slice(1).filter((p, i) => !floorsMeet(points[i], p, stairs)).map((p) => `${id}: no way to ${p.x}, ${p.z}`),
+    ...points.filter((p) => floorUnderfoot(p, stairs) !== floorOf(p)).map((p) => `${id}: wrong floor at ${p.x}, ${p.z}`),
+    ...(floorOf(top) === 0 && floorOf(bottom) === -1 ? [] : [`${id}: its ends`]),
+    ...flights.filter(({ axis, minX, maxX, minZ, maxZ, from, to }) =>
+      Math.abs(to - from) > STEEPEST_FLIGHT * (axis === 'x' ? maxX - minX : maxZ - minZ)).map(() => `${id}: too steep`),
+  ];
+}
 
 /** What is wrong with where the flights lie, seen from above. */
 function flightFaults(stairs: readonly StairSpec[], rooms: readonly FloorRect[]): string[] {
@@ -125,10 +142,28 @@ describe('floors', () => {
     expect(flightFaults(STAIR_LIST, [{ minX: 1, maxX: 3, minZ: -3, maxZ: 3, floor: -1 }])).toHaveLength(1);
   });
 
-  it('a bare vector counts for the floor it is at the height of, though it has a method called floor', () => {
-    for (const up of [0, 1.2, EYE_HEIGHT_M]) {
-      expect(placeOf(new Vector3(1, up, 2)), `${up}`).toStrictEqual({ x: 1, z: 2 });
-      expect(placeOf(new Vector3(1, up - 4, 2)), `${up} below`).toStrictEqual({ x: 1, z: 2, floor: -1 });
-    }
+  it('every stair can be walked, point to point', () => {
+    expect(STAIRS.flatMap((stair) => walkFaults(stair, STAIRS))).toEqual([]);
+    expect(walkFaults(STAIR, STAIR_LIST)).toEqual([]);
+    const straight = { ...STAIR, via: [] };
+    expect(walkFaults(straight, [straight])).toHaveLength(1);
+    const steep = { ...STAIR, flights: [{ ...STAIR.flights[0], from: -5 }] };
+    expect(walkFaults(steep, [steep])).toContain('made_up: too steep');
+  });
+
+  it('a jump in the basement is still in the basement', () => {
+    const jump = 1.05;
+    const eye = new Vector3(1, FLOOR_Y[-1] + jump + EYE_HEIGHT_M, 2);
+    expect(eye.y).toBeCloseTo(-1.3);
+    expect(placeOfEye(eye)).toStrictEqual({ x: 1, z: 2, floor: -1 });
+    // The eye's own height is upstairs already, so a bare vector is no position.
+    expect(floorAtY(eye.y)).toBe(0);
+    // @ts-expect-error `floor` is a method of a vector
+    const position: Place = eye;
+    expect(position).toBe(eye);
+  });
+
+  it('imports nothing', () => {
+    expect(floorsSource).not.toMatch(/^\s*import\b|\bimport\(|\bfrom '/m);
   });
 });

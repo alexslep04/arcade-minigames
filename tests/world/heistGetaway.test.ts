@@ -6,6 +6,7 @@ import { createInitialState } from '../../src/sim/engine';
 import type { GameState } from '../../src/sim/types';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 import { areaAt, areaSpec } from '../../src/world/doorRegistry';
+import { placeOfFeet } from '../../src/world/floors';
 import { MAINTENANCE_ROOM_BOUNDS } from '../../src/world/maintenanceCloset';
 import { ArcadeWorld, MANAGER_BOOTH_BOUNDS } from '../../src/world/scene';
 import { VAULT_SEARCH_POINT } from '../../src/world/vaultLayout';
@@ -73,7 +74,7 @@ describe('the heist in the arcade (V5D)', () => {
       t += DT;
       if (!alert.step(DT, true)) continue;
       calls++;
-      guards.raiseAlarm(spot);
+      guards.raiseAlarm(placeOfFeet(spot));
     }
     expect(calls).toBeGreaterThan(0);
     expect(caught).toHaveBeenCalled();

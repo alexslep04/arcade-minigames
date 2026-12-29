@@ -1,6 +1,6 @@
 import { matchesAction, type KeyBindings } from '../ui/keybinds';
 import type { SeatOccupancy } from './casinoSeats';
-import { FLOOR_Y, distanceOnFloor, flatDistance, floorOf, placeOfFeet, sameFloor, type FloorMark } from './floors';
+import { FLOOR_Y, distanceOnFloor, flatDistance, floorOf, placeOfFeet, sameFloor, type FloorId } from './floors';
 import { PLAYER_RADIUS_M } from './physics';
 import { MAINTENANCE_SEAT_IDS, playerSeat, type PlayerSeat, type SeatState } from './playerSeats';
 
@@ -18,7 +18,7 @@ const STAND_CLEAR_M = 0.7;
 /** How near the seat its guard or worker is when he gets up for them. */
 const GIVE_WAY_M = 1.2;
 
-type XZ = { readonly x: number; readonly z: number; readonly floor?: FloorMark };
+type XZ = { readonly x: number; readonly z: number; readonly floor?: FloorId };
 type XYZ = { readonly x: number; readonly y: number; readonly z: number };
 
 /** The view on its way down to a seat. The turn comes in steps, so looking round meanwhile adds to it. */

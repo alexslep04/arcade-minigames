@@ -1,7 +1,7 @@
 import type { DisguiseId } from './sim/types';
 import type { XZ } from './world/crowd';
 import { AREA_SPECS, areaDoorways, type AreaSpec, type Rect } from './world/doorRegistry';
-import { distanceOnFloor, inRect, placeOf, sameFloor } from './world/floors';
+import { distanceOnFloor, floorOf, inRect, placeOf, sameFloor, stairEndAt } from './world/floors';
 
 /** A room customers never enter. */
 interface StaffArea {
@@ -98,14 +98,16 @@ export function nearestGuardDistance(from: XZ, guards: readonly XZ[]): number | 
 
 /**
  * Where a reporter at `from` walks, never to another floor: the nearest guard outside the staff
- * areas (customers never go in), else the lobby in front of the door the nearest guard is behind.
+ * areas (customers never go in; nor do they take the stairs, so a guard on one counts as at its
+ * end on their floor), else the lobby in front of the door the nearest guard is behind.
  * With every guard on another floor, in front of a door one of them is behind. Null if there is
  * no such place.
  */
 export function reporterDestination(
   from: XZ, guards: readonly XZ[], areas: readonly StaffArea[] = STAFF_AREAS,
 ): XZ | null {
-  const byDistance = guards.filter((guard) => sameFloor(guard, from))
+  const byDistance = guards.map((guard) => stairEndAt(guard, floorOf(from)) ?? guard)
+    .filter((guard) => sameFloor(guard, from))
     .sort((a, b) => distanceOnFloor(a, from) - distanceOnFloor(b, from));
   const nearest = byDistance.find((guard) => !staffAreaAt(guard, areas)) ?? byDistance[0];
   if (nearest) {

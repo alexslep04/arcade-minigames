@@ -41,7 +41,7 @@ const EPS = 1e-6;
  * Walks over the worker graph, and the doors on the way. A shut door is met along the nav edge
  * through it, and an open leaf is a wall: opened from an angle, it can come to rest against him.
  */
-class WorkerDoorNav implements WorkerNav {
+export class WorkerDoorNav implements WorkerNav {
   private readonly nodes: ReadonlySet<XZ>;
   /** Seconds each open door has stood open. */
   private readonly openFor = new Map<DoorInteractableId, number>();

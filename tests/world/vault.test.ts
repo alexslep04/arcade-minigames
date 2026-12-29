@@ -7,6 +7,7 @@ import type { GameState } from '../../src/sim/types';
 import { DEFAULT_KEY_BINDINGS, formatPrompt } from '../../src/ui/keybinds';
 import type { CasinoSeatSpot } from '../../src/world/casinoSeats';
 import { areaAt, areaSpec, followAreas, isLockedRoomNode, type Rect } from '../../src/world/doorRegistry';
+import { placeOfEye, placeOfFeet } from '../../src/world/floors';
 import { InteractableManager, KEYCARD_DOOR_LOCKED_PROMPT, type InteractableId } from '../../src/world/interactables';
 import { emergencyCeilingY } from '../../src/world/lighting';
 import { isInVault, lockedRoomAt, unlockedKeycardDoors } from '../../src/world/lockedRooms';
@@ -265,7 +266,7 @@ describe('the vault lobby (V5C)', () => {
 
   it('one light of its own, no shadows, reaches every corner', () => {
     const lights: THREE.PointLight[] = [];
-    scene.traverse((o) => { if (o instanceof THREE.PointLight && inLobby(o.getWorldPosition(new THREE.Vector3()))) lights.push(o); });
+    scene.traverse((o) => { if (o instanceof THREE.PointLight && inLobby(placeOfFeet(o.getWorldPosition(new THREE.Vector3())))) lights.push(o); });
     expect(lights.map((l) => [l.name, l.castShadow])).toEqual([['vault_lobby_light', false]]);
     const [{ intensity, distance, decay, position: at }] = lights;
     const lit = spots(0.4).map(({ x, z }) => {
@@ -278,7 +279,7 @@ describe('the vault lobby (V5C)', () => {
 
   it('the vault has one light of its own too, no shadows, reaching every corner', () => {
     const lights: THREE.PointLight[] = [];
-    scene.traverse((o) => { if (o instanceof THREE.PointLight && inVaultRoom(o.getWorldPosition(new THREE.Vector3()))) lights.push(o); });
+    scene.traverse((o) => { if (o instanceof THREE.PointLight && inVaultRoom(placeOfFeet(o.getWorldPosition(new THREE.Vector3())))) lights.push(o); });
     expect(lights.map((l) => [l.name, l.castShadow])).toEqual([['vault_light', false]]);
     const [{ intensity, distance, decay, position: at }] = lights;
     const lit = spots(0.4, VAULT_ROOM_BOUNDS).map(({ x, z }) => {
@@ -519,7 +520,7 @@ describe('the vault lobby (V5C)', () => {
     const { casinoSeatSpots } = built.populated as unknown as { casinoSeatSpots: CasinoSeatSpot[] };
     const customer = createCustomerNavigationGraph();
     for (const p of [...customer, ...createWorkerNavigationGraph(),
-      ...casinoSeatSpots.flatMap((s) => [s, s.approach, s.entry]), ...built.populated.cabinetAnchors.map((c) => c.position)]) {
+      ...casinoSeatSpots.flatMap((s) => [s, s.approach, s.entry]), ...built.populated.cabinetAnchors.map((c) => placeOfFeet(c.position))]) {
       expect(inLobby(p) || inVaultRoom(p), `${p.x}, ${p.z}`).toBe(false);
     }
     // Nor does any leg between two nodes pass through its doorway.
@@ -624,7 +625,7 @@ describe('the vault lobby (V5C)', () => {
         caught.mockClear();
         Object.assign(guard, from);
         const eye = eyeAt(spot);
-        guards.raiseAlarm(eye);
+        guards.raiseAlarm(placeOfEye(eye));
         let t = 0;
         while (t < 15 && !caught.mock.calls.length) {
           step(eye, true);
@@ -648,7 +649,7 @@ describe('the vault lobby (V5C)', () => {
       Object.assign(guard, { x: spot.x, z: spot.z > -2 ? spot.z - 0.8 : spot.z + 0.8 });
       // There is a walk to a cabinet from where they stand.
       const start = guards.escortStart(guard.id)!;
-      expect(Math.min(...anchors.map(({ position }) => guards.pathDistance(start, position)))).toBeLessThan(60);
+      expect(Math.min(...anchors.map(({ position }) => guards.pathDistance(start, placeOfFeet(position))))).toBeLessThan(60);
       guards.beginEscort(guard.id);
       const player = eyeAt(spot);
       const route = [...(inVaultRoom(spot) ? [{ x: 34, z: -2 }] : []), { x: 30.4, z: -2 }, { x: 27.6, z: -2 }, { x: 26, z: 0 }, { x: 20.95, z: 0 }];

@@ -29,6 +29,7 @@ import {
   placeOfFeet,
   sameFloor,
   shifted,
+  walkTowards,
   type FloorId,
 } from './floors';
 import {
@@ -816,7 +817,7 @@ export class SecurityGuardManager {
     if (!this.nextPoint(g, search)) search.look = 0;
   }
 
-  /** He sees from where his body stands, on his own floor. */
+  /** He sees from where his body stands, on his own floor or over a stair. */
   private sees(g: Guard, player: PlayerEye, range: number): boolean {
     const at = bodyAt(g.steer, g);
     if (!floorsMeet(at, player)) return false;
@@ -1097,8 +1098,7 @@ export class SecurityGuardManager {
     if (!spot) return false;
     const step = Math.min(1, GUARD_PATROL_SPEED_MPS * dt / flatDistance(g, spot));
     g.yaw = Math.atan2(spot.x - g.x, spot.z - g.z);
-    g.x += (spot.x - g.x) * step;
-    g.z += (spot.z - g.z) * step;
+    walkTowards(g, spot, step);
     g.retry = 0;
     return true;
   }
@@ -1144,7 +1144,7 @@ export class SecurityGuardManager {
     const remaining = flatDistance(g, next);
     if (remaining < 1e-6) {
       // Standing on a route node: move on to the next one.
-      g.floor = floorOf(next);
+      walkTowards(g, next, 1);
       if (!direct) g.path.shift();
       else if (g.mode === 'investigating') this.search(g, dt);
       return;
@@ -1172,9 +1172,7 @@ export class SecurityGuardManager {
     } else {
       g.yaw = Math.atan2(next.x - g.x, next.z - g.z);
     }
-    g.x += (next.x - g.x) * step;
-    g.z += (next.z - g.z) * step;
-    if (step === 1) g.floor = floorOf(next);
+    walkTowards(g, next, step);
     if (step === 1 && !direct) g.path.shift();
   }
 
@@ -1471,8 +1469,7 @@ export class SecurityGuardManager {
     for (const turn of [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2]) {
       const next = shifted(g, Math.sin(away + turn) * stride, Math.cos(away + turn) * stride);
       if (!this.world.canWalk(g, next)) continue;
-      g.x = next.x;
-      g.z = next.z;
+      walkTowards(g, next, 1);
       return;
     }
   }

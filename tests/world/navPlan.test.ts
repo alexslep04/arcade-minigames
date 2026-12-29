@@ -90,7 +90,7 @@ describe('planRoute', () => {
   });
 
   it('imports no three and no rapier', () => {
-    expect(navPlanSource).not.toMatch(/^import (?!type)/m);
+    expect(navPlanSource).not.toMatch(/^import (?!type\b)(?!.* from '\.\/floors';)/m);
   });
 });
 

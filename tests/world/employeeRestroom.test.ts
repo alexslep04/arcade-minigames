@@ -10,6 +10,7 @@ import {
   isInEmployeeRestroom,
 } from '../../src/world/employeeRestroom';
 import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
+import { placeOfFeet } from '../../src/world/floors';
 import { isDoorInteractableId, isOuterDoorId } from '../../src/world/interactables';
 import { ALL_STALL_DOOR_IDS } from '../../src/world/restroomTraffic';
 import {
@@ -87,7 +88,7 @@ describe('employee restroom (V4B)', () => {
         expect(s.x - s.hx, JSON.stringify(s)).toBeGreaterThanOrEqual(-17.14 - 1e-6);
       }
       const lights: THREE.PointLight[] = [];
-      scene.traverse(o => { if (o instanceof THREE.PointLight && isInEmployeeRestroom(o.position)) lights.push(o); });
+      scene.traverse(o => { if (o instanceof THREE.PointLight && isInEmployeeRestroom(placeOfFeet(o.position))) lights.push(o); });
       expect(lights).toHaveLength(1);
       expect(lights[0].position.toArray()).toEqual([-14.5, 2.9, -30.77].map(v => expect.closeTo(v, 6)));
       expect([lights[0].color.getHex(), lights[0].intensity, lights[0].distance, lights[0].decay])
@@ -165,7 +166,7 @@ describe('employee restroom (V4B)', () => {
     expect(employeeStallLocal(there)).toEqual({ along: expect.closeTo(0.7, 6), across: expect.closeTo(0.3, 6) });
     expect(employeeStallPoint(0.7, 0.3)).toEqual({ x: expect.closeTo(there.x, 6), z: expect.closeTo(there.z, 6) });
     const stalls: THREE.Object3D[] = [];
-    scene.traverse(o => { if (o.name === 'stall_door_pivot' && isInEmployeeRestroom(o.getWorldPosition(new THREE.Vector3()))) stalls.push(o); });
+    scene.traverse(o => { if (o.name === 'stall_door_pivot' && isInEmployeeRestroom(placeOfFeet(o.getWorldPosition(new THREE.Vector3())))) stalls.push(o); });
     expect(stalls).toHaveLength(1);
     const door = colliderOf(arcade, STALL_DOOR);
     expect(door.x).toBeCloseTo(-14.37, 6);

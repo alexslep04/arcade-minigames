@@ -1,3 +1,4 @@
+import { placeOfFeet } from '../../src/world/floors';
 import { PhysicsWorld } from '../../src/world/physics';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1469,11 +1470,11 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         const left = new THREE.Vector3(placement.x, 1.2, placement.z).addScaledVector(side, -1.05);
         const right = new THREE.Vector3(placement.x, 1.2, placement.z).addScaledVector(side, 1.05);
         expect(interactables.hasLineOfSight(left, right), placement.id).toBe(false);
-        expect(interactables.canWalk(left, right), placement.id).toBe(false);
+        expect(interactables.canWalk(placeOfFeet(left), placeOfFeet(right)), placement.id).toBe(false);
         // Without the cabinet the same segment is clear, so the cabinet is what blocks it.
         interactables.unregister(placement.id);
         expect(interactables.hasLineOfSight(left, right), `${placement.id} removed`).toBe(true);
-        expect(interactables.canWalk(left, right), `${placement.id} removed`).toBe(true);
+        expect(interactables.canWalk(placeOfFeet(left), placeOfFeet(right)), `${placement.id} removed`).toBe(true);
         interactables.register(placement.id, cabinet);
       }
 
@@ -2438,7 +2439,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         const reachable = graph.some((node) =>
           Math.hypot(node.x - spot.x, node.z - spot.z) <= 1.5 && interactables.canWalk(node, spot));
         expect(reachable, `spill ${i} reachable`).toBe(true);
-        const stall = world.getPlayerStallState(new THREE.Vector3(spot.x, 0, spot.z));
+        const stall = world.getPlayerStallState(placeOfFeet(new THREE.Vector3(spot.x, 0, spot.z)));
         expect(stall.insideStall, `spill ${i}`).toBe(false);
         expect(stall.restroom !== null, `spill ${i}`).toBe(spot.area === 'restrooms');
         if (spot.area === 'bar') {

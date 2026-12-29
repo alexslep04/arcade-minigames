@@ -11,6 +11,7 @@ import {
   type CrowdBody, type PlayerMoveSample, type XZ,
 } from '../../src/world/crowd';
 import { areaAt, doorChokepoints } from '../../src/world/doorRegistry';
+import { placeOfFeet } from '../../src/world/floors';
 import { MAINTENANCE_REST_SPOTS } from '../../src/world/maintenanceCloset';
 import { SPILL_SPOTS, TRASH_BINS, VENDING_MACHINES } from '../../src/world/jobSpots';
 import { planRoute } from '../../src/world/navPlan';
@@ -458,14 +459,14 @@ describe('workers in the arcade (V4D)', () => {
       const result = { aside: Infinity, past: Infinity, ghost: Infinity, closest: Infinity };
       for (let t = 0; t < seconds; t += DT) {
         const p = physics.getPlayerPosition();
-        const ctx = people.beginFrame(DT, workers.getBodies(), p, move);
-        people.syncBodies(workers.getBodies(), p, new Set());
+        const ctx = people.beginFrame(DT, workers.getBodies(), placeOfFeet(p), move);
+        people.syncBodies(workers.getBodies(), placeOfFeet(p), new Set());
         const desired = { x: 3 * DT, z: 0 };
         const to = physics.movePlayer(new THREE.Vector3(desired.x, 0, 0));
         move = { desired, moved: { x: to.x - p.x, z: to.z - p.z } };
         workers.update(DT, NO_JOBS, ctx);
         const body = displaced(w.steer, w.x, w.z);
-        if (people.isSolid(id)) result.closest = Math.min(result.closest, gap(body, to));
+        if (people.isSolid(id)) result.closest = Math.min(result.closest, gap(body, placeOfFeet(to)));
         else result.ghost = Math.min(result.ghost, t);
         if (gap(body, at) > 0.3) result.aside = Math.min(result.aside, t);
         if (to.x > at.x + 0.7) result.past = Math.min(result.past, t);

@@ -4,6 +4,7 @@ import { CAMERA_REPAIR_ID, ELECTRICAL_SEARCH_SPOT, POWER_REPAIR_ID, cameraRepair
 import { PLAYER_CLEARANCE_M, PLAYER_WAIT_GIVE_UP_S, displaced } from '../../src/world/crowd';
 import { DOOR_SPECS, areaSpec, followAreas } from '../../src/world/doorRegistry';
 import { AssetRegistry } from '../../src/world/assets';
+import { placeOfFeet } from '../../src/world/floors';
 import { People } from '../../src/world/people';
 import { PLAYER_RADIUS_M, type PhysicsWorld } from '../../src/world/physics';
 import { createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
@@ -194,7 +195,7 @@ describe('the player in the way of a priority repair (V4F)', () => {
         const from = { ...t.player };
         const to = t.physics.movePlayer(new THREE.Vector3((at.x - from.x) * step, 0, (at.z - from.z) * step));
         Object.assign(t.player, { x: to.x, z: to.z });
-        if (gap(from, to) < 0.02 && t.people.isSolid(w.id)) stopped += DT;
+        if (gap(from, placeOfFeet(to)) < 0.02 && t.people.isSolid(w.id)) stopped += DT;
         if (w.mode === 'working') expect(gap(w, panel), name).toBeLessThanOrEqual(REPAIR_REACH_M + 1e-6);
       });
       expect(stopped, name).toBeGreaterThan(5);

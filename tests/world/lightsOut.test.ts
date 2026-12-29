@@ -15,6 +15,7 @@ import { DOOR_ALARM_TOAST, INTRUDER_ALERT_TOAST } from '../../src/stealthFlow';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
 import type { XZ } from '../../src/world/crowd';
 import { followAreas } from '../../src/world/doorRegistry';
+import { placeOfEye, placeOfFeet } from '../../src/world/floors';
 import type { InteractableHit } from '../../src/world/interactables';
 import {
   keycardDoorUnlocked,
@@ -108,13 +109,13 @@ async function lightsOut() {
     return guards.hasLineOfSight(eye(), guardM) || world.securityCamerasSee(eye()) ||
       workers.findWitness(eye(), interactables, undefined, bystanderM) !== null;
   };
-  const onSeen = vi.fn(() => { guards.alert(eye(), null); });
+  const onSeen = vi.fn(() => { guards.alert(placeOfEye(eye()), null); });
   const sound = {
     playUiClick: vi.fn(), playWrong: vi.fn(), playCoinInsert: vi.fn(), playLose: vi.fn(), playPowerDown: vi.fn(), playPowerBack: vi.fn(),
   };
   const sabotage = new SabotageActions({ getState: () => state, dispatch: apply, witnessed, onSeen, toast, sound });
   const jobs = new JobActions({
-    getState: () => state, applyAction: apply, toast, sound, rng: () => 0, playerPosition: player,
+    getState: () => state, applyAction: apply, toast, sound, rng: () => 0, playerPosition: () => placeOfFeet(player()),
     openWiring: vi.fn(), pickGlass: () => false,
   });
   const outage = new OutageResponse({
@@ -124,7 +125,7 @@ async function lightsOut() {
   const lockedRoomWatch = new LockedRoomWatch();
   const checkLockedRooms = () => {
     const alarm = lockedRoomWatch.step({
-      state, playerId: P, player: player(), live: true, catchesHeld: false, escorted: false, alarmActive: alarms.length > 0,
+      state, playerId: P, player: placeOfFeet(player()), live: true, catchesHeld: false, escorted: false, alarmActive: alarms.length > 0,
       camerasLive: world.areSecurityCamerasWatching(),
       hallCameraSees: () => world.securityCamerasSee(eye(), HALL_CAMERA_ID),
       securitySees: () => guards.hasLineOfSight(eye()) || world.securityCamerasSee(eye()),
@@ -137,24 +138,24 @@ async function lightsOut() {
   let camerasLive = false;
   let look = new THREE.Vector3(0, 1.65, -30);
   const frame = (move: XZ | null = null) => {
-    world.updateOuterDoorTraffic([], player(), [...guards.getAgents(), ...workers.getAgents()], DT,
-      unlockedKeycardDoors(state, P, player()));
+    world.updateOuterDoorTraffic([], placeOfFeet(player()), [...guards.getAgents(), ...workers.getAgents()], DT,
+      unlockedKeycardDoors(state, P, placeOfFeet(player())));
     const bodies = () => [...guards.getBodies(true), ...workers.getBodies()];
-    const ctx = people.beginFrame(DT, bodies(), player(), null);
-    people.syncBodies(bodies(), player(), new Set());
+    const ctx = people.beginFrame(DT, bodies(), placeOfFeet(player()), null);
+    people.syncBodies(bodies(), placeOfFeet(player()), new Set());
     if (move) physics.movePlayer(new THREE.Vector3(move.x, 0, move.z));
     const { x, z } = player();
     const camera = world.getCamera();
     camera.position.set(x, 1.65, z);
     camera.lookAt(look);
     camera.updateMatrixWorld(true);
-    hit = world.update(DT, state, { unlockedKeycardDoors: unlockedKeycardDoors(state, P, player()) });
+    hit = world.update(DT, state, { unlockedKeycardDoors: unlockedKeycardDoors(state, P, placeOfFeet(player())) });
     guards.update(DT, eye(), me().wardrobe.wantedOutfitsThisShift.includes(me().wardrobe.equipped), ctx);
     workers.update(DT, NO_JOBS, ctx);
     checkLockedRooms();
     world.setSecurityCamerasLive(camerasLive);
     jobs.updateWorkHold(DT, keys.f, hit?.id ?? null);
-    sabotage.update(DT, player(), keys.e && hit?.id === sabotage.active);
+    sabotage.update(DT, placeOfFeet(player()), keys.e && hit?.id === sabotage.active);
     outage.step(state);
   };
   const run = (seconds: number, each?: () => void) => {
@@ -165,9 +166,9 @@ async function lightsOut() {
   };
   const walkTo = (to: XZ, speed = WALK_MPS) => {
     look = new THREE.Vector3(to.x, 1.65, to.z);
-    for (let i = 0; gap(player(), to) > 0.03; i++) {
+    for (let i = 0; gap(placeOfFeet(player()), to) > 0.03; i++) {
       expect(i, `on the way to ${to.x}, ${to.z}`).toBeLessThan(400);
-      const step = Math.min(1, (speed * DT) / gap(player(), to));
+      const step = Math.min(1, (speed * DT) / gap(placeOfFeet(player()), to));
       frame({ x: (to.x - player().x) * step, z: (to.z - player().z) * step });
     }
   };
@@ -179,7 +180,7 @@ async function lightsOut() {
   };
   /** A press of E on the electrical door, as the keydown does it. */
   const pressDoor = (): boolean => {
-    if (!world.isDoorOpen(DOOR) && !keycardDoorUnlocked(state, P, DOOR, player())) return false;
+    if (!world.isDoorOpen(DOOR) && !keycardDoorUnlocked(state, P, DOOR, placeOfFeet(player()))) return false;
     world.toggleDoor(DOOR);
     return true;
   };
@@ -435,7 +436,7 @@ describe('Lights Out (V4F)', () => {
           t.walkTo({ x: x + side, z: -26.45 });
           expect(t.alarms, `${label}, before the door`).toEqual([]);
           // On the first frame inside.
-          for (let z = -26.5; lockedRoomAt(t.player()) === null; z -= 0.04) t.walkTo({ x: x + side, z });
+          for (let z = -26.5; lockedRoomAt(placeOfFeet(t.player())) === null; z -= 0.04) t.walkTo({ x: x + side, z });
           expect(t.player().z, label).toBeGreaterThan(-26.8);
           expect(t.alarms, label).toEqual(alarms);
           t.run(0.5);
@@ -481,7 +482,7 @@ describe('Lights Out (V4F)', () => {
           t.walkTo(CORRIDOR, speed);
           t.run(5);
           expect(t.world.isDoorOpen(DOOR), label).toBe(false);
-          expect(lockedRoomAt(t.player()), label).toBeNull();
+          expect(lockedRoomAt(placeOfFeet(t.player())), label).toBeNull();
           expect(t.alarms, label).toEqual([]);
         }
       }

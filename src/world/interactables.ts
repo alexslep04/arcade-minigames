@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { XZ } from './crowd';
-import { floorsMeet, groundY, placeOfEye, storeyAtY } from './floors';
+import { floorsMeet, groundPath, groundY, placeOfEye, storeyAtY } from './floors';
 import { OUTER_DOOR_LABELS, isOuterDoorId, type OuterDoorId } from './outerDoors';
 import { cabinetPromptSuffix } from './recordDisplay';
 import type { PlayerSeat, PlayerSeatId, SeatState } from './playerSeats';
@@ -724,16 +724,18 @@ export class InteractableManager {
 
   /** passDoor lets a planner treat doors it can open as passable. Nobody walks through a floor. */
   canWalk(from: XZ, to: XZ, passDoor?: (id: DoorInteractableId) => boolean): boolean {
-    return floorsMeet(from, to) && !this.blocked(bodyMiddle(from), bodyMiddle(to), true, passDoor);
+    const path = groundPath(from, to);
+    return path !== null && path.every((p, i) => i === 0 || !this.blocked(bodyMiddle(path[i - 1]), bodyMiddle(p), true, passDoor));
   }
 
   /** Door ids whose live (possibly swinging) leaf blocks a body walking from -> to. */
   blockingDoors(from: XZ, to: XZ): DoorInteractableId[] {
-    const intersects = floorsMeet(from, to) ? this.sweep(bodyMiddle(from), bodyMiddle(to), true) : null;
-    if (!intersects) return [];
+    const path = groundPath(from, to) ?? [];
+    const legs = path.slice(1).flatMap((p, i) => this.sweep(bodyMiddle(path[i]), bodyMiddle(p), true) ?? []);
+    if (!legs.length) return [];
     const ids: DoorInteractableId[] = [];
     for (const [id, object] of this.doorObjects) {
-      if (intersects(object, true)) ids.push(id);
+      if (legs.some((intersects) => intersects(object, true))) ids.push(id);
     }
     return ids;
   }

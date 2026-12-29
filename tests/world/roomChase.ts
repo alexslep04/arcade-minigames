@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 import type { XZ } from '../../src/world/crowd';
 import { DOOR_SPECS, type AreaId } from '../../src/world/doorRegistry';
+import { placeOfFeet } from '../../src/world/floors';
 import type { PhysicsWorld } from '../../src/world/physics';
 import { ArcadeWorld } from '../../src/world/scene';
 import { GUARD_SIGHT_RANGE_M } from '../../src/world/securityGuards';
@@ -51,9 +52,9 @@ export async function roomChase() {
       const p = here();
       player.yaw = Math.atan2(p.x - to.x, p.z - to.z);
       for (const key of ['KeyW', ...held]) keys.add(key);
-      const reach = Math.min(1, 1.2 / gap(p, to));
+      const reach = Math.min(1, 1.2 / gap(placeOfFeet(p), to));
       const ahead = { x: p.x + (to.x - p.x) * reach, z: p.z + (to.z - p.z) * reach };
-      for (const id of interactables.blockingDoors(p, ahead)) {
+      for (const id of interactables.blockingDoors(placeOfFeet(p), ahead)) {
         if (!id.includes('stall') && !world.isDoorOpen(id)) world.toggleDoor(id);
       }
     }
@@ -95,7 +96,7 @@ export async function roomChase() {
       const [outer] = wayIn(room);
       put(spot);
       begin(dark, outer(-4), outer(0));
-      guards.raiseAlarm(here());
+      guards.raiseAlarm(placeOfFeet(here()));
       return hunt(dark);
     },
     /**
@@ -122,7 +123,7 @@ export async function roomChase() {
         }
         move(stops[0], ...(stops.length > 1 ? ['ShiftLeft'] : []), ...(stuck > 3 ? ['Space'] : []));
         step(eye(), true);
-        stuck = gap(before, here()) < 0.02 ? stuck + 1 : Math.max(0, stuck - 1);
+        stuck = gap(before, placeOfFeet(here())) < 0.02 ? stuck + 1 : Math.max(0, stuck - 1);
       }
       if (caught.mock.calls.length) return null;
       return hunt(dark);

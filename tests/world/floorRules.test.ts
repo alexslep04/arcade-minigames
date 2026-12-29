@@ -6,6 +6,8 @@ import { isInCasino, pocketAreaAt } from '../../src/world/areas';
 import { createBystanders } from '../../src/world/bystanders';
 import {
   CrowdGrid,
+  GHOST_AFTER_S,
+  GHOST_MIN_SECONDS,
   PlayerBlockTracker,
   STEP_ASIDE_AFTER_S,
   StaticObstacleGrid,
@@ -24,6 +26,7 @@ import {
 import {
   AREA_SPECS,
   areaAt,
+  doorSpec,
   followAreas,
   isInStaffArea,
   isLockedRoomNode,
@@ -37,7 +40,7 @@ import { InteractableManager } from '../../src/world/interactables';
 import { JUKEBOX_SPOTS, jukeboxesVolumeAt } from '../../src/world/jukeboxes';
 import { HallCameraWatch, isInVault, lockedRoomAt } from '../../src/world/lockedRooms';
 import { planRoute } from '../../src/world/navPlan';
-import { NpcManager, witnesses, type NpcAgentState } from '../../src/world/npcs';
+import { NpcManager, witnesses, type NpcAgentState, type WaypointXZ } from '../../src/world/npcs';
 import { People } from '../../src/world/people';
 import { playerSeat } from '../../src/world/playerSeats';
 import { getPlayerRestroom } from '../../src/world/scene';
@@ -49,6 +52,7 @@ import { SECURITY_DOORWAY, isInSecurityRoom, nearSecurityRoom } from '../../src/
 import { ELECTRICAL_MAIN_PANEL, WING_CORRIDOR_MID_Z, WING_ROOMS_MID_Z, inHoldReach } from '../../src/world/staffWingLayout';
 import { VAULT_LOBBY_FRONT, VAULT_SEARCH_POINT } from '../../src/world/vaultLayout';
 import { WorkerBrain, workerBody, type WorkerAgent, type WorkerNav, type WorkerSites } from '../../src/world/workerBrain';
+import { WorkerDoorNav } from '../../src/world/workers';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -124,6 +128,31 @@ describe('the crowd on two floors', () => {
     };
     expect(asides()).toBe(1);
     expect(asides(-1)).toBe(0);
+  });
+
+  it('a doorway below bends nobody out of his lane, and one of his own does', () => {
+    const offset = (point: XZ[]) => {
+      const s = createSteerState(-3, 0);
+      const ctx = { ...context([]), chokepoints: point.map((p) => ({ ...p, id: 'door' })) };
+      for (let x = -3; x < 0; x += 0.05) stepSteer(s, steer({ x, target: { x: 5, z: 0 } }), ctx, DT);
+      return Math.hypot(s.ox, s.oz);
+    };
+    expect(offset([{ x: 0, z: 0 }])).toBeLessThan(offset([]) - 0.1);
+    expect(offset([below({ x: 0, z: 0 })])).toBe(offset([]));
+  });
+
+  it('a body the player was let through is solid again once they are on another floor', () => {
+    const ghosts = (floor?: FloorId) => {
+      const tracker = new PlayerBlockTracker();
+      const bodies = [body('b', 0.6, 0)];
+      const push = { desired: { x: 0.2, z: 0 }, moved: { x: 0, z: 0 } };
+      for (let t = 0; t < GHOST_AFTER_S + 0.2; t += DT) tracker.step(DT, { x: 0, z: 0 }, push, bodies);
+      expect(tracker.step(DT, { x: 0, z: 0 }, null, bodies).ghosts.size).toBe(1);
+      for (let t = 0; t < GHOST_MIN_SECONDS + 0.2; t += DT) tracker.step(DT, { x: 0, z: 0, floor }, null, bodies);
+      return tracker.step(DT, { x: 0, z: 0, floor }, null, bodies).ghosts.size;
+    };
+    expect(ghosts()).toBe(1);
+    expect(ghosts(-1)).toBe(0);
   });
 
   it('a chase clears only its own floor', () => {
@@ -281,16 +310,12 @@ describe('customers and reporters on two floors', () => {
   }
 
   it('no customer witnesses or is robbed through the floor', async () => {
-    const { npcs, world, states } = await customers();
+    const { npcs, world } = await customers();
     const forward = new THREE.Vector3(0, 0, 1);
     expect(npcs.findWitness(eyeAt(0, 3), world)).not.toBeNull();
     expect(npcs.findPickpocketTarget(eyeAt(0, -1), forward, world)).not.toBeNull();
     expect(npcs.findWitness(eyeAt(0, 3, -1), world)).toBeNull();
     expect(npcs.findPickpocketTarget(eyeAt(0, -1, -1), forward, world)).toBeNull();
-    states[0].floor = -1;
-    expect(npcs.findWitness(eyeAt(0, 3, -1), world)).toBe(states[0].id);
-    expect(npcs.findPickpocketTarget(eyeAt(0, -1, -1), forward, world)?.id).toBe(states[0].id);
-    expect(npcs.getBodies()[0].floor).toBe(-1);
   });
 
   it('a customer is never sent to another floor', async () => {
@@ -494,6 +519,8 @@ describe('rooms, doors and routes on two floors', () => {
       expect(world.getPlayerStallState(stall).insideStall).toBe(true);
       expect(world.getPlayerStallState(below(stall)).insideStall).toBe(false);
       expect(world.isInShutStall(below(stall))).toBe(false);
+      const front = world.getStallDoorCenter('stall_door_0');
+      expect([world.isInDoorway(front), world.isInDoorway(below(front))]).toEqual([true, false]);
     });
   });
 });
@@ -539,11 +566,13 @@ describe('things in reach on two floors', () => {
   it('nobody sits down in, is asked out of, or gets up beside somebody of another floor', () => {
     const seat = playerSeat('security_chair_seat')!;
     const place = seat.stand[0];
+    // Beside it, so that getting up there and getting up where he sat down from are not the same.
+    const from = { x: place.x + 0.2, z: place.z };
     let y = -4;
     const guards: (XZ & { mode: string })[] = [];
     const bodies: XZ[] = [];
     const world = {
-      getPlayerPosition: () => ({ x: place.x, y, z: place.z }),
+      getPlayerPosition: () => ({ x: from.x, y, z: from.z }),
       getStaticFloor: () => ({ blockedDisc: () => false }),
       sitPlayer: vi.fn(), standPlayer: vi.fn(),
     };
@@ -562,6 +591,49 @@ describe('things in reach on two floors', () => {
 });
 
 describe('workers on two floors', () => {
+  const DOOR = 'office_door' as const;
+  const OFFICE_DOORWAY = doorSpec(DOOR)!.doorway;
+  const [inside, outside] = [1, -1].map((dz) => ({ x: OFFICE_DOORWAY.x, z: OFFICE_DOORWAY.z + dz }));
+  /** His nav in a world where only `canWalk` and the one shut door say what is in the way. */
+  const navIn = (graph: WaypointXZ[], canWalk: (a: XZ, b: XZ) => boolean, blockingDoors: () => string[] = () => []) => {
+    const open = vi.fn();
+    const world = { canWalk, blockingDoors, hasLineOfSight: () => false } as unknown as InteractableManager;
+    return { nav: new WorkerDoorNav(graph, world, { canOpen: () => true, isOpen: () => false, open }), open };
+  };
+
+  it('his way round the player never joins a node of another floor', () => {
+    const [start, player, goal] = [{ x: -3, z: 0, floor: -1 }, { x: 0, z: 0, floor: -1 }, { x: 12, z: 0, floor: -1 }] as const;
+    const route = (floor: FloorId) => {
+      const near = { x: 6, z: 0, floor, neighbors: [] };
+      // From where he is he sees the ring round the player only, and the goal only the near node.
+      const canWalk = (a: XZ, b: XZ) => a.x < 6 && (b.x < 6 || (b.x === 6 && a !== start)) || a.x === 6;
+      return navIn([near], canWalk).nav.route(start, goal, player);
+    };
+    expect(route(-1)?.length).toBeGreaterThan(2);
+    expect(route(0)).toBeNull();
+  });
+
+  it('a shut door is not in the way of a leg right below its doorway', () => {
+    const { nav } = navIn([], () => true, () => [DOOR]);
+    expect(nav.clear(outside, inside)).toBe(false);
+    expect(nav.clear(below(outside), below(inside))).toBe(true);
+  });
+
+  it('he opens a door on its own line only, not from below it nor on a line below', () => {
+    const opens = (edge: XZ[], from: XZ, to: XZ) => {
+      const graph = edge.map((p, i) => ({ ...p, neighbors: [1 - i] }));
+      const { nav, open } = navIn(graph, () => true, () => [DOOR]);
+      nav.doorAhead(from, to);
+      return open.mock.calls.length > 0;
+    };
+    const edge = [outside, inside];
+    expect(opens(edge, outside, inside)).toBe(true);
+    expect(opens(edge, below(outside), below(inside))).toBe(false);
+    expect(opens(edge, below(outside), inside)).toBe(false);
+    expect(opens(edge, outside, below(inside))).toBe(false);
+    expect(opens(edge.map(below), below(outside), below(inside))).toBe(false);
+  });
+
   const site = (x: number, z: number, floor?: FloorId) => ({ x, z, yaw: 0, ...(floor ? { floor } : {}) });
   const SITES: WorkerSites = {
     cabinets: [site(6, 0, -1)], bins: [], vending: [], spills: [], fridge: site(0, 0), disposal: site(0, 0),

@@ -16,6 +16,7 @@ import {
   placeOf,
   shifted,
   stepSteer,
+  walkTowards,
   type CrowdBody,
   type CrowdContext,
   type FloorId,
@@ -511,12 +512,8 @@ export class WorkerBrain {
 
   private standUp(w: Worker): void {
     if (w.seated) {
-      const at = this.startOf(w);
-      const { x, z } = at;
-      w.x = x;
-      w.z = z;
-      w.floor = floorOf(at);
-      w.steer = createSteerState(x, z);
+      walkTowards(w, this.startOf(w), 1);
+      w.steer = createSteerState(w.x, w.z);
     }
     w.seated = false;
     w.seat = null;
@@ -603,14 +600,8 @@ export class WorkerBrain {
       w.doorWait = 0;
       const d = flatDistance(w, next);
       const stride = WORKER_WALK_SPEED_MPS * dt;
-      if (d > stride) {
-        w.x += ((next.x - w.x) * stride) / d;
-        w.z += ((next.z - w.z) * stride) / d;
-        return;
-      }
-      w.x = next.x;
-      w.z = next.z;
-      w.floor = floorOf(next);
+      walkTowards(w, next, d > stride ? stride / d : 1);
+      if (d > stride) return;
       w.path.shift();
     }
     if (!w.path.length) this.arrive(w);

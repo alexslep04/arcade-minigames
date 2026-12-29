@@ -1,14 +1,21 @@
-import { FLOOR_Y, flatDistance, floorAtY, floorOf, placeOf, sameFloor, type FloorId, type Place, type XZ } from './crowd';
-
 /**
- * The building's floors, one straight above the other, and the stairs between them (V7, pure: no
- * three, no rapier). A position says which floor it is on; one that doesn't is on the middle floor.
+ * The building's floors, one straight above the other, and the stairs between them (V7, pure: this
+ * file imports nothing). A position says which floor it is on; one that doesn't is on the middle
+ * floor. Every rule about two people, or a person and a thing, asks here before it compares x and z.
  */
 
-export {
-  FLOOR_Y, distanceOnFloor, flatDistance, floorAtY, floorOf, floorsMeet, placeOf, sameFloor, shifted,
-  type FloorId, type FloorMark, type Place,
-} from './crowd';
+/** 0 is the middle floor, -1 the basement. */
+export type FloorId = -1 | 0;
+/** Seen from above. A bare `THREE.Vector3` is none, for its height may be feet or eye: `placeOfFeet`, `placeOfEye`. */
+export interface Place { x: number; z: number; floor?: FloorId }
+export type XZ = Place;
+
+interface OnFloor { readonly floor?: FloorId }
+
+/** The height of each floor's ground. */
+export const FLOOR_Y: Readonly<Record<FloorId, number>> = { [-1]: -4, 0: 0 };
+/** Above this somebody's feet are on the middle floor: halfway down the stairs. */
+const HALFWAY_Y = (FLOOR_Y[0] + FLOOR_Y[-1]) / 2;
 
 /** Up to here a thing is the basement's: above its ceiling, and a little under the middle floor's ground. */
 const BASEMENT_TOP_Y = FLOOR_Y[0] - 0.4;
@@ -36,6 +43,136 @@ export interface StairSpec {
 /** No two of their flights share a point seen from above, and none lies over or under a room. */
 export const STAIRS: readonly StairSpec[] = [];
 
+const covers = (f: Flight, { x, z }: XZ): boolean => x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ;
+
+/** The stair the point is on, landings included, whichever floor it counts as. */
+export function stairAt(p: XZ, stairs: readonly StairSpec[] = STAIRS): StairSpec | null {
+  return stairs.find(({ flights }) => flights.some((flight) => covers(flight, p))) ?? null;
+}
+
+/** Where he gets off the stair he is on, for somebody of that floor; null if he is on none. */
+export function stairEndAt(p: XZ, floor: FloorId, stairs: readonly StairSpec[] = STAIRS): XZ | null {
+  const stair = stairAt(p, stairs);
+  return stair && (floor === 0 ? stair.top : stair.bottom);
+}
+
+/** The height of the ground there: a stair's, or else its floor's. */
+export function groundY(p: XZ, stairs: readonly StairSpec[] = STAIRS): number {
+  const flight = stairAt(p, stairs)?.flights.find((f) => covers(f, p));
+  if (!flight) return FLOOR_Y[floorOf(p)];
+  const { from, to } = flight;
+  const [at, min, max] = flight.axis === 'x' ? [p.x, flight.minX, flight.maxX] : [p.z, flight.minZ, flight.maxZ];
+  return from + ((to - from) * (at - min)) / (max - min);
+}
+
+/** The floor of somebody whose feet are at this height. */
+export function floorAtY(y: number): FloorId {
+  return y < HALFWAY_Y ? -1 : 0;
+}
+
+export function floorOf({ floor = 0 }: OnFloor): FloorId {
+  return floor;
+}
+
+export function sameFloor(a: OnFloor, b: OnFloor): boolean {
+  return floorOf(a) === floorOf(b);
+}
+
+/** No flight is steeper than this, in metres down for each along. */
+export const STEEPEST_FLIGHT = 1;
+/** One step's height, for somebody at the very edge of a stair. */
+const STEP_Y = 0.2;
+
+/**
+ * Whether two people, or a person and a thing, can see, reach or get in the way of each other at
+ * all. Every such rule comes through here, `distanceOnFloor` included.
+ *
+ * On a stair the floor somebody counts as says nothing: he is between the two. He meets everybody
+ * on the same stair, and off it whoever a flight could lead to from where he is: near its top end
+ * those upstairs, near its foot those downstairs, but nobody standing beside its deep end above
+ * his head. Off the stairs only people of one floor meet.
+ */
+export function floorsMeet(a: XZ, b: XZ, stairs: readonly StairSpec[] = STAIRS): boolean {
+  const stair = stairAt(a, stairs);
+  const other = stairAt(b, stairs);
+  if (!stair && !other) return sameFloor(a, b);
+  return stair === other ||
+    Math.abs(groundY(a, stairs) - groundY(b, stairs)) <= flatDistance(a, b) * STEEPEST_FLIGHT + STEP_Y;
+}
+
+/** Metres seen from above, whatever the floors: the length of a leg, or the least any walk can be. */
+export function flatDistance(a: XZ, b: XZ): number {
+  return Math.hypot(a.x - b.x, a.z - b.z);
+}
+
+/** Metres in a straight line seen from above; Infinity between floors that don't meet there. */
+export function distanceOnFloor(a: XZ, b: XZ, stairs: readonly StairSpec[] = STAIRS): number {
+  return floorsMeet(a, b, stairs) ? flatDistance(a, b) : Infinity;
+}
+
+const place = (x: number, z: number, floor: FloorId): Place => (floor === 0 ? { x, z } : { x, z, floor });
+
+/** A copy of a position, its floor included; the middle one goes without saying. */
+export function placeOf(p: XZ): Place {
+  return place(p.x, p.z, floorOf(p));
+}
+
+/** The floor somebody there counts as: on a stair by its height, whatever `p` says, so it changes halfway. */
+export function floorUnderfoot(p: XZ, stairs: readonly StairSpec[] = STAIRS): FloorId {
+  return stairAt(p, stairs) ? floorAtY(groundY(p, stairs)) : floorOf(p);
+}
+
+/** The point that far from `p`, on the ground he gets to by walking there: down a stair, say. */
+export function shifted(p: XZ, dx: number, dz: number): Place {
+  const x = p.x + dx;
+  const z = p.z + dz;
+  return place(x, z, floorUnderfoot({ x, z, floor: floorUnderfoot(p) }));
+}
+
+/**
+ * The ground of a straight walk from `from` to `to`: its ends and, between them, where it comes to
+ * another slope. Null when it ends on another floor than `to` is on, or the two don't meet at all.
+ */
+export function groundPath(from: XZ, to: XZ, stairs: readonly StairSpec[] = STAIRS): XZ[] | null {
+  if (!floorsMeet(from, to, stairs)) return null;
+  const [dx, dz] = [to.x - from.x, to.z - from.z];
+  const turns: number[] = [];
+  for (const { minX, maxX, minZ, maxZ } of stairs.flatMap(({ flights }) => flights)) {
+    let [enter, leave] = [0, 1];
+    for (const [at, d, min, max] of [[from.x, dx, minX, maxX], [from.z, dz, minZ, maxZ]]) {
+      if (d === 0) {
+        if (at < min || at > max) leave = -1;
+        continue;
+      }
+      const [a, b] = [(min - at) / d, (max - at) / d];
+      enter = Math.max(enter, Math.min(a, b));
+      leave = Math.min(leave, Math.max(a, b));
+    }
+    if (enter < leave) turns.push(enter, leave);
+  }
+  const path: XZ[] = [from];
+  let floor = floorUnderfoot(from, stairs);
+  for (const t of turns.filter((at) => at > 0 && at < 1).sort((a, b) => a - b)) {
+    const p = { x: from.x + dx * t, z: from.z + dz * t, floor };
+    floor = floorUnderfoot(p, stairs);
+    path.push({ ...p, floor });
+  }
+  if (floorUnderfoot({ x: to.x, z: to.z, floor }, stairs) !== floorUnderfoot(to, stairs)) return null;
+  return [...path, to];
+}
+
+/**
+ * Walks him `share` of the way to `to`: all of it (1) puts him there, on its floor. Every step of a
+ * guard or a worker goes through here, so his floor changes on the stairs under him, not only at
+ * the points of his route.
+ */
+export function walkTowards(who: Place, to: XZ, share: number): void {
+  const { x, z, floor } = share === 1 ? to : shifted(who, (to.x - who.x) * share, (to.z - who.z) * share);
+  who.x = x;
+  who.z = z;
+  who.floor = floorUnderfoot({ x, z, floor });
+}
+
 /** A rectangle of one floor, seen from above. */
 export interface FloorRect { minX: number; maxX: number; minZ: number; maxZ: number; floor?: FloorId }
 
@@ -47,9 +184,9 @@ export function storeyAtY(y: number): FloorId {
 /** More than any two points of the building are apart. */
 const OTHER_FLOOR_M = 1000;
 
-/** For sorting by distance: whatever is on the point's own floor comes before anything on another. */
+/** For sorting by distance: whatever the point meets comes before anything on another floor. */
 export function nearness(a: XZ, b: XZ): number {
-  return flatDistance(a, b) + (sameFloor(a, b) ? 0 : OTHER_FLOOR_M);
+  return flatDistance(a, b) + (floorsMeet(a, b) ? 0 : OTHER_FLOOR_M);
 }
 
 export function inRect(p: XZ, r: FloorRect): boolean {
@@ -64,22 +201,6 @@ export function placeOfFeet(p: { x: number; y: number; z: number }): Place {
 /** Where the player is whose eye is there. */
 export function placeOfEye(eye: { x: number; y: number; z: number }): Place {
   return placeOf({ x: eye.x, z: eye.z, floor: floorAtY(eye.y - EYE_HEIGHT_M) });
-}
-
-const covers = (f: Flight, { x, z }: XZ): boolean => x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ;
-
-/** The stair the point is on, landings included, whichever floor it counts as. */
-export function stairAt(p: XZ, stairs: readonly StairSpec[] = STAIRS): StairSpec | null {
-  return stairs.find(({ flights }) => flights.some((flight) => covers(flight, p))) ?? null;
-}
-
-/** The height of the ground there: a stair's, or else its floor's. */
-export function groundY(p: XZ, stairs: readonly StairSpec[] = STAIRS): number {
-  const flight = stairAt(p, stairs)?.flights.find((f) => covers(f, p));
-  if (!flight) return FLOOR_Y[floorOf(p)];
-  const { from, to } = flight;
-  const [at, min, max] = flight.axis === 'x' ? [p.x, flight.minX, flight.maxX] : [p.z, flight.minZ, flight.maxZ];
-  return from + ((to - from) * (at - min)) / (max - min);
 }
 
 /** The eye level of somebody standing there. */

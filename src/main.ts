@@ -1432,7 +1432,7 @@ async function bootstrap(): Promise<void> {
   const startPickpocket = (npcId: string, distracted: boolean): void => {
     const agent = npcManager?.getAgents().find((a) => a.id === npcId);
     // The area is fixed when the lift begins, so the title and the take agree.
-    const area: PocketArea = agent ? pocketAreaAt(agent.x, agent.z, agent.floor) : 'arcade';
+    const area: PocketArea = agent ? pocketAreaAt(agent.x, agent.z) : 'arcade';
     const purse = purseFor(state, npcId);
     const pocket = purse && pocketToLift(purse, area);
     if (!pocket) return;
@@ -1746,7 +1746,7 @@ async function bootstrap(): Promise<void> {
     toast: (message, durationMs) => hud.showToast(message, durationMs),
     sound,
     rng: Math.random,
-    playerPosition: () => (world ? playerPlace(world) : null) ?? { x: Infinity, z: Infinity },
+    playerPosition: () => world ? playerPlace(world) : { x: Infinity, z: Infinity },
     openWiring: (build, resolve) => openStealth<boolean>('wiring', false, build, resolve),
     pickGlass: (set, index) => world?.pickGlass(set, index) ?? false,
   });
@@ -2287,7 +2287,7 @@ async function bootstrap(): Promise<void> {
       (from, to) => guards!.pathDistance(from, to),
       playerPos,
       guards.escortStart(guardId),
-      anchors,
+      anchors.map(({ slotId, position }) => ({ slotId, position: placeOfFeet(position) })),
       selectCabinetStatus(state).blockedSlots,
     );
     const anchor = anchors.find((a) => a.slotId === slotId);

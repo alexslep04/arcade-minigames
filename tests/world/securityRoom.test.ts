@@ -6,6 +6,7 @@ import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, ToolId } from '../../src/sim/types';
 import { clearCabinetScreenUpdaters, clearLiveScreenTextures, type AssetRegistry } from '../../src/world/assets';
 import { tvMountScreens } from '../../src/world/arcadeTvs';
+import { placeOfEye, placeOfFeet } from '../../src/world/floors';
 import {
   KEYCARD_DOOR_LOCKED_PROMPT,
   isOuterDoorId,
@@ -253,10 +254,10 @@ describe('security room (V3C2)', () => {
   it('an expired key does not open it', () => withArcade((arcade) => {
     const state = shift();
     const expired = withKeys(state, [state.shift - 1, state.shift + 1]);
-    expect(keycardDoorUnlocked(expired, P, DOOR, LOBBY_EYE)).toBe(false);
-    expect(doorPrompt(arcade, LOBBY_EYE, expired, keycardDoorUnlocked(expired, P, DOOR, LOBBY_EYE)))
+    expect(keycardDoorUnlocked(expired, P, DOOR, placeOfEye(LOBBY_EYE))).toBe(false);
+    expect(doorPrompt(arcade, LOBBY_EYE, expired, keycardDoorUnlocked(expired, P, DOOR, placeOfEye(LOBBY_EYE))))
       .toEqual({ id: DOOR, prompt: KEYCARD_DOOR_LOCKED_PROMPT, actionable: false });
-    expect(keycardDoorUnlocked(withKeys(state, [state.shift - 1, state.shift]), P, DOOR, LOBBY_EYE)).toBe(true);
+    expect(keycardDoorUnlocked(withKeys(state, [state.shift - 1, state.shift]), P, DOOR, placeOfEye(LOBBY_EYE))).toBe(true);
   }));
 
   it('opens from the inside without a key', () => withArcade((arcade) => {
@@ -269,7 +270,7 @@ describe('security room (V3C2)', () => {
         expect(keycardDoorUnlocked(s, P, DOOR, p), `${p.x},${p.z}`).toBe(true);
       }
     }
-    expect(doorPrompt(arcade, ROOM_EYE, state, keycardDoorUnlocked(state, P, DOOR, ROOM_EYE)))
+    expect(doorPrompt(arcade, ROOM_EYE, state, keycardDoorUnlocked(state, P, DOOR, placeOfEye(ROOM_EYE))))
       .toEqual({ id: DOOR, prompt: '[E] Open Security Door', actionable: true });
     // Just outside, in the doorway or the lobby, it stays locked.
     for (const p of [{ x: 12.9, z: DOORWAY.z }, SECURITY_DOOR_FRONT, { x: 15, z: -14.5 }, { x: 15, z: -23.2 }]) {
@@ -508,7 +509,7 @@ describe('security room (V3C2)', () => {
       // it is in reach from just inside the door too. The R5 locker rule holds.
       const stand = new THREE.Vector3(centre.x, 1.6, b.maxZ - 0.75);
       expect(inside(stand)).toBe(true);
-      expect(createGuardNavigationGraph().slice(54).some(n => interactables.canWalk(n, stand))).toBe(true);
+      expect(createGuardNavigationGraph().slice(54).some(n => interactables.canWalk(n, placeOfFeet(stand)))).toBe(true);
       expect(stand.distanceTo(centre)).toBeLessThanOrEqual(3);
       expect(ROOM_EYE.distanceTo(centre)).toBeLessThanOrEqual(3);
       expect(interactables.update(aim(ROOM_EYE, centre), shift(), P)?.id).toBe('tool_spot_skimmer');

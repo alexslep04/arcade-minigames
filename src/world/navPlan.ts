@@ -1,16 +1,12 @@
-import type { FloorId, Place, XZ } from './crowd';
+import { flatDistance as distance, placeOf, sameFloor, type XZ } from './floors';
 import type { WaypointXZ } from './npcs';
 
-/** Route planning over a nav graph (pure: no three, no rapier, and nothing else at run time). */
+/** Route planning over a nav graph (pure: no three, no rapier, and nothing but the floors at run time). */
 
 const EPS = 1e-6;
 
-/** Metres seen from above, whatever the floors: `canWalk` knows which of them meet. */
-const distance = (a: XZ, b: XZ): number => Math.hypot(a.x - b.x, a.z - b.z);
-const floorOf = ({ floor }: XZ): FloorId => (typeof floor === 'number' ? floor : 0);
 /** One point right over another is not the same. */
-const isSame = (a: XZ, b: XZ): boolean => distance(a, b) < EPS && floorOf(a) === floorOf(b);
-const copyOf = (p: XZ): Place => ({ x: p.x, z: p.z, ...(floorOf(p) === 0 ? {} : { floor: floorOf(p) }) });
+const isSame = (a: XZ, b: XZ): boolean => distance(a, b) < EPS && sameFloor(a, b);
 
 /** A step not yet checked: to node `node` (the target when past the last one) from node `via` (-1 is the start). */
 interface Step {
@@ -31,7 +27,7 @@ export function planRoute(
   graph: readonly WaypointXZ[], from: XZ, to: XZ, canWalk: (a: XZ, b: XZ) => boolean,
 ): XZ[] | null {
   const walkable = (a: XZ, b: XZ): boolean => isSame(a, b) || canWalk(a, b);
-  const target = copyOf(to);
+  const target = placeOf(to);
   if (walkable(from, target)) return [target];
 
   const seesTarget = new Map<number, boolean>();
@@ -75,7 +71,7 @@ export function planRoute(
 
   const route = [target];
   for (let i = reached.get(end)!; i >= 0; i = reached.get(i)!) {
-    const p = copyOf(graph[i]);
+    const p = placeOf(graph[i]);
     if (!isSame(p, route[0])) route.unshift(p);
   }
   if (route.length > 1 && isSame(from, route[0])) route.shift();

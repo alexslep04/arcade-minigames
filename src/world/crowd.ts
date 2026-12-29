@@ -1,75 +1,14 @@
-/**
- * Crowd steering (pure: no three, no rapier). Managers keep their own routes; the
- * crowd only adds an offset to each logical position, and a hold that pauses the route.
- */
-
-/** 0 is the middle floor, -1 the basement. */
-export type FloorId = -1 | 0;
-/** What `floor` may be on a position: a `THREE.Vector3` passes for one too, and has a method by that name. */
-export type FloorMark = FloorId | (() => unknown);
-/** Seen from above. Without a floor it is on the middle one. */
-export type XZ = { x: number; z: number; floor?: FloorMark };
-/** A position made here: its floor is always plain. */
-export interface Place { x: number; z: number; floor?: FloorId }
+import { distanceOnFloor, flatDistance, floorsMeet, sameFloor, shifted, type FloorId, type Place, type XZ } from './floors';
 
 /**
- * Positions and their floors. Every rule about two people, or a person and a thing, asks here
- * before it compares x and z. `floors.ts` has the rest and hands these on; they live here because
- * this file imports nothing.
+ * Crowd steering (pure: no three, no rapier, and nothing but the floors at run time). Managers keep
+ * their own routes; the crowd only adds an offset to each logical position, and a hold that pauses
+ * the route.
  */
 
-interface OnFloor { readonly floor?: FloorMark }
-
-/** The height of each floor's ground. */
-export const FLOOR_Y: Readonly<Record<FloorId, number>> = { [-1]: -4, 0: 0 };
-/** Above this somebody's feet are on the middle floor: halfway down the stairs. */
-const HALFWAY_Y = (FLOOR_Y[0] + FLOOR_Y[-1]) / 2;
-
-/** The floor of somebody whose feet are at this height. */
-export function floorAtY(y: number): FloorId {
-  return y < HALFWAY_Y ? -1 : 0;
-}
-
-/** Its floor. A bare vector's is the one its height is on, be it somebody's feet or eye; `placeOfEye` is exact on a stair. */
-export function floorOf(p: OnFloor): FloorId {
-  const { floor = 0 } = p;
-  return typeof floor === 'function' ? floorAtY((p as { y?: number }).y ?? 0) : floor;
-}
-
-export function sameFloor(a: OnFloor, b: OnFloor): boolean {
-  return floorOf(a) === floorOf(b);
-}
-
-/**
- * Whether two people, or a person and a thing, can see, reach or get in the way of each other at
- * all. Every such rule comes through here, `distanceOnFloor` included, so this is the one place for
- * the stairs, where the two floors meet.
- */
-export function floorsMeet(a: XZ, b: XZ): boolean {
-  return sameFloor(a, b);
-}
-
-/** Metres seen from above, whatever the floors: the length of a leg, or the least any walk can be. */
-export function flatDistance(a: XZ, b: XZ): number {
-  return Math.hypot(a.x - b.x, a.z - b.z);
-}
-
-/** Metres in a straight line seen from above; Infinity between floors that don't meet there. */
-export function distanceOnFloor(a: XZ, b: XZ): number {
-  return floorsMeet(a, b) ? flatDistance(a, b) : Infinity;
-}
-
-const place = (x: number, z: number, floor: FloorId): Place => (floor === 0 ? { x, z } : { x, z, floor });
-
-/** A copy of a position, its floor included; the middle one goes without saying. */
-export function placeOf(p: XZ): Place {
-  return place(p.x, p.z, floorOf(p));
-}
-
-/** The point that far from `p`, on its floor. */
-export function shifted(p: XZ, dx: number, dz: number): Place {
-  return place(p.x + dx, p.z + dz, floorOf(p));
-}
+export {
+  distanceOnFloor, flatDistance, floorOf, placeOf, shifted, walkTowards, type FloorId, type Place, type XZ,
+} from './floors';
 
 export type CrowdKind = 'customer' | 'guard' | 'worker';
 
@@ -161,7 +100,7 @@ export interface CrowdBody {
   kind: CrowdKind;
   x: number;
   z: number;
-  floor?: FloorMark;
+  floor?: FloorId;
   heading: XZ | null;
   fixed: boolean;
   pursuing: boolean;
@@ -205,7 +144,7 @@ export class CrowdGrid {
   }
 
   /** The bodies within `radius` (inclusive) on that floor, in insertion order. Overwrites and returns `out`. */
-  near(x: number, z: number, radius: number, out: CrowdBody[] = [], floor?: FloorMark): CrowdBody[] {
+  near(x: number, z: number, radius: number, out: CrowdBody[] = [], floor?: FloorId): CrowdBody[] {
     const { bodies, heads, next, found, cellM, here } = this;
     here.x = x;
     here.z = z;
@@ -362,7 +301,7 @@ export interface SteerInput {
   kind: CrowdKind;
   x: number;
   z: number;
-  floor?: FloorMark;
+  floor?: FloorId;
   target: XZ | null;
   fixed: boolean;
   pursuing: boolean;

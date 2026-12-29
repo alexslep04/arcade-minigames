@@ -16,6 +16,7 @@ import {
 } from '../../src/world/doorRegistry';
 import { EMPLOYEE_RESTROOM_BOUNDS } from '../../src/world/employeeRestroom';
 import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
+import { placeOfFeet } from '../../src/world/floors';
 import { areaSearchSeconds } from '../../src/world/guardSearch';
 import { InteractableManager, isOuterDoorId, type DoorInteractableId } from '../../src/world/interactables';
 import {
@@ -570,7 +571,7 @@ describe('a guard in the staff wing (V4E)', () => {
           guards.alert({ x, z });
           const player = new THREE.Vector3(x, 1.65, z);
           let seconds = 0;
-          while (seconds < 5 && !(Math.hypot(guard.x - x, guard.z - z) <= 1.3 && interactables.canWalk(guard, player))) {
+          while (seconds < 5 && !(Math.hypot(guard.x - x, guard.z - z) <= 1.3 && interactables.canWalk(guard, placeOfFeet(player)))) {
             step(player, true);
             seconds += DT;
           }
@@ -598,7 +599,7 @@ describe('a guard in the staff wing (V4E)', () => {
         guards.alert({ x, z });
         const player = new THREE.Vector3(x, 1.65, z);
         let seconds = 0;
-        while (seconds < 5 && !(Math.hypot(guard.x - x, guard.z - z) <= 1.3 && interactables.canWalk(guard, player))) {
+        while (seconds < 5 && !(Math.hypot(guard.x - x, guard.z - z) <= 1.3 && interactables.canWalk(guard, placeOfFeet(player)))) {
           step(player, true);
           seconds += DT;
         }

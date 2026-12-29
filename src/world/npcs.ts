@@ -18,7 +18,7 @@ import {
   type XZ,
 } from './crowd';
 import { areaAt } from './doorRegistry';
-import { eyeLevelAt, floorOf, floorsMeet, groundY, placeOf, placeOfEye, sameFloor, type FloorId, type FloorMark } from './floors';
+import { eyeLevelAt, floorOf, floorsMeet, placeOfEye, type FloorId } from './floors';
 import type { InteractableManager, MachineSlotInteractableId } from './interactables';
 import type { CabinetAnchor } from './scene';
 import { ReportMarkers } from './reportMarker';
@@ -52,7 +52,7 @@ export interface WaypointXZ {
   x: number;
   z: number;
   /** The middle one if missing. */
-  floor?: FloorMark;
+  floor?: FloorId;
   neighbors?: readonly number[];
   /** Customer-only restroom node: never a roaming destination or spawn point. */
   zone?: RestroomZone;
@@ -104,8 +104,6 @@ export interface NpcAgentState {
   activity: NpcActivity;
   x: number;
   z: number;
-  /** Customers stay on the floor they came in on: their machines, seats and stalls are all there. */
-  floor?: FloorId;
   yaw: number;
   targetX: number;
   targetZ: number;
@@ -203,7 +201,7 @@ function hasNavigationEdges(waypoints: readonly WaypointXZ[]): boolean {
 /**
  * The nearest waypoint on the point's own side of the restroom walls: a restroom's for a point in
  * it, an open floor one for any other. The slots' stands are nearer to the casino restroom's stalls,
- * behind the wall, than to the aisle's nodes. Only the middle floor's count: customers never leave it.
+ * behind the wall, than to the aisle's nodes. Customers never leave the middle floor, so all their nodes are on it.
  */
 function findNearestWaypointIndex(
   x: number,
@@ -215,7 +213,7 @@ function findNearestWaypointIndex(
   let bestIdx = 0;
   let bestDistSq = Infinity;
   for (let i = 0; i < waypoints.length; i++) {
-    if (waypoints[i].zone !== zone || floorOf(waypoints[i]) !== 0) continue;
+    if (waypoints[i].zone !== zone) continue;
     const dx = waypoints[i].x - x;
     const dz = waypoints[i].z - z;
     const distSq = dx * dx + dz * dz;
@@ -583,13 +581,13 @@ function pickDetour(
   return route;
 }
 
-/** Whether a customer can walk straight from `a` to `b`: on one floor, clear floor, and not into the player. */
+/** Whether a customer can walk straight from `a` to `b`: clear floor, and not into the player. */
 function clearWayRound(crowd: CrowdContext, a: XZ, b: XZ): boolean {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const length = Math.hypot(dx, dz);
   const { player, floor } = crowd;
-  if (!sameFloor(a, b) || (player && walksIntoPlayer(player, a, b))) return false;
+  if (player && walksIntoPlayer(player, a, b)) return false;
   const steps = Math.max(1, Math.ceil(length / DETOUR_SAMPLE_M));
   for (let i = 0; i <= steps; i++) {
     if (floor.blockedDisc(a.x + (dx * i) / steps, a.z + (dz * i) / steps, DETOUR_CLEAR_RADIUS_M)) return false;
@@ -689,13 +687,13 @@ const isFixed = ({ activity }: NpcAgentState): boolean =>
 function walkTarget(npc: NpcAgentState): XZ | null {
   if (npc.activity !== 'roaming' && npc.activity !== 'reporting') return null;
   const { targetX: x, targetZ: z } = npc;
-  return Math.hypot(x - npc.x, z - npc.z) > 1e-4 ? placeOf({ x, z, floor: npc.floor }) : null;
+  return Math.hypot(x - npc.x, z - npc.z) > 1e-4 ? { x, z } : null;
 }
 
 /** What the crowd steers a customer by. */
 function steerInput(npc: NpcAgentState): SteerInput {
   return {
-    id: npc.id, kind: 'customer', x: npc.x, z: npc.z, floor: npc.floor,
+    id: npc.id, kind: 'customer', x: npc.x, z: npc.z,
     target: walkTarget(npc), fixed: isFixed(npc), pursuing: false,
   };
 }
@@ -1077,7 +1075,6 @@ export class NpcManager {
         ? {
           x: wp.x,
           z: wp.z,
-          ...(wp.floor ? { floor: wp.floor } : {}),
           neighbors: [...wp.neighbors],
           ...(wp.zone ? { zone: wp.zone } : {}),
           ...(wp.stallId ? { stallId: wp.stallId } : {}),
@@ -1104,7 +1101,6 @@ export class NpcManager {
           : { x: 0, z: 0 };
 
       const state = createCustomerNpcState(`customer_${i}`, spawn.x, spawn.z);
-      if (floorOf(spawn) !== 0) state.floor = floorOf(spawn);
       state.animPhase = i * 0.85;
       state.activity = 'lounging';
       state.stateTimer = 0;
@@ -1249,8 +1245,7 @@ export class NpcManager {
   getCustomers() {
     return this.entries.map(({ state, steer }) => ({
       id: state.id,
-      position: new THREE.Vector3(state.x + steer.ox, groundY(state), state.z + steer.oz),
-      floor: floorOf(state),
+      position: new THREE.Vector3(state.x + steer.ox, 0, state.z + steer.oz),
       facing: new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)),
       isPlayingMachine: state.activity === 'playing_machine',
       /** Spec 3.1/3.8: playing a machine or gambling in a casino seat; lounging too with Lounge Lizard. */
@@ -1272,7 +1267,7 @@ export class NpcManager {
     const best: Record<'full' | 'empty', { customer: Customer; distance: number } | null> = { full: null, empty: null };
     const player = placeOfEye(eye);
     for (const customer of this.getCustomers()) {
-      const at = placeOf({ x: customer.position.x, z: customer.position.z, floor: customer.floor });
+      const at = { x: customer.position.x, z: customer.position.z };
       if (!floorsMeet(at, player)) continue;
       const offset = customer.position.clone().sub(eye).setY(0);
       const distance = offset.length();
@@ -1355,7 +1350,7 @@ export class NpcManager {
    */
   startReport(id: string, target: XZ): boolean {
     const entry = this.entryOf(id);
-    if (!entry || entry.state.activity === 'using_stall' || !sameFloor(entry.state, target)) return false;
+    if (!entry || entry.state.activity === 'using_stall' || floorOf(target) !== 0) return false;
     const npc = entry.state;
     const seatId = npc.activity === 'gambling' ? npc.targetSeatId : null;
     const spot = seatId !== null ? this.casino?.spots.find((candidate) => candidate.id === seatId) : undefined;

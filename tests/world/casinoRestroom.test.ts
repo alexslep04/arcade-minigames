@@ -7,6 +7,7 @@ import { CASINO_PALMS, CASINO_SCONCES, CASINO_SUIT_SIGNS } from '../../src/world
 import type { CasinoSeatSpot } from '../../src/world/casinoSeats';
 import { CROWD_BODY_RADIUS_M, SEPARATION_RADIUS_M } from '../../src/world/crowd';
 import { areaAt, areaSpec, doorChokepoints, followAreas } from '../../src/world/doorRegistry';
+import { placeOfEye } from '../../src/world/floors';
 import { InteractableManager, type DoorInteractableId } from '../../src/world/interactables';
 import { createCustomerNpcState, stepNpcAgent, type NpcRestroomContext } from '../../src/world/npcs';
 import { ALL_STALL_DOOR_IDS, StallOccupancy, annexOf, type StallDoorId } from '../../src/world/restroomTraffic';
@@ -616,7 +617,7 @@ describe('the casino restroom (V4E)', () => {
         player.set(player.x + (next.x - player.x) * go, 1.65, player.z + (next.z - player.z) * go);
         if (go === 1) route.shift();
       }
-      step(player, true, [player]);
+      step(player, true, [placeOfEye(player)]);
       seconds += DT;
     }
     expect(route).toEqual([]);
