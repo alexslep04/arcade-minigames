@@ -53,7 +53,8 @@ const DEFAULT_VOLUME = 0.5;
 export const SFX_MIN_INTERVAL_MS = 40;
 
 const CLAW_MOTOR_HZ = 74;
-export const CLAW_MOTOR_GAIN = 0.0175;
+/** A hum that goes on and on, so far below the one-shot sounds. */
+export const CLAW_MOTOR_GAIN = 0.005;
 /** Fade at each end of the hum, so it does not click. */
 const CLAW_MOTOR_RAMP_S = 0.025;
 
@@ -446,7 +447,7 @@ export class SoundManager {
     this.playClawMotorStop(); // Cuts short a hum still fading out, so two never overlap.
     const osc = audio.ctx.createOscillator();
     const gain = audio.ctx.createGain();
-    osc.type = 'sawtooth';
+    osc.type = 'triangle'; // A sawtooth buzzes, and sounds loud at any level.
     const now = audio.ctx.currentTime;
     osc.frequency.setValueAtTime(CLAW_MOTOR_HZ, now);
     gain.gain.setValueAtTime(0.0001, now);

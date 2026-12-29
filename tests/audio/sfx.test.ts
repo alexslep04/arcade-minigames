@@ -370,7 +370,7 @@ describe('SoundManager game sound set', () => {
 
     expect(setValueAtTime.mock.calls[0]).toEqual([0.0001, 1]);
     const [level, rampedInAt] = linearRampToValueAtTime.mock.calls[0];
-    expect(level).toBeGreaterThan(0.01);
+    expect(level).toBe(CLAW_MOTOR_GAIN);
     expect(rampedInAt - 1).toBeGreaterThanOrEqual(0.02);
     expect(rampedInAt - 1).toBeLessThanOrEqual(0.03);
 
@@ -388,12 +388,13 @@ describe('SoundManager game sound set', () => {
     expect(envelope.disconnect).toHaveBeenCalledTimes(1);
   });
 
-  it('the claw motor hum plays at a quarter of its old level', () => {
+  it('the claw motor hum is a soft wave at a low level, not a buzz', () => {
     const audio = stubAudio();
     new SoundManager().playClawMotorStart();
     const envelope = audio.gains[audio.gains.length - 1];
-    expect(envelope.gain.linearRampToValueAtTime.mock.calls[0][0]).toBe(0.0175);
-    expect(CLAW_MOTOR_GAIN).toBe(0.0175);
+    expect(envelope.gain.linearRampToValueAtTime.mock.calls[0][0]).toBe(0.005);
+    expect(CLAW_MOTOR_GAIN).toBe(0.005);
+    expect(audio.oscillators[0].type).toBe('triangle');
   });
 
   it('playClawMotorStop fades over the time it is given', () => {
@@ -454,7 +455,7 @@ describe('SoundManager game sound set', () => {
     const drop = peakGain((sfx) => sfx.playClawDrop());
     const grab = peakGain((sfx) => sfx.playClawGrab());
     const hum = peakGain((sfx) => sfx.playClawMotorStart());
-    expect([drop, grab, hum]).toEqual([0.08, 0.08, 0.0175]);
+    expect([drop, grab, hum]).toEqual([0.08, 0.08, 0.005]);
 
     const others = ONE_SHOTS.filter((method) => !method.startsWith('playClaw'))
       .map((method) => peakGain((sfx) => sfx[method]()))
