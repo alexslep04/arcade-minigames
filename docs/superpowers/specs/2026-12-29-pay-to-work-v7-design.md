@@ -1,6 +1,6 @@
 # Pay to Work V7: Downstairs
 
-Part 1 of four. Status: **waiting for the user's approval.** Values marked *(my call)* were filled in and can be changed.
+Part 1 of four. Approved by the user on 2026-12-29 ("The design matches on. Begin with implementation."). Values marked *(my call)* were filled in and can be changed.
 
 ## Why
 The user: the staff hallway is so narrow that once the power is cut "there's like no possible way of escaping", the building feels "very flat", and the electrical room is next door to what it helps you steal. The crime should be a journey: tamper in one place, run across the map, steal in another, and choose a way out.
