@@ -73,6 +73,21 @@ const row = (light: THREE.PointLight) => [
 ];
 const sorted = (rows: number[][]) => rows.map((r) => r.join()).sort();
 
+/** Three's getDistanceAttenuation, and what reaches a surface square to the light, by colour. */
+const lightAt = (lights: readonly THREE.PointLight[], at: THREE.Vector3): number[] => {
+  const sum = [0, 0, 0];
+  for (const { color, intensity, distance, decay, position } of lights) {
+    const far = position.distanceTo(at);
+    const falloff = intensity / Math.max(far ** decay, 0.01) *
+      THREE.MathUtils.clamp(1 - (far / distance) ** 4, 0, 1) ** 2;
+    color.toArray().forEach((c, i) => { sum[i] += c * falloff; });
+  }
+  return sum;
+};
+/** The middle floor's lights as data. */
+const V6_SPECS = V6_LIGHTS.map(([x, y, z, color, intensity, distance, decay], i): LightSpec =>
+  ({ name: `up_${i}`, x, y, z, color, intensity, distance, decay }));
+
 const spec = (name: string, x: number, y: number, z = 0): LightSpec =>
   ({ name, x, y, z, color: 0x88aaff, intensity: 8, distance: 9 });
 
@@ -85,6 +100,7 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
   let world: ArcadeWorld;
   let scene: THREE.Scene;
   let view: FloorView;
+  let interactables: InteractableManager;
   let neon: THREE.MeshBasicMaterial;
   let feet: THREE.Vector3;
   let drawn: { target: unknown; middle: boolean; basement: boolean; lights: number[][] }[];
@@ -105,7 +121,7 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
     });
     const built = await buildWorld();
     patched.mockRestore();
-    ({ world, scene } = built);
+    ({ world, scene, interactables } = built);
     feet = new THREE.Vector3();
     built.physics.getPlayerPosition.mockImplementation(() => feet.clone());
     view = (world as unknown as { floorView: FloorView }).floorView;
@@ -160,6 +176,97 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
       [-20, -1.1, 0, 0x88aaff, 8, 9, 1.3],
       [-10, -1.1, 0, 0x88aaff, 8, 9, 1.1],
     ]);
+  });
+
+  describe('near the stairs the rooms in view stay as bright as they were', () => {
+    type Rect = readonly [minX: number, maxX: number, minZ: number, maxZ: number];
+    const stairAtRect = (id: string, [minX, maxX, minZ, maxZ]: Rect): StairLights => ({
+      stair: {
+        id, top: { x: minX, z: minZ }, bottom: { x: maxX, z: maxZ }, via: [],
+        flights: [{ minX, maxX, minZ, maxZ, axis: 'x', from: 0, to: -4 }],
+      },
+      lights: [1, 3].map((k): LightSpec => ({
+        name: `${id}_${k}`, x: minX + ((maxX - minX) * k) / 4, y: 1, z: (minZ + maxZ) / 2, color: 0xfff1dc, intensity: 8, distance: 7,
+      })),
+    });
+    /** About where the plan puts the four ways down. */
+    const STAIR_LIGHTS = [
+      stairAtRect('west', [-30.6, -26.4, -32, -26.8]), stairAtRect('south', [4.9, 11.8, 23.6, 27.5]),
+      stairAtRect('east', [30, 35.5, -4.3, 0.5]), stairAtRect('fire', [13.6, 16.4, 5, 11]),
+    ];
+    const AREAS: Readonly<Record<string, Rect>> = {
+      lobby: [-14.5, 12.5, -22.5, -13.5], hall: [-14.5, 12.5, -12.5, 14.5], south_lounge: [-14.5, 12.5, 15.5, 22.5],
+      west_wing: [-30.5, -15.5, -22.5, 1.5], token_tap: [-30.5, -15.5, 2.5, 22.5], corridor: [13.5, 16.5, -2.5, 2.5],
+      casino: [17.5, 28.5, -16.5, 16.5], staff_hallway: [-30, -19, -26.2, -24.2],
+    };
+    /** `seen` is in view through the arch, past what the occluders cover. */
+    const VIEWS: readonly [from: string, x: number, z: number, area: string, seen?: string][] = [
+      ['the South lounge', 9, 19, 'south_lounge', 'lobby'], ["the hall's East side", 10, 8, 'hall'],
+      ['the staff hallway', -28, -25.4, 'staff_hallway'], ["the casino's middle", 23, 0, 'casino'],
+    ];
+    const spots = ([minX, maxX, minZ, maxZ]: Rect): THREE.Vector3[] => {
+      const found: THREE.Vector3[] = [];
+      for (let x = minX; x <= maxX; x += 1.5) for (let z = minZ; z <= maxZ; z += 1.5) found.push(new THREE.Vector3(x, 1, z));
+      return found;
+    };
+    /** From the middle floor's own lights: a stair's lamps must not make up for what is missing. */
+    const lightOf = (p: LightPool, area: string) => {
+      const own = p.lights.filter(({ name }) => name.startsWith('up_'));
+      return spots(AREAS[area]).reduce((sum, at) => sum + lightAt(own, at).reduce((a, c) => a + c), 0);
+    };
+
+    const makePool = () =>
+      new LightPool(Array.from({ length: LIGHT_POOL_SIZE }, () => new THREE.PointLight()), { 0: V6_SPECS, [-1]: [] }, STAIR_LIGHTS);
+    /**
+     * Where two stairs are near at once, four lights have to go, and from the casino the farthest four
+     * are all at the building's West end. The West wing, 40 m away, keeps 82% of today's light.
+     */
+    const LESS: Readonly<Record<string, number>> = { "the casino's middle > west_wing": 0.8 };
+
+    it.each(VIEWS)('from %s', (from, x, z, own, seen) => {
+      const p = makePool();
+      const today = Object.fromEntries(Object.keys(AREAS).map((area) => [area, lightOf(p, area)]));
+      const eye = new THREE.Vector3(x, 1.65, z);
+      const inView = Object.keys(AREAS).filter((area) => area === own || area === seen || spots(AREAS[area]).some((at) =>
+        [1, 2.5, 4].some((y) => interactables.hasLineOfSight(eye, at.clone().setY(y)))));
+      p.show(MIDDLE, { x, y: 0, z });
+      // The stairs near by do take their lamps' places.
+      expect(p.lights.some(({ name }) => /^(west|south|east|fire)_/.test(name))).toBe(true);
+      const kept = Object.fromEntries(inView.map((area) => [area, lightOf(p, area) / today[area]]));
+      for (const area of inView) {
+        const least = LESS[`${from} > ${area}`] ?? (area === own ? 0.95 : 0.9);
+        expect(kept[area], JSON.stringify(kept)).toBeGreaterThanOrEqual(least);
+      }
+    });
+
+    it('and walking past the stairs changes no place by more than 1% of full light in a 5 cm step, or 5% beyond 40 m', () => {
+      const places = Object.values(AREAS).flatMap(spots);
+      const full = Math.max(...places.flatMap((at) => lightAt(makePool().lights, at)));
+      for (const corners of [
+        [[9, 22], [9, 19], [10, 8], [10, 0], [23, 0], [28, -2], [26, 15]], [[-20, -25.4], [-29, -25.4]], [[-27.5, -10], [-28, -22.5]],
+      ]) {
+        const p = makePool();
+        let before: number[][] | null = null;
+        for (let i = 1; i < corners.length; i++) {
+          const [[x0, z0], [x1, z1]] = [corners[i - 1], corners[i]];
+          const steps = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.05);
+          for (let k = 0; k <= steps; k++) {
+            const at = { x: x0 + ((x1 - x0) * k) / steps, y: 0, z: z0 + ((z1 - z0) * k) / steps };
+            p.show(MIDDLE, at);
+            const now = places.map((place) => lightAt(p.lights, place));
+            if (before) {
+              const was = before;
+              const over = places.filter((place, j) => {
+                const change = Math.max(...now[j].map((c, m) => Math.abs(c - was[j][m]))) / full;
+                return change > (Math.hypot(place.x - at.x, place.z - at.z) < 40 ? 0.01 : 0.05);
+              });
+              expect(over, `at ${at.x.toFixed(2)}, ${at.z.toFixed(2)}`).toEqual([]);
+            }
+            before = now;
+          }
+        }
+      }
+    });
   });
 
   it('everything built is on the middle floor, and only the lights stay in the scene itself', () => {
@@ -313,8 +420,7 @@ describe('the light on the way down', () => {
       { minX: -27, maxX: -25, minZ: -30, maxZ: -26, axis: 'z', from: -2, to: -4 },
     ],
   };
-  const middle = V6_LIGHTS.map(([x, y, z, color, intensity, distance, decay], i): LightSpec =>
-    ({ name: `up_${i}`, x, y, z, color, intensity, distance, decay }));
+  const middle = V6_SPECS;
   const basement = Array.from({ length: 15 }, (_, i): LightSpec => ({
     name: `down_${i}`, x: -26 + 9 * (i % 5), y: -1.1, z: -24 + 14 * Math.floor(i / 5), color: 0xfff1dc, intensity: 12, distance: 12,
   }));
@@ -345,17 +451,6 @@ describe('the light on the way down', () => {
       [-31, -28, -25, -18, -6, 2, 12, 20].map((z) => new THREE.Vector3(x, y + 1, z)))),
     new THREE.Vector3(-28, -0.5, -28), new THREE.Vector3(-27, -1.5, -31), new THREE.Vector3(-26, -2.5, -28),
   ];
-  /** Three's getDistanceAttenuation, and what reaches a surface square to the light, by colour. */
-  const lightAt = (lights: readonly THREE.PointLight[], at: THREE.Vector3): number[] => {
-    const sum = [0, 0, 0];
-    for (const { color, intensity, distance, decay, position } of lights) {
-      const far = position.distanceTo(at);
-      const falloff = intensity / Math.max(far ** decay, 0.01) *
-        THREE.MathUtils.clamp(1 - (far / distance) ** 4, 0, 1) ** 2;
-      color.toArray().forEach((c, i) => { sum[i] += c * falloff; });
-    }
-    return sum;
-  };
   /** Another stair, passed on the way but never walked on. */
   const other: StairLights = {
     stair: { ...stair, id: 'other', flights: [{ minX: -20, maxX: -18, minZ: -24, maxZ: -18, axis: 'z', from: 0, to: -4 }] },
@@ -375,8 +470,9 @@ describe('the light on the way down', () => {
     return lightAt(all, at);
   }));
   /**
-   * The most the light may change in a 5 cm step, of the brightest spot's: within 40 m of the stair,
-   * and beyond, where the lamps that make room for the other floor's are.
+   * The most the light may change in a 5 cm step: within 40 m of the stair, and beyond, where the
+   * lamps that make room for the other floor's are. Measured against the brightest spot of all
+   * (`FULL`), not the place's own light, so a dim place changes by more of its own than this says.
    */
   const MOST = { near: 0.025, far: 0.06 };
   const isNear = ({ x, z }: { x: number; z: number }) => Math.hypot(x + 27, z + 29) < 40;

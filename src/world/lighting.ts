@@ -123,8 +123,15 @@ function declaredStairLights(scene: THREE.Object3D): readonly StairLights[] {
 const STAIR_MAKES_ROOM_M = 13;
 const STAIR_DARK_M = 8;
 const STAIR_LIT_M = 3;
-/** Out of a full pool a light fades over this last share of the way to the first that finds no place. */
-const POOL_FADE_SHARE = 0.5;
+/**
+ * A light that must go fades over this last share of the way to the first that finds no place.
+ * On a floor it is narrow, or it would dim most of the lights in view for the sake of the few that
+ * go. On a stair it is wide, since there the two floors change places within a few steps. The one
+ * becomes the other over the last STAIR_EDGE_M before the stair: only there do lights dim that stay.
+ */
+const FLOOR_FADE_SHARE = 0.03;
+const STAIR_FADE_SHARE = 0.5;
+const STAIR_EDGE_M = 1.5;
 
 /** Metres from there to a stair, seen from above; 0 on it. */
 function metresFromStair({ flights }: StairSpec, { x, z }: Point): number {
@@ -227,10 +234,11 @@ export class LightPool implements FloorLights {
       room = Math.max(0, room - lights.length);
     }
     cuts.push({ end: ranked[room]?.far ?? Infinity, weight: 1 - done });
+    const fade = THREE.MathUtils.lerp(STAIR_FADE_SHARE, FLOOR_FADE_SHARE, ramp(near[0]?.away ?? 0, 0, STAIR_EDGE_M));
     return ranked.map(({ spec, share, far }) => ({
       spec,
       share: share * cuts.reduce((sum, { end, weight }) =>
-        sum + weight * (end === Infinity ? 1 : ramp(1 - far / end, 0, POOL_FADE_SHARE)), 0),
+        sum + weight * (end === Infinity ? 1 : ramp(1 - far / end, 0, fade)), 0),
     }));
   }
 
