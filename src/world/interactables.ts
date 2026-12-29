@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { XZ } from './crowd';
+import { floorsMeet, groundY, placeOfEye, storeyAtY } from './floors';
 import { OUTER_DOOR_LABELS, isOuterDoorId, type OuterDoorId } from './outerDoors';
 import { cabinetPromptSuffix } from './recordDisplay';
 import type { PlayerSeat, PlayerSeatId, SeatState } from './playerSeats';
@@ -617,6 +619,9 @@ function seatHit(seats: readonly PlayerSeat[], at: THREE.Vector3, context?: Inte
   return state === 'free' ? { id, prompt: '[E] Sit', actionable: true } : { id, prompt: 'Taken', actionable: false };
 }
 
+/** The middle of a body walking there. */
+const bodyMiddle = (p: XZ) => new THREE.Vector3(p.x, groundY(p) + .85, p.z);
+
 export class InteractableManager {
   private readonly raycaster = new THREE.Raycaster();
   private readonly objects = new Map<InteractableId, THREE.Object3D>();
@@ -717,17 +722,14 @@ export class InteractableManager {
     return !this.blocked(from, to, false);
   }
 
-  /** passDoor lets a planner treat doors it can open as passable. */
-  canWalk(from: { x: number; z: number }, to: { x: number; z: number },
-    passDoor?: (id: DoorInteractableId) => boolean): boolean {
-    return !this.blocked(new THREE.Vector3(from.x, .85, from.z),
-      new THREE.Vector3(to.x, .85, to.z), true, passDoor);
+  /** passDoor lets a planner treat doors it can open as passable. Nobody walks through a floor. */
+  canWalk(from: XZ, to: XZ, passDoor?: (id: DoorInteractableId) => boolean): boolean {
+    return floorsMeet(from, to) && !this.blocked(bodyMiddle(from), bodyMiddle(to), true, passDoor);
   }
 
   /** Door ids whose live (possibly swinging) leaf blocks a body walking from -> to. */
-  blockingDoors(from: { x: number; z: number }, to: { x: number; z: number }): DoorInteractableId[] {
-    const intersects = this.sweep(new THREE.Vector3(from.x, .85, from.z),
-      new THREE.Vector3(to.x, .85, to.z), true);
+  blockingDoors(from: XZ, to: XZ): DoorInteractableId[] {
+    const intersects = floorsMeet(from, to) ? this.sweep(bodyMiddle(from), bodyMiddle(to), true) : null;
     if (!intersects) return [];
     const ids: DoorInteractableId[] = [];
     for (const [id, object] of this.doorObjects) {
@@ -820,9 +822,11 @@ export class InteractableManager {
 
     // Nearest first. A wall or solid occluder blocks everything behind it; a
     // target beyond its own reach is ignored, so one further on with a longer
-    // reach (the wall job board) can still win.
+    // reach (the wall job board) can still win. Whatever is on another floor is behind this one's.
     let seat: InteractableHit | null = null;
+    const player = placeOfEye(camera.position);
     for (const hit of hits) {
+      if (!floorsMeet(player, { x: hit.point.x, z: hit.point.z, floor: storeyAtY(hit.point.y) })) return seat;
       const id = findInteractableId(hit.object);
       if (!id) {
         const seats = findSeats(hit.object);

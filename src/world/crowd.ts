@@ -3,7 +3,74 @@
  * crowd only adds an offset to each logical position, and a hold that pauses the route.
  */
 
-export type XZ = { x: number; z: number };
+/** 0 is the middle floor, -1 the basement. */
+export type FloorId = -1 | 0;
+/** What `floor` may be on a position: a `THREE.Vector3` passes for one too, and has a method by that name. */
+export type FloorMark = FloorId | (() => unknown);
+/** Seen from above. Without a floor it is on the middle one. */
+export type XZ = { x: number; z: number; floor?: FloorMark };
+/** A position made here: its floor is always plain. */
+export interface Place { x: number; z: number; floor?: FloorId }
+
+/**
+ * Positions and their floors. Every rule about two people, or a person and a thing, asks here
+ * before it compares x and z. `floors.ts` has the rest and hands these on; they live here because
+ * this file imports nothing.
+ */
+
+interface OnFloor { readonly floor?: FloorMark }
+
+/** The height of each floor's ground. */
+export const FLOOR_Y: Readonly<Record<FloorId, number>> = { [-1]: -4, 0: 0 };
+/** Above this somebody's feet are on the middle floor: halfway down the stairs. */
+const HALFWAY_Y = (FLOOR_Y[0] + FLOOR_Y[-1]) / 2;
+
+/** The floor of somebody whose feet are at this height. */
+export function floorAtY(y: number): FloorId {
+  return y < HALFWAY_Y ? -1 : 0;
+}
+
+/** Its floor. A bare vector's is the one its height is on, be it somebody's feet or eye; `placeOfEye` is exact on a stair. */
+export function floorOf(p: OnFloor): FloorId {
+  const { floor = 0 } = p;
+  return typeof floor === 'function' ? floorAtY((p as { y?: number }).y ?? 0) : floor;
+}
+
+export function sameFloor(a: OnFloor, b: OnFloor): boolean {
+  return floorOf(a) === floorOf(b);
+}
+
+/**
+ * Whether two people, or a person and a thing, can see, reach or get in the way of each other at
+ * all. Every such rule comes through here, `distanceOnFloor` included, so this is the one place for
+ * the stairs, where the two floors meet.
+ */
+export function floorsMeet(a: XZ, b: XZ): boolean {
+  return sameFloor(a, b);
+}
+
+/** Metres seen from above, whatever the floors: the length of a leg, or the least any walk can be. */
+export function flatDistance(a: XZ, b: XZ): number {
+  return Math.hypot(a.x - b.x, a.z - b.z);
+}
+
+/** Metres in a straight line seen from above; Infinity between floors that don't meet there. */
+export function distanceOnFloor(a: XZ, b: XZ): number {
+  return floorsMeet(a, b) ? flatDistance(a, b) : Infinity;
+}
+
+const place = (x: number, z: number, floor: FloorId): Place => (floor === 0 ? { x, z } : { x, z, floor });
+
+/** A copy of a position, its floor included; the middle one goes without saying. */
+export function placeOf(p: XZ): Place {
+  return place(p.x, p.z, floorOf(p));
+}
+
+/** The point that far from `p`, on its floor. */
+export function shifted(p: XZ, dx: number, dz: number): Place {
+  return place(p.x + dx, p.z + dz, floorOf(p));
+}
+
 export type CrowdKind = 'customer' | 'guard' | 'worker';
 
 export const CROWD_BODY_RADIUS_M = 0.3;
@@ -94,6 +161,7 @@ export interface CrowdBody {
   kind: CrowdKind;
   x: number;
   z: number;
+  floor?: FloorMark;
   heading: XZ | null;
   fixed: boolean;
   pursuing: boolean;
@@ -105,6 +173,7 @@ export interface Chokepoint {
   id: string;
   x: number;
   z: number;
+  floor?: FloorId;
 }
 
 const cellKey = (cx: number, cz: number): number => (cx + 32768) * 65536 + (cz + 32768);
@@ -117,6 +186,8 @@ export class CrowdGrid {
   private readonly next: number[] = [];
   /** Indices matching `out` during a query, to keep insertion order. */
   private readonly found: number[] = [];
+  /** Scratch: the point asked about. */
+  private readonly here: XZ = { x: 0, z: 0 };
 
   constructor(private readonly cellM: number = CROWD_CELL_M) {}
 
@@ -133,9 +204,12 @@ export class CrowdGrid {
     }
   }
 
-  /** The bodies within `radius` (inclusive), in insertion order. Overwrites and returns `out`. */
-  near(x: number, z: number, radius: number, out: CrowdBody[] = []): CrowdBody[] {
-    const { bodies, heads, next, found, cellM } = this;
+  /** The bodies within `radius` (inclusive) on that floor, in insertion order. Overwrites and returns `out`. */
+  near(x: number, z: number, radius: number, out: CrowdBody[] = [], floor?: FloorMark): CrowdBody[] {
+    const { bodies, heads, next, found, cellM, here } = this;
+    here.x = x;
+    here.z = z;
+    here.floor = floor;
     out.length = 0;
     found.length = 0;
     const x1 = Math.floor((x + radius) / cellM);
@@ -146,7 +220,7 @@ export class CrowdGrid {
           const b = bodies[i];
           const dx = b.x - x;
           const dz = b.z - z;
-          if (dx * dx + dz * dz > radius * radius) continue;
+          if (dx * dx + dz * dz > radius * radius || !floorsMeet(b, here)) continue;
           let at = found.length;
           for (; at > 0 && found[at - 1] > i; at--) {
             found[at] = found[at - 1];
@@ -288,6 +362,7 @@ export interface SteerInput {
   kind: CrowdKind;
   x: number;
   z: number;
+  floor?: FloorMark;
   target: XZ | null;
   fixed: boolean;
   pursuing: boolean;
@@ -298,13 +373,18 @@ export function walksIntoPlayer(player: XZ, a: XZ, b: XZ): boolean {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const length = Math.hypot(dx, dz);
-  if (length === 0) return false;
+  if (length === 0 || !(floorsMeet(player, a) || floorsMeet(player, b))) return false;
   const t = Math.min(1, ((player.x - a.x) * dx + (player.z - a.z) * dz) / (length * length));
   return t > 0 && Math.hypot(a.x + dx * t - player.x, a.z + dz * t - player.z) <= PLAYER_CLEARANCE_M;
 }
 
-export function displaced(s: SteerState, x: number, z: number): XZ {
+export function displaced(s: SteerState, x: number, z: number): { x: number; z: number } {
   return { x: x + s.ox, z: z + s.oz };
+}
+
+/** Where the agent's body stands, on its route's floor. */
+export function bodyAt(s: SteerState, route: XZ): Place {
+  return shifted(route, s.ox, s.oz);
 }
 
 /** Whether the agent pauses its route this frame. */
@@ -324,7 +404,7 @@ export function crowdHold(s: SteerState, input: SteerInput, ctx: CrowdContext, d
 function playerAhead(s: SteerState, input: SteerInput, ctx: CrowdContext): boolean {
   const { player } = ctx;
   const { target } = input;
-  if (!player || !target || input.pursuing || ctx.ghosts.has(input.id)) return false;
+  if (!player || !target || input.pursuing || ctx.ghosts.has(input.id) || !floorsMeet(player, input)) return false;
   const px = player.x - input.x - s.ox;
   const pz = player.z - input.z - s.oz;
   const d = Math.hypot(px, pz);
@@ -434,6 +514,7 @@ function wantLaneAndSeparation(s: SteerState, input: SteerInput, ctx: CrowdConte
     let taper = Math.min(1, dTo / LANE_TAPER_M, Math.hypot(x - s.legFrom.x, z - s.legFrom.z) / LANE_TAPER_M);
     for (let i = 0; i < ctx.chokepoints.length; i++) {
       const c = ctx.chokepoints[i];
+      if (!floorsMeet(c, input)) continue;
       taper = Math.min(taper, (Math.hypot(x - c.x, z - c.z) - CHOKE_RADIUS_M) / LANE_TAPER_M);
     }
     const lane = LANE_OFFSET_M * Math.max(0, taper);
@@ -442,7 +523,7 @@ function wantLaneAndSeparation(s: SteerState, input: SteerInput, ctx: CrowdConte
   }
 
   const reach = SEPARATION_RADIUS_M + SETTLE_MARGIN_M;
-  ctx.grid.near(x + s.ox, z + s.oz, reach, neighbours);
+  ctx.grid.near(x + s.ox, z + s.oz, reach, neighbours, input.floor);
   // Neighbours stand where they were when the grid was built, before this frame's walk, so
   // measure from where this body was then: otherwise a leader sees its follower a step too far off.
   let bx = x;
@@ -460,7 +541,8 @@ function wantLaneAndSeparation(s: SteerState, input: SteerInput, ctx: CrowdConte
     keepClear(s, bx, bz, n.x, n.z, input.id < n.id, !n.fixed);
   }
   const { player } = ctx;
-  if (player && !ctx.ghosts.has(input.id) && Math.hypot(bx + s.ox - player.x, bz + s.oz - player.z) <= reach) {
+  if (player && !ctx.ghosts.has(input.id) && floorsMeet(player, input) &&
+    Math.hypot(bx + s.ox - player.x, bz + s.oz - player.z) <= reach) {
     keepClear(s, bx, bz, player.x, player.z, true, false);
   }
 
@@ -582,7 +664,7 @@ export class TurnTaking {
   private track(turn: Turn, b: CrowdBody, dt: number): void {
     const dx = turn.point.x - b.x;
     const dz = turn.point.z - b.z;
-    const d2 = dx * dx + dz * dz;
+    const d2 = floorsMeet(turn.point, b) ? dx * dx + dz * dz : Infinity;
     const moving = !b.fixed && b.heading !== null;
     const headingIn = moving && b.heading!.x * dx + b.heading!.z * dz > 0;
     const inside = moving && d2 <= CHOKE_RADIUS_M * CHOKE_RADIUS_M;
@@ -685,7 +767,7 @@ export class PlayerBlockTracker {
       this.ghostAge.set(id, age);
       let b: CrowdBody | null = null;
       for (let i = 0; i < bodies.length && !b; i++) if (bodies[i].id === id) b = bodies[i];
-      const clear = b && Math.hypot(b.x - player.x, b.z - player.z) >= GHOST_RELEASE_M - EPS;
+      const clear = b && distanceOnFloor(b, player) >= GHOST_RELEASE_M - EPS;
       if (b && !(clear && age >= GHOST_MIN_SECONDS - EPS)) continue;
       this.ghosts.delete(id);
       this.ghostAge.delete(id);
@@ -703,7 +785,7 @@ export class PlayerBlockTracker {
       const b = bodies[i];
       const dx = b.x - player.x;
       const dz = b.z - player.z;
-      const d = Math.hypot(dx, dz);
+      const d = distanceOnFloor(b, player);
       if (d > BLOCK_CONTACT_M || this.ghosts.has(b.id)) continue;
       if (dx * desired.x + dz * desired.z >= BLOCK_AHEAD_DOT * d * wanted) this.blockers.push(b);
     }
@@ -726,7 +808,7 @@ export function pursuitStepAsides(bodies: readonly CrowdBody[]): Map<string, XZ>
     if (guard.kind !== 'guard' || !guard.pursuing || !guard.heading) continue;
     const { x: hx, z: hz } = guard.heading;
     for (const b of bodies) {
-      if (b.kind !== 'customer' || b.fixed || asides.has(b.id)) continue;
+      if (b.kind !== 'customer' || b.fixed || asides.has(b.id) || !floorsMeet(b, guard)) continue;
       const dx = b.x - guard.x;
       const dz = b.z - guard.z;
       const ahead = dx * hx + dz * hz;
@@ -743,21 +825,20 @@ export function findOnePersonGaps(
   edges: readonly (readonly [XZ, XZ])[], floor: StaticObstacleGrid, doorways: readonly XZ[],
 ): Chokepoint[] {
   const gaps: Chokepoint[] = [];
-  const add = (x: number, z: number): void => {
-    if (gaps.some((g) => Math.hypot(g.x - x, g.z - z) <= GAP_MERGE_M)) return;
-    gaps.push({ id: `gap_${gaps.length}`, x, z });
+  const add = (p: Place): void => {
+    if (gaps.some((g) => distanceOnFloor(g, p) <= GAP_MERGE_M)) return;
+    gaps.push({ id: `gap_${gaps.length}`, ...p });
   };
   for (const [a, b] of edges) {
-    const len = Math.hypot(b.x - a.x, b.z - a.z);
-    if (len < EPS) continue;
+    const len = flatDistance(a, b);
+    if (len < EPS || !sameFloor(a, b)) continue; // a stair is made wide enough
     const hx = (b.x - a.x) / len;
     const hz = (b.z - a.z) / len;
     const steps = Math.ceil(len / GAP_SAMPLE_M);
     const narrowAt = (t: number): boolean => {
-      const x = a.x + hx * t;
-      const z = a.z + hz * t;
-      if (doorways.some((d) => Math.hypot(d.x - x, d.z - z) <= GAP_DOOR_SKIP_M)) return false;
-      return floor.clearWidth(x, z, -hz, hx, ONE_PERSON_GAP_M) < ONE_PERSON_GAP_M;
+      const at = shifted(a, hx * t, hz * t);
+      if (doorways.some((d) => distanceOnFloor(d, at) <= GAP_DOOR_SKIP_M)) return false;
+      return floor.clearWidth(at.x, at.z, -hz, hx, ONE_PERSON_GAP_M) < ONE_PERSON_GAP_M;
     };
     let first = -1;
     for (let i = 0; i <= steps + 1; i++) {
@@ -772,7 +853,7 @@ export function findOnePersonGaps(
       const count = Math.max(1, Math.floor(length / GAP_MERGE_M));
       for (let k = 0; k < count; k++) {
         const t = from + ((k + 0.5) / count) * length;
-        add(a.x + hx * t, a.z + hz * t);
+        add(shifted(a, hx * t, hz * t));
       }
       first = -1;
     }

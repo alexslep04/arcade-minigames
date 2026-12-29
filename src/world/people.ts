@@ -12,6 +12,7 @@ import {
   type StaticObstacleGrid,
   type XZ,
 } from './crowd';
+import { distanceOnFloor, flatDistance, floorsMeet } from './floors';
 import { PLAYER_RADIUS_M, type AgentBody, type PhysicsWorld } from './physics';
 
 /** One person's capsule. */
@@ -109,7 +110,7 @@ export class People {
    * Moves the capsules to the bodies. Those in `nonSolid` never stop the player. A body
    * that is new, was off, or snapped to a new place stays off until it is GHOST_RELEASE_M
    * from the player. So does one that overlaps the player: the controller would hold them
-   * inside it, or up on its head.
+   * inside it, or up on its head. And so does everybody on another floor.
    */
   syncBodies(bodies: readonly CrowdBody[], player: XZ, nonSolid: ReadonlySet<string>): void {
     this.syncs++;
@@ -120,9 +121,9 @@ export class People {
         agent = { body: this.physics.addAgentBody(), x: b.x, z: b.z, solid: false, seen: 0 };
         this.agents.set(b.id, agent);
       }
-      const gap = Math.hypot(b.x - player.x, b.z - player.z);
-      const staysSolid = agent.solid && gap >= OVERLAP_M && Math.hypot(b.x - agent.x, b.z - agent.z) <= walk;
-      agent.solid = !this.ghosts.has(b.id) && !nonSolid.has(b.id) && (staysSolid || gap >= GHOST_RELEASE_M - EPS);
+      const gap = distanceOnFloor(b, player);
+      const staysSolid = agent.solid && gap >= OVERLAP_M && flatDistance(b, agent) <= walk;
+      agent.solid = !this.ghosts.has(b.id) && !nonSolid.has(b.id) && floorsMeet(b, player) && (staysSolid || gap >= GHOST_RELEASE_M - EPS);
       agent.seen = this.syncs;
       agent.x = b.x;
       agent.z = b.z;

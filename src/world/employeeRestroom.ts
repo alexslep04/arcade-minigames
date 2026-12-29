@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { AssetRegistry } from './assets';
+import type { XZ } from './crowd';
 import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
+import { inRect } from './floors';
 import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { hangPanelClearOf } from './lighting';
@@ -31,9 +33,8 @@ export const EMPLOYEE_STALL = { anchorX: -13.65, anchorZ: -31.88, rotY: -Math.PI
 const SINK = { x: -12.425, z: -30.05, w: 0.6, h: 0.86, d: 0.45 } as const;
 const MIRROR_Y = 1.6;
 
-export function isInEmployeeRestroom(p: { x: number; z: number }): boolean {
-  const { minX, maxX, minZ, maxZ } = EMPLOYEE_RESTROOM_BOUNDS;
-  return p.x >= minX && p.x <= maxX && p.z >= minZ && p.z <= maxZ;
+export function isInEmployeeRestroom(p: XZ): boolean {
+  return inRect(p, EMPLOYEE_RESTROOM_BOUNDS);
 }
 
 /** A world point in the stall's frame: `along` toward its door, `across` from its centre line. */

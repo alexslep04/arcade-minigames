@@ -10,7 +10,9 @@ import { isPowerOut } from './sim/power';
 import type { Action, GameState } from './sim/types';
 import type { XZ } from './world/crowd';
 import type { SecurityDesk, SecurityGuardManager } from './world/securityGuards';
-import { ELECTRICAL_CAMERA_PANEL, ELECTRICAL_MAIN_PANEL, WING_ROOMS_MID_Z } from './world/staffWingLayout';
+import {
+  ELECTRICAL_CAMERA_PANEL, ELECTRICAL_MAIN_PANEL, WING_ROOMS_MID_Z, type ElectricalPanelSpot,
+} from './world/staffWingLayout';
 import type { PriorityRepair } from './world/workerBrain';
 import type { WorkerManager } from './world/workers';
 
@@ -19,8 +21,8 @@ export const CAMERA_REPAIR_ID = 'cameras';
 /** Where a guard goes to look for whoever did it. */
 export const ELECTRICAL_SEARCH_SPOT: Readonly<XZ> = { x: -28.5, z: WING_ROOMS_MID_Z };
 
-const repairOf = (id: string, { x, z, stand }: typeof ELECTRICAL_MAIN_PANEL, onDone: () => void): PriorityRepair =>
-  ({ id, spot: { ...stand }, at: { x, z }, seconds: OUTAGE_REPAIR_SECONDS, onDone });
+const repairOf = (id: string, { x, z, floor, stand }: ElectricalPanelSpot, onDone: () => void): PriorityRepair =>
+  ({ id, spot: { ...stand, floor }, at: { x, z, floor }, seconds: OUTAGE_REPAIR_SECONDS, onDone });
 export const powerRepair = (onDone: () => void) => repairOf(POWER_REPAIR_ID, ELECTRICAL_MAIN_PANEL, onDone);
 export const cameraRepair = (onDone: () => void) => repairOf(CAMERA_REPAIR_ID, ELECTRICAL_CAMERA_PANEL, onDone);
 

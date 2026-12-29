@@ -2,6 +2,7 @@ import { RESTROOM_AREAS } from './areas';
 import type { Chokepoint, XZ } from './crowd';
 import { EMPLOYEE_RESTROOM_BOUNDS, employeeStallPoint } from './employeeRestroom';
 import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
+import { distanceOnFloor, inRect, placeOf, type FloorRect, type Place } from './floors';
 import type { DoorInteractableId } from './interactables';
 import { MAINTENANCE_DOOR_ID, MAINTENANCE_ROOM_BOUNDS } from './maintenanceCloset';
 import { NORTH_WALL_BACK_Z, WALL_T, type NorthAnnexBounds } from './northAnnex';
@@ -51,13 +52,13 @@ export type AreaId = 'west_restroom' | 'south_restroom' | 'casino_restroom' | 'm
   'vault_lobby' | 'vault';
 export type AreaKind = 'restroom' | 'staff_room' | 'locked_room';
 
-export interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
+export type Rect = FloorRect;
 
 export interface DoorSpec {
   id: DoorInteractableId;
   access: DoorAccess;
   /** The middle of the doorway. */
-  doorway: XZ;
+  doorway: Place;
   /** The area behind the door; null for a stall. */
   area: AreaId | null;
   /** The area it opens from, if not the open floor. */
@@ -69,7 +70,7 @@ export interface DoorSpec {
 }
 
 /** Where a searching guard stands to look all round him, and which way he turns first: `yaw` is atan2(dx, dz). */
-export interface SearchPoint { x: number; z: number; yaw: number }
+export interface SearchPoint extends XZ { yaw: number }
 
 export interface AreaSpec {
   id: AreaId;
@@ -102,14 +103,14 @@ export interface SearchArea {
 const doorCentreX = (room: NorthAnnexBounds) => (room.doorXMin + room.doorXMax) / 2;
 
 /** Middle of a doorway through the 0.5 m North wall. */
-const northDoorway = (room: NorthAnnexBounds): XZ =>
+const northDoorway = (room: NorthAnnexBounds): Place =>
   ({ x: doorCentreX(room), z: (room.maxZ + NORTH_WALL_BACK_Z) / 2 });
 
 /** The lobby in front of a North wall staff room's door. */
 const lobbyWaitPoint = (room: NorthAnnexBounds): XZ => ({ x: doorCentreX(room), z: room.maxZ + 1.8 });
 
 /** Middle of a room's doorway off the staff wing's corridor. */
-const wingDoorway = (id: DoorInteractableId): XZ => ({
+const wingDoorway = (id: DoorInteractableId): Place => ({
   x: WING_ROOM_DOORS.find((door) => door.id === id)!.centreX,
   z: (WING_CORRIDOR_WALL.minZ + WING_CORRIDOR_WALL.maxZ) / 2,
 });
@@ -158,7 +159,7 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
     autoCloseSeconds: LOCKED_DOOR_CLOSE_SECONDS,
   },
   {
-    id: 'vault_lobby_door', access: 'keycard', doorway: { ...VAULT_LOBBY_DOORWAY }, area: 'vault_lobby',
+    id: 'vault_lobby_door', access: 'keycard', doorway: placeOf(VAULT_LOBBY_DOORWAY), area: 'vault_lobby',
     autoCloseSeconds: LOCKED_DOOR_CLOSE_SECONDS,
   },
   {
@@ -321,8 +322,6 @@ export function areaDoorways({ id }: Pick<AreaSpec, 'id'>): XZ[] {
   return DOOR_SPECS.filter((door) => door.area === id).map((door) => door.doorway);
 }
 
-const inRect = ({ x, z }: XZ, r: Rect) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
-
 /** The area containing the point, or null out on the floor. */
 export function areaAt(p: XZ): AreaSpec | null {
   return AREA_SPECS.find((area) => area.bounds.some((r) => inRect(p, r))) ?? null;
@@ -339,7 +338,7 @@ export function isInStaffArea(p: XZ): boolean {
  */
 export function isLockedRoomNode(p: XZ): boolean {
   return areaAt(p)?.kind === 'locked_room' ||
-    [SECURITY_DOOR_FRONT, VAULT_LOBBY_FRONT].some((front) => Math.hypot(p.x - front.x, p.z - front.z) < 1e-6);
+    [SECURITY_DOOR_FRONT, VAULT_LOBBY_FRONT].some((front) => distanceOnFloor(p, front) < 1e-6);
 }
 
 /** The doorways people take in turn: every door but the stalls'. */

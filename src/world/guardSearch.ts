@@ -1,5 +1,6 @@
 import type { XZ } from './crowd';
 import type { SearchArea } from './doorRegistry';
+import { distanceOnFloor, inRect, placeOf, sameFloor, shifted } from './floors';
 
 /**
  * Where a guard looks for a wanted player he has lost, and how often a camera
@@ -55,7 +56,7 @@ export function headingFromTrail(trail: readonly Sighting[]): XZ | null {
   return moved < HEADING_MIN_MOVE_M - EPS ? null : { x: dx / moved, z: dz / moved };
 }
 
-const ahead = (from: XZ, heading: XZ, d: number): XZ => ({ x: from.x + heading.x * d, z: from.z + heading.z * d });
+const ahead = (from: XZ, heading: XZ, d: number): XZ => shifted(from, heading.x * d, heading.z * d);
 
 /** Up to 2 m past the sighting along the heading, as far as `canWalk` allows. */
 export function projectLastKnown(seen: XZ, heading: XZ | null, canWalk: (a: XZ, b: XZ) => boolean): XZ {
@@ -65,17 +66,16 @@ export function projectLastKnown(seen: XZ, heading: XZ | null, canWalk: (a: XZ, 
       if (canWalk(seen, goal)) return goal;
     }
   }
-  return { x: seen.x, z: seen.z };
+  return placeOf(seen);
 }
 
-export const isInside = ({ x, z }: XZ, { bounds }: SearchArea) =>
-  bounds.some((r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ);
+export const isInside = (p: XZ, { bounds }: SearchArea) => bounds.some((r) => inRect(p, r));
 
 function goesThrough(seen: XZ, heading: XZ, area: SearchArea): boolean {
   return area.doorways.some((door) => {
     const dx = door.x - seen.x;
     const dz = door.z - seen.z;
-    const dist = Math.hypot(dx, dz);
+    const dist = distanceOnFloor(door, seen);
     if (dist > (area.followRadiusM ?? FOLLOW_DOOR_RADIUS_M)) return false;
     // How near the heading passes to the doorway's middle; behind him, he is only getting farther.
     const forward = dx * heading.x + dz * heading.z;
@@ -84,13 +84,13 @@ function goesThrough(seen: XZ, heading: XZ, area: SearchArea): boolean {
   });
 }
 
-/** How far outside the area the point is; 0 inside. */
-const outsideBy = ({ x, z }: XZ, { bounds }: SearchArea): number =>
-  Math.min(...bounds.map((r) => Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minZ - z, 0, z - r.maxZ))));
+/** How far outside the area the point is; 0 inside, and Infinity on another floor. */
+const outsideBy = ({ x, z, floor }: XZ, { bounds }: SearchArea): number =>
+  Math.min(Infinity, ...bounds.filter((r) => sameFloor({ floor }, r)).map((r) => Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minZ - z, 0, z - r.maxZ))));
 
 /** In the area's doorway, which is in no area itself, and not on the way out. */
 const isInDoorway = (seen: XZ, heading: XZ, area: SearchArea) =>
-  area.doorways.some((door) => Math.hypot(door.x - seen.x, door.z - seen.z) <= IN_DOORWAY_M) &&
+  area.doorways.some((door) => distanceOnFloor(door, seen) <= IN_DOORWAY_M) &&
   outsideBy(ahead(seen, heading, 1), area) <= outsideBy(seen, area) + EPS;
 
 /**

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { jukeboxVolume } from '../audio/sfx';
+import type { XZ } from './crowd';
+import { distanceOnFloor } from './floors';
 import type { InteractableManager } from './interactables';
 import { JUKEBOX_SPOT } from './jobSpots';
 import { keepLit } from './lighting';
@@ -14,7 +16,7 @@ import { addFittedColliders } from './tokenTapLounge';
 export type JukeboxId = 'jukebox' | `jukebox_${'arcade' | 'west_wing' | 'south_lounge' | 'casino' | 'break_room'}`;
 
 /** The middle of its footprint; yaw 0 faces +Z, π/2 faces +X. */
-export interface JukeboxSpot { id: JukeboxId; x: number; z: number; yaw: number }
+export interface JukeboxSpot extends XZ { id: JukeboxId; yaw: number }
 
 /** Each has its back to a wall, a centimetre or two off it or off the rail along it. */
 export const JUKEBOX_SPOTS: readonly JukeboxSpot[] = [
@@ -35,11 +37,11 @@ export function isJukeboxId(id: string): id is JukeboxId {
   return JUKEBOX_SPOTS.some((spot) => spot.id === id);
 }
 
-/** 0..1: the loudest working jukebox at this point. */
-export function jukeboxesVolumeAt(at: { x: number; z: number }, brokenIds: ReadonlySet<JukeboxId>): number {
+/** 0..1: the loudest working jukebox at this point. None is heard through a floor. */
+export function jukeboxesVolumeAt(at: XZ, brokenIds: ReadonlySet<JukeboxId>): number {
   let loudest = 0;
-  for (const { id, x, z } of JUKEBOX_SPOTS) {
-    if (!brokenIds.has(id)) loudest = Math.max(loudest, jukeboxVolume(Math.hypot(at.x - x, at.z - z)));
+  for (const spot of JUKEBOX_SPOTS) {
+    if (!brokenIds.has(spot.id)) loudest = Math.max(loudest, jukeboxVolume(distanceOnFloor(at, spot)));
   }
   return loudest;
 }

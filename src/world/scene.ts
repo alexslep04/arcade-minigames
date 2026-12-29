@@ -68,6 +68,7 @@ import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
 import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, type DoorUser } from './doorRegistry';
+import { EYE_HEIGHT_M, distanceOnFloor, floorsMeet, inRect, placeOf, placeOfFeet, sameFloor, shifted } from './floors';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import type { RestroomZone, WaypointNode } from './npcs';
 import {
@@ -300,9 +301,9 @@ export function createGuardNavigationGraph(): WaypointNode[] {
     const taken = customer.map((_, i) => i).filter(i => !customer[i].stallId && take(customer[i]));
     taken.forEach((i, k) => remap.set(i, from + k));
     for (const i of taken) {
-      const { x, z, zone, neighbors } = customer[i];
+      const { zone, neighbors } = customer[i];
       const own = remap.get(i)!;
-      nodes.push({ x, z, neighbors: neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!), ...(zone ? { zone } : {}) });
+      nodes.push({ ...placeOf(customer[i]), neighbors: neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!), ...(zone ? { zone } : {}) });
       for (const j of nodes[own].neighbors) if (j < from) nodes[j].neighbors.push(own);
     }
   };
@@ -328,7 +329,7 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   // joined to lobby nodes 2 and 4, then just inside, then the desk seat.
   const front = nodes.push({ ...SECURITY_DOOR_FRONT, neighbors: [2, 4] }) - 1;
   const inside = nodes.push({ ...SECURITY_DOOR_INSIDE, neighbors: [front] }) - 1;
-  const desk = nodes.push({ x: SECURITY_DESK_SEAT.x, z: SECURITY_DESK_SEAT.z, neighbors: [inside] }) - 1;
+  const desk = nodes.push({ ...placeOf(SECURITY_DESK_SEAT), neighbors: [inside] }) - 1;
   nodes[front].neighbors.push(inside);
   nodes[inside].neighbors.push(desk);
   for (const lobby of [2, 4]) nodes[lobby].neighbors.push(front);
@@ -340,7 +341,7 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   copyNodes(inCasinoAnnex);
   // V4E staff wing (63-69), joined to the north-west aisle.
   const wing = nodes.length;
-  nodes.push(...WING_GUARD_NODES.map(({ x, z }) => ({ x, z, neighbors: [] })));
+  nodes.push(...WING_GUARD_NODES.map((at) => ({ ...placeOf(at), neighbors: [] })));
   for (const [a, b] of [[16, wing], ...WING_GUARD_EDGES.map(([i, j]) => [wing + i, wing + j])]) {
     nodes[a].neighbors.push(b);
     nodes[b].neighbors.push(a);
@@ -348,9 +349,9 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   // V5D the vault (70-72), off the casino's east aisle (30): before its lobby's door, in the lobby
   // and in the vault. The first keeps the aisle's node out of the staff areas, where no guard starts.
   let last = 30;
-  for (const { x, z } of [VAULT_LOBBY_FRONT, VAULT_LOBBY_SEARCH_POINTS[0], VAULT_SEARCH_POINT]) {
+  for (const at of [VAULT_LOBBY_FRONT, VAULT_LOBBY_SEARCH_POINTS[0], VAULT_SEARCH_POINT]) {
     nodes[last].neighbors.push(nodes.length);
-    last = nodes.push({ x, z, neighbors: [last] }) - 1;
+    last = nodes.push({ ...placeOf(at), neighbors: [last] }) - 1;
   }
   return nodes;
 }
@@ -359,7 +360,7 @@ export function createGuardNavigationGraph(): WaypointNode[] {
  * Waypoints of the workers alone, each joined to one guard node: a guard node
  * here would shift where guards start.
  */
-const WORKER_WAYPOINTS: readonly { x: number; z: number; guardNode: number }[] = [
+const WORKER_WAYPOINTS: readonly (XZ & { guardNode: number })[] = [
   // Round the end of the open maintenance door's leaf, which stands between node 50 and the disposal.
   { x: -6.6, z: -25.45, guardNode: 50 },
   // Behind the east hall pillar, beside the trash bin no guard node reaches.
@@ -375,17 +376,17 @@ export function createWorkerNavigationGraph(): WaypointNode[] {
   const guard = createGuardNavigationGraph();
   const remap = new Map<number, number>();
   guard.forEach((node, i) => {
-    const toVault = node.x === VAULT_LOBBY_FRONT.x && node.z === VAULT_LOBBY_FRONT.z;
+    const toVault = node.x === VAULT_LOBBY_FRONT.x && node.z === VAULT_LOBBY_FRONT.z && sameFloor(node, VAULT_LOBBY_FRONT);
     if (areaAt(node)?.workers !== false && !toVault) remap.set(i, remap.size);
   });
   const nodes: WaypointNode[] = guard.filter((_, i) => remap.has(i)).map(node => ({
     ...node,
     neighbors: node.neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!),
   }));
-  for (const { x, z, guardNode } of WORKER_WAYPOINTS) {
-    const from = remap.get(guardNode)!;
+  for (const at of WORKER_WAYPOINTS) {
+    const from = remap.get(at.guardNode)!;
     nodes[from].neighbors.push(nodes.length);
-    nodes.push({ x, z, neighbors: [from] });
+    nodes.push({ ...placeOf(at), neighbors: [from] });
   }
   return nodes;
 }
@@ -396,7 +397,7 @@ const BIN_SIDES = [[0, 1], [0, -1], [1, 0], [-1, 0]] as const;
 
 /** Where a worker stands at `spot` to use what is at `thing`. */
 const facing = (spot: XZ, thing: XZ): WorkerSite =>
-  ({ x: spot.x, z: spot.z, yaw: Math.atan2(thing.x - spot.x, thing.z - spot.z) });
+  ({ ...placeOf(spot), yaw: Math.atan2(thing.x - spot.x, thing.z - spot.z) });
 
 /** Guards may open any door except a stall door. */
 export function isGuardOpenableDoor(id: DoorInteractableId): boolean {
@@ -553,12 +554,10 @@ export type { RestroomZone };
 export type PlayerRestroomZone = RestroomZone | 'employee_restroom';
 
 /** The restroom containing the point (stalls included), else null. */
-export function getPlayerRestroom(pos: { x: number; z: number }): PlayerRestroomZone | null {
-  const inside = (b: { minX: number; maxX: number; minZ: number; maxZ: number }) =>
-    pos.x >= b.minX && pos.x <= b.maxX && pos.z >= b.minZ && pos.z <= b.maxZ;
-  if (inside(RESTROOM_ANNEX_BOUNDS)) return 'west_restroom';
-  if (inside(SOUTH_RESTROOM_ANNEX_BOUNDS)) return 'south_restroom';
-  if (inside(CASINO_RESTROOM_BOUNDS)) return 'casino_restroom';
+export function getPlayerRestroom(pos: XZ): PlayerRestroomZone | null {
+  if (inRect(pos, RESTROOM_ANNEX_BOUNDS)) return 'west_restroom';
+  if (inRect(pos, SOUTH_RESTROOM_ANNEX_BOUNDS)) return 'south_restroom';
+  if (inRect(pos, CASINO_RESTROOM_BOUNDS)) return 'casino_restroom';
   if (isInEmployeeRestroom(pos)) return 'employee_restroom';
   return null;
 }
@@ -620,7 +619,6 @@ export const ROOM_WIDTH = 62;
 export const ROOM_DEPTH = 46;
 export const ROOM_HEIGHT = 5.0;
 
-const EYE_HEIGHT = 1.65;
 const MOVE_SPEED = 4.8;
 const SPRINT_SPEED = 7.6;
 /** A shorter step is the controller settling against a wall, not a move. */
@@ -891,10 +889,15 @@ interface InteractiveDoorEntry {
 }
 
 /** The player, a guard or a worker here keeps an open outer door from closing. */
-function isInOuterDoorSwing(entry: InteractiveDoorEntry, point: { x: number; z: number }): boolean {
+function isInOuterDoorSwing(entry: InteractiveDoorEntry, point: XZ): boolean {
   const center = doorSpec(entry.id)?.doorway;
-  return (!!center && Math.hypot(point.x - center.x, point.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M) ||
-    (entry.inSweep?.(point) ?? false);
+  return (!!center && distanceOnFloor(point, center) <= OUTER_DOOR_PLAYER_CLEAR_M) || isInDoorSweep(entry, point);
+}
+
+/** In the way of the leaf itself. The leaf's own check sees the floor from above, whichever floor it is. */
+function isInDoorSweep({ id, inSweep }: InteractiveDoorEntry, point: XZ): boolean {
+  const doorway = doorSpec(id)?.doorway;
+  return !!inSweep && !!doorway && floorsMeet(point, doorway) && inSweep(point);
 }
 
 function registerHingedDoor(doors: Map<DoorInteractableId, InteractiveDoorEntry>, door: HingedDoor): void {
@@ -3730,7 +3733,7 @@ export class ArcadeWorld {
     if (!this.cameraOverride) {
       this.camera.position.set(
         position.x,
-        position.y + EYE_HEIGHT,
+        position.y + EYE_HEIGHT_M,
         position.z,
       );
       this.applyCameraOrientation();
@@ -3769,7 +3772,7 @@ export class ArcadeWorld {
       this.keys.clear();
     } else {
       const pos = this.physics.getPlayerPosition();
-      this.camera.position.set(pos.x, pos.y + EYE_HEIGHT, pos.z);
+      this.camera.position.set(pos.x, pos.y + EYE_HEIGHT_M, pos.z);
       this.applyCameraOrientation();
     }
   }
@@ -3856,10 +3859,10 @@ export class ArcadeWorld {
       cabinets,
       bins: this.workerBinStands ??= this.findWorkerBinStands(),
       vending: VENDING_MACHINES.map((machine) => facing(machine.stand, machine)),
-      spills: SPILL_SPOTS.map(({ x, z }) => ({ x, z, yaw: 0 })),
+      spills: SPILL_SPOTS.map((spot) => ({ ...placeOf(spot), yaw: 0 })),
       fridge: facing(MAINTENANCE_FRIDGE.stand, MAINTENANCE_FRIDGE),
       disposal: facing(MAINTENANCE_DISPOSAL.stand, MAINTENANCE_DISPOSAL),
-      restSeats: MAINTENANCE_REST_SPOTS.map(({ x, z, yaw, approach }) => ({ seat: { x, z, yaw }, approach: { ...approach } })),
+      restSeats: MAINTENANCE_REST_SPOTS.map(({ yaw, approach, ...seat }) => ({ seat: { ...placeOf(seat), yaw }, approach: { ...approach } })),
     };
   }
 
@@ -3869,7 +3872,7 @@ export class ArcadeWorld {
     const graph = createWorkerNavigationGraph();
     const opens = (id: DoorInteractableId) => mayOpen('worker', doorSpec(id)?.access ?? 'stall');
     return TRASH_BINS.map((bin, i) => {
-      const stand = BIN_SIDES.map(([dx, dz]) => ({ x: bin.x + dx * BIN_STAND_M, z: bin.z + dz * BIN_STAND_M }))
+      const stand = BIN_SIDES.map(([dx, dz]) => shifted(bin, dx * BIN_STAND_M, dz * BIN_STAND_M))
         .find((p) => !floor.blockedDisc(p.x, p.z, CROWD_BODY_RADIUS_M) &&
           graph.some((node) => this.interactables.canWalk(node, p, opens)));
       if (!stand) throw new Error(`No room for a worker at trash bin ${i}`);
@@ -3951,7 +3954,7 @@ export class ArcadeWorld {
       entry.isOpen = resolveOuterDoorOpen({
         playerOpen: entry.playerOpen,
         npcNear: entry.npcNear,
-        playerInSwing: isInOuterDoorSwing(entry, this.physics.getPlayerPosition()),
+        playerInSwing: isInOuterDoorSwing(entry, placeOfFeet(this.physics.getPlayerPosition())),
         guardInSwing: entry.guardInSwing,
         guardOpened: entry.guardOpened,
         currentlyOpen: entry.isOpen,
@@ -4037,7 +4040,7 @@ export class ArcadeWorld {
    * keeps an outer door from closing (near its doorway or in a staff door's
    * swing), or right in front of a stall door.
    */
-  isInDoorway(point: { x: number; z: number }): boolean {
+  isInDoorway(point: XZ): boolean {
     for (const entry of this.doors.values()) {
       if (entry.outer && isInOuterDoorSwing(entry, point)) return true;
     }
@@ -4045,7 +4048,7 @@ export class ArcadeWorld {
       ...ALL_STALL_DOOR_IDS.map((id) => this.getStallDoorCenter(id)),
       employeeStallPoint(STALL_LOCAL.doorZ),
     ];
-    return stallDoors.some(({ x, z }) => Math.hypot(point.x - x, point.z - z) <= STALL_DOOR_PLAYER_CLEAR_M);
+    return stallDoors.some((door) => distanceOnFloor(point, door) <= STALL_DOOR_PLAYER_CLEAR_M);
   }
 
   /** The staff wing's lights and, in the same order, the ceiling panels that glow with them. */
@@ -4096,9 +4099,9 @@ export class ArcadeWorld {
    * inside and clear of it, it shuts behind him at once.
    */
   updateOuterDoorTraffic(
-    agents: readonly { x: number; z: number }[],
-    player: { x: number; z: number },
-    staff: readonly { x: number; z: number }[] = [],
+    agents: readonly XZ[],
+    player: XZ,
+    staff: readonly XZ[] = [],
     dt = 0,
     playerDoors: ReadonlySet<KeycardDoorId> = new Set(),
   ): void {
@@ -4107,14 +4110,13 @@ export class ArcadeWorld {
       if (access === 'stall') continue;
       const entry = this.doors.get(id);
       if (!entry) continue;
-      const near = (p: { x: number; z: number }) =>
-        Math.hypot(p.x - doorway.x, p.z - doorway.z) <= OUTER_DOOR_NPC_RADIUS_M;
+      const near = (p: XZ) => distanceOnFloor(p, doorway) <= OUTER_DOOR_NPC_RADIUS_M;
       entry.npcNear = mayOpen('customer', access) && agents.some(near);
       entry.guardInSwing = staff.some(p => isInOuterDoorSwing(entry, p));
       if (entry.guardOpened && !staff.some(near)) entry.guardOpened = false;
       const playerInSwing = access !== 'code' && (!isKeycardDoorId(id) || playerDoors.has(id))
         ? isInOuterDoorSwing(entry, player)
-        : entry.inSweep?.(player) ?? false;
+        : isInDoorSweep(entry, player);
       if (autoCloseSeconds !== undefined) {
         if (!entry.isOpen || playerInSwing || entry.guardInSwing) {
           entry.clearSeconds = 0;
@@ -4143,11 +4145,11 @@ export class ArcadeWorld {
     }
   }
 
-  getPlayerRestroom(pos: { x: number; z: number }): PlayerRestroomZone | null {
+  getPlayerRestroom(pos: XZ): PlayerRestroomZone | null {
     return getPlayerRestroom(pos);
   }
 
-  getPlayerStallState(pos: { x: number; z: number }): PlayerStallState {
+  getPlayerStallState(pos: XZ): PlayerStallState {
     const zone = getPlayerRestroom(pos);
     if (!zone) return { insideStall: false, doorClosed: false, restroom: null, doorId: null };
     // Stall interior runs from the back wall to the closed door plane, between partitions.
@@ -4174,7 +4176,7 @@ export class ArcadeWorld {
   }
 
   /** In a stall whose door has swung shut: no guard gets anybody there. */
-  isInShutStall(pos: { x: number; z: number }): boolean {
+  isInShutStall(pos: XZ): boolean {
     const { insideStall, doorClosed } = this.getPlayerStallState(pos);
     return insideStall && doorClosed;
   }
@@ -4271,7 +4273,7 @@ export class ArcadeWorld {
     if (!this.cameraOverride) {
       this.camera.position.set(
         SPAWN_POS.x,
-        SPAWN_POS.y + EYE_HEIGHT,
+        SPAWN_POS.y + EYE_HEIGHT_M,
         SPAWN_POS.z,
       );
       this.applyCameraOrientation();
@@ -4338,7 +4340,7 @@ export class ArcadeWorld {
   render(): void {
     // At most one camera feed a frame, and only with the player in or at the security room.
     this.securityFeeds.update(this.renderer, this.scene,
-      nearSecurityRoom(this.physics.getPlayerPosition()), this.securityCameras.isLampLit());
+      nearSecurityRoom(placeOfFeet(this.physics.getPlayerPosition())), this.securityCameras.isLampLit());
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -4482,7 +4484,7 @@ export class ArcadeWorld {
     // Grounded comes a few centimetres early.
     this.heldLanded = this.grounded && previous.y - nextPos.y < 1e-4;
 
-    this.camera.position.set(nextPos.x, nextPos.y + EYE_HEIGHT, nextPos.z);
+    this.camera.position.set(nextPos.x, nextPos.y + EYE_HEIGHT_M, nextPos.z);
   }
 
   private applyCameraOrientation(): void {

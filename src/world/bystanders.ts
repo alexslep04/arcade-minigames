@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import { displaced, type XZ } from './crowd';
+import { bodyAt, type XZ } from './crowd';
 import type { InteractableManager } from './interactables';
 import type { NpcManager } from './npcs';
 import type { WorkerManager } from './workers';
@@ -33,7 +33,7 @@ export function createBystanders(customers: NpcManager, workers: WorkerManager |
     getAgent: (id) => {
       if (!id.startsWith('worker_')) return customers.getAgent(id);
       const worker = workers?.getAgent(id);
-      return worker ? displaced(worker.steer, worker.x, worker.z) : null;
+      return worker ? bodyAt(worker.steer, worker) : null;
     },
     startReport: (id, target) => ownerOf(id)?.startReport(id, target) ?? false,
     endReport: (id) => ownerOf(id)?.endReport(id),

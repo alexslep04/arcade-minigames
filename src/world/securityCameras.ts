@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { floorsMeet, placeOfEye, type FloorId } from './floors';
 import type { InteractableManager } from './interactables';
 import { keepLit } from './lighting';
 import { ELECTRICAL_CAMERA_MOUNT, HALL_CAMERA_MOUNT } from './staffWingLayout';
@@ -19,6 +20,8 @@ export interface SecurityCameraSpec {
   x: number;
   y: number;
   z: number;
+  /** The floor it watches; the middle one if missing. */
+  floor?: FloorId;
   /** Like a guard's: yaw 0 looks along +Z, π/2 along +X. */
   yaw: number;
   /** Negative looks down. */
@@ -112,12 +115,13 @@ function lensOf(cam: SecurityCameraSpec): THREE.Vector3 {
   return lens;
 }
 
-/** Within range, inside the 45° cone round where it looks, and nothing a guard can't see through in between. */
+/** On its floor, within range, inside the 45° cone round where it looks, and nothing a guard can't see through in between. */
 export function cameraSeesPoint(
   cam: SecurityCameraSpec,
   eye: THREE.Vector3,
   world: Pick<InteractableManager, 'hasLineOfSight'>,
 ): boolean {
+  if (!floorsMeet(cam, placeOfEye(eye))) return false;
   const dx = eye.x - cam.x;
   const dy = eye.y - cam.y;
   const dz = eye.z - cam.z;

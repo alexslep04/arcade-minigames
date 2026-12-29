@@ -2,6 +2,7 @@ import { canEnterLockedRoom, type LockedRoomId } from '../sim/staffWing';
 import type { GameState, PlayerId } from '../sim/types';
 import type { XZ } from './crowd';
 import { areaAt, doorSpec } from './doorRegistry';
+import { distanceOnFloor, inRect } from './floors';
 import { STAFF_WING_CORRIDOR } from './staffWingLayout';
 
 /** The locked rooms' doors, and which of them open to the player (V4 E2). Pure: no three.js, no physics. */
@@ -59,8 +60,7 @@ const HALL_WATCH_RANGE_M = 2;
 const WATCHED_DOORWAYS: readonly XZ[] =
   DOOR_IDS.filter((id) => isHallWatched(KEYCARD_DOORS[id])).map((id) => doorSpec(id)!.doorway);
 
-const inHallway = ({ x, z }: XZ): boolean =>
-  x >= STAFF_WING_CORRIDOR.minX && x <= STAFF_WING_CORRIDOR.maxX && z >= STAFF_WING_CORRIDOR.minZ && z <= STAFF_WING_CORRIDOR.maxZ;
+const inHallway = (p: XZ): boolean => inRect(p, STAFF_WING_CORRIDOR);
 
 /**
  * Whether the hallway camera saw the player in his last frame on the hallway's floor by a watched
@@ -78,7 +78,7 @@ export class HallCameraWatch {
       this.seen = false;
       return;
     }
-    const near = WATCHED_DOORWAYS.some((door) => Math.hypot(player.x - door.x, player.z - door.z) <= HALL_WATCH_RANGE_M);
+    const near = WATCHED_DOORWAYS.some((door) => distanceOnFloor(player, door) <= HALL_WATCH_RANGE_M);
     if (inHallway(player)) this.seen = near && sees();
     else if (!near && lockedRoomAt(player) === null) this.seen = false;
   }

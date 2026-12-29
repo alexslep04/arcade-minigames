@@ -1,0 +1,134 @@
+import { Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { AREA_SPECS } from '../../src/world/doorRegistry';
+import {
+  EYE_HEIGHT_M,
+  FLOOR_Y,
+  STAIRS,
+  distanceOnFloor,
+  floorAtY,
+  floorOf,
+  groundY,
+  inRect,
+  nearness,
+  placeOf,
+  placeOfEye,
+  placeOfFeet,
+  sameFloor,
+  shifted,
+  stairAt,
+  type FloorRect,
+  type StairSpec,
+} from '../../src/world/floors';
+
+/** Down to the North, over a landing, and on down to the East. */
+const STAIR: StairSpec = {
+  id: 'made_up',
+  flights: [
+    { minX: 0, maxX: 2, minZ: -4, maxZ: 0, axis: 'z', from: -2, to: 0 },
+    { minX: 0, maxX: 2, minZ: -6, maxZ: -4, axis: 'z', from: -2, to: -2 },
+    { minX: 2, maxX: 6, minZ: -6, maxZ: -4, axis: 'x', from: -2, to: -4 },
+  ],
+  top: { x: 1, z: 1 },
+  bottom: { x: 7, z: -5, floor: -1 },
+  via: [{ x: 1, z: -5 }],
+};
+const STAIR_LIST = [STAIR];
+
+const overlap = (a: FloorRect, b: FloorRect) =>
+  a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
+
+/** What is wrong with where the flights lie, seen from above. */
+function flightFaults(stairs: readonly StairSpec[], rooms: readonly FloorRect[]): string[] {
+  const flights = stairs.flatMap(({ id, flights: own }) => own.map((flight, i) => ({ name: `${id} ${i}`, flight })));
+  return flights.flatMap(({ name, flight }, i) => [
+    ...flights.slice(i + 1).filter((other) => overlap(flight, other.flight)).map((other) => `${name} over ${other.name}`),
+    ...rooms.filter((room) => overlap(flight, room)).map((room) => `${name} over the room at ${room.minX}, ${room.minZ}`),
+  ]);
+}
+
+describe('floors', () => {
+  it('a missing floor is the middle one', () => {
+    expect(floorOf({})).toBe(0);
+    expect(floorOf({ floor: -1 })).toBe(-1);
+    expect(sameFloor({}, { floor: 0 })).toBe(true);
+    expect(sameFloor({}, { floor: -1 })).toBe(false);
+  });
+
+  it('people straight above each other are infinitely far apart', () => {
+    expect(distanceOnFloor({ x: 3, z: 4 }, { x: 3, z: 4, floor: -1 })).toBe(Infinity);
+    expect(distanceOnFloor({ x: 0, z: 0, floor: -1 }, { x: 3, z: 4, floor: -1 })).toBe(5);
+    expect(distanceOnFloor({ x: 0, z: 0 }, { x: 3, z: 4, floor: 0 })).toBe(5);
+  });
+
+  it('floorAtY changes halfway down', () => {
+    expect(FLOOR_Y).toEqual({ [-1]: -4, 0: 0 });
+    expect([1, 0, -1.99, -2, -2.01, -4].map(floorAtY)).toEqual([0, 0, 0, 0, -1, -1]);
+  });
+
+  it('ground height runs evenly along a flight and is flat on a landing', () => {
+    const y = (x: number, z: number) => groundY({ x, z }, STAIR_LIST);
+    expect([0, -1, -2, -3, -4].map((z) => y(1, z))).toEqual([0, -0.5, -1, -1.5, -2]);
+    expect([-4.5, -5, -5.9].map((z) => y(1, z))).toEqual([-2, -2, -2]);
+    expect([2, 3, 4, 5, 6].map((x) => y(x, -5))).toEqual([-2, -2.5, -3, -3.5, -4]);
+  });
+
+  it('off the stairs the ground is the floor the point is on', () => {
+    expect(groundY({ x: 20, z: 20 }, STAIR_LIST)).toBe(0);
+    expect(groundY({ x: 20, z: 20, floor: -1 }, STAIR_LIST)).toBe(-4);
+    expect(groundY({ x: 1, z: -2 })).toBe(0);
+  });
+
+  it('knows which stair a point is on', () => {
+    expect(stairAt({ x: 1, z: -5 }, STAIR_LIST)).toBe(STAIR);
+    expect(stairAt({ x: 3, z: -1 }, STAIR_LIST)).toBeNull();
+    expect(stairAt({ x: 1, z: -5 })).toBeNull();
+  });
+
+  it('a rectangle holds only points of its own floor', () => {
+    const room = { minX: 0, maxX: 4, minZ: 0, maxZ: 4 };
+    expect(inRect({ x: 2, z: 2 }, room)).toBe(true);
+    expect(inRect({ x: 2, z: 5 }, room)).toBe(false);
+    expect(inRect({ x: 2, z: 2, floor: -1 }, room)).toBe(false);
+    expect(inRect({ x: 2, z: 2, floor: -1 }, { ...room, floor: -1 })).toBe(true);
+    expect(inRect({ x: 2, z: 2 }, { ...room, floor: -1 })).toBe(false);
+  });
+
+  it('a copy keeps its floor, and leaves the middle one unsaid', () => {
+    const below = { x: 1, z: 2, floor: -1, yaw: 3 } as const;
+    expect(placeOf(below)).toStrictEqual({ x: 1, z: 2, floor: -1 });
+    expect(placeOf({ x: 1, z: 2, floor: 0 })).toStrictEqual({ x: 1, z: 2 });
+    expect(shifted(below, 1, -1)).toStrictEqual({ x: 2, z: 1, floor: -1 });
+  });
+
+  it('takes the floor from the feet or the eye, also in a seat and in a jump', () => {
+    expect(placeOfFeet({ x: 1, y: 0, z: 2 })).toStrictEqual({ x: 1, z: 2 });
+    expect(placeOfFeet({ x: 1, y: -4, z: 2 })).toStrictEqual({ x: 1, z: 2, floor: -1 });
+    for (const up of [0, EYE_HEIGHT_M, 1.2, 2.8]) {
+      expect(placeOfEye({ x: 1, y: up, z: 2 }), `${up}`).toStrictEqual({ x: 1, z: 2 });
+      expect(placeOfEye({ x: 1, y: up - 4, z: 2 }), `${up} below`).toStrictEqual({ x: 1, z: 2, floor: -1 });
+    }
+  });
+
+  it('sorts what is on the same floor before anything on another', () => {
+    const from = { x: 0, z: 0, floor: -1 } as const;
+    const spots = [{ x: 0, z: 0 }, { x: 50, z: 0, floor: -1 }, { x: 5, z: 0 }, { x: 2, z: 0, floor: -1 }] as const;
+    const order = [0, 1, 2, 3].sort((a, b) => nearness(from, spots[a]) - nearness(from, spots[b]));
+    expect(order).toEqual([3, 1, 0, 2]);
+  });
+
+  it('no two flights share a point seen from above, and none lies over or under a room', () => {
+    const rooms = AREA_SPECS.flatMap((area) => area.bounds);
+    expect(flightFaults(STAIRS, rooms)).toEqual([]);
+    expect(flightFaults(STAIR_LIST, [])).toEqual([]);
+    expect(flightFaults([STAIR, { ...STAIR, id: 'again' }], [])).not.toEqual([]);
+    expect(flightFaults(STAIR_LIST, [{ minX: 1, maxX: 3, minZ: -3, maxZ: 3, floor: -1 }])).toHaveLength(1);
+  });
+
+  it('a bare vector counts for the floor it is at the height of, though it has a method called floor', () => {
+    for (const up of [0, 1.2, EYE_HEIGHT_M]) {
+      expect(placeOf(new Vector3(1, up, 2)), `${up}`).toStrictEqual({ x: 1, z: 2 });
+      expect(placeOf(new Vector3(1, up - 4, 2)), `${up} below`).toStrictEqual({ x: 1, z: 2, floor: -1 });
+    }
+  });
+});

@@ -3,9 +3,9 @@ import { GUARD_SIGHT_M } from '../sim/config';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import {
+  bodyAt,
   createSteerState,
   crowdHold,
-  displaced,
   stepSteer,
   type CrowdBody,
   type CrowdContext,
@@ -15,6 +15,22 @@ import {
 } from './crowd';
 import { areaAt, isInStaffArea, isLockedRoomNode, type SearchArea, type SearchPoint } from './doorRegistry';
 import { feelOutFar, feelOutNear, joinDoorLine, spotOffLeaf } from './doorWalk';
+import {
+  EYE_HEIGHT_M,
+  distanceOnFloor,
+  eyeLevelAt,
+  flatDistance,
+  floorOf,
+  floorsMeet,
+  groundY,
+  nearness,
+  placeOf,
+  placeOfEye,
+  placeOfFeet,
+  sameFloor,
+  shifted,
+  type FloorId,
+} from './floors';
 import {
   AREA_POINT_LOOK_SECONDS,
   GUARD_FACE_TURN_RATE,
@@ -114,7 +130,7 @@ export interface GuardDoorControl {
 }
 
 /** Where a guard sits at the security room desk, facing the monitors. */
-export interface SecurityDesk { x: number; z: number; yaw: number }
+export interface SecurityDesk extends XZ { yaw: number }
 
 /** A guard's round of an area's search points. */
 interface AreaSearch {
@@ -135,6 +151,7 @@ interface AreaSearch {
 
 interface Guard extends WaypointXZ {
   id: string;
+  floor?: FloorId;
   /** This guard's mesh, rig and walk phase. */
   slot: number;
   yaw: number;
@@ -186,19 +203,22 @@ interface Guard extends WaypointXZ {
    * Pursuing: where he stands as near as he can get, and for how many seconds he has seen the
    * player from there within GUARD_CORNER_RANGE_M and GUARD_STANDOFF_RANGE_M. Null if he doesn't.
    */
-  stand: { x: number; z: number; near: number; far: number } | null;
-  /** The height he has to see the player at to have them (`reachY`), as of his last sighting. */
+  stand: (XZ & { near: number; far: number }) | null;
+  /** The height over the ground he has to see the player at to have them (`reachY`), as of his last sighting. */
   reachY: number;
   /** How far the crowd has moved the body off its route. x and z are the route's. */
   steer: SteerState;
 }
 
-function distance(a: WaypointXZ, b: WaypointXZ) {
-  return Math.hypot(a.x - b.x, a.z - b.z);
-}
+/** Where the player is, and his eye there. */
+interface PlayerEye extends XZ { readonly eye: THREE.Vector3 }
+const playerEye = (eye: THREE.Vector3): PlayerEye => ({ ...placeOfEye(eye), eye });
 
-/** A standing player's waist, but never below a guard's own eye level: the most furniture may hide. */
-const reachY = (eye: THREE.Vector3) => Math.min(eye.y, Math.max(1.65, eye.y - EYE_OVER_WAIST_M));
+/** A standing player's waist, but never below a guard's own eye level: the most furniture may hide. Over the ground there. */
+function reachY(player: PlayerEye): number {
+  const height = player.eye.y - groundY(player);
+  return Math.min(height, Math.max(EYE_HEIGHT_M, height - EYE_OVER_WAIST_M));
+}
 
 /** Pursuit and investigation: the modes that answer a sighting or a report. */
 const isHunting = (g: Guard) => g.mode === 'pursuing' || g.mode === 'investigating';
@@ -207,7 +227,7 @@ const isHunting = (g: Guard) => g.mode === 'pursuing' || g.mode === 'investigati
 const isFree = (g: Guard) => g.mode === 'patrolling' || g.mode === 'investigating' || g.mode === 'visiting';
 
 /** He stands on the point, not just near it. */
-const isAt = (g: Guard, point: WaypointXZ) => distance(g, point) < 1e-3;
+const isAt = (g: Guard, point: WaypointXZ) => distanceOnFloor(g, point) < 1e-3;
 
 export class SecurityGuardManager {
   private guards: Guard[] = [];
@@ -222,7 +242,7 @@ export class SecurityGuardManager {
   /** The escort holds the player where he is, and doesn't lead them off yet. */
   private escortHolds = false;
   /** pathDistance's graph distances from its last `from`; dropped every update and reset. */
-  private distanceCache: { x: number; z: number; dist: number[] } | null = null;
+  private distanceCache: { from: XZ; dist: number[] } | null = null;
   /** A guard has made a long search for his way out this frame: the others wait. */
   private longSearchMade = false;
   /** Seconds the guards have been running, for their sight trails. */
@@ -281,11 +301,12 @@ export class SecurityGuardManager {
     this.visitorId = null;
     this.visitWalk = 0;
     this.guards = [];
+    const spawn = placeOfFeet(SPAWN_POS);
     const count = guardCount(shift);
     const tailSlot = this.meshes.length - 1;
-    // Out on the arcade floor: never in a staff room or a restroom annex, and
+    // Out on the arcade floor: never downstairs, in a staff room or a restroom annex, and
     // never on the node before a staff door.
-    const onFloor = (node: WaypointXZ) => !isInStaffArea(node) && !node.zone &&
+    const onFloor = (node: WaypointXZ) => floorOf(node) === 0 && !isInStaffArea(node) && !node.zone &&
       !(node.neighbors ?? []).some(j => this.graph[j] && isInStaffArea(this.graph[j]));
     // Shared out over these alone, so a new room never moves the guards' starts.
     const spread = this.graph.filter(onFloor);
@@ -299,19 +320,19 @@ export class SecurityGuardManager {
         node.neighbors?.some(j => this.canWalk(node, this.graph[j])));
       const pick = tail
         // The floor node whose distance from the spawn is nearest the tail's stop distance.
-        ? [...floor].sort((a, b) => Math.abs(distance(a, SPAWN_POS) - TAIL_STOP_M) -
-          Math.abs(distance(b, SPAWN_POS) - TAIL_STOP_M))[0]
+        ? [...floor].sort((a, b) => Math.abs(flatDistance(a, spawn) - TAIL_STOP_M) -
+          Math.abs(flatDistance(b, spawn) - TAIL_STOP_M))[0]
         // From this guard's share of the floor, the first node with room to start.
         : floor.find(node =>
-          [SPAWN_POS, ...this.guards].every(other => distance(node, other) >= GUARD_START_SPACING_M))
+          [spawn, ...this.guards].every(other => flatDistance(node, other) >= GUARD_START_SPACING_M))
           ?? this.roomiestStart(floor);
       const { x, z } = pick ?? floor[0] ?? candidates[0] ?? this.graph[0] ?? { x: 0, z: 0 };
-      this.guards.push({ id: tail ? TAIL_GUARD_ID : 'guard_' + i, slot: i, x, z, yaw: 0,
+      this.guards.push({ id: tail ? TAIL_GUARD_ID : 'guard_' + i, slot: i, x, z, floor: 0, yaw: 0,
         mode: tail ? 'tailing' : 'patrolling',
         lastKnownPlayerPos: null, trail: [], told: null, areaSearch: null, missedArea: null, lostSight: false,
         path: [], pathGoal: null, searchRemaining: 0, retry: 0,
         doorWait: 0, doorsOpened: new Map(), doorFirstOpen: null, doorsAvoided: new Map(),
-        closing: false, moving: false, closedIn: null, wayBack: [], longSearch: null, stand: null, reachY: 1.65,
+        closing: false, moving: false, closedIn: null, wayBack: [], longSearch: null, stand: null, reachY: EYE_HEIGHT_M,
         steer: createSteerState(x, z) });
       this.phases[i] = 0;
       applyWalkPose(this.rigs[i], 0, 0, x, z);
@@ -324,8 +345,8 @@ export class SecurityGuardManager {
     let best: WaypointXZ | undefined;
     let bestRoom = 0;
     for (const node of floor) {
-      if (distance(node, SPAWN_POS) < GUARD_START_SPACING_M) continue;
-      const room = Math.min(...this.guards.map(g => distance(node, g)));
+      if (flatDistance(node, placeOfFeet(SPAWN_POS)) < GUARD_START_SPACING_M) continue;
+      const room = Math.min(...this.guards.map(g => flatDistance(node, g)));
       if (room <= bestRoom) continue;
       best = node;
       bestRoom = room;
@@ -344,7 +365,7 @@ export class SecurityGuardManager {
     return this.guards.map((g) => ({
       id: g.id,
       kind: 'guard',
-      ...displaced(g.steer, g.x, g.z),
+      ...bodyAt(g.steer, g),
       heading: live ? this.headingOf(g) : null,
       fixed: g.mode === 'monitoring',
       pursuing: live && g.mode === 'pursuing',
@@ -356,7 +377,7 @@ export class SecurityGuardManager {
   private headingOf(g: Guard): XZ | null {
     const next = this.walkTarget(g);
     if (!next) return null;
-    const d = distance(g, next);
+    const d = flatDistance(g, next);
     return { x: (next.x - g.x) / d, z: (next.z - g.z) / d };
   }
 
@@ -367,16 +388,16 @@ export class SecurityGuardManager {
     // `pathGoal` without a path: he has come as near to the goal as he can.
     const next = g.path[0] ?? (g.pathGoal ? null : goal);
     if (!next) return null;
-    const d = distance(g, next);
     // An escort keeping pace is at the follow distance every frame, but he isn't standing.
-    if (d < 1e-4 || (g.mode === 'escorting' && !g.moving && !g.path.length && d <= ESCORT_FOLLOW_DISTANCE_M + 1e-6)) return null;
+    if (flatDistance(g, next) < 1e-4 || (g.mode === 'escorting' && !g.moving && !g.path.length &&
+      distanceOnFloor(g, next) <= ESCORT_FOLLOW_DISTANCE_M + 1e-6)) return null;
     return next;
   }
 
   /** What the crowd steers a guard by. */
   private steerInput(g: Guard): SteerInput {
     return {
-      id: g.id, kind: 'guard', x: g.x, z: g.z,
+      id: g.id, kind: 'guard', x: g.x, z: g.z, floor: g.floor,
       target: this.walkTarget(g), fixed: g.mode === 'monitoring', pursuing: g.mode === 'pursuing',
     };
   }
@@ -388,7 +409,7 @@ export class SecurityGuardManager {
   setSecurityDesk(desk: SecurityDesk | null): void {
     for (const g of this.guards) if (g.mode === 'visiting' || g.mode === 'monitoring') this.resumePatrol(g);
     this.visitorId = null;
-    this.desk = desk && { x: desk.x, z: desk.z, yaw: desk.yaw };
+    this.desk = desk && { ...placeOf(desk), yaw: desk.yaw };
     this.visits.reset();
   }
 
@@ -417,9 +438,11 @@ export class SecurityGuardManager {
     const look = forward.clone().setY(0).normalize();
     // Ruling R23: a guard `isEmpty` says was tried this shift only wins when no other guard is in reach.
     const best: Record<'full' | 'empty', { id: string; distance: number } | null> = { full: null, empty: null };
+    const player = playerEye(eye);
     for (const g of this.guards) {
-      if (g.mode === 'pursuing' || g.mode === 'escorting') continue;
-      const { x, z } = displaced(g.steer, g.x, g.z);
+      const at = bodyAt(g.steer, g);
+      if (g.mode === 'pursuing' || g.mode === 'escorting' || !floorsMeet(at, player)) continue;
+      const { x, z } = at;
       const offset = new THREE.Vector3(x - eye.x, 0, z - eye.z);
       const reach = offset.length();
       const kind = isEmpty(g.id) ? 'empty' : 'full';
@@ -427,7 +450,7 @@ export class SecurityGuardManager {
       if (reach > 2 || (current && reach >= current.distance)) continue;
       const facing = new THREE.Vector3(Math.sin(g.yaw), 0, Math.cos(g.yaw));
       if (look.dot(facing) <= .2 || offset.dot(facing) <= 0 || offset.dot(look) <= 0 ||
-          !this.world.hasLineOfSight(eye, new THREE.Vector3(x, 1.65, z))) continue;
+          !this.world.hasLineOfSight(eye, new THREE.Vector3(x, eyeLevelAt(at), z))) continue;
       best[kind] = { id: g.id, distance: reach };
     }
     return best.full ?? best.empty;
@@ -523,8 +546,7 @@ export class SecurityGuardManager {
     const g = this.guards.find(guard => guard.id === guardId);
     if (!g) return null;
     const inReach = this.graph.some(node => this.canWalk(g, node));
-    const { x, z } = (inReach ? undefined : this.wayOut(g).pop()) ?? g;
-    return { x, z };
+    return placeOf((inReach ? undefined : this.wayOut(g).pop()) ?? g);
   }
 
   /**
@@ -566,12 +588,12 @@ export class SecurityGuardManager {
    * endpoints connect only through walkable segments. Infinity if unreachable.
    */
   pathDistance(from: WaypointXZ, to: WaypointXZ): number {
-    if (this.canWalk(from, to)) return distance(from, to);
+    if (this.canWalk(from, to)) return flatDistance(from, to);
     const dist = this.graphDistancesFrom(from);
     let best = Infinity;
     for (let i = 0; i < this.graph.length; i++) {
-      if (dist[i] + distance(this.graph[i], to) >= best) continue;
-      if (this.canWalk(this.graph[i], to)) best = dist[i] + distance(this.graph[i], to);
+      if (dist[i] + flatDistance(this.graph[i], to) >= best) continue;
+      if (this.canWalk(this.graph[i], to)) best = dist[i] + flatDistance(this.graph[i], to);
     }
     return best;
   }
@@ -579,9 +601,9 @@ export class SecurityGuardManager {
   // Dijkstra from an off-graph point; cached for repeated targets from the same spot.
   private graphDistancesFrom(from: WaypointXZ): number[] {
     const cached = this.distanceCache;
-    if (cached && cached.x === from.x && cached.z === from.z) return cached.dist;
+    if (cached && cached.from.x === from.x && cached.from.z === from.z && sameFloor(cached.from, from)) return cached.dist;
     const n = this.graph.length;
-    const dist = this.graph.map(node => this.canWalk(from, node) ? distance(from, node) : Infinity);
+    const dist = this.graph.map(node => this.canWalk(from, node) ? flatDistance(from, node) : Infinity);
     const done = new Array<boolean>(n).fill(false);
     for (;;) {
       let current = -1;
@@ -592,11 +614,11 @@ export class SecurityGuardManager {
       done[current] = true;
       for (const next of this.graph[current].neighbors ?? []) {
         if (next < 0 || next >= n || done[next]) continue;
-        const via = dist[current] + distance(this.graph[current], this.graph[next]);
+        const via = dist[current] + flatDistance(this.graph[current], this.graph[next]);
         if (via < dist[next] && this.canWalk(this.graph[current], this.graph[next])) dist[next] = via;
       }
     }
-    this.distanceCache = { x: from.x, z: from.z, dist };
+    this.distanceCache = { from: placeOf(from), dist };
     return dist;
   }
 
@@ -618,7 +640,7 @@ export class SecurityGuardManager {
       going++;
       if (g.mode === 'pursuing') {
         // For when he loses the player, unless he sees them again first.
-        g.lastKnownPlayerPos = { x: position.x, z: position.z };
+        g.lastKnownPlayerPos = placeOf(position);
         g.told = { heading };
       } else {
         this.investigate(g, position, heading);
@@ -638,7 +660,7 @@ export class SecurityGuardManager {
       .map(g => ({ g, walk: this.pathDistance(spot, g) }))
       .sort((a, b) => {
         if (a.walk !== b.walk) return a.walk - b.walk;
-        const nearer = Number.isFinite(a.walk) ? 0 : distance(spot, a.g) - distance(spot, b.g);
+        const nearer = Number.isFinite(a.walk) ? 0 : nearness(spot, a.g) - nearness(spot, b.g);
         return nearer || (a.g.id < b.g.id ? -1 : 1);
       })
       .slice(0, count)
@@ -693,11 +715,11 @@ export class SecurityGuardManager {
       // They were heading for a door out of the area they were in. Shut, it may never have let them through: he looks in there after.
       const from = this.searchAreas.find(a => a !== area && isInside(seen, a));
       if (from && area.doorways.every(door => !this.world.canWalk(door, area.points[0]))) {
-        g.missedArea = { area: from, seen: { x: seen.x, z: seen.z }, retry: 0 };
+        g.missedArea = { area: from, seen: placeOf(seen), retry: 0 };
       }
       return;
     }
-    if (area) g.missedArea = { area, seen: { x: seen.x, z: seen.z }, retry: 0 };
+    if (area) g.missedArea = { area, seen: placeOf(seen), retry: 0 };
     g.areaSearch = null;
     g.searchRemaining = GUARD_SEARCH_SECONDS;
     // Whether to go through a door into another area is followThrough's call alone.
@@ -718,7 +740,7 @@ export class SecurityGuardManager {
     const { points } = area;
     let at = points.length && this.canReach(g, points[0]) ? 0 : -1;
     if (isInside(g, area)) {
-      const near = points.map((_, i) => i).sort((a, b) => distance(points[a], seen) - distance(points[b], seen))
+      const near = points.map((_, i) => i).sort((a, b) => nearness(points[a], seen) - nearness(points[b], seen))
         .filter(i => this.canReach(g, points[i]));
       at = near.find(i => this.overlooks(points[i], seen, g.reachY)) ?? near[0] ?? at;
     }
@@ -794,12 +816,14 @@ export class SecurityGuardManager {
     if (!this.nextPoint(g, search)) search.look = 0;
   }
 
-  /** He sees from where his body stands. */
-  private sees(g: Guard, eye: THREE.Vector3, range: number): boolean {
-    const at = displaced(g.steer, g.x, g.z);
-    const origin = new THREE.Vector3(at.x, 1.65, at.z);
+  /** He sees from where his body stands, on his own floor. */
+  private sees(g: Guard, player: PlayerEye, range: number): boolean {
+    const at = bodyAt(g.steer, g);
+    if (!floorsMeet(at, player)) return false;
+    const { eye } = player;
+    const origin = new THREE.Vector3(at.x, eyeLevelAt(at), at.z);
     const dot = (eye.x - at.x) * Math.sin(g.yaw) + (eye.z - at.z) * Math.cos(g.yaw);
-    return origin.distanceTo(eye) <= range && dot >= distance(at, eye) * Math.cos(55 * Math.PI / 180)
+    return origin.distanceTo(eye) <= range && dot >= flatDistance(at, player) * Math.cos(55 * Math.PI / 180)
       && this.world.hasLineOfSight(origin, eye);
   }
 
@@ -807,14 +831,14 @@ export class SecurityGuardManager {
    * He has the player: seen in range and walkable to, or not hidden from the waist down by
    * more than furniture. A head over a stall's door or partition is not enough.
    */
-  private hasCaught(g: Guard, eye: THREE.Vector3, standing: boolean): boolean {
-    const gap = distance(g, eye);
+  private hasCaught(g: Guard, player: PlayerEye, standing: boolean): boolean {
+    const gap = distanceOnFloor(g, player);
     const { near, far } = (standing ? g.stand : null) ?? { near: 0, far: 0 };
     const inRange = gap <= CATCH_RANGE_M ||
       (gap <= GUARD_CORNER_RANGE_M && near >= GUARD_CORNER_SECONDS - 1e-9) ||
       (gap <= GUARD_STANDOFF_RANGE_M && far >= GUARD_STANDOFF_SECONDS - 1e-9);
-    if (!inRange || !this.sees(g, eye, this.sightRange)) return false;
-    return (gap <= CATCH_RANGE_M && this.world.canWalk(g, eye)) || this.inReach(g, eye);
+    if (!inRange || !this.sees(g, player, this.sightRange)) return false;
+    return (gap <= CATCH_RANGE_M && this.world.canWalk(g, player)) || this.inReach(g, player);
   }
 
   /**
@@ -822,13 +846,13 @@ export class SecurityGuardManager {
    * while he has a way to go, or a door to wait for or plan round, and start over once he has
    * gone anywhere or lost sight of the player.
    */
-  private stepStand(g: Guard, eye: THREE.Vector3, held: boolean, dt: number): boolean {
-    const gap = distance(g, eye);
+  private stepStand(g: Guard, player: PlayerEye, held: boolean, dt: number): boolean {
+    const gap = distanceOnFloor(g, player);
     const hasEyesOn = g.mode === 'pursuing' && gap <= GUARD_STANDOFF_RANGE_M &&
-      this.sees(g, eye, this.sightRange) && this.inReach(g, eye);
-    if (!hasEyesOn || (g.stand && distance(g, g.stand) > STAND_SHIFT_M)) g.stand = null;
+      this.sees(g, player, this.sightRange) && this.inReach(g, player);
+    if (!hasEyesOn || (g.stand && distanceOnFloor(g, g.stand) > STAND_SHIFT_M)) g.stand = null;
     if (!hasEyesOn || held || g.moving || g.path.length > 0 || g.doorWait > 0 || g.doorsAvoided.size > 0) return false;
-    g.stand ??= { x: g.x, z: g.z, near: 0, far: 0 };
+    g.stand ??= { ...placeOf(g), near: 0, far: 0 };
     g.stand.far += dt;
     g.stand.near = gap <= GUARD_CORNER_RANGE_M ? g.stand.near + dt : 0;
     return true;
@@ -838,12 +862,13 @@ export class SecurityGuardManager {
    * Nothing but furniture between them: he sees the player down to `reachY`. Up on something or
    * jumping, a head over a stall's door is not enough. Nor is a crack beside one that is shut.
    */
-  private inReach(g: Guard, eye: THREE.Vector3): boolean {
-    return !this.doors?.inShutStall?.(eye) && this.overlooks(displaced(g.steer, g.x, g.z), eye, reachY(eye));
+  private inReach(g: Guard, player: PlayerEye): boolean {
+    return !this.doors?.inShutStall?.(player) && this.overlooks(bodyAt(g.steer, g), player, reachY(player));
   }
 
   hasLineOfSight(eye: THREE.Vector3, range = this.sightRange): boolean {
-    return this.guards.some(g => this.sees(g, eye, range));
+    const player = playerEye(eye);
+    return this.guards.some(g => this.sees(g, player, range));
   }
 
   // Connect off-graph endpoints only through walkable segments. Cache the
@@ -851,7 +876,7 @@ export class SecurityGuardManager {
   // An unreachable goal falls back to the reachable node closest to it.
   private route(g: Guard, goal: WaypointXZ | null): WaypointXZ[] {
     const byDistance = (point: WaypointXZ) => this.graph.map((_, i) => i)
-      .sort((a, b) => distance(point, this.graph[a]) - distance(point, this.graph[b]));
+      .sort((a, b) => nearness(point, this.graph[a]) - nearness(point, this.graph[b]));
     // Keep progress: while the node being walked to is still reachable, plan
     // from it rather than from the nearest node, usually the one just left.
     const heading = g.path.length ? this.graph.indexOf(g.path[0]) : -1;
@@ -859,10 +884,10 @@ export class SecurityGuardManager {
       ? heading : this.preferClear(byDistance(g), i => [g, this.graph[i]], g);
     if (start === undefined) {
       // As near as he can get, he may see no node: he stays till the player has moved.
-      if (goal && g.closedIn && distance(g, g.closedIn.at) < .05 && distance(goal, g.closedIn.goal) <= 1) return [];
+      if (goal && g.closedIn && distanceOnFloor(g, g.closedIn.at) < .05 && distanceOnFloor(goal, g.closedIn.goal) <= 1) return [];
       return (goal && this.closeInFromHere(g, goal)) ?? this.wayOut(g);
     }
-    if (goal && distance(g, this.graph[start]) > .001 &&
+    if (goal && distanceOnFloor(g, this.graph[start]) > .001 &&
         this.world.canWalk(this.graph[start], goal)) {
       return this.joinDoorLine(g, [this.graph[start], goal]) ?? [this.graph[start]];
     }
@@ -880,7 +905,7 @@ export class SecurityGuardManager {
       // On the player's heels, or on his way to where he last saw one he can't walk to. No
       // detour across the building then, for a clear line from its far end.
       const chasing = g.mode === 'pursuing' || (g.mode === 'investigating' && g.lostSight && !g.areaSearch);
-      end = this.preferClear(chasing ? reachable.filter(i => distance(this.graph[i], goal) <= CLEAR_NODE_RANGE_M) : reachable,
+      end = this.preferClear(chasing ? reachable.filter(i => distanceOnFloor(this.graph[i], goal) <= CLEAR_NODE_RANGE_M) : reachable,
         i => [this.graph[i], goal], g);
       if (end === undefined) {
         end = reachable[0];
@@ -914,15 +939,15 @@ export class SecurityGuardManager {
     for (let i = end; i !== -1; i = parent.get(i)!) path.unshift(i);
     const route: WaypointXZ[] = [...path.map(i => this.graph[i]), ...closer];
     if (closer.length) g.wayBack = [this.graph[end], ...closer];
-    g.closedIn = goal && closer.length ? { at: closer[closer.length - 1], goal: { x: goal.x, z: goal.z } } : null;
-    if (g.closedIn && distance(g, g.closedIn.at) < .05) return [];
+    g.closedIn = goal && closer.length ? { at: closer[closer.length - 1], goal: placeOf(goal) } : null;
+    if (g.closedIn && distanceOnFloor(g, g.closedIn.at) < .05) return [];
     // Skip leading nodes when a later one is directly walkable from here.
     let first = route.length - 1;
     while (first > 0 && !this.world.canWalk(g, route[first])) first--;
     const nodes = route.slice(first);
     const joined = this.joinDoorLine(g, nodes);
     if (joined) return joined;
-    if (distance(g, nodes[0]) < .001) nodes.shift();
+    if (distanceOnFloor(g, nodes[0]) < .001) nodes.shift();
     return nodes;
   }
 
@@ -936,7 +961,7 @@ export class SecurityGuardManager {
   /** A node near the player with a spot beside them it can walk to, and they to them: round a table, say. */
   private wayRound(reachable: readonly number[], goal: WaypointXZ): { node: number; via: WaypointXZ } | null {
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const via = { x: goal.x + dx * WAY_ROUND_M, z: goal.z + dz * WAY_ROUND_M };
+      const via = shifted(goal, dx * WAY_ROUND_M, dz * WAY_ROUND_M);
       if (!this.world.canWalk(via, goal)) continue;
       const node = reachable.slice(0, WAY_ROUND_NODES).find(i => this.world.canWalk(this.graph[i], via));
       if (node !== undefined) return { node, via };
@@ -944,9 +969,10 @@ export class SecurityGuardManager {
     return null;
   }
 
-  /** A guard standing at `from` sees over the furniture to the height `y` at `to`. */
+  /** A guard standing at `from` sees over the furniture to the height `y` over the ground at `to`. */
   private overlooks(from: WaypointXZ, to: WaypointXZ, y: number): boolean {
-    return this.world.hasLineOfSight(new THREE.Vector3(from.x, 1.65, from.z), new THREE.Vector3(to.x, y, to.z));
+    return floorsMeet(from, to) && this.world.hasLineOfSight(
+      new THREE.Vector3(from.x, eyeLevelAt(from), from.z), new THREE.Vector3(to.x, groundY(to) + y, to.z));
   }
 
   /**
@@ -956,18 +982,19 @@ export class SecurityGuardManager {
    */
   private closeIn(from: WaypointXZ, goal: WaypointXZ): WaypointXZ[] {
     const path: WaypointXZ[] = [];
+    if (!floorsMeet(from, goal)) return path;
     let at: WaypointXZ = from;
     let step = CLOSE_IN_STEP_M;
-    while (distance(at, goal) > CLOSE_IN_STEP_M) {
-      const gap = distance(at, goal);
+    while (flatDistance(at, goal) > CLOSE_IN_STEP_M) {
+      const gap = flatDistance(at, goal);
       const share = step / gap;
-      const ahead = { x: at.x + (goal.x - at.x) * share, z: at.z + (goal.z - at.z) * share };
+      const ahead = shifted(at, (goal.x - at.x) * share, (goal.z - at.z) * share);
       // The furniture stands square to the walls, so the ways along it are too.
       const next = [
         ahead,
-        { x: at.x + Math.sign(goal.x - at.x) * step, z: at.z },
-        { x: at.x, z: at.z + Math.sign(goal.z - at.z) * step },
-      ].find(to => distance(to, goal) < gap - 1e-3 && this.world.canWalk(at, to));
+        shifted(at, Math.sign(goal.x - at.x) * step, 0),
+        shifted(at, 0, Math.sign(goal.z - at.z) * step),
+      ].find(to => flatDistance(to, goal) < gap - 1e-3 && this.world.canWalk(at, to));
       if (!next) {
         if (step < CLOSE_IN_STEP_M) break;
         step /= 4; // right up against it
@@ -986,12 +1013,12 @@ export class SecurityGuardManager {
   private closeInWithView(reachable: readonly number[], goal: WaypointXZ, y: number): { node: number; closer: WaypointXZ[] } | null {
     for (const node of reachable) {
       const from = this.graph[node];
-      if (distance(from, goal) > CLEAR_NODE_RANGE_M) return null;
+      if (distanceOnFloor(from, goal) > CLEAR_NODE_RANGE_M) return null;
       if (!this.overlooks(from, goal, y)) continue;
       const closer = this.closeIn(from, goal);
       // Too close under a stall or a cabinet he'd lose sight of a player on top.
       while (closer.length && !this.overlooks(closer[closer.length - 1], goal, y)) closer.pop();
-      if (distance(closer[closer.length - 1] ?? from, goal) <= this.sightRange) return { node, closer };
+      if (distanceOnFloor(closer[closer.length - 1] ?? from, goal) <= this.sightRange) return { node, closer };
     }
     return null;
   }
@@ -1004,9 +1031,9 @@ export class SecurityGuardManager {
     const area = areaAt(goal);
     if (g.mode !== 'pursuing' || !area || areaAt(g) !== area) return null;
     const closer = this.closeIn(g, goal);
-    const { x, z } = closer[closer.length - 1] ?? g;
-    if (distance({ x, z }, goal) > GUARD_CORNER_RANGE_M || !this.overlooks({ x, z }, goal, g.reachY)) return null;
-    g.closedIn = { at: { x, z }, goal: { x: goal.x, z: goal.z } };
+    const at = placeOf(closer[closer.length - 1] ?? g);
+    if (distanceOnFloor(at, goal) > GUARD_CORNER_RANGE_M || !this.overlooks(at, goal, g.reachY)) return null;
+    g.closedIn = { at, goal: placeOf(goal) };
     return closer;
   }
 
@@ -1053,7 +1080,7 @@ export class SecurityGuardManager {
     if (this.longSearchMade) return [];
     this.longSearchMade = true;
     const way = search();
-    g.longSearch = { from: { x: g.x, z: g.z }, way, until: this.clock + (this.guards.length + 1) * PLAN_RETRY_SECONDS };
+    g.longSearch = { from: placeOf(g), way, until: this.clock + (this.guards.length + 1) * PLAN_RETRY_SECONDS };
     return [...way];
   }
 
@@ -1068,7 +1095,7 @@ export class SecurityGuardManager {
   private stepOffLeaf(g: Guard, dt: number): boolean {
     const spot = spotOffLeaf(this.world, g);
     if (!spot) return false;
-    const step = Math.min(1, GUARD_PATROL_SPEED_MPS * dt / distance(g, spot));
+    const step = Math.min(1, GUARD_PATROL_SPEED_MPS * dt / flatDistance(g, spot));
     g.yaw = Math.atan2(spot.x - g.x, spot.z - g.z);
     g.x += (spot.x - g.x) * step;
     g.z += (spot.z - g.z) * step;
@@ -1085,11 +1112,11 @@ export class SecurityGuardManager {
     if (goal && direct && !this.world.canWalk(g, goal)) {
       // A shut door on the way: by the nodes on either side of it, if there are any. Else
       // straight at it, and no new plan for a while.
-      if (g.path.length ? !g.pathGoal || distance(goal, g.pathGoal) > 1 : g.retry <= 0) {
+      if (g.path.length ? !g.pathGoal || distanceOnFloor(goal, g.pathGoal) > 1 : g.retry <= 0) {
         const path = this.route(g, goal);
         const last = path[path.length - 1];
         g.path = last && this.world.canWalk(last, goal) ? path : [];
-        g.pathGoal = { x: goal.x, z: goal.z };
+        g.pathGoal = placeOf(goal);
         g.retry = g.path.length ? 0 : PLAN_RETRY_SECONDS;
       }
       direct = !g.path.length;
@@ -1099,10 +1126,10 @@ export class SecurityGuardManager {
       g.pathGoal = null;
     } else {
       if (g.path.length && !this.canWalk(g, g.path[0], g)) g.path = [];
-      const moved = !!goal && (!g.pathGoal || distance(goal, g.pathGoal) > 1);
+      const moved = !!goal && (!g.pathGoal || distanceOnFloor(goal, g.pathGoal) > 1);
       if (moved || (!g.path.length && g.retry <= 0)) {
         g.path = this.route(g, goal);
-        g.pathGoal = goal && { x: goal.x, z: goal.z };
+        g.pathGoal = goal && placeOf(goal);
         g.retry = g.path.length ? 0 : PLAN_RETRY_SECONDS;
       }
     }
@@ -1114,9 +1141,10 @@ export class SecurityGuardManager {
       if (g.mode === 'pursuing' && goal) g.yaw = Math.atan2(goal.x - g.x, goal.z - g.z);
       return;
     }
-    const remaining = distance(g, next);
+    const remaining = flatDistance(g, next);
     if (remaining < 1e-6) {
       // Standing on a route node: move on to the next one.
+      g.floor = floorOf(next);
       if (!direct) g.path.shift();
       else if (g.mode === 'investigating') this.search(g, dt);
       return;
@@ -1139,13 +1167,14 @@ export class SecurityGuardManager {
     const step = dt * speed >= travel - 1e-9 ? travel / remaining : dt * speed / remaining;
     if (g.mode === 'pursuing' && goal) {
       // Eyes on the player from where his body stands, however far that is off the route.
-      const at = displaced(g.steer, g.x, g.z);
+      const at = bodyAt(g.steer, g);
       g.yaw = Math.atan2(goal.x - at.x, goal.z - at.z);
     } else {
       g.yaw = Math.atan2(next.x - g.x, next.z - g.z);
     }
     g.x += (next.x - g.x) * step;
     g.z += (next.z - g.z) * step;
+    if (step === 1) g.floor = floorOf(next);
     if (step === 1 && !direct) g.path.shift();
   }
 
@@ -1157,7 +1186,7 @@ export class SecurityGuardManager {
     const doors = this.doors;
     if (!doors) return false;
     const reach = Math.min(1, Math.max(GUARD_DOOR_LOOKAHEAD_M, stride) / remaining);
-    const probe = { x: g.x + (next.x - g.x) * reach, z: g.z + (next.z - g.z) * reach };
+    const probe = shifted(g, (next.x - g.x) * reach, (next.z - g.z) * reach);
     const blocking = this.world.blockingDoors(g, probe).filter(id => this.passes(id, g));
     if (!blocking.length) {
       // The leaf he opened is still swinging farther along: clear enough to walk on, but the
@@ -1226,6 +1255,7 @@ export class SecurityGuardManager {
 
   /** With `crowd` (this frame's) the guards steer round everyone and wait their turn at doorways. */
   update(dt: number, eye: THREE.Vector3, wanted: boolean, crowd?: CrowdContext): void {
+    const player = playerEye(eye);
     this.distanceCache = null;
     this.longSearchMade = false;
     // Only the wanted -> clean transition drops pursuit; reports about a
@@ -1240,7 +1270,7 @@ export class SecurityGuardManager {
     this.catchHold = this.catchHold - dt > 1e-9 ? this.catchHold - dt : 0;
     this.stepVisits(dt);
     // Nobody is after a player in a shut stall: whatever shows through a crack or over the door, they have lost him.
-    const hidden = this.doors?.inShutStall?.(eye) ?? false;
+    const hidden = this.doors?.inShutStall?.(player) ?? false;
     for (const g of this.guards) {
       const i = g.slot;
       for (const [id, left] of g.doorsAvoided) {
@@ -1249,8 +1279,8 @@ export class SecurityGuardManager {
       }
       const wasPursuing = g.mode === 'pursuing';
       if (g.mode === 'escorting') {
-        g.lastKnownPlayerPos = { x: eye.x, z: eye.z };
-      } else if (!escorting && wanted && !hidden && this.sees(g, eye, this.sightRange)) {
+        g.lastKnownPlayerPos = placeOf(player);
+      } else if (!escorting && wanted && !hidden && this.sees(g, player, this.sightRange)) {
         if (g.mode !== 'pursuing') {
           g.path = [];
           g.retry = 0;
@@ -1260,58 +1290,58 @@ export class SecurityGuardManager {
           g.steer.asideLeft = 0; // no more standing aside
           this.onPursuit?.(g.id);
         }
-        g.lastKnownPlayerPos = { x: eye.x, z: eye.z };
-        g.reachY = reachY(eye);
+        g.lastKnownPlayerPos = placeOf(player);
+        g.reachY = reachY(player);
         g.told = null;
-        g.trail.push({ x: eye.x, z: eye.z, t: this.clock });
+        g.trail.push({ ...placeOf(player), t: this.clock });
         while (this.clock - g.trail[0].t > SIGHT_TRAIL_SECONDS + 1e-9) g.trail.shift();
       } else if (g.mode === 'pursuing') {
         const { told } = g;
         const seen = g.lastKnownPlayerPos ?? g;
-        const closingIn = g.closedIn !== null && distance(g.closedIn.goal, seen) <= 1 && !this.canWalk(g, seen, g);
+        const closingIn = g.closedIn !== null && distanceOnFloor(g.closedIn.goal, seen) <= 1 && !this.canWalk(g, seen, g);
         this.investigate(g, seen, told ? told.heading : headingFromTrail(g.trail));
         g.lostSight = !told && closingIn;
       }
       // Noticed within reach, the player is caught there and then: his first step could lose them behind a door's leaf.
-      if (!wasPursuing && g.mode === 'pursuing' && !this.catchesHeld() && this.hasCaught(g, eye, false)) {
+      if (!wasPursuing && g.mode === 'pursuing' && !this.catchesHeld() && this.hasCaught(g, player, false)) {
         this.catchPlayer(g);
         return;
       }
-      const from = displaced(g.steer, g.x, g.z);
+      const from = bodyAt(g.steer, g);
       const { x: fromX, z: fromZ } = g;
       // Before the hold, which looks at where he is heading.
-      if (g.mode === 'tailing') this.aimTail(g, eye);
+      if (g.mode === 'tailing') this.aimTail(g, player);
       // Nothing holds a pursuer or an escort: not a turn, the player or an order to step
       // aside. A player on the move is soon too far from a held escort, and fails for it.
       const held = crowd !== undefined &&
         g.mode !== 'monitoring' && g.mode !== 'pursuing' && g.mode !== 'escorting' &&
         crowdHold(g.steer, this.steerInput(g), crowd, dt);
       if (!held) {
-        if (g.mode === 'tailing') this.tail(g, dt, eye);
-        else if (g.mode === 'escorting' && this.escortHolds && !this.world.canWalk(g, eye)) this.standFacing(g, eye);
+        if (g.mode === 'tailing') this.tail(g, dt, player);
+        else if (g.mode === 'escorting' && this.escortHolds && !this.world.canWalk(g, player)) this.standFacing(g, player);
         else if (g.mode !== 'monitoring') this.move(g, dt);
       } else if (g.mode === 'tailing') {
-        const { x, z } = this.walkTarget(g) ?? eye;
+        const { x, z } = this.walkTarget(g) ?? player;
         g.yaw = Math.atan2(x - g.x, z - g.z);
       }
       if (g.areaSearch) this.stepAreaSearch(g, g.areaSearch, dt);
       g.moving = Math.hypot(g.x - fromX, g.z - fromZ) > 1e-6;
-      if (g.mode === 'visiting' && this.desk && distance(g, this.desk) < 1e-3) this.sit(g, this.desk);
+      if (g.mode === 'visiting' && this.desk && distanceOnFloor(g, this.desk) < 1e-3) this.sit(g, this.desk);
       if (g.mode === 'monitoring') {
         this.applySeatedPose(i, g);
       } else {
         if (crowd) stepSteer(g.steer, this.steerInput(g), crowd, dt);
         // Animate from the distance actually covered: sprinting guards stride
         // faster and wider, a guard spinning in place stands neutral.
-        const { x, z } = displaced(g.steer, g.x, g.z);
+        const { x, z } = bodyAt(g.steer, g);
         const covered = Math.hypot(x - from.x, z - from.z) / dt;
         const speed = held && covered < SHUFFLE_SPEED_MPS ? 0 : covered;
         this.phases[i] += dt * walkPhaseRate(speed);
         applyWalkPose(this.rigs[i], this.phases[i], speed, x, z);
       }
       this.meshes[i].rotation.y = g.yaw;
-      const standing = !escorting && this.stepStand(g, eye, held, dt);
-      if (!escorting && !this.catchesHeld() && g.mode === 'pursuing' && this.hasCaught(g, eye, standing)) {
+      const standing = !escorting && this.stepStand(g, player, held, dt);
+      if (!escorting && !this.catchesHeld() && g.mode === 'pursuing' && this.hasCaught(g, player, standing)) {
         this.catchPlayer(g);
         return;
       }
@@ -1373,6 +1403,7 @@ export class SecurityGuardManager {
     g.mode = 'monitoring';
     g.x = desk.x;
     g.z = desk.z;
+    g.floor = floorOf(desk);
     g.yaw = desk.yaw;
     g.path = [];
     g.pathGoal = null;
@@ -1393,36 +1424,36 @@ export class SecurityGuardManager {
    * need: there he walks on while at least 3 m off, and otherwise backs out.
    * A closed stall is never a door he opens, so he waits outside it.
    */
-  private tail(g: Guard, dt: number, eye: THREE.Vector3): void {
+  private tail(g: Guard, dt: number, player: PlayerEye): void {
     if (g.closing) {
       this.move(g, dt);
       return;
     }
-    if (this.doors?.inDoorway?.(g)) this.backAway(g, dt, eye);
-    g.yaw = Math.atan2(eye.x - g.x, eye.z - g.z);
+    if (this.doors?.inDoorway?.(g)) this.backAway(g, dt, player);
+    g.yaw = Math.atan2(player.x - g.x, player.z - g.z);
   }
 
   /**
    * Holding a player he can't walk straight to, up on furniture or behind it: he came as near as
    * he could to catch them, so he stays there. Going nowhere, he takes no turn at a doorway.
    */
-  private standFacing(g: Guard, eye: THREE.Vector3): void {
-    const at = displaced(g.steer, g.x, g.z);
-    g.yaw = Math.atan2(eye.x - at.x, eye.z - at.z);
+  private standFacing(g: Guard, player: PlayerEye): void {
+    const at = bodyAt(g.steer, g);
+    g.yaw = Math.atan2(player.x - at.x, player.z - at.z);
     g.lastKnownPlayerPos = null;
     g.path = [];
     g.pathGoal = null;
   }
 
   /** Whether the tail closes in or stands, and where the player is now. */
-  private aimTail(g: Guard, eye: THREE.Vector3): void {
+  private aimTail(g: Guard, player: PlayerEye): void {
     const [near, far] = TAIL_DISTANCE_M;
-    const gap = distance(g, eye);
+    const gap = distanceOnFloor(g, player);
     const inDoorway = this.doors?.inDoorway?.(g) ?? false;
     if (gap > far + 1e-9) g.closing = true;
     else if (g.closing && (gap < near || (gap <= TAIL_STOP_M && !inDoorway))) g.closing = false;
     if (g.closing) {
-      g.lastKnownPlayerPos = { x: eye.x, z: eye.z };
+      g.lastKnownPlayerPos = placeOf(player);
       return;
     }
     g.lastKnownPlayerPos = null;
@@ -1434,11 +1465,11 @@ export class SecurityGuardManager {
   }
 
   /** One walking step away from the player: straight back, else turned up to 90° off. */
-  private backAway(g: Guard, dt: number, eye: THREE.Vector3): void {
-    const away = Math.atan2(g.x - eye.x, g.z - eye.z);
+  private backAway(g: Guard, dt: number, player: PlayerEye): void {
+    const away = Math.atan2(g.x - player.x, g.z - player.z);
     const stride = GUARD_PATROL_SPEED_MPS * dt;
     for (const turn of [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2]) {
-      const next = { x: g.x + Math.sin(away + turn) * stride, z: g.z + Math.cos(away + turn) * stride };
+      const next = shifted(g, Math.sin(away + turn) * stride, Math.cos(away + turn) * stride);
       if (!this.world.canWalk(g, next)) continue;
       g.x = next.x;
       g.z = next.z;

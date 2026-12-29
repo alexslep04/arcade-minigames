@@ -1,15 +1,15 @@
 import type { DisguiseId } from './sim/types';
+import type { XZ } from './world/crowd';
 import { AREA_SPECS, areaDoorways, type AreaSpec, type Rect } from './world/doorRegistry';
-
-type Point = { x: number; z: number };
+import { distanceOnFloor, inRect, placeOf, sameFloor } from './world/floors';
 
 /** A room customers never enter. */
 interface StaffArea {
   bounds: readonly Rect[];
   /** The middle of each doorway, in walls that belong to no room's bounds. */
-  doorways: readonly Point[];
+  doorways: readonly XZ[];
   /** The spot outside its door where a reporter waits. */
-  waitPoint: Point;
+  waitPoint: XZ;
 }
 
 export const staffAreas = (specs: readonly AreaSpec[]): StaffArea[] => specs
@@ -29,9 +29,9 @@ const REPORT_WAITING_RADIUS_M = 0.2;
 const IN_DOORWAY_M = 0.4;
 
 /** The staff room the point is in, or in the doorway of. */
-const staffAreaAt = ({ x, z }: Point, areas: readonly StaffArea[]): StaffArea | undefined =>
-  areas.find(({ bounds }) => bounds.some((b) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ)) ??
-  areas.find(({ doorways }) => doorways.some((d) => Math.hypot(x - d.x, z - d.z) <= IN_DOORWAY_M));
+const staffAreaAt = (p: XZ, areas: readonly StaffArea[]): StaffArea | undefined =>
+  areas.find(({ bounds }) => bounds.some((b) => inRect(p, b))) ??
+  areas.find(({ doorways }) => doorways.some((d) => distanceOnFloor(p, d) <= IN_DOORWAY_M));
 
 /** Spec 4.4: a report lands at this age even if no guard was reached. */
 export const REPORT_TIMEOUT_SECONDS = 25;
@@ -47,7 +47,7 @@ export interface PendingReport {
   /** The outfit worn at the time of the act: the one flagged on landing. */
   outfit: DisguiseId;
   /** Where the tamper happened: the guards are alerted there. */
-  at: { x: number; z: number };
+  at: XZ;
   elapsed: number;
 }
 
@@ -63,9 +63,9 @@ export function queueReport(
   reports: readonly PendingReport[],
   npcId: string,
   outfit: DisguiseId,
-  at: { x: number; z: number },
+  at: XZ,
 ): PendingReport[] {
-  return [...reports, { npcId, outfit, at: { x: at.x, z: at.z }, elapsed: 0 }];
+  return [...reports, { npcId, outfit, at: placeOf(at), elapsed: 0 }];
 }
 
 /**
@@ -90,20 +90,31 @@ export function stepReports(
   return { pending, landed };
 }
 
+/** How far the reporter at `from` is from the nearest guard on the same floor, for `stepReports`; null with none there. */
+export function nearestGuardDistance(from: XZ, guards: readonly XZ[]): number | null {
+  const nearest = Math.min(Infinity, ...guards.map((guard) => distanceOnFloor(guard, from)));
+  return Number.isFinite(nearest) ? nearest : null;
+}
+
 /**
- * Where a reporter at `from` walks: the nearest guard outside the staff areas
- * (customers never go in), else the lobby in front of the door the nearest
- * guard is behind. Null with no guards.
+ * Where a reporter at `from` walks, never to another floor: the nearest guard outside the staff
+ * areas (customers never go in), else the lobby in front of the door the nearest guard is behind.
+ * With every guard on another floor, in front of a door one of them is behind. Null if there is
+ * no such place.
  */
 export function reporterDestination(
-  from: Point, guards: readonly Point[], areas: readonly StaffArea[] = STAFF_AREAS,
-): Point | null {
-  const distance = (guard: Point) => Math.hypot(guard.x - from.x, guard.z - from.z);
-  const byDistance = [...guards].sort((a, b) => distance(a) - distance(b));
+  from: XZ, guards: readonly XZ[], areas: readonly StaffArea[] = STAFF_AREAS,
+): XZ | null {
+  const byDistance = guards.filter((guard) => sameFloor(guard, from))
+    .sort((a, b) => distanceOnFloor(a, from) - distanceOnFloor(b, from));
   const nearest = byDistance.find((guard) => !staffAreaAt(guard, areas)) ?? byDistance[0];
-  if (!nearest) return null;
-  const { x, z } = staffAreaAt(nearest, areas)?.waitPoint ?? nearest;
-  return { x, z };
+  if (nearest) {
+    const wait = staffAreaAt(nearest, areas)?.waitPoint;
+    return placeOf(wait && sameFloor(wait, from) ? wait : nearest);
+  }
+  const wait = guards.map((guard) => staffAreaAt(guard, areas)?.waitPoint)
+    .find((point) => point !== undefined && sameFloor(point, from));
+  return wait ? placeOf(wait) : null;
 }
 
 /**
@@ -114,16 +125,16 @@ export function rerouteReporters(
   reports: readonly PendingReport[],
   npcs: {
     reportWalkDone(npcId: string): boolean;
-    getAgent(npcId: string): Readonly<Point> | null;
-    startReport(npcId: string, target: Point): boolean;
+    getAgent(npcId: string): Readonly<XZ> | null;
+    startReport(npcId: string, target: XZ): boolean;
   },
-  guards: readonly Point[],
+  guards: readonly XZ[],
 ): void {
   for (const { npcId } of reports) {
     if (!npcs.reportWalkDone(npcId)) continue;
     const npc = npcs.getAgent(npcId);
     const target = npc ? reporterDestination(npc, guards) : null;
-    if (npc && target && Math.hypot(target.x - npc.x, target.z - npc.z) > REPORT_WAITING_RADIUS_M) {
+    if (npc && target && distanceOnFloor(target, npc) > REPORT_WAITING_RADIUS_M) {
       npcs.startReport(npcId, target);
     }
   }

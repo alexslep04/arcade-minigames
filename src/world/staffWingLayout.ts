@@ -1,6 +1,7 @@
 import { WING_HOLD_RANGE_M } from '../sim/config';
 import type { XZ } from './crowd';
 import type { Rect, SearchPoint } from './doorRegistry';
+import { floorsMeet, type FloorId } from './floors';
 import type { ElectricalPanelId, OuterDoorId, WingPropId } from './interactables';
 import type { NorthAnnexBounds } from './northAnnex';
 import { NORTH_WALL_BACK_Z } from './stallLayout';
@@ -68,6 +69,8 @@ export interface WingSpot {
   id: string;
   x: number;
   z: number;
+  /** Its stand is on it too; the middle one if missing. */
+  floor?: FloorId;
   w: number;
   d: number;
   h: number;
@@ -76,7 +79,8 @@ export interface WingSpot {
 }
 
 /** Whether the player is near enough to hold a key there: near the stand, or near any side of the thing itself. */
-export function inHoldReach({ x, z, w, d, stand }: Omit<WingSpot, 'id'>, player: XZ): boolean {
+export function inHoldReach({ x, z, floor, w, d, stand }: Omit<WingSpot, 'id'>, player: XZ): boolean {
+  if (!floorsMeet({ x, z, floor }, player)) return false;
   const toStand = Math.hypot(player.x - stand.x, player.z - stand.z);
   const toProp = Math.hypot(
     Math.max(0, Math.abs(player.x - x) - w / 2),
