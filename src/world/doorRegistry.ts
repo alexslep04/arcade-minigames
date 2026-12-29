@@ -1,8 +1,16 @@
 import { RESTROOM_AREAS } from './areas';
+import {
+  CORRIDOR_SEARCH_POINTS,
+  SERVICE_CORRIDOR,
+  SOUTH_STAIRS_PASSAGE,
+  STORAGE_DOORWAYS,
+  STORAGE_OPEN,
+  STORAGE_SEARCH_POINTS,
+} from './basementLayout';
 import type { Chokepoint, XZ } from './crowd';
 import { EMPLOYEE_RESTROOM_BOUNDS, employeeStallPoint } from './employeeRestroom';
 import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
-import { distanceOnFloor, inRect, placeOf, type FloorRect, type Place } from './floors';
+import { SOUTH_STAIRS, STAIRS, distanceOnFloor, floorOf, inRect, placeOf, stairAt, type FloorRect, type Place, type StairDoor, type StairSpec } from './floors';
 import type { DoorInteractableId } from './interactables';
 import { MAINTENANCE_DOOR_ID, MAINTENANCE_ROOM_BOUNDS } from './maintenanceCloset';
 import { NORTH_WALL_BACK_Z, WALL_T, type NorthAnnexBounds } from './northAnnex';
@@ -49,7 +57,7 @@ export type DoorAccess = 'public' | 'staff' | 'keycard' | 'stall' | 'code';
 export type DoorUser = 'customer' | 'worker' | 'guard';
 export type AreaId = 'west_restroom' | 'south_restroom' | 'casino_restroom' | 'maintenance_room' | 'employee_room' |
   'security_room' | 'employee_restroom' | 'staff_wing' | 'prize_stockroom' | 'manager_office' | 'electrical_room' |
-  'vault_lobby' | 'vault';
+  'vault_lobby' | 'vault' | 'storage_hall' | 'service_corridor';
 export type AreaKind = 'restroom' | 'staff_room' | 'locked_room';
 
 export type Rect = FloorRect;
@@ -76,6 +84,9 @@ export interface AreaSpec {
   id: AreaId;
   kind: AreaKind;
   bounds: readonly Rect[];
+  /** The middles of the ways in that have no door, from the area `from`. */
+  openings?: readonly XZ[];
+  from?: AreaId;
   /** Whether customers go in. */
   customers: boolean;
   /** Whether maintenance workers go in. */
@@ -127,6 +138,18 @@ const stallDoors = (south: boolean): DoorSpec[] => STALL_ZS.map((_, k) => ({
   area: null,
 }));
 
+/** Middle of a stair door's doorway. */
+const stairDoorway = ({ wall, min, max, outside, inside, floor }: StairDoor): Place => {
+  const [along, across] = [(min + max) / 2, (outside + inside) / 2];
+  return placeOf(wall === 'east' ? { x: across, z: along, floor } : { x: along, z: across, floor });
+};
+/** All of a stairwell between its doors, on both floors: a stair changes floors halfway. */
+const stairwellBounds = ({ flights, well }: StairSpec): Rect[] =>
+  [...flights.flatMap((flight): Rect[] => [{ ...flight, floor: 0 }, { ...flight, floor: -1 }]), ...(well ? [well.head, well.foot] : [])]
+    .map(({ minX, maxX, minZ, maxZ, floor }) => ({ minX, maxX, minZ, maxZ, floor }));
+
+const middleOf = ({ minX, maxX, minZ, maxZ, floor }: Rect): Place => placeOf({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, floor });
+
 export const DOOR_SPECS: readonly DoorSpec[] = [
   { id: 'restroom_door', access: 'public', doorway: { x: -31.0, z: -10.5 }, area: 'west_restroom' },
   { id: 'south_restroom_door', access: 'public', doorway: { x: -1.0, z: 23.0 }, area: 'south_restroom' },
@@ -166,6 +189,8 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
     id: 'vault_door', access: 'code', doorway: { x: VAULT_DOOR.x, z: VAULT_DOOR.z }, area: 'vault', from: 'vault_lobby',
     autoCloseSeconds: VAULT_DOOR_CLOSE_SECONDS, shutsBehindPlayer: true,
   },
+  // The stairs behind it lead only to the basement, so to people they are a part of that.
+  { id: 'south_stairs_door', access: 'staff', doorway: stairDoorway(SOUTH_STAIRS.well.doors[0]), area: 'service_corridor' },
   ...stallDoors(false),
   ...stallDoors(true),
   ...([0, 1, 2] as const).map((i): DoorSpec => ({
@@ -295,6 +320,22 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     // Entered through the lobby, so the wait is before that one's door.
     waitPoint: { ...VAULT_LOBBY_FRONT },
   },
+  // The basement. Customers never go down, so every wait is before the door of the stairs.
+  {
+    id: 'storage_hall', kind: 'staff_room', bounds: [STORAGE_OPEN, ...STORAGE_DOORWAYS],
+    openings: STORAGE_DOORWAYS.map(middleOf), from: 'service_corridor',
+    customers: false, workers: true, guardFollow: true,
+    searchPoints: STORAGE_SEARCH_POINTS,
+    waitPoint: placeOf(SOUTH_STAIRS.top),
+  },
+  {
+    id: 'service_corridor', kind: 'staff_room',
+    bounds: [...SERVICE_CORRIDOR, SOUTH_STAIRS_PASSAGE, ...stairwellBounds(SOUTH_STAIRS)],
+    customers: false, workers: true, guardFollow: true,
+    // Upstairs he goes down through the door at once: nobody hides on the stairs.
+    searchPoints: CORRIDOR_SEARCH_POINTS,
+    waitPoint: placeOf(SOUTH_STAIRS.top),
+  },
 ];
 
 const OPENS: Readonly<Record<DoorUser, readonly DoorAccess[]>> = {
@@ -341,6 +382,14 @@ export function isLockedRoomNode(p: XZ): boolean {
     [SECURITY_DOOR_FRONT, VAULT_LOBBY_FRONT].some((front) => distanceOnFloor(p, front) < 1e-6);
 }
 
+/**
+ * And nodes off the middle floor's patrols alone: the basement's, the stairs' and the one before
+ * their door. A guard who came down after somebody goes back up by himself.
+ */
+export function isOffMiddleFloor(p: XZ): boolean {
+  return floorOf(p) !== 0 || stairAt(p) !== null || STAIRS.some(({ top }) => distanceOnFloor(p, top) < 1e-6);
+}
+
 /** The doorways people take in turn: every door but the stalls'. */
 export function doorChokepoints(): Chokepoint[] {
   return DOOR_SPECS.filter((door) => door.access !== 'stall').map(({ id, doorway }) => ({ id, ...doorway }));
@@ -348,12 +397,12 @@ export function doorChokepoints(): Chokepoint[] {
 
 /** The areas a guard follows a wanted player into. */
 export function followAreas(): SearchArea[] {
-  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, searchPoints, followRadiusM }) => ({
+  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, searchPoints, followRadiusM, openings = [], from }) => ({
     id,
     bounds,
-    doorways: areaDoorways({ id }),
+    doorways: [...areaDoorways({ id }), ...openings],
     points: searchPoints,
-    from: DOOR_SPECS.find((door) => door.area === id)?.from,
+    from: from ?? DOOR_SPECS.find((door) => door.area === id)?.from,
     followRadiusM,
   }));
 }

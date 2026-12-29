@@ -380,11 +380,14 @@ describe('rooms, doors and routes on two floors', () => {
 
   it('under a room is not in it', () => {
     for (const spec of AREA_SPECS) {
-      const { minX, maxX, minZ, maxZ } = spec.bounds[0];
+      const { minX, maxX, minZ, maxZ, floor = 0 } = spec.bounds[0];
       const middle = { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 };
-      expect(areaAt(middle)?.id, spec.id).toBe(spec.id);
-      expect(areaAt(below(middle)), spec.id).toBeNull();
-      expect(isInStaffArea(below(middle)), spec.id).toBe(false);
+      const [there, across] = floor === 0 ? [middle, below(middle)] : [below(middle), middle];
+      expect(areaAt(there)?.id, spec.id).toBe(spec.id);
+      // Only the South restroom has a room right under it, the service corridor.
+      const other = spec.id === 'south_restroom' ? 'service_corridor' : undefined;
+      expect(areaAt(across)?.id, spec.id).toBe(other);
+      expect(isInStaffArea(across), spec.id).toBe(other !== undefined);
     }
     expect(lockedRoomAt(OFFICE)).toBe('manager_office');
     expect(lockedRoomAt(below(OFFICE))).toBeNull();

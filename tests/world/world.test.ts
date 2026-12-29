@@ -1,4 +1,4 @@
-import { placeOfFeet } from '../../src/world/floors';
+import { SOUTH_STAIRS, floorOf, placeOfFeet, stairAt } from '../../src/world/floors';
 import { PhysicsWorld } from '../../src/world/physics';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1232,12 +1232,15 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       );
 
       // 1. Floor collider top strictly at y = -0.05 spanning x ∈ [-39, 32], z ∈ [-24, 30.5]
-      const floorCollider = staticBoxes[0];
-      expect(floorCollider.y + floorCollider.hy).toBeCloseTo(-0.05, 5);
-      expect(floorCollider.x - floorCollider.hx).toBeCloseTo(-39, 5);
-      expect(floorCollider.x + floorCollider.hx).toBeCloseTo(32, 5);
-      expect(floorCollider.z - floorCollider.hz).toBeCloseTo(-24, 5);
-      expect(floorCollider.z + floorCollider.hz).toBeCloseTo(30.5, 5);
+      // (in pieces since V7, with the South stairs' hole between them)
+      const slab = staticBoxes.slice(0, staticBoxes.findIndex((b) => b.y > 0)).filter((b) => b.x - b.hx < 28);
+      for (const piece of slab) expect(piece.y + piece.hy).toBeCloseTo(-0.05, 5);
+      expect(Math.min(...slab.map((b) => b.x - b.hx))).toBeCloseTo(-39, 5);
+      expect(Math.max(...slab.map((b) => b.x + b.hx))).toBeCloseTo(32, 5);
+      expect(Math.min(...slab.map((b) => b.z - b.hz))).toBeCloseTo(-24, 5);
+      expect(Math.max(...slab.map((b) => b.z + b.hz))).toBeCloseTo(30.5, 5);
+      const hole = SOUTH_STAIRS.flights.reduce((sum, f) => sum + (f.maxX - f.minX) * (f.maxZ - f.minZ), 0);
+      expect(slab.reduce((sum, b) => sum + 4 * b.hx * b.hz, 0)).toBeCloseTo(71 * 54.5 - hole, 1);
 
       // 2. Exactly 48 playable cabinet slots (cabinet_0..47) with per-slot liveScreenTargets & anchors
       expect(populated.machineSlots).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
@@ -1254,7 +1257,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       const bounds = SOUTH_RESTROOM_ANNEX_BOUNDS;
       expect(bounds.minZ).toBe(23);
       expect((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)).toBeCloseTo(78.1, 4);
-      expect(doors.size).toBe(27); // 13 stalls, 3 restroom entrances, closet, employee room and security room, employee restroom and its stall, 4 in the staff wing, the vault's 2
+      expect(doors.size).toBe(28); // the South stairs' (V7), 13 stalls, 3 restroom entrances, closet, employee room and security room, employee restroom and its stall, 4 in the staff wing, the vault's 2
       const world = Object.assign(Object.create(ArcadeWorld.prototype), { doors, physics: physicsStub });
       for (const [id, entry] of doors) {
         expect(world.toggleDoor(id)).toBe(true);
@@ -2019,7 +2022,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('V3A guard nav: 73 nodes with restroom common areas, the V3B2 closet, the V3C employee room, the V3C2 security room, the V4B employee restroom, the V4E casino restroom and staff wing, the V5D vault, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
+  it('V3A guard nav: 89 nodes with restroom common areas, the V3B2 closet, the V3C employee room, the V3C2 security room, the V4B employee restroom, the V4E casino restroom and staff wing, the V5D vault, the V7 stairs and basement, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables } = await buildArcade();
@@ -2028,8 +2031,9 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       const customer = createCustomerNavigationGraph();
       // 37 arcade + 12 restroom common-area nodes + the maintenance closet's 2 (V3B2)
       // + the employee room's 2 (V3C) + the security room's 3 (V3C2) + the employee restroom's 2 (V4B)
-      // + the casino restroom's 5 and the staff wing's 7 (V4E) + the vault's 3 (V5D).
-      expect(guard).toHaveLength(73);
+      // + the casino restroom's 5 and the staff wing's 7 (V4E) + the vault's 3 (V5D)
+      // + the South stairs' 4 and the basement's 12 (V7).
+      expect(guard).toHaveLength(89);
       expect(guard.some(n => 'stallId' in n)).toBe(false);
       for (let i = 0; i < 37; i++) {
         expect(guard[i].x).toBe(arcade[i].x);
@@ -2044,7 +2048,9 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       expect(guard.slice(53, 56).every(n => n.zone === undefined && n.x > 11 && n.z < -17)).toBe(true);
       expect(guard.slice(56, 58).every(n => n.zone === undefined && n.x < -12 && n.z < -25)).toBe(true);
       expect(guard.slice(63, 70).every(n => n.zone === undefined && n.x < -19 && n.z < -21)).toBe(true);
-      expect(guard.slice(70).every(n => n.zone === undefined && n.x > 27 && n.z === -2)).toBe(true);
+      expect(guard.slice(70, 73).every(n => n.zone === undefined && n.x > 27 && n.z === -2)).toBe(true);
+      expect(guard.slice(73).map(n => n.floor ?? 0)).toEqual([0, 0, 0, ...Array.from({ length: 13 }, () => -1)]);
+      expect(guard.slice(0, 73).every(n => n.floor === undefined)).toBe(true);
       expect(guard.filter(n => n.zone === 'west_restroom')).toHaveLength(6);
       expect(guard.filter(n => n.zone === 'south_restroom')).toHaveLength(6);
       expect(guard.filter(n => n.zone === 'casino_restroom')).toHaveLength(5);
@@ -2851,6 +2857,8 @@ describe('V4D the crowd\'s view of the arcade', () => {
         graph.forEach((node, i) => {
           // The desk chair is a seat: the guard sits on it.
           if (node.x === SECURITY_DESK_SEAT.x && node.z === SECURITY_DESK_SEAT.z) return;
+          // The crowd's grid is the middle floor's.
+          if (floorOf(node) !== 0 || stairAt(node)) return;
           expect(floor.blockedDisc(node.x, node.z, CROWD_BODY_RADIUS_M), `${name} ${i}`).toBe(false);
         });
       }

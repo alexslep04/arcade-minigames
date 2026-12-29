@@ -22,6 +22,9 @@ import { SecurityCameras, SecurityMonitors, cameraSeesPoint, type SecurityCamera
 import { buildWorld } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
+// This file makes up a basement of its own; the real one is in basement.test.ts.
+vi.mock('../../src/world/basement', () => ({ buildBasement: () => {} }));
+
 const MIDDLE: ReadonlySet<FloorId> = new Set([0]);
 const BASEMENT: ReadonlySet<FloorId> = new Set([-1]);
 const BOTH: ReadonlySet<FloorId> = new Set([0, -1]);
@@ -287,7 +290,7 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
 
   it('an outage begun upstairs is dark downstairs, and ends in both', () => {
     const { allPanels, pool } = world.getLighting();
-    expect(allPanels.map((panels) => panels.parent)).toEqual([floorGroup(scene, 0), basement()]);
+    expect(allPanels.map((panels) => panels.parent)).toEqual([floorGroup(scene, 0), basement(), stairsGroup(scene)]);
     expect(allPanels[1].count).toBe(CELLAR.length);
     // Under the basement's ceiling, the second moved aside as it says.
     const matrix = new THREE.Matrix4();

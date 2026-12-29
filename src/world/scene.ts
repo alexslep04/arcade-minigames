@@ -69,7 +69,7 @@ import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
 import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, type DoorUser } from './doorRegistry';
-import { EYE_HEIGHT_M, FLOOR_Y, distanceOnFloor, floorOf, floorsMeet, groundBelow, inRect, placeOf, placeOfFeet, sameFloor, shifted, type FloorId } from './floors';
+import { EYE_HEIGHT_M, FLOOR_Y, SOUTH_STAIRS, STAIRS, distanceOnFloor, floorOf, floorsMeet, groundBelow, inRect, placeOf, placeOfFeet, sameFloor, shifted, type FloorId } from './floors';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import type { RestroomZone, WaypointNode } from './npcs';
 import {
@@ -132,6 +132,9 @@ import { buildStaffWing, type StaffWing } from './staffWing';
 import { STAFF_WING_BOUNDS, WING_GUARD_EDGES, WING_GUARD_NODES } from './staffWingLayout';
 import type { LoungeSlide } from './loungeTvContent';
 import { buildVault } from './vault';
+import { buildBasement } from './basement';
+import { BASEMENT_EDGES, BASEMENT_NODES } from './basementLayout';
+import { buildStairs } from './stairs';
 import {
   VAULT_LOBBY_BOUNDS,
   VAULT_LOBBY_DOOR_HEIGHT,
@@ -291,7 +294,8 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
  * (West 37-42, South 43-48), re-indexed from the customer graph with their
  * zone tags, then the staff rooms: maintenance room (49-50), employee room (51-52),
  * security room (53-55) and employee restroom (56-57), then the casino restroom's front, entry and spine
- * (58-62), the staff wing (63-69) and the vault (70-72). Stall interiors are left out, so guards never path into a stall.
+ * (58-62), the staff wing (63-69), the vault (70-72), the South stairs from the lounge down (73-76)
+ * and the basement (77-88). Stall interiors are left out, so guards never path into a stall.
  */
 export function createGuardNavigationGraph(): WaypointNode[] {
   const customer = createCustomerNavigationGraph();
@@ -354,6 +358,19 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   for (const at of [VAULT_LOBBY_FRONT, VAULT_LOBBY_SEARCH_POINTS[0], VAULT_SEARCH_POINT]) {
     nodes[last].neighbors.push(nodes.length);
     last = nodes.push({ ...placeOf(at), neighbors: [last] }) - 1;
+  }
+  // V7 the South stairs (73-76), off the hall's South-East node (13), and the basement (77-88) at
+  // their foot. An edge down the stairs is walked along their ground, like any other.
+  last = 13;
+  for (const at of [SOUTH_STAIRS.top, ...SOUTH_STAIRS.via, SOUTH_STAIRS.bottom, BASEMENT_NODES[0]]) {
+    nodes[last].neighbors.push(nodes.length);
+    last = nodes.push({ ...placeOf(at), neighbors: [last] }) - 1;
+  }
+  const basement = last;
+  nodes.push(...BASEMENT_NODES.slice(1).map((at) => ({ ...placeOf(at), neighbors: [] })));
+  for (const [i, j] of BASEMENT_EDGES) {
+    nodes[basement + i].neighbors.push(basement + j);
+    nodes[basement + j].neighbors.push(basement + i);
   }
   return nodes;
 }
@@ -1371,10 +1388,14 @@ export class ArcadeWorld {
       interactables.registerOccluder(wall);
       physics.addStaticBox(x, base + h / 2, z, w / 2, h / 2, d / 2);
     };
-    for (const [left, right] of southSegments) {
+    // The lounge's part is split once more, round the door of the stairs.
+    const [stairsDoor] = SOUTH_STAIRS.well.doors;
+    const southWall = [southSegments[0], [doorXMax, stairsDoor.min], [stairsDoor.max, 17]];
+    for (const [left, right] of southWall) {
       perimeter((left + right) / 2, 23.17, right - left, 0.34);
     }
     perimeter((doorXMin + doorXMax) / 2, 23.17, doorXMax - doorXMin, 0.34, 2.6);
+    perimeter((stairsDoor.min + stairsDoor.max) / 2, 23.17, stairsDoor.max - stairsDoor.min, 0.34, stairsDoor.height);
     for (const z of [-17.17, 17.17]) perimeter(23, z, 12, 0.34);
     // The casino's east wall, split around the doorways of its restroom and the vault's lobby
     // (North to South), with a lintel over each.
@@ -1463,9 +1484,8 @@ export class ArcadeWorld {
     for (const [left, right] of northSegments) {
       addWallTrim((left + right) / 2, -ROOM_DEPTH / 2 + 0.03, right - left, 0, null, magentaTrimMat);
     }
-    for (const [left, right] of southSegments) {
-      addWallTrim((left + right) / 2, 22.97, right - left, Math.PI, cyanTrimMat, magentaTrimMat);
-    }
+    for (const [left, right] of southSegments) addWallTrim((left + right) / 2, 22.97, right - left, Math.PI, cyanTrimMat, null);
+    for (const [left, right] of southWall) addWallTrim((left + right) / 2, 22.97, right - left, Math.PI, null, magentaTrimMat);
     addWallTrim(-ROOM_WIDTH / 2 + 0.03, westNorthCenterZ, westNorthLen, Math.PI / 2, cyanTrimMat, magentaTrimMat);
     addWallTrim(-ROOM_WIDTH / 2 + 0.03, westSouthCenterZ, westSouthLen, Math.PI / 2, cyanTrimMat, magentaTrimMat);
     addWallTrim(28.97, 0, 34, -Math.PI / 2, goldTrimMat, null);
@@ -3070,7 +3090,7 @@ export class ArcadeWorld {
     addDisplayCase(5.0, -14.2, Math.PI / 2);
     addDisplayCase(8.2, -14.2, Math.PI / 2);
 
-    // 18 Potted Trees framing Lobby, West Wing, Central Hall, South Lounge, Bar & Lucky Lounge
+    // 17 Potted Trees framing Lobby, West Wing, Central Hall, South Lounge, Bar & Lucky Lounge
     const plantPositions: Array<[number, number]> = [
       // Lobby (4)
       [-14.0, -21.8],
@@ -3087,9 +3107,8 @@ export class ArcadeWorld {
       [12.0, -4.2],
       [12.0, 4.2],
       [-14.0, 1.0],
-      // South Lounge & Token Tap Bar (4)
+      // South Lounge & Token Tap Bar (3): the stairs' door took the lounge's East one
       [-13.8, 21.8],
-      [10.5, 21.8],
       [-30.0, 3.2],
       [-16.0, 15.2],
       // Grand Lucky Lounge (2)
@@ -3423,6 +3442,12 @@ export class ArcadeWorld {
     const employeeRestroom = await buildEmployeeRestroom(scene, physics, interactables, assets);
     registerHingedDoor(doors, employeeRestroom.door);
     registerStallDoor(doors, 'employee_stall_door', employeeRestroom.stall.pivot, employeeRestroom.stall.collider);
+
+    // V7: the basement, and every stair down to it.
+    buildBasement(scene, physics, interactables);
+    for (const stair of STAIRS) {
+      for (const door of buildStairs(stair, scene, physics, interactables).doors) registerHingedDoor(doors, door);
+    }
 
     // ========================================================================
     // 6. Collision-Free Navigation Graph & Room Waypoints for Customer NPCs
@@ -3846,8 +3871,7 @@ export class ArcadeWorld {
 
   getNavigationGraph(): WaypointNode[] {
     return this.navigationGraph.map((node) => ({
-      x: node.x,
-      z: node.z,
+      ...placeOf(node),
       neighbors: [...node.neighbors],
     }));
   }
@@ -4213,6 +4237,7 @@ export class ArcadeWorld {
       electrical_door: this.doors.get('electrical_door')?.isOpen ?? false,
       vault_lobby_door: this.doors.get('vault_lobby_door')?.isOpen ?? false,
       vault_door: this.doors.get('vault_door')?.isOpen ?? false,
+      south_stairs_door: this.doors.get('south_stairs_door')?.isOpen ?? false,
       casino_restroom_door: this.doors.get('casino_restroom_door')?.isOpen ?? false,
       casino_stall_door_0: this.doors.get('casino_stall_door_0')?.isOpen ?? false,
       casino_stall_door_1: this.doors.get('casino_stall_door_1')?.isOpen ?? false,

@@ -13,7 +13,7 @@ import {
   type SteerState,
   type XZ,
 } from './crowd';
-import { areaAt, isInStaffArea, isLockedRoomNode, type SearchArea, type SearchPoint } from './doorRegistry';
+import { areaAt, isInStaffArea, isLockedRoomNode, isOffMiddleFloor, type SearchArea, type SearchPoint } from './doorRegistry';
 import { feelOutFar, feelOutNear, joinDoorLine, spotOffLeaf } from './doorWalk';
 import {
   EYE_HEIGHT_M,
@@ -29,6 +29,7 @@ import {
   placeOfFeet,
   sameFloor,
   shifted,
+  stairEndAhead,
   walkTowards,
   type FloorId,
 } from './floors';
@@ -48,6 +49,7 @@ import {
 import { GuardVisitSchedule } from './guardVisits';
 import type { DoorInteractableId, InteractableManager } from './interactables';
 import { COUCH_POSE, SHUFFLE_SPEED_MPS, type WaypointXZ } from './npcs';
+import { moveToFloor } from './floorView';
 import { SPAWN_POS } from './scene';
 import { ESCORT_FOLLOW_DISTANCE_M } from '../stealthFlow';
 
@@ -337,6 +339,7 @@ export class SecurityGuardManager {
         steer: createSteerState(x, z) });
       this.phases[i] = 0;
       applyWalkPose(this.rigs[i], 0, 0, x, z, groundY(this.guards[this.guards.length - 1]));
+      moveToFloor(mesh, this.guards[this.guards.length - 1]);
       mesh.rotation.y = 0;
     });
   }
@@ -701,9 +704,12 @@ export class SecurityGuardManager {
 
   /**
    * He goes to look for a player last seen at `seen`, going `heading`: into the area they
-   * were in or entering, to search it, else a little past the spot.
+   * were in or entering, to search it, else a little past the spot. Seen on the stairs, they are
+   * taken to be where they were getting off.
    */
-  private investigate(g: Guard, seen: WaypointXZ, heading: XZ | null): void {
+  private investigate(g: Guard, at: WaypointXZ, towards: XZ | null): void {
+    const off = towards && stairEndAhead(at, towards);
+    const [seen, heading] = off ? [off.end, off.heading] : [at, towards];
     g.mode = 'investigating';
     g.path = [];
     g.told = null;
@@ -932,7 +938,7 @@ export class SecurityGuardManager {
         }
       }
     } else {
-      const options = [...parent.keys()].filter(i => i !== start && !isLockedRoomNode(this.graph[i]));
+      const options = [...parent.keys()].filter(i => i !== start && !isLockedRoomNode(this.graph[i]) && !isOffMiddleFloor(this.graph[i]));
       end = options[Math.min(options.length - 1, Math.floor(this.rng() * options.length))];
     }
     if (end === undefined) return [];
@@ -1339,6 +1345,7 @@ export class SecurityGuardManager {
         applyWalkPose(this.rigs[i], this.phases[i], speed, x, z, groundY(at));
       }
       this.meshes[i].rotation.y = g.yaw;
+      moveToFloor(this.meshes[i], bodyAt(g.steer, g));
       const standing = !escorting && this.stepStand(g, player, held, dt);
       if (!escorting && !this.catchesHeld() && g.mode === 'pursuing' && this.hasCaught(g, player, standing)) {
         this.catchPlayer(g);

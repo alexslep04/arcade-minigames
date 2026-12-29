@@ -6,6 +6,7 @@ import { PLAYER_CLEARANCE_M, bodyAt, walksIntoPlayer, type CrowdBody, type Crowd
 import { DOOR_SPECS, doorSpec } from './doorRegistry';
 import { DOOR_LINE_M, DOORWAY_EDGE_M, feelOut, joinDoorLine, leavesAgainst, nearestOnLeg, spotOffLeaf } from './doorWalk';
 import { distanceOnFloor, flatDistance, groundY, shifted } from './floors';
+import { moveToFloor } from './floorView';
 import type { DoorInteractableId, InteractableManager } from './interactables';
 import { planRoute } from './navPlan';
 import { COUCH_POSE, SHUFFLE_SPEED_MPS, witnesses, type WaypointXZ } from './npcs';
@@ -394,6 +395,7 @@ export class WorkerManager {
       applyWalkPose(rig, figure.phase, speed, figure.x, figure.z, ground);
     }
     rig.root.rotation.y = w.yaw;
+    moveToFloor(rig.root, bodyAt(w.steer, w));
     const held = w.seated ? null : w.prop;
     props.toolkit.visible = held === 'toolkit';
     props.trash_bag.visible = held === 'trash_bag';

@@ -1,0 +1,398 @@
+import * as THREE from 'three';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AssetRegistry } from '../../src/world/assets';
+import { LIGHT_POOL_SIZE } from '../../src/world/lighting';
+import { BASEMENT_LIGHTS } from '../../src/world/basementLayout';
+import { followAreas } from '../../src/world/doorRegistry';
+import { floorGroup, moveToFloor, stairsGroup } from '../../src/world/floorView';
+import { SOUTH_STAIRS, firstStop, floorAtY, groundY, placeOf, stairAt, stairEndAhead, type FloorId, type StairSpec, type XZ } from '../../src/world/floors';
+import { InteractableManager } from '../../src/world/interactables';
+import { People } from '../../src/world/people';
+import type { ArcadeWorld } from '../../src/world/scene';
+import { createGuardNavigationGraph } from '../../src/world/scene';
+import { SecurityGuardManager } from '../../src/world/securityGuards';
+import { buildStairs } from '../../src/world/stairs';
+import { WAY_DOWN, walker } from './basementWalk';
+import { buildArcade, buildWorld } from './buildArcade';
+import { createMock2dDocument } from './mock2d';
+
+const { flights, well, top, bottom, via } = SOUTH_STAIRS;
+const UP = [...WAY_DOWN].reverse();
+const inside = ({ minX, maxX, minZ, maxZ }: { minX: number; maxX: number; minZ: number; maxZ: number }, x: number, z: number) =>
+  x > minX && x < maxX && z > minZ && z < maxZ;
+
+describe('the South stairs in the built arcade', () => {
+  let mock: ReturnType<typeof createMock2dDocument>;
+  let built: Awaited<ReturnType<typeof buildWorld>>;
+  let world: ArcadeWorld;
+  let scene: THREE.Scene;
+  let feet: THREE.Vector3;
+
+  beforeAll(async () => {
+    mock = createMock2dDocument();
+    built = await buildWorld();
+    ({ world, scene } = built);
+    feet = new THREE.Vector3();
+    built.physics.getPlayerPosition.mockImplementation(() => feet.clone());
+  });
+  afterAll(() => {
+    mock.restore();
+    vi.unstubAllGlobals();
+  });
+
+  it('nothing solid is in anybody\'s way on a flight, and no collider under its lower half', () => {
+    const faults: string[] = [];
+    for (const flight of flights) {
+      for (let x = flight.minX + 0.05; x < flight.maxX; x += 0.2) {
+        for (let z = flight.minZ + 0.05; z < flight.maxZ; z += 0.2) {
+          const y = groundY({ x, z });
+          for (const b of built.staticBoxes) {
+            if (Math.abs(b.x - x) > b.hx || Math.abs(b.z - z) > b.hz) continue;
+            if (b.y - b.hy < y + 3.1) faults.push(`${x}, ${z}: ${JSON.stringify(b)}`);
+          }
+        }
+      }
+    }
+    expect(faults).toEqual([]);
+  });
+
+  it('is walled in all round to over the head of whoever jumps, but for its door and its foot', () => {
+    const { block, head, foot, doors: [door] } = well;
+    const open = [...flights, head, foot];
+    const gaps: string[] = [];
+    for (let x = block.minX + 0.02; x < block.maxX; x += 0.1) {
+      for (let z = block.minZ + 0.02; z < block.maxZ; z += 0.1) {
+        if (open.some((r) => inside(r, x, z))) continue;
+        for (const y of [-3.9, -2, 0.1, 1.5, 3]) {
+          if (!built.staticBoxes.some((b) => Math.abs(b.x - x) <= b.hx && Math.abs(b.y - y) <= b.hy && Math.abs(b.z - z) <= b.hz)) {
+            gaps.push(`${x.toFixed(2)}, ${y}, ${z.toFixed(2)}`);
+          }
+        }
+      }
+    }
+    // Rects of the block that touch an open place are cut to it exactly, so only rounding could leave a gap.
+    expect(gaps).toEqual([]);
+    // The wall between the two flights hides whoever is on the other one.
+    const eye = (p: XZ) => new THREE.Vector3(p.x, groundY(p) + 1.65, p.z);
+    expect(built.interactables.hasLineOfSight(eye({ x: 9.6, z: 26 }), eye({ x: 8.5, z: 26 }))).toBe(false);
+    expect(built.interactables.hasLineOfSight(eye({ x: 9.6, z: 26 }), eye(via[0]))).toBe(true);
+    expect(door.outside).toBeLessThan(head.minZ);
+    // 1.5 m or more behind the door: the first step.
+    expect(flights[0].minZ - door.inside).toBeGreaterThanOrEqual(1.5);
+  });
+
+  it("the South wall's booth, case and restroom are clear of the door's leaf", () => {
+    const door = built.doors.get('south_stairs_door');
+    const own = built.staticBoxes[door.collider.id - 1];
+    const { pivot, closedAngle, openAngle } = door;
+    const others = built.staticBoxes.filter((b) => b !== own && b.y + b.hy > 0.05 && b.y - b.hy < 2.3);
+    const corner = new THREE.Vector3();
+    const local = new THREE.Box3().setFromObject(pivot).getSize(new THREE.Vector3());
+    const wide = Math.max(local.x, local.z);
+    const hits: string[] = [];
+    for (let k = 1; k <= 20; k++) {
+      pivot.rotation.y = closedAngle + (openAngle - closedAngle) * k / 20;
+      pivot.updateWorldMatrix(true, true);
+      const hinge = pivot.getWorldPosition(new THREE.Vector3());
+      // Along the leaf's middle line, away from the hinge itself.
+      for (let d = 0.12; d <= wide - 0.02; d += 0.05) {
+        corner.set(d, 1, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), pivot.rotation.y).add(hinge);
+        for (const b of others) {
+          if (Math.abs(b.x - corner.x) < b.hx && Math.abs(b.z - corner.z) < b.hz) hits.push(`${k}/20 at ${d.toFixed(2)}: ${JSON.stringify(b)}`);
+        }
+        // It opens into the stairwell, so nothing in the lounge can be in its way.
+        expect(corner.z).toBeGreaterThan(23);
+        expect(corner.x).toBeGreaterThan(well.head.minX);
+      }
+    }
+    pivot.rotation.y = closedAngle;
+    pivot.updateWorldMatrix(true, true);
+    expect(hits).toEqual([]);
+    // And in front of it there is room for a body over all its width.
+    const floor = world.getStaticFloor();
+    for (let x = 9.6; x <= 10.3; x += 0.1) {
+      for (let z = 21.4; z <= 22.6; z += 0.1) expect(floor.blockedDisc(x, z, 0.35), `${x}, ${z}`).toBe(false);
+    }
+  });
+
+  it('a frame upstairs, on the stairs and below draws the right floors, whoever is on the stairs included', () => {
+    const drawn: boolean[][] = [];
+    Object.assign((world as unknown as { renderer: object }).renderer, {
+      getRenderTarget: () => null, setRenderTarget: () => {},
+      render: () => drawn.push([floorGroup(scene, 0).visible, stairsGroup(scene).visible, floorGroup(scene, -1).visible]),
+    });
+    const lights = () => {
+      let count = 0;
+      scene.traverseVisible((o) => { if (o instanceof THREE.Light) count++; });
+      return count;
+    };
+    const at = (p: XZ, jump = 0) => {
+      feet.set(p.x, groundY(p) + jump, p.z);
+      world.render();
+      return drawn.pop();
+    };
+    const total = lights();
+    const middle = [true, true, false];
+    const both = [true, true, true];
+    const below = [false, true, true];
+    expect(at(top)).toEqual(middle);
+    expect(at({ x: 10, z: 24 })).toEqual(middle);
+    for (const p of [{ x: 10, z: 25.2 }, via[0], via[1], { x: 8, z: 25.2 }]) {
+      expect(at(p), `${p.x}, ${p.z}`).toEqual(both);
+      expect(lights()).toBe(total);
+      expect(at(p, 1), `jump at ${p.x}, ${p.z}`).toEqual(both);
+    }
+    expect(at(bottom)).toEqual(below);
+    expect(at({ x: -20, z: 27, floor: -1 })).toEqual(below);
+    expect(lights()).toBe(total);
+    expect(at(top)).toEqual(middle);
+    const { pool } = world.getLighting();
+    expect(pool.lights).toHaveLength(LIGHT_POOL_SIZE);
+    // 29 upstairs as ever, 13 in the basement, 2 on the stairs.
+    expect([LIGHT_POOL_SIZE, BASEMENT_LIGHTS.length]).toEqual([29, 13]);
+    expect((stairsGroup(scene).userData.lights as { lights: unknown[] }[]).map((stair) => stair.lights.length)).toEqual([2]);
+  });
+
+  it('a power cut on the stairs is dark on both floors and ends in both', () => {
+    feet.set(via[0].x, groundY(via[0]), via[0].z);
+    world.render();
+    const { allPanels, pool } = world.getLighting();
+    const look = () => pool.lights.map((l) => [l.intensity, l.color.getHex()]);
+    const before = look();
+    world.setPowerOut(true);
+    expect(allPanels.map(({ visible }) => visible)).toEqual([true, true, true]);
+    expect(new Set(pool.lights.filter((l) => l.intensity > 0).map((l) => l.color.getHex())).size).toBe(1);
+    expect(look()).not.toEqual(before);
+    // It ends when he is down.
+    feet.set(bottom.x, -4, bottom.z);
+    world.render();
+    world.setPowerOut(false);
+    expect(allPanels.some(({ visible }) => visible)).toBe(false);
+    feet.set(via[0].x, groundY(via[0]), via[0].z);
+    world.render();
+    expect(look()).toEqual(before);
+  });
+
+  describe("a guard's figure and capsule", () => {
+    const crew = async () => {
+      const root = floorGroup(scene, 0);
+      const before = new Set(root.children);
+      const guards = await SecurityGuardManager.create(root as unknown as THREE.Scene,
+        { instantiate: async () => new THREE.Group() } as unknown as AssetRegistry, createGuardNavigationGraph(), built.interactables,
+        vi.fn(), vi.fn(), { canOpen: () => true, isOpen: () => true, open: () => {}, inShutStall: () => false }, () => 0.37);
+      guards.setSearchAreas(followAreas());
+      const figures = root.children.filter((child) => !before.has(child));
+      return { guards, figures };
+    };
+    const openDoor = (open: boolean) => {
+      const door = built.doors.get('south_stairs_door');
+      door.pivot.rotation.y = open ? door.openAngle : door.closedAngle;
+      door.pivot.updateWorldMatrix(true, true);
+    };
+
+    it('stand on the steps, in view from both floors, and go back upstairs with a new shift', async () => {
+      openDoor(true);
+      const { guards, figures } = await crew();
+      const bodies = { addAgentBody: vi.fn(() => ({})), setAgentBody: vi.fn(), removeAgentBody: vi.fn(), stepAgents: vi.fn() };
+      const people = new People(bodies as never, world.getStaticFloor(), [], world.getStaticFloor(-1));
+      const [guard] = guards.getAgents();
+      const [figure] = figures;
+      Object.assign(guard, placeOf(top));
+      guards.investigateAt({ ...bottom }, 1, { x: 0, z: -1 });
+      const seen = new Set<string>();
+      const eye = new THREE.Vector3(1000, 1.65, 1000);
+      let steepest = 0;
+      let last = groundY(guard);
+      for (let i = 0; i < 32 * 8 && !(guard.floor === -1 && !stairAt(guard)); i++) {
+        guards.update(1 / 32, eye, true);
+        const ground = groundY(guard);
+        figure.updateWorldMatrix(true, false);
+        // His walk bobs a few centimetres.
+        expect(figure.position.y - ground).toBeGreaterThan(-1e-6);
+        expect(figure.position.y - ground).toBeLessThan(0.08);
+        const group = stairAt(guard) ? stairsGroup(scene) : floorGroup(scene, guard.floor ?? 0);
+        expect(figure.parent).toBe(group);
+        seen.add(group.name);
+        people.syncBodies(guards.getBodies(true).filter(({ id }) => id === guard.id), { x: 1000, z: 1000 }, new Set());
+        expect(bodies.setAgentBody.mock.lastCall![4]).toBeCloseTo(ground, 6);
+        steepest = Math.max(steepest, Math.abs(ground - last));
+        last = ground;
+      }
+      expect([...seen]).toEqual(['floor_0', stairsGroup(scene).name, 'floor_-1']);
+      // 6 m/s at 32 Hz on a slope of 2 in 3: no jump in his height.
+      expect(steepest).toBeLessThan(0.14);
+      // The bell and a new shift: everybody is on the middle floor again, his figure as well.
+      guards.reset(1);
+      for (const g of guards.getAgents()) expect([g.floor ?? 0, stairAt(g)]).toEqual([0, null]);
+      expect(figure.parent).toBe(floorGroup(scene, 0));
+      expect(figure.position.y).toBe(0);
+      figures.forEach((f) => f.removeFromParent());
+      openDoor(false);
+    });
+  });
+
+  it('a new run begun on the stairs puts the player upstairs, on his feet', () => {
+    const place = vi.fn((x: number, y: number, z: number) => { feet.set(x, y, z); });
+    Object.assign(built.physics, { setPlayerPosition: place });
+    feet.set(via[1].x, groundY(via[1]), via[1].z);
+    world.resetPlayerPosition();
+    expect(floorAtY(feet.y)).toBe(0);
+    expect(feet.y).toBe(0);
+    expect(stairAt({ x: feet.x, z: feet.z })).toBeNull();
+  });
+});
+
+describe('walking the South stairs with the player\'s body', () => {
+  let arcade: Awaited<ReturnType<typeof buildArcade>>;
+  let mock: ReturnType<typeof createMock2dDocument>;
+  let body: Awaited<ReturnType<typeof walker>>;
+  beforeAll(async () => {
+    mock = createMock2dDocument();
+    arcade = await buildArcade();
+    body = await walker(arcade);
+  });
+  afterAll(() => {
+    body.physics.dispose();
+    mock.restore();
+  });
+
+  it.each([10, 60, 240])('down and up at %i Hz, on the ground all the way', (hz) => {
+    for (const [way, end] of [[WAY_DOWN, -4], [UP, 0]] as const) {
+      for (const run of [[], ['ShiftLeft']]) {
+        body.put(way[0]);
+        let off = 0;
+        const stuck = body.walk(way, 1 / hz, (feet) => {
+          off = Math.max(off, Math.abs(feet.y - groundY({ x: feet.x, z: feet.z, floor: floorAtY(feet.y) })));
+          return run;
+        });
+        expect(stuck).toBeNull();
+        expect(off, `${run} to ${end}`).toBeLessThan(0.12);
+        expect(body.physics.getPlayerPosition().y).toBeCloseTo(end, 1);
+      }
+    }
+  });
+
+  it.each([10, 60, 240])('with a jump at the head and at the foot at %i Hz he lands on the stairs or a floor, never in one', (hz) => {
+    // Up the steps at a sprint a jump is no higher than the run, so this is over all of them.
+    let highest = 0;
+    for (const [way, end] of [[WAY_DOWN, -4], [UP, 0]] as const) {
+      for (const run of [[], ['ShiftLeft']]) {
+        // A jump begun at each point round the first and the last step.
+        for (const from of [24.4, 24.8, 25.05, 25.15, 25.5, 26]) {
+          for (const nearTop of [true, false]) {
+            body.put(way[0]);
+            let jumped = false;
+            const stuck = body.walk(way, 1 / hz, (feet) => {
+              const ground = groundY({ x: feet.x, z: feet.z, floor: floorAtY(feet.y) });
+              expect(feet.y - ground, `${from} ${nearTop} ${run} at ${feet.x}, ${feet.y}, ${feet.z}`).toBeGreaterThan(-0.12);
+              highest = Math.max(highest, feet.y - ground);
+              const here = nearTop === feet.x > 9 && (way === WAY_DOWN === nearTop ? feet.z >= from : feet.z <= from);
+              if (jumped || !here) return run;
+              jumped = true;
+              return [...run, 'Space'];
+            });
+            expect(stuck, `${from} ${nearTop} ${run}`).toBeNull();
+            expect(jumped).toBe(true);
+          }
+        }
+        // Settle.
+        for (let i = 0; i < hz; i++) body.step(way[way.length - 1], 1 / hz);
+        expect(body.physics.getPlayerPosition().y).toBeCloseTo(end, 1);
+      }
+    }
+    expect(highest).toBeGreaterThan(0.8);
+  }, 60_000);
+});
+
+describe('who goes where on a stair', () => {
+  const DOWN = { end: bottom, heading: { x: 0, z: -1 } };
+  const UPWARDS = { end: top, heading: { x: 0, z: -1 } };
+
+  it.each<[string, XZ, XZ, typeof DOWN | null]>([
+    ['down the first flight', { x: 10, z: 26 }, { x: 0, z: 1 }, DOWN],
+    ['up it', { x: 10, z: 26 }, { x: 0, z: -1 }, UPWARDS],
+    ['over the landing', { x: 9, z: 29 }, { x: -1, z: 0 }, DOWN],
+    ['back over it', { x: 9, z: 29 }, { x: 1, z: 0 }, UPWARDS],
+    ['down the second', { x: 8, z: 26 }, { x: 0, z: -1 }, DOWN],
+    ['up the second', { x: 8, z: 26 }, { x: 0, z: 1 }, UPWARDS],
+    ['across a flight', { x: 10, z: 26 }, { x: 1, z: 0 }, null],
+    ['out by the door at its head', { x: 10, z: 24 }, { x: 0, z: -1 }, UPWARDS],
+    ['in by it', { x: 10, z: 24 }, { x: 0, z: 1 }, DOWN],
+    ['to it from the passage', { x: 8, z: 24.5, floor: -1 }, { x: 0, z: 1 }, UPWARDS],
+    ['off it into the passage', { x: 8, z: 24.5, floor: -1 }, { x: 0, z: -1 }, DOWN],
+    ['straight under its head', { x: 10, z: 24, floor: -1 }, { x: 0, z: -1 }, null],
+    ['not on it', { x: 10, z: 20 }, { x: 0, z: 1 }, null],
+  ])('%s', (_, at, heading, want) => {
+    const got = stairEndAhead(at, heading);
+    if (!want) return expect(got).toBeNull();
+    expect(got?.end).toEqual(want.end);
+    expect(got?.heading.x).toBeCloseTo(want.heading.x);
+    expect(got?.heading.z).toBeCloseTo(want.heading.z);
+  });
+
+  it('the first stop on the way to another floor is the stairs, and on them the next corner', () => {
+    const cabinet = { x: -10, z: 0 };
+    expect(firstStop({ x: -20, z: 27, floor: -1 }, cabinet)).toEqual(bottom);
+    expect(firstStop({ x: 8, z: 26, floor: -1 }, cabinet)).toEqual(via[1]);
+    expect(firstStop({ x: 8.2, z: 29 }, cabinet)).toEqual(via[0]);
+    expect(firstStop({ x: 10, z: 28.9 }, cabinet)).toEqual(top);
+    expect(firstStop({ x: 10, z: 24 }, cabinet)).toEqual(cabinet);
+    // At the foot of them he goes on at once, not only from the first step.
+    expect(firstStop(bottom, cabinet)).toEqual(via[1]);
+    expect(firstStop({ x: 7.7, z: 24.6, floor: -1 }, cabinet)).toEqual(via[1]);
+    expect(firstStop({ x: 6.5, z: 23.6, floor: -1 }, cabinet)).toEqual(bottom);
+    expect(firstStop({ x: 5, z: 0 }, cabinet)).toEqual(cabinet);
+    expect(firstStop({ x: 5, z: 0 }, bottom)).toEqual(top);
+  });
+
+  it('a figure moves only between the floors\' groups', () => {
+    const scene = new THREE.Scene();
+    const figure = new THREE.Group();
+    scene.add(figure);
+    moveToFloor(figure, bottom);
+    expect(figure.parent).toBe(scene);
+    floorGroup(scene, 0).add(figure);
+    for (const [at, group] of [[bottom, floorGroup(scene, -1)], [via[0], stairsGroup(scene)], [top, floorGroup(scene, 0)]] as const) {
+      moveToFloor(figure, at);
+      expect(figure.parent).toBe(group);
+    }
+  });
+});
+
+describe('any stair', () => {
+  it('has steps, rails, lamps and a door at the bottom where the spec has one', () => {
+    const mock = createMock2dDocument();
+    const spec: StairSpec = {
+      id: 'made_up',
+      flights: [
+        { minX: 0, maxX: 4, minZ: 0, maxZ: 2, axis: 'x', from: 0, to: -4 },
+      ],
+      top: { x: -1, z: 1 }, bottom: { x: 7, z: 1, floor: -1 }, via: [{ x: 2, z: 1 }],
+      well: {
+        block: { minX: -2.3, maxX: 6.3, minZ: -0.3, maxZ: 2.3 },
+        head: { minX: -2, maxX: 0, minZ: 0, maxZ: 2 },
+        foot: { minX: 4, maxX: 6, minZ: 0, maxZ: 2, floor: -1 },
+        doors: [{ id: 'south_stairs_door', wall: 'east', floor: -1 as FloorId, min: 0.3, max: 1.7, height: 2.2, outside: 6.3, inside: 6, hinge: 'north', sign: 'UP' }],
+      },
+    };
+    try {
+      const scene = new THREE.Scene();
+      const interactables = new InteractableManager();
+      const boxes: { y: number; hy: number }[] = [];
+      const physics = { addStaticBox: vi.fn((_x: number, y: number, _z: number, _hx: number, hy: number) => {
+        boxes.push({ y, hy });
+        return {} as never;
+      }) };
+      const { doors } = buildStairs(spec, scene, physics, interactables);
+      expect(doors).toHaveLength(1);
+      const leaf = new THREE.Box3().setFromObject(doors[0].pivot);
+      expect(floorGroup(scene, -1).getObjectById(doors[0].pivot.id)).toBe(doors[0].pivot);
+      expect(leaf.min.y).toBeCloseTo(-4, 1);
+      expect(leaf.max.y).toBeLessThan(-1.7);
+      expect(() => buildStairs({ ...spec, well: undefined }, scene, physics, interactables)).toThrow('no walls');
+      expect(boxes.every(({ y, hy }) => y - hy >= -4 - 1e-6)).toBe(true);
+    } finally {
+      mock.restore();
+    }
+  });
+});

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { STAIRS, floorAtY, groundY, stairAt, type FloorId, type StairSpec } from './floors';
+import { STAIRS, floorAtY, floorOf, groundY, stairAt, type FloorId, type StairSpec, type XZ } from './floors';
 
 /**
  * V7: which floors are drawn. Everything of a floor hangs in that floor's group, in world
@@ -12,6 +12,8 @@ export const FLOOR_IDS: readonly FloorId[] = [0, -1];
 
 const STAIRS_GROUP = 'stairs_between_floors';
 
+const floorName = (floor: FloorId): string => `floor_${floor}`;
+
 function namedGroup(scene: THREE.Object3D, name: string): THREE.Group {
   const found = scene.children.find((child) => child.name === name);
   if (found) return found as THREE.Group;
@@ -23,12 +25,25 @@ function namedGroup(scene: THREE.Object3D, name: string): THREE.Group {
 
 /** The group everything of that floor goes in; made on the first call. */
 export function floorGroup(scene: THREE.Object3D, floor: FloorId): THREE.Group {
-  return namedGroup(scene, `floor_${floor}`);
+  return namedGroup(scene, floorName(floor));
 }
 
 /** For the stairs themselves, seen from both floors: always drawn. Made on the first call. */
 export function stairsGroup(scene: THREE.Object3D): THREE.Group {
   return namedGroup(scene, STAIRS_GROUP);
+}
+
+/**
+ * Hangs somebody's figure where he is drawn with whatever is round him: in the group of his floor,
+ * or on a stair in the stairs', as somebody at one end of it sees him past its middle. Only for a
+ * figure that hangs in one of these groups; any other stays where it is. Cheap to call every frame.
+ */
+export function moveToFloor(figure: THREE.Object3D, at: XZ): void {
+  const { parent } = figure;
+  const scene = parent?.parent;
+  if (!scene || ![STAIRS_GROUP, ...FLOOR_IDS.map(floorName)].includes(parent.name)) return;
+  const group = stairAt(at) ? stairsGroup(scene) : floorGroup(scene, floorOf(at));
+  if (group !== parent) group.add(figure);
 }
 
 /** Puts whatever was built straight into the scene in the middle floor's group. Returns the groups. */

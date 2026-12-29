@@ -81,7 +81,7 @@ import { soldOutMachines } from './sim/vending';
 import { disguiseCarryRefusal, DISGUISES, wearableDisguises } from './sim/wardrobe';
 import { createCabinetStatusSelector } from './world/cabinetStatus';
 import { pocketAreaAt } from './world/areas';
-import { distanceOnFloor, placeOf, placeOfEye, placeOfFeet } from './world/floors';
+import { distanceOnFloor, firstStop, placeOf, placeOfEye, placeOfFeet } from './world/floors';
 import type {
   Action,
   BaccaratBetTarget,
@@ -4110,7 +4110,8 @@ async function bootstrap(): Promise<void> {
             bearingRad: escortBearingRad(
               world.getCamera().getWorldDirection(new Vector3()),
               playerPos,
-              escort.target,
+              // Caught downstairs, he is led to the stairs first.
+              firstStop(playerPos, escort.target),
             ),
           };
         }

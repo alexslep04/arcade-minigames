@@ -138,7 +138,10 @@ describe('floors', () => {
   });
 
   it('no two flights share a point seen from above, and none lies over or under a room', () => {
-    const rooms = AREA_SPECS.flatMap((area) => area.bounds);
+    // A stair's own well is a part of the corridor it leads to.
+    const inWell = (r: FloorRect) => STAIRS.some(({ well }) => well && r.minX >= well.block.minX && r.maxX <= well.block.maxX &&
+      r.minZ >= well.block.minZ && r.maxZ <= well.block.maxZ);
+    const rooms = AREA_SPECS.flatMap((area) => area.bounds).filter((bounds) => !inWell(bounds));
     expect(flightFaults(STAIRS, rooms)).toEqual([]);
     expect(flightFaults(STAIR_LIST, [])).toEqual([]);
     expect(flightFaults([STAIR, { ...STAIR, id: 'again' }], [])).not.toEqual([]);

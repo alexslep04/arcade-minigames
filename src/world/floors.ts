@@ -36,12 +36,68 @@ export interface StairSpec {
   flights: readonly Flight[];
   top: XZ;
   bottom: XZ;
-  /** The landings, top to bottom. */
+  /** The landings, top to bottom: at least one point, as top and bottom don't meet each other. */
   via: readonly XZ[];
+  /** What `buildStairs` puts round it; none on a made-up stair. */
+  well?: StairWell;
 }
 
+/** A stair's walls, seen from above. All of `block` is solid but its flights and the two places before their ends. */
+export interface StairWell {
+  block: FloorRect;
+  /** The middle floor's ground between its door and the first step. */
+  head: FloorRect;
+  /** The basement's ground before the last step, open to the room there. */
+  foot: FloorRect;
+  doors: readonly StairDoor[];
+}
+
+/** A door into a stairwell. Its leaf swings in, away from the floor it leads to. */
+export interface StairDoor {
+  id: string;
+  /** The way the wall faces the floor: `south` for one that faces North, at the South side of a room. */
+  wall: 'north' | 'south' | 'east';
+  floor?: FloorId;
+  /** The doorway along the wall, frame included. */
+  min: number;
+  max: number;
+  height: number;
+  /** The wall's two faces, across it: the floor's side and the stairs'. */
+  outside: number;
+  inside: number;
+  hinge: 'north' | 'south' | 'east' | 'west';
+  sign: string;
+}
+
+/**
+ * South stairs: through the South lounge's wall, down to the South, round on a landing, and back
+ * North to the basement. The first step is far enough behind the door for its leaf.
+ */
+export const SOUTH_STAIRS: StairSpec & { well: StairWell } = {
+  id: 'south_stairs',
+  flights: [
+    { minX: 9.15, maxX: 11.15, minZ: 25.1, maxZ: 28.1, axis: 'z', from: 0, to: -2 },
+    { minX: 6.95, maxX: 11.15, minZ: 28.1, maxZ: 29.9, axis: 'x', from: -2, to: -2 },
+    { minX: 6.95, maxX: 8.95, minZ: 25.1, maxZ: 28.1, axis: 'z', from: -4, to: -2 },
+  ],
+  // Out on the floor before its door: where he gets off.
+  top: { x: 9.95, z: 21.4 },
+  bottom: { x: 7.95, z: 23.6, floor: -1 },
+  via: [{ x: 9.95, z: 29 }, { x: 7.95, z: 29 }],
+  well: {
+    block: { minX: 6.61, maxX: 11.49, minZ: 23.34, maxZ: 30.24 },
+    head: { minX: 9.15, maxX: 11.15, minZ: 23.34, maxZ: 25.1 },
+    foot: { minX: 6.61, maxX: 8.95, minZ: 23.34, maxZ: 25.1, floor: -1 },
+    doors: [{
+      // Its leaf comes to rest along the well's West wall, with no room for anybody to be caught behind it.
+      id: 'south_stairs_door', wall: 'south', min: 9.2, max: 10.7, height: 2.4,
+      outside: 23, inside: 23.34, hinge: 'west', sign: 'STAIRS',
+    }],
+  },
+};
+
 /** No two of their flights share a point seen from above, and none lies over or under a room. */
-export const STAIRS: readonly StairSpec[] = [];
+export const STAIRS: readonly StairSpec[] = [SOUTH_STAIRS];
 
 /** So near the edge of a flight a point is still on it, or a point worked out to be on the edge could miss it for a rounding error. */
 const EDGE_M = 1e-6;
@@ -58,6 +114,65 @@ export function stairAt(p: XZ, stairs: readonly StairSpec[] = STAIRS): StairSpec
 export function stairEndAt(p: XZ, floor: FloorId, stairs: readonly StairSpec[] = STAIRS): XZ | null {
   const stair = stairAt(p, stairs);
   return stair && (floor === 0 ? stair.top : stair.bottom);
+}
+
+/** From one end of the stair to the other, by its landings. */
+const walkDown = ({ top, via, bottom }: StairSpec): readonly XZ[] => [top, ...via, bottom];
+
+/** The legs of a walk, and how a point lies to each: metres along it, and beside it. */
+function legsOf(line: readonly XZ[], p: XZ) {
+  return line.slice(1).map((to, i) => {
+    const from = line[i];
+    const length = flatDistance(from, to);
+    const way = { x: (to.x - from.x) / length, z: (to.z - from.z) / length };
+    const at = Math.min(length, Math.max(0, (p.x - from.x) * way.x + (p.z - from.z) * way.z));
+    return { from, to, way, left: length - at, beside: Math.hypot(p.x - from.x - way.x * at, p.z - from.z - way.z * at) };
+  });
+}
+
+const least = <T>(items: readonly T[], by: (item: T) => number): T =>
+  items.reduce((best, item) => (by(item) < by(best) ? item : best));
+
+/** Going less than this much along a stair's line, somebody is going to neither end of it. */
+const ALONG_STAIR = 0.3;
+
+/**
+ * The end of the stair somebody on it, or between it and its doors, is heading for, and the way he
+ * gets off there (a unit vector). Null anywhere else, or if he is going across. Round a landing it is the line he
+ * follows that counts, as he goes neither up nor down there.
+ */
+export function stairEndAhead(p: XZ, heading: XZ, stairs: readonly StairSpec[] = STAIRS): { end: XZ; heading: XZ } | null {
+  const stair = stairAt(p, stairs) ?? stairs.find(({ well }) => well && (inRect(p, well.head) || inRect(p, well.foot)));
+  if (!stair) return null;
+  const legs = legsOf(walkDown(stair), p);
+  const along = ({ way }: (typeof legs)[number]) => heading.x * way.x + heading.z * way.z;
+  // Beside a corner two legs are as near: the one he goes along.
+  const down = along(least(legs, (leg) => leg.beside - Math.abs(along(leg))));
+  if (Math.abs(down) < ALONG_STAIR) return null;
+  if (down > 0) return { end: stair.bottom, heading: legs[legs.length - 1].way };
+  const { x, z } = legs[0].way;
+  return { end: stair.top, heading: { x: -x, z: -z } };
+}
+
+/** So near the end of a leg somebody has done with it. */
+const CORNER_M = 0.7;
+
+/** Where to walk to first for something at `to`: straight there, or by the nearest stair if it is on another floor. */
+export function firstStop(from: XZ, to: XZ, stairs: readonly StairSpec[] = STAIRS): XZ {
+  const on = stairAt(from, stairs);
+  if (!on && sameFloor(from, to)) return to;
+  const lines = (on ? [on] : stairs).map((stair) => (floorOf(to) === 0 ? [...walkDown(stair)].reverse() : walkDown(stair)));
+  if (lines.length === 0) return to;
+  const line = least(lines, ([start]) => flatDistance(start, from));
+  const legs = legsOf(line, from);
+  if (!on) {
+    // Before its door or its first step he has come to it already, and goes on.
+    const [{ left, beside, to: next }] = legs;
+    const there = beside < CORNER_M && left < flatDistance(line[0], next) - 1e-6;
+    return there || flatDistance(from, line[0]) < CORNER_M ? next : line[0];
+  }
+  const leg = least(legs, ({ beside }) => beside);
+  return ((leg.left < CORNER_M && legs[legs.indexOf(leg) + 1]) || leg).to;
 }
 
 /** The height of the ground there: a stair's, or else its floor's. */
@@ -227,8 +342,13 @@ export const SLAB_BOTTOM_Y = -0.55;
 
 /** A slab seen from above, without the flights that go through it: the pieces that are left, whole where there is no stair. */
 export function cutForStairs(slab: FloorRect, stairs: readonly StairSpec[] = STAIRS): FloorRect[] {
-  let pieces: FloorRect[] = [slab];
-  for (const hole of stairs.flatMap(({ flights }) => flights)) pieces = pieces.flatMap((piece) => cut(piece, hole));
+  return cutOut(slab, stairs.flatMap(({ flights }) => flights));
+}
+
+/** What is left of a rectangle without the holes. */
+export function cutOut(whole: FloorRect, holes: readonly FloorRect[]): FloorRect[] {
+  let pieces: FloorRect[] = [whole];
+  for (const hole of holes) pieces = pieces.flatMap((piece) => cut(piece, hole));
   return pieces;
 }
 

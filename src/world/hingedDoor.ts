@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { InteractableManager, OuterDoorId } from './interactables';
+import { FLOOR_Y, type FloorId } from './floors';
 import type { PhysicsWorld } from './physics';
 
 const LEAF_T = 0.06;
@@ -39,7 +40,13 @@ export interface EastWallDoorSpec {
   color: number;
 }
 
-export type HingedDoorSpec = NorthWallDoorSpec | EastWallDoorSpec;
+/** A doorway in a wall facing -Z, its room on the +Z side. The leaf always swings a quarter turn into the room (+Z). */
+export interface SouthWallDoorSpec extends Omit<NorthWallDoorSpec, 'wall'> {
+  wall: 'south';
+}
+
+/** `floor`: the one it stands on, the middle one if missing. */
+export type HingedDoorSpec = (NorthWallDoorSpec | EastWallDoorSpec | SouthWallDoorSpec) & { floor?: FloorId };
 
 export interface HingedDoor {
   id: OuterDoorId;
@@ -69,15 +76,27 @@ function toNorthFrame(spec: EastWallDoorSpec): NorthWallDoorSpec {
   };
 }
 
+/** A South-wall door is built in the North-wall frame too, under a parent turned half round: both axes the other way. */
+function halfTurned(spec: SouthWallDoorSpec): NorthWallDoorSpec {
+  return {
+    ...spec, wall: 'north', xMin: -spec.xMax, xMax: -spec.xMin, roomZ: -spec.roomZ,
+    hinge: spec.hinge === 'west' ? 'east' : 'west',
+  };
+}
+
+/** The turn of a door's parent about Y, by its wall. */
+const MOUNT_TURN = { north: 0, east: -Math.PI / 2, south: Math.PI } as const;
+
 /** Builds and registers a closed door: the leaf with a handle on both faces, and its collider. */
 export function buildHingedDoor(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   physics: Pick<PhysicsWorld, 'addStaticBox'>,
   interactables: InteractableManager,
   spec: HingedDoorSpec,
 ): HingedDoor {
-  const east = spec.wall === 'east';
-  const local = spec.wall === 'east' ? toNorthFrame(spec) : spec;
+  const wall = spec.wall ?? 'north';
+  const local = spec.wall === 'east' ? toNorthFrame(spec) : spec.wall === 'south' ? halfTurned(spec) : spec;
+  const ground = FLOOR_Y[spec.floor ?? 0];
   const { id, xMin, xMax, height, roomZ, hinge, color } = local;
   /** Direction along X from the hinge to the closed leaf's free edge. */
   const dir = hinge === 'west' ? 1 : -1;
@@ -88,7 +107,7 @@ export function buildHingedDoor(
   // The pivot is the leaf's room-side corner, so it swings clear of the jamb.
   const pivot = new THREE.Group();
   pivot.name = `${id}_pivot`;
-  pivot.position.set(hingeX, 0, roomZ);
+  pivot.position.set(hingeX, ground, roomZ);
   const leaf = new THREE.Mesh(
     new THREE.BoxGeometry(width, leafH, LEAF_T),
     new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.25 }),
@@ -102,10 +121,10 @@ export function buildHingedDoor(
     handle.position.set(dir * (width - 0.18), 1.06, z);
     pivot.add(handle);
   }
-  if (east) {
+  if (wall !== 'north') {
     const mount = new THREE.Group();
     mount.name = `${id}_mount`;
-    mount.rotation.y = -Math.PI / 2;
+    mount.rotation.y = MOUNT_TURN[wall];
     mount.add(pivot);
     scene.add(mount);
   } else {
@@ -115,9 +134,11 @@ export function buildHingedDoor(
 
   const centreX = (xMin + xMax) / 2;
   const leafZ = roomZ + LEAF_T / 2;
-  const collider = east
-    ? physics.addStaticBox(-leafZ, height / 2, centreX, LEAF_T / 2, height / 2, (xMax - xMin) / 2)
-    : physics.addStaticBox(centreX, height / 2, leafZ, (xMax - xMin) / 2, height / 2, LEAF_T / 2);
+  const y = ground + height / 2;
+  const sign = wall === 'south' ? -1 : 1;
+  const collider = wall === 'east'
+    ? physics.addStaticBox(-leafZ, y, centreX, LEAF_T / 2, height / 2, (xMax - xMin) / 2)
+    : physics.addStaticBox(sign * centreX, y, sign * leafZ, (xMax - xMin) / 2, height / 2, LEAF_T / 2);
 
   return {
     id,
@@ -126,7 +147,7 @@ export function buildHingedDoor(
     closedAngle: 0,
     openAngle: dir * Math.PI / 2,
     inSweep: (point) => {
-      const { x, z } = east ? { x: point.z, z: -point.x } : point;
+      const { x, z } = wall === 'east' ? { x: point.z, z: -point.x } : { x: sign * point.x, z: sign * point.z };
       const along = (x - hingeX) * dir;
       const inward = roomZ - z;
       return along >= -SWEEP_MARGIN_M && inward >= -SWEEP_MARGIN_M &&

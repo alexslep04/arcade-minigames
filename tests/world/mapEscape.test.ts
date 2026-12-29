@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it, describe } from 'vitest';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 import { BODY_MAX_Y } from '../../src/world/crowd';
 import { AREA_SPECS, type AreaId } from '../../src/world/doorRegistry';
+import { FLOOR_Y, floorOf } from '../../src/world/floors';
 import { NORTH_ANNEX_HEIGHT } from '../../src/world/northAnnex';
 import type { PhysicsWorld } from '../../src/world/physics';
 import { ArcadeWorld } from '../../src/world/scene';
@@ -75,15 +76,19 @@ describe('nobody jumps out of the map (V4E)', () => {
   const wayOut = (id: AreaId, runs: number): string | null => {
     let seed = 4242;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const [{ x, z }] = room(id).searchPoints;
-    const spots = [{ x, y: 0, z, tried: 0 }];
+    const [start] = room(id).searchPoints;
+    const ground = FLOOR_Y[floorOf(start)];
+    // With no door between two rooms, he is still inside in the other one.
+    const inside = AREA_SPECS.filter((area) => area.id === id || (area.openings && [area.id, area.from].includes(id)) ||
+      (room(id).openings && area.id === room(id).from));
+    const spots = [{ x: start.x, y: ground, z: start.z, tried: 0 }];
     const known = new Set<string>();
     for (let run = 0; run < runs; run++) {
       let from = spots[0];
       let best = -1;
       for (let i = 0; i < 12; i++) {
         const spot = spots[Math.floor(random() * spots.length)];
-        const worth = random() * (spot.y + 0.3) / (1 + spot.tried);
+        const worth = random() * (spot.y - ground + 0.3) / (1 + spot.tried);
         if (worth > best) [from, best] = [spot, worth];
       }
       from.tried++;
@@ -93,7 +98,7 @@ describe('nobody jumps out of the map (V4E)', () => {
         const held = ['Space', ...(random() < 0.9 ? ['KeyW'] : []), ...(random() < 0.4 ? ['ShiftLeft'] : [])];
         for (let i = 10 + Math.floor(random() * 40); i > 0; i--) {
           const p = step(yaw, ...held);
-          if (!within(id, p)) return `run ${run}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}`;
+          if (!inside.some((area) => within(area.id, p))) return `run ${run}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}`;
           const key = `${Math.round(p.x / 0.4)},${Math.round(p.y / 0.15)},${Math.round(p.z / 0.4)}`;
           if (!player.grounded || known.has(key)) continue;
           known.add(key);

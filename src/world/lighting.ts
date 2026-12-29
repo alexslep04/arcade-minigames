@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RESTROOM_AREAS } from './areas';
+import { BASEMENT_CEILING_Y } from './basementLayout';
 import { FLOOR_IDS, floorGroup, stairsGroup, type FloorLights, type Point } from './floorView';
 import { FLOOR_Y, floorOf, type FloorId, type StairSpec } from './floors';
 import { WING_CORRIDOR_MID_Z, WING_ROOMS_MID_Z } from './staffWingLayout';
@@ -27,7 +28,6 @@ const PANEL_ABOVE_LAMP_M = 0.3 - PANEL_BELOW_CEILING_M;
 /** Room left between a panel and the fitting or beam beside it. */
 const PANEL_GAP_M = 0.005;
 const ARCADE_CEILING_Y = 5.0;
-const BASEMENT_CEILING_Y = FLOOR_Y[-1] + 3.2;
 /** Panels where no light of its own hangs: the staff wing's corridor and the manager's office. */
 export const EXTRA_EMERGENCY_PANELS = [
   { x: -24.0, z: WING_CORRIDOR_MID_Z },

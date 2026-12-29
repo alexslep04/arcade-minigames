@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { vi } from 'vitest';
 import { AssetRegistry } from '../../src/world/assets';
+import { groundBelow } from '../../src/world/floors';
 import { InteractableManager } from '../../src/world/interactables';
 import type { JobBoardFace } from '../../src/world/jobBoardFace';
 import type { ToolSpotItems } from '../../src/world/maintenanceCloset';
@@ -19,6 +20,7 @@ export async function realPhysics(staticBoxes: readonly StaticBox[]) {
   const physics = await PhysicsWorld.create();
   const colliders = staticBoxes.map((box) =>
     physics.addStaticBox(box.x, box.y, box.z, box.hx, box.hy, box.hz, slabBoxes.has(box)));
+  physics.setGround(groundBelow);
   return {
     physics,
     /** The stub numbers colliders from 1 in build order. */

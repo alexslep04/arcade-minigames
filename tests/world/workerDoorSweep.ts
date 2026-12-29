@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { XZ } from '../../src/world/crowd';
 import { AREA_SPECS } from '../../src/world/doorRegistry';
 import { leavesAgainst } from '../../src/world/doorWalk';
+import { SOUTH_STAIRS, floorOf, placeOf } from '../../src/world/floors';
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { DT, NO_JOBS, gap, standAt, workerArcade } from './workerArcade';
 
@@ -21,6 +22,7 @@ const DOORS = [
   ['stockroom_door', { x: -19.5, z: -26.6 }, { x: 0, z: -1 }],
   ['office_door', { x: -22.9, z: -26.6 }, { x: 0, z: -1 }],
   ['electrical_door', { x: -28.5, z: -26.6 }, { x: 0, z: -1 }],
+  ['south_stairs_door', { x: 9.95, z: 23.17 }, { x: 0, z: 1 }],
 ] as const;
 
 const OUTS = [0.45, 0.8, 1.1, 1.47];
@@ -49,7 +51,7 @@ export async function oneWorker(id: DoorInteractableId) {
         workers.cancelReport(w.id);
         expect(workers.startReport(w.id, goal)).toBe(true);
       }
-      const at = { x: w.x, z: w.z };
+      const at = placeOf(w);
       step(NO_JOBS, holders);
       // A leaf still swinging may brush him, and he may step off one resting against him, on his own side of it.
       const against = leavesAgainst(interactables, at);
@@ -77,8 +79,9 @@ export function describeWorkerDoors(ids: readonly (typeof DOORS)[number][0][]): 
         const p = { x: door.x + inward.x, z: door.z + inward.z };
         return p.x >= b.minX && p.x <= b.maxX && p.z >= b.minZ && p.z <= b.maxZ;
       }))!;
-      const goal: XZ = way === 'in' ? { x: area.searchPoints[0].x, z: area.searchPoints[0].z }
-        : graph.filter((n) => along(n) > 0.5).sort((a, b) => gap(a, door) - gap(b, door))[0];
+      // The South stairs' corridor is not straight ahead, but down them: their first landing is.
+      const goal: XZ = way === 'in' ? id === 'south_stairs_door' ? SOUTH_STAIRS.via[0] : { x: area.searchPoints[0].x, z: area.searchPoints[0].z }
+        : graph.filter((n) => floorOf(n) === 0 && along(n) > 0.5).sort((a, b) => gap(a, door) - gap(b, door))[0];
       const back = (p: XZ) => (along(p) < 0 ? gap(p, door) : 0);
       const bad: string[] = [];
       let trips = 0;
@@ -126,7 +129,7 @@ export function describeWorkerDoors(ids: readonly (typeof DOORS)[number][0][]): 
           const w = workers.getAgents()[0];
           standAt(w, spot);
           caught++;
-          const goal = graph.filter((n) => (n.x - door.x) * -inward.x + (n.z - door.z) * -inward.z > 0.5)
+          const goal = graph.filter((n) => floorOf(n) === 0 && (n.x - door.x) * -inward.x + (n.z - door.z) * -inward.z > 0.5)
             .sort((a, b) => gap(a, door) - gap(b, door))[0];
           workers.startReport(w.id, goal);
           let seconds = Infinity;

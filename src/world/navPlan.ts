@@ -1,4 +1,4 @@
-import { flatDistance as distance, placeOf, sameFloor, type XZ } from './floors';
+import { flatDistance as distance, floorsMeet, placeOf, sameFloor, type XZ } from './floors';
 import type { WaypointXZ } from './npcs';
 
 /** Route planning over a nav graph (pure: no three, no rapier, and nothing but the floors at run time). */
@@ -26,7 +26,8 @@ interface Step {
 export function planRoute(
   graph: readonly WaypointXZ[], from: XZ, to: XZ, canWalk: (a: XZ, b: XZ) => boolean,
 ): XZ[] | null {
-  const walkable = (a: XZ, b: XZ): boolean => isSame(a, b) || canWalk(a, b);
+  // Off the graph's own links, two points with a floor between them cost no raycast.
+  const walkable = (a: XZ, b: XZ): boolean => isSame(a, b) || (floorsMeet(a, b) && canWalk(a, b));
   const target = placeOf(to);
   if (walkable(from, target)) return [target];
 
@@ -59,7 +60,7 @@ export function planRoute(
     open[best] = open[open.length - 1];
     open.pop();
     if (reached.has(node)) continue;
-    if (!(node === end ? canLeave(via) : walkable(via < 0 ? from : graph[via], graph[node]))) continue;
+    if (!(node === end ? canLeave(via) : via < 0 ? walkable(from, graph[node]) : canWalk(graph[via], graph[node]))) continue;
     reached.set(node, via);
     if (node === end) break;
     add(node, graph[node], walked, end);

@@ -248,7 +248,8 @@ describe('furniture is no safe place from guards (V4E)', () => {
       [-17.05, 20.6], [17.75, -5.3], [-30.6, -5.4], [28.5, 15.3], [28.2, 15.6]]) {
       guards.clearPursuit();
       Object.assign(guard, { x, z });
-      expect(nodes.some((node) => interactables.canWalk(guard, node)), `${x}, ${z}`).toBe(false);
+      // The one before the South stairs' door (V7) is in view of the aisle between two cabinets.
+      expect(nodes.some((node) => interactables.canWalk(guard, node)), `${x}, ${z}`).toBe(x === 3.4 && z === 15.15);
       if (alarm) guards.raiseAlarm({ x: -1, z: 0 });
       let out = false;
       for (let i = 0; i < 12 / DT && !out; i++) {

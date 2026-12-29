@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TvPortraitRenderer } from '../../src/world/arcadeTvs';
 import { AREA_SPECS } from '../../src/world/doorRegistry';
+import { floorGroup } from '../../src/world/floorView';
 import type { InteractableManager } from '../../src/world/interactables';
 import {
   EMERGENCY_LIGHT_COLOR,
@@ -198,8 +199,15 @@ describe('the lighting controller (V4F)', () => {
       expect(spots[points.length + i].x).toBeCloseTo(x, 5);
       expect(spots[points.length + i].z).toBeCloseTo(z, 5);
     });
+    // The basement's lamps have their own (V7).
+    const matrix = new THREE.Matrix4();
+    const below = Array.from({ length: lighting.allPanels[1].count }, (_, i) => {
+      lighting.allPanels[1].getMatrixAt(i, matrix);
+      return new THREE.Vector3().setFromMatrixPosition(matrix);
+    });
     for (const { id, bounds } of AREA_SPECS) {
-      expect(spots.some(({ x, z }) => bounds.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
+      const over = bounds[0].floor === -1 ? below : spots;
+      expect(over.some(({ x, z }) => bounds.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
     }
     expect(panels.visible).toBe(false);
     inTheDark(() => expect(panels.visible).toBe(true));
@@ -304,10 +312,12 @@ describe('the lighting controller (V4F)', () => {
     };
     const before = { lights: lightValues(lighting.lights), looks: materialsOf(scene).map(look) };
     lighting.warmUp(renderer, new THREE.PerspectiveCamera());
-    expect(compiled).toHaveLength(2);
+    // The panels, and the basement, which is hidden too (V7).
+    expect(compiled).toHaveLength(4);
     // The screen's last, so that it is the current one.
-    expect(compiled.map((c) => c.target instanceof THREE.WebGLRenderTarget)).toEqual([true, false]);
-    for (const c of compiled) expect(c).toMatchObject({ object: lighting.panels, visible: false });
+    expect(compiled.map((c) => c.target instanceof THREE.WebGLRenderTarget)).toEqual([true, true, false, false]);
+    expect(compiled.map((c) => c.object)).toEqual([lighting.panels, floorGroup(scene, -1), lighting.panels, floorGroup(scene, -1)]);
+    for (const c of compiled.filter(({ object }) => object === lighting.panels)) expect(c.visible).toBe(false);
     expect(compiled.every((c) => c.scene === scene)).toBe(true);
     expect(target).toBeNull();
     expect(lighting.panels.visible).toBe(false);

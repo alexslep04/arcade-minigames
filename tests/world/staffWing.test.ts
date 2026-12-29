@@ -121,7 +121,7 @@ describe('the staff wing (V4E)', () => {
     // Ground under every corner, level with the arcade's.
     for (const x of [minX, maxX]) {
       for (const z of [minZ, -27, -23.5]) {
-        const under = arcade.staticBoxes.filter((b) => b.y < 0 && Math.abs(x - b.x) <= b.hx && Math.abs(z - b.z) <= b.hz);
+        const under = arcade.staticBoxes.filter((b) => b.y < 0 && b.y > -0.55 && Math.abs(x - b.x) <= b.hx && Math.abs(z - b.z) <= b.hz);
         expect(under.length, `${x}, ${z}`).toBeGreaterThan(0);
         for (const b of under) expect(b.y + b.hy).toBeCloseTo(-0.05, 6);
       }
@@ -303,7 +303,7 @@ describe('the staff wing (V4E)', () => {
   it('guard nodes 63–69 are where the table says and every edge is walkable', () => {
     const { interactables } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(73);
+    expect(guard).toHaveLength(89);
     expect(guard[16]).toMatchObject({ x: -17.5, z: -19.5 });
     expect(guard[16].neighbors).toContain(63);
     const walls = solids();
@@ -343,11 +343,12 @@ describe('the staff wing (V4E)', () => {
     }
     // The new doors are the only new chokepoints: no false one-person gap in the wing.
     const chokes = arcade.world.getChokepoints();
-    expect(chokes).toHaveLength(14);
+    expect(chokes).toHaveLength(15);
     expect(chokes.slice(7, 11).map((c) => c.id)).toEqual(WING_DOORS);
     expect(chokes.slice(11, 13).map((c) => c.id)).toEqual(['vault_lobby_door', 'vault_door']);
-    expect(chokes[13].id).toBe('gap_0');
-    expect(chokes[13].x).toBeCloseTo(15.26, 1);
+    expect(chokes[13].id).toBe('south_stairs_door');
+    expect(chokes[14].id).toBe('gap_0');
+    expect(chokes[14].x).toBeCloseTo(15.26, 1);
   });
 
   it('nobody fits behind the open wing door, and every room has a way round its own', () => {

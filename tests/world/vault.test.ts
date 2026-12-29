@@ -508,12 +508,12 @@ describe('the vault lobby (V5C)', () => {
       expect(isLockedRoomNode(at)).toBe(true);
       expect(built.world.getPlayerRestroom(at)).toBeNull();
     }
-    // The guards' own three nodes come last: before the lobby's door, in the lobby and in the vault.
+    // The guards' own three nodes: before the lobby's door, in the lobby and in the vault.
     const guardNodes = createGuardNavigationGraph();
-    expect(guardNodes.slice(70).map(({ x, z }) => areaAt({ x, z })?.id ?? null)).toEqual([null, 'vault_lobby', 'vault']);
-    expect(guardNodes.slice(70).map(({ neighbors }) => neighbors)).toEqual([[30, 71], [70, 72], [71]]);
-    expect(guardNodes.slice(70).every(isLockedRoomNode)).toBe(true);
-    expect(guardNodes.slice(0, 70).some((n) => inLobby(n) || inVaultRoom(n))).toBe(false);
+    expect(guardNodes.slice(70, 73).map(({ x, z }) => areaAt({ x, z })?.id ?? null)).toEqual([null, 'vault_lobby', 'vault']);
+    expect(guardNodes.slice(70, 73).map(({ neighbors }) => neighbors)).toEqual([[30, 71], [70, 72], [71]]);
+    expect(guardNodes.slice(70, 73).every(isLockedRoomNode)).toBe(true);
+    expect([...guardNodes.slice(0, 70), ...guardNodes.slice(73)].some((n) => inLobby(n) || inVaultRoom(n))).toBe(false);
     // Workers have none of them, nor the way there.
     expect(createWorkerNavigationGraph().some((n) => near(n, VAULT_LOBBY_FRONT) < 1)).toBe(false);
 
@@ -532,7 +532,7 @@ describe('the vault lobby (V5C)', () => {
 
   it('a customer reporting to a guard in the lobby waits outside it, in the casino', () => {
     const wait = areaSpec('vault_lobby').waitPoint!;
-    expect(STAFF_AREAS[STAFF_AREAS.length - 1].waitPoint).toEqual(wait);
+    expect(STAFF_AREAS[9].waitPoint).toEqual(wait);
     // Inside, in a corner, or in the doorway.
     for (const guard of [{ x: 30.5, z: -2 }, { x: 31.4, z: 0 }, { x: 28.95, z: -2 }, { x: 31.9, z: -2 }, { x: 35, z: -5 }]) {
       expect(reporterDestination({ x: 22, z: -4 }, [guard])).toEqual(wait);
