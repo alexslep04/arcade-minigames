@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CROWD_BODY_RADIUS_M } from '../../src/world/crowd';
 import { AssetRegistry } from '../../src/world/assets';
 import { LIGHT_POOL_SIZE } from '../../src/world/lighting';
 import { BASEMENT_LIGHTS } from '../../src/world/basementLayout';
 import { followAreas } from '../../src/world/doorRegistry';
 import { floorGroup, moveToFloor, stairsGroup } from '../../src/world/floorView';
-import { SOUTH_STAIRS, firstStop, floorAtY, groundY, placeOf, stairAt, stairEndAhead, type FloorId, type StairSpec, type XZ } from '../../src/world/floors';
+import { SOUTH_STAIRS, STAIRS, firstStop, floorAtY, floorOf, floorUnderfoot, groundY, placeOf, stairAt, stairEndAhead, type FloorId, type StairSpec, type XZ } from '../../src/world/floors';
 import { InteractableManager } from '../../src/world/interactables';
 import { People } from '../../src/world/people';
 import type { ArcadeWorld } from '../../src/world/scene';
@@ -54,6 +55,25 @@ describe('the South stairs in the built arcade', () => {
       }
     }
     expect(faults).toEqual([]);
+  });
+
+  it("nothing of a stair is an obstacle to the crowd along its walking line", () => {
+    for (const stair of STAIRS) {
+      const line = [stair.top, ...stair.via, stair.bottom];
+      const blocked: string[] = [];
+      line.slice(1).forEach((to, i) => {
+        const from = line[i];
+        for (let k = 0; k <= 100; k++) {
+          const p = { x: from.x + (to.x - from.x) * k / 100, z: from.z + (to.z - from.z) * k / 100 };
+          const at = { ...p, floor: floorUnderfoot({ ...p, floor: i + 1 === stair.via.length + 1 ? stair.bottom.floor : stair.top.floor }) };
+          if (world.getStaticFloor(floorOf(at)).blockedDisc(at.x, at.z, CROWD_BODY_RADIUS_M)) blocked.push(`${at.x.toFixed(2)}, ${at.z.toFixed(2)}, ${floorOf(at)}`);
+        }
+      });
+      expect(blocked, stair.id).toEqual([]);
+    }
+    // Their walls are still walls: the one between the two flights, and those round the landing.
+    for (const at of [{ x: 9.05, z: 26 }, { x: 9, z: 30 }, { x: 11.3, z: 29 }]) expect(world.getStaticFloor().blockedDisc(at.x, at.z, 0.05)).toBe(true);
+    expect(world.getStaticFloor(-1).blockedDisc(9.05, 26, 0.05)).toBe(true);
   });
 
   it('is walled in all round to over the head of whoever jumps, but for its door and its foot', () => {

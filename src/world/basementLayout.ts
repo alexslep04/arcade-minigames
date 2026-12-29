@@ -69,12 +69,13 @@ export const BASEMENT_EDGES: readonly (readonly [number, number])[] = [
   [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9], [9, 10], [10, 0], [10, 11], [2, 11],
 ];
 
-/** Where a guard looks round: first where the passage from the stairs meets the loop, then its far corners. */
+/** Where a guard looks round: where the passage from the stairs meets the loop, and its corners. */
 export const CORRIDOR_SEARCH_POINTS: readonly (XZ & { yaw: number })[] = [
   { ...BASEMENT_NODES[0], yaw: Math.PI },
   { ...BASEMENT_NODES[8], yaw: -Math.PI / 2 },
   { ...BASEMENT_NODES[6], yaw: 0 },
   { ...BASEMENT_NODES[4], yaw: Math.PI / 2 },
+  { ...BASEMENT_NODES[1], yaw: -Math.PI / 2 },
 ];
 export const STORAGE_SEARCH_POINTS: readonly (XZ & { yaw: number })[] = [
   { ...STORAGE_MID, yaw: -Math.PI / 2 },

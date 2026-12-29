@@ -1,6 +1,6 @@
 import type { XZ } from './crowd';
-import type { SearchArea } from './doorRegistry';
-import { distanceOnFloor, inRect, placeOf, sameFloor, shifted } from './floors';
+import type { SearchArea, SearchPoint } from './doorRegistry';
+import { distanceOnFloor, flatDistance, inRect, placeOf, sameFloor, shifted } from './floors';
 
 /**
  * Where a guard looks for a wanted player he has lost, and how often a camera
@@ -31,6 +31,33 @@ const POINT_WALK_SECONDS = 0.95;
 /** How long he searches a room of `points` points: time for a look round from each. */
 export const areaSearchSeconds = (points: number): number =>
   Math.max(GUARD_AREA_SEARCH_SECONDS, points * AREA_POINT_LOOK_SECONDS + (points - 1) * POINT_WALK_SECONDS);
+
+/** Points nearer than this to the first one show him nothing more. */
+const SAME_POINT_M = 1;
+/**
+ * The search of an area too big to be seen from a point or two: from `spot`, where the player was
+ * heading when last seen at `seen`, or from the point nearest to it if `spot` is null; then always
+ * on to the nearest one left, those back the way the player came last. `walk` is in metres on foot.
+ */
+export function pointsFromSighting(
+  points: readonly SearchPoint[], seen: XZ, spot: SearchPoint | null, walk: (from: XZ, to: XZ) => number,
+): SearchPoint[] {
+  const start = spot ?? seen;
+  const lead = spot ? flatDistance(seen, spot) : 0;
+  /** Going from `seen` to `spot` took him farther from it. */
+  const behind = new Set(lead > EPS ? points.filter((p) => walk(spot!, p) - walk(seen, p) > lead / 2) : []);
+  const left = points.filter((p) => !spot || distanceOnFloor(p, spot) >= SAME_POINT_M);
+  const order: SearchPoint[] = spot ? [spot] : [];
+  while (left.length > 0) {
+    const from = order[order.length - 1] ?? start;
+    const ahead = left.filter((p) => !behind.has(p));
+    const next = (ahead.length > 0 ? ahead : left).reduce((best, p) => (walk(from, p) < walk(from, best) ? p : best));
+    order.push(next);
+    left.splice(left.indexOf(next), 1);
+  }
+  return order;
+}
+
 /** A camera that sees the wanted player calls this many guards... */
 export const CAMERA_REPORT_GUARDS = 2;
 /** ...and again this often while it still does. */

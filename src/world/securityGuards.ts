@@ -43,6 +43,7 @@ import {
   followThrough,
   headingFromTrail,
   isInside,
+  pointsFromSighting,
   projectLastKnown,
   type Sighting,
 } from './guardSearch';
@@ -134,6 +135,9 @@ export interface GuardDoorControl {
 
 /** Where a guard sits at the security room desk, facing the monitors. */
 export interface SecurityDesk extends XZ { yaw: number }
+
+/** The points of a round in the order he goes to them, and the time it takes from the first. */
+interface SightingRound { points: readonly SearchPoint[]; seconds: number }
 
 /** A guard's round of an area's search points. */
 interface AreaSearch {
@@ -230,6 +234,7 @@ const isHunting = (g: Guard) => g.mode === 'pursuing' || g.mode === 'investigati
 const isFree = (g: Guard) => g.mode === 'patrolling' || g.mode === 'investigating' || g.mode === 'visiting';
 
 /** He stands on the point, not just near it. */
+const isSamePlace = (a: XZ, b: XZ) => a.x === b.x && a.z === b.z && sameFloor(a, b);
 const isAt = (g: Guard, point: WaypointXZ) => distanceOnFloor(g, point) < 1e-3;
 
 export class SecurityGuardManager {
@@ -246,6 +251,14 @@ export class SecurityGuardManager {
   private escortHolds = false;
   /** pathDistance's graph distances from its last `from`; dropped every update and reset. */
   private distanceCache: { from: XZ; dist: number[] } | null = null;
+  /** Metres on foot between the points of the areas searched from the sighting. */
+  private readonly pointWalks = new Map<XZ, ReadonlyMap<XZ, number>>();
+  /** The last round planned from a sighting, for all who are sent there in one go; dropped every update. */
+  private sightingPlan: {
+    area: SearchArea; seen: XZ; heading: XZ | null;
+    /** Where the round starts, and the round for whoever can't get there; null if it starts at a point of the area. */
+    spot: SearchPoint | null; round: SightingRound; other: SightingRound | null;
+  } | null = null;
   /** A guard has made a long search for his way out this frame: the others wait. */
   private longSearchMade = false;
   /** Seconds the guards have been running, for their sight trails. */
@@ -420,6 +433,12 @@ export class SecurityGuardManager {
   /** The areas guards follow a wanted player into; none by default. */
   setSearchAreas(areas: readonly SearchArea[]): void {
     this.searchAreas = areas;
+    this.pointWalks.clear();
+    this.sightingPlan = null;
+    // Now, while the game loads: it takes a search of the whole graph from each point.
+    for (const { fromSighting, points } of areas) {
+      if (fromSighting) for (const a of points) this.pointWalks.set(a, new Map(points.map(b => [b, this.pathDistance(a, b)])));
+    }
   }
 
   /** How far every guard sees: shorter in an outage. For spotting, following and catching a player alike. */
@@ -718,7 +737,7 @@ export class SecurityGuardManager {
     g.retry = 0;
     const area = followThrough(seen, heading, this.searchAreas);
     g.missedArea = null;
-    if (area && this.beginAreaSearch(g, area, seen)) {
+    if (area && this.beginAreaSearch(g, area, seen, heading)) {
       // They were heading for a door out of the area they were in. Shut, it may never have let them through: he looks in there after.
       const from = this.searchAreas.find(a => a !== area && isInside(seen, a));
       if (from && area.doorways.every(door => !this.world.canWalk(door, area.points[0]))) {
@@ -740,10 +759,11 @@ export class SecurityGuardManager {
   /**
    * Sends him to the area's first point, or the nearest he can reach. In there already, to the one
    * nearest to where the player was `seen`, if he can see that from it: the open door's leaf may
-   * hide it from the others.
+   * hide it from the others. A big area he searches from where the player was seen.
    * False if he can reach none.
    */
-  private beginAreaSearch(g: Guard, area: SearchArea, seen: WaypointXZ): boolean {
+  private beginAreaSearch(g: Guard, area: SearchArea, seen: WaypointXZ, heading: XZ | null = null): boolean {
+    if (area.fromSighting) return this.beginAtSighting(g, area, seen, heading);
     const { points } = area;
     let at = points.length && this.canReach(g, points[0]) ? 0 : -1;
     if (isInside(g, area)) {
@@ -766,6 +786,37 @@ export class SecurityGuardManager {
     g.searchRemaining = areaSearchSeconds(points.length);
     g.lastKnownPlayerPos = points[at];
     return true;
+  }
+
+  /** A round of the whole area that starts where the player was last heading, with the time to walk it. */
+  private beginAtSighting(g: Guard, area: SearchArea, seen: WaypointXZ, heading: XZ | null): boolean {
+    let plan = this.sightingPlan;
+    const same = plan?.area === area && isSamePlace(plan.seen, seen) &&
+      (plan.heading === heading || (plan.heading && heading && isSamePlace(plan.heading, heading)));
+    if (!plan || !same) {
+      const goal = projectLastKnown(seen, heading, (a, b) => isInside(b, area) && this.canWalk(a, b));
+      const spot = isInside(goal, area) ? { ...goal, yaw: heading ? Math.atan2(heading.x, heading.z) : 0 } : null;
+      plan = this.sightingPlan = { area, seen: placeOf(seen), heading: heading && { ...heading }, spot, round: this.planRound(area, seen, spot), other: null };
+    }
+    const { points, seconds } = !plan.spot || this.canReach(g, plan.spot) ? plan.round : plan.other ??= this.planRound(area, seen, null);
+    const at = points.findIndex(point => this.canReach(g, point));
+    if (at < 0) return false;
+    g.areaSearch = { points, at, done: new Set(), look: 0, turn: 0, faced: false, begun: false };
+    g.searchRemaining = seconds;
+    g.lastKnownPlayerPos = points[at];
+    return true;
+  }
+
+  private planRound(area: SearchArea, seen: XZ, spot: SearchPoint | null): SightingRound {
+    const rows = new Map(this.pointWalks);
+    const walk = (from: XZ, to: XZ): number => {
+      let row = rows.get(from);
+      if (!row) rows.set(from, row = new Map(area.points.map(p => [p, this.pathDistance(from, p)])));
+      return row.get(to) ?? Infinity;
+    };
+    const points = pointsFromSighting(area.points, seen, spot, walk);
+    const metres = points.slice(1).map((p, i) => walk(points[i], p)).filter(Number.isFinite).reduce((sum, m) => sum + m, 0);
+    return { points, seconds: points.length * AREA_POINT_LOOK_SECONDS + metres / GUARD_CHASE_SPEED_MPS };
   }
 
   /**
@@ -1261,6 +1312,7 @@ export class SecurityGuardManager {
   update(dt: number, eye: THREE.Vector3, wanted: boolean, crowd?: CrowdContext): void {
     const player = playerEye(eye);
     this.distanceCache = null;
+    this.sightingPlan = null;
     this.longSearchMade = false;
     // Only the wanted -> clean transition drops pursuit; reports about a
     // not-yet-flagged outfit still get investigated.

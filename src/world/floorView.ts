@@ -23,6 +23,8 @@ function namedGroup(scene: THREE.Object3D, name: string): THREE.Group {
   return group;
 }
 
+const FIGURE_GROUPS: ReadonlySet<string> = new Set([STAIRS_GROUP, ...FLOOR_IDS.map(floorName)]);
+
 /** The group everything of that floor goes in; made on the first call. */
 export function floorGroup(scene: THREE.Object3D, floor: FloorId): THREE.Group {
   return namedGroup(scene, floorName(floor));
@@ -41,7 +43,7 @@ export function stairsGroup(scene: THREE.Object3D): THREE.Group {
 export function moveToFloor(figure: THREE.Object3D, at: XZ): void {
   const { parent } = figure;
   const scene = parent?.parent;
-  if (!scene || ![STAIRS_GROUP, ...FLOOR_IDS.map(floorName)].includes(parent.name)) return;
+  if (!scene || !FIGURE_GROUPS.has(parent.name)) return;
   const group = stairAt(at) ? stairsGroup(scene) : floorGroup(scene, floorOf(at));
   if (group !== parent) group.add(figure);
 }

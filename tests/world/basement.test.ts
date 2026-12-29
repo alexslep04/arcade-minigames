@@ -13,9 +13,10 @@ import {
   STORAGE_HALL_BOUNDS,
   STORAGE_OPEN,
 } from '../../src/world/basementLayout';
-import { AREA_SPECS, areaAt, areaSpec, isInStaffArea, isOffMiddleFloor } from '../../src/world/doorRegistry';
+import { AREA_SPECS, areaAt, areaSpec, doorSpec, isInStaffArea, isOffMiddleFloor, mayOpen } from '../../src/world/doorRegistry';
 import { floorGroup } from '../../src/world/floorView';
-import { SOUTH_STAIRS, distanceOnFloor, floorOf, inRect, stairAt, type XZ } from '../../src/world/floors';
+import { SOUTH_STAIRS, distanceOnFloor, floorOf, groundY, inRect, stairAt, type XZ } from '../../src/world/floors';
+import type { DoorInteractableId } from '../../src/world/interactables';
 import { planRoute } from '../../src/world/navPlan';
 import {
   ArcadeWorld,
@@ -67,7 +68,7 @@ describe('the basement (V7)', () => {
         const route = planRoute(guard, start, point, (a, b) => interactables.canWalk(a, b, isGuardOpenableDoor))!;
         expect(route, id).not.toBeNull();
         expect(body.walk(route, 1 / 60), `${id} ${point.x}, ${point.z}`).toBeNull();
-        expect(body.physics.getPlayerPosition().y).toBeCloseTo(-4, 2);
+        expect(body.physics.getPlayerPosition().y).toBeCloseTo(groundY(point), 2);
       }
     }
     body.physics.dispose();
@@ -129,13 +130,16 @@ describe('the basement (V7)', () => {
   it('no customer route goes below', () => {
     const { interactables } = arcade;
     const customer = createCustomerNavigationGraph();
+    const theirs = (id: DoorInteractableId) => mayOpen('customer', doorSpec(id)!.access);
     expect(customer.every((n) => floorOf(n) === 0 && !stairAt(n) && distanceOnFloor(n, top) > 1)).toBe(true);
     for (const spec of ['storage_hall', 'service_corridor'].map((id) => areaSpec(id as 'storage_hall'))) {
       expect([spec.kind, spec.customers, spec.workers, spec.guardFollow]).toEqual(['staff_room', false, true, true]);
       expect(spec.waitPoint).toEqual(top);
       for (const point of spec.searchPoints) {
         expect(isInStaffArea(point)).toBe(true);
-        expect(planRoute(customer, { x: 0, z: 0 }, point, (a, b) => interactables.canWalk(a, b, () => true))).toBeNull();
+        expect(planRoute(customer, { x: 0, z: 0 }, point, (a, b) => interactables.canWalk(a, b, theirs))).toBeNull();
+        // The basement's own floor not even with every door open; only the landing is in view of the lounge then.
+        if (!stairAt(point)) expect(planRoute(customer, { x: 0, z: 0 }, point, (a, b) => interactables.canWalk(a, b, () => true))).toBeNull();
       }
     }
     // Nor is the wait point of the few who report to a guard down there anywhere but in the open lounge.

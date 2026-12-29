@@ -95,6 +95,8 @@ export interface AreaSpec {
   guardFollow: boolean;
   /** He follows through its door someone last seen this near it, if not the usual 2.5 m. */
   followRadiusM?: number;
+  /** Too big for a round that always starts at the first point: he starts where they were last seen. */
+  searchFromSighting?: true;
   searchPoints: readonly SearchPoint[];
   /** Outside the doorway, where a customer reporting to a guard inside waits. Required when `customers` is false. */
   waitPoint: XZ | null;
@@ -109,6 +111,8 @@ export interface SearchArea {
   /** The area its door opens from; undefined for the open floor. */
   from?: AreaId;
   followRadiusM?: number;
+  /** See `searchFromSighting`. */
+  fromSighting?: true;
 }
 
 const doorCentreX = (room: NorthAnnexBounds) => (room.doorXMin + room.doorXMax) / 2;
@@ -332,8 +336,9 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     id: 'service_corridor', kind: 'staff_room',
     bounds: [...SERVICE_CORRIDOR, SOUTH_STAIRS_PASSAGE, ...stairwellBounds(SOUTH_STAIRS)],
     customers: false, workers: true, guardFollow: true,
-    // Upstairs he goes down through the door at once: nobody hides on the stairs.
-    searchPoints: CORRIDOR_SEARCH_POINTS,
+    // The last one is on the stairs' landing, for whoever stands on them or behind their door.
+    searchPoints: [...CORRIDOR_SEARCH_POINTS, { ...placeOf(SOUTH_STAIRS.via[0]), yaw: Math.PI }],
+    searchFromSighting: true,
     waitPoint: placeOf(SOUTH_STAIRS.top),
   },
 ];
@@ -397,12 +402,13 @@ export function doorChokepoints(): Chokepoint[] {
 
 /** The areas a guard follows a wanted player into. */
 export function followAreas(): SearchArea[] {
-  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, searchPoints, followRadiusM, openings = [], from }) => ({
+  return AREA_SPECS.filter((area) => area.guardFollow).map(({ id, bounds, searchPoints, followRadiusM, openings = [], from, searchFromSighting }) => ({
     id,
     bounds,
     doorways: [...areaDoorways({ id }), ...openings],
     points: searchPoints,
     from: from ?? DOOR_SPECS.find((door) => door.area === id)?.from,
     followRadiusM,
+    ...(searchFromSighting ? { fromSighting: true } : {}),
   }));
 }

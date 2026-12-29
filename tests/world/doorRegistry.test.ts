@@ -19,7 +19,7 @@ import { EMPLOYEE_RESTROOM_BOUNDS } from '../../src/world/employeeRestroom';
 import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
 import { CORRIDOR_SEARCH_POINTS, STORAGE_SEARCH_POINTS } from '../../src/world/basementLayout';
 import { planRoute } from '../../src/world/navPlan';
-import { FLOOR_Y, SOUTH_STAIRS, distanceOnFloor, floorOf, placeOfFeet, sameFloor, type XZ } from '../../src/world/floors';
+import { FLOOR_Y, SOUTH_STAIRS, distanceOnFloor, floorOf, groundY, placeOfFeet, sameFloor, stairAt, type XZ } from '../../src/world/floors';
 import { isOuterDoorId, type DoorInteractableId } from '../../src/world/interactables';
 import { SPILL_SPOTS, TRASH_BINS, VENDING_MACHINES } from '../../src/world/jobSpots';
 import {
@@ -200,7 +200,7 @@ describe('door registry (V4D)', () => {
       vault_lobby: [[31.3, -2.0, 0], [31.42, -3.4, -PI / 2]],
       vault: [[33.4, -2.0, PI / 2]],
       storage_hall: STORAGE_SEARCH_POINTS.map((p) => [p.x, p.z, p.yaw]),
-      service_corridor: CORRIDOR_SEARCH_POINTS.map((p) => [p.x, p.z, p.yaw]),
+      service_corridor: [...CORRIDOR_SEARCH_POINTS.map((p): [number, number, number] => [p.x, p.z, p.yaw]), [9.95, 29, PI]],
     };
     for (const { id, searchPoints } of AREA_SPECS) {
       expect(searchPoints, id).toHaveLength(table[id].length);
@@ -218,6 +218,13 @@ describe('door registry (V4D)', () => {
     for (const area of AREA_SPECS) {
       const { id, searchPoints } = area;
       searchPoints.forEach((p, i) => {
+        if (stairAt(p)) { // on the landing: walls by its own height, and round corners from any other
+          const y = groundY(p);
+          const round = arcade.staticBoxes.filter((s) => s.y + s.hy > y + 0.1 && s.y - s.hy < y + BODY_MAX_Y);
+          expect(walkGap(p, p, round), `${id} ${i}`).toBeGreaterThanOrEqual(0.35);
+          expect(planRoute(guard, searchPoints[0], p, (a, b) => interactables.canWalk(a, b)), `${id} ${i}`).not.toBeNull();
+          return;
+        }
         expect(walkGap(p, p, floorOf(p) === 0 ? walls : wallsBelow), `${id} ${i}`).toBeGreaterThanOrEqual(0.35);
         if (i > 0) expect(interactables.canWalk(searchPoints[i - 1], p, isGuardOpenableDoor), `${id} ${i}`).toBe(true);
       });
