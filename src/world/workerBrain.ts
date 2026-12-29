@@ -13,6 +13,7 @@ import {
   distanceOnFloor,
   flatDistance,
   floorOf,
+  obstaclesAt,
   placeOf,
   shifted,
   stepSteer,
@@ -638,9 +639,10 @@ export class WorkerBrain {
   }
 
   /** He goes to work from the nearest clear spot within reach of the repair instead. False if there is none. */
-  private moveOver(w: Worker, player: XZ, nav: WorkerNav, { floor }: CrowdContext): boolean {
+  private moveOver(w: Worker, player: XZ, nav: WorkerNav, crowd: CrowdContext): boolean {
     w.dodge.movedOver = true;
     const { spot, at = spot } = w.priority!;
+    const floor = obstaclesAt(crowd, at);
     const others = this.workers.filter((other) => other !== w && other.priority);
     const spots: XZ[] = [];
     for (let reach = REPAIR_REACH_M; reach > 0.3; reach -= 0.2) {

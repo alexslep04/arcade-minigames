@@ -72,7 +72,7 @@ const inStep = (from: XYZ) => (place: XZ) => flatDistance(place, from) <= STAND_
 export interface SeatingDeps {
   world(): {
     getPlayerPosition(): XYZ;
-    getStaticFloor(): { blockedDisc(x: number, z: number, radius: number): boolean };
+    getStaticFloor(floor?: FloorId): { blockedDisc(x: number, z: number, radius: number): boolean };
     sitPlayer(seat: PlayerSeat): void;
     standPlayer(at: XYZ): void;
   } | null;
@@ -122,7 +122,7 @@ export class SeatingController {
     const { seat, from } = this.sat;
     this.sat = null;
     this.deps.occupancy.setPlayerSeat(null);
-    const floor = world.getStaticFloor();
+    const floor = world.getStaticFloor(floorOf(seat));
     const bodies = this.deps.bodies();
     const free = seat.stand.filter(inStep(from)).filter((place) => !floor.blockedDisc(place.x, place.z, PLAYER_RADIUS_M) &&
       bodies.every((b) => distanceOnFloor(b, { ...place, floor: seat.floor }) >= STAND_CLEAR_M));

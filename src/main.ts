@@ -532,9 +532,6 @@ export function endPlayInTheDark(mode: AppMode, end: {
   return true;
 }
 
-/** Where the player stands, his floor included: from his feet. */
-const playerPlace = (world: Pick<ArcadeWorld, 'getPlayerPosition'>): XZ => placeOfFeet(world.getPlayerPosition());
-
 /** Modes without music. The guidebook is not one, though time stands still in it. */
 const SILENT_MODES: ReadonlySet<AppMode> = new Set<AppMode>(['pause', 'title', 'report', 'ending']);
 
@@ -977,7 +974,7 @@ async function bootstrap(): Promise<void> {
     occupancy: stallOccupancy,
     canCloseStall: (id) => {
       if (!world) return false;
-      const pos = playerPlace(world);
+      const pos = world.getPlayerPlace();
       const stall = world.getPlayerStallState(pos);
       if (stall.insideStall && stall.doorId === id) return false;
       return distanceOnFloor(pos, world.getStallDoorCenter(id)) > STALL_DOOR_PLAYER_CLEAR_M;
@@ -1547,7 +1544,7 @@ async function bootstrap(): Promise<void> {
     const alarm = lockedRoomWatch.step({
       state,
       playerId: LOCAL_PLAYER_ID,
-      player: playerPlace(world),
+      player: world.getPlayerPlace(),
       live,
       catchesHeld: guards?.catchesHeld() ?? false,
       escorted: escort !== null,
@@ -1624,7 +1621,7 @@ async function bootstrap(): Promise<void> {
   const settleWardrobe = (disguiseId: DisguiseId): void => {
     if (!world) return;
     // Re-check the restroom at selection time.
-    if (!world.getPlayerRestroom(playerPlace(world))) return;
+    if (!world.getPlayerRestroom(world.getPlayerPlace())) return;
     const eye = world.getCamera().position.clone();
     const witnessId = findBystanderWitness(eye);
     const outcome = stallChangeOutcome({
@@ -1654,7 +1651,7 @@ async function bootstrap(): Promise<void> {
 
   const openWardrobe = (): void => {
     if (!world || state.phase !== 'shift') return;
-    const pos = playerPlace(world);
+    const pos = world.getPlayerPlace();
     const player = state.players[LOCAL_PLAYER_ID];
     if (!world.getPlayerRestroom(pos) || !player) return;
     const stall = world.getPlayerStallState(pos);
@@ -1694,7 +1691,7 @@ async function bootstrap(): Promise<void> {
   const openInventory = (): void => {
     if (mode !== 'walking' || !world) return;
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, {
-      insideRestroom: world.getPlayerRestroom(playerPlace(world)) !== null,
+      insideRestroom: world.getPlayerRestroom(world.getPlayerPlace()) !== null,
       pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
     });
     sound.playUiClick();
@@ -1746,7 +1743,7 @@ async function bootstrap(): Promise<void> {
     toast: (message, durationMs) => hud.showToast(message, durationMs),
     sound,
     rng: Math.random,
-    playerPosition: () => world ? playerPlace(world) : { x: Infinity, z: Infinity },
+    playerPosition: () => world ? world.getPlayerPlace() : { x: Infinity, z: Infinity },
     openWiring: (build, resolve) => openStealth<boolean>('wiring', false, build, resolve),
     pickGlass: (set, index) => world?.pickGlass(set, index) ?? false,
   });
@@ -1955,7 +1952,7 @@ async function bootstrap(): Promise<void> {
       heldPanel: armedAction?.hitId ?? null,
       escortCabinet: escortSlotId(),
       playedClaw: activeClawId,
-      playerStall: world ? playerStallDoor(world.getPlayerStallState(playerPlace(world))) : null,
+      playerStall: world ? playerStallDoor(world.getPlayerStallState(world.getPlayerPlace())) : null,
     });
     applyAction({ type: 'JOBS_REFRESH', playerId: LOCAL_PLAYER_ID, busyTargets });
     if (state !== before) hud.showToast(NEW_JOBS_TOAST, 4000);
@@ -2247,7 +2244,7 @@ async function bootstrap(): Promise<void> {
     const counterfeitsBefore = player.pockets.counterfeits;
     // The shakedown takes the keycards and any contraband tool, and a penalty comes with them. One
     // for the vault, caught where he stands now, brings none for the keycards while the heist is open.
-    const inVault = isInVault(playerPlace(world));
+    const inVault = isInVault(world.getPlayerPlace());
     const contraband = { keys: player.pockets.securityKeys.length, penalty: catchBringsPenalty(state, player, inVault) };
     const heistLine = heistCatchLine(state, inVault);
     applyAction({ type: 'SECURITY_SHAKEDOWN_BEGIN', playerId: LOCAL_PLAYER_ID, inVault });
@@ -2281,7 +2278,7 @@ async function bootstrap(): Promise<void> {
   /** Picks the cabinet for a caught player, who walks there with the guard. In an outage none works, so it waits for the power. */
   const beginEscortWalk = (guardId: string): void => {
     if (!world || !guards) return;
-    const playerPos = playerPlace(world);
+    const playerPos = world.getPlayerPlace();
     const anchors = world.getCabinetAnchors();
     const slotId = escortCabinetFor(
       (from, to) => guards!.pathDistance(from, to),
@@ -3177,7 +3174,7 @@ async function bootstrap(): Promise<void> {
       // No outfit changes while Security walks you to the machine.
       if (!onHisOwn() || escort || !world || state.phase !== 'shift') return;
       event.preventDefault();
-      if (world.getPlayerRestroom(playerPlace(world))) {
+      if (world.getPlayerRestroom(world.getPlayerPlace())) {
         setMode('walking');
         openWardrobe();
       } else hud.showToast(INVENTORY_EQUIP_HINT, 2500);
@@ -3367,13 +3364,13 @@ async function bootstrap(): Promise<void> {
       if (outOfOrderStalls(state).some((id) => id === hitId)) return;
       // Escorted or not. An open keycard door can always be closed.
       if (isKeycardDoorId(hitId) && world && !world.isDoorOpen(hitId) &&
-        !keycardDoorUnlocked(state, LOCAL_PLAYER_ID, hitId, playerPlace(world))) {
+        !keycardDoorUnlocked(state, LOCAL_PLAYER_ID, hitId, world.getPlayerPlace())) {
         sound.playWrong();
         hud.showToast(KEYCARD_DOOR_LOCKED_PROMPT, 2500);
         return;
       }
       // The vault's opens to its keypad, and from inside always.
-      if (hitId === 'vault_door' && world && !world.isDoorOpen(hitId) && lockedRoomAt(playerPlace(world)) !== 'vault') {
+      if (hitId === 'vault_door' && world && !world.isDoorOpen(hitId) && lockedRoomAt(world.getPlayerPlace()) !== 'vault') {
         sound.playWrong();
         hud.showToast(vaultDoorLockedPrompt(state, LOCAL_PLAYER_ID), 2500);
         return;
@@ -3967,7 +3964,7 @@ async function bootstrap(): Promise<void> {
       if (npcManager) {
         // The crowd's clocks stop with Pause and the title, like the shift clock.
         const liveDt = isTimeStopped(mode) ? 0 : dt;
-        const playerPos = playerPlace(world);
+        const playerPos = world.getPlayerPlace();
         // Belt and braces: whatever closed the seat, the player only holds it while seated.
         if (playerSeatId !== null && !PLAYER_SEAT_MODES.has(mode)) setPlayerSeat(null);
         stallOccupancy.setPlayerStall(playerStallDoor(world.getPlayerStallState(playerPos)));
@@ -4046,8 +4043,8 @@ async function bootstrap(): Promise<void> {
           rouletteSpinning: rouletteTable3d?.isSpinning() ?? false,
           diceRolling: world.getDiceTable().isRolling(),
           wing: wingContext(state, LOCAL_PLAYER_ID),
-          unlockedKeycardDoors: unlockedKeycardDoors(state, LOCAL_PLAYER_ID, playerPlace(world)),
-          inVaultRoom: lockedRoomAt(playerPlace(world)) === 'vault',
+          unlockedKeycardDoors: unlockedKeycardDoors(state, LOCAL_PLAYER_ID, world.getPlayerPlace()),
+          inVaultRoom: lockedRoomAt(world.getPlayerPlace()) === 'vault',
         },
         {
           espressoActive,
@@ -4100,7 +4097,7 @@ async function bootstrap(): Promise<void> {
       // Held, he has neither: only the power or the bell ends that.
       escortObjective = escort?.phase === 'held' ? { text: HELD_IN_THE_DARK_OBJECTIVE, bearingRad: null } : null;
       if (escort && escort.phase === 'walking' && mode === 'walking' && state.phase === 'shift') {
-        const playerPos = playerPlace(world);
+        const playerPos = world.getPlayerPlace();
         const { meters, clear } = escortGap(playerPos);
         const status = stepEscortWalk(escort.walk, dt, meters, clear);
         if (status === 'fled') {
@@ -4121,7 +4118,7 @@ async function bootstrap(): Promise<void> {
 
       pickpocketTarget = null;
       if (onHisOwn() && state.phase === 'shift') {
-        const inRestroom = world.getPlayerRestroom(playerPlace(world)) !== null;
+        const inRestroom = world.getPlayerRestroom(world.getPlayerPlace()) !== null;
         const me = state.players[LOCAL_PLAYER_ID];
         const changeHint = me ? restroomChangeHint(inRestroom, me) : null;
         // Outfit changes are locked during an escort, so no change hint.
@@ -4161,8 +4158,8 @@ async function bootstrap(): Promise<void> {
       const jobHitId = mode === 'walking' && !escort ? (currentHit?.id ?? null) : null;
       jobActions.updateItemHold(holdDt, eKeyHeld, jobHitId);
       jobActions.updateWorkHold(holdDt, workKeyHeld, jobHitId);
-      staffWingActions.update(holdDt, playerPlace(world), eKeyHeld && jobHitId === staffWingActions.active);
-      sabotageActions.update(holdDt, playerPlace(world), eKeyHeld && jobHitId === sabotageActions.active);
+      staffWingActions.update(holdDt, world.getPlayerPlace(), eKeyHeld && jobHitId === staffWingActions.active);
+      sabotageActions.update(holdDt, world.getPlayerPlace(), eKeyHeld && jobHitId === sabotageActions.active);
       // After everything this frame that may cut or restore something, so the next guards.update already sees by the new range.
       outage?.step(state);
       rouletteTable3d?.setHighlightedBetId(

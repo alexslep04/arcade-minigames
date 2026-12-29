@@ -12,7 +12,7 @@ import {
   type StaticObstacleGrid,
   type XZ,
 } from './crowd';
-import { distanceOnFloor, flatDistance, floorsMeet } from './floors';
+import { distanceOnFloor, flatDistance, floorsMeet, groundY } from './floors';
 import { PLAYER_RADIUS_M, type AgentBody, type PhysicsWorld } from './physics';
 
 /** One person's capsule. */
@@ -20,6 +20,8 @@ interface Agent {
   readonly body: AgentBody;
   x: number;
   z: number;
+  /** The ground under it. */
+  y: number;
   /** Whether it stopped the player after the last sync. */
   solid: boolean;
   /** The last sync that placed it. */
@@ -61,6 +63,7 @@ export class People {
     private readonly physics: Pick<PhysicsWorld, 'addAgentBody' | 'setAgentBody' | 'removeAgentBody' | 'stepAgents'>,
     private readonly floor: StaticObstacleGrid,
     private readonly chokepoints: readonly Chokepoint[],
+    private readonly basement = floor,
   ) {
     this.turns = new TurnTaking(chokepoints);
   }
@@ -98,6 +101,7 @@ export class People {
     return {
       grid: this.grid,
       floor: this.floor,
+      basement: this.basement,
       player,
       chokepoints: this.chokepoints,
       waiting,
@@ -118,7 +122,7 @@ export class People {
     for (const b of bodies) {
       let agent = this.agents.get(b.id);
       if (!agent) {
-        agent = { body: this.physics.addAgentBody(), x: b.x, z: b.z, solid: false, seen: 0 };
+        agent = { body: this.physics.addAgentBody(), x: b.x, z: b.z, y: 0, solid: false, seen: 0 };
         this.agents.set(b.id, agent);
       }
       const gap = distanceOnFloor(b, player);
@@ -127,12 +131,13 @@ export class People {
       agent.seen = this.syncs;
       agent.x = b.x;
       agent.z = b.z;
-      this.physics.setAgentBody(agent.body, b.x, b.z, agent.solid);
+      agent.y = groundY(b);
+      this.physics.setAgentBody(agent.body, b.x, b.z, agent.solid, agent.y);
     }
     for (const agent of this.agents.values()) {
       if (agent.seen === this.syncs || !agent.solid) continue;
       agent.solid = false;
-      this.physics.setAgentBody(agent.body, agent.x, agent.z, false);
+      this.physics.setAgentBody(agent.body, agent.x, agent.z, false, agent.y);
     }
     this.physics.stepAgents();
   }

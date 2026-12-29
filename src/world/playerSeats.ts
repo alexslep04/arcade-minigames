@@ -39,7 +39,7 @@ export interface PlayerSeat {
   readonly floor?: FloorId;
   /** The way he faces: 0 is +Z, a quarter turn is +X. */
   readonly yaw: number;
-  /** The seat's height and `SEATED_EYE_ABOVE_SEAT_M`. */
+  /** The seat's height and `SEATED_EYE_ABOVE_SEAT_M`, over its floor's ground. */
   readonly eyeY: number;
   /** Where he may stand up. */
   readonly stand: readonly Point[];

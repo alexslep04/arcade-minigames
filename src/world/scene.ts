@@ -68,7 +68,7 @@ import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
 import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, type DoorUser } from './doorRegistry';
-import { EYE_HEIGHT_M, distanceOnFloor, floorsMeet, inRect, placeOf, placeOfFeet, sameFloor, shifted } from './floors';
+import { EYE_HEIGHT_M, FLOOR_Y, distanceOnFloor, floorOf, floorsMeet, groundBelow, inRect, placeOf, placeOfFeet, sameFloor, shifted, type FloorId } from './floors';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import type { RestroomZone, WaypointNode } from './npcs';
 import {
@@ -79,6 +79,7 @@ import {
   type CasinoSeatSpot,
 } from './casinoSeats';
 import { People } from './people';
+import { addMiddleSlab } from './middleSlab';
 import { PhysicsWorld } from './physics';
 import {
   ALL_STALL_DOOR_IDS,
@@ -1130,6 +1131,7 @@ export class ArcadeWorld {
   private playerHeadingAge = 0;
 
   private staticFloor: StaticObstacleGrid | null = null;
+  private staticBasement: StaticObstacleGrid | null = null;
   private chokepoints: readonly Chokepoint[] | null = null;
   private workerBinStands: readonly WorkerSite[] | null = null;
 
@@ -1247,6 +1249,7 @@ export class ArcadeWorld {
 
   static async create(container: HTMLElement): Promise<ArcadeWorld> {
     const physics = await PhysicsWorld.create();
+    physics.setGround(groundBelow);
     const assetRegistry = new AssetRegistry();
     const interactables = new InteractableManager();
     const quotaBoard = new QuotaBoard();
@@ -1317,9 +1320,9 @@ export class ArcadeWorld {
     scene.add(floor);
 
     // Continuous floor under the West and South annexes and the vault's lobby, top at -0.05 for the controller skin.
-    physics.addStaticBox(-3.5, -0.3, 3.25, 35.5, 0.25, 27.25);
+    addMiddleSlab(physics, -3.5, 3.25, 35.5, 27.25);
     // The casino annex's own, level with it.
-    physics.addStaticBox(32.72, -0.3, -12.2, 3.72, 0.25, 4.04);
+    addMiddleSlab(physics, 32.72, -12.2, 3.72, 4.04);
 
     // Ceiling
     const ceiling = new THREE.Mesh(
@@ -3703,6 +3706,11 @@ export class ArcadeWorld {
     return this.physics.getPlayerPosition();
   }
 
+  /** Where the player stands, his floor included. */
+  getPlayerPlace(): XZ {
+    return placeOfFeet(this.physics.getPlayerPosition());
+  }
+
   /**
    * How the player's last step went, for telling whether someone is in their way.
    * Null when they asked for no horizontal move, or an overlay had the controls.
@@ -3743,18 +3751,19 @@ export class ArcadeWorld {
   /** V6: into a seat, his view gliding down to it and round to the way it faces. He can still look about. */
   sitPlayer(seat: PlayerSeat): void {
     const { x, y, z } = this.camera.position;
+    const ground = FLOOR_Y[floorOf(seat)];
     const turn = THREE.MathUtils.euclideanModulo(seat.yaw + Math.PI - this.yaw + Math.PI, 2 * Math.PI) - Math.PI;
-    this.sitting = new SeatGlide({ x, y, z }, { x: seat.x, y: seat.eyeY, z: seat.z }, { yaw: turn, pitch: -this.pitch });
-    this.physics.setPlayerPosition(seat.x, 0, seat.z);
+    this.sitting = new SeatGlide({ x, y, z }, { x: seat.x, y: ground + seat.eyeY, z: seat.z }, { yaw: turn, pitch: -this.pitch });
+    this.physics.setPlayerPosition(seat.x, ground, seat.z);
     this.forgetPlayerMove();
     this.verticalVelocity = 0;
     this.grounded = true;
   }
 
-  /** V6: out of his seat and on his feet at `at`, looking the way he looked. Off the floor, he falls to it. */
+  /** V6: out of his seat and on his feet at `at`, looking the way he looked. Off the ground, he falls to it. */
   standPlayer(at: { x: number; y: number; z: number }): void {
     this.setPlayerPose(new THREE.Vector3(at.x, at.y, at.z), this.yaw, this.pitch);
-    this.grounded = at.y <= 0.001;
+    this.grounded = at.y <= groundBelow(at.x, at.z, at.y) + 0.001;
   }
 
   private stepGlide(dt: number): void {
@@ -3868,25 +3877,24 @@ export class ArcadeWorld {
 
   /** Beside each bin, a spot with room for a body that a worker can walk to. Throws if a bin has none. */
   private findWorkerBinStands(): WorkerSite[] {
-    const floor = this.getStaticFloor();
     const graph = createWorkerNavigationGraph();
     const opens = (id: DoorInteractableId) => mayOpen('worker', doorSpec(id)?.access ?? 'stall');
     return TRASH_BINS.map((bin, i) => {
       const stand = BIN_SIDES.map(([dx, dz]) => shifted(bin, dx * BIN_STAND_M, dz * BIN_STAND_M))
-        .find((p) => !floor.blockedDisc(p.x, p.z, CROWD_BODY_RADIUS_M) &&
+        .find((p) => !this.getStaticFloor(floorOf(p)).blockedDisc(p.x, p.z, CROWD_BODY_RADIUS_M) &&
           graph.some((node) => this.interactables.canWalk(node, p, opens)));
       if (!stand) throw new Error(`No room for a worker at trash bin ${i}`);
       return facing(stand, bin);
     });
   }
 
-  /** Everything solid at body height but the doors, for steering. Built once: the arcade's solids never move. */
-  getStaticFloor(): StaticObstacleGrid {
-    if (!this.staticFloor) {
+  /** Everything solid at body height on a floor but the doors, for steering. Built once each: the arcade's solids never move. */
+  getStaticFloor(floor: FloorId = 0): StaticObstacleGrid {
+    const build = () => {
       const leaves = new Set([...this.doors.values()].map((door) => door.collider));
-      this.staticFloor = new StaticObstacleGrid(this.physics.getStaticBoxes().filter((b) => !leaves.has(b.collider)));
-    }
-    return this.staticFloor;
+      return new StaticObstacleGrid(this.physics.getStaticBoxes().filter((b) => !leaves.has(b.collider)), floor);
+    };
+    return floor === -1 ? (this.staticBasement ??= build()) : (this.staticFloor ??= build());
   }
 
   /** Where people pass one at a time: the doorways, and the narrow gaps on customer and guard routes. */
@@ -3895,14 +3903,14 @@ export class ArcadeWorld {
       const edges = [createCustomerNavigationGraph(), createGuardNavigationGraph()].flatMap((nodes) =>
         nodes.flatMap((node, i) => node.neighbors.filter((j) => j > i).map((j) => [node, nodes[j]] as const)));
       const doorways = DOOR_SPECS.map((door) => door.doorway);
-      this.chokepoints = [...doorChokepoints(), ...findOnePersonGaps(edges, this.getStaticFloor(), doorways)];
+      this.chokepoints = [...doorChokepoints(), ...findOnePersonGaps(edges, this.getStaticFloor(), doorways, this.getStaticFloor(-1))];
     }
     return this.chokepoints;
   }
 
   /** The crowd of this world. Dispose of it before the world. */
   createPeople(): People {
-    return new People(this.physics, this.getStaticFloor(), this.getChokepoints());
+    return new People(this.physics, this.getStaticFloor(), this.getChokepoints(), this.getStaticFloor(-1));
   }
 
   getBlackjackTableObject(index = 0): THREE.Object3D {
@@ -4475,12 +4483,8 @@ export class ArcadeWorld {
     // A head against a ceiling: the jump is over, or it would hang there until gravity caught up.
     if (this.physics.hitCeiling()) this.verticalVelocity = 0;
 
-    if (nextPos.y <= 0.001 && this.verticalVelocity <= 0) {
-      this.verticalVelocity = 0;
-      this.grounded = true;
-    } else {
-      this.grounded = this.physics.isGrounded() && this.verticalVelocity <= 0;
-    }
+    if (this.verticalVelocity < 0 && this.physics.isOnGround()) this.verticalVelocity = 0;
+    this.grounded = this.physics.isGrounded() && this.verticalVelocity <= 0;
     // Grounded comes a few centimetres early.
     this.heldLanded = this.grounded && previous.y - nextPos.y < 1e-4;
 

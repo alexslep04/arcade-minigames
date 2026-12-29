@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { InteractableManager } from './interactables';
 import { hangPanelClearOf } from './lighting';
+import { addMiddleSlab } from './middleSlab';
 import type { PhysicsWorld } from './physics';
 import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z } from './stallLayout';
 
@@ -123,8 +124,7 @@ export function buildNorthAnnexShell(
   const height = NORTH_ANNEX_HEIGHT;
 
   // Floor collider extension under the room and its walls, top at y = -0.05.
-  physics.addStaticBox(centerX, -0.3, (minZ - WALL_T + maxZ) / 2,
-    width / 2 + WALL_T, 0.25, (depth + WALL_T) / 2);
+  addMiddleSlab(physics, centerX, (minZ - WALL_T + maxZ) / 2, width / 2 + WALL_T, (depth + WALL_T) / 2);
 
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(width, depth),

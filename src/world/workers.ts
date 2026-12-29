@@ -377,9 +377,10 @@ export class WorkerManager {
     const covered = dt > 0 ? Math.hypot(w.x + w.steer.ox - figure.x, w.z + w.steer.oz - figure.z) / dt : 0;
     const walked = Math.abs(w.x - figure.routeX) + Math.abs(w.z - figure.routeZ) > EPS;
     this.place(figure, w);
+    const ground = groundY(bodyAt(w.steer, w));
     const working = w.mode === 'working';
     if (w.seated || working) {
-      rig.root.position.set(figure.x, w.seated ? COUCH_POSE.y : 0, figure.z);
+      rig.root.position.set(figure.x, ground + (w.seated ? COUCH_POSE.y : 0), figure.z);
       const leg = w.seated ? COUCH_POSE.leg : 0;
       const arm = w.seated ? COUCH_POSE.arm : WORK_ARM;
       if (rig.leftLeg) rig.leftLeg.rotation.x = leg;
@@ -390,7 +391,7 @@ export class WorkerManager {
       // A shuffle of the crowd's is no stride, and getting up from the bench is no sprint.
       const speed = walked || covered >= SHUFFLE_SPEED_MPS ? Math.min(covered, WORKER_WALK_SPEED_MPS) : 0;
       figure.phase += dt * walkPhaseRate(speed);
-      applyWalkPose(rig, figure.phase, speed, figure.x, figure.z);
+      applyWalkPose(rig, figure.phase, speed, figure.x, figure.z, ground);
     }
     rig.root.rotation.y = w.yaw;
     const held = w.seated ? null : w.prop;
