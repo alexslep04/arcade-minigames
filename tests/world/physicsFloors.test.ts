@@ -81,6 +81,8 @@ async function walkerOn(stair: StairSpec | null) {
   return { physics, player, put, step, over };
 }
 type Walker = Awaited<ReturnType<typeof walkerOn>>;
+/** The height of his feet. */
+const feetOf = (w: Walker) => w.physics.getPlayerPosition().y;
 
 /** The walls of STRAIGHT or STEEP: both sides from below the foot to over the head, and the middle floor's wall over the foot. */
 function addWalls(physics: PhysicsWorld, stair: StairSpec): void {
@@ -309,21 +311,85 @@ describe('the middle floor and the one below', () => {
     }
   });
 
-  it('nobody falls through the middle floor beside a stair, whatever he does', async () => {
-    const w = await walkerOn(TURNING);
-    let seed = 99;
-    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let run = 0; run < 150; run++) {
-      const [x, z] = [random() * 10 - 3, random() * 10 - 8];
-      if (groundBelow(x, z, 0, [TURNING]) < 0) continue;
-      w.put(x, 0, z);
-      let stood = true;
-      for (let i = 0; i < 40; i++) {
-        const p = w.step(30, random() < 0.3 ? random() * 6 : w.player.yaw, 'KeyW', ...(random() < 0.3 ? ['Space'] : []));
-        // Off the flights he is on or over the floor, unless he went down one.
-        if (groundBelow(p.x, p.z, 0, [TURNING]) < 0) stood = false;
-        if (stood) expect(p.y, `${p.toArray()}`).toBeGreaterThan(-1e-5);
+  /** Outside the flights nobody's feet are ever between the slab's underside and the floor, nor his body in the slab. */
+  const inFloor = ({ x, y, z }: THREE.Vector3, stair: StairSpec) =>
+    y < -1e-5 && y > SLAB_BOTTOM_Y - PLAYER_HEIGHT_M + 0.02 && groundBelow(x, z, -1, [stair]) === FLOOR_Y[-1] &&
+    !stair.flights.some((f) => x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ);
+
+  it.each(RATES)('nobody is ever inside the middle floor beside a stair, whatever he does, at %i Hz', async (hz) => {
+    for (const stair of [STRAIGHT, STEEP, TURNING]) {
+      const w = await walkerOn(stair);
+      let seed = 99;
+      const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      for (let run = 0; run < 120; run++) {
+        // On the middle floor round the stair, or on a flight.
+        const [x, z] = [random() * 10 - 3, random() * 10 - 8];
+        w.put(x, groundBelow(x, z, 0, [stair]), z);
+        let yaw = random() * 7;
+        const gait = random() < 0.5 ? ['KeyW'] : ['KeyW', 'ShiftLeft'];
+        for (let i = 0; i < hz * 1.5; i++) {
+          if (random() < 6 / hz) yaw = random() < 0.5 ? Math.floor(random() * 4) * Math.PI / 2 : random() * 7;
+          const p = w.step(hz, yaw, ...gait, ...(random() < 0.3 ? ['Space'] : []));
+          const label = `${stair.id} run ${run}, frame ${i}: ${p.toArray()}`;
+          expect(inFloor(p, stair), label).toBe(false);
+          expect(w.over(p), label).toBeGreaterThan(-1e-5);
+          // Standing, he isn't falling faster and faster.
+          expect(w.player.verticalVelocity, label).toBeGreaterThan(-20);
+        }
       }
+    }
+  });
+
+  it.each(RATES)('the floor beside an open flight stops him, from just under it to below its underside, at %i Hz', async (hz) => {
+    for (const stair of [STRAIGHT, STEEP]) {
+      const drop = 4 / -stair.flights[0].minZ;
+      for (const feet of [-0.05, -0.1, -0.27, -0.4, -0.5, -0.55, -0.6]) {
+        for (const [, held] of GAITS) {
+          for (const [side, edge] of [[-1, 2], [1, 0]]) {
+            const w = await walkerOn(stair);
+            w.put(1, feet, feet / drop);
+            for (let i = 0; i < hz * 2; i++) {
+              const p = w.step(hz, side * Math.PI / 2, ...held);
+              const label = `${stair.id}, feet ${feet}, ${held}, to x ${edge}: ${p.toArray()}`;
+              expect(inFloor(p, stair), label).toBe(false);
+              // From a hand's breadth down he may get up on it, no more.
+              if (feet <= -0.27) expect(Math.abs(p.x - 1), label).toBeLessThan(0.7);
+              expect(w.player.verticalVelocity, label).toBeGreaterThan(-20);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it.each(RATES)('stepping into the opening from above over its side, he lands on the flight, at %i Hz', async (hz) => {
+    for (const z of [-0.1, -0.3, -0.6, -1, -1.8]) {
+      for (const [, held] of GAITS) {
+        const w = await walkerOn(STRAIGHT);
+        w.put(-0.6, 0, z);
+        let entered = false;
+        for (let i = 0; i < hz * 2; i++) {
+          const p = w.step(hz, -Math.PI / 2, ...(entered && feetOf(w) < -0.01 && w.player.grounded ? [] : held));
+          entered ||= p.x > 0;
+          const label = `z ${z}, ${held}: ${p.toArray()}`;
+          expect(inFloor(p, STRAIGHT), label).toBe(false);
+          expect(w.over(p), label).toBeGreaterThan(-1e-5);
+        }
+        expect([w.player.grounded, w.player.verticalVelocity]).toEqual([true, 0]);
+        expect(Math.abs(w.over(w.physics.getPlayerPosition()))).toBeLessThan(1e-3);
+      }
+    }
+  });
+
+  it('a wall from the basement up to the middle floor is solid near the head of a flight too', async () => {
+    for (const hz of [20, 60, 144]) {
+      const w = await walkerOn(STRAIGHT);
+      w.physics.addStaticBox(2.1, -2, -3, 0.1, 2, 3); // from -4 to 0
+      w.physics.addStaticBox(1, -0.2, -0.5, 1, 0.2, 0.05); // and one across, as thick as the slab
+      w.put(1, -4 / 3, -2);
+      for (let i = 0; i < hz * 2; i++) expect(w.step(hz, SOUTH, 'KeyW').z, `${hz}`).toBeLessThan(-0.9);
+      w.put(1, -0.5, -0.95 + 0.2);
+      for (let i = 0; i < hz * 2; i++) expect(w.step(hz, -Math.PI / 2, 'KeyW').x, `${hz}`).toBeLessThan(1.65);
     }
   });
 
