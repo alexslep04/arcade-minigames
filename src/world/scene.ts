@@ -17,7 +17,7 @@ import { ScavengeProps } from './scavengeProps';
 import { addFenceNpc } from './fenceNpc';
 import { addFrankCorner } from './loanShark';
 import { LightingController, hangPanelClearOf } from './lighting';
-import { FloorView, floorGroup, floorsInView, groupByFloor } from './floorView';
+import { FloorView, floorGroup, floorsInView, groupByFloor, viewpoint } from './floorView';
 import type { FloorId } from './floors';
 import {
   AssetRegistry,
@@ -4347,7 +4347,7 @@ export class ArcadeWorld {
 
   render(): void {
     const player = this.physics.getPlayerPosition();
-    this.floorView.show(floorsInView(player), player);
+    this.floorView.show(floorsInView(player), viewpoint(player));
     // At most one camera feed a frame, and only with the player in or at the security room.
     this.securityFeeds.update(this.renderer, this.scene,
       nearSecurityRoom(player), this.securityCameras.isLampLit(), this.floorView);

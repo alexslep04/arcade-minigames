@@ -36,7 +36,17 @@ export function floorAtY(y: number): FloorId {
   return y < (FLOOR_Y[0] + FLOOR_Y[-1]) / 2 ? -1 : 0;
 }
 
-export function stairAt({ x, z }: XZ, stairs: readonly StairSpec[] = STAIRS): StairSpec | null {
-  return stairs.find(({ flights }) =>
-    flights.some((f) => x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ)) ?? null;
+const covers = (f: Flight, { x, z }: XZ): boolean => x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ;
+
+export function stairAt(p: XZ, stairs: readonly StairSpec[] = STAIRS): StairSpec | null {
+  return stairs.find(({ flights }) => flights.some((f) => covers(f, p))) ?? null;
+}
+
+/** The height of the ground there: a stair's, or else its floor's. */
+export function groundY(p: { x: number; z: number; floor?: FloorId }, stairs: readonly StairSpec[] = STAIRS): number {
+  const flight = stairAt(p, stairs)?.flights.find((f) => covers(f, p));
+  if (!flight) return FLOOR_Y[floorOf(p)];
+  const { from, to } = flight;
+  const [at, min, max] = flight.axis === 'x' ? [p.x, flight.minX, flight.maxX] : [p.z, flight.minZ, flight.maxZ];
+  return from + ((to - from) * (at - min)) / (max - min);
 }

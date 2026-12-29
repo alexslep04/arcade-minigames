@@ -346,7 +346,7 @@ export class SecurityMonitors {
     try {
       renderer.setRenderTarget(feed.target);
       const draw = () => renderer.render(scene, feed.camera);
-      if (view) view.around(feed.floor, draw);
+      if (view) view.around(feed.floor, draw, feed.camera.position);
       else draw();
     } finally {
       renderer.setRenderTarget(previous);

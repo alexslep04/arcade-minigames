@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { XZ } from './crowd';
-import { STAIRS, floorAtY, stairAt, type FloorId, type StairSpec } from './floors';
+import { STAIRS, floorAtY, groundY, stairAt, type FloorId, type StairSpec } from './floors';
 
 /**
  * V7: which floors are drawn. Everything of a floor hangs in that floor's group, in world
@@ -11,7 +11,7 @@ import { STAIRS, floorAtY, stairAt, type FloorId, type StairSpec } from './floor
 
 export const FLOOR_IDS: readonly FloorId[] = [0, -1];
 
-const STAIRS_GROUP = 'stairs';
+const STAIRS_GROUP = 'stairs_between_floors';
 
 function namedGroup(scene: THREE.Object3D, name: string): THREE.Group {
   const found = scene.children.find((child) => child.name === name);
@@ -50,41 +50,42 @@ export function floorsInView(p: XZ & { y: number }, stairs: readonly StairSpec[]
 
 export interface Point { x: number; y: number; z: number }
 
-/** What lights the floors in view: the LightPool. `at` is where the player is. */
+/** Where the lights take the player to be: on the ground under him, so that a jump at a stair's edge changes nothing. */
+export function viewpoint({ x, y, z }: Point, stairs: readonly StairSpec[] = STAIRS): Point {
+  return { x, y: groundY({ x, z, floor: floorAtY(y) }, stairs), z };
+}
+
+/** What lights the floors in view: the LightPool. */
 export interface FloorLights {
   show(floors: ReadonlySet<FloorId>, at?: Point): void;
 }
 
 /** Draws only the floors in view, with their lights. */
 export class FloorView {
-  private floors: ReadonlySet<FloorId> = ONLY[0];
-  private at: Point | undefined;
+  /** What is shown now. */
+  private shown: { floors: ReadonlySet<FloorId>; at?: Point } = { floors: ONLY[0] };
 
   constructor(
     private readonly groups: Record<FloorId, THREE.Object3D>,
     private readonly lights?: FloorLights,
   ) {
-    this.apply(this.floors);
+    this.show(this.shown.floors);
   }
 
-  /** Cheap to call every frame. */
-  show(floors: ReadonlySet<FloorId>, at?: Point): void {
-    this.floors = floors;
-    this.at = at;
-    this.apply(floors, at);
-  }
-
-  /** Shows that floor alone while `draw` runs, and then the player's view again, even if it throws. */
-  around<T>(floor: FloorId, draw: () => T): T {
-    this.apply(ONLY[floor]);
+  /** Shows that floor alone while `draw` runs, and then what was shown before, even if it throws. `at` is where it is seen from. */
+  around<T>(floor: FloorId, draw: () => T, at?: Point): T {
+    const before = this.shown;
+    this.show(ONLY[floor], at);
     try {
       return draw();
     } finally {
-      this.apply(this.floors, this.at);
+      this.show(before.floors, before.at);
     }
   }
 
-  private apply(floors: ReadonlySet<FloorId>, at?: Point): void {
+  /** `at`, needed with two floors, is the player's `viewpoint`. Cheap to call every frame. */
+  show(floors: ReadonlySet<FloorId>, at?: Point): void {
+    this.shown = { floors, at };
     for (const floor of FLOOR_IDS) this.groups[floor].visible = floors.has(floor);
     this.lights?.show(floors, at);
   }

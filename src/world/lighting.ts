@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RESTROOM_AREAS } from './areas';
-import { FLOOR_IDS, floorGroup, type FloorLights, type Point } from './floorView';
-import { FLOOR_Y, floorOf, type FloorId } from './floors';
+import { FLOOR_IDS, floorGroup, stairsGroup, type FloorLights, type Point } from './floorView';
+import { FLOOR_Y, floorOf, type FloorId, type StairSpec } from './floors';
 import { WING_CORRIDOR_MID_Z, WING_ROOMS_MID_Z } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, RESTROOM_ANNEX_HEIGHT } from './stallLayout';
 import { VAULT_LOBBY_BOUNDS, VAULT_ROOM_BOUNDS } from './vaultLayout';
@@ -22,6 +22,8 @@ export const OUTAGE_NEON_SCALE = 0.2;
 export const EMERGENCY_PANEL_SIZE = { w: 0.6, h: 0.05, d: 0.25 } as const;
 export const EMERGENCY_PANEL_COLOR = 0xff3020;
 const PANEL_BELOW_CEILING_M = 0.04;
+/** How far over a stair's lamp its panel hangs: a room's light is 0.3 m below its ceiling. */
+const PANEL_ABOVE_LAMP_M = 0.3 - PANEL_BELOW_CEILING_M;
 /** Room left between a panel and the fitting or beam beside it. */
 const PANEL_GAP_M = 0.005;
 const ARCADE_CEILING_Y = 5.0;
@@ -94,18 +96,75 @@ function specOf(light: THREE.PointLight): LightSpec {
   return { name, x, y, z, color: light.color.getHex(), intensity, distance, decay };
 }
 
+/** The lamps of one stair, in world coordinates. */
+export interface StairLights {
+  stair: StairSpec;
+  lights: readonly LightSpec[];
+}
+
+/**
+ * Adds the lamps of a stair, which belong to neither floor. Each has an emergency panel as high
+ * over it as the ceiling is over a room's light. Call it while the arcade is built, like `declareLights`.
+ */
+export function declareStairLights(scene: THREE.Object3D, stair: StairSpec, lights: readonly LightSpec[]): void {
+  const { userData } = stairsGroup(scene);
+  userData.lights = [...declaredStairLights(scene), { stair, lights }];
+}
+
+function declaredStairLights(scene: THREE.Object3D): readonly StairLights[] {
+  return (stairsGroup(scene).userData.lights as readonly StairLights[] | undefined) ?? [];
+}
+
+/**
+ * Coming nearer to a stair, on either floor: from the first distance to the second the floor's
+ * farthest lights fade out, as many as the stair has lamps, and from there to the third its lamps
+ * fade in. So both are done before its doors, and nothing changes in a doorway.
+ */
+const STAIR_MAKES_ROOM_M = 13;
+const STAIR_DARK_M = 8;
+const STAIR_LIT_M = 3;
+/** Out of a full pool a light fades over this last share of the way to the first that finds no place. */
+const POOL_FADE_SHARE = 0.5;
+
+/** Metres from there to a stair, seen from above; 0 on it. */
+function metresFromStair({ flights }: StairSpec, { x, z }: Point): number {
+  return Math.min(...flights.map((f) =>
+    Math.hypot(Math.max(f.minX - x, 0, x - f.maxX), Math.max(f.minZ - z, 0, z - f.maxZ))));
+}
+
+/** 0 at `none` or nearer, 1 at `all` or farther; the other way round if `none` is the farther. */
+const ramp = (at: number, none: number, all: number): number => THREE.MathUtils.clamp((at - none) / (all - none), 0, 1);
+
+/** How much of a floor's lights somebody on a stair gets: all at that floor's end, none at the other's. */
+function floorShare(floor: FloorId, { y }: Point): number {
+  const up = THREE.MathUtils.clamp((y - FLOOR_Y[-1]) / (FLOOR_Y[0] - FLOOR_Y[-1]), 0, 1);
+  return floor === 0 ? up : 1 - up;
+}
+
+interface SharedLight {
+  spec: LightSpec;
+  /** 0 to 1, of its intensity. */
+  share: number;
+}
+
 /**
  * The scene's point lights, always the same ones, standing in for those of the floor in view. A
- * light left over is at intensity 0. On a stair the nearest of both floors' share them.
+ * light left over is at intensity 0. On a stair both floors' share them, each floor's as strong as
+ * the player is near to it. Everything follows his place without a jump: when there are more lights
+ * than the pool has, the farthest for their strength go without, and one fades out before it is let go.
  */
 export class LightPool implements FloorLights {
-  private inUse: readonly LightSpec[] = [];
-  private shown: ReadonlySet<FloorId> | null = null;
+  private inUse: readonly SharedLight[] = [];
+  /** What was last asked for. */
+  private asked: { floors: readonly FloorId[]; at?: Point } | null = null;
+  /** The floor whose own lights are in use, all of them and nothing else. */
+  private plain: FloorId | null = null;
   private powerOut = false;
 
   constructor(
     readonly lights: readonly THREE.PointLight[],
     private readonly declared: Readonly<Record<FloorId, readonly LightSpec[]>>,
+    private readonly stairs: readonly StairLights[] = [],
   ) {
     for (const floor of FLOOR_IDS) {
       const { length } = declared[floor];
@@ -114,18 +173,65 @@ export class LightPool implements FloorLights {
     this.show(new Set([0]));
   }
 
+  /** `at` is needed with two floors. Without it, no stair's lamps are lit. */
   show(floors: ReadonlySet<FloorId>, at?: Point): void {
-    const several = floors.size > 1;
-    // The nearest change with every step; one floor's stay as they are.
-    if (!several && floors === this.shown) return;
-    this.shown = floors;
-    const wanted = FLOOR_IDS.flatMap((floor) => (floors.has(floor) ? this.declared[floor] : []));
-    if (several && at && wanted.length > this.lights.length) {
-      const far = ({ x, y, z }: LightSpec) => Math.hypot(x - at.x, y - at.y, z - at.z);
-      wanted.sort((a, b) => far(a) - far(b));
+    const shown = FLOOR_IDS.filter((floor) => floors.has(floor));
+    if (shown.length > 1 && !at) throw new Error('Two floors share the lights by where the player is; say where');
+    if (this.isAsked(shown, at)) return;
+    this.asked = { floors: shown, at: at && { x: at.x, y: at.y, z: at.z } };
+
+    const near = at ? this.stairs.map(({ stair, lights }) => ({ lights, away: metresFromStair(stair, at) }))
+      .filter(({ away }) => away < STAIR_MAKES_ROOM_M).sort((a, b) => a.away - b.away) : [];
+    if (at && (shown.length > 1 || near.length > 0)) {
+      this.plain = null;
+      const wanted = shown.flatMap((floor) => {
+        const share = shown.length > 1 ? floorShare(floor, at) : 1;
+        return this.declared[floor].map((spec) => ({ spec, share }));
+      });
+      const lamps = near.flatMap(({ lights, away }) =>
+        lights.map((spec) => ({ spec, share: ramp(away, STAIR_DARK_M, STAIR_LIT_M) })));
+      this.inUse = [...this.nearest(wanted, at, near), ...lamps].filter(({ share }) => share > 0).slice(0, this.lights.length);
+    } else {
+      const [floor] = shown;
+      if (floor === this.plain) return;
+      this.plain = floor;
+      this.inUse = this.declared[floor].map((spec) => ({ spec, share: 1 }));
     }
-    this.inUse = wanted.slice(0, this.lights.length);
     this.apply();
+  }
+
+  private isAsked(floors: readonly FloorId[], at?: Point): boolean {
+    const last = this.asked;
+    return last !== null && last.floors.length === floors.length && last.floors.every((floor, i) => floor === floors[i]) &&
+      last.at?.x === at?.x && last.at?.y === at?.y && last.at?.z === at?.z;
+  }
+
+  /**
+   * The nearest for their strength, as many as there is room for beside the lamps of the stairs
+   * `near`, nearest stair first. Those about to be let go are already faint.
+   */
+  private nearest(wanted: readonly SharedLight[], at: Point,
+    near: readonly { lights: readonly LightSpec[]; away: number }[]): SharedLight[] {
+    // At hardly any strength a light is as good as infinitely far, so it pushes nothing out.
+    const ranked = wanted.filter(({ share }) => share > 0)
+      .map(({ spec, share }) => ({ spec, share, far: Math.hypot(spec.x - at.x, spec.y - at.y, spec.z - at.z) / share }))
+      .sort((a, b) => a.far - b.far);
+    // With room for so many, the first without a place; and how much each such cut counts.
+    const cuts: { end: number; weight: number }[] = [];
+    let room = this.lights.length;
+    let done = 0;
+    for (const { lights, away } of near) {
+      const upTo = ramp(away, STAIR_DARK_M, STAIR_MAKES_ROOM_M);
+      cuts.push({ end: ranked[room]?.far ?? Infinity, weight: upTo - done });
+      done = upTo;
+      room = Math.max(0, room - lights.length);
+    }
+    cuts.push({ end: ranked[room]?.far ?? Infinity, weight: 1 - done });
+    return ranked.map(({ spec, share, far }) => ({
+      spec,
+      share: share * cuts.reduce((sum, { end, weight }) =>
+        sum + weight * (end === Infinity ? 1 : ramp(1 - far / end, 0, POOL_FADE_SHARE)), 0),
+    }));
   }
 
   /** Every light in use goes to the red emergency glow, and so does every one shown until the power is back. */
@@ -136,15 +242,16 @@ export class LightPool implements FloorLights {
 
   private apply(): void {
     this.lights.forEach((light, i) => {
-      const spec = this.inUse[i];
-      if (!spec) {
+      const used = this.inUse[i];
+      if (!used) {
         light.intensity = 0;
         return;
       }
+      const { spec, share } = used;
       light.name = spec.name;
       light.position.set(spec.x, spec.y, spec.z);
       light.color.setHex(this.powerOut ? EMERGENCY_LIGHT_COLOR : spec.color);
-      light.intensity = spec.intensity * (this.powerOut ? EMERGENCY_LIGHT_SCALE : 1);
+      light.intensity = spec.intensity * share * (this.powerOut ? EMERGENCY_LIGHT_SCALE : 1);
       light.distance = spec.distance;
       light.decay = spec.decay ?? DEFAULT_DECAY;
     });
@@ -186,7 +293,7 @@ export class LightingController {
   readonly pool: LightPool;
   /** The middle floor's red ceiling panels, shown only in an outage. */
   readonly panels: THREE.InstancedMesh;
-  /** Those of every floor that has any. */
+  /** Those of every floor, and of the stairs, that have any. */
   readonly allPanels: readonly THREE.InstancedMesh[];
 
   private readonly hemispheres: HemisphereRecord[] = [];
@@ -200,11 +307,13 @@ export class LightingController {
     scene.traverse((obj) => { if (obj instanceof THREE.Light) built.push(obj); });
 
     const basement = floorGroup(scene, -1);
+    const stairs = stairsGroup(scene);
     const lights: THREE.Light[] = [];
     const slots: THREE.PointLight[] = [];
     const declared: Record<FloorId, LightSpec[]> = { [-1]: [], 0: [] };
     const places: Record<FloorId, THREE.Matrix4[]> = { [-1]: [], 0: [] };
     for (const light of built) {
+      if (isUnder(light, stairs)) throw new Error('A light on the stairs is data: use declareStairLights');
       if (light instanceof THREE.PointLight) {
         const floor: FloorId = isUnder(light, basement) ? -1 : 0;
         declared[floor].push(specOf(light));
@@ -237,23 +346,29 @@ export class LightingController {
     // Straight in the scene, in the order they had: one in a hidden group would not count. The pool places them.
     for (const light of lights) scene.add(light);
     this.lights = lights;
-    this.pool = new LightPool(slots, declared);
+    this.pool = new LightPool(slots, declared, declaredStairLights(scene));
     for (const spot of EXTRA_EMERGENCY_PANELS) places[0].push(new THREE.Matrix4().setPosition(underCeiling(spot, 0)));
 
     const { w, h, d } = EMERGENCY_PANEL_SIZE;
     const geometry = new THREE.BoxGeometry(w, h, d);
     const material = new THREE.MeshBasicMaterial({ color: EMERGENCY_PANEL_COLOR });
     keepLit(material);
-    const hang = (floor: FloorId): THREE.InstancedMesh => {
-      const panels = new THREE.InstancedMesh(geometry, material, places[floor].length);
+    const hang = (group: THREE.Object3D, spots: readonly THREE.Matrix4[]): THREE.InstancedMesh => {
+      const panels = new THREE.InstancedMesh(geometry, material, spots.length);
       panels.name = 'emergency_panels';
-      places[floor].forEach((place, i) => panels.setMatrixAt(i, place));
+      spots.forEach((spot, i) => panels.setMatrixAt(i, spot));
       panels.visible = false;
-      floorGroup(scene, floor).add(panels);
+      group.add(panels);
       return panels;
     };
-    this.panels = hang(0);
-    this.allPanels = places[-1].length > 0 ? [this.panels, hang(-1)] : [this.panels];
+    const overLamps = declaredStairLights(scene).flatMap((each) => each.lights).map(({ x, y, z, panel }) =>
+      new THREE.Matrix4().setPosition(panel?.x ?? x, y + PANEL_ABOVE_LAMP_M, panel?.z ?? z));
+    this.panels = hang(floorGroup(scene, 0), places[0]);
+    this.allPanels = [
+      this.panels,
+      ...(places[-1].length > 0 ? [hang(basement, places[-1])] : []),
+      ...(overLamps.length > 0 ? [hang(stairs, overLamps)] : []),
+    ];
   }
 
   isPowerOut(): boolean {

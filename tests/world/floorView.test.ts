@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { FloorView, floorGroup, floorsInView, stairsGroup } from '../../src/world/floorView';
-import type { FloorId, StairSpec } from '../../src/world/floors';
+import { FloorView, floorGroup, floorsInView, stairsGroup, viewpoint } from '../../src/world/floorView';
+import { groundY, type FloorId, type StairSpec } from '../../src/world/floors';
 import { InteractableManager } from '../../src/world/interactables';
 import {
   EMERGENCY_LIGHT_COLOR,
@@ -13,7 +13,9 @@ import {
   LightingController,
   OUTAGE_NEON_SCALE,
   declareLights,
+  declareStairLights,
   type LightSpec,
+  type StairLights,
 } from '../../src/world/lighting';
 import type { ArcadeWorld } from '../../src/world/scene';
 import { SecurityCameras, SecurityMonitors, cameraSeesPoint, type SecurityCameraSpec } from '../../src/world/securityCameras';
@@ -162,7 +164,7 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
 
   it('everything built is on the middle floor, and only the lights stay in the scene itself', () => {
     const others = scene.children.filter((child) => !(child instanceof THREE.Light)).map(({ name }) => name).sort();
-    expect(others).toEqual(['floor_-1', 'floor_0', 'stairs']);
+    expect(others).toEqual(['floor_-1', 'floor_0', 'stairs_between_floors']);
     expect(world.getFloorGroup(0).children.length).toBeGreaterThan(500);
     expect(world.getFloorGroup(-1)).toBe(basement());
   });
@@ -263,8 +265,22 @@ describe('the light pool', () => {
       [spec('down_near', 1, -1), spec('down_far', 30, -1)]);
     p.show(BOTH, { x: 0, y: -2, z: 0 });
     expect(lit(p)).toEqual(['down_near', 'up_mid', 'up_near']);
+    // Lower down, what is upstairs counts as farther off.
     p.show(BOTH, { x: 30, y: -3, z: 0 });
-    expect(lit(p)).toEqual(['down_far', 'up_far', 'up_mid']);
+    expect(lit(p)).toEqual(['down_far', 'down_near', 'up_far']);
+  });
+
+  it('one floor shown inside another goes back to that one', () => {
+    const scene = new THREE.Scene();
+    const groups = { 0: floorGroup(scene, 0), [-1]: floorGroup(scene, -1) };
+    const view = new FloorView(groups);
+    const now = () => [groups[0].visible, groups[-1].visible];
+    view.show(BOTH);
+    view.around(-1, () => {
+      view.around(0, () => expect(now()).toEqual([true, false]));
+      expect(now()).toEqual([false, true]);
+    });
+    expect(now()).toEqual([true, true]);
   });
 
   it('a floor with more lights than the pool has is refused', () => {
@@ -284,6 +300,170 @@ describe('the light pool', () => {
     lighting.pool.show(BASEMENT);
     expect(pointsOf(scene).filter((light) => light.intensity > 0).map(row)).toEqual([[5, -1.1, 0, 0xfff1dc, 10, 7, 1.2]]);
     lighting.dispose();
+  });
+});
+
+describe('the light on the way down', () => {
+  /** Two flights and a landing by the West stairs' place, 0.05 m a step. */
+  const stair: StairSpec = {
+    id: 'made_up', top: { x: -28, z: -26 }, bottom: { x: -26, z: -26 }, via: [{ x: -27, z: -31 }],
+    flights: [
+      { minX: -29, maxX: -27, minZ: -30, maxZ: -26, axis: 'z', from: -2, to: 0 },
+      { minX: -29, maxX: -25, minZ: -32, maxZ: -30, axis: 'x', from: -2, to: -2 },
+      { minX: -27, maxX: -25, minZ: -30, maxZ: -26, axis: 'z', from: -2, to: -4 },
+    ],
+  };
+  const middle = V6_LIGHTS.map(([x, y, z, color, intensity, distance, decay], i): LightSpec =>
+    ({ name: `up_${i}`, x, y, z, color, intensity, distance, decay }));
+  const basement = Array.from({ length: 15 }, (_, i): LightSpec => ({
+    name: `down_${i}`, x: -26 + 9 * (i % 5), y: -1.1, z: -24 + 14 * Math.floor(i / 5), color: 0xfff1dc, intensity: 12, distance: 12,
+  }));
+  const lamps: LightSpec[] = [
+    { name: 'stair_top', x: -28, y: 2.6, z: -28, color: 0xfff1dc, intensity: 8, distance: 7 },
+    { name: 'stair_landing', x: -27, y: 1, z: -31, color: 0xfff1dc, intensity: 8, distance: 7 },
+  ];
+  const STEP_M = 0.05;
+  /** From well before the stair's top to well past its bottom, and the feet's height all the way. */
+  const way = (() => {
+    const corners = [[-28, -10], [-28, -31], [-26, -31], [-26, -10]];
+    const feet: { x: number; y: number; z: number }[] = [];
+    let below = false;
+    for (let i = 1; i < corners.length; i++) {
+      const [[x0, z0], [x1, z1]] = [corners[i - 1], corners[i]];
+      const steps = Math.round(Math.hypot(x1 - x0, z1 - z0) / STEP_M);
+      if (i === 3) below = true;
+      for (let k = 0; k <= steps; k++) {
+        const [x, z] = [x0 + ((x1 - x0) * k) / steps, z0 + ((z1 - z0) * k) / steps];
+        feet.push({ x, y: groundY({ x, z, floor: below ? -1 : 0 }, [stair]), z });
+      }
+    }
+    return feet;
+  })();
+  /** Points on both floors: a grid over the building, and the stairs themselves. */
+  const points = [
+    ...[0, -4].flatMap((y) => [-34, -28, -26, -20, -10, 0, 10, 23, 32].flatMap((x) =>
+      [-31, -28, -25, -18, -6, 2, 12, 20].map((z) => new THREE.Vector3(x, y + 1, z)))),
+    new THREE.Vector3(-28, -0.5, -28), new THREE.Vector3(-27, -1.5, -31), new THREE.Vector3(-26, -2.5, -28),
+  ];
+  /** Three's getDistanceAttenuation, and what reaches a surface square to the light, by colour. */
+  const lightAt = (lights: readonly THREE.PointLight[], at: THREE.Vector3): number[] => {
+    const sum = [0, 0, 0];
+    for (const { color, intensity, distance, decay, position } of lights) {
+      const far = position.distanceTo(at);
+      const falloff = intensity / Math.max(far ** decay, 0.01) *
+        THREE.MathUtils.clamp(1 - (far / distance) ** 4, 0, 1) ** 2;
+      color.toArray().forEach((c, i) => { sum[i] += c * falloff; });
+    }
+    return sum;
+  };
+  /** Another stair, passed on the way but never walked on. */
+  const other: StairLights = {
+    stair: { ...stair, id: 'other', flights: [{ minX: -20, maxX: -18, minZ: -24, maxZ: -18, axis: 'z', from: 0, to: -4 }] },
+    lights: [{ name: 'other_lamp', x: -19, y: 0, z: -21, color: 0xfff1dc, intensity: 8, distance: 7 }],
+  };
+  const makePool = (...others: StairLights[]) => new LightPool(Array.from({ length: LIGHT_POOL_SIZE }, () => new THREE.PointLight()),
+    { 0: middle, [-1]: basement }, [...others, { stair, lights: lamps }]);
+  const stand = (p: LightPool, feet: { x: number; y: number; z: number }) =>
+    p.show(floorsInView(feet, [stair]), viewpoint(feet, [stair]));
+  /** The brightest any of the points ever is, to measure a change against. */
+  const FULL = Math.max(...points.flatMap((at) => {
+    const all = [...middle, ...basement].map((s) => {
+      const light = new THREE.PointLight(s.color, s.intensity, s.distance, s.decay ?? 1.3);
+      light.position.set(s.x, s.y, s.z);
+      return light;
+    });
+    return lightAt(all, at);
+  }));
+  /**
+   * The most the light may change in a 5 cm step, of the brightest spot's: within 40 m of the stair,
+   * and beyond, where the lamps that make room for the other floor's are.
+   */
+  const MOST = { near: 0.025, far: 0.06 };
+  const isNear = ({ x, z }: { x: number; z: number }) => Math.hypot(x + 27, z + 29) < 40;
+
+  it('never jumps: in a 5 cm step no point changes by more than 2.5% of full light, or 6% beyond 40 m, down or up', () => {
+    for (const others of [[], [other]]) {
+      for (const walk of [way, [...way].reverse()]) {
+        const p = makePool(...others);
+        let before: number[][] | null = null;
+        const worst = { near: { change: 0, where: '' }, far: { change: 0, where: '' } };
+        for (const feet of walk) {
+          stand(p, feet);
+          const now = points.map((at) => lightAt(p.lights, at));
+          before?.forEach((was, i) => was.forEach((c, k) => {
+            const change = Math.abs(now[i][k] - c) / FULL;
+            const range = isNear(points[i]) ? 'near' : 'far';
+            if (change > worst[range].change) {
+              worst[range] = { change, where: `${points[i].toArray()}, feet at ${[feet.x, feet.y, feet.z].map((n) => n.toFixed(2))}` };
+            }
+          }));
+          before = now;
+        }
+        expect(worst.near.change, worst.near.where).toBeLessThan(MOST.near);
+        expect(worst.far.change, worst.far.where).toBeLessThan(MOST.far);
+      }
+    }
+  });
+
+  it('each end of the way has its own floor alone, at full strength', () => {
+    const p = makePool();
+    const lit = () => p.lights.filter((light) => light.intensity > 0).map(({ name, intensity }) => `${name} ${intensity}`).sort();
+    const all = (specs: readonly LightSpec[]) => specs.map(({ name, intensity }) => `${name} ${intensity}`).sort();
+    stand(p, way[0]);
+    expect(lit()).toEqual(all(middle));
+    stand(p, way[way.length - 1]);
+    expect(lit()).toEqual(all(basement));
+  });
+
+  it("the stair's own lamps are fully lit everywhere on it and at its doors, and nowhere far off", () => {
+    const p = makePool();
+    const lampsLit = () => lamps.map(({ name }) => p.lights.find((light) => light.name === name && light.intensity > 0)?.intensity);
+    for (const [x, y, z] of [[-28, 0, -24], [-28, -0.5, -27], [-27, -2, -31], [-26, -3.5, -27], [-26, -4, -24]]) {
+      stand(p, { x, y, z });
+      expect(lampsLit(), `${[x, y, z]}`).toEqual([8, 8]);
+    }
+    stand(p, { x: -28, y: 0, z: -10 });
+    expect(lampsLit()).toEqual([undefined, undefined]);
+  });
+
+  it('a jump at the edge changes no light', () => {
+    const p = makePool();
+    const values = () => p.lights.map(({ name, intensity }) => `${name} ${intensity}`);
+    stand(p, { x: -26, y: -4, z: -26 });
+    const before = values();
+    stand(p, { x: -26, y: -3, z: -26 });
+    expect(values()).toEqual(before);
+  });
+
+  it('standing still touches no light, and two floors need to know where the player is', () => {
+    const p = makePool();
+    stand(p, { x: -28, y: -1, z: -28 });
+    const set = vi.spyOn(p.lights[0].position, 'set');
+    stand(p, { x: -28, y: -1, z: -28 });
+    expect(set).not.toHaveBeenCalled();
+    stand(p, { x: -28, y: 0, z: 0 });
+    set.mockClear();
+    // Nor does walking about one floor, away from the stairs.
+    stand(p, { x: 0, y: 0, z: 0 });
+    expect(set).not.toHaveBeenCalled();
+    expect(() => p.show(BOTH)).toThrow('where the player is');
+  });
+
+  it('in the scene they are data on the stairs, with panels that come on in an outage, and never a light of their own', () => {
+    const scene = new THREE.Scene();
+    declareStairLights(scene, stair, lamps);
+    const lighting = new LightingController(scene);
+    expect(pointsOf(scene)).toHaveLength(LIGHT_POOL_SIZE);
+    const panels = lighting.allPanels.find((each) => each.parent === stairsGroup(scene))!;
+    expect(panels.count).toBe(lamps.length);
+    lighting.setPowerOut(true);
+    expect(panels.visible).toBe(true);
+    stand(lighting.pool, { x: -27, y: -2, z: -31 });
+    expect(pointsOf(scene).filter((light) => light.intensity > 0).map(({ intensity }) => intensity))
+      .toEqual([8 * EMERGENCY_LIGHT_SCALE, 8 * EMERGENCY_LIGHT_SCALE]);
+    lighting.dispose();
+    stairsGroup(scene).add(new THREE.PointLight());
+    expect(() => new LightingController(scene)).toThrow('declareStairLights');
   });
 });
 
