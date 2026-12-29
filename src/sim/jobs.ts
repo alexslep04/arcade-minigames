@@ -82,9 +82,6 @@ export const JOB_TYPES: readonly JobType[] = [
   'restock_stockroom', 'restock_bar', 'load_ticket_rolls',
 ];
 
-/** The pool's newest types; see `pickType`. */
-const STORAGE_JOB_TYPES: readonly JobType[] = ['restock_bar', 'load_ticket_rolls'];
-
 /** Jobs posted mid-shift on top of the four: never drawn, and never counted with them. */
 export const EXTRA_JOB_TYPES: readonly JobType[] = ['restore_power'];
 
@@ -163,23 +160,6 @@ function pickFrom<T>(pool: readonly T[], rng: Rng): T {
   return pool[Math.max(0, Math.min(pool.length - 1, Math.floor(rng() * pool.length)))];
 }
 
-/**
- * One draw, every type in `pool` equally likely. The storage jobs take the same
- * slice off the end of each older type's share, so a draw outside those slices
- * still gives the type it gave before they joined.
- */
-function pickType(pool: readonly JobType[], rng: Rng): JobType {
-  const newer = pool.filter((type) => STORAGE_JOB_TYPES.includes(type));
-  const older = pool.filter((type) => !STORAGE_JOB_TYPES.includes(type));
-  if (newer.length === 0 || older.length === 0) return pickFrom(pool, rng);
-  const at = rng() * older.length;
-  const index = Math.max(0, Math.min(older.length - 1, Math.floor(at)));
-  const olderShare = older.length / pool.length;
-  const within = at - index;
-  if (within < olderShare) return older[index];
-  return pickFrom(newer, () => (within - olderShare) / (1 - olderShare));
-}
-
 const jobId = (board: number, index: number): string => `job_${board * JOBS_PER_SHIFT + index}`;
 
 /**
@@ -210,7 +190,7 @@ export function generateShiftJobs(
   for (let i = 0; i < JOBS_PER_SHIFT; i++) {
     const pool = JOB_TYPES.filter((type) => cabinetLeft(type) &&
       types.filter((t) => t === type).length < Math.min(jobTypeCap(type, slotCount), free.get(type)!.length));
-    types.push(pickType(pool, rng));
+    types.push(pickFrom(pool, rng));
   }
 
   const targets: number[] = [];

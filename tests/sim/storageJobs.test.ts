@@ -23,7 +23,7 @@ import {
 } from '../../src/sim/jobs';
 import { lockerBlockedReason } from '../../src/sim/locker';
 import { hasJobPass } from '../../src/sim/staffWing';
-import type { GameState, JobTarget, JobType, Rng, ShiftJob, ToolId } from '../../src/sim/types';
+import type { GameState, JobTarget, JobType, ShiftJob, ToolId } from '../../src/sim/types';
 import { withTool } from './testHelpers';
 
 const STORAGE_JOBS = ['restock_bar', 'load_ticket_rolls'] as const;
@@ -56,29 +56,16 @@ describe('the pool with the two storage jobs', () => {
     }
   });
 
-  /** The type draw as it was with ten types, for boards without the new ones. */
-  function oldTypes(rng: Rng): JobType[] {
-    const types: JobType[] = [];
-    for (let i = 0; i < JOBS_PER_SHIFT; i++) {
-      const pool = JOB_TYPES.slice(0, 10).filter((type) => types.filter((t) => t === type).length < jobTypeCap(type, SLOTS));
-      types.push(pool[Math.floor(rng() * pool.length)]);
-    }
-    return types;
-  }
-
-  it('a seeded board changes only from the first draw that falls to a new type', () => {
-    let same = 0;
+  it('a seeded board is the plain draw from the larger pool, and nothing else moved', () => {
     for (let seed = 1; seed <= 2000; seed++) {
-      const types = generateShiftJobs(seeded(seed * 7919), SLOTS, []).map((j) => j.type);
-      const old = oldTypes(seeded(seed * 7919));
-      const first = types.findIndex((type) => STORAGE_JOBS.some((t) => t === type));
-      const kept = first === -1 ? JOBS_PER_SHIFT : first;
-      expect(types.slice(0, kept), `seed ${seed}`).toEqual(old.slice(0, kept));
-      if (first === -1) same++;
+      const rng = seeded(seed * 7919);
+      const types: JobType[] = [];
+      for (let i = 0; i < JOBS_PER_SHIFT; i++) {
+        const pool = JOB_TYPES.filter((type) => types.filter((t) => t === type).length < jobTypeCap(type, SLOTS));
+        types.push(pool[Math.floor(rng() * pool.length)]);
+      }
+      expect(generateShiftJobs(seeded(seed * 7919), SLOTS, []).map((j) => j.type), `seed ${seed}`).toEqual(types);
     }
-    // Four draws, each with ten chances in twelve or so of an old type.
-    expect(same / 2000).toBeGreaterThan(0.42);
-    expect(same / 2000).toBeLessThan(0.55);
   });
 
   it('every type is as likely as any other on a first draw', () => {
