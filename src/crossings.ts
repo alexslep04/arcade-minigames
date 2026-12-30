@@ -1,3 +1,4 @@
+import { trolleyInDoor } from './world/rollingCrate';
 /**
  * V7 A3: the player's side of the goods lift and of the vent: what he can do, what he is told, and
  * where he is at every instant. The rules are in `world/goodsLift.ts` and `world/vent.ts`.
@@ -75,6 +76,7 @@ export interface LiftDeps {
   };
   /** Everybody's but his. */
   bodies(): readonly XZ[];
+  trolley?(): XZ;
   floor: FreeFloor;
   powerOut(): boolean;
   escorted(): boolean;
@@ -109,6 +111,7 @@ export class LiftRider {
     const no = (prompt: string) => ({ prompt, actionable: false });
     const floor = BUTTON_FLOOR[id];
     if (!isCall(id) && !(lift.floor === floor && this.aboard())) return null;
+    if (lift.loading) return no('The lift is in use');
     if (lift.destination === null) {
       if (this.deps.powerOut()) return no(NO_POWER);
       if (!isCall(id)) return { prompt: floor === 0 ? '[E] Go Down' : '[E] Go Up', actionable: true };
@@ -180,6 +183,8 @@ export class LiftRider {
   }
 
   private doorwayClear(): boolean {
+    const box = this.deps.trolley?.();
+    if (box && floorOf(box) === this.lift.floor && trolleyInDoor(box)) return false;
     return !this.inDoorway(this.deps.player.place()) && !this.deps.bodies().some((p) => this.inDoorway(p));
   }
 

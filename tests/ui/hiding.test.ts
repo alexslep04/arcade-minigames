@@ -20,7 +20,7 @@ const CRATES = [crate(0, 0), crate(1, 4), crate(2, 30)];
 const [FIRST, SECOND] = CRATES.map(({ id }) => id);
 
 /** The controller in a world that only remembers. `events`: what it did, in order. */
-function setup() {
+function setup(crates = () => CRATES, sealed = () => false) {
   const events: string[] = [];
   const toasts: string[] = [];
   const steps: number[] = [];
@@ -37,7 +37,7 @@ function setup() {
   const showInside = vi.fn();
   const openLid = vi.fn();
   const hiding = new HidingController({
-    crates: () => CRATES,
+    crates, sealed,
     player: {
       place: () => place,
       putIn: (box) => { events.push(`in ${box.id}`); place = { x: box.x, z: box.z, floor: box.floor }; },
@@ -403,4 +403,18 @@ it.each(['pause', 'inventory'])('keeps a half-finished climb through %s', mode =
   expect(hiding.crateId).toBe(FIRST);
   hiding.step(0.25);
   expect(hiding.crateId).toBeNull();
+});
+
+it('rides in the crate, waits for the doors and climbs out at the new position', () => {
+  let box = CRATES[0];
+  let sealed = false;
+  const t = setup(() => [box], () => sealed);
+  t.hiding.enter(box.id);
+  sealed = true;
+  expect(t.hiding.leave()).toBe(false);
+  box = { ...box, floor: 0, stand: [{ x: 5, z: 10 }] };
+  sealed = false;
+  expect(t.hiding.leave()).toBe(true);
+  t.run(0.5);
+  expect(t.place).toEqual({ x: 5, z: 10 });
 });

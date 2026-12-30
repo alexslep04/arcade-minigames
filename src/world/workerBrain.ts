@@ -114,7 +114,7 @@ export interface WorkerLeg {
 }
 
 export interface WorkerJob {
-  kind: WorkerJobKind | 'priority';
+  kind: WorkerJobKind | 'priority' | 'trolley';
   /** The slot or index of its kind; -1 for a priority repair. */
   target: number;
   legs: readonly WorkerLeg[];
@@ -292,6 +292,38 @@ function steerInput(w: Readonly<WorkerAgent>): SteerInput {
 
 export class WorkerBrain {
   private workers: Worker[] = [];
+
+  /** Only somebody between jobs goes for the truck. He walks there by the ordinary doors. */
+  fetchTrolley(site: WorkerSite, nav: WorkerNav): string | null {
+    if (this.queue.length) return null;
+    for (const w of this.workers) {
+      if (w.job || (w.mode !== 'resting' && w.mode !== 'walking')) continue;
+      const path = nav.route(this.startOf(w), site);
+      if (!path) continue;
+      this.begin(w, { kind: 'trolley', target: -1, legs: [{ site, prop: null, seconds: Infinity }] }, path);
+      return w.id;
+    }
+    return null;
+  }
+
+  trolleyStatus(id: string) {
+    const w = this.byId(id);
+    if (w?.job?.kind !== 'trolley') return null;
+    if (this.queue.length || this.workers.some(other => other.priority)) return 'busy' as const;
+    return w.mode === 'working' ? 'ready' as const : 'coming' as const;
+  }
+
+  pushTrolley(id: string, at: WorkerSite): void {
+    const w = this.byId(id);
+    if (w?.job?.kind !== 'trolley') return;
+    Object.assign(w, at);
+    w.steer = createSteerState(w.x, w.z);
+  }
+
+  releaseTrolley(id: string): void {
+    const w = this.byId(id);
+    if (w?.job?.kind === 'trolley') this.goToRest(w);
+  }
   private sites: WorkerSites | null = null;
   private queue: QueuedRepair[] = [];
   /** Jobs nobody could get to, by key, with the seconds they are left alone for. */
@@ -375,7 +407,7 @@ export class WorkerBrain {
    */
   startReport(id: string, target: XZ): boolean {
     const w = this.byId(id);
-    if (!w || w.priority) return false;
+    if (!w || w.priority || w.job?.kind === 'trolley') return false;
     if (w.mode === 'reporting' && distanceOnFloor(w.goal, target) <= EPS) return true;
     // Until the next step plans the new way he keeps the old one, and so his turn at a
     // doorway. After a failed plan he still waits before the next.
@@ -417,7 +449,7 @@ export class WorkerBrain {
   /** He looks that way for a moment, then goes on with what he was doing. */
   turnToward(id: string, at: Pick<XZ, 'x' | 'z'>): void {
     const w = this.byId(id);
-    if (!w || w.priority || w.mode === 'reporting') return;
+    if (!w || w.priority || w.job?.kind === 'trolley' || w.mode === 'reporting') return;
     if (w.mode !== 'watching') w.resume = { mode: w.mode, timer: w.timer, yaw: w.yaw };
     w.timer = w.mode === 'watching' ? Math.max(w.timer, WORKER_LOOK_SECONDS) : WORKER_LOOK_SECONDS;
     w.mode = 'watching';
@@ -488,7 +520,7 @@ export class WorkerBrain {
       queued.retry -= dt;
       if (queued.retry > EPS) continue;
       const { spot } = queued.repair;
-      const free = this.workers.filter((w) => !w.priority && w.mode !== 'reporting');
+      const free = this.workers.filter((w) => !w.priority && w.mode !== 'reporting' && w.job?.kind !== 'trolley');
       if (!free.length) continue;
       free.sort((a, b) => flatDistance(this.startOf(a), spot) - flatDistance(this.startOf(b), spot));
       let best: { w: Worker; path: XZ[]; length: number } | null = null;

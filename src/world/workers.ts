@@ -23,6 +23,7 @@ import {
   type WorkerJobOptions,
   type WorkerNav,
   type WorkerProp,
+  type WorkerSite,
   type WorkerSites,
 } from './workerBrain';
 
@@ -302,6 +303,11 @@ export class WorkerManager {
     return events;
   }
 
+  fetchTrolley(at: WorkerSite) { return this.brain.fetchTrolley(at, this.nav); }
+  trolleyStatus(id: string) { return this.brain.trolleyStatus(id); }
+  pushTrolley(id: string, at: WorkerSite) { this.brain.pushTrolley(id, at); }
+  releaseTrolley(id: string) { this.brain.releaseTrolley(id); }
+
   /** The workers on their routes. Their bodies may stand up to a step beside them: see `getBodies`. */
   getAgents(): readonly Readonly<WorkerAgent>[] {
     return this.brain.getAgents();
@@ -385,7 +391,8 @@ export class WorkerManager {
     const walked = Math.abs(w.x - figure.routeX) + Math.abs(w.z - figure.routeZ) > EPS;
     this.place(figure, w);
     const ground = groundY(bodyAt(w.steer, w));
-    const working = w.mode === 'working';
+    const pushing = w.mode === 'working' && w.job?.kind === 'trolley';
+    const working = w.mode === 'working' && !pushing;
     if (w.seated || working) {
       rig.root.position.set(figure.x, ground + (w.seated ? COUCH_POSE.y : 0), figure.z);
       const leg = w.seated ? COUCH_POSE.leg : 0;
@@ -399,6 +406,10 @@ export class WorkerManager {
       const speed = walked || covered >= SHUFFLE_SPEED_MPS ? Math.min(covered, walkSpeed(w)) : 0;
       figure.phase += dt * walkPhaseRate(speed);
       applyWalkPose(rig, figure.phase, speed, figure.x, figure.z, ground);
+    }
+    if (pushing) {
+      if (rig.leftArm) rig.leftArm.rotation.x = -1.15;
+      if (rig.rightArm) rig.rightArm.rotation.x = -1.15;
     }
     rig.root.rotation.y = w.yaw;
     moveToFloor(rig.root, bodyAt(w.steer, w));

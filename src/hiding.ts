@@ -54,6 +54,7 @@ export interface HidingDeps {
     /** He has got out before the eyes of the one who was opening it. */
     sawHimLeave(id: HideCrateId): void;
   };
+  sealed?(id: HideCrateId): boolean;
   distance?(crate: XZ, from: XZ): number;
   escorted(): boolean;
   hunt(): Hunt;
@@ -144,6 +145,10 @@ export class HidingController {
   /** A fresh press of Interact inside: he starts to climb out. False if he can't, or does already. */
   leave(): boolean {
     if (!this.inside || this.inside.leaving !== null) return false;
+    if (this.deps.sealed?.(this.inside.crate.id)) {
+      this.deps.toast('Wait for the lift doors to open', 1800);
+      return false;
+    }
     this.inside.leaving = CLIMB_OUT_SECONDS;
     this.deps.sound.playCrateLid();
     this.deps.looks.openLid(this.inside.crate.id);
@@ -153,13 +158,14 @@ export class HidingController {
   /** Every frame the guards move in: 0, or not at all, while Pause or a window stops them. */
   step(dt: number): void {
     if (!this.inside) return;
-    const { crate, leaving } = this.inside;
+    const { leaving } = this.inside;
+    const crate = this.find(this.inside.crate.id)!;
     const { player, guards } = this.deps;
     const look = player.look();
     const allowed = lookThroughSlit(crate, look);
     if (allowed !== look) player.turn(allowed);
     this.hearSteps(crate);
-    if (leaving === null) return;
+    if (leaving === null || this.deps.sealed?.(crate.id)) return;
     this.inside.leaving = leaving - dt;
     if (this.inside.leaving > 1e-9) return;
     this.forceOut();
@@ -181,7 +187,7 @@ export class HidingController {
   knock(id: HideCrateId): void {
     const crate = this.find(id);
     if (!this.inside || !crate) return;
-    const loudness = loudnessAt(this.inside.crate, crate, this.deps.distance);
+    const loudness = loudnessAt(this.find(this.inside.crate.id)!, crate, this.deps.distance);
     if (loudness > 0) this.deps.sound.playKnock(loudness);
   }
 
@@ -202,7 +208,7 @@ export class HidingController {
   /** On his feet beside it. False if he was in none. */
   private getOut(): boolean {
     if (!this.inside) return false;
-    const { crate } = this.inside;
+    const crate = this.find(this.inside.crate.id)!;
     this.inside = null;
     // The press that got him out, still down, starts no new hold.
     this.hold.cancel();

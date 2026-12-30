@@ -40,6 +40,14 @@ export type LiftButtonId = 'lift_call_middle' | 'lift_call_basement' | 'lift_dow
 const otherFloor = (floor: FloorId): FloorId => (floor === 0 ? -1 : 0);
 
 export class GoodsLift {
+  /** The worker has the car while loading or unloading the trolley. */
+  loading = false;
+
+  freight(): boolean {
+    if (!this.loading) return false;
+    return this.begin(otherFloor(this.car), true);
+  }
+
   private car: FloorId = 0;
   private now: LiftPhase = 'open';
   /** Where it goes, or will once its doorway is clear. */
@@ -74,7 +82,8 @@ export class GoodsLift {
     return this.begin(otherFloor(this.car));
   }
 
-  private begin(to: FloorId): boolean {
+  private begin(to: FloorId, freight = false): boolean {
+    if (this.loading && !freight) return false;
     if (this.now !== 'open' || this.bound !== null || this.powerOut) return false;
     this.bound = to;
     return true;
@@ -164,6 +173,7 @@ export class GoodsLift {
 
   /** A new shift, a restart: it stands there with its doors open. Whoever is in it is `LiftRider`'s to put out. */
   reset(floor: FloorId = 0): void {
+    this.loading = false;
     this.car = floor;
     this.now = 'open';
     this.bound = null;

@@ -151,6 +151,7 @@ import { buildVendingMachines, type VendingMachines } from './vendingMachines';
 import type { SeatAnchor } from './seatedTable';
 import { LIFT_DOOR, liftDoor, type GoodsLift, type LiftButtonId } from './goodsLift';
 import { HIDE_CRATES, HIDE_CRATE_SIZE, slitEye, type HideCrate, type Look } from './hideCrates';
+import { touchesTrolley } from './rollingCrate';
 import { HideCrates3d } from './hideCrates3d';
 import { GoodsLift3d, VentGrilles3d } from './goodsLift3d';
 import { LIFT, VENT_ENDS, isInLiftCar } from './storageLayout';
@@ -1228,6 +1229,7 @@ export class ArcadeWorld {
   private readonly securityCameras: SecurityCameras;
   readonly hideCrates: HideCrates3d;
   private hiding = false;
+  private trolley?: { box: HideCrate; model: HideCrates3d; move: (at: THREE.Vector3) => void };
   private readonly goodsLift: GoodsLift3d;
   private readonly ventGrilles: VentGrilles3d;
   /** The camera feeds on the monitor screens. */
@@ -3909,13 +3911,45 @@ export class ArcadeWorld {
     }
   }
 
+  crateModel(id: HideCrate['id']): HideCrates3d {
+    return this.trolley?.box.id === id ? this.trolley.model : this.hideCrates;
+  }
+
+  clearCrateView(): void {
+    this.hideCrates.showInside(null);
+    this.trolley?.model.showInside(null);
+  }
+
+  showTrolley(box: HideCrate, riding: boolean): void {
+    if (this.trolley?.box === box) return;
+    const { id, x, z, floor } = box;
+    if (!this.trolley) {
+      const model = new HideCrates3d(this.scene, [box]);
+      model.addTruck(id);
+      this.interactables.register(id, model.group(id)!);
+      this.trolley = { box, model, move: this.physics.movingBox(0.65, 0.68, 0.5) };
+    }
+    const { model, move } = this.trolley;
+    this.trolley.box = box;
+    const group = model.group(id)!;
+    const solid = model.solid(id)!;
+    this.interactables.unregisterOccluder(solid);
+    const parent = floorGroup(this.scene, floor);
+    if (group.parent !== parent) parent.add(group);
+    group.position.set(x, FLOOR_Y[floor] + 0.16, z);
+    group.updateWorldMatrix(true, true);
+    this.interactables.registerOccluder(solid);
+    move(new THREE.Vector3(x, FLOOR_Y[floor] + 0.68, z));
+    if (riding) this.putInCrate(box);
+  }
+
   putInCrate(crate: HideCrate): void {
     this.hiding = true;
     this.physics.setPlayerPosition(crate.x, FLOOR_Y[crate.floor], crate.z);
     this.forgetPlayerMove();
     this.verticalVelocity = 0;
     const eye = slitEye(crate);
-    this.camera.position.set(eye.x, eye.y, eye.z);
+    this.camera.position.set(eye.x, eye.y + (this.trolley?.box.id === crate.id ? 0.16 : 0), eye.z);
   }
 
   look(): Look { return { yaw: this.yaw, pitch: this.pitch }; }
@@ -4091,6 +4125,7 @@ export class ArcadeWorld {
    * the doors' leaves, shut or open, and the goods lift, whose car is no place to be behind its shut doors.
    */
   isOpenFloor(p: XZ): boolean {
+    if (this.trolley && touchesTrolley(this.trolley.box, p)) return false;
     if (this.getStaticFloor(floorOf(p)).blockedDisc(p.x, p.z, PLAYER_RADIUS_M)) return false;
     if (this.shownLift?.doorShut(floorOf(p)) !== false) {
       if (isInLiftCar(p)) return false;
@@ -4524,6 +4559,7 @@ export class ArcadeWorld {
       this.playerHeadingAge += clampedDt;
       if (this.playerHeadingAge >= PLAYER_HEADING_SECONDS - 1e-9) this.playerHeading = null;
       this.hideCrates?.update(clampedDt);
+      this.trolley?.model.update(clampedDt);
       if (this.sitting) this.stepGlide(clampedDt);
       if (this.inputEnabled && !this.cameraOverride && !this.sitting && !this.hiding) {
         this.updateMovement(clampedDt, options?.espressoActive, options?.stamina);
@@ -4613,6 +4649,7 @@ export class ArcadeWorld {
     // Before the scene sweep: the feeds hand the screens back their own materials.
     this.securityFeeds.dispose();
     this.securityCameras.dispose();
+    this.trolley?.model.dispose();
     this.hideCrates.dispose();
     this.goodsLift.dispose();
     this.ventGrilles.dispose();

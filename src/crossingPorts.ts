@@ -15,6 +15,7 @@ import { GUARD_SEARCH_SECONDS } from './world/guardSearch';
 import { isLiftButtonId } from './world/interactables';
 import type { ArcadeWorld } from './world/scene';
 import type { SecurityGuardManager } from './world/securityGuards';
+import { RollingCrate } from './world/rollingCrate';
 import { LIFT, VENT_ENDS } from './world/storageLayout';
 import type { VentId } from './world/vent';
 
@@ -44,6 +45,7 @@ export interface CrossingPorts {
 
 export class Crossings {
   readonly lift = new GoodsLift();
+  readonly trolley = new RollingCrate(this.lift);
   readonly rider: LiftRider;
   readonly vent: VentCrawler;
   /** Where the player can be put down now. The crates ask it too. */
@@ -67,7 +69,8 @@ export class Crossings {
     };
     this.rider = new LiftRider(this.lift, LIFT, {
       player: { place: () => world().getPlayerPlace(), shift: (floor) => world().shiftPlayer(floor), putOut: putDown },
-      bodies: ports.bodies,
+      bodies: () => [...ports.bodies(), this.trolley.crate],
+      trolley: () => this.trolley.crate,
       floor: this.floor,
       powerOut: () => isPowerOut(ports.getState()),
       escorted,
@@ -115,5 +118,6 @@ export class Crossings {
     if (!this.ports.world()) return;
     this.vent.forceOut();
     this.rider.reset();
+    this.trolley.reset();
   }
 }

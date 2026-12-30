@@ -299,6 +299,7 @@ import { HALL_CAMERA_ID } from './world/securityCameras';
 import { SECURITY_DESK_SEAT } from './world/securityRoom';
 import { playerSeat } from './world/playerSeats';
 import { HidingController, HIDE_PROMPT, CLIMB_OUT_PROMPT } from './hiding';
+import { TROLLEY_ID } from './world/rollingCrate';
 import { HIDE_CRATES } from './world/hideCrates';
 import { SEAT_WANTED_TOAST, STAND_UP_PROMPT, SeatingController, seatedKey } from './world/seating';
 
@@ -1111,8 +1112,10 @@ async function bootstrap(): Promise<void> {
     sound,
   });
 
+  const { trolley } = crossings;
   const hiding = new HidingController({
-    crates: () => HIDE_CRATES,
+    crates: () => [...HIDE_CRATES, trolley.crate],
+    sealed: id => id === TROLLEY_ID && trolley.sealed,
     player: {
       place: () => world!.getPlayerPlace(),
       putIn: crate => world!.putInCrate(crate),
@@ -1135,8 +1138,8 @@ async function bootstrap(): Promise<void> {
     toast: (message, duration) => hud.showToast(message, duration),
     sound,
     looks: {
-      openLid: id => world!.hideCrates.openLid(id),
-      showInside: id => world!.hideCrates.showInside(id),
+      openLid: id => world!.crateModel(id).openLid(id),
+      showInside: id => id ? world!.crateModel(id).showInside(id) : world!.clearCrateView(),
     },
   });
 
@@ -2444,6 +2447,7 @@ async function bootstrap(): Promise<void> {
     hiding.forceOut();
     seating.standUp();
     crossings.reset();
+    world?.showTrolley(trolley.crate, false);
     // "The shift ends soon" has no place over the report.
     hud.clearWindowNotices();
     jobBoardClock.reset();
@@ -2602,6 +2606,7 @@ async function bootstrap(): Promise<void> {
     hiding.forceOut();
     seating.standUp();
     crossings.reset();
+    world?.showTrolley(trolley.crate, false);
     jobBoardClock.reset();
     sound.stopAlarm();
     forfeitStealth();
@@ -2825,6 +2830,7 @@ async function bootstrap(): Promise<void> {
   });
 
   world = await ArcadeWorld.create(worldContainer);
+  world.showTrolley(trolley.crate, false);
   world.setKeyBindings(keyBindings);
   world.setMouseSensitivity(BASE_MOUSE_SENSITIVITY * sensitivityMultiplier);
   world.setInputEnabled(false);
@@ -2883,10 +2889,10 @@ async function bootstrap(): Promise<void> {
       inShutStall: (point) => world?.isInShutStall(point) ?? false,
       keepsOut: isInLiftCar,
       playerHidden,
-      crates: () => HIDE_CRATES,
+      crates: () => trolley.moving ? HIDE_CRATES : [...HIDE_CRATES, trolley.crate],
       knock: id => hiding.knock(id),
       openLid: (id, guard) => {
-        world!.hideCrates.openLid(id);
+        world!.crateModel(id).openLid(id);
         hiding.lidOpened(id, guard);
       },
     },
@@ -4181,7 +4187,14 @@ async function bootstrap(): Promise<void> {
       // A catch opens the shakedown and leaves walking mode, closing the overlay first.
       const live = guardsLive();
       // Before the guards, who see by its doors as they are now.
-      crossings.stepLift(dt, live, workersLive(state.phase, mode));
+      const shiftLive = workersLive(state.phase, mode);
+      const liftEvent = crossings.stepLift(dt, live, shiftLive);
+      const riding = hiding.crateId === TROLLEY_ID;
+      if (workers && shiftLive && (!riding || live)) {
+        trolley.step(dt, liftEvent, workers, isPowerOut(state), guards?.isOpening(TROLLEY_ID) ?? false,
+          playerHidden() ? null : world.getPlayerPlace());
+        world.showTrolley(trolley.crate, riding);
+      }
       if (guards && live) {
         if (cameraReportDue(cameraClock, dt, {
           wanted: isOutfitWanted(),
@@ -4332,7 +4345,8 @@ async function bootstrap(): Promise<void> {
             : null) ??
           currentHit?.prompt ??
           (world && !world.isPointerLocked() ? 'Click to look around' : null)
-        : mode === 'hiding' ? (world?.isPointerLocked() ? CLIMB_OUT_PROMPT : 'Click to look around')
+        : mode === 'hiding' ? (!world?.isPointerLocked() ? 'Click to look around'
+          : hiding.crateId === TROLLEY_ID && trolley.sealed ? 'Wait for the lift doors to open' : CLIMB_OUT_PROMPT)
         : mode === 'sitting' ? (world?.isPointerLocked() ? STAND_UP_PROMPT : 'Click to look around') : null;
     const promptText = rawPrompt === null ? null : formatPrompt(rawPrompt, keyBindings);
     // V3B2: a cabinet's panel, job and skim lines sit under its play pill.

@@ -121,6 +121,12 @@ export class PhysicsWorld {
     return collider;
   }
 
+  /** A moving solid, deliberately outside the baked floor grids. */
+  movingBox(hx: number, hy: number, hz: number): (at: THREE.Vector3) => void {
+    const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz));
+    return at => collider.setTranslation(at);
+  }
+
   /** Every static box so far, door leaves and the slab included. */
   getStaticBoxes(): readonly StaticBoxRecord[] {
     return this.staticBoxes;

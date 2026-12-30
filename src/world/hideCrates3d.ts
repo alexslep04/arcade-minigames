@@ -108,6 +108,22 @@ export class HideCrates3d {
     }
   }
 
+  /** The steel bed, wheels and handle travel with the wood. */
+  addTruck(id: HideCrateId): void {
+    const { group } = this.crates.get(id)!;
+    const steel = new THREE.MeshStandardMaterial({ color: 0x637783, metalness: 0.6 });
+    const truck = shape(b => {
+      b.add(rect(-0.66, 0.66, -0.51, 0.51), -0.06, 0.02);
+      for (const x of [-0.5, 0.5]) {
+        b.add(rect(x - 0.025, x + 0.025, 0.52, 0.57), -0.04, 0.92);
+        for (const z of [-0.36, 0.36]) b.add(rect(x - 0.06, x + 0.06, z - 0.09, z + 0.09), -0.16, -0.06);
+      }
+      b.add(rect(-0.525, 0.525, 0.52, 0.57), 0.9, 0.95);
+    }, steel);
+    this.parts.push(truck);
+    group.add(new THREE.Mesh(truck.geometry, steel));
+  }
+
   /** All of it, to aim at. */
   group(id: HideCrateId): THREE.Object3D | null {
     return this.crates.get(id)?.group ?? null;
