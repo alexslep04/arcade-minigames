@@ -7,7 +7,7 @@ import { CASINO_PALMS, CASINO_SCONCES, CASINO_SUIT_SIGNS } from '../../src/world
 import type { CasinoSeatSpot } from '../../src/world/casinoSeats';
 import { CROWD_BODY_RADIUS_M, SEPARATION_RADIUS_M } from '../../src/world/crowd';
 import { areaAt, areaSpec, doorChokepoints, followAreas } from '../../src/world/doorRegistry';
-import { SOUTH_STAIRS, placeOfEye } from '../../src/world/floors';
+import { EAST_STAIRS, SOUTH_STAIRS, placeOfEye } from '../../src/world/floors';
 import { InteractableManager, type DoorInteractableId } from '../../src/world/interactables';
 import { createCustomerNpcState, stepNpcAgent, type NpcRestroomContext } from '../../src/world/npcs';
 import { ALL_STALL_DOOR_IDS, StallOccupancy, annexOf, type StallDoorId } from '../../src/world/restroomTraffic';
@@ -304,7 +304,7 @@ describe('the casino restroom (V4E)', () => {
       expect([...node.neighbors].sort((a, b) => a - b), `customer ${59 + i}`).toEqual(neighbors);
       expect([node.zone, node.stallId]).toEqual(['casino_restroom', stallId]);
     });
-    expect(guard).toHaveLength(119);
+    expect(guard).toHaveLength(129);
     expect(guard.slice(49, 58).map(({ x, z }) => [x, z])).toEqual([
       [-7.2, -21.2], [-7.2, -24.6], [-12.65, -21.2], [-12.65, -24.6],
       [11.4, -17.5], [14.4, -17.5], [15.3, -20], [-15.3, -27.9], [-15.3, -30.0],
@@ -714,7 +714,7 @@ describe('the casino restroom (V4E)', () => {
     swing(false, ['casino_restroom_door']);
   });
 
-  it('V5C: the old doorway opens on the vault\'s lobby, with nothing of the old room behind it', () => {
+  it('V5C: the old doorway opens on the stairs down to the vault (V7), with nothing of the old rooms behind it', () => {
     const { scene, staticBoxes } = arcade;
     for (let i = 0; i <= 35; i++) {
       const z = -3.5 + i / 10;
@@ -725,8 +725,8 @@ describe('the casino restroom (V4E)', () => {
         expect(staticBoxes.filter((b) => covers(b, 29.17, y, z)), `${y}, ${z}`).toHaveLength(open && y < 2.6 ? 0 : 1);
       }
     }
-    // The lobby with its walls, and the vault behind it (V5D) with its own.
-    const rooms = [{ minX: -Infinity, maxX: 32.0, minZ: -4.74, maxZ: 0.74 }, { minX: 31.7, maxX: 36.44, minZ: -6.24, maxZ: 1.84 }];
+    // The stairwell with its walls (V7). What is downstairs is under all this.
+    const rooms = [{ ...EAST_STAIRS.well.block, minX: -Infinity }];
     const E = 1e-6;
     const isTheirs = (minX: number, maxX: number, minZ: number, maxZ: number) => rooms.some((room) =>
       minX >= room.minX - E && maxX <= room.maxX + E && minZ >= room.minZ - E && maxZ <= room.maxZ + E);
@@ -736,11 +736,11 @@ describe('the casino restroom (V4E)', () => {
     scene.updateMatrixWorld(true);
     const left: string[] = [];
     scene.traverse((o) => {
-      if (o instanceof THREE.Light && o.getWorldPosition(new THREE.Vector3()).x > 29 &&
-        o.getWorldPosition(new THREE.Vector3()).z > -8.5 && !['vault_lobby_light', 'vault_light'].includes(o.name)) left.push(o.name);
+      if (o instanceof THREE.Light && o.getWorldPosition(new THREE.Vector3()).x > 29 && o.getWorldPosition(new THREE.Vector3()).y > 0 &&
+        o.getWorldPosition(new THREE.Vector3()).z > -8.5) left.push(o.name);
       if (!(o instanceof THREE.Mesh)) return;
       const box = new THREE.Box3().setFromObject(o);
-      if (box.max.x > 29.35 && box.max.z > -8.1 && box.min.x > 17 && !isTheirs(box.min.x, box.max.x, box.min.z, box.max.z)) left.push(`${o.name} ${JSON.stringify(box)}`);
+      if (box.max.y > 0.05 && box.max.x > 29.35 && box.max.z > -8.1 && box.min.x > 17 && !isTheirs(box.min.x, box.max.x, box.min.z, box.max.z)) left.push(`${o.name} ${JSON.stringify(box)}`);
     });
     expect(left).toEqual([]);
   });

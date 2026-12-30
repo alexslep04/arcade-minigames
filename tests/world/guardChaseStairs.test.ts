@@ -81,7 +81,7 @@ async function guardsUpstairs() {
 describe('what an alarm costs (V7)', () => {
   const HEADING = { x: 0, z: 1 };
 
-  // 99 nodes and two ways down since the West stairs: 900 with one of them.
+  // With 129 nodes and four stairs an alarm downstairs takes up to about 700 looks.
   it.each<[string, XZ, number]>([
     ['round the corridor', { x: -14, z: 27.2, floor: -1 }, 1100],
     ['in the passage', { x: 4, z: 23.6, floor: -1 }, 1100],

@@ -217,8 +217,8 @@ describe('chases down and up the South stairs (V7)', () => {
     const cutOff = (a: XZ, b: XZ) => (area.points.some((p) => p === a) ? walk(a, b) : Infinity);
     expect(pointsFromSighting(area.points, below(-26, 26.5), null, cutOff).slice(0, 2)).toEqual([SW, NW]);
     expect(pointsFromSighting(area.points, below(-26, 26.5), { ...below(-26, 24.5), yaw: 0 }, cutOff).slice(1, 3)).toEqual([NW, NE]);
-    // Of the areas upstairs none is searched so, and of the rooms down here only the one with aisles.
-    expect(followAreas().filter((a) => a.fromSighting).map(({ id }) => id)).toEqual(['storage_hall', 'service_corridor']);
+    // Of the areas upstairs none is searched so; of those down here the one with aisles, and the vault's hallway and passage, with a way out at each end.
+    expect(followAreas().filter((a) => a.fromSighting).map(({ id }) => id)).toEqual(['vault_lobby', 'storage_hall', 'service_corridor']);
   });
 
   it('the player turning back on the landing is still followed', async () => {

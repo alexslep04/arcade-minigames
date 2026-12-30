@@ -5,7 +5,6 @@ import { FLOOR_IDS, floorGroup, stairsGroup, type FloorLights, type Point } from
 import { FLOOR_Y, floorOf, type FloorId, type StairSpec } from './floors';
 import { WING_CORRIDOR_MID_Z, WING_ROOMS_MID_Z } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, RESTROOM_ANNEX_HEIGHT } from './stallLayout';
-import { VAULT_LOBBY_BOUNDS, VAULT_ROOM_BOUNDS } from './vaultLayout';
 
 /**
  * How many point lights the scene has, whatever the player sees: as many as the middle floor
@@ -39,12 +38,12 @@ export function keepLit(material: THREE.Material): void {
   material.userData.keepLit = true;
 }
 
-/** The ceiling of the room at a point: the basement's, a restroom annex, a room behind the north wall, the vault or its lobby, or the arcade itself. */
+/** The ceiling of the room at a point: the basement's, a restroom annex, a room behind the north wall, or the arcade itself. */
 export function emergencyCeilingY({ x, z, floor }: { x: number; z: number; floor?: FloorId }): number {
   if (floorOf({ floor }) === -1) return BASEMENT_CEILING_Y;
   const inside = (r: { minX: number; maxX: number; minZ: number; maxZ: number }) =>
     x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
-  if (z < NORTH_WALL_BACK_Z || inside(VAULT_LOBBY_BOUNDS) || inside(VAULT_ROOM_BOUNDS)) return NORTH_ANNEX_HEIGHT;
+  if (z < NORTH_WALL_BACK_Z) return NORTH_ANNEX_HEIGHT;
   return RESTROOM_AREAS.some(inside) ? RESTROOM_ANNEX_HEIGHT : ARCADE_CEILING_Y;
 }
 
@@ -75,6 +74,8 @@ export interface LightSpec {
   decay?: number;
   /** Where its emergency panel hangs, clear of any fitting; right above the light by default. */
   panel?: { x: number; z: number };
+  /** In a room that no stair looks into: on the stairs it is the first to go without. */
+  aside?: true;
 }
 
 const DEFAULT_DECAY = 1.3;
@@ -132,6 +133,8 @@ const STAIR_LIT_M = 3;
 const FLOOR_FADE_SHARE = 0.03;
 const STAIR_FADE_SHARE = 0.5;
 const STAIR_EDGE_M = 1.5;
+/** Where two floors share the lights, one that is `aside` counts as so many times farther off. */
+const ASIDE_TIMES = 2.5;
 
 /** Metres from there to a stair, seen from above; 0 on it. */
 function metresFromStair({ flights }: StairSpec, { x, z }: Point): number {
@@ -197,7 +200,7 @@ export class LightPool implements FloorLights {
       });
       const lamps = near.flatMap(({ lights, away }) =>
         lights.map((spec) => ({ spec, share: ramp(away, STAIR_DARK_M, STAIR_LIT_M) })));
-      this.inUse = [...this.nearest(wanted, at, near), ...lamps].filter(({ share }) => share > 0).slice(0, this.lights.length);
+      this.inUse = [...this.nearest(wanted, at, near, shown.length > 1 ? ASIDE_TIMES : 1), ...lamps].filter(({ share }) => share > 0).slice(0, this.lights.length);
     } else {
       const [floor] = shown;
       if (floor === this.plain) return;
@@ -218,10 +221,10 @@ export class LightPool implements FloorLights {
    * `near`, nearest stair first. Those about to be let go are already faint.
    */
   private nearest(wanted: readonly SharedLight[], at: Point,
-    near: readonly { lights: readonly LightSpec[]; away: number }[]): SharedLight[] {
+    near: readonly { lights: readonly LightSpec[]; away: number }[], asideTimes: number): SharedLight[] {
     // At hardly any strength a light is as good as infinitely far, so it pushes nothing out.
     const ranked = wanted.filter(({ share }) => share > 0)
-      .map(({ spec, share }) => ({ spec, share, far: Math.hypot(spec.x - at.x, spec.y - at.y, spec.z - at.z) / share }))
+      .map(({ spec, share }) => ({ spec, share, far: Math.hypot(spec.x - at.x, spec.y - at.y, spec.z - at.z) / share * (spec.aside ? asideTimes : 1) }))
       .sort((a, b) => a.far - b.far);
     // With room for so many, the first without a place; and how much each such cut counts.
     const cuts: { end: number; weight: number }[] = [];

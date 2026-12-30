@@ -35,8 +35,8 @@ const V6_LIGHTS = [
   [-34.55, 3.45, -8, 0xfff1dc, 14, 14, 1.25],
   [-1, 3.45, 26.55, 0xfff1dc, 22, 15, 1.25],
   [32.5, 3.45, -12.2, 0xfff1dc, 14, 10, 1.25],
-  [34.05, 2.9, -2.2, 0xfff1dc, 16, 8, 1.3],
-  [30.57, 2.9, -2, 0xfff1dc, 10, 7, 1.3],
+  [34.05, 2.9, -2.2, 0xfff1dc, 16, 8, 1.3], // the vault's
+  [30.57, 2.9, -2, 0xfff1dc, 10, 7, 1.3], // and its lobby's
   [-6.35, 2.9, -25.4, 0xfff1dc, 10, 7, 1.3],
   [-13.24, 2.9, -25.6, 0xfff1dc, 14, 9.5, 1.3],
   [15, 4.4, -19, 0xdfe8ff, 9, 6, 1.3],
@@ -61,6 +61,8 @@ const V6_LIGHTS = [
   [23, 4.2, 5.5, 0xffaa44, 18, 24, 1.25],
   [25, 4, 15.5, 0xff3355, 16, 24, 1.25],
 ];
+/** Those still up here: the vault went downstairs, and its lobby is gone (V7). */
+const UPSTAIRS = V6_LIGHTS.filter(([x, , z]) => !(x > 30 && z > -3 && z < 0));
 
 /** The lights the renderer would count: a hidden parent takes its lights with it. */
 function countedLights(scene: THREE.Object3D): THREE.Light[] {
@@ -75,6 +77,7 @@ const row = (light: THREE.PointLight) => [
   light.color.getHex(), light.intensity, light.distance, light.decay,
 ];
 const sorted = (rows: number[][]) => rows.map((r) => r.join()).sort();
+const litRows = (scene: THREE.Object3D) => sorted(pointsOf(scene).filter((light) => light.intensity > 0).map(row));
 
 /** Three's getDistanceAttenuation, and what reaches a surface square to the light, by colour. */
 const lightAt = (lights: readonly THREE.PointLight[], at: THREE.Vector3): number[] => {
@@ -87,9 +90,10 @@ const lightAt = (lights: readonly THREE.PointLight[], at: THREE.Vector3): number
   }
   return sum;
 };
-/** The middle floor's lights as data. */
-const V6_SPECS = V6_LIGHTS.map(([x, y, z, color, intensity, distance, decay], i): LightSpec =>
+/** The middle floor's lights as data: V6's fill the whole pool. */
+const specsOf = (rows: readonly (readonly number[])[]) => rows.map(([x, y, z, color, intensity, distance, decay], i): LightSpec =>
   ({ name: `up_${i}`, x, y, z, color, intensity, distance, decay }));
+const V6_SPECS = specsOf(V6_LIGHTS);
 
 const spec = (name: string, x: number, y: number, z = 0): LightSpec =>
   ({ name, x, y, z, color: 0x88aaff, intensity: 8, distance: 9 });
@@ -117,6 +121,8 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
     const real = statics.buildLighting;
     const patched = vi.spyOn(statics, 'buildLighting').mockImplementation((s) => {
       real.call(worldClass, s);
+      // The vault brings its own lamp along (V7).
+      s.getObjectByName('vault_light')!.removeFromParent();
       neon = new THREE.MeshBasicMaterial({ color: 0xffffff });
       floorGroup(s, -1).add(new THREE.Mesh(new THREE.BoxGeometry(), neon));
       declareLights(s, -1, CELLAR.slice(0, 1));
@@ -151,17 +157,18 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
 
   it("the middle floor's lights are exactly today's", () => {
     view.show(MIDDLE);
-    expect(sorted(pointsOf(scene).map(row))).toEqual(sorted(V6_LIGHTS));
+    expect(litRows(scene)).toEqual(sorted(UPSTAIRS));
     // And again after a walk downstairs.
     view.show(BASEMENT);
     view.show(BOTH, { x: 0, y: -2, z: 0 });
     view.show(MIDDLE);
-    expect(sorted(pointsOf(scene).map(row))).toEqual(sorted(V6_LIGHTS));
+    expect(litRows(scene)).toEqual(sorted(UPSTAIRS));
     expect(countedLights(scene).filter((light) => light instanceof THREE.HemisphereLight)).toHaveLength(1);
   });
 
   it('the light count is the same on each floor and on the stairs', () => {
-    expect(LIGHT_POOL_SIZE).toBe(V6_LIGHTS.length);
+    // Two are spare since the vault and its lobby went downstairs.
+    expect(LIGHT_POOL_SIZE).toBe(UPSTAIRS.length + 2);
     const same = pointsOf(scene);
     const total = countedLights(scene).length;
     expect(same).toHaveLength(LIGHT_POOL_SIZE);
@@ -183,20 +190,8 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
 
   describe('near the stairs the rooms in view stay as bright as they were', () => {
     type Rect = readonly [minX: number, maxX: number, minZ: number, maxZ: number];
-    const stairAtRect = (id: string, [minX, maxX, minZ, maxZ]: Rect): StairLights => ({
-      stair: {
-        id, top: { x: minX, z: minZ }, bottom: { x: maxX, z: maxZ }, via: [],
-        flights: [{ minX, maxX, minZ, maxZ, axis: 'x', from: 0, to: -4 }],
-      },
-      lights: [1, 3].map((k): LightSpec => ({
-        name: `${id}_${k}`, x: minX + ((maxX - minX) * k) / 4, y: 1, z: (minZ + maxZ) / 2, color: 0xfff1dc, intensity: 8, distance: 7,
-      })),
-    });
-    /** About where the plan puts the four ways down. */
-    const STAIR_LIGHTS = [
-      stairAtRect('west', [-30.6, -26.4, -32, -26.8]), stairAtRect('south', [4.9, 11.8, 23.6, 27.5]),
-      stairAtRect('east', [30, 35.5, -4.3, 0.5]), stairAtRect('fire', [13.6, 16.4, 5, 11]),
-    ];
+    /** The four ways down with their own lamps, as built. */
+    const stairLights = () => stairsGroup(scene).userData.lights as StairLights[];
     const AREAS: Readonly<Record<string, Rect>> = {
       lobby: [-14.5, 12.5, -22.5, -13.5], hall: [-14.5, 12.5, -12.5, 14.5], south_lounge: [-14.5, 12.5, 15.5, 22.5],
       west_wing: [-30.5, -15.5, -22.5, 1.5], token_tap: [-30.5, -15.5, 2.5, 22.5], corridor: [13.5, 16.5, -2.5, 2.5],
@@ -205,7 +200,7 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
     /** `seen` is in view through the arch, past what the occluders cover. */
     const VIEWS: readonly [from: string, x: number, z: number, area: string, seen?: string][] = [
       ['the South lounge', 9, 19, 'south_lounge', 'lobby'], ["the hall's East side", 10, 8, 'hall'],
-      ['the staff hallway', -28, -25.4, 'staff_hallway'], ["the casino's middle", 23, 0, 'casino'],
+      ['the staff hallway', -28, -25.4, 'staff_hallway'], ['the casino, near the East stairs', 25, -2, 'casino'],
     ];
     const spots = ([minX, maxX, minZ, maxZ]: Rect): THREE.Vector3[] => {
       const found: THREE.Vector3[] = [];
@@ -219,14 +214,9 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
     };
 
     const makePool = () =>
-      new LightPool(Array.from({ length: LIGHT_POOL_SIZE }, () => new THREE.PointLight()), { 0: V6_SPECS, [-1]: [] }, STAIR_LIGHTS);
-    /**
-     * Where two stairs are near at once, four lights have to go, and from the casino the farthest four
-     * are all at the building's West end. The West wing, 40 m away, keeps 82% of today's light.
-     */
-    const LESS: Readonly<Record<string, number>> = { "the casino's middle > west_wing": 0.8 };
+      new LightPool(Array.from({ length: LIGHT_POOL_SIZE }, () => new THREE.PointLight()), { 0: specsOf(UPSTAIRS), [-1]: [] }, stairLights());
 
-    it.each(VIEWS)('from %s', (from, x, z, own, seen) => {
+    it.each(VIEWS)('from %s', (_from, x, z, own, seen) => {
       const p = makePool();
       const today = Object.fromEntries(Object.keys(AREAS).map((area) => [area, lightOf(p, area)]));
       const eye = new THREE.Vector3(x, 1.65, z);
@@ -237,7 +227,9 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
       expect(p.lights.some(({ name }) => /^(west|south|east|fire)_/.test(name))).toBe(true);
       const kept = Object.fromEntries(inView.map((area) => [area, lightOf(p, area) / today[area]]));
       for (const area of inView) {
-        const least = LESS[`${from} > ${area}`] ?? (area === own ? 0.95 : 0.9);
+        // R23: the third lamp on the East stairs takes one more light from the far West wing. Without it those lights go out in one flick on the steps.
+        const fromEastStairs = x === 25 && z === -2;
+        const least = area === own ? 0.95 : fromEastStairs && area === 'west_wing' ? 0.86 : 0.9;
         expect(kept[area], JSON.stringify(kept)).toBeGreaterThanOrEqual(least);
       }
     });
@@ -246,7 +238,7 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
       const places = Object.values(AREAS).flatMap(spots);
       const full = Math.max(...places.flatMap((at) => lightAt(makePool().lights, at)));
       for (const corners of [
-        [[9, 22], [9, 19], [10, 8], [10, 0], [23, 0], [28, -2], [26, 15]], [[-20, -25.4], [-29, -25.4]], [[-27.5, -10], [-28, -22.5]],
+        [[9, 22], [9, 19], [11.3, 13], [10, 0], [23, 0], [27.6, -2], [20, 8], [26, 15]], [[-20, -25.4], [-29, -25.4]], [[-27.5, -10], [-28, -22.5]],
       ]) {
         const p = makePool();
         let before: number[][] | null = null;
@@ -314,15 +306,15 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
     expect(neon.color.r).toBe(1);
     expect(allPanels.some((panels) => panels.visible)).toBe(false);
     view.show(MIDDLE);
-    expect(sorted(pointsOf(scene).map(row))).toEqual(sorted(V6_LIGHTS));
+    expect(litRows(scene)).toEqual(sorted(UPSTAIRS));
 
     // And the other way round: cut downstairs, over once he is up.
     view.show(BASEMENT);
     world.setPowerOut(true);
     view.show(MIDDLE);
-    expect(pointsOf(scene).every((light) => light.color.getHex() === EMERGENCY_LIGHT_COLOR)).toBe(true);
+    expect(pointsOf(scene).filter((light) => light.intensity > 0).every((light) => light.color.getHex() === EMERGENCY_LIGHT_COLOR)).toBe(true);
     world.setPowerOut(false);
-    expect(sorted(pointsOf(scene).map(row))).toEqual(sorted(V6_LIGHTS));
+    expect(litRows(scene)).toEqual(sorted(UPSTAIRS));
   });
 
   it("a feed of another floor leaves the player's view as it was", () => {
@@ -345,7 +337,7 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
       }
       expect(drawn.map(({ middle, basement: below }) => [middle, below])).toEqual([[false, true], [true, false]]);
       expect(drawn[0].lights.filter((r) => r[4] > 0)).toHaveLength(CELLAR.length);
-      expect(sorted(drawn[1].lights)).toEqual(sorted(V6_LIGHTS));
+      expect(sorted(drawn[1].lights.filter((r) => r[4] > 0))).toEqual(sorted(UPSTAIRS));
     }
     // A failed draw puts things back too.
     view.show(MIDDLE);

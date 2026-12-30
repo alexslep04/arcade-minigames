@@ -265,10 +265,10 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
   });
 
   it('the lamps are data that the pool has room for, and nowhere is darker than the corridor', () => {
-    expect(BASEMENT_LIGHTS).toHaveLength(22);
-    expect(new Set(BASEMENT_LIGHTS.map(({ name }) => name)).size).toBe(22);
+    expect(BASEMENT_LIGHTS).toHaveLength(26);
+    expect(new Set(BASEMENT_LIGHTS.map(({ name }) => name)).size).toBe(26);
     const lamps = floorGroup(arcade.scene, -1).userData.lights as readonly LightSpec[];
-    expect(lamps).toHaveLength(22);
+    expect(lamps).toHaveLength(26);
     // What reaches a spot at eye level, as the renderer has it fall off.
     const light = (p: XZ) => lamps.reduce((sum, { x, y, z, intensity, distance, decay }) => {
       const d = Math.hypot(p.x - x, eyeLevelAt(p) - y, p.z - z);

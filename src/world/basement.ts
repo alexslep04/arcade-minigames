@@ -19,6 +19,7 @@ import type { InteractableManager } from './interactables';
 import { declareLights } from './lighting';
 import { createSignTexture } from './northAnnex';
 import type { PhysicsWorld } from './physics';
+import { VAULT_DOOR, VAULT_DOORWAY_BOUNDS, VAULT_SIDE_OPEN } from './vaultLayout';
 import { STORAGE_DOORWAYS } from './storageLayout';
 
 const GROUND_Y = FLOOR_Y[-1];
@@ -52,10 +53,11 @@ export function buildBasement(
   for (const piece of basementGround(wells)) solid(piece, GROUND_Y, SLAB_BOTTOM_Y, ground);
   for (const doorway of STORAGE_DOORWAYS) solid(doorway, GROUND_Y + STORAGE_DOORWAY_HEIGHT_M, SLAB_BOTTOM_Y, ground);
   ELECTRICAL_DOORWAYS.forEach((doorway, i) => solid(doorway, GROUND_Y + ELECTRICAL_DOORS[i].height, SLAB_BOTTOM_Y, ground));
+  solid(VAULT_DOORWAY_BOUNDS, GROUND_Y + VAULT_DOOR.height, SLAB_BOTTOM_Y, ground);
 
   // No two pieces lie over each other, or they would flicker. A stairwell has its own.
   const places: FloorRect[] = [];
-  for (const place of BASEMENT_OPEN) places.push(...cutOut(place, [...places, ...wells]));
+  for (const place of [...BASEMENT_OPEN, ...VAULT_SIDE_OPEN]) places.push(...cutOut(place, [...places, ...wells]));
   for (const place of places) {
     floors.add(place, GROUND_Y - 0.1, GROUND_Y);
     solid(place, BASEMENT_CEILING_Y, SLAB_BOTTOM_Y, ceilings);
@@ -81,8 +83,8 @@ export function buildBasement(
       BASEMENT_CEILING_Y - LAMP.h, BASEMENT_CEILING_Y);
   }
   mesh('lamps', lamps, new THREE.MeshBasicMaterial({ color: 0xffdca8 }));
-  declareLights(scene, -1, BASEMENT_LIGHTS.map(({ name, x, z }) => ({
-    name, x, z, y: BASEMENT_CEILING_Y - LAMP.below,
+  declareLights(scene, -1, BASEMENT_LIGHTS.map(({ name, x, z, aside }) => ({
+    name, x, z, aside, y: BASEMENT_CEILING_Y - LAMP.below,
     color: LAMP.color, intensity: LAMP.intensity, distance: LAMP.distance, panel: { x, z: z + 0.3 },
   })));
 

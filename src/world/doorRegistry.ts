@@ -12,7 +12,7 @@ import {
 import type { Chokepoint, XZ } from './crowd';
 import { EMPLOYEE_RESTROOM_BOUNDS, employeeStallPoint } from './employeeRestroom';
 import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
-import { SOUTH_STAIRS, STAIRS, WEST_STAIRS, distanceOnFloor, floorOf, inRect, placeOf, stairAt, type FloorRect, type Place, type StairDoor, type StairSpec } from './floors';
+import { EAST_STAIRS, FIRE_STAIRS, SOUTH_STAIRS, STAIRS, WEST_STAIRS, distanceOnFloor, floorOf, inRect, isBehindLeaf, leafFace, placeOf, stairAt, type FloorRect, type Place, type StairDoor, type StairSpec } from './floors';
 import type { DoorInteractableId } from './interactables';
 import { MAINTENANCE_DOOR_ID, MAINTENANCE_ROOM_BOUNDS } from './maintenanceCloset';
 import { NORTH_WALL_BACK_Z, WALL_T, type NorthAnnexBounds } from './northAnnex';
@@ -47,13 +47,17 @@ import {
 } from './storageLayout';
 import { STALL_LOCAL, STALL_ZS, annexWorldPoint, casinoStallWorldPoint, stallWorldPoint } from './stallLayout';
 import {
+  FIRE_EXIT_CLOSE_SECONDS,
+  FIRE_EXIT_DOOR,
+  FIRE_EXIT_DOOR_ID,
   VAULT_DOOR,
   VAULT_DOORWAY_BOUNDS,
   VAULT_DOOR_CLOSE_SECONDS,
-  VAULT_LOBBY_BOUNDS,
+  VAULT_HALLWAY,
   VAULT_LOBBY_DOORWAY,
   VAULT_LOBBY_FRONT,
   VAULT_LOBBY_SEARCH_POINTS,
+  VAULT_PASSAGE,
   VAULT_ROOM_BOUNDS,
   VAULT_SEARCH_POINT,
 } from './vaultLayout';
@@ -65,8 +69,11 @@ import {
  * (an import cycle).
  */
 
-/** `code`: the vault's. Guards open it; for the player its keypad does. */
-export type DoorAccess = 'public' | 'staff' | 'keycard' | 'stall' | 'code';
+/**
+ * `code`: the vault's. Guards open it; for the player its keypad does. `exit`: a fire exit, for the
+ * player and guards from behind its leaf alone (`opensFrom`).
+ */
+export type DoorAccess = 'public' | 'staff' | 'keycard' | 'stall' | 'code' | 'exit';
 export type DoorUser = 'customer' | 'worker' | 'guard';
 export type AreaId = 'west_restroom' | 'south_restroom' | 'casino_restroom' | 'maintenance_room' | 'employee_room' |
   'security_room' | 'employee_restroom' | 'staff_wing' | 'manager_office' | 'electrical_room' |
@@ -147,7 +154,7 @@ const wingDoorway = (id: DoorInteractableId): Place => ({
   z: (WING_CORRIDOR_WALL.minZ + WING_CORRIDOR_WALL.maxZ) / 2,
 });
 
-/** The locked rooms off the staff wing and downstairs, and the vault's lobby shut their doors this long after the doorway clears. */
+/** The locked rooms off the staff wing and downstairs, and the stairs to the vault shut their doors this long after the doorway clears. */
 const LOCKED_DOOR_CLOSE_SECONDS = 4;
 /** The staff hallway is 3 m deep: seen running in from the lobby, the player is followed to the room ahead. */
 const WING_FOLLOW_RADIUS_M = 3.5;
@@ -163,6 +170,12 @@ const stallDoors = (south: boolean): DoorSpec[] => STALL_ZS.map((_, k) => ({
 const stairDoorway = ({ wall, min, max, outside, inside, floor }: StairDoor): Place => {
   const [along, across] = [(min + max) / 2, (outside + inside) / 2];
   return placeOf(wall === 'east' ? { x: across, z: along, floor } : { x: along, z: across, floor });
+};
+/** The floor in the doorway of a stair's door, from its shut leaf on: the recess before that belongs to the room outside. */
+const doorwayBounds = (door: StairDoor): Rect => {
+  const { wall, min, max, inside, floor = 0 } = door;
+  const [near, far] = [leafFace(door), inside].sort((a, b) => a - b);
+  return wall === 'east' ? { minX: near, maxX: far, minZ: min, maxZ: max, floor } : { minX: min, maxX: max, minZ: near, maxZ: far, floor };
 };
 /** All of a stairwell between its doors, on both floors: a stair changes floors halfway. */
 const stairwellBounds = ({ flights, well }: StairSpec): Rect[] =>
@@ -208,7 +221,7 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
     autoCloseSeconds: LOCKED_DOOR_CLOSE_SECONDS,
   },
   {
-    id: 'vault_door', access: 'code', doorway: { x: VAULT_DOOR.x, z: VAULT_DOOR.z }, area: 'vault', from: 'vault_lobby',
+    id: 'vault_door', access: 'code', doorway: { x: VAULT_DOOR.x, z: VAULT_DOOR.z, floor: VAULT_DOOR.floor }, area: 'vault', from: 'vault_lobby',
     autoCloseSeconds: VAULT_DOOR_CLOSE_SECONDS, shutsBehindPlayer: true,
   },
   // The stairs behind it lead only to the basement, so to people they are a part of that.
@@ -220,6 +233,11 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
   },
   { id: 'west_stairs_door', access: 'staff', doorway: stairDoorway(WEST_STAIRS.well.doors[0]), area: 'service_corridor', from: 'staff_wing' },
   electricalDoor(ELECTRICAL_DOORS[1]),
+  // V7, the vault's side: the way out by the fire stairs.
+  {
+    id: FIRE_EXIT_DOOR_ID, access: 'exit', doorway: stairDoorway(FIRE_EXIT_DOOR), area: 'vault_lobby',
+    autoCloseSeconds: FIRE_EXIT_CLOSE_SECONDS,
+  },
   // V7 storage: the way on from the staff hallway to the Break Room, and the cage in the storage hall.
   {
     id: 'break_room_wing_door', access: 'staff', doorway: stairDoorway(BREAK_ROOM_WING_DOOR), area: 'employee_room', from: 'staff_wing',
@@ -342,16 +360,25 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     waitPoint: placeOf(SOUTH_STAIRS.top),
   },
   {
-    id: 'vault_lobby', kind: 'locked_room', bounds: [VAULT_LOBBY_BOUNDS, VAULT_DOORWAY_BOUNDS],
+    // All that is behind the keycard's door and the fire exit, but the vault: the two stairs, the hallway and the passage.
+    id: 'vault_lobby', kind: 'locked_room',
+    bounds: [
+      VAULT_HALLWAY, VAULT_PASSAGE, VAULT_DOORWAY_BOUNDS,
+      ...[EAST_STAIRS, FIRE_STAIRS].flatMap((stair) => [
+        // The fire stairs' well starts inside the hall's wall, a little before the leaf.
+        ...stairwellBounds(stair).map((r) => ({ ...r, minX: Math.max(r.minX, leafFace(stair.well.doors[0])) })),
+        ...stair.well.doors.map(doorwayBounds),
+      ]),
+    ],
     customers: false, workers: false, guardFollow: true,
-    searchPoints: VAULT_LOBBY_SEARCH_POINTS,
+    searchPoints: VAULT_LOBBY_SEARCH_POINTS, searchFromSighting: true,
     waitPoint: { ...VAULT_LOBBY_FRONT },
   },
   {
     id: 'vault', kind: 'locked_room', bounds: [VAULT_ROOM_BOUNDS],
     customers: false, workers: false, guardFollow: true,
     searchPoints: [VAULT_SEARCH_POINT],
-    // Entered through the lobby, so the wait is before that one's door.
+    // Entered by way of the East stairs, so the wait is before their door.
     waitPoint: { ...VAULT_LOBBY_FRONT },
   },
   // The basement. Customers never go down, so every wait is before the door of the stairs.
@@ -365,7 +392,7 @@ export const AREA_SPECS: readonly AreaSpec[] = [
   },
   {
     id: 'service_corridor', kind: 'staff_room',
-    bounds: [...SERVICE_CORRIDOR, SOUTH_STAIRS_PASSAGE, WEST_STAIRS_PASSAGE, ...STAIRS.flatMap(stairwellBounds)],
+    bounds: [...SERVICE_CORRIDOR, SOUTH_STAIRS_PASSAGE, WEST_STAIRS_PASSAGE, ...[SOUTH_STAIRS, WEST_STAIRS].flatMap(stairwellBounds)],
     customers: false, workers: true, guardFollow: true,
     // Those after the loop's are on the landings, for whoever stands on the stairs or behind their door, and in the passage to the West ones.
     searchPoints: [
@@ -387,7 +414,7 @@ export const AREA_SPECS: readonly AreaSpec[] = [
 const OPENS: Readonly<Record<DoorUser, readonly DoorAccess[]>> = {
   customer: ['public', 'stall'],
   worker: ['public', 'staff', 'keycard'],
-  guard: ['public', 'staff', 'keycard', 'code'],
+  guard: ['public', 'staff', 'keycard', 'code', 'exit'],
 };
 
 export function mayOpen(user: DoorUser, access: DoorAccess): boolean {
@@ -404,9 +431,16 @@ export function areaSpec(id: AreaId): AreaSpec {
   return AREA_SPECS.find((area) => area.id === id)!;
 }
 
-/** The middles of an area's doorways. */
+/** The middles of an area's doorways that lead in. */
 export function areaDoorways({ id }: Pick<AreaSpec, 'id'>): XZ[] {
-  return DOOR_SPECS.filter((door) => door.area === id).map((door) => door.doorway);
+  return DOOR_SPECS.filter((door) => door.area === id && door.access !== 'exit').map((door) => door.doorway);
+}
+
+/** Whether a shut door has anything to open it by where `from` is: a fire exit only behind its leaf, and not in its doorway's recess. */
+export function opensFrom({ id, access, area }: Pick<DoorSpec, 'id' | 'access' | 'area'>, from: XZ): boolean {
+  if (access !== 'exit') return true;
+  const door = STAIRS.flatMap(({ well }) => well?.doors ?? []).find((each) => each.id === id);
+  return door !== undefined && isBehindLeaf(from, door) && areaAt(from)?.id === area;
 }
 
 /** The area containing the point, or null out on the floor. */
@@ -421,7 +455,7 @@ export function isInStaffArea(p: XZ): boolean {
 
 /**
  * Nodes no patrol picks as its destination: inside a locked room, and the one before the security
- * door (ruling R21) or the vault lobby's. A desk visit, a pursuit, a search or an escort still goes there.
+ * door (ruling R21) or that of the stairs to the vault. A desk visit, a pursuit, a search or an escort still goes there.
  */
 export function isLockedRoomNode(p: XZ): boolean {
   return areaAt(p)?.kind === 'locked_room' ||
@@ -430,10 +464,10 @@ export function isLockedRoomNode(p: XZ): boolean {
 
 /**
  * And nodes off the middle floor's patrols alone: the basement's, the stairs' and the ones before
- * their doors. A guard who came down after somebody goes back up by himself.
+ * and behind their doors. A guard who came down after somebody goes back up by himself.
  */
 export function isOffMiddleFloor(p: XZ): boolean {
-  return floorOf(p) !== 0 || stairAt(p) !== null || STAIRS.some(({ top }) => distanceOnFloor(p, top) < 1e-6);
+  return floorOf(p) !== 0 || stairAt(p) !== null || STAIRS.some(({ top, corner }) => [top, corner].some((at) => at !== undefined && distanceOnFloor(p, at) < 1e-6));
 }
 
 /** The node just inside the Break Room by its door to the staff hallway: nobody without a reason to takes that way. */

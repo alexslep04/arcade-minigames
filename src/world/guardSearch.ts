@@ -133,6 +133,20 @@ const isInDoorway = (seen: XZ, heading: XZ, area: SearchArea) =>
   allDoorways(area).some((door) => distanceOnFloor(door, seen) <= IN_DOORWAY_M) &&
   outsideBy(ahead(seen, heading, 1), area) <= outsideBy(seen, area) + EPS;
 
+/** The area's ways in from the area `inside`, where the player was. */
+const waysInFrom = (inside: SearchArea | undefined, area: SearchArea): readonly XZ[] => (area.from === inside?.id ? area.doorways
+  : (area.passages ?? []).filter(({ from }) => from === inside?.id).map(({ door }) => door));
+
+/**
+ * Seen for so short a time that nobody knows which way they were going: the area
+ * beyond the doorway they stood in, out of the area they were in. Else null.
+ */
+export function beyondDoorway(seen: XZ, areas: readonly SearchArea[]): SearchArea | null {
+  const inside = areas.find((area) => isInside(seen, area));
+  if (!inside) return null;
+  return areas.find((area) => area !== inside && waysInFrom(inside, area).some((door) => distanceOnFloor(door, seen) <= IN_DOORWAY_M)) ?? null;
+}
+
 /**
  * The area to search for a player last seen at `seen`: the one whose door they
  * were going through, else the one they were in, or in the doorway of, else null.
@@ -141,11 +155,8 @@ const isInDoorway = (seen: XZ, heading: XZ, area: SearchArea) =>
 export function followThrough(seen: XZ, heading: XZ | null, areas: readonly SearchArea[]): SearchArea | null {
   // The door first: one follow area can open off another.
   const inside = areas.find((area) => isInside(seen, area));
-  /** The area's ways in from where they were. */
-  const waysIn = (area: SearchArea) => (area.from === inside?.id ? area.doorways
-    : (area.passages ?? []).filter(({ from }) => from === inside?.id).map(({ door }) => door));
   const entered = heading &&
-    areas.find((area) => area !== inside && goesThrough(seen, heading, area, waysIn(area), inside));
+    areas.find((area) => area !== inside && goesThrough(seen, heading, area, waysInFrom(inside, area), inside));
   return entered || (inside ??
     (heading && areas.find((area) => isInDoorway(seen, heading, area))) ?? null);
 }

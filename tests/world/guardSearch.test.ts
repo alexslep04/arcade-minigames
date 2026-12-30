@@ -17,6 +17,7 @@ import {
   SIGHT_TRAIL_SECONDS,
   areaSearchSeconds,
   cameraReportDue,
+  beyondDoorway,
   followThrough,
   headingFromTrail,
   projectLastKnown,
@@ -106,6 +107,19 @@ describe('followThrough', () => {
     expect(into(13.02, -17.6, EAST)).toBe('security_room');
     expect(into(13.02, -17.6, WEST)).toBeNull();
     expect(into(13.02, -17.6, null)).toBeNull();
+  });
+
+  it('V7: seen for a moment on the sill of a door out of his area, he may be in the next', () => {
+    const beyond = (x: number, z: number, floor?: FloorId) => beyondDoorway({ x, z, floor }, areas)?.id ?? null;
+    // From the hallway into the vault, and into the prize cage by either of its two doors.
+    expect(beyond(31.23, 6.44, -1)).toBe('vault');
+    expect(beyond(-5.3, 15, -1)).toBe('prize_cage');
+    expect(beyond(-9.4, 13.65, -1)).toBe('prize_cage');
+    // Farther off, on the other floor, in the vault already, or from no area at all.
+    expect(beyond(30.6, 6.44, -1)).toBeNull();
+    expect(beyond(31.23, 6.44)).toBeNull();
+    expect(beyond(31.7, 6.44, -1)).toBeNull();
+    expect(beyond(13.02, -17.6)).toBeNull();
   });
 
   it('walking past a door is not going through it', () => {

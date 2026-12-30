@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BASEMENT_CEILING_M, BASEMENT_CEILING_Y } from './basementLayout';
 import { BoxBatch, unseenBox } from './boxBatch';
 import { floorGroup, stairsGroup } from './floorView';
-import { FLOOR_Y, cutOut, type Flight, type FloorRect, type StairDoor, type StairSpec } from './floors';
+import { DOOR_FRAME_OUT_M, FLOOR_Y, cutOut, type Flight, type FloorRect, type StairDoor, type StairSpec } from './floors';
 import { buildHingedDoor, type HingedDoor, type HingedDoorSpec } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { declareStairLights, type LightSpec } from './lighting';
@@ -22,7 +22,6 @@ const STEP_T = 0.4;
  */
 const HIDDEN_BELOW_M = 0.3;
 const RAIL = { height: 0.95, radius: 0.025, offWall: 0.07 } as const;
-const FRAME_OUT_M = 0.02;
 const LAMP = { color: 0xffc98a, intensity: 9, distance: 9, below: 0.3 } as const;
 
 export interface BuiltStairs { doors: HingedDoor[] }
@@ -81,8 +80,7 @@ export function buildStairs(
   steps.add(well.foot, FLOOR_Y[-1] - 0.1, FLOOR_Y[-1]);
 
   const lights: LightSpec[] = [];
-  const lamp = (r: FloorRect, ceiling: number) => {
-    const { x, z } = middle(r);
+  const lamp = ({ x, z }: { x: number; z: number }, ceiling: number) => {
     group.add(box(0.5, 0.05, 0.25, lampMat, x, ceiling - 0.025, z));
     lights.push({
       name: `${spec.id}_lamp_${lights.length}`, x, z, y: ceiling - LAMP.below,
@@ -90,12 +88,12 @@ export function buildStairs(
       panel: { x: x + 0.62, z },
     });
   };
-  lamp(well.head, FLOOR_Y[0] + HEADROOM_M);
+  lamp(middle(well.head), FLOOR_Y[0] + HEADROOM_M);
 
   for (const flight of flights) {
     if (flight.from === flight.to) {
       ground(flight, flight.from);
-      lamp(flight, flight.from + HEADROOM_M);
+      for (const at of well.lampAtEachTurn ? spec.via : [middle(flight)]) lamp(at, flight.from + HEADROOM_M);
       continue;
     }
     addSteps(flight, steps, edges, hide);
@@ -140,7 +138,7 @@ function handrail(flight: Flight, side: -1 | 1): THREE.BufferGeometry {
     .translate(axis === 'x' ? x : x + across, (from + to) / 2 + RAIL.height, axis === 'x' ? z + across : z);
 }
 
-const DOOR_LOOK = { frame: 0x8a6d1f, leaf: 0x3d5a4c } as const;
+const DOOR_LOOK = { frame: 0x8a6d1f, leaf: 0x3d5a4c, exit: 0xa32a22 } as const;
 
 /**
  * The door of a stairwell, or of a room in the basement: its leaf, its frame through the wall and its
@@ -148,7 +146,7 @@ const DOOR_LOOK = { frame: 0x8a6d1f, leaf: 0x3d5a4c } as const;
  */
 export function buildFramedDoor(
   door: StairDoor, root: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
-  leafColor: number = DOOR_LOOK.leaf,
+  leafColor: number = door.exitOnly ? DOOR_LOOK.exit : DOOR_LOOK.leaf,
 ): HingedDoor {
   const solidFrame = (piece: THREE.Mesh): void => {
     root.add(piece);
@@ -161,9 +159,9 @@ export function buildFramedDoor(
   if (!isOuterDoorId(id)) throw new Error(`No such door: ${id}`);
   const ground = FLOOR_Y[floor];
   const intoStairs = Math.sign(inside - outside);
-  const roomSide = inside + intoStairs * FRAME_OUT_M;
-  const across = (outside - intoStairs * FRAME_OUT_M + roomSide) / 2;
-  const depth = Math.abs(inside - outside) + 2 * FRAME_OUT_M;
+  const roomSide = inside + intoStairs * DOOR_FRAME_OUT_M;
+  const across = (outside - intoStairs * DOOR_FRAME_OUT_M + roomSide) / 2;
+  const depth = Math.abs(inside - outside) + 2 * DOOR_FRAME_OUT_M;
   const material = new THREE.MeshStandardMaterial({ color: DOOR_LOOK.frame, roughness: 0.5, metalness: 0.4 });
   const piece = (from: number, to: number, bottom: number, high: number) => {
     const along = (from + to) / 2;
@@ -178,13 +176,13 @@ export function buildFramedDoor(
 
   const board = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), new THREE.MeshBasicMaterial({ map: createSignTexture(sign) }));
   board.name = `${id}_sign`;
-  const face = outside - intoStairs * (FRAME_OUT_M + 0.01);
+  const face = outside - intoStairs * (DOOR_FRAME_OUT_M + 0.01);
   board.position.set(wall === 'east' ? face : (min + max) / 2, ground + height + 0.3, wall === 'east' ? (min + max) / 2 : face);
   board.rotation.y = { north: 0, south: Math.PI, east: -Math.PI / 2 }[wall];
   root.add(board);
 
   const clear = [min + FRAME_T, max - FRAME_T] as const;
-  const look = { id, height: height - FRAME_T, color: leafColor, floor };
+  const look = { id, height: height - FRAME_T, color: leafColor, floor, ...(door.exitOnly ? { pushBar: true as const } : {}) };
   const hung: HingedDoorSpec = wall === 'east'
     ? { ...look, wall, zMin: clear[0], zMax: clear[1], roomX: roomSide, hinge: hinge === 'south' ? 'south' : 'north' }
     : { ...look, wall, xMin: clear[0], xMax: clear[1], roomZ: roomSide, hinge: hinge === 'east' ? 'east' : 'west' };
