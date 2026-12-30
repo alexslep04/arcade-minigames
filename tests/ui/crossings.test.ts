@@ -90,11 +90,17 @@ describe('the player and the goods lift (V7 A3)', () => {
     const t = riding(place(0, -3, -1));
     expect(promptOf(t, 'lift_call_basement')).toEqual(['[E] Call the Lift', true]);
     expect(promptOf(t, 'lift_call_middle')).toEqual(['The lift is here', false]);
-    expect(promptOf(t, 'lift_down')).toEqual(['[E] Go Down', true]);
     expect(t.rider.press('lift_call_basement')).toBe(true);
     t.run(11);
     expect(t.lift.floor).toBe(-1);
+    // The one in the car is seen from the landing, and answers only who is in there.
+    expect(promptOf(t, 'lift_up')).toBeNull();
+    expect(t.rider.press('lift_up')).toBe(false);
+    expect([t.lift.destination, t.toasts]).toEqual([null, []]);
+    t.me = place(0, 0, -1);
     expect(promptOf(t, 'lift_up')).toEqual(['[E] Go Up', true]);
+    // Only the button of the floor he is on.
+    expect(promptOf(t, 'lift_down')).toBeNull();
     expect(promptOf(t, 'lift_call_middle')).toEqual(['[E] Call the Lift', true]);
   });
 
@@ -170,6 +176,7 @@ describe('the player and the goods lift (V7 A3)', () => {
   it('standing in the doorway he is told, and the lift waits', () => {
     const door = liftDoor(SPEC);
     const t = riding(place(0, door.maxZ + 0.3));
+    expect(inCar(SPEC, t.me)).toBe(true);
     expect(inLiftDoorway(SPEC, t.me)).toBe(true);
     t.rider.press('lift_down');
     expect(t.toasts).toEqual([STAND_CLEAR]);
@@ -306,6 +313,59 @@ describe('the player and the goods lift (V7 A3)', () => {
   });
 });
 
+describe('the end of a shift with him in the doorway', () => {
+  it('never shuts the door on him: across all of it, on both floors, by the door as it is then', () => {
+    const door = liftDoor(SPEC);
+    for (const floor of [0, -1] as const) {
+      for (let x = door.minX - 0.3; x <= door.maxX + 0.3; x += 0.15) {
+        for (let z = door.minZ - 0.6; z <= door.maxZ + 0.6; z += 0.05) {
+          const t = riding(place(x, z, floor));
+          t.lift.reset(floor);
+          let shutThere = false;
+          t.show.mockImplementation((lift: GoodsLift) => { shutThere = lift.doorShut(floor); });
+          t.floor.isOpen = (p: XZ) => !shutThere || (!inCar(SPEC, p) && !inLiftDoorway(SPEC, p));
+          // The middle place is somebody else's, so that he has to look round.
+          t.bodies.push({ ...liftLanding(SPEC, floor) });
+          t.rider.reset();
+          const label = `${floor}: ${x.toFixed(2)}, ${z.toFixed(2)}`;
+          expect(floorOf(t.me), label).toBe(floor);
+          if (floor === 0) expect(t.me, label).toEqual(place(x, z));
+          else expect([inCar(SPEC, t.me), inLiftDoorway(SPEC, t.me), t.floor.isOpen(t.me)], label).toEqual([false, false, true]);
+        }
+      }
+    }
+  });
+
+  it('looks for free floor only once the door is shut', () => {
+    const t = riding(place(0, 0, -1));
+    t.lift.reset(-1);
+    const order: string[] = [];
+    t.show.mockImplementation((lift: GoodsLift) => { order.push(`shown shut: ${lift.doorShut(-1)}`); });
+    t.floor.isOpen = () => { order.push('looked'); return true; };
+    t.rider.reset();
+    expect(order.slice(0, 2)).toEqual(['shown shut: true', 'looked']);
+  });
+});
+
+describe('what its noise costs', () => {
+  it('listening asks for one way, and none from afar or in the car', () => {
+    const at = liftLanding(SPEC, 0);
+    for (const [me, asked] of [[place(at.x, at.z - 5), true], [place(at.x, at.z - 13), false], [place(0, 0), false]] as const) {
+      const t = riding(place(at.x, at.z - 13));
+      t.rider.press('lift_call_basement');
+      if (inCar(SPEC, me)) t.me = me;
+      t.run(1.5);
+      t.me = me;
+      const from: XZ[] = [];
+      t.guardPort.walk = (a, b) => { from.push(a); return walk(a, b); };
+      t.run(2);
+      expect(from.length > 0, `${me.z}`).toBe(asked);
+      expect(from.length).toBeLessThanOrEqual(4);
+      for (const each of from) expect(floorOf(each)).toBe(0);
+    }
+  });
+});
+
 describe('free floor', () => {
   it('the first free place, else the nearest he could walk to, else the first', () => {
     const f = fakes();
@@ -333,12 +393,14 @@ function crawling(at: XZ = place(-10.3, 1.4)) {
   let escorted = false;
   let handsFull = false;
   const yaws: number[] = [];
+  /** How dark it was each time he was moved or turned. */
+  const darkAt: number[] = [];
   let mode = 'walking';
   const vent: VentCrawler = new VentCrawler({
     ends: ENDS,
     player: {
-      putAt: (to) => { f.events.push(`at ${floorOf(to)}`); me = to; },
-      face: (yaw) => { yaws.push(yaw); },
+      putAt: (to) => { f.events.push(`at ${floorOf(to)}`); darkAt.push(vent.darkness); me = to; },
+      face: (yaw) => { darkAt.push(vent.darkness); yaws.push(yaw); },
     },
     floor: f.floor,
     handsFull: () => handsFull,
@@ -352,7 +414,7 @@ function crawling(at: XZ = place(-10.3, 1.4)) {
   /** As main.ts does it. */
   const setMode = (next: string) => { vent.enterMode(next); mode = next; };
   return {
-    ...f, vent, yaws, setMode,
+    ...f, vent, yaws, darkAt, setMode,
     get me() { return me; },
     set me(to) { me = to; },
     get mode() { return mode; },
@@ -385,7 +447,7 @@ describe('the player and the vent (V7 A3)', () => {
     expect([t.mode, t.vent.playerHidden(), t.vent.darkness]).toEqual(['walking', false, 0]);
     expect(t.me).toEqual(place(10, 0.8, -1));
     expect(t.yaws).toEqual([2]);
-    expect(t.events).toEqual(['rattle', 'at 0', 'at -1', 'at -1', 'out']);
+    expect(t.events).toEqual(['rattle', 'at -1', 'at -1', 'out']);
   });
 
   it('and back the same way', () => {
@@ -437,6 +499,32 @@ describe('the player and the vent (V7 A3)', () => {
     expect([t.mode, t.toasts]).toEqual(['walking', [escortBlockedToast()]]);
   });
 
+  it('he is moved and turned only in the dark, and looks into the room before the screen lights up', () => {
+    const t = crawling();
+    t.run(2, true, TOP);
+    expect(t.me).toEqual(place(-10.3, 1.4));
+    while (t.vent.darkness < 1) t.vent.step(DT);
+    expect(t.yaws).toEqual([]);
+    while (t.vent.darkness === 1) t.vent.step(DT);
+    expect(t.mode).toBe('crawling');
+    expect([t.yaws, t.me]).toEqual([[2], place(10, 0.8, -1)]);
+    t.run(0.4);
+    expect([t.mode, t.yaws, t.me]).toEqual(['walking', [2], place(10, 0.8, -1)]);
+    expect(t.darkAt.every((dark) => dark === 1)).toBe(true);
+  });
+
+  it('a guard who comes to his place in the dark finds him beside it; in the last moment he steps aside', () => {
+    for (const [at, dark] of [[3, true], [3.85, false]] as const) {
+      const t = crawling();
+      t.run(2, true, TOP);
+      t.run(at);
+      t.bodies.push(place(10, 0.8, -1));
+      t.run(1.2);
+      expect([t.mode, t.me]).toEqual(['walking', place(11, 0.8, -1)]);
+      expect(t.darkAt.every((d) => d === 1)).toBe(dark);
+    }
+  });
+
   it('is at one end or the other at every instant, on free floor, and unseen all the while', () => {
     const t = crawling();
     t.bodies.push(place(-10, 0.8), place(10, 0.8, -1));
@@ -446,9 +534,10 @@ describe('the player and the vent (V7 A3)', () => {
       t.vent.step(DT);
       if (t.mode !== 'crawling') break;
       expect(t.vent.playerHidden()).toBe(true);
-      expect([-9, 11]).toContain(t.me.x);
+      expect([-10.3, 11]).toContain(t.me.x);
       expect(floorOf(t.me)).toBe(t.me.x < 0 ? 0 : -1);
-      expect(t.floor.isClear(t.me)).toBe(true);
+      // Where he went in is where he stood.
+      if (t.me.x > 0) expect(t.floor.isClear(t.me)).toBe(true);
       expect(floorOf(t.me)).toBeLessThanOrEqual(last);
       last = floorOf(t.me);
     }

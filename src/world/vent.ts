@@ -45,6 +45,8 @@ export function ventStand({ stand, floor }: VentEnd): readonly (XZ & { floor: Fl
 /** One way through it. */
 export class VentCrawl {
   private seconds = 0;
+  /** When the screen began to light up again. */
+  private lightFrom: number | null = null;
   private end: VentEnd;
 
   constructor(from: VentEnd, private readonly to: VentEnd) {
@@ -58,17 +60,28 @@ export class VentCrawl {
 
   /** How dark the screen is, 0 to 1. */
   get darkness(): number {
-    return Math.max(0, Math.min(1, this.seconds / VENT_FADE_SECONDS, (VENT_CRAWL_SECONDS - this.seconds) / VENT_FADE_SECONDS));
+    if (this.lightFrom === null) return Math.min(1, this.seconds / VENT_FADE_SECONDS);
+    // Dark still at the event itself, whatever the frames.
+    const left = VENT_CRAWL_SECONDS - this.lightFrom;
+    return left > 0 ? Math.max(0, (VENT_CRAWL_SECONDS - this.seconds) / left) : 1;
   }
 
-  /** `halfway`: he is at the other end from now on. `out`: he is through. Each comes once, in a step of its own. */
-  step(dt: number): 'halfway' | 'out' | null {
+  /**
+   * `halfway`: he is at the other end from now on. `light`: the last instant of the dark. `out`: he
+   * is through. Each comes once, in a step of its own.
+   */
+  step(dt: number): 'halfway' | 'light' | 'out' | null {
     if (dt <= 0) return null;
     this.seconds += dt;
     if (this.end !== this.to) {
       if (this.seconds + EPS < VENT_CRAWL_SECONDS / 2) return null;
       this.end = this.to;
       return 'halfway';
+    }
+    if (this.lightFrom === null) {
+      if (this.seconds + EPS < VENT_CRAWL_SECONDS - VENT_FADE_SECONDS) return null;
+      this.lightFrom = this.seconds;
+      return 'light';
     }
     return this.seconds + EPS < VENT_CRAWL_SECONDS ? null : 'out';
   }

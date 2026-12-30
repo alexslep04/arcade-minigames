@@ -348,6 +348,45 @@ describe('who runs where when the lift goes', () => {
   });
 });
 
+describe('what it costs to ask who comes', () => {
+  /** As `pathDistance` does it: one search of the whole graph for each new start, kept till the next. */
+  function counting() {
+    let from: XZ | null = null;
+    let searches = 0;
+    const asked: XZ[] = [];
+    const walk = (a: XZ, b: XZ) => {
+      if (from !== a) searches++;
+      from = a;
+      asked.push(b);
+      return flatDistance(a, b) + ((a.floor ?? 0) === (b.floor ?? 0) ? 0 : 20);
+    };
+    return { walk, asked, get searches() { return searches; } };
+  }
+  const ends = { 0: { x: 0, z: 0 }, [-1]: { x: 0, z: 0, floor: -1 as const } };
+  const guard = (id: string, x: number, sinceSeen: number | null = null): LiftGuard => ({ id, x, z: 0, after: true, sinceSeen });
+
+  it('one search from each end at most, however many guards', () => {
+    const count = counting();
+    const five = [1, 2, 3, 4, 5].map((n) => guard(`g${n}`, n, n % 2 ? 0 : null));
+    expect(guardsForLift(five, { to: -1, ends }, count.walk)).toHaveLength(5);
+    expect(count.searches).toBe(2);
+  });
+
+  it('none for those too far off even in a straight line, but for one who saw him', () => {
+    const count = counting();
+    expect(guardsForLift([guard('far', 13), guard('farther', 40)], { to: -1, ends }, count.walk)).toEqual([]);
+    expect(count.searches).toBe(0);
+    expect(guardsForLift([guard('far', 13), guard('saw', 40, 0)], { to: -1, ends }, count.walk)).toEqual([{ id: 'saw', to: -1 }]);
+    expect([count.searches, count.asked.length]).toEqual([1, 1]);
+  });
+
+  it('none from the other end for one who saw him and has a way', () => {
+    const count = counting();
+    guardsForLift([guard('saw', 2, 0)], { to: -1, ends }, count.walk);
+    expect(count.searches).toBe(1);
+  });
+});
+
 const worlds: PhysicsWorld[] = [];
 afterEach(() => {
   for (const world of worlds.splice(0)) world.dispose();

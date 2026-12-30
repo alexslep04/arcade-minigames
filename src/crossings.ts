@@ -136,11 +136,12 @@ export class LiftRider {
     return floorOf(at) === this.lift.floor && inCar(this.spec, at);
   }
 
-  /** Null for none: he is on his way. */
+  /** Null for none: he is on his way, or aims at the button in the car from outside it. */
   prompt(id: LiftButtonId): CrossingPrompt | null {
     const { lift } = this;
     const no = (prompt: string) => ({ prompt, actionable: false });
     const floor = BUTTON_FLOOR[id];
+    if (!isCall(id) && !(lift.floor === floor && this.aboard())) return null;
     if (lift.destination === null) {
       if (this.deps.powerOut()) return no(NO_POWER);
       if (!isCall(id)) return { prompt: floor === 0 ? '[E] Go Down' : '[E] Go Up', actionable: true };
@@ -196,8 +197,13 @@ export class LiftRider {
     this.loudness = 0;
     deps.sound.updateLiftMotor(0);
     const at = deps.player.place();
-    if (inCar(spec, at) && lift.doorShut(floorOf(at))) deps.player.putOut(freePlace(liftLandings(spec, floorOf(at)), deps.floor));
+    const floor = floorOf(at);
+    // The doors first: free floor is looked for as they stand now.
     deps.looks.show(lift, this.aboard(), deps.powerOut());
+    // In the doorway the shut door would be right on him.
+    if (lift.doorShut(floor) && (inCar(spec, at) || inLiftDoorway(spec, at))) {
+      deps.player.putOut(freePlace(liftLandings(spec, floor), deps.floor));
+    }
   }
 
   private inDoorway(p: XZ): boolean {
@@ -240,13 +246,15 @@ export class LiftRider {
     if (event === 'closing' || event === 'reopening' || event === 'arrived') sound.playLiftDoors(this.loudness);
   }
 
-  /** He hears it as far as the guards do. */
+  /** He hears it as far as the guards do, from the end on his floor: the other is farther than that by any stair. */
   private loudnessHere(aboard: boolean): number {
     if (aboard) return 1;
     const { spec, deps: { player, guards } } = this;
     const at = player.place();
-    const metres = Math.min(...([0, -1] as const).map((floor) => guards.walk(liftLanding(spec, floor), at)));
-    return Math.max(0, 1 - metres / LIFT_NOISE_M);
+    const end = liftLanding(spec, floorOf(at));
+    // The walk is dear, and never shorter than the straight line.
+    if (flatDistance(end, at) >= LIFT_NOISE_M) return 0;
+    return Math.max(0, 1 - guards.walk(end, at) / LIFT_NOISE_M);
   }
 }
 
@@ -280,6 +288,8 @@ export class VentCrawler {
   /** This press has been told why not. */
   private refused = false;
   private crawl: VentCrawl | null = null;
+  /** Where he was put down last. */
+  private place: Place | null = null;
 
   constructor(private readonly deps: VentDeps) {}
 
@@ -338,7 +348,7 @@ export class VentCrawler {
     sound.playVentCrawl();
     const wait = { ...ventStand(to)[0], yaw: to.yaw + Math.PI };
     for (const { id } of guardsForVent(guards.near(), from, ends, guards.walk)) guards.send(id, wait);
-    this.stand(from);
+    // He stays where he stood till the screen is dark.
     onIn();
   }
 
@@ -347,9 +357,17 @@ export class VentCrawler {
     const { crawl } = this;
     const event = crawl?.step(dt);
     if (!crawl || !event) return;
-    // Whoever has come there meanwhile, he comes out beside.
-    if (event === 'out') this.forceOut();
-    else this.stand(crawl.at);
+    if (event !== 'out') {
+      // At `light` once more: whoever has come there meanwhile, he comes out beside.
+      this.stand(crawl.at);
+      if (event === 'halfway') this.deps.player.face(crawl.at.yaw);
+      return;
+    }
+    this.crawl = null;
+    // Seen now, he moves only if somebody has just come to his very place.
+    const { place, deps: { floor } } = this;
+    if (place && !(floor.isOpen(place) && floor.isClear(place))) this.stand(crawl.at);
+    this.deps.onOut();
   }
 
   /** Out at once, at the end he counts as at: a restart, or anything else that can't wait. */
@@ -376,6 +394,7 @@ export class VentCrawler {
   }
 
   private stand(end: VentEnd): void {
-    this.deps.player.putAt(freePlace(ventStand(end), this.deps.floor));
+    this.place = freePlace(ventStand(end), this.deps.floor);
+    this.deps.player.putAt(this.place);
   }
 }

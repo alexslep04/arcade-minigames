@@ -1,4 +1,4 @@
-import { FLOOR_Y, SLAB_BOTTOM_Y, floorOf, inRect, type FloorId, type FloorRect, type Place, type XZ } from './floors';
+import { FLOOR_Y, SLAB_BOTTOM_Y, flatDistance, floorOf, inRect, type FloorId, type FloorRect, type Place, type XZ } from './floors';
 
 /**
  * V7 A3: the goods lift: what it does, where its parts are and which guards come running (pure: no
@@ -311,15 +311,25 @@ export const sawHimGo = ({ sinceSeen }: LiftGuard): boolean => sinceSeen !== nul
  * Who runs where as the car leaves for the floor `to`, by `walk` from its ends. Who hears it goes
  * to the end he hears; who saw the player go in it makes for the other, by the stairs, for no guard
  * rides. Those who are after nobody don't stir.
+ *
+ * A walk's search of the building is kept only till another start is asked for, so all are asked
+ * from one end and then all from the other, and none who is too far off in a straight line.
  */
 export function guardsForLift(
   guards: readonly LiftGuard[], { to, ends }: { to: FloorId; ends: Readonly<Record<FloorId, XZ>> }, walk: Walk,
 ): Errand[] {
-  return guards.filter(({ after }) => after).flatMap((guard) => {
+  const from = otherFloor(to);
+  const mayHear = (end: XZ, guard: LiftGuard) => flatDistance(end, guard) <= LIFT_NOISE_M + EPS;
+  const there = guards.filter(({ after }) => after).map((guard) => {
+    const saw = sawHimGo(guard);
+    const metres = saw || mayHear(ends[to], guard) ? walk(ends[to], guard) : Infinity;
+    return { guard, metres, goes: saw && metres < Infinity };
+  });
+  return there.flatMap(({ guard, metres, goes }) => {
     const { id } = guard;
-    const [there, here] = [walk(ends[to], guard), walk(ends[otherFloor(to)], guard)];
-    if (sawHimGo(guard) && there < Infinity) return [{ id, to }];
-    if (Math.min(there, here) > LIFT_NOISE_M + EPS) return [];
-    return [{ id, to: there <= here ? to : otherFloor(to) }];
+    if (goes) return [{ id, to }];
+    const back = mayHear(ends[from], guard) ? walk(ends[from], guard) : Infinity;
+    if (Math.min(metres, back) > LIFT_NOISE_M + EPS) return [];
+    return [{ id, to: metres <= back ? to : from }];
   });
 }

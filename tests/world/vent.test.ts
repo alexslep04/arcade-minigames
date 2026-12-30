@@ -23,22 +23,27 @@ describe('the vent (V7 A3)', () => {
     expect([VENT_HOLD_SECONDS, VENT_CRAWL_SECONDS]).toEqual([2, 4]);
     const crawl = new VentCrawl(TOP, BOTTOM);
     const events: [string, number][] = [];
-    for (let i = 1; i <= 5 * hz && events.length < 2; i++) {
+    for (let i = 1; i <= 5 * hz && events.length < 3; i++) {
       // At one end or the other at every instant, never between.
       expect(crawl.at).toBe(events.length ? BOTTOM : TOP);
+      const { darkness } = crawl;
       const event = crawl.step(1 / hz);
       if (event) events.push([event, i / hz]);
+      // The last instant of the dark.
+      if (event === 'light') expect([darkness, crawl.darkness]).toEqual([1, 1]);
     }
-    expect(events).toEqual([['halfway', 2], ['out', 4]]);
+    expect(events.map(([event]) => event)).toEqual(['halfway', 'light', 'out']);
+    expect([events[0][1], events[2][1]]).toEqual([2, 4]);
+    expect(events[1][1]).toBeGreaterThan(3.7 - 2 / hz);
     expect(crawl.at).toBe(BOTTOM);
   });
 
-  it('loses neither event to a slow frame, and stands still when time does', () => {
+  it('loses no event to a slow frame, and stands still when time does', () => {
     const crawl = new VentCrawl(BOTTOM, TOP);
     expect(crawl.step(0)).toBeNull();
     expect([crawl.step(9), crawl.at]).toEqual(['halfway', TOP]);
     expect(crawl.step(0)).toBeNull();
-    expect(crawl.step(0.01)).toBe('out');
+    expect([crawl.step(0.01), crawl.step(0.01)]).toEqual(['light', 'out']);
   });
 
   it('is dark all the way but for a moment at each end', () => {
