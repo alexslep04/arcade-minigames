@@ -1,5 +1,6 @@
 import { FLOOR_Y, WEST_STAIRS, cutOut, type FloorRect, type StairDoor, type XZ } from './floors';
 import type { ElectricalPanelSpot } from './staffWingLayout';
+import { VAULT_CORNER, VAULT_HALLWAY, VAULT_SIDE_OPEN } from './vaultLayout';
 
 /**
  * Where everything in the basement is (V7, pure data, world coordinates). What is not one of the
@@ -13,7 +14,7 @@ const below = (minX: number, maxX: number, minZ: number, maxZ: number): FloorRec
 
 /** All of the West side, with the ground round it: North to where the West stairs come down. */
 export const BASEMENT_WEST_BOUNDS = below(-31, 12, -27.5, 30.3);
-/** The vault's side, solid until the vault moves here. Solid ground stays between the two. */
+/** The vault's side, with the ground round it (`vaultLayout.ts`). Solid ground stays between the two. */
 export const BASEMENT_EAST_BOUNDS = below(13.18, 36.5, -17, 23);
 
 /** The whole of the storage hall. */
@@ -82,9 +83,12 @@ export const BASEMENT_OPEN: readonly FloorRect[] = [
   WEST_STAIRS_PASSAGE, ELECTRICAL_ROOM_BOUNDS, ...ELECTRICAL_DOORWAYS,
 ];
 
-/** What is left of the West side when the open places and `wells` are dug out of it. */
+/** What is left of both sides, and of the ground between them, when the open places and `wells` are dug out. */
 export function basementGround(wells: readonly FloorRect[]): FloorRect[] {
-  return cutOut(BASEMENT_WEST_BOUNDS, [...BASEMENT_OPEN, ...wells]);
+  return [
+    ...cutOut(BASEMENT_WEST_BOUNDS, [...BASEMENT_OPEN, ...wells]),
+    ...cutOut({ ...BASEMENT_EAST_BOUNDS, minX: BASEMENT_WEST_BOUNDS.maxX }, [...VAULT_SIDE_OPEN, ...wells]),
+  ];
 }
 
 const [NORTH_Z, EAST_X, SOUTH_Z, WEST_X] = [3.6, -1.5, 27.2, -27.1];
@@ -157,6 +161,9 @@ export const BASEMENT_LIGHTS: readonly BasementLight[] = [
   ...lamps('storage', [[STORAGE_MID.x, STORAGE_MID.z]]),
   ...lamps('electrical', [[2.46, 19.7]]),
   ...lamps('west_passage', [[WEST_X, -5], [WEST_X, -13.5], [WEST_X, -22]]),
+  // The vault's side. The vault has its own.
+  ...lamps('vault_hallway', [[VAULT_CORNER.x, 3.4], [VAULT_CORNER.x, 9.4]]),
+  ...lamps('vault_passage', [[25.4, VAULT_CORNER.z], [19.4, VAULT_CORNER.z]]),
 ];
 
 /** A sign on a wall, or hanging where `hung`; it faces the way of `yaw`, atan2(dx, dz). */
@@ -174,4 +181,8 @@ export const BASEMENT_SIGNS: readonly BasementSign[] = [
   { text: 'STAIRS UP', x: -27.46, z: -26.5, yaw: SOUTH, hung: true },
   { text: 'STORAGE', x: -3 + OFF_WALL, z: 18, yaw: EAST },
   { text: 'STORAGE', x: -6, z: 25.7 + OFF_WALL, yaw: SOUTH },
+  // The vault's side: at the hallway's two ends, and at the passage's.
+  { text: 'STAIRS →', x: VAULT_CORNER.x, z: VAULT_HALLWAY.minZ + OFF_WALL, yaw: SOUTH },
+  { text: 'FIRE EXIT →', x: VAULT_CORNER.x, z: VAULT_HALLWAY.maxZ - OFF_WALL, yaw: NORTH },
+  { text: 'FIRE EXIT', x: 17.4, z: VAULT_CORNER.z, yaw: EAST, hung: true },
 ];

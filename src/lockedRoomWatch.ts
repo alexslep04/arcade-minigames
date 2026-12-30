@@ -57,7 +57,7 @@ export class LockedRoomWatch {
     const seenAtDoor = room !== null && this.hallWatch.takeSeen();
     if (!f.live || !room) return null;
     const { escorted, alarmActive, securitySees } = f;
-    // Back into the lobby from the vault he is on his way out.
+    // Back into the hallway from the vault he is on his way out.
     const leaving = wasRoom === 'vault' && room === 'vault_lobby';
     const canEnter = hasPass || leaving || canEnterLockedRoom(f.state, f.playerId, room);
     if (lockedDoorAlarm({ wasRoom, room, canEnter, escorted })) return room === 'vault' ? 'vault' : 'door';

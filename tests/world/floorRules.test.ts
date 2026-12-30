@@ -393,7 +393,7 @@ describe('rooms, doors and routes on two floors', () => {
     expect(lockedRoomAt(OFFICE)).toBe('manager_office');
     expect(lockedRoomAt(below(OFFICE))).toBeNull();
     expect(isInVault(VAULT_SEARCH_POINT)).toBe(true);
-    expect(isInVault(below(VAULT_SEARCH_POINT))).toBe(false);
+    expect(isInVault({ x: VAULT_SEARCH_POINT.x, z: VAULT_SEARCH_POINT.z })).toBe(false);
     expect(isLockedRoomNode(VAULT_LOBBY_FRONT)).toBe(true);
     expect(isLockedRoomNode(below(VAULT_LOBBY_FRONT))).toBe(false);
   });
@@ -501,8 +501,8 @@ describe('rooms, doors and routes on two floors', () => {
       expect([world.isInDoorway(doorway), world.isInDoorway(below(doorway))]).toEqual([true, false]);
 
       // The sweep of a leaf, too, is on the door's floor only: the vault's is all that holds it.
-      const inSweep = { x: 32.4, z: -2 };
-      for (const [player, open] of [[inSweep, true], [below(inSweep), false]] as const) {
+      const inSweep = { x: 32, z: 6.5 };
+      for (const [player, open] of [[below(inSweep), true], [inSweep, false]] as const) {
         world.openDoorForGuard('vault_door');
         world.updateOuterDoorTraffic([], player, []);
         expect(world.isDoorOpen('vault_door')).toBe(open);

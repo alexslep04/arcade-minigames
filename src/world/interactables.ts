@@ -208,6 +208,8 @@ export interface InteractableContext {
   unlockedKeycardDoors?: ReadonlySet<KeycardDoorId>;
   /** V5D: the player is in the vault, whose door always opens from there. */
   inVaultRoom?: boolean;
+  /** V7: the player is on the fire stairs' side of the fire exit, where its bar is. */
+  behindFireExit?: boolean;
   /** V4E: without it the wing's props show nothing. */
   wing?: WingContext;
 }
@@ -354,7 +356,10 @@ export function isDoorInteractableId(
 /** A shut keycard door the player may not open: its prompt, and the toast when E is pressed. */
 export const KEYCARD_DOOR_LOCKED_PROMPT = 'Staff only — keycard required';
 
-/** The shut vault door seen from the lobby: its prompt, and the toast when E is pressed. */
+/** The fire exit seen from the hall, shut or open: its prompt, and the toast when E is pressed. */
+export const FIRE_EXIT_NO_HANDLE_PROMPT = 'Fire exit — no handle on this side';
+
+/** The shut vault door seen from the hallway: its prompt, and the toast when E is pressed. */
 export function vaultDoorLockedPrompt(state: GameState, playerId: string): string {
   return vaultKeypadRefusal(state, playerId) ?? 'Locked — use the keypad';
 }
@@ -907,6 +912,9 @@ export class InteractableManager {
       }
       if (id === 'vault_door' && !isOpen && !context?.inVaultRoom) {
         return { id, prompt: vaultDoorLockedPrompt(state, playerId), actionable: false };
+      }
+      if (id === 'fire_exit_door' && !context?.behindFireExit) {
+        return { id, prompt: FIRE_EXIT_NO_HANDLE_PROMPT, actionable: false };
       }
       const doorLabel = isOuterDoorId(id) ? OUTER_DOOR_LABELS[id] : 'Stall Door';
       return {

@@ -137,8 +137,8 @@ describe('the staff hallway and the West stairs (V7)', () => {
 
   it('every room the player may enter has a way to every other', () => {
     const doors = ['staff_wing_door', 'staff_wing_west_door', 'west_stairs_door', 'south_stairs_door', 'office_door', 'stockroom_door',
-      'electrical_door', 'electrical_storage_door'];
-    const rooms = (['staff_wing', 'manager_office', 'prize_stockroom', 'electrical_room', 'storage_hall', 'service_corridor'] as const)
+      'electrical_door', 'electrical_storage_door', 'vault_lobby_door', 'vault_door'];
+    const rooms = (['staff_wing', 'manager_office', 'prize_stockroom', 'electrical_room', 'storage_hall', 'service_corridor', 'vault_lobby', 'vault'] as const)
       .map((id): XZ => areaSpec(id).searchPoints[0]).concat(STAIRS.map(({ via }) => via[0]));
     for (const a of rooms) for (const b of rooms) expect(way(a, b, ...doors), `${a.x}, ${a.z} to ${b.x}, ${b.z}`).not.toBeNull();
   });

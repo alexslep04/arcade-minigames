@@ -36,6 +36,8 @@ export interface StairSpec {
   flights: readonly Flight[];
   top: XZ;
   bottom: XZ;
+  /** Between the door and the first step, if one has to turn there. */
+  corner?: XZ;
   /** The landings, top to bottom: at least one point, as top and bottom don't meet each other. */
   via: readonly XZ[];
   /** What `buildStairs` puts round it; none on a made-up stair. */
@@ -67,6 +69,8 @@ export interface StairDoor {
   inside: number;
   hinge: 'north' | 'south' | 'east' | 'west';
   sign: string;
+  /** A fire exit: a push bar on the stairs' side and no handle on the floor's, where nobody gets it open. */
+  exitOnly?: true;
   /** Heading for it this near somebody is taken to go through, if not at the usual 2.5 m. */
   followM?: number;
 }
@@ -126,8 +130,65 @@ export const WEST_STAIRS: StairSpec & { well: StairWell } = {
   },
 };
 
+/**
+ * East stairs: through the casino's East wall by the door that takes a keycard, down to the East,
+ * round on a landing, and back West to the hallway before the vault.
+ */
+export const EAST_STAIRS: StairSpec & { well: StairWell } = {
+  id: 'east_stairs',
+  flights: [
+    { minX: 31.3, maxX: 34.3, minZ: -3, maxZ: -1, axis: 'x', from: 0, to: -2 },
+    { minX: 34.3, maxX: 36.1, minZ: -3, maxZ: 1.2, axis: 'z', from: -2, to: -2 },
+    { minX: 31.3, maxX: 34.3, minZ: -0.8, maxZ: 1.2, axis: 'x', from: -4, to: -2 },
+  ],
+  // In the casino, square before its door.
+  top: { x: 27.6, z: -2 },
+  bottom: { x: 29.8, z: 0.2, floor: -1 },
+  via: [{ x: 35.2, z: -2 }, { x: 35.2, z: 0.2 }],
+  well: {
+    block: { minX: 29.34, maxX: 36.44, minZ: -3.34, maxZ: 1.54 },
+    head: { minX: 29.34, maxX: 31.3, minZ: -3, maxZ: -1 },
+    foot: { minX: 29.34, maxX: 31.3, minZ: -0.8, maxZ: 1.54, floor: -1 },
+    doors: [{
+      // Its leaf comes to rest along the well's North wall.
+      id: 'vault_lobby_door', wall: 'east', min: -2.9, max: -1.1, height: 2.6,
+      outside: 29, inside: 29.34, hinge: 'north', sign: 'VAULT',
+    }],
+  },
+};
+
+/**
+ * Fire stairs: from the vault's passage up to the North, round on a landing, and back North to a
+ * door in the arcade hall's East wall that opens from the stairs alone. They fill the strip between
+ * that wall and the casino's, so one turns between the door and the first step.
+ */
+export const FIRE_STAIRS: StairSpec & { corner: XZ; well: StairWell } = {
+  id: 'fire_stairs',
+  flights: [
+    { minX: 13.2, maxX: 14.9, minZ: 14, maxZ: 17, axis: 'z', from: 0, to: -2 },
+    { minX: 13.2, maxX: 16.8, minZ: 17, maxZ: 18.8, axis: 'x', from: -2, to: -2 },
+    { minX: 15.1, maxX: 16.8, minZ: 14, maxZ: 17, axis: 'z', from: -4, to: -2 },
+  ],
+  // In the hall before its door, between the two pillars.
+  top: { x: 11.3, z: 13 },
+  corner: { x: 14.05, z: 13 },
+  bottom: { x: 15.95, z: 12.5, floor: -1 },
+  via: [{ x: 14.05, z: 17.9 }, { x: 15.95, z: 17.9 }],
+  well: {
+    // It starts inside the hall's wall and ends inside the casino's.
+    block: { minX: 13.08, maxX: 16.92, minZ: 11.9, maxZ: 19.14 },
+    head: { minX: 13.08, maxX: 14.9, minZ: 12.2, maxZ: 14 },
+    foot: { minX: 15.1, maxX: 16.92, minZ: 11.9, maxZ: 14, floor: -1 },
+    doors: [{
+      // Its leaf too rests along the well's North wall.
+      id: 'fire_exit_door', wall: 'east', min: 12.25, max: 13.75, height: 2.4,
+      outside: 12.82, inside: 13.18, hinge: 'north', sign: 'FIRE EXIT', exitOnly: true,
+    }],
+  },
+};
+
 /** No two of their flights share a point seen from above, and none lies over or under a room. */
-export const STAIRS: readonly StairSpec[] = [SOUTH_STAIRS, WEST_STAIRS];
+export const STAIRS: readonly StairSpec[] = [SOUTH_STAIRS, WEST_STAIRS, EAST_STAIRS, FIRE_STAIRS];
 
 /** So near the edge of a flight a point is still on it, or a point worked out to be on the edge could miss it for a rounding error. */
 const EDGE_M = 1e-6;
@@ -137,7 +198,9 @@ const covers = (f: Flight, { x, z }: XZ): boolean =>
 
 /** The stair the point is on, landings included, whichever floor it counts as. */
 export function stairAt(p: XZ, stairs: readonly StairSpec[] = STAIRS): StairSpec | null {
-  return stairs.find(({ flights }) => flights.some((flight) => covers(flight, p))) ?? null;
+  // Plain loops: every distance between two people asks this twice.
+  for (const stair of stairs) for (const flight of stair.flights) if (covers(flight, p)) return stair;
+  return null;
 }
 
 /** Where he gets off the stair he is on, for somebody of that floor; null if he is on none. */
@@ -146,8 +209,8 @@ export function stairEndAt(p: XZ, floor: FloorId, stairs: readonly StairSpec[] =
   return stair && (floor === 0 ? stair.top : stair.bottom);
 }
 
-/** From one end of the stair to the other, by its landings. */
-const walkDown = ({ top, via, bottom }: StairSpec): readonly XZ[] => [top, ...via, bottom];
+/** The way from one end of the stair to the other, by its landings. */
+export const stairLine = ({ top, corner, via, bottom }: StairSpec): readonly XZ[] => [top, ...(corner ? [corner] : []), ...via, bottom];
 
 /** The legs of a walk, and how a point lies to each: metres along it, and beside it. */
 function legsOf(line: readonly XZ[], p: XZ) {
@@ -185,10 +248,18 @@ function throughStairDoor(p: XZ, heading: XZ, { wall, floor, min, max, outside, 
   return on > 0 && Math.hypot(aside, left) <= followM && Math.abs(aside * on - left * sideways) <= DOOR_AIM_M ? 1 : 0;
 }
 
+/** Between the two faces of the wall, whatever the height of the door. */
+function inDoorway({ x, z }: XZ, { wall, min, max, outside, inside }: StairDoor): boolean {
+  const [along, across] = wall === 'east' ? [z, x] : [x, z];
+  return along >= min && along <= max && across >= Math.min(outside, inside) && across <= Math.max(outside, inside);
+}
+
 /** Which way somebody at one of the stair's doors is going by it: down (1), up (-1) or neither (0). */
 function wayByDoors(p: XZ, heading: XZ, { well }: StairSpec): number {
   for (const door of well?.doors ?? []) {
     const inwards = throughStairDoor(p, heading, door);
+    // Nobody before a fire exit gets in by it.
+    if (door.exitOnly && inwards > 0 && !inDoorway(p, door)) continue;
     if (inwards) return floorOf(door) === 0 ? inwards : -inwards;
   }
   return 0;
@@ -208,7 +279,7 @@ export function stairEndAhead(p: XZ, heading: XZ, stairs: readonly StairSpec[] =
     }
     return null;
   }
-  const legs = legsOf(walkDown(stair), p);
+  const legs = legsOf(stairLine(stair), p);
   const along = ({ way }: (typeof legs)[number]) => heading.x * way.x + heading.z * way.z;
   // Beside a corner two legs are as near: the one he goes along. Just round it, his heading may still be the last leg's.
   const [on] = [...legs].sort((a, b) => a.beside - b.beside);
@@ -219,7 +290,7 @@ export function stairEndAhead(p: XZ, heading: XZ, stairs: readonly StairSpec[] =
 
 /** The foot of the stair for a way down (over 0), else its top, with the way off it there. */
 function stairEnd(stair: StairSpec, down: number): { end: XZ; heading: XZ } {
-  const legs = legsOf(walkDown(stair), stair.top);
+  const legs = legsOf(stairLine(stair), stair.top);
   if (down > 0) return { end: stair.bottom, heading: legs[legs.length - 1].way };
   const { x, z } = legs[0].way;
   return { end: stair.top, heading: { x: -x, z: -z } };
@@ -228,17 +299,33 @@ function stairEnd(stair: StairSpec, down: number): { end: XZ; heading: XZ } {
 /** So near the end of a leg somebody has done with it. */
 const CORNER_M = 0.7;
 
-/** Where to walk to first for something at `to`: straight there, or by the nearest stair if it is on another floor. */
+/** Solid ground lies here all along the basement, so its two sides have stairs of their own. */
+const BASEMENT_DIVIDE_X = 12.6;
+/** The stairs that lead to somebody's side of the basement, or all if none does. */
+function stairsTo(below: XZ, stairs: readonly StairSpec[]): readonly StairSpec[] {
+  const own = stairs.filter(({ bottom }) => bottom.x > BASEMENT_DIVIDE_X === below.x > BASEMENT_DIVIDE_X);
+  return own.length > 0 ? own : stairs;
+}
+
+/**
+ * Where to walk to first for something at `to`: straight there, or by the nearest stair if it is on
+ * another floor, or on another side of the door of the stairs he has come up by.
+ */
 export function firstStop(from: XZ, to: XZ, stairs: readonly StairSpec[] = STAIRS): XZ {
   const on = stairAt(from, stairs);
-  if (!on && sameFloor(from, to)) return to;
-  const lines = (on ? [on] : stairs).map((stair) => (floorOf(to) === 0 ? [...walkDown(stair)].reverse() : walkDown(stair)));
+  if (!on && sameFloor(from, to)) {
+    const behindDoor = stairs.find(({ corner, well }) => corner && well && inRect(from, well.head) && !inRect(to, well.head));
+    return behindDoor?.top ?? to;
+  }
+  const lines = (on ? [on] : stairsTo(floorOf(from) === 0 ? to : from, stairs)).map((stair) => (floorOf(to) === 0 ? [...stairLine(stair)].reverse() : stairLine(stair)));
   if (lines.length === 0) return to;
   const line = least(lines, ([start]) => flatDistance(start, from));
   const legs = legsOf(line, from);
   if (!on) {
     // Before its door or its first step he has come to it already, and goes on.
     const [{ left, beside, to: next }] = legs;
+    // Where he turns between the door and the steps he goes on to those.
+    if (beside < CORNER_M && left < CORNER_M) return legs[1].to;
     const there = beside < CORNER_M && left < flatDistance(line[0], next) - 1e-6;
     return there || flatDistance(from, line[0]) < CORNER_M ? next : line[0];
   }

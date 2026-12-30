@@ -140,7 +140,7 @@ function handrail(flight: Flight, side: -1 | 1): THREE.BufferGeometry {
     .translate(axis === 'x' ? x : x + across, (from + to) / 2 + RAIL.height, axis === 'x' ? z + across : z);
 }
 
-const DOOR_LOOK = { frame: 0x8a6d1f, leaf: 0x3d5a4c } as const;
+const DOOR_LOOK = { frame: 0x8a6d1f, leaf: 0x3d5a4c, exit: 0xa32a22 } as const;
 
 /**
  * The door of a stairwell, or of a room in the basement: its leaf, its frame through the wall and its
@@ -148,7 +148,7 @@ const DOOR_LOOK = { frame: 0x8a6d1f, leaf: 0x3d5a4c } as const;
  */
 export function buildFramedDoor(
   door: StairDoor, root: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
-  leafColor: number = DOOR_LOOK.leaf,
+  leafColor: number = door.exitOnly ? DOOR_LOOK.exit : DOOR_LOOK.leaf,
 ): HingedDoor {
   const solidFrame = (piece: THREE.Mesh): void => {
     root.add(piece);
@@ -184,7 +184,7 @@ export function buildFramedDoor(
   root.add(board);
 
   const clear = [min + FRAME_T, max - FRAME_T] as const;
-  const look = { id, height: height - FRAME_T, color: leafColor, floor };
+  const look = { id, height: height - FRAME_T, color: leafColor, floor, ...(door.exitOnly ? { pushBar: true as const } : {}) };
   const hung: HingedDoorSpec = wall === 'east'
     ? { ...look, wall, zMin: clear[0], zMax: clear[1], roomX: roomSide, hinge: hinge === 'south' ? 'south' : 'north' }
     : { ...look, wall, xMin: clear[0], xMax: clear[1], roomZ: roomSide, hinge: hinge === 'east' ? 'east' : 'west' };

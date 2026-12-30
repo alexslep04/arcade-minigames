@@ -32,7 +32,7 @@ export function lockedRoomAt(p: XZ): LockedRoomId | null {
   return LOCKED_ROOM_IDS.find((room) => room === id) ?? null;
 }
 
-/** In the vault or its lobby, the doorway between them included: where a catch is the heist's. */
+/** Anywhere on the vault's side of the basement, both stairs and the doorways of their doors included: where a catch is the heist's. */
 export function isInVault(p: XZ): boolean {
   const room = lockedRoomAt(p);
   return room === 'vault' || room === 'vault_lobby';

@@ -1,32 +1,32 @@
 import * as THREE from 'three';
-import { buildHingedDoor, type HingedDoor } from './hingedDoor';
+import { BASEMENT_CEILING_M } from './basementLayout';
+import { floorGroup } from './floorView';
+import { FLOOR_Y } from './floors';
+import type { HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { hangPanelClearOf, keepLit } from './lighting';
-import { FRAME_T, LOBBY_FACE_INSET, NORTH_ANNEX_HEIGHT, WALL_T, box, createSignTexture } from './northAnnex';
-import { addMiddleSlab } from './middleSlab';
+import { box } from './northAnnex';
 import type { PhysicsWorld } from './physics';
 import {
   VAULT_DEED_SAFE,
   VAULT_DOOR,
   VAULT_DOORWAY_BOUNDS,
   VAULT_KEYPAD,
-  VAULT_LOBBY_BOUNDS,
-  VAULT_LOBBY_DOORWAY,
-  VAULT_LOBBY_DOOR_HEIGHT,
   VAULT_ROOM_BOUNDS,
   VAULT_SHELVES,
 } from './vaultLayout';
 
-const CEILING_T = 0.5;
+const GROUND_Y = FLOOR_Y[-1];
+/** How far the vault's steel stands out from the concrete round it, on every side. */
 const LINING_T = 0.02;
-/** How far the doorway's frame stands out of the wall, on either side. */
-const FRAME_PROUD_M = 0.03;
+/** The vault's floor over the concrete. */
+const FLOOR_LIFT_M = 0.004;
 
-/** The steel frame round the vault's door, and how far it stands out into the lobby. */
+/** The steel frame round the vault's door, and how far it stands out into the hallway. */
 const VAULT_FRAME = { t: 0.1, proud: 0.1 } as const;
 /**
  * The vault door's parts, by how far in front of the vault's side of the wall each reaches. The
- * round door is flush with the lobby's side, and the plate is all the vault sees of it.
+ * round door is flush with the hallway's side, and the plate is all the vault sees of it.
  */
 const DOOR_PLATE_M = 0.02;
 const DOOR_SLAB_M = 0.14;
@@ -38,7 +38,7 @@ const DOOR_CLEAR_M = 0.35;
 type Corners = [number, number];
 type Physics = Pick<PhysicsWorld, 'addStaticBox'>;
 
-/** Adds pieces to `room` that fill the space between two corners; a `solid` one stops bodies and sight too. */
+/** Adds pieces to `room`, a group on the basement's ground, that fill the space between two corners; a `solid` one stops bodies and sight too. */
 function builder(room: THREE.Object3D, physics: Physics, interactables: InteractableManager) {
   const fill = (material: THREE.Material, [x0, x1]: Corners, [y0, y1]: Corners, [z0, z1]: Corners) => {
     const piece = box(x1 - x0, y1 - y0, z1 - z0, material, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
@@ -48,19 +48,12 @@ function builder(room: THREE.Object3D, physics: Physics, interactables: Interact
   const solid = (material: THREE.Material, x: Corners, y: Corners, z: Corners) => {
     const piece = fill(material, x, y, z);
     interactables.registerOccluder(piece);
-    physics.addStaticBox(piece.position.x, piece.position.y, piece.position.z,
+    physics.addStaticBox(piece.position.x, GROUND_Y + piece.position.y, piece.position.z,
       (x[1] - x[0]) / 2, (y[1] - y[0]) / 2, (z[1] - z[0]) / 2);
-  };
-  /** A floor (`turn` -1) or a ceiling (1). */
-  const plane = (material: THREE.Material, x: Corners, y: number, z: Corners, turn: 1 | -1) => {
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(x[1] - x[0], z[1] - z[0]), material);
-    face.rotation.x = turn * Math.PI / 2;
-    face.position.set((x[0] + x[1]) / 2, y, (z[0] + z[1]) / 2);
-    room.add(face);
   };
   /** A lamp under the ceiling and the light it gives, without shadows. */
   const lamp = (name: string, x: number, z: number, intensity: number, distance: number) => {
-    const height = NORTH_ANNEX_HEIGHT;
+    const height = BASEMENT_CEILING_M - LINING_T;
     fill(new THREE.MeshBasicMaterial({ color: 0xfff4e0 }), [x - 0.6, x + 0.6], [height - 0.05, height], [z - 0.15, z + 0.15])
       .name = `${name}_lamp`;
     const light = new THREE.PointLight(0xfff1dc, intensity, distance, 1.3);
@@ -69,94 +62,52 @@ function builder(room: THREE.Object3D, physics: Physics, interactables: Interact
     hangPanelClearOf(light, 'z', z, 0.3);
     room.add(light);
   };
-  return { fill, solid, plane, lamp };
+  return { fill, solid, lamp };
 }
 
 const wallMaterial = () => new THREE.MeshStandardMaterial({ color: 0x56606c, roughness: 0.85, metalness: 0.1 });
 const ceilingMaterial = () => new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.9 });
 const steelMaterial = (color: number, roughness: number) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.7 });
 
-/** The vault and the lobby before it, and their two doors for the caller to register. Disposed with the scene. */
-export function buildVault(scene: THREE.Scene, physics: Physics, interactables: InteractableManager): HingedDoor[] {
-  buildVaultRoom(scene, physics, interactables);
-  return [buildVaultLobby(scene, physics, interactables), buildVaultDoor(scene, physics, interactables)];
+/**
+ * The vault, and the hallway's side of the wall before it: the door's frame and the keypad. The
+ * basement's shell is the walls, the floors and the ceilings round them, and the stairs build their
+ * own doors. Returns the vault's door for the caller to register. Disposed with the scene.
+ */
+export function buildVault(scene: THREE.Scene, physics: Physics, interactables: InteractableManager): HingedDoor {
+  const basement = floorGroup(scene, -1);
+  buildVaultFront(basement, physics, interactables);
+  buildVaultRoom(basement, physics, interactables);
+  return buildVaultDoor(basement, physics, interactables);
 }
 
-/**
- * The vault's lobby, off the casino through a door that takes a keycard, in the staff wing's
- * finish. The casino's wall and its gap are built with the room shell, and the arcade's floor
- * collider runs on under here. Returns the door.
- */
-function buildVaultLobby(scene: THREE.Scene, physics: Physics, interactables: InteractableManager): HingedDoor {
-  const { minX, maxX, minZ, maxZ, doorZMin, doorZMax } = VAULT_LOBBY_BOUNDS;
-  const height = NORTH_ANNEX_HEIGHT;
-  const doorH = VAULT_LOBBY_DOOR_HEIGHT;
-  const wallBackX = minX + WALL_T;
-  const farX = VAULT_ROOM_BOUNDS.minX;
-  const midZ = (minZ + maxZ) / 2;
-  const lobby = new THREE.Group();
-  lobby.name = 'vault_lobby';
-  scene.add(lobby);
+/** A group whose own ground is the basement's. */
+function groupBelow(root: THREE.Object3D, name: string): THREE.Group {
+  const group = new THREE.Group();
+  group.name = name;
+  group.position.y = GROUND_Y;
+  root.add(group);
+  return group;
+}
 
-  const { fill, solid, plane, lamp } = builder(lobby, physics, interactables);
-  const wallMat = wallMaterial();
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x8a6d1f, roughness: 0.5, metalness: 0.4 });
-
-  // The floor starts at the edge of the casino's carpet, under the doorway.
-  plane(new THREE.MeshStandardMaterial({ color: 0x4c5058, roughness: 0.9, metalness: 0.05 }), [minX, maxX], 0.004, [minZ, maxZ], -1);
-  plane(ceilingMaterial(), [wallBackX, maxX], height, [minZ, maxZ], 1);
-  // Solid, as over every annex: nobody gets out over the walls.
-  physics.addStaticBox((wallBackX + farX) / 2, height + CEILING_T / 2, midZ,
-    (farX - wallBackX) / 2, CEILING_T / 2, (maxZ - minZ) / 2 + WALL_T);
-
-  // The end walls run into the casino's wall, stopping short of its face.
-  for (const z of [[minZ - WALL_T, minZ], [maxZ, maxZ + WALL_T]] as Corners[]) {
-    solid(wallMat, [minX + LOBBY_FACE_INSET, farX], [0, height], z);
-  }
-  // The far wall, round the vault's door.
-  const { minZ: doorMinZ, maxZ: doorMaxZ } = VAULT_DOORWAY_BOUNDS;
-  solid(wallMat, [maxX, farX], [0, height], [minZ, doorMinZ]);
-  solid(wallMat, [maxX, farX], [0, height], [doorMaxZ, maxZ]);
-  solid(wallMat, [maxX, farX], [VAULT_DOOR.height, height], [doorMinZ, doorMaxZ]);
-  // Its frame stands out far enough that the camera beside it never sees round it into the vault.
+function buildVaultFront(root: THREE.Object3D, physics: Physics, interactables: InteractableManager): void {
+  const front = groupBelow(root, 'vault_hallway');
+  const { solid } = builder(front, physics, interactables);
+  const { minX: wallX, minZ: doorMinZ, maxZ: doorMaxZ } = VAULT_DOORWAY_BOUNDS;
+  // The frame stands out far enough that the camera down the hallway never sees round it into the vault.
   const steelFrameMat = steelMaterial(0x3b434d, 0.45);
-  const jambX: Corners = [maxX - VAULT_FRAME.proud, maxX];
+  const jambX: Corners = [wallX - VAULT_FRAME.proud, wallX];
   for (const z of [[doorMinZ - VAULT_FRAME.t, doorMinZ], [doorMaxZ, doorMaxZ + VAULT_FRAME.t]] as Corners[]) {
     solid(steelFrameMat, jambX, [0, VAULT_DOOR.height], z);
   }
   solid(steelFrameMat, jambX, [VAULT_DOOR.height, VAULT_DOOR.height + VAULT_FRAME.t], [doorMinZ - VAULT_FRAME.t, doorMaxZ + VAULT_FRAME.t]);
-  // The lobby's face of the casino's wall, whose own colour is the arcade's.
-  const lining: Corners = [wallBackX, wallBackX + LINING_T];
-  fill(wallMat, lining, [0, height], [minZ, doorZMin]);
-  fill(wallMat, lining, [0, height], [doorZMax, maxZ]);
-  fill(wallMat, lining, [doorH, height], [doorZMin, doorZMax]);
-
-  // The doorway's frame, and the sign over it on the casino's side.
-  const frameX: Corners = [minX - FRAME_PROUD_M, wallBackX + FRAME_PROUD_M];
-  solid(frameMat, frameX, [0, doorH - FRAME_T], [doorZMin, doorZMin + FRAME_T]);
-  solid(frameMat, frameX, [0, doorH - FRAME_T], [doorZMax - FRAME_T, doorZMax]);
-  solid(frameMat, frameX, [doorH - FRAME_T, doorH], [doorZMin, doorZMax]);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.4), new THREE.MeshBasicMaterial({ map: createSignTexture('VAULT') }));
-  sign.name = 'vault_lobby_sign';
-  sign.rotation.y = -Math.PI / 2;
-  sign.position.set(minX - 0.02, 3.05, VAULT_LOBBY_DOORWAY.z);
-  lobby.add(sign);
-
-  lamp('vault_lobby', (wallBackX + maxX) / 2, midZ, 10, 7);
-  buildKeypad(lobby, interactables);
-
-  return buildHingedDoor(scene, physics, interactables, {
-    id: 'vault_lobby_door', wall: 'east',
-    zMin: doorZMin + FRAME_T, zMax: doorZMax - FRAME_T, height: doorH - FRAME_T,
-    // Its open leaf stands across from the lobby's camera, which sees everybody who comes in past it.
-    roomX: frameX[1], hinge: 'north', color: 0x4a525d,
-  });
+  buildKeypad(front, interactables);
 }
 
 /** The keypad beside the vault's door. Its screen has a battery of its own and stays lit in an outage. */
-function buildKeypad(lobby: THREE.Object3D, interactables: InteractableManager): void {
+function buildKeypad(hallway: THREE.Object3D, interactables: InteractableManager): void {
   const { y, z, w, h, d } = VAULT_KEYPAD;
-  const { maxX: wallX } = VAULT_LOBBY_BOUNDS;
+  const { minX: wallX } = VAULT_DOORWAY_BOUNDS;
   const keypad = new THREE.Group();
   keypad.name = 'vault_keypad';
   keypad.position.set(wallX, y, z);
@@ -175,33 +126,30 @@ function buildKeypad(lobby: THREE.Object3D, interactables: InteractableManager):
       keypad.add(key);
     }
   }
-  lobby.add(keypad);
+  hallway.add(keypad);
   interactables.register('vault_keypad', keypad);
 }
 
 /** The vault: a closed steel room with the deed's safe at the back and a shelf along each end. */
-function buildVaultRoom(scene: THREE.Scene, physics: Physics, interactables: InteractableManager): void {
+function buildVaultRoom(root: THREE.Object3D, physics: Physics, interactables: InteractableManager): void {
   const { minX, maxX, minZ, maxZ } = VAULT_ROOM_BOUNDS;
-  const { maxX: frontX, minZ: lobbyMinZ, maxZ: lobbyMaxZ } = VAULT_LOBBY_BOUNDS;
-  const height = NORTH_ANNEX_HEIGHT;
-  const vault = new THREE.Group();
-  vault.name = 'vault';
-  scene.add(vault);
-  const { solid, plane, lamp } = builder(vault, physics, interactables);
+  const { minX: doorMinX, minZ: doorMinZ, maxZ: doorMaxZ } = VAULT_DOORWAY_BOUNDS;
+  const height = BASEMENT_CEILING_M;
+  const vault = groupBelow(root, 'vault');
+  const { fill, lamp } = builder(vault, physics, interactables);
   const wallMat = wallMaterial();
 
-  // The arcade's floor collider ends at the vault's front wall. Tops level at y = -0.05.
-  const [roomX, roomZ, hx, hz] = [(minX + maxX + WALL_T) / 2, (minZ + maxZ) / 2, (maxX + WALL_T - minX) / 2, (maxZ - minZ) / 2 + WALL_T];
-  addMiddleSlab(physics, roomX, roomZ, hx, hz);
-  physics.addStaticBox(roomX, height + CEILING_T / 2, roomZ, hx, CEILING_T / 2, hz);
-  // The floor from the lobby's edge on, under the door.
-  plane(new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.7, metalness: 0.3 }), [frontX, maxX], 0.004, [minZ, maxZ], -1);
-  plane(ceilingMaterial(), [minX, maxX], height, [minZ, maxZ], 1);
-  for (const z of [[minZ - WALL_T, minZ], [maxZ, maxZ + WALL_T]] as Corners[]) solid(wallMat, [minX, maxX + WALL_T], [0, height], z);
-  solid(wallMat, [maxX, maxX + WALL_T], [0, height], [minZ, maxZ]);
-  // The front wall, on from the lobby's own walls.
-  solid(wallMat, [frontX, minX], [0, height], [minZ - WALL_T, lobbyMinZ - WALL_T]);
-  solid(wallMat, [frontX, minX], [0, height], [lobbyMaxZ + WALL_T, maxZ + WALL_T]);
+  // Steel on the concrete, which is the solid of it. The floor goes on under the door.
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.7, metalness: 0.3 });
+  fill(floorMat, [minX, maxX], [-LINING_T, FLOOR_LIFT_M], [minZ, maxZ]);
+  fill(floorMat, [doorMinX, minX], [-LINING_T, FLOOR_LIFT_M], [doorMinZ, doorMaxZ]);
+  fill(ceilingMaterial(), [minX, maxX], [height - LINING_T, height], [minZ, maxZ]);
+  const walls: [Corners, Corners][] = [
+    [[minX, maxX], [minZ, minZ + LINING_T]], [[minX, maxX], [maxZ - LINING_T, maxZ]], [[maxX - LINING_T, maxX], [minZ, maxZ]],
+    [[minX, minX + LINING_T], [minZ, doorMinZ]], [[minX, minX + LINING_T], [doorMaxZ, maxZ]],
+  ];
+  for (const [x, z] of walls) fill(wallMat, x, [0, height], z);
+  fill(wallMat, [minX, minX + LINING_T], [VAULT_DOOR.height, height], [doorMinZ, doorMaxZ]);
 
   lamp('vault', (minX + maxX) / 2, (minZ + maxZ) / 2, 16, 8);
 
@@ -222,7 +170,7 @@ function buildVaultRoom(scene: THREE.Scene, physics: Physics, interactables: Int
       }
     }
     interactables.registerOccluder(shelf);
-    physics.addStaticBox(x, h / 2, z, w / 2, h / 2, d / 2);
+    physics.addStaticBox(x, GROUND_Y + h / 2, z, w / 2, h / 2, d / 2);
   }
 
   const { x, z, w, h, d } = VAULT_DEED_SAFE;
@@ -244,20 +192,20 @@ function buildVaultRoom(scene: THREE.Scene, physics: Physics, interactables: Int
   vault.add(safe);
   interactables.registerOccluder(safe);
   interactables.register('vault_dials', safe);
-  physics.addStaticBox(x, h / 2, z, d / 2, h / 2, w / 2);
+  physics.addStaticBox(x, GROUND_Y + h / 2, z, d / 2, h / 2, w / 2);
 }
 
 /**
  * The round steel door with its wheel, in a square steel slab that fills the opening. It swings
  * half a turn, flat against the vault's front wall, so that nobody can stand behind it.
  */
-function buildVaultDoor(scene: THREE.Scene, physics: Physics, interactables: InteractableManager): HingedDoor {
+function buildVaultDoor(root: THREE.Object3D, physics: Physics, interactables: InteractableManager): HingedDoor {
   const { x, z, width, height } = VAULT_DOOR;
   const { minX: frontX, maxX: backX, minZ, maxZ: hingeZ } = VAULT_DOORWAY_BOUNDS;
   // Everything below is measured from the hinge: the slab's South edge, on the vault's side.
   const pivot = new THREE.Group();
   pivot.name = 'vault_door_pivot';
-  pivot.position.set(backX, 0, hingeZ);
+  pivot.position.set(backX, GROUND_Y, hingeZ);
   const slabMat = steelMaterial(0x4a525d, 0.5);
   const roundMat = steelMaterial(0x8c96a3, 0.35);
   const brassMat = steelMaterial(0xd4af37, 0.3);
@@ -267,7 +215,7 @@ function buildVaultDoor(scene: THREE.Scene, physics: Physics, interactables: Int
   const leaf = box(DOOR_SLAB_M - DOOR_PLATE_M, height, width, slabMat, -(DOOR_SLAB_M + DOOR_PLATE_M) / 2, midY, midZ);
   leaf.name = 'door_leaf';
   pivot.add(leaf, box(DOOR_PLATE_M, 0.5, 0.3, brassMat, -DOOR_PLATE_M / 2, midY, midZ - 0.4));
-  /** A disc or a rod along X, standing out towards the lobby from `from`. */
+  /** A disc or a rod along X, standing out towards the hallway from `from`. */
   const barrel = (shape: THREE.CylinderGeometry, from: number, material: THREE.Material, y: number, dz: number) => {
     const part = new THREE.Mesh(shape, material);
     part.rotation.z = Math.PI / 2;
@@ -293,14 +241,14 @@ function buildVaultDoor(scene: THREE.Scene, physics: Physics, interactables: Int
     spoke.rotation.x = i * Math.PI / 3;
     pivot.add(spoke);
   }
-  scene.add(pivot);
+  root.add(pivot);
   interactables.register('vault_door', pivot);
 
   return {
     id: 'vault_door',
     pivot,
     // The whole thickness of the wall; the wheel is too small to stop anyone.
-    collider: physics.addStaticBox(x, midY, z, (backX - frontX) / 2, midY, width / 2),
+    collider: physics.addStaticBox(x, GROUND_Y + midY, z, (backX - frontX) / 2, midY, width / 2),
     closedAngle: 0,
     openAngle: -Math.PI,
     inSweep: (point) => (point.x > backX

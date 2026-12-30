@@ -19,7 +19,7 @@ import {
 } from '../../src/world/basementLayout';
 import { AREA_SPECS, areaAt, areaSpec, doorSpec, isInStaffArea, isOffMiddleFloor, mayOpen } from '../../src/world/doorRegistry';
 import { floorGroup } from '../../src/world/floorView';
-import { SOUTH_STAIRS, STAIRS, distanceOnFloor, floorOf, groundY, inRect, stairAt, type XZ } from '../../src/world/floors';
+import { EAST_STAIRS, SOUTH_STAIRS, STAIRS, distanceOnFloor, floorOf, groundY, inRect, stairAt, type XZ } from '../../src/world/floors';
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { planRoute } from '../../src/world/navPlan';
 import {
@@ -29,6 +29,13 @@ import {
   createWorkerNavigationGraph,
   isGuardOpenableDoor,
 } from '../../src/world/scene';
+import {
+  VAULT_DEED_SAFE,
+  VAULT_HALLWAY,
+  VAULT_PASSAGE,
+  VAULT_SHELVES,
+  VAULT_SIDE_OPEN,
+} from '../../src/world/vaultLayout';
 import { WAY_DOWN, walker } from './basementWalk';
 import { buildArcade } from './buildArcade';
 import { floorWalk } from './floorWalk';
@@ -63,25 +70,25 @@ describe('the basement (V7)', () => {
   it('every basement room is reachable on foot from the arcade', async () => {
     // Down the stairs and to every room's points with the player's own body.
     const body = await walker(arcade);
-    for (const id of [...ELECTRICAL, 'staff_wing_door', 'staff_wing_west_door']) body.setDoorCollider(arcade.doors.get(id), false);
+    for (const id of [...ELECTRICAL, 'staff_wing_door', 'staff_wing_west_door', 'vault_door']) body.setDoorCollider(arcade.doors.get(id), false);
     const guard = createGuardNavigationGraph();
     const { interactables } = arcade;
     const rooms = AREA_SPECS.filter(({ bounds }) => bounds.some(({ floor }) => floor === -1));
-    expect(rooms.map(({ id }) => id)).toEqual(['electrical_room', 'storage_hall', 'service_corridor']);
+    expect(rooms.map(({ id }) => id)).toEqual(['electrical_room', 'vault_lobby', 'vault', 'storage_hall', 'service_corridor']);
     for (const { id, searchPoints } of rooms) {
       for (const point of searchPoints) {
         body.put({ x: -1, z: 18.5 });
         const start = { x: -1, z: 18.5 };
-        const route = planRoute(guard, start, point, (a, b) => interactables.canWalk(a, b, isGuardOpenableDoor))!;
+        const route = planRoute(guard, start, point, (a, b) => interactables.canWalk(a, b, (door) => isGuardOpenableDoor(door, a)))!;
         expect(route, id).not.toBeNull();
         expect(body.walk(route, 1 / 60), `${id} ${point.x}, ${point.z}`).toBeNull();
         expect(body.physics.getPlayerPosition().y, id).toBeCloseTo(groundY(point), 2);
       }
     }
     body.physics.dispose();
-    // And every open spot of each belongs to one space with the foot of the stairs.
-    const reaches = floorWalk(arcade.world.getStaticFloor(-1)).reachableFrom([bottom]);
-    for (const { minX, maxX, minZ, maxZ } of BASEMENT_OPEN.filter((r) => r.maxX - r.minX > 1 && r.maxZ - r.minZ > 1)) {
+    // And every open spot of each belongs to one space with the foot of the stairs, on either side.
+    const reaches = floorWalk(arcade.world.getStaticFloor(-1)).reachableFrom([bottom, EAST_STAIRS.bottom]);
+    for (const { minX, maxX, minZ, maxZ } of [...BASEMENT_OPEN, VAULT_HALLWAY, VAULT_PASSAGE].filter((r) => r.maxX - r.minX > 1 && r.maxZ - r.minZ > 1)) {
       // In the electrical room, from in front of the panels on its North wall.
       const north = minZ === ELECTRICAL_ROOM_BOUNDS.minZ ? 0.7 : 0.5;
       for (let x = minX + 0.5; x < maxX - 0.4; x += 0.8) for (let z = minZ + north; z < maxZ - 0.4; z += 0.8) expect(reaches({ x, z }), `${x}, ${z}`).toBe(true);
@@ -112,15 +119,14 @@ describe('the basement (V7)', () => {
   });
 
   it('is dug out of solid ground, with a ceiling over all of it, and nothing dug between the two sides', () => {
-    // The leaves of the electrical room's doors, and its panels, are no ground.
-    const leaves = new Set(ELECTRICAL.map((id) => arcade.doors.get(id).collider.id - 1));
+    // The leaves of the electrical room's doors and the vault's, its panels, and the vault's safe and shelves are no ground.
+    const leaves = new Set([...ELECTRICAL, 'vault_door'].map((id) => arcade.doors.get(id).collider.id - 1));
     const ground = arcade.staticBoxes.filter((b, i) => !leaves.has(i) &&
-      ![ELECTRICAL_MAIN_PANEL, ELECTRICAL_CAMERA_PANEL].some((p) => p.x === b.x && Math.abs(p.z - b.z) < 1e-9));
+      ![ELECTRICAL_MAIN_PANEL, ELECTRICAL_CAMERA_PANEL, VAULT_DEED_SAFE, ...VAULT_SHELVES].some((p) => p.x === b.x && Math.abs(p.z - b.z) < 1e-9));
     const solidAt = (x: number, y: number, z: number) =>
       ground.some((b) => Math.abs(b.x - x) <= b.hx && Math.abs(b.y - y) <= b.hy && Math.abs(b.z - z) <= b.hz);
-    const open = [...BASEMENT_OPEN, ...FEET];
-    const { minX, maxX, minZ, maxZ } = BASEMENT_WEST_BOUNDS;
-    for (let x = minX + 0.13; x < maxX; x += 0.7) {
+    const open = [...BASEMENT_OPEN, ...VAULT_SIDE_OPEN, ...FEET];
+    for (const { minX, maxX, minZ, maxZ } of [BASEMENT_WEST_BOUNDS, BASEMENT_EAST_BOUNDS]) for (let x = minX + 0.13; x < maxX; x += 0.7) {
       for (let z = minZ + 0.13; z < maxZ; z += 0.7) {
         if (stairAt({ x, z }) || WELLS.some(({ head }) => inRect({ x, z }, head))) continue;
         const dug = open.some((r) => inRect(below(x, z), r));
@@ -176,7 +182,7 @@ describe('the basement (V7)', () => {
     const graph = createGuardNavigationGraph();
     const world = Object.assign(Object.create(ArcadeWorld.prototype), { navigationGraph: graph }) as ArcadeWorld;
     expect(world.getNavigationGraph()).toEqual(graph.map(({ x, z, floor, neighbors }) => ({ x, z, floor, neighbors })));
-    expect(world.getNavigationGraph().filter((n) => n.floor === -1)).toHaveLength(20);
+    expect(world.getNavigationGraph().filter((n) => n.floor === -1)).toHaveLength(26);
   });
 
   it('every link down here can be walked, and at every turn a sign shows the way out', () => {

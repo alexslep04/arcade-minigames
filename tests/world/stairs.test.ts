@@ -5,8 +5,8 @@ import { AssetRegistry } from '../../src/world/assets';
 import { LIGHT_POOL_SIZE } from '../../src/world/lighting';
 import { BASEMENT_LIGHTS } from '../../src/world/basementLayout';
 import { followAreas } from '../../src/world/doorRegistry';
-import { floorGroup, moveToFloor, stairsGroup } from '../../src/world/floorView';
-import { SOUTH_STAIRS, STAIRS, firstStop, floorAtY, floorOf, floorUnderfoot, groundY, placeOf, stairAt, stairEndAhead, type FloorId, type StairSpec, type XZ } from '../../src/world/floors';
+import { floorGroup, floorsInView, moveToFloor, stairsGroup, viewpoint } from '../../src/world/floorView';
+import { SOUTH_STAIRS, STAIRS, firstStop, flatDistance, floorAtY, floorOf, floorUnderfoot, groundY, placeOf, stairAt, stairEndAhead, stairLine, walkTowards, type FloorId, type Place, type StairSpec, type StairWell, type XZ } from '../../src/world/floors';
 import { InteractableManager } from '../../src/world/interactables';
 import { People } from '../../src/world/people';
 import type { ArcadeWorld } from '../../src/world/scene';
@@ -41,6 +41,13 @@ describe('the South stairs in the built arcade', () => {
     vi.unstubAllGlobals();
   });
 
+  /** One of the stairs' doors all the way open or shut. */
+  const swing = (id: string, open: boolean) => {
+    const { pivot, openAngle, closedAngle } = built.doors.get(id);
+    pivot.rotation.y = open ? openAngle : closedAngle;
+    pivot.updateWorldMatrix(true, true);
+  };
+
   it('nothing solid is in anybody\'s way on a flight, and no collider under its lower half', () => {
     const faults: string[] = [];
     for (const flight of flights) {
@@ -59,13 +66,13 @@ describe('the South stairs in the built arcade', () => {
 
   it("nothing of a stair is an obstacle to the crowd along its walking line", () => {
     for (const stair of STAIRS) {
-      const line = [stair.top, ...stair.via, stair.bottom];
+      const line = stairLine(stair);
       const blocked: string[] = [];
       line.slice(1).forEach((to, i) => {
         const from = line[i];
         for (let k = 0; k <= 100; k++) {
           const p = { x: from.x + (to.x - from.x) * k / 100, z: from.z + (to.z - from.z) * k / 100 };
-          const at = { ...p, floor: floorUnderfoot({ ...p, floor: i + 1 === stair.via.length + 1 ? stair.bottom.floor : stair.top.floor }) };
+          const at = { ...p, floor: floorUnderfoot({ ...p, floor: i + 2 === line.length ? stair.bottom.floor : stair.top.floor }) };
           if (world.getStaticFloor(floorOf(at)).blockedDisc(at.x, at.z, CROWD_BODY_RADIUS_M)) blocked.push(`${at.x.toFixed(2)}, ${at.z.toFixed(2)}, ${floorOf(at)}`);
         }
       });
@@ -168,29 +175,72 @@ describe('the South stairs in the built arcade', () => {
     expect(at(top)).toEqual(middle);
     const { pool } = world.getLighting();
     expect(pool.lights).toHaveLength(LIGHT_POOL_SIZE);
-    // 29 upstairs as ever, 17 in the basement, 2 on each of the stairs.
-    expect([LIGHT_POOL_SIZE, BASEMENT_LIGHTS.length]).toEqual([29, 17]);
-    expect((stairsGroup(scene).userData.lights as { lights: unknown[] }[]).map((stair) => stair.lights.length)).toEqual([2, 2]);
+    // 29 upstairs as ever, 21 in the basement beside the vault's own, 2 on each of the stairs.
+    expect([LIGHT_POOL_SIZE, BASEMENT_LIGHTS.length]).toEqual([29, 21]);
+    expect((stairsGroup(scene).userData.lights as { lights: unknown[] }[]).map((stair) => stair.lights.length)).toEqual([2, 2, 2, 2]);
   });
 
-  it('a power cut on the stairs is dark on both floors and ends in both', () => {
-    feet.set(via[0].x, groundY(via[0]), via[0].z);
+  it('on none of the stairs does the light of a place in view change by more than 3.5% of full light in a 5 cm step, or 8% beyond 40 m', () => {
+    const { pool } = world.getLighting();
+    for (const { well: { doors } } of STAIRS as readonly { well: StairWell }[]) for (const { id } of doors) swing(id, true);
+    const places: THREE.Vector3[] = [];
+    for (const y of [1, -3]) for (let x = -34; x <= 36; x += 5) for (let z = -31; z <= 23; z += 4.5) places.push(new THREE.Vector3(x, y, z));
+    const lightAt = (at: THREE.Vector3) => pool.lights.filter(({ intensity }) => intensity > 0).reduce((sum, { color, intensity, distance, decay, position }) => {
+      const far = position.distanceTo(at);
+      if (far >= distance) return sum;
+      const light = intensity / Math.max(far ** decay, 0.01) * (1 - (far / distance) ** 4) ** 2;
+      return Math.max(color.r, color.g, color.b) * light + sum;
+    }, 0);
+    let full = 0;
+    for (const floor of [0, -1] as const) {
+      pool.show(new Set([floor]));
+      full = Math.max(full, ...places.map(lightAt));
+    }
+    for (const stair of STAIRS) {
+      const [begin, ...line] = stairLine(stair);
+      const at: Place = placeOf(begin);
+      let before: number[] | null = null;
+      for (const to of line) {
+        while (flatDistance(at, to) > 0.05) {
+          walkTowards(at, to, 0.05 / flatDistance(at, to));
+          const p = { x: at.x, y: groundY(at), z: at.z };
+          pool.show(floorsInView(p), viewpoint(p));
+          const now = places.map(lightAt);
+          const eye = new THREE.Vector3(p.x, p.y + 1.65, p.z);
+          before?.forEach((was, i) => {
+            const change = Math.abs(now[i] - was) / full;
+            if (change <= 0.035 || (change <= 0.08 && Math.hypot(places[i].x - at.x, places[i].z - at.z) > 40)) return;
+            expect(built.interactables.hasLineOfSight(eye, places[i]), `${stair.id} at ${eye.toArray()}: ${change} at ${places[i].toArray()}`).toBe(false);
+          });
+          before = now;
+        }
+      }
+    }
+    for (const { well: { doors } } of STAIRS as readonly { well: StairWell }[]) for (const { id } of doors) swing(id, false);
+    feet.set(top.x, 0, top.z);
     world.render();
-    const { allPanels, pool } = world.getLighting();
-    const look = () => pool.lights.map((l) => [l.intensity, l.color.getHex()]);
-    const before = look();
-    world.setPowerOut(true);
-    expect(allPanels.map(({ visible }) => visible)).toEqual([true, true, true]);
-    expect(new Set(pool.lights.filter((l) => l.intensity > 0).map((l) => l.color.getHex())).size).toBe(1);
-    expect(look()).not.toEqual(before);
-    // It ends when he is down.
-    feet.set(bottom.x, -4, bottom.z);
-    world.render();
-    world.setPowerOut(false);
-    expect(allPanels.some(({ visible }) => visible)).toBe(false);
-    feet.set(via[0].x, groundY(via[0]), via[0].z);
-    world.render();
-    expect(look()).toEqual(before);
+  }, 60_000);
+
+  it('a power cut on any of the stairs is dark on both floors and ends in both', () => {
+    for (const { via: [landing], bottom: foot } of STAIRS) {
+      feet.set(landing.x, groundY(landing), landing.z);
+      world.render();
+      const { allPanels, pool } = world.getLighting();
+      const look = () => pool.lights.map((l) => [l.intensity, l.color.getHex()]);
+      const before = look();
+      world.setPowerOut(true);
+      expect(allPanels.map(({ visible }) => visible)).toEqual([true, true, true]);
+      expect(new Set(pool.lights.filter((l) => l.intensity > 0).map((l) => l.color.getHex())).size).toBe(1);
+      expect(look()).not.toEqual(before);
+      // It ends when he is down.
+      feet.set(foot.x, -4, foot.z);
+      world.render();
+      world.setPowerOut(false);
+      expect(allPanels.some(({ visible }) => visible)).toBe(false);
+      feet.set(landing.x, groundY(landing), landing.z);
+      world.render();
+      expect(look()).toEqual(before);
+    }
   });
 
   describe("a guard's figure and capsule", () => {
@@ -359,12 +409,15 @@ describe('who goes where on a stair', () => {
       return { ...(door.wall === 'east' ? { x: across, z: along } : { x: along, z: across }), floor: floorOf(door) };
     };
     const way = (sign: number): XZ => (door.wall === 'east' ? { x: sign * inwards, z: 0 } : { x: 0, z: sign * inwards });
-    return { name: door.id, stair, at, way, reach: door.followM ?? 2.5, ends: floorOf(door) === 0 ? [stair.bottom, stair.top] : [stair.top, stair.bottom] };
+    return { name: door.id, stair, at, way, reach: door.followM ?? 2.5, ends: floorOf(door) === 0 ? [stair.bottom, stair.top] : [stair.top, stair.bottom],
+      exitOnly: 'exitOnly' in door };
   }));
 
-  it.each(doorways)('$name: who goes in by it is on the way to the other end, who comes out to this one', ({ stair, at, way, reach, ends: [far, near] }) => {
+  it.each(doorways)('$name: who goes in by it is on the way to the other end, who comes out to this one', ({ stair, at, way, reach, ends: [far, near], exitOnly }) => {
     const [IN, OUT] = [way(1), way(-1)];
-    for (const off of [reach - 0.1, 1, 0.3, 0]) expect(stairEndAhead(at(off), IN)?.end, `${off} m`).toBe(far);
+    expect(stairEndAhead(at(0), IN)?.end).toBe(far);
+    // Nobody is on the way in by a fire exit before he is in its doorway, following through.
+    for (const off of [reach - 0.1, 1, 0.3]) expect(stairEndAhead(at(off), IN)?.end, `${off} m`).toBe(exitOnly ? undefined : far);
     expect(stairEndAhead(at(0), OUT)?.end).toBe(near);
     // Farther off, past it, out on the floor or along the wall he isn't.
     expect(stairEndAhead(at(reach + 0.1), IN)).toBeNull();

@@ -5,7 +5,6 @@ import { FLOOR_IDS, floorGroup, stairsGroup, type FloorLights, type Point } from
 import { FLOOR_Y, floorOf, type FloorId, type StairSpec } from './floors';
 import { WING_CORRIDOR_MID_Z, WING_ROOMS_MID_Z } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, RESTROOM_ANNEX_HEIGHT } from './stallLayout';
-import { VAULT_LOBBY_BOUNDS, VAULT_ROOM_BOUNDS } from './vaultLayout';
 
 /**
  * How many point lights the scene has, whatever the player sees: as many as the middle floor
@@ -39,12 +38,12 @@ export function keepLit(material: THREE.Material): void {
   material.userData.keepLit = true;
 }
 
-/** The ceiling of the room at a point: the basement's, a restroom annex, a room behind the north wall, the vault or its lobby, or the arcade itself. */
+/** The ceiling of the room at a point: the basement's, a restroom annex, a room behind the north wall, or the arcade itself. */
 export function emergencyCeilingY({ x, z, floor }: { x: number; z: number; floor?: FloorId }): number {
   if (floorOf({ floor }) === -1) return BASEMENT_CEILING_Y;
   const inside = (r: { minX: number; maxX: number; minZ: number; maxZ: number }) =>
     x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
-  if (z < NORTH_WALL_BACK_Z || inside(VAULT_LOBBY_BOUNDS) || inside(VAULT_ROOM_BOUNDS)) return NORTH_ANNEX_HEIGHT;
+  if (z < NORTH_WALL_BACK_Z) return NORTH_ANNEX_HEIGHT;
   return RESTROOM_AREAS.some(inside) ? RESTROOM_ANNEX_HEIGHT : ARCADE_CEILING_Y;
 }
 

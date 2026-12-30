@@ -104,6 +104,9 @@ describe('the lighting controller (V4F)', () => {
           expect(light.color.getHex()).toBe(OUTAGE_HEMISPHERE.sky);
           expect(light.groundColor.getHex()).toBe(OUTAGE_HEMISPHERE.ground);
           expect(light.intensity).toBe(OUTAGE_HEMISPHERE.intensity);
+        } else if (before[i].intensity === 0) {
+          // A spare, for the floor with the most lights and for the stairs (V7).
+          expect(light.intensity).toBe(0);
         } else {
           expect(light).toBeInstanceOf(THREE.PointLight);
           expect(light.color.getHex()).toBe(EMERGENCY_LIGHT_COLOR);
@@ -182,7 +185,9 @@ describe('the lighting controller (V4F)', () => {
 
   it('emergency panels: one over each PointLight plus the corridor and the office, visible only in an outage', () => {
     const { panels } = lighting;
-    const points = lighting.lights.filter((light) => light instanceof THREE.PointLight);
+    const points = lighting.lights.filter((light) => light instanceof THREE.PointLight && light.intensity > 0);
+    // The vault's two lamps are downstairs since V7, and leave two of the 29 spare up here.
+    expect(points).toHaveLength(27);
     expect(panels.count).toBe(points.length + 2);
     expect((panels.geometry as THREE.BoxGeometry).parameters).toMatchObject(
       { width: EMERGENCY_PANEL_SIZE.w, height: EMERGENCY_PANEL_SIZE.h, depth: EMERGENCY_PANEL_SIZE.d });
