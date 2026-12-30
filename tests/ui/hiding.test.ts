@@ -392,3 +392,15 @@ describe('windows and the bell while hiding (V7 B)', () => {
     expect(t.events).toEqual(['lid', `in ${FIRST}`, 'out']);
   });
 });
+
+it.each(['pause', 'inventory'])('keeps a half-finished climb through %s', mode => {
+  const { hiding } = setup();
+  hiding.enter(FIRST);
+  hiding.leave();
+  hiding.step(0.25);
+  hiding.enterMode(mode);
+  hiding.enterMode('hiding');
+  expect(hiding.crateId).toBe(FIRST);
+  hiding.step(0.25);
+  expect(hiding.crateId).toBeNull();
+});

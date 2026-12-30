@@ -17,6 +17,7 @@ import {
   WEST_PASSAGE_SEARCH_POINT,
 } from '../../src/world/basementLayout';
 import {
+  STORAGE_CRATE_PLACES, CORRIDOR_CRATE_PLACES,
   DRINKS_FRIDGE,
   LIFT_FLOOR,
   LIFT_SHAFT,
@@ -42,7 +43,7 @@ import {
   isGuardOpenableDoor,
 } from '../../src/world/scene';
 import {
-  VAULT_DEED_SAFE,
+  VAULT_CRATE_PLACE, VAULT_DEED_SAFE,
   VAULT_HALLWAY,
   VAULT_PASSAGE,
   VAULT_SHELVES,
@@ -62,7 +63,8 @@ const below = (x: number, z: number): XZ => ({ x, z, floor: -1 });
 /** What stands on the storage hall's and the cage's floor, seen from above. */
 const STANDING = [
   ...STORAGE_RACKS, PRIZE_CAGE_WIRE.west, PRIZE_CAGE_WIRE.south,
-  ...[DRINKS_FRIDGE, SOAP_SHELF, STOCKROOM_SHELVES, STOCKROOM_TICKET_CRATE, STOCKROOM_DISGUISE_CRATE, STOCKROOM_BOXES]
+  VAULT_CRATE_PLACE,
+  ...[...STORAGE_CRATE_PLACES, ...CORRIDOR_CRATE_PLACES, DRINKS_FRIDGE, SOAP_SHELF, STOCKROOM_SHELVES, STOCKROOM_TICKET_CRATE, STOCKROOM_DISGUISE_CRATE, STOCKROOM_BOXES]
     .map(({ x, z, w, d }) => ({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 })),
   // The goods lift's front wall, which stands out into the hall.
   { ...LIFT_SHAFT, minZ: LIFT_FLOOR.maxZ, maxZ: LIFT_SHAFT.minZ },

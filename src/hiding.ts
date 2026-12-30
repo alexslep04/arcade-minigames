@@ -54,6 +54,7 @@ export interface HidingDeps {
     /** He has got out before the eyes of the one who was opening it. */
     sawHimLeave(id: HideCrateId): void;
   };
+  distance?(crate: XZ, from: XZ): number;
   escorted(): boolean;
   hunt(): Hunt;
   /** The usual catch by that guard. He is out of the crate by then. */
@@ -129,6 +130,7 @@ export class HidingController {
     }
     const { player, guards, sound, looks } = this.deps;
     const seenAt = player.place();
+    guards.watchCrate(crate.id, seenAt);
     this.inside = { crate, leaving: null };
     this.gaits.clear();
     sound.playCrateLid();
@@ -136,7 +138,6 @@ export class HidingController {
     looks.showInside(crate.id);
     player.putIn(crate);
     player.turn(lookAhead(crate));
-    guards.watchCrate(crate.id, seenAt);
     return true;
   }
 
@@ -180,7 +181,7 @@ export class HidingController {
   knock(id: HideCrateId): void {
     const crate = this.find(id);
     if (!this.inside || !crate) return;
-    const loudness = loudnessAt(this.inside.crate, crate);
+    const loudness = loudnessAt(this.inside.crate, crate, this.deps.distance);
     if (loudness > 0) this.deps.sound.playKnock(loudness);
   }
 
@@ -223,7 +224,7 @@ export class HidingController {
       gait.at = at;
       if (gait.walked < STEP_LENGTH_M) continue;
       gait.walked %= STEP_LENGTH_M;
-      const loudness = loudnessAt(crate, at);
+      const loudness = loudnessAt(crate, at, this.deps.distance);
       if (loudness > 0) this.deps.sound.playFootstep(loudness);
     }
   }

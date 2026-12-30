@@ -194,11 +194,11 @@ describe('the two ways to and from the vault (V7), in the built arcade', () => {
     }
   });
 
-  it('the crate\'s place in the hallway is free: out of every walk and with room to stand beside it', () => {
+  it('the crate\'s place in the hallway is solid: out of every walk and with room to stand beside it', () => {
     const { minX, maxX, minZ, maxZ, height, stands } = VAULT_CRATE_PLACE;
     expect([maxX - minX, maxZ - minZ, height].map((m) => Number(m.toFixed(3)))).toEqual([1, 1.3, 1.2]);
     const floor = arcade.world.getStaticFloor(-1);
-    for (let x = minX + 0.06; x < maxX; x += 0.1) for (let z = minZ + 0.06; z < maxZ; z += 0.1) expect(floor.blockedDisc(x, z, 0.02), `${x}, ${z}`).toBe(false);
+    for (let x = minX + 0.06; x < maxX; x += 0.1) for (let z = minZ + 0.06; z < maxZ; z += 0.1) expect(floor.blockedDisc(x, z, 0.02), `${x}, ${z}`).toBe(true);
     const nearest = (p: XZ) => Math.hypot(p.x - Math.min(maxX, Math.max(minX, p.x)), p.z - Math.min(maxZ, Math.max(minZ, p.z)));
     expect(stands).toHaveLength(2);
     for (const stand of stands) {

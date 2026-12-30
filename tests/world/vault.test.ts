@@ -28,7 +28,7 @@ import { buildVault } from '../../src/world/vault';
 import {
   VAULT_DEED_SAFE,
   VAULT_DOOR,
-  VAULT_HALLWAY,
+  VAULT_HALLWAY, VAULT_CRATE_PLACE,
   VAULT_KEYPAD,
   VAULT_LOBBY_DOORWAY,
   VAULT_LOBBY_FRONT,
@@ -512,8 +512,8 @@ describe('the vault and the hallway before it (V5C, downstairs since V7)', () =>
     farthest = VAULT_HALLWAY.maxX;
     physics.setPlayerPosition(28.8, GROUND, 6.5);
     expect(run(-Math.PI / 2, 2).x).toBeGreaterThan(30.5);
-    // Along the wall into each corner.
-    expect(run(Math.PI, 3).z).toBeGreaterThan(VAULT_HALLWAY.maxZ - 0.5);
+    // The crate now occupies the far corner.
+    expect(run(Math.PI, 3).z).toBeCloseTo(VAULT_CRATE_PLACE.minZ - 0.4, 1);
     expect(run(Math.PI / 2, 0.3).x).toBeLessThan(30.5);
     expect(run(0, 3).z).toBeLessThan(VAULT_HALLWAY.minZ + 0.5);
     // On into the vault, to both ends of it, and back out.

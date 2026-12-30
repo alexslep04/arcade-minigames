@@ -165,6 +165,7 @@ describe('the two jobs from storage, on foot (V7)', () => {
     job.hands.interact(shelf.id);
     expect(job.held).not.toBeNull();
     const carrying = doorsOf(job.state);
+    for (const [id, hit] of empty) expect(hit, id).not.toBeNull();
     expect(carrying).toEqual(empty);
     for (const id of [PRIZE_CAGE_DOOR.id, 'west_stairs_door', 'south_stairs_door', 'staff_wing_west_door']) {
       expect(carrying.get(id)?.actionable, id).toBe(true);

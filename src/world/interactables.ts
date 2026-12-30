@@ -89,6 +89,12 @@ export type TrashBinId = `trash_bin_${number}`;
 export type SoapDispenserId = `soap_dispenser_${number}`;
 export type ToiletId = `toilet_${number}`;
 /** A hiding spot, by its index in `SCAVENGE_SPOTS`. */
+import type { HideCrateId } from './hideCrates';
+
+export function isHideCrateId(id: string): id is HideCrateId {
+  return /^hide_crate_[0-9]+$/.test(id);
+}
+
 export type ScavengeSpotId = `scavenge_${number}`;
 
 /** What the player can do something at in the staff wing, and the security room's evidence locker. */
@@ -155,6 +161,7 @@ export type InteractableId =
   | 'job_board'
   | SpillId
   | GlassId
+  | HideCrateId
   | ScavengeSpotId
   | TrashBinId
   | SoapDispenserId
@@ -219,6 +226,7 @@ export interface InteractableContext {
   /** V4E: without it the wing's props show nothing. */
   wing?: WingContext;
   /** V7: what the goods lift's buttons and the vent's grilles offer; null, or without it, nothing. */
+  cratePrompt?: (id: HideCrateId) => { prompt: string; actionable: boolean };
   crossingPrompt?: (id: LiftButtonId | VentId) => { prompt: string; actionable: boolean } | null;
 }
 
@@ -993,6 +1001,11 @@ export class InteractableManager {
     if ((supply || id === 'garbage_disposal' || isSpillId(id) || isGlassId(id) || isScavengeSpotId(id) ||
       isTrashBinId(id) || isSoapDispenserId(id) || isToiletId(id)) && state.phase !== 'shift') {
       return { id, prompt: '', actionable: false };
+    }
+
+    if (isHideCrateId(id)) {
+      const offer = state.phase === 'shift' ? context?.cratePrompt?.(id) : null;
+      return { id, prompt: offer?.prompt ?? '', actionable: offer?.actionable ?? false };
     }
 
     if (isLiftButtonId(id) || isVentId(id)) {

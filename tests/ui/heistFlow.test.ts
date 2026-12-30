@@ -345,3 +345,11 @@ describe('walking out with the deed', () => {
     expect(jukeboxTuneVolume('walking', near, new Set())).toBe(1);
   });
 });
+
+it('hiding resets the ten seconds between calls about the deed', () => {
+  const alert = new DeedAlert();
+  expect(alert.step(9, true)).toBe(false);
+  expect(alert.step(20, true, true)).toBe(false);
+  expect(alert.step(9, true)).toBe(false);
+  expect(alert.step(1, true)).toBe(true);
+});

@@ -502,7 +502,7 @@ describe('workers in the arcade (V4D)', () => {
     // Every mode main.ts has: one it gains or loses fails to compile here.
     const live: Record<Mode, boolean> = {
       title: false, pause: false, guidebook: false,
-      walking: true, sitting: true, crawling: true, minigame: true, blackjack: true, roulette: true, baccarat: true, high_low_dice: true, slots: true,
+      walking: true, sitting: true, hiding: true, crawling: true, minigame: true, blackjack: true, roulette: true, baccarat: true, high_low_dice: true, slots: true,
       money_wheel: true, casino_war: true, plinko: true, three_card_monte: true, scratch_off: true,
       shop: true, bar: true, loan_shark: true, claw_machine: true, pickpocket: true, wardrobe: true, shakedown: true,
       inventory: true, locker: true, job_board: true, cabinet_panel: true, fence: true, wiring: true, safe: true, vault_keypad: true, report: true, ending: true,

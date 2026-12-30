@@ -136,15 +136,15 @@ const cratePlace = (x: number, z: number, side = 1.07): ReservedPlace =>
   ({ x, z, w: 1.3, d: 1, stand: [at(x - side, z), at(x + side, z)] });
 /** V7 task 10, the hiding crates: five in the hall, two in the corridor. */
 export const STORAGE_CRATE_PLACES: readonly ReservedPlace[] = [
-  cratePlace(-19.1, NORTH_Z + 0.5), cratePlace(-14.2, NORTH_Z + 0.5),
-  cratePlace(-16.6, LIFT_WALL_Z - 0.5), cratePlace(-10.8, SOUTH_Z - 0.5), cratePlace(-5.2, SOUTH_Z - 0.5),
+  cratePlace(-19.1, NORTH_Z + 0.6), cratePlace(-14.2, NORTH_Z + 0.6),
+  cratePlace(-16.6, LIFT_WALL_Z - 0.6), cratePlace(-10.8, SOUTH_Z - 0.6), cratePlace(-5.2, SOUTH_Z - 0.6),
 ];
-export const CORRIDOR_CRATE_PLACES: readonly ReservedPlace[] = [cratePlace(-15.5, 2.6), cratePlace(-15.5, 28.2)];
+export const CORRIDOR_CRATE_PLACES: readonly ReservedPlace[] = [cratePlace(-15.5, 2.7), cratePlace(-15.5, 28.1)];
 /**
  * V7 task 11: where the crate on its trolley stands, beside the lift. Its way there is no straight run:
  * it comes out to z 22.4 or less first, clear of the lift's front, which stands out into the hall.
  */
-export const TROLLEY_PLACE: ReservedPlace = cratePlace(-23.6, LIFT_WALL_Z - 0.5);
+export const TROLLEY_PLACE: ReservedPlace = cratePlace(-23.6, LIFT_WALL_Z - 0.6);
 /**
  * V7 A3: the goods lift, behind the Token Tap's South wall between two of its booths. The wall its
  * doors are in stands in the ground upstairs, and out into this hall below: the car starts at the

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GUARD_SIGHT_M } from '../sim/config';
 import type { AssetRegistry } from './assets';
 import { isWestSide } from './basementLayout';
+import { CrateOpening, WEST_CRATES, crateForRound, cratesToSearch, guardToOpen, type HideCrate, type HideCrateId } from './hideCrates';
 import { BASEMENT_START, ROUND_LOOK_SECONDS, ROUND_STUCK_SECONDS, roundPoints, type BasementRound } from './basementRound';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import {
@@ -154,6 +155,9 @@ export interface GuardDoorControl {
   keepsOut?(point: WaypointXZ): boolean;
   /** V7: the player is where nobody sees or touches him, in the vent or in a crate, wherever his place is said to be. */
   playerHidden?(): boolean;
+  crates?(): readonly HideCrate[];
+  knock?(id: HideCrateId): void;
+  openLid?(id: HideCrateId, guard: string): void;
 }
 
 /** V7: a guard, for whoever decides who goes where after the player. */
@@ -196,6 +200,8 @@ interface Guard extends WaypointXZ {
   /** The floor his patrol is on. */
   home: FloorId;
   /** The basement's guard: the round he is on, kept through a chase. Null for the others. */
+  check?: { id: HideCrateId; rest: HideCrate[]; opening?: CrateOpening };
+  roundCheck?: { at: number; crate: HideCrate };
   round: BasementRound | null;
   /** Investigating: he waits at this stair's head for the player to come up it, facing `yaw`. */
   stairPost: { stair: StairSpec; at: WaypointXZ; yaw: number } | null;
@@ -765,6 +771,7 @@ export class SecurityGuardManager {
 
   /** Back to the guard's own duty: patrol, or following the player for the tail. */
   private resumePatrol(g: Guard): void {
+    g.check = undefined;
     g.mode = g.id === this.tailId ? 'tailing' : 'patrolling';
     g.closing = false;
     g.lastKnownPlayerPos = null;
@@ -943,6 +950,7 @@ export class SecurityGuardManager {
    * his own eyes, and saw too little to know their way.
    */
   private investigate(g: Guard, at: WaypointXZ, towards: XZ | null, glimpsed = false): void {
+    g.check = undefined;
     const off = towards && stairEndAhead(at, towards);
     const [seen, heading] = off ? [off.end, off.heading] : [at, towards];
     g.mode = 'investigating';
@@ -1566,7 +1574,11 @@ export class SecurityGuardManager {
    * or a call only breaks into a round: he comes back to the point he was going to.
    */
   private beginRound(g: Guard, number: number): void {
-    g.round = { number, points: roundPoints(number, this.basementRng), at: 0, look: 0, stuck: 0 };
+    const points = roundPoints(number, this.basementRng);
+    g.round = { number, points, at: 0, look: 0, stuck: 0 };
+    const crate = this.doors?.crates && crateForRound(WEST_CRATES, this.basementRng);
+    g.roundCheck = crate ? { crate, at: points.reduce((best, p, i) =>
+      flatDistance(p, crate) < flatDistance(points[best], crate) ? i : best, 0) } : undefined;
   }
 
   private nextOfRound(g: Guard, round: BasementRound): void {
@@ -1582,6 +1594,11 @@ export class SecurityGuardManager {
   private stepRound(g: Guard, round: BasementRound, dt: number): boolean {
     const point = round.points[round.at];
     if (!isAt(g, point)) return false;
+    if (g.roundCheck?.at === round.at) {
+      const { crate } = g.roundCheck;
+      g.roundCheck = undefined;
+      if (!this.escortId && this.checkNext(g, [crate])) return true;
+    }
     if (point.yaw !== undefined && round.look < ROUND_LOOK_SECONDS - 1e-9) {
       if (turnTo(g, point.yaw, dt)) round.look += dt;
       return true;
@@ -1722,6 +1739,7 @@ export class SecurityGuardManager {
         if (g.mode !== 'pursuing') {
           g.path = [];
           g.retry = 0;
+          g.check = undefined;
           g.mode = 'pursuing';
           g.areaSearch = null;
           g.missedArea = null;
@@ -1743,6 +1761,10 @@ export class SecurityGuardManager {
         const heading = told ? told.heading : headingFromTrail(g.trail);
         this.investigate(g, seen, heading, !told && !heading);
         g.lostSight = !told && closingIn;
+        if (!told && this.doors?.crates) {
+          this.checkNext(g, cratesToSearch(seen, this.doors.crates(), g.home === -1 ? this.basementRng : this.rng,
+            (from, crate) => this.crateDistance(crate, from)));
+        }
       }
       // Noticed within reach, the player is caught there and then: his first step could lose them behind a door's leaf.
       if (!wasPursuing && g.mode === 'pursuing' && !this.catchesHeld() && this.hasCaught(g, player, false)) {
@@ -1765,6 +1787,10 @@ export class SecurityGuardManager {
       } else if (g.mode === 'tailing') {
         const { x, z } = this.walkTarget(g) ?? tailed;
         g.yaw = Math.atan2(x - g.x, z - g.z);
+      }
+      if (g.check) {
+        this.stepCrate(g, dt);
+        if (this.caught) return;
       }
       if (g.areaSearch) this.stepAreaSearch(g, g.areaSearch, dt);
       g.moving = Math.hypot(g.x - fromX, g.z - fromZ) > 1e-6;
@@ -1792,6 +1818,71 @@ export class SecurityGuardManager {
       }
     }
     if (!escorting) this.stepStairPost(dt);
+  }
+
+  /** Walk to the accessible side, never to the solid centre of the box. */
+  crateDistance(crate: XZ, from: XZ): number {
+    if (flatDistance(crate, from) > 10) return Infinity;
+    if (crate === from) return 0;
+    const ends = (p: XZ) => 'stand' in p ? (p as HideCrate).stand : [p];
+    return Math.min(...ends(from).flatMap(a => ends(crate).map(b => this.pathDistance(a, b))));
+  }
+
+  isOpening(id: HideCrateId): boolean {
+    return this.guards.some(g => g.check?.opening?.crateId === id);
+  }
+
+  watchCrate(id: HideCrateId, seenAt: XZ): void {
+    const crate = this.doors?.crates?.().find(c => c.id === id);
+    if (!crate) return;
+    const eye = playerEye(new THREE.Vector3(seenAt.x, eyeLevelAt(seenAt), seenAt.z));
+    for (const g of this.guards) if (this.sees(g, eye, this.sightRange)) g.seenAt = this.clock;
+    const who = guardToOpen(this.near(), crate);
+    const g = this.guards.find(g => g.id === who);
+    if (g) this.checkNext(g, [crate]);
+  }
+
+  private checkNext(g: Guard, crates: HideCrate[]): boolean {
+    while (crates.length) {
+      const crate = crates.shift()!;
+      if (this.guards.some(other => other !== g && other.check?.id === crate.id)) continue;
+      const at = [...crate.stand].sort((a, b) => flatDistance(g, a) - flatDistance(g, b))
+        .find(p => this.canReach(g, p));
+      if (!at || !this.send(g.id, { ...at, yaw: Math.atan2(crate.x - at.x, crate.z - at.z) }, 4)) continue;
+      g.check = { id: crate.id, rest: crates };
+      return true;
+    }
+    return false;
+  }
+
+  private stepCrate(g: Guard, dt: number): void {
+    const check = g.check!;
+    const { id, rest } = check;
+    if (this.doors?.crates?.().some(c => c.id === id)) {
+      if (!g.lastKnownPlayerPos || !isAt(g, g.lastKnownPlayerPos)) return;
+      const event = (check.opening ??= new CrateOpening(id, g.id)).step(dt);
+      if (event === 'knock') this.doors.knock?.(id);
+      if (event !== 'lid') return;
+      this.doors.openLid?.(id, g.id);
+      if (this.caught || g.check !== check) return;
+    }
+    if (!this.checkNext(g, rest)) this.resumePatrol(g);
+  }
+
+  sawHimLeave(id: HideCrateId, player: XZ): void {
+    for (const g of this.guards) if (g.check?.opening?.crateId === id) {
+      g.yaw = Math.atan2(player.x - g.x, player.z - g.z);
+      g.seenAt = this.clock;
+      this.resumePatrol(g);
+      if (this.wasWanted) this.investigate(g, player, null);
+    }
+  }
+
+  foundInCrate(id: string, player: XZ): void {
+    const g = this.guards.find(guard => guard.id === id);
+    if (!g) return;
+    if (this.catchesHeld()) this.investigate(g, player, null);
+    else this.catchPlayer(g);
   }
 
   private catchPlayer(g: Guard): void {

@@ -150,6 +150,8 @@ import {
 import { buildVendingMachines, type VendingMachines } from './vendingMachines';
 import type { SeatAnchor } from './seatedTable';
 import { LIFT_DOOR, liftDoor, type GoodsLift, type LiftButtonId } from './goodsLift';
+import { HIDE_CRATES, HIDE_CRATE_SIZE, slitEye, type HideCrate, type Look } from './hideCrates';
+import { HideCrates3d } from './hideCrates3d';
 import { GoodsLift3d, VentGrilles3d } from './goodsLift3d';
 import { LIFT, VENT_ENDS, isInLiftCar } from './storageLayout';
 import { BAR_BOOTHS, SEAT_FURNITURE, SOUTH_BOOTHS, WAITING_BENCHES, type PlayerSeat } from './playerSeats';
@@ -1168,6 +1170,7 @@ interface PopulateResult {
   /** V3C2 §3.2: the cameras over the public areas, V4F's in the electrical room and V5C's in the staff hallway. */
   securityCameras: SecurityCameras;
   /** V7 A3: the goods lift, and the vent's grilles. */
+  hideCrates: HideCrates3d;
   goodsLift: GoodsLift3d;
   ventGrilles: VentGrilles3d;
 }
@@ -1223,6 +1226,8 @@ export class ArcadeWorld {
   private readonly toolSpots: ToolSpotItems;
   private readonly securityMonitors: THREE.Mesh[];
   private readonly securityCameras: SecurityCameras;
+  readonly hideCrates: HideCrates3d;
+  private hiding = false;
   private readonly goodsLift: GoodsLift3d;
   private readonly ventGrilles: VentGrilles3d;
   /** The camera feeds on the monitor screens. */
@@ -1321,6 +1326,7 @@ export class ArcadeWorld {
     this.toolSpots = populated.toolSpots;
     this.securityMonitors = populated.securityMonitors;
     this.securityCameras = populated.securityCameras;
+    this.hideCrates = populated.hideCrates;
     this.goodsLift = populated.goodsLift;
     this.ventGrilles = populated.ventGrilles;
     this.staffWing = populated.staffWing;
@@ -3552,6 +3558,14 @@ export class ArcadeWorld {
     }
     for (const door of buildElectricalRoom(scene, physics, interactables).doors) registerHingedDoor(doors, door);
     for (const door of buildStorage(scene, physics, interactables).doors) registerHingedDoor(doors, door);
+    const hideCrates = new HideCrates3d(scene, HIDE_CRATES);
+    for (const { id, x, z, floor, yaw } of HIDE_CRATES) {
+      const { w, h, d } = HIDE_CRATE_SIZE;
+      const side = Math.abs(Math.sin(yaw)) > 0.5;
+      physics.addStaticBox(x, FLOOR_Y[floor] + h / 2, z, (side ? d : w) / 2, h / 2, (side ? w : d) / 2);
+      interactables.register(id, hideCrates.group(id)!);
+      interactables.registerOccluder(hideCrates.solid(id)!);
+    }
     const goodsLift = new GoodsLift3d(scene, physics, interactables, LIFT);
     for (const id of ['lift_call_middle', 'lift_call_basement', 'lift_down', 'lift_up'] satisfies LiftButtonId[]) {
       interactables.register(id, goodsLift.button(id));
@@ -3622,7 +3636,7 @@ export class ArcadeWorld {
       toolSpots,
       securityMonitors: securityRoom.monitorScreens,
       securityCameras,
-      goodsLift,
+      hideCrates, goodsLift,
       ventGrilles,
     };
   }
@@ -3876,6 +3890,7 @@ export class ArcadeWorld {
   }
 
   setPlayerPose(position: THREE.Vector3, yaw: number, pitch = 0): void {
+    this.hiding = false;
     this.sitting = null;
     this.physics.setPlayerPosition(position.x, position.y, position.z);
     this.forgetPlayerMove();
@@ -3892,6 +3907,23 @@ export class ArcadeWorld {
       );
       this.applyCameraOrientation();
     }
+  }
+
+  putInCrate(crate: HideCrate): void {
+    this.hiding = true;
+    this.physics.setPlayerPosition(crate.x, FLOOR_Y[crate.floor], crate.z);
+    this.forgetPlayerMove();
+    this.verticalVelocity = 0;
+    const eye = slitEye(crate);
+    this.camera.position.set(eye.x, eye.y, eye.z);
+  }
+
+  look(): Look { return { yaw: this.yaw, pitch: this.pitch }; }
+
+  turn({ yaw, pitch }: Look): void {
+    this.yaw = yaw;
+    this.pitch = pitch;
+    this.applyCameraOrientation();
   }
 
   /** V6: into a seat, his view gliding down to it and round to the way it faces. He can still look about. */
@@ -4459,6 +4491,7 @@ export class ArcadeWorld {
   }
 
   resetPlayerPosition(): void {
+    this.hiding = false;
     this.sitting = null;
     this.physics.setPlayerPosition(SPAWN_POS.x, SPAWN_POS.y, SPAWN_POS.z);
     this.forgetPlayerMove();
@@ -4490,8 +4523,9 @@ export class ArcadeWorld {
     if (!options?.paused) {
       this.playerHeadingAge += clampedDt;
       if (this.playerHeadingAge >= PLAYER_HEADING_SECONDS - 1e-9) this.playerHeading = null;
+      this.hideCrates?.update(clampedDt);
       if (this.sitting) this.stepGlide(clampedDt);
-      if (this.inputEnabled && !this.cameraOverride && !this.sitting) {
+      if (this.inputEnabled && !this.cameraOverride && !this.sitting && !this.hiding) {
         this.updateMovement(clampedDt, options?.espressoActive, options?.stamina);
       } else {
         stepSprintStamina(
@@ -4524,7 +4558,7 @@ export class ArcadeWorld {
     updateLiveScreenTextures();
     this.quotaBoard.update(state);
 
-    if (this.cameraOverride || this.sitting) {
+    if (this.cameraOverride || this.sitting || this.hiding) {
       return null;
     }
 
@@ -4579,6 +4613,7 @@ export class ArcadeWorld {
     // Before the scene sweep: the feeds hand the screens back their own materials.
     this.securityFeeds.dispose();
     this.securityCameras.dispose();
+    this.hideCrates.dispose();
     this.goodsLift.dispose();
     this.ventGrilles.dispose();
     this.lighting.dispose();
@@ -4632,7 +4667,6 @@ export class ArcadeWorld {
     if (!isHorizontalMoving && this.grounded && this.verticalVelocity === 0) {
       return;
     }
-    // On furniture the fall below never stops pressing down, harder and harder.
     if (this.movementHeld && this.heldLanded) return;
 
     let dx = 0;
@@ -4678,6 +4712,8 @@ export class ArcadeWorld {
     if (this.physics.hitCeiling()) this.verticalVelocity = 0;
 
     if (this.verticalVelocity < 0 && this.physics.isOnGround()) this.verticalVelocity = 0;
+    // Keep probing beneath furniture and moving bodies, without accumulating a fall while at rest.
+    else if (this.verticalVelocity < -1 && this.physics.isGrounded() && previous.y - nextPos.y < 1e-4) this.verticalVelocity = -1;
     this.grounded = this.physics.isGrounded() && this.verticalVelocity <= 0;
     // Grounded comes a few centimetres early.
     this.heldLanded = this.grounded && previous.y - nextPos.y < 1e-4;

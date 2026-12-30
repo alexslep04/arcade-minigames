@@ -11,6 +11,9 @@ import {
  * rapier). Random draws come through `rng`, as many each time whatever comes of them.
  */
 
+import { STORAGE_CRATE_PLACES, CORRIDOR_CRATE_PLACES } from './storageLayout';
+import { VAULT_CRATE_PLACE } from './vaultLayout';
+
 export type HideCrateId = `hide_crate_${number}`;
 
 export interface HideCrate {
@@ -26,6 +29,18 @@ export interface HideCrate {
 
 /** `w` along the side with the slit, `h` without the lid. The lid opens up and back: leave 0.1 m behind it. */
 export const HIDE_CRATE_SIZE = { w: 1.3, h: 1.2, d: 1 } as const;
+const vault = VAULT_CRATE_PLACE;
+export const WEST_CRATES: readonly HideCrate[] = [...STORAGE_CRATE_PLACES, ...CORRIDOR_CRATE_PLACES]
+  .map(({ x, z, stand }, i) => {
+    const yaw = i < 2 || i === 5 ? 0 : Math.PI;
+    return { id: `hide_crate_${i + 1}`, x, z, floor: -1, yaw, stand };
+  });
+
+export const HIDE_CRATES: readonly HideCrate[] = [...WEST_CRATES, {
+  id: 'hide_crate_8', x: vault.minX + 0.5, z: vault.minZ + 0.65, floor: -1,
+  yaw: -Math.PI / 2, stand: vault.stands,
+}];
+
 /** His eye inside: just over the edge of the box, and this far before its middle. */
 const EYE = { y: HIDE_CRATE_SIZE.h + 0.05, ahead: 0.2 } as const;
 
@@ -60,9 +75,9 @@ export function crateForRound(crates: readonly HideCrate[], rng: () => number): 
  * The crates a guard opens who lost the player at `lostAt`, in turn: the nearest first, going on
  * past the ones he skips. One draw for each of `crates`, near or not.
  */
-export function cratesToSearch(lostAt: XZ, crates: readonly HideCrate[], rng: () => number): HideCrate[] {
+export function cratesToSearch(lostAt: XZ, crates: readonly HideCrate[], rng: () => number, distance: (a: XZ, b: XZ) => number = distanceOnFloor): HideCrate[] {
   return crates
-    .map((crate) => ({ crate, away: distanceOnFloor(lostAt, crate), skipped: rng() < CRATE_SKIP_CHANCE }))
+    .map((crate) => ({ crate, away: distance(lostAt, crate), skipped: rng() < CRATE_SKIP_CHANCE }))
     .filter(({ away, skipped }) => away <= CRATE_SEARCH_RADIUS_M + EPS && !skipped)
     .sort((a, b) => a.away - b.away)
     .slice(0, CRATE_SEARCH_MAX)
@@ -121,8 +136,8 @@ export function foundOutcome({ wanted, alarm, deed }: Hunt): FoundOutcome {
 }
 
 /** How loud, in [0, 1], something at `from` is to the player in the crate. */
-export function loudnessAt(crate: HideCrate, from: XZ): number {
-  return Math.max(0, 1 - distanceOnFloor(crate, from) / FOOTSTEP_RANGE_M);
+export function loudnessAt(crate: HideCrate, from: XZ, distance: (a: XZ, b: XZ) => number = distanceOnFloor): number {
+  return Math.max(0, 1 - distance(crate, from) / FOOTSTEP_RANGE_M);
 }
 
 /** Which way the camera looks: at yaw 0 along -Z. */

@@ -81,7 +81,7 @@ import { soldOutMachines } from './sim/vending';
 import { disguiseCarryRefusal, DISGUISES, wearableDisguises } from './sim/wardrobe';
 import { createCabinetStatusSelector } from './world/cabinetStatus';
 import { pocketAreaAt } from './world/areas';
-import { distanceOnFloor, firstStop, placeOf, placeOfEye, placeOfFeet } from './world/floors';
+import { distanceOnFloor, groundY, firstStop, placeOf, placeOfEye, placeOfFeet } from './world/floors';
 import type {
   Action,
   BaccaratBetTarget,
@@ -246,6 +246,7 @@ import {
   isOutOfOrderId,
   isRouletteBetId,
   isRouletteSeatId,
+  isHideCrateId,
   isScavengeSpotId,
   darkMachinePrompt,
   isElectricalPanelId,
@@ -297,6 +298,8 @@ import { LOCKED_ROOM_ALARM_TOASTS, LockedRoomWatch } from './lockedRoomWatch';
 import { HALL_CAMERA_ID } from './world/securityCameras';
 import { SECURITY_DESK_SEAT } from './world/securityRoom';
 import { playerSeat } from './world/playerSeats';
+import { HidingController, HIDE_PROMPT, CLIMB_OUT_PROMPT } from './hiding';
+import { HIDE_CRATES } from './world/hideCrates';
 import { SEAT_WANTED_TOAST, STAND_UP_PROMPT, SeatingController, seatedKey } from './world/seating';
 
 type LoungeMode = 'money_wheel' | 'casino_war' | 'plinko' | 'three_card_monte' | 'scratch_off';
@@ -306,6 +309,7 @@ type AppMode =
   | 'title'
   | 'walking'
   /** V6: in a seat of the building's own, free to look round. */
+  | 'hiding'
   | 'sitting'
   /** V7: in the vent, under a dark screen: the guards go on, and he comes out by himself. */
   | 'crawling'
@@ -341,7 +345,7 @@ type StealthMode =
   | 'wiring';
 
 /** Modes the guards keep moving in: a catch closes the overlay ones first. */
-export const GUARD_LIVE_MODES: ReadonlySet<AppMode> = new Set<AppMode>(['walking', 'sitting', 'crawling', 'cabinet_panel', 'fence', 'safe', 'vault_keypad']);
+export const GUARD_LIVE_MODES: ReadonlySet<AppMode> = new Set<AppMode>(['walking', 'sitting', 'hiding', 'crawling', 'cabinet_panel', 'fence', 'safe', 'vault_keypad']);
 
 /**
  * Whether time stands still: the shift clock, the board, the guards, the workers and every timed effect.
@@ -1107,10 +1111,40 @@ async function bootstrap(): Promise<void> {
     sound,
   });
 
+  const hiding = new HidingController({
+    crates: () => HIDE_CRATES,
+    player: {
+      place: () => world!.getPlayerPlace(),
+      putIn: crate => world!.putInCrate(crate),
+      putOut: at => world!.standPlayer({ ...at, y: groundY(at) }),
+      look: () => world!.look(),
+      turn: look => world!.turn(look),
+    },
+    floor: crossings.floor,
+    distance: (crate, from) => guards?.crateDistance(crate, from) ?? Infinity,
+    guards: {
+      bodies: () => guards?.getBodies(true) ?? [],
+      isOpening: id => guards?.isOpening(id) ?? false,
+      watchCrate: (id, at) => guards?.watchCrate(id, at),
+      sawHimLeave: id => guards?.sawHimLeave(id, world!.getPlayerPlace()),
+    },
+    escorted: () => escort !== null,
+    hunt: () => ({ wanted: isOutfitWanted(), alarm: alarmActive(), deed: carriesDeed(state) }),
+    catchPlayer: id => guards?.foundInCrate(id, world!.getPlayerPlace()),
+    onOut: () => { if (mode === 'hiding') setMode('walking'); },
+    toast: (message, duration) => hud.showToast(message, duration),
+    sound,
+    looks: {
+      openLid: id => world!.hideCrates.openLid(id),
+      showInside: id => world!.hideCrates.showInside(id),
+    },
+  });
+
   /** V7: he is where nobody sees him or bumps into him, whoever asks: guards, cameras, customers and workers. */
-  const playerHidden = (): boolean => crossings.vent.playerHidden();
+  const playerHidden = (): boolean => crossings.vent.playerHidden() || hiding.playerHidden();
 
   const setMode = (nextMode: AppMode): void => {
+    hiding.enterMode(nextMode);
     seating.enterMode(nextMode);
     crossings.vent.enterMode(nextMode);
     mode = nextMode;
@@ -1120,11 +1154,11 @@ async function bootstrap(): Promise<void> {
       staffWingActions.cancel();
       sabotageActions.cancel();
     }
-    world?.setInputEnabled(mode === 'walking' || mode === 'sitting');
+    world?.setInputEnabled(mode === 'walking' || mode === 'sitting' || mode === 'hiding');
   };
 
   /** Walking, or sitting with the view his own: no window is open. */
-  const onHisOwn = (): boolean => mode === 'walking' || mode === 'sitting';
+  const onHisOwn = (): boolean => mode === 'walking' || mode === 'sitting' || mode === 'hiding';
   /** The pointer is the game's: letting go of it is Pause. */
   const holdsPointer = (): boolean => onHisOwn() || mode === 'crawling';
 
@@ -1310,7 +1344,7 @@ async function bootstrap(): Promise<void> {
     if (mode !== 'pause') return;
     sound.playUiClick();
     pauseMenu.close();
-    setMode(crossings.vent.crawling ? 'crawling' : seating.seat ? 'sitting' : 'walking');
+    setMode(crossings.vent.crawling ? 'crawling' : hiding.crateId ? 'hiding' : seating.seat ? 'sitting' : 'walking');
     world?.requestPointerLock();
   };
 
@@ -1350,7 +1384,7 @@ async function bootstrap(): Promise<void> {
       overlay?.unmount();
       resolve(value, forced);
       if (forced || mode !== nextMode) return;
-      setMode('walking');
+      setMode(hiding.crateId ? 'hiding' : 'walking');
       if (!suppressNextPointerLock) world?.requestPointerLock();
     });
     overlay = build(session.finish);
@@ -1727,7 +1761,7 @@ async function bootstrap(): Promise<void> {
    * witness rules match the Change Disguise wardrobe exactly.
    */
   const openInventory = (): void => {
-    if (mode !== 'walking' || !world) return;
+    if ((mode !== 'walking' && mode !== 'hiding') || !world) return;
     const view = buildInventoryView(state, LOCAL_PLAYER_ID, {
       insideRestroom: world.getPlayerRestroom(world.getPlayerPlace()) !== null,
       pursued: state.phase === 'shift' && (guards?.isPursuing() ?? false),
@@ -2263,7 +2297,7 @@ async function bootstrap(): Promise<void> {
 
   /** `guardLift`: a bust lifting from this guard started it, and the toast says so first. */
   const startShakedown = (guardId: string, guardLift = false): void => {
-    if (mode === 'sitting') setMode('walking');
+    if (mode === 'sitting' || mode === 'hiding') setMode('walking');
     // A catch closes an open cabinet panel, Dez's window, a safe's dial or the vault's keypad first, settling nothing.
     if (GUARD_LIVE_MODES.has(mode) && stealth?.mode === mode) {
       forfeitStealth();
@@ -2407,6 +2441,7 @@ async function bootstrap(): Promise<void> {
 
   /** The shift is over: everything of it stops and closes, the siren and the pursuit included. */
   const closeShift = (): void => {
+    hiding.forceOut();
     seating.standUp();
     crossings.reset();
     // "The shift ends soon" has no place over the report.
@@ -2564,6 +2599,7 @@ async function bootstrap(): Promise<void> {
 
   const handleRestartRun = (): void => {
     sound.playUiClick();
+    hiding.forceOut();
     seating.standUp();
     crossings.reset();
     jobBoardClock.reset();
@@ -2847,6 +2883,12 @@ async function bootstrap(): Promise<void> {
       inShutStall: (point) => world?.isInShutStall(point) ?? false,
       keepsOut: isInLiftCar,
       playerHidden,
+      crates: () => HIDE_CRATES,
+      knock: id => hiding.knock(id),
+      openLid: (id, guard) => {
+        world!.hideCrates.openLid(id);
+        hiding.lidOpened(id, guard);
+      },
     },
     Math.random,
     Math.random,
@@ -3201,7 +3243,7 @@ async function bootstrap(): Promise<void> {
     if (matchesAction(keyBindings, 'inventory', event.code)) {
       // No outfit changes while Security walks you to the machine.
       if (escort) return;
-      if (mode === 'walking') {
+      if (mode === 'walking' || mode === 'hiding') {
         event.preventDefault();
         openInventory();
         return;
@@ -3216,7 +3258,7 @@ async function bootstrap(): Promise<void> {
 
     if (matchesAction(keyBindings, 'changeDisguise', event.code)) {
       // No outfit changes while Security walks you to the machine.
-      if (!onHisOwn() || escort || !world || state.phase !== 'shift') return;
+      if (!onHisOwn() || mode === 'hiding' || escort || !world || state.phase !== 'shift') return;
       event.preventDefault();
       if (world.getPlayerRestroom(world.getPlayerPlace())) {
         setMode('walking');
@@ -3240,13 +3282,18 @@ async function bootstrap(): Promise<void> {
     }
 
     if (!matchesAction(keyBindings, 'interact', event.code)) return;
+    if (mode === 'hiding') {
+      event.preventDefault();
+      hiding.leave();
+      return;
+    }
     // A pickpocket target is acted on by holding E (see tick), not by a tap.
     if (mode !== 'walking' || pickpocketTarget || !currentHit) return;
     pickpocketHold.cancel();
 
     const hitId = currentHit.id;
     // A press on a hiding spot fills its search hold (see tick); any other press drops one.
-    if (isScavengeSpotId(hitId) && !escort) return;
+    if ((isHideCrateId(hitId) || isScavengeSpotId(hitId)) && !escort) return;
     scavengeActions.cancel();
     // A press on a marked trash bin fills its own hold there.
     if (isTrashBinId(hitId) && !escort) return;
@@ -4026,7 +4073,8 @@ async function bootstrap(): Promise<void> {
       if (npcManager) {
         // The crowd's clocks stop with Pause and the title, like the shift clock.
         const liveDt = isTimeStopped(mode) ? 0 : dt;
-        const playerPos = world.getPlayerPlace();
+        // Off the walkable map while hidden, for door sweeps and capsule contacts alike.
+        const playerPos = playerHidden() ? { x: -1000, z: -1000 } : world.getPlayerPlace();
         // Belt and braces: whatever closed the seat, the player only holds it while seated.
         if (playerSeatId !== null && !PLAYER_SEAT_MODES.has(mode)) setPlayerSeat(null);
         stallOccupancy.setPlayerStall(playerStallDoor(world.getPlayerStallState(playerPos)));
@@ -4108,6 +4156,10 @@ async function bootstrap(): Promise<void> {
           unlockedKeycardDoors: unlockedKeycardDoors(state, LOCAL_PLAYER_ID, world.getPlayerPlace()),
           inVaultRoom: lockedRoomAt(world.getPlayerPlace()) === 'vault',
           behindFireExit: behindFireExit(world.getPlayerPlace()),
+          cratePrompt: id => {
+            const refusal = hiding.refusal(id);
+            return { prompt: refusal ?? HIDE_PROMPT, actionable: !refusal };
+          },
           crossingPrompt: (id) => crossings.prompt(id),
         },
         {
@@ -4139,7 +4191,8 @@ async function bootstrap(): Promise<void> {
         guards.update(dt, eye, isOutfitWanted(), crowd);
       }
       if (live && mode === 'crawling') crossings.vent.step(dt);
-      if (deedAlert.step(live ? dt : 0, carriesDeed(state))) tellGuardsOfDeed();
+      if (live && mode === 'hiding') hiding.step(dt);
+      if (deedAlert.step(live ? dt : 0, carriesDeed(state), playerHidden())) tellGuardsOfDeed();
       if (workers && workersLive(state.phase, mode)) {
         for (const e of workers.update(dt, workerJobOptions(state), crowd)) {
           // At once: the next step picks its jobs from the state.
@@ -4222,6 +4275,9 @@ async function bootstrap(): Promise<void> {
       // The raw key, so a hold cancelled by an overlay or the shift ending waits for the key-up.
       scavengeActions.updateHold(holdDt, eKeyHeld, mode === 'walking' ? (currentHit?.id ?? null) : null);
       // Nothing to hold for outside a shift, while escorted, when the press itself is answered, or with a pocket to pick.
+      hiding.updateHold(holdDt, eKeyHeld,
+        mode === 'walking' && state.phase === 'shift' && !escort && !pickpocketTarget ? (currentHit?.id ?? null) : null);
+      if (mode === 'walking' && hiding.crateId) setMode('hiding');
       crossings.vent.updateHold(holdDt, eKeyHeld,
         mode === 'walking' && state.phase === 'shift' && !escort && !pickpocketTarget ? (currentHit?.id ?? null) : null);
       ventDark.style.opacity = String(crossings.vent.darkness);
@@ -4276,6 +4332,7 @@ async function bootstrap(): Promise<void> {
             : null) ??
           currentHit?.prompt ??
           (world && !world.isPointerLocked() ? 'Click to look around' : null)
+        : mode === 'hiding' ? (world?.isPointerLocked() ? CLIMB_OUT_PROMPT : 'Click to look around')
         : mode === 'sitting' ? (world?.isPointerLocked() ? STAND_UP_PROMPT : 'Click to look around') : null;
     const promptText = rawPrompt === null ? null : formatPrompt(rawPrompt, keyBindings);
     // V3B2: a cabinet's panel, job and skim lines sit under its play pill.
@@ -4294,17 +4351,17 @@ async function bootstrap(): Promise<void> {
         ? pickpocketTarget
           ? !pickpocketTarget.empty
           : armedPrompt !== null || escortHit || (!escortBlocked && (currentHit?.actionable ?? false))
-        : mode === 'sitting';
+        : mode === 'sitting' || mode === 'hiding';
 
     // The cash readout hides what every table still animating has paid.
     const hudState = lounge.hudState();
     const hudPlayer = hudState.players[LOCAL_PLAYER_ID];
-    const hiding: RevealTable[] = [];
-    if (rouletteTable3d?.isSpinning()) hiding.push('roulette');
-    if (world?.getDiceTable().isRolling()) hiding.push('dice');
-    if (mode === 'slots' && slotsView.isSpinning()) hiding.push('slots');
-    const cashOverrideCents = hudPlayer && hiding.length > 0
-      ? cashBeforeReveal(hudPlayer, hiding)
+    const unrevealed: RevealTable[] = [];
+    if (rouletteTable3d?.isSpinning()) unrevealed.push('roulette');
+    if (world?.getDiceTable().isRolling()) unrevealed.push('dice');
+    if (mode === 'slots' && slotsView.isSpinning()) unrevealed.push('slots');
+    const cashOverrideCents = hudPlayer && unrevealed.length > 0
+      ? cashBeforeReveal(hudPlayer, unrevealed)
       : undefined;
 
     hud.update(hudState, LOCAL_PLAYER_ID, promptText, promptActionable, {
@@ -4322,6 +4379,7 @@ async function bootstrap(): Promise<void> {
         armedAction?.hold.progress ?? 0,
         jobActions.holdProgress,
         scavengeActions.progress,
+        hiding.progress,
         crossings.vent.progress,
         staffWingActions.progress,
         sabotageActions.progress,

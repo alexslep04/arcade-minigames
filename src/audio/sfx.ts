@@ -389,6 +389,18 @@ export class SoundManager {
     ]);
   }
 
+  playCrateLid(): void {
+    this.playNoise('crateLid', { startFreq: 1300, endFreq: 145, duration: 0.28, gain: 0.24 });
+  }
+
+  playKnock(loudness: number): void {
+    this.playNoise('crateKnock', { startFreq: 820, endFreq: 130, duration: 0.14, gain: 0.52 * loudness });
+  }
+
+  playFootstep(loudness: number): void {
+    this.playNoise('guardStep', { startFreq: 360, endFreq: 90, duration: 0.12, gain: 0.24 * loudness });
+  }
+
   playWrong(): void {
     this.playLimited('wrong', [
       { type: 'sawtooth', startFreq: 160, endFreq: 110, duration: 0.3, gain: 0.18 },

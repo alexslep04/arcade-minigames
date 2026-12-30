@@ -86,7 +86,7 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
     const { player, physics } = body;
     const rooms: [string, XZ, readonly FloorRect[], number][] = [
       // With no door of its own the hall leads on into the corridor.
-      ['hall', STORAGE_MID, BASEMENT_OPEN, 0.05],
+      ['hall', STORAGE_MID, BASEMENT_OPEN, 1.25],
       ['cage', STORAGE_NODES.cage, [PRIZE_CAGE_BOUNDS], 1.4],
       ['Break Room', { x: -12.65, z: -24.6 }, [EMPLOYEE_ROOM_BOUNDS], 1.4],
       ['passage', WING_PASSAGE_MID, [WING_PASSAGE_BOUNDS, { minX: -30.7, maxX: -17.5, minZ: -26.6, maxZ: -23 }], 0.05],
@@ -114,7 +114,7 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
             const label = `${name}, run ${run}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}`;
             expect(places.some((r) => inRect({ x: p.x, z: p.z, floor: r.floor }, r)), label).toBe(true);
             expect(p.y, label).toBeGreaterThan(ground - 0.06);
-            expect(p.y, label).toBeLessThan(ground + 1.45);
+            expect(p.y, label).toBeLessThan(ground + (name === 'hall' ? 2.05 : 1.45));
             if (player.grounded) expect(p.y, label).toBeLessThan(ground + highest + 0.06);
             seen.add(`${Math.round(p.x)},${Math.round(p.z)}`);
           }
@@ -211,7 +211,7 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
     }
   });
 
-  it('the places for the lift, the vent, the trolley and the big crates are clear, and with every crate there all ways stay open', () => {
+  it('the big crates are solid, the lift, vent and trolley places clear, and with every crate there all ways stay open', () => {
     const floor = arcade.world.getStaticFloor(-1);
     const crates = [...STORAGE_CRATE_PLACES, ...CORRIDOR_CRATE_PLACES, TROLLEY_PLACE];
     expect([STORAGE_CRATE_PLACES.length, CORRIDOR_CRATE_PLACES.length]).toEqual([5, 2]);
@@ -221,8 +221,8 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
     const kept = [...crates.map(rectOf), LIFT_FLOOR, VENT_FLOOR];
     kept.forEach((r, i) => {
       expect(inOpen(r), `${i}`).toBe(true);
-      // Nothing stands there: the walls it touches aside.
-      for (let x = r.minX + 0.2; x < r.maxX - 0.1; x += 0.2) for (let z = r.minZ + 0.2; z < r.maxZ - 0.1; z += 0.2) expect(floor.blockedDisc(x, z, 0.15), `${i}: ${x}, ${z}`).toBe(false);
+      // The first seven have their crates now.
+      for (let x = r.minX + 0.2; x < r.maxX - 0.1; x += 0.2) for (let z = r.minZ + 0.2; z < r.maxZ - 0.1; z += 0.2) expect(floor.blockedDisc(x, z, 0.15), `${i}: ${x}, ${z}`).toBe(i < 7);
       for (const other of kept.slice(i + 1)) expect(apart(r, other), `${i}`).toBe(true);
     });
     // The lift's shaft is outside the hall and the corridor, and as wide as the car with its walls.
@@ -309,7 +309,7 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
     expect(count('storage_sign')).toBe(10);
     let drawn = 0;
     basement.traverseVisible((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
+      if (!(o instanceof THREE.Mesh) || o.name.startsWith('crate_')) return;
       const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
       const material = o.material as THREE.Material;
       if (material.visible && (STORAGE_OPEN.some((r) => inRect(below(c.x, c.z), r)) || inRect(below(c.x, c.z), PRIZE_CAGE_BOUNDS))) drawn++;
@@ -350,7 +350,7 @@ describe('guards and workers in the storage hall (V7)', () => {
     const seen = below(-12, 21.4);
     const slow: string[] = [];
     const spots = [below(-24.6, 16.8), below(-24.6, 10.9), below(-20.8, 18), below(-17.4, 14), below(-17, 11), below(-14, 17), below(-24.7, 22.4),
-      below(-12.9, 10.9), below(-4.2, 17.2), below(-7.5, 15.4), below(-4.2, 24.8), below(-11.6, 24.6), below(-12.4, 22.8), below(-19.1, 21)];
+      below(-12.9, 10.9), below(-4.2, 17.2), below(-7.5, 15.4), below(-4.1, 24.8), below(-11.9, 24.6), below(-12.4, 22.8), below(-19.1, 21)];
     const floor = world.getStaticFloor(-1);
     for (const spot of spots) expect(floor.blockedDisc(spot.x, spot.z, PLAYER_RADIUS_M), `${spot.x}, ${spot.z}`).toBe(false);
     for (const spot of spots) {

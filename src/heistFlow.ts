@@ -105,8 +105,8 @@ export class DeedAlert {
   private seconds = 0;
 
   /** Every frame. `dt`: 0 while the guards stand still. True when a call is due. */
-  step(dt: number, carried: boolean): boolean {
-    if (!carried) {
+  step(dt: number, carried: boolean, hidden = false): boolean {
+    if (!carried || hidden) {
       this.seconds = 0;
       return false;
     }

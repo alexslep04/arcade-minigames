@@ -89,8 +89,8 @@ export const VAULT_SHELVES = [
  * two free sides. No camera, lamp, sign or route is in it.
  */
 export const VAULT_CRATE_PLACE = {
-  ...below({ minX: 30.3, maxX: VAULT_HALLWAY.maxX, minZ: 12.7, maxZ: VAULT_HALLWAY.maxZ }), height: 1.2,
-  stands: [{ ...at(29.9, 13.35), yaw: Math.PI / 2 }, { ...at(30.8, 12.3), yaw: 0 }],
+  ...below({ minX: 30.2, maxX: VAULT_HALLWAY.maxX - 0.1, minZ: 12.7, maxZ: VAULT_HALLWAY.maxZ }), height: 1.2,
+  stands: [{ ...at(29.75, 13.35), yaw: Math.PI / 2 }, { ...at(30.8, 12.3), yaw: 0 }],
 } as const;
 
 /** In the hallway's far corner, over the crate: it looks North along the vault's wall, past the door's frame, and into the mouth of the passage, and sees none of the vault. */
