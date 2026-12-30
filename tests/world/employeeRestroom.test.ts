@@ -9,6 +9,7 @@ import {
   employeeStallPoint,
   isInEmployeeRestroom,
 } from '../../src/world/employeeRestroom';
+import { isBreakRoomShortCut } from '../../src/world/doorRegistry';
 import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
 import { placeOfFeet } from '../../src/world/floors';
 import { isDoorInteractableId, isOuterDoorId } from '../../src/world/interactables';
@@ -286,8 +287,9 @@ describe('employee restroom (V4B)', () => {
   it('guards open the bathroom door but never the stall; customers never come in', () => withArcade((arcade) => {
     const { interactables, world } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(99);
-    expect(guard[56]).toEqual({ x: -15.3, z: -27.9, neighbors: [52, 57] });
+    expect(guard).toHaveLength(116);
+    // And on to the Break Room's door to the staff hallway (V7).
+    expect(guard[56]).toEqual({ x: -15.3, z: -27.9, neighbors: [52, 57, guard.findIndex((n) => isBreakRoomShortCut(n))] });
     expect(guard[57]).toEqual({ x: -15.3, z: -30.0, neighbors: [56] });
     expect(guard[52].neighbors).toContain(56);
     expect(isGuardOpenableDoor(DOOR)).toBe(true);

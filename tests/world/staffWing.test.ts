@@ -43,16 +43,20 @@ import {
   OFFICE_DESK,
   OFFICE_DESK_DRAWER,
   OFFICE_SAFE,
-  PRIZE_STOCKROOM_BOUNDS,
   STAFF_WING_BOUNDS,
   STAFF_WING_CORRIDOR,
+  WING_ARCHWAY,
+  WING_CORRIDOR_END_X,
+  WING_PASSAGE_BOUNDS,
+  WING_ROOM_DOORS,
+} from '../../src/world/staffWingLayout';
+import {
+  PRIZE_CAGE_BOUNDS,
   STOCKROOM_BOXES,
   STOCKROOM_DISGUISE_CRATE,
   STOCKROOM_SHELVES,
   STOCKROOM_TICKET_CRATE,
-  WING_CORRIDOR_END_X,
-  WING_ROOM_DOORS,
-} from '../../src/world/staffWingLayout';
+} from '../../src/world/storageLayout';
 import { buildArcade, type StaticBox } from './buildArcade';
 import { DT, HIDDEN, guardArcade, parkOthers } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
@@ -61,10 +65,9 @@ import { walkGap } from './walkClearance';
 type Arcade = Awaited<ReturnType<typeof buildArcade>>;
 type Point = { x: number; z: number };
 
-/** Its own doors, and since V7 the one of the stairs off its hallway. The electrical room is downstairs. */
-const WING_DOORS = ['staff_wing_door', 'stockroom_door', 'office_door', 'staff_wing_west_door', 'west_stairs_door'] as const;
+/** Its own doors, and since V7 the ones off its hallway to the stairs and the Break Room. The electrical room is downstairs, and so is what was in the stockroom. */
+const WING_DOORS = ['staff_wing_door', 'office_door', 'staff_wing_west_door', 'west_stairs_door', 'break_room_wing_door'] as const;
 const ELECTRICAL = ['electrical_door', 'electrical_storage_door'] as const;
-const ROOMS = [MANAGER_OFFICE_BOUNDS, PRIZE_STOCKROOM_BOUNDS];
 const BASEMENT_Y = FLOOR_Y[-1];
 const FAR = { x: 0, z: 0 };
 /** Guard node -> the first wing node's index, and the value table's nodes with their neighbours. */
@@ -73,7 +76,7 @@ const NODES: [number, number, number, number[]][] = [
   [64, -19.5, -25, [63, 65, 67]],
   [65, -22.9, -25, [64, 66, 68]],
   [66, -28, -25.4, [65, 69, 95]],
-  [67, -19.5, -28.5, [64]],
+  [67, -19.5, -27.65, [64, 115]],
   [68, -22.9, -28.5, [65]],
   [69, -28, -21.2, [25, 66]],
 ];
@@ -172,7 +175,8 @@ describe('the staff wing (V4E)', () => {
       const north = face(x, -1);
       // The frames stand 2 cm proud of the walls; a doorway has no wall to measure to.
       if (!inDoorway(x, -19.5) && !inDoorway(x, -28)) expect(south, `${x}`).toBeCloseTo(-23.5, 6);
-      if (!inDoorway(x, -28) && !inDoorway(x, -29.86) && !WING_ROOM_DOORS.some((d) => inDoorway(x, d.centreX))) {
+      const inArchway = x > WING_ARCHWAY.minX - 0.05 && x < WING_ARCHWAY.maxX + 0.05;
+      if (!inArchway && !inDoorway(x, -28) && !inDoorway(x, -29.86) && !WING_ROOM_DOORS.some((d) => inDoorway(x, d.centreX))) {
         expect(north, `${x}`).toBeCloseTo(-26.5, 6);
         expect(south - north, `${x}`).toBeCloseTo(3, 6);
         measured++;
@@ -181,17 +185,19 @@ describe('the staff wing (V4E)', () => {
     expect(measured).toBeGreaterThan(100);
   });
 
-  it('the rooms kept their size, and everything in them its place from the back wall (V5C)', () => {
-    const back = STAFF_WING_BOUNDS.minZ;
-    expect(ROOMS.map((r) => [r.maxX - r.minX, r.maxZ - r.minZ].map((v) => +v.toFixed(6)))).toEqual([[4.3, 3.6], [4.1, 3.6]]);
-    expect(ROOMS.map((r) => r.minZ)).toEqual([back, back]);
+  it('the rooms kept their size, and everything in them its place from the back wall (V5C), the prize cage downstairs too (V7)', () => {
+    const [back, cageBack] = [STAFF_WING_BOUNDS.minZ, PRIZE_CAGE_BOUNDS.minZ];
+    expect([MANAGER_OFFICE_BOUNDS, PRIZE_CAGE_BOUNDS].map((r) => [r.maxX - r.minX, r.maxZ - r.minZ].map((v) => +v.toFixed(6)))).toEqual([[4.3, 3.6], [4.1, 3.6]]);
+    expect(MANAGER_OFFICE_BOUNDS.minZ).toBe(back);
     const offset = (z: number) => +(z - back).toFixed(6);
-    const spots = [OFFICE_DESK, OFFICE_DESK_DRAWER, OFFICE_SAFE, STOCKROOM_SHELVES, STOCKROOM_TICKET_CRATE,
-      STOCKROOM_DISGUISE_CRATE, STOCKROOM_BOXES];
-    expect(spots.map((s) => [s.id, offset(s.z), offset(s.stand.z)])).toEqual([
+    const inCage = (z: number) => +(z - cageBack).toFixed(6);
+    expect([OFFICE_DESK, OFFICE_DESK_DRAWER, OFFICE_SAFE].map((s) => [s.id, offset(s.z), offset(s.stand.z)])).toEqual([
       ['office_desk', 1.2, 2.3],
       ['office_desk_drawer', 1.53, 2.3],
       ['office_safe', 0.35, 1.5],
+    ]);
+    const stock = [STOCKROOM_SHELVES, STOCKROOM_TICKET_CRATE, STOCKROOM_DISGUISE_CRATE, STOCKROOM_BOXES];
+    expect(stock.map((s) => [s.id, inCage(s.z), inCage(s.stand.z)])).toEqual([
       ['stockroom_shelves', 0.25, 1.3],
       ['stockroom_ticket_crate', 0.85, 1.6],
       ['stockroom_disguise_crate', 0.85, 1.7],
@@ -199,9 +205,10 @@ describe('the staff wing (V4E)', () => {
     ]);
     expect([OFFICE_CHAIR, OFFICE_CABINET].map(({ z }) => offset(z))).toEqual([0.35, 0.3]);
     const guard = createGuardNavigationGraph();
-    expect([67, 68].map((i) => offset(guard[i].z))).toEqual([1.8, 1.8]);
-    expect((['prize_stockroom', 'manager_office'] as const)
-      .map((id) => areaSpec(id).searchPoints.map((p) => offset(p.z)))).toEqual([[1.8, 1.7], [1.8, 1.9]]);
+    expect(offset(guard[68].z)).toBe(1.8);
+    expect(areaSpec('manager_office').searchPoints.map((p) => offset(p.z))).toEqual([1.8, 1.9]);
+    expect(guard.filter((n) => areaAt(n)?.id === 'prize_cage').map((n) => inCage(n.z))).toEqual([1.8]);
+    expect(areaSpec('prize_cage').searchPoints.map((p) => inCage(p.z))).toEqual([1.8, 1.7]);
     // The electrical room went downstairs (V7) as it was: its size, and what is in it from its back wall.
     const room = ELECTRICAL_ROOM_BOUNDS;
     const below = (z: number) => +(z - room.minZ).toFixed(6);
@@ -214,19 +221,16 @@ describe('the staff wing (V4E)', () => {
       .toEqual([2.1, 1.8, 1.8, 1.7]);
   });
 
-  it('two rooms and the stairs off one corridor, each behind its own hinged door', () => {
-    expect(ROOMS).toEqual([
-      { minX: -26.1, maxX: -21.8, minZ: -30.3, maxZ: -26.7 },
-      { minX: -21.6, maxX: -17.5, minZ: -30.3, maxZ: -26.7 },
-    ]);
+  it('the office and the stairs are off one corridor, each behind its own hinged door, and the passage to the Break Room is part of it', () => {
+    expect(MANAGER_OFFICE_BOUNDS).toEqual({ minX: -26.1, maxX: -21.8, minZ: -30.3, maxZ: -26.7 });
+    expect(WING_PASSAGE_BOUNDS).toEqual({ minX: -21.6, maxX: -17.5, minZ: -28.7, maxZ: -26.5 });
     expect(STAFF_WING_CORRIDOR).toEqual({ minX: -30.66, maxX: -17.5, minZ: -26.5, maxZ: -23.0 });
     expect(WING_ROOM_DOORS.map((d) => [d.id, d.centreX, d.hinge, d.sign])).toEqual([
       ['office_door', -22.9, 'west', 'MANAGER'],
-      ['stockroom_door', -19.5, 'east', 'STOCKROOM'],
     ]);
     const { interactables } = arcade;
     const all = () => true;
-    WING_ROOM_DOORS.forEach(({ id, centreX, hinge }, i) => {
+    for (const { id, centreX, hinge } of WING_ROOM_DOORS) {
       const from = { x: centreX, z: -25 };
       const to = { x: centreX, z: -28.5 };
       expect(interactables.blockingDoors(from, to), id).toEqual([id]);
@@ -240,10 +244,13 @@ describe('the staff wing (V4E)', () => {
       expect(open.z - open.hz, id).toBeCloseTo(-28.09, 1);
       expect(interactables.canWalk(from, to), id).toBe(true);
       // No other way in: not through the wall beside the door, nor from the room next to it.
-      const beside = ROOMS[i].minX + 0.3;
+      const beside = MANAGER_OFFICE_BOUNDS.minX + 0.3;
       expect(interactables.canWalk({ x: beside, z: -25 }, { x: beside, z: -28.5 }, all), id).toBe(false);
-      if (i > 0) expect(interactables.canWalk({ x: WING_ROOM_DOORS[i - 1].centreX, z: -28.5 }, to, all), id).toBe(false);
-    });
+      expect(interactables.canWalk({ x: -19.5, z: -28 }, { x: centreX, z: -28 }, all), id).toBe(false);
+    }
+    // Nothing shuts the passage off from the corridor, and nobody gets to it but through the archway.
+    expect(interactables.canWalk({ x: -19.5, z: -25 }, { x: -19.5, z: -27.65 })).toBe(true);
+    expect(interactables.canWalk({ x: -21.2, z: -25 }, { x: -21.2, z: -27.65 }, all)).toBe(false);
     expect(WEST_STAIRS.well.doors.map(({ id, min, max, hinge, sign }) => [id, +((min + max) / 2).toFixed(6), hinge, sign]))
       .toEqual([['west_stairs_door', -29.86, 'west', 'STAIRS']]);
     for (const id of [...WING_ROOM_DOORS.map((d) => d.id), 'west_stairs_door', ...ELECTRICAL]) expect(arcade.scene.getObjectByName(`${id}_sign`), id).toBeDefined();
@@ -270,14 +277,14 @@ describe('the staff wing (V4E)', () => {
     return null;
   };
 
-  it('the colliders close the corridor and each room off while the doors are shut', () => {
-    // The corridor's clear floor: from the North wall's back to the partition, up to its end wall.
-    const corridor = { ...STAFF_WING_CORRIDOR, maxX: WING_CORRIDOR_END_X, maxZ: -23.5 };
+  it('the colliders close the corridor, its rooms and the prize cage off while the doors are shut', () => {
+    // The corridor's clear floor with the passage's: from the North wall's back to the passage's.
+    const corridor = { ...STAFF_WING_CORRIDOR, minZ: WING_PASSAGE_BOUNDS.minZ, maxZ: -23.5 };
     const starts: [string, Rect, Point, number?][] = [
       ['corridor', corridor, { x: -22.9, z: -25 }],
       ['electrical room', ELECTRICAL_ROOM_BOUNDS, { x: 2.46, z: 20 }, BASEMENT_Y],
-      ['office', ROOMS[0], { x: -22.9, z: -28.5 }],
-      ['stockroom', ROOMS[1], { x: -19.5, z: -28.5 }],
+      ['office', MANAGER_OFFICE_BOUNDS, { x: -22.9, z: -28.5 }],
+      ['prize cage', PRIZE_CAGE_BOUNDS, { x: -5.3, z: 12.2 }, BASEMENT_Y],
     ];
     for (const [name, room, start, ground = 0] of starts) {
       expect(wayOutOf(room, start, arcade.staticBoxes, ground + 1), name).toBeNull();
@@ -293,10 +300,10 @@ describe('the staff wing (V4E)', () => {
       return [id, access, +doorway.x.toFixed(6), +doorway.z.toFixed(6), area, autoCloseSeconds];
     })).toEqual([
       ['staff_wing_door', 'staff', -19.5, -23.25, 'staff_wing', undefined],
-      ['stockroom_door', 'staff', -19.5, -26.6, 'prize_stockroom', undefined],
       ['office_door', 'keycard', -22.9, -26.6, 'manager_office', 4],
       ['staff_wing_west_door', 'staff', -28, -23.25, 'staff_wing', undefined],
       ['west_stairs_door', 'staff', -29.86, -26.6, 'service_corridor', undefined],
+      ['break_room_wing_door', 'staff', -17.35, -27.65, 'employee_room', undefined],
       ['electrical_door', 'keycard', 2.46, 21.95, 'electrical_room', 4],
       ['electrical_storage_door', 'keycard', 0.15, 20.95, 'electrical_room', 4],
     ]);
@@ -323,7 +330,7 @@ describe('the staff wing (V4E)', () => {
   it('guard nodes 63–69 are where the table says and every edge is walkable', () => {
     const { interactables } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(99);
+    expect(guard).toHaveLength(116);
     expect(guard[16]).toMatchObject({ x: -17.5, z: -19.5 });
     expect(guard[16].neighbors).toContain(63);
     expect(guard[25].neighbors).toContain(69);
@@ -332,7 +339,7 @@ describe('the staff wing (V4E)', () => {
     const links = (neighbors: readonly number[]) => neighbors.filter((j) => j !== 95);
     for (const [i, x, z, neighbors] of NODES) {
       expect(guard[i], `${i}`).toEqual({ x, z, neighbors: expect.any(Array) });
-      expect([...guard[i].neighbors].sort(), `${i}`).toEqual(neighbors);
+      expect([...guard[i].neighbors].sort(), `${i}`).toEqual([...neighbors].sort());
       expect(walkGap(guard[i], guard[i], walls), `${i}`).toBeGreaterThan(CROWD_BODY_RADIUS_M + 0.05);
       expect(arcade.world.getStaticFloor().blockedDisc(x, z, CROWD_BODY_RADIUS_M), `${i}`).toBe(false);
     }
@@ -366,13 +373,14 @@ describe('the staff wing (V4E)', () => {
     }
     // The new doors are the only new chokepoints: no false one-person gap in the wing.
     const chokes = arcade.world.getChokepoints();
-    expect(chokes).toHaveLength(18);
-    expect(chokes.slice(7, 11).map((c) => c.id)).toEqual([...WING_DOORS.slice(0, 3), 'electrical_door']);
-    expect(chokes.slice(11, 13).map((c) => c.id)).toEqual(['vault_lobby_door', 'vault_door']);
-    expect(chokes[13].id).toBe('south_stairs_door');
-    expect(chokes.slice(14, 17).map((c) => c.id)).toEqual(['staff_wing_west_door', 'west_stairs_door', 'electrical_storage_door']);
-    expect(chokes[17].id).toBe('gap_0');
-    expect(chokes[17].x).toBeCloseTo(15.26, 1);
+    expect(chokes).toHaveLength(19);
+    expect(chokes.slice(7, 10).map((c) => c.id)).toEqual(['staff_wing_door', 'office_door', 'electrical_door']);
+    expect(chokes.slice(10, 12).map((c) => c.id)).toEqual(['vault_lobby_door', 'vault_door']);
+    expect(chokes[12].id).toBe('south_stairs_door');
+    expect(chokes.slice(13, 18).map((c) => c.id))
+      .toEqual(['staff_wing_west_door', 'west_stairs_door', 'electrical_storage_door', 'break_room_wing_door', 'prize_cage_door']);
+    expect(chokes[18].id).toBe('gap_0');
+    expect(chokes[18].x).toBeCloseTo(15.26, 1);
   });
 
   it('nobody fits behind the open wing door, and every room has a way round its own', () => {
@@ -398,18 +406,18 @@ describe('the staff wing (V4E)', () => {
   });
 
   it('guards follow into the wing and every locked room; the worker graph reaches every wing room', () => {
-    const wing = ['staff_wing', 'prize_stockroom', 'manager_office', 'electrical_room'] as const;
+    const wing = ['staff_wing', 'prize_cage', 'manager_office', 'electrical_room'] as const;
     const rows = wing.map((id) => {
       const { kind, customers, workers, guardFollow, waitPoint } = areaSpec(id);
       expect([customers, workers, guardFollow], id).toEqual([false, true, true]);
-      // The electrical room is waited for before the door of the South stairs (V7).
-      const [x, z] = id === 'electrical_room' ? [9.95, 21.4] : [-19.5, -21.2];
+      // What is downstairs is waited for before the door of the South stairs (V7).
+      const [x, z] = id === 'electrical_room' || id === 'prize_cage' ? [9.95, 21.4] : [-19.5, -21.2];
       expect(waitPoint!.x).toBeCloseTo(x, 6);
       expect(waitPoint!.z).toBeCloseTo(z, 6);
       return [id, kind];
     });
     expect(rows).toEqual([
-      ['staff_wing', 'staff_room'], ['prize_stockroom', 'staff_room'],
+      ['staff_wing', 'staff_room'], ['prize_cage', 'staff_room'],
       ['manager_office', 'locked_room'], ['electrical_room', 'locked_room'],
     ]);
     expect(followAreas().map((a) => a.id)).toEqual(expect.arrayContaining([...wing, 'security_room']));
@@ -453,8 +461,8 @@ describe('the staff wing (V4E)', () => {
       const material = panel.material as THREE.MeshStandardMaterial;
       expect(material.emissive.getHex()).not.toBe(0);
       expect(material.emissiveIntensity).toBeGreaterThan(0);
-      // Within its own room, or the corridor (V7).
-      expect([...ROOMS, STAFF_WING_CORRIDOR].some((r) => panel.position.x - 0.5 > r.minX && panel.position.x + 0.5 < r.maxX &&
+      // Within its own room, the corridor or the passage (V7).
+      expect([MANAGER_OFFICE_BOUNDS, WING_PASSAGE_BOUNDS, STAFF_WING_CORRIDOR].some((r) => panel.position.x - 0.5 > r.minX && panel.position.x + 0.5 < r.maxX &&
         panel.position.z > r.minZ && panel.position.z < r.maxZ)).toBe(true);
     });
   });
@@ -528,7 +536,7 @@ describe('the staff wing (V4E)', () => {
     }
   });
 
-  it('patrols skip the security room, office, electrical room and vault, and visit the corridor and stockroom', async () => {
+  it('patrols skip the security room, office, electrical room and vault, and visit the corridor and the passage off it', async () => {
     const nodes = createGuardNavigationGraph();
     const skipped = [53, 54, 55, 68, 70, 71, 72, 90, 91];
     expect(nodes.flatMap((n, i) => (isLockedRoomNode(n) ? [i] : []))).toEqual(skipped);
@@ -580,7 +588,8 @@ describe('a guard in the staff wing (V4E)', () => {
 
   it('catches a player he sees anywhere on the floor of a room, behind the furniture too', async () => {
     const { guards, guard, step, world, interactables, nodes } = await guardArcade({ x: -22.9, z: -28.5 });
-    const rooms = [[67, PRIZE_STOCKROOM_BOUNDS], [68, MANAGER_OFFICE_BOUNDS], [90, ELECTRICAL_ROOM_BOUNDS]] as const;
+    const cage = nodes.findIndex((n) => areaAt(n)?.id === 'prize_cage');
+    const rooms = [[cage, PRIZE_CAGE_BOUNDS], [68, MANAGER_OFFICE_BOUNDS], [90, ELECTRICAL_ROOM_BOUNDS], [67, WING_PASSAGE_BOUNDS]] as const;
     const bad: string[] = [];
     for (const [node, room] of rooms) {
       const from = placeOf(nodes[node]);
@@ -642,10 +651,10 @@ describe('a guard in the staff wing (V4E)', () => {
     const { guards, guard, opened, step, search, world } = await guardArcade({ x: -19.5, z: -21.2 });
     const rooms = [
       ['staff_wing', { x: -20.5, z: -25 }, []],
-      ['prize_stockroom', { x: -19.0, z: -29 }, []],
-      // Somebody in the lobby holds the wing's door open.
-      ['prize_stockroom', { x: -19.0, z: -29 }, [{ x: -19.5, z: -22.6 }]],
+      ['prize_cage', { x: -5, z: 12, floor: -1 }, []],
       ['manager_office', { x: -24, z: -28 }, []],
+      // Somebody in the lobby holds the wing's door open.
+      ['manager_office', { x: -24, z: -28 }, [{ x: -19.5, z: -22.6 }]],
       ['electrical_room', { x: 1, z: 19.5, floor: -1 }, []],
     ] as const;
     const state = createInitialState(() => 0.5);
@@ -668,8 +677,8 @@ describe('a guard in the staff wing (V4E)', () => {
       expect(Math.abs(seconds - areaSearchSeconds(points.length)), id).toBeLessThanOrEqual(0.2);
       const door = DOOR_SPECS.find((d) => d.area === id)!;
       if (id !== 'staff_wing') expect(opened, id).toContain(door.id);
-      // Called to the aisle outside, he gets there: from the electrical room it is before the South stairs (V7).
-      const [aisle, limit] = id === 'electrical_room' ? [SOUTH_STAIRS.top, 18] : [{ x: -17.5, z: -19.5 }, 12];
+      // Called to the aisle outside, he gets there: from downstairs it is before the South stairs (V7).
+      const [aisle, limit] = id === 'electrical_room' || id === 'prize_cage' ? [SOUTH_STAIRS.top, 18] : [{ x: -17.5, z: -19.5 }, 12];
       guards.investigateAt(aisle, 1);
       let out = false;
       for (let i = 0; i < limit / DT && !out; i++) {

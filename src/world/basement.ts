@@ -8,7 +8,6 @@ import {
   ELECTRICAL_DOORWAYS,
   SERVICE_CORRIDOR,
   SOUTH_STAIRS_PASSAGE,
-  STORAGE_DOORWAYS,
   STORAGE_DOORWAY_HEIGHT_M,
   WEST_STAIRS_PASSAGE,
   basementGround,
@@ -20,6 +19,7 @@ import type { InteractableManager } from './interactables';
 import { declareLights } from './lighting';
 import { createSignTexture } from './northAnnex';
 import type { PhysicsWorld } from './physics';
+import { STORAGE_DOORWAYS } from './storageLayout';
 
 const GROUND_Y = FLOOR_Y[-1];
 const LAMP = { color: 0xffbe7a, intensity: 8, distance: 10, below: 0.3, w: 0.9, d: 0.2, h: 0.06 } as const;

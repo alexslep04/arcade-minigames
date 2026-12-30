@@ -13,7 +13,7 @@ import {
   type SteerState,
   type XZ,
 } from './crowd';
-import { areaAt, isInStaffArea, isLockedRoomNode, isOffMiddleFloor, type SearchArea, type SearchPoint } from './doorRegistry';
+import { areaAt, isBreakRoomShortCut, isInStaffArea, isLockedRoomNode, isOffMiddleFloor, type SearchArea, type SearchPoint } from './doorRegistry';
 import { feelOutFar, feelOutNear, joinDoorLine, spotOffLeaf } from './doorWalk';
 import {
   EYE_HEIGHT_M,
@@ -481,7 +481,7 @@ export class SecurityGuardManager {
       if (reach > 2 || (current && reach >= current.distance)) continue;
       const facing = new THREE.Vector3(Math.sin(g.yaw), 0, Math.cos(g.yaw));
       if (look.dot(facing) <= .2 || offset.dot(facing) <= 0 || offset.dot(look) <= 0 ||
-          !this.world.hasLineOfSight(eye, new THREE.Vector3(x, eyeLevelAt(at), z))) continue;
+          !this.world.canReach(eye, new THREE.Vector3(x, eyeLevelAt(at), z))) continue;
       best[kind] = { id: g.id, distance: reach };
     }
     return best.full ?? best.empty;
@@ -503,6 +503,8 @@ export class SecurityGuardManager {
   }
 
   private walkOnce(who: string, from: WaypointXZ, to: WaypointXZ, passDoor?: (id: DoorInteractableId) => boolean): boolean {
+    // With a floor between them there is nothing to look at.
+    if (!floorsMeet(from, to)) return false;
     const { walks } = this;
     if (!walks) return this.world.canWalk(from, to, passDoor);
     const key = `${who}|${from.x},${from.z},${floorOf(from)}|${to.x},${to.z},${floorOf(to)}`;
@@ -1011,11 +1013,14 @@ export class SecurityGuardManager {
     }
     // On patrol upstairs he takes no short cut through the basement, from one stair to the other.
     const upstairs = !goal && !isOffMiddleFloor(this.graph[start]);
+    // Nor through the Break Room to the staff hallway, unless he is after somebody: that would change who walks there.
+    const goesRound = !goal || g.mode === 'visiting';
     const parent = new Map<number, number>([[start, -1]]);
     const swinging = new Set<number>();
     for (const current of parent.keys()) {
       for (const next of this.graph[current].neighbors ?? []) {
-        if (next < 0 || next >= this.graph.length || parent.has(next) || (upstairs && isOffMiddleFloor(this.graph[next]))) continue;
+        if (next < 0 || next >= this.graph.length || parent.has(next) || (upstairs && isOffMiddleFloor(this.graph[next])) ||
+          (goesRound && isBreakRoomShortCut(this.graph[next]))) continue;
         const leg = [this.graph[current], this.graph[next]] as const;
         if (this.canWalk(...leg, g)) parent.set(next, current);
         else if (goal && this.swingingStairDoor(...leg, g)) {
@@ -1102,9 +1107,9 @@ export class SecurityGuardManager {
     return null;
   }
 
-  /** A guard standing at `from` sees over the furniture to the height `y` over the ground at `to`. */
+  /** A guard standing at `from` sees over the furniture to the height `y` over the ground at `to`, with no wire between. */
   private overlooks(from: WaypointXZ, to: WaypointXZ, y: number): boolean {
-    return floorsMeet(from, to) && this.world.hasLineOfSight(
+    return floorsMeet(from, to) && this.world.canReach(
       new THREE.Vector3(from.x, eyeLevelAt(from), from.z), new THREE.Vector3(to.x, groundY(to) + y, to.z));
   }
 

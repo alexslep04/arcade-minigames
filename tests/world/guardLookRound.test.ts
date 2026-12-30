@@ -8,8 +8,9 @@ const SPOTS = [
   ['security_room', 'the locker front', 14, -21.7],
   ['security_room', 'beside the door', 14, -16.2],
   ['security_room', 'the north-east corner', 16, -22],
-  ['prize_stockroom', 'behind the open door', -18, -27.4],
-  ['prize_stockroom', 'the far end', -18.2, -29.6],
+  // As far from the walls as in the old stockroom.
+  ['prize_cage', 'behind the open door', -3.8, 13.3, -1],
+  ['prize_cage', 'the far end', -4, 11.9, -1],
   ['manager_office', 'behind the open door', -24.5, -27.4],
   ['manager_office', 'the west side', -25, -28.6],
   ['electrical_room', 'behind the open door', 3.96, 21.1, -1],

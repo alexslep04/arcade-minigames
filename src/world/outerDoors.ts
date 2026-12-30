@@ -1,11 +1,12 @@
 /** The doors into a side room. On its own, so the interactables and the stealth flow can both ask without importing each other. */
 
-/** Doors into a side room: the restrooms, the staff rooms, and the staff wing with the rooms off it, the vault, the basement's stairs and its electrical room. */
+/** Doors into a side room: the restrooms, the staff rooms, and the staff wing with the rooms off it, the vault, the basement's stairs, its electrical room and its prize cage. */
 export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'casino_restroom_door' | 'closet_door' |
   'employee_door' | 'employee_restroom_door' | 'security_door' |
-  'staff_wing_door' | 'stockroom_door' | 'office_door' | 'electrical_door' |
+  'staff_wing_door' | 'office_door' | 'electrical_door' |
   'vault_lobby_door' | 'vault_door' | 'south_stairs_door' |
-  'staff_wing_west_door' | 'west_stairs_door' | 'electrical_storage_door';
+  'staff_wing_west_door' | 'west_stairs_door' | 'electrical_storage_door' |
+  'break_room_wing_door' | 'prize_cage_door';
 
 export const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   restroom_door: 'Restroom Door',
@@ -16,7 +17,6 @@ export const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   employee_restroom_door: 'Bathroom Door',
   security_door: 'Security Door',
   staff_wing_door: 'Staff Only',
-  stockroom_door: 'Stockroom',
   office_door: "Manager's Office",
   electrical_door: 'Electrical Room',
   vault_lobby_door: 'Vault Lobby',
@@ -25,6 +25,8 @@ export const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   staff_wing_west_door: 'Staff Only',
   west_stairs_door: 'Stairs Down',
   electrical_storage_door: 'Electrical Room',
+  break_room_wing_door: 'Hallway Door',
+  prize_cage_door: 'Prize Cage',
 };
 
 export function isOuterDoorId(id: string): id is OuterDoorId {

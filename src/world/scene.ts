@@ -106,7 +106,6 @@ import { LOST_AND_FOUND_BIN, buildLostAndFound } from './lostAndFound';
 import type { HingedDoor } from './hingedDoor';
 import {
   MAINTENANCE_DISPOSAL,
-  MAINTENANCE_FRIDGE,
   MAINTENANCE_REST_SPOTS,
   MAINTENANCE_ROOM_BOUNDS,
   ToolSpotItems,
@@ -130,7 +129,9 @@ import {
 } from './tokenTapLounge';
 import { buildStaffWing, type StaffWing } from './staffWing';
 import { buildElectricalRoom } from './electricalRoom';
-import { STAFF_WING_BOUNDS, STAFF_WING_WEST_DOOR, WING_GUARD_EDGES, WING_GUARD_NODES } from './staffWingLayout';
+import { BREAK_ROOM_WING_DOOR_INSIDE, STAFF_WING_BOUNDS, STAFF_WING_WEST_DOOR, WING_GUARD_EDGES, WING_GUARD_NODES } from './staffWingLayout';
+import { DRINKS_FRIDGE, STORAGE_EDGES, STORAGE_NODES, STORAGE_NODE_LIST } from './storageLayout';
+import { buildStorage } from './storageProps';
 import type { LoungeSlide } from './loungeTvContent';
 import { buildVault } from './vault';
 import { buildBasement } from './basement';
@@ -296,7 +297,8 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
  * zone tags, then the staff rooms: maintenance room (49-50), employee room (51-52),
  * security room (53-55) and employee restroom (56-57), then the casino restroom's front, entry and spine
  * (58-62), the staff wing (63-69), the vault (70-72), the South stairs from the lounge down (73-76)
- * and the basement (77-88, 89-94), and the West stairs (95-98). Stall interiors are left out, so guards never path into a stall.
+ * and the basement (77-88, 89-94), the West stairs (95-98), the storage hall (99-114) and the Break
+ * Room's door to the staff hallway (115). Stall interiors are left out, so guards never path into a stall.
  */
 export function createGuardNavigationGraph(): WaypointNode[] {
   const customer = createCustomerNavigationGraph();
@@ -382,6 +384,18 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   }
   nodes[last].neighbors.push(foot);
   nodes[foot].neighbors.push(last);
+  // The storage hall and its cage (99-114), with the links to what is in the basement already.
+  const link = (a: number, b: number) => {
+    nodes[a].neighbors.push(b);
+    nodes[b].neighbors.push(a);
+  };
+  const { westDoorway } = STORAGE_NODES;
+  nodes.push(...STORAGE_NODE_LIST.map((at) => ({ ...placeOf(at), neighbors: [] })));
+  const nodeAt = (at: XZ) => nodes.findIndex((node) => distanceOnFloor(node, at) < 1e-6);
+  for (const [a, b] of [...STORAGE_EDGES, [westDoorway, BASEMENT_NODES[5]], [westDoorway, BASEMENT_NODES[6]]] as const) link(nodeAt(a), nodeAt(b));
+  // And the Break Room's way on to the staff hallway (115), before its door there: from the passage, the restroom's door and the room's middle.
+  const throughDoor = nodes.push({ ...BREAK_ROOM_WING_DOOR_INSIDE, neighbors: [] }) - 1;
+  for (const near of [wing + 4, bathroomFront, employeeRoomInside]) link(throughDoor, near);
   return nodes;
 }
 
@@ -3459,6 +3473,7 @@ export class ArcadeWorld {
       for (const door of buildStairs(stair, scene, physics, interactables).doors) registerHingedDoor(doors, door);
     }
     for (const door of buildElectricalRoom(scene, physics, interactables).doors) registerHingedDoor(doors, door);
+    for (const door of buildStorage(scene, physics, interactables).doors) registerHingedDoor(doors, door);
 
     // ========================================================================
     // 6. Collision-Free Navigation Graph & Room Waypoints for Customer NPCs
@@ -3913,7 +3928,7 @@ export class ArcadeWorld {
       bins: this.workerBinStands ??= this.findWorkerBinStands(),
       vending: VENDING_MACHINES.map((machine) => facing(machine.stand, machine)),
       spills: SPILL_SPOTS.map((spot) => ({ ...placeOf(spot), yaw: 0 })),
-      fridge: facing(MAINTENANCE_FRIDGE.stand, MAINTENANCE_FRIDGE),
+      fridge: facing(DRINKS_FRIDGE.stand, DRINKS_FRIDGE),
       disposal: facing(MAINTENANCE_DISPOSAL.stand, MAINTENANCE_DISPOSAL),
       restSeats: MAINTENANCE_REST_SPOTS.map(({ yaw, approach, ...seat }) => ({ seat: { ...placeOf(seat), yaw }, approach: { ...approach } })),
     };
@@ -4243,7 +4258,6 @@ export class ArcadeWorld {
       employee_stall_door: this.doors.get('employee_stall_door')?.isOpen ?? false,
       security_door: this.doors.get('security_door')?.isOpen ?? false,
       staff_wing_door: this.doors.get('staff_wing_door')?.isOpen ?? false,
-      stockroom_door: this.doors.get('stockroom_door')?.isOpen ?? false,
       office_door: this.doors.get('office_door')?.isOpen ?? false,
       electrical_door: this.doors.get('electrical_door')?.isOpen ?? false,
       vault_lobby_door: this.doors.get('vault_lobby_door')?.isOpen ?? false,
@@ -4252,6 +4266,8 @@ export class ArcadeWorld {
       staff_wing_west_door: this.doors.get('staff_wing_west_door')?.isOpen ?? false,
       west_stairs_door: this.doors.get('west_stairs_door')?.isOpen ?? false,
       electrical_storage_door: this.doors.get('electrical_storage_door')?.isOpen ?? false,
+      break_room_wing_door: this.doors.get('break_room_wing_door')?.isOpen ?? false,
+      prize_cage_door: this.doors.get('prize_cage_door')?.isOpen ?? false,
       casino_restroom_door: this.doors.get('casino_restroom_door')?.isOpen ?? false,
       casino_stall_door_0: this.doors.get('casino_stall_door_0')?.isOpen ?? false,
       casino_stall_door_1: this.doors.get('casino_stall_door_1')?.isOpen ?? false,

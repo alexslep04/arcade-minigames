@@ -7,7 +7,8 @@ import { isWingHoldId, StaffWingActions, WING_HOLD_SPOTS, type WingHoldId } from
 import { SEEN_SUFFIX } from '../../src/stealthFlow';
 import type { XZ } from '../../src/world/crowd';
 import { EVIDENCE_LOCKER } from '../../src/world/securityRoom';
-import { OFFICE_DESK_DRAWER, STOCKROOM_DISGUISE_CRATE, STOCKROOM_TICKET_CRATE } from '../../src/world/staffWingLayout';
+import { OFFICE_DESK_DRAWER } from '../../src/world/staffWingLayout';
+import { STOCKROOM_DISGUISE_CRATE, STOCKROOM_TICKET_CRATE } from '../../src/world/storageLayout';
 
 const IDS: readonly WingHoldId[] =
   ['office_desk_drawer', 'stockroom_ticket_crate', 'stockroom_disguise_crate', 'evidence_locker'];
@@ -48,7 +49,7 @@ function setup(seen = false) {
     /** Runs `seconds` of 60 Hz frames at `at`, or `off` metres straight back from the prop's stand. */
     hold(id: WingHoldId, seconds: number, { held = true, off = 0, at }: { held?: boolean; off?: number; at?: XZ } = {}) {
       const { stand } = WING_HOLD_SPOTS[id];
-      const player = at ?? { x: stand.x, z: stand.z + off };
+      const player = at ?? { ...stand, z: stand.z + off };
       for (let i = Math.round(seconds * 60); i > 0; i--) wing.update(1 / 60, player, held);
     },
   };
@@ -129,8 +130,8 @@ describe('StaffWingActions', () => {
   it('right against the prop is in reach, however far from its stand', () => {
     const spots: [WingHoldId, XZ][] = [
       ['evidence_locker', { x: 14.88, z: -22.6 }],
-      ['stockroom_disguise_crate', { x: -19.2, z: -29.4 }],
-      ['stockroom_ticket_crate', { x: -19.9, z: -29.4 }],
+      ['stockroom_disguise_crate', { x: -5, z: 11.3, floor: -1 }],
+      ['stockroom_ticket_crate', { x: -5.7, z: 11.3, floor: -1 }],
       ['office_desk_drawer', { x: -23.8, z: -28.7 }],
     ];
     for (const [id, at] of spots) {
@@ -144,11 +145,11 @@ describe('StaffWingActions', () => {
         expect(t.toasts, id).toEqual([expect.stringMatching(/^Took /)]);
       }
       // 1.2 m from the prop's East side is the limit, level with its middle and off its corner.
-      const { x, z, w, d, stand } = WING_HOLD_SPOTS[id];
+      const { x, z, floor, w, d, stand } = WING_HOLD_SPOTS[id];
       const [east, back] = [x + w / 2, z - d / 2];
       const far = Math.SQRT1_2 * WING_HOLD_RANGE_M;
       for (const past of [-0.01, 0.01]) {
-        for (const edge of [{ x: east + WING_HOLD_RANGE_M + past, z }, { x: east + far + past, z: back - far - past }]) {
+        for (const edge of [{ x: east + WING_HOLD_RANGE_M + past, z, floor }, { x: east + far + past, z: back - far - past, floor }]) {
           expect(Math.hypot(edge.x - stand.x, edge.z - stand.z), id).toBeGreaterThan(WING_HOLD_RANGE_M);
           const t = setup();
           t.press(id);

@@ -29,13 +29,13 @@ import { SECURITY_DOORWAY, SECURITY_ROOM_BOUNDS } from '../../src/world/security
 import { ELECTRICAL_ROOM_BOUNDS } from '../../src/world/basementLayout';
 import {
   MANAGER_OFFICE_BOUNDS,
-  PRIZE_STOCKROOM_BOUNDS,
   STAFF_WING_BOUNDS,
   STAFF_WING_CORRIDOR,
   WING_CORRIDOR_END_X,
   WING_ROOM_DOORS,
   WING_ROOM_DOORWAY,
 } from '../../src/world/staffWingLayout';
+import { PRIZE_CAGE_BOUNDS } from '../../src/world/storageLayout';
 import { VAULT_LOBBY_BOUNDS, VAULT_LOBBY_DOORWAY, VAULT_ROOM_BOUNDS } from '../../src/world/vaultLayout';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument, type Mock2dContext } from './mock2d';
@@ -172,7 +172,7 @@ describe('security cameras in the real arcade', () => {
       ['employee restroom', EMPLOYEE_RESTROOM_BOUNDS],
       ['security room', SECURITY_ROOM_BOUNDS],
       ["manager's office", MANAGER_OFFICE_BOUNDS],
-      ['prize stockroom', PRIZE_STOCKROOM_BOUNDS],
+      ['prize cage', PRIZE_CAGE_BOUNDS],
       [ELECTRICAL_ROOM, ELECTRICAL_ROOM_BOUNDS],
       ['vault', VAULT_ROOM_BOUNDS],
     ];
@@ -204,7 +204,7 @@ describe('security cameras in the real arcade', () => {
       ['employee restroom', EMPLOYEE_RESTROOM_BOUNDS],
       ['security room', SECURITY_ROOM_BOUNDS],
       ["manager's office", MANAGER_OFFICE_BOUNDS],
-      ['prize stockroom', PRIZE_STOCKROOM_BOUNDS],
+      ['prize cage', PRIZE_CAGE_BOUNDS],
       [ELECTRICAL_ROOM, ELECTRICAL_ROOM_BOUNDS],
       ['vault', VAULT_ROOM_BOUNDS],
       ["the spot in front of Dez", { minX: -30.4, maxX: -23.6, minZ: 17.4, maxZ: 19.7 }],
@@ -256,7 +256,7 @@ describe('security cameras in the real arcade', () => {
           const half = WING_ROOM_DOORWAY.width / 2 - 0.06 - 0.3;
           /** The last half metre of the East door, right by the camera, is beside its view. */
           const across = (x: number) => (x === -19.5 ? -half / 2 : half);
-          // The office's, the one of the stairs (V7), and the stockroom's as far as the camera right over it can look down.
+          // The office's, the one of the stairs (V7), and the archway to the Break Room's door as far as the camera right over it can look down.
           const stairsX = -29.86;
           for (const [centreX, zs] of [
             [-22.9, [-23.8, -24.5, -25.2, -26, -26.3, minZ]],
@@ -333,7 +333,7 @@ describe('security cameras in the real arcade', () => {
       expect(head.max.z).toBeLessThan(-23.5 - 1);
       expect(head.min.y).toBeGreaterThan(2.7);
       expect(STAFF_WING_BOUNDS.minX).toBe(minX);
-      const others = ['staff_wing_light_west_panel', 'staff_wing_light_east_panel', 'west_stairs_door_sign', 'office_door_sign', 'stockroom_door_sign'].map((name) =>
+      const others = ['staff_wing_light_west_panel', 'staff_wing_light_east_panel', 'west_stairs_door_sign', 'office_door_sign', 'wing_archway_sign'].map((name) =>
         new THREE.Box3().setFromObject(arcade.scene.getObjectByName(name)!));
       for (const part of parts) for (const other of others) expect(part.intersectsBox(other)).toBe(false);
       const doors = [...WING_ROOM_DOORS.map(({ id }) => id), 'staff_wing_door', 'staff_wing_west_door', 'west_stairs_door'];

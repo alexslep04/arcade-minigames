@@ -1,7 +1,7 @@
 import { WING_HOLD_RANGE_M } from '../sim/config';
 import type { XZ } from './crowd';
 import type { Rect, SearchPoint } from './doorRegistry';
-import { WEST_STAIRS, floorsMeet, type FloorId } from './floors';
+import { WEST_STAIRS, floorsMeet, type FloorId, type StairDoor } from './floors';
 import type { ElectricalPanelId, OuterDoorId, WingPropId } from './interactables';
 import type { NorthAnnexBounds } from './northAnnex';
 import { NORTH_WALL_BACK_Z } from './stallLayout';
@@ -9,7 +9,8 @@ import { NORTH_WALL_BACK_Z } from './stallLayout';
 /**
  * Where everything in the staff wing is (V4E, pure data): a corridor behind the
  * North wall, West of the employee room and its restroom, with the West stairs (V7), the
- * manager's office and the prize stockroom in a row off it, and a door to the arcade at each end.
+ * manager's office and the passage to the Break Room (V7, where the prize stockroom was) in a row
+ * off it, and a door to the arcade at each end.
  */
 
 /** The whole wing. `maxZ` is the lobby face of the North wall. */
@@ -40,7 +41,25 @@ export const STAFF_WING_CORRIDOR: Rect =
 const room = (minX: number, maxX: number): Rect =>
   ({ minX, maxX, minZ: STAFF_WING_BOUNDS.minZ, maxZ: WING_CORRIDOR_WALL.minZ });
 export const MANAGER_OFFICE_BOUNDS: Rect = room(WEST_STAIRS.well.block.maxX, WING_ROOM_WALL.minX);
-export const PRIZE_STOCKROOM_BOUNDS: Rect = room(WING_ROOM_WALL.maxX, STAFF_WING_BOUNDS.maxX);
+
+/** The passage to the Break Room, an open part of the hallway: its archway in the hallway's wall included. */
+export const WING_PASSAGE_BOUNDS: Rect =
+  { minX: WING_ROOM_WALL.maxX, maxX: STAFF_WING_BOUNDS.maxX, minZ: -28.7, maxZ: WING_CORRIDOR_WALL.maxZ };
+/** The archway, two bodies wide, over which the way on is written. */
+export const WING_ARCHWAY = { minX: -20.7, maxX: -18.7, height: 2.4, sign: 'BREAK ROOM' } as const;
+/**
+ * The Break Room's second door, through its own West wall and the wing's East one. The leaf hangs in
+ * the passage's half of them, so that open it ends short of the way to the restroom, along the end
+ * of the bench. Its room is the Break Room.
+ */
+export const BREAK_ROOM_WING_DOOR: StairDoor = {
+  id: 'break_room_wing_door', wall: 'east', min: -28.4, max: -26.9, height: 2.4,
+  outside: STAFF_WING_BOUNDS.maxX, inside: -17.2, hinge: 'south', sign: 'BREAK ROOM',
+};
+/** Where one stands before it, on either side. */
+const BREAK_ROOM_WING_DOOR_Z = (BREAK_ROOM_WING_DOOR.min + BREAK_ROOM_WING_DOOR.max) / 2;
+export const WING_PASSAGE_MID = { x: -19.5, z: BREAK_ROOM_WING_DOOR_Z } as const;
+export const BREAK_ROOM_WING_DOOR_INSIDE = { x: -15.2, z: BREAK_ROOM_WING_DOOR_Z } as const;
 
 /** The middle of the corridor's 3 m of clear floor, and the middle of the rooms' floor. */
 export const WING_CORRIDOR_MID_Z = (NORTH_WALL_BACK_Z + WING_CORRIDOR_WALL.maxZ) / 2;
@@ -59,7 +78,6 @@ export interface WingDoor {
 
 export const WING_ROOM_DOORS: readonly WingDoor[] = [
   { id: 'office_door', centreX: -22.9, hinge: 'west', sign: 'MANAGER' },
-  { id: 'stockroom_door', centreX: -19.5, hinge: 'east', sign: 'STOCKROOM' },
 ];
 /** The room doorways' width with the frame, their height, and the frames' room-side face. */
 export const WING_ROOM_DOORWAY = { width: 1.5, height: 2.4, roomZ: WING_CORRIDOR_WALL.minZ - 0.02 } as const;
@@ -118,25 +136,6 @@ export const OFFICE_SAFE: WingPropSpot = {
   stand: { x: -22.15, z: fromBack(1.5), yaw: Math.PI },
 };
 
-/** The stockroom: shelves along the back wall, the two crates before them, and the prize boxes by the West wall. */
-export const STOCKROOM_SHELVES: WingSpot = {
-  id: 'stockroom_shelves', x: -19.55, z: fromBack(0.25), w: 3.7, d: 0.5, h: 2.2, y: 0,
-  stand: { x: -19.55, z: fromBack(1.3), yaw: Math.PI },
-};
-export const STOCKROOM_TICKET_CRATE: WingPropSpot = {
-  id: 'stockroom_ticket_crate', x: -20.9, z: fromBack(0.85), w: 0.7, d: 0.6, h: 0.6, y: 0,
-  // 0.1 m closer than the disguise crate's: the boxes' corner leaves a body no room there.
-  stand: { x: -20.9, z: fromBack(1.6), yaw: Math.PI },
-};
-export const STOCKROOM_DISGUISE_CRATE: WingPropSpot = {
-  id: 'stockroom_disguise_crate', x: -18.3, z: fromBack(0.85), w: 0.7, d: 0.6, h: 0.6, y: 0,
-  stand: { x: -18.3, z: fromBack(1.7), yaw: Math.PI },
-};
-export const STOCKROOM_BOXES: WingPropSpot = {
-  id: 'stockroom_boxes', x: -21.2, z: fromBack(2.4), w: 0.6, d: 0.8, h: 0.9, y: 0,
-  stand: { x: -20.5, z: fromBack(2.3), yaw: -Math.PI / 2 },
-};
-
 /**
  * Where the hallway's camera hangs (V5C): since V7 in the corner by the East door, as near as the
  * housing behind the lens fits, looking down the hallway to its South side: both doors to the
@@ -146,7 +145,7 @@ export const HALL_CAMERA_MOUNT =
   { x: WING_CORRIDOR_END_X - 0.38, y: 2.9, z: WING_CORRIDOR_WALL.maxZ + 0.32, yaw: -0.92, pitch: -0.33 } as const;
 
 /**
- * The wing's lights, a glowing ceiling panel over each. The East one is just inside the rooms, near
+ * The wing's lights, a glowing ceiling panel over each. The East one is just inside the passage, near
  * enough to their wall to reach over it to the corridor's far side; the West one hangs in the
  * corridor, since the stairs beside it have lamps of their own.
  */
@@ -158,13 +157,13 @@ export const WING_LIGHTS = [
 /** The West end of the corridor, on the line of its door and far enough off the leaf that stands open there. */
 const WEST_END = { x: (STAFF_WING_WEST_DOOR.doorXMin + STAFF_WING_WEST_DOOR.doorXMax) / 2, z: -25.4 };
 
-/** Guard nav nodes 63-69: before the wing's East door, three along the corridor, one in each room, and before its West door. */
+/** Guard nav nodes 63-69: before the wing's East door, three along the corridor, one in the passage and one in the office, and before its West door. */
 export const WING_GUARD_NODES: readonly { x: number; z: number }[] = [
   { x: -19.5, z: -21.2 },
   { x: -19.5, z: WING_CORRIDOR_MID_Z },
   { x: -22.9, z: WING_CORRIDOR_MID_Z },
   WEST_END,
-  { x: -19.5, z: WING_ROOMS_MID_Z },
+  WING_PASSAGE_MID,
   { x: -22.9, z: WING_ROOMS_MID_Z },
   { x: WEST_END.x, z: -21.2 },
 ];

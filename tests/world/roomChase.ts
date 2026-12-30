@@ -14,7 +14,7 @@ import { DOORS, DT, guardArcade, parkOthers } from './guardArcade';
 /** In front of a room: before its door, or for a room off another one, before that one's. */
 const OUTER_DOOR: Partial<Record<AreaId, string>> = {
   employee_restroom: 'employee_door',
-  prize_stockroom: 'staff_wing_door', manager_office: 'staff_wing_door',
+  manager_office: 'staff_wing_door',
   vault: 'vault_lobby_door',
 };
 const gap = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -96,8 +96,8 @@ export async function roomChase() {
     alarmed(room: AreaId, spot: XZ, dark: boolean): HuntEnd {
       const [outer] = wayIn(room);
       put(spot);
-      // The passage before the electrical room is 3 m wide.
-      begin(dark, outer(room === 'electrical_room' ? -2.4 : -4), outer(0));
+      // The passage before the electrical room is 3 m wide, the aisle before the cage 2.5 m, with shelves behind it.
+      begin(dark, outer(room === 'electrical_room' ? -2.4 : room === 'prize_cage' ? -1.3 : -4), outer(0));
       guards.raiseAlarm(placeOfFeet(here()));
       return hunt(dark);
     },
@@ -111,9 +111,9 @@ export async function roomChase() {
       const door = ways[ways.length - 1];
       const stops = [door(-1.2), door(1.1), ...(room === 'vault' ? [wayIn(room)[1](1.1)] : []), spot];
       // Off the corridor the guard comes along it; elsewhere, from straight behind.
-      const nested = ways.length > 1 || room === 'electrical_room';
+      const nested = ways.length > 1 || room === 'electrical_room' || room === 'prize_cage';
       const start = door(nested ? -1 : -1.5);
-      const guardFrom = nested ? { x: start.x + (room === 'prize_stockroom' ? -2.5 : 2.5), z: start.z, floor: start.floor } : door(-4.5);
+      const guardFrom = nested ? { x: start.x + (room === 'prize_cage' ? -2.5 : 2.5), z: start.z, floor: start.floor } : door(-4.5);
       put(start);
       begin(dark, guardFrom, start);
       let stuck = 0;

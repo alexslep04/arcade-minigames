@@ -53,7 +53,12 @@ export interface AnnexExtras {
   frontDoor?: { doorXMin: number; doorXMax: number; sign: string };
   /** The part of it, walls included, that somebody else builds: a stairwell. */
   well?: FloorRect;
+  /** An opening through one of its side walls, for the caller to frame. */
+  sideDoor?: SideDoorway;
 }
+
+/** Along the wall it is `min` to `max`, in z. */
+export interface SideDoorway { side: 'west' | 'east'; min: number; max: number; height: number }
 
 /** The clear opening inside an annex's door frame, where its door hangs. */
 export interface DoorOpening {
@@ -124,7 +129,7 @@ export function buildNorthAnnexShell(
   bounds: NorthAnnexBounds,
   look: NorthAnnexLook,
   backDoor?: BackDoorway,
-  { frontDoor, well }: AnnexExtras = {},
+  { frontDoor, well, sideDoor }: AnnexExtras = {},
 ): DoorOpening {
   const { minX, maxX, minZ, maxZ, doorHeight } = bounds;
   const width = maxX - minX;
@@ -179,7 +184,15 @@ export function buildNorthAnnexShell(
   };
   // West and East walls run into the North wall; the back wall closes the corners.
   const frontZ = maxZ - LOBBY_FACE_INSET;
-  for (const x of [minX - WALL_T / 2, maxX + WALL_T / 2]) solidWall(x, (minZ + frontZ) / 2, WALL_T, frontZ - minZ);
+  for (const [side, x] of [['west', minX - WALL_T / 2], ['east', maxX + WALL_T / 2]] as const) {
+    if (sideDoor?.side !== side) {
+      solidWall(x, (minZ + frontZ) / 2, WALL_T, frontZ - minZ);
+      continue;
+    }
+    const { min, max, height: doorH } = sideDoor;
+    for (const [from, to] of [[minZ, min], [max, frontZ]]) solidWall(x, (from + to) / 2, WALL_T, to - from);
+    solid(wallMat, WALL_T, height - doorH, max - min, x, (doorH + height) / 2, (min + max) / 2);
+  }
   const backZ = minZ - WALL_T / 2;
   if (backDoor) {
     const { xMin, xMax, height: doorH } = backDoor;

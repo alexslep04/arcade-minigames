@@ -93,18 +93,18 @@ function jobTask(job: ShiftJob, names: JobNames): string {
       return 'Repair the Token Tap jukebox';
     case 'restock_vending': {
       const { area } = VENDING_MACHINES[job.target];
-      return `Bring a crate from the maintenance fridge to the SOLD OUT Fizz-O-Matic (${VENDING_AREA_LABELS[area]})`;
+      return `Bring a crate from the basement fridge to the SOLD OUT Fizz-O-Matic (${VENDING_AREA_LABELS[area]})`;
     }
     case 'refill_soap': {
       const { restroom } = SOAP_DISPENSERS[job.target];
-      return `Bring a soap refill from the maintenance shelf to the empty dispenser (${RESTROOM_LABELS[restroom]})`;
+      return `Bring a soap refill from the basement storage to the empty dispenser (${RESTROOM_LABELS[restroom]})`;
     }
     case 'unclog_toilet': {
       const { restroom, stall } = TOILET_SPOTS[job.target];
       return `Unclog the OUT OF ORDER toilet (${RESTROOM_LABELS[restroom]}, stall ${stall + 1})`;
     }
     case 'restock_stockroom':
-      return `Restock the Prize Counter: carry ${STOCKROOM_BOXES_PER_JOB} boxes from the prize stockroom (${prizeBoxesDelivered(job.progress)}/${STOCKROOM_BOXES_PER_JOB})`;
+      return `Restock the Prize Counter: carry ${STOCKROOM_BOXES_PER_JOB} boxes from the basement prize cage (${prizeBoxesDelivered(job.progress)}/${STOCKROOM_BOXES_PER_JOB})`;
     case 'restore_power':
       return 'Restore Power: use the main power panel in the electrical room (pass included)';
   }

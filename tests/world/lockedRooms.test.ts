@@ -22,7 +22,8 @@ import {
 import { SECURITY_ROOM_BOUNDS } from '../../src/world/securityRoom';
 import { ELECTRICAL_ROOM_BOUNDS } from '../../src/world/basementLayout';
 import { groundY, type FloorId, type XZ } from '../../src/world/floors';
-import { MANAGER_OFFICE_BOUNDS, PRIZE_STOCKROOM_BOUNDS, STAFF_WING_CORRIDOR } from '../../src/world/staffWingLayout';
+import { MANAGER_OFFICE_BOUNDS, STAFF_WING_CORRIDOR, WING_PASSAGE_BOUNDS } from '../../src/world/staffWingLayout';
+import { PRIZE_CAGE_BOUNDS } from '../../src/world/storageLayout';
 import { VAULT_LOBBY_BOUNDS, VAULT_ROOM_BOUNDS } from '../../src/world/vaultLayout';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
@@ -101,7 +102,7 @@ describe('the hallway camera and the rooms it watches (V5C)', () => {
     expect(walk([HALL, OFFICE, OFFICE], () => true)).toEqual([1]);
   });
 
-  it('is silent with a job pass, in an escort, unseen, or for the stockroom', () => {
+  it('is silent with a job pass, in an escort, unseen, or for the passage to the Break Room', () => {
     for (const no of [{ hasPass: true }, { escorted: true }, { seenAtDoor: false }, { alarmActive: true },
       { room: null }, { room: 'security_room' as const }, { wasRoom: 'manager_office' as const }]) {
       expect(hallCameraTrespass({ ...entry, ...no }), JSON.stringify(no)).toBe(false);
@@ -211,10 +212,10 @@ describe('keycard doors (V4E)', () => {
     for (const { id, access } of DOOR_SPECS) expect(isKeycardDoorId(id), id).toBe(access === 'keycard');
   });
 
-  it('lockedRoomAt names the locked room, and nothing in the corridor, the stockroom or the lobby', () => {
+  it('lockedRoomAt names the locked room, and nothing in the corridor, its passage, the prize cage or the lobby', () => {
     for (const room of [...LOCKED_ROOMS, 'vault'] as const) for (const p of spotsIn(room)) expect(lockedRoomAt(p), room).toBe(room);
-    for (const b of [STAFF_WING_CORRIDOR, PRIZE_STOCKROOM_BOUNDS]) {
-      expect(lockedRoomAt({ x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 })).toBeNull();
+    for (const b of [STAFF_WING_CORRIDOR, WING_PASSAGE_BOUNDS, PRIZE_CAGE_BOUNDS]) {
+      expect(lockedRoomAt({ x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2, floor: b.floor })).toBeNull();
     }
     for (const p of [FAR, { x: 11.4, z: -17.5 }]) expect(lockedRoomAt(p)).toBeNull();
   });

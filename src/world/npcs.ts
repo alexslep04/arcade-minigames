@@ -1277,7 +1277,7 @@ export class NpcManager {
       const current = best[kind];
       if (distance > 2 || (current && distance >= current.distance) || customer.inStall) continue;
       if (look.dot(customer.facing) <= .2 || offset.dot(customer.facing) <= 0 ||
-          offset.dot(look) <= 0 || !world.hasLineOfSight(eye, customer.position.clone().setY(eyeLevelAt(at)))) continue;
+          offset.dot(look) <= 0 || !world.canReach(eye, customer.position.clone().setY(eyeLevelAt(at)))) continue;
       best[kind] = { customer, distance };
     }
     return (best.full ?? best.empty)?.customer ?? null;

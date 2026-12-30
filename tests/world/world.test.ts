@@ -1257,7 +1257,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       const bounds = SOUTH_RESTROOM_ANNEX_BOUNDS;
       expect(bounds.minZ).toBe(23);
       expect((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)).toBeCloseTo(78.1, 4);
-      expect(doors.size).toBe(31); // the two stairs', the staff wing's second and the electrical room's second (V7), 13 stalls, 3 restroom entrances, closet, employee room and security room, employee restroom and its stall, 4 in the staff wing, the vault's 2
+      expect(doors.size).toBe(32); // the prize cage's and the Break Room's to the hallway (V7), the two stairs', the staff wing's second and the electrical room's second (V7), 13 stalls, 3 restroom entrances, closet, employee room and security room, employee restroom and its stall, 3 in the staff wing, the vault's 2
       const world = Object.assign(Object.create(ArcadeWorld.prototype), { doors, physics: physicsStub });
       for (const [id, entry] of doors) {
         expect(world.toggleDoor(id)).toBe(true);
@@ -2022,7 +2022,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('V3A guard nav: 99 nodes with restroom common areas, the V3B2 closet, the V3C employee room, the V3C2 security room, the V4B employee restroom, the V4E casino restroom and staff wing, the V5D vault, the V7 stairs, basement and West lobby, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
+  it('V3A guard nav: 116 nodes with restroom common areas, the V3B2 closet, the V3C employee room, the V3C2 security room, the V4B employee restroom, the V4E casino restroom and staff wing, the V5D vault, the V7 stairs, basement and West lobby, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables } = await buildArcade();
@@ -2032,9 +2032,10 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       // 37 arcade + 12 restroom common-area nodes + the maintenance closet's 2 (V3B2)
       // + the employee room's 2 (V3C) + the security room's 3 (V3C2) + the employee restroom's 2 (V4B)
       // + the casino restroom's 5 and the staff wing's 7 (V4E) + the vault's 3 (V5D)
-      // + the South stairs' 4, the basement's 18 and the West stairs' 4 (V7).
+      // + the South stairs' 4, the basement's 18, the West stairs' 4, the storage hall's 16
+      // and the Break Room's at its door to the staff hallway (V7).
       // The staff wing's last is before its West door, in the West wing.
-      expect(guard).toHaveLength(99);
+      expect(guard).toHaveLength(116);
       expect(guard.some(n => 'stallId' in n)).toBe(false);
       for (let i = 0; i < 37; i++) {
         expect(guard[i].x).toBe(arcade[i].x);
@@ -2050,7 +2051,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       expect(guard.slice(56, 58).every(n => n.zone === undefined && n.x < -12 && n.z < -25)).toBe(true);
       expect(guard.slice(63, 70).every(n => n.zone === undefined && n.x < -19 && n.z < -21)).toBe(true);
       expect(guard.slice(70, 73).every(n => n.zone === undefined && n.x > 27 && n.z === -2)).toBe(true);
-      expect(guard.slice(73).map(n => n.floor ?? 0)).toEqual([0, 0, 0, ...Array.from({ length: 19 }, () => -1), 0, 0, 0, -1]);
+      expect(guard.slice(73).map(n => n.floor ?? 0)).toEqual([0, 0, 0, ...Array.from({ length: 19 }, () => -1), 0, 0, 0, ...Array.from({ length: 17 }, () => -1), 0]);
       expect(guard.slice(0, 73).every(n => n.floor === undefined)).toBe(true);
       expect(guard.filter(n => n.zone === 'west_restroom')).toHaveLength(6);
       expect(guard.filter(n => n.zone === 'south_restroom')).toHaveLength(6);

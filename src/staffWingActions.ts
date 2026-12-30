@@ -13,11 +13,10 @@ import { evidenceSummary, wingContext, wingPropPrompt, type WingPropId } from '.
 import { EVIDENCE_LOCKER } from './world/securityRoom';
 import {
   OFFICE_DESK_DRAWER,
-  STOCKROOM_DISGUISE_CRATE,
-  STOCKROOM_TICKET_CRATE,
   inHoldReach,
   type WingPropSpot,
 } from './world/staffWingLayout';
+import { STOCKROOM_DISGUISE_CRATE, STOCKROOM_TICKET_CRATE } from './world/storageLayout';
 
 export type WingHoldId = Exclude<WingPropId, 'office_safe' | 'stockroom_boxes'>;
 

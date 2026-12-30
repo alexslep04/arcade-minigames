@@ -168,8 +168,8 @@ describe('the South stairs in the built arcade', () => {
     expect(at(top)).toEqual(middle);
     const { pool } = world.getLighting();
     expect(pool.lights).toHaveLength(LIGHT_POOL_SIZE);
-    // 29 upstairs as ever, 17 in the basement, 2 on each of the stairs.
-    expect([LIGHT_POOL_SIZE, BASEMENT_LIGHTS.length]).toEqual([29, 17]);
+    // 29 upstairs as ever, 22 in the basement, 6 of them the storage hall's, 2 on each of the stairs.
+    expect([LIGHT_POOL_SIZE, BASEMENT_LIGHTS.length]).toEqual([29, 22]);
     expect((stairsGroup(scene).userData.lights as { lights: unknown[] }[]).map((stair) => stair.lights.length)).toEqual([2, 2]);
   });
 

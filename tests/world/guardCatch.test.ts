@@ -13,14 +13,17 @@ import {
   GUARD_STANDOFF_SECONDS,
   SecurityGuardManager,
 } from '../../src/world/securityGuards';
-import { OFFICE_DESK, STOCKROOM_TICKET_CRATE } from '../../src/world/staffWingLayout';
+import type { XZ } from '../../src/world/crowd';
+import { FLOOR_Y, floorOf, placeOf } from '../../src/world/floors';
+import { OFFICE_DESK } from '../../src/world/staffWingLayout';
+import { STOCKROOM_TICKET_CRATE, STORAGE_NODES } from '../../src/world/storageLayout';
 import { DT, guardArcade, HIDDEN, parkOthers } from './guardArcade';
 
-type Point = { x: number; z: number };
+type Point = XZ;
 
 const EYE_M = 1.65;
 const state = createInitialState(() => 0.5);
-const at = ({ x, z }: Point, feet = 0) => new THREE.Vector3(x, feet + EYE_M, z);
+const at = (p: Point, feet = 0) => new THREE.Vector3(p.x, FLOOR_Y[floorOf(p)] + feet + EYE_M, p.z);
 const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
 describe('furniture is no safe place from guards (V4E)', () => {
@@ -43,7 +46,7 @@ describe('furniture is no safe place from guards (V4E)', () => {
   const chase = (from: Point, playerAt: (t: number) => THREE.Vector3, limit: number): number => {
     const { guard, step, caught } = arcade;
     const first = playerAt(0);
-    Object.assign(guard, { x: from.x, z: from.z, yaw: Math.atan2(first.x - from.x, first.z - from.z) });
+    Object.assign(guard, placeOf(from), { floor: floorOf(from), yaw: Math.atan2(first.x - from.x, first.z - from.z) });
     for (let t = 0; t < limit; t += DT) {
       step(playerAt(t), true);
       if (caught.mock.calls.length) return t;
@@ -51,9 +54,8 @@ describe('furniture is no safe place from guards (V4E)', () => {
     return Infinity;
   };
 
-  it('a player standing on the office desk, a stockroom crate or the security desk is caught', () => {
+  it('a player standing on the office desk, a crate in the prize cage or the security desk is caught', () => {
     const office = { x: -22.9, z: -28.5 };
-    const stockroom = { x: -19.5, z: -28.5 };
     const cases: [string, Point, Point, number][] = [];
     for (const dx of [-0.75, -0.4, 0, 0.4, 0.75]) {
       for (const dz of [-0.3, 0, 0.3]) {
@@ -62,7 +64,7 @@ describe('furniture is no safe place from guards (V4E)', () => {
     }
     for (const dx of [-0.3, 0, 0.3]) {
       const { x, z, h } = STOCKROOM_TICKET_CRATE;
-      cases.push(['ticket crate', stockroom, { x: x + dx, z }, h]);
+      cases.push(['ticket crate', STORAGE_NODES.cage, { x: x + dx, z, floor: -1 }, h]);
     }
     for (const x of [15.8, 16.1, 16.4]) {
       for (const z of [-21, -20.5, -20, -19.5, -19]) cases.push(['security desk', SECURITY_DOOR_INSIDE, { x, z }, 0.76]);

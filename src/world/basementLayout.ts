@@ -1,5 +1,6 @@
 import { FLOOR_Y, WEST_STAIRS, cutOut, type FloorRect, type StairDoor, type XZ } from './floors';
 import type { ElectricalPanelSpot } from './staffWingLayout';
+import { PRIZE_CAGE_BOUNDS, PRIZE_CAGE_WIRE, STORAGE_DOORWAYS, STORAGE_LAMPS, STORAGE_MID, STORAGE_OPEN } from './storageLayout';
 
 /**
  * Where everything in the basement is (V7, pure data, world coordinates). What is not one of the
@@ -16,12 +17,8 @@ export const BASEMENT_WEST_BOUNDS = below(-31, 12, -27.5, 30.3);
 /** The vault's side, solid until the vault moves here. Solid ground stays between the two. */
 export const BASEMENT_EAST_BOUNDS = below(13.18, 36.5, -17, 23);
 
-/** The whole of the storage hall. */
+/** All that the loop goes round: the storage hall (storageLayout.ts) and the ground left solid beside it. */
 export const STORAGE_HALL_BOUNDS = below(-25.3, -3.3, 5.4, 25.4);
-/** The part of it that is dug out; the rest is still solid. */
-export const STORAGE_OPEN = below(-12.3, -3.3, 16.4, 25.4);
-/** Its two ways out, through the hall's East and South walls. */
-export const STORAGE_DOORWAYS: readonly FloorRect[] = [below(-3.3, -3, 19, 21), below(-9, -7, 25.4, 25.7)];
 export const STORAGE_DOORWAY_HEIGHT_M = 2.5;
 
 /** 3 m wide, all the way round the storage hall: North, East, South and West. */
@@ -78,8 +75,9 @@ export const ELECTRICAL_CAMERA_MOUNT =
 
 /** Every place somebody can stand in the West side, the stairwells aside. */
 export const BASEMENT_OPEN: readonly FloorRect[] = [
-  ...SERVICE_CORRIDOR, SOUTH_STAIRS_PASSAGE, STORAGE_OPEN, ...STORAGE_DOORWAYS,
+  ...SERVICE_CORRIDOR, SOUTH_STAIRS_PASSAGE, ...STORAGE_OPEN, ...STORAGE_DOORWAYS,
   WEST_STAIRS_PASSAGE, ELECTRICAL_ROOM_BOUNDS, ...ELECTRICAL_DOORWAYS,
+  PRIZE_CAGE_BOUNDS, PRIZE_CAGE_WIRE.west, PRIZE_CAGE_WIRE.south,
 ];
 
 /** What is left of the West side when the open places and `wells` are dug out of it. */
@@ -89,7 +87,6 @@ export function basementGround(wells: readonly FloorRect[]): FloorRect[] {
 
 const [NORTH_Z, EAST_X, SOUTH_Z, WEST_X] = [3.6, -1.5, 27.2, -27.1];
 const PASSAGE_Z = 23.6;
-const STORAGE_MID = { x: -8, z: 20, floor: -1 } as const;
 const at = (x: number, z: number): XZ => ({ x, z, floor: -1 });
 
 /**
@@ -131,10 +128,6 @@ export const CORRIDOR_SEARCH_POINTS: readonly (XZ & { yaw: number })[] = [
   { ...BASEMENT_NODES[4], yaw: Math.PI / 2 },
   { ...BASEMENT_NODES[1], yaw: -Math.PI / 2 },
 ];
-export const STORAGE_SEARCH_POINTS: readonly (XZ & { yaw: number })[] = [
-  { ...STORAGE_MID, yaw: -Math.PI / 2 },
-  { x: -10.8, z: 23.9, floor: -1, yaw: Math.PI / 2 },
-];
 
 /** Just inside, and then where neither open leaf hides anything. */
 export const ELECTRICAL_SEARCH_POINTS: readonly (XZ & { yaw: number })[] = [
@@ -154,7 +147,7 @@ export const BASEMENT_LIGHTS: readonly BasementLight[] = [
   ...lamps('corridor_north', [[EAST_X, NORTH_Z], [-10, NORTH_Z], [-18.5, NORTH_Z]]),
   ...lamps('corridor_west', [[WEST_X, NORTH_Z], [WEST_X, 11.5], [WEST_X, 19.3]]),
   ...lamps('corridor_south', [[WEST_X, SOUTH_Z], [-18.5, SOUTH_Z], [-10, SOUTH_Z]]),
-  ...lamps('storage', [[STORAGE_MID.x, STORAGE_MID.z]]),
+  ...lamps('storage', STORAGE_LAMPS),
   ...lamps('electrical', [[2.46, 19.7]]),
   ...lamps('west_passage', [[WEST_X, -5], [WEST_X, -13.5], [WEST_X, -22]]),
 ];
@@ -174,4 +167,8 @@ export const BASEMENT_SIGNS: readonly BasementSign[] = [
   { text: 'STAIRS UP', x: -27.46, z: -26.5, yaw: SOUTH, hung: true },
   { text: 'STORAGE', x: -3 + OFF_WALL, z: 18, yaw: EAST },
   { text: 'STORAGE', x: -6, z: 25.7 + OFF_WALL, yaw: SOUTH },
+  // By the hall's West way in, and the ways out of it.
+  { text: 'STORAGE', x: -25.6 - OFF_WALL, z: 14.3, yaw: WEST },
+  { text: 'STAIRS UP', x: -3.3 - OFF_WALL, z: 18.2, yaw: WEST },
+  { text: 'STAIRS UP', x: -25.3 + OFF_WALL, z: 14.1, yaw: EAST },
 ];

@@ -101,12 +101,15 @@ export function projectLastKnown(seen: XZ, heading: XZ | null, canWalk: (a: XZ, 
 
 export const isInside = (p: XZ, { bounds }: SearchArea) => bounds.some((r) => inRect(p, r));
 
-function goesThrough(seen: XZ, heading: XZ, area: SearchArea): boolean {
-  return area.doorways.some((door) => {
+function goesThrough(seen: XZ, heading: XZ, area: SearchArea, doorways: readonly XZ[], inside?: SearchArea): boolean {
+  return doorways.some((door) => {
     const dx = door.x - seen.x;
     const dz = door.z - seen.z;
     const dist = distanceOnFloor(door, seen);
     if (dist > (area.followRadiusM ?? FOLLOW_DOOR_RADIUS_M)) return false;
+    // From round a corner of the area they were in, the door is behind a wall.
+    const share = 1 - 1 / dist;
+    if (inside && share > 0 && !isInside({ ...placeOf(seen), x: seen.x + dx * share, z: seen.z + dz * share }, inside)) return false;
     // How near the heading passes to the doorway's middle; behind him, he is only getting farther.
     const forward = dx * heading.x + dz * heading.z;
     const miss = forward > 0 ? Math.abs(dx * heading.z - dz * heading.x) : dist;
@@ -119,9 +122,12 @@ function goesThrough(seen: XZ, heading: XZ, area: SearchArea): boolean {
 const outsideBy = ({ x, z, floor }: XZ, { bounds }: SearchArea): number =>
   Math.min(Infinity, ...bounds.filter((r) => sameFloor({ floor }, r)).map((r) => Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minZ - z, 0, z - r.maxZ))));
 
+const allDoorways = ({ doorways, passages = [] }: SearchArea): XZ[] =>
+  [...doorways, ...passages.map(({ door }) => door).filter((door) => !doorways.includes(door))];
+
 /** In the area's doorway, which is in no area itself, and not on the way out. */
 const isInDoorway = (seen: XZ, heading: XZ, area: SearchArea) =>
-  area.doorways.some((door) => distanceOnFloor(door, seen) <= IN_DOORWAY_M) &&
+  allDoorways(area).some((door) => distanceOnFloor(door, seen) <= IN_DOORWAY_M) &&
   outsideBy(ahead(seen, heading, 1), area) <= outsideBy(seen, area) + EPS;
 
 /**
@@ -132,8 +138,11 @@ const isInDoorway = (seen: XZ, heading: XZ, area: SearchArea) =>
 export function followThrough(seen: XZ, heading: XZ | null, areas: readonly SearchArea[]): SearchArea | null {
   // The door first: one follow area can open off another.
   const inside = areas.find((area) => isInside(seen, area));
+  /** The area's ways in from where they were. */
+  const waysIn = (area: SearchArea) => (area.from === inside?.id ? area.doorways
+    : (area.passages ?? []).filter(({ from }) => from === inside?.id).map(({ door }) => door));
   const entered = heading &&
-    areas.find((area) => area !== inside && area.from === inside?.id && goesThrough(seen, heading, area));
+    areas.find((area) => area !== inside && goesThrough(seen, heading, area, waysIn(area), inside));
   return entered || (inside ??
     (heading && areas.find((area) => isInDoorway(seen, heading, area))) ?? null);
 }
@@ -144,8 +153,9 @@ export function followThrough(seen: XZ, heading: XZ | null, areas: readonly Sear
  * if its search starts from the sighting anyway.
  */
 export function fromWayIn(area: SearchArea, seen: XZ): SearchArea {
-  if (area.fromSighting || area.doorways.length < 2) return area;
-  const door = area.doorways.reduce((best, d) => (nearness(d, seen) < nearness(best, seen) ? d : best));
+  const doorways = allDoorways(area);
+  if (area.fromSighting || doorways.length < 2) return area;
+  const door = doorways.reduce((best, d) => (nearness(d, seen) < nearness(best, seen) ? d : best));
   return { ...area, points: [...area.points].sort((a, b) => nearness(door, a) - nearness(door, b)) };
 }
 

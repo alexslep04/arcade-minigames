@@ -484,8 +484,8 @@ describe('Lights Out (V4F)', () => {
         }
       }
     }
-    // The stockroom is nobody's business, nor are the stairs.
-    for (const [door, x, z] of [['stockroom_door', -19.5, -27.6], ['west_stairs_door', -29.86, -27.6]] as const) {
+    // The passage to the Break Room is nobody's business, nor are the stairs.
+    for (const [door, x, z] of [['break_room_wing_door', -19.5, -27.6], ['west_stairs_door', -29.86, -27.6]] as const) {
       t.restart();
       t.watch(true);
       t.place({ x, z: -24.8 });

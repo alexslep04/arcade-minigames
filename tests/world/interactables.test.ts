@@ -561,7 +561,7 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
     expect(aim('trash_bin_3', take(shift(jobs))))
       .toEqual(reads('trash_bin_3', `${bin} — Dump the trash bag first`, false));
 
-    const empty = reads('soap_dispenser_4', 'Soap Dispenser — Empty (refills are in the maintenance room)', false);
+    const empty = reads('soap_dispenser_4', 'Soap Dispenser — Empty (refills are in the basement storage)', false);
     expect(aim('soap_dispenser_4', shift(jobs))).toEqual(empty);
     expect(aim('soap_dispenser_4', take(shift(jobs)))).toEqual(empty);
     expect(aim('soap_dispenser_4', take(shift(jobs), 'job_1')))
@@ -705,7 +705,7 @@ describe('the keycard doors (V3C2, V4E)', () => {
     }
     expect(aim('closet_door', { unlockedKeycardDoors: new Set() }))
       .toEqual({ id: 'closet_door', prompt: '[E] Open Maintenance Door', actionable: true });
-    expect(aim('stockroom_door', undefined))
-      .toEqual({ id: 'stockroom_door', prompt: '[E] Open Stockroom', actionable: true });
+    expect(aim('prize_cage_door', undefined))
+      .toEqual({ id: 'prize_cage_door', prompt: '[E] Open Prize Cage', actionable: true });
   });
 });

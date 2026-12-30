@@ -532,7 +532,7 @@ describe('the vault lobby (V5C)', () => {
 
   it('a customer reporting to a guard in the lobby waits outside it, in the casino', () => {
     const wait = areaSpec('vault_lobby').waitPoint!;
-    expect(STAFF_AREAS[9].waitPoint).toEqual(wait);
+    expect(STAFF_AREAS.find(({ bounds }) => bounds === areaSpec('vault_lobby').bounds)!.waitPoint).toEqual(wait);
     // Inside, in a corner, or in the doorway.
     for (const guard of [{ x: 30.5, z: -2 }, { x: 31.4, z: 0 }, { x: 28.95, z: -2 }, { x: 31.9, z: -2 }, { x: 35, z: -5 }]) {
       expect(reporterDestination({ x: 22, z: -4 }, [guard])).toEqual(wait);

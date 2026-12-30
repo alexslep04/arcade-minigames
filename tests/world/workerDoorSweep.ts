@@ -19,13 +19,13 @@ const DOORS = [
   ['closet_door', { x: -7.2, z: -23.25 }, { x: 0, z: -1 }],
   ['security_door', { x: 13, z: -17.5 }, { x: 1, z: 0 }],
   ['staff_wing_door', { x: -19.5, z: -23.25 }, { x: 0, z: -1 }],
-  ['stockroom_door', { x: -19.5, z: -26.6 }, { x: 0, z: -1 }],
   ['office_door', { x: -22.9, z: -26.6 }, { x: 0, z: -1 }],
   ['electrical_door', { x: 2.46, z: 21.95, floor: -1 }, { x: 0, z: -1 }],
   ['south_stairs_door', { x: 9.95, z: 23.17 }, { x: 0, z: 1 }],
   ['staff_wing_west_door', { x: -28, z: -23.25 }, { x: 0, z: -1 }],
   ['west_stairs_door', { x: -29.86, z: -26.6 }, { x: 0, z: -1 }],
   ['electrical_storage_door', { x: 0.15, z: 20.95, floor: -1 }, { x: 1, z: 0 }],
+  ['prize_cage_door', { x: -5.3, z: 14.05, floor: -1 }, { x: 0, z: -1 }],
 ] as const satisfies readonly (readonly [DoorInteractableId, XZ, XZ])[];
 
 const OUTS = [0.45, 0.8, 1.1, 1.47];

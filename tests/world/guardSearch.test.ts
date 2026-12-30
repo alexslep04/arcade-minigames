@@ -121,7 +121,7 @@ describe('followThrough', () => {
     expect(into(12.2, -17.5, EAST)).toBe('security_room');
     expect(into(14.4, -17.5, null)).toBe('security_room');
     expect(into(-19.5, -22, NORTH)).toBe('staff_wing');
-    expect(into(-19.5, -25, NORTH)).toBe('prize_stockroom');
+    expect(into(-5.3, 15.4, NORTH, -1)).toBe('prize_cage');
     expect(into(-22.9, -25, NORTH)).toBe('manager_office');
     expect(downTo(-29.86, -25)).toBe('service_corridor');
     // Downstairs since V7, by either door.
@@ -134,8 +134,8 @@ describe('followThrough', () => {
   });
 
   it('V5C: across the wider hallway a run straight at a room door is followed in, and only there', () => {
-    // Just through the wing's door, 2.7 m short of the stockroom's.
-    expect(into(-19.5, -23.9, NORTH)).toBe('prize_stockroom');
+    // Just through the wing's door, straight at the passage: a part of the hallway (V7).
+    expect(into(-19.5, -23.9, NORTH)).toBe('staff_wing');
     expect(into(-22.9, -23.8, NORTH)).toBe('manager_office');
     expect(downTo(-29.86, -23.8)).toBe('service_corridor');
     // Along the hallway, or back out, he is not sent into a room.
@@ -143,8 +143,8 @@ describe('followThrough', () => {
     expect(into(-19.5, -26, WEST)).toBe('staff_wing');
     // Every other door keeps its 2.5 m.
     const wide = areas.filter((area) => area.followRadiusM !== undefined);
-    expect(wide.map((area) => area.id).sort()).toEqual(['manager_office', 'prize_stockroom']);
-    expect(wide.map((area) => area.followRadiusM)).toEqual([3.5, 3.5]);
+    expect(wide.map((area) => area.id).sort()).toEqual(['manager_office']);
+    expect(wide.map((area) => area.followRadiusM)).toEqual([3.5]);
     expect(into(-28.6, -10.5, WEST)).toBe('west_restroom');
     expect(into(-28.4, -10.5, WEST)).toBeNull();
   });
@@ -158,26 +158,35 @@ describe('followThrough: a door is followed only from the side it opens from', (
   it('not through a wall from the next room, near or far', () => {
     expect(into(-22.3, -27.1, EAST)).toBe('manager_office');
     expect(into(-25.3, -27.1, WEST)).toBe('manager_office');
-    expect(into(-20.1, -27.1, WEST)).toBe('prize_stockroom');
-    expect(into(-16.45, -28.25, yaw(290))).toBe('employee_room');
+    expect(into(-20.1, -27.1, WEST)).toBe('staff_wing');
+    // Beside the Break Room's door to the hallway, and through it (V7).
+    expect(into(-16.45, -25.6, WEST)).toBe('employee_room');
+    expect(into(-16.45, -28.25, yaw(290))).toBe('staff_wing');
     // Within every door's own 2.5 m too, where the walls between leave room for it.
     expect(into(-21.9, -27.1, EAST)).toBe('manager_office');
     expect(into(-26.05, -27.0, WEST)).toBe('manager_office');
-    expect(into(-20.6, -27.1, WEST)).toBe('prize_stockroom');
+    expect(into(-20.6, -27.1, WEST)).toBe('staff_wing');
+  });
+
+  it('V7: the door between the Break Room and the hallway is followed both ways, whichever of the two one is in', () => {
+    expect(into(-19.5, -27.65, EAST)).toBe('employee_room');
+    expect(into(-15.4, -27.65, WEST)).toBe('staff_wing');
+    // Going by it, or standing before it, he stays where he is.
+    for (const heading of [NORTH, SOUTH, WEST, null]) expect(into(-18.2, -27.65, heading)).toBe('staff_wing');
+    for (const heading of [SOUTH, EAST, null]) expect(into(-16.4, -27.65, heading)).toBe('employee_room');
   });
 
   it('the Break Room reaches no wing room at 2.5 m, and its bathroom still opens from it', () => {
-    // Its West wall is 2.7 m from the stockroom door: only the wider radius reached through.
-    expect(-16.8 - -19.5).toBeGreaterThan(FOLLOW_DOOR_RADIUS_M);
+    // Its West wall is well over that from the office door.
+    expect(-16.8 - -22.9).toBeGreaterThan(FOLLOW_DOOR_RADIUS_M);
     expect(into(-15.3, -27.6, NORTH)).toBe('employee_restroom');
   });
 
   it('standing in a wing room doorway, not on the way out, he was going in', () => {
-    for (const [x, id] of [[-19.5, 'prize_stockroom'], [-22.9, 'manager_office']] as const) {
-      expect(into(x, -26.6, NORTH)).toBe(id);
-      expect(into(x + 0.3, -26.65, NORTH)).toBe(id);
-      expect(into(x, -26.6, SOUTH)).toBeNull();
-    }
+    const [x, id] = [-22.9, 'manager_office'];
+    expect(into(x, -26.6, NORTH)).toBe(id);
+    expect(into(x + 0.3, -26.65, NORTH)).toBe(id);
+    expect(into(x, -26.6, SOUTH)).toBeNull();
   });
 });
 

@@ -319,7 +319,7 @@ export function toolSpotPrompt(tool: ToolId, carried: boolean, refusal: string |
     : `[E] Take ${TOOL_LABELS[tool]} — ${refusal ?? TOOL_PURPOSE[tool]}`;
 }
 
-/** Where a job's item is taken from: the maintenance room's fridge and soap shelf. */
+/** Where a job's item is taken from: the storage hall's fridge and soap shelf. */
 const JOB_SUPPLIES: Partial<Record<InteractableId, {
   job: ItemJobType; label: string; item: string; noneNeeded: string;
 }>> = {
@@ -630,6 +630,8 @@ export class InteractableManager {
     MachineId
   >();
   private readonly occluders = new Set<THREE.Object3D>();
+  /** Walls of wire: looked through, but neither walked nor reached through. */
+  private readonly fences = new Set<THREE.Object3D>();
   /** Seats that are no occluders. */
   private readonly looseSeats = new Set<THREE.Object3D>();
   private readonly staticBounds = new WeakMap<THREE.Object3D, THREE.Box3>();
@@ -715,11 +717,18 @@ export class InteractableManager {
     for (const object of this.occluders) {
       if (intersects(object)) return true;
     }
-    return false;
+    return walking && [...this.fences].some((fence) => intersects(fence));
   }
 
   hasLineOfSight(from: THREE.Vector3, to: THREE.Vector3): boolean {
     return !this.blocked(from, to, false);
+  }
+
+  /** A hand could get there too: what is in sight may still be behind a fence. */
+  canReach(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    if (!this.hasLineOfSight(from, to)) return false;
+    const intersects = this.sweep(from, to, false);
+    return !intersects || ![...this.fences].some((fence) => intersects(fence));
   }
 
   /** passDoor lets a planner treat doors it can open as passable. Nobody walks through a floor. */
@@ -786,6 +795,11 @@ export class InteractableManager {
     this.occluders.add(object);
   }
 
+  /** V7: a solid wall of wire. Sight and witnesses go through it, a body and whoever aims at something do not. */
+  registerFence(object: THREE.Object3D): void {
+    this.fences.add(object);
+  }
+
   /**
    * V6: furniture the player can sit on. A solid piece hides what is behind it, as it
    * did. Anything else, a stool or a chair, comes after whatever is behind it with a prompt.
@@ -814,10 +828,7 @@ export class InteractableManager {
       return null;
     }
 
-    const rayObjects: THREE.Object3D[] =
-      this.occluders.size + this.looseSeats.size > 0
-        ? [...targets, ...this.occluders, ...this.looseSeats]
-        : targets;
+    const rayObjects: THREE.Object3D[] = [...targets, ...this.occluders, ...this.fences, ...this.looseSeats];
 
     this.raycaster.setFromCamera(CENTER_NDC, camera);
     const hits = this.raycaster.intersectObjects(rayObjects, true);
@@ -992,7 +1003,7 @@ export class InteractableManager {
     if (isSoapDispenserId(id)) {
       return heldItem(state, playerId)?.kind === JOB_ITEM_KIND.refill_soap
         ? { id, prompt: '[E] Refill Soap (Job)', actionable: true }
-        : { id, prompt: 'Soap Dispenser — Empty (refills are in the maintenance room)', actionable: false };
+        : { id, prompt: 'Soap Dispenser — Empty (refills are in the basement storage)', actionable: false };
     }
 
     if (isToiletId(id)) {

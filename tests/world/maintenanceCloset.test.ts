@@ -7,14 +7,13 @@ import type { GameState, ToolId } from '../../src/sim/types';
 import type { JobBoardView } from '../../src/ui/jobBoardModel';
 import { JobBoardFace } from '../../src/world/jobBoardFace';
 import {
+  MAINTENANCE_CLEANING_SHELF,
   MAINTENANCE_DISPOSAL,
   MAINTENANCE_DOOR_ID,
-  MAINTENANCE_FRIDGE,
   MAINTENANCE_KEY_BOARD,
   MAINTENANCE_MOP_BUCKET,
   MAINTENANCE_REST_SPOTS,
   MAINTENANCE_ROOM_BOUNDS,
-  MAINTENANCE_SOAP_SHELF,
   MAINTENANCE_TOOL_RACK,
 } from '../../src/world/maintenanceCloset';
 import { NORTH_WALL_BACK_Z } from '../../src/world/northAnnex';
@@ -77,8 +76,6 @@ const STANDS = {
   tool_spot_wireClippers: { x: rackSpots.wireClippers, z: standZ },
   tool_spot_repairKit: { x: rackSpots.repairKit, z: standZ },
   tool_spot_mop: { x: MAINTENANCE_MOP_BUCKET.x, z: MAINTENANCE_MOP_BUCKET.z + 0.7 },
-  maintenance_fridge: MAINTENANCE_FRIDGE.stand,
-  soap_shelf: MAINTENANCE_SOAP_SHELF.stand,
   garbage_disposal: MAINTENANCE_DISPOSAL.stand,
 } as const satisfies Record<string, Point>;
 
@@ -273,12 +270,11 @@ describe('maintenance room (V3B2, grown in V4B)', () => {
       expect([mopLabel.position.x, mopLabel.position.y]).toEqual([-5.55, 1.6]);
     }));
 
-  it('the fridge, shelf, disposal, rack and bench fill exactly their colliders and occlude', () => withArcade((arcade) => {
+  it('the shelf of cleaning goods, disposal, rack and bench fill exactly their colliders and occlude', () => withArcade((arcade) => {
     const { scene, staticBoxes } = arcade;
     const occluders = occludersOf(arcade);
     const props = {
-      fridge: MAINTENANCE_FRIDGE,
-      soap_shelf: MAINTENANCE_SOAP_SHELF,
+      cleaning_shelf: MAINTENANCE_CLEANING_SHELF,
       disposal: MAINTENANCE_DISPOSAL,
       tool_rack: { x: -7.2, z: -27.075, w: 2.6, d: 0.45, h: 0.9 },
       bench: { x: -8.8, z: -25.7, w: 0.4, d: 1.8, h: 0.45 },
@@ -293,7 +289,7 @@ describe('maintenance room (V3B2, grown in V4B)', () => {
     }
   }));
 
-  it.each(['closed', 'open'])('every tool spot, the fridge, the shelf and the disposal is aimable from its stand point (door %s)', (doorState) =>
+  it.each(['closed', 'open'])('every tool spot and the disposal is aimable from its stand point (door %s)', (doorState) =>
     withArcade((arcade) => {
       const { interactables, registered } = arcade;
       if (doorState === 'open') openMaintenanceDoor(arcade);
