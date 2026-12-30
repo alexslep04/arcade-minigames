@@ -70,6 +70,8 @@ export const CAMERA_REPORT_INTERVAL_S = 2;
 
 /** Seen this near a doorway's middle and in no area, the player was in the doorway. */
 const IN_DOORWAY_M = 0.5;
+/** So far apart he looks along the line to a door for a wall. */
+const LINE_STEP_M = 0.25;
 const EPS = 1e-9;
 
 /** Where the player was seen, and when (seconds on the guards' clock). */
@@ -108,8 +110,9 @@ function goesThrough(seen: XZ, heading: XZ, area: SearchArea, doorways: readonly
     const dist = distanceOnFloor(door, seen);
     if (dist > (area.followRadiusM ?? FOLLOW_DOOR_RADIUS_M)) return false;
     // From round a corner of the area they were in, the door is behind a wall.
-    const share = 1 - 1 / dist;
-    if (inside && share > 0 && !isInside({ ...placeOf(seen), x: seen.x + dx * share, z: seen.z + dz * share }, inside)) return false;
+    for (let on = dist - 1; inside && on > 0; on -= LINE_STEP_M) {
+      if (!isInside({ ...placeOf(seen), x: seen.x + (dx * on) / dist, z: seen.z + (dz * on) / dist }, inside)) return false;
+    }
     // How near the heading passes to the doorway's middle; behind him, he is only getting farther.
     const forward = dx * heading.x + dz * heading.z;
     const miss = forward > 0 ? Math.abs(dx * heading.z - dz * heading.x) : dist;

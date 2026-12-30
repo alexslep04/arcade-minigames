@@ -102,7 +102,7 @@ describe('workers in the arcade (V4D)', () => {
       const slot = Number(slotId.slice('cabinet_'.length));
       expect(sites.cabinets[slot], slotId).toEqual({ x: position.x, z: position.z, yaw: facingYaw });
     });
-    expect(sites.fridge).toEqual({ x: -9.2, z: 12.05, floor: -1, yaw: Math.PI });
+    expect(sites.fridge).toEqual({ x: -10.8, z: 12.05, floor: -1, yaw: Math.PI });
     expect(sites.disposal).toEqual({ x: -5.15, z: -24.0, yaw: Math.PI / 2 });
     expect(sites.spills).toEqual(SPILL_SPOTS.map(({ x, z }) => ({ x, z, yaw: 0 })));
     expect(sites.vending.map(({ yaw }) => yaw / Math.PI)).toEqual([-0.5, -0.5, -0.5, -0.5, 0.5, 0.5]);

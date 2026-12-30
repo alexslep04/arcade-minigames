@@ -54,7 +54,7 @@ export async function roomChase() {
       player.yaw = Math.atan2(p.x - to.x, p.z - to.z);
       for (const key of ['KeyW', ...held]) keys.add(key);
       const reach = Math.min(1, 1.2 / gap(placeOfFeet(p), to));
-      const ahead = { x: p.x + (to.x - p.x) * reach, z: p.z + (to.z - p.z) * reach };
+      const ahead = { ...placeOfFeet(p), x: p.x + (to.x - p.x) * reach, z: p.z + (to.z - p.z) * reach };
       for (const id of interactables.blockingDoors(placeOfFeet(p), ahead)) {
         if (!id.includes('stall') && !world.isDoorOpen(id)) world.toggleDoor(id);
       }
@@ -92,6 +92,29 @@ export async function roomChase() {
   return {
     here,
     dispose: () => physics.dispose(),
+    /**
+     * The guard, sent after the player at `spot`, starts `outside` a door of the room; as soon as he
+     * opens that door, or is after him, the player runs along `way`. Whether he got to the end of it, and how near the guard came.
+     */
+    slipsOut(spot: XZ, outside: XZ, door: string, way: readonly XZ[], dark: boolean): { away: boolean; nearest: number } {
+      put(spot);
+      begin(dark, outside, spot);
+      guards.investigateAt(placeOfFeet(here()), 1);
+      const left = [...way];
+      let nearest = Infinity;
+      let seen = false;
+      for (let t = 0; t < 12 && left.length && !caught.mock.calls.length; t += DT) {
+        seen ||= guard.mode === 'pursuing' || world.isDoorOpen(door as (typeof DOORS)[number][0]);
+        if (seen && gap(placeOfFeet(here()), left[0]) < 0.25) {
+          left.shift();
+          continue;
+        }
+        move(seen ? left[0] : null, 'ShiftLeft');
+        step(eye(), true);
+        nearest = Math.min(nearest, gap(guard, placeOfFeet(here())));
+      }
+      return { away: left.length === 0 && !caught.mock.calls.length, nearest };
+    },
     /** He stands there, and an alarm sends the guard from before the room's door. */
     alarmed(room: AreaId, spot: XZ, dark: boolean): HuntEnd {
       const [outer] = wayIn(room);

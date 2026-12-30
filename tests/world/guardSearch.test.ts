@@ -124,6 +124,7 @@ describe('followThrough', () => {
     expect(into(-5.3, 15.4, NORTH, -1)).toBe('prize_cage');
     expect(into(-22.9, -25, NORTH)).toBe('manager_office');
     expect(downTo(-29.86, -25)).toBe('service_corridor');
+    expect(into(-10.4, 13.65, EAST, -1)).toBe('prize_cage');
     // Downstairs since V7, by either door.
     expect(into(2.46, 23.6, NORTH, -1)).toBe('electrical_room');
     expect(into(-1.5, 20.95, EAST, -1)).toBe('electrical_room');
@@ -166,6 +167,17 @@ describe('followThrough: a door is followed only from the side it opens from', (
     expect(into(-21.9, -27.1, EAST)).toBe('manager_office');
     expect(into(-26.05, -27.0, WEST)).toBe('manager_office');
     expect(into(-20.6, -27.1, WEST)).toBe('staff_wing');
+  });
+
+  it('V7: nor is one on the far side of a wall across his way, though there is floor of his own area right before it', () => {
+    const rect = (minX: number, maxX: number) => ({ minX, maxX, minZ: 0, maxZ: 3, floor: 0 as const });
+    const from = (bounds: ReturnType<typeof rect>[]) => [
+      { id: 'service_corridor' as const, bounds, doorways: [], points: [] },
+      { id: 'electrical_room' as const, bounds: [rect(3, 6)], doorways: [{ x: 3, z: 1 }], points: [], from: 'service_corridor' as const },
+    ];
+    const seen = { x: 0.7, z: 1 };
+    expect(followThrough(seen, EAST, from([rect(0, 1.2), rect(1.8, 2.99)]))?.id).toBe('service_corridor');
+    expect(followThrough(seen, EAST, from([rect(0, 2.99)]))?.id).toBe('electrical_room');
   });
 
   it('V7: the door between the Break Room and the hallway is followed both ways, whichever of the two one is in', () => {

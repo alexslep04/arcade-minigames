@@ -40,6 +40,7 @@ import {
   CAGE_SEARCH_POINTS,
   PRIZE_CAGE_BOUNDS,
   PRIZE_CAGE_DOOR,
+  PRIZE_CAGE_WEST_DOOR,
   STORAGE_DOORWAYS,
   STORAGE_OPEN,
   STORAGE_SEARCH_POINTS,
@@ -225,6 +226,7 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
     bothWays: true,
   },
   { id: 'prize_cage_door', access: 'staff', doorway: stairDoorway(PRIZE_CAGE_DOOR), area: 'prize_cage', from: 'storage_hall' },
+  { id: 'prize_cage_west_door', access: 'staff', doorway: stairDoorway(PRIZE_CAGE_WEST_DOOR), area: 'prize_cage', from: 'storage_hall' },
   ...stallDoors(false),
   ...stallDoors(true),
   ...([0, 1, 2] as const).map((i): DoorSpec => ({

@@ -76,7 +76,7 @@ const NODES: [number, number, number, number[]][] = [
   [64, -19.5, -25, [63, 65, 67]],
   [65, -22.9, -25, [64, 66, 68]],
   [66, -28, -25.4, [65, 69, 95]],
-  [67, -19.5, -27.65, [64, 115]],
+  [67, -19.5, -27.65, [64, 118]],
   [68, -22.9, -28.5, [65]],
   [69, -28, -21.2, [25, 66]],
 ];
@@ -185,9 +185,10 @@ describe('the staff wing (V4E)', () => {
     expect(measured).toBeGreaterThan(100);
   });
 
-  it('the rooms kept their size, and everything in them its place from the back wall (V5C), the prize cage downstairs too (V7)', () => {
+  it('the office kept its size, and everything in them its place from the back wall (V5C), the prize cage downstairs too (V7)', () => {
     const [back, cageBack] = [STAFF_WING_BOUNDS.minZ, PRIZE_CAGE_BOUNDS.minZ];
-    expect([MANAGER_OFFICE_BOUNDS, PRIZE_CAGE_BOUNDS].map((r) => [r.maxX - r.minX, r.maxZ - r.minZ].map((v) => +v.toFixed(6)))).toEqual([[4.3, 3.6], [4.1, 3.6]]);
+    // The cage is wider and deeper than the stockroom was, for its second door.
+    expect([MANAGER_OFFICE_BOUNDS, PRIZE_CAGE_BOUNDS].map((r) => [r.maxX - r.minX, r.maxZ - r.minZ].map((v) => +v.toFixed(6)))).toEqual([[4.3, 3.6], [5.7, 4.2]]);
     expect(MANAGER_OFFICE_BOUNDS.minZ).toBe(back);
     const offset = (z: number) => +(z - back).toFixed(6);
     const inCage = (z: number) => +(z - cageBack).toFixed(6);
@@ -207,8 +208,8 @@ describe('the staff wing (V4E)', () => {
     const guard = createGuardNavigationGraph();
     expect(offset(guard[68].z)).toBe(1.8);
     expect(areaSpec('manager_office').searchPoints.map((p) => offset(p.z))).toEqual([1.8, 1.9]);
-    expect(guard.filter((n) => areaAt(n)?.id === 'prize_cage').map((n) => inCage(n.z))).toEqual([1.8]);
-    expect(areaSpec('prize_cage').searchPoints.map((p) => inCage(p.z))).toEqual([1.8, 1.7]);
+    expect(guard.filter((n) => areaAt(n)?.id === 'prize_cage').map((n) => inCage(n.z))).toEqual([1.8, 3.25, 3.25]);
+    expect(areaSpec('prize_cage').searchPoints.map((p) => inCage(p.z))).toEqual([1.8, 1.7, 3.25]);
     // The electrical room went downstairs (V7) as it was: its size, and what is in it from its back wall.
     const room = ELECTRICAL_ROOM_BOUNDS;
     const below = (z: number) => +(z - room.minZ).toFixed(6);
@@ -330,7 +331,7 @@ describe('the staff wing (V4E)', () => {
   it('guard nodes 63–69 are where the table says and every edge is walkable', () => {
     const { interactables } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(116);
+    expect(guard).toHaveLength(119);
     expect(guard[16]).toMatchObject({ x: -17.5, z: -19.5 });
     expect(guard[16].neighbors).toContain(63);
     expect(guard[25].neighbors).toContain(69);
@@ -373,14 +374,14 @@ describe('the staff wing (V4E)', () => {
     }
     // The new doors are the only new chokepoints: no false one-person gap in the wing.
     const chokes = arcade.world.getChokepoints();
-    expect(chokes).toHaveLength(19);
+    expect(chokes).toHaveLength(20);
     expect(chokes.slice(7, 10).map((c) => c.id)).toEqual(['staff_wing_door', 'office_door', 'electrical_door']);
     expect(chokes.slice(10, 12).map((c) => c.id)).toEqual(['vault_lobby_door', 'vault_door']);
     expect(chokes[12].id).toBe('south_stairs_door');
-    expect(chokes.slice(13, 18).map((c) => c.id))
-      .toEqual(['staff_wing_west_door', 'west_stairs_door', 'electrical_storage_door', 'break_room_wing_door', 'prize_cage_door']);
-    expect(chokes[18].id).toBe('gap_0');
-    expect(chokes[18].x).toBeCloseTo(15.26, 1);
+    expect(chokes.slice(13, 19).map((c) => c.id))
+      .toEqual(['staff_wing_west_door', 'west_stairs_door', 'electrical_storage_door', 'break_room_wing_door', 'prize_cage_door', 'prize_cage_west_door']);
+    expect(chokes[19].id).toBe('gap_0');
+    expect(chokes[19].x).toBeCloseTo(15.26, 1);
   });
 
   it('nobody fits behind the open wing door, and every room has a way round its own', () => {
@@ -587,7 +588,7 @@ describe('a guard in the staff wing (V4E)', () => {
   }, LONG);
 
   it('catches a player he sees anywhere on the floor of a room, behind the furniture too', async () => {
-    const { guards, guard, step, world, interactables, nodes } = await guardArcade({ x: -22.9, z: -28.5 });
+    const { guards, guard, step, world, interactables, nodes, caught } = await guardArcade({ x: -22.9, z: -28.5 });
     const cage = nodes.findIndex((n) => areaAt(n)?.id === 'prize_cage');
     const rooms = [[cage, PRIZE_CAGE_BOUNDS], [68, MANAGER_OFFICE_BOUNDS], [90, ELECTRICAL_ROOM_BOUNDS], [67, WING_PASSAGE_BOUNDS]] as const;
     const bad: string[] = [];
@@ -609,7 +610,9 @@ describe('a guard in the staff wing (V4E)', () => {
           guards.alert({ x, z, floor });
           const player = new THREE.Vector3(x, FLOOR_Y[floor] + 1.65, z);
           let seconds = 0;
-          while (seconds < 5 && !(Math.hypot(guard.x - x, guard.z - z) <= 1.3 && interactables.canWalk(guard, placeOfFeet(player)))) {
+          caught.mockClear();
+          // Or he has him already, over the prize boxes: those stand free now (V7).
+          while (seconds < 5 && !caught.mock.calls.length && !(Math.hypot(guard.x - x, guard.z - z) <= 1.3 && interactables.canWalk(guard, placeOfFeet(player)))) {
             step(player, true);
             seconds += DT;
           }

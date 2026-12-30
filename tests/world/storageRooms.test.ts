@@ -9,6 +9,7 @@ import { areaAt, areaSpec, doorSpec, followAreas, isBreakRoomShortCut, mayOpen }
 import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
 import { floorGroup } from '../../src/world/floorView';
 import { FLOOR_Y, distanceOnFloor, eyeLevelAt, floorOf, groundY, inRect, type FloorRect } from '../../src/world/floors';
+import { liftCar } from '../../src/world/goodsLift';
 import type { LightSpec } from '../../src/world/lighting';
 import { planRoute, routeLength } from '../../src/world/navPlan';
 import { PLAYER_RADIUS_M } from '../../src/world/physics';
@@ -86,6 +87,7 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
       // With no door of its own the hall leads on into the corridor.
       ['hall', STORAGE_MID, BASEMENT_OPEN, 0.05],
       ['cage', STORAGE_NODES.cage, [PRIZE_CAGE_BOUNDS], 1.4],
+      ['Break Room', { x: -12.65, z: -24.6 }, [EMPLOYEE_ROOM_BOUNDS], 1.4],
       ['passage', WING_PASSAGE_MID, [WING_PASSAGE_BOUNDS, { minX: -30.7, maxX: -17.5, minZ: -26.6, maxZ: -23 }], 0.05],
     ];
     const random = randomly(977 + hz);
@@ -136,6 +138,7 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
   it('nobody is shut in behind an open door: every spot by it leads on to the middle of its room', () => {
     for (const [id, room, middle] of [
       ['prize_cage_door', PRIZE_CAGE_BOUNDS, STORAGE_NODES.cage],
+      ['prize_cage_west_door', PRIZE_CAGE_BOUNDS, STORAGE_NODES.cage],
       ['break_room_wing_door', EMPLOYEE_ROOM_BOUNDS, { x: -12.65, z: -24.6 }],
       ['break_room_wing_door', WING_PASSAGE_BOUNDS, WING_PASSAGE_MID],
     ] as [string, FloorRect, XZ][]) {
@@ -215,7 +218,9 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
       for (let x = r.minX + 0.2; x < r.maxX - 0.1; x += 0.2) for (let z = r.minZ + 0.2; z < r.maxZ - 0.1; z += 0.2) expect(floor.blockedDisc(x, z, 0.15), `${i}: ${x}, ${z}`).toBe(false);
       for (const other of kept.slice(i + 1)) expect(apart(r, other), `${i}`).toBe(true);
     });
-    // The lift's shaft is solid ground yet, outside the hall and the corridor.
+    // The lift's shaft is solid ground yet, outside the hall and the corridor, and as wide as the car with its walls.
+    const car = liftCar({ x: (LIFT_SHAFT.minX + LIFT_SHAFT.maxX) / 2, z: 24.6, faces: 'north' });
+    for (const r of [LIFT_SHAFT, LIFT_FLOOR]) expect([car.minX - r.minX, r.maxX - car.maxX].map((v) => v >= 0.15 - 1e-6)).toEqual([true, true]);
     for (const open of BASEMENT_OPEN) expect(apart(LIFT_SHAFT, open)).toBe(true);
     // With every crate in, two can stand by each, and no walk of the guards' and workers' is in the way of one.
     const solid = crates.map(rectOf);
@@ -245,7 +250,7 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
 
   it('from its search points every spot of the hall is in sight, and each aisle is looked down', () => {
     const points = areaSpec('storage_hall').searchPoints;
-    expect(points).toHaveLength(8);
+    expect(points).toHaveLength(9);
     const free = hallFloor(0.6);
     expect(free.length).toBeGreaterThan(400);
     const hidden = free.filter((p) => !points.some((from) =>
@@ -334,7 +339,7 @@ describe('guards and workers in the storage hall (V7)', () => {
     const seen = below(-12, 21.4);
     const slow: string[] = [];
     const spots = [below(-24.6, 16.8), below(-24.6, 10.9), below(-20.8, 18), below(-17.4, 14), below(-17, 11), below(-14, 17), below(-24.7, 22.4),
-      below(-11.4, 10.9), below(-4.2, 17.2), below(-7.5, 15.4), below(-4.2, 24.8), below(-11.6, 24.6), below(-12.4, 22.8), below(-19.1, 21)];
+      below(-12.9, 10.9), below(-4.2, 17.2), below(-7.5, 15.4), below(-4.2, 24.8), below(-11.6, 24.6), below(-12.4, 22.8), below(-19.1, 21)];
     const floor = world.getStaticFloor(-1);
     for (const spot of spots) expect(floor.blockedDisc(spot.x, spot.z, PLAYER_RADIUS_M), `${spot.x}, ${spot.z}`).toBe(false);
     for (const spot of spots) {

@@ -117,6 +117,8 @@ const EYE_OVER_WAIST_M = 0.8;
 const CLOSE_IN_STEP_M = 0.2;
 /** Beside a player no node sees the way to, he looks this far to each side for one round the furniture. */
 const WAY_ROUND_M = 0.5;
+/** Longer than by the way in before him by more than this, going round to a room's other door is a detour. */
+const DETOUR_M = 4;
 /** From this many of the nodes nearest the player. */
 const WAY_ROUND_NODES = 4;
 
@@ -1037,10 +1039,11 @@ export class SecurityGuardManager {
     let end: number | undefined;
     let closer: WaypointXZ[] = [];
     if (goal) {
-      const reachable = byDistance(goal).filter(i => parent.has(i));
+      const near = byDistance(goal).filter(i => parent.has(i));
       // On the player's heels, or on his way to where he last saw one he can't walk to. No
       // detour across the building then, for a clear line from its far end.
       const chasing = g.mode === 'pursuing' || (g.mode === 'investigating' && g.lostSight && !g.areaSearch);
+      const reachable = chasing ? this.withoutDetours(near, goal, parent) : near;
       end = this.preferClear(chasing ? reachable.filter(i => distanceOnFloor(this.graph[i], goal) <= CLEAR_NODE_RANGE_M) : reachable,
         i => [this.graph[i], goal], g);
       if (end === undefined) {
@@ -1092,6 +1095,35 @@ export class SecurityGuardManager {
     if (joined) return joined;
     if (distanceOnFloor(g, nodes[0]) < .001) nodes.shift();
     return nodes;
+  }
+
+  /**
+   * Without the nodes of the player's room he would only get to by going round to its other door: a
+   * door's open leaf stands in the short way through the room. He goes in by the near door, and on
+   * round the leaf from there; on the long way he would lose the player, come back, and go again.
+   */
+  private withoutDetours(reachable: number[], goal: WaypointXZ, parent: ReadonlyMap<number, number>): number[] {
+    const area = areaAt(goal);
+    if (!area) return reachable;
+    const metres = (i: number): number => {
+      let sum = 0;
+      for (let from = parent.get(i)!; from !== -1; i = from, from = parent.get(i)!) sum += flatDistance(this.graph[from], this.graph[i]);
+      return sum;
+    };
+    const walks = new Map(reachable.filter(i => areaAt(this.graph[i]) === area).map(i => [i, metres(i)]));
+    const isDetour = (node: number, walk: number): boolean => {
+      // The ways through the room to each of its nodes, as if no door stood open.
+      const inside = new Map([[node, 0]]);
+      for (const [current, sum] of inside) {
+        const first = walks.get(current);
+        if (first !== undefined && first + sum + DETOUR_M < walk) return true;
+        for (const next of this.graph[current].neighbors ?? []) {
+          if (!inside.has(next) && areaAt(this.graph[next]) === area) inside.set(next, sum + flatDistance(this.graph[current], this.graph[next]));
+        }
+      }
+      return false;
+    };
+    return reachable.filter(i => !walks.has(i) || walks.get(i)! <= DETOUR_M || !isDetour(i, walks.get(i)!));
   }
 
   /** A search point he can walk straight to, and from there to the player: round an open door's leaf. */

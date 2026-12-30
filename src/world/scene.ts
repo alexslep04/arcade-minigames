@@ -297,8 +297,8 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
  * zone tags, then the staff rooms: maintenance room (49-50), employee room (51-52),
  * security room (53-55) and employee restroom (56-57), then the casino restroom's front, entry and spine
  * (58-62), the staff wing (63-69), the vault (70-72), the South stairs from the lounge down (73-76)
- * and the basement (77-88, 89-94), the West stairs (95-98), the storage hall (99-114) and the Break
- * Room's door to the staff hallway (115). Stall interiors are left out, so guards never path into a stall.
+ * and the basement (77-88, 89-94), the West stairs (95-98), the storage hall (99-117) and the Break
+ * Room's door to the staff hallway (118). Stall interiors are left out, so guards never path into a stall.
  */
 export function createGuardNavigationGraph(): WaypointNode[] {
   const customer = createCustomerNavigationGraph();
@@ -384,7 +384,7 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   }
   nodes[last].neighbors.push(foot);
   nodes[foot].neighbors.push(last);
-  // The storage hall and its cage (99-114), with the links to what is in the basement already.
+  // The storage hall and its cage (99-117), with the links to what is in the basement already.
   const link = (a: number, b: number) => {
     nodes[a].neighbors.push(b);
     nodes[b].neighbors.push(a);
@@ -393,7 +393,7 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   nodes.push(...STORAGE_NODE_LIST.map((at) => ({ ...placeOf(at), neighbors: [] })));
   const nodeAt = (at: XZ) => nodes.findIndex((node) => distanceOnFloor(node, at) < 1e-6);
   for (const [a, b] of [...STORAGE_EDGES, [westDoorway, BASEMENT_NODES[5]], [westDoorway, BASEMENT_NODES[6]]] as const) link(nodeAt(a), nodeAt(b));
-  // And the Break Room's way on to the staff hallway (115), before its door there: from the passage, the restroom's door and the room's middle.
+  // And the Break Room's way on to the staff hallway (118), before its door there: from the passage, the restroom's door and the room's middle.
   const throughDoor = nodes.push({ ...BREAK_ROOM_WING_DOOR_INSIDE, neighbors: [] }) - 1;
   for (const near of [wing + 4, bathroomFront, employeeRoomInside]) link(throughDoor, near);
   return nodes;
@@ -4268,6 +4268,7 @@ export class ArcadeWorld {
       electrical_storage_door: this.doors.get('electrical_storage_door')?.isOpen ?? false,
       break_room_wing_door: this.doors.get('break_room_wing_door')?.isOpen ?? false,
       prize_cage_door: this.doors.get('prize_cage_door')?.isOpen ?? false,
+      prize_cage_west_door: this.doors.get('prize_cage_west_door')?.isOpen ?? false,
       casino_restroom_door: this.doors.get('casino_restroom_door')?.isOpen ?? false,
       casino_stall_door_0: this.doors.get('casino_stall_door_0')?.isOpen ?? false,
       casino_stall_door_1: this.doors.get('casino_stall_door_1')?.isOpen ?? false,

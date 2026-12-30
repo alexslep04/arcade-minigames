@@ -14,6 +14,7 @@ import {
   BOTTLE_SHELF,
   DRINKS_FRIDGE,
   PRIZE_CAGE_DOOR,
+  PRIZE_CAGE_WEST_DOOR,
   PRIZE_CAGE_WIRE,
   SOAP_SHELF,
   STOCKROOM_BOXES,
@@ -141,9 +142,11 @@ export function buildStorage(
   {
     const wire = new BoxBatch();
     const { west, south } = PRIZE_CAGE_WIRE;
-    const { min, max, height } = PRIZE_CAGE_DOOR;
+    const [front, side] = [PRIZE_CAGE_DOOR, PRIZE_CAGE_WEST_DOOR];
+    // On both sides of each door, and over it.
     const panels: [FloorRect, number][] = [
-      [west, 0], [{ ...south, minX: west.maxX, maxX: min }, 0], [{ ...south, minX: max }, 0], [{ ...south, minX: min, maxX: max }, height],
+      [{ ...south, minX: west.maxX, maxX: front.min }, 0], [{ ...south, minX: front.max }, 0], [{ ...south, minX: front.min, maxX: front.max }, front.height],
+      [{ ...west, maxZ: side.min }, 0], [{ ...west, minZ: side.max }, 0], [{ ...west, minZ: side.min, maxZ: side.max }, side.height],
     ];
     for (const [rect, from] of panels) {
       addWire(wire, rect, GROUND_Y + from, GROUND_Y + BASEMENT_CEILING_M);
@@ -202,7 +205,7 @@ export function buildStorage(
     ]);
   }
 
-  return { doors: [buildFramedDoor(PRIZE_CAGE_DOOR, root, physics, interactables, CAGE_DOOR_COLOR)] };
+  return { doors: [PRIZE_CAGE_DOOR, PRIZE_CAGE_WEST_DOOR].map((door) => buildFramedDoor(door, root, physics, interactables, CAGE_DOOR_COLOR)) };
 }
 
 /** Boxes and bottles of any colour, drawn as one mesh. */

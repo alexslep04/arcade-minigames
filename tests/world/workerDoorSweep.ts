@@ -25,7 +25,8 @@ const DOORS = [
   ['staff_wing_west_door', { x: -28, z: -23.25 }, { x: 0, z: -1 }],
   ['west_stairs_door', { x: -29.86, z: -26.6 }, { x: 0, z: -1 }],
   ['electrical_storage_door', { x: 0.15, z: 20.95, floor: -1 }, { x: 1, z: 0 }],
-  ['prize_cage_door', { x: -5.3, z: 14.05, floor: -1 }, { x: 0, z: -1 }],
+  ['prize_cage_door', { x: -5.3, z: 14.65, floor: -1 }, { x: 0, z: -1 }],
+  ['prize_cage_west_door', { x: -9.05, z: 13.65, floor: -1 }, { x: 1, z: 0 }],
 ] as const satisfies readonly (readonly [DoorInteractableId, XZ, XZ])[];
 
 const OUTS = [0.45, 0.8, 1.1, 1.47];
@@ -82,7 +83,7 @@ export function describeWorkerDoors(ids: readonly (typeof DOORS)[number][0][]): 
       const area = AREA_SPECS.find((a) => a.bounds.some((b) =>
         inRect({ x: door.x + inward.x, z: door.z + inward.z, floor: floorOf(door) }, b)))!;
       // The South stairs' corridor is not straight ahead, but down them: their first landing is.
-      const [point] = [...area.searchPoints].sort((a, b) => (id === 'staff_wing_west_door' ? distanceOnFloor(a, door) - distanceOnFloor(b, door) : 0));
+      const [point] = [...area.searchPoints].sort((a, b) => (id === 'staff_wing_west_door' || id === 'prize_cage_west_door' ? distanceOnFloor(a, door) - distanceOnFloor(b, door) : 0));
       const goal: XZ = way === 'in' ? id === 'south_stairs_door' ? SOUTH_STAIRS.via[0] : id === 'west_stairs_door' ? WEST_STAIRS.via[0] : placeOf(point)
         : graph.filter((n) => sameFloor(n, door) && along(n) > 0.5).sort((a, b) => gap(a, door) - gap(b, door))[0];
       const back = (p: XZ) => (along(p) < 0 ? gap(p, door) : 0);

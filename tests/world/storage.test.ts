@@ -179,19 +179,19 @@ describe('the storage hall and the prize cage (V7)', () => {
     expect(t.state.players[P].wardrobe.wantedOutfitsThisShift.length > 0).toBe(true);
 
     // The wire lets a look through, but neither a body nor a hand, from either of its sides.
-    const inside = below(-7, 13.2);
-    for (const outside of [below(-8, 13.2), below(-7, 14.6)]) {
+    const inside = below(-8.4, 12.4);
+    for (const outside of [below(-9.6, 12.4), below(-7, 15)]) {
       expect(interactables.hasLineOfSight(eyeAt(outside), eyeAt(inside))).toBe(true);
       expect(interactables.canWalk(outside, inside)).toBe(false);
       expect(interactables.canWalk(outside, inside, () => true)).toBe(false);
     }
     const job = jobsOf(['restock_stockroom', 0]);
     const boxes = new THREE.Vector3(STOCKROOM_BOXES.x, STOCKROOM_BOXES.y + 0.6, STOCKROOM_BOXES.z);
-    expect(interactables.update(aim(below(-7.95, 12.8), boxes), job.state, P)).toBeNull();
+    expect(interactables.update(aim(below(-9.55, 12.4), boxes), job.state, P)).toBeNull();
     expect(interactables.update(aim(STOCKROOM_BOXES.stand, boxes), job.state, P)?.id).toBe('stockroom_boxes');
 
     // An arm's length off on the other side of it he has nobody: he has to go round by the door.
-    Object.assign(guard, below(-7.95, 13.2), { yaw: Math.PI / 2 });
+    Object.assign(guard, below(-9.55, 12.2), { yaw: Math.PI / 2 });
     const player = eyeAt(inside);
     let round = 0;
     for (let i = 0; i < 20 / DT && caught.mock.calls.length === 0; i++) {
@@ -204,9 +204,9 @@ describe('the storage hall and the prize cage (V7)', () => {
   }, 60_000);
 
   it('raiding the stock keeps every old rule', () => {
-    // Everything stands to the walls as it did in the stockroom: 4.1 m by 3.6 m, its door in the middle of the South side.
-    const { minX, maxX, minZ, maxZ } = PRIZE_CAGE_BOUNDS;
-    expect([maxX - minX, maxZ - minZ]).toEqual([expect.closeTo(4.1, 6), expect.closeTo(3.6, 6)]);
+    // Everything stands to the North and the East wall as it did in the stockroom, which was 4.1 m wide; the cage has 1.6 m more to the West of it.
+    const { maxX, minZ } = PRIZE_CAGE_BOUNDS;
+    const minX = maxX - 4.1;
     expect([STOCKROOM_SHELVES, STOCKROOM_TICKET_CRATE, STOCKROOM_DISGUISE_CRATE, STOCKROOM_BOXES].map((s) => [
       s.id, s.x - minX, s.z - minZ, s.stand.x - minX, s.stand.z - minZ].map((v) => (typeof v === 'number' ? Math.round(v * 1e3) / 1e3 : v)))).toEqual([
       ['stockroom_shelves', 2.05, 0.25, 2.05, 1.3],

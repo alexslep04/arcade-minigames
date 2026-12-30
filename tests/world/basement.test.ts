@@ -48,7 +48,7 @@ import { createMock2dDocument } from './mock2d';
 const { bottom, top } = SOUTH_STAIRS;
 const WELLS = STAIRS.map(({ well }) => well!);
 const FEET = WELLS.map(({ foot: { minX, maxX, minZ, maxZ } }) => ({ minX, maxX, minZ, maxZ, floor: -1 as const }));
-const DOORS = ['electrical_door', 'electrical_storage_door', 'prize_cage_door'];
+const DOORS = ['electrical_door', 'electrical_storage_door', 'prize_cage_door', 'prize_cage_west_door'];
 const below = (x: number, z: number): XZ => ({ x, z, floor: -1 });
 /** What stands on the storage hall's and the cage's floor, seen from above. */
 const STANDING = [
@@ -136,7 +136,7 @@ describe('the basement (V7)', () => {
     const leaves = new Set(DOORS.map((id) => arcade.doors.get(id).collider.id - 1));
     const ground = arcade.staticBoxes.filter((b, i) => !leaves.has(i) &&
       ![ELECTRICAL_MAIN_PANEL, ELECTRICAL_CAMERA_PANEL].some((p) => p.x === b.x && Math.abs(p.z - b.z) < 1e-9) &&
-      !STANDING.some((r) => b.y < 0 && b.x - b.hx > r.minX - 1e-6 && b.x + b.hx < r.maxX + 1e-6 && b.z - b.hz > r.minZ - 1e-6 && b.z + b.hz < r.maxZ + 1e-6));
+      !STANDING.some((r) => b.y < BASEMENT_CEILING_Y && b.x - b.hx > r.minX - 1e-6 && b.x + b.hx < r.maxX + 1e-6 && b.z - b.hz > r.minZ - 1e-6 && b.z + b.hz < r.maxZ + 1e-6));
     const solidAt = (x: number, y: number, z: number) =>
       ground.some((b) => Math.abs(b.x - x) <= b.hx && Math.abs(b.y - y) <= b.hy && Math.abs(b.z - z) <= b.hz);
     const open = [...BASEMENT_OPEN, ...FEET];
@@ -197,7 +197,7 @@ describe('the basement (V7)', () => {
     const graph = createGuardNavigationGraph();
     const world = Object.assign(Object.create(ArcadeWorld.prototype), { navigationGraph: graph }) as ArcadeWorld;
     expect(world.getNavigationGraph()).toEqual(graph.map(({ x, z, floor, neighbors }) => ({ x, z, floor, neighbors })));
-    expect(world.getNavigationGraph().filter((n) => n.floor === -1)).toHaveLength(36);
+    expect(world.getNavigationGraph().filter((n) => n.floor === -1)).toHaveLength(39);
   });
 
   it('every link down here can be walked, and at every turn a sign shows the way out', () => {
