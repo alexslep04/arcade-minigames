@@ -609,6 +609,11 @@ export class SecurityGuardManager {
     return this.tailId !== null;
   }
 
+  /** One of them holds a caught player where he is, until the power is back. */
+  isHolding(): boolean {
+    return this.escortHolds && this.getEscortGuard() !== null;
+  }
+
   getEscortGuard(): Readonly<Guard> | null {
     return this.escortId === null ? null : this.guards.find(g => g.id === this.escortId) ?? null;
   }

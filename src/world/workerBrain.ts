@@ -30,8 +30,10 @@ import { routeLength } from './navPlan';
 
 /** What the maintenance workers do and when (pure: no three, no rapier). */
 
-/** As fast as customers walk. Workers never run. */
+/** As fast as customers walk. */
 export const WORKER_WALK_SPEED_MPS = 1.6;
+/** On a repair somebody is waiting for. */
+export const WORKER_HURRY_SPEED_MPS = 3.2;
 export const WORKER_WORK_SECONDS = [5, 15] as const;
 /** Taking a crate at the fridge, or dumping a bag at the disposal. */
 export const WORKER_HANDOFF_SECONDS = 2;
@@ -50,6 +52,8 @@ export const UNREACHABLE_RETRY_SECONDS = 10;
 export const DOOR_REPLAN_SECONDS = 3;
 /** Kept from his stand by the player, a worker on a priority repair may work from anywhere this near what he repairs. */
 export const REPAIR_REACH_M = 1.2;
+/** A way round the player this much longer than his own is no way round, but one by the other stairs, say. */
+const WAY_ROUND_EXTRA_M = 10;
 /** Such a spot is this far from the player, a little more than he needs to walk there. */
 const BESIDE_PLAYER_M = PLAYER_CLEARANCE_M + 0.05;
 /** And he looks for a way to this many of them, the nearest first. */
@@ -161,6 +165,8 @@ export interface PriorityRepair {
   at?: XZ;
   seconds: number;
   onDone: () => void;
+  /** Whether he is to hurry there now: asked all the way. */
+  urgent?: () => boolean;
 }
 
 export interface WorkerNav {
@@ -245,6 +251,9 @@ function walkTarget(w: Readonly<WorkerAgent>): XZ | null {
   const next = w.path[0];
   return next && flatDistance(w, next) > EPS ? next : null;
 }
+
+/** How fast he walks now, in metres a second. */
+export const walkSpeed = (w: Readonly<WorkerAgent>): number => (w.priority?.urgent?.() ? WORKER_HURRY_SPEED_MPS : WORKER_WALK_SPEED_MPS);
 
 /** On a seat or at work. A worker resting on his feet, with no way to a seat, can be moved out of the way. */
 const isFixed = (w: Readonly<WorkerAgent>): boolean => w.seated || w.mode === 'working';
@@ -600,7 +609,7 @@ export class WorkerBrain {
       }
       w.doorWait = 0;
       const d = flatDistance(w, next);
-      const stride = WORKER_WALK_SPEED_MPS * dt;
+      const stride = walkSpeed(w) * dt;
       walkTowards(w, next, d > stride ? stride / d : 1);
       if (d > stride) return;
       w.path.shift();
@@ -630,7 +639,7 @@ export class WorkerBrain {
     } else if (!dodge.wentRound) {
       dodge.wentRound = true;
       const path = nav.route(w, w.goal, player);
-      if (path) {
+      if (path && routeLength(w, path) <= routeLength(w, w.path) + WAY_ROUND_EXTRA_M) {
         w.path = [...path];
         return;
       }

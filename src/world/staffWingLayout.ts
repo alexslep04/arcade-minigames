@@ -140,10 +140,12 @@ export const STOCKROOM_BOXES: WingPropSpot = {
 /**
  * Where the hallway's camera hangs (V5C): since V7 in the corner by the East door, as near as the
  * housing behind the lens fits, looking down the hallway to its South side: both doors to the
- * arcade, the office's and the one of the stairs are in its cone.
+ * arcade, the office's and the one of the stairs are in its cone, over their whole width, for a
+ * head at any height. It can't see who stands right under it, in the last metre before the
+ * stockroom's door. There is hardly any play in these numbers: the cone's edges run along that and the East door.
  */
 export const HALL_CAMERA_MOUNT =
-  { x: WING_CORRIDOR_END_X - 0.38, y: 2.9, z: WING_CORRIDOR_WALL.maxZ + 0.32, yaw: -0.92, pitch: -0.33 } as const;
+  { x: WING_CORRIDOR_END_X - 0.335, y: 2.945, z: WING_CORRIDOR_WALL.maxZ + 0.33, yaw: -0.8901, pitch: -0.4695 } as const;
 
 /**
  * The wing's lights, a glowing ceiling panel over each. The East one is just inside the rooms, near
