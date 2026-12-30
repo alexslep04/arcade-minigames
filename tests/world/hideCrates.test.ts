@@ -11,7 +11,6 @@ import {
   HIDE_CRATE_SIZE,
   KNOCK_SECONDS,
   SEEN_BEFORE_SECONDS,
-  climbOutPlace,
   crateForRound,
   cratesToSearch,
   foundOutcome,
@@ -21,6 +20,7 @@ import {
   slitEye,
   type HideCrate,
 } from '../../src/world/hideCrates';
+import { freePlace, type FreeFloor } from '../../src/world/freePlace';
 import { HideCrates3d } from '../../src/world/hideCrates3d';
 import { flatDistance, placeOfEye, type FloorId, type XZ } from '../../src/world/floors';
 
@@ -177,6 +177,9 @@ describe('what is heard and seen from inside (V7 B)', () => {
 describe('where he climbs out (V7 B)', () => {
   const box = ROW[3];
   const open = () => true;
+  /** As `hiding.ts` asks for it. */
+  const climbOutPlace = (from: HideCrate, floor: FreeFloor) =>
+    freePlace(from.stand.map((p) => ({ ...p, floor: from.floor })), floor, from);
 
   it('is the first of its two places, or the other one', () => {
     expect(climbOutPlace(box, { isOpen: open, isClear: open })).toEqual(below(-1.2));

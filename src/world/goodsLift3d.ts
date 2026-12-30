@@ -185,10 +185,14 @@ export class GoodsLift3d {
 
     for (const { rect: solid, from, to } of liftSolids(spec)) {
       this.addStaticBox(solid, from, to);
-      const hiding = unseenBox(solid, from, to);
-      this.placed.push(hiding);
-      floorGroup(scene, -1).add(hiding);
-      interactables.registerOccluder(hiding);
+      // For rays each storey has its own part of it.
+      for (const [floor, low, high] of [[-1, from, Math.min(to, SLAB_BOTTOM_Y)], [0, Math.max(from, SLAB_BOTTOM_Y), to]] as const) {
+        if (high <= low) continue;
+        const hiding = unseenBox(solid, low, high);
+        this.placed.push(hiding);
+        floorGroup(scene, floor).add(hiding);
+        interactables.registerOccluder(hiding);
+      }
     }
 
     for (const floor of ownFronts(spec)) {

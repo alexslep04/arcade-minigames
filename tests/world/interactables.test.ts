@@ -9,12 +9,14 @@ import {
   InteractableManager,
   KEYCARD_DOOR_LOCKED_PROMPT,
   darkMachinePrompt,
+  isLiftButtonId,
   isMachineSlotId,
   isOuterDoorId,
   isSoapDispenserId,
   isToiletId,
   isToolSpotId,
   isTrashBinId,
+  isVentId,
   parseSoapDispenserId,
   parseToiletId,
   parseTrashBinId,
@@ -747,5 +749,32 @@ describe('the keycard doors (V3C2, V4E)', () => {
       .toEqual({ id: 'closet_door', prompt: '[E] Open Maintenance Door', actionable: true });
     expect(aim('prize_cage_door', undefined))
       .toEqual({ id: 'prize_cage_door', prompt: '[E] Open Prize Cage', actionable: true });
+  });
+});
+
+describe('the goods lift and the vent (V7 A3)', () => {
+  const IDS = ['lift_call_middle', 'lift_call_basement', 'lift_down', 'lift_up', 'vent_restroom', 'vent_storage'] as const;
+  const aim = (id: InteractableId, state: GameState, context?: InteractableContext) => {
+    const mgr = new InteractableManager();
+    mgr.register(id, boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), state, P, context);
+  };
+
+  it('are known by their ids', () => {
+    for (const id of IDS) expect([isLiftButtonId(id), isVentId(id)]).toEqual([id.startsWith('lift'), id.startsWith('vent')]);
+    for (const id of ['lift', 'vent', 'lift_x', 'trash_bin_0']) expect([isLiftButtonId(id), isVentId(id)]).toEqual([false, false]);
+  });
+
+  it('say what the game offers there, and nothing without it or outside a shift', () => {
+    for (const id of IDS) {
+      const asked: string[] = [];
+      const context: InteractableContext = { crossingPrompt: (at) => { asked.push(at); return { prompt: `[E] ${at}`, actionable: true }; } };
+      expect(aim(id, shift([]), context)).toEqual({ id, prompt: `[E] ${id}`, actionable: true });
+      expect(asked).toEqual([id]);
+      const nothing = { id, prompt: '', actionable: false };
+      expect(aim(id, shift([]), { crossingPrompt: () => null })).toEqual(nothing);
+      expect(aim(id, shift([]))).toEqual(nothing);
+      expect(aim(id, createInitialState(() => 0.5), context)).toEqual(nothing);
+    }
   });
 });

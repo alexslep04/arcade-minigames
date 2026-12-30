@@ -58,6 +58,12 @@ export const CLAW_MOTOR_GAIN = 0.005;
 /** Fade at each end of the hum, so it does not click. */
 const CLAW_MOTOR_RAMP_S = 0.025;
 
+/** V7: the goods lift's motor, a hum lower than the claw's, at its loudest in the car. */
+const LIFT_MOTOR_HZ = 52;
+export const LIFT_MOTOR_GAIN = 0.03;
+/** How long it takes to reach a new loudness, or silence. */
+const LIFT_MOTOR_GLIDE_S = 0.15;
+
 /** The trespass alarm's siren: two notes in turn for this long. */
 export const ALARM_SECONDS = 1.2;
 const ALARM_TONES_HZ = [880, 620] as const;
@@ -98,6 +104,15 @@ export function silenceJukeboxWhenHidden(
   });
 }
 
+/** The same for the goods lift's motor. */
+export function silenceLiftWhenHidden(
+  sound: Pick<SoundManager, 'updateLiftMotor'>, page: Pick<Document, 'hidden' | 'addEventListener'>,
+): void {
+  page.addEventListener('visibilitychange', () => {
+    if (page.hidden) sound.updateLiftMotor(0);
+  });
+}
+
 /**
  * Procedural Web Audio API sound effects manager with lazy context creation,
  * master volume control, and zero external audio asset dependencies.
@@ -118,6 +133,8 @@ export class SoundManager {
   private jukeboxOutput: JukeboxOutput | null = null;
   /** When the last fade to silence is over on the audio clock; null while the tune plays. */
   private jukeboxSilentAt: number | null = null;
+  /** The goods lift's hum while it runs, and the loudness it goes to. */
+  private liftMotor: (ClawMotorVoice & { to: number }) | null = null;
 
   /**
    * Lazily initializes the AudioContext and resumes it if suspended.
@@ -564,6 +581,64 @@ export class SoundManager {
       const playing = this.jukeboxNotes.some(({ scoreAt, hz }) => scoreAt === note.startsAtS && hz === note.hz);
       if (!playing) this.scheduleJukeboxNote(this.ctx, this.jukeboxOutput, note, now);
     }
+  }
+
+  /** V7: the button of the goods lift, a clunk under the finger. */
+  playLiftButton(): void {
+    this.playLimited('liftButton', [
+      { type: 'square', startFreq: 320, endFreq: 180, duration: 0.05, gain: 0.08 },
+      { type: 'sine', startFreq: 620, delay: 0.05, duration: 0.09, gain: 0.1 },
+    ]);
+  }
+
+  /** V7: its shutter rolls, up or down. `loudness` in [0, 1], here and below. */
+  playLiftDoors(loudness: number): void {
+    if (loudness > 0) this.playNoise('liftDoors', { startFreq: 900, endFreq: 260, duration: 0.8, gain: 0.3 * Math.min(1, loudness) });
+  }
+
+  /** V7: it has arrived. */
+  playLiftBell(loudness: number): void {
+    if (!(loudness > 0)) return;
+    const gain = 0.22 * Math.min(1, loudness);
+    this.playLimited('liftBell', [
+      { type: 'sine', startFreq: 1175, duration: 0.5, gain },
+      { type: 'sine', startFreq: 2350, duration: 0.3, gain: gain / 3 },
+    ]);
+  }
+
+  /** V7: an elbow or a knee on the tin of the vent, in turn by `count`. */
+  playVentKnock(count: number): void {
+    this.playLimited('ventKnock', [{ type: 'triangle', startFreq: count % 2 ? 150 : 120, endFreq: 60, duration: 0.14, gain: 0.14 }]);
+  }
+
+  /** V7: keeps the goods lift's motor humming; call every frame, 0 for silence. */
+  updateLiftMotor(loudness: number): void {
+    const { ctx, masterGain, liftMotor } = this;
+    if (!ctx || !masterGain) return;
+    const to = this.volume > 0 && loudness > 0 ? LIFT_MOTOR_GAIN * Math.min(1, loudness) : 0;
+    if ((liftMotor?.to ?? 0) === to) return;
+    const now = ctx.currentTime;
+    let motor = liftMotor;
+    if (!motor) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(LIFT_MOTOR_HZ, now);
+      gain.gain.setValueAtTime(0, now);
+      osc.connect(gain);
+      gain.connect(masterGain);
+      osc.start(now);
+      motor = this.liftMotor = { osc, gain, to: 0 };
+    }
+    const { osc, gain } = motor;
+    motor.to = to;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.linearRampToValueAtTime(to, now + LIFT_MOTOR_GLIDE_S);
+    if (to > 0) return;
+    this.liftMotor = null;
+    osc.onended = () => gain.disconnect();
+    osc.stop(now + LIFT_MOTOR_GLIDE_S);
   }
 
   private createJukeboxOutput(ctx: AudioContext, master: GainNode): JukeboxOutput {

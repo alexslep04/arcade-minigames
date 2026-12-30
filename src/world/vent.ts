@@ -10,6 +10,8 @@ export const VENT_HOLD_SECONDS = 2;
 export const VENT_CRAWL_SECONDS = 4;
 /** The screen goes dark in so long, and light again at the end of the crawl. */
 export const VENT_FADE_SECONDS = 0.3;
+/** When his elbows and knees knock on the tin. */
+const VENT_KNOCK_AT_S = [0, 0.45, 0.95, 1.4, 1.9, 2.4, 2.85, 3.3] as const;
 
 const EPS = 1e-9;
 
@@ -56,6 +58,11 @@ export class VentCrawl {
   /** The end he counts as at. */
   get at(): VentEnd {
     return this.end;
+  }
+
+  /** The knocks heard so far. */
+  get knocks(): number {
+    return this.seconds > 0 ? VENT_KNOCK_AT_S.filter((at) => at <= this.seconds).length : 0;
   }
 
   /** How dark the screen is, 0 to 1. */

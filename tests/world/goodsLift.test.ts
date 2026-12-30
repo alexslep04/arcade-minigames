@@ -9,8 +9,8 @@ import {
 } from '../../src/world/floors';
 import {
   GoodsLift, LIFT_CAR, LIFT_DOOR, LIFT_DOOR_SECONDS, LIFT_NOISE_M, LIFT_RIDE_SECONDS, LIFT_WALL_M, SAW_HIM_SECONDS,
-  guardsForLift, inCar, inLiftDoorway, liftCar, liftDoor, liftLanding, liftLandings, liftSolids,
-  type LiftEvent, type LiftGuard, type LiftSpec,
+  guardsWhoHear, guardsWhoSaw, inCar, inLiftDoorway, liftCar, liftDoor, liftLanding, liftLandings, liftSolids,
+  type Errand, type LiftEvent, type LiftGuard, type LiftSpec, type Walk,
 } from '../../src/world/goodsLift';
 import { GoodsLift3d, VentGrilles3d } from '../../src/world/goodsLift3d';
 import { InteractableManager } from '../../src/world/interactables';
@@ -303,6 +303,13 @@ describe('where the lift is', () => {
   });
 });
 
+/** Both halves of the question, in the order the guards were given. */
+function guardsForLift(guards: readonly LiftGuard[], { to, ends }: { to: FloorId; ends: Readonly<Record<FloorId, XZ>> }, walk: Walk): Errand[] {
+  const { sent, others } = guardsWhoSaw(guards, ends[to], walk);
+  const errands = [...sent.map(({ id }) => ({ id, to })), ...guardsWhoHear(others, { to, ends }, walk)];
+  return errands.sort((a, b) => guards.findIndex(({ id }) => id === a.id) - guards.findIndex(({ id }) => id === b.id));
+}
+
 describe('who runs where when the lift goes', () => {
   const ends = { 0: { x: 0, z: 0 }, [-1]: { x: 0, z: 0, floor: -1 as const } };
   /** 5 m a storey on foot, as by a stair at the lift's very side. */
@@ -378,6 +385,14 @@ describe('what it costs to ask who comes', () => {
     expect(count.searches).toBe(0);
     expect(guardsForLift([guard('far', 13), guard('saw', 40, 0)], { to: -1, ends }, count.walk)).toEqual([{ id: 'saw', to: -1 }]);
     expect([count.searches, count.asked.length]).toEqual([1, 1]);
+  });
+
+  it('one search in each half, each from its own end', () => {
+    const count = counting();
+    const { sent, others } = guardsWhoSaw([guard('saw', 3, 0), guard('hears', 4)], ends[-1], count.walk);
+    expect([sent.map(({ id }) => id), count.searches]).toEqual([['saw'], 1]);
+    expect(guardsWhoHear(others, { to: -1, ends }, count.walk)).toEqual([{ id: 'hears', to: 0 }]);
+    expect([count.searches, count.asked.length]).toEqual([2, 3]);
   });
 
   it('none from the other end for one who saw him and has a way', () => {

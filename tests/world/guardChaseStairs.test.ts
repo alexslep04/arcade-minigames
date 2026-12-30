@@ -70,11 +70,11 @@ interface Inside {
 }
 const inside = (guards: SecurityGuardManager) => guards as unknown as Inside;
 
-/** Every guard in a place of his own upstairs. */
+/** Every guard in a place of his own upstairs, but the basement's: he is at his start. */
 async function guardsUpstairs() {
   const arcade = await guardArcade({ x: 0, z: 0 });
   const nodes = arcade.nodes.filter((n) => floorOf(n) === 0);
-  arcade.guards.getAgents().forEach((g, i) => Object.assign(g, placeOf(nodes[7 + i * 11])));
+  arcade.guards.getAgents().filter(({ home }) => home === 0).forEach((g, i) => Object.assign(g, placeOf(nodes[7 + i * 11])));
   return arcade;
 }
 

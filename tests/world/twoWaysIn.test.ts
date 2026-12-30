@@ -5,7 +5,7 @@ import { DOOR_SPECS, areaSpec, type AreaId } from '../../src/world/doorRegistry'
 import { distanceOnFloor, eyeLevelAt, floorOf, placeOf } from '../../src/world/floors';
 import { PLAYER_RADIUS_M } from '../../src/world/physics';
 import { GUARD_SIGHT_RANGE_M } from '../../src/world/securityGuards';
-import { DOORS, DT, guardArcade, parkOthers } from './guardArcade';
+import { DOORS, DT, guardArcade, leaveOne } from './guardArcade';
 
 /**
  * V7: rooms with two ways in. A guard after a player in one goes in by the door before him and on
@@ -32,7 +32,7 @@ describe('a player standing still in a room with two ways in is caught, wherever
   const hunt = (from: XZ, spot: XZ, dark: boolean, limit: number): { t: number; turns: number } => {
     const { guards, guard, world, caught, step } = arcade;
     guards.reset(1);
-    parkOthers(guards);
+    leaveOne(guards);
     Object.assign(guard, guards.getAgents()[0], { floor: floorOf(from) }, placeOf(from), { yaw: Math.atan2(spot.x - from.x, spot.z - from.z) });
     (guards.getAgents() as unknown[])[0] = guard;
     guards.setSightRange(dark ? 6 : GUARD_SIGHT_RANGE_M);

@@ -391,7 +391,7 @@ export function shakedownResultLine(passed: boolean, alarm: boolean): string {
   return alarm ? 'Guard: "Weak. All your cash, thanks."' : 'Guard: "Weak. Half your wallet, thanks."';
 }
 
-const FOLLOWED_TOAST = 'The guard is sticking with you until the shift ends.';
+const FOLLOWED_TOAST = 'A guard is sticking with you until the shift ends.';
 
 /**
  * V5A A6: whether the guard who caught the player follows them once the shakedown is settled,

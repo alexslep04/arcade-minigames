@@ -1,5 +1,7 @@
 import { FLOOR_Y, type FloorRect, type StairDoor, type XZ } from './floors';
+import { LIFT_CAR, LIFT_WALL_M, liftCar, type LiftSpec } from './goodsLift';
 import type { WingPropSpot, WingSpot } from './staffWingLayout';
+import type { VentEnds } from './vent';
 
 /**
  * Where everything in the basement's storage hall is (V7, pure data, world coordinates): its rows of
@@ -14,7 +16,7 @@ const at = (x: number, z: number): XZ => ({ x, z, floor: -1 });
 
 /** The hall from wall to wall: North and South of its wide part, and where it reaches down to the South doorway. */
 const [WEST_X, EAST_X, NORTH_Z, SOUTH_Z] = [-25.3, -3.3, 10.4, 25.4];
-/** The South wall of all but the hall's East part. The goods lift will open in it (`LIFT_SHAFT`). */
+/** The South wall of all but the hall's East part. The goods lift opens in it (`LIFT`). */
 const LIFT_WALL_Z = 23.34;
 
 /**
@@ -138,14 +140,30 @@ export const STORAGE_CRATE_PLACES: readonly ReservedPlace[] = [
   cratePlace(-16.6, LIFT_WALL_Z - 0.5), cratePlace(-10.8, SOUTH_Z - 0.5), cratePlace(-5.2, SOUTH_Z - 0.5),
 ];
 export const CORRIDOR_CRATE_PLACES: readonly ReservedPlace[] = [cratePlace(-15.5, 2.6), cratePlace(-15.5, 28.2)];
-/** V7 task 11: where the crate on its trolley stands, one straight run from the lift. */
+/**
+ * V7 task 11: where the crate on its trolley stands, beside the lift. Its way there is no straight run:
+ * it comes out to z 22.4 or less first, clear of the lift's front, which stands out into the hall.
+ */
 export const TROLLEY_PLACE: ReservedPlace = cratePlace(-23.6, LIFT_WALL_Z - 0.5);
-/** V7 task 8: the goods lift's shaft, still solid ground, under the Token Tap's South wall; and the floor before its doors. */
+/**
+ * V7 A3: the goods lift, behind the Token Tap's South wall between two of its booths. The wall its
+ * doors are in stands in the ground upstairs, and out into this hall below: the car starts at the
+ * same line on both floors.
+ */
+export const LIFT: LiftSpec = { x: -20.25, z: LIFT_WALL_Z + LIFT_CAR.d / 2, faces: 'north' };
+const CAR = liftCar(LIFT);
+/** In its car's room, on whichever floor. No guard sets foot in there. */
+export const isInLiftCar = ({ x, z }: XZ): boolean => x >= CAR.minX && x <= CAR.maxX && z >= CAR.minZ && z <= CAR.maxZ;
+/** What it takes up of the ground, its walls included, and the floor kept free before its doors. */
 export const LIFT_SHAFT = below(-21.6, -18.9, LIFT_WALL_Z, SOUTH_Z);
-export const LIFT_FLOOR = below(-21.6, -18.9, 21.54, LIFT_WALL_Z);
-/** V7 task 8: the vent comes out in the North wall here, facing South; and the floor before it. */
-export const VENT_END = { ...at(-22.6, NORTH_Z), yaw: 0 };
+export const LIFT_FLOOR = below(-21.6, -18.9, 21.54, LIFT_WALL_Z - LIFT_WALL_M);
+/** The floor kept free before the vent. */
 export const VENT_FLOOR = below(-23.2, -22, NORTH_Z, 11.6);
+/** V7 A3: the vent, from the West restroom's East wall, across from the first stalls, to this hall's North wall. */
+export const VENT_ENDS: VentEnds = [
+  { id: 'vent_restroom', x: -31.35, z: -14, floor: 0, yaw: -Math.PI / 2, stand: [{ x: -32.1, z: -14 }, { x: -32.1, z: -13.1 }, { x: -32.1, z: -14.9 }] },
+  { id: 'vent_storage', x: -22.6, z: NORTH_Z, floor: -1, yaw: 0, stand: [{ x: -22.6, z: 11.15 }, { x: -21.7, z: 11.15 }] },
+];
 
 /** The cross aisles' middle lines, clear of the crates' places along the walls. */
 const [NORTH_LANE_Z, SOUTH_LANE_Z] = [12.3, 21.4];

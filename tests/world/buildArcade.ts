@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { vi } from 'vitest';
 import { AssetRegistry } from '../../src/world/assets';
 import { groundBelow } from '../../src/world/floors';
+import type { GoodsLift3d } from '../../src/world/goodsLift3d';
 import { InteractableManager } from '../../src/world/interactables';
 import type { JobBoardFace } from '../../src/world/jobBoardFace';
 import type { ToolSpotItems } from '../../src/world/maintenanceCloset';
@@ -18,6 +19,9 @@ const slabBoxes = new WeakSet<StaticBox>();
 /** Real physics from the recorded colliders; `setDoorCollider` switches a door's one by its build entry. */
 export async function realPhysics(staticBoxes: readonly StaticBox[]) {
   const physics = await PhysicsWorld.create();
+  // After every step Rapier's wrapper looks through all colliders for new ones made by a cut soft body. There are none here,
+  // and with the hundreds of an arcade that took longer than the step.
+  (physics as unknown as { world: { colliders: { mapNewColliders(): void } } }).world.colliders.mapNewColliders = () => {};
   const colliders = staticBoxes.map((box) =>
     physics.addStaticBox(box.x, box.y, box.z, box.hx, box.hy, box.hz, slabBoxes.has(box)));
   physics.setGround(groundBelow);
@@ -57,7 +61,7 @@ export async function buildArcade() {
     populateArcade: (s: THREE.Scene, p: unknown, a: AssetRegistry, i: InteractableManager,
       q: QuotaBoard, d: Map<string, unknown>) => Promise<{
       toolSpots: ToolSpotItems; jobBoardFace: JobBoardFace; cabinetAnchors: CabinetAnchor[];
-      securityCameras: SecurityCameras;
+      securityCameras: SecurityCameras; goodsLift: GoodsLift3d;
     }>;
   };
   worldClass.buildRoomShell(scene, physicsStub, interactables);
@@ -75,6 +79,7 @@ export async function buildArcade() {
     quotaBoard: { update: vi.fn() },
     interactables,
     securityCameras: populated.securityCameras,
+    goodsLift: populated.goodsLift,
   }) as ArcadeWorld;
   const registered = (id: string) => register.mock.calls.find(([rid]) => rid === id)?.[1];
   return { scene, staticBoxes, interactables, registered, doors, populated, world, physics: physicsStub };

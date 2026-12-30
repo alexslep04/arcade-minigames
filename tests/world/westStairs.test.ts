@@ -40,7 +40,7 @@ import {
 import { MANAGER_OFFICE_BOUNDS, STAFF_WING_WEST_DOOR, WING_CORRIDOR_MID_Z } from '../../src/world/staffWingLayout';
 import { WAY_DOWN, WAY_DOWN_WEST, walker } from './basementWalk';
 import { buildArcade } from './buildArcade';
-import { DT, HIDDEN, guardArcade } from './guardArcade';
+import { DT, HIDDEN, guardArcade, startAgain } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
 import { NO_JOBS, standAt, workerArcade, workerOpens } from './workerArcade';
 
@@ -336,9 +336,10 @@ describe('chases through the hallway and the basement (V7)', () => {
   }, LONG);
 
   it('a player standing on the West stairs, or behind their door, is found', async () => {
+    const arcade = await start({ x: -22.9, z: -25 });
     for (const spot of [{ x: -29.8, z: -27.6 }, { x: -29.6, z: -30 }, { x: -29.7, z: -32.5 }, below(-27.4, -32.6), below(-27.5, -30), below(-27.4, -27.4)]) {
       for (const from of [{ x: -22.9, z: -25 }, below(-27.1, -5)]) {
-        const arcade = await start(from);
+        startAgain(arcade, from);
         arcade.guards.raiseAlarm(spot);
         let t = 0;
         for (; t < 30 && !arcade.caught.mock.calls.length && arcade.guard.mode !== 'patrolling'; t += DT) arcade.step(eyeOf(spot), true);

@@ -18,6 +18,8 @@ import {
 } from '../../src/world/basementLayout';
 import {
   DRINKS_FRIDGE,
+  LIFT_FLOOR,
+  LIFT_SHAFT,
   PRIZE_CAGE_WIRE,
   SOAP_SHELF,
   STOCKROOM_BOXES,
@@ -62,6 +64,8 @@ const STANDING = [
   ...STORAGE_RACKS, PRIZE_CAGE_WIRE.west, PRIZE_CAGE_WIRE.south,
   ...[DRINKS_FRIDGE, SOAP_SHELF, STOCKROOM_SHELVES, STOCKROOM_TICKET_CRATE, STOCKROOM_DISGUISE_CRATE, STOCKROOM_BOXES]
     .map(({ x, z, w, d }) => ({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 })),
+  // The goods lift's front wall, which stands out into the hall.
+  { ...LIFT_SHAFT, minZ: LIFT_FLOOR.maxZ, maxZ: LIFT_SHAFT.minZ },
 ];
 /** The middle line of the loop, a point every metre, from its North-East corner round by the South. */
 const LOOP: XZ[] = [[-1.5, 3.6], [-1.5, 27.2], [-27.1, 27.2], [-27.1, 3.6], [-1.5, 3.6]].flatMap(([x, z], i, corners) => {
@@ -149,6 +153,8 @@ describe('the basement (V7)', () => {
     const open = [...BASEMENT_OPEN, ...VAULT_SIDE_OPEN, ...FEET];
     for (const { minX, maxX, minZ, maxZ } of [BASEMENT_WEST_BOUNDS, BASEMENT_EAST_BOUNDS]) for (let x = minX + 0.13; x < maxX; x += 0.7) {
       for (let z = minZ + 0.13; z < maxZ; z += 0.7) {
+        // The goods lift has its own walls and ceilings (goodsLift.test.ts).
+        if (inRect(below(x, z), LIFT_SHAFT)) continue;
         if (stairAt({ x, z }) || WELLS.some(({ head }) => inRect({ x, z }, head))) continue;
         const dug = open.some((r) => inRect(below(x, z), r));
         expect(solidAt(x, -3, z), `${x}, ${z}`).toBe(!dug);
@@ -247,11 +253,13 @@ describe('the basement (V7)', () => {
       }, random);
     expect(guards).toBeDefined();
     crew.reset(5);
-    const last = crew.getAgents().map(() => null as unknown);
+    // All but the basement's own, who stays down there (basementGuardWork.test.ts).
+    const upstairs = crew.getAgents().filter(({ id }) => id !== 'guard_basement');
+    const last = upstairs.map(() => null as unknown);
     let ends = 0;
     for (let i = 0; i < 4 * 60 * 10; i++) {
       crew.update(0.1, HIDDEN, false);
-      crew.getAgents().forEach((g, k) => {
+      upstairs.forEach((g, k) => {
         expect(isOffMiddleFloor(g), `${g.x}, ${g.z}`).toBe(false);
         const end = g.path[g.path.length - 1];
         if (end && end !== last[k]) {
@@ -261,7 +269,8 @@ describe('the basement (V7)', () => {
         last[k] = end;
       });
     }
-    expect(crew.getAgents()).toHaveLength(5);
+    expect(upstairs).toHaveLength(5);
+    expect(crew.getAgents()).toHaveLength(6);
     expect(ends).toBeGreaterThan(50);
     expect(world).toBeDefined();
   }, 60_000);

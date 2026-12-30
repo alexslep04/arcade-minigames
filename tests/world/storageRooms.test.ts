@@ -9,7 +9,7 @@ import { areaAt, areaSpec, doorSpec, followAreas, isBreakRoomShortCut, mayOpen }
 import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
 import { floorGroup } from '../../src/world/floorView';
 import { FLOOR_Y, distanceOnFloor, eyeLevelAt, floorOf, groundY, inRect, type FloorRect } from '../../src/world/floors';
-import { liftCar } from '../../src/world/goodsLift';
+import { liftCar, liftLanding } from '../../src/world/goodsLift';
 import type { LightSpec } from '../../src/world/lighting';
 import { planRoute, routeLength } from '../../src/world/navPlan';
 import { PLAYER_RADIUS_M } from '../../src/world/physics';
@@ -19,6 +19,7 @@ import { WING_PASSAGE_BOUNDS, WING_PASSAGE_MID } from '../../src/world/staffWing
 import {
   BOTTLE_SHELF,
   CORRIDOR_CRATE_PLACES,
+  LIFT,
   LIFT_FLOOR,
   LIFT_SHAFT,
   PRIZE_CAGE_BOUNDS,
@@ -36,7 +37,7 @@ import {
 import { walker } from './basementWalk';
 import { buildArcade } from './buildArcade';
 import { floorWalk } from './floorWalk';
-import { DT, guardArcade } from './guardArcade';
+import { DT, guardArcade, leaveOne } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
 import { NO_JOBS, gap, workerArcade, workerOpens } from './workerArcade';
 
@@ -150,9 +151,11 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
         const width = (leaf.geometry as THREE.BoxGeometry).parameters.width;
         // The leaf as a row of discs, a hand's breadth apart.
         const discs = Array.from({ length: 21 }, (_, i) => leaf.localToWorld(new THREE.Vector3(width * (i / 20 - 0.5), 0, 0)));
+        for (const p of discs) expect(Math.hypot(p.x - doorway.x, p.z - doorway.z)).toBeLessThan(2.9);
         const withLeaf = Object.assign(Object.create(floor), {
           blockedDisc: (x: number, z: number, r: number) =>
-            discs.some((p) => Math.hypot(p.x - x, p.z - z) < r + 0.04) || floor.blockedDisc(x, z, r),
+            // Farther off than that the leaf is in nobody's way.
+            (Math.hypot(x - doorway.x, z - doorway.z) < 3 + r && discs.some((p) => Math.hypot(p.x - x, p.z - z) < r + 0.04)) || floor.blockedDisc(x, z, r),
         }) as typeof floor;
         const reaches = floorWalk(withLeaf).reachableFrom([middle]);
         for (let x = room.minX + 0.36; x < room.maxX - 0.35; x += 0.1) {
@@ -222,8 +225,8 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
       for (let x = r.minX + 0.2; x < r.maxX - 0.1; x += 0.2) for (let z = r.minZ + 0.2; z < r.maxZ - 0.1; z += 0.2) expect(floor.blockedDisc(x, z, 0.15), `${i}: ${x}, ${z}`).toBe(false);
       for (const other of kept.slice(i + 1)) expect(apart(r, other), `${i}`).toBe(true);
     });
-    // The lift's shaft is solid ground yet, outside the hall and the corridor, and as wide as the car with its walls.
-    const car = liftCar({ x: (LIFT_SHAFT.minX + LIFT_SHAFT.maxX) / 2, z: 24.6, faces: 'north' });
+    // The lift's shaft is outside the hall and the corridor, and as wide as the car with its walls.
+    const car = liftCar(LIFT);
     for (const r of [LIFT_SHAFT, LIFT_FLOOR]) expect([car.minX - r.minX, r.maxX - car.maxX].map((v) => v >= 0.15 - 1e-6)).toEqual([true, true]);
     for (const open of BASEMENT_OPEN) expect(apart(LIFT_SHAFT, open)).toBe(true);
     // With every crate in, two can stand by each, and no walk of the guards' and workers' is in the way of one.
@@ -248,8 +251,12 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
         }
       }
     }
-    // The trolley rolls from its place to the lift with nothing in between.
-    for (let x = TROLLEY_PLACE.x; x <= (LIFT_SHAFT.minX + LIFT_SHAFT.maxX) / 2; x += 0.1) expect(floor.blockedDisc(x, TROLLEY_PLACE.z, 0.45), `${x}`).toBe(false);
+    // The trolley rolls from its place to before the lift with nothing in between.
+    const landing = liftLanding(LIFT, -1);
+    for (let t = 0; t <= 1; t += 0.02) {
+      const p = { x: TROLLEY_PLACE.x + (landing.x - TROLLEY_PLACE.x) * t, z: TROLLEY_PLACE.z + (landing.z - TROLLEY_PLACE.z) * t };
+      expect(floor.blockedDisc(p.x, p.z, 0.45), `${p.x}, ${p.z}`).toBe(false);
+    }
   });
 
   it('from its search points every spot of the hall is in sight, and each aisle is looked down', () => {
@@ -348,7 +355,7 @@ describe('guards and workers in the storage hall (V7)', () => {
     for (const spot of spots) expect(floor.blockedDisc(spot.x, spot.z, PLAYER_RADIUS_M), `${spot.x}, ${spot.z}`).toBe(false);
     for (const spot of spots) {
       guards.reset(1);
-      guards.getAgents().slice(1).forEach((g, i) => Object.assign(g, { x: 1000 + i * 10, z: -1000 }));
+      leaveOne(guards);
       Object.assign(guard, guards.getAgents()[0], STORAGE_MID, { yaw: -Math.PI / 2 });
       (guards.getAgents() as unknown[])[0] = guard;
       world.closeStaffDoors();

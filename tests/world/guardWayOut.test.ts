@@ -7,8 +7,8 @@ vi.mock('../../src/world/doorWalk', async (original) => {
   return { ...actual, feelOutFar: vi.fn(actual.feelOutFar) };
 });
 
-/** Behind Frank: only the long search finds the way out. */
-const POCKETS = [{ x: 28.5, z: 15.3 }, { x: 28.2, z: 15.6 }];
+/** Behind Frank, upstairs for the basement's own too: only the long search finds the way out. */
+const POCKETS = [{ x: 28.5, z: 15.3, floor: 0 }, { x: 28.2, z: 15.6, floor: 0 }];
 
 describe('several guards where no node is in reach (V4E)', () => {
   const longSearch = vi.mocked(doorWalk.feelOutFar);
@@ -52,7 +52,7 @@ describe('several guards where no node is in reach (V4E)', () => {
     expect(seconds).toBeLessThan(15);
     // Nor does he search every time he plans.
     longSearch.mockClear();
-    others.forEach((g) => Object.assign(g, { x: 0, z: 0, path: [], pathGoal: null }));
+    others.forEach((g) => Object.assign(g, { x: 0, z: 0, floor: 0, path: [], pathGoal: null }));
     run([lost], 6);
     expect(longSearch.mock.calls.length).toBeLessThanOrEqual(6);
   });

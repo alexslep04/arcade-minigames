@@ -3,10 +3,13 @@
  * where he is at every instant. The rules are in `world/goodsLift.ts` and `world/vent.ts`.
  */
 import { HoldToAct, escortBlockedToast } from './stealthFlow';
-import { flatDistance, floorOf, placeOf, stairAt, type FloorId, type Place, type XZ } from './world/floors';
+import type { HeldItem } from './sim/types';
+import { flatDistance, floorOf, type FloorId, type Place, type XZ } from './world/floors';
+import { freePlace, type FreeFloor } from './world/freePlace';
 import {
   LIFT_NOISE_M,
-  guardsForLift,
+  guardsWhoHear,
+  guardsWhoSaw,
   inCar,
   inLiftDoorway,
   liftLanding,
@@ -15,6 +18,7 @@ import {
   type LiftButtonId,
   type LiftEvent,
   type LiftGuard,
+  type LiftHearer,
   type LiftSpec,
   type Walk,
 } from './world/goodsLift';
@@ -31,61 +35,23 @@ import {
 
 export const NO_POWER = 'No power';
 export const STAND_CLEAR = 'Stand clear of the doors';
-export const VENT_PROMPT = '[E] Crawl into the Vent';
+export const VENT_PROMPT = 'Hold [E] Crawl into the Vent';
 export const VENT_REFUSAL = 'Your hands are full';
 
+/** What goes through the vent in a pocket, besides every tool but the mop. */
+const POCKET_ITEMS: ReadonlySet<HeldItem['kind']> = new Set(['soap', 'ticket_roll']);
+/** What is too big for the vent. */
+export const isTooBigForVent = (item: HeldItem | null): boolean =>
+  item !== null && (item.kind === 'tool' ? item.tool === 'mop' : !POCKET_ITEMS.has(item.kind));
+
 const TOAST_MS = 2500;
-/** How often the way to the lift is measured for its noise. */
-const LISTEN_SECONDS = 0.5;
-
-/** Free floor is looked for this far round the first place, at points this far apart. */
-const FREE_RADIUS_M = 6;
-const FREE_STEP_M = 0.25;
-
-/** What a place to put him down at is asked. */
-export interface FreeFloor {
-  /** Nothing built is in the way of his body there, walls and doors included. */
-  isOpen(p: XZ): boolean;
-  /** Nobody stands there. */
-  isClear(p: XZ): boolean;
-}
-
-/**
- * The first of `stand` that is free, else the free floor nearest to it that he could walk to from
- * one of them, people aside and never on a stair. With none, the first.
- */
-export function freePlace(stand: readonly XZ[], floor: FreeFloor): Place {
-  const isFree = (p: XZ) => floor.isOpen(p) && floor.isClear(p);
-  const place = stand.find(isFree);
-  if (place) return placeOf(place);
-  const free = stand.flatMap((from) => walkableRound(from, stand[0], floor.isOpen)).filter(isFree);
-  free.sort((a, b) => flatDistance(a, stand[0]) - flatDistance(b, stand[0]));
-  return placeOf(free[0] ?? stand[0]);
-}
-
-/** The points of a grid about `from` that open floor leads to from there. */
-function walkableRound(from: XZ, middle: XZ, isOpen: (p: XZ) => boolean): XZ[] {
-  const found: XZ[] = [];
-  const seen = new Set(['0,0']);
-  const next: [number, number][] = [[0, 0]];
-  for (const [ix, iz] of next) {
-    for (const [nx, nz] of [[ix + 1, iz], [ix - 1, iz], [ix, iz + 1], [ix, iz - 1]]) {
-      const key = `${nx},${nz}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const p = { ...from, x: from.x + nx * FREE_STEP_M, z: from.z + nz * FREE_STEP_M };
-      if (flatDistance(p, middle) > FREE_RADIUS_M || stairAt(p) || !isOpen(p)) continue;
-      found.push(p);
-      next.push([nx, nz]);
-    }
-  }
-  return found;
-}
 
 export interface CrossingGuards {
   /** All but an escort and the one at the monitors, who stay where they are. */
   near(): readonly LiftGuard[];
   walk: Walk;
+  /** What `work` asks of the building twice is looked at once. */
+  remembering(work: () => void): void;
   /** He drops what he does, runs there and looks round, facing `yaw` first. */
   send(id: string, to: XZ & { readonly yaw: number }): void;
 }
@@ -126,7 +92,8 @@ export interface LiftDeps {
 /** The player and the goods lift. He walks about in the car as anywhere, and needs no mode of his own. */
 export class LiftRider {
   private loudness = 0;
-  private listenIn = 0;
+  /** Who may have heard the car leave, asked a frame after: each search of the building is dear. */
+  private hearers: { to: FloorId; others: readonly LiftHearer[] } | null = null;
 
   constructor(private readonly lift: GoodsLift, private readonly spec: LiftSpec, private readonly deps: LiftDeps) {}
 
@@ -181,9 +148,10 @@ export class LiftRider {
     // Caught before the doors shut, he is not carried off from the guard.
     if (aboard && deps.escorted()) lift.callOff();
     const event = lift.step(dt, { powerOut, doorwayClear: this.doorwayClear() });
+    if (dt > 0) this.callHearers();
     if (event === 'departed') this.callGuards(aboard);
     if (event === 'halfway' && aboard) deps.player.shift(lift.floor);
-    this.listen(dt, event, aboard);
+    this.listen(event, aboard);
     if (event === 'reopening') this.askToStandClear();
     if (event === 'cancelled' && aboard) this.refuse(NO_POWER);
     deps.looks.show(lift, aboard, powerOut);
@@ -194,6 +162,7 @@ export class LiftRider {
   reset(): void {
     const { lift, spec, deps } = this;
     lift.reset();
+    this.hearers = null;
     this.loudness = 0;
     deps.sound.updateLiftMotor(0);
     const at = deps.player.place();
@@ -224,37 +193,46 @@ export class LiftRider {
     this.deps.toast(why, TOAST_MS);
   }
 
-  /** The car leaves: who hears it, and who saw him go in it, runs. */
+  /** The car leaves: who saw him go in it runs at once, and who only hears it a frame later. */
   private callGuards(aboard: boolean): void {
     const { lift, spec, deps: { guards } } = this;
-    const ends = { 0: liftLanding(spec, 0), [-1]: liftLanding(spec, -1) };
     const near = guards.near().map((guard) => (aboard ? guard : { ...guard, sinceSeen: null }));
     const to = lift.destination ?? lift.floor;
-    for (const errand of guardsForLift(near, { to, ends }, guards.walk)) guards.send(errand.id, ends[errand.to]);
+    const end = liftLanding(spec, to);
+    guards.remembering(() => {
+      const { sent, others } = guardsWhoSaw(near, end, guards.walk);
+      for (const { id } of sent) guards.send(id, end);
+      this.hearers = others.length ? { to, others } : null;
+    });
   }
 
-  private listen(dt: number, event: LiftEvent | null, aboard: boolean): void {
+  /** Those who stood in hearing as it left, but for whoever has him in sight by now, leads him off or watches the monitors. */
+  private callHearers(): void {
+    const { hearers, spec, deps: { guards } } = this;
+    if (!hearers) return;
+    this.hearers = null;
+    const free = new Set(guards.near().filter(({ pursuing }) => !pursuing).map(({ id }) => id));
+    const ends = { 0: liftLanding(spec, 0), [-1]: liftLanding(spec, -1) };
+    const others = hearers.others.filter(({ guard }) => free.has(guard.id));
+    guards.remembering(() => {
+      for (const errand of guardsWhoHear(others, { to: hearers.to, ends }, guards.walk)) guards.send(errand.id, ends[errand.to]);
+    });
+  }
+
+  private listen(event: LiftEvent | null, aboard: boolean): void {
     const { lift, deps: { sound } } = this;
     const moving = lift.phase === 'moving';
-    this.listenIn -= dt;
-    if (event !== null || (moving && this.listenIn <= 0)) {
-      this.loudness = this.loudnessHere(aboard);
-      this.listenIn = LISTEN_SECONDS;
-    }
+    if (event !== null || moving) this.loudness = this.loudnessHere(aboard);
     sound.updateLiftMotor(moving ? this.loudness : 0);
     if (event === 'arrived') sound.playLiftBell(this.loudness);
     if (event === 'closing' || event === 'reopening' || event === 'arrived') sound.playLiftDoors(this.loudness);
   }
 
-  /** He hears it as far as the guards do, from the end on his floor: the other is farther than that by any stair. */
+  /** From the end on his floor, in a straight line: the way on foot is too dear to ask for a sound. */
   private loudnessHere(aboard: boolean): number {
     if (aboard) return 1;
-    const { spec, deps: { player, guards } } = this;
-    const at = player.place();
-    const end = liftLanding(spec, floorOf(at));
-    // The walk is dear, and never shorter than the straight line.
-    if (flatDistance(end, at) >= LIFT_NOISE_M) return 0;
-    return Math.max(0, 1 - guards.walk(end, at) / LIFT_NOISE_M);
+    const at = this.deps.player.place();
+    return Math.max(0, 1 - flatDistance(liftLanding(this.spec, floorOf(at)), at) / LIFT_NOISE_M);
   }
 }
 
@@ -270,7 +248,7 @@ export interface VentDeps {
     face(yaw: number): void;
   };
   floor: FreeFloor;
-  /** Anything that takes both hands, the deed too. */
+  /** Something too big for it in hand (`isTooBigForVent`). */
   handsFull(): boolean;
   escorted(): boolean;
   guards: CrossingGuards;
@@ -279,7 +257,8 @@ export interface VentDeps {
   /** He is out, by himself or by `forceOut`: back to walking. Not called when a change of mode got him out. */
   onOut(): void;
   toast(message: string, durationMs?: number): void;
-  sound: { playVentCrawl(): void; playWrong(): void };
+  /** Each knock of his crawl by itself, so that they stop when he does. */
+  sound: { playVentKnock(count: number): void; playWrong(): void };
 }
 
 /** The player and the vent. */
@@ -342,10 +321,9 @@ export class VentCrawler {
   }
 
   private enter(from: VentEnd): void {
-    const { ends, guards, sound, onIn } = this.deps;
+    const { ends, guards, onIn } = this.deps;
     const to = otherVentEnd(ends, from);
     this.crawl = new VentCrawl(from, to);
-    sound.playVentCrawl();
     const wait = { ...ventStand(to)[0], yaw: to.yaw + Math.PI };
     for (const { id } of guardsForVent(guards.near(), from, ends, guards.walk)) guards.send(id, wait);
     // He stays where he stood till the screen is dark.
@@ -355,8 +333,11 @@ export class VentCrawler {
   /** Every frame the guards move in, after they have: not at all while Pause stops them. */
   step(dt: number): void {
     const { crawl } = this;
-    const event = crawl?.step(dt);
-    if (!crawl || !event) return;
+    if (!crawl) return;
+    const { knocks } = crawl;
+    const event = crawl.step(dt);
+    if (crawl.knocks > knocks) this.deps.sound.playVentKnock(crawl.knocks);
+    if (!event) return;
     if (event !== 'out') {
       // At `light` once more: whoever has come there meanwhile, he comes out beside.
       this.stand(crawl.at);

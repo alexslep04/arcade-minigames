@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GUARD_SIGHT_M } from '../sim/config';
 import type { AssetRegistry } from './assets';
+import { isWestSide } from './basementLayout';
+import { BASEMENT_START, ROUND_LOOK_SECONDS, ROUND_STUCK_SECONDS, roundPoints, type BasementRound } from './basementRound';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import {
   bodyAt,
@@ -30,9 +32,12 @@ import {
   placeOfFeet,
   sameFloor,
   shifted,
+  stairAt,
   stairEndAhead,
+  stairsTo,
   walkTowards,
   type FloorId,
+  type StairSpec,
 } from './floors';
 import {
   AREA_POINT_LOOK_SECONDS,
@@ -94,6 +99,14 @@ export const TAIL_DISTANCE_M = [3, 6] as const;
 const TAIL_STOP_M = 4.5;
 /** The id of a penalty shift's extra guard, its tail from the start. */
 export const TAIL_GUARD_ID = 'guard_tail';
+/** V7: the guard whose beat is the basement's West side, every shift. `guardCount` is the middle floor's alone. */
+export const BASEMENT_GUARD_ID = 'guard_basement';
+/** From so many guards on after a player in the basement one may wait at a stair's head. */
+const STAIR_POST_GUARDS = 3;
+/** So often it is looked at whether one should: the way of each is known by then. */
+const STAIR_POST_CHECK_SECONDS = 0.25;
+/** With nobody to send or nowhere to wait it is looked at again after this. */
+const STAIR_POST_RETRY_SECONDS = 1;
 /** A guard sent to the desk who has not sat down by then gives up and patrols. */
 const VISIT_WALK_LIMIT_SECONDS = 60;
 /** A pursuer catches a player he sees this near. */
@@ -137,6 +150,21 @@ export interface GuardDoorControl {
   inDoorway?(point: WaypointXZ): boolean;
   /** In a stall with its door shut, where nobody is caught or gone after, whatever shows through the cracks. */
   inShutStall?(point: WaypointXZ): boolean;
+  /** V7: a place no guard ever sets foot in, open or not: the goods lift's car. From its doorway he catches whoever is in it. */
+  keepsOut?(point: WaypointXZ): boolean;
+  /** V7: the player is where nobody sees or touches him, in the vent or in a crate, wherever his place is said to be. */
+  playerHidden?(): boolean;
+}
+
+/** V7: a guard, for whoever decides who goes where after the player. */
+export interface GuardNearby extends XZ {
+  readonly id: string;
+  /** He chases the player or looks for him. */
+  readonly after: boolean;
+  /** Seconds since he last saw the player, wanted or not: 0 now, null never this shift. */
+  readonly sinceSeen: number | null;
+  /** He has the player in sight and chases him. */
+  readonly pursuing: boolean;
 }
 
 /** Where a guard sits at the security room desk, facing the monitors. */
@@ -167,6 +195,10 @@ interface Guard extends WaypointXZ {
   floor?: FloorId;
   /** The floor his patrol is on. */
   home: FloorId;
+  /** The basement's guard: the round he is on, kept through a chase. Null for the others. */
+  round: BasementRound | null;
+  /** Investigating: he waits at this stair's head for the player to come up it, facing `yaw`. */
+  stairPost: { stair: StairSpec; at: WaypointXZ; yaw: number } | null;
   /** This guard's mesh, rig and walk phase. */
   slot: number;
   yaw: number;
@@ -195,6 +227,10 @@ interface Guard extends WaypointXZ {
   pathGoal: WaypointXZ | null;
   /** Seconds of search left once he is there. */
   searchRemaining: number;
+  /** Investigating: sent to stand there and look that way, not round (`send`). */
+  postYaw: number | null;
+  /** When he last saw the player, on the guards' clock; null if he hasn't. */
+  seenAt: number | null;
   retry: number;
   /** Seconds spent standing at a door in the way. */
   doorWait: number;
@@ -239,11 +275,39 @@ const STAIR_DOORS = STAIRS.flatMap(({ well }) => (well?.doors ?? []).map(({ id }
 
 /** Pursuit and investigation: the modes that answer a sighting or a report. */
 const isHunting = (g: Guard) => g.mode === 'pursuing' || g.mode === 'investigating';
+/** But for one who was sent to stand somewhere (`send`): that is not where the player was seen. */
+const isLooking = (g: Guard) => isHunting(g) && g.postYaw === null;
 
 /** Modes `investigateAt` and `hearNoise` may call on. The tail is free too while an alert or a lost pursuit has him investigating. */
-const isFree = (g: Guard) => g.mode === 'patrolling' || g.mode === 'investigating' || g.mode === 'visiting';
+const isFree = (g: Guard) => g.mode === 'patrolling' || (g.mode === 'investigating' && !g.stairPost) || g.mode === 'visiting';
+
+/** A call for one or two guards takes the basement's own only for something on his side of it. */
+const answersFrom = (g: Guard, spot: XZ) => g.home === 0 || isWestSide(spot);
+
+/** Where one waits for whoever comes up the stair: before its door, or behind that of a fire exit, as it opens from there alone. And the way they come. */
+function stairHead({ top, corner, via, well }: StairSpec): { at: WaypointXZ; yaw: number } {
+  const at = corner && well?.doors.some(({ exitOnly }) => exitOnly) ? corner : top;
+  return { at: placeOf(at), yaw: Math.atan2(via[0].x - at.x, via[0].z - at.z) };
+}
+
+/** His draws when none are given: always the same, and none of the others'. */
+function ownDraws(): () => number {
+  let seed = 7;
+  return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+}
 
 const isSamePlace = (a: XZ, b: XZ) => a.x === b.x && a.z === b.z && sameFloor(a, b);
+/** In the basement or on a stair to it. */
+const isBelow = (p: XZ) => floorOf(p) === -1 || stairAt(p) !== null;
+
+/** Turns him towards `yaw`, the short way round. True once he faces it. */
+function turnTo(g: Guard, yaw: number, dt: number): boolean {
+  const off = Math.atan2(Math.sin(yaw - g.yaw), Math.cos(yaw - g.yaw));
+  const step = GUARD_FACE_TURN_RATE * dt;
+  g.yaw += Math.sign(off) * Math.min(Math.abs(off), step);
+  return Math.abs(off) <= step;
+}
+
 /** He stands on the point, not just near it. */
 const isAt = (g: Guard, point: WaypointXZ) => distanceOnFloor(g, point) < 1e-3;
 
@@ -273,6 +337,8 @@ export class SecurityGuardManager {
   } | null = null;
   /** A guard has made a long search for his way out this frame: the others wait. */
   private longSearchMade = false;
+  /** Where the player was before he hid, which is all his tail knows. */
+  private tailedTo: PlayerEye | null = null;
   /** Seconds the guards have been running, for their sight trails. */
   private clock = 0;
   private sightRange = GUARD_SIGHT_RANGE_M;
@@ -285,6 +351,8 @@ export class SecurityGuardManager {
   private visitorId: string | null = null;
   /** Seconds the visitor has been walking to the desk. */
   private visitWalk = 0;
+  /** Seconds since `stepStairPost` last looked. */
+  private stairPostWait = 0;
 
   private constructor(
     private readonly meshes: THREE.Object3D[],
@@ -294,6 +362,8 @@ export class SecurityGuardManager {
     private readonly onPursuit?: (id: string) => void,
     private readonly doors?: GuardDoorControl,
     private readonly rng: () => number = () => Math.random(),
+    /** The basement's guard draws from this alone, so that the others' patrols are what they are without him. */
+    private readonly basementRng: () => number = ownDraws(),
   ) {
     this.rigs = meshes.map(findRig);
     this.phases = meshes.map(() => 0);
@@ -303,19 +373,19 @@ export class SecurityGuardManager {
   static async create(scene: THREE.Object3D, assets: AssetRegistry,
     graph: readonly WaypointXZ[], world: InteractableManager,
     onCatchPlayer: (id: string) => void, onPursuit?: (id: string) => void,
-    doors?: GuardDoorControl, rng: () => number = () => Math.random()) {
-    // Every guard a shift can have, plus the penalty shift's tail.
-    const meshes = await Promise.all(Array.from({ length: guardCount(Infinity) + 1 },
+    doors?: GuardDoorControl, rng: () => number = () => Math.random(), basementRng?: () => number) {
+    // Every guard a shift can have, plus the penalty shift's tail, plus the basement's.
+    const meshes = await Promise.all(Array.from({ length: guardCount(Infinity) + 2 },
       () => assets.instantiate('security_guard_npc')));
     scene.add(...meshes);
-    const manager = new SecurityGuardManager(meshes, graph, world, onCatchPlayer, onPursuit, doors, rng);
+    const manager = new SecurityGuardManager(meshes, graph, world, onCatchPlayer, onPursuit, doors, rng, basementRng);
     manager.reset(1);
     return manager;
   }
 
   /**
    * A new shift's guards: four, or five from shift 5, plus the tail when
-   * `opts.tail` is set (a penalty shift). Nobody is at the desk. The sight range stays as set.
+   * `opts.tail` is set (a penalty shift), and the basement's own. Nobody is at the desk. The sight range stays as set.
    */
   reset(shift: number, opts: { tail?: boolean } = {}): void {
     this.caught = false;
@@ -325,13 +395,15 @@ export class SecurityGuardManager {
     this.escortHolds = false;
     this.tailId = opts.tail ? TAIL_GUARD_ID : null;
     this.distanceCache = null;
+    this.tailedTo = null;
     this.visits.reset();
     this.visitorId = null;
     this.visitWalk = 0;
+    this.stairPostWait = 0;
     this.guards = [];
     const spawn = placeOfFeet(SPAWN_POS);
     const count = guardCount(shift);
-    const tailSlot = this.meshes.length - 1;
+    const [tailSlot, basementSlot] = [this.meshes.length - 2, this.meshes.length - 1];
     // Out on the arcade floor: never downstairs, in a staff room or a restroom annex, and
     // never on the node before a staff door.
     const onFloor = (node: WaypointXZ) => floorOf(node) === 0 && !isInStaffArea(node) && !node.zone &&
@@ -339,6 +411,7 @@ export class SecurityGuardManager {
     // Shared out over these alone, so a new room never moves the guards' starts.
     const spread = this.graph.filter(onFloor);
     this.meshes.forEach((mesh, i) => {
+      if (i === basementSlot) return;
       const tail = i === tailSlot;
       mesh.visible = tail ? !!opts.tail : i < count;
       if (!mesh.visible) return;
@@ -355,18 +428,30 @@ export class SecurityGuardManager {
           [spawn, ...this.guards].every(other => flatDistance(node, other) >= GUARD_START_SPACING_M))
           ?? this.roomiestStart(floor);
       const { x, z } = pick ?? floor[0] ?? candidates[0] ?? this.graph[0] ?? { x: 0, z: 0 };
-      this.guards.push({ id: tail ? TAIL_GUARD_ID : 'guard_' + i, slot: i, x, z, floor: 0, home: 0, yaw: 0,
-        mode: tail ? 'tailing' : 'patrolling',
-        lastKnownPlayerPos: null, trail: [], told: null, areaSearch: null, missedArea: null, lostSight: false,
-        path: [], pathGoal: null, searchRemaining: 0, retry: 0,
-        doorWait: 0, doorsOpened: new Map(), doorFirstOpen: null, doorsAvoided: new Map(),
-        closing: false, moving: false, closedIn: null, wayBack: [], longSearch: null, stand: null, reachY: EYE_HEIGHT_M,
-        steer: createSteerState(x, z) });
-      this.phases[i] = 0;
-      applyWalkPose(this.rigs[i], 0, 0, x, z, groundY(this.guards[this.guards.length - 1]));
-      moveToFloor(mesh, this.guards[this.guards.length - 1]);
-      mesh.rotation.y = 0;
+      this.putOnDuty(i, tail ? TAIL_GUARD_ID : 'guard_' + i, { x, z, floor: 0 }, tail ? 'tailing' : 'patrolling');
     });
+    // After all the others, whose starts and turns are then what they are without him.
+    const mesh = this.meshes[basementSlot];
+    mesh.visible = this.graph.some(node => distanceOnFloor(node, BASEMENT_START) < 1e-6);
+    if (mesh.visible) this.beginRound(this.putOnDuty(basementSlot, BASEMENT_GUARD_ID, BASEMENT_START, 'patrolling'), 0);
+  }
+
+  /** A new guard, with nothing on his mind, at his start. The floor there is the one he patrols. */
+  private putOnDuty(slot: number, id: string, start: WaypointXZ, mode: 'patrolling' | 'tailing'): Guard {
+    const { x, z } = start;
+    const g: Guard = { id, slot, x, z, floor: floorOf(start), home: floorOf(start), yaw: 0,
+      round: null, stairPost: null, mode,
+      lastKnownPlayerPos: null, trail: [], told: null, areaSearch: null, missedArea: null, lostSight: false,
+      path: [], pathGoal: null, searchRemaining: 0, postYaw: null, seenAt: null, retry: 0,
+      doorWait: 0, doorsOpened: new Map(), doorFirstOpen: null, doorsAvoided: new Map(),
+      closing: false, moving: false, closedIn: null, wayBack: [], longSearch: null, stand: null, reachY: EYE_HEIGHT_M,
+      steer: createSteerState(x, z) };
+    this.guards.push(g);
+    this.phases[slot] = 0;
+    applyWalkPose(this.rigs[slot], 0, 0, x, z, groundY(g));
+    moveToFloor(this.meshes[slot], g);
+    this.meshes[slot].rotation.y = 0;
+    return g;
   }
 
   /** The node farthest from every guard placed so far, clear of the player's spawn. */
@@ -410,10 +495,16 @@ export class SecurityGuardManager {
     return { x: (next.x - g.x) / d, z: (next.z - g.z) / d };
   }
 
+  /** The place he is making for; null for a patrol upstairs, which picks its own. */
+  private goalOf(g: Guard): WaypointXZ | null {
+    if (g.mode === 'visiting') return this.desk;
+    return g.mode === 'patrolling' && g.round ? g.round.points[g.round.at] : g.lastKnownPlayerPos;
+  }
+
   /** The route point the guard is walking to, or null when he stands. */
   private walkTarget(g: Guard): XZ | null {
     if (g.mode === 'monitoring') return null;
-    const goal = g.mode === 'visiting' ? this.desk : g.lastKnownPlayerPos;
+    const goal = this.goalOf(g);
     // `pathGoal` without a path: he has come as near to the goal as he can.
     const next = g.path[0] ?? (g.pathGoal ? null : goal);
     if (!next) return null;
@@ -421,6 +512,22 @@ export class SecurityGuardManager {
     if (flatDistance(g, next) < 1e-4 || (g.mode === 'escorting' && !g.moving && !g.path.length &&
       distanceOnFloor(g, next) <= ESCORT_FOLLOW_DISTANCE_M + 1e-6)) return null;
     return next;
+  }
+
+  /** V7: beside his route his body goes no farther than up to a place nobody lets him in. */
+  private keepBodyOut(g: Guard): void {
+    const { steer } = g;
+    const { ox, oz } = steer;
+    if ((ox === 0 && oz === 0) || !this.doors?.keepsOut?.(bodyAt(steer, g))) return;
+    // To the very edge and not to a rough share of it, or he would bob there.
+    let [out, inside] = [0, 1];
+    for (let i = 0; i < 12; i++) {
+      const share = (out + inside) / 2;
+      if (this.doors.keepsOut(shifted(g, ox * share, oz * share))) inside = share;
+      else out = share;
+    }
+    steer.ox = ox * out;
+    steer.oz = oz * out;
   }
 
   /** What the crowd steers a guard by. */
@@ -509,7 +616,7 @@ export class SecurityGuardManager {
 
   private walkOnce(who: string, from: WaypointXZ, to: WaypointXZ, passDoor?: (id: DoorInteractableId) => boolean): boolean {
     // With a floor between them there is nothing to look at.
-    if (!floorsMeet(from, to)) return false;
+    if (!floorsMeet(from, to) || this.doors?.keepsOut?.(to)) return false;
     const { walks } = this;
     if (!walks) return this.world.canWalk(from, to, passDoor);
     const key = `${who}|${from.x},${from.z},${floorOf(from)}|${to.x},${to.z},${floorOf(to)}`;
@@ -520,9 +627,9 @@ export class SecurityGuardManager {
 
   /**
    * One alarm or one update: all the guards plan over the same graph then, so each walk is looked
-   * at once. No leaf moves meanwhile, and `openDoor` forgets what was seen of a door shut before.
+   * at once. V7: whoever asks for many walks in one go may too. No leaf moves meanwhile, and `openDoor` forgets what was seen of a door shut before.
    */
-  private remembering<T>(work: () => T): T {
+  remembering<T>(work: () => T): T {
     if (this.walks) return work();
     this.walks = new Map();
     try {
@@ -602,11 +709,14 @@ export class SecurityGuardManager {
    * V5A A6: the guard who caught the player follows them from now until `reset`, as a penalty
    * shift's tail does; one still escorting them, from the escort's end. A desk visit of his is over.
    * False, changing nothing, when somebody follows them already or there is no such guard.
+   * The basement's own goes back to his beat, and the nearest of the others follows them (V7).
    */
   followPlayer(guardId: string): boolean {
-    const g = this.guards.find(guard => guard.id === guardId);
-    if (!g || this.tailId !== null) return false;
-    this.tailId = guardId;
+    const by = this.guards.find(guard => guard.id === guardId);
+    if (!by || this.tailId !== null) return false;
+    const g = by.home === 0 ? by : this.guards.filter(({ home }) => home === 0)
+      .reduce((best, other) => (nearness(by, other) < nearness(by, best) ? other : best));
+    this.tailId = g.id;
     if (g.mode !== 'escorting') this.resumePatrol(g);
     return true;
   }
@@ -660,11 +770,13 @@ export class SecurityGuardManager {
     g.lastKnownPlayerPos = null;
     g.areaSearch = null;
     g.missedArea = null;
+    g.stairPost = null;
     g.path = [];
     g.pathGoal = null;
     g.closedIn = null;
     g.stand = null;
     g.searchRemaining = 0;
+    g.postYaw = null;
     g.retry = 0;
     g.doorsAvoided.clear();
   }
@@ -738,6 +850,8 @@ export class SecurityGuardManager {
         // For when he loses the player, unless he sees them again first.
         g.lastKnownPlayerPos = placeOf(position);
         g.told = { heading };
+      } else if (g.stairPost && isBelow(position) && stairsTo(position).includes(g.stairPost.stair)) {
+        // They are still down there: he goes on waiting.
       } else {
         this.investigate(g, position, heading);
       }
@@ -748,12 +862,12 @@ export class SecurityGuardManager {
   /**
    * Sends the `count` free guards nearest to `spot` by walking distance to look for a player
    * seen there, going `heading`; in a straight line for those who can't walk there (ties by id).
-   * Only those `among` lets through are asked. Returns their ids, nearest first.
+   * Only those `among` lets through are asked, and the basement's own only for his side of it. Returns their ids, nearest first.
    */
   investigateAt(
     spot: WaypointXZ, count: number, heading: WaypointXZ | null = null, among: (guard: Readonly<Guard>) => boolean = () => true,
   ): string[] {
-    return this.remembering(() => this.guards.filter(g => isFree(g) && among(g))
+    return this.remembering(() => this.guards.filter(g => isFree(g) && answersFrom(g, spot) && among(g))
       // Measured from the spot, so all the guards share one search of the graph.
       .map(g => ({ g, walk: this.pathDistance(spot, g, true) }))
       .sort((a, b) => {
@@ -770,12 +884,12 @@ export class SecurityGuardManager {
 
   /**
    * V5D D5: a noise at `spot`. The nearest free guard within `rangeM` by walking distance, through
-   * doors guards may open, goes to look round there. Returns his id, or null when nobody hears it.
+   * doors guards may open, goes to look round there; the basement's own for one on his side of it. Returns his id, or null when nobody hears it.
    */
   hearNoise(spot: WaypointXZ, rangeM: number): string | null {
     let nearest: { g: Guard; walk: number } | null = null;
     for (const g of this.guards) {
-      if (!isFree(g)) continue;
+      if (!isFree(g) || !answersFrom(g, spot)) continue;
       const walk = this.pathDistance(spot, g, true);
       if (walk <= rangeM && (!nearest || walk < nearest.walk)) nearest = { g, walk };
     }
@@ -796,6 +910,32 @@ export class SecurityGuardManager {
     return monitor.id;
   }
 
+  /** V7: every guard but the escort and the one at the monitors, who stay where they are, whatever the player does. */
+  near(): GuardNearby[] {
+    return this.guards.filter(g => g.mode !== 'escorting' && g.mode !== 'monitoring').map(g => ({
+      ...placeOf(g), id: g.id, after: isHunting(g), sinceSeen: g.seenAt === null ? null : this.clock - g.seenAt,
+      pursuing: g.mode === 'pursuing',
+    }));
+  }
+
+  /**
+   * V7: he drops what he does, runs to `to` and stands there for `seconds`, facing `yaw`: before a
+   * door the player may come out of, say. Unlike a report it never has him search the place, and a
+   * player he sees he goes after as ever. False for one who stays where he is, or no such guard.
+   */
+  send(id: string, to: XZ & { readonly yaw: number }, seconds: number): boolean {
+    const g = this.guards.find(guard => guard.id === id);
+    if (!g || g.mode === 'escorting' || g.mode === 'monitoring') return false;
+    this.resumePatrol(g);
+    g.mode = 'investigating';
+    g.told = null;
+    g.lostSight = false;
+    g.lastKnownPlayerPos = placeOf(to);
+    g.postYaw = to.yaw;
+    g.searchRemaining = seconds;
+    return true;
+  }
+
   /**
    * He goes to look for a player last seen at `seen`, going `heading`: into the area they
    * were in or entering, to search it, else a little past the spot. Seen on the stairs or going in
@@ -809,6 +949,8 @@ export class SecurityGuardManager {
     g.path = [];
     g.told = null;
     g.lostSight = false;
+    g.postYaw = null;
+    g.stairPost = null;
     g.pathGoal = null;
     g.retry = 0;
     const area = followThrough(seen, heading, this.searchAreas);
@@ -961,7 +1103,7 @@ export class SecurityGuardManager {
   /** He sees from where his body stands, on his own floor or over a stair. */
   private sees(g: Guard, player: PlayerEye, range: number): boolean {
     const at = bodyAt(g.steer, g);
-    if (!floorsMeet(at, player)) return false;
+    if (!floorsMeet(at, player) || this.doors?.playerHidden?.()) return false;
     const { eye } = player;
     const origin = new THREE.Vector3(at.x, eyeLevelAt(at), at.z);
     const dot = (eye.x - at.x) * Math.sin(g.yaw) + (eye.z - at.z) * Math.cos(g.yaw);
@@ -1036,13 +1178,16 @@ export class SecurityGuardManager {
     // On patrol upstairs he takes no short cut through the basement, from one stair to the other.
     const upstairs = !goal && !isOffMiddleFloor(this.graph[start]);
     // Nor through the Break Room to the staff hallway, unless he is after somebody: that would change who walks there.
-    const goesRound = !goal || g.mode === 'visiting';
+    const goesRound = !goal || g.mode === 'visiting' || g.mode === 'patrolling';
+    // On his way back to his round the basement's guard takes no short cut through a locked room.
+    const keepsOut = (next: number, from: number) =>
+      g.mode === 'patrolling' && goal !== null && isLockedRoomNode(this.graph[next]) && !isLockedRoomNode(this.graph[from]);
     const parent = new Map<number, number>([[start, -1]]);
     const swinging = new Set<number>();
     for (const current of parent.keys()) {
       for (const next of this.graph[current].neighbors ?? []) {
         if (next < 0 || next >= this.graph.length || parent.has(next) || (upstairs && isOffMiddleFloor(this.graph[next])) ||
-          (goesRound && isBreakRoomShortCut(this.graph[next]))) continue;
+          (goesRound && isBreakRoomShortCut(this.graph[next])) || keepsOut(next, current)) continue;
         const leg = [this.graph[current], this.graph[next]] as const;
         if (this.canWalk(...leg, g)) parent.set(next, current);
         else if (goal && this.swingingStairDoor(...leg, g)) {
@@ -1270,7 +1415,9 @@ export class SecurityGuardManager {
     if (this.longSearchMade) return [];
     this.longSearchMade = true;
     const way = search();
-    g.longSearch = { from: placeOf(g), way, until: this.clock + (this.guards.length + 1) * PLAN_RETRY_SECONDS };
+    // Everybody gets his turn before this one's next; the basement's own only counts where he may need one with the others.
+    const turns = this.guards.filter(other => other.home === 0 || floorOf(other) === 0).length;
+    g.longSearch = { from: placeOf(g), way, until: this.clock + (turns + 1) * PLAN_RETRY_SECONDS };
     return [...way];
   }
 
@@ -1295,7 +1442,8 @@ export class SecurityGuardManager {
   // Re-plan at once when a route is used up or its goal moves; only a failed
   // plan waits before retrying.
   private move(g: Guard, dt: number): void {
-    const goal = g.mode === 'visiting' ? this.desk : g.lastKnownPlayerPos;
+    if (g.mode === 'patrolling' && g.round && this.stepRound(g, g.round, dt)) return;
+    const goal = this.goalOf(g);
     let direct = goal !== null && this.canWalk(g, goal, g);
     g.retry -= dt;
     if (goal && direct && !this.isClear(g, goal)) {
@@ -1326,6 +1474,7 @@ export class SecurityGuardManager {
     if (!next) {
       if (this.stepOffLeaf(g, dt)) return;
       if (g.mode === 'investigating') this.search(g, dt);
+      if (g.mode === 'patrolling' && g.round && (g.round.stuck += dt) >= ROUND_STUCK_SECONDS) this.nextOfRound(g, g.round);
       // As near as he can get: he keeps his eyes on the player.
       if (g.mode === 'pursuing' && goal) g.yaw = Math.atan2(goal.x - g.x, goal.z - g.z);
       return;
@@ -1338,8 +1487,8 @@ export class SecurityGuardManager {
       else if (g.mode === 'investigating') this.search(g, dt);
       return;
     }
-    // A guard walks to the desk; after the player he runs.
-    const speed = goal && g.mode !== 'visiting' ? GUARD_CHASE_SPEED_MPS : GUARD_PATROL_SPEED_MPS;
+    // A guard walks to the desk and on his round; after the player he runs.
+    const speed = goal && g.mode !== 'visiting' && g.mode !== 'patrolling' ? GUARD_CHASE_SPEED_MPS : GUARD_PATROL_SPEED_MPS;
     // An escort walks straight at the player only up to the follow distance.
     const travel = g.mode === 'escorting' && direct
       ? Math.max(0, remaining - ESCORT_FOLLOW_DISTANCE_M) : remaining;
@@ -1411,6 +1560,91 @@ export class SecurityGuardManager {
     return true;
   }
 
+  /**
+   * V7: the one place where a round of the basement begins, and with that the last one ends: the
+   * first at the start of a shift, and each one after when he is back at `BASEMENT_START`. A chase
+   * or a call only breaks into a round: he comes back to the point he was going to.
+   */
+  private beginRound(g: Guard, number: number): void {
+    g.round = { number, points: roundPoints(number, this.basementRng), at: 0, look: 0, stuck: 0 };
+  }
+
+  private nextOfRound(g: Guard, round: BasementRound): void {
+    if (round.at + 1 === round.points.length) {
+      this.beginRound(g, round.number + 1);
+      return;
+    }
+    round.at++;
+    round.look = round.stuck = 0;
+  }
+
+  /** Come to a point of his round he looks down the aisle there, if it says so, and then goes on to the next. True while he stands. */
+  private stepRound(g: Guard, round: BasementRound, dt: number): boolean {
+    const point = round.points[round.at];
+    if (!isAt(g, point)) return false;
+    if (point.yaw !== undefined && round.look < ROUND_LOOK_SECONDS - 1e-9) {
+      if (turnTo(g, point.yaw, dt)) round.look += dt;
+      return true;
+    }
+    this.nextOfRound(g, round);
+    return false;
+  }
+
+  /** The guards after a player on the stairs' side of the basement, who can get to him; not the one who waits at a head. */
+  private huntersBelow(stair: StairSpec): Guard[] {
+    return this.guards.filter(g => {
+      const goal = g.lastKnownPlayerPos;
+      return isLooking(g) && !g.stairPost && goal !== null && isBelow(goal) && stairsTo(goal).includes(stair) &&
+        (g.path.length > 0 || floorsMeet(g, goal));
+    });
+  }
+
+  /**
+   * V7 (`mayWaitAtStairs`): of three or more guards after a player in the basement, whose ways out are all
+   * stairs, one of those behind the first two, who doesn't see him, runs to the head of the stair
+   * nearest to the player that no other of them is on or takes. He waits there until fewer than
+   * two are left below, or the player is gone from there: then he goes after him too, if anybody does.
+   */
+  private stepStairPost(dt: number): void {
+    const waiting = this.guards.find(g => g.stairPost);
+    if (waiting) {
+      if (this.huntersBelow(waiting.stairPost!.stair).length >= STAIR_POST_GUARDS - 1) return;
+      const other = this.guards.find(g => g !== waiting && isLooking(g) && g.lastKnownPlayerPos);
+      if (other) this.investigate(waiting, other.lastKnownPlayerPos!, null);
+      else this.resumePatrol(waiting);
+      return;
+    }
+    this.stairPostWait += dt;
+    if (this.stairPostWait < STAIR_POST_CHECK_SECONDS) return;
+    this.stairPostWait = 0;
+    const lead = this.guards.find(g => g.mode === 'pursuing') ?? this.guards.find(g => isLooking(g) && g.lastKnownPlayerPos && isBelow(g.lastKnownPlayerPos));
+    const player = lead?.lastKnownPlayerPos;
+    if (!player || !isBelow(player)) return;
+    const stairs = [...stairsTo(player)].sort((a, b) => flatDistance(player, a.bottom) - flatDistance(player, b.bottom));
+    const hunters = stairs.length > 1 ? this.huntersBelow(stairs[0]) : [];
+    if (hunters.length < STAIR_POST_GUARDS) return;
+    // By the way each has yet to go. Those who see the player stay on him.
+    const metres = (g: Guard) => [...g.path, g.lastKnownPlayerPos!].reduce(({ from, sum }, to) => ({ from: to, sum: sum + flatDistance(from, to) }), { from: g as XZ, sum: 0 }).sum;
+    const free = hunters.map(g => ({ g, left: metres(g) })).sort((a, b) => a.left - b.left)
+      .slice(STAIR_POST_GUARDS - 1).map(({ g }) => g).filter(g => g.mode === 'investigating');
+    for (const stair of stairs) {
+      const { at, yaw } = stairHead(stair);
+      const taken = (by: Guard) => stairAt(by) === stair || by.path.some(p => stair.via.some(v => flatDistance(p, v) < 1e-6));
+      for (const g of free.sort((a, b) => nearness(at, a) - nearness(at, b))) {
+        if (hunters.some(other => other !== g && taken(other)) || !this.canReach(g, at)) continue;
+        this.resumePatrol(g);
+        g.mode = 'investigating';
+        g.told = null;
+        g.lostSight = false;
+        g.lastKnownPlayerPos = at;
+        g.stairPost = { stair, at, yaw };
+        g.searchRemaining = GUARD_SEARCH_SECONDS;
+        return;
+      }
+    }
+    this.stairPostWait = -STAIR_POST_RETRY_SECONDS;
+  }
+
   /** On to the area he has yet to search. False if there is none, or he can't reach it. */
   private searchMissedArea(g: Guard): boolean {
     const missed = g.missedArea;
@@ -1423,6 +1657,10 @@ export class SecurityGuardManager {
 
   /** Standing at his goal, or as near as he can get. */
   private search(g: Guard, dt: number): void {
+    if (g.stairPost && isAt(g, g.stairPost.at)) {
+      turnTo(g, g.stairPost.yaw, dt);
+      return;
+    }
     const { areaSearch } = g;
     if (areaSearch) {
       // At a point, stepAreaSearch has the clock. Short of it, the way has been shut: he
@@ -1435,7 +1673,11 @@ export class SecurityGuardManager {
       if (this.searchMissedArea(g)) return;
       g.missedArea.retry = PLAN_RETRY_SECONDS;
     }
-    g.yaw += dt * GUARD_LOOK_TURN_RATE;
+    if (g.postYaw === null) {
+      g.yaw += dt * GUARD_LOOK_TURN_RATE;
+    } else {
+      turnTo(g, g.postYaw, dt);
+    }
     g.searchRemaining -= dt;
     if (g.searchRemaining <= 1e-6) this.resumePatrol(g);
   }
@@ -1463,6 +1705,8 @@ export class SecurityGuardManager {
     this.stepVisits(dt);
     // Nobody is after a player in a shut stall: whatever shows through a crack or over the door, they have lost him.
     const hidden = this.doors?.inShutStall?.(player) ?? false;
+    if (!this.doors?.playerHidden?.()) this.tailedTo = player;
+    const tailed = this.tailedTo ?? player;
     for (const g of this.guards) {
       const i = g.slot;
       for (const [id, left] of g.doorsAvoided) {
@@ -1470,15 +1714,19 @@ export class SecurityGuardManager {
         else g.doorsAvoided.set(id, left - dt);
       }
       const wasPursuing = g.mode === 'pursuing';
+      const seesHim = !hidden && this.sees(g, player, this.sightRange);
+      if (seesHim) g.seenAt = this.clock;
       if (g.mode === 'escorting') {
         g.lastKnownPlayerPos = placeOf(player);
-      } else if (!escorting && wanted && !hidden && this.sees(g, player, this.sightRange)) {
+      } else if (!escorting && wanted && seesHim) {
         if (g.mode !== 'pursuing') {
           g.path = [];
           g.retry = 0;
           g.mode = 'pursuing';
           g.areaSearch = null;
           g.missedArea = null;
+          g.stairPost = null;
+          g.postYaw = null;
           g.steer.asideLeft = 0; // no more standing aside
           this.onPursuit?.(g.id);
           this.walks?.clear(); // whoever is told may do something to a door
@@ -1504,18 +1752,18 @@ export class SecurityGuardManager {
       const from = bodyAt(g.steer, g);
       const { x: fromX, z: fromZ } = g;
       // Before the hold, which looks at where he is heading.
-      if (g.mode === 'tailing') this.aimTail(g, player);
+      if (g.mode === 'tailing') this.aimTail(g, tailed);
       // Nothing holds a pursuer or an escort: not a turn, the player or an order to step
       // aside. A player on the move is soon too far from a held escort, and fails for it.
       const held = crowd !== undefined &&
         g.mode !== 'monitoring' && g.mode !== 'pursuing' && g.mode !== 'escorting' &&
         crowdHold(g.steer, this.steerInput(g), crowd, dt);
       if (!held) {
-        if (g.mode === 'tailing') this.tail(g, dt, player);
+        if (g.mode === 'tailing') this.tail(g, dt, tailed);
         else if (g.mode === 'escorting' && this.escortHolds && !this.isClear(g, player)) this.standFacing(g, player);
         else if (g.mode !== 'monitoring') this.move(g, dt);
       } else if (g.mode === 'tailing') {
-        const { x, z } = this.walkTarget(g) ?? player;
+        const { x, z } = this.walkTarget(g) ?? tailed;
         g.yaw = Math.atan2(x - g.x, z - g.z);
       }
       if (g.areaSearch) this.stepAreaSearch(g, g.areaSearch, dt);
@@ -1525,6 +1773,7 @@ export class SecurityGuardManager {
         this.applySeatedPose(i, g);
       } else {
         if (crowd) stepSteer(g.steer, this.steerInput(g), crowd, dt);
+        this.keepBodyOut(g);
         // Animate from the distance actually covered: sprinting guards stride
         // faster and wider, a guard spinning in place stands neutral.
         const at = bodyAt(g.steer, g);
@@ -1542,6 +1791,7 @@ export class SecurityGuardManager {
         return;
       }
     }
+    if (!escorting) this.stepStairPost(dt);
   }
 
   private catchPlayer(g: Guard): void {
@@ -1575,8 +1825,8 @@ export class SecurityGuardManager {
       let best: Guard | null = null;
       let bestDistance = Infinity;
       for (const g of this.guards) {
-        // Never the tail or the escort: only a guard out on patrol.
-        if (g.mode !== 'patrolling') continue;
+        // Never the tail or the escort: only a guard out on patrol, and none from downstairs.
+        if (g.mode !== 'patrolling' || g.home !== 0) continue;
         const walk = this.pathDistance(g, desk);
         if (walk < bestDistance) {
           best = g;

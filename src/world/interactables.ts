@@ -44,6 +44,8 @@ import { SOAP_DISPENSERS, TOILET_SPOTS, TRASH_BINS, type VendingId } from './job
 import { isJukeboxId, type JukeboxId } from './jukeboxes';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import { parseVendingId } from './vendingMachines';
+import type { LiftButtonId } from './goodsLift';
+import type { VentId } from './vent';
 import type {
   DiceBetTarget,
   GameState,
@@ -171,6 +173,8 @@ export type InteractableId =
   | 'vault_keypad'
   | 'vault_dials'
   | 'front_entrance'
+  | LiftButtonId
+  | VentId
   | PlayerSeatId
   | ToolSpotId;
 
@@ -214,6 +218,8 @@ export interface InteractableContext {
   behindFireExit?: boolean;
   /** V4E: without it the wing's props show nothing. */
   wing?: WingContext;
+  /** V7: what the goods lift's buttons and the vent's grilles offer; null, or without it, nothing. */
+  crossingPrompt?: (id: LiftButtonId | VentId) => { prompt: string; actionable: boolean } | null;
 }
 
 export interface ParsedRouletteBetId {
@@ -234,6 +240,16 @@ export function isSpillId(id: string): id is SpillId {
 
 export function isScavengeSpotId(id: string): id is ScavengeSpotId {
   return /^scavenge_\d+$/.test(id);
+}
+
+const LIFT_BUTTON_IDS: ReadonlySet<string> = new Set<LiftButtonId>(['lift_call_middle', 'lift_call_basement', 'lift_down', 'lift_up']);
+
+export function isLiftButtonId(id: string): id is LiftButtonId {
+  return LIFT_BUTTON_IDS.has(id);
+}
+
+export function isVentId(id: string): id is VentId {
+  return id === 'vent_restroom' || id === 'vent_storage';
 }
 
 export function parseGlassId(id: string): { set: number; index: number } | null {
@@ -977,6 +993,11 @@ export class InteractableManager {
     if ((supply || id === 'garbage_disposal' || isSpillId(id) || isGlassId(id) || isScavengeSpotId(id) ||
       isTrashBinId(id) || isSoapDispenserId(id) || isToiletId(id)) && state.phase !== 'shift') {
       return { id, prompt: '', actionable: false };
+    }
+
+    if (isLiftButtonId(id) || isVentId(id)) {
+      const offer = state.phase === 'shift' ? context?.crossingPrompt?.(id) : null;
+      return { id, prompt: offer?.prompt ?? '', actionable: offer?.actionable ?? false };
     }
 
     if (id === 'stockroom_boxes') return { id, ...prizeBoxesPrompt(state, playerId) };

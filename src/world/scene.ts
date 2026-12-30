@@ -70,7 +70,7 @@ import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
 import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, opensFrom, type DoorUser } from './doorRegistry';
-import { EAST_STAIRS, EYE_HEIGHT_M, FIRE_STAIRS, FLOOR_Y, SOUTH_STAIRS, STAIRS, WEST_STAIRS, cutOut, distanceOnFloor, floorOf, floorsMeet, groundBelow, inRect, placeOf, placeOfFeet, sameFloor, shifted, type FloorId, type FloorRect } from './floors';
+import { EAST_STAIRS, EYE_HEIGHT_M, FIRE_STAIRS, FLOOR_Y, SOUTH_STAIRS, STAIRS, WEST_STAIRS, cutOut, distanceOnFloor, floorOf, floorsMeet, groundBelow, groundY, inRect, placeOf, placeOfFeet, sameFloor, shifted, type FloorId, type FloorRect } from './floors';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import type { RestroomZone, WaypointNode } from './npcs';
 import {
@@ -82,7 +82,7 @@ import {
 } from './casinoSeats';
 import { People } from './people';
 import { addMiddleSlab } from './middleSlab';
-import { PhysicsWorld } from './physics';
+import { PLAYER_RADIUS_M, PhysicsWorld } from './physics';
 import {
   ALL_STALL_DOOR_IDS,
   OUTER_DOOR_NPC_RADIUS_M,
@@ -149,6 +149,9 @@ import {
 } from './vaultLayout';
 import { buildVendingMachines, type VendingMachines } from './vendingMachines';
 import type { SeatAnchor } from './seatedTable';
+import { LIFT_DOOR, liftDoor, type GoodsLift, type LiftButtonId } from './goodsLift';
+import { GoodsLift3d, VentGrilles3d } from './goodsLift3d';
+import { LIFT, VENT_ENDS, isInLiftCar } from './storageLayout';
 import { BAR_BOOTHS, SEAT_FURNITURE, SOUTH_BOOTHS, WAITING_BENCHES, type PlayerSeat } from './playerSeats';
 import { SeatGlide } from './seating';
 import {
@@ -1056,6 +1059,34 @@ function createCabinetAnchor(
   };
 }
 
+/** Each leaf seen from its hinge, where that is, and how far the leaf reaches from it: only its turn ever changes. */
+const leafShapes = new WeakMap<THREE.Object3D, { shape: THREE.Box3; hinge: THREE.Vector3; reach: number }>();
+
+function leafShape(pivot: THREE.Object3D) {
+  let leaf = leafShapes.get(pivot);
+  if (!leaf) {
+    pivot.updateWorldMatrix(true, true);
+    const toHinge = pivot.matrixWorld.clone().invert();
+    const shape = new THREE.Box3();
+    pivot.traverse((part) => {
+      if (!(part instanceof THREE.Mesh)) return;
+      part.geometry.computeBoundingBox();
+      shape.union(part.geometry.boundingBox!.clone().applyMatrix4(toHinge.clone().multiply(part.matrixWorld)));
+    });
+    const reach = Math.hypot(Math.max(-shape.min.x, shape.max.x), Math.max(-shape.min.z, shape.max.z));
+    leaf = { shape, hinge: pivot.getWorldPosition(new THREE.Vector3()), reach };
+    leafShapes.set(pivot, leaf);
+  }
+  return leaf;
+}
+
+/** Whether a door's leaf, wherever it has swung to, is that near to a point at body height. */
+function isLeafNear(pivot: THREE.Object3D, p: XZ, radius: number): boolean {
+  const { shape, hinge, reach } = leafShape(pivot);
+  if (Math.hypot(p.x - hinge.x, p.z - hinge.z) > reach + radius) return false;
+  return shape.distanceToPoint(pivot.worldToLocal(new THREE.Vector3(p.x, groundY(p) + 1, p.z))) < radius;
+}
+
 /** Frees every geometry, material and texture under `root`, each once. */
 export function disposeObjectTree(root: THREE.Object3D): void {
   const disposedGeos = new Set<THREE.BufferGeometry>();
@@ -1136,6 +1167,9 @@ interface PopulateResult {
   staffWing: StaffWing;
   /** V3C2 §3.2: the cameras over the public areas, V4F's in the electrical room and V5C's in the staff hallway. */
   securityCameras: SecurityCameras;
+  /** V7 A3: the goods lift, and the vent's grilles. */
+  goodsLift: GoodsLift3d;
+  ventGrilles: VentGrilles3d;
 }
 
 export class ArcadeWorld {
@@ -1189,6 +1223,8 @@ export class ArcadeWorld {
   private readonly toolSpots: ToolSpotItems;
   private readonly securityMonitors: THREE.Mesh[];
   private readonly securityCameras: SecurityCameras;
+  private readonly goodsLift: GoodsLift3d;
+  private readonly ventGrilles: VentGrilles3d;
   /** The camera feeds on the monitor screens. */
   private readonly securityFeeds: SecurityMonitors;
   private readonly lighting: LightingController;
@@ -1217,6 +1253,8 @@ export class ArcadeWorld {
   private staticBasement: StaticObstacleGrid | null = null;
   private chokepoints: readonly Chokepoint[] | null = null;
   private workerBinStands: readonly WorkerSite[] | null = null;
+  /** The goods lift, as last shown. */
+  private shownLift: GoodsLift | null = null;
 
   private verticalVelocity = 0;
   private grounded = true;
@@ -1283,6 +1321,8 @@ export class ArcadeWorld {
     this.toolSpots = populated.toolSpots;
     this.securityMonitors = populated.securityMonitors;
     this.securityCameras = populated.securityCameras;
+    this.goodsLift = populated.goodsLift;
+    this.ventGrilles = populated.ventGrilles;
     this.staffWing = populated.staffWing;
     this.securityFeeds = new SecurityMonitors(populated.securityMonitors, SECURITY_CAMERAS);
 
@@ -1452,13 +1492,15 @@ export class ArcadeWorld {
       interactables.registerOccluder(wall);
       physics.addStaticBox(x, base + h / 2, z, w / 2, h / 2, d / 2);
     };
-    // The lounge's part is split once more, round the door of the stairs.
+    // The Token Tap's part is split once more, round the goods lift's doors, and the lounge's round the door of the stairs.
     const [stairsDoor] = SOUTH_STAIRS.well.doors;
-    const southWall = [southSegments[0], [doorXMax, stairsDoor.min], [stairsDoor.max, 17]];
+    const lift = liftDoor(LIFT);
+    const southWall = [[-31, lift.minX], [lift.maxX, doorXMin], [doorXMax, stairsDoor.min], [stairsDoor.max, 17]];
     for (const [left, right] of southWall) {
       perimeter((left + right) / 2, 23.17, right - left, 0.34);
     }
     perimeter((doorXMin + doorXMax) / 2, 23.17, doorXMax - doorXMin, 0.34, 2.6);
+    perimeter((lift.minX + lift.maxX) / 2, 23.17, lift.maxX - lift.minX, 0.34, LIFT_DOOR.h);
     perimeter((stairsDoor.min + stairsDoor.max) / 2, 23.17, stairsDoor.max - stairsDoor.min, 0.34, stairsDoor.height);
     for (const z of [-17.17, 17.17]) perimeter(23, z, 12, 0.34);
     // The casino's east wall, split around the doorways of its restroom and the stairs to the vault
@@ -3510,6 +3552,12 @@ export class ArcadeWorld {
     }
     for (const door of buildElectricalRoom(scene, physics, interactables).doors) registerHingedDoor(doors, door);
     for (const door of buildStorage(scene, physics, interactables).doors) registerHingedDoor(doors, door);
+    const goodsLift = new GoodsLift3d(scene, physics, interactables, LIFT);
+    for (const id of ['lift_call_middle', 'lift_call_basement', 'lift_down', 'lift_up'] satisfies LiftButtonId[]) {
+      interactables.register(id, goodsLift.button(id));
+    }
+    const ventGrilles = new VentGrilles3d(scene, VENT_ENDS);
+    for (const { id } of VENT_ENDS) interactables.register(id, ventGrilles.grille(id));
 
     // ========================================================================
     // 6. Collision-Free Navigation Graph & Room Waypoints for Customer NPCs
@@ -3574,6 +3622,8 @@ export class ArcadeWorld {
       toolSpots,
       securityMonitors: securityRoom.monitorScreens,
       securityCameras,
+      goodsLift,
+      ventGrilles,
     };
   }
 
@@ -3862,6 +3912,27 @@ export class ArcadeWorld {
     this.grounded = at.y <= groundBelow(at.x, at.z, at.y) + 0.001;
   }
 
+  /** V7: to the same spot of that floor, a storey up or down, his speed and his look as they are. */
+  shiftPlayer(floor: FloorId): void {
+    const { x, y, z } = this.physics.getPlayerPosition();
+    const by = FLOOR_Y[floor] - FLOOR_Y[floorOf(placeOfFeet({ x, y, z }))];
+    this.physics.setPlayerPosition(x, y + by, z);
+    this.camera.position.y += by;
+  }
+
+  /** V7: he looks that way, level: 0 is +Z. */
+  facePlayer(yaw: number): void {
+    this.yaw = yaw + Math.PI;
+    this.pitch = 0;
+    this.applyCameraOrientation();
+  }
+
+  /** V7: the goods lift as it is now, its doors a wall or none. `inside`: the player is in the car. */
+  showLift(lift: GoodsLift, inside: boolean, powerOut: boolean): void {
+    this.shownLift = lift;
+    this.goodsLift.show(lift, inside, powerOut);
+  }
+
   private stepGlide(dt: number): void {
     const step = this.sitting?.step(dt);
     if (!step) return;
@@ -3983,10 +4054,24 @@ export class ArcadeWorld {
     });
   }
 
+  /**
+   * V7: whether the player's body fits there with everything as it stands now: walls and furniture,
+   * the doors' leaves, shut or open, and the goods lift, whose car is no place to be behind its shut doors.
+   */
+  isOpenFloor(p: XZ): boolean {
+    if (this.getStaticFloor(floorOf(p)).blockedDisc(p.x, p.z, PLAYER_RADIUS_M)) return false;
+    if (this.shownLift?.doorShut(floorOf(p)) !== false) {
+      if (isInLiftCar(p)) return false;
+      const { minX, maxX, minZ, maxZ } = liftDoor(LIFT);
+      if (Math.hypot(Math.max(minX - p.x, 0, p.x - maxX), Math.max(minZ - p.z, 0, p.z - maxZ)) < PLAYER_RADIUS_M) return false;
+    }
+    return ![...this.doors.values()].some(({ pivot }) => isLeafNear(pivot, p, PLAYER_RADIUS_M));
+  }
+
   /** Everything solid at body height on a floor but the doors, for steering. Built once each: the arcade's solids never move. */
   getStaticFloor(floor: FloorId = 0): StaticObstacleGrid {
     const build = () => {
-      const leaves = new Set([...this.doors.values()].map((door) => door.collider));
+      const leaves = new Set([...[...this.doors.values()].map((door) => door.collider), ...(this.goodsLift?.doorColliders() ?? [])]);
       return new StaticObstacleGrid(this.physics.getStaticBoxes().filter((b) => !leaves.has(b.collider)), floor);
     };
     return floor === -1 ? (this.staticBasement ??= build()) : (this.staticFloor ??= build());
@@ -4494,6 +4579,8 @@ export class ArcadeWorld {
     // Before the scene sweep: the feeds hand the screens back their own materials.
     this.securityFeeds.dispose();
     this.securityCameras.dispose();
+    this.goodsLift.dispose();
+    this.ventGrilles.dispose();
     this.lighting.dispose();
 
     disposeObjectTree(this.scene);

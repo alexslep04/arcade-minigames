@@ -26,7 +26,7 @@ import {
   type SecurityCameraSpec,
 } from '../../src/world/securityCameras';
 import { SECURITY_DOORWAY, SECURITY_ROOM_BOUNDS } from '../../src/world/securityRoom';
-import { BASEMENT_CEILING_Y, BASEMENT_LIGHTS, ELECTRICAL_ROOM_BOUNDS } from '../../src/world/basementLayout';
+import { BASEMENT_CEILING_Y, BASEMENT_LIGHTS, BASEMENT_SIGNS, ELECTRICAL_ROOM_BOUNDS, SERVICE_CORRIDOR, SOUTH_STAIRS_PASSAGE } from '../../src/world/basementLayout';
 import {
   MANAGER_OFFICE_BOUNDS,
   STAFF_WING_BOUNDS,
@@ -35,7 +35,7 @@ import {
   WING_ROOM_DOORS,
   WING_ROOM_DOORWAY,
 } from '../../src/world/staffWingLayout';
-import { PRIZE_CAGE_BOUNDS } from '../../src/world/storageLayout';
+import { PRIZE_CAGE_BOUNDS, STORAGE_DOORWAYS, STORAGE_OPEN } from '../../src/world/storageLayout';
 import { VAULT_CRATE_PLACE, VAULT_HALLWAY, VAULT_KEYPAD, VAULT_ROOM_BOUNDS } from '../../src/world/vaultLayout';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument, type Mock2dContext } from './mock2d';
@@ -55,9 +55,10 @@ const ZONES: Record<SecurityCameraSpec['zone'], Rect> = {
   electrical: ELECTRICAL_ROOM_BOUNDS,
   staff_hall: STAFF_WING_CORRIDOR,
   vault: VAULT_HALLWAY,
+  corridor: SERVICE_CORRIDOR[1],
 };
 /** Those under a lower ceiling: the staff wing's or the basement's. */
-const LOW_ZONES: readonly SecurityCameraSpec['zone'][] = ['electrical', 'staff_hall', 'vault'];
+const LOW_ZONES: readonly SecurityCameraSpec['zone'][] = ['electrical', 'staff_hall', 'vault', 'corridor'];
 
 /** The one private room with its own camera (V4F). */
 const ELECTRICAL_ROOM = 'electrical room';
@@ -120,19 +121,20 @@ describe('security cameras in the real arcade', () => {
     mock.restore();
   });
 
-  it('has 11 cameras in the agreed zones', () => {
+  it('has 12 cameras in the agreed zones', () => {
     expect([CAMERA_VIEW_HALF_ANGLE_DEG, CAMERA_RANGE_M, CAMERA_LAMP_FLASH_HZ]).toEqual([45, 14, 1.5]);
-    expect(SECURITY_CAMERAS).toHaveLength(11);
-    expect(new Set(SECURITY_CAMERAS.map((c) => c.id)).size).toBe(11);
+    expect(SECURITY_CAMERAS).toHaveLength(12);
+    expect(new Set(SECURITY_CAMERAS.map((c) => c.id)).size).toBe(12);
     expect(SECURITY_CAMERAS[10]).toMatchObject({ id: 'camera_vault_lobby', zone: 'vault' });
+    expect(SECURITY_CAMERAS[11]).toMatchObject({ id: 'camera_basement', zone: 'corridor', floor: -1 });
     expect(SECURITY_CAMERAS[8].zone).toBe('electrical');
     expect(SECURITY_CAMERAS[9]).toMatchObject({ id: HALL_CAMERA_ID, zone: 'staff_hall', yaw: -0.8901, y: 2.945 });
     const count = (zone: SecurityCameraSpec['zone']) => SECURITY_CAMERAS.filter((c) => c.zone === zone).length;
     expect({
       lobby: count('lobby'), hall: count('hall'), west: count('west'),
       snack: count('snack'), bar: count('bar'), casino: count('casino'), electrical: count('electrical'),
-      staff_hall: count('staff_hall'), vault: count('vault'),
-    }).toEqual({ lobby: 1, hall: 2, west: 1, snack: 1, bar: 1, casino: 2, electrical: 1, staff_hall: 1, vault: 1 });
+      staff_hall: count('staff_hall'), vault: count('vault'), corridor: count('corridor'),
+    }).toEqual({ lobby: 1, hall: 2, west: 1, snack: 1, bar: 1, casino: 2, electrical: 1, staff_hall: 1, vault: 1, corridor: 1 });
 
     SECURITY_CAMERAS.forEach((cam, i) => {
       expect(inRect(ZONES[cam.zone], cam), cam.id).toBe(true);
@@ -449,6 +451,68 @@ describe('security cameras in the real arcade', () => {
       expect(seen(front), `doors ${open ? 'open' : 'shut'}`).toEqual([]);
     }
     setDoors(false);
+  });
+
+  describe('the camera of the service corridor (V7)', () => {
+    const CORRIDOR_CAMERA = SECURITY_CAMERAS[11];
+    const GROUND_Y = FLOOR_Y[-1];
+    const [, EAST_SIDE, SOUTH_SIDE] = SERVICE_CORRIDOR;
+    const sees = (x: number, z: number, y = 1.65) => cameraSeesPoint(CORRIDOR_CAMERA, new THREE.Vector3(x, GROUND_Y + y, z), arcade.interactables);
+    const doorShares = [0, 0.5, 1];
+    const setAll = (share: number) => {
+      for (const { pivot, openAngle, closedAngle } of arcade.doors.values()) {
+        pivot.rotation.y = closedAngle + (openAngle - closedAngle) * share;
+        pivot.updateMatrixWorld(true);
+      }
+    };
+
+    it('nobody gets past it from the South stairs, or between the electrical room and the storage hall,', () => {
+      for (const share of doorShares) {
+        setAll(share);
+        for (const y of [1.0, 1.65]) {
+          // Across the whole width before the passage, both doors of the hall on its sides, and the electrical room's.
+          for (let x = EAST_SIDE.minX + 0.35; x <= EAST_SIDE.maxX - 0.35; x += 0.1) for (let z = 15; z <= SOUTH_STAIRS_PASSAGE.maxZ; z += 0.2) expect(sees(x, z, y), `${share}: ${x}, ${z}, ${y}`).toBe(true);
+          for (let x = -9; x <= -7; x += 0.2) for (let z = SOUTH_SIDE.minZ + 0.05; z <= 26.8; z += 0.1) expect(sees(x, z, y), `${share}: ${x}, ${z}, ${y}`).toBe(true);
+        }
+      }
+      setDoors(false);
+    });
+
+    it('reports nobody in the storage hall, the electrical room, the passage or on the stairs, with every door open', () => {
+      for (const share of doorShares) {
+        setAll(share);
+        for (const rect of [...STORAGE_OPEN, ...STORAGE_DOORWAYS, ELECTRICAL_ROOM_BOUNDS, SOUTH_STAIRS_PASSAGE]) {
+          // The edges are the corridor's too.
+          const inner = { ...rect, minX: rect.minX + 0.01, maxX: rect.maxX - 0.01, minZ: rect.minZ + 0.01, maxZ: rect.maxZ - 0.01 };
+          expect(grid(inner, 0.2).filter((p) => cameraSeesPoint(CORRIDOR_CAMERA, p, arcade.interactables))).toEqual([]);
+        }
+      }
+      setDoors(false);
+    });
+
+    it('sees nobody straight above, and is cut with the others', () => {
+      expect(sees(-1.5, 22)).toBe(true);
+      expect(cameraSeesPoint(CORRIDOR_CAMERA, new THREE.Vector3(-1.5, 1.65, 22), arcade.interactables)).toBe(false);
+      const eye = new THREE.Vector3(-1.5, GROUND_Y + 1.65, 22);
+      expect(cameras.sees(eye)).toBe(true);
+      cameras.setDown(true);
+      expect(cameras.sees(eye)).toBe(false);
+      cameras.setDown(false);
+      expect(cameras.sees(eye)).toBe(true);
+    });
+
+    it('hangs clear of the walls, the lamps and the signs, over everybody\'s head', () => {
+      const [head, rod] = arcade.scene.getObjectByName('security_camera_11')!.children.map((part) => new THREE.Box3().setFromObject(part));
+      expect(rod.max.y).toBeCloseTo(BASEMENT_CEILING_Y, 6);
+      expect(head.max.y).toBeLessThan(BASEMENT_CEILING_Y - 0.02);
+      expect(head.min.y - GROUND_Y).toBeGreaterThan(2.6);
+      expect(head.max.x < EAST_SIDE.maxX - 0.01 && head.max.z < SOUTH_SIDE.maxZ - 0.01).toBe(true);
+      const others = [
+        ...BASEMENT_LIGHTS.map(({ x, z }) => new THREE.Box3(new THREE.Vector3(x - 0.7, BASEMENT_CEILING_Y - 0.1, z - 0.7), new THREE.Vector3(x + 0.7, BASEMENT_CEILING_Y, z + 0.7))),
+        ...BASEMENT_SIGNS.map(({ x, z }) => new THREE.Box3(new THREE.Vector3(x - 0.05, GROUND_Y, z - 0.8), new THREE.Vector3(x + 0.05, BASEMENT_CEILING_Y, z + 0.8))),
+      ];
+      for (const part of [head, rod]) for (const other of others) expect(part.intersectsBox(other)).toBe(false);
+    });
   });
 });
 

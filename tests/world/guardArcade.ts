@@ -3,13 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../../src/sim/engine';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
 import { AREA_SPECS, DOOR_SPECS, doorSpec, followAreas } from '../../src/world/doorRegistry';
+import type { CrowdContext } from '../../src/world/crowd';
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
 import { GUARD_FACE_TURN_RATE, GUARD_LOOK_TURN_RATE } from '../../src/world/guardSearch';
-import { SecurityGuardManager } from '../../src/world/securityGuards';
+import { BASEMENT_GUARD_ID, SecurityGuardManager, type GuardDoorControl } from '../../src/world/securityGuards';
 import { distanceOnFloor, floorOf, groundY, placeOf, sameFloor, type XZ } from '../../src/world/floors';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
+import { rememberWalks } from './rememberWalks';
 
 /** Guards in the real arcade, and the sweep of its doors. The sweep is slow, so two test files share it. */
 
@@ -20,15 +22,23 @@ const LONG = 120_000;
 
 const assets = { instantiate: async () => new THREE.Group() } as unknown as AssetRegistry;
 
-/** Moves every guard but the first far off the fixture, facing away from it. */
+/** Moves every guard but the first far off the fixture, facing away from it. The basement's own, who has tests of his own, goes home for the day. */
 export function parkOthers(guards: SecurityGuardManager) {
+  const all = guards.getAgents() as unknown as { id: string }[];
+  all.splice(0, all.length, ...all.filter(({ id }) => id !== BASEMENT_GUARD_ID));
   guards.getAgents().slice(1).forEach((g, i) => Object.assign(g, { x: 1000 + i * 10, z: -1000 }));
 }
 
-/** One guard at `start`, the real doors and the follow areas. The others are far away. */
-export async function guardArcade(start: XZ) {
+/** Only the first guard is left, for speed: the parked ones plan their way back in every few frames, and never find one. */
+export function leaveOne(guards: SecurityGuardManager) {
+  (guards.getAgents() as unknown[]).splice(1);
+}
+
+/** One guard at `start`, the real doors and the follow areas. The others are far away. `more`: what else the guards ask of the game. */
+export async function guardArcade(start: XZ, more: Partial<GuardDoorControl> = {}) {
   const mockDoc = createMock2dDocument();
   const { interactables, world, populated, staticBoxes, physics } = await buildArcade();
+  rememberWalks(interactables);
   // The mock canvases record every draw call, and nobody looks at the screens.
   clearCabinetScreenUpdaters();
   clearLiveScreenTextures();
@@ -44,16 +54,17 @@ export async function guardArcade(start: XZ) {
     isOpen: id => world.isDoorOpen(id),
     open: id => { opened.push(id); world.openDoorForGuard(id); },
     inShutStall: point => world.isInShutStall(point),
+    ...more,
   }, () => .37);
   guards.setSearchAreas(followAreas());
   parkOthers(guards);
   const guard = guards.getAgents()[0];
   Object.assign(guard, start);
-  const step = (player: THREE.Vector3, wanted: boolean, holders: { x: number; z: number }[] = []) => {
+  const step = (player: THREE.Vector3, wanted: boolean, holders: { x: number; z: number }[] = [], crowd?: CrowdContext) => {
     const from = placeOf(guard);
-    guards.update(DT, player, wanted);
+    guards.update(DT, player, wanted, crowd);
     // Whatever he does, he walks where a body fits.
-    expect(interactables.canWalk(from, guard), `${guard.x}, ${guard.z}`).toBe(true);
+    if (!interactables.canWalk(from, guard)) expect.fail(`he walked through something at ${guard.x}, ${guard.z}`);
     world.updateOuterDoorTraffic([], { x: 0, z: 0 }, [...guards.getAgents(), ...holders], DT);
     world.update(DT, state);
   };
@@ -80,6 +91,25 @@ export async function guardArcade(start: XZ) {
   };
   return { guards, guard, world, interactables, opened, caught, shouts, step, search, nodes,
     anchors: populated.cabinetAnchors, staticBoxes, physics };
+}
+
+/** The same arcade as good as new, without building it again: every door shut, and the first guard alone at `start`, with nothing on his mind. */
+export function startAgain(arcade: Awaited<ReturnType<typeof guardArcade>>, start: XZ, yaw = 0): void {
+  const { guards, guard, world, opened, caught, shouts } = arcade;
+  guards.reset(1);
+  leaveOne(guards);
+  Object.assign(guard, guards.getAgents()[0], { floor: floorOf(start), yaw }, placeOf(start));
+  (guards.getAgents() as unknown[])[0] = guard;
+  world.closeStaffDoors();
+  // The public ones shut by themselves, with nobody near.
+  const state = createInitialState(() => .5);
+  for (let i = 0; i < 20 && DOOR_SPECS.some(({ id, access }) => access !== 'stall' && world.isDoorOpen(id as DoorInteractableId)); i++) {
+    world.updateOuterDoorTraffic([], { x: 500, z: 500 }, [], 1);
+    world.update(1, state);
+  }
+  opened.length = 0;
+  caught.mockClear();
+  shouts.mockClear();
 }
 
 /** Every door but the stalls', and the way in through it. */

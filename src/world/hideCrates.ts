@@ -1,12 +1,8 @@
 import {
   FLOOR_Y,
   distanceOnFloor,
-  flatDistance,
   nearness,
-  placeOf,
-  stairAt,
   type FloorId,
-  type Place,
   type XZ,
 } from './floors';
 
@@ -50,10 +46,6 @@ export const SEEN_BEFORE_SECONDS = 2;
 export const KNOCK_SECONDS = 1.5;
 /** From inside, a guard's footsteps and his knocks are heard this far. */
 export const FOOTSTEP_RANGE_M = 10;
-
-/** Free floor is looked for this far round the crate, at points this far apart. */
-const CLIMB_OUT_RADIUS_M = 6;
-const CLIMB_OUT_STEP_M = 0.25;
 
 const EPS = 1e-9;
 
@@ -156,45 +148,4 @@ export function lookThroughSlit(crate: HideCrate, look: Look): Look {
 /** Where his eye is in there, in the world. */
 export function slitEye({ x, z, floor, yaw }: HideCrate): { x: number; y: number; z: number } {
   return { x: x + Math.sin(yaw) * EYE.ahead, y: FLOOR_Y[floor] + EYE.y, z: z + Math.cos(yaw) * EYE.ahead };
-}
-
-/** What a place to climb out at is asked. */
-export interface ClimbOutFloor {
-  /** Nothing built is in the way of his body there, walls and doors included. */
-  isOpen(p: XZ): boolean;
-  /** Nobody stands there. */
-  isClear(p: XZ): boolean;
-}
-
-/**
- * Where he climbs out: at the first of its places that is free, else on the free floor nearest to
- * the crate that he could walk to from one of them, people aside. With none, at its first place.
- */
-export function climbOutPlace(crate: HideCrate, floor: ClimbOutFloor): Place {
-  const stand = crate.stand.map((p) => placeOf({ ...p, floor: crate.floor }));
-  const isFree = (p: XZ) => floor.isOpen(p) && floor.isClear(p);
-  const place = stand.find(isFree);
-  if (place) return place;
-  const free = stand.flatMap((from) => walkableRound(from, crate, floor.isOpen)).filter(isFree);
-  free.sort((a, b) => flatDistance(a, crate) - flatDistance(b, crate));
-  return free[0] ?? stand[0];
-}
-
-/** The points of a grid about `from` that open floor leads to from there, no stair among them. */
-function walkableRound(from: Place, crate: HideCrate, isOpen: (p: XZ) => boolean): Place[] {
-  const found: Place[] = [];
-  const seen = new Set(['0,0']);
-  const next: [number, number][] = [[0, 0]];
-  for (const [ix, iz] of next) {
-    for (const [nx, nz] of [[ix + 1, iz], [ix - 1, iz], [ix, iz + 1], [ix, iz - 1]]) {
-      const key = `${nx},${nz}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const p = { ...from, x: from.x + nx * CLIMB_OUT_STEP_M, z: from.z + nz * CLIMB_OUT_STEP_M };
-      if (flatDistance(p, crate) > CLIMB_OUT_RADIUS_M || stairAt(p) || !isOpen(p)) continue;
-      found.push(p);
-      next.push([nx, nz]);
-    }
-  }
-  return found;
 }
