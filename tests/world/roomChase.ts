@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 import type { XZ } from '../../src/world/crowd';
 import { DOOR_SPECS, type AreaId } from '../../src/world/doorRegistry';
-import { floorOf, groundY, placeOf, placeOfFeet } from '../../src/world/floors';
+import { EAST_STAIRS, FIRE_STAIRS, floorOf, groundY, placeOf, placeOfFeet } from '../../src/world/floors';
 import type { PhysicsWorld } from '../../src/world/physics';
 import { ArcadeWorld } from '../../src/world/scene';
 import { GUARD_SIGHT_RANGE_M } from '../../src/world/securityGuards';
 import { realPhysics } from './buildArcade';
+import { VAULT_CORNER, VAULT_DOOR_FRONT } from '../../src/world/vaultLayout';
 import { DOORS, DT, guardArcade, parkOthers } from './guardArcade';
 
 /** One guard after one player in a room of the real arcade, the player with their real movement. */
@@ -26,6 +27,19 @@ function wayIn(room: AreaId) {
     .map((id) => DOORS.find(([door]) => door === id)!)
     .map(([, at, dir]): [XZ, XZ] => [at, dir])
     .map(([at, dir]) => (inward: number): XZ => ({ x: at.x + dir.x * inward, z: at.z + dir.z * inward, floor: floorOf(at) }));
+}
+
+/** From the head of the East stairs to a spot on the vault's side: down them, by the corner, and up the fire stairs as far as he goes. */
+function wayBelow(spot: XZ): XZ[] {
+  if (floorOf(spot) === 0 && spot.x > 29.34 && spot.z < -0.8) return spot.x > 34.3 ? [EAST_STAIRS.via[0]] : [];
+  const foot = [...EAST_STAIRS.via, EAST_STAIRS.bottom];
+  if (spot.x > 31.3 && spot.z < 1.5) return EAST_STAIRS.via.slice();
+  if (spot.x > 28.3) return foot;
+  const passage = [...foot, VAULT_CORNER];
+  if (spot.z < 14 && floorOf(spot) === -1) return passage;
+  const [last, first] = FIRE_STAIRS.via;
+  if (spot.x > 15) return [...passage, FIRE_STAIRS.bottom, ...(spot.z > 17 ? [first] : [])];
+  return [...passage, FIRE_STAIRS.bottom, first, last, ...(spot.z < 14 ? [FIRE_STAIRS.corner] : [])];
 }
 
 type HuntEnd = 'caught' | 'escaped';
@@ -80,13 +94,14 @@ export async function roomChase() {
   };
   /** The player stands still until he is caught, or the guard has given up on him. */
   const hunt = (dark: boolean): HuntEnd => {
-    for (let t = 0; t < 40; t += DT) {
+    // A round of the vault's side takes up to 30 s, and the way there 10.
+    for (let t = 0; t < 60; t += DT) {
       move(null);
       step(eye(), true);
       if (caught.mock.calls.length) return 'caught';
       if (guard.mode === 'patrolling') return 'escaped';
     }
-    throw new Error(`still ${guard.mode} after 40 s ${JSON.stringify(here())} (${dark ? 'dark' : 'lit'})`);
+    throw new Error(`still ${guard.mode} after 60 s ${JSON.stringify(here())} (${dark ? 'dark' : 'lit'})`);
   };
 
   return {
@@ -106,10 +121,10 @@ export async function roomChase() {
      * stands there. Null if the guard got him on the way.
      */
     chasedIn(room: AreaId, spot: XZ, dark: boolean): HuntEnd | null {
-      // The vault's lobby is too short for a guard on his heels: that chase starts out in the casino.
+      // To the vault the chase starts out in the casino, and goes down the stairs.
       const ways = room === 'vault' ? wayIn(room).slice(0, 1) : wayIn(room);
       const door = ways[ways.length - 1];
-      const stops = [door(-1.2), door(1.1), ...(room === 'vault' ? [wayIn(room)[1](1.1)] : []), spot];
+      const stops = [door(-1.2), door(1.1), ...(room === 'vault' ? [...wayBelow(VAULT_DOOR_FRONT), VAULT_DOOR_FRONT, wayIn(room)[1](1.1)] : room === 'vault_lobby' ? wayBelow(spot) : []), spot];
       // Off the corridor the guard comes along it; elsewhere, from straight behind.
       const nested = ways.length > 1 || room === 'electrical_room';
       const start = door(nested ? -1 : -1.5);
@@ -117,7 +132,7 @@ export async function roomChase() {
       put(start);
       begin(dark, guardFrom, start);
       let stuck = 0;
-      for (let t = 0; t < 10 && stops.length && !caught.mock.calls.length; t += DT) {
+      for (let t = 0; t < 16 && stops.length && !caught.mock.calls.length; t += DT) {
         const before = { ...here() };
         if (gap(before, stops[0]) < (stops.length > 1 ? 0.3 : 0.12)) {
           stops.shift();

@@ -71,11 +71,11 @@ export const TIPS: readonly Tip[] = [
       'safe. Use more, and the clerk may keep them and send a guard after you. No use for quota.',
   },
   {
-    id: 'heist_lobby', title: 'The heist: the lobby', priceCents: 500, heist: true,
-    text: "The heist opens after your third payment on this arcade. The deed is in the casino's vault. The lobby " +
-      "before it needs a keycard lifted this shift, and a camera watches it. Camera lamps flash red? Somebody's " +
-      "watching: wait. When they're dark, go in, or cut the camera wires to be sure. Caught there, the vault " +
-      'shuts till next shift.',
+    id: 'heist_lobby', title: 'The heist: the way in', priceCents: 500, heist: true,
+    text: "The heist opens after your third payment on this arcade. The deed is in the casino's vault, downstairs. " +
+      'Its stairs need a keycard lifted this shift, and a camera watches the hallway. Camera lamps flash ' +
+      "red? Somebody's watching: wait. When they're dark, go in, or cut the camera wires to be sure. Caught " +
+      'there, the vault shuts till next shift.',
   },
   {
     id: 'heist_code', title: 'The heist: the code', priceCents: 500, heist: true,

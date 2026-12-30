@@ -11,7 +11,7 @@ import { VAULT_LOBBY_CAMERA_MOUNT } from './vaultLayout';
 /**
  * V3C2 §3.2: ceiling-hung security cameras over the public areas, one in the
  * electrical room (V4F, in the basement since V7), one in the staff hallway (V5C) and one in
- * the vault's lobby (V5D). While a guard sits at the security desk they are live: their red lamps flash and each sees like
+ * the hallway before the vault (V5D, downstairs since V7). While a guard sits at the security desk they are live: their red lamps flash and each sees like
  * a guard (its own cone and range, the guards' occluders). Their feeds play on
  * the security room's monitor wall. A cut to their wires takes them all down.
  */
@@ -44,7 +44,7 @@ export const HALL_CAMERA_ID = 'camera_staff_hall';
  * the camera, beside its view, beyond its range or walled off from it. Nor does any feed show
  * one, since a feed ends at the same range (both tested). The last three hang 0.3 m
  * below their lower ceilings: the electrical room's sees nothing outside it, the hallway's
- * only who is in the hallway, and the vault lobby's never the vault.
+ * only who is in the hallway, and the one before the vault never the vault.
  */
 export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // North wall, east of the entrance doors, over the lobby towards the manager's booth.
@@ -67,8 +67,8 @@ export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   { id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: BASEMENT_CEILING_Y },
   // In the staff hallway's North-East corner, over both its doors to the arcade, the office's and the one of the stairs.
   { id: HALL_CAMERA_ID, zone: 'staff_hall', ...HALL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT, within: STAFF_WING_CORRIDOR },
-  // Beside the vault's door, looking back over the lobby: that door is behind its shoulder.
-  { id: 'camera_vault_lobby', zone: 'vault', ...VAULT_LOBBY_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
+  // At the South end of the hallway before the vault, along its wall: the door is in that, and hides the vault.
+  { id: 'camera_vault_lobby', zone: 'vault', ...VAULT_LOBBY_CAMERA_MOUNT, ceilingY: BASEMENT_CEILING_Y },
 ];
 
 export const CAMERA_VIEW_HALF_ANGLE_DEG = 45;

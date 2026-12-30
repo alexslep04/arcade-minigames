@@ -5,7 +5,9 @@ export type OuterDoorId = 'restroom_door' | 'south_restroom_door' | 'casino_rest
   'employee_door' | 'employee_restroom_door' | 'security_door' |
   'staff_wing_door' | 'stockroom_door' | 'office_door' | 'electrical_door' |
   'vault_lobby_door' | 'vault_door' | 'south_stairs_door' |
-  'staff_wing_west_door' | 'west_stairs_door' | 'electrical_storage_door';
+  'staff_wing_west_door' | 'west_stairs_door' | 'electrical_storage_door' |
+  // The vault's side.
+  'fire_exit_door';
 
 export const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   restroom_door: 'Restroom Door',
@@ -19,12 +21,14 @@ export const OUTER_DOOR_LABELS: Readonly<Record<OuterDoorId, string>> = {
   stockroom_door: 'Stockroom',
   office_door: "Manager's Office",
   electrical_door: 'Electrical Room',
-  vault_lobby_door: 'Vault Lobby',
+  vault_lobby_door: 'Vault Stairs',
   vault_door: 'Vault Door',
   south_stairs_door: 'Stairs Down',
   staff_wing_west_door: 'Staff Only',
   west_stairs_door: 'Stairs Down',
   electrical_storage_door: 'Electrical Room',
+  // The vault's side.
+  fire_exit_door: 'Fire Exit',
 };
 
 export function isOuterDoorId(id: string): id is OuterDoorId {

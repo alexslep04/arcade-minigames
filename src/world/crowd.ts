@@ -810,7 +810,7 @@ export function findOnePersonGaps(
     const steps = Math.ceil(len / GAP_SAMPLE_M);
     const narrowAt = (t: number): boolean => {
       const at = shifted(a, hx * t, hz * t);
-      if (doorways.some((d) => distanceOnFloor(d, at) <= GAP_DOOR_SKIP_M)) return false;
+      if (doorways.some((d) => flatDistance(d, at) <= GAP_DOOR_SKIP_M && distanceOnFloor(d, at) <= GAP_DOOR_SKIP_M)) return false;
       return obstaclesAt({ floor, basement }, at).clearWidth(at.x, at.z, -hz, hx, ONE_PERSON_GAP_M) < ONE_PERSON_GAP_M;
     };
     let first = -1;

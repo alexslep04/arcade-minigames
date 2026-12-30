@@ -45,13 +45,13 @@ describe('the heist in the arcade (V5D)', () => {
     expect(opened).toEqual(expect.arrayContaining(['vault_lobby_door', 'vault_door']));
     // Then he goes back to his patrol, by himself.
     expect(guard.mode).toBe('patrolling');
-    for (let i = 0; i < 8 / DT && areaAt(guard); i++) arcade.step(HIDDEN, false);
+    for (let i = 0; i < 40 / DT && areaAt(guard); i++) arcade.step(HIDDEN, false); // over the stairs now
     expect(areaAt(guard)).toBeNull();
   });
 
   it('is not heard on the far side of the casino', () => {
     const { guards, guard } = arcade;
-    Object.assign(guard, { x: 0, z: 0 });
+    Object.assign(guard, { x: 0, z: 0, floor: 0 });
     expect(guards.pathDistance(VAULT_SEARCH_POINT, guard)).toBeGreaterThan(VAULT_NOISE_RANGE_M);
     expect(guards.hearNoise(VAULT_SEARCH_POINT, VAULT_NOISE_RANGE_M)).toBeNull();
     expect(guard.mode).toBe('patrolling');
@@ -62,11 +62,11 @@ describe('the heist in the arcade (V5D)', () => {
     guards.clearPursuit();
     world.closeStaffDoors();
     caught.mockClear();
-    Object.assign(guard, { x: 26, z: 6.6 });
+    Object.assign(guard, { x: 26, z: 6.6, floor: 0 });
     const alert = new DeedAlert();
     const spot = new THREE.Vector3(-1, 1.65, -20);
     // He was last told of the vault, and finds nobody in it.
-    guards.raiseAlarm({ x: 34, z: -2 });
+    guards.raiseAlarm({ x: 33.5, z: 6.5, floor: -1 });
     let t = 0;
     let calls = 0;
     while (t < 3 * DEED_ALERT_SECONDS && !caught.mock.calls.length) {

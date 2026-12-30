@@ -23,7 +23,7 @@ import { SECURITY_ROOM_BOUNDS } from '../../src/world/securityRoom';
 import { ELECTRICAL_ROOM_BOUNDS } from '../../src/world/basementLayout';
 import { groundY, type FloorId, type XZ } from '../../src/world/floors';
 import { MANAGER_OFFICE_BOUNDS, PRIZE_STOCKROOM_BOUNDS, STAFF_WING_CORRIDOR } from '../../src/world/staffWingLayout';
-import { VAULT_LOBBY_BOUNDS, VAULT_ROOM_BOUNDS } from '../../src/world/vaultLayout';
+import { VAULT_HALLWAY, VAULT_ROOM_BOUNDS } from '../../src/world/vaultLayout';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -35,7 +35,7 @@ const BOUNDS: Record<LockedRoomId, { minX: number; maxX: number; minZ: number; m
   security_room: SECURITY_ROOM_BOUNDS,
   manager_office: MANAGER_OFFICE_BOUNDS,
   electrical_room: ELECTRICAL_ROOM_BOUNDS,
-  vault_lobby: VAULT_LOBBY_BOUNDS,
+  vault_lobby: VAULT_HALLWAY,
   vault: VAULT_ROOM_BOUNDS,
 };
 /** Outside each door, in its doorway's hold zone but clear of the leaf's sweep. */
@@ -158,8 +158,8 @@ describe('the hallway camera and the rooms it watches (V5C)', () => {
   it('the vault: seen in its lobby he is an intruder, and coming back out of it he goes in nowhere (V5D)', () => {
     const CASINO = { x: 27.6, z: -2 };
     const LOBBY = { x: 30.4, z: -2 };
-    const BETWEEN = { x: 31.9, z: -2 };
-    const VAULT = { x: 34, z: -2 };
+    const BETWEEN: Point = { x: 31.4, z: 6.5, floor: -1 };
+    const VAULT: Point = { x: 33.5, z: 6.5, floor: -1 };
     const walkIn = [CASINO, LOBBY, BETWEEN, VAULT, VAULT, BETWEEN, LOBBY, CASINO];
     const quiet = walkIn.map(() => null);
     const heist = (state: GameState, code: string | null): GameState =>
@@ -246,11 +246,10 @@ describe('keycard doors (V4E)', () => {
   it('outside, a valid keycard opens all five; a pass opens only its room; neither shows the locked prompt', () => {
     const state = shift();
     const doorways = DOORS.map((id) => doorSpec(id)!.doorway);
-    // The vault lobby's bounds take in its doorway, so whoever stands in that one is inside. The others' don't.
-    const lobbyDoorway = doorSpec('vault_lobby_door')!.doorway;
-    expect(doorways.filter((p) => lockedRoomAt(p) !== null)).toEqual([lobbyDoorway]);
-    expect([...unlockedKeycardDoors(state, P, lobbyDoorway)]).toEqual(['vault_lobby_door']);
-    const outside = [...Object.values(WAIT), ...doorways.filter((p) => p !== lobbyDoorway), FAR];
+    // Nobody in a doorway before its shut leaf is inside. The vault side's bounds begin at the leaf of its stairs' door.
+    expect(doorways.filter((p) => lockedRoomAt(p) !== null)).toEqual([]);
+    expect([...unlockedKeycardDoors(state, P, { x: 29.31, z: -2 })]).toEqual(['vault_lobby_door']);
+    const outside = [...Object.values(WAIT), ...doorways, FAR];
     for (const p of outside) {
       expect([...unlockedKeycardDoors(state, P, p)]).toEqual([]);
       expect([...unlockedKeycardDoors(withKeys(state, [state.shift - 1, state.shift + 1]), P, p)]).toEqual([]);
@@ -303,7 +302,7 @@ describe('keycard doors (V4E)', () => {
         expect(keyed, id).toMatchObject({ id, actionable: true });
         expect(keyed!.prompt).toMatch(/^\[E\] Open /);
         // From inside, with nothing.
-        const inside = areaSpec(KEYCARD_DOORS[id]).searchPoints[0];
+        const inside = id === 'vault_lobby_door' ? { x: 30.6, z: -2 } : areaSpec(KEYCARD_DOORS[id]).searchPoints[0]; // behind that one are the stairs
         expect(prompt(id, id === 'security_door' ? { x: 14.4, z: -17.5 } : inside, state), id)
           .toMatchObject({ id, actionable: true });
       }

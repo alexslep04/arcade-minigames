@@ -197,7 +197,7 @@ describe("the vault's dials", () => {
 });
 
 describe('the hunt for the deed', () => {
-  it('has the numbers of the plan', () => expect([VAULT_NOISE_RANGE_M, DEED_ALERT_SECONDS]).toEqual([20, 10]));
+  it('has the numbers of the plan', () => expect([VAULT_NOISE_RANGE_M, DEED_ALERT_SECONDS]).toEqual([45, 10]));
 
   it("the vault's alarm says nothing about a code", () => {
     expect(LOCKED_ROOM_ALARM_TOASTS.vault).toBe("Vault alarm! You're not allowed in there.");

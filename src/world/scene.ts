@@ -4,6 +4,7 @@ import { CasinoWarTable3D } from './casinoWarTable3d';
 import { MonteTable3D } from './monteTable3d';
 import { PlinkoMachine3D } from './plinkoMachine3d';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   ALL_MACHINE_IDS,
   GLINT_RANGE_METERS,
@@ -68,8 +69,8 @@ import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
-import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, type DoorUser } from './doorRegistry';
-import { EYE_HEIGHT_M, FLOOR_Y, SOUTH_STAIRS, STAIRS, WEST_STAIRS, distanceOnFloor, floorOf, floorsMeet, groundBelow, inRect, placeOf, placeOfFeet, sameFloor, shifted, type FloorId } from './floors';
+import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, opensFrom, type DoorUser } from './doorRegistry';
+import { EAST_STAIRS, EYE_HEIGHT_M, FIRE_STAIRS, FLOOR_Y, SOUTH_STAIRS, STAIRS, WEST_STAIRS, cutOut, distanceOnFloor, floorOf, floorsMeet, groundBelow, inRect, placeOf, placeOfFeet, sameFloor, shifted, type FloorId, type FloorRect } from './floors';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import type { RestroomZone, WaypointNode } from './npcs';
 import {
@@ -137,11 +138,13 @@ import { buildBasement } from './basement';
 import { BASEMENT_EDGES, BASEMENT_NODES } from './basementLayout';
 import { buildStairs } from './stairs';
 import {
-  VAULT_LOBBY_BOUNDS,
-  VAULT_LOBBY_DOOR_HEIGHT,
+  FIRE_EXIT_DOOR,
+  VAULT_CORNER,
+  VAULT_DOOR_FRONT,
   VAULT_LOBBY_FRONT,
-  VAULT_LOBBY_SEARCH_POINTS,
+  VAULT_PASSAGE_MIDDLE,
   VAULT_SEARCH_POINT,
+  VAULT_STAIRS_DOOR,
 } from './vaultLayout';
 import { buildVendingMachines, type VendingMachines } from './vendingMachines';
 import type { SeatAnchor } from './seatedTable';
@@ -296,7 +299,8 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
  * zone tags, then the staff rooms: maintenance room (49-50), employee room (51-52),
  * security room (53-55) and employee restroom (56-57), then the casino restroom's front, entry and spine
  * (58-62), the staff wing (63-69), the vault (70-72), the South stairs from the lounge down (73-76)
- * and the basement (77-88, 89-94), and the West stairs (95-98). Stall interiors are left out, so guards never path into a stall.
+ * and the basement (77-88, 89-94), the West stairs (95-98), and the way from the casino down the East
+ * stairs, past the vault and up the fire stairs into the hall (99-108). Stall interiors are left out, so guards never path into a stall.
  */
 export function createGuardNavigationGraph(): WaypointNode[] {
   const customer = createCustomerNavigationGraph();
@@ -353,16 +357,19 @@ export function createGuardNavigationGraph(): WaypointNode[] {
     nodes[a].neighbors.push(b);
     nodes[b].neighbors.push(a);
   }
-  // V5D the vault (70-72), off the casino's east aisle (30): before its lobby's door, in the lobby
-  // and in the vault. The first keeps the aisle's node out of the staff areas, where no guard starts.
-  let last = 30;
-  for (const at of [VAULT_LOBBY_FRONT, VAULT_LOBBY_SEARCH_POINTS[0], VAULT_SEARCH_POINT]) {
-    nodes[last].neighbors.push(nodes.length);
-    last = nodes.push({ ...placeOf(at), neighbors: [last] }) - 1;
-  }
+  // V5D the vault (70-72): off the casino's east aisle (30) before the door of the stairs to it, and
+  // downstairs since V7 before its own door and in it. The first keeps the aisle's node out of the
+  // staff areas, where no guard starts.
+  const vault = nodes.length;
+  nodes[30].neighbors.push(vault);
+  nodes.push(
+    { ...placeOf(VAULT_LOBBY_FRONT), neighbors: [30] },
+    { ...placeOf(VAULT_DOOR_FRONT), neighbors: [vault + 2] },
+    { ...placeOf(VAULT_SEARCH_POINT), neighbors: [vault + 1] },
+  );
   // V7 the South stairs (73-76), off the hall's South-East node (13), and the basement (77-88) at
   // their foot. An edge down the stairs is walked along their ground, like any other.
-  last = 13;
+  let last = 13;
   for (const at of [SOUTH_STAIRS.top, ...SOUTH_STAIRS.via, SOUTH_STAIRS.bottom, BASEMENT_NODES[0]]) {
     nodes[last].neighbors.push(nodes.length);
     last = nodes.push({ ...placeOf(at), neighbors: [last] }) - 1;
@@ -382,6 +389,21 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   }
   nodes[last].neighbors.push(foot);
   nodes[foot].neighbors.push(last);
+  // The vault's side (99-108): down the East stairs from before their door, on from before the
+  // vault's, and up the fire stairs to the hall's South-East node (13).
+  const rows: [from: number, way: readonly XZ[], to: number][] = [
+    [vault, [...EAST_STAIRS.via, EAST_STAIRS.bottom], vault + 1],
+    [vault + 1, [VAULT_CORNER, VAULT_PASSAGE_MIDDLE, FIRE_STAIRS.bottom, ...[...FIRE_STAIRS.via].reverse(), FIRE_STAIRS.corner, FIRE_STAIRS.top], 13],
+  ];
+  for (const [from, way, to] of rows) {
+    last = from;
+    for (const at of way) {
+      nodes[last].neighbors.push(nodes.length);
+      last = nodes.push({ ...placeOf(at), neighbors: [last] }) - 1;
+    }
+    nodes[last].neighbors.push(to);
+    nodes[to].neighbors.push(last);
+  }
   return nodes;
 }
 
@@ -396,8 +418,11 @@ const WORKER_WAYPOINTS: readonly (XZ & { guardNode: number })[] = [
   { x: 11.4, z: -12.5, guardNode: 5 },
 ];
 
+/** Before the two doors on the way to the vault, where no worker has any business. */
+const VAULT_WAYS_IN: readonly XZ[] = [VAULT_LOBBY_FRONT, FIRE_STAIRS.top];
+
 /**
- * The worker graph: the guard graph without the rooms workers never enter and the way to the vault,
+ * The worker graph: the guard graph without the rooms workers never enter and the ways to the vault,
  * plus their own waypoints (last), so every spot they work at can be reached
  * with the doors on the way open or closed.
  */
@@ -405,7 +430,7 @@ export function createWorkerNavigationGraph(): WaypointNode[] {
   const guard = createGuardNavigationGraph();
   const remap = new Map<number, number>();
   guard.forEach((node, i) => {
-    const toVault = node.x === VAULT_LOBBY_FRONT.x && node.z === VAULT_LOBBY_FRONT.z && sameFloor(node, VAULT_LOBBY_FRONT);
+    const toVault = VAULT_WAYS_IN.some((at) => node.x === at.x && node.z === at.z && sameFloor(node, at));
     if (areaAt(node)?.workers !== false && !toVault) remap.set(i, remap.size);
   });
   const nodes: WaypointNode[] = guard.filter((_, i) => remap.has(i)).map(node => ({
@@ -428,9 +453,10 @@ const BIN_SIDES = [[0, 1], [0, -1], [1, 0], [-1, 0]] as const;
 const facing = (spot: XZ, thing: XZ): WorkerSite =>
   ({ ...placeOf(spot), yaw: Math.atan2(thing.x - spot.x, thing.z - spot.z) });
 
-/** Guards may open any door except a stall door. */
-export function isGuardOpenableDoor(id: DoorInteractableId): boolean {
-  return mayOpen('guard', doorSpec(id)?.access ?? 'stall');
+/** Guards may open any door except a stall door; the fire exit not from the hall, where `from` is his place, if it matters. */
+export function isGuardOpenableDoor(id: DoorInteractableId, from?: XZ): boolean {
+  const spec = doorSpec(id);
+  return spec !== null && mayOpen('guard', spec.access) && (from === undefined || opensFrom(spec, from));
 }
 
 export interface MachineSlotTransform {
@@ -917,6 +943,19 @@ interface InteractiveDoorEntry {
   playerWasOut: boolean;
 }
 
+/** The arcade's carpet, its pattern as on one whole sheet, without the stairwells that go down through it. */
+function carpetGeometry(): THREE.BufferGeometry {
+  const whole: FloorRect = { minX: -ROOM_WIDTH / 2, maxX: ROOM_WIDTH / 2, minZ: -ROOM_DEPTH / 2, maxZ: ROOM_DEPTH / 2 };
+  const pieces = cutOut(whole, STAIRS.flatMap(({ well }) => (well ? [well.block] : [])));
+  // A plane's own Y is minus Z in the world, once it lies on the floor.
+  return mergeGeometries(pieces.map(({ minX, maxX, minZ, maxZ }) => {
+    const piece = new THREE.PlaneGeometry(maxX - minX, maxZ - minZ).translate((minX + maxX) / 2, -(minZ + maxZ) / 2, 0);
+    const { position, uv } = piece.attributes;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / ROOM_WIDTH + 0.5, position.getY(i) / ROOM_DEPTH + 0.5);
+    return piece;
+  }));
+}
+
 /** The player, a guard or a worker here keeps an open outer door from closing. */
 function isInOuterDoorSwing(entry: InteractiveDoorEntry, point: XZ): boolean {
   const center = doorSpec(entry.id)?.doorway;
@@ -1340,7 +1379,7 @@ export class ArcadeWorld {
     // Main retro arcade carpet floor (62m x 46m)
     const carpetTex = createRetroCarpetTexture();
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_DEPTH),
+      carpetGeometry(),
       new THREE.MeshStandardMaterial({
         map: carpetTex,
         roughness: 0.92,
@@ -1350,7 +1389,7 @@ export class ArcadeWorld {
     floor.rotation.x = -Math.PI / 2;
     scene.add(floor);
 
-    // Continuous floor under the West and South annexes and the vault's lobby, top at -0.05 for the controller skin.
+    // Continuous floor under the West and South annexes, top at -0.05 for the controller skin.
     addMiddleSlab(physics, -3.5, 3.25, 35.5, 27.25);
     // The casino annex's own, level with it.
     addMiddleSlab(physics, 32.72, -12.2, 3.72, 4.04);
@@ -1407,9 +1446,9 @@ export class ArcadeWorld {
     perimeter((doorXMin + doorXMax) / 2, 23.17, doorXMax - doorXMin, 0.34, 2.6);
     perimeter((stairsDoor.min + stairsDoor.max) / 2, 23.17, stairsDoor.max - stairsDoor.min, 0.34, stairsDoor.height);
     for (const z of [-17.17, 17.17]) perimeter(23, z, 12, 0.34);
-    // The casino's east wall, split around the doorways of its restroom and the vault's lobby
+    // The casino's east wall, split around the doorways of its restroom and the stairs to the vault
     // (North to South), with a lintel over each.
-    const casinoDoorways = [{ ...CASINO_RESTROOM_BOUNDS, height: 2.6 }, { ...VAULT_LOBBY_BOUNDS, height: VAULT_LOBBY_DOOR_HEIGHT }];
+    const casinoDoorways = [{ ...CASINO_RESTROOM_BOUNDS, height: 2.6 }, { doorZMin: VAULT_STAIRS_DOOR.min, doorZMax: VAULT_STAIRS_DOOR.max, height: VAULT_STAIRS_DOOR.height }];
     const casinoEastSegments = (end: number) => [-end, ...casinoDoorways.map((door) => door.doorZMax)]
       .map((from, i) => [from, casinoDoorways[i]?.doorZMin ?? end]);
     for (const [from, to] of casinoEastSegments(17.34)) perimeter(29.17, (from + to) / 2, 0.34, to - from);
@@ -1680,14 +1719,10 @@ export class ArcadeWorld {
     lobbyEastPanel(secDoorZMax, -3.0, 0);
     lobbyEastPanel(secDoorZMin, secDoorZMax, secDoorH);
 
-    const loungeWestSouth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, ROOM_HEIGHT, 20.0),
-      loungeWallMat,
-    );
-    loungeWestSouth.position.set(13.0, ROOM_HEIGHT / 2, 13.0);
-    scene.add(loungeWestSouth);
-    interactables.registerOccluder(loungeWestSouth);
-    physics.addStaticBox(13.0, ROOM_HEIGHT / 2, 13.0, 0.18, ROOM_HEIGHT / 2, 10.0);
+    // V7: the South run splits round the fire exit's doorway in the same way.
+    lobbyEastPanel(3.0, FIRE_EXIT_DOOR.min, 0);
+    lobbyEastPanel(FIRE_EXIT_DOOR.max, 23.0, 0);
+    lobbyEastPanel(FIRE_EXIT_DOOR.min, FIRE_EXIT_DOOR.max, FIRE_EXIT_DOOR.height);
 
     // Overhead lintel at x = 13.0 (z ∈ [-3, 3], y ∈ [3.4, 5.0])
     const westArchHeader = new THREE.Mesh(
@@ -1859,7 +1894,7 @@ export class ArcadeWorld {
     // ------------------------------------------------------------------------
     // The customers' restroom annexes
     for (const spec of RESTROOM_ANNEXES) ArcadeWorld.buildAnnex(scene, physics, interactables, doors, spec);
-    for (const door of buildVault(scene, physics, interactables)) registerHingedDoor(doors, door);
+    registerHingedDoor(doors, buildVault(scene, physics, interactables));
     ArcadeWorld.buildBar(scene, physics, interactables, arcadeExteriorMat, goldMat);
   }
 
@@ -4147,8 +4182,8 @@ export class ArcadeWorld {
    * Ruling R21: the player near a keycard doorway holds it only if he may open
    * it (it is in `playerDoors`), so a keyless player cannot keep it open behind
    * a guard; the player in its leaf's swing always holds it, so it never closes
-   * on anyone. The vault's door he holds only from in its way, and once he is
-   * inside and clear of it, it shuts behind him at once.
+   * on anyone. The vault's door and the fire exit he holds only from in their way;
+   * once he is in the vault and clear of its door, that shuts behind him at once.
    */
   updateOuterDoorTraffic(
     agents: readonly XZ[],
@@ -4164,9 +4199,12 @@ export class ArcadeWorld {
       if (!entry) continue;
       const near = (p: XZ) => distanceOnFloor(p, doorway) <= OUTER_DOOR_NPC_RADIUS_M;
       entry.npcNear = mayOpen('customer', access) && agents.some(near);
-      entry.guardInSwing = staff.some(p => isInOuterDoorSwing(entry, p));
+      // A fire exit waits for anybody in its leaf's way, customers too, and for nobody else, or a crowd in the hall would hold it open.
+      entry.guardInSwing = access === 'exit'
+        ? [...staff, ...agents].some((p) => isInDoorSweep(entry, p))
+        : staff.some((p) => isInOuterDoorSwing(entry, p));
       if (entry.guardOpened && !staff.some(near)) entry.guardOpened = false;
-      const playerInSwing = access !== 'code' && (!isKeycardDoorId(id) || playerDoors.has(id))
+      const playerInSwing = access !== 'code' && access !== 'exit' && (!isKeycardDoorId(id) || playerDoors.has(id))
         ? isInOuterDoorSwing(entry, player)
         : isInDoorSweep(entry, player);
       if (autoCloseSeconds !== undefined) {
@@ -4252,6 +4290,7 @@ export class ArcadeWorld {
       staff_wing_west_door: this.doors.get('staff_wing_west_door')?.isOpen ?? false,
       west_stairs_door: this.doors.get('west_stairs_door')?.isOpen ?? false,
       electrical_storage_door: this.doors.get('electrical_storage_door')?.isOpen ?? false,
+      fire_exit_door: this.doors.get('fire_exit_door')?.isOpen ?? false,
       casino_restroom_door: this.doors.get('casino_restroom_door')?.isOpen ?? false,
       casino_stall_door_0: this.doors.get('casino_stall_door_0')?.isOpen ?? false,
       casino_stall_door_1: this.doors.get('casino_stall_door_1')?.isOpen ?? false,

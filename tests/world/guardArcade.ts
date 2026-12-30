@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../../src/sim/engine';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
-import { AREA_SPECS, DOOR_SPECS, followAreas } from '../../src/world/doorRegistry';
+import { AREA_SPECS, DOOR_SPECS, doorSpec, followAreas } from '../../src/world/doorRegistry';
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
 import { GUARD_FACE_TURN_RATE, GUARD_LOOK_TURN_RATE } from '../../src/world/guardSearch';
@@ -96,11 +96,12 @@ export const DOORS = [
   ['office_door', { x: -22.9, z: -26.6 }, { x: 0, z: -1 }],
   ['electrical_door', { x: 2.46, z: 21.95, floor: -1 }, { x: 0, z: -1 }],
   ['vault_lobby_door', { x: 29.17, z: -2 }, { x: 1, z: 0 }],
-  ['vault_door', { x: 31.9, z: -2 }, { x: 1, z: 0 }],
+  ['vault_door', { x: 31.4, z: 6.5, floor: -1 }, { x: 1, z: 0 }],
   ['south_stairs_door', { x: 9.95, z: 23.17 }, { x: 0, z: 1 }],
   ['staff_wing_west_door', { x: -28, z: -23.25 }, { x: 0, z: -1 }],
   ['west_stairs_door', { x: -29.86, z: -26.6 }, { x: 0, z: -1 }],
   ['electrical_storage_door', { x: 0.15, z: 20.95, floor: -1 }, { x: 1, z: 0 }],
+  ['fire_exit_door', { x: 13, z: 13 }, { x: 1, z: 0 }],
 ] as const satisfies readonly (readonly [DoorInteractableId, XZ, XZ])[];
 
 /** One guard alone, for speed, and one door that `shutDoor` swings home. */
@@ -188,7 +189,9 @@ const CALLS: [string, (frame: number) => boolean][] = [
 export function describeShutDoors(ids: readonly (typeof DOORS)[number][0][]): void {
   describe.each(DOORS.filter(([door]) => ids.includes(door)))('at the shut %s', (id, at, inward) => {
     const door: XZ = at;
-    it.each(['in', 'out'])('a guard goes straight through on the way %s, however he stands and is called', async way => {
+    // Nobody gets in by a fire exit that is shut (vaultSide.test.ts).
+    const ways = doorSpec(id)!.access === 'exit' ? ['out'] : ['in', 'out'];
+    it.each(ways)('a guard goes straight through on the way %s, however he stands and is called', async way => {
       const dir = way === 'in' ? inward : { x: -inward.x, z: -inward.z };
       const goal = pastDoor(door, way === 'in' ? inward : dir, inward);
       const { trip, guards, nodes } = await doorTrips(id, door, dir);

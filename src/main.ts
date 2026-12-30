@@ -198,6 +198,8 @@ import {
   VAULT_NOISE_RANGE_M,
   deedBackToast,
   heistCatchLine,
+  behindFireExit,
+  pushFireExit,
   settleVaultDials,
   showEnding,
   vaultDialSeries,
@@ -286,7 +288,7 @@ import { buildLoungeSlides, type LoungeSlide } from './world/loungeTvContent';
 import { SeatedTableController } from './world/seatedTable';
 import { SecurityGuardManager } from './world/securityGuards';
 import { isInVault, isKeycardDoorId, keycardDoorUnlocked, lockedRoomAt, unlockedKeycardDoors } from './world/lockedRooms';
-import { VAULT_SEARCH_POINT } from './world/vaultLayout';
+import { FIRE_EXIT_DOOR_ID, VAULT_SEARCH_POINT } from './world/vaultLayout';
 import { LOCKED_ROOM_ALARM_TOASTS, LockedRoomWatch } from './lockedRoomWatch';
 import { HALL_CAMERA_ID } from './world/securityCameras';
 import { SECURITY_DESK_SEAT } from './world/securityRoom';
@@ -3375,6 +3377,17 @@ async function bootstrap(): Promise<void> {
         hud.showToast(vaultDoorLockedPrompt(state, LOCAL_PLAYER_ID), 2500);
         return;
       }
+      if (hitId === FIRE_EXIT_DOOR_ID) {
+        if (!world) return;
+        pushFireExit(world.getPlayerPlace(), {
+          world, sound, applyAction,
+          live: guardsLive(),
+          escorted: escort !== null,
+          raiseAlarm: (at, heading) => { guards?.raiseAlarm(at, heading); },
+          toast: (message, durationMs) => hud.showToast(message, durationMs),
+        });
+        return;
+      }
       sound.playUiClick();
       world?.toggleDoor(hitId);
       return;
@@ -4045,6 +4058,7 @@ async function bootstrap(): Promise<void> {
           wing: wingContext(state, LOCAL_PLAYER_ID),
           unlockedKeycardDoors: unlockedKeycardDoors(state, LOCAL_PLAYER_ID, world.getPlayerPlace()),
           inVaultRoom: lockedRoomAt(world.getPlayerPlace()) === 'vault',
+          behindFireExit: behindFireExit(world.getPlayerPlace()),
         },
         {
           espressoActive,

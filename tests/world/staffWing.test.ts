@@ -323,7 +323,7 @@ describe('the staff wing (V4E)', () => {
   it('guard nodes 63–69 are where the table says and every edge is walkable', () => {
     const { interactables } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(99);
+    expect(guard).toHaveLength(109);
     expect(guard[16]).toMatchObject({ x: -17.5, z: -19.5 });
     expect(guard[16].neighbors).toContain(63);
     expect(guard[25].neighbors).toContain(69);
@@ -366,13 +366,14 @@ describe('the staff wing (V4E)', () => {
     }
     // The new doors are the only new chokepoints: no false one-person gap in the wing.
     const chokes = arcade.world.getChokepoints();
-    expect(chokes).toHaveLength(18);
+    expect(chokes).toHaveLength(19);
     expect(chokes.slice(7, 11).map((c) => c.id)).toEqual([...WING_DOORS.slice(0, 3), 'electrical_door']);
     expect(chokes.slice(11, 13).map((c) => c.id)).toEqual(['vault_lobby_door', 'vault_door']);
     expect(chokes[13].id).toBe('south_stairs_door');
     expect(chokes.slice(14, 17).map((c) => c.id)).toEqual(['staff_wing_west_door', 'west_stairs_door', 'electrical_storage_door']);
-    expect(chokes[17].id).toBe('gap_0');
-    expect(chokes[17].x).toBeCloseTo(15.26, 1);
+    expect(chokes[17].id).toBe('fire_exit_door');
+    expect(chokes[18].id).toBe('gap_0');
+    expect(chokes[18].x).toBeCloseTo(15.26, 1);
   });
 
   it('nobody fits behind the open wing door, and every room has a way round its own', () => {
@@ -530,7 +531,8 @@ describe('the staff wing (V4E)', () => {
 
   it('patrols skip the security room, office, electrical room and vault, and visit the corridor and stockroom', async () => {
     const nodes = createGuardNavigationGraph();
-    const skipped = [53, 54, 55, 68, 70, 71, 72, 90, 91];
+    // The vault's nodes, and those of its hallway, passage and two stairs (V7), are the last ones.
+    const skipped = [53, 54, 55, 68, 70, 71, 72, 90, 91, 99, 100, 101, 102, 103, 104, 105, 106, 107];
     expect(nodes.flatMap((n, i) => (isLockedRoomNode(n) ? [i] : []))).toEqual(skipped);
     const assets = { instantiate: async () => new THREE.Group() } as unknown as AssetRegistry;
     const picked = new Set<number>();
