@@ -49,8 +49,8 @@ export const SPILL_SPOT_COUNT = 9;
 /** Layouts of glasses spread over the Token Tap; a glasses job's target picks one. */
 export const GLASSES_SET_COUNT = 4;
 export const GLASSES_PER_JOB = 3;
-/** Prize boxes a restock job carries from the stockroom to the Prize Counter, one at a time. */
-export const STOCKROOM_BOXES_PER_JOB = 2;
+/** Prize boxes a restock job carries from the basement prize cage to the Prize Counter, one at a time. */
+export const STOCKROOM_BOXES_PER_JOB = 1;
 export const CLAW_MACHINE_COUNT = 3;
 export const TRASH_BIN_COUNT = 6;
 export const JUKEBOX_COUNT = 1;

@@ -131,7 +131,7 @@ describe('the storage hall and the prize cage (V7)', () => {
     const rounds = [
       { type: 'refill_soap', supply: SOAP_SHELF, prompt: '[E] Take Soap Refill (Job)', handIn: 'soap_dispenser_0', times: 1 },
       { type: 'restock_vending', supply: DRINKS_FRIDGE, prompt: '[E] Take Drinks Crate (Job)', handIn: VENDING_MACHINES[0].id, times: 1 },
-      { type: 'restock_stockroom', supply: STOCKROOM_BOXES, prompt: null, handIn: 'prize_counter', times: 2 },
+      { type: 'restock_stockroom', supply: STOCKROOM_BOXES, prompt: null, handIn: 'prize_counter', times: 1 },
     ] as const;
     for (const { type, supply, prompt, handIn, times } of rounds) {
       const job = jobsOf([type, 0]);

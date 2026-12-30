@@ -103,8 +103,10 @@ function jobTask(job: ShiftJob, names: JobNames): string {
       const { restroom, stall } = TOILET_SPOTS[job.target];
       return `Unclog the OUT OF ORDER toilet (${RESTROOM_LABELS[restroom]}, stall ${stall + 1})`;
     }
-    case 'restock_stockroom':
-      return `Restock the Prize Counter: carry ${STOCKROOM_BOXES_PER_JOB} boxes from the basement prize cage (${prizeBoxesDelivered(job.progress)}/${STOCKROOM_BOXES_PER_JOB})`;
+    case 'restock_stockroom': {
+      const count: number = STOCKROOM_BOXES_PER_JOB;
+      return `Restock the Prize Counter: carry ${count} ${count === 1 ? 'box' : 'boxes'} from the basement prize cage (${prizeBoxesDelivered(job.progress)}/${count})`;
+    }
     case 'restore_power':
       return 'Restore Power: use the main power panel in the basement electrical room (pass included)';
     case 'restock_bar':

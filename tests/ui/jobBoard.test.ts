@@ -132,9 +132,9 @@ describe('describeJob', () => {
   });
 
   it('the restock line counts boxes delivered, not boxes taken', () => {
-    const counts = [0, 1, 2, 3, 4].map((progress) => describeJob(job('restock_stockroom', 0, { progress }), names));
-    expect(counts).toEqual(['0/2', '0/2', '1/2', '1/2', '2/2'].map((n) =>
-      `Restock the Prize Counter: carry 2 boxes from the basement prize cage (${n}) — $3.00`));
+    const counts = [0, 1, 2].map((progress) => describeJob(job('restock_stockroom', 0, { progress }), names));
+    expect(counts).toEqual(['0/1', '0/1', '1/1'].map((n) =>
+      `Restock the Prize Counter: carry 1 box from the basement prize cage (${n}) — $3.00`));
   });
 
   it('names a spill by the injected area, with the real spot areas by default', () => {

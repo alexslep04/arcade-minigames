@@ -2,11 +2,11 @@
 
 ## V7 update, 30 December 2026
 
-The feature work and code review below are complete on `2026-12-29-pay-to-work-v7`. The remaining steps are the user's browser pass, a decision on prize-box pay and explicit approval before merging. The earlier work list below is historical. The V7 script and review notes live beside `progress.md` in the local V7 workspace.
+The feature work and code review below are complete on `2026-12-29-pay-to-work-v7`. The remaining steps are the user's browser pass and explicit approval before merging. The earlier work list below is historical. The V7 script and review notes live beside `progress.md` in the local V7 workspace.
 
 - Eight fixed crates and the guard checks are live. The ninth is on a truck. Workers set out early to reach it, aiming to roll out after 100 to 160 seconds downstairs and 40 seconds upstairs. Work, an inspection, the lift or a player in the way can delay them.
 - The truck passes between the Token Tap booths, through the east arch and into the South lounge. If interrupted, it returns to its bay before departure or finishes unloading after departure. A bell in a sealed car places the rider on the landing. Guards remember a witnessed boarding through loading.
-- The basement hum uses a 60 Hz sine at 0.004. The guidebook, tips, job board and prize cage text use the new locations. The prize-box job still takes two trips for $3.
+- The basement hum uses a 60 Hz sine at 0.004. The guidebook, tips, job board and prize cage text use the new locations. The prize-box job now takes one trip for $3.
 - Run the V7 script only as the user. Its A-G sections include the moved vault. Legacy V5C and V5D vault staging still assumes a single floor and the old monitor layout. The original scripts are preserved.
 
 Written for somebody who knows nothing about this project. Read this file first, then what it points to.
@@ -55,8 +55,8 @@ Requirements for each are in `docs/superpowers/plans/2026-12-29-pay-to-work-v7.m
 
 After V7 (each needs its own design, approved by the user, before building): part 2 casino upstairs, food court with all vending machines and a Deluxe one; part 3 new people present only some shifts; part 4 start menu and saving. Section "The four parts" in the V7 design and `pay-to-work-future.md` have the details.
 
-## Open question for the user
-The prize-box job is now about 90 s of walking for the same $3 (it was 12 s). Leave it, pay more, or make it one trip?
+## Prize-box decision, 30 December 2026
+The user chose a single trip from the basement prize cage to the Prize Counter. Pay stays at $3.
 
 ## Nobody has seen any of it
 No browser has run for V5, V6 or V7. For the user's pass on V7: light and signs in the basement, all four stairs, the electrical room, storage and the wire cage, the vault and fire exit, the lift ride from inside, the vent's dark screen, Pause and Alt-Tab in the vent and in the moving lift, holding E right through the crawl, the basement guard's walk and camera picture, the crates, camera pictures on the monitor wall, frame rate downstairs.

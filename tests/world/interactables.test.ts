@@ -645,19 +645,17 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
     const give = (state: GameState) => dispatch(state, { type: 'JOB_DELIVER_ITEM', playerId: P, jobId: 'job_0' });
 
     let state = shift([['restock_stockroom', 0], ['repair', 2]]);
-    for (const n of ['0/2', '1/2']) {
-      expect(read(state)).toEqual([[`${TAKE} (${n})`, true], [CLOSED, false]]);
-      state = take(state);
-      expect(read(state)).toEqual([
-        [`${TAKE} (${n}) — Deliver the prize box first`, false], [`${DELIVER} (${n})`, true]]);
-      state = give(state);
-    }
+    expect(read(state)).toEqual([[`${TAKE} (0/1)`, true], [CLOSED, false]]);
+    state = take(state);
+    expect(read(state)).toEqual([
+      [`${TAKE} (0/1) — Deliver the prize box first`, false], [`${DELIVER} (0/1)`, true]]);
+    state = give(state);
     // Done, not assigned, or before the shift: the boxes are silent and the counter as it was.
     for (const none of [state, shift([['repair', 2]])]) expect(read(none)).toEqual([['', false], [CLOSED, false]]);
     expect(read({ ...shift([['restock_stockroom', 0]]), phase: 'pre_shift' }))
       .toEqual([['', false], ['[E] Prize Counter — Team Upgrades', true]]);
     expect(read(shift([['restock_stockroom', 0]], 'mop')))
-      .toEqual([[`${TAKE} (0/2) — Put back the Mop first`, false], [CLOSED, false]]);
+      .toEqual([[`${TAKE} (0/1) — Put back the Mop first`, false], [CLOSED, false]]);
   });
 
   it('an out-of-order stall door says so, open or shut, and is not actionable', () => {
