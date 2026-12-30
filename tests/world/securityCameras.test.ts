@@ -125,7 +125,7 @@ describe('security cameras in the real arcade', () => {
     expect(new Set(SECURITY_CAMERAS.map((c) => c.id)).size).toBe(11);
     expect(SECURITY_CAMERAS[10]).toMatchObject({ id: 'camera_vault_lobby', zone: 'vault' });
     expect(SECURITY_CAMERAS[8].zone).toBe('electrical');
-    expect(SECURITY_CAMERAS[9]).toMatchObject({ id: HALL_CAMERA_ID, zone: 'staff_hall', yaw: -0.92, y: 2.9 });
+    expect(SECURITY_CAMERAS[9]).toMatchObject({ id: HALL_CAMERA_ID, zone: 'staff_hall', yaw: -0.8901, y: 2.945 });
     const count = (zone: SecurityCameraSpec['zone']) => SECURITY_CAMERAS.filter((c) => c.zone === zone).length;
     expect({
       lobby: count('lobby'), hall: count('hall'), west: count('west'),
@@ -254,8 +254,6 @@ describe('security cameras in the real arcade', () => {
         for (const y of EYES_Y) {
           // Across each room door's opening, less a body, from the hallway's South wall to the threshold.
           const half = WING_ROOM_DOORWAY.width / 2 - 0.06 - 0.3;
-          /** The last half metre of the East door, right by the camera, is beside its view. */
-          const across = (x: number) => (x === -19.5 ? -half / 2 : half);
           // The office's, the one of the stairs (V7), and the archway to the Break Room's door as far as the camera right over it can look down.
           const stairsX = -29.86;
           for (const [centreX, zs] of [
@@ -264,10 +262,10 @@ describe('security cameras in the real arcade', () => {
             [stairsX, [...(open ? [] : [-23.8, -24.5]), -25.2, -26, -26.3]],
             [-19.5, [-23.8, -24.5, -25.2]],
           ] as const) {
-            for (const dx of [-half, 0, across(centreX)]) for (const z of zs) check(centreX + dx, z, y);
+            for (const dx of [-half, 0, half]) for (const z of zs) check(centreX + dx, z, y);
           }
           // Inside both doors to the arcade, from the threshold on (V7).
-          for (const x of [-28, -19.5]) for (const dx of [-half, 0, across(x)]) for (const z of [-23.8, -24.5, -25]) check(x + dx, z, y);
+          for (const x of [-28, -19.5]) for (const dx of [-half, 0, half]) for (const z of [-23.8, -24.5, -25]) check(x + dx, z, y);
           // Down the hallway from its West end to its East door: only the West door's own open leaf stands in the way.
           for (let x = open ? -28.4 : -30.3; x <= -20.6; x += 0.5) for (const z of [-23.8, -25, -26.2]) check(x, z, y);
         }

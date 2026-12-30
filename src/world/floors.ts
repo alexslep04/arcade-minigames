@@ -163,7 +163,7 @@ function legsOf(line: readonly XZ[], p: XZ) {
 const least = <T>(items: readonly T[], by: (item: T) => number): T =>
   items.reduce((best, item) => (by(item) < by(best) ? item : best));
 
-/** Going less than this much along a stair's line, somebody is going to neither end of it. */
+/** Going less than this much along a stair's line, or into the wall its door is in, somebody is going to neither end of it. */
 const ALONG_STAIR = 0.3;
 /** So near a leg of its line somebody may have come from it just now, or be turning into it. */
 const ROUND_CORNER_M = 1;
@@ -182,7 +182,9 @@ function throughStairDoor(p: XZ, heading: XZ, { wall, floor, min, max, outside, 
   if (depth > wallM) return 0;
   if (depth >= 0) return along >= min && along <= max && Math.abs(on) >= ALONG_STAIR ? Math.sign(on) : 0;
   const [aside, left] = [(min + max) / 2 - along, wallM / 2 - depth];
-  return on > 0 && Math.hypot(aside, left) <= followM && Math.abs(aside * on - left * sideways) <= DOOR_AIM_M ? 1 : 0;
+  if (on < ALONG_STAIR || Math.hypot(aside, left) > followM || Math.abs(aside * on - left * sideways) > DOOR_AIM_M) return 0;
+  // Along the wall he passes near the middle too: he has to be going into it, and his line to come to it in the doorway.
+  return Math.abs(aside + (depth / on) * sideways) <= DOOR_AIM_M ? 1 : 0;
 }
 
 /** Which way somebody at one of the stair's doors is going by it: down (1), up (-1) or neither (0). */

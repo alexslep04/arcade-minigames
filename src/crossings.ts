@@ -1,0 +1,400 @@
+/**
+ * V7 A3: the player's side of the goods lift and of the vent: what he can do, what he is told, and
+ * where he is at every instant. The rules are in `world/goodsLift.ts` and `world/vent.ts`.
+ */
+import { HoldToAct, escortBlockedToast } from './stealthFlow';
+import { flatDistance, floorOf, placeOf, stairAt, type FloorId, type Place, type XZ } from './world/floors';
+import {
+  LIFT_NOISE_M,
+  guardsForLift,
+  inCar,
+  inLiftDoorway,
+  liftLanding,
+  liftLandings,
+  type GoodsLift,
+  type LiftButtonId,
+  type LiftEvent,
+  type LiftGuard,
+  type LiftSpec,
+  type Walk,
+} from './world/goodsLift';
+import {
+  VENT_HOLD_SECONDS,
+  VentCrawl,
+  guardsForVent,
+  otherVentEnd,
+  ventEnd,
+  ventStand,
+  type VentEnd,
+  type VentEnds,
+} from './world/vent';
+
+export const NO_POWER = 'No power';
+export const STAND_CLEAR = 'Stand clear of the doors';
+export const VENT_PROMPT = '[E] Crawl into the Vent';
+export const VENT_REFUSAL = 'Your hands are full';
+
+const TOAST_MS = 2500;
+/** How often the way to the lift is measured for its noise. */
+const LISTEN_SECONDS = 0.5;
+
+/** Free floor is looked for this far round the first place, at points this far apart. */
+const FREE_RADIUS_M = 6;
+const FREE_STEP_M = 0.25;
+
+/** What a place to put him down at is asked. */
+export interface FreeFloor {
+  /** Nothing built is in the way of his body there, walls and doors included. */
+  isOpen(p: XZ): boolean;
+  /** Nobody stands there. */
+  isClear(p: XZ): boolean;
+}
+
+/**
+ * The first of `stand` that is free, else the free floor nearest to it that he could walk to from
+ * one of them, people aside and never on a stair. With none, the first.
+ */
+export function freePlace(stand: readonly XZ[], floor: FreeFloor): Place {
+  const isFree = (p: XZ) => floor.isOpen(p) && floor.isClear(p);
+  const place = stand.find(isFree);
+  if (place) return placeOf(place);
+  const free = stand.flatMap((from) => walkableRound(from, stand[0], floor.isOpen)).filter(isFree);
+  free.sort((a, b) => flatDistance(a, stand[0]) - flatDistance(b, stand[0]));
+  return placeOf(free[0] ?? stand[0]);
+}
+
+/** The points of a grid about `from` that open floor leads to from there. */
+function walkableRound(from: XZ, middle: XZ, isOpen: (p: XZ) => boolean): XZ[] {
+  const found: XZ[] = [];
+  const seen = new Set(['0,0']);
+  const next: [number, number][] = [[0, 0]];
+  for (const [ix, iz] of next) {
+    for (const [nx, nz] of [[ix + 1, iz], [ix - 1, iz], [ix, iz + 1], [ix, iz - 1]]) {
+      const key = `${nx},${nz}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const p = { ...from, x: from.x + nx * FREE_STEP_M, z: from.z + nz * FREE_STEP_M };
+      if (flatDistance(p, middle) > FREE_RADIUS_M || stairAt(p) || !isOpen(p)) continue;
+      found.push(p);
+      next.push([nx, nz]);
+    }
+  }
+  return found;
+}
+
+export interface CrossingGuards {
+  /** All but an escort and the one at the monitors, who stay where they are. */
+  near(): readonly LiftGuard[];
+  walk: Walk;
+  /** He drops what he does, runs there and looks round, facing `yaw` first. */
+  send(id: string, to: XZ & { readonly yaw: number }): void;
+}
+
+export interface CrossingPrompt { readonly prompt: string; readonly actionable: boolean }
+
+/** The floor each button is on. */
+const BUTTON_FLOOR: Readonly<Record<LiftButtonId, FloorId>> = {
+  lift_call_middle: 0, lift_call_basement: -1, lift_down: 0, lift_up: -1,
+};
+const isCall = (id: LiftButtonId): boolean => id === 'lift_call_middle' || id === 'lift_call_basement';
+
+export interface LiftDeps {
+  player: {
+    /** Where he stands, or what he hides in. */
+    place(): XZ;
+    /** To the same spot of that floor, a storey up or down, his speed and his look as they are. */
+    shift(floor: FloorId): void;
+    /** On his feet there. */
+    putOut(at: XZ): void;
+  };
+  /** Everybody's but his. */
+  bodies(): readonly XZ[];
+  floor: FreeFloor;
+  powerOut(): boolean;
+  escorted(): boolean;
+  guards: CrossingGuards;
+  toast(message: string, durationMs?: number): void;
+  /** Loudness in [0, 1]. The motor's comes every frame, 0 while it stands. */
+  sound: {
+    playLiftButton(): void; playLiftDoors(loudness: number): void; playLiftBell(loudness: number): void;
+    updateLiftMotor(loudness: number): void; playWrong(): void;
+  };
+  /** The model, its doors a wall or none included: before anybody else moves or looks this frame. */
+  looks: { show(lift: GoodsLift, inside: boolean, powerOut: boolean): void };
+}
+
+/** The player and the goods lift. He walks about in the car as anywhere, and needs no mode of his own. */
+export class LiftRider {
+  private loudness = 0;
+  private listenIn = 0;
+
+  constructor(private readonly lift: GoodsLift, private readonly spec: LiftSpec, private readonly deps: LiftDeps) {}
+
+  /** He is in the car, whatever it does. */
+  aboard(): boolean {
+    const at = this.deps.player.place();
+    return floorOf(at) === this.lift.floor && inCar(this.spec, at);
+  }
+
+  /** Null for none: he is on his way, or aims at the button in the car from outside it. */
+  prompt(id: LiftButtonId): CrossingPrompt | null {
+    const { lift } = this;
+    const no = (prompt: string) => ({ prompt, actionable: false });
+    const floor = BUTTON_FLOOR[id];
+    if (!isCall(id) && !(lift.floor === floor && this.aboard())) return null;
+    if (lift.destination === null) {
+      if (this.deps.powerOut()) return no(NO_POWER);
+      if (!isCall(id)) return { prompt: floor === 0 ? '[E] Go Down' : '[E] Go Up', actionable: true };
+      return lift.floor === floor ? no('The lift is here') : { prompt: '[E] Call the Lift', actionable: true };
+    }
+    if (isCall(id)) return no(lift.destination === floor ? 'The lift is coming' : 'The lift is in use');
+    return lift.phase === 'open' && !this.doorwayClear() ? no(STAND_CLEAR) : null;
+  }
+
+  /** A fresh press of Interact on it. False, saying why, if nothing comes of it. */
+  press(id: LiftButtonId): boolean {
+    const { lift, deps } = this;
+    const prompt = this.prompt(id);
+    if (!prompt) return false;
+    if (deps.escorted()) {
+      this.refuse(escortBlockedToast());
+      return false;
+    }
+    if (!prompt.actionable || !(isCall(id) ? lift.call(BUTTON_FLOOR[id]) : lift.ride())) {
+      this.refuse(prompt.actionable ? NO_POWER : prompt.prompt);
+      return false;
+    }
+    deps.sound.playLiftButton();
+    this.askToStandClear();
+    return true;
+  }
+
+  /**
+   * Every frame, after he has moved and before the guards and the picture: 0 while time stands
+   * still, or while he is in it and the guards do. Returns what the lift did, for others who ride.
+   */
+  step(dt: number): LiftEvent | null {
+    const { lift, deps } = this;
+    const powerOut = deps.powerOut();
+    // Before the car changes floors under him.
+    const aboard = this.aboard();
+    // Caught before the doors shut, he is not carried off from the guard.
+    if (aboard && deps.escorted()) lift.callOff();
+    const event = lift.step(dt, { powerOut, doorwayClear: this.doorwayClear() });
+    if (event === 'departed') this.callGuards(aboard);
+    if (event === 'halfway' && aboard) deps.player.shift(lift.floor);
+    this.listen(dt, event, aboard);
+    if (event === 'reopening') this.askToStandClear();
+    if (event === 'cancelled' && aboard) this.refuse(NO_POWER);
+    deps.looks.show(lift, aboard, powerOut);
+    return event;
+  }
+
+  /** The bell, a new shift or a restart: the lift as it began, and nobody left behind its shut doors. */
+  reset(): void {
+    const { lift, spec, deps } = this;
+    lift.reset();
+    this.loudness = 0;
+    deps.sound.updateLiftMotor(0);
+    const at = deps.player.place();
+    const floor = floorOf(at);
+    // The doors first: free floor is looked for as they stand now.
+    deps.looks.show(lift, this.aboard(), deps.powerOut());
+    // In the doorway the shut door would be right on him.
+    if (lift.doorShut(floor) && (inCar(spec, at) || inLiftDoorway(spec, at))) {
+      deps.player.putOut(freePlace(liftLandings(spec, floor), deps.floor));
+    }
+  }
+
+  private inDoorway(p: XZ): boolean {
+    return floorOf(p) === this.lift.floor && inLiftDoorway(this.spec, p);
+  }
+
+  private doorwayClear(): boolean {
+    return !this.inDoorway(this.deps.player.place()) && !this.deps.bodies().some((p) => this.inDoorway(p));
+  }
+
+  /** Only he is told, and only when it is he. */
+  private askToStandClear(): void {
+    if (this.inDoorway(this.deps.player.place())) this.deps.toast(STAND_CLEAR, TOAST_MS);
+  }
+
+  private refuse(why: string): void {
+    this.deps.sound.playWrong();
+    this.deps.toast(why, TOAST_MS);
+  }
+
+  /** The car leaves: who hears it, and who saw him go in it, runs. */
+  private callGuards(aboard: boolean): void {
+    const { lift, spec, deps: { guards } } = this;
+    const ends = { 0: liftLanding(spec, 0), [-1]: liftLanding(spec, -1) };
+    const near = guards.near().map((guard) => (aboard ? guard : { ...guard, sinceSeen: null }));
+    const to = lift.destination ?? lift.floor;
+    for (const errand of guardsForLift(near, { to, ends }, guards.walk)) guards.send(errand.id, ends[errand.to]);
+  }
+
+  private listen(dt: number, event: LiftEvent | null, aboard: boolean): void {
+    const { lift, deps: { sound } } = this;
+    const moving = lift.phase === 'moving';
+    this.listenIn -= dt;
+    if (event !== null || (moving && this.listenIn <= 0)) {
+      this.loudness = this.loudnessHere(aboard);
+      this.listenIn = LISTEN_SECONDS;
+    }
+    sound.updateLiftMotor(moving ? this.loudness : 0);
+    if (event === 'arrived') sound.playLiftBell(this.loudness);
+    if (event === 'closing' || event === 'reopening' || event === 'arrived') sound.playLiftDoors(this.loudness);
+  }
+
+  /** He hears it as far as the guards do, from the end on his floor: the other is farther than that by any stair. */
+  private loudnessHere(aboard: boolean): number {
+    if (aboard) return 1;
+    const { spec, deps: { player, guards } } = this;
+    const at = player.place();
+    const end = liftLanding(spec, floorOf(at));
+    // The walk is dear, and never shorter than the straight line.
+    if (flatDistance(end, at) >= LIFT_NOISE_M) return 0;
+    return Math.max(0, 1 - guards.walk(end, at) / LIFT_NOISE_M);
+  }
+}
+
+/** Modes he stays in the vent for. */
+const INSIDE_MODES: ReadonlySet<string> = new Set(['crawling', 'pause']);
+
+export interface VentDeps {
+  ends: VentEnds;
+  player: {
+    /** On his feet there, his look as it is. */
+    putAt(at: XZ): void;
+    /** He looks that way, level: 0 is +Z. */
+    face(yaw: number): void;
+  };
+  floor: FreeFloor;
+  /** Anything that takes both hands, the deed too. */
+  handsFull(): boolean;
+  escorted(): boolean;
+  guards: CrossingGuards;
+  /** He is in: the mode is `crawling`. */
+  onIn(): void;
+  /** He is out, by himself or by `forceOut`: back to walking. Not called when a change of mode got him out. */
+  onOut(): void;
+  toast(message: string, durationMs?: number): void;
+  sound: { playVentCrawl(): void; playWrong(): void };
+}
+
+/** The player and the vent. */
+export class VentCrawler {
+  private readonly hold = new HoldToAct(VENT_HOLD_SECONDS);
+  /** This press has been told why not. */
+  private refused = false;
+  private crawl: VentCrawl | null = null;
+  /** Where he was put down last. */
+  private place: Place | null = null;
+
+  constructor(private readonly deps: VentDeps) {}
+
+  /** How full the hold to get in is, 0 to 1. */
+  get progress(): number {
+    return this.hold.progress;
+  }
+
+  get crawling(): boolean {
+    return this.crawl !== null;
+  }
+
+  /** How dark the screen is, 0 to 1. */
+  get darkness(): number {
+    return this.crawl?.darkness ?? 0;
+  }
+
+  /** Nobody sees him, and he has no body. */
+  playerHidden(): boolean {
+    return this.crawling;
+  }
+
+  /** Null for anything but a grille. */
+  prompt(id: string): CrossingPrompt | null {
+    if (!ventEnd(this.deps.ends, id)) return null;
+    const refusal = this.refusal();
+    return refusal === null ? { prompt: VENT_PROMPT, actionable: true } : { prompt: refusal, actionable: false };
+  }
+
+  private refusal(): string | null {
+    if (this.deps.escorted()) return escortBlockedToast();
+    return this.deps.handsFull() ? VENT_REFUSAL : null;
+  }
+
+  /**
+   * Call every frame with the real state of the Interact key, in the vent too, and what he aims
+   * at, null when he can't act on it: a press that did something does nothing more until it ends.
+   */
+  updateHold(dt: number, held: boolean, hitId: string | null): void {
+    if (!held) this.refused = false;
+    const end = this.crawl ? null : ventEnd(this.deps.ends, hitId);
+    const refusal = held && end && !this.refused ? this.refusal() : null;
+    if (refusal !== null) {
+      this.refused = true;
+      this.hold.cancel();
+      this.deps.sound.playWrong();
+      this.deps.toast(refusal, TOAST_MS);
+    }
+    if (this.hold.update(dt, held, end?.id ?? null) && end) this.enter(end);
+  }
+
+  private enter(from: VentEnd): void {
+    const { ends, guards, sound, onIn } = this.deps;
+    const to = otherVentEnd(ends, from);
+    this.crawl = new VentCrawl(from, to);
+    sound.playVentCrawl();
+    const wait = { ...ventStand(to)[0], yaw: to.yaw + Math.PI };
+    for (const { id } of guardsForVent(guards.near(), from, ends, guards.walk)) guards.send(id, wait);
+    // He stays where he stood till the screen is dark.
+    onIn();
+  }
+
+  /** Every frame the guards move in, after they have: not at all while Pause stops them. */
+  step(dt: number): void {
+    const { crawl } = this;
+    const event = crawl?.step(dt);
+    if (!crawl || !event) return;
+    if (event !== 'out') {
+      // At `light` once more: whoever has come there meanwhile, he comes out beside.
+      this.stand(crawl.at);
+      if (event === 'halfway') this.deps.player.face(crawl.at.yaw);
+      return;
+    }
+    this.crawl = null;
+    // Seen now, he moves only if somebody has just come to his very place.
+    const { place, deps: { floor } } = this;
+    if (place && !(floor.isOpen(place) && floor.isClear(place))) this.stand(crawl.at);
+    this.deps.onOut();
+  }
+
+  /** Out at once, at the end he counts as at: a restart, or anything else that can't wait. */
+  forceOut(): void {
+    if (this.getOut()) this.deps.onOut();
+  }
+
+  /** Call with every change of mode, before it: any but crawling and Pause gets him out. */
+  enterMode(mode: string): void {
+    if (mode !== 'walking') this.hold.cancel();
+    if (!INSIDE_MODES.has(mode)) this.getOut();
+  }
+
+  /** On his feet before the grille, looking into the room. False if he wasn't in it. */
+  private getOut(): boolean {
+    if (!this.crawl) return false;
+    const { at } = this.crawl;
+    this.crawl = null;
+    // The press that got him in, still down, starts no new hold.
+    this.hold.cancel();
+    this.stand(at);
+    this.deps.player.face(at.yaw);
+    return true;
+  }
+
+  private stand(end: VentEnd): void {
+    this.place = freePlace(ventStand(end), this.deps.floor);
+    this.deps.player.putAt(this.place);
+  }
+}

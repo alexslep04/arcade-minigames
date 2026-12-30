@@ -23,12 +23,14 @@ export const ELECTRICAL_SEARCH_SPOT: Readonly<XZ> = placeOf(ELECTRICAL_SEARCH_PO
 
 const repairOf = (id: string, { x, z, floor, stand }: ElectricalPanelSpot, onDone: () => void): PriorityRepair =>
   ({ id, spot: { ...stand, floor }, at: { x, z, floor }, seconds: OUTAGE_REPAIR_SECONDS, onDone });
-export const powerRepair = (onDone: () => void) => repairOf(POWER_REPAIR_ID, ELECTRICAL_MAIN_PANEL, onDone);
+/** With `held`, whether somebody is held in the dark just then: the worker hurries while he is. */
+export const powerRepair = (onDone: () => void, held?: () => boolean): PriorityRepair =>
+  ({ ...repairOf(POWER_REPAIR_ID, ELECTRICAL_MAIN_PANEL, onDone), urgent: held });
 export const cameraRepair = (onDone: () => void) => repairOf(CAMERA_REPAIR_ID, ELECTRICAL_CAMERA_PANEL, onDone);
 
 export interface OutageResponseDeps {
   world: { setPowerOut(out: boolean): void; setCamerasDown(down: boolean): void };
-  guards(): Pick<SecurityGuardManager, 'investigateAt' | 'sendMonitorTo' | 'setSecurityDesk' | 'setSightRange'> | null;
+  guards(): Pick<SecurityGuardManager, 'investigateAt' | 'sendMonitorTo' | 'setSecurityDesk' | 'setSightRange' | 'isHolding'> | null;
   workers(): Pick<WorkerManager, 'requestPriorityRepair' | 'cancelPriorityRepair'> | null;
   desk: SecurityDesk;
   dispatch(action: Action): void;
@@ -90,7 +92,8 @@ export class OutageResponse {
     guards?.setSightRange(guardSightRange(true));
     // One of the middle floor comes down; whoever has his beat in the basement stays on it.
     guards?.investigateAt(ELECTRICAL_SEARCH_SPOT, 1, null, ({ home }) => home === 0);
-    this.deps.workers()?.requestPriorityRepair(powerRepair(this.ifStill({ type: 'POWER_RESTORED' })));
+    this.deps.workers()?.requestPriorityRepair(
+      powerRepair(this.ifStill({ type: 'POWER_RESTORED' }), () => this.deps.guards()?.isHolding() ?? false));
     sound.playPowerDown();
     this.deps.powerOut();
   }

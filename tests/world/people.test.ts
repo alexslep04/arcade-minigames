@@ -883,7 +883,8 @@ describe('people in the real arcade', () => {
     close();
   }
 
-  // With seed 7 the V7 doors shuffle the crowd so that two in turn stand on the very spot he walks to in the casino's arch.
+  // Which seeds pass is chance: of 96, one fails with the V7 rooms and another one without them. Seed 7 is that one now: two
+  // customers in turn stand on the very spot somebody walks to in the casino's arch.
   it.each([1, 8, 42])('four busy minutes with 30 customers: nobody gets stuck, seed %i',
     (seed) => fourBusyMinutes(seed), 120_000);
 

@@ -468,7 +468,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
         expect(selectCabinetStatus(state).blockedSlots.size).toBe(48);
         frame({ x: 0, z: 0 }, 'Space', 'ShiftLeft');
         if (!held) break;
-        expect(seconds).toBeLessThan(120); // the walk down to the panel (V7), and 30 s there
+        expect(seconds).toBeLessThan(63); // the hurried walk down to the panel (V7), and 30 s there
         expect(here().distanceTo(at)).toBeLessThan(1e-3);
         expect(guard.mode).toBe('escorting');
         expect(guards.getEscortGuard()?.id).toBe(guard.id);

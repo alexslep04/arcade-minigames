@@ -33,6 +33,7 @@ function setup() {
     state: shift(),
     calls,
     repairs,
+    holding: false,
     names: () => calls.map(([name]) => name),
     step: () => outage.step(t.state),
     clear: () => { calls.length = 0; },
@@ -44,6 +45,7 @@ function setup() {
       sendMonitorTo: log('sendMonitorTo', null),
       setSecurityDesk: log('setSecurityDesk'),
       setSightRange: log('setSightRange'),
+      isHolding: () => t.holding,
     }),
     workers: () => ({
       requestPriorityRepair: (repair) => {
@@ -85,6 +87,11 @@ describe('OutageResponse (V4F)', () => {
     expect(t.repairs.get(POWER_REPAIR_ID)).toMatchObject({
       id: 'power', spot: { x: 1.36, z: 19.3, floor: -1, yaw: Math.PI }, at: { x: 1.36, z: 18.35, floor: -1 }, seconds: 30,
     });
+    // He hurries while a caught player is held, and only then.
+    const { urgent } = t.repairs.get(POWER_REPAIR_ID)!;
+    expect(urgent!()).toBe(false);
+    t.holding = true;
+    expect(urgent!()).toBe(true);
     t.clear();
     t.step();
     expect(t.calls).toEqual([]);
