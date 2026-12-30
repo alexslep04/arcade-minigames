@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { XZ } from '../../src/world/crowd';
 import { EYE_HEIGHT_M, SOUTH_STAIRS, WEST_STAIRS, flatDistance, floorOf, groundY, placeOf, walkTowards, type Place } from '../../src/world/floors';
-import { DT, guardArcade } from './guardArcade';
+import { DT, guardArcade, startAgain } from './guardArcade';
 
 /** Chases through the door of either stairs, a guard some metres behind the player. */
 
@@ -47,13 +47,17 @@ const DOORS = [
 export const SPEEDS = [4.8, 6.5, 7.6] as const;
 export const LEADS = [3, 5, 8] as const;
 
+/** Built once for all of a file's chases. */
+let arcade: Awaited<ReturnType<typeof guardArcade>> | undefined;
+
 /** Seconds until he is caught, Infinity if he isn't within `limit`. `each` gets the guard after every step. */
 export async function chaseAlong(
   name: WayName | WestWayName, mps: number, lead: number, limit = 40, each: (guard: XZ, t: number) => void = () => {}, ways: Record<string, Way> = WAYS,
 ): Promise<number> {
   const { from, back, line } = ways[name];
-  const { guard, step, caught, world } = await guardArcade({ x: 0, z: 0 });
-  Object.assign(guard, placeOf({ ...from, x: from.x + back.x * lead, z: from.z + back.z * lead }), { floor: floorOf(from), yaw: Math.atan2(-back.x, -back.z) });
+  arcade ??= await guardArcade({ x: 0, z: 0 });
+  const { guard, step, caught, world } = arcade;
+  startAgain(arcade, { ...from, x: from.x + back.x * lead, z: from.z + back.z * lead }, Math.atan2(-back.x, -back.z));
   const at: Place = placeOf(from);
   const left = [...line];
   for (let t = 0; t < limit; t += DT) {

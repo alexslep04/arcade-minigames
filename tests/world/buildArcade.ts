@@ -19,6 +19,9 @@ const slabBoxes = new WeakSet<StaticBox>();
 /** Real physics from the recorded colliders; `setDoorCollider` switches a door's one by its build entry. */
 export async function realPhysics(staticBoxes: readonly StaticBox[]) {
   const physics = await PhysicsWorld.create();
+  // After every step Rapier's wrapper looks through all colliders for new ones made by a cut soft body. There are none here,
+  // and with the hundreds of an arcade that took longer than the step.
+  (physics as unknown as { world: { colliders: { mapNewColliders(): void } } }).world.colliders.mapNewColliders = () => {};
   const colliders = staticBoxes.map((box) =>
     physics.addStaticBox(box.x, box.y, box.z, box.hx, box.hy, box.hz, slabBoxes.has(box)));
   physics.setGround(groundBelow);

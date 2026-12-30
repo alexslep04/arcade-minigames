@@ -5,6 +5,7 @@ import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState } from '../../src/sim/engine';
 import type { GameState } from '../../src/sim/types';
 import { DEFAULT_KEY_BINDINGS, formatPrompt } from '../../src/ui/keybinds';
+import { clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
 import type { CasinoSeatSpot } from '../../src/world/casinoSeats';
 import { areaAt, areaSpec, followAreas, isLockedRoomNode, type Rect } from '../../src/world/doorRegistry';
 import { BASEMENT_CEILING_M, BASEMENT_CEILING_Y, BASEMENT_LIGHTS, SERVICE_CORRIDOR } from '../../src/world/basementLayout';
@@ -36,7 +37,7 @@ import {
   VAULT_STAIRS_DOOR,
 } from '../../src/world/vaultLayout';
 import { buildArcade, realPhysics, type StaticBox } from './buildArcade';
-import { DT, HIDDEN, guardArcade } from './guardArcade';
+import { DT, HIDDEN, guardArcade, leaveOne } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
 import { walkGap } from './walkClearance';
 
@@ -74,6 +75,9 @@ describe('the vault and the hallway before it (V5C, downstairs since V7)', () =>
     const ctx = (sign.material.map!.image as HTMLCanvasElement).getContext('2d') as unknown as { fillText: ReturnType<typeof vi.fn> };
     // Now: the mocks forget their calls between tests.
     signText = ctx.fillText.mock.calls.map(([text]) => text);
+    // And nobody looks at the cabinets' screens, which every step of the guards' would draw.
+    clearCabinetScreenUpdaters();
+    clearLiveScreenTextures();
   }, LONG);
   afterAll(() => mock.restore());
 
@@ -653,6 +657,7 @@ describe('the vault and the hallway before it (V5C, downstairs since V7)', () =>
   ] as const)('a guard sent by the alarm, both doors shut, catches a player anywhere in %s', (_, range, room, least) => {
     const { guards, guard, caught, step, world } = arcade;
     guards.setSightRange(range);
+    leaveOne(guards);
     const bad: string[] = [];
     const places = spots(room === VAULT_ROOM_BOUNDS ? 0.7 : 2.2, room);
     expect(places.length).toBeGreaterThan(least);

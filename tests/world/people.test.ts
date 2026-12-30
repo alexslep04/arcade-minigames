@@ -48,6 +48,7 @@ import { createInitialState } from '../../src/sim/engine';
 import { ESCORT_FLEE_DISTANCE_M } from '../../src/stealthFlow';
 import { buildArcade, realPhysics } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
+import { rememberWalks } from './rememberWalks';
 
 const DT = 0.05;
 /** The player's sprint. */
@@ -571,6 +572,7 @@ describe('people in the real arcade', () => {
   async function openArcade(seed: number, shift?: number) {
     const mockDoc = createMock2dDocument();
     const { world, staticBoxes, populated, interactables } = await buildArcade();
+    rememberWalks(interactables);
     const { physics, setDoorCollider } = await realPhysics(staticBoxes);
     worlds.push(physics);
     const built = (world as unknown as { physics: { getStaticBoxes(): unknown } }).physics;

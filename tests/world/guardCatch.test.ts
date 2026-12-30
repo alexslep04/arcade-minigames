@@ -17,7 +17,7 @@ import type { XZ } from '../../src/world/crowd';
 import { FLOOR_Y, floorOf, placeOf } from '../../src/world/floors';
 import { OFFICE_DESK } from '../../src/world/staffWingLayout';
 import { STOCKROOM_TICKET_CRATE, STORAGE_NODES } from '../../src/world/storageLayout';
-import { DT, guardArcade, HIDDEN, parkOthers } from './guardArcade';
+import { DT, guardArcade, HIDDEN, leaveOne } from './guardArcade';
 
 type Point = XZ;
 
@@ -34,7 +34,7 @@ describe('furniture is no safe place from guards (V4E)', () => {
   beforeEach(() => {
     const { guards, guard, world, caught } = arcade;
     guards.reset(1);
-    parkOthers(guards);
+    leaveOne(guards);
     // The arcade's steps drive `guard`: he stays the manager's own.
     Object.assign(guard, guards.getAgents()[0]);
     (guards.getAgents() as unknown[])[0] = guard;
@@ -319,7 +319,7 @@ describe('the corner rule (V4E)', () => {
     const caught = vi.fn();
     const guards = await SecurityGuardManager.create(new THREE.Scene(), assets,
       [{ x: 0, z: 0, neighbors: [1] }, { x: 3, z: 0, neighbors: [0] }], world, caught, undefined, undefined, () => 0);
-    parkOthers(guards);
+    leaveOne(guards);
     const guard = guards.getAgents()[0];
     Object.assign(guard, { x: 0, z: 0, yaw: 0 });
     /** Seconds until the catch, or Infinity. */
@@ -455,7 +455,7 @@ describe('the corner rule (V4E)', () => {
       const corners = [{ x: -x, z: -z }, { x, z: -z }, { x, z }, { x: -x, z }];
       const guards = await SecurityGuardManager.create(new THREE.Scene(), assets,
         corners.map((c, i) => ({ ...c, neighbors: [(i + 1) % 4, (i + 3) % 4] })), world, caught, undefined, undefined, () => 0);
-      parkOthers(guards);
+      leaveOne(guards);
       const guard = guards.getAgents()[0];
       Object.assign(guard, { ...corners[0], yaw: Math.atan2(x, z) });
       // Round and round at a sprint, always for the corner farthest from him.

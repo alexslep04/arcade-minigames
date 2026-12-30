@@ -37,7 +37,7 @@ import {
 import { walker } from './basementWalk';
 import { buildArcade } from './buildArcade';
 import { floorWalk } from './floorWalk';
-import { DT, guardArcade } from './guardArcade';
+import { DT, guardArcade, leaveOne } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
 import { NO_JOBS, gap, workerArcade, workerOpens } from './workerArcade';
 
@@ -151,9 +151,11 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
         const width = (leaf.geometry as THREE.BoxGeometry).parameters.width;
         // The leaf as a row of discs, a hand's breadth apart.
         const discs = Array.from({ length: 21 }, (_, i) => leaf.localToWorld(new THREE.Vector3(width * (i / 20 - 0.5), 0, 0)));
+        for (const p of discs) expect(Math.hypot(p.x - doorway.x, p.z - doorway.z)).toBeLessThan(2.9);
         const withLeaf = Object.assign(Object.create(floor), {
           blockedDisc: (x: number, z: number, r: number) =>
-            discs.some((p) => Math.hypot(p.x - x, p.z - z) < r + 0.04) || floor.blockedDisc(x, z, r),
+            // Farther off than that the leaf is in nobody's way.
+            (Math.hypot(x - doorway.x, z - doorway.z) < 3 + r && discs.some((p) => Math.hypot(p.x - x, p.z - z) < r + 0.04)) || floor.blockedDisc(x, z, r),
         }) as typeof floor;
         const reaches = floorWalk(withLeaf).reachableFrom([middle]);
         for (let x = room.minX + 0.36; x < room.maxX - 0.35; x += 0.1) {
@@ -353,7 +355,7 @@ describe('guards and workers in the storage hall (V7)', () => {
     for (const spot of spots) expect(floor.blockedDisc(spot.x, spot.z, PLAYER_RADIUS_M), `${spot.x}, ${spot.z}`).toBe(false);
     for (const spot of spots) {
       guards.reset(1);
-      guards.getAgents().slice(1).forEach((g, i) => Object.assign(g, { x: 1000 + i * 10, z: -1000 }));
+      leaveOne(guards);
       Object.assign(guard, guards.getAgents()[0], STORAGE_MID, { yaw: -Math.PI / 2 });
       (guards.getAgents() as unknown[])[0] = guard;
       world.closeStaffDoors();

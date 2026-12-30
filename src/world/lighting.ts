@@ -74,7 +74,7 @@ export interface LightSpec {
   decay?: number;
   /** Where its emergency panel hangs, clear of any fitting; right above the light by default. */
   panel?: { x: number; z: number };
-  /** In a room that no stair looks into: on the stairs it is the first to go without. */
+  /** In a room that a stair looks into from far off at most: on the stairs it is the first to go without. */
   aside?: true;
 }
 

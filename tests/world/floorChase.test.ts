@@ -8,7 +8,7 @@ import { pointsFromSighting } from '../../src/world/guardSearch';
 import { People } from '../../src/world/people';
 import { ESCORT_TIME_LIMIT_S, escortBearingRad } from '../../src/stealthFlow';
 import { WAY_DOWN, walker } from './basementWalk';
-import { DT, HIDDEN, guardArcade } from './guardArcade';
+import { DT, HIDDEN, guardArcade, startAgain } from './guardArcade';
 
 const { top, bottom, via } = SOUTH_STAIRS;
 const WALK = 4.8;
@@ -139,8 +139,10 @@ describe('chases down and up the South stairs (V7)', () => {
   }, 60_000);
 
   /** After one report of a player who stands still at `at`: seconds until he is caught. */
+  let hunted: Arcade | undefined;
   const found = async (from: XZ, at: XZ, seconds: number, every = Infinity) => {
-    const { guards, step, caught } = await start(from);
+    startAgain(hunted ??= await start(from), from);
+    const { guards, step, caught } = hunted;
     for (let t = 0, next = 0; t < seconds; t += DT) {
       if (t >= next) {
         guards.raiseAlarm(placeOf(at));

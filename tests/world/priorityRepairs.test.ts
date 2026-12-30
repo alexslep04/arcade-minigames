@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { CAMERA_REPAIR_ID, ELECTRICAL_SEARCH_SPOT, POWER_REPAIR_ID, cameraRepair, powerRepair } from '../../src/outageResponse';
 import { PLAYER_CLEARANCE_M, PLAYER_WAIT_GIVE_UP_S, displaced } from '../../src/world/crowd';
 import { DOOR_SPECS, areaSpec, followAreas } from '../../src/world/doorRegistry';
@@ -30,11 +30,12 @@ afterEach(() => {
   for (const world of physicsWorlds.splice(0)) world.dispose();
 });
 
-async function electrical({ shift = 1, guard: withGuard = false } = {}) {
+/** With `keep` whoever asked for it disposes of its physics. */
+async function electrical({ shift = 1, guard: withGuard = false, keep = false } = {}) {
   const arcade = await workerArcade({ shift });
   const { workers, world, staticBoxes, interactables, state } = arcade;
   const { physics } = await realPhysics(staticBoxes);
-  physicsWorlds.push(physics);
+  if (!keep) physicsWorlds.push(physics);
   const people = new People(physics, world.getStaticFloor(), world.getChokepoints(), world.getStaticFloor(-1));
   const player: XZ = { ...OUTSIDE };
   const done: string[] = [];
@@ -274,8 +275,12 @@ describe('a player held in the dark, his guard by him (V4F)', () => {
       [`its first corner, ${name}`, via[0]], [`its second corner, ${name}`, via[1]]);
   }
 
+  let shared: Awaited<ReturnType<typeof electrical>> | undefined;
+  afterAll(() => shared?.physics.dispose());
+
   it.each(spots)('from their seats, the two at %s: the repair ends within a hurried walk down there and half a minute, and with it the hold', async (name, at) => {
-    const t = await electrical({ guard: true });
+    // One arcade for all of them: every try starts anew.
+    const t = shared ??= await electrical({ guard: true, keep: true });
     const [guard] = t.guards!.getAgents();
     for (const [dx, dz] of [[0, 1.2], [0, -1.2], [1.2, 0], [0.7, -0.7]]) {
       const by = shifted(at, dx, dz);
@@ -284,6 +289,8 @@ describe('a player held in the dark, his guard by him (V4F)', () => {
       const label = `${name}, the guard ${dx}, ${dz}`;
       t.workers.reset(1, t.world.getWorkerSites());
       t.guards!.endEscort();
+      t.world.closeStaffDoors();
+      t.people.reset();
       Object.assign(t.player, placeOf(at), { floor: floorOf(at) });
       Object.assign(guard, by, { floor: floorOf(by) });
       t.guards!.beginEscort(guard.id, { hold: true });

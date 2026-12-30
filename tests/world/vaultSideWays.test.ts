@@ -45,7 +45,7 @@ import {
 } from '../../src/world/vaultLayout';
 import { walker } from './basementWalk';
 import { buildArcade } from './buildArcade';
-import { DT, HIDDEN, guardArcade } from './guardArcade';
+import { DT, HIDDEN, guardArcade, startAgain } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
 
 const LONG = 90_000;
@@ -482,8 +482,10 @@ describe('the whole heist (V7)', () => {
 
 describe('hunts over the vault\'s two stairs (V7)', () => {
   /** After one report of a player who stands still at `at`: seconds until he is caught. */
+  let hunted: Arcade | undefined;
   const found = async (from: XZ, at: XZ, seconds: number, every = Infinity) => {
-    const { guards, step, caught } = await start(from);
+    startAgain(hunted ??= await start(from), from);
+    const { guards, step, caught } = hunted;
     for (let t = 0, next = 0; t < seconds; t += DT) {
       if (t >= next) {
         guards.raiseAlarm(placeOf(at));
