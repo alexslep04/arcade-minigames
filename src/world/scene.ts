@@ -1310,7 +1310,7 @@ export class ArcadeWorld {
     this.cabinetStatus = populated.cabinetStatus;
     this.clawStatus = populated.clawStatus;
     this.clawOutage = populated.clawOutage;
-    this.jobProps = new JobProps(floors[0], interactables);
+    this.jobProps = new JobProps(floors[0], interactables, populated.machineSlots);
     this.scavengeProps = new ScavengeProps(floors[0], interactables);
     this.casinoSeatSpots = populated.casinoSeatSpots;
     this.barSeatSpots = populated.barSeatSpots;

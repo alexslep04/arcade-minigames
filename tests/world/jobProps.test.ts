@@ -16,7 +16,7 @@ import { SOAP_DISPENSERS, TOILET_SPOTS, TRASH_BINS } from '../../src/world/jobSp
 import { ALL_STALL_DOOR_IDS } from '../../src/world/restroomTraffic';
 import { ScavengeProps } from '../../src/world/scavengeProps';
 import { SCAVENGE_SPOTS } from '../../src/world/scavengeSpots';
-import { ArcadeWorld, disposeObjectTree } from '../../src/world/scene';
+import { ArcadeWorld, disposeObjectTree, type MachineSlotTransform } from '../../src/world/scene';
 import { STALL_LOCAL, stallWorldPoint } from '../../src/world/stallLayout';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument, type Mock2dContext } from './mock2d';
@@ -407,6 +407,50 @@ describe('a new job board (V5B)', () => {
     props.sync(board([['collect_glasses', 1]], 8));
     expect(shown()).toEqual(['glass_1_0', 'glass_1_1', 'glass_1_2']);
     props.dispose();
+  });
+});
+
+describe('the mark on a cabinet that waits for a ticket roll (V7)', () => {
+  it('floats over the front of its own cabinet until the roll is loaded', async () => {
+    const { scene, interactables, populated } = await buildArcade();
+    const slots = (populated as unknown as { machineSlots: MachineSlotTransform[] }).machineSlots;
+    const props = new JobProps(scene, interactables, slots);
+    const marks = slots.map((_, i) => scene.getObjectsByProperty('name', `ticket_roll_mark_${i}`).at(-1) as THREE.Mesh);
+    const shown = () => marks.flatMap((mark, i) => (mark.visible ? [i] : []));
+    let state = shift([['load_ticket_rolls', 4], ['load_ticket_rolls', 40]]);
+    expect(shown()).toEqual([]);
+    props.sync(state.jobs);
+    expect(shown()).toEqual([4, 40]);
+    slots.forEach(({ x, z, rotY }, i) => {
+      const { position } = marks[i];
+      expect(position.y).toBeGreaterThan(2);
+      expect((position.x - x) * Math.sin(rotY) + (position.z - z) * Math.cos(rotY)).toBeCloseTo(0.2);
+      expect(Math.hypot(position.x - x, position.z - z)).toBeCloseTo(0.2);
+    });
+    // It bobs like the repair wrench.
+    const heights = [0, 200, 400, 600].map((ms) => {
+      vi.spyOn(performance, 'now').mockReturnValueOnce(ms);
+      (marks[4].onBeforeRender as () => void)();
+      return marks[4].position.y;
+    });
+    expect(new Set(heights).size).toBe(4);
+    for (const y of heights) expect(Math.abs(y - 2.28)).toBeLessThanOrEqual(0.05 + 1e-9);
+    // The crosshair goes through it to the cabinet.
+    const hits: THREE.Intersection[] = [];
+    marks[4].raycast(new THREE.Raycaster(marks[4].position.clone(), new THREE.Vector3(0, -1, 0)), hits);
+    expect(hits).toEqual([]);
+
+    state = dispatch(state, { type: 'JOB_TAKE_ITEM', playerId: P, jobId: 'job_0' });
+    props.sync(state.jobs);
+    expect(shown()).toEqual([4, 40]);
+    state = dispatch(state, { type: 'JOB_DELIVER_ITEM', playerId: P, jobId: 'job_1' });
+    props.sync(state.jobs);
+    expect(shown()).toEqual([4]);
+
+    const freed = [vi.spyOn(marks[0].geometry, 'dispose'), vi.spyOn(marks[0].material as THREE.Material, 'dispose')];
+    props.dispose();
+    expect(marks.every((mark) => mark.parent === null)).toBe(true);
+    for (const spy of freed) expect(spy).toHaveBeenCalledOnce();
   });
 });
 

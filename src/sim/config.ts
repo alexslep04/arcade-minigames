@@ -36,6 +36,8 @@ export const JOB_REWARD_CENTS: Record<JobType, number> = {
   unclog_toilet: 300,
   restock_stockroom: 300,
   restore_power: 300,
+  restock_bar: 300,
+  load_ticket_rolls: 300,
 };
 /** For every finished board. */
 export const ALL_JOBS_BONUS_CENTS = 500;

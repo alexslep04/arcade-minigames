@@ -3317,8 +3317,8 @@ async function bootstrap(): Promise<void> {
     }
 
     // Job props and supplies, a full set of glasses for the bartender, and restocking a Fizz-O-Matic
-    // or the Prize Counter.
-    if (jobActions.interact(hitId)) return;
+    // or the Prize Counter, the bar or a cabinet that waits for a ticket roll.
+    if (jobActions.interact(hitId, isBusyCabinet(hitId))) return;
 
     const vendingMachine = parseVendingId(hitId);
     if (vendingMachine !== null) {
