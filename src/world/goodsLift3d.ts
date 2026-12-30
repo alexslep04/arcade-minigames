@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BoxBatch, unseenBox } from './boxBatch';
-import { FLOOR_IDS, floorGroup } from './floorView';
+import { floorGroup } from './floorView';
 import { FLOOR_Y, SLAB_BOTTOM_Y, type FloorId, type FloorRect } from './floors';
 import {
   LIFT_CAR,
@@ -151,6 +151,8 @@ function landingFrame(material: THREE.Material): THREE.Mesh {
 }
 const DIAL_Y = LIFT_DOOR.h + 0.2;
 
+const LIFT_FLOORS = [0, -1] as const;
+
 interface Landing {
   readonly group: THREE.Group;
   /** Hangs from the doorway's top. */
@@ -163,7 +165,7 @@ interface Landing {
 }
 
 export class GoodsLift3d {
-  private readonly landings: Readonly<Record<FloorId, Landing>>;
+  private readonly landings: Readonly<Record<0 | -1, Landing>>;
   private readonly buttons = new Map<LiftButtonId, THREE.Mesh>();
   private readonly shaft: THREE.Mesh;
   private readonly lamp: THREE.MeshBasicMaterial;
@@ -261,13 +263,13 @@ export class GoodsLift3d {
 
   /** The colliders of the two doors: whoever maps what never moves leaves them out, as he does the doors' leaves. */
   doorColliders(): readonly StaticBoxRecord['collider'][] {
-    return FLOOR_IDS.map((floor) => this.landings[floor].collider);
+    return LIFT_FLOORS.map((floor) => this.landings[floor].collider);
   }
 
   /** As the lift is now, its doors a wall or none. `inside`: the player is in the car, and sees the shaft go by. */
   show(lift: GoodsLift, inside: boolean, powerOut: boolean): void {
     let changed = false;
-    for (const floor of FLOOR_IDS) {
+    for (const floor of LIFT_FLOORS) {
       const landing = this.landings[floor];
       landing.leaf.scale.y = Math.max(ROLLED_UP, 1 - lift.openShare(floor));
       landing.pointer.rotation.z = POINTER_RAD * (1 - (2 * lift.height) / (FLOOR_Y[0] - FLOOR_Y[-1]));
@@ -292,7 +294,7 @@ export class GoodsLift3d {
   dispose(): void {
     // Out of the scene, so its sweep does not free them again.
     this.landings[0].group.add(this.shaft);
-    free([...FLOOR_IDS.map((floor) => this.landings[floor].group), ...this.placed]);
+    free([...LIFT_FLOORS.map((floor) => this.landings[floor].group), ...this.placed]);
   }
 }
 

@@ -89,7 +89,7 @@ describe('employee restroom (V4B)', () => {
         expect(s.x - s.hx, JSON.stringify(s)).toBeGreaterThanOrEqual(-17.14 - 1e-6);
       }
       const lights: THREE.PointLight[] = [];
-      scene.traverse(o => { if (o instanceof THREE.PointLight && isInEmployeeRestroom(placeOfFeet(o.position))) lights.push(o); });
+      scene.traverse(o => { if (o instanceof THREE.PointLight && isInEmployeeRestroom({ x: o.position.x, z: o.position.z })) lights.push(o); });
       expect(lights).toHaveLength(1);
       expect(lights[0].position.toArray()).toEqual([-14.5, 2.9, -30.77].map(v => expect.closeTo(v, 6)));
       expect([lights[0].color.getHex(), lights[0].intensity, lights[0].distance, lights[0].decay])
@@ -287,7 +287,7 @@ describe('employee restroom (V4B)', () => {
   it('guards open the bathroom door but never the stall; customers never come in', () => withArcade((arcade) => {
     const { interactables, world } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(129);
+    expect(guard).toHaveLength(145);
     // And on to the Break Room's door to the staff hallway (V7).
     expect(guard[56]).toEqual({ x: -15.3, z: -27.9, neighbors: [52, 57, guard.findIndex((n) => isBreakRoomShortCut(n))] });
     expect(guard[57]).toEqual({ x: -15.3, z: -30.0, neighbors: [56] });

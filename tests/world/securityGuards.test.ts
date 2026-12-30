@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
-import { placeOfEye, placeOfFeet } from '../../src/world/floors';
+import { CASINO_STAIRS, floorOf, placeOfEye, placeOfFeet, stairLine } from '../../src/world/floors';
 import { InteractableManager, type DoorInteractableId } from '../../src/world/interactables';
 import {
   BASEMENT_GUARD_ID,
@@ -58,6 +58,31 @@ async function setup() {
     undefined, undefined, () => 0);
   return { guards, world, caught, guard: guards.getAgents()[0] };
 }
+
+it('a public patrol can take the stairs to a table or walk beneath it to the food court', async () => {
+  const stair = CASINO_STAIRS[0];
+  const aisle = { x: 20.95, z: -12.5 };
+  const nodes = [
+    { x: 14.9, z: 0, neighbors: [1, 2] },
+    { ...aisle, neighbors: [0] },
+    ...[...stairLine(stair)].reverse().map((point, i) => ({
+      ...point, neighbors: [i === 0 ? 0 : i + 1, i + 3],
+    })),
+    { ...aisle, floor: 1 as const, neighbors: [5] },
+  ];
+  for (const draw of [0.25, 0.75]) {
+    const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, nodes,
+      new InteractableManager(), vi.fn(), undefined, undefined, () => draw);
+    const guard = guards.getAgents()[0];
+    let reached = false;
+    for (let i = 0; i < 400 && !reached; i++) {
+      guards.update(0.05, eye(500, 500), false);
+      reached = Math.hypot(guard.x - aisle.x, guard.z - aisle.z) < 0.2;
+    }
+    expect(reached).toBe(true);
+    expect(floorOf(guard)).toBe(draw < 0.5 ? 0 : 1);
+  }
+});
 
 it('V3C2: guards start out on the floor, never in a staff room or a restroom annex', async () => {
   // No geometry: every edge is walkable, so only the start rule picks the nodes.

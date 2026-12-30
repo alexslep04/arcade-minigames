@@ -4,7 +4,7 @@ import { reporterDestination, staffAreas } from '../../src/reporters';
 import { ESCORT_FLEE_DISTANCE_M, ESCORT_FOLLOW_DISTANCE_M } from '../../src/stealthFlow';
 import { AssetRegistry } from '../../src/world/assets';
 import {
-  STAIRS,
+  ALL_STAIRS,
   distanceOnFloor,
   eyeLevelAt,
   floorOf,
@@ -60,9 +60,10 @@ const assets = { instantiate: async () => new THREE.Group() } as unknown as Asse
 const onLine = (z: number, x = 1): XZ => placeOf({ x, z, floor: z < 4 ? 0 : z > 4 ? -1 : 0 });
 const eyeOf = (p: XZ) => new THREE.Vector3(p.x, eyeLevelAt(p), p.z);
 
-const stairs = STAIRS as StairSpec[];
-beforeEach(() => { stairs.push(STAIR); });
-afterEach(() => { stairs.length = 0; });
+const stairs = ALL_STAIRS;
+const original = [...stairs];
+beforeEach(() => { stairs.splice(0, stairs.length, STAIR); });
+afterEach(() => { stairs.splice(0, stairs.length, ...original); });
 
 describe('who meets whom about a stair', () => {
   it('on it, he meets those off its near end and not those over or under him', () => {

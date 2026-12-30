@@ -82,7 +82,7 @@ describe('floors', () => {
   });
 
   it('floorAtY changes halfway down', () => {
-    expect(FLOOR_Y).toEqual({ [-1]: -4, 0: 0 });
+    expect(FLOOR_Y).toEqual({ [-1]: -4, 0: 0, 1: 5 });
     expect([1, 0, -1.99, -2, -2.01, -4].map(floorAtY)).toEqual([0, 0, 0, 0, -1, -1]);
   });
 

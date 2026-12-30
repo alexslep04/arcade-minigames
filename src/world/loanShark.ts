@@ -1,5 +1,6 @@
 /** Frank the loan shark: a pinstripe suit and fedora in the casino's South-East corner. */
 import * as THREE from 'three';
+import { FLOOR_Y } from './floors';
 import { buildHumanoid, createPinstripeSuitTexture } from './assets';
 import type { InteractableManager } from './interactables';
 import { COUCH_POSE } from './npcs';
@@ -90,14 +91,14 @@ function buildSideTable(): THREE.Group {
 
 /** Builds Frank, his armchair and his side table. The scene owns and disposes their resources. */
 export function addFrankCorner(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   physics: Pick<PhysicsWorld, 'addStaticBox'>,
   interactables: InteractableManager,
 ): THREE.Group {
   const { group: armchair, parts } = buildSofa(FRANK_ARMCHAIR.size, FRANK_ARMCHAIR.size, FRANK_ARMCHAIR,
     standard(0x4a1520, 0.6, 0.05), standard(0x6b2230, 0.7, 0.05), 1);
   armchair.name = 'frank_armchair';
-  armchair.position.set(FRANK_ARMCHAIR.x, 0, FRANK_ARMCHAIR.z);
+  armchair.position.set(FRANK_ARMCHAIR.x, FLOOR_Y[1], FRANK_ARMCHAIR.z);
   armchair.rotation.y = FRANK_SEAT.yaw;
   scene.add(armchair);
   addFittedColliders(physics, parts);
@@ -106,13 +107,13 @@ export function addFrankCorner(
   const { x, z, radius, height } = FRANK_SIDE_TABLE;
   const sideTable = buildSideTable();
   sideTable.name = 'frank_side_table';
-  sideTable.position.set(x, 0, z);
+  sideTable.position.set(x, FLOOR_Y[1], z);
   scene.add(sideTable);
-  physics.addStaticBox(x, height / 2, z, radius, height / 2, radius);
+  physics.addStaticBox(x, FLOOR_Y[1] + height / 2, z, radius, height / 2, radius);
   interactables.registerOccluder(sideTable);
 
   const frank = buildFrank();
-  frank.position.set(FRANK_SEAT.x, frank.position.y, FRANK_SEAT.z);
+  frank.position.set(FRANK_SEAT.x, FLOOR_Y[1] + frank.position.y, FRANK_SEAT.z);
   frank.rotation.y = FRANK_SEAT.yaw;
   scene.add(frank);
   // Chest and head: from the waist down he is inside the armchair's colliders.

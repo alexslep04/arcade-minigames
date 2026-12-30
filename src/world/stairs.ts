@@ -38,6 +38,10 @@ export function buildStairs(
   spec: StairSpec, root: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
 ): BuiltStairs {
   const { well, flights } = spec;
+  if (spec.top.floor === 1) {
+    buildCasinoStair(spec, root, physics, interactables);
+    return { doors: [] };
+  }
   if (!well) throw new Error(`The stair ${spec.id} has no walls`);
   const group = new THREE.Group();
   group.name = spec.id;
@@ -103,6 +107,52 @@ export function buildStairs(
 
   declareStairLights(root, spec, lights);
   return { doors: well.doors.map((door) => buildFramedDoor(door, floorGroup(root, door.floor ?? 0), physics, interactables)) };
+}
+
+function buildCasinoStair(
+  spec: StairSpec, root: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
+): void {
+  const flight = spec.flights[0];
+  const side = Math.sign(spec.top.z);
+  const group = new THREE.Group();
+  group.name = spec.id;
+  stairsGroup(root).add(group);
+  const stair = new BoxBatch(), trim = new BoxBatch();
+  const occlude = (r: FloorRect, from: number, to: number) => {
+    const mesh = unseenBox(r, from, to);
+    group.add(mesh);
+    interactables.registerOccluder(mesh);
+  };
+  addSteps(flight, stair, trim, occlude);
+  const landing = { minX: flight.minX, maxX: 17, minZ: side < 0 ? -13.7 : 11.5, maxZ: side < 0 ? -11.5 : 13.7 };
+  stair.add(landing, 4.8, 5);
+  occlude(landing, 4.5, 5 - HIDDEN_BELOW_M);
+  // The ramp supplies ground. Keep its sides solid even at jump height.
+  for (const edge of [-1, 1] as const) {
+    trim.addGeometry(handrail(flight, edge));
+    const x = edge < 0 ? flight.minX - 0.05 : flight.maxX + 0.05;
+    physics.addStaticBox(x, 4, side * 7.25, 0.05, 4, 4.25);
+    const wall = { minX: x - 0.05, maxX: x + 0.05, minZ: side < 0 ? -11.5 : 3, maxZ: side < 0 ? -3 : 11.5 };
+    stair.add(wall, 0, 7.5);
+    occlude(wall, 0, 7.5);
+  }
+  const rail = (x: number, z: number, w: number, d: number) => {
+    physics.addStaticBox(x, 6.5, z, w / 2, 1.5, d / 2);
+    const r = { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 };
+    stair.add(r, 5, 6);
+    trim.add(r, 6, 6.08);
+    occlude(r, 5, 6.08);
+  };
+  rail(13.85, side * 12.6, 0.1, 2.2);
+  rail(15.45, side * 13.7, 3.1, 0.1);
+  rail(16.45, side * 11.5, 1.1, 0.1);
+  group.add(stair.build(new THREE.MeshStandardMaterial({ color: 0x661c36 })),
+    trim.build(new THREE.MeshBasicMaterial({ color: 0xffbf60 })));
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.48),
+    new THREE.MeshBasicMaterial({ map: createSignTexture('CASINO') }));
+  sign.position.set(14.9, 2.95, side * 3);
+  sign.rotation.y = side > 0 ? Math.PI : 0;
+  group.add(sign);
 }
 
 /** Steps of even height whose treads lie on the slope people walk on, at their middles. */

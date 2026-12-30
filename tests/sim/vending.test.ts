@@ -41,6 +41,31 @@ const rollFor = (soda: SodaId): Rng => () => (SODA_IDS.indexOf(soda) + 0.5) / SO
 const tick = (state: GameState, deltaSeconds: number) =>
   dispatch(state, { type: 'TICK_TIMER', deltaSeconds }, () => 0.5);
 
+describe('Deluxe sales', () => {
+  const choose = (state: GameState, soda: SodaId) =>
+    dispatch(state, { type: 'VEND_BUY', playerId, machine: 'deluxe', soda }, () => { throw Error('random draw'); });
+
+  it('sells the selected effect for exactly $1, replacing any active soda without drawing a random one', () => {
+    for (const soda of SODA_IDS) {
+      const before = buy(shift({ cashCents: 150 }));
+      const after = choose(before, soda);
+      expect(me(after).cashCents).toBe(0);
+      expect(me(after).shiftStats.cashSpentCents).toBe(150);
+      expect(me(after).barBuffs.vending).toEqual({ soda, endsAtSeconds: 540 });
+      expect(activeSoda(me(after), 541)).toBe(soda);
+      expect(activeSoda(me(after), 539)).toBe(soda === 'lucky_lime' ? soda : null);
+    }
+  });
+
+  it('refuses bad selections, short funds, closed shifts and power cuts', () => {
+    const base = shift();
+    expect(choose(base, 'bogus' as SodaId)).toBe(base);
+    for (const state of [shift({ cashCents: 99 }), createInitialState(), { ...base, power: { ...base.power, outage: true } }]) {
+      expect(choose(state, 'fizz_rush')).toBe(state);
+    }
+  });
+});
+
 describe('Fizz-O-Matic sales', () => {
   it('a sale costs 50¢ and draws exactly one value', () => {
     let calls = 0;

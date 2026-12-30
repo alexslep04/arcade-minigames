@@ -8,7 +8,7 @@ vi.mock('../../src/world/doorWalk', async (original) => {
 });
 
 /** Behind Frank, upstairs for the basement's own too: only the long search finds the way out. */
-const POCKETS = [{ x: 28.5, z: 15.3, floor: 0 }, { x: 28.2, z: 15.6, floor: 0 }];
+const POCKETS = [{ x: 28.5, z: 15.3, floor: 1 }, { x: 28.2, z: 15.6, floor: 1 }];
 
 describe('several guards where no node is in reach (V4E)', () => {
   const longSearch = vi.mocked(doorWalk.feelOutFar);

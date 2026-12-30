@@ -95,7 +95,7 @@ describe('the electrical room (V4F)', () => {
     expect(CAMERA).toEqual({ id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: CEILING });
     const top = (i: number) => new THREE.Box3().setFromObject(arcade.scene.getObjectByName(`security_camera_${i}`)!).max.y;
     expect(top(8)).toBeCloseTo(CEILING, 6);
-    for (let i = 0; i < 8; i++) expect(top(i), `camera ${i}`).toBeCloseTo(5, 6);
+    for (let i = 0; i < 8; i++) expect(top(i), `camera ${i}`).toBeCloseTo(i >= 6 ? 10 : 5, 6);
 
     const { securityCameras } = arcade.populated;
     const atPanel = eyeAt(ELECTRICAL_MAIN_PANEL.stand);

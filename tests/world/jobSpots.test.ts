@@ -46,24 +46,16 @@ describe('job spot candidate lists', () => {
     const areas = TRASH_BINS.map(({ area }) => area);
     expect(areas.every((area) => area?.trim())).toBe(true);
     expect(new Set(areas).size).toBe(TRASH_BINS.length);
-    expect(areas).toEqual(['lobby', 'West Wing', 'east hall', 'west hall', 'near the bar', 'casino']);
+    expect(areas).toEqual(['lobby', 'West Wing', 'east hall', 'west hall', 'near the bar', 'food court']);
   });
 
   it('pins the bins, vending machines and soap dispensers', () => {
     expect(TRASH_BINS.map(({ x, z }) => [x, z])).toEqual(
       [[-4.2, -21.8], [-29.8, -14.8], [12.2, -11.5], [-14.2, 3.2], [-14.2, 14.8], [18.2, -11.5]]);
-    expect(VENDING_MACHINES.map((m) => [m.id, m.x, m.z, m.area, m.stand.x])).toEqual([
-      ['vending_0', -30.2, -18.2, 'west', -29.2],
-      ['vending_1', -30.2, -16.6, 'west', -29.2],
-      ['vending_2', -30.2, -3.6, 'west', -29.2],
-      ['vending_3', -30.2, -2.0, 'west', -29.2],
-      ['vending_4', 12.1, 16.0, 'snack', 11.1],
-      ['vending_5', 12.1, 17.8, 'snack', 11.1],
-    ]);
-    for (const { z, rotY, area, stand } of VENDING_MACHINES) {
-      expect(stand.z).toBe(z);
-      expect(rotY).toBe(area === 'west' ? Math.PI / 2 : -Math.PI / 2);
-    }
+    expect(VENDING_MACHINES.map(m => m.x)).toEqual([19, 20.5, 22, 25, 26.5, 28]);
+    VENDING_MACHINES.forEach(({ id, x, z, rotY, area, stand }, i) => {
+      expect([id, z, rotY, area, stand]).toEqual([`vending_${i}`, 16.25, Math.PI, 'food court', { x, z: 15.25 }]);
+    });
     expect(SOAP_DISPENSERS.map(({ x, y, z, restroom }) => [x, y, z, restroom])).toEqual([
       [-31.5, 0.95, -7.88, 'west'], [-31.5, 0.95, -6.88, 'west'], [-31.5, 0.95, -5.88, 'west'],
       [1.62, 0.95, 23.5, 'south'], [2.62, 0.95, 23.5, 'south'], [3.62, 0.95, 23.5, 'south'],

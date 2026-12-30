@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { floorOf, placeOf, stairAt } from '../../src/world/floors';
+import { workerRouteFilter } from '../../src/world/workers';
+import { floorOf, placeOf } from '../../src/world/floors';
 import type { XZ } from '../../src/world/crowd';
 import { doorSpec, mayOpen } from '../../src/world/doorRegistry';
 import type { DoorInteractableId } from '../../src/world/interactables';
@@ -105,9 +106,9 @@ it('routes between a worker\'s places in the real arcade stay walkable and cheap
     let checks = 0;
     // As his own planner has it, no leg between two places upstairs goes by the basement (V7), and none is looked at.
     // To and from the drinks fridge down there he has to.
-    let stairs = false;
+    let allowed: (p: XZ) => boolean;
     const canWalk = (a: XZ, b: XZ) => {
-      if (!stairs && [a, b].some((p) => floorOf(p) === -1 || stairAt(p))) return false;
+      if (!allowed(a) || !allowed(b)) return false;
       checks++;
       return interactables.canWalk(a, b, opens);
     };
@@ -123,7 +124,8 @@ it('routes between a worker\'s places in the real arcade stay walkable and cheap
     for (const from of places) {
       for (const to of places) {
         checks = 0;
-        stairs = floorOf(from) !== floorOf(to);
+        allowed = workerRouteFilter(from, to);
+        const stairs = floorOf(from) !== floorOf(to);
         const route = planRoute(graph, from, to, canWalk);
         if (stairs) mostByStairs = Math.max(mostByStairs, checks);
         else {

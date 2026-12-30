@@ -12,6 +12,9 @@ import {
   LOCAL_PLAYER_ID,
   MACHINES,
   ROULETTE_CONFIG,
+  DELUXE_PRICE_CENTS,
+  SODA_BUFF_SECONDS,
+  SODAS,
   VENDING_PRICE_CENTS,
   STOCKROOM_BOXES_PER_JOB,
   STOCKROOM_TICKETS,
@@ -43,7 +46,7 @@ import { jammedClawPrompt } from '../stealthFlow';
 import { SOAP_DISPENSERS, TOILET_SPOTS, TRASH_BINS, type VendingId } from './jobSpots';
 import { isJukeboxId, type JukeboxId } from './jukeboxes';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
-import { parseVendingId } from './vendingMachines';
+import { deluxeChoice, parseVendingId, type DeluxeId } from './vendingMachines';
 import type { LiftButtonId } from './goodsLift';
 import type { VentId } from './vent';
 import type {
@@ -173,6 +176,7 @@ export type InteractableId =
   | 'bottle_shelf'
   | 'ticket_roll_shelf'
   | 'garbage_disposal'
+  | DeluxeId
   | VendingId
   | JukeboxId
   | WingPropId
@@ -607,6 +611,7 @@ export function darkMachinePrompt(state: GameState, playerId: string, id: Intera
   if (isClawMachineId(id)) {
     return isJammedClaw(state, Number(id.slice('claw_machine_'.length))) ? null : 'Prize Claw — OUT OF ORDER';
   }
+  if (id === 'deluxe' || deluxeChoice(id)) return 'Fizz-O-Matic Deluxe — Power out';
   const vending = parseVendingId(id);
   if (vending !== null) return takesCrate(state, playerId, vending) ? null : 'Fizz-O-Matic — Power out';
   if (isSlotInteractableId(id)) return 'Slots (Lucky Lounge) — Power out';
@@ -1085,6 +1090,20 @@ export class InteractableManager {
       return reason
         ? { id, prompt: `[E] Pick up glass (Job) — ${reason}`, actionable: false }
         : { id, prompt: '[E] Pick up glass (Job)', actionable: true };
+    }
+
+    const soda = deluxeChoice(id);
+    if (id === 'deluxe' || soda) {
+      const label = 'Fizz-O-Matic Deluxe';
+      if (state.phase !== 'shift') return { id, prompt: `${label} — Opens when your shift starts`, actionable: false };
+      const price = formatDollars(DELUXE_PRICE_CENTS);
+      if ((state.players[playerId]?.cashCents ?? 0) < DELUXE_PRICE_CENTS) {
+        return { id, prompt: `${label} — ${price} (Not enough cash)`, actionable: false };
+      }
+      if (!soda) return { id, prompt: `${label} — Aim at a drink (${price})`, actionable: false };
+      const { name, effect } = SODAS[soda];
+      const duration = soda === 'lucky_lime' ? '' : ` for ${SODA_BUFF_SECONDS} s`;
+      return { id, prompt: `[E] ${name} (${price}) — ${effect}${duration}`, actionable: true };
     }
 
     const machine = parseVendingId(id);

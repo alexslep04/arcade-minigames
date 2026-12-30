@@ -302,14 +302,14 @@ describe('the casino restroom (V4E)', () => {
       [31.4, -9.6, [62, 64]], [31.4, -11.5, [60, 61, 63, 65]], [31.4, -13.4, [60, 62, 66]],
       [34.9, -9.6, [61], CASINO_STALLS[0]], [34.9, -11.5, [62], CASINO_STALLS[1]], [34.9, -13.4, [63], CASINO_STALLS[2]],
     ];
-    expect(customer).toHaveLength(59 + table.length);
+    expect(customer).toHaveLength(59 + table.length + 16);
     table.forEach(([x, z, neighbors, stallId], i) => {
       const node = customer[59 + i];
       expect(near(node, { x, z }), `customer ${59 + i}`).toBeLessThan(1e-6);
       expect([...node.neighbors].sort((a, b) => a - b), `customer ${59 + i}`).toEqual(neighbors);
       expect([node.zone, node.stallId]).toEqual(['casino_restroom', stallId]);
     });
-    expect(guard).toHaveLength(129);
+    expect(guard).toHaveLength(145);
     expect(guard.slice(49, 58).map(({ x, z }) => [x, z])).toEqual([
       [-7.2, -21.2], [-7.2, -24.6], [-12.65, -21.2], [-12.65, -24.6],
       [11.4, -17.5], [14.4, -17.5], [15.3, -20], [-15.3, -27.9], [-15.3, -30.0],
@@ -328,7 +328,7 @@ describe('the casino restroom (V4E)', () => {
       }
     }
     swing(true);
-    for (let i = 59; i < customer.length; i++) {
+    for (let i = 59; i < 67; i++) {
       for (const j of customer[i].neighbors) {
         expect(customer[j].neighbors, `${j} <-> ${i}`).toContain(i);
         expect(interactables.canWalk(customer[i], customer[j]), `customer ${i} -> ${j}`).toBe(true);
@@ -390,6 +390,7 @@ describe('the casino restroom (V4E)', () => {
     const rng = () => 0;
     const customer = (at: Point) => {
       const one = createCustomerNpcState('npc-wc', at.x, at.z);
+      one.floor = at.x >= CASINO_AREA.minX ? 1 : 0;
       one.activity = 'lounging';
       return one;
     };
@@ -397,7 +398,7 @@ describe('the casino restroom (V4E)', () => {
     // At a slot machine when the need comes.
     const npc = customer({ x: 27.3, z: -8.6 });
     const step = () => {
-      const from = { x: npc.x, z: npc.z };
+      const from = { x: npc.x, z: npc.z, floor: npc.floor };
       stepNpcAgent(npc, 0.05, nodes, [], null, undefined, rng, ctx);
       world.updateOuterDoorTraffic([npc], FAR, [], 0.05);
       world.update(0.05, state);
@@ -415,7 +416,7 @@ describe('the casino restroom (V4E)', () => {
     expect(runUntil(() => {
       if (near(npc, DOORWAY) < 0.3) doorHeld = world.isDoorOpen('casino_restroom_door');
       return npc.activity === 'using_stall';
-    }, 15)).toBe(true);
+    }, 60)).toBe(true);
     expect(doorHeld).toBe(true);
     expect(near(npc, world.getStallInteriorPoint('casino_stall_door_0'))).toBeLessThan(1e-6);
     expect(Math.sin(npc.yaw)).toBeCloseTo(-1, 6); // facing the stall door, west of him
@@ -486,13 +487,14 @@ describe('the casino restroom (V4E)', () => {
     expect(RESTROOM_AREAS[2]).toEqual({ minX, maxX, minZ, maxZ });
     expect(pocketAreaAt(31.4, -12)).toBe('restroom');
     expect(pocketAreaAt(34.9, -9.6)).toBe('restroom');
-    expect(pocketAreaAt(28, -12)).toBe('casino');
+    expect(pocketAreaAt(28, -12)).toBe('arcade');
+    expect(pocketAreaAt(28, -12, 1)).toBe('casino');
     expect(areaAt({ x: 31.4, z: -12 })).toMatchObject(
       { id: 'casino_restroom', kind: 'restroom', customers: true, workers: true, guardFollow: true });
   });
 
   it('no camera sees into the casino restroom', async () => {
-    const spots = createCustomerNavigationGraph().slice(60);
+    const spots = createCustomerNavigationGraph().slice(60, 67);
     expect(spots).toHaveLength(7);
     for (const open of [false, true]) {
       swing(open);
@@ -571,10 +573,11 @@ describe('the casino restroom (V4E)', () => {
       const ctx = restroomContext();
       for (const other of CASINO_STALLS) if (other !== id) ctx.occupancy.reserve(other, 'other');
       const npc = createCustomerNpcState('npc-south', nodes[34].x, nodes[34].z);
+      npc.floor = 1;
       npc.activity = 'lounging';
       const runUntil = (done: () => boolean, seconds: number) => {
         for (let t = 0; t < seconds; t += 0.05) {
-          const from = { x: npc.x, z: npc.z };
+          const from = { x: npc.x, z: npc.z, floor: npc.floor };
           stepNpcAgent(npc, 0.05, nodes, [], null, undefined, () => 0, ctx);
           world.updateOuterDoorTraffic([npc], FAR, [], 0.05);
           world.update(0.05, state);
@@ -583,7 +586,7 @@ describe('the casino restroom (V4E)', () => {
         }
         return false;
       };
-      expect(runUntil(() => npc.activity === 'using_stall', 40), id).toBe(true);
+      expect(runUntil(() => npc.activity === 'using_stall', 75), id).toBe(true);
       expect(npc.targetStallId).toBe(id);
       expect(near(npc, world.getStallInteriorPoint(id)), id).toBeLessThan(1e-6);
       expect(runUntil(() => npc.activity !== 'using_stall' && npc.x < 28, 20), `${id}, out again`).toBe(true);
@@ -600,10 +603,11 @@ describe('the casino restroom (V4E)', () => {
     expect(from.length).toBeGreaterThan(40);
     for (const { x, z } of from) {
       const npc = createCustomerNpcState('npc-start', x, z);
+      npc.floor = 1;
       npc.activity = 'lounging';
       stepNpcAgent(npc, 0.001, nodes, [], null, undefined, () => 0, restroomContext());
       expect(npc.targetStallId, `${x}, ${z}`).toBe('casino_stall_door_0');
-      const way = [{ x, z }, { x: npc.targetX, z: npc.targetZ }];
+      const way = [{ x, z, floor: npc.floor }, { x: npc.targetX, z: npc.targetZ, floor: npc.floor }];
       expect(interactables.canWalk(way[0], way[1]), `${x}, ${z} -> ${npc.targetX}, ${npc.targetZ}`).toBe(true);
     }
     swing(false);

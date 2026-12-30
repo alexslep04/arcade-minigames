@@ -3,7 +3,7 @@ import { DEED_PERK_TEXT, DEED_PERKS } from '../sim/arcadeDeed';
 import {
   ALL_JOBS_BONUS_CENTS, CLAW_MACHINE_TICKET_COST, DAILY_CHALLENGE_REWARD_TICKETS, DEED_PAYMENT_CENTS, DEED_PAYMENTS,
   JOB_REWARD_CENTS, JOBS_PER_SHIFT, LOAN_SHARK_CONFIG, MACHINES, SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE,
-  SHIFT_DURATION_SECONDS, TICKET_CARRYOVER_RATE, WALLET_RETURN_TICKETS,
+  DELUXE_PRICE_CENTS, VENDING_PRICE_CENTS, SHIFT_DURATION_SECONDS, TICKET_CARRYOVER_RATE, WALLET_RETURN_TICKETS,
 } from '../sim/config';
 import { CONTRABAND_TOOLS } from '../sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_IDS, TOOL_LABELS } from '../sim/equipment';
@@ -91,8 +91,9 @@ function jobsAndTools(state: GameState): string[] {
 function gamesAndTickets(): string[] {
   return [
     `Press [E] at a game to play. It usually costs ${dollars(MACHINES.snake.baseCostCents)}. Better scores pay more tickets.`,
-    'If you leave a running game, you get no tickets and no money back.',
-    `When you clock in, the Manager names a Daily Challenge. Do it for ${DAILY_CHALLENGE_REWARD_TICKETS} extra tickets.`,
+    'If you leave early, you get no tickets or refund.',
+    `Beat the Manager's Daily Challenge for ${DAILY_CHALLENGE_REWARD_TICKETS} extra tickets.`,
+    `In the food court, a random soda costs ${dollars(VENDING_PRICE_CENTS)}. Aim at a Deluxe button and press [E] to choose for ${dollars(DELUXE_PRICE_CENTS)}.`,
     'See something sparkle? Hold [E] to search it, for cash, tickets or a lost wallet.',
     `Hand wallets in at the Lost & Found, beside the Manager, for ${WALLET_RETURN_TICKETS} tickets each.`,
   ];
@@ -101,7 +102,7 @@ function gamesAndTickets(): string[] {
 function casino(): string[] {
   const { loanPresetsCents, initialDebtMultiplier, overdueInterestRate, garnishCashRate } = LOAN_SHARK_CONFIG;
   return [
-    'The casino is the Grand Lucky Lounge, off the arcade hall. It takes cash and pays cash, never tickets. You can lose every bet.',
+    'The casino is the Grand Lucky Lounge, upstairs above the food court. It takes cash and pays cash, never tickets. You can lose every bet.',
     `Frank, in the dark red armchair there, lends ${either(loanPresetsCents.map(dollars))}. ` +
       `You owe ${initialDebtMultiplier} times that.`,
     'Pay him back, from cash you carry, by the end of your next shift.',

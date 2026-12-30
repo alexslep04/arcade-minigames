@@ -105,11 +105,9 @@ export function nearestGuardDistance(from: XZ, guards: readonly XZ[]): number | 
 }
 
 /**
- * Where a reporter at `from` walks, never to another floor: the nearest guard outside the staff
- * areas (customers never go in; nor do they take the stairs, so a guard on one counts as at its
- * end on their floor), else the lobby in front of the door the nearest guard is behind.
- * With every guard on another floor, in front of a door one of them is behind. Null if there is
- * no such place.
+ * Reporters prefer guards on their own floor, meeting guards on stairs at a landing.
+ * If nobody is there they can use the public casino stairs. For a guard in a staff
+ * area they wait outside the door.
  */
 export function reporterDestination(
   from: XZ, guards: readonly XZ[], areas: readonly StaffArea[] = STAFF_AREAS,
@@ -122,8 +120,11 @@ export function reporterDestination(
     const wait = waitPointFor(nearest, areas);
     return placeOf(wait && sameFloor(wait, from) ? wait : nearest);
   }
+  // Customers can take the public stairs in either direction, but not enter the basement.
+  const otherFloor = guards.find((guard) => floorOf(guard) >= 0 && !staffAreaAt(guard, areas));
+  if (otherFloor && floorOf(from) >= 0) return placeOf(otherFloor);
   const wait = guards.map((guard) => waitPointFor(guard, areas))
-    .find((point) => point !== null && sameFloor(point, from));
+    .find((point) => point !== null && (sameFloor(point, from) || (floorOf(point) === 0 && floorOf(from) === 1)));
   return wait ? placeOf(wait) : null;
 }
 

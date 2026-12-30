@@ -331,7 +331,7 @@ describe('the staff wing (V4E)', () => {
   it('guard nodes 63–69 are where the table says and every edge is walkable', () => {
     const { interactables } = arcade;
     const guard = createGuardNavigationGraph();
-    expect(guard).toHaveLength(129);
+    expect(guard).toHaveLength(145);
     expect(guard[16]).toMatchObject({ x: -17.5, z: -19.5 });
     expect(guard[16].neighbors).toContain(63);
     expect(guard[25].neighbors).toContain(69);

@@ -133,6 +133,9 @@ describe('the pages of the guidebook (V6)', () => {
     expect(text(JOBS)).toContain(`${config.JOBS_PER_SHIFT} jobs`);
     expect(text(JOBS)).toContain(dollars(config.ALL_JOBS_BONUS_CENTS));
     expect(text(GAMES)).toContain(dollars(config.MACHINES.snake.baseCostCents));
+    expect(text(GAMES)).toContain(dollars(config.VENDING_PRICE_CENTS));
+    expect(text(GAMES)).toContain(dollars(config.DELUXE_PRICE_CENTS));
+    expect(text(CASINO)).toMatch(/upstairs above the food court/);
     expect(text(GAMES)).toContain(`${config.DAILY_CHALLENGE_REWARD_TICKETS} extra tickets`);
     expect(text(GAMES)).toContain(`${config.WALLET_RETURN_TICKETS} tickets`);
     for (const cents of config.LOAN_SHARK_CONFIG.loanPresetsCents) expect(text(CASINO)).toContain(dollars(cents));

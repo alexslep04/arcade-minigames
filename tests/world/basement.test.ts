@@ -179,7 +179,7 @@ describe('the basement (V7)', () => {
     const { interactables } = arcade;
     const customer = createCustomerNavigationGraph();
     const theirs = (id: DoorInteractableId) => mayOpen('customer', doorSpec(id)!.access);
-    expect(customer.every((n) => floorOf(n) === 0 && !stairAt(n) && distanceOnFloor(n, top) > 1)).toBe(true);
+    expect(customer.every((n) => floorOf(n) !== -1 && stairAt(n)?.bottom.floor !== -1 && distanceOnFloor(n, top) > 1)).toBe(true);
     for (const spec of ['storage_hall', 'service_corridor'].map((id) => areaSpec(id as 'storage_hall'))) {
       expect([spec.kind, spec.customers, spec.workers, spec.guardFollow]).toEqual(['staff_room', false, true, true]);
       expect(spec.waitPoint).toEqual(top);

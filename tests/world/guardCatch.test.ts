@@ -109,10 +109,10 @@ describe('furniture is no safe place from guards (V4E)', () => {
 
   it('as near as he can get he may see no node, and still he stays there and catches', () => {
     // Pockets among the casino's tables.
-    for (const spot of [{ x: 23, z: -9.4 }, { x: 17.6, z: -5.2 }]) {
+    for (const spot of [{ x: 23, z: -9.4, floor: 1 as const }, { x: 17.6, z: -5.2, floor: 1 as const }]) {
       arcade.guards.clearPursuit();
       arcade.caught.mockClear();
-      const from = { x: 20.95, z: spot.z < -9 ? -12.5 : 0 };
+      const from = { x: 20.95, z: spot.z < -9 ? -12.5 : 0, floor: 1 as const };
       expect(chase(from, () => at(spot), 8), `${spot.x}, ${spot.z}`).toBeLessThan(5);
     }
   });
@@ -121,14 +121,14 @@ describe('furniture is no safe place from guards (V4E)', () => {
     const lounge = { x: -23, z: 6 };
     const bar = { x: -23, z: 12 };
     const places: [string, Point, Point, number][] = [
-      ['behind Frank', { x: 26, z: 11.5 }, { x: 25.9, z: 16.3 }, 0],
+      ['behind Frank', { x: 26, z: 11.5, floor: 1 as const }, { x: 25.9, z: 16.3, floor: 1 as const }, 0],
       ['behind the Token Tap bar', bar, { x: -30.4, z: 12.2 }, 0],
       ['on the Token Tap bar', bar, { x: -29.2, z: 14.6 }, 1.1],
       ['on a lounge seat', lounge, { x: -28, z: 5.6 }, 0.52],
       ['behind the lounge seats', lounge, { x: -30.4, z: 5.6 }, 0],
       ['behind the counter', { x: -11, z: -19.5 }, { x: -8.8, z: -13.7 }, 0],
-      ['casino pocket, North', { x: 20.95, z: -12.5 }, { x: 23, z: -16.4 }, 0],
-      ['casino pocket, middle', { x: 20.95, z: 0 }, { x: 23, z: -4.2 }, 0],
+      ['casino pocket, North', { x: 20.95, z: -12.5, floor: 1 as const }, { x: 23, z: -16.4, floor: 1 as const }, 0],
+      ['casino pocket, middle', { x: 20.95, z: 0, floor: 1 as const }, { x: 23, z: -4.2, floor: 1 as const }, 0],
     ];
     const bad: string[] = [];
     for (const [name, from, spot, feet] of places) {
@@ -142,13 +142,13 @@ describe('furniture is no safe place from guards (V4E)', () => {
 
   it('in the dark, a player seen from within 6 m is caught wherever they stand', () => {
     const places: [string, Point, Point, number][] = [
-      ['behind Frank', { x: 26, z: 11.5 }, { x: 25.9, z: 16.3 }, 0],
+      ['behind Frank', { x: 26, z: 11.5, floor: 1 as const }, { x: 25.9, z: 16.3, floor: 1 as const }, 0],
       ['behind the Token Tap bar', { x: -26, z: 12 }, { x: -30.4, z: 12.2 }, 0],
       ['on the Token Tap bar', { x: -25, z: 12 }, { x: -29.2, z: 14.6 }, 1.1],
       ['on a lounge seat', { x: -23, z: 6 }, { x: -28, z: 5.6 }, 0.52],
       ['behind the lounge seats', { x: -25, z: 6 }, { x: -30.4, z: 5.6 }, 0],
-      ['casino pocket, North', { x: 20.95, z: -12.5 }, { x: 23, z: -16.4 }, 0],
-      ['casino pocket, middle', { x: 20.95, z: 0 }, { x: 23, z: -4.2 }, 0],
+      ['casino pocket, North', { x: 20.95, z: -12.5, floor: 1 as const }, { x: 23, z: -16.4, floor: 1 as const }, 0],
+      ['casino pocket, middle', { x: 20.95, z: 0, floor: 1 as const }, { x: 23, z: -4.2, floor: 1 as const }, 0],
       ['on the office desk', { x: -22.9, z: -28.5 }, { x: OFFICE_DESK.x, z: OFFICE_DESK.z }, OFFICE_DESK.h],
       // No node within 6 m sees these: he has to go in from one farther off.
       ['behind the counter', { x: -8, z: -19.5 }, { x: -7.9, z: -14.3 }, 0],
@@ -175,8 +175,8 @@ describe('furniture is no safe place from guards (V4E)', () => {
   });
 
   it('finds the way round to a player behind Frank', () => {
-    const spot = { x: 25.9, z: 16.5 };
-    expect(chase({ x: 26, z: 11.5 }, () => at(spot), 6)).toBeLessThan(4);
+    const spot = { x: 25.9, z: 16.5, floor: 1 as const };
+    expect(chase({ x: 26, z: 11.5, floor: 1 as const }, () => at(spot), 6)).toBeLessThan(4);
     expect(gap(arcade.guard, spot)).toBeLessThanOrEqual(1.3);
   });
 
@@ -185,8 +185,8 @@ describe('furniture is no safe place from guards (V4E)', () => {
       [{ x: -11, z: 18 }, { x: -13.92, z: 16.61 }], // beside a pillar
       [{ x: -1, z: 18 }, { x: 11.92, z: 14.56 }],
       [{ x: 9.5, z: 0 }, { x: 11.98, z: -12.42 }], // not by a clear line from the West restroom, 44 m off
-      [{ x: 26, z: 11.5 }, { x: 17.58, z: 13.88 }], // behind a casino cabinet
-      [{ x: 20.95, z: 0 }, { x: 17.58, z: -3.51 }],
+      [{ x: 26, z: 11.5, floor: 1 as const }, { x: 17.58, z: 13.88, floor: 1 as const }], // behind a casino cabinet
+      [{ x: 20.95, z: 0, floor: 1 as const }, { x: 17.58, z: -3.51, floor: 1 as const }],
       [{ x: -23, z: 12 }, { x: -28.45, z: 22.6 }], // against the South wall
     ];
     const bad: string[] = [];
@@ -249,9 +249,9 @@ describe('furniture is no safe place from guards (V4E)', () => {
     for (const [x, z] of [[22.7, 16.3], [22.1, -7.95], [7.2, 4.95], [4.5, -6], [3.4, 15.15], [4.58, -5.9],
       [-17.05, 20.6], [17.75, -5.3], [-30.6, -5.4], [28.5, 15.3], [28.2, 15.6]]) {
       guards.clearPursuit();
-      Object.assign(guard, { x, z });
-      // The one before the South stairs' door (V7) is in view of the aisle between two cabinets.
-      expect(nodes.some((node) => interactables.canWalk(guard, node)), `${x}, ${z}`).toBe(x === 3.4 && z === 15.15);
+      Object.assign(guard, { x, z, floor: x >= 17 ? 1 : 0 });
+      // The South stair door is in sight of one aisle and two table gaps see the casino stairs. The West vending machines moved.
+      expect(nodes.some((node) => interactables.canWalk(guard, node)), `${x}, ${z}`).toBe((x === 3.4 && z === 15.15) || x === 22.7 || x === 22.1 || x === -30.6);
       if (alarm) guards.raiseAlarm({ x: -1, z: 0 });
       let out = false;
       for (let i = 0; i < 12 / DT && !out; i++) {
@@ -265,8 +265,8 @@ describe('furniture is no safe place from guards (V4E)', () => {
 
   it('after closing in on a player he goes back the way he came', () => {
     const { guard, guards, nodes, interactables, step } = arcade;
-    // A pocket among the casino's tables that no node sees.
-    expect(chase({ x: 20.6, z: 11.5 }, () => at({ x: 22.7, z: 15.8 }), 8)).toBeLessThan(5);
+    // The south stair now reaches the old pocket. This one by the northern tables still has no view of a node.
+    expect(chase({ x: 20.95, z: -12.5, floor: 1 }, () => at({ x: 23, z: -9.4, floor: 1 }), 8)).toBeLessThan(5);
     expect(nodes.some((node) => interactables.canWalk(guard, node))).toBe(false);
     const came = guard.wayBack.map(({ x, z }) => ({ x, z }));
     guards.clearPursuit();

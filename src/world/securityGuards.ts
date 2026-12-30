@@ -19,6 +19,7 @@ import {
 import { areaAt, isBreakRoomShortCut, isInStaffArea, isLockedRoomNode, isOffMiddleFloor, type SearchArea, type SearchPoint } from './doorRegistry';
 import { feelOutFar, feelOutNear, joinDoorLine, spotOffLeaf } from './doorWalk';
 import {
+  CASINO_STAIRS,
   EYE_HEIGHT_M,
   STAIRS,
   distanceOnFloor,
@@ -305,7 +306,7 @@ function ownDraws(): () => number {
 
 const isSamePlace = (a: XZ, b: XZ) => a.x === b.x && a.z === b.z && sameFloor(a, b);
 /** In the basement or on a stair to it. */
-const isBelow = (p: XZ) => floorOf(p) === -1 || stairAt(p) !== null;
+const isBelow = (p: XZ) => floorOf(p) === -1 || stairAt(p, STAIRS) !== null;
 
 /** Turns him towards `yaw`, the short way round. True once he faces it. */
 function turnTo(g: Guard, yaw: number, dt: number): boolean {
@@ -412,8 +413,9 @@ export class SecurityGuardManager {
     const count = guardCount(shift);
     const [tailSlot, basementSlot] = [this.meshes.length - 2, this.meshes.length - 1];
     // Out on the arcade floor: never downstairs, in a staff room or a restroom annex, and
-    // never on the node before a staff door.
+    // never on the node before a staff door or the foot of the public stairs.
     const onFloor = (node: WaypointXZ) => floorOf(node) === 0 && !isInStaffArea(node) && !node.zone &&
+      !CASINO_STAIRS.some(stair => flatDistance(node, stair.bottom) < 1e-6) &&
       !(node.neighbors ?? []).some(j => this.graph[j] && isInStaffArea(this.graph[j]));
     // Shared out over these alone, so a new room never moves the guards' starts.
     const spread = this.graph.filter(onFloor);
@@ -1239,8 +1241,23 @@ export class SecurityGuardManager {
         }
       }
     } else {
-      const options = [...parent.keys()].filter(i => i !== start && !isLockedRoomNode(this.graph[i]) && !isOffMiddleFloor(this.graph[i]));
-      end = options[Math.min(options.length - 1, Math.floor(this.rng() * options.length))];
+      // The food court and the tables directly above it share a patrol stop.
+      // Split that stop's draw between the two floors so patrols elsewhere keep
+      // their old frequency. Guards pass through the landings without idling there.
+      const stops = new Map<string, number[]>();
+      for (const i of parent.keys()) {
+        const point = this.graph[i];
+        if (i === start || isLockedRoomNode(point) || isOffMiddleFloor(point) || stairAt(point)) continue;
+        if (CASINO_STAIRS.some(s => [s.bottom, s.top, ...s.via].some(p => distanceOnFloor(point, p) < 1e-6))) continue;
+        const key = point.x + ',' + point.z;
+        const levels = stops.get(key);
+        if (levels) levels.push(i);
+        else stops.set(key, [i]);
+      }
+      const draw = this.rng() * stops.size;
+      const index = Math.min(stops.size - 1, Math.floor(draw));
+      const levels = [...stops.values()][index];
+      if (levels) end = levels[Math.min(levels.length - 1, Math.floor((draw - index) * levels.length))];
     }
     if (end === undefined) return [];
     const path: number[] = [];

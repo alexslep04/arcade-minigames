@@ -235,7 +235,7 @@ describe('the South stairs in the built arcade', () => {
       const look = () => pool.lights.map((l) => [l.intensity, l.color.getHex()]);
       const before = look();
       world.setPowerOut(true);
-      expect(allPanels.map(({ visible }) => visible)).toEqual([true, true, true]);
+      expect(allPanels.map(({ visible }) => visible)).toEqual([true, true, true, true]);
       expect(new Set(pool.lights.filter((l) => l.intensity > 0).map((l) => l.color.getHex())).size).toBe(1);
       expect(look()).not.toEqual(before);
       // It ends when he is down.

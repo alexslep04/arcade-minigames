@@ -5,7 +5,7 @@ import { EAST_STAIRS, FIRE_STAIRS, FLOOR_Y, type FloorRect } from './floors';
 /**
  * Where the casino's vault is (V5C, V5D; downstairs since V7; pure data): the hallway at the foot
  * of the East stairs, the vault's door in its East wall and the vault behind it, and from the
- * hallway's South end a passage West under the casino to the fire stairs. All of it is on the
+ * hallway's South end a passage West under the food court to the fire stairs. All of it is on the
  * basement's floor, with solid ground between it and the West side.
  */
 
@@ -19,7 +19,7 @@ export const FIRE_EXIT_DOOR_ID = 'fire_exit_door';
 /** Left open with nobody in its leaf's way, the fire exit shuts after this long. */
 export const FIRE_EXIT_CLOSE_SECONDS = 4;
 
-/** The middle of the East stairs' doorway, in the thickness of the casino's wall. */
+/** The middle of the East stairs' doorway, in the thickness of the food court's wall. */
 export const VAULT_LOBBY_DOORWAY: XZ = {
   x: (VAULT_STAIRS_DOOR.outside + VAULT_STAIRS_DOOR.inside) / 2, z: (VAULT_STAIRS_DOOR.min + VAULT_STAIRS_DOOR.max) / 2,
 };

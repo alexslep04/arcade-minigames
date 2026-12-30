@@ -105,7 +105,8 @@ describe('workers in the arcade (V4D)', () => {
     expect(sites.fridge).toEqual({ x: -10.8, z: 12.05, floor: -1, yaw: Math.PI });
     expect(sites.disposal).toEqual({ x: -5.15, z: -24.0, yaw: Math.PI / 2 });
     expect(sites.spills).toEqual(SPILL_SPOTS.map(({ x, z }) => ({ x, z, yaw: 0 })));
-    expect(sites.vending.map(({ yaw }) => yaw / Math.PI)).toEqual([-0.5, -0.5, -0.5, -0.5, 0.5, 0.5]);
+    expect(sites.vending).toHaveLength(6);
+    for (const { yaw } of sites.vending) expect(Math.cos(yaw)).toBeCloseTo(1);
     sites.vending.forEach(({ x, z }, i) => expect({ x, z }).toEqual(VENDING_MACHINES[i].stand));
     expect(sites.bins).toHaveLength(TRASH_BINS.length);
     sites.bins.forEach((stand, i) => {

@@ -4,8 +4,8 @@
  * floor. Every rule about two people, or a person and a thing, asks here before it compares x and z.
  */
 
-/** 0 is the middle floor, -1 the basement. */
-export type FloorId = -1 | 0;
+/** 0 is the arcade, -1 the basement, 1 the casino. */
+export type FloorId = -1 | 0 | 1;
 /** Seen from above. A bare `THREE.Vector3` is none, for its height may be feet or eye: `placeOfFeet`, `placeOfEye`. */
 export interface Place { x: number; z: number; floor?: FloorId }
 export type XZ = Place;
@@ -13,7 +13,10 @@ export type XZ = Place;
 interface OnFloor { readonly floor?: FloorId }
 
 /** The height of each floor's ground. */
-export const FLOOR_Y: Readonly<Record<FloorId, number>> = { [-1]: -4, 0: 0 };
+export const FLOOR_Y: Readonly<Record<FloorId, number>> = { [-1]: -4, 0: 0, 1: 5 };
+// The open hall has a high roof. The underside of the adjoining balcony is the food court ceiling.
+export const ATRIUM = { minX: -13, maxX: 17, minZ: -14, maxZ: 14 } as const;
+export const CASINO_DECK = { minX: 17, maxX: 29, minZ: -17, maxZ: 17, thickness: 0.08 } as const;
 /** Above this somebody's feet are on the middle floor: halfway down the stairs. */
 const HALFWAY_Y = (FLOOR_Y[0] + FLOOR_Y[-1]) / 2;
 
@@ -145,7 +148,7 @@ export const WEST_STAIRS: StairSpec & { well: StairWell } = {
 };
 
 /**
- * East stairs: through the casino's East wall by the door that takes a keycard, down to the East,
+ * East stairs: through the food court's East wall by the door that takes a keycard, down to the East,
  * round on a landing, and back West to the hallway before the vault.
  */
 export const EAST_STAIRS: StairSpec & { well: StairWell } = {
@@ -206,6 +209,17 @@ export const FIRE_STAIRS: StairSpec & { corner: XZ; well: StairWell } = {
 /** No two of their flights share a point seen from above, and none lies over or under a room. */
 export const STAIRS: readonly StairSpec[] = [SOUTH_STAIRS, WEST_STAIRS, EAST_STAIRS, FIRE_STAIRS];
 
+// Only the original four wells cut through the ground floor slab.
+export const CASINO_STAIRS: readonly StairSpec[] = [-1, 1].map(side => ({
+  id: side < 0 ? 'casino_north' : 'casino_south',
+  flights: [{ minX: 13.9, maxX: 15.9, minZ: side < 0 ? -11.5 : 4, maxZ: side < 0 ? -4 : 11.5,
+    axis: 'z', from: side < 0 ? 5 : 0, to: side < 0 ? 0 : 5 }],
+  bottom: { x: 14.9, z: side * 2.5 },
+  via: [{ x: 14.9, z: side * 12.6, floor: 1 }, { x: 14.9, z: side * 7.75, floor: 1 }],
+  top: { x: 18, z: side * 12.6, floor: 1 },
+}));
+export const ALL_STAIRS = [...STAIRS, ...CASINO_STAIRS];
+
 /** So near the edge of a flight a point is still on it, or a point worked out to be on the edge could miss it for a rounding error. */
 const EDGE_M = 1e-6;
 
@@ -213,16 +227,21 @@ const covers = (f: Flight, { x, z }: XZ): boolean =>
   x >= f.minX - EDGE_M && x <= f.maxX + EDGE_M && z >= f.minZ - EDGE_M && z <= f.maxZ + EDGE_M;
 
 /** The stair the point is on, landings included, whichever floor it counts as. */
-export function stairAt(p: XZ, stairs: readonly StairSpec[] = STAIRS): StairSpec | null {
+export function stairAt(p: XZ, stairs: readonly StairSpec[] = ALL_STAIRS): StairSpec | null {
   // Plain loops: every distance between two people asks this twice.
-  for (const stair of stairs) for (const flight of stair.flights) if (covers(flight, p)) return stair;
+  for (const stair of stairs) {
+    // The casino's south flight passes above the basement escape passage.
+    if (p.floor === -1 && stair.top.floor === 1) continue;
+    if (p.floor === 1 && stair.bottom.floor === -1) continue;
+    for (const flight of stair.flights) if (covers(flight, p)) return stair;
+  }
   return null;
 }
 
 /** Where he gets off the stair he is on, for somebody of that floor; null if he is on none. */
-export function stairEndAt(p: XZ, floor: FloorId, stairs: readonly StairSpec[] = STAIRS): XZ | null {
+export function stairEndAt(p: XZ, floor: FloorId, stairs: readonly StairSpec[] = ALL_STAIRS): XZ | null {
   const stair = stairAt(p, stairs);
-  return stair && (floor === 0 ? stair.top : stair.bottom);
+  return stair && (floor === floorOf(stair.top) ? stair.top : stair.bottom);
 }
 
 /** The way from one end of the stair to the other, by its landings. */
@@ -289,7 +308,7 @@ function wayByDoors(p: XZ, heading: XZ, { well }: StairSpec): number {
  * heading for, and the way he gets off there (a unit vector). Null anywhere else, or if he is going across. Round a landing it is the line he
  * follows that counts, as he goes neither up nor down there.
  */
-export function stairEndAhead(p: XZ, heading: XZ, stairs: readonly StairSpec[] = STAIRS): { end: XZ; heading: XZ } | null {
+export function stairEndAhead(p: XZ, heading: XZ, stairs: readonly StairSpec[] = ALL_STAIRS): { end: XZ; heading: XZ } | null {
   const stair = stairAt(p, stairs) ?? stairs.find(({ well }) => well && (inRect(p, well.head) || inRect(p, well.foot)));
   if (!stair) {
     for (const by of stairs) {
@@ -321,7 +340,9 @@ const CORNER_M = 0.7;
 /** Solid ground lies here all along the basement, so its two sides have stairs of their own. */
 const BASEMENT_DIVIDE_X = 12.6;
 /** The stairs that lead to somebody's side of the basement, or all if none does. */
-export function stairsTo(below: XZ, stairs: readonly StairSpec[] = STAIRS): readonly StairSpec[] {
+export function stairsTo(below: XZ, stairs: readonly StairSpec[] = ALL_STAIRS): readonly StairSpec[] {
+  if (floorOf(below) === 1) return stairs.filter(s => floorOf(s.top) === 1);
+  stairs = stairs.filter(s => floorOf(s.top) !== 1);
   const own = stairs.filter(({ bottom }) => bottom.x > BASEMENT_DIVIDE_X === below.x > BASEMENT_DIVIDE_X);
   return own.length > 0 ? own : stairs;
 }
@@ -330,13 +351,13 @@ export function stairsTo(below: XZ, stairs: readonly StairSpec[] = STAIRS): read
  * Where to walk to first for something at `to`: straight there, or by the nearest stair if it is on
  * another floor, or on another side of the door of the stairs he has come up by.
  */
-export function firstStop(from: XZ, to: XZ, stairs: readonly StairSpec[] = STAIRS): XZ {
+export function firstStop(from: XZ, to: XZ, stairs: readonly StairSpec[] = ALL_STAIRS): XZ {
   const on = stairAt(from, stairs);
   if (!on && sameFloor(from, to)) {
     const behindDoor = stairs.find(({ corner, well }) => corner && well && inRect(from, well.head) && !inRect(to, well.head));
     return behindDoor?.top ?? to;
   }
-  const lines = (on ? [on] : stairsTo(floorOf(from) === 0 ? to : from, stairs)).map((stair) => (floorOf(to) === 0 ? [...stairLine(stair)].reverse() : stairLine(stair)));
+  const lines = (on ? [on] : stairsTo(floorOf(from) === 0 ? to : from, stairs)).map((stair) => (floorOf(to) >= floorOf(stair.top) ? [...stairLine(stair)].reverse() : stairLine(stair)));
   if (lines.length === 0) return to;
   const line = least(lines, ([start]) => flatDistance(start, from));
   const legs = legsOf(line, from);
@@ -353,7 +374,7 @@ export function firstStop(from: XZ, to: XZ, stairs: readonly StairSpec[] = STAIR
 }
 
 /** The height of the ground there: a stair's, or else its floor's. */
-export function groundY(p: XZ, stairs: readonly StairSpec[] = STAIRS): number {
+export function groundY(p: XZ, stairs: readonly StairSpec[] = ALL_STAIRS): number {
   const flight = stairAt(p, stairs)?.flights.find((f) => covers(f, p));
   if (!flight) return FLOOR_Y[floorOf(p)];
   const { from, to } = flight;
@@ -363,7 +384,7 @@ export function groundY(p: XZ, stairs: readonly StairSpec[] = STAIRS): number {
 
 /** The floor of somebody whose feet are at this height. */
 export function floorAtY(y: number): FloorId {
-  return y < HALFWAY_Y ? -1 : 0;
+  return y < HALFWAY_Y ? -1 : y >= FLOOR_Y[1] / 2 ? 1 : 0;
 }
 
 export function floorOf({ floor = 0 }: OnFloor): FloorId {
@@ -389,7 +410,7 @@ const STEP_Y = 0.2;
  * his head or under his feet, be it beside the stair's deep end or on the flight that turns back
  * beside his. Off the stairs only people of one floor meet.
  */
-export function floorsMeet(a: XZ, b: XZ, stairs: readonly StairSpec[] = STAIRS): boolean {
+export function floorsMeet(a: XZ, b: XZ, stairs: readonly StairSpec[] = ALL_STAIRS): boolean {
   if (!stairAt(a, stairs) && !stairAt(b, stairs)) return sameFloor(a, b);
   return Math.abs(groundY(a, stairs) - groundY(b, stairs)) <= flatDistance(a, b) * STEEPEST_FLIGHT + STEP_Y;
 }
@@ -400,7 +421,7 @@ export function flatDistance(a: XZ, b: XZ): number {
 }
 
 /** Metres in a straight line seen from above; Infinity between floors that don't meet there. */
-export function distanceOnFloor(a: XZ, b: XZ, stairs: readonly StairSpec[] = STAIRS): number {
+export function distanceOnFloor(a: XZ, b: XZ, stairs: readonly StairSpec[] = ALL_STAIRS): number {
   return floorsMeet(a, b, stairs) ? flatDistance(a, b) : Infinity;
 }
 
@@ -412,7 +433,7 @@ export function placeOf(p: XZ): Place {
 }
 
 /** The floor somebody there counts as: on a stair by its height, whatever `p` says, so it changes halfway. */
-export function floorUnderfoot(p: XZ, stairs: readonly StairSpec[] = STAIRS): FloorId {
+export function floorUnderfoot(p: XZ, stairs: readonly StairSpec[] = ALL_STAIRS): FloorId {
   return stairAt(p, stairs) ? floorAtY(groundY(p, stairs)) : floorOf(p);
 }
 
@@ -427,7 +448,7 @@ export function shifted(p: XZ, dx: number, dz: number): Place {
  * The ground of a straight walk from `from` to `to`: its ends and, between them, where it comes to
  * another slope. Null when it ends on another floor than `to` is on, or the two don't meet at all.
  */
-export function groundPath(from: XZ, to: XZ, stairs: readonly StairSpec[] = STAIRS): XZ[] | null {
+export function groundPath(from: XZ, to: XZ, stairs: readonly StairSpec[] = ALL_STAIRS): XZ[] | null {
   if (!floorsMeet(from, to, stairs)) return null;
   const [dx, dz] = [to.x - from.x, to.z - from.z];
   const turns: number[] = [];
@@ -472,7 +493,7 @@ export interface FloorRect { minX: number; maxX: number; minZ: number; maxZ: num
 
 /** The floor a thing at this height belongs to: all of a storey, up to the next one's ground. */
 export function storeyAtY(y: number): FloorId {
-  return y < BASEMENT_TOP_Y ? -1 : 0;
+  return y < BASEMENT_TOP_Y ? -1 : y >= FLOOR_Y[1] ? 1 : 0;
 }
 
 /** More than any two points of the building are apart. */
@@ -510,8 +531,8 @@ const UNDERFOOT_M = 0.05;
  * that isn't over him. Unlike a place's floor, which changes halfway down a stair, this never lifts
  * anybody from the basement to the floor above it. The player walks, falls and lands by it.
  */
-export function groundBelow(x: number, z: number, y: number, stairs: readonly StairSpec[] = STAIRS): number {
-  return groundY({ x, z, floor: y < FLOOR_Y[0] - UNDERFOOT_M ? -1 : 0 }, stairs);
+export function groundBelow(x: number, z: number, y: number, stairs: readonly StairSpec[] = ALL_STAIRS): number {
+  return groundY({ x, z, floor: y < FLOOR_Y[0] - UNDERFOOT_M ? -1 : y >= FLOOR_Y[1] - UNDERFOOT_M ? 1 : 0 }, stairs);
 }
 
 /** The underside of the middle floor's slab. The basement's ceilings hang under it. */

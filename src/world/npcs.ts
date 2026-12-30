@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BYSTANDER_WITNESS_M, CUSTOMER_NPC_COUNT } from '../sim/config';
 import type { MachineId } from '../sim/types';
-import { isInCasino } from './areas';
+import { CASINO_AREA } from './areas';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import {
@@ -19,7 +19,8 @@ import {
   type XZ,
 } from './crowd';
 import { areaAt } from './doorRegistry';
-import { eyeLevelAt, floorOf, floorsMeet, groundY, placeOfEye, type FloorId } from './floors';
+import { moveToFloor } from './floorView';
+import { CASINO_STAIRS, eyeLevelAt, floorOf, floorUnderfoot, floorsMeet, groundY, inRect, placeOf, placeOfEye, placeOfFeet, sameFloor, stairAt, type FloorId } from './floors';
 import type { InteractableManager, MachineSlotInteractableId } from './interactables';
 import type { CabinetAnchor } from './scene';
 import { ReportMarkers } from './reportMarker';
@@ -103,6 +104,7 @@ export interface MachineSpot {
 export interface NpcAgentState {
   id: string;
   activity: NpcActivity;
+  floor?: FloorId;
   x: number;
   z: number;
   yaw: number;
@@ -202,19 +204,26 @@ function hasNavigationEdges(waypoints: readonly WaypointXZ[]): boolean {
 /**
  * The nearest waypoint on the point's own side of the restroom walls: a restroom's for a point in
  * it, an open floor one for any other. The slots' stands are nearer to the casino restroom's stalls,
- * behind the wall, than to the aisle's nodes. Customers never leave the middle floor, so all their nodes are on it.
+ * behind the wall, than to the aisle's nodes. The food court and casino share aisle coordinates on separate floors.
  */
 function findNearestWaypointIndex(
-  x: number,
-  z: number,
+  at: XZ,
   waypoints: readonly WaypointXZ[],
 ): number {
-  const area = areaAt({ x, z });
+  const { x, z } = at;
+  const area = areaAt(at);
+  const stair = stairAt(at);
   const zone = area?.customers ? area.id : undefined;
   let bestIdx = 0;
   let bestDistSq = Infinity;
   for (let i = 0; i < waypoints.length; i++) {
-    if (waypoints[i].zone !== zone) continue;
+    const wp = waypoints[i];
+    if (wp.zone !== zone || !sameFloor(wp, at)) continue;
+    if (stair && wp.x !== stair.bottom.x) continue;
+    if (!stair && stairAt(wp)) continue;
+    // A bottom landing in the east corridor can be nearer to a cabinet across
+    // the wall than the aisle is. Enter the corridor through its centre node.
+    if (!stair && at.x < 13 && CASINO_STAIRS.some(({ bottom }) => wp.x === bottom.x && wp.z === bottom.z)) continue;
     const dx = waypoints[i].x - x;
     const dz = waypoints[i].z - z;
     const distSq = dx * dx + dz * dz;
@@ -283,26 +292,26 @@ export function findWaypointIndexPath(
 }
 
 function buildRouteToDestination(
-  fromX: number,
-  fromZ: number,
-  destX: number,
-  destZ: number,
+  from: XZ,
+  destination: XZ,
   waypoints: readonly WaypointXZ[],
   goalWaypointIndex?: number,
 ): WaypointXZ[] {
+  const { x: fromX, z: fromZ } = from;
+  const { x: destX, z: destZ } = destination;
   if (waypoints.length === 0 || !hasNavigationEdges(waypoints)) {
-    return [{ x: destX, z: destZ }];
+    return [placeOf(destination)];
   }
 
-  const startIdx = findNearestWaypointIndex(fromX, fromZ, waypoints);
+  const startIdx = findNearestWaypointIndex(from, waypoints);
   const goalIdx =
     goalWaypointIndex !== undefined
       ? goalWaypointIndex
-      : findNearestWaypointIndex(destX, destZ, waypoints);
+      : findNearestWaypointIndex(destination, waypoints);
 
   const indexPath = findWaypointIndexPath(waypoints, startIdx, goalIdx);
   if (!indexPath || indexPath.length === 0) {
-    return [{ x: destX, z: destZ }];
+    return [placeOf(destination)];
   }
 
   const route: WaypointXZ[] = [];
@@ -315,12 +324,12 @@ function buildRouteToDestination(
     ) {
       continue;
     }
-    route.push({ x: wp.x, z: wp.z });
+    route.push(placeOf(wp));
   }
 
   const last = route[route.length - 1];
   if (!last || Math.hypot(last.x - destX, last.z - destZ) > 1e-3) {
-    route.push({ x: destX, z: destZ });
+    route.push(placeOf(destination));
   }
 
   return route;
@@ -351,15 +360,9 @@ function assignNpcRoute(
   machineId: MachineId | null,
   waypoints: readonly WaypointXZ[],
   goalWaypointIndex?: number,
+  floor = goalWaypointIndex === undefined ? 0 : floorOf(waypoints[goalWaypointIndex]),
 ): void {
-  const route = buildRouteToDestination(
-    npc.x,
-    npc.z,
-    destX,
-    destZ,
-    waypoints,
-    goalWaypointIndex,
-  );
+  const route = buildRouteToDestination(npc, { x: destX, z: destZ, floor }, waypoints, goalWaypointIndex);
   npc.targetSlotId = slotId;
   npc.targetMachineId = machineId;
   if (route.length > 0) {
@@ -382,7 +385,7 @@ function pickFreeWaypoint(
   // Restroom nodes are only reached through a stall reservation.
   const roamable = waypoints
     .map((wp, index) => ({ wp, index }))
-    .filter(({ wp }) => wp.zone === undefined);
+    .filter(({ wp }) => wp.zone === undefined && !stairAt(wp));
   const indexed = roamable.length > 0 ? roamable : waypoints.map((wp, index) => ({ wp, index }));
   const farWaypoints = indexed.filter(
     ({ wp }) => Math.hypot(wp.x - npc.x, wp.z - npc.z) > 0.3,
@@ -408,7 +411,9 @@ function tryStartStallVisit(
   restroom: NpcRestroomContext,
   rng: () => number,
 ): boolean {
-  const id = restroom.occupancy.pickFree(rng, isInCasino(npc) ? 'casino' : undefined);
+  // The food court and the casino above it share the east restroom.
+  const east = inRect(npc, { ...CASINO_AREA, floor: floorOf(npc) });
+  const id = restroom.occupancy.pickFree(rng, east ? 'casino' : undefined);
   if (!id) return false;
   const goal = waypoints.findIndex((wp) => wp.stallId === id);
   if (goal < 0 || !restroom.occupancy.reserve(id, npc.id)) return false;
@@ -456,16 +461,16 @@ function tryStartCasinoVisit(
   let best = Infinity;
   waypoints.forEach((wp, index) => {
     const distance = Math.hypot(wp.x - spot.approach.x, wp.z - spot.approach.z);
-    if (wp.zone === undefined && distance < best) {
+    if (wp.zone === undefined && sameFloor(wp, spot) && distance < best) {
       best = distance;
       goal = index;
     }
   });
   assignNpcRoute(npc, spot.approach.x, spot.approach.z, null, null, waypoints, goal);
   let last = npc.path.length > 0 ? npc.path[npc.path.length - 1] : { x: npc.targetX, z: npc.targetZ };
-  for (const point of [spot.entry, { x: spot.x, z: spot.z }]) {
+  for (const point of [spot.entry, spot]) {
     if (Math.hypot(point.x - last.x, point.z - last.z) <= 1e-6) continue;
-    npc.path.push({ x: point.x, z: point.z });
+    npc.path.push(placeOf({ ...point, floor: spot.floor }));
     last = point;
   }
   return true;
@@ -509,11 +514,14 @@ function leaveCasinoSeat(
  * customer leaving a casino spot never walks through its table.
  */
 function stepOutOfSpot(npc: NpcAgentState, spot: CasinoSeatSpot): void {
-  const route = [spot.entry, spot.approach, { x: npc.targetX, z: npc.targetZ }, ...npc.path];
+  const route = [
+    { ...spot.entry, floor: spot.floor }, { ...spot.approach, floor: spot.floor },
+    { x: npc.targetX, z: npc.targetZ, floor: npc.floor }, ...npc.path,
+  ];
   const deduped: WaypointXZ[] = [];
   for (const point of route) {
     const prev = deduped[deduped.length - 1] ?? { x: npc.x, z: npc.z };
-    if (Math.hypot(point.x - prev.x, point.z - prev.z) > 1e-6) deduped.push({ x: point.x, z: point.z });
+    if (Math.hypot(point.x - prev.x, point.z - prev.z) > 1e-6) deduped.push(placeOf(point));
   }
   npc.targetX = deduped[0]?.x ?? npc.x;
   npc.targetZ = deduped[0]?.z ?? npc.z;
@@ -561,7 +569,7 @@ function pickDetour(
   let start = -1;
   waypoints.forEach((wp, i) => {
     // Never by way of a stall: its door may be shut.
-    if (wp.stallId || (start >= 0 && distance(wp) >= distance(waypoints[start]))) return;
+    if (!sameFloor(wp, npc) || wp.stallId || (start >= 0 && distance(wp) >= distance(waypoints[start]))) return;
     if (canWalk(npc, wp)) start = i;
   });
   if (start < 0) return null;
@@ -573,11 +581,11 @@ function pickDetour(
     }
   }
   const goals = waypoints.map((_, i) => i)
-    .filter((i) => cameFrom.has(i) && waypoints[i].zone === undefined && distance(waypoints[i]) > 0.3);
+    .filter((i) => cameFrom.has(i) && waypoints[i].zone === undefined && !stairAt(waypoints[i]) && distance(waypoints[i]) > 0.3);
   if (goals.length === 0) return null;
   const route: WaypointXZ[] = [];
   for (let i = pickRandomItem(goals, rng); i >= 0; i = cameFrom.get(i)!) {
-    route.unshift({ x: waypoints[i].x, z: waypoints[i].z });
+    route.unshift(placeOf(waypoints[i]));
   }
   return route;
 }
@@ -588,6 +596,7 @@ function clearWayRound(crowd: CrowdContext, a: XZ, b: XZ): boolean {
   const dz = b.z - a.z;
   const length = Math.hypot(dx, dz);
   const { player } = crowd;
+  if (!floorsMeet(a, b)) return false;
   const floor = obstaclesAt(crowd, a);
   if (player && walksIntoPlayer(player, a, b)) return false;
   const steps = Math.max(1, Math.ceil(length / DETOUR_SAMPLE_M));
@@ -663,6 +672,7 @@ function advanceAlongRoute(npc: NpcAgentState, dt: number, speed: number): boole
     const step = Math.min(dist, speed * dt);
     npc.x += (dx / dist) * step;
     npc.z += (dz / dist) * step;
+    npc.floor = floorUnderfoot(npc);
   }
 
   if (Math.hypot(npc.targetX - npc.x, npc.targetZ - npc.z) > ARRIVAL_RADIUS_M) return false;
@@ -689,13 +699,13 @@ const isFixed = ({ activity }: NpcAgentState): boolean =>
 function walkTarget(npc: NpcAgentState): XZ | null {
   if (npc.activity !== 'roaming' && npc.activity !== 'reporting') return null;
   const { targetX: x, targetZ: z } = npc;
-  return Math.hypot(x - npc.x, z - npc.z) > 1e-4 ? { x, z } : null;
+  return Math.hypot(x - npc.x, z - npc.z) > 1e-4 ? { x, z, floor: npc.floor } : null;
 }
 
 /** What the crowd steers a customer by. */
 function steerInput(npc: NpcAgentState): SteerInput {
   return {
-    id: npc.id, kind: 'customer', x: npc.x, z: npc.z,
+    id: npc.id, kind: 'customer', x: npc.x, z: npc.z, floor: npc.floor,
     target: walkTarget(npc), fixed: isFixed(npc), pursuing: false,
   };
 }
@@ -1075,8 +1085,7 @@ export class NpcManager {
     const waypointsXZ: WaypointXZ[] = waypoints.map((wp) =>
       'neighbors' in wp
         ? {
-          x: wp.x,
-          z: wp.z,
+          ...placeOf(wp),
           neighbors: [...wp.neighbors],
           ...(wp.zone ? { zone: wp.zone } : {}),
           ...(wp.stallId ? { stallId: wp.stallId } : {}),
@@ -1084,7 +1093,7 @@ export class NpcManager {
         : { x: wp.x, z: wp.z },
     );
     // Customers never spawn inside a restroom.
-    const spawnPoints = waypointsXZ.filter((wp) => wp.zone === undefined);
+    const spawnPoints = waypointsXZ.filter((wp) => wp.zone === undefined && !stairAt(wp));
     const machineSpots: MachineSpot[] = cabinetAnchors.map((anchor) => ({
       slotId: anchor.slotId,
       machineId: anchor.machineId,
@@ -1103,6 +1112,7 @@ export class NpcManager {
           : { x: 0, z: 0 };
 
       const state = createCustomerNpcState(`customer_${i}`, spawn.x, spawn.z);
+      state.floor = floorOf(spawn);
       state.animPhase = i * 0.85;
       state.activity = 'lounging';
       state.stateTimer = 0;
@@ -1247,7 +1257,7 @@ export class NpcManager {
   getCustomers() {
     return this.entries.map(({ state, steer }) => ({
       id: state.id,
-      position: new THREE.Vector3(state.x + steer.ox, 0, state.z + steer.oz),
+      position: new THREE.Vector3(state.x + steer.ox, groundY(bodyAt(steer, state)), state.z + steer.oz),
       facing: new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)),
       isPlayingMachine: state.activity === 'playing_machine',
       /** Spec 3.1/3.8: playing a machine or gambling in a casino seat; lounging too with Lounge Lizard. */
@@ -1269,7 +1279,7 @@ export class NpcManager {
     const best: Record<'full' | 'empty', { customer: Customer; distance: number } | null> = { full: null, empty: null };
     const player = placeOfEye(eye);
     for (const customer of this.getCustomers()) {
-      const at = { x: customer.position.x, z: customer.position.z };
+      const at = placeOfFeet(customer.position);
       if (!floorsMeet(at, player)) continue;
       const offset = customer.position.clone().sub(eye).setY(0);
       const distance = offset.length();
@@ -1348,11 +1358,11 @@ export class NpcManager {
    * Spec 4.4: customer `id` stops what it is doing and walks the nav graph to
    * `target` (the nearest guard) at a brisk walk, "!" overhead, then waits
    * there until endReport or cancelReport. Calling it again re-routes the
-   * reporter. A customer locked in a stall cannot report, nor can one reach another floor.
+   * reporter. A customer locked in a stall cannot report, and customers never report in the basement.
    */
   startReport(id: string, target: XZ): boolean {
     const entry = this.entryOf(id);
-    if (!entry || entry.state.activity === 'using_stall' || floorOf(target) !== 0) return false;
+    if (!entry || entry.state.activity === 'using_stall' || floorOf(target) === -1) return false;
     const npc = entry.state;
     const seatId = npc.activity === 'gambling' ? npc.targetSeatId : null;
     const spot = seatId !== null ? this.casino?.spots.find((candidate) => candidate.id === seatId) : undefined;
@@ -1366,7 +1376,7 @@ export class NpcManager {
       npc.x = spot.approach.x;
       npc.z = spot.approach.z;
     }
-    assignNpcRoute(npc, target.x, target.z, null, null, this.waypoints);
+    assignNpcRoute(npc, target.x, target.z, null, null, this.waypoints, undefined, floorOf(target));
     npc.x = x;
     npc.z = z;
     if (spot) stepOutOfSpot(npc, spot);
@@ -1541,6 +1551,7 @@ export class NpcManager {
     const { leftLeg, rightLeg, leftArm, rightArm } = entry.rig;
     const at = bodyAt(entry.steer, state);
     const { x, z } = at;
+    moveToFloor(mesh, at);
     const ground = groundY(at);
     mesh.rotation.y = state.yaw;
 

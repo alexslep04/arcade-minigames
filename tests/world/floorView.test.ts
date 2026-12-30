@@ -214,7 +214,7 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
     };
 
     const makePool = () =>
-      new LightPool(Array.from({ length: LIGHT_POOL_SIZE }, () => new THREE.PointLight()), { 0: specsOf(UPSTAIRS), [-1]: [] }, stairLights());
+      new LightPool(Array.from({ length: LIGHT_POOL_SIZE }, () => new THREE.PointLight()), { 0: specsOf(UPSTAIRS), [-1]: [], 1: [] }, stairLights());
 
     it.each(VIEWS)('from %s', (_from, x, z, own, seen) => {
       const p = makePool();
@@ -264,9 +264,9 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
     });
   });
 
-  it('everything built is on the middle floor, and only the lights stay in the scene itself', () => {
+  it('each storey has its own group, and only the lights stay in the scene itself', () => {
     const others = scene.children.filter((child) => !(child instanceof THREE.Light)).map(({ name }) => name).sort();
-    expect(others).toEqual(['floor_-1', 'floor_0', 'stairs_between_floors']);
+    expect(others).toEqual(['floor_-1', 'floor_0', 'floor_1', 'stairs_between_floors']);
     expect(world.getFloorGroup(0).children.length).toBeGreaterThan(500);
     expect(world.getFloorGroup(0).children.filter(({ name }) => name.startsWith('ticket_roll_mark_'))).toHaveLength(48);
     expect(world.getFloorGroup(-1)).toBe(basement());
@@ -283,11 +283,11 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
 
   it('an outage begun upstairs is dark downstairs, and ends in both', () => {
     const { allPanels, pool } = world.getLighting();
-    expect(allPanels.map((panels) => panels.parent)).toEqual([floorGroup(scene, 0), basement(), stairsGroup(scene)]);
-    expect(allPanels[1].count).toBe(CELLAR.length);
+    expect(allPanels.map((panels) => panels.parent)).toEqual([floorGroup(scene, 0), floorGroup(scene, 1), basement(), stairsGroup(scene)]);
+    expect(allPanels[2].count).toBe(CELLAR.length);
     // Under the basement's ceiling, the second moved aside as it says.
     const matrix = new THREE.Matrix4();
-    allPanels[1].getMatrixAt(1, matrix);
+    allPanels[2].getMatrixAt(1, matrix);
     const at = new THREE.Vector3().setFromMatrixPosition(matrix);
     expect([at.x, at.z]).toEqual([-10, expect.closeTo(0.4, 5)]);
     expect(at.y).toBeCloseTo(-0.84, 5);
@@ -360,7 +360,7 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
 
 describe('the light pool', () => {
   const pool = (size: number, middle: LightSpec[], basement: LightSpec[]) =>
-    new LightPool(Array.from({ length: size }, () => new THREE.PointLight()), { 0: middle, [-1]: basement });
+    new LightPool(Array.from({ length: size }, () => new THREE.PointLight()), { 0: middle, [-1]: basement, 1: [] });
   const lit = ({ lights }: LightPool) => lights.filter((light) => light.intensity > 0).map(({ name }) => name).sort();
 
   it('on a stair the nearest lights of both floors share it, and follow the player', () => {
@@ -375,7 +375,7 @@ describe('the light pool', () => {
 
   it('one floor shown inside another goes back to that one', () => {
     const scene = new THREE.Scene();
-    const groups = { 0: floorGroup(scene, 0), [-1]: floorGroup(scene, -1) };
+    const groups = { 0: floorGroup(scene, 0), [-1]: floorGroup(scene, -1), 1: floorGroup(scene, 1) };
     const view = new FloorView(groups);
     const now = () => [groups[0].visible, groups[-1].visible];
     view.show(BOTH);
@@ -453,7 +453,7 @@ describe('the light on the way down', () => {
     lights: [{ name: 'other_lamp', x: -19, y: 0, z: -21, color: 0xfff1dc, intensity: 8, distance: 7 }],
   };
   const makePool = (...others: StairLights[]) => new LightPool(Array.from({ length: LIGHT_POOL_SIZE }, () => new THREE.PointLight()),
-    { 0: middle, [-1]: basement }, [...others, { stair, lights: lamps }]);
+    { 0: middle, [-1]: basement, 1: [] }, [...others, { stair, lights: lamps }]);
   const stand = (p: LightPool, feet: { x: number; y: number; z: number }) =>
     p.show(floorsInView(feet, [stair]), viewpoint(feet, [stair]));
   /** The brightest any of the points ever is, to measure a change against. */
@@ -575,7 +575,7 @@ describe('which floors are in view', () => {
 
   it('the stairs themselves are drawn from either', () => {
     const scene = new THREE.Scene();
-    const view = new FloorView({ 0: floorGroup(scene, 0), [-1]: floorGroup(scene, -1) });
+    const view = new FloorView({ 0: floorGroup(scene, 0), [-1]: floorGroup(scene, -1), 1: floorGroup(scene, 1) });
     for (const floors of [MIDDLE, BASEMENT]) {
       view.show(floors);
       expect(stairsGroup(scene).visible).toBe(true);
@@ -598,7 +598,7 @@ describe('a hidden floor and rays', () => {
     interactables.registerOccluder(wall);
     const bin = block(5);
     interactables.register('job_board', bin);
-    new FloorView({ 0: floorGroup(scene, 0), [-1]: floorGroup(scene, -1) }).show(BASEMENT);
+    new FloorView({ 0: floorGroup(scene, 0), [-1]: floorGroup(scene, -1), 1: floorGroup(scene, 1) }).show(BASEMENT);
     expect(floorGroup(scene, 0).visible).toBe(false);
     scene.updateMatrixWorld(true);
     return { interactables };

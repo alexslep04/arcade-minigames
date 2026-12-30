@@ -114,8 +114,8 @@ describe('describeJob', () => {
       ['take_trash', 0, 'Take the trash from the marked bin (lobby) to the garbage disposal — $3.00'],
       ['take_trash', 1, 'Take the trash from the marked bin (West Wing) to the garbage disposal — $3.00'],
       ['repair_jukebox', 0, 'Repair the Token Tap jukebox — $4.00 · Needs: Jukebox Key'],
-      ['restock_vending', 0, 'Bring a crate from the basement fridge to the SOLD OUT Fizz-O-Matic (West Wing) — $3.00'],
-      ['restock_vending', 4, 'Bring a crate from the basement fridge to the SOLD OUT Fizz-O-Matic (snack lounge) — $3.00'],
+      ['restock_vending', 0, 'Bring a crate from the basement fridge to the SOLD OUT Fizz-O-Matic (food court) — $3.00'],
+      ['restock_vending', 4, 'Bring a crate from the basement fridge to the SOLD OUT Fizz-O-Matic (food court) — $3.00'],
       ['refill_soap', 2, 'Bring a soap refill from the basement storage to the empty dispenser (West restroom) — $3.00'],
       ['refill_soap', 3, 'Bring a soap refill from the basement storage to the empty dispenser (South restroom) — $3.00'],
       ['unclog_toilet', 0, 'Unclog the OUT OF ORDER toilet (West restroom, stall 1) — $3.00 · Needs: Plunger'],
@@ -143,7 +143,7 @@ describe('describeJob', () => {
     expect(describeJob(job('clean_spill', 6), names)).toBe('Clean a spill in the snack alcove — $3.00 · Needs: Mop');
     // Of the three restrooms' spills only the casino's is told apart: it is across the building.
     for (const spot of [4, 5]) expect(describeJob(job('clean_spill', spot), names)).toContain('near the restrooms');
-    expect(describeJob(job('clean_spill', 8), names)).toBe('Clean a spill by the casino restroom — $3.00 · Needs: Mop');
+    expect(describeJob(job('clean_spill', 8), names)).toBe('Clean a spill by the food court restroom — $3.00 · Needs: Mop');
     expect(describeJob(job('clean_spill', 5), { ...names, spillArea: (i) => `at spot ${i}` }))
       .toBe('Clean a spill at spot 5 — $3.00 · Needs: Mop');
   });

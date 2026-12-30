@@ -480,7 +480,7 @@ export function isLockedRoomNode(p: XZ): boolean {
  * and behind their doors. A guard who came down after somebody goes back up by himself.
  */
 export function isOffMiddleFloor(p: XZ): boolean {
-  return floorOf(p) !== 0 || stairAt(p) !== null || STAIRS.some(({ top, corner }) => [top, corner].some((at) => at !== undefined && distanceOnFloor(p, at) < 1e-6));
+  return floorOf(p) === -1 || stairAt(p, STAIRS) !== null || STAIRS.some(({ top, corner }) => [top, corner].some((at) => at !== undefined && distanceOnFloor(p, at) < 1e-6));
 }
 
 /** The node just inside the Break Room by its door to the staff hallway: nobody without a reason to takes that way. */

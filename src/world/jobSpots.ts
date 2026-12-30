@@ -55,7 +55,7 @@ export const TRASH_BINS: readonly { x: number; z: number; area: string }[] = [
   { x: -14.2, z: 3.2, area: 'west hall' },
   // Just outside the Token Tap's east archway.
   { x: -14.2, z: 14.8, area: 'near the bar' },
-  { x: 18.2, z: -11.5, area: 'casino' },
+  { x: 18.2, z: -11.5, area: 'food court' },
 ];
 
 export type VendingId = `vending_${number}`;
@@ -65,20 +65,19 @@ export interface VendingMachineSpot {
   x: number;
   z: number;
   rotY: number;
-  area: 'west' | 'snack';
+  area: 'food court';
   /** Where a player or worker stands to use it. */
   stand: { x: number; z: number };
 }
 
-/** The Fizz-O-Matics, indexed by a `restock_vending` job's target. */
-export const VENDING_MACHINES: readonly VendingMachineSpot[] = [
-  { id: 'vending_0', x: -30.2, z: -18.2, rotY: Math.PI / 2, area: 'west', stand: { x: -29.2, z: -18.2 } },
-  { id: 'vending_1', x: -30.2, z: -16.6, rotY: Math.PI / 2, area: 'west', stand: { x: -29.2, z: -16.6 } },
-  { id: 'vending_2', x: -30.2, z: -3.6, rotY: Math.PI / 2, area: 'west', stand: { x: -29.2, z: -3.6 } },
-  { id: 'vending_3', x: -30.2, z: -2.0, rotY: Math.PI / 2, area: 'west', stand: { x: -29.2, z: -2.0 } },
-  { id: 'vending_4', x: 12.1, z: 16.0, rotY: -Math.PI / 2, area: 'snack', stand: { x: 11.1, z: 16.0 } },
-  { id: 'vending_5', x: 12.1, z: 17.8, rotY: -Math.PI / 2, area: 'snack', stand: { x: 11.1, z: 17.8 } },
-];
+// South wall, facing north. Only the six ordinary machines can draw restock jobs.
+export const DELUXE_MACHINE = { id: 'deluxe', x: 23.5, z: 16.25, rotY: Math.PI, stand: { x: 23.5, z: 15.25 } } as const;
+export const VENDING_MACHINES: readonly VendingMachineSpot[] = [19, 20.5, 22, 25, 26.5, 28].map(
+  (x, i): VendingMachineSpot => ({
+    id: `vending_${i}`, x, z: DELUXE_MACHINE.z, rotY: Math.PI, area: 'food court',
+    stand: { x, z: DELUXE_MACHINE.stand.z },
+  }),
+);
 
 /** Countertop pump bottles, indexed by a `refill_soap` job's target. */
 export const SOAP_DISPENSERS: readonly { x: number; y: number; z: number; restroom: 'west' | 'south' }[] = [

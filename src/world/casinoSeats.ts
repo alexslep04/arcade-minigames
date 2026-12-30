@@ -3,7 +3,9 @@
  * Pure: no three.js, no DOM. Randomness is injected.
  */
 
-export interface CasinoSeatSpot {
+import type { Place } from './floors';
+
+export interface CasinoSeatSpot extends Place {
   /** e.g. 'blackjack_seat_0', 'slots_3', 'plinko_1'. */
   id: string;
   /** The player's seat/fixture id this spot blocks (same as id). */
@@ -14,20 +16,18 @@ export interface CasinoSeatSpot {
    */
   kind: 'seat' | 'stand' | 'couch' | 'stool';
   /** Where the NPC sits or stands, and the yaw it faces. */
-  x: number;
-  z: number;
   yaw: number;
   /**
    * Aisle point routed through from the nearest lounge node. For a seat it sits
    * on the aisle level with the seat's back row, so the walk along the row never
    * clips a neighbouring stool.
    */
-  approach: { x: number; z: number };
+  approach: Place;
   /**
    * The last point before the spot: directly behind a seat (so the final step
    * is a straight drop onto it), or the approach itself for a stand.
    */
-  entry: { x: number; z: number };
+  entry: Place;
 }
 
 /** Lounge aisles: west of the tables (x = 20.95) and east of them (x = 26). */
@@ -59,7 +59,7 @@ export function createCasinoSeatSpot(
   const rowZ = z + outward * CASINO_SEAT_BACK_OFF_M;
   const approach = { x: aisleX, z: rowZ };
   const entry = kind === 'seat' ? { x, z: rowZ } : { ...approach };
-  return { id, interactableId: id, kind, x, z, yaw, approach, entry };
+  return { id, interactableId: id, kind, x, z, floor: 1, yaw, approach, entry };
 }
 
 /** Chance a customer picking its next destination heads for a casino spot. */

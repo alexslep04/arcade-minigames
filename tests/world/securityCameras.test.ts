@@ -142,7 +142,7 @@ describe('security cameras in the real arcade', () => {
       const low = LOW_ZONES.includes(cam.zone);
       const ground = groundOf(ZONES[cam.zone]);
       expect(floorOf(cam), cam.id).toBe(floorOf(ZONES[cam.zone]));
-      expect(cam.ceilingY, cam.id).toBe(low ? ground + 3.2 : undefined);
+      expect(cam.ceilingY, cam.id).toBe(low ? ground + 3.2 : cam.floor === 1 ? 10 : undefined);
       expect(cam.y - ground, cam.id).toBeGreaterThan(low ? 2.5 : 3.5);
       expect(cam.y - ground, cam.id).toBeLessThan(low ? 3.0 : 4.8);
       expect(cam.pitch, cam.id).toBeLessThan(0);
@@ -958,7 +958,7 @@ describe('ArcadeWorld security feeds and cameras', () => {
       physics: { getPlayerPosition: () => position },
       securityCameras: new SecurityCameras(scene, interactables),
       securityFeeds: new SecurityMonitors(screens, SECURITY_CAMERAS),
-      floorView: new FloorView({ 0: floorGroup(scene, 0), [-1]: floorGroup(scene, -1) }),
+      floorView: new FloorView({ 0: floorGroup(scene, 0), [-1]: floorGroup(scene, -1), 1: floorGroup(scene, 1) }),
     }) as ArcadeWorld;
     const feedRenders = () => fake.renders.filter((r) => r.target !== null).length;
     return { w, fake, position, feedRenders };

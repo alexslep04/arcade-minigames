@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RESTROOM_AREAS } from './areas';
 import { BASEMENT_CEILING_Y } from './basementLayout';
 import { FLOOR_IDS, floorGroup, stairsGroup, type FloorLights, type Point } from './floorView';
-import { FLOOR_Y, floorOf, type FloorId, type StairSpec } from './floors';
+import { ATRIUM, CASINO_DECK, FLOOR_Y, floorOf, type FloorId, type StairSpec } from './floors';
 import { WING_CORRIDOR_MID_Z, WING_ROOMS_MID_Z } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, RESTROOM_ANNEX_HEIGHT } from './stallLayout';
 
@@ -40,9 +40,12 @@ export function keepLit(material: THREE.Material): void {
 
 /** The ceiling of the room at a point: the basement's, a restroom annex, a room behind the north wall, or the arcade itself. */
 export function emergencyCeilingY({ x, z, floor }: { x: number; z: number; floor?: FloorId }): number {
+  if (floor === 1) return FLOOR_Y[1] + 5;
   if (floorOf({ floor }) === -1) return BASEMENT_CEILING_Y;
   const inside = (r: { minX: number; maxX: number; minZ: number; maxZ: number }) =>
     x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
+  if (inside(ATRIUM)) return FLOOR_Y[1] + 5;
+  if (inside(CASINO_DECK)) return FLOOR_Y[1] - CASINO_DECK.thickness;
   if (z < NORTH_WALL_BACK_Z) return NORTH_ANNEX_HEIGHT;
   return RESTROOM_AREAS.some(inside) ? RESTROOM_ANNEX_HEIGHT : ARCADE_CEILING_Y;
 }
@@ -147,6 +150,10 @@ const ramp = (at: number, none: number, all: number): number => THREE.MathUtils.
 
 /** How much of a floor's lights somebody on a stair gets: all at that floor's end, none at the other's. */
 function floorShare(floor: FloorId, { y }: Point): number {
+  if (floor === 1 || y > 0) {
+    const height = THREE.MathUtils.clamp(y / FLOOR_Y[1], 0, 1);
+    return floor === 1 ? height : 1 - height;
+  }
   const up = THREE.MathUtils.clamp((y - FLOOR_Y[-1]) / (FLOOR_Y[0] - FLOOR_Y[-1]), 0, 1);
   return floor === 0 ? up : 1 - up;
 }
@@ -321,12 +328,12 @@ export class LightingController {
     const stairs = stairsGroup(scene);
     const lights: THREE.Light[] = [];
     const slots: THREE.PointLight[] = [];
-    const declared: Record<FloorId, LightSpec[]> = { [-1]: [], 0: [] };
-    const places: Record<FloorId, THREE.Matrix4[]> = { [-1]: [], 0: [] };
+    const declared: Record<FloorId, LightSpec[]> = { [-1]: [], 0: [], 1: [] };
+    const places: Record<FloorId, THREE.Matrix4[]> = { [-1]: [], 0: [], 1: [] };
     for (const light of built) {
       if (isUnder(light, stairs)) throw new Error('A light on the stairs is data: use declareStairLights');
       if (light instanceof THREE.PointLight) {
-        const floor: FloorId = isUnder(light, basement) ? -1 : 0;
+        const floor: FloorId = isUnder(light, basement) ? -1 : isUnder(light, floorGroup(scene, 1)) ? 1 : 0;
         declared[floor].push(specOf(light));
         places[floor].push(panelMatrix(light, floor));
         // The middle floor's own lights are the pool, so its rooms keep them; another floor's are only data from here on.
@@ -377,6 +384,7 @@ export class LightingController {
     this.panels = hang(floorGroup(scene, 0), places[0]);
     this.allPanels = [
       this.panels,
+      ...(places[1].length ? [hang(floorGroup(scene, 1), places[1])] : []),
       ...(places[-1].length > 0 ? [hang(basement, places[-1])] : []),
       ...(overLamps.length > 0 ? [hang(stairs, overLamps)] : []),
     ];
