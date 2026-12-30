@@ -38,9 +38,11 @@ export const STAND_CLEAR = 'Stand clear of the doors';
 export const VENT_PROMPT = 'Hold [E] Crawl into the Vent';
 export const VENT_REFUSAL = 'Your hands are full';
 
-/** What is too big for the vent; soap and every other tool goes in a pocket. */
+/** What goes through the vent in a pocket, besides every tool but the mop. */
+const POCKET_ITEMS: ReadonlySet<HeldItem['kind']> = new Set(['soap', 'ticket_roll']);
+/** What is too big for the vent. */
 export const isTooBigForVent = (item: HeldItem | null): boolean =>
-  item !== null && (item.kind === 'tool' ? item.tool === 'mop' : item.kind !== 'soap');
+  item !== null && (item.kind === 'tool' ? item.tool === 'mop' : !POCKET_ITEMS.has(item.kind));
 
 const TOAST_MS = 2500;
 

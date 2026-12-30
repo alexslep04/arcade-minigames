@@ -675,9 +675,11 @@ describe('what is too big for the vent (V7 A3)', () => {
       tool: true, glasses: true, deed: true, ...Object.fromEntries(Object.values(JOB_ITEM_KIND).map((kind) => [kind, true])),
     } as Record<HeldItem['kind'], true>;
     const big = (Object.keys(kinds) as HeldItem['kind'][]).filter((kind) => kind !== 'tool' && isTooBigForVent({ kind } as HeldItem));
-    expect(big.sort()).toEqual(Object.keys(kinds).filter((kind) => kind !== 'tool' && kind !== 'soap').sort());
+    expect(big.sort()).toEqual(Object.keys(kinds).filter((kind) => kind !== 'tool' && kind !== 'soap' && kind !== 'ticket_roll').sort());
     expect(big).toContain('prize_box');
     expect(big).toContain('deed');
+    // Of the two that come from storage, the roll goes in a pocket and the crate does not.
+    expect([isTooBigForVent({ kind: 'ticket_roll', jobId: 'job_0' }), isTooBigForVent({ kind: 'bottle_crate', jobId: 'job_0' })]).toEqual([false, true]);
     expect(TOOL_IDS.filter((tool) => isTooBigForVent({ kind: 'tool', tool }))).toEqual(['mop']);
   });
 });
