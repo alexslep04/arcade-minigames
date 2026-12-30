@@ -28,7 +28,7 @@ type CrossingWorld = Pick<ArcadeWorld, 'getPlayerPlace' | 'standPlayer' | 'shift
 export interface CrossingPorts {
   /** Null while the game loads: nothing is asked of them before. */
   world(): CrossingWorld | null;
-  guards(): Pick<SecurityGuardManager, 'near' | 'pathDistance' | 'send'> | null;
+  guards(): Pick<SecurityGuardManager, 'near' | 'pathDistance' | 'send' | 'remembering'> | null;
   getState(): GameState;
   /** Everybody's but the player's. */
   bodies(): readonly XZ[];
@@ -39,7 +39,7 @@ export interface CrossingPorts {
   onIn(): void;
   onOut(): void;
   toast(message: string, durationMs?: number): void;
-  sound: Pick<SoundManager, 'playLiftButton' | 'playLiftDoors' | 'playLiftBell' | 'updateLiftMotor' | 'playVentCrawl' | 'playWrong'>;
+  sound: Pick<SoundManager, 'playLiftButton' | 'playLiftDoors' | 'playLiftBell' | 'updateLiftMotor' | 'playVentKnock' | 'playWrong'>;
 }
 
 export class Crossings {
@@ -62,6 +62,7 @@ export class Crossings {
     const guards: CrossingGuards = {
       near: () => (ports.guards()?.near() ?? []).map((guard) => ({ ...guard, after: guard.after || ports.alarmed() })),
       walk: (from, to) => ports.guards()?.pathDistance(from, to) ?? Infinity,
+      remembering: (work) => { ports.guards()?.remembering(work); },
       send: (id, to) => { ports.guards()?.send(id, to, CROSSING_WAIT_SECONDS); },
     };
     this.rider = new LiftRider(this.lift, LIFT, {

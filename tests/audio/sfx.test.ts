@@ -879,7 +879,7 @@ describe("the goods lift's and the vent's sounds (V7)", () => {
     const audio = stubAudio();
     const sfx = new SoundManager();
     const made = () => audio.oscillators.length + audio.noises.length;
-    for (const play of [() => sfx.playLiftButton(), () => sfx.playLiftDoors(1), () => sfx.playLiftBell(1), () => sfx.playVentCrawl()]) {
+    for (const play of [() => sfx.playLiftButton(), () => sfx.playLiftDoors(1), () => sfx.playLiftBell(1), () => sfx.playVentKnock(1)]) {
       const before = made();
       play();
       expect(made(), String(play)).toBeGreaterThan(before);

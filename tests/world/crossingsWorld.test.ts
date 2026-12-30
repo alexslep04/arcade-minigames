@@ -12,6 +12,7 @@ import { createCustomerNavigationGraph, createWorkerNavigationGraph } from '../.
 import { LIFT, STORAGE_MID, VENT_ENDS, isInLiftCar } from '../../src/world/storageLayout';
 import { VENT_CRAWL_SECONDS, VENT_HOLD_SECONDS, ventStand } from '../../src/world/vent';
 import { withTool } from '../sim/testHelpers';
+import { People } from '../../src/world/people';
 import { crossingsArcade } from './crossingsArcade';
 import { DT } from './guardArcade';
 
@@ -33,6 +34,7 @@ const cutPower = () => {
   a.t.state = dispatch(withTool(a.t.state, LOCAL_PLAYER_ID, 'wireClippers'), { type: 'POWER_CUT', playerId: LOCAL_PLAYER_ID });
 };
 const takeDeed = () => { a.t.state = { ...a.t.state, heist: { ...a.t.state.heist, deed: 'hands' } }; };
+const crawlIn = (id: 'vent_restroom' | 'vent_storage', wanted = true) => a.until(() => a.t.mode === 'crawling', 4, wanted, null, id);
 /** The doors swing to where they are going, with somebody in every doorway of `held`. */
 const settle = (held: readonly XZ[]) => {
   for (let i = 0; i < 8; i++) {
@@ -256,6 +258,35 @@ describe('guards after him', () => {
     expect(isInLiftCar(a.guard)).toBe(false);
   }, LONG);
 
+  it('several of them crowding round its open doors, not one body stands in the car', () => {
+    for (const floor of [0, -1] as const) {
+      a.begin();
+      if (floor === -1) {
+        a.put(CAR);
+        a.crossings.rider.press('lift_down');
+        a.until(() => a.t.events.includes('opened'), 15);
+      }
+      const people = new People(a.physics as never, a.world.getStaticFloor(), a.world.getChokepoints(), a.world.getStaticFloor(-1));
+      const { x, z } = liftLanding(LIFT, floor);
+      a.guards.getAgents().forEach((g, i) => Object.assign(g, { x: x + (i - 1.5) * 0.5, z: z - 1 - (i % 2), floor, yaw: 0 }));
+      let nearest = -Infinity;
+      for (let t = 0; t < 12; t += DT) {
+        a.guards.holdCatches();
+        // He moves about in the car, and they after him.
+        a.put({ x: LIFT.x + Math.sin(t) * 0.8, z: LIFT.z + 0.3 * Math.cos(1.7 * t), floor });
+        a.step(a.eye(), true, [], people.beginFrame(DT, a.guards.getBodies(true), a.here(), null));
+        for (const body of a.guards.getBodies(true)) {
+          expect(isInLiftCar(body), `floor ${floor}, ${t}: ${body.id} at ${body.x}, ${body.z}`).toBe(false);
+          if (Math.abs(body.x - LIFT.x) < 2) nearest = Math.max(nearest, body.z);
+        }
+        people.syncBodies(a.guards.getBodies(true), a.here(), new Set());
+      }
+      // They did come up to it.
+      expect(nearest, `floor ${floor}`).toBeGreaterThan(22.5);
+      people.dispose();
+    }
+  }, LONG);
+
   it('nobody who is after nobody stirs for it', () => {
     a.begin(STORAGE_MID, { x: 0, z: 20 });
     a.put(CAR);
@@ -266,9 +297,6 @@ describe('guards after him', () => {
 });
 
 describe('the vent in the real building', () => {
-  const crawlIn = (id: 'vent_restroom' | 'vent_storage', wanted = true) =>
-    a.until(() => a.t.mode === 'crawling', 4, wanted, null, id);
-
   it('takes him to the storage hall and back, on open floor, looking into the room', () => {
     a.put(FROM);
     expect(crawlIn('vent_restroom')).toBeCloseTo(VENT_HOLD_SECONDS, 0);
@@ -280,7 +308,7 @@ describe('the vent in the real building', () => {
     a.until(() => a.t.mode === 'walking', 6);
     expect(near(a.here(), FROM, 0.01)).toBe(true);
     expect(a.world.isOpenFloor(a.here())).toBe(true);
-    expect(a.sounds.playVentCrawl).toHaveBeenCalledTimes(2);
+    expect(a.sounds.playVentKnock).toHaveBeenCalledTimes(16);
   }, LONG);
 
   it('nobody sees him in it, from either end, nor touches him', () => {
@@ -318,9 +346,54 @@ describe('the vent in the real building', () => {
     crawlIn('vent_restroom');
     a.until(() => false, 1);
     a.setMode('pause');
+    const knocks = a.sounds.playVentKnock.mock.calls.length;
+    expect(knocks).toBe(3);
     a.until(() => false, 6);
     expect(a.crossings.vent.crawling).toBe(true);
     a.crossings.reset();
+    a.until(() => false, 3);
+    // He knocks on nothing under Pause, nor once he is out.
+    expect(a.sounds.playVentKnock).toHaveBeenCalledTimes(knocks);
     expect([a.crossings.vent.crawling, near(a.here(), FROM, 0.01)]).toEqual([false, true]);
+  }, LONG);
+});
+
+describe('the end of a shift', () => {
+  it('a player in the car or the vent when the shift ends stands on free floor', () => {
+    const everyPlace = [...liftLandings(LIFT, 0), ...liftLandings(LIFT, -1), ...VENT_ENDS.flatMap(ventStand)];
+    const check = (label: string) => {
+      a.crossings.reset();
+      const at = a.here();
+      expect(a.world.isOpenFloor(at), `${label}: ${JSON.stringify(at)}`).toBe(true);
+      const gaps = [...a.guards.getBodies(true), ...a.t.bodies].filter((b) => sameFloor(b, at)).map((b) => flatDistance(b, at));
+      expect(Math.min(Infinity, ...gaps), label).toBeGreaterThanOrEqual(0.7);
+      expect([a.crossings.vent.crawling, a.crossings.lift.floor], label).toEqual([false, 0]);
+    };
+    for (const from of [0, -1] as const) {
+      // Standing open, its doors shutting, on the way, past halfway, and there.
+      for (const seconds of [0, 0.5, 3, 7, 9.5, 11]) {
+        a.begin();
+        a.crossings.lift.reset(from);
+        a.crossings.stepLift(0, true, true);
+        a.put({ ...CAR, floor: from });
+        a.t.bodies = everyPlace;
+        if (seconds > 0) expect(a.crossings.rider.press(from === 0 ? 'lift_down' : 'lift_up')).toBe(true);
+        a.until(() => false, seconds);
+        const { floor } = a.crossings.lift;
+        expect([floorOf(a.here()), floor]).toEqual(seconds < 5 ? [from, from] : [-1 - from, -1 - from]);
+        check(`car from ${from}, ${seconds} s`);
+        expect(floorOf(a.here())).toBe(floor);
+      }
+    }
+    for (const end of VENT_ENDS) for (const seconds of [0.5, 1.9, 2.1, 3.9]) {
+      a.begin();
+      a.put(ventStand(end)[0]);
+      crawlIn(end.id);
+      a.t.bodies = everyPlace;
+      a.until(() => false, seconds);
+      expect(a.t.mode).toBe('crawling');
+      check(`${end.id}, ${seconds} s`);
+      expect(floorOf(a.here()) === (end.floor ?? 0)).toBe(seconds < 2);
+    }
   }, LONG);
 });

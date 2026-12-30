@@ -150,6 +150,8 @@ export interface GuardNearby extends XZ {
   readonly after: boolean;
   /** Seconds since he last saw the player, wanted or not: 0 now, null never this shift. */
   readonly sinceSeen: number | null;
+  /** He has the player in sight and chases him. */
+  readonly pursuing: boolean;
 }
 
 /** Where a guard sits at the security room desk, facing the monitors. */
@@ -443,6 +445,22 @@ export class SecurityGuardManager {
     return next;
   }
 
+  /** V7: beside his route his body goes no farther than up to a place nobody lets him in. */
+  private keepBodyOut(g: Guard): void {
+    const { steer } = g;
+    const { ox, oz } = steer;
+    if ((ox === 0 && oz === 0) || !this.doors?.keepsOut?.(bodyAt(steer, g))) return;
+    // To the very edge and not to a rough share of it, or he would bob there.
+    let [out, inside] = [0, 1];
+    for (let i = 0; i < 12; i++) {
+      const share = (out + inside) / 2;
+      if (this.doors.keepsOut(shifted(g, ox * share, oz * share))) inside = share;
+      else out = share;
+    }
+    steer.ox = ox * out;
+    steer.oz = oz * out;
+  }
+
   /** What the crowd steers a guard by. */
   private steerInput(g: Guard): SteerInput {
     return {
@@ -540,9 +558,9 @@ export class SecurityGuardManager {
 
   /**
    * One alarm or one update: all the guards plan over the same graph then, so each walk is looked
-   * at once. No leaf moves meanwhile, and `openDoor` forgets what was seen of a door shut before.
+   * at once. V7: whoever asks for many walks in one go may too. No leaf moves meanwhile, and `openDoor` forgets what was seen of a door shut before.
    */
-  private remembering<T>(work: () => T): T {
+  remembering<T>(work: () => T): T {
     if (this.walks) return work();
     this.walks = new Map();
     try {
@@ -821,6 +839,7 @@ export class SecurityGuardManager {
   near(): GuardNearby[] {
     return this.guards.filter(g => g.mode !== 'escorting' && g.mode !== 'monitoring').map(g => ({
       ...placeOf(g), id: g.id, after: isHunting(g), sinceSeen: g.seenAt === null ? null : this.clock - g.seenAt,
+      pursuing: g.mode === 'pursuing',
     }));
   }
 
@@ -1581,6 +1600,7 @@ export class SecurityGuardManager {
         this.applySeatedPose(i, g);
       } else {
         if (crowd) stepSteer(g.steer, this.steerInput(g), crowd, dt);
+        this.keepBodyOut(g);
         // Animate from the distance actually covered: sprinting guards stride
         // faster and wider, a guard spinning in place stands neutral.
         const at = bodyAt(g.steer, g);

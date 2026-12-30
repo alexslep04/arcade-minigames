@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../../src/sim/engine';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
 import { AREA_SPECS, DOOR_SPECS, doorSpec, followAreas } from '../../src/world/doorRegistry';
+import type { CrowdContext } from '../../src/world/crowd';
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
 import { GUARD_FACE_TURN_RATE, GUARD_LOOK_TURN_RATE } from '../../src/world/guardSearch';
@@ -50,9 +51,9 @@ export async function guardArcade(start: XZ, more: Partial<GuardDoorControl> = {
   parkOthers(guards);
   const guard = guards.getAgents()[0];
   Object.assign(guard, start);
-  const step = (player: THREE.Vector3, wanted: boolean, holders: { x: number; z: number }[] = []) => {
+  const step = (player: THREE.Vector3, wanted: boolean, holders: { x: number; z: number }[] = [], crowd?: CrowdContext) => {
     const from = placeOf(guard);
-    guards.update(DT, player, wanted);
+    guards.update(DT, player, wanted, crowd);
     // Whatever he does, he walks where a body fits.
     expect(interactables.canWalk(from, guard), `${guard.x}, ${guard.z}`).toBe(true);
     world.updateOuterDoorTraffic([], { x: 0, z: 0 }, [...guards.getAgents(), ...holders], DT);

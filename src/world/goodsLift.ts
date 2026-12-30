@@ -297,6 +297,8 @@ export interface LiftGuard extends XZ {
   readonly after: boolean;
   /** Seconds since he last saw him, 0 now, null never. */
   readonly sinceSeen: number | null;
+  /** He chases him in plain sight now. */
+  readonly pursuing?: boolean;
 }
 
 /** That guard runs to that floor's end, and waits there. */
@@ -307,29 +309,40 @@ export type Walk = (from: XZ, to: XZ) => number;
 
 export const sawHimGo = ({ sinceSeen }: LiftGuard): boolean => sinceSeen !== null && sinceSeen <= SAW_HIM_SECONDS + EPS;
 
+const mayHear = (end: XZ, guard: LiftGuard) => flatDistance(end, guard) <= LIFT_NOISE_M + EPS;
+
+/** Who may still hear the car leave, and how far he has to the end it goes to, if that was asked. */
+export interface LiftHearer { readonly guard: LiftGuard; readonly metres: number }
+
 /**
- * Who runs where as the car leaves for the floor `to`, by `walk` from its ends. Who hears it goes
- * to the end he hears; who saw the player go in it makes for the other, by the stairs, for no guard
- * rides. Those who are after nobody don't stir.
+ * As the car leaves for `end`: who saw the player go in it makes for there at once, by the stairs,
+ * for no guard rides. Those who are after nobody don't stir. The others may hear it: `guardsWhoHear`.
  *
- * A walk's search of the building is kept only till another start is asked for, so all are asked
- * from one end and then all from the other, and none who is too far off in a straight line.
+ * A walk's search of the building is kept only till another start is asked for, and is dear: all
+ * are asked from this one end here and from the other end there, a frame later, and none who is too
+ * far off in a straight line.
  */
-export function guardsForLift(
-  guards: readonly LiftGuard[], { to, ends }: { to: FloorId; ends: Readonly<Record<FloorId, XZ>> }, walk: Walk,
+export function guardsWhoSaw(guards: readonly LiftGuard[], end: XZ, walk: Walk): { sent: readonly LiftGuard[]; others: readonly LiftHearer[] } {
+  const sent: LiftGuard[] = [];
+  const others: LiftHearer[] = [];
+  for (const guard of guards) {
+    if (!guard.after) continue;
+    const saw = sawHimGo(guard);
+    const metres = saw || mayHear(end, guard) ? walk(end, guard) : Infinity;
+    if (saw && metres < Infinity) sent.push(guard);
+    else others.push({ guard, metres });
+  }
+  return { sent, others };
+}
+
+/** Who of them hears it goes to the end he hears, by `walk` from the end it left. */
+export function guardsWhoHear(
+  others: readonly LiftHearer[], { to, ends }: { to: FloorId; ends: Readonly<Record<FloorId, XZ>> }, walk: Walk,
 ): Errand[] {
   const from = otherFloor(to);
-  const mayHear = (end: XZ, guard: LiftGuard) => flatDistance(end, guard) <= LIFT_NOISE_M + EPS;
-  const there = guards.filter(({ after }) => after).map((guard) => {
-    const saw = sawHimGo(guard);
-    const metres = saw || mayHear(ends[to], guard) ? walk(ends[to], guard) : Infinity;
-    return { guard, metres, goes: saw && metres < Infinity };
-  });
-  return there.flatMap(({ guard, metres, goes }) => {
-    const { id } = guard;
-    if (goes) return [{ id, to }];
+  return others.flatMap(({ guard, metres }) => {
     const back = mayHear(ends[from], guard) ? walk(ends[from], guard) : Infinity;
     if (Math.min(metres, back) > LIFT_NOISE_M + EPS) return [];
-    return [{ id, to: metres <= back ? to : from }];
+    return [{ id: guard.id, to: metres <= back ? to : from }];
   });
 }

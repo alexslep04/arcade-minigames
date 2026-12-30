@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   LiftRider, NO_POWER, STAND_CLEAR, VENT_PROMPT, VENT_REFUSAL, VentCrawler, isTooBigForVent,
 } from '../../src/crossings';
+import { GUARD_LIVE_MODES, workersLive } from '../../src/main';
 import { JOB_ITEM_KIND, TOOL_IDS } from '../../src/sim/equipment';
 import type { HeldItem } from '../../src/sim/types';
 import { escortBlockedToast } from '../../src/stealthFlow';
@@ -36,7 +37,7 @@ function fakes() {
       isOpen: (p: XZ) => blocked.every((b) => distanceOnFloor(b, p, []) >= 0.3),
       isClear: (p: XZ) => bodies.every((b) => distanceOnFloor(b, p, []) >= 0.7),
     },
-    guardPort: { near: () => guards, walk, send: (id: string, to: XZ) => { sent.push({ id, to }); } },
+    guardPort: { near: () => guards, walk, remembering: (work: () => void) => work(), send: (id: string, to: XZ) => { sent.push({ id, to }); } },
     toast: (message: string) => { toasts.push(message); },
   };
 }
@@ -250,7 +251,7 @@ describe('the player and the goods lift (V7 A3)', () => {
     expect(t.sent).toEqual([]);
     t.run(0.2);
     expect(t.sent).toEqual([
-      { id: 'hears', to: liftLanding(SPEC, 0) }, { id: 'saw', to: liftLanding(SPEC, -1) }, { id: 'below', to: liftLanding(SPEC, -1) },
+      { id: 'saw', to: liftLanding(SPEC, -1) }, { id: 'hears', to: liftLanding(SPEC, 0) }, { id: 'below', to: liftLanding(SPEC, -1) },
     ]);
     t.run(10);
     expect(t.sent).toHaveLength(3);
@@ -264,7 +265,7 @@ describe('the player and the goods lift (V7 A3)', () => {
     expect(t.sent).toEqual([{ id: 'sees him', to: liftLanding(SPEC, 0) }]);
   });
 
-  it('its motor is heard while it goes: in the car in full, else as far as it is on foot', () => {
+  it('its motor is heard while it goes: in the car in full, else by how far it is in a straight line', () => {
     const t = riding();
     t.rider.press('lift_down');
     t.run(0.9);
@@ -351,21 +352,58 @@ describe('the end of a shift with him in the doorway', () => {
 });
 
 describe('what its noise costs', () => {
-  it('listening asks for one way, and none from afar or in the car', () => {
+  it('to listen to it no way on foot is looked for', () => {
     const at = liftLanding(SPEC, 0);
-    for (const [me, asked] of [[place(at.x, at.z - 5), true], [place(at.x, at.z - 13), false], [place(0, 0), false]] as const) {
-      const t = riding(place(at.x, at.z - 13));
-      t.rider.press('lift_call_basement');
-      if (inCar(SPEC, me)) t.me = me;
-      t.run(1.5);
-      t.me = me;
-      const from: XZ[] = [];
-      t.guardPort.walk = (a, b) => { from.push(a); return walk(a, b); };
-      t.run(2);
-      expect(from.length > 0, `${me.z}`).toBe(asked);
-      expect(from.length).toBeLessThanOrEqual(4);
-      for (const each of from) expect(floorOf(each)).toBe(0);
+    for (const me of [place(at.x, at.z - 5), place(at.x, at.z - 13), place(0, 0)]) {
+      const t = riding(me);
+      t.guardPort.walk = () => { throw new Error('searched'); };
+      t.rider.press(me.z === 0 ? 'lift_down' : 'lift_call_basement');
+      t.run(11);
+      expect(t.lift.floor).toBe(-1);
     }
+  });
+
+  /** One who saw him, one who heard it, both near the upper landing. */
+  const leaving = () => {
+    const t = riding();
+    const from: FloorId[] = [];
+    t.guardPort.walk = (a, b) => { from.push(floorOf(a)); return walk(a, b); };
+    t.guards.push({ id: 'saw', x: 3, z: -9, after: true, sinceSeen: 0 }, { id: 'hears', x: 0, z: -9, after: true, sinceSeen: null });
+    t.rider.press('lift_down');
+    while (t.rider.step(DT) !== 'departed');
+    return { ...t, from };
+  };
+
+  it('as it leaves it asks from the end it goes to, and only the next frame from the other', () => {
+    const t = leaving();
+    expect([t.sent.map(({ id }) => id), new Set(t.from)]).toEqual([['saw'], new Set([-1])]);
+    t.from.length = 0;
+    // Time stands still: later.
+    t.rider.step(0);
+    expect(t.from).toEqual([]);
+    t.rider.step(DT);
+    expect([t.sent.map(({ id }) => id), t.from]).toEqual([['saw', 'hears'], [0]]);
+    t.rider.step(DT);
+    expect([t.sent.length, t.from.length]).toEqual([2, 1]);
+  });
+
+  it('who has him in sight by then, or leads him off or sits at the monitors, is left alone; who has only just come too', () => {
+    const chasing = leaving();
+    chasing.guards[1] = { ...chasing.guards[1], pursuing: true };
+    chasing.rider.step(DT);
+    expect(chasing.sent.map(({ id }) => id)).toEqual(['saw']);
+    const gone = leaving();
+    gone.guards[1] = { id: 'new', x: 0, z: -5, after: true, sinceSeen: null };
+    gone.rider.step(DT);
+    expect(gone.sent.map(({ id }) => id)).toEqual(['saw']);
+  });
+
+  it('the bell drops who was still to be asked', () => {
+    const t = leaving();
+    t.rider.reset();
+    t.from.length = 0;
+    t.rider.step(DT);
+    expect([t.sent.length, t.from]).toEqual([1, []]);
   });
 });
 
@@ -396,6 +434,7 @@ function crawling(at: XZ = place(-10.3, 1.4)) {
   let escorted = false;
   let handsFull = false;
   const yaws: number[] = [];
+  const knocks: number[] = [];
   /** How dark it was each time he was moved or turned. */
   const darkAt: number[] = [];
   let mode = 'walking';
@@ -412,12 +451,12 @@ function crawling(at: XZ = place(-10.3, 1.4)) {
     onIn: () => setMode('crawling'),
     onOut: () => { f.events.push('out'); setMode('walking'); },
     toast: f.toast,
-    sound: { playVentCrawl: () => f.events.push('rattle'), playWrong: () => f.events.push('wrong') },
+    sound: { playVentKnock: (count) => { knocks.push(count); }, playWrong: () => f.events.push('wrong') },
   });
   /** As main.ts does it. */
   const setMode = (next: string) => { vent.enterMode(next); mode = next; };
   return {
-    ...f, vent, yaws, darkAt, setMode,
+    ...f, vent, yaws, knocks, darkAt, setMode,
     get me() { return me; },
     set me(to) { me = to; },
     get mode() { return mode; },
@@ -450,7 +489,8 @@ describe('the player and the vent (V7 A3)', () => {
     expect([t.mode, t.vent.playerHidden(), t.vent.darkness]).toEqual(['walking', false, 0]);
     expect(t.me).toEqual(place(10, 0.8, -1));
     expect(t.yaws).toEqual([2]);
-    expect(t.events).toEqual(['rattle', 'at -1', 'at -1', 'out']);
+    expect(t.events).toEqual(['at -1', 'at -1', 'out']);
+    expect(t.knocks).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
   it('and back the same way', () => {
@@ -621,6 +661,11 @@ describe('the player and the vent (V7 A3)', () => {
     t.setMode('report');
     expect([t.events, t.toasts, t.vent.progress]).toEqual([[], [], 0]);
   });
+});
+
+it('the guards go on while he is in the vent, as when he walks', () => {
+  expect(GUARD_LIVE_MODES.has('crawling')).toBe(true);
+  expect(workersLive('shift', 'crawling')).toBe(true);
 });
 
 describe('what is too big for the vent (V7 A3)', () => {

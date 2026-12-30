@@ -1059,24 +1059,32 @@ function createCabinetAnchor(
   };
 }
 
-/** The shape of each leaf seen from its hinge: it never changes, only turns. */
-const leafShapes = new WeakMap<THREE.Object3D, THREE.Box3>();
+/** Each leaf seen from its hinge, where that is, and how far the leaf reaches from it: only its turn ever changes. */
+const leafShapes = new WeakMap<THREE.Object3D, { shape: THREE.Box3; hinge: THREE.Vector3; reach: number }>();
 
-/** Whether a door's leaf, wherever it has swung to, is that near to a point at body height. */
-function isLeafNear(pivot: THREE.Object3D, p: XZ, radius: number): boolean {
-  pivot.updateWorldMatrix(true, true);
-  const toHinge = pivot.matrixWorld.clone().invert();
-  let shape = leafShapes.get(pivot);
-  if (!shape) {
-    shape = new THREE.Box3();
+function leafShape(pivot: THREE.Object3D) {
+  let leaf = leafShapes.get(pivot);
+  if (!leaf) {
+    pivot.updateWorldMatrix(true, true);
+    const toHinge = pivot.matrixWorld.clone().invert();
+    const shape = new THREE.Box3();
     pivot.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return;
       part.geometry.computeBoundingBox();
-      shape!.union(part.geometry.boundingBox!.clone().applyMatrix4(toHinge.clone().multiply(part.matrixWorld)));
+      shape.union(part.geometry.boundingBox!.clone().applyMatrix4(toHinge.clone().multiply(part.matrixWorld)));
     });
-    leafShapes.set(pivot, shape);
+    const reach = Math.hypot(Math.max(-shape.min.x, shape.max.x), Math.max(-shape.min.z, shape.max.z));
+    leaf = { shape, hinge: pivot.getWorldPosition(new THREE.Vector3()), reach };
+    leafShapes.set(pivot, leaf);
   }
-  return shape.distanceToPoint(new THREE.Vector3(p.x, groundY(p) + 1, p.z).applyMatrix4(toHinge)) < radius;
+  return leaf;
+}
+
+/** Whether a door's leaf, wherever it has swung to, is that near to a point at body height. */
+function isLeafNear(pivot: THREE.Object3D, p: XZ, radius: number): boolean {
+  const { shape, hinge, reach } = leafShape(pivot);
+  if (Math.hypot(p.x - hinge.x, p.z - hinge.z) > reach + radius) return false;
+  return shape.distanceToPoint(pivot.worldToLocal(new THREE.Vector3(p.x, groundY(p) + 1, p.z))) < radius;
 }
 
 /** Frees every geometry, material and texture under `root`, each once. */

@@ -35,7 +35,7 @@ export async function crossingsArcade() {
   }) as unknown as { yaw: number; stamina: { value: number }; updateMovement(dt: number): void };
 
   const sounds = {
-    playLiftButton: vi.fn(), playLiftDoors: vi.fn(), playLiftBell: vi.fn(), updateLiftMotor: vi.fn(), playVentCrawl: vi.fn(), playWrong: vi.fn(),
+    playLiftButton: vi.fn(), playLiftDoors: vi.fn(), playLiftBell: vi.fn(), updateLiftMotor: vi.fn(), playVentKnock: vi.fn(), playWrong: vi.fn(),
   };
   const toast = vi.fn();
   const t = {

@@ -1097,7 +1097,11 @@ async function bootstrap(): Promise<void> {
     bodies: () => crowdBodies(),
     escorted: () => escort !== null,
     alarmed: () => alarmActive(),
-    onIn: () => setMode('crawling'),
+    onIn: () => {
+      // As on sitting down: the press that got him in does nothing more.
+      eKeyHeld = false;
+      setMode('crawling');
+    },
     onOut: () => { if (mode === 'crawling') setMode('walking'); },
     toast: (message, durationMs) => hud.showToast(message, durationMs),
     sound,

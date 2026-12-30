@@ -606,11 +606,9 @@ export class SoundManager {
     ]);
   }
 
-  /** V7: elbows and knees on tin. */
-  playVentCrawl(): void {
-    this.playLimited('ventCrawl', [0, 0.45, 0.95, 1.4, 1.9, 2.4, 2.85, 3.3].map((delay, i): ToneSpec => (
-      { type: 'triangle', startFreq: i % 2 ? 120 : 150, endFreq: 60, delay, duration: 0.14, gain: 0.14 }
-    )));
+  /** V7: an elbow or a knee on the tin of the vent, in turn by `count`. */
+  playVentKnock(count: number): void {
+    this.playLimited('ventKnock', [{ type: 'triangle', startFreq: count % 2 ? 150 : 120, endFreq: 60, duration: 0.14, gain: 0.14 }]);
   }
 
   /** V7: keeps the goods lift's motor humming; call every frame, 0 for silence. */
