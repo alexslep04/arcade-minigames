@@ -71,7 +71,7 @@ describe('StaffWingActions', () => {
     const disguise = DISGUISES.trench_coat.name;
     const cases = [
       ['office_desk_drawer', { type: 'DESK_DRAWER_TAKE' }, 'Took a Technician Override Card.'],
-      ['stockroom_ticket_crate', { type: 'STOCKROOM_TAKE', choice: 'tickets' }, 'Took 150 tickets from the stockroom.'],
+      ['stockroom_ticket_crate', { type: 'STOCKROOM_TAKE', choice: 'tickets' }, 'Took 150 tickets from the prize cage.'],
       ['stockroom_disguise_crate', { type: 'STOCKROOM_TAKE', choice: 'disguise' }, `Took a new outfit: ${disguise}.`],
       ['evidence_locker', { type: 'EVIDENCE_TAKE' }, 'Took back the evidence: $12.50, 80 tickets, 2 wallets.'],
     ] as const;
@@ -197,7 +197,7 @@ describe('StaffWingActions', () => {
   it('witnessed is sampled at completion', () => {
     const texts: Record<WingHoldId, string> = {
       office_desk_drawer: 'Took a Technician Override Card',
-      stockroom_ticket_crate: 'Took 150 tickets from the stockroom',
+      stockroom_ticket_crate: 'Took 150 tickets from the prize cage',
       stockroom_disguise_crate: `Took a new outfit: ${DISGUISES.trench_coat.name}`,
       evidence_locker: 'Took back the evidence: $12.50, 80 tickets, 2 wallets',
     };
@@ -240,7 +240,7 @@ describe('StaffWingActions', () => {
     // The tickets are still there.
     t.press('stockroom_ticket_crate');
     t.hold('stockroom_ticket_crate', 2.1);
-    expect(t.toasts[1]).toBe('Took 150 tickets from the stockroom.');
+    expect(t.toasts[1]).toBe('Took 150 tickets from the prize cage.');
   });
 
   it('what is already taken or empty says so and starts no hold', () => {
@@ -255,8 +255,8 @@ describe('StaffWingActions', () => {
     }
     expect(t.toasts).toEqual([
       'Desk drawer (empty)',
-      'Stockroom already raided this shift',
-      'Stockroom already raided this shift',
+      'Prize cage already raided this shift',
+      'Prize cage already raided this shift',
       'Evidence locker (empty)',
     ]);
     expect(t.sound.playWrong).toHaveBeenCalledTimes(IDS.length);

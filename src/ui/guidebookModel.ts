@@ -50,11 +50,11 @@ function firstShift(state: GameState): string[] {
         'Go to the Manager at his booth in the lobby. Press [E] to clock in.',
         `You then have ${minutes} minutes to get ${quota} tickets. That is your quota.`,
       ]),
-    'No cash? Do jobs: see pages 2 and 3. The Job Board hangs behind the Manager.',
-    'Spend the cash on arcade games. They pay tickets.',
-    'Enough tickets? See the Manager to clock out. You lose part of what you carry, so read page 6 first.',
-    'Below quota at the end, your run is over.',
-    'Time stops while you read.',
+    'Job Board behind the Manager. For jobs see pages 2 and 3.',
+    'Spend job pay on games for tickets.',
+    'Read page 6 before you clock out with the Manager.',
+    'Below quota? Your run ends.',
+    'The South and West stairs lead to basement storage. Time stops while you read.',
   ];
 }
 
@@ -79,12 +79,12 @@ function jobsAndTools(state: GameState): string[] {
   return [
     `The Job Board lists ${JOBS_PER_SHIFT} jobs. Each pays ${dollars(least)} or more. ` +
       `Finish all for ${dollars(ALL_JOBS_BONUS_CENTS)} extra.`,
-    'It names the tool you need. Look in the Maintenance room, next door.',
-    'You can hold one thing.',
-    `Put tools back before the shift ends, or pay ${dollars(MISSING_EQUIPMENT_FINE_CENTS)} each.`,
+    'Get tools in Maintenance. Carry one item.',
+    'Take the South or West stairs to basement storage for supplies.',
+    `Return tools by shift end or pay ${dollars(MISSING_EQUIPMENT_FINE_CENTS)} each.`,
     `No job needs the ${toolNames(CRIME_TOOLS)}. They are for stealing.`,
     `Hold the ${toolNames(CONTRABAND_TOOLS)} at shift end and a guard follows you next shift.`,
-    'Dez, at the back of The Token Tap bar, sells tips during a shift.',
+    'Dez at The Token Tap sells tips.',
   ];
 }
 
@@ -123,11 +123,12 @@ function lockerAndUpgrades(state: GameState): string[] {
 
 function guardsAndDisguises(): string[] {
   return [
-    'If a person or camera sees you steal, your outfit is wanted all shift. If you are seen in a locked room, an alarm rings.',
+    'Seen stealing? Your outfit is wanted all shift. Seen trespassing? An alarm rings.',
     `Caught? You lose stolen things, then must beat a game's record. Win: pay ${percent(SHAKEDOWN_PASS_FEE_RATE)} of your cash. ` +
       `Lose: ${percent(SHAKEDOWN_FAIL_CUT_RATE)}, or all after an alarm. Then a guard follows you.`,
-    'To hide, lose the guards, shut yourself in a restroom stall and press [C]. If seen, the new outfit is wanted too.',
-    `Get outfits first: from Dez, or the Prize Claw at ${CLAW_MACHINE_TICKET_COST} tickets a try.`,
+    'Hide in big crates with lids ajar. Guards sometimes look inside.',
+    'Lose the guards. Shut a stall door and press [C]. Seen changing? Your new outfit is wanted too.',
+    `Get outfits from Dez or the Prize Claw at ${CLAW_MACHINE_TICKET_COST} tickets a try.`,
   ];
 }
 

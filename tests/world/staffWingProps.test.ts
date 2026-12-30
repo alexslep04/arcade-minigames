@@ -307,7 +307,7 @@ describe('the staff wing props (V4E)', () => {
     expect(read('stockroom_disguise_crate', base)).toEqual(['Hold [E] Take an Outfit', true]);
     const raided = security({ stockroomTaken: true });
     for (const id of ['stockroom_ticket_crate', 'stockroom_disguise_crate'] as const) {
-      expect(read(id, raided)).toEqual(['Stockroom already raided this shift', false]);
+      expect(read(id, raided)).toEqual(['Prize cage already raided this shift', false]);
     }
     // A refusal is the disguise crate's alone, whatever its text.
     const wing = wingContext(base, P);

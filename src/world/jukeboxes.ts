@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { jukeboxVolume } from '../audio/sfx';
 import type { XZ } from './crowd';
-import { distanceOnFloor } from './floors';
+import { distanceOnFloor, stairAt, stairMetres } from './floors';
 import type { InteractableManager } from './interactables';
 import { JUKEBOX_SPOT } from './jobSpots';
 import { keepLit } from './lighting';
@@ -39,11 +39,13 @@ export function isJukeboxId(id: string): id is JukeboxId {
 
 /** 0..1: the loudest working jukebox at this point. None is heard through a floor. */
 export function jukeboxesVolumeAt(at: XZ, brokenIds: ReadonlySet<JukeboxId>): number {
+  const stair = stairAt(at);
+  const walked = stair ? stairMetres(at, stair) : 0;
   let loudest = 0;
   for (const spot of JUKEBOX_SPOTS) {
-    if (!brokenIds.has(spot.id)) loudest = Math.max(loudest, jukeboxVolume(distanceOnFloor(at, spot)));
+    if (!brokenIds.has(spot.id)) loudest = Math.max(loudest, jukeboxVolume(distanceOnFloor(stair?.top ?? at, spot) + walked));
   }
-  return loudest;
+  return loudest / (1 + walked);
 }
 
 const WIDTH = 0.95;

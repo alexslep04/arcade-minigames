@@ -823,6 +823,9 @@ async function bootstrap(): Promise<void> {
   const sound = new SoundManager();
   silenceJukeboxWhenHidden(sound, document);
   silenceLiftWhenHidden(sound, document);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) sound.updateBasementHum(false);
+  });
   const hud = new HudView();
   const upgradeShop = new UpgradeShopModal();
   const barModal = new BarModal();
@@ -4180,7 +4183,9 @@ async function bootstrap(): Promise<void> {
       );
 
       const eye = world.getCamera().position;
-      sound.updateJukebox(jukeboxTuneVolume(
+      sound.updateBasementHum(!document.hidden && !SILENT_MODES.has(mode) &&
+        !isPowerOut(state) && world.getPlayerPlace().floor === -1);
+      sound.updateJukebox(document.hidden ? 0 : jukeboxTuneVolume(
         mode, placeOfEye(eye), jukeboxBroken ? TOKEN_TAP_JUKEBOX : NO_JUKEBOX, isPowerOut(state),
       ));
 

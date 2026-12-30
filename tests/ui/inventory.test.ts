@@ -414,7 +414,7 @@ describe('InventoryModal', () => {
         buildInventoryView(state, LOCAL_PLAYER_ID, OUTSIDE), 'I', vi.fn());
       return container.findAll(el => el.classList.contains('inventory-job')).map(r => r.children.map(c => c.textContent));
     };
-    const label = 'Restore Power: use the main power panel in the electrical room (pass included) — $3.00 · Needs: Electrical Kit';
+    const label = 'Restore Power: use the main power panel in the basement electrical room (pass included) — $3.00 · Needs: Electrical Kit';
     expect(rows(cut)).toHaveLength(5);
     expect(rows(cut)[4]).toEqual([label, 'EXTRA']);
     const done = { ...cut, jobs: { ...cut.jobs, list: cut.jobs.list.map((j) =>

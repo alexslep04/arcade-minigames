@@ -242,6 +242,13 @@ function legsOf(line: readonly XZ[], p: XZ) {
 const least = <T>(items: readonly T[], by: (item: T) => number): T =>
   items.reduce((best, item) => (by(item) < by(best) ? item : best));
 
+/** Metres walked from the top along a flight, including the turns on the landings. */
+export function stairMetres(p: XZ, stair: StairSpec): number {
+  const legs = legsOf(stairLine(stair), p);
+  const here = least(legs, leg => leg.beside);
+  return legs.slice(0, legs.indexOf(here) + 1).reduce((n, leg) => n + flatDistance(leg.from, leg.to), 0) - here.left;
+}
+
 /** Going less than this much along a stair's line, or into the wall its door is in, somebody is going to neither end of it. */
 const ALONG_STAIR = 0.3;
 /** So near a leg of its line somebody may have come from it just now, or be turning into it. */

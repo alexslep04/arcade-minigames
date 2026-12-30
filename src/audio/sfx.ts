@@ -60,6 +60,7 @@ const CLAW_MOTOR_RAMP_S = 0.025;
 
 /** V7: the goods lift's motor, a hum lower than the claw's, at its loudest in the car. */
 const LIFT_MOTOR_HZ = 52;
+export const BASEMENT_HUM_GAIN = 0.004;
 export const LIFT_MOTOR_GAIN = 0.03;
 /** How long it takes to reach a new loudness, or silence. */
 const LIFT_MOTOR_GLIDE_S = 0.15;
@@ -134,6 +135,7 @@ export class SoundManager {
   /** When the last fade to silence is over on the audio clock; null while the tune plays. */
   private jukeboxSilentAt: number | null = null;
   /** The goods lift's hum while it runs, and the loudness it goes to. */
+  private hum: ClawMotorVoice | null = null;
   private liftMotor: (ClawMotorVoice & { to: number }) | null = null;
 
   /**
@@ -621,6 +623,33 @@ export class SoundManager {
   /** V7: an elbow or a knee on the tin of the vent, in turn by `count`. */
   playVentKnock(count: number): void {
     this.playLimited('ventKnock', [{ type: 'triangle', startFreq: count % 2 ? 150 : 120, endFreq: 60, duration: 0.14, gain: 0.14 }]);
+  }
+
+  /** One quiet mains hum downstairs. Release the voice when the floor goes silent. */
+  updateBasementHum(on: boolean): void {
+    const { ctx, masterGain, hum } = this;
+    if (!ctx || !masterGain) return;
+    if (!on || this.volume <= 0) {
+      if (!hum) return;
+      this.hum = null;
+      hum.gain.gain.cancelScheduledValues(ctx.currentTime);
+      hum.gain.gain.setValueAtTime(hum.gain.gain.value, ctx.currentTime);
+      hum.gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.04);
+      hum.osc.onended = () => hum.gain.disconnect();
+      hum.osc.stop(ctx.currentTime + 0.04);
+      return;
+    }
+    if (hum) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(60, ctx.currentTime);
+    gain.gain.setValueAtTime(0, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(BASEMENT_HUM_GAIN, ctx.currentTime + 0.2);
+    osc.connect(gain);
+    gain.connect(masterGain);
+    osc.start(ctx.currentTime);
+    this.hum = { osc, gain };
   }
 
   /** V7: keeps the goods lift's motor humming; call every frame, 0 for silence. */

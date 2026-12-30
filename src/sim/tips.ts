@@ -22,9 +22,9 @@ export const TIPS: readonly Tip[] = [
   },
   {
     id: 'wire_clippers', title: 'Using the Wire Clippers', priceCents: 300, heist: false,
-    text: 'They hang in the maintenance room. Use them in the electrical room, behind a keycard door. One panel ' +
-      'kills the lights, not the cameras; the other kills the cameras. A camera watches both, so cut while its ' +
-      "lamp is dark, then leave fast. Workers soon fix it. Holding them at shift end? They're taken, and a " +
+    text: 'Find them in Maintenance. Use a keycard or job pass downstairs in the basement electrical room. One panel ' +
+      'cuts power. The other cuts cameras. Cameras watch both panels and the corridor. Cut while the ' +
+      "lamps are dark. Workers fix cuts. Keep clippers at shift end? Confiscated, and a " +
       'guard follows next shift.',
   },
   {
@@ -43,7 +43,7 @@ export const TIPS: readonly Tip[] = [
     id: 'outfits', title: 'Changing outfits', priceCents: 300, heist: false,
     text: 'Guards look for your clothes, not your face. Wanted? Lose the guards, then change in any restroom: shut ' +
       "the stall door and let nobody see you. Seen changing, the new one's wanted too. The old one stays " +
-      'wanted. Get new ones from me or the claw, or take one from the stockroom unseen.',
+      'wanted. Get new ones from me or the claw, or take one from the basement prize cage unseen.',
   },
   {
     id: 'pockets', title: 'Picking pockets', priceCents: 300, heist: false,
@@ -72,8 +72,8 @@ export const TIPS: readonly Tip[] = [
   },
   {
     id: 'heist_lobby', title: 'The heist: the way in', priceCents: 500, heist: true,
-    text: "The heist opens after your third payment on this arcade. The deed is in the casino's vault, downstairs. " +
-      'Its stairs need a keycard lifted this shift, and a camera watches the hallway. Camera lamps flash ' +
+    text: "After your third payment, take the East stairs down from the casino to the vault. " +
+      'Lift a keycard this shift. A camera watches the vault hallway. Camera lamps flash ' +
       "red? Somebody's watching: wait. When they're dark, go in, or cut the camera wires to be sure. Caught " +
       'there, the vault shuts till next shift.',
   },
@@ -85,9 +85,9 @@ export const TIPS: readonly Tip[] = [
   },
   {
     id: 'heist_getaway', title: 'The heist: the way out', priceCents: 500, heist: true,
-    text: 'The safe in the vault has three dials, each faster. Go in with empty hands and an espresso in you. A ' +
-      'mistake makes noise, and a guard may come. When the last dial opens, the alarm rings, every guard comes, ' +
-      'and no outfit hides you. Run out through the front entrance: caught or out of time, the deed goes back.',
+    text: 'Empty your hands. Drink an espresso. The vault safe has three dials, each faster. Mistakes draw guards. ' +
+      'Take the deed and the alarm rings. No outfit helps. Back up the East stairs or through the fire exit ' +
+      'into the arcade hall, then out the front entrance. Caught or out of time, the deed goes back.',
   },
 ];
 

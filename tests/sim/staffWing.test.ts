@@ -24,7 +24,7 @@ import { carriedDisguises, DISGUISE_CARRY_REFUSAL, DISGUISES } from '../../src/s
 const playerId = LOCAL_PLAYER_ID;
 const ALL_IDS = Object.keys(DISGUISES) as DisguiseId[];
 const WALLETS = [{ id: 'wallet_1_0', cashCents: 500 }, { id: 'wallet_1_1', cashCents: 700 }];
-const RAIDED = 'Stockroom already raided this shift';
+const RAIDED = 'Prize cage already raided this shift';
 const seeded = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 
 type WingAction = Parameters<typeof applyStaffWing>[1];

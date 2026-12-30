@@ -35,7 +35,7 @@ function outageBoard(status: ShiftJob['status'] = 'open'): GameState {
 }
 
 const RESTORE_LINE =
-  'Restore Power: use the main power panel in the electrical room (pass included) — $3.00 · Needs: Electrical Kit';
+  'Restore Power: use the main power panel in the basement electrical room (pass included) — $3.00 · Needs: Electrical Kit';
 
 describe('buildJobBoardView', () => {
   it('the board lists it apart, as EXTRA, after the four', () => {

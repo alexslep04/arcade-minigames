@@ -200,3 +200,10 @@ describe('when the jukebox plays (V4B)', () => {
     }
   });
 });
+
+it('the tune fades along the East stairs and never comes through the slab', () => {
+  const hear = (x: number, floor: 0 | -1 = 0) => jukeboxTuneVolume('walking', { x, z: -2, floor }, new Set());
+  expect(hear(28, -1)).toBe(0);
+  expect(hear(32)).toBeGreaterThan(hear(33));
+  expect(hear(33)).toBeGreaterThan(0);
+});

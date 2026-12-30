@@ -49,7 +49,7 @@ export function createSecurityState(): GameState['security'] {
 
 type StockroomChoice = Extract<Action, { type: 'STOCKROOM_TAKE' }>['choice'];
 
-const STOCKROOM_RAIDED_REFUSAL = 'Stockroom already raided this shift';
+const STOCKROOM_RAIDED_REFUSAL = 'Prize cage already raided this shift';
 const NO_NEW_OUTFITS_REFUSAL = 'No new outfits in stock';
 
 function lockedDisguises(player: PlayerState): DisguiseId[] {

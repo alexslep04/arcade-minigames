@@ -219,7 +219,7 @@ describe('the storage hall and the prize cage (V7)', () => {
 
     const read = (id: InteractableId, state: GameState, from: XZ) =>
       arcade.interactables.update(aim(from, middleOf(id)), state, P, { wing: wingContext(state, P) });
-    const RAIDED = 'Stockroom already raided this shift';
+    const RAIDED = 'Prize cage already raided this shift';
     for (const [first, second, label] of [
       [STOCKROOM_TICKET_CRATE, STOCKROOM_DISGUISE_CRATE, 'Hold [E] Take 150 Tickets'],
       [STOCKROOM_DISGUISE_CRATE, STOCKROOM_TICKET_CRATE, 'Hold [E] Take an Outfit'],

@@ -48,7 +48,7 @@ function takenText(id: WingHoldId, before: GameState, after: GameState): string 
   const tickets = after.tickets - before.tickets;
   switch (id) {
     case 'office_desk_drawer': return `Took a ${OVERRIDE_CARD_LABEL}`;
-    case 'stockroom_ticket_crate': return `Took ${tickets} tickets from the stockroom`;
+    case 'stockroom_ticket_crate': return `Took ${tickets} tickets from the prize cage`;
     case 'stockroom_disguise_crate': {
       const outfit = now.wardrobe.unlocked.find((d) => !was.wardrobe.unlocked.includes(d));
       return outfit ? `Took a new outfit: ${DISGUISES[outfit].name}` : 'Took a new outfit';

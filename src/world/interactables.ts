@@ -539,7 +539,7 @@ export function wingPropPrompt(
       return wing.drawerTaken ? cannot('Desk drawer (empty)') : can('Hold [E] Search the Desk Drawer');
     case 'stockroom_ticket_crate':
     case 'stockroom_disguise_crate':
-      if (wing.stockroomTaken) return cannot('Stockroom already raided this shift');
+      if (wing.stockroomTaken) return cannot('Prize cage already raided this shift');
       if (id === 'stockroom_ticket_crate') return can(`Hold [E] Take ${STOCKROOM_TICKETS} Tickets`);
       return wing.stockroomDisguiseRefusal === null
         ? can('Hold [E] Take an Outfit')

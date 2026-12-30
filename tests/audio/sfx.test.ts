@@ -892,6 +892,21 @@ describe("the goods lift's and the vent's sounds (V7)", () => {
     expect(made()).toBe(before);
   });
 
+  it('the basement hum uses one sine voice and releases it on silence', () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    sfx.unlock();
+    sfx.updateBasementHum(true);
+    sfx.updateBasementHum(true);
+    expect(audio.oscillators).toHaveLength(1);
+    const [osc] = audio.oscillators;
+    expect(osc.type).toBe('sine');
+    expect(audio.gains.at(-1)!.gain.linearRampToValueAtTime.mock.lastCall![0]).toBe(0.004);
+    sfx.updateBasementHum(false);
+    sfx.updateBasementHum(false);
+    expect(osc.stop).toHaveBeenCalledTimes(1);
+  });
+
   it("the motor is one low hum that follows its loudness, and ends", () => {
     const audio = stubAudio();
     const sfx = new SoundManager();
