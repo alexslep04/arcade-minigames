@@ -51,6 +51,8 @@ export interface StairWell {
   head: FloorRect;
   /** The basement's ground before the last step, open to the room there. */
   foot: FloorRect;
+  /** A lamp over each turn of the landing, not one over its middle. For one more lamp more of the floor's far lights are out before the first step, so fewer fade on the steps. */
+  lampAtEachTurn?: true;
   doors: readonly StairDoor[];
 }
 
@@ -161,6 +163,8 @@ export const EAST_STAIRS: StairSpec & { well: StairWell } = {
     block: { minX: 29.34, maxX: 36.44, minZ: -3.34, maxZ: 1.54 },
     head: { minX: 29.34, maxX: 31.3, minZ: -3, maxZ: -1 },
     foot: { minX: 29.34, maxX: 31.3, minZ: -0.8, maxZ: 1.54, floor: -1 },
+    // From its steps the whole length of the casino and the hall is in view (R23).
+    lampAtEachTurn: true,
     doors: [{
       // Its leaf comes to rest along the well's North wall.
       id: 'vault_lobby_door', wall: 'east', min: -2.9, max: -1.1, height: 2.6,

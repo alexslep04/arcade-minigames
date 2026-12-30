@@ -227,7 +227,9 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
       expect(p.lights.some(({ name }) => /^(west|south|east|fire)_/.test(name))).toBe(true);
       const kept = Object.fromEntries(inView.map((area) => [area, lightOf(p, area) / today[area]]));
       for (const area of inView) {
-        const least = area === own ? 0.95 : 0.9;
+        // R23: the third lamp on the East stairs takes one more light from the far West wing. Without it those lights go out in one flick on the steps.
+        const fromEastStairs = x === 25 && z === -2;
+        const least = area === own ? 0.95 : fromEastStairs && area === 'west_wing' ? 0.86 : 0.9;
         expect(kept[area], JSON.stringify(kept)).toBeGreaterThanOrEqual(least);
       }
     });

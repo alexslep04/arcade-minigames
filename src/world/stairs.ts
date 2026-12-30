@@ -80,8 +80,7 @@ export function buildStairs(
   steps.add(well.foot, FLOOR_Y[-1] - 0.1, FLOOR_Y[-1]);
 
   const lights: LightSpec[] = [];
-  const lamp = (r: FloorRect, ceiling: number) => {
-    const { x, z } = middle(r);
+  const lamp = ({ x, z }: { x: number; z: number }, ceiling: number) => {
     group.add(box(0.5, 0.05, 0.25, lampMat, x, ceiling - 0.025, z));
     lights.push({
       name: `${spec.id}_lamp_${lights.length}`, x, z, y: ceiling - LAMP.below,
@@ -89,12 +88,12 @@ export function buildStairs(
       panel: { x: x + 0.62, z },
     });
   };
-  lamp(well.head, FLOOR_Y[0] + HEADROOM_M);
+  lamp(middle(well.head), FLOOR_Y[0] + HEADROOM_M);
 
   for (const flight of flights) {
     if (flight.from === flight.to) {
       ground(flight, flight.from);
-      lamp(flight, flight.from + HEADROOM_M);
+      for (const at of well.lampAtEachTurn ? spec.via : [middle(flight)]) lamp(at, flight.from + HEADROOM_M);
       continue;
     }
     addSteps(flight, steps, edges, hide);

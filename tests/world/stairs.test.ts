@@ -175,18 +175,17 @@ describe('the South stairs in the built arcade', () => {
     expect(at(top)).toEqual(middle);
     const { pool } = world.getLighting();
     expect(pool.lights).toHaveLength(LIGHT_POOL_SIZE);
-    // 29 upstairs as ever, 21 in the basement beside the vault's own, 2 on each of the stairs.
+    // 29 upstairs as ever, 21 in the basement beside the vault's own, 2 on each of the stairs and 3 on the East ones (R23).
     expect([LIGHT_POOL_SIZE, BASEMENT_LIGHTS.length]).toEqual([29, 21]);
-    expect((stairsGroup(scene).userData.lights as { lights: unknown[] }[]).map((stair) => stair.lights.length)).toEqual([2, 2, 2, 2]);
+    expect((stairsGroup(scene).userData.lights as { lights: unknown[] }[]).map((stair) => stair.lights.length)).toEqual([2, 2, 3, 2]);
   });
 
   /**
-   * The East stairs have the most: up to 9.9% for the far end of the hall, 54 m off, straight through the door
-   * from the first flight, and 5% for anything within 40 m. With a third lamp it would be 4%, but then the West wing
-   * is too dim from the casino (floorView.test.ts).
+   * The East stairs have the most, for the far end of the hall, 50 m off, straight through the door from the
+   * first flight: 4%. With two lamps like the others it was 9%, over in about a frame of a sprint (R23).
    */
-  const MOST = { east_stairs: 0.1 } as Readonly<Record<string, number>>;
-  it('on none of the stairs does the light of a place in view change by more than 2.5% of full light in a 5 cm step, but 10% on the East ones', () => {
+  const MOST = { east_stairs: 0.045 } as Readonly<Record<string, number>>;
+  it('on none of the stairs does the light of a place in view change by more than 2.5% of full light in a 5 cm step, but 4.5% on the East ones', () => {
     const { pool } = world.getLighting();
     for (const { well: { doors } } of STAIRS as readonly { well: StairWell }[]) for (const { id } of doors) swing(id, true);
     const places: THREE.Vector3[] = [];
