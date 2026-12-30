@@ -4,6 +4,7 @@ import { CasinoWarTable3D } from './casinoWarTable3d';
 import { MonteTable3D } from './monteTable3d';
 import { PlinkoMachine3D } from './plinkoMachine3d';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   ALL_MACHINE_IDS,
   GLINT_RANGE_METERS,
@@ -17,6 +18,7 @@ import { ScavengeProps } from './scavengeProps';
 import { addFenceNpc } from './fenceNpc';
 import { addFrankCorner } from './loanShark';
 import { LightingController, hangPanelClearOf } from './lighting';
+import { FloorView, floorGroup, floorsInView, groupByFloor, viewpoint } from './floorView';
 import {
   AssetRegistry,
   MACHINE_ASSET_ID,
@@ -67,7 +69,8 @@ import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
-import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, type DoorUser } from './doorRegistry';
+import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, opensFrom, type DoorUser } from './doorRegistry';
+import { EAST_STAIRS, EYE_HEIGHT_M, FIRE_STAIRS, FLOOR_Y, SOUTH_STAIRS, STAIRS, WEST_STAIRS, cutOut, distanceOnFloor, floorOf, floorsMeet, groundBelow, groundY, inRect, placeOf, placeOfFeet, sameFloor, shifted, type FloorId, type FloorRect } from './floors';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import type { RestroomZone, WaypointNode } from './npcs';
 import {
@@ -78,7 +81,8 @@ import {
   type CasinoSeatSpot,
 } from './casinoSeats';
 import { People } from './people';
-import { PhysicsWorld } from './physics';
+import { addMiddleSlab } from './middleSlab';
+import { PLAYER_RADIUS_M, PhysicsWorld } from './physics';
 import {
   ALL_STALL_DOOR_IDS,
   OUTER_DOOR_NPC_RADIUS_M,
@@ -103,7 +107,6 @@ import { LOST_AND_FOUND_BIN, buildLostAndFound } from './lostAndFound';
 import type { HingedDoor } from './hingedDoor';
 import {
   MAINTENANCE_DISPOSAL,
-  MAINTENANCE_FRIDGE,
   MAINTENANCE_REST_SPOTS,
   MAINTENANCE_ROOM_BOUNDS,
   ToolSpotItems,
@@ -126,18 +129,32 @@ import {
   type TokenTapLounge,
 } from './tokenTapLounge';
 import { buildStaffWing, type StaffWing } from './staffWing';
-import { STAFF_WING_BOUNDS, WING_GUARD_EDGES, WING_GUARD_NODES } from './staffWingLayout';
+import { buildElectricalRoom } from './electricalRoom';
+import { BREAK_ROOM_WING_DOOR_INSIDE, STAFF_WING_BOUNDS, STAFF_WING_WEST_DOOR, WING_GUARD_EDGES, WING_GUARD_NODES } from './staffWingLayout';
+import { DRINKS_FRIDGE, STORAGE_EDGES, STORAGE_NODES, STORAGE_NODE_LIST } from './storageLayout';
+import { buildStorage } from './storageProps';
 import type { LoungeSlide } from './loungeTvContent';
 import { buildVault } from './vault';
+import { buildBasement } from './basement';
+import { BASEMENT_EDGES, BASEMENT_NODES } from './basementLayout';
+import { buildStairs } from './stairs';
 import {
-  VAULT_LOBBY_BOUNDS,
-  VAULT_LOBBY_DOOR_HEIGHT,
+  FIRE_EXIT_DOOR,
+  VAULT_CORNER,
+  VAULT_DOOR_FRONT,
   VAULT_LOBBY_FRONT,
-  VAULT_LOBBY_SEARCH_POINTS,
+  VAULT_PASSAGE_MIDDLE,
   VAULT_SEARCH_POINT,
+  VAULT_STAIRS_DOOR,
 } from './vaultLayout';
 import { buildVendingMachines, type VendingMachines } from './vendingMachines';
 import type { SeatAnchor } from './seatedTable';
+import { LIFT_DOOR, liftDoor, type GoodsLift, type LiftButtonId } from './goodsLift';
+import { HIDE_CRATES, HIDE_CRATE_SIZE, slitEye, type HideCrate, type Look } from './hideCrates';
+import { touchesTrolley } from './rollingCrate';
+import { HideCrates3d } from './hideCrates3d';
+import { GoodsLift3d, VentGrilles3d } from './goodsLift3d';
+import { LIFT, VENT_ENDS, isInLiftCar } from './storageLayout';
 import { BAR_BOOTHS, SEAT_FURNITURE, SOUTH_BOOTHS, WAITING_BENCHES, type PlayerSeat } from './playerSeats';
 import { SeatGlide } from './seating';
 import {
@@ -288,7 +305,11 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
  * (West 37-42, South 43-48), re-indexed from the customer graph with their
  * zone tags, then the staff rooms: maintenance room (49-50), employee room (51-52),
  * security room (53-55) and employee restroom (56-57), then the casino restroom's front, entry and spine
- * (58-62), the staff wing (63-69) and the vault (70-72). Stall interiors are left out, so guards never path into a stall.
+ * (58-62), the staff wing (63-69), the vault (70-72), the South stairs from the lounge down (73-76)
+ * and the basement (77-88, 89-94), the West stairs (95-98), the way from the casino down the East
+ * stairs, past the vault and up the fire stairs into the hall (99-108), the storage hall (109-127)
+ * and the Break Room's door to the staff hallway (128). Stall interiors are left out, so guards never
+ * path into a stall.
  */
 export function createGuardNavigationGraph(): WaypointNode[] {
   const customer = createCustomerNavigationGraph();
@@ -300,9 +321,9 @@ export function createGuardNavigationGraph(): WaypointNode[] {
     const taken = customer.map((_, i) => i).filter(i => !customer[i].stallId && take(customer[i]));
     taken.forEach((i, k) => remap.set(i, from + k));
     for (const i of taken) {
-      const { x, z, zone, neighbors } = customer[i];
+      const { zone, neighbors } = customer[i];
       const own = remap.get(i)!;
-      nodes.push({ x, z, neighbors: neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!), ...(zone ? { zone } : {}) });
+      nodes.push({ ...placeOf(customer[i]), neighbors: neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!), ...(zone ? { zone } : {}) });
       for (const j of nodes[own].neighbors) if (j < from) nodes[j].neighbors.push(own);
     }
   };
@@ -328,7 +349,7 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   // joined to lobby nodes 2 and 4, then just inside, then the desk seat.
   const front = nodes.push({ ...SECURITY_DOOR_FRONT, neighbors: [2, 4] }) - 1;
   const inside = nodes.push({ ...SECURITY_DOOR_INSIDE, neighbors: [front] }) - 1;
-  const desk = nodes.push({ x: SECURITY_DESK_SEAT.x, z: SECURITY_DESK_SEAT.z, neighbors: [inside] }) - 1;
+  const desk = nodes.push({ ...placeOf(SECURITY_DESK_SEAT), neighbors: [inside] }) - 1;
   nodes[front].neighbors.push(inside);
   nodes[inside].neighbors.push(desk);
   for (const lobby of [2, 4]) nodes[lobby].neighbors.push(front);
@@ -338,20 +359,72 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   nodes[employeeRoomInside].neighbors.push(bathroomFront);
   nodes[bathroomFront].neighbors.push(bathroomInside);
   copyNodes(inCasinoAnnex);
-  // V4E staff wing (63-69), joined to the north-west aisle.
+  // V4E staff wing (63-69), joined to the north-west aisle and, since V7, to the West one.
   const wing = nodes.length;
-  nodes.push(...WING_GUARD_NODES.map(({ x, z }) => ({ x, z, neighbors: [] })));
-  for (const [a, b] of [[16, wing], ...WING_GUARD_EDGES.map(([i, j]) => [wing + i, wing + j])]) {
+  nodes.push(...WING_GUARD_NODES.map((at) => ({ ...placeOf(at), neighbors: [] })));
+  for (const [a, b] of [[16, wing], [25, wing + WING_GUARD_NODES.length - 1], ...WING_GUARD_EDGES.map(([i, j]) => [wing + i, wing + j])]) {
     nodes[a].neighbors.push(b);
     nodes[b].neighbors.push(a);
   }
-  // V5D the vault (70-72), off the casino's east aisle (30): before its lobby's door, in the lobby
-  // and in the vault. The first keeps the aisle's node out of the staff areas, where no guard starts.
-  let last = 30;
-  for (const { x, z } of [VAULT_LOBBY_FRONT, VAULT_LOBBY_SEARCH_POINTS[0], VAULT_SEARCH_POINT]) {
+  // V5D the vault (70-72): off the casino's east aisle (30) before the door of the stairs to it, and
+  // downstairs since V7 before its own door and in it. The first keeps the aisle's node out of the
+  // staff areas, where no guard starts.
+  const vault = nodes.length;
+  nodes[30].neighbors.push(vault);
+  nodes.push(
+    { ...placeOf(VAULT_LOBBY_FRONT), neighbors: [30] },
+    { ...placeOf(VAULT_DOOR_FRONT), neighbors: [vault + 2] },
+    { ...placeOf(VAULT_SEARCH_POINT), neighbors: [vault + 1] },
+  );
+  // V7 the South stairs (73-76), off the hall's South-East node (13), and the basement (77-88) at
+  // their foot. An edge down the stairs is walked along their ground, like any other.
+  let last = 13;
+  for (const at of [SOUTH_STAIRS.top, ...SOUTH_STAIRS.via, SOUTH_STAIRS.bottom, BASEMENT_NODES[0]]) {
     nodes[last].neighbors.push(nodes.length);
-    last = nodes.push({ x, z, neighbors: [last] }) - 1;
+    last = nodes.push({ ...placeOf(at), neighbors: [last] }) - 1;
   }
+  const basement = last;
+  nodes.push(...BASEMENT_NODES.slice(1).map((at) => ({ ...placeOf(at), neighbors: [] })));
+  for (const [i, j] of BASEMENT_EDGES) {
+    nodes[basement + i].neighbors.push(basement + j);
+    nodes[basement + j].neighbors.push(basement + i);
+  }
+  // The West stairs (95-98), from the West end of the staff hallway (66) down to the last of those.
+  const foot = nodes.length - 1;
+  last = wing + 3;
+  for (const at of [WEST_STAIRS.top, ...WEST_STAIRS.via, WEST_STAIRS.bottom]) {
+    nodes[last].neighbors.push(nodes.length);
+    last = nodes.push({ ...placeOf(at), neighbors: [last] }) - 1;
+  }
+  nodes[last].neighbors.push(foot);
+  nodes[foot].neighbors.push(last);
+  // The vault's side (99-108): down the East stairs from before their door, on from before the
+  // vault's, and up the fire stairs to the hall's South-East node (13).
+  const rows: [from: number, way: readonly XZ[], to: number][] = [
+    [vault, [...EAST_STAIRS.via, EAST_STAIRS.bottom], vault + 1],
+    [vault + 1, [VAULT_CORNER, VAULT_PASSAGE_MIDDLE, FIRE_STAIRS.bottom, ...[...FIRE_STAIRS.via].reverse(), FIRE_STAIRS.corner, FIRE_STAIRS.top], 13],
+  ];
+  for (const [from, way, to] of rows) {
+    last = from;
+    for (const at of way) {
+      nodes[last].neighbors.push(nodes.length);
+      last = nodes.push({ ...placeOf(at), neighbors: [last] }) - 1;
+    }
+    nodes[last].neighbors.push(to);
+    nodes[to].neighbors.push(last);
+  }
+  // The storage hall and its cage (109-127), with the links to what is in the basement already.
+  const link = (a: number, b: number) => {
+    nodes[a].neighbors.push(b);
+    nodes[b].neighbors.push(a);
+  };
+  const { westDoorway } = STORAGE_NODES;
+  nodes.push(...STORAGE_NODE_LIST.map((at) => ({ ...placeOf(at), neighbors: [] })));
+  const nodeAt = (at: XZ) => nodes.findIndex((node) => distanceOnFloor(node, at) < 1e-6);
+  for (const [a, b] of [...STORAGE_EDGES, [westDoorway, BASEMENT_NODES[5]], [westDoorway, BASEMENT_NODES[6]]] as const) link(nodeAt(a), nodeAt(b));
+  // And the Break Room's way on to the staff hallway (128), before its door there: from the passage, the restroom's door and the room's middle.
+  const throughDoor = nodes.push({ ...BREAK_ROOM_WING_DOOR_INSIDE, neighbors: [] }) - 1;
+  for (const near of [wing + 4, bathroomFront, employeeRoomInside]) link(throughDoor, near);
   return nodes;
 }
 
@@ -359,15 +432,18 @@ export function createGuardNavigationGraph(): WaypointNode[] {
  * Waypoints of the workers alone, each joined to one guard node: a guard node
  * here would shift where guards start.
  */
-const WORKER_WAYPOINTS: readonly { x: number; z: number; guardNode: number }[] = [
+const WORKER_WAYPOINTS: readonly (XZ & { guardNode: number })[] = [
   // Round the end of the open maintenance door's leaf, which stands between node 50 and the disposal.
   { x: -6.6, z: -25.45, guardNode: 50 },
   // Behind the east hall pillar, beside the trash bin no guard node reaches.
   { x: 11.4, z: -12.5, guardNode: 5 },
 ];
 
+/** Before the two doors on the way to the vault, where no worker has any business. */
+const VAULT_WAYS_IN: readonly XZ[] = [VAULT_LOBBY_FRONT, FIRE_STAIRS.top];
+
 /**
- * The worker graph: the guard graph without the rooms workers never enter and the way to the vault,
+ * The worker graph: the guard graph without the rooms workers never enter and the ways to the vault,
  * plus their own waypoints (last), so every spot they work at can be reached
  * with the doors on the way open or closed.
  */
@@ -375,17 +451,17 @@ export function createWorkerNavigationGraph(): WaypointNode[] {
   const guard = createGuardNavigationGraph();
   const remap = new Map<number, number>();
   guard.forEach((node, i) => {
-    const toVault = node.x === VAULT_LOBBY_FRONT.x && node.z === VAULT_LOBBY_FRONT.z;
+    const toVault = VAULT_WAYS_IN.some((at) => node.x === at.x && node.z === at.z && sameFloor(node, at));
     if (areaAt(node)?.workers !== false && !toVault) remap.set(i, remap.size);
   });
   const nodes: WaypointNode[] = guard.filter((_, i) => remap.has(i)).map(node => ({
     ...node,
     neighbors: node.neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!),
   }));
-  for (const { x, z, guardNode } of WORKER_WAYPOINTS) {
-    const from = remap.get(guardNode)!;
+  for (const at of WORKER_WAYPOINTS) {
+    const from = remap.get(at.guardNode)!;
     nodes[from].neighbors.push(nodes.length);
-    nodes.push({ x, z, neighbors: [from] });
+    nodes.push({ ...placeOf(at), neighbors: [from] });
   }
   return nodes;
 }
@@ -396,11 +472,12 @@ const BIN_SIDES = [[0, 1], [0, -1], [1, 0], [-1, 0]] as const;
 
 /** Where a worker stands at `spot` to use what is at `thing`. */
 const facing = (spot: XZ, thing: XZ): WorkerSite =>
-  ({ x: spot.x, z: spot.z, yaw: Math.atan2(thing.x - spot.x, thing.z - spot.z) });
+  ({ ...placeOf(spot), yaw: Math.atan2(thing.x - spot.x, thing.z - spot.z) });
 
-/** Guards may open any door except a stall door. */
-export function isGuardOpenableDoor(id: DoorInteractableId): boolean {
-  return mayOpen('guard', doorSpec(id)?.access ?? 'stall');
+/** Guards may open any door except a stall door; the fire exit not from the hall, where `from` is his place, if it matters. */
+export function isGuardOpenableDoor(id: DoorInteractableId, from?: XZ): boolean {
+  const spec = doorSpec(id);
+  return spec !== null && mayOpen('guard', spec.access) && (from === undefined || opensFrom(spec, from));
 }
 
 export interface MachineSlotTransform {
@@ -553,12 +630,10 @@ export type { RestroomZone };
 export type PlayerRestroomZone = RestroomZone | 'employee_restroom';
 
 /** The restroom containing the point (stalls included), else null. */
-export function getPlayerRestroom(pos: { x: number; z: number }): PlayerRestroomZone | null {
-  const inside = (b: { minX: number; maxX: number; minZ: number; maxZ: number }) =>
-    pos.x >= b.minX && pos.x <= b.maxX && pos.z >= b.minZ && pos.z <= b.maxZ;
-  if (inside(RESTROOM_ANNEX_BOUNDS)) return 'west_restroom';
-  if (inside(SOUTH_RESTROOM_ANNEX_BOUNDS)) return 'south_restroom';
-  if (inside(CASINO_RESTROOM_BOUNDS)) return 'casino_restroom';
+export function getPlayerRestroom(pos: XZ): PlayerRestroomZone | null {
+  if (inRect(pos, RESTROOM_ANNEX_BOUNDS)) return 'west_restroom';
+  if (inRect(pos, SOUTH_RESTROOM_ANNEX_BOUNDS)) return 'south_restroom';
+  if (inRect(pos, CASINO_RESTROOM_BOUNDS)) return 'casino_restroom';
   if (isInEmployeeRestroom(pos)) return 'employee_restroom';
   return null;
 }
@@ -620,7 +695,6 @@ export const ROOM_WIDTH = 62;
 export const ROOM_DEPTH = 46;
 export const ROOM_HEIGHT = 5.0;
 
-const EYE_HEIGHT = 1.65;
 const MOVE_SPEED = 4.8;
 const SPRINT_SPEED = 7.6;
 /** A shorter step is the controller settling against a wall, not a move. */
@@ -890,11 +964,29 @@ interface InteractiveDoorEntry {
   playerWasOut: boolean;
 }
 
+/** The arcade's carpet, its pattern as on one whole sheet, without the stairwells that go down through it. */
+function carpetGeometry(): THREE.BufferGeometry {
+  const whole: FloorRect = { minX: -ROOM_WIDTH / 2, maxX: ROOM_WIDTH / 2, minZ: -ROOM_DEPTH / 2, maxZ: ROOM_DEPTH / 2 };
+  const pieces = cutOut(whole, STAIRS.flatMap(({ well }) => (well ? [well.block] : [])));
+  // A plane's own Y is minus Z in the world, once it lies on the floor.
+  return mergeGeometries(pieces.map(({ minX, maxX, minZ, maxZ }) => {
+    const piece = new THREE.PlaneGeometry(maxX - minX, maxZ - minZ).translate((minX + maxX) / 2, -(minZ + maxZ) / 2, 0);
+    const { position, uv } = piece.attributes;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / ROOM_WIDTH + 0.5, position.getY(i) / ROOM_DEPTH + 0.5);
+    return piece;
+  }));
+}
+
 /** The player, a guard or a worker here keeps an open outer door from closing. */
-function isInOuterDoorSwing(entry: InteractiveDoorEntry, point: { x: number; z: number }): boolean {
+function isInOuterDoorSwing(entry: InteractiveDoorEntry, point: XZ): boolean {
   const center = doorSpec(entry.id)?.doorway;
-  return (!!center && Math.hypot(point.x - center.x, point.z - center.z) <= OUTER_DOOR_PLAYER_CLEAR_M) ||
-    (entry.inSweep?.(point) ?? false);
+  return (!!center && distanceOnFloor(point, center) <= OUTER_DOOR_PLAYER_CLEAR_M) || isInDoorSweep(entry, point);
+}
+
+/** In the way of the leaf itself. The leaf's own check sees the floor from above, whichever floor it is. */
+function isInDoorSweep({ id, inSweep }: InteractiveDoorEntry, point: XZ): boolean {
+  const doorway = doorSpec(id)?.doorway;
+  return !!inSweep && !!doorway && floorsMeet(point, doorway) && inSweep(point);
 }
 
 function registerHingedDoor(doors: Map<DoorInteractableId, InteractiveDoorEntry>, door: HingedDoor): void {
@@ -968,6 +1060,34 @@ function createCabinetAnchor(
     ),
     facingYaw: Math.atan2(-frontX, -frontZ),
   };
+}
+
+/** Each leaf seen from its hinge, where that is, and how far the leaf reaches from it: only its turn ever changes. */
+const leafShapes = new WeakMap<THREE.Object3D, { shape: THREE.Box3; hinge: THREE.Vector3; reach: number }>();
+
+function leafShape(pivot: THREE.Object3D) {
+  let leaf = leafShapes.get(pivot);
+  if (!leaf) {
+    pivot.updateWorldMatrix(true, true);
+    const toHinge = pivot.matrixWorld.clone().invert();
+    const shape = new THREE.Box3();
+    pivot.traverse((part) => {
+      if (!(part instanceof THREE.Mesh)) return;
+      part.geometry.computeBoundingBox();
+      shape.union(part.geometry.boundingBox!.clone().applyMatrix4(toHinge.clone().multiply(part.matrixWorld)));
+    });
+    const reach = Math.hypot(Math.max(-shape.min.x, shape.max.x), Math.max(-shape.min.z, shape.max.z));
+    leaf = { shape, hinge: pivot.getWorldPosition(new THREE.Vector3()), reach };
+    leafShapes.set(pivot, leaf);
+  }
+  return leaf;
+}
+
+/** Whether a door's leaf, wherever it has swung to, is that near to a point at body height. */
+function isLeafNear(pivot: THREE.Object3D, p: XZ, radius: number): boolean {
+  const { shape, hinge, reach } = leafShape(pivot);
+  if (Math.hypot(p.x - hinge.x, p.z - hinge.z) > reach + radius) return false;
+  return shape.distanceToPoint(pivot.worldToLocal(new THREE.Vector3(p.x, groundY(p) + 1, p.z))) < radius;
 }
 
 /** Frees every geometry, material and texture under `root`, each once. */
@@ -1050,6 +1170,10 @@ interface PopulateResult {
   staffWing: StaffWing;
   /** V3C2 §3.2: the cameras over the public areas, V4F's in the electrical room and V5C's in the staff hallway. */
   securityCameras: SecurityCameras;
+  /** V7 A3: the goods lift, and the vent's grilles. */
+  hideCrates: HideCrates3d;
+  goodsLift: GoodsLift3d;
+  ventGrilles: VentGrilles3d;
 }
 
 export class ArcadeWorld {
@@ -1103,9 +1227,15 @@ export class ArcadeWorld {
   private readonly toolSpots: ToolSpotItems;
   private readonly securityMonitors: THREE.Mesh[];
   private readonly securityCameras: SecurityCameras;
+  readonly hideCrates: HideCrates3d;
+  private hiding = false;
+  private trolley?: { box: HideCrate; model: HideCrates3d; move: (at: THREE.Vector3) => void };
+  private readonly goodsLift: GoodsLift3d;
+  private readonly ventGrilles: VentGrilles3d;
   /** The camera feeds on the monitor screens. */
   private readonly securityFeeds: SecurityMonitors;
   private readonly lighting: LightingController;
+  private readonly floorView: FloorView;
 
   private yaw = 0;
   private pitch = 0;
@@ -1127,8 +1257,11 @@ export class ArcadeWorld {
   private playerHeadingAge = 0;
 
   private staticFloor: StaticObstacleGrid | null = null;
+  private staticBasement: StaticObstacleGrid | null = null;
   private chokepoints: readonly Chokepoint[] | null = null;
   private workerBinStands: readonly WorkerSite[] | null = null;
+  /** The goods lift, as last shown. */
+  private shownLift: GoodsLift | null = null;
 
   private verticalVelocity = 0;
   private grounded = true;
@@ -1154,6 +1287,7 @@ export class ArcadeWorld {
     this.container = container;
     this.renderer = renderer;
     this.scene = scene;
+    const floors = groupByFloor(scene);
     this.camera = camera;
     this.physics = physics;
     this.assetRegistry = assetRegistry;
@@ -1183,8 +1317,8 @@ export class ArcadeWorld {
     this.cabinetStatus = populated.cabinetStatus;
     this.clawStatus = populated.clawStatus;
     this.clawOutage = populated.clawOutage;
-    this.jobProps = new JobProps(scene, interactables);
-    this.scavengeProps = new ScavengeProps(scene, interactables);
+    this.jobProps = new JobProps(floors[0], interactables, populated.machineSlots);
+    this.scavengeProps = new ScavengeProps(floors[0], interactables);
     this.casinoSeatSpots = populated.casinoSeatSpots;
     this.barSeatSpots = populated.barSeatSpots;
     this.lounge = populated.lounge;
@@ -1194,6 +1328,9 @@ export class ArcadeWorld {
     this.toolSpots = populated.toolSpots;
     this.securityMonitors = populated.securityMonitors;
     this.securityCameras = populated.securityCameras;
+    this.hideCrates = populated.hideCrates;
+    this.goodsLift = populated.goodsLift;
+    this.ventGrilles = populated.ventGrilles;
     this.staffWing = populated.staffWing;
     this.securityFeeds = new SecurityMonitors(populated.securityMonitors, SECURITY_CAMERAS);
 
@@ -1238,12 +1375,14 @@ export class ArcadeWorld {
     window.addEventListener('resize', this.onResizeBound);
 
     this.resetPlayerPosition();
-    // Last: it registers every light in the scene.
+    // Last: it takes every light out of its room.
     this.lighting = new LightingController(scene);
+    this.floorView = new FloorView(floors, this.lighting.pool);
   }
 
   static async create(container: HTMLElement): Promise<ArcadeWorld> {
     const physics = await PhysicsWorld.create();
+    physics.setGround(groundBelow);
     const assetRegistry = new AssetRegistry();
     const interactables = new InteractableManager();
     const quotaBoard = new QuotaBoard();
@@ -1303,7 +1442,7 @@ export class ArcadeWorld {
     // Main retro arcade carpet floor (62m x 46m)
     const carpetTex = createRetroCarpetTexture();
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_DEPTH),
+      carpetGeometry(),
       new THREE.MeshStandardMaterial({
         map: carpetTex,
         roughness: 0.92,
@@ -1313,10 +1452,10 @@ export class ArcadeWorld {
     floor.rotation.x = -Math.PI / 2;
     scene.add(floor);
 
-    // Continuous floor under the West and South annexes and the vault's lobby, top at -0.05 for the controller skin.
-    physics.addStaticBox(-3.5, -0.3, 3.25, 35.5, 0.25, 27.25);
+    // Continuous floor under the West and South annexes, top at -0.05 for the controller skin.
+    addMiddleSlab(physics, -3.5, 3.25, 35.5, 27.25);
     // The casino annex's own, level with it.
-    physics.addStaticBox(32.72, -0.3, -12.2, 3.72, 0.25, 4.04);
+    addMiddleSlab(physics, 32.72, -12.2, 3.72, 4.04);
 
     // Ceiling
     const ceiling = new THREE.Mesh(
@@ -1337,9 +1476,9 @@ export class ArcadeWorld {
       metalness: 0.1,
     });
 
-    // North wall x ∈ [-31, 17], split around the staff wing, employee room and
-    // maintenance room doorways (a lintel above each) into their exterior annexes.
-    const northDoorways = [STAFF_WING_BOUNDS, EMPLOYEE_ROOM_BOUNDS, MAINTENANCE_ROOM_BOUNDS]; // West to East
+    // North wall x ∈ [-31, 17], split around the staff wing's two, the employee room's and
+    // the maintenance room's doorways (a lintel above each) into their exterior annexes.
+    const northDoorways = [STAFF_WING_WEST_DOOR, STAFF_WING_BOUNDS, EMPLOYEE_ROOM_BOUNDS, MAINTENANCE_ROOM_BOUNDS]; // West to East
     const northSegments = [-31, ...northDoorways.map(door => door.doorXMax)]
       .map((left, i) => [left, northDoorways[i]?.doorXMin ?? 17]);
     const northPanel = (left: number, right: number, base: number) => {
@@ -1361,14 +1500,20 @@ export class ArcadeWorld {
       interactables.registerOccluder(wall);
       physics.addStaticBox(x, base + h / 2, z, w / 2, h / 2, d / 2);
     };
-    for (const [left, right] of southSegments) {
+    // The Token Tap's part is split once more, round the goods lift's doors, and the lounge's round the door of the stairs.
+    const [stairsDoor] = SOUTH_STAIRS.well.doors;
+    const lift = liftDoor(LIFT);
+    const southWall = [[-31, lift.minX], [lift.maxX, doorXMin], [doorXMax, stairsDoor.min], [stairsDoor.max, 17]];
+    for (const [left, right] of southWall) {
       perimeter((left + right) / 2, 23.17, right - left, 0.34);
     }
     perimeter((doorXMin + doorXMax) / 2, 23.17, doorXMax - doorXMin, 0.34, 2.6);
+    perimeter((lift.minX + lift.maxX) / 2, 23.17, lift.maxX - lift.minX, 0.34, LIFT_DOOR.h);
+    perimeter((stairsDoor.min + stairsDoor.max) / 2, 23.17, stairsDoor.max - stairsDoor.min, 0.34, stairsDoor.height);
     for (const z of [-17.17, 17.17]) perimeter(23, z, 12, 0.34);
-    // The casino's east wall, split around the doorways of its restroom and the vault's lobby
+    // The casino's east wall, split around the doorways of its restroom and the stairs to the vault
     // (North to South), with a lintel over each.
-    const casinoDoorways = [{ ...CASINO_RESTROOM_BOUNDS, height: 2.6 }, { ...VAULT_LOBBY_BOUNDS, height: VAULT_LOBBY_DOOR_HEIGHT }];
+    const casinoDoorways = [{ ...CASINO_RESTROOM_BOUNDS, height: 2.6 }, { doorZMin: VAULT_STAIRS_DOOR.min, doorZMax: VAULT_STAIRS_DOOR.max, height: VAULT_STAIRS_DOOR.height }];
     const casinoEastSegments = (end: number) => [-end, ...casinoDoorways.map((door) => door.doorZMax)]
       .map((from, i) => [from, casinoDoorways[i]?.doorZMin ?? end]);
     for (const [from, to] of casinoEastSegments(17.34)) perimeter(29.17, (from + to) / 2, 0.34, to - from);
@@ -1453,9 +1598,8 @@ export class ArcadeWorld {
     for (const [left, right] of northSegments) {
       addWallTrim((left + right) / 2, -ROOM_DEPTH / 2 + 0.03, right - left, 0, null, magentaTrimMat);
     }
-    for (const [left, right] of southSegments) {
-      addWallTrim((left + right) / 2, 22.97, right - left, Math.PI, cyanTrimMat, magentaTrimMat);
-    }
+    for (const [left, right] of southSegments) addWallTrim((left + right) / 2, 22.97, right - left, Math.PI, cyanTrimMat, null);
+    for (const [left, right] of southWall) addWallTrim((left + right) / 2, 22.97, right - left, Math.PI, null, magentaTrimMat);
     addWallTrim(-ROOM_WIDTH / 2 + 0.03, westNorthCenterZ, westNorthLen, Math.PI / 2, cyanTrimMat, magentaTrimMat);
     addWallTrim(-ROOM_WIDTH / 2 + 0.03, westSouthCenterZ, westSouthLen, Math.PI / 2, cyanTrimMat, magentaTrimMat);
     addWallTrim(28.97, 0, 34, -Math.PI / 2, goldTrimMat, null);
@@ -1640,14 +1784,10 @@ export class ArcadeWorld {
     lobbyEastPanel(secDoorZMax, -3.0, 0);
     lobbyEastPanel(secDoorZMin, secDoorZMax, secDoorH);
 
-    const loungeWestSouth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, ROOM_HEIGHT, 20.0),
-      loungeWallMat,
-    );
-    loungeWestSouth.position.set(13.0, ROOM_HEIGHT / 2, 13.0);
-    scene.add(loungeWestSouth);
-    interactables.registerOccluder(loungeWestSouth);
-    physics.addStaticBox(13.0, ROOM_HEIGHT / 2, 13.0, 0.18, ROOM_HEIGHT / 2, 10.0);
+    // V7: the South run splits round the fire exit's doorway in the same way.
+    lobbyEastPanel(3.0, FIRE_EXIT_DOOR.min, 0);
+    lobbyEastPanel(FIRE_EXIT_DOOR.max, 23.0, 0);
+    lobbyEastPanel(FIRE_EXIT_DOOR.min, FIRE_EXIT_DOOR.max, FIRE_EXIT_DOOR.height);
 
     // Overhead lintel at x = 13.0 (z ∈ [-3, 3], y ∈ [3.4, 5.0])
     const westArchHeader = new THREE.Mesh(
@@ -1819,7 +1959,7 @@ export class ArcadeWorld {
     // ------------------------------------------------------------------------
     // The customers' restroom annexes
     for (const spec of RESTROOM_ANNEXES) ArcadeWorld.buildAnnex(scene, physics, interactables, doors, spec);
-    for (const door of buildVault(scene, physics, interactables)) registerHingedDoor(doors, door);
+    registerHingedDoor(doors, buildVault(scene, physics, interactables));
     ArcadeWorld.buildBar(scene, physics, interactables, arcadeExteriorMat, goldMat);
   }
 
@@ -3060,7 +3200,7 @@ export class ArcadeWorld {
     addDisplayCase(5.0, -14.2, Math.PI / 2);
     addDisplayCase(8.2, -14.2, Math.PI / 2);
 
-    // 18 Potted Trees framing Lobby, West Wing, Central Hall, South Lounge, Bar & Lucky Lounge
+    // 17 Potted Trees framing Lobby, West Wing, Central Hall, South Lounge, Bar & Lucky Lounge
     const plantPositions: Array<[number, number]> = [
       // Lobby (4)
       [-14.0, -21.8],
@@ -3077,9 +3217,8 @@ export class ArcadeWorld {
       [12.0, -4.2],
       [12.0, 4.2],
       [-14.0, 1.0],
-      // South Lounge & Token Tap Bar (4)
+      // South Lounge & Token Tap Bar (3): the stairs' door took the lounge's East one
       [-13.8, 21.8],
-      [10.5, 21.8],
       [-30.0, 3.2],
       [-16.0, 15.2],
       // Grand Lucky Lounge (2)
@@ -3414,6 +3553,28 @@ export class ArcadeWorld {
     registerHingedDoor(doors, employeeRestroom.door);
     registerStallDoor(doors, 'employee_stall_door', employeeRestroom.stall.pivot, employeeRestroom.stall.collider);
 
+    // V7: the basement, and every stair down to it.
+    buildBasement(scene, physics, interactables);
+    for (const stair of STAIRS) {
+      for (const door of buildStairs(stair, scene, physics, interactables).doors) registerHingedDoor(doors, door);
+    }
+    for (const door of buildElectricalRoom(scene, physics, interactables).doors) registerHingedDoor(doors, door);
+    for (const door of buildStorage(scene, physics, interactables).doors) registerHingedDoor(doors, door);
+    const hideCrates = new HideCrates3d(scene, HIDE_CRATES);
+    for (const { id, x, z, floor, yaw } of HIDE_CRATES) {
+      const { w, h, d } = HIDE_CRATE_SIZE;
+      const side = Math.abs(Math.sin(yaw)) > 0.5;
+      physics.addStaticBox(x, FLOOR_Y[floor] + h / 2, z, (side ? d : w) / 2, h / 2, (side ? w : d) / 2);
+      interactables.register(id, hideCrates.group(id)!);
+      interactables.registerOccluder(hideCrates.solid(id)!);
+    }
+    const goodsLift = new GoodsLift3d(scene, physics, interactables, LIFT);
+    for (const id of ['lift_call_middle', 'lift_call_basement', 'lift_down', 'lift_up'] satisfies LiftButtonId[]) {
+      interactables.register(id, goodsLift.button(id));
+    }
+    const ventGrilles = new VentGrilles3d(scene, VENT_ENDS);
+    for (const { id } of VENT_ENDS) interactables.register(id, ventGrilles.grille(id));
+
     // ========================================================================
     // 6. Collision-Free Navigation Graph & Room Waypoints for Customer NPCs
     // ========================================================================
@@ -3477,6 +3638,8 @@ export class ArcadeWorld {
       toolSpots,
       securityMonitors: securityRoom.monitorScreens,
       securityCameras,
+      hideCrates, goodsLift,
+      ventGrilles,
     };
   }
 
@@ -3658,7 +3821,7 @@ export class ArcadeWorld {
       removeCabinetScreenUpdater(old.object);
       this.interactables.unregister(old.slotId);
       this.liveScreenTargets.delete(old.slotId);
-      this.scene.remove(old.object);
+      old.object.removeFromParent();
       disposeObjectTree(old.object);
     }
 
@@ -3673,7 +3836,7 @@ export class ArcadeWorld {
 
       cab.position.set(slot.x, 0, slot.z);
       cab.rotation.y = slot.rotY;
-      this.scene.add(cab);
+      floorGroup(this.scene, 0).add(cab);
       this.recordPlates.attach(i, cab);
       this.cabinetStatus.attach(i, cab);
 
@@ -3692,12 +3855,22 @@ export class ArcadeWorld {
     return this.scene;
   }
 
+  /** V7: where whoever or whatever is on that floor goes, in world coordinates, so that it is drawn only with the floor. */
+  getFloorGroup(floor: FloorId): THREE.Group {
+    return floorGroup(this.scene, floor);
+  }
+
   getCamera(): THREE.PerspectiveCamera {
     return this.camera;
   }
 
   getPlayerPosition(): THREE.Vector3 {
     return this.physics.getPlayerPosition();
+  }
+
+  /** Where the player stands, his floor included. */
+  getPlayerPlace(): XZ {
+    return placeOfFeet(this.physics.getPlayerPosition());
   }
 
   /**
@@ -3719,6 +3892,7 @@ export class ArcadeWorld {
   }
 
   setPlayerPose(position: THREE.Vector3, yaw: number, pitch = 0): void {
+    this.hiding = false;
     this.sitting = null;
     this.physics.setPlayerPosition(position.x, position.y, position.z);
     this.forgetPlayerMove();
@@ -3730,28 +3904,100 @@ export class ArcadeWorld {
     if (!this.cameraOverride) {
       this.camera.position.set(
         position.x,
-        position.y + EYE_HEIGHT,
+        position.y + EYE_HEIGHT_M,
         position.z,
       );
       this.applyCameraOrientation();
     }
   }
 
+  crateModel(id: HideCrate['id']): HideCrates3d {
+    return this.trolley?.box.id === id ? this.trolley.model : this.hideCrates;
+  }
+
+  clearCrateView(): void {
+    this.hideCrates.showInside(null);
+    this.trolley?.model.showInside(null);
+  }
+
+  showTrolley(box: HideCrate, riding: boolean): void {
+    const { id, x, z, floor } = box;
+    const before = this.trolley?.box;
+    if (before && before.floor === floor && before.x === x && before.z === z) return;
+    if (!this.trolley) {
+      const model = new HideCrates3d(this.scene, [box]);
+      model.addTruck(id);
+      this.interactables.register(id, model.group(id)!);
+      this.trolley = { box, model, move: this.physics.movingBox(0.65, 0.68, 0.5) };
+    }
+    const { model, move } = this.trolley;
+    this.trolley.box = box;
+    const group = model.group(id)!;
+    const solid = model.solid(id)!;
+    this.interactables.unregisterOccluder(solid);
+    const parent = floorGroup(this.scene, floor);
+    if (group.parent !== parent) parent.add(group);
+    group.position.set(x, FLOOR_Y[floor] + 0.16, z);
+    group.updateWorldMatrix(true, true);
+    this.interactables.registerOccluder(solid);
+    move(new THREE.Vector3(x, FLOOR_Y[floor] + 0.68, z));
+    if (riding) this.putInCrate(box);
+  }
+
+  putInCrate(crate: HideCrate): void {
+    this.hiding = true;
+    this.physics.setPlayerPosition(crate.x, FLOOR_Y[crate.floor], crate.z);
+    this.forgetPlayerMove();
+    this.verticalVelocity = 0;
+    const eye = slitEye(crate);
+    this.camera.position.set(eye.x, eye.y + (this.trolley?.box.id === crate.id ? 0.16 : 0), eye.z);
+  }
+
+  look(): Look { return { yaw: this.yaw, pitch: this.pitch }; }
+
+  turn({ yaw, pitch }: Look): void {
+    this.yaw = yaw;
+    this.pitch = pitch;
+    this.applyCameraOrientation();
+  }
+
   /** V6: into a seat, his view gliding down to it and round to the way it faces. He can still look about. */
   sitPlayer(seat: PlayerSeat): void {
     const { x, y, z } = this.camera.position;
+    const ground = FLOOR_Y[floorOf(seat)];
     const turn = THREE.MathUtils.euclideanModulo(seat.yaw + Math.PI - this.yaw + Math.PI, 2 * Math.PI) - Math.PI;
-    this.sitting = new SeatGlide({ x, y, z }, { x: seat.x, y: seat.eyeY, z: seat.z }, { yaw: turn, pitch: -this.pitch });
-    this.physics.setPlayerPosition(seat.x, 0, seat.z);
+    this.sitting = new SeatGlide({ x, y, z }, { x: seat.x, y: ground + seat.eyeY, z: seat.z }, { yaw: turn, pitch: -this.pitch });
+    this.physics.setPlayerPosition(seat.x, ground, seat.z);
     this.forgetPlayerMove();
     this.verticalVelocity = 0;
     this.grounded = true;
   }
 
-  /** V6: out of his seat and on his feet at `at`, looking the way he looked. Off the floor, he falls to it. */
+  /** V6: out of his seat and on his feet at `at`, looking the way he looked. Off the ground, he falls to it. */
   standPlayer(at: { x: number; y: number; z: number }): void {
     this.setPlayerPose(new THREE.Vector3(at.x, at.y, at.z), this.yaw, this.pitch);
-    this.grounded = at.y <= 0.001;
+    this.grounded = at.y <= groundBelow(at.x, at.z, at.y) + 0.001;
+  }
+
+  /** V7: to the same spot of that floor, a storey up or down, his speed and his look as they are. */
+  shiftPlayer(floor: FloorId): void {
+    const { x, y, z } = this.physics.getPlayerPosition();
+    const by = FLOOR_Y[floor] - FLOOR_Y[floorOf(placeOfFeet({ x, y, z }))];
+    this.physics.setPlayerPosition(x, y + by, z);
+    this.camera.position.y += by;
+  }
+
+  /** V7: he looks that way, level: 0 is +Z. */
+  facePlayer(yaw: number): void {
+    this.yaw = yaw + Math.PI;
+    this.pitch = 0;
+    this.applyCameraOrientation();
+  }
+
+  /** V7: the goods lift as it is now, its doors a wall or none. `inside`: the player is in the car. */
+  showLift(lift: GoodsLift, inside: boolean, powerOut: boolean): void {
+    this.shownLift = lift;
+    this.goodsLift.show(lift, inside, powerOut);
   }
 
   private stepGlide(dt: number): void {
@@ -3769,7 +4015,7 @@ export class ArcadeWorld {
       this.keys.clear();
     } else {
       const pos = this.physics.getPlayerPosition();
-      this.camera.position.set(pos.x, pos.y + EYE_HEIGHT, pos.z);
+      this.camera.position.set(pos.x, pos.y + EYE_HEIGHT_M, pos.z);
       this.applyCameraOrientation();
     }
   }
@@ -3825,8 +4071,7 @@ export class ArcadeWorld {
 
   getNavigationGraph(): WaypointNode[] {
     return this.navigationGraph.map((node) => ({
-      x: node.x,
-      z: node.z,
+      ...placeOf(node),
       neighbors: [...node.neighbors],
     }));
   }
@@ -3856,34 +4101,48 @@ export class ArcadeWorld {
       cabinets,
       bins: this.workerBinStands ??= this.findWorkerBinStands(),
       vending: VENDING_MACHINES.map((machine) => facing(machine.stand, machine)),
-      spills: SPILL_SPOTS.map(({ x, z }) => ({ x, z, yaw: 0 })),
-      fridge: facing(MAINTENANCE_FRIDGE.stand, MAINTENANCE_FRIDGE),
+      spills: SPILL_SPOTS.map((spot) => ({ ...placeOf(spot), yaw: 0 })),
+      fridge: facing(DRINKS_FRIDGE.stand, DRINKS_FRIDGE),
       disposal: facing(MAINTENANCE_DISPOSAL.stand, MAINTENANCE_DISPOSAL),
-      restSeats: MAINTENANCE_REST_SPOTS.map(({ x, z, yaw, approach }) => ({ seat: { x, z, yaw }, approach: { ...approach } })),
+      restSeats: MAINTENANCE_REST_SPOTS.map(({ yaw, approach, ...seat }) => ({ seat: { ...placeOf(seat), yaw }, approach: { ...approach } })),
     };
   }
 
   /** Beside each bin, a spot with room for a body that a worker can walk to. Throws if a bin has none. */
   private findWorkerBinStands(): WorkerSite[] {
-    const floor = this.getStaticFloor();
     const graph = createWorkerNavigationGraph();
     const opens = (id: DoorInteractableId) => mayOpen('worker', doorSpec(id)?.access ?? 'stall');
     return TRASH_BINS.map((bin, i) => {
-      const stand = BIN_SIDES.map(([dx, dz]) => ({ x: bin.x + dx * BIN_STAND_M, z: bin.z + dz * BIN_STAND_M }))
-        .find((p) => !floor.blockedDisc(p.x, p.z, CROWD_BODY_RADIUS_M) &&
+      const stand = BIN_SIDES.map(([dx, dz]) => shifted(bin, dx * BIN_STAND_M, dz * BIN_STAND_M))
+        .find((p) => !this.getStaticFloor(floorOf(p)).blockedDisc(p.x, p.z, CROWD_BODY_RADIUS_M) &&
           graph.some((node) => this.interactables.canWalk(node, p, opens)));
       if (!stand) throw new Error(`No room for a worker at trash bin ${i}`);
       return facing(stand, bin);
     });
   }
 
-  /** Everything solid at body height but the doors, for steering. Built once: the arcade's solids never move. */
-  getStaticFloor(): StaticObstacleGrid {
-    if (!this.staticFloor) {
-      const leaves = new Set([...this.doors.values()].map((door) => door.collider));
-      this.staticFloor = new StaticObstacleGrid(this.physics.getStaticBoxes().filter((b) => !leaves.has(b.collider)));
+  /**
+   * V7: whether the player's body fits there with everything as it stands now: walls and furniture,
+   * the doors' leaves, shut or open, and the goods lift, whose car is no place to be behind its shut doors.
+   */
+  isOpenFloor(p: XZ): boolean {
+    if (this.trolley && touchesTrolley(this.trolley.box, p)) return false;
+    if (this.getStaticFloor(floorOf(p)).blockedDisc(p.x, p.z, PLAYER_RADIUS_M)) return false;
+    if (this.shownLift?.doorShut(floorOf(p)) !== false) {
+      if (isInLiftCar(p)) return false;
+      const { minX, maxX, minZ, maxZ } = liftDoor(LIFT);
+      if (Math.hypot(Math.max(minX - p.x, 0, p.x - maxX), Math.max(minZ - p.z, 0, p.z - maxZ)) < PLAYER_RADIUS_M) return false;
     }
-    return this.staticFloor;
+    return ![...this.doors.values()].some(({ pivot }) => isLeafNear(pivot, p, PLAYER_RADIUS_M));
+  }
+
+  /** Everything solid at body height on a floor but the doors, for steering. Built once each: the arcade's solids never move. */
+  getStaticFloor(floor: FloorId = 0): StaticObstacleGrid {
+    const build = () => {
+      const leaves = new Set([...[...this.doors.values()].map((door) => door.collider), ...(this.goodsLift?.doorColliders() ?? [])]);
+      return new StaticObstacleGrid(this.physics.getStaticBoxes().filter((b) => !leaves.has(b.collider)), floor);
+    };
+    return floor === -1 ? (this.staticBasement ??= build()) : (this.staticFloor ??= build());
   }
 
   /** Where people pass one at a time: the doorways, and the narrow gaps on customer and guard routes. */
@@ -3892,14 +4151,14 @@ export class ArcadeWorld {
       const edges = [createCustomerNavigationGraph(), createGuardNavigationGraph()].flatMap((nodes) =>
         nodes.flatMap((node, i) => node.neighbors.filter((j) => j > i).map((j) => [node, nodes[j]] as const)));
       const doorways = DOOR_SPECS.map((door) => door.doorway);
-      this.chokepoints = [...doorChokepoints(), ...findOnePersonGaps(edges, this.getStaticFloor(), doorways)];
+      this.chokepoints = [...doorChokepoints(), ...findOnePersonGaps(edges, this.getStaticFloor(), doorways, this.getStaticFloor(-1))];
     }
     return this.chokepoints;
   }
 
   /** The crowd of this world. Dispose of it before the world. */
   createPeople(): People {
-    return new People(this.physics, this.getStaticFloor(), this.getChokepoints());
+    return new People(this.physics, this.getStaticFloor(), this.getChokepoints(), this.getStaticFloor(-1));
   }
 
   getBlackjackTableObject(index = 0): THREE.Object3D {
@@ -3951,7 +4210,7 @@ export class ArcadeWorld {
       entry.isOpen = resolveOuterDoorOpen({
         playerOpen: entry.playerOpen,
         npcNear: entry.npcNear,
-        playerInSwing: isInOuterDoorSwing(entry, this.physics.getPlayerPosition()),
+        playerInSwing: isInOuterDoorSwing(entry, placeOfFeet(this.physics.getPlayerPosition())),
         guardInSwing: entry.guardInSwing,
         guardOpened: entry.guardOpened,
         currentlyOpen: entry.isOpen,
@@ -4037,7 +4296,7 @@ export class ArcadeWorld {
    * keeps an outer door from closing (near its doorway or in a staff door's
    * swing), or right in front of a stall door.
    */
-  isInDoorway(point: { x: number; z: number }): boolean {
+  isInDoorway(point: XZ): boolean {
     for (const entry of this.doors.values()) {
       if (entry.outer && isInOuterDoorSwing(entry, point)) return true;
     }
@@ -4045,7 +4304,7 @@ export class ArcadeWorld {
       ...ALL_STALL_DOOR_IDS.map((id) => this.getStallDoorCenter(id)),
       employeeStallPoint(STALL_LOCAL.doorZ),
     ];
-    return stallDoors.some(({ x, z }) => Math.hypot(point.x - x, point.z - z) <= STALL_DOOR_PLAYER_CLEAR_M);
+    return stallDoors.some((door) => distanceOnFloor(point, door) <= STALL_DOOR_PLAYER_CLEAR_M);
   }
 
   /** The staff wing's lights and, in the same order, the ceiling panels that glow with them. */
@@ -4092,13 +4351,13 @@ export class ArcadeWorld {
    * Ruling R21: the player near a keycard doorway holds it only if he may open
    * it (it is in `playerDoors`), so a keyless player cannot keep it open behind
    * a guard; the player in its leaf's swing always holds it, so it never closes
-   * on anyone. The vault's door he holds only from in its way, and once he is
-   * inside and clear of it, it shuts behind him at once.
+   * on anyone. The vault's door and the fire exit he holds only from in their way;
+   * once he is in the vault and clear of its door, that shuts behind him at once.
    */
   updateOuterDoorTraffic(
-    agents: readonly { x: number; z: number }[],
-    player: { x: number; z: number },
-    staff: readonly { x: number; z: number }[] = [],
+    agents: readonly XZ[],
+    player: XZ,
+    staff: readonly XZ[] = [],
     dt = 0,
     playerDoors: ReadonlySet<KeycardDoorId> = new Set(),
   ): void {
@@ -4107,14 +4366,16 @@ export class ArcadeWorld {
       if (access === 'stall') continue;
       const entry = this.doors.get(id);
       if (!entry) continue;
-      const near = (p: { x: number; z: number }) =>
-        Math.hypot(p.x - doorway.x, p.z - doorway.z) <= OUTER_DOOR_NPC_RADIUS_M;
+      const near = (p: XZ) => distanceOnFloor(p, doorway) <= OUTER_DOOR_NPC_RADIUS_M;
       entry.npcNear = mayOpen('customer', access) && agents.some(near);
-      entry.guardInSwing = staff.some(p => isInOuterDoorSwing(entry, p));
+      // A fire exit waits for anybody in its leaf's way, customers too, and for nobody else, or a crowd in the hall would hold it open.
+      entry.guardInSwing = access === 'exit'
+        ? [...staff, ...agents].some((p) => isInDoorSweep(entry, p))
+        : staff.some((p) => isInOuterDoorSwing(entry, p));
       if (entry.guardOpened && !staff.some(near)) entry.guardOpened = false;
-      const playerInSwing = access !== 'code' && (!isKeycardDoorId(id) || playerDoors.has(id))
+      const playerInSwing = access !== 'code' && access !== 'exit' && (!isKeycardDoorId(id) || playerDoors.has(id))
         ? isInOuterDoorSwing(entry, player)
-        : entry.inSweep?.(player) ?? false;
+        : isInDoorSweep(entry, player);
       if (autoCloseSeconds !== undefined) {
         if (!entry.isOpen || playerInSwing || entry.guardInSwing) {
           entry.clearSeconds = 0;
@@ -4143,11 +4404,11 @@ export class ArcadeWorld {
     }
   }
 
-  getPlayerRestroom(pos: { x: number; z: number }): PlayerRestroomZone | null {
+  getPlayerRestroom(pos: XZ): PlayerRestroomZone | null {
     return getPlayerRestroom(pos);
   }
 
-  getPlayerStallState(pos: { x: number; z: number }): PlayerStallState {
+  getPlayerStallState(pos: XZ): PlayerStallState {
     const zone = getPlayerRestroom(pos);
     if (!zone) return { insideStall: false, doorClosed: false, restroom: null, doorId: null };
     // Stall interior runs from the back wall to the closed door plane, between partitions.
@@ -4174,7 +4435,7 @@ export class ArcadeWorld {
   }
 
   /** In a stall whose door has swung shut: no guard gets anybody there. */
-  isInShutStall(pos: { x: number; z: number }): boolean {
+  isInShutStall(pos: XZ): boolean {
     const { insideStall, doorClosed } = this.getPlayerStallState(pos);
     return insideStall && doorClosed;
   }
@@ -4189,11 +4450,18 @@ export class ArcadeWorld {
       employee_stall_door: this.doors.get('employee_stall_door')?.isOpen ?? false,
       security_door: this.doors.get('security_door')?.isOpen ?? false,
       staff_wing_door: this.doors.get('staff_wing_door')?.isOpen ?? false,
-      stockroom_door: this.doors.get('stockroom_door')?.isOpen ?? false,
       office_door: this.doors.get('office_door')?.isOpen ?? false,
       electrical_door: this.doors.get('electrical_door')?.isOpen ?? false,
       vault_lobby_door: this.doors.get('vault_lobby_door')?.isOpen ?? false,
       vault_door: this.doors.get('vault_door')?.isOpen ?? false,
+      south_stairs_door: this.doors.get('south_stairs_door')?.isOpen ?? false,
+      staff_wing_west_door: this.doors.get('staff_wing_west_door')?.isOpen ?? false,
+      west_stairs_door: this.doors.get('west_stairs_door')?.isOpen ?? false,
+      electrical_storage_door: this.doors.get('electrical_storage_door')?.isOpen ?? false,
+      fire_exit_door: this.doors.get('fire_exit_door')?.isOpen ?? false,
+      break_room_wing_door: this.doors.get('break_room_wing_door')?.isOpen ?? false,
+      prize_cage_door: this.doors.get('prize_cage_door')?.isOpen ?? false,
+      prize_cage_west_door: this.doors.get('prize_cage_west_door')?.isOpen ?? false,
       casino_restroom_door: this.doors.get('casino_restroom_door')?.isOpen ?? false,
       casino_stall_door_0: this.doors.get('casino_stall_door_0')?.isOpen ?? false,
       casino_stall_door_1: this.doors.get('casino_stall_door_1')?.isOpen ?? false,
@@ -4259,6 +4527,7 @@ export class ArcadeWorld {
   }
 
   resetPlayerPosition(): void {
+    this.hiding = false;
     this.sitting = null;
     this.physics.setPlayerPosition(SPAWN_POS.x, SPAWN_POS.y, SPAWN_POS.z);
     this.forgetPlayerMove();
@@ -4271,7 +4540,7 @@ export class ArcadeWorld {
     if (!this.cameraOverride) {
       this.camera.position.set(
         SPAWN_POS.x,
-        SPAWN_POS.y + EYE_HEIGHT,
+        SPAWN_POS.y + EYE_HEIGHT_M,
         SPAWN_POS.z,
       );
       this.applyCameraOrientation();
@@ -4290,8 +4559,10 @@ export class ArcadeWorld {
     if (!options?.paused) {
       this.playerHeadingAge += clampedDt;
       if (this.playerHeadingAge >= PLAYER_HEADING_SECONDS - 1e-9) this.playerHeading = null;
+      this.hideCrates?.update(clampedDt);
+      this.trolley?.model.update(clampedDt);
       if (this.sitting) this.stepGlide(clampedDt);
-      if (this.inputEnabled && !this.cameraOverride && !this.sitting) {
+      if (this.inputEnabled && !this.cameraOverride && !this.sitting && !this.hiding) {
         this.updateMovement(clampedDt, options?.espressoActive, options?.stamina);
       } else {
         stepSprintStamina(
@@ -4324,7 +4595,7 @@ export class ArcadeWorld {
     updateLiveScreenTextures();
     this.quotaBoard.update(state);
 
-    if (this.cameraOverride || this.sitting) {
+    if (this.cameraOverride || this.sitting || this.hiding) {
       return null;
     }
 
@@ -4336,9 +4607,11 @@ export class ArcadeWorld {
   }
 
   render(): void {
+    const player = this.physics.getPlayerPosition();
+    this.floorView.show(floorsInView(player), viewpoint(player));
     // At most one camera feed a frame, and only with the player in or at the security room.
     this.securityFeeds.update(this.renderer, this.scene,
-      nearSecurityRoom(this.physics.getPlayerPosition()), this.securityCameras.isLampLit());
+      nearSecurityRoom(placeOfFeet(player)), this.securityCameras.isLampLit(), this.floorView);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -4377,6 +4650,10 @@ export class ArcadeWorld {
     // Before the scene sweep: the feeds hand the screens back their own materials.
     this.securityFeeds.dispose();
     this.securityCameras.dispose();
+    this.trolley?.model.dispose();
+    this.hideCrates.dispose();
+    this.goodsLift.dispose();
+    this.ventGrilles.dispose();
     this.lighting.dispose();
 
     disposeObjectTree(this.scene);
@@ -4428,7 +4705,6 @@ export class ArcadeWorld {
     if (!isHorizontalMoving && this.grounded && this.verticalVelocity === 0) {
       return;
     }
-    // On furniture the fall below never stops pressing down, harder and harder.
     if (this.movementHeld && this.heldLanded) return;
 
     let dx = 0;
@@ -4473,16 +4749,14 @@ export class ArcadeWorld {
     // A head against a ceiling: the jump is over, or it would hang there until gravity caught up.
     if (this.physics.hitCeiling()) this.verticalVelocity = 0;
 
-    if (nextPos.y <= 0.001 && this.verticalVelocity <= 0) {
-      this.verticalVelocity = 0;
-      this.grounded = true;
-    } else {
-      this.grounded = this.physics.isGrounded() && this.verticalVelocity <= 0;
-    }
+    if (this.verticalVelocity < 0 && this.physics.isOnGround()) this.verticalVelocity = 0;
+    // Keep probing beneath furniture and moving bodies, without accumulating a fall while at rest.
+    else if (this.verticalVelocity < -1 && this.physics.isGrounded() && previous.y - nextPos.y < 1e-4) this.verticalVelocity = -1;
+    this.grounded = this.physics.isGrounded() && this.verticalVelocity <= 0;
     // Grounded comes a few centimetres early.
     this.heldLanded = this.grounded && previous.y - nextPos.y < 1e-4;
 
-    this.camera.position.set(nextPos.x, nextPos.y + EYE_HEIGHT, nextPos.z);
+    this.camera.position.set(nextPos.x, nextPos.y + EYE_HEIGHT_M, nextPos.z);
   }
 
   private applyCameraOrientation(): void {

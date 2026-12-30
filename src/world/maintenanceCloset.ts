@@ -35,11 +35,8 @@ export interface MaintenanceUnit {
   readonly stand: { readonly x: number; readonly z: number };
 }
 
-/** The drinks crates for the SOLD OUT Fizz-O-Matics. */
-export const MAINTENANCE_FRIDGE: MaintenanceUnit =
-  { x: -4.075, z: -26.6, w: 0.75, d: 0.9, h: 1.95, stand: { x: -4.9, z: -26.6 } };
-export const MAINTENANCE_SOAP_SHELF: MaintenanceUnit =
-  { x: -3.875, z: -25.5, w: 0.35, d: 1.0, h: 1.5, stand: { x: -4.6, z: -25.5 } };
+/** Mops, cloths and bottles. Nobody takes any: the supplies for the jobs are in the basement (storageLayout.ts). */
+export const MAINTENANCE_CLEANING_SHELF: Omit<MaintenanceUnit, 'stand'> = { x: -3.875, z: -25.8, w: 0.35, d: 1.4, h: 1.75 };
 export const MAINTENANCE_DISPOSAL: MaintenanceUnit =
   { x: -4.25, z: -24.0, w: 1.0, d: 0.9, h: 1.3, stand: { x: -5.15, z: -24.0 } };
 
@@ -111,10 +108,10 @@ export function addToolSpot(
 }
 
 /** Turns a +Z-facing plate to face the room from the East wall (-X). */
-const FACE_WEST = -Math.PI / 2;
+export const FACE_WEST = -Math.PI / 2;
 
 /** A name plate, its texture drawn once. Disposed with the scene. */
-function labelPlate(text: string, w: number, x: number, y: number, z: number, rotY = 0): THREE.Mesh {
+export function labelPlate(text: string, w: number, x: number, y: number, z: number, rotY = 0): THREE.Mesh {
   const plate = new THREE.Mesh(
     new THREE.PlaneGeometry(w, w / 4), // the sign texture is 4:1
     new THREE.MeshBasicMaterial({ map: createSignTexture(text) }),
@@ -156,12 +153,12 @@ function cylinder(
   return mesh;
 }
 
-const matte = (color: number, roughness = 0.6, metalness = 0) =>
+export const matte = (color: number, roughness = 0.6, metalness = 0) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
 /**
  * The maintenance room, its door and what stands in it: the key board, the tool
- * rack, the mop bucket, the drinks fridge, the soap shelf, the garbage disposal
+ * rack, the mop bucket, a shelf of cleaning goods, the garbage disposal
  * and a bench. The Skimmer is in the security room.
  * Disposed with the scene. Returns the door for the world's door registry.
  */
@@ -287,66 +284,29 @@ export function buildMaintenanceRoom(
     scene.add(labelPlate('MOP', 0.4, x, 1.6, minZ + 0.006));
   }
 
-  // Drinks fridge: cans on four shelves behind a glass door, two crates below.
+  // Cleaning goods, where the fridge and the soap shelf stood: only to look at.
   {
-    const { x, z, w, d, h } = MAINTENANCE_FRIDGE;
-    const front = x - w / 2;
-    const casing = matte(0xd9dee6, 0.4, 0.3);
-    const fridge = new THREE.Group();
-    fridge.add(box(0.04, h, d, casing, x + w / 2 - 0.02, h / 2, z));
-    for (const dz of [-d / 2 + 0.02, d / 2 - 0.02]) fridge.add(box(w, h, 0.04, casing, x, h / 2, z + dz));
-    fridge.add(box(w, 0.06, d, casing, x, h - 0.03, z));
-    fridge.add(box(w, 0.04, d, casing, x, 0.02, z));
-    fridge.add(box(0.02, 0.02, d - 0.12, new THREE.MeshBasicMaterial({ color: 0xe8f6ff }), front + 0.1, h - 0.08, z));
-
-    const canGeometry = new THREE.CylinderGeometry(0.04, 0.04, 0.15, 12);
-    const canMats = [0xe53935, 0x3949ab, 0x43a047, 0x8e24aa, 0xfb8c00].map((color) => matte(color, 0.35, 0.5));
-    [0.72, 1.0, 1.28, 1.56].forEach((shelfY, row) => {
-      fridge.add(box(w - 0.1, 0.02, d - 0.08, steelMat, x + 0.02, shelfY, z));
-      for (let i = 0; i < 5; i++) {
-        const can = new THREE.Mesh(canGeometry, canMats[(i + row) % canMats.length]);
-        can.position.set(front + 0.18, shelfY + 0.085, z + (i - 2) * 0.15);
-        fridge.add(can);
-      }
-    });
-    for (const y of [0.18, 0.5]) {
-      fridge.add(box(0.5, 0.24, 0.66, matte(0x1565c0, 0.7), x, y, z));
-      fridge.add(box(0.51, 0.04, 0.24, darkMat, x, y + 0.05, z)); // hand slots
-    }
-    fridge.add(box(0.012, h - 0.12, d - 0.08, new THREE.MeshStandardMaterial({
-      color: 0xbfe6ff, roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.18, depthWrite: false,
-    }), front + 0.026, h / 2, z));
-    fridge.add(box(0.02, 0.4, 0.03, darkMat, front + 0.01, 1.1, z + d / 2 - 0.1));
-    addProp('fridge', fridge, x, z, w, h, d);
-    interactables.register('maintenance_fridge', fridge);
-  }
-
-  // Soap shelf: refill bottles on three shelves under its label.
-  {
-    const { x, z, w, d, h } = MAINTENANCE_SOAP_SHELF;
+    const { x, z, w, d, h } = MAINTENANCE_CLEANING_SHELF;
     const front = x - w / 2;
     const shelf = new THREE.Group();
     shelf.add(box(0.02, h, d, steelMat, x + w / 2 - 0.01, h / 2, z));
     for (const dz of [-d / 2 + 0.015, d / 2 - 0.015]) shelf.add(box(w, h, 0.03, steelMat, x, h / 2, z + dz));
-    shelf.add(box(w, 0.03, d, steelMat, x, h - 0.015, z));
-    shelf.add(box(0.02, 0.16, d - 0.06, darkMat, front + 0.015, h - 0.11, z));
-    shelf.add(labelPlate('SOAP', 0.4, front + 0.002, h - 0.11, z, FACE_WEST));
-    const bottleGeometry = new THREE.CylinderGeometry(0.05, 0.055, 0.22, 12);
-    const capGeometry = new THREE.CylinderGeometry(0.018, 0.018, 0.05, 8);
-    const soapMats = [0x7fd8e8, 0xf7a8c9, 0xb6e388].map((color) => matte(color, 0.3));
-    const capMat = matte(0xffffff, 0.5);
-    [0.08, 0.5, 0.92].forEach((shelfY, row) => {
-      shelf.add(box(w, 0.03, d, steelMat, x, shelfY, z));
-      for (let i = 0; i < 5; i++) {
-        const bottle = new THREE.Mesh(bottleGeometry, soapMats[row]);
-        bottle.position.set(x - 0.05, shelfY + 0.125, z + (i - 2) * 0.17);
-        const cap = new THREE.Mesh(capGeometry, capMat);
-        cap.position.set(x - 0.05, shelfY + 0.26, z + (i - 2) * 0.17);
-        shelf.add(bottle, cap);
-      }
-    });
-    addProp('soap_shelf', shelf, x, z, w, h, d);
-    interactables.register('soap_shelf', shelf);
+    for (const y of [0.08, 0.62, 1.16, h - 0.015]) shelf.add(box(w - 0.02, 0.03, d - 0.06, steelMat, x, y, z));
+    const [blue, green, white] = [0x2f7fd1, 0x4caf6a, 0xf2efe6].map((color) => matte(color, 0.6));
+    for (const [y, dz, size, material] of [
+      [0.095, -0.4, 0.34, blue], [0.095, 0, 0.3, white], [0.095, 0.4, 0.34, green],
+      [0.635, -0.45, 0.22, white], [0.635, -0.2, 0.22, white], [0.635, 0.3, 0.32, blue],
+    ] as const) shelf.add(box(w - 0.1, size, size * 0.8, material, x, y + size / 2, z + dz));
+    // Folded cloths, then spray bottles.
+    for (const [i, material] of [white, blue, white, green].entries()) {
+      shelf.add(box(w - 0.12, 0.05, 0.3, material, x, 1.2 + i * 0.055, z - 0.38));
+    }
+    for (const dz of [0, 0.16, 0.32, 0.48]) {
+      shelf.add(cylinder(0.02, 0.05, 0.24, dz === 0.16 ? green : blue, x - 0.03, 1.295, z + dz));
+      shelf.add(box(0.09, 0.04, 0.03, darkMat, x - 0.05, 1.43, z + dz));
+    }
+    shelf.add(labelPlate('CLEANING', 0.5, front - 0.002, h - 0.09, z, FACE_WEST));
+    addProp('cleaning_shelf', shelf, x, z, w, h, d);
   }
 
   // Garbage disposal: a compactor with its chute hatch facing the room.

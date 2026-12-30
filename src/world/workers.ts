@@ -2,18 +2,20 @@ import * as THREE from 'three';
 import { BYSTANDER_WITNESS_M } from '../sim/config';
 import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
-import { PLAYER_CLEARANCE_M, displaced, walksIntoPlayer, type CrowdBody, type CrowdContext, type XZ } from './crowd';
+import { PLAYER_CLEARANCE_M, bodyAt, walksIntoPlayer, type CrowdBody, type CrowdContext, type XZ } from './crowd';
 import { DOOR_SPECS, doorSpec } from './doorRegistry';
 import { DOOR_LINE_M, DOORWAY_EDGE_M, feelOut, joinDoorLine, leavesAgainst, nearestOnLeg, spotOffLeaf } from './doorWalk';
+import { STAIRS, distanceOnFloor, flatDistance, floorOf, groundY, inRect, shifted, stairAt } from './floors';
+import { moveToFloor } from './floorView';
 import type { DoorInteractableId, InteractableManager } from './interactables';
 import { planRoute } from './navPlan';
 import { COUCH_POSE, SHUFFLE_SPEED_MPS, witnesses, type WaypointXZ } from './npcs';
 import { ReportMarkers } from './reportMarker';
 import type { GuardDoorControl } from './securityGuards';
 import {
-  WORKER_WALK_SPEED_MPS,
   WorkerBrain,
   workerBody,
+  walkSpeed,
   workerCount,
   type PriorityRepair,
   type WorkerAgent,
@@ -21,6 +23,7 @@ import {
   type WorkerJobOptions,
   type WorkerNav,
   type WorkerProp,
+  type WorkerSite,
   type WorkerSites,
 } from './workerBrain';
 
@@ -36,13 +39,15 @@ const SHUT_LEAF_REACH_M = 1.1;
 const WAY_ROUND = { points: 12, radius: PLAYER_CLEARANCE_M + 0.05, node: 8 };
 const EPS = 1e-6;
 
-const distance = (a: XZ, b: XZ): number => Math.hypot(a.x - b.x, a.z - b.z);
+/** In the basement or on the way down to it, from the inside of the stairs' doors on. */
+const isBelow = (p: XZ): boolean =>
+  floorOf(p) === -1 || stairAt(p) !== null || STAIRS.some(({ well }) => well !== undefined && inRect(p, well.head));
 
 /**
  * Walks over the worker graph, and the doors on the way. A shut door is met along the nav edge
  * through it, and an open leaf is a wall: opened from an angle, it can come to rest against him.
  */
-class WorkerDoorNav implements WorkerNav {
+export class WorkerDoorNav implements WorkerNav {
   private readonly nodes: ReadonlySet<XZ>;
   /** Seconds each open door has stood open. */
   private readonly openFor = new Map<DoorInteractableId, number>();
@@ -94,8 +99,8 @@ class WorkerDoorNav implements WorkerNav {
   }
 
   doorAhead(from: XZ, to: XZ): boolean {
-    const reach = Math.min(1, DOOR_LOOKAHEAD_M / distance(from, to));
-    const probe = { x: from.x + (to.x - from.x) * reach, z: from.z + (to.z - from.z) * reach };
+    const reach = Math.min(1, DOOR_LOOKAHEAD_M / flatDistance(from, to));
+    const probe = shifted(from, (to.x - from.x) * reach, (to.z - from.z) * reach);
     let wait = false;
     for (const id of this.world.blockingDoors(from, probe)) {
       const shut = this.opens(id);
@@ -118,25 +123,27 @@ class WorkerDoorNav implements WorkerNav {
     if (!inTheWay.length) return true;
     // He is stepping off a leaf that rests against him.
     const against = leavesAgainst(this.world, from);
-    return inTheWay.every((id) => against.includes(id)) &&
-      this.world.hasLineOfSight(new THREE.Vector3(from.x, .85, from.z), new THREE.Vector3(to.x, .85, to.z));
+    const feel = (p: XZ) => new THREE.Vector3(p.x, groundY(p) + .85, p.z);
+    return inTheWay.every((id) => against.includes(id)) && this.world.hasLineOfSight(feel(from), feel(to));
   }
 
   private plan(from: XZ, to: XZ): XZ[] | null {
     const graph = this.avoid ? [...this.graph, ...this.ringRound(this.avoid)] : this.graph;
-    return planRoute(graph, from, to, (a, b) =>
-      this.nodes.has(a) && this.nodes.has(b) ? this.canWalkOpening(a, b) : this.canWalk(a, b));
+    // He goes down for something to do there, never to come up by the other stairs.
+    const upstairs = !isBelow(from) && !isBelow(to);
+    return planRoute(graph, from, to, (a, b) => !(upstairs && (isBelow(a) || isBelow(b))) &&
+      (this.nodes.has(a) && this.nodes.has(b) ? this.canWalkOpening(a, b) : this.canWalk(a, b)));
   }
 
   /** Points round the player, each joined to the next and to the nodes near by. */
   private ringRound(player: XZ): WaypointXZ[] {
     const { points, radius, node: nodeRange } = WAY_ROUND;
-    const near = this.graph.flatMap((node, i) => (distance(node, player) <= nodeRange ? [i] : []));
+    const near = this.graph.flatMap((node, i) => (distanceOnFloor(node, player) <= nodeRange ? [i] : []));
     return Array.from({ length: points }, (_, i) => {
       const angle = (2 * Math.PI * i) / points;
       const [before, after] = [(i + points - 1) % points, (i + 1) % points];
       return {
-        x: player.x + Math.sin(angle) * radius, z: player.z + Math.cos(angle) * radius,
+        ...shifted(player, Math.sin(angle) * radius, Math.cos(angle) * radius),
         neighbors: [this.graph.length + before, this.graph.length + after, ...near],
       };
     });
@@ -160,7 +167,7 @@ class WorkerDoorNav implements WorkerNav {
   /** Whether the leg goes to the doorway, not just past a leaf on its way home. */
   private meetsShut(id: DoorInteractableId, from: XZ, to: XZ): boolean {
     const doorway = doorSpec(id)?.doorway;
-    return !!doorway && distance(doorway, nearestOnLeg(doorway, from, to)) <= SHUT_LEAF_REACH_M;
+    return !!doorway && distanceOnFloor(doorway, nearestOnLeg(doorway, from, to)) <= SHUT_LEAF_REACH_M;
   }
 
   /** With the doors as they are. */
@@ -179,9 +186,9 @@ class WorkerDoorNav implements WorkerNav {
   /** Whether he walks along the nav edge through the doorway, to its end. */
   private onDoorLine(id: DoorInteractableId, from: XZ, to: XZ): boolean {
     const doorway = doorSpec(id)?.doorway;
-    return !!doorway && this.graph.some((node) => distance(node, to) <= EPS && (node.neighbors ?? []).some((i) =>
-      distance(doorway, nearestOnLeg(doorway, this.graph[i], node)) <= DOORWAY_EDGE_M &&
-      distance(from, nearestOnLeg(from, this.graph[i], node)) <= DOOR_LINE_M + EPS));
+    return !!doorway && this.graph.some((node) => distanceOnFloor(node, to) <= EPS && (node.neighbors ?? []).some((i) =>
+      distanceOnFloor(doorway, nearestOnLeg(doorway, this.graph[i], node)) <= DOORWAY_EDGE_M &&
+      distanceOnFloor(from, nearestOnLeg(from, this.graph[i], node)) <= DOOR_LINE_M + EPS));
   }
 }
 
@@ -250,7 +257,7 @@ export class WorkerManager {
 
   /** Nobody is on duty before the first `reset`. */
   static async create(
-    scene: THREE.Scene, assets: AssetRegistry, graph: readonly WaypointXZ[], world: InteractableManager,
+    scene: THREE.Object3D, assets: AssetRegistry, graph: readonly WaypointXZ[], world: InteractableManager,
     doors: GuardDoorControl, rng: () => number = () => Math.random(),
   ): Promise<WorkerManager> {
     const meshes = await Promise.all(Array.from({ length: workerCount(Infinity) },
@@ -296,6 +303,11 @@ export class WorkerManager {
     return events;
   }
 
+  fetchTrolley(at: WorkerSite) { return this.brain.fetchTrolley(at, this.nav); }
+  trolleyStatus(id: string) { return this.brain.trolleyStatus(id); }
+  pushTrolley(id: string, at: WorkerSite) { this.brain.pushTrolley(id, at); }
+  releaseTrolley(id: string) { this.brain.releaseTrolley(id); }
+
   /** The workers on their routes. Their bodies may stand up to a step beside them: see `getBodies`. */
   getAgents(): readonly Readonly<WorkerAgent>[] {
     return this.brain.getAgents();
@@ -314,7 +326,7 @@ export class WorkerManager {
   findWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
     rangeM = BYSTANDER_WITNESS_M): string | null {
     return this.brain.getAgents().find((w) => w.id !== excludeId && w.mode !== 'reporting' &&
-      witnesses(displaced(w.steer, w.x, w.z), w.yaw, eye, world, rangeM))?.id ?? null;
+      witnesses(bodyAt(w.steer, w), w.yaw, eye, world, rangeM))?.id ?? null;
   }
 
   hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
@@ -322,7 +334,7 @@ export class WorkerManager {
     return this.findWitness(eye, world, excludeId, rangeM) !== null;
   }
 
-  turnToward(id: string, eye: XZ): void {
+  turnToward(id: string, eye: Pick<XZ, 'x' | 'z'>): void {
     this.brain.turnToward(id, eye);
   }
 
@@ -378,9 +390,11 @@ export class WorkerManager {
     const covered = dt > 0 ? Math.hypot(w.x + w.steer.ox - figure.x, w.z + w.steer.oz - figure.z) / dt : 0;
     const walked = Math.abs(w.x - figure.routeX) + Math.abs(w.z - figure.routeZ) > EPS;
     this.place(figure, w);
-    const working = w.mode === 'working';
+    const ground = groundY(bodyAt(w.steer, w));
+    const pushing = w.mode === 'working' && w.job?.kind === 'trolley';
+    const working = w.mode === 'working' && !pushing;
     if (w.seated || working) {
-      rig.root.position.set(figure.x, w.seated ? COUCH_POSE.y : 0, figure.z);
+      rig.root.position.set(figure.x, ground + (w.seated ? COUCH_POSE.y : 0), figure.z);
       const leg = w.seated ? COUCH_POSE.leg : 0;
       const arm = w.seated ? COUCH_POSE.arm : WORK_ARM;
       if (rig.leftLeg) rig.leftLeg.rotation.x = leg;
@@ -389,11 +403,16 @@ export class WorkerManager {
       if (rig.rightArm) rig.rightArm.rotation.x = arm;
     } else {
       // A shuffle of the crowd's is no stride, and getting up from the bench is no sprint.
-      const speed = walked || covered >= SHUFFLE_SPEED_MPS ? Math.min(covered, WORKER_WALK_SPEED_MPS) : 0;
+      const speed = walked || covered >= SHUFFLE_SPEED_MPS ? Math.min(covered, walkSpeed(w)) : 0;
       figure.phase += dt * walkPhaseRate(speed);
-      applyWalkPose(rig, figure.phase, speed, figure.x, figure.z);
+      applyWalkPose(rig, figure.phase, speed, figure.x, figure.z, ground);
+    }
+    if (pushing) {
+      if (rig.leftArm) rig.leftArm.rotation.x = -1.15;
+      if (rig.rightArm) rig.rightArm.rotation.x = -1.15;
     }
     rig.root.rotation.y = w.yaw;
+    moveToFloor(rig.root, bodyAt(w.steer, w));
     const held = w.seated ? null : w.prop;
     props.toolkit.visible = held === 'toolkit';
     props.trash_bag.visible = held === 'trash_bag';

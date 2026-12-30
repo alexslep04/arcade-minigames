@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TvPortraitRenderer } from '../../src/world/arcadeTvs';
 import { AREA_SPECS } from '../../src/world/doorRegistry';
+import { floorGroup } from '../../src/world/floorView';
+import { STAIRS } from '../../src/world/floors';
 import type { InteractableManager } from '../../src/world/interactables';
 import {
   EMERGENCY_LIGHT_COLOR,
@@ -102,6 +104,9 @@ describe('the lighting controller (V4F)', () => {
           expect(light.color.getHex()).toBe(OUTAGE_HEMISPHERE.sky);
           expect(light.groundColor.getHex()).toBe(OUTAGE_HEMISPHERE.ground);
           expect(light.intensity).toBe(OUTAGE_HEMISPHERE.intensity);
+        } else if (before[i].intensity === 0) {
+          // A spare, for the floor with the most lights and for the stairs (V7).
+          expect(light.intensity).toBe(0);
         } else {
           expect(light).toBeInstanceOf(THREE.PointLight);
           expect(light.color.getHex()).toBe(EMERGENCY_LIGHT_COLOR);
@@ -150,7 +155,7 @@ describe('the lighting controller (V4F)', () => {
   it('only what must stay readable or on backup power is kept lit', () => {
     const lit = [
       'tv_screen', 'tv_portrait', /^security_monitor_\d+$/, /^security_monitor_\d+_rec$/, /^security_camera_\d+_lamp$/,
-      'status_sign', 'status_wrench', 'vending_sold_out', 'toilet_out_of_order', 'soap_empty_tag',
+      'status_sign', 'status_wrench', /^ticket_roll_mark_\d+$/, 'vending_sold_out', 'toilet_out_of_order', 'soap_empty_tag',
       'jukebox_out_of_order', 'job_board_face', 'glint', 'emergency_panels',
       // The keypad has its own battery (V5D).
       'vault_keypad_screen',
@@ -167,6 +172,8 @@ describe('the lighting controller (V4F)', () => {
       cabinet.children.filter((child) => child.userData.isLiveScreen) as THREE.Mesh[]);
     expect(screens).toHaveLength(48);
     for (const screen of screens) expect((screen.material as Material).userData.keepLit).toBe(true);
+    // The goods lift's four buttons: they say that it has no power.
+    for (const id of ['lift_call_middle', 'lift_call_basement', 'lift_down', 'lift_up']) for (const button of meshes(id)) kept.add(button);
     // Nothing else shares a kept-lit material, but the decorative cabinets' screens.
     const strays: THREE.Mesh[] = [];
     scene.traverse((obj) => {
@@ -180,7 +187,9 @@ describe('the lighting controller (V4F)', () => {
 
   it('emergency panels: one over each PointLight plus the corridor and the office, visible only in an outage', () => {
     const { panels } = lighting;
-    const points = lighting.lights.filter((light) => light instanceof THREE.PointLight);
+    const points = lighting.lights.filter((light) => light instanceof THREE.PointLight && light.intensity > 0);
+    // The vault's two lamps are downstairs since V7, and leave two of the 29 spare up here.
+    expect(points).toHaveLength(27);
     expect(panels.count).toBe(points.length + 2);
     expect((panels.geometry as THREE.BoxGeometry).parameters).toMatchObject(
       { width: EMERGENCY_PANEL_SIZE.w, height: EMERGENCY_PANEL_SIZE.h, depth: EMERGENCY_PANEL_SIZE.d });
@@ -198,8 +207,20 @@ describe('the lighting controller (V4F)', () => {
       expect(spots[points.length + i].x).toBeCloseTo(x, 5);
       expect(spots[points.length + i].z).toBeCloseTo(z, 5);
     });
+    // The basement's lamps have their own (V7).
+    const matrix = new THREE.Matrix4();
+    const spotsOf = (hung: THREE.InstancedMesh) => Array.from({ length: hung.count }, (_, i) => {
+      hung.getMatrixAt(i, matrix);
+      return new THREE.Vector3().setFromMatrixPosition(matrix);
+    });
+    const [below, onStairs] = [spotsOf(lighting.allPanels[1]), spotsOf(lighting.allPanels[2])];
     for (const { id, bounds } of AREA_SPECS) {
-      expect(spots.some(({ x, z }) => bounds.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
+      const over = bounds[0].floor === -1 ? below : spots;
+      expect(over.some(({ x, z }) => bounds.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
+    }
+    // As have the stairs', which belong to neither floor.
+    for (const { id, flights } of STAIRS) {
+      expect(onStairs.some(({ x, z }) => flights.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
     }
     expect(panels.visible).toBe(false);
     inTheDark(() => expect(panels.visible).toBe(true));
@@ -304,10 +325,12 @@ describe('the lighting controller (V4F)', () => {
     };
     const before = { lights: lightValues(lighting.lights), looks: materialsOf(scene).map(look) };
     lighting.warmUp(renderer, new THREE.PerspectiveCamera());
-    expect(compiled).toHaveLength(2);
+    // The panels, and the basement, which is hidden too (V7).
+    expect(compiled).toHaveLength(4);
     // The screen's last, so that it is the current one.
-    expect(compiled.map((c) => c.target instanceof THREE.WebGLRenderTarget)).toEqual([true, false]);
-    for (const c of compiled) expect(c).toMatchObject({ object: lighting.panels, visible: false });
+    expect(compiled.map((c) => c.target instanceof THREE.WebGLRenderTarget)).toEqual([true, true, false, false]);
+    expect(compiled.map((c) => c.object)).toEqual([lighting.panels, floorGroup(scene, -1), lighting.panels, floorGroup(scene, -1)]);
+    for (const c of compiled.filter(({ object }) => object === lighting.panels)) expect(c.visible).toBe(false);
     expect(compiled.every((c) => c.scene === scene)).toBe(true);
     expect(target).toBeNull();
     expect(lighting.panels.visible).toBe(false);

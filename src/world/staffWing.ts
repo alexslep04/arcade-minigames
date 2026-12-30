@@ -1,34 +1,34 @@
 import * as THREE from 'three';
+import { WEST_STAIRS } from './floors';
 import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { hangPanelClearOf } from './lighting';
-import { FRAME_T, NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, buildNorthAnnexShell, createSignTexture } from './northAnnex';
+import { FRAME_T, NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, buildNorthAnnexShell, createSignTexture, frontDoorOpening } from './northAnnex';
 import type { PhysicsWorld } from './physics';
+import { buildFramedDoor } from './stairs';
 import {
-  ELECTRICAL_CAMERA_PANEL,
-  ELECTRICAL_MAIN_PANEL,
+  BREAK_ROOM_WING_DOOR,
   OFFICE_CABINET,
   OFFICE_CHAIR,
   OFFICE_DESK,
   OFFICE_DESK_DRAWER,
   OFFICE_SAFE,
   STAFF_WING_BOUNDS,
-  STOCKROOM_BOXES,
-  STOCKROOM_DISGUISE_CRATE,
-  STOCKROOM_SHELVES,
-  STOCKROOM_TICKET_CRATE,
+  STAFF_WING_WEST_DOOR,
+  WING_ARCHWAY,
   WING_CORRIDOR_END_X,
   WING_CORRIDOR_WALL,
   WING_LIGHTS,
+  WING_PASSAGE_BOUNDS,
   WING_ROOM_DOORS,
   WING_ROOM_DOORWAY,
-  WING_ROOM_WALLS,
+  WING_ROOM_WALL,
   type WingPropSpot,
   type WingSpot,
 } from './staffWingLayout';
 
 export interface StaffWing {
-  /** The wing's four doors, for the world's door registry. */
+  /** The wing's doors, the Break Room's second one with them, for the world's door registry. */
   doors: readonly HingedDoor[];
   lights: THREE.PointLight[];
   /** The glowing ceiling panels, one per light in the same order. They share a material. */
@@ -38,9 +38,9 @@ export interface StaffWing {
 }
 
 const DOOR_COLORS: Readonly<Record<string, number>> =
-  { electrical_door: 0x8a6a1f, office_door: 0x5b3a24, stockroom_door: 0x4a5a66 };
+  { office_door: 0x5b3a24, break_room_wing_door: 0x2f5d73 };
 
-/** The staff wing: its shell, the walls between its rooms, four doors, the two lights, the electrical panels and the props. */
+/** The staff wing: its shell, the walls between its rooms, its doors, the two lights and the props. The West stairs build themselves. */
 export function buildStaffWing(
   scene: THREE.Scene,
   physics: Pick<PhysicsWorld, 'addStaticBox'>,
@@ -53,10 +53,15 @@ export function buildStaffWing(
   scene.add(wing);
 
   const opening = buildNorthAnnexShell(scene, physics, interactables, STAFF_WING_BOUNDS,
-    { sign: 'STAFF ONLY', floor: 0x4c5058, wall: 0x56606c, frame: 0x8a6d1f, light: false });
+    { sign: 'STAFF ONLY', floor: 0x4c5058, wall: 0x56606c, frame: 0x8a6d1f, light: false }, undefined,
+    { frontDoor: { ...STAFF_WING_WEST_DOOR, sign: 'STAFF ONLY' }, well: WEST_STAIRS.well.block, sideDoor: { side: 'east', ...BREAK_ROOM_WING_DOOR } });
   // Hung on the East jamb: the leaf opens against the corridor's end wall, clear of the way West.
   const doors = [buildHingedDoor(scene, physics, interactables,
-    { id: 'staff_wing_door', ...opening, hinge: 'east', color: 0x3b4a5e })];
+    { id: 'staff_wing_door', ...opening, hinge: 'east', color: 0x3b4a5e }),
+  // And the second on its West one: open, it hides from the hallway's camera nobody who comes in or goes to the stairs.
+  buildHingedDoor(scene, physics, interactables, {
+    id: 'staff_wing_west_door', ...frontDoorOpening(STAFF_WING_BOUNDS, STAFF_WING_WEST_DOOR), hinge: 'west', color: 0x3b4a5e,
+  })];
 
   // Every box is this one, scaled.
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
@@ -82,12 +87,27 @@ export function buildStaffWing(
   const wallMat = material(new THREE.MeshStandardMaterial({ color: 0x56606c, roughness: 0.85, metalness: 0.1 }));
   const frameMat = material(new THREE.MeshStandardMaterial({ color: 0x8a6d1f, roughness: 0.5, metalness: 0.4 }));
 
-  // The wall along the corridor, split around the room doorways with a lintel over each.
+  /** On the corridor's face of that wall. */
+  const hangSign = (name: string, text: string, x: number) => {
+    const texture = createSignTexture(text);
+    const plate = new THREE.PlaneGeometry(1.2, 0.3);
+    shared.push(texture, plate);
+    const board = new THREE.Mesh(plate, material(new THREE.MeshBasicMaterial({ map: texture })));
+    board.name = name;
+    board.position.set(x, 2.8, WING_CORRIDOR_WALL.maxZ + 0.02);
+    wing.add(board);
+  };
+
+  // The wall along the corridor, split around the doorways with a lintel over each. The stairs' door brings its own frame.
   const wallZ = (WING_CORRIDOR_WALL.minZ + WING_CORRIDOR_WALL.maxZ) / 2;
   const wallT = WING_CORRIDOR_WALL.maxZ - WING_CORRIDOR_WALL.minZ;
   const { width, height: doorH, roomZ } = WING_ROOM_DOORWAY;
   const frameD = (wallZ - roomZ) * 2;
-  let from: number = minX;
+  const [stairsDoor] = WEST_STAIRS.well.doors;
+  solid(stairsDoor.min - minX, height, wallT, wallMat, (minX + stairsDoor.min) / 2, height / 2, wallZ);
+  solid(stairsDoor.max - stairsDoor.min, height - stairsDoor.height, wallT, wallMat,
+    (stairsDoor.min + stairsDoor.max) / 2, (stairsDoor.height + height) / 2, wallZ);
+  let from = stairsDoor.max;
   for (const { id, centreX, hinge, sign } of WING_ROOM_DOORS) {
     const xMin = centreX - width / 2;
     const xMax = centreX + width / 2;
@@ -97,30 +117,32 @@ export function buildStaffWing(
     solid(width, FRAME_T, frameD, frameMat, centreX, doorH - FRAME_T / 2, wallZ);
     from = xMax;
 
-    const texture = createSignTexture(sign);
-    const plate = new THREE.PlaneGeometry(1.2, 0.3);
-    const face = material(new THREE.MeshBasicMaterial({ map: texture }));
-    shared.push(texture, plate);
-    const board = new THREE.Mesh(plate, face);
-    board.name = `${id}_sign`;
-    board.position.set(centreX, 2.8, WING_CORRIDOR_WALL.maxZ + 0.02);
-    wing.add(board);
-
+    hangSign(`${id}_sign`, sign, centreX);
     doors.push(buildHingedDoor(scene, physics, interactables, {
       id, xMin: xMin + FRAME_T, xMax: xMax - FRAME_T, height: doorH - FRAME_T, roomZ, hinge, color: DOOR_COLORS[id],
     }));
   }
-  solid(maxX - from, height, wallT, wallMat, (from + maxX) / 2, height / 2, wallZ);
+  // The archway to the Break Room's passage, with the way on over it.
+  for (const [left, right] of [[from, WING_ARCHWAY.minX], [WING_ARCHWAY.maxX, maxX]]) {
+    solid(right - left, height, wallT, wallMat, (left + right) / 2, height / 2, wallZ);
+  }
+  const archX = (WING_ARCHWAY.minX + WING_ARCHWAY.maxX) / 2;
+  solid(WING_ARCHWAY.maxX - WING_ARCHWAY.minX, height - WING_ARCHWAY.height, wallT, wallMat, archX, (WING_ARCHWAY.height + height) / 2, wallZ);
+  hangSign('wing_archway_sign', WING_ARCHWAY.sign, archX);
 
   // The corridor's end wall, solid through to the shell's.
   solid(maxX - WING_CORRIDOR_END_X, height, NORTH_WALL_BACK_Z - WING_CORRIDOR_WALL.maxZ, wallMat,
     (WING_CORRIDOR_END_X + maxX) / 2, height / 2, (NORTH_WALL_BACK_Z + WING_CORRIDOR_WALL.maxZ) / 2);
 
-  // The walls between the rooms, from the back wall to the corridor's.
+  // The wall between the office and the passage, from the back wall to the corridor's.
   const backD = WING_CORRIDOR_WALL.minZ - minZ;
-  for (const wall of WING_ROOM_WALLS) {
-    solid(wall.maxX - wall.minX, height, backD, wallMat, (wall.minX + wall.maxX) / 2, height / 2, minZ + backD / 2);
-  }
+  solid(WING_ROOM_WALL.maxX - WING_ROOM_WALL.minX, height, backD, wallMat,
+    (WING_ROOM_WALL.minX + WING_ROOM_WALL.maxX) / 2, height / 2, minZ + backD / 2);
+
+  // The passage: solid behind it, and its door through both rooms' walls to the Break Room.
+  const { minX: passageX, minZ: passageZ } = WING_PASSAGE_BOUNDS;
+  solid(maxX - passageX, height, passageZ - minZ, wallMat, (passageX + maxX) / 2, height / 2, (minZ + passageZ) / 2);
+  doors.push(buildFramedDoor(BREAK_ROOM_WING_DOOR, scene, physics, interactables, DOOR_COLORS.break_room_wing_door));
 
   const panelMat = material(new THREE.MeshStandardMaterial(
     { color: 0xfff4e0, emissive: 0xfff4e0, emissiveIntensity: 1, roughness: 0.6 }));
@@ -137,21 +159,8 @@ export function buildStaffWing(
     return light;
   });
 
-  // The electrical panels: a steel case with its door proud of it, and a lever or a lamp strip.
   const caseMat = material(new THREE.MeshStandardMaterial({ color: 0x5d6672, roughness: 0.45, metalness: 0.6 }));
   const coverMat = material(new THREE.MeshStandardMaterial({ color: 0x8c96a3, roughness: 0.4, metalness: 0.7 }));
-  const leverMat = material(new THREE.MeshStandardMaterial({ color: 0xd62828, roughness: 0.5 }));
-  const lampMat = material(new THREE.MeshBasicMaterial({ color: 0x4cc9f0 }));
-  for (const [spot, detail] of [[ELECTRICAL_MAIN_PANEL, leverMat], [ELECTRICAL_CAMERA_PANEL, lampMat]] as const) {
-    const { id, x, z, w, d, h, y } = spot;
-    const front = z + d / 2;
-    const midY = y + h / 2;
-    const panel = solid(w, h, d, caseMat, x, midY, z);
-    panel.name = id;
-    interactables.register(id, panel);
-    box(w - 0.12, h - 0.12, 0.012, coverMat, x, midY, front + 0.006);
-    box(detail === leverMat ? 0.08 : w - 0.3, detail === leverMat ? 0.3 : 0.05, 0.02, detail, x, midY + h / 4, front + 0.022);
-  }
 
   /** A solid prop filling its spot's box, made of parts at world coordinates. Parts must reach every side of the box. */
   const prop = ({ id, x, z, w, d, h, y }: Omit<WingSpot, 'stand'>, parts: readonly THREE.Mesh[]) => {
@@ -167,10 +176,8 @@ export function buildStaffWing(
 
   const woodMat = material(new THREE.MeshStandardMaterial({ color: 0x5b3a24, roughness: 0.6, metalness: 0.05 }));
   const plankMat = material(new THREE.MeshStandardMaterial({ color: 0xa9794a, roughness: 0.85 }));
-  const cardMat = material(new THREE.MeshStandardMaterial({ color: 0xb98d5a, roughness: 0.95 }));
   const darkMat = material(new THREE.MeshStandardMaterial({ color: 0x1d2026, roughness: 0.6, metalness: 0.35 }));
   const goldMat = material(new THREE.MeshStandardMaterial({ color: 0xffd166, roughness: 0.4, metalness: 0.5 }));
-  const purpleMat = material(new THREE.MeshStandardMaterial({ color: 0x7b2cbf, roughness: 0.7 }));
 
   // The desk: a top, two pedestals and a front board, with the drawer let into the front.
   {
@@ -227,41 +234,6 @@ export function buildStaffWing(
       box(w - 0.1, h - 0.1, 0.02, darkMat, x, h / 2, front - 0.04),
       dial,
       box(0.2, 0.03, 0.03, coverMat, x, h * 0.35, front - 0.015),
-    ]);
-  }
-  // The shelves: posts and boards, with boxed prizes on them.
-  {
-    const { x, z, w, d, h } = STOCKROOM_SHELVES;
-    const parts: THREE.Mesh[] = [];
-    // The posts stand 1 cm inside the boards' edges.
-    for (const px of [-w / 2 + 0.04, 0, w / 2 - 0.04]) {
-      for (const pz of [-d / 2 + 0.04, d / 2 - 0.04]) parts.push(box(0.06, h - 0.01, 0.06, caseMat, x + px, (h - 0.01) / 2, z + pz));
-    }
-    const boards = [0.12, 0.8, 1.48, h - 0.02];
-    for (const y of boards) parts.push(box(w, 0.04, d, coverMat, x, y, z));
-    const goods = [cardMat, purpleMat, goldMat, cardMat, leverMat, cardMat];
-    boards.slice(0, 3).forEach((y, row) => goods.forEach((_, i) => {
-      const size = 0.28 + ((i + row) % 3) * 0.06;
-      parts.push(box(size, size, 0.34, goods[(i + row * 2) % goods.length], x + (i - 2.5) * 0.58, y + 0.02 + size / 2, z));
-    }));
-    prop(STOCKROOM_SHELVES, parts);
-  }
-  // The crates: a plank frame round a box, with a lid stripe for what is inside.
-  for (const [spot, stripe] of [[STOCKROOM_TICKET_CRATE, goldMat], [STOCKROOM_DISGUISE_CRATE, purpleMat]] as const) {
-    const { x, z, w, d, h } = spot;
-    usable(spot, [
-      box(w - 0.04, h - 0.02, d - 0.04, woodMat, x, (h - 0.02) / 2, z),
-      ...[0.06, h - 0.06].map((y) => box(w, 0.12, d, plankMat, x, y, z)),
-      box(w - 0.3, 0.16, d - 0.02, stripe, x, h / 2, z),
-    ]);
-  }
-  // The prize boxes: two side by side and one on top, taped shut.
-  {
-    const { x, z, w, d, h } = STOCKROOM_BOXES;
-    usable(STOCKROOM_BOXES, [
-      ...[-1, 1].map((side) => box(w, 0.5, d / 2 - 0.01, cardMat, x, 0.25, z + side * (d / 4 + 0.005))),
-      box(w - 0.06, h - 0.51, d * 0.6, cardMat, x, 0.5 + (h - 0.51) / 2, z),
-      box(0.08, 0.01, d * 0.6, plankMat, x, h - 0.005, z),
     ]);
   }
 

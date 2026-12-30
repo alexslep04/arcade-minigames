@@ -814,7 +814,7 @@ describe('shakedownResultLine', () => {
   it('V5A: the result toast goes on to say that the guard follows, and only then', () => {
     const result = 'Guard: "Weak. Half your wallet, thanks." (−$1.00)';
     expect(shakedownSettledToast(result, true))
-      .toBe('Guard: "Weak. Half your wallet, thanks." (−$1.00) The guard is sticking with you until the shift ends.');
+      .toBe('Guard: "Weak. Half your wallet, thanks." (−$1.00) A guard is sticking with you until the shift ends.');
     expect(shakedownSettledToast(result, false)).toBe(result);
   });
 

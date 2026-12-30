@@ -53,9 +53,19 @@ const DEFAULT_VOLUME = 0.5;
 export const SFX_MIN_INTERVAL_MS = 40;
 
 const CLAW_MOTOR_HZ = 74;
-export const CLAW_MOTOR_GAIN = 0.0175;
+/** A hum that goes on and on, so far below the one-shot sounds. */
+export const CLAW_MOTOR_GAIN = 0.005;
 /** Fade at each end of the hum, so it does not click. */
 const CLAW_MOTOR_RAMP_S = 0.025;
+
+/** The basement's own hum, quieter than a running claw. */
+export const BASEMENT_HUM_GAIN = 0.004;
+
+/** V7: the goods lift's motor, a hum lower than the claw's, at its loudest in the car. */
+const LIFT_MOTOR_HZ = 52;
+export const LIFT_MOTOR_GAIN = 0.03;
+/** How long it takes to reach a new loudness, or silence. */
+const LIFT_MOTOR_GLIDE_S = 0.15;
 
 /** The trespass alarm's siren: two notes in turn for this long. */
 export const ALARM_SECONDS = 1.2;
@@ -97,6 +107,15 @@ export function silenceJukeboxWhenHidden(
   });
 }
 
+/** The same for the goods lift's motor. */
+export function silenceLiftWhenHidden(
+  sound: Pick<SoundManager, 'updateLiftMotor'>, page: Pick<Document, 'hidden' | 'addEventListener'>,
+): void {
+  page.addEventListener('visibilitychange', () => {
+    if (page.hidden) sound.updateLiftMotor(0);
+  });
+}
+
 /**
  * Procedural Web Audio API sound effects manager with lazy context creation,
  * master volume control, and zero external audio asset dependencies.
@@ -117,6 +136,9 @@ export class SoundManager {
   private jukeboxOutput: JukeboxOutput | null = null;
   /** When the last fade to silence is over on the audio clock; null while the tune plays. */
   private jukeboxSilentAt: number | null = null;
+  /** The goods lift's hum while it runs, and the loudness it goes to. */
+  private hum: ClawMotorVoice | null = null;
+  private liftMotor: (ClawMotorVoice & { to: number }) | null = null;
 
   /**
    * Lazily initializes the AudioContext and resumes it if suspended.
@@ -371,6 +393,18 @@ export class SoundManager {
     ]);
   }
 
+  playCrateLid(): void {
+    this.playNoise('crateLid', { startFreq: 1300, endFreq: 145, duration: 0.28, gain: 0.24 });
+  }
+
+  playKnock(loudness: number): void {
+    this.playNoise('crateKnock', { startFreq: 820, endFreq: 130, duration: 0.14, gain: 0.52 * loudness });
+  }
+
+  playFootstep(loudness: number): void {
+    this.playNoise('guardStep', { startFreq: 360, endFreq: 90, duration: 0.12, gain: 0.24 * loudness });
+  }
+
   playWrong(): void {
     this.playLimited('wrong', [
       { type: 'sawtooth', startFreq: 160, endFreq: 110, duration: 0.3, gain: 0.18 },
@@ -446,7 +480,7 @@ export class SoundManager {
     this.playClawMotorStop(); // Cuts short a hum still fading out, so two never overlap.
     const osc = audio.ctx.createOscillator();
     const gain = audio.ctx.createGain();
-    osc.type = 'sawtooth';
+    osc.type = 'triangle'; // A sawtooth buzzes, and sounds loud at any level.
     const now = audio.ctx.currentTime;
     osc.frequency.setValueAtTime(CLAW_MOTOR_HZ, now);
     gain.gain.setValueAtTime(0.0001, now);
@@ -563,6 +597,91 @@ export class SoundManager {
       const playing = this.jukeboxNotes.some(({ scoreAt, hz }) => scoreAt === note.startsAtS && hz === note.hz);
       if (!playing) this.scheduleJukeboxNote(this.ctx, this.jukeboxOutput, note, now);
     }
+  }
+
+  /** V7: the button of the goods lift, a clunk under the finger. */
+  playLiftButton(): void {
+    this.playLimited('liftButton', [
+      { type: 'square', startFreq: 320, endFreq: 180, duration: 0.05, gain: 0.08 },
+      { type: 'sine', startFreq: 620, delay: 0.05, duration: 0.09, gain: 0.1 },
+    ]);
+  }
+
+  /** V7: its shutter rolls, up or down. `loudness` in [0, 1], here and below. */
+  playLiftDoors(loudness: number): void {
+    if (loudness > 0) this.playNoise('liftDoors', { startFreq: 900, endFreq: 260, duration: 0.8, gain: 0.3 * Math.min(1, loudness) });
+  }
+
+  /** V7: it has arrived. */
+  playLiftBell(loudness: number): void {
+    if (!(loudness > 0)) return;
+    const gain = 0.22 * Math.min(1, loudness);
+    this.playLimited('liftBell', [
+      { type: 'sine', startFreq: 1175, duration: 0.5, gain },
+      { type: 'sine', startFreq: 2350, duration: 0.3, gain: gain / 3 },
+    ]);
+  }
+
+  /** V7: an elbow or a knee on the tin of the vent, in turn by `count`. */
+  playVentKnock(count: number): void {
+    this.playLimited('ventKnock', [{ type: 'triangle', startFreq: count % 2 ? 150 : 120, endFreq: 60, duration: 0.14, gain: 0.14 }]);
+  }
+
+  /** One quiet mains hum downstairs. Release the voice when the floor goes silent. */
+  updateBasementHum(on: boolean): void {
+    const { ctx, masterGain, hum } = this;
+    if (!ctx || !masterGain) return;
+    if (!on || this.volume <= 0) {
+      if (!hum) return;
+      this.hum = null;
+      hum.gain.gain.cancelScheduledValues(ctx.currentTime);
+      hum.gain.gain.setValueAtTime(hum.gain.gain.value, ctx.currentTime);
+      hum.gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.04);
+      hum.osc.onended = () => hum.gain.disconnect();
+      hum.osc.stop(ctx.currentTime + 0.04);
+      return;
+    }
+    if (hum) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(60, ctx.currentTime);
+    gain.gain.setValueAtTime(0, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(BASEMENT_HUM_GAIN, ctx.currentTime + 0.2);
+    osc.connect(gain);
+    gain.connect(masterGain);
+    osc.start(ctx.currentTime);
+    this.hum = { osc, gain };
+  }
+
+  /** V7: keeps the goods lift's motor humming; call every frame, 0 for silence. */
+  updateLiftMotor(loudness: number): void {
+    const { ctx, masterGain, liftMotor } = this;
+    if (!ctx || !masterGain) return;
+    const to = this.volume > 0 && loudness > 0 ? LIFT_MOTOR_GAIN * Math.min(1, loudness) : 0;
+    if ((liftMotor?.to ?? 0) === to) return;
+    const now = ctx.currentTime;
+    let motor = liftMotor;
+    if (!motor) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(LIFT_MOTOR_HZ, now);
+      gain.gain.setValueAtTime(0, now);
+      osc.connect(gain);
+      gain.connect(masterGain);
+      osc.start(now);
+      motor = this.liftMotor = { osc, gain, to: 0 };
+    }
+    const { osc, gain } = motor;
+    motor.to = to;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.linearRampToValueAtTime(to, now + LIFT_MOTOR_GLIDE_S);
+    if (to > 0) return;
+    this.liftMotor = null;
+    osc.onended = () => gain.disconnect();
+    osc.stop(now + LIFT_MOTOR_GLIDE_S);
   }
 
   private createJukeboxOutput(ctx: AudioContext, master: GainNode): JukeboxOutput {

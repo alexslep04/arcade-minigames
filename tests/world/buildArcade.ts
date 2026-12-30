@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { vi } from 'vitest';
 import { AssetRegistry } from '../../src/world/assets';
+import { groundBelow } from '../../src/world/floors';
+import type { GoodsLift3d } from '../../src/world/goodsLift3d';
 import { InteractableManager } from '../../src/world/interactables';
 import type { JobBoardFace } from '../../src/world/jobBoardFace';
 import type { ToolSpotItems } from '../../src/world/maintenanceCloset';
@@ -11,10 +13,18 @@ import type { SecurityCameras } from '../../src/world/securityCameras';
 
 export type StaticBox = { x: number; y: number; z: number; hx: number; hy: number; hz: number };
 
+/** The recorded boxes that are the middle floor's slab. */
+const slabBoxes = new WeakSet<StaticBox>();
+
 /** Real physics from the recorded colliders; `setDoorCollider` switches a door's one by its build entry. */
 export async function realPhysics(staticBoxes: readonly StaticBox[]) {
   const physics = await PhysicsWorld.create();
-  const colliders = staticBoxes.map(({ x, y, z, hx, hy, hz }) => physics.addStaticBox(x, y, z, hx, hy, hz));
+  // After every step Rapier's wrapper looks through all colliders for new ones made by a cut soft body. There are none here,
+  // and with the hundreds of an arcade that took longer than the step.
+  (physics as unknown as { world: { colliders: { mapNewColliders(): void } } }).world.colliders.mapNewColliders = () => {};
+  const colliders = staticBoxes.map((box) =>
+    physics.addStaticBox(box.x, box.y, box.z, box.hx, box.hy, box.hz, slabBoxes.has(box)));
+  physics.setGround(groundBelow);
   return {
     physics,
     /** The stub numbers colliders from 1 in build order. */
@@ -29,8 +39,9 @@ export async function buildArcade() {
   const staticBoxes: StaticBox[] = [];
   const colliders: { id: number }[] = [];
   const physicsStub = {
-    addStaticBox: vi.fn((x: number, y: number, z: number, hx: number, hy: number, hz: number) => {
+    addStaticBox: vi.fn((x: number, y: number, z: number, hx: number, hy: number, hz: number, slab = false) => {
       staticBoxes.push({ x, y, z, hx, hy, hz });
+      if (slab) slabBoxes.add(staticBoxes[staticBoxes.length - 1]);
       const collider = { id: staticBoxes.length };
       colliders.push(collider);
       return collider;
@@ -50,7 +61,7 @@ export async function buildArcade() {
     populateArcade: (s: THREE.Scene, p: unknown, a: AssetRegistry, i: InteractableManager,
       q: QuotaBoard, d: Map<string, unknown>) => Promise<{
       toolSpots: ToolSpotItems; jobBoardFace: JobBoardFace; cabinetAnchors: CabinetAnchor[];
-      securityCameras: SecurityCameras;
+      securityCameras: SecurityCameras; goodsLift: GoodsLift3d;
     }>;
   };
   worldClass.buildRoomShell(scene, physicsStub, interactables);
@@ -68,6 +79,7 @@ export async function buildArcade() {
     quotaBoard: { update: vi.fn() },
     interactables,
     securityCameras: populated.securityCameras,
+    goodsLift: populated.goodsLift,
   }) as ArcadeWorld;
   const registered = (id: string) => register.mock.calls.find(([rid]) => rid === id)?.[1];
   return { scene, staticBoxes, interactables, registered, doors, populated, world, physics: physicsStub };

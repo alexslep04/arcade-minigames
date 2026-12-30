@@ -21,6 +21,8 @@ const JOB_ITEM_HINTS: Record<Exclude<JobItemKind, 'prize_box'>, string> = {
   trash: 'Take the trash bag to the garbage disposal in the maintenance room',
   crate: 'Bring the crate to the SOLD OUT Fizz-O-Matic',
   soap: 'Bring the refill to the empty soap dispenser',
+  bottle_crate: 'Bring the bottle crate to the bartender in the Token Tap',
+  ticket_roll: 'Load the ticket roll at the marked cabinet',
 };
 
 /** What is in the player's hands: a tool, the deed or a carried item by name, or a set of glasses. */

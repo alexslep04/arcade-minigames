@@ -267,3 +267,9 @@ describe('how long a tip lasts', () => {
     expect(count(buy(shift(), 'skimmer'))).toBe(count(shift()));
   });
 });
+
+it('names the prize cage, basement electrical room and both vault exits', () => {
+  const words = TIPS.map(t => t.text).join(' ');
+  expect(words).not.toMatch(/stockroom/i);
+  for (const place of ['basement electrical room', 'basement prize cage', 'East stairs', 'fire exit']) expect(words).toContain(place);
+});

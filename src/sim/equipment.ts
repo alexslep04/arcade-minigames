@@ -53,13 +53,16 @@ export const TOOL_PURPOSE: Record<ToolId, string> = {
 export const OVERRIDE_CARD_LABEL = 'Technician Override Card';
 
 /** The jobs done by carrying an item somewhere. */
-export type ItemJobType = 'take_trash' | 'restock_vending' | 'refill_soap' | 'restock_stockroom';
+export type ItemJobType =
+  | 'take_trash' | 'restock_vending' | 'refill_soap' | 'restock_stockroom' | 'restock_bar' | 'load_ticket_rolls';
 
 export const JOB_ITEM_KIND: Record<ItemJobType, JobItemKind> = {
   take_trash: 'trash',
   restock_vending: 'crate',
   refill_soap: 'soap',
   restock_stockroom: 'prize_box',
+  restock_bar: 'bottle_crate',
+  load_ticket_rolls: 'ticket_roll',
 };
 
 export function isItemJobType(type: JobType): type is ItemJobType {
@@ -71,6 +74,8 @@ export const JOB_ITEM_LABELS: Record<JobItemKind, string> = {
   crate: 'Drinks Crate',
   soap: 'Soap Refill',
   prize_box: 'Prize Box',
+  bottle_crate: 'Bottle Crate',
+  ticket_roll: 'Ticket Roll',
 };
 
 /** How to get each job item out of your hands. */
@@ -79,6 +84,8 @@ const JOB_ITEM_FIRST: Record<JobItemKind, string> = {
   crate: 'Deliver the drinks crate first',
   soap: 'Refill the soap dispenser first',
   prize_box: 'Deliver the prize box first',
+  bottle_crate: 'Deliver the bottle crate first',
+  ticket_roll: 'Load the ticket roll first',
 };
 
 export const DEED_LABEL = 'The Deed';

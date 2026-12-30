@@ -13,14 +13,17 @@ import {
   GUARD_STANDOFF_SECONDS,
   SecurityGuardManager,
 } from '../../src/world/securityGuards';
-import { OFFICE_DESK, STOCKROOM_TICKET_CRATE } from '../../src/world/staffWingLayout';
-import { DT, guardArcade, HIDDEN, parkOthers } from './guardArcade';
+import type { XZ } from '../../src/world/crowd';
+import { FLOOR_Y, floorOf, placeOf } from '../../src/world/floors';
+import { OFFICE_DESK } from '../../src/world/staffWingLayout';
+import { STOCKROOM_TICKET_CRATE, STORAGE_NODES } from '../../src/world/storageLayout';
+import { DT, guardArcade, HIDDEN, leaveOne } from './guardArcade';
 
-type Point = { x: number; z: number };
+type Point = XZ;
 
 const EYE_M = 1.65;
 const state = createInitialState(() => 0.5);
-const at = ({ x, z }: Point, feet = 0) => new THREE.Vector3(x, feet + EYE_M, z);
+const at = (p: Point, feet = 0) => new THREE.Vector3(p.x, FLOOR_Y[floorOf(p)] + feet + EYE_M, p.z);
 const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
 describe('furniture is no safe place from guards (V4E)', () => {
@@ -31,7 +34,7 @@ describe('furniture is no safe place from guards (V4E)', () => {
   beforeEach(() => {
     const { guards, guard, world, caught } = arcade;
     guards.reset(1);
-    parkOthers(guards);
+    leaveOne(guards);
     // The arcade's steps drive `guard`: he stays the manager's own.
     Object.assign(guard, guards.getAgents()[0]);
     (guards.getAgents() as unknown[])[0] = guard;
@@ -43,7 +46,7 @@ describe('furniture is no safe place from guards (V4E)', () => {
   const chase = (from: Point, playerAt: (t: number) => THREE.Vector3, limit: number): number => {
     const { guard, step, caught } = arcade;
     const first = playerAt(0);
-    Object.assign(guard, { x: from.x, z: from.z, yaw: Math.atan2(first.x - from.x, first.z - from.z) });
+    Object.assign(guard, placeOf(from), { floor: floorOf(from), yaw: Math.atan2(first.x - from.x, first.z - from.z) });
     for (let t = 0; t < limit; t += DT) {
       step(playerAt(t), true);
       if (caught.mock.calls.length) return t;
@@ -51,9 +54,8 @@ describe('furniture is no safe place from guards (V4E)', () => {
     return Infinity;
   };
 
-  it('a player standing on the office desk, a stockroom crate or the security desk is caught', () => {
+  it('a player standing on the office desk, a crate in the prize cage or the security desk is caught', () => {
     const office = { x: -22.9, z: -28.5 };
-    const stockroom = { x: -19.5, z: -28.5 };
     const cases: [string, Point, Point, number][] = [];
     for (const dx of [-0.75, -0.4, 0, 0.4, 0.75]) {
       for (const dz of [-0.3, 0, 0.3]) {
@@ -62,7 +64,7 @@ describe('furniture is no safe place from guards (V4E)', () => {
     }
     for (const dx of [-0.3, 0, 0.3]) {
       const { x, z, h } = STOCKROOM_TICKET_CRATE;
-      cases.push(['ticket crate', stockroom, { x: x + dx, z }, h]);
+      cases.push(['ticket crate', STORAGE_NODES.cage, { x: x + dx, z, floor: -1 }, h]);
     }
     for (const x of [15.8, 16.1, 16.4]) {
       for (const z of [-21, -20.5, -20, -19.5, -19]) cases.push(['security desk', SECURITY_DOOR_INSIDE, { x, z }, 0.76]);
@@ -248,7 +250,8 @@ describe('furniture is no safe place from guards (V4E)', () => {
       [-17.05, 20.6], [17.75, -5.3], [-30.6, -5.4], [28.5, 15.3], [28.2, 15.6]]) {
       guards.clearPursuit();
       Object.assign(guard, { x, z });
-      expect(nodes.some((node) => interactables.canWalk(guard, node)), `${x}, ${z}`).toBe(false);
+      // The one before the South stairs' door (V7) is in view of the aisle between two cabinets.
+      expect(nodes.some((node) => interactables.canWalk(guard, node)), `${x}, ${z}`).toBe(x === 3.4 && z === 15.15);
       if (alarm) guards.raiseAlarm({ x: -1, z: 0 });
       let out = false;
       for (let i = 0; i < 12 / DT && !out; i++) {
@@ -316,7 +319,7 @@ describe('the corner rule (V4E)', () => {
     const caught = vi.fn();
     const guards = await SecurityGuardManager.create(new THREE.Scene(), assets,
       [{ x: 0, z: 0, neighbors: [1] }, { x: 3, z: 0, neighbors: [0] }], world, caught, undefined, undefined, () => 0);
-    parkOthers(guards);
+    leaveOne(guards);
     const guard = guards.getAgents()[0];
     Object.assign(guard, { x: 0, z: 0, yaw: 0 });
     /** Seconds until the catch, or Infinity. */
@@ -452,7 +455,7 @@ describe('the corner rule (V4E)', () => {
       const corners = [{ x: -x, z: -z }, { x, z: -z }, { x, z }, { x: -x, z }];
       const guards = await SecurityGuardManager.create(new THREE.Scene(), assets,
         corners.map((c, i) => ({ ...c, neighbors: [(i + 1) % 4, (i + 3) % 4] })), world, caught, undefined, undefined, () => 0);
-      parkOthers(guards);
+      leaveOne(guards);
       const guard = guards.getAgents()[0];
       Object.assign(guard, { ...corners[0], yaw: Math.atan2(x, z) });
       // Round and round at a sprint, always for the corner farthest from him.

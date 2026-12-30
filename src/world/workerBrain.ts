@@ -7,12 +7,20 @@ import {
   PLAYER_CLEARANCE_M,
   PLAYER_WAIT_GIVE_UP_S,
   SEPARATION_RADIUS_M,
+  bodyAt,
   createSteerState,
   crowdHold,
-  displaced,
+  distanceOnFloor,
+  flatDistance,
+  floorOf,
+  obstaclesAt,
+  placeOf,
+  shifted,
   stepSteer,
+  walkTowards,
   type CrowdBody,
   type CrowdContext,
+  type FloorId,
   type SteerInput,
   type SteerState,
   type XZ,
@@ -22,8 +30,10 @@ import { routeLength } from './navPlan';
 
 /** What the maintenance workers do and when (pure: no three, no rapier). */
 
-/** As fast as customers walk. Workers never run. */
+/** As fast as customers walk. */
 export const WORKER_WALK_SPEED_MPS = 1.6;
+/** On a repair somebody is waiting for. */
+export const WORKER_HURRY_SPEED_MPS = 3.2;
 export const WORKER_WORK_SECONDS = [5, 15] as const;
 /** Taking a crate at the fridge, or dumping a bag at the disposal. */
 export const WORKER_HANDOFF_SECONDS = 2;
@@ -42,6 +52,8 @@ export const UNREACHABLE_RETRY_SECONDS = 10;
 export const DOOR_REPLAN_SECONDS = 3;
 /** Kept from his stand by the player, a worker on a priority repair may work from anywhere this near what he repairs. */
 export const REPAIR_REACH_M = 1.2;
+/** A way round the player this much longer than his own is no way round, but one by the other stairs, say. */
+const WAY_ROUND_EXTRA_M = 10;
 /** Such a spot is this far from the player, a little more than he needs to walk there. */
 const BESIDE_PLAYER_M = PLAYER_CLEARANCE_M + 0.05;
 /** And he looks for a way to this many of them, the nearest first. */
@@ -59,7 +71,7 @@ export type WorkerJobKind = 'fix_cabinet' | 'empty_bin' | 'restock_vending' | 'm
 export type WorkerProp = 'toolkit' | 'trash_bag' | 'crate' | 'mop';
 
 /** Where a worker stands, and which way he faces. */
-export interface WorkerSite { x: number; z: number; yaw: number }
+export interface WorkerSite extends XZ { yaw: number }
 
 /** Cabinets by slot; bins, vending machines and spills by job target. */
 export interface WorkerSites {
@@ -102,7 +114,7 @@ export interface WorkerLeg {
 }
 
 export interface WorkerJob {
-  kind: WorkerJobKind | 'priority';
+  kind: WorkerJobKind | 'priority' | 'trolley';
   /** The slot or index of its kind; -1 for a priority repair. */
   target: number;
   legs: readonly WorkerLeg[];
@@ -153,6 +165,8 @@ export interface PriorityRepair {
   at?: XZ;
   seconds: number;
   onDone: () => void;
+  /** Whether he is to hurry there now: asked all the way. */
+  urgent?: () => boolean;
 }
 
 export interface WorkerNav {
@@ -171,6 +185,8 @@ export interface WorkerAgent {
   id: string;
   x: number;
   z: number;
+  /** The middle one if missing. */
+  floor?: FloorId;
   yaw: number;
   mode: WorkerMode;
   /** Null while he walks to rest. */
@@ -227,15 +243,17 @@ const noDodge = (): Dodge => ({ wentRound: false, pushing: false, movedOver: fal
 
 interface QueuedRepair { repair: PriorityRepair; retry: number }
 
-const distance = (a: XZ, b: XZ): number => Math.hypot(a.x - b.x, a.z - b.z);
 const jobKey = (kind: WorkerJob['kind'], target: number): string => `${kind}:${target}`;
 
 /** The route point he is walking to, also while held or waiting at a door; null when he stands. */
 function walkTarget(w: Readonly<WorkerAgent>): XZ | null {
   if (w.mode !== 'walking' && w.mode !== 'reporting') return null;
   const next = w.path[0];
-  return next && distance(w, next) > EPS ? next : null;
+  return next && flatDistance(w, next) > EPS ? next : null;
 }
+
+/** How fast he walks now, in metres a second. */
+export const walkSpeed = (w: Readonly<WorkerAgent>): number => (w.priority?.urgent?.() ? WORKER_HURRY_SPEED_MPS : WORKER_WALK_SPEED_MPS);
 
 /** On a seat or at work. A worker resting on his feet, with no way to a seat, can be moved out of the way. */
 const isFixed = (w: Readonly<WorkerAgent>): boolean => w.seated || w.mode === 'working';
@@ -245,19 +263,19 @@ const isFixed = (w: Readonly<WorkerAgent>): boolean => w.seated || w.mode === 'w
  * a body switched off for touching the player isn't held, and would work inside them.
  */
 function playerOnStand(w: Readonly<Worker>, { player }: CrowdContext): boolean {
-  if (!player || !w.job || w.path.length !== 1 || distance(player, w.goal) >= PLAYER_CLEARANCE_M) return false;
+  if (!player || !w.job || w.path.length !== 1 || distanceOnFloor(player, w.goal) >= PLAYER_CLEARANCE_M) return false;
   // On his route or beside it: at work he stands on the route.
-  return Math.min(distance(player, w), distance(player, displaced(w.steer, w.x, w.z))) < PLAYER_CLEARANCE_M;
+  return Math.min(distanceOnFloor(player, w), distanceOnFloor(player, bodyAt(w.steer, w))) < PLAYER_CLEARANCE_M;
 }
 
 /** The worker as the crowd sees him. */
 export function workerBody(w: Readonly<WorkerAgent>): CrowdBody {
   const next = walkTarget(w);
-  const d = next ? distance(w, next) : 0;
+  const d = next ? flatDistance(w, next) : 0;
   return {
     id: w.id,
     kind: 'worker',
-    ...displaced(w.steer, w.x, w.z),
+    ...bodyAt(w.steer, w),
     // Kept while he is held, or he would lose his turn at a doorway.
     heading: next && { x: (next.x - w.x) / d, z: (next.z - w.z) / d },
     fixed: isFixed(w),
@@ -266,11 +284,46 @@ export function workerBody(w: Readonly<WorkerAgent>): CrowdBody {
 }
 
 function steerInput(w: Readonly<WorkerAgent>): SteerInput {
-  return { id: w.id, kind: 'worker', x: w.x, z: w.z, target: walkTarget(w), fixed: isFixed(w), pursuing: false };
+  return {
+    id: w.id, kind: 'worker', x: w.x, z: w.z, floor: w.floor,
+    target: walkTarget(w), fixed: isFixed(w), pursuing: false,
+  };
 }
 
 export class WorkerBrain {
   private workers: Worker[] = [];
+
+  /** Only somebody between jobs goes for the truck. He walks there by the ordinary doors. */
+  fetchTrolley(site: WorkerSite, nav: WorkerNav): string | null {
+    if (this.queue.length) return null;
+    for (const w of this.workers) {
+      if (w.job || (w.mode !== 'resting' && w.mode !== 'walking')) continue;
+      const path = nav.route(this.startOf(w), site);
+      if (!path) continue;
+      this.begin(w, { kind: 'trolley', target: -1, legs: [{ site, prop: null, seconds: Infinity }] }, path);
+      return w.id;
+    }
+    return null;
+  }
+
+  trolleyStatus(id: string) {
+    const w = this.byId(id);
+    if (w?.job?.kind !== 'trolley') return null;
+    if (this.queue.length || this.workers.some(other => other.priority)) return 'busy' as const;
+    return w.mode === 'working' ? 'ready' as const : 'coming' as const;
+  }
+
+  pushTrolley(id: string, at: WorkerSite): void {
+    const w = this.byId(id);
+    if (w?.job?.kind !== 'trolley') return;
+    Object.assign(w, at);
+    w.steer = createSteerState(w.x, w.z);
+  }
+
+  releaseTrolley(id: string): void {
+    const w = this.byId(id);
+    if (w?.job?.kind === 'trolley') this.goToRest(w);
+  }
   private sites: WorkerSites | null = null;
   private queue: QueuedRepair[] = [];
   /** Jobs nobody could get to, by key, with the seconds they are left alone for. */
@@ -289,12 +342,13 @@ export class WorkerBrain {
     this.finished = [];
     this.unreachable.clear();
     this.workers = Array.from({ length: count }, (_, i) => {
-      const { x, z, yaw } = sites.restSeats[i].seat;
+      const { seat } = sites.restSeats[i];
+      const { x, z, yaw } = seat;
       return {
-        id: `worker_${i}`, x, z, yaw, mode: 'resting', job: null, leg: 0,
+        id: `worker_${i}`, x, z, floor: floorOf(seat), yaw, mode: 'resting', job: null, leg: 0,
         timer: between(this.rng, WORKER_REST_SECONDS), path: [], seat: i, seated: true,
         priority: null, prop: null, steer: createSteerState(x, z),
-        goal: { x, z }, planned: true, retry: 0, doorWait: 0, doorStops: [],
+        goal: placeOf(seat), planned: true, retry: 0, doorWait: 0, doorStops: [],
         kept: 0, dodge: noDodge(), resume: null,
       };
     });
@@ -353,8 +407,8 @@ export class WorkerBrain {
    */
   startReport(id: string, target: XZ): boolean {
     const w = this.byId(id);
-    if (!w || w.priority) return false;
-    if (w.mode === 'reporting' && distance(w.goal, target) <= EPS) return true;
+    if (!w || w.priority || w.job?.kind === 'trolley') return false;
+    if (w.mode === 'reporting' && distanceOnFloor(w.goal, target) <= EPS) return true;
     // Until the next step plans the new way he keeps the old one, and so his turn at a
     // doorway. After a failed plan he still waits before the next.
     const { path, retry } = w.mode === 'reporting' ? w : { path: [], retry: 0 };
@@ -393,13 +447,13 @@ export class WorkerBrain {
   }
 
   /** He looks that way for a moment, then goes on with what he was doing. */
-  turnToward(id: string, at: XZ): void {
+  turnToward(id: string, at: Pick<XZ, 'x' | 'z'>): void {
     const w = this.byId(id);
-    if (!w || w.priority || w.mode === 'reporting') return;
+    if (!w || w.priority || w.job?.kind === 'trolley' || w.mode === 'reporting') return;
     if (w.mode !== 'watching') w.resume = { mode: w.mode, timer: w.timer, yaw: w.yaw };
     w.timer = w.mode === 'watching' ? Math.max(w.timer, WORKER_LOOK_SECONDS) : WORKER_LOOK_SECONDS;
     w.mode = 'watching';
-    const { x, z } = displaced(w.steer, w.x, w.z);
+    const { x, z } = bodyAt(w.steer, w);
     w.yaw = Math.atan2(at.x - x, at.z - z);
   }
 
@@ -466,14 +520,14 @@ export class WorkerBrain {
       queued.retry -= dt;
       if (queued.retry > EPS) continue;
       const { spot } = queued.repair;
-      const free = this.workers.filter((w) => !w.priority && w.mode !== 'reporting');
+      const free = this.workers.filter((w) => !w.priority && w.mode !== 'reporting' && w.job?.kind !== 'trolley');
       if (!free.length) continue;
-      free.sort((a, b) => distance(this.startOf(a), spot) - distance(this.startOf(b), spot));
+      free.sort((a, b) => flatDistance(this.startOf(a), spot) - flatDistance(this.startOf(b), spot));
       let best: { w: Worker; path: XZ[]; length: number } | null = null;
       for (const w of free) {
         const from = this.startOf(w);
         // No route is shorter than the straight line, so the rest are farther.
-        if (best && distance(from, spot) > best.length + EPS) break;
+        if (best && flatDistance(from, spot) > best.length + EPS) break;
         const path = nav.route(from, spot);
         if (!path) continue;
         const length = routeLength(from, path);
@@ -500,10 +554,8 @@ export class WorkerBrain {
 
   private standUp(w: Worker): void {
     if (w.seated) {
-      const { x, z } = this.startOf(w);
-      w.x = x;
-      w.z = z;
-      w.steer = createSteerState(x, z);
+      walkTowards(w, this.startOf(w), 1);
+      w.steer = createSteerState(w.x, w.z);
     }
     w.seated = false;
     w.seat = null;
@@ -529,7 +581,7 @@ export class WorkerBrain {
   private walkTo(w: Worker, goal: XZ, path: XZ[] | null = null): void {
     w.mode = 'walking';
     w.timer = 0;
-    w.goal = { x: goal.x, z: goal.z };
+    w.goal = placeOf(goal);
     w.path = path ? [...path] : [];
     w.planned = path !== null;
     w.retry = 0;
@@ -561,7 +613,7 @@ export class WorkerBrain {
   }
 
   private walk(w: Worker, dt: number, nav: WorkerNav, crowd: CrowdContext | undefined): void {
-    const leg = w.path.find((p) => distance(w, p) > EPS);
+    const leg = w.path.find((p) => distanceOnFloor(w, p) > EPS);
     if (w.planned && leg && nav.clear?.(w, leg) === false) {
       w.planned = false;
       w.path = [];
@@ -578,7 +630,7 @@ export class WorkerBrain {
       w.path = [...path];
       w.planned = true;
     }
-    while (w.path.length && distance(w, w.path[0]) <= EPS) w.path.shift();
+    while (w.path.length && distanceOnFloor(w, w.path[0]) <= EPS) w.path.shift();
     const next = w.path[0];
     if (next) {
       if (crowd && this.isHeld(w, dt, nav, crowd)) return;
@@ -588,15 +640,10 @@ export class WorkerBrain {
         return;
       }
       w.doorWait = 0;
-      const d = distance(w, next);
-      const stride = WORKER_WALK_SPEED_MPS * dt;
-      if (d > stride) {
-        w.x += ((next.x - w.x) * stride) / d;
-        w.z += ((next.z - w.z) * stride) / d;
-        return;
-      }
-      w.x = next.x;
-      w.z = next.z;
+      const d = flatDistance(w, next);
+      const stride = walkSpeed(w) * dt;
+      walkTowards(w, next, d > stride ? stride / d : 1);
+      if (d > stride) return;
       w.path.shift();
     }
     if (!w.path.length) this.arrive(w);
@@ -618,13 +665,13 @@ export class WorkerBrain {
 
   private dodgePlayer(w: Worker, player: XZ, nav: WorkerNav, crowd: CrowdContext): void {
     const { dodge } = w;
-    if (distance(player, w.goal) < PLAYER_CLEARANCE_M) {
+    if (distanceOnFloor(player, w.goal) < PLAYER_CLEARANCE_M) {
       if (!dodge.movedOver && this.moveOver(w, player, nav, crowd)) return;
       dodge.sharesStand = true;
     } else if (!dodge.wentRound) {
       dodge.wentRound = true;
       const path = nav.route(w, w.goal, player);
-      if (path) {
+      if (path && routeLength(w, path) <= routeLength(w, w.path) + WAY_ROUND_EXTRA_M) {
         w.path = [...path];
         return;
       }
@@ -633,19 +680,20 @@ export class WorkerBrain {
   }
 
   /** He goes to work from the nearest clear spot within reach of the repair instead. False if there is none. */
-  private moveOver(w: Worker, player: XZ, nav: WorkerNav, { floor }: CrowdContext): boolean {
+  private moveOver(w: Worker, player: XZ, nav: WorkerNav, crowd: CrowdContext): boolean {
     w.dodge.movedOver = true;
     const { spot, at = spot } = w.priority!;
+    const floor = obstaclesAt(crowd, at);
     const others = this.workers.filter((other) => other !== w && other.priority);
     const spots: XZ[] = [];
     for (let reach = REPAIR_REACH_M; reach > 0.3; reach -= 0.2) {
       for (let i = 0; i < 24; i++) {
-        const p = { x: at.x + Math.sin((i * Math.PI) / 12) * reach, z: at.z + Math.cos((i * Math.PI) / 12) * reach };
-        if (distance(p, player) < BESIDE_PLAYER_M || floor.blockedDisc(p.x, p.z, CROWD_BODY_RADIUS_M)) continue;
-        if (others.every((other) => distance(p, other.goal) >= SEPARATION_RADIUS_M)) spots.push(p);
+        const p = shifted(at, Math.sin((i * Math.PI) / 12) * reach, Math.cos((i * Math.PI) / 12) * reach);
+        if (distanceOnFloor(p, player) < BESIDE_PLAYER_M || floor.blockedDisc(p.x, p.z, CROWD_BODY_RADIUS_M)) continue;
+        if (others.every((other) => distanceOnFloor(p, other.goal) >= SEPARATION_RADIUS_M)) spots.push(p);
       }
     }
-    spots.sort((a, b) => distance(w, a) - distance(w, b));
+    spots.sort((a, b) => flatDistance(w, a) - flatDistance(w, b));
     for (const p of spots.slice(0, BESIDE_SPOTS_TRIED)) {
       const path = nav.route(w, p, player);
       if (!path) continue;
@@ -663,12 +711,12 @@ export class WorkerBrain {
     if (w.doorWait < DOOR_REPLAN_SECONDS - EPS) return;
     w.doorWait = 0;
     // The places are kept for the whole walk: a new plan may lead him off and back to a stuck door.
-    const again = w.doorStops.some((p) => distance(p, w) <= SAME_DOOR_M);
+    const again = w.doorStops.some((p) => distanceOnFloor(p, w) <= SAME_DOOR_M);
     if (again && w.mode !== 'reporting') {
       this.giveUpWalk(w);
       return;
     }
-    if (!again) w.doorStops.push({ x: w.x, z: w.z });
+    if (!again) w.doorStops.push(placeOf(w));
     w.planned = false;
     w.path = [];
   }
@@ -697,8 +745,9 @@ export class WorkerBrain {
       w.yaw = site.yaw;
       return;
     }
-    const { x, z, yaw } = this.sites!.restSeats[w.seat!].seat;
-    Object.assign(w, { x, z, yaw, seated: true, mode: 'resting' });
+    const { seat } = this.sites!.restSeats[w.seat!];
+    const { x, z, yaw } = seat;
+    Object.assign(w, { x, z, floor: floorOf(seat), yaw, seated: true, mode: 'resting' });
     w.timer = between(this.rng, WORKER_REST_SECONDS);
     w.steer = createSteerState(x, z);
   }

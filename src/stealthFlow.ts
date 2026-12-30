@@ -18,6 +18,7 @@ import type {
   DisguiseId, GameState, GuardLoot, LoanSharkState, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
+import type { XZ } from './world/crowd';
 import type { InteractableId, MachineSlotInteractableId } from './world/interactables';
 import { isOuterDoorId } from './world/outerDoors';
 
@@ -313,21 +314,19 @@ export function pickEscortCabinet(
   return best?.slotId ?? null;
 }
 
-type Spot = { x: number; z: number };
-
 /**
  * The cabinet a caught player has to play: the nearest by the guards' `walkingDistance` from
  * `player`. A player caught on furniture or in a pocket no guard can walk to reaches none:
  * then the nearest from `guard`, where the escort sets out.
  */
 export function escortCabinetFor(
-  walkingDistance: (from: Spot, to: Spot) => number,
-  player: Spot,
-  guard: Spot | null,
-  anchors: readonly { slotId: MachineSlotInteractableId; position: Spot }[],
+  walkingDistance: (from: XZ, to: XZ) => number,
+  player: XZ,
+  guard: XZ | null,
+  anchors: readonly { slotId: MachineSlotInteractableId; position: XZ }[],
   blocked?: ReadonlySet<MachineSlotInteractableId>,
 ): MachineSlotInteractableId | null {
-  const nearest = (from: Spot) => pickEscortCabinet(anchors.map(({ slotId, position }) =>
+  const nearest = (from: XZ) => pickEscortCabinet(anchors.map(({ slotId, position }) =>
     ({ slotId, distance: walkingDistance(from, position) })), blocked);
   return nearest(player) ?? (guard && nearest(guard));
 }
@@ -392,7 +391,7 @@ export function shakedownResultLine(passed: boolean, alarm: boolean): string {
   return alarm ? 'Guard: "Weak. All your cash, thanks."' : 'Guard: "Weak. Half your wallet, thanks."';
 }
 
-const FOLLOWED_TOAST = 'The guard is sticking with you until the shift ends.';
+const FOLLOWED_TOAST = 'A guard is sticking with you until the shift ends.';
 
 /**
  * V5A A6: whether the guard who caught the player follows them once the shakedown is settled,
@@ -582,6 +581,10 @@ export function jobCompletionToast(job: ShiftJob, cents: number): string {
       return `Prize Counter restocked! +${dollars(cents)}.`;
     case 'restore_power':
       return `Power restored! +${dollars(cents)}.`;
+    case 'restock_bar':
+      return `Bar restocked! +${dollars(cents)}.`;
+    case 'load_ticket_rolls':
+      return `Ticket roll loaded! +${dollars(cents)}.`;
   }
 }
 

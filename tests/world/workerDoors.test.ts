@@ -11,7 +11,7 @@ it('reaches every place in the maintenance room and leaves it, the door shut or 
   const lobby = { x: -7.2, z: -20 };
   const holder = { x: -7.2, z: -22.6 };
   const places: [string, XZ][] = [
-    ['fridge', sites.fridge], ['disposal', sites.disposal],
+    ['disposal', sites.disposal],
     ...sites.restSeats.map((s, i): [string, XZ] => [`rest ${i}`, s.approach]),
   ];
   /** Nobody works there, but the leaf can swing open with him behind it. */
@@ -37,7 +37,7 @@ it('reaches every place in the maintenance room and leaves it, the door shut or 
     }
   }
   for (const [name, p] of behindLeaf) {
-    for (const [goal, to] of [['lobby', lobby], ['fridge', sites.fridge]] as const) {
+    for (const [goal, to] of [['lobby', lobby], ['disposal', sites.disposal]] as const) {
       standAt(standAlone({ x: -7.2, z: -22 }), p);
       world.openDoorForWorker('closet_door');
       for (let i = 0; i < 6; i++) doorsStep([holder], 1);

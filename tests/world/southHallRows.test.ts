@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { TOTAL_ARCADE_CABINET_SLOTS } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
+import { placeOfFeet } from '../../src/world/floors';
 import {
   CLAW_MACHINE_PLACEMENTS,
   SOUTH_HALL_SPINE,
@@ -133,7 +134,7 @@ describe('South Hall cabinet rows (V3B2, V4A)', () => {
         expect(spot.x).toBeCloseTo(x);
         expect(spot.z).toBeCloseTo(SOUTH_FACING_Z + 1.18);
         expectClearToStand(staticBoxes, spot, slotId);
-        expect(interactables.canWalk(nodes[node], spot), slotId).toBe(true);
+        expect(interactables.canWalk(nodes[node], placeOfFeet(spot)), slotId).toBe(true);
       }
     });
   });
@@ -188,7 +189,7 @@ describe('South Hall cabinet rows (V3B2, V4A)', () => {
         // Reachable in a straight line from the nearest nav node.
         const nearest = nodes.reduce((best, node) =>
           Math.hypot(node.x - spot.x, node.z - spot.z) < Math.hypot(best.x - spot.x, best.z - spot.z) ? node : best);
-        expect(interactables.canWalk(nearest, spot), anchor.slotId).toBe(true);
+        expect(interactables.canWalk(nearest, placeOfFeet(spot)), anchor.slotId).toBe(true);
       }
     });
   });

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { XZ } from './crowd';
+import { distanceOnFloor, inRect } from './floors';
 import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { hangPanelClearOf, keepLit } from './lighting';
@@ -80,16 +82,12 @@ const ROOM_HEIGHT = 5;
 const FRAME_T = 0.06;
 const FRAME_HALF_D = 0.19;
 
-type Point = { x: number; z: number };
-
-export function isInSecurityRoom({ x, z }: Point): boolean {
-  const b = SECURITY_ROOM_BOUNDS;
-  return x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
+export function isInSecurityRoom(p: XZ): boolean {
+  return inRect(p, SECURITY_ROOM_BOUNDS);
 }
 
-export function nearSecurityRoom(p: Point): boolean {
-  return isInSecurityRoom(p) ||
-    Math.hypot(p.x - SECURITY_DOORWAY.x, p.z - SECURITY_DOORWAY.z) <= NEAR_DOORWAY_M;
+export function nearSecurityRoom(p: XZ): boolean {
+  return isInSecurityRoom(p) || distanceOnFloor(p, SECURITY_DOORWAY) <= NEAR_DOORWAY_M;
 }
 
 /**

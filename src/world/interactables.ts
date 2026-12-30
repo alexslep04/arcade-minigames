@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { XZ } from './crowd';
+import { floorsMeet, groundPath, groundY, placeOfEye, storeyAtY } from './floors';
 import { OUTER_DOOR_LABELS, isOuterDoorId, type OuterDoorId } from './outerDoors';
 import { cabinetPromptSuffix } from './recordDisplay';
 import type { PlayerSeat, PlayerSeatId, SeatState } from './playerSeats';
@@ -16,7 +18,7 @@ import {
   WALLET_RETURN_TICKETS,
 } from '../sim/config';
 import { FREE_PLAY_LABELS, freePlaySource, getEffectiveMachineCostCents } from '../sim/engine';
-import { glassesReadyJob, isJammedClaw, openJobTargets } from '../sim/jobs';
+import { canLoadTicketRoll, glassesReadyJob, isJammedClaw, openJobTargets } from '../sim/jobs';
 import {
   JOB_ITEM_KIND,
   JOB_ITEM_LABELS,
@@ -42,6 +44,8 @@ import { SOAP_DISPENSERS, TOILET_SPOTS, TRASH_BINS, type VendingId } from './job
 import { isJukeboxId, type JukeboxId } from './jukeboxes';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import { parseVendingId } from './vendingMachines';
+import type { LiftButtonId } from './goodsLift';
+import type { VentId } from './vent';
 import type {
   DiceBetTarget,
   GameState,
@@ -85,6 +89,12 @@ export type TrashBinId = `trash_bin_${number}`;
 export type SoapDispenserId = `soap_dispenser_${number}`;
 export type ToiletId = `toilet_${number}`;
 /** A hiding spot, by its index in `SCAVENGE_SPOTS`. */
+import type { HideCrateId } from './hideCrates';
+
+export function isHideCrateId(id: string): id is HideCrateId {
+  return /^hide_crate_[0-9]+$/.test(id);
+}
+
 export type ScavengeSpotId = `scavenge_${number}`;
 
 /** What the player can do something at in the staff wing, and the security room's evidence locker. */
@@ -151,6 +161,7 @@ export type InteractableId =
   | 'job_board'
   | SpillId
   | GlassId
+  | HideCrateId
   | ScavengeSpotId
   | TrashBinId
   | SoapDispenserId
@@ -159,6 +170,8 @@ export type InteractableId =
   | 'guidebook'
   | 'maintenance_fridge'
   | 'soap_shelf'
+  | 'bottle_shelf'
+  | 'ticket_roll_shelf'
   | 'garbage_disposal'
   | VendingId
   | JukeboxId
@@ -167,6 +180,8 @@ export type InteractableId =
   | 'vault_keypad'
   | 'vault_dials'
   | 'front_entrance'
+  | LiftButtonId
+  | VentId
   | PlayerSeatId
   | ToolSpotId;
 
@@ -206,8 +221,13 @@ export interface InteractableContext {
   unlockedKeycardDoors?: ReadonlySet<KeycardDoorId>;
   /** V5D: the player is in the vault, whose door always opens from there. */
   inVaultRoom?: boolean;
+  /** V7: the player is on the fire stairs' side of the fire exit, where its bar is. */
+  behindFireExit?: boolean;
   /** V4E: without it the wing's props show nothing. */
   wing?: WingContext;
+  /** V7: what the goods lift's buttons and the vent's grilles offer; null, or without it, nothing. */
+  cratePrompt?: (id: HideCrateId) => { prompt: string; actionable: boolean };
+  crossingPrompt?: (id: LiftButtonId | VentId) => { prompt: string; actionable: boolean } | null;
 }
 
 export interface ParsedRouletteBetId {
@@ -228,6 +248,16 @@ export function isSpillId(id: string): id is SpillId {
 
 export function isScavengeSpotId(id: string): id is ScavengeSpotId {
   return /^scavenge_\d+$/.test(id);
+}
+
+const LIFT_BUTTON_IDS: ReadonlySet<string> = new Set<LiftButtonId>(['lift_call_middle', 'lift_call_basement', 'lift_down', 'lift_up']);
+
+export function isLiftButtonId(id: string): id is LiftButtonId {
+  return LIFT_BUTTON_IDS.has(id);
+}
+
+export function isVentId(id: string): id is VentId {
+  return id === 'vent_restroom' || id === 'vent_storage';
 }
 
 export function parseGlassId(id: string): { set: number; index: number } | null {
@@ -317,15 +347,23 @@ export function toolSpotPrompt(tool: ToolId, carried: boolean, refusal: string |
     : `[E] Take ${TOOL_LABELS[tool]} — ${refusal ?? TOOL_PURPOSE[tool]}`;
 }
 
-/** Where a job's item is taken from: the maintenance room's fridge and soap shelf. */
+/** Where a job's item is taken from: the storage hall's fridge and its shelves of soap, bottles and ticket rolls. */
 const JOB_SUPPLIES: Partial<Record<InteractableId, {
-  job: ItemJobType; label: string; item: string; noneNeeded: string;
+  job: ItemJobType; label: string; item: string;
+  /** Null: without the job it says nothing, as the goods on the shelves round it. */
+  noneNeeded: string | null;
 }>> = {
   maintenance_fridge: {
     job: 'restock_vending', label: 'Drinks Fridge', item: 'crate', noneNeeded: 'No machine needs restocking',
   },
   soap_shelf: {
     job: 'refill_soap', label: 'Soap Shelf', item: 'refill', noneNeeded: 'No dispenser needs a refill',
+  },
+  bottle_shelf: {
+    job: 'restock_bar', label: 'Bottle Shelf', item: 'crate', noneNeeded: null,
+  },
+  ticket_roll_shelf: {
+    job: 'load_ticket_rolls', label: 'Ticket Roll Shelf', item: 'roll', noneNeeded: null,
   },
 };
 
@@ -352,7 +390,10 @@ export function isDoorInteractableId(
 /** A shut keycard door the player may not open: its prompt, and the toast when E is pressed. */
 export const KEYCARD_DOOR_LOCKED_PROMPT = 'Staff only — keycard required';
 
-/** The shut vault door seen from the lobby: its prompt, and the toast when E is pressed. */
+/** The fire exit seen from the hall, shut or open: its prompt, and the toast when E is pressed. */
+export const FIRE_EXIT_NO_HANDLE_PROMPT = 'Fire exit — no handle on this side';
+
+/** The shut vault door seen from the hallway: its prompt, and the toast when E is pressed. */
 export function vaultDoorLockedPrompt(state: GameState, playerId: string): string {
   return vaultKeypadRefusal(state, playerId) ?? 'Locked — use the keypad';
 }
@@ -498,7 +539,7 @@ export function wingPropPrompt(
       return wing.drawerTaken ? cannot('Desk drawer (empty)') : can('Hold [E] Search the Desk Drawer');
     case 'stockroom_ticket_crate':
     case 'stockroom_disguise_crate':
-      if (wing.stockroomTaken) return cannot('Stockroom already raided this shift');
+      if (wing.stockroomTaken) return cannot('Prize cage already raided this shift');
       if (id === 'stockroom_ticket_crate') return can(`Hold [E] Take ${STOCKROOM_TICKETS} Tickets`);
       return wing.stockroomDisguiseRefusal === null
         ? can('Hold [E] Take an Outfit')
@@ -617,6 +658,9 @@ function seatHit(seats: readonly PlayerSeat[], at: THREE.Vector3, context?: Inte
   return state === 'free' ? { id, prompt: '[E] Sit', actionable: true } : { id, prompt: 'Taken', actionable: false };
 }
 
+/** The middle of a body walking there. */
+const bodyMiddle = (p: XZ) => new THREE.Vector3(p.x, groundY(p) + .85, p.z);
+
 export class InteractableManager {
   private readonly raycaster = new THREE.Raycaster();
   private readonly objects = new Map<InteractableId, THREE.Object3D>();
@@ -625,6 +669,8 @@ export class InteractableManager {
     MachineId
   >();
   private readonly occluders = new Set<THREE.Object3D>();
+  /** Walls of wire: looked through, but neither walked nor reached through. */
+  private readonly fences = new Set<THREE.Object3D>();
   /** Seats that are no occluders. */
   private readonly looseSeats = new Set<THREE.Object3D>();
   private readonly staticBounds = new WeakMap<THREE.Object3D, THREE.Box3>();
@@ -710,28 +756,34 @@ export class InteractableManager {
     for (const object of this.occluders) {
       if (intersects(object)) return true;
     }
-    return false;
+    return walking && [...this.fences].some((fence) => intersects(fence));
   }
 
   hasLineOfSight(from: THREE.Vector3, to: THREE.Vector3): boolean {
     return !this.blocked(from, to, false);
   }
 
-  /** passDoor lets a planner treat doors it can open as passable. */
-  canWalk(from: { x: number; z: number }, to: { x: number; z: number },
-    passDoor?: (id: DoorInteractableId) => boolean): boolean {
-    return !this.blocked(new THREE.Vector3(from.x, .85, from.z),
-      new THREE.Vector3(to.x, .85, to.z), true, passDoor);
+  /** A hand could get there too: what is in sight may still be behind a fence. */
+  canReach(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    if (!this.hasLineOfSight(from, to)) return false;
+    const intersects = this.sweep(from, to, false);
+    return !intersects || ![...this.fences].some((fence) => intersects(fence));
+  }
+
+  /** passDoor lets a planner treat doors it can open as passable. Nobody walks through a floor. */
+  canWalk(from: XZ, to: XZ, passDoor?: (id: DoorInteractableId) => boolean): boolean {
+    const path = groundPath(from, to);
+    return path !== null && path.every((p, i) => i === 0 || !this.blocked(bodyMiddle(path[i - 1]), bodyMiddle(p), true, passDoor));
   }
 
   /** Door ids whose live (possibly swinging) leaf blocks a body walking from -> to. */
-  blockingDoors(from: { x: number; z: number }, to: { x: number; z: number }): DoorInteractableId[] {
-    const intersects = this.sweep(new THREE.Vector3(from.x, .85, from.z),
-      new THREE.Vector3(to.x, .85, to.z), true);
-    if (!intersects) return [];
+  blockingDoors(from: XZ, to: XZ): DoorInteractableId[] {
+    const path = groundPath(from, to) ?? [];
+    const legs = path.slice(1).flatMap((p, i) => this.sweep(bodyMiddle(path[i]), bodyMiddle(p), true) ?? []);
+    if (!legs.length) return [];
     const ids: DoorInteractableId[] = [];
     for (const [id, object] of this.doorObjects) {
-      if (intersects(object, true)) ids.push(id);
+      if (legs.some((intersects) => intersects(object, true))) ids.push(id);
     }
     return ids;
   }
@@ -782,6 +834,11 @@ export class InteractableManager {
     this.occluders.add(object);
   }
 
+  /** V7: a solid wall of wire. Sight and witnesses go through it, a body and whoever aims at something do not. */
+  registerFence(object: THREE.Object3D): void {
+    this.fences.add(object);
+  }
+
   /**
    * V6: furniture the player can sit on. A solid piece hides what is behind it, as it
    * did. Anything else, a stool or a chair, comes after whatever is behind it with a prompt.
@@ -793,6 +850,8 @@ export class InteractableManager {
 
   unregisterOccluder(object: THREE.Object3D): void {
     this.occluders.delete(object);
+    // The same mesh may come back at another position or on another floor.
+    this.staticBounds.delete(object);
   }
 
   update(
@@ -810,19 +869,18 @@ export class InteractableManager {
       return null;
     }
 
-    const rayObjects: THREE.Object3D[] =
-      this.occluders.size + this.looseSeats.size > 0
-        ? [...targets, ...this.occluders, ...this.looseSeats]
-        : targets;
+    const rayObjects: THREE.Object3D[] = [...targets, ...this.occluders, ...this.fences, ...this.looseSeats];
 
     this.raycaster.setFromCamera(CENTER_NDC, camera);
     const hits = this.raycaster.intersectObjects(rayObjects, true);
 
     // Nearest first. A wall or solid occluder blocks everything behind it; a
     // target beyond its own reach is ignored, so one further on with a longer
-    // reach (the wall job board) can still win.
+    // reach (the wall job board) can still win. Whatever is on another floor is behind this one's.
     let seat: InteractableHit | null = null;
+    const player = placeOfEye(camera.position);
     for (const hit of hits) {
+      if (!floorsMeet(player, { x: hit.point.x, z: hit.point.z, floor: storeyAtY(hit.point.y) })) return seat;
       const id = findInteractableId(hit.object);
       if (!id) {
         const seats = findSeats(hit.object);
@@ -902,6 +960,9 @@ export class InteractableManager {
       if (id === 'vault_door' && !isOpen && !context?.inVaultRoom) {
         return { id, prompt: vaultDoorLockedPrompt(state, playerId), actionable: false };
       }
+      if (id === 'fire_exit_door' && !context?.behindFireExit) {
+        return { id, prompt: FIRE_EXIT_NO_HANDLE_PROMPT, actionable: false };
+      }
       const doorLabel = isOuterDoorId(id) ? OUTER_DOOR_LABELS[id] : 'Stall Door';
       return {
         id,
@@ -944,6 +1005,16 @@ export class InteractableManager {
       return { id, prompt: '', actionable: false };
     }
 
+    if (isHideCrateId(id)) {
+      const offer = state.phase === 'shift' ? context?.cratePrompt?.(id) : null;
+      return { id, prompt: offer?.prompt ?? '', actionable: offer?.actionable ?? false };
+    }
+
+    if (isLiftButtonId(id) || isVentId(id)) {
+      const offer = state.phase === 'shift' ? context?.crossingPrompt?.(id) : null;
+      return { id, prompt: offer?.prompt ?? '', actionable: offer?.actionable ?? false };
+    }
+
     if (id === 'stockroom_boxes') return { id, ...prizeBoxesPrompt(state, playerId) };
 
     if (isElectricalPanelId(id)) return { id, ...electricalPanelPrompt(state, playerId, id) };
@@ -960,7 +1031,7 @@ export class InteractableManager {
         return { id, prompt: `${label} — You're carrying a ${item}`, actionable: false };
       }
       if (openJobTargets(state, job).length === 0) {
-        return { id, prompt: `${label} — ${noneNeeded}`, actionable: false };
+        return { id, prompt: noneNeeded === null ? '' : `${label} — ${noneNeeded}`, actionable: false };
       }
       const reason = handsFullReason(state, playerId);
       const prompt = `[E] Take ${JOB_ITEM_LABELS[kind]} (Job)`;
@@ -986,7 +1057,7 @@ export class InteractableManager {
     if (isSoapDispenserId(id)) {
       return heldItem(state, playerId)?.kind === JOB_ITEM_KIND.refill_soap
         ? { id, prompt: '[E] Refill Soap (Job)', actionable: true }
-        : { id, prompt: 'Soap Dispenser — Empty (refills are in the maintenance room)', actionable: false };
+        : { id, prompt: 'Soap Dispenser — Empty (refills are in the basement storage)', actionable: false };
     }
 
     if (isToiletId(id)) {
@@ -1094,7 +1165,9 @@ export class InteractableManager {
         id,
         prompt: glassesReadyJob(state)
           ? `[E] Hand Over Glasses (${GLASSES_PER_JOB}/${GLASSES_PER_JOB})`
-          : '[E] Order Drinks — The Token Tap',
+          : heldItem(state, playerId)?.kind === JOB_ITEM_KIND.restock_bar
+            ? `[E] Hand Over ${JOB_ITEM_LABELS.bottle_crate} (Job)`
+            : '[E] Order Drinks — The Token Tap',
         actionable: true,
       };
     }
@@ -1162,6 +1235,9 @@ export class InteractableManager {
           prompt: `${label} — Machine in Use${recordSuffix}`,
           actionable: false,
         };
+      }
+      if (slot !== null && !context?.occupiedMachines?.has(id) && canLoadTicketRoll(state, playerId, slot)) {
+        return { id, prompt: `[E] Load ${JOB_ITEM_LABELS.ticket_roll} (Job)`, actionable: true };
       }
       // V3B2: the pill is the play (an out-of-order cabinet opens its panel on a tap);
       // the panel, job and skim lines under a cabinet's pill are `cabinetPromptLines`.

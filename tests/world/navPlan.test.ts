@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { floorOf, placeOf, stairAt } from '../../src/world/floors';
 import type { XZ } from '../../src/world/crowd';
 import { doorSpec, mayOpen } from '../../src/world/doorRegistry';
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { SPILL_SPOTS, VENDING_MACHINES } from '../../src/world/jobSpots';
-import { MAINTENANCE_DISPOSAL, MAINTENANCE_FRIDGE, MAINTENANCE_REST_SPOTS } from '../../src/world/maintenanceCloset';
+import { MAINTENANCE_DISPOSAL, MAINTENANCE_REST_SPOTS } from '../../src/world/maintenanceCloset';
 import { planRoute, routeLength } from '../../src/world/navPlan';
 import navPlanSource from '../../src/world/navPlan.ts?raw';
 import type { WaypointXZ } from '../../src/world/npcs';
 import { createWorkerNavigationGraph } from '../../src/world/scene';
+import { DRINKS_FRIDGE } from '../../src/world/storageLayout';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -90,7 +92,7 @@ describe('planRoute', () => {
   });
 
   it('imports no three and no rapier', () => {
-    expect(navPlanSource).not.toMatch(/^import (?!type)/m);
+    expect(navPlanSource).not.toMatch(/^import (?!type\b)(?!.* from '\.\/floors';)/m);
   });
 });
 
@@ -101,22 +103,34 @@ it('routes between a worker\'s places in the real arcade stay walkable and cheap
     const graph = createWorkerNavigationGraph();
     const opens = (id: DoorInteractableId) => mayOpen('worker', doorSpec(id)?.access ?? 'stall');
     let checks = 0;
-    const canWalk = (a: XZ, b: XZ) => { checks++; return interactables.canWalk(a, b, opens); };
+    // As his own planner has it, no leg between two places upstairs goes by the basement (V7), and none is looked at.
+    // To and from the drinks fridge down there he has to.
+    let stairs = false;
+    const canWalk = (a: XZ, b: XZ) => {
+      if (!stairs && [a, b].some((p) => floorOf(p) === -1 || stairAt(p))) return false;
+      checks++;
+      return interactables.canWalk(a, b, opens);
+    };
     const places: XZ[] = [
-      MAINTENANCE_REST_SPOTS[0].approach, MAINTENANCE_FRIDGE.stand, MAINTENANCE_DISPOSAL.stand,
+      MAINTENANCE_REST_SPOTS[0].approach, DRINKS_FRIDGE.stand, MAINTENANCE_DISPOSAL.stand,
       ...SPILL_SPOTS, ...VENDING_MACHINES.map((m) => m.stand),
-      ...populated.cabinetAnchors.filter((_, i) => i % 6 === 0).map((c) => c.position),
-    ].map(({ x, z }) => ({ x, z }));
+      ...populated.cabinetAnchors.filter((_, i) => i % 6 === 0).map(({ position: { x, z } }) => ({ x, z })),
+    ].map((p) => placeOf(p));
     let most = 0;
+    let mostByStairs = 0;
     let total = 0;
     let plans = 0;
     for (const from of places) {
       for (const to of places) {
         checks = 0;
+        stairs = floorOf(from) !== floorOf(to);
         const route = planRoute(graph, from, to, canWalk);
-        most = Math.max(most, checks);
-        total += checks;
-        plans++;
+        if (stairs) mostByStairs = Math.max(mostByStairs, checks);
+        else {
+          most = Math.max(most, checks);
+          total += checks;
+          plans++;
+        }
         expect(route, `${from.x},${from.z} -> ${to.x},${to.z}`).not.toBeNull();
         expect(route!.at(-1)).toEqual(to);
         let at = from;
@@ -127,9 +141,12 @@ it('routes between a worker\'s places in the real arcade stay walkable and cheap
       }
     }
     // The longest are between the West and the casino restrooms, at either end of the arcade. The casino's
-    // only entrance is at z 0, so the way to its restroom doubles back North (V5C) and more nodes look promising.
-    expect(most).toBeLessThanOrEqual(145);
+    // only entrance is at z 0, so the way to its restroom doubles back North (V5C) and more nodes look promising;
+    // and since V7 the staff hallway leads through to the West wing, which is one more way to look at.
+    expect(most).toBeLessThanOrEqual(160);
     expect(total / plans).toBeLessThanOrEqual(40);
+    // One plan for each restocking.
+    expect(mostByStairs).toBeLessThanOrEqual(200);
 
     // Shut in the maintenance room by a door he can't pass: nodes see every place, he can't reach them.
     const shutIn = (a: XZ, b: XZ) => { checks++; return interactables.canWalk(a, b); };

@@ -14,10 +14,12 @@ import {
   WORKER_LOOK_SECONDS,
   WORKER_REPORT_LINGER_SECONDS,
   WORKER_REST_SECONDS,
+  WORKER_HURRY_SPEED_MPS,
   WORKER_WALK_SPEED_MPS,
   WORKER_WORK_SECONDS,
   WorkerBrain,
   pickWorkerJob,
+  walkSpeed,
   workerBody,
   workerCount,
   workerJobOptions,
@@ -850,6 +852,41 @@ describe('in the crowd', () => {
       again.step(1, { x: x + 0.6, z: 0 });
       expect(again.w.x).toBeGreaterThan(x);
       expect(again.asked).toHaveLength(1);
+    });
+
+    it('a way round is one of at most 10 m more; for any longer one he walks on past the player', () => {
+      for (const [extra, taken] of [[9, true], [12, false]] as const) {
+        const { w, asked, step } = onTheWay((to) => [{ x: 4, z: extra / 2 }, { x: to.x, z: extra / 2 }, { x: to.x, z: to.z }]);
+        const player = { x: w.x + 0.6, z: 0 };
+        step(PLAYER_WAIT_GIVE_UP_S + 1.5, player);
+        expect(asked).toHaveLength(1);
+        expect(w.z > 1, `${extra} m more`).toBe(taken);
+        expect(w.x > player.x + 0.5, `${extra} m more`).toBe(!taken);
+      }
+    });
+
+    it('while his repair is urgent he hurries at 3.2 m/s, and works no faster', () => {
+      expect(WORKER_HURRY_SPEED_MPS).toBe(3.2);
+      const brain = brainOf(1);
+      const [w] = brain.getAgents();
+      let urgent = false;
+      const repair = Object.assign(repairAt('power', site(10, 0), 5), { urgent: () => urgent });
+      brain.requestPriorityRepair(repair);
+      until(brain, NOTHING, () => w.x >= 2);
+      const covered = (seconds: number) => { const { x } = w; run(brain, seconds, NOTHING); return w.x - x; };
+      expect(covered(0.5)).toBeCloseTo(0.8, 6);
+      urgent = true;
+      expect([covered(0.5), walkSpeed(w)]).toEqual([expect.closeTo(1.6, 6), 3.2]);
+      urgent = false;
+      expect([covered(0.5), walkSpeed(w)]).toEqual([expect.closeTo(0.8, 6), 1.6]);
+      urgent = true;
+      until(brain, NOTHING, () => w.mode === 'working');
+      run(brain, 4.9, NOTHING);
+      expect(repair.done).toBe(0);
+      run(brain, 0.2, NOTHING);
+      expect(repair.done).toBe(1);
+      // On his way back to rest he takes his time.
+      expect(walkSpeed(w)).toBe(1.6);
     });
 
     it('kept from his stand for 3 s he works from the nearest clear spot within reach, facing the repair', () => {

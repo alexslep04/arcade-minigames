@@ -5,11 +5,19 @@ import { buildEndingView, type EndingKind } from './ui/endingModel';
 import type { EndingScreen } from './ui/endingScreen';
 import type { SafeDialEnd, SafeDialSeries } from './ui/safeDial';
 import { VAULT_DIALS } from './ui/safeDialModel';
+import { doorSpec, opensFrom } from './world/doorRegistry';
+import type { XZ } from './world/floors';
+import { FIRE_EXIT_NO_HANDLE_PROMPT } from './world/interactables';
+import type { ArcadeWorld } from './world/scene';
+import { FIRE_EXIT_DOOR_ID } from './world/vaultLayout';
 
-/** V5D: the heist outside the sim: the vault's dials, the getaway, and the endings. main.ts wires it. */
+/** V5D: the heist outside the sim: the vault's dials, the fire exit (V7), the getaway, and the endings. main.ts wires it. */
 
-/** A mistake at a dial is heard this far off, by walking distance. */
-export const VAULT_NOISE_RANGE_M = 20;
+/**
+ * A mistake at a dial is heard this far off, by walking distance: all over the casino, whose middle
+ * is 30 m from the safe by the East stairs and whose farthest corner is 44.7 m.
+ */
+export const VAULT_NOISE_RANGE_M = 45;
 /** While the deed is carried, every guard learns this often where the player is. */
 export const DEED_ALERT_SECONDS = 10;
 
@@ -56,13 +64,49 @@ export function settleVaultDials(result: SafeDialEnd, deps: Pick<HeistDeps, 'get
   deps.toast(DEED_TAKEN_TOAST, 4500);
 }
 
+export const FIRE_EXIT_ALARM_TOAST = 'Fire exit alarm! Every guard is on the way.';
+/** Out through the exit, into the hall. */
+const OUT_OF_FIRE_EXIT: XZ = { x: -1, z: 0 };
+
+/** On the side of the fire exit where its bar is. */
+export const behindFireExit = (player: XZ): boolean => opensFrom(doorSpec(FIRE_EXIT_DOOR_ID)!, player);
+
+/**
+ * E at the fire exit (V7). It takes no key, but every time the player pushes it open the siren
+ * sounds, his outfit is wanted and every guard who can runs to its hall side. From the hall it does
+ * nothing. In an escort, or with no guards about (not `live`), it opens without the alarm.
+ */
+export function pushFireExit(player: XZ, deps: {
+  world: Pick<ArcadeWorld, 'isDoorOpen' | 'toggleDoor'>;
+  live: boolean;
+  escorted: boolean;
+  applyAction(action: Action): unknown;
+  raiseAlarm(at: XZ, heading: XZ): void;
+  sound: { playAlarm(): void; playWrong(): void; playUiClick(): void };
+  toast(message: string, durationMs?: number): void;
+}): void {
+  const { world, sound, toast } = deps;
+  if (!behindFireExit(player)) {
+    sound.playWrong();
+    toast(FIRE_EXIT_NO_HANDLE_PROMPT, 2500);
+    return;
+  }
+  sound.playUiClick();
+  const wasOpen = world.isDoorOpen(FIRE_EXIT_DOOR_ID);
+  if (!world.toggleDoor(FIRE_EXIT_DOOR_ID) || wasOpen || !deps.live || deps.escorted) return;
+  deps.applyAction({ type: 'TRESPASS_ALARM', playerId: LOCAL_PLAYER_ID });
+  deps.raiseAlarm(doorSpec(FIRE_EXIT_DOOR_ID)!.doorway, OUT_OF_FIRE_EXIT);
+  sound.playAlarm();
+  toast(FIRE_EXIT_ALARM_TOAST, 4000);
+}
+
 /** Times the calls that tell every guard where the player is, from the moment the deed is taken. */
 export class DeedAlert {
   private seconds = 0;
 
   /** Every frame. `dt`: 0 while the guards stand still. True when a call is due. */
-  step(dt: number, carried: boolean): boolean {
-    if (!carried) {
+  step(dt: number, carried: boolean, hidden = false): boolean {
+    if (!carried || hidden) {
       this.seconds = 0;
       return false;
     }

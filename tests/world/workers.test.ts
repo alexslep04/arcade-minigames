@@ -11,6 +11,7 @@ import {
   type CrowdBody, type PlayerMoveSample, type XZ,
 } from '../../src/world/crowd';
 import { areaAt, doorChokepoints } from '../../src/world/doorRegistry';
+import { floorOf, placeOfFeet } from '../../src/world/floors';
 import { MAINTENANCE_REST_SPOTS } from '../../src/world/maintenanceCloset';
 import { SPILL_SPOTS, TRASH_BINS, VENDING_MACHINES } from '../../src/world/jobSpots';
 import { planRoute } from '../../src/world/navPlan';
@@ -101,7 +102,7 @@ describe('workers in the arcade (V4D)', () => {
       const slot = Number(slotId.slice('cabinet_'.length));
       expect(sites.cabinets[slot], slotId).toEqual({ x: position.x, z: position.z, yaw: facingYaw });
     });
-    expect(sites.fridge).toEqual({ x: -4.9, z: -26.6, yaw: Math.PI / 2 });
+    expect(sites.fridge).toEqual({ x: -10.8, z: 12.05, floor: -1, yaw: Math.PI });
     expect(sites.disposal).toEqual({ x: -5.15, z: -24.0, yaw: Math.PI / 2 });
     expect(sites.spills).toEqual(SPILL_SPOTS.map(({ x, z }) => ({ x, z, yaw: 0 })));
     expect(sites.vending.map(({ yaw }) => yaw / Math.PI)).toEqual([-0.5, -0.5, -0.5, -0.5, 0.5, 0.5]);
@@ -125,7 +126,6 @@ describe('workers in the arcade (V4D)', () => {
   it('every worker site is clear and reachable on the worker graph', async () => {
     const { world, workers, sites, graph, interactables, setDoors, leafOf } = await workerArcade();
     workers.reset(1, sites);
-    const floor = world.getStaticFloor();
     const all: [string, XZ, boolean][] = [
       // A cabinet's anchor may touch its own cabinet.
       ...sites.cabinets.map((s, i): [string, XZ, boolean] => [`cabinet ${i}`, s, false]),
@@ -143,7 +143,7 @@ describe('workers in the arcade (V4D)', () => {
       expect(leafOf('closet_door').isOpen).toBe(open);
       for (const [name, spot, clear] of all) {
         const where = `${name}, doors ${open ? 'open' : 'shut'}`;
-        if (clear) expect(floor.blockedDisc(spot.x, spot.z, 0.3), where).toBe(false);
+        if (clear) expect(world.getStaticFloor(floorOf(spot)).blockedDisc(spot.x, spot.z, 0.3), where).toBe(false);
         // Open leaves are walls; shut doors open.
         const route = planRoute(graph, node50, spot, (a, b) => interactables.canWalk(a, b, open ? undefined : workerOpens));
         expect(route, where).not.toBeNull();
@@ -234,7 +234,10 @@ describe('workers in the arcade (V4D)', () => {
     }
     expect([...kinds].sort()).toEqual(['empty_bin', 'fix_cabinet', 'mop_spill', 'restock_vending']);
     expect(opened.length).toBeGreaterThan(5);
-    expect(opened.filter((id) => !['closet_door', 'restroom_door', 'south_restroom_door', 'casino_restroom_door'].includes(id))).toEqual([]);
+    // The drinks are in the basement (V7), so he takes either stairs, and the staff hallway to the West ones.
+    const theirs = ['closet_door', 'restroom_door', 'south_restroom_door', 'casino_restroom_door',
+      'south_stairs_door', 'west_stairs_door', 'staff_wing_door', 'staff_wing_west_door'];
+    expect(opened.filter((id) => !theirs.includes(id))).toEqual([]);
     // As long as a leaf somebody else opened takes to swing.
     expect(longest).toBeLessThan(0.8);
     workers.dispose();
@@ -458,14 +461,14 @@ describe('workers in the arcade (V4D)', () => {
       const result = { aside: Infinity, past: Infinity, ghost: Infinity, closest: Infinity };
       for (let t = 0; t < seconds; t += DT) {
         const p = physics.getPlayerPosition();
-        const ctx = people.beginFrame(DT, workers.getBodies(), p, move);
-        people.syncBodies(workers.getBodies(), p, new Set());
+        const ctx = people.beginFrame(DT, workers.getBodies(), placeOfFeet(p), move);
+        people.syncBodies(workers.getBodies(), placeOfFeet(p), new Set());
         const desired = { x: 3 * DT, z: 0 };
         const to = physics.movePlayer(new THREE.Vector3(desired.x, 0, 0));
         move = { desired, moved: { x: to.x - p.x, z: to.z - p.z } };
         workers.update(DT, NO_JOBS, ctx);
         const body = displaced(w.steer, w.x, w.z);
-        if (people.isSolid(id)) result.closest = Math.min(result.closest, gap(body, to));
+        if (people.isSolid(id)) result.closest = Math.min(result.closest, gap(body, placeOfFeet(to)));
         else result.ghost = Math.min(result.ghost, t);
         if (gap(body, at) > 0.3) result.aside = Math.min(result.aside, t);
         if (to.x > at.x + 0.7) result.past = Math.min(result.past, t);
@@ -499,7 +502,7 @@ describe('workers in the arcade (V4D)', () => {
     // Every mode main.ts has: one it gains or loses fails to compile here.
     const live: Record<Mode, boolean> = {
       title: false, pause: false, guidebook: false,
-      walking: true, sitting: true, minigame: true, blackjack: true, roulette: true, baccarat: true, high_low_dice: true, slots: true,
+      walking: true, sitting: true, hiding: true, crawling: true, minigame: true, blackjack: true, roulette: true, baccarat: true, high_low_dice: true, slots: true,
       money_wheel: true, casino_war: true, plinko: true, three_card_monte: true, scratch_off: true,
       shop: true, bar: true, loan_shark: true, claw_machine: true, pickpocket: true, wardrobe: true, shakedown: true,
       inventory: true, locker: true, job_board: true, cabinet_panel: true, fence: true, wiring: true, safe: true, vault_keypad: true, report: true, ending: true,

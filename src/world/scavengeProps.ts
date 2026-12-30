@@ -76,7 +76,7 @@ export class ScavengeProps {
   private elapsed = 0;
 
   constructor(
-    private readonly scene: THREE.Scene,
+    private readonly scene: THREE.Object3D,
     private readonly interactables: Pick<InteractableManager, 'register' | 'unregister'>,
   ) {
     keepLit(this.glintMaterial);

@@ -5,10 +5,12 @@ import {
   JUKEBOX_AUDIBLE_RANGE_M,
   JUKEBOX_FULL_VOLUME_RANGE_M,
   JUKEBOX_MAX_GAIN,
+  LIFT_MOTOR_GAIN,
   SFX_MIN_INTERVAL_MS,
   SoundManager,
   jukeboxVolume,
   silenceJukeboxWhenHidden,
+  silenceLiftWhenHidden,
 } from '../../src/audio/sfx';
 import { TUNE_LENGTH_S, notesBetween } from '../../src/audio/jukeboxTune';
 
@@ -370,7 +372,7 @@ describe('SoundManager game sound set', () => {
 
     expect(setValueAtTime.mock.calls[0]).toEqual([0.0001, 1]);
     const [level, rampedInAt] = linearRampToValueAtTime.mock.calls[0];
-    expect(level).toBeGreaterThan(0.01);
+    expect(level).toBe(CLAW_MOTOR_GAIN);
     expect(rampedInAt - 1).toBeGreaterThanOrEqual(0.02);
     expect(rampedInAt - 1).toBeLessThanOrEqual(0.03);
 
@@ -388,12 +390,13 @@ describe('SoundManager game sound set', () => {
     expect(envelope.disconnect).toHaveBeenCalledTimes(1);
   });
 
-  it('the claw motor hum plays at a quarter of its old level', () => {
+  it('the claw motor hum is a soft wave at a low level, not a buzz', () => {
     const audio = stubAudio();
     new SoundManager().playClawMotorStart();
     const envelope = audio.gains[audio.gains.length - 1];
-    expect(envelope.gain.linearRampToValueAtTime.mock.calls[0][0]).toBe(0.0175);
-    expect(CLAW_MOTOR_GAIN).toBe(0.0175);
+    expect(envelope.gain.linearRampToValueAtTime.mock.calls[0][0]).toBe(0.005);
+    expect(CLAW_MOTOR_GAIN).toBe(0.005);
+    expect(audio.oscillators[0].type).toBe('triangle');
   });
 
   it('playClawMotorStop fades over the time it is given', () => {
@@ -454,7 +457,7 @@ describe('SoundManager game sound set', () => {
     const drop = peakGain((sfx) => sfx.playClawDrop());
     const grab = peakGain((sfx) => sfx.playClawGrab());
     const hum = peakGain((sfx) => sfx.playClawMotorStart());
-    expect([drop, grab, hum]).toEqual([0.08, 0.08, 0.0175]);
+    expect([drop, grab, hum]).toEqual([0.08, 0.08, 0.005]);
 
     const others = ONE_SHOTS.filter((method) => !method.startsWith('playClaw'))
       .map((method) => peakGain((sfx) => sfx[method]()))
@@ -864,5 +867,84 @@ describe('the jukebox tune', () => {
     const sfx = new SoundManager();
     sfx.unlock();
     expect(() => sfx.updateJukebox(1)).not.toThrow();
+  });
+});
+
+describe("the goods lift's and the vent's sounds (V7)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('are made of tones and noise, and make none out of earshot', () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    const made = () => audio.oscillators.length + audio.noises.length;
+    for (const play of [() => sfx.playLiftButton(), () => sfx.playLiftDoors(1), () => sfx.playLiftBell(1), () => sfx.playVentKnock(1)]) {
+      const before = made();
+      play();
+      expect(made(), String(play)).toBeGreaterThan(before);
+      audio.clock.currentTime += 10;
+    }
+    const before = made();
+    sfx.playLiftDoors(0);
+    sfx.playLiftBell(0);
+    sfx.updateLiftMotor(0);
+    expect(made()).toBe(before);
+  });
+
+  it('the basement hum uses one sine voice and releases it on silence', () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    sfx.unlock();
+    sfx.updateBasementHum(true);
+    sfx.updateBasementHum(true);
+    expect(audio.oscillators).toHaveLength(1);
+    const [osc] = audio.oscillators;
+    expect(osc.type).toBe('sine');
+    expect(audio.gains.at(-1)!.gain.linearRampToValueAtTime.mock.lastCall![0]).toBe(0.004);
+    sfx.updateBasementHum(false);
+    sfx.updateBasementHum(false);
+    expect(osc.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("the motor is one low hum that follows its loudness, and ends", () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    sfx.unlock();
+    for (let i = 0; i < 5; i++) sfx.updateLiftMotor(0.5);
+    expect(audio.oscillators).toHaveLength(1);
+    const [motor] = audio.oscillators;
+    const { gain, disconnect } = audio.gains[audio.gains.length - 1];
+    expect(motor.type).toBe('triangle');
+    expect(gain.linearRampToValueAtTime.mock.calls).toEqual([[LIFT_MOTOR_GAIN / 2, 1.15]]);
+    sfx.updateLiftMotor(3);
+    expect(gain.linearRampToValueAtTime.mock.lastCall).toEqual([LIFT_MOTOR_GAIN, 1.15]);
+    expect(motor.stop).not.toHaveBeenCalled();
+    audio.clock.currentTime = 2;
+    sfx.updateLiftMotor(0);
+    sfx.updateLiftMotor(0);
+    expect(gain.linearRampToValueAtTime.mock.lastCall![0]).toBe(0);
+    expect(motor.stop.mock.calls).toEqual([[2.15]]);
+    motor.onended!();
+    expect(disconnect).toHaveBeenCalled();
+    sfx.updateLiftMotor(1);
+    expect(audio.oscillators).toHaveLength(2);
+  });
+
+  it('is silent with the sound off, and while the page is hidden', () => {
+    const audio = stubAudio();
+    const sfx = new SoundManager();
+    sfx.unlock();
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    silenceLiftWhenHidden(sfx, page as unknown as Document);
+    sfx.updateLiftMotor(1);
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(audio.oscillators[0].stop).not.toHaveBeenCalled();
+    page.hidden = true;
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(audio.oscillators[0].stop).toHaveBeenCalledTimes(1);
+    sfx.setVolume(0);
+    sfx.updateLiftMotor(1);
+    expect(audio.oscillators).toHaveLength(1);
   });
 });

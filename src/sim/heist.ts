@@ -86,7 +86,7 @@ export function returnDeed(heist: HeistState): HeistState {
 }
 
 /**
- * Whether a catch is one of the heist's: with the deed, or in the vault or its lobby (`inVault`)
+ * Whether a catch is one of the heist's: with the deed, or anywhere on the vault's side of the basement (`inVault`)
  * while the heist is open. Before that and after it, they are locked rooms like any other (R11).
  */
 export function isHeistCatch(state: GameState, inVault = false): boolean {

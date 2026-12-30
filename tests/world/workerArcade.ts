@@ -3,12 +3,14 @@ import { createInitialState } from '../../src/sim/engine';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
 import type { CrowdContext, XZ } from '../../src/world/crowd';
 import { DOOR_SPECS, doorSpec, mayOpen } from '../../src/world/doorRegistry';
+import { floorOf, placeOf } from '../../src/world/floors';
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { createWorkerNavigationGraph } from '../../src/world/scene';
 import type { WorkerAgent, WorkerJobOptions } from '../../src/world/workerBrain';
 import { WorkerManager } from '../../src/world/workers';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
+import { rememberWalks } from './rememberWalks';
 
 export const DT = 1 / 32;
 export const NO_JOBS: WorkerJobOptions = { brokenSlots: [], bins: [], vending: [], spills: [] };
@@ -26,6 +28,7 @@ export async function workerArcade({ shift = 1, seed = 7 } = {}) {
   createMock2dDocument();
   const built = await buildArcade();
   const { world, interactables, populated, doors } = built;
+  rememberWalks(interactables);
   // The mock canvases record every draw call, and nobody looks at the screens.
   clearCabinetScreenUpdaters();
   clearLiveScreenTextures();
@@ -70,8 +73,8 @@ export async function workerArcade({ shift = 1, seed = 7 } = {}) {
 /** Puts a worker on his feet at `at`, with nothing to do for a while. */
 export function standAt(w: Readonly<WorkerAgent>, at: XZ): void {
   Object.assign(w, {
-    x: at.x, z: at.z, seated: false, seat: null, mode: 'resting', timer: 1000, job: null, priority: null,
+    x: at.x, z: at.z, floor: floorOf(at), seated: false, seat: null, mode: 'resting', timer: 1000, job: null, priority: null,
     prop: null, path: [],
-    steer: { ox: 0, oz: 0, legFrom: { x: at.x, z: at.z }, legTo: null, aside: null, asideLeft: 0, playerWait: 0 },
+    steer: { ox: 0, oz: 0, legFrom: placeOf(at), legTo: null, aside: null, asideLeft: 0, playerWait: 0 },
   });
 }

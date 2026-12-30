@@ -6,18 +6,20 @@ import type { AssetRegistry } from './assets';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import {
   PLAYER_WAIT_GIVE_UP_S,
+  bodyAt,
   createSteerState,
   crowdHold,
-  displaced,
   stepSteer,
   walksIntoPlayer,
   type CrowdBody,
   type CrowdContext,
   type SteerInput,
   type SteerState,
+  obstaclesAt,
   type XZ,
 } from './crowd';
 import { areaAt } from './doorRegistry';
+import { eyeLevelAt, floorOf, floorsMeet, groundY, placeOfEye, type FloorId } from './floors';
 import type { InteractableManager, MachineSlotInteractableId } from './interactables';
 import type { CabinetAnchor } from './scene';
 import { ReportMarkers } from './reportMarker';
@@ -50,6 +52,8 @@ export type OccupiedCabinetId = MachineSlotInteractableId | MachineId;
 export interface WaypointXZ {
   x: number;
   z: number;
+  /** The middle one if missing. */
+  floor?: FloorId;
   neighbors?: readonly number[];
   /** Customer-only restroom node: never a roaming destination or spawn point. */
   zone?: RestroomZone;
@@ -60,6 +64,8 @@ export interface WaypointXZ {
 export interface WaypointNode {
   x: number;
   z: number;
+  /** The middle one if missing. */
+  floor?: FloorId;
   neighbors: number[];
   zone?: RestroomZone;
   stallId?: StallDoorId;
@@ -142,11 +148,12 @@ const DETOUR_SAMPLE_M = 0.1;
 export const SHUFFLE_SPEED_MPS = 0.3;
 const WITNESS_CONE_COS = Math.cos(55 * Math.PI / 180);
 
-/** Whether someone standing at `at`, facing `yaw`, sees `eye`: within `rangeM`, in a 110 degree forward cone, nothing between. */
+/** Whether someone standing at `at`, facing `yaw`, sees `eye`: on the same floor, within `rangeM`, in a 110 degree forward cone, nothing between. */
 export function witnesses(
   at: XZ, yaw: number, eye: THREE.Vector3, world: InteractableManager, rangeM = BYSTANDER_WITNESS_M,
 ): boolean {
-  const origin = new THREE.Vector3(at.x, 1.65, at.z);
+  if (!floorsMeet(at, placeOfEye(eye))) return false;
+  const origin = new THREE.Vector3(at.x, eyeLevelAt(at), at.z);
   const dx = eye.x - at.x;
   const dz = eye.z - at.z;
   const facing = dx * Math.sin(yaw) + dz * Math.cos(yaw);
@@ -195,7 +202,7 @@ function hasNavigationEdges(waypoints: readonly WaypointXZ[]): boolean {
 /**
  * The nearest waypoint on the point's own side of the restroom walls: a restroom's for a point in
  * it, an open floor one for any other. The slots' stands are nearer to the casino restroom's stalls,
- * behind the wall, than to the aisle's nodes.
+ * behind the wall, than to the aisle's nodes. Customers never leave the middle floor, so all their nodes are on it.
  */
 function findNearestWaypointIndex(
   x: number,
@@ -580,7 +587,8 @@ function clearWayRound(crowd: CrowdContext, a: XZ, b: XZ): boolean {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const length = Math.hypot(dx, dz);
-  const { player, floor } = crowd;
+  const { player } = crowd;
+  const floor = obstaclesAt(crowd, a);
   if (player && walksIntoPlayer(player, a, b)) return false;
   const steps = Math.max(1, Math.ceil(length / DETOUR_SAMPLE_M));
   for (let i = 0; i <= steps; i++) {
@@ -1015,7 +1023,7 @@ const REPORT_LINGER_SECONDS = 3;
  * Manages the CUSTOMER_NPC_COUNT roaming/playing/gambling Customer NPCs and subtle idle animation for the Loan Shark.
  */
 export class NpcManager {
-  private readonly scene: THREE.Scene;
+  private readonly scene: THREE.Object3D;
   private readonly waypoints: WaypointXZ[];
   private readonly machineSpots: MachineSpot[];
   private readonly entries: NpcEntry[];
@@ -1037,7 +1045,7 @@ export class NpcManager {
   private readonly markers = new ReportMarkers();
 
   private constructor(
-    scene: THREE.Scene,
+    scene: THREE.Object3D,
     waypoints: WaypointXZ[],
     machineSpots: MachineSpot[],
     entries: NpcEntry[],
@@ -1057,7 +1065,7 @@ export class NpcManager {
   }
 
   static async create(
-    scene: THREE.Scene,
+    scene: THREE.Object3D,
     assets: AssetRegistry,
     waypoints: readonly (THREE.Vector3 | WaypointNode)[],
     cabinetAnchors: readonly CabinetAnchor[],
@@ -1089,7 +1097,7 @@ export class NpcManager {
     const initialTaken = new Set<string>();
 
     for (let i = 0; i < CUSTOMER_NPC_COUNT; i++) {
-      const spawn =
+      const spawn: WaypointXZ =
         spawnPoints.length > 0
           ? spawnPoints[Math.floor((i * spawnPoints.length) / CUSTOMER_NPC_COUNT)]
           : { x: 0, z: 0 };
@@ -1105,7 +1113,7 @@ export class NpcManager {
 
       const mesh = await assets.instantiate('customer_npc');
       cloneAndTintCustomerMesh(mesh, i);
-      mesh.position.set(state.x, 0, state.z);
+      mesh.position.set(state.x, groundY(state), state.z);
       mesh.rotation.y = state.yaw;
       scene.add(mesh);
 
@@ -1217,7 +1225,7 @@ export class NpcManager {
       return {
         id: state.id,
         kind: 'customer',
-        ...displaced(steer, state.x, state.z),
+        ...bodyAt(steer, state),
         // Kept while it is held, or it would lose its turn at a doorway.
         heading: target && { x: (target.x - state.x) / length, z: (target.z - state.z) / length },
         fixed: isFixed(state),
@@ -1259,14 +1267,17 @@ export class NpcManager {
     const look = forward.clone().setY(0).normalize();
     type Customer = ReturnType<NpcManager['getCustomers']>[number];
     const best: Record<'full' | 'empty', { customer: Customer; distance: number } | null> = { full: null, empty: null };
+    const player = placeOfEye(eye);
     for (const customer of this.getCustomers()) {
+      const at = { x: customer.position.x, z: customer.position.z };
+      if (!floorsMeet(at, player)) continue;
       const offset = customer.position.clone().sub(eye).setY(0);
       const distance = offset.length();
       const kind = isEmpty(customer.id) ? 'empty' : 'full';
       const current = best[kind];
       if (distance > 2 || (current && distance >= current.distance) || customer.inStall) continue;
       if (look.dot(customer.facing) <= .2 || offset.dot(customer.facing) <= 0 ||
-          offset.dot(look) <= 0 || !world.hasLineOfSight(eye, customer.position.clone().setY(1.65))) continue;
+          offset.dot(look) <= 0 || !world.canReach(eye, customer.position.clone().setY(eyeLevelAt(at)))) continue;
       best[kind] = { customer, distance };
     }
     return (best.full ?? best.empty)?.customer ?? null;
@@ -1283,7 +1294,7 @@ export class NpcManager {
           state.activity === 'using_stall' || state.activity === 'reporting' ||
           (filter && !filter(state))) return false;
       // Same 110 degree forward cone as the guards: customers facing away miss it.
-      return witnesses(displaced(steer, state.x, state.z), state.yaw, eye, world, rangeM);
+      return witnesses(bodyAt(steer, state), state.yaw, eye, world, rangeM);
     });
     return witness?.state.id ?? null;
   }
@@ -1301,7 +1312,7 @@ export class NpcManager {
     // keeps walking to Security.
     if (npc.activity === 'using_stall' || npc.activity === 'reporting') return;
     this.releaseReservations(npc);
-    const { x, z } = displaced(entry.steer, npc.x, npc.z);
+    const { x, z } = bodyAt(entry.steer, npc);
     npc.yaw = Math.atan2(eye.x - x, eye.z - z);
     npc.activity = 'lounging';
     npc.stateTimer = 2;
@@ -1337,11 +1348,11 @@ export class NpcManager {
    * Spec 4.4: customer `id` stops what it is doing and walks the nav graph to
    * `target` (the nearest guard) at a brisk walk, "!" overhead, then waits
    * there until endReport or cancelReport. Calling it again re-routes the
-   * reporter. A customer locked in a stall cannot report.
+   * reporter. A customer locked in a stall cannot report, nor can one reach another floor.
    */
-  startReport(id: string, target: { x: number; z: number }): boolean {
+  startReport(id: string, target: XZ): boolean {
     const entry = this.entryOf(id);
-    if (!entry || entry.state.activity === 'using_stall') return false;
+    if (!entry || entry.state.activity === 'using_stall' || floorOf(target) !== 0) return false;
     const npc = entry.state;
     const seatId = npc.activity === 'gambling' ? npc.targetSeatId : null;
     const spot = seatId !== null ? this.casino?.spots.find((candidate) => candidate.id === seatId) : undefined;
@@ -1528,13 +1539,15 @@ export class NpcManager {
   private applyVisualAnimation(entry: NpcEntry): void {
     const { state, mesh } = entry;
     const { leftLeg, rightLeg, leftArm, rightArm } = entry.rig;
-    const { x, z } = displaced(entry.steer, state.x, state.z);
+    const at = bodyAt(entry.steer, state);
+    const { x, z } = at;
+    const ground = groundY(at);
     mesh.rotation.y = state.yaw;
 
     if (!entry.standing && (state.activity === 'roaming' || (state.activity === 'reporting' && !routeWalked(state)))) {
       const speed = state.activity === 'reporting' ? REPORTER_WALK_SPEED_MPS : WALK_SPEED_MPS;
       // animPhase advances 1/s, so a roamer's phase is animPhase * 7 (unchanged look).
-      applyWalkPose(entry.rig, state.animPhase * walkPhaseRate(speed), speed, x, z);
+      applyWalkPose(entry.rig, state.animPhase * walkPhaseRate(speed), speed, x, z, ground);
       return;
     }
 
@@ -1543,7 +1556,7 @@ export class NpcManager {
       // Couch: hips on the low cushion, knees bent toward the floor, hands in the lap.
       // Stool: hips up on the 0.77 m cushion, feet toward the footrest, forearms on the counter.
       const pose = seatKind === 'couch' ? COUCH_POSE : STOOL_POSE;
-      mesh.position.set(x, pose.y, z);
+      mesh.position.set(x, ground + pose.y, z);
       if (leftLeg) leftLeg.rotation.x = pose.leg;
       if (rightLeg) rightLeg.rotation.x = pose.leg;
       if (leftArm) leftArm.rotation.x = pose.arm;
@@ -1552,7 +1565,7 @@ export class NpcManager {
     }
     if (seatKind === 'seat') {
       // Seated at a table: thighs forward, hips dropped onto the stool, cards in hand.
-      mesh.position.set(x, -0.22, z);
+      mesh.position.set(x, ground - 0.22, z);
       if (leftLeg) leftLeg.rotation.x = -Math.PI / 2;
       if (rightLeg) rightLeg.rotation.x = -Math.PI / 2;
       const flick = Math.sin(state.animPhase * 3) * 0.08;
@@ -1563,7 +1576,7 @@ export class NpcManager {
 
     if (state.activity === 'playing_machine' || state.activity === 'gambling') {
       const playBob = Math.abs(Math.sin(state.animPhase * 4)) * 0.015;
-      mesh.position.set(x, playBob, z);
+      mesh.position.set(x, ground + playBob, z);
       if (leftLeg) leftLeg.rotation.x = 0;
       if (rightLeg) rightLeg.rotation.x = 0;
       const tap = Math.sin(state.animPhase * 11) * 0.12;
@@ -1574,7 +1587,7 @@ export class NpcManager {
 
     // 'lounging' / 'using_stall' (hidden behind the locked stall door) / a reporter waiting / held by the crowd
     const idleShift = Math.sin(state.animPhase * 2) * 0.008 + 0.008;
-    mesh.position.set(x, idleShift, z);
+    mesh.position.set(x, ground + idleShift, z);
     if (leftLeg) leftLeg.rotation.x = 0;
     if (rightLeg) rightLeg.rotation.x = 0;
     if (leftArm) leftArm.rotation.x = 0;

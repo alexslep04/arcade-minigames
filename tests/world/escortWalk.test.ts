@@ -18,19 +18,22 @@ import {
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 import type { AssetRegistry } from '../../src/world/assets';
 import { createCabinetStatusSelector } from '../../src/world/cabinetStatus';
+import type { XZ } from '../../src/world/crowd';
+import { FLOOR_Y, floorOf, placeOf, placeOfFeet } from '../../src/world/floors';
 import { lockedRoomAt } from '../../src/world/lockedRooms';
 import type { PhysicsWorld } from '../../src/world/physics';
 import { ArcadeWorld, createWorkerNavigationGraph } from '../../src/world/scene';
 import { FORFEIT_HOLD_SECONDS } from '../../src/world/securityGuards';
 import { SECURITY_DESK_SEAT, SECURITY_DOOR_INSIDE } from '../../src/world/securityRoom';
-import { OFFICE_DESK, STOCKROOM_DISGUISE_CRATE, STOCKROOM_TICKET_CRATE } from '../../src/world/staffWingLayout';
+import { OFFICE_DESK } from '../../src/world/staffWingLayout';
+import { STOCKROOM_DISGUISE_CRATE, STOCKROOM_TICKET_CRATE, STORAGE_NODES } from '../../src/world/storageLayout';
 import { WorkerManager } from '../../src/world/workers';
 import { withCash, withTool } from '../sim/testHelpers';
 import { realPhysics } from './buildArcade';
 import { DT, guardArcade, parkOthers } from './guardArcade';
 import { NO_JOBS, parkMiller, workerOpens } from './workerArcade';
 
-type Point = { x: number; z: number };
+type Point = XZ;
 type SlotId = `cabinet_${number}`;
 type End = 'fled' | 'timeout' | 'arrived';
 
@@ -38,10 +41,10 @@ const ME = 'local';
 const EYE_M = 1.65;
 /** Near enough a cabinet's standing spot to press E on it. */
 const AT_CABINET_M = 1;
-const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+const gap = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
 const OFFICE = { x: -22.9, z: -28.5 };
-const STOCKROOM = { x: -19.5, z: -28.5 };
+const { cage: CAGE } = STORAGE_NODES;
 const LOUNGE = { x: -23, z: 6 };
 const BAR = { x: -23, z: 12 };
 
@@ -49,15 +52,15 @@ interface Place {
   /** Where the guard first sees him from. */
   from: Point;
   spot: Point;
-  /** What he stands on. */
+  /** What he stands on, over the floor there. */
   feet: number;
   /** His way out to open floor. */
   out: Point[];
 }
 const PLACES: Record<string, Place> = {
   'on the office desk': { from: OFFICE, spot: OFFICE_DESK, feet: OFFICE_DESK.h, out: [{ x: -24, z: -28 }] },
-  'on the ticket crate': { from: STOCKROOM, spot: STOCKROOM_TICKET_CRATE, feet: 0.6, out: [STOCKROOM] },
-  'on the disguise crate': { from: STOCKROOM, spot: STOCKROOM_DISGUISE_CRATE, feet: 0.6, out: [STOCKROOM] },
+  'on the ticket crate': { from: CAGE, spot: STOCKROOM_TICKET_CRATE, feet: 0.6, out: [CAGE] },
+  'on the disguise crate': { from: CAGE, spot: STOCKROOM_DISGUISE_CRATE, feet: 0.6, out: [CAGE] },
   'on the security desk': { from: SECURITY_DOOR_INSIDE, spot: { x: 16.1, z: -20 }, feet: 0.76, out: [{ x: 16.1, z: -19.2 }, { x: 14.8, z: -19.2 }] },
   "in the security room's north-east corner": { from: SECURITY_DOOR_INSIDE, spot: { x: 16.1, z: -22.2 }, feet: 0, out: [{ x: 15, z: -21.6 }] },
   'behind Frank': { from: { x: 26, z: 11.5 }, spot: { x: 25.9, z: 16.3 }, feet: 0, out: [{ x: 25.4, z: 15.2 }, { x: 25, z: 14.2 }, { x: 25, z: 12 }] },
@@ -136,7 +139,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
   const me = () => state.players[ME];
   const here = () => physics.getPlayerPosition();
   const eye = () => { const { x, y, z } = here(); return new THREE.Vector3(x, y + EYE_M, z); };
-  const clear = () => arcade.interactables.canWalk(arcade.guard, here());
+  const clear = () => arcade.interactables.canWalk(arcade.guard, placeOfFeet(here()));
   const wanted = () => me().wardrobe.wantedOutfitsThisShift.includes(me().wardrobe.equipped);
 
   beforeEach(() => {
@@ -180,7 +183,8 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
   function beginWalk(guardId: string): void {
     const { guards, guard, anchors } = arcade;
     const out = new Set([...blocked, ...(dark ? selectCabinetStatus(state).blockedSlots : [])]);
-    const slotId = escortCabinetFor((a, b) => guards.pathDistance(a, b), here(), guards.escortStart(guardId), anchors, out);
+    const slotId = escortCabinetFor((a, b) => guards.pathDistance(a, b), placeOfFeet(here()), guards.escortStart(guardId),
+      anchors.map((a) => ({ ...a, position: placeOfFeet(a.position) })), out);
     const anchor = anchors.find((a) => a.slotId === slotId);
     if (!slotId || !anchor) {
       settle();
@@ -189,7 +193,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
       return;
     }
     guards.beginEscort(guardId);
-    escort = { slotId, target: anchor.position, walk: startEscortWalk(gap(guard, here()), clear()) };
+    escort = { slotId, target: placeOfFeet(anchor.position), walk: startEscortWalk(gap(guard, here()), clear()) };
   }
 
   /** One frame. The player walks to `to`, or stands. */
@@ -202,20 +206,20 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
       player.yaw = Math.atan2(p.x - to.x, p.z - to.z);
       for (const key of ['KeyW', ...pressed]) keys.add(key);
       // He opens what is shut in his way.
-      const ahead = gap(p, to) < 1.2 ? to : { x: p.x + (to.x - p.x) * 1.2 / gap(p, to), z: p.z + (to.z - p.z) * 1.2 / gap(p, to) };
-      for (const id of interactables.blockingDoors(p, ahead)) if (!world.isDoorOpen(id)) world.toggleDoor(id);
+      const ahead = gap(p, to) < 1.2 ? to : { x: p.x + (to.x - p.x) * 1.2 / gap(p, to), z: p.z + (to.z - p.z) * 1.2 / gap(p, to), floor: placeOfFeet(p).floor };
+      for (const id of interactables.blockingDoors(placeOfFeet(p), ahead)) if (!world.isDoorOpen(id)) world.toggleDoor(id);
     }
     player.stamina.value = 1;
     player.updateMovement(DT);
     step(eye(), wanted(), dark ? [...workers.getAgents()] : []);
-    const room = lockedRoomAt(here());
+    const room = lockedRoomAt(placeOfFeet(here()));
     if (!guards.catchesHeld() && lockedRoomTrespass({
       room, hasPass: room !== null && hasJobPass(state, ME, room), alarmActive: isAlarmActive(me()),
       escorted: escort !== null || held !== null, securitySees: () => guards.hasLineOfSight(eye()),
     })) {
       alarms++;
       act({ type: 'TRESPASS_ALARM', playerId: ME });
-      guards.raiseAlarm(here());
+      guards.raiseAlarm(placeOfFeet(here()));
     }
     if (dark) {
       workers.update(DT, NO_JOBS);
@@ -238,8 +242,9 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
     guards.clearPursuit();
   };
 
-  const put = ({ x, z }: Point, feet = 0) => {
-    physics.setPlayerPosition(x, feet, z);
+  const put = (at: Point, height = 0) => {
+    const feet = FLOOR_Y[floorOf(at)] + height;
+    physics.setPlayerPosition(at.x, feet, at.z);
     // He comes down on what is there.
     Object.assign(player, { grounded: false, verticalVelocity: 0 });
     keys.clear();
@@ -251,7 +256,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
   const catchAt = ({ from, spot, feet }: Place) => {
     put(spot, feet);
     act({ type: 'MARK_OUTFIT_WANTED', playerId: ME });
-    Object.assign(arcade.guard, { ...from, yaw: Math.atan2(spot.x - from.x, spot.z - from.z) });
+    Object.assign(arcade.guard, placeOf(from), { floor: floorOf(from), yaw: Math.atan2(spot.x - from.x, spot.z - from.z) });
     for (let t = 0; t < 10 && !catches.length; t += DT) frame();
     expect(catches).toHaveLength(1);
   };
@@ -286,7 +291,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
     const { nodes, interactables } = arcade;
     const target = escort!.target;
     const canGo = (a: Point, b: Point) => interactables.canWalk(a, b, (id) => !id.startsWith('stall'));
-    const start = [...nodes].sort((a, b) => gap(a, here()) - gap(b, here())).find((n) => canGo(here(), n));
+    const start = [...nodes].sort((a, b) => gap(a, here()) - gap(b, here())).find((n) => canGo(placeOfFeet(here()), n));
     expect(start, `a way on from ${JSON.stringify(here())}`).toBeDefined();
     const cost = new Map([[start!, 0]]);
     const parent = new Map<Point, Point>();
@@ -358,8 +363,8 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
     expect(gap(guard, here())).toBeLessThanOrEqual(1.3);
     expect(escort!.walk).toMatchObject({ met: true });
     // The nearest cabinet to the player.
-    const nearest = Math.min(...anchors.map((a) => guards.pathDistance(here(), a.position)));
-    expect(guards.pathDistance(here(), escort!.target)).toBe(nearest);
+    const nearest = Math.min(...anchors.map((a) => guards.pathDistance(placeOfFeet(here()), placeOfFeet(a.position))));
+    expect(guards.pathDistance(placeOfFeet(here()), escort!.target)).toBe(nearest);
     Object.assign(guard, { x: 0, z: here().z - ESCORT_FLEE_DISTANCE_M - 0.5 });
     frame();
     expect(end).toBe('fled');
@@ -463,7 +468,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
         expect(selectCabinetStatus(state).blockedSlots.size).toBe(48);
         frame({ x: 0, z: 0 }, 'Space', 'ShiftLeft');
         if (!held) break;
-        expect(seconds).toBeLessThan(75);
+        expect(seconds).toBeLessThan(63); // the hurried walk down to the panel (V7), and 30 s there
         expect(here().distanceTo(at)).toBeLessThan(1e-3);
         expect(guard.mode).toBe('escorting');
         expect(guards.getEscortGuard()?.id).toBe(guard.id);
@@ -480,7 +485,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
       expect(held).not.toBeNull();
       expect(escort).toBeNull();
       const at = sitOut();
-      expect(at.y).toBeCloseTo(place.feet, 1);
+      expect(at.y - FLOOR_Y[floorOf(place.spot)]).toBeCloseTo(place.feet, 1);
       expect(gap(at, place.spot)).toBeLessThan(0.1);
       // In the frame of the power's return: a cabinet that works, and the 30 s from here.
       expect(isPowerOut(state)).toBe(false);
@@ -498,19 +503,20 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
       ['a crate', PLACES['on the ticket crate']]] as [string, Place][])(
       'caught jumping on %s: he comes down on it or beside it, stays, and walks off', (_, place) => {
         const { spot, feet, from } = place;
+        const floorY = FLOOR_Y[floorOf(spot)];
         put(spot, feet);
         act({ type: 'MARK_OUTFIT_WANTED', playerId: ME });
-        Object.assign(arcade.guard, { ...from, yaw: Math.atan2(spot.x - from.x, spot.z - from.z) });
+        Object.assign(arcade.guard, placeOf(from), { floor: floorOf(from), yaw: Math.atan2(spot.x - from.x, spot.z - from.z) });
         // The guard has him as he goes up, off to one side.
-        for (let t = 0; t < 0.2; t += DT) frame({ x: spot.x + 1, z: spot.z }, 'Space');
-        expect(here().y).toBeGreaterThan(feet + 0.3);
+        for (let t = 0; t < 0.2; t += DT) frame({ ...spot, x: spot.x + 1 }, 'Space');
+        expect(here().y - floorY).toBeGreaterThan(feet + 0.3);
         if (!held) arcade.guards['catchPlayer'](arcade.guard as never);
         expect(held).not.toBeNull();
         const at = sitOut();
         // Furniture holds him 5 cm up, as it does everybody.
-        expect(Math.min(Math.abs(at.y), Math.abs(at.y - feet))).toBeLessThan(0.06);
+        expect(Math.min(Math.abs(at.y - floorY), Math.abs(at.y - floorY - feet))).toBeLessThan(0.06);
         expect(escort).not.toBeNull();
-        if (at.y > 0.1) goAlong(place);
+        if (at.y - floorY > 0.1) goAlong(place);
         else {
           walkToCabinet();
           expect(end).toBe('arrived');
@@ -529,7 +535,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
         // He keeps coming in, sent there, and looks at the player.
         if (seconds % 4 < DT) {
           Object.assign(other, OFFICE, { yaw: Math.atan2(here().x - OFFICE.x, here().z - OFFICE.z) });
-          guards.alert(here());
+          guards.alert(placeOfFeet(here()));
           guards.investigateAt({ x: 0, z: 0 }, 5);
           expect(guards.sendMonitorTo({ x: 0, z: 0 })).toBeNull();
           guards.clearPursuit();

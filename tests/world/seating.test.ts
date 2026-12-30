@@ -4,6 +4,7 @@ import { createInitialState } from '../../src/sim/engine';
 import { GUARD_LIVE_MODES, jukeboxTuneVolume, workersLive } from '../../src/main';
 import { escortAllows } from '../../src/stealthFlow';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
+import { sameFloor } from '../../src/world/floors';
 import { SeatOccupancy } from '../../src/world/casinoSeats';
 import { PLAYER_RADIUS_M, type PhysicsWorld } from '../../src/world/physics';
 import { MAINTENANCE_SEAT_IDS, PLAYER_SEATS, SEAT_FURNITURE, playerSeat, type PlayerSeat } from '../../src/world/playerSeats';
@@ -13,7 +14,7 @@ import { SIT_GLIDE_SECONDS, SeatGlide, SeatingController, seatedKey } from '../.
 import { TOKEN_TAP_LOUNGE_SEATS } from '../../src/world/tokenTapLounge';
 import { realPhysics } from './buildArcade';
 import { floorWalk } from './floorWalk';
-import { DT, guardArcade, parkOthers } from './guardArcade';
+import { DT, guardArcade, leaveOne } from './guardArcade';
 
 type XZ = { x: number; z: number };
 const gap = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -352,7 +353,7 @@ describe('in the real arcade', () => {
   const sendGuard = (start: XZ, at: XZ) => {
     const { guards, guard, world, caught } = arcade;
     guards.reset(1);
-    parkOthers(guards);
+    leaveOne(guards);
     Object.assign(guard, guards.getAgents()[0]);
     (guards.getAgents() as unknown[])[0] = guard;
     world.closeStaffDoors();
@@ -467,7 +468,7 @@ describe('in the real arcade', () => {
     const hidden: string[] = [];
     for (const seat of PLAYER_SEATS) {
       const eye = new THREE.Vector3(seat.x, seat.eyeY, seat.z);
-      const starts = nodes.filter((n) => gap(n, seat) > 1.4 && gap(n, seat) <= GUARD_SIGHT_RANGE_M &&
+      const starts = nodes.filter((n) => sameFloor(n, seat) && gap(n, seat) > 1.4 && gap(n, seat) <= GUARD_SIGHT_RANGE_M &&
         interactables.hasLineOfSight(new THREE.Vector3(n.x, 1.65, n.z), eye))
         .sort((a, b) => gap(a, seat) - gap(b, seat));
       if (starts.length === 0) { hidden.push(seat.id); continue; }

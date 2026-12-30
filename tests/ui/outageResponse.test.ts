@@ -33,6 +33,7 @@ function setup() {
     state: shift(),
     calls,
     repairs,
+    holding: false,
     names: () => calls.map(([name]) => name),
     step: () => outage.step(t.state),
     clear: () => { calls.length = 0; },
@@ -44,6 +45,7 @@ function setup() {
       sendMonitorTo: log('sendMonitorTo', null),
       setSecurityDesk: log('setSecurityDesk'),
       setSightRange: log('setSightRange'),
+      isHolding: () => t.holding,
     }),
     workers: () => ({
       requestPriorityRepair: (repair) => {
@@ -75,13 +77,21 @@ describe('OutageResponse (V4F)', () => {
     t.state = cut(t.state, 'POWER_CUT');
     t.step();
     expect(t.calls).toEqual([
-      ['setPowerOut', true], ['setSightRange', 6], ['investigateAt', ELECTRICAL_SEARCH_SPOT, 1],
+      ['setPowerOut', true], ['setSightRange', 6], ['investigateAt', ELECTRICAL_SEARCH_SPOT, 1, null, expect.any(Function)],
       ['requestPriorityRepair', POWER_REPAIR_ID], ['playPowerDown'], ['powerOut'],
     ]);
-    expect(ELECTRICAL_SEARCH_SPOT).toEqual({ x: -28.5, z: -28.5 });
+    // Of the middle floor's guards: one whose beat is the basement stays there (V7).
+    const among = t.calls.find(([name]) => name === 'investigateAt')![4] as (guard: { home: number }) => boolean;
+    expect([among({ home: 0 }), among({ home: -1 })]).toEqual([true, false]);
+    expect(ELECTRICAL_SEARCH_SPOT).toEqual({ x: 2.46, z: 20, floor: -1 });
     expect(t.repairs.get(POWER_REPAIR_ID)).toMatchObject({
-      id: 'power', spot: { x: -29.6, z: -29.2, yaw: Math.PI }, at: { x: -29.6, z: -30.15 }, seconds: 30,
+      id: 'power', spot: { x: 1.36, z: 19.3, floor: -1, yaw: Math.PI }, at: { x: 1.36, z: 18.35, floor: -1 }, seconds: 30,
     });
+    // He hurries while a caught player is held, and only then.
+    const { urgent } = t.repairs.get(POWER_REPAIR_ID)!;
+    expect(urgent!()).toBe(false);
+    t.holding = true;
+    expect(urgent!()).toBe(true);
     t.clear();
     t.step();
     expect(t.calls).toEqual([]);
@@ -133,7 +143,7 @@ describe('OutageResponse (V4F)', () => {
       ['requestPriorityRepair', CAMERA_REPAIR_ID],
     ]);
     expect(t.repairs.get(CAMERA_REPAIR_ID)).toMatchObject({
-      id: 'cameras', spot: { x: -27.6, z: -29.2, yaw: Math.PI }, at: { x: -27.6, z: -30.175 }, seconds: 30,
+      id: 'cameras', spot: { x: 3.36, z: 19.3, floor: -1, yaw: Math.PI }, at: { x: 3.36, z: 18.325, floor: -1 }, seconds: 30,
     });
     t.repairs.get(CAMERA_REPAIR_ID)!.onDone();
     t.clear();

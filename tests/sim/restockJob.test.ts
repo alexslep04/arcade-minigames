@@ -32,8 +32,8 @@ const RESTOCK: [JobType, number][] = [['restock_stockroom', 0], ['repair', 3]];
 
 describe('Restock the Prize Counter (V4E)', () => {
   it('restock_stockroom joins the pool and job generation still draws exactly two values per job', () => {
-    expect(JOB_TYPES.at(-1)).toBe('restock_stockroom');
-    expect(JOB_TYPES).toHaveLength(10);
+    expect(JOB_TYPES).toContain('restock_stockroom');
+    expect(JOB_TYPES).toHaveLength(12);
     expect(jobTypeCap('restock_stockroom', SLOTS)).toBe(1);
     let restocks = 0;
     for (let seed = 1; seed <= 300; seed++) {
@@ -49,8 +49,8 @@ describe('Restock the Prize Counter (V4E)', () => {
     expect(restocks).toBeGreaterThan(0);
   });
 
-  it('two boxes one at a time finish the job and pay $3', () => {
-    expect(STOCKROOM_BOXES_PER_JOB).toBe(2);
+  it('one box finishes the job and pays $3', () => {
+    expect(STOCKROOM_BOXES_PER_JOB).toBe(1);
     const state = shift(RESTOCK);
     expect(heldItem(state, playerId)).toBeNull();
     // Nothing to deliver yet.
@@ -60,22 +60,10 @@ describe('Restock the Prize Counter (V4E)', () => {
     expect(first.jobs.list[0]).toMatchObject({ status: 'open', progress: 1 });
     expect(heldItem(first, playerId)).toEqual({ kind: 'prize_box', jobId: 'job_0', delivered: 0 });
 
-    const half = deliver(first);
-    expect(half.jobs.list[0]).toMatchObject({ status: 'open', progress: 2 });
-    expect(heldItem(half, playerId)).toBeNull();
-    expect(handsFullReason(half, playerId)).toBeNull();
-    expect(cash(half)).toBe(cash(state));
-    // Empty hands deliver nothing, and nothing but a delivery finishes it.
-    expect(deliver(half)).toBe(half);
-    expect(complete(half)).toBe(half);
-
-    const second = take(half);
-    expect(second.jobs.list[0]).toMatchObject({ status: 'open', progress: 3 });
-    expect(heldItem(second, playerId)).toEqual({ kind: 'prize_box', jobId: 'job_0', delivered: 1 });
-    expect(complete(second)).toBe(second);
-
-    const done = deliver(second);
-    expect(done.jobs.list[0]).toMatchObject({ status: 'done', progress: 4 });
+    expect(complete(first)).toBe(first);
+    expect(cash(first)).toBe(cash(state));
+    const done = deliver(first);
+    expect(done.jobs.list[0]).toMatchObject({ status: 'done', progress: 2 });
     expect(heldItem(done, playerId)).toBeNull();
     expect(cash(done)).toBe(cash(state) + 300);
     expect(take(done)).toBe(done);
@@ -83,26 +71,25 @@ describe('Restock the Prize Counter (V4E)', () => {
   });
 
   it('one box at a time: a second take with a box in hand is refused', () => {
-    for (const start of [shift(RESTOCK), deliver(take(shift(RESTOCK)))]) {
-      const taken = take(start);
-      expect(taken).not.toBe(start);
-      expect(take(taken)).toBe(taken);
-      expect(handsFullReason(taken, playerId)).toBe('Deliver the prize box first');
-      // Nor a tool, which has the same hands to fill.
-      expect(dispatch(taken, { type: 'TAKE_TOOL', playerId, tool: 'mop' })).toBe(taken);
-    }
+    const start = shift(RESTOCK);
+    const taken = take(start);
+    expect(taken).not.toBe(start);
+    expect(take(taken)).toBe(taken);
+    expect(handsFullReason(taken, playerId)).toBe('Deliver the prize box first');
+    // Nor a tool, which has the same hands to fill.
+    expect(dispatch(taken, { type: 'TAKE_TOOL', playerId, tool: 'mop' })).toBe(taken);
     const mopping = shift(RESTOCK, 'mop');
     expect(take(mopping)).toBe(mopping);
   });
 
-  it('between boxes the hands are free for another job', () => {
-    const half = deliver(take(shift([['restock_stockroom', 0], ['restock_vending', 1]])));
-    const crate = take(half, 'job_1');
+  it('after delivery the hands are free for another job', () => {
+    const finished = deliver(take(shift([['restock_stockroom', 0], ['restock_vending', 1]])));
+    const crate = take(finished, 'job_1');
     expect(heldItem(crate, playerId)).toEqual({ kind: 'crate', jobId: 'job_1' });
     // The crate is no prize box, and the box count stands.
     expect(deliver(crate)).toBe(crate);
     expect(take(crate)).toBe(crate);
-    expect(deliver(crate, 'job_1').jobs.list.map((j) => [j.status, j.progress])).toEqual([['open', 2], ['done', 1]]);
+    expect(deliver(crate, 'job_1').jobs.list.map((j) => [j.status, j.progress])).toEqual([['done', 2], ['done', 1]]);
   });
 
   it('a prize box in hand at the bell is gone next shift and cannot go in the locker', () => {

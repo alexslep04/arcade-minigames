@@ -1,27 +1,38 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { XZ } from '../../src/world/crowd';
-import { VAULT_LOBBY_BOUNDS, VAULT_ROOM_BOUNDS } from '../../src/world/vaultLayout';
+import { areaAt } from '../../src/world/doorRegistry';
 import { roomChase } from './roomChase';
 
-/** V5D: nowhere in the lobby or the vault is a place to wait out a guard, the corner behind the open leaf included. */
-const LOBBY: XZ[] = [];
-for (const x of [29.75, 30.4, 31.0, 31.4]) for (const z of [-4.0, -3.4, -2.0, -0.6, 0]) LOBBY.push({ x, z });
+/**
+ * V5D: nowhere between the doors of the two stairs (V7), or in the vault, is a place to wait out a guard:
+ * the hallway with its corners, the passage, both stairs, and the corners behind their doors' open leaves.
+ */
+const down = (x: number, z: number): XZ => ({ x, z, floor: -1 });
+const HALLWAY: XZ[] = [];
+for (const x of [28.7, 30.9]) for (const z of [-0.4, 3, 6.5, 10, 13.6]) HALLWAY.push(down(x, z));
+const PASSAGE = [down(26, 11.4), down(22, 13.6), down(18, 11.4), down(16.4, 13.4)];
+const ON_STAIRS: XZ[] = [{ x: 29.8, z: -2.6 }, { x: 30.9, z: -1.4 }, { x: 33, z: -2 }, { x: 35.7, z: -2.6 }, { x: 35.7, z: 0.8 }, down(32, 0.2),
+  { x: 13.6, z: 12.6 }, { x: 14.5, z: 13.6 }, { x: 14, z: 15.5 }, { x: 13.6, z: 18.4 }, { x: 16.4, z: 18.4 }, down(16, 15)];
 const VAULT: XZ[] = [];
-for (const x of [32.4, 33.4, 34.4, 35.1]) for (const z of [-5.0, -3.6, -2.0, -0.4, 0.6]) VAULT.push({ x, z });
+for (const x of [31.9, 32.9, 33.9, 34.6]) for (const z of [3.5, 4.9, 6.5, 8.1, 9.1]) VAULT.push(down(x, z));
 
-describe('chased into the vault or its lobby (V5D)', () => {
+describe('chased into the vault or the way to it (V5D, V7)', () => {
   let chase: Awaited<ReturnType<typeof roomChase>>;
   beforeAll(async () => { chase = await roomChase(); }, 60_000);
   afterAll(() => chase.dispose());
 
   it('the spots are in the two rooms', () => {
-    for (const [spots, r] of [[LOBBY, VAULT_LOBBY_BOUNDS], [VAULT, VAULT_ROOM_BOUNDS]] as const) {
-      for (const { x, z } of spots) expect(x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ).toBe(true);
-    }
+    for (const spot of [...HALLWAY, ...PASSAGE, ...ON_STAIRS]) expect(areaAt(spot)?.id, `${spot.x}, ${spot.z}`).toBe('vault_lobby');
+    for (const spot of VAULT) expect(areaAt(spot)?.id).toBe('vault');
   });
 
-  it.each([['vault_lobby', 'lit', LOBBY], ['vault_lobby', 'dark', LOBBY], ['vault', 'lit', VAULT], ['vault', 'dark', VAULT]] as const)(
-    '%s, %s: he is caught wherever he stands, alarmed or chased in', (room, light, spots) => {
+  it.each([
+    ['vault_lobby', 'lit', 'the hallway', HALLWAY], ['vault_lobby', 'dark', 'the hallway', HALLWAY],
+    ['vault_lobby', 'lit', 'the passage', PASSAGE], ['vault_lobby', 'dark', 'the passage', PASSAGE],
+    ['vault_lobby', 'lit', 'the stairs', ON_STAIRS], ['vault_lobby', 'dark', 'the stairs', ON_STAIRS],
+    ['vault', 'lit', 'the vault', VAULT], ['vault', 'dark', 'the vault', VAULT],
+  ] as const)(
+    '%s, %s, %s: he is caught wherever he stands, alarmed or chased in', (room, light, _, spots) => {
       const escaped: string[] = [];
       for (const spot of spots) {
         if (chase.alarmed(room, spot, light === 'dark') !== 'caught') escaped.push(`alarm: ${spot.x}, ${spot.z}`);

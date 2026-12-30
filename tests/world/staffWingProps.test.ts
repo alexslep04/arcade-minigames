@@ -5,8 +5,9 @@ import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState } from '../../src/sim/types';
 import { DISGUISE_CARRY_REFUSAL } from '../../src/sim/wardrobe';
 import { DEFAULT_KEY_BINDINGS, formatPrompt, rebind } from '../../src/ui/keybinds';
-import { CROWD_BODY_RADIUS_M } from '../../src/world/crowd';
+import { CROWD_BODY_RADIUS_M, type XZ } from '../../src/world/crowd';
 import { areaSpec, type AreaId } from '../../src/world/doorRegistry';
+import { distanceOnFloor, groundY } from '../../src/world/floors';
 import {
   InteractableManager,
   isWingPropId,
@@ -16,23 +17,24 @@ import {
 } from '../../src/world/interactables';
 import { createGuardNavigationGraph } from '../../src/world/scene';
 import { EVIDENCE_LOCKER, SECURITY_ROOM_BOUNDS } from '../../src/world/securityRoom';
+import { ELECTRICAL_CAMERA_PANEL, ELECTRICAL_MAIN_PANEL, ELECTRICAL_ROOM_BOUNDS } from '../../src/world/basementLayout';
 import {
-  ELECTRICAL_CAMERA_PANEL,
-  ELECTRICAL_MAIN_PANEL,
-  ELECTRICAL_ROOM_BOUNDS,
   MANAGER_OFFICE_BOUNDS,
   OFFICE_CABINET,
   OFFICE_CHAIR,
   OFFICE_DESK,
   OFFICE_DESK_DRAWER,
   OFFICE_SAFE,
-  PRIZE_STOCKROOM_BOUNDS,
+  type WingSpot,
+} from '../../src/world/staffWingLayout';
+import {
+  PRIZE_CAGE_BOUNDS,
   STOCKROOM_BOXES,
   STOCKROOM_DISGUISE_CRATE,
   STOCKROOM_SHELVES,
   STOCKROOM_TICKET_CRATE,
-  type WingSpot,
-} from '../../src/world/staffWingLayout';
+  STORAGE_NODES,
+} from '../../src/world/storageLayout';
 import { buildArcade, type StaticBox } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 import { walkGap } from './walkClearance';
@@ -45,15 +47,15 @@ const SOLID_SPOTS: readonly Omit<WingSpot, 'stand'>[] = [
   OFFICE_DESK, OFFICE_CABINET, OFFICE_SAFE, STOCKROOM_SHELVES, STOCKROOM_TICKET_CRATE, STOCKROOM_DISGUISE_CRATE, STOCKROOM_BOXES,
   EVIDENCE_LOCKER,
 ];
-/** Guard node inside each room, its door, and the spots used from there. */
+/** Guard node inside each room (or where it is), its door, and the spots used from there. */
 const ROOMS = [
   { area: 'manager_office', node: 68, door: 'office_door', bounds: MANAGER_OFFICE_BOUNDS, spots: [OFFICE_DESK, OFFICE_DESK_DRAWER, OFFICE_SAFE] },
   {
-    area: 'prize_stockroom', node: 67, door: 'stockroom_door', bounds: PRIZE_STOCKROOM_BOUNDS,
+    area: 'prize_cage', node: STORAGE_NODES.cage, door: 'prize_cage_door', bounds: PRIZE_CAGE_BOUNDS,
     spots: [STOCKROOM_SHELVES, STOCKROOM_TICKET_CRATE, STOCKROOM_DISGUISE_CRATE, STOCKROOM_BOXES],
   },
   { area: 'security_room', node: 54, door: 'security_door', bounds: SECURITY_ROOM_BOUNDS, spots: [EVIDENCE_LOCKER] },
-] as const satisfies readonly { area: AreaId; node: number; door: string; bounds: object; spots: readonly WingSpot[] }[];
+] as const satisfies readonly { area: AreaId; node: number | XZ; door: string; bounds: object; spots: readonly WingSpot[] }[];
 
 const shift = () => dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
 
@@ -69,9 +71,13 @@ const meshEnvelope = (object: THREE.Object3D) => {
   return envelope(c.x, c.y, c.z, h.x, h.y, h.z);
 };
 
-function aim(eye: Point, target: THREE.Vector3): THREE.PerspectiveCamera {
+/** The graph's node of a room. */
+const nodeOf = (graph: ReturnType<typeof createGuardNavigationGraph>, node: number | XZ) =>
+  typeof node === 'number' ? graph[node] : graph.find((n) => distanceOnFloor(n, node) < 1e-6)!;
+
+function aim(eye: XZ, target: THREE.Vector3): THREE.PerspectiveCamera {
   const camera = new THREE.PerspectiveCamera();
-  camera.position.set(eye.x, EYE_M, eye.z);
+  camera.position.set(eye.x, groundY(eye) + EYE_M, eye.z);
   camera.lookAt(target);
   camera.updateMatrixWorld(true);
   return camera;
@@ -95,9 +101,9 @@ describe('the staff wing props (V4E)', () => {
     pivot.updateMatrixWorld(true);
   };
   /** What stops a body: every collider but the doors', plus the leaf of `openDoor` where it rests. */
-  const solids = (openDoor?: string): StaticBox[] => {
+  const solids = (openDoor?: string, ground = 0): StaticBox[] => {
     const leaves = new Set([...arcade.doors.values()].map((d) => d.collider.id - 1));
-    const boxes = arcade.staticBoxes.filter((b, i) => !leaves.has(i) && b.y + b.hy > 0.1 && b.y - b.hy < 1.8);
+    const boxes = arcade.staticBoxes.filter((b, i) => !leaves.has(i) && b.y + b.hy > ground + 0.1 && b.y - b.hy < ground + 1.8);
     if (!openDoor) return boxes;
     swing(openDoor, 1);
     const box = new THREE.Box3().setFromObject(arcade.doors.get(openDoor).pivot.getObjectByName('door_leaf'));
@@ -118,10 +124,10 @@ describe('the staff wing props (V4E)', () => {
       ['office_desk', -25.8, -24.2, 0, 0.76, -29.45, -28.75],
       ['office_cabinet', -25.05, -24.2, 0, 1.3, -30.3, -29.7],
       ['office_safe', -22.45, -21.85, 0, 0.9, -30.25, -29.65],
-      ['stockroom_shelves', -21.4, -17.7, 0, 2.2, -30.3, -29.8],
-      ['stockroom_ticket_crate', -21.25, -20.55, 0, 0.6, -29.75, -29.15],
-      ['stockroom_disguise_crate', -18.65, -17.95, 0, 0.6, -29.75, -29.15],
-      ['stockroom_boxes', -21.5, -20.9, 0, 0.9, -28.3, -27.5],
+      ['stockroom_shelves', -7.2, -3.5, -4, -1.8, 10.4, 10.9],
+      ['stockroom_ticket_crate', -7.05, -6.35, -4, -3.4, 10.95, 11.55],
+      ['stockroom_disguise_crate', -4.45, -3.75, -4, -3.4, 10.95, 11.55],
+      ['stockroom_boxes', -7.3, -6.7, -4, -3.1, 12.4, 13.2],
       ['evidence_locker', 13.55, 14.45, 0, 1.9, -23, -22.5],
     ]);
     const boxes = arcade.staticBoxes.map(boxEnvelope);
@@ -180,10 +186,11 @@ describe('the staff wing props (V4E)', () => {
     for (const { node, door, spots } of ROOMS) {
       for (const spot of spots) {
         const { id, stand } = spot;
-        const from = guard[node];
+        const from = nodeOf(guard, node);
+        const ground = groundY(from);
         swing(door, 0);
-        expect(walkGap(stand, stand, solids()), id).toBeGreaterThanOrEqual(PLAYER_RADIUS_M - 1e-6);
-        expect(walkGap(from, stand, solids()), id).toBeGreaterThanOrEqual(PLAYER_RADIUS_M - 1e-6);
+        expect(walkGap(stand, stand, solids(undefined, ground)), id).toBeGreaterThanOrEqual(PLAYER_RADIUS_M - 1e-6);
+        expect(walkGap(from, stand, solids(undefined, ground)), id).toBeGreaterThanOrEqual(PLAYER_RADIUS_M - 1e-6);
         expect(interactables.canWalk(from, stand), id).toBe(true);
         // Straight ahead of the stand is the prop, close enough to use.
         const reach = { x: stand.x + Math.sin(stand.yaw) * 1.0, z: stand.z + Math.cos(stand.yaw) * 1.0 };
@@ -209,11 +216,12 @@ describe('the staff wing props (V4E)', () => {
     const STEP = 0.05;
     for (const { area, node, door, bounds, spots } of ROOMS) {
       for (const open of [false, true]) {
-        const walls = solids(open ? door : undefined).filter((b) =>
+        const start = nodeOf(guard, node);
+        const walls = solids(open ? door : undefined, groundY(start)).filter((b) =>
           b.x + b.hx > bounds.minX - 1 && b.x - b.hx < bounds.maxX + 1 && b.z + b.hz > bounds.minZ - 1 && b.z - b.hz < bounds.maxZ + 1);
         for (const radius of [CROWD_BODY_RADIUS_M, PLAYER_RADIUS_M]) {
           const label = `${area}, door ${open ? 'open' : 'shut'}, ${radius} m`;
-          const at = (i: number, k: number) => ({ x: guard[node].x + i * STEP, z: guard[node].z + k * STEP });
+          const at = (i: number, k: number) => ({ x: start.x + i * STEP, z: start.z + k * STEP });
           const free = ({ x, z }: Point) =>
             x - radius >= bounds.minX && x + radius <= bounds.maxX && z - radius >= bounds.minZ && z + radius <= bounds.maxZ &&
             walkGap({ x, z }, { x, z }, walls) >= radius - 1e-6;
@@ -299,7 +307,7 @@ describe('the staff wing props (V4E)', () => {
     expect(read('stockroom_disguise_crate', base)).toEqual(['Hold [E] Take an Outfit', true]);
     const raided = security({ stockroomTaken: true });
     for (const id of ['stockroom_ticket_crate', 'stockroom_disguise_crate'] as const) {
-      expect(read(id, raided)).toEqual(['Stockroom already raided this shift', false]);
+      expect(read(id, raided)).toEqual(['Prize cage already raided this shift', false]);
     }
     // A refusal is the disguise crate's alone, whatever its text.
     const wing = wingContext(base, P);

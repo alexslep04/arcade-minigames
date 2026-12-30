@@ -146,6 +146,8 @@ describe('the pages of the guidebook (V6)', () => {
 
   it('tell the danger next to the step it comes from', () => {
     expect(text(FIRST_SHIFT)).toContain('page 6');
+    expect(text(JOBS)).toMatch(/South or West stairs.*basement/);
+    expect(text(GUARDS)).toMatch(/crates.*ajar.*Guards/);
     expect(text(CONTROLS)).toMatch(/\[Esc\].*no tickets/);
     expect(text(CONTROLS)).toMatch(/\[C\].*nobody/);
     expect(text(JOBS)).toMatch(/Wire Clippers.*guard/);

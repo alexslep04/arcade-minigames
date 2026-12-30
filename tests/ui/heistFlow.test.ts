@@ -197,7 +197,7 @@ describe("the vault's dials", () => {
 });
 
 describe('the hunt for the deed', () => {
-  it('has the numbers of the plan', () => expect([VAULT_NOISE_RANGE_M, DEED_ALERT_SECONDS]).toEqual([20, 10]));
+  it('has the numbers of the plan', () => expect([VAULT_NOISE_RANGE_M, DEED_ALERT_SECONDS]).toEqual([45, 10]));
 
   it("the vault's alarm says nothing about a code", () => {
     expect(LOCKED_ROOM_ALARM_TOASTS.vault).toBe("Vault alarm! You're not allowed in there.");
@@ -344,4 +344,12 @@ describe('walking out with the deed', () => {
     expect(jukeboxTuneVolume('ending', near, new Set())).toBe(0);
     expect(jukeboxTuneVolume('walking', near, new Set())).toBe(1);
   });
+});
+
+it('hiding resets the ten seconds between calls about the deed', () => {
+  const alert = new DeedAlert();
+  expect(alert.step(9, true)).toBe(false);
+  expect(alert.step(20, true, true)).toBe(false);
+  expect(alert.step(9, true)).toBe(false);
+  expect(alert.step(1, true)).toBe(true);
 });

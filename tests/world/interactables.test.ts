@@ -9,12 +9,14 @@ import {
   InteractableManager,
   KEYCARD_DOOR_LOCKED_PROMPT,
   darkMachinePrompt,
+  isLiftButtonId,
   isMachineSlotId,
   isOuterDoorId,
   isSoapDispenserId,
   isToiletId,
   isToolSpotId,
   isTrashBinId,
+  isVentId,
   parseSoapDispenserId,
   parseToiletId,
   parseTrashBinId,
@@ -561,7 +563,7 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
     expect(aim('trash_bin_3', take(shift(jobs))))
       .toEqual(reads('trash_bin_3', `${bin} — Dump the trash bag first`, false));
 
-    const empty = reads('soap_dispenser_4', 'Soap Dispenser — Empty (refills are in the maintenance room)', false);
+    const empty = reads('soap_dispenser_4', 'Soap Dispenser — Empty (refills are in the basement storage)', false);
     expect(aim('soap_dispenser_4', shift(jobs))).toEqual(empty);
     expect(aim('soap_dispenser_4', take(shift(jobs)))).toEqual(empty);
     expect(aim('soap_dispenser_4', take(shift(jobs), 'job_1')))
@@ -594,6 +596,46 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
     }
   });
 
+  it('the storage jobs: shelves, bar and marked cabinet (V7)', () => {
+    const read = (id: InteractableId, state: GameState, context?: InteractableContext) => {
+      const mgr = new InteractableManager();
+      if (isMachineSlotId(id)) mgr.registerMachineSlot(id, 'snake', boxAtOrigin());
+      else mgr.register(id, boxAtOrigin());
+      const hit = mgr.update(cameraAtOrigin(), state, P, context)!;
+      return [hit.prompt, hit.actionable];
+    };
+    const jobs: Array<[JobType, number]> = [['restock_bar', 0], ['load_ticket_rolls', 4]];
+    const DRINKS = ['[E] Order Drinks — The Token Tap', true];
+    const plain = read('cabinet_4', shift([]));
+
+    expect(read('bottle_shelf', shift([]))).toEqual(['', false]);
+    expect(read('ticket_roll_shelf', shift([]))).toEqual(['', false]);
+    expect(read('bottle_shelf', shift(jobs))).toEqual(['[E] Take Bottle Crate (Job)', true]);
+    expect(read('ticket_roll_shelf', shift(jobs, 'mop')))
+      .toEqual(['[E] Take Ticket Roll (Job) — Put back the Mop first', false]);
+    expect(read('bottle_shelf', { ...shift(jobs), phase: 'pre_shift' })).toEqual(['', false]);
+    expect(read('bartender', shift(jobs))).toEqual(DRINKS);
+    expect(read('cabinet_4', shift(jobs))).toEqual(plain);
+
+    const crate = take(shift(jobs));
+    expect(read('bottle_shelf', crate)).toEqual(["Bottle Shelf — You're carrying a crate", false]);
+    expect(read('ticket_roll_shelf', crate)).toEqual(['[E] Take Ticket Roll (Job) — Deliver the bottle crate first', false]);
+    expect(read('bartender', crate)).toEqual(['[E] Hand Over Bottle Crate (Job)', true]);
+    expect(read('cabinet_4', crate)).toEqual(plain);
+
+    const roll = take(shift(jobs), 'job_1');
+    const LOAD = ['[E] Load Ticket Roll (Job)', true];
+    expect(read('bartender', roll)).toEqual(DRINKS);
+    expect(read('cabinet_4', roll)).toEqual(LOAD);
+    expect(read('cabinet_5', roll)[0]).toContain('[E] Play');
+    expect(read('cabinet_4', { ...roll, power: { ...roll.power, outage: true } })).toEqual(LOAD);
+    const inUse = read('cabinet_4', roll, { occupiedMachines: new Set(['cabinet_4']) });
+    expect(inUse[0]).toContain('Machine in Use');
+    expect(inUse[1]).toBe(false);
+    const broken = roll.cabinets.broken.map((_, slot) => slot === 4);
+    expect(read('cabinet_4', { ...roll, cabinets: { ...roll.cabinets, broken } })[0]).toContain('OUT OF ORDER');
+  });
+
   it('the prize boxes and the Prize Counter count the boxes of a restock job', () => {
     const TAKE = '[E] Take Prize Box (Job)';
     const DELIVER = '[E] Deliver Prize Box (Job)';
@@ -603,19 +645,17 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
     const give = (state: GameState) => dispatch(state, { type: 'JOB_DELIVER_ITEM', playerId: P, jobId: 'job_0' });
 
     let state = shift([['restock_stockroom', 0], ['repair', 2]]);
-    for (const n of ['0/2', '1/2']) {
-      expect(read(state)).toEqual([[`${TAKE} (${n})`, true], [CLOSED, false]]);
-      state = take(state);
-      expect(read(state)).toEqual([
-        [`${TAKE} (${n}) — Deliver the prize box first`, false], [`${DELIVER} (${n})`, true]]);
-      state = give(state);
-    }
+    expect(read(state)).toEqual([[`${TAKE} (0/1)`, true], [CLOSED, false]]);
+    state = take(state);
+    expect(read(state)).toEqual([
+      [`${TAKE} (0/1) — Deliver the prize box first`, false], [`${DELIVER} (0/1)`, true]]);
+    state = give(state);
     // Done, not assigned, or before the shift: the boxes are silent and the counter as it was.
     for (const none of [state, shift([['repair', 2]])]) expect(read(none)).toEqual([['', false], [CLOSED, false]]);
     expect(read({ ...shift([['restock_stockroom', 0]]), phase: 'pre_shift' }))
       .toEqual([['', false], ['[E] Prize Counter — Team Upgrades', true]]);
     expect(read(shift([['restock_stockroom', 0]], 'mop')))
-      .toEqual([[`${TAKE} (0/2) — Put back the Mop first`, false], [CLOSED, false]]);
+      .toEqual([[`${TAKE} (0/1) — Put back the Mop first`, false], [CLOSED, false]]);
   });
 
   it('an out-of-order stall door says so, open or shut, and is not actionable', () => {
@@ -705,7 +745,34 @@ describe('the keycard doors (V3C2, V4E)', () => {
     }
     expect(aim('closet_door', { unlockedKeycardDoors: new Set() }))
       .toEqual({ id: 'closet_door', prompt: '[E] Open Maintenance Door', actionable: true });
-    expect(aim('stockroom_door', undefined))
-      .toEqual({ id: 'stockroom_door', prompt: '[E] Open Stockroom', actionable: true });
+    expect(aim('prize_cage_door', undefined))
+      .toEqual({ id: 'prize_cage_door', prompt: '[E] Open Prize Cage', actionable: true });
+  });
+});
+
+describe('the goods lift and the vent (V7 A3)', () => {
+  const IDS = ['lift_call_middle', 'lift_call_basement', 'lift_down', 'lift_up', 'vent_restroom', 'vent_storage'] as const;
+  const aim = (id: InteractableId, state: GameState, context?: InteractableContext) => {
+    const mgr = new InteractableManager();
+    mgr.register(id, boxAtOrigin());
+    return mgr.update(cameraAtOrigin(), state, P, context);
+  };
+
+  it('are known by their ids', () => {
+    for (const id of IDS) expect([isLiftButtonId(id), isVentId(id)]).toEqual([id.startsWith('lift'), id.startsWith('vent')]);
+    for (const id of ['lift', 'vent', 'lift_x', 'trash_bin_0']) expect([isLiftButtonId(id), isVentId(id)]).toEqual([false, false]);
+  });
+
+  it('say what the game offers there, and nothing without it or outside a shift', () => {
+    for (const id of IDS) {
+      const asked: string[] = [];
+      const context: InteractableContext = { crossingPrompt: (at) => { asked.push(at); return { prompt: `[E] ${at}`, actionable: true }; } };
+      expect(aim(id, shift([]), context)).toEqual({ id, prompt: `[E] ${id}`, actionable: true });
+      expect(asked).toEqual([id]);
+      const nothing = { id, prompt: '', actionable: false };
+      expect(aim(id, shift([]), { crossingPrompt: () => null })).toEqual(nothing);
+      expect(aim(id, shift([]))).toEqual(nothing);
+      expect(aim(id, createInitialState(() => 0.5), context)).toEqual(nothing);
+    }
   });
 });

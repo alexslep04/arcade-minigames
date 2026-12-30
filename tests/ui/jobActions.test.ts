@@ -9,8 +9,9 @@ import { workTargetFor } from '../../src/cabinetActions';
 import { HoldToAct } from '../../src/stealthFlow';
 import { heldItemHint } from '../../src/ui/toolbarModel';
 import type { WiringPuzzle } from '../../src/ui/wiringPuzzle';
+import type { XZ } from '../../src/world/floors';
 import { GLASSES_SETS } from '../../src/world/jobSpots';
-import { ELECTRICAL_MAIN_PANEL } from '../../src/world/staffWingLayout';
+import { ELECTRICAL_MAIN_PANEL } from '../../src/world/basementLayout';
 import { withTool } from '../sim/testHelpers';
 
 type JobSpec = [JobType, number, Partial<ShiftJob>?];
@@ -36,7 +37,7 @@ function setup(specs: JobSpec[], tool: ToolId | null = null) {
   const sound = { playCoinInsert: vi.fn(), playUiClick: vi.fn(), playLose: vi.fn() };
   const picked = new Set<string>();
   let puzzle: WiringPuzzle | null = null;
-  const player = { x: ELECTRICAL_MAIN_PANEL.stand.x, z: ELECTRICAL_MAIN_PANEL.stand.z };
+  const player: XZ = { ...ELECTRICAL_MAIN_PANEL.stand };
   let wiring: { finish: (solved: boolean) => void; forfeit: () => void } | null = null;
   const jobActions = new JobActions({
     getState: () => state,
@@ -379,28 +380,64 @@ describe('the V4B jobs', () => {
     // Without a box the counter leaves the press to its own action.
     expect(t.jobActions.interact('prize_counter')).toBe(false);
     expect(t.jobActions.interact('stockroom_boxes')).toBe(true);
-    expect(hint()).toBe('Take the prize box to the Prize Counter (0/2)');
+    expect(hint()).toBe('Take the prize box to the Prize Counter (0/1)');
     // A second press on the boxes takes nothing more.
     expect(t.jobActions.interact('stockroom_boxes')).toBe(true);
     expect(t.job(0).progress).toBe(1);
 
     expect(t.jobActions.interact('prize_counter')).toBe(true);
     expect(hint()).toBeNull();
-    expect(t.job(0)).toMatchObject({ status: 'open', progress: 2 });
-    expect([cash(t), t.sound.playCoinInsert.mock.calls.length]).toEqual([before, 0]);
-    expect(t.jobActions.interact('prize_counter')).toBe(false);
-
-    t.jobActions.interact('stockroom_boxes');
-    expect(hint()).toBe('Take the prize box to the Prize Counter (1/2)');
-    expect(t.jobActions.interact('prize_counter')).toBe(true);
     expect(t.job(0).status).toBe('done');
     expect([cash(t), t.sound.playCoinInsert.mock.calls.length]).toEqual([before + 300, 1]);
     expect(t.toasts).toEqual([
-      'Took a prize box.', 'Prize box delivered (1/2).', 'Took a prize box.', 'Prize Counter restocked! +$3.00.']);
+      'Took a prize box.', 'Prize Counter restocked! +$3.00.']);
     // Nothing left to do at either end.
     expect(t.jobActions.interact('stockroom_boxes')).toBe(true);
     expect(t.jobActions.interact('prize_counter')).toBe(false);
-    expect(t.actions).toHaveLength(4);
+    expect(t.actions).toHaveLength(2);
+  });
+
+  it('the bar takes a bottle crate before it sells a drink, and sells as before otherwise (V7)', () => {
+    const t = setup([['restock_bar', 0], ['clean_spill', 0]]);
+    const before = cash(t);
+    // Empty hands: the press is the bar's.
+    expect(t.jobActions.interact('bartender')).toBe(false);
+    expect(t.jobActions.interact('bottle_shelf')).toBe(true);
+    expect(t.jobActions.interact('bottle_shelf')).toBe(true);
+    expect(t.job(0).progress).toBe(1);
+    expect(t.jobActions.interact('bartender')).toBe(true);
+    expect(t.job(0).status).toBe('done');
+    expect(cash(t)).toBe(before + 300);
+    expect(t.toasts).toEqual(['Took a bottle crate.', 'Bar restocked! +$3.00.']);
+    expect(t.jobActions.interact('bartender')).toBe(false);
+    expect(t.actions).toHaveLength(2);
+
+    // Another job's item is no crate for the bar.
+    const soap = setup([['restock_bar', 0], ['refill_soap', 1]]);
+    soap.jobActions.interact('soap_shelf');
+    expect(soap.jobActions.interact('bartender')).toBe(false);
+  });
+
+  it('a ticket roll loads only at the marked cabinet, while nobody plays it and it works (V7)', () => {
+    const t = setup([['load_ticket_rolls', 5], ['clean_spill', 0]]);
+    const before = cash(t);
+    // Without a roll every cabinet plays as before.
+    expect(t.jobActions.interact('cabinet_5')).toBe(false);
+    expect(t.jobActions.interact('ticket_roll_shelf')).toBe(true);
+    expect(t.jobActions.interact('cabinet_6')).toBe(false);
+    // Busy: left to the caller, who says so.
+    expect(t.jobActions.interact('cabinet_5', true)).toBe(false);
+    const works = t.state;
+    t.state = { ...works, cabinets: { ...works.cabinets, broken: works.cabinets.broken.map((b, i) => b || i === 5) } };
+    expect(t.jobActions.interact('cabinet_5')).toBe(false);
+    t.state = works;
+    expect(t.actions).toHaveLength(1);
+
+    expect(t.jobActions.interact('cabinet_5')).toBe(true);
+    expect(t.job(0).status).toBe('done');
+    expect(cash(t)).toBe(before + 300);
+    expect(t.toasts).toEqual(['Took a ticket roll.', 'Ticket roll loaded! +$3.00.']);
+    expect(t.jobActions.interact('cabinet_5')).toBe(false);
   });
 
   it('a bag is pulled by holding E 1 s on the marked bin, and only there', () => {

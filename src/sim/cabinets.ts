@@ -11,7 +11,7 @@ import {
   SHIFT_DURATION_SECONDS,
 } from './config';
 import { missingRequirement } from './equipment';
-import { jobProtectedSlots } from './jobs';
+import { repairSlots } from './jobs';
 import { countCashEarned } from './runTotals';
 import type { Action, CabinetEconomyState, GameState, PlayerState, Rng } from './types';
 
@@ -168,7 +168,7 @@ export function stepBreakdowns(
 
 /** Broken slots that are not a repair job's target, ascending: the ones a worker may fix. */
 export function randomBreakdowns(state: GameState): number[] {
-  const jobSlots = jobProtectedSlots(state);
+  const jobSlots = new Set(repairSlots(state.jobs.list));
   return state.cabinets.broken.flatMap((broken, slot) => (broken && !jobSlots.has(slot) ? [slot] : []));
 }
 

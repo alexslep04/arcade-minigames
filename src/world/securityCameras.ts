@@ -1,20 +1,23 @@
 import * as THREE from 'three';
+import { floorGroup, type FloorView } from './floorView';
+import { floorOf, floorsMeet, inRect, placeOfEye, type FloorId, type FloorRect } from './floors';
 import type { InteractableManager } from './interactables';
 import { keepLit } from './lighting';
-import { ELECTRICAL_CAMERA_MOUNT, HALL_CAMERA_MOUNT } from './staffWingLayout';
+import { BASEMENT_CEILING_Y, CORRIDOR_CAMERA_MOUNT, ELECTRICAL_CAMERA_MOUNT, SERVICE_CORRIDOR } from './basementLayout';
+import { HALL_CAMERA_MOUNT, STAFF_WING_CORRIDOR } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT } from './stallLayout';
 import { VAULT_LOBBY_CAMERA_MOUNT } from './vaultLayout';
 
 /**
  * V3C2 §3.2: ceiling-hung security cameras over the public areas, one in the
- * electrical room (V4F), one in the staff hallway (V5C) and one in the vault's lobby (V5D). While a guard sits
- * at the security desk they are live: their red lamps flash and each sees like
+ * electrical room (V4F, in the basement since V7), one in the staff hallway (V5C), one in
+ * the hallway before the vault (V5D, downstairs since V7) and one in the service corridor (V7). While a guard sits at the security desk they are live: their red lamps flash and each sees like
  * a guard (its own cone and range, the guards' occluders). Their feeds play on
  * the security room's monitor wall. A cut to their wires takes them all down.
  */
 export interface SecurityCameraSpec {
   id: string;
-  zone: 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'casino' | 'electrical' | 'staff_hall' | 'vault';
+  zone: 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'casino' | 'electrical' | 'staff_hall' | 'vault' | 'corridor';
   /** The lens. */
   x: number;
   y: number;
@@ -25,6 +28,10 @@ export interface SecurityCameraSpec {
   pitch: number;
   /** The ceiling its drop rod reaches up to; 5 m by default. */
   ceilingY?: number;
+  /** The floor it hangs on, watches and shows; the middle one by default. */
+  floor?: FloorId;
+  /** It sees people only in these, though its picture shows more through a door that stands open. */
+  within?: readonly FloorRect[];
 }
 
 /** The staff hallway's camera (V5C). */
@@ -35,9 +42,9 @@ export const HALL_CAMERA_ID = 'camera_staff_hall';
  * point on the floor of its zone. None looks into a restroom, the maintenance room, the
  * employee room, the security room or Dez's booth: a doorway to one is behind
  * the camera, beside its view, beyond its range or walled off from it. Nor does any feed show
- * one, since a feed ends at the same range (both tested). The last three hang 0.3 m
+ * one, since a feed ends at the same range (both tested). The last four hang 0.3 m
  * below their lower ceilings: the electrical room's sees nothing outside it, the hallway's
- * only the hallway and what its rooms' open doors show, and the vault lobby's never the vault.
+ * only who is in the hallway, the one before the vault never the vault, and the service corridor's nobody in the rooms off it.
  */
 export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // North wall, east of the entrance doors, over the lobby towards the manager's booth.
@@ -56,12 +63,14 @@ export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // looks along the East wall, so the restroom doorway in that wall is beside its view.
   { id: 'camera_casino_north', zone: 'casino', x: 28.6, y: 4.2, z: -16.6, yaw: -0.8, pitch: -0.255 },
   { id: 'camera_casino_south', zone: 'casino', x: 17.6, y: 4.2, z: 16.6, yaw: 2.598, pitch: -0.268 },
-  // On the East wall, past the open door's leaf, over both panels.
-  { id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
-  // At the staff hallway's West end, along the middle of it.
-  { id: HALL_CAMERA_ID, zone: 'staff_hall', ...HALL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
-  // Beside the vault's door, looking back over the lobby: that door is behind its shoulder.
-  { id: 'camera_vault_lobby', zone: 'vault', ...VAULT_LOBBY_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT },
+  // Downstairs, on the electrical room's West wall over the door there, looking down at both panels.
+  { id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: BASEMENT_CEILING_Y },
+  // In the staff hallway's North-East corner, over both its doors to the arcade, the office's and the one of the stairs.
+  { id: HALL_CAMERA_ID, zone: 'staff_hall', ...HALL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT, within: [STAFF_WING_CORRIDOR] },
+  // At the South end of the hallway before the vault, along its wall: the door is in that, and hides the vault.
+  { id: 'camera_vault_lobby', zone: 'vault', ...VAULT_LOBBY_CAMERA_MOUNT, ceilingY: BASEMENT_CEILING_Y },
+  // In the service corridor's South-East corner. It shows some of the storage hall through its doorways, but reports nobody in there.
+  { id: 'camera_basement', zone: 'corridor', ...CORRIDOR_CAMERA_MOUNT, ceilingY: BASEMENT_CEILING_Y, within: SERVICE_CORRIDOR },
 ];
 
 export const CAMERA_VIEW_HALF_ANGLE_DEG = 45;
@@ -112,12 +121,14 @@ function lensOf(cam: SecurityCameraSpec): THREE.Vector3 {
   return lens;
 }
 
-/** Within range, inside the 45° cone round where it looks, and nothing a guard can't see through in between. */
+/** On its floor and where it watches, within range, inside the 45° cone round where it looks, and nothing a guard can't see through in between. */
 export function cameraSeesPoint(
   cam: SecurityCameraSpec,
   eye: THREE.Vector3,
   world: Pick<InteractableManager, 'hasLineOfSight'>,
 ): boolean {
+  const at = placeOfEye(eye);
+  if (!floorsMeet(cam, at) || (cam.within && !cam.within.some((r) => inRect(at, r)))) return false;
   const dx = eye.x - cam.x;
   const dy = eye.y - cam.y;
   const dz = eye.z - cam.z;
@@ -141,7 +152,7 @@ export class SecurityCameras {
   /** Where in the current flash the lamps are, 0–1; 0 is the start of a lit half. */
   private phase = 0;
 
-  constructor(private readonly scene: THREE.Scene, private readonly interactables: InteractableManager) {
+  constructor(scene: THREE.Scene, private readonly interactables: InteractableManager) {
     keepLit(this.lampMaterial);
     const housingGeometry = new THREE.BoxGeometry(0.16, 0.14, 0.3);
     const lensGeometry = new THREE.CylinderGeometry(0.05, 0.05, 0.06, 16);
@@ -157,7 +168,7 @@ export class SecurityCameras {
       const group = new THREE.Group();
       group.name = `security_camera_${i}`;
       group.position.set(cam.x, cam.y, cam.z);
-      scene.add(group);
+      floorGroup(scene, floorOf(cam)).add(group);
       // The head points its local +Z along the view; everything sits behind the lens.
       const head = new THREE.Group();
       group.add(head);
@@ -219,7 +230,7 @@ export class SecurityCameras {
   }
 
   dispose(): void {
-    for (const group of this.groups) this.scene.remove(group);
+    for (const group of this.groups) group.removeFromParent();
     this.groups.length = 0;
     for (const geometry of this.geometries) geometry.dispose();
     for (const material of this.materials) material.dispose();
@@ -269,7 +280,9 @@ function createNoSignalTexture(): THREE.CanvasTexture {
  * shows the same card instead, and nothing renders.
  */
 export class SecurityMonitors {
-  private readonly feeds: { screen: THREE.Mesh; target: THREE.WebGLRenderTarget; camera: THREE.PerspectiveCamera }[] = [];
+  private readonly feeds: {
+    screen: THREE.Mesh; target: THREE.WebGLRenderTarget; camera: THREE.PerspectiveCamera; floor: FloorId;
+  }[] = [];
   /** Each screen's material as the room built it, to put back on dispose. */
   private readonly restore: { material: THREE.MeshBasicMaterial; color: number; map: THREE.Texture | null }[] = [];
   private readonly dots: THREE.Mesh[] = [];
@@ -304,7 +317,7 @@ export class SecurityMonitors {
       dot.position.set(box.min.x + 0.04, box.max.y - 0.04, 0.002);
       screen.add(dot);
       this.dots.push(dot);
-      this.feeds.push({ screen, target, camera });
+      this.feeds.push({ screen, target, camera, floor: floorOf(cam) });
     }
   }
 
@@ -323,8 +336,9 @@ export class SecurityMonitors {
   /**
    * One frame. `active` is the player in or at the room; `live` lights the
    * REC dots (ArcadeWorld passes the lamps' lit state, so they flash together).
+   * With `view`, a feed shows its own floor, with that floor's lights, wherever the player is.
    */
-  update(renderer: FeedRenderer, scene: THREE.Scene, active: boolean, live: boolean): void {
+  update(renderer: FeedRenderer, scene: THREE.Scene, active: boolean, live: boolean, view?: Pick<FloorView, 'around'>): void {
     this.showRec(live && !this.noSignal);
     if (!active || this.noSignal || this.feeds.length === 0) return;
     const feed = this.feeds[this.next];
@@ -335,7 +349,9 @@ export class SecurityMonitors {
     for (const screen of this.screens) screen.visible = false;
     try {
       renderer.setRenderTarget(feed.target);
-      renderer.render(scene, feed.camera);
+      const draw = () => renderer.render(scene, feed.camera);
+      if (view) view.around(feed.floor, draw, feed.camera.position);
+      else draw();
     } finally {
       renderer.setRenderTarget(previous);
       this.screens.forEach((screen, i) => { screen.visible = shown[i]; });
