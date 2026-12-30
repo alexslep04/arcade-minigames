@@ -42,7 +42,7 @@
 
 ---
 
-### Task 1: Floors, as data
+### Task 1: Floors, as data (DONE)
 
 **Files:**
 - Create: `src/world/floors.ts`, `tests/world/floors.test.ts`
@@ -70,7 +70,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 4:** For each kind, a failing test first with one party on floor -1 right under the other: `witnesses`, `hasLineOfSight` and catch range, `hearNoise`, `alert`, reporters' waiting and walking, area and locked-room lookup, door swing and doorway checks, seats, jukebox volume, trash and prop reach. Then fix.
 - [ ] **Step 5:** Gates. No existing test is edited. Commit `feat: V7 positions know their floor`.
 
-### Task 2: Moving on real ground
+### Task 2: Moving on real ground (DONE)
 
 **Files:** Modify `physics.ts`, `scene.ts` (`updateMovement`, `setPlayerPose`, `sitPlayer`, `standPlayer`, `getPlayerMoveSample`), `crowd.ts` (`CrowdGrid`, `StaticObstacleGrid`), `people.ts`, `npcs.ts`, `workers.ts`, `securityGuards.ts` (figures' height). Tests: `tests/world/physicsFloors.test.ts`, `crowd.test.ts`.
 
@@ -86,7 +86,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 2:** Implement. The present no-jitter rule on flat ground holds: standing still or walking on a level floor never changes y.
 - [ ] **Step 3:** Gates. Commit `feat: V7 stairs can be walked`.
 
-### Task 3: Drawing and lighting one floor
+### Task 3: Drawing and lighting one floor (DONE)
 
 **Files:** Create `src/world/floorView.ts`, `tests/world/floorView.test.ts`. Modify `scene.ts`, `lighting.ts`, the security feeds and `securityCameras.ts`.
 
@@ -101,7 +101,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 2:** Implement. Everything built now goes in the middle floor's group; aiming rays and sight rays still meet hidden floors' occluders.
 - [ ] **Step 3:** Gates. Commit `feat: V7 only the floor in view is drawn`.
 
-### Task 4: The basement's shell and the South stairs
+### Task 4: The basement's shell and the South stairs (DONE)
 
 **Files:** Create `src/world/basementLayout.ts` (pure data), `src/world/basement.ts`, `src/world/stairs.ts` (builds any `StairSpec`), tests `basement.test.ts`, `stairs.test.ts`, `floorChase.test.ts`. Modify `floors.ts` (`STAIRS`), `scene.ts` (South wall doorway, navigation graphs), `doorRegistry.ts`, `outerDoors.ts`, `navPlan.ts`, `securityGuards.ts`, `workers.ts`, `areas.ts`.
 
@@ -116,7 +116,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 2:** Implement. Rooms that later tasks fill are walled off until then, not empty floor. Low warm light, bare concrete, pipes under the ceiling, and signs to each way out.
 - [ ] **Step 3:** Gates. Commit `feat: V7 a basement and stairs down to it`.
 
-### Task 5: Electrical moves down; the staff hallway opens
+### Task 5: Electrical moves down; the staff hallway opens (DONE)
 
 **Files:** Modify `staffWingLayout.ts`, `staffWing.ts`, `basementLayout.ts`, `basement.ts`, `doorRegistry.ts`, `lockedRooms.ts`, `floors.ts`, `outageResponse.ts`, `outageRules.ts`, `sabotageActions.ts`, `securityCameras.ts`, `lighting.ts`, `scene.ts`. Tests: `electricalRoom`, `staffWing*`, `guardDoorsWing`, `workerDoorsWing`, `lightsOut`, `priorityRepairs`, `mapEscape`.
 
@@ -131,7 +131,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 2:** Implement; update what pins the old places.
 - [ ] **Step 3:** Gates. Commit `feat: V7 the electrical room is downstairs and the staff hallway has more ways out`.
 
-### Task 6: Storage and the prize cage
+### Task 6: Storage and the prize cage (DONE)
 
 **Files:** Create `src/world/storageProps.ts`, `tests/world/storage.test.ts`. Modify `basementLayout.ts`, `basement.ts`, `staffWingLayout.ts`, `staffWing.ts`, `maintenanceCloset.ts`, `employeeRoom.ts`, `jobActions.ts`, `staffWingActions.ts`, `scavengeSpots.ts`, `interactables.ts`, `doorRegistry.ts`.
 
@@ -144,7 +144,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 1:** Failing tests: `soap, drinks and prize boxes are fetched from the basement and handed in upstairs`; `a guard sees a theft through the cage's wire`; `raiding the stock keeps every old rule`; `from the lobby one can walk through the Break Room and the hallway to the West wing`; `every aisle has two ends`.
 - [ ] **Step 2:** Implement. **Step 3:** Gates. Commit `feat: V7 storage and the prize cage`.
 
-### Task 7: The vault downstairs
+### Task 7: The vault downstairs (DONE)
 
 **Files:** Modify `vaultLayout.ts`, `vault.ts`, `floors.ts`, `basementLayout.ts`, `basement.ts`, `doorRegistry.ts`, `lockedRooms.ts`, `lockedRoomWatch.ts`, `heistFlow.ts`, `scene.ts`, `securityCameras.ts`, `src/main.ts`. Tests: `vault*`, `heistGetaway`, `heistFlow`, `guardDoorsVault`.
 
@@ -157,7 +157,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 1:** Failing tests: `there is no way from the vault side to the West side of the basement`; `the vault side has two ways out`; `the fire exit marks the outfit and sends the guards`; `it does not open from the hall`; `guards follow through it`; `a mistake at a dial brings the guard nearest by walking, over the stairs`; `a catch in the vault or its hallway is the heist's`; `the deed can be carried out by either stair to the front entrance`.
 - [ ] **Step 2:** Implement. **Step 3:** Gates. Commit `feat: V7 the vault is downstairs with two ways out`.
 
-### Task 8: The goods lift and the vent
+### Task 8: The goods lift and the vent (DONE)
 
 **Files:** Create `src/world/goodsLift.ts` (pure state) and `goodsLift3d.ts`, `src/world/vent.ts`, `src/crossings.ts` (the player's side of both), tests `goodsLift.test.ts`, `vent.test.ts`, `crossings.test.ts`. Modify `interactables.ts`, `scene.ts`, `securityGuards.ts`, `src/main.ts`, `sfx.ts`.
 
@@ -171,7 +171,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 1:** Failing tests for each line above, and `a player in the car or the vent when the shift ends stands on free floor`.
 - [ ] **Step 2:** Implement. **Step 3:** Gates. Commit `feat: V7 a goods lift and a vent`.
 
-### Task 9: The basement's guard and camera
+### Task 9: The basement's guard and camera (DONE)
 
 **Files:** Modify `securityGuards.ts`, `guardVisits.ts`, `guardSearch.ts`, `securityCameras.ts`, the monitor wall, `outageResponse.ts`, `heistFlow.ts`. Create `tests/world/basementGuard.test.ts`.
 
@@ -183,7 +183,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 1:** Failing tests: `there are as many guards upstairs as before`; `his round passes every aisle end and both stair feet within 90 s`; `he follows a chase upstairs and goes home after it`; `a guard waits at a stair head in a chase of three`; `the camera feed shows the basement to a player upstairs`.
 - [ ] **Step 2:** Implement. **Step 3:** Gates. Commit `feat: V7 a guard and a camera downstairs`.
 
-### Task 10: Hiding in crates
+### Task 10: Hiding in crates (HALF DONE: see the handover)
 
 **Files:** Create `src/world/hideCrates.ts` (spots and pure rules), `src/world/hideCrates3d.ts`, `src/hiding.ts` (`HidingController`), tests `hideCrates.test.ts`, `hiding.test.ts`. Modify `interactables.ts`, `scene.ts`, `securityGuards.ts`, `bystanders.ts`, `reporters.ts`, `heistFlow.ts` (`DeedAlert`), `src/main.ts`, `sfx.ts`.
 
@@ -201,7 +201,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 1:** Failing tests for each line above, and: `leaving during the knock works, and the guard sees it`; `a hidden player with the deed is not called out`; `the bell ends hiding and the deed goes back`; `Pause and the inventory come back to hiding`; `a crate whose both sides are taken lets him out on the nearest free floor`; `a power cut changes nothing inside`.
 - [ ] **Step 2:** Implement. **Step 3:** Gates. Commit `feat: V7 hide in the big crates`.
 
-### Task 11: The rolling crate
+### Task 11: The rolling crate (NOT STARTED)
 
 **Files:** Create `src/world/rollingCrate.ts`, `tests/world/rollingCrate.test.ts`. Modify `hideCrates.ts`, `workerBrain.ts`, `workers.ts`, `goodsLift.ts`, `src/hiding.ts`, `scene.ts`.
 
@@ -213,7 +213,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 1:** Failing tests: `the trip goes to the lounge and back with no one stuck`; `the player rides inside and comes out on the middle floor`; `it never stops in a doorway or the lift`; `with the bell mid-trip the player stands on free floor`; `the lift waits for no one else while it is aboard`.
 - [ ] **Step 2:** Implement. **Step 3:** Gates. Commit `feat: V7 a crate that travels`.
 
-### Task 12: Two jobs from storage
+### Task 12: Two jobs from storage (DONE)
 
 **Files:** Modify `src/sim/jobs.ts`, `equipment.ts`, `config.ts`, `types.ts`, `jobBoardModel.ts`, `toolbarModel.ts`, `jobActions.ts`, `jobSpots.ts`, `jobProps.ts`, `storageProps.ts`. Tests: `tests/sim/jobs.test.ts`, `jobActions`, `jobProps`.
 
@@ -225,7 +225,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 1:** Failing sim tests: rolls, targets, carrying, handing in, refusals, reward 300, both gone at a new shift; then the world ones. A test that every seeded roll changed only by the larger pool.
 - [ ] **Step 2:** Implement. **Step 3:** Gates. Commit `feat: V7 two jobs from storage`.
 
-### Task 13: Words and sounds
+### Task 13: Words and sounds (NOT STARTED)
 
 **Files:** Modify `guidebookModel.ts`, `src/sim/tips.ts`, `jobBoardModel.ts`, `interactables.ts`, `sfx.ts`, `hud.ts` if an objective names a place. Tests: `guidebook`, `tips`, `sfx`.
 
@@ -237,7 +237,7 @@ export function stairAt(p: XZ, stairs?): StairSpec | null;
 - [ ] **Step 1:** Failing tests: `no text names a place that has moved`; `the hum is one voice, and stops`; `the tune fades on the stairs without starting again`.
 - [ ] **Step 2:** Implement. **Step 3:** Gates. Commit `feat: V7 the words and sounds of the new building`.
 
-### Task 14: Browser smoke script (written, not run)
+### Task 14: Browser smoke script (to be written, not run; NOT STARTED)
 
 **Files:** Create (git-ignored) `.superpowers/sdd/2026-12-29-pay-to-work-v7/smoke-v7.cjs`, on the pattern of `smoke-v6.cjs`. Check `smoke-v5a..d` and `smoke-v6` for places that moved.
 

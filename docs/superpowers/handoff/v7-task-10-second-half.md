@@ -15,9 +15,11 @@ Not started. The rules, controller and model are on the V7 branch, unwired: `src
 8. Tests to add in hiding.test.ts: Pause and the inventory while climbing out; a restart from Pause inside.
 9. Ruling R14: the 8 m search and the 10 m of footsteps and knocks follow the real walk (design E). Pass the distance in as a function (`guards.pathDistance` exists).
 10. Ruling R13: a skipped crate is passed over and the next one within 8 m considered, up to three opened.
-11. Since the list was written: `climbOutPlace` became `freePlace` in `src/world/freePlace.ts`; the shared `floor` port (walls, doors, the lift's doors, bodies) is `crossings.floor` in `src/crossingPorts.ts`; `playerHidden()` is one function in main.ts that the crates join; `guards.near()` gives `after` and `sinceSeen`; `guards.send(id, { ...place, yaw }, seconds)` makes a guard stand at a place. All came with the lift and vent (Task 8).
+11. Since the list was written: `climbOutPlace` became `freePlace` in `src/world/freePlace.ts`; the shared `floor` port (walls, doors, the lift's doors, bodies) is `crossings.floor` in `src/crossingPorts.ts`; `playerHidden()` is one function in main.ts that the crates join; `guards.near()` gives `after` and `sinceSeen`; `guards.send(id, { ...place, yaw }, seconds)` makes a guard stand at a place. All are on the V7 branch.
 12. The places are reserved in `src/world/storageLayout.ts` (`STORAGE_CRATE_PLACES`, five; `CORRIDOR_CRATE_PLACES`, two) and `src/world/vaultLayout.ts` (`VAULT_CRATE_PLACE`, one).
-13. Where a round of the basement begins and ends comes from Task 9 (the basement guard); see its notes in the handover.
+13. A round of the basement begins, and the one before ends, only in `SecurityGuardManager.beginRound(g, number)` (`reset` calls it with 0, `nextOfRound` with the next). A chase only interrupts a round. Call `crateForRound` there and put the crate into `points` or beside it in `BasementRound` (`src/world/basementRound.ts`); the stop itself goes into `stepRound`, which has where he stands, for how long (`look`) and which way (`yaw`). Draw from `basementRng`, never `rng`. The stop comes on top of the round's 90 s, so the 90 s test measures rounds without one.
+14. `guards.send` doesn't make a guard search, and returns false if he can't be sent. A crate blocks `canWalk`, so register it before the first walk is asked.
+15. The deed's own calls don't ask `playerHidden()`, as the deed can't go through the vent; with crates they must.
 
 ---
 
