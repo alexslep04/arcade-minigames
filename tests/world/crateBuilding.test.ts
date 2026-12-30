@@ -32,3 +32,38 @@ it.each([false, true])('a witness knocks, then looks in unless interrupted (esca
   expect(openLid).toHaveBeenCalledTimes(escape ? 0 : 1);
   expect(guards.isOpening(crate.id)).toBe(false);
 });
+
+it('a lost pursuit leads to a knock, and an alarm cancels the opening', async () => {
+  const c = HIDE_CRATES[0];
+  const { guards, guard } = await guardArcade(c.stand[0], { crates: () => HIDE_CRATES });
+  leaveOne(guards);
+  Object.assign(guard, { mode: 'pursuing', lastKnownPlayerPos: c.stand[0] });
+  guards.update(DT, HIDDEN, true);
+  expect(guards.isOpening(c.id)).toBe(true);
+  guards.alert(c.stand[1]);
+  expect(guards.isOpening(c.id)).toBe(false);
+});
+
+it('a held catch sends the guard after the player instead of starting a second shakedown', async () => {
+  const c = HIDE_CRATES[0];
+  const { guards, guard, caught } = await guardArcade(c.stand[0], { crates: () => HIDE_CRATES });
+  guards.holdCatches();
+  guards.foundInCrate(guard.id, c.stand[1]);
+  expect(caught).not.toHaveBeenCalled();
+  expect(guard.mode).toBe('pursuing');
+  guards.releaseCatches();
+  guards.foundInCrate(guard.id, c.stand[1]);
+  expect(caught).toHaveBeenCalledWith(guard.id);
+});
+
+it('the basement guard makes his chosen inspection on the actual round', async () => {
+  const openLid = vi.fn();
+  const { guards, step } = await guardArcade(HIDE_CRATES[0].stand[0], {
+    crates: () => HIDE_CRATES, openLid,
+  }, () => 0);
+  guards.reset(1);
+  const all = guards.getAgents() as unknown[];
+  all.splice(0, all.length - 1);
+  for (let i = 0; i < 120 / DT && !openLid.mock.calls.length; i++) step(HIDDEN, false);
+  expect(openLid).toHaveBeenCalledWith(HIDE_CRATES[0].id, guards.getAgents()[0].id);
+}, 20000);

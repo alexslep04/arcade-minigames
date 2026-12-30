@@ -1,4 +1,3 @@
-import { trolleyInDoor } from './world/rollingCrate';
 /**
  * V7 A3: the player's side of the goods lift and of the vent: what he can do, what he is told, and
  * where he is at every instant. The rules are in `world/goodsLift.ts` and `world/vent.ts`.
@@ -6,9 +5,11 @@ import { trolleyInDoor } from './world/rollingCrate';
 import { HoldToAct, escortBlockedToast } from './stealthFlow';
 import type { HeldItem } from './sim/types';
 import { flatDistance, floorOf, type FloorId, type Place, type XZ } from './world/floors';
+import { trolleyInDoor } from './world/rollingCrate';
 import { freePlace, type FreeFloor } from './world/freePlace';
 import {
   LIFT_NOISE_M,
+  sawHimGo,
   guardsWhoHear,
   guardsWhoSaw,
   inCar,
@@ -99,6 +100,16 @@ export class LiftRider {
 
   constructor(private readonly lift: GoodsLift, private readonly spec: LiftSpec, private readonly deps: LiftDeps) {}
 
+  private readonly trolleyWitnesses = new Set<string>();
+
+  /** Loading can outlast the two-second sighting window. Keep the witnesses until he leaves. */
+  watchTrolley(inside: boolean): void {
+    this.trolleyWitnesses.clear();
+    if (inside) for (const guard of this.deps.guards.near()) {
+      if (sawHimGo(guard)) this.trolleyWitnesses.add(guard.id);
+    }
+  }
+
   /** He is in the car, whatever it does. */
   aboard(): boolean {
     const at = this.deps.player.place();
@@ -164,6 +175,7 @@ export class LiftRider {
   /** The bell, a new shift or a restart: the lift as it began, and nobody left behind its shut doors. */
   reset(): void {
     const { lift, spec, deps } = this;
+    this.trolleyWitnesses.clear();
     lift.reset();
     this.hearers = null;
     this.loudness = 0;
@@ -201,7 +213,12 @@ export class LiftRider {
   /** The car leaves: who saw him go in it runs at once, and who only hears it a frame later. */
   private callGuards(aboard: boolean): void {
     const { lift, spec, deps: { guards } } = this;
-    const near = guards.near().map((guard) => (aboard ? guard : { ...guard, sinceSeen: null }));
+    const near = guards.near().map(guard => {
+      if (!aboard) return { ...guard, sinceSeen: null };
+      return lift.loading && this.trolleyWitnesses.has(guard.id)
+        ? { ...guard, after: true, sinceSeen: 0 } : guard;
+    });
+    if (aboard) this.trolleyWitnesses.clear();
     const to = lift.destination ?? lift.floor;
     const end = liftLanding(spec, to);
     guards.remembering(() => {

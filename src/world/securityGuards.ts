@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GUARD_SIGHT_M } from '../sim/config';
 import type { AssetRegistry } from './assets';
 import { isWestSide } from './basementLayout';
-import { CrateOpening, WEST_CRATES, crateForRound, cratesToSearch, guardToOpen, type HideCrate, type HideCrateId } from './hideCrates';
+import { CrateOpening, FOOTSTEP_RANGE_M, WEST_CRATES, crateForRound, cratesToSearch, guardToOpen, type HideCrate, type HideCrateId } from './hideCrates';
 import { BASEMENT_START, ROUND_LOOK_SECONDS, ROUND_STUCK_SECONDS, roundPoints, type BasementRound } from './basementRound';
 import { applyWalkPose, findRig, walkPhaseRate, type CharacterRig } from './characterRig';
 import {
@@ -199,8 +199,9 @@ interface Guard extends WaypointXZ {
   floor?: FloorId;
   /** The floor his patrol is on. */
   home: FloorId;
-  /** The basement's guard: the round he is on, kept through a chase. Null for the others. */
+  /** Current inspection and any crates left to check after it. */
   check?: { id: HideCrateId; rest: HideCrate[]; opening?: CrateOpening };
+  /** A detour at one point on the basement round. */
   roundCheck?: { at: number; crate: HideCrate };
   round: BasementRound | null;
   /** Investigating: he waits at this stair's head for the player to come up it, facing `yaw`. */
@@ -1822,9 +1823,10 @@ export class SecurityGuardManager {
 
   /** Walk to the accessible side, never to the solid centre of the box. */
   crateDistance(crate: XZ, from: XZ): number {
-    if (flatDistance(crate, from) > 10) return Infinity;
+    // A stand can be just over a metre nearer than the box centre at either end.
+    if (!floorsMeet(crate, from) || flatDistance(crate, from) > FOOTSTEP_RANGE_M + 2.5) return Infinity;
     if (crate === from) return 0;
-    const ends = (p: XZ) => 'stand' in p ? (p as HideCrate).stand : [p];
+    const ends = (p: XZ): readonly XZ[] => 'stand' in p && Array.isArray(p.stand) ? p.stand : [p];
     return Math.min(...ends(from).flatMap(a => ends(crate).map(b => this.pathDistance(a, b))));
   }
 
@@ -1844,7 +1846,9 @@ export class SecurityGuardManager {
 
   private checkNext(g: Guard, crates: HideCrate[]): boolean {
     while (crates.length) {
-      const crate = crates.shift()!;
+      const next = crates.shift()!;
+      const crate = this.doors?.crates?.().find(c => c.id === next.id);
+      if (!crate) continue;
       if (this.guards.some(other => other !== g && other.check?.id === crate.id)) continue;
       const at = [...crate.stand].sort((a, b) => flatDistance(g, a) - flatDistance(g, b))
         .find(p => this.canReach(g, p));
@@ -1881,8 +1885,16 @@ export class SecurityGuardManager {
   foundInCrate(id: string, player: XZ): void {
     const g = this.guards.find(guard => guard.id === id);
     if (!g) return;
-    if (this.catchesHeld()) this.investigate(g, player, null);
-    else this.catchPlayer(g);
+    if (!this.catchesHeld()) {
+      this.catchPlayer(g);
+      return;
+    }
+    this.resumePatrol(g);
+    g.mode = 'pursuing';
+    g.seenAt = this.clock;
+    g.lastKnownPlayerPos = placeOf(player);
+    g.told = null;
+    g.trail = [{ ...placeOf(player), t: this.clock }];
   }
 
   private catchPlayer(g: Guard): void {

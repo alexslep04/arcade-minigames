@@ -58,9 +58,11 @@ export const CLAW_MOTOR_GAIN = 0.005;
 /** Fade at each end of the hum, so it does not click. */
 const CLAW_MOTOR_RAMP_S = 0.025;
 
+/** The basement's own hum, quieter than a running claw. */
+export const BASEMENT_HUM_GAIN = 0.004;
+
 /** V7: the goods lift's motor, a hum lower than the claw's, at its loudest in the car. */
 const LIFT_MOTOR_HZ = 52;
-export const BASEMENT_HUM_GAIN = 0.004;
 export const LIFT_MOTOR_GAIN = 0.03;
 /** How long it takes to reach a new loudness, or silence. */
 const LIFT_MOTOR_GLIDE_S = 0.15;

@@ -23,7 +23,7 @@ export interface HideCrate {
   readonly floor: FloorId;
   /** The way its slit faces: 0 is +Z, a quarter turn is +X. */
   readonly yaw: number;
-  /** The two places to climb out at; they are on its floor. */
+  /** Places to climb out on its floor, in order of preference. */
   readonly stand: readonly XZ[];
 }
 

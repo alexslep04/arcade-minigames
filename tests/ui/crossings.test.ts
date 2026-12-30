@@ -683,3 +683,15 @@ describe('what is too big for the vent (V7 A3)', () => {
     expect(TOOL_IDS.filter((tool) => isTooBigForVent({ kind: 'tool', tool }))).toEqual(['mop']);
   });
 });
+
+it('a guard who saw him enter the trolley takes the stairs even after a long load', () => {
+  const t = riding();
+  const guard = { ...place(0, -4), id: 'witness', after: false, sinceSeen: 1 };
+  t.guards.push(guard);
+  t.rider.watchTrolley(true);
+  guard.sinceSeen = 6;
+  t.lift.loading = true;
+  expect(t.lift.freight()).toBe(true);
+  t.run(2);
+  expect(t.sent).toEqual([{ id: guard.id, to: liftLanding(SPEC, -1) }]);
+});

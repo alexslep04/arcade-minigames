@@ -3921,8 +3921,9 @@ export class ArcadeWorld {
   }
 
   showTrolley(box: HideCrate, riding: boolean): void {
-    if (this.trolley?.box === box) return;
     const { id, x, z, floor } = box;
+    const before = this.trolley?.box;
+    if (before && before.floor === floor && before.x === x && before.z === z) return;
     if (!this.trolley) {
       const model = new HideCrates3d(this.scene, [box]);
       model.addTruck(id);

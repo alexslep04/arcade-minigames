@@ -1,11 +1,14 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { Scene } from 'three';
 import { GoodsLift, inLiftDoorway } from '../../src/world/goodsLift';
 import { RollingCrate, trolleyInDoor } from '../../src/world/rollingCrate';
 import { LIFT, TROLLEY_PLACE } from '../../src/world/storageLayout';
 import { DT, workerArcade } from './workerArcade';
 
 it('the real workers take the crate through both rooms and back, clear of the walls and shutters', async () => {
-  const { workers, step, world } = await workerArcade();
+  const { workers, step, world, physics } = await workerArcade();
+  Object.assign(world, { scene: new Scene() });
+  Object.assign(physics, { movingBox: () => vi.fn() });
   const lift = new GoodsLift();
   const trolley = new RollingCrate(lift, () => 0);
   const visits: number[] = [];
@@ -15,9 +18,17 @@ it('the real workers take the crate through both rooms and back, clear of the wa
     const clear = !trolleyInDoor(trolley.crate) && !workers.getBodies().some(w => w.floor === lift.floor && inLiftDoorway(LIFT, w));
     const event = lift.step(DT, { powerOut: false, doorwayClear: clear });
     trolley.step(DT, event, workers, false, false, null);
+    world.showTrolley(trolley.crate, false);
     step();
     const { x, z, floor } = trolley.crate;
-    if (moving && !trolley.moving) visits.push(floor);
+    if (trolley.sealed) {
+      // The bell can eject him at either half of the trip, onto the landing outside the shaft.
+      expect(trolley.crate.stand.some(p => p.z < 23 && world.isOpenFloor(p))).toBe(true);
+    }
+    if (moving && !trolley.moving) {
+      visits.push(floor);
+      expect(world.getInteractableManager().canWalk({ x, z: z - 1, floor }, trolley.crate)).toBe(false);
+    }
     moving = trolley.moving;
     if (lift.loading) expect(lift.call(lift.floor === 0 ? -1 : 0)).toBe(false);
     if (!moving) continue;

@@ -1131,7 +1131,10 @@ async function bootstrap(): Promise<void> {
     guards: {
       bodies: () => guards?.getBodies(true) ?? [],
       isOpening: id => guards?.isOpening(id) ?? false,
-      watchCrate: (id, at) => guards?.watchCrate(id, at),
+      watchCrate: (id, at) => {
+        guards?.watchCrate(id, at);
+        if (id === TROLLEY_ID) crossings.rider.watchTrolley(true);
+      },
       sawHimLeave: id => guards?.sawHimLeave(id, world!.getPlayerPlace()),
     },
     escorted: () => escort !== null,
@@ -1142,7 +1145,13 @@ async function bootstrap(): Promise<void> {
     sound,
     looks: {
       openLid: id => world!.crateModel(id).openLid(id),
-      showInside: id => id ? world!.crateModel(id).showInside(id) : world!.clearCrateView(),
+      showInside: id => {
+        if (id) world!.crateModel(id).showInside(id);
+        else {
+          crossings.rider.watchTrolley(false);
+          world!.clearCrateView();
+        }
+      },
     },
   });
 

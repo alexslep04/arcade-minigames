@@ -1,5 +1,14 @@
 # Pay to Work: handover
 
+## V7 update, 30 December 2026
+
+The feature work and code review below are complete on `2026-12-29-pay-to-work-v7`. The remaining steps are the user's browser pass, a decision on prize-box pay and explicit approval before merging. The earlier work list below is historical. The V7 script and review notes live beside `progress.md` in the local V7 workspace.
+
+- Eight fixed crates and the guard checks are live. The ninth is on a truck. Workers set out early to reach it, aiming to roll out after 100 to 160 seconds downstairs and 40 seconds upstairs. Work, an inspection, the lift or a player in the way can delay them.
+- The truck passes between the Token Tap booths, through the east arch and into the South lounge. If interrupted, it returns to its bay before departure or finishes unloading after departure. A bell in a sealed car places the rider on the landing. Guards remember a witnessed boarding through loading.
+- The basement hum uses a 60 Hz sine at 0.004. The guidebook, tips, job board and prize cage text use the new locations. The prize-box job still takes two trips for $3.
+- Run the V7 script only as the user. Its A-G sections include the moved vault. Legacy V5C and V5D vault staging still assumes a single floor and the old monitor layout. The original scripts are preserved.
+
 Written for somebody who knows nothing about this project. Read this file first, then what it points to.
 
 ## What it is
@@ -19,7 +28,7 @@ A first-person browser game: you work in an arcade by day and may rob it. TypeSc
 - Several agents or tests at once are fine. The user wants to save tokens now, so prefer fewer.
 - Talk to the user in short, plain words, result first. Plans don't name AI models.
 
-## Where things stand
+## Earlier checkpoint
 Branch `2026-12-29-pay-to-work-v7`, pushed. `main` holds V6 and nothing of V7. The V7 branch also carries the quieter claw machine hum the user asked for.
 
 | Task | State |
@@ -34,7 +43,7 @@ Branch `2026-12-29-pay-to-work-v7`, pushed. `main` holds V6 and nothing of V7. T
 
 Everything done is on the V7 branch. The last code commit is 14c2525, joined unchanged: 4178 tests, types and build pass. Apart from the crates nothing is half finished, and no other branch holds work that is missing here. The branches `...-v7-task-N` are all merged.
 
-## What is left of V7, in order
+## Original V7 work list (completed except browser pass and merge approval)
 Requirements for each are in `docs/superpowers/plans/2026-12-29-pay-to-work-v7.md` under the task's number; the design `docs/superpowers/specs/2026-12-29-pay-to-work-v7-design.md` is the authority where they differ. The plan's "one Node command at a time" no longer applies.
 
 1. **Task 10, second half: hiding crates in the building.** All instructions: `v7-task-10-second-half.md` beside this file.

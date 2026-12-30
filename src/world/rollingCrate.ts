@@ -1,5 +1,5 @@
 import { distanceOnFloor, flatDistance, type FloorId, type XZ } from './floors';
-import { liftDoor, type GoodsLift, type LiftEvent } from './goodsLift';
+import { liftDoor, liftLandings, type GoodsLift, type LiftEvent } from './goodsLift';
 import type { HideCrate } from './hideCrates';
 import { LIFT, TROLLEY_PLACE } from './storageLayout';
 import type { WorkerSite } from './workerBrain';
@@ -47,6 +47,7 @@ export class RollingCrate {
   private worker: string | null = null;
   private target = 0;
   private wait = 0;
+  private retry = 0;
   private rolling = false;
   private destination: FloorId = 0;
   private position: HideCrate = this.boxAt(route[0]);
@@ -63,6 +64,7 @@ export class RollingCrate {
 
   reset(): void {
     this.position = this.boxAt(route[0]);
+    this.retry = 0;
     this.worker = null;
     this.wait = 100 + 60 * this.rng();
     this.rolling = false;
@@ -96,21 +98,25 @@ export class RollingCrate {
   step(dt: number, event: LiftEvent | null, porter: Porter, outage: boolean, opening: boolean, player: XZ | null): void {
     if (dt <= 0) return;
     const { lift } = this;
+    this.wait -= dt;
     if (!this.worker) {
-      this.wait -= dt;
-      if (this.wait > 0 || outage || opening) return;
+      // Send him ahead to allow for the long walk down from Maintenance.
+      const lead = this.crate.floor === -1 ? 50 : 35;
+      this.retry -= dt;
+      if (this.wait > lead || this.retry > 0 || outage || opening) return;
       this.worker = porter.fetchTrolley(this.handle());
-      this.wait = 2;
+      if (!this.worker) this.retry = 2;
       return;
     }
     const status = porter.trolleyStatus(this.worker);
     if (!this.rolling) {
       if (!status || outage || status === 'busy') return this.stop(porter);
-      if (opening || status !== 'ready' || lift.phase !== 'open' || lift.destination !== null) return;
+      if (this.wait > 10 || opening || status !== 'ready' || lift.phase !== 'open' || lift.destination !== null) return;
       if (lift.floor !== this.crate.floor) {
         lift.call(this.crate.floor);
         return;
       }
+      if (this.wait > 0) return;
       this.rolling = lift.loading = true;
       this.target = park(this.crate.floor) + (this.destination === 0 ? 1 : -1);
     }
@@ -120,7 +126,13 @@ export class RollingCrate {
       this.position = this.boxAt(route[this.target]);
       porter.pushTrolley(this.worker, this.handle());
     }
-    if (lift.loading && (lift.phase !== 'open' || lift.destination !== null)) return;
+    if (lift.loading && (lift.phase !== 'open' || lift.destination !== null)) {
+      // Only a forced exit (the bell or a restart) can use these while the car is sealed.
+      if (event === 'closing' || event === 'halfway') {
+        this.position = { ...this.crate, stand: liftLandings(LIFT, lift.floor) };
+      }
+      return;
+    }
     // Interrupted before departure: take it back to its bay. Once underway finish on the arrival side.
     if ((outage || status === 'busy') && this.destination !== this.crate.floor) {
       this.destination = this.crate.floor;
@@ -141,7 +153,6 @@ export class RollingCrate {
       lift.freight();
       return;
     }
-    if (floor === this.destination && this.target !== car(floor)) lift.loading = false;
     this.target += this.destination === 0 ? 1 : -1;
   }
 }

@@ -35,7 +35,7 @@ export function leaveOne(guards: SecurityGuardManager) {
 }
 
 /** One guard at `start`, the real doors and the follow areas. The others are far away. `more`: what else the guards ask of the game. */
-export async function guardArcade(start: XZ, more: Partial<GuardDoorControl> = {}) {
+export async function guardArcade(start: XZ, more: Partial<GuardDoorControl> = {}, basementRng?: () => number) {
   const mockDoc = createMock2dDocument();
   const { interactables, world, populated, staticBoxes, physics } = await buildArcade();
   rememberWalks(interactables);
@@ -55,7 +55,7 @@ export async function guardArcade(start: XZ, more: Partial<GuardDoorControl> = {
     open: id => { opened.push(id); world.openDoorForGuard(id); },
     inShutStall: point => world.isInShutStall(point),
     ...more,
-  }, () => .37);
+  }, () => .37, basementRng);
   guards.setSearchAreas(followAreas());
   parkOthers(guards);
   const guard = guards.getAgents()[0];

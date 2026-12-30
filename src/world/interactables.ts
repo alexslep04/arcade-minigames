@@ -850,6 +850,8 @@ export class InteractableManager {
 
   unregisterOccluder(object: THREE.Object3D): void {
     this.occluders.delete(object);
+    // The same mesh may come back at another position or on another floor.
+    this.staticBounds.delete(object);
   }
 
   update(
