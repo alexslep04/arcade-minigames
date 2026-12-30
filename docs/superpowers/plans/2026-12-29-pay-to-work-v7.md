@@ -12,6 +12,8 @@
 
 **Branch:** `2026-12-29-pay-to-work-v7`
 
+**Progress and what is left:** `docs/superpowers/handoff/HANDOVER.md`. Read it before going on with this plan; it says which tasks are done and overrides this file where they differ.
+
 ## Global Constraints
 
 - `src/sim/` stays pure and seeded: no `three`, rapier, DOM or `localStorage`, and no import from `src/world/` or `src/ui/`.
