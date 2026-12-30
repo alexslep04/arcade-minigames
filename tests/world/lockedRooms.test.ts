@@ -246,11 +246,10 @@ describe('keycard doors (V4E)', () => {
   it('outside, a valid keycard opens all five; a pass opens only its room; neither shows the locked prompt', () => {
     const state = shift();
     const doorways = DOORS.map((id) => doorSpec(id)!.doorway);
-    // The vault side's bounds take in the doorway of its stairs, so whoever stands in that one is inside. The others' don't.
-    const lobbyDoorway = doorSpec('vault_lobby_door')!.doorway;
-    expect(doorways.filter((p) => lockedRoomAt(p) !== null)).toEqual([lobbyDoorway]);
-    expect([...unlockedKeycardDoors(state, P, lobbyDoorway)]).toEqual(['vault_lobby_door']);
-    const outside = [...Object.values(WAIT), ...doorways.filter((p) => p !== lobbyDoorway), FAR];
+    // Nobody in a doorway before its shut leaf is inside. The vault side's bounds begin at the leaf of its stairs' door.
+    expect(doorways.filter((p) => lockedRoomAt(p) !== null)).toEqual([]);
+    expect([...unlockedKeycardDoors(state, P, { x: 29.31, z: -2 })]).toEqual(['vault_lobby_door']);
+    const outside = [...Object.values(WAIT), ...doorways, FAR];
     for (const p of outside) {
       expect([...unlockedKeycardDoors(state, P, p)]).toEqual([]);
       expect([...unlockedKeycardDoors(withKeys(state, [state.shift - 1, state.shift + 1]), P, p)]).toEqual([]);

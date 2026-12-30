@@ -449,12 +449,14 @@ describe('the vault and the hallway before it (V5C, downstairs since V7)', () =>
       expect(wait(VAULT_SPOT, 1)).toBe(false);
     });
 
-    it('a catch counts as one in the vault from the stairs\' doorway to the vault\'s back wall, with no gap', () => {
-      for (let x = 29.05; x < 36; x += 0.05) expect(isInVault({ x, z: -2 }), `${x}`).toBe(true);
+    it('a catch counts as one in the vault from the leaf of the stairs\' door to the vault\'s back wall, with no gap', () => {
+      for (let x = 29.301; x < 36; x += 0.05) expect(isInVault({ x, z: -2 }), `${x}`).toBe(true);
       for (let z = -2; z < 0.2; z += 0.05) for (const floor of [0, -1] as const) expect(isInVault({ x: 35.2, z, floor }), `${z}`).toBe(true);
       for (let x = 28.4; x < 36; x += 0.05) expect(isInVault({ x, z: 0.2, floor: x < 32.8 ? -1 : 0 }), `${x}`).toBe(true);
       for (let z = 0.2; z < 13.9; z += 0.05) expect(isInVault(down(29.8, z)), `${z}`).toBe(true);
       for (let x = 28.4; x < 35.5; x += 0.05) expect(isInVault(down(x, 6.5)), `${x}`).toBe(true);
+      // In the recess before the leaf he is still in the casino.
+      for (let x = 28.9; x < 29.299; x += 0.05) expect(isInVault({ x, z: -2 }), `${x}`).toBe(false);
       for (const p of [{ x: 28.9, z: -2 }, VAULT_LOBBY_FRONT, { x: 33, z: -12 }, { x: -22.9, z: -28.5 }, { x: 33, z: 6.5 }]) expect(isInVault(p)).toBe(false);
     });
   });

@@ -943,7 +943,6 @@ interface InteractiveDoorEntry {
   playerWasOut: boolean;
 }
 
-/** The player, a guard or a worker here keeps an open outer door from closing. */
 /** The arcade's carpet, its pattern as on one whole sheet, without the stairwells that go down through it. */
 function carpetGeometry(): THREE.BufferGeometry {
   const whole: FloorRect = { minX: -ROOM_WIDTH / 2, maxX: ROOM_WIDTH / 2, minZ: -ROOM_DEPTH / 2, maxZ: ROOM_DEPTH / 2 };
@@ -957,6 +956,7 @@ function carpetGeometry(): THREE.BufferGeometry {
   }));
 }
 
+/** The player, a guard or a worker here keeps an open outer door from closing. */
 function isInOuterDoorSwing(entry: InteractiveDoorEntry, point: XZ): boolean {
   const center = doorSpec(entry.id)?.doorway;
   return (!!center && distanceOnFloor(point, center) <= OUTER_DOOR_PLAYER_CLEAR_M) || isInDoorSweep(entry, point);
@@ -4199,9 +4199,10 @@ export class ArcadeWorld {
       if (!entry) continue;
       const near = (p: XZ) => distanceOnFloor(p, doorway) <= OUTER_DOOR_NPC_RADIUS_M;
       entry.npcNear = mayOpen('customer', access) && agents.some(near);
-      // A fire exit waits only for whoever is in its way, or a crowd in the hall would hold it open.
-      const holds = access === 'exit' ? isInDoorSweep : isInOuterDoorSwing;
-      entry.guardInSwing = staff.some(p => holds(entry, p));
+      // A fire exit waits for anybody in its leaf's way, customers too, and for nobody else, or a crowd in the hall would hold it open.
+      entry.guardInSwing = access === 'exit'
+        ? [...staff, ...agents].some((p) => isInDoorSweep(entry, p))
+        : staff.some((p) => isInOuterDoorSwing(entry, p));
       if (entry.guardOpened && !staff.some(near)) entry.guardOpened = false;
       const playerInSwing = access !== 'code' && access !== 'exit' && (!isKeycardDoorId(id) || playerDoors.has(id))
         ? isInOuterDoorSwing(entry, player)

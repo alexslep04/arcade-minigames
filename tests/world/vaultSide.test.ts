@@ -155,9 +155,14 @@ describe('the fire exit (V7)', () => {
     expect([opensFrom(spec, inside), opensFrom(spec, outside), opensFrom(spec, HALL)]).toEqual([true, false, false]);
     expect([isGuardOpenableDoor(EXIT, inside), isGuardOpenableDoor(EXIT, outside)]).toEqual([true, false]);
     const rig = exitRig(arcade);
-    rig.push(outside);
-    expect(arcade.world.isDoorOpen(EXIT)).toBe(false);
-    expect(rig.toast.mock.calls.map(([text]) => text)).toEqual([FIRE_EXIT_NO_HANDLE_PROMPT]);
+    // Nor from the doorway's recess, right before the shut leaf.
+    for (const x of [outside.x, 12.6, 12.79, 12.83, 13, 13.13]) {
+      expect([opensFrom(spec, { x, z: 13 }), isGuardOpenableDoor(EXIT, { x, z: 13 })], `${x}`).toEqual([false, false]);
+      rig.toast.mockClear();
+      rig.push({ x, z: 13 });
+      expect(arcade.world.isDoorOpen(EXIT), `${x}`).toBe(false);
+      expect(rig.toast.mock.calls.map(([text]) => text), `${x}`).toEqual([FIRE_EXIT_NO_HANDLE_PROMPT]);
+    }
     expect(rig.sound.playAlarm).not.toHaveBeenCalled();
     expect(isAlarmActive(rig.state.players[P])).toBe(false);
     // Nor for a guard who is called to the passage behind it: he goes round by the East stairs.
@@ -218,13 +223,14 @@ describe('the heist downstairs (V7)', () => {
     const spots = [middle(VAULT_ROOM_BOUNDS), below(31.4, 6.5), middle(VAULT_HALLWAY), middle(VAULT_PASSAGE), CORNER,
       ...[EAST_STAIRS, FIRE_STAIRS].flatMap((stair) => [...stair.via, stair.bottom, middle(stair.well!.foot), { ...middle(stair.well!.head), floor: 0 as const },
         ...stair.via.map((p) => ({ ...p, floor: -1 as const }))]),
-      doorSpec('vault_lobby_door')!.doorway, doorSpec(EXIT)!.doorway];
+      // In both doorways too, from the shut leaf on.
+      { x: 29.31, z: -2 }, { x: 13.15, z: 13 }];
     for (const spot of spots) {
       expect(isInVault(spot), `${spot.x}, ${spot.z}, ${floorOf(spot)}`).toBe(true);
       expect(heistCatchLine(heist, isInVault(spot))).toBe('The vault is sealed until next shift.');
     }
     // Not out in the casino or the hall, nor straight over the hallway and the vault, nor on the West side.
-    for (const spot of [CASINO, HALL, { x: 27.6, z: -2 }, { x: 11.9, z: 13 }, { x: 28.5, z: 6.5 }, { x: 33, z: 6.5 }, { x: 22, z: 12.5 }, below(-1.5, 12)]) {
+    for (const spot of [CASINO, HALL, { x: 27.6, z: -2 }, { x: 11.9, z: 13 }, { x: 28.95, z: -2 }, { x: 29.17, z: -2 }, { x: 12.79, z: 13 }, { x: 13, z: 13 }, { x: 28.5, z: 6.5 }, { x: 33, z: 6.5 }, { x: 22, z: 12.5 }, below(-1.5, 12)]) {
       expect(isInVault(spot), `${spot.x}, ${spot.z}`).toBe(false);
     }
   });

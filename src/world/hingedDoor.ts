@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { InteractableManager, OuterDoorId } from './interactables';
-import { FLOOR_Y, type FloorId } from './floors';
+import { DOOR_LEAF_M as LEAF_T, FLOOR_Y, type FloorId } from './floors';
 import type { PhysicsWorld } from './physics';
 
-const LEAF_T = 0.06;
 /** Gap between the leaf and its frame, on every side. */
 const LEAF_GAP = 0.005;
 /** Kept clear around the leaf's sweep before it may close: a body's radius. */
 const SWEEP_MARGIN_M = 0.35;
+/**
+ * And before the shut leaf's other face, in the recess of the doorway: a body's radius and the 0.05 m the
+ * physics keeps the player off a wall. With less the leaf's collider would come back in his body.
+ */
+export const RECESS_MARGIN_M = 0.4;
 
 /** A doorway in a wall facing +Z, its room on the -Z side. */
 export interface NorthWallDoorSpec {
@@ -160,7 +164,7 @@ export function buildHingedDoor(
       const { x, z } = wall === 'east' ? { x: point.z, z: -point.x } : { x: sign * point.x, z: sign * point.z };
       const along = (x - hingeX) * dir;
       const inward = roomZ - z;
-      return along >= -SWEEP_MARGIN_M && inward >= -SWEEP_MARGIN_M &&
+      return along >= -SWEEP_MARGIN_M && inward >= -(LEAF_T + RECESS_MARGIN_M) &&
         Math.hypot(along, inward) <= width + SWEEP_MARGIN_M;
     },
   };

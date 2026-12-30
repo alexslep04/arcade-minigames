@@ -75,6 +75,18 @@ export interface StairDoor {
   followM?: number;
 }
 
+/** How far a door's frame stands out of its wall on either face, and how thick its leaf is. */
+export const DOOR_FRAME_OUT_M = 0.02;
+export const DOOR_LEAF_M = 0.06;
+
+/** The shut leaf's face towards the floor, across the wall: it hangs flush with the frame on the stairs' side, so before it there is a recess. */
+export const leafFace = ({ outside, inside }: StairDoor): number => inside + Math.sign(inside - outside) * (DOOR_FRAME_OUT_M - DOOR_LEAF_M);
+
+/** Whether the point is on the stairs' side of the door's shut leaf, on whichever floor and however far from it. */
+export function isBehindLeaf({ x, z }: XZ, door: StairDoor): boolean {
+  return ((door.wall === 'east' ? x : z) - leafFace(door)) * Math.sign(door.inside - door.outside) >= 0;
+}
+
 /**
  * South stairs: through the South lounge's wall, down to the South, round on a landing, and back
  * North to the basement. The first step is far enough behind the door for its leaf.
@@ -250,18 +262,12 @@ function throughStairDoor(p: XZ, heading: XZ, { wall, floor, min, max, outside, 
   return Math.abs(aside + (depth / on) * sideways) <= DOOR_AIM_M ? 1 : 0;
 }
 
-/** Between the two faces of the wall, whatever the height of the door. */
-function inDoorway({ x, z }: XZ, { wall, min, max, outside, inside }: StairDoor): boolean {
-  const [along, across] = wall === 'east' ? [z, x] : [x, z];
-  return along >= min && along <= max && across >= Math.min(outside, inside) && across <= Math.max(outside, inside);
-}
-
 /** Which way somebody at one of the stair's doors is going by it: down (1), up (-1) or neither (0). */
 function wayByDoors(p: XZ, heading: XZ, { well }: StairSpec): number {
   for (const door of well?.doors ?? []) {
     const inwards = throughStairDoor(p, heading, door);
-    // Nobody before a fire exit gets in by it.
-    if (door.exitOnly && inwards > 0 && !inDoorway(p, door)) continue;
+    // Nobody before a fire exit's leaf gets in by it.
+    if (door.exitOnly && inwards > 0 && !isBehindLeaf(p, door)) continue;
     if (inwards) return floorOf(door) === 0 ? inwards : -inwards;
   }
   return 0;

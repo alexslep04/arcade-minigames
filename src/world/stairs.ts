@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BASEMENT_CEILING_M, BASEMENT_CEILING_Y } from './basementLayout';
 import { BoxBatch, unseenBox } from './boxBatch';
 import { floorGroup, stairsGroup } from './floorView';
-import { FLOOR_Y, cutOut, type Flight, type FloorRect, type StairDoor, type StairSpec } from './floors';
+import { DOOR_FRAME_OUT_M, FLOOR_Y, cutOut, type Flight, type FloorRect, type StairDoor, type StairSpec } from './floors';
 import { buildHingedDoor, type HingedDoor, type HingedDoorSpec } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { declareStairLights, type LightSpec } from './lighting';
@@ -22,7 +22,6 @@ const STEP_T = 0.4;
  */
 const HIDDEN_BELOW_M = 0.3;
 const RAIL = { height: 0.95, radius: 0.025, offWall: 0.07 } as const;
-const FRAME_OUT_M = 0.02;
 const LAMP = { color: 0xffc98a, intensity: 9, distance: 9, below: 0.3 } as const;
 
 export interface BuiltStairs { doors: HingedDoor[] }
@@ -161,9 +160,9 @@ export function buildFramedDoor(
   if (!isOuterDoorId(id)) throw new Error(`No such door: ${id}`);
   const ground = FLOOR_Y[floor];
   const intoStairs = Math.sign(inside - outside);
-  const roomSide = inside + intoStairs * FRAME_OUT_M;
-  const across = (outside - intoStairs * FRAME_OUT_M + roomSide) / 2;
-  const depth = Math.abs(inside - outside) + 2 * FRAME_OUT_M;
+  const roomSide = inside + intoStairs * DOOR_FRAME_OUT_M;
+  const across = (outside - intoStairs * DOOR_FRAME_OUT_M + roomSide) / 2;
+  const depth = Math.abs(inside - outside) + 2 * DOOR_FRAME_OUT_M;
   const material = new THREE.MeshStandardMaterial({ color: DOOR_LOOK.frame, roughness: 0.5, metalness: 0.4 });
   const piece = (from: number, to: number, bottom: number, high: number) => {
     const along = (from + to) / 2;
@@ -178,7 +177,7 @@ export function buildFramedDoor(
 
   const board = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), new THREE.MeshBasicMaterial({ map: createSignTexture(sign) }));
   board.name = `${id}_sign`;
-  const face = outside - intoStairs * (FRAME_OUT_M + 0.01);
+  const face = outside - intoStairs * (DOOR_FRAME_OUT_M + 0.01);
   board.position.set(wall === 'east' ? face : (min + max) / 2, ground + height + 0.3, wall === 'east' ? (min + max) / 2 : face);
   board.rotation.y = { north: 0, south: Math.PI, east: -Math.PI / 2 }[wall];
   root.add(board);

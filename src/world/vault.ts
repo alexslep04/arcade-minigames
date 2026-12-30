@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BASEMENT_CEILING_M } from './basementLayout';
 import { floorGroup } from './floorView';
 import { FLOOR_Y } from './floors';
-import type { HingedDoor } from './hingedDoor';
+import { RECESS_MARGIN_M, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { hangPanelClearOf, keepLit } from './lighting';
 import { box } from './northAnnex';
@@ -253,6 +253,6 @@ function buildVaultDoor(root: THREE.Object3D, physics: Physics, interactables: I
     openAngle: -Math.PI,
     inSweep: (point) => (point.x > backX
       ? Math.hypot(point.x - backX, point.z - hingeZ) <= width + DOOR_CLEAR_M
-      : point.x >= frontX - DOOR_CLEAR_M && point.z >= minZ - DOOR_CLEAR_M && point.z <= hingeZ + DOOR_CLEAR_M),
+      : point.x >= frontX - RECESS_MARGIN_M && point.z >= minZ - DOOR_CLEAR_M && point.z <= hingeZ + DOOR_CLEAR_M),
   };
 }

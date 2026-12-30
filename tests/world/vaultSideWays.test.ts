@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DeedAlert, FIRE_EXIT_ALARM_TOAST, VAULT_NOISE_RANGE_M, pushFireExit } from '../../src/heistFlow';
+import { DeedAlert, FIRE_EXIT_ALARM_TOAST, VAULT_NOISE_RANGE_M, behindFireExit, pushFireExit } from '../../src/heistFlow';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { carriesDeed, isVaultCode } from '../../src/sim/heist';
 import type { Action, GameState } from '../../src/sim/types';
 import { ESCORT_TIME_LIMIT_S } from '../../src/stealthFlow';
 import { CROWD_BODY_RADIUS_M } from '../../src/world/crowd';
-import { areaAt, doorSpec, mayOpen } from '../../src/world/doorRegistry';
+import { DOOR_SPECS, areaAt, doorSpec, mayOpen } from '../../src/world/doorRegistry';
 import {
   EAST_STAIRS,
   EYE_HEIGHT_M,
@@ -27,8 +27,9 @@ import {
   type XZ,
 } from '../../src/world/floors';
 import { KEYCARD_DOOR_LOCKED_PROMPT, type DoorInteractableId } from '../../src/world/interactables';
-import { unlockedKeycardDoors } from '../../src/world/lockedRooms';
+import { isInVault, unlockedKeycardDoors } from '../../src/world/lockedRooms';
 import { planRoute } from '../../src/world/navPlan';
+import { PLAYER_RADIUS_M } from '../../src/world/physics';
 import { createCustomerNavigationGraph, createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
 import { SECURITY_CAMERAS, cameraSeesPoint } from '../../src/world/securityCameras';
 import {
@@ -248,11 +249,13 @@ describe('the fire exit at work (V7)', () => {
 
   it('sounds its alarm once for each opening, shuts by itself 4 s after, and works again', async () => {
     const arcade = await start(below(29.8, 3));
+    const { world, physics } = arcade;
     const rig = bar(arcade);
+    const alarms = () => [rig.playAlarm.mock.calls.length, rig.raised.mock.calls.length,
+      rig.toast.mock.calls.filter(([text]) => text === FIRE_EXIT_ALARM_TOAST).length];
     for (const opening of [1, 2]) {
       rig.push(inside);
       expect(arcade.world.isDoorOpen(EXIT)).toBe(true);
-      // Pulled to again, or pushed with it open: no second alarm.
       expect([rig.playAlarm.mock.calls.length, rig.raised.mock.calls.length]).toEqual([opening, opening]);
       expect(rig.toast.mock.calls.filter(([text]) => text === FIRE_EXIT_ALARM_TOAST)).toHaveLength(opening);
       const seconds = shuts(arcade);
@@ -261,6 +264,15 @@ describe('the fire exit at work (V7)', () => {
       // Its leaf takes a moment to swing home.
       for (let i = 0; i < 32; i++) arcade.step(HIDDEN, false);
     }
+    // Pushed with it open: no second alarm, whether he stands in its leaf's way and holds it or it goes to.
+    rig.push(inside);
+    expect(alarms()).toEqual([3, 3, 3]);
+    physics.getPlayerPosition.mockReturnValue(new THREE.Vector3(inside.x, 0, inside.z));
+    rig.push(inside);
+    expect([world.isDoorOpen(EXIT), ...alarms()]).toEqual([true, 3, 3, 3]);
+    physics.getPlayerPosition.mockReturnValue(new THREE.Vector3(0, 0, 0));
+    rig.push(inside);
+    expect([world.isDoorOpen(EXIT), ...alarms()]).toEqual([false, 3, 3, 3]);
   }, LONG);
 
   it('stays open for whoever stands in its doorway, player or guard, and a new shift finds it shut', async () => {
@@ -276,6 +288,141 @@ describe('the fire exit at work (V7)', () => {
       expect(world.isDoorOpen(EXIT)).toBe(false);
       expect(arcade.interactables.blockingDoors(inside, FIRE_STAIRS.top)).toEqual([EXIT]);
     }
+    // A customer whose body reaches the leaf too, but not one who walks by.
+    for (const [x, open] of [[12.76, true], [12.4, false]] as const) {
+      world.closeStaffDoors();
+      bar(arcade).push(inside);
+      for (let t = 0; t < 6; t += 0.25) world.updateOuterDoorTraffic([{ x, z: 13 }], away, [], 0.25);
+      expect(world.isDoorOpen(EXIT), `${x}`).toBe(open);
+    }
+  }, LONG);
+
+  /** The recess in the hall's wall before the shut leaf: his feet can be anywhere up to a body before it. */
+  const RECESS = Array.from({ length: 21 }, (_, i) => Number((12.7 + i / 100).toFixed(2)));
+
+  it('the doorway before the shut leaf is the hall: no bar to push from there, and a catch there is none of the vault\'s', async () => {
+    const arcade = await start({ x: 0, z: 0 });
+    const rig = bar(arcade);
+    for (const z of [12.65, 13, 13.35]) {
+      for (let x = 12.5; x < 13.139; x += 0.01) {
+        const at = { x, z };
+        const label = `${x.toFixed(2)}, ${z}`;
+        rig.push(at);
+        expect(arcade.world.isDoorOpen(EXIT), label).toBe(false);
+        expect([behindFireExit(at), isGuardOpenableDoor(EXIT, at), areaAt(at), isInVault(at)], label).toEqual([false, false, null, false]);
+      }
+      expect(behindFireExit({ x: 13.55, z })).toBe(true);
+      // The same before the leaf of the keycard's door, where a camera or a guard would call it trespassing.
+      for (let x = 28.8; x < 29.299; x += 0.01) {
+        expect([areaAt({ x, z: z - 15 }), unlockedKeycardDoors(shift(), P, { x, z: z - 15 }).size], `${x.toFixed(2)}`).toEqual([null, 0]);
+      }
+      expect(isInVault({ x: 29.71, z: z - 15 })).toBe(true);
+    }
+    expect(rig.playAlarm).not.toHaveBeenCalled();
+    expect(rig.raised).not.toHaveBeenCalled();
+  }, LONG);
+
+  it.each([10, 30, 60, 144, 240])('never shuts on somebody in its doorway, and nobody gets through it shut, at %i Hz', async (hz) => {
+    const arcade = await start({ x: 0, z: 0 });
+    const { world, physics, staticBoxes } = arcade;
+    const doors = (world as unknown as { doors: Map<string, { collider: { id: number } }> }).doors;
+    const body = await walker({ staticBoxes, doors } as never);
+    body.setDoorCollider(doors.get(EXIT)!, true);
+    physics.setColliderEnabled.mockImplementation((collider, enabled) => body.setDoorCollider({ collider }, enabled));
+    const rig = bar(arcade);
+    const dt = 1 / hz;
+    const feet = () => body.physics.getPlayerPosition();
+    let shutOnHim = 0;
+    /** `early`: he is there this long before it would shut; until then nobody is. */
+    for (const x of RECESS) for (const early of [1.5 * dt, 0.3, 4]) for (const pushing of [false, true]) {
+      const label = `${x}, ${early.toFixed(3)} s early, ${pushing ? 'pushing' : 'standing'}`;
+      world.closeStaffDoors();
+      body.put({ x: 9, z: 13 });
+      rig.push(inside);
+      const alarms = rig.playAlarm.mock.calls.length;
+      for (let t = dt; t < 4 - early; t += dt) world.updateOuterDoorTraffic([], { x: 9, z: 13 }, [], dt);
+      expect(world.isDoorOpen(EXIT), label).toBe(true);
+      body.put({ x, z: 13 });
+      for (let t = 0, through = false; t < early + 1 && !through; t += dt) {
+        const was = feet();
+        world.updateOuterDoorTraffic([], { x: was.x, z: was.z }, [], dt);
+        body.physics.stepAgents(); // as main.ts, with everybody's bodies, before he moves
+        const now = pushing || t > early + 0.5 ? body.step({ x: 16, z: 13 }, dt) : was;
+        if (world.isDoorOpen(EXIT)) {
+          through = now.x > 13.6;
+          continue;
+        }
+        shutOnHim++;
+        // His body never in the leaf, whichever way he goes.
+        expect(now.x, label).toBeLessThan(13.14 - 0.35 + 1e-3);
+      }
+      if (!world.isDoorOpen(EXIT)) {
+        const at = { x: feet().x, z: feet().z };
+        rig.push(at);
+        expect(world.isDoorOpen(EXIT), label).toBe(false);
+        expect(rig.playAlarm.mock.calls.length, label).toBe(alarms);
+      }
+    }
+    // Clear of it, it does shut before him.
+    expect(shutOnHim).toBeGreaterThan(0);
+    body.physics.dispose();
+  }, LONG);
+
+  it('the hall\'s guard comes straight to whoever stands in its doorway, not round by the casino', async () => {
+    // The last ones hold it open.
+    for (const x of [12.74, 12.79, 12.85, 13, 13.1]) {
+      const { guards, guard, step, caught, world } = await start({ x: 5, z: 10 });
+      const at = { x, z: 13 };
+      if (x > 12.79) world.toggleDoor(EXIT);
+      guards.raiseAlarm(at);
+      const on = new Set<string>();
+      let t = 0;
+      for (; t < 10 && !caught.mock.calls.length; t += DT) {
+        step(eyeOf(at), true, [at]);
+        on.add(stairAt(guard)?.id ?? areaAt(guard)?.id ?? 'hall');
+      }
+      expect(t, `${x}`).toBeLessThan(5);
+      expect([...on], `${x}`).toEqual(['hall']);
+    }
+    // Reported there, and out of sight.
+    for (const x of [12.79, 12.85]) {
+      const { guards, guard, step } = await start({ x: 5, z: 10 });
+      guards.raiseAlarm({ x, z: 13 });
+      let nearest = Infinity;
+      for (let t = 0; t < 8; t += DT) {
+        step(HIDDEN, true);
+        expect(stairAt(guard), `${x}`).toBeNull();
+        expect(guard.x, `${x}`).toBeLessThan(17);
+        nearest = Math.min(nearest, distanceOnFloor(guard, { x, z: 13 }));
+      }
+      expect(nearest, `${x}`).toBeLessThan(1.6);
+    }
+  }, LONG);
+
+  it('no door with a leaf of its own shuts on a player in its doorway, key or no key', async () => {
+    const { world, staticBoxes } = await start({ x: 0, z: 0 });
+    const doors = (world as unknown as { doors: Map<string, { collider: { id: number }; inSweep?: unknown }> }).doors;
+    let tried = 0;
+    for (const { id, doorway, access } of DOOR_SPECS) {
+      const door = doors.get(id)!;
+      if (!door.inSweep) continue;
+      const leaf = staticBoxes[door.collider.id - 1];
+      const along = leaf.hx > leaf.hz ? 'x' : 'z';
+      const across = along === 'x' ? 'z' : 'x';
+      const [half, thick] = along === 'x' ? [leaf.hx, leaf.hz] : [leaf.hz, leaf.hx];
+      for (const side of [-1, 1]) for (const aside of [-1, 0, 1]) for (let off = 0; off < PLAYER_RADIUS_M + 0.045; off += 0.01) {
+        const at: Place = { x: 0, z: 0, floor: floorOf(doorway) };
+        at[along] = leaf[along] + aside * (half - PLAYER_RADIUS_M);
+        at[across] = leaf[across] + side * (thick + off);
+        world.closeStaffDoors();
+        if (!world.isDoorOpen(id)) world.toggleDoor(id);
+        for (let i = 0; i < 10; i++) world.updateOuterDoorTraffic([], { x: 500, z: 500 }, [], 0.3);
+        for (let i = 0; i < 10; i++) world.updateOuterDoorTraffic([], at, [], 1);
+        if (access !== 'public' && access !== 'staff') expect(world.isDoorOpen(id), `${id}: ${off.toFixed(2)} m from it, side ${side}, ${aside}`).toBe(true);
+        tried++;
+      }
+    }
+    expect(tried).toBeGreaterThan(1000);
   }, LONG);
 });
 

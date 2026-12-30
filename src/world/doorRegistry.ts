@@ -15,7 +15,7 @@ import {
 import type { Chokepoint, XZ } from './crowd';
 import { EMPLOYEE_RESTROOM_BOUNDS, employeeStallPoint } from './employeeRestroom';
 import { EMPLOYEE_RESTROOM_DOOR, EMPLOYEE_ROOM_BOUNDS } from './employeeRoom';
-import { EAST_STAIRS, FIRE_STAIRS, SOUTH_STAIRS, STAIRS, WEST_STAIRS, distanceOnFloor, floorOf, inRect, placeOf, stairAt, type FloorRect, type Place, type StairDoor, type StairSpec } from './floors';
+import { EAST_STAIRS, FIRE_STAIRS, SOUTH_STAIRS, STAIRS, WEST_STAIRS, distanceOnFloor, floorOf, inRect, isBehindLeaf, leafFace, placeOf, stairAt, type FloorRect, type Place, type StairDoor, type StairSpec } from './floors';
 import type { DoorInteractableId } from './interactables';
 import { MAINTENANCE_DOOR_ID, MAINTENANCE_ROOM_BOUNDS } from './maintenanceCloset';
 import { NORTH_WALL_BACK_Z, WALL_T, type NorthAnnexBounds } from './northAnnex';
@@ -62,7 +62,7 @@ import {
 
 /**
  * `code`: the vault's. Guards open it; for the player its keypad does. `exit`: a fire exit, for the
- * player and guards from inside its area alone (`opensFrom`).
+ * player and guards from behind its leaf alone (`opensFrom`).
  */
 export type DoorAccess = 'public' | 'staff' | 'keycard' | 'stall' | 'code' | 'exit';
 export type DoorUser = 'customer' | 'worker' | 'guard';
@@ -158,9 +158,10 @@ const stairDoorway = ({ wall, min, max, outside, inside, floor }: StairDoor): Pl
   const [along, across] = [(min + max) / 2, (outside + inside) / 2];
   return placeOf(wall === 'east' ? { x: across, z: along, floor } : { x: along, z: across, floor });
 };
-/** The floor in the doorway of a stair's door, in the thickness of its wall. */
-const doorwayBounds = ({ wall, min, max, outside, inside, floor = 0 }: StairDoor): Rect => {
-  const [near, far] = [Math.min(outside, inside), Math.max(outside, inside)];
+/** The floor in the doorway of a stair's door, from its shut leaf on: the recess before that belongs to the room outside. */
+const doorwayBounds = (door: StairDoor): Rect => {
+  const { wall, min, max, inside, floor = 0 } = door;
+  const [near, far] = [leafFace(door), inside].sort((a, b) => a - b);
   return wall === 'east' ? { minX: near, maxX: far, minZ: min, maxZ: max, floor } : { minX: min, maxX: max, minZ: near, maxZ: far, floor };
 };
 /** All of a stairwell between its doors, on both floors: a stair changes floors halfway. */
@@ -348,7 +349,11 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     id: 'vault_lobby', kind: 'locked_room',
     bounds: [
       VAULT_HALLWAY, VAULT_PASSAGE, VAULT_DOORWAY_BOUNDS,
-      ...[EAST_STAIRS, FIRE_STAIRS].flatMap((stair) => [...stairwellBounds(stair), ...stair.well.doors.map(doorwayBounds)]),
+      ...[EAST_STAIRS, FIRE_STAIRS].flatMap((stair) => [
+        // The fire stairs' well starts inside the hall's wall, a little before the leaf.
+        ...stairwellBounds(stair).map((r) => ({ ...r, minX: Math.max(r.minX, leafFace(stair.well.doors[0])) })),
+        ...stair.well.doors.map(doorwayBounds),
+      ]),
     ],
     customers: false, workers: false, guardFollow: true,
     searchPoints: VAULT_LOBBY_SEARCH_POINTS, searchFromSighting: true,
@@ -408,9 +413,11 @@ export function areaDoorways({ id }: Pick<AreaSpec, 'id'>): XZ[] {
   return DOOR_SPECS.filter((door) => door.area === id && door.access !== 'exit').map((door) => door.doorway);
 }
 
-/** Whether a shut door has anything to open it by on the side where `from` is: a fire exit only in its own area. */
-export function opensFrom({ access, area }: Pick<DoorSpec, 'access' | 'area'>, from: XZ): boolean {
-  return access !== 'exit' || areaAt(from)?.id === area;
+/** Whether a shut door has anything to open it by where `from` is: a fire exit only behind its leaf, and not in its doorway's recess. */
+export function opensFrom({ id, access, area }: Pick<DoorSpec, 'id' | 'access' | 'area'>, from: XZ): boolean {
+  if (access !== 'exit') return true;
+  const door = STAIRS.flatMap(({ well }) => well?.doors ?? []).find((each) => each.id === id);
+  return door !== undefined && isBehindLeaf(from, door) && areaAt(from)?.id === area;
 }
 
 /** The area containing the point, or null out on the floor. */
