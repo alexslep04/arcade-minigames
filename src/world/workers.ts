@@ -13,9 +13,9 @@ import { COUCH_POSE, SHUFFLE_SPEED_MPS, witnesses, type WaypointXZ } from './npc
 import { ReportMarkers } from './reportMarker';
 import type { GuardDoorControl } from './securityGuards';
 import {
-  WORKER_WALK_SPEED_MPS,
   WorkerBrain,
   workerBody,
+  walkSpeed,
   workerCount,
   type PriorityRepair,
   type WorkerAgent,
@@ -396,7 +396,7 @@ export class WorkerManager {
       if (rig.rightArm) rig.rightArm.rotation.x = arm;
     } else {
       // A shuffle of the crowd's is no stride, and getting up from the bench is no sprint.
-      const speed = walked || covered >= SHUFFLE_SPEED_MPS ? Math.min(covered, WORKER_WALK_SPEED_MPS) : 0;
+      const speed = walked || covered >= SHUFFLE_SPEED_MPS ? Math.min(covered, walkSpeed(w)) : 0;
       figure.phase += dt * walkPhaseRate(speed);
       applyWalkPose(rig, figure.phase, speed, figure.x, figure.z, ground);
     }

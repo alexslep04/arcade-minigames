@@ -4,7 +4,7 @@ import { CAMERA_REPAIR_ID, ELECTRICAL_SEARCH_SPOT, POWER_REPAIR_ID, cameraRepair
 import { PLAYER_CLEARANCE_M, PLAYER_WAIT_GIVE_UP_S, displaced } from '../../src/world/crowd';
 import { DOOR_SPECS, areaSpec, followAreas } from '../../src/world/doorRegistry';
 import { AssetRegistry } from '../../src/world/assets';
-import { SOUTH_STAIRS, WEST_STAIRS, floorOf, groundY, placeOf, placeOfFeet, type XZ } from '../../src/world/floors';
+import { SOUTH_STAIRS, WEST_STAIRS, floorOf, groundY, placeOf, placeOfFeet, shifted, type XZ } from '../../src/world/floors';
 import { People } from '../../src/world/people';
 import { PLAYER_RADIUS_M, type PhysicsWorld } from '../../src/world/physics';
 import { createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
@@ -82,7 +82,7 @@ async function electrical({ shift = 1, guard: withGuard = false } = {}) {
     }
     return seconds - start;
   };
-  const cut = { power: () => workers.requestPriorityRepair(powerRepair(() => done.push('power'))),
+  const cut = { power: () => workers.requestPriorityRepair(powerRepair(() => done.push('power'), () => guards?.isHolding() ?? false)),
     cameras: () => workers.requestPriorityRepair(cameraRepair(() => done.push('cameras'))) };
   const repairer = (id: string) =>
     workers.getAgents().find(({ priority }) => priority?.id === id) as Readonly<WorkerAgent> | undefined;
@@ -93,7 +93,7 @@ describe('the player in the way of a priority repair (V4F)', () => {
   it('from his seat a worker walks to each panel and works 30 s there, facing it', async () => {
     const t = await electrical();
     t.cut.power();
-    const walk = t.until(() => t.repairer(POWER_REPAIR_ID)?.mode === 'working', 100);
+    const walk = t.until(() => t.repairer(POWER_REPAIR_ID)?.mode === 'working', 62);
     expect(walk).toBeGreaterThan(10);
     expect(t.repairer(POWER_REPAIR_ID)).toMatchObject({ ...ELECTRICAL_MAIN_PANEL.stand, prop: 'toolkit' });
     expect(t.until(() => t.done.length === 1, 40)).toBeCloseTo(WORK_S, 1);
@@ -264,28 +264,35 @@ describe('a player held in the dark, his guard by him (V4F)', () => {
   const { stand } = ELECTRICAL_MAIN_PANEL;
   spots.push(['the stand', stand], ['beside the stand', below(stand.x + 0.5, stand.z)], ['the corridor', { x: -21.5, z: -25 }],
     ['the foot of the South stairs', SOUTH_STAIRS.bottom], ['the foot of the West stairs', WEST_STAIRS.bottom]);
+  // Where one body fills the way, and the other stairs are the only way round: in their doorways, on both sides of them, and on the landings.
+  for (const [name, { top, via, well: { head, doors: [door] } }] of [['South', SOUTH_STAIRS], ['West', WEST_STAIRS]] as const) {
+    const x = (door.min + door.max) / 2;
+    const [outside, inside] = [Math.sign(top.z - door.outside), Math.sign(door.inside - door.outside)];
+    spots.push([`before the door of the ${name} stairs`, { x, z: door.outside + outside * 0.5 }], [`farther before it, ${name}`, { x, z: door.outside + outside * 1.9 }],
+      [`in the doorway of the ${name} stairs`, { x, z: (door.outside + door.inside) / 2 }], [`behind it, ${name}`, { x, z: door.inside + inside * 0.6 }],
+      [`at the end of the head, ${name}`, { x, z: inside > 0 ? head.maxZ : head.minZ }], [`the ${name} landing`, { x: (via[0].x + via[1].x) / 2, z: via[0].z }],
+      [`its first corner, ${name}`, via[0]], [`its second corner, ${name}`, via[1]]);
+  }
 
-  it('from their seats, wherever the two stand: the repair ends within the walk down there and half a minute, and with it the hold', async () => {
+  it.each(spots)('from their seats, the two at %s: the repair ends within a hurried walk down there and half a minute, and with it the hold', async (name, at) => {
     const t = await electrical({ guard: true });
     const [guard] = t.guards!.getAgents();
-    for (const [name, at] of spots) {
-      for (const [dx, dz] of [[0, 1.2], [0, -1.2], [1.2, 0], [0.7, -0.7]]) {
-        const by = placeOf({ x: at.x + dx, z: at.z + dz, floor: floorOf(at) });
-        // Where he could have caught them from.
-        if (t.world.getStaticFloor(floorOf(by)).blockedDisc(by.x, by.z, 0.3)) continue;
-        const label = `${name}, the guard ${dx}, ${dz}`;
-        t.workers.reset(1, t.world.getWorkerSites());
-        t.guards!.endEscort();
-        Object.assign(t.player, placeOf(at), { floor: floorOf(at) });
-        Object.assign(guard, by, { floor: floorOf(by) });
-        t.guards!.beginEscort(guard.id, { hold: true });
-        t.done.length = 0;
-        t.cut.power();
-        t.until(() => t.done.length > 0, 120, () => {
-          expect(gap(guard, by), label).toBeLessThan(0.01);
-          expect(guard.mode, label).toBe('escorting');
-        });
-      }
+    for (const [dx, dz] of [[0, 1.2], [0, -1.2], [1.2, 0], [0.7, -0.7]]) {
+      const by = shifted(at, dx, dz);
+      // Where he could have caught them from.
+      if (t.world.getStaticFloor(floorOf(by)).blockedDisc(by.x, by.z, 0.3)) continue;
+      const label = `${name}, the guard ${dx}, ${dz}`;
+      t.workers.reset(1, t.world.getWorkerSites());
+      t.guards!.endEscort();
+      Object.assign(t.player, placeOf(at), { floor: floorOf(at) });
+      Object.assign(guard, by, { floor: floorOf(by) });
+      t.guards!.beginEscort(guard.id, { hold: true });
+      t.done.length = 0;
+      t.cut.power();
+      t.until(() => t.done.length > 0, 66, () => {
+        expect(gap(guard, by), label).toBeLessThan(0.01);
+        expect(guard.mode, label).toBe('escorting');
+      });
     }
   }, LONG);
 });

@@ -409,8 +409,8 @@ describe('who goes where on a stair', () => {
       return { ...(door.wall === 'east' ? { x: across, z: along } : { x: along, z: across }), floor: floorOf(door) };
     };
     const way = (sign: number): XZ => (door.wall === 'east' ? { x: sign * inwards, z: 0 } : { x: 0, z: sign * inwards });
-    return { name: door.id, stair, at, way, reach: door.followM ?? 2.5, ends: floorOf(door) === 0 ? [stair.bottom, stair.top] : [stair.top, stair.bottom],
-      exitOnly: 'exitOnly' in door };
+    return { name: door.id, stair, at, way, reach: door.followM ?? 2.5, half: (door.max - door.min) / 2, wallM: Math.abs(door.inside - door.outside),
+      ends: floorOf(door) === 0 ? [stair.bottom, stair.top] : [stair.top, stair.bottom], exitOnly: 'exitOnly' in door };
   }));
 
   it.each(doorways)('$name: who goes in by it is on the way to the other end, who comes out to this one', ({ stair, at, way, reach, ends: [far, near], exitOnly }) => {
@@ -427,6 +427,20 @@ describe('who goes where on a stair', () => {
     // On another floor there is no such door.
     const elsewhere = { ...at(1), floor: floorOf(at(1)) === 0 ? -1 : 0 } as XZ;
     expect(stairEndAhead(elsewhere, IN, [stair])).toBeNull();
+  });
+
+  it.each(doorways)('$name: sliding along the wall 0.4 m from it towards the door is not going in, from either side', ({ at, way, half, wallM }) => {
+    const { x, z } = way(1);
+    for (const side of [1, -1]) {
+      for (let degrees = 0; degrees <= 15; degrees++) {
+        const turn = degrees * Math.PI / 180;
+        const [inwards, along] = [Math.sin(turn), -side * Math.cos(turn)];
+        const heading = x === 0 ? { x: along, z: inwards * z } : { x: inwards * x, z: along };
+        for (let aside = half; aside < 3.5; aside += 0.05) {
+          expect(stairEndAhead(at(0.4 + wallM / 2, side * aside), heading), `${side * aside} m, ${degrees} degrees`).toBeNull();
+        }
+      }
+    }
   });
 
   it('the same in an East wall, and at the foot of a stair', () => {
