@@ -1,4 +1,4 @@
-import { STAIRS, floorOf, placeOfFeet, stairAt } from '../../src/world/floors';
+import { FLOOR_Y, STAIRS, floorOf, placeOfFeet, stairAt } from '../../src/world/floors';
 import { PhysicsWorld } from '../../src/world/physics';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1308,28 +1308,28 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
       scene.updateMatrixWorld(true);
       const camera = new THREE.PerspectiveCamera();
       const state = createInitialState();
-      const walkUp = (id: string, x: number, z: number, tx: number, ty: number, tz: number) => {
-        expect(staticBoxes.some(b => b.y > 0 && b.y - b.hy < 1.8 &&
+      const walkUp = (id: string, x: number, z: number, tx: number, ty: number, tz: number, y = 0) => {
+        expect(staticBoxes.some(b => b.y + b.hy > y + 0.1 && b.y - b.hy < y + 1.8 &&
           Math.abs(b.x - x) < b.hx + 0.4 && Math.abs(b.z - z) < b.hz + 0.4), id).toBe(false);
-        camera.position.set(x, 1.65, z);
-        camera.lookAt(tx, ty, tz);
+        camera.position.set(x, y + 1.65, z);
+        camera.lookAt(tx, y + ty, tz);
         camera.updateMatrixWorld();
         expect(interactables.update(camera, state, LOCAL_PLAYER_ID)?.id, id).toBe(id);
       };
       walkUp('south_restroom_door', -1, 21.8, -1, 1.4, 23);
       walkUp('bartender', -26.5, 12, -28.25, 1.5, 12);
       walkUp('manager', -8.1, -16.7, -8.1, 1.5, -14.7);
-      walkUp('loan_shark', 26.7, 13, 26.7, 1.15, 14.4);
-      for (const [id, z] of [['money_wheel', -8], ['plinko_0', 7], ['plinko_1', 10], ['scratch_kiosk', 13]] as const) {
-        walkUp(id, 19.5, z, 18, 1.5, z);
+      walkUp('loan_shark', 26.7, 13, 26.7, 1.15, 14.4, FLOOR_Y[1]);
+      for (const [id, z] of [['money_wheel', -8], ['plinko_0', 7], ['plinko_1', 10], ['scratch_kiosk', 14.8]] as const) {
+        walkUp(id, 19.5, z, 18, 1.5, z, FLOOR_Y[1]);
       }
       for (const [id, object] of register.mock.calls) {
         if (/^slots_/.test(id)) {
-          walkUp(id, 26.8, object.position.z, 28.2, 1.4, object.position.z);
+          walkUp(id, 26.8, object.position.z, 28.2, 1.4, object.position.z, FLOOR_Y[1]);
         } else if (/^(blackjack|casino_war|monte|roulette|baccarat|dice).*seat_/.test(id)) {
           const target = new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());
           const towardSeat = Math.sign(target.z - object.parent!.getWorldPosition(new THREE.Vector3()).z);
-          walkUp(id, target.x, target.z + towardSeat * 0.9, target.x, target.y, target.z);
+          walkUp(id, target.x, target.z + towardSeat * 0.9, target.x, target.y - FLOOR_Y[1], target.z, FLOOR_Y[1]);
         } else if (id.startsWith('south_stall_')) {
           const target = new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());
           expect(object.getWorldPosition(new THREE.Vector3()).z).toBeCloseTo(27.93);
@@ -2025,7 +2025,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('V3A guard nav: 129 nodes with restroom common areas, the V3B2 closet, the V3C employee room, the V3C2 security room, the V4B employee restroom, the V4E casino restroom and staff wing, the V5D vault, the V7 stairs, basement and West lobby, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
+  it('V3A guard nav: 145 nodes with restroom common areas, the V3B2 closet, the V3C employee room, the V3C2 security room, the V4B employee restroom, the V4E casino restroom and staff wing, the V5D vault, the V7 stairs, basement and West lobby, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables } = await buildArcade();
@@ -2038,7 +2038,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       // + the South stairs' 4, the basement's 18, the West stairs' 4, the vault side's 10, the storage hall's 19
       // and the Break Room's at its door to the staff hallway (V7).
       // The staff wing's last is before its West door, in the West wing.
-      expect(guard).toHaveLength(129);
+      expect(guard).toHaveLength(145);
       expect(guard.some(n => 'stallId' in n)).toBe(false);
       for (let i = 0; i < 37; i++) {
         expect(guard[i].x).toBe(arcade[i].x);
@@ -2046,7 +2046,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         expect(guard[i].zone).toBeUndefined();
       }
       // Every customer common-area restroom node is a guard node with its zone tag.
-      const common = customer.slice(37).filter(n => !n.stallId);
+      const common = customer.slice(37).filter(n => n.zone && !n.stallId);
       expect(common).toHaveLength(17);
       expect([...guard.slice(37, 49), ...guard.slice(58, 63)].map(n => [n.x, n.z, n.zone])).toEqual(common.map(n => [n.x, n.z, n.zone]));
       expect(guard.slice(49, 53).every(n => n.zone === undefined && n.z < -21)).toBe(true);
@@ -2055,7 +2055,9 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       expect(guard.slice(63, 70).every(n => n.zone === undefined && n.x < -19 && n.z < -21)).toBe(true);
       // Before the door of the stairs to the vault, and downstairs before the vault's own and in it.
       expect(guard.slice(70, 73).map(n => [n.x, n.z, n.floor, n.zone])).toEqual([[27.6, -2, undefined, undefined], [29.8, 6.5, -1, undefined], [32.9, 6.5, -1, undefined]]);
-      expect(guard.slice(73).map(n => n.floor ?? 0)).toEqual([0, 0, 0, ...Array.from({ length: 19 }, () => -1), 0, 0, 0, -1, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0, ...Array.from({ length: 19 }, () => -1), 0]);
+      // Eight upstairs aisle nodes, then the two paths up from the East corridor.
+      expect(guard.slice(129).map(floorOf)).toEqual([...Array(8).fill(1), 0, 1, 1, 1, 0, 1, 1, 1]);
+      expect(guard.slice(73, 129).map(n => n.floor ?? 0)).toEqual([0, 0, 0, ...Array.from({ length: 19 }, () => -1), 0, 0, 0, -1, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0, ...Array.from({ length: 19 }, () => -1), 0]);
       expect(guard.slice(0, 71).every(n => n.floor === undefined)).toBe(true);
       expect(guard.filter(n => n.zone === 'west_restroom')).toHaveLength(6);
       expect(guard.filter(n => n.zone === 'south_restroom')).toHaveLength(6);
@@ -2240,7 +2242,16 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       ];
       // ...and every other mesh in the arcade: cabinets, signs, trims, pillars, walls, props.
       scene.traverse(o => {
-        if (o instanceof THREE.Mesh && !tvParts.has(o)) fixtures.push(new THREE.Box3().setFromObject(o));
+        if (!(o instanceof THREE.Mesh) || tvParts.has(o)) return;
+        // The food court batches distant trim into single meshes. Measure each triangle
+        // in those batches so the empty space between pieces stays clear.
+        if (o.parent?.name === 'food_court' && o.geometry.index && o.geometry.index.count > 36) {
+          const { index, attributes } = o.geometry;
+          const point = (i: number) => new THREE.Vector3().fromBufferAttribute(attributes.position, index.getX(i)).applyMatrix4(o.matrixWorld);
+          for (let i = 0; i < index.count; i += 3) {
+            fixtures.push(new THREE.Box3().setFromPoints([point(i), point(i + 1), point(i + 2)]));
+          }
+        } else fixtures.push(new THREE.Box3().setFromObject(o));
       });
       screenBoxes.forEach((box, i) => {
         const inner = box.clone().expandByScalar(-0.005);
@@ -2327,8 +2338,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
 
       const registered = new Map(register.mock.calls.map(([id, object]) => [id as string, object]));
       const objects = (interactables as unknown as { objects: Map<string, THREE.Object3D> }).objects;
-      const graph = createArcadeNavigationGraph();
-      const loungeNodes = graph.filter(n => n.x > 17);
+      const loungeNodes = createCustomerNavigationGraph().filter(n => n.floor === 1 && n.x > 17);
       for (const spot of spots) {
         expect(spot.interactableId, spot.id).toBe(spot.id);
         expect(registered.has(spot.interactableId), spot.id).toBe(true);
@@ -2362,8 +2372,10 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
 
         const d = (n: { x: number; z: number }) => Math.hypot(n.x - spot.approach.x, n.z - spot.approach.z);
         const nearest = loungeNodes.reduce((best, n) => (d(n) < d(best) ? n : best));
-        expect(interactables.canWalk(nearest, spot.approach), `${spot.id} node -> approach`).toBe(true);
-        expect(interactables.canWalk(spot.approach, spot.entry), `${spot.id} approach -> entry`).toBe(true);
+        const approach = { ...spot.approach, floor: spot.floor };
+        const entry = { ...spot.entry, floor: spot.floor };
+        expect(interactables.canWalk(nearest, approach), `${spot.id} node -> approach`).toBe(true);
+        expect(interactables.canWalk(approach, entry), `${spot.id} approach -> entry`).toBe(true);
         // The last step ends on the seat itself: lift that stool out (the seat object
         // and any stool leg beneath it) so only neighbouring props are tested.
         const own = spot.kind === 'seat'
@@ -2374,7 +2386,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         const parents = own.map(o => o.parent!);
         own.forEach(o => o.removeFromParent());
         try {
-          expect(interactables.canWalk(spot.entry, spot), `${spot.id} entry -> spot`).toBe(true);
+          expect(interactables.canWalk(entry, spot), `${spot.id} entry -> spot`).toBe(true);
         } finally {
           own.forEach((o, i) => parents[i].add(o));
         }
@@ -2393,8 +2405,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         .get('blackjack_seat_1')!;
       const p = seat.getWorldPosition(new THREE.Vector3());
       const camera = new THREE.PerspectiveCamera();
-      camera.position.set(p.x, 1.6, p.z + 1.4);
-      camera.lookAt(p.x, 0.6, p.z);
+      camera.position.set(p.x, FLOOR_Y[1] + 1.6, p.z + 1.4);
+      camera.lookAt(p.x, FLOOR_Y[1] + 0.6, p.z);
       camera.updateMatrixWorld();
       const free = interactables.update(camera, state, LOCAL_PLAYER_ID, { takenSeats: new Set() });
       expect(free?.id).toBe('blackjack_seat_1');
@@ -2877,7 +2889,7 @@ describe('V4D the crowd\'s view of the arcade', () => {
       for (const id of ['manager', 'bartender', 'loan_shark', 'fence']) {
         const npc = registered(id)!;
         // A box at chest height through the middle, no wider than a person.
-        const chest = npc.getWorldPosition(new THREE.Vector3()).setY(1.05);
+        const chest = npc.getWorldPosition(new THREE.Vector3()).setY((id === 'loan_shark' ? FLOOR_Y[1] : 0) + 1.05);
         const around = staticBoxes.filter((b) => Math.abs(chest.x - b.x) <= b.hx &&
           Math.abs(chest.y - b.y) <= b.hy && Math.abs(chest.z - b.z) <= b.hz && Math.max(b.hx, b.hz) <= 0.5);
         expect(around.length, id).toBeGreaterThan(0);

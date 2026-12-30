@@ -800,6 +800,7 @@ export const HIGH_ROLLER_BETS = 5;
 export const HIGH_ROLLER_WINNINGS_BONUS = 0.1;
 
 export const VENDING_PRICE_CENTS = 50;
+export const DELUXE_PRICE_CENTS = 100;
 /** How long a soda lasts, in shift time. */
 export const SODA_BUFF_SECONDS = 60;
 export const SODAS: Record<SodaId, { name: string; effect: string }> = {

@@ -48,7 +48,7 @@ export const TIPS: readonly Tip[] = [
   {
     id: 'pockets', title: 'Picking pockets', priceCents: 300, heist: false,
     text: 'Come up from behind. People busy with a game are easiest. Take tickets on the arcade floor and cash in ' +
-      'the casino. Stop the marker near the middle. Miss, or let a person or camera see you, and your outfit is ' +
+      'the upstairs casino. Stop the marker near the middle. Miss, or let a person or camera see you, and your outfit is ' +
       "wanted. It's easier in the dark, but cameras still work.",
   },
   {
@@ -72,7 +72,7 @@ export const TIPS: readonly Tip[] = [
   },
   {
     id: 'heist_lobby', title: 'The heist: the way in', priceCents: 500, heist: true,
-    text: "After your third payment, take the East stairs down from the casino to the vault. " +
+    text: "After your third payment, take the East stairs down from the food court to the vault. " +
       'Lift a keycard this shift. A camera watches the vault hallway. Camera lamps flash ' +
       "red? Somebody's watching: wait. When they're dark, go in, or cut the camera wires to be sure. Caught " +
       'there, the vault shuts till next shift.',

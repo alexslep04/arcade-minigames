@@ -64,6 +64,7 @@ export class People {
     private readonly floor: StaticObstacleGrid,
     private readonly chokepoints: readonly Chokepoint[],
     private readonly basement = floor,
+    private readonly upstairs = floor,
   ) {
     this.turns = new TurnTaking(chokepoints);
   }
@@ -102,6 +103,7 @@ export class People {
       grid: this.grid,
       floor: this.floor,
       basement: this.basement,
+      upstairs: this.upstairs,
       player,
       chokepoints: this.chokepoints,
       waiting,

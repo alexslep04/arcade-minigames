@@ -93,6 +93,7 @@ import type {
   MachineId,
   Phase,
   RevealTable,
+  SodaId,
   TamperAction,
   UpgradeId,
 } from './sim/types';
@@ -279,7 +280,7 @@ import { workerJobOptions } from './world/workerBrain';
 import { WorkerManager } from './world/workers';
 import { SeatOccupancy } from './world/casinoSeats';
 import { jukeboxesVolumeAt, type JukeboxId } from './world/jukeboxes';
-import { parseVendingId } from './world/vendingMachines';
+import { deluxeChoice, parseVendingId } from './world/vendingMachines';
 import {
   ALL_STALL_DOOR_IDS,
   STALL_DOOR_PLAYER_CLEAR_M,
@@ -441,14 +442,16 @@ export function lobbyCounterAction(
 }
 
 /** What E does at a Fizz-O-Matic: one soda and its toast, or the buzzer when the sale is refused. */
-export function buySoda(machine: number, deps: {
+export function buySoda(machine: number | SodaId, deps: {
   getState(): GameState;
   applyAction(action: Action): GameState;
   toast(message: string, durationMs?: number): void;
   sound: Pick<SoundManager, 'playCoinInsert' | 'playWrong'>;
 }): void {
   const before = deps.getState();
-  const after = deps.applyAction({ type: 'VEND_BUY', playerId: LOCAL_PLAYER_ID, machine });
+  const after = deps.applyAction(typeof machine === 'number'
+    ? { type: 'VEND_BUY', playerId: LOCAL_PLAYER_ID, machine }
+    : { type: 'VEND_BUY', playerId: LOCAL_PLAYER_ID, machine: 'deluxe', soda: machine });
   const bought = after.players[LOCAL_PLAYER_ID]?.barBuffs.vending;
   if (after === before || !bought) {
     deps.sound.playWrong();
@@ -1513,7 +1516,7 @@ async function bootstrap(): Promise<void> {
   const startPickpocket = (npcId: string, distracted: boolean): void => {
     const agent = npcManager?.getAgents().find((a) => a.id === npcId);
     // The area is fixed when the lift begins, so the title and the take agree.
-    const area: PocketArea = agent ? pocketAreaAt(agent.x, agent.z) : 'arcade';
+    const area: PocketArea = agent ? pocketAreaAt(agent.x, agent.z, agent.floor) : 'arcade';
     const purse = purseFor(state, npcId);
     const pocket = purse && pocketToLift(purse, area);
     if (!pocket) return;
@@ -3387,7 +3390,8 @@ async function bootstrap(): Promise<void> {
     // or the Prize Counter, the bar or a cabinet that waits for a ticket roll.
     if (jobActions.interact(hitId, isBusyCabinet(hitId))) return;
 
-    const vendingMachine = parseVendingId(hitId);
+    if (hitId === 'deluxe') return;
+    const vendingMachine = deluxeChoice(hitId) ?? parseVendingId(hitId);
     if (vendingMachine !== null) {
       buySoda(vendingMachine, {
         getState: () => state,

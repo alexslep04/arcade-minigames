@@ -4,6 +4,7 @@ import { GLINT_RANGE_METERS, LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { GameState, ShiftJob } from '../../src/sim/types';
 import { isScavengeSpotId, isSoapDispenserId, isToolSpotId, type InteractableId } from '../../src/world/interactables';
+import { CASINO_STAIRS, FLOOR_Y } from '../../src/world/floors';
 import { JobProps } from '../../src/world/jobProps';
 import { GLASSES_SETS, SOAP_DISPENSERS, SPILL_SPOTS, TOILET_SPOTS, TRASH_BINS } from '../../src/world/jobSpots';
 import { ScavengeProps } from '../../src/world/scavengeProps';
@@ -40,15 +41,17 @@ const ALL = SCAVENGE_SPOTS.map((_, i) => i);
 const registeredSpots = ({ interactables }: Pick<Arcade, 'interactables'>) =>
   [...(interactables as unknown as Registry).objects.keys()].filter(isScavengeSpotId);
 
-/** Every standing point the player can walk to from the spawn, treating doors as open. */
-function reachableStands({ staticBoxes, doors }: Arcade): { x: number; z: number }[] {
+/** Every standing point the player can walk to from spawn or the casino landing, treating doors as open. */
+function reachableStands({ staticBoxes, doors }: Arcade, floor: 0 | 1): { x: number; z: number }[] {
+  const origin = floor === 1 ? CASINO_STAIRS[0].top : SPAWN_POS;
+  const base = FLOOR_Y[floor];
   const doorBoxes = new Set([...doors.values()].map((d) => staticBoxes[d.collider.id - 1]));
   const solid = staticBoxes.filter((b: StaticBox) =>
-    !doorBoxes.has(b) && b.y + b.hy > 0.1 && b.y - b.hy < EYE_Y + 0.15);
+    !doorBoxes.has(b) && b.y + b.hy > base + 0.1 && b.y - b.hy < base + EYE_Y + 0.15);
   const clear = (x: number, z: number) => solid.every((b) =>
     Math.hypot(Math.max(0, Math.abs(x - b.x) - b.hx), Math.max(0, Math.abs(z - b.z) - b.hz)) >= CLEAR_M);
   const seen = new Set<string>();
-  const queue: [number, number][] = [[Math.round(SPAWN_POS.x / CELL_M), Math.round(SPAWN_POS.z / CELL_M)]];
+  const queue: [number, number][] = [[Math.round(origin.x / CELL_M), Math.round(origin.z / CELL_M)]];
   const stands: { x: number; z: number }[] = [];
   while (queue.length > 0) {
     const [i, j] = queue.pop()!;
@@ -58,6 +61,8 @@ function reachableStands({ staticBoxes, doors }: Arcade): { x: number; z: number
     const x = i * CELL_M;
     const z = j * CELL_M;
     if (Math.abs(x) > 45 || Math.abs(z) > 35) throw new Error(`the flood fill escaped the building at ${x}, ${z}`);
+    // Keep the upper flood on the deck, away from the open stairs and atrium.
+    if (floor === 1 && (x < 17 || x > 29 || Math.abs(z) > 17)) continue;
     if (!clear(x, z)) continue;
     stands.push({ x, z });
     queue.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
@@ -68,7 +73,8 @@ function reachableStands({ staticBoxes, doors }: Arcade): { x: number; z: number
 describe('ScavengeProps in the real arcade', () => {
   let mock: ReturnType<typeof createMock2dDocument>;
   let arcade: Arcade;
-  let stands: { x: number; z: number }[];
+  let stands: { x: number; z: number }[][];
+  const floorAt = (target: THREE.Vector3) => target.y >= FLOOR_Y[1] ? 1 : 0;
   let props: ScavengeProps;
   /** Per target near a spot: the standing points where aiming at its middle hit it before any spot existed. */
   const baseline: { id: InteractableId; target: THREE.Vector3; eyes: THREE.Vector3[] }[] = [];
@@ -87,7 +93,7 @@ describe('ScavengeProps in the real arcade', () => {
   beforeAll(async () => {
     mock = createMock2dDocument();
     arcade = await buildArcade();
-    stands = reachableStands(arcade);
+    stands = [reachableStands(arcade, 0), reachableStands(arcade, 1)];
     // The job props share the floor, tables, bins and sinks with the spots, so put all of them out.
     const jobs = (type: ShiftJob['type'], count: number) => Array.from({ length: count }, (_, target) =>
       ({ id: `${type}_${target}`, type, target, status: 'open' as const, progress: 0 }));
@@ -106,9 +112,9 @@ describe('ScavengeProps in the real arcade', () => {
       box.setFromObject(object);
       if (!SCAVENGE_SPOTS.some((s) => box.distanceToPoint(new THREE.Vector3(s.x, s.y, s.z)) < NEAR_M)) continue;
       const target = box.getCenter(new THREE.Vector3());
-      const eyes = stands
+      const eyes = stands[floorAt(target)]
         .filter(({ x, z }) => Math.hypot(x - target.x, z - target.z) < REACH_M)
-        .map(({ x, z }) => new THREE.Vector3(x, EYE_Y, z))
+        .map(({ x, z }) => new THREE.Vector3(x, FLOOR_Y[floorAt(target)] + EYE_Y, z))
         .filter((eye) => aimedId(eye, target) === id);
       baseline.push({ id, target, eyes });
     }
@@ -138,8 +144,8 @@ describe('ScavengeProps in the real arcade', () => {
     expect(registeredSpots(arcade)).toHaveLength(25);
     const unreachable = ALL.filter((n) => {
       const target = new THREE.Vector3(SCAVENGE_SPOTS[n].x, SCAVENGE_SPOTS[n].y, SCAVENGE_SPOTS[n].z);
-      return !stands.some(({ x, z }) => {
-        const eye = new THREE.Vector3(x, EYE_Y, z);
+      return !stands[floorAt(target)].some(({ x, z }) => {
+        const eye = new THREE.Vector3(x, FLOOR_Y[floorAt(target)] + EYE_Y, z);
         return eye.distanceTo(target) <= REACH_M && aimedId(eye, target) === `scavenge_${n}`;
       });
     });

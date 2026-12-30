@@ -781,8 +781,8 @@ describe('people in the real arcade', () => {
   /** Nobody on their feet stays in one place too long, walks into anything or shares a spot. */
   async function fourBusyMinutes(seed: number, shift?: number): Promise<void> {
     const { world, physics, customers, casino, rng, guards, onCatch, tick, close } = await openArcade(seed, shift);
-    const grounds = { 0: world.getStaticFloor(), [-1]: world.getStaticFloor(-1) };
-    const solidsOf = { 0: solidBoxes(world), [-1]: solidBoxes(world, -1) };
+    const grounds = { 0: world.getStaticFloor(), [-1]: world.getStaticFloor(-1), 1: world.getStaticFloor(1) };
+    const solidsOf = { 0: solidBoxes(world), [-1]: solidBoxes(world, -1), 1: solidBoxes(world, 1) };
     // Where the walks cross; he stands at each for 25 s, then walks straight on to the next.
     const stops = [nodes[3], nodes[5], nodes[9], nodes[10], nodes[23], nodes[10], nodes[9], nodes[8]];
     physics.setPlayerPosition(stops[0].x, 0, stops[0].z);
@@ -849,7 +849,7 @@ describe('people in the real arcade', () => {
         if (!b.fixed && !bySeat && grounds[floorOf(b)].blockedDisc(b.x, b.z, 0.2)) {
           const clear = Math.min(...solidsOf[floorOf(b)].map((s) =>
             Math.hypot(Math.max(0, Math.abs(b.x - s.x) - s.hx), Math.max(0, Math.abs(b.z - s.z) - s.hz))));
-          if (clear < 0.15) expect.fail(`${label}: ${clear} m from something solid`);
+          if (clear < 0.15) expect.fail(`${label}: ${clear} m from something solid ${JSON.stringify(npc)}`);
         }
 
         const last = since.get(b.id);

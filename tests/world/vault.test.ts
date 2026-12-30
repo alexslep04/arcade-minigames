@@ -278,7 +278,7 @@ describe('the vault and the hallway before it (V5C, downstairs since V7)', () =>
       }
     }
     expect(emergencyCeilingY(down(30.5, 4))).toBe(BASEMENT_CEILING_Y);
-    expect(emergencyCeilingY({ x: 28, z: -2 })).toBe(5);
+    expect(emergencyCeilingY({ x: 28, z: -2 })).toBe(4.92);
   });
 
   it('its lamps leave no spot of the hallway and the passage darker than the darkest of the service corridor', () => {

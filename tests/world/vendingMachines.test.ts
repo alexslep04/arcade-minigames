@@ -9,10 +9,10 @@ import type { Action, GameState } from '../../src/sim/types';
 import { sodaSaleToast } from '../../src/stealthFlow';
 import type { AssetRegistry } from '../../src/world/assets';
 import { InteractableManager } from '../../src/world/interactables';
-import { JUKEBOX_SPOT, VENDING_MACHINES } from '../../src/world/jobSpots';
+import { DELUXE_MACHINE, JUKEBOX_SPOT, VENDING_MACHINES } from '../../src/world/jobSpots';
 import { JUKEBOX_SPOTS, type JukeboxId } from '../../src/world/jukeboxes';
 import { ArcadeWorld, disposeObjectTree } from '../../src/world/scene';
-import { buildVendingMachines, isVendingId, parseVendingId } from '../../src/world/vendingMachines';
+import { buildVendingMachines, deluxeChoice, isVendingId, parseVendingId } from '../../src/world/vendingMachines';
 import { buildArcade, type StaticBox } from './buildArcade';
 import { createMock2dDocument, type Mock2dContext } from './mock2d';
 import { expectNavEdgesWalkable, walkGap } from './walkClearance';
@@ -28,7 +28,7 @@ async function withMock(run: () => Promise<void>): Promise<void> {
   }
 }
 
-/** The six machines alone, on a plain cabinet model. */
+/** The six ordinary machines and Deluxe alone, on a plain cabinet model. */
 async function buildStandalone() {
   const scene = new THREE.Scene();
   const interactables = new InteractableManager();
@@ -38,7 +38,7 @@ async function buildStandalone() {
     scene, { addStaticBox } as never, interactables, assets as unknown as AssetRegistry);
   const cards: THREE.Mesh[] = [];
   scene.traverse((o) => { if (o.name === 'vending_sold_out') cards.push(o as THREE.Mesh); });
-  return { scene, machines, cards };
+  return { scene, machines, cards, interactables };
 }
 
 const shift = (): GameState => {
@@ -56,17 +56,47 @@ describe('the Fizz-O-Matics (V4B)', () => {
     expect(isVendingId('vending_3')).toBe(true);
   });
 
-  it('six machines stand where the decor stood, solid and registered as vending_0..5', () => withMock(async () => {
+  it('the seven food court machines are solid, registered and face north', () => withMock(async () => {
     const { registered, staticBoxes, interactables } = await buildArcade();
     const occluders = (interactables as unknown as { occluders: Set<THREE.Object3D> }).occluders;
-    const old = [[-30.2, -18.2], [-30.2, -16.6], [-30.2, -3.6], [-30.2, -2.0], [12.1, 16.0], [12.1, 17.8]];
-    old.forEach(([x, z], i) => {
-      const machine = registered(`vending_${i}`)!;
+    for (const { id, x, z } of [...VENDING_MACHINES, DELUXE_MACHINE]) {
+      const machine = registered(id)!;
       expect(machine.position.toArray()).toEqual([x, 0, z]);
-      expect(machine.rotation.y).toBeCloseTo(x < 0 ? Math.PI / 2 : -Math.PI / 2);
+      expect(machine.rotation.y).toBeCloseTo(Math.PI);
       expect(occluders.has(machine)).toBe(true);
       expect(staticBoxes.filter((b) => b.x === x && b.z === z)).toEqual([{ x, y: 1, z, hx: 0.46, hy: 1, hz: 0.5 }]);
-    });
+    }
+  }));
+
+  it('the six Deluxe keys show the effect before spending and sell the selected drink with E', () => withMock(async () => {
+    const { scene, interactables } = await buildArcade();
+    scene.updateMatrixWorld(true);
+    const { stand } = DELUXE_MACHINE;
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(stand.x, 1.65, stand.z);
+    for (const soda of SODA_IDS) {
+      const id = `deluxe_${soda}`;
+      let button: THREE.Object3D | undefined;
+      scene.traverse(o => { if (o.userData.interactableId === id) button = o; });
+      camera.lookAt(button!.getWorldPosition(new THREE.Vector3()));
+      camera.updateMatrixWorld(true);
+      let state = shift();
+      const hit = interactables.update(camera, state, P)!;
+      expect(hit.id).toBe(id);
+      expect(hit.actionable).toBe(true);
+      expect(hit.prompt).toContain(SODAS[soda].effect);
+      expect(hit.prompt).toContain('$1.00');
+      expect(hit.prompt.includes('60 s')).toBe(soda !== 'lucky_lime');
+      const dark = { ...state, power: { ...state.power, outage: true } };
+      expect(interactables.update(camera, dark, P)?.prompt).toContain('Power out');
+      expect(interactables.update(camera, withCash(state, 99), P)?.actionable).toBe(false);
+      buySoda(deluxeChoice(hit.id)!, {
+        getState: () => state, applyAction: action => (state = dispatch(state, action)),
+        toast: vi.fn(), sound: { playCoinInsert: vi.fn(), playWrong: vi.fn() },
+      });
+      expect(state.players[P].barBuffs.vending?.soda).toBe(soda);
+      expect(state.players[P].cashCents).toBe(900);
+    }
   }));
 
   it('the world passes the sold out machines and the broken jukebox on to its props', () => withMock(async () => {

@@ -19,7 +19,7 @@ import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 import type { AssetRegistry } from '../../src/world/assets';
 import { createCabinetStatusSelector } from '../../src/world/cabinetStatus';
 import type { XZ } from '../../src/world/crowd';
-import { FLOOR_Y, floorOf, placeOf, placeOfFeet } from '../../src/world/floors';
+import { distanceOnFloor, FLOOR_Y, floorOf, placeOf, placeOfFeet } from '../../src/world/floors';
 import { lockedRoomAt } from '../../src/world/lockedRooms';
 import type { PhysicsWorld } from '../../src/world/physics';
 import { ArcadeWorld, createWorkerNavigationGraph } from '../../src/world/scene';
@@ -57,22 +57,27 @@ interface Place {
   /** His way out to open floor. */
   out: Point[];
 }
+function upstairs({ from, spot, feet, out }: Place): Place {
+  const onDeck = (p: Point): Point => ({ ...p, floor: 1 });
+  return { from: onDeck(from), spot: onDeck(spot), feet, out: out.map(onDeck) };
+}
+
 const PLACES: Record<string, Place> = {
   'on the office desk': { from: OFFICE, spot: OFFICE_DESK, feet: OFFICE_DESK.h, out: [{ x: -24, z: -28 }] },
   'on the ticket crate': { from: CAGE, spot: STOCKROOM_TICKET_CRATE, feet: 0.6, out: [CAGE] },
   'on the disguise crate': { from: CAGE, spot: STOCKROOM_DISGUISE_CRATE, feet: 0.6, out: [CAGE] },
   'on the security desk': { from: SECURITY_DOOR_INSIDE, spot: { x: 16.1, z: -20 }, feet: 0.76, out: [{ x: 16.1, z: -19.2 }, { x: 14.8, z: -19.2 }] },
   "in the security room's north-east corner": { from: SECURITY_DOOR_INSIDE, spot: { x: 16.1, z: -22.2 }, feet: 0, out: [{ x: 15, z: -21.6 }] },
-  'behind Frank': { from: { x: 26, z: 11.5 }, spot: { x: 25.9, z: 16.3 }, feet: 0, out: [{ x: 25.4, z: 15.2 }, { x: 25, z: 14.2 }, { x: 25, z: 12 }] },
+  'behind Frank': upstairs({ from: { x: 26, z: 11.5 }, spot: { x: 25.9, z: 16.3 }, feet: 0, out: [{ x: 25.4, z: 15.2 }, { x: 25, z: 14.2 }, { x: 25, z: 12 }] }),
   'behind the bar': { from: BAR, spot: { x: -30.4, z: 12.2 }, feet: 0, out: [{ x: -30.4, z: 14.6 }, { x: -26.5, z: 14.6 }] },
   'on the bar': { from: BAR, spot: { x: -29.2, z: 14.6 }, feet: 1.1, out: [{ x: -26.5, z: 14.6 }] },
   'behind the lounge seats': { from: LOUNGE, spot: { x: -30.4, z: 5.6 }, feet: 0, out: [{ x: -25, z: 6.6 }] },
   'on a lounge seat': { from: LOUNGE, spot: { x: -28, z: 5.6 }, feet: 0.52, out: [{ x: -25, z: 6.6 }] },
   'behind the counter': { from: { x: -11, z: -19.5 }, spot: { x: -8.8, z: -13.7 }, feet: 0, out: [{ x: -8.8, z: -17 }] },
-  'casino pocket, North': { from: { x: 20.95, z: -12.5 }, spot: { x: 23, z: -16.4 }, feet: 0, out: [{ x: 21, z: -16.4 }, { x: 20.95, z: -13.5 }] },
-  'casino pocket, middle': { from: { x: 20.95, z: 0 }, spot: { x: 23, z: -4.2 }, feet: 0, out: [{ x: 21, z: -4.5 }, { x: 20.95, z: -1.5 }] },
+  'casino pocket, North': upstairs({ from: { x: 20.95, z: -12.5 }, spot: { x: 23, z: -16.4 }, feet: 0, out: [{ x: 21, z: -16.4 }, { x: 20.95, z: -13.5 }] }),
+  'casino pocket, middle': upstairs({ from: { x: 20.95, z: 0 }, spot: { x: 23, z: -4.2 }, feet: 0, out: [{ x: 21, z: -4.5 }, { x: 20.95, z: -1.5 }] }),
   // Where the guard himself ends up out of reach of every node.
-  'casino pocket, South': { from: { x: 20.6, z: 11.5 }, spot: { x: 22.7, z: 15.8 }, feet: 0, out: [{ x: 21.2, z: 15.8 }, { x: 20.9, z: 13 }] },
+  'casino pocket, South': upstairs({ from: { x: 20.6, z: 11.5 }, spot: { x: 22.7, z: 15.8 }, feet: 0, out: [{ x: 21.2, z: 15.8 }, { x: 20.9, z: 13 }] }),
 };
 
 /** From the catch to the cabinet, with the real guards, doors, colliders, player movement and sim, as main.ts runs them. */
@@ -193,7 +198,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
       return;
     }
     guards.beginEscort(guardId);
-    escort = { slotId, target: placeOfFeet(anchor.position), walk: startEscortWalk(gap(guard, here()), clear()) };
+    escort = { slotId, target: placeOfFeet(anchor.position), walk: startEscortWalk(distanceOnFloor(guard, placeOfFeet(here())), clear()) };
   }
 
   /** One frame. The player walks to `to`, or stands. */
@@ -230,9 +235,9 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
       if (!walking) return;
     }
     if (!escort) return;
-    const status = stepEscortWalk(escort.walk, DT, gap(guard, here()), clear());
+    const status = stepEscortWalk(escort.walk, DT, distanceOnFloor(guard, placeOfFeet(here())), clear());
     if (status === 'walking') {
-      if (gap(here(), escort.target) < AT_CABINET_M) end = 'arrived';
+      if (distanceOnFloor(placeOfFeet(here()), escort.target) < AT_CABINET_M) end = 'arrived';
       return;
     }
     end = status;
@@ -282,7 +287,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
     expect({ end, at: here(), took: escort?.walk.elapsedS }).toMatchObject({ end: 'arrived' });
     // The guard came along.
     expect(escort!.walk.met).toBe(true);
-    expect(gap(arcade.guard, here())).toBeLessThan(ESCORT_FLEE_DISTANCE_M);
+    expect(distanceOnFloor(arcade.guard, placeOfFeet(here()))).toBeLessThan(ESCORT_FLEE_DISTANCE_M);
     expect(catches).toHaveLength(1);
   };
 

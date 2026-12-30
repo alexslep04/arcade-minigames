@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createInitialState } from '../../src/sim/engine';
+import { FLOOR_Y, floorOf } from '../../src/world/floors';
 import { StaticObstacleGrid } from '../../src/world/crowd';
 import type { InteractableContext } from '../../src/world/interactables';
 import { PLAYER_RADIUS_M } from '../../src/world/physics';
@@ -53,7 +54,8 @@ describe('the seats the player can take (V6 B)', () => {
       stools: 4, lounge: 4, armchair: 1, booths: 4, casino: 3, waiting: 4, south: 6,
       breakCouch: 2, breakBench: 2, maintenance: 3, security: 1, office: 1,
     });
-    expect(PLAYER_SEATS.length).toBe(35);
+    expect(count(/^diner_bench_/)).toBe(16);
+    expect(PLAYER_SEATS.length).toBe(51);
   });
 
   it('customers and staff sit in the very same places', () => {
@@ -68,7 +70,7 @@ describe('the seats the player can take (V6 B)', () => {
   });
 
   it('puts one seat every 0.6 to 1.0 m along a wide bench or booth', () => {
-    for (const { name, seats } of SEAT_FURNITURE.filter(({ name }) => /booth|waiting|employee_room/.test(name))) {
+    for (const { name, seats } of SEAT_FURNITURE.filter(({ name }) => /booth|waiting|employee_room|diner_bench/.test(name))) {
       for (let i = 1; i < seats.length; i++) {
         const apart = Math.hypot(seats[i].x - seats[i - 1].x, seats[i].z - seats[i - 1].z);
         expect(apart, name).toBeGreaterThanOrEqual(0.6);
@@ -83,16 +85,17 @@ describe('the seats the player can take (V6 B)', () => {
     expect(found).toHaveLength(1);
     const down = new THREE.Vector3(0, -1, 0);
     for (const seat of seats) {
-      const under = ray(seat.x, seat.eyeY, seat.z, down, found[0], 3);
-      expect(under?.point.y, seat.id).toBeCloseTo(seat.eyeY - SEATED_EYE_ABOVE_SEAT_M, 1);
+      const y = FLOOR_Y[floorOf(seat)] + seat.eyeY;
+      const under = ray(seat.x, y, seat.z, down, found[0], 3);
+      expect(under?.point.y, seat.id).toBeCloseTo(y - SEATED_EYE_ABOVE_SEAT_M, 1);
       // Room on the cushion to every side of him, but for the backrest and the arms.
-      const chest = seat.eyeY - SEATED_EYE_ABOVE_SEAT_M + 0.3;
+      const chest = y - SEATED_EYE_ABOVE_SEAT_M + 0.3;
       if (!NO_BACKREST.test(name)) {
         expect(ray(seat.x, chest, seat.z, facing(seat).negate(), found[0], 0.7), seat.id).not.toBeNull();
       }
       expect(ray(seat.x, chest, seat.z, facing(seat), found[0], 0.3), seat.id).toBeNull();
       // His head is in the open.
-      expect(arcade.staticBoxes.some((b) => Math.abs(b.x - seat.x) < b.hx + 0.1 && Math.abs(b.y - seat.eyeY) < b.hy + 0.02 &&
+      expect(arcade.staticBoxes.some((b) => Math.abs(b.x - seat.x) < b.hx + 0.1 && Math.abs(b.y - y) < b.hy + 0.02 &&
         Math.abs(b.z - seat.z) < b.hz + 0.1), seat.id).toBe(false);
     }
   });
@@ -113,18 +116,19 @@ describe('the seats the player can take (V6 B)', () => {
   it('gives every seat at least two places to stand up, on free floor a guard can walk to', async () => {
     const { doors, world, staticBoxes, physics: stub } = arcade;
     const { physics } = await realPhysics(staticBoxes);
-    const walkable = floorWalk(floor).reachableFrom(nodes);
+    const walkable = floorWalk(floor).reachableFrom(nodes.filter(n => floorOf(n) === 0));
+    const upstairs = floorWalk(world.getStaticFloor(1)).reachableFrom(nodes.filter(n => n.floor === 1));
     for (const seat of PLAYER_SEATS) {
       expect(seat.stand.length, seat.id).toBeGreaterThanOrEqual(2);
       for (const spot of seat.stand) {
         const label = `${seat.id} at ${spot.x}, ${spot.z}`;
-        expect(floor.blockedDisc(spot.x, spot.z, PLAYER_RADIUS_M), label).toBe(false);
+        expect(world.getStaticFloor(floorOf(seat)).blockedDisc(spot.x, spot.z, PLAYER_RADIUS_M), label).toBe(false);
         expect(Math.hypot(spot.x - seat.x, spot.z - seat.z), label).toBeLessThan(3);
-        expect(walkable(spot), label).toBe(true);
+        expect((seat.floor === 1 ? upstairs : walkable)(spot), label).toBe(true);
         // Free to walk off at least two ways, with his real body.
         let ways = 0;
         for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          physics.setPlayerPosition(spot.x, 0, spot.z);
+          physics.setPlayerPosition(spot.x, FLOOR_Y[floorOf(seat)], spot.z);
           for (let i = 0; i < 10; i++) physics.movePlayer(new THREE.Vector3(dx * 0.05, 0, dz * 0.05));
           const p = physics.getPlayerPosition();
           if ((p.x - spot.x) * dx + (p.z - spot.z) * dz > 0.25) ways++;
@@ -140,7 +144,7 @@ describe('the seats the player can take (V6 B)', () => {
     const leaves = DOOR_SPECS.map(({ id }) => new THREE.Box3().setFromObject(doors.get(id).pivot));
     for (const seat of PLAYER_SEATS) {
       for (const spot of seat.stand) {
-        const near = leaves.findIndex((leaf) => leaf.distanceToPoint(new THREE.Vector3(spot.x, 1, spot.z)) < PLAYER_RADIUS_M);
+        const near = leaves.findIndex((leaf) => leaf.distanceToPoint(new THREE.Vector3(spot.x, FLOOR_Y[floorOf(seat)] + 1, spot.z)) < PLAYER_RADIUS_M);
         expect(DOOR_SPECS[near]?.id, `${seat.id} at ${spot.x}, ${spot.z}`).toBeUndefined();
       }
     }
@@ -179,12 +183,12 @@ describe('the prompt at a seat', () => {
   const state = createInitialState(() => 0.5);
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
   const aim = (from: { x: number; z: number }, at: { x: number; y: number; z: number }, context: InteractableContext = {}) => {
-    camera.position.set(from.x, 1.65, from.z);
+    camera.position.set(from.x, (at.y >= FLOOR_Y[1] ? FLOOR_Y[1] : 0) + 1.65, from.z);
     camera.lookAt(at.x, at.y, at.z);
     camera.updateMatrixWorld(true);
     return arcade.interactables.update(camera, state, undefined, context);
   };
-  const cushion = (seat: PlayerSeat) => ({ x: seat.x, y: seat.eyeY - SEATED_EYE_ABOVE_SEAT_M, z: seat.z });
+  const cushion = (seat: PlayerSeat) => ({ x: seat.x, y: FLOOR_Y[floorOf(seat)] + seat.eyeY - SEATED_EYE_ABOVE_SEAT_M, z: seat.z });
 
   it('offers every seat from where he would stand up, before a shift and in one', () => {
     for (const seat of PLAYER_SEATS) {

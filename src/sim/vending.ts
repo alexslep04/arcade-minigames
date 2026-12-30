@@ -1,8 +1,8 @@
 /**
- * The Fizz-O-Matics: each sale is one random soda. Pure; plugs into `dispatch`
+ * The Fizz-O-Matics: a random soda or a choice on the Deluxe. Pure; plugs into `dispatch`
  * like crime.ts.
  */
-import { SODA_BUFF_SECONDS, VENDING_MACHINE_COUNT, VENDING_PRICE_CENTS } from './config';
+import { DELUXE_PRICE_CENTS, SODA_BUFF_SECONDS, VENDING_MACHINE_COUNT, VENDING_PRICE_CENTS } from './config';
 import { openJobTargets } from './jobs';
 import type { Action, GameState, Rng, SodaId } from './types';
 
@@ -31,14 +31,16 @@ export function applyVending(
 ): GameState {
   const { playerId, machine } = action;
   const player = state.players[playerId];
+  const price = machine === 'deluxe' ? DELUXE_PRICE_CENTS : VENDING_PRICE_CENTS;
+  if (machine === 'deluxe') {
+    if (!SODA_IDS.includes(action.soda)) return state;
+  } else if (
+    !Number.isInteger(machine) || machine < 0 || machine >= VENDING_MACHINE_COUNT || isVendingSoldOut(state, machine)
+  ) return state;
   if (
     state.phase !== 'shift' ||
     !player ||
-    !Number.isInteger(machine) ||
-    machine < 0 ||
-    machine >= VENDING_MACHINE_COUNT ||
-    isVendingSoldOut(state, machine) ||
-    player.cashCents < VENDING_PRICE_CENTS ||
+    player.cashCents < price ||
     player.activeMachine !== null ||
     player.crime.shakedownActive
   ) {
@@ -50,17 +52,17 @@ export function applyVending(
       ...state.players,
       [playerId]: {
         ...player,
-        cashCents: player.cashCents - VENDING_PRICE_CENTS,
+        cashCents: player.cashCents - price,
         barBuffs: {
           ...player.barBuffs,
           vending: {
-            soda: rollSoda(rng),
+            soda: machine === 'deluxe' ? action.soda : rollSoda(rng),
             endsAtSeconds: state.timeRemainingSeconds - SODA_BUFF_SECONDS,
           },
         },
         shiftStats: {
           ...player.shiftStats,
-          cashSpentCents: player.shiftStats.cashSpentCents + VENDING_PRICE_CENTS,
+          cashSpentCents: player.shiftStats.cashSpentCents + price,
         },
       },
     },

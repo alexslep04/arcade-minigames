@@ -271,7 +271,7 @@ describe('the staff hallway and the West stairs (V7)', () => {
     const up = graph.filter((n) => !isOffMiddleFloor(n));
     for (const a of up.filter((_, i) => i % 3 === 0)) {
       for (const b of up.filter((_, i) => i % 5 === 0)) {
-        expect(nav.route(a, b)?.some((p) => floorOf(p) === -1 || stairAt(p)) ?? false, `${a.x}, ${a.z} to ${b.x}, ${b.z}`).toBe(false);
+        expect(nav.route(a, b)?.some((p) => floorOf(p) === -1 || stairAt(p)?.bottom.floor === -1) ?? false, `${a.x}, ${a.z} to ${b.x}, ${b.z}`).toBe(false);
       }
     }
     const down = nav.route({ x: -20, z: -25 }, { ...ELECTRICAL_MAIN_PANEL.stand, floor: -1 })!;

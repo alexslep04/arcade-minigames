@@ -18,6 +18,7 @@ import {
 } from '../../src/world/lighting';
 import type { ArcadeWorld } from '../../src/world/scene';
 import { buildWorld } from './buildArcade';
+import { meshBounds } from './meshBounds';
 import { createMock2dDocument } from './mock2d';
 
 type Material = THREE.MeshBasicMaterial & THREE.MeshStandardMaterial;
@@ -213,7 +214,9 @@ describe('the lighting controller (V4F)', () => {
       hung.getMatrixAt(i, matrix);
       return new THREE.Vector3().setFromMatrixPosition(matrix);
     });
-    const [below, onStairs] = [spotsOf(lighting.allPanels[1]), spotsOf(lighting.allPanels[2])];
+    const [, casino, below, onStairs] = lighting.allPanels.map(spotsOf);
+    expect(casino).toHaveLength(5);
+    for (const panel of casino) expect(panel.y).toBeCloseTo(9.96, 5);
     for (const { id, bounds } of AREA_SPECS) {
       const over = bounds[0].floor === -1 ? below : spots;
       expect(over.some(({ x, z }) => bounds.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
@@ -266,7 +269,7 @@ describe('the lighting controller (V4F)', () => {
       if (obj instanceof THREE.Mesh && obj !== panels && isShown(obj) &&
         [obj.material].flat().some((m) => m.visible && m.opacity > 0)) solid.push(obj);
     });
-    const boxes = solid.map((mesh) => new THREE.Box3().setFromObject(mesh));
+    const boxes = solid.flatMap((mesh) => meshBounds(mesh).map(box => ({ mesh, box })));
     const up = new THREE.Vector3(0, 1, 0);
     /** Above the cabinets, island tops and stalls: only what hangs from the ceiling can be in the way. */
     const overhead = 2.4;
@@ -279,7 +282,7 @@ describe('the lighting controller (V4F)', () => {
       const { w, h, d } = EMERGENCY_PANEL_SIZE;
       const panel = new THREE.Box3().setFromPoints([at(-w / 2, -h / 2, -d / 2), at(w / 2, h / 2, d / 2)]);
       const name = `panel ${i} at ${panel.getCenter(new THREE.Vector3()).toArray().map((n) => n.toFixed(2))}`;
-      expect(boxes.flatMap((box, k) => (box.intersectsBox(panel) ? [solid[k].name || solid[k].uuid] : [])), name).toEqual([]);
+      expect(boxes.flatMap(({ mesh, box }) => (box.intersectsBox(panel) ? [mesh.name || mesh.uuid] : [])), name).toEqual([]);
       const undersides: THREE.Vector3[] = [];
       for (const fx of [-0.499, -0.25, 0, 0.25, 0.499]) {
         for (const fz of [-0.499, 0, 0.499]) {
@@ -295,7 +298,8 @@ describe('the lighting controller (V4F)', () => {
       // Someone standing nearby sees all of it.
       const seenWhole = stands.some((stand) => {
         const eye = at(0, 0, 0).setY(1.65).add(stand);
-        return !boxes.some((box) => box.containsPoint(eye)) && undersides.every((under) => {
+        // Test where a player can stand. A batch of trim can span the whole dining area.
+        return !world.getStaticFloor().blockedDisc(eye.x, eye.z, 0.22) && undersides.every((under) => {
           const way = under.clone().sub(eye);
           const far = way.length() - 1e-3;
           return new THREE.Raycaster(eye, way.normalize(), 0, far).intersectObjects(solid, false).length === 0;
@@ -306,6 +310,9 @@ describe('the lighting controller (V4F)', () => {
   });
 
   it('the ceiling follows the room', () => {
+    expect(emergencyCeilingY({ x: 23, z: 0 })).toBe(4.92);
+    expect(emergencyCeilingY({ x: 23, z: 0, floor: 1 })).toBe(10);
+    expect(emergencyCeilingY({ x: 0, z: 0 })).toBe(10);
     expect(emergencyCeilingY({ x: -9.5, z: -15 })).toBe(5);
     expect(emergencyCeilingY({ x: 32.5, z: -12.2 })).toBe(3.8);
     expect(emergencyCeilingY({ x: -1, z: 26.55 })).toBe(3.8);

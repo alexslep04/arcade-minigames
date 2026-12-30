@@ -72,7 +72,7 @@ export class RollingCrate {
     this.lift.loading = false;
   }
 
-  private boxAt({ x, z, floor }: typeof route[number]): HideCrate {
+  private boxAt({ x, z, floor }: Pick<HideCrate, 'x' | 'z' | 'floor'>): HideCrate {
     const side = (dx: number, dz: number) => ({ x: x + dx, z: z + dz, floor });
     // Near a jamb the front is the safe way out. Inside the car the worker stands by the door.
     const stand = z > 23 && Math.abs(x - LIFT.x) < 1

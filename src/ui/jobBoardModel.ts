@@ -60,14 +60,13 @@ const SPILL_AREA_LABELS: Record<SpillArea, string> = {
   restrooms: 'near the restrooms',
   snack: 'in the snack alcove',
 };
-/** The casino's restroom is across the building from the other two. */
-const CASINO_RESTROOM_SPILL_LABEL = 'by the casino restroom';
+/** The food court's restroom is across the building from the other two. */
+const CASINO_RESTROOM_SPILL_LABEL = 'by the food court restroom';
 const spillArea = (i: number): string => {
   const { x, area } = SPILL_SPOTS[i];
   return area === 'restrooms' && x > CASINO_RESTROOM_BOUNDS.minX ? CASINO_RESTROOM_SPILL_LABEL : SPILL_AREA_LABELS[area];
 };
 
-const VENDING_AREA_LABELS = { west: 'West Wing', snack: 'snack lounge' } as const;
 const RESTROOM_LABELS = { west: 'West restroom', south: 'South restroom' } as const;
 
 export function jobNames(state: GameState): JobNames {
@@ -93,7 +92,7 @@ function jobTask(job: ShiftJob, names: JobNames): string {
       return 'Repair the Token Tap jukebox';
     case 'restock_vending': {
       const { area } = VENDING_MACHINES[job.target];
-      return `Bring a crate from the basement fridge to the SOLD OUT Fizz-O-Matic (${VENDING_AREA_LABELS[area]})`;
+      return `Bring a crate from the basement fridge to the SOLD OUT Fizz-O-Matic (${area})`;
     }
     case 'refill_soap': {
       const { restroom } = SOAP_DISPENSERS[job.target];

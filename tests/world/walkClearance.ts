@@ -1,17 +1,16 @@
 import { expect } from 'vitest';
 import type { CasinoSeatSpot } from '../../src/world/casinoSeats';
 import {
-  createArcadeNavigationGraph,
   createCustomerNavigationGraph,
   createGuardNavigationGraph,
   isGuardOpenableDoor,
 } from '../../src/world/scene';
 import type { buildArcade, StaticBox } from './buildArcade';
 
-type Point = { x: number; z: number };
+type Point = { x: number; z: number; floor?: -1 | 0 | 1 };
 
 /** The smallest 2D distance from the straight walk a -> b, sampled every 1 cm, to any of the boxes. */
-export function walkGap(a: Point, b: Point, boxes: readonly StaticBox[]): number {
+export function walkGap(a: Pick<Point, 'x' | 'z'>, b: Pick<Point, 'x' | 'z'>, boxes: readonly StaticBox[]): number {
   const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.01));
   let gap = Infinity;
   for (let i = 0; i <= steps; i++) {
@@ -27,8 +26,9 @@ export function walkGap(a: Point, b: Point, boxes: readonly StaticBox[]): number
 /** A customer's stops on the way to a seat: the nearest arcade node, the approach, the entry, the seat. */
 export function seatWalk(spot: CasinoSeatSpot): [Point, Point, Point, Point] {
   const from = (n: Point) => Math.hypot(n.x - spot.approach.x, n.z - spot.approach.z);
-  const nearest = createArcadeNavigationGraph().reduce((best, n) => (from(n) < from(best) ? n : best));
-  return [nearest, spot.approach, spot.entry, spot];
+  const nearest = createCustomerNavigationGraph().filter(n => (n.floor ?? 0) === (spot.floor ?? 0)).reduce((best, n) => (from(n) < from(best) ? n : best));
+  const floor = spot.floor;
+  return [nearest, { ...spot.approach, floor }, { ...spot.entry, floor }, spot];
 }
 
 /** Every guard edge is walkable, and every customer edge with the doors open. */

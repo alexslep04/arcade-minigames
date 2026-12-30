@@ -304,7 +304,7 @@ describe('where the lift is', () => {
 });
 
 /** Both halves of the question, in the order the guards were given. */
-function guardsForLift(guards: readonly LiftGuard[], { to, ends }: { to: FloorId; ends: Readonly<Record<FloorId, XZ>> }, walk: Walk): Errand[] {
+function guardsForLift(guards: readonly LiftGuard[], { to, ends }: { to: 0 | -1; ends: Readonly<Record<0 | -1, XZ>> }, walk: Walk): Errand[] {
   const { sent, others } = guardsWhoSaw(guards, ends[to], walk);
   const errands = [...sent.map(({ id }) => ({ id, to })), ...guardsWhoHear(others, { to, ends }, walk)];
   return errands.sort((a, b) => guards.findIndex(({ id }) => id === a.id) - guards.findIndex(({ id }) => id === b.id));
@@ -316,7 +316,7 @@ describe('who runs where when the lift goes', () => {
   const walk = (a: XZ, b: XZ) => flatDistance(a, b) + ((a.floor ?? 0) === (b.floor ?? 0) ? 0 : 20);
   const guard = (id: string, x: number, more: Partial<LiftGuard> = {}): LiftGuard =>
     ({ id, x, z: 0, after: true, sinceSeen: null, ...more });
-  const go = (guards: readonly LiftGuard[], to: FloorId = -1, by = walk) => guardsForLift(guards, { to, ends }, by);
+  const go = (guards: readonly LiftGuard[], to: 0 | -1 = -1, by = walk) => guardsForLift(guards, { to, ends }, by);
 
   it('those within 12 m of either end who are after him go to the end they hear', () => {
     expect(LIFT_NOISE_M).toBe(12);

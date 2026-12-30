@@ -8,6 +8,7 @@ import {
   dropReports,
   queueReport,
   reporterDestination,
+  nearestGuardDistance,
   staffAreas,
   stepReports,
   tamperReported,
@@ -39,6 +40,13 @@ function run(
 }
 
 describe('witness reporters (spec 4.4)', () => {
+  it('takes the public stairs when the only guard patrols the other public floor', () => {
+    const court = { x: 26, z: 0 };
+    const casino = { ...court, floor: 1 as const };
+    expect(reporterDestination(court, [casino])).toEqual(casino);
+    expect(reporterDestination(casino, [court])).toEqual(court);
+    expect(nearestGuardDistance(court, [casino])).toBeNull();
+  });
   it('uses the spec values and toast', () => {
     expect(REPORT_TIMEOUT_SECONDS).toBe(25);
     expect(REPORT_ARRIVE_RADIUS_M).toBe(1.5);

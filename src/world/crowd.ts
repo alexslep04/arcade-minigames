@@ -1,5 +1,5 @@
 import {
-  FLOOR_Y, STAIRS, distanceOnFloor, flatDistance, floorOf, floorsMeet, groundY, sameFloor, shifted, stairAt,
+  FLOOR_Y, ALL_STAIRS, distanceOnFloor, flatDistance, floorOf, floorsMeet, groundY, sameFloor, shifted, stairAt,
   type FloorId, type Place, type StairSpec, type XZ,
 } from './floors';
 
@@ -198,7 +198,7 @@ export class StaticObstacleGrid {
     floor: FloorId = 0,
     private readonly bounds: typeof STATIC_GRID_BOUNDS = STATIC_GRID_BOUNDS,
     private readonly cellM: number = STATIC_CELL_M,
-    stairs: readonly StairSpec[] = STAIRS,
+    stairs: readonly StairSpec[] = ALL_STAIRS,
   ) {
     this.cols = Math.ceil((bounds.maxX - bounds.minX) / cellM - EPS);
     this.rows = Math.ceil((bounds.maxZ - bounds.minZ) / cellM - EPS);
@@ -209,7 +209,7 @@ export class StaticObstacleGrid {
     for (const f of stairs.flatMap(({ flights }) => flights)) {
       for (let r = this.firstCell(f.minZ - bounds.minZ); r <= this.lastCell(f.maxZ - bounds.minZ); r++) {
         for (let c = this.firstCell(f.minX - bounds.minX); c <= this.lastCell(f.maxX - bounds.minX); c++) {
-          const at = { x: bounds.minX + (c + 0.5) * cellM, z: bounds.minZ + (r + 0.5) * cellM };
+          const at = { floor, x: bounds.minX + (c + 0.5) * cellM, z: bounds.minZ + (r + 0.5) * cellM };
           if (r >= 0 && r < this.rows && c >= 0 && c < this.cols && stairAt(at, stairs)) steps.set(r * this.cols + c, groundY(at, stairs));
         }
       }
@@ -313,6 +313,7 @@ export interface CrowdContext {
   floor: StaticObstacleGrid;
   /** The basement's; without it `floor` stands for both. */
   basement?: StaticObstacleGrid;
+  upstairs?: StaticObstacleGrid;
   player: XZ | null;
   chokepoints: readonly Chokepoint[];
   /** Ids told to wait their turn at a chokepoint. */
@@ -324,8 +325,8 @@ export interface CrowdContext {
 }
 
 /** The obstacles of the floor `p` is on. */
-export function obstaclesAt({ floor, basement = floor }: Pick<CrowdContext, 'floor' | 'basement'>, p: Pick<XZ, 'floor'>): StaticObstacleGrid {
-  return floorOf(p) === -1 ? basement : floor;
+export function obstaclesAt({ floor, basement = floor, upstairs = floor }: Pick<CrowdContext, 'floor' | 'basement' | 'upstairs'>, p: Pick<XZ, 'floor'>): StaticObstacleGrid {
+  return floorOf(p) === -1 ? basement : floorOf(p) === 1 ? upstairs : floor;
 }
 
 /** `x`, `z` are the logical position; `target` is the current route point, or null when standing. */
@@ -795,7 +796,7 @@ export function pursuitStepAsides(bodies: readonly CrowdBody[]): Map<string, XZ>
 
 /** Chokepoints where a nav edge runs through a gap for one person, away from the doorways. */
 export function findOnePersonGaps(
-  edges: readonly (readonly [XZ, XZ])[], floor: StaticObstacleGrid, doorways: readonly XZ[], basement = floor,
+  edges: readonly (readonly [XZ, XZ])[], floor: StaticObstacleGrid, doorways: readonly XZ[], basement = floor, upstairs = floor,
 ): Chokepoint[] {
   const gaps: Chokepoint[] = [];
   const add = (p: Place): void => {
@@ -811,7 +812,7 @@ export function findOnePersonGaps(
     const narrowAt = (t: number): boolean => {
       const at = shifted(a, hx * t, hz * t);
       if (doorways.some((d) => flatDistance(d, at) <= GAP_DOOR_SKIP_M && distanceOnFloor(d, at) <= GAP_DOOR_SKIP_M)) return false;
-      return obstaclesAt({ floor, basement }, at).clearWidth(at.x, at.z, -hz, hx, ONE_PERSON_GAP_M) < ONE_PERSON_GAP_M;
+      return obstaclesAt({ floor, basement, upstairs }, at).clearWidth(at.x, at.z, -hz, hx, ONE_PERSON_GAP_M) < ONE_PERSON_GAP_M;
     };
     let first = -1;
     for (let i = 0; i <= steps + 1; i++) {

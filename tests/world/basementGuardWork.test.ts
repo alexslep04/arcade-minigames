@@ -167,7 +167,7 @@ describe('the guards upstairs are as before (V7)', () => {
     for (let t = 0; t < 200; t += DT) {
       step();
       for (const g of guards.getAgents()) {
-        expect(floorOf(g), `${g.id} at ${t}`).toBe(g.home);
+        expect(floorOf(g) === -1, `${g.id} at ${t}`).toBe(g.home === -1);
         if (g.id === BASEMENT_GUARD) expect(onWestSide(g) && areaAt(g)?.kind === 'staff_room' && !inRect(g, ELECTRICAL_ROOM_BOUNDS) && !inRect(g, PRIZE_CAGE_BOUNDS)).toBe(true);
       }
     }

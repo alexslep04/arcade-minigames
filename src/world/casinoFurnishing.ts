@@ -4,6 +4,7 @@
  * and wall sconces. Nothing here adds a light.
  */
 import * as THREE from 'three';
+import { FLOOR_Y } from './floors';
 import type { CasinoSeatSpot } from './casinoSeats';
 import type { InteractableManager } from './interactables';
 import type { PhysicsWorld } from './physics';
@@ -17,7 +18,7 @@ export const CASINO_COUCH = {
 export const CASINO_COUCH_TABLE = { x: 19.65, z: -14.8, w: 1.3, d: 0.8, h: 0.42 } as const;
 
 const couchSeat = (index: number, spot: Pick<CasinoSeatSpot, 'x' | 'z' | 'yaw' | 'approach' | 'entry'>): CasinoSeatSpot =>
-  ({ id: `casino_couch_seat_${index}`, interactableId: `casino_couch_seat_${index}`, kind: 'couch', ...spot });
+  ({ id: `casino_couch_seat_${index}`, interactableId: `casino_couch_seat_${index}`, kind: 'couch', ...spot, floor: 1 });
 
 /** Where customers lounge: two on the North arm, one on the West arm. */
 export const CASINO_COUCH_SEATS: readonly CasinoSeatSpot[] = [
@@ -49,8 +50,8 @@ export const CASINO_DRINKS_CART = { x: 28.45, z: 14.3, w: 0.5, h: 0.95, d: 0.9 }
 
 /** 4 cm off the West, East and South walls, facing the room. */
 export const CASINO_SCONCES: readonly { x: number; y: number; z: number; rotY: number }[] = [
-  { x: 17.22, y: 2.7, z: -12.0, rotY: Math.PI / 2 },
-  { x: 17.22, y: 2.7, z: 11.7, rotY: Math.PI / 2 },
+  { x: 17.22, y: 2.7, z: -14.5, rotY: Math.PI / 2 },
+  { x: 17.22, y: 2.7, z: 14.5, rotY: Math.PI / 2 },
   { x: 28.96, y: 2.7, z: -3.5, rotY: -Math.PI / 2 },
   { x: 28.96, y: 2.7, z: 3.5, rotY: -Math.PI / 2 },
   { x: 21.0, y: 2.7, z: 16.96, rotY: Math.PI },
@@ -164,14 +165,14 @@ function buildDrinksCart(gold: THREE.Material): THREE.Group {
 
 /** Builds the furnishing. The scene owns the meshes; `dispose` frees the sign textures. */
 export function buildCasinoFurnishing(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   physics: Pick<PhysicsWorld, 'addStaticBox'>,
   interactables: InteractableManager,
 ): { props: readonly THREE.Object3D[]; dispose(): void } {
   const props: THREE.Object3D[] = [];
   const place = (name: string, prop: THREE.Object3D, x = 0, y = 0, z = 0, rotY = 0) => {
     prop.name = name;
-    prop.position.set(x, y, z);
+    prop.position.set(x, FLOOR_Y[1] + y, z);
     prop.rotation.y = rotY;
     scene.add(prop);
     prop.updateWorldMatrix(true, true);
@@ -186,7 +187,7 @@ export function buildCasinoFurnishing(
 
   const addSolid = (name: string, prop: THREE.Object3D, x: number, z: number, w: number, h: number, d: number) => {
     place(name, prop, x, 0, z);
-    physics.addStaticBox(x, h / 2, z, w / 2, h / 2, d / 2);
+    physics.addStaticBox(x, FLOOR_Y[1] + h / 2, z, w / 2, h / 2, d / 2);
     interactables.registerOccluder(prop);
   };
   const { x: tableX, z: tableZ, w: tableW, h: tableH, d: tableD } = CASINO_COUCH_TABLE;

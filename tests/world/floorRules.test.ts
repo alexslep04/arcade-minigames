@@ -399,8 +399,8 @@ describe('rooms, doors and routes on two floors', () => {
   });
 
   it('nor under a restroom, the casino or the security room', () => {
-    expect([pocketAreaAt(23, 0), pocketAreaAt(23, 0, -1)]).toEqual(['casino', 'arcade']);
-    expect([isInCasino({ x: 23, z: 0 }), isInCasino({ x: 23, z: 0, floor: -1 })]).toEqual([true, false]);
+    expect([pocketAreaAt(23, 0, 1), pocketAreaAt(23, 0, -1)]).toEqual(['casino', 'arcade']);
+    expect([isInCasino({ x: 23, z: 0, floor: 1 }), isInCasino({ x: 23, z: 0, floor: -1 })]).toEqual([true, false]);
     expect([getPlayerRestroom({ x: -34, z: -10 }), getPlayerRestroom({ x: -34, z: -10, floor: -1 })]).toEqual(['west_restroom', null]);
     const stall = { x: -14, z: -31 };
     expect([isInEmployeeRestroom(stall), isInEmployeeRestroom(below(stall))]).toEqual([true, false]);

@@ -4,7 +4,7 @@ import { createInitialState } from '../../src/sim/engine';
 import { GUARD_LIVE_MODES, jukeboxTuneVolume, workersLive } from '../../src/main';
 import { escortAllows } from '../../src/stealthFlow';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
-import { sameFloor } from '../../src/world/floors';
+import { FLOOR_Y, floorOf, sameFloor, type Place } from '../../src/world/floors';
 import { SeatOccupancy } from '../../src/world/casinoSeats';
 import { PLAYER_RADIUS_M, type PhysicsWorld } from '../../src/world/physics';
 import { MAINTENANCE_SEAT_IDS, PLAYER_SEATS, SEAT_FURNITURE, playerSeat, type PlayerSeat } from '../../src/world/playerSeats';
@@ -24,7 +24,7 @@ function controller() {
   // Beside the North couch, its first standing place the nearer.
   let at = { x: -26.3, y: 0, z: 5.2 };
   const blocked: XZ[] = [];
-  const bodies: XZ[] = [];
+  const bodies: Place[] = [];
   const guards: (XZ & { mode: string })[] = [];
   const workers: (XZ & { seat: number | null })[] = [];
   const occupancy = new SeatOccupancy();
@@ -250,7 +250,7 @@ describe('in the real arcade', () => {
   /** A frame of the player's world: his movement or his seat, and nothing of the others. */
   const frame = (paused = false) => player.update(DT, state, undefined, { paused });
   const occupancy = new SeatOccupancy();
-  const bodies: XZ[] = [];
+  const bodies: Place[] = [];
   let seating: SeatingController;
 
   beforeAll(async () => {
@@ -273,14 +273,14 @@ describe('in the real arcade', () => {
     player.setInputEnabled(true);
   });
 
-  const eyeGap = (seat: PlayerSeat) => Math.hypot(camera.position.x - seat.x, camera.position.y - seat.eyeY, camera.position.z - seat.z);
+  const eyeGap = (seat: PlayerSeat) => Math.hypot(camera.position.x - seat.x, camera.position.y - FLOOR_Y[floorOf(seat)] - seat.eyeY, camera.position.z - seat.z);
 
   it('every seat: he settles at its eye height facing off it, stays put, and walks away from every way up', () => {
     for (const seat of PLAYER_SEATS) {
       for (let way = 0; way < seat.stand.length; way++) {
-        player.setPlayerPose(new THREE.Vector3(seat.stand[way].x, 0, seat.stand[way].z), 1);
+        player.setPlayerPose(new THREE.Vector3(seat.stand[way].x, FLOOR_Y[floorOf(seat)], seat.stand[way].z), 1);
         bodies.length = 0;
-        bodies.push(...seat.stand.slice(0, way));
+        bodies.push(...seat.stand.slice(0, way).map(p => ({ ...p, floor: seat.floor })));
         // Held from walking up: it neither moves him nor counts later.
         keys.add('KeyW');
         expect(seating.sit(seat.id), seat.id).toBe(true);
@@ -296,7 +296,7 @@ describe('in the real arcade', () => {
         for (let i = 0; i < 5; i++) frame();
         const p = player.getPlayerPosition();
         expect(gap(p, spot), `${seat.id}, way ${way}`).toBeLessThan(0.02);
-        expect(p.y, seat.id).toBeLessThan(0.05);
+        expect(Math.abs(p.y - FLOOR_Y[floorOf(seat)]), seat.id).toBeLessThan(0.05);
         expect(camera.position.y).toBeCloseTo(p.y + 1.65, 6);
       }
     }
@@ -350,7 +350,7 @@ describe('in the real arcade', () => {
   });
 
   /** The guard fresh at `start`, looking at `at`. */
-  const sendGuard = (start: XZ, at: XZ) => {
+  const sendGuard = (start: Place, at: XZ) => {
     const { guards, guard, world, caught } = arcade;
     guards.reset(1);
     leaveOne(guards);
@@ -358,7 +358,7 @@ describe('in the real arcade', () => {
     (guards.getAgents() as unknown[])[0] = guard;
     world.closeStaffDoors();
     caught.mockClear();
-    Object.assign(guard, { x: start.x, z: start.z, yaw: Math.atan2(at.x - start.x, at.z - start.z) });
+    Object.assign(guard, { x: start.x, z: start.z, floor: start.floor, yaw: Math.atan2(at.x - start.x, at.z - start.z) });
   };
 
   /**
@@ -368,18 +368,25 @@ describe('in the real arcade', () => {
   const SHORTCUT_M = 1.3;
 
   it('sitting down and getting up is no way across furniture, from any place a seat can be had', () => {
-    const floor = player.getStaticFloor();
-    const walk = floorWalk(floor);
-    const reachable = walk.reachableFrom(createGuardNavigationGraph());
+    const mapOf = (level: 0 | 1) => {
+      const floor = player.getStaticFloor(level);
+      const walk = floorWalk(floor);
+      const reachable = walk.reachableFrom(createGuardNavigationGraph().filter(n => floorOf(n) === level));
+      return { floor, walk, reachable };
+    };
+    const ground = mapOf(0);
+    const upstairs = mapOf(1);
     const view = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
     const bad: string[] = [];
     const never: string[] = [];
     for (const seat of PLAYER_SEATS) {
+      const { floor, walk, reachable } = seat.floor === 1 ? upstairs : ground;
+      const y = FLOOR_Y[floorOf(seat)];
       const onFoot = seat.stand.map((place) => walk.metresFrom(place, 6));
       /** Aimed at his lap or at the back of the seat, it is the seat he is offered. */
       const offered = (at: XZ) => [-0.75, -0.4].some((up) => {
-        view.position.set(at.x, 1.65, at.z);
-        view.lookAt(seat.x, seat.eyeY + up, seat.z);
+        view.position.set(at.x, y + 1.65, at.z);
+        view.lookAt(seat.x, y + seat.eyeY + up, seat.z);
         view.updateMatrixWorld(true);
         return arcade.interactables.update(view, state)?.id === seat.id;
       });
@@ -390,8 +397,8 @@ describe('in the real arcade', () => {
           if (floor.blockedDisc(at.x, at.z, PLAYER_RADIUS_M) || !reachable(at)) continue;
           for (const inWay of [null, ...seat.stand]) {
             bodies.length = 0;
-            if (inWay) bodies.push(inWay);
-            player.setPlayerPose(new THREE.Vector3(at.x, 0, at.z), 0);
+            if (inWay) bodies.push({ ...inWay, floor: seat.floor });
+            player.setPlayerPose(new THREE.Vector3(at.x, y, at.z), 0);
             if (!seating.sit(seat.id)) break;
             had ||= offered(at);
             seating.standUp();
@@ -416,18 +423,19 @@ describe('in the real arcade', () => {
     'a chasing guard catches him however he hops between the seats of the %s', (name) => {
       const { guard, caught, step } = arcade;
       const { seats } = SEAT_FURNITURE.find((f) => f.name === name)!;
+      const y = FLOOR_Y[floorOf(seats[0])];
       const places = seats[0].stand;
       for (const start of places) {
-        const nodes = createGuardNavigationGraph().sort((a, b) => gap(a, start) - gap(b, start));
+        const nodes = createGuardNavigationGraph().filter(n => sameFloor(n, seats[0])).sort((a, b) => gap(a, start) - gap(b, start));
         const node = nodes.find((n) => gap(n, start) > 2 && arcade.interactables.hasLineOfSight(
-          new THREE.Vector3(n.x, 1.65, n.z), new THREE.Vector3(start.x, 1.65, start.z)))!;
-        player.setPlayerPose(new THREE.Vector3(start.x, 0, start.z), 0);
+          new THREE.Vector3(n.x, y + 1.65, n.z), new THREE.Vector3(start.x, y + 1.65, start.z)))!;
+        player.setPlayerPose(new THREE.Vector3(start.x, y, start.z), 0);
         sendGuard(node, start);
         let seconds = 0;
         let hops = 0;
         const eye = (height: number) => {
           const { x, z } = player.getPlayerPosition();
-          return new THREE.Vector3(x, height, z);
+          return new THREE.Vector3(x, y + height, z);
         };
         while (!caught.mock.calls.length && seconds < 25) {
           const here = player.getPlayerPosition().clone();
@@ -467,9 +475,10 @@ describe('in the real arcade', () => {
     let sides = 0;
     const hidden: string[] = [];
     for (const seat of PLAYER_SEATS) {
-      const eye = new THREE.Vector3(seat.x, seat.eyeY, seat.z);
+      const y = FLOOR_Y[floorOf(seat)];
+      const eye = new THREE.Vector3(seat.x, y + seat.eyeY, seat.z);
       const starts = nodes.filter((n) => sameFloor(n, seat) && gap(n, seat) > 1.4 && gap(n, seat) <= GUARD_SIGHT_RANGE_M &&
-        interactables.hasLineOfSight(new THREE.Vector3(n.x, 1.65, n.z), eye))
+        interactables.hasLineOfSight(new THREE.Vector3(n.x, y + 1.65, n.z), eye))
         .sort((a, b) => gap(a, seat) - gap(b, seat));
       if (starts.length === 0) { hidden.push(seat.id); continue; }
       // The nearest, then up to two more at least 40 degrees round from the others.

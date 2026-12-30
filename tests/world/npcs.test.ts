@@ -15,6 +15,7 @@ import {
 } from '../../src/world/crowd';
 import { InteractableManager, type MachineSlotInteractableId } from '../../src/world/interactables';
 import { ALL_STALL_DOOR_IDS, StallOccupancy, type StallDoorId } from '../../src/world/restroomTraffic';
+import { floorOf, groundY, placeOf, stairAt } from '../../src/world/floors';
 import { CASINO_COUCH_SEATS } from '../../src/world/casinoFurnishing';
 import { SeatOccupancy, createCasinoSeatSpot, type CasinoSeatSpot } from '../../src/world/casinoSeats';
 import {
@@ -729,10 +730,10 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     return done();
   }
 
-  it('createCustomerNavigationGraph adds 30 tagged restroom nodes, symmetric, leaving the base 37 untouched except four links', () => {
+  it('createCustomerNavigationGraph adds 30 restroom nodes, 8 upstairs aisles and two stair routes', () => {
     const nodes = graph();
     const base = createArcadeNavigationGraph();
-    expect(nodes).toHaveLength(67);
+    expect(nodes).toHaveLength(83);
     nodes.forEach((n, i) => {
       for (const j of n.neighbors) {
         expect(nodes[j].neighbors, `${i} <-> ${j}`).toContain(i);
@@ -745,9 +746,9 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
       const extra = nodes[i].neighbors.filter(j => !base[i].neighbors.includes(j));
       expect(nodes[i].neighbors.slice(0, base[i].neighbors.length)).toEqual(base[i].neighbors);
       if (i === 26 || i === 15 || i === 28 || i === 29) expect(extra).toHaveLength(1);
-      else expect(extra, `node ${i}`).toHaveLength(0);
+      else expect(extra, `node ${i}`).toHaveLength(i === 23 ? 2 : 0);
     }
-    const restroom = nodes.slice(37);
+    const restroom = nodes.slice(37, 67);
     expect(restroom.every(n => /^(west|south|casino)_restroom$/.test(n.zone!))).toBe(true);
     expect(restroom.filter(n => n.zone === 'west_restroom')).toHaveLength(11);
     expect(restroom.filter(n => n.zone === 'casino_restroom')).toHaveLength(8);
@@ -1257,6 +1258,7 @@ describe('V3A customers gamble in the Lucky Lounge (Task 8)', () => {
     expect(npc.x).toBe(spot.x);
     expect(npc.z).toBe(spot.z);
     expect(npc.yaw).toBe(spot.yaw);
+    expect(groundY(npc)).toBe(5);
     expect(npc.stateTimer).toBe(20); // rollGambleSeconds(() => 0)
     expect(ctx.occupancy.isOccupied(spot.id)).toBe(true);
 
@@ -1361,7 +1363,7 @@ describe('V3A customers gamble in the Lucky Lounge (Task 8)', () => {
     const sitAt = (entry: Entry, spot: CasinoSeatSpot) => {
       ctx.occupancy.reserve(spot.id, entry.state.id);
       ctx.occupancy.occupy(spot.id, entry.state.id);
-      Object.assign(entry.state, { activity: 'gambling', targetSeatId: spot.id, x: spot.x, z: spot.z,
+      Object.assign(entry.state, { activity: 'gambling', targetSeatId: spot.id, x: spot.x, z: spot.z, floor: spot.floor,
         yaw: spot.yaw, distracted: true, stateTimer: 30 });
     };
     sitAt(seated, SPOTS[1]); // blackjack_seat_1 faces -Z (toward the table at z = -15)
@@ -1370,7 +1372,7 @@ describe('V3A customers gamble in the Lucky Lounge (Task 8)', () => {
     expect(seated.state.activity).toBe('gambling');
     expect(seated.rig.leftLeg!.rotation.x).toBeCloseTo(-Math.PI / 2, 6);
     expect(seated.rig.rightLeg!.rotation.x).toBeCloseTo(-Math.PI / 2, 6);
-    expect(seated.mesh.position.y).toBeCloseTo(-0.22, 6);
+    expect(seated.mesh.position.y).toBeCloseTo(5 - 0.22, 6);
     expect(seated.rig.leftArm!.rotation.x).toBeLessThan(-0.35);
     expect(seated.rig.leftArm!.rotation.x).toBeGreaterThan(-0.65);
     // A stand uses the playing_machine pose: legs straight, arms at the controls.
@@ -1386,12 +1388,18 @@ describe('V3A customers gamble in the Lucky Lounge (Task 8)', () => {
     // Witness: the seated gambler faces -Z; a player 3 m in front is seen, one behind is not.
     const world = new InteractableManager();
     const only = (a: { id: string }) => a.id === seated.state.id;
-    expect(manager.findWitness(new THREE.Vector3(23, 1.65, -14.06 - 3), world, undefined, only)).toBe(seated.state.id);
-    expect(manager.findWitness(new THREE.Vector3(23, 1.65, -14.06 + 3), world, undefined, only)).toBeNull();
-    expect(manager.findWitness(new THREE.Vector3(23, 1.65, -14.06 - 9), world, undefined, only)).toBeNull();
+    expect(manager.findWitness(new THREE.Vector3(23, 6.65, -14.06 - 3), world, undefined, only)).toBe(seated.state.id);
+    expect(manager.findWitness(new THREE.Vector3(23, 6.65, -14.06 + 3), world, undefined, only)).toBeNull();
+    expect(manager.findWitness(new THREE.Vector3(23, 6.65, -14.06 - 9), world, undefined, only)).toBeNull();
+
+    // A customer above the food court cannot see or be pickpocketed through its ceiling.
+    expect(manager.findWitness(new THREE.Vector3(23, 1.65, -17.06), world, undefined, only)).toBeNull();
+    const aim = new THREE.Vector3(0, 0, -1);
+    expect(manager.findPickpocketTarget(new THREE.Vector3(23, 1.65, -13), aim, world)?.id).not.toBe(seated.state.id);
+    expect(manager.findPickpocketTarget(new THREE.Vector3(23, 6.65, -13), aim, world)?.id).toBe(seated.state.id);
 
     // turnToward releases the seat first.
-    manager.turnToward(seated.state.id, new THREE.Vector3(23, 1.65, -10));
+    manager.turnToward(seated.state.id, new THREE.Vector3(23, 6.65, -10));
     expect(seated.state.targetSeatId).toBeNull();
     expect(seated.state.activity).toBe('lounging');
     expect(ctx.occupancy.holderOf('blackjack_seat_1')).toBeNull();
@@ -1570,7 +1578,7 @@ describe('V3B2 witness reporters (Task 5)', () => {
       const occupancy = new SeatOccupancy();
       occupancy.reserve(spot.id, gambler.state.id);
       occupancy.occupy(spot.id, gambler.state.id);
-      Object.assign(gambler.state, { activity: 'gambling', targetSeatId: spot.id, x: spot.x, z: spot.z,
+      Object.assign(gambler.state, { activity: 'gambling', targetSeatId: spot.id, x: spot.x, z: spot.z, floor: 1,
         yaw: spot.yaw, distracted: true, stateTimer: 30 });
       manager.update(0.016, null, undefined, { occupancy, spots: [spot] });
       expect(manager.startReport(gambler.state.id, { x: nodes[0].x, z: nodes[0].z })).toBe(true);
@@ -1741,7 +1749,7 @@ describe('V3B2 bar visits and 30 customers (Task 9)', () => {
     const agents = manager.getAgents();
     expect(agents).toHaveLength(30);
     expect(new Set(agents.map(a => a.id)).size).toBe(30);
-    expect(new Set(agents.map(a => `${a.x},${a.z}`)).size).toBe(30);
+    expect(new Set(agents.map(a => `${a.x},${a.z},${floorOf(a)}`)).size).toBe(30);
     expect(scene.children).toHaveLength(30);
     manager.dispose();
     expect(scene.children).toHaveLength(0);
@@ -1798,7 +1806,7 @@ describe('V3B2 bar visits and 30 customers (Task 9)', () => {
     const sitAt = (entry: Entry, spot: CasinoSeatSpot) => {
       ctx.occupancy.reserve(spot.id, entry.state.id);
       ctx.occupancy.occupy(spot.id, entry.state.id);
-      Object.assign(entry.state, { activity: 'gambling', targetSeatId: spot.id, x: spot.x, z: spot.z,
+      Object.assign(entry.state, { activity: 'gambling', targetSeatId: spot.id, x: spot.x, z: spot.z, floor: spot.floor,
         yaw: spot.yaw, distracted: true, stateTimer: 30 });
     };
     const [couch, stool] = entries;
@@ -1876,7 +1884,7 @@ describe('V3B2 bar visits and 30 customers (Task 9)', () => {
       expect(ctx.occupancy.isOccupied(spot.id)).toBe(true);
       expect(state.stateTimer).toBe(rollBarVisitSeconds(() => 0.5));
       expect([state.x, state.z, state.yaw]).toEqual([spot.x, spot.z, spot.yaw]);
-      expect(mesh.position.y).toBeCloseTo(COUCH_POSE.y, 6);
+      expect(mesh.position.y).toBeCloseTo(5 + COUCH_POSE.y, 6);
       expect(rig.leftLeg!.rotation.x).toBe(COUCH_POSE.leg);
     }
     manager.dispose();
@@ -2032,12 +2040,12 @@ describe('V4D customers in the crowd', () => {
       const npc = createCustomerNpcState('a', from.x + 0.5, from.z);
       const canWalk = vi.fn((_a: XZ, b: XZ) => b.x !== player.x || b.z !== player.z);
       const near = (n: XZ) => Math.hypot(n.x - npc.x, n.z - npc.z);
-      const start = nodes.map((_, i) => i).filter((i) => !nodes[i].stallId && canWalk(npc, nodes[i]))
+      const start = nodes.map((_, i) => i).filter((i) => !nodes[i].stallId && floorOf(nodes[i]) === 0 && canWalk(npc, nodes[i]))
         .reduce((best, i) => (near(nodes[i]) < near(nodes[best]) ? i : best));
-      const routes = nodes.flatMap((n, i) => (n.zone === undefined && near(n) > 0.3
+      const routes = nodes.flatMap((n, i) => (n.zone === undefined && !stairAt(n) && near(n) > 0.3
         ? [findWaypointIndexPath(nodes, start, i, canWalk)] : [])).filter((r) => r !== null);
       const roll = rng();
-      const expected = routes[Math.floor(roll * routes.length)].map((i) => ({ x: nodes[i].x, z: nodes[i].z }));
+      const expected = routes[Math.floor(roll * routes.length)].map((i) => placeOf(nodes[i]));
       canWalk.mockClear();
       giveUpDestination(npc, nodes, undefined, undefined, () => roll, canWalk);
       expect([{ x: npc.targetX, z: npc.targetZ }, ...npc.path], `seed ${seed}`).toEqual(expected);

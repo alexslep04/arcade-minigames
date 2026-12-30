@@ -61,8 +61,8 @@ export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   { id: 'camera_token_tap', zone: 'bar', x: -17, y: 4.2, z: 2.6, yaw: -0.758, pitch: -0.322 },
   // The casino's north-east corner and south-west corner, across the tables. The first
   // looks along the East wall, so the restroom doorway in that wall is beside its view.
-  { id: 'camera_casino_north', zone: 'casino', x: 28.6, y: 4.2, z: -16.6, yaw: -0.8, pitch: -0.255 },
-  { id: 'camera_casino_south', zone: 'casino', x: 17.6, y: 4.2, z: 16.6, yaw: 2.598, pitch: -0.268 },
+  { id: 'camera_casino_north', zone: 'casino', floor: 1, ceilingY: 10, x: 28.6, y: 9.2, z: -16.6, yaw: -0.8, pitch: -0.255 },
+  { id: 'camera_casino_south', zone: 'casino', floor: 1, ceilingY: 10, x: 17.6, y: 9.2, z: 16.6, yaw: 2.598, pitch: -0.268 },
   // Downstairs, on the electrical room's West wall over the door there, looking down at both panels.
   { id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: BASEMENT_CEILING_Y },
   // In the staff hallway's North-East corner, over both its doors to the arcade, the office's and the one of the stairs.

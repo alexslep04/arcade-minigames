@@ -5,7 +5,7 @@ import { CASINO_RESTROOM_BOUNDS } from '../../src/world/stallLayout';
 
 describe('pocketAreaAt', () => {
   it.each([
-    [23, 0, 'casino'], [-25, 10, 'bar'], [-34, -10, 'restroom'],
+    [23, 0, 'arcade'], [-25, 10, 'bar'], [-34, -10, 'restroom'],
     [-1, 26, 'restroom'], [0, 0, 'arcade'], [-20, -10, 'arcade'],
   ])('maps (%d, %d) to %s', (x, z, area) => {
     expect(pocketAreaAt(x, z)).toBe(area);

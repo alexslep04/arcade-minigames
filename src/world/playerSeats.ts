@@ -17,6 +17,7 @@ export type PlayerSeatId =
   | `lounge_seat_${number}`
   | 'lounge_armchair_seat'
   | `casino_couch_seat_${number}`
+  | `diner_bench_${number}_seat_${number}`
   | `waiting_bench_${number}_seat_${number}`
   | `south_booth_${number}_seat_${number}`
   | `bar_booth_${number}_seat_${number}`
@@ -68,7 +69,7 @@ export const BAR_BOOTHS: readonly Point[] = [{ x: -27.0, z: 20.6 }, { x: -22.5, 
 const eye = (seatH: number) => seatH + SEATED_EYE_ABOVE_SEAT_M;
 
 const customerSeat = (spot: CasinoSeatSpot, seatH: number, stand: readonly Point[]): PlayerSeat =>
-  ({ id: spot.id as PlayerSeatId, x: spot.x, z: spot.z, yaw: spot.yaw, eyeY: eye(seatH), stand });
+  ({ id: spot.id as PlayerSeatId, floor: spot.floor, x: spot.x, z: spot.z, yaw: spot.yaw, eyeY: eye(seatH), stand });
 
 const BAR_STOOL_H = 0.77;
 const stools: SeatFurniture[] = barStoolSeatSpots(TOKEN_TAP_BAR_LAYOUT.stoolX, TOKEN_TAP_BAR_LAYOUT.stoolZPositions)
@@ -89,6 +90,20 @@ const loungeSeat = (index: number): PlayerSeat => {
 
 const casinoSeat = (index: number, stand: readonly Point[]) =>
   customerSeat(CASINO_COUCH_SEATS[index], CASINO_COUCH.seatH, stand);
+
+/** The food court has two benches per table, with room to get up at either end. */
+export const DINER_TABLES = [-9.1, -4.6, 4.6, 9.1].map(z => ({ x: 23.4, z }));
+export const DINER_BENCHES = DINER_TABLES.flatMap(({ x, z }, i) => [-1, 1].map((side, j) => ({
+  x, z: z + side * 0.96, side, name: `diner_bench_${2 * i + j}` as const,
+})));
+const dinerBenches: SeatFurniture[] = DINER_BENCHES.map(({ name, x, z, side }) => ({
+  name,
+  seats: [-1, 1].map((end, n) => ({
+    id: `${name}_seat_${n}` as const, x: x + end * 0.48, z: z - side * 0.06,
+    yaw: side > 0 ? Math.PI : 0, eyeY: eye(0.48),
+    stand: [end, -end].map(dir => ({ x: x + dir * 1.55, z })),
+  })),
+}));
 
 const WAITING_BENCH_H = 0.52;
 const waitingBenches: SeatFurniture[] = WAITING_BENCHES.map(({ x, z, yaw }, i) => ({
@@ -206,6 +221,7 @@ export const SEAT_FURNITURE: readonly SeatFurniture[] = [
       casinoSeat(2, [{ x: 18.75, z: -13.9 }, { x: 18.75, z: -13.1 }, CASINO_COUCH_SEATS[1].entry, CASINO_COUCH_SEATS[0].entry]),
     ],
   },
+  ...dinerBenches,
   ...waitingBenches,
   ...southBooths,
   ...barBooths,

@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import type { AssetRegistry } from './assets';
 import type { InteractableManager } from './interactables';
-import { VENDING_MACHINES, type VendingId } from './jobSpots';
+import { DELUXE_PRICE_CENTS, SODAS } from '../sim/config';
+import type { SodaId } from '../sim/types';
+import { SODA_IDS } from '../sim/vending';
+import { DELUXE_MACHINE, VENDING_MACHINES, type VendingId } from './jobSpots';
 import { keepLit } from './lighting';
 import type { PhysicsWorld } from './physics';
 
@@ -81,7 +84,61 @@ export class VendingMachines {
   }
 }
 
-/** Builds the six Fizz-O-Matics at `VENDING_MACHINES`: solid, sight-blocking and usable. */
+export type DeluxeId = 'deluxe' | `deluxe_${SodaId}`;
+
+export function deluxeChoice(id: string): SodaId | undefined {
+  return id.startsWith('deluxe_') ? SODA_IDS.find(soda => id === `deluxe_${soda}`) : undefined;
+}
+
+const FLAVOUR_COLOURS: Record<SodaId, string> = {
+  fizz_rush: '#ff8386', steady_cola: '#f2b079', glow_grape: '#c7a3ff',
+  quick_ginger: '#ffd754', endless_energy: '#65efed', lucky_lime: '#b7ed68',
+};
+
+/** The illuminated fascia and each selection key are part of the cabinet. No overlay or pause. */
+function addDeluxePanel(machine: THREE.Object3D, interactables: InteractableManager): void {
+  function panel(width: number, height: number, x: number, y: number, z: number, paint: (ctx: CanvasRenderingContext2D) => void) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(width * 1000);
+    canvas.height = Math.round(height * 1000);
+    const ctx = canvas.getContext('2d')!;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    paint(ctx);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map }));
+    face.position.set(x, y, z);
+    machine.add(face);
+    return face;
+  }
+
+  panel(0.92, 1.28, 0, 1.24, 0.41, ctx => {
+    ctx.fillStyle = '#ffce6d';
+    ctx.fillRect(0, 0, 920, 1280);
+    ctx.fillStyle = '#25152c';
+    ctx.fillRect(12, 12, 896, 1256);
+    ctx.fillStyle = '#ffce6d';
+    ctx.font = 'bold 118px sans-serif';
+    ctx.fillText('DELUXE', 460, 103);
+    ctx.font = 'bold 41px monospace';
+    ctx.fillText(`PICK YOUR FIZZ  /  $${(DELUXE_PRICE_CENTS / 100).toFixed(2)}`, 460, 210);
+    ctx.fillText('AIM AT A DRINK + PRESS E', 460, 1190);
+  });
+
+  SODA_IDS.forEach((soda, i) => {
+    const key = panel(0.40, 0.25, i % 2 ? 0.215 : -0.215, 1.475 - Math.floor(i / 2) * 0.28, 0.418, ctx => {
+      ctx.fillStyle = FLAVOUR_COLOURS[soda];
+      ctx.fillRect(0, 0, 400, 250);
+      ctx.fillStyle = '#211632';
+      ctx.font = 'bold 66px sans-serif';
+      SODAS[soda].name.split(' ').forEach((word, row) => ctx.fillText(word, 200, 86 + row * 77, 366));
+    });
+    interactables.register(`deluxe_${soda}`, key);
+  });
+}
+
+/** Only the ordinary Fizz-O-Matics have restock jobs and SOLD OUT cards. */
 export async function buildVendingMachines(
   scene: THREE.Scene,
   physics: Pick<PhysicsWorld, 'addStaticBox'>,
@@ -89,7 +146,7 @@ export async function buildVendingMachines(
   assets: AssetRegistry,
 ): Promise<VendingMachines> {
   const machines: THREE.Object3D[] = [];
-  for (const { id, x, z, rotY } of VENDING_MACHINES) {
+  for (const { id, x, z, rotY } of [...VENDING_MACHINES, DELUXE_MACHINE]) {
     const machine = await assets.instantiate('vending_machine');
     machine.name = id;
     machine.position.set(x, 0, z);
@@ -98,7 +155,8 @@ export async function buildVendingMachines(
     interactables.registerOccluder(machine);
     interactables.register(id, machine);
     physics.addStaticBox(x, 1.0, z, 0.46, 1.0, 0.5);
-    machines.push(machine);
+    if (id === 'deluxe') addDeluxePanel(machine, interactables);
+    else machines.push(machine);
   }
   return new VendingMachines(machines);
 }

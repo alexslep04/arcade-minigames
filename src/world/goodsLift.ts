@@ -37,7 +37,7 @@ export type LiftEvent = 'closing' | 'reopening' | 'cancelled' | 'departed' | 'ha
 /** The button at each landing, and the one in the car on each floor. */
 export type LiftButtonId = 'lift_call_middle' | 'lift_call_basement' | 'lift_down' | 'lift_up';
 
-const otherFloor = (floor: FloorId): FloorId => (floor === 0 ? -1 : 0);
+const otherFloor = (floor: FloorId): 0 | -1 => (floor === 0 ? -1 : 0);
 
 export class GoodsLift {
   /** The worker has the car while loading or unloading the trolley. */
@@ -48,10 +48,10 @@ export class GoodsLift {
     return this.begin(otherFloor(this.car), true);
   }
 
-  private car: FloorId = 0;
+  private car: 0 | -1 = 0;
   private now: LiftPhase = 'open';
   /** Where it goes, or will once its doorway is clear. */
-  private bound: FloorId | null = null;
+  private bound: 0 | -1 | null = null;
   /** Into the phase. */
   private seconds = 0;
   /** From when the doors are shut till they are open: nobody passes. */
@@ -59,7 +59,7 @@ export class GoodsLift {
   private powerOut = false;
 
   /** Where the car is. Changes halfway. */
-  get floor(): FloorId {
+  get floor(): 0 | -1 {
     return this.car;
   }
 
@@ -83,6 +83,7 @@ export class GoodsLift {
   }
 
   private begin(to: FloorId, freight = false): boolean {
+    if (to === 1) return false;
     if (this.loading && !freight) return false;
     if (this.now !== 'open' || this.bound !== null || this.powerOut) return false;
     this.bound = to;
@@ -173,6 +174,7 @@ export class GoodsLift {
 
   /** A new shift, a restart: it stands there with its doors open. Whoever is in it is `LiftRider`'s to put out. */
   reset(floor: FloorId = 0): void {
+    if (floor === 1) throw new Error("No goods lift on the casino floor");
     this.loading = false;
     this.car = floor;
     this.now = 'open';
@@ -347,8 +349,9 @@ export function guardsWhoSaw(guards: readonly LiftGuard[], end: XZ, walk: Walk):
 
 /** Who of them hears it goes to the end he hears, by `walk` from the end it left. */
 export function guardsWhoHear(
-  others: readonly LiftHearer[], { to, ends }: { to: FloorId; ends: Readonly<Record<FloorId, XZ>> }, walk: Walk,
-): Errand[] {
+  others: readonly LiftHearer[], { to, ends }: { to: FloorId; ends: Readonly<Record<0 | -1, XZ>> }, walk: Walk,
+): (Errand & { to: 0 | -1 })[] {
+  if (to === 1) return [];
   const from = otherFloor(to);
   return others.flatMap(({ guard, metres }) => {
     const back = mayHear(ends[from], guard) ? walk(ends[from], guard) : Infinity;

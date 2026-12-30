@@ -40,8 +40,8 @@ const occludersOf = (interactables: InteractableManager) =>
 const boundsOf = (object: THREE.Object3D) => new THREE.Box3().setFromObject(object, true);
 const expectBounds = (object: THREE.Object3D, min: number[], max: number[]) => {
   const b = boundsOf(object);
-  min.forEach((v, i) => expect(b.min.getComponent(i), `${object.name} min ${i}`).toBeCloseTo(v, 6));
-  max.forEach((v, i) => expect(b.max.getComponent(i), `${object.name} max ${i}`).toBeCloseTo(v, 6));
+  min.forEach((v, i) => expect(b.min.getComponent(i), `${object.name} min ${i}`).toBeCloseTo(v + (i === 1 ? 5 : 0), 6));
+  max.forEach((v, i) => expect(b.max.getComponent(i), `${object.name} max ${i}`).toBeCloseTo(v + (i === 1 ? 5 : 0), 6));
 };
 
 let mock: ReturnType<typeof createMock2dDocument>;
@@ -86,21 +86,21 @@ describe('casino furnishing', () => {
       expect(arcade.staticBoxes).toContainEqual(box);
       expect(21.7 - b.max.x).toBeGreaterThanOrEqual(0.7 - 1e-6);
     }
-    expect(arcade.staticBoxes).toContainEqual({ x: 23, y: 0.5, z: -15, hx: 1.3, hy: 0.5, hz: 0.68 });
+    expect(arcade.staticBoxes).toContainEqual({ x: 23, y: 5.5, z: -15, hx: 1.3, hy: 0.5, hz: 0.68 });
   });
 
-  it('each couch seat is reachable: node 28 → approach → entry stays ≥ 0.3 m from every solid box', () => {
-    const north = { kind: 'couch', z: -16.525, yaw: 0, approach: { x: 20.75, z: -15.675 } };
+  it('each couch seat is reachable: nearest upper node → approach → entry stays ≥ 0.3 m from every solid box', () => {
+    const north = { kind: 'couch', floor: 1, z: -16.525, yaw: 0, approach: { x: 20.75, z: -15.675 } };
     expect(CASINO_COUCH_SEATS).toEqual([
       { ...north, id: 'casino_couch_seat_0', interactableId: 'casino_couch_seat_0', x: 20.3, entry: { x: 20.3, z: -15.675 } },
       { ...north, id: 'casino_couch_seat_1', interactableId: 'casino_couch_seat_1', x: 19.3, entry: { x: 19.3, z: -15.675 } },
-      { id: 'casino_couch_seat_2', interactableId: 'casino_couch_seat_2', kind: 'couch', x: 17.875, z: -14.8,
+      { id: 'casino_couch_seat_2', interactableId: 'casino_couch_seat_2', kind: 'couch', floor: 1, x: 17.875, z: -14.8,
         yaw: Math.PI / 2, approach: { x: 18.625, z: -13.1 }, entry: { x: 18.625, z: -14.8 } },
     ]);
-    const solid = arcade.staticBoxes.filter((b) => b.y + b.hy > 0.1);
+    const solid = arcade.staticBoxes.filter((b) => b.y + b.hy > 5.1);
     for (const spot of CASINO_COUCH_SEATS) {
       const [node, approach, entry] = seatWalk(spot);
-      expect(node).toMatchObject({ x: 20.95, z: -12.5 });
+      expect(node).toMatchObject(spot.id.endsWith('_2') ? { x: 18, z: -12.6, floor: 1 } : { x: 20.95, z: -12.5, floor: 1 });
       for (const [a, b] of [[node, approach], [approach, entry]]) {
         expect(arcade.interactables.canWalk(a, b), spot.id).toBe(true);
         expect(walkGap(a, b, solid), spot.id).toBeGreaterThanOrEqual(0.3);
@@ -129,7 +129,7 @@ describe('casino furnishing', () => {
     const occluders = occludersOf(arcade.interactables);
     CASINO_SUIT_SIGNS.forEach(({ x, y, z, rotY }, i) => {
       const sign = named(`casino_suit_sign_${i}`);
-      expect([...sign.position.toArray(), sign.rotation.y]).toEqual([x, y, z, rotY]);
+      expect([...sign.position.toArray(), sign.rotation.y]).toEqual([x, 5 + y, z, rotY]);
       const size = boundsOf(sign).getSize(new THREE.Vector3());
       expect(size.y).toBeCloseTo(1.1, 6);
       expect(rotY === 0 ? size.x : size.z).toBeCloseTo(1.1, 6);
@@ -179,7 +179,7 @@ describe('casino furnishing', () => {
     expect(CASINO_COUCH_TABLE).toEqual({ x: 19.65, z: -14.8, w: 1.3, d: 0.8, h: 0.42 });
     const occluders = occludersOf(arcade.interactables);
     const hasBox = (x: number, y: number, z: number, hx: number, hy: number, hz: number) =>
-      expect(arcade.staticBoxes.some((b) => [b.x - x, b.y - y, b.z - z, b.hx - hx, b.hy - hy, b.hz - hz]
+      expect(arcade.staticBoxes.some((b) => [b.x - x, b.y - 5 - y, b.z - z, b.hx - hx, b.hy - hy, b.hz - hz]
         .every((d) => Math.abs(d) < 1e-6)), `box at ${x}, ${z}`).toBe(true);
 
     CASINO_PALMS.forEach(({ x, z }, i) => {
@@ -188,7 +188,7 @@ describe('casino furnishing', () => {
       expect(occluders.has(palm)).toBe(true);
       // Its fronds stay inside the room.
       const b = boundsOf(palm);
-      expect(b.min.y).toBeCloseTo(0, 6);
+      expect(b.min.y).toBeCloseTo(5, 6);
       expect(b.min.x).toBeGreaterThan(17.18);
       expect(b.max.x).toBeLessThan(29);
       expect(b.min.z).toBeGreaterThan(-17);
@@ -206,18 +206,18 @@ describe('casino furnishing', () => {
 
   it('sconces sit above head height with no light', () => {
     expect(CASINO_SCONCES).toEqual([
-      { x: 17.22, y: 2.7, z: -12.0, rotY: Math.PI / 2 },
-      { x: 17.22, y: 2.7, z: 11.7, rotY: Math.PI / 2 },
+      { x: 17.22, y: 2.7, z: -14.5, rotY: Math.PI / 2 },
+      { x: 17.22, y: 2.7, z: 14.5, rotY: Math.PI / 2 },
       { x: 28.96, y: 2.7, z: -3.5, rotY: -Math.PI / 2 },
       { x: 28.96, y: 2.7, z: 3.5, rotY: -Math.PI / 2 },
       { x: 21.0, y: 2.7, z: 16.96, rotY: Math.PI },
       { x: 24.5, y: 2.7, z: 16.96, rotY: Math.PI },
     ]);
-    const room = new THREE.Box3(new THREE.Vector3(17.18, 0, -17), new THREE.Vector3(29, 5, 17));
+    const room = new THREE.Box3(new THREE.Vector3(17.18, 5, -17), new THREE.Vector3(29, 10, 17));
     CASINO_SCONCES.forEach(({ x, y, z, rotY }, i) => {
       const sconce = named(`casino_sconce_${i}`);
-      expect([...sconce.position.toArray(), sconce.rotation.y]).toEqual([x, y, z, rotY]);
-      expect(boundsOf(sconce).min.y).toBeGreaterThan(2.3);
+      expect([...sconce.position.toArray(), sconce.rotation.y]).toEqual([x, 5 + y, z, rotY]);
+      expect(boundsOf(sconce).min.y).toBeGreaterThan(7.3);
       expect(room.containsBox(boundsOf(sconce)), sconce.name).toBe(true);
       let glows = false;
       sconce.traverse((o) => {

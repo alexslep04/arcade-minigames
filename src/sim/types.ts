@@ -63,7 +63,7 @@ export type DrinkId =
   | 'high_roller'
   | 'tap_water';
 
-/** The Fizz-O-Matic's random sodas. */
+/** The six Fizz-O-Matic drinks, also available by choice at the Deluxe. */
 export type SodaId =
   | 'fizz_rush'
   | 'steady_cola'
@@ -846,4 +846,5 @@ export type Action =
   | { type: 'LOAN_BORROW'; playerId: PlayerId; principalCents: number }
   | { type: 'LOAN_REPAY'; playerId: PlayerId; amountCents: number }
   | { type: 'BAR_BUY_DRINK'; playerId: PlayerId; drinkId: DrinkId }
-  | { type: 'VEND_BUY'; playerId: PlayerId; machine: number };
+  | { type: 'VEND_BUY'; playerId: PlayerId; machine: number }
+  | { type: 'VEND_BUY'; playerId: PlayerId; machine: 'deluxe'; soda: SodaId };

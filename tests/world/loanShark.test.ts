@@ -49,7 +49,7 @@ describe('Frank', () => {
 
     expect(FRANK_SEAT).toEqual({ x: 26.7, z: 14.4, yaw: -Math.PI * 0.72 });
     expect(frank.name).toBe('loan_shark_npc');
-    expect(frank.position.toArray()).toEqual([FRANK_SEAT.x, COUCH_POSE.y, FRANK_SEAT.z]);
+    expect(frank.position.toArray()).toEqual([FRANK_SEAT.x, 5 + COUCH_POSE.y, FRANK_SEAT.z]);
     expect(frank.rotation.y).toBe(FRANK_SEAT.yaw);
     expect((arcade.populated as unknown as { loanSharkObject: THREE.Object3D }).loanSharkObject).toBe(frank);
   });
@@ -96,27 +96,27 @@ describe('Frank', () => {
       const middle = boundsOf(part).getCenter(new THREE.Vector3());
       expect(staticBoxes.some((b) => covers(b, middle)), part.name).toBe(true);
     }
-    expect(boundsOf(chair).max.y).toBeCloseTo(0.95, 6);
-    expect(staticBoxes).toContainEqual({ x: 26.15, y: 0.275, z: 15.05, hx: 0.24, hy: 0.275, hz: 0.24 });
+    expect(boundsOf(chair).max.y).toBeCloseTo(5.95, 6);
+    expect(staticBoxes).toContainEqual({ x: 26.15, y: 5.275, z: 15.05, hx: 0.24, hy: 0.275, hz: 0.24 });
     const top = boundsOf(table);
-    expect(top.min.y).toBeCloseTo(0, 6);
-    expect(top.max.y).toBeCloseTo(0.55, 6);
+    expect(top.min.y).toBeCloseTo(5, 6);
+    expect(top.max.y).toBeCloseTo(5.55, 6);
     // Beside the chair, not inside it.
     expect(Math.hypot(table.position.x - chair.position.x, table.position.z - chair.position.z))
       .toBeGreaterThan(FRANK_ARMCHAIR.size / 2 + FRANK_SIDE_TABLE.radius);
     // The standing Frank's box is gone.
-    expect(staticBoxes).not.toContainEqual({ x: 26.7, y: 0.9, z: 14.4, hx: 0.35, hy: 0.9, hz: 0.35 });
+    expect(staticBoxes).not.toContainEqual({ x: 26.7, y: 5.9, z: 14.4, hx: 0.35, hy: 0.9, hz: 0.35 });
   });
 
   it('the corner blocks no nav edge and keeps the walk-up spot clear', () => {
     expectNavEdgesWalkable(arcade);
-    expect(arcade.staticBoxes.filter((b) => b.y > 0 && b.y - b.hy < 1.8 &&
+    expect(arcade.staticBoxes.filter((b) => b.y + b.hy > 5 && b.y - b.hy < 6.8 &&
       Math.abs(b.x - WALK_UP.x) < b.hx + 0.3 && Math.abs(b.z - WALK_UP.z) < b.hz + 0.3)).toEqual([]);
   });
 
   it('the walk to the two Monte seats beside him stays 0.3 m clear of everything solid, low furniture included', () => {
     const { casinoSeatSpots } = arcade.populated as unknown as { casinoSeatSpots: CasinoSeatSpot[] };
-    const solid = arcade.staticBoxes.filter((b) => b.y + b.hy > 0);
+    const solid = arcade.staticBoxes.filter((b) => b.y + b.hy > 5);
     for (const id of ['monte_seat_1', 'monte_seat_2']) {
       const stops = seatWalk(casinoSeatSpots.find((s) => s.id === id)!);
       for (let leg = 0; leg < stops.length - 1; leg++) {
@@ -134,7 +134,7 @@ describe('Frank', () => {
     };
     const camera = new THREE.PerspectiveCamera();
     const aim = (state: GameState, target: THREE.Vector3) => {
-      camera.position.set(WALK_UP.x, 1.65, WALK_UP.z);
+      camera.position.set(WALK_UP.x, 6.65, WALK_UP.z);
       camera.lookAt(target);
       camera.updateMatrixWorld(true);
       return arcade.interactables.update(camera, state, P);
@@ -145,7 +145,7 @@ describe('Frank', () => {
         id: 'loan_shark', prompt: '[E] Talk to Frank (VIP Cash Loans)', actionable: true,
       });
     }
-    const chest = new THREE.Vector3(FRANK_SEAT.x, 1.15, FRANK_SEAT.z);
+    const chest = new THREE.Vector3(FRANK_SEAT.x, 6.15, FRANK_SEAT.z);
     expect(aim(owing, chest)?.prompt).toBe('[E] Talk to Frank — Debt: $10.00');
     expect(aim(base, chest)).toEqual({
       id: 'loan_shark', prompt: 'Frank: "Come see me during your shift if you need cash."', actionable: false,
