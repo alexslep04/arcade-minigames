@@ -122,6 +122,8 @@ export interface AreaSpec {
   searchPoints: readonly SearchPoint[];
   /** Outside the doorway, where a customer reporting to a guard inside waits. Required when `customers` is false. */
   waitPoint: XZ | null;
+  /** Parts of it that are waited for elsewhere: those by another of its ways in. */
+  otherWaits?: readonly { bounds: readonly Rect[]; waitPoint: XZ }[];
 }
 
 /** What a guard needs to follow someone into an area and search it. */
@@ -181,6 +183,14 @@ const doorwayBounds = (door: StairDoor): Rect => {
 const stairwellBounds = ({ flights, well }: StairSpec): Rect[] =>
   [...flights.flatMap((flight): Rect[] => [{ ...flight, floor: 0 }, { ...flight, floor: -1 }]), ...(well ? [well.head, well.foot] : [])]
     .map(({ minX, maxX, minZ, maxZ, floor }) => ({ minX, maxX, minZ, maxZ, floor }));
+
+/** What of the service corridor is by the West stairs: they and their doorway, the passage from them and the loop's West side. */
+const WEST_STAIRS_SIDE: readonly Rect[] = [
+  ...stairwellBounds(WEST_STAIRS), WEST_STAIRS_PASSAGE, SERVICE_CORRIDOR[3],
+  ...WEST_STAIRS.well.doors.map(({ min, max, inside, outside }): Rect => ({ minX: min, maxX: max, minZ: inside, maxZ: outside })),
+];
+/** Those stairs are off the staff hallway, so it is before that one's door in the West wing. */
+const WEST_STAIRS_WAIT_POINT: XZ = { x: doorCentreX(STAFF_WING_WEST_DOOR), z: STAFF_WING_BOUNDS.maxZ + 1.8 };
 
 const middleOf = ({ minX, maxX, minZ, maxZ, floor }: Rect): Place => placeOf({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, floor });
 
@@ -401,6 +411,7 @@ export const AREA_SPECS: readonly AreaSpec[] = [
     ],
     searchFromSighting: true,
     waitPoint: placeOf(SOUTH_STAIRS.top),
+    otherWaits: [{ bounds: WEST_STAIRS_SIDE, waitPoint: WEST_STAIRS_WAIT_POINT }],
   },
   // V7 storage: the old stockroom's stock, fenced off in the storage hall.
   {

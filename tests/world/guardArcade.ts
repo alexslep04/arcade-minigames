@@ -6,7 +6,7 @@ import { AREA_SPECS, DOOR_SPECS, doorSpec, followAreas } from '../../src/world/d
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
 import { GUARD_FACE_TURN_RATE, GUARD_LOOK_TURN_RATE } from '../../src/world/guardSearch';
-import { SecurityGuardManager } from '../../src/world/securityGuards';
+import { BASEMENT_GUARD_ID, SecurityGuardManager } from '../../src/world/securityGuards';
 import { distanceOnFloor, floorOf, groundY, placeOf, sameFloor, type XZ } from '../../src/world/floors';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
@@ -20,8 +20,10 @@ const LONG = 120_000;
 
 const assets = { instantiate: async () => new THREE.Group() } as unknown as AssetRegistry;
 
-/** Moves every guard but the first far off the fixture, facing away from it. */
+/** Moves every guard but the first far off the fixture, facing away from it. The basement's own, who has tests of his own, goes home for the day. */
 export function parkOthers(guards: SecurityGuardManager) {
+  const all = guards.getAgents() as unknown as { id: string }[];
+  all.splice(0, all.length, ...all.filter(({ id }) => id !== BASEMENT_GUARD_ID));
   guards.getAgents().slice(1).forEach((g, i) => Object.assign(g, { x: 1000 + i * 10, z: -1000 }));
 }
 

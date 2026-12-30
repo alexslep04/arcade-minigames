@@ -314,7 +314,7 @@ const CORNER_M = 0.7;
 /** Solid ground lies here all along the basement, so its two sides have stairs of their own. */
 const BASEMENT_DIVIDE_X = 12.6;
 /** The stairs that lead to somebody's side of the basement, or all if none does. */
-function stairsTo(below: XZ, stairs: readonly StairSpec[]): readonly StairSpec[] {
+export function stairsTo(below: XZ, stairs: readonly StairSpec[] = STAIRS): readonly StairSpec[] {
   const own = stairs.filter(({ bottom }) => bottom.x > BASEMENT_DIVIDE_X === below.x > BASEMENT_DIVIDE_X);
   return own.length > 0 ? own : stairs;
 }

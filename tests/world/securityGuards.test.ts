@@ -4,6 +4,7 @@ import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } fr
 import { placeOfEye, placeOfFeet } from '../../src/world/floors';
 import { InteractableManager, type DoorInteractableId } from '../../src/world/interactables';
 import {
+  BASEMENT_GUARD_ID,
   GUARD_CHASE_SPEED_MPS,
   GUARD_DOOR_AVOID_SECONDS,
   GUARD_DOOR_PAUSE_SECONDS,
@@ -65,7 +66,9 @@ it('V3C2: guards start out on the floor, never in a staff room or a restroom ann
     vi.fn(), undefined, undefined, () => 0);
   // Ruling R17: arcade floor nodes only, never the security door's front node 53.
   // V4D: four guards share the floor nodes in shifts 1-4, five from shift 5.
-  const startNodes = () => guards.getAgents().map(g => nodes.findIndex(n => n.x === g.x && n.z === g.z));
+  // V7: the basement's own has a start of his own.
+  const upstairs = () => guards.getAgents().filter(g => g.id !== BASEMENT_GUARD_ID);
+  const startNodes = () => upstairs().map(g => nodes.findIndex(n => n.x === g.x && n.z === g.z));
   guards.reset(1);
   expect(startNodes()).toEqual([1, 9, 18, 27]);
   guards.reset(5);
@@ -73,7 +76,8 @@ it('V3C2: guards start out on the floor, never in a staff room or a restroom ann
   for (const shift of [1, 5]) {
     guards.reset(shift);
     expect(startNodes().every(i => i >= 0 && i <= 36), `shift ${shift}`).toBe(true);
-    for (const g of guards.getAgents()) {
+    expect(guards.getAgents()).toHaveLength(upstairs().length + 1);
+    for (const g of upstairs()) {
       const node = nodes.find(n => n.x === g.x && n.z === g.z);
       expect(node, `${g.id} on a node`).toBeDefined();
       expect(node!.zone, `${g.id} in shift ${shift}`).toBeUndefined();
@@ -90,7 +94,8 @@ it('V4E: rooms added to the graph leave the guards\' starts alone', async () => 
       vi.fn(), undefined, undefined, () => 0);
     const at = [1, 5].map(shift => {
       guards.reset(shift, { tail: true });
-      return guards.getAgents().map(({ id, x, z }) => ({ id, x, z }));
+      // The basement's own (V7) is not among them, and the graph without the basement has none.
+      return guards.getAgents().filter(({ id }) => id !== BASEMENT_GUARD_ID).map(({ id, x, z }) => ({ id, x, z }));
     });
     guards.dispose();
     return at;
@@ -1426,13 +1431,14 @@ describe('V4D four and five guards (Task 6)', () => {
 
   it('has 4 guards in shifts 1–4 and 5 from shift 5', async () => {
     const { guards, scene } = await create();
-    // Five guards at most, plus the penalty shift's tail.
-    expect(scene.children).toHaveLength(6);
+    // Five guards at most, plus the penalty shift's tail, plus the basement's own (V7).
+    expect(scene.children).toHaveLength(7);
     for (const [shiftNumber, count] of [[1, 4], [2, 4], [4, 4], [5, 5], [9, 5], [1, 4]]) {
       expect(guardCount(shiftNumber)).toBe(count);
       guards.reset(shiftNumber);
-      expect(guards.getAgents(), `shift ${shiftNumber}`).toHaveLength(count);
-      expect(scene.children.filter(mesh => mesh.visible), `shift ${shiftNumber}`).toHaveLength(count);
+      expect(guards.getAgents().filter(g => g.home === 0), `shift ${shiftNumber}`).toHaveLength(count);
+      expect(guards.getAgents().filter(g => g.home !== 0).map(g => g.id), `shift ${shiftNumber}`).toEqual([BASEMENT_GUARD_ID]);
+      expect(scene.children.filter(mesh => mesh.visible), `shift ${shiftNumber}`).toHaveLength(count + 1);
     }
     guards.dispose();
     expect(scene.children).toHaveLength(0);
@@ -1444,9 +1450,12 @@ describe('V4D four and five guards (Task 6)', () => {
     for (const shiftNumber of [1, 5]) {
       guards.reset(shiftNumber);
       other.guards.reset(shiftNumber);
-      const starts = guards.getAgents().map(({ x, z }) => ({ x, z }));
+      const startsOf = (all: SecurityGuardManager) => all.getAgents().map(({ x, z, home }) => ({ x, z, home }));
       // Deterministic: the rng only picks patrol destinations.
-      expect(other.guards.getAgents().map(({ x, z }) => ({ x, z }))).toEqual(starts);
+      expect(startsOf(other.guards)).toEqual(startsOf(guards));
+      // The basement's own (V7) is a floor away from them all.
+      const starts = startsOf(guards).filter(({ home }) => home === 0);
+      expect(starts).toHaveLength(guardCount(shiftNumber));
       starts.forEach((a, i) => {
         expect(nodes.some(n => n.x === a.x && n.z === a.z), `guard ${i} on a node`).toBe(true);
         expect(Math.hypot(a.x - SPAWN_POS.x, a.z - SPAWN_POS.z), `guard ${i} and spawn`).toBeGreaterThanOrEqual(8);
@@ -1484,11 +1493,11 @@ describe('V3C2 desk visits, guard keys and the tail (Task 11)', () => {
     const guards = await SecurityGuardManager.create(scene, assets, nodes, new InteractableManager(), vi.fn(),
       undefined, undefined, () => 0);
     expect(TAIL_DISTANCE_M).toEqual([3, 6]);
-    expect(scene.children).toHaveLength(6);
+    expect(scene.children).toHaveLength(7); // with the basement's own (V7)
     for (const shift of [1, 5]) {
       guards.reset(shift, { tail: true });
       const tail = guards.getAgents().find(g => g.id === TAIL_GUARD_ID)!;
-      expect(guards.getAgents()).toHaveLength(shift >= 5 ? 6 : 5);
+      expect(guards.getAgents()).toHaveLength(shift >= 5 ? 7 : 6);
       expect(tail.mode).toBe('tailing');
       expect({ x: tail.x, z: tail.z }).toEqual({ x: -1, z: -15.5 }); // node 3, 5.5 m from the spawn
       expect(scene.children[5].visible).toBe(true);

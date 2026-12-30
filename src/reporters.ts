@@ -10,6 +10,7 @@ interface StaffArea {
   doorways: readonly XZ[];
   /** The spot outside its door where a reporter waits. */
   waitPoint: XZ;
+  otherWaits?: AreaSpec['otherWaits'];
 }
 
 export const staffAreas = (specs: readonly AreaSpec[]): StaffArea[] => specs
@@ -18,6 +19,7 @@ export const staffAreas = (specs: readonly AreaSpec[]): StaffArea[] => specs
     bounds: area.bounds,
     doorways: areaDoorways(area),
     waitPoint: area.waitPoint!,
+    otherWaits: area.otherWaits,
   }));
 
 export const STAFF_AREAS: readonly StaffArea[] = staffAreas(AREA_SPECS);
@@ -32,6 +34,12 @@ const IN_DOORWAY_M = 0.4;
 const staffAreaAt = (p: XZ, areas: readonly StaffArea[]): StaffArea | undefined =>
   areas.find(({ bounds }) => bounds.some((b) => inRect(p, b))) ??
   areas.find(({ doorways }) => doorways.some((d) => distanceOnFloor(p, d) <= IN_DOORWAY_M));
+
+/** Where a reporter waits for the guard at `p`, or null if he is in no staff room. */
+function waitPointFor(p: XZ, areas: readonly StaffArea[]): XZ | null {
+  const area = staffAreaAt(p, areas);
+  return area ? (area.otherWaits?.find(({ bounds }) => bounds.some((b) => inRect(p, b))) ?? area).waitPoint : null;
+}
 
 /** Spec 4.4: a report lands at this age even if no guard was reached. */
 export const REPORT_TIMEOUT_SECONDS = 25;
@@ -111,11 +119,11 @@ export function reporterDestination(
     .sort((a, b) => distanceOnFloor(a, from) - distanceOnFloor(b, from));
   const nearest = byDistance.find((guard) => !staffAreaAt(guard, areas)) ?? byDistance[0];
   if (nearest) {
-    const wait = staffAreaAt(nearest, areas)?.waitPoint;
+    const wait = waitPointFor(nearest, areas);
     return placeOf(wait && sameFloor(wait, from) ? wait : nearest);
   }
-  const wait = guards.map((guard) => staffAreaAt(guard, areas)?.waitPoint)
-    .find((point) => point !== undefined && sameFloor(point, from));
+  const wait = guards.map((guard) => waitPointFor(guard, areas))
+    .find((point) => point !== null && sameFloor(point, from));
   return wait ? placeOf(wait) : null;
 }
 
