@@ -70,7 +70,7 @@ const STANDARD: ShiftJob[] = [
 describe('jobTool', () => {
   it('each job names the tool it needs', () => {
     expect(JOB_TYPES.map(jobTool)).toEqual([
-      'toolkit', 'mop', 'toolkit', null, null, 'jukeboxKey', null, null, 'plunger', null,
+      'toolkit', 'mop', 'toolkit', null, null, 'jukeboxKey', null, null, 'plunger', null, null, null,
     ]);
     expect(jobTool('restore_power')).toBe('repairKit');
   });
@@ -119,24 +119,27 @@ describe('V3B job constants', () => {
     expect([TRASH_PULL_HOLD_SECONDS, JUKEBOX_REPAIR_HOLD_SECONDS, UNCLOG_HOLD_SECONDS]).toEqual([1, 3, 3]);
   });
 
-  it('the pool has ten types with their pay', () => {
+  it('the pool has twelve types with their pay', () => {
     expect(JOB_TYPES).toEqual([
       'repair', 'clean_spill', 'unjam_claw', 'collect_glasses',
       'take_trash', 'repair_jukebox', 'restock_vending', 'refill_soap', 'unclog_toilet',
-      'restock_stockroom',
+      'restock_stockroom', 'restock_bar', 'load_ticket_rolls',
     ]);
     expect(JOB_REWARD_CENTS).toEqual({
       repair: 400, clean_spill: 300, unjam_claw: 300, collect_glasses: 300,
       take_trash: 300, repair_jukebox: 400, restock_vending: 300, refill_soap: 300, unclog_toilet: 300,
-      restock_stockroom: 300, restore_power: 300,
+      restock_stockroom: 300, restore_power: 300, restock_bar: 300, load_ticket_rolls: 300,
     });
   });
 
   it('names the item of each item job', () => {
     expect(JOB_ITEM_KIND).toEqual({
       take_trash: 'trash', restock_vending: 'crate', refill_soap: 'soap', restock_stockroom: 'prize_box',
+      restock_bar: 'bottle_crate', load_ticket_rolls: 'ticket_roll',
     });
-    expect(JOB_TYPES.filter(isItemJobType)).toEqual(['take_trash', 'restock_vending', 'refill_soap', 'restock_stockroom']);
+    expect(JOB_TYPES.filter(isItemJobType)).toEqual([
+      'take_trash', 'restock_vending', 'refill_soap', 'restock_stockroom', 'restock_bar', 'load_ticket_rolls',
+    ]);
   });
 });
 
@@ -191,7 +194,7 @@ describe('generateShiftJobs', () => {
     const limits: Record<JobType, number> = {
       repair: 42, clean_spill: 9, unjam_claw: 3, collect_glasses: 4,
       take_trash: 6, repair_jukebox: 1, restock_vending: 6, refill_soap: 6, unclog_toilet: 10,
-      restock_stockroom: 1, restore_power: 1,
+      restock_stockroom: 1, restore_power: 1, restock_bar: 1, load_ticket_rolls: 42,
     };
     const seen = new Set<JobType>();
     for (let seed = 1; seed <= 200; seed++) {
@@ -211,7 +214,7 @@ describe('generateShiftJobs', () => {
       const repairs = jobs.filter((j) => j.type === 'repair').map((j) => j.target);
       for (const slot of repairs) expect(previous).not.toContain(slot);
     }
-    expect(seen.size).toBe(10);
+    expect(seen.size).toBe(12);
   });
 
   it.each([0, 0.5, 0.999999])('terminates with exactly 8 draws for a constant rng of %s', (value) => {

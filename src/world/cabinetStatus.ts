@@ -59,6 +59,14 @@ export const CLAW_OUTAGE_LAYOUT: StatusLayout = {
 const SIGN_PX_PER_M = 400;
 const BOB_AMPLITUDE_M = 0.05;
 const BOB_RAD_PER_MS = 0.004;
+/** Bobs a marker over a cabinet round height `y` whenever it is drawn. Offset by slot, so neighbours do not bob in step. */
+export function bobMarker(marker: THREE.Mesh, y: number, slot: number): void {
+  marker.onBeforeRender = () => {
+    marker.position.y = y + Math.sin(performance.now() * BOB_RAD_PER_MS + slot) * BOB_AMPLITUDE_M;
+    marker.updateMatrixWorld();
+  };
+}
+
 /** Scattered over the front of a cabinet. */
 const SPARKLE_POINTS: ReadonlyArray<readonly [number, number]> = [
   [-0.52, 1.05], [-0.56, 1.45], [-0.5, 1.82], [-0.34, 2.06], [-0.06, 2.1], [0.26, 2.05],
@@ -176,12 +184,7 @@ export class CabinetStatusOverlays {
       const wrench = new THREE.Mesh(this.wrenchGeometry, this.wrenchMaterial);
       wrench.name = 'status_wrench';
       wrench.position.set(0, layout.wrenchY, layout.wrenchZ);
-      wrench.onBeforeRender = () => {
-        // Offset by slot so neighbouring markers do not bob in step.
-        const phase = performance.now() * BOB_RAD_PER_MS + slot;
-        wrench.position.y = layout.wrenchY + Math.sin(phase) * BOB_AMPLITUDE_M;
-        wrench.updateMatrixWorld();
-      };
+      bobMarker(wrench, layout.wrenchY, slot);
 
       const sparkle = new THREE.Points(this.sparkleGeometry, this.sparkleMaterial);
       sparkle.name = 'status_sparkle';

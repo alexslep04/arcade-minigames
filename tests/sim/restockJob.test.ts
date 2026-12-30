@@ -32,8 +32,8 @@ const RESTOCK: [JobType, number][] = [['restock_stockroom', 0], ['repair', 3]];
 
 describe('Restock the Prize Counter (V4E)', () => {
   it('restock_stockroom joins the pool and job generation still draws exactly two values per job', () => {
-    expect(JOB_TYPES.at(-1)).toBe('restock_stockroom');
-    expect(JOB_TYPES).toHaveLength(10);
+    expect(JOB_TYPES).toContain('restock_stockroom');
+    expect(JOB_TYPES).toHaveLength(12);
     expect(jobTypeCap('restock_stockroom', SLOTS)).toBe(1);
     let restocks = 0;
     for (let seed = 1; seed <= 300; seed++) {

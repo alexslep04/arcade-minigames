@@ -581,6 +581,10 @@ export function jobCompletionToast(job: ShiftJob, cents: number): string {
       return `Prize Counter restocked! +${dollars(cents)}.`;
     case 'restore_power':
       return `Power restored! +${dollars(cents)}.`;
+    case 'restock_bar':
+      return `Bar restocked! +${dollars(cents)}.`;
+    case 'load_ticket_rolls':
+      return `Ticket roll loaded! +${dollars(cents)}.`;
   }
 }
 

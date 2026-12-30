@@ -368,7 +368,7 @@ export interface StaffState {
 }
 
 /** An item carried from one spot to another to finish a job. */
-export type JobItemKind = 'trash' | 'crate' | 'soap' | 'prize_box';
+export type JobItemKind = 'trash' | 'crate' | 'soap' | 'prize_box' | 'bottle_crate' | 'ticket_roll';
 
 /** The one thing in the player's hands: a tool, collected glasses, a carried job item or the deed. */
 export type HeldItem =
@@ -393,7 +393,9 @@ export type JobType =
   | 'refill_soap'
   | 'unclog_toilet'
   | 'restock_stockroom'
-  | 'restore_power';
+  | 'restore_power'
+  | 'restock_bar'
+  | 'load_ticket_rolls';
 
 export type JobStatus = 'open' | 'done';
 
@@ -406,7 +408,7 @@ export interface JobTarget {
 export interface ShiftJob {
   id: string;
   type: JobType;
-  /** Cabinet slot (repair), or an index into the job type's own spots. */
+  /** Cabinet slot (repair and ticket rolls), or an index into the job type's own spots. */
   target: number;
   status: JobStatus;
   /**

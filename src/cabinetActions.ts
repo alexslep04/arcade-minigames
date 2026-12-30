@@ -5,8 +5,8 @@
  * Pure: every line is token text (`[E]`, `[Hold G]`) for `formatPrompt`.
  */
 import type { MinigameResult } from './minigames/types';
-import { canOpenPanel, missingRequirement, OVERRIDE_CARD_LABEL } from './sim/equipment';
-import { JOB_ACTION_LABELS } from './sim/jobs';
+import { canOpenPanel, heldItem, missingRequirement, OVERRIDE_CARD_LABEL } from './sim/equipment';
+import { canLoadTicketRoll, JOB_ACTION_LABELS } from './sim/jobs';
 import { isCabinetOutOfOrder } from './sim/power';
 import type { Action, GameState, JobType, MachineId, PlayerId, StaffState } from './sim/types';
 import { panelTargetFor } from './stealthFlow';
@@ -41,11 +41,12 @@ function line(text: string, reason: string | null): PromptLine {
  * The lines under a cabinet's play pill, in order: the panel (a tap opens an
  * out-of-order cabinet's, a hold any other's), the F job, then the Hold G skim
  * while the coin box holds cash and the player holds the Skimmer. Unavailable
- * lines carry their reason.
+ * lines carry their reason. None with a ticket roll for it in hand: `E` loads that
+ * first. With no roll in hand, a last line says where a cabinet's is.
  */
 export function cabinetPromptLines(state: GameState, playerId: PlayerId, slot: number): PromptLine[] {
   const staff = state.players[playerId]?.staff;
-  if (!staff) return [];
+  if (!staff || canLoadTicketRoll(state, playerId, slot)) return [];
   const outOfOrder = isCabinetOutOfOrder(state, slot);
   const lines = [
     line(`${outOfOrder ? '[E]' : '[Hold E]'} Open Panel`, canOpenPanel(staff) ? null : 'Needs the Cabinet Key, Toolkit or Skimmer'),
@@ -57,6 +58,9 @@ export function cabinetPromptLines(state: GameState, playerId: PlayerId, slot: n
   // Ruling R7: the skim line is for players holding the skim tool, not every idle cabinet.
   if ((state.cabinets.coinBoxCents[slot] ?? 0) > 0 && staff.heldTool === 'skimmer') {
     lines.push(line('[Hold G] Skim', null));
+  }
+  if (openJobId(state, 'load_ticket_rolls', slot) && heldItem(state, playerId)?.kind !== 'ticket_roll') {
+    lines.push(line('Load Ticket Roll (Job)', 'Get one from the basement storage'));
   }
   return lines;
 }

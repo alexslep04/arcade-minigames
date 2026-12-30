@@ -594,6 +594,46 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
     }
   });
 
+  it('the storage jobs: shelves, bar and marked cabinet (V7)', () => {
+    const read = (id: InteractableId, state: GameState, context?: InteractableContext) => {
+      const mgr = new InteractableManager();
+      if (isMachineSlotId(id)) mgr.registerMachineSlot(id, 'snake', boxAtOrigin());
+      else mgr.register(id, boxAtOrigin());
+      const hit = mgr.update(cameraAtOrigin(), state, P, context)!;
+      return [hit.prompt, hit.actionable];
+    };
+    const jobs: Array<[JobType, number]> = [['restock_bar', 0], ['load_ticket_rolls', 4]];
+    const DRINKS = ['[E] Order Drinks — The Token Tap', true];
+    const plain = read('cabinet_4', shift([]));
+
+    expect(read('bottle_shelf', shift([]))).toEqual(['', false]);
+    expect(read('ticket_roll_shelf', shift([]))).toEqual(['', false]);
+    expect(read('bottle_shelf', shift(jobs))).toEqual(['[E] Take Bottle Crate (Job)', true]);
+    expect(read('ticket_roll_shelf', shift(jobs, 'mop')))
+      .toEqual(['[E] Take Ticket Roll (Job) — Put back the Mop first', false]);
+    expect(read('bottle_shelf', { ...shift(jobs), phase: 'pre_shift' })).toEqual(['', false]);
+    expect(read('bartender', shift(jobs))).toEqual(DRINKS);
+    expect(read('cabinet_4', shift(jobs))).toEqual(plain);
+
+    const crate = take(shift(jobs));
+    expect(read('bottle_shelf', crate)).toEqual(["Bottle Shelf — You're carrying a crate", false]);
+    expect(read('ticket_roll_shelf', crate)).toEqual(['[E] Take Ticket Roll (Job) — Deliver the bottle crate first', false]);
+    expect(read('bartender', crate)).toEqual(['[E] Hand Over Bottle Crate (Job)', true]);
+    expect(read('cabinet_4', crate)).toEqual(plain);
+
+    const roll = take(shift(jobs), 'job_1');
+    const LOAD = ['[E] Load Ticket Roll (Job)', true];
+    expect(read('bartender', roll)).toEqual(DRINKS);
+    expect(read('cabinet_4', roll)).toEqual(LOAD);
+    expect(read('cabinet_5', roll)[0]).toContain('[E] Play');
+    expect(read('cabinet_4', { ...roll, power: { ...roll.power, outage: true } })).toEqual(LOAD);
+    const inUse = read('cabinet_4', roll, { occupiedMachines: new Set(['cabinet_4']) });
+    expect(inUse[0]).toContain('Machine in Use');
+    expect(inUse[1]).toBe(false);
+    const broken = roll.cabinets.broken.map((_, slot) => slot === 4);
+    expect(read('cabinet_4', { ...roll, cabinets: { ...roll.cabinets, broken } })[0]).toContain('OUT OF ORDER');
+  });
+
   it('the prize boxes and the Prize Counter count the boxes of a restock job', () => {
     const TAKE = '[E] Take Prize Box (Job)';
     const DELIVER = '[E] Deliver Prize Box (Job)';

@@ -286,13 +286,14 @@ describe('seeded runs', () => {
   // `slots` and every roll after it for the 48-slot shuffle, which draws 4 more values.
   // V4B Task 2 re-recorded `jobs` and `broken` for the nine-type job pool (same draws).
   // V4C Task 5 re-recorded `slots` and `dailyChallenge` for 24 games (same draws); records follow the slots.
+  // V7 Task 12 re-recorded `jobs.list` alone, for the twelve-type job pool (same draws).
   it('leaves the existing seeded rolls unchanged', () => {
     const first = createInitialState(seeded(1234));
     expect(pinned(first)).toEqual({
       ...untouched,
       records: createCabinetRecords(first.machineSlotAssignment),
       jobs: {
-        list: [job(0, 'clean_spill', 8), job(1, 'collect_glasses', 2), job(2, 'clean_spill', 6), job(3, 'refill_soap', 1)],
+        list: [job(0, 'clean_spill', 8), job(1, 'take_trash', 3), job(2, 'clean_spill', 6), job(3, 'restock_stockroom', 0)],
         bonusAwarded: false,
         previousRepairSlots: [],
       },
@@ -308,7 +309,7 @@ describe('seeded runs', () => {
       ...untouched,
       records: createCabinetRecords(second.machineSlotAssignment),
       jobs: {
-        list: [job(0, 'refill_soap', 0), job(1, 'restock_stockroom', 0), job(2, 'unclog_toilet', 1), job(3, 'restock_vending', 1)],
+        list: [job(0, 'unclog_toilet', 1), job(1, 'load_ticket_rolls', 41), job(2, 'load_ticket_rolls', 8), job(3, 'refill_soap', 1)],
         bonusAwarded: false,
         previousRepairSlots: [],
       },

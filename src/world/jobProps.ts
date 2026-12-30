@@ -1,4 +1,4 @@
-/** Spill decals, Token Tap glasses, and the marks on bins, soap dispensers and toilets. All collider-free. */
+/** Spill decals, Token Tap glasses, and the marks on bins, soap dispensers, toilets and cabinets. All collider-free. */
 import * as THREE from 'three';
 import { countedJobs } from '../sim/jobs';
 import type { JobType, ShiftJob, ShiftJobsState } from '../sim/types';
@@ -11,6 +11,7 @@ import {
   TRASH_BINS,
   type SpillArea,
 } from './jobSpots';
+import { bobMarker, CABINET_STATUS_LAYOUT } from './cabinetStatus';
 import { STALL_LOCAL } from './stallLayout';
 import { keepLit } from './lighting';
 
@@ -39,6 +40,9 @@ const EMPTY_TAG = { w: 0.24, h: 0.08, lift: 0.2 } as const;
 /** Local z runs along the stall, toward its door. */
 const TOILET_HIT = { across: 0.6, h: 0.9, along: 0.7 } as const;
 const OUT_OF_ORDER_PLATE = { w: 0.5, h: 0.16, y: 2.25, along: STALL_LOCAL.frontZ + 0.02 } as const;
+
+/** Where the repair wrench floats on a cabinet, which no roll job shares. */
+const TICKET_ROLL_MARK = { y: CABINET_STATUS_LAYOUT.wrenchY, z: CABINET_STATUS_LAYOUT.wrenchZ } as const;
 
 const CARD_PX_PER_M = 1000;
 
@@ -89,6 +93,20 @@ function starTexture(): THREE.CanvasTexture {
     ctx.closePath();
     ctx.fill();
   });
+}
+
+/** A flat roll of tickets, its hole in the middle and its loose end hanging from the right. */
+function createTicketRollGeometry(): THREE.ExtrudeGeometry {
+  const roll = new THREE.Shape();
+  roll.moveTo(0.14, 0);
+  roll.absarc(0, 0, 0.14, 0, Math.PI * 1.75, false);
+  roll.lineTo(0.099, -0.2);
+  roll.lineTo(0.14, -0.2);
+  roll.closePath();
+  roll.holes.push(new THREE.Path().absarc(0, 0, 0.05, 0, Math.PI * 2, true));
+  const geometry = new THREE.ExtrudeGeometry(roll, { depth: 0.04, bevelEnabled: false });
+  geometry.translate(0, 0, -0.02);
+  return geometry;
 }
 
 interface Prop {
@@ -151,11 +169,17 @@ export class JobProps {
   private readonly plateMaterial = new THREE.MeshBasicMaterial({ map: this.plateTexture });
   private readonly toiletHitGeometry = new THREE.BoxGeometry(TOILET_HIT.across, TOILET_HIT.h, TOILET_HIT.along);
 
+  private readonly ticketRollGeometry = createTicketRollGeometry();
+  /** The repair wrench's yellow. */
+  private readonly ticketRollMaterial = new THREE.MeshBasicMaterial({ color: 0xffd60a });
+
   private readonly spills: Prop[];
   private readonly glasses: Prop[][];
   private readonly bins: Prop[];
   private readonly dispensers: { stand: THREE.Group; bottle: THREE.Mesh; tag: Prop }[];
   private readonly toilets: Prop[];
+  /** By cabinet slot. Only marks: the cabinet itself is what the crosshair aims at. */
+  private readonly ticketRolls: THREE.Mesh[];
   private seen: string | null = null;
   /** The sim only counts glasses, so which ones are gone is remembered here. */
   private readonly picked = new Set<Prop>();
@@ -164,8 +188,10 @@ export class JobProps {
   constructor(
     private readonly scene: THREE.Object3D,
     private readonly interactables: InteractableManager,
+    /** Where each cabinet slot stands, facing local +Z. */
+    cabinetSlots: readonly { x: number; z: number; rotY: number }[] = [],
   ) {
-    for (const sign of [this.tagMaterial, this.plateMaterial]) keepLit(sign);
+    for (const sign of [this.tagMaterial, this.plateMaterial, this.ticketRollMaterial]) keepLit(sign);
     this.spills = SPILL_SPOTS.map(({ x, z, area }, n) => {
       const decal = new THREE.Mesh(this.spillGeometry, this.spillMaterial);
       decal.rotation.x = -Math.PI / 2;
@@ -205,6 +231,18 @@ export class JobProps {
       const hit = this.hitVolume(this.toiletHitGeometry, TOILET_HIT.h / 2);
       group.add(plate, hit);
       return this.addHidden(`toilet_${n}`, group, hit);
+    });
+    this.ticketRolls = cabinetSlots.map(({ x, z, rotY }, slot) => {
+      const mark = new THREE.Mesh(this.ticketRollGeometry, this.ticketRollMaterial);
+      mark.name = `ticket_roll_mark_${slot}`;
+      mark.position.set(
+        x + Math.sin(rotY) * TICKET_ROLL_MARK.z, TICKET_ROLL_MARK.y, z + Math.cos(rotY) * TICKET_ROLL_MARK.z);
+      mark.rotation.y = rotY;
+      mark.visible = false;
+      mark.raycast = () => {};
+      bobMarker(mark, TICKET_ROLL_MARK.y, slot);
+      this.scene.add(mark);
+      return mark;
     });
   }
 
@@ -269,6 +307,7 @@ export class JobProps {
       this.setShown(tag, empty);
     });
     this.toilets.forEach((prop, n) => this.setShown(prop, isOpen('unclog_toilet', n)));
+    this.ticketRolls.forEach((mark, slot) => { mark.visible = isOpen('load_ticket_rolls', slot); });
     this.syncGlasses(glassesJobs, collected);
   }
 
@@ -309,6 +348,7 @@ export class JobProps {
       this.setShown(tag, false);
       stand.removeFromParent();
     }
+    for (const mark of this.ticketRolls) mark.removeFromParent();
     this.seen = null;
     for (const resource of [
       this.spillGeometry, this.spillMaterial, this.glassGeometry, this.glassMaterial,
@@ -317,6 +357,7 @@ export class JobProps {
       this.bottleGeometry, this.pumpGeometry, this.bottleMaterial, this.emptyBottleMaterial, this.pumpMaterial,
       this.tagGeometry, this.tagMaterial, this.tagTexture, this.dispenserHitGeometry,
       this.plateGeometry, this.plateMaterial, this.plateTexture, this.toiletHitGeometry,
+      this.ticketRollGeometry, this.ticketRollMaterial,
     ]) resource.dispose();
   }
 
