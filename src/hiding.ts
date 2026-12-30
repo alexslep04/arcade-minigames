@@ -5,13 +5,12 @@
 import { HoldToAct, escortBlockedToast } from './stealthFlow';
 import { WALK_PHASE_PER_METER } from './world/characterRig';
 import { flatDistance, type XZ } from './world/floors';
+import { freePlace, type FreeFloor } from './world/freePlace';
 import {
-  climbOutPlace,
   foundOutcome,
   lookAhead,
   lookThroughSlit,
   loudnessAt,
-  type ClimbOutFloor,
   type FoundOutcome,
   type HideCrate,
   type HideCrateId,
@@ -44,7 +43,7 @@ export interface HidingDeps {
     look(): Look;
     turn(look: Look): void;
   };
-  floor: ClimbOutFloor;
+  floor: FreeFloor;
   guards: {
     /** Where their bodies are. */
     bodies(): readonly (XZ & { readonly id: string })[];
@@ -207,7 +206,7 @@ export class HidingController {
     // The press that got him out, still down, starts no new hold.
     this.hold.cancel();
     this.deps.looks.showInside(null);
-    this.deps.player.putOut(climbOutPlace(crate, this.deps.floor));
+    this.deps.player.putOut(freePlace(crate.stand.map((p) => ({ ...p, floor: crate.floor })), this.deps.floor, crate));
     return true;
   }
 

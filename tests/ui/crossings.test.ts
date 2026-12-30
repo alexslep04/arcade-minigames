@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  LiftRider, NO_POWER, STAND_CLEAR, VENT_PROMPT, VENT_REFUSAL, VentCrawler, freePlace,
+  LiftRider, NO_POWER, STAND_CLEAR, VENT_PROMPT, VENT_REFUSAL, VentCrawler, isTooBigForVent,
 } from '../../src/crossings';
+import { JOB_ITEM_KIND, TOOL_IDS } from '../../src/sim/equipment';
+import type { HeldItem } from '../../src/sim/types';
 import { escortBlockedToast } from '../../src/stealthFlow';
 import { DEFAULT_KEY_BINDINGS, formatPrompt } from '../../src/ui/keybinds';
 import { distanceOnFloor, flatDistance, floorOf, inRect, sameFloor, type FloorId, type XZ } from '../../src/world/floors';
 import {
   GoodsLift, inCar, inLiftDoorway, liftDoor, liftLanding, liftLandings, type LiftButtonId, type LiftEvent, type LiftGuard, type LiftSpec,
 } from '../../src/world/goodsLift';
+import { freePlace } from '../../src/world/freePlace';
 import type { VentEnds } from '../../src/world/vent';
 
 const DT = 1 / 60;
@@ -435,7 +438,7 @@ const TOP = 'vent_restroom';
 describe('the player and the vent (V7 A3)', () => {
   it('takes a hold of 2 s on the grille, and 4 s through', () => {
     const t = crawling();
-    expect(t.vent.prompt(TOP)).toEqual({ prompt: '[E] Crawl into the Vent', actionable: true });
+    expect(t.vent.prompt(TOP)).toEqual({ prompt: 'Hold [E] Crawl into the Vent', actionable: true });
     t.run(1.9, true, TOP);
     expect(t.vent.progress).toBeCloseTo(0.95, 2);
     expect([t.mode, t.vent.playerHidden()]).toEqual(['walking', false]);
@@ -617,5 +620,19 @@ describe('the player and the vent (V7 A3)', () => {
     t.vent.forceOut();
     t.setMode('report');
     expect([t.events, t.toasts, t.vent.progress]).toEqual([[], [], 0]);
+  });
+});
+
+describe('what is too big for the vent (V7 A3)', () => {
+  it('the deed, crates, boxes, the mop, the glasses and the trash, but nothing that goes in a pocket', () => {
+    expect(isTooBigForVent(null)).toBe(false);
+    const kinds: Record<HeldItem['kind'], true> = {
+      tool: true, glasses: true, deed: true, ...Object.fromEntries(Object.values(JOB_ITEM_KIND).map((kind) => [kind, true])),
+    } as Record<HeldItem['kind'], true>;
+    const big = (Object.keys(kinds) as HeldItem['kind'][]).filter((kind) => kind !== 'tool' && isTooBigForVent({ kind } as HeldItem));
+    expect(big.sort()).toEqual(Object.keys(kinds).filter((kind) => kind !== 'tool' && kind !== 'soap').sort());
+    expect(big).toContain('prize_box');
+    expect(big).toContain('deed');
+    expect(TOOL_IDS.filter((tool) => isTooBigForVent({ kind: 'tool', tool }))).toEqual(['mop']);
   });
 });

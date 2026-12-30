@@ -1,7 +1,8 @@
 import { FLOOR_Y, WEST_STAIRS, cutOut, type FloorRect, type StairDoor, type XZ } from './floors';
+import { liftCar } from './goodsLift';
 import type { ElectricalPanelSpot } from './staffWingLayout';
 import { VAULT_CORNER, VAULT_HALLWAY, VAULT_SIDE_OPEN } from './vaultLayout';
-import { PRIZE_CAGE_BOUNDS, PRIZE_CAGE_WIRE, STORAGE_DOORWAYS, STORAGE_LAMPS, STORAGE_MID, STORAGE_OPEN } from './storageLayout';
+import { LIFT, PRIZE_CAGE_BOUNDS, PRIZE_CAGE_WIRE, STORAGE_DOORWAYS, STORAGE_LAMPS, STORAGE_MID, STORAGE_OPEN } from './storageLayout';
 
 /**
  * Where everything in the basement is (V7, pure data, world coordinates). What is not one of the
@@ -81,10 +82,10 @@ export const BASEMENT_OPEN: readonly FloorRect[] = [
   PRIZE_CAGE_BOUNDS, PRIZE_CAGE_WIRE.west, PRIZE_CAGE_WIRE.south,
 ];
 
-/** What is left of both sides, and of the ground between them, when the open places and `wells` are dug out. */
+/** What is left of both sides, and of the ground between them, when the open places, the goods lift's car and `wells` are dug out. */
 export function basementGround(wells: readonly FloorRect[]): FloorRect[] {
   return [
-    ...cutOut(BASEMENT_WEST_BOUNDS, [...BASEMENT_OPEN, ...wells]),
+    ...cutOut(BASEMENT_WEST_BOUNDS, [...BASEMENT_OPEN, liftCar(LIFT), ...wells]),
     ...cutOut({ ...BASEMENT_EAST_BOUNDS, minX: BASEMENT_WEST_BOUNDS.maxX }, [...VAULT_SIDE_OPEN, ...wells]),
   ];
 }

@@ -49,6 +49,16 @@ body {
    HUD
    ========================================================================== */
 
+/* V7: over the 3D view and under everything else while the player crawls through the vent. */
+.vent-dark {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .hud-root {
   position: fixed;
   inset: 0;

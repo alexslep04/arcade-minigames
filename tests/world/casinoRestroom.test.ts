@@ -48,7 +48,12 @@ const EYE_Y = 1.65;
  * before the annexes shared a spec: x, y, z and half extents.
  */
 const WEST_AND_SOUTH_BOXES: readonly (readonly number[])[] = [
-  [-16.45, 2.5, 23.17, 14.55, 2.5, 0.17],
+  // V7 cuts the goods lift's doorway into it: the wall on both sides and over it, the lift's door, and the ceiling of its car.
+  [-26.075, 2.5, 23.17, 4.925, 2.5, 0.17],
+  [-10.625, 2.5, 23.17, 8.725, 2.5, 0.17],
+  [-20.25, 3.6, 23.17, 0.9, 1.4, 0.17],
+  [-20.25, 1.1, 23.26, 0.9, 1.1, 0.02],
+  [-20.25, 2.575, 24.29, 1.2, 0.075, 0.95],
   // V7 cuts the doorway of the South stairs into it: the wall on both sides and over it.
   [4.55, 2.5, 23.17, 4.65, 2.5, 0.17],
   [13.85, 2.5, 23.17, 3.15, 2.5, 0.17],

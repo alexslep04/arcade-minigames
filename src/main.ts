@@ -6,7 +6,7 @@ import { PlinkoView } from './minigames/plinkoView';
 import { MonteView } from './minigames/monteView';
 import { ScratchOffView } from './minigames/scratchOffView';
 
-import { SoundManager, silenceJukeboxWhenHidden } from './audio/sfx';
+import { SoundManager, silenceJukeboxWhenHidden, silenceLiftWhenHidden } from './audio/sfx';
 import { AirHockeyMinigame } from './minigames/airHockey';
 import { AsteroidsMinigame } from './minigames/asteroids';
 import { BaccaratView } from './minigames/baccaratView';
@@ -109,6 +109,7 @@ import { savingsNotice } from './savingsNotice';
 import { boardRefreshDue, busyJobTargets, JobBoardRefreshClock } from './jobBoardRefresh';
 import { SabotageActions } from './sabotageActions';
 import { ScavengeActions } from './scavengeActions';
+import { Crossings } from './crossingPorts';
 import { isWingHoldId, StaffWingActions } from './staffWingActions';
 import { FenceOverlay } from './fenceActions';
 import {
@@ -251,6 +252,8 @@ import {
   isSlotInteractableId,
   isToolSpotId,
   isTrashBinId,
+  isLiftButtonId,
+  isVentId,
   toolSpotTool,
   parseDiceBetId,
   parseRouletteBetId,
@@ -270,6 +273,7 @@ import { CAMERA_REPORT_GUARDS, CameraSightingClock, cameraReportDue } from './wo
 import type { People } from './world/people';
 import { createBystanders, type Bystanders } from './world/bystanders';
 import { doorSpec, followAreas, mayOpen } from './world/doorRegistry';
+import { isInLiftCar } from './world/storageLayout';
 import { workerJobOptions } from './world/workerBrain';
 import { WorkerManager } from './world/workers';
 import { SeatOccupancy } from './world/casinoSeats';
@@ -303,6 +307,8 @@ type AppMode =
   | 'walking'
   /** V6: in a seat of the building's own, free to look round. */
   | 'sitting'
+  /** V7: in the vent, under a dark screen: the guards go on, and he comes out by himself. */
+  | 'crawling'
   | 'minigame'
   | 'blackjack'
   | 'roulette'
@@ -335,7 +341,7 @@ type StealthMode =
   | 'wiring';
 
 /** Modes the guards keep moving in: a catch closes the overlay ones first. */
-export const GUARD_LIVE_MODES: ReadonlySet<AppMode> = new Set<AppMode>(['walking', 'sitting', 'cabinet_panel', 'fence', 'safe', 'vault_keypad']);
+export const GUARD_LIVE_MODES: ReadonlySet<AppMode> = new Set<AppMode>(['walking', 'sitting', 'crawling', 'cabinet_panel', 'fence', 'safe', 'vault_keypad']);
 
 /**
  * Whether time stands still: the shift clock, the board, the guards, the workers and every timed effect.
@@ -805,10 +811,13 @@ async function bootstrap(): Promise<void> {
   const worldContainer = document.createElement('div');
   worldContainer.className = 'world-container';
   const minigameContainer = document.createElement('div');
-  app.append(worldContainer, minigameContainer);
+  const ventDark = document.createElement('div');
+  ventDark.className = 'vent-dark';
+  app.append(worldContainer, ventDark, minigameContainer);
 
   const sound = new SoundManager();
   silenceJukeboxWhenHidden(sound, document);
+  silenceLiftWhenHidden(sound, document);
   const hud = new HudView();
   const upgradeShop = new UpgradeShopModal();
   const barModal = new BarModal();
@@ -1080,8 +1089,26 @@ async function bootstrap(): Promise<void> {
     workers: () => workers?.getAgents() ?? [],
   });
 
+  /** V7: the goods lift and the vent. Its `floor` tells where the player can be put down. */
+  const crossings = new Crossings({
+    world: () => world,
+    guards: () => guards,
+    getState: () => state,
+    bodies: () => crowdBodies(),
+    escorted: () => escort !== null,
+    alarmed: () => alarmActive(),
+    onIn: () => setMode('crawling'),
+    onOut: () => { if (mode === 'crawling') setMode('walking'); },
+    toast: (message, durationMs) => hud.showToast(message, durationMs),
+    sound,
+  });
+
+  /** V7: he is where nobody sees him or bumps into him, whoever asks: guards, cameras, customers and workers. */
+  const playerHidden = (): boolean => crossings.vent.playerHidden();
+
   const setMode = (nextMode: AppMode): void => {
     seating.enterMode(nextMode);
+    crossings.vent.enterMode(nextMode);
     mode = nextMode;
     // An overlay or a seat cuts a job, staff wing or sabotage hold off: it needs a new press afterwards.
     if (mode !== 'walking') {
@@ -1094,6 +1121,8 @@ async function bootstrap(): Promise<void> {
 
   /** Walking, or sitting with the view his own: no window is open. */
   const onHisOwn = (): boolean => mode === 'walking' || mode === 'sitting';
+  /** The pointer is the game's: letting go of it is Pause. */
+  const holdsPointer = (): boolean => onHisOwn() || mode === 'crawling';
 
   const applyAction = (action: Action): GameState => {
     const hadJobsBonus = state.jobs.bonusAwarded;
@@ -1277,7 +1306,7 @@ async function bootstrap(): Promise<void> {
     if (mode !== 'pause') return;
     sound.playUiClick();
     pauseMenu.close();
-    setMode(seating.seat ? 'sitting' : 'walking');
+    setMode(crossings.vent.crawling ? 'crawling' : seating.seat ? 'sitting' : 'walking');
     world?.requestPointerLock();
   };
 
@@ -1387,7 +1416,7 @@ async function bootstrap(): Promise<void> {
     const outage = isPowerOut(state);
     return pickpocketWitnessed({
       outage,
-      bystanders: () => !!world && !!bystanders &&
+      bystanders: () => !!world && !!bystanders && !playerHidden() &&
         bystanders.hasWitness(eye, world.getInteractableManager(), targetId, witnessRanges(outage).bystanderM),
       security: () => securitySees(eye, 8),
     });
@@ -1518,7 +1547,10 @@ async function bootstrap(): Promise<void> {
    * range) sees the eye. V3C2 §3.2, V4 F3.
    */
   const securitySees = (eye: Vector3, range?: number): boolean =>
-    (guards?.hasLineOfSight(eye, guardSightRange(isPowerOut(state), range)) ?? false) || (world?.securityCamerasSee(eye) ?? false);
+    (guards?.hasLineOfSight(eye, guardSightRange(isPowerOut(state), range)) ?? false) || camerasSee(eye);
+
+  /** A live camera, or that one, sees the player's eye. */
+  const camerasSee = (eye: Vector3, only?: string): boolean => !playerHidden() && (world?.securityCamerasSee(eye, only) ?? false);
 
   /** The local player's trespass alarm is on. */
   const alarmActive = (): boolean => {
@@ -1552,7 +1584,7 @@ async function bootstrap(): Promise<void> {
       escorted: escort !== null,
       alarmActive: alarmActive(),
       camerasLive: world.areSecurityCamerasWatching(),
-      hallCameraSees: () => world!.securityCamerasSee(eye, HALL_CAMERA_ID),
+      hallCameraSees: () => camerasSee(eye, HALL_CAMERA_ID),
       securitySees: () => securitySees(eye),
     });
     if (alarm) raiseTrespassAlarm(eye.clone(), LOCKED_ROOM_ALARM_TOASTS[alarm]);
@@ -1615,7 +1647,7 @@ async function bootstrap(): Promise<void> {
    * restroom.
    */
   const findBystanderWitness = (eye: Vector3): string | null => {
-    if (!world || !bystanders) return null;
+    if (!world || !bystanders || playerHidden()) return null;
     const { bystanderM } = witnessRanges(isPowerOut(state));
     return bystanders.findWitness(eye, world.getInteractableManager(), undefined, bystanderM);
   };
@@ -2372,6 +2404,7 @@ async function bootstrap(): Promise<void> {
   /** The shift is over: everything of it stops and closes, the siren and the pursuit included. */
   const closeShift = (): void => {
     seating.standUp();
+    crossings.reset();
     // "The shift ends soon" has no place over the report.
     hud.clearWindowNotices();
     jobBoardClock.reset();
@@ -2528,6 +2561,7 @@ async function bootstrap(): Promise<void> {
   const handleRestartRun = (): void => {
     sound.playUiClick();
     seating.standUp();
+    crossings.reset();
     jobBoardClock.reset();
     sound.stopAlarm();
     forfeitStealth();
@@ -2807,6 +2841,8 @@ async function bootstrap(): Promise<void> {
       open: (id) => { world?.openDoorForGuard(id); },
       inDoorway: (point) => world?.isInDoorway(point) ?? false,
       inShutStall: (point) => world?.isInShutStall(point) ?? false,
+      keepsOut: isInLiftCar,
+      playerHidden,
     },
   );
   outage = new OutageResponse({
@@ -2911,7 +2947,7 @@ async function bootstrap(): Promise<void> {
 
   // Clicking the 3D canvas while walking or sitting re-acquires Pointer Lock if needed
   worldContainer.addEventListener('click', () => {
-    if (onHisOwn() && world && !world.isPointerLocked()) {
+    if (holdsPointer() && world && !world.isPointerLocked()) {
       sound.unlock();
       world.requestPointerLock();
     }
@@ -2920,7 +2956,7 @@ async function bootstrap(): Promise<void> {
   // Pointer Lock exit while walking or sitting opens Pause Menu (only when actually transitioning from locked -> unlocked)
   document.addEventListener('pointerlockchange', () => {
     const isLocked = world?.isPointerLocked() ?? false;
-    if (wasPointerLocked && !isLocked && onHisOwn() && !overlayReleasedLock) {
+    if (wasPointerLocked && !isLocked && holdsPointer() && !overlayReleasedLock) {
       setMode('pause');
       pauseMenu.open(sensitivityMultiplier, sound.getVolume(), keyBindings);
     }
@@ -3115,7 +3151,7 @@ async function bootstrap(): Promise<void> {
         resumeFromPause();
         return;
       }
-      if (onHisOwn() && world && !world.isPointerLocked()) {
+      if (holdsPointer() && world && !world.isPointerLocked()) {
         event.preventDefault();
         setMode('pause');
         pauseMenu.open(sensitivityMultiplier, sound.getVolume(), keyBindings);
@@ -3208,6 +3244,8 @@ async function bootstrap(): Promise<void> {
     scavengeActions.cancel();
     // A press on a marked trash bin fills its own hold there.
     if (isTrashBinId(hitId) && !escort) return;
+    // And one on the vent the hold to crawl into it.
+    if (isVentId(hitId) && !escort) return;
 
     if (escort?.phase === 'held') {
       sound.playLose();
@@ -3239,6 +3277,11 @@ async function bootstrap(): Promise<void> {
         eKeyHeld = false;
         setMode('sitting');
       }
+      return;
+    }
+
+    if (isLiftButtonId(hitId)) {
+      if (state.phase === 'shift') crossings.rider.press(hitId);
       return;
     }
 
@@ -3994,8 +4037,8 @@ async function bootstrap(): Promise<void> {
         npcManager.setBlockedSlots(selectCabinetStatus(state).blockedSlots);
         npcManager.setLoungeLizard(effects.loungeLizard);
         crowd = people?.beginFrame(liveDt, crowdBodies(), playerPos, world.getPlayerMoveSample(), dt);
-        // In a seat he is off the floor they walk on.
-        if (crowd && seating.seat) crowd = { ...crowd, player: null };
+        // In a seat, or in the vent, he is off the floor they walk on.
+        if (crowd && (seating.seat || playerHidden())) crowd = { ...crowd, player: null };
         const finishedSlots = npcManager.update(
           dt,
           // The escort cabinet stays clear for the caught player.
@@ -4059,6 +4102,7 @@ async function bootstrap(): Promise<void> {
           unlockedKeycardDoors: unlockedKeycardDoors(state, LOCAL_PLAYER_ID, world.getPlayerPlace()),
           inVaultRoom: lockedRoomAt(world.getPlayerPlace()) === 'vault',
           behindFireExit: behindFireExit(world.getPlayerPlace()),
+          crossingPrompt: (id) => crossings.prompt(id),
         },
         {
           espressoActive,
@@ -4078,14 +4122,17 @@ async function bootstrap(): Promise<void> {
 
       // A catch opens the shakedown and leaves walking mode, closing the overlay first.
       const live = guardsLive();
+      // Before the guards, who see by its doors as they are now.
+      crossings.stepLift(dt, live, workersLive(state.phase, mode));
       if (guards && live) {
         if (cameraReportDue(cameraClock, dt, {
           wanted: isOutfitWanted(),
           escorted: escort !== null,
-          camerasSee: () => world!.securityCamerasSee(eye),
+          camerasSee: () => camerasSee(eye),
         })) reportCameraSighting(eye);
         guards.update(dt, eye, isOutfitWanted(), crowd);
       }
+      if (live && mode === 'crawling') crossings.vent.step(dt);
       if (deedAlert.step(live ? dt : 0, carriesDeed(state))) tellGuardsOfDeed();
       if (workers && workersLive(state.phase, mode)) {
         for (const e of workers.update(dt, workerJobOptions(state), crowd)) {
@@ -4168,6 +4215,10 @@ async function bootstrap(): Promise<void> {
       }
       // The raw key, so a hold cancelled by an overlay or the shift ending waits for the key-up.
       scavengeActions.updateHold(holdDt, eKeyHeld, mode === 'walking' ? (currentHit?.id ?? null) : null);
+      // Nothing to hold for outside a shift, while escorted, when the press itself is answered, or with a pocket to pick.
+      crossings.vent.updateHold(holdDt, eKeyHeld,
+        mode === 'walking' && state.phase === 'shift' && !escort && !pickpocketTarget ? (currentHit?.id ?? null) : null);
+      ventDark.style.opacity = String(crossings.vent.darkness);
       armedPrompt = updatePanelHolds(dt, holdDt);
       // Raw keys here too; nothing can be worked on from an overlay, a seat or an escort.
       const jobHitId = mode === 'walking' && !escort ? (currentHit?.id ?? null) : null;
@@ -4265,6 +4316,7 @@ async function bootstrap(): Promise<void> {
         armedAction?.hold.progress ?? 0,
         jobActions.holdProgress,
         scavengeActions.progress,
+        crossings.vent.progress,
         staffWingActions.progress,
         sabotageActions.progress,
       ),

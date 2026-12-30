@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { vi } from 'vitest';
 import { AssetRegistry } from '../../src/world/assets';
 import { groundBelow } from '../../src/world/floors';
+import type { GoodsLift3d } from '../../src/world/goodsLift3d';
 import { InteractableManager } from '../../src/world/interactables';
 import type { JobBoardFace } from '../../src/world/jobBoardFace';
 import type { ToolSpotItems } from '../../src/world/maintenanceCloset';
@@ -57,7 +58,7 @@ export async function buildArcade() {
     populateArcade: (s: THREE.Scene, p: unknown, a: AssetRegistry, i: InteractableManager,
       q: QuotaBoard, d: Map<string, unknown>) => Promise<{
       toolSpots: ToolSpotItems; jobBoardFace: JobBoardFace; cabinetAnchors: CabinetAnchor[];
-      securityCameras: SecurityCameras;
+      securityCameras: SecurityCameras; goodsLift: GoodsLift3d;
     }>;
   };
   worldClass.buildRoomShell(scene, physicsStub, interactables);
@@ -75,6 +76,7 @@ export async function buildArcade() {
     quotaBoard: { update: vi.fn() },
     interactables,
     securityCameras: populated.securityCameras,
+    goodsLift: populated.goodsLift,
   }) as ArcadeWorld;
   const registered = (id: string) => register.mock.calls.find(([rid]) => rid === id)?.[1];
   return { scene, staticBoxes, interactables, registered, doors, populated, world, physics: physicsStub };

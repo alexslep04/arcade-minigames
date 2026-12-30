@@ -172,6 +172,8 @@ describe('the lighting controller (V4F)', () => {
       cabinet.children.filter((child) => child.userData.isLiveScreen) as THREE.Mesh[]);
     expect(screens).toHaveLength(48);
     for (const screen of screens) expect((screen.material as Material).userData.keepLit).toBe(true);
+    // The goods lift's four buttons: they say that it has no power.
+    for (const id of ['lift_call_middle', 'lift_call_basement', 'lift_down', 'lift_up']) for (const button of meshes(id)) kept.add(button);
     // Nothing else shares a kept-lit material, but the decorative cabinets' screens.
     const strays: THREE.Mesh[] = [];
     scene.traverse((obj) => {

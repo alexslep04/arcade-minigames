@@ -38,6 +38,7 @@ import {
 } from './staffWingLayout';
 import {
   CAGE_SEARCH_POINTS,
+  LIFT,
   PRIZE_CAGE_BOUNDS,
   PRIZE_CAGE_DOOR,
   PRIZE_CAGE_WEST_DOOR,
@@ -45,6 +46,7 @@ import {
   STORAGE_OPEN,
   STORAGE_SEARCH_POINTS,
 } from './storageLayout';
+import { liftCar } from './goodsLift';
 import { STALL_LOCAL, STALL_ZS, annexWorldPoint, casinoStallWorldPoint, stallWorldPoint } from './stallLayout';
 import {
   FIRE_EXIT_CLOSE_SECONDS,
@@ -383,7 +385,7 @@ export const AREA_SPECS: readonly AreaSpec[] = [
   },
   // The basement. Customers never go down, so every wait is before the door of the stairs.
   {
-    id: 'storage_hall', kind: 'staff_room', bounds: [...STORAGE_OPEN, ...STORAGE_DOORWAYS],
+    id: 'storage_hall', kind: 'staff_room', bounds: [...STORAGE_OPEN, ...STORAGE_DOORWAYS, { ...liftCar(LIFT), floor: -1 }],
     openings: STORAGE_DOORWAYS.map(middleOf), from: 'service_corridor',
     customers: false, workers: true, guardFollow: true,
     searchPoints: STORAGE_SEARCH_POINTS,

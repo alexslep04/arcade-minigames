@@ -6,7 +6,7 @@ import { AREA_SPECS, DOOR_SPECS, doorSpec, followAreas } from '../../src/world/d
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
 import { GUARD_FACE_TURN_RATE, GUARD_LOOK_TURN_RATE } from '../../src/world/guardSearch';
-import { SecurityGuardManager } from '../../src/world/securityGuards';
+import { SecurityGuardManager, type GuardDoorControl } from '../../src/world/securityGuards';
 import { distanceOnFloor, floorOf, groundY, placeOf, sameFloor, type XZ } from '../../src/world/floors';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
@@ -25,8 +25,8 @@ export function parkOthers(guards: SecurityGuardManager) {
   guards.getAgents().slice(1).forEach((g, i) => Object.assign(g, { x: 1000 + i * 10, z: -1000 }));
 }
 
-/** One guard at `start`, the real doors and the follow areas. The others are far away. */
-export async function guardArcade(start: XZ) {
+/** One guard at `start`, the real doors and the follow areas. The others are far away. `more`: what else the guards ask of the game. */
+export async function guardArcade(start: XZ, more: Partial<GuardDoorControl> = {}) {
   const mockDoc = createMock2dDocument();
   const { interactables, world, populated, staticBoxes, physics } = await buildArcade();
   // The mock canvases record every draw call, and nobody looks at the screens.
@@ -44,6 +44,7 @@ export async function guardArcade(start: XZ) {
     isOpen: id => world.isDoorOpen(id),
     open: id => { opened.push(id); world.openDoorForGuard(id); },
     inShutStall: point => world.isInShutStall(point),
+    ...more,
   }, () => .37);
   guards.setSearchAreas(followAreas());
   parkOthers(guards);

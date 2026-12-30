@@ -3,7 +3,9 @@
  * where he is at every instant. The rules are in `world/goodsLift.ts` and `world/vent.ts`.
  */
 import { HoldToAct, escortBlockedToast } from './stealthFlow';
-import { flatDistance, floorOf, placeOf, stairAt, type FloorId, type Place, type XZ } from './world/floors';
+import type { HeldItem } from './sim/types';
+import { flatDistance, floorOf, type FloorId, type Place, type XZ } from './world/floors';
+import { freePlace, type FreeFloor } from './world/freePlace';
 import {
   LIFT_NOISE_M,
   guardsForLift,
@@ -31,56 +33,16 @@ import {
 
 export const NO_POWER = 'No power';
 export const STAND_CLEAR = 'Stand clear of the doors';
-export const VENT_PROMPT = '[E] Crawl into the Vent';
+export const VENT_PROMPT = 'Hold [E] Crawl into the Vent';
 export const VENT_REFUSAL = 'Your hands are full';
+
+/** What is too big for the vent; soap and every other tool goes in a pocket. */
+export const isTooBigForVent = (item: HeldItem | null): boolean =>
+  item !== null && (item.kind === 'tool' ? item.tool === 'mop' : item.kind !== 'soap');
 
 const TOAST_MS = 2500;
 /** How often the way to the lift is measured for its noise. */
 const LISTEN_SECONDS = 0.5;
-
-/** Free floor is looked for this far round the first place, at points this far apart. */
-const FREE_RADIUS_M = 6;
-const FREE_STEP_M = 0.25;
-
-/** What a place to put him down at is asked. */
-export interface FreeFloor {
-  /** Nothing built is in the way of his body there, walls and doors included. */
-  isOpen(p: XZ): boolean;
-  /** Nobody stands there. */
-  isClear(p: XZ): boolean;
-}
-
-/**
- * The first of `stand` that is free, else the free floor nearest to it that he could walk to from
- * one of them, people aside and never on a stair. With none, the first.
- */
-export function freePlace(stand: readonly XZ[], floor: FreeFloor): Place {
-  const isFree = (p: XZ) => floor.isOpen(p) && floor.isClear(p);
-  const place = stand.find(isFree);
-  if (place) return placeOf(place);
-  const free = stand.flatMap((from) => walkableRound(from, stand[0], floor.isOpen)).filter(isFree);
-  free.sort((a, b) => flatDistance(a, stand[0]) - flatDistance(b, stand[0]));
-  return placeOf(free[0] ?? stand[0]);
-}
-
-/** The points of a grid about `from` that open floor leads to from there. */
-function walkableRound(from: XZ, middle: XZ, isOpen: (p: XZ) => boolean): XZ[] {
-  const found: XZ[] = [];
-  const seen = new Set(['0,0']);
-  const next: [number, number][] = [[0, 0]];
-  for (const [ix, iz] of next) {
-    for (const [nx, nz] of [[ix + 1, iz], [ix - 1, iz], [ix, iz + 1], [ix, iz - 1]]) {
-      const key = `${nx},${nz}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const p = { ...from, x: from.x + nx * FREE_STEP_M, z: from.z + nz * FREE_STEP_M };
-      if (flatDistance(p, middle) > FREE_RADIUS_M || stairAt(p) || !isOpen(p)) continue;
-      found.push(p);
-      next.push([nx, nz]);
-    }
-  }
-  return found;
-}
 
 export interface CrossingGuards {
   /** All but an escort and the one at the monitors, who stay where they are. */
@@ -270,7 +232,7 @@ export interface VentDeps {
     face(yaw: number): void;
   };
   floor: FreeFloor;
-  /** Anything that takes both hands, the deed too. */
+  /** Something too big for it in hand (`isTooBigForVent`). */
   handsFull(): boolean;
   escorted(): boolean;
   guards: CrossingGuards;

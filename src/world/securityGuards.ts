@@ -137,6 +137,19 @@ export interface GuardDoorControl {
   inDoorway?(point: WaypointXZ): boolean;
   /** In a stall with its door shut, where nobody is caught or gone after, whatever shows through the cracks. */
   inShutStall?(point: WaypointXZ): boolean;
+  /** V7: a place no guard ever sets foot in, open or not: the goods lift's car. From its doorway he catches whoever is in it. */
+  keepsOut?(point: WaypointXZ): boolean;
+  /** V7: the player is where nobody sees or touches him, in the vent or in a crate, wherever his place is said to be. */
+  playerHidden?(): boolean;
+}
+
+/** V7: a guard, for whoever decides who goes where after the player. */
+export interface GuardNearby extends XZ {
+  readonly id: string;
+  /** He chases the player or looks for him. */
+  readonly after: boolean;
+  /** Seconds since he last saw the player, wanted or not: 0 now, null never this shift. */
+  readonly sinceSeen: number | null;
 }
 
 /** Where a guard sits at the security room desk, facing the monitors. */
@@ -195,6 +208,10 @@ interface Guard extends WaypointXZ {
   pathGoal: WaypointXZ | null;
   /** Seconds of search left once he is there. */
   searchRemaining: number;
+  /** Investigating: sent to stand there and look that way, not round (`send`). */
+  postYaw: number | null;
+  /** When he last saw the player, on the guards' clock; null if he hasn't. */
+  seenAt: number | null;
   retry: number;
   /** Seconds spent standing at a door in the way. */
   doorWait: number;
@@ -273,6 +290,8 @@ export class SecurityGuardManager {
   } | null = null;
   /** A guard has made a long search for his way out this frame: the others wait. */
   private longSearchMade = false;
+  /** Where the player was before he hid, which is all his tail knows. */
+  private tailedTo: PlayerEye | null = null;
   /** Seconds the guards have been running, for their sight trails. */
   private clock = 0;
   private sightRange = GUARD_SIGHT_RANGE_M;
@@ -325,6 +344,7 @@ export class SecurityGuardManager {
     this.escortHolds = false;
     this.tailId = opts.tail ? TAIL_GUARD_ID : null;
     this.distanceCache = null;
+    this.tailedTo = null;
     this.visits.reset();
     this.visitorId = null;
     this.visitWalk = 0;
@@ -358,7 +378,7 @@ export class SecurityGuardManager {
       this.guards.push({ id: tail ? TAIL_GUARD_ID : 'guard_' + i, slot: i, x, z, floor: 0, home: 0, yaw: 0,
         mode: tail ? 'tailing' : 'patrolling',
         lastKnownPlayerPos: null, trail: [], told: null, areaSearch: null, missedArea: null, lostSight: false,
-        path: [], pathGoal: null, searchRemaining: 0, retry: 0,
+        path: [], pathGoal: null, searchRemaining: 0, postYaw: null, seenAt: null, retry: 0,
         doorWait: 0, doorsOpened: new Map(), doorFirstOpen: null, doorsAvoided: new Map(),
         closing: false, moving: false, closedIn: null, wayBack: [], longSearch: null, stand: null, reachY: EYE_HEIGHT_M,
         steer: createSteerState(x, z) });
@@ -509,7 +529,7 @@ export class SecurityGuardManager {
 
   private walkOnce(who: string, from: WaypointXZ, to: WaypointXZ, passDoor?: (id: DoorInteractableId) => boolean): boolean {
     // With a floor between them there is nothing to look at.
-    if (!floorsMeet(from, to)) return false;
+    if (!floorsMeet(from, to) || this.doors?.keepsOut?.(to)) return false;
     const { walks } = this;
     if (!walks) return this.world.canWalk(from, to, passDoor);
     const key = `${who}|${from.x},${from.z},${floorOf(from)}|${to.x},${to.z},${floorOf(to)}`;
@@ -665,6 +685,7 @@ export class SecurityGuardManager {
     g.closedIn = null;
     g.stand = null;
     g.searchRemaining = 0;
+    g.postYaw = null;
     g.retry = 0;
     g.doorsAvoided.clear();
   }
@@ -796,6 +817,31 @@ export class SecurityGuardManager {
     return monitor.id;
   }
 
+  /** V7: every guard but the escort and the one at the monitors, who stay where they are, whatever the player does. */
+  near(): GuardNearby[] {
+    return this.guards.filter(g => g.mode !== 'escorting' && g.mode !== 'monitoring').map(g => ({
+      ...placeOf(g), id: g.id, after: isHunting(g), sinceSeen: g.seenAt === null ? null : this.clock - g.seenAt,
+    }));
+  }
+
+  /**
+   * V7: he drops what he does, runs to `to` and stands there for `seconds`, facing `yaw`: before a
+   * door the player may come out of, say. Unlike a report it never has him search the place, and a
+   * player he sees he goes after as ever. False for one who stays where he is, or no such guard.
+   */
+  send(id: string, to: XZ & { readonly yaw: number }, seconds: number): boolean {
+    const g = this.guards.find(guard => guard.id === id);
+    if (!g || g.mode === 'escorting' || g.mode === 'monitoring') return false;
+    this.resumePatrol(g);
+    g.mode = 'investigating';
+    g.told = null;
+    g.lostSight = false;
+    g.lastKnownPlayerPos = placeOf(to);
+    g.postYaw = to.yaw;
+    g.searchRemaining = seconds;
+    return true;
+  }
+
   /**
    * He goes to look for a player last seen at `seen`, going `heading`: into the area they
    * were in or entering, to search it, else a little past the spot. Seen on the stairs or going in
@@ -809,6 +855,7 @@ export class SecurityGuardManager {
     g.path = [];
     g.told = null;
     g.lostSight = false;
+    g.postYaw = null;
     g.pathGoal = null;
     g.retry = 0;
     const area = followThrough(seen, heading, this.searchAreas);
@@ -961,7 +1008,7 @@ export class SecurityGuardManager {
   /** He sees from where his body stands, on his own floor or over a stair. */
   private sees(g: Guard, player: PlayerEye, range: number): boolean {
     const at = bodyAt(g.steer, g);
-    if (!floorsMeet(at, player)) return false;
+    if (!floorsMeet(at, player) || this.doors?.playerHidden?.()) return false;
     const { eye } = player;
     const origin = new THREE.Vector3(at.x, eyeLevelAt(at), at.z);
     const dot = (eye.x - at.x) * Math.sin(g.yaw) + (eye.z - at.z) * Math.cos(g.yaw);
@@ -1435,7 +1482,12 @@ export class SecurityGuardManager {
       if (this.searchMissedArea(g)) return;
       g.missedArea.retry = PLAN_RETRY_SECONDS;
     }
-    g.yaw += dt * GUARD_LOOK_TURN_RATE;
+    if (g.postYaw === null) {
+      g.yaw += dt * GUARD_LOOK_TURN_RATE;
+    } else {
+      const off = Math.atan2(Math.sin(g.postYaw - g.yaw), Math.cos(g.postYaw - g.yaw));
+      g.yaw += Math.sign(off) * Math.min(Math.abs(off), GUARD_FACE_TURN_RATE * dt);
+    }
     g.searchRemaining -= dt;
     if (g.searchRemaining <= 1e-6) this.resumePatrol(g);
   }
@@ -1463,6 +1515,8 @@ export class SecurityGuardManager {
     this.stepVisits(dt);
     // Nobody is after a player in a shut stall: whatever shows through a crack or over the door, they have lost him.
     const hidden = this.doors?.inShutStall?.(player) ?? false;
+    if (!this.doors?.playerHidden?.()) this.tailedTo = player;
+    const tailed = this.tailedTo ?? player;
     for (const g of this.guards) {
       const i = g.slot;
       for (const [id, left] of g.doorsAvoided) {
@@ -1470,9 +1524,11 @@ export class SecurityGuardManager {
         else g.doorsAvoided.set(id, left - dt);
       }
       const wasPursuing = g.mode === 'pursuing';
+      const seesHim = !hidden && this.sees(g, player, this.sightRange);
+      if (seesHim) g.seenAt = this.clock;
       if (g.mode === 'escorting') {
         g.lastKnownPlayerPos = placeOf(player);
-      } else if (!escorting && wanted && !hidden && this.sees(g, player, this.sightRange)) {
+      } else if (!escorting && wanted && seesHim) {
         if (g.mode !== 'pursuing') {
           g.path = [];
           g.retry = 0;
@@ -1504,18 +1560,18 @@ export class SecurityGuardManager {
       const from = bodyAt(g.steer, g);
       const { x: fromX, z: fromZ } = g;
       // Before the hold, which looks at where he is heading.
-      if (g.mode === 'tailing') this.aimTail(g, player);
+      if (g.mode === 'tailing') this.aimTail(g, tailed);
       // Nothing holds a pursuer or an escort: not a turn, the player or an order to step
       // aside. A player on the move is soon too far from a held escort, and fails for it.
       const held = crowd !== undefined &&
         g.mode !== 'monitoring' && g.mode !== 'pursuing' && g.mode !== 'escorting' &&
         crowdHold(g.steer, this.steerInput(g), crowd, dt);
       if (!held) {
-        if (g.mode === 'tailing') this.tail(g, dt, player);
+        if (g.mode === 'tailing') this.tail(g, dt, tailed);
         else if (g.mode === 'escorting' && this.escortHolds && !this.isClear(g, player)) this.standFacing(g, player);
         else if (g.mode !== 'monitoring') this.move(g, dt);
       } else if (g.mode === 'tailing') {
-        const { x, z } = this.walkTarget(g) ?? player;
+        const { x, z } = this.walkTarget(g) ?? tailed;
         g.yaw = Math.atan2(x - g.x, z - g.z);
       }
       if (g.areaSearch) this.stepAreaSearch(g, g.areaSearch, dt);
