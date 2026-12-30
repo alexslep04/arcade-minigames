@@ -28,7 +28,7 @@ Branch `2026-12-29-pay-to-work-v7`, pushed. `main` holds V6 and nothing of V7. T
 | 10 crates, rules only | done, reviewed, on the V7 branch, not in the game yet |
 | 8 goods lift and vent | built on branch `2026-12-29-pay-to-work-v7-task-8b` (c48e8e8), in review; owes a full gates run |
 | 9 basement guard and camera | being built on `2026-12-29-pay-to-work-v7-task-9` |
-| 12 two storage jobs | being connected on `2026-12-29-pay-to-work-v7-task-12` |
+| 12 two storage jobs (restock the bar, load ticket rolls) | done, reviewed, on the V7 branch |
 | Faster tests | being done on `2026-12-29-pay-to-work-v7-task-6`; check that no spot or case was lost |
 | 10 second half, 11, 13, 14, final review | not started |
 
@@ -78,6 +78,9 @@ No browser has run for V5, V6 or V7. For the user's pass on V7: light and signs 
 - A guard who loses you in the doorway of the open fire exit sometimes doesn't follow.
 - Sliding along the lounge's South wall at 12 to 15 degrees can still count as going in at the stairs' door (`goesThrough`).
 - `verticalVelocity` grows while the player stands on furniture; check it when the crates go in, as they can be jumped on.
+- When the lift and vent (8b) are merged: `isTooBigForVent` in `src/crossings.ts` must let `ticket_roll` through beside `soap`.
+- The fridge and soap shelf say "No machine needs restocking" without a job, while the two new shelves beside them say nothing.
+- `storageJobsWalk.test.ts`, `doorsOf`: a door no look hits is stored as null, and null equals null; assert that none is null.
 - From V6: the Break Room jukebox hides a corner of the TV; getting up from a seat into a shut doorway.
 
 ## Details, only on this computer
