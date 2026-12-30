@@ -3,21 +3,21 @@ import { floorGroup, type FloorView } from './floorView';
 import { floorOf, floorsMeet, inRect, placeOfEye, type FloorId, type FloorRect } from './floors';
 import type { InteractableManager } from './interactables';
 import { keepLit } from './lighting';
-import { BASEMENT_CEILING_Y, ELECTRICAL_CAMERA_MOUNT } from './basementLayout';
+import { BASEMENT_CEILING_Y, CORRIDOR_CAMERA_MOUNT, ELECTRICAL_CAMERA_MOUNT, SERVICE_CORRIDOR } from './basementLayout';
 import { HALL_CAMERA_MOUNT, STAFF_WING_CORRIDOR } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT } from './stallLayout';
 import { VAULT_LOBBY_CAMERA_MOUNT } from './vaultLayout';
 
 /**
  * V3C2 §3.2: ceiling-hung security cameras over the public areas, one in the
- * electrical room (V4F, in the basement since V7), one in the staff hallway (V5C) and one in
- * the hallway before the vault (V5D, downstairs since V7). While a guard sits at the security desk they are live: their red lamps flash and each sees like
+ * electrical room (V4F, in the basement since V7), one in the staff hallway (V5C), one in
+ * the hallway before the vault (V5D, downstairs since V7) and one in the service corridor (V7). While a guard sits at the security desk they are live: their red lamps flash and each sees like
  * a guard (its own cone and range, the guards' occluders). Their feeds play on
  * the security room's monitor wall. A cut to their wires takes them all down.
  */
 export interface SecurityCameraSpec {
   id: string;
-  zone: 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'casino' | 'electrical' | 'staff_hall' | 'vault';
+  zone: 'lobby' | 'hall' | 'west' | 'snack' | 'bar' | 'casino' | 'electrical' | 'staff_hall' | 'vault' | 'corridor';
   /** The lens. */
   x: number;
   y: number;
@@ -30,8 +30,8 @@ export interface SecurityCameraSpec {
   ceilingY?: number;
   /** The floor it hangs on, watches and shows; the middle one by default. */
   floor?: FloorId;
-  /** It sees people only in here, though its picture shows more through a door that stands open. */
-  within?: FloorRect;
+  /** It sees people only in these, though its picture shows more through a door that stands open. */
+  within?: readonly FloorRect[];
 }
 
 /** The staff hallway's camera (V5C). */
@@ -42,9 +42,9 @@ export const HALL_CAMERA_ID = 'camera_staff_hall';
  * point on the floor of its zone. None looks into a restroom, the maintenance room, the
  * employee room, the security room or Dez's booth: a doorway to one is behind
  * the camera, beside its view, beyond its range or walled off from it. Nor does any feed show
- * one, since a feed ends at the same range (both tested). The last three hang 0.3 m
+ * one, since a feed ends at the same range (both tested). The last four hang 0.3 m
  * below their lower ceilings: the electrical room's sees nothing outside it, the hallway's
- * only who is in the hallway, and the one before the vault never the vault.
+ * only who is in the hallway, the one before the vault never the vault, and the service corridor's nobody in the rooms off it.
  */
 export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // North wall, east of the entrance doors, over the lobby towards the manager's booth.
@@ -66,9 +66,11 @@ export const SECURITY_CAMERAS: readonly SecurityCameraSpec[] = [
   // Downstairs, on the electrical room's West wall over the door there, looking down at both panels.
   { id: 'camera_electrical', zone: 'electrical', ...ELECTRICAL_CAMERA_MOUNT, ceilingY: BASEMENT_CEILING_Y },
   // In the staff hallway's North-East corner, over both its doors to the arcade, the office's and the one of the stairs.
-  { id: HALL_CAMERA_ID, zone: 'staff_hall', ...HALL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT, within: STAFF_WING_CORRIDOR },
+  { id: HALL_CAMERA_ID, zone: 'staff_hall', ...HALL_CAMERA_MOUNT, ceilingY: NORTH_ANNEX_HEIGHT, within: [STAFF_WING_CORRIDOR] },
   // At the South end of the hallway before the vault, along its wall: the door is in that, and hides the vault.
   { id: 'camera_vault_lobby', zone: 'vault', ...VAULT_LOBBY_CAMERA_MOUNT, ceilingY: BASEMENT_CEILING_Y },
+  // In the service corridor's South-East corner. It shows some of the storage hall through its doorways, but reports nobody in there.
+  { id: 'camera_basement', zone: 'corridor', ...CORRIDOR_CAMERA_MOUNT, ceilingY: BASEMENT_CEILING_Y, within: SERVICE_CORRIDOR },
 ];
 
 export const CAMERA_VIEW_HALF_ANGLE_DEG = 45;
@@ -126,7 +128,7 @@ export function cameraSeesPoint(
   world: Pick<InteractableManager, 'hasLineOfSight'>,
 ): boolean {
   const at = placeOfEye(eye);
-  if (!floorsMeet(cam, at) || (cam.within && !inRect(at, cam.within))) return false;
+  if (!floorsMeet(cam, at) || (cam.within && !cam.within.some((r) => inRect(at, r)))) return false;
   const dx = eye.x - cam.x;
   const dy = eye.y - cam.y;
   const dz = eye.z - cam.z;

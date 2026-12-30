@@ -2848,6 +2848,8 @@ async function bootstrap(): Promise<void> {
       keepsOut: isInLiftCar,
       playerHidden,
     },
+    Math.random,
+    Math.random,
   );
   outage = new OutageResponse({
     world,

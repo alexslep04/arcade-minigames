@@ -253,11 +253,13 @@ describe('the basement (V7)', () => {
       }, random);
     expect(guards).toBeDefined();
     crew.reset(5);
-    const last = crew.getAgents().map(() => null as unknown);
+    // All but the basement's own, who stays down there (basementGuardWork.test.ts).
+    const upstairs = crew.getAgents().filter(({ id }) => id !== 'guard_basement');
+    const last = upstairs.map(() => null as unknown);
     let ends = 0;
     for (let i = 0; i < 4 * 60 * 10; i++) {
       crew.update(0.1, HIDDEN, false);
-      crew.getAgents().forEach((g, k) => {
+      upstairs.forEach((g, k) => {
         expect(isOffMiddleFloor(g), `${g.x}, ${g.z}`).toBe(false);
         const end = g.path[g.path.length - 1];
         if (end && end !== last[k]) {
@@ -267,7 +269,8 @@ describe('the basement (V7)', () => {
         last[k] = end;
       });
     }
-    expect(crew.getAgents()).toHaveLength(5);
+    expect(upstairs).toHaveLength(5);
+    expect(crew.getAgents()).toHaveLength(6);
     expect(ends).toBeGreaterThan(50);
     expect(world).toBeDefined();
   }, 60_000);

@@ -80,6 +80,7 @@ describe('what a guard is asked and told (V7)', () => {
     run(3, FAR, true);
     run(3, eye(11), true);
     expect(caught).toHaveBeenCalled();
+    expect([guard.mode, guard.postYaw]).toEqual(['pursuing', null]);
     // And an ordinary report after it has him look round again.
     guards.send(guard.id, { x: 0, z: 6, yaw: 0 }, 20);
     guards.investigateAt({ x: 0, z: 12 }, 3);

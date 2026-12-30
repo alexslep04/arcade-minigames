@@ -1,4 +1,4 @@
-import { FLOOR_Y, WEST_STAIRS, cutOut, type FloorRect, type StairDoor, type XZ } from './floors';
+import { FLOOR_Y, WEST_STAIRS, cutOut, floorOf, type FloorRect, type StairDoor, type XZ } from './floors';
 import { liftCar } from './goodsLift';
 import type { ElectricalPanelSpot } from './staffWingLayout';
 import { VAULT_CORNER, VAULT_HALLWAY, VAULT_SIDE_OPEN } from './vaultLayout';
@@ -18,6 +18,9 @@ const below = (minX: number, maxX: number, minZ: number, maxZ: number): FloorRec
 export const BASEMENT_WEST_BOUNDS = below(-31, 12, -27.5, 30.3);
 /** The vault's side, with the ground round it (`vaultLayout.ts`). Solid ground stays between the two. */
 export const BASEMENT_EAST_BOUNDS = below(13.18, 36.5, -17, 23);
+
+/** On the West side of the basement, the lower half of its stairs included. */
+export const isWestSide = (p: XZ): boolean => floorOf(p) === -1 && p.x <= BASEMENT_WEST_BOUNDS.maxX;
 
 /** All that the loop goes round: the storage hall (storageLayout.ts) and the ground left solid beside it. */
 export const STORAGE_HALL_BOUNDS = below(-25.3, -3.3, 5.4, 25.4);
@@ -74,6 +77,15 @@ export const ELECTRICAL_CAMERA_PANEL: ElectricalPanelSpot = {
  */
 export const ELECTRICAL_CAMERA_MOUNT =
   { x: 0.65, y: BASEMENT_CEILING_Y - 0.38, z: fromBack(2.1), yaw: 2.28, pitch: -0.77, floor: -1 } as const;
+
+/**
+ * Where the corridor's own camera hangs: in its South-East corner, looking along both sides that meet
+ * there. Whoever comes from the South stairs or goes between the electrical room and the storage hall
+ * crosses its view; the West stairs' side is out of its range. It is turned a little to the North, or
+ * its picture would show the prize cage through the hall's East doorway: whoever keeps to the South wall
+ * it sees only at the corner.
+ */
+export const CORRIDOR_CAMERA_MOUNT = { x: -0.35, y: BASEMENT_CEILING_Y - 0.33, z: 28.3, yaw: -2.52, pitch: -0.17, floor: -1 } as const;
 
 /** Every place somebody can stand in the West side, the stairwells aside. */
 export const BASEMENT_OPEN: readonly FloorRect[] = [

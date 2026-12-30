@@ -297,9 +297,10 @@ describe('the South stairs in the built arcade', () => {
       expect([...seen]).toEqual(['floor_0', stairsGroup(scene).name, 'floor_-1']);
       // 6 m/s at 32 Hz on a slope of 2 in 3: no jump in his height.
       expect(steepest).toBeLessThan(0.14);
-      // The bell and a new shift: everybody is on the middle floor again, his figure as well.
+      // The bell and a new shift: everybody is on his own floor again, the middle one but for the basement's guard, and his figure as well.
       guards.reset(1);
-      for (const g of guards.getAgents()) expect([g.floor ?? 0, stairAt(g)]).toEqual([0, null]);
+      for (const g of guards.getAgents()) expect([g.floor ?? 0, stairAt(g)]).toEqual([g.home, null]);
+      expect(guards.getAgents().map((g) => g.home)).toEqual([0, 0, 0, 0, -1]);
       expect(figure.parent).toBe(floorGroup(scene, 0));
       expect(figure.position.y).toBe(0);
       figures.forEach((f) => f.removeFromParent());

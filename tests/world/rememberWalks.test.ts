@@ -3,6 +3,8 @@ import { expect, it } from 'vitest';
 import type { XZ } from '../../src/world/crowd';
 import { floorOf, groundY } from '../../src/world/floors';
 import { InteractableManager, type DoorInteractableId } from '../../src/world/interactables';
+import { GoodsLift, liftLanding } from '../../src/world/goodsLift';
+import { LIFT } from '../../src/world/storageLayout';
 import { DOORS, guardArcade } from './guardArcade';
 
 /** The harness's short cut (rememberWalks.ts) gives the answers of the arcade itself. */
@@ -80,4 +82,19 @@ it('a remembered walk is the real one, whichever doors stand open or may be pass
   interactables.registerOccluder(box);
   expect(interactables.canWalk(a, b)).toBe(false);
   expect(Math.min(counts.yes, counts.no)).toBeGreaterThan(500);
+}, 60_000);
+
+it("forgets them when the goods lift's doors move", async () => {
+  const { interactables, world, physics } = await guardArcade({ x: 0, z: 0 });
+  Object.assign(physics, { stepAgents: () => {} });
+  const { canWalk: real } = InteractableManager.prototype;
+  const walks = ([0, -1] as const).map((floor): [XZ, XZ] => [liftLanding(LIFT, floor), { x: LIFT.x, z: LIFT.z, floor }]);
+  const lift = new GoodsLift();
+  for (const at of [0, -1, 0] as const) {
+    lift.reset(at);
+    world.showLift(lift, false, false);
+    // Asked twice: anew, and remembered.
+    for (let i = 0; i < 2; i++) expect(walks.map(([from, to]) => interactables.canWalk(from, to))).toEqual([at === 0, at === -1]);
+    expect(walks.map(([from, to]) => real.call(interactables, from, to))).toEqual([at === 0, at === -1]);
+  }
 }, 60_000);

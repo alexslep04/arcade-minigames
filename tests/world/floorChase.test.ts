@@ -381,7 +381,7 @@ describe('chases down and up the South stairs (V7)', () => {
     expect(escortBearingRad({ x: 1, z: 0 }, from, firstStop(from, cabinet))).toBeCloseTo(0, 1);
   });
 
-  it('the bell and a new shift in the middle of a chase on the stairs: every guard is upstairs again', async () => {
+  it('the bell and a new shift in the middle of a chase on the stairs: every guard is on his own floor again', async () => {
     const arcade = await start({ x: 9.95, z: 24 });
     const { guards, step, caught } = arcade;
     const player = runner({ x: 9.95, z: 27.5 }, [...via, bottom, below(-1.5, 23.6)], SPRINT);
@@ -391,14 +391,15 @@ describe('chases down and up the South stairs (V7)', () => {
     }
     expect(guards.getAgents().some((g) => stairAt(g))).toBe(true);
     guards.reset(2);
+    expect(guards.getAgents().map((g) => g.home)).toEqual([0, 0, 0, 0, -1]);
     for (const g of guards.getAgents()) {
-      expect(floorOf(g)).toBe(0);
+      expect(floorOf(g)).toBe(g.home);
       expect(stairAt(g)).toBeNull();
       expect(g.mode).toBe('patrolling');
-      expect(areaAt(g)?.id).not.toBe('service_corridor');
+      if (g.home === 0) expect(areaAt(g)?.id).not.toBe('service_corridor');
     }
     for (let i = 0; i < 64; i++) guards.update(DT, HIDDEN, false);
-    expect(guards.getAgents().every((g) => floorOf(g) === 0)).toBe(true);
+    expect(guards.getAgents().every((g) => floorOf(g) === g.home)).toBe(true);
     expect(caught).not.toHaveBeenCalled();
   });
 });

@@ -598,7 +598,7 @@ describe('hunts over the vault\'s two stairs (V7)', () => {
     }
   });
 
-  it('the bell and a new shift in the middle of a chase over either stair: every guard is upstairs again, every door shut', async () => {
+  it('the bell and a new shift in the middle of a chase over either stair: every guard is on his own floor again, every door shut', async () => {
     for (const stair of [EAST_STAIRS, FIRE_STAIRS]) {
       const arcade = await start(stair.bottom);
       const { guards, step, world } = arcade;
@@ -610,7 +610,8 @@ describe('hunts over the vault\'s two stairs (V7)', () => {
       expect(guards.getAgents().some((g) => stairAt(g) === stair), stair.id).toBe(true);
       guards.reset(2);
       world.closeStaffDoors();
-      for (const g of guards.getAgents()) expect([floorOf(g), stairAt(g), g.mode, areaAt(g)?.kind === 'locked_room']).toEqual([0, null, 'patrolling', false]);
+      for (const g of guards.getAgents()) expect([floorOf(g), stairAt(g), g.mode, areaAt(g)?.kind === 'locked_room']).toEqual([g.home, null, 'patrolling', false]);
+      expect(guards.getAgents().map((g) => g.home)).toEqual([0, 0, 0, 0, -1]);
       for (const id of [LOBBY_DOOR, EXIT, 'vault_door'] as const) expect(world.isDoorOpen(id), id).toBe(false);
     }
     expect(isGuardOpenableDoor(EXIT, FIRE_STAIRS.top)).toBe(false);

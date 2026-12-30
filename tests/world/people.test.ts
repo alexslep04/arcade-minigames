@@ -21,7 +21,7 @@ import {
   type XZ,
 } from '../../src/world/crowd';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
-import { placeOfFeet } from '../../src/world/floors';
+import { FLOOR_Y, floorOf, placeOfFeet, type FloorId } from '../../src/world/floors';
 import { AREA_POINT_LOOK_SECONDS, GUARD_LOOK_TURN_RATE } from '../../src/world/guardSearch';
 import { InteractableManager } from '../../src/world/interactables';
 import { CASINO_COUCH_SEATS } from '../../src/world/casinoFurnishing';
@@ -651,13 +651,14 @@ describe('people in the real arcade', () => {
   }
 
   /** What `getStaticFloor` is made of. */
-  function solidBoxes(world: ArcadeWorld): StaticBoxRecord[] {
+  function solidBoxes(world: ArcadeWorld, onFloor: FloorId = 0): StaticBoxRecord[] {
+    const ground = FLOOR_Y[onFloor];
     const { physics, doors } = world as unknown as {
       physics: { getStaticBoxes(): StaticBoxRecord[] }; doors: Map<string, { collider: unknown }>;
     };
     const leaves = new Set([...doors.values()].map((door) => door.collider));
     return physics.getStaticBoxes().filter((b) =>
-      !leaves.has(b.collider) && b.y + b.hy > BODY_MIN_Y && b.y - b.hy < BODY_MAX_Y);
+      !leaves.has(b.collider) && b.y + b.hy > ground + BODY_MIN_Y && b.y - b.hy < ground + BODY_MAX_Y);
   }
 
   /** Two customers walking the given legs; the rest stand idle outside the arcade. */
@@ -780,8 +781,8 @@ describe('people in the real arcade', () => {
   /** Nobody on their feet stays in one place too long, walks into anything or shares a spot. */
   async function fourBusyMinutes(seed: number, shift?: number): Promise<void> {
     const { world, physics, customers, casino, rng, guards, onCatch, tick, close } = await openArcade(seed, shift);
-    const floor = world.getStaticFloor();
-    const solids = solidBoxes(world);
+    const grounds = { 0: world.getStaticFloor(), [-1]: world.getStaticFloor(-1) };
+    const solidsOf = { 0: solidBoxes(world), [-1]: solidBoxes(world, -1) };
     // Where the walks cross; he stands at each for 25 s, then walks straight on to the next.
     const stops = [nodes[3], nodes[5], nodes[9], nodes[10], nodes[23], nodes[10], nodes[9], nodes[8]];
     physics.setPlayerPosition(stops[0].x, 0, stops[0].z);
@@ -845,8 +846,8 @@ describe('people in the real arcade', () => {
         // Clear of every wall and prop, except on the last step into a seat, which is one.
         const bySeat = spots.some((spot) => gap(spot, b) < 1);
         // The grid is coarse: it only tells who is worth measuring.
-        if (!b.fixed && !bySeat && floor.blockedDisc(b.x, b.z, 0.2)) {
-          const clear = Math.min(...solids.map((s) =>
+        if (!b.fixed && !bySeat && grounds[floorOf(b)].blockedDisc(b.x, b.z, 0.2)) {
+          const clear = Math.min(...solidsOf[floorOf(b)].map((s) =>
             Math.hypot(Math.max(0, Math.abs(b.x - s.x) - s.hx), Math.max(0, Math.abs(b.z - s.z) - s.hz))));
           if (clear < 0.15) expect.fail(`${label}: ${clear} m from something solid`);
         }
@@ -874,7 +875,8 @@ describe('people in the real arcade', () => {
     if (guards) {
       doing.push('monitoring', 'patrolling', 'tailing', 'visiting');
       expect(onCatch).not.toHaveBeenCalled();
-      expect(rounds.size).toBe(6);
+      // The five, the tail and the basement's own.
+      expect(rounds.size).toBe(7);
       rounds.delete(TAIL_GUARD_ID);
       // All but a tenth of the time the player left them: that goes on doors, turns and corners.
       for (const [id, { walked, free }] of rounds) {

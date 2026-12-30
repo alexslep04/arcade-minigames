@@ -3,7 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createInitialState } from '../../src/sim/engine';
 import { DOOR_SPECS, areaAt } from '../../src/world/doorRegistry';
 import type { DoorInteractableId } from '../../src/world/interactables';
-import { TAIL_GUARD_ID } from '../../src/world/securityGuards';
+import { BASEMENT_GUARD_ID, TAIL_GUARD_ID } from '../../src/world/securityGuards';
 import { DT, guardArcade } from './guardArcade';
 
 /**
@@ -47,6 +47,8 @@ describe('a player in a stall (V4F)', () => {
     }
     guards.reset(1, { tail });
     const all = guards.getAgents() as Agent[];
+    // The basement's own (V7) comes last, after the tail.
+    expect(all.pop()!.id).toBe(BASEMENT_GUARD_ID);
     all.splice(count, all.length - count - (tail ? 1 : 0));
     caught.mockClear();
     shouts.mockClear();

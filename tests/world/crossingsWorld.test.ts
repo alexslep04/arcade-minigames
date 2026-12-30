@@ -12,6 +12,7 @@ import { createCustomerNavigationGraph, createWorkerNavigationGraph } from '../.
 import { LIFT, STORAGE_MID, VENT_ENDS, isInLiftCar } from '../../src/world/storageLayout';
 import { VENT_CRAWL_SECONDS, VENT_HOLD_SECONDS, ventStand } from '../../src/world/vent';
 import { withTool } from '../sim/testHelpers';
+import { BASEMENT_GUARD_ID } from '../../src/world/securityGuards';
 import { People } from '../../src/world/people';
 import { crossingsArcade } from './crossingsArcade';
 import { DT } from './guardArcade';
@@ -256,6 +257,34 @@ describe('guards after him', () => {
     expect(a.until(() => a.caught.mock.calls.length > 0, 10)).toBeLessThan(8);
     expect(a.t.events).toContain('opened');
     expect(isInLiftCar(a.guard)).toBe(false);
+  }, LONG);
+
+  it("the basement's own guard answers the lift and the vent like the others", () => {
+    const him = () => a.guards.getAgents().find(({ id }) => id === BASEMENT_GUARD_ID)!;
+    const alone = (at: XZ, to: XZ) => {
+      a.begin();
+      a.guards.reset(1);
+      const all = a.guards.getAgents() as unknown[];
+      all.splice(0, all.length, him());
+      Object.assign(him(), { ...at, yaw: Math.atan2(to.x - at.x, to.z - at.z) });
+    };
+    // The lift comes down near him, with every guard after the player.
+    alone({ x: -10.8, z: 21.4, floor: -1 }, DOWN);
+    a.t.alarmed = true;
+    a.put(CAR);
+    a.crossings.rider.press('lift_down');
+    expect(a.until(() => near(him(), DOWN), 20)).toBeLessThan(6);
+    expect(a.t.events).not.toContain('arrived');
+    expect(a.until(() => a.caught.mock.calls.length > 0, 10)).toBeLessThan(8);
+    // He sees him go into the vent below, and runs for the grille upstairs.
+    alone({ x: 500, z: 500 }, TO);
+    a.put(TO);
+    a.until(() => a.crossings.vent.progress > 0.9, 3, false, null, 'vent_storage');
+    Object.assign(him(), { x: TO.x + 3.1, z: TO.z + 0.9, floor: -1, yaw: -Math.PI / 2 });
+    a.until(() => a.t.mode === 'crawling', 1, true, null, 'vent_storage');
+    a.until(() => a.t.mode === 'walking', 6);
+    a.put({ x: 1000, z: 1000 });
+    expect(a.until(() => near(him(), FROM), 30)).toBeLessThan(20);
   }, LONG);
 
   it('several of them crowding round its open doors, not one body stands in the car', () => {
