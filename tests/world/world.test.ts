@@ -1601,6 +1601,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     const mockDoc = createMock2dDocument();
     try {
       const { staticBoxes, doors, world } = await buildArcade();
+      // Nobody looks at the screens while the doors swing.
+      clearCabinetScreenUpdaters();
       const state = createInitialState();
       const settle = () => {
         for (let i = 0; i < 60; i++) world.update(0.1, state);

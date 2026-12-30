@@ -14,7 +14,7 @@ import { SIT_GLIDE_SECONDS, SeatGlide, SeatingController, seatedKey } from '../.
 import { TOKEN_TAP_LOUNGE_SEATS } from '../../src/world/tokenTapLounge';
 import { realPhysics } from './buildArcade';
 import { floorWalk } from './floorWalk';
-import { DT, guardArcade, parkOthers } from './guardArcade';
+import { DT, guardArcade, leaveOne } from './guardArcade';
 
 type XZ = { x: number; z: number };
 const gap = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -353,7 +353,7 @@ describe('in the real arcade', () => {
   const sendGuard = (start: XZ, at: XZ) => {
     const { guards, guard, world, caught } = arcade;
     guards.reset(1);
-    parkOthers(guards);
+    leaveOne(guards);
     Object.assign(guard, guards.getAgents()[0]);
     (guards.getAgents() as unknown[])[0] = guard;
     world.closeStaffDoors();

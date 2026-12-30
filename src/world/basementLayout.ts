@@ -152,7 +152,7 @@ export const BASEMENT_LIGHTS: readonly BasementLight[] = [
   ...lamps('corridor_north', [[EAST_X, NORTH_Z], [-10, NORTH_Z], [-18.5, NORTH_Z]]),
   ...lamps('corridor_west', [[WEST_X, NORTH_Z], [WEST_X, 11.5], [WEST_X, 19.3]]),
   ...lamps('corridor_south', [[WEST_X, SOUTH_Z], [-18.5, SOUTH_Z], [-10, SOUTH_Z]]),
-  // Out of sight from every stair.
+  // Of the stairs only the South one's foot looks in here, from 18 m off.
   ...aside(lamps('storage', STORAGE_LAMPS)),
   ...lamps('electrical', [[2.46, 19.7]]),
   ...lamps('west_passage', [[WEST_X, -5], [WEST_X, -13.5], [WEST_X, -22]]),

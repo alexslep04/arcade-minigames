@@ -32,6 +32,7 @@ import { ELECTRICAL_CAMERA_PANEL, ELECTRICAL_DOOR_ID as DOOR, ELECTRICAL_MAIN_PA
 import { WorkerManager } from '../../src/world/workers';
 import { buildWorld, realPhysics } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
+import { rememberWalks } from './rememberWalks';
 import { DT, NO_JOBS, gap, parkMiller, standAt, workerOpens } from './workerArcade';
 
 /** Lights Out in the real arcade: real doors, capsules, cameras, guards and workers, in main.ts's frame order. */
@@ -95,6 +96,7 @@ async function lightsOut() {
     inDoorway: (p: XZ) => world.isInDoorway(p),
   };
   const caught = vi.fn();
+  rememberWalks(interactables);
   const guards = await SecurityGuardManager.create(new THREE.Scene(), assets, createGuardNavigationGraph(), interactables,
     caught, undefined, { ...doors, canOpen: isGuardOpenableDoor, open: (id) => { world.openDoorForGuard(id); } }, () => 0.37);
   guards.setSearchAreas(followAreas());

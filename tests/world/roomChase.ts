@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { expect } from 'vitest';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
 import type { XZ } from '../../src/world/crowd';
 import { DOOR_SPECS, type AreaId } from '../../src/world/doorRegistry';
@@ -8,7 +9,7 @@ import { ArcadeWorld } from '../../src/world/scene';
 import { GUARD_SIGHT_RANGE_M } from '../../src/world/securityGuards';
 import { realPhysics } from './buildArcade';
 import { VAULT_CORNER, VAULT_DOOR_FRONT } from '../../src/world/vaultLayout';
-import { DOORS, DT, guardArcade, parkOthers } from './guardArcade';
+import { DOORS, DT, guardArcade, leaveOne } from './guardArcade';
 
 /** One guard after one player in a room of the real arcade, the player with their real movement. */
 
@@ -84,7 +85,7 @@ export async function roomChase() {
 
   const begin = (dark: boolean, from: XZ, facing: XZ) => {
     guards.reset(1);
-    parkOthers(guards);
+    leaveOne(guards);
     Object.assign(guard, guards.getAgents()[0]);
     (guards.getAgents() as unknown[])[0] = guard;
     guards.setSightRange(dark ? 6 : GUARD_SIGHT_RANGE_M);
@@ -166,6 +167,8 @@ export async function roomChase() {
         stuck = gap(before, placeOfFeet(here())) < 0.02 ? stuck + 1 : Math.max(0, stuck - 1);
       }
       if (caught.mock.calls.length) return null;
+      // Not stuck on the way, at a shut door say.
+      expect(stops, `${JSON.stringify(here())} on the way to ${spot.x}, ${spot.z}`).toEqual([]);
       return hunt(dark);
     },
   };

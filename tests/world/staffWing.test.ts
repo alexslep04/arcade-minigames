@@ -58,7 +58,7 @@ import {
   STOCKROOM_TICKET_CRATE,
 } from '../../src/world/storageLayout';
 import { buildArcade, type StaticBox } from './buildArcade';
-import { DT, HIDDEN, guardArcade, parkOthers } from './guardArcade';
+import { DT, HIDDEN, guardArcade, leaveOne } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
 import { walkGap } from './walkClearance';
 
@@ -569,7 +569,7 @@ describe('a guard in the staff wing (V4E)', () => {
     for (const node of [25, 26, 27]) {
       for (const [x, z] of [[-26.4, -22.2], [-26, -22], [-25.7, -22.1]]) {
         guards.reset(1);
-        parkOthers(guards);
+        leaveOne(guards);
         // The arcade's steps drive `guard`: he stays the manager's own.
         const fresh = guards.getAgents()[0];
         Object.assign(guard, fresh, { x: nodes[node].x, z: nodes[node].z, yaw: Math.atan2(x - nodes[node].x, z - nodes[node].z) });
@@ -603,7 +603,7 @@ describe('a guard in the staff wing (V4E)', () => {
           if (grid.blockedDisc(x, z, 0.35) || !interactables.canWalk({ x, z, floor }, { x, z: z + 1e-3, floor })) continue;
           tried++;
           guards.reset(1);
-          parkOthers(guards);
+          leaveOne(guards);
           world.closeStaffDoors();
           // He faces the player: this is about getting to him, not finding him.
           Object.assign(guard, guards.getAgents()[0], { ...from, yaw: Math.atan2(x - from.x, z - from.z) });
@@ -633,7 +633,7 @@ describe('a guard in the staff wing (V4E)', () => {
       const x = west + (east - west) * i / 12;
       for (const z of [-23.86, -25, -26.14]) {
         guards.reset(1);
-        parkOthers(guards);
+        leaveOne(guards);
         world.closeStaffDoors();
         const from = nodes[65];
         Object.assign(guard, guards.getAgents()[0], { x: from.x, z: from.z, yaw: Math.atan2(x - from.x, z - from.z) });
