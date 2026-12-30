@@ -1,4 +1,6 @@
 import type { PocketArea } from '../sim/crime';
+import type { XZ } from './crowd';
+import { inRect, type FloorId } from './floors';
 import { CASINO_RESTROOM_BOUNDS } from './stallLayout';
 
 /** XZ rectangles that decide what an NPC carries. Anything outside them is the arcade floor. */
@@ -12,13 +14,10 @@ export const RESTROOM_AREAS = [
   { minX, maxX, minZ, maxZ },
 ];
 
-const inRect = (x: number, z: number, r: typeof CASINO_AREA) =>
-  x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
+export const isInCasino = (p: XZ): boolean => inRect(p, CASINO_AREA);
 
-export const isInCasino = ({ x, z }: { x: number; z: number }): boolean => inRect(x, z, CASINO_AREA);
-
-export function pocketAreaAt(x: number, z: number): PocketArea {
-  const inside = (r: typeof CASINO_AREA) => inRect(x, z, r);
+export function pocketAreaAt(x: number, z: number, floor?: FloorId): PocketArea {
+  const inside = (r: typeof CASINO_AREA) => inRect({ x, z, floor }, r);
   if (RESTROOM_AREAS.some(inside)) return 'restroom';
   if (inside(CASINO_AREA)) return 'casino';
   return inside(BAR_AREA) ? 'bar' : 'arcade';

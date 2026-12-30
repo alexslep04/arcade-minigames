@@ -706,7 +706,7 @@ export type Action =
   | { type: 'CAMERA_CUT'; playerId: PlayerId; witnessed?: boolean }
   | { type: 'POWER_RESTORED' }
   | { type: 'CAMERAS_RESTORED' }
-  /** `inVault`: caught in the vault or its lobby, which seals it. */
+  /** `inVault`: caught anywhere on the vault's side of the basement, which seals the vault. */
   | { type: 'SECURITY_SHAKEDOWN_BEGIN'; playerId: PlayerId; inVault?: boolean }
   | {
       type: 'SECURITY_SHAKEDOWN_RESOLVE';

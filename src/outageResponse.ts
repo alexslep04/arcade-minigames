@@ -8,25 +8,29 @@ import { OUTAGE_REPAIR_SECONDS } from './sim/config';
 import { RESTORE_POWER_JOB_ID } from './sim/jobs';
 import { isPowerOut } from './sim/power';
 import type { Action, GameState } from './sim/types';
+import { ELECTRICAL_CAMERA_PANEL, ELECTRICAL_MAIN_PANEL, ELECTRICAL_SEARCH_POINTS } from './world/basementLayout';
 import type { XZ } from './world/crowd';
+import { placeOf } from './world/floors';
 import type { SecurityDesk, SecurityGuardManager } from './world/securityGuards';
-import { ELECTRICAL_CAMERA_PANEL, ELECTRICAL_MAIN_PANEL, WING_ROOMS_MID_Z } from './world/staffWingLayout';
+import type { ElectricalPanelSpot } from './world/staffWingLayout';
 import type { PriorityRepair } from './world/workerBrain';
 import type { WorkerManager } from './world/workers';
 
 export const POWER_REPAIR_ID = 'power';
 export const CAMERA_REPAIR_ID = 'cameras';
-/** Where a guard goes to look for whoever did it. */
-export const ELECTRICAL_SEARCH_SPOT: Readonly<XZ> = { x: -28.5, z: WING_ROOMS_MID_Z };
+/** Where a guard goes to look for whoever did it: in the middle of the electrical room. */
+export const ELECTRICAL_SEARCH_SPOT: Readonly<XZ> = placeOf(ELECTRICAL_SEARCH_POINTS[0]);
 
-const repairOf = (id: string, { x, z, stand }: typeof ELECTRICAL_MAIN_PANEL, onDone: () => void): PriorityRepair =>
-  ({ id, spot: { ...stand }, at: { x, z }, seconds: OUTAGE_REPAIR_SECONDS, onDone });
-export const powerRepair = (onDone: () => void) => repairOf(POWER_REPAIR_ID, ELECTRICAL_MAIN_PANEL, onDone);
+const repairOf = (id: string, { x, z, floor, stand }: ElectricalPanelSpot, onDone: () => void): PriorityRepair =>
+  ({ id, spot: { ...stand, floor }, at: { x, z, floor }, seconds: OUTAGE_REPAIR_SECONDS, onDone });
+/** With `held`, whether somebody is held in the dark just then: the worker hurries while he is. */
+export const powerRepair = (onDone: () => void, held?: () => boolean): PriorityRepair =>
+  ({ ...repairOf(POWER_REPAIR_ID, ELECTRICAL_MAIN_PANEL, onDone), urgent: held });
 export const cameraRepair = (onDone: () => void) => repairOf(CAMERA_REPAIR_ID, ELECTRICAL_CAMERA_PANEL, onDone);
 
 export interface OutageResponseDeps {
   world: { setPowerOut(out: boolean): void; setCamerasDown(down: boolean): void };
-  guards(): Pick<SecurityGuardManager, 'investigateAt' | 'sendMonitorTo' | 'setSecurityDesk' | 'setSightRange'> | null;
+  guards(): Pick<SecurityGuardManager, 'investigateAt' | 'sendMonitorTo' | 'setSecurityDesk' | 'setSightRange' | 'isHolding'> | null;
   workers(): Pick<WorkerManager, 'requestPriorityRepair' | 'cancelPriorityRepair'> | null;
   desk: SecurityDesk;
   dispatch(action: Action): void;
@@ -86,8 +90,10 @@ export class OutageResponse {
     world.setPowerOut(true);
     const guards = this.deps.guards();
     guards?.setSightRange(guardSightRange(true));
-    guards?.investigateAt(ELECTRICAL_SEARCH_SPOT, 1);
-    this.deps.workers()?.requestPriorityRepair(powerRepair(this.ifStill({ type: 'POWER_RESTORED' })));
+    // One of the middle floor comes down; whoever has his beat in the basement stays on it.
+    guards?.investigateAt(ELECTRICAL_SEARCH_SPOT, 1, null, ({ home }) => home === 0);
+    this.deps.workers()?.requestPriorityRepair(
+      powerRepair(this.ifStill({ type: 'POWER_RESTORED' }), () => this.deps.guards()?.isHolding() ?? false));
     sound.playPowerDown();
     this.deps.powerOut();
   }

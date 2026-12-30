@@ -1,5 +1,6 @@
 import { CASINO_COUCH, CASINO_COUCH_SEATS } from './casinoFurnishing';
 import type { CasinoSeatSpot } from './casinoSeats';
+import type { FloorId } from './floors';
 import { EMPLOYEE_BENCH, EMPLOYEE_COUCH } from './employeeRoom';
 import { MAINTENANCE_REST_SPOTS, REST_BENCH } from './maintenanceCloset';
 import { SECURITY_DESK_SEAT } from './securityRoom';
@@ -34,9 +35,11 @@ export interface PlayerSeat {
   readonly id: PlayerSeatId;
   readonly x: number;
   readonly z: number;
+  /** Its places to stand up at are on it too; the middle one if missing. */
+  readonly floor?: FloorId;
   /** The way he faces: 0 is +Z, a quarter turn is +X. */
   readonly yaw: number;
-  /** The seat's height and `SEATED_EYE_ABOVE_SEAT_M`. */
+  /** The seat's height and `SEATED_EYE_ABOVE_SEAT_M`, over its floor's ground. */
   readonly eyeY: number;
   /** Where he may stand up. */
   readonly stand: readonly Point[];

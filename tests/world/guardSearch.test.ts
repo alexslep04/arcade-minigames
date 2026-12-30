@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { XZ } from '../../src/world/crowd';
 import { followAreas } from '../../src/world/doorRegistry';
+import { WEST_STAIRS, stairEndAhead, type FloorId } from '../../src/world/floors';
 import {
   AREA_POINT_LOOK_SECONDS,
   CAMERA_REPORT_GUARDS,
@@ -16,6 +17,7 @@ import {
   SIGHT_TRAIL_SECONDS,
   areaSearchSeconds,
   cameraReportDue,
+  beyondDoorway,
   followThrough,
   headingFromTrail,
   projectLastKnown,
@@ -72,7 +74,13 @@ it('projectLastKnown leads 2 m, shortening to stay walkable', () => {
 
 describe('followThrough', () => {
   const areas = followAreas();
-  const into = (x: number, z: number, heading: XZ | null) => followThrough({ x, z }, heading, areas)?.id ?? null;
+  /** Going North at the West stairs' door he is taken to be at their foot, in this area. */
+  const downTo = (x: number, z: number) => {
+    const off = stairEndAhead({ x, z }, NORTH)!;
+    expect(off.end).toBe(WEST_STAIRS.bottom);
+    return followThrough(off.end, off.heading, areas)?.id;
+  };
+  const into = (x: number, z: number, heading: XZ | null, floor?: FloorId) => followThrough({ x, z, floor }, heading, areas)?.id ?? null;
 
   it('followThrough: inside an area, or stepping through its door', () => {
     expect(into(-30.2, -10.5, WEST)).toBe('west_restroom');
@@ -101,6 +109,19 @@ describe('followThrough', () => {
     expect(into(13.02, -17.6, null)).toBeNull();
   });
 
+  it('V7: seen for a moment on the sill of a door out of his area, he may be in the next', () => {
+    const beyond = (x: number, z: number, floor?: FloorId) => beyondDoorway({ x, z, floor }, areas)?.id ?? null;
+    // From the hallway into the vault, and into the prize cage by either of its two doors.
+    expect(beyond(31.23, 6.44, -1)).toBe('vault');
+    expect(beyond(-5.3, 15, -1)).toBe('prize_cage');
+    expect(beyond(-9.4, 13.65, -1)).toBe('prize_cage');
+    // Farther off, on the other floor, in the vault already, or from no area at all.
+    expect(beyond(30.6, 6.44, -1)).toBeNull();
+    expect(beyond(31.23, 6.44)).toBeNull();
+    expect(beyond(31.7, 6.44, -1)).toBeNull();
+    expect(beyond(13.02, -17.6)).toBeNull();
+  });
+
   it('walking past a door is not going through it', () => {
     expect(into(-30.2, -10.5, SOUTH)).toBeNull();
     expect(into(-30.2, -12, SOUTH)).toBeNull();
@@ -114,26 +135,31 @@ describe('followThrough', () => {
     expect(into(12.2, -17.5, EAST)).toBe('security_room');
     expect(into(14.4, -17.5, null)).toBe('security_room');
     expect(into(-19.5, -22, NORTH)).toBe('staff_wing');
-    expect(into(-19.5, -25, NORTH)).toBe('prize_stockroom');
+    expect(into(-5.3, 15.4, NORTH, -1)).toBe('prize_cage');
     expect(into(-22.9, -25, NORTH)).toBe('manager_office');
-    expect(into(-28.5, -25, NORTH)).toBe('electrical_room');
-    expect(into(-28.5, -28.5, null)).toBe('electrical_room');
+    expect(downTo(-29.86, -25)).toBe('service_corridor');
+    expect(into(-10.4, 13.65, EAST, -1)).toBe('prize_cage');
+    // Downstairs since V7, by either door.
+    expect(into(2.46, 23.6, NORTH, -1)).toBe('electrical_room');
+    expect(into(-1.5, 20.95, EAST, -1)).toBe('electrical_room');
+    expect(into(2.46, 20, null, -1)).toBe('electrical_room');
+    expect(into(2.46, 23.6, NORTH)).not.toBe('electrical_room');
     // Along the corridor, past their doors.
     expect(into(-21.6, -25, WEST)).toBe('staff_wing');
   });
 
   it('V5C: across the wider hallway a run straight at a room door is followed in, and only there', () => {
-    // Just through the wing's door, 2.7 m short of the stockroom's.
-    expect(into(-19.5, -23.9, NORTH)).toBe('prize_stockroom');
+    // Just through the wing's door, straight at the passage: a part of the hallway (V7).
+    expect(into(-19.5, -23.9, NORTH)).toBe('staff_wing');
     expect(into(-22.9, -23.8, NORTH)).toBe('manager_office');
-    expect(into(-28.5, -23.8, NORTH)).toBe('electrical_room');
+    expect(downTo(-29.86, -23.8)).toBe('service_corridor');
     // Along the hallway, or back out, he is not sent into a room.
     for (const heading of [WEST, EAST, null]) expect(into(-19.5, -23.9, heading)).toBe('staff_wing');
     expect(into(-19.5, -26, WEST)).toBe('staff_wing');
     // Every other door keeps its 2.5 m.
     const wide = areas.filter((area) => area.followRadiusM !== undefined);
-    expect(wide.map((area) => area.id).sort()).toEqual(['electrical_room', 'manager_office', 'prize_stockroom']);
-    expect(wide.map((area) => area.followRadiusM)).toEqual([3.5, 3.5, 3.5]);
+    expect(wide.map((area) => area.id).sort()).toEqual(['manager_office']);
+    expect(wide.map((area) => area.followRadiusM)).toEqual([3.5]);
     expect(into(-28.6, -10.5, WEST)).toBe('west_restroom');
     expect(into(-28.4, -10.5, WEST)).toBeNull();
   });
@@ -147,26 +173,46 @@ describe('followThrough: a door is followed only from the side it opens from', (
   it('not through a wall from the next room, near or far', () => {
     expect(into(-22.3, -27.1, EAST)).toBe('manager_office');
     expect(into(-25.3, -27.1, WEST)).toBe('manager_office');
-    expect(into(-20.1, -27.1, WEST)).toBe('prize_stockroom');
-    expect(into(-16.45, -28.25, yaw(290))).toBe('employee_room');
+    expect(into(-20.1, -27.1, WEST)).toBe('staff_wing');
+    // Beside the Break Room's door to the hallway, and through it (V7).
+    expect(into(-16.45, -25.6, WEST)).toBe('employee_room');
+    expect(into(-16.45, -28.25, yaw(290))).toBe('staff_wing');
     // Within every door's own 2.5 m too, where the walls between leave room for it.
     expect(into(-21.9, -27.1, EAST)).toBe('manager_office');
     expect(into(-26.05, -27.0, WEST)).toBe('manager_office');
-    expect(into(-20.6, -27.1, WEST)).toBe('prize_stockroom');
+    expect(into(-20.6, -27.1, WEST)).toBe('staff_wing');
+  });
+
+  it('V7: nor is one on the far side of a wall across his way, though there is floor of his own area right before it', () => {
+    const rect = (minX: number, maxX: number) => ({ minX, maxX, minZ: 0, maxZ: 3, floor: 0 as const });
+    const from = (bounds: ReturnType<typeof rect>[]) => [
+      { id: 'service_corridor' as const, bounds, doorways: [], points: [] },
+      { id: 'electrical_room' as const, bounds: [rect(3, 6)], doorways: [{ x: 3, z: 1 }], points: [], from: 'service_corridor' as const },
+    ];
+    const seen = { x: 0.7, z: 1 };
+    expect(followThrough(seen, EAST, from([rect(0, 1.2), rect(1.8, 2.99)]))?.id).toBe('service_corridor');
+    expect(followThrough(seen, EAST, from([rect(0, 2.99)]))?.id).toBe('electrical_room');
+  });
+
+  it('V7: the door between the Break Room and the hallway is followed both ways, whichever of the two one is in', () => {
+    expect(into(-19.5, -27.65, EAST)).toBe('employee_room');
+    expect(into(-15.4, -27.65, WEST)).toBe('staff_wing');
+    // Going by it, or standing before it, he stays where he is.
+    for (const heading of [NORTH, SOUTH, WEST, null]) expect(into(-18.2, -27.65, heading)).toBe('staff_wing');
+    for (const heading of [SOUTH, EAST, null]) expect(into(-16.4, -27.65, heading)).toBe('employee_room');
   });
 
   it('the Break Room reaches no wing room at 2.5 m, and its bathroom still opens from it', () => {
-    // Its West wall is 2.7 m from the stockroom door: only the wider radius reached through.
-    expect(-16.8 - -19.5).toBeGreaterThan(FOLLOW_DOOR_RADIUS_M);
+    // Its West wall is well over that from the office door.
+    expect(-16.8 - -22.9).toBeGreaterThan(FOLLOW_DOOR_RADIUS_M);
     expect(into(-15.3, -27.6, NORTH)).toBe('employee_restroom');
   });
 
   it('standing in a wing room doorway, not on the way out, he was going in', () => {
-    for (const [x, id] of [[-19.5, 'prize_stockroom'], [-22.9, 'manager_office'], [-28.5, 'electrical_room']] as const) {
-      expect(into(x, -26.6, NORTH)).toBe(id);
-      expect(into(x + 0.3, -26.65, NORTH)).toBe(id);
-      expect(into(x, -26.6, SOUTH)).toBeNull();
-    }
+    const [x, id] = [-22.9, 'manager_office'];
+    expect(into(x, -26.6, NORTH)).toBe(id);
+    expect(into(x + 0.3, -26.65, NORTH)).toBe(id);
+    expect(into(x, -26.6, SOUTH)).toBeNull();
   });
 });
 

@@ -7,10 +7,12 @@ import type { GameState } from '../../src/sim/types';
 import { DEFAULT_KEY_BINDINGS, formatPrompt } from '../../src/ui/keybinds';
 import type { CasinoSeatSpot } from '../../src/world/casinoSeats';
 import { areaAt, areaSpec, followAreas, isLockedRoomNode, type Rect } from '../../src/world/doorRegistry';
+import { BASEMENT_CEILING_M, BASEMENT_CEILING_Y, BASEMENT_LIGHTS, SERVICE_CORRIDOR } from '../../src/world/basementLayout';
+import { floorGroup } from '../../src/world/floorView';
+import { EAST_STAIRS, FIRE_STAIRS, groundY, placeOfEye, placeOfFeet, sameFloor, walkTowards, type XZ } from '../../src/world/floors';
 import { InteractableManager, KEYCARD_DOOR_LOCKED_PROMPT, type InteractableId } from '../../src/world/interactables';
 import { emergencyCeilingY } from '../../src/world/lighting';
 import { isInVault, lockedRoomAt, unlockedKeycardDoors } from '../../src/world/lockedRooms';
-import { NORTH_ANNEX_HEIGHT } from '../../src/world/northAnnex';
 import {
   ARCADE_TV_MOUNTS,
   ArcadeWorld,
@@ -25,40 +27,41 @@ import { buildVault } from '../../src/world/vault';
 import {
   VAULT_DEED_SAFE,
   VAULT_DOOR,
+  VAULT_HALLWAY,
   VAULT_KEYPAD,
-  VAULT_LOBBY_BOUNDS,
   VAULT_LOBBY_DOORWAY,
-  VAULT_LOBBY_DOOR_HEIGHT,
   VAULT_LOBBY_FRONT,
+  VAULT_PASSAGE,
   VAULT_ROOM_BOUNDS,
+  VAULT_STAIRS_DOOR,
 } from '../../src/world/vaultLayout';
 import { buildArcade, realPhysics, type StaticBox } from './buildArcade';
 import { DT, HIDDEN, guardArcade } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
 import { walkGap } from './walkClearance';
 
-type Point = { x: number; z: number };
+type Point = XZ;
 
 const EYE_Y = 1.65;
-/** The East face of the casino's 0.34 m wall: the lobby's floor starts here. */
-const INNER_X = 29.34;
-const { maxX, minZ, maxZ, doorZMin, doorZMax } = VAULT_LOBBY_BOUNDS;
+const GROUND = -4;
+const { min: doorZMin, max: doorZMax } = VAULT_STAIRS_DOOR;
+const down = (x: number, z: number): XZ => ({ x, z, floor: -1 });
 const LONG = 120_000;
 const FAR = { x: 0, z: 0 };
 
 const covers = (b: StaticBox, x: number, y: number, z: number) =>
   Math.abs(x - b.x) <= b.hx + 1e-9 && Math.abs(y - b.y) <= b.hy + 1e-9 && Math.abs(z - b.z) <= b.hz + 1e-9;
-const near = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+const near = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const inLobby = (p: Point) => areaAt(p)?.id === 'vault_lobby';
 const inVaultRoom = (p: Point) => areaAt(p)?.id === 'vault';
-const eyeAt = ({ x, z }: Point, y = EYE_Y) => new THREE.Vector3(x, y, z);
+const eyeAt = (p: Point, y = EYE_Y) => new THREE.Vector3(p.x, groundY(p) + y, p.z);
 
-describe('the vault lobby (V5C)', () => {
+describe('the vault and the hallway before it (V5C, downstairs since V7)', () => {
   let arcade: Awaited<ReturnType<typeof guardArcade>>;
   let scene: THREE.Scene;
   let mock: ReturnType<typeof createMock2dDocument>;
   let built: Awaited<ReturnType<typeof buildArcade>>;
-  /** What the canvas under the lobby's sign was asked to write. */
+  /** What the canvas under the sign over the stairs' door was asked to write. */
   let signText: unknown[];
 
   beforeAll(async () => {
@@ -67,7 +70,7 @@ describe('the vault lobby (V5C)', () => {
     built = await buildArcade();
     ({ scene } = built);
     scene.updateMatrixWorld(true);
-    const sign = scene.getObjectByName('vault_lobby_sign') as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+    const sign = scene.getObjectByName('vault_lobby_door_sign') as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
     const ctx = (sign.material.map!.image as HTMLCanvasElement).getContext('2d') as unknown as { fillText: ReturnType<typeof vi.fn> };
     // Now: the mocks forget their calls between tests.
     signText = ctx.fillText.mock.calls.map(([text]) => text);
@@ -84,44 +87,47 @@ describe('the vault lobby (V5C)', () => {
     return boxes;
   };
 
-  /** The lobby's floor, and the vault's. */
-  const LOBBY: Rect = { minX: INNER_X, maxX, minZ, maxZ };
   /** Spots a body fits on, all over the floor of one of them, its corners included. */
-  const spots = (step: number, room: Rect = LOBBY): Point[] => {
-    const floor = built.world.getStaticFloor();
+  const spots = (step: number, room: Rect = VAULT_HALLWAY): Point[] => {
+    const floor = built.world.getStaticFloor(-1);
     const at = (from: number, to: number) => {
       const n = Math.ceil((to - from) / step);
       return Array.from({ length: n + 1 }, (_, i) => from + (to - from) * i / n);
     };
-    return at(room.minX + 0.36, room.maxX - 0.36).flatMap((x) => at(room.minZ + 0.36, room.maxZ - 0.36).map((z) => ({ x, z })))
+    return at(room.minX + 0.36, room.maxX - 0.36).flatMap((x) => at(room.minZ + 0.36, room.maxZ - 0.36).map((z) => down(x, z)))
       .filter(({ x, z }) => !floor.blockedDisc(x, z, 0.35));
   };
 
-  it('stands on the old doorway, with room behind its wall for the vault', () => {
-    expect(VAULT_LOBBY_BOUNDS).toEqual({ minX: 29.0, maxX: 31.8, minZ: -4.4, maxZ: 0.4, doorZMin: -2.9, doorZMax: -1.1 });
-    expect(VAULT_ROOM_BOUNDS).toEqual({ minX: 32.0, maxX: 36.1, minZ: -5.9, maxZ: 1.5 });
-    expect(VAULT_DOOR).toEqual({ x: 31.9, z: -2.0, width: 1.6, height: 2.2 });
+  it('the stairs start at the old doorway, and the vault keeps its size and its height downstairs', () => {
+    expect([VAULT_HALLWAY, VAULT_PASSAGE]).toEqual([
+      { minX: 28.3, maxX: 31.3, minZ: -0.8, maxZ: 14, floor: -1 }, { minX: 15.1, maxX: 28.3, minZ: 11, maxZ: 14, floor: -1 }]);
+    expect(VAULT_ROOM_BOUNDS).toEqual({ minX: 31.5, maxX: 35.6, minZ: 2.6, maxZ: 10, floor: -1 });
+    expect(VAULT_DOOR).toEqual({ x: 31.4, z: 6.5, floor: -1, width: 1.6, height: 2.2 });
+    // As it was upstairs: 4.1 by 7.4 m, and 3.2 m high.
+    expect([VAULT_ROOM_BOUNDS.maxX - VAULT_ROOM_BOUNDS.minX, VAULT_ROOM_BOUNDS.maxZ - VAULT_ROOM_BOUNDS.minZ, BASEMENT_CEILING_M]
+      .map((m) => +m.toFixed(6))).toEqual([4.1, 7.4, 3.2]);
     expect(VAULT_LOBBY_DOORWAY.x).toBeCloseTo(29.17, 6);
     expect(VAULT_LOBBY_DOORWAY.z).toBeCloseTo(-2.0, 6);
     // The restroom's doorway, over again.
     expect(doorZMax - doorZMin).toBeCloseTo(CASINO_RESTROOM_BOUNDS.doorZMax - CASINO_RESTROOM_BOUNDS.doorZMin, 6);
-    expect(VAULT_LOBBY_DOOR_HEIGHT).toBe(2.6);
+    expect(VAULT_STAIRS_DOOR.height).toBe(2.6);
   });
 
   it('the vault holds the deed safe, two shelves and a light, and nothing of anybody else\'s', () => {
     const { minX: x0, maxX: x1, minZ: z0, maxZ: z1 } = VAULT_ROOM_BOUNDS;
-    const room = new THREE.Box3(new THREE.Vector3(x0 + 1e-4, 0.02, z0 + 1e-4), new THREE.Vector3(x1 - 1e-4, NORTH_ANNEX_HEIGHT - 1e-4, z1 - 1e-4));
-    const top = (o: THREE.Object3D) => { while (o.parent && o.parent !== scene) o = o.parent; return o.name; };
+    const room = new THREE.Box3(new THREE.Vector3(x0 + 1e-4, GROUND + 0.02, z0 + 1e-4), new THREE.Vector3(x1 - 1e-4, BASEMENT_CEILING_Y - 1e-4, z1 - 1e-4));
+    const top = (o: THREE.Object3D) => { while (o.parent && o.parent !== scene && o.parent !== floorGroup(scene, -1)) o = o.parent; return o.name; };
     scene.traverse((o) => {
-      if (!(o instanceof THREE.Mesh) || !new THREE.Box3().setFromObject(o).intersectsBox(room)) return;
+      // The basement's shell is one mesh for every room; what is solid of it in here is counted below.
+      if (!(o instanceof THREE.Mesh) || o.name.startsWith('basement_') || !new THREE.Box3().setFromObject(o).intersectsBox(room)) return;
       expect(['vault', 'emergency_panels'], o.name).toContain(top(o));
     });
     const inside = built.staticBoxes.filter((b) => b.x + b.hx > x0 + 1e-4 && b.x - b.hx < x1 - 1e-4 &&
-      b.z + b.hz > z0 + 1e-4 && b.z - b.hz < z1 - 1e-4 && b.y + b.hy > 0.02 && b.y - b.hy < NORTH_ANNEX_HEIGHT - 1e-4);
+      b.z + b.hz > z0 + 1e-4 && b.z - b.hz < z1 - 1e-4 && b.y + b.hy > GROUND + 0.02 && b.y - b.hy < BASEMENT_CEILING_Y - 1e-4);
     expect(inside).toHaveLength(3);
     // Too high for anybody to get up on, and against the walls.
     for (const b of inside) {
-      expect(NORTH_ANNEX_HEIGHT - (b.y + b.hy)).toBeLessThan(1.8);
+      expect(BASEMENT_CEILING_Y - (b.y + b.hy)).toBeLessThan(1.8);
       expect(Math.min(x1 - b.x - b.hx, b.z - b.hz - z0, z1 - b.z - b.hz)).toBeCloseTo(0, 6);
     }
     // The deed safe is at the back, across from the door, its three dials on its face.
@@ -132,8 +138,8 @@ describe('the vault lobby (V5C)', () => {
     const dials = [0, 1, 2].map((i) => new THREE.Box3().setFromObject(scene.getObjectByName(`vault_dial_${i}`)!));
     for (const dial of dials) {
       expect(dial.max.x).toBeLessThan(VAULT_DEED_SAFE.x - VAULT_DEED_SAFE.d / 2 + 0.03);
-      expect(dial.min.y).toBeGreaterThan(0.9);
-      expect(dial.max.y).toBeLessThan(1.8);
+      expect(dial.min.y - GROUND).toBeGreaterThan(0.9);
+      expect(dial.max.y - GROUND).toBeLessThan(1.8);
     }
   });
 
@@ -143,24 +149,23 @@ describe('the vault lobby (V5C)', () => {
     const solid = (x: number, y: number, z: number) => staticBoxes.some((b) => covers(b, x, y, z));
     for (let x = x0; x <= x1 + 0.33; x += 0.1) {
       for (let z = z0 - 0.33; z <= z1 + 0.33; z += 0.1) {
-        const under = staticBoxes.filter((b) => b.y < 0 && covers(b, x, b.y, z));
-        expect(Math.max(...under.map((b) => b.y + b.hy)), `${x}, ${z}`).toBeCloseTo(-0.05, 9);
-        expect(solid(x, NORTH_ANNEX_HEIGHT + 0.1, z), `ceiling, ${x}, ${z}`).toBe(true);
+        expect(groundY(down(x, z)), `${x}, ${z}`).toBe(GROUND);
+        expect(solid(x, BASEMENT_CEILING_Y + 0.1, z), `ceiling, ${x}, ${z}`).toBe(true);
         for (const y of [0, 1.6, 3.19]) {
-          if (x > x1 + 0.005 || z < z0 - 0.005 || z > z1 + 0.005) expect(solid(x, y, z), `${x}, ${y}, ${z}`).toBe(true);
+          if (x > x1 + 0.005 || z < z0 - 0.005 || z > z1 + 0.005) expect(solid(x, GROUND + y, z), `${x}, ${y}, ${z}`).toBe(true);
         }
       }
     }
     for (const y of [0, 1.6, 3.19]) {
-      for (let z = z0; z <= z1; z += 0.05) for (const x of [31.81, 31.99]) expect(solid(x, y, z), `${x}, ${y}, ${z}`).toBe(true);
+      for (let z = z0; z <= z1; z += 0.05) for (const x of [31.31, 31.49]) expect(solid(x, GROUND + y, z), `${x}, ${y}, ${z}`).toBe(true);
     }
-    const eye = eyeAt({ x: 33.4, z: -2 });
+    const eye = eyeAt(down(32.9, 6.5));
     for (let k = 0; k < 360; k++) {
       const angle = k * Math.PI / 180;
-      expect(interactables.hasLineOfSight(eye, eyeAt({ x: eye.x + 9 * Math.cos(angle), z: eye.z + 9 * Math.sin(angle) })), `${k}`).toBe(false);
+      expect(interactables.hasLineOfSight(eye, new THREE.Vector3(eye.x + 9 * Math.cos(angle), eye.y, eye.z + 9 * Math.sin(angle))), `${k}`).toBe(false);
     }
-    expect(emergencyCeilingY({ x: 34, z: -2 })).toBe(NORTH_ANNEX_HEIGHT);
-    expect(emergencyCeilingY({ x: 34, z: -5.8 })).toBe(NORTH_ANNEX_HEIGHT);
+    expect(emergencyCeilingY(down(33.5, 6.5))).toBe(BASEMENT_CEILING_Y);
+    expect(emergencyCeilingY(down(33.5, 2.7))).toBe(BASEMENT_CEILING_Y);
   });
 
   it('the doorway holds only its door: no wall, trim, TV, sconce, slot machine or sign in it or before it', () => {
@@ -183,13 +188,20 @@ describe('the vault lobby (V5C)', () => {
     swing(true);
     const way = new THREE.Box3(new THREE.Vector3(27, 0.1, doorZMin + 0.07), new THREE.Vector3(31, 2.5, doorZMax - 0.07));
     way.min.z += 0.12; // the open leaf and its handle stand at that side
-    expect(meshBoxes().filter(({ box }) => box.intersectsBox(way)).map(({ name }) => name)).toEqual([]);
+    // The steps and the walls of the stairs behind it are one mesh each: nothing solid of them is in the way.
+    const stairs = scene.getObjectByName('east_stairs')!;
+    const parts = new Set<string>();
+    stairs.traverse((o) => { parts.add(o.name || o.uuid); });
+    expect(meshBoxes().filter(({ name, box }) => !parts.has(name) && box.intersectsBox(way)).map(({ name }) => name)).toEqual([]);
+    const leafBox = staticBoxes[leaf.collider.id - 1];
+    expect(staticBoxes.filter((s) => s !== leafBox && s.x + s.hx > way.min.x && s.x - s.hx < way.max.x && s.y + s.hy > way.min.y &&
+      s.y - s.hy < way.max.y && s.z + s.hz > way.min.z && s.z - s.hz < way.max.z)).toEqual([]);
     expect(interactables.canWalk({ x: 27.6, z: -2 }, { x: 30.4, z: -2 })).toBe(true);
     expect(interactables.hasLineOfSight(eyeAt({ x: 27.6, z: -2 }), eyeAt({ x: 30.4, z: -2 }))).toBe(true);
     swing(false);
 
-    const sign = new THREE.Box3().setFromObject(scene.getObjectByName('vault_lobby_sign')!);
-    expect(sign.min.y).toBeGreaterThan(VAULT_LOBBY_DOOR_HEIGHT);
+    const sign = new THREE.Box3().setFromObject(scene.getObjectByName('vault_lobby_door_sign')!);
+    expect(sign.min.y).toBeGreaterThan(VAULT_STAIRS_DOOR.height);
     expect((sign.min.z + sign.max.z) / 2).toBeCloseTo(-2, 6);
     expect(sign.max.x).toBeLessThan(29.0); // on the casino's face
     const tv = ARCADE_TV_MOUNTS.find((m) => m.id === 'tv_wall_lucky_lounge')!;
@@ -217,70 +229,76 @@ describe('the vault lobby (V5C)', () => {
     // The casino's wall, end to end: open only at the two doorways.
     const open: number[] = [];
     for (let z = -17.2; z <= 17.2; z += 0.05) if (!solid(29.17, 1.05, z)) open.push(z);
-    const doorways = [CASINO_RESTROOM_BOUNDS, VAULT_LOBBY_BOUNDS];
+    const doorways = [CASINO_RESTROOM_BOUNDS, { doorZMin, doorZMax }];
     // The restroom's shut door hangs 0.11 m into its own annex.
     expect(open.length).toBeGreaterThan(30);
     expect(open.filter((z) => !doorways.some((d) => z > d.doorZMin && z < d.doorZMax))).toEqual([]);
-    for (const y of [0, 1.6, 3.19]) {
-      for (let x = 29.0; x <= 32.0; x += 0.05) {
-        for (const z of [minZ - 0.01, minZ - 0.33, maxZ + 0.01, maxZ + 0.33]) expect(solid(x, y, z), `${x}, ${y}, ${z}`).toBe(true);
-      }
-      for (let z = minZ - 0.33; z <= maxZ + 0.33; z += 0.05) {
-        for (const x of [maxX + 0.01, 31.99]) expect(solid(x, y, z), `${x}, ${y}, ${z}`).toBe(true);
-      }
+    // Downstairs: solid ground right behind every wall of the hallway and the passage, but at the doorway and the two feet.
+    const { minX: x0, maxX: x1, minZ: z0, maxZ: z1 } = VAULT_HALLWAY;
+    const { minX: px, minZ: pz } = VAULT_PASSAGE;
+    const foot = EAST_STAIRS.well!.foot;
+    for (const y of [0.1, 1.6, 3.19]) {
+      for (let x = x0; x <= x1; x += 0.05) expect(solid(x, GROUND + y, z0 - 0.01), `${x}, ${y}, North`).toBe(true);
+      for (let x = 17; x <= x1; x += 0.05) expect(solid(x, GROUND + y, z1 + 0.01), `${x}, ${y}, South`).toBe(true);
+      for (let x = px; x <= x0; x += 0.05) expect(solid(x, GROUND + y, pz - 0.01), `${x}, ${y}, the passage`).toBe(true);
+      for (let z = z0; z <= pz; z += 0.05) expect(solid(x0 - 0.01, GROUND + y, z), `${z}, ${y}, West`).toBe(true);
+      for (let z = foot.maxZ; z <= z1; z += 0.05) for (const x of [x1 + 0.01, x1 + 0.19]) expect(solid(x, GROUND + y, z), `${z}, ${y}, East`).toBe(true);
     }
-    for (let x = 29.0; x <= maxX; x += 0.2) {
-      for (let z = minZ; z <= maxZ; z += 0.2) {
-        // Level with the casino's floor.
-        const under = staticBoxes.filter((b) => b.y < 0 && covers(b, x, b.y, z));
-        expect(Math.max(...under.map((b) => b.y + b.hy)), `${x}, ${z}`).toBeCloseTo(-0.05, 9);
-        expect(solid(x, NORTH_ANNEX_HEIGHT + 0.1, z), `ceiling, ${x}, ${z}`).toBe(true);
-      }
+    for (const p of [...spots(0.4), ...spots(0.4, VAULT_PASSAGE)]) {
+      expect(groundY(p)).toBe(GROUND);
+      expect(solid(p.x, BASEMENT_CEILING_Y + 0.1, p.z), `ceiling, ${p.x}, ${p.z}`).toBe(true);
     }
-    // Nobody sees out with the door shut, the doorway included.
-    const eye = eyeAt({ x: 30.5, z: -2 });
-    for (let k = 0; k < 360; k++) {
-      const angle = k * Math.PI / 180;
-      const to = { x: eye.x + 8 * Math.cos(angle), z: eye.z + 8 * Math.sin(angle) };
-      expect(interactables.hasLineOfSight(eye, eyeAt(to)), `${k} degrees`).toBe(false);
+    // Nobody sees out of any of it with the doors shut, be it at the head of the stairs.
+    for (const from of [{ x: 30.5, z: -2 }, down(30.5, 4)]) {
+      const eye = eyeAt(from);
+      for (let k = 0; k < 360; k++) {
+        const angle = k * Math.PI / 180;
+        const far = from.floor === -1 ? 18 : 8;
+        const to = new THREE.Vector3(eye.x + far * Math.cos(angle), eye.y, eye.z + far * Math.sin(angle));
+        expect(interactables.hasLineOfSight(eye, to), `${k} degrees`).toBe(false);
+      }
     }
     // And two shells side by side never meet.
-    expect(CASINO_RESTROOM_BOUNDS.maxZ + 0.34).toBeLessThan(minZ - 0.34);
+    expect(CASINO_RESTROOM_BOUNDS.maxZ + 0.34).toBeLessThan(EAST_STAIRS.well!.block.minZ);
   });
 
-  it('its floor and ceiling show over the whole of it, the floor from the casino\'s edge on', () => {
-    const boxes = meshBoxes();
-    const flat = (y: number) => boxes.filter(({ box }) => box.max.y - box.min.y < 1e-6 && Math.abs(box.min.y - y) < 0.02 &&
-      box.min.x >= 29.0 - 1e-6 && box.max.x < 33 && box.min.z > -5 && box.max.z < 1).map(({ box }) => box);
-    const [floor, ...otherFloors] = flat(0);
-    const [ceiling, ...otherCeilings] = flat(NORTH_ANNEX_HEIGHT);
-    expect([...otherFloors, ...otherCeilings]).toEqual([]);
-    expect([floor.min.x, floor.max.x, floor.min.z, floor.max.z].map((v) => +v.toFixed(6))).toEqual([29, 31.8, -4.4, 0.4]);
-    expect(floor.min.y).toBeGreaterThan(0.002); // over the arcade's carpet, which runs on under it to x = 31
-    expect(ceiling.min.x).toBeLessThanOrEqual(INNER_X + 1e-6);
-    expect([ceiling.max.x, ceiling.min.z, ceiling.max.z].map((v) => +v.toFixed(6))).toEqual([31.8, -4.4, 0.4]);
-    expect(emergencyCeilingY({ x: 30.5, z: -2 })).toBe(NORTH_ANNEX_HEIGHT);
+  it('its floor and ceiling show over the whole of the hallway and the passage, the stairs\' feet included', () => {
+    const ray = new THREE.Raycaster();
+    const drawn = ['basement_floor', 'basement_ceiling'].map((name) => scene.getObjectByName(name)!);
+    const wells = [EAST_STAIRS, FIRE_STAIRS].map(({ id }) => scene.getObjectByName(id)!);
+    for (const p of [...spots(0.3), ...spots(0.3, VAULT_PASSAGE)]) {
+      for (const [dir, height] of [[-1, 0], [1, BASEMENT_CEILING_M]] as const) {
+        ray.set(eyeAt(p), new THREE.Vector3(0, dir, 0));
+        const [hit] = ray.intersectObjects([...drawn, ...wells], true);
+        expect(hit?.point.y, `${p.x}, ${p.z}, ${dir}`).toBeCloseTo(GROUND + height, 6);
+      }
+    }
+    expect(emergencyCeilingY(down(30.5, 4))).toBe(BASEMENT_CEILING_Y);
     expect(emergencyCeilingY({ x: 28, z: -2 })).toBe(5);
   });
 
-  it('one light of its own, no shadows, reaches every corner', () => {
-    const lights: THREE.PointLight[] = [];
-    scene.traverse((o) => { if (o instanceof THREE.PointLight && inLobby(o.getWorldPosition(new THREE.Vector3()))) lights.push(o); });
-    expect(lights.map((l) => [l.name, l.castShadow])).toEqual([['vault_lobby_light', false]]);
-    const [{ intensity, distance, decay, position: at }] = lights;
-    const lit = spots(0.4).map(({ x, z }) => {
-      const far = Math.hypot(at.x - x, at.y, at.z - z);
-      return intensity * far ** -decay * Math.max(0, 1 - (far / distance) ** 4) ** 2 * at.y / far;
-    });
-    expect(Math.min(...lit)).toBeGreaterThan(1.2);
-    expect(Math.max(...lit) / Math.min(...lit)).toBeLessThan(3);
+  it('its lamps leave no spot of the hallway and the passage darker than the darkest of the service corridor', () => {
+    const lit = (p: Point) => BASEMENT_LIGHTS.reduce((sum, { x, z }) => {
+      const far = Math.hypot(x - p.x, 2.9, z - p.z);
+      return sum + far ** -1.3 * Math.max(0, 1 - (far / 10) ** 4) ** 2 * 2.9 / far;
+    }, 0);
+    const own = [...spots(0.4), ...spots(0.4, VAULT_PASSAGE)].map(lit);
+    const corridor = SERVICE_CORRIDOR.flatMap((r) => spots(0.4, r)).map(lit);
+    expect(own.length).toBeGreaterThan(200);
+    expect(Math.min(...own)).toBeGreaterThanOrEqual(Math.min(...corridor));
+    // No light of either is an object the pool would not have.
+    const lights: string[] = [];
+    scene.traverse((o) => { if (o instanceof THREE.PointLight && o.getWorldPosition(new THREE.Vector3()).y < 0 && inLobby(down(o.getWorldPosition(new THREE.Vector3()).x, o.getWorldPosition(new THREE.Vector3()).z))) lights.push(o.name); });
+    expect(lights).toEqual([]);
   });
 
   it('the vault has one light of its own too, no shadows, reaching every corner', () => {
     const lights: THREE.PointLight[] = [];
-    scene.traverse((o) => { if (o instanceof THREE.PointLight && inVaultRoom(o.getWorldPosition(new THREE.Vector3()))) lights.push(o); });
+    scene.traverse((o) => { if (o instanceof THREE.PointLight && (o.name === 'vault_light' || inVaultRoom(placeOfFeet(o.getWorldPosition(new THREE.Vector3()))))) lights.push(o); });
     expect(lights.map((l) => [l.name, l.castShadow])).toEqual([['vault_light', false]]);
-    const [{ intensity, distance, decay, position: at }] = lights;
+    const [{ intensity, distance, decay }] = lights;
+    const at = lights[0].getWorldPosition(new THREE.Vector3());
+    at.y -= GROUND;
     const lit = spots(0.4, VAULT_ROOM_BOUNDS).map(({ x, z }) => {
       const far = Math.hypot(at.x - x, at.y, at.z - z);
       return intensity * far ** -decay * Math.max(0, 1 - (far / distance) ** 4) ** 2 * at.y / far;
@@ -310,8 +328,8 @@ describe('the vault lobby (V5C)', () => {
       });
     };
     const centre = (id: InteractableId) => new THREE.Box3().setFromObject(registered(id)).getCenter(new THREE.Vector3());
-    const LOBBY_SPOT = { x: 30.4, z: -2 };
-    const VAULT_SPOT = { x: 34.2, z: -2 };
+    const LOBBY_SPOT = down(29.9, 6.5);
+    const VAULT_SPOT = down(33.7, 6.5);
     /** Lets `seconds` go by with the player at `at`; where the doors stand then. */
     const wait = (at: Point, seconds: number, staff: Point[] = []) => {
       for (let t = 0; t < seconds - 1e-9; t += 0.25) {
@@ -323,49 +341,49 @@ describe('the vault lobby (V5C)', () => {
     beforeEach(() => built.world.closeStaffDoors());
     afterAll(() => built.world.closeStaffDoors());
 
-    it('the lobby\'s door asks for a keycard from outside, and always opens from inside', () => {
+    it('the door of the stairs asks for a keycard from outside, and always opens from inside', () => {
       const door = centre('vault_lobby_door');
       const CASINO = { x: 27.6, z: -2 };
       expect(aim(CASINO, door, shift())).toEqual({ id: 'vault_lobby_door', prompt: KEYCARD_DOOR_LOCKED_PROMPT, actionable: false });
-      const open = { id: 'vault_lobby_door', prompt: '[E] Open Vault Lobby', actionable: true };
+      const open = { id: 'vault_lobby_door', prompt: '[E] Open Vault Stairs', actionable: true };
       expect(aim(CASINO, door, keyed(shift()))).toEqual(open);
-      expect(aim(LOBBY_SPOT, door, shift())).toEqual(open);
+      expect(aim({ x: 30.6, z: -2 }, door, shift())).toEqual(open);
     });
 
     it('the vault door from outside says why it is shut; from inside it always opens', () => {
       // The wheel, the round door and the steel at each corner of it.
       for (const [dy, dz] of [[1.1, 0], [1.6, 0.3], [0.1, -0.75], [2.1, 0.75]]) {
-        const at = new THREE.Vector3(VAULT_DOOR.x - 0.1, dy, VAULT_DOOR.z + dz);
-        const back = new THREE.Vector3(VAULT_DOOR.x + 0.08, dy, VAULT_DOOR.z + dz);
+        const at = new THREE.Vector3(VAULT_DOOR.x - 0.1, GROUND + dy, VAULT_DOOR.z + dz);
+        const back = new THREE.Vector3(VAULT_DOOR.x + 0.08, GROUND + dy, VAULT_DOOR.z + dz);
         for (const [state, prompt] of [[shift(), 'Locked'], [heist(), 'Locked — use the keypad'], [heist({ code: '0417' }), 'Locked — use the keypad'],
           [heist({ sealed: true }), 'Sealed until next shift'], [owned(), 'The arcade is already yours']] as const) {
           expect(aim(LOBBY_SPOT, at, state), `${dy}, ${dz}`).toEqual({ id: 'vault_door', prompt, actionable: false });
           expect(aim(VAULT_SPOT, back, state)).toEqual({ id: 'vault_door', prompt: '[E] Open Vault Door', actionable: true });
         }
       }
-      expect(aim(LOBBY_SPOT, new THREE.Vector3(31.8, 1.1, 0.2), heist())).toBeNull(); // the wall beside it
-      expect(aim({ x: 26, z: -2 }, new THREE.Vector3(31.8, 1.1, -2), heist())?.id).not.toBe('vault_door'); // from the casino
+      expect(aim(LOBBY_SPOT, new THREE.Vector3(31.3, GROUND + 1.1, 4.3), heist())).toBeNull(); // the wall beside it
+      expect(aim({ x: 28.6, z: 6.5 }, new THREE.Vector3(31.3, GROUND + 1.1, 6.5), heist())?.id).not.toBe('vault_door'); // from the casino, over it
     });
 
     it('the keypad gives the refusal, or the way to use it, in a power cut too', () => {
       const pad = centre('vault_keypad');
-      expect([pad.x > 31.7 && pad.x < 31.8, pad.z]).toEqual([true, VAULT_KEYPAD.z]);
+      expect([pad.x > 31.2 && pad.x < 31.3, pad.z]).toEqual([true, VAULT_KEYPAD.z]);
       for (const state of [heist(), heist({ code: '0417' })]) {
         for (const outage of [state.power.outage, true] as GameState['power']['outage'][]) {
-          const hit = aim({ x: 30.9, z: -1.2 }, pad, { ...state, power: { ...state.power, outage } });
+          const hit = aim(down(30.4, 7.3), pad, { ...state, power: { ...state.power, outage } });
           expect(hit).toEqual({ id: 'vault_keypad', prompt: '[E] Enter the code', actionable: true });
           expect(formatPrompt(hit!.prompt, { ...DEFAULT_KEY_BINDINGS, interact: 'KeyQ' })).toBe('[Q] Enter the code');
         }
       }
       for (const [state, prompt] of [[shift(), 'Locked'], [heist({ sealed: true }), 'Sealed until next shift'],
         [owned(), 'The arcade is already yours']] as const) {
-        expect(aim({ x: 30.9, z: -1.2 }, pad, state)).toEqual({ id: 'vault_keypad', prompt, actionable: false });
+        expect(aim(down(30.4, 7.3), pad, state)).toEqual({ id: 'vault_keypad', prompt, actionable: false });
       }
     });
 
     it('the dials name the next one, or why not; no code is asked for (R9)', () => {
-      const dials = centre('vault_dials').setY(1.4);
-      const at = { x: 34.4, z: -2 };
+      const dials = centre('vault_dials').setY(GROUND + 1.4);
+      const at = down(33.9, 6.5);
       const state = heist();
       const deskJob = { ...state, players: { ...state.players, [P]: { ...state.players[P], staff: { ...state.players[P].staff, heldTool: 'mop' as const } } } };
       const rows: [GameState, string, boolean][] = [
@@ -383,13 +401,13 @@ describe('the vault lobby (V5C)', () => {
 
     it('the code opens the door; it shuts once he is inside and clear of it', () => {
       const { world } = built;
-      const keypad = { x: 31.2, z: VAULT_KEYPAD.z };
+      const keypad = down(30.7, VAULT_KEYPAD.z);
       world.openVaultDoor();
       world.openVaultDoor(); // a second code never shuts it
       expect(wait(keypad, 1)).toBe(true);
       // In the doorway, and where its leaf swings, it waits for him.
-      for (const at of [{ x: 31.9, z: -2 }, { x: 32.6, z: -2 }, { x: 33.2, z: -2 }]) expect(wait(at, 10), `${at.x}`).toBe(true);
-      expect(wait({ x: 34.2, z: -2 }, 0.25)).toBe(false);
+      for (const at of [down(31.4, 6.5), down(32.1, 6.5), down(32.7, 6.5)]) expect(wait(at, 10), `${at.x}`).toBe(true);
+      expect(wait(VAULT_SPOT, 0.25)).toBe(false);
     });
 
     it('it shuts by itself after 6 seconds, but on nobody, and stays open that long for one leaving', () => {
@@ -398,13 +416,13 @@ describe('the vault lobby (V5C)', () => {
       expect(wait(LOBBY_SPOT, 5.75)).toBe(true);
       expect(wait(LOBBY_SPOT, 0.25)).toBe(false);
       // At the keypad, and right before the door, he holds nothing.
-      for (const at of [{ x: 31.2, z: VAULT_KEYPAD.z }, { x: 31.3, z: -2 }]) {
+      for (const at of [down(30.7, VAULT_KEYPAD.z), down(30.8, 6.5)]) {
         world.openVaultDoor();
         expect(wait(at, 6)).toBe(false);
       }
       // A guard in the way holds it as the player does.
       world.openDoorForGuard('vault_door');
-      expect(wait(FAR, 20, [{ x: 32.6, z: -2 }])).toBe(true);
+      expect(wait(FAR, 20, [down(32.1, 6.5)])).toBe(true);
       expect(wait(FAR, 6)).toBe(false);
       // From inside: the door he opened himself doesn't shut in his face.
       world.toggleDoor('vault_door');
@@ -412,7 +430,7 @@ describe('the vault lobby (V5C)', () => {
       expect(wait(VAULT_SPOT, 0.25)).toBe(false);
       world.toggleDoor('vault_door');
       wait(VAULT_SPOT, 1);
-      wait({ x: 32.6, z: -2 }, 1);
+      wait(down(32.1, 6.5), 1);
       expect(wait(LOBBY_SPOT, 2)).toBe(true);
       // And back in once more, it shuts behind him again.
       expect(wait(VAULT_SPOT, 0.25)).toBe(false);
@@ -431,9 +449,15 @@ describe('the vault lobby (V5C)', () => {
       expect(wait(VAULT_SPOT, 1)).toBe(false);
     });
 
-    it('a catch counts as one in the vault from the lobby\'s doorway to the vault\'s back wall, with no gap', () => {
-      for (let x = 29.05; x < 36; x += 0.05) expect(isInVault({ x, z: -2 }), `${x}`).toBe(true);
-      for (const p of [{ x: 28.9, z: -2 }, VAULT_LOBBY_FRONT, { x: 33, z: -12 }, { x: -22.9, z: -28.5 }]) expect(isInVault(p)).toBe(false);
+    it('a catch counts as one in the vault from the leaf of the stairs\' door to the vault\'s back wall, with no gap', () => {
+      for (let x = 29.301; x < 36; x += 0.05) expect(isInVault({ x, z: -2 }), `${x}`).toBe(true);
+      for (let z = -2; z < 0.2; z += 0.05) for (const floor of [0, -1] as const) expect(isInVault({ x: 35.2, z, floor }), `${z}`).toBe(true);
+      for (let x = 28.4; x < 36; x += 0.05) expect(isInVault({ x, z: 0.2, floor: x < 32.8 ? -1 : 0 }), `${x}`).toBe(true);
+      for (let z = 0.2; z < 13.9; z += 0.05) expect(isInVault(down(29.8, z)), `${z}`).toBe(true);
+      for (let x = 28.4; x < 35.5; x += 0.05) expect(isInVault(down(x, 6.5)), `${x}`).toBe(true);
+      // In the recess before the leaf he is still in the casino.
+      for (let x = 28.9; x < 29.299; x += 0.05) expect(isInVault({ x, z: -2 }), `${x}`).toBe(false);
+      for (const p of [{ x: 28.9, z: -2 }, VAULT_LOBBY_FRONT, { x: 33, z: -12 }, { x: -22.9, z: -28.5 }, { x: 33, z: 6.5 }]) expect(isInVault(p)).toBe(false);
     });
   });
 
@@ -442,24 +466,25 @@ describe('the vault lobby (V5C)', () => {
     const { x, z, width, height } = VAULT_DOOR;
     const box = new THREE.Box3().setFromObject(registered('vault_door'));
     expect(box.max.x).toBeLessThanOrEqual(VAULT_ROOM_BOUNDS.minX + 1e-6);
-    expect(box.min.x).toBeGreaterThan(31.4);
-    expect([box.min.y, box.max.y, box.min.z, box.max.z].map((v) => +v.toFixed(6) + 0))
+    expect(box.min.x).toBeGreaterThan(30.9);
+    expect([box.min.y - GROUND, box.max.y - GROUND, box.min.z, box.max.z].map((v) => +v.toFixed(6) + 0))
       .toEqual([0, height, z - width / 2, z + width / 2]);
     for (let dz = -1.5; dz <= 1.5; dz += 0.1) {
       for (const y of [0.05, 0.6, 1.1, 1.65, 2.15, 2.25, 3.1]) {
-        expect(staticBoxes.some((b) => covers(b, x, y, z + dz)), `${y}, ${dz}`).toBe(true);
-        expect(interactables.hasLineOfSight(new THREE.Vector3(30.5, y, z + dz), new THREE.Vector3(33, y, z + dz)), `${y}, ${dz}`)
+        expect(staticBoxes.some((b) => covers(b, x, GROUND + y, z + dz)), `${y}, ${dz}`).toBe(true);
+        expect(interactables.hasLineOfSight(new THREE.Vector3(30, GROUND + y, z + dz), new THREE.Vector3(32.5, GROUND + y, z + dz)), `${y}, ${dz}`)
           .toBe(false);
       }
-      expect(interactables.canWalk({ x: 30.8, z: z + dz }, { x: 32.6, z: z + dz })).toBe(false);
+      expect(interactables.canWalk(down(30.3, z + dz), down(32.1, z + dz))).toBe(false);
     }
   });
 
   it('the player walks in on the level and gets no farther than a shut door', async () => {
     const { physics, setDoorCollider } = await realPhysics(built.staticBoxes);
     const door = (id: string, shut: boolean) => setDoorCollider(built.doors.get(id), shut);
-    // Shut out, he never gets as far as what counts as the lobby, from where the door always opens.
-    let farthest: number = VAULT_LOBBY_BOUNDS.minX;
+    let ground = 0;
+    // Shut out, he never gets as far as what counts as the vault's side, from where the door always opens.
+    let farthest: number = VAULT_STAIRS_DOOR.outside;
     const player = Object.assign(Object.create(ArcadeWorld.prototype), {
       physics, keys: new Set(['KeyW', 'ShiftLeft']), keyBindings: DEFAULT_KEY_BINDINGS, yaw: -Math.PI / 2, pitch: 0,
       camera: new THREE.PerspectiveCamera(), grounded: true, verticalVelocity: 0,
@@ -471,55 +496,67 @@ describe('the vault lobby (V5C)', () => {
         player.stamina.value = 1;
         player.updateMovement(1 / 60);
         const { x, y, z } = physics.getPlayerPosition();
-        expect(Math.abs(y), `${x}, ${z}`).toBeLessThan(0.02);
+        expect(Math.abs(y - ground), `${x}, ${z}`).toBeLessThan(0.02);
         expect(x).toBeLessThan(farthest);
       }
       return physics.getPlayerPosition();
     };
     physics.setPlayerPosition(27, 0, -2);
     expect(run(-Math.PI / 2, 2).x).toBeGreaterThan(28.5);
-    door('vault_lobby_door', false);
-    farthest = maxX;
-    expect(run(-Math.PI / 2, 2).x).toBeGreaterThan(31);
-    // Into each corner, and out again.
-    expect(run(0, 1.5).z).toBeLessThan(minZ + 0.5);
-    expect(run(Math.PI, 2).z).toBeGreaterThan(maxZ - 0.5);
-    physics.setPlayerPosition(30.5, 0, -2);
-    expect(run(Math.PI / 2, 1).x).toBeLessThan(28.5);
+    // Down in the hallway, the vault shut.
+    ground = GROUND;
+    farthest = VAULT_HALLWAY.maxX;
+    physics.setPlayerPosition(28.8, GROUND, 6.5);
+    expect(run(-Math.PI / 2, 2).x).toBeGreaterThan(30.5);
+    // Along the wall into each corner.
+    expect(run(Math.PI, 3).z).toBeGreaterThan(VAULT_HALLWAY.maxZ - 0.5);
+    expect(run(Math.PI / 2, 0.3).x).toBeLessThan(30.5);
+    expect(run(0, 3).z).toBeLessThan(VAULT_HALLWAY.minZ + 0.5);
     // On into the vault, to both ends of it, and back out.
     door('vault_door', false);
     farthest = VAULT_ROOM_BOUNDS.maxX;
-    physics.setPlayerPosition(30.5, 0, -2);
-    expect(run(-Math.PI / 2, 1).x).toBeGreaterThan(34);
-    physics.setPlayerPosition(33, 0, -2);
+    physics.setPlayerPosition(30, GROUND, 6.5);
+    expect(run(-Math.PI / 2, 1).x).toBeGreaterThan(33.5);
+    physics.setPlayerPosition(32.5, GROUND, 6.5);
     expect(run(0, 1.5).z).toBeLessThan(VAULT_ROOM_BOUNDS.minZ + 0.5);
     expect(run(Math.PI, 2.5).z).toBeGreaterThan(VAULT_ROOM_BOUNDS.maxZ - 0.5);
-    physics.setPlayerPosition(34, 0, -2);
-    expect(run(Math.PI / 2, 2).x).toBeLessThan(28.5);
+    physics.setPlayerPosition(33.5, GROUND, 6.5);
+    expect(run(Math.PI / 2, 2).x).toBeLessThan(28.8);
     physics.dispose();
   });
 
   it('both are locked rooms; customers and workers have no business in them, and guards don\'t patrol there', () => {
-    for (const [id, at] of [['vault_lobby', { x: 30.5, z: -2 }], ['vault', { x: 34, z: -2 }]] as const) {
+    for (const [id, at] of [['vault_lobby', { x: 30.5, z: -2 }], ['vault_lobby', down(29.8, 4)], ['vault', down(33.5, 6.5)]] as const) {
       const spec = areaSpec(id);
       expect([spec.kind, spec.customers, spec.workers, spec.guardFollow]).toEqual(['locked_room', false, false, true]);
       expect(lockedRoomAt(at)).toBe(id);
       expect(isLockedRoomNode(at)).toBe(true);
       expect(built.world.getPlayerRestroom(at)).toBeNull();
     }
-    // The guards' own three nodes come last: before the lobby's door, in the lobby and in the vault.
+    // The guards' own: before the door of the stairs, before the vault's, in the vault, and those of the way round.
     const guardNodes = createGuardNavigationGraph();
-    expect(guardNodes.slice(70).map(({ x, z }) => areaAt({ x, z })?.id ?? null)).toEqual([null, 'vault_lobby', 'vault']);
-    expect(guardNodes.slice(70).map(({ neighbors }) => neighbors)).toEqual([[30, 71], [70, 72], [71]]);
-    expect(guardNodes.slice(70).every(isLockedRoomNode)).toBe(true);
-    expect(guardNodes.slice(0, 70).some((n) => inLobby(n) || inVaultRoom(n))).toBe(false);
+    const front = guardNodes.findIndex((n) => near(n, VAULT_LOBBY_FRONT) < 1e-6 && sameFloor(n, VAULT_LOBBY_FRONT));
+    expect(guardNodes.slice(front, front + 3).map((n) => areaAt(n)?.id ?? null)).toEqual([null, 'vault_lobby', 'vault']);
+    expect(guardNodes[front + 2].neighbors).toEqual([front + 1]);
+    expect(guardNodes[front + 1].neighbors).toContain(front + 2);
+    expect(guardNodes[front].neighbors).not.toContain(front + 1); // the stairs are between them
+    expect(guardNodes.slice(front, front + 3).every(isLockedRoomNode)).toBe(true);
+    // Every one of them hangs together with the others there, or is before one of the two doors.
+    const own = guardNodes.filter((n) => inLobby(n) || inVaultRoom(n));
+    expect(own).toHaveLength(11);
+    for (const n of own) {
+      for (const j of n.neighbors) {
+        const to = guardNodes[j];
+        expect(inLobby(to) || inVaultRoom(to) || [EAST_STAIRS.top, FIRE_STAIRS.top].some((top) => near(top, to) < 1e-6)).toBe(true);
+      }
+    }
     // Workers have none of them, nor the way there.
-    expect(createWorkerNavigationGraph().some((n) => near(n, VAULT_LOBBY_FRONT) < 1)).toBe(false);
+    expect(createWorkerNavigationGraph().some((n) => near(n, VAULT_LOBBY_FRONT) < 1 || near(n, FIRE_STAIRS.top) < 1)).toBe(false);
 
     const { casinoSeatSpots } = built.populated as unknown as { casinoSeatSpots: CasinoSeatSpot[] };
     const customer = createCustomerNavigationGraph();
     for (const p of [...customer, ...createWorkerNavigationGraph(),
-      ...casinoSeatSpots.flatMap((s) => [s, s.approach, s.entry]), ...built.populated.cabinetAnchors.map((c) => c.position)]) {
+      ...casinoSeatSpots.flatMap((s) => [s, s.approach, s.entry]), ...built.populated.cabinetAnchors.map((c) => placeOfFeet(c.position))]) {
       expect(inLobby(p) || inVaultRoom(p), `${p.x}, ${p.z}`).toBe(false);
     }
     // Nor does any leg between two nodes pass through its doorway.
@@ -529,11 +566,11 @@ describe('the vault lobby (V5C)', () => {
     });
   });
 
-  it('a customer reporting to a guard in the lobby waits outside it, in the casino', () => {
+  it('a customer reporting to a guard on the vault\'s side waits before its stairs, in the casino', () => {
     const wait = areaSpec('vault_lobby').waitPoint!;
-    expect(STAFF_AREAS[STAFF_AREAS.length - 1].waitPoint).toEqual(wait);
+    expect(STAFF_AREAS.find(({ bounds }) => bounds === areaSpec('vault_lobby').bounds)!.waitPoint).toEqual(wait);
     // Inside, in a corner, or in the doorway.
-    for (const guard of [{ x: 30.5, z: -2 }, { x: 31.4, z: 0 }, { x: 28.95, z: -2 }, { x: 31.9, z: -2 }, { x: 35, z: -5 }]) {
+    for (const guard of [{ x: 30.5, z: -2 }, { x: 35.2, z: 0 }, { x: 28.95, z: -2 }, down(30, 2), down(16, 12), down(31.4, 6.5), down(34.5, 3.5)]) {
       expect(reporterDestination({ x: 22, z: -4 }, [guard])).toEqual(wait);
     }
     expect(areaAt(wait)).toBeNull();
@@ -549,18 +586,20 @@ describe('the vault lobby (V5C)', () => {
     expect(area.doorways).toEqual([VAULT_LOBBY_DOORWAY]);
     const { guards, guard, search } = arcade;
     guards.clearPursuit();
-    Object.assign(guard, { x: 26, z: -1 });
+    Object.assign(guard, { x: 26, z: -1, floor: 0 });
     guards.investigateAt({ x: 28.4, z: -2 }, 1, { x: 1, z: 0 });
-    expect(guard.lastKnownPlayerPos).toEqual(area.points[0]);
+    // Down the stairs, as nobody stops there, and through all of it to the far ones.
+    expect(area.points).toContain(guard.lastKnownPlayerPos);
     const { looked, seconds } = search(area.points);
-    // Both points, and from the first again if there is time.
-    expect(looked.slice(0, 2)).toEqual([0, 1]);
-    expect(seconds).toBeLessThan(8);
+    expect(new Set(looked).size).toBe(area.points.length);
+    // 7 looks round of 2.2 s and 60 m at a run; the 30 s that a search may take in here at most.
+    expect(seconds).toBeLessThan(30);
     // Out again, by himself.
-    for (let i = 0; i < 6 / DT && (inLobby(guard) || guard.x > 28); i++) arcade.step(HIDDEN, false);
-    expect(guard.x).toBeLessThanOrEqual(28);
+    for (let i = 0; i < 60 / DT && areaAt(guard); i++) arcade.step(HIDDEN, false);
+    expect(areaAt(guard)).toBeNull();
 
     guards.clearPursuit();
+    Object.assign(guard, { x: 26, z: -1, floor: 0 });
     guards.investigateAt({ x: 28.4, z: -2 }, 1, { x: 0, z: 1 });
     expect(inLobby(guard.lastKnownPlayerPos!)).toBe(false);
     guards.clearPursuit();
@@ -576,8 +615,8 @@ describe('the vault lobby (V5C)', () => {
     expect(places.length).toBeGreaterThan(80);
     const hidden = places.filter((spot) => !interactables.hasLineOfSight(eyeAt(point), eyeAt(spot)));
     // The leaf stands flat against the wall beside the doorway, and nothing in the room stands before it.
-    const deep = places.filter(({ x }) => x > 33.2);
-    const fromDoor = deep.filter((spot) => !interactables.hasLineOfSight(eyeAt({ x: 32.1, z: -2 }), eyeAt(spot)));
+    const deep = places.filter(({ x }) => x > 32.7);
+    const fromDoor = deep.filter((spot) => !interactables.hasLineOfSight(eyeAt(down(31.6, 6.5)), eyeAt(spot)));
     pivot.rotation.y = closedAngle;
     pivot.updateMatrixWorld(true);
     expect([hidden, fromDoor]).toEqual([[], []]);
@@ -588,8 +627,8 @@ describe('the vault lobby (V5C)', () => {
     expect(area.from).toBe('vault_lobby');
     const { guards, guard, world, opened, search } = arcade;
     const ways: [string, Point, () => void][] = [
-      ['chasing', { x: 30, z: -2 }, () => guards.investigateAt({ x: 31.2, z: -2 }, 1, { x: 1, z: 0 })],
-      ['a noise', { x: 26, z: 0 }, () => guards.investigateAt({ x: 35, z: -2 }, 1)],
+      ['chasing', down(29.5, 6.5), () => guards.investigateAt(down(30.7, 6.5), 1, { x: 1, z: 0 })],
+      ['a noise', { x: 26, z: 0, floor: 0 }, () => guards.investigateAt(down(34.5, 6.5), 1)],
     ];
     for (const [name, from, send] of ways) {
       guards.clearPursuit();
@@ -600,33 +639,35 @@ describe('the vault lobby (V5C)', () => {
       expect(guard.lastKnownPlayerPos, name).toEqual(area.points[0]);
       expect(search(area.points).looked, name).toEqual([0]);
       expect(opened, name).toContain('vault_door');
-      // Out again by himself, through both doors.
-      for (let i = 0; i < 8 / DT && guard.x > 28; i++) arcade.step(HIDDEN, false);
-      expect(guard.x, name).toBeLessThanOrEqual(28);
+      // Out again by himself, up either stair.
+      for (let i = 0; i < 40 / DT && areaAt(guard); i++) arcade.step(HIDDEN, false);
+      expect(areaAt(guard), name).toBeNull();
     }
     guards.clearPursuit();
   });
 
   it.each([
-    ['the lobby, lit', GUARD_SIGHT_RANGE_M, LOBBY, 15], ['the lobby, dark', 6, LOBBY, 15],
+    ['the hallway, lit', GUARD_SIGHT_RANGE_M, VAULT_HALLWAY, 15], ['the hallway, dark', 6, VAULT_HALLWAY, 15],
+    ['the passage, lit', GUARD_SIGHT_RANGE_M, VAULT_PASSAGE, 15], ['the passage, dark', 6, VAULT_PASSAGE, 15],
     ['the vault, lit', GUARD_SIGHT_RANGE_M, VAULT_ROOM_BOUNDS, 40], ['the vault, dark', 6, VAULT_ROOM_BOUNDS, 40],
   ] as const)('a guard sent by the alarm, both doors shut, catches a player anywhere in %s', (_, range, room, least) => {
     const { guards, guard, caught, step, world } = arcade;
     guards.setSightRange(range);
     const bad: string[] = [];
-    const places = spots(0.7, room);
+    const places = spots(room === VAULT_ROOM_BOUNDS ? 0.7 : 2.2, room);
     expect(places.length).toBeGreaterThan(least);
-    for (const from of [{ x: 26, z: 6.6 }, { x: 20.95, z: -12.5 }]) {
-      for (const spot of places) {
+    // From the foot of the stairs every spot; from the two places in the casino, the walk down being the same, every sixth.
+    for (const [from, every] of [[EAST_STAIRS.bottom, 1], [{ x: 26, z: 6.6, floor: 0 }, 6], [{ x: 20.95, z: -12.5, floor: 0 }, 6]] as const) {
+      for (const spot of places.filter((_, i) => i % every === 0)) {
         guards.endEscort();
         guards.clearPursuit();
         world.closeStaffDoors();
         caught.mockClear();
         Object.assign(guard, from);
         const eye = eyeAt(spot);
-        guards.raiseAlarm(eye);
+        guards.raiseAlarm(placeOfEye(eye));
         let t = 0;
-        while (t < 15 && !caught.mock.calls.length) {
+        while (t < 25 && !caught.mock.calls.length) {
           step(eye, true);
           t += DT;
         }
@@ -641,21 +682,24 @@ describe('the vault lobby (V5C)', () => {
 
   it('a player caught in any corner is led off to a cabinet, his guard behind him', () => {
     const { guards, guard, step, anchors, world } = arcade;
-    for (const spot of [{ x: 29.8, z: -4 }, { x: 31.3, z: -4 }, { x: 31.3, z: 0 }, { x: 29.8, z: 0 }, { x: 35.6, z: -5 }, { x: 32.4, z: 1 }]) {
+    for (const spot of [down(28.7, -0.4), down(30.9, 5), down(28.7, 13.6), down(30.9, 11.8), down(35.1, 3.5), down(31.9, 9.5)]) {
       guards.endEscort();
       guards.clearPursuit();
       world.closeStaffDoors();
-      Object.assign(guard, { x: spot.x, z: spot.z > -2 ? spot.z - 0.8 : spot.z + 0.8 });
+      Object.assign(guard, { x: spot.x, z: spot.z > 6.5 ? spot.z - 0.8 : spot.z + 0.8, floor: -1 });
       // There is a walk to a cabinet from where they stand.
       const start = guards.escortStart(guard.id)!;
-      expect(Math.min(...anchors.map(({ position }) => guards.pathDistance(start, position)))).toBeLessThan(60);
+      expect(Math.min(...anchors.map(({ position }) => guards.pathDistance(start, placeOfFeet(position))))).toBeLessThan(75);
       guards.beginEscort(guard.id);
-      const player = eyeAt(spot);
-      const route = [...(inVaultRoom(spot) ? [{ x: 34, z: -2 }] : []), { x: 30.4, z: -2 }, { x: 27.6, z: -2 }, { x: 26, z: 0 }, { x: 20.95, z: 0 }];
-      for (let t = 0; t < 12 && route.length; t += DT) {
-        const left = near(player, route[0]);
+      const at: XZ = { ...spot };
+      const player = eyeAt(at);
+      const route: XZ[] = [...(inVaultRoom(spot) ? [down(33.5, 6.5)] : []), down(29.8, 6.5), EAST_STAIRS.bottom, ...[...EAST_STAIRS.via].reverse(),
+        EAST_STAIRS.top, { x: 26, z: 0 }, { x: 20.95, z: 0 }];
+      for (let t = 0; t < 30 && route.length; t += DT) {
+        const left = near(at, route[0]);
         const go = Math.min(1, 2 * DT / left);
-        player.set(player.x + (route[0].x - player.x) * go, EYE_Y, player.z + (route[0].z - player.z) * go);
+        walkTowards(at, route[0], go);
+        player.copy(eyeAt(at));
         if (go === 1) route.shift();
         step(player, false);
       }
@@ -664,7 +708,7 @@ describe('the vault lobby (V5C)', () => {
       expect(near(guard, player), `${spot.x}, ${spot.z}`).toBeLessThan(3);
     }
     guards.endEscort();
-  });
+  }, LONG);
 
   it('everything it builds is freed with the scene, each thing once', () => {
     const own = new THREE.Scene();

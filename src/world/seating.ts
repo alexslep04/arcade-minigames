@@ -1,5 +1,6 @@
 import { matchesAction, type KeyBindings } from '../ui/keybinds';
 import type { SeatOccupancy } from './casinoSeats';
+import { FLOOR_Y, distanceOnFloor, flatDistance, floorOf, placeOfFeet, sameFloor, type FloorId } from './floors';
 import { PLAYER_RADIUS_M } from './physics';
 import { MAINTENANCE_SEAT_IDS, playerSeat, type PlayerSeat, type SeatState } from './playerSeats';
 
@@ -17,8 +18,8 @@ const STAND_CLEAR_M = 0.7;
 /** How near the seat its guard or worker is when he gets up for them. */
 const GIVE_WAY_M = 1.2;
 
-type XZ = { readonly x: number; readonly z: number };
-type XYZ = XZ & { readonly y: number };
+type XZ = { readonly x: number; readonly z: number; readonly floor?: FloorId };
+type XYZ = { readonly x: number; readonly y: number; readonly z: number };
 
 /** The view on its way down to a seat. The turn comes in steps, so looking round meanwhile adds to it. */
 export class SeatGlide {
@@ -60,20 +61,18 @@ export function seatedKey(bindings: KeyBindings, code: string): 'stand' | 'windo
     .some((action) => matchesAction(bindings, action, code)) ? 'stand' : null;
 }
 
-const apart = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
-
 /** He is behind the seat, further than beside it or any place to get up at: nobody climbs in over the back. */
 function isBehind(seat: PlayerSeat, at: XZ): boolean {
   const ahead = (p: XZ) => (p.x - seat.x) * Math.sin(seat.yaw) + (p.z - seat.z) * Math.cos(seat.yaw);
   return ahead(at) < Math.min(0, ...seat.stand.map(ahead)) - BESIDE_SEAT_M;
 }
 
-const inStep = (from: XZ) => (place: XZ) => apart(place, from) <= STAND_REACH_M;
+const inStep = (from: XYZ) => (place: XZ) => flatDistance(place, from) <= STAND_REACH_M;
 
 export interface SeatingDeps {
   world(): {
     getPlayerPosition(): XYZ;
-    getStaticFloor(): { blockedDisc(x: number, z: number, radius: number): boolean };
+    getStaticFloor(floor?: FloorId): { blockedDisc(x: number, z: number, radius: number): boolean };
     sitPlayer(seat: PlayerSeat): void;
     standPlayer(at: XYZ): void;
   } | null;
@@ -100,7 +99,7 @@ export class SeatingController {
     const world = this.deps.world();
     if (!seat || !world) return null;
     const at = world.getPlayerPosition();
-    if (isBehind(seat, at) || !seat.stand.some(inStep(at))) return null;
+    if (!sameFloor(placeOfFeet(at), seat) || isBehind(seat, at) || !seat.stand.some(inStep(at))) return null;
     return this.deps.occupancy.holderOf(id) !== null || this.owners(seat).length > 0 ? 'taken' : 'free';
   }
 
@@ -123,13 +122,13 @@ export class SeatingController {
     const { seat, from } = this.sat;
     this.sat = null;
     this.deps.occupancy.setPlayerSeat(null);
-    const floor = world.getStaticFloor();
+    const floor = world.getStaticFloor(floorOf(seat));
     const bodies = this.deps.bodies();
     const free = seat.stand.filter(inStep(from)).filter((place) => !floor.blockedDisc(place.x, place.z, PLAYER_RADIUS_M) &&
-      bodies.every((b) => apart(b, place) >= STAND_CLEAR_M));
+      bodies.every((b) => distanceOnFloor(b, { ...place, floor: seat.floor }) >= STAND_CLEAR_M));
     // Between two as near, the first: the sort keeps their order.
-    const [spot] = free.sort((a, b) => Math.round((apart(a, from) - apart(b, from)) * 1e6));
-    world.standPlayer(spot ? { x: spot.x, y: 0, z: spot.z } : from);
+    const [spot] = free.sort((a, b) => Math.round((flatDistance(a, from) - flatDistance(b, from)) * 1e6));
+    world.standPlayer(spot ? { x: spot.x, y: FLOOR_Y[floorOf(seat)], z: spot.z } : from);
   }
 
   /** Call with every change of mode: any but sitting and Pause gets him up first. */
@@ -140,7 +139,7 @@ export class SeatingController {
   /** The guard or worker whose seat he is in has come for it. */
   wanted(): boolean {
     const seat = this.seat;
-    return seat !== null && this.owners(seat).some((o) => apart(o, seat) < GIVE_WAY_M);
+    return seat !== null && this.owners(seat).some((o) => distanceOnFloor(o, seat) < GIVE_WAY_M);
   }
 
   /** The staff in this seat of theirs, or on the way to it. */

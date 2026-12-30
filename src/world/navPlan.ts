@@ -1,11 +1,12 @@
-import type { XZ } from './crowd';
+import { flatDistance as distance, floorsMeet, placeOf, sameFloor, type XZ } from './floors';
 import type { WaypointXZ } from './npcs';
 
-/** Route planning over a nav graph (pure: no three, no rapier). */
+/** Route planning over a nav graph (pure: no three, no rapier, and nothing but the floors at run time). */
 
 const EPS = 1e-6;
 
-const distance = (a: XZ, b: XZ): number => Math.hypot(a.x - b.x, a.z - b.z);
+/** One point right over another is not the same. */
+const isSame = (a: XZ, b: XZ): boolean => distance(a, b) < EPS && sameFloor(a, b);
 
 /** A step not yet checked: to node `node` (the target when past the last one) from node `via` (-1 is the start). */
 interface Step {
@@ -25,8 +26,9 @@ interface Step {
 export function planRoute(
   graph: readonly WaypointXZ[], from: XZ, to: XZ, canWalk: (a: XZ, b: XZ) => boolean,
 ): XZ[] | null {
-  const walkable = (a: XZ, b: XZ): boolean => distance(a, b) < EPS || canWalk(a, b);
-  const target = { x: to.x, z: to.z };
+  // Off the graph's own links, two points with a floor between them cost no raycast.
+  const walkable = (a: XZ, b: XZ): boolean => isSame(a, b) || (floorsMeet(a, b) && canWalk(a, b));
+  const target = placeOf(to);
   if (walkable(from, target)) return [target];
 
   const seesTarget = new Map<number, boolean>();
@@ -58,7 +60,7 @@ export function planRoute(
     open[best] = open[open.length - 1];
     open.pop();
     if (reached.has(node)) continue;
-    if (!(node === end ? canLeave(via) : walkable(via < 0 ? from : graph[via], graph[node]))) continue;
+    if (!(node === end ? canLeave(via) : via < 0 ? walkable(from, graph[node]) : canWalk(graph[via], graph[node]))) continue;
     reached.set(node, via);
     if (node === end) break;
     add(node, graph[node], walked, end);
@@ -70,10 +72,10 @@ export function planRoute(
 
   const route = [target];
   for (let i = reached.get(end)!; i >= 0; i = reached.get(i)!) {
-    const p = { x: graph[i].x, z: graph[i].z };
-    if (distance(p, route[0]) >= EPS) route.unshift(p);
+    const p = placeOf(graph[i]);
+    if (!isSame(p, route[0])) route.unshift(p);
   }
-  if (route.length > 1 && distance(from, route[0]) < EPS) route.shift();
+  if (route.length > 1 && isSame(from, route[0])) route.shift();
   return route;
 }
 

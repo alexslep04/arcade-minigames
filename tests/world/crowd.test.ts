@@ -455,7 +455,8 @@ describe('steering', () => {
     }
   });
 
-  it('imports nothing, so no three and no rapier', () => {
-    expect(crowdSource).not.toMatch(/^\s*import\b|\bimport\(|\bfrom '/m);
+  it('imports nothing but the floors, so no three and no rapier', () => {
+    expect([...crowdSource.matchAll(/\bfrom '([^']+)'/g)].map((m) => m[1])).toEqual(['./floors', './floors']);
+    expect(crowdSource).not.toMatch(/^\s*import\s*'|\bimport\(/m);
   });
 });

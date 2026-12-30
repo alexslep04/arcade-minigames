@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { cutOut, type FloorRect } from './floors';
 import type { InteractableManager } from './interactables';
 import { hangPanelClearOf } from './lighting';
+import { addMiddleSlab } from './middleSlab';
 import type { PhysicsWorld } from './physics';
 import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z } from './stallLayout';
 
@@ -44,6 +46,19 @@ export interface BackDoorway {
   xMax: number;
   height: number;
 }
+
+/** What the staff wing has that the other rooms don't. */
+export interface AnnexExtras {
+  /** A second doorway through the North wall, as high as the first. */
+  frontDoor?: { doorXMin: number; doorXMax: number; sign: string };
+  /** The part of it, walls included, that somebody else builds: a stairwell. */
+  well?: FloorRect;
+  /** An opening through one of its side walls, for the caller to frame. */
+  sideDoor?: SideDoorway;
+}
+
+/** Along the wall it is `min` to `max`, in z. */
+export interface SideDoorway { side: 'west' | 'east'; min: number; max: number; height: number }
 
 /** The clear opening inside an annex's door frame, where its door hangs. */
 export interface DoorOpening {
@@ -104,7 +119,8 @@ export function createSignTexture(text: string): THREE.CanvasTexture {
  * extension, walls, ceiling, one light (unless `look.light` is false), door frame and sign. The lobby side of
  * the North wall and its doorway gap are built with the room shell. With
  * `backDoor`, the back wall is split around a framed doorway for the caller to
- * hang a door in. Disposed with the scene.
+ * hang a door in. Returns the opening of its door; `frontDoorOpening` that of the
+ * second one in `extras`. Disposed with the scene.
  */
 export function buildNorthAnnexShell(
   scene: THREE.Scene,
@@ -113,34 +129,35 @@ export function buildNorthAnnexShell(
   bounds: NorthAnnexBounds,
   look: NorthAnnexLook,
   backDoor?: BackDoorway,
+  { frontDoor, well, sideDoor }: AnnexExtras = {},
 ): DoorOpening {
-  const { minX, maxX, minZ, maxZ, doorXMin, doorXMax, doorHeight } = bounds;
+  const { minX, maxX, minZ, maxZ, doorHeight } = bounds;
   const width = maxX - minX;
   const depth = maxZ - minZ;
   const centerX = (minX + maxX) / 2;
-  const centerZ = (minZ + maxZ) / 2;
-  const doorX = (doorXMin + doorXMax) / 2;
   const height = NORTH_ANNEX_HEIGHT;
+  const withoutWell = (r: FloorRect): FloorRect[] => (well ? cutOut(r, [well]) : [r]);
 
   // Floor collider extension under the room and its walls, top at y = -0.05.
-  physics.addStaticBox(centerX, -0.3, (minZ - WALL_T + maxZ) / 2,
-    width / 2 + WALL_T, 0.25, (depth + WALL_T) / 2);
+  addMiddleSlab(physics, centerX, (minZ - WALL_T + maxZ) / 2, width / 2 + WALL_T, (depth + WALL_T) / 2);
 
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(width, depth),
-    new THREE.MeshStandardMaterial({ color: look.floor, roughness: 0.9, metalness: 0.05 }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(centerX, 0.004, centerZ);
-  scene.add(floor);
+  for (const r of withoutWell({ minX, maxX, minZ, maxZ })) {
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(r.maxX - r.minX, r.maxZ - r.minZ),
+      new THREE.MeshStandardMaterial({ color: look.floor, roughness: 0.9, metalness: 0.05 }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set((r.minX + r.maxX) / 2, 0.004, (r.minZ + r.maxZ) / 2);
+    scene.add(floor);
 
-  const ceiling = new THREE.Mesh(
-    new THREE.PlaneGeometry(width, depth),
-    new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.9 }),
-  );
-  ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.set(centerX, height, centerZ);
-  scene.add(ceiling);
+    const ceiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(r.maxX - r.minX, r.maxZ - r.minZ),
+      new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.9 }),
+    );
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set((r.minX + r.maxX) / 2, height, (r.minZ + r.maxZ) / 2);
+    scene.add(ceiling);
+  }
   addCeilingCollider(physics, bounds);
   if (look.light !== false) {
     const { intensity, distance, z: lightZ = (minZ + NORTH_WALL_BACK_Z) / 2 } = look.light ?? DEFAULT_LIGHT;
@@ -160,10 +177,22 @@ export function buildNorthAnnexShell(
     interactables.registerOccluder(piece);
     physics.addStaticBox(x, y, z, w / 2, h / 2, d / 2);
   };
-  const solidWall = (x: number, z: number, w: number, d: number) => solid(wallMat, w, height, d, x, height / 2, z);
+  const solidWall = (x: number, z: number, w: number, d: number) => {
+    for (const r of withoutWell({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 })) {
+      solid(wallMat, r.maxX - r.minX, height, r.maxZ - r.minZ, (r.minX + r.maxX) / 2, height / 2, (r.minZ + r.maxZ) / 2);
+    }
+  };
   // West and East walls run into the North wall; the back wall closes the corners.
   const frontZ = maxZ - LOBBY_FACE_INSET;
-  for (const x of [minX - WALL_T / 2, maxX + WALL_T / 2]) solidWall(x, (minZ + frontZ) / 2, WALL_T, frontZ - minZ);
+  for (const [side, x] of [['west', minX - WALL_T / 2], ['east', maxX + WALL_T / 2]] as const) {
+    if (sideDoor?.side !== side) {
+      solidWall(x, (minZ + frontZ) / 2, WALL_T, frontZ - minZ);
+      continue;
+    }
+    const { min, max, height: doorH } = sideDoor;
+    for (const [from, to] of [[minZ, min], [max, frontZ]]) solidWall(x, (from + to) / 2, WALL_T, to - from);
+    solid(wallMat, WALL_T, height - doorH, max - min, x, (doorH + height) / 2, (min + max) / 2);
+  }
   const backZ = minZ - WALL_T / 2;
   if (backDoor) {
     const { xMin, xMax, height: doorH } = backDoor;
@@ -176,7 +205,8 @@ export function buildNorthAnnexShell(
     solidWall(centerX, backZ, width + WALL_T * 2, WALL_T);
   }
 
-  // The room's face of the North wall around the doorway (its colliders are the North wall's).
+  const doorways = [{ ...bounds, sign: look.sign }, ...(frontDoor ? [frontDoor] : [])].sort((a, b) => a.doorXMin - b.doorXMin);
+  // The room's face of the North wall around the doorways (its colliders are the North wall's).
   const liningZ = (NORTH_WALL_BACK_Z + frontZ) / 2;
   const liningD = frontZ - NORTH_WALL_BACK_Z;
   const lining = (w: number, h: number, x: number, y: number) => {
@@ -184,28 +214,40 @@ export function buildNorthAnnexShell(
     scene.add(piece);
     interactables.registerOccluder(piece);
   };
-  for (const [left, right] of [[minX, doorXMin], [doorXMax, maxX]]) {
+  [minX, ...doorways.map((door) => door.doorXMax)].forEach((left, i) => {
+    const right = doorways[i]?.doorXMin ?? maxX;
     lining(right - left, height, (left + right) / 2, height / 2);
-  }
-  lining(doorXMax - doorXMin, height - doorHeight, doorX, (doorHeight + height) / 2);
+  });
 
-  // Door frame, and the sign over it on the lobby side.
+  // Each door's frame, and the sign over it on the lobby side.
   const frameZ = (maxZ + NORTH_WALL_BACK_Z) / 2;
-  const frameHalfD = 0.26;
-  const frame = (w: number, h: number, x: number, y: number) => solid(frameMat, w, h, frameHalfD * 2, x, y, frameZ);
-  for (const jx of [doorXMin + FRAME_T / 2, doorXMax - FRAME_T / 2]) frame(FRAME_T, doorHeight, jx, doorHeight / 2);
-  frame(doorXMax - doorXMin, FRAME_T, doorX, doorHeight - FRAME_T / 2);
-  const sign = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.6, 0.4),
-    new THREE.MeshBasicMaterial({ map: createSignTexture(look.sign) }),
-  );
-  sign.position.set(doorX, 3.0, maxZ + 0.02);
-  scene.add(sign);
+  const frame = (w: number, h: number, x: number, y: number) => solid(frameMat, w, h, FRAME_HALF_D * 2, x, y, frameZ);
+  for (const { doorXMin, doorXMax, sign: text } of doorways) {
+    const doorX = (doorXMin + doorXMax) / 2;
+    lining(doorXMax - doorXMin, height - doorHeight, doorX, (doorHeight + height) / 2);
+    for (const jx of [doorXMin + FRAME_T / 2, doorXMax - FRAME_T / 2]) frame(FRAME_T, doorHeight, jx, doorHeight / 2);
+    frame(doorXMax - doorXMin, FRAME_T, doorX, doorHeight - FRAME_T / 2);
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.6, 0.4),
+      new THREE.MeshBasicMaterial({ map: createSignTexture(text) }),
+    );
+    sign.position.set(doorX, 3.0, maxZ + 0.02);
+    scene.add(sign);
+  }
+  return frontDoorOpening(bounds, bounds);
+}
 
+const FRAME_HALF_D = 0.26;
+
+/** The clear opening of a doorway through an annex's North wall. */
+export function frontDoorOpening(
+  { maxZ, doorHeight }: Pick<NorthAnnexBounds, 'maxZ' | 'doorHeight'>,
+  { doorXMin, doorXMax }: Pick<NorthAnnexBounds, 'doorXMin' | 'doorXMax'>,
+): DoorOpening {
   return {
     xMin: doorXMin + FRAME_T,
     xMax: doorXMax - FRAME_T,
     height: doorHeight - FRAME_T,
-    roomZ: frameZ - frameHalfD,
+    roomZ: (maxZ + NORTH_WALL_BACK_Z) / 2 - FRAME_HALF_D,
   };
 }

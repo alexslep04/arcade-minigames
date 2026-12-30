@@ -1,9 +1,18 @@
+import {
+  FLOOR_Y, STAIRS, distanceOnFloor, flatDistance, floorOf, floorsMeet, groundY, sameFloor, shifted, stairAt,
+  type FloorId, type Place, type StairSpec, type XZ,
+} from './floors';
+
 /**
- * Crowd steering (pure: no three, no rapier). Managers keep their own routes; the
- * crowd only adds an offset to each logical position, and a hold that pauses the route.
+ * Crowd steering (pure: no three, no rapier, and nothing but the floors at run time). Managers keep
+ * their own routes; the crowd only adds an offset to each logical position, and a hold that pauses
+ * the route.
  */
 
-export type XZ = { x: number; z: number };
+export {
+  distanceOnFloor, flatDistance, floorOf, placeOf, shifted, walkTowards, type FloorId, type Place, type XZ,
+} from './floors';
+
 export type CrowdKind = 'customer' | 'guard' | 'worker';
 
 export const CROWD_BODY_RADIUS_M = 0.3;
@@ -13,7 +22,7 @@ export const CROWD_CELL_M = 1.0;
 export const STATIC_CELL_M = 0.1;
 /** Everywhere people walk: a point outside counts as blocked. */
 export const STATIC_GRID_BOUNDS = { minX: -42, maxX: 38, minZ: -34, maxZ: 34 };
-/** A static box is an obstacle when it reaches into this height band. */
+/** A static box is an obstacle when it reaches into this height band over its floor's ground. */
 export const BODY_MIN_Y = 0.1;
 export const BODY_MAX_Y = 1.9;
 
@@ -94,6 +103,7 @@ export interface CrowdBody {
   kind: CrowdKind;
   x: number;
   z: number;
+  floor?: FloorId;
   heading: XZ | null;
   fixed: boolean;
   pursuing: boolean;
@@ -105,6 +115,7 @@ export interface Chokepoint {
   id: string;
   x: number;
   z: number;
+  floor?: FloorId;
 }
 
 const cellKey = (cx: number, cz: number): number => (cx + 32768) * 65536 + (cz + 32768);
@@ -117,6 +128,8 @@ export class CrowdGrid {
   private readonly next: number[] = [];
   /** Indices matching `out` during a query, to keep insertion order. */
   private readonly found: number[] = [];
+  /** Scratch: the point asked about. */
+  private readonly here: XZ = { x: 0, z: 0 };
 
   constructor(private readonly cellM: number = CROWD_CELL_M) {}
 
@@ -133,9 +146,12 @@ export class CrowdGrid {
     }
   }
 
-  /** The bodies within `radius` (inclusive), in insertion order. Overwrites and returns `out`. */
-  near(x: number, z: number, radius: number, out: CrowdBody[] = []): CrowdBody[] {
-    const { bodies, heads, next, found, cellM } = this;
+  /** The bodies within `radius` (inclusive) on that floor, in insertion order. Overwrites and returns `out`. */
+  near(x: number, z: number, radius: number, out: CrowdBody[] = [], floor?: FloorId): CrowdBody[] {
+    const { bodies, heads, next, found, cellM, here } = this;
+    here.x = x;
+    here.z = z;
+    here.floor = floor;
     out.length = 0;
     found.length = 0;
     const x1 = Math.floor((x + radius) / cellM);
@@ -146,7 +162,7 @@ export class CrowdGrid {
           const b = bodies[i];
           const dx = b.x - x;
           const dz = b.z - z;
-          if (dx * dx + dz * dz > radius * radius) continue;
+          if (dx * dx + dz * dz > radius * radius || !floorsMeet(b, here)) continue;
           let at = found.length;
           for (; at > 0 && found[at - 1] > i; at--) {
             found[at] = found[at - 1];
@@ -171,7 +187,7 @@ export interface StaticBoxLike {
   hz: number;
 }
 
-/** The static colliders at body height, as a bitmap of the floor. */
+/** The static colliders at body height over one floor's ground, a stair's steps included, as a bitmap of that floor. */
 export class StaticObstacleGrid {
   private readonly cols: number;
   private readonly rows: number;
@@ -179,21 +195,43 @@ export class StaticObstacleGrid {
 
   constructor(
     boxes: readonly StaticBoxLike[],
+    floor: FloorId = 0,
     private readonly bounds: typeof STATIC_GRID_BOUNDS = STATIC_GRID_BOUNDS,
     private readonly cellM: number = STATIC_CELL_M,
+    stairs: readonly StairSpec[] = STAIRS,
   ) {
     this.cols = Math.ceil((bounds.maxX - bounds.minX) / cellM - EPS);
     this.rows = Math.ceil((bounds.maxZ - bounds.minZ) / cellM - EPS);
     this.cells = new Uint8Array(this.cols * this.rows);
+    const inBand = (b: StaticBoxLike, ground: number) => b.y + b.hy > ground + BODY_MIN_Y && b.y - b.hy < ground + BODY_MAX_Y;
+    /** The ground in the cells whose middle is on a stair, where the floor's own height says nothing. */
+    const steps = new Map<number, number>();
+    for (const f of stairs.flatMap(({ flights }) => flights)) {
+      for (let r = this.firstCell(f.minZ - bounds.minZ); r <= this.lastCell(f.maxZ - bounds.minZ); r++) {
+        for (let c = this.firstCell(f.minX - bounds.minX); c <= this.lastCell(f.maxX - bounds.minX); c++) {
+          const at = { x: bounds.minX + (c + 0.5) * cellM, z: bounds.minZ + (r + 0.5) * cellM };
+          if (r >= 0 && r < this.rows && c >= 0 && c < this.cols && stairAt(at, stairs)) steps.set(r * this.cols + c, groundY(at, stairs));
+        }
+      }
+    }
     for (const b of boxes) {
-      if (b.y + b.hy <= BODY_MIN_Y || b.y - b.hy >= BODY_MAX_Y) continue;
+      const solid = inBand(b, FLOOR_Y[floor]);
+      if (!solid && steps.size === 0) continue;
       // Every cell the box touches, so a thin wall never slips between cells.
       const c0 = Math.max(0, this.firstCell(b.x - b.hx - bounds.minX));
       const c1 = Math.min(this.cols - 1, this.lastCell(b.x + b.hx - bounds.minX));
       const r0 = Math.max(0, this.firstCell(b.z - b.hz - bounds.minZ));
       const r1 = Math.min(this.rows - 1, this.lastCell(b.z + b.hz - bounds.minZ));
       if (c1 < c0) continue;
-      for (let r = r0; r <= r1; r++) this.cells.fill(1, r * this.cols + c0, r * this.cols + c1 + 1);
+      if (solid) {
+        for (let r = r0; r <= r1; r++) {
+          for (let i = r * this.cols + c0; i <= r * this.cols + c1; i++) if (!steps.has(i)) this.cells[i] = 1;
+        }
+      }
+      for (const [i, ground] of steps) {
+        const [r, c] = [Math.floor(i / this.cols), i % this.cols];
+        if (r >= r0 && r <= r1 && c >= c0 && c <= c1 && inBand(b, ground)) this.cells[i] = 1;
+      }
     }
   }
 
@@ -271,7 +309,10 @@ export function createSteerState(x: number, z: number): SteerState {
 /** What every agent shares in one frame. */
 export interface CrowdContext {
   grid: CrowdGrid;
+  /** The middle floor's obstacles. */
   floor: StaticObstacleGrid;
+  /** The basement's; without it `floor` stands for both. */
+  basement?: StaticObstacleGrid;
   player: XZ | null;
   chokepoints: readonly Chokepoint[];
   /** Ids told to wait their turn at a chokepoint. */
@@ -282,12 +323,18 @@ export interface CrowdContext {
   ghosts: ReadonlySet<string>;
 }
 
+/** The obstacles of the floor `p` is on. */
+export function obstaclesAt({ floor, basement = floor }: Pick<CrowdContext, 'floor' | 'basement'>, p: Pick<XZ, 'floor'>): StaticObstacleGrid {
+  return floorOf(p) === -1 ? basement : floor;
+}
+
 /** `x`, `z` are the logical position; `target` is the current route point, or null when standing. */
 export interface SteerInput {
   id: string;
   kind: CrowdKind;
   x: number;
   z: number;
+  floor?: FloorId;
   target: XZ | null;
   fixed: boolean;
   pursuing: boolean;
@@ -298,13 +345,18 @@ export function walksIntoPlayer(player: XZ, a: XZ, b: XZ): boolean {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const length = Math.hypot(dx, dz);
-  if (length === 0) return false;
+  if (length === 0 || !(floorsMeet(player, a) || floorsMeet(player, b))) return false;
   const t = Math.min(1, ((player.x - a.x) * dx + (player.z - a.z) * dz) / (length * length));
   return t > 0 && Math.hypot(a.x + dx * t - player.x, a.z + dz * t - player.z) <= PLAYER_CLEARANCE_M;
 }
 
-export function displaced(s: SteerState, x: number, z: number): XZ {
+export function displaced(s: SteerState, x: number, z: number): { x: number; z: number } {
   return { x: x + s.ox, z: z + s.oz };
+}
+
+/** Where the agent's body stands, on its route's floor. */
+export function bodyAt(s: SteerState, route: XZ): Place {
+  return shifted(route, s.ox, s.oz);
 }
 
 /** Whether the agent pauses its route this frame. */
@@ -324,7 +376,7 @@ export function crowdHold(s: SteerState, input: SteerInput, ctx: CrowdContext, d
 function playerAhead(s: SteerState, input: SteerInput, ctx: CrowdContext): boolean {
   const { player } = ctx;
   const { target } = input;
-  if (!player || !target || input.pursuing || ctx.ghosts.has(input.id)) return false;
+  if (!player || !target || input.pursuing || ctx.ghosts.has(input.id) || !floorsMeet(player, input)) return false;
   const px = player.x - input.x - s.ox;
   const pz = player.z - input.z - s.oz;
   const d = Math.hypot(px, pz);
@@ -374,7 +426,8 @@ export function stepSteer(s: SteerState, input: SteerInput, ctx: CrowdContext, d
 
   // Aim only for an offset the body can reach from its route. Aiming past a wall, or into
   // one, would ease the offset up to it, halve it and start again, frame after frame.
-  const room = reachableShare(ctx.floor, x, z, want.x, want.z);
+  const floor = obstaclesAt(ctx, input);
+  const room = reachableShare(floor, x, z, want.x, want.z);
   const dx = want.x * room - s.ox;
   const dz = want.z * room - s.oz;
   const d = Math.hypot(dx, dz);
@@ -382,7 +435,7 @@ export function stepSteer(s: SteerState, input: SteerInput, ctx: CrowdContext, d
   s.ox += dx * k;
   s.oz += dz * k;
   // The eased offset can still cut a corner. Adding 0 turns -0 into 0.
-  const keep = roomFor(ctx.floor, x, z, s.ox, s.oz);
+  const keep = roomFor(floor, x, z, s.ox, s.oz);
   s.ox = s.ox * keep + 0;
   s.oz = s.oz * keep + 0;
 }
@@ -434,6 +487,7 @@ function wantLaneAndSeparation(s: SteerState, input: SteerInput, ctx: CrowdConte
     let taper = Math.min(1, dTo / LANE_TAPER_M, Math.hypot(x - s.legFrom.x, z - s.legFrom.z) / LANE_TAPER_M);
     for (let i = 0; i < ctx.chokepoints.length; i++) {
       const c = ctx.chokepoints[i];
+      if (!floorsMeet(c, input)) continue;
       taper = Math.min(taper, (Math.hypot(x - c.x, z - c.z) - CHOKE_RADIUS_M) / LANE_TAPER_M);
     }
     const lane = LANE_OFFSET_M * Math.max(0, taper);
@@ -442,7 +496,7 @@ function wantLaneAndSeparation(s: SteerState, input: SteerInput, ctx: CrowdConte
   }
 
   const reach = SEPARATION_RADIUS_M + SETTLE_MARGIN_M;
-  ctx.grid.near(x + s.ox, z + s.oz, reach, neighbours);
+  ctx.grid.near(x + s.ox, z + s.oz, reach, neighbours, input.floor);
   // Neighbours stand where they were when the grid was built, before this frame's walk, so
   // measure from where this body was then: otherwise a leader sees its follower a step too far off.
   let bx = x;
@@ -460,7 +514,8 @@ function wantLaneAndSeparation(s: SteerState, input: SteerInput, ctx: CrowdConte
     keepClear(s, bx, bz, n.x, n.z, input.id < n.id, !n.fixed);
   }
   const { player } = ctx;
-  if (player && !ctx.ghosts.has(input.id) && Math.hypot(bx + s.ox - player.x, bz + s.oz - player.z) <= reach) {
+  if (player && !ctx.ghosts.has(input.id) && floorsMeet(player, input) &&
+    Math.hypot(bx + s.ox - player.x, bz + s.oz - player.z) <= reach) {
     keepClear(s, bx, bz, player.x, player.z, true, false);
   }
 
@@ -582,7 +637,7 @@ export class TurnTaking {
   private track(turn: Turn, b: CrowdBody, dt: number): void {
     const dx = turn.point.x - b.x;
     const dz = turn.point.z - b.z;
-    const d2 = dx * dx + dz * dz;
+    const d2 = floorsMeet(turn.point, b) ? dx * dx + dz * dz : Infinity;
     const moving = !b.fixed && b.heading !== null;
     const headingIn = moving && b.heading!.x * dx + b.heading!.z * dz > 0;
     const inside = moving && d2 <= CHOKE_RADIUS_M * CHOKE_RADIUS_M;
@@ -685,7 +740,7 @@ export class PlayerBlockTracker {
       this.ghostAge.set(id, age);
       let b: CrowdBody | null = null;
       for (let i = 0; i < bodies.length && !b; i++) if (bodies[i].id === id) b = bodies[i];
-      const clear = b && Math.hypot(b.x - player.x, b.z - player.z) >= GHOST_RELEASE_M - EPS;
+      const clear = b && distanceOnFloor(b, player) >= GHOST_RELEASE_M - EPS;
       if (b && !(clear && age >= GHOST_MIN_SECONDS - EPS)) continue;
       this.ghosts.delete(id);
       this.ghostAge.delete(id);
@@ -703,7 +758,7 @@ export class PlayerBlockTracker {
       const b = bodies[i];
       const dx = b.x - player.x;
       const dz = b.z - player.z;
-      const d = Math.hypot(dx, dz);
+      const d = distanceOnFloor(b, player);
       if (d > BLOCK_CONTACT_M || this.ghosts.has(b.id)) continue;
       if (dx * desired.x + dz * desired.z >= BLOCK_AHEAD_DOT * d * wanted) this.blockers.push(b);
     }
@@ -726,7 +781,7 @@ export function pursuitStepAsides(bodies: readonly CrowdBody[]): Map<string, XZ>
     if (guard.kind !== 'guard' || !guard.pursuing || !guard.heading) continue;
     const { x: hx, z: hz } = guard.heading;
     for (const b of bodies) {
-      if (b.kind !== 'customer' || b.fixed || asides.has(b.id)) continue;
+      if (b.kind !== 'customer' || b.fixed || asides.has(b.id) || !floorsMeet(b, guard)) continue;
       const dx = b.x - guard.x;
       const dz = b.z - guard.z;
       const ahead = dx * hx + dz * hz;
@@ -740,24 +795,23 @@ export function pursuitStepAsides(bodies: readonly CrowdBody[]): Map<string, XZ>
 
 /** Chokepoints where a nav edge runs through a gap for one person, away from the doorways. */
 export function findOnePersonGaps(
-  edges: readonly (readonly [XZ, XZ])[], floor: StaticObstacleGrid, doorways: readonly XZ[],
+  edges: readonly (readonly [XZ, XZ])[], floor: StaticObstacleGrid, doorways: readonly XZ[], basement = floor,
 ): Chokepoint[] {
   const gaps: Chokepoint[] = [];
-  const add = (x: number, z: number): void => {
-    if (gaps.some((g) => Math.hypot(g.x - x, g.z - z) <= GAP_MERGE_M)) return;
-    gaps.push({ id: `gap_${gaps.length}`, x, z });
+  const add = (p: Place): void => {
+    if (gaps.some((g) => distanceOnFloor(g, p) <= GAP_MERGE_M)) return;
+    gaps.push({ id: `gap_${gaps.length}`, ...p });
   };
   for (const [a, b] of edges) {
-    const len = Math.hypot(b.x - a.x, b.z - a.z);
-    if (len < EPS) continue;
+    const len = flatDistance(a, b);
+    if (len < EPS || !sameFloor(a, b)) continue; // a leg between two floors, which only a stair has
     const hx = (b.x - a.x) / len;
     const hz = (b.z - a.z) / len;
     const steps = Math.ceil(len / GAP_SAMPLE_M);
     const narrowAt = (t: number): boolean => {
-      const x = a.x + hx * t;
-      const z = a.z + hz * t;
-      if (doorways.some((d) => Math.hypot(d.x - x, d.z - z) <= GAP_DOOR_SKIP_M)) return false;
-      return floor.clearWidth(x, z, -hz, hx, ONE_PERSON_GAP_M) < ONE_PERSON_GAP_M;
+      const at = shifted(a, hx * t, hz * t);
+      if (doorways.some((d) => flatDistance(d, at) <= GAP_DOOR_SKIP_M && distanceOnFloor(d, at) <= GAP_DOOR_SKIP_M)) return false;
+      return obstaclesAt({ floor, basement }, at).clearWidth(at.x, at.z, -hz, hx, ONE_PERSON_GAP_M) < ONE_PERSON_GAP_M;
     };
     let first = -1;
     for (let i = 0; i <= steps + 1; i++) {
@@ -772,7 +826,7 @@ export function findOnePersonGaps(
       const count = Math.max(1, Math.floor(length / GAP_MERGE_M));
       for (let k = 0; k < count; k++) {
         const t = from + ((k + 0.5) / count) * length;
-        add(a.x + hx * t, a.z + hz * t);
+        add(shifted(a, hx * t, hz * t));
       }
       first = -1;
     }

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CROWD_BODY_RADIUS_M } from '../../src/world/crowd';
 import { AREA_SPECS } from '../../src/world/doorRegistry';
 import { EMPLOYEE_ROOM_BOUNDS } from '../../src/world/employeeRoom';
+import { floorOf } from '../../src/world/floors';
 import { InteractableManager } from '../../src/world/interactables';
 import { JUKEBOX_SPOT, SPILL_SPOTS, TRASH_BINS, VENDING_MACHINES } from '../../src/world/jobSpots';
 import {
@@ -245,7 +246,8 @@ describe('where the jukeboxes stand (V6)', () => {
   it('none is by a walked line, a door\'s swing, a search point, a job, a hiding spot or a seat', () => {
     for (const graph of [createCustomerNavigationGraph(), createGuardNavigationGraph(), createWorkerNavigationGraph()]) {
       graph.forEach((node, i) => {
-        for (const j of node.neighbors) if (j > i) expect(walkGap(node, graph[j], own.slice(1)), `${i} -> ${j}`).toBeGreaterThan(1);
+        // The basement has its walks under these.
+        for (const j of node.neighbors) if (j > i && (floorOf(node) === 0 || floorOf(graph[j]) === 0)) expect(walkGap(node, graph[j], own.slice(1)), `${i} -> ${j}`).toBeGreaterThan(1);
       });
     }
     for (const [id, entry] of arcade.doors) {

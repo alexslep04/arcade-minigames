@@ -3,12 +3,14 @@ import { buildHingedDoor, type HingedDoor } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { NORTH_WALL_BACK_Z, box, buildNorthAnnexShell, createSignTexture, type BackDoorway } from './northAnnex';
 import type { PhysicsWorld } from './physics';
+import { BREAK_ROOM_WING_DOOR } from './staffWingLayout';
 import { addFittedColliders, buildSofa } from './tokenTapLounge';
 
 /**
  * The employee room, which the player knows as the Break Room: an exterior
  * annex behind the North wall, just West of the maintenance room (their side
- * walls stand back to back) and just East of the staff wing. The employee
+ * walls stand back to back) and just East of the staff wing, with a door to its
+ * hallway (V7, built with the wing). The employee
  * restroom is behind it, off its back wall. `maxZ` is the lobby face of the
  * North wall.
  */
@@ -101,10 +103,24 @@ export function buildEmployeeRoom(
   physics: Pick<PhysicsWorld, 'addStaticBox'>,
   interactables: InteractableManager,
 ): HingedDoor {
-  const { maxX, minZ } = EMPLOYEE_ROOM_BOUNDS;
+  const { minX, maxX, minZ } = EMPLOYEE_ROOM_BOUNDS;
   const opening = buildNorthAnnexShell(scene, physics, interactables, EMPLOYEE_ROOM_BOUNDS,
     { sign: 'BREAK ROOM', floor: 0x5a4f45, wall: 0x4a5a66, frame: 0x8a6d1f, light: LIGHT },
-    EMPLOYEE_RESTROOM_DOOR);
+    EMPLOYEE_RESTROOM_DOOR, { sideDoor: { side: 'west', ...BREAK_ROOM_WING_DOOR } });
+  // The way through to the staff hallway: the floor between the two rooms' own, and the sign on this side.
+  {
+    const { min, max, outside, height } = BREAK_ROOM_WING_DOOR;
+    const threshold = new THREE.Mesh(new THREE.PlaneGeometry(minX - outside, max - min),
+      new THREE.MeshStandardMaterial({ color: 0x5a4f45, roughness: 0.9, metalness: 0.05 }));
+    threshold.name = 'break_room_threshold';
+    threshold.rotation.x = -Math.PI / 2;
+    threshold.position.set((outside + minX) / 2, 0.004, (min + max) / 2);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), new THREE.MeshBasicMaterial({ map: createSignTexture('HALLWAY') }));
+    sign.name = 'break_room_hallway_sign';
+    sign.position.set(minX + 0.02, height + 0.3, (min + max) / 2);
+    sign.rotation.y = Math.PI / 2;
+    scene.add(threshold, sign);
+  }
   {
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(1.2, 0.3),

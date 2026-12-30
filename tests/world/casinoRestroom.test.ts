@@ -7,6 +7,7 @@ import { CASINO_PALMS, CASINO_SCONCES, CASINO_SUIT_SIGNS } from '../../src/world
 import type { CasinoSeatSpot } from '../../src/world/casinoSeats';
 import { CROWD_BODY_RADIUS_M, SEPARATION_RADIUS_M } from '../../src/world/crowd';
 import { areaAt, areaSpec, doorChokepoints, followAreas } from '../../src/world/doorRegistry';
+import { EAST_STAIRS, SOUTH_STAIRS, placeOfEye } from '../../src/world/floors';
 import { InteractableManager, type DoorInteractableId } from '../../src/world/interactables';
 import { createCustomerNpcState, stepNpcAgent, type NpcRestroomContext } from '../../src/world/npcs';
 import { ALL_STALL_DOOR_IDS, StallOccupancy, annexOf, type StallDoorId } from '../../src/world/restroomTraffic';
@@ -48,7 +49,10 @@ const EYE_Y = 1.65;
  */
 const WEST_AND_SOUTH_BOXES: readonly (readonly number[])[] = [
   [-16.45, 2.5, 23.17, 14.55, 2.5, 0.17],
-  [8.45, 2.5, 23.17, 8.55, 2.5, 0.17],
+  // V7 cuts the doorway of the South stairs into it: the wall on both sides and over it.
+  [4.55, 2.5, 23.17, 4.65, 2.5, 0.17],
+  [13.85, 2.5, 23.17, 3.15, 2.5, 0.17],
+  [9.95, 3.7, 23.17, 0.75, 1.3, 0.17],
   [-1, 3.8, 23.17, 0.9, 1.2, 0.17],
   [-31.17, 2.5, -17.45, 0.17, 2.5, 6.05],
   [-31.17, 2.5, 6.95, 0.17, 2.5, 16.55],
@@ -198,7 +202,10 @@ describe('the casino restroom (V4E)', () => {
   });
 
   it("the West and South annexes' colliders are unchanged", async () => {
-    const boxes = arcade.staticBoxes.filter((b) => b.y > 0 && (b.x < -31 || b.z > 23));
+    const boxes = arcade.staticBoxes.filter((b) => b.y > 0 && (b.x < -31 || b.z > 23) &&
+      // The South stairs' well stands beside the annex, their door and its frame in the wall (V7).
+      !(b.x > SOUTH_STAIRS.well.block.minX && b.z > SOUTH_STAIRS.well.block.minZ) &&
+      !(Math.abs(b.x - 9.95) < 0.75 && b.y + b.hy <= 2.4 + 1e-6));
     expect(boxes).toHaveLength(WEST_AND_SOUTH_BOXES.length);
     for (const row of WEST_AND_SOUTH_BOXES) {
       const same = boxes.filter((b) => [b.x, b.y, b.z, b.hx, b.hy, b.hz].every((v, i) => Math.abs(v - row[i]) < 1e-4));
@@ -297,7 +304,7 @@ describe('the casino restroom (V4E)', () => {
       expect([...node.neighbors].sort((a, b) => a - b), `customer ${59 + i}`).toEqual(neighbors);
       expect([node.zone, node.stallId]).toEqual(['casino_restroom', stallId]);
     });
-    expect(guard).toHaveLength(73);
+    expect(guard).toHaveLength(129);
     expect(guard.slice(49, 58).map(({ x, z }) => [x, z])).toEqual([
       [-7.2, -21.2], [-7.2, -24.6], [-12.65, -21.2], [-12.65, -24.6],
       [11.4, -17.5], [14.4, -17.5], [15.3, -20], [-15.3, -27.9], [-15.3, -30.0],
@@ -616,7 +623,7 @@ describe('the casino restroom (V4E)', () => {
         player.set(player.x + (next.x - player.x) * go, 1.65, player.z + (next.z - player.z) * go);
         if (go === 1) route.shift();
       }
-      step(player, true, [player]);
+      step(player, true, [placeOfEye(player)]);
       seconds += DT;
     }
     expect(route).toEqual([]);
@@ -707,7 +714,7 @@ describe('the casino restroom (V4E)', () => {
     swing(false, ['casino_restroom_door']);
   });
 
-  it('V5C: the old doorway opens on the vault\'s lobby, with nothing of the old room behind it', () => {
+  it('V5C: the old doorway opens on the stairs down to the vault (V7), with nothing of the old rooms behind it', () => {
     const { scene, staticBoxes } = arcade;
     for (let i = 0; i <= 35; i++) {
       const z = -3.5 + i / 10;
@@ -718,22 +725,22 @@ describe('the casino restroom (V4E)', () => {
         expect(staticBoxes.filter((b) => covers(b, 29.17, y, z)), `${y}, ${z}`).toHaveLength(open && y < 2.6 ? 0 : 1);
       }
     }
-    // The lobby with its walls, and the vault behind it (V5D) with its own.
-    const rooms = [{ minX: -Infinity, maxX: 32.0, minZ: -4.74, maxZ: 0.74 }, { minX: 31.7, maxX: 36.44, minZ: -6.24, maxZ: 1.84 }];
+    // The stairwell with its walls (V7). What is downstairs is under all this.
+    const rooms = [{ ...EAST_STAIRS.well.block, minX: -Infinity }];
     const E = 1e-6;
     const isTheirs = (minX: number, maxX: number, minZ: number, maxZ: number) => rooms.some((room) =>
       minX >= room.minX - E && maxX <= room.maxX + E && minZ >= room.minZ - E && maxZ <= room.maxZ + E);
     // No collider, mesh or light of the old room, all of which stood East of the wall. The arcade's own floor runs under it.
-    expect(staticBoxes.filter((b) => b.x + b.hx > 29.35 && b.z + b.hz > -8.15 && b.hx < 30 &&
+    expect(staticBoxes.filter((b) => b.y + b.hy > 0 && b.x + b.hx > 29.35 && b.z + b.hz > -8.15 && b.hx < 30 &&
       !isTheirs(b.x - b.hx, b.x + b.hx, b.z - b.hz, b.z + b.hz))).toEqual([]);
     scene.updateMatrixWorld(true);
     const left: string[] = [];
     scene.traverse((o) => {
-      if (o instanceof THREE.Light && o.getWorldPosition(new THREE.Vector3()).x > 29 &&
-        o.getWorldPosition(new THREE.Vector3()).z > -8.5 && !['vault_lobby_light', 'vault_light'].includes(o.name)) left.push(o.name);
+      if (o instanceof THREE.Light && o.getWorldPosition(new THREE.Vector3()).x > 29 && o.getWorldPosition(new THREE.Vector3()).y > 0 &&
+        o.getWorldPosition(new THREE.Vector3()).z > -8.5) left.push(o.name);
       if (!(o instanceof THREE.Mesh)) return;
       const box = new THREE.Box3().setFromObject(o);
-      if (box.max.x > 29.35 && box.max.z > -8.1 && box.min.x > 17 && !isTheirs(box.min.x, box.max.x, box.min.z, box.max.z)) left.push(`${o.name} ${JSON.stringify(box)}`);
+      if (box.max.y > 0.05 && box.max.x > 29.35 && box.max.z > -8.1 && box.min.x > 17 && !isTheirs(box.min.x, box.max.x, box.min.z, box.max.z)) left.push(`${o.name} ${JSON.stringify(box)}`);
     });
     expect(left).toEqual([]);
   });

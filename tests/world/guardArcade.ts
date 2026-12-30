@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../../src/sim/engine';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
-import { AREA_SPECS, DOOR_SPECS, followAreas } from '../../src/world/doorRegistry';
+import { AREA_SPECS, DOOR_SPECS, doorSpec, followAreas } from '../../src/world/doorRegistry';
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
 import { GUARD_FACE_TURN_RATE, GUARD_LOOK_TURN_RATE } from '../../src/world/guardSearch';
 import { SecurityGuardManager } from '../../src/world/securityGuards';
+import { distanceOnFloor, floorOf, groundY, placeOf, sameFloor, type XZ } from '../../src/world/floors';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -25,7 +26,7 @@ export function parkOthers(guards: SecurityGuardManager) {
 }
 
 /** One guard at `start`, the real doors and the follow areas. The others are far away. */
-export async function guardArcade(start: { x: number; z: number }) {
+export async function guardArcade(start: XZ) {
   const mockDoc = createMock2dDocument();
   const { interactables, world, populated, staticBoxes, physics } = await buildArcade();
   // The mock canvases record every draw call, and nobody looks at the screens.
@@ -49,7 +50,7 @@ export async function guardArcade(start: { x: number; z: number }) {
   const guard = guards.getAgents()[0];
   Object.assign(guard, start);
   const step = (player: THREE.Vector3, wanted: boolean, holders: { x: number; z: number }[] = []) => {
-    const from = { x: guard.x, z: guard.z };
+    const from = placeOf(guard);
     guards.update(DT, player, wanted);
     // Whatever he does, he walks where a body fits.
     expect(interactables.canWalk(from, guard), `${guard.x}, ${guard.z}`).toBe(true);
@@ -91,12 +92,19 @@ export const DOORS = [
   ['employee_restroom_door', { x: -15.3, z: -28.77 }, { x: 0, z: -1 }],
   ['security_door', { x: 13, z: -17.5 }, { x: 1, z: 0 }],
   ['staff_wing_door', { x: -19.5, z: -23.25 }, { x: 0, z: -1 }],
-  ['stockroom_door', { x: -19.5, z: -26.6 }, { x: 0, z: -1 }],
   ['office_door', { x: -22.9, z: -26.6 }, { x: 0, z: -1 }],
-  ['electrical_door', { x: -28.5, z: -26.6 }, { x: 0, z: -1 }],
+  ['electrical_door', { x: 2.46, z: 21.95, floor: -1 }, { x: 0, z: -1 }],
   ['vault_lobby_door', { x: 29.17, z: -2 }, { x: 1, z: 0 }],
-  ['vault_door', { x: 31.9, z: -2 }, { x: 1, z: 0 }],
-] as const;
+  ['vault_door', { x: 31.4, z: 6.5, floor: -1 }, { x: 1, z: 0 }],
+  ['south_stairs_door', { x: 9.95, z: 23.17 }, { x: 0, z: 1 }],
+  ['staff_wing_west_door', { x: -28, z: -23.25 }, { x: 0, z: -1 }],
+  ['west_stairs_door', { x: -29.86, z: -26.6 }, { x: 0, z: -1 }],
+  ['electrical_storage_door', { x: 0.15, z: 20.95, floor: -1 }, { x: 1, z: 0 }],
+  ['fire_exit_door', { x: 13, z: 13 }, { x: 1, z: 0 }],
+  ['break_room_wing_door', { x: -17.35, z: -27.65 }, { x: 1, z: 0 }],
+  ['prize_cage_door', { x: -5.3, z: 14.65, floor: -1 }, { x: 0, z: -1 }],
+  ['prize_cage_west_door', { x: -9.05, z: 13.65, floor: -1 }, { x: 1, z: 0 }],
+] as const satisfies readonly (readonly [DoorInteractableId, XZ, XZ])[];
 
 /** One guard alone, for speed, and one door that `shutDoor` swings home. */
 async function oneDoor(id: DoorInteractableId) {
@@ -113,7 +121,7 @@ async function oneDoor(id: DoorInteractableId) {
     }
   };
   /** The door shuts with nobody near, and the guard is put at `start` with nothing on his mind. */
-  const shutDoor = (start: { x: number; z: number }) => {
+  const shutDoor = (start: XZ) => {
     guards.reset(1);
     (guards.getAgents() as unknown[]).splice(1);
     const fresh = guards.getAgents()[0];
@@ -122,22 +130,24 @@ async function oneDoor(id: DoorInteractableId) {
     settle([]);
     expect(world.isDoorOpen(id)).toBe(false);
     expect(leaf.rotation.y).toBeCloseTo(shut, 6);
-    Object.assign(guard, start);
+    Object.assign(guard, { floor: 0 }, start);
   };
   return { ...made, state, leaf, settle, shutDoor };
 }
 
 /** Past the door on the way `dir`: the area's first search point, or the node before the door. */
-function pastDoor(door: { x: number; z: number }, dir: { x: number; z: number }, inward: { x: number; z: number }) {
+function pastDoor(door: XZ, dir: { x: number; z: number }, inward: { x: number; z: number }) {
   const area = AREA_SPECS.find(a => DOOR_SPECS.some(d => d.area === a.id && Math.hypot(d.doorway.x - door.x, d.doorway.z - door.z) < .01))!;
-  if (dir === inward) return area.searchPoints[0];
-  return createGuardNavigationGraph().filter(n => (n.x - door.x) * dir.x + (n.z - door.z) * dir.z > .5)
+  // An area with two doors is searched from the one he comes in by.
+  if (dir === inward) return [...area.searchPoints].sort((a, b) => (DOOR_SPECS.filter(d => d.area === area.id).length > 1 ? distanceOnFloor(a, door) - distanceOnFloor(b, door) : 0))[0];
+  return createGuardNavigationGraph().filter(n => sameFloor(n, door) && (n.x - door.x) * dir.x + (n.z - door.z) * dir.z > .5)
     .sort((a, b) => Math.hypot(a.x - door.x, a.z - door.z) - Math.hypot(b.x - door.x, b.z - door.z))[0];
 }
 
 /** The nodes at most 5 links from the one nearest the door: not those of a room that only shares a wall with it. */
-function nodesNear(nodes: ReturnType<typeof createGuardNavigationGraph>, door: { x: number; z: number }): Set<number> {
-  const from = (i: number) => Math.hypot(nodes[i].x - door.x, nodes[i].z - door.z);
+function nodesNear(nodes: ReturnType<typeof createGuardNavigationGraph>, door: XZ): Set<number> {
+  // On the doors' floor: there may be a corridor right under one.
+  const from = (i: number) => distanceOnFloor(nodes[i], door);
   let ring = [nodes.reduce((best, _, i) => (from(i) < from(best) ? i : best), 0)];
   const near = new Set(ring);
   for (let link = 0; link < 5; link++) {
@@ -148,10 +158,10 @@ function nodesNear(nodes: ReturnType<typeof createGuardNavigationGraph>, door: {
 }
 
 /** Seconds until the guard, sent from `start`, is at `goal`; the frames in `calls` report it again. */
-async function doorTrips(id: DoorInteractableId, door: { x: number; z: number }, dir: { x: number; z: number }) {
+async function doorTrips(id: DoorInteractableId, door: XZ, dir: { x: number; z: number }) {
   const made = await oneDoor(id);
   const { guards, guard, interactables, step, nodes, shutDoor } = made;
-  const trip = (start: { x: number; z: number }, goal: { x: number; z: number }, calls: (frame: number) => boolean) => {
+  const trip = (start: XZ, goal: XZ, calls: (frame: number) => boolean) => {
     shutDoor(start);
     if (!nodes.some(n => interactables.canWalk(start, n))) return null; // no room to stand
     const from = Math.hypot(start.x - door.x, start.z - door.z);
@@ -179,23 +189,28 @@ const CALLS: [string, (frame: number) => boolean][] = [
 
 /** The tests at the shut doors `ids`: straight through, both ways, and clear of an open leaf. */
 export function describeShutDoors(ids: readonly (typeof DOORS)[number][0][]): void {
-  describe.each(DOORS.filter(([door]) => ids.includes(door)))('at the shut %s', (id, door, inward) => {
-    it.each(['in', 'out'])('a guard goes straight through on the way %s, however he stands and is called', async way => {
+  describe.each(DOORS.filter(([door]) => ids.includes(door)))('at the shut %s', (id, at, inward) => {
+    const door: XZ = at;
+    // Nobody gets in by a fire exit that is shut (vaultSide.test.ts).
+    const ways = doorSpec(id)!.access === 'exit' ? ['out'] : ['in', 'out'];
+    it.each(ways)('a guard goes straight through on the way %s, however he stands and is called', async way => {
       const dir = way === 'in' ? inward : { x: -inward.x, z: -inward.z };
       const goal = pastDoor(door, way === 'in' ? inward : dir, inward);
       const { trip, guards, nodes } = await doorTrips(id, door, dir);
       if (way === 'out') guards.setSearchAreas([]); // the report is of a player outside
       const backOff = .02;
+      // The way through the South stairs' door goes on down them and along a passage, 23 m of it; by the West one's over the landing, 2.2 m.
+      const more = id === 'south_stairs_door' ? 3 : id === 'west_stairs_door' && way === 'in' ? 0.5 : 0;
       const bad: string[] = [];
       let trips = 0;
       for (const out of OUTS) {
         for (const side of SIDES) {
           for (const [name, calls] of CALLS) {
-            const start = { x: door.x - dir.x * out - dir.z * side, z: door.z - dir.z * out + dir.x * side };
+            const start = { x: door.x - dir.x * out - dir.z * side, z: door.z - dir.z * out + dir.x * side, floor: floorOf(door) };
             const result = trip(start, goal, calls);
             if (!result) continue;
             trips++;
-            if (result.backed > result.from + backOff || result.seconds >= 2) {
+            if (result.backed > result.from + backOff || result.seconds >= 2 + more) {
               bad.push(`${out} out, ${side} off, ${name}: ${result.seconds} s, ${result.backed} m`);
             }
           }
@@ -203,11 +218,13 @@ export function describeShutDoors(ids: readonly (typeof DOORS)[number][0][]): vo
       }
       // From the nodes nearby, called again on the way.
       const near = nodesNear(nodes, door);
-      for (const start of nodes.filter((n, i) => near.has(i) && Math.hypot(n.x - door.x, n.z - door.z) < 5 &&
+      for (const start of nodes.filter((n, i) => near.has(i) && sameFloor(n, door) && Math.hypot(n.x - door.x, n.z - door.z) < 5 &&
         (n.x - door.x) * dir.x + (n.z - door.z) * dir.z < -.3)) {
         for (let again = 1; again <= 21; again += 4) {
           const result = trip(start, goal, f => f === again);
-          if (result && result.seconds >= 3) bad.push(`node ${start.x}, ${start.z}, again at frame ${again}: ${result.seconds} s`);
+          // From the corridor behind the cage's East wall he goes all the way round the shelves, 23 m.
+          const round = id === 'prize_cage_door' && start.x > -3 ? 1 : 0;
+          if (result && result.seconds >= 3 + more + round) bad.push(`node ${start.x}, ${start.z}, again at frame ${again}: ${result.seconds} s`);
         }
       }
       expect(bad).toEqual([]);
@@ -229,7 +246,7 @@ export function describeShutDoors(ids: readonly (typeof DOORS)[number][0][]): vo
           const thin = long === 'x' ? 'z' as const : 'x' as const;
           // From the hinge outward.
           const hinge = leaf.getWorldPosition(new THREE.Vector3())[long];
-          const spot = { x: 0, z: 0 };
+          const spot = { x: 0, z: 0, floor: floorOf(door) };
           spot[long] = hinge + Math.sign(middle[long] - hinge) * size[long] * along;
           spot[thin] = middle[thin] + face;
           // Only the leaf is in his way.
@@ -241,10 +258,10 @@ export function describeShutDoors(ids: readonly (typeof DOORS)[number][0][]): vo
           let moved = 0;
           let free = Infinity;
           for (let frame = 0; frame < 8 / DT; frame++) {
-            const from = new THREE.Vector3(guard.x, .85, guard.z);
+            const from = new THREE.Vector3(guard.x, groundY(guard) + .85, guard.z);
             guards.update(DT, HIDDEN, true);
             // Out from under it, never through it.
-            expect(interactables.hasLineOfSight(from, new THREE.Vector3(guard.x, .85, guard.z))).toBe(true);
+            expect(interactables.hasLineOfSight(from, new THREE.Vector3(guard.x, groundY(guard) + .85, guard.z))).toBe(true);
             world.updateOuterDoorTraffic([], { x: 0, z: 0 }, [guard], DT);
             world.update(DT, state);
             moved = Math.max(moved, Math.hypot(guard.x - spot.x, guard.z - spot.z));

@@ -186,7 +186,7 @@ export class JobProps {
   private listKey = '';
 
   constructor(
-    private readonly scene: THREE.Scene,
+    private readonly scene: THREE.Object3D,
     private readonly interactables: InteractableManager,
     /** Where each cabinet slot stands, facing local +Z. */
     cabinetSlots: readonly { x: number; z: number; rotY: number }[] = [],

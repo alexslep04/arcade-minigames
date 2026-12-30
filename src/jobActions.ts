@@ -35,6 +35,7 @@ import {
   type StealthOverlay,
 } from './stealthFlow';
 import { WiringPuzzle } from './ui/wiringPuzzle';
+import { ELECTRICAL_MAIN_PANEL } from './world/basementLayout';
 import type { XZ } from './world/crowd';
 import {
   isGlassId,
@@ -46,7 +47,7 @@ import {
   parseSoapDispenserId,
   parseTrashBinId,
 } from './world/interactables';
-import { ELECTRICAL_MAIN_PANEL, inHoldReach } from './world/staffWingLayout';
+import { inHoldReach } from './world/staffWingLayout';
 import { parseVendingId } from './world/vendingMachines';
 
 /** What each work target needs in hand. */

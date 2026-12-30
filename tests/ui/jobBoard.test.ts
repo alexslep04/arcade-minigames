@@ -114,10 +114,10 @@ describe('describeJob', () => {
       ['take_trash', 0, 'Take the trash from the marked bin (lobby) to the garbage disposal — $3.00'],
       ['take_trash', 1, 'Take the trash from the marked bin (West Wing) to the garbage disposal — $3.00'],
       ['repair_jukebox', 0, 'Repair the Token Tap jukebox — $4.00 · Needs: Jukebox Key'],
-      ['restock_vending', 0, 'Bring a crate from the maintenance fridge to the SOLD OUT Fizz-O-Matic (West Wing) — $3.00'],
-      ['restock_vending', 4, 'Bring a crate from the maintenance fridge to the SOLD OUT Fizz-O-Matic (snack lounge) — $3.00'],
-      ['refill_soap', 2, 'Bring a soap refill from the maintenance shelf to the empty dispenser (West restroom) — $3.00'],
-      ['refill_soap', 3, 'Bring a soap refill from the maintenance shelf to the empty dispenser (South restroom) — $3.00'],
+      ['restock_vending', 0, 'Bring a crate from the basement fridge to the SOLD OUT Fizz-O-Matic (West Wing) — $3.00'],
+      ['restock_vending', 4, 'Bring a crate from the basement fridge to the SOLD OUT Fizz-O-Matic (snack lounge) — $3.00'],
+      ['refill_soap', 2, 'Bring a soap refill from the basement storage to the empty dispenser (West restroom) — $3.00'],
+      ['refill_soap', 3, 'Bring a soap refill from the basement storage to the empty dispenser (South restroom) — $3.00'],
       ['unclog_toilet', 0, 'Unclog the OUT OF ORDER toilet (West restroom, stall 1) — $3.00 · Needs: Plunger'],
       ['unclog_toilet', 7, 'Unclog the OUT OF ORDER toilet (South restroom, stall 3) — $3.00 · Needs: Plunger'],
     ];
@@ -134,7 +134,7 @@ describe('describeJob', () => {
   it('the restock line counts boxes delivered, not boxes taken', () => {
     const counts = [0, 1, 2, 3, 4].map((progress) => describeJob(job('restock_stockroom', 0, { progress }), names));
     expect(counts).toEqual(['0/2', '0/2', '1/2', '1/2', '2/2'].map((n) =>
-      `Restock the Prize Counter: carry 2 boxes from the prize stockroom (${n}) — $3.00`));
+      `Restock the Prize Counter: carry 2 boxes from the basement prize cage (${n}) — $3.00`));
   });
 
   it('names a spill by the injected area, with the real spot areas by default', () => {

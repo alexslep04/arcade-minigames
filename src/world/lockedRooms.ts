@@ -2,11 +2,12 @@ import { canEnterLockedRoom, type LockedRoomId } from '../sim/staffWing';
 import type { GameState, PlayerId } from '../sim/types';
 import type { XZ } from './crowd';
 import { areaAt, doorSpec } from './doorRegistry';
+import { distanceOnFloor, inRect } from './floors';
 import { STAFF_WING_CORRIDOR } from './staffWingLayout';
 
 /** The locked rooms' doors, and which of them open to the player (V4 E2). Pure: no three.js, no physics. */
 
-export type KeycardDoorId = 'security_door' | 'office_door' | 'electrical_door' | 'vault_lobby_door';
+export type KeycardDoorId = 'security_door' | 'office_door' | 'electrical_door' | 'vault_lobby_door' | 'electrical_storage_door';
 
 /** Each keycard door and the locked room behind it. */
 export const KEYCARD_DOORS = {
@@ -14,11 +15,12 @@ export const KEYCARD_DOORS = {
   office_door: 'manager_office',
   electrical_door: 'electrical_room',
   vault_lobby_door: 'vault_lobby',
+  electrical_storage_door: 'electrical_room',
 } as const satisfies Record<KeycardDoorId, LockedRoomId>;
 
 const DOOR_IDS = Object.keys(KEYCARD_DOORS) as KeycardDoorId[];
 /** The vault's own door takes a code. */
-const LOCKED_ROOM_IDS: readonly LockedRoomId[] = [...Object.values(KEYCARD_DOORS), 'vault'];
+const LOCKED_ROOM_IDS: readonly LockedRoomId[] = [...new Set<LockedRoomId>(Object.values(KEYCARD_DOORS)), 'vault'];
 
 export function isKeycardDoorId(id: string): id is KeycardDoorId {
   return Object.prototype.hasOwnProperty.call(KEYCARD_DOORS, id);
@@ -30,7 +32,7 @@ export function lockedRoomAt(p: XZ): LockedRoomId | null {
   return LOCKED_ROOM_IDS.find((room) => room === id) ?? null;
 }
 
-/** In the vault or its lobby, the doorway between them included: where a catch is the heist's. */
+/** Anywhere on the vault's side of the basement, both stairs included, from the leaves of their doors on: where a catch is the heist's. */
 export function isInVault(p: XZ): boolean {
   const room = lockedRoomAt(p);
   return room === 'vault' || room === 'vault_lobby';
@@ -49,8 +51,8 @@ export function unlockedKeycardDoors(state: GameState, playerId: PlayerId, pos: 
   return new Set(DOOR_IDS.filter((door) => keycardDoorUnlocked(state, playerId, door, pos)));
 }
 
-/** V5C: the rooms off the staff hallway that nobody may be seen going into. */
-export const HALL_WATCHED_ROOMS = ['manager_office', 'electrical_room'] as const satisfies readonly LockedRoomId[];
+/** V5C: the rooms off the staff hallway that nobody may be seen going into. The electrical room has moved downstairs (V7), and its own camera watches it. */
+export const HALL_WATCHED_ROOMS = ['manager_office'] as const satisfies readonly LockedRoomId[];
 
 const isHallWatched = (room: LockedRoomId | null): boolean => HALL_WATCHED_ROOMS.some((watched) => watched === room);
 
@@ -59,8 +61,7 @@ const HALL_WATCH_RANGE_M = 2;
 const WATCHED_DOORWAYS: readonly XZ[] =
   DOOR_IDS.filter((id) => isHallWatched(KEYCARD_DOORS[id])).map((id) => doorSpec(id)!.doorway);
 
-const inHallway = ({ x, z }: XZ): boolean =>
-  x >= STAFF_WING_CORRIDOR.minX && x <= STAFF_WING_CORRIDOR.maxX && z >= STAFF_WING_CORRIDOR.minZ && z <= STAFF_WING_CORRIDOR.maxZ;
+const inHallway = (p: XZ): boolean => inRect(p, STAFF_WING_CORRIDOR);
 
 /**
  * Whether the hallway camera saw the player in his last frame on the hallway's floor by a watched
@@ -78,7 +79,7 @@ export class HallCameraWatch {
       this.seen = false;
       return;
     }
-    const near = WATCHED_DOORWAYS.some((door) => Math.hypot(player.x - door.x, player.z - door.z) <= HALL_WATCH_RANGE_M);
+    const near = WATCHED_DOORWAYS.some((door) => distanceOnFloor(player, door) <= HALL_WATCH_RANGE_M);
     if (inHallway(player)) this.seen = near && sees();
     else if (!near && lockedRoomAt(player) === null) this.seen = false;
   }

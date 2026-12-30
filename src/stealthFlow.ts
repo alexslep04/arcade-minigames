@@ -18,6 +18,7 @@ import type {
   DisguiseId, GameState, GuardLoot, LoanSharkState, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
+import type { XZ } from './world/crowd';
 import type { InteractableId, MachineSlotInteractableId } from './world/interactables';
 import { isOuterDoorId } from './world/outerDoors';
 
@@ -313,21 +314,19 @@ export function pickEscortCabinet(
   return best?.slotId ?? null;
 }
 
-type Spot = { x: number; z: number };
-
 /**
  * The cabinet a caught player has to play: the nearest by the guards' `walkingDistance` from
  * `player`. A player caught on furniture or in a pocket no guard can walk to reaches none:
  * then the nearest from `guard`, where the escort sets out.
  */
 export function escortCabinetFor(
-  walkingDistance: (from: Spot, to: Spot) => number,
-  player: Spot,
-  guard: Spot | null,
-  anchors: readonly { slotId: MachineSlotInteractableId; position: Spot }[],
+  walkingDistance: (from: XZ, to: XZ) => number,
+  player: XZ,
+  guard: XZ | null,
+  anchors: readonly { slotId: MachineSlotInteractableId; position: XZ }[],
   blocked?: ReadonlySet<MachineSlotInteractableId>,
 ): MachineSlotInteractableId | null {
-  const nearest = (from: Spot) => pickEscortCabinet(anchors.map(({ slotId, position }) =>
+  const nearest = (from: XZ) => pickEscortCabinet(anchors.map(({ slotId, position }) =>
     ({ slotId, distance: walkingDistance(from, position) })), blocked);
   return nearest(player) ?? (guard && nearest(guard));
 }

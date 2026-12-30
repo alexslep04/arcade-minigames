@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, expect, it, describe } from 'vitest';
 import { DEFAULT_KEY_BINDINGS } from '../../src/ui/keybinds';
+import { BASEMENT_CEILING_Y } from '../../src/world/basementLayout';
 import { BODY_MAX_Y } from '../../src/world/crowd';
 import { AREA_SPECS, type AreaId } from '../../src/world/doorRegistry';
+import { FLOOR_Y, floorOf } from '../../src/world/floors';
 import { NORTH_ANNEX_HEIGHT } from '../../src/world/northAnnex';
 import type { PhysicsWorld } from '../../src/world/physics';
 import { ArcadeWorld } from '../../src/world/scene';
-import { STOCKROOM_BOXES } from '../../src/world/staffWingLayout';
+import { STOCKROOM_BOXES } from '../../src/world/storageLayout';
 import { buildArcade, realPhysics } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -14,7 +16,11 @@ import { createMock2dDocument } from './mock2d';
 const PLAYER_HEIGHT_M = 1.8;
 const DT = 1 / 60;
 const NORTH_ANNEXES: readonly AreaId[] = ['maintenance_room', 'employee_room', 'employee_restroom', 'staff_wing',
-  'prize_stockroom', 'manager_office', 'electrical_room'];
+  'manager_office'];
+/** Rooms with things to climb: more tries. */
+const CLIMBED: readonly AreaId[] = [...NORTH_ANNEXES, 'vault', 'electrical_room', 'storage_hall', 'prize_cage'];
+/** One place to anybody on foot: no door is between these (V7). */
+const BELOW: readonly AreaId[] = ['storage_hall', 'service_corridor'];
 
 /** The player's real movement against the arcade's real colliders, every door shut. */
 describe('nobody jumps out of the map (V4E)', () => {
@@ -54,16 +60,16 @@ describe('nobody jumps out of the map (V4E)', () => {
   const room = (id: AreaId) => AREA_SPECS.find((area) => area.id === id)!;
   const within = (id: AreaId, { x, z }: { x: number; z: number }) =>
     room(id).bounds.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ);
-  const onBoxes = { x: STOCKROOM_BOXES.x, y: STOCKROOM_BOXES.h, z: STOCKROOM_BOXES.z };
+  const onBoxes = { x: STOCKROOM_BOXES.x, y: STOCKROOM_BOXES.y + STOCKROOM_BOXES.h, z: STOCKROOM_BOXES.z };
 
-  it('not from the stockroom boxes over the shelves, W and Space held', () => {
-    for (const x of [-21.2, -21.05, -20.95]) {
+  it('not from the prize boxes over the shelves or out of the cage, W and Space held', () => {
+    for (const x of [-7, -6.85, -6.75]) {
       for (const yaw of [-0.3, -0.15, 0, 0.1]) {
         for (const run of [[], ['ShiftLeft']]) {
           put({ ...onBoxes, x });
           for (let i = 0; i < 240; i++) {
             const p = step(yaw, 'KeyW', 'Space', ...run);
-            expect(within('prize_stockroom', p) && p.y + PLAYER_HEIGHT_M <= NORTH_ANNEX_HEIGHT,
+            expect(within('prize_cage', p) && p.y + PLAYER_HEIGHT_M <= BASEMENT_CEILING_Y,
               `${x}, yaw ${yaw}, ${run}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}`).toBe(true);
           }
         }
@@ -75,15 +81,18 @@ describe('nobody jumps out of the map (V4E)', () => {
   const wayOut = (id: AreaId, runs: number): string | null => {
     let seed = 4242;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const [{ x, z }] = room(id).searchPoints;
-    const spots = [{ x, y: 0, z, tried: 0 }];
+    const [start] = room(id).searchPoints;
+    const ground = FLOOR_Y[floorOf(start)];
+    // With no door between two rooms, he is still inside in the other one.
+    const inside = AREA_SPECS.filter((area) => area.id === id || (BELOW.includes(id) && BELOW.includes(area.id)));
+    const spots = [{ x: start.x, y: ground, z: start.z, tried: 0 }];
     const known = new Set<string>();
     for (let run = 0; run < runs; run++) {
       let from = spots[0];
       let best = -1;
       for (let i = 0; i < 12; i++) {
         const spot = spots[Math.floor(random() * spots.length)];
-        const worth = random() * (spot.y + 0.3) / (1 + spot.tried);
+        const worth = random() * (spot.y - ground + 0.3) / (1 + spot.tried);
         if (worth > best) [from, best] = [spot, worth];
       }
       from.tried++;
@@ -93,7 +102,7 @@ describe('nobody jumps out of the map (V4E)', () => {
         const held = ['Space', ...(random() < 0.9 ? ['KeyW'] : []), ...(random() < 0.4 ? ['ShiftLeft'] : [])];
         for (let i = 10 + Math.floor(random() * 40); i > 0; i--) {
           const p = step(yaw, ...held);
-          if (!within(id, p)) return `run ${run}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}`;
+          if (!inside.some((area) => within(area.id, p))) return `run ${run}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}`;
           const key = `${Math.round(p.x / 0.4)},${Math.round(p.y / 0.15)},${Math.round(p.z / 0.4)}`;
           if (!player.grounded || known.has(key)) continue;
           known.add(key);
@@ -107,7 +116,7 @@ describe('nobody jumps out of the map (V4E)', () => {
 
   it.each(AREA_SPECS.map((area) => area.id))('not by jumping about at random: %s', (id) => {
     // Before the ceilings, every room with something to climb was left within 150 runs.
-    expect(wayOut(id, NORTH_ANNEXES.includes(id) || id === 'vault' ? 160 : 60)).toBeNull();
+    expect(wayOut(id, CLIMBED.includes(id) ? 160 : 60)).toBeNull();
   });
 
   it.each([
@@ -164,7 +173,7 @@ describe('nobody jumps out of the map (V4E)', () => {
   it('a head bumped on the ceiling comes straight down again', () => {
     for (const held of [['Space'], ['Space', 'KeyD']]) {
       put(onBoxes);
-      let top = 0;
+      let top = -Infinity;
       let stuck = 0;
       let down = false;
       let last = onBoxes.y;
@@ -175,8 +184,8 @@ describe('nobody jumps out of the map (V4E)', () => {
         down = y < top - 0.05;
         last = y;
       }
-      expect(top).toBeGreaterThan(NORTH_ANNEX_HEIGHT - PLAYER_HEIGHT_M - 0.12);
-      expect(top).toBeLessThanOrEqual(NORTH_ANNEX_HEIGHT - PLAYER_HEIGHT_M);
+      expect(top).toBeGreaterThan(BASEMENT_CEILING_Y - PLAYER_HEIGHT_M - 0.12);
+      expect(top).toBeLessThanOrEqual(BASEMENT_CEILING_Y - PLAYER_HEIGHT_M);
       expect(down).toBe(true);
       expect(stuck, `${held}`).toBeLessThanOrEqual(2);
     }

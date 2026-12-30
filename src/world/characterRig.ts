@@ -48,9 +48,9 @@ export function findRig(root: THREE.Object3D): CharacterRig {
   };
 }
 
-/** Poses the rig for `phase` at `speedMps`; places the root at (x, bob, z). */
+/** Poses the rig for `phase` at `speedMps`; places the root at (x, bob, z) over the ground at `y`. */
 export function applyWalkPose(rig: CharacterRig, phase: number, speedMps: number,
-  x: number, z: number): void {
+  x: number, z: number, y = 0): void {
   let leg = 0;
   let arm = 0;
   let bob = 0;
@@ -61,7 +61,7 @@ export function applyWalkPose(rig: CharacterRig, phase: number, speedMps: number
     arm = stride * amp.arm;
     bob = Math.abs(stride) * amp.bob;
   }
-  rig.root.position.set(x, bob, z);
+  rig.root.position.set(x, y + bob, z);
   // `0 - 0` keeps the neutral pose at +0 rather than -0.
   if (rig.leftLeg) rig.leftLeg.rotation.x = leg;
   if (rig.rightLeg) rig.rightLeg.rotation.x = 0 - leg;

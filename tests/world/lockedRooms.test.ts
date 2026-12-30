@@ -20,34 +20,39 @@ import {
   type KeycardDoorId,
 } from '../../src/world/lockedRooms';
 import { SECURITY_ROOM_BOUNDS } from '../../src/world/securityRoom';
-import { ELECTRICAL_ROOM_BOUNDS, MANAGER_OFFICE_BOUNDS, PRIZE_STOCKROOM_BOUNDS, STAFF_WING_CORRIDOR } from '../../src/world/staffWingLayout';
-import { VAULT_LOBBY_BOUNDS, VAULT_ROOM_BOUNDS } from '../../src/world/vaultLayout';
+import { ELECTRICAL_ROOM_BOUNDS } from '../../src/world/basementLayout';
+import { groundY, type FloorId, type XZ } from '../../src/world/floors';
+import { MANAGER_OFFICE_BOUNDS, STAFF_WING_CORRIDOR, WING_PASSAGE_BOUNDS } from '../../src/world/staffWingLayout';
+import { PRIZE_CAGE_BOUNDS } from '../../src/world/storageLayout';
+import { VAULT_HALLWAY, VAULT_ROOM_BOUNDS } from '../../src/world/vaultLayout';
 import { buildArcade } from './buildArcade';
 import { createMock2dDocument } from './mock2d';
 
-type Point = { x: number; z: number };
+type Point = XZ;
 
 const DOORS = Object.keys(KEYCARD_DOORS) as KeycardDoorId[];
 const FAR = { x: 0, z: 0 };
-const BOUNDS: Record<LockedRoomId, { minX: number; maxX: number; minZ: number; maxZ: number }> = {
+const BOUNDS: Record<LockedRoomId, { minX: number; maxX: number; minZ: number; maxZ: number; floor?: FloorId }> = {
   security_room: SECURITY_ROOM_BOUNDS,
   manager_office: MANAGER_OFFICE_BOUNDS,
   electrical_room: ELECTRICAL_ROOM_BOUNDS,
-  vault_lobby: VAULT_LOBBY_BOUNDS,
+  vault_lobby: VAULT_HALLWAY,
   vault: VAULT_ROOM_BOUNDS,
 };
 /** Outside each door, in its doorway's hold zone but clear of the leaf's sweep. */
 const WAIT: Record<KeycardDoorId, Point> = {
   security_door: { x: 12, z: -17.5 },
   office_door: { x: -22.9, z: -25.7 },
-  electrical_door: { x: -28.5, z: -25.7 },
+  electrical_door: { x: 2.46, z: 22.85, floor: -1 },
+  electrical_storage_door: { x: -0.75, z: 20.95, floor: -1 },
   vault_lobby_door: { x: 28.4, z: -2 },
 };
 /** Just inside each door, where its leaf swings. */
 const SWEPT: Record<KeycardDoorId, Point> = {
   security_door: { x: 13.9, z: -17.5 },
   office_door: { x: -22.9, z: -27.4 },
-  electrical_door: { x: -28.5, z: -27.4 },
+  electrical_door: { x: 2.46, z: 21.15, floor: -1 },
+  electrical_storage_door: { x: 0.95, z: 20.95, floor: -1 },
   vault_lobby_door: { x: 30.1, z: -2 },
 };
 
@@ -64,7 +69,7 @@ const spotsIn = (room: LockedRoomId): Point[] => {
     { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 },
     { x: b.minX + 0.3, z: b.minZ + 0.3 }, { x: b.maxX - 0.3, z: b.minZ + 0.3 },
     { x: b.minX + 0.3, z: b.maxZ - 0.3 }, { x: b.maxX - 0.3, z: b.maxZ - 0.3 },
-  ];
+  ].map((p) => ({ ...p, floor: b.floor }));
 };
 
 describe('the hallway camera and the rooms it watches (V5C)', () => {
@@ -89,7 +94,7 @@ describe('the hallway camera and the rooms it watches (V5C)', () => {
   const OFFICE = { x: -22.9, z: -26.8 };
 
   it('sounds when a keycard holder is seen going in', () => {
-    expect(HALL_WATCHED_ROOMS).toEqual(['manager_office', 'electrical_room']);
+    expect(HALL_WATCHED_ROOMS).toEqual(['manager_office']); // the electrical room is downstairs (V7)
     // The keycard is no part of the question.
     for (const room of HALL_WATCHED_ROOMS) expect(hallCameraTrespass({ ...entry, room }), room).toBe(true);
     // On the frame he is inside, by way of the doorway or straight past it; then no more.
@@ -97,7 +102,7 @@ describe('the hallway camera and the rooms it watches (V5C)', () => {
     expect(walk([HALL, OFFICE, OFFICE], () => true)).toEqual([1]);
   });
 
-  it('is silent with a job pass, in an escort, unseen, or for the stockroom', () => {
+  it('is silent with a job pass, in an escort, unseen, or for the passage to the Break Room', () => {
     for (const no of [{ hasPass: true }, { escorted: true }, { seenAtDoor: false }, { alarmActive: true },
       { room: null }, { room: 'security_room' as const }, { wasRoom: 'manager_office' as const }]) {
       expect(hallCameraTrespass({ ...entry, ...no }), JSON.stringify(no)).toBe(false);
@@ -154,8 +159,8 @@ describe('the hallway camera and the rooms it watches (V5C)', () => {
   it('the vault: seen in its lobby he is an intruder, and coming back out of it he goes in nowhere (V5D)', () => {
     const CASINO = { x: 27.6, z: -2 };
     const LOBBY = { x: 30.4, z: -2 };
-    const BETWEEN = { x: 31.9, z: -2 };
-    const VAULT = { x: 34, z: -2 };
+    const BETWEEN: Point = { x: 31.4, z: 6.5, floor: -1 };
+    const VAULT: Point = { x: 33.5, z: 6.5, floor: -1 };
     const walkIn = [CASINO, LOBBY, BETWEEN, VAULT, VAULT, BETWEEN, LOBBY, CASINO];
     const quiet = walkIn.map(() => null);
     const heist = (state: GameState, code: string | null): GameState =>
@@ -181,15 +186,15 @@ describe('the hallway camera and the rooms it watches (V5C)', () => {
       new HallCameraWatch().step(p, true, sees);
       return sees.mock.calls.length;
     };
-    for (const x of [-22.9, -28.5]) {
-      expect(looks({ x, z: -25 })).toBe(1);
-      expect(looks({ x: x + 1.9, z: -26.4 })).toBe(1);
-      expect(looks({ x: x + 2.1, z: -26.4 })).toBe(0);
-      expect(looks({ x, z: -24.5 })).toBe(0);
-      expect(looks({ x, z: -26.6 })).toBe(0);
-      expect(looks({ x, z: -27.5 })).toBe(0);
-    }
-    for (const p of [{ x: -19.5, z: -26.2 }, FAR]) expect(looks(p)).toBe(0);
+    const x = -22.9;
+    expect(looks({ x, z: -25 })).toBe(1);
+    expect(looks({ x: x + 1.9, z: -26.4 })).toBe(1);
+    expect(looks({ x: x + 2.1, z: -26.4 })).toBe(0);
+    expect(looks({ x, z: -24.5 })).toBe(0);
+    expect(looks({ x, z: -26.6 })).toBe(0);
+    expect(looks({ x, z: -27.5 })).toBe(0);
+    // Nor at the door of the stairs, which are no locked room.
+    for (const p of [{ x: -19.5, z: -26.2 }, { x: -29.86, z: -25 }, { x: -29.86, z: -26.4 }, FAR]) expect(looks(p)).toBe(0);
   });
 });
 
@@ -200,17 +205,17 @@ describe('keycard doors (V4E)', () => {
     Object.assign(JOB_PASSES, passes);
   });
 
-  it('are the four of the registry, each on its own locked room', () => {
+  it('are the five of the registry, each on its own locked room but the electrical room\'s two', () => {
     const registry = DOOR_SPECS.filter((door) => door.access === 'keycard').map((door) => [door.id, door.area]);
     expect(Object.entries(KEYCARD_DOORS).sort()).toEqual(registry.sort());
-    expect(Object.values(KEYCARD_DOORS).sort()).toEqual([...LOCKED_ROOMS].sort());
+    expect(Object.values(KEYCARD_DOORS).sort()).toEqual([...LOCKED_ROOMS, 'electrical_room'].sort());
     for (const { id, access } of DOOR_SPECS) expect(isKeycardDoorId(id), id).toBe(access === 'keycard');
   });
 
-  it('lockedRoomAt names the locked room, and nothing in the corridor, the stockroom or the lobby', () => {
+  it('lockedRoomAt names the locked room, and nothing in the corridor, its passage, the prize cage or the lobby', () => {
     for (const room of [...LOCKED_ROOMS, 'vault'] as const) for (const p of spotsIn(room)) expect(lockedRoomAt(p), room).toBe(room);
-    for (const b of [STAFF_WING_CORRIDOR, PRIZE_STOCKROOM_BOUNDS]) {
-      expect(lockedRoomAt({ x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 })).toBeNull();
+    for (const b of [STAFF_WING_CORRIDOR, WING_PASSAGE_BOUNDS, PRIZE_CAGE_BOUNDS]) {
+      expect(lockedRoomAt({ x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2, floor: b.floor })).toBeNull();
     }
     for (const p of [FAR, { x: 11.4, z: -17.5 }]) expect(lockedRoomAt(p)).toBeNull();
   });
@@ -227,8 +232,8 @@ describe('keycard doors (V4E)', () => {
       for (const door of DOORS) {
         for (const p of spotsIn(KEYCARD_DOORS[door])) {
           expect(keycardDoorUnlocked(s, P, door, p), `${name}, ${door} from ${p.x}, ${p.z}`).toBe(true);
-          // Only that one: he is no nearer to the others.
-          expect([...unlockedKeycardDoors(s, P, p)], name).toEqual([door]);
+          // Only that room's: he is no nearer to the others.
+          expect([...unlockedKeycardDoors(s, P, p)], name).toEqual(DOORS.filter((other) => KEYCARD_DOORS[other] === KEYCARD_DOORS[door]));
         }
       }
     }
@@ -239,14 +244,13 @@ describe('keycard doors (V4E)', () => {
     expect(lockedDoorAlarm({ ...out, wasRoom: null, room: 'manager_office' })).toBe(true);
   });
 
-  it('outside, a valid keycard opens all four; a pass opens only its room; neither shows the locked prompt', () => {
+  it('outside, a valid keycard opens all five; a pass opens only its room; neither shows the locked prompt', () => {
     const state = shift();
     const doorways = DOORS.map((id) => doorSpec(id)!.doorway);
-    // The vault lobby's bounds take in its doorway, so whoever stands in that one is inside. The others' don't.
-    const lobbyDoorway = doorSpec('vault_lobby_door')!.doorway;
-    expect(doorways.filter((p) => lockedRoomAt(p) !== null)).toEqual([lobbyDoorway]);
-    expect([...unlockedKeycardDoors(state, P, lobbyDoorway)]).toEqual(['vault_lobby_door']);
-    const outside = [...Object.values(WAIT), ...doorways.filter((p) => p !== lobbyDoorway), FAR];
+    // Nobody in a doorway before its shut leaf is inside. The vault side's bounds begin at the leaf of its stairs' door.
+    expect(doorways.filter((p) => lockedRoomAt(p) !== null)).toEqual([]);
+    expect([...unlockedKeycardDoors(state, P, { x: 29.31, z: -2 })]).toEqual(['vault_lobby_door']);
+    const outside = [...Object.values(WAIT), ...doorways, FAR];
     for (const p of outside) {
       expect([...unlockedKeycardDoors(state, P, p)]).toEqual([]);
       expect([...unlockedKeycardDoors(withKeys(state, [state.shift - 1, state.shift + 1]), P, p)]).toEqual([]);
@@ -262,7 +266,7 @@ describe('keycard doors (V4E)', () => {
     JOB_PASSES.repair = 'electrical_room';
     const job = { ...state.jobs.list[0], type: 'repair' as const, status: 'open' as const };
     const passed: GameState = { ...state, jobs: { ...state.jobs, list: [job] } };
-    expect([...unlockedKeycardDoors(passed, P, FAR)]).toEqual(['electrical_door']);
+    expect([...unlockedKeycardDoors(passed, P, FAR)]).toEqual(['electrical_door', 'electrical_storage_door']);
     expect([...unlockedKeycardDoors({ ...passed, jobs: { ...passed.jobs, list: [{ ...job, status: 'done' }] } }, P, FAR)])
       .toEqual([]);
   });
@@ -281,7 +285,7 @@ describe('keycard doors (V4E)', () => {
     const prompt = (id: KeycardDoorId, from: Point, state: GameState) => {
       const leaf = new THREE.Box3().setFromObject(arcade.doors.get(id).pivot.getObjectByName('door_leaf'));
       const camera = new THREE.PerspectiveCamera();
-      camera.position.set(from.x, 1.65, from.z);
+      camera.position.set(from.x, groundY(from) + 1.65, from.z);
       camera.lookAt(leaf.getCenter(new THREE.Vector3()));
       camera.updateMatrixWorld(true);
       return arcade.interactables.update(camera, state, P, {
@@ -299,7 +303,7 @@ describe('keycard doors (V4E)', () => {
         expect(keyed, id).toMatchObject({ id, actionable: true });
         expect(keyed!.prompt).toMatch(/^\[E\] Open /);
         // From inside, with nothing.
-        const inside = areaSpec(KEYCARD_DOORS[id]).searchPoints[0];
+        const inside = id === 'vault_lobby_door' ? { x: 30.6, z: -2 } : areaSpec(KEYCARD_DOORS[id]).searchPoints[0]; // behind that one are the stairs
         expect(prompt(id, id === 'security_door' ? { x: 14.4, z: -17.5 } : inside, state), id)
           .toMatchObject({ id, actionable: true });
       }

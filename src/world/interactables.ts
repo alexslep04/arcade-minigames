@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { XZ } from './crowd';
+import { floorsMeet, groundPath, groundY, placeOfEye, storeyAtY } from './floors';
 import { OUTER_DOOR_LABELS, isOuterDoorId, type OuterDoorId } from './outerDoors';
 import { cabinetPromptSuffix } from './recordDisplay';
 import type { PlayerSeat, PlayerSeatId, SeatState } from './playerSeats';
@@ -208,6 +210,8 @@ export interface InteractableContext {
   unlockedKeycardDoors?: ReadonlySet<KeycardDoorId>;
   /** V5D: the player is in the vault, whose door always opens from there. */
   inVaultRoom?: boolean;
+  /** V7: the player is on the fire stairs' side of the fire exit, where its bar is. */
+  behindFireExit?: boolean;
   /** V4E: without it the wing's props show nothing. */
   wing?: WingContext;
 }
@@ -319,7 +323,7 @@ export function toolSpotPrompt(tool: ToolId, carried: boolean, refusal: string |
     : `[E] Take ${TOOL_LABELS[tool]} — ${refusal ?? TOOL_PURPOSE[tool]}`;
 }
 
-/** Where a job's item is taken from: the maintenance room's fridge and soap shelf, and storage's two shelves. */
+/** Where a job's item is taken from: the storage hall's fridge and its shelves of soap, bottles and ticket rolls. */
 const JOB_SUPPLIES: Partial<Record<InteractableId, {
   job: ItemJobType; label: string; item: string; noneNeeded: string;
 }>> = {
@@ -360,7 +364,10 @@ export function isDoorInteractableId(
 /** A shut keycard door the player may not open: its prompt, and the toast when E is pressed. */
 export const KEYCARD_DOOR_LOCKED_PROMPT = 'Staff only — keycard required';
 
-/** The shut vault door seen from the lobby: its prompt, and the toast when E is pressed. */
+/** The fire exit seen from the hall, shut or open: its prompt, and the toast when E is pressed. */
+export const FIRE_EXIT_NO_HANDLE_PROMPT = 'Fire exit — no handle on this side';
+
+/** The shut vault door seen from the hallway: its prompt, and the toast when E is pressed. */
 export function vaultDoorLockedPrompt(state: GameState, playerId: string): string {
   return vaultKeypadRefusal(state, playerId) ?? 'Locked — use the keypad';
 }
@@ -625,6 +632,9 @@ function seatHit(seats: readonly PlayerSeat[], at: THREE.Vector3, context?: Inte
   return state === 'free' ? { id, prompt: '[E] Sit', actionable: true } : { id, prompt: 'Taken', actionable: false };
 }
 
+/** The middle of a body walking there. */
+const bodyMiddle = (p: XZ) => new THREE.Vector3(p.x, groundY(p) + .85, p.z);
+
 export class InteractableManager {
   private readonly raycaster = new THREE.Raycaster();
   private readonly objects = new Map<InteractableId, THREE.Object3D>();
@@ -633,6 +643,8 @@ export class InteractableManager {
     MachineId
   >();
   private readonly occluders = new Set<THREE.Object3D>();
+  /** Walls of wire: looked through, but neither walked nor reached through. */
+  private readonly fences = new Set<THREE.Object3D>();
   /** Seats that are no occluders. */
   private readonly looseSeats = new Set<THREE.Object3D>();
   private readonly staticBounds = new WeakMap<THREE.Object3D, THREE.Box3>();
@@ -718,28 +730,34 @@ export class InteractableManager {
     for (const object of this.occluders) {
       if (intersects(object)) return true;
     }
-    return false;
+    return walking && [...this.fences].some((fence) => intersects(fence));
   }
 
   hasLineOfSight(from: THREE.Vector3, to: THREE.Vector3): boolean {
     return !this.blocked(from, to, false);
   }
 
-  /** passDoor lets a planner treat doors it can open as passable. */
-  canWalk(from: { x: number; z: number }, to: { x: number; z: number },
-    passDoor?: (id: DoorInteractableId) => boolean): boolean {
-    return !this.blocked(new THREE.Vector3(from.x, .85, from.z),
-      new THREE.Vector3(to.x, .85, to.z), true, passDoor);
+  /** A hand could get there too: what is in sight may still be behind a fence. */
+  canReach(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    if (!this.hasLineOfSight(from, to)) return false;
+    const intersects = this.sweep(from, to, false);
+    return !intersects || ![...this.fences].some((fence) => intersects(fence));
+  }
+
+  /** passDoor lets a planner treat doors it can open as passable. Nobody walks through a floor. */
+  canWalk(from: XZ, to: XZ, passDoor?: (id: DoorInteractableId) => boolean): boolean {
+    const path = groundPath(from, to);
+    return path !== null && path.every((p, i) => i === 0 || !this.blocked(bodyMiddle(path[i - 1]), bodyMiddle(p), true, passDoor));
   }
 
   /** Door ids whose live (possibly swinging) leaf blocks a body walking from -> to. */
-  blockingDoors(from: { x: number; z: number }, to: { x: number; z: number }): DoorInteractableId[] {
-    const intersects = this.sweep(new THREE.Vector3(from.x, .85, from.z),
-      new THREE.Vector3(to.x, .85, to.z), true);
-    if (!intersects) return [];
+  blockingDoors(from: XZ, to: XZ): DoorInteractableId[] {
+    const path = groundPath(from, to) ?? [];
+    const legs = path.slice(1).flatMap((p, i) => this.sweep(bodyMiddle(path[i]), bodyMiddle(p), true) ?? []);
+    if (!legs.length) return [];
     const ids: DoorInteractableId[] = [];
     for (const [id, object] of this.doorObjects) {
-      if (intersects(object, true)) ids.push(id);
+      if (legs.some((intersects) => intersects(object, true))) ids.push(id);
     }
     return ids;
   }
@@ -790,6 +808,11 @@ export class InteractableManager {
     this.occluders.add(object);
   }
 
+  /** V7: a solid wall of wire. Sight and witnesses go through it, a body and whoever aims at something do not. */
+  registerFence(object: THREE.Object3D): void {
+    this.fences.add(object);
+  }
+
   /**
    * V6: furniture the player can sit on. A solid piece hides what is behind it, as it
    * did. Anything else, a stool or a chair, comes after whatever is behind it with a prompt.
@@ -818,19 +841,18 @@ export class InteractableManager {
       return null;
     }
 
-    const rayObjects: THREE.Object3D[] =
-      this.occluders.size + this.looseSeats.size > 0
-        ? [...targets, ...this.occluders, ...this.looseSeats]
-        : targets;
+    const rayObjects: THREE.Object3D[] = [...targets, ...this.occluders, ...this.fences, ...this.looseSeats];
 
     this.raycaster.setFromCamera(CENTER_NDC, camera);
     const hits = this.raycaster.intersectObjects(rayObjects, true);
 
     // Nearest first. A wall or solid occluder blocks everything behind it; a
     // target beyond its own reach is ignored, so one further on with a longer
-    // reach (the wall job board) can still win.
+    // reach (the wall job board) can still win. Whatever is on another floor is behind this one's.
     let seat: InteractableHit | null = null;
+    const player = placeOfEye(camera.position);
     for (const hit of hits) {
+      if (!floorsMeet(player, { x: hit.point.x, z: hit.point.z, floor: storeyAtY(hit.point.y) })) return seat;
       const id = findInteractableId(hit.object);
       if (!id) {
         const seats = findSeats(hit.object);
@@ -909,6 +931,9 @@ export class InteractableManager {
       }
       if (id === 'vault_door' && !isOpen && !context?.inVaultRoom) {
         return { id, prompt: vaultDoorLockedPrompt(state, playerId), actionable: false };
+      }
+      if (id === 'fire_exit_door' && !context?.behindFireExit) {
+        return { id, prompt: FIRE_EXIT_NO_HANDLE_PROMPT, actionable: false };
       }
       const doorLabel = isOuterDoorId(id) ? OUTER_DOOR_LABELS[id] : 'Stall Door';
       return {
@@ -994,7 +1019,7 @@ export class InteractableManager {
     if (isSoapDispenserId(id)) {
       return heldItem(state, playerId)?.kind === JOB_ITEM_KIND.refill_soap
         ? { id, prompt: '[E] Refill Soap (Job)', actionable: true }
-        : { id, prompt: 'Soap Dispenser — Empty (refills are in the maintenance room)', actionable: false };
+        : { id, prompt: 'Soap Dispenser — Empty (refills are in the basement storage)', actionable: false };
     }
 
     if (isToiletId(id)) {

@@ -5,7 +5,7 @@ import { LOCAL_PLAYER_ID as P, SABOTAGE_HOLD_SECONDS, WING_HOLD_RANGE_M } from '
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import type { Action, GameState, ToolId } from '../../src/sim/types';
 import type { XZ } from '../../src/world/crowd';
-import { ELECTRICAL_CAMERA_PANEL, ELECTRICAL_MAIN_PANEL } from '../../src/world/staffWingLayout';
+import { ELECTRICAL_CAMERA_PANEL, ELECTRICAL_MAIN_PANEL } from '../../src/world/basementLayout';
 
 const MAIN = 'electrical_main_panel';
 const WIRES = 'electrical_camera_panel';
@@ -125,14 +125,14 @@ describe('SabotageActions (V4F)', () => {
     const { stand } = ELECTRICAL_MAIN_PANEL;
     const breaks: Record<string, (t: ReturnType<typeof setup>) => void> = {
       'let go': (t) => t.run(MAIN, 1 / 60, { held: false }),
-      'walked off': (t) => t.run(MAIN, 1 / 60, { at: { x: stand.x, z: stand.z + WING_HOLD_RANGE_M + 0.01 } }),
+      'walked off': (t) => t.run(MAIN, 1 / 60, { at: { ...stand, z: stand.z + WING_HOLD_RANGE_M + 0.01 } }),
       cancelled: (t) => t.sabotage.cancel(),
       'clippers gone': (t) => { t.hold(null); t.run(MAIN, 1 / 60); t.hold('wireClippers'); },
     };
     for (const [name, stop] of Object.entries(breaks)) {
       const t = setup();
       t.sabotage.start(MAIN);
-      t.run(MAIN, 2.9, { at: { x: stand.x, z: stand.z + WING_HOLD_RANGE_M - 0.01 } });
+      t.run(MAIN, 2.9, { at: { ...stand, z: stand.z + WING_HOLD_RANGE_M - 0.01 } });
       stop(t);
       expect([t.sabotage.active, t.sabotage.progress], name).toEqual([null, 0]);
       t.run(MAIN, 5);
@@ -148,7 +148,7 @@ describe('SabotageActions (V4F)', () => {
   it('beside the panel is in reach however far from the stand; out of reach a press says "Step closer."', () => {
     for (const [id] of CUTS) {
       const { x, z, w, stand } = SABOTAGE_SPOTS[id];
-      const side = { x: x + w / 2 + WING_HOLD_RANGE_M - 0.01, z };
+      const side = { x: x + w / 2 + WING_HOLD_RANGE_M - 0.01, z, floor: stand.floor };
       expect(Math.hypot(side.x - stand.x, side.z - stand.z)).toBeGreaterThan(WING_HOLD_RANGE_M);
       const near = setup();
       near.sabotage.start(id);
@@ -157,7 +157,7 @@ describe('SabotageActions (V4F)', () => {
 
       const far = setup();
       far.sabotage.start(id);
-      far.run(id, 5, { at: { x: side.x + 0.02, z } });
+      far.run(id, 5, { at: { ...side, x: side.x + 0.02 } });
       expect([far.toasts, far.actions, far.sabotage.active], id).toEqual([['Step closer.'], [], null]);
       expect(far.sound.playWrong).toHaveBeenCalledTimes(1);
     }
