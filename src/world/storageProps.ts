@@ -80,6 +80,13 @@ export function buildStorage(
     root.add(goods);
   }
   addRackSigns(root);
+  // The bottles and the ticket rolls on one of them are fetched for jobs: an unseen plate before each to aim at.
+  for (const { id, x, z, w, d, h, y } of [BOTTLE_SHELF, TICKET_ROLL_SHELF]) {
+    const plate = unseenBox({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 }, y, y + h);
+    plate.name = id;
+    root.add(plate);
+    interactables.register(id as InteractableId, plate);
+  }
 
   // The walk-in fridge: its front with a steel door and a window, the cans and crates behind it.
   {

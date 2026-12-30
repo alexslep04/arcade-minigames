@@ -11,7 +11,7 @@ import {
   TRASH_BINS,
   type SpillArea,
 } from './jobSpots';
-import { CABINET_STATUS_LAYOUT } from './cabinetStatus';
+import { bobMarker, CABINET_STATUS_LAYOUT } from './cabinetStatus';
 import { STALL_LOCAL } from './stallLayout';
 import { keepLit } from './lighting';
 
@@ -240,6 +240,7 @@ export class JobProps {
       mark.rotation.y = rotY;
       mark.visible = false;
       mark.raycast = () => {};
+      bobMarker(mark, TICKET_ROLL_MARK.y, slot);
       this.scene.add(mark);
       return mark;
     });

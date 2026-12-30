@@ -427,6 +427,14 @@ describe('the mark on a cabinet that waits for a ticket roll (V7)', () => {
       expect((position.x - x) * Math.sin(rotY) + (position.z - z) * Math.cos(rotY)).toBeCloseTo(0.2);
       expect(Math.hypot(position.x - x, position.z - z)).toBeCloseTo(0.2);
     });
+    // It bobs like the repair wrench.
+    const heights = [0, 200, 400, 600].map((ms) => {
+      vi.spyOn(performance, 'now').mockReturnValueOnce(ms);
+      (marks[4].onBeforeRender as () => void)();
+      return marks[4].position.y;
+    });
+    expect(new Set(heights).size).toBe(4);
+    for (const y of heights) expect(Math.abs(y - 2.28)).toBeLessThanOrEqual(0.05 + 1e-9);
     // The crosshair goes through it to the cabinet.
     const hits: THREE.Intersection[] = [];
     marks[4].raycast(new THREE.Raycaster(marks[4].position.clone(), new THREE.Vector3(0, -1, 0)), hits);

@@ -98,8 +98,7 @@ export const SOAP_SHELF: WingSpot = {
 };
 /**
  * Where the bottle crates and the ticket rolls are: the South side of the row before the cage. Each
- * is the name of an unseen plate over its shelves, to aim at. Until a job needs them they are no
- * interactables, so nothing is offered there.
+ * is an unseen plate over its shelves, to aim at. It says nothing unless a job needs what is there.
  */
 const supplyFront = (id: string, x: number): WingSpot => ({
   id, x, z: 17.81, floor: -1, w: 2.3, d: 0.02, h: 1.9, y: GROUND_Y + 0.1, stand: { ...at(x, 18.45), yaw: Math.PI },

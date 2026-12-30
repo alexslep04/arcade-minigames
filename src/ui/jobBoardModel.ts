@@ -68,8 +68,6 @@ const spillArea = (i: number): string => {
 };
 
 const VENDING_AREA_LABELS = { west: 'West Wing', snack: 'snack lounge' } as const;
-/** Where the bottle crates and ticket rolls are. */
-export const STORAGE_PLACE = 'storage, in the basement';
 const RESTROOM_LABELS = { west: 'West restroom', south: 'South restroom' } as const;
 
 export function jobNames(state: GameState): JobNames {
@@ -110,9 +108,9 @@ function jobTask(job: ShiftJob, names: JobNames): string {
     case 'restore_power':
       return 'Restore Power: use the main power panel in the electrical room (pass included)';
     case 'restock_bar':
-      return `Restock the Bar: take a bottle crate from ${STORAGE_PLACE}, to the bartender`;
+      return 'Restock the Bar: bring a bottle crate from the basement storage to the bartender';
     case 'load_ticket_rolls':
-      return `Load Ticket Rolls: take a roll from ${STORAGE_PLACE}, to ${names.slot(job.target)}`;
+      return `Load Ticket Rolls: bring a roll from the basement storage to ${names.slot(job.target)}`;
   }
 }
 

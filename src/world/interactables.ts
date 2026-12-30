@@ -325,7 +325,9 @@ export function toolSpotPrompt(tool: ToolId, carried: boolean, refusal: string |
 
 /** Where a job's item is taken from: the storage hall's fridge and its shelves of soap, bottles and ticket rolls. */
 const JOB_SUPPLIES: Partial<Record<InteractableId, {
-  job: ItemJobType; label: string; item: string; noneNeeded: string;
+  job: ItemJobType; label: string; item: string;
+  /** Null: without the job it says nothing, as the goods on the shelves round it. */
+  noneNeeded: string | null;
 }>> = {
   maintenance_fridge: {
     job: 'restock_vending', label: 'Drinks Fridge', item: 'crate', noneNeeded: 'No machine needs restocking',
@@ -334,10 +336,10 @@ const JOB_SUPPLIES: Partial<Record<InteractableId, {
     job: 'refill_soap', label: 'Soap Shelf', item: 'refill', noneNeeded: 'No dispenser needs a refill',
   },
   bottle_shelf: {
-    job: 'restock_bar', label: 'Bottle Shelf', item: 'crate', noneNeeded: 'The bar needs no bottles',
+    job: 'restock_bar', label: 'Bottle Shelf', item: 'crate', noneNeeded: null,
   },
   ticket_roll_shelf: {
-    job: 'load_ticket_rolls', label: 'Ticket Roll Shelf', item: 'roll', noneNeeded: 'No cabinet needs a roll',
+    job: 'load_ticket_rolls', label: 'Ticket Roll Shelf', item: 'roll', noneNeeded: null,
   },
 };
 
@@ -993,7 +995,7 @@ export class InteractableManager {
         return { id, prompt: `${label} — You're carrying a ${item}`, actionable: false };
       }
       if (openJobTargets(state, job).length === 0) {
-        return { id, prompt: `${label} — ${noneNeeded}`, actionable: false };
+        return { id, prompt: noneNeeded === null ? '' : `${label} — ${noneNeeded}`, actionable: false };
       }
       const reason = handsFullReason(state, playerId);
       const prompt = `[E] Take ${JOB_ITEM_LABELS[kind]} (Job)`;

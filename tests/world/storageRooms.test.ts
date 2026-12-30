@@ -166,7 +166,7 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
     }
   });
 
-  it('what is on the shelves is only to look at, and what a later job fetches there has a clear front', () => {
+  it('what is on the shelves is only to look at without a job, and what the jobs fetch there has a clear front', () => {
     const state = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
     const { interactables } = arcade;
     const camera = new THREE.PerspectiveCamera();
@@ -186,7 +186,11 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
           const from = below(at.x + (long ? side * 0.8 : 0), at.z + (long ? 0 : side * 0.8));
           for (const y of [0.4, 1.1, 1.7]) {
             looks++;
-            expect(offered(from, new THREE.Vector3(at.x, FLOOR_Y[-1] + y, at.z)), `${at.x}, ${at.z}, ${y}`).toBeNull();
+            const hit = offered(from, new THREE.Vector3(at.x, FLOOR_Y[-1] + y, at.z));
+            const label = `${at.x}, ${at.z}, ${y}`;
+            // The bottles and the ticket rolls can be aimed at, but say as little as the rest.
+            if (hit?.id === BOTTLE_SHELF.id || hit?.id === TICKET_ROLL_SHELF.id) expect([hit.prompt, hit.actionable], label).toEqual(['', false]);
+            else expect(hit, label).toBeNull();
           }
         }
       }
@@ -195,7 +199,7 @@ describe('the storage hall, the cage and the passage on foot (V7)', () => {
     const ids = (interactables as unknown as { objects: Map<string, THREE.Object3D> }).objects;
     const graph = createGuardNavigationGraph();
     for (const shelf of [BOTTLE_SHELF, TICKET_ROLL_SHELF]) {
-      expect(ids.has(shelf.id), shelf.id).toBe(false);
+      expect(ids.has(shelf.id), shelf.id).toBe(true);
       expect(arcade.world.getStaticFloor(-1).blockedDisc(shelf.stand.x, shelf.stand.z, PLAYER_RADIUS_M), shelf.id).toBe(false);
       expect(planRoute(graph, STORAGE_MID, shelf.stand, (a, b) => interactables.canWalk(a, b)), shelf.id).not.toBeNull();
       // At the height of a standing player's hands, right before him.

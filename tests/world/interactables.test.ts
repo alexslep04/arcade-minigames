@@ -606,8 +606,8 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
     const DRINKS = ['[E] Order Drinks — The Token Tap', true];
     const plain = read('cabinet_4', shift([]));
 
-    expect(read('bottle_shelf', shift([]))).toEqual(['Bottle Shelf — The bar needs no bottles', false]);
-    expect(read('ticket_roll_shelf', shift([]))).toEqual(['Ticket Roll Shelf — No cabinet needs a roll', false]);
+    expect(read('bottle_shelf', shift([]))).toEqual(['', false]);
+    expect(read('ticket_roll_shelf', shift([]))).toEqual(['', false]);
     expect(read('bottle_shelf', shift(jobs))).toEqual(['[E] Take Bottle Crate (Job)', true]);
     expect(read('ticket_roll_shelf', shift(jobs, 'mop')))
       .toEqual(['[E] Take Ticket Roll (Job) — Put back the Mop first', false]);

@@ -56,7 +56,7 @@ describe('the pool with the two storage jobs', () => {
     }
   });
 
-  it('a seeded board is the plain draw from the larger pool, and nothing else moved', () => {
+  it('the types are drawn evenly from every type a board can still take', () => {
     for (let seed = 1; seed <= 2000; seed++) {
       const rng = seeded(seed * 7919);
       const types: JobType[] = [];
@@ -169,6 +169,35 @@ describe('carrying and handing in', () => {
     expect(done.jobs.list.map((j) => [j.status, j.progress])).toEqual([['open', 0], ['done', 0]]);
     expect(openJobTargets(done, 'load_ticket_rolls')).toEqual([7]);
     expect(canLoadTicketRoll(done, playerId, 7)).toBe(false);
+  });
+});
+
+describe('a board with a storage job', () => {
+  it('can always be finished, whatever broke down during the shift', () => {
+    let boards = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+      const rng = seeded(seed * 7919);
+      const start = createInitialState(rng);
+      if (!start.jobs.list.some((j) => STORAGE_JOBS.some((type) => type === j.type))) continue;
+      boards++;
+      let state = dispatch(start, { type: 'START_SHIFT', playerId });
+      for (let t = 0; t < 700; t += 20) {
+        state = dispatch(state, { type: 'TICK_TIMER', deltaSeconds: 20 }, rng);
+        for (const slot of openJobTargets(state, 'load_ticket_rolls')) expect(state.cabinets.broken[slot], `seed ${seed}`).toBe(false);
+      }
+      expect(state.cabinets.broken.some(Boolean)).toBe(true);
+      for (const { id, type } of state.jobs.list) {
+        const tool = jobTool(type);
+        if (tool) state = withTool(state, playerId, tool);
+        else if (type === 'collect_glasses') for (let i = 0; i < 3; i++) state = dispatch(state, { type: 'JOB_PICK_GLASS', playerId });
+        for (let i = 0; i < 2 && isItemJobType(type); i++) state = deliver(take(state, id), id);
+        state = dispatch(state, { type: 'JOB_COMPLETE', playerId, jobId: id });
+        if (tool) state = dispatch(state, { type: 'RETURN_TOOL', playerId, tool });
+        expect(state.jobs.list.find((j) => j.id === id)?.status, `seed ${seed}, ${type}`).toBe('done');
+      }
+      expect(state.jobs.bonusAwarded).toBe(true);
+    }
+    expect(boards).toBeGreaterThan(100);
   });
 });
 

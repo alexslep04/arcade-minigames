@@ -121,13 +121,17 @@ describe('cabinetPromptLines', () => {
   it('a cabinet that waits for a ticket roll says where one is, and clears its lines for the roll (V7)', () => {
     const state = shift([['load_ticket_rolls', 3]]);
     expect(cabinetPromptLines(state, P, 3)).toEqual([
-      NO_PANEL, { text: 'Load Ticket Roll (Job) — Get one from storage, in the basement', enabled: false }]);
+      NO_PANEL, { text: 'Load Ticket Roll (Job) — Get one from the basement storage', enabled: false }]);
     expect(cabinetPromptLines(state, P, 4)).toEqual([NO_PANEL]);
     // `E` loads the roll, so no line may offer it the panel.
     const carrying = dispatch(state, { type: 'JOB_TAKE_ITEM', playerId: P, jobId: 'job_0' });
     expect(cabinetPromptLines(carrying, P, 3)).toEqual([]);
     expect(cabinetPromptLines(carrying, P, 4)).toEqual([NO_PANEL]);
     expect(workTargetFor(carrying, 'cabinet_3')).toBeNull();
+    // A broken one takes no roll yet, but he need not fetch another.
+    const broken = carrying.cabinets.broken.map((b, slot) => b || slot === 3);
+    expect(cabinetPromptLines({ ...carrying, cabinets: { ...carrying.cabinets, broken } }, P, 3).map((l) => l.text))
+      .toEqual(['[E] Open Panel — Needs the Cabinet Key, Toolkit or Skimmer']);
   });
 
   it('is empty for an unknown player', () => {
