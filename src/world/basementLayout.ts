@@ -1,5 +1,6 @@
 import { FLOOR_Y, WEST_STAIRS, cutOut, floorOf, type FloorRect, type StairDoor, type XZ } from './floors';
 import { liftCar } from './goodsLift';
+import type { SignArrow, SignLabel } from './routeSign';
 import type { ElectricalPanelSpot } from './staffWingLayout';
 import { VAULT_CORNER, VAULT_HALLWAY, VAULT_SIDE_OPEN } from './vaultLayout';
 import { LIFT, PRIZE_CAGE_BOUNDS, PRIZE_CAGE_WIRE, STORAGE_DOORWAYS, STORAGE_LAMPS, STORAGE_MID, STORAGE_OPEN } from './storageLayout';
@@ -174,27 +175,34 @@ export const BASEMENT_LIGHTS: readonly BasementLight[] = [
   ...lamps('vault_passage', [[25.4, VAULT_CORNER.z], [19.4, VAULT_CORNER.z]]),
 ];
 
-/** A sign on a wall, or hanging where `hung`; it faces the way of `yaw`, atan2(dx, dz). */
-export interface BasementSign { text: string; x: number; z: number; yaw: number; hung?: true }
+/** A sign, which faces the way of `yaw`, atan2(dx, dz). One with a `back` hangs from the ceiling and can be read from there too; any other is on a wall. */
+export interface BasementSign { front: SignLabel; back?: SignLabel; x: number; z: number; yaw: number }
 const [NORTH, EAST, SOUTH, WEST] = [Math.PI, Math.PI / 2, 0, -Math.PI / 2];
 const OFF_WALL = 0.02;
+const to = (lines: SignLabel['lines']) => (arrow?: SignArrow): SignLabel => ({ lines, arrow });
+const southStaircase = to(['SOUTH STAIRCASE', 'TO THE LOUNGE']);
+const westStaircase = to(['WEST STAIRCASE', 'TO THE STAFF HALL']);
+const eastStaircase = to(['EAST STAIRCASE', 'TO THE FOOD COURT']);
+const fireExit = to(['FIRE EXIT']);
+const storage = to(['STORAGE']);
+/** Each arrow is as the one who reads that side sees it. The back of a sign before a staircase says what is ahead of whoever comes from there. */
 export const BASEMENT_SIGNS: readonly BasementSign[] = [
-  { text: 'STAIRS UP', x: 7.95, z: 24.9, yaw: NORTH, hung: true },
-  { text: 'STAIRS UP', x: 0.1, z: PASSAGE_Z, yaw: WEST, hung: true },
+  { front: southStaircase('↑'), back: storage('←'), x: 7.95, z: 24.9, yaw: NORTH },
+  { front: southStaircase('↑'), back: storage('→'), x: 0.1, z: PASSAGE_Z, yaw: WEST },
   // At each corner of the loop, straight ahead of whoever comes the shorter way round to the stairs or the longer.
-  { text: 'STAIRS →', x: 0 - OFF_WALL, z: NORTH_Z, yaw: WEST },
-  { text: '← STAIRS', x: 0 - OFF_WALL, z: SOUTH_Z, yaw: WEST },
-  { text: 'STAIRS UP', x: WEST_X, z: 2, yaw: SOUTH, hung: true },
-  { text: '← STAIRS', x: WEST_X, z: 28.7 - OFF_WALL, yaw: NORTH },
-  { text: 'STAIRS UP', x: -27.46, z: -26.5, yaw: SOUTH, hung: true },
-  { text: 'STORAGE', x: -3 + OFF_WALL, z: 18, yaw: EAST },
-  { text: 'STORAGE', x: -6, z: 25.7 + OFF_WALL, yaw: SOUTH },
-  // The vault's side: at the hallway's two ends, and at the passage's.
-  { text: 'STAIRS →', x: VAULT_CORNER.x, z: VAULT_HALLWAY.minZ + OFF_WALL, yaw: SOUTH },
-  { text: 'FIRE EXIT →', x: VAULT_CORNER.x, z: VAULT_HALLWAY.maxZ - OFF_WALL, yaw: NORTH },
-  { text: 'FIRE EXIT', x: 17.4, z: VAULT_CORNER.z, yaw: EAST, hung: true },
+  { front: southStaircase('→'), x: 0 - OFF_WALL, z: NORTH_Z, yaw: WEST },
+  { front: southStaircase('←'), x: 0 - OFF_WALL, z: SOUTH_Z, yaw: WEST },
+  { front: westStaircase('↑'), back: storage('↑'), x: WEST_X, z: 2, yaw: SOUTH },
+  { front: southStaircase('←'), x: WEST_X, z: 28.7 - OFF_WALL, yaw: NORTH },
+  { front: westStaircase('↑'), back: storage('↑'), x: -27.46, z: -26.5, yaw: SOUTH },
+  { front: storage(), x: -3 + OFF_WALL, z: 18, yaw: EAST },
+  { front: storage(), x: -6, z: 25.7 + OFF_WALL, yaw: SOUTH },
+  // The vault's side: at the hallway's two ends, and where the passage turns to the fire stairs.
+  { front: eastStaircase('→'), x: VAULT_CORNER.x, z: VAULT_HALLWAY.minZ + OFF_WALL, yaw: SOUTH },
+  { front: fireExit('→'), x: VAULT_CORNER.x, z: VAULT_HALLWAY.maxZ - OFF_WALL, yaw: NORTH },
+  { front: fireExit('←'), back: eastStaircase('↑'), x: 17.4, z: VAULT_CORNER.z, yaw: EAST },
   // By the hall's West way in, and the ways out of it.
-  { text: 'STORAGE', x: -25.6 - OFF_WALL, z: 14.3, yaw: WEST },
-  { text: 'STAIRS UP', x: -3.3 - OFF_WALL, z: 18.2, yaw: WEST },
-  { text: 'STAIRS UP', x: -25.3 + OFF_WALL, z: 14.1, yaw: EAST },
+  { front: storage(), x: -25.6 - OFF_WALL, z: 14.3, yaw: WEST },
+  { front: southStaircase('→'), x: -3.3 - OFF_WALL, z: 18.2, yaw: WEST },
+  { front: westStaircase('→'), x: -25.3 + OFF_WALL, z: 14.1, yaw: EAST },
 ];

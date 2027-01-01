@@ -17,14 +17,15 @@ import { floorGroup } from './floorView';
 import { FLOOR_Y, SLAB_BOTTOM_Y, STAIRS, cutOut, type FloorRect } from './floors';
 import type { InteractableManager } from './interactables';
 import { declareLights } from './lighting';
-import { createSignTexture } from './northAnnex';
 import type { PhysicsWorld } from './physics';
+import { ROUTE_SIGN, createRouteSignTexture, type SignLabel } from './routeSign';
 import { VAULT_DOOR, VAULT_DOORWAY_BOUNDS, VAULT_SIDE_OPEN } from './vaultLayout';
 import { STORAGE_DOORWAYS } from './storageLayout';
 
 const GROUND_Y = FLOOR_Y[-1];
 const LAMP = { color: 0xffbe7a, intensity: 8, distance: 10, below: 0.3, w: 0.9, d: 0.2, h: 0.06 } as const;
-const SIGN = { w: 1.2, h: 0.3, wallY: GROUND_Y + 2.1, hungY: BASEMENT_CEILING_Y - 0.3 } as const;
+/** One that hangs is close under the ceiling, over the head of somebody who jumps: two faces on a panel, each just off it. */
+const SIGN = { wallY: GROUND_Y + 2.1, hungY: BASEMENT_CEILING_Y - 0.01 - ROUTE_SIGN.h / 2, panelD: 0.04, offPanel: 0.01 } as const;
 const PIPE = { radius: 0.06, below: 0.14, offWall: [0.25, 0.45] } as const;
 /** All the ground there is upstairs, for the rays that would go down through it. */
 const MIDDLE_FLOOR: FloorRect = { minX: -39, maxX: 36.5, minZ: -34, maxZ: 30.5 };
@@ -88,14 +89,7 @@ export function buildBasement(
     color: LAMP.color, intensity: LAMP.intensity, distance: LAMP.distance, panel: { x, z: z + 0.3 },
   })));
 
-  for (const { text, x, z, yaw, hung } of BASEMENT_SIGNS) {
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(SIGN.w, SIGN.h),
-      new THREE.MeshBasicMaterial({ map: createSignTexture(text), side: hung ? THREE.DoubleSide : THREE.FrontSide }));
-    sign.name = 'basement_sign';
-    sign.position.set(x, hung ? SIGN.hungY : SIGN.wallY, z);
-    sign.rotation.y = yaw;
-    root.add(sign);
-  }
+  addSigns(root);
 
   for (const piece of cutOut(MIDDLE_FLOOR, STAIRS.flatMap(({ flights }) => flights))) {
     const slab = unseenBox(piece, SLAB_BOTTOM_Y, HIDING_TOP_Y);
@@ -103,6 +97,40 @@ export function buildBasement(
     root.add(slab);
     interactables.registerOccluder(slab);
   }
+}
+
+/** Every face is drawn from its own side alone: one plane with two sides would show its back mirrored. */
+function addSigns(root: THREE.Object3D): void {
+  const plane = new THREE.PlaneGeometry(ROUTE_SIGN.w, ROUTE_SIGN.h);
+  const materials = new Map<string, THREE.MeshBasicMaterial>();
+  const materialOf = (label: SignLabel) => {
+    const key = [label.arrow, ...label.lines].join('|');
+    let material = materials.get(key);
+    if (!material) materials.set(key, material = new THREE.MeshBasicMaterial({ map: createRouteSignTexture(label) }));
+    return material;
+  };
+  const panels = new BoxBatch();
+  for (const { front, back, x, z, yaw } of BASEMENT_SIGNS) {
+    const y = back ? SIGN.hungY : SIGN.wallY;
+    const face = (label: SignLabel, turned: number, out: number) => {
+      const sign = new THREE.Mesh(plane, materialOf(label));
+      sign.name = 'basement_sign';
+      sign.position.set(x + Math.sin(turned) * out, y, z + Math.cos(turned) * out);
+      sign.rotation.y = turned;
+      root.add(sign);
+    };
+    if (!back) {
+      face(front, yaw, 0);
+      continue;
+    }
+    const out = SIGN.panelD / 2 + SIGN.offPanel;
+    face(front, yaw, out);
+    face(back, yaw + Math.PI, out);
+    panels.addGeometry(new THREE.BoxGeometry(ROUTE_SIGN.w, ROUTE_SIGN.h, SIGN.panelD).rotateY(yaw).translate(x, y, z));
+  }
+  const built = panels.build(new THREE.MeshStandardMaterial({ color: 0x1d1a10, roughness: 0.8 }));
+  built.name = 'basement_sign_panels';
+  root.add(built);
 }
 
 /** A yellow line along both sides of the corridor's floor, but for its corners. */

@@ -27,12 +27,14 @@ import {
   STOCKROOM_DISGUISE_CRATE,
   STOCKROOM_SHELVES,
   STOCKROOM_TICKET_CRATE,
+  STORAGE_DOORWAYS,
   STORAGE_OPEN,
   STORAGE_RACKS,
 } from '../../src/world/storageLayout';
 import { AREA_SPECS, areaAt, areaSpec, doorSpec, isInStaffArea, isOffMiddleFloor, mayOpen } from '../../src/world/doorRegistry';
 import { floorGroup } from '../../src/world/floorView';
-import { EAST_STAIRS, SOUTH_STAIRS, STAIRS, distanceOnFloor, floorOf, groundY, inRect, stairAt, type XZ } from '../../src/world/floors';
+import { EAST_STAIRS, FIRE_STAIRS, SOUTH_STAIRS, STAIRS, WEST_STAIRS, distanceOnFloor, floorOf, groundY, inRect, stairAt, type XZ } from '../../src/world/floors';
+import { ROUTE_SIGN, type SignLabel } from '../../src/world/routeSign';
 import type { DoorInteractableId } from '../../src/world/interactables';
 import { planRoute } from '../../src/world/navPlan';
 import {
@@ -76,6 +78,24 @@ const LOOP: XZ[] = [[-1.5, 3.6], [-1.5, 27.2], [-27.1, 27.2], [-27.1, 3.6], [-1.
   const length = Math.hypot(next[0] - x, next[1] - z);
   return Array.from({ length: Math.floor(length) }, (_, k) => below(x + (next[0] - x) * k / length, z + (next[1] - z) * k / length));
 });
+
+/** Every side a sign can be read from, with the way it faces and its reader's right hand. */
+const SIGN_FACES = BASEMENT_SIGNS.flatMap(({ x, z, yaw, front, back }) => {
+  const face = (label: SignLabel, turned: number) => {
+    const normal = { x: Math.round(Math.sin(turned)), z: Math.round(Math.cos(turned)) };
+    // He looks the other way, (-x, -z), and his right is that way crossed with up.
+    return { label, x, z, normal, right: { x: normal.z, z: -normal.x }, hung: !!back, name: `${label.lines.join(' ')} at ${x}, ${z}, facing ${normal.x}, ${normal.z}` };
+  };
+  return back ? [face(front, yaw), face(back, yaw + Math.PI)] : [face(front, yaw)];
+});
+/** Where each name leads: the places to get to, each with the way on from there. */
+const LEADS_TO: Readonly<Record<string, readonly (readonly XZ[])[]>> = {
+  'SOUTH STAIRCASE TO THE LOUNGE': [[SOUTH_STAIRS.bottom, ...[...SOUTH_STAIRS.via].reverse()]],
+  'WEST STAIRCASE TO THE STAFF HALL': [[WEST_STAIRS.bottom, ...[...WEST_STAIRS.via].reverse()]],
+  'EAST STAIRCASE TO THE FOOD COURT': [[EAST_STAIRS.bottom, ...[...EAST_STAIRS.via].reverse()]],
+  'FIRE EXIT': [[FIRE_STAIRS.bottom, ...[...FIRE_STAIRS.via].reverse()]],
+  STORAGE: STORAGE_DOORWAYS.map((r) => [below((r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2)]),
+};
 
 describe('the basement (V7)', () => {
   let mock: ReturnType<typeof createMock2dDocument>;
@@ -220,15 +240,113 @@ describe('the basement (V7)', () => {
       expect(doors, `${a} - ${b}`).toEqual(a === 12 ? ['electrical_door'] : a === 14 ? ['electrical_storage_door'] : []);
       expect(arcade.interactables.canWalk(BASEMENT_NODES[a], BASEMENT_NODES[b], isGuardOpenableDoor), `${a} - ${b}`).toBe(true);
     }
-    // From each corner of the loop, and from the passage, a sign that says STAIRS is in view and faces him.
+    // From each corner of the loop, and from the passage, a sign that says STAIRCASE is in view and faces him.
     for (const p of [...CORRIDOR_SEARCH_POINTS, WEST_PASSAGE_SEARCH_POINT, below(4, 23.6)]) {
       const eye = new THREE.Vector3(p.x, -4 + 1.65, p.z);
-      const seen = BASEMENT_SIGNS.filter((s) => {
-        const [dx, dz] = [p.x - s.x, p.z - s.z];
-        return dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw) > 0.1 &&
-          arcade.interactables.hasLineOfSight(eye, new THREE.Vector3(s.x + Math.sin(s.yaw) * 0.05, -4 + 2.2, s.z + Math.cos(s.yaw) * 0.05));
-      });
-      expect(seen.some(({ text }) => text.includes('STAIRS')), `${p.x}, ${p.z}`).toBe(true);
+      const seen = SIGN_FACES.filter(({ x, z, normal }) => (p.x - x) * normal.x + (p.z - z) * normal.z > 0.1 &&
+        arcade.interactables.hasLineOfSight(eye, new THREE.Vector3(x + normal.x * 0.05, -4 + 2.2, z + normal.z * 0.05)));
+      expect(seen.some(({ label }) => label.lines[0].includes('STAIRCASE')), `${p.x}, ${p.z}`).toBe(true);
+    }
+  });
+
+  it('every arrow points the way one walks to what the sign names, whichever side it is read from', () => {
+    const { interactables } = arcade;
+    const graph = createGuardNavigationGraph();
+    const canWalk = (a: XZ, b: XZ) => interactables.canWalk(a, b, isGuardOpenableDoor);
+    const metres = (route: readonly XZ[]) => route.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - route[i].x, p.z - route[i].z), 0);
+    for (const { label, x, z, normal, right, hung, name } of SIGN_FACES) {
+      const ends = LEADS_TO[label.lines.join(' ')];
+      expect(ends, name).toBeDefined();
+      if (!label.arrow) {
+        // A plate beside the doorway it names, on the same wall.
+        expect(Math.min(...ends.map(([p]) => Math.hypot(p.x - x, p.z - z))), name).toBeLessThan(2.3);
+        continue;
+      }
+      let readers = 0;
+      for (const away of [0.8, 1.2, 1.7, 2.5, 4]) for (const aside of [-0.5, 0, 0.5]) {
+        const reader = below(x + normal.x * away + right.x * aside, z + normal.z * away + right.z * aside);
+        // Only where he can stand and come from the sign's own front.
+        if (!canWalk(below(x + normal.x * 0.5, z + normal.z * 0.5), reader)) continue;
+        const routes = ends.flatMap(([first, ...on]) => {
+          const way = planRoute(graph, reader, first, canWalk);
+          return way ? [[reader, ...way, ...on]] : [];
+        }).sort((a, b) => metres(a) - metres(b));
+        expect(routes.length, name).toBeGreaterThan(0);
+        // The first time the route leaves the sign's line by over a metre: to which hand, and how far past the sign.
+        let turn: { hand: number; past: number } | undefined;
+        for (let i = 1; i < routes[0].length && !turn; i++) {
+          const [a, b] = [routes[0][i - 1], routes[0][i]];
+          const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.05));
+          for (let k = 0; k <= steps && !turn; k++) {
+            const [dx, dz] = [a.x + (b.x - a.x) * k / steps - x, a.z + (b.z - a.z) * k / steps - z];
+            const hand = dx * right.x + dz * right.z;
+            if (Math.abs(hand) > 1) turn = { hand, past: -(dx * normal.x + dz * normal.z) };
+          }
+        }
+        const arrow = !turn || turn.past > 3 ? '\u2191' : turn.hand > 0 ? '\u2192' : '\u2190';
+        expect(label.arrow, `${name}, read from ${reader.x}, ${reader.z}`).toBe(arrow);
+        readers++;
+      }
+      expect(readers, name).toBeGreaterThan(2);
+      // Straight on is through a sign that hangs, never through a wall.
+      if (!hung) expect(label.arrow, name).not.toBe('\u2191');
+    }
+    // All three ways up are named, and the one that is only a way out is called nothing else.
+    expect(new Set(SIGN_FACES.map(({ label }) => label.lines.join(' ')))).toEqual(new Set(Object.keys(LEADS_TO)));
+  });
+
+  it('every sign reads the right way round from its own side alone, clear of its panel, the ceiling and heads', () => {
+    const meshes: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
+    floorGroup(arcade.scene, -1).traverse((o) => {
+      if (o.name === 'basement_sign') meshes.push(o as (typeof meshes)[number]);
+    });
+    for (const mesh of meshes) {
+      const at = mesh.getWorldPosition(new THREE.Vector3());
+      const normal = new THREE.Vector3(0, 0, 1).transformDirection(mesh.matrixWorld);
+      const along = new THREE.Vector3(1, 0, 0).transformDirection(mesh.matrixWorld);
+      // Each side it is drawn on: there the picture's left to right has to be the reader's too.
+      const sides = mesh.material.side === THREE.DoubleSide ? [1, -1] : [1];
+      for (const side of sides) {
+        const looking = normal.clone().multiplyScalar(-side);
+        const right = looking.cross(new THREE.Vector3(0, 1, 0));
+        expect(along.dot(right), `mirrored at ${at.x}, ${at.z}`).toBeCloseTo(1, 6);
+      }
+      const { width, height } = mesh.geometry.parameters;
+      const image = mesh.material.map!.image as { width: number; height: number };
+      expect(image.width / image.height).toBeCloseTo(width / height, 2);
+      expect([width, height]).toEqual([ROUTE_SIGN.w, ROUTE_SIGN.h]);
+    }
+    expect(meshes).toHaveLength(SIGN_FACES.length);
+
+    // Seen with the thing that hides them: a hanging sign's panel stands between its two faces.
+    const panels = floorGroup(arcade.scene, -1).getObjectByName('basement_sign_panels') as THREE.Mesh;
+    for (const { x, z, normal, right, hung, name } of SIGN_FACES) {
+      const out = new THREE.Vector3(normal.x, 0, normal.z);
+      const mine = meshes.filter((m) => Math.hypot(m.position.x - x, m.position.z - z) < 0.1);
+      expect(mine, name).toHaveLength(hung ? 2 : 1);
+      const face = mine.find((m) => new THREE.Vector3(0, 0, 1).transformDirection(m.matrixWorld).dot(out) > 0.99)!;
+      expect(face, name).toBeDefined();
+      const middle = face.position.clone();
+      const ray = new THREE.Raycaster(middle.clone().addScaledVector(out, 1), out.clone().negate(), 0, 2);
+      const hits = ray.intersectObjects([...mine, panels]);
+      expect(hits[0].object === face, name).toBe(true);
+      if (hung) {
+        // The other face, turned away, is not met at all.
+        expect(hits.every(({ object }) => object === face || object === panels), name).toBe(true);
+        expect(hits.find(({ object }) => object === panels)!.distance - hits[0].distance, name).toBeGreaterThan(0.005);
+        // A jump lifts him 5.8 m/s squared over twice 16: his head, at 1.8 m, goes under it.
+        const box = new THREE.Box3().setFromObject(face);
+        expect(box.min.y - -4, name).toBeGreaterThan(1.8 + 5.8 ** 2 / 32);
+        expect(box.max.y, name).toBeLessThan(BASEMENT_CEILING_Y);
+      }
+      // Whole in view for somebody before it.
+      const reader = below(x + normal.x * 1.5, z + normal.z * 1.5);
+      const eye = new THREE.Vector3(reader.x, groundY(reader) + 1.65, reader.z);
+      for (const side of [-1, 1]) for (const up of [-1, 1]) {
+        const corner = middle.clone().addScaledVector(new THREE.Vector3(right.x, 0, right.z), side * ROUTE_SIGN.w / 2)
+          .addScaledVector(out, 0.005).setY(middle.y + up * ROUTE_SIGN.h / 2);
+        expect(arcade.interactables.hasLineOfSight(eye, corner), `${name}, corner ${side}, ${up}`).toBe(true);
+      }
     }
   });
 
