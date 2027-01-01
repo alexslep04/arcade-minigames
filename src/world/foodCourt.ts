@@ -61,12 +61,12 @@ export function buildCasinoShell(scene: THREE.Scene, physics: Physics, interacta
   wall(29.17, 0, 0.34, 34);
   for (const side of [-1, 1]) {
     wall(23, side * 17.17, 12.68, 0.34);
-    wall(17, side * 15.35, 0.36, 3.3);
     for (const h of [1, 4.55]) box(upper, brass, 23, deck + h, side * 16.97, 11.6, 0.055, 0.04);
   }
   for (const h of [1, 4.55]) box(upper, brass, 28.97, deck + h, 0, 0.04, 0.055, 34);
-  // The West wall, from one stair's doorway to the other's.
-  const [north, south] = CASINO_STAIRS.map(({ shaft }) => shaft.turn);
+  // The West wall, from one stair's doorway to the other's, and beyond both to the corners.
+  const [north, south] = CASINO_STAIRS.map(({ shaft }) => shaft.door);
+  for (const [from, to] of [[minZ, north.minZ], [south.maxZ, maxZ]]) wall(minX, (from + to) / 2, 0.36, to - from);
   const middle = (north.maxZ + south.minZ) / 2;
   const length = south.minZ - north.maxZ;
   wall(minX, middle, 0.36, length);

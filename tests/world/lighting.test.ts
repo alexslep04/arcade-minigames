@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TvPortraitRenderer } from '../../src/world/arcadeTvs';
 import { AREA_SPECS } from '../../src/world/doorRegistry';
 import { floorGroup } from '../../src/world/floorView';
-import { STAIRS } from '../../src/world/floors';
+import { ALL_STAIRS, CASINO_CEILING_Y, CASINO_STAIRS } from '../../src/world/floors';
 import type { InteractableManager } from '../../src/world/interactables';
 import {
   EMERGENCY_LIGHT_COLOR,
@@ -222,9 +222,12 @@ describe('the lighting controller (V4F)', () => {
       expect(over.some(({ x, z }) => bounds.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
     }
     // As have the stairs', which belong to neither floor.
-    for (const { id, flights } of STAIRS) {
+    for (const { id, flights } of ALL_STAIRS) {
       expect(onStairs.some(({ x, z }) => flights.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)), id).toBe(true);
     }
+    // The casino's two stairs have one each, under their own roof, and no lamp that would take one of the pool's places.
+    const inShafts = onStairs.filter(({ x, z }) => CASINO_STAIRS.some(({ shaft: { block: r } }) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ) );
+    expect(inShafts.filter(({ y }) => y > 5).map(({ y }) => Number(y.toFixed(3)))).toEqual([CASINO_CEILING_Y - 0.04, CASINO_CEILING_Y - 0.04]);
     expect(panels.visible).toBe(false);
     inTheDark(() => expect(panels.visible).toBe(true));
     expect(panels.visible).toBe(false);

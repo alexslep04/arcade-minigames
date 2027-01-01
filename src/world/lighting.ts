@@ -118,6 +118,16 @@ function declaredStairLights(scene: THREE.Object3D): readonly StairLights[] {
   return (stairsGroup(scene).userData.lights as readonly StairLights[] | undefined) ?? [];
 }
 
+/** Hangs an emergency panel under a stair's ceiling, at this point of it, for a stair without a lamp. It takes no light of the pool. */
+export function declareStairPanel(scene: THREE.Object3D, under: Point): void {
+  const { userData } = stairsGroup(scene);
+  userData.panels = [...declaredStairPanels(scene), under];
+}
+
+function declaredStairPanels(scene: THREE.Object3D): readonly Point[] {
+  return (stairsGroup(scene).userData.panels as readonly Point[] | undefined) ?? [];
+}
+
 /**
  * Coming nearer to a stair, on either floor: from the first distance to the second the floor's
  * farthest lights fade out, as many as the stair has lamps, and from there to the third its lamps
@@ -378,14 +388,17 @@ export class LightingController {
       group.add(panels);
       return panels;
     };
-    const overLamps = declaredStairLights(scene).flatMap((each) => each.lights).map(({ x, y, z, panel }) =>
-      new THREE.Matrix4().setPosition(panel?.x ?? x, y + PANEL_ABOVE_LAMP_M, panel?.z ?? z));
+    const onStairs = [
+      ...declaredStairLights(scene).flatMap((each) => each.lights).map(({ x, y, z, panel }) =>
+        new THREE.Matrix4().setPosition(panel?.x ?? x, y + PANEL_ABOVE_LAMP_M, panel?.z ?? z)),
+      ...declaredStairPanels(scene).map(({ x, y, z }) => new THREE.Matrix4().setPosition(x, y - PANEL_BELOW_CEILING_M, z)),
+    ];
     this.panels = hang(floorGroup(scene, 0), places[0]);
     this.allPanels = [
       this.panels,
       ...(places[1].length ? [hang(floorGroup(scene, 1), places[1])] : []),
       ...(places[-1].length > 0 ? [hang(basement, places[-1])] : []),
-      ...(overLamps.length > 0 ? [hang(stairs, overLamps)] : []),
+      ...(onStairs.length > 0 ? [hang(stairs, onStairs)] : []),
     ];
   }
 

@@ -5,7 +5,7 @@ import { floorGroup, stairsGroup } from './floorView';
 import { CASINO_CEILING_Y, DOOR_FRAME_OUT_M, FLOOR_Y, SHAFT_WALL_M, cutOut, type CasinoShaft, type Flight, type FloorRect, type StairDoor, type StairSpec } from './floors';
 import { buildHingedDoor, type HingedDoor, type HingedDoorSpec } from './hingedDoor';
 import type { InteractableManager } from './interactables';
-import { declareStairLights, type LightSpec } from './lighting';
+import { declareStairLights, declareStairPanel, type LightSpec } from './lighting';
 import { FRAME_T, box, createSignTexture } from './northAnnex';
 import { isOuterDoorId } from './outerDoors';
 import type { PhysicsWorld } from './physics';
@@ -116,9 +116,10 @@ export function buildStairs(
  * A stair up to the casino, closed in to the roof: walls, roof and steps are in the stairs' group,
  * as either floor may be hidden while they are in view. The wall over the foot comes down so far,
  * and is so deep, that from the turn one sees the corridor below but not the rooms at its two ends.
+ * The fin and the doorway's far side hide the casino from every step: only on the turn does one look in.
  */
 function buildCasinoStair(
-  spec: StairSpec, { block, foot, turn }: CasinoShaft, root: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
+  spec: StairSpec, { block, foot, turn, fin, door }: CasinoShaft, root: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
 ): void {
   const flight = spec.flights[0];
   const side = Math.sign(spec.top.z);
@@ -136,7 +137,7 @@ function buildCasinoStair(
   stair.add(turn, deck - 0.2, deck);
   occlude(turn, deck - 0.5, deck - HIDDEN_BELOW_M);
   // A sill over the edge where the casino's slab and the wall below it begin.
-  trim.add({ ...turn, minX: turn.maxX - 0.2, maxX: turn.maxX + 0.2 }, deck - 0.01, deck + 0.012);
+  trim.add({ ...door, minX: door.minX - 0.2, maxX: door.maxX + 0.2 }, deck - 0.01, deck + 0.012);
 
   const solid = (batch: BoxBatch, r: FloorRect, from: number, to: number) => {
     batch.add(r, from, to);
@@ -159,6 +160,7 @@ function buildCasinoStair(
     { ...west, ...along(turn0, end) },
     { minX: flight.minX, maxX: turn.maxX, ...along(turn1 - half, end) },
     { minX: flight.maxX, maxX: turn.maxX, ...along(turn0 - half, turn0 + half) },
+    fin,
   ];
   for (const r of round) {
     solid(stair, r, deck - 0.5, CASINO_CEILING_Y);
@@ -166,8 +168,9 @@ function buildCasinoStair(
   }
   // Over the two doorways, and the roof.
   solid(stair, { ...foot, ...along(foot0, steps0) }, SHAFT_DOOR_M, CASINO_CEILING_Y);
-  solid(stair, { minX: turn.maxX - 0.17, maxX: turn.maxX + 0.17, minZ: turn.minZ, maxZ: turn.maxZ }, deck + SHAFT_DOOR_M, CASINO_CEILING_Y);
+  solid(stair, { ...door, minX: door.minX - 0.17, maxX: door.maxX + 0.17 }, deck + SHAFT_DOOR_M, CASINO_CEILING_Y);
   solid(plain, block, CASINO_CEILING_Y, CASINO_CEILING_Y + 0.2);
+  declareStairPanel(root, { ...middle(flight), y: CASINO_CEILING_Y });
   group.add(stair.build(new THREE.MeshStandardMaterial({ color: 0x661c36 })),
     trim.build(new THREE.MeshBasicMaterial({ color: 0xffbf60 })),
     plain.build(new THREE.MeshStandardMaterial({ color: 0x101329, roughness: 0.65 })));
