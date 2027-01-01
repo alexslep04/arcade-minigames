@@ -307,8 +307,8 @@ export const ALL_MACHINE_IDS: readonly MachineId[] = [
 ] as const;
 
 export const CABINETS_PER_MACHINE = 2;
-/** Kept at 0: every game has exactly two cabinets (V4C). */
-export const EXTRA_CABINET_SLOTS = 0;
+/** So many different games have a third cabinet (V9). */
+export const EXTRA_CABINET_SLOTS = 2;
 export const TOTAL_ARCADE_CABINET_SLOTS =
   ALL_MACHINE_IDS.length * CABINETS_PER_MACHINE + EXTRA_CABINET_SLOTS;
 

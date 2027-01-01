@@ -287,6 +287,7 @@ describe('seeded runs', () => {
   // V4B Task 2 re-recorded `jobs` and `broken` for the nine-type job pool (same draws).
   // V4C Task 5 re-recorded `slots` and `dailyChallenge` for 24 games (same draws); records follow the slots.
   // V7 Task 12 re-recorded `jobs.list` alone, for the twelve-type job pool (same draws).
+  // V9 Task 2 re-recorded `slots` and the two cabinet targets for 50 slots (same draws).
   it('leaves the existing seeded rolls unchanged', () => {
     const first = createInitialState(seeded(1234));
     expect(pinned(first)).toEqual({
@@ -297,7 +298,7 @@ describe('seeded runs', () => {
         bonusAwarded: false,
         previousRepairSlots: [],
       },
-      slots: 'dino_runner pong_blitz missile_command whack_a_mole space_shooter laser_dodge pinball_blitz neon_drift stack_attack neon_drift memory_matrix air_hockey brick_breaker pac_maze hoop_shot skee_roll crossy_lane snake target_gallery hoop_shot pac_maze target_gallery dino_runner reaction_rush stack_attack flappy_neon space_shooter snake rhythm_beat rhythm_beat pong_blitz skee_roll asteroids asteroids crossy_lane air_hockey flappy_neon reaction_rush whack_a_mole wire_runner pinball_blitz missile_command wire_runner centipede_zap memory_matrix brick_breaker laser_dodge centipede_zap',
+      slots: 'dino_runner pong_blitz missile_command whack_a_mole space_shooter laser_dodge pinball_blitz neon_drift stack_attack neon_drift memory_matrix air_hockey brick_breaker pac_maze hoop_shot skee_roll crossy_lane snake snake hoop_shot pac_maze target_gallery dino_runner reaction_rush stack_attack whack_a_mole space_shooter snake rhythm_beat rhythm_beat pong_blitz skee_roll asteroids asteroids crossy_lane air_hockey flappy_neon reaction_rush whack_a_mole wire_runner pinball_blitz missile_command wire_runner centipede_zap memory_matrix brick_breaker laser_dodge centipede_zap target_gallery flappy_neon',
       broken: [],
       nextBreakdownAtSeconds: 554.4286411022767,
       dailyChallenge: { machineId: 'asteroids', targetScore: 90, awarded: false },
@@ -309,11 +310,11 @@ describe('seeded runs', () => {
       ...untouched,
       records: createCabinetRecords(second.machineSlotAssignment),
       jobs: {
-        list: [job(0, 'unclog_toilet', 1), job(1, 'load_ticket_rolls', 41), job(2, 'load_ticket_rolls', 8), job(3, 'refill_soap', 1)],
+        list: [job(0, 'unclog_toilet', 1), job(1, 'load_ticket_rolls', 42), job(2, 'load_ticket_rolls', 9), job(3, 'refill_soap', 1)],
         bonusAwarded: false,
         previousRepairSlots: [],
       },
-      slots: 'wire_runner skee_roll brick_breaker reaction_rush whack_a_mole space_shooter rhythm_beat memory_matrix neon_drift centipede_zap centipede_zap brick_breaker neon_drift laser_dodge target_gallery stack_attack memory_matrix whack_a_mole snake pac_maze snake skee_roll missile_command dino_runner hoop_shot target_gallery crossy_lane missile_command pac_maze crossy_lane hoop_shot stack_attack pong_blitz air_hockey flappy_neon space_shooter reaction_rush pinball_blitz dino_runner flappy_neon pong_blitz asteroids air_hockey pinball_blitz wire_runner laser_dodge rhythm_beat asteroids',
+      slots: 'wire_runner skee_roll brick_breaker reaction_rush whack_a_mole space_shooter rhythm_beat memory_matrix neon_drift skee_roll centipede_zap brick_breaker neon_drift laser_dodge target_gallery stack_attack memory_matrix whack_a_mole snake pac_maze snake skee_roll missile_command dino_runner hoop_shot target_gallery crossy_lane missile_command pac_maze crossy_lane hoop_shot stack_attack pong_blitz air_hockey flappy_neon space_shooter reaction_rush pinball_blitz dino_runner flappy_neon pong_blitz asteroids air_hockey pinball_blitz wire_runner laser_dodge rhythm_beat asteroids centipede_zap crossy_lane',
       broken: [],
       nextBreakdownAtSeconds: 562.8836108185351,
       dailyChallenge: { machineId: 'space_shooter', targetScore: 90, awarded: false },

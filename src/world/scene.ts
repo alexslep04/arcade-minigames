@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   ALL_MACHINE_IDS,
+  EXTRA_CABINET_SLOTS,
   GLINT_RANGE_METERS,
   LOCAL_PLAYER_ID,
 } from '../sim/config';
@@ -187,7 +188,7 @@ export { STALL_ZS, TOKEN_TAP_BAR_LAYOUT };
 
 /**
  * Builds the symmetric, collision-free navigable waypoint graph covering the
- * 62m x 46m dense 48-cabinet mega-arcade: North Grand Lobby, Central Retro
+ * 62m x 46m dense 50-cabinet mega-arcade: North Grand Lobby, Central Retro
  * Arcade Hall, South Arcade Lounge, Reclaimed West Arcade Wing (with exterior
  * Restroom annex doorway at x = -31.0, z ∈ [-11.4, -9.6]), The Token Tap Bar,
  * and the East Corridor archway (x ∈ [13, 17], z ∈ [-3, 3]) as the sole
@@ -270,10 +271,17 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
  * doors (E links to S2 and S3) and one stall interior T_k per stall, linked
  * only to S_k. The casino annex starts with a node square before its door,
  * joined to both lounge aisles.
- * Coordinates clear the vanity, partitions and toilets.
+ * Coordinates clear the vanity, partitions and toilets. Then come the casino's aisles and stairs
+ * (67-82) and the way round the South Hall's East island (83-84).
  */
 export function createCustomerNavigationGraph(): WaypointNode[] {
-  return withCasinoRoutes(customerGroundRoutes());
+  const nodes = withCasinoRoutes(customerGroundRoutes());
+  const first = nodes.length;
+  for (const [i, { x, z, joins }] of EAST_ISLAND_NODES.entries()) {
+    nodes[joins].neighbors.push(first + i);
+    nodes.push({ x, z, neighbors: [joins, first + (1 - i)] });
+  }
+  return nodes;
 }
 
 function withCasinoRoutes(nodes: WaypointNode[]): WaypointNode[] {
@@ -714,6 +722,19 @@ export const MANAGER_BOOTH_BOUNDS = {
 
 /** The divider behind the South Hall's North-facing West row; slots 46-47 back onto its South side. */
 export const SOUTH_HALL_SPINE = { x: -5.5, z: 15.08, w: 5.2, d: 0.14 } as const;
+/** The same behind the East row, with slots 48-49. */
+export const SOUTH_HALL_EAST_SPINE = { ...SOUTH_HALL_SPINE, x: 4.5 } as const;
+
+/**
+ * Where customers go round the South side of the East island: before slots 48-49, and past the
+ * island's East end to the hall. In the customers' graph alone: another guard node would change
+ * where the guards start and patrol. So far South that nobody before the North-facing row has one
+ * for his nearest node, behind the divider.
+ */
+const EAST_ISLAND_NODES: readonly (XZ & { joins: number })[] = [
+  { x: 4.5, z: 19, joins: 15 },
+  { x: 9.5, z: 19, joins: 13 },
+];
 
 /** The Prize Counter kiosk in the lobby's West corner, back to the divider, facing the lobby. */
 export const PRIZE_COUNTER_PLACEMENT = { x: -13.6, z: -13.8, rotY: Math.PI } as const;
@@ -2863,8 +2884,8 @@ export class ArcadeWorld {
     scene.add(quotaBoard.mesh);
 
     // ========================================================================
-    // 2. Dense 48-Cabinet Arcade Floor (Central Hall + Reclaimed West Wing)
-    //    48 Playable Cabinet Slots (cabinet_0..47), two of each game + 4 Decorative Out-of-Order
+    // 2. Dense 50-Cabinet Arcade Floor (Central Hall + Reclaimed West Wing)
+    //    50 Playable Cabinet Slots (cabinet_0..49), two of each game and a third of two + 4 Decorative Out-of-Order
     // ========================================================================
     const slotTransforms: MachineSlotTransform[] = [
       // Island 1 (Central Hall NW, spine x = -8.0, z ∈ [-9.6, -2.4]): 8 slots
@@ -2924,9 +2945,12 @@ export class ArcadeWorld {
       // Behind the West row across its spine, facing South into the snack lounge
       { x: -6.4, z: 15.66, rotY: 0 },
       { x: -4.6, z: 15.66, rotY: 0 },
+      // And behind the East row
+      { x: 3.6, z: 15.66, rotY: 0 },
+      { x: 5.4, z: 15.66, rotY: 0 },
     ];
 
-    const defaultMachines: MachineId[] = [...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS];
+    const defaultMachines: MachineId[] = [...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS.slice(0, EXTRA_CABINET_SLOTS)];
 
     const machineSlots: MachineSlotTransform[] = slotTransforms.map(
       ({ x, z, rotY }) => ({ x, z, rotY }),
@@ -2963,7 +2987,7 @@ export class ArcadeWorld {
       cabinetAnchors.push(createCabinetAnchor(slotId, machineId, slot));
     }
 
-    // Glowing divider spines inside the 6 back-to-back arcade islands and the South Hall row
+    // Glowing divider spines inside the 6 back-to-back arcade islands and the South Hall rows
     const spineMat = new THREE.MeshStandardMaterial({
       color: 0x16192c,
       roughness: 0.6,
@@ -3004,8 +3028,8 @@ export class ArcadeWorld {
     // Reclaimed West Wing Islands 5-6
     addIslandSpine(-23.0, -16.0, 0.14, 5.2, spineNeonCyan);
     addIslandSpine(-23.0, -5.2, 0.14, 5.2, spineNeonPink);
-    // South Hall West row
-    addIslandSpine(SOUTH_HALL_SPINE.x, SOUTH_HALL_SPINE.z, SOUTH_HALL_SPINE.w, SOUTH_HALL_SPINE.d, spineNeonPink);
+    // South Hall rows
+    for (const { x, z, w, d } of [SOUTH_HALL_SPINE, SOUTH_HALL_EAST_SPINE]) addIslandSpine(x, z, w, d, spineNeonPink);
 
     // 4 decorative Out-of-Order filler cabinets (out_of_order_0..3) on South faces of Islands 3 & 4
     const oooPlacements: Array<{ x: number; z: number; rotY: number }> = [
@@ -3803,7 +3827,7 @@ export class ArcadeWorld {
   }
 
   /**
-   * Replaces the 48 playable arcade cabinets (`cabinet_0..47`) to match `assignment`,
+   * Replaces the 50 playable arcade cabinets (`cabinet_0..49`) to match `assignment`,
    * cleanly disposing old cabinet GPU resources, live screen bindings, and attract
    * updaters while keeping the fixed Rapier slot colliders untouched.
    * Returns `true` when the assignment was applied, or `false` if skipped

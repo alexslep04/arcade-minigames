@@ -97,7 +97,7 @@ describe('workers in the arcade (V4D)', () => {
 
   it('worker sites follow the plan', async () => {
     const { sites, populated } = await workerArcade();
-    expect(sites.cabinets).toHaveLength(48);
+    expect(sites.cabinets).toHaveLength(50);
     populated.cabinetAnchors.forEach(({ slotId, position, facingYaw }) => {
       const slot = Number(slotId.slice('cabinet_'.length));
       expect(sites.cabinets[slot], slotId).toEqual({ x: position.x, z: position.z, yaw: facingYaw });
@@ -137,7 +137,7 @@ describe('workers in the arcade (V4D)', () => {
       ['disposal', sites.disposal, true],
       ...sites.restSeats.map((s, i): [string, XZ, boolean] => [`rest ${i}`, s.approach, true]),
     ];
-    expect(all).toHaveLength(48 + 6 + 6 + 9 + 2 + 3);
+    expect(all).toHaveLength(50 + 6 + 6 + 9 + 2 + 3);
     const node50 = createGuardNavigationGraph()[50];
     for (const open of [false, true]) {
       setDoors(open);

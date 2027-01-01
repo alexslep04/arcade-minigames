@@ -482,9 +482,12 @@ describe('prompts in the dark (V4F)', () => {
     ({ ...state, tickets: 0, players: { ...state.players, [P]: { ...state.players[P], cashCents: 0 } } });
 
   it('every cabinet reads as a broken one, whoever was on it', () => {
-    const suffix = aim('cabinet_2', shift([]))!.prompt.slice('OUT OF ORDER'.length);
     for (const id of ['cabinet_2', 'cabinet_3'] as const) {
-      const prompt = `OUT OF ORDER${suffix}`;
+      // Each keeps its own record on show: the two may stand for different games.
+      const { machineSlotAssignment, cabinetRecords } = shift([]);
+      const slot = Number(id.slice('cabinet_'.length));
+      expect(machineSlotAssignment[slot]).toBeDefined();
+      const prompt = `OUT OF ORDER · Today's Best ${cabinetRecords[slot]}`;
       expect(aim(id, inTheDark(broke(shift([]))))).toEqual({ id, prompt, actionable: false });
       expect(aim(id, inTheDark(broke(shift([], 'toolkit')))), id).toEqual({ id, prompt, actionable: true });
       expect(aim(id, inTheDark(shift([])), { occupiedMachines: new Set([id]) })!.prompt).toBe(prompt);

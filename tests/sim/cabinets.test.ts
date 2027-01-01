@@ -8,6 +8,7 @@ import {
   HOPPER_PULL_CAP_RATE,
   HOPPER_START_TICKETS,
   LOCAL_PLAYER_ID,
+  MACHINE_SCORE_PROFILES,
   MAX_BROKEN_CABINETS,
   SHIFT_DURATION_SECONDS,
   TOTAL_ARCADE_CABINET_SLOTS,
@@ -19,6 +20,7 @@ import {
   randomBreakdowns,
   stepBreakdowns,
 } from '../../src/sim/cabinets';
+import { generateShiftJobs } from '../../src/sim/jobs';
 import { REQUIRED_TOOL } from '../../src/sim/equipment';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { generateScavenge } from '../../src/sim/scavenge';
@@ -135,7 +137,7 @@ describe('V3B cabinet constants', () => {
 });
 
 describe('cabinet economy setup', () => {
-  it('stocks all 48 cabinets and hands the player no staff items', () => {
+  it('stocks all 50 cabinets and hands the player no staff items', () => {
     const state = createInitialState(() => 0.5);
     expect(state.cabinets.coinBoxCents).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(200));
     expect(state.cabinets.hopperTickets).toEqual(Array(TOTAL_ARCADE_CABINET_SLOTS).fill(120));
@@ -419,6 +421,58 @@ describe('breakdowns', () => {
   it('does not tick outside a shift', () => {
     const idle = shift({ phase: 'pre_shift' });
     expect(dispatch(idle, { type: 'TICK_TIMER', deltaSeconds: 500 }, () => 0)).toBe(idle);
+  });
+});
+
+describe('the two cabinets added behind the South Hall East row (V9)', () => {
+  const NEW_SLOTS = [48, 49];
+
+  it.each(NEW_SLOTS)('slot %i takes plays, coins, tampering and a record, and the next shift resets it', (slot) => {
+    const fresh = shift();
+    const { houseRecord } = MACHINE_SCORE_PROFILES[fresh.machineSlotAssignment[slot]];
+    const played = play(fresh, slot, houseRecord + 7);
+    expect(played.cabinetRecords).toEqual(withSlot(fresh.cabinetRecords, slot, houseRecord + 7));
+    const session = dispatch(played, { type: 'NPC_MACHINE_SESSION', slotIndex: slot }, () => 0);
+    expect(session.cabinets.coinBoxCents[slot]).toBe(COIN_BOX_START_CENTS + COIN_BOX_NPC_SESSION_CENTS);
+    const skimmed = tamper(session, slot, 'skim');
+    expect(skimmed.cabinets.coinBoxCents).toEqual(withSlot(fresh.cabinets.coinBoxCents, slot, 0));
+    const pulled = tamper(skimmed, slot, 'pull');
+    expect(pulled.cabinets.hopperPulledTickets[slot]).toBe(48);
+    const boosted = tamper(withCards(pulled, 2), slot, 'boost');
+    expect(boosted.cabinets.boostRunsLeft[slot]).toBe(BOOST_RUNS);
+    expect(tamper(boosted, slot, 'wipe').cabinetRecords).toEqual(fresh.cabinetRecords);
+
+    const next = dispatch({ ...boosted, phase: 'report' }, { type: 'NEXT_SHIFT' }, () => 0.5);
+    expect(next.cabinets).toEqual(createCabinetEconomy(TOTAL_ARCADE_CABINET_SLOTS, () => 0.5));
+    expect(next.cabinetRecords[slot]).toBe(MACHINE_SCORE_PROFILES[next.machineSlotAssignment[slot]].houseRecord);
+  });
+
+  it.each(NEW_SLOTS)('slot %i breaks down, and a worker or the player on a job mends it', (slot) => {
+    const clear = shift({ jobs: { ...shift().jobs, list: [] } });
+    const state = { ...clear, cabinets: createCabinetEconomy(TOTAL_ARCADE_CABINET_SLOTS, () => 0) };
+    const others = new Set(Array.from({ length: TOTAL_ARCADE_CABINET_SLOTS }, (_, i) => i).filter((i) => i !== slot));
+    const broken = { ...state, cabinets: stepBreakdowns(state, SHIFT_DURATION_SECONDS - 120, others, () => 0) };
+    expect(broken.cabinets.broken.indexOf(true)).toBe(slot);
+    expect(dispatch(broken, { type: 'WORKER_REPAIR_CABINET', slotIndex: slot }).cabinets.broken[slot]).toBe(false);
+    const list: ShiftJob[] = [{ id: 'job_0', type: 'repair', target: slot, status: 'open', progress: 0 }];
+    const job = withPlayer({ ...broken, jobs: { ...broken.jobs, list } }, { staff: { ...me(broken).staff, heldTool: 'toolkit' } });
+    const done = dispatch(job, { type: 'JOB_COMPLETE', playerId, jobId: 'job_0' });
+    expect(done.cabinets.broken[slot]).toBe(false);
+  });
+
+  it('breakdowns and job boards pick among all 50, by as many draws as before', () => {
+    const state = { ...shift(), jobs: { ...shift().jobs, list: [] } };
+    const at = state.cabinets.nextBreakdownAtSeconds;
+    let draws = 0;
+    const last = stepBreakdowns(state, at, NONE, () => (++draws, 0.999999));
+    expect([last.broken.indexOf(true), draws]).toEqual([49, 2]);
+    const targets = new Set<number>();
+    let seed = 5;
+    const rng = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let i = 0; i < 3000; i++) {
+      for (const j of generateShiftJobs(rng, TOTAL_ARCADE_CABINET_SLOTS, [])) if (j.type === 'repair') targets.add(j.target);
+    }
+    expect([...targets].sort((a, b) => a - b)).toEqual(Array.from({ length: 50 }, (_, i) => i));
   });
 });
 

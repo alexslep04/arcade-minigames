@@ -246,12 +246,12 @@ describe('furniture is no safe place from guards (V4E)', () => {
   it.each([['on patrol', false], ['called to an alarm', true]])('a guard where no node is in reach finds the way out, %s', (_, alarm) => {
     const { guard, guards, interactables, nodes, step } = arcade;
     const stuck: string[] = [];
-    for (const [x, z] of [[22.7, 16.3], [22.1, -7.95], [7.2, 4.95], [4.5, -6], [3.4, 15.15], [4.58, -5.9],
+    for (const [x, z] of [[22.7, 16.3], [22.1, -7.95], [7.2, 4.95], [4.5, -6], [3.6, 14.7], [4.5, 15.5], [4.58, -5.9],
       [-17.05, 20.6], [17.75, -5.3], [-30.6, -5.4], [28.5, 15.3], [28.2, 15.6]]) {
       guards.clearPursuit();
       Object.assign(guard, { x, z, floor: x >= 17 ? 1 : 0 });
-      // The South stair door is in sight of one aisle and two table gaps see the casino stairs. The West vending machines moved.
-      expect(nodes.some((node) => interactables.canWalk(guard, node)), `${x}, ${z}`).toBe((x === 3.4 && z === 15.15) || x === 22.7 || x === 22.1 || x === -30.6);
+      // Two table gaps see the casino stairs. The West vending machines moved.
+      expect(nodes.some((node) => interactables.canWalk(guard, node)), `${x}, ${z}`).toBe(x === 22.7 || x === 22.1 || x === -30.6);
       if (alarm) guards.raiseAlarm({ x: -1, z: 0 });
       let out = false;
       for (let i = 0; i < 12 / DT && !out; i++) {

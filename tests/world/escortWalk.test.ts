@@ -470,7 +470,7 @@ describe('a shakedown after a catch where no guard can walk (V4E)', () => {
       const by = { x: guard.x, z: guard.z };
       while (held) {
         const { seconds } = held;
-        expect(selectCabinetStatus(state).blockedSlots.size).toBe(48);
+        expect(selectCabinetStatus(state).blockedSlots.size).toBe(50);
         frame({ x: 0, z: 0 }, 'Space', 'ShiftLeft');
         if (!held) break;
         expect(seconds).toBeLessThan(63); // the hurried walk down to the panel (V7), and 30 s there

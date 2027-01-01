@@ -18,9 +18,19 @@ describe('cabinet records', () => {
     const assignment = createShuffledMachineSlotAssignment(seeded(3));
     const records = createCabinetRecords(assignment);
     expect(records).toEqual(assignment.map((id) => MACHINE_SCORE_PROFILES[id].houseRecord));
+    expect(records).toHaveLength(50);
     expect(records[assignment.indexOf('snake')]).toBe(60);
     expect(records[assignment.indexOf('skee_roll')]).toBe(400);
     expect(records[assignment.indexOf('neon_drift')]).toBe(330);
+  });
+
+  it('a score on one of three copies of a game leaves the records of the other two', () => {
+    const assignment = createShuffledMachineSlotAssignment(seeded(3));
+    const trebled = assignment.find((id) => assignment.filter((other) => other === id).length === 3)!;
+    const copies = assignment.flatMap((id, slot) => (id === trebled ? [slot] : []));
+    const { houseRecord } = MACHINE_SCORE_PROFILES[trebled];
+    const records = applyRecordScore(createCabinetRecords(assignment), copies[1], houseRecord + 5);
+    expect(copies.map((slot) => records[slot])).toEqual([houseRecord, houseRecord + 5, houseRecord]);
   });
 
   it('rolls NPC session scores between 24 and 95', () => {

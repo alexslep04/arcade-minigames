@@ -201,7 +201,7 @@ describe('createCabinetStatusSelector', () => {
     expect(select(cut)).toBe(dark);
     expect(dark.clawsOut).toBe(true);
     expect(dark.cabinets.outOfOrder).toEqual(state.cabinets.broken.map(() => true));
-    expect(dark.blockedSlots.size).toBe(48);
+    expect(dark.blockedSlots.size).toBe(50);
     // The jobs go on: their wrenches and the jam are as they were.
     expect(dark.cabinets.jobTargets).toEqual(new Set([3]));
     expect(dark.jammedClaws).toEqual(lit.jammedClaws);

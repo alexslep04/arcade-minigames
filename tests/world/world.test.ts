@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ALL_MACHINE_IDS,
   LOCAL_PLAYER_ID,
+  EXTRA_CABINET_SLOTS,
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
@@ -746,7 +747,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
     expect(busy?.prompt).toMatch(/Machine in Use · Today's Best 74 · ★ Challenge 90$/);
   });
 
-  it('ArcadeWorld.applyMachineSlotAssignment registers cabinet_0..47 via registerMachineSlot, disposes old GPU resources, isolates duplicate slots, and updates liveScreenTargets & cabinetAnchors', async () => {
+  it('ArcadeWorld.applyMachineSlotAssignment registers cabinet_0..49 via registerMachineSlot, disposes old GPU resources, isolates duplicate slots, and updates liveScreenTargets & cabinetAnchors', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -760,7 +761,7 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       liveScreenTargets.set('slots_0', slotProp);
 
       const initial: MachineId[] = [
-        ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS,
+        ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS.slice(0, EXTRA_CABINET_SLOTS),
       ];
       expect(initial).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
 
@@ -909,13 +910,13 @@ describe('Randomized daily cabinet assignments (Task 5)', () => {
       expect(newerApplied).toBe(true);
       expect(worldStub.getCabinetAnchors()[0].machineId).toBe(rotated[0]);
 
-      // Validation rejects assignments not matching exact 48-slot count
+      // Validation rejects assignments not matching exact 50-slot count
       await expect(
         worldStub.applyMachineSlotAssignment(['snake']),
-      ).rejects.toThrow(/Expected 48 machine IDs/);
+      ).rejects.toThrow(/Expected 50 machine IDs/);
       await expect(
         worldStub.applyMachineSlotAssignment([...initial, 'snake']),
-      ).rejects.toThrow(/Expected 48 machine IDs/);
+      ).rejects.toThrow(/Expected 50 machine IDs/);
     } finally {
       mockDoc.restore();
     }
@@ -1167,7 +1168,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
     expect(PRIZE_COUNTER_PLACEMENT).toEqual({ x: -13.6, z: -13.8, rotY: Math.PI });
   });
 
-  it('populates 48 playable cabinet slots (cabinet_0..47), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 10 pillars)', async () => {
+  it('populates 50 playable cabinet slots (cabinet_0..49), floor collider [-39, 32] top at y=-0.05, 10 walk-in restroom stalls, 3-sided Manager booth, and rich decor (16+ trees, 10 pillars)', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const scene = new THREE.Scene();
@@ -1243,7 +1244,7 @@ describe('V2C-1 final review fixes (pause stamina freeze & Token Tap bar clearan
         .reduce((sum, f) => sum + (Math.min(f.maxX, 32) - Math.min(f.minX, 32)) * (f.maxZ - f.minZ), 0);
       expect(slab.reduce((sum, b) => sum + 4 * b.hx * b.hz, 0)).toBeCloseTo(71 * 54.5 - hole, 1);
 
-      // 2. Exactly 48 playable cabinet slots (cabinet_0..47) with per-slot liveScreenTargets & anchors
+      // 2. Exactly 50 playable cabinet slots (cabinet_0..49) with per-slot liveScreenTargets & anchors
       expect(populated.machineSlots).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
       expect(populated.cabinetAnchors).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
       for (let i = 0; i < TOTAL_ARCADE_CABINET_SLOTS; i++) {
@@ -1797,15 +1798,16 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       mockDoc.restore();
     }
   });
-  it('the default layout puts every one of the 24 games on exactly two cabinets', async () => {
+  it('the default layout puts every one of the 24 games on two cabinets, and two different ones on a third', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables, cabinetAnchors } = await buildArcade();
-      const bySlot = Array.from({ length: 48 }, (_, slot) => interactables.getSlotMachineId(`cabinet_${slot}`));
+      const bySlot = Array.from({ length: TOTAL_ARCADE_CABINET_SLOTS }, (_, slot) => interactables.getSlotMachineId(`cabinet_${slot}`));
       expect(cabinetAnchors.map((anchor) => anchor.machineId)).toEqual(bySlot);
       expect(ALL_MACHINE_IDS).toHaveLength(24);
+      expect(new Set(bySlot.slice(48)).size).toBe(2);
       for (const id of ALL_MACHINE_IDS) {
-        expect(bySlot.filter((machineId) => machineId === id), id).toHaveLength(2);
+        expect(bySlot.slice(0, 48).filter((machineId) => machineId === id), id).toHaveLength(2);
       }
     } finally {
       mockDoc.restore();

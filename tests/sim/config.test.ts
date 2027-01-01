@@ -104,11 +104,11 @@ describe('sim config', () => {
     });
   });
 
-  it('defines all 24 skill-based arcade machines at $1.00, 2 cabinets each and no extras (48 slots)', () => {
+  it('defines all 24 skill-based arcade machines at $1.00, 2 cabinets each and two extras (50 slots)', () => {
     expect(ALL_MACHINE_IDS).toHaveLength(24);
     expect(CABINETS_PER_MACHINE).toBe(2);
-    expect(EXTRA_CABINET_SLOTS).toBe(0);
-    expect(TOTAL_ARCADE_CABINET_SLOTS).toBe(48);
+    expect(EXTRA_CABINET_SLOTS).toBe(2);
+    expect(TOTAL_ARCADE_CABINET_SLOTS).toBe(50);
     expect(ALL_MACHINE_IDS).toEqual([
       'snake',
       'brick_breaker',

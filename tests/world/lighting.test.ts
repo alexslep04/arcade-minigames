@@ -168,10 +168,10 @@ describe('the lighting controller (V4F)', () => {
         kept.add(mesh);
       }
     }
-    // The 48 arcade cabinets' screens; a slot machine's goes dark with the machine.
+    // The 50 arcade cabinets' screens; a slot machine's goes dark with the machine.
     const screens = [...new Set(meshes('status_wrench').map((wrench) => wrench.parent!))].flatMap((cabinet) =>
       cabinet.children.filter((child) => child.userData.isLiveScreen) as THREE.Mesh[]);
-    expect(screens).toHaveLength(48);
+    expect(screens).toHaveLength(50);
     for (const screen of screens) expect((screen.material as Material).userData.keepLit).toBe(true);
     // The goods lift's four buttons: they say that it has no power.
     for (const id of ['lift_call_middle', 'lift_call_basement', 'lift_down', 'lift_up']) for (const button of meshes(id)) kept.add(button);

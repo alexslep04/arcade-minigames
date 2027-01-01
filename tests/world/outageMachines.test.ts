@@ -56,7 +56,7 @@ describe('the machines in an outage (V4F)', () => {
         signText.set(obj, contextOf((obj.material as THREE.MeshBasicMaterial).map!).fillText.mock.calls[0][0]);
       });
     }
-    screens = Array.from({ length: 48 }, (_, slot) => {
+    screens = Array.from({ length: 50 }, (_, slot) => {
       let screen: THREE.Object3D | null = null;
       built.registered(`cabinet_${slot}`)!.traverse((obj) => { if (!screen && obj.userData.isLiveScreen) screen = obj; });
       return screen! as Screen;
@@ -106,7 +106,7 @@ describe('the machines in an outage (V4F)', () => {
     // Another one breaks in the dark; both stay on the card once the power is back.
     state = { ...state, cabinets: { ...state.cabinets, broken: state.cabinets.broken.map((b, i) => b || i === 9) } };
     show(state);
-    expect(cards()).toHaveLength(48);
+    expect(cards()).toHaveLength(50);
     show(powerBack(state));
     expect(cards()).toEqual([BROKEN, 9]);
     const before = redraws();
@@ -129,7 +129,7 @@ describe('the machines in an outage (V4F)', () => {
     Object.assign(walker, { activity: 'roaming', targetSlotId: 'cabinet_7', targetMachineId: 'snake' });
 
     const { blockedSlots } = select(powerCut(lit));
-    expect(blockedSlots.size).toBe(48);
+    expect(blockedSlots.size).toBe(50);
     manager.setBlockedSlots(blockedSlots);
     expect(manager.getOccupiedMachines().size).toBe(0);
     for (let i = 0; i < 600; i++) {
@@ -247,7 +247,7 @@ describe('E on a dark machine (V4F)', () => {
 describe('repairs in the dark (V4F)', () => {
   it('a worker mends a breakdown, and the player does a repair job, as with the power on', () => {
     const random = powerCut(shift());
-    // The outage is no breakdown: nobody is sent to the 47 others.
+    // The outage is no breakdown: nobody is sent to the 49 others.
     expect(workerJobOptions(random).brokenSlots).toEqual([BROKEN]);
     const mended = act(random, { type: 'WORKER_REPAIR_CABINET', slotIndex: BROKEN });
     expect(mended.cabinets.broken[BROKEN]).toBe(false);

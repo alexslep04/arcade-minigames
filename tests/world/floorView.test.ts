@@ -268,7 +268,7 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
     const others = scene.children.filter((child) => !(child instanceof THREE.Light)).map(({ name }) => name).sort();
     expect(others).toEqual(['floor_-1', 'floor_0', 'floor_1', 'stairs_between_floors']);
     expect(world.getFloorGroup(0).children.length).toBeGreaterThan(500);
-    expect(world.getFloorGroup(0).children.filter(({ name }) => name.startsWith('ticket_roll_mark_'))).toHaveLength(48);
+    expect(world.getFloorGroup(0).children.filter(({ name }) => name.startsWith('ticket_roll_mark_'))).toHaveLength(50);
     expect(world.getFloorGroup(-1)).toBe(basement());
   });
 

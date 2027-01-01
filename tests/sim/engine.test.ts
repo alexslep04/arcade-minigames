@@ -66,18 +66,18 @@ function makeAllMachinesPlayed(count = 1): Record<MachineId, number> {
   };
 }
 
-/** 48 slots: every game exactly twice. */
+/** 50 slots: two different games three times, every other exactly twice. */
 function expectSlotAssignment(assignment: readonly MachineId[]): void {
-  expect(TOTAL_ARCADE_CABINET_SLOTS).toBe(48);
+  expect(TOTAL_ARCADE_CABINET_SLOTS).toBe(50);
   expect(assignment).toHaveLength(TOTAL_ARCADE_CABINET_SLOTS);
   const counts = new Map<MachineId, number>();
   for (const id of assignment) {
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   expect(counts.size).toBe(ALL_MACHINE_IDS.length);
-  for (const id of ALL_MACHINE_IDS) {
-    expect(counts.get(id), id).toBe(2);
-  }
+  const copies = ALL_MACHINE_IDS.map((id) => counts.get(id)!);
+  expect(copies.filter((n) => n === 3)).toHaveLength(2);
+  expect(copies.filter((n) => n === 2)).toHaveLength(ALL_MACHINE_IDS.length - 2);
 }
 
 describe('sim rounding helpers', () => {
@@ -238,7 +238,7 @@ describe('sim stacked events', () => {
 });
 
 describe('sim engine initial state & START_RUN', () => {
-  it('creates Shift 1 pre_shift state with empty stacked events, roulette/slots/baccarat/dice state, and 24-machine / 48-slot counters', () => {
+  it('creates Shift 1 pre_shift state with empty stacked events, roulette/slots/baccarat/dice state, and 24-machine / 50-slot counters', () => {
     const state = createInitialState();
     expect(state.phase).toBe('pre_shift');
     expect(state.shift).toBe(1);
@@ -279,15 +279,15 @@ describe('sim engine initial state & START_RUN', () => {
     expect(state.lastReport).toBeNull();
   });
 
-  it('createShuffledMachineSlotAssignment / shuffleMachineSlots returns a deterministic 48-slot permutation with 2 of every MachineId', () => {
+  it('createShuffledMachineSlotAssignment / shuffleMachineSlots returns a deterministic 50-slot permutation with 2 of every MachineId and two third copies', () => {
     const first = createShuffledMachineSlotAssignment(() => 0);
     const second = shuffleMachineSlots(() => 0);
     expect(first).toEqual(second);
     expectSlotAssignment(first);
-    expect(first).not.toEqual([...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS]);
+    expect(first.slice(0, 48)).not.toEqual([...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS]);
   });
 
-  // The count every later seeded roll depends on: 8 discarded draws, then 47 shuffle swaps.
+  // The count every later seeded roll depends on: 4 discarded draws, 2 for the third copies, then 49 shuffle swaps.
   it('the slot assignment draws exactly 55 values', () => {
     for (const value of [0, 0.5, 0.999999]) {
       let draws = 0;
@@ -297,6 +297,30 @@ describe('sim engine initial state & START_RUN', () => {
       });
       expect(draws).toBe(55);
     }
+  });
+
+  it('what the same rng gives next is what it gave after the 48-slot shuffle', () => {
+    const seeded = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (const seed of [1, 7, 1234, 99991]) {
+      const before = seeded(seed);
+      // V8's: 8 discarded draws and 47 swaps.
+      for (let i = 0; i < 8 + 47; i++) before();
+      const now = seeded(seed);
+      createShuffledMachineSlotAssignment(now);
+      expect([now(), now(), now()], `seed ${seed}`).toEqual([before(), before(), before()]);
+    }
+  });
+
+  it('the two third copies are always different games, and any game can be one', () => {
+    const seeded = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const rng = seeded(21);
+    const extras = new Set<MachineId>();
+    for (let i = 0; i < 400; i++) {
+      const slots = createShuffledMachineSlotAssignment(rng);
+      expectSlotAssignment(slots);
+      for (const id of ALL_MACHINE_IDS) if (slots.filter((s) => s === id).length === 3) extras.add(id);
+    }
+    expect([...extras].sort()).toEqual([...ALL_MACHINE_IDS].sort());
   });
 
   it('the same seed reproduces the assignment and different seeds differ', () => {
@@ -309,7 +333,7 @@ describe('sim engine initial state & START_RUN', () => {
     expectSlotAssignment(other);
   });
 
-  it('START_RUN resets to a fresh initial state with 48 shuffled cabinet slots', () => {
+  it('START_RUN resets to a fresh initial state with 50 shuffled cabinet slots', () => {
     const dirty = withState({
       phase: 'fired',
       shift: 4,
@@ -1439,9 +1463,9 @@ describe('cabinet records and daily challenge', () => {
   it.each([
     ['createInitialState', () => createInitialState(seeded(4))],
     ['START_RUN', () => dispatch(recordShift(), { type: 'START_RUN' }, seeded(4))],
-  ])('%s gives 48 house records and a fresh challenge', (_name, make) => {
+  ])('%s gives 50 house records and a fresh challenge', (_name, make) => {
     const state = make();
-    expect(state.cabinetRecords).toHaveLength(48);
+    expect(state.cabinetRecords).toHaveLength(50);
     expect(state.cabinetRecords).toEqual(createCabinetRecords(state.machineSlotAssignment));
     expect(ALL_MACHINE_IDS).toContain(state.dailyChallenge.machineId);
     expect(state.dailyChallenge).toMatchObject({

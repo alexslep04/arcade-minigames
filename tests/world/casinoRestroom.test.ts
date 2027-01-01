@@ -302,7 +302,7 @@ describe('the casino restroom (V4E)', () => {
       [31.4, -9.6, [62, 64]], [31.4, -11.5, [60, 61, 63, 65]], [31.4, -13.4, [60, 62, 66]],
       [34.9, -9.6, [61], CASINO_STALLS[0]], [34.9, -11.5, [62], CASINO_STALLS[1]], [34.9, -13.4, [63], CASINO_STALLS[2]],
     ];
-    expect(customer).toHaveLength(59 + table.length + 16);
+    expect(customer).toHaveLength(59 + table.length + 16 + 2);
     table.forEach(([x, z, neighbors, stallId], i) => {
       const node = customer[59 + i];
       expect(near(node, { x, z }), `customer ${59 + i}`).toBeLessThan(1e-6);

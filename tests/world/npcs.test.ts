@@ -336,7 +336,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
         minZ: PRIZE_COUNTER_PLACEMENT.z - 0.36,
         maxZ: PRIZE_COUNTER_PLACEMENT.z + 0.36,
       },
-      // 6 Arcade Cabinet Islands + East Wall Bank (all 48 playable + 4 decorative OOO)
+      // 6 Arcade Cabinet Islands + East Wall Bank (all 50 playable + 4 decorative OOO)
       { name: 'island_1', minX: -9.05, maxX: -6.95, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_2', minX: 2.95, maxX: 5.05, minZ: -9.6, maxZ: -2.4 },
       { name: 'island_3', minX: -8.8, maxX: -2.0, minZ: 4.45, maxZ: 6.55 },
@@ -730,10 +730,10 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     return done();
   }
 
-  it('createCustomerNavigationGraph adds 30 restroom nodes, 8 upstairs aisles and two stair routes', () => {
+  it('createCustomerNavigationGraph adds 30 restroom nodes, 8 upstairs aisles, two stair routes and the two nodes South of the East island', () => {
     const nodes = graph();
     const base = createArcadeNavigationGraph();
-    expect(nodes).toHaveLength(83);
+    expect(nodes).toHaveLength(85);
     nodes.forEach((n, i) => {
       for (const j of n.neighbors) {
         expect(nodes[j].neighbors, `${i} <-> ${j}`).toContain(i);
@@ -745,9 +745,10 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
       expect(nodes[i].zone).toBeUndefined();
       const extra = nodes[i].neighbors.filter(j => !base[i].neighbors.includes(j));
       expect(nodes[i].neighbors.slice(0, base[i].neighbors.length)).toEqual(base[i].neighbors);
-      if (i === 26 || i === 15 || i === 28 || i === 29) expect(extra).toHaveLength(1);
-      else expect(extra, `node ${i}`).toHaveLength(i === 23 ? 2 : 0);
+      if (i === 26 || i === 13 || i === 28 || i === 29) expect(extra).toHaveLength(1);
+      else expect(extra, `node ${i}`).toHaveLength(i === 23 || i === 15 ? 2 : 0);
     }
+    expect(nodes.slice(83)).toEqual([{ x: 4.5, z: 19, neighbors: [15, 84] }, { x: 9.5, z: 19, neighbors: [13, 83] }]);
     const restroom = nodes.slice(37, 67);
     expect(restroom.every(n => /^(west|south|casino)_restroom$/.test(n.zone!))).toBe(true);
     expect(restroom.filter(n => n.zone === 'west_restroom')).toHaveLength(11);
@@ -1757,7 +1758,7 @@ describe('V3B2 bar visits and 30 customers (Task 9)', () => {
 
   it('30 customers still leave a free cabinet and stall', async () => {
     const world = createArcadeNavigationGraph();
-    // Stand-ins for the 48 cabinets: one spot each, spread over the arcade nodes.
+    // Stand-ins for the 50 cabinets: one spot each, spread over the arcade nodes.
     const cabinets = Array.from({ length: TOTAL_ARCADE_CABINET_SLOTS }, (_, i) => ({ slotId: `cabinet_${i}`, machineId: 'pong',
       position: new THREE.Vector3(world[i % world.length].x, 0, world[i % world.length].z), facingYaw: 0 }),
     ) as unknown as CabinetAnchor[];

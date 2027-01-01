@@ -68,6 +68,7 @@ import {
   ALL_MACHINE_IDS,
   DAILY_CHALLENGE_REWARD_TICKETS,
   DEED_FREE_GAMES,
+  EXTRA_CABINET_SLOTS,
   LIQUID_LUCK_TICKET_MULTIPLIER,
   LOCAL_PLAYER_ID,
   LUCKY_LIME_TICKET_MULTIPLIER,
@@ -146,18 +147,20 @@ export function floorToHalfDollar(cents: number): number {
 }
 
 /**
- * Draws the slot assignment throws away. Up to V4B each one picked a third copy
- * of a game; keeping the count leaves every later seeded roll in its place.
+ * Draws the slot assignment throws away. Up to V4B eight picked third copies of games. V9 takes
+ * four of them back, two to pick and two to shuffle; the count leaves every later seeded roll in its place.
  */
-const RETIRED_EXTRA_CABINET_DRAWS = 8;
+const RETIRED_EXTRA_CABINET_DRAWS = 4;
 
-/** Two cabinets of every game, shuffled over the slots. */
+/** Two cabinets of every game and a third of `EXTRA_CABINET_SLOTS` different ones, shuffled over the slots. */
 export function createShuffledMachineSlotAssignment(
   rng: () => number = Math.random,
 ): MachineId[] {
   const roll = (n: number) => Math.max(0, Math.min(n - 1, Math.floor(rng() * n)));
   for (let i = 0; i < RETIRED_EXTRA_CABINET_DRAWS; i++) rng();
-  const slots: MachineId[] = [...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS];
+  const games = [...ALL_MACHINE_IDS];
+  const thirdCopies = Array.from({ length: EXTRA_CABINET_SLOTS }, () => games.splice(roll(games.length), 1)[0]);
+  const slots: MachineId[] = [...ALL_MACHINE_IDS, ...ALL_MACHINE_IDS, ...thirdCopies];
   for (let i = slots.length - 1; i > 0; i--) {
     const j = roll(i + 1);
     const tmp = slots[i];
