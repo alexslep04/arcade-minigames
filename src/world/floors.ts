@@ -14,8 +14,9 @@ interface OnFloor { readonly floor?: FloorId }
 
 /** The height of each floor's ground. */
 export const FLOOR_Y: Readonly<Record<FloorId, number>> = { [-1]: -4, 0: 0, 1: 5 };
-// The open hall has a high roof. The underside of the adjoining balcony is the food court ceiling.
-export const ATRIUM = { minX: -13, maxX: 17, minZ: -14, maxZ: 14 } as const;
+/** The underside of the casino's roof, and of its stairs'. */
+export const CASINO_CEILING_Y = FLOOR_Y[1] + 5;
+/** The casino's slab. Its underside is the food court's ceiling. */
 export const CASINO_DECK = { minX: 17, maxX: 29, minZ: -17, maxZ: 17, thickness: 0.08 } as const;
 /** Above this somebody's feet are on the middle floor: halfway down the stairs. */
 const HALFWAY_Y = (FLOOR_Y[0] + FLOOR_Y[-1]) / 2;
@@ -45,6 +46,18 @@ export interface StairSpec {
   via: readonly XZ[];
   /** What `buildStairs` puts round it; none on a made-up stair. */
   well?: StairWell;
+  /** What a stair up to the casino has instead. */
+  shaft?: CasinoShaft;
+}
+
+/** The walls round a stair up to the casino, seen from above. Two doorways lead in: from the corridor at its foot, and from the casino on to the turn. */
+export interface CasinoShaft {
+  /** All of it, walls included. Neither floor's ceiling or slab goes over this. */
+  block: FloorRect;
+  /** Under the wall that stands over the foot, before the first step. */
+  foot: FloorRect;
+  /** The landing at the top, where one turns to the casino's doorway. */
+  turn: FloorRect;
 }
 
 /** A stair's walls, seen from above. All of `block` is solid but its flights and the two places before their ends. */
@@ -209,11 +222,23 @@ export const FIRE_STAIRS: StairSpec & { corner: XZ; well: StairWell } = {
 /** No two of their flights share a point seen from above, and none lies over or under a room. */
 export const STAIRS: readonly StairSpec[] = [SOUTH_STAIRS, WEST_STAIRS, EAST_STAIRS, FIRE_STAIRS];
 
+/** How thick the walls round a stair up to the casino are. */
+export const SHAFT_WALL_M = 0.1;
+/** A stretch of the building on one side of the middle, `near` and `far` metres from it. */
+const onSide = (side: number, near: number, far: number) =>
+  side < 0 ? { minZ: -far, maxZ: -near } : { minZ: near, maxZ: far };
+
 // Only the original four wells cut through the ground floor slab.
-export const CASINO_STAIRS: readonly StairSpec[] = [-1, 1].map(side => ({
+export const CASINO_STAIRS: readonly (StairSpec & { shaft: CasinoShaft })[] = [-1, 1].map(side => ({
   id: side < 0 ? 'casino_north' : 'casino_south',
-  flights: [{ minX: 13.9, maxX: 15.9, minZ: side < 0 ? -11.5 : 4, maxZ: side < 0 ? -4 : 11.5,
+  flights: [{ minX: 13.9, maxX: 15.9, ...onSide(side, 4, 11.5),
     axis: 'z', from: side < 0 ? 5 : 0, to: side < 0 ? 0 : 5 }],
+  shaft: {
+    // From the corridor's wall to the end wall behind the turn.
+    block: { minX: 13.9 - SHAFT_WALL_M, maxX: CASINO_DECK.minX, ...onSide(side, 2.82, 13.75) },
+    foot: { minX: 13.9, maxX: 15.9, ...onSide(side, 2.82, 4) },
+    turn: { minX: 13.9, maxX: CASINO_DECK.minX, ...onSide(side, 11.5, 13.7), floor: 1 },
+  },
   bottom: { x: 14.9, z: side * 2.5 },
   via: [{ x: 14.9, z: side * 12.6, floor: 1 }, { x: 14.9, z: side * 7.75, floor: 1 }],
   top: { x: 18, z: side * 12.6, floor: 1 },
@@ -236,6 +261,11 @@ export function stairAt(p: XZ, stairs: readonly StairSpec[] = ALL_STAIRS): Stair
     for (const flight of stair.flights) if (covers(flight, p)) return stair;
   }
   return null;
+}
+
+/** Whether he is on a stair, or on the turn at the head of one up to the casino: seen from both its ends. */
+export function betweenFloors(p: XZ, stairs: readonly StairSpec[] = ALL_STAIRS): StairSpec | null {
+  return stairAt(p, stairs) ?? stairs.find(({ shaft }) => shaft && inRect(p, shaft.turn)) ?? null;
 }
 
 /** Where he gets off the stair he is on, for somebody of that floor; null if he is on none. */

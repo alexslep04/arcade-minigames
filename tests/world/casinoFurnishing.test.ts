@@ -97,7 +97,7 @@ describe('casino furnishing', () => {
       { id: 'casino_couch_seat_2', interactableId: 'casino_couch_seat_2', kind: 'couch', floor: 1, x: 17.875, z: -14.8,
         yaw: Math.PI / 2, approach: { x: 18.625, z: -13.1 }, entry: { x: 18.625, z: -14.8 } },
     ]);
-    const solid = arcade.staticBoxes.filter((b) => b.y + b.hy > 5.1);
+    const solid = arcade.staticBoxes.filter((b) => b.y + b.hy > 5.1 && b.y - b.hy < 6.8);
     for (const spot of CASINO_COUCH_SEATS) {
       const [node, approach, entry] = seatWalk(spot);
       expect(node).toMatchObject(spot.id.endsWith('_2') ? { x: 18, z: -12.6, floor: 1 } : { x: 20.95, z: -12.5, floor: 1 });

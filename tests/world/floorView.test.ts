@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { FloorView, floorGroup, floorsInView, stairsGroup, viewpoint } from '../../src/world/floorView';
-import { groundY, type FloorId, type StairSpec } from '../../src/world/floors';
+import { FloorView, floorGroup, floorsInView, moveToFloor, stairsGroup, viewpoint } from '../../src/world/floorView';
+import { CASINO_STAIRS, groundY, stairLine, type FloorId, type StairSpec } from '../../src/world/floors';
 import { InteractableManager } from '../../src/world/interactables';
 import {
   EMERGENCY_LIGHT_COLOR,
@@ -355,6 +355,8 @@ describe('one floor drawn at a time, in the built arcade with a made-up basement
       compile: (object: THREE.Object3D) => { compiled.push(object); return new Set<THREE.Material>(); },
     }, new THREE.PerspectiveCamera());
     expect(compiled.filter((object) => object === basement())).toHaveLength(2);
+    // Nor has the first walk up to the casino.
+    expect(compiled.filter((object) => object === floorGroup(scene, 1))).toHaveLength(2);
   });
 });
 
@@ -571,6 +573,54 @@ describe('which floors are in view', () => {
     expect([...floorsInView({ x: 0, y: -4, z: 5.5 }, stairs)]).toEqual([-1]);
     // A jump is no change of floor.
     expect([...floorsInView({ x: 9, y: 1.1, z: 0 }, stairs)]).toEqual([0]);
+  });
+
+  it('a floor shown is that floor alone, the casino and the arcade too, wherever it is seen from', () => {
+    const scene = new THREE.Scene();
+    const groups = { 0: floorGroup(scene, 0), [-1]: floorGroup(scene, -1), 1: floorGroup(scene, 1) };
+    const view = new FloorView(groups);
+    const shown = () => ([-1, 0, 1] as const).filter((floor) => groups[floor].visible);
+    for (const floor of [0, 1, -1] as const) {
+      for (const at of [undefined, { x: 0, y: 0, z: 0 }, { x: 15, y: 5, z: 12 }, { x: 23, y: 5, z: 0 }]) {
+        view.show(new Set([floor]), at);
+        expect(shown()).toEqual([floor]);
+        view.around(1, () => expect(shown()).toEqual([1]), at);
+        view.around(0, () => expect(shown()).toEqual([0]), at);
+      }
+    }
+    view.show(new Set([0, 1]), { x: 15, y: 2, z: 8 });
+    expect(shown()).toEqual([0, 1]);
+  });
+
+  it('somebody on the turn at the head of a casino stair is drawn from below too', () => {
+    const scene = new THREE.Scene();
+    const figure = new THREE.Group();
+    floorGroup(scene, 1).add(figure);
+    for (const { via: [turn], top } of CASINO_STAIRS) {
+      moveToFloor(figure, turn);
+      expect(figure.parent).toBe(stairsGroup(scene));
+      moveToFloor(figure, top);
+      expect(figure.parent).toBe(floorGroup(scene, 1));
+    }
+  });
+
+  it('no light jumps on the way to the casino and back', () => {
+    const specs = { 0: V6_SPECS, [-1]: [], 1: [-13.5, -4.5, 5.5, 15.5].map((z, i) => ({ ...spec(`casino_${i}`, 23, 9.2, z), intensity: 18, distance: 24 })) };
+    const places = [[0, 1, 0], [15, 1, 0], [23, 1, 0], [15, 4, 8], [15, 6, 12], [20, 6, 12], [23, 6, 0]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    for (const stair of CASINO_STAIRS) {
+      const pool = new LightPool(Array.from({ length: LIGHT_POOL_SIZE }, () => new THREE.PointLight()), specs);
+      const line = [...stairLine(stair)].reverse();
+      let before: number[] | null = null;
+      for (let i = 1; i < line.length; i++) for (let k = 0; k <= 100; k++) {
+        const p = { x: line[i - 1].x + ((line[i].x - line[i - 1].x) * k) / 100, z: line[i - 1].z + ((line[i].z - line[i - 1].z) * k) / 100 };
+        const feet = { ...p, y: groundY({ ...p, floor: Math.abs(p.z) > 11.5 || p.x > 16 ? 1 : 0 }) };
+        pool.show(floorsInView(feet), viewpoint(feet));
+        const now = places.map((place) => lightAt(pool.lights, place).reduce((a, c) => a + c));
+        const was = before ?? now;
+        now.forEach((light, j) => expect(Math.abs(light - was[j]), `${JSON.stringify(feet)} at ${places[j].toArray()}`).toBeLessThan(0.5));
+        before = now;
+      }
+    }
   });
 
   it('the stairs themselves are drawn from either', () => {

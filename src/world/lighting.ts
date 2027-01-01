@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RESTROOM_AREAS } from './areas';
 import { BASEMENT_CEILING_Y } from './basementLayout';
 import { FLOOR_IDS, floorGroup, stairsGroup, type FloorLights, type Point } from './floorView';
-import { ATRIUM, CASINO_DECK, FLOOR_Y, floorOf, type FloorId, type StairSpec } from './floors';
+import { CASINO_CEILING_Y, CASINO_DECK, FLOOR_Y, floorOf, type FloorId, type StairSpec } from './floors';
 import { WING_CORRIDOR_MID_Z, WING_ROOMS_MID_Z } from './staffWingLayout';
 import { NORTH_ANNEX_HEIGHT, NORTH_WALL_BACK_Z, RESTROOM_ANNEX_HEIGHT } from './stallLayout';
 
@@ -40,11 +40,10 @@ export function keepLit(material: THREE.Material): void {
 
 /** The ceiling of the room at a point: the basement's, a restroom annex, a room behind the north wall, or the arcade itself. */
 export function emergencyCeilingY({ x, z, floor }: { x: number; z: number; floor?: FloorId }): number {
-  if (floor === 1) return FLOOR_Y[1] + 5;
+  if (floor === 1) return CASINO_CEILING_Y;
   if (floorOf({ floor }) === -1) return BASEMENT_CEILING_Y;
   const inside = (r: { minX: number; maxX: number; minZ: number; maxZ: number }) =>
     x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
-  if (inside(ATRIUM)) return FLOOR_Y[1] + 5;
   if (inside(CASINO_DECK)) return FLOOR_Y[1] - CASINO_DECK.thickness;
   if (z < NORTH_WALL_BACK_Z) return NORTH_ANNEX_HEIGHT;
   return RESTROOM_AREAS.some(inside) ? RESTROOM_ANNEX_HEIGHT : ARCADE_CEILING_Y;
@@ -414,13 +413,13 @@ export class LightingController {
 
   /**
    * Builds the panels' shaders while they are still hidden, so the first outage has none to wait
-   * for: one for the screen and one for the security monitors' feeds. The same for a basement with
-   * something in it, so the first walk down has none either. Draws nothing. Call it once the
+   * for: one for the screen and one for the security monitors' feeds. The same for a basement and a
+   * casino with something in them, so the first walk down or up has none either. Draws nothing. Call it once the
    * renderer is set up.
    */
   warmUp(renderer: Pick<THREE.WebGLRenderer, 'compile' | 'getRenderTarget' | 'setRenderTarget'>, camera: THREE.Camera): void {
-    const basement = floorGroup(this.scene, -1);
-    const hidden = basement.children.length > 0 ? [this.panels, basement] : [this.panels];
+    const floors = ([-1, 1] as const).map((floor) => floorGroup(this.scene, floor));
+    const hidden = [this.panels, ...floors.filter(({ children }) => children.length > 0)];
     const screen = renderer.getRenderTarget();
     const feed = new THREE.WebGLRenderTarget(1, 1);
     renderer.setRenderTarget(feed);

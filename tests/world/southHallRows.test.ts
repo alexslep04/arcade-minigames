@@ -57,9 +57,9 @@ function expectClearToStand(boxes: StaticBox[], spot: THREE.Vector3, label: stri
     Math.abs(b.x - spot.x) < b.hx + 0.3 && Math.abs(b.z - spot.z) < b.hz + 0.3), label).toEqual([]);
 }
 
-/** Nothing else solid stands inside the cabinet's footprint. */
+/** Nothing else solid stands inside the cabinet's footprint. What is over its top, as the ceiling is, does not. */
 function expectOwnFootprint(boxes: StaticBox[], box: StaticBox) {
-  expect(boxes.filter(b => b !== box && b.y + b.hy > 0 && gap(rect(b), rect(box)) === 0)).toEqual([]);
+  expect(boxes.filter(b => b !== box && b.y + b.hy > 0 && b.y - b.hy < box.y + box.hy && gap(rect(b), rect(box)) === 0)).toEqual([]);
 }
 
 describe('South Hall cabinet rows (V3B2, V4A)', () => {

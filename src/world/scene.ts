@@ -1346,7 +1346,7 @@ export class ArcadeWorld {
     this.clawStatus = populated.clawStatus;
     this.clawOutage = populated.clawOutage;
     this.jobProps = new JobProps(floors[0], interactables, populated.machineSlots);
-    this.scavengeProps = new ScavengeProps(floors[0], interactables);
+    this.scavengeProps = new ScavengeProps(floors[0], interactables, floors[1]);
     this.casinoSeatSpots = populated.casinoSeatSpots;
     this.barSeatSpots = populated.barSeatSpots;
     this.lounge = populated.lounge;
@@ -1816,7 +1816,7 @@ export class ArcadeWorld {
     scene.add(westArchHeader);
     interactables.registerOccluder(westArchHeader);
 
-    // Each side of the corridor opens onto a stair to the balcony.
+    // Each side of the corridor opens onto a stair to the casino.
     for (const z of [-3, 3]) {
       for (const [from, to] of [[13, 13.9], [15.9, 17]]) {
         const pier = new THREE.Mesh(new THREE.BoxGeometry(to - from, ROOM_HEIGHT, 0.36), loungeWallMat);
@@ -2627,7 +2627,7 @@ export class ArcadeWorld {
         panel: { x: 26, z: -4.5 } },
       { name: 'casino_mid_south', x: 23, y, z: 5.5, color: 0xffaa44, intensity: 18, distance: 24 },
       { name: 'casino_south', x: 25, y, z: 15.5, color: 0xff3355, intensity: 16, distance: 24 },
-      { name: 'casino_balcony', x: 18, y, z: 0, color: 0xffd166, intensity: 13, distance: 17 },
+      { name: 'casino_west', x: 18, y, z: 0, color: 0xffd166, intensity: 13, distance: 17 },
     ]);
   }
 

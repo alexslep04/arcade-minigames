@@ -1,8 +1,8 @@
-/** The open gallery over the arcade and the diner that shares its footprint. */
+/** The casino's walls and roof, and the diner under it. */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DINER_TABLES, DINER_BENCHES } from './playerSeats';
-import { ATRIUM, CASINO_DECK, FLOOR_Y, cutOut } from './floors';
+import { CASINO_CEILING_Y, CASINO_DECK, CASINO_STAIRS, FLOOR_Y, cutOut, type FloorRect } from './floors';
 import { floorGroup, stairsGroup } from './floorView';
 import type { PhysicsWorld } from './physics';
 import type { InteractableManager } from './interactables';
@@ -22,20 +22,31 @@ function box(parent: THREE.Object3D, mat: THREE.Material,
   return mesh;
 }
 
-/** The deck closes off the food court. Its west rail looks across a double-height central hall. */
+/** How thick the arcade's ceiling is: thinner than a step, so nobody on the floor above walks into its edge. */
+const CEILING_T = 0.05;
+
+/**
+ * The arcade's ceiling, and the casino over the food court: its slab, four walls and roof. The only
+ * ways in are the doorways on to the turns of its two stairs, whose own walls `buildStairs` puts up.
+ */
 export function buildCasinoShell(scene: THREE.Scene, physics: Physics, interactables: InteractableManager): void {
   const upper = floorGroup(scene, 1);
   const shell = stairsGroup(scene);
   const midnight = paint(0x101329);
   const wine = paint(0x361221);
   const brass = new THREE.MeshStandardMaterial({ color: 0xf2b949, metalness: 0.55, roughness: 0.3 });
-  const neon = glow(0xff3865);
-  // Keep the existing low ceilings over the security room, fire stairs, west wing and food court.
-  const panels = cutOut({ minX: -31, maxX: 31, minZ: -23, maxZ: 23 }, [ATRIUM]);
-  const ceiling = new THREE.Mesh(mergeGeometries(panels.map(({ minX, maxX, minZ, maxZ }) =>
-    new THREE.PlaneGeometry(maxX - minX, maxZ - minZ).rotateX(Math.PI / 2)
-      .translate((minX + maxX) / 2, deck, (minZ + maxZ) / 2))), midnight);
-  scene.add(ceiling);
+  /** A piece that closes the view: what one sees, what stops a look and what stops a body are the same box. */
+  const closed = (parent: THREE.Object3D, material: THREE.Material, r: FloorRect, from: number, to: number) => {
+    const [x, y, z] = [(r.minX + r.maxX) / 2, (from + to) / 2, (r.minZ + r.maxZ) / 2];
+    const [w, h, d] = [r.maxX - r.minX, to - from, r.maxZ - r.minZ];
+    interactables.registerOccluder(box(parent, material, x, y, z, w, h, d));
+    physics.addStaticBox(x, y, z, w / 2, h / 2, d / 2);
+  };
+  // Over the arcade as far as the food court, which the slab covers, but not the stairs that go through.
+  for (const piece of cutOut({ minX: -31, maxX: CASINO_DECK.minX, minZ: -23, maxZ: 23 },
+    CASINO_STAIRS.map(({ shaft }) => shaft.block))) {
+    closed(scene, midnight, piece, deck, deck + CEILING_T);
+  }
 
   // The carpet and gold edging sit above this slab. Its collider ends a controller skin below it.
   const { minX, maxX, minZ, maxZ, thickness } = CASINO_DECK;
@@ -44,37 +55,22 @@ export function buildCasinoShell(scene: THREE.Scene, physics: Physics, interacta
   slab.name = 'casino_deck';
   physics.addStaticBox(23, deck - 0.065, 0, 6, 0.015, 17);
   interactables.registerOccluder(slab);
-  box(shell, midnight, 2, deck + 5.1, 0, 30, 0.2, 28);
-  box(shell, midnight, 23, deck + 5.1, 0, 12, 0.2, 34);
-  box(shell, midnight, -13.1, deck + 2.5, 0, 0.2, 5, 28);
-  const wall = (x: number, z: number, w: number, d: number) => {
-    const panel = box(upper, wine, x, deck + 2.5, z, w, 5, d);
-    physics.addStaticBox(x, deck + 2.5, z, w / 2, 2.5, d / 2);
-    interactables.registerOccluder(panel);
-  };
+  closed(upper, midnight, CASINO_DECK, CASINO_CEILING_Y, CASINO_CEILING_Y + 0.2);
+  const wall = (x: number, z: number, w: number, d: number) =>
+    closed(upper, wine, { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 }, deck, CASINO_CEILING_Y);
   wall(29.17, 0, 0.34, 34);
   for (const side of [-1, 1]) {
-    box(shell, midnight, 2, deck + 2.5, side * 14.1, 30, 5, 0.2);
-    box(shell, neon, 2, deck + 4.55, side * 13.97, 30, 0.05, 0.06);
     wall(23, side * 17.17, 12.68, 0.34);
     wall(17, side * 15.35, 0.36, 3.3);
     for (const h of [1, 4.55]) box(upper, brass, 23, deck + h, side * 16.97, 11.6, 0.055, 0.04);
   }
   for (const h of [1, 4.55]) box(upper, brass, 28.97, deck + h, 0, 0.04, 0.055, 34);
-  // A brass handrail terminates at the two stair openings. The continuous safety glass keeps
-  // a jumping player on the gallery while leaving the view into the arcade open.
-  const rail = new THREE.Group();
-  rail.name = 'casino_balcony';
-  upper.add(rail);
-  const glass = new THREE.MeshStandardMaterial({ color: 0x8dbddd, transparent: true, opacity: 0.14, depthWrite: false });
-  box(rail, glass, 17.05, deck + 0.95, 0, 0.045, 1.9, 23);
-  box(rail, brass, 17.05, deck + 1.08, 0, 0.126, 0.095, 23);
-  box(rail, neon, 17.05, deck + 0.1, 0, 0.12, 0.06, 23);
-  const posts = Array.from({ length: 13 }, (_, i) =>
-    new THREE.BoxGeometry(0.08, 1.08, 0.08).translate(17.05, deck + 0.54, -11.46 + i * 1.91));
-  rail.add(new THREE.Mesh(mergeGeometries(posts), brass));
-  interactables.registerFence(rail);
-  physics.addStaticBox(17.05, deck + 0.95, 0, 0.065, 0.95, 11.5);
+  // The West wall, from one stair's doorway to the other's.
+  const [north, south] = CASINO_STAIRS.map(({ shaft }) => shaft.turn);
+  const middle = (north.maxZ + south.minZ) / 2;
+  const length = south.minZ - north.maxZ;
+  wall(minX, middle, 0.36, length);
+  for (const h of [1, 4.55]) box(upper, brass, minX + 0.2, deck + h, middle, 0.04, 0.055, length);
 }
 
 /** Bake repeating diner details by finish. The solid pieces keep individual collision bounds. */

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ALL_STAIRS, floorAtY, floorOf, groundY, stairAt, type FloorId, type StairSpec, type XZ } from './floors';
+import { ALL_STAIRS, betweenFloors, floorAtY, floorOf, groundY, type FloorId, type StairSpec, type XZ } from './floors';
 
 /**
  * V7: which floors are drawn. Everything of a floor hangs in that floor's group, in world
@@ -37,14 +37,14 @@ export function stairsGroup(scene: THREE.Object3D): THREE.Group {
 
 /**
  * Hangs somebody's figure where he is drawn with whatever is round him: in the group of his floor,
- * or on a stair in the stairs', as somebody at one end of it sees him past its middle. Only for a
+ * or on a stair and its turns in the stairs', as somebody at one end of it sees him past its middle. Only for a
  * figure that hangs in one of these groups; any other stays where it is. Cheap to call every frame.
  */
 export function moveToFloor(figure: THREE.Object3D, at: XZ): void {
   const { parent } = figure;
   const scene = parent?.parent;
   if (!scene || !FIGURE_GROUPS.has(parent.name)) return;
-  const group = stairAt(at) ? stairsGroup(scene) : floorGroup(scene, floorOf(at));
+  const group = betweenFloors(at) ? stairsGroup(scene) : floorGroup(scene, floorOf(at));
   if (group !== parent) group.add(figure);
 }
 
@@ -58,12 +58,12 @@ export function groupByFloor(scene: THREE.Object3D): Record<FloorId, THREE.Group
 
 const ONLY: Readonly<Record<FloorId, ReadonlySet<FloorId>>> = { [-1]: new Set([-1]), 0: new Set([0]), 1: new Set([1]) };
 const BOTH: ReadonlySet<FloorId> = new Set([0, -1]);
-const BALCONY: ReadonlySet<FloorId> = new Set([0, 1]);
+const WITH_CASINO: ReadonlySet<FloorId> = new Set([0, 1]);
 
-/** The floor of a player whose feet are there, and both while he is on a stair. */
+/** The floor of a player whose feet are there, and both while he is on a stair or the turn at its head. Walls hide the other floor everywhere else. */
 export function floorsInView({ x, y, z }: Point, stairs: readonly StairSpec[] = ALL_STAIRS): ReadonlySet<FloorId> {
-  const stair = stairAt({ x, z, floor: floorAtY(y) }, stairs);
-  if (stair) return stair.top.floor === 1 ? BALCONY : BOTH;
+  const stair = betweenFloors({ x, z, floor: floorAtY(y) }, stairs);
+  if (stair) return stair.top.floor === 1 ? WITH_CASINO : BOTH;
   return ONLY[floorAtY(y)];
 }
 
@@ -105,8 +105,7 @@ export class FloorView {
   /** `at`, needed with two floors, is the player's `viewpoint`. Cheap to call every frame. */
   show(floors: ReadonlySet<FloorId>, at?: Point): void {
     this.shown = { floors, at };
-    for (const floor of FLOOR_IDS) this.groups[floor].visible = floors.has(floor) ||
-      (floor === 0 && floors.has(1)) || (floor === 1 && floors.has(0) && !!at && at.x < 17 && at.x > -15);
+    for (const floor of FLOOR_IDS) this.groups[floor].visible = floors.has(floor);
     this.lights?.show(floors, at);
   }
 }

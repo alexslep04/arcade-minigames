@@ -312,7 +312,9 @@ describe('the lighting controller (V4F)', () => {
   it('the ceiling follows the room', () => {
     expect(emergencyCeilingY({ x: 23, z: 0 })).toBe(4.92);
     expect(emergencyCeilingY({ x: 23, z: 0, floor: 1 })).toBe(10);
-    expect(emergencyCeilingY({ x: 0, z: 0 })).toBe(10);
+    // The hall and the corridor have a ceiling of their own again (V9).
+    expect(emergencyCeilingY({ x: 0, z: 0 })).toBe(5);
+    expect(emergencyCeilingY({ x: 15, z: 0 })).toBe(5);
     expect(emergencyCeilingY({ x: -9.5, z: -15 })).toBe(5);
     expect(emergencyCeilingY({ x: 32.5, z: -12.2 })).toBe(3.8);
     expect(emergencyCeilingY({ x: -1, z: 26.55 })).toBe(3.8);
@@ -332,11 +334,12 @@ describe('the lighting controller (V4F)', () => {
     };
     const before = { lights: lightValues(lighting.lights), looks: materialsOf(scene).map(look) };
     lighting.warmUp(renderer, new THREE.PerspectiveCamera());
-    // The panels, and the basement, which is hidden too (V7).
-    expect(compiled).toHaveLength(4);
+    // The panels, and the basement and the casino, which are hidden too (V7, V9).
+    expect(compiled).toHaveLength(6);
     // The screen's last, so that it is the current one.
-    expect(compiled.map((c) => c.target instanceof THREE.WebGLRenderTarget)).toEqual([true, true, false, false]);
-    expect(compiled.map((c) => c.object)).toEqual([lighting.panels, floorGroup(scene, -1), lighting.panels, floorGroup(scene, -1)]);
+    expect(compiled.map((c) => c.target instanceof THREE.WebGLRenderTarget)).toEqual([true, true, true, false, false, false]);
+    expect(compiled.map((c) => c.object)).toEqual([1, 2].flatMap(() =>
+      [lighting.panels, floorGroup(scene, -1), floorGroup(scene, 1)]));
     for (const c of compiled.filter(({ object }) => object === lighting.panels)) expect(c.visible).toBe(false);
     expect(compiled.every((c) => c.scene === scene)).toBe(true);
     expect(target).toBeNull();

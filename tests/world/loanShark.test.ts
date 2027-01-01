@@ -116,7 +116,7 @@ describe('Frank', () => {
 
   it('the walk to the two Monte seats beside him stays 0.3 m clear of everything solid, low furniture included', () => {
     const { casinoSeatSpots } = arcade.populated as unknown as { casinoSeatSpots: CasinoSeatSpot[] };
-    const solid = arcade.staticBoxes.filter((b) => b.y + b.hy > 5);
+    const solid = arcade.staticBoxes.filter((b) => b.y + b.hy > 5 && b.y - b.hy < 6.8);
     for (const id of ['monte_seat_1', 'monte_seat_2']) {
       const stops = seatWalk(casinoSeatSpots.find((s) => s.id === id)!);
       for (let leg = 0; leg < stops.length - 1; leg++) {

@@ -4,6 +4,7 @@ import { GLINT_RANGE_METERS } from '../sim/config';
 import type { GameState } from '../sim/types';
 import type { InteractableManager, ScavengeSpotId } from './interactables';
 import { keepLit } from './lighting';
+import { storeyAtY } from './floors';
 import { SCAVENGE_SPOTS } from './scavengeSpots';
 
 /** The aimable volume is a ball about 0.35 m wide. */
@@ -78,6 +79,8 @@ export class ScavengeProps {
   constructor(
     private readonly scene: THREE.Object3D,
     private readonly interactables: Pick<InteractableManager, 'register' | 'unregister'>,
+    /** Where the casino's hang, as they are drawn only with it. */
+    casino: THREE.Object3D = scene,
   ) {
     keepLit(this.glintMaterial);
     this.spots = SCAVENGE_SPOTS.map(({ x, y, z }, n) => {
@@ -91,7 +94,7 @@ export class ScavengeProps {
       glint.position.y = GLINT_LIFT_M;
       glint.visible = false;
       group.add(glint, new THREE.Mesh(this.hitGeometry, this.hitMaterial));
-      this.scene.add(group);
+      (storeyAtY(y) === 1 ? casino : this.scene).add(group);
       return { id, group, glint };
     });
   }

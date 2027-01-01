@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BASEMENT_CEILING_M, BASEMENT_CEILING_Y } from './basementLayout';
 import { BoxBatch, unseenBox } from './boxBatch';
 import { floorGroup, stairsGroup } from './floorView';
-import { DOOR_FRAME_OUT_M, FLOOR_Y, cutOut, type Flight, type FloorRect, type StairDoor, type StairSpec } from './floors';
+import { CASINO_CEILING_Y, DOOR_FRAME_OUT_M, FLOOR_Y, SHAFT_WALL_M, cutOut, type CasinoShaft, type Flight, type FloorRect, type StairDoor, type StairSpec } from './floors';
 import { buildHingedDoor, type HingedDoor, type HingedDoorSpec } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { declareStairLights, type LightSpec } from './lighting';
@@ -24,6 +24,9 @@ const HIDDEN_BELOW_M = 0.3;
 const RAIL = { height: 0.95, radius: 0.025, offWall: 0.07 } as const;
 const LAMP = { color: 0xffc98a, intensity: 9, distance: 9, below: 0.3 } as const;
 
+/** The height of the two doorways of a stair up to the casino, over their floors. */
+const SHAFT_DOOR_M = 2.5;
+
 export interface BuiltStairs { doors: HingedDoor[] }
 
 const middle = ({ minX, maxX, minZ, maxZ }: FloorRect) => ({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 });
@@ -38,8 +41,8 @@ export function buildStairs(
   spec: StairSpec, root: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
 ): BuiltStairs {
   const { well, flights } = spec;
-  if (spec.top.floor === 1) {
-    buildCasinoStair(spec, root, physics, interactables);
+  if (spec.shaft) {
+    buildCasinoStair(spec, spec.shaft, root, physics, interactables);
     return { doors: [] };
   }
   if (!well) throw new Error(`The stair ${spec.id} has no walls`);
@@ -109,48 +112,69 @@ export function buildStairs(
   return { doors: well.doors.map((door) => buildFramedDoor(door, floorGroup(root, door.floor ?? 0), physics, interactables)) };
 }
 
+/**
+ * A stair up to the casino, closed in to the roof: walls, roof and steps are in the stairs' group,
+ * as either floor may be hidden while they are in view. The wall over the foot comes down so far,
+ * and is so deep, that from the turn one sees the corridor below but not the rooms at its two ends.
+ */
 function buildCasinoStair(
-  spec: StairSpec, root: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
+  spec: StairSpec, { block, foot, turn }: CasinoShaft, root: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
 ): void {
   const flight = spec.flights[0];
   const side = Math.sign(spec.top.z);
   const group = new THREE.Group();
   group.name = spec.id;
   stairsGroup(root).add(group);
-  const stair = new BoxBatch(), trim = new BoxBatch();
+  const stair = new BoxBatch(), trim = new BoxBatch(), plain = new BoxBatch();
   const occlude = (r: FloorRect, from: number, to: number) => {
     const mesh = unseenBox(r, from, to);
     group.add(mesh);
     interactables.registerOccluder(mesh);
   };
   addSteps(flight, stair, trim, occlude);
-  const landing = { minX: flight.minX, maxX: 17, minZ: side < 0 ? -13.7 : 11.5, maxZ: side < 0 ? -11.5 : 13.7 };
-  stair.add(landing, 4.8, 5);
-  occlude(landing, 4.5, 5 - HIDDEN_BELOW_M);
-  // The ramp supplies ground. Keep its sides solid even at jump height.
-  for (const edge of [-1, 1] as const) {
-    trim.addGeometry(handrail(flight, edge));
-    const x = edge < 0 ? flight.minX - 0.05 : flight.maxX + 0.05;
-    physics.addStaticBox(x, 4, side * 7.25, 0.05, 4, 4.25);
-    const wall = { minX: x - 0.05, maxX: x + 0.05, minZ: side < 0 ? -11.5 : 3, maxZ: side < 0 ? -3 : 11.5 };
-    stair.add(wall, 0, 7.5);
-    occlude(wall, 0, 7.5);
-  }
-  const rail = (x: number, z: number, w: number, d: number) => {
-    physics.addStaticBox(x, 6.5, z, w / 2, 1.5, d / 2);
-    const r = { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 };
-    stair.add(r, 5, 6);
-    trim.add(r, 6, 6.08);
-    occlude(r, 5, 6.08);
+  const deck = FLOOR_Y[1];
+  stair.add(turn, deck - 0.2, deck);
+  occlude(turn, deck - 0.5, deck - HIDDEN_BELOW_M);
+  // A sill over the edge where the casino's slab and the wall below it begin.
+  trim.add({ ...turn, minX: turn.maxX - 0.2, maxX: turn.maxX + 0.2 }, deck - 0.01, deck + 0.012);
+
+  const solid = (batch: BoxBatch, r: FloorRect, from: number, to: number) => {
+    batch.add(r, from, to);
+    occlude(r, from, to);
+    const { x, z } = middle(r);
+    physics.addStaticBox(x, (from + to) / 2, z, (r.maxX - r.minX) / 2, (to - from) / 2, (r.maxZ - r.minZ) / 2);
   };
-  rail(13.85, side * 12.6, 0.1, 2.2);
-  rail(15.45, side * 13.7, 3.1, 0.1);
-  rail(16.45, side * 11.5, 1.1, 0.1);
+  /** From `near` to `far` metres from the building's middle, on this stair's side of it. */
+  const along = (near: number, far: number) => ({ minZ: Math.min(side * near, side * far), maxZ: Math.max(side * near, side * far) });
+  const [foot0, steps0] = [foot.minZ, foot.maxZ].map(Math.abs).sort((a, b) => a - b);
+  const [turn0, turn1] = [turn.minZ, turn.maxZ].map(Math.abs).sort((a, b) => a - b);
+  const end = Math.max(Math.abs(block.minZ), Math.abs(block.maxZ));
+  const half = SHAFT_WALL_M / 2;
+  const [west, east] = [{ minX: block.minX, maxX: flight.minX }, { minX: flight.maxX, maxX: flight.maxX + SHAFT_WALL_M }];
+  // The ramp supplies ground. Its walls go up to the roof, so nobody looks or jumps over them.
+  for (const x of [west, east]) solid(stair, { ...x, ...along(foot0 + 0.18, turn0) }, 0, CASINO_CEILING_Y);
+  for (const edge of [-1, 1] as const) trim.addGeometry(handrail(flight, edge));
+  // Round the turn they stand on its slab: below it, on the South side, are the fire stairs.
+  const round = [
+    { ...west, ...along(turn0, end) },
+    { minX: flight.minX, maxX: turn.maxX, ...along(turn1 - half, end) },
+    { minX: flight.maxX, maxX: turn.maxX, ...along(turn0 - half, turn0 + half) },
+  ];
+  for (const r of round) {
+    solid(stair, r, deck - 0.5, CASINO_CEILING_Y);
+    trim.add({ minX: r.minX - 0.01, maxX: r.maxX, minZ: r.minZ - 0.01, maxZ: r.maxZ + 0.01 }, deck + 1, deck + 1.08);
+  }
+  // Over the two doorways, and the roof.
+  solid(stair, { ...foot, ...along(foot0, steps0) }, SHAFT_DOOR_M, CASINO_CEILING_Y);
+  solid(stair, { minX: turn.maxX - 0.17, maxX: turn.maxX + 0.17, minZ: turn.minZ, maxZ: turn.maxZ }, deck + SHAFT_DOOR_M, CASINO_CEILING_Y);
+  solid(plain, block, CASINO_CEILING_Y, CASINO_CEILING_Y + 0.2);
   group.add(stair.build(new THREE.MeshStandardMaterial({ color: 0x661c36 })),
-    trim.build(new THREE.MeshBasicMaterial({ color: 0xffbf60 })));
+    trim.build(new THREE.MeshBasicMaterial({ color: 0xffbf60 })),
+    plain.build(new THREE.MeshStandardMaterial({ color: 0x101329, roughness: 0.65 })));
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.48),
     new THREE.MeshBasicMaterial({ map: createSignTexture('CASINO') }));
-  sign.position.set(14.9, 2.95, side * 3);
+  // On the wall over the foot, facing the corridor.
+  sign.position.set(14.9, 2.95, side * (foot0 - 0.01));
   sign.rotation.y = side > 0 ? Math.PI : 0;
   group.add(sign);
 }

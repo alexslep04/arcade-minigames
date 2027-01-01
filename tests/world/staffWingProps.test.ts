@@ -274,9 +274,9 @@ describe('the staff wing props (V4E)', () => {
     for (const [from, to] of [[front, inside], [inside, seat], [seat, inside], [inside, shelf], [seat, EVIDENCE_LOCKER.stand]]) {
       expect(interactables.canWalk(from, to), `${from.x},${from.z} -> ${to.x},${to.z}`).toBe(true);
     }
-    // It touches no other solid.
+    // It touches no other solid. The ceiling is far over it.
     for (const s of arcade.staticBoxes) {
-      if (s === locker || s.y + s.hy <= 0) continue;
+      if (s === locker || s.y + s.hy <= 0 || s.y - s.hy > locker.y + locker.hy) continue;
       const apart = Math.abs(s.x - locker.x) >= s.hx + locker.hx - 1e-6 || Math.abs(s.z - locker.z) >= s.hz + locker.hz - 1e-6;
       expect(apart, JSON.stringify(s)).toBe(true);
     }

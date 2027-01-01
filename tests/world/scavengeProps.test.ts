@@ -61,7 +61,7 @@ function reachableStands({ staticBoxes, doors }: Arcade, floor: 0 | 1): { x: num
     const x = i * CELL_M;
     const z = j * CELL_M;
     if (Math.abs(x) > 45 || Math.abs(z) > 35) throw new Error(`the flood fill escaped the building at ${x}, ${z}`);
-    // Keep the upper flood on the deck, away from the open stairs and atrium.
+    // Keep the upper flood in the casino, off its two stairs.
     if (floor === 1 && (x < 17 || x > 29 || Math.abs(z) > 17)) continue;
     if (!clear(x, z)) continue;
     stands.push({ x, z });
@@ -214,6 +214,15 @@ describe('ScavengeProps', () => {
   }
   const glint = (scene: THREE.Scene, n: number) => scene.getObjectByName(`scavenge_${n}`)!.getObjectByName('glint')!;
   const isShown = (o: THREE.Object3D | null): boolean => !o || (o.visible && isShown(o.parent));
+
+  it('hangs the casino\'s spot with its own floor, and the rest with the arcade', () => {
+    const [arcade, casino] = [new THREE.Group(), new THREE.Group()];
+    new ScavengeProps(arcade, { register: vi.fn(), unregister: vi.fn() }, casino);
+    const upstairs = SCAVENGE_SPOTS.flatMap(({ y }, n) => (y >= FLOOR_Y[1] ? [`scavenge_${n}`] : []));
+    expect(upstairs).toHaveLength(1);
+    expect(casino.children.map(({ name }) => name)).toEqual(upstairs);
+    expect(arcade.children).toHaveLength(SCAVENGE_SPOTS.length - 1);
+  });
 
   it('registers only active, unfound spots, and only during a shift', () => {
     const { props, live } = setup();

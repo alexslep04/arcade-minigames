@@ -1451,8 +1451,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
         expect(box!.hz).toBeCloseTo(sideways ? 0.7 : 0.6);
         expect(box!.y + box!.hy).toBeCloseTo(2.3);
 
-        // No other solid (walls, counters, plants...) overlaps the cabinet footprint.
-        const overlaps = staticBoxes.filter(b => b !== box && b.y + b.hy > 0 &&
+        // No other solid (walls, counters, plants...) overlaps the cabinet footprint, below the ceiling.
+        const overlaps = staticBoxes.filter(b => b !== box && b.y + b.hy > 0 && b.y - b.hy < box!.y + box!.hy &&
           Math.abs(b.x - box!.x) < b.hx + box!.hx && Math.abs(b.z - box!.z) < b.hz + box!.hz);
         expect(overlaps, placement.id).toHaveLength(0);
 
