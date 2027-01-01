@@ -1,20 +1,23 @@
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CROWD_BODY_RADIUS_M, GAP_DOOR_SKIP_M, ONE_PERSON_GAP_M, type StaticObstacleGrid } from '../../src/world/crowd';
-import { floorOf, type XZ } from '../../src/world/floors';
-import type { AssetRegistry } from '../../src/world/assets';
+import { floorOf, placeOfFeet, type XZ } from '../../src/world/floors';
+import { AssetRegistry } from '../../src/world/assets';
 import { InteractableManager } from '../../src/world/interactables';
 import { DELUXE_MACHINE, VENDING_MACHINES } from '../../src/world/jobSpots';
 import { planRoute } from '../../src/world/navPlan';
-import { createCustomerNpcState, findWaypointIndexPath, stepNpcAgent } from '../../src/world/npcs';
+import { NpcManager, createCustomerNpcState, findWaypointIndexPath, stepNpcAgent, type NpcAgentState } from '../../src/world/npcs';
 import { PLAYER_RADIUS_M } from '../../src/world/physics';
-import { DINER_BENCHES, DINER_TABLES, PLAYER_SEATS } from '../../src/world/playerSeats';
-import { createCustomerNavigationGraph, createGuardNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
+import { DINER_BENCHES, DINER_TABLES, PLAYER_SEATS, playerSeat } from '../../src/world/playerSeats';
+import { createCustomerNavigationGraph, createGuardNavigationGraph, createWorkerNavigationGraph, isGuardOpenableDoor } from '../../src/world/scene';
 import { SecurityGuardManager } from '../../src/world/securityGuards';
 import { VAULT_LOBBY_FRONT } from '../../src/world/vaultLayout';
+import { SeatOccupancy } from '../../src/world/casinoSeats';
+import { SeatingController } from '../../src/world/seating';
 import { walker } from './basementWalk';
 import { buildArcade, buildWorld } from './buildArcade';
 import { floorWalk } from './floorWalk';
+import { DT, frames, freeWorlds, openArcade, seeded, stage } from './crowdArcade';
 import { guardArcade, leaveOne, startAgain } from './guardArcade';
 import { createMock2dDocument } from './mock2d';
 
@@ -236,6 +239,123 @@ describe('the food court and its two rows of booths (V9)', () => {
   }, 60_000);
 });
 
+describe('a crowd in the food court (V9)', () => {
+  afterEach(freeWorlds);
+
+  it.each([1, 7, 42])('twelve customers go to and fro on every aisle while the player gets up and walks out: no one touches a booth or gets stuck, seed %i', async (seed) => {
+    const { world, physics, customers, interactables, tick, close } = await openArcade(seed);
+    const nodes = createCustomerNavigationGraph();
+    // The middle aisle twice, both outer ones, the two crossings with the restroom's front, and the entrance. Each both ways.
+    const WAYS = [
+      [33, 90, 89, 88, 86, 85, 28], [34, 90, 89, 88, 86, 87, 29], [28, 85, 24, 32, 33], [59, 29, 87, 30, 31, 34],
+      [85, 86, 87, 30], [24, 88, 30, 31, 89, 32],
+    ];
+    for (const way of WAYS) way.slice(1).forEach((to, i) => expect(nodes[way[i]].neighbors, `${way[i]} to ${to}`).toContain(to));
+    const trips = WAYS.flatMap((way) => [way, [...way].reverse()]).map((way) => ({ way, seconds: 0, done: 0, longest: 0 }));
+    // Each sets out from somewhere on his way.
+    const rng = seeded(seed * 7919);
+    const starts = trips.map(({ way }) => {
+      const next = 1 + Math.floor(rng() * (way.length - 1));
+      const [a, b, t] = [nodes[way[next - 1]], nodes[way[next]], rng()];
+      return { next, from: { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t } };
+    });
+    stage(customers, trips.map(({ way }, i) => [starts[i].from, nodes[way[starts[i].next]]] as const));
+    const agents = customers.getAgents() as NpcAgentState[];
+    /** On along his way from the node at `next`. */
+    const send = (i: number, next: number) => {
+      const [first, ...path] = trips[i].way.slice(next).map((n) => ({ x: nodes[n].x, z: nodes[n].z }));
+      Object.assign(agents[i], { activity: 'roaming', targetX: first.x, targetZ: first.z, path, targetSlotId: null, targetMachineId: null, targetStallId: null, targetSeatId: null });
+    };
+    starts.forEach(({ next }, i) => send(i, next));
+
+    const guardNodes = createGuardNavigationGraph();
+    const occupancy = new SeatOccupancy();
+    const seating = new SeatingController({
+      world: () => ({
+        getPlayerPosition: () => physics.getPlayerPosition(), getStaticFloor: () => world.getStaticFloor(),
+        sitPlayer: ({ x, z }) => physics.setPlayerPosition(x, 0, z), standPlayer: ({ x, y, z }) => physics.setPlayerPosition(x, y, z),
+      }),
+      occupancy, bodies: () => customers.getBodies(), guards: () => [], workers: () => [],
+    });
+    const [DOORWAY, STAIRS_HEAD]: XZ[] = [{ x: 29.17, z: -2 }, { x: 30.4, z: -2 }];
+    /** From either end of benches in both rows. */
+    const OUT: [seat: string, to: XZ][] = [
+      ['diner_bench_0_seat_1', DELUXE_MACHINE.stand], ['diner_bench_15_seat_0', RESTROOM_FRONT], ['diner_bench_5_seat_1', STAIRS_HEAD],
+      ['diner_bench_9_seat_1', VENDING_MACHINES[0].stand], ['diner_bench_6_seat_0', RESTROOM_FRONT], ['diner_bench_10_seat_0', STAIRS_HEAD],
+    ];
+    const SIT_S = 4;
+    const booths = [
+      ...DINER_BENCHES.map(({ x, z }) => ({ x, z, hx: 1, hz: 0.285 })), ...DINER_TABLES.map(({ x, z }) => ({ x, z, hx: 0.925, hz: 0.425 })),
+    ];
+    const closest = { metres: Infinity, where: '' };
+    let fewest = Infinity;
+    let meetings = 0;
+    const frame = (step: XZ | null, label: string) => {
+      const { bodies } = tick(step);
+      const walkers = bodies.slice(0, trips.length);
+      fewest = Math.min(fewest, walkers.filter(inCourt).length);
+      for (const b of walkers) for (const s of booths) {
+        const metres = Math.hypot(Math.max(0, Math.abs(b.x - s.x) - s.hx), Math.max(0, Math.abs(b.z - s.z) - s.hz));
+        if (metres < closest.metres) Object.assign(closest, { metres, where: `${b.id} at ${b.x.toFixed(2)}, ${b.z.toFixed(2)}, ${label}` });
+      }
+      // Two in the middle aisle, near enough to make way for each other, going opposite ways.
+      const middle = walkers.filter((b) => Math.abs(b.x - MIDDLE_X) < 1.1 && b.heading);
+      if (middle.some((a) => middle.some((b) => a.heading!.z * b.heading!.z < -0.5 && gap(a, b) < 1))) meetings++;
+      trips.forEach((trip, i) => {
+        trip.seconds += DT;
+        trip.longest = Math.max(trip.longest, trip.seconds);
+        const end = nodes[trip.way[trip.way.length - 1]];
+        const npc = agents[i];
+        if (gap(npc, end) < 0.25) {
+          trip.done++;
+          trip.seconds = 0;
+          trip.way.reverse();
+          send(i, 1);
+          return;
+        }
+        // Nobody is held up for so long that he gives up and goes elsewhere.
+        expect(gap(npc.path[npc.path.length - 1] ?? { x: npc.targetX, z: npc.targetZ }, end), `${npc.id}, ${label}`).toBeLessThan(1e-6);
+      });
+    };
+    for (const [id, to] of OUT) {
+      const seat = playerSeat(id)!;
+      physics.setPlayerPosition(seat.stand[0].x, 0, seat.stand[0].z);
+      expect(seating.sit(id), id).toBe(true);
+      for (let i = 0; i < frames(SIT_S); i++) frame(null, `with him in ${id}`);
+      seating.standUp();
+      const up = placeOfFeet(physics.getPlayerPosition());
+      expect(Math.min(...seat.stand.map((at) => gap(at, up))), `${id}: he got up at ${up.x}, ${up.z}`).toBeLessThan(0.01);
+      const route = planRoute(guardNodes, up, to, (a, b) => interactables.canWalk(a, b, isGuardOpenableDoor))!;
+      expect(route, id).not.toBeNull();
+      const metres = [up, ...route].reduce((sum, p, i, all) => (i ? sum + gap(all[i - 1], p) : 0), 0);
+      let seconds = 0;
+      while (route.length) {
+        const at = placeOfFeet(physics.getPlayerPosition());
+        const left = gap(at, route[0]);
+        if (left < 0.25) { route.shift(); continue; }
+        seconds += DT;
+        if (seconds > metres / 4.8 + 4) expect.fail(`${id} to ${to.x}, ${to.z}: after ${seconds.toFixed(1)} s he is at ${at.x.toFixed(2)}, ${at.z.toFixed(2)}`);
+        // The door to the vault's stairs, as he comes up to it. It stays open while he is near.
+        if (to === STAIRS_HEAD && gap(at, DOORWAY) < 2 && !world.isDoorOpen('vault_lobby_door')) world.toggleDoor('vault_lobby_door');
+        const pace = Math.min(left, 4.8 * DT);
+        frame({ x: ((route[0].x - at.x) / left) * pace, z: ((route[0].z - at.z) / left) * pace }, `on the way from ${id}`);
+      }
+      if (to === STAIRS_HEAD) expect(world.isDoorOpen('vault_lobby_door')).toBe(true);
+    }
+    // Everybody gets to the end of his first way and at least once all the way back.
+    for (let i = 0; i < frames(60) && trips.some(({ done }) => done < 2); i++) frame(null, 'afterwards');
+    expect(closest.metres, closest.where).toBeGreaterThanOrEqual(CROWD_BODY_RADIUS_M);
+    for (const { way, done, longest } of trips) {
+      expect(done, way.join()).toBeGreaterThanOrEqual(2);
+      expect(longest, way.join()).toBeLessThan(30);
+    }
+    // All of them were in there all along, and people did meet in the middle aisle.
+    expect(fewest).toBe(12);
+    expect(meetings).toBeGreaterThan(0);
+    close();
+  }, 60_000);
+});
+
 describe('the nodes that are only a way through (V9)', () => {
   it('come last, so every other node keeps its number, and no walk between the others changes', () => {
     for (const [graph, first] of [[createCustomerNavigationGraph(), 85], [createGuardNavigationGraph(), 145]] as const) {
@@ -262,6 +382,26 @@ describe('the nodes that are only a way through (V9)', () => {
     }
     expect(ends.size).toBeGreaterThan(40);
     for (const { x, z } of nodes.filter((n) => n.passing)) expect(ends.has(`${x}, ${z}, 0`), `${x}, ${z}`).toBe(false);
+  });
+
+  it('no customer starts out on one', async () => {
+    const nodes = createCustomerNavigationGraph();
+    const starts = (graph: typeof nodes) => NpcManager.create(new THREE.Scene(), new AssetRegistry(), graph, [], null, () => 0.5)
+      .then((customers) => {
+        const at = customers.getAgents().map(({ x, z, floor: on }) => ({ x, z, floor: on ?? 0 }));
+        customers.dispose();
+        return at;
+      });
+    const at = await starts(nodes);
+    for (const { x, z } of nodes.filter((n) => n.passing)) expect(at.filter((p) => p.floor === 0 && gap(p, { x, z }) < 0.1), `${x}, ${z}`).toEqual([]);
+    // They start where they would without it.
+    expect(at).toEqual(await starts(nodes.slice(0, 85).map((n) => ({ ...n, neighbors: n.neighbors.filter((j) => j < 85) }))));
+  });
+
+  it('the workers\' graph, numbered anew, carries no number of the guards\' graph', () => {
+    const nodes = createWorkerNavigationGraph();
+    expect(nodes.filter((n) => 'over' in n)).toEqual([]);
+    expect(nodes.filter((n) => n.passing)).toHaveLength(6);
   });
 
   it('every casino aisle still shares its patrol stop with the food court node below', () => {

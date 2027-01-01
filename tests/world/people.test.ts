@@ -4,8 +4,6 @@ import {
   CROWD_BODY_RADIUS_M,
   GHOST_AFTER_S,
   GHOST_MIN_SECONDS,
-  BODY_MAX_Y,
-  BODY_MIN_Y,
   CHOKE_RADIUS_M,
   GHOST_RELEASE_M,
   MAX_STEER_OFFSET_M,
@@ -20,22 +18,17 @@ import {
   type PlayerMoveSample,
   type XZ,
 } from '../../src/world/crowd';
-import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
-import { FLOOR_Y, floorOf, placeOfFeet, type FloorId } from '../../src/world/floors';
+import { AssetRegistry } from '../../src/world/assets';
+import { floorOf, placeOfFeet } from '../../src/world/floors';
 import { AREA_POINT_LOOK_SECONDS, GUARD_LOOK_TURN_RATE } from '../../src/world/guardSearch';
 import { InteractableManager } from '../../src/world/interactables';
-import { CASINO_COUCH_SEATS } from '../../src/world/casinoFurnishing';
-import { SeatOccupancy, type CasinoSeatSpot } from '../../src/world/casinoSeats';
-import { NpcManager, type NpcAgentState, type NpcRestroomContext } from '../../src/world/npcs';
+import type { NpcAgentState } from '../../src/world/npcs';
 import { People } from '../../src/world/people';
-import { PLAYER_RADIUS_M, PhysicsWorld, type AgentBody, type StaticBoxRecord } from '../../src/world/physics';
-import { StallOccupancy, type StallDoorId } from '../../src/world/restroomTraffic';
+import { PLAYER_RADIUS_M, PhysicsWorld, type AgentBody } from '../../src/world/physics';
+import type { StallDoorId } from '../../src/world/restroomTraffic';
 import {
   createCustomerNavigationGraph,
   createGuardNavigationGraph,
-  isGuardOpenableDoor,
-  type ArcadeWorld,
-  type CabinetAnchor,
 } from '../../src/world/scene';
 import { SECURITY_DESK_SEAT } from '../../src/world/securityRoom';
 import {
@@ -46,14 +39,10 @@ import {
 } from '../../src/world/securityGuards';
 import { createInitialState } from '../../src/sim/engine';
 import { ESCORT_FLEE_DISTANCE_M } from '../../src/stealthFlow';
-import { buildArcade, realPhysics } from './buildArcade';
-import { createMock2dDocument } from './mock2d';
-import { rememberWalks } from './rememberWalks';
+import { DT, NOBODY, frames, freeWorlds, openArcade, seeded, solidBoxes, stage, worlds } from './crowdArcade';
 
-const DT = 0.05;
 /** The player's sprint. */
 const SPRINT_MPS = 7.6;
-const NOBODY: ReadonlySet<string> = new Set();
 /** Contact with a capsule, centre to centre: both radii and the controller's 0.05 m gap. */
 const CONTACT_M = CROWD_BODY_RADIUS_M + PLAYER_RADIUS_M + 0.05;
 
@@ -61,17 +50,13 @@ const body = (id: string, x: number, z: number, over: Partial<CrowdBody> = {}): 
   id, kind: 'customer', x, z, heading: null, fixed: false, pursuing: false, ...over,
 });
 const openFloor = () => new StaticObstacleGrid([]);
-const frames = (seconds: number) => Math.round(seconds / DT);
 
-const worlds: PhysicsWorld[] = [];
 async function createPhysics(): Promise<PhysicsWorld> {
   const physics = await PhysicsWorld.create();
   worlds.push(physics);
   return physics;
 }
-afterEach(() => {
-  for (const world of worlds.splice(0)) world.dispose();
-});
+afterEach(freeWorlds);
 
 /** Records what `People` asks of the physics. */
 function stubPhysics() {
@@ -562,116 +547,7 @@ describe('the player against real capsules', () => {
 
 describe('people in the real arcade', () => {
   const nodes = createCustomerNavigationGraph();
-  const seeded = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const gap = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
-
-  /**
-   * The arcade with its colliders and doors live, 30 customers, and the frame as main.ts runs it.
-   * With `shift`, that shift's guards and the tail are on duty too.
-   */
-  async function openArcade(seed: number, shift?: number) {
-    const mockDoc = createMock2dDocument();
-    const { world, staticBoxes, populated, interactables } = await buildArcade();
-    rememberWalks(interactables);
-    const { physics, setDoorCollider } = await realPhysics(staticBoxes);
-    worlds.push(physics);
-    const built = (world as unknown as { physics: { getStaticBoxes(): unknown } }).physics;
-    Object.assign(world, {
-      physics: {
-        getStaticBoxes: built.getStaticBoxes,
-        setColliderEnabled: (collider: { id: number }, on: boolean) => setDoorCollider({ collider }, on),
-        getPlayerPosition: () => physics.getPlayerPosition(),
-        addAgentBody: () => physics.addAgentBody(),
-        setAgentBody: (...args: Parameters<PhysicsWorld['setAgentBody']>) => physics.setAgentBody(...args),
-        removeAgentBody: (agent: AgentBody) => physics.removeAgentBody(agent),
-        stepAgents: () => physics.stepAgents(),
-      },
-    });
-    const { cabinetAnchors, casinoSeatSpots, barSeatSpots } = populated as unknown as {
-      cabinetAnchors: CabinetAnchor[]; casinoSeatSpots: CasinoSeatSpot[]; barSeatSpots: CasinoSeatSpot[];
-    };
-    const rng = vi.fn(seeded(seed));
-    const customers = await NpcManager.create(
-      new THREE.Scene(), new AssetRegistry(), nodes, cabinetAnchors, null, rng);
-    const onCatch = vi.fn<(id: string) => void>();
-    const guards = shift === undefined ? null : await SecurityGuardManager.create(
-      new THREE.Scene(), new AssetRegistry(), createGuardNavigationGraph(), interactables, onCatch, undefined, {
-        canOpen: isGuardOpenableDoor,
-        isOpen: (id) => world.isDoorOpen(id),
-        open: (id) => { world.openDoorForGuard(id); },
-        inDoorway: (p) => world.isInDoorway(p),
-      }, seeded(seed + 1));
-    guards?.setSecurityDesk(SECURITY_DESK_SEAT);
-    guards?.reset(shift!, { tail: true });
-    // The mock canvases record every draw call, and nobody looks at the screens.
-    clearCabinetScreenUpdaters();
-    clearLiveScreenTextures();
-    mockDoc.restore();
-    const restroom: NpcRestroomContext = {
-      occupancy: new StallOccupancy(),
-      canCloseStall: () => true,
-      setStallDoor: (id, open, locked) => world.setStallDoorState(id, open, locked),
-      isStallDoorOpen: (id) => world.isDoorOpen(id),
-      stallDoorCenter: (id) => world.getStallDoorCenter(id),
-    };
-    const casino = { occupancy: new SeatOccupancy(), spots: [...casinoSeatSpots, ...barSeatSpots, ...CASINO_COUCH_SEATS] };
-    const people = world.createPeople();
-    physics.setPlayerPosition(0, 0, -21); // out of the way
-    /** One frame; the player then tries to walk by `step`. */
-    let move: PlayerMoveSample | null = null;
-    const state = createInitialState(() => 0.5);
-    const tick = (step: XZ | null = null, staff: readonly CrowdBody[] = guards?.getBodies(true) ?? [], wanted = false) => {
-      const at = physics.getPlayerPosition();
-      world.updateOuterDoorTraffic(customers.getAgents(), placeOfFeet(at), guards?.getAgents() ?? staff, DT);
-      const ctx = people.beginFrame(DT, [...customers.getBodies(), ...staff], placeOfFeet(at), move);
-      customers.update(DT, null, restroom, casino, ctx);
-      const bodies = customers.getBodies();
-      const escort = guards?.getEscortGuard();
-      people.syncBodies([...bodies, ...staff], placeOfFeet(at), escort ? new Set([escort.id]) : NOBODY);
-      move = null;
-      if (step) {
-        const to = physics.movePlayer(new THREE.Vector3(step.x, 0, step.z));
-        move = { desired: step, moved: { x: to.x - at.x, z: to.z - at.z } };
-      }
-      if (guards) {
-        world.update(DT, state);
-        const { x, z } = physics.getPlayerPosition();
-        guards.update(DT, new THREE.Vector3(x, 1.65, z), wanted, ctx);
-      }
-      return { ctx, bodies };
-    };
-    return {
-      world, physics, people, customers, casino, rng, tick, guards: guards!, onCatch,
-      close: () => {
-        guards?.dispose();
-        people.dispose();
-        customers.dispose();
-      },
-    };
-  }
-
-  /** What `getStaticFloor` is made of. */
-  function solidBoxes(world: ArcadeWorld, onFloor: FloorId = 0): StaticBoxRecord[] {
-    const ground = FLOOR_Y[onFloor];
-    const { physics, doors } = world as unknown as {
-      physics: { getStaticBoxes(): StaticBoxRecord[] }; doors: Map<string, { collider: unknown }>;
-    };
-    const leaves = new Set([...doors.values()].map((door) => door.collider));
-    return physics.getStaticBoxes().filter((b) =>
-      !leaves.has(b.collider) && b.y + b.hy > ground + BODY_MIN_Y && b.y - b.hy < ground + BODY_MAX_Y);
-  }
-
-  /** Two customers walking the given legs; the rest stand idle outside the arcade. */
-  function stage(customers: NpcManager, legs: readonly (readonly [XZ, XZ])[]): void {
-    (customers.getAgents() as NpcAgentState[]).forEach((npc, i) => {
-      const leg = legs[i];
-      Object.assign(npc, { path: [], targetSlotId: null, targetMachineId: null, targetStallId: null, targetSeatId: null });
-      Object.assign(npc, leg
-        ? { activity: 'roaming', x: leg[0].x, z: leg[0].z, targetX: leg[1].x, targetZ: leg[1].z }
-        : { activity: 'lounging', stateTimer: Infinity, x: 100 + i * 5, z: 100 });
-    });
-    customers.resetSteering();
-  }
 
   it('customers walking opposite ways down the hall keep apart', async () => {
     const { customers, tick, close } = await openArcade(1);

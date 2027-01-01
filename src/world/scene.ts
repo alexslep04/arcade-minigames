@@ -534,7 +534,8 @@ export function createWorkerNavigationGraph(): WaypointNode[] {
     const toVault = VAULT_WAYS_IN.some((at) => node.x === at.x && node.z === at.z && sameFloor(node, at));
     if (areaAt(node)?.workers !== false && !toVault) remap.set(i, remap.size);
   });
-  const nodes: WaypointNode[] = guard.filter((_, i) => remap.has(i)).map(node => ({
+  // Without `over`: only patrols ask for it, and its number is the guard graph's.
+  const nodes: WaypointNode[] = guard.filter((_, i) => remap.has(i)).map(({ over: _, ...node }) => ({
     ...node,
     neighbors: node.neighbors.filter(j => remap.has(j)).map(j => remap.get(j)!),
   }));
