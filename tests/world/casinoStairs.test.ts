@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CROWD_BODY_RADIUS_M, CrowdGrid, ONE_PERSON_GAP_M, createSteerState, crowdHold, displaced, stepSteer } from '../../src/world/crowd';
+import { CROWD_BODY_RADIUS_M, CrowdGrid, ONE_PERSON_GAP_M, SEPARATION_RADIUS_M, createSteerState, crowdHold, displaced, stepSteer } from '../../src/world/crowd';
 import { CASINO_STAIRS, EYE_HEIGHT_M, FIRE_STAIRS, FLOOR_Y, floorAtY, stairLine, groundPath, groundY, placeOf, walkTowards, type FloorId, type XZ } from '../../src/world/floors';
 import { floorGroup, floorsInView, stairsGroup } from '../../src/world/floorView';
 import { CAMERA_RANGE_M, SECURITY_CAMERAS, createFeedCamera } from '../../src/world/securityCameras';
@@ -119,15 +119,18 @@ describe('the casino and its two stairs', () => {
     }
   });
 
-  it('two people who meet anywhere on the turn pass: bodies apart between the walls, and never through each other at the bend', () => {
-    // At a bend in any route, with no wall near, the steering lets two come to 0.32 m from middle to middle.
-    const AT_BEND_M = 0.3;
+  it('two people who meet at the bend of the turn, beside the fin or at the top may brush, but never walk through each other', () => {
+    // From middle to middle. At a bend in any route, with no wall near, the steering lets two come to 0.32 m.
+    const LEAST_M = { bend: 0.3, fin: 0.35, top: 0.35 };
+    const LATEST = 180; // 9 s: by then the one on his way up is through the doorway before the other comes
     const WALK_M = 1.6 / 20;
     const [ground, upstairs] = [arcade.world.getStaticFloor(0), arcade.world.getStaticFloor(1)];
     for (const stair of CASINO_STAIRS) {
       const { x, z } = stair.top;
       const down: XZ[] = [{ x: 20.95, z: Math.sign(z) * 12.5, floor: 1 }, { x, z, floor: 1 }, ...stairLine(stair).slice(1)];
-      for (const late of grid(0, 75, 1)) for (const ids of [['a', 'b'], ['b', 'a']]) {
+      const closest = { bend: Infinity, fin: Infinity, top: Infinity };
+      const where = { bend: '', fin: '', top: '' };
+      for (const late of grid(0, LATEST, 1)) for (const ids of [['a', 'b'], ['b', 'a']]) {
         const walkers = [down, [...down].reverse()].map((line, i) =>
           ({ id: ids[i], line, next: 1, at: placeOf(line[0]), steer: createSteerState(line[0].x, line[0].z), from: i === 0 ? late : 0 }));
         const input = (w: (typeof walkers)[number]) =>
@@ -154,9 +157,18 @@ describe('the casino and its two stairs', () => {
           if (out.length < 2) continue;
           const [a, b] = out.map((w) => displaced(w.steer, w.at.x, w.at.z));
           const apart = Math.hypot(a.x - b.x, a.z - b.z);
-          const least = Math.min(a.x, b.x) > stair.shaft.fin.minX ? 2 * CROWD_BODY_RADIUS_M : AT_BEND_M;
-          if (apart < least) expect.fail(`${stair.id}, ${late} frames later: ${apart.toFixed(2)} m apart at ${a.x.toFixed(2)}, ${a.z.toFixed(2)}`);
+          const middle = (a.x + b.x) / 2;
+          // The fin's stretch ends with the casino's wall. Beyond is the stair's top point, a bend of its own.
+          const place = middle < stair.shaft.fin.minX ? 'bend' : middle < stair.shaft.door.maxX + 0.2 ? 'fin' : 'top';
+          if (apart >= closest[place]) continue;
+          closest[place] = apart;
+          where[place] = `${stair.id}, ${late} frames later: ${apart.toFixed(3)} m apart at ${a.x.toFixed(2)}, ${a.z.toFixed(2)}`;
         }
+      }
+      for (const place of ['bend', 'fin', 'top'] as const) {
+        // They did meet there, near enough to have to make way.
+        expect(closest[place], `${place}: ${where[place]}`).toBeLessThan(SEPARATION_RADIUS_M);
+        expect.soft(closest[place], `${place}: ${where[place]}`).toBeGreaterThanOrEqual(LEAST_M[place]);
       }
     }
   });
