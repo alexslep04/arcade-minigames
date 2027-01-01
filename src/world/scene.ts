@@ -157,7 +157,7 @@ import { touchesTrolley } from './rollingCrate';
 import { HideCrates3d } from './hideCrates3d';
 import { GoodsLift3d, VentGrilles3d } from './goodsLift3d';
 import { LIFT, VENT_ENDS, isInLiftCar } from './storageLayout';
-import { BAR_BOOTHS, SEAT_FURNITURE, SOUTH_BOOTHS, WAITING_BENCHES, type PlayerSeat } from './playerSeats';
+import { BAR_BOOTHS, DINER_ROWS_X, SEAT_FURNITURE, SOUTH_BOOTHS, WAITING_BENCHES, type PlayerSeat } from './playerSeats';
 import { SeatGlide } from './seating';
 import {
   DEFAULT_KEY_BINDINGS,
@@ -239,23 +239,22 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
     // Zone 6: East Corridor (sole crossing of x ∈ [13, 17], z ∈ [-3, 3])
     /* 23 */ { x: 15.0, z: 0.0, neighbors: [10, 24] },
 
-    // Grand Lucky Lounge Interior (x ∈ [17, 29], z ∈ [-17, 17])
-    /* 24 */ { x: 20.95, z: 0.0, neighbors: [23, 28, 30, 32] },
+    // Food court (x ∈ [17, 29], z ∈ [-17, 17]): the aisles West and East of its booths
+    /* 24 */ { x: 19.25, z: 0.0, neighbors: [23, 28, 30, 32] },
 
     // West Wing West Aisle (x = -27.5, fronting exterior Restroom doorway at x = -31, z = -10.5)
     /* 25 */ { x: -27.5, z: -19.5, neighbors: [16, 26] },
     /* 26 */ { x: -27.5, z: -10.5, neighbors: [17, 25, 27] },
     /* 27 */ { x: -27.5, z: -0.5, neighbors: [18, 26] },
 
-    // Grand Lucky Lounge Interior (continued)
-    /* 28 */ { x: 20.95, z: -12.5, neighbors: [24, 29] },
-    /* 29 */ { x: 26, z: -12.5, neighbors: [28, 30] },
-    /* 30 */ { x: 26, z: 0.0, neighbors: [24, 29, 31] },
-    /* 31 */ { x: 26, z: 6.6, neighbors: [30, 32, 34] },
-    // Both west of the aisle line, so a body has room to steer beside the roulette table.
-    /* 32 */ { x: 20.6, z: 6.6, neighbors: [24, 31, 33] },
-    /* 33 */ { x: 20.6, z: 11.5, neighbors: [32, 34] },
-    /* 34 */ { x: 26, z: 11.5, neighbors: [31, 33] },
+    // Food court (continued)
+    /* 28 */ { x: 19.25, z: -12.5, neighbors: [24, 29] },
+    /* 29 */ { x: 27.2, z: -12.5, neighbors: [28, 30] },
+    /* 30 */ { x: 27.2, z: 0.0, neighbors: [24, 29, 31] },
+    /* 31 */ { x: 27.2, z: 6.6, neighbors: [30, 32, 34] },
+    /* 32 */ { x: 19.25, z: 6.6, neighbors: [24, 31, 33] },
+    /* 33 */ { x: 19.25, z: 11.5, neighbors: [32, 34] },
+    /* 34 */ { x: 27.2, z: 11.5, neighbors: [31, 33] },
 
     // Island 1 East-side aisle (ensures cabinet_4..7 anchors at x = -6.27 route East of Island 1)
     /* 35 */ { x: -4.2, z: -9.5, neighbors: [5, 36] },
@@ -272,7 +271,7 @@ export function createArcadeNavigationGraph(): WaypointNode[] {
  * only to S_k. The casino annex starts with a node square before its door,
  * joined to both lounge aisles.
  * Coordinates clear the vanity, partitions and toilets. Then come the casino's aisles and stairs
- * (67-82) and the way round the South Hall's East island (83-84).
+ * (67-82), the way round the South Hall's East island (83-84) and the food court's middle aisle (85-90).
  */
 export function createCustomerNavigationGraph(): WaypointNode[] {
   const nodes = withCasinoRoutes(customerGroundRoutes());
@@ -281,17 +280,30 @@ export function createCustomerNavigationGraph(): WaypointNode[] {
     nodes[joins].neighbors.push(first + i);
     nodes.push({ x, z, neighbors: [joins, first + (1 - i)] });
   }
-  return nodes;
+  return withMiddleAisle(nodes);
 }
 
+/**
+ * The casino's aisles, each over the food court node it shares a patrol stop with and joined to the
+ * ones over those of `joins`. They have places of their own: what moves downstairs moves nothing here.
+ */
+const CASINO_AISLE_NODES: readonly (XZ & { over: number; joins: readonly number[] })[] = [
+  { x: 20.95, z: 0, over: 24, joins: [28, 30, 32] },
+  { x: 20.95, z: -12.5, over: 28, joins: [24, 29] },
+  { x: 26, z: -12.5, over: 29, joins: [28, 30] },
+  { x: 26, z: 0, over: 30, joins: [24, 29, 31] },
+  { x: 26, z: 6.6, over: 31, joins: [30, 32, 34] },
+  // Both west of the aisle line, so a body has room to steer beside the roulette table.
+  { x: 20.6, z: 6.6, over: 32, joins: [24, 31, 33] },
+  { x: 20.6, z: 11.5, over: 33, joins: [32, 34] },
+  { x: 26, z: 11.5, over: 34, joins: [31, 33] },
+];
+
 function withCasinoRoutes(nodes: WaypointNode[]): WaypointNode[] {
-  // Preserve the ground-floor node numbers used by patrols and room entry points.
-  const aisles = [24, 28, 29, 30, 31, 32, 33, 34];
   const start = nodes.length;
-  const upstairs = (id: number) => start + aisles.indexOf(id);
-  for (const id of aisles) {
-    const { x, z, neighbors } = nodes[id];
-    nodes.push({ x, z, floor: 1, neighbors: neighbors.filter(n => aisles.includes(n)).map(upstairs) });
+  const upstairs = (id: number) => start + CASINO_AISLE_NODES.findIndex(({ over }) => over === id);
+  for (const { x, z, over, joins } of CASINO_AISLE_NODES) {
+    nodes.push({ x, z, floor: 1, over, neighbors: joins.map(upstairs) });
   }
   for (const stair of CASINO_STAIRS) {
     let previous = 23;
@@ -302,6 +314,38 @@ function withCasinoRoutes(nodes: WaypointNode[]): WaypointNode[] {
     const aisle = upstairs(stair.top.z < 0 ? 28 : 33);
     nodes[previous].neighbors.push(aisle);
     nodes[aisle].neighbors.push(previous);
+  }
+  return nodes;
+}
+
+/** The food court's North crossing and the aisle between its two rows of booths. `joins` are nodes, `next` counts within this list. */
+const MIDDLE_AISLE_NODES: readonly (XZ & { joins: readonly number[]; next: readonly number[] })[] = (() => {
+  const middle = (DINER_ROWS_X[0] + DINER_ROWS_X[1]) / 2;
+  return [
+    { x: 19.25, z: -6.85, joins: [24, 28], next: [1] },
+    { x: middle, z: -6.85, joins: [], next: [0, 2, 3] },
+    { x: 27.2, z: -6.85, joins: [29, 30], next: [1] },
+    { x: middle, z: 0, joins: [24, 30], next: [1, 4] },
+    { x: middle, z: 6.6, joins: [31, 32], next: [3, 5] },
+    { x: middle, z: 11.5, joins: [33, 34], next: [4] },
+  ];
+})();
+
+/**
+ * Comes last, and only to walk through: patrols, strolls and starts are what they would be without it. Two
+ * of its nodes join the guards' one before the door to the vault, or the walk round the booths would count as longer
+ * than it is, and a noise down there would not be heard all over the food court.
+ */
+function withMiddleAisle(nodes: WaypointNode[]): WaypointNode[] {
+  const first = nodes.length;
+  for (const { x, z, joins, next } of MIDDLE_AISLE_NODES) {
+    for (const join of joins) nodes[join].neighbors.push(nodes.length);
+    nodes.push({ x, z, passing: true, neighbors: [...joins, ...next.map((i) => first + i)] });
+  }
+  const vaultFront = nodes.findIndex((node) => distanceOnFloor(node, VAULT_LOBBY_FRONT) < 1e-6);
+  if (vaultFront >= 0) for (const i of [first + 2, first + 3]) {
+    nodes[vaultFront].neighbors.push(i);
+    nodes[i].neighbors.push(vaultFront);
   }
   return nodes;
 }
@@ -342,8 +386,9 @@ function customerGroundRoutes(): WaypointNode[] {
  * security room (53-55) and employee restroom (56-57), then the casino restroom's front, entry and spine
  * (58-62), the staff wing (63-69), the vault (70-72), the South stairs from the lounge down (73-76)
  * and the basement (77-88, 89-94), the West stairs (95-98), the way from the food court down the East
- * stairs, past the vault and up the fire stairs into the hall (99-108), the storage hall (109-127)
- * and the Break Room's door to the staff hallway (128). Stall interiors are left out, so guards never
+ * stairs, past the vault and up the fire stairs into the hall (99-108), the storage hall (109-127),
+ * the Break Room's door to the staff hallway (128), the casino's aisles and stairs (129-144) and the
+ * food court's middle aisle (145-150). Stall interiors are left out, so guards never
  * path into a stall.
  */
 export function createGuardNavigationGraph(): WaypointNode[] {
@@ -460,7 +505,7 @@ export function createGuardNavigationGraph(): WaypointNode[] {
   // And the Break Room's way on to the staff hallway (128), before its door there: from the passage, the restroom's door and the room's middle.
   const throughDoor = nodes.push({ ...BREAK_ROOM_WING_DOOR_INSIDE, neighbors: [] }) - 1;
   for (const near of [wing + 4, bathroomFront, employeeRoomInside]) link(throughDoor, near);
-  return withCasinoRoutes(nodes);
+  return withMiddleAisle(withCasinoRoutes(nodes));
 }
 
 /**
@@ -2629,8 +2674,7 @@ export class ArcadeWorld {
 
     const loungeMidNorthLight = new THREE.PointLight(0xffd166, 16, 22, 1.25);
     loungeMidNorthLight.position.set(24.0, 4.2, -4.5);
-    // Offset the emergency panel over a clear stretch of the food court.
-    hangPanelClearOf(loungeMidNorthLight, 'x', CHANDELIERS.x, 2 * (CHANDELIERS.radius + CHANDELIERS.bulbRadius));
+    // Its emergency panel hangs over the middle aisle, clear of the booths' lamps.
     scene.add(loungeMidNorthLight);
 
     const loungeMidSouthLight = new THREE.PointLight(0xffaa44, 18, 24, 1.25);

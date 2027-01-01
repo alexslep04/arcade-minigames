@@ -2027,7 +2027,7 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
     }
   });
 
-  it('V3A guard nav: 145 nodes with restroom common areas, the V3B2 closet, the V3C employee room, the V3C2 security room, the V4B employee restroom, the V4E casino restroom and staff wing, the V5D vault, the V7 stairs, basement and West lobby, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
+  it('V3A guard nav: 151 nodes with restroom common areas, the V3B2 closet, the V3C employee room, the V3C2 security room, the V4B employee restroom, the V4E casino restroom and staff wing, the V5D vault, the V7 stairs, basement and West lobby, no stall interiors, every edge walkable through openable doors, and blockingDoors names the closed outer door', async () => {
     const mockDoc = createMock2dDocument();
     try {
       const { interactables } = await buildArcade();
@@ -2038,9 +2038,10 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       // + the employee room's 2 (V3C) + the security room's 3 (V3C2) + the employee restroom's 2 (V4B)
       // + the casino restroom's 5 and the staff wing's 7 (V4E) + the vault's 3 (V5D)
       // + the South stairs' 4, the basement's 18, the West stairs' 4, the vault side's 10, the storage hall's 19
-      // and the Break Room's at its door to the staff hallway (V7).
+      // and the Break Room's at its door to the staff hallway (V7) + the casino's 16 upstairs (V8)
+      // + the food court's middle aisle's 6 (V9).
       // The staff wing's last is before its West door, in the West wing.
-      expect(guard).toHaveLength(145);
+      expect(guard).toHaveLength(151);
       expect(guard.some(n => 'stallId' in n)).toBe(false);
       for (let i = 0; i < 37; i++) {
         expect(guard[i].x).toBe(arcade[i].x);
@@ -2058,7 +2059,8 @@ describe('V2C-3B Claw Machines & stall privacy (Task 5)', () => {
       // Before the door of the stairs to the vault, and downstairs before the vault's own and in it.
       expect(guard.slice(70, 73).map(n => [n.x, n.z, n.floor, n.zone])).toEqual([[27.6, -2, undefined, undefined], [29.8, 6.5, -1, undefined], [32.9, 6.5, -1, undefined]]);
       // Eight upstairs aisle nodes, then the two paths up from the East corridor.
-      expect(guard.slice(129).map(floorOf)).toEqual([...Array(8).fill(1), 0, 1, 1, 1, 0, 1, 1, 1]);
+      expect(guard.slice(129, 145).map(floorOf)).toEqual([...Array(8).fill(1), 0, 1, 1, 1, 0, 1, 1, 1]);
+      expect(guard.slice(145).every(n => n.passing && floorOf(n) === 0)).toBe(true);
       expect(guard.slice(73, 129).map(n => n.floor ?? 0)).toEqual([0, 0, 0, ...Array.from({ length: 19 }, () => -1), 0, 0, 0, -1, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0, ...Array.from({ length: 19 }, () => -1), 0]);
       expect(guard.slice(0, 71).every(n => n.floor === undefined)).toBe(true);
       expect(guard.filter(n => n.zone === 'west_restroom')).toHaveLength(6);

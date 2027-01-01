@@ -145,8 +145,9 @@ it('routes between a worker\'s places in the real arcade stay walkable and cheap
     // The longest are between the West and the casino restrooms, at either end of the arcade. The casino's
     // only entrance is at z 0, so the way to its restroom doubles back North (V5C) and more nodes look promising;
     // and since V7 the staff hallway leads through to the West wing, which is one more way to look at.
-    expect(most).toBeLessThanOrEqual(160);
-    expect(total / plans).toBeLessThanOrEqual(40);
+    // The food court's middle aisle is one more again (V9): 170 in place of 158 at the most, and 41.5 in place of 38.3 on average.
+    expect(most).toBeLessThanOrEqual(170);
+    expect(total / plans).toBeLessThanOrEqual(42);
     // One plan for each restocking.
     expect(mostByStairs).toBeLessThanOrEqual(200);
 

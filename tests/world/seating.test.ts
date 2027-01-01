@@ -302,6 +302,22 @@ describe('in the real arcade', () => {
     }
   });
 
+  it('food court: out of every booth with all the other seats taken, and somebody just up across the middle aisle', () => {
+    const diner = PLAYER_SEATS.filter(({ id }) => id.startsWith('diner_bench_'));
+    expect(diner).toHaveLength(32);
+    for (const seat of diner) {
+      const [own] = seat.stand;
+      player.setPlayerPose(new THREE.Vector3(own.x, 0, own.z), 1);
+      bodies.length = 0;
+      bodies.push(...diner.filter((other) => other !== seat).flatMap((other) => [other, ...(gap(other.stand[0], own) > 0.01 ? [other.stand[0]] : [])]));
+      expect(seating.sit(seat.id), seat.id).toBe(true);
+      for (let i = 0; i < 0.5 / DT; i++) frame();
+      seating.standUp();
+      for (let i = 0; i < 5; i++) frame();
+      expect(gap(player.getPlayerPosition(), own), seat.id).toBeLessThan(0.02);
+    }
+  });
+
   it('gets his breath back as when standing, looks round freely, and nothing moves while paused', () => {
     const seat = playerSeat('bar_stool_2')!;
     player.setPlayerPose(new THREE.Vector3(seat.stand[0].x, 0, seat.stand[0].z), Math.PI / 2, -0.5);

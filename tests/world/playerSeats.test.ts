@@ -54,8 +54,8 @@ describe('the seats the player can take (V6 B)', () => {
       stools: 4, lounge: 4, armchair: 1, booths: 4, casino: 3, waiting: 4, south: 6,
       breakCouch: 2, breakBench: 2, maintenance: 3, security: 1, office: 1,
     });
-    expect(count(/^diner_bench_/)).toBe(16);
-    expect(PLAYER_SEATS.length).toBe(51);
+    expect(count(/^diner_bench_/)).toBe(32);
+    expect(PLAYER_SEATS.length).toBe(67);
   });
 
   it('customers and staff sit in the very same places', () => {

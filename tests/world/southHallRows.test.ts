@@ -391,7 +391,7 @@ describe('the East island made whole (V9)', () => {
   it('the guards keep their nodes, walk to each new slot, and catch a player standing at one', async () => {
     const arcade = await guardArcade({ x: 9.5, z: 12 });
     const { guards, guard, interactables, caught, step, anchors, nodes } = arcade;
-    expect(nodes).toHaveLength(145);
+    expect(nodes).toHaveLength(151);
     for (const slot of NEW_SLOTS) {
       const at = placeOfFeet(anchors[slot].position);
       for (const from of [nodes[12], nodes[13], nodes[15]]) {

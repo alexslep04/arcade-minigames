@@ -302,14 +302,14 @@ describe('the casino restroom (V4E)', () => {
       [31.4, -9.6, [62, 64]], [31.4, -11.5, [60, 61, 63, 65]], [31.4, -13.4, [60, 62, 66]],
       [34.9, -9.6, [61], CASINO_STALLS[0]], [34.9, -11.5, [62], CASINO_STALLS[1]], [34.9, -13.4, [63], CASINO_STALLS[2]],
     ];
-    expect(customer).toHaveLength(59 + table.length + 16 + 2);
+    expect(customer).toHaveLength(59 + table.length + 16 + 2 + 6);
     table.forEach(([x, z, neighbors, stallId], i) => {
       const node = customer[59 + i];
       expect(near(node, { x, z }), `customer ${59 + i}`).toBeLessThan(1e-6);
       expect([...node.neighbors].sort((a, b) => a - b), `customer ${59 + i}`).toEqual(neighbors);
       expect([node.zone, node.stallId]).toEqual(['casino_restroom', stallId]);
     });
-    expect(guard).toHaveLength(145);
+    expect(guard).toHaveLength(151);
     expect(guard.slice(49, 58).map(({ x, z }) => [x, z])).toEqual([
       [-7.2, -21.2], [-7.2, -24.6], [-12.65, -21.2], [-12.65, -24.6],
       [11.4, -17.5], [14.4, -17.5], [15.3, -20], [-15.3, -27.9], [-15.3, -30.0],

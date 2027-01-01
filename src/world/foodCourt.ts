@@ -123,14 +123,16 @@ export function buildFoodCourt(scene: THREE.Scene, physics: Physics, interactabl
     box(court, teal, x, 0.009, 0, 0.12, 0.002, 34);
     box(court, coral, x + 0.15, 0.009, 0, 0.05, 0.002, 34);
   }
-  // Two pairs of booths leave both long aisles and the crossways to the exits clear.
+  // Two rows of four booths leave an aisle along each wall and one between them, and the crossways to the exits.
   for (const { x, z, side, name } of DINER_BENCHES) {
     const vinyl = z < 0 ? coral : teal;
     const bench = new THREE.Group();
     bench.name = name;
     court.add(bench);
-    box(bench, vinyl, x, 0.24, z, 2, 0.48, 0.57);
-    box(bench, vinyl, x, 0.76, z + side * 0.2, 2, 0.56, 0.16);
+    bench.add(new THREE.Mesh(mergeGeometries([
+      new THREE.BoxGeometry(2, 0.48, 0.57).translate(x, 0.24, z),
+      new THREE.BoxGeometry(2, 0.56, 0.16).translate(x, 0.76, z + side * 0.2),
+    ]), vinyl));
     physics.addStaticBox(x, 0.24, z, 1, 0.24, 0.285);
     physics.addStaticBox(x, 0.76, z + side * 0.2, 1, 0.28, 0.08);
     interactables.registerOccluder(bench);

@@ -504,9 +504,9 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
       ).toBe(false);
     }
 
-    // Spawn an NPC at Lobby node 0 (-1.0, -19.5) and force it to choose Lounge node (20.95, -12.5)
+    // Spawn an NPC at Lobby node 0 (-1.0, -19.5) and force it to choose the food court's node (19.25, -12.5)
     const lobbyNode = graph[0];
-    const loungeNodeIdx = graph.findIndex((n) => n.x === 20.95 && n.z === -12.5);
+    const loungeNodeIdx = graph.findIndex((n) => n.x === 19.25 && n.z === -12.5);
     const corridorIdx = graph.findIndex((n) => n.x === 15.0 && n.z === 0.0);
     expect(loungeNodeIdx).toBeGreaterThan(-1);
     expect(corridorIdx).toBeGreaterThan(-1);
@@ -555,7 +555,7 @@ describe('NPC pure state machine (createCustomerNpcState / stepNpcAgent)', () =>
 
     expect(passedThroughCorridor).toBe(true);
     expect(npc.activity).toBe('lounging');
-    expect(Math.hypot(npc.x - 20.95, npc.z - -12.5)).toBeLessThanOrEqual(0.2);
+    expect(Math.hypot(npc.x - 19.25, npc.z - -12.5)).toBeLessThanOrEqual(0.2);
   });
 });
 
@@ -730,10 +730,10 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
     return done();
   }
 
-  it('createCustomerNavigationGraph adds 30 restroom nodes, 8 upstairs aisles, two stair routes and the two nodes South of the East island', () => {
+  it('createCustomerNavigationGraph adds 30 restroom nodes, 8 upstairs aisles, two stair routes, the two nodes South of the East island and the food court\'s middle aisle', () => {
     const nodes = graph();
     const base = createArcadeNavigationGraph();
-    expect(nodes).toHaveLength(85);
+    expect(nodes).toHaveLength(91);
     nodes.forEach((n, i) => {
       for (const j of n.neighbors) {
         expect(nodes[j].neighbors, `${i} <-> ${j}`).toContain(i);
@@ -743,12 +743,17 @@ describe('V2C-3B customer restroom visits (Task 8)', () => {
       expect(nodes[i].x).toBe(base[i].x);
       expect(nodes[i].z).toBe(base[i].z);
       expect(nodes[i].zone).toBeUndefined();
-      const extra = nodes[i].neighbors.filter(j => !base[i].neighbors.includes(j));
+      const extra = nodes[i].neighbors.filter(j => !base[i].neighbors.includes(j) && !nodes[j].passing);
       expect(nodes[i].neighbors.slice(0, base[i].neighbors.length)).toEqual(base[i].neighbors);
       if (i === 26 || i === 13 || i === 28 || i === 29) expect(extra).toHaveLength(1);
       else expect(extra, `node ${i}`).toHaveLength(i === 23 || i === 15 ? 2 : 0);
     }
-    expect(nodes.slice(83)).toEqual([{ x: 4.5, z: 19, neighbors: [15, 84] }, { x: 9.5, z: 19, neighbors: [13, 83] }]);
+    expect(nodes.slice(83, 85)).toEqual([{ x: 4.5, z: 19, neighbors: [15, 84] }, { x: 9.5, z: 19, neighbors: [13, 83] }]);
+    expect(nodes.slice(85)).toEqual([
+      { x: 19.25, z: -6.85, passing: true, neighbors: [24, 28, 86] }, { x: 23.1, z: -6.85, passing: true, neighbors: [85, 87, 88] },
+      { x: 27.2, z: -6.85, passing: true, neighbors: [29, 30, 86] }, { x: 23.1, z: 0, passing: true, neighbors: [24, 30, 86, 89] },
+      { x: 23.1, z: 6.6, passing: true, neighbors: [31, 32, 88, 90] }, { x: 23.1, z: 11.5, passing: true, neighbors: [33, 34, 89] },
+    ]);
     const restroom = nodes.slice(37, 67);
     expect(restroom.every(n => /^(west|south|casino)_restroom$/.test(n.zone!))).toBe(true);
     expect(restroom.filter(n => n.zone === 'west_restroom')).toHaveLength(11);
@@ -2043,7 +2048,7 @@ describe('V4D customers in the crowd', () => {
       const near = (n: XZ) => Math.hypot(n.x - npc.x, n.z - npc.z);
       const start = nodes.map((_, i) => i).filter((i) => !nodes[i].stallId && floorOf(nodes[i]) === 0 && canWalk(npc, nodes[i]))
         .reduce((best, i) => (near(nodes[i]) < near(nodes[best]) ? i : best));
-      const routes = nodes.flatMap((n, i) => (n.zone === undefined && !stairAt(n) && near(n) > 0.3
+      const routes = nodes.flatMap((n, i) => (n.zone === undefined && !n.passing && !stairAt(n) && near(n) > 0.3
         ? [findWaypointIndexPath(nodes, start, i, canWalk)] : [])).filter((r) => r !== null);
       const roll = rng();
       const expected = routes[Math.floor(roll * routes.length)].map((i) => placeOf(nodes[i]));

@@ -414,7 +414,7 @@ export class SecurityGuardManager {
     const [tailSlot, basementSlot] = [this.meshes.length - 2, this.meshes.length - 1];
     // Out on the arcade floor: never downstairs, in a staff room or a restroom annex, and
     // never on the node before a staff door or the foot of the public stairs.
-    const onFloor = (node: WaypointXZ) => floorOf(node) === 0 && !isInStaffArea(node) && !node.zone &&
+    const onFloor = (node: WaypointXZ) => floorOf(node) === 0 && !isInStaffArea(node) && !node.zone && !node.passing &&
       !CASINO_STAIRS.some(stair => flatDistance(node, stair.bottom) < 1e-6) &&
       !(node.neighbors ?? []).some(j => this.graph[j] && isInStaffArea(this.graph[j]));
     // Shared out over these alone, so a new room never moves the guards' starts.
@@ -1241,15 +1241,16 @@ export class SecurityGuardManager {
         }
       }
     } else {
-      // The food court and the tables directly above it share a patrol stop.
+      // The food court and the tables above it share a patrol stop.
       // Split that stop's draw between the two floors so patrols elsewhere keep
       // their old frequency. Guards pass through the landings without idling there.
       const stops = new Map<string, number[]>();
       for (const i of parent.keys()) {
         const point = this.graph[i];
-        if (i === start || isLockedRoomNode(point) || isOffMiddleFloor(point) || stairAt(point)) continue;
+        if (i === start || point.passing || isLockedRoomNode(point) || isOffMiddleFloor(point) || stairAt(point)) continue;
         if (CASINO_STAIRS.some(s => [s.bottom, s.top, ...s.via].some(p => distanceOnFloor(point, p) < 1e-6))) continue;
-        const key = point.x + ',' + point.z;
+        const { x, z } = point.over === undefined ? point : this.graph[point.over];
+        const key = x + ',' + z;
         const levels = stops.get(key);
         if (levels) levels.push(i);
         else stops.set(key, [i]);

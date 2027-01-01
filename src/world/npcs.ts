@@ -60,6 +60,10 @@ export interface WaypointXZ {
   zone?: RestroomZone;
   /** Stall interior node: the stall door it sits behind. */
   stallId?: StallDoorId;
+  /** Only a way through: nobody starts there, strolls there or has it as a patrol stop, so it shifts no draw. */
+  passing?: boolean;
+  /** The node on the floor below that it shares a patrol stop with. */
+  over?: number;
 }
 
 export interface WaypointNode {
@@ -70,6 +74,8 @@ export interface WaypointNode {
   neighbors: number[];
   zone?: RestroomZone;
   stallId?: StallDoorId;
+  passing?: boolean;
+  over?: number;
 }
 
 /** What a customer needs to use a restroom stall. */
@@ -204,7 +210,7 @@ function hasNavigationEdges(waypoints: readonly WaypointXZ[]): boolean {
 /**
  * The nearest waypoint on the point's own side of the restroom walls: a restroom's for a point in
  * it, an open floor one for any other. The slots' stands are nearer to the casino restroom's stalls,
- * behind the wall, than to the aisle's nodes. The food court and casino share aisle coordinates on separate floors.
+ * behind the wall, than to the aisle's nodes. The casino lies over the food court, so a node counts only on the point's own floor.
  */
 function findNearestWaypointIndex(
   at: XZ,
@@ -385,7 +391,7 @@ function pickFreeWaypoint(
   // Restroom nodes are only reached through a stall reservation.
   const roamable = waypoints
     .map((wp, index) => ({ wp, index }))
-    .filter(({ wp }) => wp.zone === undefined && !stairAt(wp));
+    .filter(({ wp }) => wp.zone === undefined && !wp.passing && !stairAt(wp));
   const indexed = roamable.length > 0 ? roamable : waypoints.map((wp, index) => ({ wp, index }));
   const farWaypoints = indexed.filter(
     ({ wp }) => Math.hypot(wp.x - npc.x, wp.z - npc.z) > 0.3,
@@ -581,7 +587,7 @@ function pickDetour(
     }
   }
   const goals = waypoints.map((_, i) => i)
-    .filter((i) => cameFrom.has(i) && waypoints[i].zone === undefined && !stairAt(waypoints[i]) && distance(waypoints[i]) > 0.3);
+    .filter((i) => cameFrom.has(i) && waypoints[i].zone === undefined && !waypoints[i].passing && !stairAt(waypoints[i]) && distance(waypoints[i]) > 0.3);
   if (goals.length === 0) return null;
   const route: WaypointXZ[] = [];
   for (let i = pickRandomItem(goals, rng); i >= 0; i = cameFrom.get(i)!) {
@@ -1089,11 +1095,12 @@ export class NpcManager {
           neighbors: [...wp.neighbors],
           ...(wp.zone ? { zone: wp.zone } : {}),
           ...(wp.stallId ? { stallId: wp.stallId } : {}),
+          ...(wp.passing ? { passing: true } : {}),
         }
         : { x: wp.x, z: wp.z },
     );
     // Customers never spawn inside a restroom.
-    const spawnPoints = waypointsXZ.filter((wp) => wp.zone === undefined && !stairAt(wp));
+    const spawnPoints = waypointsXZ.filter((wp) => wp.zone === undefined && !wp.passing && !stairAt(wp));
     const machineSpots: MachineSpot[] = cabinetAnchors.map((anchor) => ({
       slotId: anchor.slotId,
       machineId: anchor.machineId,

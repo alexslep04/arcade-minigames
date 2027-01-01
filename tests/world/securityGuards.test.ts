@@ -2044,6 +2044,9 @@ it('V4D: without a crowd guards move exactly as before', async () => {
   // On the 58 nodes it was recorded with: later rooms' nodes come after them.
   const nodes = createGuardNavigationGraph().slice(0, 58)
     .map(n => ({ ...n, neighbors: n.neighbors.filter(j => j < 58) }));
+  // And where the food court's stood until its second row of booths (V9).
+  Object.entries({ 24: [20.95, 0], 28: [20.95, -12.5], 29: [26, -12.5], 30: [26, 0], 31: [26, 6.6], 32: [20.6, 6.6], 33: [20.6, 11.5], 34: [26, 11.5] })
+    .forEach(([i, [x, z]]) => Object.assign(nodes[Number(i)], { x, z }));
   const guards = await SecurityGuardManager.create(scene, assets, nodes, new InteractableManager(),
     vi.fn(), undefined, undefined, () => (s = (s * 16807) % 2147483647) / 2147483647);
   guards.setSecurityDesk(SECURITY_DESK_SEAT);

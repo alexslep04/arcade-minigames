@@ -91,8 +91,10 @@ const loungeSeat = (index: number): PlayerSeat => {
 const casinoSeat = (index: number, stand: readonly Point[]) =>
   customerSeat(CASINO_COUCH_SEATS[index], CASINO_COUCH.seatH, stand);
 
-/** The food court has two benches per table, with room to get up at either end. */
-export const DINER_TABLES = [-9.1, -4.6, 4.6, 9.1].map(z => ({ x: 23.4, z }));
+/** The food court's two rows of booths, each row's middle. The West one is the older, so its seats keep their ids. */
+export const DINER_ROWS_X = [21, 25.2] as const;
+/** Two benches per table, with room to get up at either end, also when somebody gets up across the middle aisle. */
+export const DINER_TABLES = DINER_ROWS_X.flatMap(x => [-9.1, -4.6, 4.6, 9.1].map(z => ({ x, z })));
 export const DINER_BENCHES = DINER_TABLES.flatMap(({ x, z }, i) => [-1, 1].map((side, j) => ({
   x, z: z + side * 0.96, side, name: `diner_bench_${2 * i + j}` as const,
 })));
