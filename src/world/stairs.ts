@@ -136,8 +136,9 @@ function buildCasinoStair(
   const deck = FLOOR_Y[1];
   stair.add(turn, deck - 0.2, deck);
   occlude(turn, deck - 0.5, deck - HIDDEN_BELOW_M);
-  // A sill over the edge where the casino's slab and the wall below it begin.
-  trim.add({ ...door, minX: door.minX - 0.2, maxX: door.maxX + 0.2 }, deck - 0.01, deck + 0.012);
+  // A sill over the edge where the casino's slab begins, and on over the top of the arcade's wall below.
+  trim.add({ ...turn, minX: turn.maxX - 0.2 }, deck - 0.01, deck + 0.012);
+  trim.add({ ...door, maxX: door.maxX + 0.2 }, deck - 0.01, deck + 0.012);
 
   const solid = (batch: BoxBatch, r: FloorRect, from: number, to: number) => {
     batch.add(r, from, to);

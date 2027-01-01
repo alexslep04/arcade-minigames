@@ -60,7 +60,7 @@ export interface CasinoShaft {
   turn: FloorRect;
   /** The short wall on the landing that carries on the steps' inner side, so that one walks round its end. */
   fin: FloorRect;
-  /** The doorway's width in the casino's wall. Its far side stands where a look past the fin's end from the steps meets it. */
+  /** The doorway's width in the casino's wall. Its far side stands where a look past the fin's end from the steps meets it, and far enough from that end for two people to pass. */
   door: FloorRect;
 }
 
@@ -239,15 +239,15 @@ export const CASINO_STAIRS: readonly (StairSpec & { shaft: CasinoShaft })[] = [-
     axis: 'z', from: side < 0 ? 5 : 0, to: side < 0 ? 0 : 5 }],
   shaft: {
     // From the corridor's wall to the end wall behind the turn.
-    block: { minX: 13.9 - SHAFT_WALL_M, maxX: CASINO_DECK.minX, ...onSide(side, 2.82, 14.2) },
+    block: { minX: 13.9 - SHAFT_WALL_M, maxX: CASINO_DECK.minX, ...onSide(side, 2.82, 14.8) },
     foot: { minX: 13.9, maxX: 15.9, ...onSide(side, 2.82, 4) },
-    turn: { minX: 13.9, maxX: CASINO_DECK.minX, ...onSide(side, 11.5, 14.15), floor: 1 },
-    fin: { minX: 15.9, maxX: 15.9 + SHAFT_WALL_M, ...onSide(side, 11.5, 12.7), floor: 1 },
-    door: { minX: CASINO_DECK.minX, maxX: CASINO_DECK.minX, ...onSide(side, 11.5, 13.4), floor: 1 },
+    turn: { minX: 13.9, maxX: CASINO_DECK.minX, ...onSide(side, 11.5, 14.75), floor: 1 },
+    fin: { minX: 15.9, maxX: 15.9 + SHAFT_WALL_M, ...onSide(side, 11.5, 13.1), floor: 1 },
+    door: { minX: CASINO_DECK.minX, maxX: CASINO_DECK.minX, ...onSide(side, 11.5, 14.1), floor: 1 },
   },
   bottom: { x: 14.9, z: side * 2.5 },
   // The first lies deep in the turn, so that the straight way to the top passes between the fin and the doorway's far side.
-  via: [{ x: 14.9, z: side * 13.45, floor: 1 }, { x: 14.9, z: side * 7.75, floor: 1 }],
+  via: [{ x: 14.9, z: side * 14, floor: 1 }, { x: 14.9, z: side * 7.75, floor: 1 }],
   top: { x: 18, z: side * 12.6, floor: 1 },
 }));
 export const ALL_STAIRS = [...STAIRS, ...CASINO_STAIRS];

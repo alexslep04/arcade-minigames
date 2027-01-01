@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CROWD_BODY_RADIUS_M } from '../../src/world/crowd';
-import { CASINO_STAIRS, EYE_HEIGHT_M, FIRE_STAIRS, FLOOR_Y, floorAtY, stairLine, groundPath, groundY, type FloorId, type XZ } from '../../src/world/floors';
+import { CROWD_BODY_RADIUS_M, CrowdGrid, ONE_PERSON_GAP_M, createSteerState, crowdHold, displaced, stepSteer } from '../../src/world/crowd';
+import { CASINO_STAIRS, EYE_HEIGHT_M, FIRE_STAIRS, FLOOR_Y, floorAtY, stairLine, groundPath, groundY, placeOf, walkTowards, type FloorId, type XZ } from '../../src/world/floors';
 import { floorGroup, floorsInView, stairsGroup } from '../../src/world/floorView';
 import { CAMERA_RANGE_M, SECURITY_CAMERAS, createFeedCamera } from '../../src/world/securityCameras';
 import { walker } from './basementWalk';
@@ -103,17 +103,62 @@ describe('the casino and its two stairs', () => {
     }
   });
 
-  it('the way round the turn is wide enough for two, and its corners leave a body room', () => {
-    const near = (p: XZ) => Math.min(...arcade.staticBoxes.filter((b) => b.y + b.hy > 5.1 && b.y - b.hy < 6.8).map((b) =>
-      Math.hypot(Math.max(0, Math.abs(p.x - b.x) - b.hx), Math.max(0, Math.abs(p.z - b.z) - b.hz))));
-    for (const { via: [turn], top } of CASINO_STAIRS) {
-      for (const t of grid(0, 1, 0.02)) {
-        const p = { x: turn.x + (top.x - turn.x) * t, z: turn.z + (top.z - turn.z) * t };
-        expect(near(p), JSON.stringify(p)).toBeGreaterThanOrEqual(CROWD_BODY_RADIUS_M + 0.1);
+  it('from the steps to the casino the floor is at least 1.3 m wide at every angle, so two can pass', () => {
+    const floor = arcade.world.getStaticFloor(1);
+    for (const { id, via: [turn], top, shaft } of CASINO_STAIRS) {
+      const steps = { x: turn.x, z: Math.sign(turn.z) * Math.min(Math.abs(shaft.turn.minZ), Math.abs(shaft.turn.maxZ)) };
+      for (const [from, to] of [[steps, turn], [turn, top]]) for (const t of grid(0, 1, 0.02)) {
+        const [x, z] = [from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t];
+        expect(floor.blockedDisc(x, z, CROWD_BODY_RADIUS_M), `${id} ${x}, ${z}`).toBe(false);
+        for (let turned = 0; turned < 180; turned += 5) {
+          const angle = THREE.MathUtils.degToRad(turned);
+          expect(floor.clearWidth(x, z, Math.cos(angle), Math.sin(angle), ONE_PERSON_GAP_M), `${id} ${x}, ${z} at ${turned} degrees`)
+            .toBeGreaterThanOrEqual(ONE_PERSON_GAP_M);
+        }
       }
     }
-    const gaps = arcade.world.getChokepoints().filter(({ x, floor }) => floor === 1 && x < 18);
-    expect(gaps).toEqual([]);
+  });
+
+  it('two people who meet anywhere on the turn pass: bodies apart between the walls, and never through each other at the bend', () => {
+    // At a bend in any route, with no wall near, the steering lets two come to 0.32 m from middle to middle.
+    const AT_BEND_M = 0.3;
+    const WALK_M = 1.6 / 20;
+    const [ground, upstairs] = [arcade.world.getStaticFloor(0), arcade.world.getStaticFloor(1)];
+    for (const stair of CASINO_STAIRS) {
+      const { x, z } = stair.top;
+      const down: XZ[] = [{ x: 20.95, z: Math.sign(z) * 12.5, floor: 1 }, { x, z, floor: 1 }, ...stairLine(stair).slice(1)];
+      for (const late of grid(0, 75, 1)) for (const ids of [['a', 'b'], ['b', 'a']]) {
+        const walkers = [down, [...down].reverse()].map((line, i) =>
+          ({ id: ids[i], line, next: 1, at: placeOf(line[0]), steer: createSteerState(line[0].x, line[0].z), from: i === 0 ? late : 0 }));
+        const input = (w: (typeof walkers)[number]) =>
+          ({ id: w.id, kind: 'customer' as const, ...w.at, target: w.line[w.next] ?? null, fixed: false, pursuing: false });
+        for (let frame = 0; walkers.every((w) => w.next < w.line.length); frame++) {
+          const out = walkers.filter((w) => frame >= w.from);
+          const crowd = new CrowdGrid();
+          crowd.rebuild(out.map((w) => {
+            const to = w.line[w.next];
+            const far = Math.hypot(to.x - w.at.x, to.z - w.at.z);
+            return { ...input(w), ...displaced(w.steer, w.at.x, w.at.z), heading: far ? { x: (to.x - w.at.x) / far, z: (to.z - w.at.z) / far } : null };
+          }));
+          const ctx = { grid: crowd, floor: ground, upstairs, player: null, chokepoints: arcade.world.getChokepoints(),
+            waiting: new Set<string>(), stepAside: new Map<string, XZ>(), ghosts: new Set<string>() };
+          for (const w of out) {
+            const to = w.line[w.next];
+            if (!crowdHold(w.steer, input(w), ctx, 0.05)) {
+              const far = Math.hypot(to.x - w.at.x, to.z - w.at.z);
+              walkTowards(w.at, to, Math.min(1, WALK_M / far));
+              if (far <= WALK_M) w.next++;
+            }
+            stepSteer(w.steer, input(w), ctx, 0.05);
+          }
+          if (out.length < 2) continue;
+          const [a, b] = out.map((w) => displaced(w.steer, w.at.x, w.at.z));
+          const apart = Math.hypot(a.x - b.x, a.z - b.z);
+          const least = Math.min(a.x, b.x) > stair.shaft.fin.minX ? 2 * CROWD_BODY_RADIUS_M : AT_BEND_M;
+          if (apart < least) expect.fail(`${stair.id}, ${late} frames later: ${apart.toFixed(2)} m apart at ${a.x.toFixed(2)}, ${a.z.toFixed(2)}`);
+        }
+      }
+    }
   });
 
   it('only what is drawn is in view, without a hole: nothing of a hidden floor would show', () => {
@@ -188,11 +233,11 @@ describe('the casino and its two stairs', () => {
         ['the West side', spots([13.85], [3.5, 6, 9, 11, 12, 13.3].map((z) => side * z), [5.2, 7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
         ['the East side', spots([15.95], [3.5, 6, 9, 11].map((z) => side * z), [5.2, 7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
         ['the wall round the turn', spots([16.3, 16.7], [side * 11.5], [5.2, 7.7, 9.8]), new THREE.Vector3(0, 0, 1)],
-        ['the return beside the steps', spots([15.95], [11.7, 12.2, 12.6].map((z) => side * z), [5.2, 7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
-        ['the far side of the doorway', spots([17], [side * 13.5, side * 14.4], [5.2, 7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
-        ['the end wall', spots([14.1, 15, 16.5], [side * 14.15], [5.2, 7.7, 9.8]), new THREE.Vector3(0, 0, 1)],
+        ['the return beside the steps', spots([15.95], [11.7, 12.4, 13].map((z) => side * z), [5.2, 7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
+        ['the far side of the doorway', spots([17.09], [side * 14.2, side * 15], [5.2, 7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
+        ['the end wall', spots([14.1, 15, 16.5], [side * 14.75], [5.2, 7.7, 9.8]), new THREE.Vector3(0, 0, 1)],
         ['the wall over the foot', spots([14.1, 15, 15.7], [side * 3.5], [2.6, 4.9, 5.2, 9.8]), new THREE.Vector3(0, 0, 1)],
-        ['the wall over the doorway', spots([17], [11.7, 12.6, 13.3].map((z) => side * z), [7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
+        ['the wall over the doorway', spots([17], [11.7, 12.6, 14].map((z) => side * z), [7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
         ['the roof', spots([14.1, 15, 16.5], [4.5, 9, 12.5].map((z) => side * z).filter((z) => Math.abs(z) > 11.5), [10.05]), new THREE.Vector3(0, 1, 0)],
         ['the roof over the steps', spots([14.1, 15.7], [4.5, 8, 11].map((z) => side * z), [10.05]), new THREE.Vector3(0, 1, 0)],
       ]),
@@ -215,7 +260,7 @@ describe('the casino and its two stairs', () => {
     const boxesAt = (p: THREE.Vector3) => arcade.staticBoxes.filter((b) =>
       Math.abs(p.x - b.x) < b.hx && Math.abs(p.y - b.y) < b.hy && Math.abs(p.z - b.z) < b.hz);
     for (const side of [-1, 1]) {
-      for (const p of spots([16.7, 17, 17.3], [11.7, 12.6, 13.3].map((z) => side * z), [5.1, 6, 7.3])) expect(boxesAt(p), at(p)).toEqual([]);
+      for (const p of spots([16.7, 17, 17.3], [11.7, 12.6, 13.4, 14].map((z) => side * z), [5.1, 6, 7.3])) expect(boxesAt(p), at(p)).toEqual([]);
       for (const p of spots([14, 14.9, 15.8], [2.9, 3.5, 3.95].map((z) => side * z), [0.1, 1, 2.3])) expect(boxesAt(p), at(p)).toEqual([]);
       for (const x of [14, 14.9, 15.8]) for (const along of grid(4.1, 11.4, 0.5)) for (const over of [0.1, 1, 2.3, 3.2]) {
         const p = new THREE.Vector3(x, groundY({ x, z: side * along }) + over, side * along);
