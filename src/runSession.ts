@@ -68,7 +68,7 @@ export class RunSession {
   /** From Home: the fresh run that is already behind it. */
   newGame(): void {
     const { parts } = this;
-    if (parts.screen() !== 'home') return;
+    if (!this.at('home')) return;
     this.begin(parts.saves.newRunId(), false);
     parts.home.close();
     parts.play();
@@ -77,7 +77,7 @@ export class RunSession {
   /** From Home's picker. A failure stays there. */
   loadDay(day: number): void {
     const { parts } = this;
-    if (parts.screen() !== 'home') return;
+    if (!this.at('home')) return;
     const result = parts.saves.load(day);
     if (result.status === 'failed') {
       parts.home.showLoadProblem(loadFailureText(result.reason, day));
@@ -98,7 +98,7 @@ export class RunSession {
   /** The report's own way on; the only thing that advances the day. */
   continueDay(): void {
     const { parts } = this;
-    if (parts.screen() !== 'report' || parts.getState().phase !== 'report') return;
+    if (!this.at('report') || parts.getState().phase !== 'report') return;
     parts.dispatch({ type: 'NEXT_SHIFT' });
     parts.showNextDay();
     parts.play();
@@ -107,7 +107,7 @@ export class RunSession {
   /** From Pause, the report or an ending, which has closed by then: `onCancel` brings that back. */
   restart(onCancel?: () => void): void {
     const { parts } = this;
-    if (!this.canLeave()) return;
+    if (!this.at('pause', 'report', 'ending')) return;
     this.askBeforeLoss('restart', () => {
       this.freshRun();
       this.begin(parts.saves.newRunId(), false);
@@ -116,7 +116,7 @@ export class RunSession {
   }
 
   returnHome(): void {
-    if (!this.canLeave()) return;
+    if (!this.at('pause', 'report', 'ending')) return;
     this.askBeforeLoss('home', () => {
       this.freshRun();
       this.parts.openHome();
@@ -126,21 +126,19 @@ export class RunSession {
   /** From the floor, or over the report. */
   pause(): void {
     const { parts } = this;
-    const screen = parts.screen();
-    if (screen !== 'play' && screen !== 'report') return;
-    this.pausedOver = screen;
+    if (!this.at('play', 'report')) return;
+    this.pausedOver = parts.screen() === 'report' ? 'report' : 'play';
     this.refreshSave();
     parts.openPause();
   }
 
   resume(): void {
-    if (this.parts.screen() === 'pause') this.parts.closePause(this.pausedOver);
+    if (this.at('pause')) this.parts.closePause(this.pausedOver);
   }
 
   /** Save Run, in Pause and on the report alike. A run that cannot be saved now makes no checkpoint, and the reason stays shown. */
   save(): void {
-    const screen = this.parts.screen();
-    if (screen === 'pause' || screen === 'report') this.trySave();
+    if (this.at('pause', 'report')) this.trySave();
   }
 
   /** What Save Run looks like with the state now, and nothing said of an earlier press. Call as the report opens. */
@@ -181,9 +179,9 @@ export class RunSession {
     parts.showRun();
   }
 
-  private canLeave(): boolean {
-    const screen = this.parts.screen();
-    return screen === 'pause' || screen === 'report' || screen === 'ending';
+  /** On one of these screens, with no question over it: until that is answered, nothing behind it counts. */
+  private at(...screens: SessionScreen[]): boolean {
+    return !this.parts.question.isOpen() && screens.includes(this.parts.screen());
   }
 
   private askBeforeLoss(leaving: 'restart' | 'home', leave: () => void, onCancel?: () => void): void {

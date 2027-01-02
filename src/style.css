@@ -570,6 +570,13 @@ body {
   z-index: 450;
 }
 
+/* They hold the focus so that no button does: no ring round the whole window. */
+.pause-panel:focus,
+.report-panel:focus,
+.ptw-modal-overlay--confirm:focus {
+  outline: none;
+}
+
 .confirm-panel {
   max-width: 420px;
   padding: 24px;

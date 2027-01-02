@@ -40,9 +40,25 @@ describe('the actions of the Pause menu', () => {
     });
   });
 
-  it('start with the focus on Resume, and keep the settings below', () => {
-    const { doc, container } = pause();
-    expect(doc.activeElement).toBe(buttonIn(container, 'Resume'));
+  it('start with the focus on the window: Space and Enter press nothing, and Tab comes to Resume first', () => {
+    const { doc, container, callbacks } = pause();
+    const panel = container.findOne((el) => el.attributes.role === 'dialog')!;
+    expect(doc.activeElement).toBe(panel);
+    expect((panel as unknown as HTMLElement).tabIndex).toBe(-1);
+    for (const key of [' ', 'Enter']) {
+      for (const [target, prevented] of [[panel, 1], [buttonIn(container, 'Resume'), 0]] as const) {
+        const preventDefault = vi.fn();
+        for (const cb of panel.listeners.keydown) cb({ key, repeat: false, target, preventDefault });
+        // Else Space would scroll the window.
+        expect(preventDefault, key).toHaveBeenCalledTimes(prevented);
+      }
+    }
+    expect(Object.values(callbacks).every((fn) => fn.mock.calls.length === 0)).toBe(true);
+    expect(container.findOne((el) => ['BUTTON', 'INPUT'].includes(el.tagName))).toBe(buttonIn(container, 'Resume'));
+  });
+
+  it('keep the settings below', () => {
+    const { container } = pause();
     for (const text of ['Mouse Sensitivity', '1.4x', 'Master Volume', '30%', 'Controls']) expect(container.textContent).toContain(text);
   });
 

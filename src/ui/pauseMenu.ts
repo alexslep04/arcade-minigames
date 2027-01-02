@@ -29,7 +29,7 @@ export class PauseMenuModal {
   private volumeReadout: HTMLSpanElement | null = null;
   private openState = false;
   private callbacks: PauseMenuCallbacks | null = null;
-  private resumeButton: HTMLButtonElement | null = null;
+  private panel: HTMLDivElement | null = null;
   private saveControl: SaveControl | null = null;
   private keyBindings: KeyBindings = DEFAULT_KEY_BINDINGS;
   private readonly keyButtons = new Map<KeyAction, HTMLButtonElement>();
@@ -64,6 +64,11 @@ export class PauseMenuModal {
     panel.setAttribute('aria-modal', 'true');
     panel.setAttribute('aria-label', 'Pause Menu');
     ignoreHeldKeys(panel);
+    panel.tabIndex = -1;
+    // Opened with the focus on itself: a jump as Pause opens presses nothing and scrolls nothing.
+    panel.addEventListener('keydown', (event) => {
+      if (event.target === panel && (event.key === ' ' || event.key === 'Enter')) event.preventDefault();
+    });
 
     const heading = doc.createElement('h2');
     heading.className = 'pause-heading';
@@ -144,10 +149,9 @@ export class PauseMenuModal {
       this.cancelCapture();
       this.callbacks?.[run]();
     };
-    const resumeBtn = dialogButton(doc, 'Resume', 'ptw-btn--primary', action('onResume'));
     const saveControl = new SaveControl(doc, action('onSaveRun'));
     actions.append(
-      resumeBtn,
+      dialogButton(doc, 'Resume', 'ptw-btn--primary', action('onResume')),
       dialogButton(doc, 'Restart Run', 'ptw-btn--danger', action('onRestart')),
       saveControl.button,
       saveControl.note,
@@ -208,7 +212,7 @@ export class PauseMenuModal {
     container.appendChild(overlay);
 
     this.overlay = overlay;
-    this.resumeButton = resumeBtn;
+    this.panel = panel;
     this.saveControl = saveControl;
     this.sensitivityInput = sensInput;
     this.sensitivityReadout = sensReadout;
@@ -242,7 +246,7 @@ export class PauseMenuModal {
 
     this.overlay.classList.remove('is-hidden');
     this.openState = true;
-    this.resumeButton?.focus({ preventScroll: true });
+    this.panel?.focus({ preventScroll: true });
   }
 
   showSave(view: SaveView): void {
@@ -306,7 +310,7 @@ export class PauseMenuModal {
       this.overlay.remove();
     }
     this.overlay = null;
-    this.resumeButton = null;
+    this.panel = null;
     this.saveControl = null;
     this.sensitivityInput = null;
     this.sensitivityReadout = null;

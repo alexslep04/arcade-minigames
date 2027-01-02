@@ -184,10 +184,19 @@ describe('a question', () => {
 
   it('keeps Tab to its two buttons', () => {
     const q = ask();
-    const panel = q.container.findOne((el) => el.attributes.role === 'alertdialog')!;
-    const tab = () => { for (const cb of panel.listeners.keydown) cb({ key: 'Tab', repeat: false, preventDefault: vi.fn() }); };
+    // All of the screen is the question's: a click on its text or beside it puts the focus here, not behind it.
+    const root = q.container.children[0];
+    expect((root as unknown as HTMLElement).tabIndex).toBe(-1);
+    const tab = () => {
+      const preventDefault = vi.fn();
+      for (const cb of root.listeners.keydown ?? []) cb({ key: 'Tab', repeat: false, preventDefault });
+      expect(preventDefault).toHaveBeenCalledTimes(1);
+    };
     tab();
     expect(q.doc.activeElement).toBe(q.button('Do it'));
+    tab();
+    expect(q.doc.activeElement).toBe(q.button('Cancel'));
+    root.focus();
     tab();
     expect(q.doc.activeElement).toBe(q.button('Cancel'));
   });

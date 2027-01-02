@@ -461,6 +461,30 @@ describe('Escape', () => {
     expect(g.screen).toBe('report');
   });
 
+  it('or an answer alone closes a question: every button behind it is dead', () => {
+    const g = savedRun(1);
+    load(g, 1);
+    const ask = () => g.question.ask({ title: 'Sure?', lines: [], yes: 'Yes', no: 'No', onYes: vi.fn() });
+    for (const screen of ['home', 'play', 'pause', 'report', 'ending'] as const) {
+      ask();
+      g.screen = screen;
+      const [state, stored] = [g.state, g.storage.text];
+      g.since();
+      const { session } = g;
+      session.resume();
+      session.save();
+      session.restart();
+      session.returnHome();
+      session.continueDay();
+      session.newGame();
+      session.loadDay(1);
+      session.pause();
+      expect([g.since(), g.screen, g.state === state, g.storage.text === stored], screen).toEqual([[], screen, true, true]);
+      expect(g.text()).toContain('Sure?');
+      g.press('No');
+    }
+  });
+
   it('leaves the picker for Home, and does nothing there', () => {
     const g = savedRun(1);
     g.press('Load Saved Game');

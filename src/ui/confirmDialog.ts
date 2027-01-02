@@ -20,6 +20,8 @@ export class ConfirmDialog {
     const before = doc.activeElement as HTMLElement | null;
     const root = doc.createElement('div');
     root.className = 'ptw-modal-overlay ptw-modal-overlay--confirm';
+    // A click on the text or beside the window puts the focus here, not behind the question.
+    root.tabIndex = -1;
     const panel = doc.createElement('div');
     panel.className = 'ptw-modal-panel confirm-panel';
     panel.setAttribute('role', 'alertdialog');
@@ -47,7 +49,7 @@ export class ConfirmDialog {
     const noButton = dialogButton(doc, no, 'ptw-btn--secondary', answer(onNo));
     const yesButton = dialogButton(doc, yes, 'ptw-btn--danger', answer(onYes));
     // Nothing behind the question can be reached by Tab.
-    panel.addEventListener('keydown', (event) => {
+    root.addEventListener('keydown', (event) => {
       if (event.key !== 'Tab') return;
       event.preventDefault();
       (doc.activeElement === noButton ? yesButton : noButton).focus({ preventScroll: true });
