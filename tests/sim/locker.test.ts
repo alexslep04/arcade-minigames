@@ -115,7 +115,7 @@ describe('locker storage', () => {
 
   it('a stored tool still counts as not returned', () => {
     const s = hold(mopStored(), 'toolkit');
-    expect(toolsOut(me(s))).toEqual(['toolkit', 'mop']);
+    expect(toolsOut(me(s), s.shelves)).toEqual(['toolkit', 'mop']);
     const ended = dispatch({ ...s, tickets: s.quota }, { type: 'CLOCK_OUT', playerId });
     expect(ended.phase).toBe('report');
     expect(ended.lastReport?.unreturnedTools).toEqual(['toolkit', 'mop']);

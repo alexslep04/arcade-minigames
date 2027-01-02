@@ -570,9 +570,9 @@ describe('clockOutConfirm (below quota, where clocking out ends the run)', () =>
   });
 
   it('a too-quick press does not skip on to the next reason either', () => {
-    const mop = clockOutConfirm(['mop'], false, null, 1000, 'skimmer');
-    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1749, 'skimmer')).toEqual(mop);
-    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1750, 'skimmer').warnedAt?.reason).toBe('contraband');
+    const mop = clockOutConfirm(['mop'], false, null, 1000, inHand('skimmer'));
+    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1749, inHand('skimmer'))).toEqual(mop);
+    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1750, inHand('skimmer')).warnedAt?.reason).toBe('contraband');
   });
 
   it('a warning armed for one reason does not confirm the other', () => {
@@ -588,13 +588,13 @@ describe('clockOutConfirm (below quota, where clocking out ends the run)', () =>
 
   it('says when the locker holds the missing tickets, and confirms the same way', () => {
     const hint = '200 more are in your locker. Carry them to make quota.';
-    const first = clockOutConfirm([], true, null, 1000, null, hint);
+    const first = clockOutConfirm([], true, null, 1000, [], hint);
     expect(first).toEqual({
       warning: `Clocking out below quota ends your run. ${hint} Jobs and hidden finds still pay cash. ` +
         'Press [E] again to clock out.',
       warnedAt: { reason: 'endsRun', ms: 1000 },
     });
-    expect(clockOutConfirm([], true, first.warnedAt, 2000, null, hint)).toEqual({ warning: null, warnedAt: null });
+    expect(clockOutConfirm([], true, first.warnedAt, 2000, [], hint)).toEqual({ warning: null, warnedAt: null });
   });
 
   it('quota met between the presses with nothing out clocks out as usual', () => {
@@ -603,12 +603,16 @@ describe('clockOutConfirm (below quota, where clocking out ends the run)', () =>
   });
 });
 
+/** The tool as the clock-out finds it in his hand. */
+const inHand = (tool: ToolId) => [{ tool, onShelf: false }];
+const onShelf = (tool: ToolId) => ({ tool, onShelf: true });
+
 describe('clockOutConfirm (with the deed in hand)', () => {
   const GIVES_BACK = 'Clocking out gives the deed back. Carry it out of the front entrance instead. ' +
     'Press [E] on the manager again to clock out anyway.';
   /** One press on the manager. */
   const press = (o: { deed: boolean; endsRun?: boolean; tools?: ToolId[]; warnedAt?: ClockOutWarnedAt | null; ms: number }) =>
-    clockOutConfirm(o.tools ?? [], o.endsRun ?? false, o.warnedAt ?? null, o.ms, null, null, o.deed);
+    clockOutConfirm(o.tools ?? [], o.endsRun ?? false, o.warnedAt ?? null, o.ms, [], null, o.deed);
 
   it('above quota: warns first, and a second press clocks out', () => {
     const first = press({ deed: true, ms: 1000 });
@@ -651,9 +655,9 @@ describe('finedEquipment (no warning when the clock-out ends the run)', () => {
   const player = withTool(onShift, LOCAL_PLAYER_ID, 'mop').players[LOCAL_PLAYER_ID];
 
   it('lists the carried equipment only when the quota is met', () => {
-    expect(finedEquipment(100, 100, player)).toEqual(['mop']);
-    expect(finedEquipment(99, 100, player)).toEqual([]);
-    expect(finedEquipment(100, 100, undefined)).toEqual([]);
+    expect(finedEquipment(100, 100, player, onShift.shelves)).toEqual(['mop']);
+    expect(finedEquipment(99, 100, player, onShift.shelves)).toEqual([]);
+    expect(finedEquipment(100, 100, undefined, onShift.shelves)).toEqual([]);
     // What he left on a storage shelf is out as well.
     const shelves = { seed: 0, stored: { shelf_0_0_0_0: { item: { kind: 'tool' as const, tool: 'toolkit' as const }, playerId: player.id } } };
     expect(finedEquipment(100, 100, player, shelves)).toEqual(['mop', 'toolkit']);
@@ -661,7 +665,7 @@ describe('finedEquipment (no warning when the clock-out ends the run)', () => {
   });
 
   it('below quota: the warning is about the run, never the equipment', () => {
-    const { warning } = clockOutConfirm(finedEquipment(0, 100, player), true, null, 1000);
+    const { warning } = clockOutConfirm(finedEquipment(0, 100, player, onShift.shelves), true, null, 1000);
     expect(warning).toContain('ends your run');
     expect(warning).not.toContain('Mop');
   });
@@ -752,47 +756,62 @@ describe('V3C2 contraband copy', () => {
   it('the clock-out warns once about the Skimmer, and a second press goes through', () => {
     const SKIMMER = 'Clocking out with the Skimmer gets it confiscated: next shift a guard tails you. ' +
       'Press [E] on the manager again to clock out anyway.';
-    const first = clockOutConfirm([], false, null, 1000, 'skimmer');
+    const first = clockOutConfirm([], false, null, 1000, inHand('skimmer'));
     expect(first).toEqual({ warning: SKIMMER, warnedAt: { reason: 'contraband', ms: 1000 } });
     expect(formatPrompt(first.warning!, { ...DEFAULT_KEY_BINDINGS, interact: 'KeyQ' }))
       .toContain('Press [Q] on the manager again');
-    expect(clockOutConfirm([], false, first.warnedAt, 1000 + CLOCK_OUT_CONFIRM_MS, 'skimmer'))
+    expect(clockOutConfirm([], false, first.warnedAt, 1000 + CLOCK_OUT_CONFIRM_MS, inHand('skimmer')))
       .toEqual({ warning: null, warnedAt: null });
     // Too late: it warns again.
-    expect(clockOutConfirm([], false, first.warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS, 'skimmer').warning).toBe(SKIMMER);
+    expect(clockOutConfirm([], false, first.warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS, inHand('skimmer')).warning).toBe(SKIMMER);
     // Not holding it: no warning.
     expect(clockOutConfirm([], false, null, 1000)).toEqual({ warning: null, warnedAt: null });
     // Below quota the run ends anyway: only that warning.
-    expect(clockOutConfirm([], true, null, 1000, 'skimmer').warnedAt?.reason).toBe('endsRun');
+    expect(clockOutConfirm([], true, null, 1000, inHand('skimmer')).warnedAt?.reason).toBe('endsRun');
   });
 
   it('the clock-out warns once about held clippers, then goes through', () => {
     expect(CLIPPERS_CLOCK_OUT_WARNING).toBe(
       'Clocking out with the Wire Clippers gets them confiscated: next shift a guard tails you. ' +
       'Press [E] on the manager again to clock out anyway.');
-    expect(contrabandClockOutWarning('wireClippers')).toBe(CLIPPERS_CLOCK_OUT_WARNING);
-    expect(contrabandClockOutWarning('skimmer')).toBe(SKIMMER_CLOCK_OUT_WARNING);
-    const first = clockOutConfirm([], false, null, 0, 'wireClippers');
+    expect(contrabandClockOutWarning(inHand('wireClippers'))).toBe(CLIPPERS_CLOCK_OUT_WARNING);
+    expect(contrabandClockOutWarning(inHand('skimmer'))).toBe(SKIMMER_CLOCK_OUT_WARNING);
+    const first = clockOutConfirm([], false, null, 0, inHand('wireClippers'));
     expect(first).toEqual({ warning: CLIPPERS_CLOCK_OUT_WARNING, warnedAt: { reason: 'contraband', ms: 0 } });
-    expect(clockOutConfirm([], false, first.warnedAt, CLOCK_OUT_CONFIRM_MS, 'wireClippers').warning).toBeNull();
+    expect(clockOutConfirm([], false, first.warnedAt, CLOCK_OUT_CONFIRM_MS, inHand('wireClippers')).warning).toBeNull();
     // A tool that is not contraband never brings this warning.
-    expect(clockOutConfirm([], false, null, 0, 'plunger').warning).toBeNull();
+    expect(clockOutConfirm([], false, null, 0, inHand('plunger')).warning).toBeNull();
+  });
+
+  it('says which contraband is on a storage shelf, and names both when two are out (V9)', () => {
+    const TAIL = 'confiscated: next shift a guard tails you. Press [E] on the manager again to clock out anyway.';
+    const first = clockOutConfirm([], false, null, 1000, [onShelf('skimmer')]);
+    expect(first).toEqual({
+      warning: `The Skimmer is on a storage shelf. Clocking out gets it ${TAIL}`, warnedAt: { reason: 'contraband', ms: 1000 },
+    });
+    expect(clockOutConfirm([], false, first.warnedAt, 2000, [onShelf('skimmer')]).warning).toBeNull();
+    expect(contrabandClockOutWarning([onShelf('wireClippers')]))
+      .toBe(`The Wire Clippers are on a storage shelf. Clocking out gets them ${TAIL}`);
+    expect(contrabandClockOutWarning([...inHand('wireClippers'), onShelf('skimmer')]))
+      .toBe(`The Wire Clippers are in your hands and the Skimmer is on a storage shelf. Clocking out gets them ${TAIL}`);
+    expect(contrabandClockOutWarning([onShelf('skimmer'), onShelf('wireClippers')]))
+      .toBe(`The Skimmer and Wire Clippers are on storage shelves. Clocking out gets them ${TAIL}`);
   });
 
   it('with the Skimmer in hand and a tool in the locker, each warning is given once, in turn', () => {
-    const mop = clockOutConfirm(['mop'], false, null, 1000, 'skimmer');
+    const mop = clockOutConfirm(['mop'], false, null, 1000, inHand('skimmer'));
     expect(mop.warning).toContain('Return the Mop first');
     expect(mop.warnedAt).toEqual({ reason: 'equipment', ms: 1000 });
-    const skimmer = clockOutConfirm(['mop'], false, mop.warnedAt, 2000, 'skimmer');
+    const skimmer = clockOutConfirm(['mop'], false, mop.warnedAt, 2000, inHand('skimmer'));
     expect(skimmer.warning).toContain('Clocking out with the Skimmer');
     expect(skimmer.warnedAt).toEqual({ reason: 'contraband', ms: 2000 });
-    expect(clockOutConfirm(['mop'], false, skimmer.warnedAt, 3000, 'skimmer')).toEqual({ warning: null, warnedAt: null });
+    expect(clockOutConfirm(['mop'], false, skimmer.warnedAt, 3000, inHand('skimmer'))).toEqual({ warning: null, warnedAt: null });
     // Too late for the second: back to the first.
-    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS, 'skimmer').warnedAt?.reason)
+    expect(clockOutConfirm(['mop'], false, mop.warnedAt, 1001 + CLOCK_OUT_CONFIRM_MS, inHand('skimmer')).warnedAt?.reason)
       .toBe('equipment');
     // A Skimmer picked up after the equipment warning is still warned about.
     const tools = clockOutConfirm(['mop'], false, null, 1000);
-    expect(clockOutConfirm(['mop'], false, tools.warnedAt, 2000, 'skimmer').warnedAt?.reason).toBe('contraband');
+    expect(clockOutConfirm(['mop'], false, tools.warnedAt, 2000, inHand('skimmer')).warnedAt?.reason).toBe('contraband');
   });
 });
 

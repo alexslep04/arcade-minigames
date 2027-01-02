@@ -3600,7 +3600,7 @@ async function bootstrap(): Promise<void> {
           state.tickets < state.quota,
           clockOutWarnedAt,
           performance.now(),
-          (player && contrabandToolsOut(player, state.shelves)[0]) ?? null,
+          player ? contrabandToolsOut(player, state.shelves) : [],
           lockerQuotaHint(state, LOCAL_PLAYER_ID),
           carriesDeed(state),
         );

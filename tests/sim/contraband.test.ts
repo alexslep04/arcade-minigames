@@ -183,7 +183,7 @@ describe('contraband', () => {
 
     // In the locker: kept across NEXT_SHIFT, no fine, no penalty.
     const stored = storeTool(hold(shift(), 'skimmer'));
-    expect(toolsOut(me(stored))).toEqual([]);
+    expect(toolsOut(me(stored), stored.shelves)).toEqual([]);
     const ended = clockOut(stored);
     expect(me(ended).locker.tool).toBe('skimmer');
     expect(ended.lastReport?.unreturnedTools).toEqual([]);

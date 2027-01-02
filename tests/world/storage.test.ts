@@ -414,6 +414,17 @@ describe('the storage hall and the prize cage (V7)', () => {
       expect(reached.size).toBe(usable.length);
     });
 
+    it('a free bay stands clearly before the pickup behind it, not level with it', () => {
+      for (const seed of [11, 977]) {
+        show(day(seed));
+        const fronts = [...openBays(seed)].filter((id) => id.startsWith('shelf_4_1_'));
+        expect(fronts.length).toBeGreaterThan(0);
+        const front = (id: string) => new THREE.Box3().setFromObject(arcade.scene.getObjectByName(id)!).max.z;
+        const plates = Math.max(front(BOTTLE_SHELF.id), front(TICKET_ROLL_SHELF.id));
+        for (const id of fronts) expect(front(id) - plates, id).toBeGreaterThan(0.003);
+      }
+    });
+
     it('with nothing to put down, the job supplies are fetched through the gaps before them as ever', () => {
       for (const seed of [11, 977, 5, 6]) {
         show(day(seed));

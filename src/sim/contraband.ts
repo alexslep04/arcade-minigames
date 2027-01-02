@@ -41,10 +41,15 @@ export function carriesContraband(player: PlayerState): boolean {
   return isContrabandTool(player.staff.heldTool) || player.pockets.securityKeys.length > 0;
 }
 
-/** The contraband tools shift end would find: the one in hand, and any he left on the shelves. */
-export function contrabandToolsOut(player: PlayerState, shelves: ShelvesState): ToolId[] {
-  return [player.staff.heldTool, ...shelvedTools(shelves, player.id)]
-    .filter((tool): tool is ToolId => isContrabandTool(tool));
+/** A contraband tool where shift end finds it: in a hand, or on a storage shelf. */
+export interface ContrabandOut { tool: ToolId; onShelf: boolean }
+
+/** The contraband tools shift end would find: the one in hand, then any he left on the shelves. */
+export function contrabandToolsOut({ id, staff }: PlayerState, shelves: ShelvesState): ContrabandOut[] {
+  return [
+    ...(staff.heldTool ? [{ tool: staff.heldTool, onShelf: false }] : []),
+    ...shelvedTools(shelves, id).map((tool) => ({ tool, onShelf: true })),
+  ].filter(({ tool }) => isContrabandTool(tool));
 }
 
 /**
@@ -53,7 +58,7 @@ export function contrabandToolsOut(player: PlayerState, shelves: ShelvesState): 
  * keycards, and radios are no contraband.
  */
 export function confiscateAtShiftEnd(player: PlayerState, shelves: ShelvesState): { player: PlayerState; contraband: Contraband } {
-  const taken = contrabandToolsOut(player, shelves);
+  const taken = contrabandToolsOut(player, shelves).map(({ tool }) => tool);
   const pendingNextShift = player.penalty.pendingNextShift || taken.length > 0;
   return {
     player: {

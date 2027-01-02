@@ -103,10 +103,10 @@ describe('equipment constants', () => {
 
   it('reports the held tool and returns it, leaving cards', () => {
     const state = shift();
-    expect(toolsOut(me(state))).toEqual([]);
-    expect(toolsOut(me(hold(state, 'mop')))).toEqual(['mop']);
+    expect(toolsOut(me(state), state.shelves)).toEqual([]);
+    expect(toolsOut(me(hold(state, 'mop')), state.shelves)).toEqual(['mop']);
     // The Skimmer is contraband, not equipment: it is never fined.
-    expect(toolsOut(me(hold(state, 'skimmer')))).toEqual([]);
+    expect(toolsOut(me(hold(state, 'skimmer')), state.shelves)).toEqual([]);
     // V9: nor is it on a storage shelf, where anything else counts for whoever left it there.
     const left = (tool: ToolId, by: string) => ({ item: { kind: 'tool' as const, tool }, playerId: by });
     const shelves = { seed: 0, stored: { shelf_0_0_0_0: left('plunger', playerId), shelf_0_0_0_1: left('toolkit', 'two'), shelf_0_0_0_2: left('wireClippers', playerId) } };
@@ -363,7 +363,7 @@ describe('shift end and catches', () => {
       const contraband = tool === 'skimmer' || tool === 'wireClippers';
       const state = passing(1000, tool);
       const out = contraband ? [] : [tool];
-      expect(toolsOut(me(state)), tool).toEqual(out);
+      expect(toolsOut(me(state), state.shelves), tool).toEqual(out);
       const ended = clockOut(state);
       expect(ended.lastReport?.unreturnedTools, tool).toEqual(out);
       expect(me(ended).nextShiftDeductionCents, tool).toBe(contraband ? 0 : 100);

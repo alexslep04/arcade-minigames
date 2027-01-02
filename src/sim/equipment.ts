@@ -191,8 +191,8 @@ export function toolPlace(state: GameState, tool: ToolId): 'hand' | 'locker' | '
  * end, those he left on the `shelves` included. Contraband tools are not: they are
  * confiscated from a hand or a shelf, kept in the locker, never fined.
  */
-export function toolsOut(player: PlayerState, shelves?: ShelvesState): ToolId[] {
-  return [player.staff.heldTool, player.locker.tool, ...(shelves ? shelvedTools(shelves, player.id) : [])]
+export function toolsOut(player: PlayerState, shelves: ShelvesState): ToolId[] {
+  return [player.staff.heldTool, player.locker.tool, ...shelvedTools(shelves, player.id)]
     .filter((tool): tool is ToolId => tool !== null && !isContrabandTool(tool));
 }
 

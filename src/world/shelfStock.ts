@@ -9,6 +9,8 @@ import { shelfBaySpot, STORAGE_RACKS, type ShelfBaySpot, type StorageGoods } fro
 const GROUND_Y = FLOOR_Y[-1];
 /** What is aimed at stands this far before the rack, so that the rack does not hide it. */
 const TARGET_M = 0.02;
+/** And this much further out, clear of the job supplies' own plates (storageLayout.ts), which it is aimed at before. */
+const TARGET_GAP_M = 0.005;
 /** Kept clear at both ends of a bay, so two side by side are never mixed up. */
 const TARGET_MARGIN_M = 0.03;
 /** Where a thing put on a shelf stands: so far behind its front. */
@@ -86,7 +88,7 @@ export class ShelfStock {
     const target = new THREE.Mesh(this.targetGeometry, this.targetMaterial);
     target.name = bay.id;
     target.visible = false;
-    const [along, across] = [(from + to) / 2, face + out * TARGET_M / 2];
+    const [along, across] = [(from + to) / 2, face + out * (TARGET_GAP_M + TARGET_M / 2)];
     target.position.set(alongZ ? across : along, GROUND_Y + (low + high) / 2, alongZ ? along : across);
     target.scale.set(alongZ ? TARGET_M : to - from - 2 * TARGET_MARGIN_M, high - low, alongZ ? to - from - 2 * TARGET_MARGIN_M : TARGET_M);
     this.root.add(target);

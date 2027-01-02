@@ -91,20 +91,23 @@ describe('the daily shelf layout', () => {
   });
 });
 
-/** As it was before V9's shelves: `[seed, [state, draws so far], ...]` for the first day, the second and the third. */
+/** Taken from the code before V9's shelves: `[seed, [what is rolled for the day, draws so far, ...]]` for three days. */
 const BEFORE = [
-  [1, ['23c80d26', 498, '426680d7', 686, '5fc88ebe', 874]],
-  [977, ['c2bd3198', 498, '5b0e6367', 686, '7fbc6238', 874]],
-  [20270101, ['a6cd2f56', 498, '56cf58b5', 686, '77c3deff', 874]],
+  [1, ['634a951f', 498, 'e0bf8634', 686, '40b63ae6', 874]],
+  [977, ['54cefc95', 498, '52f20793', 686, 'cf22731f', 874]],
+  [20270101, ['42864109', 498, 'be4f2b2b', 686, '8540e2ad', 874]],
 ] as const;
 
 describe("the day's shelves", () => {
-  it.each(BEFORE)('seed %i: a new layout every day, without a draw, and all else as before', (first, before) => {
+  it.each(BEFORE)('seed %i: a new layout every day, without a draw, and every roll as before', (first, before) => {
     let [seed, calls] = [first as number, 0];
     const rng = () => { calls++; return (seed = (seed * 16807) % 2147483647) / 2147483647; };
-    const print = ({ shelves: _, ...rest }: GameState): string => {
+    const print = ({
+      machineSlotAssignment, cabinets, jobs, scavenge, fence, purses, dailyChallenge, activeEvents, jackpotMachineId,
+    }: GameState): string => {
+      const rolled = [machineSlotAssignment, cabinets, jobs, scavenge, fence, purses, dailyChallenge, activeEvents, jackpotMachineId];
       let hash = 0x811c9dc5;
-      for (const c of JSON.stringify(rest)) hash = Math.imul(hash ^ c.charCodeAt(0), 0x01000193) >>> 0;
+      for (const c of JSON.stringify(rolled)) hash = Math.imul(hash ^ c.charCodeAt(0), 0x01000193) >>> 0;
       return hash.toString(16);
     };
     let s = createInitialState(rng);

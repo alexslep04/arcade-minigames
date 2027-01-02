@@ -11,7 +11,7 @@ import { JOB_ACTION_LABELS, type PanelTarget } from './sim/jobs';
 import { maxRunToMatch } from './sim/records';
 import { purseEmpty, purseFor } from './sim/crime';
 import { counterfeitCount } from './sim/savings';
-import { isContrabandTool } from './sim/contraband';
+import { isContrabandTool, type ContrabandOut } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
 import type { LockedRoomId } from './sim/staffWing';
 import type {
@@ -623,12 +623,12 @@ function toolNames(tools: readonly ToolId[]): string {
  * which charges no fine, so there is nothing to warn about.
  */
 export function finedEquipment(
-  tickets: number, quota: number, player: PlayerState | undefined, shelves?: ShelvesState,
+  tickets: number, quota: number, player: PlayerState | undefined, shelves: ShelvesState,
 ): ToolId[] {
   return player && tickets >= quota ? toolsOut(player, shelves) : [];
 }
 
-/** V3C2 §3.4: the Skimmer in hand, or on a storage shelf, at shift end is confiscated and brings the penalty. */
+/** V3C2 §3.4: the Skimmer in hand at shift end is confiscated and brings the penalty. */
 export const SKIMMER_CLOCK_OUT_WARNING =
   'Clocking out with the Skimmer gets it confiscated: next shift a guard tails you. ' +
   'Press [E] on the manager again to clock out anyway.';
@@ -643,14 +643,24 @@ export const DEED_CLOCK_OUT_WARNING =
   'Clocking out gives the deed back. Carry it out of the front entrance instead. ' +
   'Press [E] on the manager again to clock out anyway.';
 
-/** The clock-out warning for the contraband tool in hand. */
-export function contrabandClockOutWarning(tool: ToolId): string {
-  return tool === 'wireClippers' ? CLIPPERS_CLOCK_OUT_WARNING : SKIMMER_CLOCK_OUT_WARNING;
+/** The clock-out warning for the contraband tools out: one in hand, or what is where when a storage shelf has any. */
+export function contrabandClockOutWarning(out: readonly ContrabandOut[]): string {
+  const shelved = out.filter(({ onShelf }) => onShelf).map(({ tool }) => tool);
+  const held = out.find(({ onShelf }) => !onShelf)?.tool;
+  if (shelved.length === 0) return held === 'wireClippers' ? CLIPPERS_CLOCK_OUT_WARNING : SKIMMER_CLOCK_OUT_WARNING;
+  const be = (tools: readonly ToolId[]) => (tools.length > 1 || tools[0] === 'wireClippers' ? 'are' : 'is');
+  const where = [
+    ...(held ? [`the ${TOOL_LABELS[held]} ${be([held])} in your hands`] : []),
+    `the ${toolNames(shelved)} ${be(shelved)} on ${shelved.length > 1 ? 'storage shelves' : 'a storage shelf'}`,
+  ].join(' and ');
+  const them = be(out.map(({ tool }) => tool)) === 'are' ? 'them' : 'it';
+  return `T${where.slice(1)}. Clocking out gets ${them} confiscated: next shift a guard tails you. ` +
+    'Press [E] on the manager again to clock out anyway.';
 }
 
 /**
  * Clocking out below quota ends the run; with quota met it charges each tool
- * still out to next shift, and contraband in hand brings the penalty. Each such
+ * still out to next shift, and contraband in hand or on a storage shelf brings the penalty. Each such
  * reason is warned about once, in turn (tools, then contraband; ending the run
  * alone below quota): a press within the window of the last warning goes on to
  * the next reason, or clocks out after the last. `warnedAt` is the armed warning
@@ -665,15 +675,16 @@ export function clockOutConfirm(
   endsRun: boolean,
   warnedAt: ClockOutWarnedAt | null,
   nowMs: number,
-  heldContraband: ToolId | null = null,
+  contrabandOut: readonly ContrabandOut[] = [],
   quotaHint: string | null = null,
   deedInHand = false,
 ): { warning: string | null; warnedAt: ClockOutWarnedAt | null } {
+  const contraband = contrabandOut.filter(({ tool }) => isContrabandTool(tool));
   const reasons: ClockOutWarnedAt['reason'][] = [
     ...(deedInHand ? ['deed' as const] : []),
     ...(endsRun ? ['endsRun' as const] : []),
     ...(!endsRun && equipment.length > 0 ? ['equipment' as const] : []),
-    ...(!endsRun && isContrabandTool(heldContraband) ? ['contraband' as const] : []),
+    ...(!endsRun && contraband.length > 0 ? ['contraband' as const] : []),
   ];
   // A warning from before he had the deed doesn't stand for the deed's.
   const live = warnedAt !== null && nowMs - warnedAt.ms <= CLOCK_OUT_CONFIRM_MS &&
@@ -693,8 +704,8 @@ export function clockOutConfirm(
       warnedAt: armed,
     };
   }
-  if (reason === 'contraband' && heldContraband) {
-    return { warning: contrabandClockOutWarning(heldContraband), warnedAt: armed };
+  if (reason === 'contraband') {
+    return { warning: contrabandClockOutWarning(contraband), warnedAt: armed };
   }
   const each = equipment.length > 1 ? ' each' : '';
   const warning =

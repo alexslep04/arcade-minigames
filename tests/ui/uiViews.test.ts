@@ -3,6 +3,7 @@ import { ALL_MACHINE_IDS, LOCAL_PLAYER_ID, UPGRADES } from '../../src/sim/config
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { NO_CONTRABAND } from '../../src/sim/contraband';
 import { buildShiftReport } from '../../src/sim/report';
+import { openBays } from '../../src/sim/shelves';
 import type { GameState, MachineId, ShiftReport } from '../../src/sim/types';
 import type { BuffChip } from '../../src/ui/buffChips';
 import { HudView } from '../../src/ui/hud';
@@ -582,7 +583,7 @@ describe('ShiftReportModal', () => {
       lockerCashCents: 0, lockerTickets: 0, lockerCounterfeits: 0, counterfeitsCarriedOver: 0,
       contraband: { skimmerTaken: false, clippersTaken: false, keysTaken: 0, penaltyNextShift: false },
     };
-    const SKIMMER = 'Security confiscated the Skimmer you were holding.';
+    const SKIMMER = 'Security confiscated the Skimmer. It was in your hands or on a storage shelf.';
     const NEXT = 'Next shift: a guard tails you.';
     const lines = () => container.findAll((el) => el.classList.contains('report-contraband'))
       .map((el) => el.textContent);
@@ -604,10 +605,27 @@ describe('ShiftReportModal', () => {
 
   it('the report names the clippers taken', () => {
     const taken = { ...NO_CONTRABAND, clippersTaken: true, penaltyNextShift: true };
-    const CLIPPERS = 'Security confiscated the Wire Clippers you were holding.';
+    const CLIPPERS = 'Security confiscated the Wire Clippers. They were in your hands or on a storage shelf.';
     expect(contrabandReportLines(taken, true))
       .toEqual([CLIPPERS, 'Next shift: a guard tails you.']);
     expect(contrabandReportLines(taken, false)).toEqual([CLIPPERS]);
+  });
+
+  it('the report is true for contraband left on the storage shelves, and names both (V9)', () => {
+    let state: GameState = { ...createInitialState(() => 0.5), phase: 'shift' };
+    const bays = [...openBays(state.shelves.seed)];
+    for (const [i, tool] of (['skimmer', 'wireClippers'] as const).entries()) {
+      state = dispatch(state, { type: 'TAKE_TOOL', playerId: LOCAL_PLAYER_ID, tool });
+      state = dispatch(state, { type: 'SHELF_PUT', playerId: LOCAL_PLAYER_ID, bay: bays[i] });
+    }
+    expect(state.players[LOCAL_PLAYER_ID].staff.heldTool).toBeNull();
+    const ended = dispatch({ ...state, tickets: state.quota }, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+    const lines = contrabandReportLines(ended.lastReport!.contraband, true);
+    expect(lines).toEqual([
+      'Security confiscated the Skimmer. It was in your hands or on a storage shelf.',
+      'Security confiscated the Wire Clippers. They were in your hands or on a storage shelf.',
+      'Next shift: a guard tails you.',
+    ]);
   });
 
   it('a fired report names what was confiscated but never a next shift', () => {
@@ -626,7 +644,7 @@ describe('ShiftReportModal', () => {
     expect(fired.lastReport?.contraband).toEqual({ skimmerTaken: true, clippersTaken: false, keysTaken: 1, penaltyNextShift: true });
 
     modal.showFired(fired, LOCAL_PLAYER_ID);
-    expect(container.textContent).toContain('Security confiscated the Skimmer you were holding.');
+    expect(container.textContent).toContain('Security confiscated the Skimmer. It was in your hands or on a storage shelf.');
     expect(container.textContent).toContain('Security confiscated 1 security keycard.');
     expect(container.textContent).not.toContain('Next shift');
   });
