@@ -43,6 +43,13 @@ describe('a day checkpoint', () => {
     }
   });
 
+  it('a broken state cannot be saved, and does not throw', () => {
+    const broken = [
+      null, {}, { ...REPORT, players: null }, { ...REPORT, players: { [P]: null } }, { ...REPORT, players: { [P]: { ...me(REPORT), baccarat: null } } },
+    ] as unknown as GameState[];
+    for (const s of broken) expect([canSaveRun(s), makeCheckpoint(s)]).toEqual([false, null]);
+  });
+
   it('a prepared day has its clock stopped and all its cabinets; only START_SHIFT starts it', () => {
     const s = reload(DAY_TWO);
     expect([s.timeRemainingSeconds, s.machineSlotAssignment.length]).toEqual([SHIFT_DURATION_SECONDS, 50]);

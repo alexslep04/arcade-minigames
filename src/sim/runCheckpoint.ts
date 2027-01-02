@@ -22,7 +22,7 @@ import {
 import { isContrabandTool } from './contraband';
 import { createCrimeState } from './crime';
 import { createEmptyShiftStats, createInitialBlackjackState } from './engine';
-import { isItemJobType, TOOL_LABELS } from './equipment';
+import { isItemJobType, isJobItemFetched, TOOL_LABELS } from './equipment';
 import { areEventsConflicting } from './events';
 import { createHeistState } from './heist';
 import { createInitialHighLowDiceState } from './highLowDice';
@@ -65,9 +65,13 @@ export function canSaveRun(state: GameState): boolean {
   return makeCheckpoint(state) !== null;
 }
 
-/** The run as it is now, or null while it cannot be saved. Shares nothing with `state`. */
+/** The run as it is now, or null while it cannot be saved. Never throws; shares nothing with `state`. */
 export function makeCheckpoint(state: GameState): RunCheckpoint | null {
-  return readCheckpoint({ version: 1, day: state.shift, phase: state.phase, state: withClearedTables(state) });
+  try {
+    return readCheckpoint({ version: 1, day: state.shift, phase: state.phase, state: withClearedTables(state) });
+  } catch {
+    return null;
+  }
 }
 
 /** A checkpoint out of anything at all, or null when it is not one. Never throws; shares nothing with `value`. */
@@ -512,8 +516,8 @@ function areJobsSound(state: GameState): boolean {
       && (!extra || power.powerCut);
   })
     && isUnique(jobs.list.map(({ type, target }) => `${type} ${target}`))
-    // One pair of hands.
-    && jobs.list.filter(({ status, progress }) => status === 'open' && progress > 0).length <= 1
+    // One pair of hands: one load, or some glasses.
+    && jobs.list.filter((each) => each.status === 'open' && isJobItemFetched(each)).length <= 1
     && repairSlots(jobs.list.filter(({ status }) => status === 'open')).every((slot) => cabinets.broken[slot])
     && jobs.bonusAwarded === isBoardFinished(state)
     && jobs.doneOnEarlierBoards === (jobs.board === undefined ? undefined : board * JOBS_PER_SHIFT);

@@ -1450,7 +1450,7 @@ describe('a run that rests between two shifts', () => {
     expect(dispatch(next, { type: 'TICK_TIMER', deltaSeconds: 10 })).toBe(next);
   });
 
-  it('NEXT_SHIFT clears the tables and the drinks unread: a saved report goes without them', () => {
+  it('NEXT_SHIFT clears the tables unread: a saved report goes without them', () => {
     const report = settled();
     const saved = restoreRun(makeCheckpoint(report)!);
     expect(report.players[LOCAL_PLAYER_ID].baccarat.phase).toBe('resolved');
