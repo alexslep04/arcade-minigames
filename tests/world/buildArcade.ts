@@ -10,6 +10,7 @@ import { PhysicsWorld } from '../../src/world/physics';
 import { QuotaBoard } from '../../src/world/quotaBoard';
 import { ArcadeWorld, type CabinetAnchor } from '../../src/world/scene';
 import type { SecurityCameras } from '../../src/world/securityCameras';
+import type { ShelfStock } from '../../src/world/shelfStock';
 
 export type StaticBox = { x: number; y: number; z: number; hx: number; hy: number; hz: number };
 
@@ -61,7 +62,7 @@ export async function buildArcade() {
     populateArcade: (s: THREE.Scene, p: unknown, a: AssetRegistry, i: InteractableManager,
       q: QuotaBoard, d: Map<string, unknown>) => Promise<{
       toolSpots: ToolSpotItems; jobBoardFace: JobBoardFace; cabinetAnchors: CabinetAnchor[];
-      securityCameras: SecurityCameras; goodsLift: GoodsLift3d;
+      securityCameras: SecurityCameras; goodsLift: GoodsLift3d; shelfStock: ShelfStock;
     }>;
   };
   worldClass.buildRoomShell(scene, physicsStub, interactables);

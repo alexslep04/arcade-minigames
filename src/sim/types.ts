@@ -380,6 +380,20 @@ export type HeldItem =
   /** V5D D5: the stolen deed; only a catch or the shift's end takes it from you. */
   | { kind: 'deed' };
 
+/** A bay of the storage hall's shelves: rack, side, tier and column. */
+export type ShelfBayId = `shelf_${number}_${number}_${number}_${number}`;
+
+/** What fits on a shelf: any tool, or a small job supply, which stays its job's. */
+export type ShelfItem = Extract<HeldItem, { kind: 'tool' }> | { kind: 'soap' | 'ticket_roll'; jobId: string };
+
+/** V9: today's shelves in the storage hall. Plain data; see shelves.ts. */
+export interface ShelvesState {
+  /** Which bays are free all day, and what the rest hold. */
+  seed: number;
+  /** What was put in the free ones, by bay, and by whom. Emptied at shift end. */
+  stored: Partial<Record<ShelfBayId, { item: ShelfItem; playerId: PlayerId }>>;
+}
+
 export type TamperAction = 'skim' | 'pull' | 'boost' | 'wipe';
 
 export type JobType =
@@ -412,7 +426,7 @@ export interface ShiftJob {
   target: number;
   status: JobStatus;
   /**
-   * Glasses picked so far, or 1 while an item job's item is in hand; 0 for other
+   * Glasses picked so far, or 1 while an item job's item is in hand or on a shelf; 0 for other
    * job types. `restock_stockroom` counts every take and every delivery, so it is
    * odd while a box is in hand.
    */
@@ -633,6 +647,7 @@ export interface GameState {
   cabinetRecords: number[];
   cabinets: CabinetEconomyState;
   jobs: ShiftJobsState;
+  shelves: ShelvesState;
   scavenge: { spots: ScavengeSpot[] };
   /** Dez's prices and stock, fixed for the shift. */
   fence: {
@@ -721,6 +736,8 @@ export type Action =
   | { type: 'CABINET_TAMPER'; playerId: PlayerId; slotIndex: number; tamper: TamperAction }
   | { type: 'TAKE_TOOL'; playerId: PlayerId; tool: ToolId }
   | { type: 'RETURN_TOOL'; playerId: PlayerId; tool: ToolId }
+  /** Puts what is in hand in a free bay, or takes what was put there; see shelves.ts. */
+  | { type: 'SHELF_PUT' | 'SHELF_TAKE'; playerId: PlayerId; bay: ShelfBayId }
   | { type: 'LOCKER_STORE'; playerId: PlayerId; item: LockerItem }
   | { type: 'LOCKER_TAKE'; playerId: PlayerId; item: LockerItem }
   | { type: 'JOB_COMPLETE'; playerId: PlayerId; jobId: string }

@@ -3,8 +3,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { JobActions } from '../../src/jobActions';
 import { LOCAL_PLAYER_ID as P, STOCKROOM_TICKETS, WING_HOLD_SECONDS } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { heldItem } from '../../src/sim/equipment';
-import type { GameState, JobType } from '../../src/sim/types';
+import { heldItem, TOOL_IDS } from '../../src/sim/equipment';
+import { createShelves, openBays, SHELF_BAY_IDS, SHELF_RACKS, SHELF_TIERS, shelfLayout } from '../../src/sim/shelves';
+import type { GameState, JobType, ShelfBayId, ShelfItem, ShelvesState } from '../../src/sim/types';
+import { pressShelfBay } from '../../src/shelfActions';
 import { StaffWingActions, type WingHoldId } from '../../src/staffWingActions';
 import { areaAt, doorSpec } from '../../src/world/doorRegistry';
 import { eyeLevelAt, groundY, type XZ } from '../../src/world/floors';
@@ -15,8 +17,10 @@ import { planRoute } from '../../src/world/navPlan';
 import { PLAYER_RADIUS_M } from '../../src/world/physics';
 import { createGuardNavigationGraph } from '../../src/world/scene';
 import {
+  BOTTLE_SHELF,
   DRINKS_FRIDGE,
   PRIZE_CAGE_BOUNDS,
+  shelfBaySpot,
   SOAP_SHELF,
   STOCKROOM_BOXES,
   STOCKROOM_DISGUISE_CRATE,
@@ -24,6 +28,8 @@ import {
   STOCKROOM_TICKET_CRATE,
   STORAGE_AISLES,
   STORAGE_RACKS,
+  STORAGE_RACK_HEIGHT_M,
+  TICKET_ROLL_SHELF,
 } from '../../src/world/storageLayout';
 import { walker } from './basementWalk';
 import { buildArcade } from './buildArcade';
@@ -305,5 +311,239 @@ describe('the storage hall and the prize cage (V7)', () => {
         expect(arcade.interactables.hasLineOfSight(from, to), `${x}, ${z} at ${y} m`).toBe(false);
       }
     }
+  });
+
+  describe('the bays of the shelves (V9)', () => {
+    const SHELF_Y = groundY(below(-8, 20));
+    const goods = () => {
+      let mesh: THREE.Mesh | null = null;
+      arcade.scene.traverse((o) => { if (o.name === 'storage_goods') mesh = o as THREE.Mesh; });
+      return mesh!;
+    };
+    const show = (shelves: ShelvesState) => arcade.populated.shelfStock.sync(shelves);
+    const day = (seed: number): ShelvesState => ({ seed, stored: {} });
+    const bayOf = (id: ShelfBayId) => shelfLayout(0).find((bay) => bay.id === id)!;
+    /** A point of a bay: so far along, up and behind its front, as shares of it. */
+    const pointIn = (id: ShelfBayId, along = 0.5, up = 0.5, deep = 0): THREE.Vector3 => {
+      const { alongZ, from, to, low, high, face, out } = shelfBaySpot(bayOf(id));
+      const [a, c] = [from + (to - from) * along, face - out * deep];
+      return new THREE.Vector3(alongZ ? c : a, SHELF_Y + low + (high - low) * up, alongZ ? a : c);
+    };
+    /** In the aisle before it, or behind the rack. */
+    const before = (id: ShelfBayId, off = 0.8, aside = 0): XZ => {
+      const { alongZ, from, to, face, out } = shelfBaySpot(bayOf(id));
+      const a = (from + to) / 2 + aside;
+      return alongZ ? below(face + out * off, a) : below(a, face + out * off);
+    };
+    const hold = (state: GameState, tool: 'mop' | 'toolkit' | 'repairKit') => dispatch(state, { type: 'TAKE_TOOL', playerId: P, tool });
+    const look = (from: XZ, at: THREE.Vector3, state: GameState) => {
+      const hit = arcade.interactables.update(aim(from, at), state, P);
+      return hit && [hit.id, hit.prompt, hit.actionable];
+    };
+    const shiftOn = (seed: number): GameState => {
+      const { state } = jobsOf();
+      return { ...state, shelves: day(seed) };
+    };
+
+    it('fill both long sides of every rack from end to end, the jobs pickups in the full ones', () => {
+      expect(SHELF_RACKS.length).toBe(STORAGE_RACKS.length);
+      for (const [rack, { minX, maxX, minZ, maxZ }] of STORAGE_RACKS.entries()) {
+        for (const side of [0, 1] as const) {
+          for (let tier = 0; tier < SHELF_TIERS; tier++) {
+            const row = shelfLayout(0).filter((b) => b.rack === rack && b.side === side && b.tier === tier).map(shelfBaySpot);
+            const [min, max] = row[0].alongZ ? [minZ, maxZ] : [minX, maxX];
+            expect([row[0].from, row[row.length - 1].to].map((v) => Math.round(v * 1e3) / 1e3)).toEqual([min + 0.05, max - 0.05].map((v) => Math.round(v * 1e3) / 1e3));
+            row.slice(1).forEach((spot, i) => expect(spot.from).toBeCloseTo(row[i].to, 6));
+            for (const spot of row) {
+              expect(spot.to - spot.from).toBeGreaterThan(0.75);
+              expect(spot.high - spot.low).toBeGreaterThan(0.5);
+              expect(spot.high).toBeLessThan(STORAGE_RACK_HEIGHT_M);
+              expect(spot.face).toBe(row[0].alongZ ? [minX, maxX][side] : [minZ, maxZ][side]);
+            }
+          }
+        }
+      }
+      const reserved = SHELF_RACKS[4].reserved[1].map((column) => shelfBaySpot({ rack: 4, side: 1, tier: 1, column }));
+      expect([BOTTLE_SHELF, TICKET_ROLL_SHELF].map(({ x }, i) => reserved[i].from + 0.3 < x && x < reserved[i].to - 0.3)).toEqual([true, true]);
+    });
+
+    it.each([11, 977])('on day %i the gaps one sees are the bays one can use, and the rest have goods in them', (seed) => {
+      show(day(seed));
+      const mesh = goods();
+      const open = openBays(seed);
+      const caster = new THREE.Raycaster();
+      /** How far behind the rack's front a look straight in gets. */
+      const depth = (id: ShelfBayId, along: number, up: number) => {
+        const from = pointIn(id, along, up, -0.3);
+        caster.set(from, pointIn(id, along, up, 0).sub(from).normalize());
+        return caster.intersectObject(mesh)[0].distance - 0.3;
+      };
+      for (const id of SHELF_BAY_IDS) {
+        if (open.has(id)) for (const along of [0.06, 0.5, 0.94]) for (const up of [0.06, 0.5]) expect(depth(id, along, up), `${id} at ${along}, ${up}`).toBeCloseTo(0.58, 2);
+        else expect(Math.min(...[0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9].map((along) => depth(id, along, 0.06))), id).toBeLessThan(0.3);
+      }
+    });
+
+    it('every bay that is ever free is in reach from its own aisle, and from nowhere behind', () => {
+      const floor = arcade.world.getStaticFloor(-1);
+      const reached = new Set<ShelfBayId>();
+      const usable = SHELF_BAY_IDS.filter((id) => {
+        const { rack, side, column } = bayOf(id);
+        return !SHELF_RACKS[rack].reserved[side].includes(column);
+      });
+      for (let seed = 1; reached.size < usable.length && seed < 200; seed++) {
+        const fresh = [...openBays(seed)].filter((id) => !reached.has(id));
+        if (fresh.length === 0) continue;
+        show(day(seed));
+        const state = hold(shiftOn(seed), 'mop');
+        for (const id of fresh) {
+          reached.add(id);
+          const stand = before(id);
+          expect(floor.blockedDisc(stand.x, stand.z, PLAYER_RADIUS_M), id).toBe(false);
+          for (const [along, up] of [[0.5, 0.5], [0.15, 0.2], [0.85, 0.8]]) {
+            expect(look(stand, pointIn(id, along, up), state), id).toEqual([id, '[E] Place Mop', true]);
+          }
+          // From the next bays too, and right up to the rack.
+          for (const aside of [-0.8, 0.8]) expect(look(before(id, 0.8, aside), pointIn(id), state)?.[0], id).toBe(id);
+          expect(look(before(id, PLAYER_RADIUS_M + 0.02), pointIn(id), state)?.[0], id).toBe(id);
+          // Through the boards between them nobody gets a hand, whichever side the gap is on.
+          expect(look(before(id, -1.9), pointIn(id), state)?.[0], id).not.toBe(id);
+          expect(arcade.interactables.canReach(eyeAt(before(id, -1.9)), pointIn(id, 0.5, 0.5, 0.1)), id).toBe(false);
+        }
+      }
+      expect(reached.size).toBe(usable.length);
+    });
+
+    it('with nothing to put down, the job supplies are fetched through the gaps before them as ever', () => {
+      for (const seed of [11, 977, 5, 6]) {
+        show(day(seed));
+        const job = jobsOf(['restock_bar', 0], ['load_ticket_rolls', 5]);
+        const state = { ...job.state, shelves: day(seed) };
+        for (const shelf of [BOTTLE_SHELF, TICKET_ROLL_SHELF]) {
+          for (let x = shelf.x - shelf.w / 2 + 0.05; x < shelf.x + shelf.w / 2; x += 0.2) {
+            for (const y of [0.3, 1.1, 1.8]) {
+              const hit = look(shelf.stand, new THREE.Vector3(x, SHELF_Y + y, shelf.z), state);
+              expect([hit?.[0], hit?.[2]], `${seed}: ${x}, ${y}`).toEqual([shelf.id, true]);
+            }
+          }
+          // And its middle is never anything else, whatever is in hand.
+          expect(look(shelf.stand, new THREE.Vector3(shelf.x, shelf.y + shelf.h / 2, shelf.z), hold(state, 'mop'))?.[0]).toBe(shelf.id);
+        }
+      }
+    });
+
+    it.each([['along z', 0], ['along x', 4]] as const)('a tool left on a rack %s is there after a walk upstairs and back, and another can be fetched meanwhile', async (_, rack) => {
+      const seed = 977;
+      show(day(seed));
+      let state = hold(shiftOn(seed), 'toolkit');
+      const toasts: string[] = [];
+      const press = (bay: ShelfBayId) => pressShelfBay(bay, {
+        getState: () => state, applyAction: (action) => (state = dispatch(state, action)),
+        toast: (message) => toasts.push(message), sound: { playUiClick: vi.fn() },
+      });
+      const sync = () => {
+        show(state.shelves);
+        arcade.populated.toolSpots.sync(state.players[P].staff, null, ['toolkit', 'mop', 'repairKit'].filter((tool) =>
+          JSON.stringify(state.shelves.stored).includes(`"${tool}"`)) as 'mop'[]);
+      };
+      const shown = () => {
+        const names: string[] = [];
+        arcade.scene.traverse((o) => { if (o.name.startsWith('shelf_item_') && o.visible) names.push(o.name); });
+        return names.sort();
+      };
+      const mesh = goods().geometry;
+      const player = await body();
+      for (let tier = 0; tier < SHELF_TIERS; tier++) {
+        const [bay, other] = [0, 1].map((side) => [...openBays(seed)].find((id) => id.startsWith(`shelf_${rack}_${side}_${tier}_`))!);
+        const stand = before(bay);
+        player.put(stand);
+        expect(look(stand, pointIn(bay), state)).toEqual([bay, '[E] Place Toolkit', true]);
+        press(bay);
+        sync();
+        expect([heldItem(state, P), shown(), toasts.pop()]).toEqual([null, ['shelf_item_toolkit'], 'Left the Toolkit on the shelf.']);
+        // It stands in its bay, clear of the boards and of the next ones.
+        const box = new THREE.Box3().setFromObject(arcade.scene.getObjectByName('shelf_item_toolkit')!);
+        const [a, b] = [pointIn(bay, 0, 0, 0), pointIn(bay, 1, 1, 0.57)];
+        expect(new THREE.Box3().setFromPoints([a, b]).expandByScalar(1e-4).containsBox(box), bay).toBe(true);
+
+        // Off to the middle of the hall by the aisle's end, and home with another tool.
+        const home = objectOf('tool_spot_toolkit').getObjectByName('tool_item_toolkit')!;
+        expect(home.visible).toBe(false);
+        if (tier === 0) {
+          const away = { x: -12.65, z: -24.6 };
+          expect(player.walk(way(stand, away), 1 / 60)).toBeNull();
+          expect(player.walk(way(away, stand), 1 / 60)).toBeNull();
+        }
+        state = hold(state, 'mop');
+        expect(look(stand, pointIn(bay), state)).toEqual([bay, '[E] Take Toolkit — Put back the Mop first', false]);
+        press(bay);
+        expect(toasts).toEqual([]);
+        press(other);
+        sync();
+        expect(shown()).toEqual(['shelf_item_mop', 'shelf_item_toolkit']);
+        expect(look(before(other), pointIn(other), state)).toEqual([other, '[E] Take Mop', true]);
+        press(other);
+        state = dispatch(state, { type: 'RETURN_TOOL', playerId: P, tool: 'mop' });
+        expect(look(stand, pointIn(bay), state)).toEqual([bay, '[E] Take Toolkit', true]);
+        press(bay);
+        sync();
+        expect([shown(), toasts.splice(0), home.visible, state.shelves.stored]).toEqual([[], ['Left the Mop on the shelf.', 'Took the Mop.', 'Took the Toolkit.'], false, {}]);
+        expect(look(stand, pointIn(bay), state)).toEqual([bay, '[E] Place Toolkit', true]);
+      }
+      // What came and went never had the goods drawn again.
+      expect(goods().geometry).toBe(mesh);
+      player.physics.dispose();
+    }, 60_000);
+
+    it('all that fits on a shelf fits in any bay', () => {
+      const items: ShelfItem[] = [...TOOL_IDS.map((tool) => ({ kind: 'tool' as const, tool })), { kind: 'soap', jobId: 'a' }, { kind: 'soap', jobId: 'b' },
+        { kind: 'ticket_roll', jobId: 'c' }, { kind: 'ticket_roll', jobId: 'd' }];
+      const seed = 11;
+      for (const rack of SHELF_RACKS.keys()) {
+        const bays = [...openBays(seed)].filter((id) => bayOf(id).rack === rack);
+        for (const [i, item] of items.entries()) {
+          for (const bay of bays.slice(i % 2, 8)) {
+            show({ seed, stored: { [bay]: { item, playerId: P } } });
+            const mesh: THREE.Object3D[] = [];
+            arcade.scene.traverse((o) => { if (o.name.startsWith('shelf_item_') && o.visible) mesh.push(o); });
+            expect(mesh.length).toBe(1);
+            const inside = new THREE.Box3().setFromPoints([pointIn(bay, 0.03, 0, 0), pointIn(bay, 0.97, 1, 0.57)]).expandByScalar(1e-4);
+            expect(inside.containsBox(new THREE.Box3().setFromObject(mesh[0])), `${mesh[0].name} in ${bay}`).toBe(true);
+          }
+        }
+      }
+      // All at once, two of a supply among them.
+      const bays = [...openBays(seed)];
+      show({ seed, stored: Object.fromEntries(items.map((item, i) => [bays[i], { item, playerId: P }])) });
+      const shown = new Set<string>();
+      arcade.scene.traverse((o) => { if (o.name.startsWith('shelf_item_') && o.visible) shown.add(o.uuid); });
+      expect(shown.size).toBe(items.length);
+    });
+
+    it('a new day, and a new run, have their own layout, and only then is anything built', () => {
+      const targets = () => {
+        const names = new Set<string>();
+        arcade.scene.traverse((o) => { if (/^shelf_\d/.test(o.name)) names.add(o.name); });
+        return names;
+      };
+      let state = jobsOf().state;
+      const shownDays: string[] = [];
+      const check = () => {
+        show(state.shelves);
+        expect(targets()).toEqual(openBays(state.shelves.seed));
+        const { geometry } = goods();
+        show({ ...state.shelves });
+        expect(goods().geometry).toBe(geometry);
+        shownDays.push([...targets()].join());
+      };
+      check();
+      state = dispatch({ ...state, tickets: state.quota }, { type: 'CLOCK_OUT', playerId: P });
+      state = dispatch(state, { type: 'NEXT_SHIFT' }, () => 0.5);
+      check();
+      state = dispatch(state, { type: 'START_RUN' }, () => 0.3);
+      expect(state.shelves).toEqual(createShelves(1, state.machineSlotAssignment));
+      check();
+      expect(new Set(shownDays).size).toBe(3);
+    });
   });
 });

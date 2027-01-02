@@ -11,7 +11,7 @@ import {
   GLINT_RANGE_METERS,
   LOCAL_PLAYER_ID,
 } from '../sim/config';
-import type { GameState, MachineId, ShiftJobsState, StaffState, ToolId } from '../sim/types';
+import type { GameState, MachineId, ShelvesState, ShiftJobsState, StaffState, ToolId } from '../sim/types';
 import type { JobBoardView } from '../ui/jobBoardModel';
 import { JobProps } from './jobProps';
 import { SPILL_SPOTS, TRASH_BINS, VENDING_MACHINES } from './jobSpots';
@@ -134,6 +134,7 @@ import { buildStaffWing, type StaffWing } from './staffWing';
 import { buildElectricalRoom } from './electricalRoom';
 import { BREAK_ROOM_WING_DOOR_INSIDE, STAFF_WING_BOUNDS, STAFF_WING_WEST_DOOR, WING_GUARD_EDGES, WING_GUARD_NODES } from './staffWingLayout';
 import { DRINKS_FRIDGE, STORAGE_EDGES, STORAGE_NODES, STORAGE_NODE_LIST } from './storageLayout';
+import type { ShelfStock } from './shelfStock';
 import { buildStorage } from './storageProps';
 import type { LoungeSlide } from './loungeTvContent';
 import { buildVault } from './vault';
@@ -1259,6 +1260,7 @@ interface PopulateResult {
   vendingMachines: VendingMachines;
   jobBoardFace: JobBoardFace;
   toolSpots: ToolSpotItems;
+  shelfStock: ShelfStock;
   /** The security room's monitor screens, one per camera: security_monitor_0 and up. */
   securityMonitors: THREE.Mesh[];
   staffWing: StaffWing;
@@ -1319,6 +1321,7 @@ export class ArcadeWorld {
   private readonly vendingMachines: VendingMachines;
   private readonly jobBoardFace: JobBoardFace;
   private readonly toolSpots: ToolSpotItems;
+  private readonly shelfStock: ShelfStock;
   private readonly securityMonitors: THREE.Mesh[];
   private readonly securityCameras: SecurityCameras;
   readonly hideCrates: HideCrates3d;
@@ -1421,6 +1424,7 @@ export class ArcadeWorld {
     this.vendingMachines = populated.vendingMachines;
     this.jobBoardFace = populated.jobBoardFace;
     this.toolSpots = populated.toolSpots;
+    this.shelfStock = populated.shelfStock;
     this.securityMonitors = populated.securityMonitors;
     this.securityCameras = populated.securityCameras;
     this.hideCrates = populated.hideCrates;
@@ -3661,7 +3665,8 @@ export class ArcadeWorld {
       for (const door of buildStairs(stair, scene, physics, interactables).doors) registerHingedDoor(doors, door);
     }
     for (const door of buildElectricalRoom(scene, physics, interactables).doors) registerHingedDoor(doors, door);
-    for (const door of buildStorage(scene, physics, interactables).doors) registerHingedDoor(doors, door);
+    const { doors: cageDoors, shelfStock } = buildStorage(scene, physics, interactables);
+    for (const door of cageDoors) registerHingedDoor(doors, door);
     const hideCrates = new HideCrates3d(scene, HIDE_CRATES);
     for (const { id, x, z, floor, yaw } of HIDE_CRATES) {
       const { w, h, d } = HIDE_CRATE_SIZE;
@@ -3738,6 +3743,7 @@ export class ArcadeWorld {
       vendingMachines,
       jobBoardFace,
       toolSpots,
+      shelfStock,
       securityMonitors: securityRoom.monitorScreens,
       securityCameras,
       hideCrates, goodsLift,
@@ -3851,9 +3857,14 @@ export class ArcadeWorld {
     return this.lighting;
   }
 
-  /** Shows each tool on its home spot unless carried or stored; cheap to call every frame. */
-  setToolSpots(staff: StaffState, stored: ToolId | null): void {
-    this.toolSpots.sync(staff, stored);
+  /** Shows each tool on its home spot unless carried, stored or `shelved`; cheap to call every frame. */
+  setToolSpots(staff: StaffState, stored: ToolId | null, shelved: readonly ToolId[]): void {
+    this.toolSpots.sync(staff, stored, shelved);
+  }
+
+  /** The storage hall's shelves: the day's goods and gaps, and what was put in them. Cheap to call every frame. */
+  setShelves(shelves: ShelvesState): void {
+    this.shelfStock.sync(shelves);
   }
 
   /** Picks up that glass of a set; false if it is not out. */

@@ -15,7 +15,7 @@ import { isContrabandTool } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
 import type { LockedRoomId } from './sim/staffWing';
 import type {
-  DisguiseId, GameState, GuardLoot, LoanSharkState, PlayerId, PlayerState, ShiftJob, SodaId, TamperAction, ToolId,
+  DisguiseId, GameState, GuardLoot, LoanSharkState, PlayerId, PlayerState, ShelvesState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
 import type { XZ } from './world/crowd';
@@ -622,11 +622,13 @@ function toolNames(tools: readonly ToolId[]): string {
  * The equipment a clock-out would fine. Below quota the clock-out ends the run,
  * which charges no fine, so there is nothing to warn about.
  */
-export function finedEquipment(tickets: number, quota: number, player: PlayerState | undefined): ToolId[] {
-  return player && tickets >= quota ? toolsOut(player) : [];
+export function finedEquipment(
+  tickets: number, quota: number, player: PlayerState | undefined, shelves?: ShelvesState,
+): ToolId[] {
+  return player && tickets >= quota ? toolsOut(player, shelves) : [];
 }
 
-/** V3C2 §3.4: the Skimmer in hand at shift end is confiscated and brings the penalty. */
+/** V3C2 §3.4: the Skimmer in hand, or on a storage shelf, at shift end is confiscated and brings the penalty. */
 export const SKIMMER_CLOCK_OUT_WARNING =
   'Clocking out with the Skimmer gets it confiscated: next shift a guard tails you. ' +
   'Press [E] on the manager again to clock out anyway.';

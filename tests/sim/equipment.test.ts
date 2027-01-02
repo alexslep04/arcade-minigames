@@ -107,6 +107,10 @@ describe('equipment constants', () => {
     expect(toolsOut(me(hold(state, 'mop')))).toEqual(['mop']);
     // The Skimmer is contraband, not equipment: it is never fined.
     expect(toolsOut(me(hold(state, 'skimmer')))).toEqual([]);
+    // V9: nor is it on a storage shelf, where anything else counts for whoever left it there.
+    const left = (tool: ToolId, by: string) => ({ item: { kind: 'tool' as const, tool }, playerId: by });
+    const shelves = { seed: 0, stored: { shelf_0_0_0_0: left('plunger', playerId), shelf_0_0_0_1: left('toolkit', 'two'), shelf_0_0_0_2: left('wireClippers', playerId) } };
+    expect(toolsOut(me(hold(state, 'mop')), shelves)).toEqual(['mop', 'plunger']);
     const staff = { heldTool: 'toolkit' as const, overrideCards: 2 };
     expect(returnAllTools(staff)).toEqual({ ...emptyStaff, overrideCards: 2 });
   });

@@ -373,6 +373,9 @@ describe('maintenance room (V3B2, grown in V4B)', () => {
       populated.toolSpots.sync(staff(null), 'mop');
       expect(items.mop.visible).toBe(false);
       expect(items.toolkit.visible).toBe(true);
+      // So are those on a storage shelf.
+      populated.toolSpots.sync(staff(null), 'mop', ['repairKit', 'skimmer']);
+      expect(TOOL_IDS.filter((tool) => !items[tool].visible)).toEqual(['mop', 'skimmer', 'repairKit']);
       populated.toolSpots.sync(staff('toolkit'));
 
       // An unchanged sync never writes visible (a hand-set value survives it).

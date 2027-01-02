@@ -33,6 +33,7 @@ import {
   glassBlockedReason,
   handsFullReason,
   heldItem,
+  isJobItemFetched,
   missingRequirement,
   prizeBoxesDelivered,
   type ItemJobType,
@@ -40,6 +41,7 @@ import {
 import { carriesDeed, vaultDialsRefusal, vaultKeypadRefusal } from '../sim/heist';
 import { isCabinetOutOfOrder, isPowerOut } from '../sim/power';
 import { lockerQuotaHint } from '../sim/savings';
+import { bayOfJob, bayOfTool, isShelfBayId, shelfPutRefusal } from '../sim/shelves';
 import { stockroomRefusal } from '../sim/staffWing';
 import { isVendingSoldOut } from '../sim/vending';
 import { jammedClawPrompt } from '../stealthFlow';
@@ -48,12 +50,14 @@ import { isJukeboxId, type JukeboxId } from './jukeboxes';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import { deluxeChoice, parseVendingId, type DeluxeId } from './vendingMachines';
 import type { LiftButtonId } from './goodsLift';
+import { shelfRowName } from './storageLayout';
 import type { VentId } from './vent';
 import type {
   DiceBetTarget,
   GameState,
   MachineId,
   RouletteBetType,
+  ShelfBayId,
   ToolId,
 } from '../sim/types';
 
@@ -187,6 +191,7 @@ export type InteractableId =
   | LiftButtonId
   | VentId
   | PlayerSeatId
+  | ShelfBayId
   | ToolSpotId;
 
 export interface InteractableHit {
@@ -349,6 +354,24 @@ export function toolSpotPrompt(tool: ToolId, carried: boolean, refusal: string |
   return carried
     ? `[E] Return ${TOOL_LABELS[tool]}`
     : `[E] Take ${TOOL_LABELS[tool]} — ${refusal ?? TOOL_PURPOSE[tool]}`;
+}
+
+/** Where something the player left on a shelf is. */
+const onShelf = (bay: ShelfBayId): string => `on a shelf in the basement storage, ${shelfRowName(bay)}`;
+
+/** What a free bay of the storage shelves offers, or null when there is nothing to put there or take. */
+export function shelfBayPrompt(
+  state: GameState, playerId: string, bay: ShelfBayId,
+): { prompt: string; actionable: boolean } | null {
+  const there = state.phase === 'shift' ? state.shelves.stored[bay]?.item : undefined;
+  const item = there ?? heldItem(state, playerId);
+  if (!item || state.phase !== 'shift') return null;
+  const reason = there ? handsFullReason(state, playerId) : shelfPutRefusal(state, playerId, bay);
+  if (!there && reason) return { prompt: `Shelf — ${reason}`, actionable: false };
+  const label = item.kind === 'tool' ? TOOL_LABELS[item.tool]
+    : item.kind === 'soap' || item.kind === 'ticket_roll' ? `${JOB_ITEM_LABELS[item.kind]} (Job)` : '';
+  const prompt = `[E] ${there ? 'Take' : 'Place'} ${label}`;
+  return reason ? { prompt: `${prompt} — ${reason}`, actionable: false } : { prompt, actionable: true };
 }
 
 /** Where a job's item is taken from: the storage hall's fridge and its shelves of soap, bottles and ticket rolls. */
@@ -669,6 +692,8 @@ const bodyMiddle = (p: XZ) => new THREE.Vector3(p.x, groundY(p) + .85, p.z);
 export class InteractableManager {
   private readonly raycaster = new THREE.Raycaster();
   private readonly objects = new Map<InteractableId, THREE.Object3D>();
+  /** The storage shelves' free bays: only aimed at, and too many for every look and step to go through. */
+  private readonly shelfBays = new Map<InteractableId, THREE.Object3D>();
   private readonly slotMachineMap = new Map<
     MachineSlotInteractableId,
     MachineId
@@ -800,7 +825,7 @@ export class InteractableManager {
 
   register(id: InteractableId, object: THREE.Object3D): void {
     object.userData.interactableId = id;
-    this.objects.set(id, object);
+    (isShelfBayId(id) ? this.shelfBays : this.objects).set(id, object);
     if (isDoorInteractableId(id)) this.doorObjects.set(id, object);
   }
 
@@ -821,12 +846,13 @@ export class InteractableManager {
     if (isMachineSlotId(id)) {
       this.slotMachineMap.delete(id);
     }
-    const object = this.objects.get(id);
+    const objects = isShelfBayId(id) ? this.shelfBays : this.objects;
+    const object = objects.get(id);
     if (!object) return;
     if (object.userData) {
       delete object.userData.interactableId;
     }
-    this.objects.delete(id);
+    objects.delete(id);
     if (isDoorInteractableId(id)) this.doorObjects.delete(id);
   }
 
@@ -869,7 +895,7 @@ export class InteractableManager {
       return null;
     }
 
-    const targets = Array.from(this.objects.values());
+    const targets = [...this.objects.values(), ...this.shelfBays.values()];
     if (targets.length === 0) {
       return null;
     }
@@ -894,6 +920,12 @@ export class InteractableManager {
         return seat;
       }
       if (hit.distance > (INTERACT_RANGE_OVERRIDES[id] ?? INTERACT_RANGE_METERS)) continue;
+      if (isShelfBayId(id)) {
+        const offer = shelfBayPrompt(state, playerId, id);
+        // With nothing to put there or take it is part of the shelf behind it.
+        if (!offer) continue;
+        return { id, ...offer };
+      }
       // Just a wall, but to somebody with the deed in hand.
       if (id === 'front_entrance' && !(state.phase === 'shift' && carriesDeed(state))) return seat;
       return this.buildHit(id, state, playerId, context);
@@ -1038,6 +1070,10 @@ export class InteractableManager {
       if (openJobTargets(state, job).length === 0) {
         return { id, prompt: noneNeeded === null ? '' : `${label} — ${noneNeeded}`, actionable: false };
       }
+      // With none left to fetch here, the one of an open job waits where he put it.
+      const open = state.jobs.list.filter((j) => j.type === job && j.status === 'open');
+      const [left] = open.every(isJobItemFetched) ? open.flatMap((j) => bayOfJob(state.shelves, j.id) ?? []) : [];
+      if (left) return { id, prompt: `${label} — Yours is ${onShelf(left)}`, actionable: false };
       const reason = handsFullReason(state, playerId);
       const prompt = `[E] Take ${JOB_ITEM_LABELS[kind]} (Job)`;
       return reason
@@ -1219,6 +1255,8 @@ export class InteractableManager {
       if (state.players[playerId]?.locker.tool === tool) {
         return { id, prompt: 'In your locker', actionable: false };
       }
+      const bay = bayOfTool(state.shelves, tool);
+      if (bay) return { id, prompt: `${TOOL_LABELS[tool]} — ${onShelf(bay)}`, actionable: false };
       const carried = state.players[playerId]?.staff.heldTool === tool;
       const reason = carried ? null : handsFullReason(state, playerId);
       return { id, prompt: toolSpotPrompt(tool, carried, reason), actionable: reason === null };

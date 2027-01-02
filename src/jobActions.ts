@@ -17,7 +17,7 @@ import {
   glassBlockedReason,
   handsFullReason,
   heldItem,
-  isJobItemInHand,
+  isJobItemFetched,
   JOB_ITEM_KIND,
   missingRequirement,
   prizeBoxesDelivered,
@@ -160,7 +160,7 @@ export class JobActions {
     if (hitId === 'prize_counter') return this.deliver('restock_stockroom', 0);
     const supply = SUPPLIES[hitId];
     if (supply) {
-      const job = this.openJob((j) => j.type === supply.job && !isJobItemInHand(j));
+      const job = this.openJob((j) => j.type === supply.job && !isJobItemFetched(j));
       if (job) this.takeItem(job, supply.toast);
       return true;
     }

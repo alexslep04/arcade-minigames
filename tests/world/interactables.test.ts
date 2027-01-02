@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID as P } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { handsFullReason, heldItem, TOOL_IDS } from '../../src/sim/equipment';
-import type { GameState, JobType, ToolId } from '../../src/sim/types';
+import { openBays } from '../../src/sim/shelves';
+import type { GameState, JobType, ShelfBayId, ToolId } from '../../src/sim/types';
 import {
   INTERACT_RANGE_OVERRIDES,
   InteractableManager,
@@ -597,6 +598,54 @@ describe('trash bins, soap dispensers and toilets (V4B)', () => {
       });
       expect(open, type).toEqual([handIn]);
     }
+  });
+
+  it('the storage shelves: what a free bay, a home spot and a supply say (V9)', () => {
+    const read = (id: InteractableId, state: GameState) => {
+      const mgr = new InteractableManager();
+      mgr.register(id, boxAtOrigin());
+      const hit = mgr.update(cameraAtOrigin(), state, P);
+      return hit && [hit.prompt, hit.actionable];
+    };
+    const use = (state: GameState, type: 'SHELF_PUT' | 'SHELF_TAKE', at: ShelfBayId) => dispatch(state, { type, playerId: P, bay: at });
+    const jobs: Array<[JobType, number]> = [['refill_soap', 0], ['load_ticket_rolls', 4], ['take_trash', 0]];
+    const empty = shift(jobs);
+    const bays = [...openBays(empty.shelves.seed)];
+    const bay = bays.find((id) => id.startsWith('shelf_3_'))!;
+    const last = bays.find((id) => id.startsWith('shelf_4_'))!;
+
+    // With free hands an empty bay is nothing at all.
+    expect(read(bay, empty)).toBeNull();
+    const kit = shift(jobs, 'toolkit');
+    expect(read(bay, kit)).toEqual(['[E] Place Toolkit', true]);
+    for (const phase of ['pre_shift', 'report'] as const) expect(read(bay, { ...kit, phase })).toBeNull();
+    const stored = use(kit, 'SHELF_PUT', bay);
+    expect(read(bay, stored)).toEqual(['[E] Take Toolkit', true]);
+    expect(read(last, stored)).toBeNull();
+    expect(read('tool_spot_toolkit', stored)).toEqual(['Toolkit — on a shelf in the basement storage, SODA row', false]);
+    expect(read('tool_spot_mop', stored)).toEqual(['[E] Take Mop — cleans spills', true]);
+    const mop = dispatch(stored, { type: 'TAKE_TOOL', playerId: P, tool: 'mop' });
+    expect(read(bay, mop)).toEqual(['[E] Take Toolkit — Put back the Mop first', false]);
+    expect(read(last, mop)).toEqual(['[E] Place Mop', true]);
+    const back = use(stored, 'SHELF_TAKE', bay);
+    expect([read(bay, back), read('tool_spot_toolkit', back)]).toEqual([['[E] Place Toolkit', true], ['[E] Return Toolkit', true]]);
+
+    for (const [jobId, supply, label, source] of [
+      ['job_0', 'soap_shelf', 'Soap Refill', 'Soap Shelf'], ['job_1', 'ticket_roll_shelf', 'Ticket Roll', 'Ticket Roll Shelf'],
+    ] as const) {
+      const held = dispatch(empty, { type: 'JOB_TAKE_ITEM', playerId: P, jobId });
+      expect(read(last, held)).toEqual([`[E] Place ${label} (Job)`, true]);
+      const waiting = use(held, 'SHELF_PUT', last);
+      expect(read(last, waiting)).toEqual([`[E] Take ${label} (Job)`, true]);
+      expect(read(supply, waiting)).toEqual([`${source} — Yours is on a shelf in the basement storage, row by the prize cage`, false]);
+      expect(read(supply, use(waiting, 'SHELF_TAKE', last))![1]).toBe(false);
+    }
+    // For a second job there is a second one.
+    const two = shift([['refill_soap', 0], ['refill_soap', 1]]);
+    const one = use(dispatch(two, { type: 'JOB_TAKE_ITEM', playerId: P, jobId: 'job_0' }), 'SHELF_PUT', bay);
+    expect(read('soap_shelf', one)).toEqual(['[E] Take Soap Refill (Job)', true]);
+    const trash = dispatch(empty, { type: 'JOB_TAKE_ITEM', playerId: P, jobId: 'job_2' });
+    expect(read(bay, trash)).toEqual(['Shelf — The trash bag is too big for a shelf', false]);
   });
 
   it('the storage jobs: shelves, bar and marked cabinet (V7)', () => {

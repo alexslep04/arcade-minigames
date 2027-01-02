@@ -4,6 +4,7 @@ import { createInitialState, dispatch } from '../../src/sim/engine';
 import { carriesContraband, hasValidSecurityKey } from '../../src/sim/contraband';
 import { toolsOut } from '../../src/sim/equipment';
 import { lockerBlockedReason, NOT_CARRYING_DISGUISE_REASON } from '../../src/sim/locker';
+import { openBays, shelvedTools } from '../../src/sim/shelves';
 import type { DisguiseId, GameState, LockerItem, PlayerState, ToolId } from '../../src/sim/types';
 import {
   carriedDisguises, DISGUISE_CARRY_REFUSAL, UNIFORM_FIRST_REASON, wearableDisguises,
@@ -50,6 +51,16 @@ describe('locker storage', () => {
       expect(store(s, item)).toBe(s);
       expect(take(s, item)).toBe(s);
     }
+  });
+
+  it('with its one place taken, a second tool can wait on a storage shelf (V9)', () => {
+    const second = hold(mopStored(), 'toolkit');
+    const [bay] = openBays(second.shelves.seed);
+    const both = dispatch(second, { type: 'SHELF_PUT', playerId, bay });
+    expect([me(both).staff.heldTool, me(both).locker.tool, shelvedTools(both.shelves)]).toEqual([null, 'mop', ['toolkit']]);
+    const mopInHand = take(both, TOOL);
+    expect([me(mopInHand).staff.heldTool, me(mopInHand).locker.tool]).toEqual(['mop', null]);
+    expect(dispatch(mopInHand, { type: 'SHELF_TAKE', playerId, bay })).toBe(mopInHand);
   });
 
   it('holds one tool, and taking it needs empty hands', () => {

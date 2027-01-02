@@ -6,6 +6,7 @@
 import { GLASSES_PER_JOB } from './config';
 import { isContrabandTool } from './contraband';
 import { carriesDeed } from './heist';
+import { bayOfJob, bayOfTool, shelvedTools } from './shelves';
 import type {
   Action,
   GameState,
@@ -14,6 +15,7 @@ import type {
   JobType,
   PlayerId,
   PlayerState,
+  ShelvesState,
   ShiftJob,
   StaffState,
   ToolId,
@@ -125,8 +127,8 @@ export function canOpenPanel(staff: StaffState): boolean {
   return (staff.heldTool !== null && PANEL_TOOLS.includes(staff.heldTool)) || staff.overrideCards > 0;
 }
 
-/** Whether an open item job's item is in hand; a restock job has none between its boxes. */
-export function isJobItemInHand({ type, progress }: ShiftJob): boolean {
+/** Whether an open item job's item is fetched, in hand or on a shelf; a restock job has none between its boxes. */
+export function isJobItemFetched({ type, progress }: ShiftJob): boolean {
   return type === 'restock_stockroom' ? progress % 2 === 1 : progress >= 1;
 }
 
@@ -144,7 +146,7 @@ export function heldItem(state: GameState, playerId: PlayerId): HeldItem | null 
   const glasses = started.find((j) => j.type === 'collect_glasses');
   if (glasses) return { kind: 'glasses', jobId: glasses.id, count: glasses.progress };
   for (const job of started) {
-    if (!isItemJobType(job.type) || !isJobItemInHand(job)) continue;
+    if (!isItemJobType(job.type) || !isJobItemFetched(job) || bayOfJob(state.shelves, job.id)) continue;
     const kind = JOB_ITEM_KIND[job.type];
     return kind === 'prize_box'
       ? { kind, jobId: job.id, delivered: prizeBoxesDelivered(job.progress) }
@@ -176,13 +178,21 @@ export function glassBlockedReason(state: GameState, playerId: PlayerId): string
   return handsFullReason(state, playerId);
 }
 
+/** Where a tool is while it is off its home spot, whoever has it there; null when it is home. There is one of each. */
+export function toolPlace(state: GameState, tool: ToolId): 'hand' | 'locker' | 'shelf' | null {
+  const players = Object.values(state.players);
+  if (players.some((player) => player.staff.heldTool === tool)) return 'hand';
+  if (players.some((player) => player.locker.tool === tool)) return 'locker';
+  return bayOfTool(state.shelves, tool) ? 'shelf' : null;
+}
+
 /**
  * The tools that are off their spots because of this player and fined at shift
- * end. Contraband tools are not: they are confiscated from a hand, kept in the
- * locker, never fined.
+ * end, those he left on the `shelves` included. Contraband tools are not: they are
+ * confiscated from a hand or a shelf, kept in the locker, never fined.
  */
-export function toolsOut(player: PlayerState): ToolId[] {
-  return [player.staff.heldTool, player.locker.tool]
+export function toolsOut(player: PlayerState, shelves?: ShelvesState): ToolId[] {
+  return [player.staff.heldTool, player.locker.tool, ...(shelves ? shelvedTools(shelves, player.id) : [])]
     .filter((tool): tool is ToolId => tool !== null && !isContrabandTool(tool));
 }
 
@@ -200,7 +210,7 @@ export function applyToolAction(
   if (state.phase !== 'shift' || !player || player.crime.shakedownActive) return state;
   const taking = action.type === 'TAKE_TOOL';
   if (taking) {
-    if (player.locker.tool === tool || handsFullReason(state, playerId) !== null) return state;
+    if (toolPlace(state, tool) !== null || handsFullReason(state, playerId) !== null) return state;
   } else if (player.staff.heldTool !== tool) {
     return state;
   }

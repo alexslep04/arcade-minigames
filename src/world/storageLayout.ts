@@ -1,3 +1,5 @@
+import { SHELF_RACKS, type ShelfBay } from '../sim/shelves';
+import type { ShelfBayId } from '../sim/types';
 import { FLOOR_Y, type FloorRect, type StairDoor, type XZ } from './floors';
 import { LIFT_CAR, LIFT_WALL_M, liftCar, type LiftSpec } from './goodsLift';
 import type { WingPropSpot, WingSpot } from './staffWingLayout';
@@ -71,6 +73,48 @@ export const STORAGE_RACKS: readonly StorageRack[] = [
   { ...below(-9.9, -5.1, 16.6, 17.8), sides: [['soda', 'chips'], ['bottles', 'rolls']] },
 ];
 
+/** The shelves of a rack, over the ground. The top board closes it. */
+export const SHELF_YS = [0.12, 0.84, 1.46, 2.02] as const;
+export const SHELF_BOARD_M = 0.04;
+/** At each end of a rack, and as thick as its top. */
+const RACK_END_M = 0.05;
+
+/** Where a bay of `SHELF_RACKS` is: a stretch of one shelf on one long side of a rack. */
+export interface ShelfBaySpot {
+  /** Its shelf runs along z, not along x. */
+  alongZ: boolean;
+  /** Along the shelf. */
+  from: number;
+  to: number;
+  /** The board it stands on and the one over it, over the ground. */
+  low: number;
+  high: number;
+  /** The rack's side across the shelf, and which way the aisle is from there. */
+  face: number;
+  out: -1 | 1;
+}
+
+export function shelfBaySpot({ rack, side, tier, column }: Pick<ShelfBay, 'rack' | 'side' | 'tier' | 'column'>): ShelfBaySpot {
+  const { minX, maxX, minZ, maxZ } = STORAGE_RACKS[rack];
+  const alongZ = maxZ - minZ > maxX - minX;
+  const [min, max] = alongZ ? [minZ, maxZ] : [minX, maxX];
+  const wide = (max - min - 2 * RACK_END_M) / SHELF_RACKS[rack].columns;
+  const from = min + RACK_END_M + column * wide;
+  return {
+    alongZ, from, to: from + wide,
+    low: SHELF_YS[tier],
+    high: tier + 1 < SHELF_YS.length ? SHELF_YS[tier + 1] - SHELF_BOARD_M : STORAGE_RACK_HEIGHT_M - RACK_END_M,
+    face: alongZ ? [minX, maxX][side] : [minZ, maxZ][side],
+    out: side === 0 ? -1 : 1,
+  };
+}
+
+/** Which row a bay is in, as its sign has it: where to look for what was left there. */
+export function shelfRowName(bay: ShelfBayId): string {
+  const { sign } = STORAGE_RACKS[Number(bay.split('_')[1])];
+  return sign ? `${sign} row` : 'row by the prize cage';
+}
+
 /** Every aisle: the strip between two rows, or a row and a wall, open at both ends. */
 export const STORAGE_AISLES: readonly (FloorRect & { axis: 'x' | 'z' })[] = [
   { ...below(WEST_X, -23.1, 13.2, 20.5), axis: 'z' },
@@ -101,6 +145,7 @@ export const SOAP_SHELF: WingSpot = {
 /**
  * Where the bottle crates and the ticket rolls are: the South side of the row before the cage. Each
  * is an unseen plate over its shelves, to aim at. It says nothing unless a job needs what is there.
+ * Its middle is always full (`SHELF_RACKS`); beside that a bay can be free, and is aimed at first.
  */
 const supplyFront = (id: string, x: number): WingSpot => ({
   id, x, z: 17.81, floor: -1, w: 2.3, d: 0.02, h: 1.9, y: GROUND_Y + 0.1, stand: { ...at(x, 18.45), yaw: Math.PI },

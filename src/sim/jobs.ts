@@ -30,7 +30,7 @@ import {
   handsFullReason,
   heldItem,
   isItemJobType,
-  isJobItemInHand,
+  isJobItemFetched,
   JOB_ITEM_KIND,
   missingRequirement,
   OVERRIDE_CARD_LABEL,
@@ -39,6 +39,7 @@ import {
   type GatedAction,
 } from './equipment';
 import { countCashEarned } from './runTotals';
+import { bayOfJob } from './shelves';
 import type {
   Action,
   GameState,
@@ -432,6 +433,15 @@ function setProgress(state: GameState, jobId: string, progress: number): GameSta
   return { ...state, jobs: { ...state.jobs, list } };
 }
 
+/** The item of `to` went to the job `from`: one waiting on a shelf for `from` is now for `to`, or `to` has none. */
+function passOnItem(state: GameState, from: string, to: string): GameState {
+  const bay = bayOfJob(state.shelves, from);
+  const entry = bay && state.shelves.stored[bay];
+  if (!entry || entry.item.kind === 'tool') return setProgress(state, to, 0);
+  const moved = { ...entry, item: { ...entry.item, jobId: to } };
+  return { ...state, shelves: { ...state.shelves, stored: { ...state.shelves.stored, [bay]: moved } } };
+}
+
 /** Marks the job done and pays it, with the all-jobs bonus when it was the last counted one. */
 function finishJob(state: GameState, playerId: PlayerId, job: ShiftJob): GameState {
   const { runTotals } = state;
@@ -492,7 +502,7 @@ export function applyJob(state: GameState, action: JobAction, rng: Rng): GameSta
   if (!job || job.status !== 'open') return state;
 
   if (action.type === 'JOB_TAKE_ITEM') {
-    if (!isItemJobType(job.type) || isJobItemInHand(job)) return state;
+    if (!isItemJobType(job.type) || isJobItemFetched(job)) return state;
     if (handsFullReason(state, playerId) !== null) return state;
     return setProgress(state, job.id, job.progress + 1);
   }
@@ -508,7 +518,7 @@ export function applyJob(state: GameState, action: JobAction, rng: Rng): GameSta
     }
     if (job.type === 'load_ticket_rolls' && !canLoadTicketRoll(state, playerId, job.target)) return state;
     // Any item of the kind will do; the job it was taken for then needs a new one.
-    const handedOver = item.jobId === job.id ? state : setProgress(state, item.jobId, 0);
+    const handedOver = item.jobId === job.id ? state : passOnItem(state, job.id, item.jobId);
     return finishJob(handedOver, playerId, job);
   }
 

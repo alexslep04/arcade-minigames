@@ -654,6 +654,10 @@ describe('finedEquipment (no warning when the clock-out ends the run)', () => {
     expect(finedEquipment(100, 100, player)).toEqual(['mop']);
     expect(finedEquipment(99, 100, player)).toEqual([]);
     expect(finedEquipment(100, 100, undefined)).toEqual([]);
+    // What he left on a storage shelf is out as well.
+    const shelves = { seed: 0, stored: { shelf_0_0_0_0: { item: { kind: 'tool' as const, tool: 'toolkit' as const }, playerId: player.id } } };
+    expect(finedEquipment(100, 100, player, shelves)).toEqual(['mop', 'toolkit']);
+    expect(finedEquipment(99, 100, player, shelves)).toEqual([]);
   });
 
   it('below quota: the warning is about the run, never the equipment', () => {

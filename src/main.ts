@@ -106,6 +106,7 @@ import { allJobsBonusToast, buildJobBoardView, jobBoardChanged, NEW_JOBS_TOAST, 
 import { JobBoardModal } from './ui/jobBoardModal';
 import { PanelMenu } from './ui/panelMenu';
 import { JobActions } from './jobActions';
+import { pressShelfBay } from './shelfActions';
 import { savingsNotice } from './savingsNotice';
 import { boardRefreshDue, busyJobTargets, JobBoardRefreshClock } from './jobBoardRefresh';
 import { SabotageActions } from './sabotageActions';
@@ -124,7 +125,8 @@ import {
 } from './cabinetActions';
 import { DEED_IN_HANDS_REFUSAL, heldItem, TOOL_LABELS } from './sim/equipment';
 import { carriesDeed, isVaultCode, vaultDialsRefusal, vaultKeypadRefusal } from './sim/heist';
-import { isContrabandTool } from './sim/contraband';
+import { contrabandToolsOut } from './sim/contraband';
+import { isShelfBayId, shelvedTools } from './sim/shelves';
 import { buildInventoryView, INVENTORY_EQUIP_HINT, restroomChangeHint, withLongRunHint } from './ui/inventoryModel';
 import { bossStallToast } from './ui/deedModel';
 import { GuidebookModal } from './ui/guidebookModal';
@@ -3533,6 +3535,11 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (isShelfBayId(hitId)) {
+      pressShelfBay(hitId, { getState: () => state, applyAction, toast: (message, durationMs) => hud.showToast(message, durationMs), sound });
+      return;
+    }
+
     // Tool spots: take the tool off its spot, or put the carried one back.
     if (isToolSpotId(hitId)) {
       if (state.phase !== 'shift') return;
@@ -3588,13 +3595,12 @@ async function bootstrap(): Promise<void> {
         announceShiftStart(state, nextManagerQuip('clockIn'), (message, durationMs) => hud.showToast(message, durationMs));
       } else if (state.phase === 'shift') {
         const player = state.players[LOCAL_PLAYER_ID];
-        const heldTool = player?.staff.heldTool ?? null;
         const confirm = clockOutConfirm(
-          finedEquipment(state.tickets, state.quota, player),
+          finedEquipment(state.tickets, state.quota, player, state.shelves),
           state.tickets < state.quota,
           clockOutWarnedAt,
           performance.now(),
-          isContrabandTool(heldTool) ? heldTool : null,
+          (player && contrabandToolsOut(player, state.shelves)[0]) ?? null,
           lockerQuotaHint(state, LOCAL_PLAYER_ID),
           carriesDeed(state),
         );
@@ -4155,7 +4161,8 @@ async function bootstrap(): Promise<void> {
       world.setJukeboxBroken(jukeboxBroken, isPowerOut(state));
       world.updateScavengeSpots(dt, state, effects.glintRangeMeters);
       const localPlayer = state.players[LOCAL_PLAYER_ID];
-      if (localPlayer) world.setToolSpots(localPlayer.staff, localPlayer.locker.tool);
+      if (localPlayer) world.setToolSpots(localPlayer.staff, localPlayer.locker.tool, shelvedTools(state.shelves));
+      world.setShelves(state.shelves);
       if (jobBoardChanged(boardShown, state)) {
         boardShown = state;
         const view = buildJobBoardView(state);

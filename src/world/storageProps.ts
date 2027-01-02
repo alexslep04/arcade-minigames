@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BASEMENT_CEILING_M } from './basementLayout';
-import { BoxBatch, unseenBox } from './boxBatch';
+import { BoxBatch, ColouredBatch, unseenBox } from './boxBatch';
 import { floorGroup } from './floorView';
 import { FLOOR_Y, type FloorRect } from './floors';
 import type { HingedDoor } from './hingedDoor';
@@ -8,6 +8,7 @@ import type { InteractableId, InteractableManager } from './interactables';
 import { FACE_WEST, labelPlate, matte } from './maintenanceCloset';
 import { box, createSignTexture } from './northAnnex';
 import type { PhysicsWorld } from './physics';
+import { ShelfStock } from './shelfStock';
 import type { WingSpot } from './staffWingLayout';
 import { buildFramedDoor } from './stairs';
 import {
@@ -16,6 +17,8 @@ import {
   PRIZE_CAGE_DOOR,
   PRIZE_CAGE_WEST_DOOR,
   PRIZE_CAGE_WIRE,
+  SHELF_BOARD_M,
+  SHELF_YS,
   SOAP_SHELF,
   STOCKROOM_BOXES,
   STOCKROOM_DISGUISE_CRATE,
@@ -24,15 +27,11 @@ import {
   STORAGE_RACKS,
   STORAGE_RACK_HEIGHT_M,
   TICKET_ROLL_SHELF,
-  type StorageGoods,
   type StorageRack,
 } from './storageLayout';
 
 const GROUND_Y = FLOOR_Y[-1];
 const CAGE_DOOR_COLOR = 0x4a5a66;
-/** The shelves of a rack, over the ground. The top board closes it. */
-const SHELF_YS = [0.12, 0.84, 1.46, 2.02] as const;
-const SHELF_T = 0.04;
 
 /**
  * What stands in the storage hall (V7): its rows of shelves with goods to look at, the drinks fridge
@@ -42,7 +41,7 @@ const SHELF_T = 0.04;
  */
 export function buildStorage(
   scene: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
-): { doors: HingedDoor[] } {
+): { doors: HingedDoor[]; shelfStock: ShelfStock } {
   const root = floorGroup(scene, -1);
   const steelMat = matte(0x8c96a3, 0.4, 0.7);
   const darkMat = matte(0x23262d, 0.7, 0.3);
@@ -64,23 +63,22 @@ export function buildStorage(
   const usable = (spot: WingSpot, parts: readonly THREE.Object3D[]) =>
     interactables.register(spot.id as InteractableId, prop(spot, parts));
 
+  const shelfStock = new ShelfStock(root, interactables, (batch) => STORAGE_RACKS.forEach((rack) => addRack(batch, rack)));
   // The rows of shelves, all drawn as one: to a ray and to a body each is one solid box.
   {
-    const batch = new ColouredBatch();
     for (const rack of STORAGE_RACKS) {
-      addRack(batch, rack);
       const hiding = unseenBox(rack, GROUND_Y, GROUND_Y + STORAGE_RACK_HEIGHT_M);
       hiding.name = 'storage_rack';
       root.add(hiding);
       interactables.registerOccluder(hiding);
       collide(rack, 0, STORAGE_RACK_HEIGHT_M);
     }
-    const goods = batch.build();
-    goods.name = 'storage_goods';
-    root.add(goods);
+    // Any day's, till the state's own are shown.
+    shelfStock.sync({ seed: 0, stored: {} });
   }
   addRackSigns(root);
-  // The bottles and the ticket rolls on one of them are fetched for jobs: an unseen plate before each to aim at.
+  // The bottles and the ticket rolls on one of them are fetched for jobs: an unseen plate before each to aim
+  // at. A free bay in front of one comes first when there is something to put there or take.
   for (const { id, x, z, w, d, h, y } of [BOTTLE_SHELF, TICKET_ROLL_SHELF]) {
     const plate = unseenBox({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 }, y, y + h);
     plate.name = id;
@@ -212,43 +210,15 @@ export function buildStorage(
     ]);
   }
 
-  return { doors: [PRIZE_CAGE_DOOR, PRIZE_CAGE_WEST_DOOR].map((door) => buildFramedDoor(door, root, physics, interactables, CAGE_DOOR_COLOR)) };
-}
-
-/** Boxes and bottles of any colour, drawn as one mesh. */
-class ColouredBatch {
-  private readonly batch = new BoxBatch();
-
-  box({ minX, maxX, minZ, maxZ }: FloorRect, from: number, to: number, color: number): void {
-    this.add(new THREE.BoxGeometry(maxX - minX, to - from, maxZ - minZ)
-      .translate((minX + maxX) / 2, (from + to) / 2, (minZ + maxZ) / 2), color);
-  }
-
-  /** Standing on `y`. */
-  cylinder(x: number, y: number, z: number, radius: number, high: number, color: number, top = radius): void {
-    this.add(new THREE.CylinderGeometry(top, radius, high, 8).translate(x, y + high / 2, z), color);
-  }
-
-  add(geometry: THREE.BufferGeometry, color: number): void {
-    const { r, g, b } = new THREE.Color(color);
-    const count = geometry.getAttribute('position').count;
-    geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(Array.from({ length: count }, () => [r, g, b]).flat()), 3));
-    this.batch.addGeometry(geometry);
-  }
-
-  build(): THREE.Mesh {
-    return this.batch.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.1 }));
-  }
+  return { shelfStock, doors: [PRIZE_CAGE_DOOR, PRIZE_CAGE_WEST_DOOR].map((door) => buildFramedDoor(door, root, physics, interactables, CAGE_DOOR_COLOR)) };
 }
 
 const SODA_COLORS = [0xe53935, 0x3949ab, 0x43a047, 0x8e24aa, 0xfb8c00] as const;
 const STEEL = 0x5f6975;
-const CRATE = 0x8a5f38;
-const PLANK = 0xa9794a;
 
 /**
  * A row of shelves: its two ends, a board down its middle and one over the top, and on both of its
- * long sides shelves with closed crates at the bottom and goods over them. Nothing sticks out of it.
+ * long sides empty shelves (shelfStock.ts fills them). Nothing sticks out of it.
  */
 function addRack(batch: ColouredBatch, rack: StorageRack): void {
   const alongZ = rack.maxZ - rack.minZ > rack.maxX - rack.minX;
@@ -266,86 +236,13 @@ function addRack(batch: ColouredBatch, rack: StorageRack): void {
 
   rack.sides.forEach((kinds, side) => {
     const [c, d] = side === 0 ? [near + 0.01, middle - 0.02] : [middle + 0.02, far - 0.01];
-    for (const y of SHELF_YS) block(min + 0.05, max - 0.05, c, d, y - SHELF_T, y, STEEL);
+    for (const y of SHELF_YS) block(min + 0.05, max - 0.05, c, d, y - SHELF_BOARD_M, y, STEEL);
     const part = (max - min - 0.1) / kinds.length;
-    kinds.forEach((kind, k) => {
-      const [a, b] = [min + 0.05 + k * part, min + 0.05 + (k + 1) * part];
-      if (k > 0) block(a - 0.02, a + 0.02, c, d, 0, top - 0.05, STEEL);
-      // Closed crates on the bottom shelf, a pair of planks round each.
-      const crates = Math.floor((b - a) / 0.85);
-      for (let i = 0; i < crates; i++) {
-        const at = a + ((i + 0.5) * (b - a)) / crates;
-        const y = SHELF_YS[0];
-        block(at - 0.36, at + 0.36, c + 0.05, d - 0.05, y, y + 0.55, CRATE);
-        for (const plank of [0.05, 0.4]) block(at - 0.38, at + 0.38, c + 0.03, d - 0.03, y + plank, y + plank + 0.1, PLANK);
-      }
-      const front = side === 0 ? c : d;
-      const inwards = side === 0 ? 1 : -1;
-      SHELF_YS.slice(1).forEach((y, level) => addGoods(kind, level, a + 0.06, b - 0.06, {
-        block: (from, to, deep, high, color, lift = 0) => {
-          const [e, f] = [front + inwards * 0.04, front + inwards * (0.04 + deep)];
-          block(from, to, Math.min(e, f), Math.max(e, f), y + lift, y + lift + high, color);
-        },
-        stand: (at, deep, radius, high, color, neck = radius, lift = 0) => {
-          const across = front + inwards * deep;
-          batch.cylinder(alongZ ? across : at, GROUND_Y + y + lift, alongZ ? at : across, radius, high, color, neck);
-        },
-      }));
-    });
+    for (let k = 1; k < kinds.length; k++) {
+      const post = min + 0.05 + k * part;
+      block(post - 0.02, post + 0.02, c, d, 0, top - 0.05, STEEL);
+    }
   });
-}
-
-interface Shelf {
-  /** From `from` to `to` along the shelf, `deep` from its front inwards. */
-  block(from: number, to: number, deep: number, high: number, color: number, lift?: number): void;
-  /** Something round standing `deep` behind the front. */
-  stand(at: number, deep: number, radius: number, high: number, color: number, neck?: number, lift?: number): void;
-}
-
-/** One shelf's worth of a kind, from `a` to `b` along it. Each has a look of its own from across the aisle. */
-function addGoods(kind: StorageGoods, level: number, a: number, b: number, shelf: Shelf): void {
-  const each = (pitch: number, put: (at: number, i: number) => void) => {
-    const count = Math.floor((b - a) / pitch);
-    for (let i = 0; i < count; i++) put(a + ((i + 0.5) * (b - a)) / count, i);
-  };
-  switch (kind) {
-    case 'soda': // trays of cans under film
-      return each(0.52, (at, i) => {
-        const color = SODA_COLORS[(i + level) % SODA_COLORS.length];
-        shelf.block(at - 0.22, at + 0.22, 0.4, 0.06, 0xb98d5a);
-        shelf.block(at - 0.2, at + 0.2, 0.36, 0.2, color, 0.06);
-        if ((i + level) % 3 !== 0) shelf.block(at - 0.2, at + 0.2, 0.36, 0.16, SODA_COLORS[(i + level + 2) % SODA_COLORS.length], 0.27);
-      });
-    case 'bottles':
-      return each(0.17, (at, i) => {
-        const color = [0x2e6b3f, 0x7a4a1f, 0x2e6b3f, 0x9fb7c4][(i + level) % 4];
-        shelf.stand(at, 0.13, 0.05, 0.22, color);
-        shelf.stand(at, 0.13, 0.035, 0.12, color, 0.018, 0.22);
-      });
-    case 'rolls': // tickets, wound up
-      return each(0.36, (at, i) => {
-        const color = [0xffb703, 0xef476f, 0xffb703, 0x06b6a4][(i + level) % 4];
-        for (const lift of [0, 0.13]) shelf.stand(at, 0.2, 0.15, 0.12, lift && i % 2 ? 0xfdf3d8 : color, 0.15, lift);
-      });
-    case 'bulbs':
-      return each(0.3, (at, i) => {
-        shelf.block(at - 0.12, at + 0.12, 0.24, 0.24, i % 2 ? 0xf4ecd2 : 0xe8d48a);
-        shelf.stand(at, 0.16, 0.05, 0.1, 0xfff7cf, 0.07, 0.24);
-      });
-    case 'chips': // racks of them, a colour each
-      return each(0.4, (at, i) => {
-        shelf.block(at - 0.17, at + 0.17, 0.3, 0.05, 0x23262d);
-        for (const [k, color] of [0xd62828, 0x1d6fd6, 0x1f9d55, 0x111318].entries()) {
-          shelf.stand(at - 0.12 + k * 0.08, 0.16, 0.037, 0.12 + ((i + k + level) % 3) * 0.05, color, 0.037, 0.05);
-        }
-      });
-    case 'parts': // tins and boxes, no two alike
-      return each(0.48, (at, i) => {
-        const high = 0.18 + ((i * 2 + level) % 3) * 0.08;
-        shelf.block(at - 0.2, at + 0.08, 0.38, high, [0x3f5f7a, 0x8d5524, 0x59636e][(i + level) % 3]);
-        shelf.stand(at + 0.16, 0.12, 0.06, 0.16, 0xc4282b);
-      });
-  }
 }
 
 /** What is in each row, on both of its ends; and over the bottles and the rolls. */

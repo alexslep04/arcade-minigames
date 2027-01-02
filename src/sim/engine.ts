@@ -124,6 +124,7 @@ import { applyPower, createPowerState, refusedInTheDark } from './power';
 import {
   cashCarryoverRate, counterfeitRisk, extraTickets, ownedCashCents, spendCash, spendCounterfeits, spendTickets,
 } from './savings';
+import { applyShelf, clearShelves, createShelves, dropClosedJobItems } from './shelves';
 import { applyScavenge, createPockets, generateScavenge } from './scavenge';
 import { spinSlots } from './slots';
 import { applyStaffWing, createSecurityState, isAlarmActive } from './staffWing';
@@ -297,6 +298,7 @@ export function createInitialState(rng: () => number = Math.random): GameState {
     cabinetRecords,
     cabinets,
     jobs,
+    shelves: createShelves(1, machineSlotAssignment),
     scavenge,
     fence,
     purses,
@@ -495,7 +497,7 @@ function returnEveryonesItems(players: GameState['players']): GameState['players
  * contraband. Returns each player and what was taken from `playerId`.
  */
 function settleEveryone(
-  players: GameState['players'],
+  { players, shelves }: GameState,
   playerId: PlayerId,
 ): { players: Record<PlayerId, PlayerState>; contraband: Contraband } {
   const settled: Record<PlayerId, PlayerState> = {};
@@ -505,6 +507,7 @@ function settleEveryone(
       player.crime.shakedownActive
         ? resolveShakedown(player, false, isAlarmActive(player))
         : { ...player, crime: { ...player.crime, alarmOutfit: null } },
+      shelves,
     );
     settled[id] = result.player;
     if (id === playerId) contraband = result.contraband;
@@ -520,7 +523,7 @@ function evaluateShift(ended: GameState, playerId: PlayerId, quotaWaived = false
   const counted = countCasinoWinnings(ended);
   const state: GameState = { ...counted, heist: returnDeed(counted.heist) };
   const passed = quotaWaived || state.tickets >= state.quota;
-  const { players, contraband } = settleEveryone(state.players, playerId);
+  const { players, contraband } = settleEveryone(state, playerId);
   const power = { ...state.power, outage: false, camerasDown: false };
 
   if (passed) {
@@ -530,7 +533,7 @@ function evaluateShift(ended: GameState, playerId: PlayerId, quotaWaived = false
 
     const updatedPlayers: Record<PlayerId, PlayerState> = {};
     for (const [id, settled] of Object.entries(players)) {
-      const out = toolsOut(settled);
+      const out = toolsOut(settled, state.shelves);
       if (id === playerId) unreturnedTools = out;
       // The full Piggy Bank keeps every cent.
       const carriedCash = carryoverRate >= 1
@@ -559,7 +562,7 @@ function evaluateShift(ended: GameState, playerId: PlayerId, quotaWaived = false
     );
 
     return {
-      ...state,
+      ...clearShelves(state),
       phase: 'report',
       power,
       tickets: carriedOverTickets(excessTickets),
@@ -582,7 +585,7 @@ function evaluateShift(ended: GameState, playerId: PlayerId, quotaWaived = false
   const report = buildShiftReport(state, playerId, false, 0, 0, 0, [], contraband);
 
   return {
-    ...state,
+    ...clearShelves(state),
     phase: 'fired',
     power,
     players: returnEveryonesItems(updatedPlayers),
@@ -615,7 +618,8 @@ export function dispatch(
   rng: () => number = Math.random,
 ): GameState {
   if (refusedInTheDark(state, action)) return state;
-  const next = reduce(state, action, rng);
+  const reduced = reduce(state, action, rng);
+  const next = reduced === state ? state : dropClosedJobItems(reduced);
   return CASINO_SETTLING_ACTIONS.has(action.type) ? applyHighRoller(state, next, action) : next;
 }
 
@@ -658,6 +662,10 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
     case 'TAKE_TOOL':
     case 'RETURN_TOOL':
       return applyToolAction(state, action);
+
+    case 'SHELF_PUT':
+    case 'SHELF_TAKE':
+      return applyShelf(state, action);
 
     case 'LOCKER_STORE':
     case 'LOCKER_TAKE':
@@ -1160,6 +1168,7 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
         cabinetRecords: createCabinetRecords(machineSlotAssignment),
         cabinets,
         jobs,
+        shelves: createShelves(nextShift, machineSlotAssignment),
         scavenge,
         fence,
         purses,
