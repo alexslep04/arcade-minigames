@@ -175,8 +175,8 @@ export const BASEMENT_LIGHTS: readonly BasementLight[] = [
   ...lamps('vault_passage', [[25.4, VAULT_CORNER.z], [19.4, VAULT_CORNER.z]]),
 ];
 
-/** A sign, which faces the way of `yaw`, atan2(dx, dz). One with a `back` hangs from the ceiling and can be read from there too; any other is on a wall. */
-export interface BasementSign { front: SignLabel; back?: SignLabel; x: number; z: number; yaw: number }
+/** A sign, which faces the way of `yaw`, atan2(dx, dz). One with a `back` hangs from the ceiling and can be read from there too; any other is on a wall, or `overDoorway` above one of the storage hall's. */
+export interface BasementSign { front: SignLabel; back?: SignLabel; overDoorway?: true; x: number; z: number; yaw: number }
 const [NORTH, EAST, SOUTH, WEST] = [Math.PI, Math.PI / 2, 0, -Math.PI / 2];
 const OFF_WALL = 0.02;
 const to = (lines: SignLabel['lines']) => (arrow?: SignArrow): SignLabel => ({ lines, arrow });
@@ -203,6 +203,7 @@ export const BASEMENT_SIGNS: readonly BasementSign[] = [
   { front: fireExit('←'), back: eastStaircase('↑'), x: 17.4, z: VAULT_CORNER.z, yaw: EAST },
   // By the hall's West way in, and the ways out of it.
   { front: storage(), x: -25.6 - OFF_WALL, z: 14.3, yaw: WEST },
-  { front: southStaircase('→'), x: -3.3 - OFF_WALL, z: 18.2, yaw: WEST },
+  // Over the East doorway, not beside it: there the row before the cage hid its end from afar.
+  { front: southStaircase('→'), overDoorway: true, x: -3.3 - OFF_WALL, z: 20, yaw: WEST },
   { front: westStaircase('→'), x: -25.3 + OFF_WALL, z: 14.1, yaw: EAST },
 ];

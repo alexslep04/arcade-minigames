@@ -8,8 +8,11 @@ import {
   BASEMENT_OPEN,
   BASEMENT_SIGNS,
   BASEMENT_WEST_BOUNDS,
+  basementGround,
   CORRIDOR_SEARCH_POINTS,
   ELECTRICAL_CAMERA_PANEL,
+  ELECTRICAL_DOORS,
+  ELECTRICAL_DOORWAYS,
   ELECTRICAL_MAIN_PANEL,
   ELECTRICAL_ROOM_BOUNDS,
   SERVICE_CORRIDOR,
@@ -31,8 +34,9 @@ import {
   STORAGE_OPEN,
   STORAGE_RACKS,
 } from '../../src/world/storageLayout';
+import { basementPipes } from '../../src/world/basement';
 import { AREA_SPECS, areaAt, areaSpec, doorSpec, isInStaffArea, isOffMiddleFloor, mayOpen } from '../../src/world/doorRegistry';
-import { floorGroup } from '../../src/world/floorView';
+import { floorGroup, stairsGroup } from '../../src/world/floorView';
 import { EAST_STAIRS, FIRE_STAIRS, SOUTH_STAIRS, STAIRS, WEST_STAIRS, distanceOnFloor, floorOf, groundY, inRect, stairAt, type XZ } from '../../src/world/floors';
 import { ROUTE_SIGN, type SignLabel } from '../../src/world/routeSign';
 import type { DoorInteractableId } from '../../src/world/interactables';
@@ -348,6 +352,103 @@ describe('the basement (V7)', () => {
         expect(arcade.interactables.hasLineOfSight(eye, corner), `${name}, corner ${side}, ${up}`).toBe(true);
       }
     }
+  });
+
+  describe('with everything that is drawn down here in the way', () => {
+    type Sign = THREE.Mesh<THREE.PlaneGeometry>;
+    const signs: Sign[] = [];
+    /** Every triangle drawn. */
+    const drawn: { mesh: THREE.Mesh; box: THREE.Box3; corners: [THREE.Vector3, THREE.Vector3, THREE.Vector3]; oneSided: boolean }[] = [];
+    beforeAll(() => {
+      for (const group of [floorGroup(arcade.scene, -1), stairsGroup(arcade.scene)]) {
+        for (const child of group.children) child.traverseVisible((o) => {
+          if (!(o instanceof THREE.Mesh) || ![o.material].flat().some((m: THREE.Material) => m.visible)) return;
+          if (['basement_sign', 'storage_sign'].includes(o.name)) signs.push(o as Sign);
+          const { index, attributes: { position } } = o.geometry as THREE.BufferGeometry;
+          const oneSided = [o.material].flat().every((m: THREE.Material) => m.side === THREE.FrontSide);
+          for (let i = 0; i < (index?.count ?? position.count); i += 3) {
+            const corner = (k: number) => new THREE.Vector3().fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(o.matrixWorld);
+            const corners: (typeof drawn)[number]['corners'] = [corner(0), corner(1), corner(2)];
+            drawn.push({ mesh: o, box: new THREE.Box3().setFromPoints(corners), corners, oneSided });
+          }
+        });
+      }
+    });
+    const nameOf = (sign: Sign) => `${sign.name} at ${sign.position.toArray().map((v) => v.toFixed(2))}, turned ${sign.rotation.y.toFixed(2)}`;
+
+    it('from near and far on every approach no letter or arrow is behind a pipe, a lamp or anything else', () => {
+      expect([...new Set(drawn.map(({ mesh }) => mesh.name))]).toEqual(expect.arrayContaining(['basement_pipes', 'basement_lamps', 'basement_walls', 'basement_sign_panels']));
+      expect(signs).toHaveLength(SIGN_FACES.length + 10);
+      const [ray, hit] = [new THREE.Ray(), new THREE.Vector3()];
+      const hidden: string[] = [];
+      for (const sign of signs) {
+        const normal = new THREE.Vector3(0, 0, 1).transformDirection(sign.matrixWorld);
+        const right = new THREE.Vector3(1, 0, 0).transformDirection(sign.matrixWorld);
+        const { width, height } = sign.geometry.parameters;
+        const spot = (away: number, aside: number) => {
+          const at = sign.position.clone().addScaledVector(normal, away).addScaledVector(right, aside);
+          return below(at.x, at.z);
+        };
+        let readers = 0;
+        for (const away of [1, 1.5, 2, 2.5, 3, 4, 6, 8, 10, 12]) for (const aside of [-1, 0, 1]) {
+          const reader = spot(away, aside);
+          if (!arcade.interactables.canWalk(spot(0.5, 0), reader)) continue;
+          const eye = new THREE.Vector3(reader.x, groundY(reader) + 1.65, reader.z);
+          // Higher up the steps than the sign hangs: he comes to it further down.
+          if (eye.y > sign.position.y - height / 2) continue;
+          readers++;
+          const by = new Map<string, number>();
+          const between = new THREE.Box3().setFromObject(sign).expandByPoint(eye);
+          const near = drawn.filter(({ mesh, box }) => mesh !== sign && box.intersectsBox(between));
+          // All over the letters and the arrow, in both lines.
+          for (const u of [-0.46, -0.41, -0.35, -0.2, -0.05, 0.1, 0.25, 0.38, 0.43, 0.46]) for (const v of [0.35, 0.17, 0, -0.22, -0.35]) {
+            const to = sign.position.clone().addScaledVector(right, u * width).setY(sign.position.y + v * height);
+            ray.set(eye, to.clone().sub(eye).normalize());
+            const met = near.find(({ corners, oneSided }) =>
+              ray.intersectTriangle(...corners, oneSided, hit) && hit.distanceTo(eye) < to.distanceTo(eye) - 0.003);
+            if (met) by.set(met.mesh.name, (by.get(met.mesh.name) ?? 0) + 2);
+          }
+          for (const [what, percent] of by) hidden.push(`${nameOf(sign)}: ${percent}% behind ${what || 'something'} from ${away} m, ${aside} m aside`);
+        }
+        expect(readers, nameOf(sign)).toBeGreaterThan(1);
+      }
+      expect(hidden).toEqual([]);
+    });
+
+    it('no sign or panel goes through a pipe, a lamp or anything else', () => {
+      const met = new Set<string>();
+      for (const sign of signs) {
+        const hangs = signs.filter((other) => other.position.distanceTo(sign.position) < 0.1);
+        // Two faces, with the panel between them.
+        const room = hangs.reduce((box, face) => box.expandByObject(face), new THREE.Box3()).expandByScalar(0.004);
+        for (const { mesh, box, corners } of drawn) {
+          if (hangs.includes(mesh as Sign) || mesh.name === 'basement_sign_panels' || !box.intersectsBox(room)) continue;
+          if (room.intersectsTriangle(new THREE.Triangle(...corners))) met.add(`${nameOf(sign)}: ${mesh.name}`);
+        }
+      }
+      expect([...met]).toEqual([]);
+    });
+
+    it('every pipe ends inside a wall, and hangs in the open from there to its other end', () => {
+      const ground = basementGround(WELLS.map(({ block }) => block));
+      // The wall goes on over the electrical room's doors, and the pipes are up there.
+      ground.push(...ELECTRICAL_DOORWAYS);
+      const lintel = -4 + Math.max(...ELECTRICAL_DOORS.map(({ height }) => height));
+      const inGround = ({ x, z }: { x: number; z: number }) => ground.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ);
+      for (const { y, line } of basementPipes()) {
+        const name = JSON.stringify(line);
+        expect(y, name).toBeGreaterThan(lintel + 0.1);
+        expect([inGround(line[0]), inGround(line[line.length - 1])], name).toEqual([true, true]);
+        for (let i = 1; i < line.length; i++) {
+          const [from, to] = [line[i - 1], line[i]];
+          const length = Math.abs(to.x - from.x) + Math.abs(to.z - from.z);
+          expect(from.x === to.x || from.z === to.z, name).toBe(true);
+          for (let d = i === 1 ? 0.05 : 0; d < length - (i === line.length - 1 ? 0.05 : 0); d += 0.05) {
+            expect(inGround({ x: from.x + (to.x - from.x) * d / length, z: from.z + (to.z - from.z) * d / length }), name).toBe(false);
+          }
+        }
+      }
+    });
   });
 
   it('has lamps as data alone, and leaves nothing of itself upstairs', () => {

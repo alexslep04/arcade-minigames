@@ -25,8 +25,8 @@ import { STORAGE_DOORWAYS } from './storageLayout';
 const GROUND_Y = FLOOR_Y[-1];
 const LAMP = { color: 0xffbe7a, intensity: 8, distance: 10, below: 0.3, w: 0.9, d: 0.2, h: 0.06 } as const;
 /** One that hangs is close under the ceiling, over the head of somebody who jumps: two faces on a panel, each just off it. */
-const SIGN = { wallY: GROUND_Y + 2.1, hungY: BASEMENT_CEILING_Y - 0.01 - ROUTE_SIGN.h / 2, panelD: 0.04, offPanel: 0.01 } as const;
-const PIPE = { radius: 0.06, below: 0.14, offWall: [0.25, 0.45] } as const;
+const SIGN = { wallY: GROUND_Y + 2.1, doorwayY: (GROUND_Y + STORAGE_DOORWAY_HEIGHT_M + BASEMENT_CEILING_Y) / 2, hungY: BASEMENT_CEILING_Y - 0.01 - ROUTE_SIGN.h / 2, panelD: 0.04, offPanel: 0.01 } as const;
+const PIPE = { radius: 0.06, below: 0.14, offWall: [0.25, 0.45], inWall: 0.03, westEndZ: -24 } as const;
 /** All the ground there is upstairs, for the rays that would go down through it. */
 const MIDDLE_FLOOR: FloorRect = { minX: -39, maxX: 36.5, minZ: -34, maxZ: 30.5 };
 /** Its top, under the box that `canWalk` takes a body to be on the first step down. */
@@ -110,8 +110,8 @@ function addSigns(root: THREE.Object3D): void {
     return material;
   };
   const panels = new BoxBatch();
-  for (const { front, back, x, z, yaw } of BASEMENT_SIGNS) {
-    const y = back ? SIGN.hungY : SIGN.wallY;
+  for (const { front, back, overDoorway, x, z, yaw } of BASEMENT_SIGNS) {
+    const y = back ? SIGN.hungY : overDoorway ? SIGN.doorwayY : SIGN.wallY;
     const face = (label: SignLabel, turned: number, out: number) => {
       const sign = new THREE.Mesh(plane, materialOf(label));
       sign.name = 'basement_sign';
@@ -146,21 +146,41 @@ function addStripes(stripes: BoxBatch): void {
   }
 }
 
-/** Two pipes under the ceiling along each side of the loop, on its outer wall, the West ones on to the stairs there. */
-function addPipes(pipes: BoxBatch): void {
-  const y = BASEMENT_CEILING_Y - PIPE.below;
+/**
+ * Two pipes under the ceiling along each side of the loop, on its outer wall, the West ones on towards
+ * the stairs there; each from end to end, all at right angles. Where a passage opens in that wall, and
+ * before the last sign, both turn into the wall, or they would hide what hangs there. The East and West ones are lower, as they cross the others.
+ */
+export function basementPipes(): { y: number; line: { x: number; z: number }[] }[] {
+  const high = BASEMENT_CEILING_Y - PIPE.below;
+  const low = high - 2 * PIPE.radius;
   const [north, east, south, west] = SERVICE_CORRIDOR;
-  for (const off of PIPE.offWall) {
-    for (const [r, z] of [[north, north.minZ + off], [south, south.maxZ - off]] as const) {
-      pipes.addGeometry(new THREE.CylinderGeometry(PIPE.radius, PIPE.radius, r.maxX - r.minX, 8)
-        .rotateZ(Math.PI / 2).translate((r.minX + r.maxX) / 2, y, z));
-    }
-    const x = west.minX + off;
-    pipes.addGeometry(new THREE.CylinderGeometry(PIPE.radius, PIPE.radius, west.maxZ - WEST_STAIRS_PASSAGE.minZ, 8)
-      .rotateX(Math.PI / 2).translate(x, y - 2 * PIPE.radius, (WEST_STAIRS_PASSAGE.minZ + west.maxZ) / 2));
-    // The passage to the stairs opens in the East side's outer wall: over it they run on, under the ceiling.
-    pipes.addGeometry(new THREE.CylinderGeometry(PIPE.radius, PIPE.radius, east.maxZ - east.minZ, 8)
-      .rotateX(Math.PI / 2).translate(east.maxX - off, y - 2 * PIPE.radius, (east.minZ + east.maxZ) / 2));
+  const passage = SOUTH_STAIRS_PASSAGE;
+  return PIPE.offWall.flatMap((off) => {
+    const [fromN, fromE, fromS, fromW] = [north.minZ + off, east.maxX - off, south.maxZ - off, west.minX + off];
+    // The one further from the wall runs on past the other's end before it turns, so that they don't cross.
+    const short = PIPE.offWall[0] + PIPE.offWall[1] - off;
+    const [inN, inE, inS, inW] = [north.minZ - PIPE.inWall, east.maxX + PIPE.inWall, south.maxZ + PIPE.inWall, west.minX - PIPE.inWall];
+    return [
+      { y: high, line: [{ x: west.maxX + short, z: inN }, { x: west.maxX + short, z: fromN }, { x: inE, z: fromN }] },
+      { y: high, line: [{ x: inW, z: fromS }, { x: inE, z: fromS }] },
+      { y: low, line: [{ x: fromW, z: inS }, { x: fromW, z: PIPE.westEndZ + short }, { x: inW, z: PIPE.westEndZ + short }] },
+      { y: low, line: [{ x: fromE, z: inN }, { x: fromE, z: passage.minZ - short }, { x: inE, z: passage.minZ - short }] },
+      { y: low, line: [{ x: inE, z: passage.maxZ + short }, { x: fromE, z: passage.maxZ + short }, { x: fromE, z: inS }] },
+    ];
+  });
+}
+
+function addPipes(pipes: BoxBatch): void {
+  for (const { y, line } of basementPipes()) {
+    line.forEach(({ x, z }, i) => {
+      if (i === 0) return;
+      const from = line[i - 1];
+      const tube = new THREE.CylinderGeometry(PIPE.radius, PIPE.radius, Math.abs(x - from.x) + Math.abs(z - from.z), 8);
+      pipes.addGeometry((z === from.z ? tube.rotateZ(Math.PI / 2) : tube.rotateX(Math.PI / 2)).translate((x + from.x) / 2, y, (z + from.z) / 2));
+      // A round joint where it turns.
+      if (i < line.length - 1) pipes.addGeometry(new THREE.SphereGeometry(PIPE.radius * 1.25, 10, 8).translate(x, y, z));
+    });
   }
 }
 
