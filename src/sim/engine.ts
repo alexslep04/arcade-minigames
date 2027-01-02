@@ -206,7 +206,7 @@ function createEmptyMachineRecord(): Record<MachineId, number> {
   };
 }
 
-function createEmptyShiftStats(): PlayerShiftStats {
+export function createEmptyShiftStats(): PlayerShiftStats {
   return {
     ticketsEarned: 0,
     machinePlays: createEmptyMachineRecord(),
@@ -224,7 +224,7 @@ function createEmptyShiftStats(): PlayerShiftStats {
   };
 }
 
-function createInitialBlackjackState(): BlackjackHandState {
+export function createInitialBlackjackState(): BlackjackHandState {
   return {
     phase: 'betting',
     shoe: [],

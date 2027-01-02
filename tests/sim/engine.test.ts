@@ -26,6 +26,7 @@ import {
   TOTAL_ARCADE_CABINET_SLOTS,
 } from '../../src/sim/config';
 import { challengeTargetFor, createCabinetRecords } from '../../src/sim/records';
+import { makeCheckpoint, restoreRun } from '../../src/sim/runCheckpoint';
 import type { Action, EventId, GameState, MachineId, SodaId } from '../../src/sim/types';
 import { withCash } from './testHelpers';
 
@@ -1425,6 +1426,36 @@ describe('CLOCK_OUT, TICK_TIMER, and NEXT_SHIFT', () => {
         baseTickets: Number.POSITIVE_INFINITY,
       }),
     ).toBe(state);
+  });
+});
+
+describe('a run that rests between two shifts', () => {
+  const settled = () => {
+    const shift = dispatch(withCash(createInitialState(() => 0.3), 5000), { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID });
+    const bet = dispatch(shift, { type: 'BACCARAT_BET', playerId: LOCAL_PLAYER_ID, target: 'tie', betCents: 500 }, () => 0.7);
+    return dispatch({ ...bet, tickets: bet.quota + 40 }, { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID });
+  };
+
+  it('a report pays once: the bell, the clock and a new start change nothing until NEXT_SHIFT', () => {
+    const report = settled();
+    expect([report.phase, report.tickets]).toEqual(['report', 20]);
+    for (const action of [
+      { type: 'CLOCK_OUT', playerId: LOCAL_PLAYER_ID },
+      { type: 'TICK_TIMER', deltaSeconds: 1000 },
+      { type: 'START_SHIFT', playerId: LOCAL_PLAYER_ID },
+    ] as Action[]) expect(dispatch(report, action)).toBe(report);
+    const next = dispatch(report, { type: 'NEXT_SHIFT' }, () => 0.4);
+    expect([next.phase, next.shift]).toEqual(['pre_shift', 2]);
+    expect(dispatch(next, { type: 'NEXT_SHIFT' })).toBe(next);
+    expect(dispatch(next, { type: 'TICK_TIMER', deltaSeconds: 10 })).toBe(next);
+  });
+
+  it('NEXT_SHIFT clears the tables and the drinks unread: a saved report goes without them', () => {
+    const report = settled();
+    const saved = restoreRun(makeCheckpoint(report)!);
+    expect(report.players[LOCAL_PLAYER_ID].baccarat.phase).toBe('resolved');
+    expect(saved.players[LOCAL_PLAYER_ID].baccarat.phase).toBe('betting');
+    expect(dispatch(saved, { type: 'NEXT_SHIFT' }, () => 0.4)).toStrictEqual(dispatch(report, { type: 'NEXT_SHIFT' }, () => 0.4));
   });
 });
 

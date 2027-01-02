@@ -161,7 +161,8 @@ function pickFrom<T>(pool: readonly T[], rng: Rng): T {
   return pool[Math.max(0, Math.min(pool.length - 1, Math.floor(rng() * pool.length)))];
 }
 
-const jobId = (board: number, index: number): string => `job_${board * JOBS_PER_SHIFT + index}`;
+/** The id of a board's own job, by its place on the board. */
+export const jobId = (board: number, index: number): string => `job_${board * JOBS_PER_SHIFT + index}`;
 
 /**
  * Draws all types first, then all targets (one draw each, so two per job). A

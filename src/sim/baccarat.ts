@@ -28,7 +28,7 @@ const RANKS: readonly Rank[] = [
   'K',
 ];
 
-const BACCARAT_DECK_COUNT = 6;
+export const BACCARAT_DECK_COUNT = 6;
 
 function createBaccaratShoe(rng: Rng = Math.random): Card[] {
   const cards: Card[] = [];
