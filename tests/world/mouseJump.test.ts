@@ -38,6 +38,18 @@ describe('MouseJumpFilter', () => {
     expect(run([...steady(0, 3, 5), [2000, 900], ...steady(2016, 3, 5)]).sum.x).toBe(30);
   });
 
+  it('drops a jump against a turn that is under way, after a slow frame too', () => {
+    for (const [turn, jump, gap] of [[200, -960, 16], [100, -400, 16], [65, -960, 60]]) {
+      const { sum, dropped } = run([...steady(0, 5, turn), [64 + gap, jump], ...steady(80 + gap, 5, turn)]);
+      expect(sum.x).toBe(10 * turn);
+      expect(dropped).toEqual([jump]);
+    }
+  });
+
+  it('a hard turn back from one event to the next loses nothing', () => {
+    expect(run([...steady(0, 4, 400), ...steady(64, 4, -400)]).sum.x).toBe(0);
+  });
+
   it('a real flick is let through whole, and at once, when it speeds up over some events', () => {
     const flick = [5, 30, 120, 400, 900, 1000, 700, 200, 40, 5];
     const { each, dropped } = run(flick.map((x, i): Move => [i * 16, x]));

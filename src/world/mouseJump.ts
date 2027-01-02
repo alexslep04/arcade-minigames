@@ -1,6 +1,6 @@
-/** In pixels. A smaller event never turns the view far enough to matter. */
+/** In pixels. Smaller events always count: a hand makes them too easily. */
 const JUMP_PX = 250;
-/** So many times faster than the event before it, a big event is held back. */
+/** So many times faster than the event before it, a big event the same way is held back. Against it, any big one is. */
 const SUDDEN = 5;
 /** The event after a real one goes on at this part of its speed or more. */
 const GOES_ON = 0.25;
@@ -18,7 +18,7 @@ interface Motion { x: number; y: number; speed: number }
  * some events, as a hand does, is never held.
  */
 export class MouseJumpFilter {
-  private last: { ms: number; speed: number } | null = null;
+  private last: (Motion & { ms: number }) | null = null;
   private held: Motion | null = null;
 
   constructor(private readonly onDrop?: (x: number, y: number) => void) {}
@@ -32,19 +32,20 @@ export class MouseJumpFilter {
     this.held = null;
     if (held) {
       if (x * held.x + y * held.y > 0 && speed >= held.speed * GOES_ON) {
-        this.last = { ms, speed };
+        this.last = { x, y, ms, speed };
         return { x: x + held.x, y: y + held.y };
       }
       this.onDrop?.(held.x, held.y);
     }
-    // A jump's own speed says nothing about the hand's, so `last` keeps the one before it.
-    const before = this.last && since < REST_MS ? this.last.speed : 0;
-    if (size >= JUMP_PX && speed > before * SUDDEN) {
+    // A jump's own speed says nothing about the hand's, so `last` keeps the movement before it.
+    const before = this.last && since < REST_MS ? this.last : { x: 0, y: 0, speed: 0 };
+    const turnsBack = x * before.x + y * before.y < 0;
+    if (size >= JUMP_PX && (turnsBack || speed > before.speed * SUDDEN)) {
       this.held = { x, y, speed };
-      this.last = { ms, speed: before };
+      this.last = { ...before, ms };
       return { x: 0, y: 0 };
     }
-    this.last = { ms, speed };
+    this.last = { x, y, ms, speed };
     return { x, y };
   }
 
