@@ -231,6 +231,13 @@ describe('a damaged day', () => {
     expect(open(storage).load(2).status).toBe('loaded');
   });
 
+  it('the question about the later days also says that the day itself is damaged', () => {
+    const question = { kind: 'later_days', days: [3], damagedDay: 2 };
+    expect(open(damaged()).save(at(2), { runId: RUN })).toMatchObject({ question });
+    const whole = open(storageWith(1, 2, 3)).save(at(2), { runId: RUN });
+    expect(whole.status === 'confirm' && whole.question).toEqual({ kind: 'later_days', days: [3] });
+  });
+
   it('one that does not say its day is not listed, but kept', () => {
     for (const lost of [null, 7, 'x', [], {}, { savedAt: 1 }, { checkpoint: { ...at(2), day: -1 } }, { checkpoint: { ...at(2), day: '2' } }, { checkpoint: { ...at(2), day: 1.5 } }]) {
       const storage = storageWith(1);

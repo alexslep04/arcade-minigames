@@ -11,7 +11,10 @@ import { LOCAL_PLAYER_ID } from './sim/config';
 import { readCheckpoint, type BoundaryPhase, type RunCheckpoint } from './sim/runCheckpoint';
 
 export const RUN_SAVES_STORAGE_KEY = 'payToWork.savedRun';
-/** Of the history around the checkpoints; each of those has its own. */
+/**
+ * Of the history around the checkpoints; each of those has its own. Raise it together with theirs:
+ * else an older game takes the newer days for damaged ones, and offers to replace them one by one.
+ */
 export const RUN_SAVES_VERSION = 1;
 
 export type SaveStorage = Pick<Storage, 'getItem' | 'setItem'>;
@@ -48,8 +51,8 @@ export type LoadResult =
 export type SaveQuestion =
   /** All `count` saved days of a different run go, damaged ones too. */
   | { readonly kind: 'other_run'; readonly count: number }
-  /** These later days of the same run go, the first one first. */
-  | { readonly kind: 'later_days'; readonly days: readonly number[] }
+  /** These later days of the same run go, the first one first. `damagedDay`: so does the entry of the day itself, which is damaged. */
+  | { readonly kind: 'later_days'; readonly days: readonly number[]; readonly damagedDay?: number }
   /** The entry of this very day is there but damaged, and goes. */
   | { readonly kind: 'damaged_day'; readonly day: number }
   /** All that is stored goes: another version of the game wrote it, or it cannot be read. */
@@ -80,7 +83,7 @@ export type SaveResult =
   | { readonly status: 'saved'; readonly saved: ReadableDay }
   /** Nothing has changed. To go on, save again with `consent`; it may ask again. */
   | { readonly status: 'confirm'; readonly question: SaveQuestion; readonly consent: SaveConsent }
-  /** What was stored before still is. */
+  /** What was stored before still is, except perhaps after `write_failed`: there nobody knows. */
   | { readonly status: 'failed'; readonly reason: SaveFailure };
 
 /** An entry may be anything; it is looked at only when its day is asked for. */
@@ -248,9 +251,10 @@ function questionFor(history: Stored['history'], runId: string, day: number): Sa
   if (history.runId !== runId) return { kind: 'other_run', count: history.days.length };
   const byDay = entriesByDay(history);
   const later = [...byDay.keys()].filter((other) => other > day).sort((a, b) => a - b);
-  if (later.length > 0) return { kind: 'later_days', days: later };
   const own = byDay.get(day);
-  return own && !newestReadable(own) ? { kind: 'damaged_day', day } : null;
+  const damaged = own !== undefined && !newestReadable(own);
+  if (later.length > 0) return { kind: 'later_days', days: later, ...(damaged ? { damagedDay: day } : {}) };
+  return damaged ? { kind: 'damaged_day', day } : null;
 }
 
 /** The earlier days of the same run, and the entries that do not say their day: as they are, damaged or not. */
