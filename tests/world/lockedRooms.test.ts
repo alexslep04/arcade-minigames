@@ -5,7 +5,6 @@ import { createInitialState, dispatch } from '../../src/sim/engine';
 import { JOB_PASSES, LOCKED_ROOMS, type LockedRoomId } from '../../src/sim/staffWing';
 import type { GameState } from '../../src/sim/types';
 import { LOCKED_ROOM_ALARM_TOASTS, LockedRoomWatch, type LockedRoomFrame } from '../../src/lockedRoomWatch';
-import { lockedDoorAlarm } from '../../src/stealthFlow';
 import { DOOR_SPECS, areaSpec, doorSpec } from '../../src/world/doorRegistry';
 import { KEYCARD_DOOR_LOCKED_PROMPT } from '../../src/world/interactables';
 import {
@@ -143,7 +142,7 @@ describe('the hallway camera and the rooms it watches (V5C)', () => {
     const path = [HALL, DOORWAY, OFFICE, OFFICE, OFFICE, OFFICE];
     const held = (i: number) => ({ catchesHeld: i >= 1 && i <= 3 });
     expect(alarmsOn(path, held)).toEqual([null, null, null, null, 'intruder', null]);
-    expect(alarmsOn(path, held, shift())).toEqual([null, null, null, null, 'door', null]);
+    expect(alarmsOn(path, held, shift())).toEqual([null, null, null, null, 'intruder', null]);
     expect(alarmsOn(path, (i) => ({ ...held(i), hallCameraSees: () => false }))).toEqual(path.map(() => null));
   });
 
@@ -167,8 +166,8 @@ describe('the hallway camera and the rooms it watches (V5C)', () => {
       ({ ...state, deed: { ...state.deed, payments: 3 }, heist: { ...state.heist, code } });
     // Unseen, with a keycard and the code: nothing, in or out.
     expect(alarmsOn(walkIn, () => ({}), heist(keyed(), '0417'))).toEqual(quiet);
-    // With no keycard, the door alarm once, at the lobby. Out of the vault again he set nothing off.
-    expect(alarmsOn(walkIn, () => ({}), heist(shift(), '0417'))).toEqual([null, 'door', ...quiet.slice(2)]);
+    // Nor without a keycard, behind somebody who has one.
+    expect(alarmsOn(walkIn, () => ({}), heist(shift(), '0417'))).toEqual(quiet);
     // Behind a guard, without the code: the vault's own, which says nothing of keycards.
     expect(alarmsOn(walkIn, () => ({}), heist(keyed(), null))).toEqual([null, null, null, 'vault', ...quiet.slice(4)]);
     expect(LOCKED_ROOM_ALARM_TOASTS.vault).not.toMatch(/keycard/);
@@ -237,11 +236,6 @@ describe('keycard doors (V4E)', () => {
         }
       }
     }
-    // Walking out sets nothing off; walking back in without a card does.
-    const out = { canEnter: false, escorted: false };
-    expect(lockedDoorAlarm({ ...out, wasRoom: 'manager_office', room: 'manager_office' })).toBe(false);
-    expect(lockedDoorAlarm({ ...out, wasRoom: 'manager_office', room: null })).toBe(false);
-    expect(lockedDoorAlarm({ ...out, wasRoom: null, room: 'manager_office' })).toBe(true);
   });
 
   it('outside, a valid keycard opens all five; a pass opens only its room; neither shows the locked prompt', () => {

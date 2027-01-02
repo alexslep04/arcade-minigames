@@ -11,7 +11,7 @@ import { isPowerOut } from '../../src/sim/power';
 import { canEnterLockedRoom, hasJobPass } from '../../src/sim/staffWing';
 import type { Action, GameState, ToolId } from '../../src/sim/types';
 import { LOCKED_ROOM_ALARM_TOASTS, LockedRoomWatch } from '../../src/lockedRoomWatch';
-import { DOOR_ALARM_TOAST, INTRUDER_ALERT_TOAST } from '../../src/stealthFlow';
+import { INTRUDER_ALERT_TOAST } from '../../src/stealthFlow';
 import { AssetRegistry, clearCabinetScreenUpdaters, clearLiveScreenTextures } from '../../src/world/assets';
 import type { XZ } from '../../src/world/crowd';
 import { followAreas } from '../../src/world/doorRegistry';
@@ -451,7 +451,7 @@ describe('Lights Out (V4F)', () => {
       t.walkTo(DOORWAY);
       t.walkTo(INSIDE);
       t.walkTo(ELECTRICAL_MAIN_PANEL.stand);
-      expect(t.alarms, name).toEqual([keycard ? INTRUDER_ALERT_TOAST : DOOR_ALARM_TOAST]);
+      expect(t.alarms, name).toEqual([INTRUDER_ALERT_TOAST]);
     }
   }, LONG);
 
@@ -463,7 +463,8 @@ describe('Lights Out (V4F)', () => {
       for (const [keycard, watched, alarms] of [
         [true, true, [INTRUDER_ALERT_TOAST]],
         [true, false, []],
-        [false, true, [DOOR_ALARM_TOAST]],
+        [false, true, [INTRUDER_ALERT_TOAST]],
+        [false, false, []],
       ] as const) {
         // Straight in, and hugging either side of the frame.
         for (const side of [-0.3, 0, 0.3]) {

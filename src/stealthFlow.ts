@@ -205,29 +205,27 @@ export function lockedRoomTrespass(i: {
 }
 
 /**
- * The toast a raised alarm shows, with the siren. Null while one is already on (another keyless
+ * The toast a raised alarm shows, with the siren. Null while one is already on (another
  * entry): then neither, though the guards are still called to the new spot.
  */
 export function alarmNotice(alreadyOn: boolean, toast: string): string | null {
   return alreadyOn ? null : toast;
 }
 
-export const DOOR_ALARM_TOAST = "Door alarm! You don't have a keycard.";
-/** The same in the vault, slipped into without its code. */
+/** In the vault, slipped into without its code. */
 export const VAULT_ALARM_TOAST = "Vault alarm! You're not allowed in there.";
 
 /**
- * Ruling R21: stepping into a locked room he may not enter (through a door someone else holds
- * open) trips the same alarm, once per entry. Never during an escort, and never for one already
- * inside when he loses his keycard, nor on his way out.
+ * Stepping into the vault without its code, through a door someone else holds open, trips the same
+ * alarm, once per entry. Never during an escort. The keycard doors have no such alarm.
  */
-export function lockedDoorAlarm(i: {
+export function vaultAlarm(i: {
   wasRoom: LockedRoomId | null;
   room: LockedRoomId | null;
   canEnter: boolean;
   escorted: boolean;
 }): boolean {
-  return i.room !== null && i.room !== i.wasRoom && !i.canEnter && !i.escorted;
+  return i.room === 'vault' && i.wasRoom !== 'vault' && !i.canEnter && !i.escorted;
 }
 
 /**

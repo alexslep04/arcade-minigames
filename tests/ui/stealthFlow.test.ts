@@ -43,10 +43,10 @@ import {
   hudObjective,
   shakedownToast,
   TAIL_OBJECTIVE_TEXT,
-  DOOR_ALARM_TOAST,
+  VAULT_ALARM_TOAST,
   alarmNotice,
   INTRUDER_ALERT_TOAST,
-  lockedDoorAlarm,
+  vaultAlarm,
   lockedRoomTrespass,
   shakedownResultLine,
   shakedownLeavesFollower,
@@ -878,24 +878,20 @@ describe('V4E locked room crimes', () => {
   });
 
   it('a new alarm is announced; one already on only calls the guards again', () => {
-    for (const toast of [DOOR_ALARM_TOAST, INTRUDER_ALERT_TOAST]) {
+    for (const toast of [VAULT_ALARM_TOAST, INTRUDER_ALERT_TOAST]) {
       expect(alarmNotice(false, toast)).toBe(toast);
       expect(alarmNotice(true, toast)).toBeNull();
     }
   });
 
-  it('the door alarm trips on a keyless step into any locked room', () => {
-    expect(DOOR_ALARM_TOAST).toBe("Door alarm! You don't have a keycard.");
-    for (const room of LOCKED_ROOMS) {
-      const base = { wasRoom: null, room, canEnter: false, escorted: false };
-      expect(lockedDoorAlarm(base), room).toBe(true);
-      // A keycard, a job pass or an escort lets him in.
-      expect(lockedDoorAlarm({ ...base, canEnter: true })).toBe(false);
-      expect(lockedDoorAlarm({ ...base, escorted: true })).toBe(false);
-      // Once per entry, however long he stays, and even if he loses the card in there.
-      expect(lockedDoorAlarm({ ...base, wasRoom: room })).toBe(false);
-      expect(lockedDoorAlarm({ ...base, wasRoom: room, room: null })).toBe(false);
-      expect(lockedDoorAlarm({ ...base, room: null })).toBe(false);
-    }
+  it('only the vault has an alarm of its own: a step in without its code trips it', () => {
+    const base = { wasRoom: 'vault_lobby', room: 'vault', canEnter: false, escorted: false } as const;
+    expect(vaultAlarm(base)).toBe(true);
+    expect(vaultAlarm({ ...base, canEnter: true })).toBe(false);
+    expect(vaultAlarm({ ...base, escorted: true })).toBe(false);
+    // Once per entry, and never on the way out.
+    expect(vaultAlarm({ ...base, wasRoom: 'vault' })).toBe(false);
+    expect(vaultAlarm({ ...base, wasRoom: 'vault', room: 'vault_lobby' })).toBe(false);
+    for (const room of LOCKED_ROOMS) expect(vaultAlarm({ ...base, wasRoom: null, room }), room).toBe(false);
   });
 });

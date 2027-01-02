@@ -1,18 +1,17 @@
 import { canEnterLockedRoom, hasJobPass, type LockedRoomId } from './sim/staffWing';
 import type { GameState, PlayerId } from './sim/types';
 import { JobPassGrace } from './outageRules';
-import { DOOR_ALARM_TOAST, INTRUDER_ALERT_TOAST, VAULT_ALARM_TOAST, lockedDoorAlarm, lockedRoomTrespass } from './stealthFlow';
+import { INTRUDER_ALERT_TOAST, VAULT_ALARM_TOAST, lockedRoomTrespass, vaultAlarm } from './stealthFlow';
 import type { XZ } from './world/crowd';
 import { HallCameraWatch, hallCameraTrespass, lockedRoomAt } from './world/lockedRooms';
 
 /**
- * 'door': he may not go in there; 'vault' the same, for want of its code. 'intruder': he was seen
- * going in, or inside, without a job pass.
+ * 'vault': he went in there without its code. 'intruder': he was seen going into a locked room, or
+ * inside one, without a job pass.
  */
-export type LockedRoomAlarm = 'door' | 'vault' | 'intruder';
+export type LockedRoomAlarm = 'vault' | 'intruder';
 
 export const LOCKED_ROOM_ALARM_TOASTS: Readonly<Record<LockedRoomAlarm, string>> = {
-  door: DOOR_ALARM_TOAST,
   vault: VAULT_ALARM_TOAST,
   intruder: INTRUDER_ALERT_TOAST,
 };
@@ -42,9 +41,9 @@ export class LockedRoomWatch {
   private readonly hallWatch = new HallCameraWatch();
 
   /**
-   * Once a frame, whatever is going on. V4 E4: stepping into a locked room he may not enter
-   * (ruling R21), or being seen in one without a job pass, sounds the alarm; so does the hallway
-   * camera seeing him go in (V5C). A pass that ends in there lasts until he is out.
+   * Once a frame, whatever is going on. V4 E4: being seen in a locked room without a job
+   * pass sounds the alarm, and so does the hallway camera seeing him go in (V5C). The keycard doors
+   * have no alarm of their own: behind somebody who opens one he slips in. The vault's has. A pass that ends in there lasts until he is out.
    */
   step(f: LockedRoomFrame): LockedRoomAlarm | null {
     const room = lockedRoomAt(f.player);
@@ -57,10 +56,7 @@ export class LockedRoomWatch {
     const seenAtDoor = room !== null && this.hallWatch.takeSeen();
     if (!f.live || !room) return null;
     const { escorted, alarmActive, securitySees } = f;
-    // Back into the hallway from the vault he is on his way out.
-    const leaving = wasRoom === 'vault' && room === 'vault_lobby';
-    const canEnter = hasPass || leaving || canEnterLockedRoom(f.state, f.playerId, room);
-    if (lockedDoorAlarm({ wasRoom, room, canEnter, escorted })) return room === 'vault' ? 'vault' : 'door';
+    if (vaultAlarm({ wasRoom, room, canEnter: canEnterLockedRoom(f.state, f.playerId, room), escorted })) return 'vault';
     return hallCameraTrespass({ wasRoom, room, seenAtDoor, hasPass, escorted, alarmActive }) ||
       lockedRoomTrespass({ room, hasPass, alarmActive, escorted, securitySees }) ? 'intruder' : null;
   }
