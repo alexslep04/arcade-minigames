@@ -4,7 +4,7 @@
 
 V8 (the casino upstairs) is on `main`. V9 is built and reviewed on its branch `2027-01-01-pay-to-work-v9` and **not merged**: the browser pass and the word to merge are the user's. The plan is `docs/superpowers/plans/2027-01-01-pay-to-work-v9.md`. What it added:
 
-- **The casino's stairs are closed in.** Both are rows in `CASINO_STAIRS` (`src/world/floors.ts`), each with a `CasinoShaft`: its block, the foot, the turn at the top, the short wall there and the doorway into the casino.
+- **The casino's stairs are closed in.** Both are rows in `CASINO_STAIRS` (`src/world/floors.ts`), each with a `CasinoShaft`: its block, the foot, the turn at the top and the doorway into the casino. All their walls and the casino's are `CASINO_WALL` red.
 - **50 cabinet slots** (48 before): two more machines and a divider near the food court's fire exit. All rules take the count from `TOTAL_ARCADE_CABINET_SLOTS`.
 - **Shelves with free bays** in the storage hall, different every day, where the player can leave tools, soap and ticket rolls.
 - **Better signs in the basement** and **a second row of seats** in the food court.

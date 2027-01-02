@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DINER_TABLES, DINER_BENCHES } from './playerSeats';
-import { CASINO_CEILING_Y, CASINO_DECK, CASINO_STAIRS, FLOOR_Y, cutOut, type FloorRect } from './floors';
+import { CASINO_CEILING_Y, CASINO_DECK, CASINO_STAIRS, CASINO_WALL, FLOOR_Y, cutOut, type FloorRect } from './floors';
 import { floorGroup, stairsGroup } from './floorView';
 import type { PhysicsWorld } from './physics';
 import type { InteractableManager } from './interactables';
@@ -33,7 +33,7 @@ export function buildCasinoShell(scene: THREE.Scene, physics: Physics, interacta
   const upper = floorGroup(scene, 1);
   const shell = stairsGroup(scene);
   const midnight = paint(0x101329);
-  const wine = paint(0x361221);
+  const red = new THREE.MeshStandardMaterial(CASINO_WALL);
   const brass = new THREE.MeshStandardMaterial({ color: 0xf2b949, metalness: 0.55, roughness: 0.3 });
   /** A piece that closes the view: what one sees, what stops a look and what stops a body are the same box. */
   const closed = (parent: THREE.Object3D, material: THREE.Material, r: FloorRect, from: number, to: number) => {
@@ -57,7 +57,7 @@ export function buildCasinoShell(scene: THREE.Scene, physics: Physics, interacta
   interactables.registerOccluder(slab);
   closed(upper, midnight, CASINO_DECK, CASINO_CEILING_Y, CASINO_CEILING_Y + 0.2);
   const wall = (x: number, z: number, w: number, d: number) =>
-    closed(upper, wine, { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 }, deck, CASINO_CEILING_Y);
+    closed(upper, red, { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 }, deck, CASINO_CEILING_Y);
   wall(29.17, 0, 0.34, 34);
   for (const side of [-1, 1]) {
     wall(23, side * 17.17, 12.68, 0.34);
@@ -66,8 +66,7 @@ export function buildCasinoShell(scene: THREE.Scene, physics: Physics, interacta
   for (const h of [1, 4.55]) box(upper, brass, 28.97, deck + h, 0, 0.04, 0.055, 34);
   // The West wall, from one stair's doorway to the other's, and beyond both to the corners.
   const [north, south] = CASINO_STAIRS.map(({ shaft }) => shaft.door);
-  // Those last two are thin, flush with the casino's side, to leave more room round the fin on the turn.
-  for (const [from, to] of [[minZ, north.minZ], [south.maxZ, maxZ]]) wall(minX + 0.09, (from + to) / 2, 0.18, to - from);
+  for (const [from, to] of [[minZ, north.minZ], [south.maxZ, maxZ]]) wall(minX, (from + to) / 2, 0.36, to - from);
   const middle = (north.maxZ + south.minZ) / 2;
   const length = south.minZ - north.maxZ;
   wall(minX, middle, 0.36, length);

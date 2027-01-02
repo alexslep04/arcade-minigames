@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BASEMENT_CEILING_M, BASEMENT_CEILING_Y } from './basementLayout';
 import { BoxBatch, unseenBox } from './boxBatch';
 import { floorGroup, stairsGroup } from './floorView';
-import { CASINO_CEILING_Y, DOOR_FRAME_OUT_M, FLOOR_Y, SHAFT_WALL_M, cutOut, type CasinoShaft, type Flight, type FloorRect, type StairDoor, type StairSpec } from './floors';
+import { CASINO_CEILING_Y, CASINO_WALL, DOOR_FRAME_OUT_M, FLOOR_Y, SHAFT_WALL_M, cutOut, type CasinoShaft, type Flight, type FloorRect, type StairDoor, type StairSpec } from './floors';
 import { buildHingedDoor, type HingedDoor, type HingedDoorSpec } from './hingedDoor';
 import type { InteractableManager } from './interactables';
 import { declareStairLights, declareStairPanel, type LightSpec } from './lighting';
@@ -116,10 +116,10 @@ export function buildStairs(
  * A stair up to the casino, closed in to the roof: walls, roof and steps are in the stairs' group,
  * as either floor may be hidden while they are in view. The wall over the foot comes down so far,
  * and is so deep, that from the turn one sees the corridor below but not the rooms at its two ends.
- * The fin and the doorway's far side hide the casino from every step: only on the turn does one look in.
+ * The turn is open to the doorway, so the casino comes into view on the upper steps.
  */
 function buildCasinoStair(
-  spec: StairSpec, { block, foot, turn, fin, door }: CasinoShaft, root: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
+  spec: StairSpec, { block, foot, turn, door }: CasinoShaft, root: THREE.Object3D, physics: Pick<PhysicsWorld, 'addStaticBox'>, interactables: InteractableManager,
 ): void {
   const flight = spec.flights[0];
   const side = Math.sign(spec.top.z);
@@ -161,7 +161,6 @@ function buildCasinoStair(
     { ...west, ...along(turn0, end) },
     { minX: flight.minX, maxX: turn.maxX, ...along(turn1 - half, end) },
     { minX: flight.maxX, maxX: turn.maxX, ...along(turn0 - half, turn0 + half) },
-    fin,
   ];
   for (const r of round) {
     solid(stair, r, deck - 0.5, CASINO_CEILING_Y);
@@ -172,7 +171,7 @@ function buildCasinoStair(
   solid(stair, { ...door, minX: door.minX - 0.17, maxX: door.maxX + 0.17 }, deck + SHAFT_DOOR_M, CASINO_CEILING_Y);
   solid(plain, block, CASINO_CEILING_Y, CASINO_CEILING_Y + 0.2);
   declareStairPanel(root, { ...middle(flight), y: CASINO_CEILING_Y });
-  group.add(stair.build(new THREE.MeshStandardMaterial({ color: 0x661c36 })),
+  group.add(stair.build(new THREE.MeshStandardMaterial(CASINO_WALL)),
     trim.build(new THREE.MeshBasicMaterial({ color: 0xffbf60 })),
     plain.build(new THREE.MeshStandardMaterial({ color: 0x101329, roughness: 0.65 })));
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.48),

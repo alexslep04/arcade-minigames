@@ -83,23 +83,39 @@ describe('the casino and its two stairs', () => {
     expect(seen.slice(0, 5)).toEqual([]);
   });
 
-  it('no step shows anything of the casino, standing or jumping, up to and with the last', () => {
-    for (const { id, flights: [flight], shaft: { turn } } of CASINO_STAIRS) {
-      const side = turn.minZ < 0 ? -1 : 1;
-      const [first, last] = [flight.minZ, flight.maxZ].map(Math.abs).sort((a, b) => a - b);
-      const [near, far] = [turn.minZ, turn.maxZ].map(Math.abs).sort((a, b) => a - b);
-      // All over the room, and close together just behind the doorway, which every look into it goes through.
-      const casino = [
-        ...spots(grid(17.6, 28.6, 2), grid(-16.5, 16.5, 3), [5.1, 7]),
-        ...spots([17.25], grid(near + 0.03, far - 0.03, 0.08).map((z) => side * z), [5.05, 5.8, 6.65, 7.4]),
-      ];
-      const seen: string[] = [];
-      for (const along of grid(first, last, 0.25)) for (const x of [14.05, 14.2, 14.9, 15.6, 15.75]) for (const eye of EYES.slice(1)) {
-        const from = new THREE.Vector3(x, groundY({ x, z: side * along }) + eye, side * along);
-        const count = casino.filter((to) => arcade.interactables.hasLineOfSight(from, to)).length;
-        if (count) seen.push(`${id} ${at(from)}: ${count} of ${casino.length}`);
+  it('the turn is one open landing: nothing stands out on it, and nothing stands before the doorway', () => {
+    for (const { shaft: { turn, door } } of CASINO_STAIRS) {
+      const side = Math.sign(turn.minZ);
+      const inside = arcade.staticBoxes.filter((b) => b.y + b.hy > 5.1 && b.y - b.hy < 7.4);
+      const clear = (x: number, z: number) =>
+        !inside.some((b) => Math.abs(x - b.x) < b.hx && Math.abs(z - b.z) < b.hz);
+      for (const x of grid(13.95, 16.75, 0.1)) for (const along of grid(11.65, 14.65, 0.1)) {
+        expect(clear(x, side * along), `turn ${x}, ${side * along}`).toBe(true);
       }
-      expect(seen).toEqual([]);
+      // As wide as the doorway and 0.15 m to its free side, a good way into the room.
+      const far = Math.max(Math.abs(door.minZ), Math.abs(door.maxZ));
+      for (const x of grid(17.25, 19, 0.1)) for (const along of grid(11.6, far + 0.15, 0.1)) {
+        expect(clear(x, side * along), `before the doorway ${x}, ${side * along}`).toBe(true);
+      }
+    }
+  });
+
+  it('the walls are the same red all the way up and round the casino', () => {
+    const colourAt = (from: THREE.Vector3, way: THREE.Vector3) => {
+      const { object } = firstHit(drawn(0, 1), from, way);
+      const material = (object as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      return [material.color.getHex(), material.roughness];
+    };
+    const [west, east, out] = [new THREE.Vector3(-1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1)];
+    for (const side of [-1, 1]) {
+      const walls = [
+        colourAt(new THREE.Vector3(14.9, 7, side * 9), west), colourAt(new THREE.Vector3(14.9, 7, side * 9), east),
+        colourAt(new THREE.Vector3(14.9, 6.6, side * 13), out.clone().multiplyScalar(side)),
+        colourAt(new THREE.Vector3(18, 7, side * 8), west),
+        colourAt(new THREE.Vector3(18, 9, side * 12.4), west), // over the doorway
+        colourAt(new THREE.Vector3(19, 9, side * 15), west),
+      ];
+      for (const wall of walls) expect(wall).toEqual(walls[0]);
     }
   });
 
@@ -119,17 +135,17 @@ describe('the casino and its two stairs', () => {
     }
   });
 
-  it('two people who meet at the bend of the turn, beside the fin or at the top may brush, but never walk through each other', () => {
+  it('two people who meet at the bend of the turn, in the doorway or at the top may brush, but never walk through each other', () => {
     // From middle to middle. At a bend in any route, with no wall near, the steering lets two come to 0.32 m.
-    const LEAST_M = { bend: 0.3, fin: 0.35, top: 0.35 };
+    const LEAST_M = { bend: 0.3, door: 0.35, top: 0.35 };
     const LATEST = 180; // 9 s: by then the one on his way up is through the doorway before the other comes
     const WALK_M = 1.6 / 20;
     const [ground, upstairs] = [arcade.world.getStaticFloor(0), arcade.world.getStaticFloor(1)];
     for (const stair of CASINO_STAIRS) {
       const { x, z } = stair.top;
       const down: XZ[] = [{ x: 20.95, z: Math.sign(z) * 12.5, floor: 1 }, { x, z, floor: 1 }, ...stairLine(stair).slice(1)];
-      const closest = { bend: Infinity, fin: Infinity, top: Infinity };
-      const where = { bend: '', fin: '', top: '' };
+      const closest = { bend: Infinity, door: Infinity, top: Infinity };
+      const where = { bend: '', door: '', top: '' };
       for (const late of grid(0, LATEST, 1)) for (const ids of [['a', 'b'], ['b', 'a']]) {
         const walkers = [down, [...down].reverse()].map((line, i) =>
           ({ id: ids[i], line, next: 1, at: placeOf(line[0]), steer: createSteerState(line[0].x, line[0].z), from: i === 0 ? late : 0 }));
@@ -158,14 +174,14 @@ describe('the casino and its two stairs', () => {
           const [a, b] = out.map((w) => displaced(w.steer, w.at.x, w.at.z));
           const apart = Math.hypot(a.x - b.x, a.z - b.z);
           const middle = (a.x + b.x) / 2;
-          // The fin's stretch ends with the casino's wall. Beyond is the stair's top point, a bend of its own.
-          const place = middle < stair.shaft.fin.minX ? 'bend' : middle < stair.shaft.door.maxX + 0.2 ? 'fin' : 'top';
+          // The doorway's stretch ends with the casino's wall. Beyond is the stair's top point, a bend of its own.
+          const place = middle < stair.flights[0].maxX ? 'bend' : middle < stair.shaft.door.maxX + 0.2 ? 'door' : 'top';
           if (apart >= closest[place]) continue;
           closest[place] = apart;
           where[place] = `${stair.id}, ${late} frames later: ${apart.toFixed(3)} m apart at ${a.x.toFixed(2)}, ${a.z.toFixed(2)}`;
         }
       }
-      for (const place of ['bend', 'fin', 'top'] as const) {
+      for (const place of ['bend', 'door', 'top'] as const) {
         // They did meet there, near enough to have to make way.
         expect(closest[place], `${place}: ${where[place]}`).toBeLessThan(SEPARATION_RADIUS_M);
         expect.soft(closest[place], `${place}: ${where[place]}`).toBeGreaterThanOrEqual(LEAST_M[place]);
@@ -245,11 +261,10 @@ describe('the casino and its two stairs', () => {
         ['the West side', spots([13.85], [3.5, 6, 9, 11, 12, 13.3].map((z) => side * z), [5.2, 7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
         ['the East side', spots([15.95], [3.5, 6, 9, 11].map((z) => side * z), [5.2, 7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
         ['the wall round the turn', spots([16.3, 16.7], [side * 11.5], [5.2, 7.7, 9.8]), new THREE.Vector3(0, 0, 1)],
-        ['the return beside the steps', spots([15.95], [11.7, 12.4, 13].map((z) => side * z), [5.2, 7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
-        ['the far side of the doorway', spots([17.09], [side * 14.2, side * 15], [5.2, 7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
+        ['the far side of the doorway', spots([17.09], [side * 13.5, side * 14.2, side * 15], [5.2, 7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
         ['the end wall', spots([14.1, 15, 16.5], [side * 14.75], [5.2, 7.7, 9.8]), new THREE.Vector3(0, 0, 1)],
         ['the wall over the foot', spots([14.1, 15, 15.7], [side * 3.5], [2.6, 4.9, 5.2, 9.8]), new THREE.Vector3(0, 0, 1)],
-        ['the wall over the doorway', spots([17], [11.7, 12.6, 14].map((z) => side * z), [7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
+        ['the wall over the doorway', spots([17], [11.7, 12.6, 13.1].map((z) => side * z), [7.7, 9.8]), new THREE.Vector3(1, 0, 0)],
         ['the roof', spots([14.1, 15, 16.5], [4.5, 9, 12.5].map((z) => side * z).filter((z) => Math.abs(z) > 11.5), [10.05]), new THREE.Vector3(0, 1, 0)],
         ['the roof over the steps', spots([14.1, 15.7], [4.5, 8, 11].map((z) => side * z), [10.05]), new THREE.Vector3(0, 1, 0)],
       ]),
@@ -272,7 +287,7 @@ describe('the casino and its two stairs', () => {
     const boxesAt = (p: THREE.Vector3) => arcade.staticBoxes.filter((b) =>
       Math.abs(p.x - b.x) < b.hx && Math.abs(p.y - b.y) < b.hy && Math.abs(p.z - b.z) < b.hz);
     for (const side of [-1, 1]) {
-      for (const p of spots([16.7, 17, 17.3], [11.7, 12.6, 13.4, 14].map((z) => side * z), [5.1, 6, 7.3])) expect(boxesAt(p), at(p)).toEqual([]);
+      for (const p of spots([16.7, 17, 17.3], [11.7, 12.6, 13.1].map((z) => side * z), [5.1, 6, 7.3])) expect(boxesAt(p), at(p)).toEqual([]);
       for (const p of spots([14, 14.9, 15.8], [2.9, 3.5, 3.95].map((z) => side * z), [0.1, 1, 2.3])) expect(boxesAt(p), at(p)).toEqual([]);
       for (const x of [14, 14.9, 15.8]) for (const along of grid(4.1, 11.4, 0.5)) for (const over of [0.1, 1, 2.3, 3.2]) {
         const p = new THREE.Vector3(x, groundY({ x, z: side * along }) + over, side * along);

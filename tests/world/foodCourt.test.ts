@@ -47,7 +47,7 @@ const CASINO_ROUTES: readonly { x: number; z: number; floor?: 1; joins: readonly
   ...[-1, 1].flatMap((side, i) => [
     { x: 14.9, z: 2.5 * side, joins: [9 + 4 * i] }, // and the corridor's own node
     { x: 14.9, z: 7.75 * side, floor: 1 as const, joins: [8 + 4 * i, 10 + 4 * i] },
-    { x: 14.9, z: 14 * side, floor: 1 as const, joins: [9 + 4 * i, 11 + 4 * i] },
+    { x: 14.9, z: 12.6 * side, floor: 1 as const, joins: [9 + 4 * i, 11 + 4 * i] },
     { x: 18, z: 12.6 * side, floor: 1 as const, joins: [10 + 4 * i, side < 0 ? 1 : 6] },
   ]),
 ];

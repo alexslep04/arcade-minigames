@@ -16,6 +16,8 @@ interface OnFloor { readonly floor?: FloorId }
 export const FLOOR_Y: Readonly<Record<FloorId, number>> = { [-1]: -4, 0: 0, 1: 5 };
 /** The underside of the casino's roof, and of its stairs'. */
 export const CASINO_CEILING_Y = FLOOR_Y[1] + 5;
+/** All the casino's walls and those of its two stairs, so that one colour goes all the way up. */
+export const CASINO_WALL = { color: 0x5a1226, roughness: 0.8 } as const;
 /** The casino's slab. Its underside is the food court's ceiling. */
 export const CASINO_DECK = { minX: 17, maxX: 29, minZ: -17, maxZ: 17, thickness: 0.08 } as const;
 /** Above this somebody's feet are on the middle floor: halfway down the stairs. */
@@ -58,9 +60,7 @@ export interface CasinoShaft {
   foot: FloorRect;
   /** The landing at the top, where one turns to the casino's doorway. */
   turn: FloorRect;
-  /** The short wall on the landing that carries on the steps' inner side, so that one walks round its end. */
-  fin: FloorRect;
-  /** The doorway's width in the casino's wall. Its far side stands where a look past the fin's end from the steps meets it, and far enough from that end for two people to pass. */
+  /** The doorway's width in the casino's wall. On the North side its far end stays clear of the couch. */
   door: FloorRect;
 }
 
@@ -242,12 +242,10 @@ export const CASINO_STAIRS: readonly (StairSpec & { shaft: CasinoShaft })[] = [-
     block: { minX: 13.9 - SHAFT_WALL_M, maxX: CASINO_DECK.minX, ...onSide(side, 2.82, 14.8) },
     foot: { minX: 13.9, maxX: 15.9, ...onSide(side, 2.82, 4) },
     turn: { minX: 13.9, maxX: CASINO_DECK.minX, ...onSide(side, 11.5, 14.75), floor: 1 },
-    fin: { minX: 15.9, maxX: 15.9 + SHAFT_WALL_M, ...onSide(side, 11.5, 13.1), floor: 1 },
-    door: { minX: CASINO_DECK.minX, maxX: CASINO_DECK.minX, ...onSide(side, 11.5, 14.1), floor: 1 },
+    door: { minX: CASINO_DECK.minX, maxX: CASINO_DECK.minX, ...onSide(side, 11.5, 13.3), floor: 1 },
   },
   bottom: { x: 14.9, z: side * 2.5 },
-  // The first lies deep in the turn, so that the straight way to the top passes between the fin and the doorway's far side.
-  via: [{ x: 14.9, z: side * 14, floor: 1 }, { x: 14.9, z: side * 7.75, floor: 1 }],
+  via: [{ x: 14.9, z: side * 12.6, floor: 1 }, { x: 14.9, z: side * 7.75, floor: 1 }],
   top: { x: 18, z: side * 12.6, floor: 1 },
 }));
 export const ALL_STAIRS = [...STAIRS, ...CASINO_STAIRS];
