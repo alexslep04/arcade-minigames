@@ -63,6 +63,7 @@ import { COUCH_POSE, SHUFFLE_SPEED_MPS, type WaypointXZ } from './npcs';
 import { moveToFloor } from './floorView';
 import { SPAWN_POS } from './scene';
 import { ESCORT_FOLLOW_DISTANCE_M } from '../stealthFlow';
+import { pocketInReach } from './pocketTarget';
 
 export const GUARD_PATROL_SPEED_MPS = 1.8;
 /** Pursuit and investigation speed. */
@@ -579,32 +580,12 @@ export class SecurityGuardManager {
     return this.guards.some(g => g.mode === 'monitoring');
   }
 
-  /**
-   * The guard the player could pickpocket (V3C2 §3.3), with the customers'
-   * rules: within 2 m, from behind (both facing the same way, the guard ahead)
-   * and in line of sight; any mode but pursuing or escorting. The nearest wins.
-   */
+  /** The guard the player could pickpocket, in any mode but pursuing or escorting. */
   findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3,
-    isEmpty: (id: string) => boolean = () => false): { id: string; distance: number } | null {
-    const look = forward.clone().setY(0).normalize();
-    // Ruling R23: a guard `isEmpty` says was tried this shift only wins when no other guard is in reach.
-    const best: Record<'full' | 'empty', { id: string; distance: number } | null> = { full: null, empty: null };
-    const player = playerEye(eye);
-    for (const g of this.guards) {
-      const at = bodyAt(g.steer, g);
-      if (g.mode === 'pursuing' || g.mode === 'escorting' || !floorsMeet(at, player)) continue;
-      const { x, z } = at;
-      const offset = new THREE.Vector3(x - eye.x, 0, z - eye.z);
-      const reach = offset.length();
-      const kind = isEmpty(g.id) ? 'empty' : 'full';
-      const current = best[kind];
-      if (reach > 2 || (current && reach >= current.distance)) continue;
-      const facing = new THREE.Vector3(Math.sin(g.yaw), 0, Math.cos(g.yaw));
-      if (look.dot(facing) <= .2 || offset.dot(facing) <= 0 || offset.dot(look) <= 0 ||
-          !this.world.canReach(eye, new THREE.Vector3(x, eyeLevelAt(at), z))) continue;
-      best[kind] = { id: g.id, distance: reach };
-    }
-    return best.full ?? best.empty;
+    isEmpty?: (id: string) => boolean): { id: string; distance: number } | null {
+    const people = this.guards.filter((g) => g.mode !== 'pursuing' && g.mode !== 'escorting')
+      .map((g) => ({ id: g.id, at: bodyAt(g.steer, g), yaw: g.yaw }));
+    return pocketInReach(people, eye, forward, this.world, isEmpty);
   }
 
   /**

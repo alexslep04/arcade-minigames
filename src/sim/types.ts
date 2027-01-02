@@ -466,22 +466,26 @@ export interface Wallet {
 }
 
 /**
- * A Security Keycard, lifted from a guard: it opens the security room,
- * the manager's office and the electrical room, and only in `shift`.
+ * A keycard, good only in `shift`. Lifted from a guard it opens the security room, the manager's
+ * office and the way to the vault; from a maintenance worker, the electrical room.
  */
 export interface SecurityKey {
   shift: number;
+  /** A worker's. Absent on a guard's. */
+  maintenance?: true;
 }
 
 /** V4 E3: the guard bar's zones: what a lift on a guard takes, or a bust. */
 export type GuardLoot = 'bust' | 'radio' | 'keycard' | 'cash';
+/** The same on a maintenance worker, who has no radio. */
+export type WorkerLoot = Exclude<GuardLoot, 'radio'>;
 
 export type LockerItem =
   | { kind: 'tool' }
   | { kind: 'wallet'; walletId: string }
   | { kind: 'plushie' }
   | { kind: 'disguise'; disguiseId: DisguiseId }
-  | { kind: 'key'; shift: number }
+  | { kind: 'key' } & SecurityKey
   | { kind: 'cash'; cents: number }
   | { kind: 'tickets'; count: number }
   | { kind: 'counterfeits'; count: number };
@@ -663,7 +667,7 @@ export interface GameState {
   purses: CustomerPurse[];
   /** This shift's thefts from security and the staff wing; reset every shift with no roll. */
   security: {
-    /** Guard ids a lift was tried on this shift, busts included. */
+    /** The guards and workers a lift was tried on this shift, by id, busts included. */
     guardsLifted: string[];
     safeCracked: boolean;
     drawerTaken: boolean;
@@ -709,6 +713,7 @@ export type Action =
     }
   /** `loot` is the zone the press landed on; the world starts the shakedown on a bust. */
   | { type: 'PICKPOCKET_GUARD'; playerId: PlayerId; guardId: string; loot: GuardLoot; witnessed?: boolean }
+  | { type: 'PICKPOCKET_WORKER'; playerId: PlayerId; workerId: string; loot: WorkerLoot; witnessed?: boolean }
   /** `witnessed` on a staff wing theft marks the outfit wanted. */
   | { type: 'SAFE_CRACK'; playerId: PlayerId; witnessed?: boolean }
   | { type: 'DESK_DRAWER_TAKE'; playerId: PlayerId; witnessed?: boolean }
@@ -756,7 +761,7 @@ export type Action =
       item:
         | { kind: 'wallet'; walletId: string }
         | { kind: 'plushie' }
-        | { kind: 'key'; shift: number }
+        | { kind: 'key' } & SecurityKey
         | { kind: 'radio' };
       guardSees: boolean;
     }

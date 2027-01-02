@@ -47,7 +47,7 @@ import { isVendingSoldOut } from '../sim/vending';
 import { jammedClawPrompt } from '../stealthFlow';
 import { SOAP_DISPENSERS, TOILET_SPOTS, TRASH_BINS, type VendingId } from './jobSpots';
 import { isJukeboxId, type JukeboxId } from './jukeboxes';
-import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
+import { KEYCARD_DOORS, isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import { deluxeChoice, parseVendingId, type DeluxeId } from './vendingMachines';
 import type { LiftButtonId } from './goodsLift';
 import { shelfRowName } from './storageLayout';
@@ -415,7 +415,10 @@ export function isDoorInteractableId(
 }
 
 /** A shut keycard door the player may not open: its prompt, and the toast when E is pressed. */
-export const KEYCARD_DOOR_LOCKED_PROMPT = 'Staff only — keycard required';
+export const KEYCARD_DOOR_LOCKED_PROMPT = 'Staff only — security keycard required';
+export const MAINTENANCE_DOOR_LOCKED_PROMPT = 'Staff only — maintenance keycard required';
+export const lockedDoorPrompt = (id: KeycardDoorId): string =>
+  (KEYCARD_DOORS[id] === 'electrical_room' ? MAINTENANCE_DOOR_LOCKED_PROMPT : KEYCARD_DOOR_LOCKED_PROMPT);
 
 /** The fire exit seen from the hall, shut or open: its prompt, and the toast when E is pressed. */
 export const FIRE_EXIT_NO_HANDLE_PROMPT = 'Fire exit — no handle on this side';
@@ -992,7 +995,7 @@ export class InteractableManager {
       }
       const isOpen = context?.doorOpenStates?.[id] ?? false;
       if (isKeycardDoorId(id) && !isOpen && !context?.unlockedKeycardDoors?.has(id)) {
-        return { id, prompt: KEYCARD_DOOR_LOCKED_PROMPT, actionable: false };
+        return { id, prompt: lockedDoorPrompt(id), actionable: false };
       }
       if (id === 'vault_door' && !isOpen && !context?.inVaultRoom) {
         return { id, prompt: vaultDoorLockedPrompt(state, playerId), actionable: false };

@@ -54,7 +54,7 @@ import {
 } from './sim/config';
 import { describeDailyChallenge } from './sim/records';
 import { buffEffects, cashBeforeReveal } from './sim/buffs';
-import { catchBringsPenalty, guardBarZones, isShakedownPass, pocketToLift, purseFor, type PocketArea } from './sim/crime';
+import { catchBringsPenalty, guardBarZones, isShakedownPass, pocketToLift, purseFor, workerBarZones, type PocketArea } from './sim/crime';
 import {
   createInitialState,
   dispatch,
@@ -90,6 +90,7 @@ import type {
   DrinkId,
   GameState,
   GuardLoot,
+  WorkerLoot,
   MachineId,
   Phase,
   RevealTable,
@@ -180,6 +181,7 @@ import {
   pickpocketPrompt,
   choosePickpocketTarget,
   pickpocketTargetEmpty,
+  workerLiftOutcome,
   guardLiftOutcome,
   SEEN_SUFFIX,
   alarmNotice,
@@ -265,7 +267,7 @@ import {
   toolSpotTool,
   parseDiceBetId,
   parseRouletteBetId,
-  KEYCARD_DOOR_LOCKED_PROMPT,
+  lockedDoorPrompt,
   vaultDoorLockedPrompt,
   wingContext,
   type BlackjackSeatId,
@@ -1528,7 +1530,24 @@ async function bootstrap(): Promise<void> {
     hud.showToast(outcome.toast, outcome.wanted ? 4500 : 3000);
   };
 
-  const startGuardPickpocket = (guardId: string): void => {
+  /** On a bust he shouts and Security comes; the rest goes by the customers' witness rules. */
+  const settleWorkerPickpocket = (workerId: string, loot: WorkerLoot): void => {
+    if (!world) return;
+    const eye = world.getCamera().position.clone();
+    const witnessed = loot !== 'bust' && liftWitnessed(eye, workerId);
+    const before = state;
+    applyAction({ type: 'PICKPOCKET_WORKER', playerId: LOCAL_PLAYER_ID, workerId, loot, witnessed });
+    if (state === before) return;
+    const cashLifted = (state.players[LOCAL_PLAYER_ID]?.cashCents ?? 0) - (before.players[LOCAL_PLAYER_ID]?.cashCents ?? 0);
+    const outcome = workerLiftOutcome(loot, cashLifted, witnessed);
+    if (loot === 'bust') bystanders?.turnToward(workerId, eye);
+    else if (outcome.wanted) sound.playLose(0.15);
+    if (outcome.wanted) alertGuards(eye);
+    hud.showToast(outcome.toast, outcome.wanted ? 4500 : 3000);
+  };
+
+  const startStaffPickpocket = (kind: 'guard' | 'worker', id: string): void => {
+    const barZones = kind === 'guard' ? guardBarZones : workerBarZones;
     sound.playUiClick();
     openStealth<number | GuardLoot | null>(
       'pickpocket',
@@ -1536,7 +1555,7 @@ async function bootstrap(): Promise<void> {
       (finish) => new PickpocketMinigame(
         sound,
         {
-          target: { kind: 'guard', zones: guardBarZones(state.upgrades.sticky_fingers, pocketZoneScale(isPowerOut(state))) },
+          target: { kind, zones: barZones(state.upgrades.sticky_fingers, pocketZoneScale(isPowerOut(state))) },
           stickyFingersLevel: state.upgrades.sticky_fingers,
           markerSpeedScale: buffEffects(state, LOCAL_PLAYER_ID).pickpocketMarkerScale,
         },
@@ -1548,7 +1567,8 @@ async function bootstrap(): Promise<void> {
         // Back to walking first: a bust's shakedown starts from there, at once.
         setMode('walking');
         if (!suppressNextPointerLock) world?.requestPointerLock();
-        settleGuardPickpocket(guardId, loot);
+        if (kind === 'guard') settleGuardPickpocket(id, loot);
+        else if (loot !== 'radio') settleWorkerPickpocket(id, loot);
       },
     );
   };
@@ -3484,7 +3504,7 @@ async function bootstrap(): Promise<void> {
       if (isKeycardDoorId(hitId) && world && !world.isDoorOpen(hitId) &&
         !keycardDoorUnlocked(state, LOCAL_PLAYER_ID, hitId, world.getPlayerPlace())) {
         sound.playWrong();
-        hud.showToast(KEYCARD_DOOR_LOCKED_PROMPT, 2500);
+        hud.showToast(lockedDoorPrompt(hitId), 2500);
         return;
       }
       // The vault's opens to its keypad, and from inside always.
@@ -4281,7 +4301,7 @@ async function bootstrap(): Promise<void> {
         walkingHint = hudHint(heldItem(state, LOCAL_PLAYER_ID), restroomHint);
         // No pickpocketing while escorted. Spec 3.5: the same customer can be lifted
         // until their purse runs dry; an emptied one stays aimed but is not actionable.
-        // V4 E3: a guard can be tried once a shift; the nearer of a guard and a customer is the target.
+        // V4 E3: a guard can be tried once a shift; so can a worker; the nearest in reach is the target.
         // R23: one with something to take wins over a nearer empty one.
         // V6: somebody by a couch comes before a seat on it, unless they have nothing.
         const seatAimed = currentHit !== null && playerSeat(currentHit.id) !== null;
@@ -4297,13 +4317,15 @@ async function bootstrap(): Promise<void> {
               distance: Math.hypot(customer.position.x - eye.x, customer.position.z - eye.z),
             },
             guards?.findPickpocketTarget(eye, forward, (id) => pickpocketTargetEmpty(state, 'guard', id)) ?? null,
+            workers?.findPickpocketTarget(eye, forward, world.getInteractableManager(),
+              (id) => pickpocketTargetEmpty(state, 'worker', id)) ?? null,
           );
           if (pickpocketTarget?.empty && seatAimed && currentHit?.actionable) pickpocketTarget = null;
         }
       }
       const holdTarget = pickpocketTarget?.empty ? null : pickpocketTarget;
       if (pickpocketHold.update(holdDt, eKeyHeld && mode === 'walking' && !escort, holdTarget?.id ?? null) && holdTarget) {
-        if (holdTarget.kind === 'guard') startGuardPickpocket(holdTarget.id);
+        if (holdTarget.kind !== 'customer') startStaffPickpocket(holdTarget.kind, holdTarget.id);
         else startPickpocket(holdTarget.id, holdTarget.distracted);
       }
       // The raw key, so a hold cancelled by an overlay or the shift ending waits for the key-up.

@@ -18,8 +18,6 @@ type LiftResult = number | GuardLoot;
 interface TrackZone { end: number; result: LiftResult; label: string; className: string }
 
 const LOOT_LABELS: Record<GuardLoot, string> = { bust: 'Busted', radio: 'Radio', keycard: 'Keycard', cash: 'Cash' };
-/** The guard bar's loot, left to right, as its legend lists it. */
-const LEGEND_LOOT: readonly GuardLoot[] = ['radio', 'keycard', 'cash'];
 /** Which zone a press across several takes; a customer's prizes rank by their size. */
 const LOOT_RANK: Record<GuardLoot, number> = { bust: 0, radio: 1, cash: 2, keycard: 3 };
 const rankOf = (result: LiftResult): number => (typeof result === 'number' ? result : LOOT_RANK[result]);
@@ -60,8 +58,8 @@ function bestResult(zones: readonly TrackZone[], [lo, hi]: [number, number]): Li
 }
 
 interface Options {
-  /** A customer's pocket, or a guard's one bar of loot (V4 E3). */
-  target: { kind: 'customer'; pocket: NpcPocket; distracted: boolean } | { kind: 'guard'; zones: GuardBarZone[] };
+  /** A customer's pocket, or a guard's or a worker's one bar of loot (V4 E3). */
+  target: { kind: 'customer'; pocket: NpcPocket; distracted: boolean } | { kind: 'guard' | 'worker'; zones: GuardBarZone[] };
   stickyFingersLevel: number;
   /** Multiplies the marker's speed (Steady Cola); 1 by default. */
   markerSpeedScale?: number;
@@ -70,14 +68,14 @@ interface Options {
 }
 
 function titleOf(target: Options['target']): string {
-  if (target.kind === 'guard') return 'Security Guard';
+  if (target.kind !== 'customer') return target.kind === 'guard' ? 'Security Guard' : 'Maintenance Worker';
   const { pocket, distracted } = target;
   const loot = pocket.kind === 'cash' ? '$' + (pocket.amount / 100).toFixed(2) : pocket.amount + ' tickets';
   return loot + (distracted ? ' (Distracted)' : '');
 }
 
 function trackZones({ target, stickyFingersLevel, zoneScale }: Options): TrackZone[] {
-  if (target.kind === 'guard') {
+  if (target.kind !== 'customer') {
     return target.zones.map(({ end, loot }) => (
       { end, result: loot, label: LOOT_LABELS[loot], className: lootClass(loot) }
     ));
@@ -136,7 +134,8 @@ export class PickpocketMinigame implements MinigameController {
     const hint = doc.createElement('span');
     hint.textContent = 'SPACE to grab / ESC to cancel';
     panel.append(title, track);
-    if (this.options.target.kind === 'guard') panel.append(this.legend(doc));
+    const { target } = this.options;
+    if (target.kind !== 'customer') panel.append(this.legend(doc, target.zones));
     panel.append(hint);
     root.append(panel);
     container.append(root);
@@ -146,11 +145,11 @@ export class PickpocketMinigame implements MinigameController {
     doc.defaultView?.addEventListener('keydown', this.down);
   }
 
-  /** Names the loot zones by colour: most are too narrow to hold a label. */
-  private legend(doc: Document): HTMLElement {
+  /** Names the loot zones by colour, left to right: most are too narrow to hold a label. */
+  private legend(doc: Document, zones: readonly GuardBarZone[]): HTMLElement {
     const legend = doc.createElement('div');
     legend.className = 'pocket-legend';
-    LEGEND_LOOT.forEach((loot, i) => {
+    zones.map(({ loot }) => loot).filter((loot) => loot !== 'bust').forEach((loot, i) => {
       if (i > 0) {
         const dot = doc.createElement('span');
         dot.textContent = ' · ';

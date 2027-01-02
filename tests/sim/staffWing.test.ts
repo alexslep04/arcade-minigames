@@ -96,12 +96,12 @@ describe('locked rooms', () => {
     Object.assign(JOB_PASSES, passes);
   });
 
-  it('a keycard valid this shift opens every locked room; an expired one opens none', () => {
+  it('a guard\'s keycard valid this shift opens every locked room but the electrical one; an expired one opens none', () => {
     expect(LOCKED_ROOMS).toEqual(['security_room', 'manager_office', 'electrical_room', 'vault_lobby']);
     const start = { ...shift(), shift: 2 };
     for (const room of LOCKED_ROOMS) {
       expect(canEnterLockedRoom(start, playerId, room), room).toBe(false);
-      expect(canEnterLockedRoom(withKey(start, 2), playerId, room), room).toBe(true);
+      expect(canEnterLockedRoom(withKey(start, 2), playerId, room), room).toBe(room !== 'electrical_room');
       expect(canEnterLockedRoom(withKey(start, 1), playerId, room), room).toBe(false);
       expect(canEnterLockedRoom(withKey(start, 2), 'nobody', room), room).toBe(false);
       // A keycard is no job pass: being seen in there is still trespass.

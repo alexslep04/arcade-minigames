@@ -8,7 +8,7 @@ import {
   stepBreakdowns,
 } from './cabinets';
 import {
-  applyGuardPickpocket,
+  applyStaffPickpocket,
   confiscateAtShiftEnd,
   type Contraband,
   createPenalty,
@@ -633,7 +633,8 @@ function reduce(state: GameState, action: Action, rng: () => number): GameState 
       return applyWardrobe(state, action, rng);
 
     case 'PICKPOCKET_GUARD':
-      return applyGuardPickpocket(state, action, rng);
+    case 'PICKPOCKET_WORKER':
+      return applyStaffPickpocket(state, action, rng);
 
     case 'PICKPOCKET_RESOLVE':
     case 'SECURITY_SHAKEDOWN_BEGIN':

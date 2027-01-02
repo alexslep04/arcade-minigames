@@ -22,9 +22,9 @@ export const TIPS: readonly Tip[] = [
   },
   {
     id: 'wire_clippers', title: 'Using the Wire Clippers', priceCents: 300, heist: false,
-    text: 'Find them in Maintenance. Use a keycard or job pass downstairs in the basement electrical room. One panel ' +
-      'cuts power. The other cuts cameras. Cameras watch both panels and the corridor. Cut while the ' +
-      "lamps are dark. Workers fix cuts. Keep clippers at shift end? Confiscated, and a " +
+    text: "Find them in Maintenance. The basement electrical room takes a worker's keycard: pick a worker's pocket " +
+      'from behind. One panel cuts power. The other cuts cameras. Cameras watch both panels and the corridor. ' +
+      'Cut while the lamps are dark. Workers fix cuts. Keep clippers at shift end? Confiscated, and a ' +
       'guard follows next shift.',
   },
   {
@@ -54,7 +54,7 @@ export const TIPS: readonly Tip[] = [
   {
     id: 'keycards', title: "Keycards and the manager's safe", priceCents: 400, heist: false,
     text: "Guards carry them. Pick a guard's pocket from behind: one try each a shift, and a miss gets you caught. " +
-      "A card opens every keycard door, but only this shift. The manager's safe has cash, but seen in his " +
+      "It opens all keycard doors but the electrical room's, this shift. The manager's safe has cash. Seen in his " +
       "office, the alarm rings. Go when the cameras' lamps are dark. Caught with a card, a guard follows you " +
       'next shift.',
   },
@@ -73,13 +73,13 @@ export const TIPS: readonly Tip[] = [
   {
     id: 'heist_lobby', title: 'The heist: the way in', priceCents: 500, heist: true,
     text: "After your third payment, take the East stairs down from the food court to the vault. " +
-      'Lift a keycard this shift. A camera watches the vault hallway. Camera lamps flash ' +
+      "Lift a guard's keycard this shift. A camera watches the vault hallway. Camera lamps flash " +
       "red? Somebody's watching: wait. When they're dark, go in, or cut the camera wires to be sure. Caught " +
       'there, the vault shuts till next shift.',
   },
   {
     id: 'heist_code', title: 'The heist: the code', priceCents: 500, heist: true,
-    text: "Once the heist is on, the vault's code is in the manager's safe. His office needs a keycard. A camera " +
+    text: "Once the heist is on, the vault's code is in the manager's safe. His office needs a guard's keycard. A camera " +
       'watches the staff hallway: go when its lamp is dark, and let nobody see you inside. Stop the dial on ' +
       "three numbers in time. Type the code into the keypad at the vault's door. It's good for one shift.",
   },

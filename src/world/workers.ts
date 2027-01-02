@@ -10,6 +10,7 @@ import { moveToFloor } from './floorView';
 import type { DoorInteractableId, InteractableManager } from './interactables';
 import { planRoute } from './navPlan';
 import { COUCH_POSE, SHUFFLE_SPEED_MPS, witnesses, type WaypointXZ } from './npcs';
+import { pocketInReach } from './pocketTarget';
 import { ReportMarkers } from './reportMarker';
 import type { GuardDoorControl } from './securityGuards';
 import {
@@ -342,6 +343,14 @@ export class WorkerManager {
   hasWitness(eye: THREE.Vector3, world: InteractableManager, excludeId?: string,
     rangeM = BYSTANDER_WITNESS_M): boolean {
     return this.findWitness(eye, world, excludeId, rangeM) !== null;
+  }
+
+  /** The worker the player could pickpocket: anyone but one on his way to report something. */
+  findPickpocketTarget(eye: THREE.Vector3, forward: THREE.Vector3, world: InteractableManager,
+    isEmpty?: (id: string) => boolean): { id: string; distance: number } | null {
+    const people = this.brain.getAgents().filter((w) => w.mode !== 'reporting')
+      .map((w) => ({ id: w.id, at: bodyAt(w.steer, w), yaw: w.yaw }));
+    return pocketInReach(people, eye, forward, world, isEmpty);
   }
 
   turnToward(id: string, eye: Pick<XZ, 'x' | 'z'>): void {

@@ -80,7 +80,7 @@ export function contrabandReportLines(contraband: ShiftReport['contraband'], run
   const lines: string[] = [];
   if (skimmerTaken) lines.push('Security confiscated the Skimmer. It was in your hands or on a storage shelf.');
   if (clippersTaken) lines.push('Security confiscated the Wire Clippers. They were in your hands or on a storage shelf.');
-  if (keysTaken > 0) lines.push(`Security confiscated ${keysTaken} security keycard${keysTaken === 1 ? '' : 's'}.`);
+  if (keysTaken > 0) lines.push(`Security confiscated ${keysTaken} keycard${keysTaken === 1 ? '' : 's'}.`);
   if (penaltyNextShift && runContinues) lines.push('Next shift: a guard tails you.');
   return lines;
 }

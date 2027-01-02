@@ -4,7 +4,7 @@
  * like crime.ts, which it must not import: a shakedown asks it about the alarm.
  */
 import { SAFE_PAYOUT_DOLLARS, STOCKROOM_TICKETS } from './config';
-import { hasValidSecurityKey } from './contraband';
+import { hasValidKey } from './contraband';
 import { isHeistOpen } from './arcadeDeed';
 import { rollVaultCode, vaultKeypadRefusal } from './heist';
 import { countCashEarned } from './runTotals';
@@ -25,10 +25,10 @@ export function hasJobPass(state: GameState, playerId: PlayerId, room: LockedRoo
     && state.jobs.list.some((job) => job.status === 'open' && JOB_PASSES[job.type] === room);
 }
 
-/** With a keycard valid this shift or a job pass; the vault instead goes by its code. */
+/** With a job pass or a keycard valid this shift, a worker's for the electrical room and a guard's for the rest; the vault instead goes by its code. */
 export function canEnterLockedRoom(state: GameState, playerId: PlayerId, room: LockedRoomId): boolean {
   if (room === 'vault') return state.heist.code !== null && vaultKeypadRefusal(state, playerId) === null;
-  return hasValidSecurityKey(state, playerId) || hasJobPass(state, playerId, room);
+  return hasValidKey(state, playerId, room === 'electrical_room') || hasJobPass(state, playerId, room);
 }
 
 /** The alarm is for the outfit seen, as wanted is: changing out of it ends the hunt, unless the deed is in hand (heist.ts). */

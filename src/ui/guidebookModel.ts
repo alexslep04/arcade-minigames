@@ -127,6 +127,7 @@ function guardsAndDisguises(): string[] {
     'Seen stealing? Your outfit is wanted all shift. Seen trespassing? An alarm rings.',
     `Caught? You lose stolen things, then must beat a game's record. Win: pay ${percent(SHAKEDOWN_PASS_FEE_RATE)} of your cash. ` +
       `Lose: ${percent(SHAKEDOWN_FAIL_CUT_RATE)}, or all after an alarm. Then a guard follows you.`,
+    "Workers carry the electrical room's keycard.",
     'Hide in big crates with lids ajar. Guards sometimes look inside.',
     'Lose the guards. Shut a stall door and press [C]. Seen changing? Your new outfit is wanted too.',
     `Get outfits from Dez or the Prize Claw at ${CLAW_MACHINE_TICKET_COST} tickets a try.`,

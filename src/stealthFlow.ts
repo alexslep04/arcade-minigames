@@ -15,7 +15,7 @@ import { isContrabandTool, type ContrabandOut } from './sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS, toolsOut } from './sim/equipment';
 import type { LockedRoomId } from './sim/staffWing';
 import type {
-  DisguiseId, GameState, GuardLoot, LoanSharkState, PlayerId, PlayerState, ShelvesState, ShiftJob, SodaId, TamperAction, ToolId,
+  DisguiseId, GameState, GuardLoot, WorkerLoot, LoanSharkState, PlayerId, PlayerState, ShelvesState, ShiftJob, SodaId, TamperAction, ToolId,
 } from './sim/types';
 import { DISGUISES } from './sim/wardrobe';
 import type { XZ } from './world/crowd';
@@ -103,13 +103,16 @@ export class HoldToAct {
 
 /** Ruling R23, V4 E3: a guard already tried this shift, whatever the lift gave. */
 export const GUARD_LIFTED_PROMPT = 'You already tried this guard this shift';
+export const WORKER_LIFTED_PROMPT = 'You already tried this worker this shift';
 
 /**
  * Spec 3.5: an emptied customer stays the aimed target, but the prompt only
  * says so; a guard already tried this shift says that instead (R23).
  */
 export function pickpocketPrompt(distracted: boolean, empty = false, kind: PickpocketTarget['kind'] = 'customer'): string {
-  if (empty) return kind === 'guard' ? GUARD_LIFTED_PROMPT : 'Their pockets are empty';
+  if (empty) {
+    return kind === 'guard' ? GUARD_LIFTED_PROMPT : kind === 'worker' ? WORKER_LIFTED_PROMPT : 'Their pockets are empty';
+  }
   return distracted ? '[Hold E] Pickpocket (Distracted — Easier)' : '[Hold E] Pickpocket';
 }
 
@@ -120,9 +123,9 @@ export function pickpocketOutcome(percent: number, witnessed: boolean) {
   return { busted, markWanted: exposed, alertGuards: exposed };
 }
 
-/** What the player aims at to pickpocket: a customer's purse or a guard. */
+/** What the player aims at to pickpocket: a customer's purse, a guard or a maintenance worker. */
 export interface PickpocketTarget {
-  kind: 'customer' | 'guard';
+  kind: 'customer' | 'guard' | 'worker';
   id: string;
   distracted: boolean;
   /** Aimed at but nothing to take: the prompt says so and E does nothing. */
@@ -130,18 +133,18 @@ export interface PickpocketTarget {
 }
 
 /**
- * Nothing to take: a customer once their purse is empty; a guard only once he
+ * Nothing to take: a customer once their purse is empty; a guard or worker only once he
  * was tried this shift, bust included. The target finders skip these when
  * they can (R23).
  */
 export function pickpocketTargetEmpty(state: GameState, kind: PickpocketTarget['kind'], id: string): boolean {
-  if (kind === 'guard') return state.security.guardsLifted.includes(id);
+  if (kind !== 'customer') return state.security.guardsLifted.includes(id);
   const purse = purseFor(state, id);
   return !purse || purseEmpty(purse);
 }
 
 /**
- * The customer or the guard in reach (V3C2 §3.3): ruling R23, one with
+ * The customer, the guard or the worker in reach (V3C2 §3.3): ruling R23, one with
  * something to take wins over an empty one; otherwise the nearer (an empty
  * target is still aimed at, for its message).
  */
@@ -149,14 +152,16 @@ export function choosePickpocketTarget(
   state: GameState,
   customer: { id: string; distracted: boolean; distance: number } | null,
   guard: { id: string; distance: number } | null,
+  worker: { id: string; distance: number } | null = null,
 ): PickpocketTarget | null {
-  const c: PickpocketTarget | null = customer && { kind: 'customer', id: customer.id,
-    distracted: customer.distracted, empty: pickpocketTargetEmpty(state, 'customer', customer.id) };
-  const g: PickpocketTarget | null = guard && { kind: 'guard', id: guard.id,
-    distracted: false, empty: pickpocketTargetEmpty(state, 'guard', guard.id) };
-  if (!c || !g) return c ?? g;
-  if (c.empty !== g.empty) return c.empty ? g : c;
-  return guard!.distance < customer!.distance ? g : c;
+  const found = [
+    customer && { kind: 'customer' as const, ...customer },
+    guard && { kind: 'guard' as const, distracted: false, ...guard },
+    worker && { kind: 'worker' as const, distracted: false, ...worker },
+  ].flatMap((one) => (one ? [{ ...one, empty: pickpocketTargetEmpty(state, one.kind, one.id) }] : []));
+  // Of two alike the first stays first.
+  const [best] = found.sort((a, b) => Number(a.empty) - Number(b.empty) || a.distance - b.distance);
+  return best ? { kind: best.kind, id: best.id, distracted: best.distracted, empty: best.empty } : null;
 }
 
 /** Ends the line for a theft someone saw, in place of its full stop. */
@@ -185,6 +190,14 @@ export function guardLiftOutcome(
   const price = loot === 'radio' ? ` Dez pays ${dollars(RADIO_PRICE_CENTS)} for it.` : '';
   const toast = lifted[loot] + (witnessed ? SEEN_SUFFIX : `.${price}`);
   return { toast, wanted: witnessed, shakedown: false };
+}
+
+/** A lift on a maintenance worker. On a bust he shouts, as a customer does: Security comes, with no shakedown yet. */
+export function workerLiftOutcome(loot: WorkerLoot, cashCents: number, witnessed: boolean): { toast: string; wanted: boolean } {
+  if (loot === 'bust') return { toast: 'BUSTED! "Hey, hands off!" Your outfit is now Wanted by Security.', wanted: true };
+  const lifted = loot === 'keycard' ? 'Lifted a Maintenance Keycard' : `Lifted ${dollars(cashCents)} from the worker`;
+  if (witnessed) return { toast: lifted + SEEN_SUFFIX, wanted: true };
+  return { toast: `${lifted}.${loot === 'keycard' ? ' It opens the electrical room.' : ''}`, wanted: false };
 }
 
 export const INTRUDER_ALERT_TOAST = 'INTRUDER ALERT! Every guard is on the way.';
@@ -728,7 +741,7 @@ export function confiscationToast(
   if (wallets > 0) parts.push(`Security took ${wallets} lost ${wallets === 1 ? 'wallet' : 'wallets'}.`);
   if (tools.length > 0) parts.push(`Security took back your ${toolNames(tools)}.`);
   const { keys, penalty } = contraband;
-  if (keys > 0) parts.push(`Security took ${keys} security keycard${keys === 1 ? '' : 's'}.`);
+  if (keys > 0) parts.push(`Security took ${keys} keycard${keys === 1 ? '' : 's'}.`);
   if (counterfeits > 0) parts.push(`Security took ${counterfeitCount(counterfeits)}.`);
   if (penalty) parts.push('Next shift: a guard on your tail.');
   return parts.length ? parts.join(' ') : null;

@@ -242,7 +242,7 @@ const WALLET_ID = /^wallet_([1-9]\d*)_\d+$/;
 const walletId = matching(WALLET_ID);
 const shiftOfWallet = (id: string): number => Number(WALLET_ID.exec(id)?.[1]);
 const wallets = list(object<Wallet>({ id: walletId, cashCents: count }));
-const securityKeys = list(object<SecurityKey>({ shift: whole(Infinity, 1) }));
+const securityKeys = list(object<SecurityKey>({ shift: whole(Infinity, 1), maintenance: optional(oneOf([true])) }));
 
 const shiftStats = object<PlayerShiftStats>({
   ticketsEarned: count,

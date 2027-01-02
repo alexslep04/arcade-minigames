@@ -114,9 +114,12 @@ export const GUARD_BAR_ZONE_PERCENT = { radio: 8, keycard: 6, cash: 8 } as const
 export const GUARD_BAR_BUST_GAP_PERCENT = 6;
 /** Whole dollars lifted from a guard's cash zone. */
 export const GUARD_CASH_DOLLARS = [3, 12] as const;
+/** A maintenance worker's bar: his keycard, for the electrical room, and his cash. */
+export const WORKER_BAR_ZONE_PERCENT = { keycard: 12, cash: 10 } as const;
+export const WORKER_CASH_DOLLARS = [2, 8] as const;
 /** What Dez pays for a guard's radio. */
 export const RADIO_PRICE_CENTS = 800;
-/** What Dez pays for a Security Keycard, valid this shift or expired. */
+/** What Dez pays for a keycard, a guard's or a worker's, valid this shift or expired. */
 export const KEY_PRICE_VALID_CENTS = 200;
 export const KEY_PRICE_EXPIRED_CENTS = 100;
 export const CLAW_MACHINE_TICKET_COST = 150;

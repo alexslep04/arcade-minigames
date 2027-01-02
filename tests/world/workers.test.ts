@@ -290,6 +290,15 @@ describe('workers in the arcade (V4D)', () => {
     expect(bystanders.findWitness(eye(6), interactables)).toBe('worker_0');
     expect(bystanders.hasWitness(eye(6), interactables)).toBe(true);
     expect(bystanders.hasWitness(eye(6), interactables, 'worker_0')).toBe(false);
+    // His pocket is picked from behind, not while he goes to report.
+    const aim = new THREE.Vector3(1, 0, 0);
+    expect(workers.findPickpocketTarget(eye(-1), aim, interactables)).toEqual({ id: 'worker_0', distance: 1 });
+    expect(workers.findPickpocketTarget(eye(1), aim.clone().negate(), interactables)).toBeNull();
+    const agent = workers.getAgents()[0] as { mode: string };
+    const { mode } = agent;
+    agent.mode = 'reporting';
+    expect(workers.findPickpocketTarget(eye(-1), aim, interactables)).toBeNull();
+    agent.mode = mode;
     expect(workers.findWitness(eye(8.1), interactables), 'too far').toBeNull();
     expect(workers.findWitness(eye(-3), interactables), 'behind').toBeNull();
     expect(workers.findWitness(eye(1, 1.4), interactables), '54.5 degrees off').toBe('worker_0');

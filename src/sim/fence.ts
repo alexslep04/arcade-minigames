@@ -14,7 +14,7 @@ import {
   RADIO_PRICE_CENTS,
   WALLET_SALE_PRICE_CENTS,
 } from './config';
-import { isKeyValid } from './contraband';
+import { isKeyValid, isSameKey } from './contraband';
 import { awardCash } from './jobs';
 import { between, draw } from './scavenge';
 import { giveTip, tipOffers } from './tips';
@@ -95,7 +95,7 @@ function sell(
   }
   if (item.kind === 'key') {
     // Pocket keycards only; valid or expired, it is clean cash.
-    const index = securityKeys.findIndex((key) => key.shift === item.shift);
+    const index = securityKeys.findIndex((key) => isSameKey(key, item));
     if (index < 0) return state;
     const price = isKeyValid(securityKeys[index], state.shift) ? KEY_PRICE_VALID_CENTS : KEY_PRICE_EXPIRED_CENTS;
     const next = { ...player, pockets: { ...pockets, securityKeys: securityKeys.filter((_, i) => i !== index) } };

@@ -76,7 +76,7 @@ export function buildFenceView(state: GameState, playerId: PlayerId, guardSees: 
   keys.forEach((key, i) => sell.push(deal(
     `key_${i}_of_${keys.length}`, securityKeyLabel(key, state.shift),
     isKeyValid(key, state.shift) ? KEY_PRICE_VALID_CENTS : KEY_PRICE_EXPIRED_CENTS,
-    { type: 'FENCE_SELL', item: { kind: 'key', shift: key.shift } },
+    { type: 'FENCE_SELL', item: { kind: 'key', ...key } },
   )));
   if (pockets.radios > 0) {
     sell.push(deal('radio', radioRow(pockets.radios).label, RADIO_PRICE_CENTS,

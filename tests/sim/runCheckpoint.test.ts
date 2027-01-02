@@ -306,6 +306,8 @@ describe('a state that does not hold together is refused', () => {
       'an outfit twice': withMe(DAY_TWO, { wardrobe: { ...wardrobe, unlocked: ['default', 'chef_hat', 'chef_hat'] } }),
     });
     expect(canSaveRun(withMe(DAY_TWO, { locker: { ...locker, wallets: [wallet], securityKeys: [{ shift: 1 }], tool: 'skimmer' } }))).toBe(true);
+    const workerCard = withMe(DAY_TWO, { locker: { ...locker, securityKeys: [{ shift: 1, maintenance: true }] } });
+    expect(canSaveRun(workerCard)).toBe(true);
   });
 
   it('a report that is not the one of this shift', () => {

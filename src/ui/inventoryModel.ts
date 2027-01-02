@@ -94,9 +94,9 @@ export function walletLabel(wallet: Wallet): string {
   return `Lost Wallet — ${cash(wallet.cashCents)} inside`;
 }
 
-/** A Security Keycard opens the door only in the shift it was lifted. */
+/** A keycard opens its doors only in the shift it was lifted. */
 export function securityKeyLabel(key: SecurityKey, shift: number): string {
-  return `Security Keycard (${isKeyValid(key, shift) ? 'valid' : 'expired'})`;
+  return `${key.maintenance ? 'Maintenance' : 'Security'} Keycard (${isKeyValid(key, shift) ? 'valid' : 'expired'})`;
 }
 
 /** The Inventory's one row for all carried Override Cards. */

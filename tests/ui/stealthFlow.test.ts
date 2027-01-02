@@ -695,7 +695,7 @@ describe('confiscationToast', () => {
     expect(fakes(1500)).toBe(`Security took ${(1500).toLocaleString()} counterfeit tickets.`);
     // The penalty still comes last.
     expect(confiscationToast(0, 0, [], 0, { keys: 1, penalty: true }, 500)).toBe(
-      'Security took 1 security keycard. Security took 500 counterfeit tickets. Next shift: a guard on your tail.',
+      'Security took 1 keycard. Security took 500 counterfeit tickets. Next shift: a guard on your tail.',
     );
   });
 
@@ -709,16 +709,16 @@ describe('V3C2 contraband copy', () => {
   it('the shakedown toast names keys and the penalty', () => {
     const keys = (keys: number, penalty: boolean) => confiscationToast(0, 0, [], 0, { keys, penalty });
     expect(keys(1, true)).toBe(
-      'Security took 1 security keycard. Next shift: a guard on your tail.',
+      'Security took 1 keycard. Next shift: a guard on your tail.',
     );
     expect(keys(2, true)).toBe(
-      'Security took 2 security keycards. Next shift: a guard on your tail.',
+      'Security took 2 keycards. Next shift: a guard on your tail.',
     );
     expect(keys(0, false)).toBeNull();
     // The Skimmer alone: named with the tools, then the penalty.
     expect(confiscationToast(200, 48, ['skimmer'], 1, { keys: 1, penalty: true })).toBe(
       'Security confiscated your stolen loot: $2.00 and 48 Tickets returned. Security took 1 lost wallet. ' +
-      'Security took back your Skimmer. Security took 1 security keycard. ' +
+      'Security took back your Skimmer. Security took 1 keycard. ' +
       'Next shift: a guard on your tail.',
     );
     // The default keeps the V3C toast as it was.

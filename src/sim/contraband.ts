@@ -1,9 +1,9 @@
 /**
- * Security Keycards, lifts on guards, contraband and the next-shift penalty.
+ * Keycards, lifts on guards and maintenance workers, contraband and the next-shift penalty.
  * Contraband is the Skimmer or the Wire Clippers in hand and any keycard in pockets, and at
  * shift end such a tool on a storage shelf; the locker is never contraband. Pure; plugs into `dispatch` like crime.ts.
  */
-import { GUARD_CASH_DOLLARS } from './config';
+import { GUARD_CASH_DOLLARS, WORKER_CASH_DOLLARS } from './config';
 import { countCashEarned } from './runTotals';
 import { between } from './scavenge';
 import { shelvedTools } from './shelves';
@@ -32,9 +32,15 @@ export function isKeyValid(key: SecurityKey, shift: number): boolean {
   return key.shift === shift;
 }
 
-/** Pockets only: a keycard in the locker opens nothing. */
-export function hasValidSecurityKey(state: GameState, playerId: PlayerId): boolean {
-  return state.players[playerId]?.pockets.securityKeys.some((key) => isKeyValid(key, state.shift)) ?? false;
+/** Whether the two are alike: of the same shift, and both a guard's or both a worker's. */
+export function isSameKey(a: SecurityKey, b: SecurityKey): boolean {
+  return a.shift === b.shift && !!a.maintenance === !!b.maintenance;
+}
+
+/** A guard's keycard, or a worker's (`maintenance`). Pockets only: one in the locker opens nothing. */
+export function hasValidKey(state: GameState, playerId: PlayerId, maintenance = false): boolean {
+  return state.players[playerId]?.pockets.securityKeys
+    .some((key) => isKeyValid(key, state.shift) && !!key.maintenance === maintenance) ?? false;
 }
 
 export function carriesContraband(player: PlayerState): boolean {
@@ -77,23 +83,25 @@ export function confiscateAtShiftEnd(player: PlayerState, shelves: ShelvesState)
 }
 
 /**
- * `PICKPOCKET_GUARD` (V4 E3): one lift per guard per shift, a bust included.
- * Only the cash zone draws. A bust or a witnessed lift marks the outfit wanted;
- * on a bust the world starts the shakedown.
+ * `PICKPOCKET_GUARD` (V4 E3) and `PICKPOCKET_WORKER`: one lift per guard or worker per shift, a bust
+ * included. Only the cash zone draws. A bust or a witnessed lift marks the outfit wanted;
+ * on a guard's bust the world starts the shakedown.
  */
-export function applyGuardPickpocket(
+export function applyStaffPickpocket(
   state: GameState,
-  action: Extract<Action, { type: 'PICKPOCKET_GUARD' }>,
+  action: Extract<Action, { type: 'PICKPOCKET_GUARD' | 'PICKPOCKET_WORKER' }>,
   rng: Rng,
 ): GameState {
-  const { playerId, guardId, loot, witnessed } = action;
+  const { playerId, loot, witnessed } = action;
+  const worker = action.type === 'PICKPOCKET_WORKER';
+  const id = worker ? action.workerId : action.guardId;
   const player = state.players[playerId];
   if (state.phase !== 'shift' || !player) return state;
   if (player.crime.shakedownActive || player.wardrobe.clawPaid || player.activeMachine) return state;
   const { guardsLifted } = state.security;
-  if (guardsLifted.includes(guardId)) return state;
+  if (guardsLifted.includes(id)) return state;
   const { crime, pockets, wardrobe } = player;
-  const cashCents = loot === 'cash' ? 100 * between(rng, GUARD_CASH_DOLLARS) : 0;
+  const cashCents = loot === 'cash' ? 100 * between(rng, worker ? WORKER_CASH_DOLLARS : GUARD_CASH_DOLLARS) : 0;
   const next: PlayerState = {
     ...player,
     cashCents: player.cashCents + cashCents,
@@ -101,13 +109,15 @@ export function applyGuardPickpocket(
     pockets: {
       ...pockets,
       radios: pockets.radios + (loot === 'radio' ? 1 : 0),
-      securityKeys: loot === 'keycard' ? [...pockets.securityKeys, { shift: state.shift }] : pockets.securityKeys,
+      securityKeys: loot === 'keycard'
+        ? [...pockets.securityKeys, { shift: state.shift, ...(worker ? { maintenance: true as const } : {}) }]
+        : pockets.securityKeys,
     },
     wardrobe: witnessed || loot === 'bust' ? markWanted(wardrobe) : wardrobe,
   };
   return countCashEarned({
     ...state,
-    security: { ...state.security, guardsLifted: [...guardsLifted, guardId] },
+    security: { ...state.security, guardsLifted: [...guardsLifted, id] },
     players: { ...state.players, [playerId]: next },
   }, cashCents);
 }

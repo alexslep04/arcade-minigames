@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
-import { carriesContraband, hasValidSecurityKey } from '../../src/sim/contraband';
+import { carriesContraband, hasValidKey } from '../../src/sim/contraband';
 import { toolsOut } from '../../src/sim/equipment';
 import { lockerBlockedReason, NOT_CARRYING_DISGUISE_REASON } from '../../src/sim/locker';
 import { openBays, shelvedTools } from '../../src/sim/shelves';
@@ -282,7 +282,7 @@ describe('locker keys', () => {
     expect(me(s).pockets.securityKeys).toEqual([]);
     expect(me(s).locker.securityKeys).toEqual([1, 0, 1, 0, 1].map((n) => ({ shift: n })));
     expect(carriesContraband(me(s))).toBe(false);
-    expect(hasValidSecurityKey(s, playerId)).toBe(false);
+    expect(hasValidKey(s, playerId)).toBe(false);
     expect(store(s, key(1))).toBe(s);
 
     expect(lockerBlockedReason(s, playerId, 'take', key(0))).toBeNull();

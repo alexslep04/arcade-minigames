@@ -3,7 +3,7 @@ import { LOCAL_PLAYER_ID } from '../../src/sim/config';
 import {
   carriesContraband,
   CONTRABAND_TOOLS,
-  hasValidSecurityKey,
+  hasValidKey,
   isContrabandTool,
   isKeyValid,
   NO_CONTRABAND,
@@ -54,18 +54,18 @@ describe('Security Keycards', () => {
 
     const lifted = lift(shift());
     expect(me(lifted).pockets.securityKeys).toEqual([{ shift: 1 }]);
-    expect(hasValidSecurityKey(lifted, playerId)).toBe(true);
-    expect(hasValidSecurityKey(lifted, 'nobody')).toBe(false);
-    expect(hasValidSecurityKey(shift(), playerId)).toBe(false);
+    expect(hasValidKey(lifted, playerId)).toBe(true);
+    expect(hasValidKey(lifted, 'nobody')).toBe(false);
+    expect(hasValidKey(shift(), playerId)).toBe(false);
 
     // Kept in the locker overnight, it comes back out expired.
     const stored = dispatch(lifted, { type: 'LOCKER_STORE', playerId, item: { kind: 'key', shift: 1 } });
-    expect(hasValidSecurityKey(stored, playerId)).toBe(false);
+    expect(hasValidKey(stored, playerId)).toBe(false);
     const later = startShift(nextShift(clockOut(stored)));
     expect(later.shift).toBe(2);
     const back = dispatch(later, { type: 'LOCKER_TAKE', playerId, item: { kind: 'key', shift: 1 } });
     expect(me(back).pockets.securityKeys).toEqual([{ shift: 1 }]);
-    expect(hasValidSecurityKey(back, playerId)).toBe(false);
+    expect(hasValidKey(back, playerId)).toBe(false);
   });
 
   it('each guard gives one keycard per shift, and again next shift', () => {

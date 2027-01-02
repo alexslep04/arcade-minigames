@@ -1,5 +1,6 @@
 import {
-  CUSTOMER_NPC_COUNT, GUARD_BAR_BUST_GAP_PERCENT, GUARD_BAR_ZONE_PERCENT, MACHINE_SCORE_PROFILES,
+  CUSTOMER_NPC_COUNT, GUARD_BAR_BUST_GAP_PERCENT, GUARD_BAR_ZONE_PERCENT,
+  WORKER_BAR_ZONE_PERCENT, MACHINE_SCORE_PROFILES,
   POCKET_MAX_SUCCESS_SPAN_PERCENT,
   SHAKEDOWN_ALARM_CUT_RATE, SHAKEDOWN_FAIL_CUT_RATE, SHAKEDOWN_PASS_FEE_RATE, UPGRADES,
 } from './config';
@@ -132,8 +133,22 @@ export function guardBarZones(stickyLevel: number, zoneScale = 1): GuardBarZone[
   const widths: [GuardLoot, number][] = [
     ['bust', edge], ['radio', radio], ['bust', gap], ['keycard', keycard], ['bust', gap], ['cash', cash], ['bust', edge],
   ];
+  return zonesOf(widths);
+}
+
+function zonesOf(widths: [GuardLoot, number][]): GuardBarZone[] {
   let end = 0;
   return widths.map(([loot, width]) => ({ end: end += width, loot }));
+}
+
+/** A maintenance worker's bar, `bust | keycard | bust | cash | bust`, made like a guard's. */
+export function workerBarZones(stickyLevel: number, zoneScale = 1): GuardBarZone[] {
+  const scale = (UPGRADES.sticky_fingers.zoneScaleByLevel[stickyLevel] ?? 1) * zoneScale;
+  const keycard = WORKER_BAR_ZONE_PERCENT.keycard * scale;
+  const cash = WORKER_BAR_ZONE_PERCENT.cash * scale;
+  const gap = GUARD_BAR_BUST_GAP_PERCENT;
+  const edge = (100 - keycard - cash - gap) / 2;
+  return zonesOf([['bust', edge], ['keycard', keycard], ['bust', gap], ['cash', cash], ['bust', edge]]);
 }
 
 /**

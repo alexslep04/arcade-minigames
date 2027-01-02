@@ -9,6 +9,7 @@ import {
   INTERACT_RANGE_OVERRIDES,
   InteractableManager,
   KEYCARD_DOOR_LOCKED_PROMPT,
+  MAINTENANCE_DOOR_LOCKED_PROMPT,
   darkMachinePrompt,
   isLiftButtonId,
   isMachineSlotId,
@@ -776,9 +777,11 @@ describe('the keycard doors (V3C2, V4E)', () => {
   });
 
   it('a closed one he may not open reads locked and is not actionable', () => {
-    expect(KEYCARD_DOOR_LOCKED_PROMPT).toBe('Staff only — keycard required');
+    expect(KEYCARD_DOOR_LOCKED_PROMPT).toBe('Staff only — security keycard required');
+    expect(MAINTENANCE_DOOR_LOCKED_PROMPT).toBe('Staff only — maintenance keycard required');
     for (const id of DOORS) {
-      const locked = { id, prompt: KEYCARD_DOOR_LOCKED_PROMPT, actionable: false };
+      const prompt = id.startsWith('electrical') ? MAINTENANCE_DOOR_LOCKED_PROMPT : KEYCARD_DOOR_LOCKED_PROMPT;
+      const locked = { id, prompt, actionable: false };
       expect(aim(id, undefined)).toEqual(locked);
       expect(aim(id, { unlockedKeycardDoors: new Set() })).toEqual(locked);
       // The others' being open to him changes nothing.

@@ -271,12 +271,12 @@ describe('Security Keycard and radio copy', () => {
     expect(securityKeyLabel({ shift: 2 }, 2)).toBe('Security Keycard (valid)');
     expect(securityKeyLabel({ shift: 1 }, 2)).toBe('Security Keycard (expired)');
     const taken = (keys: number) => confiscationToast(0, 0, [], 0, { keys, penalty: false });
-    expect(taken(1)).toBe('Security took 1 security keycard.');
-    expect(taken(2)).toBe('Security took 2 security keycards.');
+    expect(taken(1)).toBe('Security took 1 keycard.');
+    expect(taken(2)).toBe('Security took 2 keycards.');
     const atShiftEnd = (keysTaken: number) => contrabandReportLines(
       { skimmerTaken: false, clippersTaken: false, keysTaken, penaltyNextShift: false }, true);
-    expect(atShiftEnd(1)).toEqual(['Security confiscated 1 security keycard.']);
-    expect(atShiftEnd(2)).toEqual(['Security confiscated 2 security keycards.']);
+    expect(atShiftEnd(1)).toEqual(['Security confiscated 1 keycard.']);
+    expect(atShiftEnd(2)).toEqual(['Security confiscated 2 keycards.']);
 
     const SEEN = '... but someone saw you! Security has your description.';
     expect(SEEN_SUFFIX).toBe(SEEN);

@@ -10,6 +10,8 @@ V8 (the casino upstairs) is on `main`. V9 is built and reviewed on its branch `2
 - **Better signs in the basement** and **a second row of seats** in the food court.
 - **Home, saving between days and a larger Escape menu.**
 
+- **After the playtest:** keycard doors have no alarm of their own (the vault has). Maintenance workers can be pickpocketed, and only their keycard (`maintenance: true` on a `SecurityKey`) opens the electrical room; a guard's opens the rest.
+
 How the new parts work is in "How the building works" and "Runs and saves" below. The V7 and older notes are history.
 
 ## V7 update, 30 December 2026

@@ -220,11 +220,11 @@ describe('the staff hallway and the West stairs (V7)', () => {
     }
   });
 
-  it('both of its doors take a keycard and shut themselves', () => {
+  it("both of its doors take a worker's keycard and shut themselves", () => {
     const { world, doors } = arcade;
     const plain = dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
     const me = plain.players[P];
-    const carded = { ...plain, players: { ...plain.players, [P]: { ...me, pockets: { ...me.pockets, securityKeys: [{ shift: plain.shift }] } } } };
+    const carded = { ...plain, players: { ...plain.players, [P]: { ...me, pockets: { ...me.pockets, securityKeys: [{ shift: plain.shift, maintenance: true as const }] } } } };
     const outside = { [ELECTRICAL_DOOR_ID]: PASSAGE_DOOR, [ELECTRICAL_STORAGE_DOOR_ID]: CORRIDOR_DOOR } as const;
     const room = below(2.46, 20);
     expect(ELECTRICAL_DOORS.map(({ id }) => id)).toEqual([ELECTRICAL_DOOR_ID, ELECTRICAL_STORAGE_DOOR_ID]);

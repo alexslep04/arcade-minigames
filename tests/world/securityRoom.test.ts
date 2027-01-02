@@ -230,7 +230,7 @@ describe('security room (V3C2)', () => {
     expect(keycardDoorUnlocked(state, P, DOOR, lobby)).toBe(false);
     expect(doorPrompt(arcade, LOBBY_EYE, state, false))
       .toEqual({ id: DOOR, prompt: KEYCARD_DOOR_LOCKED_PROMPT, actionable: false });
-    expect(KEYCARD_DOOR_LOCKED_PROMPT).toBe('Staff only — keycard required');
+    expect(KEYCARD_DOOR_LOCKED_PROMPT).toBe('Staff only — security keycard required');
     // Before the shift there is no key either.
     expect(keycardDoorUnlocked(createInitialState(() => 0.5), P, DOOR, lobby)).toBe(false);
 

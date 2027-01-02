@@ -78,7 +78,7 @@ async function lightsOut() {
     state = { ...state, players: { ...state.players, [P]: { ...me(), ...change } } };
   };
   const setKeycard = (has: boolean) =>
-    patch({ pockets: { ...me().pockets, securityKeys: has ? [{ shift: state.shift }] : [] } });
+    patch({ pockets: { ...me().pockets, securityKeys: has ? [{ shift: state.shift }, { shift: state.shift, maintenance: true }] : [] } });
   setKeycard(true);
   const actions: Action['type'][] = [];
   const apply = (action: Action) => {

@@ -6,7 +6,7 @@ import { JOB_PASSES, LOCKED_ROOMS, type LockedRoomId } from '../../src/sim/staff
 import type { GameState } from '../../src/sim/types';
 import { LOCKED_ROOM_ALARM_TOASTS, LockedRoomWatch, type LockedRoomFrame } from '../../src/lockedRoomWatch';
 import { DOOR_SPECS, areaSpec, doorSpec } from '../../src/world/doorRegistry';
-import { KEYCARD_DOOR_LOCKED_PROMPT } from '../../src/world/interactables';
+import { lockedDoorPrompt } from '../../src/world/interactables';
 import {
   HALL_WATCHED_ROOMS,
   HallCameraWatch,
@@ -56,10 +56,11 @@ const SWEPT: Record<KeycardDoorId, Point> = {
 };
 
 const shift = (): GameState => dispatch(createInitialState(() => 0.5), { type: 'START_SHIFT', playerId: P });
+/** A guard's keycard and a worker's from each of those shifts. */
 const withKeys = (state: GameState, shifts: number[]): GameState => {
   const player = state.players[P];
   return { ...state, players: { ...state.players,
-    [P]: { ...player, pockets: { ...player.pockets, securityKeys: shifts.map((s) => ({ shift: s })) } } } };
+    [P]: { ...player, pockets: { ...player.pockets, securityKeys: shifts.flatMap((s) => [{ shift: s }, { shift: s, maintenance: true as const }]) } } } };
 };
 /** The corners and the middle of a room, a body's width inside. */
 const spotsIn = (room: LockedRoomId): Point[] => {
@@ -250,6 +251,15 @@ describe('keycard doors (V4E)', () => {
       expect([...unlockedKeycardDoors(withKeys(state, [state.shift - 1, state.shift + 1]), P, p)]).toEqual([]);
       expect([...unlockedKeycardDoors(withKeys(state, [state.shift]), P, p)].sort()).toEqual([...DOORS].sort());
       expect([...unlockedKeycardDoors(withKeys(state, [state.shift]), 'nobody', p)]).toEqual([]);
+      // Alone, each card opens its own doors.
+      for (const maintenance of [false, true]) {
+        const both = withKeys(state, [state.shift]);
+        const { pockets } = both.players[P];
+        const one: GameState = { ...both, players: { ...both.players, [P]: { ...both.players[P],
+          pockets: { ...pockets, securityKeys: pockets.securityKeys.filter((key) => !!key.maintenance === maintenance) } } } };
+        expect([...unlockedKeycardDoors(one, P, p)].sort())
+          .toEqual(DOORS.filter((door) => (KEYCARD_DOORS[door] === 'electrical_room') === maintenance).sort());
+      }
     }
     // A keycard in the locker opens nothing.
     const player = state.players[P];
@@ -292,7 +302,7 @@ describe('keycard doors (V4E)', () => {
       const state = shift();
       for (const id of DOORS) {
         expect(prompt(id, WAIT[id], state), id)
-          .toEqual({ id, prompt: KEYCARD_DOOR_LOCKED_PROMPT, actionable: false });
+          .toEqual({ id, prompt: lockedDoorPrompt(id), actionable: false });
         const keyed = prompt(id, WAIT[id], withKeys(state, [state.shift]));
         expect(keyed, id).toMatchObject({ id, actionable: true });
         expect(keyed!.prompt).toMatch(/^\[E\] Open /);

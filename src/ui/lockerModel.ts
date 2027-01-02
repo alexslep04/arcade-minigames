@@ -66,7 +66,7 @@ function pocketRows(
     { item: { kind: 'wallet', walletId: wallet.id }, label: walletLabel(wallet) }
   ));
   for (const key of securityKeys) {
-    rows.push({ item: { kind: 'key', shift: key.shift }, label: securityKeyLabel(key, shift) });
+    rows.push({ item: { kind: 'key', ...key }, label: securityKeyLabel(key, shift) });
   }
   if (plushies > 0) rows.push({ item: { kind: 'plushie' }, label: plushieRow(plushies).label });
   return rows;

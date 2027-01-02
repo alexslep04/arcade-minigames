@@ -3,9 +3,10 @@
  * plushies, disguises, Security Keycards, cash, tickets and counterfeits, safe
  * from a shakedown. Pure; plugs into `dispatch` like crime.ts.
  */
+import { isSameKey } from './contraband';
 import { handsFullReason, TOOL_LABELS } from './equipment';
 import { carriedDisguises, disguiseCarryRefusal, UNIFORM_FIRST_REASON } from './wardrobe';
-import type { Action, DisguiseId, GameState, LockerItem, PlayerId, PlayerState } from './types';
+import type { Action, DisguiseId, GameState, LockerItem, PlayerId, PlayerState, SecurityKey } from './types';
 
 export type LockerDirection = 'store' | 'take';
 
@@ -106,9 +107,9 @@ function moveSavings(
 type Pockets = Pick<PlayerState['pockets'], 'wallets' | 'plushies'>;
 type Keys = PlayerState['pockets']['securityKeys'];
 
-/** Moves one key lifted in `shift` (valid or expired), or null when `from` has none. */
-function moveKey(from: Keys, to: Keys, shift: number): { from: Keys; to: Keys } | null {
-  const index = from.findIndex((key) => key.shift === shift);
+/** Moves one key like `item` (valid or expired), or null when `from` has none. */
+function moveKey(from: Keys, to: Keys, item: SecurityKey): { from: Keys; to: Keys } | null {
+  const index = from.findIndex((key) => isSameKey(key, item));
   if (index < 0) return null;
   return { from: from.filter((_, i) => i !== index), to: [...to, from[index]] };
 }
@@ -150,7 +151,7 @@ function move(
   }
   if (item.kind === 'key') {
     const [from, to] = storing ? [pockets, locker] : [locker, pockets];
-    const moved = moveKey(from.securityKeys, to.securityKeys, item.shift);
+    const moved = moveKey(from.securityKeys, to.securityKeys, item);
     if (!moved) return null;
     const pocketKeys = storing ? moved.from : moved.to;
     const lockerKeys = storing ? moved.to : moved.from;
