@@ -73,6 +73,7 @@ import { DiceTable3D } from './diceTable3d';
 import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
 import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, opensFrom, type DoorSpec, type DoorUser } from './doorRegistry';
 import { CASINO_STAIRS, EAST_STAIRS, EYE_HEIGHT_M, FIRE_STAIRS, FLOOR_Y, SOUTH_STAIRS, STAIRS, WEST_STAIRS, cutOut, distanceOnFloor, floorOf, floorsMeet, groundBelow, groundY, inRect, placeOf, placeOfFeet, sameFloor, shifted, type FloorId, type FloorRect } from './floors';
+import { MouseJumpFilter } from './mouseJump';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import type { RestroomZone, WaypointNode } from './npcs';
 import {
@@ -1337,6 +1338,8 @@ export class ArcadeWorld {
   private yaw = 0;
   private pitch = 0;
   private mouseSensitivity = 0.0011;
+  private readonly mouseJumps = new MouseJumpFilter((x, y) =>
+    console.warn(`Ignored a false mouse jump of ${x}, ${y} pixels.`));
   private inputEnabled = false;
   private cameraOverride = false;
   private movementHeld = false;
@@ -1446,11 +1449,13 @@ export class ArcadeWorld {
     };
     this.onMouseMoveBound = (e: MouseEvent) => {
       if (!this.inputEnabled || this.cameraOverride || !this.isPointerLocked()) {
+        this.mouseJumps.reset();
         return;
       }
-      this.yaw -= e.movementX * this.mouseSensitivity;
+      const moved = this.mouseJumps.pass(e.movementX, e.movementY, e.timeStamp);
+      this.yaw -= moved.x * this.mouseSensitivity;
       this.pitch = THREE.MathUtils.clamp(
-        this.pitch - e.movementY * this.mouseSensitivity,
+        this.pitch - moved.y * this.mouseSensitivity,
         -MAX_PITCH_RAD,
         MAX_PITCH_RAD,
       );

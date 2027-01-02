@@ -3044,9 +3044,20 @@ describe('V4D the crowd\'s view of the arcade', () => {
       world.setInputEnabled(true);
       world.setMovementHeld(true);
       const { x, y } = world.getCamera().rotation;
-      (turn as (e: object) => void)({ movementX: -500, movementY: -100 });
+      const mouse = (movementX: number, movementY: number, timeStamp: number) =>
+        (turn as (e: object) => void)({ movementX, movementY, timeStamp });
+      for (let i = 0; i < 5; i++) mouse(-100, -20, i * 16);
       expect(world.getCamera().rotation.y).toBeGreaterThan(y + 0.3);
       expect(world.getCamera().rotation.x).toBeGreaterThan(x + 0.05);
+      // The browser's false jumps don't.
+      const turned = world.getCamera().rotation.y;
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      mouse(-2, 0, 80);
+      mouse(1900, 0, 96);
+      mouse(-2, 0, 112);
+      expect(world.getCamera().rotation.y).toBeCloseTo(turned + 0.0044, 4);
+      expect(warn).toHaveBeenCalledOnce();
+      warn.mockRestore();
     } finally {
       mock.restore();
       vi.unstubAllGlobals();
