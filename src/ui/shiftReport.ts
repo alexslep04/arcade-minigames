@@ -1,6 +1,8 @@
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_LABELS } from '../sim/equipment';
 import { ALL_MACHINE_IDS, MACHINES } from '../sim/config';
 import type { GameState, PlayerId, ShiftReport } from '../sim/types';
+import { dialogButton, ignoreHeldKeys } from './dialogButtons';
+import { SaveControl, type SaveView } from './saveControl';
 
 function formatCash(cents: number): string {
   const abs = (Math.abs(cents) / 100).toFixed(2);
@@ -116,19 +118,30 @@ const OWNER_CLOSING_NOTICE: typeof FIRED_NOTICE = {
     'Please switch off the neon on your way out.',
 };
 
+export interface ReportSaving {
+  onSaveRun: () => void;
+  onReturnHome: () => void;
+}
+
 export class ShiftReportModal {
   private overlay: HTMLDivElement | null = null;
   private panel: HTMLDivElement | null = null;
   private openState = false;
   private onNextShift: (() => void) | null = null;
   private onNewRun: (() => void) | null = null;
+  private saving: ReportSaving | null = null;
+  private saveControl: SaveControl | null = null;
+  private saveView: SaveView = { blocked: null, notice: null };
 
+  /** Without `saving` there is only the way on. */
   mount(
     container: HTMLElement,
     onNextShift: () => void,
     onNewRun: () => void,
+    saving: ReportSaving | null = null,
   ): void {
     this.unmount();
+    this.saving = saving;
 
     this.onNextShift = onNextShift;
     this.onNewRun = onNewRun;
@@ -141,6 +154,8 @@ export class ShiftReportModal {
     panel.className = 'ptw-modal-panel report-panel';
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
+    panel.tabIndex = -1;
+    ignoreHeldKeys(panel);
 
     overlay.appendChild(panel);
     container.appendChild(overlay);
@@ -333,16 +348,8 @@ export class ShiftReportModal {
     );
     table.appendChild(tbody);
 
-    const actions = doc.createElement('div');
-    actions.className = 'report-actions';
-    const nextBtn = doc.createElement('button');
-    nextBtn.type = 'button';
-    nextBtn.className = 'ptw-btn ptw-btn--primary';
-    nextBtn.textContent = 'Proceed to Next Shift';
-    nextBtn.addEventListener('click', () => {
-      this.onNextShift?.();
-    });
-    actions.appendChild(nextBtn);
+    const actions = this.buildActions(doc,
+      dialogButton(doc, 'Proceed to Next Shift', 'ptw-btn--primary', () => this.onNextShift?.()));
 
     const jobsRemarks: HTMLParagraphElement[] = [];
     for (const tool of report.unreturnedTools) {
@@ -362,10 +369,9 @@ export class ShiftReportModal {
       ...jobsRemarks,
       hrCallout,
       table,
-      actions,
+      ...actions,
     );
-    this.overlay.classList.remove('is-hidden');
-    this.openState = true;
+    this.reveal();
   }
 
   showFired(state: GameState, playerId: PlayerId): void {
@@ -439,28 +445,53 @@ export class ShiftReportModal {
     );
     table.appendChild(tbody);
 
-    const actions = doc.createElement('div');
-    actions.className = 'report-actions';
-    const restartBtn = doc.createElement('button');
-    restartBtn.type = 'button';
-    restartBtn.className = 'ptw-btn ptw-btn--danger';
-    restartBtn.textContent = 'Start New Run';
-    restartBtn.addEventListener('click', () => {
-      this.onNewRun?.();
-    });
-    actions.appendChild(restartBtn);
+    const actions = this.buildActions(doc,
+      dialogButton(doc, 'Start New Run', 'ptw-btn--danger', () => this.onNewRun?.()));
 
     const contraband = state.lastReport
       ? contrabandRemarks(doc, state.lastReport.contraband, false)
       : [];
-    this.panel.append(memoBar, heading, remark, ...contraband, firedCallout, table, actions);
-    this.overlay.classList.remove('is-hidden');
+    this.panel.append(memoBar, heading, remark, ...contraband, firedCallout, table, ...actions);
+    this.reveal();
+  }
+
+  showSave(view: SaveView): void {
+    this.saveView = view;
+    this.saveControl?.show(view);
+  }
+
+  /** While Pause is open over it, nothing on it can be pressed or reached by Tab. */
+  setCovered(covered: boolean): void {
+    if (this.overlay) this.overlay.inert = covered;
+    if (!covered && this.openState) this.panel?.focus({ preventScroll: true });
+  }
+
+  /** The way on, with Save Run and Return to Home beside it, and the line about saving below. */
+  private buildActions(doc: Document, wayOn: HTMLButtonElement): HTMLElement[] {
+    const actions = doc.createElement('div');
+    actions.className = 'report-actions';
+    if (!this.saving) {
+      actions.append(wayOn);
+      return [actions];
+    }
+    const { onSaveRun, onReturnHome } = this.saving;
+    this.saveControl = new SaveControl(doc, onSaveRun);
+    this.saveControl.show(this.saveView);
+    actions.append(dialogButton(doc, 'Return to Home', 'ptw-btn--secondary', onReturnHome), this.saveControl.button, wayOn);
+    return [actions, this.saveControl.note];
+  }
+
+  /** With the focus on the window, not a button: whatever was pressed as the bell rang chooses nothing. */
+  private reveal(): void {
+    this.overlay?.classList.remove('is-hidden');
     this.openState = true;
+    this.panel?.focus({ preventScroll: true });
   }
 
   hide(): void {
     this.openState = false;
     if (this.overlay) {
+      this.overlay.inert = false;
       this.overlay.classList.add('is-hidden');
     }
   }
@@ -478,5 +509,7 @@ export class ShiftReportModal {
     this.openState = false;
     this.onNextShift = null;
     this.onNewRun = null;
+    this.saving = null;
+    this.saveControl = null;
   }
 }

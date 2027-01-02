@@ -721,6 +721,8 @@ describe('PauseMenuModal Controls (keybinds) section', () => {
     const callbacks: PauseMenuCallbacks = {
       onResume: vi.fn(),
       onRestart: vi.fn(),
+      onSaveRun: vi.fn(),
+      onReturnHome: vi.fn(),
       onSensitivityChange: vi.fn(),
       onVolumeChange: vi.fn(),
       onRebind: vi.fn(),

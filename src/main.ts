@@ -111,6 +111,8 @@ import { savingsNotice } from './savingsNotice';
 import { boardRefreshDue, busyJobTargets, JobBoardRefreshClock } from './jobBoardRefresh';
 import { SabotageActions } from './sabotageActions';
 import { ScavengeActions } from './scavengeActions';
+import { browserStorage, createBrowserRunSaves } from './runSaves';
+import { RunSession, type SessionScreen } from './runSession';
 import { Crossings } from './crossingPorts';
 import { isWingHoldId, StaffWingActions } from './staffWingActions';
 import { FenceOverlay } from './fenceActions';
@@ -144,8 +146,10 @@ import {
   type KeyBindings,
 } from './ui/keybinds';
 import { buffChips } from './ui/buffChips';
+import { ConfirmDialog } from './ui/confirmDialog';
 import type { EndingKind } from './ui/endingModel';
 import { EndingScreen } from './ui/endingScreen';
+import { HomeScreen } from './ui/homeScreen';
 import { PauseMenuModal } from './ui/pauseMenu';
 import { SafeDial, type SafeDialEnd } from './ui/safeDial';
 import { VaultKeypad, type VaultKeypadEnd } from './ui/vaultKeypad';
@@ -762,56 +766,6 @@ export function createLounge(
   };
 }
 
-function createTitleOverlay(
-  doc: Document,
-  controlsText: string,
-  onStart: () => void,
-): { overlay: HTMLDivElement; startButton: HTMLButtonElement; controls: HTMLParagraphElement } {
-  const overlay = doc.createElement('div');
-  overlay.className = 'title-overlay';
-
-  const card = doc.createElement('div');
-  card.className = 'title-card';
-
-  const kicker = doc.createElement('div');
-  kicker.className = 'title-kicker';
-  kicker.textContent = 'PAY TO WORK CORP. · EMPLOYEE TERMINAL';
-
-  const heading = doc.createElement('h1');
-  heading.className = 'title-heading';
-  heading.textContent = 'PAY TO WORK';
-
-  const subtitle = doc.createElement('p');
-  subtitle.className = 'title-subtitle';
-  subtitle.textContent = "World's Most Underpaid Arcade Employee";
-
-  const startButton = doc.createElement('button');
-  startButton.type = 'button';
-  startButton.className = 'ptw-btn ptw-btn--primary title-start-btn';
-  startButton.textContent = 'Loading Arcade...';
-  startButton.disabled = true;
-
-  const controls = doc.createElement('p');
-  controls.className = 'title-controls';
-  controls.textContent = controlsText;
-
-  const triggerStart = (): void => {
-    if (startButton.disabled) return;
-    onStart();
-  };
-
-  startButton.addEventListener('click', (event) => {
-    event.stopPropagation();
-    triggerStart();
-  });
-  overlay.addEventListener('click', triggerStart);
-
-  card.append(kicker, heading, subtitle, startButton, controls);
-  overlay.appendChild(card);
-
-  return { overlay, startButton, controls };
-}
-
 async function bootstrap(): Promise<void> {
   const app = document.getElementById('app');
   if (!app) {
@@ -837,6 +791,9 @@ async function bootstrap(): Promise<void> {
   const loanSharkModal = new LoanSharkModal();
   const shiftReportModal = new ShiftReportModal();
   const endingScreen = new EndingScreen(app);
+  const runSaves = createBrowserRunSaves();
+  const homeScreen = new HomeScreen(runSaves);
+  const confirmDialog = new ConfirmDialog(app);
   const pauseMenu = new PauseMenuModal();
   const wardrobeModal = new WardrobeModal();
   const inventoryModal = new InventoryModal();
@@ -1043,7 +1000,7 @@ async function bootstrap(): Promise<void> {
   /** The work (F) and skim (G) keys, for their holds. */
   let workKeyHeld = false;
   let skimKeyHeld = false;
-  const keyStorage = typeof localStorage === 'undefined' ? null : localStorage;
+  const keyStorage = browserStorage();
   let keyBindings: KeyBindings = loadKeyBindings(keyStorage);
   // V3B cabinet panel: a tap plays, a 0.6 s hold opens the panel, and a
   // chosen action arms its own hold, which fills while E is held on it.
@@ -1360,10 +1317,7 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const resumeFromPause = (): void => {
-    if (mode !== 'pause') return;
-    sound.playUiClick();
-    pauseMenu.close();
+  const resumeFloor = (): void => {
     setMode(crossings.vent.crawling ? 'crawling' : hiding.crateId ? 'hiding' : seating.seat ? 'sitting' : 'walking');
     world?.requestPointerLock();
   };
@@ -1378,7 +1332,7 @@ async function bootstrap(): Promise<void> {
     saveKeyBindings(keyStorage, keyBindings);
     world?.setKeyBindings(keyBindings);
     pauseMenu.setKeyBindings(keyBindings);
-    titleControls.textContent = controlsSummary(keyBindings);
+    homeScreen.setControls(controlsSummary(keyBindings));
   };
 
   const isOutfitWanted = (): boolean => {
@@ -1451,14 +1405,14 @@ async function bootstrap(): Promise<void> {
       // The tip says to change into it, so it waits for a prize you carry.
       if (!disguiseTipShown && !toLocker) {
         disguiseTipShown = true;
-        window.setTimeout(() => {
+        window.setTimeout(session.whileThisRun(() => {
           const change = keyLabel(keyBindings.changeDisguise);
           const inventory = keyLabel(keyBindings.inventory);
           hud.showToast(
             `New disguise! Step into any restroom and press [${change}] or open your Inventory [${inventory}] to change.`,
             7000,
           );
-        }, 5600);
+        }), 5600);
       }
     } else if (state.tickets > ticketsBefore) {
       sound.playTicketPayout();
@@ -2518,17 +2472,18 @@ async function bootstrap(): Promise<void> {
     sound.playShiftBell();
   };
 
-  const showShiftReport = (): void => {
+  const openReport = (): void => {
     setMode('report');
     world?.exitPointerLock();
+    if (state.phase === 'report' && state.lastReport) shiftReportModal.showReport(state.lastReport);
+    else shiftReportModal.showFired(state, LOCAL_PLAYER_ID);
+  };
 
-    if (state.phase === 'report' && state.lastReport) {
-      sound.playWin();
-      shiftReportModal.showReport(state.lastReport);
-    } else {
-      sound.playLose();
-      shiftReportModal.showFired(state, LOCAL_PLAYER_ID);
-    }
+  const showShiftReport = (): void => {
+    if (state.phase === 'report') sound.playWin();
+    else sound.playLose();
+    session.refreshSave();
+    openReport();
   };
 
   /** `before`: the state the shift ended in. */
@@ -2587,11 +2542,8 @@ async function bootstrap(): Promise<void> {
     applyArcadeExit(arcadeTimeUpAction(LOCAL_PLAYER_ID, machineId, forced, started));
   };
 
-  const handleNextShift = (): void => {
-    sound.playUiClick();
-    applyAction({ type: 'NEXT_SHIFT' });
-    // Before the guards reset, so their start nodes never depend on a door left open.
-    world?.closeStaffDoors();
+  /** The state has a new day, or another run's: the guards, the crowd, the cabinets and the tables follow. */
+  const followNewDay = (): void => {
     resetGuards();
     resetCrowd();
     void syncDailyCabinetLayout();
@@ -2603,23 +2555,30 @@ async function bootstrap(): Promise<void> {
     rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
     world?.getDiceTable().reset();
     world?.getDiceTable().syncBets(state, LOCAL_PLAYER_ID);
-    const playerNext = state.players[LOCAL_PLAYER_ID];
-    if (playerNext) {
-      world?.getBaccaratTable().syncHand(playerNext.baccarat);
-    }
-    shiftReportModal.hide();
-    world?.setMovementHeld(false);
-    world?.resetPlayerPosition();
-    setMode('walking');
-    world?.requestPointerLock();
-    const loanAfter = state.players[LOCAL_PLAYER_ID]?.loan;
-    const collections = loanAfter ? collectionsToast(loanAfter) : null;
-    if (collections) hud.showToast(collections, 6000);
-    showActiveEventAnnouncement();
+    const player = state.players[LOCAL_PLAYER_ID];
+    if (player) world?.getBaccaratTable().syncHand(player.baccarat);
   };
 
-  const handleRestartRun = (): void => {
-    sound.playUiClick();
+  const showNextDay = (): void => {
+    // Before the guards reset, so their start nodes never depend on a door left open.
+    world?.closeStaffDoors();
+    followNewDay();
+    shiftReportModal.hide();
+    const loan = state.players[LOCAL_PLAYER_ID]?.loan;
+    const collections = loan ? collectionsToast(loan) : null;
+    if (collections) hud.showToast(collections, 6000);
+  };
+
+  const showRun = (): void => {
+    world?.closeAllDoors((id) => stallOccupancy.holderOf(id as StallDoorId) !== null);
+    followNewDay();
+  };
+
+  /**
+   * The run being played is over, whatever it was doing: nothing of it is left running, open, heard
+   * or still to come. What the state holds goes with the state, and `showRun` does the rest.
+   */
+  const closeRun = (): void => {
     hiding.forceOut();
     seating.standUp();
     crossings.reset();
@@ -2628,12 +2587,13 @@ async function bootstrap(): Promise<void> {
     sound.stopAlarm();
     forfeitStealth();
     guidebookModal.startOver();
-    // Before START_RUN: the guard and escort always clear (the dispatch only runs mid-shift).
+    // Before the state goes: the guard and escort always clear (the dispatch only runs mid-shift).
     forfeitEscort();
     pickpocketHold.cancel();
     clearPanelInput();
     pendingReports = dropReports(pendingReports, cancelReporter);
     clockOutWarnedAt = null;
+    lastGuardShoutAt = -Infinity;
     pickpocketTarget = null;
     unmountActiveMinigame();
     teardownLounge();
@@ -2645,66 +2605,104 @@ async function bootstrap(): Promise<void> {
     diceView.unmount();
     unmountActiveSlots();
     standUpFromTable();
-    if (upgradeShop.isOpen()) {
-      upgradeShop.close();
-    }
-    if (barModal.isOpen()) {
-      barModal.close();
-    }
-    if (loanSharkModal.isOpen()) {
-      loanSharkModal.close();
-    }
-    if (shiftReportModal.isOpen()) {
-      shiftReportModal.hide();
-    }
-    if (pauseMenu.isOpen()) {
-      pauseMenu.close();
-    }
+    upgradeShop.close();
+    barModal.close();
+    loanSharkModal.close();
+    shiftReportModal.hide();
+    endingScreen.close();
+    pauseMenu.close();
     hud.clearToasts();
-    applyAction({ type: 'START_RUN' });
-    world?.closeAllDoors((id) => stallOccupancy.holderOf(id as StallDoorId) !== null);
-    resetGuards();
-    resetCrowd();
-    void syncDailyCabinetLayout();
-    blackjackTable3d?.syncState(
-      state,
-      activeBlackjackSeatIndex,
-      LOCAL_PLAYER_ID,
-    );
-    rouletteTable3d?.syncBets(state, LOCAL_PLAYER_ID);
-    world?.getDiceTable().syncBets(state, LOCAL_PLAYER_ID);
-    const playerRestart = state.players[LOCAL_PLAYER_ID];
-    if (playerRestart) {
-      world?.getBaccaratTable().syncHand(playerRestart.baccarat);
-    }
-    world?.setMovementHeld(false);
-    world?.resetPlayerPosition();
-    setMode('walking');
-    world?.requestPointerLock();
   };
 
-  /** The run is won. The caller has closed what was open, and `onKeepPlaying` picks the next mode. */
-  const openEnding = (how: EndingKind, onKeepPlaying: () => void): void => showEnding(how, state, onKeepPlaying, {
+  /** With no key held yet: the one that pressed the button does nothing on the floor. */
+  const putPlayerAtStart = (): void => {
+    eKeyHeld = workKeyHeld = skimKeyHeld = false;
+    world?.setMovementHeld(false);
+    world?.resetPlayerPosition();
+  };
+
+  const sessionScreen = (): SessionScreen => {
+    switch (mode) {
+      case 'title': return 'home';
+      case 'report': case 'pause': case 'ending': return mode;
+      default: return 'play';
+    }
+  };
+
+  /** New Game, loading, saving, restarting, Pause and the way Home. */
+  const session = new RunSession({
+    saves: runSaves,
+    home: homeScreen,
+    question: confirmDialog,
+    getState: () => state,
+    screen: sessionScreen,
+    dispatch: applyAction,
+    replaceState: (next) => { state = next; },
+    closeRun,
+    showRun,
+    showNextDay,
+    play: () => {
+      hud.setVisible(true);
+      putPlayerAtStart();
+      setMode('walking');
+      world?.requestPointerLock();
+      showActiveEventAnnouncement();
+    },
+    openReport: () => {
+      hud.setVisible(true);
+      putPlayerAtStart();
+      openReport();
+    },
+    openHome: () => {
+      hud.setVisible(false);
+      putPlayerAtStart();
+      setMode('title');
+      world?.exitPointerLock();
+      homeScreen.open();
+    },
+    openPause: () => {
+      shiftReportModal.setCovered(true);
+      setMode('pause');
+      pauseMenu.open(sensitivityMultiplier, sound.getVolume(), keyBindings);
+    },
+    closePause: (over) => {
+      sound.playUiClick();
+      pauseMenu.close();
+      shiftReportModal.setCovered(false);
+      if (over === 'report') setMode('report');
+      else resumeFloor();
+    },
+    isRebinding: () => pauseMenu.isCapturingKey(),
+    showSave: (view) => {
+      pauseMenu.showSave(view);
+      shiftReportModal.showSave(view);
+    },
+  });
+  /** A press of one of its buttons. */
+  const sessionPress = <A extends unknown[]>(act: (...args: A) => void) => (...args: A): void => {
+    sound.unlock();
+    sound.playUiClick();
+    act(...args);
+  };
+  const restartRun = sessionPress(() => session.restart());
+  const saveActions = {
+    onSaveRun: sessionPress(() => session.save()),
+    onReturnHome: sessionPress(() => session.returnHome()),
+  };
+
+  /** The run is won. The caller has closed what was open, and `onKeepPlaying` picks the next mode. `again`: it is back after a No to a new run. */
+  const openEnding = (how: EndingKind, onKeepPlaying: () => void, again = false): void => showEnding(how, state, onKeepPlaying, {
     screen: endingScreen,
     enterEndingMode: () => setMode('ending'),
     releasePointer: () => world?.exitPointerLock(),
-    sound,
-    onNewRun: handleRestartRun,
+    sound: { playWin: () => { if (!again) sound.playWin(); }, playUiClick: () => sound.playUiClick() },
+    onNewRun: sessionPress(() => session.restart(() => openEnding(how, onKeepPlaying, true))),
   });
 
-  const { overlay: titleOverlay, startButton, controls: titleControls } = createTitleOverlay(
-    document,
-    controlsSummary(keyBindings),
-    () => {
-      sound.unlock();
-      sound.playUiClick();
-      titleOverlay.classList.add('is-hidden');
-      hud.setVisible(true);
-      setMode('walking');
-      world?.requestPointerLock();
-    },
-  );
-  app.appendChild(titleOverlay);
+  homeScreen.mount(app, controlsSummary(keyBindings), {
+    onNewGame: sessionPress(() => session.newGame()),
+    onLoadDay: sessionPress((day: number) => session.loadDay(day)),
+  });
 
   hud.mount(app);
   hud.setVisible(false);
@@ -2830,11 +2828,12 @@ async function bootstrap(): Promise<void> {
     () => closeLoanShark(true),
   );
 
-  shiftReportModal.mount(app, handleNextShift, handleRestartRun);
+  shiftReportModal.mount(app, sessionPress(() => session.continueDay()), restartRun, saveActions);
 
   pauseMenu.mount(app, {
-    onResume: resumeFromPause,
-    onRestart: handleRestartRun,
+    ...saveActions,
+    onResume: () => session.resume(),
+    onRestart: restartRun,
     onSensitivityChange: (value: number) => {
       sensitivityMultiplier = value;
       world?.setMouseSensitivity(BASE_MOUSE_SENSITIVITY * sensitivityMultiplier);
@@ -3013,8 +3012,7 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  startButton.textContent = 'Click to Clock In';
-  startButton.disabled = false;
+  homeScreen.ready();
 
   // Clicking the 3D canvas while walking or sitting re-acquires Pointer Lock if needed
   worldContainer.addEventListener('click', () => {
@@ -3028,9 +3026,10 @@ async function bootstrap(): Promise<void> {
   document.addEventListener('pointerlockchange', () => {
     const isLocked = world?.isPointerLocked() ?? false;
     if (wasPointerLocked && !isLocked && holdsPointer() && !overlayReleasedLock) {
-      setMode('pause');
-      pauseMenu.open(sensitivityMultiplier, sound.getVolume(), keyBindings);
+      session.pause();
     }
+    // Granted late, after the player had already gone Home.
+    if (isLocked && mode === 'title') world?.exitPointerLock();
     if (!isLocked) overlayReleasedLock = false;
     wasPointerLocked = isLocked;
   });
@@ -3101,9 +3100,9 @@ async function bootstrap(): Promise<void> {
 
     activeMachineId = machineId;
     activeCabinetSlotId = slotId;
-    activeMinigame = createMinigame(machineId, sound, (res) =>
+    activeMinigame = createMinigame(machineId, sound, session.whileThisRun((res: MinigameResult) =>
       handleMinigameComplete(machineId, res),
-    );
+    ));
     activeMinigame.mount(minigameContainer);
     world?.setLiveCabinetScreen(
       activeCabinetSlotId ?? machineId,
@@ -3141,6 +3140,11 @@ async function bootstrap(): Promise<void> {
 
     if (event.key === 'Escape') {
       clearPanelInput();
+      // A question, Home, Pause and the report; the windows on the floor follow.
+      if (session.handleEscape()) {
+        event.preventDefault();
+        return;
+      }
       if (stealth && mode === stealth.mode) {
         event.preventDefault();
         const active = stealth;
@@ -3215,17 +3219,9 @@ async function bootstrap(): Promise<void> {
         closeLoanShark(false);
         return;
       }
-      if (mode === 'pause') {
-        event.preventDefault();
-        // Belt-and-braces: the capture listener already stops propagation.
-        if (pauseMenu.isCapturingKey()) return;
-        resumeFromPause();
-        return;
-      }
       if (holdsPointer() && world && !world.isPointerLocked()) {
         event.preventDefault();
-        setMode('pause');
-        pauseMenu.open(sensitivityMultiplier, sound.getVolume(), keyBindings);
+        session.pause();
       }
       return;
     }

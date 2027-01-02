@@ -1,3 +1,4 @@
+import { dialogButton, ignoreHeldKeys } from './dialogButtons';
 import {
   DEFAULT_KEY_BINDINGS,
   KEY_ACTIONS,
@@ -5,10 +6,13 @@ import {
   type KeyAction,
   type KeyBindings,
 } from './keybinds';
+import { SaveControl, type SaveView } from './saveControl';
 
 export interface PauseMenuCallbacks {
   onResume: () => void;
   onRestart: () => void;
+  onSaveRun: () => void;
+  onReturnHome: () => void;
   onSensitivityChange: (v: number) => void;
   onVolumeChange: (v: number) => void;
   onRebind: (action: KeyAction, code: string) => void;
@@ -25,6 +29,8 @@ export class PauseMenuModal {
   private volumeReadout: HTMLSpanElement | null = null;
   private openState = false;
   private callbacks: PauseMenuCallbacks | null = null;
+  private resumeButton: HTMLButtonElement | null = null;
+  private saveControl: SaveControl | null = null;
   private keyBindings: KeyBindings = DEFAULT_KEY_BINDINGS;
   private readonly keyButtons = new Map<KeyAction, HTMLButtonElement>();
   private capturingAction: KeyAction | null = null;
@@ -57,6 +63,7 @@ export class PauseMenuModal {
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
     panel.setAttribute('aria-label', 'Pause Menu');
+    ignoreHeldKeys(panel);
 
     const heading = doc.createElement('h2');
     heading.className = 'pause-heading';
@@ -132,23 +139,20 @@ export class PauseMenuModal {
     const actions = doc.createElement('div');
     actions.className = 'pause-actions';
 
-    const resumeBtn = doc.createElement('button');
-    resumeBtn.type = 'button';
-    resumeBtn.className = 'ptw-btn ptw-btn--primary';
-    resumeBtn.textContent = 'Resume';
-    resumeBtn.addEventListener('click', () => {
-      this.callbacks?.onResume();
-    });
-
-    const restartBtn = doc.createElement('button');
-    restartBtn.type = 'button';
-    restartBtn.className = 'ptw-btn ptw-btn--danger';
-    restartBtn.textContent = 'Restart Run';
-    restartBtn.addEventListener('click', () => {
-      this.callbacks?.onRestart();
-    });
-
-    actions.append(resumeBtn, restartBtn);
+    // A key being rebound is dropped first: the next one may be for a question.
+    const action = (run: keyof Pick<PauseMenuCallbacks, 'onResume' | 'onRestart' | 'onSaveRun' | 'onReturnHome'>) => () => {
+      this.cancelCapture();
+      this.callbacks?.[run]();
+    };
+    const resumeBtn = dialogButton(doc, 'Resume', 'ptw-btn--primary', action('onResume'));
+    const saveControl = new SaveControl(doc, action('onSaveRun'));
+    actions.append(
+      resumeBtn,
+      dialogButton(doc, 'Restart Run', 'ptw-btn--danger', action('onRestart')),
+      saveControl.button,
+      saveControl.note,
+      dialogButton(doc, 'Return to Home', 'ptw-btn--secondary', action('onReturnHome')),
+    );
 
     // Controls (keybinds) section
     const keybinds = doc.createElement('div');
@@ -199,11 +203,13 @@ export class PauseMenuModal {
 
     keybinds.append(fixedRow, resetBtn);
 
-    panel.append(heading, controls, keybinds, actions);
+    panel.append(heading, actions, controls, keybinds);
     overlay.appendChild(panel);
     container.appendChild(overlay);
 
     this.overlay = overlay;
+    this.resumeButton = resumeBtn;
+    this.saveControl = saveControl;
     this.sensitivityInput = sensInput;
     this.sensitivityReadout = sensReadout;
     this.volumeInput = volInput;
@@ -236,6 +242,11 @@ export class PauseMenuModal {
 
     this.overlay.classList.remove('is-hidden');
     this.openState = true;
+    this.resumeButton?.focus({ preventScroll: true });
+  }
+
+  showSave(view: SaveView): void {
+    this.saveControl?.show(view);
   }
 
   close(): void {
@@ -295,6 +306,8 @@ export class PauseMenuModal {
       this.overlay.remove();
     }
     this.overlay = null;
+    this.resumeButton = null;
+    this.saveControl = null;
     this.sensitivityInput = null;
     this.sensitivityReadout = null;
     this.volumeInput = null;
