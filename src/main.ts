@@ -2662,7 +2662,7 @@ async function bootstrap(): Promise<void> {
     }
     hud.clearToasts();
     applyAction({ type: 'START_RUN' });
-    world?.closeStaffDoors();
+    world?.closeAllDoors((id) => stallOccupancy.holderOf(id as StallDoorId) !== null);
     resetGuards();
     resetCrowd();
     void syncDailyCabinetLayout();

@@ -445,4 +445,17 @@ describe('door traffic through the registry (V4D)', () => {
     }
     expect(physics.setColliderEnabled).toHaveBeenCalledTimes(17);
   }));
+
+  it('closeAllDoors shuts the restroom doors and the stalls too, except one a customer is using', () => withArcade(({ world, doors, physics }) => {
+    for (const id of NON_STALL) expect(world.openDoorForGuard(id as DoorInteractableId)).toBe(true);
+    for (const id of ['stall_door_1', 'stall_door_2'] as const) world.setStallDoorState(id, true, false);
+    world.setOutOfOrderStalls(['stall_door_1']);
+    world.closeAllDoors((id) => id === 'stall_door_2');
+    expect([...doors.values()].filter((d) => d.isOpen).map((d) => d.id)).toEqual(['stall_door_2']);
+    for (const id of ['restroom_door', 'stall_door_1']) {
+      const door = doors.get(id as DoorInteractableId);
+      expect(physics.setColliderEnabled, id).toHaveBeenCalledWith(door.collider, true);
+      expect([door.currentAngle, door.playerOpen, door.outOfOrder], id).toEqual([door.closedAngle, false, false]);
+    }
+  }));
 });

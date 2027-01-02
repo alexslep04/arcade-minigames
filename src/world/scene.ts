@@ -71,7 +71,7 @@ import type { TvFeed } from './tvContent';
 import { BaccaratTable3D } from './baccaratTable3d';
 import { DiceTable3D } from './diceTable3d';
 import { CROWD_BODY_RADIUS_M, StaticObstacleGrid, findOnePersonGaps, type Chokepoint, type PlayerMoveSample, type XZ } from './crowd';
-import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, opensFrom, type DoorUser } from './doorRegistry';
+import { DOOR_SPECS, areaAt, doorChokepoints, doorSpec, mayOpen, opensFrom, type DoorSpec, type DoorUser } from './doorRegistry';
 import { CASINO_STAIRS, EAST_STAIRS, EYE_HEIGHT_M, FIRE_STAIRS, FLOOR_Y, SOUTH_STAIRS, STAIRS, WEST_STAIRS, cutOut, distanceOnFloor, floorOf, floorsMeet, groundBelow, groundY, inRect, placeOf, placeOfFeet, sameFloor, shifted, type FloorId, type FloorRect } from './floors';
 import { isKeycardDoorId, type KeycardDoorId } from './lockedRooms';
 import type { RestroomZone, WaypointNode } from './npcs';
@@ -4367,18 +4367,31 @@ export class ArcadeWorld {
   }
 
   /**
-   * A new shift or a restart shuts every staff door, whoever was holding it.
+   * A new shift shuts every staff door, whoever was holding it.
    * The player is back at spawn, so no swing needs to be waited out.
    */
   closeStaffDoors(): void {
-    for (const { id, access } of DOOR_SPECS) {
-      const entry = this.doors.get(id);
-      if (!entry || access === 'public' || access === 'stall') continue;
+    this.shutDoors(({ access }) => access !== 'public' && access !== 'stall');
+  }
+
+  /**
+   * Another run is played from now on: every door shuts, but not a stall for which `inUse` says a
+   * customer has it. One walking through a restroom's door has it open again the next frame.
+   */
+  closeAllDoors(inUse: (id: DoorInteractableId) => boolean): void {
+    this.shutDoors(({ id, access }) => access !== 'stall' || !inUse(id));
+  }
+
+  private shutDoors(which: (door: DoorSpec) => boolean): void {
+    for (const spec of DOOR_SPECS) {
+      const entry = this.doors.get(spec.id);
+      if (!entry || !which(spec)) continue;
       // `isOpen` and the collider always change together, so only an open door's is off.
       if (entry.isOpen) this.physics.setColliderEnabled(entry.collider, true);
       entry.isOpen = entry.playerOpen = entry.guardOpened = entry.guardInSwing = false;
       entry.clearSeconds = 0;
-      entry.playerWasOut = false;
+      // Of a stall alone: the next frame marks those to be unclogged now.
+      entry.playerWasOut = entry.outOfOrder = false;
       entry.currentAngle = entry.pivot.rotation.y = entry.closedAngle;
     }
   }
