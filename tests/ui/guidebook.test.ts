@@ -8,6 +8,8 @@ import * as config from '../../src/sim/config';
 import { createInitialState, dispatch } from '../../src/sim/engine';
 import { CONTRABAND_TOOLS } from '../../src/sim/contraband';
 import { MISSING_EQUIPMENT_FINE_CENTS, TOOL_IDS, TOOL_LABELS } from '../../src/sim/equipment';
+import { canSaveRun } from '../../src/sim/runCheckpoint';
+import { SHELF_JOB_ITEMS } from '../../src/sim/shelves';
 import { EXTRA_JOB_TYPES, JOB_TYPES, jobTool } from '../../src/sim/jobs';
 import { TIPS, type TipId } from '../../src/sim/tips';
 import type { GameState } from '../../src/sim/types';
@@ -22,7 +24,7 @@ import { createContainer } from './mockDom';
 const P = config.LOCAL_PLAYER_ID;
 const TITLES = [
   'Your First Shift', 'Controls', 'Jobs and Tools', 'Games and Tickets', 'The Casino',
-  'Your Locker and Upgrades', 'Guards and Disguises', 'Buying the Arcade',
+  'Your Locker and Upgrades', 'Guards and Disguises', 'Buying the Arcade', 'Saving and Shelves',
 ];
 const FIRST_SHIFT = 0;
 const CONTROLS = 1;
@@ -32,6 +34,7 @@ const CASINO = 4;
 const LOCKER = 5;
 const GUARDS = 6;
 const BUYING = 7;
+const SAVING = 8;
 
 const fresh = (): GameState => createInitialState(() => 0.5);
 const onShift = (): GameState => dispatch(fresh(), { type: 'START_SHIFT', playerId: P });
@@ -52,7 +55,7 @@ const STATES: Record<string, GameState> = {
 };
 
 describe('the pages of the guidebook (V6)', () => {
-  it('are the eight of the plan, in order, with no tip bought', () => {
+  it('are the nine of the plans, in order, with no tip bought', () => {
     expect(book().map(({ title }) => title)).toEqual(TITLES);
     expect(book(onShift()).map(({ title }) => title)).toEqual(TITLES);
   });
@@ -69,9 +72,9 @@ describe('the pages of the guidebook (V6)', () => {
     const one = book(withTips(fresh(), ['pockets']));
     const picking = TIPS.find(({ id }) => id === 'pockets')!;
     expect(one.map(({ title }) => title)).toEqual([...TITLES, "Dez's Tips"]);
-    expect(one[8].lines).toEqual([`${picking.title} — ${picking.text}`]);
+    expect(one[TITLES.length].lines).toEqual([`${picking.title} — ${picking.text}`]);
 
-    const all = book(withTips(fresh(), TIPS.map(({ id }) => id))).slice(8);
+    const all = book(withTips(fresh(), TIPS.map(({ id }) => id))).slice(TITLES.length);
     expect(all.map(({ title }) => title)).toEqual(Array.from({ length: 6 }, () => "Dez's Tips"));
     for (const { lines } of all) expect(lines).toHaveLength(2);
     expect(all.flatMap(({ lines }) => lines)).toEqual(TIPS.map((tip) => `${tip.title} — ${tip.text}`));
@@ -201,6 +204,23 @@ describe('the pages of the guidebook (V6)', () => {
     for (const n of [1, 2, 3, 4]) expect(text(BUYING)).toContain(`Payment ${n}:`);
     expect(text(BUYING)).toContain('another way');
     expect(text(BUYING)).not.toMatch(/heist|vault|steal|safe|casino/i);
+  });
+
+  it('page 9 says how saving works: by hand, between shifts, a day at a time, and only in this browser', () => {
+    const page = text(SAVING);
+    expect(page).toMatch(/Nothing saves by itself.*\[Esc\].*Save Run/);
+    expect(page).toMatch(/report.*before you clock in.*never during a shift/i);
+    expect([canSaveRun(fresh()), canSaveRun(onShift())]).toEqual([true, false]);
+    expect(page).toMatch(/Each day has one save.*replaces/);
+    expect(page).toMatch(/only in this browser, at this web address/);
+  });
+
+  it('page 9 says what fits on a storage shelf, for how long, and that contraband is taken from it', () => {
+    const shelf = book()[SAVING].lines.slice(-2).join(' ');
+    expect(SHELF_JOB_ITEMS).toHaveLength(2);
+    for (const part of ['basement storage', '[E]', 'tool', 'soap refill', 'ticket roll', 'only this shift', 'fine']) expect(shelf, part).toContain(part);
+    for (const tool of TOOL_IDS) expect(shelf.includes(TOOL_LABELS[tool]), tool).toBe(CONTRABAND_TOOLS.includes(tool));
+    expect(shelf).toMatch(/Security takes the Skimmer or Wire Clippers, and a guard follows/);
   });
 
   it('page 8 offers no payment to the owner', () => {

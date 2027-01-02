@@ -213,7 +213,7 @@ describe('loading a day', () => {
 });
 
 describe('saving', () => {
-  it('works on the report and in the prepared day, by the same handler, and asks nothing on the way Home then', () => {
+  it('works on the report and in the prepared day, by the same handler', () => {
     const g = game();
     g.press('New Game');
     g.playDay();
@@ -224,8 +224,22 @@ describe('saving', () => {
     expect(g.note()).toBe('');
     g.press('Save Run');
     expect([g.note(), g.days()]).toEqual([savedText(2), [2, 1]]);
+    g.press('Resume');
+    g.act({ type: 'START_SHIFT', playerId: P });
+    g.session.pause();
     g.press('Return to Home');
-    expect(g.screen).toBe('home');
+    expect(g.text()).toContain('Everything since you last saved or loaded will be lost.You cannot save during a shift.');
+    g.press('Cancel');
+    g.press('Resume');
+  });
+
+  it('leaves nothing to ask about', () => {
+    const g = game();
+    g.press('New Game');
+    g.playDay();
+    g.press('Save Run');
+    g.press('Return to Home');
+    expect([g.screen, g.question.isOpen()]).toEqual(['home', false]);
   });
 
   it('is off during a shift, with the reason, even if asked for', () => {
@@ -235,7 +249,13 @@ describe('saving', () => {
     g.session.pause();
     expect([g.button('Save Run').disabled, g.note()]).toEqual([true, expect.stringMatching(/cannot save during a shift/)]);
     g.session.save();
-    expect(g.storage.text).toBeNull();
+    expect([g.storage.text, g.note()]).toEqual([null, expect.stringMatching(/cannot save during a shift/)]);
+    // It opens again with a day that can be saved.
+    g.session.returnHome();
+    g.press('Return to Home');
+    g.storage.text = savedRun(1).storage.text;
+    g.session.loadDay(1);
+    expect([g.button('Save Run').disabled, g.note()]).toEqual([false, '']);
   });
 
   it('is off for a day the checkpoint refuses, with a reason', () => {
@@ -352,6 +372,9 @@ describe('leaving a run', () => {
       return g;
     };
     const g = fired();
+    g.since();
+    g.session.continueDay();
+    expect(g.since()).toEqual([]);
     g.session.pause();
     expect([g.button('Save Run').disabled, g.note()]).toEqual([true, expect.stringMatching(/run is over/)]);
     g.press('Restart Run');

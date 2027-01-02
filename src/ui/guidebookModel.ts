@@ -150,6 +150,17 @@ function buyingTheArcade(state: GameState): string[] {
   ];
 }
 
+function savingAndShelves(): string[] {
+  return [
+    'Nothing saves by itself, not even when you leave. Press [Esc], then Save Run.',
+    'Do it on the shift report or before you clock in, never during a shift.',
+    'Each day has one save. A new one replaces it.',
+    'Saves are only in this browser, at this web address.',
+    'Gaps on the basement storage shelves hold a tool, soap refill or ticket roll. Press [E].',
+    `They keep it only this shift. A tool left there brings a fine. Security takes the ${toolNames(CONTRABAND_TOOLS)}, and a guard follows you.`,
+  ];
+}
+
 /** The pages as they read now, keys as the player has bound them. Dez's tips follow once one is bought. */
 export function buildGuidebook(state: GameState, playerId: PlayerId, bindings: KeyBindings): readonly GuidebookPage[] {
   const page = (title: string, lines: readonly string[]): GuidebookPage =>
@@ -169,6 +180,7 @@ export function buildGuidebook(state: GameState, playerId: PlayerId, bindings: K
     page('Your Locker and Upgrades', lockerAndUpgrades(state)),
     page('Guards and Disguises', guardsAndDisguises()),
     page('Buying the Arcade', buyingTheArcade(state)),
+    page('Saving and Shelves', savingAndShelves()),
     ...tipPages,
   ];
 }

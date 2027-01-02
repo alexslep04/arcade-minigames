@@ -137,12 +137,10 @@ export class RunSession {
     if (this.parts.screen() === 'pause') this.parts.closePause(this.pausedOver);
   }
 
-  /** Save Run, in Pause and on the report alike. */
+  /** Save Run, in Pause and on the report alike. A run that cannot be saved now makes no checkpoint, and the reason stays shown. */
   save(): void {
     const screen = this.parts.screen();
-    if (screen !== 'pause' && screen !== 'report') return;
-    if (saveBlocked(this.parts.getState()) !== null) this.refreshSave();
-    else this.trySave();
+    if (screen === 'pause' || screen === 'report') this.trySave();
   }
 
   /** What Save Run looks like with the state now, and nothing said of an earlier press. Call as the report opens. */
@@ -185,7 +183,7 @@ export class RunSession {
 
   private canLeave(): boolean {
     const screen = this.parts.screen();
-    return (screen === 'pause' || screen === 'report' || screen === 'ending') && !this.parts.question.isOpen();
+    return screen === 'pause' || screen === 'report' || screen === 'ending';
   }
 
   private askBeforeLoss(leaving: 'restart' | 'home', leave: () => void, onCancel?: () => void): void {
