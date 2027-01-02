@@ -67,6 +67,7 @@ it('so are a turned part among others, and more corners than a short index count
     batch.cylinder(0.4, 0.2, -3.3, 0.05, 0.12, 0xe53935);
     batch.cylinder(0.4, 0.2, -3.3, 0.06, 0.12, 0xe53935);
     batch.cylinder(0.4, 0.2, -3.3, 0.06, 0.2, 0xe53935);
+    batch.cylinder(0.4, 0.2, -3.3, 0.06, 0.12, 0xe53935, 0.018);
     batch.add(new THREE.CylinderGeometry(0.02, 0.02, 0.46, 8).rotateZ(Math.PI / 2).translate(0.1, 0.04, 0.07), 0x3b6fd1);
     batch.add(new THREE.TorusGeometry(0.045, 0.012, 8, 16).rotateX(-1).translate(-0.08, 0.065, 0), 0xd4af37);
     for (let i = 0; i < 3000; i++) batch.box({ minX: i * 0.1, maxX: i * 0.1 + 0.07, minZ: -0.3, maxZ: 0.41 }, 0.1, 0.33, i * 5000);

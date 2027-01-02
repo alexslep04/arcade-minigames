@@ -12,7 +12,7 @@
 
 ## Global constraints
 
-- Draft only. Wait for approval to implement. Follow [the project handover](../handoff/HANDOVER.md) for gates and branch rules. Its historical V7 status predates V8.
+- Approved on 1 January 2027. Follow [the project handover](../handoff/HANDOVER.md) for gates and branch rules. Its historical V7 status predates V8.
 - Keep the vault, its entrance, fire exit, restrooms, both casino stair routes and vending bank in place. Preserve prices, payouts, pointer lock, key bindings and user settings.
 - Keep storage, DOM and Three.js outside `src/sim`. No new dependency or server is needed. The user owns browser testing. Do not run smoke scripts or change the server.
 

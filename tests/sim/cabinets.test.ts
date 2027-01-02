@@ -460,7 +460,7 @@ describe('the two cabinets added behind the South Hall East row (V9)', () => {
     expect(done.cabinets.broken[slot]).toBe(false);
   });
 
-  it('breakdowns and job boards pick among all 50, by as many draws as before', () => {
+  it('breakdowns pick among all 50 by two draws, and job boards reach all 50', () => {
     const state = { ...shift(), jobs: { ...shift().jobs, list: [] } };
     const at = state.cabinets.nextBreakdownAtSeconds;
     let draws = 0;

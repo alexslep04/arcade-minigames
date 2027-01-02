@@ -1,5 +1,17 @@
 # Pay to Work: handover
 
+## V9 update, 1 January 2027
+
+V8 (the casino upstairs) is on `main`. V9 is built and reviewed on its branch `2027-01-01-pay-to-work-v9` and **not merged**: the browser pass and the word to merge are the user's. The plan is `docs/superpowers/plans/2027-01-01-pay-to-work-v9.md`. What it added:
+
+- **The casino's stairs are closed in.** Both are rows in `CASINO_STAIRS` (`src/world/floors.ts`), each with a `CasinoShaft`: its block, the foot, the turn at the top, the short wall there and the doorway into the casino.
+- **50 cabinet slots** (48 before): two more machines and a divider near the food court's fire exit. All rules take the count from `TOTAL_ARCADE_CABINET_SLOTS`.
+- **Shelves with free bays** in the storage hall, different every day, where the player can leave tools, soap and ticket rolls.
+- **Better signs in the basement** and **a second row of seats** in the food court.
+- **Home, saving between days and a larger Escape menu.**
+
+How the new parts work is in "How the building works" and "Runs and saves" below. The V7 and older notes are history.
+
 ## V7 update, 30 December 2026
 
 The feature work and code review below are complete on `2026-12-29-pay-to-work-v7`. The remaining steps are the user's browser pass and explicit approval before merging. The earlier work list below is historical. The V7 script and review notes live beside `progress.md` in the local V7 workspace.
@@ -62,10 +74,12 @@ The user chose a single trip from the basement prize cage to the Prize Counter. 
 No browser has run for V5, V6 or V7. For the user's pass on V7: light and signs in the basement, all four stairs, the electrical room, storage and the wire cage, the vault and fire exit, the lift ride from inside, the vent's dark screen, Pause and Alt-Tab in the vent and in the moving lift, holding E right through the crawl, the basement guard's walk and camera picture, the crates, camera pictures on the monitor wall, frame rate downstairs.
 
 ## How the building works (learn this before changing it)
-- Two floors, stacked for real. A position is `XZ` from `src/world/floors.ts`: `{ x, z, floor? }`; `floor` missing means 0, the basement is -1 at y -4. Type positions as `XZ`; `{ x: number; z: number }` lets a Vector3 through and loses the floor.
+- Three floors, stacked for real. A position is `XZ` from `src/world/floors.ts`: `{ x, z, floor? }`; `floor` missing means 0, the arcade; the basement is -1 at y -4 and the casino is 1 at y 5. Type positions as `XZ`; `{ x: number; z: number }` lets a Vector3 through and loses the floor.
 - `floors.ts` imports nothing. Every rule about two people goes through `floorsMeet`/`distanceOnFloor`; the ground is `groundY` (people) and `groundBelow` (physics). No two flights lie over each other.
-- Stairs are rows in `STAIRS` (South, West, East, fire), built by `buildStairs`. Rules for a new one: at least one `via` point; wall faces on the flight's edge or inside it; no collider under the lower half; a door hinged at the well's wall or 0.45 m clear of it; first step 1.5 m behind the door; a search point on the landing; slab, steps and walls are occluders.
-- Layout data: `basementLayout.ts`, `storageLayout.ts`, `vaultLayout.ts`, `staffWingLayout.ts`; doors and areas in `doorRegistry.ts` and `outerDoors.ts`. Guard nodes are numbered and tests pin the counts: append, never reorder. A new node upstairs without a zone shifts the guards' seeded patrols.
+- Stairs down are rows in `STAIRS` (South, West, East, fire), built by `buildStairs`. The two up to the casino are `CASINO_STAIRS`, closed in on all sides; `ALL_STAIRS` is both lists. Rules for a new one down: at least one `via` point; wall faces on the flight's edge or inside it; no collider under the lower half; a door hinged at the well's wall or 0.45 m clear of it; first step 1.5 m behind the door; a search point on the landing; slab, steps and walls are occluders.
+- Layout data: `basementLayout.ts`, `storageLayout.ts`, `vaultLayout.ts`, `staffWingLayout.ts`; doors and areas in `doorRegistry.ts` and `outerDoors.ts`. Guard nodes are numbered and tests pin the counts: append, never reorder. A new node on the arcade floor without a zone shifts the guards' seeded patrols, unless it is `passing`.
+- A `passing` node is only a way through: nobody starts there, strolls there or stops there, so it shifts no draw. A casino node with `over` shares a patrol stop with the food court node of that number: the two count as one stop in the guards' draw.
+- Shelves: the rules are in `src/sim/shelves.ts` (which bays are free, what fits, storing and taking), the E press in `src/shelfActions.ts`, the places of the bays in `shelfBaySpot` (`storageLayout.ts`), the goods and labels in `src/world/shelfStock.ts`. The layout comes from a seed made of the day and its cabinets, so it costs no draw. Stored things are gone when the shift ends.
 - Lights: a pool of 29 real lights that never changes size (`lighting.ts`, `floorView.ts`); lamps are data. Never add a light to a floor's group.
 - Guards: `canWalk` answers are remembered for one alarm or update and dropped when a door opens; anything new that opens a door inside `update` must drop them too. `pathDistance` caches one starting point, so ask all distances from one end before the other.
 - Lift and vent: `src/crossingPorts.ts` (`crossings`), rules in `src/world/goodsLift.ts` and `src/world/vent.ts`; `playerHidden()` in main.ts is what guards, cameras and customers ask.
@@ -73,6 +87,19 @@ No browser has run for V5, V6 or V7. For the user's pass on V7: light and signs 
 - Tests remember walks (`tests/world/rememberWalks.ts`): anything new that blocks `canWalk` and moves must go through `registerOccluder`/`unregisterOccluder`, or the tests see it where it was.
 - Tests in the real building: `tests/world/buildArcade.ts`, `guardArcade.ts`, `roomChase.ts`, `basementWalk.ts`. `physicsFloors.test.ts` has a walking player to copy.
 - Several files have CRLF line ends; scripts that edit them must cope.
+
+## Runs and saves (learn this before adding state)
+- `RunSession` (`src/runSession.ts`) decides how one gets from run to run: New Game, loading, restarting, the next day, Pause and Home. It asks before anything is lost. main.ts hands it the parts.
+- Who resets what when the run changes:
+  - `closeRun` stops and closes all that the old run has going: hiding, lift, escort, minigames, tables, windows, alarm, messages. Something new that runs, opens or sounds goes here.
+  - The state is then replaced: by `START_RUN`, or by the saved one. Loading dispatches nothing.
+  - `showRun` makes the building follow the new state: doors, guards, crowd, cabinets, tables. Something new that the building shows goes here, or in `followNewDay`, which `showNextDay` uses too.
+  - `putPlayerAtStart` puts the player at the start and lets go of held keys.
+  - A timer, or a game that ends by itself, goes through `session.whileThisRun(...)`, so an old run can't reach into a new one.
+- A saved day is a checkpoint (`src/sim/runCheckpoint.ts`): the state before a shift or after it, never during one. `src/runSaves.ts` keeps the days in the browser's storage. A save that fails one check is refused.
+- **A new field in `GameState` needs a checker in `runCheckpoint.ts`.** The types demand one; make it as strict as the rules are.
+- **A change of the format raises both versions**: `version` in `runCheckpoint.ts` and `RUN_SAVES_VERSION` in `runSaves.ts`. A new field is such a change.
+- **A change to `createShelves` or to the number of cabinet slots makes old saves unreadable**, as the checks compare a save with what the game would make itself. Raise the versions then too.
 
 ## Decisions made in V7, to tell the user
 - The basement was planned and built without a separate approval of the plan (the design was approved).

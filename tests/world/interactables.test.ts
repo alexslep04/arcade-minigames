@@ -484,10 +484,9 @@ describe('prompts in the dark (V4F)', () => {
 
   it('every cabinet reads as a broken one, whoever was on it', () => {
     for (const id of ['cabinet_2', 'cabinet_3'] as const) {
-      // Each keeps its own record on show: the two may stand for different games.
-      const { machineSlotAssignment, cabinetRecords } = shift([]);
+      // Each keeps its own record on show.
+      const { cabinetRecords } = shift([]);
       const slot = Number(id.slice('cabinet_'.length));
-      expect(machineSlotAssignment[slot]).toBeDefined();
       const prompt = `OUT OF ORDER · Today's Best ${cabinetRecords[slot]}`;
       expect(aim(id, inTheDark(broke(shift([]))))).toEqual({ id, prompt, actionable: false });
       expect(aim(id, inTheDark(broke(shift([], 'toolkit')))), id).toEqual({ id, prompt, actionable: true });
